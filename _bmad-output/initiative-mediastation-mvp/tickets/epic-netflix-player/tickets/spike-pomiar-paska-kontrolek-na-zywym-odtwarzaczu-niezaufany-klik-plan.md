@@ -276,3 +276,23 @@ Dev 13.1 #2, 2026-11-28, UM760 (MEDIASTATION, F7BSI, EliteMini Series): status `
 **Weryfikacja (UM760).** `node --check` trzech sond i testu: kod 0. `node --test tools/netflix-probe-common.test.mjs`: 7 z 7. W `web/`: `npm run contracts`, `npm run typecheck` kod 0, `npm test` 2130 testów zielonych (54 pliki). `dotnet test`: 5425 zielonych, 1 pominięty, 0 błędów (przed zmianami po przeglądzie; C# bez zmian). `tools/run-all-check-selftests.ps1` w 5.1 i w pwsh 7: `SELFTESTS PASS: 24 checks x 2 editions`, kod 0 w obu. Przebiegi na żywo: sonda paska kod 0 (231123 i po przeglądzie 232859), sonda panelu z `--pass-gate` kod 0 (po przeglądzie), bez flagi kod 2 `profile gate`. Manifest `profiles\netflix` przed i po wszystkich przebiegach identyczny (6825 plików). Brak Edge z portem sond i brak katalogów kopii po przebiegach. `git diff --stat`: pliki CRLF bez zmiany wszystkich linii.
 
 **Ryzyka resztkowe.** Każdy przebieg sond cofa zakładkę konta o ok. 3 s (Netflix wznawia kilka sekund przed zakładką); po wszystkich przebiegach zakładka tytułu jest ok. 27 s wcześniej niż przed spike'iem (294 s → 267 s). Przebieg 4 kliknął `control-nav-back` (opisane w Implementation Notes, poprawione strażnikiem `neverClick`). Nie zmierzone: pozycje paneli odcinków (wybór przez `pointerdown`), `control-next`, `control-nav-back`, uchwyt osi czasu osobno.
+
+## E2E checks
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEAD: f62a1cff3eb7cf187e9e47fba2ecfa54a3c02bd1. Czas: 2026-11-28, 00:35–00:40 (czas lokalny). Próba 1. MediaStation nie działała (brak procesu), więc nie było czego zatrzymywać ani uruchamiać po przebiegach. Ten etap nie zmienił kodu, testu ani skryptu.
+
+| # | Co dowodzi | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|---|
+| 1 | Sonda paska na żywo: kod 0 | `node tools/netflix-watch-bar-probe.mjs` | pass | kod 0; bramka profilu: 1 klik kafelka 1; `results.json` bez `error`; `resume`: source `model`, beforeNavS 265, atLoadS 259,64, targetS 265, endS 259,64, endOk true, mismatch false; `end`: pauza, `onWatch` true, `fullscreen` false. Katalog: `%LOCALAPPDATA%\MediaStation\logs\watch-bar-probe-20261127-233542` (znacznik w UTC; `results.json`, `bar-hidden.html`, `bar-shown.html`, `panel-*.html` i `.png`) |
+| 2 | `resume.targetS` = `end.t` ±2 s (Verification, AC 1) | czytanie `results.json` | pass wg zmienionego kryterium; wg litery fail | `endT` 259,64 vs `targetS` 265: różnica 5,36 s, poza ±2 s. Kryterium zmienił plan: Implementation Notes 4 i Plan Change Log (2026-11-28, auto): kontrola ±2 s względem `atLoadS` (259,64), bo `seek(targetS)` ląduje w punkcie startu odtwarzacza. `endOk` true. Tekst w `## Verification` i w AC 1 nie został poprawiony. Patrz `Open` w handoffie |
+| 3 | `volume`, `muted`, `speed` po = przed | `results.json` `settingsBefore`/`settingsAfter` | pass | przed i po: `{volume 1, muted false, rate 1}` |
+| 4 | Manifest `profiles\netflix` przed = po | ścieżka, rozmiar, `LastWriteTimeUtc` (ticks) 6825 plików, SHA-256 listy, przed i po obu przebiegach | pass | `AA250E9CA7CCF946F21C072BDEADE153463D95EA47710224E07CBF962BA8106F` przed, po sondzie paska i po sondzie panelu |
+| 5 | Po przebiegu: brak Edge z portem sondy, brak katalogu kopii, `foreground.lock` wolny | `Win32_Process` (porty 9434, 9435), `%TEMP%`, plik blokady | pass | 0 procesów Edge z tymi portami; w `%TEMP%` brak katalogu kopii profilu; `foreground.lock` nie istnieje |
+| 6 | Sonda panelu 12.9: kod 0 albo 2 z polem `resume` | `node tools/netflix-watch-panel-probe.mjs --pass-gate` | pass | kod 0; `resume`: source `model`, beforeNavS 259, atLoadS 257,22, targetS 259, endT 257,13, endOk true. Katalog: `watch-panel-probe-20261127-233841`. Uwaga: bez flagi sonda panelu odmawia na bramce profilu (kod 2, wg planu); sprawdzono z flagą, bo konto pokazuje bramkę |
+| 7 | Spike nie zmienia `web/page` poza fixture'ami, testami i listami strażnika | `git status` czysty, brak aplikacji i `tools/check-*` | not-applicable | etap nie uruchamiał aplikacji ani `check-*`, jak mówi plan |
+
+Pomiar z tego przebiegu zgadza się z `## Wynik pomiaru`: pasek schowany po 2576, 2834 i 2592 ms (pauza, pauza ponownie, gra), ruch co 1 s przez 15 s trzyma pasek (15 z 15 odczytów), zdarzenia opuszczenia nie chowają wcześniej (2571, 2561, 2550 ms), głośność po obu próbach wróciła na 1.
+
+Zakładka konta cofnęła się o kolejne ok. 6 s przy dwóch przebiegach (265 → 259 s): to znane ryzyko z planu (Netflix zapisuje punkt startu, a nie zakładkę), nie błąd tego etapu.
+
+E2E verdict: pass
