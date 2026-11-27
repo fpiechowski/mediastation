@@ -1,42 +1,47 @@
 namespace MediaStation.Core.Cli;
 
 /// <summary>
-/// Kody wyjścia procesu <c>MediaStation.exe</c>: jeden słownik dla autora, smoke i przyszłego <c>--supervise</c>.
+/// The exit codes of the <c>MediaStation.exe</c> process: one dictionary for the author modes, <c>--smoke</c>, <c>--supervise</c>
+/// and <c>--apply-version</c>.
 /// </summary>
 /// <remarks>
-/// Epiki dopisują kody swoich trybów (11.8 dopisało do smoke <c>CdpUnavailable</c>, <c>PortInUse</c> i <c>ProfileInUse</c>).
-/// <c>1</c> zostaje na ogólną awarię, więc odrzucenie da się odróżnić od crasha; .NET przy nieobsłużonym wyjątku
-/// zwraca <c>0xE0434352</c>, a nie 1. Wartość <c>4</c> należała do usuniętego kodu trybu bez implementacji i nie wraca,
-/// żeby stary zapis nie zmienił znaczenia.
+/// Each epic adds the codes of its modes: 11.8 added <c>CdpUnavailable</c>, <c>PortInUse</c> and <c>ProfileInUse</c>
+/// to <c>--smoke</c>, and the codes 9 to 16 came with the supervisor, the updater and the version switch of the deploy epic.
+/// <c>1</c> stays free for a general failure, so a deliberate rejection can be told from a crash: .NET returns <c>0xE0434352</c>
+/// for an unhandled exception, not 1. The value <c>4</c> belonged to a code of a mode that was never implemented and was removed;
+/// it is not used again, so that an old record does not change its meaning.
 /// </remarks>
 public enum ExitCode
 {
     Ok = 0,
 
-    /// <summary>Argumenty CLI niezgodne z <see cref="CliArgs"/>; proces kończy się przed configiem i mutexem.</summary>
+    /// <summary>The CLI arguments do not match <see cref="CliArgs"/>; the process ends before the config and the mutex.</summary>
     InvalidArguments = 2,
 
-    /// <summary>Inna instancja MediaStation trzyma mutex; nowy proces nie otwiera okna.</summary>
+    /// <summary>Another MediaStation instance holds the mutex; the new process does not open a window.</summary>
     AlreadyRunning = 3,
 
-    /// <summary>WebView2 albo pliki shella nie wystartowały; proces kończy się po komunikacie błędu.</summary>
+    /// <summary>
+    /// WebView2 or the shell files did not start. Without a supervisor the process ends after an error dialog; under <c>--supervise</c>
+    /// there is no dialog (see <c>ShellStartFailure</c>) and the supervisor restarts the process, because the code is not an intended one.
+    /// </summary>
     ShellStartFailed = 5,
 
     /// <summary>
-    /// Config nie przeszedł walidacji w trybie bez ekranu błędu (<c>--calibrate-input</c>, <c>--smoke</c>); proces
-    /// kończy się po wpisach <c>configError</c>, bez dalszej pracy trybu.
+    /// The config did not pass validation in a mode without an error screen (<c>--calibrate-input</c>, <c>--smoke</c>); the process
+    /// ends after the <c>configError</c> entries, with no further work of the mode.
     /// </summary>
     ConfigInvalid = 6,
 
     /// <summary>
-    /// InputHub trybu kalibracji nie wystartował albo nie domknął trybu w ograniczonym czasie; całą pracą tego
-    /// trybu jest wejście, więc brak huba jest porażką, a nie degradacją jak w trybie głównym.
+    /// The InputHub of the calibration mode did not start, or did not end the mode in a limited time; the whole work of this
+    /// mode is the input, so a missing hub is a failure, not a degradation as in the main mode.
     /// </summary>
     InputHubFailed = 7,
 
     /// <summary>
-    /// Przebieg <c>--smoke</c> nie przeszedł; powód jest we wpisie <c>smokeReport</c>, także gdy to tylko porażka
-    /// zamknięcia przeglądarki po <c>hello</c>.
+    /// A <c>--smoke</c> run did not pass; the reason is in the <c>smokeReport</c> entry, also when it is only a failure to close
+    /// the browser after <c>hello</c>.
     /// </summary>
     SmokeFailed = 8,
 

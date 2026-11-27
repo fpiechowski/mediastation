@@ -257,18 +257,10 @@ function Start-Run {
     return $app
 }
 
-function Get-ShellHandle {
-    param($App)
-    $shell = [IntPtr]$App.MainWindowHandle
-    $managed = @(Get-RunEntries -ProcessId $App.Id -Msg 'managedShell') | Select-Object -Last 1
-    if ($null -ne $managed) { $shell = [IntPtr]([int64]$managed.data.hwnd) }
-    return $shell
-}
-
 function Send-Ok {
     param($App)
     Start-Sleep -Seconds 2
-    Set-Front -Handle (Get-ShellHandle -App $App)
+    Set-Front -Handle (Get-ManagedShellHandle -App $App)
     Start-Sleep -Milliseconds 800
     Note 'injected OK'
     Send-Key -Vk 0x0D

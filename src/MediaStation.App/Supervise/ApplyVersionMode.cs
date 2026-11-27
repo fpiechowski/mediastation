@@ -71,9 +71,7 @@ public sealed class ApplyVersionRunner
         try
         {
             Directory.CreateDirectory(_stagingDir);
-            var temp = file + ".tmp";
-            File.WriteAllText(temp, ApplyVersionRequest.Serialize(accepted.VersionDir));
-            File.Move(temp, file, overwrite: true);
+            AtomicFile.WriteAllText(file, ApplyVersionRequest.Serialize(accepted.VersionDir));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

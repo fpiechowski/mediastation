@@ -69,6 +69,8 @@ $InstallRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFrom
 $dataRootGiven = -not [string]::IsNullOrWhiteSpace($DataRoot)
 if ($dataRootGiven) { $DataRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DataRoot) }
 
+# The source of this rule is VersionFolder.IsValidName (src/MediaStation.Core/Supervise/VersionFolder.cs). This script runs alone from a checkout, so it keeps
+# its own copy; the differences stay on purpose: \d, $, and -notmatch ignoring case (ticket 11.19).
 $packageName = [System.IO.Path]::GetFileName($Package)
 if ($packageName -notmatch '^MediaStation-(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)-win-x64\.zip$') {
     Stop-Install "package name '$packageName' is not MediaStation-<version>-win-x64.zip"

@@ -355,7 +355,7 @@ public static class SupervisorRun
     /// </summary>
     private static void Cleanup(RunState run, InstallContext install)
     {
-        var root = install.InstallRoot.Replace('/', '\\').TrimEnd('\\');
+        var root = VersionFolder.NormalizeRoot(install.InstallRoot);
         CleanupPlan plan;
         try
         {

@@ -326,16 +326,6 @@ $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $Logs
 $stepsJsonl = Join-Path $evidenceDir 'steps.jsonl'
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $stepsJsonl -LockPath $LockPath -LockWaitMinutes $LockWaitMinutes
 
-function Complete-Step {
-    param([string]$Name, [System.Collections.Generic.List[string]]$Found, [string]$Detail = '')
-    $status = if ($Found.Count -gt 0) { 'fail' } else { 'pass' }
-    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = $Name; status = $status; problems = @($Found); detail = $Detail })
-    Note ("{0}: {1}" -f $Name, $status)
-    foreach ($problem in $Found) { $failures.Add("${Name}: $problem"); Note "  PROBLEM: $problem" }
-}
-
-function New-Found { return , (New-Object System.Collections.Generic.List[string]) }
-
 function Save-RunSlices {
     param([string]$Name, [int]$SupervisorPid, [int]$ChildPid)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir "run-$Name-supervisor.jsonl"), [string[]]@(Get-RunEntries -ProcessId $SupervisorPid -ThroughOtherStarts -Raw), $utf8)
@@ -351,11 +341,6 @@ function Close-Child {
         [void]$process.CloseMainWindow()
     }
     return (Wait-For -Seconds 60 -What 'the supervisor ends after its child closed' -Condition { $null -eq (Get-Process -Id $SupervisorPid -ErrorAction SilentlyContinue) })
-}
-
-function Start-TestTask {
-    Note "Start-ScheduledTask $taskName"
-    Start-ScheduledTask -TaskName $taskName
 }
 
 # --- Preflight (before anything is built) ---
@@ -398,7 +383,7 @@ try {
         $productVersion = (Get-Item -LiteralPath (Join-Path $pkgDir "publish-$version\MediaStation.exe")).VersionInfo.ProductVersion
         if ($productVersion -cne $version) { $found.Add("ProductVersion '$productVersion', expected '$version'") }
     }
-    Complete-Step -Name '1 package' -Found $found -Detail $zip
+    Complete-Step -Failures $failures -Name '1 package' -Found $found -Detail $zip
     if ($found.Count -gt 0) { throw 'no package, the install steps cannot run' }
 
     # --- 2. Install ---
@@ -420,7 +405,7 @@ try {
     # The check's own config: one tile whose exe does not exist, so nothing is ever launched from it (and no tile of the user's apps.json).
     Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = 'install-check-native'; category = 'video'; title = 'Install check'; icon = 'install-check.png'; exe = (Join-Path $tmp 'none\none.exe'); args = @() })
     Set-CheckContext -LogsDir $checkLogsDir
-    Complete-Step -Name '2 install' -Found $found -Detail $versionDir
+    Complete-Step -Failures $failures -Name '2 install' -Found $found -Detail $versionDir
     if ($found.Count -gt 0 -and -not $taskRegistered) { throw 'the task is not registered, the runs cannot start' }
 
     # --- 3. The same version again ---
@@ -449,11 +434,11 @@ try {
         if (-not (Test-Path -LiteralPath (Join-Path $defaultLocal "MediaStation\$name") -PathType Container)) { $found.Add("install without -DataRoot: no $name\ in the default data root") }
     }
     if ($null -ne (Get-ScheduledTask -TaskName $defaultTaskName -ErrorAction SilentlyContinue)) { Unregister-ScheduledTask -TaskName $defaultTaskName -Confirm:$false }
-    Complete-Step -Name '3 reinstall' -Found $found
+    Complete-Step -Failures $failures -Name '3 reinstall' -Found $found
 
     # --- 4. Run A: the task starts the supervisor, the child shows the home screen ---
     $found = New-Found
-    Start-TestTask
+    Start-TestTask -TaskName $taskName
     $pair = $null
     if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child' -Condition { $script:pair = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pair.Supervisor -and $null -ne $script:pair.Child })) {
         $found.Add('no supervisor with a child of the version folder within 60 s')
@@ -480,7 +465,7 @@ try {
         foreach ($problem in (Get-SupervisedRunProblems -SEntries $sEntries -CEntries $cEntries -Version $version -NotBefore $notBefore -Kind 'home')) { $found.Add($problem) }
         if (-not (Wait-For -Seconds 15 -Condition { (Get-ScheduledTaskInfo -TaskName $taskName).LastTaskResult -eq 0 })) { $found.Add("LastTaskResult $((Get-ScheduledTaskInfo -TaskName $taskName).LastTaskResult), expected 0") }
     }
-    Complete-Step -Name '4 run A (home screen)' -Found $found
+    Complete-Step -Failures $failures -Name '4 run A (home screen)' -Found $found
     [void](Wait-For -Seconds 30 -Condition { @(Get-MediaStationProcessesUnder -Folder $versionDir).Count -eq 0 })
 
     # --- 5. Run B: the mutex is held, the supervisor starts its child anyway ---
@@ -489,7 +474,7 @@ try {
     if (-not $mutex.WaitOne(0)) { $found.Add('the check could not take the instance mutex') }
     else {
         $markB = [DateTimeOffset]::UtcNow.AddSeconds(-1)
-        Start-TestTask
+        Start-TestTask -TaskName $taskName
         # The rejected child exits within a second or two, so the supervisor is found by its own start entry, not by a process list.
         $sPid = 0
         if (-not (Wait-For -Seconds 60 -What 'the start entry of the supervisor (mutex held)' -Condition { $script:sPid = Get-SupervisorPidSince -Since $markB; $script:sPid -gt 0 })) {
@@ -512,12 +497,12 @@ try {
     try { $mutex.ReleaseMutex() } catch { }
     $mutex.Dispose()
     $mutex = $null
-    Complete-Step -Name '5 run B (mutex held)' -Found $found
+    Complete-Step -Failures $failures -Name '5 run B (mutex held)' -Found $found
     [void](Wait-For -Seconds 30 -Condition { @(Get-MediaStationProcessesUnder -Folder $versionDir).Count -eq 0 })
 
     # --- 6. Run C: the supervisor dies, the child stays and nothing else starts ---
     $found = New-Found
-    Start-TestTask
+    Start-TestTask -TaskName $taskName
     $pair = $null
     if (-not (Wait-For -Seconds 60 -What 'the supervisor and its child (run C)' -Condition { $script:pair = Find-SupervisorPair -Folder $versionDir; $null -ne $script:pair.Supervisor -and $null -ne $script:pair.Child })) {
         $found.Add('no supervisor with a child of the version folder within 60 s')
@@ -540,7 +525,7 @@ try {
         if ($null -ne $process) { [void]$process.CloseMainWindow() }
         if (-not (Wait-For -Seconds 60 -What 'the child closes' -Condition { $null -eq (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue) })) { $found.Add('the child did not close within 60 s') }
     }
-    Complete-Step -Name '6 run C (supervisor killed)' -Found $found
+    Complete-Step -Failures $failures -Name '6 run C (supervisor killed)' -Found $found
 
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'windows restart'; status = 'notApplicable'; reason = "the real restart goes to the user's batch acceptance on UM760" })
     $remarks.Add("Windows restart (Done when 1 of the epic): not applicable here; the real restart goes to the user's batch acceptance on UM760")
@@ -574,7 +559,7 @@ finally {
     }
     catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
     if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
-    Complete-Step -Name '7 cleanup' -Found $stepFound
+    Complete-Step -Failures $failures -Name '7 cleanup' -Found $stepFound
 }
 
 Write-Host ''
