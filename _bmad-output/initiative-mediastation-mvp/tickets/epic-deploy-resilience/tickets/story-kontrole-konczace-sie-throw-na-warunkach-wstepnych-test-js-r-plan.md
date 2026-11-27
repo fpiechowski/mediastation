@@ -263,6 +263,8 @@ Uwaga o przebiegu: pierwsza seria z zakłóceniami (4 przebiegi, 03:35–03:40) 
 
 Dowód, że testy 56, 117, 144 i 440 biegły w serii z zakłóceniami: wyjście `dotnet test -v n` (`%TEMP%\e2e-11.18-d1.txt`, `-d2`, `-d3`) wymienia każdy test pominięty z nazwy; w każdym z trzech przebiegów jedyną pominiętą nazwą jest `Dw301_burst_measurement_opt_in`, przy 35 zaliczonych i 0 porażek. Cztery testy nie są więc na liście pominiętych i przeszły. Stan pulpitu przed serią: `GetForegroundWindow` = 2622624 (okno istnieje), po serii to samo. Asercję `textInsertDropped foregroundMismatch` wykonują same testy w trybie zakłóceń (bez niej test pada); osobnego sprawdzenia w logu nie robiłem (guess: testy mają własny log w pamięci, nie plik w `%LOCALAPPDATA%\MediaStation\logs`; nie sprawdzałem tego).
 
+Dowód per test (przebieg dodatkowy 04:1x, bezpośrednio `MediaStation.App.Tests.exe -class MediaStation.App.Tests.ForegroundTextSinkNotepadTests -verbose` z `MEDIASTATION_NOTEPAD_DISTURB=1`, `Total: 36, Errors: 0, Failed: 0, Skipped: 1, Not Run: 0`, exit 0): `The_foreground_gate_...` 1,651 s, `A_surrogate_pair_...` 5,219 s, `A_burst_of_keys_queued_...` 5,671 s, `Polish_letters_...` 5,551 s: każdy `[STARTING]`/`[FINISHED]`, czas sekund, nie pominięty. Jedyny pominięty to `Dw301_burst_measurement_opt_in` (czas 0,001 s). Tego przebiegu `textInsertDropped` w logu nadal nie czytałem osobno (zob. wyżej).
+
 Do zbiorczego odbioru na UM760: nic nowego.
 
 E2E verdict: pass
