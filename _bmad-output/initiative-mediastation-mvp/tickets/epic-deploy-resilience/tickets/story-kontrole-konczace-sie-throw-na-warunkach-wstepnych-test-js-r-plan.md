@@ -261,6 +261,8 @@ Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), sprawdzone polecen
 
 Uwaga o przebiegu: pierwsza seria z zakłóceniami (4 przebiegi, 03:35–03:40) miała 4–8 testów pominiętych z powodem „There is no window in the foreground (a locked session)” (`GetForegroundWindow` = 0 przy 10 pomiarach co 2 s, sesja `console` aktywna, bez `LogonUI`), więc testy 56, 117, 144 i 440 nie biegły. To stan środowiska, nie porażka (exit 0, 0 porażek). Seria powtórzona po przebiegach runnera, gdy pulpit miał okno na foreground (04:00), jest tą z tabeli: 3 × 35 zaliczonych; trzy przebiegi bez zakłóceń w tym samym stanie też 35 + 1. Wcześniejszą serię bez zakłóceń (pulpit dostępny) dała 1 pominięty na przebieg. Osobne sprawdzenie `textInsertDropped foregroundMismatch` w logu nie było robione poza asercjami testów (guess: wystarczające). Nic nie zainstalowano, Netflix i `config/` nietknięte.
 
+Dowód, że testy 56, 117, 144 i 440 biegły w serii z zakłóceniami: wyjście `dotnet test -v n` (`%TEMP%\e2e-11.18-d1.txt`, `-d2`, `-d3`) wymienia każdy test pominięty z nazwy; w każdym z trzech przebiegów jedyną pominiętą nazwą jest `Dw301_burst_measurement_opt_in`, przy 35 zaliczonych i 0 porażek. Cztery testy nie są więc na liście pominiętych i przeszły. Stan pulpitu przed serią: `GetForegroundWindow` = 2622624 (okno istnieje), po serii to samo. Asercję `textInsertDropped foregroundMismatch` wykonują same testy w trybie zakłóceń (bez niej test pada); osobnego sprawdzenia w logu nie robiłem (guess: testy mają własny log w pamięci, nie plik w `%LOCALAPPDATA%\MediaStation\logs`; nie sprawdzałem tego).
+
 Do zbiorczego odbioru na UM760: nic nowego.
 
 E2E verdict: pass
