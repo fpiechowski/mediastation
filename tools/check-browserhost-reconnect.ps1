@@ -19,7 +19,7 @@
     The verdict also requires no `warn`/`error` in the run except `appIconMissing`, `cdpLost`, the warn `appStateChanged` to `failed` (ticket 11.4,
     DW-175; found by `data.to`) and one `pagePauseDropped` with its
     `pauseResolved {outcome: dropped, reason: noChannel}`, because Home before the limit sends `pause` with no channel (AD-14). MediaStation and
-    the Edge tree are closed at the end. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (foreground.lock still held, MediaStation already running, a browser already on the profile, or the CDP port already listening; DW-185).
+    the Edge tree are closed at the end. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (MediaStation.exe or a publish asset missing; foreground.lock still held, MediaStation already running, a browser already on the profile, or the CDP port already listening; DW-185, DW-258).
 
     The recovery path (socket drop with the target still there) needs an elevated TCP reset and is covered by the
     BrowserHost unit tests and the connector test on a real loopback socket.
@@ -35,6 +35,11 @@
     How long to wait for foreground.lock of the pause measurement before the run (default 240); a lock still held
     then stops the run with "VERDICT could not run", exit 2 (AGENTS.md, DW-143).
 
+.PARAMETER SelfTest
+    Runs this script as a child for each missing prerequisite (no MediaStation.exe, no page\runtime.js, no driver manifest)
+    in a temp folder and checks exit 2 and the `VERDICT could not run` line (DW-258). It starts no app and no browser, and
+    exits 0 when every case passes.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-reconnect.ps1
 #>
@@ -48,7 +53,8 @@ param(
     [ValidateRange(1, 25)][int]$HomeBeforeLimitSeconds = 10,
     [string]$Service = 'netflix',
     [string]$EvidenceDir = '',
-    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240
+    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
+    [switch]$SelfTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -134,9 +140,52 @@ function Invoke-BrowserCdp {
     finally { $socket.Abort(); $socket.Dispose(); $cts.Dispose() }
 }
 
-if (-not (Test-Path -LiteralPath $MediaStation)) { throw "MediaStation.exe not found: $MediaStation - publish Release first." }
+function Invoke-SelfTest {
+    # DW-258: every missing prerequisite of this script is "could not run" (exit 2, a VERDICT line with the reason), never a throw
+    # (exit 1 reads as FAIL). Each case runs this script as a child of this edition with LOCALAPPDATA, -LogsDir and -MediaStation
+    # in a temp folder; the child stops before the lock wait, so no app, no browser and no config of the user is touched.
+    $ErrorActionPreference = 'Continue'
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-reconnect-selftest-' + [Guid]::NewGuid().ToString('N'))
+    $pub = Join-Path $temp 'pub'
+    $drivers = Join-Path $pub 'page\drivers\netflix'
+    $pubExe = Join-Path $pub 'MediaStation.exe'
+    $edition = (Get-Process -Id $PID).Path
+    $self = $PSCommandPath
+    $savedLocalAppData = $env:LOCALAPPDATA
+    function Invoke-Case {
+        param([string]$Case, [string]$Media, [string[]]$More, [string]$Reason)
+        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $self -MediaStation $Media -LogsDir (Join-Path $temp 'logs') @More 2>&1 | ForEach-Object { [string]$_ })
+        $code = $LASTEXITCODE
+        $lines = @($out | Where-Object { $_ -like "VERDICT could not run: $Reason*" })
+        if ($code -eq 2 -and $lines.Count -eq 1) { Write-Host "PASS $Case"; return 0 }
+        Write-Host "FAIL ${Case}: exit $code, output [$($out -join ' | ')]"
+        return 1
+    }
+    $failed = 0
+    try {
+        [void](New-Item -ItemType Directory -Path $drivers -Force)
+        $env:LOCALAPPDATA = $temp
+        $failed += Invoke-Case 'no MediaStation.exe' (Join-Path $temp 'missing.exe') @() 'MediaStation.exe not found'
+        Set-Content -LiteralPath $pubExe -Value ''
+        $failed += Invoke-Case 'no page\runtime.js' $pubExe @() 'the publish has no page\runtime.js'
+        Set-Content -LiteralPath (Join-Path $pub 'page\runtime.js') -Value '// stand-in'
+        $failed += Invoke-Case 'no driver manifest' $pubExe @() 'the publish has no page\drivers\netflix\manifest.json'
+    }
+    finally {
+        $env:LOCALAPPDATA = $savedLocalAppData
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    if ($failed -gt 0) { Write-Host "FAILED: $failed case(s)"; exit 1 }
+    Write-Host 'All self-test cases passed.'
+    exit 0
+}
+
+if ($SelfTest) { Invoke-SelfTest }
+
+# A missing prerequisite is "could not run" (exit 2), not a FAIL (DW-258).
+if (-not (Test-Path -LiteralPath $MediaStation)) { Write-Host "VERDICT could not run: MediaStation.exe not found: $MediaStation - publish Release first."; exit 2 }
 foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) {
-    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { throw "Publish has no $asset next to MediaStation.exe." }
+    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { Write-Host "VERDICT could not run: the publish has no $asset next to MediaStation.exe."; exit 2 }
 }
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
 # so the checks of what it may find running come after it.

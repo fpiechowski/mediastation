@@ -1,0 +1,139 @@
+<#
+.SYNOPSIS
+    Ticket 11.18: runs the `-SelfTest` of every tools/check-*.ps1 that has one, in Windows PowerShell 5.1 and in pwsh 7, and exits 0 only when every run exits 0.
+    The merge check of the branches that change tools/ (`workflow.merge_checks` in _bmad/custom/fp-orchestrator.toml).
+
+.DESCRIPTION
+    Which checks have a `-SelfTest` is a rule, not a list: a file tools/check-*.ps1 (no subfolder) whose script `param` block declares a parameter
+    named `SelfTest` of type `[switch]` (the AST of the file, not its text). A comment that names -SelfTest, `[switch]$SelfTestOnly`, a file that is
+    not `check-*` and a file in a subfolder do not count. `tools/check-checks-module.ps1` has no such parameter (it is a self-test by itself) and
+    is a merge check of its own.
+
+    Each check runs in each edition as `<host> -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <check> -SelfTest`, one after another (some
+    self-tests use files of fixed names), each child with a time limit (-TimeoutMinutes): past it the runner stops the process tree of its own
+    child, and the run is a FAIL. It stops no other process. A self-test starts no app, no Edge and no Netflix and does not touch the user's
+    config. Per run it prints `PASS|FAIL <check> [5.1|7] <s> s`, for a FAIL the last 20 lines of the output, then
+    `SELFTESTS PASS|FAIL: <n> checks x 2 editions, <total> s` and the three slowest runs. Exit code 0 = every run exited 0; 1 = a run failed, the list is
+    empty or `pwsh.exe` is not found.
+
+.PARAMETER ToolsDir
+    The folder searched for checks (default: the folder of this script).
+
+.PARAMETER List
+    Print the names of the checks with a `-SelfTest` and exit 0.
+
+.PARAMETER TimeoutMinutes
+    The time limit of one run (default 30; a fraction is allowed, so a self-test can run the runner on a check that hangs).
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-all-check-selftests.ps1
+
+.EXAMPLE
+    pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -List
+#>
+param(
+    [string]$ToolsDir = $PSScriptRoot,
+    [switch]$List,
+    [ValidateRange(0.01, 600)][double]$TimeoutMinutes = 30
+)
+
+# Windows PowerShell 5.1 turns a line a native child writes to stderr into a terminating error under 'Stop', which would end this run and hide the other checks.
+$ErrorActionPreference = 'Continue'
+$invariant = [System.Globalization.CultureInfo]::InvariantCulture
+
+function Format-Seconds { param([double]$Value) return $Value.ToString('0.0', $invariant) }
+
+function Get-SelfTestChecks {
+    # The check-*.ps1 files of the folder (no subfolders) whose script param block has a [switch]$SelfTest parameter, in name order.
+    param([string]$Folder)
+    $found = New-Object System.Collections.Generic.List[object]
+    foreach ($file in @(Get-ChildItem -LiteralPath $Folder -Filter 'check-*.ps1' -File | Sort-Object Name)) {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+        if ($null -eq $ast.ParamBlock) { continue }
+        foreach ($parameter in $ast.ParamBlock.Parameters) {
+            $isSwitch = @($parameter.Attributes | Where-Object { $_ -is [System.Management.Automation.Language.TypeConstraintAst] -and ($_.TypeName.Name -ieq 'switch' -or $_.TypeName.FullName -ieq 'System.Management.Automation.SwitchParameter') }).Count -gt 0
+            if ($parameter.Name.VariablePath.UserPath -ieq 'SelfTest' -and $isSwitch) { $found.Add($file); break }
+        }
+    }
+    return $found.ToArray()
+}
+
+function Stop-OwnTree {
+    # Stops a process of this runner and its descendants (children first). Only called with the pid of a child this runner started.
+    param([int]$RootPid)
+    $all = @(Get-CimInstance Win32_Process)
+    $ids = New-Object System.Collections.Generic.List[int]
+    $ids.Add($RootPid)
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+        foreach ($child in @($all | Where-Object { [int]$_.ParentProcessId -eq $ids[$i] })) {
+            if (-not $ids.Contains([int]$child.ProcessId)) { $ids.Add([int]$child.ProcessId) }
+        }
+    }
+    for ($i = $ids.Count - 1; $i -ge 0; $i--) { Stop-Process -Id $ids[$i] -Force -ErrorAction SilentlyContinue }
+}
+
+if (-not (Test-Path -LiteralPath $ToolsDir -PathType Container)) { Write-Host "SELFTESTS FAIL: the folder $ToolsDir does not exist"; exit 1 }
+$checks = @(Get-SelfTestChecks -Folder $ToolsDir)
+if ($List) {
+    foreach ($check in $checks) { Write-Host $check.BaseName }
+    exit 0
+}
+if ($checks.Count -eq 0) { Write-Host "SELFTESTS FAIL: no check with a [switch]`$SelfTest parameter in $ToolsDir"; exit 1 }
+
+$editions = New-Object System.Collections.Generic.List[object]
+$windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+if (-not (Test-Path -LiteralPath $windowsPowerShell)) { $found = Get-Command powershell.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; $windowsPowerShell = if ($found) { $found.Source } else { '' } }
+$pwshCommand = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($windowsPowerShell -eq '') { Write-Host 'SELFTESTS FAIL: powershell.exe (Windows PowerShell 5.1) not found'; exit 1 }
+if ($null -eq $pwshCommand) { Write-Host 'SELFTESTS FAIL: pwsh.exe (PowerShell 7) not found'; exit 1 }
+$editions.Add([pscustomobject]@{ Label = '5.1'; Path = $windowsPowerShell })
+$editions.Add([pscustomobject]@{ Label = '7'; Path = $pwshCommand.Source })
+
+$tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ('run-all-check-selftests-' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $tempDir -Force)
+$results = New-Object System.Collections.Generic.List[object]
+$runStart = [System.Diagnostics.Stopwatch]::StartNew()
+# Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (DW-182), so a self-test that calls Import-PowerShellDataFile
+# or Get-FileHash fails in 5.1 without a regression. The children get the Machine and User values, the ones a console started from Explorer has.
+$savedModulePath = $env:PSModulePath
+$env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
+try {
+    foreach ($check in $checks) {
+        foreach ($edition in $editions) {
+            $outPath = Join-Path $tempDir 'out.txt'
+            $errPath = Join-Path $tempDir 'err.txt'
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
+            $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -SelfTest' -f $check.FullName
+            $process = Start-Process -FilePath $edition.Path -ArgumentList $arguments -NoNewWindow -PassThru -RedirectStandardOutput $outPath -RedirectStandardError $errPath
+            # Windows PowerShell 5.1 keeps no exit code of a process whose handle was not read while it ran.
+            $handle = $process.Handle
+            $timedOut = -not $process.WaitForExit([int]($TimeoutMinutes * 60 * 1000))
+            if ($timedOut) { Stop-OwnTree -RootPid $process.Id; [void]$process.WaitForExit(10000) }
+            $code = if ($timedOut) { -1 } else { $process.ExitCode }
+            $watch.Stop()
+            $seconds = $watch.Elapsed.TotalSeconds
+            $output = @()
+            foreach ($path in @($outPath, $errPath)) { if (Test-Path -LiteralPath $path) { $output += @(Get-Content -LiteralPath $path) } }
+            $ok = (-not $timedOut) -and $null -ne $code -and $code -eq 0
+            $results.Add([pscustomobject]@{ Check = $check.BaseName; Edition = $edition.Label; Seconds = $seconds; Ok = $ok })
+            $verdict = if ($ok) { 'PASS' } else { 'FAIL' }
+            Write-Host ('{0} {1} [{2}] {3} s' -f $verdict, $check.BaseName, $edition.Label, (Format-Seconds $seconds))
+            if (-not $ok) {
+                if ($timedOut) { Write-Host ('     timed out after {0} min, the process tree was stopped' -f $TimeoutMinutes.ToString($invariant)) } else { Write-Host ('     exit code {0}' -f $code) }
+                foreach ($line in @($output | Select-Object -Last 20)) { Write-Host ('     ' + $line) }
+            }
+        }
+    }
+}
+finally {
+    $env:PSModulePath = $savedModulePath
+    Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+$runStart.Stop()
+$failedRuns = @($results | Where-Object { -not $_.Ok })
+$total = ($results | Measure-Object -Property Seconds -Sum).Sum
+Write-Host ('SELFTESTS {0}: {1} checks x {2} editions, {3} s ({4} failed runs)' -f $(if ($failedRuns.Count -eq 0) { 'PASS' } else { 'FAIL' }), $checks.Count, $editions.Count, (Format-Seconds $total), $failedRuns.Count)
+Write-Host 'slowest:'
+foreach ($run in @($results | Sort-Object -Property Seconds -Descending | Select-Object -First 3)) { Write-Host ('  {0} [{1}] {2} s' -f $run.Check, $run.Edition, (Format-Seconds $run.Seconds)) }
+if ($failedRuns.Count -gt 0) { exit 1 }
+exit 0

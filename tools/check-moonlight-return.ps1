@@ -47,7 +47,7 @@
     for foreground.lock of the pause measurement; a lock still held then stops the run with "VERDICT could not run", exit 2 (AGENTS.md,
     DW-143). MediaStation or Moonlight already running ends the same way (DW-185). The check closes only processes it started or whose
     pid `appLaunch` gave (WM_CLOSE to the stream window, then Stop-Process of that pid); it never uses `taskkill`.
-    Exit code 0 = PASS, 1 = FAIL, 2 = could not run.
+    Exit code 0 = PASS, 1 = FAIL, 2 = could not run (also a missing MediaStation.exe, DW-258).
 
 .PARAMETER MoonlightHost
     The host of the tested tile (default: `host` of the first `moonlight` entry of the real apps.json; none: exit 2).
@@ -56,7 +56,8 @@
     Use the SDL_app stand-in window instead of the real Moonlight client (no stream host needed).
 
 .PARAMETER SelfTest
-    Runs the verdict functions on fabricated log entries and exits; starts nothing.
+    Runs the verdict functions on fabricated log entries, then this script as a child for each missing prerequisite (no
+    MediaStation.exe with -StandIn, no Moonlight, no Sunshine; DW-258) in a temp folder, and exits; starts no app and no client.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-moonlight-return.ps1 -MoonlightHost alder
@@ -447,6 +448,42 @@ if ($SelfTest) {
     Remove-Item -LiteralPath $tempFile -Force
     Expect 'args: the stream arguments' (@(if ((Join-Args (Get-ExpectedArgs -StreamHost 'h' -App 'Desktop')) -eq (Join-Args @('stream', 'h', 'Desktop', '--display-mode', 'borderless', '--mute-on-focus-loss'))) { '' } else { 'differ' }))
 
+    # DW-258: a missing prerequisite is "could not run" (exit 2, a VERDICT line with the reason), not a throw (exit 1 reads as FAIL). Each case
+    # runs this script as a child of this edition with LOCALAPPDATA, -LogsDir and -ShotsDir in a temp folder; the child stops before the lock
+    # wait, so no app, client or window starts and nothing of the user's config is read or written.
+    function Get-CouldNotRunProblems {
+        param([string[]]$Arguments, [string]$Reason)
+        $ErrorActionPreference = 'Continue'
+        $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @Arguments -LogsDir (Join-Path $preTemp 'logs') -ShotsDir (Join-Path $preTemp 'shots') 2>&1 | ForEach-Object { [string]$_ })
+        $code = $LASTEXITCODE
+        if ($code -eq 2 -and @($out | Where-Object { $_ -like "VERDICT could not run: $Reason*" }).Count -eq 1) { return @() }
+        return @("exit $code, output [$($out -join ' | ')]")
+    }
+    $preTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-moonlight-return-precondition-' + [Guid]::NewGuid().ToString('N'))
+    $preConfig = Join-Path $preTemp 'MediaStation\config'
+    $savedLocalAppData = $env:LOCALAPPDATA
+    try {
+        [void](New-Item -ItemType Directory -Path $preConfig -Force)
+        $env:LOCALAPPDATA = $preTemp
+        $missingExe = Join-Path $preTemp 'missing\MediaStation.exe'
+        Expect 'precondition: no MediaStation.exe (-StandIn)' (@(Get-CouldNotRunProblems -Arguments @('-StandIn', '-MediaStation', $missingExe) -Reason 'MediaStation.exe not found'))
+        $noClient = Join-Path $preTemp 'no-moonlight.exe'
+        [System.IO.File]::WriteAllText((Join-Path $preConfig 'settings.json'), (@{ moonlightExe = $noClient } | ConvertTo-Json))
+        Expect 'precondition: no Moonlight' (@(Get-CouldNotRunProblems -Arguments @('-MoonlightHost', '127.0.0.1', '-MediaStation', $missingExe) -Reason 'Moonlight.exe not found'))
+        $client = Join-Path $preTemp 'moonlight.exe'
+        [System.IO.File]::WriteAllText($client, '')
+        [System.IO.File]::WriteAllText((Join-Path $preConfig 'settings.json'), (@{ moonlightExe = $client } | ConvertTo-Json))
+        $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $closedPort = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port
+        $listener.Stop()
+        Expect 'precondition: no Sunshine' (@(Get-CouldNotRunProblems -Arguments @('-MoonlightHost', '127.0.0.1', '-SunshinePort', [string]$closedPort, '-MediaStation', $missingExe) -Reason 'Sunshine not reachable'))
+    }
+    finally {
+        $env:LOCALAPPDATA = $savedLocalAppData
+        Remove-Item -LiteralPath $preTemp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
     if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
     exit 0
@@ -674,7 +711,7 @@ if (-not $StandIn) {
     if (-not (Test-TcpPort -HostName $MoonlightHost -Port $SunshinePort)) { Write-Host "VERDICT could not run: Sunshine not reachable: ${MoonlightHost}:$SunshinePort"; exit 2 }
 }
 
-if (-not (Test-Path -LiteralPath $MediaStation)) { throw "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Write-Host "VERDICT could not run: MediaStation.exe not found: $MediaStation - publish Release first."; exit 2 }
 
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
 # so the checks of what it may find running come after it.
