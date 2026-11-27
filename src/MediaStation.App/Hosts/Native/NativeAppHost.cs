@@ -20,35 +20,26 @@ namespace MediaStation.App.Hosts.Native;
 /// stays silent without one; <see cref="RenewSession"/> and every <c>SendPage*</c> command stay silent (a native app has no page).
 /// The host reports facts and never raises a window itself (AD-14, AD-15): the WindowManager does that after the Orchestrator's command.
 /// Work runs on background tasks, so the port methods do not block the Orchestrator loop, and no exception crosses the port (AD-4).
-/// <see cref="ProcessExited"/> is sent at most once per started or adopted process (DW-58, the rule shared with <c>MoonlightHost</c>): a Stop after an exit
-/// the watcher already reported logs <c>exitAlreadyReported</c> and sends only <see cref="CommandCompleted"/>. The <c>adopted</c> flag goes
-/// to the <c>appWindowAttached</c> log entry and to <see cref="AppWindowAttached.Adopted"/> (a start by this instance is <c>false</c>, a found process <c>true</c>).
+/// The session code (registration, stop, exit watcher, adoption, the wait for the window) is the base <see cref="ProcessAppHost{TSession}"/> shared
+/// with <c>MoonlightHost</c> (DW-319, ticket 11.20), so both hosts have the same hardening. <see cref="ProcessExited"/> is sent at most once per
+/// started or adopted process (DW-58): a Stop after an exit the watcher already reported logs <c>exitAlreadyReported</c> and sends only
+/// <see cref="CommandCompleted"/>. The <c>adopted</c> flag goes to the <c>appWindowAttached</c> log entry and to <see cref="AppWindowAttached.Adopted"/>
+/// (a start by this instance is <c>false</c>, a found process <c>true</c>).
+/// <para>
+/// A <see cref="StartApp"/> first looks for a live process of the entry's absolute <c>exe</c> (F1): the session an earlier probe adopted, or a process
+/// found now, is reported as adopted and no second process starts (a single-instance app such as Plex would hand control to the orphaned one and
+/// its root would exit before a window). The wait for the window counts from the arrival of the command and ends in time for
+/// <see cref="ErrorCode.WindowNotFound"/> to come before the <c>Starting</c> deadline, with one last search of the window (F2, <see cref="HostWindow.Timeout"/>).
+/// </para>
 /// </summary>
-internal sealed class NativeAppHost : IAppHostPort
+internal sealed class NativeAppHost : ProcessAppHost<HostSession>
 {
     /// <summary>Source of the host's log entries.</summary>
-    public const string Src = "host";
+    public const string Src = HostSource;
 
-    private static readonly TimeSpan WindowTimeout = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan GracefulCloseTimeout = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan KillExitTimeout = TimeSpan.FromSeconds(5);
-    private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
-
-    private readonly ILog _log;
-    private readonly Action<IOrchestratorMessage> _post;
     private readonly IReadOnlyDictionary<string, NativeApp> _apps;
-    private readonly IWindowApi _windows;
-    private readonly Func<IReadOnlyList<KeyValuePair<int, int>>> _processParents;
     private readonly Func<IReadOnlyList<KeyValuePair<int, string>>> _imagePaths;
     private readonly Func<global::System.Diagnostics.ProcessStartInfo, IHostProcess?> _startProcess;
-    private readonly Func<int, IHostProcess?> _openProcess;
-    private readonly Func<long, bool> _postClose;
-    private readonly TimeProvider _time;
-    private readonly object _gate = new();
-    private readonly Dictionary<string, Session> _sessions = new(StringComparer.Ordinal);
-
-    /// <summary>Apps whose exit the watcher reported and that got neither a Stop nor a new session since; under <see cref="_gate"/>.</summary>
-    private readonly HashSet<string> _exitsReported = new(StringComparer.Ordinal);
 
     internal NativeAppHost(
         ILog log,
@@ -60,232 +51,77 @@ internal sealed class NativeAppHost : IAppHostPort
         Func<global::System.Diagnostics.ProcessStartInfo, IHostProcess?> startProcess,
         Func<int, IHostProcess?> openProcess,
         Func<long, bool> postClose,
-        TimeProvider time)
+        TimeProvider time,
+        TimeSpan windowTimeout)
+        : base(
+            log,
+            post,
+            windows,
+            processParents,
+            openProcess,
+            postClose,
+            time,
+            windowTimeout,
+            new HostEntryNames("nativeProbeFailed", "nativeWatchFailed", "nativeCommandFailed", "nativeAdoptionSearchFailed"))
     {
-        ArgumentNullException.ThrowIfNull(log);
-        ArgumentNullException.ThrowIfNull(post);
         ArgumentNullException.ThrowIfNull(apps);
-        ArgumentNullException.ThrowIfNull(windows);
-        ArgumentNullException.ThrowIfNull(processParents);
         ArgumentNullException.ThrowIfNull(imagePaths);
         ArgumentNullException.ThrowIfNull(startProcess);
-        ArgumentNullException.ThrowIfNull(openProcess);
-        ArgumentNullException.ThrowIfNull(postClose);
-        ArgumentNullException.ThrowIfNull(time);
 
-        _log = log;
-        _post = post;
         _apps = apps;
-        _windows = windows;
-        _processParents = processParents;
         _imagePaths = imagePaths;
         _startProcess = startProcess;
-        _openProcess = openProcess;
-        _postClose = postClose;
-        _time = time;
     }
 
-    /// <summary>Starts the app and waits for its window in the background; the result comes back as an Event with the same <c>cmdId</c>.</summary>
-    public void Start(StartApp command)
-    {
-        ArgumentNullException.ThrowIfNull(command);
+    /// <summary>A native app's main window has any class.</summary>
+    protected override string? WindowClass => null;
 
-        try
+    protected override async Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(HostSession session, StopApp command)
+    {
+        MarkStopping(session);
+        var outcome = await CloseAndKillAsync(session).ConfigureAwait(false);
+        return new Dictionary<string, object?> { ["graceful"] = outcome.Graceful };
+    }
+
+    protected override void ProbeCore(ProbeExisting command)
+    {
+        // Own session: the base re-reports its window.
+        if (ProbeOwnSession(command))
         {
-            _ = Task.Run(() => StartCoreAsync(command));
+            return;
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
+
+        if (!_apps.TryGetValue(command.AppId, out var entry) || !TryAbsoluteExe(entry, out var exePath))
         {
-            Fail(command, ex);
+            return;
         }
+
+        TryAdopt(
+            entry,
+            exePath,
+            "probe",
+            (window, pid) => _post(new AppWindowAttached(command.AppId, window.Hwnd, pid, Adopted: true)));
     }
 
     /// <summary>
-    /// Closes the app in the background (<c>WM_CLOSE</c>, then the process tree) and confirms with <see cref="CommandCompleted"/>, preceded by
-    /// <see cref="ProcessExited"/> unless the watcher reported that exit already; no session is success too (nothing to close).
+    /// The full path of the entry's <c>exe</c> when it is absolute. Without an absolute path there is nothing to compare an image path with, so the host
+    /// cannot tell whose process it is, and it neither adopts nor looks for a live process at a start.
     /// </summary>
-    public void Stop(StopApp command)
+    private static bool TryAbsoluteExe(NativeApp entry, out string exePath)
     {
-        ArgumentNullException.ThrowIfNull(command);
-
-        try
-        {
-            _ = Task.Run(() => StopCoreAsync(command));
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            Fail(command, ex);
-        }
+        exePath = string.Empty;
+        return ProcessRoots.TryFullPath(entry.Exe, out exePath) && Path.IsPathFullyQualified(entry.Exe);
     }
 
     /// <summary>
-    /// Attaches a live window of the app (own session, or a process with the same absolute <c>exe</c> path, e.g. after a MediaStation restart) and
-    /// reports <see cref="AppWindowAttached"/>; without one it stays silent. The search is slow, so it runs off the Orchestrator loop.
+    /// Adopts the first live process of the entry's <c>exe</c> that has a window and no owner here (<see cref="TryAdopt(string, IReadOnlyList{int}, IReadOnlyList{KeyValuePair{int, int}}, string, Func{HostSession}, Action{WindowInfo, int})"/>);
+    /// a root without a window or that cannot be opened is skipped without an entry.
     /// </summary>
-    public void Probe(ProbeExisting command)
+    private bool TryAdopt(NativeApp entry, string exePath, string trigger, Action<WindowInfo, int> report)
     {
-        ArgumentNullException.ThrowIfNull(command);
-
-        try
-        {
-            _ = Task.Run(() => ProbeCore(command));
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            _log.Error(Src, "nativeProbeFailed", ex, new Dictionary<string, object?> { ["appId"] = command.AppId });
-        }
-    }
-
-    /// <summary>A native app has no session to renew: silence is the right answer.</summary>
-    public void Renew(RenewSession command)
-    {
-        ArgumentNullException.ThrowIfNull(command);
-    }
-
-    /// <summary>A native app has no page and the Orchestrator sends this command to <c>web</c> apps only: it stays silent like <see cref="Renew"/>.</summary>
-    public void SendAction(SendPageAction command)
-    {
-        ArgumentNullException.ThrowIfNull(command);
-    }
-
-    /// <summary>A native app has no page and the Orchestrator sends this command to <c>web</c> apps only: it stays silent like <see cref="Renew"/>.</summary>
-    public void SendBack(SendPageBack command)
-    {
-        ArgumentNullException.ThrowIfNull(command);
-    }
-
-    /// <summary>A native app has no page and the Orchestrator sends this command to <c>web</c> apps only: it stays silent like <see cref="Renew"/>.</summary>
-    public void SendPause(SendPagePause command)
-    {
-        ArgumentNullException.ThrowIfNull(command);
-    }
-
-    /// <summary>A native app has no page: it stays silent like <see cref="Renew"/>, and <see cref="StopApp"/> gets its deadline in the Orchestrator.</summary>
-    public void SendPrepareClose(SendPagePrepareClose command)
-    {
-        ArgumentNullException.ThrowIfNull(command);
-    }
-
-    /// <summary>A native app has no page and the Orchestrator sends this command to <c>web</c> apps only: it stays silent like <see cref="Renew"/>.</summary>
-    public void SendOsk(SendPageOsk command)
-    {
-        ArgumentNullException.ThrowIfNull(command);
-    }
-
-    private async Task StopCoreAsync(StopApp command)
-    {
-        try
-        {
-            Session? session;
-            bool exitReported;
-            lock (_gate)
-            {
-                _sessions.Remove(command.AppId, out session);
-                exitReported = _exitsReported.Remove(command.AppId);
-            }
-
-            if (session is not null)
-            {
-                var graceful = await StopSessionAsync(session).ConfigureAwait(false);
-                _log.Info(Src, "appStopped", new Dictionary<string, object?>
-                {
-                    ["appId"] = command.AppId,
-                    ["cmdId"] = command.CmdId,
-                    ["graceful"] = graceful,
-                });
-            }
-
-            // DW-58: the watcher sets the flag and sends the fact in one section under `_gate`, and after `Stopping` it stays silent. A flag seen
-            // here means the fact is already queued before CommandCompleted; no flag means we send it only here.
-            lock (_gate)
-            {
-                exitReported |= session?.ExitReported == true;
-                if (exitReported)
-                {
-                    _log.Info(Src, "exitAlreadyReported", new Dictionary<string, object?>
-                    {
-                        ["appId"] = command.AppId,
-                        ["cmdId"] = command.CmdId,
-                    });
-                }
-                else
-                {
-                    _log.Info(Src, "processExited", new Dictionary<string, object?>
-                    {
-                        ["appId"] = command.AppId,
-                        ["cause"] = "stop",
-                    });
-                    _post(new ProcessExited(command.AppId));
-                }
-            }
-
-            _post(new CommandCompleted(command.CmdId));
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            Fail(command, ex);
-        }
-    }
-
-    private void ProbeCore(ProbeExisting command)
-    {
-        try
-        {
-            Session? session;
-            lock (_gate)
-            {
-                _sessions.TryGetValue(command.AppId, out session);
-            }
-
-            if (session is not null)
-            {
-                // Own session: either still starting (Process not set yet, and Start reports the window itself) or alive.
-                if (session.Process is { } own && !own.HasExited && FindWindow(own.Id) is { } ownWindow)
-                {
-                    _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id, Adopted: session.Adopted));
-                }
-
-                return;
-            }
-
-            // Without an absolute path there is nothing to compare an image path with, so the host cannot tell whose process it is.
-            if (!_apps.TryGetValue(command.AppId, out var entry) || !ProcessRoots.TryFullPath(entry.Exe, out var exePath) || !Path.IsPathFullyQualified(entry.Exe))
-            {
-                return;
-            }
-
-            var parents = _processParents();
-            foreach (var pid in MatchingRoots(_imagePaths(), parents, exePath))
-            {
-                if (WindowTreePicker.FindInTree(_windows.EnumerateTopLevel(), parents, pid, windowClass: null) is not { } window
-                    || _openProcess(pid) is not { } process)
-                {
-                    continue;
-                }
-
-                var adopted = new Session { Process = process, Hwnd = window.Hwnd, Adopted = true };
-                lock (_gate)
-                {
-                    if (_sessions.ContainsKey(command.AppId))
-                    {
-                        return;
-                    }
-
-                    // A new session process: an old exit report must not silence its ProcessExited.
-                    _exitsReported.Remove(command.AppId);
-                    _sessions[command.AppId] = adopted;
-                }
-
-                LogAttached(command.AppId, window, pid, adopted: true);
-                _post(new AppWindowAttached(command.AppId, window.Hwnd, pid, Adopted: true));
-                WatchExit(command.AppId, adopted, process);
-                return;
-            }
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            _log.Error(Src, "nativeProbeFailed", ex, new Dictionary<string, object?> { ["appId"] = command.AppId });
-        }
+        var parents = _processParents();
+        var roots = MatchingRoots(_imagePaths(), parents, exePath);
+        return TryAdopt(entry.Id, roots, parents, trigger, () => new HostSession(), report);
     }
 
     /// <summary>
@@ -309,7 +145,7 @@ internal sealed class NativeAppHost : IAppHostPort
         return ProcessRoots.Topmost(matching, parentOf);
     }
 
-    private async Task StartCoreAsync(StartApp command)
+    protected override async Task StartCoreAsync(StartApp command, long received)
     {
         try
         {
@@ -319,31 +155,16 @@ internal sealed class NativeAppHost : IAppHostPort
                 return;
             }
 
-            // The session is registered before the process starts, so a Stop from the gap is not lost; a second start of the same app
-            // first closes the previous session instead of orphaning it.
-            var session = new Session();
-            Session? previous;
-            lock (_gate)
+            // F1: a live process of this app (left by a previous MediaStation instance, or adopted by the probe) is reported, not started a second time.
+            if (TryAbsoluteExe(app, out var exePath) && TryReportExisting(command, report => TryAdopt(app, exePath, "start", report)))
             {
-                _sessions.Remove(app.Id, out previous);
-
-                // In the same section as the removal: the old process exiting after this point must not send ProcessExited during the new
-                // `Starting`, because the Orchestrator would go to `Failed`.
-                if (previous is not null)
-                {
-                    previous.Stopping = true;
-                    previous.StopRequested = true;
-                }
-
-                // A new session process: an old exit report must not silence its ProcessExited.
-                _exitsReported.Remove(app.Id);
-                _sessions[app.Id] = session;
+                return;
             }
 
-            if (previous is not null)
-            {
-                await StopSessionAsync(previous).ConfigureAwait(false);
-            }
+            // The session is registered before the process starts, so a Stop from the gap is not lost (the adoption search above is not covered,
+            // as in MoonlightHost); a second start of the same app first closes the previous session instead of orphaning it.
+            var session = new HostSession();
+            await RegisterForStartAsync(app.Id, session).ConfigureAwait(false);
 
             var info = new global::System.Diagnostics.ProcessStartInfo(app.Exe) { UseShellExecute = false };
             var args = app.Args ?? [];
@@ -388,7 +209,8 @@ internal sealed class NativeAppHost : IAppHostPort
                 ["pid"] = started.Id,
             });
 
-            var window = session.Stopping ? null : WaitForWindow(session, started);
+            // F2: the wait counts from the arrival of the command and ends with one last search of the window.
+            var window = FindStartedWindow(session, started, received);
             if (window is null || session.Stopping)
             {
                 // Only our own session is removed (by reference): a newer start may have written the next one already.
@@ -401,117 +223,12 @@ internal sealed class NativeAppHost : IAppHostPort
                 return;
             }
 
-            session.Hwnd = window.Hwnd;
-            LogAttached(app.Id, window, started.Id, adopted: false);
-            _post(new AppWindowAttached(app.Id, window.Hwnd, started.Id, Adopted: false));
-            _post(new CommandCompleted(command.CmdId));
-
-            WatchExit(app.Id, session, started);
+            ReportStarted(command, session, started, window);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             Fail(command, ex);
         }
-    }
-
-    private void LogAttached(string appId, WindowInfo window, int rootPid, bool adopted)
-    {
-        _log.Info(Src, "appWindowAttached", new Dictionary<string, object?>
-        {
-            ["appId"] = appId,
-            ["hwnd"] = window.Hwnd,
-            ["class"] = window.ClassName,
-            ["rootPid"] = rootPid,
-            ["adopted"] = adopted,
-        });
-    }
-
-    private void WatchExit(string appId, Session session, IHostProcess process)
-    {
-        _ = Task.Run(async () =>
-        {
-            try
-            {
-                await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
-
-                // DW-58: decision, flag, deregistration and ProcessExited in one section under `_gate` (the DW-3 rule of the browser host).
-                // `_post` only enqueues to the loop, so it does not block under the lock.
-                lock (_gate)
-                {
-                    if (session.Stopping)
-                    {
-                        return;
-                    }
-
-                    session.ExitReported = true;
-                    if (_sessions.TryGetValue(appId, out var current) && ReferenceEquals(current, session))
-                    {
-                        _sessions.Remove(appId);
-                        _exitsReported.Add(appId);
-                    }
-
-                    _log.Info(Src, "processExited", new Dictionary<string, object?>
-                    {
-                        ["appId"] = appId,
-                        ["cause"] = "exit",
-                    });
-                    _post(new ProcessExited(appId));
-                }
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                _log.Error(Src, "nativeWatchFailed", ex, new Dictionary<string, object?> { ["appId"] = appId });
-            }
-        });
-    }
-
-    /// <summary>Waits for the app window in the process tree; the process exiting or the session being stopped ends the wait at once.</summary>
-    private WindowInfo? WaitForWindow(Session session, IHostProcess process)
-    {
-        var start = _time.GetTimestamp();
-        return WindowWait.FindWindow(
-            () => FindWindow(process.Id),
-            () => process.HasExited,
-            () => session.Stopping,
-            () => Task.Delay(PollInterval, _time).GetAwaiter().GetResult(),
-            () => _time.GetElapsedTime(start),
-            WindowTimeout);
-    }
-
-    private WindowInfo? FindWindow(int rootPid) =>
-        WindowTreePicker.FindInTree(_windows.EnumerateTopLevel(), _processParents(), rootPid, windowClass: null);
-
-    private void Unregister(string appId, Session session)
-    {
-        lock (_gate)
-        {
-            if (_sessions.TryGetValue(appId, out var current) && ReferenceEquals(current, session))
-            {
-                _sessions.Remove(appId);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Graceful close (<c>WM_CLOSE</c> to the attached window, up to 5 s for the root to exit), then killing the whole process tree and waiting up
-    /// to 5 s for the root. Returns whether the root exited on its own.
-    /// </summary>
-    private async Task<bool> StopSessionAsync(Session session)
-    {
-        // Under `_gate`, because the watcher decides on the report in a section under the same lock: after this point it stays silent.
-        lock (_gate)
-        {
-            session.Stopping = true;
-            session.StopRequested = true;
-        }
-
-        if (session.Process is not { } process)
-        {
-            return false;
-        }
-
-        return await ProcessTreeStop.CloseThenKillAsync(
-            process, session.Hwnd, _postClose, _time, _log, Src, GracefulCloseTimeout, KillExitTimeout).ConfigureAwait(false);
     }
 
     private void FailWith(StartApp command, string reason)
@@ -523,31 +240,5 @@ internal sealed class NativeAppHost : IAppHostPort
             ["reason"] = reason,
         });
         _post(new CommandFailed(command.CmdId, reason is "windowTimeout" or "exitedBeforeWindow" ? ErrorCode.WindowNotFound : ErrorCode.Unexpected));
-    }
-
-    private void Fail(Command command, Exception ex)
-    {
-        _log.Error(Src, "nativeCommandFailed", ex, new Dictionary<string, object?> { ["cmdId"] = command.CmdId });
-        _post(new CommandFailed(command.CmdId, ErrorCode.Unexpected));
-    }
-
-    private sealed class Session
-    {
-        public volatile IHostProcess? Process;
-
-        /// <summary>The process was found alive by a probe, not started by this instance: the repeated fact of this session says so (<see cref="AppWindowAttached.Adopted"/>).</summary>
-        public bool Adopted;
-
-        /// <summary>Handle of the attached window for the graceful close; 0 while the window is not found yet.</summary>
-        public long Hwnd;
-
-        /// <summary>The session is being closed (Stop, restart or window timeout): the watcher does not report <see cref="ProcessExited"/>.</summary>
-        public volatile bool Stopping;
-
-        /// <summary>Closing was requested from outside (Stop or restart), not by the window timeout.</summary>
-        public volatile bool StopRequested;
-
-        /// <summary>The watcher reported this process's exit; read and set under the host's <c>_gate</c>.</summary>
-        public bool ExitReported;
     }
 }

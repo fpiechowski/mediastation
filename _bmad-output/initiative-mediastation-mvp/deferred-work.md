@@ -3390,8 +3390,9 @@ source_spec: epic-moonlight-native, ticket 10.12 (Boundaries & Constraints, Neve
 severity: low
 reason: Sweep 10.12 wydzielił tylko to, co nie dotyka stanu sesji: zamknięcie drzewa procesu (`ProcessTreeStop`), wybór korzeni (`ProcessRoots`) i start/otwarcie procesu (`SystemHostProcess`). Wspólna baza sesji to kod pod `_gate` z regułą DW-58 (`ProcessExited` najwyżej raz na proces) i z różnymi wpisami porażek startu (`nativeStartFailed` i `moonlightStartFailed`), więc zmiana jest zmianą zachowania pod współbieżnością, nie sprzątaniem. `BrowserHost.StopSessionAsync` ma ten sam wzorzec zamknięcia, ale świadomie nie używa `ProcessTreeStop` (grace 3 s, zawsze `CloseMainWindow`, zawsze zabija drzewo i dodaje `appId` do wpisu), więc włączenie go do wspólnej podstawy też zmienia zachowanie. Do zrobienia: osobny ticket z testami wyścigu stop / wyjście / start dla obu hostów.
 Update 2026-11-25 (auto), Sofia (retro epic-moonlight-native), ran on MEDIASTATION (F7BSI, EliteMini Series): przeniesiony do epic-deploy-resilience, wpis 20 (parytet hostów, F1, F2) buduje wspólną bazę sesji z testami wyścigu.
+Update 2026-11-27 (auto), Dev 11.20 [ticket 11.20], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zbudowano wspólną bazę `ProcessAppHost<TSession>` (`src/MediaStation.App/Hosts/ProcessAppHost.cs`) z `HostSession` i `HostTimes`/`HostWindow`/`HostEntryNames` (`HostSession.cs`, `HostTimes.cs`): sesja, rejestracja, `StopCoreAsync`, `WatchExit`, `LogAttached`, `Unregister`, adopcja, czekanie na okno od komendy z ostatnim `FindWindow`; `NativeAppHost` i `MoonlightHost` ją dziedziczą, `MoonlightHost` bez zmiany zachowania i nazw wpisów (zbiór wpisów `warn` `{nativeStartFailed, moonlightQuitFailed, processKillTimedOut}` pilnuje test źródła). Testy wyścigu stop / wyjście / start dla obu hostów: `tests/MediaStation.Core.Tests/HostSessionRaceTests.cs`. Gałąź `ticket/11.20-parytet-hostow-nativeapphost-sprawdza-zywy-proces` (commit w handoffie Dev 11.20); `dotnet test MediaStation.slnx`: 5416 testów, 0 porażek, 1 pominięty (opt-in DW-301); cztery pliki testów Moonlighta bez zmian, lista testów identyczna z baseline. Dodatkowa zmiana przy tym: `await Task.Yield()` w `RegisterForStartAsync` po zamknięciu poprzedniej sesji (kontynuacja nie blokuje wątku zegara; zachowanie hosta poza wątkiem bez zmian). Wpis zostaje otwarty: zamyka go Ticket lead po E2E `pass`.
 owner: epic-deploy-resilience
-status: open
+status: done 2026-11-27 (ticket 11.20)
 
 ### DW-320: `Hwnd` sesji i post `AppWindowAttached` nie są pod `_gate` w `NativeAppHost` i `MoonlightHost`.
 origin: `deferred` planu ticketu 10.3 (przeniesione przez Dev 10.12, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3656,5 +3657,32 @@ location: `tests/MediaStation.App.Tests/SingleInstanceTests.cs` (`An_abandoned_m
 source_spec: epic-deploy-resilience, ticket 11.2 (R4/N3, `mutexUnavailable` i `mutexAbandoned`)
 severity: low (test środowiska: raz na kilka pełnych przebiegów, porażka w 4 ms; osobno `SingleInstanceTests` 5 z 5 zielone na master `eae2eea`; ani 11.14, ani 11.18 nie dotykają `SingleInstance`)
 reason: Test porzuca mutex `Local\MediaStation.SingleInstance` (albo jego testowy odpowiednik) w jednym wątku i oczekuje, że drugi właściciel weźmie go z ostrzeżeniem. W pełnym przebiegu obu projektów naraz porażka pojawia się sporadycznie; prawdopodobna przyczyna to współdzielona nazwa mutexu z innym testem lub procesem w tej samej sesji albo zależność od kolejności wątków. Przyczyny nie ustalono. Poprawka (tylko test): unikalna nazwa mutexu na test i jawne czekanie na koniec wątku porzucającego przed asercją.
+owner: epic-deploy-resilience
+status: open
+
+### DW-349: `check-moonlight-host.ps1` i `check-moonlight-return.ps1` piszą `config\apps.json` i `settings.json` użytkownika.
+origin: Dev 11.20 (plan, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-moonlight-host.ps1`, `tools/check-moonlight-return.ps1`
+source_spec: epic-deploy-resilience, ticket 11.20 (plan, Never)
+severity: low
+reason: Ticket 11.20 przeniósł do izolowanego data roota tylko `check-native-tracer.ps1` (kopia aplikacji, `install.json`, `Write-CheckConfig`, AD-17). Obie kontrole Moonlighta nadal podmieniają `%LOCALAPPDATA%\MediaStation\config\apps.json` i `settings.json` użytkownika (kopia i przywrócenie w `finally`, `moonlightExe` wskazujący klienta albo stand-in), więc przerwany bieg zostawia `apps.json.restore-bak`, a ich E2E nie wolno uruchamiać na maszynie z danymi użytkownika bez uwagi. Dlatego E2E 11.20 nie uruchamia ich na żywo; kod `MoonlightHost` po przejściu na wspólną bazę (DW-319) pokrywają niezmienione testy Moonlighta i nowe testy wyścigu. Naprawa to ten sam wzór co w 11.5 i 11.20: kopia aplikacji, `install.json`, `Write-CheckConfig` z `moonlightExe` w `settings.json` danych kontroli, log pod katalogiem kontroli, asercje izolacji (hash `config\`, `Get-UserLogStartProblems`, brak procesów spod katalogu kontroli) jak w DW-322.
+owner: epic-deploy-resilience
+status: open
+
+### DW-350: `check-osk-netflix/foreground.ps1` (F1) zakłada, że tytuł okna Notatnika zawiera nazwę pliku kontroli.
+origin: Dev 11.20 #2 (poprawka N2 w `check-native-tracer.ps1`, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-osk-netflix/foreground.ps1` (krok F1, `Wait-WindowTitle ... -Seconds 8`, potem `throw` gdy tytuł nie zawiera `$fgStem`; sprzątanie `:778` szuka Notatnika po tytule)
+source_spec: epic-deploy-resilience, ticket 11.20 (E2E próba 1, porażka N2)
+severity: low (nie dotknięte w 11.20; nie wiadomo, czy kontrola jest dziś zielona na tym Notatniku)
+reason: Notatnik z Windows 11 na UM760 zwraca tytuł `Notatnik` bez nazwy pliku (zakładka niesie nazwę), więc to samo założenie, które w 11.20 zdjęto z N2 w `check-native-tracer.ps1`, rzuca w F1 tej kontroli i zostawia okno poza sprzątaniem po tytule. W F1 tytuł chroni przed wysłaniem klawiszy do cudzego okna Notatnika, więc nie wolno go po prostu zluzować: trzeba zastąpić dowodem tożsamości okna (pid właściciela okna z `appLaunch`/`rootPid`, klasa `Notepad`) jak w `Get-NotepadWindowProblems` z 11.20, a sprzątanie robić po pidzie właściciela okna. Przed zmianą sprawdzić, czy `check-osk-netflix` przechodzi dziś w kroku F1.
+owner: epic-deploy-resilience
+status: open
+
+### DW-351: `check-supervise.ps1` does not list the warn entry `updateCheckFailed`, so a GitHub 403 on the update check fails the verdict.
+origin: Build 11.20 (E2E #2 and the Ticket lead's repeat, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-supervise.ps1` (the per-run warn list of step 11 and the run A warn count)
+source_spec: epic-deploy-resilience, ticket 11.20 (E2E checks, attempt 2)
+severity: low
+reason: When the update check gets HTTP 403 from GitHub (rate limit), the app logs the warn entry `updateCheckFailed`. The warn list of every run does not allow it, so `check-supervise.ps1` ends `VERDICT FAIL` with 20 problems that all name this entry, and run A counts it as a second warn next to `appStateChanged`. Attempt 1 passed when the check was not rate limited. A fix is to isolate the update check in the check (no network) or to allow `updateCheckFailed` with `httpStatus` 403 on the list.
 owner: epic-deploy-resilience
 status: open

@@ -1,0 +1,195 @@
+using System.Collections.Concurrent;
+using MediaStation.App.Hosts;
+using MediaStation.App.Orchestrator;
+using MediaStation.App.Platform.Input;
+using MediaStation.App.Platform.Window;
+using MediaStation.Core.Config;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
+using MediaStation.Core.Logging;
+using MediaStation.Core.Orchestrator;
+using MediaStation.Core.Ports;
+using Microsoft.Extensions.Time.Testing;
+using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
+
+namespace MediaStation.Core.Tests;
+
+/// <summary>
+/// Ticket 11.20 (F1, F2): a <c>native</c> tile under the real <see cref="OrchestratorLoop"/> and <see cref="CommandRouter"/>, with the real
+/// <c>NativeAppHost</c> on the fake process, windows and clock of <see cref="NativeAppHostTests.Rig"/>. The assertions read the log and the published
+/// snapshots: a MediaStation restart over a live single-instance app, and a start whose window never comes.
+/// </summary>
+public class NativeAppLoopTests
+{
+    private const string AppId = "plex";
+    private const string Exe = @"C:\Apps\Plex\Plex.exe";
+
+    /// <summary>
+    /// F1: the startup probe is held at its process snapshot, the user's OK arrives first and adopts the live app. The tile goes
+    /// <c>starting → foreground</c>, no second process starts, and nothing is logged as a warning (no <c>exitedBeforeWindow</c>).
+    /// </summary>
+    [Fact]
+    public void A_quick_ok_after_a_restart_over_a_live_app_adopts_it_and_starts_no_second_instance()
+    {
+        var rig = new NativeAppHostTests.Rig { BlockFirstImagePaths = true };
+        rig.Adoptable(700);
+        using var fixture = new Fixture(rig, startingTimeout: 30);
+        Assert.True(rig.ImagePathsEntered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "the startup probe did not reach its snapshot");
+
+        fixture.Loop.Post(new LaunchApp(AppId));
+        fixture.WaitForState(AppLifecycleState.Foreground);
+        rig.ReleaseImagePaths.Set();
+        Thread.Sleep(200);
+
+        Assert.Empty(rig.Starts);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg is "appLaunch" or "nativeStartFailed");
+        Assert.Equal(true, Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached").Data!["adopted"]);
+        Assert.Equal(["starting", "foreground"], fixture.StateTrail());
+        Assert.Empty(fixture.WarningsAndErrors());
+        Assert.Equal(AppLifecycleState.Foreground, fixture.LastState);
+    }
+
+    /// <summary>F2: no window comes. The failure is the host's <c>WindowNotFound</c>, before the <c>Starting</c> deadline, so the tile does not end in <c>TimerElapsed</c>.</summary>
+    [Theory]
+    [InlineData(30, 20)]
+    [InlineData(10, 8)]
+    public void No_window_enters_failed_with_window_not_found_before_the_starting_deadline(int startingTimeout, int windowSeconds)
+    {
+        var rig = new NativeAppHostTests.Rig(windowTimeout: HostWindow.Timeout(startingTimeout));
+        var process = rig.Prepare();
+        using var fixture = new Fixture(rig, startingTimeout);
+
+        fixture.Loop.Post(new LaunchApp(AppId));
+        fixture.WaitForLog("appLaunch");
+        fixture.AdvanceUntil(
+            () => rig.Log.Entries.Any(e => e.Msg == "commandFailed"),
+            TimeSpan.FromSeconds(startingTimeout) - TimeSpan.FromMilliseconds(200));
+        fixture.WaitForState(AppLifecycleState.Failed);
+
+        var elapsed = fixture.Elapsed;
+        Assert.True(elapsed >= TimeSpan.FromSeconds(windowSeconds), $"failed after {elapsed}");
+        Assert.True(elapsed < TimeSpan.FromSeconds(startingTimeout), $"failed after {elapsed}, the Starting deadline is {startingTimeout} s");
+        var failure = Assert.Single(rig.Log.Entries, e => e.Msg == "commandFailed");
+        Assert.Equal(ErrorCode.WindowNotFound, failure.Data!["errorCode"]);
+        var transition = Assert.Single(rig.Log.Entries, e => e.Msg == "appStateChanged" && Equals(e.Data!["to"], AppLifecycleState.Failed));
+        Assert.Equal(nameof(CommandFailed), transition.Data!["cause"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Data is not null && e.Data.Values.Any(v => Equals(v?.ToString(), "TimerElapsed")));
+        Assert.Equal("windowTimeout", Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed").Data!["reason"]);
+        Assert.Equal(1, process.KillCalls);
+        Assert.Equal(["starting", "failed"], fixture.StateTrail());
+    }
+
+    /// <summary>The host, the router and the loop wired as in the composition root, over a fake world and a fake clock.</summary>
+    private sealed class Fixture : IDisposable
+    {
+        private readonly ConcurrentQueue<ShellSnapshot> _published = new();
+        private readonly TimerScheduler _timers;
+        private readonly NativeAppHostTests.Rig _rig;
+        private OrchestratorLoop? _loop;
+
+        public Fixture(NativeAppHostTests.Rig rig, int startingTimeout)
+        {
+            _rig = rig;
+            var config = new LoadedConfig(
+                new AppsConfig([new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", Exe)]),
+                new InputConfig([], []),
+                new Settings { StartingTimeout = startingTimeout });
+            _timers = new TimerScheduler(rig.Time, message => _loop?.Post(message));
+            var router = new CommandRouter(
+                new Dictionary<string, AppType>(StringComparer.Ordinal) { [AppId] = AppType.Native },
+                new Dictionary<AppType, IAppHostPort> { [AppType.Native] = rig.Port },
+                new LogWindowManagerPort(rig.Log),
+                new SilentAudioRouter(),
+                new InputHubRoutingPort(new InputRoutingState(), rig.Log),
+                new SilentKeyInjection(),
+                _timers,
+                new LogOskPort(rig.Log),
+                rig.Log);
+            _loop = new OrchestratorLoop(new CoreOrchestrator(config, rig.Time), router.Dispatch, _published.Enqueue, _ => { }, rig.Log);
+            rig.Forward = message => _loop?.Post(message);
+            _loop.Start();
+            WaitFor(() => !_published.IsEmpty, "the startup snapshot");
+        }
+
+        public OrchestratorLoop Loop => _loop!;
+
+        /// <summary>Fake time since the rig was created.</summary>
+        public TimeSpan Elapsed => _rig.Time.GetUtcNow() - _rig.Started;
+
+        public AppLifecycleState? LastState => _published.LastOrDefault()?.Apps.Single().State;
+
+        public void WaitForState(AppLifecycleState state) => WaitFor(() => LastState == state, $"the tile in {state}");
+
+        public void WaitForLog(string msg) => WaitFor(() => _rig.Log.Entries.Any(e => e.Msg == msg), $"log entry {msg}");
+
+        public void WaitFor(Func<bool> condition, string what)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (!condition())
+            {
+                if (DateTime.UtcNow > deadline)
+                {
+                    throw new TimeoutException($"Timed out waiting for {what}; log: {string.Join(", ", _rig.Log.Messages())}.");
+                }
+
+                Thread.Sleep(5);
+            }
+        }
+
+        /// <summary>
+        /// Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds, but never to <paramref name="limit"/>
+        /// (fake time since the rig was created) or past it: there the clock stops and only real time passes, so a host thread lagging under load
+        /// finishes its work instead of the fake clock reaching the <c>Starting</c> deadline first (TimerElapsed instead of the host's CommandFailed).
+        /// </summary>
+        public void AdvanceUntil(Func<bool> done, TimeSpan limit)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            var step = TimeSpan.FromMilliseconds(100);
+            while (!done())
+            {
+                if (DateTime.UtcNow > deadline)
+                {
+                    throw new TimeoutException($"The condition did not hold; log: {string.Join(", ", _rig.Log.Messages())}.");
+                }
+
+                if (Elapsed + step < limit)
+                {
+                    _rig.Time.Advance(step);
+                }
+
+                Thread.Sleep(5);
+            }
+        }
+
+        public IReadOnlyList<LogEntry> WarningsAndErrors() => _rig.Log.Entries.Where(e => e.Level >= LogLevel.Warn).ToArray();
+
+        /// <summary>The states the tile went through, from the <c>appStateChanged</c> entries (the first one is the state after <c>NotRunning</c>).</summary>
+        public IReadOnlyList<string> StateTrail() => _rig.Log.Entries
+            .Where(e => e.Msg == "appStateChanged")
+            .Select(e => char.ToLowerInvariant(e.Data!["to"]!.ToString()![0]) + e.Data["to"]!.ToString()![1..])
+            .ToArray();
+
+        public void Dispose()
+        {
+            // A failed test can leave the host's poll thread in a fake-clock delay: a long step ends that wait before the loop goes away.
+            _rig.ReleaseImagePaths.Set();
+            _rig.Time.Advance(TimeSpan.FromMinutes(1));
+            _loop?.Dispose();
+            _timers.Dispose();
+        }
+    }
+
+    private sealed class SilentAudioRouter : IAudioRouterPort
+    {
+        public void Execute(AudioCommand command)
+        {
+        }
+    }
+
+    private sealed class SilentKeyInjection : IKeyInjectionPort
+    {
+        public void Execute(SendKey command)
+        {
+        }
+    }
+}

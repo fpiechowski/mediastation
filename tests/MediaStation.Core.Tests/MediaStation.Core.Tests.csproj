@@ -94,6 +94,10 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\HostProcess.cs" Link="App\HostProcess.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\ProcessTreeStop.cs" Link="App\ProcessTreeStop.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessRoots.cs" Link="App\ProcessRoots.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessParentMap.cs" Link="App\ProcessParentMap.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\HostSession.cs" Link="App\HostSession.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\HostTimes.cs" Link="App\HostTimes.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\ProcessAppHost.cs" Link="App\ProcessAppHost.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Moonlight\MoonlightHost.cs" Link="App\MoonlightHost.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Moonlight\MoonlightCli.cs" Link="App\MoonlightCli.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessCommandLine.cs" Link="App\ProcessCommandLine.cs" />

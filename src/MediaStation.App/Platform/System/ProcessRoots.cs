@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using MediaStation.App.Platform.Audio;
 
 namespace MediaStation.App.Platform.System;
 
@@ -18,7 +17,7 @@ internal static class ProcessRoots
         ArgumentNullException.ThrowIfNull(matching);
         ArgumentNullException.ThrowIfNull(parentOf);
 
-        var parents = ProcessTreeMatcher.ToParentMap(parentOf);
+        var parents = ProcessParentMap.From(parentOf);
         return matching.Where(pid => !parents.TryGetValue(pid, out var parent) || !matching.Contains(parent)).Order().ToList();
     }
 

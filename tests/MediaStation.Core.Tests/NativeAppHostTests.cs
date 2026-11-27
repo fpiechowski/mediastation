@@ -141,10 +141,13 @@ public class NativeAppHostTests
         Assert.Contains(rig.Log.Entries, e => e.Msg == "nativeCommandFailed" && e.Level == LogLevel.Error);
     }
 
-    [Fact]
-    public async Task No_window_in_20_seconds_kills_the_tree_and_fails_without_an_exit_fact()
+    /// <summary>F2 (ticket 11.20): the wait for the window takes its limit from <c>startingTimeout</c> (<see cref="HostWindow.Timeout"/>), not from a constant.</summary>
+    [Theory]
+    [InlineData(30, 20)]
+    [InlineData(10, 8)]
+    public async Task No_window_in_the_configured_time_kills_the_tree_and_fails_without_an_exit_fact(int startingTimeout, int expectedSeconds)
     {
-        var rig = new Rig();
+        var rig = new Rig(windowTimeout: HostWindow.Timeout(startingTimeout));
         var process = rig.Prepare();
         rig.Port.Start(new StartApp(1, AppId));
         await rig.WaitLog("appLaunch");
@@ -156,7 +159,66 @@ public class NativeAppHostTests
         Assert.Equal("windowTimeout", Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed").Data!["reason"]);
         Assert.Equal(1, process.KillCalls);
         Assert.DoesNotContain(rig.Posted, m => m is ProcessExited or AppWindowAttached);
-        Assert.True(rig.Time.GetUtcNow() - rig.Started >= TimeSpan.FromSeconds(20));
+        var elapsed = rig.Time.GetUtcNow() - rig.Started;
+        Assert.True(
+            elapsed >= TimeSpan.FromSeconds(expectedSeconds) && elapsed < TimeSpan.FromSeconds(expectedSeconds + 1),
+            $"elapsed {elapsed}, the failure must come {expectedSeconds} s after the command, before the {startingTimeout} s Starting deadline");
+    }
+
+    /// <summary>F2: the limit counts from the arrival of <c>StartApp</c>, so a slow <c>Process.Start</c> is inside it.</summary>
+    [Fact]
+    public async Task The_window_timeout_counts_from_the_start_command_and_not_from_the_process_start()
+    {
+        var rig = new Rig(windowTimeout: TimeSpan.FromSeconds(8)) { StartDelay = TimeSpan.FromSeconds(3) };
+        rig.Prepare();
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, ErrorCode.WindowNotFound), rig.Posted[0]);
+        var elapsed = rig.Time.GetUtcNow() - rig.Started;
+        Assert.True(elapsed >= TimeSpan.FromSeconds(8) && elapsed < TimeSpan.FromSeconds(9), $"elapsed {elapsed}, the 3 s start must not extend the wait");
+    }
+
+    /// <summary>F2, the restart: the stop of the old session (5 s grace, then the kill) comes out of the same 20 s, and the failure is <c>WindowNotFound</c> before the 30 s <c>Starting</c> deadline.</summary>
+    [Fact]
+    public async Task A_restart_with_a_slow_stop_of_the_old_session_fails_20_seconds_after_the_second_command()
+    {
+        var rig = new Rig();
+        var first = await rig.StartAttached(1);
+        rig.IgnoreClose = true;
+        rig.Prepare();
+        var commandAt = rig.Time.GetUtcNow();
+
+        rig.Port.Start(new StartApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 3);
+        await rig.Settled(3);
+
+        Assert.Equal(new CommandFailed(2, ErrorCode.WindowNotFound), rig.Posted[2]);
+        var elapsed = rig.Time.GetUtcNow() - commandAt;
+        Assert.True(elapsed >= TimeSpan.FromSeconds(20) && elapsed < TimeSpan.FromSeconds(21), $"elapsed {elapsed} since the second command");
+        Assert.Equal(1, first.KillCalls);
+        Assert.DoesNotContain(rig.Posted, m => m is ProcessExited);
+    }
+
+    /// <summary>F2: a window that is there when the wait runs out is attached by the last search, not killed as <c>windowTimeout</c>.</summary>
+    [Fact]
+    public async Task A_window_present_when_the_wait_runs_out_is_attached_and_not_killed()
+    {
+        // The start uses up the whole budget, so the wait loop never searches; only the last look can find the window.
+        var rig = new Rig(windowTimeout: TimeSpan.FromSeconds(2)) { StartDelay = TimeSpan.FromSeconds(3) };
+        var process = rig.Prepare();
+        rig.AddWindow(process.Id);
+        rig.Port.Start(new StartApp(1, AppId));
+
+        await rig.Settled(2);
+
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), rig.Posted[0]);
+        Assert.Equal(new CommandCompleted(1), rig.Posted[1]);
+        Assert.Equal(0, process.KillCalls);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "nativeStartFailed");
     }
 
     [Fact]
@@ -526,6 +588,142 @@ public class NativeAppHostTests
         Assert.Equal(0, rig.Windows.RaiseCalls);
     }
 
+    /// <summary>F1 (ticket 11.20): a live process of the entry is adopted at the start instead of starting a second one.</summary>
+    [Fact]
+    public async Task Start_with_a_live_process_of_the_app_reports_it_and_starts_no_second_one()
+    {
+        var rig = new Rig();
+        rig.Adoptable(700);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true), new CommandCompleted(1)], rig.Posted);
+        Assert.Empty(rig.Starts);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appLaunch");
+        var attached = Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+        Assert.Equal(true, attached.Data!["adopted"]);
+        Assert.Equal(700, attached.Data["rootPid"]);
+    }
+
+    [Fact]
+    public async Task Start_after_an_adopting_probe_reports_the_same_window_without_a_second_search()
+    {
+        var rig = new Rig();
+        rig.Adoptable(700);
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(1);
+
+        rig.Port.Start(new StartApp(2, AppId));
+        await rig.Settled(3);
+
+        Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true), new CommandCompleted(2)], rig.Posted.Skip(1));
+        Assert.Equal(1, rig.ImagePathCalls);
+        Assert.Empty(rig.Starts);
+    }
+
+    [Fact]
+    public async Task Start_after_an_adoption_whose_window_is_gone_starts_a_new_process_and_closes_the_old_one()
+    {
+        var rig = new Rig();
+        var old = rig.Adoptable(700);
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.Settled(1);
+        rig.Windows.Remove(7001);
+
+        var started = await rig.StartAttached(2);
+
+        Assert.Equal([new AppWindowAttached(AppId, started.Id + 1, started.Id, Adopted: false), new CommandCompleted(2)], rig.Posted.Skip(1));
+        Assert.Single(rig.Starts);
+        Assert.True(old.HasExited);
+        Assert.Equal(1, rig.ImagePathCalls);
+        Assert.DoesNotContain(rig.Posted, m => m is ProcessExited);
+    }
+
+    [Fact]
+    public async Task Start_with_a_live_process_without_a_window_starts_a_new_one()
+    {
+        var rig = new Rig();
+        rig.Adoptable(700, withWindow: false);
+
+        var started = await rig.StartAttached(1);
+
+        Assert.Equal(new AppWindowAttached(AppId, started.Id + 1, started.Id, Adopted: false), rig.Posted[0]);
+        Assert.Single(rig.Starts);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "appLaunch");
+        Assert.Equal(false, Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached").Data!["adopted"]);
+    }
+
+    [Fact]
+    public async Task Start_whose_search_throws_logs_the_error_and_starts_a_new_process()
+    {
+        var rig = new Rig { ImagePathsThrow = true };
+
+        await rig.StartAttached(1);
+
+        var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "nativeAdoptionSearchFailed");
+        Assert.Equal(LogLevel.Error, failed.Level);
+        Assert.Equal(AppId, failed.Data!["appId"]);
+        Assert.Single(rig.Starts);
+        Assert.IsType<CommandCompleted>(rig.Posted[1]);
+    }
+
+    [Fact]
+    public async Task Start_of_an_exe_without_a_path_does_not_search()
+    {
+        var rig = new Rig(new NativeApp(AppId, AppCategory.Video, "Plex", "plex.png", "Plex.exe"));
+        rig.Adoptable(700, @"C:\Apps\Plex\Plex.exe");
+
+        await rig.StartAttached(1);
+
+        Assert.Equal(0, rig.ImagePathCalls);
+        Assert.Single(rig.Starts);
+    }
+
+    /// <summary>The probe holds at its snapshot, the start finds and adopts the process: the probe then loses the registration and stays silent.</summary>
+    [Fact]
+    public async Task A_start_that_adopts_while_a_probe_is_still_searching_gives_one_session_and_one_fact_per_command()
+    {
+        var rig = new Rig { BlockFirstImagePaths = true };
+        rig.Adoptable(700);
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        Assert.True(rig.ImagePathsEntered.Wait(Wait, Ct));
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+        rig.ReleaseImagePaths.Set();
+        await Task.Delay(200, Ct);
+
+        Assert.Equal([new AppWindowAttached(AppId, 7001, 700, Adopted: true), new CommandCompleted(1)], rig.Posted);
+        Assert.Empty(rig.Starts);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+    }
+
+    [Fact]
+    public async Task A_probe_racing_a_start_gives_one_session_and_no_process_start()
+    {
+        for (var round = 0; round < 50; round++)
+        {
+            var rig = new Rig();
+            rig.Adoptable(700);
+
+            var probe = Task.Run(() => rig.Port.Probe(new ProbeExisting(5, AppId)), Ct);
+            var start = Task.Run(() => rig.Port.Start(new StartApp(1, AppId)), Ct);
+            await Task.WhenAll(probe, start);
+            await rig.WaitCompleted(1);
+            await Task.Delay(100, Ct);
+
+            Assert.Empty(rig.Starts);
+            Assert.Single(rig.Posted, m => m is CommandCompleted);
+            Assert.All(rig.Posted.OfType<AppWindowAttached>(), m => Assert.Equal(new AppWindowAttached(AppId, 7001, 700, Adopted: true), m));
+            Assert.InRange(rig.Posted.OfType<AppWindowAttached>().Count(), 1, 2);
+
+            rig.Port.Stop(new StopApp(9, AppId));
+            await rig.AdvanceUntil(() => rig.Posted.Any(m => m is CommandCompleted { CmdId: 9 }));
+            Assert.Single(rig.Posted, m => m is ProcessExited);
+        }
+    }
+
     [Fact]
     public void Matching_roots_are_the_matching_pids_whose_parent_does_not_match()
     {
@@ -538,7 +736,7 @@ public class NativeAppHostTests
     }
 
     /// <summary>Port with a fake world: every start gives a new process and, for <see cref="StartAttached"/>, a window of the root.</summary>
-    private sealed class Rig
+    internal sealed class Rig
     {
         private readonly object _gate = new();
         private readonly List<IOrchestratorMessage> _posted = [];
@@ -549,7 +747,7 @@ public class NativeAppHostTests
         private int _nextPid = FirstPid;
         private FakeProcess? _pendingStart;
 
-        public Rig(NativeApp? app = null)
+        public Rig(NativeApp? app = null, TimeSpan? windowTimeout = null)
         {
             Started = Time.GetUtcNow();
             Port = new NativeAppHost(
@@ -562,7 +760,8 @@ public class NativeAppHostTests
                 StartProcess,
                 OpenProcess,
                 PostClose,
-                Time);
+                Time,
+                windowTimeout ?? HostWindow.Timeout(30));
         }
 
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
@@ -586,6 +785,24 @@ public class NativeAppHostTests
         public volatile bool IgnoreClose;
 
         public volatile bool PostCloseSucceeds = true;
+
+        /// <summary>Gets every fact the host posts, in order, after it is recorded (the Orchestrator loop in the loop tests).</summary>
+        public Action<IOrchestratorMessage>? Forward { get; set; }
+
+        /// <summary>Fake time the process start takes (a slow <c>Process.Start</c>), advanced inside the start seam.</summary>
+        public TimeSpan StartDelay { get; set; }
+
+        /// <summary>How many times the host took the process image paths (the search for a live process).</summary>
+        public int ImagePathCalls => Volatile.Read(ref _imagePathCalls);
+
+        /// <summary>When set, the first call of the image paths blocks until <see cref="ReleaseImagePaths"/> (a probe held at the snapshot).</summary>
+        public bool BlockFirstImagePaths { get; set; }
+
+        public ManualResetEventSlim ImagePathsEntered { get; } = new(false);
+
+        public ManualResetEventSlim ReleaseImagePaths { get; } = new(false);
+
+        private int _imagePathCalls;
 
         public IReadOnlyList<IOrchestratorMessage> Posted
         {
@@ -710,6 +927,21 @@ public class NativeAppHostTests
             }
         }
 
+        /// <summary>Waits until the host has posted the <see cref="CommandCompleted"/> of <paramref name="cmdId"/>.</summary>
+        public async Task WaitCompleted(long cmdId)
+        {
+            var deadline = DateTime.UtcNow + Wait;
+            while (!Posted.Any(m => m is CommandCompleted completed && completed.CmdId == cmdId))
+            {
+                if (DateTime.UtcNow > deadline)
+                {
+                    Assert.Fail($"No CommandCompleted {cmdId}; facts: {string.Join(", ", Posted)}.");
+                }
+
+                await Task.Delay(5, Ct);
+            }
+        }
+
         /// <summary>Waits for <paramref name="count"/> facts and gives the background work time for an extra one.</summary>
         public async Task Settled(int count)
         {
@@ -724,10 +956,19 @@ public class NativeAppHostTests
             {
                 _posted.Add(message);
             }
+
+            Forward?.Invoke(message);
         }
 
         private IReadOnlyList<KeyValuePair<int, string>> ImagePaths()
         {
+            var call = Interlocked.Increment(ref _imagePathCalls);
+            if (BlockFirstImagePaths && call == 1)
+            {
+                ImagePathsEntered.Set();
+                ReleaseImagePaths.Wait(Wait);
+            }
+
             if (ImagePathsThrow)
             {
                 throw new InvalidOperationException("wmi failed");
@@ -741,6 +982,11 @@ public class NativeAppHostTests
             if (StartThrows)
             {
                 throw new InvalidOperationException("start failed");
+            }
+
+            if (StartDelay > TimeSpan.Zero)
+            {
+                Time.Advance(StartDelay);
             }
 
             lock (_gate)
@@ -787,7 +1033,7 @@ public class NativeAppHostTests
         }
     }
 
-    private sealed class FakeProcess(int id) : IHostProcess
+    internal sealed class FakeProcess(int id) : IHostProcess
     {
         private readonly TaskCompletionSource _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _closeCalls;
@@ -832,7 +1078,7 @@ public class NativeAppHostTests
     }
 
     /// <summary>List of windows and a counter of the operations that would raise one (the host has no right to use them, AD-14/15).</summary>
-    private sealed class FakeWindows : IWindowApi
+    internal sealed class FakeWindows : IWindowApi
     {
         private readonly object _gate = new();
         private readonly List<WindowInfo> _windows = [];
@@ -845,6 +1091,14 @@ public class NativeAppHostTests
             lock (_gate)
             {
                 _windows.Add(window);
+            }
+        }
+
+        public void Remove(long hwnd)
+        {
+            lock (_gate)
+            {
+                _windows.RemoveAll(w => w.Hwnd == hwnd);
             }
         }
 
