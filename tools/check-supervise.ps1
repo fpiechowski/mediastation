@@ -247,6 +247,20 @@ function Split-SupervisorRuns {
     return $runs.ToArray()
 }
 
+function Find-RunOfPid {
+    # The run of one supervisor pid, out of the runs of a log. Windows hands a pid out again within seconds, and the log of the check keeps every run, so the
+    # same pid can be the supervisor of two runs: the newest one is the one the caller has just started (ticket 11.23, N1 of E2E attempt 1).
+    param([object[]]$Runs, [int]$SupervisorPid)
+    return @(@($Runs) | Where-Object { $_.Pid -eq $SupervisorPid }) | Select-Object -Last 1
+}
+
+function Find-ChildOfPid {
+    # The segment of one child pid, out of the runs of a log: the newest child of that pid, for the reason of Find-RunOfPid. The first match was the one of an
+    # older run in N1 of E2E attempt 1 (pid 19716 and 1944 were children twice), so steps 12 and 13 read the entries of the wrong child.
+    param([object[]]$Runs, [int]$ChildPid)
+    return @(foreach ($run in @($Runs)) { foreach ($child in @($run.Children)) { if ($child.Pid -eq $ChildPid) { $child } } }) | Select-Object -Last 1
+}
+
 function Get-RunStartProblems {
     # The supervisor's own `start` and the way its child began: args, version, not older than the check.
     # -ExpectedArgs is `--supervise` for the supervisor the task starts and `--supervise --rollback-to <version>` for the one a handoff starts (ticket 11.11).
@@ -1394,6 +1408,29 @@ function Invoke-SelfTest {
     Assert-Case 'new L wait: the pid of the child after the restore wins over a ready child before it' ((Get-RestoredReadyChildPid -SEntries $bothReady.SEntries -RestoredAt $restoredBetween) -eq 7108)
     Assert-Case 'new L wait: a ready entry without the start of that child counts for nothing' ((Get-RestoredReadyChildPid -SEntries (Get-BaseRun (InsertAfter $baseLines '15:36:34.950Z' $readyOf7108.Replace('7108', '9999'))).SEntries -RestoredAt $restoredBetween) -eq 0)
 
+    # Ticket 11.23 (E2E attempt 1, N1): Windows handed the same pid out twice within one check, and the log of the check keeps every run. Child 19716 was the child of
+    # the supervisor 7032 (20:15:18, run K, no browser) and again the new child of the supervisor 15632 of step 12 (20:16:26, adopted the browser); child 1944
+    # was the child of 20124 (run W, 20:14:56) and again the child of the supervisor 4480 of step 13 (the handoff to N+1). The lookup returned the first child of that pid,
+    # so steps 12 and 13 judged the entries of the wrong child. Real slices of that log (pid-reuse fixture, 4 runs).
+    $reuseLines = [string[]]@(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\check-supervise.pid-reuse.fixture.jsonl') -Encoding UTF8 | Where-Object { $_.Trim().Length -gt 0 })
+    $reuseRuns = Get-Runs $reuseLines
+    Assert-Case 'pid reuse: the log slice holds four supervisor runs' ($reuseRuns.Count -eq 4 -and @($reuseRuns | ForEach-Object { $_.Pid }) -join ',' -ceq '20124,7032,15632,4480') (@($reuseRuns | ForEach-Object { $_.Pid }) -join ',')
+    $child19716 = Find-ChildOfPid -Runs $reuseRuns -ChildPid 19716
+    Assert-Case 'pid reuse: the child 19716 is the one of the supervisor 15632 (the newest), not of 7032' ($null -ne $child19716 -and @($child19716.Entries | Where-Object { $_.msg -ceq 'pageSessionReady' }).Count -eq 1 -and @($child19716.Entries | Where-Object { $_.msg -ceq 'appAdopted' }).Count -eq 1)
+    Assert-Case 'pid reuse: the child 19716 has no appLaunch of the Netflix tile and has the entries that step 12 waits for' (@($child19716.Entries | Where-Object { $_.msg -ceq 'appLaunch' }).Count -eq 0 -and @($child19716.Entries | Where-Object { $_.msg -ceq 'probeExisting' }).Count -eq 1 -and @($child19716.Entries | Where-Object { $_.msg -ceq 'adoptionProbed' }).Count -eq 1)
+    $firstNetflix = @((Find-ChildOfPid -Runs $reuseRuns -ChildPid 14416).Entries | Where-Object { $_.msg -ceq 'appWindowAttached' -and [string]$_.data.appId -ceq $NetflixAppId })[0]
+    Assert-Case 'pid reuse: step 12 scores the newest child 19716 against the first child 14416 with no problem' ($null -ne $firstNetflix -and @(Get-BrowserAdoptionProblems -First $firstNetflix -Entries $child19716.Entries -AppId $NetflixAppId).Count -eq 0) ((Get-BrowserAdoptionProblems -First $firstNetflix -Entries $child19716.Entries -AppId $NetflixAppId) -join ' | ')
+    $oldChild19716 = @($reuseRuns[1].Children | Where-Object { $_.Pid -eq 19716 })[0]
+    Assert-Case 'pid reuse: the old child 19716 (what the first-match lookup returned) lacks pageSessionReady and appAdopted, so it gave the five problems of N1' ($null -ne $oldChild19716 -and @($oldChild19716.Entries | Where-Object { $_.msg -ceq 'pageSessionReady' -or $_.msg -ceq 'appAdopted' }).Count -eq 0 -and @(Get-BrowserAdoptionProblems -First $firstNetflix -Entries $oldChild19716.Entries -AppId $NetflixAppId).Count -gt 0)
+    $child1944 = Find-ChildOfPid -Runs $reuseRuns -ChildPid 1944
+    Assert-Case 'pid reuse: the child 1944 is the one of the supervisor 4480 (N+1, snapshotPublished and readySignaled), not of 20124 (no snapshotPublished)' ($null -ne $child1944 -and @($child1944.Entries | Where-Object { $_.msg -ceq 'snapshotPublished' }).Count -ge 1 -and @($child1944.Entries | Where-Object { $_.msg -ceq 'readySignaled' }).Count -eq 1)
+    Assert-Case 'pid reuse: the old child 1944 (first match) has no snapshotPublished' (@(@($reuseRuns[0].Children | Where-Object { $_.Pid -eq 1944 })[0].Entries | Where-Object { $_.msg -ceq 'snapshotPublished' }).Count -eq 0)
+    Assert-Case 'pid reuse: a pid that is the child of no run gives nothing' ($null -eq (Find-ChildOfPid -Runs $reuseRuns -ChildPid 4242))
+    Assert-Case 'pid reuse: a pid used by one run only is found' ((Find-ChildOfPid -Runs $reuseRuns -ChildPid 14416).Pid -eq 14416 -and (Find-RunOfPid -Runs $reuseRuns -SupervisorPid 15632).Pid -eq 15632)
+    $twinLines = [string[]]@($reuseLines + '{"ts":"2026-11-27T20:21:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"0.0.0-check.20261127201346","pid":15632,"args":["--supervise"]}}')
+    $twinRuns = Get-Runs $twinLines
+    Assert-Case 'pid reuse: a supervisor pid used twice gives the newest run (no children yet)' ((Find-RunOfPid -Runs $twinRuns -SupervisorPid 15632).Children.Count -eq 0 -and (ConvertTo-UtcOffset (Find-RunOfPid -Runs $twinRuns -SupervisorPid 15632).Start.ts) -eq [DateTimeOffset]::Parse('2026-11-27T20:21:00Z'))
+
     # Ticket 11.23 (DW-351): the warn of the update check with the GitHub rate limit.
     function Get-UpdateEntry { param([string]$Level = 'warn', [string]$Msg = 'updateCheckFailed', [string]$Data) return ('{"ts":"2026-11-25T12:00:23.050Z","level":"' + $Level + '","src":"update","msg":"' + $Msg + '","data":' + $Data + '}') }
     $update403 = Get-UpdateEntry -Data '{"reason":"httpStatus","status":403}'
@@ -1694,7 +1731,7 @@ Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $ste
 function Get-RunOf {
     # The run of one supervisor pid, from the log of the check.
     param([int]$SupervisorPid)
-    return @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir) | Where-Object { $_.Pid -eq $SupervisorPid }) | Select-Object -First 1
+    return Find-RunOfPid -Runs @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir)) -SupervisorPid $SupervisorPid
 }
 
 function Get-LogSizes {
@@ -1713,10 +1750,9 @@ function Get-SEntries {
 function Get-ChildEntries {
     # All entries of the child when $Msg is empty.
     param([int]$ChildPid, [string]$Msg = '')
-    foreach ($run in @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir))) {
-        foreach ($child in @($run.Children)) { if ($child.Pid -eq $ChildPid) { return @($child.Entries | Where-Object { $Msg.Length -eq 0 -or $_.msg -ceq $Msg }) } }
-    }
-    return @()
+    $child = Find-ChildOfPid -Runs @(Split-SupervisorRuns -Entries (Read-CheckLog -Folder $checkLogsDir)) -ChildPid $ChildPid
+    if ($null -eq $child) { return @() }
+    return @($child.Entries | Where-Object { $Msg.Length -eq 0 -or $_.msg -ceq $Msg })
 }
 
 function Wait-TaskDone {

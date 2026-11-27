@@ -3,7 +3,7 @@ title: 'Znacznik ekranu głównego: snapshotPublished tylko po ready strony, bie
 type: 'bugfix'
 ticket: 23
 created: '2026-11-27'
-status: 'in-progress'
+status: 'built'
 baseline_revision: '37c4012ce94a9e757b80781a8d727843e35a18a5'
 route: 'full'
 route_source: 'pinned'
@@ -122,6 +122,23 @@ Weryfikacja (ran on UM760):
   - Werdyktem jest E2E (3 z 3 na `check-supervise.ps1` i `-Netflix`); ryzyko dla E2E: DW-363 może dać czerwony krok 14 w którymś biegu `-Netflix`.
 - Matrix Test Audit: wiersze produktu (1-5) pokrywają nowe testy mostu i outboxa (uruchomione, zielone); wiersz 6 (shell pada przed `ready`) pokrywa wiersz 1 + przypadek wycinka bazy; wiersze 7-10 pokrywa `-SelfTest` (wycinek bazy, mutacje, predykat 403/429, `couldNotRun`).
 
+### Dev #2 (po E2E #1, werdykt `fail`; 2026-11-27, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series)
+
+Przyczyna N1 (`supervise-evidence-20261127201346`), ustalona z logu `check-data-logs\mediastation-2026-11-27.jsonl`, nie z przypuszczenia: **powtórzony pid**. To błąd kontroli, nie regresja produktu i nie flake produktu.
+- Windows oddał ten sam pid dwa razy w jednym biegu kontroli. Dziecko 19716 było dzieckiem supervisora 7032 (wiersze 256-302, 20:15:18, bez przeglądarki) i jeszcze raz nowym dzieckiem supervisora 15632 z kroku 12 (wiersze 551-590, 20:16:26, przyjęło przeglądarkę Netflixa). Dziecko 1944 było dzieckiem supervisora 20124 (bieg W, wiersze 129-143, 20:14:56, padło przed `snapshotPublished`) i jeszcze raz dzieckiem supervisora 4480 po przekazaniu do N+1 (wiersze 640-673, 20:17:52).
+- `Get-ChildEntries` (`tools/check-supervise.ps1`) przeszukiwała wszystkie biegi z logu kontroli i zwracała **pierwsze** dziecko o danym pid. Krok 12 ocenił więc stare dziecko 19716 (bez `pageSessionReady`, `appAdopted`, `probeExisting`, `adoptionProbed`; to są dokładnie problemy z N1), a krok 13 stare dziecko 1944 (bez `snapshotPublished`). Krok 15 to kaskada kroku 13 (zadanie nie wskazywało N+1).
+- Nie jest to skutek 11.23: `Get-ChildEntries` i `Get-RunOf` (ten sam wzorzec `-First 1` po supervisorze) nie są w diffie 11.23 (`git diff 37c4012 HEAD -- tools/check-supervise.ps1` nie dotyka obu). Kontrole mogły paść tak samo przed 11.23, gdy pid się powtórzy; N2 i N3 miały inne pidy. 11.23 zwiększyło tylko liczbę czekań na dziecko w biegach W i L, więc nie zmienia szansy.
+- Naprawa (kontrola): czyste funkcje `Find-ChildOfPid` i `Find-RunOfPid` zwracają **najnowsze** dopasowanie (dziecko albo bieg, który kontrola dopiero co uruchomiła); `Get-ChildEntries` i `Get-RunOf` ich używają.
+- Test: fixture `tools/fixtures/check-supervise.pid-reuse.fixture.jsonl` (185 linii prawdziwego logu N1: biegi 20124, 7032, 15632, 4480; pole `err.stack` zastąpione `(trimmed)`). `-SelfTest` (306 przypadków, było 296): najnowsze dziecko 19716 ma `appAdopted`, `probeExisting`, `adoptionProbed`, `pageSessionReady` i przechodzi `Get-BrowserAdoptionProblems` z `appWindowAttached` dziecka 14416; stare dziecko 19716 daje te same problemy co N1; najnowsze dziecko 1944 ma `snapshotPublished` i `readySignaled`, stare nie; pid bez dziecka daje nic; pid użyty raz jest znaleziony; pid supervisora użyty dwa razy daje najnowszy bieg. Mutacja (zamiana `-Last 1` na `-First 1`) wywala 5 z nich, w tym z dokładnie problemami z N1 kroku 12.
+- Decyzja (auto), 2026-11-27: bez nowego wpisu DW (błąd kontroli naprawiony w tym wpisie). Inne kontrole z podobnym wyszukiwaniem po pid poza zakresem (Never: tylko `check-supervise.ps1`); `tools/check-update.ps1` ma ten sam wzorzec (`Where-Object { $_.Pid -eq ... } | Select-Object -First 1`, l. 1077 i 1079), ale szuka w logu jednego biegu A (jeden supervisor, jedno przekazanie), więc powtórzony pid prawie nie wchodzi w grę; nie zmieniam.
+
+Weryfikacja dev #2 (ran on UM760):
+- `check-supervise.ps1 -SelfTest`: PASS 306 przypadków w `powershell` 5.1 i `pwsh` 7; plik `.ps1` tylko ASCII, CRLF jak przed zmianą.
+- Merge checks (`workflow.merge_checks`): `check-checks-module.ps1`, `check-run-entries.ps1`, `run-all-check-selftests.ps1` w 5.1 i 7: 6 z 6 exit 0. Kod produktu nie zmienił się w dev #2, więc `dotnet test` z dev #1 (5426, 0 niepowodzeń) i pusty diff chronionych ścieżek zostają.
+- Bieg na żywo (P1) `check-supervise.ps1 -Netflix` na kopii profilu w izolowanym data roocie, raz, po poprawce (`supervise-evidence-20261127205521`, log `%TEMP%\dev-11.23-2\netflix-live.log`): `VERDICT PASS`, exit 0. Krok 4 (bieg W): 3 dzieci, 2 padły bez `snapshotPublished`, gotowe po przywróceniu pid 8452. Krok 9 (bieg L): 3 dzieci, 2 padły bez `snapshotPublished`, gotowe po przywróceniu pid 2140, `Note` o przywróceniu `index.html`. Krok 11: 7 biegów, 56 wpisów `warn`/`error`, 13 przepuszczonych `updateCheckFailed`. Kroki 12, 13, 14, 15, 16: `pass` (te same, które padły w N1; w tym biegu pid-y nie powtórzyły się, więc to jest dowód braku regresji, a dowodem poprawki jest `-SelfTest` na fixture z prawdziwego logu N1).
+- Hash `config\`: krok 0 `AD105C3C400168A24B3DBA634A2F0F8B352280087C06943C49DA235B7B7C7EF0`, krok 16 `trust` bez problemów (bez zmian). Manifest `profiles\` przed i po: `9EBCA09071E27F6A68C893F34C32B4343D4EDFE360D97F3EE7866F7D5437BAF9`, 12306 plików przed i po. Po biegu: 0 zadań `MediaStation-Check-*`, 0 procesów `MediaStation*`, `Programs\MediaStation` nie istnieje. Nie dotykano `config\` ani innych zadań harmonogramu.
+- Ryzyko resztkowe: powtórzony pid jest rzadki, więc jeden bieg na żywo go nie dowodzi; dowodem jest fixture. Znane niestabilne testy: nie uruchamiano `dotnet test` (kod C# bez zmian w dev #2).
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -154,6 +171,22 @@ Weryfikacja (ran on UM760):
   - `[false]` `[reject]` Intent Alignment: DW-351 rozwiązane przez dopuszczenie 403 i 429, nie odcięcie — ticket dopuszcza obie drogi; 429 to ten sam limit GitHuba (Design Notes).
   - `[false]` `[reject]` Intent Alignment: `couldNotRun` i manifest ponad treść ticketu — to P2 i P3 z retro wskazane w planie (Tasks) i wymagane w briefie.
   - `[false]` `[reject]` Intent Alignment: nie widać, czy reguła „snapshotPublished although the shell failed” jest stara — jest stara (`Get-ShellFailureRunProblems`, l. 567 bazy), a selftest używa jej na wycinku bazy.
+
+### 2026-11-27 — Review pass (dev #2, po E2E #1; diff od baseline, cztery soczewki)
+- verdicts: 26 findings — high 0, medium 0, low 23, false 3, maybe-false 0 (1 `low` jako `patch`; reszta odrzucona lub przeniesiona z przeglądu dev #1 jako `carried`)
+- findings:
+  - `[low]` `[patch]` Blind Hunter: komentarz w selftescie nazywa bieg 20124 „run L”, a to bieg W (`webView2StartFailed` z kolizją nazwy folderu); to samo „run K or similar” — poprawione w `check-supervise.ps1` i w Implementation Notes dev #2 (komentarze, bez zmiany logiki); selftest 306 PASS w 5.1 i 7.
+  - `[low]` `[reject]` Blind Hunter: `Find-RunOfPid` i `Find-ChildOfPid` biorą „najnowszy” bez zawężenia czasem lub supervisorem — każde wywołanie dotyczy dziecka lub biegu, który kontrola dopiero co uruchomiła, a późniejszy powtórzony pid w tym samym kroku jest w praktyce niemożliwy; zawężenie wymagałoby zmiany 55 wywołań i nowej reguły ponad zakres poprawki.
+  - `[low]` `[reject]` Blind Hunter: fixture'y mają ścieżki `C:\Users\Użytkownik\...` i pidy — to dane z logu kontroli (katalog tymczasowy), tak jak w fixture bazy z dev #1; nie ma w nich sekretów.
+  - `[low]` `[reject]` Blind Hunter: wpisy „Update” w `deferred-work.md` poza formatem `key: value`, bez diakrytyków, brak końcowego nowej linii — plik bazowy też nie miał końcowego `\n`, a linie `Update` są stylem rejestru (patrz sąsiednie wpisy); dotyczy dev #1, nie zmieniano w dev #2.
+  - `[low]` `[reject]` carried (dev #1) Blind Hunter: komentarz XML w `ShellBridge.cs` wklejony w środku zdania; `MarkReady` gubi snapshot przy nieudanej wysyłce; brak testów drugiego `ready` i kolejności; `couldNotRun` tylko w kroku 11; detail kroków 4 i 9 liczony z `Children.Count - 1`; manifest `profiles\` z `-ErrorAction SilentlyContinue` i zapisem przez inny proces; DW-351 przez listę, nie odcięcie; DW-363 zostaje na ścieżce werdyktu; żywa kontrola nie sprawdza kolejności `shellReady` przed `snapshotPublished` — te same punkty i te same powody co w wierszach przeglądu dev #1 wyżej (8 wierszy w tej soczewce).
+  - `[low]` `[reject]` carried (dev #1) Edge Case Hunter: podwójna wysyłka przy publikacji między `TakePending` a `Latest`; luka między przywróceniem a startem dziecka; manifest z `SilentlyContinue`; zapis do `profiles\` przez Edge w trakcie biegu; detail kroków 4 i 9 (5 wierszy, te same powody co wyżej).
+  - `[low]` `[reject]` carried (dev #1) Verification Gap: stary test `The_home_screen_callback_does_not_run_before_the_page_is_ready` ma nieaktualny komentarz (plan zabrania zmiany treści istniejących metod); `Get-FolderManifest` bez zgłaszania pominiętych plików i zapis przez Edge (2 wiersze); krok 11 przed wyjściem 2 przy innym kroku `fail` — kolejność zamierzona, werdykt `fail` ma pierwszeństwo.
+  - `[false]` `[reject]` Intent Alignment: krok 15 nie jest nazwany w rozumowaniu diffu — jest kaskadą kroku 13 (zadanie nie wskazywało N+1), zapisane w Implementation Notes dev #2 i w E2E attempt 1; diff naprawia przyczynę kroku 13.
+  - `[false]` `[reject]` Intent Alignment: `couldNotRun` tylko w kroku 11 — ticket mówi „krok bez sprawdzonego obiektu” o kroku 11 (Tasks pkt 3), ten sam punkt co wyżej.
+  - `[false]` `[reject]` Intent Alignment: R2b (wstrzymanie po przepuszczonej nawigacji do następnego `ready`) wykracza poza „przed pierwszym `ready`” — to treść „Always” w intent-contract i wiersz 5 macierzy; nie jest to rozbieżność.
+  - `[low]` `[reject]` Intent Alignment: zmiana ścieżki `MarkReady` bez testu nieudanej wysyłki — ten sam punkt co wyżej (carried).
+  - `[low]` `[reject]` Intent Alignment: wiring żywych bloków W i L (`$script:readyChildW`, `Close-ShellWindow`, agregacja kroku 11, manifest w `finally`) bez selftestu — kod ten sprawdza bieg na żywo (P1, `VERDICT PASS` w dev #1 i #2); selftest pokrywa czyste funkcje, a wyjęcie wiringu to nowa powierzchnia ponad zakres.
 
 ## Design Notes
 
@@ -201,6 +234,16 @@ Status: built. `followup_review_recommended: false` (przegląd: 0 poprawek `patc
 - Przegląd (thorough, 4 soczewki): 25 uwag — patch 1 (low: komentarze XML po angielsku), odroczone 0, odrzucone 24 z powodami w `## Review Triage Log` (false 10, low 14).
 - Weryfikacja: `dotnet test MediaStation.slnx` 5426 testów, 0 niepowodzeń (1 pominięty, istniejący); po poprawce komentarzy 198 testów (Shell, Supervis, Readiness) zielonych; diff chronionych ścieżek pusty; `-SelfTest` PASS 296 w 5.1 i 7; merge checks 6 z 6 exit 0; P1 na żywo: bieg 1 `VERDICT FAIL` tylko w kroku 14 (DW-363, wyścig pauzy Netflixa), powtórka `VERDICT PASS`; kroki 4, 9, 11 `pass` w obu; hash `config\` i manifest `profiles\` bez zmian. Znane niestabilne testy: żaden nie padł (powtórki: 0).
 - Ryzyka resztkowe: (1) DW-363: `warn pauseResolved {timeout}` w kroku 14 (`-Netflix`) może dać czerwony werdykt w którymś z trzech biegów E2E; (2) ścieżka `VERDICT could not run` pokryta w selftescie tylko przez `Get-CheckedStepStatus`; (3) `check-update.ps1` i `check-install.ps1` na stand-inie oraz 3 z 3 biegi `check-supervise.ps1` to zadanie etapu E2E.
+
+### Etap dev #2 (`bmad-build-auto`, 2026-11-27, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series; po E2E #1 `fail`)
+
+Status: built. `followup_review_recommended: false` (przegląd: 1 poprawka `patch` o werdykcie `low`, 0 `high`, 0 `medium`).
+
+- Przyczyna N1 (kroki 12, 13, 15): powtórzony pid w logu kontroli (dziecko 19716 i 1944 pojawiły się w dwóch biegach); `Get-ChildEntries` zwracała pierwsze dziecko o tym pid, więc kroki oceniły stare dziecko. Błąd kontroli sprzed 11.23, nie regresja produktu i nie flake produktu (szczegóły: Implementation Notes, `### Dev #2`).
+- Zmiana: `tools/check-supervise.ps1` (`Find-RunOfPid`, `Find-ChildOfPid` zwracają najnowsze dopasowanie; `Get-RunOf` i `Get-ChildEntries` z nich korzystają; komentarze); `tools/fixtures/check-supervise.pid-reuse.fixture.jsonl` (nowy, 185 linii prawdziwego logu N1); selftest 306 przypadków (10 nowych, mutacja `-First 1` wywala 5). Kod produktu i testy C# bez zmian w dev #2.
+- Przegląd (thorough, 4 soczewki, diff od baseline): 26 uwag — patch 1 (low: komentarz „run L” zamiast „run W”), odroczone 0, odrzucone 25 (false 3, low 22; większość to punkty `carried` z dev #1), powody w `## Review Triage Log`.
+- Weryfikacja: `-SelfTest` PASS 306 w 5.1 i 7 (po poprawce komentarza też); merge checks 6 z 6 exit 0; bieg na żywo `check-supervise.ps1 -Netflix` (P1) `VERDICT PASS`, kroki 4, 9, 11, 12, 13, 14, 15, 16 `pass`; hash `config\` i manifest `profiles\` bez zmian; po biegu brak zadań `MediaStation-Check-*` i procesów.
+- Ryzyka resztkowe: (1) powtórzony pid jest rzadki, bieg na żywo go nie wymusza; dowodem jest fixture z prawdziwego logu; (2) `tools/check-update.ps1` l. 1077 i 1079 ma ten sam wzorzec `-First 1` po pid, ale czyta jeden bieg A (nie zmieniano: poza zakresem, Never); (3) DW-363 może czerwienić krok 14 w biegu `-Netflix`; (4) gałąź `VERDICT could not run` nie była widziana na żywo.
 
 ## E2E checks
 
