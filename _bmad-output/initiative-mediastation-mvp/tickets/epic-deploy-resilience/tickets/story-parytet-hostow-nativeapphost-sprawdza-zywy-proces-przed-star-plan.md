@@ -3,7 +3,7 @@ title: 'Parytet hostów: NativeAppHost sprawdza żywy proces przed startem i cze
 type: 'bugfix'
 ticket: 20
 created: '2026-11-27'
-status: 'built'
+status: 'in-progress'
 baseline_revision: '41d4730821f2e135ac99d99d3654afde9ed3e082'
 route: 'full'
 route_source: 'pinned'
@@ -242,3 +242,28 @@ Status: built.
 - Przegląd: 27 wpisów (15 `low`, 12 `false`), 4 łatki zastosowane (wszystkie `low`), 0 odroczonych, 23 odrzucone z powodem w `## Review Triage Log`. `followup_review_recommended: false` (żadna łatka `high`, mniej niż dwie `medium`).
 - Weryfikacja: wyniki w `## Verification` (build 0 błędów, `dotnet test` 5416 testów, lista testów Moonlighta identyczna, selftesty 24 x 2 edycje, merge checks `tools/`).
 - Ryzyka resztkowe: (1) bieg na żywo `check-native-tracer.ps1` (N1–N4, R1–R3) nie był uruchamiany w tym etapie; skrypt przeszedł tylko `-SelfTest`, parsowanie w 5.1 i 7 i reguły `check-checks-module`; to zadanie etapu `fp-e2e`. (2) `MoonlightHost` po przejściu na bazę nie ma biegu na żywo (kontrole Moonlighta piszą `config\` użytkownika, DW-349); dowodem są niezmienione testy Moonlighta i nowe testy wyścigu, a prawdziwy klient z hostem `alder` idzie do zbiorczego odbioru. (3) Stop w czasie wyszukiwania adopcji (przed rejestracją sesji) kończy się bez sesji, jak w `MoonlightHost` od 10.7 (wiersz przeglądu `low`, odrzucony). (4) Prawdziwy Plex HTPC (korzeń kończący się przed oknem, RM1) to best-effort i zbiorczy odbiór na UM760.
+
+## E2E checks
+
+Etap `fp-e2e`, attempt 1, 2026-11-27 04:45-04:57 UTC (05:45-05:57 czasu lokalnego), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; komenda z AGENTS.md). HEAD `8dfb9703d58355c8a22efdb1913413c92fe2142e`, gałąź `ticket/11.20-parytet-hostow-nativeapphost-sprawdza-zywy-proces`. Publikacja: `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` (exit 0). Przed biegami: brak procesów `MediaStation`, Notatnika i stand-inu. Hash `%LOCALAPPDATA%\MediaStation\config` (`Get-FolderHash`) przed biegami, po biegach `check-native-tracer` i po biegach `check-supervise`: `AD105C3C400168A24B3DBA634A2F0F8B352280087C06943C49DA235B7B7C7EF0` (bez zmian). Po biegach brak procesów `MediaStation`, `sdl-app-standin`, Notatnika i zadań `MediaStation-Check*`. Host Moonlight `alder` (port 47989): sonda o 05:45:48 odpowiada, druga sonda o 05:56:53 odpowiada. Nie uruchamiano `check-moonlight-host.ps1` ani `check-moonlight-return.ps1` (DW-349).
+
+| # | Co dowodzi | Komenda | Wynik | Dowód |
+|---|-----------|---------|-------|-------|
+| 1 | N1, N2b, N2c, N3, N4 na Notatniku (start, Back `home`, powrót, Home, Zamknij: `appStopped graceful`, jeden `processExited stop`, okno i proces zniknęły) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-native-tracer.ps1` | pass | wiersze `N2b:`, `N2c:`, `N3:`, `N4:` bez problemów w biegach 1 i 2; wyjście `%TEMP%\e2e-11.20-tracer.txt`, `...tracer2.txt` |
+| 2 | N2: jedno `appLaunch`, jedno `appWindowAttached {adopted: false}`, `notRunning>starting>foreground`, okno na wierzchu | j.w. | fail (tylko asercja tytułu okna, patrz niżej) | `N2: ... adopted False, appStateChanged [notRunning>starting, starting>foreground], window foreground True`; `n2-foreground.png` obejrzany: okno Notatnika na wierzchu, jeszcze puste |
+| 3 | R1: stand-in startuje z OK (`appLaunch`, `adopted: false`), M2 kończy się, stand-in żyje | j.w. | pass | `R1: stand-in pid 15140 / 7176, adopted False, appLaunch x1; M2 exited True, stand-in alive True`; `r1-started.png` |
+| 4 | R2 (gałąź startu): okno ukryte w sondzie, 0 faktów, potem OK: `appWindowAttached {adopted: true}`, 0 `appLaunch`, jeden proces stand-inu | j.w. | pass | `R2: appWindowAttached while the window was hidden: 0`; `R2: branch start, window foreground True, appStateChanged [notRunning>starting, starting>foreground]`; `r2-adopted.png` (czarne okno stand-inu SDL, bez treści: stand-in nie rysuje) |
+| 5 | R3 (szybkie OK po restarcie), Zamknij: stand-in zamknięty, 0 procesów pod `<tmp>\standin` | j.w. | pass | `R3: branch probe, window foreground True, appStateChanged [notRunning>background, background>foreground]`; `R3: window gone True, stand-in gone True, stand-in processes []`; gałąź R3 w obu biegach: `probe`; gałąź `start` pokrywa R2 |
+| 6 | Izolacja kontroli: hash `config\` użytkownika bez zmian, log użytkownika bez `start` procesu biegu | j.w. + `Get-FolderHash` | pass | hash jak wyżej; brak problemu z `Get-UserLogStartProblems` |
+| 7 | `check-supervise.ps1` (bez `-Netflix`): regresja kodu sesji `native` pod supervisorem (K, H, A, F) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-supervise.ps1` | pass (bieg 2); bieg 1 fail tylko w kroku 9 (run L) | bieg 2: `VERDICT PASS`, exit 0, kroki 3 K, 8 A, 10 F, 13 H, 15 X pass. Bieg 1: kroki 3, 8, 10, 13, 15 pass, krok 9 (run L, shell bez dokumentu) fail; to znany niestabilny krok DW-323 (kod nie dotyka `native`); powtórzenie przeszło. Dowody: `supervise-evidence-20261127044820`, `supervise-evidence-20261127045316` |
+| 8 | Plex HTPC (RM1, best-effort) | brak | not-applicable | Plex HTPC nie jest zainstalowany na UM760 (`%LOCALAPPDATA%\Plex HTPC`, `Program Files\Plex\Plex HTPC` nie istnieją); do zbiorczego odbioru |
+| 9 | `MoonlightHost` na żywo | brak | not-applicable | kontrole Moonlighta piszą `config\` użytkownika (DW-349); dowodem testy dev; host `alder` odpowiadał, prawdziwy klient w zbiorczym odbiorze |
+
+### Porażka: N2, asercja tytułu okna (wiersz 2)
+
+- Uruchomiono: `tools/check-native-tracer.ps1` dwa razy (biegi 044618 i 044723), ten sam wynik.
+- Oczekiwano: tytuł okna Notatnika, które host przyłączył, zawiera nazwę pliku kontroli (`$stem`, np. `mediastation-native-tracer-a5ccb8b48491`).
+- Zaobserwowano: `PROBLEM: N2: the attached window title 'Notatnik' does not name the file of the check (mediastation-native-tracer-a5ccb8b48491)`; `VERDICT` `FAIL (1 problems)`, exit 1. Wszystkie inne asercje N1-N4 i R1-R3 przeszły: okno jest na wierzchu, `adopted: false`, przejścia stanów poprawne.
+- Przyczyna (domysł): ta sama asercja jest w kontroli na baseline `41d4730` (`git show 41d4730:tools/check-native-tracer.ps1`, ta sama linia z `IndexOf($stem...)`), więc nie jest to skutek zmiany hostów. Notatnik z Windows 11 zwraca tytuł `Notatnik` bez nazwy pliku (zakładka niesie nazwę), a `n2-foreground.png` pokazuje okno jeszcze puste w chwili odczytu. Wersja Notatnika na UM760 mogła zmienić tytuł od czasu 10.1. Nie sprawdzono na baseline, bo baseline pisze `config\` użytkownika. Poprawka (np. czytanie tytułu po chwili albo ocena po `rootPid` i `appLaunch`) to zadanie dla etapu dev; E2E niczego nie zmienia.
+
+E2E verdict: fail
