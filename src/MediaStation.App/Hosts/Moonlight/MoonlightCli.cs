@@ -45,8 +45,7 @@ internal static partial class MoonlightCli
     /// after the wait (diagnostics, tree kill) and is not measured. With <c>startingTimeout</c> of 1–2 s the 1 s floor reaches the deadline, and
     /// <c>TimerElapsed</c> may win.
     /// </summary>
-    public static TimeSpan WindowTimeout(int startingTimeoutSeconds) =>
-        TimeSpan.FromSeconds(Math.Clamp(startingTimeoutSeconds - 2, 1, 20));
+    public static TimeSpan WindowTimeout(int startingTimeoutSeconds) => HostWindow.Timeout(startingTimeoutSeconds);
 
     /// <summary>
     /// The client to start: the configured path (<c>settings.json</c> <c>moonlightExe</c>) or, when it is <c>null</c>, the default installation;

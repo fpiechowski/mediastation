@@ -13,18 +13,8 @@ internal static class ProcessTreeMatcher
     public const int MaxDepth = 64;
 
     /// <summary>Migawka <c>pid → ppid</c>; powtórzony <c>pid</c> wygrywa ostatnim wpisem.</summary>
-    public static IReadOnlyDictionary<int, int> ToParentMap(IEnumerable<KeyValuePair<int, int>> pairs)
-    {
-        ArgumentNullException.ThrowIfNull(pairs);
-
-        var map = new Dictionary<int, int>();
-        foreach (var (pid, parent) in pairs)
-        {
-            map[pid] = parent;
-        }
-
-        return map;
-    }
+    public static IReadOnlyDictionary<int, int> ToParentMap(IEnumerable<KeyValuePair<int, int>> pairs) =>
+        MediaStation.App.Platform.System.ProcessParentMap.From(pairs);
 
     /// <summary>
     /// Liczba kroków od <paramref name="pid"/> do <paramref name="rootPid"/> w górę łańcucha rodziców

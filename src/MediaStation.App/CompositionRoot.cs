@@ -673,7 +673,8 @@ public static class CompositionRoot
             SystemHostProcess.Start,
             SystemHostProcess.Open,
             WindowClose.Post,
-            time);
+            time,
+            HostWindow.Timeout(config.Settings.StartingTimeout));
     }
 
     // Set once the AudioRouter exists; a crash before that has nothing muted to undo.

@@ -123,6 +123,8 @@ public class CompositionRootStartupOrderTests
         Assert.Contains("() => config.Settings.MoonlightExe,", source, StringComparison.Ordinal);
         // Ticket 10.4: the window wait follows `startingTimeout`; a constant or another setting would pass every unit test and bring back TimerElapsed on a short deadline.
         Assert.Contains("MoonlightCli.WindowTimeout(config.Settings.StartingTimeout)", source, StringComparison.Ordinal);
+        // Ticket 11.20 (F2): the native host takes the same limit; a constant would bring back the fixed 20 s and TimerElapsed after a restart.
+        Assert.Contains("HostWindow.Timeout(config.Settings.StartingTimeout)", source, StringComparison.Ordinal);
         Assert.Matches(@"BuildHosts<IAppHostPort>\(\s+\(\) => CreateWebHost\(log, config, time, loop\.Post\),\s+\(\) => CreateMoonlightHost\(log, config, time, loop\.Post\),\s+\(\) => CreateNativeHost\(log, config, time, loop\.Post\),\s+\(\) => new MissingHostPort", source);
     }
 
