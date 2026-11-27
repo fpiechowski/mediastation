@@ -3,7 +3,7 @@ title: 'Kontrole kończące się throw na warunkach wstępnych, test JS rejestra
 type: 'chore'
 ticket: 18
 created: '2026-11-27'
-status: 'built'
+status: 'done'
 baseline_revision: '96335e393b0fe81e088f5d7fcf4b30345af11dd7'
 route: 'full'
 route_source: 'pinned'
