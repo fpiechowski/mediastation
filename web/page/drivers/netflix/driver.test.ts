@@ -51,7 +51,7 @@ function countClicks(cards: HTMLElement[]): () => HTMLElement[] {
 
 let runtime: PageRuntime;
 let next = 0;
-const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `a-${next++}`, payload: { key } }));
+const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `a-${next++}`, payload: { key, repeat: false } }));
 
 beforeEach(() => {
   document.documentElement.innerHTML = new DOMParser().parseFromString(fixture, 'text/html').documentElement.innerHTML;

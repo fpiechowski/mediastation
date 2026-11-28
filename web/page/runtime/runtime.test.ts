@@ -200,11 +200,11 @@ describe('PageRuntime: transport i handler action', () => {
     const win = fakeWindow();
     const runtime = start(logConfig, win)!;
 
-    expect(runtime.deliver(action('a', { key }))).toBe('handled');
+    expect(runtime.deliver(action('a', { key, repeat: false }))).toBe('handled');
     expect(win.info).toEqual([`[MediaStation] action ${key}`]);
   });
 
-  it.each([[null], [{}], [{ key: 'back' }], [{ key: 1 }], ['up'], [[]], [{ key: 'constructor' }], [{ key: 'toString' }], [{ key: '__proto__' }], [{ key: ['up'] }]])('zły payload %j daje error i brak wpisu', (payload) => {
+  it.each([[null], [{}], [{ key: 'back' }], [{ key: 1 }], ['up'], [[]], [{ key: 'constructor' }], [{ key: 'toString' }], [{ key: '__proto__' }], [{ key: ['up'] }], [{ key: 'up' }], [{ key: 'up', repeat: 'true' }], [{ key: 'up', repeat: 1 }], [{ key: 'up', repeat: null }], [{ repeat: true }]])('zły payload %j daje error i brak wpisu (też bez `repeat` albo z `repeat` nie-bool, AD-7)', (payload) => {
     const win = fakeWindow();
     const runtime = start(logConfig, win)!;
 
@@ -218,7 +218,7 @@ describe('PageRuntime: transport i handler action', () => {
     const late: string[] = [];
     (win as { console: unknown }).console = { info: (message: string) => late.push(message) };
 
-    expect(runtime.deliver(action('a', { key: 'ok' }))).toBe('handled');
+    expect(runtime.deliver(action('a', { key: 'ok', repeat: false }))).toBe('handled');
     expect(late).toEqual(['[MediaStation] action ok']);
     expect(win.info).toEqual([]);
   });
@@ -226,7 +226,7 @@ describe('PageRuntime: transport i handler action', () => {
   it('listener zapisuje wynik deliver w detail', () => {
     const win = fakeWindow();
     start(logConfig, win);
-    const detail = { json: action('a', { key: 'up' }), result: null as unknown };
+    const detail = { json: action('a', { key: 'up', repeat: false }), result: null as unknown };
 
     win.delivers[0]!({ detail });
 
@@ -237,7 +237,7 @@ describe('PageRuntime: transport i handler action', () => {
   it('listener przekazuje też wynik odrzucenia', () => {
     const win = fakeWindow();
     start(logConfig, win);
-    const detail = { json: action('a', { key: 'up' }), result: null as unknown };
+    const detail = { json: action('a', { key: 'up', repeat: false }), result: null as unknown };
     const again = { json: detail.json, result: null as unknown };
     const invalid = { json: { v: 1 }, result: null as unknown };
 
@@ -278,14 +278,14 @@ describe('PageRuntime: wybór drivera', () => {
     const onAction = vi.fn<ServiceDriver['onAction']>();
     const runtime = start(config, win, { netflix: driverWith(onAction) })!;
 
-    expect(runtime.deliver(action('a', { key }))).toBe('handled');
+    expect(runtime.deliver(action('a', { key, repeat: false }))).toBe('handled');
 
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(onAction.mock.calls[0]![0]).toBe(key);
     expect(win.info).toEqual([]);
   });
 
-  it.each([[null], [{ key: 'back' }], [{ key: 'constructor' }]])('zły payload %j daje error, driver niewywołany', (payload) => {
+  it.each([[null], [{ key: 'back' }], [{ key: 'constructor' }], [{ key: 'up' }], [{ key: 'up', repeat: 'false' }], [{ key: 'ok', repeat: 0 }], [{ key: 'ok', repeat: undefined }]])('zły payload %j daje error, driver niewywołany', (payload) => {
     const win = fakeWindow();
     const onAction = vi.fn<ServiceDriver['onAction']>();
     const runtime = start(config, win, { netflix: driverWith(onAction) })!;
@@ -295,6 +295,18 @@ describe('PageRuntime: wybór drivera', () => {
     expect(onAction).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])('driver dostaje fazę klawisza jako trzeci argument: repeat %s (AD-7)', (repeat) => {
+    const win = fakeWindow();
+    const onAction = vi.fn<ServiceDriver['onAction']>();
+    const runtime = start(config, win, { netflix: driverWith(onAction) })!;
+
+    expect(runtime.deliver(action('a', { key: 'right', repeat }))).toBe('handled');
+
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction.mock.calls[0]![0]).toBe('right');
+    expect(onAction.mock.calls[0]![2]).toBe(repeat);
+  });
+
   it('wyjątek drivera daje error, a następna akcja działa', () => {
     const win = fakeWindow();
     const onAction = vi.fn<ServiceDriver['onAction']>().mockImplementationOnce(() => {
@@ -302,8 +314,8 @@ describe('PageRuntime: wybór drivera', () => {
     });
     const runtime = start(config, win, { netflix: driverWith(onAction) })!;
 
-    expect(runtime.deliver(action('a', { key: 'up' }))).toBe('error');
-    expect(runtime.deliver(action('b', { key: 'up' }))).toBe('handled');
+    expect(runtime.deliver(action('a', { key: 'up', repeat: false }))).toBe('error');
+    expect(runtime.deliver(action('b', { key: 'up', repeat: false }))).toBe('handled');
     expect(onAction).toHaveBeenCalledTimes(2);
     expect(win.info).toEqual([]);
   });
@@ -313,7 +325,7 @@ describe('PageRuntime: wybór drivera', () => {
     const onAction = vi.fn<ServiceDriver['onAction']>();
     const runtime = start({ ...config, service }, win, { netflix: driverWith(onAction) })!;
 
-    expect(runtime.deliver(action('a', { key: 'up' }))).toBe('handled');
+    expect(runtime.deliver(action('a', { key: 'up', repeat: false }))).toBe('handled');
 
     expect(win.info).toEqual(['[MediaStation] action up']);
     expect(onAction).not.toHaveBeenCalled();
@@ -344,7 +356,7 @@ describe('PageRuntime: wybór drivera', () => {
     })!;
 
     expect(reads).toEqual(['document']);
-    runtime.deliver(action('a', { key: 'up' }));
+    runtime.deliver(action('a', { key: 'up', repeat: false }));
 
     expect(seen).toEqual([document, false]);
     expect(reads).not.toContain('innerWidth');
@@ -359,7 +371,7 @@ describe('PageRuntime: `trustedKey` w API drivera', () => {
     onScreen: () => {},
     passesRawKeys: () => false,
   });
-  const action = JSON.stringify({ v: 1, type: 'action', id: 'a-1', payload: { key: 'ok' } });
+  const action = JSON.stringify({ v: 1, type: 'action', id: 'a-1', payload: { key: 'ok', repeat: false } });
 
   it('jedna koperta z `id: null`, a wartość bez sprawdzania, bo listę trzyma host', () => {
     const win = fakeWindow();
@@ -539,7 +551,7 @@ describe('PageRuntime: handler back', () => {
       },
     })!;
 
-    runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up' } }));
+    runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up', repeat: false } }));
     runtime.deliver(back('b-1'));
 
     expect(apis[0]).toBe(apis[1]);
@@ -548,7 +560,7 @@ describe('PageRuntime: handler back', () => {
 
 describe('PageRuntime: handlery `pause` i `resume`', () => {
   const deliver = (type: string, id: string) => JSON.stringify({ v: 1, type, id, payload: null });
-  const action = (id: string, key: string) => JSON.stringify({ v: 1, type: 'action', id, payload: { key } });
+  const action = (id: string, key: string) => JSON.stringify({ v: 1, type: 'action', id, payload: { key, repeat: false } });
 
   function withVideo(win: FakeWindow, video: Partial<HTMLVideoElement> | null) {
     (win as { document: unknown }).document = {
@@ -857,7 +869,7 @@ describe('PageRuntime: `textFocus` i `osk`', () => {
   const focusOut = (win: FakeWindow) => fire(win, 'focusout', { target: FIELD, relatedTarget: null });
   const facts = (binding: ReturnType<typeof attach>) => parsed(binding).filter((message) => message.type === 'textFocus');
   const osk = (id: string, payload: unknown) => JSON.stringify({ v: 1, type: 'osk', id, payload });
-  const action = (id: string, key = 'up') => JSON.stringify({ v: 1, type: 'action', id, payload: { key } });
+  const action = (id: string, key = 'up') => JSON.stringify({ v: 1, type: 'action', id, payload: { key, repeat: false } });
 
   /** Element z prawdziwie zapamiętywanym stylem inline; to okno nie ma DOM. */
   function fakeElement(extra: object = {}): HTMLElement {
@@ -1132,7 +1144,7 @@ describe('PageRuntime: `textFocus` i `osk`', () => {
     const runtime = start(config, fakeWindow(), { netflix: driver({ onOskClosed }) })!;
     runtime.deliver(osk('a', { active: true }));
 
-    expect(runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'b', payload: { key: 'x' } }))).toBe('error');
+    expect(runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'b', payload: { key: 'x', repeat: false } }))).toBe('error');
     expect(runtime.deliver(osk('c', { active: false }))).toBe('handled');
 
     expect(onOskClosed).toHaveBeenCalledTimes(1);
@@ -1243,7 +1255,7 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
     expect(cursorHidden(win)).toBe(false);
 
     if (how === 'osk') runtime.deliver(oskMessage('b', false));
-    else if (how === 'action') runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'b', payload: { key: 'up' } }));
+    else if (how === 'action') runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'b', payload: { key: 'up', repeat: false } }));
     else if (how === 'back') runtime.deliver(JSON.stringify({ v: 1, type: 'back', id: 'b', payload: null }));
     else for (const entry of win.listening) if (entry.type === 'pagehide') entry.listener({});
 
@@ -1265,7 +1277,7 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
     moveBy(win, 2);
     expect(cursorHidden(win)).toBe(false);
 
-    runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up' } }));
+    runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up', repeat: false } }));
     runtime.deliver(JSON.stringify({ v: 1, type: 'back', id: 'b', payload: null }));
 
     expect(cursorHidden(win)).toBe(false);
@@ -1303,7 +1315,7 @@ describe('PageRuntime: surowe klawisze i kursor', () => {
     const win = fakeWindow();
     const runtime = start({ ...config, service: 'browserhost-sample' }, win)!;
 
-    expect(runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up' } }))).toBe('handled');
+    expect(runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up', repeat: false } }))).toBe('handled');
     expect(win.info).toEqual(['[MediaStation] action up']);
   });
 

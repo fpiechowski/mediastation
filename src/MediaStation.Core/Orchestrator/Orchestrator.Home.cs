@@ -50,7 +50,7 @@ public sealed partial class Orchestrator
             && PageKeyOf(action) is { } key
             && _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground) is { Type: AppType.Web } app)
         {
-            return new OrchestratorResult([new SendPageAction(NextCmdId(), app.AppId, key, app.AdoptionPending)], null);
+            return new OrchestratorResult([new SendPageAction(NextCmdId(), app.AppId, key, action.Phase == ActionPhase.Repeat, app.AdoptionPending)], null);
         }
 
         var result = OnHome(action);

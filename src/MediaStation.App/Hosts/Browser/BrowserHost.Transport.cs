@@ -205,7 +205,7 @@ internal sealed partial class BrowserHost
         {
             var result = await DeliverAsync(
                 command.AppId,
-                () => PageProtocol.InboundEnvelope(PageProtocol.ActionType, $"{_messagePrefix}{ActionIdInfix}{command.CmdId}", new PageAction(command.Key))).ConfigureAwait(false);
+                () => PageProtocol.InboundEnvelope(PageProtocol.ActionType, $"{_messagePrefix}{ActionIdInfix}{command.CmdId}", new PageAction(command.Key, command.Repeat))).ConfigureAwait(false);
             if (result == "handled")
             {
                 _log.Info(Src, "pageActionDelivered", ActionData(command));
@@ -412,5 +412,6 @@ internal sealed partial class BrowserHost
         ["appId"] = command.AppId,
         ["cmdId"] = command.CmdId,
         ["key"] = command.Key,
+        ["repeat"] = command.Repeat,
     };
 }

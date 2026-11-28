@@ -844,7 +844,7 @@ public sealed class SmokeFlow(string appId, string service, TimeSpan stopTimeout
 
     // ── Pomocnicze ────────────────────────────────────────────────────────────
 
-    private SendPageAction Ok() => new(_nextCmdId++, appId, PageActionKey.Ok, AdoptionPending: false);
+    private SendPageAction Ok() => new(_nextCmdId++, appId, PageActionKey.Ok, Repeat: false, AdoptionPending: false);
 
     /// <summary>Krok z komendami i terminem, gdy ten zmienił się od poprzedniego kroku.</summary>
     private SmokeFlowStep Emit(params Command[] commands) => new(commands, Announce(), null);

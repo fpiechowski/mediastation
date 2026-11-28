@@ -9,9 +9,11 @@
     Test-Near) over a small simulated player, sets the expression variables to tokens the stub of Invoke-PageEvaluate
     knows, and dot-sources the step file once per case. The simulated player: OK on a playing video sends `Space` and
     pauses, OK on a paused one plays without a key, the side arrows send their key and seek by a fixed number of seconds
-    per case, up does nothing, down opens the audio and subtitle panel with one inset ring on the subtitle selection, the
-    arrows walk the ring in the open panel without a key (down off the selection, up back, left to the audio selection,
-    right back to the subtitle selection), Back closes it (ticket 12.9), the idle controls read as hidden, and every
+    per case, up does nothing, down shows the control bar with the ring on play/pause (ticket 13.6), right and left move the
+    ring along its row of six buttons without a key and without a wrap, OK on the audio and subtitle button opens the panel
+    with one inset ring on the subtitle selection, the arrows walk the ring in the open panel without a key (down off the
+    selection, up back, left to the audio selection, right back to the subtitle selection), Back closes the panel and puts the
+    ring on its button (ticket 12.9, W5), Back on the bar hides it, the idle controls read as hidden, and every
     trusted key adds one `keydown`. While a skip button is shown, the guard
     stops the click of OK and the player does nothing. Time does not pass on its own, so the bounds over the time
     passed hold. One case per row of the I/O matrix of the plan and more:
@@ -33,7 +35,13 @@
                         says why in `returnSkipped`, `exitOffset` says where the player was left), no key after it,
                         /browse opened once.
       other-exception   a failure that is not the guard's marker leaves the step as it was thrown.
-      panel-not-opened  down does nothing, as before ticket 12.9: the problem names the missing panel and the step stops
+      bar-not-shown     down shows no bar: the problem names the missing ring and the step stops there, with no OK and no
+                        Back; the way back with the ring gone, /browse opened once, g and h not run.
+      bar-ring-stuck    right leaves the ring where it is: the problem names it and the step stops before any OK and Back.
+      bar-ring-stays    the second Back leaves the ring on the bar: the problem names it and the step stops before the OK of d.
+      panel-back-no-ring  the panel closes on Back but the ring is not on its button: the step stops before the second Back.
+      next-click-stopped  the guard stopped a click on `control-next`: a problem after each Back.
+      panel-not-opened  OK on the audio and subtitle button opens nothing: the problem names the missing panel and the step stops
                         there, with no Back (it would leave the player) and no key of d to f. Nothing is thrown (DW-179):
                         one `watch-keys-stopped` record, the way back with the panel closed, /browse opened once with
                         `keydown` 0, g and h not run.
@@ -62,6 +70,8 @@ param([string]$BreakCase = '')
 
 $ErrorActionPreference = 'Stop'
 $stepPath = Join-Path $PSScriptRoot 'check-netflix-dpad\steps-14-watch-keys.ps1'
+# The functions of the bar and the panel ($stepPath calls them), dot-sourced first as the check does.
+$panelPath = Join-Path $PSScriptRoot 'check-netflix-dpad\steps-14-watch-panel.ps1'
 $failures = 0
 
 function Report {
@@ -79,6 +89,8 @@ $WatchPromptStateExpression = 'GUARD-STATE'
 $vks = @{ left = 0x25; up = 0x26; right = 0x27; down = 0x28; ok = 0x0D; back = 0xA6 }
 $kindOf = @{}
 foreach ($pair in $vks.GetEnumerator()) { $kindOf[[int]$pair.Value] = $pair.Key }
+# The row of the bar with a ring, in the order of W10 (ticket 13.6): the fifth place (index 4) is the audio and subtitle button, the sixth speed.
+$SimRow = 'control-play-pause-play', 'control-volume-high', 'control-next', 'control-episodes', 'control-audio-subtitle', 'control-speed'
 $app = [pscustomobject]@{ Id = 4242 }
 $window = [IntPtr]::Zero
 
@@ -98,6 +110,11 @@ function New-Sim {
         panel = $false; insetRings = 0; panelRing = $null; opens = $true; closes = $true; ringColumn = 'subtitle'; panelOk = 0; afterBack = -1; panelStopped = 0
         # `selectedLast`: the subtitle selection is the last item of its column; `controlsInDom`: the idle controls never leave the DOM.
         selectedLast = $false; controlsInDom = $false
+        # The control bar (ticket 13.6): `barRing` is the place of the ringed button in $SimRow (or `$null`), `barShows` says whether down
+        # shows it, `barStuck` that right and left leave the ring where it is, `hidesBar` that Back on the bar takes the ring away,
+        # `ringAfterPanelBack` that Back in the panel puts the ring on its button, `barExpires` that the ring has gone by the time a
+        # stopped step looks at it (the driver drops it 6 s after the last key), `barClicks` the OKs that reached another button.
+        barRing = $null; barShows = $true; barStuck = $false; hidesBar = $true; ringAfterPanelBack = $true; barExpires = $true; barClicks = 0; nextStopped = 0
         # `probeFailsAfterStop`: Get-WatchProbe throws once a panel stop is thrown, so the step cannot tell the panel state.
         probeFailsAfterStop = $false
         targets = New-Object System.Collections.Generic.List[string]
@@ -134,7 +151,11 @@ function Send-SimKey {
     if ($Kind -ceq 'back') {
         $s.backs.Add($true)
         $s.afterBack = $s.actions.Count
-        if ($s.closes) { $s.panel = $false; $s.insetRings = 0; $s.panelRing = $null }
+        if ($s.panel) {
+            # W5: the panel closes and the ring goes to its button on the bar.
+            if ($s.closes) { $s.panel = $false; $s.insetRings = 0; $s.panelRing = $null; if ($s.ringAfterPanelBack) { $s.barRing = 4 } }
+        }
+        elseif ($null -ne $s.barRing -and $s.hidesBar) { $s.barRing = $null }
         return
     }
     # The product would choose a panel item with OK; the step must never get there.
@@ -154,19 +175,41 @@ function Send-SimKey {
         }
         return
     }
+    # The ring on the bar (W1, W10): the arrows walk the row without a key and without a wrap, OK is a click on the button.
+    if ($null -ne $s.barRing) {
+        switch ($Kind) {
+            'right' { if ($s.barRing -lt 5 -and -not $s.barStuck) { $s.barRing++; $s.targets.Add('ring') } else { $s.targets.Add('none') } }
+            'left' { if ($s.barRing -gt 0 -and -not $s.barStuck) { $s.barRing--; $s.targets.Add('ring') } else { $s.targets.Add('none') } }
+            'ok' {
+                if ($s.barRing -eq 4) {
+                    if ($s.opens) { $s.targets.Add('panel'); $s.barRing = $null; $s.panel = $true; $s.insetRings = 1; $s.panelRing = [pscustomobject]@{ column = $s.ringColumn; selected = $true; last = $s.selectedLast } }
+                    else { $s.targets.Add('none') }
+                }
+                else { $s.barClicks++; $s.targets.Add('player') }
+            }
+            default { $s.targets.Add('none') }
+        }
+        return
+    }
     switch ($Kind) {
         'ok' { $s.targets.Add('player'); if ($s.paused) { $s.paused = $false } else { Send-Trusted $s 'Space'; $s.paused = $true } }
         'right' { $s.targets.Add('player'); Send-Trusted $s 'ArrowRight'; $s.t += $s.rightSkip }
         'left' { $s.targets.Add('player'); Send-Trusted $s 'ArrowLeft'; $s.t = [math]::Max(0, $s.t + $s.leftSkip) }
         'up' { $s.targets.Add('none') }
         'down' {
-            if ($s.opens) { $s.targets.Add('panel'); $s.panel = $true; $s.insetRings = 1; $s.panelRing = [pscustomobject]@{ column = $s.ringColumn; selected = $true; last = $s.selectedLast } }
+            if ($s.barShows) { $s.targets.Add('ring'); $s.barRing = 0 }
             else { $s.targets.Add('none') }
         }
     }
 }
 
 # --- Stubs of what step 14 calls. ---
+function Start-Sleep {
+    # The 4 s the step waits for the bar to hold do not pass here: nothing in the simulated player moves with time.
+    param([double]$Seconds = 0, [int]$Milliseconds = 0)
+    if ($Seconds -ge 3 -or $Milliseconds -ge 3000) { return }
+    Microsoft.PowerShell.Utility\Start-Sleep @PSBoundParameters
+}
 function Enter-Step { param([string]$Id, [string]$Title) }
 function Note { param([string]$Message) }
 function Problem { param([string]$Message) $script:sim.problems.Add($Message) }
@@ -178,7 +221,14 @@ function Wait-For {
 }
 function Test-Near { param([double]$Value, [double]$Target, [double]$Tolerance) return [math]::Abs($Value - $Target) -le $Tolerance }
 function Test-TimeGrows { param([double]$From, [double]$Seconds = 5) return -not $script:sim.paused }
-function Get-WatchProbe { $s = $script:sim; if ($s.probeFailsAfterStop -and $null -ne $script:watchPanel) { throw 'simulated: the probe failed after the stop' }; return [pscustomobject]@{ paused = $s.paused; t = $s.t; readyState = 4; rings = $s.rings; insetRings = $s.insetRings; panel = $s.panel; panelRing = $s.panelRing; keydown = $s.keydown } }
+function Get-WatchProbe {
+    $s = $script:sim
+    if ($s.probeFailsAfterStop -and $null -ne $script:watchPanel) { throw 'simulated: the probe failed after the stop' }
+    # A stopped step waits for the ring of the bar to go (the driver drops it 6 s after the last key): by the next read it has.
+    if ($null -ne $script:watchPanel -and $s.barExpires) { $s.barRing = $null }
+    $ringUia = if ($null -ne $s.barRing) { $script:SimRow[$s.barRing] } else { $null }
+    return [pscustomobject]@{ paused = $s.paused; t = $s.t; readyState = 4; rings = $s.rings + $(if ($null -ne $s.barRing) { 1 } else { 0 }); ringUia = $ringUia; barShown = ($null -ne $s.barRing); insetRings = $s.insetRings; panel = $s.panel; panelRing = $s.panelRing; keydown = $s.keydown }
+}
 function Invoke-PageEvaluate {
     param([string]$Expression)
     $s = $script:sim
@@ -192,7 +242,7 @@ function Invoke-PageEvaluate {
         }
         'GUARD-STATE' {
             if (-not $s.guard) { return 'null' }
-            return ([ordered]@{ seenAt = $s.seenAt; uia = $(if ($null -eq $s.seenAt) { $null } else { $s.prompt }); t = $s.seenT; stopped = $s.stopped; panelStopped = $s.panelStopped } | ConvertTo-Json -Compress)
+            return ([ordered]@{ seenAt = $s.seenAt; uia = $(if ($null -eq $s.seenAt) { $null } else { $s.prompt }); t = $s.seenT; stopped = $s.stopped; panelStopped = $s.panelStopped; nextStopped = $s.nextStopped } | ConvertTo-Json -Compress)
         }
         # The idle controls are hidden (none in the DOM), so down takes the wake path of the driver, unless the case keeps them.
         'DOM' { return ([ordered]@{ t = $s.t; paused = $s.paused; prompts = @(); overlay = @(); controls = @(); controlsInDom = $s.controlsInDom; panel = $s.panel; ring = $null } | ConvertTo-Json -Compress) }
@@ -247,7 +297,7 @@ function Open-BrowseWithCards { param([IntPtr]$Window, [string]$Step) $script:si
 function Invoke-Step {
     # One run of step 14 over $script:sim: what it left behind, and the message of what it threw.
     $thrown = $null
-    try { . $stepPath } catch { $thrown = $_.Exception.Message }
+    try { . $panelPath; . $stepPath } catch { $thrown = $_.Exception.Message }
     return [pscustomobject]@{ ran = $watchKeysRan; notApplicable = $watchKeysNotApplicable; stopped = $watchKeysStopped; thrown = $thrown; watchKeys = $watchKeys }
 }
 
@@ -260,11 +310,17 @@ $sim = New-Sim
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), rejected $($sim.rejected)"
 $panelBack = @(Get-Records 'watch-keys-panel-back')
-$why += ", panel back [$(@($panelBack | ForEach-Object { $_.handled }) -join ',')], evidence [$($sim.evidence -join ',')], panel OK $($sim.panelOk)"
+$why += ", panel back [$(@($panelBack | ForEach-Object { $_.handled }) -join ',')], evidence [$($sim.evidence -join ',')], panel OK $($sim.panelOk), bar clicks $($sim.barClicks), backs $($sim.backs.Count)"
 $ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $true -and $null -eq $r.notApplicable -and $sim.rejected -eq 1 -and (Get-Records 'watch-keys-not-applicable').Count -eq 0 -and $sim.keydownZeroed -eq 1 -and $sim.browse.Count -eq 1 -and $sim.keydownAtBrowse -eq 0 -and [math]::Abs($r.watchKeys.returnOffset) -le 10 -and @(Get-Records 'watch-keys-dom' | Where-Object { $_.at -ceq 'watch-keys-held-back' }).Count -eq 1
-# Ticket 12.9: down opened the panel, Back closed it, the screenshot was taken, and no OK went into the panel.
-$down = @(Get-Records 'watch-keys-down')
-$ok = $ok -and @(Get-Records 'watch-keys-panel-walk').Count -eq 1 -and @(@(Get-Records 'watch-keys-panel-walk')[0].walk).Count -eq 4 -and $down.Count -eq 1 -and $down[0].controlsHidden -eq $true -and $panelBack.Count -eq 1 -and @($panelBack[0].handled).Count -eq 1 -and @($panelBack[0].handled)[0] -eq $true -and $sim.evidence -ccontains 'watch-panel' -and $sim.panelOk -eq 0 -and -not $sim.panel
+# Tickets 12.9 and 13.6: down showed the bar, right walked the ring to the audio and subtitle button, OK opened the panel, Back closed it
+# and the second Back hid the bar; the screenshots were taken, no OK went into the panel and none to another button of the bar.
+$bar = @(Get-Records 'watch-keys-bar')
+$barBack = @(Get-Records 'watch-keys-bar-back')
+$ok = $ok -and @(Get-Records 'watch-keys-panel-walk').Count -eq 1 -and @(@(Get-Records 'watch-keys-panel-walk')[0].walk).Count -eq 4 -and $bar.Count -eq 1 -and $bar[0].controlsHidden -eq $true -and $panelBack.Count -eq 1 -and @($panelBack[0].handled).Count -eq 1 -and @($panelBack[0].handled)[0] -eq $true -and $sim.evidence -ccontains 'watch-panel' -and $sim.evidence -ccontains 'watch-bar' -and $sim.panelOk -eq 0 -and -not $sim.panel
+$ok = $ok -and @(Get-Records 'watch-keys-panel-open').Count -eq 1 -and $barBack.Count -eq 1 -and @($barBack[0].handled)[0] -eq $true -and $sim.backs.Count -eq 2 -and $sim.barClicks -eq 0 -and $null -eq $sim.barRing -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 3
+# The bar record holds the row as the step walked it: play/pause, then the ring along the row, back, and on to the button.
+$barKeys = @($bar[0].steps | ForEach-Object { "$($_.key):$($_.ringUia)" })
+$ok = $ok -and ($barKeys -join ',') -ceq 'down:control-play-pause-play,right:control-volume-high,hold:control-volume-high,left:control-play-pause-play,right:control-volume-high,right:control-next,right:control-episodes,right:control-audio-subtitle' -and ($bar[0].targets -join ',') -ceq 'ring,ring,ring,ring,ring,ring,ring'
 Report -Name 'no-prompt' -Ok $ok -Detail $why
 
 # Przycisk przy starcie: the button and a ring on it before any key.
@@ -356,17 +412,72 @@ function Test-PanelStop {
     return $ok
 }
 
-# Down does nothing, as before ticket 12.9: the step stops there, because Back without a panel would leave the player.
+# Down shows no bar (a Netflix that does not wake, or a driver of before 13.6): the step stops there, because Back without a ring is
+# `history.back`, and an OK would act on the player.
 $sim = New-Sim
-$sim.opens = $false
+$sim.barShows = $false
 $r = Invoke-Step
 $keysAfterDown = $sim.actions.Count - ($sim.actions.LastIndexOf('down') + 1)
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), keys after down $keysAfterDown, browse [$($sim.browse -join ',')], stopped $(@(Get-Records 'watch-keys-stopped').Count)"
-$ok = (Test-PanelStop -Result $r -At 'watch-keys-down' -Problem 'watch-keys-down: within 5 s no open panel*') -and $sim.backs.Count -eq 0 -and $keysAfterDown -eq 0
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-down' -Problem 'watch-keys-down: within 3 s no ring on play/pause*') -and $sim.backs.Count -eq 0 -and $keysAfterDown -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 1
+$ok = $ok -and @(Get-Records 'watch-keys-stopped')[0].returnPresses -eq 0 -and @(Get-Records 'watch-keys-bar').Count -eq 1
+Report -Name 'bar-not-shown' -Ok $ok -Detail $why
+
+# Right leaves the ring where it is: the step stops, with no OK (it could land on `control-next`) and no Back.
+$sim = New-Sim
+$sim.barStuck = $true
+$r = Invoke-Step
+$keysAfterRight = $sim.actions.Count - ($sim.actions.LastIndexOf('right') + 1)
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), keys after right $keysAfterRight, bar clicks $($sim.barClicks)"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-bar-right' -Problem 'watch-keys-bar-right: the ring is on * after right from *') -and $sim.backs.Count -eq 0 -and $sim.barClicks -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 1
+Report -Name 'bar-ring-stuck' -Ok $ok -Detail $why
+
+# The second Back leaves the ring on the bar: an OK of d would click that control, so the step stops before it.
+$sim = New-Sim
+$sim.hidesBar = $false
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), OKs $(@($sim.actions | Where-Object { $_ -ceq 'ok' }).Count), bar clicks $($sim.barClicks)"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-bar-back' -Problem 'watch-keys-bar-back: within 2 s a ring stays*') -and $sim.backs.Count -eq 2 -and $sim.barClicks -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 2
+Report -Name 'bar-ring-stays' -Ok $ok -Detail $why
+
+# Back closes the panel but the ring is not on its button: the second Back would leave the player, so it is not sent.
+$sim = New-Sim
+$sim.ringAfterPanelBack = $false
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count)"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-panel-back' -Problem 'watch-keys-panel-back: the panel closed, but the ring is on*') -and $sim.backs.Count -eq 1 -and $sim.barClicks -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 2
+Report -Name 'panel-back-no-ring' -Ok $ok -Detail $why
+
+# The guard stopped a click on `control-next`: a problem after each Back, and nothing else.
+$sim = New-Sim
+$sim.nextStopped = 1
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran)"
+$ok = $null -eq $r.thrown -and $r.ran -eq $true -and ($sim.problems -join '|') -ceq 'watch-keys-panel-back: the guard stopped 1 click(s) on control-next|watch-keys-bar-back: the guard stopped 1 click(s) on control-next'
+Report -Name 'next-click-stopped' -Ok $ok -Detail $why
+
+# OK on the audio and subtitle button opens nothing: the step stops there, because Back without a panel hides the bar and the next one
+# would leave the player.
+$sim = New-Sim
+$sim.opens = $false
+$r = Invoke-Step
+$keysAfterOk = $sim.actions.Count - ($sim.actions.LastIndexOf('ok') + 1)
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), keys after OK $keysAfterOk, browse [$($sim.browse -join ',')], stopped $(@(Get-Records 'watch-keys-stopped').Count)"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-panel-open' -Problem 'watch-keys-panel-open: within 5 s no open panel*') -and $sim.backs.Count -eq 0 -and $keysAfterOk -eq 0
 # With the panel closed the way back runs (here within 10 s already, so no press) and ends with its `watch-keys-dom` record.
 $ok = $ok -and @(Get-Records 'watch-keys-stopped')[0].returnPresses -eq 0 -and @(Get-Records 'watch-keys-dom' | Where-Object { $_.at -ceq 'watch-keys-stopped-back' }).Count -eq 1
 Report -Name 'panel-not-opened' -Ok $ok -Detail $why
 
+# The panel did not open and the ring of the bar does not go (the driver would drop it 6 s after the last key): no arrow of a way back,
+# because it would move the ring instead of seeking.
+$sim = New-Sim
+$sim.opens = $false
+$sim.barExpires = $false
+$r = Invoke-Step
+$stopped = @(Get-Records 'watch-keys-stopped')
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', stopped $($stopped.Count), returnSkipped '$(if ($stopped.Count) { $stopped[0].returnSkipped })', keys $($sim.actions.Count)"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-panel-open' -Problem 'watch-keys-panel-open: within 5 s no open panel*') -and "$($stopped[0].returnSkipped)" -like 'the bar still has the ring*' -and $null -eq $stopped[0].returnPresses -and $sim.barClicks -eq 0 -and $sim.backs.Count -eq 0
+Report -Name 'bar-ring-stays-after-stop' -Ok $ok -Detail $why
 # Back answers, but the panel stays: no OK may follow, because it would choose an item on the real account, and no arrow of a way
 # back either, because in the open panel it would move the ring.
 $sim = New-Sim
@@ -411,7 +522,7 @@ $sim.ringColumn = 'audio'
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran)"
 # The walk starts from the wrong ring, so its first move is named too; the step runs on.
-$ok = $null -eq $r.thrown -and $r.ran -eq $true -and $sim.problems.Count -ge 1 -and $sim.problems[0] -like 'watch-keys-down: the inset ring is on *audio*expected the selected subtitle item'
+$ok = $null -eq $r.thrown -and $r.ran -eq $true -and $sim.problems.Count -ge 1 -and $sim.problems[0] -like 'watch-keys-panel-open: the inset ring is on *audio*expected the selected subtitle item'
 $ok = $ok -and @($sim.problems | Where-Object { $_ -like 'watch-keys-panel-down: the inset ring is on *audio*' }).Count -eq 1
 Report -Name 'panel-ring-off' -Ok $ok -Detail $why
 
@@ -425,7 +536,7 @@ Report -Name 'panel-click-stopped' -Ok $ok -Detail $why
 
 # The guard is gone when its state is read after Back (a new document): not read is a problem, never "0 clicks stopped".
 $sim = New-Sim
-$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'back') { $Sim.guard = $false } }
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'back' -and $N -eq 1) { $Sim.guard = $false } }
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran)"
 $ok = $null -eq $r.thrown -and ($sim.problems -join '|') -ceq 'watch-keys-panel-back: the guard state could not be read'
@@ -437,8 +548,8 @@ $sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'right' -and $Sim.panel) { 
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), OKs $(@($sim.actions | Where-Object { $_ -ceq 'ok' }).Count), browse [$($sim.browse -join ',')]"
 $ok = (Test-PanelStop -Result $r -At 'watch-keys-panel-walk' -Problem 'watch-keys-panel-walk: the panel closed during the walk')
-# Only the OK of part b; no Back and no OK of d after the stop.
-$ok = $ok -and $sim.backs.Count -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 1 -and $sim.panelOk -eq 0
+# Only the OK of part b and the one on the audio and subtitle button; no Back and no OK of d after the stop.
+$ok = $ok -and $sim.backs.Count -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 2 -and $sim.panelOk -eq 0
 Report -Name 'panel-closed-in-walk' -Ok $ok -Detail $why
 
 # The account's subtitle selection is the last item of its column: the walk goes up and back down, with no problem.
@@ -454,12 +565,12 @@ Report -Name 'panel-selected-last' -Ok $ok -Detail $why
 $sim = New-Sim
 $sim.controlsInDom = $true
 $r = Invoke-Step
-$down = @(Get-Records 'watch-keys-down')
+$down = @(Get-Records 'watch-keys-bar')
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), controlsHidden $(if ($down.Count) { $down[0].controlsHidden })"
 $ok = $null -eq $r.thrown -and $r.ran -eq $true -and $sim.problems.Count -eq 0 -and $down.Count -eq 1 -and $down[0].controlsHidden -eq $false
 Report -Name 'controls-in-dom' -Ok $ok -Detail $why
 
-$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'panel-not-opened', 'panel-stays-open', 'panel-stays-open-far', 'panel-state-unknown', 'panel-ring-off', 'panel-click-stopped', 'panel-guard-unreadable', 'panel-closed-in-walk', 'panel-selected-last', 'controls-in-dom'
+$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'bar-not-shown', 'bar-ring-stuck', 'bar-ring-stays', 'panel-back-no-ring', 'next-click-stopped', 'panel-not-opened', 'bar-ring-stays-after-stop', 'panel-stays-open', 'panel-stays-open-far', 'panel-state-unknown', 'panel-ring-off', 'panel-click-stopped', 'panel-guard-unreadable', 'panel-closed-in-walk', 'panel-selected-last', 'controls-in-dom'
 if ($BreakCase.Length -gt 0 -and $names -cnotcontains $BreakCase) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
 
 if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }

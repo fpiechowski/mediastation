@@ -107,9 +107,9 @@ public class CommandRouterTests
     {
         var (router, hosts, _, _, _, _, _, _) = CreateRouter();
 
-        router.Dispatch([new SendPageAction(1, "netflix", PageActionKey.Up, AdoptionPending: false)]);
+        router.Dispatch([new SendPageAction(1, "netflix", PageActionKey.Up, Repeat: false, AdoptionPending: false)]);
 
-        Assert.Equal([new SendPageAction(1, "netflix", PageActionKey.Up, AdoptionPending: false)], hosts[AppType.Web].Sent);
+        Assert.Equal([new SendPageAction(1, "netflix", PageActionKey.Up, Repeat: false, AdoptionPending: false)], hosts[AppType.Web].Sent);
         Assert.Empty(hosts[AppType.Native].Sent);
         Assert.Empty(hosts[AppType.Moonlight].Sent);
     }
@@ -119,7 +119,7 @@ public class CommandRouterTests
     {
         var (router, hosts, _, _, _, _, log, _) = CreateRouter();
 
-        var exception = Record.Exception(() => router.Dispatch([new SendPageAction(15, "nope", PageActionKey.Ok, AdoptionPending: false)]));
+        var exception = Record.Exception(() => router.Dispatch([new SendPageAction(15, "nope", PageActionKey.Ok, Repeat: false, AdoptionPending: false)]));
 
         Assert.Null(exception);
         Assert.All(hosts.Values, host => Assert.Empty(host.Sent));

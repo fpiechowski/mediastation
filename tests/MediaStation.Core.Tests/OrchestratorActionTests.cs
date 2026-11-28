@@ -153,6 +153,7 @@ public class OrchestratorActionTests
         var send = Assert.IsType<SendPageAction>(Assert.Single(result.Commands));
         Assert.Equal("netflix", send.AppId);
         Assert.Equal(key, send.Key);
+        Assert.Equal(phase == ActionPhase.Repeat, send.Repeat);
         Assert.Empty(result.Actions);
         Assert.Null(result.Snapshot);
     }

@@ -1,0 +1,222 @@
+// The control bar of the Netflix player on `watch` (EXPERIENCE W1, W5, W7, W10, W11; AD-6 "Pasek kontrolek na `watch`", ticket 13.6): showing it,
+// holding it, the ring on its row of buttons, the keys on that ring and hiding it, with the state they share. The driver talks to the bar with
+// untrusted pointer events and clicks only (AD-1: no new trusted key). The ring is the state of the bar: the bar "has a ring" when the PageRuntime
+// ring stands on a shown button of the row (AD-6, "Stan to ring"). It imports `watch-dom.ts` and the panel controller, never `driver.ts`.
+import type { PageAction } from '../../../contracts/generated/page-action';
+import type { FocusEngine } from '../../runtime/focus';
+import { dispatchMouse, PLAYER, shownOnWatch, WATCH_VIEW, withoutScroll, type ActionTarget } from './watch-dom';
+import { openPanel, openPanelFromBar } from './watch-panel-controller';
+
+// The row of buttons with a ring in the order of W10, from the left. Without a ring stay `control-nav-back`, `control-flag`, `control-back10`,
+// `control-forward10` and `control-fullscreen-enter`. Netflix changes the `data-uia` of play/pause on a click, so the slot is a kind, not an id.
+const SLOTS = [
+  { slot: 'play-pause', selector: '[data-uia^="control-play-pause-"]' },
+  { slot: 'volume', selector: '[data-uia^="control-volume-"]' },
+  { slot: 'next', selector: '[data-uia="control-next"]' },
+  { slot: 'episodes', selector: '[data-uia="control-episodes"]' },
+  { slot: 'audio-subtitle', selector: '[data-uia="control-audio-subtitle"]' },
+  { slot: 'speed', selector: '[data-uia="control-speed"]' },
+] as const;
+export type BarSlot = (typeof SLOTS)[number]['slot'];
+
+// The move that wakes the bar: no `over`, `enter` or leave events, so it opens and closes no panel (AD-6, "Pokazanie i trzymanie").
+const WAKE_EVENTS = ['pointermove', 'mousemove'];
+// A few pixels around the middle of the player: the same point a second time did not wake the bar (measurement 13.1).
+const NUDGE = [
+  [-3, 0],
+  [3, 0],
+  [0, -3],
+  [0, 3],
+] as const;
+// A move from the tick once the last one is this old; the tick runs every 250 ms, so the gap stays at most 1 s (Netflix hides the bar 2.5 s after a move).
+export const BAR_NUDGE_MS = 750;
+// The last move goes at most this long after the last key, and ↓ waits this long for the buttons: with the 2.5 s of Netflix the bar is gone about
+// 5 s after the last key (W11).
+export const BAR_HOLD_MS = 2500;
+// The ring leaves at the latest this long after the last key, also while Netflix still shows the bar: then it is a bar Netflix shows (W1, W11).
+export const BAR_RING_MS = 6000;
+
+// The button the driver put the ring on, and its slot: after a redraw (play/pause) the ring comes back to the button of the same slot (W10).
+let ring: { element: HTMLElement; slot: BarSlot } | null = null;
+// ↓ sent the move, and the buttons are not in the DOM yet: the first tick (or key) with the button shown puts the ring on it. Past `until` it lapses.
+let pending: { slot: BarSlot; until: number } | null = null;
+// The time of the last key on the bar and of the last move, and the count of moves (it picks the point of the next one).
+let keyAt = 0;
+let nudgedAt = 0;
+let nudges = 0;
+
+/** Shown buttons of the row, in the order of W10 (`shownOnWatch`: Netflix keeps the hidden ones in the DOM with `visibility: hidden`). */
+function rowButtons(document: Document, focus: FocusEngine): Array<{ slot: BarSlot; element: HTMLElement }> {
+  const view = document.querySelector(WATCH_VIEW);
+  if (view === null) return [];
+  const row: Array<{ slot: BarSlot; element: HTMLElement }> = [];
+  for (const { slot, selector } of SLOTS) {
+    const element = Array.from(view.querySelectorAll<HTMLElement>(selector)).find((candidate) => shownOnWatch(document, focus, candidate));
+    if (element !== undefined) row.push({ slot, element });
+  }
+  return row;
+}
+
+/** Without the scroll of the player (W9): `set` scrolls to the middle, and that moved the whole player (measurement). */
+function ringOn(focus: FocusEngine, element: HTMLElement, slot: BarSlot): void {
+  withoutScroll([element], () => focus.set(element));
+  ring = { element, slot };
+}
+
+function nudge(document: Document): void {
+  const player = document.querySelector<HTMLElement>(`${WATCH_VIEW} ${PLAYER}`);
+  if (player === null) return;
+  const [dx, dy] = NUDGE[nudges++ % NUDGE.length]!;
+  dispatchMouse(player, WAKE_EVENTS, { dx, dy });
+  nudgedAt = Date.now();
+}
+
+/** The ring leaves only from a button this driver ringed; a ring placed elsewhere since then (an overlay, a panel) stays. */
+function dropRing(focus: FocusEngine): void {
+  if (ring === null) return;
+  const ringed = focus.current();
+  // `current` is `null` for a button that left the DOM, and the engine still holds its styles until `set(null)`.
+  if (ringed === null || ringed === ring.element) focus.set(null);
+  ring = null;
+}
+
+/**
+ * The button of the row the ring stands on, or `null` when the bar has no ring. A button that left the DOM (play/pause redrawn under a new
+ * `data-uia`) gets the ring back on the button of its slot; a ring that left the row, or a button Netflix hid, ends the bar (W7).
+ */
+function liveRing(document: Document, focus: FocusEngine): { element: HTMLElement; slot: BarSlot } | null {
+  if (ring === null) return null;
+  if (ring.element.isConnected) {
+    if (focus.current() === ring.element && shownOnWatch(document, focus, ring.element)) return ring;
+    dropRing(focus);
+    return null;
+  }
+  const same = rowButtons(document, focus).find((button) => button.slot === ring!.slot);
+  if (same === undefined) {
+    dropRing(focus);
+    return null;
+  }
+  ringOn(focus, same.element, same.slot);
+  return ring;
+}
+
+/** The bar has a ring (W1). Without a ring the bar Netflix shows by itself leaves the keys as they are. */
+export function barHasRing(document: Document, focus: FocusEngine): boolean {
+  return liveRing(document, focus) !== null;
+}
+
+/** ↓ sent the move and waits for the buttons (a key in that time belongs to the bar). */
+export function barPending(): boolean {
+  return pending !== null;
+}
+
+/**
+ * ↓ (W1) and Back in a panel (W5): the move wakes the bar, and the ring goes on the button of `slot` at once when it is shown, otherwise in
+ * the first tick or key that finds it shown. The count for hiding starts again (W11).
+ */
+export function showBar(document: Document, focus: FocusEngine, slot: BarSlot = 'play-pause'): ActionTarget {
+  keyAt = Date.now();
+  nudge(document);
+  const button = rowButtons(document, focus).find((candidate) => candidate.slot === slot);
+  if (button === undefined) {
+    pending = { slot, until: keyAt + BAR_HOLD_MS };
+    return 'ring';
+  }
+  pending = null;
+  ringOn(focus, button.element, button.slot);
+  return 'ring';
+}
+
+/**
+ * A key while the bar has a ring or waits for its buttons (W1, W10, W11): ←/→ walk the row without wrapping, OK clicks the button, ↑ and ↓ do
+ * nothing in the row, and `repeat` does nothing in the row. Every key but a repeat sends the move at once; every key starts the count for hiding again.
+ */
+export function barAction(key: PageAction['key'], repeat: boolean, document: Document, focus: FocusEngine): ActionTarget {
+  const current = liveRing(document, focus);
+  if (current === null) {
+    if (pending === null) return 'none';
+    // The buttons were not shown yet when ↓ came: the key places the ring where ↓ wanted it, when they are shown now.
+    const wanted = rowButtons(document, focus).find((button) => button.slot === pending!.slot);
+    keyAt = Date.now();
+    nudge(document);
+    if (wanted === undefined) return 'none';
+    pending = null;
+    ringOn(focus, wanted.element, wanted.slot);
+    return 'ring';
+  }
+  keyAt = Date.now();
+  // A held key repeats at the speed of the remote; the tick holds the bar every 750 ms, so a repeat only starts the count again.
+  if (!repeat) nudge(document);
+  if (key === 'up' || key === 'down') return 'none';
+  if (key === 'left' || key === 'right') {
+    if (repeat) return 'none';
+    const row = rowButtons(document, focus);
+    const index = row.findIndex((button) => button.element === current.element);
+    const next = index < 0 ? undefined : row[index + (key === 'right' ? 1 : -1)];
+    if (next === undefined) return 'none';
+    ringOn(focus, next.element, next.slot);
+    return 'ring';
+  }
+  // OK is a click (W1). Volume, episodes and speed open their panels in 13.7 and 13.8: until then they do nothing, as an untrusted `click()` on
+  // the volume button toggles the mute (W3).
+  if (current.slot === 'play-pause' || current.slot === 'next') {
+    current.element.click();
+    return 'player';
+  }
+  if (current.slot === 'audio-subtitle') {
+    const target = openPanelFromBar(document, focus);
+    // The ring moved into the panel: it is not the ring of the bar any more (the panel closes through Back, and Back brings the bar again).
+    if (openPanel(document) !== null) clearState();
+    return target;
+  }
+  return 'none';
+}
+
+/**
+ * The tick (W1, W7, W11): puts the ring on the button ↓ waited for, follows a redraw, drops the ring that left the row or reached 6 s without a
+ * key, and holds the bar with a move every 750 ms until 2.5 s after the last key.
+ */
+export function syncBar(document: Document, focus: FocusEngine): void {
+  if (ring === null && pending === null) return;
+  // W6: a panel opened from the bar took the ring, and the bar state is its own no more.
+  if (openPanel(document) !== null) {
+    clearState();
+    return;
+  }
+  const now = Date.now();
+  if (pending !== null) {
+    if (now >= pending.until) pending = null;
+    else {
+      const wanted = rowButtons(document, focus).find((button) => button.slot === pending!.slot);
+      if (wanted !== undefined) {
+        pending = null;
+        ringOn(focus, wanted.element, wanted.slot);
+      }
+    }
+  }
+  if (liveRing(document, focus) !== null && now - keyAt >= BAR_RING_MS) {
+    dropBar(focus);
+    return;
+  }
+  if (ring === null && pending === null) return;
+  if (now - keyAt <= BAR_HOLD_MS && now - nudgedAt >= BAR_NUDGE_MS) nudge(document);
+}
+
+function clearState(): void {
+  ring = null;
+  pending = null;
+}
+
+/** Back on the bar (W5), an overlay (W6) and the end of the 6 s: the ring leaves, the moves stop, and the bar Netflix still shows goes away by itself. */
+export function dropBar(focus: FocusEngine): void {
+  dropRing(focus);
+  pending = null;
+}
+
+/** Leaving `watch` or the app: no ring, wait or count survives it. */
+export function resetBar(focus: FocusEngine): void {
+  dropBar(focus);
+  keyAt = 0;
+  nudgedAt = 0;
+  nudges = 0;
+}

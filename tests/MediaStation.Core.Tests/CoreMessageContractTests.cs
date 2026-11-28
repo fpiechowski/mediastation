@@ -816,8 +816,8 @@ public class CoreMessageContractTests
     public void Inbound_envelope_has_all_fields_with_enum_payload_in_camel_case()
     {
         Assert.Equal(
-            """{"v":1,"type":"action","id":"t-1","payload":{"key":"ok"}}""",
-            PageProtocol.InboundEnvelope(PageProtocol.ActionType, "t-1", new PageAction(PageActionKey.Ok)));
+            """{"v":1,"type":"action","id":"t-1","payload":{"key":"ok","repeat":false}}""",
+            PageProtocol.InboundEnvelope(PageProtocol.ActionType, "t-1", new PageAction(PageActionKey.Ok, Repeat: false)));
     }
 
     [Theory]
@@ -825,20 +825,20 @@ public class CoreMessageContractTests
     [InlineData("action", "")]
     public void Inbound_envelope_refuses_empty_type_or_id(string type, string id)
     {
-        Assert.Throws<ArgumentException>(() => PageProtocol.InboundEnvelope(type, id, new PageAction(PageActionKey.Up)));
+        Assert.Throws<ArgumentException>(() => PageProtocol.InboundEnvelope(type, id, new PageAction(PageActionKey.Up, Repeat: false)));
     }
 
     [Fact]
     public void Send_page_action_command_envelope_round_trips_with_key_in_camel_case()
     {
-        var command = new SendPageAction(9, "netflix", PageActionKey.Left, AdoptionPending: false);
-        var pending = new SendPageAction(10, "netflix", PageActionKey.Ok, AdoptionPending: true);
+        var command = new SendPageAction(9, "netflix", PageActionKey.Left, Repeat: false, AdoptionPending: false);
+        var pending = new SendPageAction(10, "netflix", PageActionKey.Left, Repeat: true, AdoptionPending: true);
 
         var json = ContractJson.SerializeEnvelope<Command>(command);
         var pendingJson = ContractJson.SerializeEnvelope<Command>(pending);
 
-        Assert.Equal("""{"v":1,"type":"sendPageAction","payload":{"cmdId":9,"appId":"netflix","key":"left","adoptionPending":false}}""", json);
-        Assert.Equal("""{"v":1,"type":"sendPageAction","payload":{"cmdId":10,"appId":"netflix","key":"ok","adoptionPending":true}}""", pendingJson);
+        Assert.Equal("""{"v":1,"type":"sendPageAction","payload":{"cmdId":9,"appId":"netflix","key":"left","repeat":false,"adoptionPending":false}}""", json);
+        Assert.Equal("""{"v":1,"type":"sendPageAction","payload":{"cmdId":10,"appId":"netflix","key":"left","repeat":true,"adoptionPending":true}}""", pendingJson);
         Assert.Equal(command, ContractJson.DeserializeEnvelope<Command>(json));
         Assert.Equal(pending, ContractJson.DeserializeEnvelope<Command>(pendingJson));
     }
@@ -847,9 +847,27 @@ public class CoreMessageContractTests
     [Fact]
     public void Send_page_action_without_adoption_pending_is_rejected()
     {
-        var json = """{"v":1,"type":"sendPageAction","payload":{"cmdId":9,"appId":"netflix","key":"left"}}""";
+        var json = """{"v":1,"type":"sendPageAction","payload":{"cmdId":9,"appId":"netflix","key":"left","repeat":false}}""";
 
         Assert.Throws<JsonException>(() => ContractJson.DeserializeEnvelope<Command>(json));
+    }
+
+    /// <summary>Ticket 13.6 (AD-7, "phase repeat"): <c>repeat</c> is required in <c>action</c> and in <c>sendPageAction</c>, so a sender cannot leave the phase out.</summary>
+    [Fact]
+    public void Send_page_action_without_repeat_is_rejected()
+    {
+        var json = """{"v":1,"type":"sendPageAction","payload":{"cmdId":9,"appId":"netflix","key":"left","adoptionPending":false}}""";
+
+        Assert.Throws<JsonException>(() => ContractJson.DeserializeEnvelope<Command>(json));
+    }
+
+    [Fact]
+    public void Page_action_payload_without_repeat_is_rejected_and_carries_the_phase_in_both_values()
+    {
+        Assert.Throws<JsonException>(() => ContractJson.Deserialize<PageAction>("""{"key":"left"}"""));
+        Assert.Equal(
+            """{"v":1,"type":"action","id":"t-2","payload":{"key":"right","repeat":true}}""",
+            PageProtocol.InboundEnvelope(PageProtocol.ActionType, "t-2", new PageAction(PageActionKey.Right, Repeat: true)));
     }
 
     [Fact]
@@ -891,6 +909,7 @@ public class CoreMessageContractTests
     /// contract requires them; a default put back would let a new sender fall back to <c>warn</c> silently.
     /// </summary>
     [Theory]
+    [InlineData(typeof(SendPageAction), "Repeat")]
     [InlineData(typeof(SendPageAction), "AdoptionPending")]
     [InlineData(typeof(SendPageBack), "AdoptionPending")]
     [InlineData(typeof(SendPagePause), "AdoptionPending")]
@@ -1411,8 +1430,8 @@ public class CoreMessageContractTests
     [InlineData("stop-app.schema.json", "StopApp", "cmdId,appId")]
     [InlineData("probe-existing.schema.json", "ProbeExisting", "cmdId,appId")]
     [InlineData("renew-session.schema.json", "RenewSession", "cmdId,appId")]
-    [InlineData("send-page-action.schema.json", "SendPageAction", "cmdId,appId,key,adoptionPending")]
-    [InlineData("page-action.schema.json", "PageAction", "key")]
+    [InlineData("send-page-action.schema.json", "SendPageAction", "cmdId,appId,key,repeat,adoptionPending")]
+    [InlineData("page-action.schema.json", "PageAction", "key,repeat")]
     [InlineData("send-page-back.schema.json", "SendPageBack", "cmdId,appId,adoptionPending")]
     [InlineData("page-back-answered.schema.json", "PageBackAnswered", "appId,cmdId,handled")]
     [InlineData("page-back-result.schema.json", "PageBackResult", "handled")]

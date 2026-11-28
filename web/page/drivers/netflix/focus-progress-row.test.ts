@@ -159,7 +159,7 @@ function openModal(): HTMLElement {
 
 let runtime: PageRuntime;
 let next = 0;
-const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `p-${next++}`, payload: { key } }));
+const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `p-${next++}`, payload: { key, repeat: false } }));
 const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const settle = () => tick(SCREEN_CHECK_MS + 1);
 
@@ -416,7 +416,7 @@ describe('travel rzędu karuzeli', () => {
     const engine = createFocusEngine(window);
     let rows: readonly FocusRow[] = [];
     const focus: FocusEngine = { ...engine, move: (given) => void (rows = given) };
-    netflixDriver.onAction('right', { document, focus, history: window.history, navigate: () => {}, reloadPaused: () => false, trustedKey: () => {} });
+    netflixDriver.onAction('right', { document, focus, history: window.history, navigate: () => {}, reloadPaused: () => false, trustedKey: () => {} }, false);
     return [...rows];
   }
 
@@ -567,7 +567,7 @@ describe('ring za tytułem po przestawieniu rzędu kołowego', () => {
     twin.after(next);
     place(next, CARD_X + STEP);
 
-    expect(netflixDriver.onAction('right', api(engine))).toBe('ring');
+    expect(netflixDriver.onAction('right', api(engine), false)).toBe('ring');
 
     expect(engine.current()).toBe(next);
   });
@@ -575,7 +575,7 @@ describe('ring za tytułem po przestawieniu rzędu kołowego', () => {
   it('an arrow that stops at the row edge after the ring followed the twin is still `ring`', () => {
     const { twin, engine } = rebased();
 
-    expect(netflixDriver.onAction('left', api(engine))).toBe('ring');
+    expect(netflixDriver.onAction('left', api(engine), false)).toBe('ring');
 
     expect(engine.current()).toBe(twin);
   });

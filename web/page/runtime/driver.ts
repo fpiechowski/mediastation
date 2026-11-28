@@ -28,8 +28,11 @@ export interface ScreenContext {
 export type PlaybackInfo = Pick<PagePlayback, 'title' | 'kind' | 'videoId' | 'seriesId' | 'season' | 'episode' | 'lastInSeason'> & { failed: boolean };
 
 export interface ServiceDriver {
-  /** Handles the key and says what it hit, as a kind of element only (AD-6); the runtime sends it back in `actionResult`. */
-  onAction(key: PageAction['key'], api: DriverApi): PageActionResult['target'];
+  /**
+   * Handles the key and says what it hit, as a kind of element only (AD-6); the runtime sends it back in `actionResult`. `repeat` is the phase of the
+   * key (AD-7): `true` for a held arrow after the first press. A driver reads it only where the rule of a screen tells the phases apart (W11).
+   */
+  onAction(key: PageAction['key'], api: DriverApi, repeat: boolean): PageActionResult['target'];
   /** `true`, gdy ekran obsłużył Back; `false` tylko na ekranie `root`. */
   onBack(api: DriverApi): boolean;
   /** Bieżący ekran albo `null`, gdy strona jeszcze się ładuje albo ekranu nie znamy. */

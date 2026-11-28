@@ -1,1 +1,1 @@
-(()=>{const d={json:"{\u0022v\u0022:1,\u0022type\u0022:\u0022action\u0022,\u0022id\u0022:\u0022t-1\u0022,\u0022payload\u0022:{\u0022key\u0022:\u0022up\u0022}}",result:null};window.dispatchEvent(new CustomEvent('__msDeliver',{detail:d}));return d.result;})()
+(()=>{const d={json:"{\u0022v\u0022:1,\u0022type\u0022:\u0022action\u0022,\u0022id\u0022:\u0022t-1\u0022,\u0022payload\u0022:{\u0022key\u0022:\u0022up\u0022,\u0022repeat\u0022:false}}",result:null};window.dispatchEvent(new CustomEvent('__msDeliver',{detail:d}));return d.result;})()

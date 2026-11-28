@@ -61,7 +61,7 @@ let next = 0;
 const settle = async () => {
   await vi.advanceTimersByTimeAsync(SCREEN_CHECK_MS + 1);
 };
-const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `k-${next++}`, payload: { key } }));
+const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `k-${next++}`, payload: { key, repeat: false } }));
 const osk = (active: unknown) => runtime.deliver(JSON.stringify({ v: 1, type: 'osk', id: `o-${next++}`, payload: active === undefined ? {} : { active } }));
 const facts = () => sent.filter((message) => message.type === 'textFocus');
 const factValues = () => facts().map((message) => (message.payload as { active: boolean }).active);

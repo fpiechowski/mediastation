@@ -44,7 +44,7 @@ function attach(win: FakeWindow): Envelope[] {
   return sent;
 }
 
-const action = (id: string, key: string) => JSON.stringify({ v: 1, type: 'action', id, payload: { key } });
+const action = (id: string, key: string) => JSON.stringify({ v: 1, type: 'action', id, payload: { key, repeat: false } });
 const replies = (sent: readonly Envelope[]) => sent.filter((message) => message.type === 'actionResult');
 const driverWith = (onAction: ServiceDriver['onAction']): ServiceDriver => ({ onAction, onBack: () => true, recognizeScreen: () => null, onScreen: () => {}, passesRawKeys: () => false });
 

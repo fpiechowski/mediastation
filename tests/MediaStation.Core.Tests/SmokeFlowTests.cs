@@ -117,7 +117,7 @@ public partial class SmokeFlowTests
 
     private static PageMediaReported Media(int height, string? keySystem = PlayReady, string appId = AppId) => new(appId, new PageMedia(height, keySystem));
 
-    private static SendPageAction Ok(long cmdId) => new(cmdId, AppId, PageActionKey.Ok, AdoptionPending: false);
+    private static SendPageAction Ok(long cmdId) => new(cmdId, AppId, PageActionKey.Ok, Repeat: false, AdoptionPending: false);
 
     private static void AssertSent(Run run, params Command[] expected) => Assert.Equal(expected, run.Take());
 
