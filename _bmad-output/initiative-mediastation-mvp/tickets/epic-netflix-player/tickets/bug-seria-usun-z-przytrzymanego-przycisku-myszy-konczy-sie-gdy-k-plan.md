@@ -3,7 +3,7 @@ title: 'Seria Usuń z przytrzymanego przycisku myszy kończy się, gdy kursor wy
 type: 'bugfix'
 ticket: '14'
 created: '2026-11-28'
-status: 'built'
+status: done
 baseline_revision: 'c94a92ebf7ea38ac172719a8962e5c8a35694c42'
 route: 'full'
 route_source: 'pinned'
