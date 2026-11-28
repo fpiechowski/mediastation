@@ -49,14 +49,21 @@
      8d. The same address again: the view goes in, one more `pageScreen {error}`, 8 s with no new `pageHello`, the page stays on it with the ring on the main action. The probe takes the view out and the video plays on.
      8e. The same on a hidden page: the probe deletes the marker from `sessionStorage`, Home, the view goes in, one more `pageHello`, the same `history.length`, `pauseResolved {outcome: staleAnswer}`, the samples as in 8c.
          The window stays minimized, with no state change of the tile after the leave. Back from the tile, 5 s of standing, OK resumes.
+         Every wait for the video before OK (Test-OkResumes) writes a `<step>-video` record (DW-255): `videoMs` from the start of the wait, and for a video that did not come
+         in 20 s the extra 20 s as `lateVideoMs` and the probe's state, the `pageHello` count and the last `pageScreen` name; the verdict stays at 20 s, the text says `video after N s` or `none in 40 s`.
       9. The way back: Home, `netflix...seek` to the position of step 2 and `video.pause()`. The seek lands on a key frame at or before its target, and a title
          opened in the document of /browse has other key frames than step 2, so a landing more than 5 s and at most 10 s short seeks once more to 4.5 s
          past the position; any other miss seeks to it again, up to 3 seeks, and the last one always to the position. More than 5 s from it is a FAIL
          naming both positions, the step and the title's place among the progress cards of step 2, saying the account needs checking, and the steps that close do
-         not run: the position has to be back first. The `restore` records in `measurements.jsonl` hold both positions and each seek's target and landing (`tries`).
+         not run: the position has to be back first. The `restore` records in `measurements.jsonl` hold both positions and each seek's target and landing (`tries`),
+         with how the wait for the landing ended (`how`: `moved`, `sameFrame` or `timeout`) and how long it took (`waitMs`). A seek after the first whose time stands on the landing
+         of the seek before for 3 s is the same key frame (`sameFrame`, DW-211) and does not wait the full 10 s; the first seek never gets that, and the verdict still reads the time after the pause.
      9b. Close from /watch (story 7.19): AppMenu on the tile (long OK), Zamknij. In the log, in this order: `pagePrepareCloseDelivered`, a new `pageHello`, `pageScreen`, `pageCloseReady`, `closeResolved {ready}`,
          stopping>notRunning. Under 3 s from background>stopping to `closeResolved`, a key pressed in that time reaches the input path with the shell on top, the document after the move is at /browse (compared here, never written),
-         and no process of the profile is left.
+         and no process of the profile is left. The step also reads the new document while it loads (DW-230): the `close-watch` record and the `close from /watch` line have `move`, the phases
+         in ms from the delivery (`navStartMs`, `firstByteMs`, `interactiveMs`, `memberMs` for `nav-home`, `failedMs`, `seenMs`, `helloMs`, `readyMs`, `resolvedMs`, null when not seen), and `cause`:
+         `ready`, `server` (first byte or interactive after 3 s), `render` (no `nav-home` 0.5 s before the deadline), `page` (the page had `browse` and did not answer: the product) or `unknown`
+         (no new document read). A cause other than `ready` is a problem line with the phases, so a red step names its reason.
      9c. Restart on /browse: OK on the tile, the gate, /browse, Home (screenshot `shell-browse.png`, story 7.21), AppMenu, Uruchom ponownie. `closeReady` with no new `pageHello` before the stop, and background>stopping, stopping>starting, starting>foreground. No /watch here.
     9c2. Out of /watch in the same document (story 7.29, DW-118), on the restarted app: the probe routes to the title of step 2 with `history.pushState`
          and `popstate` (with nothing playing in -PlayingSeconds, `location.assign`), a `pagePlayback` with a title, the position back (the way back of step 9, on this
@@ -70,7 +77,8 @@
          resume point) it goes back there with the way back of step 9, which `finally` repeats only once that seek is decided; then the step goes back to /browse.
          Its length is the probe's after the waits, else the first sample's. That is a gap with the card, both lengths and what its way back did, not a problem
          (DW-183): `browseTitleRan` false, the exit code as it is. A way back that misses, on the same title or another one, and another title that played with no
-         position read, from a first position under 5 s, or back from it by more than 5 s stay problems, with no seek.
+         position read, from a first position under 5 s, or back from it by more than 5 s stay problems, with no seek. The position after the pause counts only from a probe
+         on the player (`onWatch` and `view`, up to 3 s of tries, DW-214); a page that is not on it gives `unknown` with `after the pause not on the player`, and the record has `onPlayer`.
      9d. Close on a hung page: Home, the page's thread busy for 6 s through a `Runtime.evaluate` nothing waits for, AppMenu, Zamknij. `closeResolved {timeout}` 3 s after the decision, give or take 1 s, and no process of the profile is left.
      10. Log: `pageMessageRejected` 0, `trustedKeyDispatched` only the one of step 5, no warn or error except `appIconMissing`, that pause timeout, and from step 9d `closeResolved {timeout}` and the late `pagePrepareCloseDropped {sendFailed}` of the delivery the stop ended. No entry but `pagePlayback` holds a title in its `data` (story 7.21).
 
@@ -126,6 +134,18 @@ $RestoreAheadSeconds = 4.5
 $RestoreAttempts = 3
 # After the pause the time is read once more this much later, so a value the player shows before its landing is not taken for it.
 $RestoreSettleMs = 500
+# DW-211: a seek after the first that lands on the key frame of the seek before it leaves the time where it was, so the wait for a landing
+# sees no change and ran the whole 10 s. A time that stands within 0.05 s of the landing of the seek before for this long is that same frame.
+# The first seek never gets this: a time from before it is no landing (DW-165). A wrong `sameFrame` costs at most one more seek or a problem,
+# because the verdict reads the time after the pause and $RestoreSettleMs.
+$RestoreSameFrameMs = 3000
+# Milliseconds from one Stopwatch; the self test gives the restore its own clock, one that moves with each read of the player.
+$checkStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
+$restoreClock = { [long]$checkStopwatch.ElapsedMilliseconds }
+$resumeClock = { [long]$checkStopwatch.ElapsedMilliseconds }
+# DW-255: Test-OkResumes waits $ResumeVideoSeconds for the video (the verdict), and $LateVideoSeconds more for the record only.
+$ResumeVideoSeconds = 20
+$LateVideoSeconds = 20
 # Step 9c2 (DW-169, ticket 12.13): without an episode id on both sides, the length of the title on /watch/<card> against the one from step 2,
 # both at full precision. The same stream gives the same length (1008.71 s in both steps of a run of ticket 12.10), and half the smallest
 # difference between two episodes seen so far (1 s) leaves room for a frame.
@@ -139,6 +159,8 @@ $PageErrorMaxDriftSeconds = 60
 # Steps 9b to 9d: the Orchestrator's deadline for `prepareClose`, and the check's margin around it on a busy machine.
 $CloseDeadlineMs = 3000
 $CloseMarginMs = 1000
+# Step 9b (DW-230): the time the page needs after the document of /browse shows `nav-home` to answer `closeReady`: the batch of mutations (100 ms) and the delivery through the binding.
+$CloseAnswerMs = 500
 
 function Get-HomeProblems {
     # Step 3. The indexes are positions of the entries after Home in the log; -1 is no entry.
@@ -300,6 +322,20 @@ function Get-RestoreNext {
     return 'seek'
 }
 
+function Test-RestoreLanded {
+    # Steps 9 and 9c2 (DW-165, DW-211): whether the seek has landed, from the time -T read now. -Before is the time before the seek, -Seen the time
+    # of the poll before this one, -Start the position, -Repeat the landing of the seek before this one ($null for the first seek), -StoodMs how long
+    # the time has stood within 0.05 s of -Repeat. `moved`: the time moved from the one before the seek and then stood, or reached the tolerance while it
+    # moves; a time from before the seek is no landing, even within the tolerance, and with none read before the tolerance alone decides.
+    # `sameFrame`: only for a seek after the first, when the time stands on the landing of the seek before for $RestoreSameFrameMs. An empty string for neither.
+    param([object]$T, [object]$Before, [object]$Seen, [double]$Start, [object]$Repeat, [double]$StoodMs)
+    if ($null -eq $T) { return '' }
+    $moved = $null -eq $Before -or [math]::Abs([double]$T - [double]$Before) -gt 0.05
+    if ($moved -and ([math]::Abs([double]$T - $Start) -le $RestoreToleranceSeconds -or ($null -ne $Before -and $T -eq $Seen))) { return 'moved' }
+    if ($null -ne $Repeat -and [math]::Abs([double]$T - [double]$Repeat) -le 0.05 -and $StoodMs -ge $RestoreSameFrameMs) { return 'sameFrame' }
+    return ''
+}
+
 function Get-RestoreProblems {
     # Steps 9 and 9c2. The problem names both positions, the step and the title by its place among the progress cards of step 2, never by name.
     param([object]$Step)
@@ -372,6 +408,14 @@ function Get-OtherTitleWayBack {
     if ([double]$First -lt 5) { return 'unknown' }
     if ([double]$Now -lt [double]$First) { return 'unknown' }
     return 'restore'
+}
+
+function Get-PausedPosition {
+    # Step 9c2 (DW-214, second half): the position after the pause of another title, only from a probe that shows the player: onWatch and view,
+    # with a time. A probe of /browse or of a view that is gone gives no position, so the way back is `unknown` and no seek goes there.
+    param([object]$Probe)
+    if ($null -ne $Probe -and $Probe.onWatch -eq $true -and $Probe.view -eq $true -and $null -ne $Probe.t) { return [double]$Probe.t }
+    return $null
 }
 
 function Test-PlayingProbe {
@@ -448,6 +492,7 @@ function Restore-Position {
     $length = if ($PSBoundParameters.ContainsKey('Duration')) { $Duration } else { $chosenDuration }
     if ($null -ne $length) { $length = [math]::Round([double]$length, 2) }
     # Each seek's target, the time before it and its landing go to `tries`, so a miss that a later seek heals stays in the record (DW-165).
+    # `how` and `waitMs` of each try say what ended the wait for the landing (DW-211): `moved`, `sameFrame` or `timeout`, and its length.
     $record = [ordered]@{ stage = $Stage; card = $chosenVisited; duration = $length; start = [math]::Round($Start, 2); sought = $false; at = $null; offset = $null; attempts = 0; ahead = $false; tries = @() }
     $readAt = { $now = Get-Probe; if ($null -ne $now -and $null -ne $now.t) { [double]$now.t } else { $null } }
     $round = { param($Value) if ($null -eq $Value) { $null } else { [math]::Round([double]$Value, 2) } }
@@ -459,23 +504,31 @@ function Restore-Position {
             if ($next -ceq 'seekAhead') { $record.ahead = $true }
             $target = if ($next -ceq 'seekAhead') { $Start + $RestoreAheadSeconds } else { $Start }
             $before = & $readAt
+            # The landing of the seek before, for the test of the same key frame: none for the first seek.
+            $repeat = if ($record.attempts -ge 2) { $record.at } else { $null }
             $record.sought = $false
             $record.sought = (Invoke-PageEvaluate -Expression ($SeekTemplate.Replace('__MS__', [string][long]($target * 1000)))) -eq $true
             if (-not $record.sought) { break }
-            # The landing: a time that moved from the one before the seek and then stood, or reached the tolerance while it moves.
-            # A time from before the seek is no landing, even within the tolerance; with none read before, the tolerance alone.
-            $seen = @{ t = $before }
+            # The landing (Test-RestoreLanded): a time that moved from the one before the seek and then stood, or reached the tolerance while it moves,
+            # or, after the first seek, a time that stands on the landing of the seek before.
+            $seen = @{ t = $before; sinceMs = $null; how = '' }
+            $waitFrom = & $restoreClock
             [void](Wait-For -Seconds 10 -Condition {
                 $t = & $readAt
-                $moved = $null -ne $t -and ($null -eq $before -or [math]::Abs($t - $before) -gt 0.05)
-                $landed = $moved -and ([math]::Abs($t - $Start) -le $RestoreToleranceSeconds -or ($null -ne $before -and $t -eq $seen.t))
+                $nowMs = & $restoreClock
+                if ($null -ne $repeat -and $null -ne $t -and [math]::Abs($t - [double]$repeat) -le 0.05) { if ($null -eq $seen.sinceMs) { $seen.sinceMs = $nowMs } }
+                else { $seen.sinceMs = $null }
+                $stood = if ($null -eq $seen.sinceMs) { 0 } else { $nowMs - $seen.sinceMs }
+                $seen.how = Test-RestoreLanded -T $t -Before $before -Seen $seen.t -Start $Start -Repeat $repeat -StoodMs $stood
                 $seen.t = $t
-                $landed
+                $seen.how -cne ''
             })
+            $how = if ($seen.how -cne '') { $seen.how } else { 'timeout' }
+            $waitMs = (& $restoreClock) - $waitFrom
             [void](Invoke-PageEvaluate -Expression $PauseExpression)
             if ($RestoreSettleMs -gt 0) { Start-Sleep -Milliseconds $RestoreSettleMs }
             $record.at = & $readAt
-            $record.tries += , ([ordered]@{ target = (& $round $target); before = (& $round $before); at = (& $round $record.at) })
+            $record.tries += , ([ordered]@{ target = (& $round $target); before = (& $round $before); at = (& $round $record.at); how = $how; waitMs = $waitMs })
             $next = Get-RestoreNext -Start $Start -At $record.at -Attempts $record.attempts -Ahead:$record.ahead
         }
     }
@@ -485,7 +538,7 @@ function Restore-Position {
         $record.at = & $readAt
     }
     if ($null -ne $record.at) { $record.offset = [math]::Round($record.at - $Start, 2); $record.at = [math]::Round($record.at, 2) }
-    $tried = @($record.tries | ForEach-Object { "$($_.target) s to $($_.at) s" }) -join ', '
+    $tried = @($record.tries | ForEach-Object { "$($_.target) s to $($_.at) s, $($_.how) after $($_.waitMs) ms" }) -join '; '
     Note ("restore ({0}): sought {1}, {2} s from the start after {3} seeks, ahead {4} ({5})" -f $Stage, $record.sought, $record.offset, $record.attempts, $record.ahead, $tried)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'restore'; sought = $record.sought; offset = $record.offset; step = $record })
     Add-Problems (Get-RestoreProblems -Step $record)
@@ -503,10 +556,15 @@ function Invoke-OtherTitleWayBack {
     $round = { param($Value) if ($null -eq $Value) { $null } else { [math]::Round([double]$Value, 2) } }
     try { [void](Invoke-PageEvaluate -Expression $PauseExpression) } catch { Note 'browse title, another title: the pause failed' }
     if ($RestoreSettleMs -gt 0) { Start-Sleep -Milliseconds $RestoreSettleMs }
-    $probe = Get-Probe
-    $now = if ($null -ne $probe -and $null -ne $probe.t) { [double]$probe.t } else { $null }
+    # DW-214: the sample after the pause counts only on the player (Get-PausedPosition); the page can still be on its way out of /watch, so it
+    # is read again for up to 3 s. A probe that never shows the player gives no position, so no seek.
+    $last = @{ probe = $null }
+    [void](Wait-For -Seconds 3 -Condition { $last.probe = Get-Probe; $null -ne (Get-PausedPosition -Probe $last.probe) })
+    $probe = $last.probe
+    $now = Get-PausedPosition -Probe $probe
+    $onPlayer = $null -ne $probe -and $probe.onWatch -eq $true -and $probe.view -eq $true
     $wayBack = Get-OtherTitleWayBack -First $First -Now $now
-    $record = [ordered]@{ first = (& $round $First); now = (& $round $now); wayBack = $wayBack; restore = $null }
+    $record = [ordered]@{ first = (& $round $First); now = (& $round $now); onPlayer = $onPlayer; wayBack = $wayBack; restore = $null }
     if ($wayBack -ceq 'restore') {
         $script:startPosition = [double]$First
         $script:startLength = $Length
@@ -516,11 +574,11 @@ function Invoke-OtherTitleWayBack {
     }
     elseif ($wayBack -ceq 'unknown') {
         $firstText = if ($null -eq $record.first) { 'not read' } else { "$($record.first) s" }
-        $afterText = if ($null -eq $record.now) { 'not read' } else { "$($record.now) s" }
+        $afterText = if ($null -ne $record.now) { "$($record.now) s" } elseif ($record.onPlayer) { 'not read' } else { 'not on the player' }
         $long = if ($null -eq $Length) { 'of unknown length' } else { "$(& $round $Length) s long" }
         Add-Problems @("browse title, another title: /watch of title $chosenVisited of the progress cards of step 2 played another title, $long, with no position it can go back to (first $firstText, after the pause $afterText), so its position on the account needs checking")
     }
-    Note ("browse title, another title: first {0} s, after the pause {1} s, way back {2}" -f $record.first, $record.now, $wayBack)
+    Note ("browse title, another title: first {0} s, after the pause {1} s, on the player {2}, way back {3}" -f $record.first, $record.now, $onPlayer, $wayBack)
     return $record
 }
 
@@ -557,6 +615,49 @@ function Get-BrowseTitleGaps {
     return $found.ToArray()
 }
 
+function Get-CloseMove {
+    # Step 9b (DW-230): the phases of the move from /watch to the document of /browse, in milliseconds from the entry `pagePrepareCloseDelivered`; $null for a
+    # phase not seen. -Entries are the log entries of the step. -Document is what Wait-BrowseDocument -Move read: failedAt (the first evaluate that failed), seenAt
+    # (the first read of /browse) and memberAt (the first read with `nav-home`), all UTC, and from the navigation entry of the new document origin (epoch ms),
+    # responseStart and domInteractive (ms from origin). The page and the log keep the clock of one machine. Numbers only: no title, path or address.
+    param([object[]]$Entries, [object]$Document)
+    $move = [ordered]@{ navStartMs = $null; firstByteMs = $null; interactiveMs = $null; memberMs = $null; failedMs = $null; seenMs = $null; helloMs = $null; readyMs = $null; resolvedMs = $null }
+    $index = -1
+    for ($i = 0; $i -lt $Entries.Count; $i++) { if ($Entries[$i].msg -ceq 'pagePrepareCloseDelivered') { $index = $i; break } }
+    if ($index -lt 0) { return $move }
+    $epoch = { param($At) ([DateTimeOffset]::Parse([string]$At, [Globalization.CultureInfo]::InvariantCulture).UtcTicks - 621355968000000000) / 10000.0 }
+    $zero = & $epoch $Entries[$index].ts
+    $since = { param($EpochMs) if ($null -eq $EpochMs) { $null } else { [long][math]::Round([double]$EpochMs - $zero) } }
+    $later = @($Entries | Select-Object -Skip $index)
+    $entryMs = { param($Name) $hit = @($later | Where-Object { $_.msg -ceq $Name }) | Select-Object -First 1; if ($null -eq $hit) { $null } else { & $since (& $epoch $hit.ts) } }
+    $move.helloMs = & $entryMs 'pageHello'
+    $move.readyMs = & $entryMs 'pageCloseReady'
+    $move.resolvedMs = & $entryMs 'closeResolved'
+    if ($null -eq $Document) { return $move }
+    $readMs = { param($At) if ($null -eq $At) { $null } else { & $since ((([DateTimeOffset]$At).UtcTicks - 621355968000000000) / 10000.0) } }
+    $move.failedMs = & $readMs $Document.failedAt
+    $move.seenMs = & $readMs $Document.seenAt
+    $move.memberMs = & $readMs $Document.memberAt
+    if ($null -ne $Document.origin) {
+        $move.navStartMs = & $since ([double]$Document.origin)
+        if ($null -ne $Document.responseStart -and [double]$Document.responseStart -gt 0) { $move.firstByteMs = & $since ([double]$Document.origin + [double]$Document.responseStart) }
+        if ($null -ne $Document.domInteractive -and [double]$Document.domInteractive -gt 0) { $move.interactiveMs = & $since ([double]$Document.origin + [double]$Document.domInteractive) }
+    }
+    return $move
+}
+
+function Get-CloseWatchCause {
+    # Step 9b (DW-230): why `closeReady` did or did not come under $CloseDeadlineMs, from Get-CloseMove. In order: `ready` (it came in time); `unknown` (no read of the
+    # new document before the stop); `server` (the document of Netflix came after the deadline: first byte or interactive); `render` (Netflix drew no `nav-home`
+    # before the deadline less $CloseAnswerMs, the time the page needs to answer); `page` (the page could have known `browse` and did not answer: the product).
+    param([object]$Move)
+    if ($null -ne $Move.readyMs -and $Move.readyMs -ge 0 -and $Move.readyMs -lt $CloseDeadlineMs) { return 'ready' }
+    if ($null -eq $Move.seenMs) { return 'unknown' }
+    if (($null -ne $Move.firstByteMs -and $Move.firstByteMs -ge $CloseDeadlineMs) -or ($null -ne $Move.interactiveMs -and $Move.interactiveMs -ge $CloseDeadlineMs)) { return 'server' }
+    if ($null -eq $Move.memberMs -or $Move.memberMs -ge $CloseDeadlineMs - $CloseAnswerMs) { return 'render' }
+    return 'page'
+}
+
 function Get-CloseProblems {
     # Steps 9b to 9d. The indexes are positions of the entries after the choice in the AppMenu; -1 is no entry. Milliseconds from the decision; -1 is no entry.
     param([object]$Step, [ValidateSet('watch', 'restart', 'hung')][string]$Kind)
@@ -583,11 +684,59 @@ function Get-CloseProblems {
     }
     if ($Step.closeMs -lt 0) { $found.Add('close, watch: no time to closeResolved') }
     elseif ($Step.closeMs -ge $CloseDeadlineMs) { $found.Add("close, watch: closeResolved $($Step.closeMs) ms after the decision, expected under $CloseDeadlineMs") }
+    # DW-230: a step that did not get `closeReady` in time names its cause, with the phases of the move.
+    if ($null -ne $Step.cause -and $Step.cause -cne 'ready') {
+        $phase = { param($V) if ($null -eq $V) { 'none' } else { "$V ms" } }
+        if ($Step.cause -ceq 'unknown') { $found.Add('close, watch: cause unknown (no new document read before the stop)') }
+        else { $found.Add("close, watch: cause $($Step.cause) (first byte $(& $phase $Step.move.firstByteMs), interactive $(& $phase $Step.move.interactiveMs), nav-home $(& $phase $Step.move.memberMs), hello $(& $phase $Step.move.helloMs) after the delivery, deadline $CloseDeadlineMs ms)") }
+    }
     if ($Step.keyInWait -ne $true) { $found.Add('close, watch: no key reached the input path during the wait') }
     if ($Step.shellOnTop -ne $true) { $found.Add('close, watch: the shell is not on top during the wait') }
     if ($Step.onBrowse -ne $true) { $found.Add('close, watch: the document after the move is not at /browse') }
     if ($Step.gone -ne $true) { $found.Add('close, watch: processes of the profile are left') }
     return $found.ToArray()
+}
+
+function Get-ResumeVideoProblem {
+    # Step 8e and the other returns (DW-255): the problem of a video that did not come within the 20 s of Test-OkResumes, or $null when it did. -Record is
+    # Wait-ResumeVideo's. A video that came in the $LateVideoSeconds after, says `video after N s`: the pace of the step. None says `none in 40 s` with the page's state.
+    param([string]$Step, [object]$Record)
+    if ($null -ne $Record.videoMs) { return $null }
+    $head = "${Step}: no video to resume $ResumeVideoSeconds s after the return"
+    if ($null -ne $Record.lateVideoMs) { return "$head, video after $([math]::Round([double]$Record.lateVideoMs / 1000, 1)) s" }
+    $show = { param($V) if ($null -eq $V) { 'none' } else { [string]$V } }
+    return "$head, none in $($ResumeVideoSeconds + $LateVideoSeconds) s (video $(& $show $Record.video), readyState $(& $show $Record.readyState), paused $(& $show $Record.paused), onWatch $(& $show $Record.onWatch), view $(& $show $Record.view), visibility $(& $show $Record.visibility), prompt $(& $show $Record.prompt), hellos +$(& $show $Record.hellos), last screen $(& $show $Record.screen))"
+}
+
+function Wait-ResumeVideo {
+    # Test-OkResumes (DW-255): waits 20 s for the video of the player (readyState >= 2) and, only for the record, $LateVideoSeconds more. The record has `videoMs` (from the
+    # start of the wait, $null when it did not come in 20 s), `lateVideoMs`, the last probe's booleans and states, the `pageHello` count since the start and the name of
+    # the last `pageScreen` since then. Numbers, booleans and screen names only.
+    # -Read gives the log entries of a message; the self test passes its own, because Get-RunEntries has one definition (the module).
+    param($App, [string]$Step, [scriptblock]$Read = { param([string]$Msg) @(Get-RunEntries -ProcessId $App.Id -Msg $Msg) })
+    $hellosMark = @(& $Read 'pageHello').Count
+    $screensMark = @(& $Read 'pageScreen').Count
+    $from = & $resumeClock
+    $ready = { $now = Get-Probe; $null -ne $now -and $now.video -eq $true -and $now.readyState -ge 2 }
+    $videoMs = $null
+    $lateVideoMs = $null
+    if (Wait-For -Seconds $ResumeVideoSeconds -Condition $ready) { $videoMs = (& $resumeClock) - $from }
+    elseif (Wait-For -Seconds $LateVideoSeconds -Condition $ready) { $lateVideoMs = (& $resumeClock) - $from }
+    $last = Get-Probe
+    $names = @(@(& $Read 'pageScreen') | Select-Object -Skip $screensMark)
+    return [ordered]@{
+        videoMs = $videoMs
+        lateVideoMs = $lateVideoMs
+        video = $last.video
+        readyState = $last.readyState
+        paused = $last.paused
+        onWatch = $last.onWatch
+        view = $last.view
+        visibility = $last.visibility
+        prompt = $last.prompt
+        hellos = @(& $Read 'pageHello').Count - $hellosMark
+        screen = $(if ($names.Count -gt 0) { [string]$names[-1].data.name } else { $null })
+    }
 }
 
 function Get-LogProblems {
@@ -670,6 +819,46 @@ function Get-TitleId {
     return $null
 }
 
+function Wait-BrowseDocument {
+    # The window between the move and the close is short and the path can name a title, so only the comparison leaves here. A failed evaluate during the move is fine.
+    # -Move (step 9b, DW-230) reads $MoveDocumentExpression instead and polls on after /browse, until `nav-home` shows, 3 evaluates in a row fail once /browse was seen, or
+    # -Seconds have passed. Above Invoke-SelfTest, which runs it on a stubbed page. It returns what Get-CloseMove takes: onBrowse and the UTC times of the first failed evaluate, the first read of /browse and the first
+    # read with `nav-home`, with the navigation numbers of the last read of /browse.
+    param([double]$Seconds, [switch]$Move)
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $doc = [ordered]@{ onBrowse = $false; failedAt = $null; seenAt = $null; memberAt = $null; origin = $null; responseStart = $null; domInteractive = $null }
+    $failed = 0
+    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
+        try {
+            if ($Move) {
+                $read = (Invoke-PageEvaluate -Expression $MoveDocumentExpression) | ConvertFrom-Json
+                $failed = 0
+                if ($read.browse -eq $true) {
+                    $doc.onBrowse = $true
+                    if ($null -eq $doc.seenAt) { $doc.seenAt = [DateTimeOffset]::UtcNow }
+                    $doc.origin = $read.origin
+                    $doc.responseStart = $read.responseStart
+                    $doc.domInteractive = $read.domInteractive
+                    if ($read.member -eq $true) { $doc.memberAt = [DateTimeOffset]::UtcNow; break }
+                }
+            }
+            elseif ((Invoke-PageEvaluate -Expression 'location.pathname') -match '^(/[a-zA-Z]{2}(-[a-zA-Z]{2})?)?/browse(/|$)') { return $true }
+        }
+        catch {
+            Note 'path: an evaluate failed during the move'
+            if ($Move) {
+                if ($null -eq $doc.failedAt) { $doc.failedAt = [DateTimeOffset]::UtcNow }
+                # One failed evaluate after /browse is no reason to stop reading: a navigation can drop one. The stop of the app fails every one after it.
+                $failed++
+                if ($null -ne $doc.seenAt -and $failed -ge 3) { break }
+            }
+        }
+        Start-Sleep -Milliseconds 50
+    }
+    if ($Move) { return [pscustomobject]$doc }
+    return $false
+}
+
 function Invoke-SelfTest {
     $factLog = @(@{ msg = 'pagePlayback'; data = @{ title = 'Secret Show'; state = 'playing' } })
     $goodHome = @{ shellOnTop = $true; state = 'foreground>background'; paused = $true; outcome = 'paused'; resolvedAt = 3; muteAt = 5; minimizeAt = 6 }
@@ -684,17 +873,20 @@ function Invoke-SelfTest {
     # the problems and the seek targets come back.
     $restoreRun = {
         param([double]$Start, [double]$From, [double[]]$Frames, [bool]$SeekFails = $false, [int]$Lag = 0, [bool]$NoTime = $false, [int]$PauseThrowsAfter = 0)
-        $player = @{ t = $From; landing = $From; lag = 0; targets = New-Object System.Collections.Generic.List[double] }
+        $player = @{ t = $From; landing = $From; lag = 0; clock = 0; targets = New-Object System.Collections.Generic.List[double] }
         $raised = New-Object System.Collections.Generic.List[string]
         $SeekTemplate = 'seek(__MS__)'
         $PauseExpression = 'pause'
         $RestoreSettleMs = 0
+        # The clock of the run moves 1000 ms with each read of the player, so a wait of N reads is N seconds (DW-211).
+        $restoreClock = { [long]$player.clock }
         $chosenVisited = 3
         $chosenDuration = 2149
         function Note { param([string]$Message) }
         function Add-Jsonl { param($Record) }
         function Add-Problems { param([string[]]$Found) foreach ($item in @($Found)) { if ($item) { $raised.Add($item) } } }
         function Get-Probe {
+            $player.clock += 1000
             if ($NoTime) { return [pscustomobject]@{ t = $null } }
             if ($player.lag -gt 0) { $player.lag-- } else { $player.t = $player.landing }
             return [pscustomobject]@{ t = $player.t }
@@ -720,8 +912,8 @@ function Invoke-SelfTest {
     # the seek targets and the number of pauses come back. -AccountStart is the script's `$accountStart`, the position of step 2 (the names are one variable).
     # `atPauses` and `atSeeks` hold the fallback of `finally` ($startPosition, $startLength, $startOther) at each pause and each seek, `after` once it returns.
     $otherRun = {
-        param([object]$First, [double]$After, [double[]]$Frames = @(0.0), [bool]$NoTime = $false, [object]$AccountStart = $null, [object]$Length = 2003.29)
-        $player = @{ t = $After; landing = $After; targets = New-Object System.Collections.Generic.List[double]; pauses = 0; atPauses = New-Object System.Collections.Generic.List[object]; atSeeks = New-Object System.Collections.Generic.List[object] }
+        param([object]$First, [double]$After, [double[]]$Frames = @(0.0), [bool]$NoTime = $false, [object]$AccountStart = $null, [object]$Length = 2003.29, [string]$Mode = 'on')
+        $player = @{ t = $After; landing = $After; reads = 0; targets = New-Object System.Collections.Generic.List[double]; pauses = 0; atPauses = New-Object System.Collections.Generic.List[object]; atSeeks = New-Object System.Collections.Generic.List[object] }
         $fallback = { [pscustomobject]@{ position = $script:startPosition; length = $script:startLength; other = $script:startOther } }
         $script:startPosition = $null
         $script:startLength = $null
@@ -735,7 +927,14 @@ function Invoke-SelfTest {
         function Note { param([string]$Message) }
         function Add-Jsonl { param($Record) }
         function Add-Problems { param([string[]]$Found) foreach ($item in @($Found)) { if ($item) { $raised.Add($item) } } }
-        function Get-Probe { if ($NoTime) { return [pscustomobject]@{ t = $null } }; $player.t = $player.landing; return [pscustomobject]@{ t = $player.t } }
+        # -Mode: `on` shows the player, `offWatch` a page that is not /watch, `noView` a /watch with no player view, `offThenOn` a page that is off /watch for
+        # its first 2 reads and on the player after them (DW-214).
+        function Get-Probe {
+            $player.reads++
+            if ($NoTime) { return [pscustomobject]@{ t = $null; onWatch = $true; view = $true } }
+            $player.t = $player.landing
+            return [pscustomobject]@{ t = $player.t; onWatch = ($Mode -cne 'offWatch' -and -not ($Mode -ceq 'offThenOn' -and $player.reads -le 2)); view = ($Mode -cne 'noView') }
+        }
         function Wait-For { param([scriptblock]$Condition, [double]$Seconds = 10, [string]$What = '') for ($i = 0; $i -lt 5; $i++) { if (& $Condition) { return $true } }; return $false }
         function Invoke-PageEvaluate {
             param([string]$Expression)
@@ -797,6 +996,64 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
     $goodTileBrowse = @{ read = $true; found = $true; background = $true; titled = $false; untitled = $true }
     $goodBrowseTitle = @{ spa = $true; usable = $true; titleBefore = $true; onBrowse = $true; preview = $true; sameDocument = $true }
     $with = { param($Base, $Name, $Value) $copy = $Base.Clone(); $copy[$Name] = $Value; $copy }
+    # Step 9b (DW-230): a log of one move and the document read for it, 100 ms after the start of the log's first entry. The delivery is the zero of every phase.
+    $closeZero = [DateTimeOffset]::Parse('2026-11-28T10:00:00.100Z', [Globalization.CultureInfo]::InvariantCulture)
+    $closeLog = @(
+        @{ ts = '2026-11-28T10:00:00.000Z'; msg = 'appStateChanged' },
+        @{ ts = '2026-11-28T10:00:00.100Z'; msg = 'pagePrepareCloseDelivered' },
+        @{ ts = '2026-11-28T10:00:01.400Z'; msg = 'pageHello' },
+        @{ ts = '2026-11-28T10:00:01.500Z'; msg = 'pageScreen' },
+        @{ ts = '2026-11-28T10:00:01.900Z'; msg = 'pageCloseReady' },
+        @{ ts = '2026-11-28T10:00:02.000Z'; msg = 'closeResolved' }
+    )
+    $closeDoc = [pscustomobject]@{ onBrowse = $true; failedAt = $closeZero.AddMilliseconds(300); seenAt = $closeZero.AddMilliseconds(1700); memberAt = $closeZero.AddMilliseconds(1800); origin = (($closeZero.UtcTicks - 621355968000000000) / 10000.0) + 500; responseStart = 900.0; domInteractive = 1200.0 }
+    $moveGood = @{ navStartMs = 400; firstByteMs = 1500; interactiveMs = 1700; memberMs = 1900; failedMs = 300; seenMs = 1750; helloMs = 2000; readyMs = 2000; resolvedMs = 2100 }
+    $causeIs = { param($Move, [string]$Expect) $got = Get-CloseWatchCause -Move $Move; if ($got -cne $Expect) { "got $got, expected $Expect" } }
+    # Wait-BrowseDocument on a stubbed page (DW-230): -Reads are the answers of $MoveDocumentExpression in turn (the last one stays), a string `throw` is an
+    # evaluate that fails; any other expression answers /browse. The document it returns and the number of evaluates come back.
+    $browseRun = {
+        param([object[]]$Reads, [bool]$Move = $true)
+        $sim = @{ i = 0 }
+        $MoveDocumentExpression = 'move'
+        function Note { param([string]$Message) }
+        function Start-Sleep { param($Milliseconds) }
+        function Invoke-PageEvaluate {
+            param([string]$Expression)
+            if ($Expression -cne 'move') { return '/browse' }
+            $r = $Reads[[math]::Min($sim.i, $Reads.Count - 1)]
+            $sim.i++
+            if ($r -is [string]) { throw 'Runtime.evaluate failed' }
+            return ($r | ConvertTo-Json -Compress)
+        }
+        $got = if ($Move) { Wait-BrowseDocument -Seconds 1 -Move } else { Wait-BrowseDocument -Seconds 1 }
+        return @{ doc = $got; calls = $sim.i }
+    }
+    $readOff = @{ browse = $false; member = $false; origin = 1000.0; responseStart = 0; domInteractive = 0 }
+    $readSeen = @{ browse = $true; member = $false; origin = 1000.0; responseStart = 900.0; domInteractive = 0 }
+    $readMember = @{ browse = $true; member = $true; origin = 1000.0; responseStart = 900.0; domInteractive = 1200.0 }
+    # Test-RestoreLanded: the answer, or what came instead.
+    $landedIs = { param($T, $Before, $Seen, [double]$Start, $Repeat, [double]$StoodMs, [string]$Expect) $got = Test-RestoreLanded -T $T -Before $Before -Seen $Seen -Start $Start -Repeat $Repeat -StoodMs $StoodMs; if ($got -cne $Expect) { "got '$got', expected '$Expect'" } }
+    # Wait-ResumeVideo on a simulated player (DW-255): the video comes at the -VideoAtPoll-th read (0 never), each read takes 1000 ms of the run's clock, and Wait-For waits
+    # for as many reads as its seconds. -Hellos and -Screens are what the log gets while it waits.
+    $resumeRun = {
+        param([int]$VideoAtPoll = 0, [int]$Hellos = 0, [string[]]$Screens = @())
+        $sim = @{ clock = 0; polls = 0 }
+        $resumeClock = { [long]$sim.clock }
+        function Get-Probe {
+            $sim.polls++
+            $sim.clock += 1000
+            $here = $VideoAtPoll -gt 0 -and $sim.polls -ge $VideoAtPoll
+            return [pscustomobject]@{ video = $here; readyState = $(if ($here) { 4 } else { 0 }); paused = $true; onWatch = $true; view = $true; visibility = 'visible'; prompt = $false }
+        }
+        function Wait-For { param([scriptblock]$Condition, [double]$Seconds = 10, [string]$What = '') $limit = $sim.clock + [long]($Seconds * 1000); while ($sim.clock -lt $limit) { if (& $Condition) { return $true } }; return $false }
+        $read = {
+            param([string]$Msg)
+            if ($sim.polls -eq 0) { return @() }
+            if ($Msg -ceq 'pageHello') { return @(for ($i = 0; $i -lt $Hellos; $i++) { @{ data = @{} } }) }
+            return @($Screens | ForEach-Object { @{ data = @{ name = $_ } } })
+        }
+        return Wait-ResumeVideo -App @{ Id = 1 } -Step 'page-error-hidden' -Read $read
+    }
 
     $cases = @(
         @{ name = 'home passes'; expect = 0; run = { Get-HomeProblems -Step $goodHome } },
@@ -1111,7 +1368,56 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
         @{ name = 'titles: in another entry'; expect = 1; run = { Get-TitleLeakProblems -Entries @($factLog + @(@{ msg = 'pagePlaybackHandled'; data = @{ state = 'Secret Show' } })) } },
         @{ name = 'titles: inside a longer value'; expect = 1; run = { Get-TitleLeakProblems -Entries @($factLog + @(@{ msg = 'snapshotPublished'; data = @{ note = 'W tle: Secret Show, x' } })) } },
         @{ name = 'titles: deep in parsed JSON'; expect = 1; run = { Get-TitleLeakProblems -Entries @($factLog + @(@{ msg = 'snapshotPublished'; data = ('{"apps":[{"contentTitle":"Secret Show"}]}' | ConvertFrom-Json) })) } },
-        @{ name = 'titles: a problem never prints the title'; expect = 0; run = { @(Get-TitleLeakProblems -Entries @($factLog + @(@{ msg = 'pagePlaybackHandled'; data = @{ state = 'Secret Show' } }))) | Where-Object { $_.Contains('Secret') } } }
+        @{ name = 'titles: a problem never prints the title'; expect = 0; run = { @(Get-TitleLeakProblems -Entries @($factLog + @(@{ msg = 'pagePlaybackHandled'; data = @{ state = 'Secret Show' } }))) | Where-Object { $_.Contains('Secret') } } },
+        @{ name = 'close move (DW-230): the phases in ms from the delivery'; expect = 0; run = { $m = Get-CloseMove -Entries $closeLog -Document $closeDoc; $want = @{ navStartMs = 500; firstByteMs = 1400; interactiveMs = 1700; memberMs = 1800; failedMs = 300; seenMs = 1700; helloMs = 1300; readyMs = 1800; resolvedMs = 1900 }; foreach ($k in $want.Keys) { if ($m[$k] -ne $want[$k]) { "$k got $($m[$k]), expected $($want[$k])" } } } },
+        @{ name = 'close move (DW-230): no delivery gives no phase'; expect = 0; run = { $m = Get-CloseMove -Entries @($closeLog | Where-Object { $_.msg -cne 'pagePrepareCloseDelivered' }) -Document $closeDoc; foreach ($k in @($m.Keys)) { if ($null -ne $m[$k]) { "$k got $($m[$k])" } } } },
+        @{ name = 'close move (DW-230): no document read keeps the log phases and leaves the page phases empty'; expect = 0; run = { $m = Get-CloseMove -Entries $closeLog -Document $null; if ($m.helloMs -ne 1300 -or $m.readyMs -ne 1800 -or $m.resolvedMs -ne 1900) { "log phases $($m | ConvertTo-Json -Compress)" }; foreach ($k in 'navStartMs', 'firstByteMs', 'interactiveMs', 'memberMs', 'failedMs', 'seenMs') { if ($null -ne $m[$k]) { "$k got $($m[$k])" } } } },
+        @{ name = 'close move (DW-230): a phase that has not come is empty, not 0'; expect = 0; run = { $d = [pscustomobject]@{ onBrowse = $true; failedAt = $null; seenAt = $closeZero.AddMilliseconds(900); memberAt = $null; origin = (($closeZero.UtcTicks - 621355968000000000) / 10000.0) + 200; responseStart = 0; domInteractive = 0 }; $m = Get-CloseMove -Entries $closeLog -Document $d; if ($m.navStartMs -ne 200 -or $null -ne $m.firstByteMs -or $null -ne $m.interactiveMs -or $null -ne $m.memberMs -or $null -ne $m.failedMs -or $m.seenMs -ne 900) { "got $($m | ConvertTo-Json -Compress)" } } },
+        @{ name = 'close move (DW-230): a record holds numbers only'; expect = 0; run = { $m = Get-CloseMove -Entries $closeLog -Document $closeDoc; foreach ($k in @($m.Keys)) { if ($null -ne $m[$k] -and $m[$k] -isnot [long]) { "$k is $($m[$k].GetType().Name)" } } } },
+        @{ name = 'close cause (DW-230): closeReady before the deadline is ready'; expect = 0; run = { & $causeIs (& $with $moveGood 'readyMs' 2999) 'ready' } },
+        @{ name = 'close cause (DW-230): ready wins over a late phase'; expect = 0; run = { & $causeIs (& $with (& $with $moveGood 'readyMs' 1800) 'firstByteMs' 3500) 'ready' } },
+        @{ name = 'close cause (DW-230): closeReady at the deadline is no ready'; expect = 0; run = { & $causeIs (& $with $moveGood 'readyMs' 3000) 'page' } },
+        @{ name = 'close cause (DW-230): no closeReady and a late first byte is the server'; expect = 0; run = { & $causeIs (& $with (& $with $moveGood 'readyMs' $null) 'firstByteMs' 3000) 'server' } },
+        @{ name = 'close cause (DW-230): no closeReady and a late interactive is the server'; expect = 0; run = { & $causeIs (& $with (& $with $moveGood 'readyMs' $null) 'interactiveMs' 3200) 'server' } },
+        @{ name = 'close cause (DW-230): no nav-home is the render of Netflix'; expect = 0; run = { & $causeIs (& $with (& $with $moveGood 'readyMs' $null) 'memberMs' $null) 'render' } },
+        @{ name = 'close cause (DW-230): nav-home too late to answer is the render of Netflix'; expect = 0; run = { & $causeIs (& $with (& $with $moveGood 'readyMs' $null) 'memberMs' 2500) 'render' } },
+        @{ name = 'close cause (DW-230): nav-home with time to answer and no closeReady is the page'; expect = 0; run = { & $causeIs (& $with (& $with $moveGood 'readyMs' $null) 'memberMs' 2499) 'page' } },
+        @{ name = 'close cause (DW-230): no read of the new document is unknown'; expect = 0; run = { & $causeIs (& $with (& $with $moveGood 'readyMs' $null) 'seenMs' $null) 'unknown' } },
+        @{ name = 'close cause (DW-230): a red step names its cause and its phases'; expect = 0; run = { $step = & $with (& $with $goodClose 'cause' 'server') 'move' (& $with (& $with $moveGood 'readyMs' $null) 'firstByteMs' 3200); $got = @(Get-CloseProblems -Step $step -Kind 'watch') | Where-Object { $_ -like 'close, watch: cause server *' }; if (@($got).Count -ne 1 -or -not $got.Contains('(first byte 3200 ms, interactive 1700 ms, nav-home 1900 ms, hello 2000 ms after the delivery, deadline 3000 ms)')) { "got [$($got -join '; ')]" } } },
+        @{ name = 'close cause (DW-230): a phase that has not come reads none'; expect = 0; run = { $step = & $with (& $with $goodClose 'cause' 'render') 'move' (& $with (& $with $moveGood 'readyMs' $null) 'memberMs' $null); $got = @(Get-CloseProblems -Step $step -Kind 'watch') | Where-Object { $_ -like 'close, watch: cause render *' }; if (@($got).Count -ne 1 -or -not $got.Contains('nav-home none,')) { "got [$($got -join '; ')]" } } },
+        @{ name = 'close cause (DW-230): unknown says no document was read'; expect = 0; run = { $step = & $with (& $with $goodClose 'cause' 'unknown') 'move' $moveGood; $got = @(Get-CloseProblems -Step $step -Kind 'watch') | Where-Object { $_ -like 'close, watch: cause unknown*' }; if (@($got).Count -ne 1 -or $got -cne 'close, watch: cause unknown (no new document read before the stop)') { "got [$($got -join '; ')]" } } },
+        @{ name = 'close cause (DW-230): a ready step has no cause line'; expect = 0; run = { Get-CloseProblems -Step (& $with (& $with $goodClose 'cause' 'ready') 'move' $moveGood) -Kind 'watch' } },
+        @{ name = 'restore landing (DW-211): a time that moved and stood is moved'; expect = 0; run = { & $landedIs 6.042 39.7 6.042 12.459 $null 0 'moved' } },
+        @{ name = 'restore landing (DW-211): a time that reached the tolerance while it moves is moved'; expect = 0; run = { & $landedIs 12.0 39.7 39.7 12.459 $null 0 'moved' } },
+        @{ name = 'restore landing (DW-211): a time that moved but did not stand yet is no landing'; expect = 0; run = { & $landedIs 6.042 39.7 39.7 12.459 $null 0 '' } },
+        @{ name = 'restore landing (DW-211): the first seek never gets sameFrame, however long the time stands'; expect = 0; run = { & $landedIs 6.042 6.042 6.042 12.459 $null 60000 '' } },
+        @{ name = 'restore landing (DW-211): the time from before the first seek is no landing within the tolerance either (DW-165)'; expect = 0; run = { & $landedIs 12.0 12.0 12.0 12.459 $null 0 '' } },
+        @{ name = 'restore landing (DW-211): a repeat seek that stands on the landing before it for the time is sameFrame'; expect = 0; run = { & $landedIs 6.042 6.042 6.042 12.459 6.042 3000 'sameFrame' } },
+        @{ name = 'restore landing (DW-211): just under the time is no sameFrame yet'; expect = 0; run = { & $landedIs 6.042 6.042 6.042 12.459 6.042 2999 '' } },
+        @{ name = 'restore landing (DW-211): a time off the landing before is no sameFrame'; expect = 0; run = { & $landedIs 6.2 6.042 6.1 12.459 6.042 3000 '' } },
+        @{ name = 'restore landing (DW-211): no time read is no landing'; expect = 0; run = { & $landedIs $null 6.042 6.042 12.459 6.042 3000 '' } },
+        @{ name = 'restore run (DW-211): a repeat seek that stays on the key frame ends after about 3 s, not 10'; expect = 0; run = { $r = & $restoreRun 12.459 39.7 @(0.0, 6.042, 19.0); $t = @($r.record.tries); if ($t.Count -ne 3 -or $r.record.attempts -ne 3 -or $t[0].how -cne 'moved' -or $t[1].how -cne 'sameFrame' -or $t[2].how -cne 'sameFrame' -or $t[1].waitMs -lt 3000 -or $t[1].waitMs -ge 5000 -or $t[2].waitMs -lt 3000 -or $t[2].waitMs -ge 5000 -or $r.targets.Count -ne 3 -or $r.targets[2] -ne 12.459 -or $r.problems.Count -ne 1 -or -not $r.problems[0].Contains('at 6.04 s after 3 seeks')) { "got $($r.record | ConvertTo-Json -Compress -Depth 4), targets [$($r.targets -join ',')], problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'restore run (DW-211): a first seek that does not move waits out its 10 s as a timeout'; expect = 0; run = { $r = & $restoreRun 12.459 6.042 @(0.0, 6.042); $t = @($r.record.tries); if ($t.Count -lt 1 -or $t[0].how -cne 'timeout' -or $t[0].waitMs -lt 4000 -or $t.Count -ne $r.record.attempts -or $r.problems.Count -ne 1) { "got $($r.record | ConvertTo-Json -Compress -Depth 4), problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'restore run (DW-211): every try has how and waitMs, and a landing that moves is moved'; expect = 0; run = { $r = & $restoreRun 12.459 39.7 @(0.0, 6.042, 12.6, 19.0); $t = @($r.record.tries); if ($t.Count -ne $r.record.attempts -or $t.Count -ne 2 -or $r.problems.Count -ne 0) { "got $($r.record | ConvertTo-Json -Compress -Depth 4)" } else { foreach ($try in $t) { if (@('moved', 'sameFrame', 'timeout') -cnotcontains $try.how -or $null -eq $try.waitMs) { "try $($try | ConvertTo-Json -Compress)" } }; if ($t[0].how -cne 'moved' -or $t[1].how -cne 'moved') { "hows $($t[0].how), $($t[1].how)" } } } },
+        @{ name = 'close read (DW-230): the first read of /browse and of nav-home are kept, with the numbers of the last read'; expect = 0; run = { $r = & $browseRun @($readOff, $readSeen, $readMember); $d = $r.doc; if ($d.onBrowse -ne $true -or $null -eq $d.seenAt -or $null -eq $d.memberAt -or $d.memberAt -lt $d.seenAt -or $null -ne $d.failedAt -or $d.origin -ne 1000 -or $d.responseStart -ne 900 -or $d.domInteractive -ne 1200 -or $r.calls -ne 3) { "got $($d | ConvertTo-Json -Compress), calls $($r.calls)" } } },
+        @{ name = 'close read (DW-230): the first read of /browse stays when it is read again'; expect = 0; run = { $r = & $browseRun @($readSeen, $readSeen, $readMember); $d = $r.doc; if ($null -eq $d.seenAt -or $null -eq $d.memberAt -or $r.calls -ne 3 -or ($d.memberAt - $d.seenAt) -lt [timespan]::Zero) { "got $($d | ConvertTo-Json -Compress), calls $($r.calls)" } } },
+        @{ name = 'close read (DW-230): one failed evaluate after /browse does not end the read'; expect = 0; run = { $r = & $browseRun @($readSeen, 'throw', $readMember); $d = $r.doc; if ($null -eq $d.memberAt -or $null -eq $d.failedAt -or $r.calls -ne 3) { "got $($d | ConvertTo-Json -Compress), calls $($r.calls)" } } },
+        @{ name = 'close read (DW-230): three failed evaluates in a row after /browse end the read with no nav-home'; expect = 0; run = { $r = & $browseRun @($readSeen, 'throw'); $d = $r.doc; if ($d.onBrowse -ne $true -or $null -ne $d.memberAt -or $null -eq $d.failedAt -or $null -eq $d.seenAt -or $r.calls -ne 4) { "got $($d | ConvertTo-Json -Compress), calls $($r.calls)" } } },
+        @{ name = 'close read (DW-230): failed evaluates before /browse are recorded and the read goes on'; expect = 0; run = { $r = & $browseRun @('throw', 'throw', 'throw', 'throw', $readMember); $d = $r.doc; if ($null -eq $d.failedAt -or $null -eq $d.memberAt -or $r.calls -ne 5) { "got $($d | ConvertTo-Json -Compress), calls $($r.calls)" } } },
+        @{ name = 'close read (DW-230): no -Move keeps the read of the path'; expect = 0; run = { $r = & $browseRun @($readOff) $false; if ($r.doc -ne $true -or $r.calls -ne 0) { "got $($r.doc), calls $($r.calls)" } } },
+        @{ name = 'paused position (DW-214): a probe on the player gives its time'; expect = 0; run = { $got = Get-PausedPosition -Probe ([pscustomobject]@{ onWatch = $true; view = $true; t = 47.2 }); if ($got -ne 47.2) { "got $got" } } },
+        @{ name = 'paused position (DW-214): a probe off /watch gives none'; expect = 0; run = { $got = Get-PausedPosition -Probe ([pscustomobject]@{ onWatch = $false; view = $true; t = 47.2 }); if ($null -ne $got) { "got $got" } } },
+        @{ name = 'paused position (DW-214): a probe with no player view gives none'; expect = 0; run = { $got = Get-PausedPosition -Probe ([pscustomobject]@{ onWatch = $true; view = $false; t = 47.2 }); if ($null -ne $got) { "got $got" } } },
+        @{ name = 'paused position (DW-214): a probe with no time gives none'; expect = 0; run = { $got = Get-PausedPosition -Probe ([pscustomobject]@{ onWatch = $true; view = $true; t = $null }); if ($null -ne $got) { "got $got" } } },
+        @{ name = 'paused position (DW-214): no probe gives none'; expect = 0; run = { $got = Get-PausedPosition -Probe $null; if ($null -ne $got) { "got $got" } } },
+        @{ name = 'other title run (DW-214): a sample on the player is on the player and decides as before'; expect = 0; run = { $r = & $otherRun 39.54 39.64; if ($r.record.onPlayer -ne $true -or $r.record.wayBack -cne 'kept' -or $r.record.now -ne 39.64 -or $r.problems.Count -ne 0 -or $r.targets.Count -ne 0) { "got $($r.record | ConvertTo-Json -Compress -Depth 5), problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'other title run (DW-214): off /watch after the pause is unknown, no seek and a problem'; expect = 0; run = { $r = & $otherRun 39.54 47.2 @(0.0, 36.0, 39.5, 44.0) $false $null 2003.29 'offWatch'; if ($r.record.onPlayer -ne $false -or $null -ne $r.record.now -or $r.record.wayBack -cne 'unknown' -or $r.targets.Count -ne 0 -or $r.problems.Count -ne 1 -or -not $r.problems[0].Contains('(first 39.54 s, after the pause not on the player)')) { "got $($r.record | ConvertTo-Json -Compress -Depth 5), targets [$($r.targets -join ',')], problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'other title run (DW-214): no player view after the pause is unknown, no seek and a problem'; expect = 0; run = { $r = & $otherRun 39.54 47.2 @(0.0, 36.0, 39.5, 44.0) $false $null 2003.29 'noView'; if ($r.record.onPlayer -ne $false -or $null -ne $r.record.now -or $r.record.wayBack -cne 'unknown' -or $r.targets.Count -ne 0 -or $r.problems.Count -ne 1 -or -not $r.problems[0].Contains('after the pause not on the player')) { "got $($r.record | ConvertTo-Json -Compress -Depth 5), targets [$($r.targets -join ',')], problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'other title run (DW-214): a page that comes back to the player within the tries is read there'; expect = 0; run = { $r = & $otherRun 39.54 39.64 @(0.0) $false $null 2003.29 'offThenOn'; if ($r.record.onPlayer -ne $true -or $r.record.now -ne 39.64 -or $r.record.wayBack -cne 'kept' -or $r.problems.Count -ne 0 -or $r.targets.Count -ne 0) { "got $($r.record | ConvertTo-Json -Compress -Depth 5), problems [$($r.problems -join '; ')]" } } },
+        @{ name = 'resume video (DW-255): a video in time has videoMs and no problem'; expect = 0; run = { $rec = & $resumeRun 3 1 @('browse'); $problem = Get-ResumeVideoProblem -Step 'page-error-hidden' -Record $rec; if ($rec.videoMs -ne 3000 -or $null -ne $rec.lateVideoMs -or $null -ne $problem -or $rec.hellos -ne 1 -or $rec.screen -cne 'browse') { "got $($rec | ConvertTo-Json -Compress), problem $problem" } } },
+        @{ name = 'resume video (DW-255): a late video is video after N s'; expect = 0; run = { $rec = & $resumeRun 25; $problem = Get-ResumeVideoProblem -Step 'page-error-hidden' -Record $rec; if ($null -ne $rec.videoMs -or $rec.lateVideoMs -ne 25000 -or $problem -cne 'page-error-hidden: no video to resume 20 s after the return, video after 25 s') { "got $($rec | ConvertTo-Json -Compress), problem $problem" } } },
+        @{ name = 'resume video (DW-255): no video is none in 40 s with the state of the page'; expect = 0; run = { $rec = & $resumeRun 0 2 @('browse', 'watch'); $problem = Get-ResumeVideoProblem -Step 'page-error-hidden' -Record $rec; if ($null -ne $rec.videoMs -or $null -ne $rec.lateVideoMs -or $rec.hellos -ne 2 -or $rec.screen -cne 'watch' -or $null -eq $problem -or -not $problem.Contains('none in 40 s (video False, readyState 0, paused True, onWatch True, view True, visibility visible, prompt False, hellos +2, last screen watch)')) { "got $($rec | ConvertTo-Json -Compress), problem $problem" } } },
+        @{ name = 'resume video (DW-255): the record holds numbers, booleans and a screen name only'; expect = 0; run = { $rec = & $resumeRun 0 0 @('browse'); foreach ($k in @($rec.Keys)) { $v = $rec[$k]; if ($null -ne $v -and $v -isnot [long] -and $v -isnot [int] -and $v -isnot [bool] -and $v -isnot [string]) { "$k is $($v.GetType().Name)" } } } }
     )
 
     $failed = 0
@@ -1485,6 +1791,15 @@ $ProbeExpression = @'
   return JSON.stringify({ video: !!v, paused: v ? v.paused : null, ended: v ? v.ended : null, t: v ? v.currentTime : null, d: v && Number.isFinite(v.duration) ? v.duration : null, readyState: v ? v.readyState : null, visibility: document.visibilityState, prompt: prompt, onWatch: onWatch, view: !!view });
 })()
 '@
+# Step 9b (DW-230): what the new document says about its own load. Numbers, booleans and the visibility only: the path is compared in the page and never leaves it.
+# `origin` is the epoch time of the navigation start, the rest are the navigation entry's times from it (0 until the phase has come).
+$MoveDocumentExpression = @'
+(() => {
+  const nav = performance.getEntriesByType('navigation')[0] || {};
+  const browse = /^(\/[a-z]{2}(-[a-z]{2})?)?\/browse(\/|$)/i.test(location.pathname);
+  return JSON.stringify({ browse: browse, origin: performance.timeOrigin, responseStart: nav.responseStart || 0, domInteractive: nav.domInteractive || 0, member: !!document.querySelector('a[data-uia="nav-home"]'), visibility: document.visibilityState });
+})()
+'@
 # The probe's own, never the product's: the undocumented player API, as in tools/check-netflix-playback.ps1, in milliseconds.
 $SeekTemplate = @'
 (() => { try { const v = window.netflix.appContext.state.playerApp.getAPI().videoPlayer; const ids = v.getAllPlayerSessionIds(); v.getVideoPlayerBySessionId(ids.find((i) => i.indexOf('watch') === 0) || ids[0]).seek(__MS__); return true; } catch (e) { return false; } })()
@@ -1594,10 +1909,14 @@ function Test-OkResumes {
     # The video stands, and OK resumes it with no key.
     param($App, [string]$Step)
 
-    # The player can take a moment to make its video after the window shows, and OK is for the video.
-    [void](Wait-For -Seconds 20 -Condition { $now = Get-Probe; $null -ne $now -and $now.video -eq $true -and $now.readyState -ge 2 })
+    # The player can take a moment to make its video after the window shows, and OK is for the video. DW-255: the record of the wait is in the evidence.
+    $video = Wait-ResumeVideo -App $App -Step $Step
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "$Step-video"; step = $video })
+    Note ("{0}: video {1}" -f $Step, ($video | ConvertTo-Json -Compress))
+    $videoProblem = Get-ResumeVideoProblem -Step $Step -Record $video
+    if ($null -ne $videoProblem) { Problem $videoProblem; return }
     $before = Get-Probe
-    if ($null -eq $before -or $before.video -ne $true) { Problem "${Step}: no video to resume 20 s after the return"; return }
+    if ($null -eq $before -or $before.video -ne $true) { Problem "${Step}: the video was gone when OK was about to resume it"; return }
     if ($before.prompt -eq $true) { Stop-NotApplicable 'a skip or next-episode button is showing, so OK would click it instead of resuming' }
     if ($before.paused -ne $true) { Problem "${Step}: the video plays before OK" }
     $dispatchedMark = Get-Count -App $App -Msg 'trustedKeyDispatched'
@@ -1744,20 +2063,6 @@ function Get-CloseMs {
     $resolved = @($Entries | Where-Object { $_.msg -ceq 'closeResolved' }) | Select-Object -First 1
     if ($null -eq $decision -or $null -eq $resolved) { return -1 }
     return [math]::Round(((Get-Timestamp $resolved) - (Get-Timestamp $decision)).TotalMilliseconds)
-}
-
-function Wait-BrowseDocument {
-    # The window between the move and the close is short and the path can name a title, so only the comparison leaves here. A failed evaluate during the move is fine.
-    param([double]$Seconds)
-    $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
-        try {
-            if ((Invoke-PageEvaluate -Expression 'location.pathname') -match '^(/[a-zA-Z]{2}(-[a-zA-Z]{2})?)?/browse(/|$)') { return $true }
-        }
-        catch { Note 'path: an evaluate failed during the move' }
-        Start-Sleep -Milliseconds 50
-    }
-    return $false
 }
 
 function Start-BusyPage {
@@ -2260,7 +2565,8 @@ try {
     Note 'injected right, during the wait'
     Send-Key -Vk $vks['right']
     $shellDuringWait = (Get-Foreground).hwnd -eq $shell.ToInt64()
-    $onBrowse = Wait-BrowseDocument -Seconds 8
+    $moveRead = Wait-BrowseDocument -Seconds 5 -Move
+    $onBrowse = $moveRead.onBrowse
     $closed = Wait-For -Seconds 20 -Condition { @(Get-TileChanges -Entries @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)) -contains 'stopping>notRunning' }
     $gone = Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses).Count -eq 0 }
     $after = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)
@@ -2270,7 +2576,11 @@ try {
     $resolved = @($after | Where-Object { $_.msg -ceq 'closeResolved' }) | Select-Object -First 1
     $decision = @($after | Where-Object { $_.msg -ceq 'appStateChanged' -and $_.data.appId -eq $AppId }) | Select-Object -First 1
     $key = @($after | Where-Object { $_.msg -ceq 'action' -and $_.data.kind -ceq 'right' }) | Select-Object -First 1
+    # DW-230: the phases of the move and the cause, as Get-CloseWatchCause names it; a red step is told by it, never wished away.
+    $closeMove = Get-CloseMove -Entries $after -Document $moveRead
     $closeStep = @{
+        move = $closeMove
+        cause = Get-CloseWatchCause -Move $closeMove
         state = if ($changes.Count -ge 1) { $changes[0] } else { '' }
         outcome = if ($null -ne $resolved) { [string]$resolved.data.outcome } else { '' }
         deliveredAt = Find-Index -Entries $after -Filter { param($e) $e.msg -ceq 'pagePrepareCloseDelivered' }
