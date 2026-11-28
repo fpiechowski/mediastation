@@ -3,7 +3,7 @@ title: 'Sofia: ostateczny Done when epiki i przegląd wpisów 5–9 po pomiarze,
 type: 'chore'
 ticket: '4'
 created: '2026-11-28'
-status: 'ready-for-dev'
+status: built
 baseline_revision: 'addec069736d1860b130dc74f73d7aac3ad73d42'
 route: 'full'
 route_source: 'pinned'
@@ -99,6 +99,12 @@ Rekomendacje (P) są punktem startu. Sofia decyduje i zapisuje powód.
 
 ## Implementation Notes
 
+2026-11-28, Sofia 13.4, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; sprawdzone poleceniem z AGENTS.md).
+- Decyzje (auto) są w Notes epiki, 9 linii `Decision (2026-11-28 (auto), Sofia, ticket 13.4 ...)`: ostateczny Done when (9 punktów z W1–W11 i AD-1/6/7); P1–P5 w `description`/`verify` wpisów 5–9; `repeat` przypisany do wpisu 6 (`dotnet test` zawsze); `ringRecovered` we wpisie 13; DW-364, DW-365, DW-368 do wpisu 12, DW-366 do wpisu 8, DW-367 do wpisu 15; bez podziału i scalania, bez nowych wpisów (więc brak nowych `hitl`).
+- Zmiana w prowadzeniu odniesień: wpisy 5–9, 13 nie mają już zwrotów „po wpisie 2/3/4”; `references` wskazują W i AD.
+- Wynik poleceń Verification: (1) `git diff --stat` poza trzema dozwolonymi plikami: pusty. (2) `tickets.py status` inicjatywy: bez `problems`, `unpinned_after`, `undeclared_after`, `order_conflict` puste. (3) „prowizoryczn” w epice: tylko w Notes (historia), nie w `## Done when`. (4) „po wpisie 2/3”, „może zmienić wpis 4” we wpisach 5–9: 0 dopasowań. (5) CRLF: epika 72/72, `tickets.toml` 187/187; diff 31 i 42 linie, `tickets.toml` czyta się przez `tomllib`.
+- Odnośniki W i AD z Code Map sprawdzone przy pisaniu w EXPERIENCE (W1–W11, J5) i architekturze (AD-6, AD-7).
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -106,3 +112,5 @@ Rekomendacje (P) są punktem startu. Sofia decyduje i zapisuje powód.
 ## Auto Run Result
 
 2026-11-28, Plan 13.4, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). `bmad-build-auto` (trasa `full`, `pinned`) zatrzymał się po planowaniu ze statusem `ready-for-dev`. Plan przeszedł bramkę READY FOR DEVELOPMENT. Etap dev to sesja Sofii (`bmad-agent-po`), nie `bmad-build-auto`. Ostrzeżenie `oversized`: plan ma więcej niż 1600 tokenów, bo niesie rekomendacje P1–P7 z odnośnikami do W1–W11 i AD-6/AD-7. Render skilla: `render_skill.py` dał `[WinError 5]` przy publikacji, a ponowienie przez `tools/render-skill-retry.py` przeszło (AGENTS.md). `tickets.py find 13.4` bez folderu dał „no active initiative”; z folderem epiki przeszedł.
+
+2026-11-28, Dev 13.4 (Sofia, `bmad-agent-po`), ran on UM760. Status: gotowe do `built`. Commit zmian dokumentu: `284b5f4` (epika i `tickets.toml`). Dowody w Implementation Notes. Render skilla: `render_skill.py` dał `[WinError 5]`, `tools/render-skill-retry.py` przeszedł. Żywa maszyna i Netflix: nie dotyczy (wpis dokumentu, bez kodu produktu). E2E: nie dotyczy.
