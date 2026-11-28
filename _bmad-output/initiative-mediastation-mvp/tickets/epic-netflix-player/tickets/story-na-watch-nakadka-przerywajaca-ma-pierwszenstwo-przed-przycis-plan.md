@@ -3,7 +3,7 @@ title: 'Na watch nakładka przerywająca ma pierwszeństwo przed przyciskiem pom
 type: 'bugfix'
 ticket: '5'
 created: '2026-11-28'
-status: 'built'
+status: done
 baseline_revision: 'e9998d21251dad1e930da531cfe8cf1de2dae348'
 route: 'full'
 route_source: 'pinned'
