@@ -3,7 +3,7 @@ title: 'Winston: reguła paska w AD-6 i AD-7, pierwszeństwo nakładki (DW-219) 
 type: 'chore'
 ticket: '3'
 created: '2026-11-28'
-status: 'ready-for-dev'
+status: built
 baseline_revision: '0bc21f2ee0c8a970793442bf2855f55464ddeea8'
 route: 'full'
 route_source: 'pinned'
@@ -170,3 +170,5 @@ Fakty z pomiaru 13.1, na których stoją decyzje. Rekomendacje (R) są punktem s
 ## Auto Run Result
 
 2026-11-28, Plan 13.3, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). `bmad-build-auto` (trasa `full`, `pinned`) zatrzymał się po planowaniu ze statusem `ready-for-dev`. Plan przeszedł bramkę READY FOR DEVELOPMENT. Etap dev to sesja Winstona (`bmad-agent-architect`, `bmad-architecture` w trybie aktualizacji), nie `bmad-build-auto`. Ostrzeżenie `oversized`: plan ma więcej niż 1600 tokenów, bo niesie fakty pomiaru 13.1 i otwarte pytania 13.2 dla Winstona.
+
+2026-11-28, Winston 13.3 (dev), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). `bmad-architecture` w trybie aktualizacji, headless. Architektura: AD-1 (lista klawiszy strony bez zmian po pomiarze 13.1), AD-6 (nowy punkt „Pasek kontrolek na `watch`”, łańcuch W6 w miejsce zdania o przycisku przed nakładką, DW-219; ↓ pokazuje pasek w regułach `watch` i przycisków; Back i `onPause` z paskiem; faza `repeat`), AD-7 (`actionResult` na pasku bez nowego rodzaju celu, pole `repeat` w `action`, fakt `ringRecovered` dla DW-154). Decyzje D1–D5 według planu, z odstępstwem w D2 (najechanie dla głośności, odcinków i prędkości), i nowa D6 (`repeat`); powody w Implementation Notes, punkt 2. Polecenia z Verification: wszystkie z oczekiwanym wynikiem (Implementation Notes, punkt 7); AC: tabela w punkcie 8. `lint_spine.py` bez nowych uwag względem `baseline_revision`. EXPERIENCE bez zmian. Commit `894df89`. Status planu: `built`. Etap E2E: nie dotyczy (wpis bez kodu i bez żywego przebiegu). Walidacja `bmad-architecture` bez sprzeczności z EXPERIENCE należy do etapu weryfikacji Ticket leada.
