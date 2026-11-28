@@ -1,7 +1,8 @@
 <#
     Functions of step 14 of tools/check-netflix-dpad.ps1 for the control bar and the panels of /watch (tickets 12.9, 13.6 and 13.7):
     `Test-WatchPanel` (the way down, right, OK, the walk, Back, Back of part c), `Test-WatchSidePanel` (the speed and episode panels, steps
-    (10) to (19)), `Send-WatchBack`, `Get-GuardCounts` and `Get-BarSlot`.
+    (10) to (19)), `Send-WatchBack`, `Get-GuardCounts` and `Get-BarSlot`. Ticket 13.8 adds steps (20) to (30), the volume panel and the
+    timeline, which `Test-WatchPanel` calls from steps-14-watch-levels.ps1.
     The check dot-sources this file inside its try, right before steps-14-watch-keys.ps1, which calls them; the description of the step
     is at the top of that file. Split from it for its line limit (check-dpad-verdict.ps1, case split-files).
 #>
@@ -18,10 +19,10 @@ function Get-BarSlot {
 }
 
 function Get-GuardCounts {
-    # What the guard stopped since it went in: a click on a panel item and a click on `control-next`. `$null` when its state cannot be read.
+    # What the guard stopped since it went in: a click on a panel item, a click on `control-next` and, from ticket 13.8, a click on the volume button and the pointer in the timeline. `$null` when its state cannot be read.
     try { $state = (Invoke-PageEvaluate -Expression $WatchPromptStateExpression) | ConvertFrom-Json } catch { return $null }
     if ($null -eq $state -or $null -eq $state.panelStopped) { return $null }
-    return [pscustomobject]@{ panelStopped = [int]$state.panelStopped; nextStopped = $(if ($null -ne $state.nextStopped) { [int]$state.nextStopped } else { 0 }) }
+    return [pscustomobject]@{ panelStopped = [int]$state.panelStopped; nextStopped = $(if ($null -ne $state.nextStopped) { [int]$state.nextStopped } else { 0 }); volumeStopped = $(if ($null -ne $state.volumeStopped) { [int]$state.volumeStopped } else { 0 }); timelineStopped = $(if ($null -ne $state.timelineStopped) { [int]$state.timelineStopped } else { 0 }) }
 }
 
 function Send-WatchBack {
@@ -386,6 +387,10 @@ function Test-WatchPanel {
 
     # (10) to (19): the speed and the episode panel (ticket 13.7, D7). The ring stands on `control-audio-subtitle` after (8).
     Test-WatchSidePanel -App $App -Press $press -Before (Get-WatchProbe)
+    # (20) to (30): the volume panel and the timeline (ticket 13.8, D4, steps-14-watch-levels.ps1). The ring stands on `control-episodes` (a film: `control-speed`).
+    $heldVolume = Test-WatchVolume -App $App -Press $press -Before (Get-WatchProbe)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-volume-held'; volume = $heldVolume })
+    Test-WatchTimeline -App $App -Press $press -Before (Get-WatchProbe)
 
     # (9) Back on the bar (W5): the ring and the bar go, the player stays on /watch.
     $result = Send-WatchBack -App $App -Step 'watch-keys-bar-back' -Seconds 2 -Settled { $p = Get-WatchProbe; $p.rings -eq 0 -and $p.insetRings -eq 0 }

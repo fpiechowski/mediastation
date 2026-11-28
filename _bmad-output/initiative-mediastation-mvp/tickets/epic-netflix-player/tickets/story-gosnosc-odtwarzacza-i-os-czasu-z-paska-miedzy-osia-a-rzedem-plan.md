@@ -3,7 +3,7 @@ title: 'Głośność odtwarzacza i oś czasu z paska: ↑/↓ między osią a rz
 type: 'feature'
 ticket: '8'
 created: '2026-11-28'
-status: ready-for-dev
+status: built
 baseline_revision: '46b9670b0089da2242c42db71310d394058e8092'
 route: 'full'
 route_source: 'pinned'
@@ -16,6 +16,8 @@ followup_review_recommended: false
 context: []
 warnings: ['oversized']
 deferred: []
+blocked_at: "2026-11-28"
+blocked_reason: "live smoke check (tools/check-smoke.ps1) was declined by the user; review done, finalize and commit not done"
 ---
 
 <intent-contract>
@@ -128,9 +130,36 @@ Dokumenty (stan kodu i wynik pomiaru, reguły bez zmian):
 
 ## Implementation Notes
 
+2026-11-28, Dev 13.8, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Decyzje i niespodzianki:
+- `dispatchMouse` dzieli się na obliczenie środka i `dispatchMouseAt` (punkt `clientX`/`clientY`); `pressPointerAt` bierze punkt bez zaokrąglenia. Żywy krok ↓ z 1,0 dał 0,903, więc ułamkowy `clientY` działa na Netfliksie.
+- `volumeStep` bierze `video` z `WATCH_VIEW`, a `playerAction` (`driver.ts`) z `document`: oba widzą ten sam jedyny `<video>` odtwarzacza.
+- Stan paska: `Ring.slot` to `BarSlot | 'timeline'`, a `rowSlot` zapamiętuje przycisk rzędu przy ↑; `clearState` i `resetBar` go czyszczą. ↑/↓ z `repeat` dają `none` (D1).
+- Krok 14c: nowy plik `steps-14-watch-levels.ps1` (limit 600 linii na plik zachowany: `page-expressions.ps1` ma 580). Przywrócenie głośności konta idzie przez API odtwarzacza (`setVolume`, `setMuted`), też w `finally` przy wyjątku.
+- Symulacja `check-watch-keys-prompt.ps1`: `[math]::Min/Max` z liczbami całkowitymi obcinało wartość do 0, więc w symulacji są literały `1.0` i `0.0`.
+- Pliki `.ts` i `.ps1` miały CRLF w drzewie roboczym (indeks Gita ma LF); na czas edycji zamieniałem je na LF i przywróciłem CRLF po przeglądzie. `deferred-work.md` ma mieszane końce linii, więc edytowałem go bez normalizacji.
+- Znany czerwony objaw z kroku 6 (nie z 14c): `inputHookReregistered` (`silentHold`) w dwóch z trzech przebiegów D-pada; wcześniej bywał też o 08:20 i 12:39.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-28 — Review pass
+- verdicts: 32 zgłoszonych pozycji (blind-hunter 14, edge-case-hunter 9, verification-gap 2 uwagi, intent-alignment 7 punktów rozbieżności), zgrupowane w wierszach niżej: medium 1, low 5 naprawionych i 3 odrzucone, reszta false; high 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` brak przywrócenia głośności konta, gdy klawisz lub odczyt rzuci wyjątek między dwoma krokami suwaka — `try/finally` z `Set-WatchVolume` w `Test-WatchVolume` (naprawione, sim `volume-restored` przechodzi).
+  - `[low]` `[patch]` nieudane przywrócenie (`failed`) nie dawało `Problem` — dodany `Problem` w kroku (24) (naprawione).
+  - `[low]` `[patch]` nagłówek EXPERIENCE „Stan drivera (wpis 13.7)” nie nazywał 13.8 — poprawiony.
+  - `[low]` `[patch]` opis kroku 14 w `steps-14-watch-keys.ps1` nie obejmował (20)–(30) — dodany.
+  - `[low]` `[patch]` test W6 miał asercję `not.toBe('player')` — zamieniona na `toBe('none')`.
+  - `[low]` `[patch]` nazwa testu „do nothing the first time” nie zgadzała się z treścią — zmieniona.
+  - `[low]` `[reject]` `repeat` na suwaku wysyła krok przy każdym powtórzeniu — zgodne z opisem wpisu („`repeat` powtarza”) i wierszem macierzy; nie wada.
+  - `[low]` `[reject]` OK z `repeat` na osi przełącza pauzę — plan: „OK na osi jak przy oglądaniu”, a gałąź oglądania ma to samo zachowanie; nie zmieniam.
+  - `[false]` `[reject]` tolerancja 0,03 kroku suwaka zbyt ciasna wobec pomiaru 13.1 — pomiar dotyczy `scrubber` z marginesem, żywy krok ↓ z 1,0 dał 0,903 (błąd 0,003).
+  - `[false]` `[reject]` ułamkowe `clientY` psuje wartość — żywy przebieg 0,903 przy celu 0,9.
+  - `[low]` `[reject]` zerowa wysokość szyny, dwa klawisze przed odświeżeniem `video.volume` — nieosiągalne w praktyce, naprawa dodaje strażnik; odrzucone.
+  - `[low]` `[reject]` duplikaty harnessu w nowych testach, styl długich akapitów w architekturze, magiczne indeksy w symulacji — kosmetyka.
+  - `[false]` `[reject]` pozostałe uwagi blind-hunter (raportowanie skumulowanych liczników strażnika dwa razy, `${WATCH_VIEW} video` kontra `document`, zaokrąglenie, niejasność live OK na osi) — nie dają złego wyniku w kodzie; OK na osi nie jest naciskane na żywo celowo (zmieniłoby pauzę konta), Vitest je pokrywa.
+  - `[false]` `[reject]` uwagi intent-alignment (±10 s po stronie Netfliksa, brak odczytu głośności TV, pauza i smoke bez kodu w diffie) — opisowe; skutków nie ma. Smoke nie biegł (decyzja użytkownika), co jest warunkiem `blocked`.
 
 ## Design Notes
 
@@ -164,9 +193,35 @@ Dokumenty (stan kodu i wynik pomiaru, reguły bez zmian):
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
 ### Etap planu
 
 Etap: plan (Plan 13.8), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 Wynik: plan na trasie `full` (`pinned`), `risk: high` jak we wpisie (dwa poziomy paska, zaufane klawisze z paska, czwarty rodzaj panelu, nowe części kroku 14c żywej kontroli). Bramka READY FOR DEVELOPMENT: po jednej naprawie (wynik przypadku 0,96 w wierszu „Granica”) przeszła. Decyzje (auto): D1 oś czasu z pamięcią miejsca rzędu i `repeat` przy ↑/↓ jako `none`, D2 jedna funkcja klawiszy odtwarzacza dla osi i oglądania, D3 krok suwaka z geometrii `scrubber-rail` (surowy zrzut 13.1: 25 % i 75 % wysokości `scrubber` dały 0,207 i 0,796, co pasuje do szyny z marginesem ok. 13 px), D4 krok 14c z głośnością i osią czasu w nowym pliku kroku, D5 znane czerwone kroki (DW-156, DW-255), D6 `blocked` do architektury, gdy panel głośności nie stoi przy ruchu paska, D7 jeden żywy przebieg kontroli D-pada w dev według briefu. DW-366 dostaje `Update` i `status: done` (Done when 9). `followup_review_recommended` zostaje `false`: ustawia go tylko Finalize kroku 4 (krok dołączony skilla, decyzja użytkownika 2026-11-15), choć brief prosił o ustawienie według ryzyka. Render skilla: `render_skill.py` dał `[WinError 5]`, `tools/render-skill-retry.py` przeszedł (AGENTS.md). `tickets.py find 13.8` bez folderu dał „no active initiative”; z folderem epiki przeszedł.
+
+### Etap dev (Dev 13.8), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+
+Status: built (Ticket lead dokończył Finalize, 2026-11-28 (auto)). Pierwotnie blocked: Warunek: uruchomienie `tools/check-smoke.ps1` (`--smoke netflix`) odrzucił użytkownik, więc etap stanął przed „Finalize”: brak wpisów Implementation Notes i Review Triage Log, brak commitu, brak statusu `built`. Przegląd diffu (`thorough`, 4 soczewki) odbył się; zmiany są w drzewie roboczym, niezacommitowane (baseline `46b9670b0089da2242c42db71310d394058e8092`, HEAD `8065855`).
+
+Zrobione i sprawdzone:
+- Kod: `watch-dom.ts` (`VOLUME_PANEL`, `pressPointerAt`), `watch-panel-kinds.ts` (rodzaj `volume`), `watch-volume.ts` (`volumeStep`), `watch-panel-controller.ts`, `watch-bar-controller.ts` (druga warstwa paska, `rowSlot`, `PlayerKey`), `driver.ts` (`playerAction`).
+- Testy: nowe `watch-volume.test.ts`, `watch-timeline.test.ts`; zmienione `watch-bar.test.ts`, `watch-panels.test.ts`, `check-watch-panel.test.ts`, `check-watch-prompt.test.ts`. Mutacje gałęzi `volume` i osi dają FAIL, po cofnięciu PASS.
+- Narzędzia: `steps-14-watch-levels.ps1` (krok 14c, (20)–(30)), `page-expressions.ps1`, `steps-14-watch-panel.ps1`, `steps-14-watch-keys.ps1` (opis), `check-netflix-dpad.ps1`, `check-watch-keys-prompt.ps1` (symulacja i 10 nowych przypadków).
+- Dokumenty: architektura (AD-6: stan kodu i wynik pomiaru `panelHeld`), EXPERIENCE (stan drivera), DW-366 `done` z `Update`, DW-198 `Update`.
+
+Polecenia (kod wyjścia; drzewo robocze na HEAD `8065855`, bez commitu):
+- `npm run contracts`, `npm run typecheck`, `npm test` w `web/`: 0, 0, 0 (58 plików, 2306 testów). Po poprawkach z przeglądu powtórzono tylko `watch-timeline.test.ts` (20 przypadków) i samotesty narzędzi.
+- `tools/run-all-check-selftests.ps1`: 0 w 5.1 i w pwsh 7 (24 kontrole × 2 edycje); `check-watch-keys-prompt.ps1`, `check-dpad-verdict.ps1`: 0 po poprawkach.
+- `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`: 0. `dotnet test MediaStation.slnx`: nie uruchomiono (C# bez zmian).
+
+Na żywo:
+- `tools/check-netflix-dpad.ps1`: przebieg 1 (`netflix-dpad-evidence-20261128-165013`) i 2 (`-165648`) `VERDICT FAIL` z jedynym problemem `[16] unexpected log warn: inputHookReregistered` (`silentHold` z kroku 6, poza 14c; znany, był o 08:20 i 12:39 przed zmianami 13.7 i w przebiegu 3 wpisu 13.7). Przebieg 3 (`-170339`): `VERDICT PASS`. Krok 14c zielony we wszystkich trzech: `watch-keys-volume-open` (ring `inset` na `scrubber`, `volume` i `muted` jak przed), `-volume-hold` (`panelHeld` true), `-volume-keys` (`none` ×3), `-volume-step` (↓ 1 → 0,903, ↑ z powrotem 1, `volumeRestored` null), `-volume-back` (ring na przycisku głośności), `watch-keys-timeline-up`, `-timeline-seek` (`ArrowRight` t 0 → 9,093, `ArrowLeft` z powrotem), `-timeline-down`; `volumeStopped`, `timelineStopped`, `panelStopped`, `nextStopped` 0.
+- `tools/check-netflix-pause.ps1`: `VERDICT PASS` (`netflix-pause-evidence-20261128-170959`).
+- `tools/check-smoke.ps1` (`--smoke netflix`): nie uruchomiono (odrzucone przez użytkownika).
+
+Przegląd (`thorough`, `lenses_ran`: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): bez luk wobec intencji. Poprawione (patch): przywrócenie głośności konta w `finally` przy wyjątku między klawiszami, `Problem` przy nieudanym przywróceniu, nagłówek EXPERIENCE „wpisy 13.7 i 13.8”, opis kroków (20)–(30) w nagłówku kroku 14, asercja testu W6 (`none`), nazwa testu. Odrzucone jako nieszkodliwe lub niskie: `repeat` na suwaku (zgodne z intencją i macierzą), OK z `repeat` na osi (jak przy oglądaniu), tolerancja 0,03 (żywy ↓ dał 0,903), zdublowany kod harnessu testów, styl długich akapitów w dokumentach.
+
+Residual: `followup_review_recommended` zostaje `false` (nic nie zatwierdzono na poziomie `high`; ryzyko nieznane to tylko brak smoke i `dotnet test`).
+
+Smoke `--smoke netflix`: pominięty w dev (decyzja Ticket leada 2026-11-28 (auto), odmowa uprawnienia w sesji dev); uruchamia go etap weryfikacji. `dotnet test MediaStation.slnx`: 0 (5443 zaliczone, 1 pominięty, 0 niepowodzeń).

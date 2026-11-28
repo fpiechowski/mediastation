@@ -11,6 +11,7 @@ import panelFixture from './fixtures/watch-audio-subtitle.html?raw';
 import barFixture from './fixtures/watch-bar.html?raw';
 import episodesFixture from './fixtures/watch-episodes.html?raw';
 import speedFixture from './fixtures/watch-speed.html?raw';
+import volumeFixture from './fixtures/watch-volume.html?raw';
 
 /** Content of the here-string `$Name = @' ... '@` of the PowerShell file. */
 function hereString(source: string, name: string): string {
@@ -241,5 +242,67 @@ describe('step 14c probes on the speed and episode panels (ticket 13.7, D7)', ()
 
     expect(dom.overlay).toEqual([]);
     expect(dom.panels).toEqual(['selector-episode']);
+  });
+});
+
+describe('step 14c probes on the volume panel and the timeline (ticket 13.8, D4)', () => {
+  // A fresh driver module per test: the state of the bar and the panel is module state, and the tests before this block leave it behind.
+  let driver: typeof netflixDriver;
+  beforeEach(async () => {
+    vi.resetModules();
+    driver = (await import('./driver')).netflixDriver;
+  });
+
+  /** The cleaned dump with every button in view, as the page the check reads. */
+  function load(html: string): void {
+    document.documentElement.innerHTML = new DOMParser().parseFromString(html, 'text/html').documentElement.innerHTML;
+    [...document.querySelectorAll<HTMLElement>('button, [role="button"]')].forEach((button, index) => {
+      button.getBoundingClientRect = () => ({ left: 20 + index * 100, right: 120 + index * 100, top: 900, bottom: 940, width: 100, height: 40, x: 20 + index * 100, y: 900 }) as DOMRect;
+      button.scrollIntoView = () => {};
+    });
+    window.history.replaceState(null, '', '/watch/1');
+  }
+  const probe = () => JSON.parse(evaluate(probeExpression)) as Record<string, unknown>;
+
+  it('the volume panel: `panelKind` volume, the inset ring on the slider (`uia` scrubber), `volume` and `muted` read from the video', () => {
+    load(volumeFixture);
+    const video = document.querySelector('video')!;
+    video.volume = 0.3;
+    video.muted = true;
+    const api = driverApi();
+
+    expect(driver.onAction('down', api, false)).toBe('ring');
+
+    expect(probe()).toMatchObject({ panelKind: 'volume', insetRings: 1, rings: 0, volume: 0.3, muted: true, panelRing: { kind: 'volume', uia: 'scrubber', active: null, nowPlaying: null } });
+    driver.onPause!(api);
+  });
+
+  it('`ringUia` names the timeline when the outer ring stands on the whole timeline, and a ring on its knob is none', () => {
+    load(barFixture);
+    const timeline = document.querySelector<HTMLElement>('[data-uia="timeline"]')!;
+    timeline.getBoundingClientRect = () => ({ left: 100, right: 1800, top: 850, bottom: 870, width: 1700, height: 20, x: 100, y: 850 }) as DOMRect;
+    timeline.scrollIntoView = () => {};
+    const api = driverApi();
+
+    expect(driver.onAction('down', api, false)).toBe('ring');
+    expect(driver.onAction('up', api, false)).toBe('ring');
+
+    expect(probe()).toMatchObject({ rings: 1, ringUia: 'timeline', insetRings: 0, barShown: true, panelKind: null });
+    const knob = document.querySelector<HTMLElement>('[data-uia="timeline-knob"]')!;
+    knob.scrollIntoView = () => {};
+    api.focus.set(knob);
+    expect(probe()).toMatchObject({ rings: 1, ringUia: null });
+    driver.onPause!(api);
+  });
+
+  it('the open volume panel is a panel of the view of the check, with no overlay button; no video: `volume` and `muted` are null', () => {
+    load(volumeFixture);
+
+    const dom = JSON.parse(evaluate(domExpression)) as { overlay: string[]; panels: string[] };
+
+    expect(dom.panels).toEqual(['watch-video-volume-content']);
+    expect(dom.overlay).toEqual([]);
+    document.querySelector('video')!.remove();
+    expect(probe()).toMatchObject({ volume: null, muted: null });
   });
 });
