@@ -76,6 +76,17 @@
             `exitOffset`, and a problem beyond 10 s), a `watch-keys-stopped` record (`at`, `reason`, `t0`), `keydown` zeroed, /browse
             with cards, and g and h skipped. The run goes on to step 15, so a known red panel is excluded by the step id `14` in
             `$ExcludedSteps` and not by `run aborted`; `14c` alone does not cover it, because 14c has no `Enter-Step` of its own.
+            Ticket 13.8 (D4, `Test-WatchVolume` and `Test-WatchTimeline` in steps-14-watch-levels.ps1) goes on after the side panels:
+            (20) left, at most 4 times, to `control-volume-*`; (21) OK: `panelKind` `volume`, one inset ring on the slider (`scrubber`),
+            0 outer rings, `pageActionResult {target: panel}`, `volume` and `muted` as before; (22) 3 s: `panelHeld` (false stops the step:
+            D6); (23) left, right and OK: `none`, nothing changes; (24) down (up under 10 %) and the other key: `panel` twice, the value
+            0.1 +- 0.03 away and back, the volume of the account put back exactly (`volumeRestored`, also when a key throws); (25) Back: the
+            panel is gone, the ring is on `control-volume-*`, `handled: true`; (26) up: `ringUia` `timeline`, `ring`; (27) up: `none`;
+            (28) right: the trusted `ArrowRight`, `player`, `t` on; (29) left: the trusted `ArrowLeft`, `player`, then the way back to
+            the position of (28); (30) down: the ring is on `control-volume-*`, `ring`. The guard counts a click on `control-volume-*`
+            (`volumeStopped`) and the pointer in the timeline (`timelineStopped`), both a problem when not 0. Records `watch-keys-volume-open`,
+            `-volume-hold`, `-volume-keys`, `-volume-step`, `-volume-back`, `watch-keys-volume-held`, `watch-keys-timeline-up`, `-timeline-seek`,
+            `-timeline-down`. OK on the timeline is not pressed live (it would change the pause of the account): Vitest covers it.
          d. OK: within 3 s `paused` false, `t` grows, through `video.play()`: no new `trustedKeyDispatched`, `keydown` unchanged.
          e. Playing, over the time passed: right 0 < over <= 11, left -21 <= over <= -9.
          f. right held for 1200 ms: N new `action` of right, `trustedKeyDispatched {key: ArrowRight}` = N, N >= 4, and at least 3 skips

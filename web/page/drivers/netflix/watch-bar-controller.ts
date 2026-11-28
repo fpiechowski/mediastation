@@ -1,7 +1,8 @@
-// The control bar of the Netflix player on `watch` (EXPERIENCE W1, W5, W7, W10, W11; AD-6 "Pasek kontrolek na `watch`", tickets 13.6 and 13.7): showing it,
-// holding it, the ring on its row of buttons, the keys on that ring and hiding it, with the state they share. The driver talks to the bar with
-// untrusted pointer events and clicks only (AD-1: no new trusted key). The ring is the state of the bar: the bar "has a ring" when the PageRuntime
-// ring stands on a shown button of the row (AD-6, "Stan to ring"). It imports `watch-dom.ts` and the panel controller, never `driver.ts`.
+// The control bar of the Netflix player on `watch` (EXPERIENCE W1, W5, W7, W10, W11; AD-6 "Pasek kontrolek na `watch`", tickets 13.6–13.8): showing it,
+// holding it, the ring on its two levels (the timeline above the row of buttons), the keys on that ring and hiding it, with the state they share. The
+// bar sends untrusted pointer events and clicks only; the timeline keys are the trusted player keys of the driver (AD-1: no new trusted key), which the
+// driver hands in as `player`. The ring is the state of the bar: the bar "has a ring" when the PageRuntime ring stands on a shown button of the row
+// or on the timeline (AD-6, "Stan to ring"). It imports `watch-dom.ts` and the panel controller, never `driver.ts`.
 import type { PageAction } from '../../../contracts/generated/page-action';
 import type { FocusEngine } from '../../runtime/focus';
 import { dispatchMouse, PLAYER, shownOnWatch, WATCH_VIEW, withoutScroll, type ActionTarget } from './watch-dom';
@@ -18,6 +19,11 @@ const SLOTS = [
   { slot: 'speed', selector: '[data-uia="control-speed"]' },
 ] as const;
 export type BarSlot = (typeof SLOTS)[number]['slot'];
+// The timeline above the row (W1, W11): the second level of the bar, never a button of the row.
+const TIMELINE = '[data-uia="timeline"]';
+type Ring = { element: HTMLElement; slot: BarSlot | 'timeline' };
+/** The keys of the player the timeline takes (AD-6 "Oś czasu"): the driver sends them through the one way the keys of `watch` go. */
+export type PlayerKey = (key: 'ok' | 'left' | 'right') => ActionTarget;
 
 // The move that wakes the bar: no `over`, `enter` or leave events, so it opens and closes no panel (AD-6, "Pokazanie i trzymanie").
 const WAKE_EVENTS = ['pointermove', 'mousemove'];
@@ -36,8 +42,10 @@ export const BAR_HOLD_MS = 2500;
 // The ring leaves at the latest this long after the last key, also while Netflix still shows the bar: then it is a bar Netflix shows (W1, W11).
 export const BAR_RING_MS = 6000;
 
-// The button the driver put the ring on, and its slot: after a redraw (play/pause) the ring comes back to the button of the same slot (W10).
-let ring: { element: HTMLElement; slot: BarSlot } | null = null;
+// The element the driver put the ring on (a button of the row or the timeline), and its slot: after a redraw (play/pause) the ring comes back to the button of the same slot (W10).
+let ring: Ring | null = null;
+// The button of the row the ring left for the timeline (↑): ↓ brings the ring back to it (D1).
+let rowSlot: BarSlot = 'play-pause';
 // ↓ sent the move, and the buttons are not in the DOM yet: the first tick (or key) with the button shown puts the ring on it. Past `until` it lapses.
 let pending: { slot: BarSlot; until: number } | null = null;
 // The time of the last key on the bar and of the last move, and the count of moves (it picks the point of the next one).
@@ -57,8 +65,15 @@ function rowButtons(document: Document, focus: FocusEngine): Array<{ slot: BarSl
   return row;
 }
 
-/** Without the scroll of the player (W9): `set` scrolls to the middle, and that moved the whole player (measurement). */
-function ringOn(focus: FocusEngine, element: HTMLElement, slot: BarSlot): void {
+/** The timeline when the bar shows it (Netflix keeps it in the DOM with `visibility: hidden` like the buttons). */
+function timelineShown(document: Document, focus: FocusEngine): HTMLElement | null {
+  const view = document.querySelector(WATCH_VIEW);
+  if (view === null) return null;
+  return Array.from(view.querySelectorAll<HTMLElement>(TIMELINE)).find((candidate) => shownOnWatch(document, focus, candidate)) ?? null;
+}
+
+/** Without the scroll of the player (W9): `set` scrolls to the middle, and that moved the whole player (measurement). The outer ring of the whole `timeline` too. */
+function ringOn(focus: FocusEngine, element: HTMLElement, slot: BarSlot | 'timeline'): void {
   withoutScroll([element], () => focus.set(element));
   ring = { element, slot };
 }
@@ -84,19 +99,20 @@ function dropRing(focus: FocusEngine): void {
  * The button of the row the ring stands on, or `null` when the bar has no ring. A button that left the DOM (play/pause redrawn under a new
  * `data-uia`) gets the ring back on the button of its slot; a ring that left the row, or a button Netflix hid, ends the bar (W7).
  */
-function liveRing(document: Document, focus: FocusEngine): { element: HTMLElement; slot: BarSlot } | null {
+function liveRing(document: Document, focus: FocusEngine): Ring | null {
   if (ring === null) return null;
   if (ring.element.isConnected) {
     if (focus.current() === ring.element && shownOnWatch(document, focus, ring.element)) return ring;
     dropRing(focus);
     return null;
   }
-  const same = rowButtons(document, focus).find((button) => button.slot === ring!.slot);
-  if (same === undefined) {
+  // The timeline redrawn (W7): the ring goes to the new one in the same tick; a bar with no timeline has no ring.
+  const same = ring.slot === 'timeline' ? timelineShown(document, focus) : rowButtons(document, focus).find((button) => button.slot === ring!.slot)?.element;
+  if (same === undefined || same === null) {
     dropRing(focus);
     return null;
   }
-  ringOn(focus, same.element, same.slot);
+  ringOn(focus, same, ring.slot);
   return ring;
 }
 
@@ -128,10 +144,12 @@ export function showBar(document: Document, focus: FocusEngine, slot: BarSlot = 
 }
 
 /**
- * A key while the bar has a ring or waits for its buttons (W1, W10, W11): ←/→ walk the row without wrapping, OK clicks the button, ↑ and ↓ do
- * nothing in the row, and `repeat` does nothing in the row. Every key but a repeat sends the move at once; every key starts the count for hiding again.
+ * A key while the bar has a ring or waits for its buttons (W1, W10, W11). On the row: ←/→ walk it without wrapping, OK clicks the button (the
+ * panels open through `openPanelFromBar`), ↑ puts the ring on the timeline, ↓ does nothing. On the timeline: ←/→ and OK are the player keys (`player`,
+ * AD-6 "Oś czasu"; ←/→ also with `repeat`, one key per action), ↑ does nothing and ↓ brings the ring back to the button it left. ↑ and ↓ do nothing with
+ * `repeat`. Every key but a repeat sends the move at once; every key starts the count for hiding again.
  */
-export function barAction(key: PageAction['key'], repeat: boolean, document: Document, focus: FocusEngine): ActionTarget {
+export function barAction(key: PageAction['key'], repeat: boolean, document: Document, focus: FocusEngine, player: PlayerKey): ActionTarget {
   const current = liveRing(document, focus);
   if (current === null) {
     if (pending === null) return 'none';
@@ -147,7 +165,16 @@ export function barAction(key: PageAction['key'], repeat: boolean, document: Doc
   keyAt = Date.now();
   // A held key repeats at the speed of the remote; the tick holds the bar every 750 ms, so a repeat only starts the count again.
   if (!repeat) nudge(document);
-  if (key === 'up' || key === 'down') return 'none';
+  if (current.slot === 'timeline') return timelineKey(key, repeat, document, focus, player);
+  if (key === 'up') {
+    // The ring goes up once per press, never along with a held key (W11), and only to a timeline the bar shows.
+    const timeline = repeat ? null : timelineShown(document, focus);
+    if (timeline === null) return 'none';
+    rowSlot = current.slot;
+    ringOn(focus, timeline, 'timeline');
+    return 'ring';
+  }
+  if (key === 'down') return 'none';
   if (key === 'left' || key === 'right') {
     if (repeat) return 'none';
     const row = rowButtons(document, focus);
@@ -157,19 +184,28 @@ export function barAction(key: PageAction['key'], repeat: boolean, document: Doc
     ringOn(focus, next.element, next.slot);
     return 'ring';
   }
-  // OK is a click (W1). The buttons of the panels open their panels (13.6 and 13.7), each its own way (`openPanelFromBar`). The volume panel opens
-  // in 13.8: until then OK on volume does nothing, as an untrusted `click()` on the volume button toggles the mute (W3).
+  // OK is a click (W1), except on the volume, where a click toggles the mute (W3). The buttons of the panels open their panels (13.6–13.8), each its
+  // own way (`openPanelFromBar`).
   if (current.slot === 'play-pause' || current.slot === 'next') {
     current.element.click();
     return 'player';
   }
-  if (current.slot === 'audio-subtitle' || current.slot === 'speed' || current.slot === 'episodes') {
-    const target = openPanelFromBar(document, focus, current.slot);
-    // The ring moved into the panel: it is not the ring of the bar any more (the panel closes through Back, and Back brings the bar again).
-    if (openPanel(document) !== null) clearState();
-    return target;
-  }
-  return 'none';
+  const target = openPanelFromBar(document, focus, current.slot);
+  // The ring moved into the panel: it is not the ring of the bar any more (the panel closes through Back, and Back brings the bar again).
+  if (openPanel(document) !== null) clearState();
+  return target;
+}
+
+/** The keys on the timeline (W11, AD-6 "Oś czasu"): the player keys for ←/→ and OK, and ↓ back to the row. */
+function timelineKey(key: PageAction['key'], repeat: boolean, document: Document, focus: FocusEngine, player: PlayerKey): ActionTarget {
+  if (key === 'left' || key === 'right' || key === 'ok') return player(key);
+  if (key === 'up' || repeat) return 'none';
+  // ↓: the button the ring left, and when that one is gone play/pause, and without it the first button of the row.
+  const row = rowButtons(document, focus);
+  const back = row.find((button) => button.slot === rowSlot) ?? row.find((button) => button.slot === 'play-pause') ?? row[0];
+  if (back === undefined) return 'none';
+  ringOn(focus, back.element, back.slot);
+  return 'ring';
 }
 
 /**
@@ -221,6 +257,7 @@ export function syncBar(document: Document, focus: FocusEngine): void {
 function clearState(): void {
   ring = null;
   pending = null;
+  rowSlot = 'play-pause';
 }
 
 /** Back on the bar (W5), an overlay (W6) and the end of the 6 s: the ring leaves, the moves stop, and the bar Netflix still shows goes away by itself. */
@@ -235,4 +272,5 @@ export function resetBar(focus: FocusEngine): void {
   keyAt = 0;
   nudgedAt = 0;
   nudges = 0;
+  rowSlot = 'play-pause';
 }

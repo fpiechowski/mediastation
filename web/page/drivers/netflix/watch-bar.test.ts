@@ -386,17 +386,17 @@ describe('W10: ←/→ walk the row of buttons with a ring', () => {
     expect(ringed()).toEqual([]);
   });
 
-  it('↑ and ↓ in the row do nothing, and start the count again (D1)', async () => {
+  // ↑ in the row goes to the timeline (13.8): `watch-timeline.test.ts`.
+  it('↓ in the row does nothing, and starts the count again (D1)', async () => {
     await startOn(barFixture);
     press('down');
     await vi.advanceTimersByTimeAsync(3000);
     const before = nudges().length;
 
-    expect(press('up')).toBe('none');
     expect(press('down')).toBe('none');
 
     expect(ringNames()).toEqual(['control-play-pause-play']);
-    expect(nudges().length).toBe(before + 2);
+    expect(nudges().length).toBe(before + 1);
     expect(clicks).toEqual([]);
     expect(trusted()).toEqual([]);
   });
@@ -484,19 +484,7 @@ describe('OK on the ring of the bar', () => {
     expect(trusted()).toEqual([]);
   });
 
-  // The episode and speed panels open from 13.7 (`watch-panels.test.ts`); the volume panel opens in 13.8.
-  it.each(['control-volume-high'])('%s: nothing, `none`, no click (D1)', async (uia) => {
-    await startOn(barFixture);
-    press('down');
-    walkTo(uia);
-
-    expect(press('ok')).toBe('none');
-
-    expect(clicks).toEqual([]);
-    expect(trusted()).toEqual([]);
-    expect(ringNames()).toEqual([uia]);
-  });
-
+  // The episode, speed and volume panels open from 13.7 and 13.8 (`watch-panels.test.ts`, `watch-volume.test.ts`).
   it('audio and subtitles: the click of 12.9, the panel with an inset ring on the subtitle selection, `panel`; a second OK while it opens is `none`', async () => {
     await startOn(barFixture);
     netflixDrawsPanel();

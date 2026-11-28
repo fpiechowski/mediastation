@@ -1,10 +1,11 @@
-// The panels of the control bar of the Netflix player on `watch` (EXPERIENCE W1–W10, tickets 12.9 and 13.7): audio and subtitles, speed and
-// episodes. Opening, ring, keys, closing and the tick, with the state they share. Page events only, an inset ring through `focus.set` (AD-6).
+// The panels of the control bar of the Netflix player on `watch` (EXPERIENCE W1–W10, tickets 12.9, 13.7 and 13.8): audio and subtitles, speed,
+// episodes and volume. Opening, ring, keys, closing and the tick, with the state they share. Page events only, an inset ring through `focus.set` (AD-6).
 // The kinds of panel are in `watch-panel-kinds.ts`. It imports `watch-dom.ts` and never `driver.ts`.
 import type { PageAction } from '../../../contracts/generated/page-action';
 import type { FocusEngine } from '../../runtime/focus';
 import { dispatchMouse, HOVER_EVENTS, overlayButtons, PANELS, PLAYER, pressPointer, WATCH_VIEW, withoutScroll, type ActionTarget } from './watch-dom';
 import { neighbour, PANEL_KINDS, panelItems, panelKindOf, scrollContainer, startItem, type PanelKind } from './watch-panel-kinds';
+import { volumeStep } from './watch-volume';
 
 // Columns of the audio and subtitle panel in document order; the ring opens on subtitles, the ones changed most often (W1).
 const PANEL_COLUMNS = ['audio', 'subtitle'] as const;
@@ -190,7 +191,8 @@ export function giveUpOpening(document: Document): void {
 
 /**
  * The opening of the panel of this kind (AD-6 "OK na kontrolce"): a `click()` for the audio and subtitle panel, the pointer arriving for the
- * speed and the episodes (a click on the speed button, and still more on the episodes, closes the panel with something else than leaving, 13.1).
+ * speed, the episodes and the volume (a click on the speed button, and still more on the episodes, closes the panel with something else than
+ * leaving, 13.1; a click on the volume button toggles the mute).
  * `false` without the button on the screen.
  */
 function openByButton(document: Document, focus: FocusEngine, kind: PanelKind): boolean {
@@ -257,7 +259,7 @@ function audioNeighbour(key: 'up' | 'down' | 'left' | 'right', panel: HTMLElemen
 
 /**
  * Keys with the panel open (W3, W4): the ring moves within the panel without wrapping (the audio and subtitle panel by columns, the speeds by
- * ←/→, the episodes and the seasons by ↑/↓), and OK picks.
+ * ←/→, the episodes and the seasons by ↑/↓), and OK picks. In the volume panel the ring stays on the slider and ↑/↓ change the value (`volumeStep`).
  */
 function panelKey(key: PageAction['key'], document: Document, kind: PanelKind, root: HTMLElement, focus: FocusEngine): ActionTarget {
   const ringed = focus.current();
@@ -273,6 +275,11 @@ function panelKey(key: PageAction['key'], document: Document, kind: PanelKind, r
     if (!lost || key === 'ok') return 'ring';
     item = home;
     restored = true;
+  }
+  // The slider (W3): ↑/↓ press it one step; ←/→ and OK do nothing, as OK there would only toggle the mute.
+  if (kind === 'volume') {
+    if (key === 'up' || key === 'down') return volumeStep(document, root, key);
+    return restored ? 'ring' : 'none';
   }
   if (key === 'ok') return selectItem(document, focus, kind, root, item);
   const next = kind === 'audio-subtitle' ? audioNeighbour(key, root, item) : neighbour(kind, root, item, key);

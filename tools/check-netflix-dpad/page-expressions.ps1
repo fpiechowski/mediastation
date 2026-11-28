@@ -283,6 +283,8 @@ $FieldStyleExpression = "(()=>{const f=document.querySelector('input[data-uia=`"
 # panel, `active` (the ring is on the speed that is on) and, for the episode panel, `uia` (`episode-pane-back`, `episode-pane-item` or
 # `season-pane-item-*`, never the id of a season) and `nowPlaying`; `seasonShown` and `episodeShown` say which of the two lists of the episode
 # panel passes the driver's test (its middle in the rectangle of the root and not `visibility: hidden`), and `rate` is `video.playbackRate`.
+# Ticket 13.8 adds the volume panel and the timeline: `panelKind` `volume` with `panelRing` `{ kind: 'volume', uia: 'scrubber' }`, `ringUia` `timeline`
+# for the outer ring on the whole timeline, and `volume` and `muted` read from the video (numbers and booleans).
 $WatchProbeTemplate = @'
 (() => {
   const video = document.querySelector('video');
@@ -295,8 +297,8 @@ $WatchProbeTemplate = @'
   };
   const outer = ringsOf('__RING__');
   const rings = outer.length;
-  // The control bar of Netflix (ticket 13.6): the ring on one of its buttons names it (only a `control-*` data-uia), and the bar is shown when a control of it is.
-  const ringUia = outer.length === 1 && /^control-/.test(outer[0].getAttribute('data-uia') || '') ? outer[0].getAttribute('data-uia') : null;
+  // The control bar of Netflix (ticket 13.6): the ring on one of its buttons names it (only a `control-*` data-uia, or the `timeline` of 13.8), and the bar is shown when a control of it is.
+  const ringUia = outer.length === 1 && /^(control-|timeline$)/.test(outer[0].getAttribute('data-uia') || '') ? outer[0].getAttribute('data-uia') : null;
   const view = document.querySelector('[data-uia="watch-video"]');
   const barShown = !!view && [...view.querySelectorAll('[data-uia^="control-"]')].some((c) => { const r = c.getBoundingClientRect(); return c.isConnected && r.width > 0 && getComputedStyle(c).visibility !== 'hidden'; });
   const inset = ringsOf('__RING_INSET__');
@@ -304,7 +306,7 @@ $WatchProbeTemplate = @'
   const uia = item ? item.getAttribute('data-uia') || '' : '';
   const column = /^audio-item-/.test(uia) ? 'audio' : /^subtitle-item-/.test(uia) ? 'subtitle' : item ? 'other' : null;
   const items = column === 'audio' || column === 'subtitle' ? [...document.querySelectorAll(`[data-uia="selector-audio-subtitle"] li[data-uia^="${column}-item-"]`)] : [];
-  const kindOf = (e) => e.closest('[data-uia="selector-audio-subtitle"]') ? 'audio-subtitle' : e.closest('[data-uia="watch-video-speed-controls"]') ? 'speed' : e.closest('[data-uia="selector-episode"]') ? 'episodes' : null;
+  const kindOf = (e) => e.closest('[data-uia="selector-audio-subtitle"]') ? 'audio-subtitle' : e.closest('[data-uia="watch-video-speed-controls"]') ? 'speed' : e.closest('[data-uia="selector-episode"]') ? 'episodes' : e.closest('[data-uia="watch-video-volume-content"]') ? 'volume' : null;
   const kind = item ? kindOf(item) : null;
   const panelRing = column === null ? null : {
     kind: kind,
@@ -312,10 +314,10 @@ $WatchProbeTemplate = @'
     selected: /^(audio|subtitle)-item-selected-/.test(uia),
     last: items.length > 0 && items[items.length - 1] === item,
     active: kind === 'speed' ? uia === 'playback-speed-item-active' : null,
-    uia: kind === 'episodes' ? uia.replace(/^season-pane-item-.*/, 'season-pane-item-*') : null,
+    uia: kind === 'episodes' ? uia.replace(/^season-pane-item-.*/, 'season-pane-item-*') : kind === 'volume' ? uia : null,
     nowPlaying: kind === 'episodes' ? !!item.querySelector('[data-uia="episode-pane-item-now-playing"]') : null
   };
-  const panelKind = !view ? null : view.querySelector('[data-uia="selector-audio-subtitle"]') ? 'audio-subtitle' : view.querySelector('[data-uia="watch-video-speed-controls"]') ? 'speed' : view.querySelector('[data-uia="selector-episode"]') ? 'episodes' : null;
+  const panelKind = !view ? null : view.querySelector('[data-uia="selector-audio-subtitle"]') ? 'audio-subtitle' : view.querySelector('[data-uia="watch-video-speed-controls"]') ? 'speed' : view.querySelector('[data-uia="selector-episode"]') ? 'episodes' : view.querySelector('[data-uia="watch-video-volume-content"]') ? 'volume' : null;
   const episodeRoot = view ? view.querySelector('[data-uia="selector-episode"]') : null;
   const paneShown = (name) => {
     const pane = episodeRoot ? episodeRoot.querySelector(`[data-uia="${name}"]`) : null;
@@ -326,7 +328,7 @@ $WatchProbeTemplate = @'
     const y = (r.top + r.bottom) / 2;
     return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && getComputedStyle(pane).visibility !== 'hidden';
   };
-  return JSON.stringify({ paused: video ? video.paused : null, t: video ? video.currentTime : null, rate: video ? video.playbackRate : null, readyState: video ? video.readyState : null, rings: rings, ringUia: ringUia, barShown: barShown, insetRings: inset.length, panel: !!document.querySelector('[data-uia="watch-video"] [data-uia="selector-audio-subtitle"]'), panelKind: panelKind, panelRing: panelRing, seasonShown: paneShown('season-pane'), episodeShown: paneShown('episode-pane'), keydown: console.info.msKeydown });
+  return JSON.stringify({ paused: video ? video.paused : null, t: video ? video.currentTime : null, rate: video ? video.playbackRate : null, volume: video ? video.volume : null, muted: video ? video.muted : null, readyState: video ? video.readyState : null, rings: rings, ringUia: ringUia, barShown: barShown, insetRings: inset.length, panel: !!document.querySelector('[data-uia="watch-video"] [data-uia="selector-audio-subtitle"]'), panelKind: panelKind, panelRing: panelRing, seasonShown: paneShown('season-pane'), episodeShown: paneShown('episode-pane'), keydown: console.info.msKeydown });
 })()
 '@
 
@@ -338,8 +340,8 @@ $WatchDomTemplate = @'
 (() => {
   const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]';
   const PANEL = '[data-uia="selector-audio-subtitle"]';
-  // `PANELS` of the driver (ticket 13.7): the roots of the three panels of the bar, so their buttons are no overlay here either.
-  const PANELS = `${PANEL}, [data-uia="selector-episode"], [data-uia="watch-video-speed-controls"]`;
+  // `PANELS` of the driver (tickets 13.7 and 13.8): the roots of the four panels of the bar, so their buttons are no overlay here either.
+  const PANELS = `${PANEL}, [data-uia="selector-episode"], [data-uia="watch-video-speed-controls"], [data-uia="watch-video-volume-content"]`;
   const CHROME = `[data-uia^="control-"], [data-uia^="controls-"], [data-uia="timeline"], [data-uia="nfplayer-exit"], ${PROMPTS}, [data-uia="watch-credits-seamless-button"], ${PANELS}`;
   const wanted = ['__RING__', '__RING_INSET__'].map((css) => {
     const probe = document.createElement('div');
@@ -380,6 +382,9 @@ $WatchDomTemplate = @'
 # Ticket 13.7: a click on a speed (`playback-speed-item*`) and the `pointerdown`, `mousedown` and `click` on an item of the episode panel
 # (`episode-pane-back`, `episode-pane-item`, `season-pane-item-*`) are stopped and counted in `panelStopped` too: the speed of the account would
 # change, and an episode would start. The step never presses OK in either panel; the guard is the second lock.
+# Ticket 13.8: a click on `control-volume-*` (it toggles the mute: `volumeStopped`) and the `pointerdown`, `mousedown` and `click` in the `timeline`
+# (the timeline takes keys only: `timelineStopped`) are stopped and counted too. The press on the slider of the volume panel is the product's own
+# step and is not stopped: the step restores the volume of the account itself.
 $WatchPromptGuardTemplate = @'
 (() => {
   const f = console.info;
@@ -387,7 +392,7 @@ $WatchPromptGuardTemplate = @'
   if (f.msWatchPromptTimer) clearInterval(f.msWatchPromptTimer);
   if (f.msWatchPromptClick) window.removeEventListener('click', f.msWatchPromptClick, true);
   if (f.msWatchPromptDown) for (const type of ['pointerdown', 'mousedown']) window.removeEventListener(type, f.msWatchPromptDown, true);
-  const s = { seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 };
+  const s = { seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 };
   f.msWatchPrompt = s;
   const shown = (e) => { const r = e.getBoundingClientRect(); return e.isConnected && r.width > 0 && r.left >= 0 && r.right <= innerWidth && getComputedStyle(e).visibility !== 'hidden'; };
   const note = (button) => {
@@ -419,6 +424,21 @@ $WatchPromptGuardTemplate = @'
       s.nextStopped++;
       return;
     }
+    // Ticket 13.8: a click on the volume button would toggle the mute, and one in the timeline would seek by the pointer; neither is the driver's way.
+    const volume = e.target && e.target.closest ? e.target.closest('[data-uia^="control-volume-"]') : null;
+    if (volume) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      s.volumeStopped++;
+      return;
+    }
+    const timeline = e.target && e.target.closest ? e.target.closest('[data-uia="timeline"]') : null;
+    if (timeline) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      s.timelineStopped++;
+      return;
+    }
     const hit = e.target && e.target.closest ? e.target.closest(PROMPTS) : null;
     if (!hit) return;
     e.preventDefault();
@@ -431,6 +451,13 @@ $WatchPromptGuardTemplate = @'
   window.addEventListener('click', f.msWatchPromptClick, true);
   // Ticket 13.7: the items of the episode panel only know the pointer going down, so that is stopped too, before the page reads it.
   f.msWatchPromptDown = (e) => {
+    const timeline = e.target && e.target.closest ? e.target.closest('[data-uia="timeline"]') : null;
+    if (timeline) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      s.timelineStopped++;
+      return;
+    }
     const item = e.target && e.target.closest ? e.target.closest('[data-uia="selector-episode"] [data-uia="episode-pane-back"], [data-uia="selector-episode"] [data-uia="episode-pane-item"], [data-uia="selector-episode"] [data-uia^="season-pane-item-"]') : null;
     if (!item) return;
     e.preventDefault();

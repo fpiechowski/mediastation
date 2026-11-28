@@ -50,6 +50,7 @@
        12. error screens
        13. back
       steps-14-watch-panel.ps1 (the bar and panel functions of step 14)
+      steps-14-watch-levels.ps1 (the volume panel and timeline functions of step 14)
       steps-14-watch-keys.ps1 (step 14)
        14. watch keys
       steps-15-episode-prompts.ps1 (step 15)
@@ -417,7 +418,7 @@ function Enter-Step {
 # Helpers, page expressions and steps: tools/check-netflix-dpad/, dot-sourced into this scope. A missing file, or one that
 # does not parse, stops the run here, before the lock wait, the profile copy or apps.json; tools/check-dpad-verdict.ps1 checks the list against the lines below.
 $dpadDir = Join-Path $PSScriptRoot 'check-netflix-dpad'
-$dpadFiles = @('helpers.ps1', 'page-expressions.ps1', 'steps-01-02-start-gate.ps1', 'steps-03-07-browse.ps1', 'steps-08-10-keys-cursor-mouse.ps1', 'steps-11-search.ps1', 'steps-12-13-errors-back.ps1', 'steps-14-watch-panel.ps1', 'steps-14-watch-keys.ps1', 'steps-15-episode-prompts.ps1', 'steps-16-17-home-restart.ps1')
+$dpadFiles = @('helpers.ps1', 'page-expressions.ps1', 'steps-01-02-start-gate.ps1', 'steps-03-07-browse.ps1', 'steps-08-10-keys-cursor-mouse.ps1', 'steps-11-search.ps1', 'steps-12-13-errors-back.ps1', 'steps-14-watch-panel.ps1', 'steps-14-watch-levels.ps1', 'steps-14-watch-keys.ps1', 'steps-15-episode-prompts.ps1', 'steps-16-17-home-restart.ps1')
 foreach ($dpadFile in $dpadFiles) {
     $dpadPath = Join-Path $dpadDir $dpadFile
     if (-not (Test-Path -LiteralPath $dpadPath)) { Write-Host "missing $dpadPath"; exit 1 }
@@ -502,6 +503,7 @@ try {
     . (Join-Path $dpadDir 'steps-11-search.ps1')
     . (Join-Path $dpadDir 'steps-12-13-errors-back.ps1')
     . (Join-Path $dpadDir 'steps-14-watch-panel.ps1')
+    . (Join-Path $dpadDir 'steps-14-watch-levels.ps1')
     . (Join-Path $dpadDir 'steps-14-watch-keys.ps1')
     . (Join-Path $dpadDir 'steps-15-episode-prompts.ps1')
     . (Join-Path $dpadDir 'steps-16-17-home-restart.ps1')

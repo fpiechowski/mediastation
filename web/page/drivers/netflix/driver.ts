@@ -10,13 +10,14 @@
 // On `watch` ↓ shows Netflix's control bar with untrusted pointer events and puts the ring on play/pause; ←/→ walk the row of buttons with a ring,
 // OK clicks the ringed button and Back hides the bar (EXPERIENCE W1, W5, W10, W11). OK on the button of the audio and subtitle, episodes or speed
 // panel opens Netflix's panel (a click, or the pointer arriving for the episodes and the speed), an inset ring walks its items, OK picks one, and
-// Back closes the panel and brings the ring back to its button; a panel Netflix closes gives the ring back to its button too (W3–W5, W7). ↑ outside
-// the bar and the panel does nothing, so the trusted keys stay `Space` and the side arrows (W2). The order is overlay > panel > bar > prompt > player (W6).
+// Back closes the panel and brings the ring back to its button; a panel Netflix closes gives the ring back to its button too (W3–W5, W7). ↑ on the row
+// puts the ring on the timeline, ←/→ and OK there are the player keys, and ↓ brings the ring back to its button (W1, W11); OK on the volume opens its
+// slider, whose ↑/↓ press it one step (W3, 13.8). ↑ outside the bar and the panel does nothing, so the trusted keys stay `Space` and the side arrows
+// (W2). The order is overlay > panel > bar > prompt > player (W6).
 // Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Po zamknięciu OSK driver zdejmuje fokus z pola i stawia ring na wynikach (`onOskClosed`), a fakt `textFocus`, styl pola i zawieszenie ringu należą do PageRuntime. Samo wpisywanie należy do epic-osk.
 // Ekran błędu na `/watch/<id>` przeładowuje ten adres przez `reloadPaused`: ponowne wejście odzyskuje odcinek (pomiar S8), a nowy dokument stoi do OK. Ring na głównej akcji zostaje, bo reload może odmówić.
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
 // Przed zamknięciem driver mówi tylko, dokąd przejść (`closePath`): zejście z `/watch` trzyma ekran planu krócej (S2, S4), a znacznik i `closeReady` należą do PageRuntime.
-import type { PageAction } from '../../../contracts/generated/page-action';
 import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { PlaybackInfo, ServiceDriver } from '../../runtime/driver';
 import type { FocusEngine, FocusRow } from '../../runtime/focus';
@@ -64,7 +65,25 @@ const BROWSE_PATH = /^\/(browse|latest|games)(\/|$)/i;
 
 const LIMIT = /too many (people|devices|screens)|more (devices|screens)|in use on (too many|another)|zbyt wiel\p{L}* (os|urządz|ekran)|zbyt dużo (os|urządz|ekran)|limit (ekran|urządze)/iu;
 // Klawisze przepuszczone do odtwarzacza. `Space`, a nie `video.pause()`: ten sam kanał co strzałki.
-const WATCH_KEYS: Partial<Record<PageAction['key'], string>> = { ok: 'Space', left: 'ArrowLeft', right: 'ArrowRight' };
+const WATCH_KEYS = { ok: 'Space', left: 'ArrowLeft', right: 'ArrowRight' } as const;
+
+/**
+ * The player keys on `watch`: OK plays a stopped video with no key and pauses a playing one, ←/→ seek. The one way these keys go, for watching and
+ * for the timeline of the control bar (AD-6 "Oś czasu": "jak przy oglądaniu"), so the two cannot differ.
+ */
+function playerAction(key: 'ok' | 'left' | 'right', document: Document, trustedKey: (key: string) => void): ActionTarget {
+  const video = document.querySelector('video');
+  if (key === 'ok' && video !== null && video.paused && !video.ended) {
+    // Odrzucone `play()`, np. autoplay bez gestu, nie wychodzi na stronę, a OK idzie klawiszem, bo kolejne OK trafiłoby w tę samą gałąź.
+    // `AbortError` to `play()` przerwane przez `pause()`: drugie OK albo wyjście z aplikacji już zdecydowało, a klawisz cofnąłby tę decyzję.
+    Promise.resolve(video.play()).catch((error: unknown) => {
+      if ((error as { name?: unknown } | null)?.name !== 'AbortError') trustedKey('Space');
+    });
+    return 'player';
+  }
+  trustedKey(WATCH_KEYS[key]);
+  return 'player';
+}
 
 const SCREENS = {
   profiles: { name: 'profiles', root: true },
@@ -576,7 +595,7 @@ export const netflixDriver: ServiceDriver = {
       }
       // The bar before the prompt (W6): with the ring in its row (or waiting for its buttons after ↓) the keys are the bar's, and a prompt
       // that shows meanwhile does not take the ring. ↓ without a ring shows the bar, also over a prompt (W1).
-      if (barHasRing(document, focus) || barPending()) return barAction(key, repeat, document, focus);
+      if (barHasRing(document, focus) || barPending()) return barAction(key, repeat, document, focus, (playerKey) => playerAction(playerKey, document, trustedKey));
       if (key === 'down') return showBar(document, focus);
       // OK outside the bar: an opening clicked before is given up, as for the keys that move on.
       if (key === 'ok') giveUpOpening(document);
@@ -585,19 +604,8 @@ export const netflixDriver: ServiceDriver = {
         prompt.click();
         return 'prompt';
       }
-      const video = document.querySelector('video');
-      if (key === 'ok' && video !== null && video.paused && !video.ended) {
-        // Odrzucone `play()`, np. autoplay bez gestu, nie wychodzi na stronę, a OK idzie klawiszem, bo kolejne OK trafiłoby w tę samą gałąź.
-        // `AbortError` to `play()` przerwane przez `pause()`: drugie OK albo wyjście z aplikacji już zdecydowało, a klawisz cofnąłby tę decyzję.
-        Promise.resolve(video.play()).catch((error: unknown) => {
-          if ((error as { name?: unknown } | null)?.name !== 'AbortError') trustedKey('Space');
-        });
-        return 'player';
-      }
-      const trusted = WATCH_KEYS[key];
-      if (trusted === undefined) return ringResult(focus, before);
-      trustedKey(trusted);
-      return 'player';
+      if (key !== 'ok' && key !== 'left' && key !== 'right') return ringResult(focus, before);
+      return playerAction(key, document, trustedKey);
     }
 
     const modal = document.querySelector(MODAL);

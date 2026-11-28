@@ -833,17 +833,4 @@ describe('the bar around the panels (W1, W10, W6)', () => {
     expect(clicks).toEqual([element(AUDIO)]);
     expect(seenOn('control-audio-subtitle')).toEqual([]);
   });
-
-  it('every event of the driver is untrusted, no key but the three of AD-1 goes out, and OK on the volume button does nothing', async () => {
-    await startWatching(KINDS.speed, KINDS.episodes);
-    press('down');
-    walkTo('control-volume-high');
-    seen = [];
-
-    expect(press('ok')).toBe('none');
-
-    expect(clicks).toEqual([]);
-    expect(seen).toEqual([]);
-    expect(trusted()).toEqual([]);
-  });
 });

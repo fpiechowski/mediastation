@@ -2071,6 +2071,7 @@ Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: nie idzie do epic-
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): cała epika: bilety 13.1–13.9 (pomiar, UX, architektura, pasek kontrolek z ringiem i panele).
 Update 2026-11-28 (auto), Dev 13.6: pasek kontrolek z ringiem jest w driverze (moduł `watch-bar-controller.ts`): ↓ pokazuje pasek z ringiem na play/pauzie (niezaufane ruchy wskaźnika), ←/→ chodzą po rzędzie z W10 bez zawijania, OK klika (play/pauza, następny odcinek; na dźwięku i napisach otwiera panel z 12.9), Back chowa pasek, drugi Back robi `history.back`, pasek bez klawisza chowa się po 5 s, a ring schodzi najpóźniej 6 s po klawiszu; kontrakt Core ma wymagane pole `repeat` w `action`. Zostaje dla wpisów 13.7–13.9: oś czasu i ↑ z rzędu na oś, panele głośności, odcinków i prędkości (OK na nich daje dziś `none`), pamięć ostatniej kontrolki oraz `onPause` zdejmujący pasek i ring (W8).
 Update 2026-11-28 (auto), Dev 13.7 [ticket 13.7], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): panele odcinków i prędkości otwiera OK na przycisku paska (najechanie, bez `click()`), a Back oddaje ring przyciskowi; pasek trzyma się przy otwartym panelu (W11). Panel głośności, oś czasu i pamięć ostatniej kontrolki zostają we wpisach 13.8 i 13.9. Żywy krok 14c: `panelHeld` true dla prędkości i odcinków (dowody `netflix-dpad-evidence-20261128-124429`).
+Update 2026-11-28 (auto), Dev 13.8 [ticket 13.8], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): pasek ma drugi poziom i panel głośności. ↑ z rzędu przenosi ring na oś czasu, ↓ wraca na kontrolkę, z której ring poszedł, ←/→ na osi to zaufane `ArrowLeft` i `ArrowRight`, OK na głośności otwiera panel najechaniem (bez `click()`, bez zmiany wyciszenia), a ↑/↓ na suwaku zmieniają głośność o 10 % w granicach 0–100 %. Zostaje pamięć ostatniej kontrolki przy tytule (wpis 13.9).
 
 
 ### DW-199: Gałąź worktree budowy 12.8 `ticket/12.8-wyniki-wyszukiwania-netflixa-nie-daja-screen-search` ma 51 znaków slugu, ponad limit 50 z AGENTS.md.
@@ -3867,7 +3868,8 @@ source_spec: epic-netflix-player, ticket 13.1 (plan, `## Wynik pomiaru`, „Suwa
 severity: low (wynik spike'a opisuje teraz dokładnie, co zmierzono)
 reason: Wartość suwaka głośności i osi czasu ustawia naciśnięcie w punkcie; wariant „ruch i `up` na `body`” nie przesuwa wskaźnika. Jeśli wpisy 6–8 będą przeciągać (a nie klikać w punkt), sonda musi wysłać `down` w punkcie startu, kilka ruchów z `held` w stronę celu i `up` w celu. Wymaga przebiegu na żywo.
 owner: epic-netflix-player
-status: open
+Update 2026-11-28 (auto), Dev 13.8 [ticket 13.8], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): AD-6 nie przeciąga. Krok suwaka głośności to jedno naciśnięcie w punkcie (najechanie, `down` z `buttons: 1`, `up`, `click`, bez ruchu między `down` a `up`), a oś czasu nie dostaje żadnego zdarzenia wskaźnika (zaufane `ArrowLeft` i `ArrowRight`). Driver nie potrzebuje przeciągania, więc test przeciągania w sondzie nie ma konsumenta; wpis zamknięty.
+status: done 2026-11-28
 
 ### DW-367: Fixture `watch-episodes.html` zachowuje liczbę sezonów (11), liczbę odcinków i numer grającego odcinka, czyli ślad oglądanego serialu.
 origin: Review 13.1 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)

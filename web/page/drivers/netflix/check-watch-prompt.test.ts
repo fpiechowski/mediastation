@@ -12,6 +12,7 @@ import nextFixture from './fixtures/watch-next-episode.html?raw';
 import barFixture from './fixtures/watch-bar.html?raw';
 import episodesFixture from './fixtures/watch-episodes.html?raw';
 import speedFixture from './fixtures/watch-speed.html?raw';
+import volumeFixture from './fixtures/watch-volume.html?raw';
 import skipFixture from './fixtures/watch-skip-intro.html?raw';
 import stillWatchingFixture from './fixtures/watch-still-watching.html?raw';
 import watchFixture from './fixtures/watch.html?raw';
@@ -35,6 +36,8 @@ interface GuardState {
   stopped: number;
   panelStopped: number;
   nextStopped: number;
+  volumeStopped: number;
+  timelineStopped: number;
 }
 
 // Pośredni `eval`: wyrażenie biegnie w zasięgu globalnym jak `Runtime.evaluate`, z oknem jsdom i fałszywymi timerami.
@@ -135,7 +138,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     vi.advanceTimersByTime(200);
 
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
   });
 
   it('`watch.html` bez przycisku: OK to `Space`, `seenAt` null, `stopped` 0', () => {
@@ -149,7 +152,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     vi.advanceTimersByTime(200);
 
     expect(api.trusted).toEqual(['Space']);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
   });
 
   it('ponowne wywołanie zastępuje poprzedniego strażnika: świeży stan i jeden słuchacz', () => {
@@ -160,7 +163,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     document.querySelector(SKIP)!.remove();
     evaluate(guardExpression);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
 
     const other = document.createElement('button');
     other.setAttribute('data-uia', 'player-skip-recap');
@@ -185,12 +188,12 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     netflixDriver.onAction('ok', api, false);
     vi.advanceTimersByTime(200);
     expect(api.trusted).toEqual(['Space']);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
 
     // A click outside the product rule: the account does not skip, but there is no "not applicable", so the step counts the missing `Space` as a problem.
     button.click();
     expect(handler).not.toHaveBeenCalled();
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 1, panelStopped: 0, nextStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 1, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
   });
 
   it('„Czy nadal oglądasz?” (nakładka, R18): OK drivera klika przycisk nakładki, strażnik go nie widzi i nie zatrzymuje', () => {
@@ -208,7 +211,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     expect(api.focus.current()).toBe(button);
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
   });
 
   it('następny odcinek: strażnik zapisuje `next-episode-seamless-button*` i zatrzymuje jego klik, a klik napisów przechodzi', () => {
@@ -251,7 +254,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     expect(api.focus.current()).toBe(item);
     expect(handler).not.toHaveBeenCalled();
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 1, nextStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 1, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
     netflixDriver.onPause!(api);
   });
   it('ticket 13.6: OK of the driver on `control-next` of the bar is stopped and counted, so a live run starts no other episode', () => {
@@ -270,7 +273,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     expect(netflixDriver.onAction('ok', api, false)).toBe('player');
 
     expect(handler).not.toHaveBeenCalled();
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 1 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 1, volumeStopped: 0, timelineStopped: 0 });
     netflixDriver.onPause!(api);
   });
 
@@ -287,7 +290,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     document.removeEventListener('click', handler);
     expect(handler).not.toHaveBeenCalled();
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 1, nextStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 1, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
     netflixDriver.onPause!(api);
   });
 
@@ -320,5 +323,85 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     expect(guardState()).toMatchObject({ panelStopped: 3 });
     netflixDriver.onPause!(api);
+  });
+});
+
+describe('ticket 13.8: the guard and the volume and the timeline of the bar', () => {
+  // A fresh driver module per test: the state of the bar and the panel is module state, and the tests before this block leave it behind.
+  let driver: typeof netflixDriver;
+  beforeEach(async () => {
+    vi.resetModules();
+    driver = (await import('./driver')).netflixDriver;
+  });
+
+  const timelineEvents = ['pointerdown', 'mousedown', 'click'];
+
+  it('a click on the volume button (it toggles the mute) is stopped before the page and counted in `volumeStopped`', () => {
+    load(volumeFixture, '/watch/1');
+    const handler = vi.fn();
+    document.addEventListener('click', handler);
+    evaluate(guardExpression);
+
+    document.querySelector<HTMLElement>('[data-uia^="control-volume-"]')!.click();
+
+    document.removeEventListener('click', handler);
+    expect(handler).not.toHaveBeenCalled();
+    expect(guardState()).toMatchObject({ volumeStopped: 1, timelineStopped: 0, panelStopped: 0, nextStopped: 0 });
+  });
+
+  it('the pointer in the timeline (`pointerdown`, `mousedown`, `click`) is stopped and counted in `timelineStopped`', () => {
+    load(barFixture, '/watch/1');
+    const seen = vi.fn();
+    for (const type of timelineEvents) document.addEventListener(type, seen);
+    evaluate(guardExpression);
+    const knob = document.querySelector<HTMLElement>('[data-uia="timeline-knob"]')!;
+
+    knob.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }));
+    knob.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    knob.click();
+
+    for (const type of timelineEvents) document.removeEventListener(type, seen);
+    expect(seen).not.toHaveBeenCalled();
+    expect(guardState()).toMatchObject({ timelineStopped: 3, volumeStopped: 0, panelStopped: 0 });
+  });
+
+  it('the timeline keys of the driver are trusted keys and no pointer event, so the guard counts nothing', () => {
+    load(barFixture, '/watch/1');
+    const timeline = document.querySelector<HTMLElement>('[data-uia="timeline"]')!;
+    timeline.getBoundingClientRect = () => rect(100, 850, 1700, 20);
+    timeline.scrollIntoView = () => {};
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    expect(driver.onAction('down', api, false)).toBe('ring');
+    expect(driver.onAction('up', api, false)).toBe('ring');
+    expect(api.focus.current()).toBe(timeline);
+    expect(driver.onAction('right', api, false)).toBe('player');
+    expect(driver.onAction('left', api, false)).toBe('player');
+
+    expect(api.trusted).toEqual(['ArrowRight', 'ArrowLeft']);
+    expect(guardState()).toMatchObject({ timelineStopped: 0, volumeStopped: 0, panelStopped: 0, nextStopped: 0 });
+    driver.onPause!(api);
+  });
+
+  it("the step on the slider is the product's own press and the guard lets it through (the step puts the volume back itself)", () => {
+    load(volumeFixture, '/watch/1');
+    const slider = document.querySelector<HTMLElement>('[data-uia="scrubber"]')!;
+    slider.getBoundingClientRect = () => rect(1690, 587, 40, 176);
+    document.querySelector<HTMLElement>('[data-uia="scrubber-rail"]')!.getBoundingClientRect = () => rect(1700, 600, 20, 150);
+    const downs = vi.fn();
+    slider.addEventListener('pointerdown', downs);
+    const video = document.querySelector('video')!;
+    video.volume = 0.5;
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    expect(driver.onAction('down', api, false)).toBe('ring');
+    expect(api.focus.current()).toBe(slider);
+    expect(driver.onAction('up', api, false)).toBe('panel');
+
+    expect(downs).toHaveBeenCalledTimes(1);
+    expect(guardState()).toMatchObject({ volumeStopped: 0, timelineStopped: 0, panelStopped: 0, nextStopped: 0 });
+    driver.onPause!(api);
   });
 });
