@@ -211,3 +211,29 @@ Etap: dev (Dev 13.11), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini 
 **Decyzje (auto):** DW-230: zielony krok w werdykcie, bez gałęzi produktu; DW-255: Netflix (znany czerwony krok 8e w przebiegu 1); DW-230, DW-165, DW-255 zostają `open` z `Update`, DW-211 i DW-214 `done`. Dla etapu weryfikacji: dwa przebiegi na żywo z 9b w werdykcie; końcowe statusy DW-230, DW-165 i DW-255 pisze weryfikacja.
 
 **Ryzyka:** `sameFrame` i droga innego odcinka nie biegły na żywo (dowód w `-SelfTest`); `interactiveMs` i `memberMs` bywają puste, gdy wątek strony jest zajęty (odczyt `evaluate` czeka); koszt 40 s zamiast 20 s tylko w czerwonym kroku 8e.
+
+
+## Verification checks
+
+Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; sprawdzone poleceniem z AGENTS.md). HEAD: `1d5417fbfc9fde7f1770819914037c811a3b59d1`. Czas: 2026-11-28, 02:3x-03:10 UTC. Etap Verification 13.11 (sesja bez udziału w kodzie).
+
+| # | Scenariusz (`verify` / kryterium) | Polecenie lub czynność | Wynik | Dowód |
+|---|---|---|---|---|
+| 1 | `-SelfTest` w 5.1 i pwsh 7, bez `info: title id not applicable` (AC1) | `tools/check-netflix-pause.ps1 -SelfTest` w obu silnikach | pass | oba kod 0, `SELFTEST PASS: 267 cases`, brak linii `title id not applicable`; linie `ok   ` dla każdego prefiksu: close move 5, close cause 13, restore landing 9, restore run 3, paused position 5, other title run 4, resume video 4 |
+| 2 | `check-checks-module.ps1` i `check-run-entries.ps1` w 5.1 i 7 | cztery uruchomienia | pass | wszystkie kod 0 |
+| 3 | `tools/run-all-check-selftests.ps1` w 5.1 i 7 | dwa uruchomienia | pass | oba kod 0, `SELFTESTS PASS: 24 checks x 2 editions` (422 s, 0 failed runs) |
+| 4 | `dotnet test` (merge check) | `dotnet test` | pass | kod 0, 5426 testów: 5425 zaliczonych, 0 niezaliczonych, 1 pominięty |
+| 5 | CRLF zachowany | `git diff aefd181 --stat` | pass | `tools/check-netflix-pause.ps1`: 349 dodanych, 39 usuniętych linii (nie cały plik); `deferred-work.md`: kilka linii |
+| 6 | Sabotaże reguł (AC2) | nie powtarzane; czytane tylko przypadki | pass (czytanie) | dev zapisał sabotaż trzech reguł z FAIL w swoich prefiksach; przypadki `restore landing`, `paused position`, `close cause` asercją sprawdzają wynik reguły (`sameFrame`, `t` null poza odtwarzaczem, przyczyna z fazami), więc sabotaż by je zaczerwienił. Kodu skryptu nie zmieniałem (zakaz etapu) |
+| 7 | Żywy przebieg 1, kod 0 z 9b w werdykcie (`verify`, AC3-AC5) | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` (kod 0), `tools/check-netflix-pause.ps1` | pass | kod 0, `VERDICT PASS`, dowody `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\netflix-pause-evidence-20261128-025238`. 9b: `cause = ready`, `closeMs` 2055, `move` = navStartMs -1, firstByteMs 1987, interactiveMs null, memberMs null, failedMs 6193, seenMs 2006, helloMs 2022, readyMs 2023, resolvedMs 2024; rekord `close-watch` ma te same pola, bez tytułu i ścieżki. `restore (way back)`: `tries` `[{target 249.17, before 254.16, at 249.17, how moved, waitMs 251}]`; `restore (browse title)`: `how moved`, `waitMs` 20. Krok 8e zielony: `page-error-hidden-video` `videoMs` 3 (`reload` 5, `loading` 3, `return-in-wait` 5, `page-error` 4) |
+| 8 | Żywy przebieg 2, kod 0 z 9b w werdykcie | to samo polecenie | pass | kod 0, `VERDICT PASS`, dowody `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\netflix-pause-evidence-20261128-025818`. 9b: `cause = ready`, `closeMs` 1979, `move` = navStartMs 0, firstByteMs 1928, interactiveMs null, memberMs null, failedMs 6103, seenMs 1947, helloMs 1954, readyMs 1955, resolvedMs 1957. `restore (way back)` 245.2 s do 245.2 s, `moved` po 16 ms; `restore (browse title)` `moved` po 18 ms. `page-error-hidden-video` `videoMs` 4 |
+| 9 | Przyczyna DW-230 (`verify`: produkt albo Netflix, z dowodem) | czytanie rekordów `move` trzech zielonych przebiegów (dev 2, weryfikacja 1 i 2) | pass | `cause page` nie wystąpiło; `web/page` bez zmian (`git diff` nie dotyka `web/`), więc `npm test` i `--smoke netflix` nie dotyczą (gałąź produktu nie biegła). Pierwszy bajt 1928-2086 ms zjada margines z 3000 ms (AD-7: 1662-2315 ms) |
+| 10 | Wpisy rejestru (`verify`): DW-211 i DW-214 `done`; DW-230 `done` albo `Update`; DW-165 i DW-255 `Update` | czytanie `deferred-work.md` i zapis końcowych statusów | pass | DW-211, DW-214 `status: done 2026-11-28` z dev; DW-230 ustawiony na `done 2026-11-28` z `resolution` (9b zielony w dev i w obu przebiegach weryfikacji, reguła z Design Notes); DW-165 i DW-255 dostały `Update` z rekordami obu przebiegów, zostają `open` |
+| 11 | `sameFrame` i droga innego odcinka na żywo | żaden przebieg nie miał powtórnego seeka ani innego odcinka | not-applicable | brak powtórnego seeka (jeden seek w każdym powrocie) i ten sam tytuł w 9c2; dowód tych dróg to `-SelfTest` (wiersz 1), jak zapisał Dev. To nie zmienia werdyktu |
+
+Uwagi (nie zmieniają werdyktu):
+- `interactiveMs` i `memberMs` są `null` w obu przebiegach weryfikacji i w przebiegu dev 2, a linia `path: an evaluate failed during the move` pojawia się w każdym: odczyt fazowy `/browse` kończy się po pierwszym odczycie dokumentu, zanim `nav-home` jest widoczny. Rozróżnienie `render`/`page` nie ma jeszcze danych z żywego przebiegu; reguła ma je w `-SelfTest`. Przy czerwonym 9b linia przyczyny dałaby `unknown` albo `render` z niepełnymi fazami (domysł: odczyt wątku strony jest zajęty do zakończenia nawigacji).
+- `navStartMs` = -1 w przebiegu 1: ujemna faza (plan zakładał, że ścieżka jest nieosiągalna); nie wpływa na `cause`, `ready` bierze `readyMs`.
+- Plik `.gitattributes`/CRLF nie wymagał poprawki.
+
+Verification verdict: pass
