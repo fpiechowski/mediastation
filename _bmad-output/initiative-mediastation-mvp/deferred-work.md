@@ -3686,6 +3686,7 @@ severity: low (test środowiska: raz na kilka pełnych przebiegów, porażka w 4
 reason: Test porzuca mutex `Local\MediaStation.SingleInstance` (albo jego testowy odpowiednik) w jednym wątku i oczekuje, że drugi właściciel weźmie go z ostrzeżeniem. W pełnym przebiegu obu projektów naraz porażka pojawia się sporadycznie; prawdopodobna przyczyna to współdzielona nazwa mutexu z innym testem lub procesem w tej samej sesji albo zależność od kolejności wątków. Przyczyny nie ustalono. Poprawka (tylko test): unikalna nazwa mutexu na test i jawne czekanie na koniec wątku porzucającego przed asercją.
 owner: epic-deploy-resilience
 status: open
+Update 2026-11-28 (auto), Build lead epic-netflix-player, kontrole scalenia 13.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): jedna porażka w biegu 3 z 3 pełnych `dotnet test` (`SingleInstanceTests.cs:77`, `Assert.True` = False); biegi 1 i 2 zielone; gałąź 13.1 nie zmienia `src/` ani `tests/`.
 
 ### DW-349: `check-moonlight-host.ps1` i `check-moonlight-return.ps1` piszą `config\apps.json` i `settings.json` użytkownika.
 origin: Dev 11.20 (plan, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
