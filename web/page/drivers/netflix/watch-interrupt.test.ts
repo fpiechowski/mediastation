@@ -132,7 +132,13 @@ async function startOn(html: string, path: string): Promise<void> {
   await startRuntime();
 }
 
-const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `a-${next++}`, payload: { key } }));
+/** Sends a key and returns the `actionResult` target the driver answered with. */
+const press = (key: string) => {
+  const id = `a-${next++}`;
+  runtime.deliver(JSON.stringify({ v: 1, type: 'action', id, payload: { key } }));
+  const reply = sent.find((message) => message.type === 'actionResult' && message.id === id);
+  return (reply?.payload as { target?: string } | undefined)?.target;
+};
 const trusted = () => sent.filter((message) => message.type === 'trustedKey').map((message) => message.payload);
 const SPACE = { key: 'Space' };
 const WATCH_SCREEN = { v: 1, type: 'screen', id: null, payload: { name: 'watch', root: false } };
@@ -151,6 +157,32 @@ function plainButton(): HTMLButtonElement {
   button.getBoundingClientRect = () => rect(600, 500, 150, 40);
   button.scrollIntoView = vi.fn();
   return button;
+}
+
+const SKIP_UIA = 'player-skip-intro';
+const PROMPT_UIAS = [
+  ['skip-intro button', SKIP_UIA],
+  ['next-episode button', 'next-episode-seamless-button-draining'],
+] as const;
+
+/** A skip or next-episode button (`PROMPTS`) on the screen, outside the row of overlay buttons. */
+function promptButton(uia: string): HTMLButtonElement {
+  const button = plainButton();
+  button.setAttribute('data-uia', uia);
+  button.getBoundingClientRect = () => rect(1500, 700, 150, 40);
+  return button;
+}
+
+/** An overlay shaped like "Czy nadal oglądasz?": a main action with `continue` and a second action beside it. */
+function overlayDialog(): HTMLElement {
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  dialog.innerHTML = '<button data-uia="interrupt-autoplay-continue" type="button">Akcja 1</button><button type="button">Akcja 2</button>';
+  [...dialog.querySelectorAll<HTMLElement>('button')].forEach((button, index) => {
+    button.getBoundingClientRect = () => rect(700 + index * 300, 500, 200, 60);
+    button.scrollIntoView = vi.fn();
+  });
+  return dialog;
 }
 
 /** Wychodzi z `watch` na `browse`: adres, bez `WATCH_VIEW` w DOM, z linkiem strony członka. */
@@ -315,7 +347,7 @@ describe('OK na nakładce', () => {
     const play = vi.spyOn(video, 'play').mockResolvedValue();
     press('right');
 
-    expect(press('ok')).toBe('handled');
+    expect(press('ok')).toBe('overlay');
 
     expect(clicks).toEqual([other()]);
     expect(trusted()).toEqual([]);
@@ -506,10 +538,147 @@ describe('wyjście przed pierwszym `screen` `watch`', () => {
   });
 });
 
-describe('pierwszeństwo', () => {
-  it('przycisk czołówki i nakładka razem: 7.14, ring na przycisku, bok to klawisze odtwarzacza, OK klika przycisk', async () => {
+describe('pierwszeństwo (W6, DW-219)', () => {
+  // An overlay from the SCREENS fixtures plus a skip or next-episode button: the W6 chain gives the ring and OK to the overlay.
+  const BOTH = SCREENS.flatMap(([screen, html, main, other]) =>
+    PROMPT_UIAS.map(([prompt, uia]) => [`${screen} with ${prompt}`, html, uia, main, other] as const),
+  );
+
+  async function startBoth(html: string, uia: string): Promise<HTMLElement> {
+    load(html, '/watch/1');
+    const prompt = promptButton(uia);
+    element('[data-uia="player"]').append(prompt);
+    await startRuntime();
+    return prompt;
+  }
+
+  it.each(BOTH)('%s, tick: ring on the overlay main action, none on the prompt, 0 clicks, 0 `trustedKey`', async (_name, html, uia, main) => {
+    const prompt = await startBoth(html, uia);
+
+    await tick();
+
+    expect(ringed()).toEqual([main()]);
+    expect(ringed()).not.toContain(prompt);
+    expect(clicks).toEqual([]);
+    expect(trusted()).toEqual([]);
+  });
+
+  it.each(BOTH)('%s, OK: 1 click on the main action, 0 on the prompt, 0 `trustedKey`, result `overlay`', async (_name, html, uia, main) => {
+    const prompt = await startBoth(html, uia);
+    await tick();
+
+    expect(press('ok')).toBe('overlay');
+
+    expect(clicks).toEqual([main()]);
+    expect(clicks).not.toContain(prompt);
+    expect(trusted()).toEqual([]);
+  });
+
+  it.each(BOTH)('%s, ←/→: the ring walks the overlay buttons, stops at the edge, 0 `trustedKey`', async (_name, html, uia, main, other) => {
+    await startBoth(html, uia);
+    await tick();
+
+    expect(press('right')).toBe('ring');
+    expect(ringed()).toEqual([other()]);
+    expect(press('right')).toBe('none');
+    expect(ringed()).toEqual([other()]);
+    expect(press('left')).toBe('ring');
+    expect(ringed()).toEqual([main()]);
+
+    expect(trusted()).toEqual([]);
+    expect(clicks).toEqual([]);
+  });
+
+  it.each(BOTH)('%s, key before the tick: ring on the main action, result `ring`, 0 clicks, 0 `trustedKey`', async (_name, html, uia, main) => {
+    await startBoth(html, uia);
+
+    expect(press('left')).toBe('ring');
+
+    expect(ringed()).toEqual([main()]);
+    expect(clicks).toEqual([]);
+    expect(trusted()).toEqual([]);
+  });
+
+  it.each(PROMPT_UIAS)('overlay beside `control-audio-subtitle`, %s: ↓ stays on the overlay, clicks no subtitles and opens no panel', async (_name, uia) => {
     load(skipFixture, '/watch/1');
-    element(VIEW).append(plainButton());
+    element('[data-uia="player"]').append(overlayDialog());
+    if (uia !== SKIP_UIA) element(SKIP).replaceWith(promptButton(uia));
+    await startRuntime();
+    await tick();
+    expect(ringed()).toEqual([element(CONTINUE)]);
+
+    expect(press('down')).toBe('none');
+    expect(press('right')).toBe('ring');
+
+    expect(ringed()).toEqual([byText('Akcja 2')]);
+    expect(press('down')).toBe('none');
+    expect(clicks).toEqual([]);
+    expect(trusted()).toEqual([]);
+    expect(document.querySelector('[data-uia="selector-audio-subtitle"]')).toBeNull();
+  });
+
+  it('overlay after a prompt: the ring moves from the prompt to the overlay main action', async () => {
+    load(skipFixture, '/watch/1');
+    await startRuntime();
+    await tick();
+    expect(ringed()).toEqual([element(SKIP)]);
+
+    element('[data-uia="player"]').append(overlayDialog());
+    await tick();
+
+    expect(ringed()).toEqual([element(CONTINUE)]);
+    expect(press('ok')).toBe('overlay');
+    expect(clicks).toEqual([element(CONTINUE)]);
+  });
+
+  it('overlay shows with the ring on the prompt, key before the tick: the first OK only rings the overlay, the second clicks it', async () => {
+    load(skipFixture, '/watch/1');
+    await startRuntime();
+    await tick();
+    expect(ringed()).toEqual([element(SKIP)]);
+
+    element('[data-uia="player"]').append(overlayDialog());
+
+    expect(press('ok')).toBe('ring');
+    expect(clicks).toEqual([]);
+    expect(ringed()).toEqual([element(CONTINUE)]);
+    expect(press('ok')).toBe('overlay');
+    expect(clicks).toEqual([element(CONTINUE)]);
+    expect(trusted()).toEqual([]);
+  });
+
+  it('overlay gone, prompt stays: the ring returns to the prompt and OK clicks it (R5)', async () => {
+    load(skipFixture, '/watch/1');
+    const dialog = overlayDialog();
+    element('[data-uia="player"]').append(dialog);
+    await startRuntime();
+    await tick();
+    expect(ringed()).toEqual([element(CONTINUE)]);
+
+    dialog.remove();
+    await tick();
+
+    expect(ringed()).toEqual([element(SKIP)]);
+    expect(press('ok')).toBe('prompt');
+    expect(clicks).toEqual([element(SKIP)]);
+    expect(trusted()).toEqual([]);
+  });
+
+  it('overlay gone, prompt stays: a key before the tick also rings the prompt and OK clicks it', async () => {
+    load(skipFixture, '/watch/1');
+    const dialog = overlayDialog();
+    element('[data-uia="player"]').append(dialog);
+    await startRuntime();
+    await tick();
+
+    dialog.remove();
+
+    expect(press('ok')).toBe('prompt');
+    expect(clicks).toEqual([element(SKIP)]);
+  });
+
+  it('skip prompt alone: R5, ring on the prompt, OK clicks it, the side arrows are player keys', async () => {
+    load(skipFixture, '/watch/1');
     await startRuntime();
 
     await tick();
@@ -524,13 +693,46 @@ describe('pierwszeństwo', () => {
     expect(trusted()).toEqual([{ key: 'ArrowLeft' }]);
   });
 
-  it('przycisk znika przy pokazanej nakładce: ring przechodzi na nakładkę', async () => {
+  // D1 (plan 13.5): the driver cannot tell a foreign button from an overlay, so a foreign button beside the skip prompt is an overlay.
+  it('false overlay (a foreign button without `data-uia` beside the prompt): the ring and OK belong to it, the prompt is not clicked', async () => {
+    load(skipFixture, '/watch/1');
+    const foreign = plainButton();
+    element(VIEW).append(foreign);
+    await startRuntime();
+
+    await tick();
+    expect(ringed()).toEqual([foreign]);
+
+    press('left');
+    expect(trusted()).toEqual([]);
+    expect(press('ok')).toBe('overlay');
+    expect(clicks).toEqual([foreign]);
+    expect(trusted()).toEqual([]);
+  });
+
+  it('false overlay gone: the ring returns to the skip prompt and OK clicks it', async () => {
+    load(skipFixture, '/watch/1');
+    const foreign = plainButton();
+    element(VIEW).append(foreign);
+    await startRuntime();
+    await tick();
+    expect(ringed()).toEqual([foreign]);
+
+    foreign.remove();
+    await tick();
+
+    expect(ringed()).toEqual([element(SKIP)]);
+    expect(press('ok')).toBe('prompt');
+    expect(clicks).toEqual([element(SKIP)]);
+  });
+
+  it('prompt gone while an overlay shows: the ring stays on the overlay', async () => {
     load(skipFixture, '/watch/1');
     const button = plainButton();
     element(VIEW).append(button);
     await startRuntime();
     await tick();
-    expect(ringed()).toEqual([element(SKIP)]);
+    expect(ringed()).toEqual([button]);
 
     element(SKIP).remove();
     await tick();
@@ -541,9 +743,9 @@ describe('pierwszeństwo', () => {
   it.each([
     ['`error`', errorFixture],
     ['`limit`', limitFixture],
-  ])('%s z przyciskami nakładki w `WATCH_VIEW`: ring i OK na głównej akcji błędu', async (_name, html) => {
+  ])('%s with overlay buttons and a skip prompt in `WATCH_VIEW`: ring and OK on the error main action', async (_name, html) => {
     load(html, '/watch/1');
-    element(VIEW).append(plainButton(), plainButton());
+    element(VIEW).append(plainButton(), plainButton(), promptButton(SKIP_UIA));
     await startRuntime();
     const main = element(ERROR_ACTION);
     expect(ringed()).toEqual([main]);

@@ -649,6 +649,33 @@ describe('W6: precedence', () => {
     expect(events.map((event) => event.type)).toEqual(LEAVE);
   });
 
+  it('panel open, prompt visible, then an overlay shows: the panel closes, the ring goes to the overlay main action and not to the prompt, and the panel does not come back (W6)', async () => {
+    await startInPanel();
+    const skip = document.createElement('button');
+    skip.setAttribute('data-uia', 'player-skip-intro');
+    skip.getBoundingClientRect = () => rect(1500, 700, 150, 40);
+    element(PLAYER).append(skip);
+    await tick(2);
+    expect(ringNames()).toEqual(['subtitle-item-selected-1']);
+    events.length = 0;
+    overlay();
+
+    await tick();
+
+    expect(ringed()).toEqual([element('[data-uia="interrupt-autoplay-continue"]')]);
+    expect(ringed()).not.toContain(skip);
+    expect(events.map((event) => event.type)).toEqual(LEAVE);
+    await vi.advanceTimersByTimeAsync(CLOSE_MS + TICK_MS * 2);
+    expect(panel()).toBeNull();
+    expect(ringed()).toEqual([element('[data-uia="interrupt-autoplay-continue"]')]);
+
+    clicks.length = 0;
+    expect(press('ok')).toBe('overlay');
+    expect(clicks).toEqual([element('[data-uia="interrupt-autoplay-continue"]')]);
+    expect(clicks).not.toContain(skip);
+    expect(trusted()).toEqual([]);
+  });
+
   it('a prompt that shows with the panel open does not take the ring: OK chooses the panel item, not the prompt', async () => {
     await startInPanel();
     const skip = document.createElement('button');

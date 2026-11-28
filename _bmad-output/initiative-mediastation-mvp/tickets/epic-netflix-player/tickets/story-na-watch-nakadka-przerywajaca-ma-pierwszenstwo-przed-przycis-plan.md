@@ -3,14 +3,14 @@ title: 'Na watch nakładka przerywająca ma pierwszeństwo przed przyciskiem pom
 type: 'bugfix'
 ticket: '5'
 created: '2026-11-28'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: 'e9998d21251dad1e930da531cfe8cf1de2dae348'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -97,9 +97,50 @@ Maszyna planu: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; sprawdzone po
 
 ## Implementation Notes
 
+Etap dev (Dev 13.5), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). `baseline_revision` zostaje `e9998d2` z planu (HEAD przy starcie etapu: `33933f7`, commit planu).
+
+1. `driver.ts` (`onAction`, gałąź `watch`): po `panelAction` jedno `before = focus.current()`, potem `syncOverlay`; przy nakładce gałąź bez zmian treści (`ring` / `overlay` / ruch), bez nakładki `syncPrompt` i OK klika przycisk; `ringResult(focus, before)` przy klawiszu bez kanału odtwarzacza (D2). `onTick`: `syncPanel`, potem `syncOverlay` tylko gdy `soleTargets === null`, a `syncPrompt` tylko bez pokazanej nakładki. Przy `limit`/`error` `syncPrompt` biegnie dalej jak przed zmianą (ring na przycisku w tiku, OK na głównej akcji błędu przez `soleTargets`, test z przyciskiem w `WATCH_VIEW`). Nagłówek pliku i komentarze opisują łańcuch W6. `watch-dom.ts`, `watch-panel-controller.ts`, kontrakty, `src/` bez zmian.
+2. Testy: `watch-interrupt.test.ts` (`describe('pierwszeństwo (W6, DW-219)')`: 2 nakładki × 2 przyciski × tik, OK, ←/→, klawisz przed tikiem; ↓ z `control-audio-subtitle`; nakładka po przycisku; nakładka znika (tik i klawisz przed tikiem); sam przycisk R5; fałszywa nakładka D1 i jej zniknięcie; przycisk znika przy nakładce; `limit`/`error` z przyciskiem pominięcia). `press` w tym pliku zwraca teraz cel `actionResult`. `watch-panel.test.ts` (`W6: precedence`): panel, przycisk i nakładka.
+3. Wynik fałszywej nakładki (D1): obcy przycisk bez `data-uia` obok przycisku pominięcia dostaje ring i OK (wynik `overlay`), ←/→ stoją (`none`), przycisk bez kliku; po zniknięciu obcego ring wraca na przycisk, OK klika przycisk (`prompt`).
+4. AC 2 (cofnięcie do kolejności 7.14): `driver.ts` z `HEAD` daje 24 testy FAIL (wszystkie nowe przypadki „oba naraz”, tik, nakładka po przycisku, fałszywa nakładka, przypadek panelu); po przywróceniu zmiany PASS.
+5. Dokumenty: AD-6 (zdanie „Stan kodu”, odwołanie „po wpisie 13.5”, reguła przycisków „bez nakładki”), EXPERIENCE (W6 i komórka tabeli), `deferred-work.md` (DW-219 `done 2026-11-28` z `resolution`, DW-134 `Update` i nowy właściciel). CRLF zachowane (`git diff --stat` tylko zmienione linie).
+6. Żywe bramki (etap dev, raz, decyzja briefu), po `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` z gałęzi, na UM760:
+   - `tools/check-netflix-dpad.ps1`: kod 0, VERDICT PASS, krok 14 bez czerwonego (DW-156 się nie powtórzył); dowody `%LOCALAPPDATA%\MediaStation\logs
+etflix-dpad-evidence-20261128-045411`.
+   - `tools/check-netflix-pause.ps1`: kod 0, VERDICT PASS (krok 8e bez `none in 40 s`, DW-255 się nie powtórzył); dowody `...
+etflix-pause-evidence-20261128-045928`.
+   - `tools/check-smoke.ps1` (`--smoke netflix` na kopii profilu, 2 przebiegi): kod 0, VERDICT PASS; dowody `...\smoke-evidence-20261128-050455`.
+   Prawdziwa nakładka z przyciskiem pominięcia: nie dotyczy (nie da się jej wywołać na koncie); obserwacja idzie do zbiorczego odbioru MVP na UM760 (DW-134).
+7. Weryfikacja w `web/`: `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` (54 pliki, 2154 testy) kod 0. `dotnet test` nie dotyczy (kontrakty i `src/` bez zmian).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-28 — Review pass
+- verdicts: 21 findings — high 0, medium 0, low 13, false 8, maybe-false 0
+- findings:
+  - `[false]` `[reject]` Blind 1: kolejność panel/nakładka w `onAction` (panel przed nakładką) kłóci się z „nakładka, panel” w AD-6 — `panelAction` przy pokazanej nakładce zamyka panel i zwraca `null`, więc skutek to nakładka pierwsza (Code Map planu; test `watch-panel.test.ts` „an overlay before the tick”).
+  - `[false]` `[reject]` Blind 2: brak testu klawisza przed tikiem z panelem i nową nakładką — istnieje (`watch-panel.test.ts`, „an overlay before the tick: the key closes the panel and goes to the overlay”); przycisk nie zmienia ścieżki, bo `panelAction` idzie pierwsza.
+  - `[false]` `[reject]` Blind 3: ↓ przed tikiem przy nakładce otworzy panel — `panelAction` czyta nakładkę na żywo (`overlayButtons`), nie z tiku, i przy nakładce nie otwiera panelu.
+  - `[low]` `[reject]` Blind 4: fałszywa nakładka zabiera OK przyciskowi pominięcia, bez DW ani zawężenia heurystyki — to decyzja D1 (auto) planu, ryzyko nazwane w DW-219 (niskie); `watch-credits-seamless-button` jest w `CHROME`, więc nie jest nakładką. Zawężenie heurystyki wymaga pomiaru, którego nie ma.
+  - `[low]` `[reject]` Blind 5: „Zmierzone na żywo” w regule przycisków AD-6 może mylić — zdanie opisuje pomiar 2026-11-01 (przycisk następnego odcinka), nie nowe pierwszeństwo; kosmetyka.
+  - `[low]` `[patch]` Blind 6: reguła przycisków w AD-6 mówi „ring staje na przycisku bez klawisza” bez wyjątku na nakładkę — poprawione: „Bez nakładki ring staje na przycisku … (przy nakładce ring i OK należą do niej, W6)”.
+  - `[low]` `[patch]` Blind 7: pomocnik `press` czyta `sent.at(-1)` — poprawione razem z Edge 4: odpowiedź `actionResult` szukana po `id` akcji.
+  - `[low]` `[patch]` Blind 8: nowe komentarze nagłówka `driver.ts` i nazwy testów oraz JSDoc w `watch-interrupt.test.ts` po polsku, a kod i komentarze mają być po angielsku — poprawione: nagłówek (3 zmienione linie na 4), nazwy `it`, komentarze i JSDoc pomocników po angielsku; nazwy ekranów z UI Netflixa zostają.
+  - `[low]` `[reject]` Blind 9: „pada 24 testy” w resolution DW-219 to kruchy dowód — liczba to zapis z przebiegu 2026-11-28 z datą i miejscem w Implementation Notes planu; wpis rejestru nie ma być stale sprawdzany.
+  - `[false]` `[reject]` Blind 10: Dev zmienił AD-6, a wpis z 2026-11-27 przypisywał to Winstonowi — zadanie planu 13.5 każe zmienić zdanie AD-6 razem z kodem (DW-219), a bilet 13.3 poprawił już inne zdania; to własność ticketu, nie wyjątek.
+  - `[false]` `[reject]` Blind 11: nieaktualne zdania w DW-134 — `Update` to dziennik z datami; nowy `Update` 2026-11-28 mówi, że kod ma już kolejność W6.
+  - `[low]` `[reject]` Edge 1: nakładka znika między tikami, przycisk został, OK klika przycisk w tym samym klawiszu — zamierzone: macierz planu („Nakładka znika … OK klika przycisk (R5)”) i zasada 7.14 „stan czytany przy klawiszu”; test w pliku to zapisuje. Przypadek wymaga, by nakładka zniknęła sama w okienku 250 ms.
+  - `[low]` `[reject]` Edge 2: obcy przycisk w `WATCH_VIEW` bierze ring i OK przyciskowi — D1 planu, jak Blind 4.
+  - `[false]` `[reject]` Edge 3: `promptRing` zostaje na starym przycisku podczas nakładki — przeanalizowano: `syncPrompt` zdejmuje ring tylko gdy `focus.current() === promptRing`, a przy nakładce ring stoi na nakładce; po jej zniknięciu `syncOverlay` zdejmuje ring, a `syncPrompt` ustawia `promptRing` od nowa. Brak skutku.
+  - `[low]` `[patch]` Edge 4: `press` w teście czyta ostatnią wiadomość, nie odpowiedź na swoją akcję — poprawione: wyszukanie `actionResult` po `id` (wspólna naprawa z Blind 7).
+  - `[low]` `[patch]` Gap: brak testu „ring na przycisku, nakładka się pokazuje, klawisz przed tikiem” (`before` jest przyciskiem, pierwsze OK tylko stawia ring) — poprawione: test „overlay shows with the ring on the prompt, key before the tick …” w `watch-interrupt.test.ts`.
+  - `[low]` `[reject]` Gap, inne 1: komentarz przy gałęzi nakładki opisuje tylko `before === null` — komentarz mówi „klawisz spoza nich tylko stawia ring”, co obejmuje też ring na przycisku; kosmetyka.
+  - `[false]` `[reject]` Gap, inne 2: `promptRing` nieaktualne przy nakładce, brak testu „oba znikają” — jak Edge 3, bez skutku (`focus.current()` jest wtedy `null`).
+  - `[low]` `[reject]` Intent 1: nakładka w testach jest syntetyczna, a prawdziwych struktur nikt nie zmierzył — znane (7.28, D1), plan zapisuje „nie dotyczy” i obserwację w zbiorczym odbiorze MVP na UM760 (DW-134).
+  - `[false]` `[reject]` Intent 2: test ↓ asertuje `none`, a nie chodzenie po przyciskach — macierz wymaga „ruch po nakładce, 0 klików, panel się nie otwiera”; nakładka z jednym rzędem nie ma gdzie iść w dół, a ruch po przyciskach pokrywa test ←/→.
+  - `[low]` `[reject]` Intent 3: zmiana zwracanej wartości `press` i jednej asercji (`'handled'` → `'overlay'`) w istniejącym teście — celowa, `'handled'` było wartością koperty, a nie celu; test sprawdza teraz właściwą powierzchnię (`actionResult`).
 
 ## Design Notes
 
@@ -133,6 +174,16 @@ if (key === 'ok' && prompt !== null) { prompt.click(); return 'prompt'; }
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
+Etap: dev (Dev 13.5), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Przegląd `thorough`, 4 soczewki (blind-hunter, edge-case-hunter, verification-gap, intent-alignment), `review_loop_iteration` 0.
+Zmiana: w gałęzi `watch` drivera Netflixa `onAction` i `onTick` sprawdzają nakładkę przed przyciskiem pominięcia (łańcuch W6: `limit`/`error`, panel, nakładka, przycisk, klawisze odtwarzacza); bez nakładki R5 jak dotąd; fałszywa nakładka (D1) bierze ring i OK. Dokumenty i rejestr: AD-6, EXPERIENCE W6, DW-219 `done 2026-11-28`, DW-134 `Update` i nowy właściciel.
+Pliki: `web/page/drivers/netflix/driver.ts` (kolejność, nagłówek), `watch-interrupt.test.ts` (macierz W6, `press` zwraca cel `actionResult`), `watch-panel.test.ts` (panel, przycisk i nakładka), `architecture-mediastation.md` (zdanie „Stan kodu”, reguła przycisków), `EXPERIENCE.md` (W6, tabela), `deferred-work.md` (DW-219, DW-134), ten plan.
+Przegląd: 21 findings: high 0, medium 0, low 13, false 8. Poprawki (patch): 5 findings w 4 wpisach, wszystkie low (język komentarzy i nazw testów, `press` po `id`, test klawisza przed tikiem z ringiem na przycisku, zdanie w regule przycisków AD-6). Odroczone: 0. Odrzucone z powodem w Review Triage Log: 16 (zamierzona D1 i R5 przy zniknięciu nakładki, komentarze, wpisy dziennika DW).
+Follow-up review recommended: `false` (poprawki tylko low, żadna high ani dwie medium).
+Weryfikacja (UM760): `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` w `web/` kod 0 (54 pliki, 2155 testów po poprawkach); cofnięcie `driver.ts` do `HEAD` daje 24 FAIL, po przywróceniu PASS; żywe bramki (przed poprawkami przeglądu, które nie zmieniły kodu produktu poza komentarzami): `check-netflix-dpad.ps1` kod 0, `check-netflix-pause.ps1` kod 0, `check-smoke.ps1` kod 0, bez czerwonych kroków D3 (szczegóły i katalogi dowodów w Implementation Notes 6). `dotnet test` nie dotyczy.
+Ryzyka resztkowe: prawdziwa nakładka razem z przyciskiem pominięcia nie była widziana na koncie (nie da się jej wywołać); obserwacja w zbiorczym odbiorze MVP na UM760 (DW-134). Fałszywa nakładka (obcy przycisk obok przycisku) zabiera OK przyciskowi pominięcia (D1, DW-219: ryzyko niskie); pasek kontrolek (W6) dopisuje wpis 13.6.
+
+### Etap planu
+
 Etap: plan (Plan 13.5), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 Wynik: plan na trasie `full` (`pinned`), `risk: medium` jak we wpisie (bez podniesienia: jedna zmiana kolejności w `driver.ts`, kontrakty bez zmian). Bramka READY FOR DEVELOPMENT: po jednej naprawie (ścieżka pliku w zadaniu żywych bramek, AC dla dokumentów i rejestru) przeszła. Decyzje (auto): D1 fałszywa nakładka zabiera ring i OK (heurystyka bez zmian), D3 znane czerwone kroki bramek (DW-156, DW-255), żywe bramki raz w etapie dev według briefu i ponownie w E2E. Ostrzeżenie `oversized`: macierz W6 ma 11 wierszy. Render skilla: `render_skill.py` dał `[WinError 5]`, `tools/render-skill-retry.py` przeszedł (AGENTS.md). `tickets.py find 13.5` bez folderu dał „no active initiative”; z folderem inicjatywy przeszedł.
