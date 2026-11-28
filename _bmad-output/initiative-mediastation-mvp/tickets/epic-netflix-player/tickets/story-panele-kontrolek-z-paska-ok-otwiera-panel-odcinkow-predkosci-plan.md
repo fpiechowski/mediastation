@@ -3,7 +3,7 @@ title: 'Panele kontrolek z paska: OK otwiera panel odcinków, prędkości i dźw
 type: 'feature'
 ticket: '7'
 created: '2026-11-28'
-status: 'built'
+status: done
 baseline_revision: '46f6b58e05b408cedd0407efbc142356e37e26b2'
 route: 'full'
 route_source: 'pinned'
