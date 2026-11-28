@@ -2,6 +2,7 @@
     Functions of step 14c of tools/check-netflix-dpad.ps1 for the volume panel and the timeline of the control bar of /watch (ticket 13.8, D4):
     `Test-WatchVolume` (steps (20) to (25)), `Test-WatchTimeline` (steps (26) to (30)) and `Set-WatchVolume`. `Test-WatchSidePanel` of
     steps-14-watch-panel.ps1 calls neither: `Test-WatchPanel` calls them after it, with the ring on `control-episodes` (a film: `control-speed`).
+    Ticket 13.9 (D4) adds `Test-WatchMemory` (steps (31) and (32)), which `Test-WatchPanel` calls after (9), with the bar hidden.
     The check dot-sources this file inside its try, after steps-14-watch-panel.ps1 and before steps-14-watch-keys.ps1, which calls them; the
     description of the step is at the top of that file. Split from the panel file for its line limit (check-dpad-verdict.ps1, case split-files).
 
@@ -17,6 +18,9 @@
     `ring`. The guard stops and counts a click on `control-volume-*` (`volumeStopped`) and the `pointerdown`, `mousedown` and `click` in the
     timeline (`timelineStopped`). Records: `watch-keys-volume-open`, `-volume-hold`, `-volume-keys`, `-volume-step`, `-volume-back`,
     `watch-keys-timeline-up`, `-timeline-seek`, `-timeline-down`: numbers, booleans and `data-uia` only.
+    (31) down after (9): within 3 s `ringUia` `timeline` (the last use of a control is (28) and (29)), one outer ring, `ring`, no trusted key, the pause
+    as before. (32) Back: within 2 s no ring of either variant, `handled: true`, no new `pageScreen`. Records `watch-keys-memory-timeline` and
+    `watch-keys-memory-back`: numbers, booleans and `data-uia` only (the key of the title never goes to the evidence).
 #>
 if ($MyInvocation.InvocationName -ne '.') { throw 'steps-14-watch-levels.ps1 is dot-sourced by tools/check-netflix-dpad.ps1; run that script.' }
 
@@ -261,4 +265,44 @@ function Test-WatchTimeline {
     elseif ($guard.timelineStopped -ne 0) { Problem "watch-keys-timeline-down: the guard stopped $($guard.timelineStopped) pointer event(s) in the timeline" }
     elseif ($guard.volumeStopped -ne 0) { Problem "watch-keys-timeline-down: the guard stopped $($guard.volumeStopped) click(s) on the volume button" }
     elseif ($guard.nextStopped -ne 0) { Problem "watch-keys-timeline-down: the guard stopped $($guard.nextStopped) click(s) on control-next" }
+}
+
+function Test-WatchMemory {
+    # Steps (31) and (32), ticket 13.9 (D4), after (9) with the bar hidden: down puts the ring on the timeline, the control used last for this title
+    # ((28) and (29) are keys of the timeline), and Back hides it again, on /watch. No OK goes anywhere.
+    param($App, [scriptblock]$Press, $Before)
+    $t = [double]$Before.t
+    # (31) down: the outer ring is on the whole timeline at once, not on play/pause.
+    $dispatchedMark = Get-Count -App $App -Msg 'trustedKeyDispatched'
+    $target = & $Press 'down' 'watch-keys-memory-down'
+    $onTimeline = Wait-For -Seconds 3 -Condition { $p = Get-WatchProbe; $p.ringUia -ceq 'timeline' -and $p.rings -eq 1 -and $p.insetRings -eq 0 }
+    $up = Get-WatchProbe
+    $dispatched = (Get-Count -App $App -Msg 'trustedKeyDispatched') - $dispatchedMark
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-memory-timeline'; target = $target; after = $up; ringUia = $up.ringUia; rings = $up.rings; insetRings = $up.insetRings; dispatched = $dispatched; paused = $up.paused; t = $up.t })
+    Assert-NoWatchPrompt -Step 'watch-keys-memory-timeline'
+    if (-not $onTimeline) {
+        Problem "watch-keys-memory-timeline: within 3 s the ring is on '$($up.ringUia)' after down, expected timeline (the control used last): outer rings $($up.rings), inset rings $($up.insetRings)"
+        Stop-WatchPanel -At 'watch-keys-memory-timeline' -Reason 'the ring did not come to the timeline, so the step stops before Back'
+    }
+    if ($target -cne 'ring') { Problem "watch-keys-memory-timeline: pageActionResult [$target], expected [ring]" }
+    if ($dispatched -ne 0) { Problem "watch-keys-memory-timeline: trustedKeyDispatched x$dispatched" }
+    if (-not (Test-Near -Value $up.t -Target $t -Tolerance 0.5)) { Problem "watch-keys-memory-timeline: t went from $t to $($up.t)" }
+    if ($up.paused -ne $Before.paused) { Problem "watch-keys-memory-timeline: paused went from $($Before.paused) to $($up.paused)" }
+
+    # (32) Back: the ring and the bar go, and Back stays on /watch.
+    $result = Send-WatchBack -App $App -Step 'watch-keys-memory-back' -Seconds 2 -Settled { $p = Get-WatchProbe; $p.rings -eq 0 -and $p.insetRings -eq 0 }
+    $after = $result.after
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-memory-back'; before = $result.before; after = $after; handled = $result.handled; delivered = $result.delivered; screens = $result.screens; dispatched = $result.dispatched; rings = $after.rings; insetRings = $after.insetRings; timelineStopped = $(if ($null -ne $result.guard) { $result.guard.timelineStopped } else { $null }) })
+    Assert-NoWatchPrompt -Step 'watch-keys-memory-back'
+    if ($result.delivered -ne 1) { Problem "watch-keys-memory-back: pageBackDelivered x$($result.delivered)" }
+    if ($result.handled.Count -ne 1 -or $result.handled[0] -ne $true) { Problem "watch-keys-memory-back: pageBackResult x$($result.handled.Count), handled [$($result.handled -join ', ')], expected True" }
+    if ($result.screens -ne 0) { Problem "watch-keys-memory-back: $($result.screens) new pageScreen, expected none: Back left /watch" }
+    if ($result.dispatched -ne 0) { Problem "watch-keys-memory-back: trustedKeyDispatched x$($result.dispatched)" }
+    if ($null -eq $result.guard) { Problem 'watch-keys-memory-back: the guard state could not be read' }
+    elseif ($result.guard.timelineStopped -ne 0) { Problem "watch-keys-memory-back: the guard stopped $($result.guard.timelineStopped) pointer event(s) in the timeline" }
+    elseif ($result.guard.nextStopped -ne 0) { Problem "watch-keys-memory-back: the guard stopped $($result.guard.nextStopped) click(s) on control-next" }
+    if (-not $result.settled) {
+        Problem "watch-keys-memory-back: within 2 s a ring stays (outer $($after.rings) on '$($after.ringUia)', inset $($after.insetRings))"
+        Stop-WatchPanel -At 'watch-keys-memory-back' -Reason 'the bar kept its ring after Back, so the step stops before OK'
+    }
 }

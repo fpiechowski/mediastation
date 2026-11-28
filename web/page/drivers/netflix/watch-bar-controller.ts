@@ -2,7 +2,8 @@
 // holding it, the ring on its two levels (the timeline above the row of buttons), the keys on that ring and hiding it, with the state they share. The
 // bar sends untrusted pointer events and clicks only; the timeline keys are the trusted player keys of the driver (AD-1: no new trusted key), which the
 // driver hands in as `player`. The ring is the state of the bar: the bar "has a ring" when the PageRuntime ring stands on a shown button of the row
-// or on the timeline (AD-6, "Stan to ring"). It imports `watch-dom.ts` and the panel controller, never `driver.ts`.
+// or on the timeline (AD-6, "Stan to ring"). The bar also remembers the control used last for the title on the screen (W1, 13.9): the memory lives in this module, so a
+// reload of the page drops it, it is never written anywhere and never logged (AD-13). It imports `watch-dom.ts` and the panel controller, never `driver.ts`.
 import type { PageAction } from '../../../contracts/generated/page-action';
 import type { FocusEngine } from '../../runtime/focus';
 import { dispatchMouse, PLAYER, shownOnWatch, WATCH_VIEW, withoutScroll, type ActionTarget } from './watch-dom';
@@ -46,8 +47,12 @@ export const BAR_RING_MS = 6000;
 let ring: Ring | null = null;
 // The button of the row the ring left for the timeline (↑): ↓ brings the ring back to it (D1).
 let rowSlot: BarSlot = 'play-pause';
+// The control used last and the key of its title (13.9, W1): OK on a button of the row that did something, ←/→ and OK on the timeline. ↓ puts the ring there
+// for the same title; another title, leaving `watch` and a new document forget it. Hiding the bar, Back and an overlay do not.
+let memory: { title: string; slot: BarSlot | 'timeline' } | null = null;
 // ↓ sent the move, and the buttons are not in the DOM yet: the first tick (or key) with the button shown puts the ring on it. Past `until` it lapses.
-let pending: { slot: BarSlot; until: number } | null = null;
+// `fallback`: the slot comes from the memory, so a bar that shows buttons but not that control puts the ring on play/pause instead (D3).
+let pending: { slot: BarSlot | 'timeline'; until: number; fallback: boolean } | null = null;
 // The time of the last key on the bar and of the last move, and the count of moves (it picks the point of the next one).
 let keyAt = 0;
 let nudgedAt = 0;
@@ -127,19 +132,45 @@ export function barPending(): boolean {
 }
 
 /**
- * ↓ (W1) and Back in a panel (W5): the move wakes the bar, and the ring goes on the button of `slot` at once when it is shown, otherwise in
- * the first tick or key that finds it shown. The count for hiding starts again (W11).
+ * The control ↓ puts the ring on for the title `title` (W1, D3): the one used last, and play/pause without it. Another title forgets the memory.
+ * A `null` key (no player model) has no memory.
  */
-export function showBar(document: Document, focus: FocusEngine, slot: BarSlot = 'play-pause'): ActionTarget {
+export function rememberedSlot(title: string | null): BarSlot | 'timeline' {
+  // No key (the model is missing for a moment) neither uses nor erases the memory: the same title may come back.
+  if (title === null) return 'play-pause';
+  if (memory !== null && memory.title !== title) memory = null;
+  return memory?.slot ?? 'play-pause';
+}
+
+/** The control of `wanted` on the bar as it is shown now, or `null` while the bar shows nothing to ring (the caller waits). */
+function barTarget(document: Document, focus: FocusEngine, wanted: BarSlot | 'timeline', fallback: boolean): Ring | null {
+  const row = rowButtons(document, focus);
+  const timeline = wanted === 'timeline' ? timelineShown(document, focus) : null;
+  if (timeline !== null) return { element: timeline, slot: 'timeline' };
+  const button = wanted === 'timeline' ? undefined : row.find((candidate) => candidate.slot === wanted);
+  if (button !== undefined) return button;
+  // D3: the bar shows buttons but not the remembered control: play/pause, and without it the first button.
+  if (!fallback) return null;
+  return row.find((candidate) => candidate.slot === 'play-pause') ?? row[0] ?? null;
+}
+
+/**
+ * ↓ (W1) and Back in a panel (W5): the move wakes the bar, and the ring goes on the control of `slot` at once when it is shown, otherwise in
+ * the first tick or key that finds it shown. `fallback` (↓ with a memory only, D3) lets another button take the ring when the bar shows the buttons
+ * but not `slot`. The count for hiding starts again (W11).
+ */
+export function showBar(document: Document, focus: FocusEngine, slot: BarSlot | 'timeline' = 'play-pause', fallback = false): ActionTarget {
   keyAt = Date.now();
   nudge(document);
-  const button = rowButtons(document, focus).find((candidate) => candidate.slot === slot);
-  if (button === undefined) {
-    pending = { slot, until: keyAt + BAR_HOLD_MS };
+  // ↓ from the timeline of the memory goes to play/pause (D1: the row slot is the default again).
+  rowSlot = 'play-pause';
+  const target = barTarget(document, focus, slot, fallback);
+  if (target === null) {
+    pending = { slot, until: keyAt + BAR_HOLD_MS, fallback };
     return 'ring';
   }
   pending = null;
-  ringOn(focus, button.element, button.slot);
+  ringOn(focus, target.element, target.slot);
   return 'ring';
 }
 
@@ -149,15 +180,22 @@ export function showBar(document: Document, focus: FocusEngine, slot: BarSlot = 
  * AD-6 "Oś czasu"; ←/→ also with `repeat`, one key per action), ↑ does nothing and ↓ brings the ring back to the button it left. ↑ and ↓ do nothing with
  * `repeat`. Every key but a repeat sends the move at once; every key starts the count for hiding again.
  */
-export function barAction(key: PageAction['key'], repeat: boolean, document: Document, focus: FocusEngine, player: PlayerKey): ActionTarget {
+export function barAction(
+  key: PageAction['key'],
+  repeat: boolean,
+  document: Document,
+  focus: FocusEngine,
+  player: PlayerKey,
+  title: string | null,
+): ActionTarget {
   const current = liveRing(document, focus);
   if (current === null) {
     if (pending === null) return 'none';
     // The buttons were not shown yet when ↓ came: the key places the ring where ↓ wanted it, when they are shown now.
-    const wanted = rowButtons(document, focus).find((button) => button.slot === pending!.slot);
+    const wanted = barTarget(document, focus, pending.slot, pending.fallback);
     keyAt = Date.now();
     nudge(document);
-    if (wanted === undefined) return 'none';
+    if (wanted === null) return 'none';
     pending = null;
     ringOn(focus, wanted.element, wanted.slot);
     return 'ring';
@@ -165,7 +203,7 @@ export function barAction(key: PageAction['key'], repeat: boolean, document: Doc
   keyAt = Date.now();
   // A held key repeats at the speed of the remote; the tick holds the bar every 750 ms, so a repeat only starts the count again.
   if (!repeat) nudge(document);
-  if (current.slot === 'timeline') return timelineKey(key, repeat, document, focus, player);
+  if (current.slot === 'timeline') return timelineKey(key, repeat, document, focus, player, title);
   if (key === 'up') {
     // The ring goes up once per press, never along with a held key (W11), and only to a timeline the bar shows.
     const timeline = repeat ? null : timelineShown(document, focus);
@@ -188,17 +226,37 @@ export function barAction(key: PageAction['key'], repeat: boolean, document: Doc
   // own way (`openPanelFromBar`).
   if (current.slot === 'play-pause' || current.slot === 'next') {
     current.element.click();
+    remember(title, current.slot);
     return 'player';
   }
   const target = openPanelFromBar(document, focus, current.slot);
+  // A button that did something is a use (D1); an opening that gave `none` is not.
+  if (target === 'panel' || target === 'player') remember(title, current.slot);
   // The ring moved into the panel: it is not the ring of the bar any more (the panel closes through Back, and Back brings the bar again).
   if (openPanel(document) !== null) clearState();
   return target;
 }
 
+/** The use of a control (D1): the memory of the title, never written anywhere. A `null` key writes nothing and erases nothing. */
+function remember(title: string | null, slot: BarSlot | 'timeline'): void {
+  if (title !== null) memory = { title, slot };
+}
+
 /** The keys on the timeline (W11, AD-6 "Oś czasu"): the player keys for ←/→ and OK, and ↓ back to the row. */
-function timelineKey(key: PageAction['key'], repeat: boolean, document: Document, focus: FocusEngine, player: PlayerKey): ActionTarget {
-  if (key === 'left' || key === 'right' || key === 'ok') return player(key);
+function timelineKey(
+  key: PageAction['key'],
+  repeat: boolean,
+  document: Document,
+  focus: FocusEngine,
+  player: PlayerKey,
+  title: string | null,
+): ActionTarget {
+  if (key === 'left' || key === 'right' || key === 'ok') {
+    const target = player(key);
+    // The player keys on the timeline are a use of it (D1); a key the player did not take is not.
+    if (target === 'player') remember(title, 'timeline');
+    return target;
+  }
   if (key === 'up' || repeat) return 'none';
   // ↓: the button the ring left, and when that one is gone play/pause, and without it the first button of the row.
   const row = rowButtons(document, focus);
@@ -239,8 +297,8 @@ export function syncBar(document: Document, focus: FocusEngine): void {
   if (pending !== null) {
     if (now >= pending.until) pending = null;
     else {
-      const wanted = rowButtons(document, focus).find((button) => button.slot === pending!.slot);
-      if (wanted !== undefined) {
+      const wanted = barTarget(document, focus, pending.slot, pending.fallback);
+      if (wanted !== null) {
         pending = null;
         ringOn(focus, wanted.element, wanted.slot);
       }
@@ -266,9 +324,10 @@ export function dropBar(focus: FocusEngine): void {
   pending = null;
 }
 
-/** Leaving `watch` or the app: no ring, wait or count survives it. */
+/** Leaving `watch`: no ring, wait, count or memory of a control survives it. */
 export function resetBar(focus: FocusEngine): void {
   dropBar(focus);
+  memory = null;
   keyAt = 0;
   nudgedAt = 0;
   nudges = 0;

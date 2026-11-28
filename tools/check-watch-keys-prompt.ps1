@@ -148,6 +148,10 @@ function New-Sim {
         # the guard reports.
         volume = 0.5; muted = $false; volumeStep = 0.1; volumeSnap = 0.0; volumeOpenFails = $false; volumeLeaves = $false; volumeOk = 0
         onTimeline = $false; rowBefore = 0; timelineMissing = $false; timelineStays = $false; restores = 0; volumeStopped = 0; timelineStopped = 0
+        # The memory of the control used last (ticket 13.9): `memory` is the place of that button in $SimRow, or `timeline`, or `$null`; down with no
+        # ring puts the ring there. `memoryOff` that nothing is remembered (down goes to play/pause), `memoryTimelineOff` that the keys of the timeline are
+        # no use of it (the memory stays on the last button).
+        memory = $null; memoryOff = $false; memoryTimelineOff = $false
         targets = New-Object System.Collections.Generic.List[string]
         backs = New-Object System.Collections.Generic.List[bool]
         evidence = New-Object System.Collections.Generic.List[string]
@@ -254,9 +258,9 @@ function Send-SimKey {
     if ($s.onTimeline) {
         switch ($Kind) {
             'down' { if ($s.timelineStays) { $s.targets.Add('none') } else { $s.onTimeline = $false; $s.barRing = $s.rowBefore; $s.targets.Add('ring') } }
-            'right' { $s.targets.Add('player'); Send-Trusted $s 'ArrowRight'; $s.t += $s.rightSkip }
-            'left' { $s.targets.Add('player'); Send-Trusted $s 'ArrowLeft'; $s.t = [math]::Max(0, $s.t + $s.leftSkip) }
-            'ok' { $s.targets.Add('player'); if ($s.paused) { $s.paused = $false } else { Send-Trusted $s 'Space'; $s.paused = $true } }
+            'right' { $s.targets.Add('player'); Send-Trusted $s 'ArrowRight'; $s.t += $s.rightSkip; Set-SimMemory $s 'timeline' }
+            'left' { $s.targets.Add('player'); Send-Trusted $s 'ArrowLeft'; $s.t = [math]::Max(0, $s.t + $s.leftSkip); Set-SimMemory $s 'timeline' }
+            'ok' { $s.targets.Add('player'); if ($s.paused) { $s.paused = $false } else { Send-Trusted $s 'Space'; $s.paused = $true }; Set-SimMemory $s 'timeline' }
             default { $s.targets.Add('none') }
         }
         return
@@ -267,6 +271,7 @@ function Send-SimKey {
             'right' { if ($s.barRing -lt 5 -and -not $s.barStuck) { $s.barRing++; if ($s.film -and $s.barRing -eq 3) { $s.barRing++ }; $s.targets.Add('ring') } else { $s.targets.Add('none') } }
             'left' { if ($s.barRing -gt 0 -and -not $s.barStuck) { $s.barRing--; if ($s.film -and $s.barRing -eq 3) { $s.barRing-- }; $s.targets.Add('ring') } else { $s.targets.Add('none') } }
             'ok' {
+                $used = $s.barRing
                 if ($s.barRing -eq 4) {
                     if ($s.opens) { $s.targets.Add('panel'); $s.barRing = $null; $s.panel = $true; $s.insetRings = 1; $s.panelRing = [pscustomobject]@{ column = $s.ringColumn; selected = $true; last = $s.selectedLast } }
                     else { $s.targets.Add('none') }
@@ -288,6 +293,8 @@ function Send-SimKey {
                     else { $s.targets.Add('none') }
                 }
                 else { $s.barClicks++; $s.targets.Add('player') }
+                # A button that did something is a use of it (ticket 13.9, D1); an opening that gave `none` is not.
+                if ($s.targets[$s.targets.Count - 1] -cne 'none') { Set-SimMemory $s $used }
             }
             'up' { if ($s.timelineMissing) { $s.targets.Add('none') } else { $s.rowBefore = $s.barRing; $s.barRing = $null; $s.onTimeline = $true; $s.targets.Add('ring') } }
             default { $s.targets.Add('none') }
@@ -300,10 +307,24 @@ function Send-SimKey {
         'left' { $s.targets.Add('player'); Send-Trusted $s 'ArrowLeft'; $s.t = [math]::Max(0, $s.t + $s.leftSkip) }
         'up' { $s.targets.Add('none') }
         'down' {
-            if ($s.barShows) { $s.targets.Add('ring'); $s.barRing = 0 }
+            if ($s.barShows) {
+                $s.targets.Add('ring')
+                # Ticket 13.9 (W1): the ring goes to the control used last for this title, and to play/pause without one.
+                if ($null -ne $s.memory -and "$($s.memory)" -ceq 'timeline') { $s.onTimeline = $true; $s.rowBefore = 0 }
+                elseif ($null -ne $s.memory) { $s.barRing = [int]$s.memory; if ($s.film -and $s.barRing -eq 3) { $s.barRing = 0 } }
+                else { $s.barRing = 0 }
+            }
             else { $s.targets.Add('none') }
         }
     }
+}
+
+function Set-SimMemory {
+    # The use of a control (ticket 13.9): the place of a button of the row, or `timeline`.
+    param($Sim, $Slot)
+    if ($Sim.memoryOff) { return }
+    if ("$Slot" -ceq 'timeline' -and $Sim.memoryTimelineOff) { return }
+    $Sim.memory = $Slot
 }
 
 # --- Stubs of what step 14 calls. ---
@@ -438,12 +459,23 @@ $ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $true -
 $bar = @(Get-Records 'watch-keys-bar')
 $barBack = @(Get-Records 'watch-keys-bar-back')
 $ok = $ok -and @(Get-Records 'watch-keys-panel-walk').Count -eq 1 -and @(@(Get-Records 'watch-keys-panel-walk')[0].walk).Count -eq 4 -and $bar.Count -eq 1 -and $bar[0].controlsHidden -eq $true -and $panelBack.Count -eq 1 -and @($panelBack[0].handled).Count -eq 1 -and @($panelBack[0].handled)[0] -eq $true -and $sim.evidence -ccontains 'watch-panel' -and $sim.evidence -ccontains 'watch-bar' -and $sim.panelOk -eq 0 -and -not $sim.panel
-$ok = $ok -and @(Get-Records 'watch-keys-panel-open').Count -eq 1 -and $barBack.Count -eq 1 -and @($barBack[0].handled)[0] -eq $true -and $sim.backs.Count -eq 5 -and $sim.barClicks -eq 0 -and $null -eq $sim.barRing -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 7 -and $sim.sideOk -eq 0
+$ok = $ok -and @(Get-Records 'watch-keys-panel-open').Count -eq 1 -and $barBack.Count -eq 1 -and @($barBack[0].handled)[0] -eq $true -and $sim.backs.Count -eq 7 -and $sim.barClicks -eq 0 -and $null -eq $sim.barRing -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 7 -and $sim.sideOk -eq 0
 # Ticket 13.8: the volume panel (OK on the button, the slider's OK a `none`) and the timeline, each record once, the volume of the account as it was and no OK clicked on the volume button.
 $levelStages = @('watch-keys-volume-open', 'watch-keys-volume-hold', 'watch-keys-volume-keys', 'watch-keys-volume-step', 'watch-keys-volume-back', 'watch-keys-timeline-up', 'watch-keys-timeline-seek', 'watch-keys-timeline-down')
 $ok = $ok -and @($levelStages | Where-Object { @(Get-Records $_).Count -eq 1 }).Count -eq $levelStages.Count -and $sim.volumeOk -eq 1 -and $sim.volume -eq 0.5 -and $sim.muted -eq $false -and $sim.restores -eq 0 -and -not $sim.onTimeline
 $seek = @(Get-Records 'watch-keys-timeline-seek')
 $ok = $ok -and $seek.Count -eq 1 -and ($seek[0].trustedKeys -join ',') -ceq 'ArrowRight,ArrowLeft' -and ($seek[0].rightTargets -join ',') -ceq 'player' -and ($seek[0].leftTargets -join ',') -ceq 'player' -and @(Get-Records 'watch-keys-volume-hold')[0].panelHeld -eq $true -and @(Get-Records 'watch-keys-volume-held').Count -eq 1
+# Ticket 13.9: Back and down after the panel (J5 steps 2 and 6), and down on the timeline after (9): each record once, the ring on the control used last, no new screen, no trusted key.
+$memoryStages = @('watch-keys-j5-bar-back', 'watch-keys-j5-memory', 'watch-keys-memory-timeline', 'watch-keys-memory-back')
+$ok = $ok -and @($memoryStages | Where-Object { @(Get-Records $_).Count -eq 1 }).Count -eq $memoryStages.Count
+$j5Back = @(Get-Records 'watch-keys-j5-bar-back')
+$j5 = @(Get-Records 'watch-keys-j5-memory')
+$memTimeline = @(Get-Records 'watch-keys-memory-timeline')
+$memBack = @(Get-Records 'watch-keys-memory-back')
+$ok = $ok -and $j5Back.Count -eq 1 -and $j5Back[0].rings -eq 0 -and @($j5Back[0].handled)[0] -eq $true -and $j5Back[0].screens -eq 0 -and $j5Back[0].dispatched -eq 0
+$ok = $ok -and $j5.Count -eq 1 -and $j5[0].ringUia -ceq 'control-audio-subtitle' -and $j5[0].rings -eq 1 -and $j5[0].target -ceq 'ring' -and $j5[0].dispatched -eq 0
+$ok = $ok -and $memTimeline.Count -eq 1 -and $memTimeline[0].ringUia -ceq 'timeline' -and $memTimeline[0].rings -eq 1 -and $memTimeline[0].target -ceq 'ring' -and $memTimeline[0].dispatched -eq 0
+$ok = $ok -and $memBack.Count -eq 1 -and $memBack[0].rings -eq 0 -and @($memBack[0].handled)[0] -eq $true -and $memBack[0].screens -eq 0 -and $memBack[0].dispatched -eq 0
 # The bar record holds the row as the step walked it: play/pause, then the ring along the row, back, and on to the button.
 $barKeys = @($bar[0].steps | ForEach-Object { "$($_.key):$($_.ringUia)" })
 $ok = $ok -and ($barKeys -join ',') -ceq 'down:control-play-pause-play,right:control-volume-high,hold:control-volume-high,left:control-play-pause-play,right:control-volume-high,right:control-next,right:control-episodes,right:control-audio-subtitle' -and ($bar[0].targets -join ',') -ceq 'ring,ring,ring,ring,ring,ring,ring'
@@ -558,13 +590,21 @@ $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.
 $ok = (Test-PanelStop -Result $r -At 'watch-keys-bar-right' -Problem 'watch-keys-bar-right: the ring is on * after right from *') -and $sim.backs.Count -eq 0 -and $sim.barClicks -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 1
 Report -Name 'bar-ring-stuck' -Ok $ok -Detail $why
 
-# The second Back leaves the ring on the bar: an OK of d would click that control, so the step stops before it.
+# The Back after the panel (8b) leaves the ring on the bar: the OKs of the side panels would click that control, so the step stops before them (ticket 13.9).
 $sim = New-Sim
 $sim.hidesBar = $false
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), OKs $(@($sim.actions | Where-Object { $_ -ceq 'ok' }).Count), bar clicks $($sim.barClicks)"
-$ok = (Test-PanelStop -Result $r -At 'watch-keys-bar-back' -Problem 'watch-keys-bar-back: within 2 s a ring stays*') -and $sim.backs.Count -eq 5 -and $sim.barClicks -eq 0 -and $sim.sideOk -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 6
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-j5-bar-back' -Problem 'watch-keys-j5-bar-back: within 2 s a ring stays*') -and $sim.backs.Count -eq 2 -and $sim.barClicks -eq 0 -and $sim.sideOk -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 2
 Report -Name 'bar-ring-stays' -Ok $ok -Detail $why
+
+# The second Back (9) leaves the ring on the bar: an OK of d would click that control, so the step stops before it.
+$sim = New-Sim
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'back' -and $Sim.backs.Count -eq 5) { $Sim.hidesBar = $false } }
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), OKs $(@($sim.actions | Where-Object { $_ -ceq 'ok' }).Count), bar clicks $($sim.barClicks)"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-bar-back' -Problem 'watch-keys-bar-back: within 2 s a ring stays*') -and $sim.backs.Count -eq 6 -and $sim.barClicks -eq 0 -and $sim.sideOk -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 6 -and @(Get-Records 'watch-keys-memory-timeline').Count -eq 0
+Report -Name 'bar-ring-stays-at-end' -Ok $ok -Detail $why
 
 # Back closes the panel but the ring is not on its button: the second Back would leave the player, so it is not sent.
 $sim = New-Sim
@@ -579,7 +619,7 @@ $sim = New-Sim
 $sim.nextStopped = 1
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran)"
-$ok = $null -eq $r.thrown -and $r.ran -eq $true -and ($sim.problems -join '|') -ceq 'watch-keys-panel-back: the guard stopped 1 click(s) on control-next|watch-keys-speed-back: the guard stopped 1 click(s) on control-next|watch-keys-episodes-back: the guard stopped 1 click(s) on control-next|watch-keys-volume-back: the guard stopped 1 click(s) on control-next|watch-keys-timeline-down: the guard stopped 1 click(s) on control-next|watch-keys-bar-back: the guard stopped 1 click(s) on control-next'
+$ok = $null -eq $r.thrown -and $r.ran -eq $true -and ($sim.problems -join '|') -ceq 'watch-keys-panel-back: the guard stopped 1 click(s) on control-next|watch-keys-speed-back: the guard stopped 1 click(s) on control-next|watch-keys-episodes-back: the guard stopped 1 click(s) on control-next|watch-keys-volume-back: the guard stopped 1 click(s) on control-next|watch-keys-timeline-down: the guard stopped 1 click(s) on control-next|watch-keys-bar-back: the guard stopped 1 click(s) on control-next|watch-keys-memory-back: the guard stopped 1 click(s) on control-next'
 Report -Name 'next-click-stopped' -Ok $ok -Detail $why
 
 # OK on the audio and subtitle button opens nothing: the step stops there, because Back without a panel hides the bar and the next one
@@ -702,7 +742,7 @@ $sim.sideOpenFails = 'speed'
 $r = Invoke-Step
 $keysAfterOk = $sim.actions.Count - ($sim.actions.LastIndexOf('ok') + 1)
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), keys after OK $keysAfterOk, side OK $($sim.sideOk), stopped $(@(Get-Records 'watch-keys-stopped').Count)"
-$ok = (Test-PanelStop -Result $r -At 'watch-keys-speed-open' -Problem 'watch-keys-speed-open: within 5 s no open speed panel*') -and $sim.backs.Count -eq 1 -and $keysAfterOk -eq 0 -and $sim.sideOk -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 3
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-speed-open' -Problem 'watch-keys-speed-open: within 5 s no open speed panel*') -and $sim.backs.Count -eq 2 -and $keysAfterOk -eq 0 -and $sim.sideOk -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 3
 Report -Name 'speed-not-opened' -Ok $ok -Detail $why
 
 # The speed panel is gone 3 s after it opened (panelHeld false, D5): the record says so, and the step stops before the walk and Back.
@@ -711,7 +751,7 @@ $sim.sideLeaves = $true
 $r = Invoke-Step
 $hold = @(Get-Records 'watch-keys-speed-hold')
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), hold records $($hold.Count), panelHeld $(if ($hold.Count) { $hold[0].panelHeld }), side OK $($sim.sideOk)"
-$ok = (Test-PanelStop -Result $r -At 'watch-keys-speed-hold' -Problem 'watch-keys-speed-hold: panelHeld is false*') -and $hold.Count -eq 1 -and $hold[0].panelHeld -eq $false -and $sim.backs.Count -eq 1 -and $sim.sideOk -eq 0
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-speed-hold' -Problem 'watch-keys-speed-hold: panelHeld is false*') -and $hold.Count -eq 1 -and $hold[0].panelHeld -eq $false -and $sim.backs.Count -eq 2 -and $sim.sideOk -eq 0
 $ok = $ok -and @(Get-Records 'watch-keys-speed-walk').Count -eq 0
 Report -Name 'speed-not-held' -Ok $ok -Detail $why
 
@@ -737,7 +777,7 @@ $sim.sideRingBack = $false
 $r = Invoke-Step
 $keysAfterBack = $sim.actions.Count - $sim.afterBack
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), keys after Back $keysAfterBack"
-$ok = (Test-PanelStop -Result $r -At 'watch-keys-speed-back' -Problem 'watch-keys-speed-back: the panel closed, but the ring is on*') -and $sim.backs.Count -eq 2 -and $keysAfterBack -eq 0 -and $sim.sideOk -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 3
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-speed-back' -Problem 'watch-keys-speed-back: the panel closed, but the ring is on*') -and $sim.backs.Count -eq 3 -and $keysAfterBack -eq 0 -and $sim.sideOk -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 3
 Report -Name 'speed-back-no-ring' -Ok $ok -Detail $why
 
 # A film: the bar has no `control-episodes`, so the part is skipped with its record, and no OK goes to a place that is not there.
@@ -747,7 +787,7 @@ $r = Invoke-Step
 $skipped = @(Get-Records 'watch-keys-episodes-skipped')
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), skipped $($skipped.Count), OKs $(@($sim.actions | Where-Object { $_ -ceq 'ok' }).Count), Backs $($sim.backs.Count)"
 $ok = $null -eq $r.thrown -and $r.ran -eq $true -and $sim.problems.Count -eq 0 -and $skipped.Count -eq 1 -and @($skipped[0].controls) -notcontains 'control-episodes' -and @(Get-Records 'watch-keys-episodes-open').Count -eq 0
-$ok = $ok -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 6 -and $sim.backs.Count -eq 4 -and $sim.barClicks -eq 0 -and $sim.sideOk -eq 0 -and @(Get-Records 'watch-keys-speed-open').Count -eq 1 -and @(Get-Records 'watch-keys-volume-back').Count -eq 1
+$ok = $ok -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 6 -and $sim.backs.Count -eq 6 -and $sim.barClicks -eq 0 -and $sim.sideOk -eq 0 -and @(Get-Records 'watch-keys-speed-open').Count -eq 1 -and @(Get-Records 'watch-keys-volume-back').Count -eq 1
 Report -Name 'episodes-skipped' -Ok $ok -Detail $why
 
 # OK on `control-episodes` opens nothing: the step stops there, the speed part is done.
@@ -756,7 +796,7 @@ $sim.sideOpenFails = 'episodes'
 $r = Invoke-Step
 $keysAfterOk = $sim.actions.Count - ($sim.actions.LastIndexOf('ok') + 1)
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), keys after OK $keysAfterOk"
-$ok = (Test-PanelStop -Result $r -At 'watch-keys-episodes-open' -Problem 'watch-keys-episodes-open: within 5 s no open episodes panel*') -and $sim.backs.Count -eq 2 -and $keysAfterOk -eq 0 -and $sim.sideOk -eq 0 -and @(Get-Records 'watch-keys-speed-back').Count -eq 1
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-episodes-open' -Problem 'watch-keys-episodes-open: within 5 s no open episodes panel*') -and $sim.backs.Count -eq 3 -and $keysAfterOk -eq 0 -and $sim.sideOk -eq 0 -and @(Get-Records 'watch-keys-speed-back').Count -eq 1
 Report -Name 'episodes-not-opened' -Ok $ok -Detail $why
 
 # The ring opens on an episode that does not play: the problem names it, the step runs on, and the walk is only up and down.
@@ -789,7 +829,7 @@ $sim.volumeOpenFails = $true
 $r = Invoke-Step
 $keysAfterOk = $sim.actions.Count - ($sim.actions.LastIndexOf('ok') + 1)
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), keys after OK $keysAfterOk, volume OK $($sim.volumeOk), stopped $(@(Get-Records 'watch-keys-stopped').Count)"
-$ok = (Test-PanelStop -Result $r -At 'watch-keys-volume-open' -Problem 'watch-keys-volume-open: within 5 s no open volume panel*') -and $sim.backs.Count -eq 3 -and $keysAfterOk -eq 0 -and $sim.volumeOk -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 5
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-volume-open' -Problem 'watch-keys-volume-open: within 5 s no open volume panel*') -and $sim.backs.Count -eq 4 -and $keysAfterOk -eq 0 -and $sim.volumeOk -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 5
 $ok = $ok -and @(Get-Records 'watch-keys-timeline-up').Count -eq 0 -and $sim.volume -eq 0.5
 Report -Name 'volume-not-opened' -Ok $ok -Detail $why
 
@@ -807,7 +847,7 @@ $sim.volumeLeaves = $true
 $r = Invoke-Step
 $hold = @(Get-Records 'watch-keys-volume-hold')
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), hold records $($hold.Count), panelHeld $(if ($hold.Count) { $hold[0].panelHeld }), volume OK $($sim.volumeOk)"
-$ok = (Test-PanelStop -Result $r -At 'watch-keys-volume-hold' -Problem 'watch-keys-volume-hold: panelHeld is false*') -and $hold.Count -eq 1 -and $hold[0].panelHeld -eq $false -and $sim.backs.Count -eq 3 -and $sim.volumeOk -eq 0
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-volume-hold' -Problem 'watch-keys-volume-hold: panelHeld is false*') -and $hold.Count -eq 1 -and $hold[0].panelHeld -eq $false -and $sim.backs.Count -eq 4 -and $sim.volumeOk -eq 0
 $ok = $ok -and @(Get-Records 'watch-keys-volume-keys').Count -eq 0 -and @(Get-Records 'watch-keys-timeline-up').Count -eq 0
 Report -Name 'volume-not-held' -Ok $ok -Detail $why
 
@@ -840,7 +880,7 @@ $sim = New-Sim
 $sim.timelineStopped = 1
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran)"
-$ok = $null -eq $r.thrown -and $r.ran -eq $true -and ($sim.problems -join '|') -ceq 'watch-keys-volume-back: the guard stopped 1 pointer event(s) in the timeline|watch-keys-timeline-down: the guard stopped 1 pointer event(s) in the timeline'
+$ok = $null -eq $r.thrown -and $r.ran -eq $true -and ($sim.problems -join '|') -ceq 'watch-keys-volume-back: the guard stopped 1 pointer event(s) in the timeline|watch-keys-timeline-down: the guard stopped 1 pointer event(s) in the timeline|watch-keys-memory-back: the guard stopped 1 pointer event(s) in the timeline'
 Report -Name 'timeline-pointer-stopped' -Ok $ok -Detail $why
 
 # Up does not take the ring to the timeline: the step stops there, with no seek key.
@@ -848,7 +888,7 @@ $sim = New-Sim
 $sim.timelineMissing = $true
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), stopped $(@(Get-Records 'watch-keys-stopped').Count)"
-$ok = (Test-PanelStop -Result $r -At 'watch-keys-timeline-up' -Problem 'watch-keys-timeline-up: within 3 s the ring is on*') -and @(Get-Records 'watch-keys-timeline-seek').Count -eq 0 -and $sim.backs.Count -eq 4
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-timeline-up' -Problem 'watch-keys-timeline-up: within 3 s the ring is on*') -and @(Get-Records 'watch-keys-timeline-seek').Count -eq 0 -and $sim.backs.Count -eq 5
 Report -Name 'timeline-not-reached' -Ok $ok -Detail $why
 
 # Down on the timeline leaves the ring there: the step stops before Back, which would hide the bar from the wrong place.
@@ -856,7 +896,7 @@ $sim = New-Sim
 $sim.timelineStays = $true
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), stopped $(@(Get-Records 'watch-keys-stopped').Count)"
-$ok = (Test-PanelStop -Result $r -At 'watch-keys-timeline-down' -Problem 'watch-keys-timeline-down: within 3 s the ring is on*') -and @(Get-Records 'watch-keys-timeline-seek').Count -eq 1 -and $sim.backs.Count -eq 4
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-timeline-down' -Problem 'watch-keys-timeline-down: within 3 s the ring is on*') -and @(Get-Records 'watch-keys-timeline-seek').Count -eq 1 -and $sim.backs.Count -eq 5
 Report -Name 'timeline-down-stays' -Ok $ok -Detail $why
 
 # The seek does not move the position (a player that ignores the key): the problem names the position, and the step runs on.
@@ -866,8 +906,32 @@ $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.
 $ok = $null -eq $r.thrown -and @($sim.problems | Where-Object { $_ -like 'watch-keys-timeline-right: t went from *' }).Count -eq 1
 Report -Name 'timeline-no-seek' -Ok $ok -Detail $why
 
+# Ticket 13.9: down after the panel puts the ring on play/pause (nothing is remembered): the step stops before any OK of the side panels.
+$sim = New-Sim
+$sim.memoryOff = $true
+$r = Invoke-Step
+$keysAfterDown = $sim.actions.Count - ($sim.actions.LastIndexOf('down') + 1)
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), OKs $(@($sim.actions | Where-Object { $_ -ceq 'ok' }).Count), keys after down $keysAfterDown"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-j5-memory' -Problem 'watch-keys-j5-memory: within 3 s the ring is on*') -and $sim.backs.Count -eq 2 -and $keysAfterDown -eq 0 -and $sim.sideOk -eq 0 -and $sim.barClicks -eq 0 -and @($sim.actions | Where-Object { $_ -ceq 'ok' }).Count -eq 2
+Report -Name 'memory-not-kept' -Ok $ok -Detail $why
 
-$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'bar-not-shown', 'bar-ring-stuck', 'bar-ring-stays', 'panel-back-no-ring', 'next-click-stopped', 'panel-not-opened', 'bar-ring-stays-after-stop', 'panel-stays-open', 'panel-stays-open-far', 'panel-state-unknown', 'panel-ring-off', 'panel-click-stopped', 'panel-guard-unreadable', 'panel-closed-in-walk', 'panel-selected-last', 'controls-in-dom', 'speed-not-opened', 'speed-not-held', 'speed-ring-off', 'speed-rate-changed', 'speed-back-no-ring', 'episodes-skipped', 'episodes-not-opened', 'episodes-ring-off', 'side-panels-whole', 'volume-not-opened', 'volume-mute-toggled', 'volume-not-held', 'volume-restored', 'volume-low-first-up', 'volume-click-stopped', 'timeline-pointer-stopped', 'timeline-not-reached', 'timeline-down-stays', 'timeline-no-seek'
+# The keys of the timeline are no use of it: down after (9) rings the last button, not the timeline, and the step stops before Back.
+$sim = New-Sim
+$sim.memoryTimelineOff = $true
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count), records $(@(Get-Records 'watch-keys-memory-timeline').Count)"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-memory-timeline' -Problem 'watch-keys-memory-timeline: within 3 s the ring is on*') -and $sim.backs.Count -eq 6 -and @(Get-Records 'watch-keys-memory-back').Count -eq 0 -and @(Get-Records 'watch-keys-memory-timeline')[0].ringUia -ceq 'control-volume-high'
+Report -Name 'memory-timeline-not-kept' -Ok $ok -Detail $why
+
+# The Back of (32) leaves the ring on the timeline: the step stops, with the problem named.
+$sim = New-Sim
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'back' -and $Sim.backs.Count -eq 6) { $Sim.hidesBar = $false } }
+$r = Invoke-Step
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), Backs $($sim.backs.Count)"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-memory-back' -Problem 'watch-keys-memory-back: within 2 s a ring stays*') -and $sim.backs.Count -eq 7
+Report -Name 'memory-back-ring-stays' -Ok $ok -Detail $why
+
+$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'bar-not-shown', 'bar-ring-stuck', 'bar-ring-stays', 'bar-ring-stays-at-end', 'panel-back-no-ring', 'next-click-stopped', 'panel-not-opened', 'bar-ring-stays-after-stop', 'panel-stays-open', 'panel-stays-open-far', 'panel-state-unknown', 'panel-ring-off', 'panel-click-stopped', 'panel-guard-unreadable', 'panel-closed-in-walk', 'panel-selected-last', 'controls-in-dom', 'speed-not-opened', 'speed-not-held', 'speed-ring-off', 'speed-rate-changed', 'speed-back-no-ring', 'episodes-skipped', 'episodes-not-opened', 'episodes-ring-off', 'side-panels-whole', 'volume-not-opened', 'volume-mute-toggled', 'volume-not-held', 'volume-restored', 'volume-low-first-up', 'volume-click-stopped', 'timeline-pointer-stopped', 'timeline-not-reached', 'timeline-down-stays', 'timeline-no-seek', 'memory-not-kept', 'memory-timeline-not-kept', 'memory-back-ring-stays'
 if ($BreakCase.Length -gt 0 -and $names -cnotcontains $BreakCase) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
 
 if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }

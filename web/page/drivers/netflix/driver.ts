@@ -13,7 +13,9 @@
 // Back closes the panel and brings the ring back to its button; a panel Netflix closes gives the ring back to its button too (W3–W5, W7). ↑ on the row
 // puts the ring on the timeline, ←/→ and OK there are the player keys, and ↓ brings the ring back to its button (W1, W11); OK on the volume opens its
 // slider, whose ↑/↓ press it one step (W3, 13.8). ↑ outside the bar and the panel does nothing, so the trusted keys stay `Space` and the side arrows
-// (W2). The order is overlay > panel > bar > prompt > player (W6).
+// (W2). ↓ puts the ring on the control used last for the same title (a series or a film, by its id), and on play/pause without it (W1, 13.9); the page
+// remembers it for the life of the document only. Leaving the app (`onPause`, W8) hides the bar with its ring as it closes a panel.
+// The order is overlay > panel > bar > prompt > player (W6).
 // Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Po zamknięciu OSK driver zdejmuje fokus z pola i stawia ring na wynikach (`onOskClosed`), a fakt `textFocus`, styl pola i zawieszenie ringu należą do PageRuntime. Samo wpisywanie należy do epic-osk.
 // Ekran błędu na `/watch/<id>` przeładowuje ten adres przez `reloadPaused`: ponowne wejście odzyskuje odcinek (pomiar S8), a nowy dokument stoi do OK. Ring na głównej akcji zostaje, bo reload może odmówić.
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
@@ -22,7 +24,7 @@ import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { PlaybackInfo, ServiceDriver } from '../../runtime/driver';
 import type { FocusEngine, FocusRow } from '../../runtime/focus';
 import { BUTTON, overlayButtons, overlayMain, PROMPTS, shownOnWatch, WATCH_VIEW, withoutScroll, type ActionTarget } from './watch-dom';
-import { barAction, barHasRing, barPending, dropBar, resetBar, ringBarButton, showBar, syncBar } from './watch-bar-controller';
+import { barAction, barHasRing, barPending, dropBar, rememberedSlot, resetBar, ringBarButton, showBar, syncBar } from './watch-bar-controller';
 import { closeOpenPanels, closePanel, dropPanelRing, giveUpOpening, openPanel, panelAction, resetPanel, syncPanel } from './watch-panel-controller';
 import { panelKindOf } from './watch-panel-kinds';
 
@@ -529,6 +531,16 @@ function playingTitleId(playerApp: PlayerApp): string | null {
   return found;
 }
 
+/**
+ * The key of the title on the screen for the memory of the bar (W1, 13.9): the id of the series, or of the film. A text of the title is content (AD-13),
+ * and the next episode of a series keeps the id. `null` without a player model: the bar then neither keeps nor uses a memory.
+ */
+function titleKey(document: Document): string | null {
+  const info = netflixDriver.playbackInfo?.({ document, location: document.location });
+  if (info === null || info === undefined) return null;
+  return info.seriesId ?? info.videoId ?? null;
+}
+
 export const netflixDriver: ServiceDriver = {
   // Pierwsze dopasowanie wygrywa. Tekst `body` czytamy tylko na `/watch` bez `video`, czyli w ładowaniu i na ekranie, którego
   // struktury nie znamy: tytuł ze zdaniem limitu może dać chwilowe `limit`, które znika po starcie `video`.
@@ -595,8 +607,10 @@ export const netflixDriver: ServiceDriver = {
       }
       // The bar before the prompt (W6): with the ring in its row (or waiting for its buttons after ↓) the keys are the bar's, and a prompt
       // that shows meanwhile does not take the ring. ↓ without a ring shows the bar, also over a prompt (W1).
-      if (barHasRing(document, focus) || barPending()) return barAction(key, repeat, document, focus, (playerKey) => playerAction(playerKey, document, trustedKey));
-      if (key === 'down') return showBar(document, focus);
+      if (barHasRing(document, focus) || barPending()) {
+        return barAction(key, repeat, document, focus, (playerKey) => playerAction(playerKey, document, trustedKey), titleKey(document));
+      }
+      if (key === 'down') return showBar(document, focus, rememberedSlot(titleKey(document)), true);
       // OK outside the bar: an opening clicked before is given up, as for the keys that move on.
       if (key === 'ok') giveUpOpening(document);
       const prompt = syncPrompt(document, focus);
@@ -786,12 +800,14 @@ export const netflixDriver: ServiceDriver = {
     return true;
   },
 
-  // W8: leaving the app with the panel open ends as without it, so the panel closes before the runtime stops the video, and the ring goes.
+  // W8: leaving the app with the panel or the bar open ends as without them, so the panel closes before the runtime stops the video, and the ring
+  // and the bar go (AD-6 "Schowanie"). Nothing moves the bar after this: the bar Netflix still shows goes away by itself, and OK resumes the video.
   onPause({ document, focus }) {
     // First: `closePanel` forgets the opening, and a clicked one would draw its panel after the user left; the tick closes it then.
     giveUpOpening(document);
     closeOpenPanels(document, focus);
     dropPanelRing(focus);
+    dropBar(focus);
   },
 
   // `/watch` startuje odtwarzanie sam, także po cichym reloadzie w tle, a podgląd na `/browse` nie jest odtwarzaniem do trzymania.
