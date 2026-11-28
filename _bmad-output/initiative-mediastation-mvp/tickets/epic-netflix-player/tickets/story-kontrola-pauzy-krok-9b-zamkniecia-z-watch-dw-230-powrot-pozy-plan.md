@@ -3,7 +3,7 @@ title: 'Kontrola pauzy: krok 9b zamknięcia z watch (DW-230), powrót pozycji (D
 type: 'bugfix'
 ticket: '11'
 created: '2026-11-28'
-status: 'built'
+status: done
 baseline_revision: 'aefd181f46827e3a6349ef0af96d711406f0f637'
 route: 'full'
 route_source: 'pinned'
