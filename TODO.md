@@ -1,0 +1,7 @@
+ - Showing Moonlight hosts and applications on these hosts in MediaStation
+ - Settings and configuration inside application instead of manual editing of  config files
+ - Replace E2E tests with a test suite that doesn't require desktop and display
+ - Streaming services adapters smoke tests running nightly
+ - More streaming services integrations: Prime Video, Disney, Apple TV, SkyShowtime, HBO Max, YouTube, Crunchyroll
+ - Integration of BMad with Nimbalyst trackers
+ - Integration with AI Assistant with MCP server (eg. for video recommendations and automatically playing them)

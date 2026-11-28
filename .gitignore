@@ -21,3 +21,5 @@ __pycache__/
 
 # Local install packages (tools/package.ps1)
 /artifacts/
+# bmad-eval run reports (large transcripts, local only)
+/_bmad-output/eval-reports/
