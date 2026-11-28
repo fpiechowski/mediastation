@@ -187,3 +187,30 @@ Ryzyka resztkowe: prawdziwa nakładka razem z przyciskiem pominięcia nie była 
 
 Etap: plan (Plan 13.5), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 Wynik: plan na trasie `full` (`pinned`), `risk: medium` jak we wpisie (bez podniesienia: jedna zmiana kolejności w `driver.ts`, kontrakty bez zmian). Bramka READY FOR DEVELOPMENT: po jednej naprawie (ścieżka pliku w zadaniu żywych bramek, AC dla dokumentów i rejestru) przeszła. Decyzje (auto): D1 fałszywa nakładka zabiera ring i OK (heurystyka bez zmian), D3 znane czerwone kroki bramek (DW-156, DW-255), żywe bramki raz w etapie dev według briefu i ponownie w E2E. Ostrzeżenie `oversized`: macierz W6 ma 11 wierszy. Render skilla: `render_skill.py` dał `[WinError 5]`, `tools/render-skill-retry.py` przeszedł (AGENTS.md). `tickets.py find 13.5` bez folderu dał „no active initiative”; z folderem inicjatywy przeszedł.
+
+## Verification checks
+
+Etap: weryfikacja (Verification 13.5), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; sprawdzone poleceniem z AGENTS.md). HEAD: `11daa91e45ecd3ca7c24e1eac22c19b7ca601813`. Czas: 2026-11-28, ok. 06:10–06:35 czasu lokalnego (logi narzędzi pokazują 05:xx, to ich zegar).
+
+| # | Scenariusz (`verify` wpisu 5 / kryterium planu) | Polecenie lub działanie | Wynik | Dowód |
+|---|---|---|---|---|
+| 1 | `npm run contracts`, `npm run typecheck`, `npm test` (AC 1) | `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` w `web/` z HEAD | pass | kody 0; `npm test`: 54 pliki, 2155 testów PASS |
+| 2 | Nakładka i przycisk naraz: tik, OK, ←/→, klawisz przed tikiem (macierz) | `vitest run` (verbose) `watch-interrupt.test.ts`, czytane przypadki `pierwszeństwo (W6, DW-219)` | pass | 2 nakładki × 2 przyciski × (tik, OK, ←/→, klawisz przed tikiem) PASS; asercje: ring na głównej akcji, 1 klik w nią, 0 w przycisk, 0 `trustedKey`, wynik `overlay`/`ring` |
+| 3 | ↓ przy nakładce: ruch po nakładce, bez kliku `control-audio-subtitle`, panel się nie otwiera | te same testy (2 przypadki z `watch-skip-intro`) | pass | PASS; test asertuje wynik `none`, 0 klików, brak panelu (nakładka z jednym rzędem, ruch po przyciskach pokrywa test ←/→) |
+| 4 | Nakładka po przycisku, nakładka znika, sam przycisk (R5), fałszywa nakładka D1 | te same testy + `watch-prompts.test.ts` (R5 bez zmian) | pass | wszystkie PASS; `watch-prompts.test.ts` zielony bez zmian; fałszywa nakładka: ring i OK na obcym przycisku, po zniknięciu ring na przycisku |
+| 5 | Nakładka przy otwartym panelu zamyka panel (W6) | `watch-panel.test.ts`, `W6: precedence` (przypadek panel, przycisk, nakładka) | pass | PASS (cały plik, 55 testów) |
+| 6 | `limit`/`error` z przyciskiem w `WATCH_VIEW` | `watch-prompts.test.ts`, grupa „`limit` i `error` z przyciskiem w `WATCH_VIEW`” | pass | 3 przypadki PASS: ring i OK na głównej akcji błędu |
+| 7 | AC 2: powrót do kolejności 7.14 daje FAIL | `git checkout e9998d2 -- web/page/drivers/netflix/driver.ts`, `vitest run page/drivers/netflix`, potem `git checkout HEAD -- ...` | pass | z bazą: 25 FAIL (24 w `watch-interrupt.test.ts`, 1 w `watch-panel.test.ts`); po przywróceniu 1220/1220 PASS; `git status` czysty |
+| 8 | AC 3: lista plików diffu | `git diff --stat e9998d2`, `--numstat` | pass | 7 plików (AD-6, DW, plan, EXPERIENCE, `driver.ts`, 2 testy); brak `watch-dom.ts`, `watch-panel-controller.ts`, `contracts/`, `src/`; liczby linii tylko zmienione (CRLF) |
+| 9 | AC 4: DW-219 `done`, DW-134 `Update`, AD-6 i W6 | czytanie dodanych linii diffu i wpisu DW-219 | pass | DW-219 `status: done 2026-11-28` + `resolution`; DW-134 `Update 2026-11-28 (auto), Dev 13.5` z nowym właścicielem; AD-6 „Stan kodu (wpis 13.5, DW-219)” i EXPERIENCE W6 opisują kolejność W6, żadne nie mówi, że przycisk ma pierwszeństwo |
+| 10 | Bramka `tools/check-netflix-dpad.ps1` | po `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` (kod 0) | pass | kod 0, VERDICT PASS (krok 14 bez czerwonego); `%LOCALAPPDATA%\MediaStation\logs\netflix-dpad-evidence-20261128-051230` |
+| 11 | Bramka `tools/check-netflix-pause.ps1` | przebieg 1 i przebieg 2 (jeden powtórzony) | pass (po jednym powtórzeniu) | przebieg 1: kod 1, VERDICT FAIL (5 problemów), dowody `netflix-pause-evidence-20261128-051752`; wszystkie z jednego łańcucha: krok 8e `page-error-hidden`, `no video to resume 20 s after the return, none in 40 s (video False, readyState none, paused none, onWatch True, view True, ...)` = znany podpis DW-255, a pozostałe cztery to jego skutki (`page error, foreground: no video`, `page error, guard`, `run aborted: page-error-hidden`, `restore (finally)`: brak wideo, więc brak seeka). Przebieg 2: kod 0, VERDICT PASS, `netflix-pause-evidence-20261128-052234`, krok 8e zielony |
+| 12 | Bramka `tools/check-smoke.ps1` (`--smoke netflix`, kopia profilu) | jeden przebieg | pass | kod 0, VERDICT PASS (2 przebiegi na żywo), `smoke-evidence-20261128-052805` |
+| 13 | Prawdziwa nakładka razem z przyciskiem pominięcia na koncie | brak | not-applicable | nie da się jej wywołać na koncie bez długiego oglądania i innego odcinka (Notes epiki 2026-11-27); obserwacja idzie do zbiorczego odbioru MVP na UM760 (DW-134) |
+| 14 | `dotnet test` | brak | not-applicable | kontrakty i `src/` bez zmian |
+
+Uwagi:
+- Przebieg 1 kontroli pauzy: krok 8e wrócił czerwony, więc DW-255 dostaje trzecią obserwację (dwa czerwone, dwa zielone przebiegi z 8.9 i 8.11 plus ten i przebieg dev). Kontrola nie przywróciła wtedy pozycji (`restore`: `sought false`, pozycja startowa 267,18 s, tytuł 1 z `progress-card`); przebieg 2 przeszedł cały, łącznie z przywróceniem, i dalej to ostatni stan konta. Pozycja tytułu na koncie mogła się przez przebieg 1 różnić o kilka sekund od startowej (ok. 3 s), a przebieg 2 zapisał nowy punkt startowy. Wpływu na konto poza tym nie ma.
+- Przebieg 1 jest czerwonym krokiem 8e z D3 (`none in 40 s`, DW-255); przebieg 2 dowodzi, że zmiana go nie powoduje. Nie traktuję tego jako `fail` zmiany.
+
+Verification verdict: pass
