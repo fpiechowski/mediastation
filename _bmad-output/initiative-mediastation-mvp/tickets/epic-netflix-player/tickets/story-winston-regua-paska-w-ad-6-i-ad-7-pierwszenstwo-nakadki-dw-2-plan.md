@@ -3,7 +3,7 @@ title: 'Winston: reguła paska w AD-6 i AD-7, pierwszeństwo nakładki (DW-219) 
 type: 'chore'
 ticket: '3'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '0bc21f2ee0c8a970793442bf2855f55464ddeea8'
 route: 'full'
 route_source: 'pinned'
