@@ -3,7 +3,7 @@ title: 'Sally: UX paska kontrolek po pomiarze — nowe W1, W2, W5, W6, W7, W10, 
 type: 'chore'
 ticket: '2'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: 'f220056878e437ae2a8b941d17b6cf8e3a755c1b'
 route: 'full'
 route_source: 'pinned'
