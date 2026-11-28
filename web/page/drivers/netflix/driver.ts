@@ -3,9 +3,10 @@
 // OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
 // An OK without a ring on `browse` before any card is on the screen does nothing. Every key returns the kind of element it hit (`actionResult`).
 // Back: `root` odpowiada `false` i wychodzi na Home, a reszta sama wraca: modal i `title` zamyka przycisk karty, `search` link `nav-home`, a `watch` historia.
-// Na `watch` bez przycisku i bez nakładki OK i strzałki w bok to zaufane klawisze odtwarzacza, a reszta klawiszy nic nie robi. Widoczny przycisk pominięcia albo następnego odcinka
-// dostaje ring bez klawisza, a OK klika go zamiast pauzy. Każdy inny pokazany przycisk w `WATCH_VIEW` poza własnymi przyciskami odtwarzacza
-// to nakładka przerywająca odtwarzanie: ring staje na jej głównej akcji, strzałki chodzą po jej przyciskach, a OK klika przycisk z ringiem. OK na zatrzymanym wideo woła `play()` bez klawisza, a OK na grającym dalej pauzuje klawiszem.
+// On `watch` without a prompt and without an overlay, OK and the side arrows are the trusted player keys and every other key does nothing.
+// Any other shown button in `WATCH_VIEW` besides the player's own buttons is an overlay that interrupts playback: the ring goes to its main action,
+// the arrows walk its buttons and OK clicks the ringed button. The overlay goes before the skip or next-episode prompt (W6, DW-219).
+// A visible prompt without an overlay gets a ring with no key, and OK clicks it instead of pausing. OK on a stopped video calls `play()` with no key, and OK on a playing one pauses with a key.
 // On `watch` ↓ opens Netflix's audio and subtitle panel with page events only, an inset ring walks its columns, OK clicks an item and Back
 // closes it (EXPERIENCE W1–W10); ↑ outside the panel does nothing, so the trusted keys stay `Space` and the side arrows (W2).
 // Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Po zamknięciu OSK driver zdejmuje fokus z pola i stawia ring na wynikach (`onOskClosed`), a fakt `textFocus`, styl pola i zawieszenie ringu należą do PageRuntime. Samo wpisywanie należy do epic-osk.
@@ -548,30 +549,27 @@ export const netflixDriver: ServiceDriver = {
     if (screenName(document) === 'watch') {
       // Bez widoku odtwarzacza nie ma czego pauzować, a klawisz trafiłby w ładującą się stronę.
       if (!document.querySelector(WATCH_VIEW)) return 'none';
-      // The panel goes before the prompt and the player keys (W6), and none of its keys is a trusted key (W2).
+      // W6 chain: the panel, then an interrupting overlay, then the skip prompt, then the player keys. None of the panel keys is a trusted key (W2).
       const panelTarget = panelAction(key, document, focus);
       if (panelTarget !== null) return panelTarget;
-      // Before `syncPrompt`: a key without a player channel that only rang a prompt the tick had not reached yet is `ring`.
-      const beforePrompt = focus.current();
+      // Before `syncOverlay` and `syncPrompt`: a key without a player channel that only rang an overlay or a prompt the tick had not reached yet is `ring`.
+      const before = focus.current();
       // Stan czytany przy klawiszu, a nie z tiku: OK nie kliknie przycisku, który właśnie zniknął, ani nie zapauzuje przy tym, który właśnie się pokazał.
+      const overlay = syncOverlay(document, focus);
+      if (overlay.length > 0) {
+        // Nakładka może mieć kilka przycisków, więc klawisz spoza nich tylko stawia ring na głównej akcji, a klika dopiero OK z ringiem.
+        if (before === null || !overlay.includes(before)) return 'ring';
+        if (key === 'ok') {
+          before.click();
+          return 'overlay';
+        }
+        withoutScroll(overlay, () => focus.move(lineRows(overlay), key));
+        return ringResult(focus, before);
+      }
       const prompt = syncPrompt(document, focus);
       if (key === 'ok' && prompt !== null) {
         prompt.click();
         return 'prompt';
-      }
-      if (prompt === null) {
-        const before = focus.current();
-        const overlay = syncOverlay(document, focus);
-        if (overlay.length > 0) {
-          // Nakładka może mieć kilka przycisków, więc klawisz spoza nich tylko stawia ring na głównej akcji, a klika dopiero OK z ringiem.
-          if (before === null || !overlay.includes(before)) return 'ring';
-          if (key === 'ok') {
-            before.click();
-            return 'overlay';
-          }
-          withoutScroll(overlay, () => focus.move(lineRows(overlay), key));
-          return ringResult(focus, before);
-        }
       }
       const video = document.querySelector('video');
       if (key === 'ok' && video !== null && video.paused && !video.ended) {
@@ -583,7 +581,7 @@ export const netflixDriver: ServiceDriver = {
         return 'player';
       }
       const trusted = WATCH_KEYS[key];
-      if (trusted === undefined) return ringResult(focus, beforePrompt);
+      if (trusted === undefined) return ringResult(focus, before);
       trustedKey(trusted);
       return 'player';
     }
@@ -700,9 +698,10 @@ export const netflixDriver: ServiceDriver = {
   onTick({ document, focus }) {
     // Nakładka po przycisku i po `limit`/`error`: widok błędu w `WATCH_VIEW` przed swoim `screen` to też przyciski spoza odtwarzacza.
     if (reported === 'watch') {
-      // Before the prompt: an overlay closes the panel, and an open panel keeps the ring from the prompt (W6).
+      // W6 chain: an overlay closes the panel and takes the ring from the prompt, and an open panel keeps the ring from the prompt.
       syncPanel(document, focus);
-      if (syncPrompt(document, focus) === null && soleTargets(document, focus) === null) syncOverlay(document, focus);
+      const overlay = soleTargets(document, focus) === null ? syncOverlay(document, focus) : [];
+      if (overlay.length === 0) syncPrompt(document, focus);
       return;
     }
     if (document.querySelector(MODAL) !== null) return;
