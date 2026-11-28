@@ -3,7 +3,7 @@ title: 'Pomiar paska kontrolek na żywym odtwarzaczu: niezaufany klik kontrolek 
 type: 'chore'
 ticket: '1'
 created: '2026-11-27'
-status: 'built'
+status: done
 baseline_revision: '423e6d3228acf48a5e164cd7058b032d8d7e2625'
 route: 'full'
 route_source: 'pinned'
