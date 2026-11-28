@@ -273,3 +273,27 @@ Przegląd: 32 uwagi (high 0, medium 2 w jednym wpisie, low 24, false 6). Poprawi
 Weryfikacja po poprawkach: `dotnet test` 5444 zaliczone, 0 błędów, 1 pominięty; `web`: `npm run contracts`, `npm run typecheck` kod 0, `npm test` 55 plików, 2202 testy; `tools/run-all-check-selftests.ps1` PASS (24 × 2 edycje); żywe bramki: D-pad przebieg 1 PASS (przed poprawkami przeglądu, `...064812`), pauza PASS (`netflix-pause-evidence-20261128-065835`), `check-smoke.ps1` PASS (`smoke-evidence-20261128-070822`); po poprawkach przeglądu D-pad: przebieg 2 czerwony w 14c (`watch-keys-bar-hold`, odczyt za późno, naprawione w Plan Change Log), przebieg 3 czerwony w kroku 16 (`unexpected log warn: inputHookReregistered`, jednorazowy ostrzegawczy wpis watchdogu hooka wejścia 11.15, niezwiązany z paskiem; kroki 14 i 15 przeszły), przebieg 4 PASS, kod 0 (`netflix-dpad-evidence-20261128-084753`: ring `control-play-pause-play` po ↓, → `control-volume-high`, 4 s po klawiszu ten sam ring i pasek, ← z powrotem, → do `control-audio-subtitle`, OK otwiera panel, Back zamyka go i stawia ring na przycisku, drugi Back chowa ring, `handled` true, 0 `pageScreen`).
 Pauza i smoke nie biegły po poprawkach przeglądu (zmieniły się tylko `onBack` z nakładką i brak ruchu przy `repeat`); ich drugi przebieg należy do weryfikacji.
 Ryzyka: `inputHookReregistered` w kroku 16 (jeden przebieg z czterech) do obserwacji w weryfikacji; OK na głośności, odcinkach i prędkości to `none` do wpisów 13.7–13.8 (DW-198 `Update`); `onPause` nie zdejmuje jeszcze ringu paska (wpis 13.9, ring schodzi sam po 6 s).
+
+## Verification checks
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series; sprawdzone poleceniem z AGENTS.md). HEAD: `c372bafb7727941cf42cddacf7c22d2d065d8ac7`. Czas: 2026-11-28, 10:17–10:55. Weryfikacja 13.6 (Verification), próba 1. Aplikacja zbudowana z HEAD (`dotnet publish ... -c Release -r win-x64 --self-contained true`).
+
+| Wpis `verify` / kryterium | Polecenie lub działanie | Wynik | Dowód |
+|---|---|---|---|
+| `npm run contracts`, `typecheck`, `npm test` | w `web/` | pass | kod 0 każde; Vitest 55 plików, 2202 testy, 0 błędów (`watch-bar.test.ts` 40 testów) |
+| Przypadki wierszy macierzy w `watch-bar.test.ts` i `repeat` w `runtime.test.ts` | Vitest | pass | 40 testów paska zielone; `runtime.test.ts` ma przypadki `repeat` |
+| AC3: mutacja gałęzi paska | zakomentowane l. 577–578 `driver.ts` (`barAction` i `showBar` w `onAction`), `vitest run watch-bar.test.ts` | pass | 31 FAIL z 40; po cofnięciu 40 PASS; drzewo czyste (`git status`) |
+| `dotnet test MediaStation.slnx` | pełny przebieg ×3 | pass (uwaga) | przebieg 1: kod 2, 1 błąd w `MediaStation.App.Tests` (nazwy testu nie zapisałem); `dotnet test --project tests/MediaStation.App.Tests` 0 błędów; przebieg 3 pełny: kod 0, 5444 testów, 5443 zaliczone, 1 pominięty (DW-301), 0 błędów. Błąd z przebiegu 1 się nie powtórzył; nie porównywałem z `master`, więc nie nazywam go DW-348 (guess: flake DW-348) |
+| `check-watch-keys-prompt`, `check-dpad-verdict`, `check-dpad-title-steps`, `check-dpad-login-step` | `powershell -NoProfile -ExecutionPolicy Bypass -File` | pass | kod 0 każdy |
+| `check-checks-module`, `check-run-entries` | 5.1 i `pwsh -NoProfile -File` | pass | kod 0 w obu edycjach |
+| `run-all-check-selftests.ps1` | 5.1 | pass | `SELFTESTS PASS: 24 checks x 2 editions (5.1 i 7), 604.4 s, 0 failed runs` |
+| AC `git diff --stat ffce0cc` | czytanie | pass | 51 plików, 2203 wstawień, 507 usunięć; tylko pliki z Tasks, plan i dwa dokumenty; bez `runtime/focus.ts` i `config\`; brak pełnych przepisań (CRLF) |
+| Żywo: `tools/check-netflix-dpad.ps1` (krok 14, 14c z D8) | po publish z HEAD | pass | kod 0, `VERDICT PASS`, bez znanego czerwonego kroku; dowody `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\netflix-dpad-evidence-20261128-093856`. `watch-keys-bar`: ↓ `ringUia` `control-play-pause-play`, 1 ring, `paused`/`t` bez zmian; → `control-volume-high`; `hold` (4 s) ten sam ring i `barShown` true; ← z powrotem na play/pauzie; → do `control-audio-subtitle`. `watch-keys-panel-open`/`-walk`; `watch-keys-panel-back`: `handled` true, `ringUia` `control-audio-subtitle`, `insetRings` 0, `screens` 0, `panelStopped` 0, `nextStopped` 0; `watch-keys-bar-back`: `handled` true, 0 ringów, `screens` 0, `paused` i `t` bez zmian, `nextStopped` 0. Zrzut `watch-bar.png` obejrzany: ring na przycisku play, pasek widoczny |
+| Żywo: `repeat` w logu `pageActionDelivered` | log aplikacji `mediastation-2026-11-28.jsonl`, okno 09:4x | pass | 25 wpisów `"repeat":true` (trzymane →) i 93 `"repeat":false` |
+| Żywo: `tools/check-netflix-pause.ps1` | po D-padzie | pass | kod 0, `VERDICT PASS`, `netflix-pause-evidence-20261128-094446`; krok 8e zielony za pierwszym razem |
+| Żywo: `--smoke netflix` (`tools/check-smoke.ps1`) | po pauzie | pass | kod 0, `VERDICT PASS`, `smoke-evidence-20261128-095011` |
+| OK na `control-next` i prawdziwy pilot | — | not-applicable | inny odcinek na koncie (Notes epiki 2026-11-27); Vitest sprawdza klik, pilot idzie do zbiorczego odbioru na UM760 |
+
+Uwagi: `inputHookReregistered` z kroku 16 (ryzyko z dev) nie wystąpiło w tym przebiegu D-pada. Żadnego kliku na `control-next` ani pozycji panelu odcinków. Nie zmieniałem kodu, testów ani skryptów.
+
+Verification verdict: pass
