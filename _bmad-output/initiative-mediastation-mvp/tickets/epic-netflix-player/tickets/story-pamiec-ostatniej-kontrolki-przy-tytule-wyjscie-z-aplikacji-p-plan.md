@@ -3,7 +3,7 @@ title: 'Pamięć ostatniej kontrolki przy tytule, wyjście z aplikacji przy pask
 type: 'feature'
 ticket: '9'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '8b3f1a5c3bce6d63772165ae92657e228b5a5559'
 route: 'full'
 route_source: 'pinned'
