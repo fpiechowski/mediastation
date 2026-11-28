@@ -125,6 +125,44 @@ Fakty z pomiaru 13.1, na których stoją decyzje. Rekomendacje (R) są punktem s
 
 ## Implementation Notes
 
+2026-11-28, Winston 13.3 (dev), ran on UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; polecenie z AGENTS.md w tej sesji).
+
+1. **Sesja.** `bmad-agent-architect`, potem `bmad-architecture` w trybie aktualizacji, headless. Memlog `architecture-mediastation/.memlog.md` ma 8 nowych wpisów: D1–D6, poprawkę z bramki recenzji i `event`. Spine nie jest destylowany od nowa. Zmiany są punktowe, tylko w AD-1, AD-6 i AD-7, bo plan zabrania przepisywać inne AD.
+2. **Decyzje (auto), 2026-11-28.**
+   - **D1** według R, z dwiema stałymi. Ostatni ruch idzie najpóźniej 2,5 s po klawiszu, więc pasek znika ok. 5 s po klawiszu (W11), a nie po 5 + 2,5 s. Ring schodzi najpóźniej 6 s po klawiszu: pasek, który trzyma prawdziwa mysz, to wtedy pasek Netflixa bez ringu (W1). Stan paska to ring PageRuntime, bez osobnej flagi, więc flaga nie rozjedzie się z DOM.
+   - **D2** z odstępstwem od R. Głośność, odcinki i prędkość otwiera sekwencja najechania, a nie `click()`. Powód: panel odcinków po `click()` zamknął w pomiarze tylko `Escape`, a driver go nie wysyła; po najechaniu zamyka go opuszczenie przycisku. Trzy nowe panele mają więc jeden mechanizm. Dźwięk i napisy zostają przy `click()` z 12.9, bo J5 to potwierdził. `control-next` to `click()`, a pozycje odcinków to pełna sekwencja z `pointerdown` (według R; obie tylko w Vitest).
+   - **D3** według R. Dodane: wartość suwaka nie jest pozycją 1:1 (25 % osi daje 0,207, 75 % daje 0,796), więc driver liczy punkt z geometrii suwaka. Krok sprawdzają Vitest i żywa kontrola 13.8.
+   - **D4** według R: lista `PageActionTarget` bez zmian. W kodzie `SmokeFlow.OnActionAnswered` czyta `target` tylko na `browse`, a Orchestrator go nie czyta.
+   - **D5** według R: nowy fakt `ringRecovered { during: action|tick }`, wysyła go PageRuntime, host loguje `pageRingRecovered` na `info` bez Eventu, rekord w Core, buduje 13.13. Pole `during` zamiast rodzaju rzędu: runtime nie zna rodzajów rzędów (zna je tylko driver), ale zna moment odzyskania.
+   - **D6** (nowa, poza D1–D5): `action` dostaje wymagane pole `repeat: bool`, a driver dostaje `onAction(key, api, repeat)`. Powód: W11 chce, żeby `repeat` w rzędzie paska nic nie robił, a na osi czasu i na suwaku powtarzał krok. Dziś `Orchestrator.Home.PageKeyOf` daje ten sam `PageActionKey` dla `press` i `repeat` strzałki, a `SendPageAction` i `PageAction` nie mają fazy. Stare zdanie AD-6 „`action` nie ma fazy” przeczyłoby więc W11. Buduje 13.6, ale opis wpisu 13.6 w `tickets.toml` tego nie ma (Open w handoffie dla 13.4).
+3. **AD-8 bez zmian.** Jego zdanie o `SendPageAction` dla `press` i `repeat` strzałek zostaje prawdziwe, a pole `repeat` opisuje AD-7.
+4. **Znaczniki.** Każda zmiana paska ma `2026-11-28 (auto), ticket 13.3, plan 13.1 „Wynik pomiaru”`. Pełna ścieżka planu 13.1 jest w AD-1 i w nagłówku punktu paska. Wyjątek: fakt `ringRecovered` (D5) ma `DW-154` zamiast planu 13.1, bo ta decyzja nie wynika z pomiaru, a odnośnik do 13.1 byłby fałszywym źródłem.
+5. **Bramka recenzji.** `lint_spine.py` daje 50 × `placeholder` `low`, tak samo jak plik na `baseline_revision`. To fałszywe trafienia notacji pól logu (np. `{reason}`); innych kategorii nie ma. Oba lensy z `finalize_reviewers` biegły w tej sesji, po kolei, bez subagentów, bo brief zabrania subagentów. Niezależny odczyt robi etap weryfikacji (`bmad-architecture` w trybie walidacji).
+   - Lens technologii: wpis nie dodaje technologii ani wersji. Fakty DOM Netflixa pochodzą z żywego pomiaru 13.1 na UM760.
+   - Lens adwersarza znalazł dwie dziury i obie są poprawione. Reguła Back w AD-6 nie znała paska, więc 13.6 zrobiłby `history.back()` przy pasku z ringiem, wbrew W5. `onPause` nie znał paska (W8). Pary bez dziury: 13.6 i 13.7 (jeden właściciel ruchu paska), 13.6 i 13.8 (kształt `repeat` ustalony), 13.5 i 13.6 (kolejność przez `after`), 13.13 (`during` z zamkniętej listy).
+6. **Nie zmierzone, z właścicielem.** Czy panel otwarty najechaniem stoi przy ruchu paska: żywe kontrole 13.7 i 13.8 (zapas: `click()` poza głośnością). Pomiar 13.1 szedł bez PageRuntime, więc bez arkusza `pointer-events: none` z 8.23; `dispatchEvent` omija trafianie CSS, a krok 14c kontroli D-pada otwiera dziś panel tą samą drogą z PageRuntime.
+7. **Polecenia z Verification** (przed commitem, względem `baseline_revision`):
+   - `git diff --stat` poza `architecture-mediastation/`, planem i `build-metrics.jsonl`: pusty wynik.
+   - `git diff --stat` w `architecture-mediastation/`: `.memlog.md` +8, `architecture-mediastation.md` 43 linie (+34/−9) z 969.
+   - CRLF: `969 969`.
+   - `git grep -n "przycisk pominięcia przed nakładką"`: brak dopasowania (kod 1).
+   - Linie `+` z `13.3` w diffie architektury: 13 (≥ 5).
+   - EXPERIENCE: `git diff --stat` pusty.
+8. **AC.**
+
+   | AC | Linia architektury | Wynik |
+   |---|---|---|
+   | Diff tylko w `architecture-mediastation/` i planie, EXPERIENCE bez zmian | polecenia z punktu 7 | pass |
+   | AD-6 ma punkt paska D1–D3 i łańcuch W6 | l. 219–234 („Pasek kontrolek na `watch`”), l. 233 („Pierwszeństwo (W6)”) | pass |
+   | Brak zdania „przycisk pominięcia przed nakładką” jako reguły | l. 218 („Pierwszeństwo: łańcuch W6 …, ze stanem kodu do wpisu 13.5”), l. 233 (stan kodu ze story 7.14, 13.5 go zmienia) | pass |
+   | AD-7 nazywa `actionResult` dla każdego klawisza paska i paneli odcinków, prędkości, głośności; lista bez zmian | l. 252–257 | pass |
+   | AD-1: lista klawiszy strony bez zmian, ze zdaniem o pomiarze 13.1 | l. 93 | pass |
+   | DW-154: fakt, nazwa, kształt, log `info`, budowa 13.13 | l. 265 i wiersz tabeli l. 283 | pass |
+   | Każde zmienione zdanie ma datę, `(auto)` i plan 13.1 | wszystkie znaczniki wpisu; wyjątek D5 z powodem w punkcie 4 | pass z wyjątkiem |
+   | Brak sprzeczności z W1–W11 i tabelą kontekstów | czytanie W1–W11 przy AD-6 l. 197, 202, 215–234 i AD-7 l. 252–270 w tej sesji; walidacja `bmad-architecture` w etapie weryfikacji | pass (własny odczyt), walidacja należy do etapu weryfikacji |
+
+   Inne zmienione miejsca: l. 197 (`onAction(key, api, repeat)`, `player` i `panel` na pasku, `onPause` z paskiem), l. 202 (faza `repeat`), l. 215 (Back z paskiem), l. 216–217 (↓ pokazuje pasek), l. 258 („Faza `repeat` w `action`”), l. 270 (wiersz `action` z `repeat`).
+
 ## Plan Change Log
 
 ## Review Triage Log
