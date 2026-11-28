@@ -175,3 +175,21 @@ Status: built (Dev 13.14, 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMi
 - Zalecenie przeglądu uzupełniającego: `false` (zero poprawek `high`, jedna `medium`).
 - Weryfikacja: `dotnet build` czysty; `dotnet test MediaStation.slnx` 5438 testów, 0 porażek; testy (a) i (b) czerwone przed zmianą portu (10 kasowań po wyjściu; 13 zamiast 3 wpisów), zielone po; `check-run-entries.ps1` i `run-all-check-selftests.ps1` w 5.1 i 7: kod 0. Etap E2E (`check-osk-netflix.ps1 -StrictKnownRed` na żywo, publikacja z gałęzi) nie biegł w tej sesji, zgodnie z planem.
 - Ryzyka resztkowe: żywy przebieg 4.7e jeszcze nie potwierdził poprawki (ten etap należy do E2E); odczyt nie ocenia przycisku, więc puszczenie nad tym samym klawiszem pod innym oknem kończy serię dopiero przez `MouseLeave` okna (Boundaries); prawdziwy pilot-mysz potwierdza zbiorczy odbiór na UM760. `DW-339` `status: done` pisze etap E2E.
+
+## Verification checks
+
+Maszyna: UM760 (MEDIASTATION, F7BSI), HEAD `9cf9cfee8faff655710800e20503e39380560d04`, 2026-11-28 (etap weryfikacji 13.14, próba 1).
+
+| Scenariusz | Polecenie / działanie | Wynik | Dowód |
+|---|---|---|---|
+| Build | `dotnet build MediaStation.slnx` | pass | kod 0, 0 błędów (10 ostrzeżeń z `OrchestratorLoopTests`, poza zmianą) |
+| Testy (AC 4, `## Verification`) | `dotnet test MediaStation.slnx --no-build` | pass | 5438 zielonych, 0 porażek, 1 pominięty (`Dw301_burst_measurement_opt_in`); `WindowOskPortTests` (a)–(f) i `OskWindowHitTestTests` wśród nich. Czerwony wynik (a), (b) sprzed zmiany jest w Implementation Notes (wierzę wpisowi dev; nie odtwarzałem, bo to wymaga cofnięcia kodu) |
+| Testy asertują to, co AC (AC 1, 2) | odczyt testów (a), (b) w `WindowOskPortTests` | pass | (a): 0 kasowań po wyjściu, timer anulowany; (b): brak wpisu `hold` `deleted` po „puszczeniu” poza oknem |
+| `check-run-entries.ps1` | 5.1 i 7 | pass | oba kod 0, `All Get-RunEntries cases passed.` |
+| `run-all-check-selftests.ps1` (AC 5) | 5.1 i 7 | pass | oba kod 0 |
+| CRLF | `git diff c94a92e --stat` | pass | 8 plików, 491+/23-; same zmienione linie |
+| Żywa kontrola (AC 1, 2, 3, 5, 6) | `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` (kod 0), potem `tools/check-osk-netflix.ps1 -StrictKnownRed` | pass | kod 0, `VERDICT PASS`; dowody: `%LOCALAPPDATA%\MediaStation\logs\osk-netflix-evidence-20261128-041532`; `measurements.jsonl`: `cursor-series-exit` deletesAtExit 2, deletesAfterExit 2, deletesLater 2 (różnica 0 ≤ 1, `deletesLater = deletesAfterExit`), `cursor-series-exit-reengage` clipRestored true, `cursor-hold-delete` (3 kasowania, wpisy `hold` 3), `cursor-hold-short` (1 kasowanie, 0 `hold`), `summary` code 0 `knownRed` []; brak linii `KNOWN RED` i rekordu `known-red` w wyjściu; kontrola nie zgłosiła `oskWindowActivated` (jej własna asercja końcowa) |
+| DW-339 | wpis `deferred-work.md` | pass | `status: done 2026-11-28` z `resolution` zapisane w tym etapie (zgodnie z planem) |
+| Prawdziwy pilot-mysz | — | not-applicable | wejście kontroli jest syntetyczne; potwierdza zbiorczy odbiór epiki na UM760 |
+
+Verification verdict: pass
