@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>MediaStation · Pasek kontrolek Netflixa z ringiem (watch)</title>
+<style>
+  /*
+    Key screen: pasek kontrolek odtwarzacza Netflixa z ringiem PageRuntime, TV 1920×1080 (13.2, 2026-11-28 (auto)).
+    Governing spine sections:
+      DESIGN.md      → colors.focus, colors.focus-halo, components.focus-ring-injected,
+                       components.focus-ring-injected-inset, Elevation & Depth (Fokus w Netflixie), Do's and Don'ts.
+      EXPERIENCE.md  → Interaction Primitives → Odtwarzacz Netflixa (watch): tabela kontekstów, W1, W3, W5, W9, W10, W11;
+                       State Patterns → Powierzchnie (Pasek kontrolek widoczny, Panel kontrolki otwarty); Key Flows → J5.
+    Geometry: pomiar 13.1 (okno 1745×981) × 1.1. Spines win on conflict with this mock.
+    Netflix's own UI is NOT designed here: it is a neutral, de-branded approximation (.nf-*).
+    .doc-note = adnotacja dokumentacyjna mocka, nie część produktu (wykluczyć z handoffu).
+  */
+  :root {
+    --ground: #0F1012; --focus: #FFFFFF; --focus-halo: #0F1012;
+    --nf-text: #E5E5E5; --nf-mute: #A3A3A3; --nf-panel: #262626; --nf-track: #5A5A5A; --nf-progress: #E5E5E5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; }
+  body {
+    background: var(--ground); color: var(--nf-text); cursor: none;
+    font-family: "Roboto Flex", Roboto, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  }
+  .screen { position: relative; width: 1920px; height: 1080px; overflow: hidden;
+    background: radial-gradient(ellipse at 60% 35%, #5B5F66 0%, #34373C 45%, #141414 100%); }
+  .screen + .screen { border-top: 4px solid #000; }
+
+  /* ---------- Netflix (poza naszym UI) — przybliżenie ---------- */
+  .nf-shade { position: absolute; left: 0; right: 0; bottom: 0; height: 260px;
+    background: linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,.75) 100%); }
+  .nf-btn { position: absolute; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; }
+  .nf-btn svg { width: 40px; height: 40px; fill: var(--nf-text); }
+  .nf-btn.off svg { fill: var(--nf-mute); }
+  .nf-timeline { position: absolute; left: 22px; top: 932px; width: 1799px; height: 25px; display: flex; align-items: center; }
+  .nf-track { position: relative; width: 100%; height: 6px; border-radius: 3px; background: var(--nf-track); }
+  .nf-track i { position: absolute; left: 0; top: 0; bottom: 0; width: 24%; border-radius: 3px; background: var(--nf-progress); }
+  .nf-knob { position: absolute; left: calc(24% - 11px); top: -8px; width: 22px; height: 22px; border-radius: 50%; background: var(--nf-text); }
+  .nf-time { position: absolute; left: 1838px; top: 934px; font-size: 20px; color: var(--nf-text); }
+  .nf-title { position: absolute; left: 600px; right: 600px; top: 996px; text-align: center; font-size: 26px; color: var(--nf-text); }
+
+  .nf-panel { position: absolute; right: 120px; bottom: 170px; width: 880px; padding: 36px 40px;
+    border: 2px solid #FFFFFF; border-radius: 6px; background: var(--nf-panel); display: flex; gap: 48px; }
+  .nf-col { flex: 1; }
+  .nf-col h3 { font-size: 30px; font-weight: 600; margin-bottom: 18px; }
+  .nf-col ul { list-style: none; max-height: 360px; overflow: hidden; }
+  .nf-col li { position: relative; padding: 14px 18px 14px 54px; font-size: 26px; color: var(--nf-mute); border-radius: 4px; }
+  .nf-col li.sel { color: var(--nf-text); }
+  .nf-col li.sel::before { content: "✓"; position: absolute; left: 18px; top: 13px; color: var(--nf-text); }
+
+  /* ---------- PageRuntime ring — components.focus-ring-injected (na zewnątrz) ---------- */
+  .ring { box-shadow: 0 0 0 5px var(--focus), 0 0 0 8px var(--focus-halo); }
+  /* ---------- components.focus-ring-injected-inset (lista panelu przycina zewnętrzny ring) ---------- */
+  .ring-inset { box-shadow: inset 0 0 0 5px var(--focus), inset 0 0 0 8px var(--focus-halo); }
+
+  .doc-note { position: absolute; top: 110px; right: 24px; max-width: 760px; padding: 10px 16px; border: 2px dashed #5A5A5A;
+    border-radius: 8px; font-size: 20px; line-height: 1.35; color: var(--nf-mute); background: rgba(20,20,20,.92); z-index: 5; }
+  .doc-note b { display: block; font-weight: 500; color: var(--nf-text); margin-bottom: 4px; }
+  .doc-tag { position: absolute; padding: 2px 8px; border: 1px dashed #5A5A5A; border-radius: 4px; font-size: 16px;
+    color: var(--nf-mute); background: rgba(20,20,20,.85); white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<!-- (1) Pasek kontrolek widoczny: ↓ pokazał pasek, ring na kontrolce użytej ostatnio (dźwięk i napisy). -->
+<section class="screen" aria-label="Pasek kontrolek z ringiem">
+  <div class="doc-note"><b>(1) Pasek kontrolek widoczny — W1, W10, W11</b>
+    ↓ pokazał pasek; ring na kontrolce użytej ostatnio przy tym tytule (tu dźwięk i napisy), bez niej na play/pauzie.
+    ←/→ po rzędzie z ringiem: play/pauza · głośność · następny odcinek · odcinki · dźwięk i napisy · prędkość.
+    ↑ na oś czasu. Bez ringu: wstecz, zgłoś problem, −10 s, +10 s, pełny ekran. Chowa się po 5 s bez klawisza.</div>
+
+  <div class="nf-shade"></div>
+  <!-- control-nav-back: bez ringu (Back) -->
+  <div class="nf-btn off" style="left:33px; top:33px"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg></div>
+  <!-- control-flag: bez ringu -->
+  <div class="nf-btn off" style="left:1829px; top:33px"><svg viewBox="0 0 24 24"><path d="M5 21V4h9l.4 2H20v10h-7l-.4-2H7v7z"/></svg></div>
+
+  <!-- timeline: ring na poziomie górnym (tu bez ringu) -->
+  <div class="nf-timeline"><div class="nf-track"><i></i><span class="nf-knob"></span></div></div>
+  <div class="nf-time">41:12</div>
+
+  <!-- control-play-pause-pause -->
+  <div class="nf-btn" style="left:22px; top:990px"><svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></div>
+  <!-- control-back10, control-forward10: bez ringu -->
+  <div class="nf-btn off" style="left:112px; top:990px"><svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg></div>
+  <div class="nf-btn off" style="left:202px; top:990px"><svg viewBox="0 0 24 24"><path d="M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/></svg></div>
+  <!-- control-volume-high -->
+  <div class="nf-btn" style="left:293px; top:990px"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></div>
+  <div class="nf-title">Tytuł · S1:O3 „Odcinek”</div>
+  <!-- control-next -->
+  <div class="nf-btn" style="left:1447px; top:990px"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6zM16 6h2v12h-2z"/></svg></div>
+  <!-- control-episodes -->
+  <div class="nf-btn" style="left:1537px; top:990px"><svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg></div>
+  <!-- control-audio-subtitle: RING (focus-ring-injected) -->
+  <div class="nf-btn ring" style="left:1660px; top:990px"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H6l-2 2zm3 5h4v2H7zm6 0h4v2h-4zm-6 3h10v2H7z"/></svg></div>
+  <!-- control-speed -->
+  <div class="nf-btn" style="left:1750px; top:990px"><svg viewBox="0 0 24 24"><path d="M12 4a9 9 0 0 0-7.8 13.5h15.6A9 9 0 0 0 12 4zm1 9.7-1.4 1.4-1-1L15 9z"/></svg></div>
+  <!-- control-fullscreen-enter: bez ringu -->
+  <div class="nf-btn off" style="left:1840px; top:990px"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></div>
+  <span class="doc-tag" style="left:1590px; top:946px">ring: dźwięk i napisy</span>
+</section>
+
+<!-- (2) Panel kontrolki otwarty: OK na dźwięku i napisach otworzył panel, ring na pozycji (wariant inset). -->
+<section class="screen" aria-label="Panel dźwięku i napisów z ringiem">
+  <div class="doc-note"><b>(2) Panel kontrolki otwarty — W3, W4, W5, W9</b>
+    OK na przycisku otworzył panel Netflixa; ring na pozycji (focus-ring-injected-inset, lista przycina zewnętrzny ring).
+    ↑/↓ po kolumnie, ←/→ między kolumnami, OK wybiera i panel zostaje. Back: panel znika, ring wraca na przycisk dźwięku i napisów.
+    Biała ramka panelu to rysunek Netflixa, nie fokus. Pasek nie chowa się przy otwartym panelu.</div>
+
+  <div class="nf-shade"></div>
+  <div class="nf-panel">
+    <div class="nf-col"><h3>Dźwięk</h3>
+      <ul>
+        <li class="sel">Angielski [Oryginalny]</li>
+        <li>Polski — lektor</li>
+        <li>Polski — dubbing</li>
+      </ul>
+    </div>
+    <div class="nf-col"><h3>Napisy</h3>
+      <ul>
+        <li>Wyłączone</li>
+        <li class="sel ring-inset">Polski</li>
+        <li>Angielski</li>
+        <li>Angielski [CC]</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="nf-timeline"><div class="nf-track"><i></i><span class="nf-knob"></span></div></div>
+  <div class="nf-time">41:12</div>
+  <div class="nf-btn" style="left:22px; top:990px"><svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></div>
+  <div class="nf-btn off" style="left:112px; top:990px"><svg viewBox="0 0 24 24"><path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"/></svg></div>
+  <div class="nf-btn off" style="left:202px; top:990px"><svg viewBox="0 0 24 24"><path d="M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"/></svg></div>
+  <div class="nf-btn" style="left:293px; top:990px"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg></div>
+  <div class="nf-title">Tytuł · S1:O3 „Odcinek”</div>
+  <div class="nf-btn" style="left:1447px; top:990px"><svg viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6zM16 6h2v12h-2z"/></svg></div>
+  <div class="nf-btn" style="left:1537px; top:990px"><svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg></div>
+  <!-- control-audio-subtitle: bez ringu, gdy panel ma ring (jeden fokus) -->
+  <div class="nf-btn" style="left:1660px; top:990px"><svg viewBox="0 0 24 24"><path d="M4 4h16v12H6l-2 2zm3 5h4v2H7zm6 0h4v2h-4zm-6 3h10v2H7z"/></svg></div>
+  <div class="nf-btn" style="left:1750px; top:990px"><svg viewBox="0 0 24 24"><path d="M12 4a9 9 0 0 0-7.8 13.5h15.6A9 9 0 0 0 12 4zm1 9.7-1.4 1.4-1-1L15 9z"/></svg></div>
+  <div class="nf-btn off" style="left:1840px; top:990px"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4zm10 0h6v6h-2V6h-4zM4 14h2v4h4v2H4zm14 0h2v6h-6v-2h4z"/></svg></div>
+</section>
+
+</body>
+</html>

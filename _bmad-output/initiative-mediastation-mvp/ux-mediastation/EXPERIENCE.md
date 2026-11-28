@@ -2,7 +2,7 @@
 name: MediaStation
 status: final
 created: 2026-10-16
-updated: 2026-11-15
+updated: 2026-11-28
 sources:
   - ../brief-mediastation/brief-mediastation.md
   - ../brief-mediastation/addendum.md
@@ -172,7 +172,8 @@ Szczegóły:
 | OSK otwarta | Netflix + OSK | Tryb `osk`; fokus systemowy w aplikacji zostaje (NOACTIVATE), ale wizualnie pole ma tylko `input-active` (kursor + linia 2px), a jedyny biały fokus stoi na klawiszu OSK. Ilustracja: [`mockups/key-netflix-search-osk.html`](mockups/key-netflix-search-osk.html) |
 | OSK otwarta | Plex / UI Moonlighta + OSK | Tryb `osk` po przycisku Klawiatura; fokus systemowy zostaje w aplikacji (NOACTIVATE), pole ma własny wskaźnik fokusu aplikacji, a fokus MediaStation stoi na klawiszu OSK. Ten sam panel co nad Netflixem |
 | OSK otwarta bez pola | Netflix albo Home + OSK | Tryb `osk` po przycisku Klawiatura bez pola z fokusem (8.25). Ten sam panel z wskazówką „Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.”; jedyny fokus na klawiszu OSK, ring Netflixa i fokus Shella są w tym czasie schowane. Znaki nigdzie nie trafiają. Szczegóły: Interaction Primitives → OSK → Klawiatura bez pola |
-| Panel dźwięku i napisów otwarty | Netflix (`watch`) | Panel Netflixa nad odtwarzaczem, ring na jednej z jego pozycji. Klawisze: Interaction Primitives → Odtwarzacz Netflixa (`watch`), W1–W10 |
+| Pasek kontrolek widoczny | Netflix (`watch`) | Pasek Netflixa pokazany przez ↓, ring na jednej z kontrolek; chowa się po 5 s bez klawisza (2026-11-28 (auto)). Klawisze: Interaction Primitives → Odtwarzacz Netflixa (`watch`), W1–W11 |
+| Panel kontrolki otwarty | Netflix (`watch`) | Panel Netflixa (dźwięk i napisy, odcinki, prędkość, głośność) nad odtwarzaczem, ring na jednej z jego pozycji. Klawisze: Interaction Primitives → Odtwarzacz Netflixa (`watch`), W1–W11 |
 
 ## Interaction Primitives
 
@@ -181,7 +182,7 @@ Szczegóły:
 - Pamięć fokusu per zakładka i per wiersz, oparta na kluczach (`id` aplikacji, klucz tytułu w kolejce), nie na indeksach (AD-16).
 - Powrót na Home → ostatni kafelek. Zimny start/wybudzenie → pierwszy kafelek Video, a bez kafelków Video pierwszy kafelek pierwszej niepustej zakładki (kolejność Video, Audio, Game; DW-48). Awaria na pierwszym planie → kafelek Failed. Alt+Tab na ekran główny → fokus tam, gdzie był w shellu, bez nowego `focusRequest`.
 - Góra z rzędu zakładek → przycisk aktualizacji, gdy jest widoczny; inaczej nic.
-- W Netflixie: w modalu akcje mają pierwszeństwo przed geometrią, fokus zawężony do dialogu; na `/watch` klawisze według „Odtwarzacz Netflixa (`watch`)” niżej: OK pauza, ←/→ ±10 s, ↓ panel dźwięku i napisów (DW-159, 2026-11-09).
+- W Netflixie: w modalu akcje mają pierwszeństwo przed geometrią, fokus zawężony do dialogu; na `/watch` klawisze według „Odtwarzacz Netflixa (`watch`)” niżej: OK pauza, ←/→ ±10 s, ↓ pasek kontrolek z ringiem (DW-159, 2026-11-09; pasek 2026-11-28 (auto)).
 - Przejście fokusu ok. 150 ms ease-out.
 
 **Scroll Home (wiersz „Do oceny”)** — geometria: `DESIGN.md` → Layout & Spacing
@@ -194,34 +195,60 @@ Szczegóły:
 - OK na kafelku Failed otwiera AppMenu w Shell z fokusem na „Uruchom ponownie”. Stan otwartego AppMenu trzyma Shell jako efemeryczny stan nawigacji (AD-16); otwarcie AppMenu nie jest Intentem. Do Orchestratora idą tylko pozycje menu jako Intents `RestartApp` i `CloseApp`.
 - W OSK: `press` wstawia literę, `long` otwiera rząd wariantów (patrz OSK).
 
-**Odtwarzacz Netflixa (`watch`)** — DW-159, 2026-11-09 (auto). Zastępuje decyzję epiki 7 z 2026-10-30 „góra i dół na `watch` nic nie robią”, podjętą bez UX. Kontrolki i panel dźwięku i napisów rysuje Netflix; MediaStation nie dokłada własnego menu, tylko klawisze i ring PageRuntime. Klawisze działają według pierwszego wiersza tabeli, który pasuje do ekranu:
+**Odtwarzacz Netflixa (`watch`)** — DW-159, 2026-11-09 (auto); pasek kontrolek od 2026-11-28 (auto), wpis 13.2, według pomiaru 13.1 (plan spike'a 1, `## Wynik pomiaru`, UM760). Zastępuje decyzję epiki 7 z 2026-10-30 „góra i dół na `watch` nic nie robią”, podjętą bez UX. Kontrolki, pasek i panele rysuje Netflix; MediaStation nie dokłada własnego menu, tylko klawisze i ring PageRuntime. Klawisze działają według pierwszego wiersza tabeli, który pasuje do ekranu. Driver działa według reguł z 2026-11-09 (↓ otwiera panel dźwięku i napisów) do budowy paska we wpisach 6–8 epiki `epic-netflix-player`.
 
 | Kontekst (od najwyższego pierwszeństwa) | OK | ← / → | ↓ | ↑ | Back | Ring |
 |---|---|---|---|---|---|---|
 | **Nakładka przerywająca** („Czy nadal oglądasz?”, ekran po ostatnim odcinku; R18 epiki 7) | Aktywuje przycisk z ringiem | Po przyciskach nakładki | Po przyciskach nakładki | Po przyciskach nakładki | `history.back` | Na głównej akcji nakładki |
-| **Panel dźwięku i napisów otwarty** | Wybiera pozycję (W4) | Sąsiednia kolumna (W3) | Następna pozycja kolumny | Poprzednia pozycja kolumny | Zamyka panel (W5) | Na pozycji panelu (W9) |
-| **Przycisk pominięcia** czołówki albo następnego odcinka widoczny (R5 epiki 7) | Klika przycisk | ±10 s | Otwiera panel (W1) | Nic | `history.back` | Na przycisku |
-| **Zwykłe oglądanie** (gra albo pauza) | Pauza / wznowienie (R5 epiki 7) | ±10 s | Otwiera panel (W1) | Nic | `history.back` | Brak |
+| **Panel kontrolki otwarty** (dźwięk i napisy, odcinki, prędkość, głośność) | Wybiera pozycję (W4) | Według panelu (W3) | Według panelu (W3) | Według panelu (W3) | Zamyka panel, ring na jego przycisk (W5) | Na pozycji panelu (W9) |
+| **Pasek kontrolek widoczny** (pokazany przez ↓, z ringiem; 2026-11-28 (auto)) | Jak klik na kontrolce z ringiem (W1) | Po kontrolkach rzędu; na osi czasu ±10 s (W1, W11) | Z osi czasu do rzędu; w rzędzie nic | Z rzędu na oś czasu; na osi czasu nic | Chowa pasek, zostaje `watch` (W5) | Na kontrolce paska (W10) |
+| **Przycisk pominięcia** czołówki albo następnego odcinka widoczny (R5 epiki 7) | Klika przycisk | ±10 s | Pokazuje pasek (W1) | Nic | `history.back` | Na przycisku |
+| **Zwykłe oglądanie** (gra albo pauza) | Pauza / wznowienie (R5 epiki 7) | ±10 s | Pokazuje pasek (W1) | Nic | `history.back` | Brak |
 | **Ładowanie** (`/watch` bez widoku odtwarzacza) | Nic | Nic | Nic | Nic | `history.back` | Brak |
 
-Reguły W1–W10 to kryteria dla drivera Netflixa i PageRuntime; każda jest decyzją (auto) z 2026-11-09.
-- **W1 — otwarcie.** ↓ przy zwykłym oglądaniu albo przy widocznym przycisku pominięcia otwiera panel dźwięku i napisów Netflixa, ten sam, który otwiera jego przycisk na pasku kontrolek (`control-audio-subtitle`). Jeden klawisz, bez wchodzenia w pasek kontrolek. Odtwarzanie się nie zmienia: grający odcinek gra dalej, zatrzymany stoi. Ring staje na obecnym wyborze w kolumnie napisów, bo napisy zmienia się najczęściej (użytkownik wymienił je pierwsze); do dźwięku prowadzi jedna strzałka w bok. Tytuł bez tego przycisku: ↓ nic nie robi, czyli nie otwiera panelu, nie stawia ringu i nie zmienia odtwarzania. Przy schowanych kontrolkach Netflix może wtedy na chwilę pokazać własny pasek kontrolek, który chowa się sam; to też jest „nic” (DW-178, 2026-11-11 (auto)).
-- **W2 — góra i głośność.** ↑ poza panelem i nakładką nic nie robi. ↑ i ↓ nie idą do odtwarzacza jako klawisze: odtwarzacz webowy Netflixa zmienia nimi głośność strony, a głośność należy do TV. Lista zaufanych klawiszy AD-1 (`Space`, `ArrowLeft`, `ArrowRight`) się nie zmienia.
-- **W3 — ruch w panelu.** ↑/↓ przesuwają ring po pozycjach kolumny, bez zawijania na końcach. ←/→ przenoszą ring do sąsiedniej kolumny, na jej obecny wybór; strzałka na zewnątrz skrajnej kolumny nic nie robi. Długa lista przewija się wewnątrz panelu tak, że pozycja z ringiem jest cała widoczna. W panelu ←/→ nie przewijają odcinka.
+Reguły W1–W11 to kryteria dla drivera Netflixa i PageRuntime. Każda jest decyzją (auto) z 2026-11-09; W1, W2, W5, W6, W7, W10 i W11 mają brzmienie z 2026-11-28 (auto). Ilustracja paska i panelu: [`mockups/key-netflix-watch-bar.html`](mockups/key-netflix-watch-bar.html).
+- **W1 — pasek** (2026-11-28 (auto)). ↓ przy zwykłym oglądaniu albo przy widocznym przycisku pominięcia pokazuje pasek kontrolek Netflixa z ringiem. Odtwarzanie się nie zmienia: grający odcinek gra dalej, zatrzymany stoi. Ring staje na kontrolce użytej ostatnio przy tym tytule, a bez niej na play/pauzie. Pamięć trwa, dopóki strona pokazuje ten tytuł; nowy tytuł i przeładowanie strony ją czyszczą. Kontrolki z ringiem są w dwóch poziomach: oś czasu u góry i rząd przycisków pod nią (W10).
+  - **Ruch.** W rzędzie ←/→ przenoszą ring na sąsiednią kontrolkę z ringiem, bez zawijania na końcach; kontrolkę bez ringu ring przeskakuje. ↑ z rzędu przenosi ring na oś czasu, a ↓ z osi czasu wraca na kontrolkę rzędu, na której ring był ostatnio. Kontrolkę, której Netflix nie pokazuje przy tym tytule (np. odcinki przy filmie), ring też przeskakuje.
+  - **OK działa jak klik.** Play/pauza przełącza odtwarzanie, a ring zostaje na tym samym miejscu. Następny odcinek uruchamia następny odcinek. Głośność, odcinki, dźwięk i napisy oraz prędkość otwierają swój panel z ringiem w środku (W3). OK na osi czasu pauzuje albo wznawia, jak przy oglądaniu.
+  - **Pasek pokazany przez Netflixa.** Pasek, który Netflix pokazuje sam (np. po starcie tytułu, DW-178), nie ma ringu i nie zmienia klawiszy: obowiązuje wiersz pod nim. ↓ bierze go z ringiem jak wyżej.
+- **W2 — góra i głośność** (2026-11-28 (auto)). ↑ poza paskiem, panelem i nakładką nic nie robi. ↑ i ↓ nigdy nie idą do odtwarzacza jako klawisze: odtwarzacz webowy Netflixa zmienia nimi głośność strony. Głośnością podstawową zostaje TV. Głośność odtwarzacza Netflixa zmienia tylko panel głośności z paska (W3); wyciszenie aplikacji w tle (AD-5) jest od niej niezależne. Lista zaufanych klawiszy AD-1 (`Space`, `ArrowLeft`, `ArrowRight`) się nie zmienia: pomiar 13.1 nie znalazł kontrolki, która przyjmuje tylko klawiaturę, więc ten wpis nie prosi wpisu 3 o poprawkę AD-1.
+- **W3 — ruch w panelu.** ↑/↓ przesuwają ring po pozycjach kolumny, bez zawijania na końcach. ←/→ przenoszą ring do sąsiedniej kolumny, na jej obecny wybór; strzałka na zewnątrz skrajnej kolumny nic nie robi. Długa lista przewija się wewnątrz panelu tak, że pozycja z ringiem jest cała widoczna. W panelu ←/→ nie przewijają odcinka. Ta reguła dotyczy panelu dźwięku i napisów (ring po otwarciu na obecnym wyborze w kolumnie napisów, bo napisy zmienia się najczęściej). Inne panele paska (2026-11-28 (auto)):
+  - **Odcinki** (`selector-episode`). Ring po otwarciu na odcinku, który gra (`episode-pane-item-now-playing`). ↑/↓ po pozycjach listy, bez zawijania; ←/→ nic. Pierwsza pozycja nad odcinkami to powrót do listy sezonów (`episode-pane-back`): OK na niej pokazuje sezony z ringiem na obecnym sezonie, a OK na sezonie pokazuje jego odcinki z ringiem na pierwszym (na odcinku, który gra, gdy to ten sezon). OK na odcinku uruchamia go jak wybór w Netflixie, a panel i pasek znikają z nowym tytułem. Pozycje mają w Netflixie tylko `onPointerDown`, więc sposób kliknięcia ustala architektura (wpis 3), a sprawdza go Vitest.
+  - **Prędkość** (`watch-video-speed-controls`). Pięć pozycji w rzędzie. Ring po otwarciu na pozycji aktywnej. ←/→ po pozycjach, bez zawijania; ↑/↓ nic. OK zmienia prędkość od razu, a panel zostaje (W4).
+  - **Głośność** (`watch-video-volume-content`). OK na kontrolce głośności otwiera panel bez zmiany wyciszenia (niezaufany `click()` przełącza wyciszenie, więc driver otwiera panel inaczej; sposób ustala wpis 3). Ring na pionowym suwaku. ↑ i ↓ zmieniają głośność odtwarzacza o 10 % skali na naciśnięcie, od obecnej wartości, w granicach 0–100 %; przytrzymanie (`phase: repeat`) powtarza krok. ←/→ i OK nic. Wyciszenia z pilota nie ma: głośność 0 % wycisza odtwarzacz, a podstawowe wyciszenie daje TV.
 - **W4 — wybór.** OK wybiera pozycję z ringiem tak jak klik w Netflixie: znacznik wyboru przechodzi na nią, a dźwięk albo napisy zmieniają się od razu. Panel zostaje otwarty, ring na wybranej pozycji, więc da się od razu zmienić drugą kolumnę. OK na pozycji już wybranej nic nie zmienia. W panelu OK nie pauzuje.
-- **W5 — Back w panelu.** Zamyka panel i zostaje na `watch`: ring znika (albo przechodzi na przycisk pominięcia, jeśli jest widoczny), odtwarzanie bez zmiany, klawisze działają według wiersza pod panelem. Back poza panelem bez zmian: `history.back`.
-- **W6 — pierwszeństwo.** Nakładka przerywająca > panel > przycisk pominięcia > zwykłe oglądanie. Przy nakładce ↓ chodzi po jej przyciskach i nie otwiera panelu. Nakładka, która pojawi się przy otwartym panelu, zabiera ring na swoją główną akcję, a panel się zamyka i po nakładce nie wraca. Przycisk pominięcia, który pojawi się przy otwartym panelu, nie zabiera ringu: OK dalej wybiera pozycję panelu, a po Back ring przechodzi na przycisk, jeśli wciąż jest widoczny. Przy nakładce i przycisku pominięcia naraz ring i OK należą do nakładki, a ←/→ chodzą po jej przyciskach. Nakładka czeka na odpowiedź jak modal (Model fokusu), a przycisk pod nią może być niewidoczny. Gdyby pierwszeństwo miał przycisk, pierwsze OK pominęłoby czołówkę albo uruchomiło następny odcinek zamiast odpowiedzieć na „Czy nadal oglądasz?”. Rozstrzygnięcie 2026-11-11 (auto): obowiązuje ta kolejność. Driver od story 7.14 daje pierwszeństwo przyciskowi przed nakładką (AD-6), a zmianę kodu zapisuje DW-219.
-- **W7 — zamknięcie panelu.** MediaStation zamyka panel tylko przez Back, wyjście z aplikacji (W8) i nakładkę (W6). Jeśli Netflix zamknie go sam (np. koniec odcinka), ring znika razem z nim i nigdy nie zostaje na niewidocznej pozycji; klawisze działają według wiersza pod panelem.
-  - **Nieudane zamknięcie** (DW-201, 2026-11-11 (auto)). Panel, który zamyka MediaStation, od razu liczy się jako zamknięty, nawet jeśli Netflix jeszcze go rysuje. Ring schodzi, a OK, ←/→ i Back działają według wiersza pod panelem (np. przy zwykłym oglądaniu OK pauzuje, ←/→ przewijają, a Back robi `history.back`). Dopóki Netflix rysuje zamykany panel, ↓ przez pierwsze ok. 2 s nic nie robi. Gdy panel nie zniknie w tym czasie, MediaStation raz ponawia zamknięcie, gdy strona jest widoczna. Panel, który zostaje także po ponowieniu (np. trzyma go kursor myszy, której w kiosku nikt nie używa), nie ma ringu i nie przejmuje klawiszy. ↓ bierze go z powrotem z ringiem na obecnym wyborze napisów, jak przy otwarciu. ↓ naciśnięte zaraz po ponowieniu, gdy Netflix jeszcze zdejmuje panel (trwa to ok. 1,2 s), może na moment postawić ring na znikającym panelu; ring znika z nim, a następne ↓ otwiera panel od nowa. To zachowanie jest przyjęte w MVP, bo ring nigdy nie zostaje na niewidocznej pozycji, a panel, którego nie da się zamknąć, nie więzi użytkownika w odtwarzaczu. Wersja docelowa: sekcja „Kierunek docelowy” (Panel kontrolki).
-- **W8 — wyjście z aplikacji.** Każde opuszczenie Netflixa przy otwartym panelu (Home, Alt+Tab na ekran główny, start innej aplikacji, adopcja, wybudzenie; R7 epiki 7) kończy się tak samo jak bez panelu: powrót zastaje odcinek na pauzie, bez panelu i bez ringu, a OK go wznawia.
-- **W9 — ring.** Na pozycji panelu `{components.focus-ring-injected}`, a gdy kontener pozycji przycina zewnętrzny pierścień (np. przewijana lista), `{components.focus-ring-injected-inset}`: ring jest widoczny z czterech stron pozycji. Otwarcie panelu i ruch ringu nie przewijają strony ani obrazu. Poza panelem, nakładką i przyciskiem pominięcia odtwarzacz nie ma ringu (S17 odbioru epiki 7, DW-131). Białą ramkę wokół otwartego panelu rysuje Netflix. To obramowanie panelu, a nie drugi fokus: wskazuje cały panel, a pozycję wskazuje tylko ring. MediaStation nie zmienia wyglądu elementów Netflixa (DW-177, 2026-11-11 (auto); J5.3 odbioru epiki 12 bez zastrzeżeń). Kontrast ringu na tle panelu: `DESIGN.md` → `focus-ring-injected-inset`.
-- **W10 — reszta kontrolek.** Inne kontrolki odtwarzacza Netflixa nie mają mapowania pilota w MVP i nie dostają ringu: pauza, przewijanie i wyjście mają własne klawisze (OK, ←/→, Back); następny odcinek daje przycisk z OK (R5 epiki 7), a odcinki wybiera się w karcie tytułu; głośność należy do TV; kiosk jest zawsze na pełnym ekranie; prędkość i zgłoszenie problemu są w Deferred. Tak CAP-8 („D-pad wystarcza do każdej akcji”) obejmuje odtwarzacz w MVP. W wersji docelowej tę regułę zastępuje pasek kontrolek (sekcja „Kierunek docelowy”).
+- **W5 — Back** (2026-11-28 (auto)). Back w panelu zamyka panel i przenosi ring na jego przycisk na pasku; pasek zostaje, a licznik chowania (W11) startuje od nowa. Back na pasku chowa pasek razem z ringiem i zostaje na `watch`; ring przechodzi na przycisk pominięcia, jeśli jest widoczny. Dopiero przy schowanym pasku Back robi `history.back`. Odtwarzanie przy każdym z tych kroków bez zmiany.
+- **W6 — pierwszeństwo** (łańcuch 2026-11-28 (auto)). Nakładka przerywająca > panel > pasek > przycisk pominięcia > zwykłe oglądanie. Przy nakładce ↓ chodzi po jej przyciskach i nie pokazuje paska. Nakładka, która pojawi się przy otwartym panelu albo widocznym pasku, zabiera ring na swoją główną akcję. Panel się zamyka, MediaStation przestaje trzymać pasek, a po nakładce żaden z nich nie wraca. Przycisk pominięcia, który pojawi się przy otwartym panelu albo widocznym pasku, nie zabiera ringu: OK dalej działa na panelu albo pasku, a gdy pasek się schowa, ring przechodzi na przycisk, jeśli wciąż jest widoczny. Przy nakładce i przycisku pominięcia naraz ring i OK należą do nakładki, a ←/→ chodzą po jej przyciskach. Nakładka czeka na odpowiedź jak modal (Model fokusu), a przycisk pod nią może być niewidoczny. Gdyby pierwszeństwo miał przycisk, pierwsze OK pominęłoby czołówkę albo uruchomiło następny odcinek zamiast odpowiedzieć na „Czy nadal oglądasz?”. Rozstrzygnięcie 2026-11-11 (auto): obowiązuje ta kolejność. Driver od story 7.14 daje pierwszeństwo przyciskowi przed nakładką (AD-6), a zmianę kodu zapisuje DW-219.
+- **W7 — zamknięcie panelu** (2026-11-28 (auto)). MediaStation zamyka panel tylko przez Back (W5), wyjście z aplikacji (W8) i nakładkę (W6). Jeśli Netflix zamknie go sam (np. koniec odcinka), ring przechodzi na przycisk tego panelu na pasku, a pasek zostaje według W11. Jeśli Netflix schował też pasek, ring znika. Ring nigdy nie zostaje na niewidocznej pozycji; klawisze działają według wiersza pod panelem.
+  - **Nieudane zamknięcie** (DW-201, 2026-11-11 (auto); z paskiem 2026-11-28 (auto)). Panel, który zamyka MediaStation, od razu liczy się jako zamknięty, nawet jeśli Netflix jeszcze go rysuje. Ring przechodzi na przycisk panelu na pasku, a klawisze działają według wiersza „Pasek kontrolek widoczny”. Dopóki Netflix rysuje zamykany panel, OK na tym przycisku przez pierwsze ok. 2 s nic nie robi. Gdy panel nie zniknie w tym czasie, MediaStation raz ponawia zamknięcie, gdy strona jest widoczna. Panel, który zostaje także po ponowieniu (np. trzyma go kursor myszy, której w kiosku nikt nie używa), nie ma ringu i nie przejmuje klawiszy. OK na jego przycisku bierze go z powrotem z ringiem, jak przy otwarciu. Back na pasku chowa pasek, a następne Back robi `history.back`, więc panel, którego nie da się zamknąć, nie więzi użytkownika w odtwarzaczu.
+- **W8 — wyjście z aplikacji.** Każde opuszczenie Netflixa przy otwartym panelu albo widocznym pasku (Home, Alt+Tab na ekran główny, start innej aplikacji, adopcja, wybudzenie; R7 epiki 7) kończy się tak samo jak bez nich: powrót zastaje odcinek na pauzie, bez panelu, bez paska i bez ringu, a OK go wznawia.
+- **W9 — ring.** Na kontrolce paska i na pozycji panelu `{components.focus-ring-injected}`, a gdy kontener przycina zewnętrzny pierścień (np. przewijana lista), `{components.focus-ring-injected-inset}`: ring jest widoczny z czterech stron. Na osi czasu ring obejmuje cały pasek osi (`timeline`), a uchwyt pokazuje pozycję odcinka. Pokazanie paska, otwarcie panelu i ruch ringu nie przewijają strony ani obrazu. Poza paskiem z ringiem, panelem, nakładką i przyciskiem pominięcia odtwarzacz nie ma ringu (S17 odbioru epiki 7, DW-131). Białą ramkę wokół otwartego panelu rysuje Netflix. To obramowanie panelu, a nie drugi fokus: wskazuje cały panel, a pozycję wskazuje tylko ring. MediaStation nie zmienia wyglądu elementów Netflixa (DW-177, 2026-11-11 (auto); J5.3 odbioru epiki 12 bez zastrzeżeń). Kontrast ringu na tle panelu: `DESIGN.md` → `focus-ring-injected-inset`.
+- **W10 — kontrolki z ringiem i bez ringu** (2026-11-28 (auto); zastępuje W10 z 2026-11-09 „reszta kontrolek bez mapowania”). Każda kontrolka paska z tabeli pomiaru 13.1, w kolejności od lewej. Tak CAP-8 („D-pad wystarcza do każdej akcji”) obejmuje pasek odtwarzacza.
+
+  | Kontrolka | `data-uia` | Ring | OK / powód |
+  |---|---|---|---|
+  | Wstecz | `control-nav-back` | Bez ringu | Wychodzi z `watch`, a to samo daje klawisz Back (W5) |
+  | Zgłoś problem | `control-flag` | Bez ringu | Zgłoszenie problemu nie jest akcją z kanapy; dialog `report-a-problem` poza zakresem pilota (Deferred) |
+  | Oś czasu | `timeline` (`timeline-bar`, `timeline-knob`) | Ring, poziom górny | ←/→ ±10 s, OK pauza i wznowienie (W11) |
+  | Play / pauza | `control-play-pause-play`, `control-play-pause-pause` | Ring | Przełącza odtwarzanie; ring zostaje na przycisku, gdy Netflix zmienia `data-uia` |
+  | −10 s | `control-back10` | Bez ringu | Tę samą akcję dają ←/→ przy oglądaniu i na osi czasu; bez ringu rząd ma mniej kroków |
+  | +10 s | `control-forward10` | Bez ringu | Jak −10 s |
+  | Głośność | `control-volume-high`, `-low`, `-off` | Ring | Otwiera panel głośności bez zmiany wyciszenia (W3) |
+  | Następny odcinek | `control-next` | Ring | Uruchamia następny odcinek (W1) |
+  | Odcinki | `control-episodes` | Ring | Otwiera panel odcinków (W3) |
+  | Dźwięk i napisy | `control-audio-subtitle` | Ring | Otwiera panel dźwięku i napisów (W3) |
+  | Prędkość | `control-speed` | Ring | Otwiera panel prędkości (W3) |
+  | Pełny ekran | `control-fullscreen-enter` | Bez ringu | Nie reaguje na niezaufane zdarzenia (pełny ekran wymaga gestu użytkownika), a kiosk jest zawsze na pełnym ekranie |
+
+  Rząd przycisków z ringiem: play/pauza, głośność, następny odcinek, odcinki, dźwięk i napisy, prędkość. Żadna kontrolka nie przyjmuje tylko klawiatury (pomiar 13.1, punkt 6), więc żadna nie czeka na zaufany klawisz spoza AD-1.
+- **W11 — czas chowania i oś czasu** (2026-11-28 (auto)). Pasek z ringiem chowa się razem z ringiem po 5 s bez klawisza. Każdy klawisz na pasku liczy czas od nowa. Netflix chowa pasek ok. 2,5 s po ostatnim ruchu wskaźnika (pomiar 13.1: 2561–2887 ms), ale pilot jest wolniejszy niż mysz, a Eliza musi zdążyć przeczytać ikony z kanapy. Przy otwartym panelu pasek i panel się nie chowają, dopóki Back, wybór, który zmienia tytuł, albo Netflix nie zamknie panelu. Po schowaniu klawisze działają według wiersza pod paskiem, a pamięć ostatniej kontrolki zostaje (W1). Na osi czasu ←/→ przewijają o ±10 s zaufanymi klawiszami AD-1, jak przy oglądaniu. Przytrzymanie (`phase: repeat`) powtarza krok ±10 s przy każdym zdarzeniu `repeat`, bez przyspieszenia, i trzyma pasek. W rzędzie przycisków `repeat` nic nie robi, żeby ring nie przebiegł przez cały rząd. Skok do punktu osi naciśnięciem wskaźnika nie jest akcją pilota.
 
 **Back**
 
 | Kontekst | Back |
 |---|---|
-| Netflix `watch`, panel dźwięku i napisów otwarty | Zamyka panel, zostaje `watch`; odtwarzanie bez zmiany (W5) |
+| Netflix `watch`, panel kontrolki otwarty | Zamyka panel, ring na jego przycisk na pasku; odtwarzanie bez zmiany (W5) |
+| Netflix `watch`, pasek kontrolek widoczny (z ringiem; 2026-11-28 (auto)) | Chowa pasek, zostaje `watch`; odtwarzanie bez zmiany (W5) |
 | Netflix `watch` | `history.back`, także przy przycisku pominięcia i nakładce przerywającej |
 | Netflix `modal` / `title` | Zamknięcie |
 | Netflix `search` | → `browse` |
@@ -265,7 +292,7 @@ Reguły W1–W10 to kryteria dla drivera Netflixa i PageRuntime; każda jest dec
 
 ## Accessibility Floor
 
-- Wszystko z D-pada: każda akcja osiągalna strzałkami + OK/Back/Home (OSK w Plexie i UI Moonlighta także przyciskiem Klawiatura, który otwiera ją wszędzie), na odtwarzaczu Netflixa także napisy i język dźwięku (W1–W10); nic nie wymaga celowania.
+- Wszystko z D-pada: każda akcja osiągalna strzałkami + OK/Back/Home (OSK w Plexie i UI Moonlighta także przyciskiem Klawiatura, który otwiera ją wszędzie), na odtwarzaczu Netflixa także kontrolki paska z ringiem: napisy, język dźwięku, odcinki, prędkość, głośność odtwarzacza i oś czasu (W1–W11, 2026-11-28 (auto)); nic nie wymaga celowania.
 - Dokładnie jeden fokus, widoczny z 3 m i rozpoznawalny bez koloru (obrys + skala na kafelku; odwrócona pigułka na małych kontrolkach; obrys + ciemna obwódka w Netflixie). Ramka, którą Netflix rysuje wokół swojego panelu na `watch`, nie jest fokusem (W9). Świadomy wyjątek: przy OSK nad Plexem i UI Moonlighta pole aplikacji zachowuje własny wskaźnik fokusu, bo MediaStation go nie rysuje. Kontrast fokusu (non-text) ≥ 3:1 wobec przyległych kolorów, także na jasnym artworku (`DESIGN.md` → Colors).
 - Akcje i treść z fokusem w title-safe 5% (96px / 54px) — overscan TV ich nie utnie.
 - Tekst ≥ 24px; kontrast tekstu ≥ 5.5:1 (`DESIGN.md` → Colors).
@@ -331,16 +358,16 @@ Awaria: restart znów kończy się Failed → kafelek wraca do Failed; „Zamkni
 
 ### J5 — „Napisy do oryginału” (Eliza, wieczór, film z dźwiękiem po angielsku)
 
-Dodane 2026-11-09 (auto) dla DW-159; mapowanie klawiszy: Interaction Primitives → Odtwarzacz Netflixa (`watch`).
+Dodane 2026-11-09 (auto) dla DW-159; kroki 2 i 5 przez pasek kontrolek od 2026-11-28 (auto). Mapowanie klawiszy: Interaction Primitives → Odtwarzacz Netflixa (`watch`). Ilustracja: [`mockups/key-netflix-watch-bar.html`](mockups/key-netflix-watch-bar.html).
 
 1. Film gra (J1, krok 4) z oryginalnym dźwiękiem, bez napisów; Eliza chce polskich napisów.
-2. ↓ — nad odtwarzaczem otwiera się panel dźwięku i napisów Netflixa; ring stoi na obecnym wyborze napisów (wyłączone), film gra dalej.
+2. ↓ — pokazuje się pasek kontrolek Netflixa, ring stoi na play/pauzie (przy tym tytule Eliza nie użyła jeszcze żadnej kontrolki), film gra dalej. → do przycisku dźwięku i napisów (przez głośność, następny odcinek i odcinki), OK — nad paskiem otwiera się panel dźwięku i napisów; ring stoi na obecnym wyborze napisów (wyłączone).
 3. ↓ do polskich napisów, OK — napisy pojawiają się od razu, znacznik przechodzi na nie, panel zostaje otwarty.
 4. Gdyby wolała lektora: strzałka w bok do kolumny dźwięku, ↑/↓ do lektora, OK.
-5. Back — panel znika, na obrazie nie ma ringu.
-6. **Kulminacja:** Eliza ogląda dalej z napisami, bez myszy i bez wychodzenia z filmu; OK pauzuje, a ←/→ przewijają jak wcześniej.
+5. Back — panel znika, ring wraca na przycisk dźwięku i napisów. Drugie Back chowa pasek; bez klawisza pasek chowa się sam po 5 s. Na obrazie nie ma ringu.
+6. **Kulminacja:** Eliza ogląda dalej z napisami, bez myszy i bez wychodzenia z filmu; OK pauzuje, a ←/→ przewijają jak wcześniej. Przy następnej zmianie ↓ stawia ring od razu na dźwięku i napisach, więc panel jest dwa klawisze od oglądania.
 
-Wyjątki: „Czy nadal oglądasz?” przy otwartym panelu → panel znika, ring na głównej akcji nakładki (W6). Home przy otwartym panelu → po powrocie film stoi na pauzie bez panelu, OK wznawia (W8).
+Wyjątki: „Czy nadal oglądasz?” przy otwartym panelu albo widocznym pasku → panel i pasek znikają, ring na głównej akcji nakładki (W6). Home przy otwartym panelu → po powrocie film stoi na pauzie bez panelu i paska, OK wznawia (W8).
 
 ## „Do oceny”
 
@@ -369,10 +396,11 @@ Odrzucone (forge): Filmweb na TV, ocena z pilota, karta tylko dla profilu Elizy,
 - Właściwe logo (w MVP placeholder).
 - OSK w trakcie sesji streamu Moonlight.
 - Undo po „Pomiń” / „Ocenione”.
-- Prędkość odtwarzania i zgłoszenie problemu z pilota na odtwarzaczu Netflixa (W10); prędkość wchodzi z paskiem kontrolek.
-- Pasek kontrolek odtwarzacza Netflixa z ringiem (DW-198): sekcja „Kierunek docelowy” niżej.
+- Zgłoszenie problemu z pilota na odtwarzaczu Netflixa (`control-flag` bez ringu, W10). Prędkość odtwarzania weszła do reguł paska 2026-11-28 (auto): W3, W10.
 
 ## Kierunek docelowy: pasek kontrolek odtwarzacza
+
+**Historia.** Od 2026-11-28 (auto) obowiązują reguły paska w Interaction Primitives → Odtwarzacz Netflixa (`watch`), W1–W11, oparte na pomiarze 13.1 (warunek wstępny 1). Warunek wstępny 3 zamknął wpis 13.2, a warunek 2 należy do wpisu 13.3 (architektura). Ta sekcja zostaje jako zapis kierunku z 2026-11-11; przy sprzeczności wygrywają W1–W11.
 
 DW-198, 2026-11-11 (auto). Uwaga użytkownika z odbioru epiki 12 (UM760, 2026-11-11): focus ma chodzić po kontrolkach odtwarzacza (play, następny odcinek, głośność, przewijanie, odcinki), OK wybiera kontrolkę i dopiero wtedy pokazuje się jej panel; „nie na teraz, ale w wersji ostatecznej”. To kierunek dla epiki, która go zbuduje. Do jej budowy obowiązują bez zmian W1–W10 i tabela kontekstów (Interaction Primitives → Odtwarzacz Netflixa). Epikę wybiera Sofia; rekomendacja UX w DW-198.
 
@@ -413,9 +441,9 @@ DW-198, 2026-11-11 (auto). Uwaga użytkownika z odbioru epiki 12 (UM760, 2026-11
 | Moonlight | `back=key:Escape`, `pointer` dozwolony; Home jedynym wyjściem | AD-8, `apps.json` |
 | Plex / natywne | `back=home`, `pointer` dozwolony | AD-8, `apps.json` |
 | UX ekranu `limit` (i `error`) | Ekran Netflixa as-is; PageRuntime fokus na głównej akcji | AD-7 |
-| Klawisze na `watch` (DW-159, 2026-11-09) | ↓ otwiera panel dźwięku i napisów Netflixa, OK wybiera pozycję, Back zamyka panel (W1–W10). Oczekiwanie UX: bez nowych zaufanych klawiszy, lista AD-1 bez zmian (W2). Potwierdzone na żywo: 12.9 otworzyło i zamknęło panel niezaufanymi zdarzeniami, a J5.2 odbioru epiki 12 wybrało napisy niezaufanym kliknięciem | AD-1, AD-6, AD-7 |
+| Klawisze na `watch` (DW-159, 2026-11-09) | ↓ otwiera panel dźwięku i napisów Netflixa, OK wybiera pozycję, Back zamyka panel (W1–W10 z 2026-11-09; od 2026-11-28 (auto) ↓ pokazuje pasek kontrolek, W1–W11). Oczekiwanie UX: bez nowych zaufanych klawiszy, lista AD-1 bez zmian (W2). Potwierdzone na żywo: 12.9 otworzyło i zamknęło panel niezaufanymi zdarzeniami, a J5.2 odbioru epiki 12 wybrało napisy niezaufanym kliknięciem | AD-1, AD-6, AD-7 |
 | Pierwszeństwo na `watch` (W6, 2026-11-11 (auto)) | Nakładka > panel > przycisk pominięcia > oglądanie; przy nakładce i przycisku naraz ring i OK na nakładce. Dziś driver daje przycisk przed nakładką (od 7.14); zmiana kodu i zdania AD-6: DW-219 | AD-6 |
-| Pasek kontrolek odtwarzacza (DW-198, kierunek docelowy) | Przed budową: pomiar niezaufanych zdarzeń na kontrolkach i panelach, reguła paska w AD-6/AD-7, ewentualny nowy rodzaj celu w `PageActionTarget` (AD-13); nowy zaufany klawisz tylko przez AD-1 | AD-1, AD-6, AD-7, AD-13 |
+| Pasek kontrolek odtwarzacza (DW-198) | Reguły UX 2026-11-28 (auto), wpis 13.2: W1–W11 (pasek z ringiem, kontrolki z ringiem i bez ringu, czas chowania 5 s, `repeat` na osi czasu, łańcuch W6); bez nowych zaufanych klawiszy. Do wpisu 3 (Winston): jak driver otwiera panel głośności bez wyciszenia i jak wybiera pozycję odcinka (tylko `onPointerDown`). Przed budową: pomiar niezaufanych zdarzeń na kontrolkach i panelach, reguła paska w AD-6/AD-7, ewentualny nowy rodzaj celu w `PageActionTarget` (AD-13); nowy zaufany klawisz tylko przez AD-1 | AD-1, AD-6, AD-7, AD-13 |
 | Fokus po wybudzeniu | Video, pierwszy kafelek, a bez kafelków Video pierwszy kafelek pierwszej niepustej zakładki (zgodne z nietrwałym stanem AD-10) | AD-10, AD-16 |
 
 ## Rozstrzygnięcia R/A
