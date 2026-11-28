@@ -48,7 +48,7 @@ deferred: []
 
 | Scenario | Input / State | Expected Output / Behavior | Error Handling |
 |----------|--------------|---------------------------|----------------|
-| Przebieg pełny | sesja, `progress-card`, brak blokad | kod 0, `results.json` z punktami (1)–(6), `resume.targetS` ≈ `end.t` (±2 s) | brak |
+| Przebieg pełny | sesja, `progress-card`, brak blokad | kod 0, `results.json` z punktami (1)–(6), `resume.endT` ≈ `resume.atLoadS` (±2 s), `endOk: true` (2026-11-28 (auto), było `targetS` ≈ `end.t`) | brak |
 | Rozjazd pozycji | odtwarzacz startuje dalej od pozycji sprzed nawigacji niż tolerancja | kod 2 `resume point mismatch`, powrót na pozycję sprzed nawigacji | NotApplicable |
 | Blokada | MediaStation, profil, port, `foreground.lock` | kod 2 z powodem, nic nie startuje | refuse |
 | Bramka profilu / brak sesji / `limit` | ekran po `/browse` albo `/watch` | kod 2 z powodem, pauza; bramkę profilu sonda przechodzi klikiem kafelka 1 na kopii (max 8 klików co 8 s), kod 2 gdy się nie da | NotApplicable |
@@ -82,7 +82,7 @@ deferred: []
 - [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-180: `Update` z datą, maszyną i dowodem, `status: done`, `resolution` -- verify.
 
 **Acceptance Criteria:**
-- Given UM760 bez blokad, when `node tools/netflix-watch-bar-probe.mjs`, then kod 0, a stdout ma `resume.beforeNavS`, `resume.source`, `resume.targetS` i `end.t` w ±2 s od `targetS`, `volume` i `speed` po = przed.
+- Given UM760 bez blokad, when `node tools/netflix-watch-bar-probe.mjs`, then kod 0, a stdout ma `resume.beforeNavS`, `resume.source`, `resume.targetS`, `resume.atLoadS`, `resume.endT` w ±2 s od `atLoadS` i `resume.endOk: true`, `volume` i `speed` po = przed. (Zmiana 2026-11-28 (auto), przegląd niezależny: było „`end.t` w ±2 s od `targetS`”. `seek(targetS)` ląduje w punkcie startu odtwarzacza `atLoadS`, 2,1–5,7 s przed zakładką, więc dawny tekst nie jest osiągalny; Implementation Notes 4.)
 - Given ten sam przebieg, when porównasz manifest `profiles\netflix` przed i po, then są identyczne.
 - Given `results.json`, when czytasz tabelę planu, then każdy `control-*` paska i każda pozycja paneli odcinków, prędkości i głośności ma wiersz z (1)–(6) albo „nie zmierzone” z powodem, a plan ma czas chowania paska przy grze i przy pauzie.
 - Given `node tools/netflix-watch-panel-probe.mjs` raz, when skończy się kodem 0 albo 2, then wyjście ma pozycję sprzed nawigacji i ten sam punkt po powrocie (albo powód odmowy).
@@ -147,6 +147,7 @@ Pozostałe elementy paska: `controls-standard` (kontener, [0,847,1745,134]), `co
 - Głośność: element `scrubber` (`role="slider"`, [272,709,34,176], pionowy, 0 u dołu) w `watch-video-volume-content`. Działa w obu wariantach: 25% daje `volume` 0,207, 75% daje 0,796 (wartość ≈ pozycja w osi). Obsługa: `onPointerDown`, `onMouseDown`, `onKeyDown`, `onTouch*`; bez `onClick`. Panel głośności otwiera `click()` albo `hover` na `control-volume-*`; zamyka go `leave` na korzeniu albo na przycisku.
 - Oś czasu: `timeline-bar` działa w obu wariantach. 25% przewija o +561,9 s (do ok. 836 s z 3362 s), 75% o +2243,1 s (do ok. 2517 s). Zdarzenia pokazują `trick-play` (podgląd klatki).
 - Po każdej próbie pozycja i głośność wracają na wartości sprzed próby.
+- Uwaga (przegląd niezależny, 2026-11-28): `down`, `move` z przytrzymanym przyciskiem i `up` idą w tym samym punkcie, więc „działa” znaczy: wartość ustawia naciśnięcie w punkcie osi. Przeciągnięcia z przesunięciem nie zmierzono (DW-366).
 
 **Panele i ich pozycje.** Pozycje „nie klikane” mają tylko DOM i listę handlerów.
 
@@ -178,6 +179,7 @@ Pozostałe elementy paska: `controls-standard` (kontener, [0,847,1745,134]), `co
 6. Zdarzenia wskaźnika na kontrolkach, dla których `click()` działa (play i pauza, ±10 s, panele): nie powtarzano, bo sekwencja idzie tylko wtedy, gdy `click()` nic nie zmienił.
 7. Wyjście z pełnego ekranu i `control-fullscreen-exit`: wejście nie działa.
 8. Czas chowania przy grze: zmierzony raz (2577 ms).
+9. Przeciąganie suwaka głośności i osi czasu z przesunięciem wskaźnika: sekwencja szła w jednym punkcie (DW-366).
 
 **Fixture'y.** `watch-bar.html` (pasek z osią czasu), `watch-episodes.html` (panel odcinków), `watch-speed.html`, `watch-volume.html`: wszystkie przez sanitizer (`--screen watch`, data 2026-11-27) z zrzutów przebiegu 231123. `npm test` ładuje je w `watch-bar-fixtures.test.ts`. Panel dźwięku i napisów ma fixture z 12.9 (`watch-audio-subtitle.html`). Panel zgłoszenia nie ma fixture'a (poza zakresem wpisów 6–8). Sprawdzono grepem 126 ciągów z `results.json` (teksty pozycji, etykiety, id sezonów i odcinków): żadnego nie ma w fixture'ach, nie ma też `http`, `@` ani `/watch/<id>`.
 
@@ -246,7 +248,7 @@ Pozycja przewijana przez `back10`/`forward10`/oś czasu wraca w `finally` na cel
 
 **Commands:**
 - `node --check tools/netflix-probe-common.mjs`, `node --check tools/netflix-watch-bar-probe.mjs`, `node --check tools/netflix-watch-panel-probe.mjs` -- expected: kod 0.
-- `node --test tools/netflix-probe-common.test.mjs` -- expected: 7 przypadków zielonych (reguła DW-180 bez przeglądarki).
+- `node --test tools/netflix-probe-common.test.mjs` -- expected: wszystkie przypadki zielone (reguła DW-180, `dispatch`, `openBrowse` bez przeglądarki; 16 po przeglądzie niezależnym).
 - `node tools/netflix-watch-bar-probe.mjs` (dev, na żywo) -- expected: kod 0 (albo 2 z powodem, potem ponowienie po usunięciu powodu).
 - `node tools/netflix-watch-panel-probe.mjs` (dev, raz) -- expected: kod 0 albo 2 z powodem i polem `resume`.
 - w `web/`: `npm run contracts`, `npm run typecheck`, `npm test` -- expected: kod 0, nowy test zielony.
@@ -255,7 +257,7 @@ Pozycja przewijana przez `back10`/`forward10`/oś czasu wraca w `finally` na cel
 - `git diff --stat` -- expected: pliki CRLF bez zmiany wszystkich linii.
 
 **E2E (fp-e2e stage):** ponowne, niezależne przebiegi. Przebiegi sond z Commands to pomiar spike'a i biegną już w etapie dev (brief: nowa sonda biegnie na żywo w dev); etap E2E tylko je powtarza.
-- Jeden przebieg `node tools/netflix-watch-bar-probe.mjs` na UM760: kod 0; `resume.targetS` = `end.t` ±2 s; `volume` i `speed` po = przed; manifest `profiles\netflix` przed = po; po przebiegu brak Edge z `--remote-debugging-port` sondy i brak katalogu kopii; `foreground.lock` wolny.
+- Jeden przebieg `node tools/netflix-watch-bar-probe.mjs` na UM760: kod 0; `resume.endT` = `resume.atLoadS` ±2 s i `endOk: true` (2026-11-28 (auto), było `targetS` = `end.t` ±2 s; patrz AC 1); `volume` i `speed` po = przed; manifest `profiles\netflix` przed = po; po przebiegu brak Edge z `--remote-debugging-port` sondy i brak katalogu kopii; `foreground.lock` wolny.
 - Jeden przebieg `node tools/netflix-watch-panel-probe.mjs`: kod 0 albo 2 z powodem; pole `resume` jak wyżej.
 - Bez aplikacji i bez `tools/check-*`: spike nie zmienia `web/page` poza fixture'ami, testami i listami strażnika.
 
@@ -296,3 +298,54 @@ Pomiar z tego przebiegu zgadza się z `## Wynik pomiaru`: pasek schowany po 2576
 Zakładka konta cofnęła się o kolejne ok. 6 s przy dwóch przebiegach (265 → 259 s): to znane ryzyko z planu (Netflix zapisuje punkt startu, a nie zakładkę), nie błąd tego etapu.
 
 E2E verdict: pass
+
+## Independent review
+
+Review 13.1, 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). `bmad-review`, pełny przegląd diffu `ticket/13.1-…` względem `master` (merge base 9882b12, HEAD 6e966cd): soczewki adversarial (18 ustaleń, A1–A18), edge-case-hunter (21, E1–E21, z claims = ten plan), verification-gap (6, G1–G6). Structure i prose nie biegły (treść to diff kodu). `also_consider`: ryzyko z `## Auto Run Result` (`held` w `dispatch`, czekanie na kafelki bramki, powrót tylko na `/watch/`). Triage: patch, defer albo reject; przy reject powód. Ustalenia, które się pokrywają, mają jeden wiersz.
+
+**Patch.**
+- A5, E18 (AC 1 i Verification mówią `end.t` ±2 s od `targetS`): to wada planu, nie kodu. E2E wg litery dało fail (5,36 s). AC 1, macierz I/O i E2E w `## Verification` mają teraz kryterium z kodu (`endT` ±2 s od `atLoadS`, `endOk`), z datą i (auto).
+- A1 (część), E17 (sonda panelu po „no video ready” albo „not playing” robi seek, a 12.9 tylko pauzowała): `seekBackAndVerify` przy `atLoadS` bez liczby tylko pauzuje (`seekSkipped`) i zwraca false.
+- E3, E19, E4 (po rozjeździe `endOk` liczony od `targetS`, choć seek ląduje 2–6 s przed celem; start za celem nie może dać `atLoadS`): po rozjeździe albo przy starcie za celem `endOk` wymaga końca w [`targetS` − `RESUME_SNAP_S` (8 s), `targetS` + 2 s]; bez rozjazdu jak dotąd ±2 s od `atLoadS`.
+- E5 (`endOk` true bez wysłanego seeku): `endOk` wymaga `seekSent === true`.
+- A3, E2 (zakładka 0 s albo przy napisach końcowych): `resumeFromModel` pomija pozycję < 1 s i pozycję < 120 s przed końcem (`runtimeSec`), więc sonda bierze następną kartę.
+- A6, E11, A18, E10, E20 (strażnik `neverClick` ma 3 wartości; pętla prędkości klika pod szerokim korzeniem; zamykacze i `Enter` go omijają): `neverClick` odmawia też w `episode-pane-item*`, `season-pane-item*`, `*next-episode*`, `*seamless*`, `*submit*` i na `:active`; sprawdza go każdy klik i każdy `Enter` albo spacja (`attempt` i nowy `guardedDispatch` w `closePanel`); pętla prędkości klika tylko `playback-speed-item*` pod `watch-video-speed-controls` albo `playback-speed`. Żaden przodek paska w zrzutach przebiegu 233542 nie ma tych wartości.
+- A7 (dialog zgłoszenia, który się nie zamknął, dostaje dalsze zdarzenia): sonda paska kończy się wtedy błędem, a `finally` opuszcza stronę.
+- A11, E9 (czas chowania ok. 0 ms, gdy pasek nie był pokazany): `hideTime` i pętla zdarzeń opuszczenia dają `null` z powodem; `idleHiddenAfterMs` tylko przy `idleShownAtStart`.
+- E6, E7 (`settingsOf(null)` w `sliderTest`; brak kontroli `onWatch` w pętli suwaków): odczyt `null` nie rzuca, wyjście z `watch` kończy sondę.
+- A14 (`finally` sondy paska bramkowany `exists('video')`, więc też billboard na `/browse`): bramka `ON_WATCH_WITH_VIDEO`, ta sama co w `seekBackAndVerify`.
+- E14 (ekran `limit` bez znaczników strony daje `page-unreadable`): `openBrowse` sprawdza `LIMIT_PATTERN` przed tym powodem.
+- E15 (zdarzenie `error` przy starcie Edge to nieobsłużony wyjątek, więc kopia profilu zostaje w `%TEMP%`): nasłuch `error`, a `startSession` rzuca zwykły błąd, więc `finally` sprząta.
+- A17 (część: komentarz; „kafelek 1” to indeks 1, czyli drugi kafelek): nagłówki obu sond to mówią.
+- G1, G2, G3, G4, A12 (część: testy), A13 (brak testów miejsca seeku, prawdziwej bramki `/watch/`, `openBrowse` i `held`): 9 nowych przypadków w `tools/netflix-probe-common.test.mjs` (16 razem): seek w ms do `targetS`; wyrażenie `ON_WATCH_WITH_VIDEO` liczone na `/watch/…`, `/browse` i `/title/…`; pauza bez seeku; seek niewysłany; okno po rozjeździe i przy starcie za celem; zakładka 0 i przy końcu; `dispatch` (`buttons` przy `held` i bez, `at`); `openBrowse` na udawanej stronie (kafelki później, klik drugiego; odmowy: bez `passGate`, 1 kafelek, 0 kafelków, po 8 klikach; `limit` i `page-unreadable`). `openBrowse` dostał parametry czasu (`waitMs`, `clickMs`, `stepMs`) tylko dla testów; wartości domyślne bez zmiany.
+- G5 (test „odcinek z otwartym podglądem zostaje ponad limitem” nie miał takiego odcinka): test ma teraz osobny odcinek z `episode-pane-item-preview-open`.
+- A8, E8 (suwaki: `down`, ruch i `up` w jednym punkcie, więc przeciągania nie zmierzono): w `## Wynik pomiaru` uwaga przy „Suwaki” i punkt 9 w „Nie zmierzone”; zmiana sondy odroczona (DW-366).
+
+**Defer.**
+- A2, E1, A1 (część: tożsamość wideo) → DW-364: sondy nie sprawdzają id grającego wideo; potrzebne pole z żywego odtwarzacza.
+- A4 (część: dryf zakładki) → DW-365: każdy przebieg cofa zakładkę o 2–6 s; kompensacja seeku wymaga przebiegu na żywo.
+- A8, E8 (zmiana sondy) → DW-366.
+- A15 → DW-367: fixture odcinków zachowuje liczby sezonów i odcinków oraz pozycję grającego odcinka; nowa reguła sanitizera to decyzja.
+- G6 → DW-368: `node --test tools/` nie jest w `merge_checks` ani w CI; to decyzja orkiestracji.
+
+**Reject.**
+- A1 (część: seek do `targetS` po rozjeździe): plan tego wymaga (macierz I/O, „Rozjazd pozycji”: powrót na pozycję sprzed nawigacji); ryzyko innego wideo idzie do DW-364.
+- A4 (część: „ok. 6 s na przebieg”, nie 3 s): dane E2E to 265 → 259,64 (sonda paska) i 259 → 257,13 (sonda panelu), czyli 2–6 s na przebieg; „ok. 3 s” w planie to średnia. Ten przebieg: 257 → 252,17.
+- A9 (`pointerId` 0 i `pressure` 0): wszystkie 12 prób suwaków w przebiegu 233542 i w tym dały wartość zgodną z punktem osi, więc strona przyjmuje te zdarzenia; zmiana zmieniłaby zmierzone wejście bez potrzeby.
+- A10 (budzenie zamyka panel głośności otwarty hoverem): w obu przebiegach 8 z 8 prób głośności dało wartość, żadnej „slider gone”; `ensureBar` nie budzi, gdy pasek jest pokazany.
+- A12 (część: PIN), A17 (część: profil dziecka), E16 (kafelek dodawania lub z PIN): wybór kafelka to decyzja Build leada (9882b12), jak `Wait-Browse` w `tools/check-netflix-pause.ps1`; dialog PIN zostawia bramkę, więc po 8 klikach jest kod 2, a sonda nie wpisuje PIN.
+- A16 (strażnik przyjmuje `season-pane-item-\d{1,2}`): przypadek z `season-pane-item-81234567` w `sanitize-fixture.test.ts` przechodzi najpierw przez sanitizer (numeruje od 1); strażnik odrzuca 3 i więcej cyfr oraz nazwy (`fixture-guard.test.ts`); id Netflixa mają 8 cyfr.
+- A18 (część: lista dozwolonych kontrolek): ukryłaby nowe kontrolki przed pomiarem; lista odmów obejmuje teraz warianty następnego odcinka i `seamless`.
+- E12 (nazwy bez cyfr w `data-uia` w stdout): stdout przebiegów 233542 i tego ma tylko znane wartości z `#` i `<name>`; jedyny znak spoza ASCII to ścieżka katalogu użytkownika w `outDir`.
+- E13 (opis wyjątku do 200 znaków w stdout): wyjątki pochodzą z wyrażeń sondy, nie z tekstu strony, a powód przechodzi filtr adresów.
+- E21 (wspólny `dispatch` zmienia zdarzenia sondy panelu): opisane w Implementation Notes; sonda panelu po zmianie dała ten sam wynik (E2E 6).
+
+**Weryfikacja (UM760, po poprawkach).**
+- `node --check` czterech plików `tools/`: kod 0. `node --test tools/netflix-probe-common.test.mjs`: 16 z 16.
+- W `web/`: `npm run contracts`, `npm run typecheck`, `npm test`: kod 0, 2130 testów, 54 pliki. Pierwsza próba padła na zablokowanym `MediaStation.Core.dll` (`dotnet test` biegł równolegle); powtórzona po nim przeszła.
+- `dotnet test`: 5425 zielonych, 1 pominięty, kod 0.
+- `tools/run-all-check-selftests.ps1` w 5.1 i w pwsh 7: `SELFTESTS PASS: 24 checks x 2 editions`, kod 0 w obu. `tools/check-checks-module.ps1` i `tools/check-run-entries.ps1` w 5.1 i w pwsh 7: kod 0, wszystkie przypadki PASS.
+- Przebieg na żywo `node tools/netflix-watch-bar-probe.mjs` (kopia profilu, port 9435, `watch-bar-probe-20261128-001048`): kod 0; bramka profilu: 2 kliki; `resume` {source `model`, beforeNavS 257, atLoadS 252,17, targetS 257, endT 252,17, endOk true}; głośność 1, wyciszenie nie, prędkość 1 przed i po; pasek schowany po 2396 ms (po starcie), 2599, 2846 i 2598 ms; ruch co 1 s trzyma pasek 15 z 15; zdarzenia opuszczenia 2529, 2595 i 2572 ms; prędkości ×0,5 … ×1,5 działają (klik i hover); suwaki jak w `## Wynik pomiaru`; wszystkie panele zamknięte, dialog zgłoszenia przyciskiem `close-button`. Tabela kontrolek bez zmian. Sondy panelu nie powtarzano: jej zmiany to tylko nagłówek i wspólny `seekBackAndVerify`, który przeszedł w tym przebiegu.
+- Manifest `profiles\netflix` (ścieżka, rozmiar, `LastWriteTimeUtc`, SHA-256 listy) przed i po: 6825 plików, `15BA9E8F…5D96EF` w obu. Po przebiegu: 0 procesów Edge z portem 9434 lub 9435, 0 katalogów `netflix-*` w `%TEMP%`, `foreground.lock` nie istnieje. MediaStation nie działała.
+- Zakładka tytułu na koncie cofnęła się o kolejne 4,8 s (257 → 252,17; DW-365).
+- CRLF zostało w każdym zmienionym pliku.

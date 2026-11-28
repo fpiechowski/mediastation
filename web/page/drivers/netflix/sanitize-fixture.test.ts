@@ -258,10 +258,12 @@ describe('sanitizeFixture', () => {
 
     it('an episode that plays now stays past the limit, and so does the one with its preview open', () => {
       const playing = `<div data-uia="episode-pane-item"><div data-uia="episode-pane-item-now-playing"></div></div>`;
-      const document = parse(sanitize(`<div data-uia="watch-video"><div data-uia="episode-pane">${episode.repeat(MAX_PANEL_ITEMS + 3)}${playing}</div></div>`));
+      const previewOpen = `<div data-uia="episode-pane-item"><div data-uia="episode-pane-item-preview-open"></div></div>`;
+      const document = parse(sanitize(`<div data-uia="watch-video"><div data-uia="episode-pane">${episode.repeat(MAX_PANEL_ITEMS + 3)}${playing}${previewOpen}</div></div>`));
 
-      expect(document.querySelectorAll('[data-uia="episode-pane-item"]')).toHaveLength(MAX_PANEL_ITEMS + 1);
+      expect(document.querySelectorAll('[data-uia="episode-pane-item"]')).toHaveLength(MAX_PANEL_ITEMS + 2);
       expect(document.querySelectorAll('[data-uia="episode-pane-item-now-playing"]')).toHaveLength(1);
+      expect(document.querySelectorAll('[data-uia="episode-pane-item-preview-open"]')).toHaveLength(1);
     });
 
     it('season items are numbered per list also when each one has a wrapper of its own', () => {

@@ -294,12 +294,17 @@ export async function startSession(port, prefix, session) {
   const env = { ...process.env };
   delete env.__COMPAT_LAYER;
   session.edge = spawn(EDGE, args, { env, stdio: 'ignore' });
+  // Without a listener a failed spawn is an uncaught exception, and the caller's `finally` (which removes the copy) does not run.
+  session.edge.on('error', (error) => {
+    session.spawnError = error;
+  });
   let target = null;
-  for (let i = 0; i < 120 && !target; i++) {
+  for (let i = 0; i < 120 && !target && !session.spawnError; i++) {
     await sleep(500);
     const list = await fetch(`http://127.0.0.1:${port}/json/list`).then((reply) => reply.json(), () => null);
     target = list?.find((entry) => entry.type === 'page' && !entry.url.startsWith('devtools://')) ?? null;
   }
+  if (session.spawnError) throw new Error(`msedge.exe did not start: ${session.spawnError.code ?? session.spawnError.message}`);
   if (!target) throw new Error('no page target');
   session.product = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).Browser;
   session.cdp = await Cdp.open(target.webSocketDebuggerUrl);
@@ -335,15 +340,20 @@ export const GATE_CLICK_MS = 8000;
 // could be another member's or a kids profile, whose history the title would reach). With `passGate` it passes the gate on the profile
 // copy like `Wait-Browse` in `tools/check-netflix-pause.ps1`: tile `GATE_TILE`, at most `GATE_CLICKS` clicks `GATE_CLICK_MS` apart (the
 // first click right after the gate appears did nothing when measured); fewer tiles, or a gate after the last click, is `NotApplicable`.
-// The log gets a line per click, without account data. Anything else that stops the probe is `NotApplicable`.
-export async function openBrowse(cdp, { passGate = false, log = () => {} } = {}) {
+// The log gets a line per click, without account data. Anything else that stops the probe is `NotApplicable`. `waitMs`, `clickMs` and
+// `stepMs` are the page wait, the time between gate clicks and the poll step; only the tests change them.
+export async function openBrowse(cdp, { passGate = false, log = () => {}, waitMs = PAGE_WAIT_MS, clickMs = GATE_CLICK_MS, stepMs = 500 } = {}) {
   await cdp.send('Page.enable');
   await cdp.send('Page.navigate', { url: `${BASE}/browse` });
-  await sleep(500);
-  if (!(await waitFor(cdp, `${exists(GATE)}||${exists('a[data-uia="nav-home"]')}||${exists('input[data-uia="field-userLoginId"]')}`))) throw new NotApplicable('page-unreadable');
+  await sleep(stepMs);
+  if (!(await waitFor(cdp, `${exists(GATE)}||${exists('a[data-uia="nav-home"]')}||${exists('input[data-uia="field-userLoginId"]')}`, waitMs))) {
+    // A limit screen has none of these markers: give its own reason.
+    if (LIMIT_PATTERN.test((await read(cdp, 'document.body?document.body.innerText:""')) ?? '')) throw new NotApplicable('limit');
+    throw new NotApplicable('page-unreadable');
+  }
   let clicks = 0;
   let nextClick = Date.now();
-  let deadline = Date.now() + PAGE_WAIT_MS;
+  let deadline = Date.now() + waitMs;
   for (;;) {
     if (await read(cdp, exists('input[data-uia="field-userLoginId"]'))) throw new NotApplicable('no-session');
     if (LIMIT_PATTERN.test((await read(cdp, 'document.body?document.body.innerText:""')) ?? '')) throw new NotApplicable('limit');
@@ -353,7 +363,7 @@ export async function openBrowse(cdp, { passGate = false, log = () => {} } = {})
       if (!passGate) throw new NotApplicable('profile gate');
       // The gate container can be there before its tiles are drawn: wait for them until the deadline.
       if ((tiles ?? 0) === 0 && Date.now() <= deadline) {
-        await sleep(500);
+        await sleep(stepMs);
         continue;
       }
       if (Date.now() >= nextClick) {
@@ -362,12 +372,12 @@ export async function openBrowse(cdp, { passGate = false, log = () => {} } = {})
         await read(cdp, `(()=>{const b=document.querySelectorAll('button[data-uia^="profile-selector+tile-"]')[${GATE_TILE}];if(b)b.click();return !!b;})()`);
         clicks++;
         log(`gate click ${clicks}`);
-        nextClick = Date.now() + GATE_CLICK_MS;
-        deadline = Date.now() + PAGE_WAIT_MS;
+        nextClick = Date.now() + clickMs;
+        deadline = Date.now() + waitMs;
       }
     }
     if (Date.now() > deadline) throw new NotApplicable('no progress-card, so no title starts');
-    await sleep(500);
+    await sleep(stepMs);
   }
   const jbvs = await read(cdp, `Array.from(document.querySelectorAll('a[data-uia="progress-card"]')).map((a)=>new URL(a.href).searchParams.get('jbv')).filter(Boolean)`);
   if (!jbvs || jbvs.length === 0) throw new NotApplicable('no progress-card id');
@@ -389,7 +399,12 @@ export function resumeFromModel(jbv) {
       const ref = entry?.currentEpisode?.__ref;
       if (typeof ref === 'string' && data[ref]) entry = data[ref];
       const position = entry?.bookmark?.position;
-      if (typeof position === 'number') return { source: 'model', beforeNavS: position, durationS: typeof entry.runtimeSec === 'number' ? entry.runtimeSec : null, viaShow: entry !== data[key] };
+      const durationS = typeof entry?.runtimeSec === 'number' ? entry.runtimeSec : null;
+      // Below 1 s the title was never started (no place to come back to); within 120 s of the end the probe's play phases can reach the
+      // credits and the next-episode countdown. Both count as no bookmark, so the caller takes the next card.
+      if (typeof position !== 'number' || position < 1) continue;
+      if (durationS !== null && durationS - position < 120) continue;
+      return { source: 'model', beforeNavS: position, durationS, viaShow: entry !== data[key] };
     }
   } catch {
     // no model: the caller refuses
@@ -403,6 +418,8 @@ export function resumeFromModel(jbv) {
 export const RESUME_TOLERANCE_S = 15;
 // The seek back must land this close to the position the title had when it started.
 export const RESUME_END_TOLERANCE_S = 2;
+// How far before the requested point a seek can land (measured 2.1-5.7 s), for the check where the start of the player is no guide.
+export const RESUME_SNAP_S = 8;
 
 // The rule for both probes: the point is read before `Page.navigate` to `/watch`. Once the title plays, the player position is compared
 // with it. `targetS` is where the probe seeks back to at the end: the point from before the navigation; `atLoadS` is where the player put
@@ -415,20 +432,29 @@ export function resumeRule(before, atLoadS) {
   return rule;
 }
 
-// At the end of a probe: pause, seek to `targetS`, wait, read the position. `endOk` is true when it is within `RESUME_END_TOLERANCE_S` of
-// `atLoadS` (or of `targetS` after a mismatch or when the title never played). Returns false when `watch` has no video to seek in.
+// The expression that is true only on `watch` with a video: on /browse the billboard has a `<video>` of its own.
+export const ON_WATCH_WITH_VIDEO = "/\\/watch\\//.test(location.pathname)&&!!document.querySelector('video')";
+
+// At the end of a probe: pause, seek to `targetS`, wait, read the position. When the title started at its position (no mismatch, start
+// not after the target), `endOk` is true within `RESUME_END_TOLERANCE_S` of `atLoadS`, where the same seek lands. Otherwise (a mismatch,
+// or a start after the target) the end must be in [`targetS` - `RESUME_SNAP_S`, `targetS` + `RESUME_END_TOLERANCE_S`]. A seek that was
+// not sent is never ok. When the title never played (`atLoadS` is not a number) the player is only paused: it is still where the account
+// put it, and a seek could move another title. Returns false when there was no seek: no target, no position, or no video on `watch`.
 export async function seekBackAndVerify(cdp, resume, settleMs = 3000) {
   if (!resume || typeof resume.targetS !== 'number') return false;
-  // Only on `watch`: on /browse the billboard has a `<video>` of its own.
-  if (!(await read(cdp, "/\\/watch\\//.test(location.pathname)&&!!document.querySelector('video')"))) return false;
+  if (!(await read(cdp, ON_WATCH_WITH_VIDEO))) return false;
   await read(cdp, call(pauseVideo));
-  resume.seekSent = await read(cdp, call(seekTo, Math.round(resume.targetS * 1000)));
+  if (typeof resume.atLoadS !== 'number') {
+    resume.seekSkipped = 'the title never played, so it was only paused';
+    return false;
+  }
+  resume.seekSent = (await read(cdp, call(seekTo, Math.round(resume.targetS * 1000)))) === true;
   await sleep(settleMs);
   const end = await read(cdp, `(()=>{const v=document.querySelector('video');return v?Math.round(v.currentTime*100)/100:null;})()`);
   resume.endS = end;
-  // After a mismatch the title started elsewhere, so the check is against the point it was sent back to.
-  const expected = !resume.mismatch && typeof resume.atLoadS === 'number' ? resume.atLoadS : resume.targetS;
-  resume.endOk = typeof end === 'number' && Math.abs(end - expected) <= RESUME_END_TOLERANCE_S;
+  const fromStart = !resume.mismatch && resume.atLoadS <= resume.targetS + RESUME_END_TOLERANCE_S;
+  const near = typeof end !== 'number' ? false : fromStart ? Math.abs(end - resume.atLoadS) <= RESUME_END_TOLERANCE_S : end >= resume.targetS - RESUME_SNAP_S && end <= resume.targetS + RESUME_END_TOLERANCE_S;
+  resume.endOk = resume.seekSent && near;
   return true;
 }
 

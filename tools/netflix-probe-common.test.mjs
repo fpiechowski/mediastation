@@ -3,11 +3,14 @@
 //   node --test tools/netflix-probe-common.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { NotApplicable, RESUME_END_TOLERANCE_S, RESUME_TOLERANCE_S, readResumeBefore, resumeFromModel, resumeRule, seekBackAndVerify } from './netflix-probe-common.mjs';
+import { GATE_CLICKS, NotApplicable, ON_WATCH_WITH_VIDEO, RESUME_END_TOLERANCE_S, RESUME_SNAP_S, RESUME_TOLERANCE_S, dispatch, openBrowse, readResumeBefore, resumeFromModel, resumeRule, seekBackAndVerify } from './netflix-probe-common.mjs';
 
 const MODEL = {
   'Movie:{"videoId":1001}': { runtimeSec: 5000, bookmark: { position: 300 } },
-  'Movie:{"videoId":10010}': { runtimeSec: 100, bookmark: { position: 5 } },
+  'Movie:{"videoId":10010}': { runtimeSec: 1000, bookmark: { position: 5 } },
+  'Movie:{"videoId":7007}': { runtimeSec: 5000, bookmark: { position: 0 } },
+  'Movie:{"videoId":8008}': { runtimeSec: 5000, bookmark: { position: 4900 } },
+  'Movie:{"videoId":9009}': { bookmark: { position: 4900 } },
   'Episode:{"videoId":2002}': { runtimeSec: 2500, bookmark: null },
   'Episode:{"videoId":3003}': { runtimeSec: 3000, bookmark: { position: 120 } },
   'Show:{"videoId":4004}': { currentEpisode: { __ref: 'Episode:{"videoId":3003}' } },
@@ -75,7 +78,7 @@ test('readResumeBefore: takes the first title with a bookmark and refuses when n
 });
 
 // A CDP stub: the page reports `watch` or not, and the position it ends at after the seek.
-function pageStub({ onWatch = true, endS }) {
+function pageStub({ onWatch = true, endS, seekResult = true }) {
   const calls = [];
   return {
     calls,
@@ -83,6 +86,7 @@ function pageStub({ onWatch = true, endS }) {
       calls.push(expression);
       if (expression.includes('location.pathname')) return onWatch;
       if (expression.includes('currentTime')) return endS;
+      if (expression.includes('.seek(')) return seekResult;
       return true;
     },
   };
@@ -105,4 +109,157 @@ test('seekBackAndVerify: after a mismatch the check is against the target, and w
   const stub = pageStub({ onWatch: false, endS: 1 });
   assert.equal(await seekBackAndVerify(stub, { targetS: 294, atLoadS: 288 }, 0), false);
   assert.equal(stub.calls.length, 1);
+});
+
+test('resumeFromModel: a bookmark below 1 s or within 120 s of the end is no bookmark; without a length only the start counts', () => {
+  withModel(MODEL, () => {
+    assert.equal(resumeFromModel('7007'), null);
+    assert.equal(resumeFromModel('8008'), null);
+    assert.equal(resumeFromModel('9009').beforeNavS, 4900);
+  });
+});
+
+test('seekBackAndVerify: the seek goes to the target in milliseconds', async () => {
+  for (const [targetS, ms] of [[294, 294000], [294.4, 294400]]) {
+    const stub = pageStub({ endS: 288.29 });
+    await seekBackAndVerify(stub, { targetS, atLoadS: 288.29, mismatch: false }, 0);
+    const seek = stub.calls.find((expression) => expression.includes('.seek('));
+    assert.match(seek, new RegExp(`\\)\\(${ms}\\)$`));
+  }
+});
+
+test('seekBackAndVerify: the guard of `watch` is true only on /watch/ with a video', () => {
+  const evaluate = (pathname, video) => {
+    const saved = [globalThis.location, globalThis.document];
+    globalThis.location = { pathname };
+    globalThis.document = { querySelector: () => (video ? {} : null) };
+    try {
+      return eval(ON_WATCH_WITH_VIDEO);
+    } finally {
+      [globalThis.location, globalThis.document] = saved;
+    }
+  };
+  assert.equal(evaluate('/watch/81234567', true), true);
+  assert.equal(evaluate('/watch/81234567', false), false);
+  assert.equal(evaluate('/browse', true), false);
+  assert.equal(evaluate('/title/81234567', true), false);
+});
+
+test('seekBackAndVerify: a title that never played is only paused, and a seek that was not sent is never ok', async () => {
+  const never = pageStub({ endS: 294 });
+  const resume = { targetS: 294, atLoadS: null };
+  assert.equal(await seekBackAndVerify(never, resume, 0), false);
+  assert.equal(never.calls.some((expression) => expression.includes('.seek(')), false);
+  assert.ok(resume.seekSkipped);
+  const failed = pageStub({ endS: 288.29, seekResult: false });
+  const notSent = { targetS: 294, atLoadS: 288.29, mismatch: false };
+  await seekBackAndVerify(failed, notSent, 0);
+  assert.equal(notSent.seekSent, false);
+  assert.equal(notSent.endOk, false);
+});
+
+test('seekBackAndVerify: after a mismatch or a start after the target, the end must be in the snap window of the target', async () => {
+  for (const [atLoadS, mismatch, endS, ok] of [
+    [40, true, 294 - RESUME_SNAP_S, true],
+    [40, true, 294 - RESUME_SNAP_S - 0.5, false],
+    [40, true, 294 + RESUME_END_TOLERANCE_S + 0.5, false],
+    [300, false, 290, true],
+    [300, false, 300, false],
+  ]) {
+    const resume = { targetS: 294, atLoadS, mismatch };
+    await seekBackAndVerify(pageStub({ endS }), resume, 0);
+    assert.equal(resume.endOk, ok, `${atLoadS} ${mismatch} ${endS}`);
+  }
+});
+
+// `dispatch` is a page function: the test gives it a document, an element and event classes that keep their init.
+test('dispatch: the moves have the button down only when held, the press always, the release never', () => {
+  const seen = [];
+  const element = { getBoundingClientRect: () => ({ x: 10, y: 20, width: 100, height: 10 }), dispatchEvent: (event) => seen.push(event), click() {}, focus() {} };
+  const Event = class {
+    constructor(type, init) {
+      Object.assign(this, init, { type });
+    }
+  };
+  const saved = [globalThis.document, globalThis.window, globalThis.PointerEvent, globalThis.MouseEvent];
+  Object.assign(globalThis, { document: { querySelector: () => element }, window: {}, PointerEvent: Event, MouseEvent: Event });
+  try {
+    const run = (options) => {
+      seen.length = 0;
+      dispatch({ selector: 'x', ...options });
+      return seen.map((event) => [event.type, event.buttons]);
+    };
+    assert.deepEqual(run({ kinds: ['pointermove', 'mousemove'], held: true }), [['pointermove', 1], ['mousemove', 1]]);
+    assert.deepEqual(run({ kinds: ['pointermove', 'mousemove'] }), [['pointermove', 0], ['mousemove', 0]]);
+    assert.deepEqual(run({ kinds: ['pointerdown', 'mousedown', 'pointerup', 'mouseup'], held: true }), [['pointerdown', 1], ['mousedown', 1], ['pointerup', 0], ['mouseup', 0]]);
+    run({ kinds: ['pointermove'], at: { x: 33.4, y: 44.6 } });
+    assert.deepEqual([seen[0].clientX, seen[0].clientY], [33, 45]);
+    run({ kinds: ['pointermove'] });
+    assert.deepEqual([seen[0].clientX, seen[0].clientY], [60, 25]);
+  } finally {
+    [globalThis.document, globalThis.window, globalThis.PointerEvent, globalThis.MouseEvent] = saved;
+  }
+});
+
+// A CDP client on a fake /browse page: the expressions of `openBrowse` run against a document whose gate, tiles and cards follow a script.
+function browseStub({ gate = false, tilesAfterReads = 0, tiles = 2, clearsAfterClicks = 1, cards = ['/watch/1?jbv=81234567'], text = '' } = {}) {
+  const state = { gate, tileReads: 0, clicks: 0 };
+  const shownTiles = () => (state.tileReads >= tilesAfterReads ? tiles : 0);
+  const document = {
+    body: { innerText: text },
+    querySelector: (selector) => {
+      if (selector.includes('profile-gate-screen')) return state.gate ? {} : null;
+      if (selector.includes('nav-home')) return !state.gate && cards.length > 0 ? {} : null;
+      if (selector.includes('progress-card')) return !state.gate && cards.length > 0 ? {} : null;
+      return null;
+    },
+    querySelectorAll: (selector) => {
+      if (selector.includes('profile-selector+tile-')) {
+        state.tileReads++;
+        if (!state.gate) return [];
+        return Array.from({ length: shownTiles() }, () => ({
+          click: () => {
+            state.clicks++;
+            if (state.clicks >= clearsAfterClicks) state.gate = false;
+          },
+        }));
+      }
+      if (selector.includes('progress-card')) return cards.map((href) => ({ href: `https://www.netflix.com${href}` }));
+      return [];
+    },
+  };
+  return {
+    state,
+    send: async () => ({}),
+    evaluate: async (expression) => {
+      const saved = globalThis.document;
+      globalThis.document = document;
+      try {
+        return eval(expression);
+      } finally {
+        globalThis.document = saved;
+      }
+    },
+  };
+}
+
+const fast = { waitMs: 300, clickMs: 1, stepMs: 1 };
+
+test('openBrowse: waits for the tiles of the gate, clicks the second one and returns the card', async () => {
+  const cdp = browseStub({ gate: true, tilesAfterReads: 3 });
+  assert.deepEqual(await openBrowse(cdp, { passGate: true, ...fast }), { jbv: '81234567', jbvs: ['81234567'], gateClicks: 1 });
+});
+
+test('openBrowse: refuses the gate without passGate, with too few tiles, with no tiles and after the last click', async () => {
+  await assert.rejects(openBrowse(browseStub({ gate: true }), fast), (error) => error instanceof NotApplicable && error.message === 'profile gate');
+  await assert.rejects(openBrowse(browseStub({ gate: true, tiles: 1 }), { passGate: true, ...fast }), (error) => error instanceof NotApplicable && /1 tiles/.test(error.message));
+  await assert.rejects(openBrowse(browseStub({ gate: true, tilesAfterReads: Infinity }), { passGate: true, ...fast }), (error) => error instanceof NotApplicable && /0 tiles/.test(error.message));
+  const stuck = browseStub({ gate: true, clearsAfterClicks: Infinity });
+  await assert.rejects(openBrowse(stuck, { passGate: true, ...fast }), (error) => error instanceof NotApplicable && /still showing/.test(error.message));
+  assert.equal(stuck.state.clicks, GATE_CLICKS);
+});
+
+test('openBrowse: a limit screen without the page markers is `limit`, other text is `page-unreadable`', async () => {
+  await assert.rejects(openBrowse(browseStub({ cards: [], text: 'Too many people are using your account right now.' }), fast), (error) => error instanceof NotApplicable && error.message === 'limit');
+  await assert.rejects(openBrowse(browseStub({ cards: [] }), fast), (error) => error instanceof NotApplicable && error.message === 'page-unreadable');
 });

@@ -8,11 +8,11 @@
 // `%LOCALAPPDATA%\MediaStation\logs\watch-panel-probe-<ts>`, outside the repo.
 //
 // The account: only the title of a `progress-card` starts (already in its history), by address, and by default only without the profile
-// gate (it never chooses a profile). `--pass-gate` is the exception: on the profile copy it clicks tile 1 of the gate like the bar probe
-// (at most 8 clicks), so the first tile can be another member's or a kids profile, whose history the title then comes from. The probe pauses it as soon as it plays, plays it again for the openers tried on a playing video (a few
+// gate (it never chooses a profile). `--pass-gate` is the exception: on the profile copy it clicks the gate tile at index 1 (the second
+// one) like the bar probe (at most 8 clicks), and that tile can be another member's or a kids profile, whose history the title then comes from. The probe pauses it as soon as it plays, plays it again for the openers tried on a playing video (a few
 // seconds each) and pauses it once the panel is open. The position to come back to is read before the navigation, from the page model
 // of /browse (DW-180, `resumeRule` in the common module), so a title that did not start at the account's position still goes back to it;
-// at the end, also after a failure, the player is paused and seeks back to that position. Besides reads it plays, pauses and seeks the
+// at the end, also after a failure, the player is paused and seeks back to that position (a title that never played is only paused). Besides reads it plays, pauses and seeks the
 // video and sends untrusted events through `Runtime.evaluate`. It never clicks an item of the panel, so the audio and subtitle choice of
 // the account stays as it is (the choice belongs to the epic's acceptance, J5).
 //

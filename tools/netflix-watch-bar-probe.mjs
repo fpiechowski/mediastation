@@ -8,10 +8,11 @@
 // `%LOCALAPPDATA%\MediaStation\logs\watch-bar-probe-<ts>`, outside the repo; the stdout has no titles, addresses or names.
 //
 // The account (Build lead decision 2026-11-27 (auto), commit 9882b12): the probe passes the profile gate on the copy like `Wait-Browse` in
-// `tools/check-netflix-pause.ps1` (tile 1, at most 8 clicks 8 s apart); only the title of a `progress-card` starts, by address. It never
-// clicks the next-episode control, an item of the episode panel (another episode on the account), an item of the audio and subtitle panel
-// (measured in J5), the back control (it leaves `watch`), and it never sends the report of `control-flag` (it opens the dialog and closes
-// it). The position to come back to is read before the navigation (DW-180, `resumeRule` in the common module). Volume, muted and speed are
+// `tools/check-netflix-pause.ps1` (the tile at index 1, the second one, at most 8 clicks 8 s apart); only the title of a `progress-card`
+// starts, by address. It never clicks the next-episode control, an item of the episode panel (another episode on the account), an item of
+// the audio and subtitle panel (measured in J5), the back control (it leaves `watch`), and it never sends the report of `control-flag` (it
+// opens the dialog and closes it; a dialog that does not close stops the probe). `neverClick` refuses a click or an Enter on these and
+// inside them, on every click path. The position to come back to is read before the navigation (DW-180, `resumeRule` in the common module). Volume, muted and speed are
 // read before the first change and set back at the end, also after a failure, together with a pause and the seek back to the position.
 //
 // Refuses (code 2): MediaStation running, profile in use, port answering, `foreground.lock` held, no session, `limit`, the profile gate
@@ -19,7 +20,7 @@
 //   node tools/netflix-watch-bar-probe.mjs
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BASE, LIMIT_PATTERN, NotApplicable, SNAPSHOT, VIDEO_WAIT_MS, call, dataRoot, describeNew, dispatch, exists, handlers, installSpy, openBrowse, pauseVideo, read, readResumeBefore, refuseOnBlocks, resumeRule, seekBackAndVerify, seekTo, sleep, startSession, stampNow, stopSession, takeEvents, uiaCounts, waitFor } from './netflix-probe-common.mjs';
+import { BASE, LIMIT_PATTERN, NotApplicable, ON_WATCH_WITH_VIDEO, SNAPSHOT, VIDEO_WAIT_MS, call, dataRoot, describeNew, dispatch, exists, handlers, installSpy, openBrowse, pauseVideo, read, readResumeBefore, refuseOnBlocks, resumeRule, seekBackAndVerify, seekTo, sleep, startSession, stampNow, stopSession, takeEvents, uiaCounts, waitFor } from './netflix-probe-common.mjs';
 
 const CDP_PORT = 9435;
 const PLAYER = '[data-uia="player"]';
@@ -176,10 +177,10 @@ function newPanel(before) {
   return { added, rootUia: root?.getAttribute('data-uia') ?? null };
 }
 
-// A click on this element or inside it ends the episode, starts another one or leaves `watch`.
+// A click or a key on this element or inside it ends the episode, starts another one, leaves `watch` or sends a report.
 function neverClick(selector) {
-  const element = document.querySelector(selector);
-  return !!element && element.closest('[data-uia="control-next"], [data-uia="control-nav-back"], [data-uia="nfplayer-exit"]') !== null;
+  const element = selector === ':active' ? document.activeElement : document.querySelector(selector);
+  return !!element && element.closest('[data-uia="control-next"], [data-uia="control-nav-back"], [data-uia="nfplayer-exit"], [data-uia^="episode-pane-item"], [data-uia^="season-pane-item"], [data-uia*="next-episode"], [data-uia*="seamless"], [data-uia*="submit"]') !== null;
 }
 
 // Items of a panel: what the driver would ring. The text is the raw label, kept outside the repo only.
@@ -244,6 +245,14 @@ const settingsOf = (f) => ({ volume: f.apiVolume ?? f.volume, muted: f.apiMuted 
 // A `data-uia` without account data: digits become `#`, and the language or the title at the end of an item name is dropped.
 const uiaPattern = (uia) => (uia === null || uia === undefined ? null : uia.replace(/^((?:audio|subtitle)-item(?:-selected)?)-.+$/, '$1-<name>').replace(/\d+/g, '#'));
 const worked = (step) => (step?.effect ?? []).some((effect) => !NO_EFFECT.has(effect));
+// The kinds that activate an element: a click, or a key that a button takes as one.
+const activates = (kinds) => kinds.some((kind) => kind === 'click()' || kind === 'click' || /^key:[^:]+:(Enter| )$/.test(kind));
+
+// `dispatch`, but an activating event on an element that `neverClick` names is not sent (returns false).
+async function guardedDispatch(cdp, options) {
+  if (activates(options.kinds) && (await read(cdp, call(neverClick, options.selector))) !== false) return false;
+  return read(cdp, call(dispatch, options));
+}
 
 async function shot(cdp, outDir, name) {
   const image = await cdp.send('Page.captureScreenshot', { format: 'png' });
@@ -294,7 +303,7 @@ async function attempt(cdp, { selector, kinds, at, wait = 1200, wake = true }) {
   const counts = await cdp.evaluate(call(uiaCounts));
   const f0 = await cdp.evaluate(call(facts));
   if (!f0.onWatch) throw new Error('the page is not on watch any more');
-  if (kinds.some((kind) => kind === 'click()' || kind === 'click') && (await read(cdp, call(neverClick, selector)))) return { woke, sent: false, effect: ['refused: never clicked'], f0, f1: f0, change: { added: [], removed: [], rootUia: null }, panel: { added: [], rootUia: null }, events: [] };
+  if (activates(kinds) && (await read(cdp, call(neverClick, selector))) !== false) return { woke, sent: false, effect: ['refused: never clicked'], f0, f1: f0, change: { added: [], removed: [], rootUia: null }, panel: { added: [], rootUia: null }, events: [] };
   await read(cdp, call(takeEvents));
   const sent = await read(cdp, call(dispatch, { selector, kinds, at }));
   await sleep(wait);
@@ -330,12 +339,12 @@ async function closePanel(cdp, rootUia, openerSelector, hoverOpened) {
   ];
   if (hoverOpened) closers.unshift(closers.splice(3, 1)[0], closers.splice(2, 1)[0]);
   for (const closer of closers) {
-    await read(cdp, call(dispatch, { selector: closer.selector, kinds: closer.kinds }));
+    await guardedDispatch(cdp, { selector: closer.selector, kinds: closer.kinds });
     await sleep(1000);
     if (!(await read(cdp, exists(root)))) return closer.name;
   }
   if (await read(cdp, call(markCloseButton, root))) {
-    await read(cdp, call(dispatch, { selector: '[data-ms-probe="close"]', kinds: ['click()'] }));
+    await guardedDispatch(cdp, { selector: '[data-ms-probe="close"]', kinds: ['click()'] });
     await sleep(1000);
     if (!(await read(cdp, exists(root)))) return 'click() on a close button of the panel';
   }
@@ -374,7 +383,8 @@ async function sliderTest(cdp, results, name, selector, base) {
     const f1 = await read(cdp, call(facts));
     const seen = await read(cdp, call(takeEvents));
     const aria = await read(cdp, call((s) => document.querySelector(s)?.getAttribute('aria-valuenow') ?? null, selector));
-    out.runs.push({ variant, fraction, effect: effectsOf(f0, f1, change), f0: settingsOf(f0), f1: settingsOf(f1), t0: f0.t, t1: f1?.t ?? null, aria, events: events(seen) });
+    out.runs.push({ variant, fraction, effect: effectsOf(f0, f1, change), f0: settingsOf(f0), f1: f1 ? settingsOf(f1) : null, t0: f0.t, t1: f1?.t ?? null, aria, events: events(seen) });
+    if (f1?.onWatch === false) throw new Error(`the page left watch during the slider test on ${name}`);
     await restore(cdp, { ...f0, ...base, t: f0.t });
   }
   return out;
@@ -391,6 +401,11 @@ async function hideTime(cdp, label, { play, limitMs }) {
   const started = Date.now();
   // The bar can already be gone by the time ensureBar returns on a slow page, so the wake events are sent again right before the clock starts.
   await wake(cdp, WAKERS[0]);
+  // A bar that is not shown when the clock starts would give a hide time of about 0 ms: no time then.
+  if (!woke || !(await read(cdp, call(barShown)))) {
+    if (play) await read(cdp, call(pauseVideo));
+    return { label, woke, hiddenAfterMs: null, limitMs, error: 'the bar was not shown when the clock started' };
+  }
   const clockStart = Date.now();
   const hidden = await waitFor(cdp, `!${call(barShown)}`, limitMs);
   const out = { label, woke, hiddenAfterMs: hidden ? Date.now() - clockStart : null, limitMs, wakeMs: clockStart - started };
@@ -420,7 +435,10 @@ async function measureHiding(cdp, results) {
 
   // Does a leave event hide the bar before its own timer would.
   for (const [label, selector] of [['leave events on the player', PLAYER], ['leave events on watch-video', '[data-uia="watch-video"]'], ['leave events on the bar container', '[data-uia="controls-standard"]']]) {
-    await ensureBar(cdp);
+    if (!(await ensureBar(cdp))) {
+      results.hiding.push({ label, hiddenWithin3s: null, hiddenAfterMs: null, error: 'the bar was not shown before the leave events' });
+      continue;
+    }
     await read(cdp, call(dispatch, { selector, kinds: LEAVE }));
     const started = Date.now();
     const hidden = await waitFor(cdp, `!${call(barShown)}`, 3000);
@@ -461,6 +479,11 @@ async function measurePanel(cdp, results, outDir, control, how, kinds, change, b
   if (kind === 'speed') {
     // Each speed: click() on it, read the rate, set the rate back. The panel can close after a click, so it is opened again.
     for (let index = 0; index < Math.min(panel.items.length, 12); index++) {
+      // Only a speed item is clicked: a root that grew wider than the speed panel must not reach an episode item or a report.
+      if (!/^(watch-video-speed-controls|playback-speed)$/.test(rootUia) || !/^playback-speed-item/.test(panel.items[index].uia ?? '')) {
+        panel.itemTests.push({ index, notClicked: 'not a speed item of the speed panel' });
+        continue;
+      }
       if (!(await read(cdp, exists(root)))) {
         await attempt(cdp, { selector: opener, kinds });
         await waitFor(cdp, exists(root), 1500);
@@ -484,6 +507,8 @@ async function measurePanel(cdp, results, outDir, control, how, kinds, change, b
     panel.itemTests = panel.items.map((item) => ({ index: item.index, notClicked: 'audio and subtitle choice is measured in J5', onClick: item.onClick }));
   }
   panel.closedBy = await closePanel(cdp, rootUia, opener, how.startsWith('hover'));
+  // An open report dialog would take the events sent to the next controls: stop, and let `finally` leave the page.
+  if (kind === 'flag' && panel.closedBy === null) throw new Error('the report dialog of control-flag did not close');
   return panel;
 }
 
@@ -569,8 +594,10 @@ async function measure(cdp, outDir, results) {
   await read(cdp, call(pauseVideo));
 
   // (1) The bar hidden: Netflix takes the controls out of the DOM or hides them when idle.
+  // The time counts only when the bar is shown after the start; else it was hidden already and the time would be about 0 ms.
   const idleStarted = Date.now();
-  results.idleHiddenAfterMs = (await waitFor(cdp, `!${call(barShown)}`, HIDE_PAUSED_MS)) ? Date.now() - idleStarted : null;
+  results.idleShownAtStart = await read(cdp, call(barShown));
+  results.idleHiddenAfterMs = results.idleShownAtStart && (await waitFor(cdp, `!${call(barShown)}`, HIDE_PAUSED_MS)) ? Date.now() - idleStarted : null;
   results.barHidden = await read(cdp, call(barFacts));
   writeFileSync(join(outDir, 'bar-hidden.html'), await cdp.evaluate(SNAPSHOT), 'utf8');
 
@@ -630,7 +657,8 @@ try {
   const cdp = session.cdp;
   // Always paused, and what the measurement may have changed set back. With a position (DW-180) the title goes back to where the account was.
   if (cdp) await read(cdp, call(pauseVideo));
-  if (cdp && (await read(cdp, exists('video')))) {
+  // Only on `watch`: on /browse the billboard `<video>` would take the settings and the seek.
+  if (cdp && (await read(cdp, ON_WATCH_WITH_VIDEO))) {
     if (results.settingsBefore) results.restoreSettings = await read(cdp, call(setSettings, results.settingsBefore));
     await sleep(500);
     await seekBackAndVerify(cdp, results.resume);
