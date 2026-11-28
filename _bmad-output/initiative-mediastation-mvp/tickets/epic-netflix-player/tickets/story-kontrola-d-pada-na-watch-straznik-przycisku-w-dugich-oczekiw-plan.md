@@ -3,19 +3,33 @@ title: 'Kontrola D-pada na watch: strażnik przycisku w długich oczekiwaniach (
 type: 'chore'
 ticket: '10'
 created: '2026-11-28'
-status: ready-for-dev
+status: built
 baseline_revision: '36e068217adf52efe6d12a5fe7dc7b340caf60cf'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: ['oversized']
-deferred: []
+deferred:
+  - summary: >-
+      Nie ma żywego dowodu, że produkt stawia ring na przycisku pominięcia pokazanym przed pierwszym klawiszem, więc R5 na żywo może zawsze kończyć się „skipped: no ring on the button”.
+    evidence: |-
+      Vitest i symulator stawiają ring ręcznie (`api.focus.set`, `promptRinged`). Dwa żywe przebiegi dev (20261128-204650, -212550) nie zobaczyły przycisku, więc gałąź R5 nie biegła na żywo. Rozstrzygnie to przebieg, w którym krok 14 zobaczy przycisk pominięcia: rekord `watch-keys-r5` (`checked` albo `skipped`).
+    location: >-
+      tools/check-netflix-dpad/steps-14-watch-keys.ps1 (Test-WatchR5)
+    severity: medium (unverified)
+  - summary: >-
+      Gałęzie `stoppedBy` w `Restore-WatchPosition` dla drogi powrotnej po zatrzymaniu przy panelu (`watch-keys-stopped`) i po przywróceniu osi czasu (`watch-keys-timeline-restore`) nie mają przypadku w symulatorze.
+    evidence: |-
+      Przypadki `next-in-way-back` i `next-in-held-back` biegną przez gałąź „nie dotyczy” i przez serię f; gałąź zatrzymania przy panelu i `Stop-OnNextEpisode` z `steps-14-watch-levels.ps1` mają ten sam kod, ale symulator nie potrafi pokazać przycisku dokładnie w trakcie tej drogi powrotnej bez zmiany kolejności odczytów.
+    location: >-
+      tools/check-netflix-dpad/steps-14-watch-keys.ps1, tools/check-netflix-dpad/steps-14-watch-levels.ps1
+    severity: low
 ---
 
 <intent-contract>
@@ -92,9 +106,93 @@ Maszyna planu: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; polecenie z A
 
 ## Implementation Notes
 
+Dev, 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Zrobione zgodnie z D1-D6; odstępstwa i niespodzianki niżej.
+
+- `tools/check-netflix-dpad/page-expressions.ps1` (590 linii): strażnik zapisuje `nextAt`/`nextT` osobno (interwał notuje każdy pokazany przycisk, `note` osobno dla następnego odcinka i dla pierwszego przycisku); sonda dostała `promptSeen`, `nextSeen`, `nextMs`, `seeking`; `msWalkStep` liczy po elementach (`msWalkEl`, `msWalkPos`), a okres cyklu (najmniejsze `p` z `hrefs[i] === hrefs[i+p]`, równe liczbie różnych tytułów) tylko w rzędzie kołowym. Komentarz `$MarkTemplate` skrócony i przepisany.
+- `tools/check-netflix-dpad/steps-14-watch-keys.ps1` (586 linii): `Test-WatchR5` (D2) z `Assert-NoWatchPrompt`; `Test-NextLeft` (`leftAfterMs`, problem `watch-keys-next-late`); `Restore-WatchPosition` kończy się przy `nextSeen` (`stoppedBy`), `offset` z odczytu kończącego pętlę, `offsetAfter` osobno (D5); część e kończy oczekiwanie przy `promptSeen`; serie f przerywają się przy `promptSeen`, a `Assert-NoWatchPrompt -Step 'watch-keys-held'` stoi zaraz po pętlach; po `Restore-WatchPosition` z `stoppedBy` krok rzuca znacznik `watch-prompt:` (`at` `watch-keys-held-back`) i idzie gałęzią następnego odcinka; rekord `watch-keys-paused-left` (D4) z `outcome`. `sinceRightMs` liczy od odczytu `$skipped` do chwili wysłania strzałki (`$script:lastPressTicks` w `Press-WatchKeyDom`).
+- Rekord `watch-keys-paused-left` powstaje przed `Assert-NoWatchPrompt` (po przeglądzie), więc jest w każdym przebiegu, także gdy przycisk pokazał się przy tym naciśnięciu; problem jest wtedy pomijany, bo asercja rzuca znacznik.
+- `uia` dla przycisku z drogi powrotnej to stała `next-episode-seamless-button`, bo sonda niesie tylko `nextSeen`, nie `data-uia` tego przycisku.
+- `tools/check-netflix-dpad/steps-16-17-home-restart.ps1`: `watchKeysR5` w `$summary`.
+- `tools/check-watch-keys-prompt.ps1`: nowe pola symulatora i przypadki `r5-pass`, `r5-key`, `r5-no-ring`, `r5-bar-ring`, `next-in-playing-wait`, `next-in-held`, `next-in-way-back`, `next-late`, `way-back-playing`, `paused-left-no-seek`; `prompt-at-start` i `next-episode` dostosowane; `no-prompt` sprawdza rekord `watch-keys-paused-left` (outcome `seek`). Przypadki `next-in-*` mierzą też `waitPolls` (oczekiwanie kończy się w pierwszym odczycie po pokazaniu przycisku).
+- Testy Vitest: `check-watch-prompt.test.ts` (stan `nextAt`/`nextT`, sonda, R5 na prawdziwym driverze; istniejące `toEqual` stanu dostały `nextAt: null, nextT: null`), `check-title-walk.test.ts` (3 przypadki DW-152).
+- Próby mutacji (AC 3): `page-expressions.ps1` z HEAD (bez nowej reguły `msWalkStep`, bez `nextAt`): pada 12 testów, w tym 4 nowe przypadki (DW-152, `nextAt`/`nextT`, sonda, R5 przez `nextAt`/stan); po przywróceniu 36 z 36. `Test-WatchR5` zastąpione `return $null`: padają `prompt-at-start`, `next-episode`, `r5-pass`, `r5-key`, `r5-no-ring`, `r5-bar-ring`; po przywróceniu `All watch-keys prompt cases passed.`
+- DW-146, DW-147, DW-152: `status: done 2026-11-28` z `resolution`. DW-156: `Update` z klasyfikacją (`no-seek`) i rekordami; wpis zostaje otwarty.
+- Żywy przebieg dev: `tools/check-netflix-dpad.ps1`, `netflix-dpad-evidence-20261128-204650`, kod 0, `VERDICT PASS`, `problems []`: rekord `watch-keys-paused-left` (`outcome` `seek`, `dispatched` 1, `sinceRightMs` 202, 4 próbki serii), `summary.watchKeysR5` jest (null, bo przycisk się nie pokazał, więc R5 i `leftAfterMs` nie biegły na żywo; pokrywają je symulator i Vitest), `returnOffsetAfter` 3,92. Znany czerwony krok 14 `watch-keys-paused-left` (DW-156) się nie pojawił. Bramki: `tools/check-netflix-pause.ps1` kod 0 (`netflix-pause-evidence-20261128-205349`, krok 8e bez czerwieni), `tools/check-smoke.ps1 --smoke netflix` kod 0 (`smoke-evidence-20261128-205943`, profile gate shown w przebiegu 1, pominięta w 2).
+
+- Poprawki po przeglądzie (patche, wszystkie z testem): `Test-WatchR5` czyta strażnika jeszcze raz tuż przed OK i bierze `nextSeen` z sondy (przycisk następnego odcinka w czasie 2 s oczekiwania na ring wstrzymuje OK) oraz nie zakłada, że stan strażnika da się odczytać po OK; `Test-NextLeft` zgłasza problem, gdy `nextMs` jest null (strażnik zniknął przy wyjściu); `Stop-OnNextEpisode` (jedno miejsce dla serii f i dla przywrócenia osi czasu w `steps-14-watch-levels.ps1`, z odczytem `stopped` ze strażnika); rekord `paused-left` przed asercją; testy w angielskim; nowe przypadki symulatora `r5-panel-open`, `r5-next-shown`, `next-in-held-back`, `next-guard-gone`, `paused-left-no-key`, `-played-on`, `-out-of-bounds` i test Vitest DW-152 z przerysowaniem przy powtórzonym tytule.
+- Limit: `steps-14-watch-keys.ps1` ma dokładnie 600 linii (reguła `check-dpad-verdict.ps1`); następna zmiana tego pliku wymaga najpierw skrócenia.
+
+### Record poleceń (dla etapu weryfikacji)
+
+Wszystko na UM760, na drzewie roboczym nad `4fa3789` (zacommitowanym w tym etapie), w worktree `light-stream`; polecenia uruchomione drugi raz po poprawkach z przeglądu (wartości niżej to ten drugi przebieg, o ile nie napisano inaczej).
+
+| Polecenie | Kod | Wynik |
+|-----------|-----|-------|
+| `npm ci` w `web/` | 0 | ok |
+| `npm run contracts` | 0 | ok |
+| `npm run typecheck` | 0 | ok |
+| `npm test` | 0 | 59 plików, 2341 testów, w tym nowe przypadki DW-146/DW-147 (`check-watch-prompt.test.ts`) i DW-152 (`check-title-walk.test.ts`) |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-dpad-verdict.ps1` | 0 | `All verdict cases passed.` |
+| `... tools/check-watch-keys-prompt.ps1` | 0 | `All watch-keys prompt cases passed.` (wszystkie nowe przypadki PASS) |
+| `... tools/check-dpad-title-steps.ps1` | 0 | `All title-step cases passed.` |
+| `... tools/check-dpad-login-step.ps1` | 0 | `All login-step cases passed.` |
+| `... tools/run-all-check-selftests.ps1` (5.1 i 7 w jednym przebiegu) | 0 | `SELFTESTS PASS: 24 checks x 2 editions, 445.5 s (0 failed runs)` |
+| `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | 0 | ok |
+| `... tools/check-netflix-dpad.ps1` (przed poprawkami z przeglądu) | 0 | `VERDICT PASS`, `netflix-dpad-evidence-20261128-204650` |
+| `... tools/check-netflix-dpad.ps1` (po poprawkach, przebieg 1) | 1 | `VERDICT FAIL (2 problems)`: `[16] unexpected log warn: windowCommand` i `commandFailed` (`errorCode foregroundDenied` o 21:22:47, w kroku 13: okno spoza aplikacji przejęło pierwszy plan); krok 14 bez problemu, rekord `paused-left` `seek` (`netflix-dpad-evidence-20261128-211838`); powtórka zgodnie z D6 |
+| `... tools/check-netflix-dpad.ps1` (po poprawkach, powtórka) | 0 | `VERDICT PASS`, `problems []`, rekord `watch-keys-paused-left` `outcome` `seek`, `summary.watchKeysR5` null (`netflix-dpad-evidence-20261128-212550`) |
+| `... tools/check-netflix-pause.ps1` | 0 | `VERDICT PASS`, `netflix-pause-evidence-20261128-205349` |
+| `... tools/check-smoke.ps1 --smoke netflix` | 0 | `VERDICT PASS`, `smoke-evidence-20261128-205943` |
+
+Znane czerwone kroki: żaden się nie pokazał (DW-156 krok 14, DW-255 krok 8e, DW-369). Czerwień `foregroundDenied` powyżej nie jest żadnym z nich: to okno spoza aplikacji, powtórka dała PASS. Do etapu weryfikacji: trzy przebiegi `check-netflix-dpad.ps1`, pozostałe `Live (fp-verification stage)` z `## Verification`; `watchKeysR5` i `leftAfterMs` na żywo tylko gdy krok 14 zobaczy przycisk.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-28 — Review pass
+- verdicts: 36 findings — high 0, medium 10, low 19, false 6, maybe-false 1
+- findings:
+  - Blind Hunter:
+    - `[medium]` `[patch]` R5 sprawdza następny odcinek ze starego stanu strażnika (`$State.nextAt`), a w oknie 2 s może się on pokazać — patch: `nextSeen` z sondy i ponowny odczyt strażnika tuż przed OK; przypadek `r5-next-shown`.
+    - `[low]` `[patch]` Nieczytelny stan strażnika po OK daje `stopped` -1 w notatce — patch: `$null` i osobny problem „could not be read”.
+    - `[low]` `[patch]` Droga powrotna f zapisuje `stopped = 0`, `t = null` — patch: `Stop-OnNextEpisode` czyta `stopped` ze strażnika (`t` zostaje nieznane).
+    - `[low]` `[reject]` Części c (oczekiwania 5 s) nie kończą się przy `promptSeen` — decyzja D1 planu (c zostaje z odczytem między naciśnięciami; przycisk następnego odcinka w środku odcinka nie występuje, a `Assert-NoWatchPrompt` po oczekiwaniu bierze znacznik); poprawka to zmiana planu i dodatkowa gałąź.
+    - `[low]` `[reject]` `leftAfterMs` liczone przed zmianą adresu — tak mówi D1 (odczyt tuż przed `Open-BrowseWithCards`); granica 5 s ma zapas do 5-10 s odliczania.
+    - `[low]` `[reject]` Reguła okresu nie obejmuje rzędu kołowego z tytułem powtórzonym w cyklu — D3 definiuje okres jako liczbę różnych tytułów; Netflix rysuje cykl bez powtórzeń, a koszt O(n²) przy 30 kartach jest pomijalny.
+    - `[medium]` `[patch]` Brak testu DW-152 dla przerysowania z powtórzonym tytułem (rozstrzyganie `from` przez `msWalkPos`) — patch: przypadek „redraw with the ring on the second element”; pozostałe braki (granica `d = p/2`, kołowy z powtórką) odrzucone jako niskie.
+    - `[low]` `[patch]` Nowe tytuły i komentarze testów po polsku, a reguła mówi: kod i komentarze po angielsku — patch: przetłumaczone.
+    - `[low]` `[reject]` `sinceRightMs` liczone od odczytu `$skipped`, nie od klawisza w prawo — tak definiuje D4 („od odczytu `$skipped` do naciśnięcia”); pole nazywa to, co mierzy.
+    - `[low]` `[reject]` `offsetAfter` bez limitu — D5 (limit 10 s zostaje na odczycie pętli, `offsetAfter` to dowód).
+    - `[low]` `[reject]` Symulator liczy `waitPolls` i dodaje cel `prompt` dla każdego OK przy przycisku — test sprawdza zachowanie (oczekiwanie kończy się przy pierwszym odczycie), a cel `prompt` to zachowanie produktu.
+    - `[false]` `[reject]` R5 biegnie raz i „zjada” późniejszy przycisk — po pierwszym przycisku krok kończy się „nie dotyczy”, więc późniejszego przycisku w kroku nie ma (D2: raz na przebieg).
+  - Edge Case Hunter:
+    - `[medium]` `[patch]` `Restore-WatchPosition` w `steps-14-watch-levels.ps1:236` ignoruje `stoppedBy` — patch: `Stop-OnNextEpisode`.
+    - `[medium]` `[patch]` `nextMs` null przy wyjściu przechodzi cicho — patch: problem `watch-keys-next-late: the guard state ... is gone`; przypadek `next-guard-gone`.
+    - `[low]` `[patch]` Wyjątek `Invoke-PageEvaluate` po OK pomija rekord — patch: `try/catch` wokół odczytu stanu po OK.
+    - `[low]` `[patch]` `stoppedAfter` -1 zwracane i zapisane w `watchPrompt` (jak wyżej) — patch: `$null`.
+    - `[medium]` `[patch]` Przycisk następnego odcinka w oknie 2 s przed OK (jak pierwszy wiersz) — patch: ponowny odczyt strażnika.
+    - `[false]` `[reject]` Chwilowe pominięcie wyłącza R5 na resztę przebiegu — po pierwszym przycisku krok się kończy, więc nie ma później kolejnego przycisku.
+    - `[low]` `[patch]` `stopped = 0` i `t = null` w gałęzi f-back (jak wyżej) — patch: `Stop-OnNextEpisode`.
+    - `[low]` `[patch]` Brak rekordu `watch-keys-paused-left` przy przycisku w tym naciśnięciu, a opis mówi „w każdym przebiegu” — patch: rekord przed `Assert-NoWatchPrompt`.
+    - `[low]` `[reject]` `offset` z odczytu starszego do 5 s przy grającym wideo — D5 tak definiuje pomiar; `offsetAfter` to dowód z późniejszego odczytu.
+    - `[medium]` `[patch]` (claim) D1: wołający biorą gałąź następnego odcinka po `stoppedBy`, a przywrócenie osi czasu nie — patch jak wyżej (`Stop-OnNextEpisode`).
+    - `[low]` `[patch]` (claim) Opis i macierz: rekord w każdym przebiegu — patch jak wyżej (rekord przed asercją).
+    - `[medium]` `[patch]` (claim) `nextMs` null na nowym dokumencie daje przejście bez problemu — patch jak wyżej.
+  - Verification Gap Reviewer:
+    - `[medium]` `[patch]` Brak testu przerysowania z powtórzonym tytułem — patch: jak w wierszu 7 Blind Huntera.
+    - `[medium]` `[patch]` Brak przypadków R5 przy otwartym panelu i przy przycisku następnego odcinka — patch: `r5-panel-open`, `r5-next-shown`.
+    - `[medium]` `[patch]` Gałęzie `stoppedBy` (seria f, zatrzymanie przy panelu, oś czasu) bez przypadku — patch dla serii f (`next-in-held-back`) i dla osi czasu (kod wspólny `Stop-OnNextEpisode`); przypadku dla zatrzymania przy panelu nie da się ułożyć w symulatorze bez zmiany kolejności odczytów, więc idzie do `deferred` (low).
+    - `[low]` `[patch]` Wyniki `no-key`, `played-on`, `out-of-bounds` bez asercji — patch: `paused-left-no-key`, `-played-on`, `-out-of-bounds`.
+    - `[low]` `[reject]` `offset` z odczytu starszego do 5 s (inny opis) — jak w wierszu `offset` wyżej (D5).
+  - Intent Alignment Auditor (opis rozbieżności, każda oceniona):
+    - `[false]` `[reject]` DW-156: kod nie naprawia ani nie dokumentuje przyczyny — wpis DW-156 ma `Update` z klasyfikacją `no-seek` i decyzją; intencja dopuszcza „zapisuje ją w DW-156 z dowodem”.
+    - `[maybe-false]` `[defer]` Ring przed pierwszym klawiszem jest warunkiem R5, a testy stawiają go ręcznie; jeśli produkt go nie stawia, R5 na żywo zawsze „skipped” — rozstrzygnie żywy przebieg z przyciskiem (rekord `watch-keys-r5`); jeśli prawda, byłoby `medium`.
+    - `[false]` `[reject]` „`stopped` ≥ 1” zaostrzone do „+1” i cel `prompt` — to zamierzone (D2), silniejszy dowód niż w tekście.
+    - `[low]` `[reject]` Czas do opuszczenia mierzony jako `leftAfterMs` przed zmianą adresu — jak w trzecim wierszu Blind Huntera.
+    - `[low]` `[reject]` Oczekiwania c bez strażnika (czytanie R1b) — jak w czwartym wierszu Blind Huntera.
+    - `[false]` `[reject]` Dodatki (`offsetAfter`, `seeking`, skan wszystkich przycisków) — wynikają z D1 i D5 planu.
+    - `[false]` `[reject]` Wpisy DW, kolejność po wpisie 9 i żywe przebiegi nie są w diffie — diff przeglądu objął tylko `tools/` i `web/`; wpisy DW są w `deferred-work.md`, a żywe przebiegi w tym planie.
 
 ## Design Notes
 
@@ -127,5 +225,19 @@ Maszyna planu: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; polecenie z A
 - Po przebiegach: DW-156 dostaje `Update` z folderami dowodów i `outcome` każdego przebiegu.
 
 ## Auto Run Result
+
+Status: built (etap dev `bmad-build-auto 13.10 full`), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
+
+**Zmiana.** Krok 14 `tools/check-netflix-dpad.ps1`: strażnik zapisuje przycisk następnego odcinka osobno, a sonda niesie jego stan, więc oczekiwania części e, serie f i droga powrotna kończą się przy przycisku bez dalszych klawiszy (DW-146); R5 sprawdza jedno OK przy przycisku pominięcia z ringiem (DW-147); ścieżka tytułów liczy po elementach (DW-152); rekord `watch-keys-paused-left` z klasyfikacją wyniku i pomiar drogi powrotnej z odczytu kończącego pętlę (DW-156).
+
+**Pliki.** `tools/check-netflix-dpad/page-expressions.ps1` (strażnik, sonda, `msWalkStep`), `steps-14-watch-keys.ps1` (R5, droga powrotna, rekord paused-left, `Stop-OnNextEpisode`), `steps-14-watch-levels.ps1` (przywrócenie osi czasu przy przycisku następnego odcinka), `steps-16-17-home-restart.ps1` (`watchKeysR5` w `summary`), `tools/check-watch-keys-prompt.ps1` (17 nowych przypadków symulatora), `web/page/drivers/netflix/check-watch-prompt.test.ts` i `check-title-walk.test.ts` (nowe przypadki), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-146, DW-147, DW-152 `done`; DW-156 `Update`).
+
+**Przegląd.** 36 ustaleń: wysokich 0, średnich 10, niskich 19, fałszywych 6, `maybe-false` 1. Patche: 6 grup średnich (R5 przed OK, `stoppedBy` w osi czasu, `nextMs` null, test DW-152, przypadki R5, test serii f) i 10 niskich (ten sam kod lub test); zdeferowane: 2 (ring R5 na żywo — `medium` niezweryfikowane; zatrzymanie przy panelu w symulatorze — `low`); odrzucone ze względu na decyzje D1, D3, D4, D5 planu lub brak szkody: reszta (powody w logu wyżej).
+
+**Weryfikacja.** Rekord poleceń w `## Implementation Notes`: web `contracts`/`typecheck`/`test` (2341) kod 0; cztery skrypty `check-*` kod 0; `run-all-check-selftests.ps1` w 5.1 i 7: SELFTESTS PASS: 24 checks x 2 editions, 445.5 s (0 failed runs); żywo `check-netflix-dpad.ps1` kod 0 (`-204650`, `-212550`; środkowy przebieg `-211838` czerwony przez `foregroundDenied`, powtórzony), `check-netflix-pause.ps1` kod 0, `--smoke netflix` kod 0.
+
+**Ryzyka.** (1) `followup_review_recommended: true`: po przeglądzie zmieniły się `Test-WatchR5`, `Test-NextLeft` i droga powrotna w osi czasu (6 średnich patchy), a gałąź R5 z prawdziwym przyciskiem i `Stop-OnNextEpisode` w osi czasu nie biegły na żywo. (2) `steps-14-watch-keys.ps1` ma 600 linii (limit). (3) DW-156 zostaje otwarty do następnego wystąpienia `no-seek` z rekordem z nowego pola.
+
+(Poprzedni wpis, etap planu:)
 
 Status: ready-for-dev (etap planu, `bmad-build-auto 13.10 full. Halt after planning.`), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Plan spełnia standard READY FOR DEVELOPMENT; bez kodu i bez żywych przebiegów w tym etapie. Dowody DW-156 i 8.21 #3 w D4 i D5 pochodzą z istniejących folderów `netflix-dpad-evidence-*` (tylko odczyt).

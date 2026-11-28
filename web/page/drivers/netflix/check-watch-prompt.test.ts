@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import pageExpressions from '../../../../tools/check-netflix-dpad/page-expressions.ps1?raw';
 import type { DriverApi } from '../../runtime/driver';
-import { createFocusEngine } from '../../runtime/focus';
+import { createFocusEngine, FOCUS_RING, FOCUS_RING_INSET } from '../../runtime/focus';
 import { netflixDriver } from './driver';
 import panelFixture from './fixtures/watch-audio-subtitle.html?raw';
 import nextFixture from './fixtures/watch-next-episode.html?raw';
@@ -28,11 +28,17 @@ function hereString(source: string, name: string): string {
 
 const guardExpression = hereString(pageExpressions, 'WatchPromptGuardTemplate');
 const stateExpression = hereString(pageExpressions, 'WatchPromptStateExpression');
+// The probe and the DOM read of step 14 with the ring tokens, as in `check-watch-panel.test.ts`.
+const withRings = (template: string) => template.replaceAll('__RING_INSET__', FOCUS_RING_INSET).replaceAll('__RING__', FOCUS_RING);
+const probeExpression = withRings(hereString(pageExpressions, 'WatchProbeTemplate'));
+const domExpression = withRings(hereString(pageExpressions, 'WatchDomTemplate'));
 
 interface GuardState {
   seenAt: number | null;
   uia: string | null;
   t: number | null;
+  nextAt: number | null;
+  nextT: number | null;
   stopped: number;
   panelStopped: number;
   nextStopped: number;
@@ -138,7 +144,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     vi.advanceTimersByTime(200);
 
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, nextAt: null, nextT: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
   });
 
   it('`watch.html` bez przycisku: OK to `Space`, `seenAt` null, `stopped` 0', () => {
@@ -152,7 +158,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     vi.advanceTimersByTime(200);
 
     expect(api.trusted).toEqual(['Space']);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, nextAt: null, nextT: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
   });
 
   it('ponowne wywołanie zastępuje poprzedniego strażnika: świeży stan i jeden słuchacz', () => {
@@ -163,7 +169,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     document.querySelector(SKIP)!.remove();
     evaluate(guardExpression);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, nextAt: null, nextT: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
 
     const other = document.createElement('button');
     other.setAttribute('data-uia', 'player-skip-recap');
@@ -188,12 +194,12 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     netflixDriver.onAction('ok', api, false);
     vi.advanceTimersByTime(200);
     expect(api.trusted).toEqual(['Space']);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, nextAt: null, nextT: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
 
     // A click outside the product rule: the account does not skip, but there is no "not applicable", so the step counts the missing `Space` as a problem.
     button.click();
     expect(handler).not.toHaveBeenCalled();
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 1, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, nextAt: null, nextT: null, stopped: 1, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
   });
 
   it('„Czy nadal oglądasz?” (nakładka, R18): OK drivera klika przycisk nakładki, strażnik go nie widzi i nie zatrzymuje', () => {
@@ -211,7 +217,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     expect(api.focus.current()).toBe(button);
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, nextAt: null, nextT: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
   });
 
   it('następny odcinek: strażnik zapisuje `next-episode-seamless-button*` i zatrzymuje jego klik, a klik napisów przechodzi', () => {
@@ -254,7 +260,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     expect(api.focus.current()).toBe(item);
     expect(handler).not.toHaveBeenCalled();
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 1, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, nextAt: null, nextT: null, stopped: 0, panelStopped: 1, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
     netflixDriver.onPause!(api);
   });
   it('ticket 13.6: OK of the driver on `control-next` of the bar is stopped and counted, so a live run starts no other episode', () => {
@@ -273,7 +279,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     expect(netflixDriver.onAction('ok', api, false)).toBe('player');
 
     expect(handler).not.toHaveBeenCalled();
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 1, volumeStopped: 0, timelineStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, nextAt: null, nextT: null, stopped: 0, panelStopped: 0, nextStopped: 1, volumeStopped: 0, timelineStopped: 0 });
     netflixDriver.onPause!(api);
   });
 
@@ -290,7 +296,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     document.removeEventListener('click', handler);
     expect(handler).not.toHaveBeenCalled();
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 1, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, nextAt: null, nextT: null, stopped: 0, panelStopped: 1, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 });
     netflixDriver.onPause!(api);
   });
 
@@ -403,5 +409,100 @@ describe('ticket 13.8: the guard and the volume and the timeline of the bar', ()
     expect(downs).toHaveBeenCalledTimes(1);
     expect(guardState()).toMatchObject({ volumeStopped: 0, timelineStopped: 0, panelStopped: 0, nextStopped: 0 });
     driver.onPause!(api);
+  });
+});
+
+interface Probe {
+  promptSeen: string | null;
+  nextSeen: boolean;
+  nextMs: number | null;
+  seeking: boolean | null;
+  paused: boolean | null;
+}
+const probe = () => JSON.parse(evaluate(probeExpression) as string) as Probe;
+
+/** The next-episode button in the player view, as Netflix shows it at the end of an episode. */
+function showNext(): void {
+  const next = document.createElement('button');
+  next.setAttribute('data-uia', 'next-episode-seamless-button-draining');
+  next.getBoundingClientRect = () => rect(900, 500, 150);
+  document.querySelector('[data-uia="watch-video"]')!.append(next);
+}
+
+describe('DW-146: the guard state in the probe and the first next-episode button', () => {
+  it('a next-episode button shows after the skip button: `uia` stays the skip button, `nextAt` and `nextT` are set', () => {
+    load(skipFixture, '/watch/1');
+    const video = document.querySelector('video')!;
+    Object.defineProperty(video, 'currentTime', { configurable: true, value: 301.5 });
+    evaluate(guardExpression);
+    vi.advanceTimersByTime(60);
+    expect(guardState()).toMatchObject({ uia: 'player-skip-intro', nextAt: null, nextT: null });
+
+    showNext();
+    vi.advanceTimersByTime(60);
+
+    const state = guardState()!;
+    expect(state.uia).toBe('player-skip-intro');
+    expect(state.nextAt).not.toBeNull();
+    expect(state.nextT).toBe(301.5);
+  });
+
+  it('a next-episode button first: `uia` and `nextAt` are its own', () => {
+    load(nextFixture, '/watch/1');
+    evaluate(guardExpression);
+    vi.advanceTimersByTime(60);
+
+    const state = guardState()!;
+    expect(state.uia).toBe('next-episode-seamless-button-draining');
+    expect(state.nextAt).not.toBeNull();
+  });
+
+  it('the probe carries the guard state: `promptSeen`, `nextSeen`, `nextMs` follow it, and without a guard they are null and false', () => {
+    load(skipFixture, '/watch/1');
+    expect(probe()).toMatchObject({ promptSeen: null, nextSeen: false, nextMs: null, seeking: false });
+
+    evaluate(guardExpression);
+    vi.advanceTimersByTime(60);
+    expect(probe()).toMatchObject({ promptSeen: 'player-skip-intro', nextSeen: false, nextMs: null });
+
+    showNext();
+    vi.advanceTimersByTime(60);
+    vi.advanceTimersByTime(1000);
+    const read = probe();
+    expect(read.promptSeen).toBe('player-skip-intro');
+    expect(read.nextSeen).toBe(true);
+    expect(read.nextMs).toBeGreaterThanOrEqual(1000);
+    expect(read.nextMs).toBeLessThan(1200);
+    // Numbers, booleans and `data-uia` only: no text and no address of a button.
+    expect(JSON.stringify(read)).not.toContain('href');
+  });
+});
+
+describe('DW-147: R5 at a skip button, on the real driver', () => {
+  it('ring on `player-skip-intro`, one OK: `stopped` 1, no trusted key, result `prompt`, the ring stays on the button', () => {
+    load(skipFixture, '/watch/1');
+    const video = document.querySelector('video')!;
+    Object.defineProperty(video, 'paused', { configurable: true, value: false });
+    const button = document.querySelector<HTMLElement>(SKIP)!;
+    const handler = vi.fn();
+    button.addEventListener('click', handler);
+    evaluate(guardExpression);
+    const api = driverApi();
+    // The ring the product puts on a shown button before the check presses OK (jsdom has no `scrollIntoView`).
+    button.scrollIntoView = () => {};
+    api.focus.set(button);
+    vi.advanceTimersByTime(60);
+
+    expect((JSON.parse(evaluate(domExpression) as string) as { ring: string | null }).ring).toBe('player-skip-intro');
+    expect(probe()).toMatchObject({ panel: false, panelKind: null, ringUia: null, promptSeen: 'player-skip-intro' });
+    const stoppedBefore = guardState()!.stopped;
+
+    expect(netflixDriver.onAction('ok', api, false)).toBe('prompt');
+
+    expect(guardState()!.stopped).toBe(stoppedBefore + 1);
+    expect(api.trusted).toEqual([]);
+    expect(handler).not.toHaveBeenCalled();
+    expect(api.focus.current()).toBe(button);
+    expect((JSON.parse(evaluate(domExpression) as string) as { ring: string | null }).ring).toBe('player-skip-intro');
   });
 });

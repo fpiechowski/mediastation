@@ -159,11 +159,11 @@ $StateTemplate = @'
 '@
 
 # Marks the ringed card and the visible cards of its row for later comparing, in the recorder only, and starts the title walk of
-# steps 5 and 6 (story 7.35): the titles of the marked row are its distinct `href` in DOM order, and one step of the walk moves
-# `msWalk` by the change of the ring's title position modulo their count N, in (-N/2, N/2]. The same title in a new element is no
-# move, so a re-drawn row or a circular row re-based by a cycle keeps the walk. A ring outside the marked row, or none, is no step.
-# The previous title missing from the row breaks the walk (`msWalkBroken`). A step runs every 50 ms, so a held arrow is counted between
-# two reads, and at each read of $StateTemplate; a new mark replaces the timer of before, which stops by itself after 30 s.
+# steps 5 and 6 (story 7.35, DW-152): a step of the walk moves `msWalk` by the change of the ring's position among the cards of the
+# marked row (`msWalkEl`, `msWalkPos`), so a title that stands twice outside the clone cycle counts its elements. Only a row with a
+# cycle (period = the number of its distinct titles) takes the change modulo that period, in (-p/2, p/2]; so a circular row re-based
+# by a cycle keeps the walk. A ring outside the marked row, or none, is no step. A previous title missing from the row breaks the walk
+# (`msWalkBroken`). A step runs every 50 ms and at each read of $StateTemplate; a new mark replaces the timer of before, which stops after 30 s.
 $MarkTemplate = @'
 (() => {
   const CARD = 'a[data-uia$="-card"]', ROW = '[data-uia^="carousel-row-section"]';
@@ -186,22 +186,28 @@ $MarkTemplate = @'
   f.msWalkBrokenRead = false;
   if (f.msWalkTimer) clearInterval(f.msWalkTimer);
   if (f.msWalkStop) clearTimeout(f.msWalkStop);
+  f.msWalkEl = el;
+  f.msWalkPos = el && row ? [...row.querySelectorAll(CARD)].indexOf(el) : -1;
   f.msWalkStep = () => {
     if (typeof f.msWalkHref !== 'string') return;
     const ring = ringedCard();
     const ringRow = ring ? ring.closest(ROW) : null;
     if (!ringRow || ringRow.getAttribute('data-uia') !== f.msWalkRow) return;
     const now = ring.getAttribute('href');
-    if (now === null || now === f.msWalkHref) return;
-    const seen = new Set();
-    const titles = [];
-    for (const c of ringRow.querySelectorAll(CARD)) { const h = c.getAttribute('href'); if (h !== null && !seen.has(h)) { seen.add(h); titles.push(h); } }
-    const from = titles.indexOf(f.msWalkHref);
-    const n = titles.length;
+    if (now === null || ring === f.msWalkEl) return;
+    const all = [...ringRow.querySelectorAll(CARD)];
+    const hrefs = all.map((c) => c.getAttribute('href'));
+    const at = all.indexOf(ring);
+    let from = f.msWalkEl && f.msWalkEl.isConnected ? all.indexOf(f.msWalkEl) : -1;
+    if (from < 0) for (let i = 0; i < hrefs.length; i++) if (hrefs[i] === f.msWalkHref && (from < 0 || Math.abs(i - f.msWalkPos) < Math.abs(from - f.msWalkPos))) from = i;
     f.msWalkHref = now;
+    f.msWalkEl = ring;
+    f.msWalkPos = at;
     if (from < 0) { f.msWalkBroken = true; f.msWalkBrokenRead = true; return; }
-    let d = (((titles.indexOf(now) - from) % n) + n) % n;
-    if (d > n / 2) d -= n;
+    let d = at - from;
+    let p = 1;
+    while (p < hrefs.length && hrefs.some((h, i) => i + p < hrefs.length && h !== hrefs[i + p])) p++;
+    if (p < hrefs.length && p === new Set(hrefs).size) { d = ((d % p) + p) % p; if (d > p / 2) d -= p; }
     f.msWalk += d;
   };
   f.msWalkTimer = setInterval(f.msWalkStep, 50);
@@ -328,7 +334,10 @@ $WatchProbeTemplate = @'
     const y = (r.top + r.bottom) / 2;
     return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && getComputedStyle(pane).visibility !== 'hidden';
   };
-  return JSON.stringify({ paused: video ? video.paused : null, t: video ? video.currentTime : null, rate: video ? video.playbackRate : null, volume: video ? video.volume : null, muted: video ? video.muted : null, readyState: video ? video.readyState : null, rings: rings, ringUia: ringUia, barShown: barShown, insetRings: inset.length, panel: !!document.querySelector('[data-uia="watch-video"] [data-uia="selector-audio-subtitle"]'), panelKind: panelKind, panelRing: panelRing, seasonShown: paneShown('season-pane'), episodeShown: paneShown('episode-pane'), keydown: console.info.msKeydown });
+  // DW-146: the state of the guard of $WatchPromptGuardTemplate rides on every read: `promptSeen` is the `data-uia` of the first button it saw, `nextSeen` and `nextMs` tell the next-episode button and the time since it showed.
+  const g = console.info.msWatchPrompt || null;
+  const nextAt = g && g.nextAt !== null ? g.nextAt : null;
+  return JSON.stringify({ promptSeen: g && g.seenAt !== null ? g.uia : null, nextSeen: nextAt !== null, nextMs: nextAt !== null ? Math.round(performance.now() - nextAt) : null, seeking: video ? video.seeking : null, paused: video ? video.paused : null, t: video ? video.currentTime : null, rate: video ? video.playbackRate : null, volume: video ? video.volume : null, muted: video ? video.muted : null, readyState: video ? video.readyState : null, rings: rings, ringUia: ringUia, barShown: barShown, insetRings: inset.length, panel: !!document.querySelector('[data-uia="watch-video"] [data-uia="selector-audio-subtitle"]'), panelKind: panelKind, panelRing: panelRing, seasonShown: paneShown('season-pane'), episodeShown: paneShown('episode-pane'), keydown: console.info.msKeydown });
 })()
 '@
 
@@ -392,20 +401,21 @@ $WatchPromptGuardTemplate = @'
   if (f.msWatchPromptTimer) clearInterval(f.msWatchPromptTimer);
   if (f.msWatchPromptClick) window.removeEventListener('click', f.msWatchPromptClick, true);
   if (f.msWatchPromptDown) for (const type of ['pointerdown', 'mousedown']) window.removeEventListener(type, f.msWatchPromptDown, true);
-  const s = { seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 };
+  const s = { seenAt: null, uia: null, t: null, nextAt: null, nextT: null, stopped: 0, panelStopped: 0, nextStopped: 0, volumeStopped: 0, timelineStopped: 0 };
   f.msWatchPrompt = s;
   const shown = (e) => { const r = e.getBoundingClientRect(); return e.isConnected && r.width > 0 && r.left >= 0 && r.right <= innerWidth && getComputedStyle(e).visibility !== 'hidden'; };
+  // `nextAt` and `nextT` note the first next-episode button, also after a skip button took `seenAt` (DW-146): its countdown is 5-10 s.
   const note = (button) => {
-    if (s.seenAt !== null) return;
     const video = document.querySelector('video');
+    if (s.nextAt === null && button.getAttribute('data-uia').startsWith('next-episode-seamless-button')) { s.nextAt = performance.now(); s.nextT = video ? video.currentTime : null; }
+    if (s.seenAt !== null) return;
     s.seenAt = performance.now();
     s.uia = button.getAttribute('data-uia');
     s.t = video ? video.currentTime : null;
   };
   f.msWatchPromptTimer = setInterval(() => {
     const view = document.querySelector('[data-uia="watch-video"]');
-    const button = view ? [...view.querySelectorAll(PROMPTS)].find(shown) : undefined;
-    if (button) note(button);
+    if (view) for (const button of view.querySelectorAll(PROMPTS)) if (shown(button)) note(button);
   }, 50);
   f.msWatchPromptClick = (e) => {
     // Ticket 12.9: a click on an item of the audio and subtitle panel would change the real account's choice, so it is stopped and counted.

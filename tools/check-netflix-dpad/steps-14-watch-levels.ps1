@@ -234,6 +234,8 @@ function Test-WatchTimeline {
     $leftTargets = @(Get-ActionTargetsAfter -App $App -Before $resultsMark)
     Assert-NoWatchPrompt -Step 'watch-keys-timeline-left-assert'
     $return = Restore-WatchPosition -App $App -Target $t1 -Step 'watch-keys-timeline-restore'
+    # A next-episode button on the way back (DW-146): no more keys, the step is not applicable from here.
+    if ($null -ne $return.stoppedBy) { Stop-OnNextEpisode -Back $return -At 'watch-keys-timeline-restore' }
     $end = Get-WatchProbe
     $keys = @(Get-RunEntries -ProcessId $App.Id -Msg 'trustedKeyDispatched' | Select-Object -Skip $dispatchedMark | ForEach-Object { [string]$_.data.key })
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-timeline-seek'; t0 = $t1; right = $right.t; left = $left.t; end = $end.t; rightTargets = $rightTargets; leftTargets = $leftTargets; trustedKeys = $keys; ringUiaRight = $right.ringUia; ringUiaLeft = $left.ringUia; returnPresses = $return.presses; returnOffset = $return.offset })
