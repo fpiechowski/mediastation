@@ -2,4 +2,4 @@
 bmod = "bmod-fp"
 source = "github:fpiechowski/mediastation/.agents/skills"
 required_skills = ["fp-lead-core", "fp-epic-lead", "fp-acceptance", { skill = "bmad-agent-po", source = "github:bmad-code-org/BMAD-METHOD/skills" }]
-recommended_skills = [{ skill = "bmad-product-brief", source = "github:bmad-code-org/BMAD-METHOD/skills" }, { skill = "bmad-architecture", source = "github:bmad-code-org/BMAD-METHOD/skills" }, { skill = "bmad-ux", source = "github:bmad-code-org/BMAD-METHOD/skills" }]
+recommended_skills = [{ skill = "bmad-agent-analyst", source = "github:bmad-code-org/BMAD-METHOD/skills/method" }, { skill = "bmad-architecture", source = "github:bmad-code-org/BMAD-METHOD/skills" }, { skill = "bmad-ux", source = "github:bmad-code-org/BMAD-METHOD/skills" }]

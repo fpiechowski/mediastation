@@ -60,8 +60,8 @@ bmad-build = { model = "claude-code:opus", effort = "high" }
 bmad-review = { model = "claude-code:opus", effort = "medium" }
 bmad-architecture = { model = "claude-code:opus", effort = "xhigh" }
 bmad-ux = { model = "claude-code:opus", effort = "xhigh" }
-bmad-prd = { model = "claude-code:opus", effort = "xhigh" }
-bmad-product-brief = { model = "claude-code:opus", effort = "xhigh" }
+bmad-agent-pm = { model = "claude-code:opus", effort = "xhigh" }
+bmad-agent-analyst = { model = "claude-code:opus", effort = "xhigh" }
 bmad-retrospective = { model = "claude-code:opus", effort = "high" }
 bmad-agent-architect = { model = "claude-code:opus", effort = "xhigh" }
 bmad-forge-idea = { model = "claude-code:opus", effort = "xhigh" }

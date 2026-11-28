@@ -1,6 +1,6 @@
 ---
 name: fp-initiative-lead
-description: 'Runs one BMad initiative as Initiative Lead in Nimbalyst: setup documents, Epic Leads, acceptance and close. Use when a brief says "as Initiative Lead of initiative-<slug>", or the user says "run the initiative", "set up the new initiative" or "poprowadź inicjatywę". Not for one step done alone: a document (bmad-product-brief, bmad-architecture), an acceptance plan or session (fp-acceptance), slicing or closing an epic (bmad-agent-po).'
+description: 'Runs one BMad initiative as Initiative Lead in Nimbalyst: setup documents, Epic Leads, acceptance and close. Use when a brief says "as Initiative Lead of initiative-<slug>", or the user says "run the initiative", "set up the new initiative" or "poprowadź inicjatywę". Not for one step done alone: a document (bmad-agent-analyst, bmad-architecture), an acceptance plan or session (fp-acceptance), slicing or closing an epic (bmad-agent-po).'
 ---
 
 # Initiative Lead
