@@ -3,7 +3,7 @@ title: 'Tracer bullet: ↓ na watch pokazuje pasek kontrolek z ringiem, ←/→ 
 type: 'feature'
 ticket: '6'
 created: '2026-11-28'
-status: 'built'
+status: done
 baseline_revision: 'ffce0cc438f1a73715d75fb84f3ca8f0cc38e29b'
 route: 'full'
 route_source: 'pinned'
