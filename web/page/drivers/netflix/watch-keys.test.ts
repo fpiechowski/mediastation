@@ -92,7 +92,7 @@ async function startOn(html: string, path: string): Promise<void> {
   await startRuntime();
 }
 
-const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `a-${next++}`, payload: { key } }));
+const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `a-${next++}`, payload: { key, repeat: false } }));
 const trusted = () => sent.filter((message) => message.type === 'trustedKey');
 
 beforeEach(() => {
@@ -300,15 +300,15 @@ describe('`watch` z widokiem odtwarzacza', () => {
     expect(clicks).toEqual([]);
   });
 
-  it('down: one click on the audio and subtitle button, 0 `trustedKey`, no ring before the panel shows (W1)', async () => {
+  it('down: the control bar with the ring on play/pause, no click, 0 `trustedKey` (W1, ticket 13.6)', async () => {
     await startOn(watchFixture, '/watch/1');
 
     expect(press('down')).toBe('handled');
 
-    expect(clicks).toEqual([document.querySelector('[data-uia="control-audio-subtitle"]')]);
+    expect(clicks).toEqual([]);
     expect(trusted()).toEqual([]);
-    expect(ringed()).toEqual([]);
-    expect(sent.at(-1)!.payload).toEqual({ target: 'panel' });
+    expect(ringed()).toEqual([document.querySelector('[data-uia^="control-play-pause-"]')]);
+    expect(sent.at(-1)!.payload).toEqual({ target: 'ring' });
   });
 
   it('ring, który przeszedł na `watch` z poprzedniego ekranu, stoi w miejscu', async () => {
@@ -323,7 +323,8 @@ describe('`watch` z widokiem odtwarzacza', () => {
     await settle();
     expect(sent.at(-1)).toEqual({ v: 1, type: 'screen', id: null, payload: { name: 'watch', root: false } });
 
-    for (const key of KEYS) press(key);
+    // Not ↓: it shows the control bar and takes the ring to it (13.6).
+    for (const key of KEYS.filter((other) => other !== 'down')) press(key);
 
     expect(ringed()).toEqual([card]);
     expect(clicks).toEqual([]);

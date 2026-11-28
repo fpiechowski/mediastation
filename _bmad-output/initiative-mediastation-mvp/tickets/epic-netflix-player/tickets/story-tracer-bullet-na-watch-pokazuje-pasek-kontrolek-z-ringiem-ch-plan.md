@@ -3,14 +3,14 @@ title: 'Tracer bullet: ↓ na watch pokazuje pasek kontrolek z ringiem, ←/→ 
 type: 'feature'
 ticket: '6'
 created: '2026-11-28'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: 'ffce0cc438f1a73715d75fb84f3ca8f0cc38e29b'
 route: 'full'
 route_source: 'pinned'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -113,17 +113,17 @@ Dokumenty (stan kodu, jak w 13.5):
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Contracts/PageMessages.cs`, `src/MediaStation.Core/Contracts/AppCommands.cs`, `src/MediaStation.Core/Orchestrator/Orchestrator.Home.cs`, `src/MediaStation.App/Hosts/Browser/BrowserHost.Transport.cs` -- pole `Repeat` według Code Map i D6 -- AD-7 „Faza `repeat`”.
-- [ ] `tests/MediaStation.Core.Tests/*.cs`, `tools/fixtures/page-deliver-expression.txt` -- nowe wywołania konstruktorów i testy: round trip z `"repeat":false` i `"repeat":true`, `sendPageAction` bez `repeat` daje `JsonException`, schemat `page-action` ma `repeat` w `required`, `Repeat` bez wartości domyślnej, Orchestrator: `press` → `false`, `repeat` → `true` dla każdej strzałki, OK zawsze `false`, log `pageActionDelivered` z `repeat` -- AD-16.
-- [ ] `web/page/runtime/driver.ts`, `web/page/runtime/runtime.ts` -- trzeci argument i walidacja `repeat`; testy w `runtime.test.ts` (driver dostaje `true`/`false`; brak i zły typ → `error`, driver niewołany) -- AD-7.
-- [ ] `web/page/drivers/netflix/watch-dom.ts`, `web/page/drivers/netflix/watch-panel-controller.ts` -- `dispatchMouse` i `PLAYER` w `watch-dom.ts`; `panelAction` bez ↓; `openPanelFromBar`; usunięta droga budzenia panelu -- ↓ należy do paska (W1).
-- [ ] `web/page/drivers/netflix/watch-bar-controller.ts` -- nowy moduł paska według D3–D5 -- AD-6 „Pasek kontrolek na `watch`”.
-- [ ] `web/page/drivers/netflix/driver.ts` -- łańcuch W6 z paskiem w `onAction`, `onTick`, `onBack`, `onScreen`, `syncPrompt` według Code Map; nagłówek -- W1, W5, W6, W7, W10, W11.
-- [ ] `web/page/drivers/netflix/watch-bar.test.ts` -- przypadki każdego wiersza macierzy (bez wiersza „Zły `payload`”, który jest w `runtime.test.ts`), z fałszywym zegarem dla 5 s, 6 s i odstępu ruchu ≤ 1 s, z różnym punktem każdego ruchu, z obu przyciskami pominięcia i z nakładką -- dowód na fixture'ach.
-- [ ] `web/page/drivers/netflix/watch-panel.test.ts`, `watch-keys.test.ts`, `watch-prompts.test.ts`, pomocniki `press` w 18 plikach, 3 bezpośrednie wywołania `onAction` -- droga przez pasek i `repeat: false` według Code Map; zachowanie panelu (W3, W4, W6, W7, DW-201) bez zmian poza otwarciem i Back -- regresja 12.9 i 12.14.
-- [ ] `tools/check-netflix-dpad/steps-14-watch-keys.ps1`, `tools/check-netflix-dpad/page-expressions.ps1`, `tools/check-watch-keys-prompt.ps1` -- krok 14c przez pasek według D8 i self-test -- verify wpisu.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zdania o stanie kodu i `Update` DW-198 według Code Map -- opis zgodny z kodem.
-- [ ] Żywe przebiegi w etapie dev (raz, decyzja briefu; nowy krok kontroli biegnie na żywo już w dev): po `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` z gałęzi, po kolei `tools/check-netflix-dpad.ps1`, `tools/check-netflix-pause.ps1`, `tools/check-smoke.ps1`; w Implementation Notes: maszyna, kod wyjścia, katalog dowodów, czerwone kroki z D9.
+- [x] `src/MediaStation.Core/Contracts/PageMessages.cs`, `src/MediaStation.Core/Contracts/AppCommands.cs`, `src/MediaStation.Core/Orchestrator/Orchestrator.Home.cs`, `src/MediaStation.App/Hosts/Browser/BrowserHost.Transport.cs` -- pole `Repeat` według Code Map i D6 -- AD-7 „Faza `repeat`”.
+- [x] `tests/MediaStation.Core.Tests/*.cs`, `tools/fixtures/page-deliver-expression.txt` -- nowe wywołania konstruktorów i testy: round trip z `"repeat":false` i `"repeat":true`, `sendPageAction` bez `repeat` daje `JsonException`, schemat `page-action` ma `repeat` w `required`, `Repeat` bez wartości domyślnej, Orchestrator: `press` → `false`, `repeat` → `true` dla każdej strzałki, OK zawsze `false`, log `pageActionDelivered` z `repeat` -- AD-16.
+- [x] `web/page/runtime/driver.ts`, `web/page/runtime/runtime.ts` -- trzeci argument i walidacja `repeat`; testy w `runtime.test.ts` (driver dostaje `true`/`false`; brak i zły typ → `error`, driver niewołany) -- AD-7.
+- [x] `web/page/drivers/netflix/watch-dom.ts`, `web/page/drivers/netflix/watch-panel-controller.ts` -- `dispatchMouse` i `PLAYER` w `watch-dom.ts`; `panelAction` bez ↓; `openPanelFromBar`; usunięta droga budzenia panelu -- ↓ należy do paska (W1).
+- [x] `web/page/drivers/netflix/watch-bar-controller.ts` -- nowy moduł paska według D3–D5 -- AD-6 „Pasek kontrolek na `watch`”.
+- [x] `web/page/drivers/netflix/driver.ts` -- łańcuch W6 z paskiem w `onAction`, `onTick`, `onBack`, `onScreen`, `syncPrompt` według Code Map; nagłówek -- W1, W5, W6, W7, W10, W11.
+- [x] `web/page/drivers/netflix/watch-bar.test.ts` -- przypadki każdego wiersza macierzy (bez wiersza „Zły `payload`”, który jest w `runtime.test.ts`), z fałszywym zegarem dla 5 s, 6 s i odstępu ruchu ≤ 1 s, z różnym punktem każdego ruchu, z obu przyciskami pominięcia i z nakładką -- dowód na fixture'ach.
+- [x] `web/page/drivers/netflix/watch-panel.test.ts`, `watch-keys.test.ts`, `watch-prompts.test.ts`, pomocniki `press` w 18 plikach, 3 bezpośrednie wywołania `onAction` -- droga przez pasek i `repeat: false` według Code Map; zachowanie panelu (W3, W4, W6, W7, DW-201) bez zmian poza otwarciem i Back -- regresja 12.9 i 12.14.
+- [x] `tools/check-netflix-dpad/steps-14-watch-keys.ps1`, `tools/check-netflix-dpad/page-expressions.ps1`, `tools/check-watch-keys-prompt.ps1` -- krok 14c przez pasek według D8 i self-test -- verify wpisu.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zdania o stanie kodu i `Update` DW-198 według Code Map -- opis zgodny z kodem.
+- [x] Żywe przebiegi w etapie dev (raz, decyzja briefu; nowy krok kontroli biegnie na żywo już w dev): po `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` z gałęzi, po kolei `tools/check-netflix-dpad.ps1`, `tools/check-netflix-pause.ps1`, `tools/check-smoke.ps1`; w Implementation Notes: maszyna, kod wyjścia, katalog dowodów, czerwone kroki z D9.
 
 **Acceptance Criteria:**
 - Given gałąź po zmianach, when w `web/` biegną `npm run contracts`, `npm run typecheck`, `npm test`, then każde kończy się kodem 0, a wypis Vitest ma przypadki każdego wiersza macierzy w `watch-bar.test.ts` i przypadki `repeat` w `runtime.test.ts`.
@@ -136,9 +136,81 @@ Dokumenty (stan kodu, jak w 13.5):
 
 ## Implementation Notes
 
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series; sprawdzone poleceniem z AGENTS.md), 2026-11-28, Dev 13.6 (Sonnet 5.5).
+
+**Co powstało.**
+- Core: `PageAction(Key, [JsonRequired] Repeat)` i `SendPageAction(CmdId, AppId, Key, [JsonRequired] Repeat, [JsonRequired] AdoptionPending)` bez wartości domyślnej; Orchestrator daje `Repeat: true` tylko dla strzałki w fazie `repeat`; `BrowserHost` niesie `Repeat` w kopercie i w logu `pageActionDelivered` i `pageActionDropped` (D6). Opisy `Player` i `Panel` w `PageActionTarget` poszerzone o pasek. Złoty plik `tools/fixtures/page-deliver-expression.txt` ma `"repeat":false`.
+- PageRuntime: `onAction(key, api, repeat)`; runtime rzuca `action: zły payload` bez `repeat` albo z `repeat` nie-bool (także dla usługi bez drivera, bo walidacja idzie przed wyborem drivera).
+- Driver Netflixa: nowy `watch-bar-controller.ts` (stan i reguły paska, D3–D5), `dispatchMouse` z przesunięciem i `PLAYER` w `watch-dom.ts`, `openPanelFromBar` zamiast `requestPanel` w `watch-panel-controller.ts` (gałąź budzenia panelu usunięta), łańcuch W6 z paskiem w `onAction`, `onTick`, `onBack`, `onScreen` i `syncPrompt` w `driver.ts`.
+- Kontrola D-pada: krok 14c przez pasek (D8) w `steps-14-watch-panel.ps1` (nowy plik) i `steps-14-watch-keys.ps1`; sonda ma `ringUia` i `barShown`; strażnik zatrzymuje i liczy klik w `control-next` (`nextStopped`); self-test `check-watch-keys-prompt.ps1` ma symulowany pasek i 5 nowych przypadków.
+- Dokumenty: stan kodu w architekturze (AD-6, AD-7) i EXPERIENCE (W6, stan drivera), `Update` DW-198.
+
+**Decyzje przy budowie (auto, 2026-11-28).**
+- `panelAction` nie rezygnuje już z otwarcia przy OK ani ↓ (tylko przy ←/→/↑): drugie OK na przycisku w czasie otwierania ma dać `none` (D1), a OK bez ringu na pasku wywołuje `giveUpOpening` w `driver.ts`.
+- `openPanelFromBar` daje `none`, także gdy zamykany przez driver panel jeszcze stoi w DOM (`panelClosing`, W7: „przez pierwsze ok. 2 s OK nic nie robi”); po nieudanym zamknięciu (`failedClose`) OK bierze panel z powrotem bez kliku.
+- Krok 14c akceptuje ring na `control-play-pause-*` (prefiks), nie dokładnie `-play`, bo `data-uia` zależy od stanu odtwarzania; rzeczywisty `ringUia` idzie do dowodów. Krok (5) idzie `→` do pięciu razy do `control-audio-subtitle`; każdy klawisz musi zmienić ring, inaczej zatrzymanie `watch-panel:` przed OK i Back.
+- Stop `watch-panel:` czeka do 8 s, aż ring paska zejdzie (6 s po klawiszu), zanim cofnie pozycję strzałkami (z ringiem strzałka przesunęłaby ring, a nie przewinęła).
+- Funkcje paska i panelu kroku 14 poszły do `steps-14-watch-panel.ps1`, bo `steps-14-watch-keys.ps1` przekroczył limit 600 linii (`check-dpad-verdict.ps1`, `split-files`); lista `$dpadFiles` i kolejność dot-source w `check-netflix-dpad.ps1` zaktualizowane.
+- `onPause` bez zmian (wpis 13.9): po `pause` ring paska schodzi sam po 6 s; testy `watch-panel.test.ts` (W8) czekają `BAR_RING_MS` przed „OK wznawia”.
+- Testy `watch-panel.test.ts`: otwarcie panelu to droga ↓, →, OK (`openByBar`); testy budzenia kontrolek przez ↓ panelu przeszły do `watch-bar.test.ts`; `record` pomija ruchy `pointermove`/`mousemove` na odtwarzaczu (to sprawa paska).
+
+**Dowody na UM760 (żywe, raz w dev, 2026-11-28).**
+- `dotnet test MediaStation.slnx`: 5441 zaliczonych, 1 pominięty (DW-301 opt-in), 0 błędów.
+- `web`: `npm run contracts`, `npm run typecheck` kod 0; `npm test` 55 plików, 2199 testów, 0 błędów (`watch-bar.test.ts` 38, `runtime.test.ts` z przypadkami `repeat`).
+- Mutacja z AC3: bez gałęzi paska w `onAction` `watch-bar.test.ts` daje 30 FAIL z 38; po cofnięciu 38 PASS.
+- `tools/run-all-check-selftests.ps1`: PASS, 24 kontrole × 2 edycje (5.1 i pwsh 7); `check-watch-keys-prompt.ps1`, `check-dpad-verdict.ps1`, `check-dpad-title-steps.ps1`, `check-dpad-login-step.ps1`, `check-checks-module.ps1`, `check-run-entries.ps1`: kod 0.
+- `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, potem po kolei: `tools/check-netflix-dpad.ps1` kod 0, `VERDICT PASS`, katalog dowodów `C:\Users\Użytkownik\AppData\Local\MediaStation\logs\netflix-dpad-evidence-20261128-064812`, bez znanego czerwonego kroku (krok 14 przeszedł w całości, także `watch-keys-paused-left`); rekordy 14c: `watch-keys-bar` (ring `control-play-pause-play` po ↓, → `control-volume-medium`, po 4 s ten sam ring i `barShown` true, ← z powrotem, → do `control-audio-subtitle`, wszystkie `pageActionResult` = `ring`), `watch-keys-panel-open`, `watch-keys-panel-walk`, `watch-keys-panel-back` (`handled` true, ring na `control-audio-subtitle`, `panelStopped` 0, `nextStopped` 0), `watch-keys-bar-back` (`handled` true, 0 `pageScreen`, 0 ringów); zrzuty `watch-bar.png`, `watch-panel.png`.
+- `tools/check-netflix-pause.ps1` kod 0, `VERDICT PASS`, katalog `netflix-pause-evidence-20261128-065835`; krok 8e zielony za pierwszym razem (DW-255 się nie ujawnił).
+- `tools/check-smoke.ps1` (krok 5, `--smoke netflix`) kod 0, `VERDICT PASS`, katalog `smoke-evidence-20261128-070822`.
+- Log aplikacji z przebiegu D-pada: `pageActionDelivered` ma `repeat: true` dla 30 powtórzeń trzymanego → i `false` dla pierwszych naciśnięć.
+- Wpływ na wydanie Core i hotfix drivera: w D6 i w AD-7 („Faza `repeat`”, stan kodu); pole przychodzi z następnym `v<semver>`, a hotfix drivera dla wersji sprzed 13.6 nie dostarczy paska.
+- Nie dotyczy na żywo: OK na `control-next` i prawdziwy pilot (Notes epiki 2026-11-27; Vitest sprawdza klik, a zbiorczy odbiór na UM760 pilot).
+
 ## Plan Change Log
 
+### 2026-11-28 — Dev 13.6, odczyt „4 s po klawiszu” w kroku 14c (auto)
+- Wyzwalacz: żywy przebieg 2 (`netflix-dpad-evidence-20261128-080305`) dał `watch-keys-bar-hold` czerwony: ring i pasek zniknęły przed odczytem. Odczyt szedł po `Start-Sleep 4` za kontrolami klawisza, czyli około 5 s po klawiszu, a Netflix chowa pasek 2,5–2,9 s po ostatnim ruchu drivera (ostatni ruch najpóźniej 2,5 s po klawiszu). Lens przeglądu zgłosił to dwa razy (Blind 6, Edge 5), a ja odrzuciłem to zbyt szybko, dopóki żywy przebieg tego nie obalił.
+- Zmiana: D8 punkt (3) liczy 4 s od klawisza (stoper przed naciśnięciem, `Start-Sleep` na resztę), a nie od końca jego kontroli; reszta D8 bez zmian.
+- Stan, którego unika się: odczyt na granicy czasu chowania Netflixa (fałszywa czerwień).
+- KEEP: ring i pasek trzymane przez ruchy drivera ponad 2,5 s Netflixa; zatrzymanie `watch-panel:` przed OK i Back przy każdym błędzie paska.
+
 ## Review Triage Log
+
+### 2026-11-28 — Review pass
+- verdicts: 32 findings — high 0, medium 2, low 24, false 6, maybe-false 0 (14 blind hunter, 7 edge case hunter, 3 verification gap and 3 of its other findings, 5 rows of the descriptive intent auditor; the two medium rows are one entry, same root cause)
+- findings:
+  - `[low]` `[reject]` Blind 1: Problem text "with the panel open, so no way back" also covers a bar ring — cosmetic; the text is asserted by two self-test cases, and the `returnSkipped` record names the ring.
+  - `[low]` `[patch]` Blind 2: no self-test case for the "bar still has the ring" stop branch — added case `bar-ring-stays-after-stop` (`barExpires` false).
+  - `[low]` `[patch]` Blind 3: `$here.t` read with `$here` null in the stop handler — guarded with `$null -ne $here`.
+  - `[low]` `[reject]` Blind 4: no self-test cases for the hold, left and walk stops and a wrong target — the paths are straight-line code of the same shape as the covered `bar-ring-stuck`; the live run passed all of them; a fix is five more simulator cases.
+  - `[low]` `[reject]` Blind 5: step (9) does not assert the bar is hidden — Netflix hides its bar about 2.5 s after Back, so such an assertion would be flaky; AD-6 "Schowanie" says the driver only drops the ring and stops the moves.
+  - `[low]` `[reject]` Blind 6: the 4 s hold of 14c is tight against the 5 s hide — last driver move at most 2.5 s after the key plus 2.5-2.9 s of Netflix (13.1), the check reads at about 4.6 s; the live run passed; D8 fixes the 4 s.
+  - `[low]` `[patch]` Blind 7: wrong "sixth place" comment in the simulator — corrected.
+  - `[low]` `[reject]` Blind 8: Back in the panel loses the ring when the buttons do not show within 2.5 s — Netflix shows them about 1 s after a move (measurement 13.1); a longer wait adds a state without a measured case.
+  - `[low]` `[patch]` Blind 9: a held arrow sent a move on each repeat — `barAction` sends the move only for a press; the tick holds the bar; test changed to 0 moves for repeats.
+  - `[false]` `[reject]` Blind 10: the strict `repeat` check in the runtime fails a bundle and a host of different releases — decided in D6 and AD-7 (runtime and Core come in one release; hotfix of the driver does not replace `runtime.js` of another release).
+  - `[medium]` `[patch]` Blind 11: `BrowserHost` tests never send `Repeat: true` — added `The_phase_of_the_key_reaches_the_page_and_the_log` (envelope and log, both values), the same as Gap 1.
+  - `[low]` `[patch]` Blind 12: formatting slips (joined comment line, `});});`, two asserts on one line, missing blank lines, no final newline in `watch-dom.ts`) — all fixed.
+  - `[low]` `[reject]` Blind 13: Polish in new test titles — the files (`runtime.test.ts`, `bundle.dom.test.ts`) are Polish already and AGENTS.md says not to change a file's language for a small edit.
+  - `[low]` `[reject]` Blind 14: OK on volume, episodes and speed is `none` without feedback — D1 and DW-198 `Update` record it for 13.7 and 13.8.
+  - `[low]` `[reject]` Edge 1: `barPending()` ignores `pending.until` — the tick lapses it within 250 ms, and a hidden page has no keys.
+  - `[low]` `[reject]` Edge 2: a key after `pending.until` before the tick still rings the button — the same 250 ms window, same effect as a key at 2.4 s.
+  - `[low]` `[reject]` Edge 3: two shown elements of one slot make `findIndex` return -1 — Netflix has one element per control (13.1 table); a guard would add a rule without a case.
+  - `[low]` `[patch]` Edge 4: Back with the bar ringed and an overlay shown since the last tick only hid the bar — `onBack` takes the bar branch only without an overlay; test added.
+  - `[low]` `[reject]` Edge 5: hold of 14c fragile — same as Blind 6.
+  - `[low]` `[patch]` Edge 6: a guard state that cannot be read after the second Back went unnoticed — problem `watch-keys-bar-back: the guard state could not be read` added.
+  - `[low]` `[patch]` Edge 7: claims of CRLF and line structure — three joined lines fixed (same as Blind 12); `git diff --stat` shows only changed lines.
+  - `[medium]` `[patch]` Gap 1: no test sends `SendPageAction.Repeat: true` through `BrowserHost` — added `The_phase_of_the_key_reaches_the_page_and_the_log` (theory over false and true).
+  - `[low]` `[patch]` Gap 2: probe fields `ringUia` and `barShown` have no Vitest — added a case in `check-watch-panel.test.ts` on `watch-bar.html` (ring on a control, ring on a non-control, no controls in DOM); they were also proven by the live run.
+  - `[low]` `[patch]` Gap 3: `giveUpOpening` for OK outside the bar has no test that fails without it — added "OK on the audio button, then the bar goes before the panel is drawn".
+  - `[low]` `[patch]` Gap other 1: joined comment line in `steps-14-watch-keys.ps1` — fixed.
+  - `[low]` `[patch]` Gap other 2: two assertions on one line in `BrowserHostTests.Transport.cs` — split.
+  - `[low]` `[patch]` Gap other 3: `});});` and a missing blank line — fixed.
+  - `[false]` `[reject]` Auditor 1: "Back chowa pasek" is ring and moves removed, not the bar gone — AD-6 "Schowanie" (driver does not hide the bar with an event; Netflix hides it itself).
+  - `[false]` `[reject]` Auditor 2: second Back with a bar Netflix shows without a ring is `history.back` — W1 and AD-6 "Stan to ring": a bar without a ring changes no key.
+  - `[false]` `[reject]` Auditor 3: hide timing (5 s, 6 s) is checked in jsdom with a scripted Netflix, the live check holds 4 s — the 5 s and 6 s are rules of the driver (fake clock); live holds are D8.
+  - `[false]` `[reject]` Auditor 4: `repeat` read in the row only, no test of the live host sending `repeat: true` — the live D-pad run logged 30 `pageActionDelivered` with `repeat: true`; Core and BrowserHost tests added.
+  - `[false]` `[reject]` Auditor 5: split of step 14 into a new file and the live gates are outside the diff — the split is the line limit of `check-dpad-verdict.ps1` (`split-files`); the live gates ran in dev (Implementation Notes).
 
 ## Design Notes
 
@@ -186,10 +258,18 @@ function nudgeBar(player: HTMLElement): void {
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
 ### Etap planu
 
 Etap: plan (Plan 13.6), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 Wynik: plan na trasie `full` (`pinned`), `risk: high` jak we wpisie (kontrakt Core, nowy moduł drivera, łańcuch W6, krok 14c żywej kontroli). Bramka READY FOR DEVELOPMENT: po jednej naprawie (klawisz w czasie oczekiwania na pasek po ↓: wiersz macierzy, D3, D7) przeszła. Decyzje (auto): D1 zakres OK i strzałek (OK na `control-audio-subtitle` otwiera panel 12.9, głośność, odcinki, prędkość `none`), D2 Back w panelu stawia ring na przycisku paska, D3–D5 stan, czasy, ruch i miejsce kontrolki, D6 `repeat` wymagane i pole `repeat` w logu `pageActionDelivered`, D8 krok 14c przez pasek, D9 znane czerwone kroki (DW-156, DW-255). Ostrzeżenie `oversized`: macierz ma 21 wierszy, zmiana obejmuje Core, PageRuntime, driver, kontrolę i dokumenty. Render skilla: `render_skill.py` dał `[WinError 5]`, `tools/render-skill-retry.py` przeszedł (AGENTS.md). `tickets.py find 13.6` bez folderu dał „no active initiative”; z folderem epiki i `id` 6 przeszedł. Żywe bramki raz w etapie dev według briefu, mimo kroku dołączonego skilla, który zostawia je etapowi E2E (jak w 13.5).
 
+### Etap dev (Dev 13.6)
+
+Etap: dev i przegląd (4 lensy, `thorough`, przypięte w briefie), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
+Wynik: pasek kontrolek z ringiem zbudowany we wszystkich warstwach (Core `repeat`, PageRuntime, driver Netflixa z `watch-bar-controller.ts`, krok 14c kontroli D-pada, dokumenty). Status `built`.
+Przegląd: 32 uwagi (high 0, medium 2 w jednym wpisie, low 24, false 6). Poprawione (patch): test `BrowserHost` z `Repeat: true`, test sond `ringUia` i `barShown`, test `giveUpOpening` przy OK poza paskiem, Back z nakładką, brak ruchu przy `repeat`, problem „guard state could not be read” po drugim Back, przypadek self-testu `bar-ring-stays-after-stop`, literówki i formatowanie. Odrzucone z powodem w `## Review Triage Log`. Wpisów odroczonych (`deferred`): 0. `followup_review_recommended: false` (żaden poprawiony wpis `high`, jeden `medium`).
+Weryfikacja po poprawkach: `dotnet test` 5444 zaliczone, 0 błędów, 1 pominięty; `web`: `npm run contracts`, `npm run typecheck` kod 0, `npm test` 55 plików, 2202 testy; `tools/run-all-check-selftests.ps1` PASS (24 × 2 edycje); żywe bramki: D-pad przebieg 1 PASS (przed poprawkami przeglądu, `...064812`), pauza PASS (`netflix-pause-evidence-20261128-065835`), `check-smoke.ps1` PASS (`smoke-evidence-20261128-070822`); po poprawkach przeglądu D-pad: przebieg 2 czerwony w 14c (`watch-keys-bar-hold`, odczyt za późno, naprawione w Plan Change Log), przebieg 3 czerwony w kroku 16 (`unexpected log warn: inputHookReregistered`, jednorazowy ostrzegawczy wpis watchdogu hooka wejścia 11.15, niezwiązany z paskiem; kroki 14 i 15 przeszły), przebieg 4 PASS, kod 0 (`netflix-dpad-evidence-20261128-084753`: ring `control-play-pause-play` po ↓, → `control-volume-high`, 4 s po klawiszu ten sam ring i pasek, ← z powrotem, → do `control-audio-subtitle`, OK otwiera panel, Back zamyka go i stawia ring na przycisku, drugi Back chowa ring, `handled` true, 0 `pageScreen`).
+Pauza i smoke nie biegły po poprawkach przeglądu (zmieniły się tylko `onBack` z nakładką i brak ruchu przy `repeat`); ich drugi przebieg należy do weryfikacji.
+Ryzyka: `inputHookReregistered` w kroku 16 (jeden przebieg z czterech) do obserwacji w weryfikacji; OK na głośności, odcinkach i prędkości to `none` do wpisów 13.7–13.8 (DW-198 `Update`); `onPause` nie zdejmuje jeszcze ringu paska (wpis 13.9, ring schodzi sam po 6 s).

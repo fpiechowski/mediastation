@@ -9,6 +9,7 @@ import { createFocusEngine } from '../../runtime/focus';
 import { netflixDriver } from './driver';
 import panelFixture from './fixtures/watch-audio-subtitle.html?raw';
 import nextFixture from './fixtures/watch-next-episode.html?raw';
+import barFixture from './fixtures/watch-bar.html?raw';
 import skipFixture from './fixtures/watch-skip-intro.html?raw';
 import stillWatchingFixture from './fixtures/watch-still-watching.html?raw';
 import watchFixture from './fixtures/watch.html?raw';
@@ -31,6 +32,7 @@ interface GuardState {
   t: number | null;
   stopped: number;
   panelStopped: number;
+  nextStopped: number;
 }
 
 // Pośredni `eval`: wyrażenie biegnie w zasięgu globalnym jak `Runtime.evaluate`, z oknem jsdom i fałszywymi timerami.
@@ -93,7 +95,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     expect(evaluate(guardExpression)).toBe(true);
     const api = driverApi();
-    netflixDriver.onAction('ok', api);
+    netflixDriver.onAction('ok', api, false);
     document.removeEventListener('click', bubbled);
 
     // Reguła produktu (R5): ring na przycisku i klik w niego zamiast `Space`.
@@ -129,7 +131,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     vi.advanceTimersByTime(200);
 
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 });
   });
 
   it('`watch.html` bez przycisku: OK to `Space`, `seenAt` null, `stopped` 0', () => {
@@ -139,11 +141,11 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     evaluate(guardExpression);
     const api = driverApi();
 
-    netflixDriver.onAction('ok', api);
+    netflixDriver.onAction('ok', api, false);
     vi.advanceTimersByTime(200);
 
     expect(api.trusted).toEqual(['Space']);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 });
   });
 
   it('ponowne wywołanie zastępuje poprzedniego strażnika: świeży stan i jeden słuchacz', () => {
@@ -154,7 +156,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     document.querySelector(SKIP)!.remove();
     evaluate(guardExpression);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 });
 
     const other = document.createElement('button');
     other.setAttribute('data-uia', 'player-skip-recap');
@@ -176,15 +178,15 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     evaluate(guardExpression);
     const api = driverApi();
 
-    netflixDriver.onAction('ok', api);
+    netflixDriver.onAction('ok', api, false);
     vi.advanceTimersByTime(200);
     expect(api.trusted).toEqual(['Space']);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 });
 
     // A click outside the product rule: the account does not skip, but there is no "not applicable", so the step counts the missing `Space` as a problem.
     button.click();
     expect(handler).not.toHaveBeenCalled();
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 1, panelStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 1, panelStopped: 0, nextStopped: 0 });
   });
 
   it('„Czy nadal oglądasz?” (nakładka, R18): OK drivera klika przycisk nakładki, strażnik go nie widzi i nie zatrzymuje', () => {
@@ -196,13 +198,13 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     const api = driverApi();
 
     // Pierwszy klawisz stawia ring na głównej akcji, a OK z ringiem ją klika.
-    netflixDriver.onAction('ok', api);
-    netflixDriver.onAction('ok', api);
+    netflixDriver.onAction('ok', api, false);
+    netflixDriver.onAction('ok', api, false);
     vi.advanceTimersByTime(200);
 
     expect(api.focus.current()).toBe(button);
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 });
   });
 
   it('następny odcinek: strażnik zapisuje `next-episode-seamless-button*` i zatrzymuje jego klik, a klik napisów przechodzi', () => {
@@ -216,7 +218,7 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     evaluate(guardExpression);
     const api = driverApi();
 
-    netflixDriver.onAction('ok', api);
+    netflixDriver.onAction('ok', api, false);
     credits.click();
 
     expect(api.focus.current()).toBe(next);
@@ -240,12 +242,31 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
     const api = driverApi();
 
     // The first key rings the subtitle selection, OK clicks it.
-    expect(netflixDriver.onAction('down', api)).toBe('ring');
-    expect(netflixDriver.onAction('ok', api)).toBe('panel');
+    expect(netflixDriver.onAction('down', api, false)).toBe('ring');
+    expect(netflixDriver.onAction('ok', api, false)).toBe('panel');
 
     expect(api.focus.current()).toBe(item);
     expect(handler).not.toHaveBeenCalled();
-    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 1 });
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 1, nextStopped: 0 });
+    netflixDriver.onPause!(api);
+  });
+  it('ticket 13.6: OK of the driver on `control-next` of the bar is stopped and counted, so a live run starts no other episode', () => {
+    load(barFixture, '/watch/1');
+    const next = document.querySelector<HTMLElement>('[data-uia="control-next"]')!;
+    const handler = vi.fn();
+    next.addEventListener('click', handler);
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    // ↓ shows the bar with the ring on play/pause, → walks the row to the next-episode control, OK clicks it.
+    expect(netflixDriver.onAction('down', api, false)).toBe('ring');
+    expect(netflixDriver.onAction('right', api, false)).toBe('ring');
+    expect(netflixDriver.onAction('right', api, false)).toBe('ring');
+    expect(api.focus.current()).toBe(next);
+    expect(netflixDriver.onAction('ok', api, false)).toBe('player');
+
+    expect(handler).not.toHaveBeenCalled();
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 1 });
     netflixDriver.onPause!(api);
   });
 });

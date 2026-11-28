@@ -38,8 +38,10 @@ public sealed record RenewSession(long CmdId, string AppId) : Command(CmdId);
 /// not answer yet, so a delivery that finds no page is expected there and the host logs it as <c>info</c> with
 /// <c>reason: adoptionPending</c> (<see cref="PageDropReasons.AdoptionPending"/>, AD-14); the host never reads the tile state itself (AD-10).
 /// Every sender sets the field explicitly, and the contract (AD-16) requires it.
+/// <see cref="Repeat"/> is true only for an arrow key in the <see cref="ActionPhase.Repeat"/> phase (AD-7, "phase <c>repeat</c>"); a first press
+/// and OK carry false. The page driver reads it only where a screen rule tells the phases apart (W11). The field has no default value.
 /// </summary>
-public sealed record SendPageAction(long CmdId, string AppId, PageActionKey Key, [property: JsonRequired] bool AdoptionPending) : Command(CmdId);
+public sealed record SendPageAction(long CmdId, string AppId, PageActionKey Key, [property: JsonRequired] bool Repeat, [property: JsonRequired] bool AdoptionPending) : Command(CmdId);
 
 /// <summary>
 /// Komenda dostarczenia Back do strony aplikacji <c>web</c> na pierwszym planie (AD-7, AD-8), fire-and-forget jak

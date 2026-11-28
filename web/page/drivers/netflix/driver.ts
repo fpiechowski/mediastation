@@ -7,8 +7,10 @@
 // Any other shown button in `WATCH_VIEW` besides the player's own buttons is an overlay that interrupts playback: the ring goes to its main action,
 // the arrows walk its buttons and OK clicks the ringed button. The overlay goes before the skip or next-episode prompt (W6, DW-219).
 // A visible prompt without an overlay gets a ring with no key, and OK clicks it instead of pausing. OK on a stopped video calls `play()` with no key, and OK on a playing one pauses with a key.
-// On `watch` ↓ opens Netflix's audio and subtitle panel with page events only, an inset ring walks its columns, OK clicks an item and Back
-// closes it (EXPERIENCE W1–W10); ↑ outside the panel does nothing, so the trusted keys stay `Space` and the side arrows (W2).
+// On `watch` ↓ shows Netflix's control bar with untrusted pointer events and puts the ring on play/pause; ←/→ walk the row of buttons with a ring,
+// OK clicks the ringed button and Back hides the bar (EXPERIENCE W1, W5, W10, W11). OK on the audio and subtitle button opens Netflix's panel with
+// a click, an inset ring walks its columns, OK clicks an item and Back closes it and brings the ring back to the button (W3–W5); ↑ outside the
+// bar and the panel does nothing, so the trusted keys stay `Space` and the side arrows (W2). The order is overlay > panel > bar > prompt > player (W6).
 // Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Po zamknięciu OSK driver zdejmuje fokus z pola i stawia ring na wynikach (`onOskClosed`), a fakt `textFocus`, styl pola i zawieszenie ringu należą do PageRuntime. Samo wpisywanie należy do epic-osk.
 // Ekran błędu na `/watch/<id>` przeładowuje ten adres przez `reloadPaused`: ponowne wejście odzyskuje odcinek (pomiar S8), a nowy dokument stoi do OK. Ring na głównej akcji zostaje, bo reload może odmówić.
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
@@ -18,6 +20,7 @@ import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { PlaybackInfo, ServiceDriver } from '../../runtime/driver';
 import type { FocusEngine, FocusRow } from '../../runtime/focus';
 import { BUTTON, overlayButtons, overlayMain, PANEL, PROMPTS, shownOnWatch, WATCH_VIEW, withoutScroll, type ActionTarget } from './watch-dom';
+import { barAction, barHasRing, barPending, dropBar, resetBar, showBar, syncBar } from './watch-bar-controller';
 import { closePanel, dropPanelRing, giveUpOpening, openPanel, panelAction, resetPanel, syncPanel } from './watch-panel-controller';
 
 const ROW = '[data-uia^="carousel-row-section"]';
@@ -380,12 +383,12 @@ function ringInPlace(focus: FocusEngine, prompt: HTMLElement): void {
 }
 
 /**
- * Ring idzie za widocznym przyciskiem; bez przycisku schodzi tylko z tego, który postawił driver. With the panel open the ring stays in it (W6):
- * the prompt is only remembered, so closing the panel puts the ring on it.
+ * Ring idzie za widocznym przyciskiem; bez przycisku schodzi tylko z tego, który postawił driver. With the panel open or the ring on the control
+ * bar the ring stays there (W6): the prompt is only remembered, so closing the panel or hiding the bar puts the ring on it.
  */
 function syncPrompt(document: Document, focus: FocusEngine): HTMLElement | null {
   const prompt = visiblePrompt(document, focus);
-  if (openPanel(document) === null) {
+  if (openPanel(document) === null && !barHasRing(document, focus)) {
     if (prompt !== null) ringInPlace(focus, prompt);
     else if (promptRing !== null && focus.current() === promptRing) focus.set(null);
   }
@@ -528,7 +531,7 @@ export const netflixDriver: ServiceDriver = {
     return null;
   },
 
-  onAction(key, { document, focus, trustedKey }) {
+  onAction(key, { document, focus, trustedKey }, repeat) {
     const targets = soleTargets(document, focus);
     if (targets !== null) {
       const onTarget = focus.current();
@@ -549,7 +552,8 @@ export const netflixDriver: ServiceDriver = {
     if (screenName(document) === 'watch') {
       // Bez widoku odtwarzacza nie ma czego pauzować, a klawisz trafiłby w ładującą się stronę.
       if (!document.querySelector(WATCH_VIEW)) return 'none';
-      // W6 chain: the panel, then an interrupting overlay, then the skip prompt, then the player keys. None of the panel keys is a trusted key (W2).
+      // W6 chain: the interrupting overlay, the panel, the control bar, the skip prompt, then the player keys. Only the player keys at the end are
+      // trusted keys (W2); the bar and the panel talk with page events and clicks.
       const panelTarget = panelAction(key, document, focus);
       if (panelTarget !== null) return panelTarget;
       // Before `syncOverlay` and `syncPrompt`: a key without a player channel that only rang an overlay or a prompt the tick had not reached yet is `ring`.
@@ -557,6 +561,8 @@ export const netflixDriver: ServiceDriver = {
       // Stan czytany przy klawiszu, a nie z tiku: OK nie kliknie przycisku, który właśnie zniknął, ani nie zapauzuje przy tym, który właśnie się pokazał.
       const overlay = syncOverlay(document, focus);
       if (overlay.length > 0) {
+        // W6: the overlay took the ring from the bar, and the bar does not come back after it.
+        dropBar(focus);
         // Nakładka może mieć kilka przycisków, więc klawisz spoza nich tylko stawia ring na głównej akcji, a klika dopiero OK z ringiem.
         if (before === null || !overlay.includes(before)) return 'ring';
         if (key === 'ok') {
@@ -566,6 +572,12 @@ export const netflixDriver: ServiceDriver = {
         withoutScroll(overlay, () => focus.move(lineRows(overlay), key));
         return ringResult(focus, before);
       }
+      // The bar before the prompt (W6): with the ring in its row (or waiting for its buttons after ↓) the keys are the bar's, and a prompt
+      // that shows meanwhile does not take the ring. ↓ without a ring shows the bar, also over a prompt (W1).
+      if (barHasRing(document, focus) || barPending()) return barAction(key, repeat, document, focus);
+      if (key === 'down') return showBar(document, focus);
+      // OK outside the bar: an opening clicked before is given up, as for the keys that move on.
+      if (key === 'ok') giveUpOpening(document);
       const prompt = syncPrompt(document, focus);
       if (key === 'ok' && prompt !== null) {
         prompt.click();
@@ -660,6 +672,7 @@ export const netflixDriver: ServiceDriver = {
       if (promptRing !== null && focus.current() === promptRing) focus.set(null);
       promptRing = null;
       resetPanel(focus);
+      resetBar(focus);
     }
     // Bez warunku na `previous`: klawisz na `/watch` przed pierwszym `screen` `watch` też stawia ring na nakładce (`screenName`).
     if (name !== 'watch') dropOverlay(focus);
@@ -698,10 +711,16 @@ export const netflixDriver: ServiceDriver = {
   onTick({ document, focus }) {
     // Nakładka po przycisku i po `limit`/`error`: widok błędu w `WATCH_VIEW` przed swoim `screen` to też przyciski spoza odtwarzacza.
     if (reported === 'watch') {
-      // W6 chain: an overlay closes the panel and takes the ring from the prompt, and an open panel keeps the ring from the prompt.
+      // W6 chain: an overlay closes the panel, ends the bar and takes the ring from the prompt; an open panel and the ring on the bar keep the
+      // ring from the prompt, and the bar that is gone gives the ring to a shown prompt in the same tick (W5, W7).
       syncPanel(document, focus);
       const overlay = soleTargets(document, focus) === null ? syncOverlay(document, focus) : [];
-      if (overlay.length === 0) syncPrompt(document, focus);
+      if (overlay.length > 0) {
+        dropBar(focus);
+        return;
+      }
+      syncBar(document, focus);
+      syncPrompt(document, focus);
       return;
     }
     if (document.querySelector(MODAL) !== null) return;
@@ -716,15 +735,22 @@ export const netflixDriver: ServiceDriver = {
     const name = screenName(document);
     if (SCREENS[name].root) return false;
     if (name === 'watch') {
-      // W5: Back in the panel only closes it and stays on `watch`; the ring goes to a shown prompt. With an overlay Back leaves as before (W6).
+      // W5: Back in the panel only closes it and stays on `watch`; the ring goes to its button in the bar (D2). With an overlay Back leaves as
+      // before (W6). Back on the bar hides it with its ring, and the ring goes to a shown prompt; only then does Back leave `watch`.
       const panel = openPanel(document);
       if (panel !== null) {
         const overlay = overlayButtons(document, focus).length > 0;
         closePanel(document, focus, panel);
         if (!overlay) {
-          syncPrompt(document, focus);
+          showBar(document, focus, 'audio-subtitle');
           return true;
         }
+      }
+      // With an overlay that showed since the last tick Back leaves as before (W6): the tick would drop the bar, and the overlay is not the bar's.
+      if ((barHasRing(document, focus) || barPending()) && overlayButtons(document, focus).length === 0) {
+        dropBar(focus);
+        syncPrompt(document, focus);
+        return true;
       }
       // Bez historii `back()` nic by nie zrobił, a strona i tak odpowiedziałaby `handled`.
       if (history.length <= 1) navigate('/browse');

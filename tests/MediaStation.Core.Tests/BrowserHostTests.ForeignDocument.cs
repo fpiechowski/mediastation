@@ -387,7 +387,7 @@ public partial class BrowserHostTests
         {
             Assert.Equal(LogLevel.Info, e.Level);
             Assert.Equal("adoptionPending", e.Data!["reason"]);
-            Assert.Equal(5, e.Data.Count);
+            Assert.Equal(6, e.Data.Count);
         });
         // Deliveries are fire-and-forget, so their entries may come in any order.
         Assert.Equal(

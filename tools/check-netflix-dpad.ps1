@@ -4,8 +4,8 @@
     no click, arrows move the injected focus ring over the rows and cards of /browse on Netflix, scroll the carousel, stay inside
     an open modal, reach the header, the search field and the results of /search, raw keys do nothing, the idle cursor hides, the
     physical mouse still works, the ring stands on the main action of the error screens and of the login page, Back leaves each
-    screen the way a TV remote does, on /watch OK pauses and resumes while the side arrows skip 10 s and down opens the audio and
-    subtitle panel that Back closes (ticket 12.9), and with -EpisodePrompts OK
+    screen the way a TV remote does, on /watch OK pauses and resumes while the side arrows skip 10 s, down shows the control bar with a ring, right walks it to the audio and
+    subtitle button, OK on it opens the panel and Back closes it and then the bar (tickets 12.9 and 13.6), and with -EpisodePrompts OK
     uses the skip and next-episode buttons of the player, live on this machine, on a copy of the Netflix profile.
 
 .DESCRIPTION
@@ -49,6 +49,7 @@
       steps-12-13-errors-back.ps1 (steps 12-13)
        12. error screens
        13. back
+      steps-14-watch-panel.ps1 (the bar and panel functions of step 14)
       steps-14-watch-keys.ps1 (step 14)
        14. watch keys
       steps-15-episode-prompts.ps1 (step 15)
@@ -416,7 +417,7 @@ function Enter-Step {
 # Helpers, page expressions and steps: tools/check-netflix-dpad/, dot-sourced into this scope. A missing file, or one that
 # does not parse, stops the run here, before the lock wait, the profile copy or apps.json; tools/check-dpad-verdict.ps1 checks the list against the lines below.
 $dpadDir = Join-Path $PSScriptRoot 'check-netflix-dpad'
-$dpadFiles = @('helpers.ps1', 'page-expressions.ps1', 'steps-01-02-start-gate.ps1', 'steps-03-07-browse.ps1', 'steps-08-10-keys-cursor-mouse.ps1', 'steps-11-search.ps1', 'steps-12-13-errors-back.ps1', 'steps-14-watch-keys.ps1', 'steps-15-episode-prompts.ps1', 'steps-16-17-home-restart.ps1')
+$dpadFiles = @('helpers.ps1', 'page-expressions.ps1', 'steps-01-02-start-gate.ps1', 'steps-03-07-browse.ps1', 'steps-08-10-keys-cursor-mouse.ps1', 'steps-11-search.ps1', 'steps-12-13-errors-back.ps1', 'steps-14-watch-panel.ps1', 'steps-14-watch-keys.ps1', 'steps-15-episode-prompts.ps1', 'steps-16-17-home-restart.ps1')
 foreach ($dpadFile in $dpadFiles) {
     $dpadPath = Join-Path $dpadDir $dpadFile
     if (-not (Test-Path -LiteralPath $dpadPath)) { Write-Host "missing $dpadPath"; exit 1 }
@@ -500,6 +501,7 @@ try {
     . (Join-Path $dpadDir 'steps-08-10-keys-cursor-mouse.ps1')
     . (Join-Path $dpadDir 'steps-11-search.ps1')
     . (Join-Path $dpadDir 'steps-12-13-errors-back.ps1')
+    . (Join-Path $dpadDir 'steps-14-watch-panel.ps1')
     . (Join-Path $dpadDir 'steps-14-watch-keys.ps1')
     . (Join-Path $dpadDir 'steps-15-episode-prompts.ps1')
     . (Join-Path $dpadDir 'steps-16-17-home-restart.ps1')
@@ -557,7 +559,7 @@ if ($verdict.code -ne 0) { Write-Host $verdict.headline -ForegroundColor $color 
 else {
     $promptWords = if ($episodePromptsRan) { 'the ring stood on the skip and next-episode buttons with no key, OK used each one with no trusted key and paused again once they were gone, the click on the next episode stopped at the probe, and the account went back to its episode and position' } else { 'the episode prompts did not run (no -EpisodePrompts)' }
     $restartWords = if ($startScreen -ceq 'gate') { 'a restart' } else { 'a restart that drew no gate of its own, so on /profiles of the probe' }
-    $watchWords = if ($watchKeysRan) { 'on /watch OK paused and resumed, the side arrows skipped 10 s, a held arrow sent one key per action and skipped at least 3 times, up did nothing, down opened the audio and subtitle panel with one inset ring on the subtitle selection and Back closed it, and the page got no key outside the list' } elseif ($null -ne $watchKeysStopped) { "the keys on /watch stopped at the panel ($watchKeysStopped)" } else { "the keys on /watch did not run ($watchKeysNotApplicable)" }
+    $watchWords = if ($watchKeysRan) { 'on /watch OK paused and resumed, the side arrows skipped 10 s, a held arrow sent one key per action and skipped at least 3 times, up did nothing, down showed the control bar with the ring on play/pause, right walked the ring along the row, OK on the audio and subtitle button opened the panel with one inset ring on the subtitle selection, Back closed it and a second Back hid the bar, and the page got no key outside the list' } elseif ($null -ne $watchKeysStopped) { "the keys on /watch stopped at the panel ($watchKeysStopped)" } else { "the keys on /watch did not run ($watchKeysNotApplicable)" }
     $backWords = if ($backWatchRan) { 'the modal, the title, the search and the player' } else { 'the modal, the title and the search (no progress-card, so the player did not run)' }
     if ($ExcludedSteps.Count -eq 0) {
         $passWords = "the ring stood on the remembered profile with no key and no click, through a new document, a synthetic wake and $restartWords, and on the main action of the error screens and the login page; the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, Back left $backWords and went out to the shell from the root screens and from a busy page, $watchWords, $promptWords, and the page saw no [MediaStation] entry and no keydown outside the player on any of its documents up to each navigation."

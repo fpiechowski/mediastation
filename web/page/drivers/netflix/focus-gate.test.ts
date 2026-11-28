@@ -62,7 +62,7 @@ function load(html: string, path: string): void {
 
 let runtime: PageRuntime;
 let next = 0;
-const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `g-${next++}`, payload: { key } }));
+const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `g-${next++}`, payload: { key, repeat: false } }));
 const settle = async () => {
   await vi.advanceTimersByTimeAsync(SCREEN_CHECK_MS + 1);
 };

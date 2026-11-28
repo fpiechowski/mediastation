@@ -123,7 +123,7 @@ function back(): { result: string; handled: unknown; replies: number } {
   return { result, handled: (replies[0]?.payload as { handled?: unknown } | undefined)?.handled, replies: replies.length };
 }
 
-const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `a-${next++}`, payload: { key } }));
+const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `a-${next++}`, payload: { key, repeat: false } }));
 
 function expectNoNavigation(): void {
   expect(historyBack).not.toHaveBeenCalled();

@@ -277,7 +277,8 @@ $FieldStyleExpression = "(()=>{const f=document.querySelector('input[data-uia=`"
 # The player for step 14: numbers and booleans only, so no title leaves the page. `rings` counts the outer ring, `insetRings` the
 # inset one of the audio and subtitle panel (ticket 12.9), `panel` says whether the panel is in the DOM, and `panelRing` names the
 # column of the inset ring, whether its item is the selected one and whether it is the last of its column (the walk of 14c turns there),
-# never the language in its `data-uia`.
+# never the language in its `data-uia`. `ringUia` is the `data-uia` of the one outer ring when it stands on a button of the control bar
+# (`control-*`), and `barShown` says whether a control of the bar is shown (ticket 13.6).
 $WatchProbeTemplate = @'
 (() => {
   const video = document.querySelector('video');
@@ -288,14 +289,19 @@ $WatchProbeTemplate = @'
     const want = probe.style.getPropertyValue('box-shadow');
     return styled.filter((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important');
   };
-  const rings = ringsOf('__RING__').length;
+  const outer = ringsOf('__RING__');
+  const rings = outer.length;
+  // The control bar of Netflix (ticket 13.6): the ring on one of its buttons names it (only a `control-*` data-uia), and the bar is shown when a control of it is.
+  const ringUia = outer.length === 1 && /^control-/.test(outer[0].getAttribute('data-uia') || '') ? outer[0].getAttribute('data-uia') : null;
+  const view = document.querySelector('[data-uia="watch-video"]');
+  const barShown = !!view && [...view.querySelectorAll('[data-uia^="control-"]')].some((c) => { const r = c.getBoundingClientRect(); return c.isConnected && r.width > 0 && getComputedStyle(c).visibility !== 'hidden'; });
   const inset = ringsOf('__RING_INSET__');
   const item = inset.length === 1 ? inset[0] : null;
   const uia = item ? item.getAttribute('data-uia') || '' : '';
   const column = /^audio-item-/.test(uia) ? 'audio' : /^subtitle-item-/.test(uia) ? 'subtitle' : item ? 'other' : null;
   const items = column === 'audio' || column === 'subtitle' ? [...document.querySelectorAll(`[data-uia="selector-audio-subtitle"] li[data-uia^="${column}-item-"]`)] : [];
   const panelRing = column === null ? null : { column: column, selected: /^(audio|subtitle)-item-selected-/.test(uia), last: items.length > 0 && items[items.length - 1] === item };
-  return JSON.stringify({ paused: video ? video.paused : null, t: video ? video.currentTime : null, readyState: video ? video.readyState : null, rings: rings, insetRings: inset.length, panel: !!document.querySelector('[data-uia="watch-video"] [data-uia="selector-audio-subtitle"]'), panelRing: panelRing, keydown: console.info.msKeydown });
+  return JSON.stringify({ paused: video ? video.paused : null, t: video ? video.currentTime : null, readyState: video ? video.readyState : null, rings: rings, ringUia: ringUia, barShown: barShown, insetRings: inset.length, panel: !!document.querySelector('[data-uia="watch-video"] [data-uia="selector-audio-subtitle"]'), panelRing: panelRing, keydown: console.info.msKeydown });
 })()
 '@
 
@@ -342,14 +348,14 @@ $WatchDomTemplate = @'
 # click it between two reads of this script (S3, run 1: 0.4 s). The state lives on the wrapper of console.info and holds a time, a
 # position, a count and the data-uia of the button. Evaluating it again replaces the guard of before, with a fresh state.
 # The same capture stops every click on an item of the audio and subtitle panel and counts it in `panelStopped` (ticket 12.9): a
-# live run never changes the account's audio or subtitles, so step 14 only opens and closes the panel.
+# live run never changes the account's audio or subtitles, so step 14 only opens and closes the panel. A click on `control-next` is stopped and counted in `nextStopped` too (ticket 13.6).
 $WatchPromptGuardTemplate = @'
 (() => {
   const f = console.info;
   const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]';
   if (f.msWatchPromptTimer) clearInterval(f.msWatchPromptTimer);
   if (f.msWatchPromptClick) window.removeEventListener('click', f.msWatchPromptClick, true);
-  const s = { seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0 };
+  const s = { seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 };
   f.msWatchPrompt = s;
   const shown = (e) => { const r = e.getBoundingClientRect(); return e.isConnected && r.width > 0 && r.left >= 0 && r.right <= innerWidth && getComputedStyle(e).visibility !== 'hidden'; };
   const note = (button) => {
@@ -371,6 +377,14 @@ $WatchPromptGuardTemplate = @'
       e.preventDefault();
       e.stopImmediatePropagation();
       s.panelStopped++;
+      return;
+    }
+    // Ticket 13.6: OK on the next-episode control of the bar would start another episode on the real account, so a click on it is stopped and counted.
+    const next = e.target && e.target.closest ? e.target.closest('[data-uia="control-next"]') : null;
+    if (next) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      s.nextStopped++;
       return;
     }
     const hit = e.target && e.target.closest ? e.target.closest(PROMPTS) : null;

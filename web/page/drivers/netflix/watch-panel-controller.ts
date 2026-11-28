@@ -2,37 +2,34 @@
 // with the state they share. Page events only, an inset ring through `focus.set` (AD-6). It imports `watch-dom.ts` and never `driver.ts`.
 import type { PageAction } from '../../../contracts/generated/page-action';
 import type { FocusEngine } from '../../runtime/focus';
-import { overlayButtons, PANEL, WATCH_VIEW, withoutScroll, type ActionTarget } from './watch-dom';
+import { dispatchMouse, overlayButtons, PANEL, PLAYER, WATCH_VIEW, withoutScroll, type ActionTarget } from './watch-dom';
 
 // Audio and subtitle panel (EXPERIENCE W1–W10, measurement of ticket 12.9): its button opens it on an untrusted `click()`, leave events on it
-// close it, and Netflix takes the controls out of the DOM when idle, so an untrusted move on the player brings the button back first.
+// close it. OK on the button comes from the control bar (`watch-bar-controller.ts`), which wakes the bar and rings the button first.
 const PANEL_BUTTON = '[data-uia="control-audio-subtitle"]';
-const PLAYER = '[data-uia="player"]';
-const CONTROL = '[data-uia^="control-"]';
 const PANEL_ITEM = 'li[data-uia^="audio-item-"], li[data-uia^="subtitle-item-"]';
 // Columns in document order; the ring opens on subtitles, the ones changed most often (W1).
 const PANEL_COLUMNS = ['audio', 'subtitle'] as const;
 type PanelColumn = (typeof PANEL_COLUMNS)[number];
-// How long ↓ waits for the button after the wake, and then for the panel after the click (measured: 1.5 s each).
+// How long OK on the button waits for the panel Netflix draws after the click (measured: 1.5 s).
 export const PANEL_WAIT_MS = 2000;
 // How long a given-up opening (`panelDismiss`) still closes the panel Netflix draws for it: the draw after the click was measured at 1.5 s, and
 // the 12.9 test draws it 3 s after `pause`. The clock stops while the page is hidden and starts the full 5000 ms again each time the page is
 // shown, as a hidden window draws only after it is shown again (review of 12.9, adv 2); a panel the mouse opens after that is the user's own.
 export const PANEL_DISMISS_MS = 5000;
-const WAKE_EVENTS = ['pointermove', 'mousemove'];
 const LEAVE_EVENTS = ['pointerout', 'pointerleave', 'mouseout', 'mouseleave'];
 
-// Opening asked by ↓ and not finished: before `clicked` the controls are waking up, after it the panel is due. Past `until` it lapses.
+// Opening asked by OK on the button and not finished: the panel is due. Past `until` it lapses.
 let panelOpening: { clicked: boolean; until: number } | null = null;
 // The panel this driver asked to close: while it is in the DOM it does not count as open, with no deadline, so neither a key nor the tick rings
 // it again. Past `until` with the page visible the tick repeats the leave events once (`retried`); from then on a panel still in the DOM is a
-// failed close: keys and Back act as outside the panel, and only ↓ takes it back (W5, W8).
+// failed close: keys and Back act as outside the panel, and only OK on its button takes it back (W5, W8).
 let panelClosing: { panel: HTMLElement; until: number; retried: boolean } | null = null;
 // Panel item the driver put the ring on, and its column: after a redraw (OK) the ring comes back to that column's selection.
 let panelRing: { item: HTMLElement; column: PanelColumn } | null = null;
 // Set when a clicked opening is given up (`pause`, W8, or another key): the next panel Netflix draws is closed by the tick, without a ring.
 // It lapses `PANEL_DISMISS_MS` of visible page after it was set: `until` is `null` while the page is hidden, and the full time starts again
-// when it is shown. The next ↓ and leaving `watch` clear it too.
+// when it is shown. The next OK on the button and leaving `watch` clear it too.
 let panelDismiss: { until: number | null } | null = null;
 // The `visibilitychange` listener of this document is in place: a hidden window may not tick, so the dismiss clock stops on the event too.
 let watchingVisibility = false;
@@ -49,8 +46,8 @@ function pageHidden(document: Document): boolean {
 }
 
 /**
- * A panel still in the DOM once the one repeat of the leave events went: Netflix did not close it in `PANEL_WAIT_MS` (W5, W8), so only ↓ takes
- * it back, and the window where ↓ does nothing stays the 2 s of 12.9.
+ * A panel still in the DOM once the one repeat of the leave events went: Netflix did not close it in `PANEL_WAIT_MS` (W5, W8), so only OK on its
+ * button takes it back, and the window where OK does nothing stays the 2 s of 12.9.
  */
 function failedClose(): HTMLElement | null {
   if (panelClosing === null || !panelClosing.retried || !panelClosing.panel.isConnected) return null;
@@ -113,22 +110,6 @@ export function dropPanelRing(focus: FocusEngine): void {
   panelRing = null;
 }
 
-/** Untrusted mouse events at the middle of `element`, as the measurement sent them (`enter`/`leave` do not bubble). */
-function dispatchMouse(element: HTMLElement, types: readonly string[]): void {
-  const view = element.ownerDocument.defaultView;
-  if (view === null) return;
-  const { left, top, width, height } = element.getBoundingClientRect();
-  // Without `view`: React finds the window from the target, and jsdom rejects a window of another realm.
-  const at = { clientX: Math.round(left + width / 2), clientY: Math.round(top + height / 2), cancelable: true, composed: true };
-  // jsdom may lack `PointerEvent`: a mouse event of the same type is the fallback.
-  const Pointer = (view as { PointerEvent?: typeof PointerEvent }).PointerEvent;
-  for (const type of types) {
-    const bubbles = !type.endsWith('enter') && !type.endsWith('leave');
-    const event = type.startsWith('pointer') && Pointer !== undefined ? new Pointer(type, { ...at, bubbles, pointerType: 'mouse', isPrimary: true }) : new view.MouseEvent(type, { ...at, bubbles });
-    element.dispatchEvent(event);
-  }
-}
-
 /** After the panel closes Netflix leaves the DOM focus on `body` (measurement), so it goes back to the player without a scroll. */
 function restorePlayerFocus(document: Document): void {
   const active = document.activeElement;
@@ -186,12 +167,12 @@ function clickPanelButton(document: Document, focus: FocusEngine): boolean {
 }
 
 /**
- * ↓ outside the panel and the overlay (W1). With the button on the screen it is clicked right away. Without any `control-*` the controls are
- * hidden, so an untrusted move on the player brings them back and the tick clicks the button when it shows. Controls without the button: nothing.
+ * OK on the button of the audio and subtitle panel in the control bar (W1, ticket 13.6): the button is on the screen, because the ring stands on
+ * it, so it is clicked right away. The panel Netflix did not close and the user asks for again comes back with the ring and without a click, as a
+ * second click on an open panel does nothing (measurement of 12.9). A second OK while the first one is still opening, or while Netflix still
+ * draws the panel this driver closed, does nothing: a click then would open the panel again.
  */
-function requestPanel(document: Document, focus: FocusEngine): ActionTarget {
-  // The user sees the panel Netflix did not close and asks for it: the ring comes back without a click, as a second click on an open panel
-  // does nothing (measurement of 12.9).
+export function openPanelFromBar(document: Document, focus: FocusEngine): ActionTarget {
   const failed = failedClose();
   if (failed !== null) {
     panelClosing = null;
@@ -199,19 +180,13 @@ function requestPanel(document: Document, focus: FocusEngine): ActionTarget {
     ringPanel(focus, failed);
     return 'panel';
   }
-  // A second ↓ while the first one is still opening would click the button again. The tick runs only after `screen` `watch`, so the
-  // deadline is read here too.
+  // The tick runs only after `screen` `watch`, so the deadline is read here too.
   if (panelOpening !== null && Date.now() < panelOpening.until) return 'none';
+  if (panelClosing !== null && panelClosing.panel.isConnected) return 'none';
   panelOpening = null;
-  // The user asks again after leaving: the panel of this ↓ stays.
+  // The user asks again after leaving: the panel of this OK stays.
   panelDismiss = null;
-  if (clickPanelButton(document, focus)) return 'panel';
-  const view = document.querySelector(WATCH_VIEW)!;
-  const player = view.querySelector<HTMLElement>(PLAYER);
-  if (player === null || view.querySelector(CONTROL) !== null) return 'none';
-  panelOpening = { clicked: false, until: Date.now() + PANEL_WAIT_MS };
-  dispatchMouse(player, WAKE_EVENTS);
-  return 'panel';
+  return clickPanelButton(document, focus) ? 'panel' : 'none';
 }
 
 /** Keys with the panel open (W3, W4): the ring moves within a column without wrapping, across columns onto their selection, and OK clicks. */
@@ -249,8 +224,8 @@ function panelKey(key: PageAction['key'], panel: HTMLElement, focus: FocusEngine
 }
 
 /**
- * The panel before the rest of `watch`, in the order of W6: an overlay closes it and the key goes on as today; an open panel takes every key;
- * ↓ opens it. `null`: the key is not the panel's.
+ * The panel before the rest of `watch`, in the order of W6: an overlay closes it and the key goes on as today; an open panel takes every key.
+ * `null`: the key is not the panel's. Opening it is OK on its button in the control bar (`openPanelFromBar`), not a key of this function.
  */
 export function panelAction(key: PageAction['key'], document: Document, focus: FocusEngine): ActionTarget | null {
   const panel = openPanel(document);
@@ -260,13 +235,10 @@ export function panelAction(key: PageAction['key'], document: Document, focus: F
     return null;
   }
   if (panel !== null) return panelKey(key, panel, focus);
-  if (key !== 'down') {
-    // Another key changes the user's mind: a pending opening must not click the button later, and a panel already clicked closes when it shows.
-    giveUpOpening(document);
-    return null;
-  }
-  if (overlay) return null;
-  return requestPanel(document, focus);
+  // A key that moves on changes the user's mind: a panel already clicked closes when it shows. OK and ↓ belong to the bar (13.6): OK on the
+  // button is the opening itself, and a second one must not cancel it.
+  if (key !== 'down' && key !== 'ok') giveUpOpening(document);
+  return null;
 }
 
 /**
@@ -287,21 +259,13 @@ export function syncPanel(document: Document, focus: FocusEngine): void {
     }
   }
   runDismissClock(document);
-  let panel = openPanel(document);
+  const panel = openPanel(document);
   const overlay = overlayButtons(document, focus).length > 0;
   // W8: the opening cut short by leaving the app draws its panel late; it closes as on leaving, and the overlay closes it too (W6).
   if (panel !== null && (panelDismiss !== null || overlay)) {
     panelDismiss = null;
     closePanel(document, focus, panel);
     return;
-  }
-  if (panel === null && panelOpening !== null && !panelOpening.clicked) {
-    // W6: an overlay that shows while the controls wake up takes the keys, so the button is not clicked behind it.
-    if (overlay) panelOpening = null;
-    else {
-      clickPanelButton(document, focus);
-      panel = openPanel(document);
-    }
   }
   if (panel === null) {
     // W7: Netflix closed it (or it is closing), and the ring never stays on an item nobody sees. Netflix leaves the DOM focus on `body`.

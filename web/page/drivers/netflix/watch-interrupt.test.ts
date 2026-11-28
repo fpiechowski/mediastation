@@ -135,7 +135,7 @@ async function startOn(html: string, path: string): Promise<void> {
 /** Sends a key and returns the `actionResult` target the driver answered with. */
 const press = (key: string) => {
   const id = `a-${next++}`;
-  runtime.deliver(JSON.stringify({ v: 1, type: 'action', id, payload: { key } }));
+  runtime.deliver(JSON.stringify({ v: 1, type: 'action', id, payload: { key, repeat: false } }));
   const reply = sent.find((message) => message.type === 'actionResult' && message.id === id);
   return (reply?.payload as { target?: string } | undefined)?.target;
 };

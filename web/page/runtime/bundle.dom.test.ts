@@ -54,7 +54,7 @@ function backExpressionFor(id: string): string {
   return upExpression
     .replace('t-1', id)
     .replace('\\u0022action\\u0022', '\\u0022back\\u0022')
-    .replace('{\\u0022key\\u0022:\\u0022up\\u0022}', 'null');
+    .replace('{\\u0022key\\u0022:\\u0022up\\u0022,\\u0022repeat\\u0022:false}', 'null');
 }
 
 // The measured player model for `/watch/1`: the entry and the `watch…` session that plays it (ticket 12.4).
@@ -191,7 +191,7 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     const { win, sent, ringed, cards } = loadPage();
     const field = win.document.querySelector('[data-uia="navigation+actions+search+input"]');
     field.value = 'tajne wyszukiwanie';
-    const oskExpression = (id: string, active: boolean) => upExpression.replace('t-1', id).replace('\\u0022action\\u0022', '\\u0022osk\\u0022').replace('{\\u0022key\\u0022:\\u0022up\\u0022}', `{\\u0022active\\u0022:${active}}`);
+    const oskExpression = (id: string, active: boolean) => upExpression.replace('t-1', id).replace('\\u0022action\\u0022', '\\u0022osk\\u0022').replace('{\\u0022key\\u0022:\\u0022up\\u0022,\\u0022repeat\\u0022:false}', `{\\u0022active\\u0022:${active}}`);
 
     win.eval(initScript(bundle));
     const keys = Object.keys(win).sort();
@@ -371,7 +371,7 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     expect(sent.at(-1)).toEqual({ v: 1, type: 'backResult', id: 'h-b3', payload: { handled: false } });
   });
 
-  it('`action` z wyrażenia hosta na `watch`: `trustedKey` przez binding z `id: null`, góra nic, dół klika tylko przycisk panelu, bez nowych kluczy window', async () => {
+  it('`action` z wyrażenia hosta na `watch`: `trustedKey` przez binding z `id: null`, góra nic, dół pokazuje pasek z ringiem bez kliku, bez nowych kluczy window', async () => {
     const { win, sent } = loadPage(watchHtml, 'https://www.netflix.com/watch/1');
     const clicks: unknown[] = [];
     win.document.addEventListener('click', (event: Event) => clicks.push(event.target));
@@ -394,9 +394,9 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
       { v: 1, type: 'trustedKey', id: null, payload: { key: 'ArrowLeft' } },
       { v: 1, type: 'trustedKey', id: null, payload: { key: 'ArrowRight' } },
     ]);
-    // W1: the audio and subtitle panel opens from its own button, without a trusted key.
-    expect(clicks).toEqual([win.document.querySelector('[data-uia="control-audio-subtitle"]')]);
-    expect(sent.filter((message) => message.type === 'actionResult').map((message) => (message.payload as { target: string }).target)).toEqual(['player', 'player', 'player', 'none', 'panel']);
+    // W1 (ticket 13.6): ↓ shows the control bar with a ring on play/pause, without a click and without a trusted key.
+    expect(clicks).toEqual([]);
+    expect(sent.filter((message) => message.type === 'actionResult').map((message) => (message.payload as { target: string }).target)).toEqual(['player', 'player', 'player', 'none', 'ring']);
     expect(Object.keys(win).sort()).toEqual(keys);
   });
 

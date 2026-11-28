@@ -75,7 +75,7 @@ let driver: ServiceDriver;
 let next = 0;
 let clicks: EventTarget[] = [];
 
-const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `t-${next++}`, payload: { key } }));
+const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `t-${next++}`, payload: { key, repeat: false } }));
 /** Kinds of target from every `actionResult` the page sent, in order. */
 const targets = () => sent.filter((message) => message.type === 'actionResult').map((message) => (message.payload as { target: unknown }).target);
 const settle = async () => {
@@ -389,7 +389,7 @@ describe('kind of target per branch', () => {
     expect(targets().at(-1)).toBe('overlay');
   });
 
-  it('panel: ↓ that opens the audio and subtitle panel, and OK on one of its items; moving in it is ring', async () => {
+  it('panel: OK on the audio and subtitle button of the bar opens the panel, and OK on one of its items; moving in it is ring', async () => {
     await startOn(watch, '/watch/1', layoutButtons);
     const button = document.querySelector<HTMLElement>('[data-uia="control-audio-subtitle"]')!;
     // Netflix draws the panel on the click; here at once, so the key rings it without a tick.
@@ -398,13 +398,16 @@ describe('kind of target per branch', () => {
       document.querySelector('[data-uia="watch-video"]')!.append(document.importNode(panel, true));
     });
 
+    // ↓ shows the bar with the ring on play/pause, → walks the row (volume, then the button of this fixture), OK opens the panel (13.6).
     press('down');
+    for (let step = 0; step < 2; step++) press('right');
+    press('ok');
     press('down');
     press('ok');
 
     expect(ringed().map(nameOf)).toEqual(['subtitle-item-2']);
     expect(clicks).toEqual([button, ringed()[0]]);
-    expect(targets()).toEqual(['panel', 'ring', 'panel']);
+    expect(targets()).toEqual(['ring', 'ring', 'ring', 'panel', 'ring', 'panel']);
   });
 
   it('ring: an arrow on the player that rings a skip button the tick has not reached yet', async () => {

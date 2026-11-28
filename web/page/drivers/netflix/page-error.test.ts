@@ -124,7 +124,7 @@ async function nextDocument(html: string, path: string): Promise<void> {
   await startOn(html, path);
 }
 
-const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `a-${next++}`, payload: { key } }));
+const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `a-${next++}`, payload: { key, repeat: false } }));
 const trusted = () => sent.filter((message) => message.type === 'trustedKey');
 const screens = () => sent.filter((message) => message.type === 'screen').map((message) => message.payload);
 

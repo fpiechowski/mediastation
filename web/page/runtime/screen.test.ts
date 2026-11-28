@@ -722,7 +722,7 @@ describe('PageRuntime.start z obserwatorem', () => {
 
     expect(() => vi.advanceTimersByTime(SCREEN_CHECK_MS)).not.toThrow();
 
-    expect(runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up' } }))).toBe('handled');
+    expect(runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'a', payload: { key: 'up', repeat: false } }))).toBe('handled');
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 });

@@ -56,7 +56,7 @@ function rerender(row: HTMLElement): HTMLElement {
 let runtime: PageRuntime;
 let driver: ServiceDriver;
 let next = 0;
-const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `r-${next++}`, payload: { key } }));
+const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `r-${next++}`, payload: { key, repeat: false } }));
 const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const settle = () => tick(SCREEN_CHECK_MS + 1);
 

@@ -16,7 +16,7 @@ public partial class BrowserHostTests
     private static string FixtureExpression() =>
         File.ReadAllText(Path.Combine(RepoRoot(), "tools", "fixtures", "page-deliver-expression.txt")).Trim();
 
-    private static SendPageAction SendUp(long cmdId = 21, bool adoptionPending = false) => new(cmdId, AppId, PageActionKey.Up, adoptionPending);
+    private static SendPageAction SendUp(long cmdId = 21, bool adoptionPending = false) => new(cmdId, AppId, PageActionKey.Up, Repeat: false, adoptionPending);
 
     /// <summary>Start doprowadzony do gotowej sesji: okno i <see cref="CommandCompleted"/>.</summary>
     private static async Task Started(Harness h)
@@ -68,11 +68,27 @@ public partial class BrowserHostTests
     [Fact]
     public void Deliver_expression_matches_the_fixture_shared_with_the_page_tests()
     {
-        var json = PageProtocol.InboundEnvelope(PageProtocol.ActionType, "t-1", new PageAction(PageActionKey.Up));
+        var json = PageProtocol.InboundEnvelope(PageProtocol.ActionType, "t-1", new PageAction(PageActionKey.Up, Repeat: false));
 
         Assert.Equal(FixtureExpression(), BrowserHost.DeliverExpression(json));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_phase_of_the_key_reaches_the_page_and_the_log(bool repeat)
+    {
+        using var h = new Harness();
+        await Started(h);
+
+        h.Host.SendAction(new SendPageAction(21, AppId, PageActionKey.Right, repeat, AdoptionPending: false));
+        var delivered = await h.WaitLog("pageActionDelivered");
+
+        var envelope = EnvelopeOf(Assert.Single(Evaluates(h.Transport)));
+        Assert.Equal("right", envelope.GetProperty("payload").GetProperty("key").GetString());
+        Assert.Equal(repeat, envelope.GetProperty("payload").GetProperty("repeat").GetBoolean());
+        Assert.Equal(repeat, delivered.Data!["repeat"]);
+    }
     [Fact]
     public async Task Healthy_session_sends_one_evaluate_with_exact_params_and_logs_delivered()
     {
@@ -95,13 +111,14 @@ public partial class BrowserHostTests
         Assert.Equal("action", envelope.GetProperty("type").GetString());
         Assert.Equal("up", envelope.GetProperty("payload").GetProperty("key").GetString());
         Assert.Equal(
-            BrowserHost.DeliverExpression(PageProtocol.InboundEnvelope("action", IdOf(evaluate), new PageAction(PageActionKey.Up))),
+            BrowserHost.DeliverExpression(PageProtocol.InboundEnvelope("action", IdOf(evaluate), new PageAction(PageActionKey.Up, Repeat: false))),
             parameters.GetProperty("expression").GetString());
 
         Assert.Equal(LogLevel.Info, delivered.Level);
         Assert.Equal(AppId, delivered.Data!["appId"]);
         Assert.Equal(21L, delivered.Data["cmdId"]);
         Assert.Equal(PageActionKey.Up, delivered.Data["key"]);
+        Assert.Equal(false, delivered.Data["repeat"]);
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pageActionDropped");
         Assert.DoesNotContain("Runtime.enable", h.Transport.Methods());
         Assert.Equal(2, h.Posted.Count);
@@ -137,7 +154,7 @@ public partial class BrowserHostTests
 
         for (var i = 0; i < keys.Length; i++)
         {
-            h.Host.SendAction(new SendPageAction(100 + i, AppId, keys[i], AdoptionPending: false));
+            h.Host.SendAction(new SendPageAction(100 + i, AppId, keys[i], Repeat: false, AdoptionPending: false));
 
             // Wysyłka startuje na wątku wołającego: po powrocie wiadomość już jest w transporcie.
             Assert.Equal(i + 1, Evaluates(h.Transport).Length);
@@ -157,7 +174,7 @@ public partial class BrowserHostTests
         h.Transport.HoldMethod = EvaluateMethod;
 
         h.Host.SendAction(SendUp(21));
-        h.Host.SendAction(new SendPageAction(22, AppId, PageActionKey.Down, AdoptionPending: false));
+        h.Host.SendAction(new SendPageAction(22, AppId, PageActionKey.Down, Repeat: false, AdoptionPending: false));
 
         Assert.Equal(["up", "down"], Evaluates(h.Transport).Select(KeyOf));
         await Task.Delay(50, Ct);
@@ -970,7 +987,7 @@ public partial class BrowserHostTests
         Assert.Equal(reason, DropReason(dropped));
         Assert.Equal(AppId, dropped.Data!["appId"]);
         Assert.Equal(PageActionKey.Up, (PageActionKey)dropped.Data["key"]!);
-        Assert.Equal(5, dropped.Data.Count);
+        Assert.Equal(6, dropped.Data.Count);
         Assert.Equal(result, dropped.Data["result"]);
         Assert.DoesNotContain(dropped.Data.Values, value => value is string text && text.Contains("tajna", StringComparison.Ordinal));
         await Task.Delay(50, Ct);

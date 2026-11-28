@@ -65,7 +65,7 @@ function load(html: string, path = '/browse'): void {
 
 let runtime: PageRuntime;
 let next = 0;
-const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `m-${next++}`, payload: { key } }));
+const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `m-${next++}`, payload: { key, repeat: false } }));
 /** `screen` odzywa się najwyżej `SCREEN_CHECK_MS` po mutacji; timery są udawane. */
 const settle = async () => {
   await vi.advanceTimersByTimeAsync(SCREEN_CHECK_MS + 1);

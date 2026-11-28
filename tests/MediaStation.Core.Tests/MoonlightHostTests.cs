@@ -1199,7 +1199,7 @@ public class MoonlightHostTests
         var exception = Record.Exception(() =>
         {
             rig.Port.Renew(new RenewSession(1, AppId));
-            rig.Port.SendAction(new SendPageAction(5, AppId, PageActionKey.Up, AdoptionPending: false));
+            rig.Port.SendAction(new SendPageAction(5, AppId, PageActionKey.Up, Repeat: false, AdoptionPending: false));
             rig.Port.SendOsk(new SendPageOsk(6, AppId, Active: true, AdoptionPending: false));
             rig.Port.SendBack(new SendPageBack(2, AppId, AdoptionPending: false));
             rig.Port.SendPause(new SendPagePause(3, AppId, AdoptionPending: false));

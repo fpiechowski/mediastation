@@ -1,5 +1,6 @@
 using System;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MediaStation.Core.Contracts;
 
@@ -468,7 +469,7 @@ public enum PageActionKey
 /// Payload of <c>action</c> host → page (AD-7); a page with a ServiceDriver answers it with <see cref="PageActionResult"/>. The record is exported
 /// to the schema, so PageRuntime takes its type from <c>web/contracts/generated/page-action.ts</c> (AD-16).
 /// </summary>
-public sealed record PageAction(PageActionKey Key);
+public sealed record PageAction(PageActionKey Key, [property: JsonRequired] bool Repeat);
 
 /// <summary>
 /// What a <see cref="PageAction"/> hit on the page (AD-6, AD-7): a kind of element from a closed list, never its text, title, address or
@@ -503,7 +504,7 @@ public enum PageActionTarget
     /// <summary>A click on the main action of a limit, error or login screen.</summary>
     ScreenAction,
 
-    /// <summary><c>play()</c> or a trusted key for the player on the playback screen.</summary>
+    /// <summary><c>play()</c> or a trusted key for the player on the playback screen, or a click on a play/pause or next-episode button of the control bar.</summary>
     Player,
 
     /// <summary>A click on a skip or next-episode prompt of the player.</summary>
@@ -512,7 +513,7 @@ public enum PageActionTarget
     /// <summary>A click on a button of an overlay that interrupts the playback.</summary>
     Overlay,
 
-    /// <summary>Opening the player's audio and subtitle panel, or a click on one of its items.</summary>
+    /// <summary>Opening the player's audio and subtitle panel (a click on its button in the control bar), or a click on one of its items.</summary>
     Panel,
 
     /// <summary>Any other click.</summary>

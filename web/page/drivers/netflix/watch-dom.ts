@@ -45,3 +45,24 @@ export function withoutScroll(buttons: readonly HTMLElement[], action: () => voi
     for (const button of buttons) delete (button as Partial<HTMLElement>).scrollIntoView;
   }
 }
+
+export const PLAYER = '[data-uia="player"]';
+
+/**
+ * Untrusted mouse events at the middle of `element`, as the measurement sent them (`enter`/`leave` do not bubble). `shift` moves the point by a few
+ * pixels: the control bar did not wake for the same point twice (measurement 13.1).
+ */
+export function dispatchMouse(element: HTMLElement, types: readonly string[], shift: { readonly dx: number; readonly dy: number } = { dx: 0, dy: 0 }): void {
+  const view = element.ownerDocument.defaultView;
+  if (view === null) return;
+  const { left, top, width, height } = element.getBoundingClientRect();
+  // Without `view`: React finds the window from the target, and jsdom rejects a window of another realm.
+  const at = { clientX: Math.round(left + width / 2) + shift.dx, clientY: Math.round(top + height / 2) + shift.dy, cancelable: true, composed: true };
+  // jsdom may lack `PointerEvent`: a mouse event of the same type is the fallback.
+  const Pointer = (view as { PointerEvent?: typeof PointerEvent }).PointerEvent;
+  for (const type of types) {
+    const bubbles = !type.endsWith('enter') && !type.endsWith('leave');
+    const event = type.startsWith('pointer') && Pointer !== undefined ? new Pointer(type, { ...at, bubbles, pointerType: 'mouse', isPrimary: true }) : new view.MouseEvent(type, { ...at, bubbles });
+    element.dispatchEvent(event);
+  }
+}

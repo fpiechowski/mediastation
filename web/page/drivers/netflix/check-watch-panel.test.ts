@@ -8,6 +8,7 @@ import type { DriverApi } from '../../runtime/driver';
 import { createFocusEngine, FOCUS_RING, FOCUS_RING_INSET } from '../../runtime/focus';
 import { netflixDriver } from './driver';
 import panelFixture from './fixtures/watch-audio-subtitle.html?raw';
+import barFixture from './fixtures/watch-bar.html?raw';
 
 /** Content of the here-string `$Name = @' ... '@` of the PowerShell file. */
 function hereString(source: string, name: string): string {
@@ -41,7 +42,7 @@ afterEach(() => {
 describe('step 14 probes on the audio and subtitle panel', () => {
   it('the inset ring the driver put on the subtitle selection: counted, its column and `selected` named, its language not', () => {
     const api = driverApi();
-    expect(netflixDriver.onAction('down', api)).toBe('ring');
+    expect(netflixDriver.onAction('down', api, false)).toBe('ring');
     const ringed = api.focus.current()!;
     ringed.setAttribute('data-uia', 'subtitle-item-selected-Polish');
 
@@ -59,9 +60,9 @@ describe('step 14 probes on the audio and subtitle panel', () => {
 
   it.each(['subtitle', 'audio'] as const)('the walk ring on a %s item that is not selected: `selected` false, its language not named either', (column) => {
     const api = driverApi();
-    netflixDriver.onAction('down', api);
-    if (column === 'audio') netflixDriver.onAction('left', api);
-    expect(netflixDriver.onAction('down', api)).toBe('ring');
+    netflixDriver.onAction('down', api, false);
+    if (column === 'audio') netflixDriver.onAction('left', api, false);
+    expect(netflixDriver.onAction('down', api, false)).toBe('ring');
     const ringed = api.focus.current()!;
     expect(ringed.getAttribute('data-uia')).toMatch(new RegExp(`^${column}-item-(?!selected-)`));
     ringed.setAttribute('data-uia', `${column}-item-Polish`);
@@ -78,7 +79,7 @@ describe('step 14 probes on the audio and subtitle panel', () => {
 
   it('`last` is true only on the last item of the ringed column, which the walk of 14c turns at', () => {
     const api = driverApi();
-    netflixDriver.onAction('down', api);
+    netflixDriver.onAction('down', api, false);
     const items = [...document.querySelectorAll<HTMLElement>('[data-uia="selector-audio-subtitle"] li[data-uia^="subtitle-item-"]')];
     // The ring as the engine paints it, without its scroll (jsdom has no `scrollIntoView`).
     api.focus.set(null);
@@ -99,13 +100,39 @@ describe('step 14 probes on the audio and subtitle panel', () => {
 
   it('the panel gone and the ring dropped: `panel` false, no inset ring', () => {
     const api = driverApi();
-    netflixDriver.onAction('down', api);
+    netflixDriver.onAction('down', api, false);
     document.querySelector('[data-uia="selector-audio-subtitle"]')!.remove();
     api.focus.set(null);
 
     expect(JSON.parse(evaluate(probeExpression))).toMatchObject({ insetRings: 0, rings: 0, panel: false, panelRing: null });
     expect(JSON.parse(evaluate(domExpression))).toMatchObject({ panel: false, ring: null });
 
+    netflixDriver.onPause!(api);
+  });
+});
+
+describe('step 14 probes on the control bar (ticket 13.6)', () => {
+  it('`ringUia` names the control of the bar the driver put the ring on, and `barShown` says the bar is shown', () => {
+    document.documentElement.innerHTML = new DOMParser().parseFromString(barFixture, 'text/html').documentElement.innerHTML;
+    [...document.querySelectorAll<HTMLElement>('button')].forEach((button, index) => {
+      button.getBoundingClientRect = () => ({ left: 20 + index * 100, right: 120 + index * 100, top: 900, bottom: 940, width: 100, height: 40, x: 20 + index * 100, y: 900 }) as DOMRect;
+    });
+    const api = driverApi();
+
+    expect(JSON.parse(evaluate(probeExpression))).toMatchObject({ rings: 0, ringUia: null, barShown: true });
+    expect(netflixDriver.onAction('down', api, false)).toBe('ring');
+    expect(JSON.parse(evaluate(probeExpression))).toMatchObject({ rings: 1, ringUia: 'control-play-pause-play', insetRings: 0, barShown: true });
+    expect(netflixDriver.onAction('right', api, false)).toBe('ring');
+    expect(JSON.parse(evaluate(probeExpression))).toMatchObject({ rings: 1, ringUia: 'control-volume-high' });
+
+    // A ring on a button outside the bar is no `ringUia`, and a bar with no control in the DOM is not shown.
+    const knob = document.querySelector<HTMLElement>('[data-uia="timeline-knob"]')!;
+    knob.scrollIntoView = () => {};
+    api.focus.set(knob);
+    expect(JSON.parse(evaluate(probeExpression))).toMatchObject({ rings: 1, ringUia: null });
+    api.focus.set(null);
+    document.querySelectorAll('[data-uia^="control-"]').forEach((control) => control.remove());
+    expect(JSON.parse(evaluate(probeExpression))).toMatchObject({ rings: 0, ringUia: null, barShown: false });
     netflixDriver.onPause!(api);
   });
 });

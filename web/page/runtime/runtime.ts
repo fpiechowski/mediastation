@@ -145,8 +145,11 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   // After the driver the page replies `actionResult` with the kind of target; a driver exception and a service without a driver send no reply.
   bridge.receive('action', (payload, reply) => {
     const key = (payload as Partial<PageAction> | null)?.key;
+    const repeat = (payload as Partial<PageAction> | null)?.repeat;
     // `typeof`, bo `hasOwn` zamienia klucz na string, a `['up']` nie jest klawiszem; `hasOwn`, bo `constructor` też nie.
     if (typeof key !== 'string' || !Object.hasOwn(ACTION_KEYS, key)) throw new Error('action: zły payload');
+    // AD-7 `repeat`: required, a boolean. Core and the runtime come in one release, so a payload without it is a bug of the sender.
+    if (typeof repeat !== 'boolean') throw new Error('action: zły payload');
     dropOsk();
     if (driver === undefined) {
       win.console.info(`[MediaStation] action ${key}`);
@@ -154,7 +157,7 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     }
     // Przed driverem: OK ma wznowić, a trzymanie zatrzymałoby wideo zaraz po `play()`.
     if (key === 'ok') pause.release();
-    const target = driver.onAction(key as PageAction['key'], api);
+    const target = driver.onAction(key as PageAction['key'], api, repeat);
     // AD-13, DW-207: a hotfixed driver cannot add a target. The reply stays as it is, so the host logs one diagnosis, and the author of the hotfix sees the cause here.
     if (!Object.hasOwn(ACTION_TARGETS, target)) {
       win.console.warn?.("[MediaStation] actionResult: target outside the Core list; a driver hotfix returns 'other'");
