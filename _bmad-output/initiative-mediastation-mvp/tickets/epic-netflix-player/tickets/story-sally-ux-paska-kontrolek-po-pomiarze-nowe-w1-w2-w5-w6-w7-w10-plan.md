@@ -3,7 +3,7 @@ title: 'Sally: UX paska kontrolek po pomiarze — nowe W1, W2, W5, W6, W7, W10, 
 type: 'chore'
 ticket: '2'
 created: '2026-11-28'
-status: 'ready-for-dev'
+status: built
 baseline_revision: 'f220056878e437ae2a8b941d17b6cf8e3a755c1b'
 route: 'full'
 route_source: 'pinned'
@@ -54,10 +54,10 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md` -- nowe W1, W2, W5, W6, W7, W10; wiersz „Pasek kontrolek widoczny” w tabeli kontekstów i w tabeli Back; J5 kroki 2 i 5; czas chowania paska bez klawisza; `repeat` na osi czasu; lista kontrolek z ringiem i bez ringu (każda kontrolka z tabeli 13.1, z powodem przy „bez ringu”); wpis Deferred o prędkości przeniesiony do reguł paska; „Kierunek docelowy” z odnośnikiem; spójne miejsca z Code Map (Powierzchnie, Model fokusu, Accessibility Floor) -- warunek wstępny 3.
-- [ ] `_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md` -- wariant ringu paska, jeśli potrzebny; inaczej bez zmian i powód w Implementation Notes -- ring W9 na pasku.
-- [ ] `_bmad-output/initiative-mediastation-mvp/ux-mediastation/mockups/key-netflix-watch-bar.html` (nowy) -- pasek Netflixa z ringiem na kontrolce i otwarty panel z ringiem na pozycji; odnośnik z EXPERIENCE -- ilustracja dla wpisów 6–8.
-- [ ] ten plan, `## Implementation Notes` -- decyzje (auto) Sally, maszyna, wynik weryfikacji.
+- [x] `_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md` -- nowe W1, W2, W5, W6, W7, W10; wiersz „Pasek kontrolek widoczny” w tabeli kontekstów i w tabeli Back; J5 kroki 2 i 5; czas chowania paska bez klawisza; `repeat` na osi czasu; lista kontrolek z ringiem i bez ringu (każda kontrolka z tabeli 13.1, z powodem przy „bez ringu”); wpis Deferred o prędkości przeniesiony do reguł paska; „Kierunek docelowy” z odnośnikiem; spójne miejsca z Code Map (Powierzchnie, Model fokusu, Accessibility Floor) -- warunek wstępny 3.
+- [x] `_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md` -- wariant ringu paska, jeśli potrzebny; inaczej bez zmian i powód w Implementation Notes -- ring W9 na pasku.
+- [x] `_bmad-output/initiative-mediastation-mvp/ux-mediastation/mockups/key-netflix-watch-bar.html` (nowy) -- pasek Netflixa z ringiem na kontrolce i otwarty panel z ringiem na pozycji; odnośnik z EXPERIENCE -- ilustracja dla wpisów 6–8.
+- [x] ten plan, `## Implementation Notes` -- decyzje (auto) Sally, maszyna, wynik weryfikacji.
 
 **Acceptance Criteria:**
 - Given diff wpisu względem `baseline_revision`, when `git diff --stat`, then zmienione są tylko pliki w `ux-mediastation/` i ten plan, a liczba zmienionych linii EXPERIENCE.md i DESIGN.md jest mniejsza niż liczba linii pliku (CRLF zachowany).
@@ -94,6 +94,27 @@ Fakty z pomiaru 13.1, które reguły muszą uwzględnić (Sally decyduje brzmien
 
 ## Implementation Notes
 
+2026-11-28, Sally 13.2 (`bmad-agent-ux-designer`, `bmad-ux` w trybie aktualizacji, headless), ran on UM760 (`MEDIASTATION`, F7BSI, EliteMini Series; sprawdzone poleceniem z AGENTS.md na początku sesji). Wejście: `## Wynik pomiaru` planu 13.1. Bez Netflixa i bez żywej maszyny.
+
+Decyzje (auto), wszystkie w EXPERIENCE.md z datą 2026-11-28 i `(auto)`, a w memlogu `ux-mediastation/.memlog.md`:
+1. Kontrolki z ringiem: oś czasu (poziom górny) i rząd play/pauza, głośność, następny odcinek, odcinki, dźwięk i napisy, prędkość. Bez ringu: `control-nav-back` (to samo daje Back), `control-flag` (zgłoszenie problemu poza pilotem, zostaje w Deferred), `control-fullscreen-enter` (nie reaguje, kiosk zawsze na pełnym ekranie), `control-back10` i `control-forward10` (ta sama akcja to ←/→ przy oglądaniu i na osi czasu; rząd ma mniej kroków). Tabela 12 wierszy w W10 pokrywa 13 wierszy tabeli 13.1 (play i pauza w jednym wierszu, oba `data-uia`).
+2. Pomiar nie znalazł kontrolki tylko z klawiaturą, więc nie ma prośby o poprawkę AD-1 dla 13.3 (W2).
+3. Czas chowania paska z ringiem: 5 s bez klawisza (rekomendacja planu; Netflix 2,5 s, pilot wolniejszy niż mysz). Przy otwartym panelu brak licznika (W11).
+4. Oś czasu: ←/→ ±10 s zaufanymi klawiszami AD-1, `repeat` powtarza krok przy każdym zdarzeniu, bez przyspieszenia; w rzędzie `repeat` nic. OK na osi czasu pauzuje i wznawia (W11, W1).
+5. Głośność: OK otwiera panel bez zmiany wyciszenia; ↑/↓ krok 10 %, `repeat` tak, bez wyciszenia z pilota (W3). Sposób otwarcia bez `click()` i sposób wyboru pozycji odcinka (tylko `onPointerDown`) to pytania do 13.3, zapisane w Handoff do architektury.
+6. Pamięć ostatniej kontrolki: dopóki strona pokazuje ten tytuł; nowy tytuł i przeładowanie ją czyszczą (W1).
+7. W6: nakładka > panel > pasek > przycisk pominięcia > oglądanie. Nowe W11 (czas chowania i oś czasu) zamiast dopisywania do W10.
+8. DESIGN.md bez zmian: ring na przyciskach 44×44 i na osi czasu to `focus-ring-injected` (biały pas i ciemny pas, na każdym tle obrazu jeden z nich ma ≥ 3:1), a w przewijanej liście panelu `focus-ring-injected-inset`. Nowy wariant nie jest potrzebny.
+9. „Kierunek docelowy” zostaje jako historia z akapitem, który odsyła do W1–W11. Wiersz Deferred o pasku usunięty, wiersz o prędkości zmieniony: prędkość weszła do W3 i W10, zgłoszenie problemu zostaje.
+
+Weryfikacja (UM760, 2026-11-28):
+- Zakres: `git diff --stat f220056 -- . ':(exclude)…ux-mediastation' ':(exclude)<ten plan>'` pusty. W `ux-mediastation/`: EXPERIENCE.md 86 linii zmienionych (57+/29−) z 496, `.memlog.md` +5, nowy mock 148 linii. DESIGN.md bez zmian.
+- CRLF: EXPERIENCE.md 496 linii i 496 znaków CR; mock 148 i 148; ten plan CRLF.
+- Mock w Edge headless (`--headless=new --disable-gpu --user-data-dir=%TEMP%\ms-mock-check-132`, katalog usunięty po przebiegu, lokalny plik): `--dump-dom` dał 10 714 bajtów DOM, w stderr brak `CONSOLE` i brak `ERR_FILE_NOT_FOUND`. Przebiegi `--screenshot` i drugi `--dump-dom` po poprawce notatki pokazały tylko wpisy `CONSOLE` wbudowanego rozszerzenia Edge (`chrome-extension://ndcpkimcihhghdcddljkfmmjccdmcmof`, `[ProtocolLaunch]`) i `runtime.lastError: The browser is shutting down` przy zamykaniu, bez źródła w mocku. Zrzut 1920×2164 obejrzany: pasek z ringiem na dźwięku i napisach, panel z ringiem inset na pozycji „Polski”.
+- Ręcznie: 13 kontrolek z tabeli 13.1 ma w W10 ring albo „bez ringu” z powodem. W6 brzmi według AC.
+- `bmad-review` (prose, structure) na diffie: nie uruchomione tutaj; uruchamia je Ticket lead jako etap review (Verification → Manual checks).
+- E2E: nie dotyczy (wpis bez kodu produktu i bez żywego przebiegu, decyzja epiki, Notes 2026-11-27).
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -101,3 +122,5 @@ Fakty z pomiaru 13.1, które reguły muszą uwzględnić (Sally decyduje brzmien
 ## Auto Run Result
 
 2026-11-28, Plan 13.2, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). `bmad-build-auto` (trasa `full`, `pinned`) zatrzymał się po planowaniu ze statusem `ready-for-dev`. Plan przeszedł bramkę READY FOR DEVELOPMENT. Etap dev to sesja Sally (`bmad-agent-ux-designer`, `bmad-ux` w trybie aktualizacji), nie `bmad-build-auto`. Ostrzeżenie `oversized`: plan ma więcej niż 1600 tokenów, bo niesie fakty pomiaru 13.1 dla Sally.
+
+2026-11-28, Sally 13.2 (dev), ran on UM760. EXPERIENCE.md: nowe W1, W2, W5, W6, W7, W10, nowe W11 (czas chowania 5 s, `repeat` osi czasu), wiersz „Pasek kontrolek widoczny” w tabeli kontekstów i w tabeli Back, J5 kroki 2 i 5, tabela 13 kontrolek z ringiem albo bez ringu z powodem, Deferred o prędkości przeniesiony, „Kierunek docelowy” jako historia. Nowy mock `mockups/key-netflix-watch-bar.html` (Edge headless bez błędów konsoli strony). DESIGN.md bez zmian (powód w Implementation Notes, 8). Commit `8f99213`. Bez prośby o poprawkę AD-1. Status planu: `built`; następny etap: review (`bmad-review`, prose i structure).
