@@ -1862,11 +1862,13 @@ severity: low
 reason: W przebiegu 1 karta stała na ~11 s, a `t0` wyszło 0,13 s (DW-168), więc seek „wrócił” na początek odcinka. Przegląd dodał pauzę także przed `t0` i odmowę na bramce profilu (`NotApplicable('profile gate')`), a nagłówek sondy mówi teraz, że poza odczytem gra, pauzuje i przewija wideo. Odczyt punktu wznowienia przed nawigacją (z karty albo modelu odtwarzacza) i odmowa przy rozjeździe to zmiana pomiaru, którego budowa już nie potrzebuje; sondy nie uruchamiano ponownie (brief przeglądu).
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: sonda nie biegła w odbiorze; poprawka idzie z porządkami klientów CDP w `tools/*.mjs`.
 owner: epic-netflix-player
-status: open
+status: done 2026-11-28
+resolution: 2026-11-28 (auto), budowa 13.1 (dev #2), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): obie sondy czytają punkt wznowienia PRZED `Page.navigate` na `/watch` wspólną regułą z `tools/netflix-probe-common.mjs` (`resumeFromModel`, `resumeRule`, `seekBackAndVerify`). Źródło to model strony `/browse`: `netflix.appContext.state.model.models.graphql.data`, wpis `Movie:` albo `Episode:` z `bookmark.position` (w sekundach), a dla serialu `Show:` przez `currentEpisode.__ref`. Sonda bierze pierwszą kartę `progress-card`, która ma zakładkę w modelu; bez żadnej kończy kodem 2. Gdy odtwarzacz startuje dalej niż 15 s od zakładki, sonda kończy kodem 2 (`resume point mismatch`) i i tak wraca na pozycję sprzed nawigacji. Wyjście ma `resume {source, beforeNavS, atLoadS, targetS, endT, endOk}`; `endOk` to powrót w ±2 s od punktu, w którym odtwarzacz sam wystartował. Dowód (przebiegi po przeglądzie): sonda paska, kod 0, `beforeNavS` 271, `atLoadS` 267,18, `targetS` 271, `endT` 267,18; sonda panelu (`--pass-gate`), kod 0, 267 / 265,22 / 267 / 265,22. Reguła ma też testy bez przeglądarki: `node --test tools/netflix-probe-common.test.mjs`. Pomiar: odtwarzacz startuje 2,1–5,7 s przed zakładką, a `seek(zakładka)` ląduje w tym samym punkcie; każdy przebieg przesuwa więc zakładkę konta o ok. 3 s wstecz.
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: na zamkniętej liście w `description` i `references` wpisu 8.11 (Refactor sweep) w `epic-osk/tickets/tickets.toml` i jego pliku.
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): odrzucone w sweepie: zmiana pomiaru `t0` wymaga żywego przebiegu sondy na koncie, a sweep go zakazuje. Zostaje `open`, nowy właściciel: następna epika Netflix.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: następna epika Netflix (żywy przebieg sondy na koncie)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.1 (spike: sonda czyta pozycję do powrotu przed nawigacją).
+Update 2026-11-28 (auto), budowa 13.1 (dev #2), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięty regułą wspólną dla obu sond; sonda panelu 12.9 zostaje przy odmowie na bramce profilu bez `--pass-gate`.
 
 ### DW-181: Wybór pozycji panelu (W4) niezaufanym `click()` na `li` nie ma żywego dowodu, a driver nie widzi, gdy Netflix taki klik pominie.
 origin: przegląd 12.9 (2026-11-10 (auto), ran on UM760), soczewka adversarial; ryzyko z `deferred` planu 12.9
@@ -3821,4 +3823,48 @@ source_spec: epic-deploy-resilience, ticket 11.23 (plan, Implementation Notes, P
 severity: low
 reason: W pierwszym biegu `check-supervise.ps1 -Netflix` na kodzie 11.23 (`supervise-evidence-20261127172553`) kroki 4, 9, 11 i 16 przeszły, a krok 14 padł jednym problemem: nowy supervisor N miał `warn pauseResolved {appId: supervise-check-netflix, cmdId: 15, outcome: timeout}` (bez `reason`), 0,5 s po `appAdopted` i 22 ms po `pageSessionReady`; `pagePauseResult {paused: true}` przyszedł 10 ms później jako `staleAnswer`. Ten sam `warn` jest w kroku 12 (bez oceny listy). Powtórka (`supervise-evidence-20261127173103`) dała `VERDICT PASS` i 0 takich wpisów, więc to wyścig czasu adopcji strony i terminu pauzy, nie skutek zmiany 11.23 (dotyka tylko shella; strona Netflixa jej nie widzi). Wcześniejsze biegi H2 z 2026-11-26 przeszły. Naprawa to decyzja produktu (czy `timeout` pauzy przy adopcji jest `warn`, jak `adoptionPending` jest `info`) albo wpis na liście `$allowedH`; wymaga zmiany w kodzie poza zakresem 11.23.
 owner: epic-deploy-resilience
+status: open
+### DW-364: Sondy Netflixa nie sprawdzają, czy gra to samo wideo, którego zakładkę przeczytały przed nawigacją; jedyną kontrolą jest pozycja (±15 s).
+origin: Review 13.1 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/netflix-probe-common.mjs` (`resumeFromModel`, `resumeRule`, `seekBackAndVerify`), `tools/netflix-watch-bar-probe.mjs`, `tools/netflix-watch-panel-probe.mjs` (`measure`)
+source_spec: epic-netflix-player, ticket 13.1 (plan, `## Independent review`, adversarial 2, edge-case 1)
+severity: medium (niesprawdzone; w 14 przebiegach pozycja zgadzała się z zakładką)
+reason: `/watch/<id serialu>` może uruchomić inny odcinek niż `currentEpisode` z modelu, a dwa odcinki z zakładkami bliżej niż 15 s przejdą regułę. Wtedy seek na końcu przesuwa zakładkę innego odcinka na koncie. Do zrobienia: odczytać id grającego wideo (pole API odtwarzacza albo adres po przekierowaniu, do znalezienia na żywo) i porównać z wpisem `Episode:{"videoId":…}`; inny id = rozjazd i tylko pauza. Wymaga przebiegu na żywo, więc poza przeglądem.
+owner: epic-netflix-player
+status: open
+
+### DW-365: Każdy przebieg sondy Netflixa cofa zakładkę tytułu na koncie o 2–6 s, bez limitu sumy.
+origin: Review 13.1 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/netflix-probe-common.mjs` (`seekBackAndVerify`, cel `targetS`)
+source_spec: epic-netflix-player, ticket 13.1 (plan, Implementation Notes 3–4, `## Independent review`, adversarial 4)
+severity: low (znane; od 294 s do 257 s po 14 przebiegach)
+reason: Odtwarzacz startuje i ląduje po `seek(targetS)` kilka sekund przed zakładką, a Netflix zapisuje punkt, w którym tytuł stanął. Kontrola końca liczy od `atLoadS`, więc dryf zawsze przechodzi. Do sprawdzenia na żywo: seek na `targetS + (targetS − atLoadS)`, żeby lądowanie trafiło w dawną zakładkę, albo zapis pierwszej zakładki poza repo i odmowa po N s dryfu. Zmiana celu seeku wymaga przebiegu na żywo.
+owner: epic-netflix-player
+status: open
+
+### DW-366: Test suwaków w sondzie paska nie przeciąga: `down`, ruch z przytrzymanym przyciskiem i `up` idą w tym samym punkcie.
+origin: Review 13.1 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/netflix-watch-bar-probe.mjs` (`sliderTest`)
+source_spec: epic-netflix-player, ticket 13.1 (plan, `## Wynik pomiaru`, „Suwaki”, „Nie zmierzone” 9)
+severity: low (wynik spike'a opisuje teraz dokładnie, co zmierzono)
+reason: Wartość suwaka głośności i osi czasu ustawia naciśnięcie w punkcie; wariant „ruch i `up` na `body`” nie przesuwa wskaźnika. Jeśli wpisy 6–8 będą przeciągać (a nie klikać w punkt), sonda musi wysłać `down` w punkcie startu, kilka ruchów z `held` w stronę celu i `up` w celu. Wymaga przebiegu na żywo.
+owner: epic-netflix-player
+status: open
+
+### DW-367: Fixture `watch-episodes.html` zachowuje liczbę sezonów (11), liczbę odcinków i numer grającego odcinka, czyli ślad oglądanego serialu.
+origin: Review 13.1 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `web/scripts/sanitize-fixture.mjs` (`MAX_PANEL_ITEMS`, numeracja pozycji), `web/page/drivers/netflix/fixtures/watch-episodes.html`, `web/page/drivers/netflix/watch-bar-fixtures.test.ts`
+source_spec: epic-netflix-player, ticket 13.1 (plan, Boundaries, fixture'y; `## Independent review`, adversarial 15)
+severity: low (fixture przechodzi `findForbidden`; brak tytułów, id, nazw)
+reason: Reguła fixture'ów zakazuje tytułów, id, nazwy profilu i adresu, a nie struktury. Liczby sezonów i odcinków z pozycją grającego odcinka mogą wskazać serial i miejsce w historii. Do decyzji (nowa reguła sanitizera): stała liczba sezonów i odcinków w fixture'ach oraz grający odcinek na stałej pozycji; potem regeneracja fixture'a i dokładnych liczb w teście.
+owner: epic-netflix-player
+status: open
+
+### DW-368: Testy `tools/*.test.mjs` (`node --test`) nie są w żadnej bramce scalania ani w CI.
+origin: Review 13.1 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/netflix-probe-common.test.mjs`, `_bmad/custom/fp-orchestrator.toml` (`workflow.merge_checks`), `.github/workflows/release.yml`
+source_spec: epic-netflix-player, ticket 13.1 (plan, Verification; `## Independent review`, verification-gap 6)
+severity: low
+reason: 13.1 dodał pierwszy plik `tools/*.test.mjs` (16 przypadków reguły DW-180, `dispatch` i `openBrowse`). Biegnie tylko ręcznie z `verify` ticketu, więc późniejsza zmiana modułu sond może go zepsuć bez czerwonej bramki. Do zrobienia: `node --test tools/` w `merge_checks` dla zmian w `tools/` (decyzja orkiestracji) albo w `run-all-check-selftests.ps1`.
+owner: epic-netflix-player
 status: open

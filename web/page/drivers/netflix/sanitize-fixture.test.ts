@@ -232,6 +232,54 @@ describe('sanitizeFixture', () => {
     });
   });
 
+  describe('control bar and panels (ticket 13.1)', () => {
+    const SEASON = 'Tajny Sezon';
+    const season = (index: number) => `<div data-uia="season-pane-item-${81000000 + index}" aria-label="${SEASON}">${SEASON}</div>`;
+    const episode = `<div data-uia="episode-pane-item" aria-label="${SEASON}"><div data-uia="episode-pane-item-number">${SEASON}</div></div>`;
+    const dump = (seasons: number, episodes: number) =>
+      `<div data-uia="watch-video"><div data-uia="selector-episode"><div data-uia="season-pane"><div data-uia="season-pane-title">${SEASON}</div>${Array.from({ length: seasons }, (_, i) => season(i)).join('')}</div><div data-uia="episode-pane">${episode.repeat(episodes)}</div></div><div data-uia="watch-video-volume-content"><div data-uia="scrubber" role="slider" aria-valuenow="0.5" class="${SEASON}"></div></div></div>`;
+
+    it('season items lose the id of the season: a number per list, and the guard passes it', () => {
+      const output = sanitize(dump(3, 2));
+      const names = [...parse(output).querySelectorAll('[data-uia^="season-pane-item-"]')].map((element) => element.getAttribute('data-uia'));
+
+      expect(output).not.toContain('Tajny');
+      expect(output).not.toContain('81000000');
+      expect(names).toEqual(['season-pane-item-1', 'season-pane-item-2', 'season-pane-item-3']);
+      expect(findForbidden(output)).toEqual([]);
+    });
+
+    it(`at most ${MAX_PANEL_ITEMS} season items and ${MAX_PANEL_ITEMS} episode items stay`, () => {
+      const document = parse(sanitize(dump(30, 30)));
+
+      expect(document.querySelectorAll('[data-uia^="season-pane-item-"]')).toHaveLength(MAX_PANEL_ITEMS);
+      expect(document.querySelectorAll('[data-uia="episode-pane-item"]')).toHaveLength(MAX_PANEL_ITEMS);
+    });
+
+    it('an episode that plays now stays past the limit, and so does the one with its preview open', () => {
+      const playing = `<div data-uia="episode-pane-item"><div data-uia="episode-pane-item-now-playing"></div></div>`;
+      const previewOpen = `<div data-uia="episode-pane-item"><div data-uia="episode-pane-item-preview-open"></div></div>`;
+      const document = parse(sanitize(`<div data-uia="watch-video"><div data-uia="episode-pane">${episode.repeat(MAX_PANEL_ITEMS + 3)}${playing}${previewOpen}</div></div>`));
+
+      expect(document.querySelectorAll('[data-uia="episode-pane-item"]')).toHaveLength(MAX_PANEL_ITEMS + 2);
+      expect(document.querySelectorAll('[data-uia="episode-pane-item-now-playing"]')).toHaveLength(1);
+      expect(document.querySelectorAll('[data-uia="episode-pane-item-preview-open"]')).toHaveLength(1);
+    });
+
+    it('season items are numbered per list also when each one has a wrapper of its own', () => {
+      const wrapped = [0, 1, 2].map((i) => `<div>${season(i)}</div>`).join('');
+      const names = [...parse(sanitize(`<div data-uia="watch-video"><div data-uia="season-pane">${wrapped}</div></div>`)).querySelectorAll('[data-uia^="season-pane-item-"]')].map((element) => element.getAttribute('data-uia'));
+
+      expect(names).toEqual(['season-pane-item-1', 'season-pane-item-2', 'season-pane-item-3']);
+    });
+
+    it('the slider keeps its role and loses its value and class', () => {
+      const slider = parse(sanitize(dump(1, 1))).querySelector('[data-uia="scrubber"]')!;
+
+      expect(slider.getAttributeNames().sort()).toEqual(['data-uia', 'role']);
+    });
+  });
+
   it('atrybuty budowy tylko z zamkniętych zbiorów', () => {
     const document = parse(sanitize());
     const modal = document.querySelector('[data-uia="modal-motion-container-DETAIL_MODAL"]')!;
@@ -269,7 +317,7 @@ describe('sanitizeFixture', () => {
   });
 
   // Listy są dwie, tu i w strażniku: wartość, którą zostawia oczyszczanie, a strażnik zna tylko ze świeżego zrzutu, też ma przejść.
-  it.each([...KEPT_UIA, ...CONTROLS, ...CARD_KINDS, 'carousel-row-section-1', 'profile-selector+tile-A'])('strażnik przyjmuje wartość, którą zostawia oczyszczanie: %s', (uia) => {
+  it.each([...KEPT_UIA, ...CONTROLS, ...CARD_KINDS, 'carousel-row-section-1', 'profile-selector+tile-A', 'season-pane-item-81234567'])('strażnik przyjmuje wartość, którą zostawia oczyszczanie: %s', (uia) => {
     const fixture = sanitize(`<div data-uia="${uia}"></div>`);
 
     expect(parse(fixture).querySelector('[data-uia]')).not.toBeNull();

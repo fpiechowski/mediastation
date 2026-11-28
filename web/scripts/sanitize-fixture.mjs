@@ -63,6 +63,30 @@ export const KEPT_UIA = new Set([
   'watch-video-player-view-minimized',
   // Audio and subtitle panel of the player (measurement of ticket 12.9, 2026-11-10).
   'selector-audio-subtitle',
+  // Control bar and the panels of episodes, speed and volume (measurement of ticket 13.1, 2026-11-27). The text of these elements never passes.
+  'controls-time-remaining',
+  'selector-episode',
+  'season-pane',
+  'season-pane-title',
+  'episode-pane',
+  'episode-pane-back',
+  'selector-episode-header',
+  'episode-pane-item',
+  'episode-pane-item-number',
+  'episode-pane-item-preview-closed',
+  'episode-pane-item-preview-open',
+  'episode-pane-item-now-playing',
+  'watch-video-speed-controls',
+  'playback-speed',
+  'playback-speed-item',
+  'playback-speed-item-active',
+  'playback-speed-indicator',
+  'playback-speed-label',
+  'watch-video-volume-content',
+  'scrubber',
+  'scrubber-rail',
+  'scrubber-rail-filled',
+  'scrubber-knob',
   // Niezmierzone: z ręcznego fixture'a `watch-still-watching.html` (7.28); prawdziwy zrzut musi ją potwierdzić albo usunąć.
   'interrupt-autoplay-continue',
   'field-userLoginId',
@@ -72,7 +96,7 @@ export const KEPT_UIA = new Set([
 
 const ROW = /^carousel-row-section-\d{1,4}$/;
 // Przyciski odtwarzacza z pomiaru; inny sufiks mógłby nieść nazwę, więc wypada.
-export const CONTROLS = new Set(['control-nav-back', 'control-flag', 'control-play-pause-pause', 'control-play-pause-play', 'control-back10', 'control-forward10', 'control-volume-medium', 'control-audio-subtitle', 'control-speed', 'control-fullscreen-enter', 'control-next', 'control-episodes']);
+export const CONTROLS = new Set(['control-nav-back', 'control-flag', 'control-play-pause-pause', 'control-play-pause-play', 'control-back10', 'control-forward10', 'control-volume-medium', 'control-volume-high', 'control-volume-low', 'control-volume-off', 'control-audio-subtitle', 'control-speed', 'control-fullscreen-enter', 'control-next', 'control-episodes']);
 const TILE_PREFIX = 'profile-selector+tile-';
 
 // Rodzaje kart z pomiaru. Nieznany sufiks `-card` mógłby nieść nazwę, więc karta zostaje, a jej rodzaj nie.
@@ -88,12 +112,15 @@ const MAX_TILES = 4;
 const PANEL = '[data-uia="selector-audio-subtitle"]';
 const PANEL_ITEM = /^(audio|subtitle)-item(-selected)?-(.+)$/;
 const PANEL_TAGS = new Set(['ul', 'h3']);
+// A season item of the episode panel ends in the id of the season, which names the show, so it becomes a number per list.
+const SEASON_ITEM = /^season-pane-item-\d+$/;
+const EPISODE_ITEM = 'episode-pane-item';
 // Items per column besides the selected one, which is always kept: enough to scroll a column, not the account's whole list.
 export const MAX_PANEL_ITEMS = 12;
 
 // Te same zamknięte zbiory co w strażniku; `sanitize-fixture.test.ts` pilnuje, że wynik i każda wartość z list tego pliku go przechodzą.
 const CLOSED_ATTRIBUTES = {
-  role: new Set(['button', 'dialog', 'link', 'menu', 'menuitem']),
+  role: new Set(['button', 'dialog', 'link', 'menu', 'menuitem', 'slider']),
   type: new Set(['button', 'text', 'password', 'submit']),
   tabindex: new Set(['-1', '0']),
   'aria-hidden': new Set(['true', 'false']),
@@ -107,6 +134,7 @@ function keptKind(uia) {
   if (ROW.test(uia)) return 'row';
   // Before `-card`: the language at the end of the name is the account's text and decides nothing.
   if (PANEL_ITEM.test(uia)) return 'panelItem';
+  if (SEASON_ITEM.test(uia)) return 'seasonItem';
   if (uia.endsWith('-card')) return 'card';
   if (uia.startsWith(TILE_PREFIX)) return 'tile';
   if (CONTROLS.has(uia)) return 'plain';
@@ -140,6 +168,18 @@ export function sanitizeFixture(window, html, { screen, date }) {
     if (selected === '' && ++seen.kept > MAX_PANEL_ITEMS) return null;
     const name = language === 'Off' ? 'Off' : String(++seen.number);
     return `${column}-item${selected}-${name}`;
+  };
+
+  // Season and episode items of the episode panel, counted per kind in their own container (a list can wrap each item): the first
+  // MAX_PANEL_ITEMS stay, and an episode that plays now or has its preview open stays past the limit, like the selected item of the
+  // audio and subtitle panel.
+  const lists = { season: new Map(), episode: new Map() };
+  const listItem = (element, list) => {
+    const container = element.closest(list === 'season' ? '[data-uia="season-pane"]' : '[data-uia="episode-pane"]') ?? element.parentElement;
+    const number = (lists[list].get(container) ?? 0) + 1;
+    lists[list].set(container, number);
+    const current = list === 'episode' && element.querySelector('[data-uia="episode-pane-item-now-playing"], [data-uia="episode-pane-item-preview-open"]') !== null;
+    return number <= MAX_PANEL_ITEMS || current ? number : null;
   };
 
   const copyOf = (element, uia, kind) => {
@@ -189,6 +229,11 @@ export function sanitizeFixture(window, html, { screen, date }) {
       if (kind === 'panelItem') {
         uia = panelItemUia(element, uia);
         if (uia === null) return;
+      }
+      if (kind === 'seasonItem' || uia === EPISODE_ITEM) {
+        const number = listItem(element, kind === 'seasonItem' ? 'season' : 'episode');
+        if (number === null) return;
+        if (kind === 'seasonItem') uia = `season-pane-item-${number}`;
       }
       if (kind !== null) {
         target = copyOf(element, uia, kind);

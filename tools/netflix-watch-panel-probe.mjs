@@ -3,77 +3,34 @@
 // what its DOM looks like, the background under its items for the ring variant (DESIGN `focus-ring-injected-inset`), and whether a
 // ring or a scroll inside it moves the page. Not product code, and it never touches `profiles\netflix`: like
 // `tools/netflix-dump-screens.mjs` it works on a copy without caches in a temp folder, on a port outside AD-11, over raw CDP without
-// `Runtime.enable`, with `CalculateNativeWinOcclusion` off instead of the foreground. Raw evidence (HTML, screenshots, item text) has
-// account data, so it goes to `%LOCALAPPDATA%\MediaStation\logs\watch-panel-probe-<ts>`, outside the repo.
+// `Runtime.enable`, with `CalculateNativeWinOcclusion` off instead of the foreground. The shared parts are in
+// `tools/netflix-probe-common.mjs`. Raw evidence (HTML, screenshots, item text) has account data, so it goes to
+// `%LOCALAPPDATA%\MediaStation\logs\watch-panel-probe-<ts>`, outside the repo.
 //
-// The account: only the title of a `progress-card` starts (already in its history), by address, and only without the profile gate (it
-// never chooses a profile). The probe pauses it as soon as it plays, plays it again for the openers tried on a playing video (a few
-// seconds each) and pauses it once the panel is open; at the end, also after a failure, the player is paused and seeks back to the
-// position it started at, which the probe reads only once the title plays (it may be before the resume point, DW-168). Besides reads it
-// plays, pauses and seeks the video and sends untrusted events through `Runtime.evaluate`. It never clicks an item of the panel, so the
-// audio and subtitle choice of the account stays as it is (the choice belongs to the epic's acceptance, J5).
+// The account: only the title of a `progress-card` starts (already in its history), by address, and by default only without the profile
+// gate (it never chooses a profile). `--pass-gate` is the exception: on the profile copy it clicks the gate tile at index 1 (the second
+// one) like the bar probe (at most 8 clicks), and that tile can be another member's or a kids profile, whose history the title then comes from. The probe pauses it as soon as it plays, plays it again for the openers tried on a playing video (a few
+// seconds each) and pauses it once the panel is open. The position to come back to is read before the navigation, from the page model
+// of /browse (DW-180, `resumeRule` in the common module), so a title that did not start at the account's position still goes back to it;
+// at the end, also after a failure, the player is paused and seeks back to that position (a title that never played is only paused). Besides reads it plays, pauses and seeks the
+// video and sends untrusted events through `Runtime.evaluate`. It never clicks an item of the panel, so the audio and subtitle choice of
+// the account stays as it is (the choice belongs to the epic's acceptance, J5).
 //
-// Refuses (code 2) like the dump probe: MediaStation running, profile in use, port answering, `foreground.lock` held. No session or
-// `limit` is code 2 with a reason, another error code 1. Output: JSON on stdout without titles or addresses.
-//   node tools/netflix-watch-panel-probe.mjs
-import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+// Refuses (code 2) like the dump probe: MediaStation running, profile in use, port answering, `foreground.lock` held. No session, the
+// profile gate, `limit` or a position mismatch is code 2 with a reason, another error code 1. Output: JSON on stdout without titles or
+// addresses, with `resume {source, beforeNavS, atLoadS, targetS, endT, endOk}`.
+//   node tools/netflix-watch-panel-probe.mjs [--pass-gate]
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { BASE, LIMIT_PATTERN, NotApplicable, SNAPSHOT, VIDEO_WAIT_MS, call, dataRoot, describeNew, dispatch, exists, handlers, installSpy, openBrowse, pauseVideo, read, readResumeBefore, refuseOnBlocks, resumeRule, seekBackAndVerify, sleep, startSession, stampNow, stopSession, takeEvents, uiaCounts, waitFor } from './netflix-probe-common.mjs';
 
-const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const CDP_PORT = 9434;
-const BASE = 'https://www.netflix.com';
-const PAGE_WAIT_MS = 30_000;
-const VIDEO_WAIT_MS = 60_000;
+// Off by default (the 12.9 rule: no profile is chosen). `--pass-gate` passes the gate on the profile copy as the bar probe does (tile 1, at most 8 clicks).
+const PASS_GATE = process.argv.includes('--pass-gate');
 // The audio and subtitle panel of the player, as `PANEL` in web/page/drivers/netflix/watch-dom.ts (DW-213).
 const PANEL = '[data-uia="selector-audio-subtitle"]';
-const dataRoot = join(process.env.LOCALAPPDATA, 'MediaStation');
-const sourceProfile = join(dataRoot, 'profiles', 'netflix');
-const lockPath = join(dataRoot, 'pause-measure', 'foreground.lock');
-const EXCLUDED_DIRS = ['Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache'];
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-const LIMIT_PATTERN = /too many (people|devices|screens)|more (devices|screens)|in use on (too many|another)|zbyt wiel\p{L}* (os|urządz|ekran)|zbyt dużo (os|urządz|ekran)|limit (ekran|urządze)/iu;
 
 // ── Page functions, evaluated as `(${fn})(arg)` ─────────────────────────────
-
-function installSpy() {
-  if (window.__msPanelProbe) return true;
-  const log = [];
-  const types = ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave', 'pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'mousemove', 'pointermove', 'keydown', 'keyup', 'focusin', 'focusout'];
-  for (const type of types) {
-    window.addEventListener(
-      type,
-      (event) => {
-        const target = event.target;
-        const uia = target && target.closest ? (target.closest('[data-uia]')?.getAttribute('data-uia') ?? null) : null;
-        // A running number per entry: the log drops its oldest entries, so an index into it would drift.
-        log.push({ seq: ++window.__msPanelProbe.seq, type, trusted: event.isTrusted, uia, key: event.key ?? null, ms: Math.round(performance.now()) });
-        if (log.length > 600) log.shift();
-      },
-      true,
-    );
-  }
-  window.__msPanelProbe = { log, seq: 0, mark: 0 };
-  return true;
-}
-
-function takeEvents() {
-  const probe = window.__msPanelProbe;
-  if (!probe) return null;
-  const slice = probe.log.filter((entry) => entry.seq > probe.mark);
-  probe.mark = probe.seq;
-  return slice;
-}
-
-function uiaCounts() {
-  const counts = {};
-  for (const element of document.querySelectorAll('[data-uia]')) {
-    const uia = element.getAttribute('data-uia');
-    counts[uia] = (counts[uia] ?? 0) + 1;
-  }
-  return counts;
-}
 
 function playerState() {
   const video = document.querySelector('video');
@@ -95,67 +52,6 @@ function playerState() {
     visibility: document.visibilityState,
     hasFocus: document.hasFocus(),
   };
-}
-
-// The new `data-uia` after an action, and an outline of the smallest element holding all of them that is not the player itself.
-function describeNew(before) {
-  const after = {};
-  for (const element of document.querySelectorAll('[data-uia]')) {
-    const uia = element.getAttribute('data-uia');
-    after[uia] = (after[uia] ?? 0) + 1;
-  }
-  const added = Object.keys(after).filter((uia) => (before[uia] ?? 0) < after[uia]);
-  const removed = Object.keys(before).filter((uia) => (after[uia] ?? 0) < before[uia]);
-  const nodes = added.flatMap((uia) => Array.from(document.querySelectorAll(`[data-uia="${CSS.escape(uia)}"]`)));
-  let root = nodes[0] ?? null;
-  while (root && !nodes.every((node) => root.contains(node))) root = root.parentElement;
-  const style = (element) => {
-    const s = getComputedStyle(element);
-    return { bg: s.backgroundColor, color: s.color, overflowX: s.overflowX, overflowY: s.overflowY, position: s.position, opacity: s.opacity, visibility: s.visibility, radius: s.borderRadius, weight: s.fontWeight, display: s.display };
-  };
-  const outline = (element, depth) => {
-    const r = element.getBoundingClientRect();
-    const attrs = {};
-    for (const { name, value } of element.attributes) if (name === 'data-uia' || name === 'role' || name === 'tabindex' || name === 'type' || name.startsWith('aria-')) attrs[name] = name === 'aria-label' ? value.slice(0, 40) : value;
-    const own = Array.from(element.childNodes).filter((node) => node.nodeType === 3).map((node) => node.nodeValue.trim()).join(' ').slice(0, 40);
-    const entry = { tag: element.localName, attrs, cls: (element.getAttribute('class') ?? '').slice(0, 80), text: own, rect: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)], scroll: element.scrollHeight > element.clientHeight + 1 ? [element.scrollTop, element.scrollHeight, element.clientHeight] : null, style: style(element) };
-    if (depth < 14 && element.children.length > 0) entry.children = Array.from(element.children).slice(0, 40).map((child) => outline(child, depth + 1));
-    return entry;
-  };
-  return { added, removed, root: root ? outline(root, 0) : null, rootUia: root?.getAttribute('data-uia') ?? null };
-}
-
-// Handler names of React props on an element and its ancestors, and whether a handler's source reads `isTrusted`.
-function handlers(selector) {
-  const element = document.querySelector(selector);
-  if (!element) return null;
-  const out = [];
-  for (let node = element, depth = 0; node && depth < 8; node = node.parentElement, depth++) {
-    const key = Object.keys(node).find((name) => name.startsWith('__reactProps'));
-    if (!key) continue;
-    const props = node[key] ?? {};
-    const names = Object.keys(props).filter((name) => /^on[A-Z]/.test(name) && typeof props[name] === 'function');
-    if (names.length === 0) continue;
-    out.push({ depth, uia: node.getAttribute('data-uia'), tag: node.localName, handlers: names.map((name) => ({ name, readsTrusted: String(props[name]).includes('isTrusted') })) });
-  }
-  return out;
-}
-
-function dispatch({ selector, kinds }) {
-  const element = selector === ':active' ? document.activeElement ?? document.body : document.querySelector(selector);
-  if (!element) return false;
-  const r = element.getBoundingClientRect();
-  const at = { clientX: Math.round(r.x + r.width / 2), clientY: Math.round(r.y + r.height / 2), bubbles: true, cancelable: true, composed: true, view: window };
-  for (const kind of kinds) {
-    if (kind === 'click()') element.click();
-    else if (kind === 'focus()') element.focus();
-    else if (kind.startsWith('key:')) {
-      const [, type, key] = kind.split(':');
-      element.dispatchEvent(new KeyboardEvent(type, { key, code: key === ' ' ? 'Space' : key, bubbles: true, cancelable: true, composed: true }));
-    } else if (kind.startsWith('pointer')) element.dispatchEvent(new PointerEvent(kind, { ...at, bubbles: !kind.endsWith('enter') && !kind.endsWith('leave'), pointerType: 'mouse', isPrimary: true }));
-    else element.dispatchEvent(new MouseEvent(kind, { ...at, bubbles: !kind.endsWith('enter') && !kind.endsWith('leave') }));
-  }
-  return true;
 }
 
 // Items of the panel: what the driver would ring. Text is the raw label, kept outside the repo only.
@@ -216,150 +112,6 @@ function scrollTest({ selector }) {
   return result;
 }
 
-function pauseVideo() {
-  const video = document.querySelector('video');
-  if (video && !video.paused) video.pause();
-  return video ? video.paused : null;
-}
-
-function seekTo(ms) {
-  try {
-    const player = window.netflix.appContext.state.playerApp.getAPI().videoPlayer;
-    const ids = player.getAllPlayerSessionIds();
-    player.getVideoPlayerBySessionId(ids.find((id) => id.indexOf('watch') === 0) || ids[0]).seek(ms);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const SNAPSHOT = `(()=>{const c=document.documentElement.cloneNode(true);c.querySelectorAll('script,noscript').forEach((e)=>e.remove());return c.outerHTML;})()`;
-const call = (fn, arg) => `(${fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`;
-
-// ── CDP ─────────────────────────────────────────────────────────────────────
-
-class Cdp {
-  static open(url) {
-    return new Promise((done, fail) => {
-      const ws = new WebSocket(url);
-      const cdp = new Cdp(ws);
-      ws.addEventListener('open', () => done(cdp));
-      ws.addEventListener('error', () => fail(new Error('ws error')));
-    });
-  }
-
-  constructor(ws) {
-    this.ws = ws;
-    this.nextId = 0;
-    this.pending = new Map();
-    ws.addEventListener('message', (event) => {
-      const message = JSON.parse(event.data);
-      if (message.id && this.pending.has(message.id)) {
-        const { done, fail } = this.pending.get(message.id);
-        this.pending.delete(message.id);
-        if (message.error) fail(new Error(message.error.message));
-        else done(message.result);
-      }
-    });
-    ws.addEventListener('close', () => {
-      for (const { fail } of this.pending.values()) fail(new Error('cdp closed'));
-      this.pending.clear();
-    });
-  }
-
-  send(method, params = {}) {
-    if (method === 'Runtime.enable' || method.startsWith('Input.')) throw new Error('AD-1: the probe sends no input and never Runtime.enable');
-    const id = ++this.nextId;
-    return new Promise((done, fail) => {
-      this.pending.set(id, { done, fail });
-      this.ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  async evaluate(expression) {
-    const reply = await this.send('Runtime.evaluate', { expression, returnByValue: true });
-    if (reply.exceptionDetails) throw new Error(`page evaluate failed: ${reply.exceptionDetails.exception?.description?.slice(0, 200) ?? ''}`);
-    return reply.result.value;
-  }
-
-  close() {
-    this.ws.close();
-  }
-}
-
-class NotApplicable extends Error {}
-
-function powershell(script) {
-  const encoded = Buffer.from(script, 'utf16le').toString('base64');
-  return spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { encoding: 'utf8', windowsHide: true });
-}
-
-const psLiteral = (text) => `'${text.replaceAll("'", "''")}'`;
-
-function profileProcessIds(dir) {
-  const result = powershell(`
-    $dir = ${psLiteral(dir)}
-    Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$dir*" } | ForEach-Object { $_.ProcessId }
-  `);
-  if (result.status !== 0) return null;
-  return result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-}
-
-function profileHeld(dir) {
-  const lockfile = join(dir, 'lockfile');
-  if (existsSync(lockfile)) {
-    try {
-      closeSync(openSync(lockfile, 'r+'));
-    } catch (error) {
-      if (['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) return true;
-    }
-  }
-  const ids = profileProcessIds(dir);
-  return ids === null || ids.length > 0;
-}
-
-// As netflix-dump-screens.mjs: an unreadable lock or one without a pid counts as held, so the probe refuses.
-function lockHeld() {
-  if (!existsSync(lockPath)) return false;
-  let record = null;
-  try {
-    record = JSON.parse(readFileSync(lockPath, 'utf8').replace(/^\uFEFF/, ''));
-  } catch {
-    return true;
-  }
-  if (!record?.pid) return true;
-  try {
-    process.kill(record.pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === 'EPERM';
-  }
-}
-
-function refuse(reason) {
-  console.log(JSON.stringify({ refused: true, reason }, null, 2));
-  process.exit(2);
-}
-
-async function read(cdp, expression) {
-  try {
-    return await cdp.evaluate(expression);
-  } catch {
-    return null;
-  }
-}
-
-async function waitFor(cdp, expression, ms = PAGE_WAIT_MS) {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (await read(cdp, expression)) return true;
-    await sleep(250);
-  }
-  return false;
-}
-
-const exists = (selector) => `!!document.querySelector(${JSON.stringify(selector)})`;
-
 // ── Measurement ─────────────────────────────────────────────────────────────
 
 const OPENERS = [
@@ -412,16 +164,11 @@ async function close(cdp, outDir, results, label, panelSelector) {
 }
 
 async function measure(cdp, outDir, results) {
-  await cdp.send('Page.enable');
-  await cdp.send('Page.navigate', { url: `${BASE}/browse` });
-  await sleep(500);
-  if (!(await waitFor(cdp, `${exists('[data-uia="profile-gate-screen"], [data-uia="profile-selector"]')}||${exists('a[data-uia="nav-home"]')}||${exists('input[data-uia="field-userLoginId"]')}`))) throw new NotApplicable('page-unreadable');
-  if (await read(cdp, exists('input[data-uia="field-userLoginId"]'))) throw new NotApplicable('no-session');
-  // The probe never chooses a profile: the first tile could be another member's or a kids profile, whose history the title would reach.
-  if (await read(cdp, exists('[data-uia="profile-gate-screen"], [data-uia="profile-selector"]'))) throw new NotApplicable('profile gate');
-  if (!(await waitFor(cdp, exists('a[data-uia="progress-card"]')))) throw new NotApplicable('no progress-card, so no title starts');
-  const jbv = await read(cdp, `(()=>{const a=document.querySelector('a[data-uia="progress-card"]');return a?new URL(a.href).searchParams.get('jbv'):null;})()`);
-  if (!jbv) throw new NotApplicable('no progress-card id');
+  const { jbvs } = await openBrowse(cdp, { passGate: PASS_GATE, log: (line) => console.error(line) });
+  // DW-180: the position to come back to is read before the navigation, while the page still has the account's bookmark.
+  const before = await readResumeBefore(cdp, jbvs);
+  const jbv = before.jbv;
+  results.resume = { source: before.source, beforeNavS: before.beforeNavS, atLoadS: null, targetS: before.beforeNavS };
 
   await cdp.send('Page.navigate', { url: `${BASE}/watch/${jbv}` });
   await sleep(500);
@@ -434,7 +181,8 @@ async function measure(cdp, outDir, results) {
   if (!(await waitFor(cdp, `(()=>{const v=document.querySelector('video');return !!v&&!v.paused&&v.currentTime>0.5;})()`, 15_000))) throw new NotApplicable('not playing');
   const start = await cdp.evaluate(call(playerState));
   results.start = start;
-  results.t0 = start.t;
+  results.resume = resumeRule(before, start.t);
+  if (results.resume.mismatch) throw new NotApplicable(`resume point mismatch: the title started ${Math.round(Math.abs(start.t - before.beforeNavS))} s from the position before the navigation (DW-180)`);
 
   // 0. Hidden controls: Netflix takes them out of the DOM when idle (evidence 20261110-082434, `controls: []`), so the button of the
   // panel is not there. Which page event on the player brings them back.
@@ -540,38 +288,16 @@ async function measure(cdp, outDir, results) {
 
 // ── Entry ───────────────────────────────────────────────────────────────────
 
-if (lockHeld()) refuse('foreground.lock is held');
-if (powershell("@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count").stdout.trim() !== '0') refuse('MediaStation is running');
-if (!existsSync(EDGE)) refuse('msedge.exe not found');
-if (!existsSync(sourceProfile)) refuse('no profiles\\netflix to copy');
-if (profileHeld(sourceProfile)) refuse('profiles\\netflix is in use');
-const portAnswers = await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false);
-if (portAnswers) refuse(`port ${CDP_PORT} already answers CDP`);
+await refuseOnBlocks(CDP_PORT);
 
-const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-const outDir = join(dataRoot, 'logs', `watch-panel-probe-${stamp}`);
+const outDir = join(dataRoot, 'logs', `watch-panel-probe-${stampNow()}`);
 mkdirSync(outDir, { recursive: true });
-const copy = mkdtempSync(join(tmpdir(), 'netflix-panel-'));
-const args = [`--user-data-dir=${copy}`, `--remote-debugging-port=${CDP_PORT}`, '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--disable-features=CalculateNativeWinOcclusion', '--kiosk', '--mute-audio', 'about:blank'];
 const results = { computer: process.env.COMPUTERNAME, outDir, attempts: [], closes: [] };
+const session = {};
 let exitCode = 0;
-let edge = null;
-let cdp = null;
 try {
-  const robocopy = spawnSync('robocopy', [sourceProfile, copy, '/E', '/XJ', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', ...EXCLUDED_DIRS, '/XF', 'lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket'], { stdio: 'ignore', windowsHide: true });
-  if (robocopy.status === null || robocopy.status >= 8) throw new Error(`robocopy exit code ${robocopy.status}`);
-  const env = { ...process.env };
-  delete env.__COMPAT_LAYER;
-  edge = spawn(EDGE, args, { env, stdio: 'ignore' });
-  let target = null;
-  for (let i = 0; i < 120 && !target; i++) {
-    await sleep(500);
-    const list = await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`).then((reply) => reply.json(), () => null);
-    target = list?.find((entry) => entry.type === 'page' && !entry.url.startsWith('devtools://')) ?? null;
-  }
-  if (!target) throw new Error('no page target');
-  results.product = (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json()).Browser;
-  cdp = await Cdp.open(target.webSocketDebuggerUrl);
+  const cdp = await startSession(CDP_PORT, 'netflix-panel-', session);
+  results.product = session.product;
   await measure(cdp, outDir, results);
 } catch (error) {
   const reason = String(error.message ?? error).replace(/https?:\/\/\S+/g, '<url>');
@@ -583,32 +309,26 @@ try {
     exitCode = 1;
   }
 } finally {
-  // Stopped before `t0` (not playing in time, or a failure): the title must not keep playing on the account either.
-  if (cdp && typeof results.t0 !== 'number') await read(cdp, call(pauseVideo));
-  if (cdp && typeof results.t0 === 'number') {
-    // Back to where the title started, paused, so the account keeps its position (DW-168).
-    await read(cdp, call(pauseVideo));
-    results.seekBack = await read(cdp, call(seekTo, Math.round(results.t0 * 1000)));
-    await sleep(2500);
+  const cdp = session.cdp;
+  // Always paused. With a position (DW-180) the title goes back to where the account was, also after a mismatch or a failure.
+  if (cdp) await read(cdp, call(pauseVideo));
+  if (cdp && (await seekBackAndVerify(cdp, results.resume))) {
     results.end = await read(cdp, call(playerState));
+    if (results.resume.endOk === false && exitCode === 0) {
+      results.error = `the position after the seek back is ${results.resume.endS} s, not near ${results.resume.atLoadS} s (DW-180)`;
+      exitCode = 1;
+    }
+  }
+  if (cdp) {
     await cdp.send('Page.navigate', { url: `${BASE}/browse` }).catch(() => {});
     await sleep(3000);
   }
-  if (cdp) cdp.close();
-  if (edge) {
-    spawnSync('taskkill', ['/PID', String(edge.pid), '/T'], { stdio: 'ignore' });
-    await sleep(3000);
-  }
-  for (const id of profileProcessIds(copy) ?? []) spawnSync('taskkill', ['/PID', id, '/T', '/F'], { stdio: 'ignore' });
-  await sleep(1500);
-  try {
-    rmSync(copy, { recursive: true, force: true, maxRetries: 10, retryDelay: 1000 });
-  } catch {
-    results.profileCopyLeft = copy;
+  if (!(await stopSession(session))) {
+    results.profileCopyLeft = session.copy;
     exitCode = exitCode === 0 ? 1 : exitCode;
   }
 }
 
 writeFileSync(join(outDir, 'results.json'), JSON.stringify(results, null, 2), 'utf8');
-console.log(JSON.stringify({ outDir, exitCode, controlsHidden: results.controlsHidden ?? null, wakers: (results.wakers ?? []).map((w) => `${w.waker}: ${w.woke}`), openAfterWake: results.openAfterWake ?? null, openAfterWake8s: results.openAfterWake8s ?? null, closedAfterWake: results.closedAfterWake ?? null, opener: results.opener ?? null, panelSelector: results.panelSelector ?? null, closer: results.closer ?? null, openPaused: results.openPaused ?? null, t0: results.t0 ?? null, end: results.end?.t ?? null, notApplicable: results.notApplicable, error: results.error }, null, 2));
+console.log(JSON.stringify({ outDir, exitCode, controlsHidden: results.controlsHidden ?? null, wakers: (results.wakers ?? []).map((w) => `${w.waker}: ${w.woke}`), openAfterWake: results.openAfterWake ?? null, openAfterWake8s: results.openAfterWake8s ?? null, closedAfterWake: results.closedAfterWake ?? null, opener: results.opener ?? null, panelSelector: results.panelSelector ?? null, closer: results.closer ?? null, openPaused: results.openPaused ?? null, resume: results.resume ? { source: results.resume.source, beforeNavS: results.resume.beforeNavS, atLoadS: results.resume.atLoadS, targetS: results.resume.targetS, endT: results.resume.endS ?? null, endOk: results.resume.endOk ?? null } : null, notApplicable: results.notApplicable, error: results.error }, null, 2));
 process.exit(exitCode);
