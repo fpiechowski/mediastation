@@ -234,6 +234,5 @@ Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; sprawdzone poleceni
 Uwagi (nie zmieniają werdyktu):
 - `interactiveMs` i `memberMs` są `null` w obu przebiegach weryfikacji i w przebiegu dev 2, a linia `path: an evaluate failed during the move` pojawia się w każdym: odczyt fazowy `/browse` kończy się po pierwszym odczycie dokumentu, zanim `nav-home` jest widoczny. Rozróżnienie `render`/`page` nie ma jeszcze danych z żywego przebiegu; reguła ma je w `-SelfTest`. Przy czerwonym 9b linia przyczyny dałaby `unknown` albo `render` z niepełnymi fazami (domysł: odczyt wątku strony jest zajęty do zakończenia nawigacji).
 - `navStartMs` = -1 w przebiegu 1: ujemna faza (plan zakładał, że ścieżka jest nieosiągalna); nie wpływa na `cause`, `ready` bierze `readyMs`.
-- Plik `.gitattributes`/CRLF nie wymagał poprawki.
 
 Verification verdict: pass
