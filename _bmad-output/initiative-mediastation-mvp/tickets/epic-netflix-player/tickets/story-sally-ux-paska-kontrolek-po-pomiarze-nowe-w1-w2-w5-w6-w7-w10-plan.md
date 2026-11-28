@@ -124,3 +124,22 @@ Weryfikacja (UM760, 2026-11-28):
 2026-11-28, Plan 13.2, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). `bmad-build-auto` (trasa `full`, `pinned`) zatrzymał się po planowaniu ze statusem `ready-for-dev`. Plan przeszedł bramkę READY FOR DEVELOPMENT. Etap dev to sesja Sally (`bmad-agent-ux-designer`, `bmad-ux` w trybie aktualizacji), nie `bmad-build-auto`. Ostrzeżenie `oversized`: plan ma więcej niż 1600 tokenów, bo niesie fakty pomiaru 13.1 dla Sally.
 
 2026-11-28, Sally 13.2 (dev), ran on UM760. EXPERIENCE.md: nowe W1, W2, W5, W6, W7, W10, nowe W11 (czas chowania 5 s, `repeat` osi czasu), wiersz „Pasek kontrolek widoczny” w tabeli kontekstów i w tabeli Back, J5 kroki 2 i 5, tabela 13 kontrolek z ringiem albo bez ringu z powodem, Deferred o prędkości przeniesiony, „Kierunek docelowy” jako historia. Nowy mock `mockups/key-netflix-watch-bar.html` (Edge headless bez błędów konsoli strony). DESIGN.md bez zmian (powód w Implementation Notes, 8). Commit `8f99213`. Bez prośby o poprawkę AD-1. Status planu: `built`; następny etap: review (`bmad-review`, prose i structure).
+
+## Verification checks
+
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series; sprawdzone poleceniem z AGENTS.md). HEAD: `cfe3476213f960ac987b4e225a8977b7a8df9a5c`. Czas: 2026-11-28 02:00. Wpis dokumentu: sprawdzenie przez czytanie diffu i przebieg mocka w Edge headless.
+
+| Punkt erify / AC | Polecenie lub czynność | Wynik | Dowód |
+|---|---|---|---|
+| Diff tylko w `ux-mediastation/` i plan | `git diff --stat f220056 -- . ':(exclude)<ux-mediastation>' ':(exclude)<plan>'` | pass | Wynik pusty, kod wyjścia 0. W `ux-mediastation/`: EXPERIENCE.md 86 linii zmienionych z 496, `.memlog.md` +5, nowy mock 148 linii; DESIGN.md bez zmian. |
+| CRLF zachowany | Liczba bajtów CR i LF w czterech plikach | pass | EXPERIENCE.md 496/496, DESIGN.md 547/547, mock 148/148, plan 126/126. Mała liczba zmienionych linii. |
+| Reguły W1, W2, W5, W6, W7, W10, wiersz „Pasek kontrolek widoczny” (tabela kontekstów i tabela Back), J5, czas chowania, `repeat` osi czasu, każde z datą i `(auto)` | Czytanie EXPERIENCE.md: W1 (l. 210), W2 (214), W5 (220), W6 (221), W7 (222), W10 (226), W11 (244, czas chowania 5 s i `repeat`), wiersze l. 175, 204, 251, J5 kroki 2 i 5 (l. 364, 367) | pass | Każda z tych reguł ma w linii `2026-11-28` i `(auto)`. W9 (zmieniona, l. 225) ma tylko starsze `(auto)`; W9 nie jest na liście `verify`, uwaga niżej. |
+| Każda kontrolka z tabeli 13.1 ma ring albo „bez ringu” z powodem | Czytanie tabeli W10 (12 wierszy) | pass | Wstecz, zgłoś problem, −10 s, +10 s, pełny ekran: „bez ringu” z powodem. Oś czasu, play/pauza (oba `data-uia`), głośność, następny, odcinki, dźwięk i napisy, prędkość: ring. Razem 13 kontrolek. |
+| W6 brzmi: nakładka > panel > pasek > przycisk pominięcia > oglądanie | Czytanie l. 221 | pass | „Nakładka przerywająca > panel > pasek > przycisk pominięcia > zwykłe oglądanie”. |
+| Mock otwiera się w Edge headless bez błędów konsoli | `msedge --headless=new --disable-gpu --user-data-dir=%TEMP%\ms-verify-132 --enable-logging=stderr --v=0 --dump-dom <file:// mocka>` | pass | Kod wyjścia 0, DOM 10 713 bajtów, w stderr brak `ERR_*`. Jedyna linia `CONSOLE`: `[ProtocolLaunch]` z `chrome-extension://ndcpkimcihhghdcddljkfmmjccdmcmof` (rozszerzenie Edge, nie mock). Mock bez `<script>`. Katalog tymczasowy usunięty. |
+| `bmad-review` (prose, structure) bez znalezisk | Nie uruchomione w tym etapie | not-applicable | Plan (Verification → Manual checks) przypisuje to sprawdzenie etapowi review Ticket leada, po etapie weryfikacji. Wynik tego sprawdzenia nie jest tu rozstrzygnięty. |
+| Żywa maszyna i Netflix | Bez uruchomienia | not-applicable | Wpis dokumentu bez kodu produktu i bez żywego przebiegu (decyzja epiki, Notes 2026-11-27). Konta Netflix nie dotknięto. |
+
+Uwaga (nie błąd): W9 w l. 225 zmieniono (ring na pasku, oś czasu), a linia nie ma daty `2026-11-28`; `(auto)` w niej dotyczy DW-177 z 2026-11-11. Zmiana jest opisana w memlogu i w planie, a `verify` nie wymaga daty przy W9.
+
+Verification verdict: pass
