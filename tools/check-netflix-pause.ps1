@@ -28,6 +28,12 @@
       4. Back from the tile: for 5 s `paused` stays true and `t` stands. Screenshot `paused-player.png`.
       5. OK: `paused` false and `t` grows, with `trustedKeyDispatched` unchanged. The next OK is the player's own toggle, so `Space` has to stop the video with one
          `trustedKeyDispatched` although `video.pause()` and `video.play()` came from outside the player, and the OK after it starts the video with no key.
+     5b. Home with the control bar shown (W8, AD-6 "Schowanie", ticket 13.9): the video plays, and down puts the ring on play/pause with the bar shown (`ringUia` starts with
+         `control-play-pause-`, one outer ring, `barShown`). Home: `paused` true, `pauseResolved {outcome: paused}`. Back from the tile: for -HoldSeconds samples every 500 ms `paused`
+         is true and no ring of the page stands (the driver drops the bar with `onPause`), and in the last one no control of the bar is shown (Netflix hides it 2.5 s after the last
+         move). OK resumes the video (`paused` false, `t` grows) with `video.play()` and no key (`trustedKeyDispatched` unchanged). A shown skip or next-episode button skips the step
+         (`barHomeRan` false with the reason in the `bar-home` record, no problem): OK after the return would click it on the account. The record holds booleans, numbers and the
+         `data-uia` of the ring only.
       6. A hung page: the page's thread is busy, and Home. The shell does not wait for the page: foreground>background and `ShowShell` come
          well before `pauseConfirmMs`, `mute` and `minimize` come at the latest right after it, with one `pauseResolved {outcome: timeout}`. When the
          thread is free the late answer is `staleAnswer` and the video stands. The one allowed warning of the run is that timeout.
@@ -175,6 +181,27 @@ function Get-HomeProblems {
     elseif ($Step.resolvedAt -gt $Step.muteAt) { $found.Add('home: mute was executed before pauseResolved') }
     if ($Step.minimizeAt -lt 0) { $found.Add('home: minimize was not executed') }
     elseif ($Step.resolvedAt -gt $Step.minimizeAt) { $found.Add('home: minimize was executed before pauseResolved') }
+    return $found.ToArray()
+}
+
+function Get-BarHomeProblems {
+    # Step 5b (W8, ticket 13.9): Home with the bar shown. `samples` are the probes after the return, each `paused`, `rings` and `barShown`.
+    param([object]$Step)
+    $found = New-Object System.Collections.Generic.List[string]
+    if (-not ([string]$Step.ringBefore).StartsWith('control-play-pause-', [StringComparison]::Ordinal)) { $found.Add("bar home: the ring before Home is on '$($Step.ringBefore)', expected play/pause") }
+    if ($Step.barShownBefore -ne $true) { $found.Add('bar home: the bar was not shown before Home') }
+    if ($Step.pausedAtHome -ne $true) { $found.Add('bar home: video.paused is not true after Home') }
+    if ($Step.outcome -cne 'paused') { $found.Add("bar home: pauseResolved outcome $($Step.outcome), expected paused") }
+    $samples = @($Step.samples)
+    if ($samples.Count -lt 3) { $found.Add("bar home: $($samples.Count) samples after the return, expected at least 3") }
+    else {
+        if (@($samples | Where-Object { $_.paused -ne $true }).Count -gt 0) { $found.Add('bar home: paused was not true in every sample after the return') }
+        if (@($samples | Where-Object { [int]$_.rings -ne 0 }).Count -gt 0) { $found.Add('bar home: a ring stood in a sample after the return') }
+        if ($samples[$samples.Count - 1].barShown -ne $false) { $found.Add('bar home: the bar is still shown in the last sample after the return') }
+    }
+    if ($Step.resumedPaused -ne $false) { $found.Add('bar home: paused is not false after OK') }
+    if ([double]$Step.after -le ([double]$Step.before + 0.2)) { $found.Add("bar home: t went from $($Step.before) to $($Step.after) after OK") }
+    if ($Step.dispatched -ne 0) { $found.Add("bar home: trustedKeyDispatched +$($Step.dispatched), expected +0") }
     return $found.ToArray()
 }
 
@@ -865,6 +892,8 @@ function Invoke-SelfTest {
     $goodSamples = @(@{ paused = $true; t = 100.0 }, @{ paused = $true; t = 100.0 }, @{ paused = $true; t = 100.1 })
     $goodResume = @{ paused = $false; before = 100.0; after = 103.0; dispatched = 0; delivered = 1 }
     $goodToggle = @{ stopped = $true; stopKeys = 1; started = $false; before = 100.0; after = 102.0; startKeys = 0 }
+    $goodBarSamples = @(@{ paused = $true; rings = 0; barShown = $true }, @{ paused = $true; rings = 0; barShown = $true }, @{ paused = $true; rings = 0; barShown = $false })
+    $goodBarHome = @{ ringBefore = 'control-play-pause-pause'; barShownBefore = $true; pausedAtHome = $true; outcome = 'paused'; samples = $goodBarSamples; resumedPaused = $false; before = 100.0; after = 103.0; dispatched = 0 }
     $goodReturn = @{ iconic = $false; onTop = $true; leftAgain = 0; minimizeAt = 3; activateAt = 5 }
     $goodHung = @{ shellMs = 40; stateMs = 30; outcome = 'timeout'; muteMs = 520; minimizeMs = 530; stale = $true; paused = $true }
     $goodRestore = @{ stage = 'way back'; card = 3; duration = 2149; start = 12.46; sought = $true; at = 13.96; offset = 1.5; attempts = 1; ahead = $false }
@@ -1072,6 +1101,19 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
         @{ name = 'resume: still paused'; expect = 1; run = { Get-ResumeProblems -Step (& $with $goodResume 'paused' $true) } },
         @{ name = 'resume: t stands'; expect = 1; run = { Get-ResumeProblems -Step (& $with $goodResume 'after' 100.1) } },
         @{ name = 'resume: through Space'; expect = 1; run = { Get-ResumeProblems -Step (& $with $goodResume 'dispatched' 1) } },
+        @{ name = 'bar home passes'; expect = 0; run = { Get-BarHomeProblems -Step $goodBarHome } },
+        @{ name = 'bar home: no ring before Home'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'ringBefore' '') } },
+        @{ name = 'bar home: the ring is on another control'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'ringBefore' 'control-next') } },
+        @{ name = 'bar home: the bar was not shown'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'barShownBefore' $false) } },
+        @{ name = 'bar home: still playing after Home'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'pausedAtHome' $false) } },
+        @{ name = 'bar home: another outcome'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'outcome' 'staleAnswer') } },
+        @{ name = 'bar home: too few samples'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'samples' @($goodBarSamples[0])) } },
+        @{ name = 'bar home: playing in one sample'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'samples' @($goodBarSamples[0], @{ paused = $false; rings = 0; barShown = $true }, $goodBarSamples[2])) } },
+        @{ name = 'bar home: a ring in one sample'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'samples' @($goodBarSamples[0], @{ paused = $true; rings = 1; barShown = $true }, $goodBarSamples[2])) } },
+        @{ name = 'bar home: the bar stays'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'samples' @($goodBarSamples[0], $goodBarSamples[1], @{ paused = $true; rings = 0; barShown = $true })) } },
+        @{ name = 'bar home: OK did not resume'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'resumedPaused' $true) } },
+        @{ name = 'bar home: t stands after OK'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'after' 100.1) } },
+        @{ name = 'bar home: OK through a key'; expect = 1; run = { Get-BarHomeProblems -Step (& $with $goodBarHome 'dispatched' 1) } },
         @{ name = 'toggle passes'; expect = 0; run = { Get-ToggleProblems -Step $goodToggle } },
         @{ name = 'toggle: Space did not stop it'; expect = 1; run = { Get-ToggleProblems -Step (& $with $goodToggle 'stopped' $false) } },
         @{ name = 'toggle: no key on the playing video'; expect = 1; run = { Get-ToggleProblems -Step (& $with $goodToggle 'stopKeys' 0) } },
@@ -1507,6 +1549,7 @@ $script:notApplicable = ''
 $script:reloadRan = $false
 $script:loadingRan = $false
 $script:toggleRan = $false
+$script:barHomeRan = $false
 $script:returnRan = $false
 $script:returnTimeouts = 0
 $script:pageErrorRan = $false
@@ -1833,6 +1876,24 @@ $CardsExpression = "JSON.stringify([...document.querySelectorAll('a[data-uia=""p
 $SpaOpenTemplate = "(()=>{history.pushState(null,'',__PATH__);window.dispatchEvent(new PopStateEvent('popstate',{state:null}));return true;})()"
 
 function Get-Probe { try { return (Invoke-PageEvaluate -Expression $ProbeExpression) | ConvertFrom-Json } catch { return $null } }
+# Step 5b (ticket 13.9): the ring of the page and the bar, by the rules of `$WatchProbeTemplate` in tools/check-netflix-dpad/page-expressions.ps1. Numbers, booleans and the
+# `data-uia` of the ring (a `control-*` or the `timeline`) only. The CSS of the ring comes from web/page/runtime/focus.ts, as in tools/check-netflix-dpad.ps1.
+$BarProbeTemplate = @'
+(() => {
+  const want = (() => { const p = document.createElement('div'); p.style.setProperty('box-shadow', '__RING__'); return p.style.getPropertyValue('box-shadow'); })();
+  const outer = [...document.querySelectorAll('[style*="box-shadow"]')].filter((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important');
+  const ringUia = outer.length === 1 && /^(control-|timeline$)/.test(outer[0].getAttribute('data-uia') || '') ? outer[0].getAttribute('data-uia') : null;
+  const view = document.querySelector('[data-uia="watch-video"]');
+  const barShown = !!view && [...view.querySelectorAll('[data-uia^="control-"]')].some((c) => { const r = c.getBoundingClientRect(); return c.isConnected && r.width > 0 && getComputedStyle(c).visibility !== 'hidden'; });
+  return JSON.stringify({ rings: outer.length, ringUia: ringUia, barShown: barShown });
+})()
+'@
+$focusSource = Join-Path $repoRoot 'web\page\runtime\focus.ts'
+if (-not (Test-Path -LiteralPath $focusSource)) { Stop-CouldNotRun "$focusSource does not exist" }
+$ringMatch = [regex]::Match((Get-Content -LiteralPath $focusSource -Raw -Encoding UTF8), "FOCUS_RING = '([^']+)'")
+if (-not $ringMatch.Success) { Stop-CouldNotRun "no FOCUS_RING in $focusSource" }
+$BarProbeExpression = $BarProbeTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
+function Get-BarProbe { try { return (Invoke-PageEvaluate -Expression $BarProbeExpression) | ConvertFrom-Json } catch { return $null } }
 
 function Open-Path {
     # A failed evaluate during a navigation is fine: the wait decides. The path can name a title, so it is not printed.
@@ -2128,6 +2189,7 @@ $homeTile = $null
 $browseStep = $null
 $browseGaps = @()
 $summary = $null
+$barHomeStep = $null
 $hungRan = $false
 try {
     Note "install copy $installApp"
@@ -2320,6 +2382,72 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'toggle'; step = $toggleStep })
     Add-Problems (Get-ToggleProblems -Step $toggleStep)
     $script:toggleRan = $true
+    Assert-NoLimit -App $app
+
+    # 5b. Home with the control bar shown (W8, ticket 13.9): the driver drops the bar with `onPause`, so the return finds the episode paused with no bar and no ring.
+    Note '=== 5b. Home with the bar shown ==='
+    $barHomeStep = [ordered]@{ ran = $false; reason = '' }
+    $barPlaying = Get-Probe
+    if ($null -eq $barPlaying) { throw 'bar home: no probe before down' }
+    if ($barPlaying.prompt -eq $true) { $barHomeStep.reason = 'a skip or next-episode button is showing, so OK after the return would click it' }
+    elseif ($barPlaying.paused -ne $false) { $barHomeStep.reason = 'the video is not playing, so down has no bar to show over it' }
+    else {
+        Note 'injected down on the playing video'
+        Send-Key -Vk $vks['down']
+        $barUp = Wait-For -Seconds 3 -Condition { $bar = Get-BarProbe; $null -ne $bar -and $bar.barShown -eq $true -and $bar.rings -eq 1 -and ([string]$bar.ringUia).StartsWith('control-play-pause-', [StringComparison]::Ordinal) }
+        $barBefore = Get-BarProbe
+        if (-not $barUp) {
+            $barHomeStep.reason = 'down did not show the bar with the ring on play/pause'
+            Problem "bar home: within 3 s no ring on play/pause with the bar shown: ring on '$(if ($null -ne $barBefore) { $barBefore.ringUia })', outer rings $(if ($null -ne $barBefore) { $barBefore.rings }), bar shown $(if ($null -ne $barBefore) { $barBefore.barShown })"
+        }
+        else {
+            $entriesMark = @(Get-RunEntries -ProcessId $app.Id).Count
+            $changesMark = Get-Count -App $app -Msg 'appStateChanged'
+            $dispatchedMark = Get-Count -App $app -Msg 'trustedKeyDispatched'
+            Note 'injected home, the bar is shown'
+            Send-Key -Vk $vks['home']
+            if (-not (Wait-Hidden -App $app -EntriesMark $entriesMark -ChangesMark $changesMark)) { Note 'bar home: the state change, mute and minimize did not all come within 5 s' }
+            [void](Wait-For -Seconds 3 -Condition { $now = Get-Probe; $null -ne $now -and $now.paused -eq $true })
+            $barHomeProbe = Get-Probe
+            $barAfterHome = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $entriesMark)
+            $barResolved = @($barAfterHome | Where-Object { $_.msg -ceq 'pauseResolved' }) | Select-Object -First 1
+            Resume-FromTile -App $app -Shell $shell -Window $window -ChangesMark $changesMark
+            $barSamples = New-Object System.Collections.Generic.List[object]
+            $barClock = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($barClock.Elapsed.TotalSeconds -lt $HoldSeconds) {
+                $now = Get-Probe
+                $bar = Get-BarProbe
+                if ($null -ne $now -and $null -ne $bar) { $barSamples.Add(@{ paused = $now.paused; rings = $bar.rings; barShown = $bar.barShown }) }
+                Start-Sleep -Milliseconds 500
+            }
+            $barOkBefore = Get-Probe
+            if ($null -eq $barOkBefore) { throw 'bar home: no probe before OK' }
+            if ($barOkBefore.prompt -eq $true) { Stop-NotApplicable 'a skip or next-episode button is showing, so OK would click it instead of resuming' }
+            Note 'injected OK on the paused video'
+            Send-Key -Vk $vks['ok']
+            [void](Wait-For -Seconds 5 -Condition { $now = Get-Probe; $null -ne $now -and $now.paused -eq $false })
+            [void](Wait-For -Seconds 10 -Condition { $now = Get-Probe; $null -ne $now -and [double]$now.t -gt ([double]$barOkBefore.t + 0.5) })
+            $barOkAfter = Get-Probe
+            Start-Sleep -Milliseconds 500
+            $barHomeStep = [ordered]@{
+                ran = $true
+                reason = ''
+                ringBefore = [string]$barBefore.ringUia
+                barShownBefore = [bool]$barBefore.barShown
+                pausedAtHome = if ($null -ne $barHomeProbe) { $barHomeProbe.paused } else { $null }
+                outcome = if ($null -ne $barResolved) { [string]$barResolved.data.outcome } else { '' }
+                samples = $barSamples.ToArray()
+                resumedPaused = if ($null -ne $barOkAfter) { $barOkAfter.paused } else { $null }
+                before = $barOkBefore.t
+                after = if ($null -ne $barOkAfter) { $barOkAfter.t } else { $null }
+                dispatched = (Get-Count -App $app -Msg 'trustedKeyDispatched') - $dispatchedMark
+            }
+            Add-Problems (Get-BarHomeProblems -Step $barHomeStep)
+            $script:barHomeRan = $true
+        }
+    }
+    Note ("bar home: {0}" -f ($barHomeStep | ConvertTo-Json -Compress -Depth 4))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'bar-home'; step = $barHomeStep })
     Assert-NoLimit -App $app
 
     # 6. A hung page does not hold the shell, and the deadline hides the window.
@@ -2831,7 +2959,7 @@ try {
     Add-Problems (Get-CloseProblems -Step $hungCloseStep -Kind 'hung')
     Save-Evidence -Stage 'close-hung' -Window ([IntPtr]::Zero)
 
-    $summary = [ordered]@{ home = $homeStep; heldSeconds = $heldFor; samples = $samples.Count; resume = $resumeStep; toggle = $toggleStep; hung = $hungStep; reloadRan = $script:reloadRan; reload = $reloadStep; loadingRan = $script:loadingRan; returnRan = $script:returnRan; returnInWait = $returnStep; pageErrorRan = $script:pageErrorRan; pageError = $pageErrorStep; pageErrorDriftSeconds = $pageErrorStep.drift; pageErrorGuard = $guardStep; pageErrorHidden = $hiddenStep; restore = $script:restored; closeWatch = $closeStep; closeRestart = $restartStep; shellTileHome = $homeTile; browseTitleRan = $script:browseTitleRan; browseTitle = $browseStep; browseTitleGaps = $browseGaps; closeHung = $hungCloseStep }
+    $summary = [ordered]@{ home = $homeStep; heldSeconds = $heldFor; samples = $samples.Count; resume = $resumeStep; toggle = $toggleStep; barHomeRan = $script:barHomeRan; barHome = $barHomeStep; hung = $hungStep; reloadRan = $script:reloadRan; reload = $reloadStep; loadingRan = $script:loadingRan; returnRan = $script:returnRan; returnInWait = $returnStep; pageErrorRan = $script:pageErrorRan; pageError = $pageErrorStep; pageErrorDriftSeconds = $pageErrorStep.drift; pageErrorGuard = $guardStep; pageErrorHidden = $hiddenStep; restore = $script:restored; closeWatch = $closeStep; closeRestart = $restartStep; shellTileHome = $homeTile; browseTitleRan = $script:browseTitleRan; browseTitle = $browseStep; browseTitleGaps = $browseGaps; closeHung = $hungCloseStep }
 }
 catch {
     # Stop-NotApplicable leaves through here with its reason; anything else is a failure.
@@ -2926,6 +3054,7 @@ if ($script:notApplicable.Length -gt 0) {
 $reloadWords = if ($script:reloadRan) { 'a silent reload in the background stayed paused after its hello' } else { 'the silent reload did not fall into the window, so DW-67 and DW-69 have no live proof in this run' }
 $loadingWords = if ($script:loadingRan) { 'Home while /watch loaded left nothing playing' } else { 'the video was playable before the key, so DW-74 has no live proof in this run' }
 $browseWords = if ($script:browseTitleRan) { 'In one document, Home on /watch put the content title on the tile, and after Back and Home on /browse with a preview the tile line had none.' } else { "The way out of /watch to /browse has no live proof of DW-118 in this run: $($browseGaps -join '; ')." }
+$barHomeWords = if ($script:barHomeRan) { 'Home with the control bar shown dropped the bar and its ring, so the return found the episode paused with no ring, and OK resumed it with video.play() and no key' } else { "Home with the control bar shown has no live proof in this run: $($barHomeStep.reason)" }
 $returnWords = if ($script:returnRan) { 'a return inside the wait of a hung page ended with the window on top' } else { 'OK missed the wait of a hung page, so the return inside it has no live proof in this run' }
-Write-Host "VERDICT PASS: Home stopped the episode before mute and minimize, it stood for 5 s after the return from the tile, OK resumed it with video.play() and no key, a hung page held neither the shell nor, past the deadline, the rest of the leave, $reloadWords, $loadingWords, and $returnWords. The next OK after a resume stopped the video with one key, and the one after it started it with none. An error screen on /watch reloaded that address with the window on top and the title standing until OK, the same address did not reload again, and the same on a hidden page stood after the return from the tile. With the position back on the account, Zamknij on /watch went through /browse and closed under 3 s with the shell answering, Uruchom ponownie on /browse answered from the same document and came back, and a hung page closed at the deadline. $browseWords" -ForegroundColor Green
+Write-Host "VERDICT PASS: Home stopped the episode before mute and minimize, it stood for 5 s after the return from the tile, OK resumed it with video.play() and no key, a hung page held neither the shell nor, past the deadline, the rest of the leave, $reloadWords, $loadingWords, and $returnWords. The next OK after a resume stopped the video with one key, and the one after it started it with none. $barHomeWords. An error screen on /watch reloaded that address with the window on top and the title standing until OK, the same address did not reload again, and the same on a hidden page stood after the return from the tile. With the position back on the account, Zamknij on /watch went through /browse and closed under 3 s with the shell answering, Uruchom ponownie on /browse answered from the same document and came back, and a hung page closed at the deadline. $browseWords" -ForegroundColor Green
 exit 0

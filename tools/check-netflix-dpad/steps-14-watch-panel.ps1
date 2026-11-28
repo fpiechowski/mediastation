@@ -2,7 +2,8 @@
     Functions of step 14 of tools/check-netflix-dpad.ps1 for the control bar and the panels of /watch (tickets 12.9, 13.6 and 13.7):
     `Test-WatchPanel` (the way down, right, OK, the walk, Back, Back of part c), `Test-WatchSidePanel` (the speed and episode panels, steps
     (10) to (19)), `Send-WatchBack`, `Get-GuardCounts` and `Get-BarSlot`. Ticket 13.8 adds steps (20) to (30), the volume panel and the
-    timeline, which `Test-WatchPanel` calls from steps-14-watch-levels.ps1.
+    timeline, which `Test-WatchPanel` calls from steps-14-watch-levels.ps1. Ticket 13.9 adds (8b) and (8c), Back and down with the ring back
+    on the control used last (J5 step 6), here, and (31) and (32), the memory of the timeline, in steps-14-watch-levels.ps1.
     The check dot-sources this file inside its try, right before steps-14-watch-keys.ps1, which calls them; the description of the step
     is at the top of that file. Split from it for its line limit (check-dpad-verdict.ps1, case split-files).
 #>
@@ -385,7 +386,40 @@ function Test-WatchPanel {
         Stop-WatchPanel -At 'watch-keys-panel-back' -Reason 'the ring did not come back to the button of the bar, so the step stops before the second Back'
     }
 
-    # (10) to (19): the speed and the episode panel (ticket 13.7, D7). The ring stands on `control-audio-subtitle` after (8).
+    # (8b) Back on the bar (J5 step 2, W5): the ring and the bar go, and Back stays on /watch. (8c) down (W1, ticket 13.9, D4): within 3 s the ring
+    # is back on `control-audio-subtitle`, the control used last for this title (J5 step 6), not on play/pause; no trusted key, no pause change.
+    $result = Send-WatchBack -App $App -Step 'watch-keys-j5-bar-back' -Seconds 2 -Settled { $p = Get-WatchProbe; $p.rings -eq 0 -and $p.insetRings -eq 0 }
+    $after = $result.after
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-j5-bar-back'; before = $result.before; after = $after; handled = $result.handled; delivered = $result.delivered; screens = $result.screens; dispatched = $result.dispatched; rings = $after.rings; insetRings = $after.insetRings })
+    Assert-NoWatchPrompt -Step 'watch-keys-j5-bar-back'
+    if ($result.delivered -ne 1) { Problem "watch-keys-j5-bar-back: pageBackDelivered x$($result.delivered)" }
+    if ($result.handled.Count -ne 1 -or $result.handled[0] -ne $true) { Problem "watch-keys-j5-bar-back: pageBackResult x$($result.handled.Count), handled [$($result.handled -join ', ')], expected True" }
+    if ($result.screens -ne 0) { Problem "watch-keys-j5-bar-back: $($result.screens) new pageScreen, expected none: Back left /watch" }
+    if ($result.dispatched -ne 0) { Problem "watch-keys-j5-bar-back: trustedKeyDispatched x$($result.dispatched)" }
+    if (-not (Test-Near -Value $after.t -Target $result.before.t -Tolerance 0.5)) { Problem "watch-keys-j5-bar-back: t went from $($result.before.t) to $($after.t)" }
+    if ($after.paused -ne $true) { Problem 'watch-keys-j5-bar-back: the pause ended' }
+    if (-not $result.settled) {
+        Problem "watch-keys-j5-bar-back: within 2 s a ring stays (outer $($after.rings) on '$($after.ringUia)', inset $($after.insetRings))"
+        Stop-WatchPanel -At 'watch-keys-j5-bar-back' -Reason 'the bar kept its ring after Back, so the step stops before down'
+    }
+    $dispatchedMark = Get-Count -App $App -Msg 'trustedKeyDispatched'
+    $target = & $press 'down' 'watch-keys-j5-down'
+    $remembered = Wait-For -Seconds 3 -Condition { $p = Get-WatchProbe; $p.ringUia -ceq 'control-audio-subtitle' -and $p.rings -eq 1 -and $p.insetRings -eq 0 }
+    $memory = Get-WatchProbe
+    $dispatched = (Get-Count -App $App -Msg 'trustedKeyDispatched') - $dispatchedMark
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-j5-memory'; target = $target; after = $memory; ringUia = $memory.ringUia; rings = $memory.rings; insetRings = $memory.insetRings; dispatched = $dispatched; paused = $memory.paused; t = $memory.t })
+    Assert-NoWatchPrompt -Step 'watch-keys-j5-memory'
+    if (-not $remembered) {
+        Problem "watch-keys-j5-memory: within 3 s the ring is on '$($memory.ringUia)' after down, expected control-audio-subtitle (the control used last): outer rings $($memory.rings), inset rings $($memory.insetRings)"
+        # An OK of the steps (10) to (19) would act on the control that has the ring; the step stops here instead.
+        Stop-WatchPanel -At 'watch-keys-j5-memory' -Reason 'the ring did not come back to the control used last, so the step stops before OK'
+    }
+    if ($target -cne 'ring') { Problem "watch-keys-j5-memory: pageActionResult [$target], expected [ring]" }
+    if ($dispatched -ne 0) { Problem "watch-keys-j5-memory: trustedKeyDispatched x$dispatched" }
+    if (-not (Test-Near -Value $memory.t -Target $before.t -Tolerance 0.5)) { Problem "watch-keys-j5-memory: t went from $($before.t) to $($memory.t)" }
+    if ($memory.paused -ne $true) { Problem 'watch-keys-j5-memory: the pause ended' }
+
+    # (10) to (19): the speed and the episode panel (ticket 13.7, D7). The ring stands on `control-audio-subtitle` after (8c).
     Test-WatchSidePanel -App $App -Press $press -Before (Get-WatchProbe)
     # (20) to (30): the volume panel and the timeline (ticket 13.8, D4, steps-14-watch-levels.ps1). The ring stands on `control-episodes` (a film: `control-speed`).
     $heldVolume = Test-WatchVolume -App $App -Press $press -Before (Get-WatchProbe)
@@ -411,4 +445,6 @@ function Test-WatchPanel {
         # An OK of part d would click the control that still has the ring; the step stops here instead.
         Stop-WatchPanel -At 'watch-keys-bar-back' -Reason 'the bar kept its ring after Back, so the step stops before OK'
     }
+    # (31) and (32), ticket 13.9 (D4, steps-14-watch-levels.ps1): down brings the ring to the timeline, the control used last, and Back hides it.
+    Test-WatchMemory -App $App -Press $press -Before (Get-WatchProbe)
 }

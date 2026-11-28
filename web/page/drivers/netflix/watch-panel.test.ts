@@ -759,8 +759,8 @@ describe('W8: leaving the app with the panel open', () => {
     expect(panelRinged()).toEqual([]);
     await vi.advanceTimersByTimeAsync(CLOSE_MS + TICK_MS);
     expect(panel()).toBeNull();
-    // The bar the OK brought has no key for 6 s and is gone (W11); onPause does not touch it until ticket 13.9.
-    await vi.advanceTimersByTimeAsync(BAR_RING_MS);
+    // The bar the OK brought is gone with the ring at the `pause` (W8, ticket 13.9), not 6 s later.
+    expect(ringed()).toEqual([]);
     vi.spyOn(video(), 'play').mockResolvedValue();
     expect(press('ok')).toBe('player');
   });

@@ -87,6 +87,13 @@
             (`volumeStopped`) and the pointer in the timeline (`timelineStopped`), both a problem when not 0. Records `watch-keys-volume-open`,
             `-volume-hold`, `-volume-keys`, `-volume-step`, `-volume-back`, `watch-keys-volume-held`, `watch-keys-timeline-up`, `-timeline-seek`,
             `-timeline-down`. OK on the timeline is not pressed live (it would change the pause of the account): Vitest covers it.
+            Ticket 13.9 (D4) adds the memory of the control used last and J5 through the bar. After (8), (8b) Back (`Send-WatchBack`): `handled:
+            true`, within 2 s no ring, no new `pageScreen`, no trusted key, `t` and the pause as before (`watch-keys-j5-bar-back`); (8c) down:
+            within 3 s `ringUia` `control-audio-subtitle` (the control used last, J5 step 6), one outer ring, `ring`, no trusted key
+            (`watch-keys-j5-memory`). After (9), `Test-WatchMemory` in steps-14-watch-levels.ps1: (31) down: within 3 s `ringUia` `timeline`
+            (the last use is (28) and (29)), one outer ring, `ring`, no trusted key, the pause as before (`watch-keys-memory-timeline`); (32)
+            Back: within 2 s no ring, `handled: true`, no new `pageScreen` (`watch-keys-memory-back`). Each failure before an OK or a Back
+            raises its problem and the marker `watch-panel:`; the key of the title never goes to the evidence.
          d. OK: within 3 s `paused` false, `t` grows, through `video.play()`: no new `trustedKeyDispatched`, `keydown` unchanged.
          e. Playing, over the time passed: right 0 < over <= 11, left -21 <= over <= -9.
          f. right held for 1200 ms: N new `action` of right, `trustedKeyDispatched {key: ArrowRight}` = N, N >= 4, and at least 3 skips
