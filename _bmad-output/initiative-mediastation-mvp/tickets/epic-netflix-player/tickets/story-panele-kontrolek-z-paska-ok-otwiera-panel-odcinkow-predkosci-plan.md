@@ -1,0 +1,183 @@
+---
+title: 'Panele kontrolek z paska: OK otwiera panel odcinków, prędkości i dźwięku i napisów, Back wraca na przycisk paska'
+type: 'feature'
+ticket: '7'
+created: '2026-11-28'
+status: 'ready-for-dev'
+baseline_revision: '46f6b58e05b408cedd0407efbc142356e37e26b2'
+route: 'full'
+route_source: 'pinned'
+risk: 'high'
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context: []
+warnings: ['oversized']
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Problem:** Po 13.6 OK na przyciskach odcinków i prędkości paska nic nie robi (`none`), a z panelami pasek się nie trzyma, a panel zamknięty przez Netflixa nie oddaje ringu przyciskowi (W7). CAP-8 na `watch` wymaga, żeby pilot doszedł do każdego panelu paska.
+
+**Approach:** Kontroler panelu z 12.9 obsługuje trzy rodzaje panelu: dźwięk i napisy (`click()`), odcinki i prędkość (najechanie wskaźnikiem), każdy z własnymi pozycjami, ruchem (W3), wyborem (W4) i ringiem `inset` (W9). Pasek otwiera panel przez OK, trzyma się przy otwartym panelu (W11), przyjmuje ring po Back (W5) i po zamknięciu panelu przez Netflixa (W7). Krok 14c kontroli D-pada dostaje panel prędkości i panel odcinków (otwarcie, ruch, Back, bez wyboru pozycji).
+
+## Boundaries & Constraints
+
+**Always:**
+- Łańcuch W6 bez zmian: `soleTargets`, nakładka, panel, pasek z ringiem, przycisk pominięcia, oglądanie (AD-6 „Pierwszeństwo (W6)”).
+- Otwarcie (AD-6 „OK na kontrolce”, decyzja 13.3 D2): odcinki i prędkość sekwencją najechania na przycisku (`pointerover`, `pointerenter`, `mouseover`, `mouseenter`, `pointermove`, `mousemove`, `buttons: 0`), bez `click()`; dźwięk i napisy `click()` jak w 12.9. Zamknięcie (Back, nakładka, `onPause`): zdarzenia opuszczenia na korzeniu panelu i na jego przycisku, dla każdego rodzaju.
+- Wybór (W4): pozycja prędkości i pozycja dźwięku i napisów `click()`; pozycja panelu odcinków (`episode-pane-back`, sezon, odcinek) pełna sekwencja wskaźnika w środku pozycji (najechanie, `pointerdown`, `mousedown`, `pointerup`, `mouseup`, `click`; `buttons: 1` tylko między `down` a `up`).
+- Każda pozycja panelu ma ring `inset` przez `withoutScroll` (W9); przewija się tylko lista panelu, nie strona i nie obraz.
+- Tylko niezaufane zdarzenia myszy i wskaźnika. Zaufane klawisze dalej tylko `Space`, `ArrowLeft`, `ArrowRight` (AD-1). `actionResult` z zamkniętej listy: `panel` przy otwarciu i wyborze, `ring` albo `none` przy ruchu (AD-7).
+- Zachowaj CRLF. Commity po ścieżkach, po angielsku. Kod i komentarze po angielsku.
+- Żywe przebiegi w granicach konta epiki (Notes 2026-11-27): kafelek kontroli albo kopia profilu, tytuł tylko z `progress-card`, pauza i powrót pozycji na końcu.
+
+**Never:**
+- Na żywo: bez kliku `control-next`, bez OK i bez żadnego zdarzenia wskaźnika na pozycji panelu odcinków, bez OK na pozycji panelu prędkości oraz dźwięku i napisów. Wybór pozycji, `episode-pane-back`, sezony i start innego odcinka sprawdza tylko Vitest.
+- Bez panelu głośności, suwaka i OK na głośności (zostaje `none`, wpis 13.8). Bez osi czasu (13.8), bez pamięci ostatniej kontrolki i zmian `onPause` poza zamknięciem każdego rodzaju panelu (13.9).
+- Bez nowego zaufanego klawisza, metody CDP, nowej wartości `PageActionTarget`, zmiany kontraktu Core i bez niezaufanych zdarzeń klawiatury.
+- Nie zmieniaj silnika fokusu (`runtime/focus.ts`), `PROMPTS` i `OVERLAY_MAIN` w `watch-dom.ts`. `CHROME` dostaje tylko korzenie nowych paneli (D2).
+- Nie dotykaj `config\` użytkownika, prawdziwych `profiles\`, zadań harmonogramu. Bez push, tagów, release'ów. Nie ustawiaj `hitl`.
+
+## I/O & Edge-Case Matrix
+
+„Panel” bez nazwy to każdy z trzech rodzajów. Ring w panelu zawsze `inset`.
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| OK na prędkości | ring paska na `control-speed`, `watch-speed.html` | najechanie na przycisk, 0 `click()` na nim, `panel`; ring na `playback-speed-item-active` | panel nie przychodzi w 2 s → ring zostaje na przycisku, następne OK otwiera znowu |
+| OK na odcinkach | ring na `control-episodes`, `watch-episodes.html` | najechanie, 0 `click()`, `panel`; ring na `episode-pane-item` z `episode-pane-item-now-playing` | jak wyżej |
+| OK na dźwięku i napisach | ring na `control-audio-subtitle` | jak w 13.6 (`click()`, ring na wyborze napisów) | — |
+| Drugie OK w czasie otwierania | panel jeszcze nie narysowany | `none`, bez drugiego najechania ani kliku | — |
+| Ruch w prędkości | ring na pozycji | ←/→ po pozycjach bez zawijania (`ring`, na końcu `none`); ↑/↓ `none` | — |
+| Ruch w odcinkach | ring na odcinku | ↑/↓ po `episode-pane-back` i odcinkach widocznej listy bez zawijania; ←/→ `none`; lista przewija się tak, że pozycja jest cała widoczna | — |
+| OK na pozycji prędkości | ring na nieaktywnej pozycji | 1 `click()`, `panel`; panel zostaje; ring na wybranej pozycji także po przerysowaniu (`-active` na niej) | OK na aktywnej: `click()` jak klik w Netflixie, nic się nie zmienia |
+| OK na `episode-pane-back` | ring na niej | pełna sekwencja wskaźnika, `panel`; gdy Netflix pokaże sezony: ring na sezonie z `aria-selected="true"` (bez niego na pierwszym) | — |
+| OK na sezonie | ring na sezonie | sekwencja, `panel`; gdy Netflix pokaże odcinki: ring na odcinku, który gra, a w innym sezonie na pierwszym `episode-pane-item` | — |
+| OK na odcinku (tylko Vitest) | ring na innym odcinku | sekwencja, `panel`; ring panelu i stan paska znikają bez przejęcia z W7 (D6) | — |
+| Pasek przy panelu (W11) | panel otwarty, bez klawisza 10 s (fałszywy zegar) | ruch na `player` co ≤ 1 s przez cały czas, każdy w innym punkcie; ring zostaje w panelu | — |
+| Back w panelu (W5) | każdy panel, bez nakładki | zdarzenia opuszczenia na korzeniu i przycisku, ring na przycisku tego panelu na pasku, `handled: true`, licznik chowania od nowa | przycisk niewidoczny → ring w pierwszym tiku z przyciskiem (jak 13.6) |
+| Netflix zamyka panel (W7) | panel z ringiem znika bez Back | ring na przycisku tego panelu, gdy jest widoczny, licznik od nowa; bez widocznego przycisku ring znika | przy nakładce ring na nakładce (W6) |
+| Nieudane zamknięcie (DW-201) | po Back panel zostaje w DOM także po ponowieniu | panel bez ringu nie bierze klawiszy (działają według paska); OK na jego przycisku bierze go z ringiem bez nowego otwarcia; Back na pasku chowa pasek, drugie Back `history.back` | OK na przycisku innego panelu otwiera tamten |
+| Nakładka przy panelu (W6) | panel otwarty, nakładka się pokazuje | panel zamknięty, ring na głównej akcji nakładki, ruch paska się kończy | — |
+| `onPause` przy panelu (W8) | każdy panel | panel zamknięty zdarzeniami opuszczenia, bez ringu | — |
+| Przyciski panelu nie są nakładką | otwarty panel prędkości albo odcinków | `overlayButtons` puste (pozycje `role="button"` i przyciski w odcinkach są w `CHROME`) | — |
+| Panel odcinków przy filmie | brak `control-episodes` | ring pomija miejsce (13.6), OK nie otwiera niczego | — |
+
+</intent-contract>
+
+## Code Map
+
+Maszyna planu: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`; sprawdzone poleceniem z AGENTS.md). Wszystkie pliki niżej mają CRLF.
+
+Fakty z pomiaru 13.1 (`## Wynik pomiaru` planu 13.1) i z surowego zrzutu `%LOCALAPPDATA%\MediaStation\logs\watch-bar-probe-20261127-231123\panel-*.html` (sprawdzone 2026-11-28, tylko struktura):
+- Prędkość: korzeń `watch-video-speed-controls` > `playback-speed`; 5 × `div[role="button"]` `playback-speed-item`, aktywna ma `data-uia="playback-speed-item-active"`; handler `onClick`. Po najechaniu zamyka ją opuszczenie przycisku, po `click()` opuszczenie korzenia.
+- Odcinki: korzeń `selector-episode`; `season-pane` z `season-pane-item-<id>` (`role="option"`, obecny sezon `aria-selected="true"`) i `episode-pane` z `episode-pane-back` i `episode-pane-item` (`role="option"`, grający ma `aria-selected="true"` i potomka `episode-pane-item-now-playing`). Oba panele są w DOM naraz; na zrzucie ekranu widać tylko listę odcinków, a sposobu ukrycia listy sezonów zrzut nie ma (CSS w CSSOM). Pozycje mają tylko `onPointerDown`. W `episode-pane-item` są elementy `button` (`button:-` w `results.json`). Po najechaniu zamyka panel opuszczenie przycisku.
+- Fixture `watch-episodes.html` nie ma `role="option"` ani `aria-selected`: sanitizer je usuwa.
+
+Driver Netflixa:
+- `web/page/drivers/netflix/watch-panel-kinds.ts` (nowy, CRLF, liść: import tylko z `watch-dom.ts`) -- tabela rodzajów z D1: korzeń, przycisk, miejsce paska (`BarSlot`), sposób otwarcia, pozycje, pozycja startowa, ruch klawiszem, wybór, kontener przewijania.
+- `web/page/drivers/netflix/watch-panel-controller.ts` -- dziś tylko dźwięk i napisy (`PANEL_BUTTON` l. 9, `PANEL_ITEM` l. 10, `columnHome`, `panelHome`, `panelKey` l. 193). Uogólnij na rodzaje z `watch-panel-kinds.ts`: `openPanel(document)` zwraca otwarty panel każdego rodzaju (z rodzajem); `openPanelFromBar(document, focus, kind)` (l. 175) otwiera przez `click()` albo najechanie; `failedClose` tylko panel tego samego rodzaju; `panelOpening.clicked` → „otwarcie wysłane” dla obu sposobów; `ringPanel` l. 138 i `panelKey` przez rodzaj; `ringPanelItem` l. 94 przewija kontener rodzaju; `closePanel` l. 124 wysyła opuszczenie na korzeń i na przycisk (AD-6); `syncPanel` l. 248 zwraca rodzaj panelu, który zniknął bez zamknięcia przez driver, gdy miał ring (W7), inaczej `null`. Pozostała logika 12.9 i 12.14 (`panelClosing`, ponowienie, `panelDismiss`, zegar widoczności) bez zmian.
+- `web/page/drivers/netflix/watch-dom.ts` -- `CHROME` l. 16: dodaj korzenie `[data-uia="selector-episode"]` i `[data-uia="watch-video-speed-controls"]` (D2). Stała `PANELS` (selektor korzeni wszystkich trzech rodzajów) obok `PANEL`. `dispatchMouse` l. 55 dostaje opcję `buttons` (domyślnie 0) dla sekwencji wyboru w odcinkach; albo nowa funkcja `pressPointer(element)` tu, z kolejnością z Always.
+- `web/page/drivers/netflix/watch-bar-controller.ts` -- `barAction` l. 160–172: OK na `episodes`, `speed`, `audio-subtitle` → `openPanelFromBar(document, focus, slot)`; `volume` dalej `none` (13.8). `syncBar` l. 179–184: przy otwartym panelu ruch co `BAR_NUDGE_MS` bez limitu `BAR_HOLD_MS` i bez zejścia po `BAR_RING_MS` (W11), stan paska bez ringu; nowy eksport `ringBarButton(document, focus, slot)` dla W7: ring na widocznym przycisku miejsca, `keyAt = now`, ruch; bez widocznego przycisku nic. Komentarze l. 160–161 i nagłówek: stan po 13.7.
+- `web/page/drivers/netflix/driver.ts` -- `onTick` l. 711–725: wynik `syncPanel`; bez nakładki i z rodzajem zgubionego panelu → `ringBarButton` przed `syncBar`. `onBack` l. 740–747: `showBar(document, focus, <miejsce rodzaju panelu>)` zamiast stałego `'audio-subtitle'`. `onPause` l. 781: każdy rodzaj panelu (`PANELS`). Nagłówek l. 10–13: panele odcinków i prędkości. `onAction` bez zmian w kolejności.
+- `web/scripts/sanitize-fixture.mjs` l. 122–130 i `web/page/drivers/netflix/fixture-guard.ts` l. 147–153 -- zamknięte zbiory: `role` + `option`, nowy `aria-selected` (`true`, `false`), z komentarzem: driver po nim poznaje obecny sezon (W3). Testy obu: `sanitize-fixture.test.ts`, `fixture-guard.test.ts`.
+- `web/page/drivers/netflix/fixtures/watch-episodes.html` -- `role="option"` i `aria-selected` na `season-pane-item-*` (`true` na `season-pane-item-11`), `episode-pane-back` i `episode-pane-item` (`true` na pozycji z `now-playing`), jak w surowym zrzucie; reszta bez zmian. `watch-bar-fixtures.test.ts`: asercja obecnego sezonu i grającego odcinka.
+
+Testy Vitest (CRLF):
+- Nowy `web/page/drivers/netflix/watch-panels.test.ts` (wzór: `watch-panel.test.ts` l. 1–200: cały runtime, `deliver`, tik, fałszywy zegar, makieta Netflixa, `layout`). Makieta: najechanie na `control-speed`/`control-episodes` rysuje panel z szablonu fixture'a (opóźnienie konfigurowalne), opuszczenie przycisku albo korzenia usuwa go po `CLOSE_MS`; `click()` na pozycji prędkości przenosi `-active`; `pointerdown` na `episode-pane-back` chowa `episode-pane` i pokazuje `season-pane` (`style.visibility`), na sezonie odwrotnie, na odcinku zapisuje wybór. Przypadki każdego wiersza macierzy, kolejność i `isTrusted: false` każdego zdarzenia, `buttons` w sekwencji, 0 `trustedKey`.
+- `watch-bar.test.ts` l. 487 (`it.each` OK na głośności, odcinkach, prędkości → `none`): zostaje tylko głośność; odcinki i prędkość przechodzą do `watch-panels.test.ts`.
+- `watch-panel.test.ts` -- regresja 12.9, 12.14, 13.6 bez zmian zachowania; dopisz W7 (Netflix zamyka panel → ring na `control-audio-subtitle`) i W11 (ruch paska przy otwartym panelu). Zmiany oczekiwań tylko tam, gdzie W7 i W11 zmieniają wynik.
+- `check-watch-panel.test.ts` -- nowe pola sondy z D7 na `watch-speed.html` i `watch-episodes.html`.
+
+Kontrola D-pada (krok 14c, D7):
+- `tools/check-netflix-dpad/steps-14-watch-panel.ps1` -- po (8) Back z panelu dźwięku i napisów: części prędkości i odcinków z D7, potem (9) Back na pasku jak dziś. Limit 600 linii na plik (`tools/check-dpad-verdict.ps1`): przy przekroczeniu nowy plik kroku, wpis w `$dpadFiles` i dot-source w `tools/check-netflix-dpad.ps1` jak w 13.6.
+- `tools/check-netflix-dpad/page-expressions.ps1` -- `$WatchProbeTemplate` l. 282–304: pola z D7. Strażnik `$WatchPromptGuardTemplate` l. 352–390: zatrzymuje i liczy w `panelStopped` także `click` na `playback-speed-item*` oraz `pointerdown`, `mousedown` i `click` na pozycjach `selector-episode`.
+- `tools/check-watch-keys-prompt.ps1` -- symulowany odtwarzacz: panel prędkości i odcinków (otwarcie, ruch, Back) i przypadki zatrzymań nowych części.
+
+Dokumenty (stan kodu i wynik pomiaru, reguły bez zmian):
+- `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- l. 219 (stan kodu 13.6), l. 228 („Czy panel otwarty najechaniem stoi przy ruchu paska, nie jest zmierzone …”): stan po 13.7 i wynik żywego pomiaru z D7.
+- `_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md` -- l. 200 „Stan drivera”: stan po 13.7.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-198 i DW-201: `Update 2026-11-28 (auto), Dev 13.7`.
+- Świeży worktree: `web/node_modules` nie istnieje, więc najpierw `npm ci` w `web/`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `web/scripts/sanitize-fixture.mjs`, `web/page/drivers/netflix/fixture-guard.ts`, ich testy, `web/page/drivers/netflix/fixtures/watch-episodes.html`, `watch-bar-fixtures.test.ts` -- `role="option"` i `aria-selected` według Code Map -- obecny sezon i grający odcinek w fixture'ze (W3).
+- [ ] `web/page/drivers/netflix/watch-dom.ts` -- `CHROME` z korzeniami nowych paneli, `PANELS`, wybór wskaźnikiem z `buttons` -- D2, AD-6.
+- [ ] `web/page/drivers/netflix/watch-panel-kinds.ts`, `web/page/drivers/netflix/watch-panel-controller.ts` -- rodzaje paneli według D1, D3, D4, D6 -- W3, W4, W7, W9, AD-6 „OK na kontrolce”.
+- [ ] `web/page/drivers/netflix/watch-bar-controller.ts` -- OK otwiera panele, trzymanie przy panelu, `ringBarButton` -- W1, W5, W7, W11.
+- [ ] `web/page/drivers/netflix/driver.ts` -- `onTick`, `onBack`, `onPause`, nagłówek według Code Map -- W5, W6, W7, W8.
+- [ ] `web/page/drivers/netflix/watch-panels.test.ts`, `watch-bar.test.ts`, `watch-panel.test.ts`, `check-watch-panel.test.ts` -- przypadki każdego wiersza macierzy z fałszywym zegarem i makietą Netflixa -- dowód na fixture'ach.
+- [ ] `tools/check-netflix-dpad/steps-14-watch-panel.ps1` (albo nowy plik kroku), `tools/check-netflix-dpad/page-expressions.ps1`, `tools/check-watch-keys-prompt.ps1`, w razie podziału `tools/check-netflix-dpad.ps1` -- krok 14c według D7 i self-test -- verify wpisu.
+- [ ] Żywe przebiegi w etapie dev (raz; nowe części kroku 14c biegną na żywo już w dev): po `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` z gałęzi, po kolei `tools/check-netflix-dpad.ps1`, `tools/check-netflix-pause.ps1`, `tools/check-smoke.ps1`; w Implementation Notes: maszyna, kod wyjścia, katalog dowodów, wynik `panelHeld` z D7, czerwone kroki z D8. Gdy `panelHeld` jest `false`, D5.
+- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, `_bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- stan kodu, wynik pomiaru najechania i `Update` DW-198, DW-201 według Code Map -- opis zgodny z kodem.
+
+**Acceptance Criteria:**
+- Given gałąź po zmianach, when w `web/` biegną `npm run contracts`, `npm run typecheck`, `npm test`, then każde kończy się kodem 0, a wypis Vitest ma przypadki każdego wiersza macierzy w `watch-panels.test.ts` oraz przypadki W7 i W11 w `watch-panel.test.ts`.
+- Given chwilowe usunięcie gałęzi `episodes` i `speed` z OK w `barAction` (jak w 13.6), when `npm test`, then przypadki otwarcia, ruchu i Back w `watch-panels.test.ts` dają FAIL; po cofnięciu PASS.
+- Given gałąź po zmianach, when biegną `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-watch-keys-prompt.ps1`, `tools/check-dpad-verdict.ps1`, `tools/check-dpad-title-steps.ps1`, `tools/check-dpad-login-step.ps1`, then każdy kończy się kodem 0.
+- Given aplikacja z gałęzi na bieżącej maszynie, when biegnie `tools/check-netflix-dpad.ps1`, then kod 0, a dowody mają rekordy kroku 14c z D7: panel prędkości otwarty przez OK na `control-speed` z ringiem `inset` na aktywnej pozycji, panel stoi 3 s przy ruchu paska (`panelHeld` true), ruch ringu po pozycjach, `rate` przed i po bez zmian, Back stawia ring na `control-speed`; to samo dla odcinków z ringiem na grającym odcinku i Back na `control-episodes` (albo rekord `watch-keys-episodes-skipped` przy filmie); `panelStopped` 0 i `nextStopped` 0; albo tylko czerwony krok z D8.
+- Given aplikacja z gałęzi, when biegną `tools/check-netflix-pause.ps1` i `tools/check-smoke.ps1`, then każdy kończy się kodem 0 albo tylko czerwonym krokiem z D8.
+- Given `git diff --stat 46f6b58e05b408cedd0407efbc142356e37e26b2`, when czytasz liczby linii, then każdy zmieniony plik pokazuje tylko zmienione linie (CRLF), a `runtime/focus.ts`, `src/` i `config\` nie są na liście.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**D1. Rodzaje paneli (2026-11-28 (auto), Plan 13.7).** Jeden kontroler, trzy wpisy tabeli; nazwa rodzaju to miejsce paska (`BarSlot`), więc pasek i panel mówią tym samym słowem:
+
+| Rodzaj | Korzeń | Przycisk | Otwarcie | Pozycje | Start | Ruch | Kontener przewijania |
+|---|---|---|---|---|---|---|---|
+| `audio-subtitle` | `selector-audio-subtitle` | `control-audio-subtitle` | `click()` | `li` audio i napisów (12.9) | wybór napisów | jak 12.9 | `ul` |
+| `speed` | `watch-video-speed-controls` | `control-speed` | najechanie | `[data-uia^="playback-speed-item"]` | `-active`, inaczej pierwsza | ←/→ | brak |
+| `episodes` | `selector-episode` | `control-episodes` | najechanie | widoczna lista: `episode-pane-back` + `episode-pane-item` albo `season-pane-item-*` | D4 | ↑/↓ | najbliższy przodek pozycji w korzeniu z `overflow-y` `auto` albo `scroll` |
+
+Przerysowanie: ring, który wypadł z DOM albo stoi na pozycji niewidocznej listy, wraca na pozycję startową widocznej listy (dla prędkości to pozycja `-active`, czyli wybrana; W4). Zdanie wpisu „Dzisiejsze ↓ prosto do panelu dźwięku i napisów znika” (W1) spełnił już wpis 13.6 (D1 planu 13.6); ten wpis tego nie zmienia, a test ↓ z 13.6 zostaje.
+
+**D2. `CHROME` (2026-11-28 (auto)).** Pozycje prędkości mają `role="button"`, a pozycje odcinków mają w środku elementy `button`. Bez korzeni tych paneli w `CHROME` `overlayButtons` uznałby otwarty panel za nakładkę, a W6 zamknąłby go i dał ring „nakładce”. Dlatego `CHROME` dostaje oba korzenie; panel głośności doda 13.8. Heurystyka nakładki poza tym bez zmian.
+
+**D3. Trzymanie i W7 (2026-11-28 (auto)).** Przy otwartym panelu `syncBar` wysyła ruch co `BAR_NUDGE_MS` bez końca (W11, AD-6 „Pokazanie i trzymanie”), na `player`, jak w 13.6. Panel z ringiem, który znika bez zamknięcia przez driver (bez `panelClosing`), to zamknięcie przez Netflixa: ring idzie na przycisk tego rodzaju, gdy jest widoczny, a licznik chowania startuje od tej chwili (jak przy Back, W5); bez widocznego przycisku ring znika. Przy nakładce wygrywa W6.
+
+**D4. Lista odcinków (2026-11-28 (auto)).** Widoczna lista to `episode-pane` albo `season-pane`, której środek leży w prostokącie korzenia i która nie ma `visibility: hidden`; gdy obie spełniają ten warunek, `episode-pane`. Pozycje do ruchu to wszystkie pozycje widocznej listy, także przewinięte poza widok. Start: na liście odcinków odcinek z `episode-pane-item-now-playing`, a bez niego pierwszy `episode-pane-item`; na liście sezonów sezon z `aria-selected="true"`, a bez niego pierwszy (W3). Sposób ukrycia listy sezonów u Netflixa nie jest zmierzony; żywy krok D7 zapisuje `seasonShown` i `episodeShown` według tej reguły po otwarciu.
+
+**D5. Zapas, gdy panel z najechania nie stoi (AD-6 „OK na kontrolce”).** Gdy żywy krok D7 da `panelHeld` false dla prędkości: prędkość otwiera `click()` (zamyka ją opuszczenie korzenia, pomiar 13.1), zapis w Plan Change Log i w AD-6 l. 228, drugi żywy przebieg. Gdy `panelHeld` false dla odcinków: etap dev kończy się `blocked` z pytaniem do architektury, bo panel odcinków po `click()` zamyka tylko `Escape`, którego driver nie wysyła, a zmiana sposobu zamknięcia to poprawka AD-6, nie decyzja wpisu.
+
+**D6. OK na odcinku (2026-11-28 (auto)).** Wybór innego odcinka zmienia tytuł, a W3 mówi, że panel i pasek znikają. Driver po sekwencji wyboru na `episode-pane-item` zdejmuje ring panelu i stan paska tak jak przy wyjściu z panelu przez driver, więc W7 nie stawia ringu na `control-episodes`. OK na `episode-pane-back` i na sezonie zostawia panel otwarty.
+
+**D7. Krok 14c: panele prędkości i odcinków (żywa kontrola).** Po (8) z 13.6 (ring na `control-audio-subtitle`): (10) → do `control-speed` (każdy klawisz zmienia `ringUia`; brak `control-speed` w rzędzie to problem); (11) OK: w 5 s `panelKind` `speed`, jeden ring `inset` na pozycji z `active` true, 0 ringów zewnętrznych, `[panel]`, `rate` jak przed; (12) 3 s bez klawisza: dalej `panelKind` `speed` i ten sam ring → `panelHeld` true; (13) ← albo → (w stronę, w której jest sąsiad) i z powrotem: ring zmienia pozycję i wraca, `[ring]`, `rate` bez zmian; (14) Back: w 3 s panel zamknięty, `ringUia` `control-speed`, `handled: true`, 0 nowych `pageScreen`, `rate` jak przed; (15) ← najwyżej 2 razy, aż `ringUia` = `control-episodes` (każdy klawisz zmienia `ringUia`); brak tej kontrolki w rzędzie (film) → rekord `watch-keys-episodes-skipped` i przejście do (9); (16) OK: w 5 s `panelKind` `episodes`, ring `inset` na `episode-pane-item` z `nowPlaying` true, `seasonShown` i `episodeShown` w rekordzie; (17) 3 s bez klawisza → `panelHeld`; (18) ↑ i ↓: ring zmienia pozycję i wraca, bez OK; (19) Back: ring na `control-episodes`, `handled: true`, 0 `pageScreen`; potem (9) Back na pasku jak dziś. Każdy klawisz przez `Press-WatchKeyDom`, bez zaufanego klawisza, `paused` i `t` bez zmian. Każdy błąd przed OK albo Back zatrzymuje krok znacznikiem `watch-panel:` (Back bez ringu to `history.back`, a OK przy ringu w panelu mógłby wybrać pozycję). Sonda dostaje: `panelKind` (`audio-subtitle`, `speed`, `episodes` albo `null`), `panelRing` z `kind` i dla prędkości `active`, dla odcinków `uia` i `nowPlaying`, pola `seasonShown`, `episodeShown` i `rate` (`video.playbackRate`); `panel` zostaje dla dźwięku i napisów. Rekordy: `watch-keys-speed-open`, `-speed-hold`, `-speed-walk`, `-speed-back`, `watch-keys-episodes-open`, `-episodes-hold`, `-episodes-walk`, `-episodes-back`; tylko `data-uia`, liczby i wartości logiczne.
+
+**D8. Znane czerwone kroki bramek (AGENTS.md).** Tylko z tym podpisem i z rekordem: krok 14 `tools/check-netflix-dpad.ps1`, wyłącznie problem `watch-keys-paused-left` (DW-156); krok 8e `tools/check-netflix-pause.ps1`, `none in 40 s` ze stanem strony (DW-255), a pierwszy przebieg z czerwonym 8e powtórz raz. Krok 14 nie idzie do `$ExcludedSteps`: każdy inny problem kroku 14, także paneli, to `fail`. Ekran `limit` daje „nie dotyczy” z powodem.
+
+## Verification
+
+**Commands:**
+- `npm ci` w `web/` (świeży worktree) -- expected: kod 0.
+- `npm run contracts`, potem `npm run typecheck`, potem `npm test` w `web/` -- expected: każde kod 0.
+- `dotnet test MediaStation.slnx` w katalogu repo -- expected: kod 0 (kontrakt Core się nie zmienia; bramka merge'a; znany flake DW-348 `SingleInstanceTests.An_abandoned_mutex_is_taken_with_a_warning` tylko po porównaniu z `master`).
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-watch-keys-prompt.ps1`, to samo dla `tools/check-dpad-verdict.ps1`, `tools/check-dpad-title-steps.ps1`, `tools/check-dpad-login-step.ps1` -- expected: każdy kod 0.
+- `tools/check-checks-module.ps1`, `tools/check-run-entries.ps1` w 5.1 i w `pwsh -NoProfile -File`, oraz `tools/run-all-check-selftests.ps1` w 5.1 i w pwsh 7 -- expected: każdy kod 0.
+- `git diff --stat 46f6b58e05b408cedd0407efbc142356e37e26b2` -- expected: tylko pliki z Tasks i ten plan, bez pełnych przepisań (CRLF).
+
+**E2E (fp-e2e stage):**
+- Na bieżącej maszynie po `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` z gałęzi, po kolei: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` (krok 14c z D7), `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-pause.ps1`, `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1` (krok 5: `--smoke netflix` na kopii profilu). Oczekiwane: kod 0 albo tylko czerwony krok z D8; `VERDICT`, katalog dowodów i `panelHeld` obu paneli w planie.
+- Wybór pozycji w panelach, `episode-pane-back`, sezony, start innego odcinka, OK na `control-next` i prawdziwy pilot: nie dotyczy na żywo (inny odcinek albo zmiana ustawień na koncie, Notes epiki 2026-11-27); sprawdza je Vitest, a pilot idzie do zbiorczego odbioru na UM760.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+### Etap planu
+
+Etap: plan (Plan 13.7), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
+Wynik: plan na trasie `full` (`pinned`), `risk: high` jak we wpisie (trzy rodzaje panelu w kontrolerze z 12.9, trzymanie paska przy panelu, W7, nowe części kroku 14c żywej kontroli). Bramka READY FOR DEVELOPMENT: po jednej naprawie (nazwa rekordu w AC4, zdanie o ↓ z W1 w D1) przeszła. Decyzje (auto): D1 tabela rodzajów paneli, D2 korzenie paneli odcinków i prędkości w `CHROME` (inaczej ich przyciski byłyby nakładką W6), D3 trzymanie paska przy panelu i przejęcie ringu po zamknięciu przez Netflixa z licznikiem od nowa, D4 reguła widocznej listy w panelu odcinków, D5 zapas `click()` dla prędkości i `blocked` dla odcinków, gdy panel z najechania nie stoi przy ruchu paska, D6 OK na odcinku kończy panel i pasek bez W7, D7 krok 14c z panelami prędkości i odcinków bez wyboru pozycji, D8 znane czerwone kroki (DW-156, DW-255). Fixture `watch-episodes.html` dostaje `role="option"` i `aria-selected` z surowego zrzutu 13.1 (sanitizer je usuwał). Ostrzeżenie `oversized`. Render skilla: `render_skill.py` dał `[WinError 5]`, `tools/render-skill-retry.py` przeszedł (AGENTS.md). `tickets.py find 13.7` bez folderu dał „no active initiative”; z folderem epiki przeszedł. Żywe bramki raz w etapie dev według briefu, mimo kroku dołączonego skilla, który zostawia je etapowi E2E (jak w 13.5 i 13.6).
