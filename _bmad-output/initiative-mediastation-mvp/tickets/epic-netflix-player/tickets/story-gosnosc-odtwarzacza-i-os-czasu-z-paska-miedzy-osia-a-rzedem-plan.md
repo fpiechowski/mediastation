@@ -225,3 +225,28 @@ Przegląd (`thorough`, `lenses_ran`: blind-hunter, edge-case-hunter, verificatio
 Residual: `followup_review_recommended` zostaje `false` (nic nie zatwierdzono na poziomie `high`; ryzyko nieznane to tylko brak smoke i `dotnet test`).
 
 Smoke `--smoke netflix`: pominięty w dev (decyzja Ticket leada 2026-11-28 (auto), odmowa uprawnienia w sesji dev); uruchamia go etap weryfikacji. `dotnet test MediaStation.slnx`: 0 (5443 zaliczone, 1 pominięty, 0 niepowodzeń).
+
+## Verification checks
+
+### Attempt 1
+
+Maszyna: UM760 (host `MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`). HEAD: `d383a24dfd7d5d271d3a0991e99683eb0ade0f94`. Czas: 2026-11-28 18:38. Drzewo robocze było czyste przed zapisem tej sekcji.
+
+| Scenariusz | Polecenie lub działanie | Kto | Wynik | Dowód |
+|---|---|---|---|---|
+| `git diff --stat 46b9670` bez `runtime/focus.ts`, `src/`, `config\` | `git diff 46b9670 --stat` | this stage | pass | 22 pliki; tylko pliki z Tasks i plan; `src/`, `config\` i `focus.ts` poza listą |
+| `npm run contracts`, `typecheck`, `npm test` | w `web/` | this stage | pass | kody 0, 0, 0; 58 plików, 2306 testów (w tym nowe `watch-volume.test.ts` i `watch-timeline.test.ts`) |
+| `check-watch-keys-prompt`, `check-dpad-verdict`, `check-dpad-title-steps`, `check-dpad-login-step` | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/<skrypt>.ps1` | this stage | pass | każdy kod 0 |
+| `tools/run-all-check-selftests.ps1` w 5.1 | jak wyżej | this stage | pass | kod 0 |
+| `tools/run-all-check-selftests.ps1` w pwsh 7 | `pwsh -NoProfile -File ...` | this stage | could-not-run | polecenie skończyło się w tle, ale odczyt jego pliku wyjścia został odrzucony i sesja stanęła; kod wyjścia nie jest potwierdzony (dev #1 zapisał 0 w 5.1 i pwsh) |
+| `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` | jak wyżej | this stage | pass | `publish=0` |
+| Mutacja gałęzi `volume` w `panelKey` i gałęzi osi w `barAction` daje FAIL | — | — | could-not-run | nie uruchomiono; zapis dev #1 mówi o FAIL po mutacji i PASS po cofnięciu (nie sprawdzony przez ten etap) |
+| `tools/check-netflix-dpad.ps1` (krok 14c, rekordy D4; powtórzenie przy `[16] inputHookReregistered`) | — | — | could-not-run | nie uruchomiono: etap stanął po odrzuceniu wywołania narzędzia, zanim zaczęły się żywe kontrole |
+| `tools/check-netflix-pause.ps1` | — | — | could-not-run | jak wyżej |
+| `tools/check-smoke.ps1` (`--smoke netflix`) | — | — | could-not-run | jak wyżej; dev też go nie uruchomił (odmowa uprawnienia w jego sesji), więc nadal brak dowodu |
+| `dotnet test MediaStation.slnx` | — | dev #1 | not-applicable | rekord dev: kod 0 (5443 zaliczone); C# bez zmian w diffie; nie powtarzano |
+| `repeat` na osi i suwaku, granice, pilot | — | — | not-applicable | jak w planie: sprawdza Vitest (pass wyżej), pilot idzie do odbioru na UM760 |
+
+Żywe kontrole nie zostały uruchomione. Powód: po odrzuconym wywołaniu narzędzia sesja zatrzymała się i nie podjęła ich z własnej decyzji. To nie jest wynik kontroli, tylko jej brak.
+
+Verification verdict: could-not-run
