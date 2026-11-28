@@ -3888,3 +3888,12 @@ severity: low
 reason: 13.1 dodał pierwszy plik `tools/*.test.mjs` (16 przypadków reguły DW-180, `dispatch` i `openBrowse`). Biegnie tylko ręcznie z `verify` ticketu, więc późniejsza zmiana modułu sond może go zepsuć bez czerwonej bramki. Do zrobienia: `node --test tools/` w `merge_checks` dla zmian w `tools/` (decyzja orkiestracji) albo w `run-all-check-selftests.ps1`.
 owner: epic-netflix-player
 status: open
+
+### DW-369: `tools/check-netflix-dpad.ps1` krok 16 bywa czerwony przez `warn inputHookReregistered` (`silentHold`), choć gałąź nie zmienia `src/`.
+origin: Build lead epic-netflix-player, budowa 13.7 i 13.8, 2026-11-28 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App` (`HookWatchdog`, `InputPolicy.ResetHookState`, DW z 11.15), `tools/check-netflix-dpad.ps1` (krok 16, ostrzeżenia z logu)
+source_spec: epic-deploy-resilience, ticket 11.15 (watchdog hooka na wątku Input)
+severity: low (dev 13.7: przebieg 3 z 4 z tym ostrzeżeniem, takie samo ostrzeżenie o 08:20 przed zmianami 13.7; dev 13.8: przebiegi 1 i 2 z 3 czerwone tylko przez nie; weryfikacje 13.7 i 13.8 #2 bez niego; krok 14c zawsze zielony)
+reason: Watchdog widzi wpis klawiatury bez zdarzenia hooka dłużej niż 3000 ms i rejestruje hooki ponownie z jednym `warn`. Kontrola D-pada liczy każde `warn` z logu jako problem kroku 16. Przyczyny nie ustalono: możliwe, że długie przytrzymanie klawisza w kontroli albo obciążenie maszyny przez równoległe sesje (dotnet test, przeglądarka) opóźnia hook. Do rozstrzygnięcia: czy to fałszywy alarm watchdoga przy celowym przytrzymaniu w kontroli, czy prawdziwa utrata hooka; potem albo próg/wyjątek w watchdogu, albo znany czerwony krok w kontroli.
+owner: epic-netflix-player
+status: open
