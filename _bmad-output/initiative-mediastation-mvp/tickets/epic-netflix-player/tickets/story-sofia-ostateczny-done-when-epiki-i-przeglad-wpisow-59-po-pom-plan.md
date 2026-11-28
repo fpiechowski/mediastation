@@ -3,7 +3,7 @@ title: 'Sofia: ostateczny Done when epiki i przegląd wpisów 5–9 po pomiarze,
 type: 'chore'
 ticket: '4'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: 'addec069736d1860b130dc74f73d7aac3ad73d42'
 route: 'full'
 route_source: 'pinned'
