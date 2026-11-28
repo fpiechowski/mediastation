@@ -27,6 +27,7 @@ namespace MediaStation.App.Shell;
 /// The cursor is visible over the panel (DW-232), and the window hands its own mouse messages to the panel with the key under the cursor (<see cref="Pointer"/>,
 /// ticket 8.6); what they mean is the panel's decision, not the window's. The window also owns the one-shot <see cref="DispatcherTimer"/> that measures the hold of
 /// the left button for the port (<see cref="IOskHoldTimer"/>, ticket 8.16): it only elapses when the panel asked for a term, and the panel decides what the term means.
+/// At a term the port also asks the window where the cursor is (<see cref="ReadPointer"/>, DW-339), because a held button that leaves the window gets no message that could end the hold.
 /// </summary>
 internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
 {
@@ -279,6 +280,26 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         }
 
         handler(pointer);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// The position is the one the system holds (<see cref="ReadMouse"/>) in window coordinates; outside the window's own bounds the key is <c>null</c>, inside it is
+    /// <see cref="KeyAt"/>. The message says the button is down on purpose: the read does not judge the button, because a release inside the window has its own
+    /// <see cref="OskPointerKind.Up"/> in the queue, and a read of the state that raced it could lose a click. A press that ended outside the window is ended by the
+    /// cursor that is no longer over the held key.
+    /// </remarks>
+    public OskPointerEvent? ReadPointer()
+    {
+        // Without a presentation source (the window being torn down) PointFromScreen throws (AD-4).
+        if (PresentationSource.FromVisual(this) is null || ReadMouse() is not { } at)
+        {
+            return null;
+        }
+
+        var inWindow = PointFromScreen(new Point(at.X, at.Y));
+        var inside = inWindow.X >= 0 && inWindow.X < ActualWidth && inWindow.Y >= 0 && inWindow.Y < ActualHeight;
+        return new OskPointerEvent(OskPointerKind.Move, at.X, at.Y, inside ? KeyAt(inWindow) : null, LeftButtonDown: true);
     }
 
     /// <summary>Hands on the move with the button up that waits for the end of its input pass (<see cref="RaisePointer"/>), if there is one, as it was raised.</summary>

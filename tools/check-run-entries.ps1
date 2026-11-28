@@ -602,7 +602,7 @@ $seriesCase = Get-SeriesExitFindings -AtExit 2 -AfterExit 2 -Later 2 -Dropped 2 
 Report-Problems 'dw280-series-release-reached-the-page' @($seriesCase.problems) 'release outside the window reached the page' 1
 $seriesCase = Get-SeriesExitFindings -AtExit 0 -AfterExit 0 -Later 0 -Dropped 0 -PageClicks 0
 Report-Problems 'dw280-series-never-started' @($seriesCase.problems) 'series was not running' 1
-# DW-339 (ticket 11.17, E2E attempt 1): the series that goes on after the exit and the release is the product's, named apart from the problems of the check.
+# DW-339 (ticket 11.17, E2E attempt 1; fixed by ticket 13.14): the series that goes on after the exit and the release is the product's, named apart from the problems of the check in the record (both are problems of the run now).
 # The run of attempt 1: 2 deletions at the exit, 7 after it, 14 after the release, 8 characters lost of a field of 8.
 $gapFindings = Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 14 -Dropped 8 -PageClicks 0 -LengthBefore 8
 Report-Problems 'dw339-series-gap-of-attempt-1-is-the-product-gap' @($gapFindings.productGap) 'went on after the cursor left the window' 2
@@ -636,18 +636,18 @@ Report-Problems 'review-series-cursor-that-left-keeps-the-product-gap' @($gapFin
     function Problem { param([string]$Message) $problems.Add(('[{0}] {1}' -f $script:currentStep, $Message)) }
     try {
     $StrictKnownRed = $false
-    Add-KnownRed -Dw 'DW-339' -Message 'cursor-series-exit: the series went on'
-    Report-Problems 'dw339-known-red-is-listed-not-a-problem' @($problems) '' 0
-    Report -Variant 'steps' -Name 'dw339-known-red-is-listed-with-step-and-entry' -Got (($knownRed -join '|') + ' ' + (@(Get-Content -LiteralPath $knownRedJsonl | ForEach-Object { ($_ | ConvertFrom-Json).stage }) -join ',')) -Expect '[4] cursor-series-exit: the series went on (DW-339) known-red'
+    Add-KnownRed -Dw 'DW-0' -Message 'cursor-series-exit: the series went on'
+    Report-Problems 'known-red-is-listed-not-a-problem' @($problems) '' 0
+    Report -Variant 'steps' -Name 'known-red-is-listed-with-step-and-entry' -Got (($knownRed -join '|') + ' ' + (@(Get-Content -LiteralPath $knownRedJsonl | ForEach-Object { ($_ | ConvertFrom-Json).stage }) -join ',')) -Expect '[4] cursor-series-exit: the series went on (DW-0) known-red'
     $StrictKnownRed = $true
-    Add-KnownRed -Dw 'DW-339' -Message 'cursor-series-exit: the series went on'
-    Report-Problems 'dw339-strict-known-red-is-a-problem' @($problems) 'cursor-series-exit: the series went on \(DW-339, -StrictKnownRed\)' 1
-    Report -Variant 'steps' -Name 'dw339-strict-known-red-is-not-listed-again' -Got ([string]$knownRed.Count) -Expect '1'
-    # The routing: a fault of the check is a Problem, a gap of the product is a known red, never the other way round.
+    Add-KnownRed -Dw 'DW-0' -Message 'cursor-series-exit: the series went on'
+    Report-Problems 'known-red-strict-is-a-problem' @($problems) 'cursor-series-exit: the series went on \(DW-0, -StrictKnownRed\)' 1
+    Report -Variant 'steps' -Name 'known-red-strict-is-not-listed-again' -Got ([string]$knownRed.Count) -Expect '1'
+    # The routing (ticket 13.14, DW-339 fixed): a fault of the check and a gap of the product are both a Problem; nothing of the series is a known red now.
     $StrictKnownRed = $false
     $problems.Clear(); $knownRed.Clear()
     Add-SeriesExitFindings -Findings (Get-SeriesExitFindings -AtExit 2 -AfterExit 7 -Later 9 -Dropped 9 -PageClicks 1 -LengthBefore 20)
-    Report -Variant 'steps' -Name 'dw339-routing-a-page-click-is-a-problem-and-the-gap-is-known-red' -Got ('problems={0} knownRed={1} click={2}' -f $problems.Count, $knownRed.Count, @($problems | Where-Object { $_ -match 'reached the page as a click' }).Count) -Expect 'problems=1 knownRed=2 click=1'
+    Report -Variant 'steps' -Name 'dw339-routing-a-gap-is-a-problem-not-known-red' -Got ('problems={0} knownRed={1} click={2}' -f $problems.Count, $knownRed.Count, @($problems | Where-Object { $_ -match 'reached the page as a click' }).Count) -Expect 'problems=3 knownRed=0 click=1'
     $problems.Clear(); $knownRed.Clear()
     Add-SeriesExitFindings -Findings (Get-SeriesExitFindings -AtExit 2 -AfterExit 3 -Later 3 -Dropped 3 -PageClicks 0 -LengthBefore 20)
     Report -Variant 'steps' -Name 'dw339-routing-a-series-that-stops-files-nothing' -Got ('problems={0} knownRed={1}' -f $problems.Count, $knownRed.Count) -Expect 'problems=0 knownRed=0'

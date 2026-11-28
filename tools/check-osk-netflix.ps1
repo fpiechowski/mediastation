@@ -68,9 +68,8 @@
          was typed and nothing more is lost 1 s after the release (`cursor-hold-delete`); the field is then restored to the marker.
          Ticket 11.17 (DW-280): 4.7e the button held on "Usun" and, while it is held, the clip lifted and the cursor taken just above the window: the series stops (at most
          one more deletion, none after the release outside the window, every character lost is a logged deletion, the page sees no click: `cursor-series-exit`) and
-         the clip engages again when the cursor comes back (`cursor-series-exit-reengage`). The live run of the E2E stage (attempt 1) showed that the product does not stop the
-         series at the exit nor at the release outside the window (DW-339): that part is a KNOWN RED line of the run (a `known-red` record, `knownRed` in the summary), not a
-         problem, until the product is fixed; `-StrictKnownRed` makes it a problem. The padding is 16 characters, so the series should not reach the marker (a problem if it does); 4.7f the button held on "Usun" for `(repeatIntervalMs + longPressMs) / 2` ms
+         the clip engages again when the cursor comes back (`cursor-series-exit-reengage`). Ticket 13.14 (DW-339): the port reads the cursor at each term of the hold, so the series
+         ends at the exit and does not run on after the release outside the window; a series that does is a problem of the run, as every other step. The padding is 16 characters, so the series should not reach the marker (a problem if it does); 4.7f the button held on "Usun" for `(repeatIntervalMs + longPressMs) / 2` ms
          is a click, exactly one deletion and no `hold` entry (`cursor-hold-short`); 4.7d OK held for `longPressMs` + 300 ms on "Gotowe" (reached from the first letter:
          down x3 and right x2) does not close the keyboard (`ok-hold-done`), as the mouse in 4.7b; 4.7d comes after the M4 checks, because its keys are keyboard Actions.
       4b. the word (ticket 8.5): from the first letter `1` through "123" (the symbols layer, back with "abc"), a `z` that "Usun" deletes, "Spacja" and the
@@ -187,7 +186,8 @@
 
 .PARAMETER StrictKnownRed
     Ticket 11.17: a finding that the product is known not to meet yet (a DW entry owns it) is a KNOWN RED line of the run, a `known-red` record and the `knownRed`
-    list of the summary, and does not fail the run. Today there is one: the series on "Usun" that goes on after the cursor left the window (step 4.7e, DW-339).
+    list of the summary, and does not fail the run. Today there is none (the series on "Usun" that went on after the cursor left the window, step 4.7e, DW-339,
+    is fixed by ticket 13.14); the mechanism stays for a later entry.
     With -StrictKnownRed each of them is a problem like any other, so the run goes red until the product is fixed.
 
 .EXAMPLE
@@ -311,7 +311,7 @@ $script:currentStep = 'setup'
 $script:notApplicable = ''
 # Steps that could not be measured while the run went on (6b, 6c): the verdict is then 2, unless a problem makes it 1.
 $stepsNotApplicable = New-Object System.Collections.Generic.List[string]
-# Findings of the product that a DW entry owns (ticket 11.17, DW-339): listed in the verdict by name, not hidden, and they do not fail the run unless -StrictKnownRed.
+# Findings of the product that a DW entry owns (ticket 11.17): listed in the verdict by name, not hidden, and they do not fail the run unless -StrictKnownRed. None today (DW-339 is fixed, ticket 13.14).
 $knownRed = New-Object System.Collections.Generic.List[string]
 $script:app = $null
 $app = $null
@@ -1027,8 +1027,8 @@ function Get-SeriesExitFindings {
     # Ticket 11.17 (DW-280, E2E attempt 1, DW-339), pure: the verdict of 4.7e in two lists. The button held on "Usun" runs the series of deletions, and the cursor that
     # leaves the window in the middle of it should end the series (`Leave` ends the hold, ticket 8.16). `AtExit`, `AfterExit` and `Later` are the deletions logged when
     # the cursor left, after waiting several intervals outside, and after the release (also outside); `Dropped` the characters the field lost in all; `PageClicks` the
-    # clicks the page saw. `productGap` is what the live run of attempt 1 showed the product does not do: at most one deletion may come after the exit (a term already
-    # due), none after that, and the series went on after both (the log of attempt 1: 7 and 14 deletions, the last one when the cursor came back; the time of the release
+    # clicks the page saw. `productGap` is what the live run of attempt 1 showed the product did not do before ticket 13.14 (DW-339, now a Problem like the other list): at most one deletion
+    # may come after the exit (a term already due), none after that, and the series went on after both (the log of attempt 1: 7 and 14 deletions, the last one when the cursor came back; the time of the release
     # comes from the code of the check, and the input is synthetic, `mouse_event` and `SetCursorPos`, so the cause, `MouseLeave` and the release not reaching the window,
     # is a suspicion that DW-339 holds). The check names the gap instead of failing on it with the text of a check fault. `problems` is everything that is the check's to
     # judge whatever the product does: the series was not running, a deletion went unlogged, the release reached the page as a click. While the series runs on, the
@@ -1053,11 +1053,12 @@ function Get-SeriesExitFindings {
 }
 
 function Add-SeriesExitFindings {
-    # Ticket 11.17: the verdict of Get-SeriesExitFindings into the run: a problem of the check is a Problem, a gap of the product is a KNOWN RED line of DW-339. One place,
-    # so a fault of the check cannot be filed as the product's by an edit of the step.
+    # Ticket 11.17, ticket 13.14: the verdict of Get-SeriesExitFindings into the run. A problem of the check and a gap of the product are both a Problem now: ticket 13.14
+    # fixed DW-339 (the port reads the cursor at each term of the hold), so a series that goes on after the exit is a regression, not a known red line. One place, so the
+    # two lists stay named apart in the record of the step.
     param([object]$Findings)
     foreach ($seriesProblem in @($Findings.problems)) { Problem $seriesProblem }
-    foreach ($seriesGap in @($Findings.productGap)) { Add-KnownRed -Dw 'DW-339' -Message $seriesGap }
+    foreach ($seriesGap in @($Findings.productGap)) { Problem $seriesGap }
 }
 
 function Get-ShortHoldProblems {
@@ -1711,8 +1712,8 @@ try {
     # click. The cursor then comes back, which engages the clip again. The field is padded first, so the series has characters to delete.
     Move-CursorTo -X $pAt.x -Y $pAt.y
     Start-Sleep -Milliseconds 250
-    # 16 characters: attempt 1 of the E2E stage showed that the product's series can go on until the cursor comes back (DW-339), about 11 deletions in this step's
-    # timing, and a field the series emptied would spoil every step after it; with 16 the marker is still there and the clicks below take the rest off.
+    # 16 characters: a guard for the case that the series comes back (DW-339 went on until the cursor returned, about 11 deletions in this step's timing, and a field
+    # the series emptied would spoil every step after it); with 16 the marker is still there and the clicks below take the rest off.
     for ($i = 0; $i -lt 16; $i++) { Invoke-MouseClick; Start-Sleep -Milliseconds 200 }
     $padded = $Marker + ('p' * 16)
     Assert-Field -Expected $padded -Step 'cursor-series-exit-pad'
@@ -1741,7 +1742,7 @@ try {
     Note "series on Usun with the cursor leaving the window: $($seriesMark.atExit) deletions at the exit, $($seriesMark.afterExit) after it, $seriesLater after the release, the field lost $seriesDropped characters, page clicks $seriesClicks"
     if ($seriesClicksBefore -lt 0 -or $seriesClicks -lt 0) { Problem 'cursor-series-exit: the click recorder was not in the page, so the release outside the window was not judged' }
     $seriesFindings = Get-SeriesExitFindings -AtExit $seriesMark.atExit -AfterExit $seriesMark.afterExit -Later $seriesLater -Dropped $seriesDropped -PageClicks $seriesClicks -LengthBefore $lengthBefore -CursorLeft $seriesMark.left
-    # DW-339: the product does not end the series when the cursor leaves or the button is released outside (attempt 1 of the E2E stage); the run names it and goes on.
+    # DW-339 (fixed by ticket 13.14): the series ends at the exit and does not run on after the release outside; a series that does is a problem.
     Add-SeriesExitFindings -Findings $seriesFindings
     # The padding is 16 characters; a series that took more than that has taken the marker too, and the steps after this one start from a wrong text.
     if ((Get-QueryLength -EmptyAsZero) -lt $Marker.Length) { Problem 'cursor-series-exit: the series deleted the marker too, so the steps after it start from a wrong text' }

@@ -50,6 +50,14 @@ public class WindowOskPortTests
         public void Raise(OskPointerEvent pointer) => Pointer?.Invoke(pointer);
 
         public bool Subscribed => Pointer is not null;
+
+        /// <summary>Where the system holds the cursor now (DW-339), as the window reads it at a term of the hold; <c>null</c> when it cannot be read.</summary>
+        public OskPointerEvent? Cursor { get; set; }
+
+        /// <summary>Makes the read of the cursor throw.</summary>
+        public bool CursorThrows { get; set; }
+
+        public OskPointerEvent? ReadPointer() => CursorThrows ? throw new InvalidOperationException("boom") : Cursor;
     }
 
     /// <summary>The one-shot timer of the window thread: the test fires it by hand, and it records what the port armed.</summary>
@@ -1260,6 +1268,165 @@ public class WindowOskPortTests
         });
         Assert.True(entries[0].FocusChanged);
         Assert.False(entries[1].FocusChanged);
+    }
+
+    // ── DW-339: the series ends from the cursor the system holds, read at each term, when the window gets no message ──
+
+    /// <summary>A series of "Usuń" with two deletions done (the threshold and one interval), the cursor still over the key, as the window would raise it.</summary>
+    private static (Rig Rig, OskKey Delete) SeriesRunning()
+    {
+        var rig = ShownRig();
+        var delete = Special(OskKeyKind.Delete);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, delete));
+        rig.Now += LongPressMs;
+        rig.Timer.Fire();
+        rig.Now += RepeatIntervalMs;
+        rig.Timer.Fire();
+
+        Assert.Equal(2, rig.Sink.Deleted.Count);
+        return (rig, delete);
+    }
+
+    private static int HoldDeletions(Rig rig) => PointerEntries(rig).Count(entry => Equals(entry.Event, OskPointerKind.Hold) && entry.Deleted);
+
+    [Fact]
+    public void A_cursor_that_left_the_window_without_a_leave_ends_the_series_at_the_next_term()
+    {
+        var (rig, _) = SeriesRunning();
+        var before = rig.Sink.Deleted.Count;
+
+        // The window got no MouseLeave and no Up: only the system knows the cursor is above the window now, button still down.
+        rig.Surface.Cursor = new OskPointerEvent(OskPointerKind.Move, 100, -20, null, true);
+        for (var n = 0; n < 10; n++)
+        {
+            rig.Now += RepeatIntervalMs;
+            rig.Timer.Fire();
+        }
+
+        // The read comes before the Tick of the term, so the exit costs no deletion at all (the live check allows one, for a term already due).
+        Assert.Equal(before, rig.Sink.Deleted.Count);
+        Assert.Null(rig.Timer.Armed);
+    }
+
+    [Fact]
+    public void A_button_let_go_outside_the_window_without_any_message_leaves_no_deletion_after_it()
+    {
+        var (rig, _) = SeriesRunning();
+        rig.Surface.Cursor = new OskPointerEvent(OskPointerKind.Move, 100, -20, null, true);
+        rig.Now += RepeatIntervalMs;
+        rig.Timer.Fire();
+        var entries = HoldDeletions(rig);
+
+        // The button goes up over another window: no message reaches this one, and the cursor never comes back.
+        rig.Surface.Cursor = new OskPointerEvent(OskPointerKind.Move, 100, -20, null, false);
+        for (var n = 0; n < 10; n++)
+        {
+            rig.Now += RepeatIntervalMs;
+            rig.Timer.Fire();
+        }
+
+        Assert.Equal(entries, HoldDeletions(rig));
+        Assert.Equal(2, rig.Sink.Deleted.Count);
+        Assert.Null(rig.Timer.Armed);
+    }
+
+    [Fact]
+    public void A_cursor_that_stays_on_delete_leaves_the_series_as_it_was_and_the_release_ends_it()
+    {
+        var (rig, delete) = SeriesRunning();
+        var entries = PointerEntries(rig).Count;
+
+        rig.Surface.Cursor = Mouse(OskPointerKind.Move, 100, delete);
+        for (var n = 3; n <= 5; n++)
+        {
+            rig.Now += RepeatIntervalMs;
+            rig.Timer.Fire();
+            Assert.Equal(n, rig.Sink.Deleted.Count);
+        }
+
+        // Only the deletions are logged: the read of the cursor over the same key adds no entry.
+        Assert.Equal(entries + 3, PointerEntries(rig).Count);
+        Assert.Equal(TimeSpan.FromMilliseconds(RepeatIntervalMs), rig.Timer.Armed);
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Up, 100, delete));
+        Assert.Null(rig.Timer.Armed);
+        Assert.Equal(5, rig.Sink.Deleted.Count);
+    }
+
+    [Fact]
+    public void A_cursor_over_another_key_ends_the_series_and_the_focus_follows_it()
+    {
+        var (rig, _) = SeriesRunning();
+        var k = Letter("k");
+
+        rig.Surface.Cursor = Mouse(OskPointerKind.Move, 220, k);
+        rig.Now += RepeatIntervalMs;
+        rig.Timer.Fire();
+
+        Assert.Equal(2, rig.Sink.Deleted.Count);
+        Assert.Contains("present:k", rig.Surface.Calls);
+        Assert.Null(rig.Timer.Armed);
+    }
+
+    [Fact]
+    public void A_cursor_over_a_gap_in_the_window_ends_the_series()
+    {
+        var (rig, _) = SeriesRunning();
+
+        rig.Surface.Cursor = Mouse(OskPointerKind.Move, 100, null);
+        rig.Now += RepeatIntervalMs;
+        rig.Timer.Fire();
+
+        Assert.Equal(2, rig.Sink.Deleted.Count);
+        Assert.Null(rig.Timer.Armed);
+    }
+
+    [Fact]
+    public void A_cursor_that_cannot_be_read_leaves_the_series_as_it_was()
+    {
+        var (rig, _) = SeriesRunning();
+
+        rig.Surface.Cursor = null;
+        rig.Now += RepeatIntervalMs;
+        rig.Timer.Fire();
+
+        Assert.Equal(3, rig.Sink.Deleted.Count);
+        Assert.Equal(TimeSpan.FromMilliseconds(RepeatIntervalMs), rig.Timer.Armed);
+    }
+
+    [Fact]
+    public void A_cursor_read_that_throws_is_logged_and_the_timer_still_waits()
+    {
+        var (rig, _) = SeriesRunning();
+
+        rig.Surface.CursorThrows = true;
+        rig.Now += RepeatIntervalMs;
+        var thrown = Record.Exception(() => rig.Timer.Fire());
+
+        Assert.Null(thrown);
+        Assert.Single(rig.Log.Entries, entry => entry.Msg == "oskPointerFailed");
+        Assert.Equal(2, rig.Sink.Deleted.Count);
+        Assert.NotNull(rig.Timer.Armed);
+    }
+
+    [Fact]
+    public void A_cursor_that_left_before_the_threshold_without_a_leave_gives_no_long_click()
+    {
+        var rig = ShownRig();
+        var a = Letter("a");
+
+        rig.Surface.Raise(Mouse(OskPointerKind.Move, 90, a));
+        rig.Surface.Raise(Mouse(OskPointerKind.Down, 100, a));
+
+        // The cursor left before the threshold without a leave: the long click does not happen.
+        rig.Surface.Cursor = new OskPointerEvent(OskPointerKind.Move, 100, -20, null, true);
+        rig.Now += LongPressMs;
+        rig.Timer.Fire();
+
+        Assert.Empty(PointerEntries(rig));
+        Assert.DoesNotContain("present:ą", rig.Surface.Calls);
+        Assert.Null(rig.Timer.Armed);
     }
 
     [Fact]

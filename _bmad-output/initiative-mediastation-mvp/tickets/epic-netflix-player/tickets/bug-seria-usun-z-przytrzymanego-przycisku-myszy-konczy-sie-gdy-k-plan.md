@@ -3,14 +3,14 @@ title: 'Seria Usuń z przytrzymanego przycisku myszy kończy się, gdy kursor wy
 type: 'bugfix'
 ticket: '14'
 created: '2026-11-28'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: 'c94a92ebf7ea38ac172719a8962e5c8a35694c42'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -91,10 +91,45 @@ deferred: []
 
 ## Implementation Notes
 
+Dev 13.14, 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series; polecenie z AGENTS.md). Bez podagenta, wszystko w tej sesji.
+
+**Czerwony wynik przed zmianą portu** (`dotnet test tests/MediaStation.Core.Tests --filter WindowOskPortTests`, 118 testów, 6 czerwonych; `FakeSurface` miał już `ReadPointer`, port jeszcze go nie wołał):
+- (a) `A_cursor_that_left_the_window_without_a_leave_ends_the_series_at_the_next_term`: „10 deletions after the exit” (oczekiwane 0, najwyżej 1).
+- (b) `A_button_let_go_outside_the_window_without_any_message_leaves_no_deletion_after_it`: `Expected: 3, Actual: 13` (kasowania `hold` w logu po wyjściu i „puszczeniu” poza oknem).
+- Dodatkowo czerwone: `A_cursor_over_another_key_ends_the_series_and_the_focus_follows_it` (3 kasowania zamiast 2), `A_cursor_over_a_gap_in_the_window_ends_the_series` (3 zamiast 2), `A_cursor_that_left_before_the_threshold_without_a_leave_gives_no_long_click` (długi klik zaszedł), `A_cursor_read_that_throws_is_logged_and_the_timer_still_waits` (brak `oskPointerFailed`).
+- Zielone przed zmianą, jak przewidziano: odczyt `null` i ten sam klawisz (zachowanie dzisiejsze).
+
+**Decyzje i pliki:**
+- `WindowOskPort.cs`: `IOskSurface.ReadPointer()` z domyślną implementacją `null` (kompiluje się bez zmian w pięciu innych atrapach); `OnHoldElapsed` bierze jedno `now`, a gdy `_panel.HoldDeadlineMs` nie jest `null` i odczyt nie jest `null`, woła `ApplyPointerDelivery(_panel.Pointer(cursor, now), OskPointerKind.Move)` przed `Tick`. Wyjątek odczytu idzie do istniejącego `catch` (`oskPointerFailed`), a `finally` ustawia timer dalej.
+- `OskWindow.xaml.cs`: `ReadPointer()` zwraca `null` bez `PresentationSource` albo gdy `ReadMouse()` daje `null`; inaczej `PointFromScreen`, `Key` = `null` poza granicami okna, w środku `KeyAt`; `Move` z `LeftButtonDown: true`. Zdanie w opisie klasy dopisane.
+- Testy: 8 nowych w `WindowOskPortTests` (7 przypadków macierzy plus wyjście przed progiem), 4 nowe w `OskWindowHitTestTests` (prawdziwe okno, `ReadMouse` jako szew).
+- `tools/check-osk-netflix.ps1`: `Add-SeriesExitFindings` kieruje `productGap` do `Problem`; help 4.7 i `-StrictKnownRed` oraz komentarze bez „produkt nie kończy serii”; dopełnienie 16 znaków zostaje. `tools/check-run-entries.ps1`: `dw339-routing-a-gap-is-a-problem-not-known-red` (`problems=3 knownRed=0 click=1`), przypadki `Add-KnownRed` jako `known-red-*` z wpisem `DW-0`.
+- `deferred-work.md`: linia Update w DW-339; `status: done` zostawia etap E2E.
+
+**Weryfikacja (dev):** `dotnet build MediaStation.slnx`: 0 błędów, 0 ostrzeżeń. `dotnet test MediaStation.slnx`: 5438 testów, 0 porażek, 5437 zielonych (1 pominięty). `check-run-entries.ps1` w 5.1 i 7: kod 0. `run-all-check-selftests.ps1` w 5.1 i 7: kod 0. Po przeglądzie: `WindowOskPortTests` + `OskWindowSourceTests` 160/160, `OskWindowHitTestTests` + `OskWindowHarnessTests` 29/29, `check-run-entries.ps1` w 5.1 i 7 kod 0.
+
 ## Plan Change Log
 
 ## Review Triage Log
 
+### 2026-11-28 — Review pass
+- verdicts: 15 findings — high 0, medium 1, low 6, false 8, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind: dwie sprzeczne asercje w teście (a) (`<= 1`, potem `Equal`) — druga zawiera pierwszą; usunięto martwą asercję, komentarz mówi, że odczyt przed `Tick` nie kosztuje kasowania.
+  - `[low]` `[reject]` Blind / Edge: wyjątek `ReadPointer` pomija `Tick` tego terminu, przy stale rzucającym odczycie timer 1 ms i pętla logów do 60 s — macierz planu wprost każe `oskPointerFailed` i `finally`; odczyt to `GetCursorPos` (daje `null`, nie rzuca) i `PointFromScreen` za bramką `PresentationSource`, więc trwały wyjątek jest mało prawdopodobny, a identycznie zachowuje się już dziś wyjątek z `Tick`; poprawka (osobny `try` wokół odczytu) to nowa gałąź poza macierzą.
+  - `[false]` `[reject]` Blind: odczyt zawsze `LeftButtonDown: true`, więc puszczenie nad innym oknem przy kursorze nad tym samym klawiszem nie kończy serii — okno przykryte innym oknem dostaje `MouseLeave`, a Boundaries wprost zabrania odczytu przycisku (wyścig z `Up`); zachowanie zgodne z intencją.
+  - `[false]` `[reject]` Blind: jednostki współrzędnych zdarzenia — `RaisePointer` też podaje pozycję ekranową z `ReadMouse`, więc obie drogi używają tej samej jednostki; test okna sprawdza równość z `ReadMouse`.
+  - `[low]` `[reject]` Blind: luki testów `ReadPointer` (brak testu bez `PresentationSource`, granice `ActualWidth`/`ActualHeight`, DPI) — gałąź bez źródła prezentacji nie da się w uprzęży zbudować bez zamykania okna, a skutek to `null`; reszta to dodatkowe przypadki bez opisanej szkody.
+  - `[medium]` `[patch]` Blind (domyślny `=> null`) i Verification gap: żaden test nie woła odczytu okna przez `IOskSurface`, więc zmiana nazwy lub widoczności `OskWindow.ReadPointer` kompiluje się i wyłącza poprawkę bez czerwonego testu — dodano `The_port_reaches_the_cursor_read_of_the_window_through_the_surface_interface` w `OskWindowHitTestTests`.
+  - `[false]` `[reject]` Blind: mechanizm `Add-KnownRed` bez użytkownika i `problems=3` kruche — Boundaries każe go zachować, a przypadki `known-red-*` z `DW-0` go ćwiczą; liczba 3 to jedna wada kontroli i dwie luki produktu z tego samego wejścia.
+  - `[false]` `[reject]` Blind: brak dowodu na żywo — to zadanie etapu E2E (`## Verification`); wpis DW-339 ma linię Update z mechanizmem i testami; powrót kursora na trzymany klawisz po wyjściu nie ma terminu (timer anulowany), więc odczyt tam nie biegnie.
+  - `[low]` `[reject]` Edge: ten sam wyjątek odczytu pomija `Tick` — ten sam wiersz co drugi wiersz powyżej (macierz, to samo zachowanie co wyjątek z `Tick` dziś).
+  - `[low]` `[patch]` Verification gap (Other): przestarzałe komentarze w `tools/check-osk-netflix.ps1` (l. 314 i `Get-SeriesExitFindings`) opisywały DW-339 jako znany czerwony krok — poprawione.
+  - `[low]` `[reject]` Verification gap (Other): test (b) nie zużywa `LeftButtonDown: false` po wyjściu, bo seria kończy się już przy pierwszym terminie — zgodnie z planem (b) „puszczenie bez wiadomości: zero kasowań”; test sprawdza, że po wyjściu i puszczeniu nie ma ani jednego wpisu, a produkcja i tak kończy serię położeniem, nie przyciskiem (Boundaries).
+  - `[false]` `[reject]` Verification gap (Other): brak testu gałęzi bez `PresentationSource` w oknie — ten sam wiersz co luki testów powyżej.
+  - `[false]` `[reject]` Intent alignment: żaden test nie przechodzi przez prawdziwy `DispatcherTimer`, `PointerInput.ReadCursor` i port razem — to dokładnie etap E2E (`check-osk-netflix.ps1 -StrictKnownRed`), a jego wynik nie należy do tej sesji (brief, plan); część o `IOskSurface` załatwia poprawka wyżej.
+  - `[false]` `[reject]` Intent alignment: test (b) podaje `LeftButtonDown: false`, którego okno nie wysyła — to atrapa; produkcja kończy serię przez klawisz `null`, jak czyta wariant A intencji.
+  - `[false]` `[reject]` Intent alignment: powrót kursora na trzymany klawisz po puszczeniu poza oknem mógłby wznowić przytrzymanie — po wyjściu timer jest anulowany, więc odczyt nie biegnie; prawdziwy `Move` z oknem ma przycisk puszczony i kończy `_pressed` (DW-246).
 ## Design Notes
 
 Plan napisany na UM760 (MEDIASTATION, F7BSI, EliteMini Series; polecenie z AGENTS.md, „Current machine”).
@@ -132,4 +167,11 @@ Kryterium 6 biletu (zmiana niepotrzebna) nie zachodzi: przebieg 11.17 pokazał 1
 
 ## Auto Run Result
 
-Status: ready-for-dev (Plan 13.14, 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)). Halt after planning, as the invocation asks.
+Status: built (Dev 13.14, 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)).
+
+- Zmiana: port pyta okno o kursor przy każdym terminie przytrzymania (`IOskSurface.ReadPointer()`, domyślnie `null`) i podaje panelowi wynik jako `Move` przed `Tick`; okno czyta pozycję systemu (`ReadMouse`), klawisz `null` poza oknem. Seria kończy się w terminie, w którym kursor jest poza oknem albo nad innym klawiszem (0 kasowań po wyjściu); odczyt `null` zostawia dzisiejsze zachowanie.
+- Pliki: `src/MediaStation.App/Platform/Window/WindowOskPort.cs` (członek interfejsu, odczyt w `OnHoldElapsed`), `src/MediaStation.App/Shell/OskWindow.xaml.cs` (`ReadPointer`), `tests/MediaStation.Core.Tests/WindowOskPortTests.cs` (8 testów serii), `tests/MediaStation.App.Tests/OskWindowHitTestTests.cs` (5 testów odczytu okna), `tools/check-osk-netflix.ps1` (luka produktu w 4.7e to `Problem`, help i komentarze), `tools/check-run-entries.ps1` (przypadki `dw339-*` i `known-red-*`), `deferred-work.md` (Update w DW-339).
+- Przegląd (thorough, 4 soczewki): 15 wierszy w logu; 3 poprawki `patch` (1 `medium`: test odczytu przez `IOskSurface`; 2 `low`: martwa asercja, nieaktualne komentarze), 0 odroczeń, 12 odrzuconych z powodem w logu.
+- Zalecenie przeglądu uzupełniającego: `false` (zero poprawek `high`, jedna `medium`).
+- Weryfikacja: `dotnet build` czysty; `dotnet test MediaStation.slnx` 5438 testów, 0 porażek; testy (a) i (b) czerwone przed zmianą portu (10 kasowań po wyjściu; 13 zamiast 3 wpisów), zielone po; `check-run-entries.ps1` i `run-all-check-selftests.ps1` w 5.1 i 7: kod 0. Etap E2E (`check-osk-netflix.ps1 -StrictKnownRed` na żywo, publikacja z gałęzi) nie biegł w tej sesji, zgodnie z planem.
+- Ryzyka resztkowe: żywy przebieg 4.7e jeszcze nie potwierdził poprawki (ten etap należy do E2E); odczyt nie ocenia przycisku, więc puszczenie nad tym samym klawiszem pod innym oknem kończy serię dopiero przez `MouseLeave` okna (Boundaries); prawdziwy pilot-mysz potwierdza zbiorczy odbiór na UM760. `DW-339` `status: done` pisze etap E2E.

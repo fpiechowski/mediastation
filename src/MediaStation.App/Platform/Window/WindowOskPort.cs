@@ -45,6 +45,14 @@ internal interface IOskSurface
     /// window's own thread; the port hands it to the panel, which decides what it means.
     /// </summary>
     event global::System.Action<OskPointerEvent>? Pointer;
+
+    /// <summary>
+    /// Where the system holds the cursor now, as a <see cref="OskPointerKind.Move"/> with the key under it (<c>null</c> outside the window or over no key), or
+    /// <c>null</c> when it cannot be read (DW-339). The port asks at each term of a hold, because a window that gets no <c>MouseLeave</c> and no release (the cursor left
+    /// through a rounded corner, the button went up over another window) gets no message that could end the hold. The read does not judge the state of the button:
+    /// a release inside the window has its own <see cref="OskPointerKind.Up"/> message in the queue, and a read that raced it could lose a click.
+    /// </summary>
+    OskPointerEvent? ReadPointer() => null;
 }
 
 /// <summary>
@@ -622,7 +630,16 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
                 return;
             }
 
-            ApplyPointerDelivery(_panel.Tick(_nowMs()), OskPointerKind.Hold);
+            var now = _nowMs();
+
+            // DW-339: the window may get no MouseLeave and no release outside it, so the cursor is read here, at the term, and handed to the panel as the move it
+            // would have got from a message. A cursor outside the window or over another key ends the hold by the rule of the panel; the same key changes nothing.
+            if (_panel.HoldDeadlineMs is not null && _surface.ReadPointer() is { } cursor)
+            {
+                ApplyPointerDelivery(_panel.Pointer(cursor, now), OskPointerKind.Move);
+            }
+
+            ApplyPointerDelivery(_panel.Tick(now), OskPointerKind.Hold);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
