@@ -49,7 +49,22 @@
             ring, 0 outer rings, `paused` and `t` unchanged throughout; one `watch-keys-panel-walk` record. (8) Back (W5):
             `pageBackDelivered` +1, `pageBackResult {handled: true}`, within 3 s the panel is gone, no inset ring stays and the ring is
             on `control-audio-subtitle`, no new `pageScreen`, `paused` and `t` unchanged. (9) Back again: `handled: true`, within 2 s no
-            ring of either variant stays, no new `pageScreen`, `paused` and `t` unchanged (`watch-keys-bar-back`). No OK goes anywhere
+            ring of either variant stays, no new `pageScreen`, `paused` and `t` unchanged (`watch-keys-bar-back`).
+            Between (8) and (9), ticket 13.7 (D7, `Test-WatchSidePanel` in steps-14-watch-panel.ps1) opens the speed panel and the episode
+            panel from their buttons on the bar, each with the pointer arriving on the button, never a click: (10) right to `control-speed`
+            (each key changes `ringUia`); (11) OK: within 5 s `panelKind` `speed`, one inset ring on the speed that is on, 0 outer
+            rings, `pageActionResult {target: panel}`, `rate` as before; (12) 3 s without a key: the same panel and ring (`panelHeld`,
+            the measure of AD-6 "OK na kontrolce"); (13) left or right and back: the ring leaves the speed that is on and returns,
+            `ring`, `rate` as before; (14) Back: within 3 s the panel is gone and the ring is on `control-speed`, `handled: true`, no
+            new `pageScreen`. (15) left, at most 2 times, to `control-episodes` (a film has none: `watch-keys-episodes-skipped` and on to
+            (9)); (16) OK: `panelKind` `episodes`, the inset ring on the episode with `nowPlaying` true, the record holds
+            `seasonShown` and `episodeShown`; (17) 3 s: `panelHeld`; (18) up and down: the ring leaves that episode and returns, no OK;
+            (19) Back: the ring is on `control-episodes`, `handled: true`. Records `watch-keys-speed-open`, `-speed-hold`, `-speed-walk`,
+            `-speed-back`, `watch-keys-episodes-open`, `-episodes-hold`, `-episodes-walk`, `-episodes-back` and `watch-keys-panel-held`
+            hold numbers, booleans and `data-uia` only. A failure before an OK or a Back (`panelHeld` false included: D5) raises its
+            problem and the marker `watch-panel:`. The guard also stops a click on a speed and the `pointerdown`, `mousedown` and `click`
+            on an item of the episode panel, so a live run never changes the speed of the account or starts another episode.
+            No OK goes anywhere
             but onto the audio and subtitle button: the guard stops a click on a panel item (`panelStopped`) and on `control-next`
             (`nextStopped`), both a problem when not 0, and a guard state that cannot be read is a problem too, so a live run never
             changes the account's audio or subtitles and never starts another episode. Each of the stops (no ring after down, a ring

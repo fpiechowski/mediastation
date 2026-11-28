@@ -278,7 +278,11 @@ $FieldStyleExpression = "(()=>{const f=document.querySelector('input[data-uia=`"
 # inset one of the audio and subtitle panel (ticket 12.9), `panel` says whether the panel is in the DOM, and `panelRing` names the
 # column of the inset ring, whether its item is the selected one and whether it is the last of its column (the walk of 14c turns there),
 # never the language in its `data-uia`. `ringUia` is the `data-uia` of the one outer ring when it stands on a button of the control bar
-# (`control-*`), and `barShown` says whether a control of the bar is shown (ticket 13.6).
+# (`control-*`), and `barShown` says whether a control of the bar is shown (ticket 13.6). Ticket 13.7 adds the speed and the episode panel:
+# `panelKind` names the panel in the DOM (`audio-subtitle`, `speed`, `episodes` or `null`), `panelRing` gets its `kind` and, for the speed
+# panel, `active` (the ring is on the speed that is on) and, for the episode panel, `uia` (`episode-pane-back`, `episode-pane-item` or
+# `season-pane-item-*`, never the id of a season) and `nowPlaying`; `seasonShown` and `episodeShown` say which of the two lists of the episode
+# panel passes the driver's test (its middle in the rectangle of the root and not `visibility: hidden`), and `rate` is `video.playbackRate`.
 $WatchProbeTemplate = @'
 (() => {
   const video = document.querySelector('video');
@@ -300,8 +304,29 @@ $WatchProbeTemplate = @'
   const uia = item ? item.getAttribute('data-uia') || '' : '';
   const column = /^audio-item-/.test(uia) ? 'audio' : /^subtitle-item-/.test(uia) ? 'subtitle' : item ? 'other' : null;
   const items = column === 'audio' || column === 'subtitle' ? [...document.querySelectorAll(`[data-uia="selector-audio-subtitle"] li[data-uia^="${column}-item-"]`)] : [];
-  const panelRing = column === null ? null : { column: column, selected: /^(audio|subtitle)-item-selected-/.test(uia), last: items.length > 0 && items[items.length - 1] === item };
-  return JSON.stringify({ paused: video ? video.paused : null, t: video ? video.currentTime : null, readyState: video ? video.readyState : null, rings: rings, ringUia: ringUia, barShown: barShown, insetRings: inset.length, panel: !!document.querySelector('[data-uia="watch-video"] [data-uia="selector-audio-subtitle"]'), panelRing: panelRing, keydown: console.info.msKeydown });
+  const kindOf = (e) => e.closest('[data-uia="selector-audio-subtitle"]') ? 'audio-subtitle' : e.closest('[data-uia="watch-video-speed-controls"]') ? 'speed' : e.closest('[data-uia="selector-episode"]') ? 'episodes' : null;
+  const kind = item ? kindOf(item) : null;
+  const panelRing = column === null ? null : {
+    kind: kind,
+    column: column,
+    selected: /^(audio|subtitle)-item-selected-/.test(uia),
+    last: items.length > 0 && items[items.length - 1] === item,
+    active: kind === 'speed' ? uia === 'playback-speed-item-active' : null,
+    uia: kind === 'episodes' ? uia.replace(/^season-pane-item-.*/, 'season-pane-item-*') : null,
+    nowPlaying: kind === 'episodes' ? !!item.querySelector('[data-uia="episode-pane-item-now-playing"]') : null
+  };
+  const panelKind = !view ? null : view.querySelector('[data-uia="selector-audio-subtitle"]') ? 'audio-subtitle' : view.querySelector('[data-uia="watch-video-speed-controls"]') ? 'speed' : view.querySelector('[data-uia="selector-episode"]') ? 'episodes' : null;
+  const episodeRoot = view ? view.querySelector('[data-uia="selector-episode"]') : null;
+  const paneShown = (name) => {
+    const pane = episodeRoot ? episodeRoot.querySelector(`[data-uia="${name}"]`) : null;
+    if (!pane) return null;
+    const box = episodeRoot.getBoundingClientRect();
+    const r = pane.getBoundingClientRect();
+    const x = (r.left + r.right) / 2;
+    const y = (r.top + r.bottom) / 2;
+    return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom && getComputedStyle(pane).visibility !== 'hidden';
+  };
+  return JSON.stringify({ paused: video ? video.paused : null, t: video ? video.currentTime : null, rate: video ? video.playbackRate : null, readyState: video ? video.readyState : null, rings: rings, ringUia: ringUia, barShown: barShown, insetRings: inset.length, panel: !!document.querySelector('[data-uia="watch-video"] [data-uia="selector-audio-subtitle"]'), panelKind: panelKind, panelRing: panelRing, seasonShown: paneShown('season-pane'), episodeShown: paneShown('episode-pane'), keydown: console.info.msKeydown });
 })()
 '@
 
@@ -313,7 +338,9 @@ $WatchDomTemplate = @'
 (() => {
   const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]';
   const PANEL = '[data-uia="selector-audio-subtitle"]';
-  const CHROME = `[data-uia^="control-"], [data-uia^="controls-"], [data-uia="timeline"], [data-uia="nfplayer-exit"], ${PROMPTS}, [data-uia="watch-credits-seamless-button"], ${PANEL}`;
+  // `PANELS` of the driver (ticket 13.7): the roots of the three panels of the bar, so their buttons are no overlay here either.
+  const PANELS = `${PANEL}, [data-uia="selector-episode"], [data-uia="watch-video-speed-controls"]`;
+  const CHROME = `[data-uia^="control-"], [data-uia^="controls-"], [data-uia="timeline"], [data-uia="nfplayer-exit"], ${PROMPTS}, [data-uia="watch-credits-seamless-button"], ${PANELS}`;
   const wanted = ['__RING__', '__RING_INSET__'].map((css) => {
     const probe = document.createElement('div');
     probe.style.setProperty('box-shadow', css);
@@ -336,6 +363,7 @@ $WatchDomTemplate = @'
     controls: buttons.filter((b) => b.closest(CHROME) !== null && shown(b)).map(uia),
     controlsInDom: !!(view && view.querySelector('[data-uia^="control-"]')),
     panel: !!(view && view.querySelector(PANEL)),
+    panels: view ? [...view.querySelectorAll(PANELS)].map(uia) : [],
     ring: ringed ? ringName(ringed) : null,
   });
 })()
@@ -349,12 +377,16 @@ $WatchDomTemplate = @'
 # position, a count and the data-uia of the button. Evaluating it again replaces the guard of before, with a fresh state.
 # The same capture stops every click on an item of the audio and subtitle panel and counts it in `panelStopped` (ticket 12.9): a
 # live run never changes the account's audio or subtitles, so step 14 only opens and closes the panel. A click on `control-next` is stopped and counted in `nextStopped` too (ticket 13.6).
+# Ticket 13.7: a click on a speed (`playback-speed-item*`) and the `pointerdown`, `mousedown` and `click` on an item of the episode panel
+# (`episode-pane-back`, `episode-pane-item`, `season-pane-item-*`) are stopped and counted in `panelStopped` too: the speed of the account would
+# change, and an episode would start. The step never presses OK in either panel; the guard is the second lock.
 $WatchPromptGuardTemplate = @'
 (() => {
   const f = console.info;
   const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-seamless-button"]';
   if (f.msWatchPromptTimer) clearInterval(f.msWatchPromptTimer);
   if (f.msWatchPromptClick) window.removeEventListener('click', f.msWatchPromptClick, true);
+  if (f.msWatchPromptDown) for (const type of ['pointerdown', 'mousedown']) window.removeEventListener(type, f.msWatchPromptDown, true);
   const s = { seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 0 };
   f.msWatchPrompt = s;
   const shown = (e) => { const r = e.getBoundingClientRect(); return e.isConnected && r.width > 0 && r.left >= 0 && r.right <= innerWidth && getComputedStyle(e).visibility !== 'hidden'; };
@@ -372,7 +404,7 @@ $WatchPromptGuardTemplate = @'
   }, 50);
   f.msWatchPromptClick = (e) => {
     // Ticket 12.9: a click on an item of the audio and subtitle panel would change the real account's choice, so it is stopped and counted.
-    const item = e.target && e.target.closest ? e.target.closest('[data-uia="selector-audio-subtitle"] li') : null;
+    const item = e.target && e.target.closest ? e.target.closest('[data-uia="selector-audio-subtitle"] li, [data-uia^="playback-speed-item"], [data-uia="selector-episode"] [data-uia="episode-pane-back"], [data-uia="selector-episode"] [data-uia="episode-pane-item"], [data-uia="selector-episode"] [data-uia^="season-pane-item-"]') : null;
     if (item) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -397,6 +429,15 @@ $WatchPromptGuardTemplate = @'
     s.stopped++;
   };
   window.addEventListener('click', f.msWatchPromptClick, true);
+  // Ticket 13.7: the items of the episode panel only know the pointer going down, so that is stopped too, before the page reads it.
+  f.msWatchPromptDown = (e) => {
+    const item = e.target && e.target.closest ? e.target.closest('[data-uia="selector-episode"] [data-uia="episode-pane-back"], [data-uia="selector-episode"] [data-uia="episode-pane-item"], [data-uia="selector-episode"] [data-uia^="season-pane-item-"]') : null;
+    if (!item) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    s.panelStopped++;
+  };
+  for (const type of ['pointerdown', 'mousedown']) window.addEventListener(type, f.msWatchPromptDown, true);
   return true;
 })()
 '@

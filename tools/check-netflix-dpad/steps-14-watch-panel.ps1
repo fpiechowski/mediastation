@@ -1,6 +1,7 @@
 <#
-    Functions of step 14 of tools/check-netflix-dpad.ps1 for the control bar and the audio and subtitle panel of /watch (tickets 12.9 and
-    13.6): `Test-WatchPanel` (the way down, right, OK, the walk, Back, Back of part c), `Send-WatchBack`, `Get-GuardCounts` and `Get-BarSlot`.
+    Functions of step 14 of tools/check-netflix-dpad.ps1 for the control bar and the panels of /watch (tickets 12.9, 13.6 and 13.7):
+    `Test-WatchPanel` (the way down, right, OK, the walk, Back, Back of part c), `Test-WatchSidePanel` (the speed and episode panels, steps
+    (10) to (19)), `Send-WatchBack`, `Get-GuardCounts` and `Get-BarSlot`.
     The check dot-sources this file inside its try, right before steps-14-watch-keys.ps1, which calls them; the description of the step
     is at the top of that file. Split from it for its line limit (check-dpad-verdict.ps1, case split-files).
 #>
@@ -48,6 +49,157 @@ function Send-WatchBack {
         dispatched = (Get-Count -App $App -Msg 'trustedKeyDispatched') - $dispatchedMark
         guard = Get-GuardCounts
     }
+}
+
+function Move-WatchBarTo {
+    # Keys along the row until the ring stands on `$Uia`, at most `$Max` presses. Each key must change the ring: a key that does nothing is a
+    # stop, because OK on any other control must never be sent (`control-next` would start another episode).
+    param([scriptblock]$Press, [string]$Key, [string]$Uia, [int]$Max, [string]$Step)
+    $at = Get-WatchProbe
+    for ($n = 1; $n -le $Max -and $at.ringUia -cne $Uia; $n++) {
+        $previous = $at.ringUia
+        $target = & $Press $Key "$Step-$n"
+        [void](Wait-For -Seconds 3 -Condition { $uia = (Get-WatchProbe).ringUia; -not [string]::IsNullOrEmpty($uia) -and $uia -cne $previous })
+        $at = Get-WatchProbe
+        Assert-NoWatchPrompt -Step "$Step-$n-assert"
+        if ($at.ringUia -ceq $previous -or (Get-BarSlot $at.ringUia) -lt 0) {
+            Problem "${Step}-${n}: the ring is on '$($at.ringUia)' after $Key from '$previous', expected the next control of the row"
+            Stop-WatchPanel -At $Step -Reason "the ring did not move to $Uia, so the step stops before OK"
+        }
+        if ($target -cne 'ring') { Problem "${Step}-${n}: pageActionResult [$target], expected [ring]" }
+    }
+    if ($at.ringUia -cne $Uia) {
+        Problem "${Step}: the ring is on '$($at.ringUia)' after $Max presses of $Key, expected $Uia"
+        Stop-WatchPanel -At $Step -Reason "the ring did not reach $Uia, so the step stops before OK"
+    }
+    return $at
+}
+
+function Test-WatchSideKind {
+    # One panel of steps (10) to (19), by its `$Kind` (name, button, route key, walk keys, ring tests): the way to its button, OK, the ring
+    # in the panel, 3 s without a key (`panelHeld`: Netflix keeps a panel that the pointer opened while the bar is held, AD-6), a walk and
+    # back that picks nothing, and Back to its button. The only OK is the one on the button of the bar: the guard stops a click, a
+    # `pointerdown` or a `mousedown` on a speed or an item of the episode panel and counts it in `panelStopped`.
+    param($App, [scriptblock]$Press, $Kind, [double]$Rate, [double]$T)
+    $name = $Kind.name
+    # Each part ends with a problem and the marker when the panel is not what the next key needs: Back without a panel hides the bar, and
+    # the second one leaves the player.
+    $at = Move-WatchBarTo -Press $Press -Key $Kind.route -Uia $Kind.button -Max 2 -Step "watch-keys-$name-bar"
+    $resultsMark = Get-Count -App $App -Msg 'pageActionResult'
+    Press-WatchKeyDom -App $App -Key 'ok' -Step "watch-keys-$name-ok"
+    $opened = Wait-For -Seconds 5 -Condition { $p = Get-WatchProbe; $p.panelKind -ceq $name -and $p.insetRings -eq 1 }
+    $open = Get-WatchProbe
+    $openTargets = @(Get-ActionTargetsAfter -App $App -Before $resultsMark)
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "watch-keys-$name-open"; before = $at; after = $open; targets = $openTargets; seasonShown = $open.seasonShown; episodeShown = $open.episodeShown })
+    Assert-NoWatchPrompt -Step "watch-keys-$name-open-assert"
+    if (-not $opened) {
+        Problem "watch-keys-${name}-open: within 5 s no open $name panel with one inset ring: panel kind '$($open.panelKind)', inset rings $($open.insetRings)"
+        Stop-WatchPanel -At "watch-keys-$name-open" -Reason "the $name panel did not open, so the step stops before Back"
+    }
+    if (-not (& $Kind.atStart $open.panelRing)) { Problem "watch-keys-${name}-open: the inset ring is on $($open.panelRing | ConvertTo-Json -Compress), expected $($Kind.startText)" }
+    if ($open.rings -ne 0) { Problem "watch-keys-${name}-open: $($open.rings) outer rings" }
+    if (($openTargets -join ',') -cne 'panel') { Problem "watch-keys-${name}-open: pageActionResult [$($openTargets -join ', ')], expected [panel]" }
+    if (-not (Test-Near -Value $open.t -Target $T -Tolerance 0.5)) { Problem "watch-keys-${name}-open: t went from $T to $($open.t)" }
+    if ($open.paused -ne $true) { Problem "watch-keys-${name}-open: the pause ended" }
+    if ($open.rate -ne $Rate) { Problem "watch-keys-${name}-open: the speed went from $Rate to $($open.rate)" }
+    Save-Evidence -Stage "watch-$name" -Window $window
+
+    # 3 s without a key: the panel the pointer opened stands while the driver holds the bar (the measure of AD-6 "OK na kontrolce").
+    Start-Sleep -Seconds 3
+    $held = Get-WatchProbe
+    $panelHeld = ($held.panelKind -ceq $name) -and ($held.insetRings -eq 1) -and (($held.panelRing | ConvertTo-Json -Compress) -ceq ($open.panelRing | ConvertTo-Json -Compress))
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "watch-keys-$name-hold"; panelHeld = $panelHeld; after = $held })
+    Assert-NoWatchPrompt -Step "watch-keys-$name-hold"
+    if (-not $panelHeld) {
+        Problem "watch-keys-${name}-hold: panelHeld is false: after 3 s the panel kind is '$($held.panelKind)', inset rings $($held.insetRings), ring $($held.panelRing | ConvertTo-Json -Compress) (D5 of ticket 13.7)"
+        Stop-WatchPanel -At "watch-keys-$name-hold" -Reason "the $name panel did not stand 3 s while the bar was held, so the step stops before Back"
+    }
+
+    # The walk (W3), no OK: one key away and the other one back. At the end of its list a key is `none`, so the other one goes first.
+    $away = $Kind.keys[0]
+    $returnKey = $Kind.keys[1]
+    $target = & $Press $away "watch-keys-$name-$away"
+    if ($target -cne 'ring') {
+        $away = $Kind.keys[1]
+        $returnKey = $Kind.keys[0]
+        $target = & $Press $away "watch-keys-$name-$away"
+    }
+    $moved = Get-WatchProbe
+    if ($target -cne 'ring') { Problem "watch-keys-${name}-walk: pageActionResult [$target] for $away, expected [ring]" }
+    if (-not (& $Kind.moved $moved.panelRing) -or $moved.insetRings -ne 1 -or $moved.rings -ne 0) { Problem "watch-keys-${name}-walk: after $away the inset ring is on $($moved.panelRing | ConvertTo-Json -Compress), inset rings $($moved.insetRings), outer rings $($moved.rings), expected $($Kind.movedText)" }
+    $target = & $Press $returnKey "watch-keys-$name-$returnKey"
+    $returned = Get-WatchProbe
+    if ($target -cne 'ring') { Problem "watch-keys-${name}-walk: pageActionResult [$target] for $returnKey, expected [ring]" }
+    if (-not (& $Kind.atStart $returned.panelRing) -or $returned.insetRings -ne 1 -or $returned.rings -ne 0) { Problem "watch-keys-${name}-walk: after $returnKey the inset ring is on $($returned.panelRing | ConvertTo-Json -Compress), expected $($Kind.startText)" }
+    if ($returned.rate -ne $Rate) { Problem "watch-keys-${name}-walk: the speed went from $Rate to $($returned.rate)" }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "watch-keys-$name-walk"; keys = @($away, $returnKey); moved = $moved.panelRing; returned = $returned.panelRing; rate = $returned.rate })
+    Assert-NoWatchPrompt -Step "watch-keys-$name-walk"
+    if ((Get-WatchProbe).panelKind -cne $name) {
+        Problem "watch-keys-${name}-walk: the panel closed during the walk"
+        Stop-WatchPanel -At "watch-keys-$name-walk" -Reason "no $name panel, so the step stops before Back"
+    }
+
+    # Back (W5): the panel closes and the ring goes to its button on the bar; Back stays on /watch and the speed is as before.
+    $result = Send-WatchBack -App $App -Step "watch-keys-$name-back" -Seconds 3 -Settled { $p = Get-WatchProbe; $null -eq $p.panelKind -and $p.insetRings -eq 0 -and $p.ringUia -ceq $Kind.button }
+    $after = $result.after
+    $panelStopped = if ($null -ne $result.guard) { $result.guard.panelStopped } else { $null }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = "watch-keys-$name-back"; before = $result.before; after = $after; handled = $result.handled; delivered = $result.delivered; screens = $result.screens; panelStopped = $panelStopped; nextStopped = $(if ($null -ne $result.guard) { $result.guard.nextStopped } else { $null }); rate = $after.rate })
+    Assert-NoWatchPrompt -Step "watch-keys-$name-back"
+    if ($result.delivered -ne 1) { Problem "watch-keys-${name}-back: pageBackDelivered x$($result.delivered)" }
+    if ($result.handled.Count -ne 1 -or $result.handled[0] -ne $true) { Problem "watch-keys-${name}-back: pageBackResult x$($result.handled.Count), handled [$($result.handled -join ', ')], expected True" }
+    if ($result.screens -ne 0) { Problem "watch-keys-${name}-back: $($result.screens) new pageScreen, expected none: Back left /watch" }
+    if ($result.dispatched -ne 0) { Problem "watch-keys-${name}-back: trustedKeyDispatched x$($result.dispatched)" }
+    if (-not (Test-Near -Value $after.t -Target $T -Tolerance 0.5)) { Problem "watch-keys-${name}-back: t went from $T to $($after.t)" }
+    if ($after.paused -ne $true) { Problem "watch-keys-${name}-back: the pause ended" }
+    if ($after.rate -ne $Rate) { Problem "watch-keys-${name}-back: the speed went from $Rate to $($after.rate)" }
+    if ($null -eq $result.guard) { Problem "watch-keys-${name}-back: the guard state could not be read" }
+    elseif ($result.guard.panelStopped -ne 0) { Problem "watch-keys-${name}-back: the guard stopped $($result.guard.panelStopped) click(s) or pointer press(es) on a panel item" }
+    elseif ($result.guard.nextStopped -ne 0) { Problem "watch-keys-${name}-back: the guard stopped $($result.guard.nextStopped) click(s) on control-next" }
+    if (-not $result.settled) {
+        if ($null -ne $after.panelKind -or $after.insetRings -ne 0) {
+            Problem "watch-keys-${name}-back: within 3 s the panel is still there ('$($after.panelKind)') or rings stay (outer $($after.rings), inset $($after.insetRings))"
+            Stop-WatchPanel -At "watch-keys-$name-back" -Reason "the $name panel did not close, so the step stops before OK"
+        }
+        Problem "watch-keys-${name}-back: the panel closed, but the ring is on '$($after.ringUia)' and not on $($Kind.button)"
+        Stop-WatchPanel -At "watch-keys-$name-back" -Reason "the ring did not come back to $($Kind.button), so the step stops before the next Back"
+    }
+    return $panelHeld
+}
+
+function Test-WatchSidePanel {
+    # Steps (10) to (19), ticket 13.7 (D7), after Back from the audio and subtitle panel with the ring on its button: the speed panel (to
+    # `control-speed`, OK, the ring on the speed that is on, 3 s, a walk, Back) and the episode panel (to `control-episodes`, OK, the ring
+    # on the episode that plays, 3 s, up and down, Back). A film has no `control-episodes`: `watch-keys-episodes-skipped`. No OK goes
+    # anywhere but onto the button of a bar, and the speed of the account is the same before and after the step.
+    param($App, [scriptblock]$Press, $Before)
+    $rate = [double]$Before.rate
+    $t = [double]$Before.t
+    $speed = @{
+        name = 'speed'; button = 'control-speed'; route = 'right'; keys = @('left', 'right')
+        atStart = { param($r) $null -ne $r -and $r.kind -ceq 'speed' -and $r.active -eq $true }
+        startText = 'the speed that is on'
+        moved = { param($r) $null -ne $r -and $r.kind -ceq 'speed' -and $r.active -eq $false }
+        movedText = 'another speed'
+    }
+    $episodes = @{
+        name = 'episodes'; button = 'control-episodes'; route = 'left'; keys = @('up', 'down')
+        atStart = { param($r) $null -ne $r -and $r.kind -ceq 'episodes' -and $r.uia -ceq 'episode-pane-item' -and $r.nowPlaying -eq $true }
+        startText = 'the episode that plays'
+        moved = { param($r) $null -ne $r -and $r.kind -ceq 'episodes' -and $r.nowPlaying -eq $false }
+        movedText = 'another item of the list'
+    }
+    $heldSpeed = Test-WatchSideKind -App $App -Press $Press -Kind $speed -Rate $rate -T $t
+    # (15) A film has no episodes button: the row has none, so the ring never reaches it and the part is skipped, not failed.
+    $dom = $null
+    try { $dom = (Invoke-PageEvaluate -Expression $WatchDomExpression) | ConvertFrom-Json } catch { $dom = $null }
+    if ($null -ne $dom -and @($dom.controls) -contains 'control-speed' -and @($dom.controls) -notcontains 'control-episodes') {
+        Note 'watch-keys-episodes: skipped, no control-episodes in the bar (a film)'
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-episodes-skipped'; reason = 'no control-episodes in the bar'; controls = @($dom.controls) })
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-panel-held'; speed = $heldSpeed; episodes = $null })
+        return
+    }
+    $heldEpisodes = Test-WatchSideKind -App $App -Press $Press -Kind $episodes -Rate $rate -T $t
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-panel-held'; speed = $heldSpeed; episodes = $heldEpisodes })
 }
 
 function Test-WatchPanel {
@@ -231,6 +383,9 @@ function Test-WatchPanel {
         # Without the ring on the bar the next Back would leave the player, and an OK would act on the player, not on the bar.
         Stop-WatchPanel -At 'watch-keys-panel-back' -Reason 'the ring did not come back to the button of the bar, so the step stops before the second Back'
     }
+
+    # (10) to (19): the speed and the episode panel (ticket 13.7, D7). The ring stands on `control-audio-subtitle` after (8).
+    Test-WatchSidePanel -App $App -Press $press -Before (Get-WatchProbe)
 
     # (9) Back on the bar (W5): the ring and the bar go, the player stays on /watch.
     $result = Send-WatchBack -App $App -Step 'watch-keys-bar-back' -Seconds 2 -Settled { $p = Get-WatchProbe; $p.rings -eq 0 -and $p.insetRings -eq 0 }

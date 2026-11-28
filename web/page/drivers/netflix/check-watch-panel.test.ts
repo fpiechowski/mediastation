@@ -9,6 +9,8 @@ import { createFocusEngine, FOCUS_RING, FOCUS_RING_INSET } from '../../runtime/f
 import { netflixDriver } from './driver';
 import panelFixture from './fixtures/watch-audio-subtitle.html?raw';
 import barFixture from './fixtures/watch-bar.html?raw';
+import episodesFixture from './fixtures/watch-episodes.html?raw';
+import speedFixture from './fixtures/watch-speed.html?raw';
 
 /** Content of the here-string `$Name = @' ... '@` of the PowerShell file. */
 function hereString(source: string, name: string): string {
@@ -134,5 +136,110 @@ describe('step 14 probes on the control bar (ticket 13.6)', () => {
     document.querySelectorAll('[data-uia^="control-"]').forEach((control) => control.remove());
     expect(JSON.parse(evaluate(probeExpression))).toMatchObject({ rings: 0, ringUia: null, barShown: false });
     netflixDriver.onPause!(api);
+  });
+});
+describe('step 14c probes on the speed and episode panels (ticket 13.7, D7)', () => {
+  /** The cleaned dump with every button in view, as the page the check reads. */
+  function load(html: string): void {
+    document.documentElement.innerHTML = new DOMParser().parseFromString(html, 'text/html').documentElement.innerHTML;
+    [...document.querySelectorAll<HTMLElement>('button, [role="button"]')].forEach((button, index) => {
+      button.getBoundingClientRect = () => ({ left: 20 + index * 100, right: 120 + index * 100, top: 900, bottom: 940, width: 100, height: 40, x: 20 + index * 100, y: 900 }) as DOMRect;
+      button.scrollIntoView = () => {};
+    });
+    window.history.replaceState(null, '', '/watch/1');
+  }
+  const probe = () => JSON.parse(evaluate(probeExpression)) as Record<string, unknown>;
+
+  it('the speed panel: `panelKind` speed, the ring on the speed that is on (`active`), `rate` read, a move off it makes `active` false', () => {
+    load(speedFixture);
+    const video = document.querySelector('video')!;
+    Object.defineProperty(video, 'playbackRate', { configurable: true, value: 1.25 });
+    const api = driverApi();
+
+    expect(netflixDriver.onAction('down', api, false)).toBe('ring');
+    expect(probe()).toMatchObject({ panelKind: 'speed', insetRings: 1, rings: 0, rate: 1.25, panelRing: { kind: 'speed', active: true, uia: null, nowPlaying: null } });
+    expect(netflixDriver.onAction('left', api, false)).toBe('ring');
+    expect(probe()).toMatchObject({ panelKind: 'speed', insetRings: 1, panelRing: { kind: 'speed', active: false } });
+    expect(netflixDriver.onAction('right', api, false)).toBe('ring');
+    expect(probe()).toMatchObject({ panelRing: { kind: 'speed', active: true } });
+
+    netflixDriver.onPause!(api);
+  });
+
+  it('the episode panel: `panelKind` episodes, the ring on the episode that plays (`nowPlaying`), and one step up it is not', () => {
+    load(episodesFixture);
+    const api = driverApi();
+
+    expect(netflixDriver.onAction('down', api, false)).toBe('ring');
+    expect(probe()).toMatchObject({ panelKind: 'episodes', insetRings: 1, panelRing: { kind: 'episodes', uia: 'episode-pane-item', nowPlaying: true, active: null } });
+    expect(netflixDriver.onAction('up', api, false)).toBe('ring');
+    expect(probe()).toMatchObject({ panelRing: { kind: 'episodes', uia: 'episode-pane-item', nowPlaying: false } });
+
+    netflixDriver.onPause!(api);
+  });
+
+  it('the id of a season never leaves the page: the ring on a season is `season-pane-item-*`', () => {
+    load(episodesFixture);
+    const api = driverApi();
+    netflixDriver.onAction('down', api, false);
+    api.focus.current()!.setAttribute('data-uia', 'season-pane-item-81234567');
+
+    const json = evaluate(probeExpression);
+
+    expect(JSON.parse(json)).toMatchObject({ panelKind: 'episodes', panelRing: { kind: 'episodes', uia: 'season-pane-item-*' } });
+    expect(json).not.toContain('81234567');
+
+    netflixDriver.onPause!(api);
+  });
+
+  it('`seasonShown` and `episodeShown` follow the rule of the driver: the middle in the root and not `visibility: hidden`', () => {
+    load(episodesFixture);
+    const root = document.querySelector<HTMLElement>('[data-uia="selector-episode"]')!;
+    const seasons = document.querySelector<HTMLElement>('[data-uia="season-pane"]')!;
+    const episodes = document.querySelector<HTMLElement>('[data-uia="episode-pane"]')!;
+    const at = (left: number) => () => ({ left, right: left + 600, top: 100, bottom: 800, width: 600, height: 700, x: left, y: 100 }) as DOMRect;
+    root.getBoundingClientRect = at(1200);
+    episodes.getBoundingClientRect = at(1200);
+    seasons.getBoundingClientRect = at(-2000);
+
+    expect(probe()).toMatchObject({ panelKind: 'episodes', episodeShown: true, seasonShown: false });
+
+    seasons.getBoundingClientRect = at(1200);
+    seasons.style.visibility = 'hidden';
+    expect(probe()).toMatchObject({ episodeShown: true, seasonShown: false });
+
+    seasons.style.visibility = 'visible';
+    episodes.style.visibility = 'hidden';
+    expect(probe()).toMatchObject({ episodeShown: false, seasonShown: true });
+  });
+
+  it('no episode panel, no speed panel: `panelKind` null, the fields of the episode panel null, `rate` read', () => {
+    load(barFixture);
+
+    expect(probe()).toMatchObject({ panelKind: null, panelRing: null, seasonShown: null, episodeShown: null, rate: expect.any(Number) as unknown });
+  });
+
+  it('the buttons of the open speed panel are no overlay in the view of the check (it mirrors `CHROME` of the driver)', () => {
+    load(speedFixture);
+
+    const dom = JSON.parse(evaluate(domExpression)) as { overlay: string[]; controls: string[]; panels: string[] };
+
+    expect(dom.overlay).toEqual([]);
+    expect(dom.panels).toEqual(['watch-video-speed-controls']);
+    expect(dom.controls).toContain('control-speed');
+    expect(dom.controls).toContain('playback-speed-item');
+  });
+
+  it('the buttons of the open episode panel are no overlay either', () => {
+    load(episodesFixture);
+    const items = document.querySelectorAll<HTMLElement>('[data-uia="episode-pane-item"]');
+    const button = document.createElement('button');
+    button.getBoundingClientRect = () => ({ left: 20, right: 120, top: 100, bottom: 140, width: 100, height: 40, x: 20, y: 100 }) as DOMRect;
+    items[0]!.append(button);
+
+    const dom = JSON.parse(evaluate(domExpression)) as { overlay: string[]; panels: string[] };
+
+    expect(dom.overlay).toEqual([]);
+    expect(dom.panels).toEqual(['selector-episode']);
   });
 });

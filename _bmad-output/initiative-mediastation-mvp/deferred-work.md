@@ -2070,6 +2070,8 @@ status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: nie idzie do epic-osk. Nowa epika 13 `epic-netflix-player` („Odtwarzacz Netflixa pilotem: pasek kontrolek”) jako szkielet po `epic-deploy-resilience` w `tickets/tickets.toml` inicjatywy i `tickets/epic-netflix-player/epic-netflix-player.md`, bez cięcia na wpisy; inception ma pomiar, AD-6 i AD-7 przez architekturę i refinement UX (rekomendacja UX).
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): cała epika: bilety 13.1–13.9 (pomiar, UX, architektura, pasek kontrolek z ringiem i panele).
 Update 2026-11-28 (auto), Dev 13.6: pasek kontrolek z ringiem jest w driverze (moduł `watch-bar-controller.ts`): ↓ pokazuje pasek z ringiem na play/pauzie (niezaufane ruchy wskaźnika), ←/→ chodzą po rzędzie z W10 bez zawijania, OK klika (play/pauza, następny odcinek; na dźwięku i napisach otwiera panel z 12.9), Back chowa pasek, drugi Back robi `history.back`, pasek bez klawisza chowa się po 5 s, a ring schodzi najpóźniej 6 s po klawiszu; kontrakt Core ma wymagane pole `repeat` w `action`. Zostaje dla wpisów 13.7–13.9: oś czasu i ↑ z rzędu na oś, panele głośności, odcinków i prędkości (OK na nich daje dziś `none`), pamięć ostatniej kontrolki oraz `onPause` zdejmujący pasek i ring (W8).
+Update 2026-11-28 (auto), Dev 13.7 [ticket 13.7], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): panele odcinków i prędkości otwiera OK na przycisku paska (najechanie, bez `click()`), a Back oddaje ring przyciskowi; pasek trzyma się przy otwartym panelu (W11). Panel głośności, oś czasu i pamięć ostatniej kontrolki zostają we wpisach 13.8 i 13.9. Żywy krok 14c: `panelHeld` true dla prędkości i odcinków (dowody `netflix-dpad-evidence-20261128-124429`).
+
 
 ### DW-199: Gałąź worktree budowy 12.8 `ticket/12.8-wyniki-wyszukiwania-netflixa-nie-daja-screen-search` ma 51 znaków slugu, ponad limit 50 z AGENTS.md.
 origin: plan 12.8, frontmatter `deferred` (2026-11-10 (auto)); retro rundy 1 F4.4, A4
@@ -2101,6 +2103,8 @@ Update 2026-11-11 (auto), UX: model 12.14 jest regułą MVP, zapisaną w EXPERIE
 owner: ux (razem z DW-198: docelowy ruch focusu po kontrolkach odtwarzacza przepisze W5 i W8 i ich stany zamknięcia; potem driver Netflixa)
 status: done 2026-11-11
 resolution: 2026-11-11 (auto), UX: reguła W7 „Nieudane zamknięcie”, kod 12.14 zgodny i bez zmian; wersja docelowa w DW-198.
+Update 2026-11-28 (auto), Dev 13.7 [ticket 13.7], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): reguła nieudanego zamknięcia obejmuje panele odcinków i prędkości (`failedClose` pilnuje rodzaju panelu; OK na przycisku innego panelu otwiera tamten); sprawdza ją Vitest (`watch-panels.test.ts`, przypadek DW-201). Panel, który Netflix zamknął bez Back (W7), oddaje ring przyciskowi swojego rodzaju. Na żywo nieudane zamknięcie nie wystąpiło. Znana granica: kontroler trzyma jeden slot `panelClosing`, więc przy dwóch panelach naraz w DOM (jeden nieudanie zamknięty, drugi otwarty i zamknięty) starszy traci powtórkę i wykluczenie (skutek: jedno Back więcej; przegląd 13.7, `low`).
+
 
 ### DW-202: `Test-LockOwnerAlive` przy braku obu źródeł czasu startu procesu zwraca „wolny”; przed sweepem 12.10 zwracało „zajęty”.
 origin: retro epic-netflix-stabilization, runda 1 (2026-11-10, `09d06fc`), F2.7
