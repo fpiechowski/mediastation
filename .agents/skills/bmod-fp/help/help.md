@@ -14,7 +14,7 @@ This document covers the skills of the `fp` module: what each one gives the user
 
   Not for a one-turn recommendation of the next skill: that is `bmad`.
 
-- `fp-verification`: the verification stage of a ticket build: a fresh session checks every `verify` item and acceptance criterion of the plan on the current machine, the running app and live checks included, and writes `## Verification checks` with its verdict into the plan. Launched by the Ticket Lead; recommend it directly only to re-verify a built plan.
+- `fp-verification`: the verification stage of a ticket build: a fresh session gives every `verify` item and acceptance criterion of the plan evidence on the current machine: it runs the app and the live checks, and reads the dev stage's record for the tests and builds instead of running them again, and writes `## Verification checks` with its verdict into the plan. Launched by the Ticket Lead; recommend it directly only to re-verify a built plan.
 
 - `fp-lead-core`: the Leads' shared session protocol, scripts (`phase.py`, `build_metrics.py`) and configuration. Never recommend it: it is not invoked.
 

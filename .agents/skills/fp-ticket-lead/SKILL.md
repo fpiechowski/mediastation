@@ -21,7 +21,7 @@ Your sessions inherit your working directory, which is the ticket's worktree: la
 |---|---|---|---|
 | plan | `Plan <ref>: <title>` | `build-plan` | `bmad-build-auto` with `<ref> full. Halt after planning.`: investigates and writes the plan, ends `ready-for-dev` |
 | dev | `Dev <ref>: <title>` | `build-dev` | `bmad-build-auto` with `<ref> full`: implements the plan in its session, verifies, reviews its diff with the thorough lenses, commits, ends `built` |
-| verification | `Verification <ref>: <title>` | `build-verification` | `fp-verification` on the plan: every `verify` item and acceptance criterion checked again on the current machine, the running app included, verdict in the plan |
+| verification | `Verification <ref>: <title>` | `build-verification` | `fp-verification` on the plan: the running app and live checks run, the dev stage's command record read, every `verify` item and acceptance criterion given evidence, verdict in the plan |
 | review | `Review <ref>: <title>` | `bmad-review` | only when the plan sets `followup_review_recommended: true` (`{core}/references/review.md`) |
 
 A stage that runs again takes attempt `<n>` from 2: ` #<n>` after the ref in its title (`Dev 8.3 #2: ...`) and `-<n>` in its brief name.

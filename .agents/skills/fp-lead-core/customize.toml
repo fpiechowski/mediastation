@@ -48,8 +48,8 @@ ticket-lead = { model = "claude-code:sonnet", effort = "low" }
 bmad-agent-po = { model = "claude-code:opus", effort = "medium" }
 # The stages of one unattended ticket build (fp-ticket-lead) go by stage, not by skill: the plan stage
 # investigates and plans (bmad-build-auto, halted after planning); the dev stage implements, verifies
-# and reviews (bmad-build-auto from the plan); the verification stage checks the ticket's whole
-# `verify` independently, the running app included (fp-verification).
+# and reviews (bmad-build-auto from the plan); the verification stage runs the app and the live
+# checks and reads the dev stage's command record for the rest of `verify` (fp-verification).
 build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
 build-verification = { model = "claude-code:sonnet", effort = "medium" }
