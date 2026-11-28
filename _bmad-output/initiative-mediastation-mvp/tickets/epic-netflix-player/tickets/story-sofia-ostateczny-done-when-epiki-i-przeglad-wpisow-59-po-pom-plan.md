@@ -114,3 +114,24 @@ Rekomendacje (P) są punktem startu. Sofia decyduje i zapisuje powód.
 2026-11-28, Plan 13.4, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). `bmad-build-auto` (trasa `full`, `pinned`) zatrzymał się po planowaniu ze statusem `ready-for-dev`. Plan przeszedł bramkę READY FOR DEVELOPMENT. Etap dev to sesja Sofii (`bmad-agent-po`), nie `bmad-build-auto`. Ostrzeżenie `oversized`: plan ma więcej niż 1600 tokenów, bo niesie rekomendacje P1–P7 z odnośnikami do W1–W11 i AD-6/AD-7. Render skilla: `render_skill.py` dał `[WinError 5]` przy publikacji, a ponowienie przez `tools/render-skill-retry.py` przeszło (AGENTS.md). `tickets.py find 13.4` bez folderu dał „no active initiative”; z folderem epiki przeszedł.
 
 2026-11-28, Dev 13.4 (Sofia, `bmad-agent-po`), ran on UM760. Status: gotowe do `built`. Commit zmian dokumentu: `284b5f4` (epika i `tickets.toml`). Dowody w Implementation Notes. Render skilla: `render_skill.py` dał `[WinError 5]`, `tools/render-skill-retry.py` przeszedł. Żywa maszyna i Netflix: nie dotyczy (wpis dokumentu, bez kodu produktu). E2E: nie dotyczy.
+
+## Verification checks
+
+2026-11-28 02:42, Verification 13.4, ran on UM760 (MEDIASTATION, F7BSI; sprawdzone poleceniem z AGENTS.md). HEAD `fe6498229c5320d43334a0c3cef99a377aad6b52`. Zmiana jest bez kodu produktu: aplikacja, żywa maszyna, Netflix i E2E nie dotyczą (wpis dokumentu, Notes epiki 2026-11-27). Sprawdzenie przez uruchomienie poleceń i czytanie.
+
+| Scenariusz | Polecenie lub działanie | Wynik | Dowód |
+|---|---|---|---|
+| Diff tylko w dozwolonych plikach | `git diff --stat addec06 -- . ':(exclude)…'` (4 wyjątki) | pass | kod wyjścia 0, wynik pusty; `git diff --stat addec06` pokazuje 3 pliki: epika (31 linii), plan, `tickets.toml` (42 linie) |
+| `tickets.py status` inicjatywy | `uv run .agents/skills/bmad-agent-po/scripts/tickets.py --project-root . status _bmad-output/initiative-mediastation-mvp` | pass | kod 0; klucze wyniku bez `problems`; `unpinned_after`, `undeclared_after`, `order_conflict` to `[]` |
+| „prowizoryczn” poza `## Done when` | `git grep -n -i prowizoryczn` w pliku epiki | pass | dopasowania tylko w `## Notes` (l. 55, 64); `## Done when` (9 punktów) bez dopasowania |
+| Punkty `watch` mają odnośnik W albo AD | czytanie `## Done when`; sprawdzenie celów w EXPERIENCE i architekturze | pass | punkty 1–7 cytują W1–W11, J5, AD-1, AD-6, AD-7; w architekturze są akapity „Ruch po pasku”, „OK na kontrolce”, „Schowanie”, „Suwak”, „Pierwszeństwo (W6)”, „Faza `repeat`”; W1–W11 w EXPERIENCE |
+| „po wpisie 2/3”, „może zmienić wpis 4” we wpisach 5–9 | `git grep` oraz `tomllib` po polach `description`, `verify`, `references` | pass | dopasowania tylko we wpisach 3 i 4 (dozwolone); wpisy 5–9: brak |
+| P1–P5 w wpisach 5–9 | czytanie `tickets.toml` (różnica pól względem `addec06`) | pass | zmienione pola: wpis 5 `description`, `references`; wpisy 6–9 `description`, `verify`, `references`; wpis 6 ma `dotnet` w `verify` |
+| P6: `ringRecovered` we wpisie 13 | `tomllib`, szukanie w `description` i `verify` | pass | `ringRecovered` i `pageRingRecovered` obecne, `dotnet` w `verify` |
+| P7: DW-364…368 przypisane | `tomllib`, szukanie `DW-36[4-8]` | pass | DW-364, DW-365, DW-368 we wpisie 12; DW-366 we wpisie 8; DW-367 we wpisie 15; brak nowych wpisów |
+| Granice: wpisy 1–4, 10, 11, 14 bez zmian; `id` te same; `hitl` | porównanie wpisów `addec06` z HEAD | pass | zmienione tylko wpisy 5–9, 12, 13, 15; zbiór `id` równy; 0 linii `hitl = true` w diffie |
+| CRLF | skrypt z Verification | pass | epika 72/72, `tickets.toml` 187/187, plan 116/116 (przed tym dopiskiem); diff 31 i 42 linie, nie cały plik |
+| Notes epiki: decyzje 13.4 | czytanie l. 64–72 | pass | 9 linii `Decision (2026-11-28 (auto), Sofia, ticket 13.4, ran on UM760 …)` z powodem: Done when, wpisy 5–9, 13, rejestr, brak podziału |
+| Żywa maszyna, Netflix, aplikacja, E2E | nie uruchamiano | not-applicable | wpis bez kodu produktu |
+
+Verification verdict: pass
