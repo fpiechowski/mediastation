@@ -3,14 +3,14 @@ title: 'Kontrola pauzy: krok 9b zamknięcia z watch (DW-230), powrót pozycji (D
 type: 'bugfix'
 ticket: '11'
 created: '2026-11-28'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: 'aefd181f46827e3a6349ef0af96d711406f0f637'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -85,9 +85,71 @@ Maszyna planu: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`).
 
 ## Implementation Notes
 
+Dev 13.11, 2026-11-28 (auto), maszyna UM760 (MEDIASTATION, F7BSI, EliteMini Series; sprawdzone poleceniem z AGENTS.md).
+
+**Zmiany (jeden plik kodu: `tools/check-netflix-pause.ps1`, CRLF zachowany, diff 296+/26-; poza nim `deferred-work.md`):**
+- DW-211: stała `$RestoreSameFrameMs = 3000`, zegary `$restoreClock` i `$resumeClock` (ze `Stopwatch`), czysta `Test-RestoreLanded -T -Before -Seen -Start -Repeat -StoodMs` (`moved`, `sameFrame` albo pusty ciąg; `-Repeat` to lądowanie poprzedniego seeka, `$null` dla pierwszego), warunek czekania w `Restore-Position` z niej; `tries` ma `how` i `waitMs`, a linia `restore (...)` je wypisuje.
+- DW-214 (druga połowa): czysta `Get-PausedPosition`; `Invoke-OtherTitleWayBack` czeka do 3 s na próbkę na odtwarzaczu, rekord ma `onPlayer`, a problem `unknown` mówi `after the pause not on the player`.
+- DW-230: `$MoveDocumentExpression`, `Wait-BrowseDocument -Move` (zwraca `onBrowse` i czasy UTC: pierwszy nieudany `evaluate`, pierwszy odczyt `/browse`, pierwszy `nav-home`, plus liczby z wpisu `navigation`), czyste `Get-CloseMove` i `Get-CloseWatchCause`, `$CloseAnswerMs = 500`, `move` i `cause` w `$closeStep`; `Get-CloseProblems -Kind watch` dodaje linię przyczyny, gdy przyczyna to nie `ready`. Krok 9b zostaje w werdykcie, nic go nie wyłącza w kodzie.
+- DW-255: `Wait-ResumeVideo` (rekord `<step>-video`: `videoMs`, `lateVideoMs`, ostatnia próbka, `hellos`, `screen`), czysta `Get-ResumeVideoProblem` (`video after N s` albo `none in 40 s` ze stanem strony); `Test-OkResumes` używa ich, werdykt zostaje na 20 s. `Wait-ResumeVideo` ma parametr `-Read` (odczyt wpisów logu), bo `check-run-entries.ps1` (reguła single-source) nie pozwala definiować `Get-RunEntries` poza modułem, także jako atrapa w `-SelfTest`.
+- Nagłówek `.DESCRIPTION`: kroki 8e, 9, 9b, 9c2 opisane zgodnie z kodem.
+- Wszystkie funkcje czyste i `Wait-ResumeVideo` leżą nad `Invoke-SelfTest`, bo `-SelfTest` kończy skrypt przed definicjami niżej.
+
+**Odstępstwa od planu:** (1) `Get-CloseMove` liczy czas wpisów własnym `DateTimeOffset::Parse`, bo `Get-Timestamp` leży pod `exit` samotestu. (2) `Wait-BrowseDocument -Move` czeka 5 s od wywołania (plan: 5 s od OK na „Zamknij"). (3) `-Repeat` w `Test-RestoreLanded` to poprzednie lądowanie (nie przełącznik), bo reguła `sameFrame` potrzebuje tej wartości. (4) Rekord `<step>-video` biegnie przez `Add-Jsonl` w `Test-OkResumes`, nie w `Wait-ResumeVideo`.
+
+**`-SelfTest` (5.1 i pwsh 7):** 260 przypadków, `SELFTEST PASS`, kod 0, bez linii `info: title id not applicable`. Nowe prefiksy z `ok   `: `close move (DW-230)` (5), `close cause (DW-230)` (12), `restore landing (DW-211)` (9), `restore run (DW-211)` (3), `paused position (DW-214)` (5), `other title run (DW-214)` (3), `resume video (DW-255)` (4). Sabotaż po kolei, każdy tylko w swoim prefiksie, potem cofnięty (`cmp` z kopią, `SELFTEST PASS`): `Test-RestoreLanded` bez `sameFrame` -> 2 FAIL (`restore landing`, `restore run`); `Get-PausedPosition` bez sprawdzenia `onWatch` i `view` -> 4 FAIL (`paused position` x2, `other title run` x2); `Get-CloseWatchCause` zawsze `server` -> 7 FAIL (`close cause`).
+
+**Inne polecenia:** `check-checks-module.ps1` i `check-run-entries.ps1` w 5.1 i pwsh 7: kod 0. `tools/run-all-check-selftests.ps1` (dwa równoległe przebiegi, każdy robi oba silniki): wszystkie PASS poza `check-netflix-dpad`, który padł na `check-run-entries.ps1` (single-source: moja atrapa `Get-RunEntries`); po naprawie (`-Read`) `check-netflix-dpad.ps1 -SelfTest` w 5.1 i pwsh 7: `SELFTEST PASS`, 355 przypadków. `dotnet test`: kod 0, 5425 testów zaliczonych, 0 niezaliczonych. `dotnet restore` w worktree było potrzebne przed `dotnet publish` (świeży worktree).
+
+**Przebiegi na żywo (UM760, `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true` z gałęzi, potem `tools/check-netflix-pause.ps1`):**
+- Przebieg 1, dowody `netflix-pause-evidence-20261128-021844`, kod 1: `VERDICT FAIL (3 problems)`. Krok 8e: `page-error-hidden: no video to resume 20 s after the return, none in 40 s (video False, readyState none, paused none, onWatch True, view True, visibility visible, prompt False, hellos +0, last screen none)`; `videoMs` kroków `reload`, `loading`, `return-in-wait`, `page-error` to 3-6 ms. Skutek: krok 9 bez odtwarzacza (`the seek failed with no position read`, 1 seek, pozycja sprzed przebiegu 249,17 s) i przerwanie `the position is not back`, więc 9b nie biegł. Decyzja według Design Notes DW-255: `none in 40 s` ze stanem strony = Netflix, 8e to w tym przebiegu znany czerwony krok (DW-255). Dev go nie wyłączył; to dane dla reguły. Przebieg nie zmienił konta poza pozycją (dryf przyjęty, D1 odbioru epiki 12).
+- Przebieg 2 (jedyny ponowny przebieg: kod 1 nie był kodem 2, ale 9b bez danych nie dałby decyzji DW-230), dowody `netflix-pause-evidence-20261128-022416`, kod 0, `VERDICT PASS`. Krok 9b w werdykcie. Linia `close from /watch`: `cause = ready`, `closeMs` 2141, `move` = `navStartMs` 0, `firstByteMs` 2086, `interactiveMs` null, `memberMs` null, `failedMs` 6292, `seenMs` 2106, `helloMs` 2115, `readyMs` 2116, `resolvedMs` 2117. Rekord `close-watch` ma te same pola, bez tytułu i ścieżki. `interactiveMs` i `memberMs` puste: jeden odczyt dokumentu przy 2106 ms, a następny `evaluate` wrócił dopiero z błędem przy 6292 ms (wątek strony zajęty, potem zakończony proces).
+- `restore` (way back): 1 seek, `{target 252.17, before 254.21, at 252.17, how moved, waitMs 17}`; `restore (browse title)`: 1 seek, 252,17 s do 252,17 s, `moved`, 9 ms. `sameFrame` nie wystąpiło na żywo (brak powtórnego seeka), dowód tylko w `-SelfTest`.
+- Rekordy `<step>-video` przebiegu 2: `reload` 6 ms, `loading` 4, `return-in-wait` 4, `page-error` 3, `page-error-hidden` 4 (`lateVideoMs` null, `hellos` 0, `screen` null).
+
+**Decyzja DW-230 (auto, 2026-11-28):** zielony krok w werdykcie. W przebiegu 2 `cause = ready` (884 ms marginesu z 3000 ms, pierwszy bajt 2086 ms: wąski margines tworzy serwer Netflixa, zgodnie z AD-7 1662-2315 ms). `cause page` nie wystąpiło, więc brak gałęzi produktu (Task 9 pominięty, `web/page` bez zmian). DW-230 zostaje `open` z `Update`; końcowy status pisze weryfikacja po dwóch przebiegach.
+
+**Decyzja DW-255 (auto, 2026-11-28):** przebieg 1 to `none in 40 s` ze stanem strony: Netflix, znany czerwony krok 8e z DW-255; przebieg 2 zielony. `Update` w DW-255, zostaje `open`.
+
+**Wpisy rejestru (`deferred-work.md`):** DW-211 i DW-214 `status: done 2026-11-28` z `resolution`; DW-165, DW-230, DW-255 dostały `Update 2026-11-28 (auto), Dev 13.11`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-28 — Review pass
+- verdicts: 30 findings — high 0, medium 1, low 15, false 14, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind hunter 1: `sameFrame` zaczyna odliczanie od odczytu sprzed seeka, wolny seek może dać fałszywe `sameFrame` — to jest świadoma reguła Design Notes (3 s z zapasem, wczesne `sameFrame` daje najwyżej jeszcze jeden seek albo problem, nigdy fałszywe trafienie); na żywo seeki lądują po 9-17 ms; naprawa zmienia regułę planu i dodaje gałęzie.
+  - `[low]` `[reject]` Blind hunter 2: brak przypadku `-SelfTest` dla lądowania dłuższego niż 3 s — to ta sama zaakceptowana granica reguły co wyżej; przypadek pokazałby tylko, że granica istnieje.
+  - `[false]` `[reject]` Blind hunter 3: DW-211 i DW-214 `done` na samym `-SelfTest` — `verify` biletu wprost każe: „Wpisy DW-211 i DW-214 dostają `status: done`”; resolution nazywa, czego na żywo nie widziano.
+  - `[low]` `[patch]` Blind hunter 4: przerwanie odczytu po jednym nieudanym `evaluate` po `/browse` daje `memberMs` null i etykietę `render` — poprawione: odczyt kończy się dopiero po 3 nieudanych `evaluate` z rzędu (`Wait-BrowseDocument -Move`), z przypadkami `close read (DW-230)`.
+  - `[false]` `[reject]` Blind hunter 5: `$CloseAnswerMs = 500` bez pomiaru — to wartość Design Notes planu (paczka mutacji 100 ms i dostarczenie), a granicę `render`/`page` kalibrują kolejne rekordy `move`; zły skutek nie został pokazany.
+  - `[false]` `[reject]` Blind hunter 6: zegar od dostarczenia a `closeMs` od decyzji — czerwony krok ma i tak linię `closeResolved N ms after the decision, expected under 3000` z `Get-CloseProblems`, więc nie jest cichy; reguła `ready` od dostarczenia jest z Design Notes i macierzy.
+  - `[false]` `[reject]` Blind hunter 7: czekanie 8 s → 5 s i pętla bez powrotu na `/browse` w `-Move` — 5 s jest w planie (Task 1), a pętlę `-Move` pokrywa teraz sześć przypadków `close read (DW-230)` (patrz wiersz weryfikacji).
+  - `[false]` `[reject]` Blind hunter 8: dodatkowe 20 s czekania może zmienić stan konta — strona trzyma pauzę do OK (nagłówek kontroli), więc spóźnione `video` jest wstrzymane; dłuższy zajęty ekran tylko w kroku, który i tak jest czerwony.
+  - `[low]` `[patch]` Blind hunter 9: dwa źródła limitu 20 s — poprawione: stała `$ResumeVideoSeconds`, użyta w `Wait-ResumeVideo` i w tekście problemu.
+  - `[low]` `[patch]` Blind hunter 10: stary komunikat w `Test-OkResumes` po `Get-ResumeVideoProblem` dubluje nowy — poprawione: tekst mówi, że `video` zniknęło przed OK.
+  - `[false]` `[reject]` Blind hunter 11: nowe 3 s czekanie może dać nowy czerwony dla próbki spoza odtwarzacza — to zamierzony skutek biletu (DW-214 druga połowa: „sprawdzana pod `onWatch` i `view`”); ścieżkę `onPlayer` prawda, `t` null pokrywa istniejący przypadek `no position after the pause`.
+  - `[false]` `[reject]` Edge case 1: `ready` od dostarczenia, a czerwony `closeMs` od decyzji — jak Blind hunter 6: czerwony krok ma linię `closeMs`.
+  - `[low]` `[patch]` Edge case 2: odczyty fazowe to czasy próbkowania, wolny `evaluate` gubi `nav-home`, etykieta `render` — ta sama przyczyna co Blind hunter 4; naprawa jak tam (tolerancja błędów); opóźnienie próbkowania zostaje opisane w `Update` DW-230.
+  - `[low]` `[reject]` Edge case 3: wczesne `sameFrame` na ostatnim seeku daje fałszywy problem pozycji — jak Blind hunter 1: zaakceptowana granica reguły, nie fałszywe trafienie.
+  - `[low]` `[reject]` Edge case 4: odliczanie `sinceMs` zaczyna się przed skutkiem seeka — jak Blind hunter 1.
+  - `[low]` `[patch]` Edge case 5: jeden przejściowy błąd `evaluate` kończy odczyt — jak Blind hunter 4 (3 błędy z rzędu).
+  - `[low]` `[reject]` Edge case 6: ujemne fazy z dokumentu sprzed przesunięcia — odczyt `browse` jest tylko z dokumentu `/browse`, a `/watch` go nie daje, więc ścieżka nie jest osiągalna; zły skutek nie został pokazany.
+  - `[low]` `[reject]` Edge case 7: `video` pojawia się między ostatnią próbką a rekordem — rekord i tekst problemu pokazują `video True, readyState 4`, więc przypadek jest widoczny, a okno to milisekundy.
+  - `[low]` `[reject]` Edge case 8: pauza mogła zawieść, a czas się rusza — stara droga też brała `t` z próbki bez sprawdzenia `paused`; to nie jest skutek tej zmiany, a bilet każe sprawdzać `onWatch` i `view`.
+  - `[false]` `[reject]` Edge case 9: plan wymienia `unloadEventEnd` i `requestStart`, a wyrażenie ich nie czyta — rozbieżność z planem bez skutku w kodzie; naprawa to edycja planu, więc odrzucona; odstępstwo zapisane w Implementation Notes.
+  - `[false]` `[reject]` Edge case 10: awaria po `/browse` kończy odczyt, przed `/browse` nie — tak jest zaprojektowane i opisane w komentarzu funkcji; po poprawce z 3 błędami z rzędu zapis w komentarzu jest zgodny.
+  - `[false]` `[reject]` Edge case 11: jak Blind hunter 6 i Edge case 1.
+  - `[low]` `[patch]` Verification gap 1: brak przypadku, w którym strona wraca na odtwarzacz w trakcie 3 s prób — poprawione: tryb `offThenOn` w `$otherRun` i przypadek `other title run (DW-214): a page that comes back to the player within the tries is read there`; sabotaż (jedna próbka zamiast `Wait-For`) daje FAIL.
+  - `[medium]` `[patch]` Verification gap 2: `Wait-BrowseDocument -Move` i jego wpięcie w krok 9b bez żadnego testu — poprawione: funkcja leży nad `Invoke-SelfTest`, a sześć przypadków `close read (DW-230)` biegnie na atrapie `Invoke-PageEvaluate` (pierwszy odczyt `/browse`, `nav-home`, błędy przed i po `/browse`, bez `-Move`); sabotaż progu błędów daje 2 FAIL.
+  - `[low]` `[patch]` Verification gap, inne 1: stary komunikat w `Test-OkResumes` powtarza treść nowego — jak Blind hunter 10.
+  - `[low]` `[patch]` Verification gap, inne 2: asercja `waitMs -lt 10000` w przypadku `restore run` jest zawsze prawdziwa przy 5 odczytach atrapy — poprawione na `-ge 5000` dla obu prób `sameFrame`.
+  - `[false]` `[reject]` Intent alignment 1: krok 9b zielony raz, bez odtworzenia wcześniejszej czerwieni — opis, nie wada; plan i `verify` przewidują ten wynik (zielony krok w werdykcie, `Update`, `done` po dwóch przebiegach weryfikacji).
+  - `[false]` `[reject]` Intent alignment 2: `sameFrame` i droga innego odcinka tylko w `-SelfTest` — opis; na żywo nie było powtórnego seeka ani innego odcinka, bilet żąda przypadków `-SelfTest`, a resolution wpisów nazywa tę granicę.
+  - `[false]` `[reject]` Intent alignment 3: DW-255 rozstrzygnięty z jednego czerwonego i jednego zielonego przebiegu — opis; reguła z Design Notes (`none in 40 s` ze stanem strony = Netflix, wpis zostaje `open`), a weryfikacja dodaje dwa przebiegi.
+  - `[false]` `[reject]` Intent alignment 4: instrumentacja (odpytywanie `evaluate`, 5 s) różni się od kontroli, która była czerwona — opis; wynika z planu, a rekordy `failedMs` i `seenMs` pokazują koszt odczytów.
 
 ## Design Notes
 
@@ -130,6 +192,22 @@ Linia problemu: `close, watch: cause <cause> (first byte <n> ms, interactive <n>
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 Etap: plan (Plan 13.11), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 Wynik: plan na trasie `full` z `risk: medium` (bez podniesienia: kod produktu zmienia się tylko w gałęzi `page`). Dowody DW-230 z 19 rekordów `close-watch` (2026-11-09…11-15) i AD-7 „Ukryte okno” w Design Notes; reguła przyczyny 9b, reguła DW-211 i decyzje DW-230/DW-255 zapisane jako (auto). Brak blokady.
+
+Etap: dev (Dev 13.11), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
+
+**Zmiana:** `tools/check-netflix-pause.ps1` (jedyny plik kodu, CRLF) i `deferred-work.md`. Krok 9b zapisuje `move` (fazy w ms od dostarczenia) i `cause` (`ready`, `unknown`, `server`, `render`, `page`) i nazywa czerwień linią problemu; droga powrotna ma `Test-RestoreLanded` (`sameFrame` po 3 s dla seeka nr 2 i dalszych) i `how`/`waitMs` w `tries`; próbka innego odcinka po pauzie liczy się tylko na odtwarzaczu (`Get-PausedPosition`, `onPlayer`); `Test-OkResumes` zapisuje rekord `<step>-video` (`Wait-ResumeVideo`, `Get-ResumeVideoProblem`). `web/page` bez zmian.
+
+**Pliki:** `tools/check-netflix-pause.ps1` (reguły, rekordy, 49 nowych przypadków `-SelfTest` (z 218 do 267), nagłówek `.DESCRIPTION`); `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-211 i DW-214 `done`; `Update` w DW-165, DW-230, DW-255); ten plan.
+
+**Przegląd (thorough, 4 soczewki):** 30 ustaleń: high 0, medium 1, low 15, false 14. Poprawione (patch, 6 wpisów, 1 medium): odczyt `Wait-BrowseDocument -Move` kończy się po 3 błędach z rzędu (z 6 przypadkami `close read (DW-230)`, funkcja nad `Invoke-SelfTest`); stała `$ResumeVideoSeconds`; komunikat `the video was gone when OK was about to resume it`; przypadek `offThenOn` dla drogi innego odcinka; asercja `waitMs` w `restore run`. Odroczone: 0. Odrzucone: wszystkie pozostałe z powodem w `## Review Triage Log` (m.in. granica 3 s reguły `sameFrame`, `$CloseAnswerMs` z Design Notes, `verify` biletu każący zamknąć DW-211 i DW-214).
+
+**`followup_review_recommended`:** `false` (jeden wpis medium poprawiony, zero high). Nieudowodnione ryzyko poza tym: kod `Wait-BrowseDocument -Move` i `Wait-ResumeVideo` zmienił się po obu przebiegach na żywo (tolerancja 3 błędów, stała 20 s, przeniesienie funkcji); obie zmiany pokrywa `-SelfTest`, a dwa przebiegi weryfikacji biegną już na końcowym kodzie.
+
+**Weryfikacja (UM760):** `check-netflix-pause.ps1 -SelfTest` w 5.1 i pwsh 7: kod 0, `SELFTEST PASS: 267 cases`, bez `info: title id not applicable` (po poprawkach przeglądu; przed nimi 260). Sabotaż trzech reguł (`Test-RestoreLanded` bez `sameFrame`, `Get-PausedPosition` bez sprawdzenia, `Get-CloseWatchCause` zawsze `server`) daje FAIL tylko w przypadkach swojego prefiksu, a cofnięcie przywraca PASS; po przeglądzie sabotaż progu błędów i drogi `offThenOn` też daje FAIL. `check-checks-module.ps1` i `check-run-entries.ps1` w 5.1 i 7: kod 0. `check-netflix-dpad.ps1 -SelfTest` (kontrola, która uruchamia `check-run-entries.ps1`) w 5.1 i 7: PASS. `run-all-check-selftests.ps1`: przed poprawką atrapy `Get-RunEntries` jedyny czerwony był `check-netflix-dpad` (reguła single-source), po niej ten przypadek zielony. `dotnet test`: kod 0, 5425 zaliczonych, 0 niezaliczonych. Na żywo dwa przebiegi dev: kod 1 (8e `none in 40 s`, DW-255, przerwane w kroku 9) i kod 0 z 9b w werdykcie (`cause ready`, `closeMs` 2141).
+
+**Decyzje (auto):** DW-230: zielony krok w werdykcie, bez gałęzi produktu; DW-255: Netflix (znany czerwony krok 8e w przebiegu 1); DW-230, DW-165, DW-255 zostają `open` z `Update`, DW-211 i DW-214 `done`. Dla etapu weryfikacji: dwa przebiegi na żywo z 9b w werdykcie; końcowe statusy DW-230, DW-165 i DW-255 pisze weryfikacja.
+
+**Ryzyka:** `sameFrame` i droga innego odcinka nie biegły na żywo (dowód w `-SelfTest`); `interactiveMs` i `memberMs` bywają puste, gdy wątek strony jest zajęty (odczyt `evaluate` czeka); koszt 40 s zamiast 20 s tylko w czerwonym kroku 8e.
