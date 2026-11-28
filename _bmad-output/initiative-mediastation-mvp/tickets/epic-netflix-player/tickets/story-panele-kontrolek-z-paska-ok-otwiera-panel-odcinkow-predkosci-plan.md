@@ -247,3 +247,27 @@ Ryzyka: sposób ukrycia listy sezonów po `episode-pane-back` niezmierzony (defe
 
 Etap: plan (Plan 13.7), 2026-11-28, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 Wynik: plan na trasie `full` (`pinned`), `risk: high` jak we wpisie (trzy rodzaje panelu w kontrolerze z 12.9, trzymanie paska przy panelu, W7, nowe części kroku 14c żywej kontroli). Bramka READY FOR DEVELOPMENT: po jednej naprawie (nazwa rekordu w AC4, zdanie o ↓ z W1 w D1) przeszła. Decyzje (auto): D1 tabela rodzajów paneli, D2 korzenie paneli odcinków i prędkości w `CHROME` (inaczej ich przyciski byłyby nakładką W6), D3 trzymanie paska przy panelu i przejęcie ringu po zamknięciu przez Netflixa z licznikiem od nowa, D4 reguła widocznej listy w panelu odcinków, D5 zapas `click()` dla prędkości i `blocked` dla odcinków, gdy panel z najechania nie stoi przy ruchu paska, D6 OK na odcinku kończy panel i pasek bez W7, D7 krok 14c z panelami prędkości i odcinków bez wyboru pozycji, D8 znane czerwone kroki (DW-156, DW-255). Fixture `watch-episodes.html` dostaje `role="option"` i `aria-selected` z surowego zrzutu 13.1 (sanitizer je usuwał). Ostrzeżenie `oversized`. Render skilla: `render_skill.py` dał `[WinError 5]`, `tools/render-skill-retry.py` przeszedł (AGENTS.md). `tickets.py find 13.7` bez folderu dał „no active initiative”; z folderem epiki przeszedł. Żywe bramki raz w etapie dev według briefu, mimo kroku dołączonego skilla, który zostawia je etapowi E2E (jak w 13.5 i 13.6).
+
+## Verification checks
+
+### Attempt 1
+
+Maszyna: UM760 (MEDIASTATION, F7BSI), 2026-11-28 16:22-16:50 (czas lokalny). HEAD: `864b41254fbf87cc471ba2662f9573f0ef18cff5`. Etap: Verification 13.7. Aplikacja zbudowana z HEAD (`dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, kod 0, 16:22).
+
+| Scenariusz (verify / AC) | Polecenie lub działanie | Kto | Wynik | Dowód |
+|---|---|---|---|---|
+| `npm run contracts`, `typecheck`, `npm test` (AC1, verify) | w `web/` | this stage | pass | kod 0, 0, 0; 56 plików, 2258 testów; `watch-panels.test.ts` ma przypadki wierszy macierzy, `watch-panel.test.ts` ma `describe` W7 (l. 625) i W11 (l. 671) |
+| Testy oparte na fixture'ach: OK otwiera panel, W3/W4, Back, W7, panel bez ringu nie bierze klawiszy | czytanie testów `watch-panels.test.ts`, `watch-panel.test.ts` | this stage (odczyt) + dev #1 | pass | testy asertują ring `inset`, 0 `click()` przy najechaniu, kolejność zdarzeń, `isTrusted: false`, ring na przycisku po Back i po zamknięciu przez Netflixa |
+| AC2: mutacja (wycięcie gałęzi `episodes`/`speed` z OK w `barAction`) | rekord dev | dev #1 | pass | 34 FAIL z 37, po cofnięciu PASS (Implementation Notes); nie powtarzane (rekord pełny) |
+| `dotnet test MediaStation.slnx` | rekord dev | dev #1 | pass | 5443 zaliczone, 0 niezaliczonych; `git diff --stat` nie ma `src/`, więc kontrakt Core bez zmian |
+| AC3: `check-watch-keys-prompt`, `check-dpad-verdict`, `check-dpad-title-steps`, `check-dpad-login-step` | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/<x>.ps1` | this stage | pass | każdy kod 0 |
+| Samotesty narzędzi | `tools/run-all-check-selftests.ps1` w 5.1 i w `pwsh -NoProfile -File` | this stage | pass | oba kod 0 |
+| AC4: `tools/check-netflix-dpad.ps1`, krok 14c | żywo, UM760 | this stage | pass | kod 0, dowody `netflix-dpad-evidence-20261128-152254`; rekord `summary`: `code 0`, `problems: []`, `excluded: []`; prędkość: `watch-keys-speed-open` (panelKind `speed`, 1 ring `inset` na pozycji `active`, 0 ringów zewnętrznych, `rate` 1), `-speed-hold` `panelHeld` true, `-speed-walk` ring zmienia pozycję i wraca, `-speed-back` ring na `control-speed`; odcinki: `-episodes-open` (ring `inset` na `episode-pane-item` z `nowPlaying` true, `episodeShown` true, `seasonShown` false), `-episodes-hold` `panelHeld` true, `-episodes-walk` (↑/↓ zmiana i powrót), `-episodes-back` ring na `control-episodes`; `watch-keys-panel-held` speed true, episodes true; `rate` 1 przed, w trakcie i po. Znany czerwony `watch-keys-paused-left` (DW-156) nie dał problemu. Zrzuty: `watch-speed.png`, `watch-episodes.png`, `watch-panel.png` w katalogu dowodów |
+| AC5: `tools/check-netflix-pause.ps1` | żywo | this stage | pass | kod 0, `netflix-pause-evidence-20261128-152904`, `VERDICT PASS`; znane czerwone kroki (DW-255) nie wystąpiły |
+| AC5: `tools/check-smoke.ps1` (`--smoke netflix`) | żywo | this stage | pass | kod 0, `smoke-evidence-20261128-153507`, `VERDICT PASS`, 2 przebiegi |
+| AC6: zakres `git diff --stat 46f6b58` | `git diff --stat`, `--numstat`, sprawdzenie CRLF | this stage | pass | `runtime/focus.ts`, `src/`, `config\` poza listą; wszystkie zmienione pliki mają CRLF w każdej linii, bez pełnych przepisań |
+| Konto po przebiegu: wybór dźwięku i napisów oraz prędkość jak przed | rekordy 14c (`rate` 1 przed i po, `panelStopped`/`nextStopped` strażnika, 0 `pageScreen`) | this stage | pass | brak klików na pozycjach paneli; `restore` pauzy bez zmian pozycji (259,64 s do 259,64 s) |
+
+Uwagi (bez wpływu na werdykt): sposób ukrycia listy sezonów po `episode-pane-back` nie jest zmierzony na żywo (konto zakazuje wyboru pozycji); to odroczona pozycja w nagłówku planu (`medium (unverified)`). Wybór pozycji, `episode-pane-back`, sezony i start innego odcinka na żywo: nie dotyczy (konto, Notes epiki 2026-11-27), sprawdza je Vitest. Pilot idzie do zbiorczego odbioru na UM760.
+
+Verification verdict: pass
