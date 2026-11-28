@@ -50,6 +50,7 @@ class BuildMetricsTest(unittest.TestCase):
         self.assertEqual(bm.classify("Brief: /tmp/8.3-dev-2.md.", "8.3"), ("dev", 2))
         self.assertEqual(bm.classify("Brief: /tmp/8.3-verification-2.md.", "8.3"), ("verification", 2))
         self.assertEqual(bm.classify("Brief: /tmp/8.3-e2e.md.", "8.3"), ("e2e", 1))
+        self.assertEqual(bm.classify("Brief: /tmp/8.3-build-2.md.", "8.3"), ("build", 2))
         self.assertEqual(bm.classify("Brief: /tmp/18.3-dev.md.", "8.3"), ("other", 1))
         self.assertEqual(bm.classify("Brief: /tmp/8.3.md.", "8.3"), ("other", 1))
 

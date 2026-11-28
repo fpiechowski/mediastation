@@ -12,8 +12,9 @@ Sources:
   error and exits 0, so a build never stops on it.
 
 A session's stage comes from the brief it was started with: `<ref>-<stage>[-<n>].md`
-(stage: ticket, plan, dev, verification, review, gap, hitl; e2e, the verification stage before
-2026-11-28, still reads), named in its first prompt.
+(stage: ticket, plan, dev, build, verification, review, gap; build is a coached build with the user;
+e2e, the verification stage before 2026-11-28, and hitl, a coached build before 2026-11-28, still
+read), named in its first prompt.
 
 Commands:
   limit   --log FILE --ref REF --stage STAGE --event start|end
@@ -33,7 +34,7 @@ import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
-STAGES = ("ticket", "plan", "dev", "verification", "e2e", "review", "gap", "hitl")
+STAGES = ("ticket", "plan", "dev", "build", "verification", "e2e", "review", "gap", "hitl")
 
 # USD per million tokens, Anthropic first-party API list prices (cached 2026-11-03).
 # Cache writes: 1.25x input for the 5-minute TTL, 2x for the 1-hour TTL.

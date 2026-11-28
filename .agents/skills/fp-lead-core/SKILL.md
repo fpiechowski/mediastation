@@ -29,11 +29,38 @@ Beside the Lead below you, launch a session of any installed BMad skill when you
 
 The bound is the last column of the table: such a session changes only artifacts your scope owns, because a session beside or above you may be reading a higher artifact at that moment (the next epic's inception reads the architecture). A change to an artifact above your scope goes up: name it under `Open` in your handoff, with the skill you would use, and the Lead that owns it launches it. Sessions that write the same document run one after another, never side by side. Each records its decision where its owner keeps it, dated and marked `(auto)`, and commits by path; in a ticket's worktree the decision goes into the plan.
 
+## The mode
+
+Each task of a run is `headless` or `coached`, the two ways BMad runs a skill: `headless`, no person takes part and the skill decides alone; `coached`, the user works in the session (BMad's Coaching path).
+
+| Task | What it covers | Lead that owns it | Default |
+|---|---|---|---|
+| `setup` | an initiative's idea, its setup path (a brief, or a PRD or PRFAQ with the user) and its "Done when" | Initiative | `coached` |
+| `ux` | a UX session (`bmad-ux`, Sally) on the initiative or on an epic | Initiative, Epic | `headless` |
+| `architecture` | an architecture session (`bmad-architecture`, Winston) on the initiative or on an epic | Initiative, Epic | `headless` |
+| `build` | a ticket's build | Ticket | `headless` |
+| `acceptance` | an epic's acceptance | Initiative | `coached` |
+
+Every other session is always `headless`: Sofia, research, forge, an epic's PRD from John, the retrospective, verification, review.
+
+**The mode argument.** The top Lead takes it from the words it was invoked with, separated by spaces: `headless` or `coached` sets every task (the run's default); `<key>=<mode>` sets one key, which is a task or a level (`program`, `initiative`, `epic`, `ticket`). A level key sets the tasks that its Lead and the Leads below it own. For one task, the first of these that sets it wins: its task key; the level keys from the Lead that owns the task up to `program`; the default word; the table. `auto` reads as `headless`. A word that is none of these: name it to the user and stop before you launch anything. No argument is the table. Examples: `headless architecture=coached` (all headless, architecture with the user); `ticket=coached` (the table, and every ticket built with the user).
+
+A Lead with a parent takes the argument from the `Mode:` line of its brief; no line is the table. Every Lead copies its `Mode:` line, as it got it, into the brief of each Lead it launches. The mode is not stored in the tree: a resumed run takes the argument of its new invocation.
+
+What each mode does:
+
+- `setup`: `coached` as `fp-initiative-lead` (`references/setup.md`) says. `headless`: ask nothing; the idea comes from the brief or the initiative's `Notes` (none: the run cannot go on, an idea is never invented); the path is the brief; the "Done when" is Sofia's, recorded dated and marked `(auto)`.
+- `ux`, `architecture`: `headless`, the session runs without the user. `coached`, the user works in it on the skill's Coaching path.
+- `build`: `headless`, the Ticket Lead's stages. `coached`, the Ticket Lead builds with `bmad-build` and the user (`fp-ticket-lead`, `references/coached-build.md`). A ticket the user chose to build with them (`hitl = true`, their decision recorded) is built `coached`; when `build` is `headless`, it is not built, keeps its flag, and the Epic Lead names it in its handoff.
+- `acceptance`: `coached`, each epic accepted as `fp-initiative-lead` (step 4) says. `headless`: the Initiative Lead reads the phase with `--batch-acceptance`, prepares every acceptance plan, and the epics stay open until the user accepts them in a later run with `acceptance` coached.
+
+A `headless` task never stops for the user. A run that cannot go on without the user ends: the top Lead sends one `notify_user` that names what waits for the user and the argument to run next. That is so when every initiative is done or waits for acceptance; an initiative has no idea; an epic waits for a skipped `hitl` ticket; or a decision that `AGENTS.md` keeps for the user comes up that no task covers (files no agent of this run created, a `v<semver>` tag, the Netflix account).
+
 ## The user
 
 Only the top Lead of a run talks to the user: the one whose brief names no parent session, because the user started it. It sends a decision that `AGENTS.md` keeps for the user with one `notify_user` message, then ends its turn; the user's reply starts its next turn. A Lead with a parent never calls `notify_user`: it ends its turn with a message that starts with `[status] needs-user`, names the decision, the options and its recommendation, and carries everything the user needs to decide alone. The parent relays that message upward unchanged, its `From:` line kept, until it reaches the top Lead. The answer comes back down the same path: each Lead sends it with `send_prompt` (`messageKind: "instruction"`), dated and quoting the user's words, to the child it relayed the question from, and the Lead that asked acts on it.
 
-Two sessions work with the user directly: the acceptance session (`fp-acceptance`) and a `hitl` ticket build the user allowed. The Lead that launches one ends its turn with a `[status]` naming the session's title and what it needs from the user; that status is relayed like the one above, so the top Lead tells the user which session to open.
+Every `coached` session works with the user directly ("The mode"): the acceptance session (`fp-acceptance`), a coached build (`bmad-build`), and a coached document session (a PRD from John or a PRFAQ from Mary at an initiative's setup, a UX or architecture session). The Lead that launches one ends its turn with a `[status]` naming the session's title and what it needs from the user; that status is relayed like the one above, so the top Lead tells the user which session to open.
 
 ## Every Lead
 

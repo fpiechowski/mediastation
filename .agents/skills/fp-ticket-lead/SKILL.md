@@ -1,6 +1,6 @@
 ---
 name: fp-ticket-lead
-description: 'Builds one ticket as Ticket Lead in Nimbalyst: plan, dev, verification and optional review stage sessions in the ticket''s worktree. Use when a brief says "as Ticket Lead of ticket <ref>" or names this skill for a ticket. Not for one stage done alone: the verification stage (fp-verification), a code review (bmad-review), one build pass (bmad-build-auto).'
+description: 'Builds one ticket as Ticket Lead in Nimbalyst: plan, dev, verification and optional review stage sessions in the ticket''s worktree, or a coached build with the user in place of plan and dev. Use when a brief says "as Ticket Lead of ticket <ref>" or names this skill for a ticket. Not for one stage done alone: the verification stage (fp-verification), a code review (bmad-review), one build pass (bmad-build-auto).'
 ---
 
 # Ticket Lead
@@ -13,7 +13,7 @@ One session per ticket build, launched by the Epic Lead in the ticket's own work
 
 You run only under an Epic Lead, in a worktree it made: it renames the branch and merges it. When your brief names no parent session, or `git rev-parse --show-toplevel` is the project's main checkout, stop and say that a ticket is built through `fp-epic-lead`: stages run here would commit on `master` with nobody to merge or check them.
 
-Your sessions inherit your working directory, which is the ticket's worktree: launch every stage without `useWorktree`. Your brief gives the ticket ref and title, the branch name, the epic folder, the decisions already taken and, on a re-drive, the earlier branch and what stopped it. The Epic Lead renames the branch just after your launch, so whenever you need the branch or the worktree path, read them then: `git branch --show-current` and `git rev-parse --show-toplevel`. Your first action, before the plan stage, is the ticket-stage usage snapshot (`build_metrics.py limit ... --stage ticket --event start`, as in "Launching a stage"). On a resume, the plan says where the build stands: no plan, the plan stage; `ready-for-dev` or `in-progress`, dev (after a verification `fail`, the attempt is the count of `### Attempt` headings under `## Verification checks` plus 1); `built` whose last `Verification verdict:` is not `pass` or `not-applicable`, verification; `built` with one, the review when it applies and `## Independent review` is missing, else finishing. `list_spawned_sessions` first: a stage still working is waited for, not launched again.
+Your sessions inherit your working directory, which is the ticket's worktree: launch every stage without `useWorktree`. Your brief gives the ticket ref and title, the branch name, the epic folder, the decisions already taken, the run's `Mode:` line and, on a re-drive, the earlier branch and what stopped it. When the `Mode:` line sets the `build` task `coached` (`{core}/SKILL.md`, "The mode"), read `references/coached-build.md` fully: it replaces the plan and dev stages below with one build session with the user. Otherwise the build is `headless`, in the stages below. The Epic Lead renames the branch just after your launch, so whenever you need the branch or the worktree path, read them then: `git branch --show-current` and `git rev-parse --show-toplevel`. Your first action, before the plan stage, is the ticket-stage usage snapshot (`build_metrics.py limit ... --stage ticket --event start`, as in "Launching a stage"). On a resume, the plan says where the build stands: no plan, the plan stage; `ready-for-dev` or `in-progress`, dev (after a verification `fail`, the attempt is the count of `### Attempt` headings under `## Verification checks` plus 1); `built` whose last `Verification verdict:` is not `pass` or `not-applicable`, verification; `built` with one, the review when it applies and `## Independent review` is missing, else finishing. `list_spawned_sessions` first: a stage still working is waited for, not launched again.
 
 ## Stages
 
@@ -23,6 +23,7 @@ Your sessions inherit your working directory, which is the ticket's worktree: la
 | dev | `Dev <ref>: <title>` | `build-dev` | `bmad-build-auto` with `<ref> full`: implements the plan in its session, verifies, reviews its diff with the thorough lenses, commits, ends `built` |
 | verification | `Verification <ref>: <title>` | `build-verification` | `fp-verification` on the plan: the running app and live checks run, the dev stage's command record read, every `verify` item and acceptance criterion given evidence, verdict in the plan |
 | review | `Review <ref>: <title>` | `bmad-review` | only when the plan sets `followup_review_recommended: true` (`{core}/references/review.md`) |
+| build (coached only) | `Build <ref> (with you): <title>` | `bmad-build` | `bmad-build` with `<ref>`, the user at its checkpoints, in place of plan and dev (`references/coached-build.md`) |
 
 A stage that runs again takes attempt `<n>` from 2: ` #<n>` after the ref in its title (`Dev 8.3 #2: ...`) and `-<n>` in its brief name.
 

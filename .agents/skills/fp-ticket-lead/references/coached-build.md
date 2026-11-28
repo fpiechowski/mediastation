@@ -1,0 +1,14 @@
+# A coached build
+
+Read by the Ticket Lead (`fp-ticket-lead`) when the `build` task of its `Mode:` line is `coached` (`{core}/SKILL.md`, "The mode"). `{core}` is `{skill-root}/../fp-lead-core`. It replaces the plan and dev stages; the verification stage, the review rule and finishing stay as `SKILL.md` says.
+
+`bmad-build-auto` excludes a person: it runs without human interaction. So a coached build runs the interactive `bmad-build` in one session in this worktree, with the user at its checkpoints. It runs the project's real-process checks of `_bmad/custom/bmad-build.toml` and records each command as it ran, so the verification stage reads its record as it reads the dev stage's.
+
+1. The brief, `{workflow.briefs_folder}/<ref>-build[-<n>].md`: the activation line "Use the `bmad-build` skill for this task: invoke it before doing anything else, with `<ref>`"; the epic folder, ticket file, plan path and the decisions in your brief; on attempt 2 or later, the failures the plan's `## Verification checks` lists, each to fix and to turn into a regression test or a repeatable smoke check; that the user joins this session and answers the skill's checkpoints, so it waits for them rather than deciding a checkpoint itself; the stop rule "when the plan reaches `built` or another final status, or the user stops the build, end your turn with the handoff"; and the other brief items of `{core}/references/sessions.md` ("Launching", step 2), its handoff section in the variant for a `coached` session.
+2. The usage snapshot as `SKILL.md` ("Launching a stage", step 2) says, with `--stage build`.
+3. `spawn_session` as `{core}/references/sessions.md` says: `reporting: "final"`, the `bmad-build` route, no `useWorktree`, the title `Build <ref> (with you): <ticket title>` (` #<n>` after the ref from attempt 2), the prompt `Brief: <brief file path>. Read it fully before anything else.`, and no `/goal`: a goal pushes a session on whenever its turn ends unmet, which here is every checkpoint, so it would answer for the user.
+4. End your turn with a message that starts with `[status]` and names the ticket, the session's title and id, and that the user must join it; the Epic Lead relays it as `{core}/SKILL.md` ("The user") says. Until that session hands off, it holds the live machine.
+5. Its updates and your wakeups while it waits at a checkpoint are the user's time, not a stall: no nudge, no re-drive.
+6. Its handoff: the end snapshot, then check the plan's status. `built`: the verification stage, as for the dev stage. A verification `fail`: this coached build again, attempt `<n>+1`, then verification again; a second `fail` goes up as `SKILL.md` says. Stopped by the user, or `blocked`: hand off `blocked` with its reason.
+
+On a resume, a plan that is not yet `built` with no coached build session working means this build again, as attempt `<n>+1`.

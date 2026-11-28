@@ -1,6 +1,6 @@
 # Independent review
 
-Read by the Ticket Lead after a verification `done`, and by the Epic Lead after a `hitl` build's `done`. `{core}` is the `fp-lead-core` folder, `{skill-root}/../fp-lead-core` from a Lead skill.
+Read by the Ticket Lead after a verification `done`, for a headless and a coached build alike. `{core}` is the `fp-lead-core` folder, `{skill-root}/../fp-lead-core` from a Lead skill.
 
 ## When it runs
 

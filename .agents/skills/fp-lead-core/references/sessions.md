@@ -15,13 +15,14 @@ Do not build on `send_prompt` with `messageKind: "report"` or `"status"`: those 
    - the activation line, first: "Use the `<skill>` skill for this task: invoke it before doing anything else." In words, not `/<skill>`, which only a person's typing expands;
    - who launched it and why: your session's title and `sessionId` (`list_recent_sessions` marks yours `[CURRENT]`; `get_session_summary` on it gives the delegate more context). For a Lead this line is also its parent: a Lead whose brief has it relays the user's decisions to it (`{core}/SKILL.md`, "The user");
    - the task, what "done" means, and every decision already taken, so it does not ask again;
+   - for a Lead, the run's mode argument, one line, as you got it: `Mode: <words>`, for example `Mode: headless architecture=coached` (`{core}/SKILL.md`, "The mode"); omit it when you got none;
    - the context: paths, SHAs, ticket ids, the machine evidence came from; quote exact text where wording matters (verdicts, log lines); check cheap facts before passing them on;
    - limits: what it must not do and what is out of scope;
    - its tags, one line, `Tags: wf-<step> skill-<skill> role-<role> [epic-<slug>] [ticket-<ref>]` per `AGENTS.md` ("Sessions"), with "add these with `update_session_meta` in your first call": the step is the one the session serves (a Lead, the Ticket Lead too, `wf-lead`; the stages and reviews of a ticket build `wf-build`; a retro's remediation entries by Sofia `wf-retro`, a Program Lead's research `wf-program`), the skill is the one in its activation line, the role is the words before the colon in its title, without a ticket ref;
    - the handoff section below, with your title and id filled in.
 
    A brief over about 3500 characters goes into a file under `{workflow.briefs_folder}`, and the prompt names that file; a `/goal` prompt stays under 4000 characters, because a longer one is refused.
-3. **Launch** with `spawn_session`: `title` per the naming rule in `AGENTS.md` ("Sessions"), `prompt`, `model` and `effortLevel` from the route, `reporting: "final"`. No `isolated` and no `besideCaller`: those report nothing back. `useWorktree: true` only where your Lead's skill says (the Epic Lead, when it launches a Ticket Lead or a `hitl` build). Not `create_session` (a meta-agent worker with a tool scope) and not `notifyOnComplete` (its legacy form). Record the `sessionId` it returns. `spawn_session` takes no tags: the delegate adds them from its brief.
+3. **Launch** with `spawn_session`: `title` per the naming rule in `AGENTS.md` ("Sessions"), `prompt`, `model` and `effortLevel` from the route, `reporting: "final"`. No `isolated` and no `besideCaller`: those report nothing back. `useWorktree: true` only where your Lead's skill says (the Epic Lead, when it launches a Ticket Lead). Not `create_session` (a meta-agent worker with a tool scope) and not `notifyOnComplete` (its legacy form). Record the `sessionId` it returns. `spawn_session` takes no tags: the delegate adds them from its brief.
 4. **Watchdog.** `schedule_wakeup` for the hours `{core}/SKILL.md` ("Waiting") gives, with a prompt naming the sessions you wait for, then end your turn. Updates arrive only while Nimbalyst runs, and a session stuck inside a turn sends none; the wakeup catches both. It replaces your earlier one, so one is pending at a time.
 
 ## The handoff section of a brief
@@ -39,7 +40,7 @@ Do not ask the user: when a decision is not yours to take, end with `Status: blo
     Open: decisions or follow-ups left for the session that launched you, or "none".
 ```
 
-For the acceptance session and a `hitl` build session the user joins, replace "Do not ask the user" with "Work with the user in this session as the skill says"; the rest stays.
+For a `coached` session (`{core}/SKILL.md`, "The mode"): the acceptance session, a coached build and a coached document session, replace "Do not ask the user" with "Work with the user in this session as the skill says"; the rest stays.
 
 ## On a child update or a wakeup
 
@@ -49,7 +50,7 @@ On the first update from a session, check its tags: `list_recent_sessions` with 
 
 - **It starts with `[handoff]`**: check what is cheap to check (a SHA in `git log`, a file that should exist, a ticket's status in `tickets.py status`), then carry on as your Lead says. Something missing or unclear: `send_prompt` it a question (`messageKind: "question"`).
 - **It starts with `[status]`**: informational, except `[status] needs-user` and a status naming a session the user must join: relay those as `{core}/SKILL.md` ("The user") says. Act on any other only where your Lead names that status.
-- **Anything else, the session still working or waiting on the user** (a `/goal` turn that goes on, the acceptance or `hitl` session talking with the user): nothing to do. End your turn without a tool call.
+- **Anything else, the session still working or waiting on the user** (a `/goal` turn that goes on, a `coached` session talking with the user): nothing to do. End your turn without a tool call.
 - **Anything else, the session idle and not with the user**: it stopped without a handoff. One `send_prompt` (`messageKind: "instruction"`): "finish the task and end your turn with the `[handoff]` from your brief". Idle again without one at the next update or wakeup: your Lead's re-drive, or treat it as `Status: blocked` with the reason "stopped twice without a handoff".
 - **Waiting for input**: the account's usage-limit menu (`Enter to confirm · Esc to cancel`): `schedule_wakeup` just after the reset it names, then `send_prompt` it to continue. A question or permission prompt in a session not working with the user: answer with `respond_to_prompt`, the recommended option (auto mode), unless `AGENTS.md` keeps that decision for the user: then, as top Lead, `notify_user`, one short message; otherwise end your turn with `[status] needs-user` (`{core}/SKILL.md`, "The user").
 - **An error**: `get_session_result` for what failed; relaunch once with the same brief plus what failed; a second error is treated as `blocked`.
