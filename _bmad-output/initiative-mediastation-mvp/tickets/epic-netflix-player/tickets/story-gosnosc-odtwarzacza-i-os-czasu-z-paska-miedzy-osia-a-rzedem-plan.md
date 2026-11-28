@@ -3,7 +3,7 @@ title: 'Głośność odtwarzacza i oś czasu z paska: ↑/↓ między osią a rz
 type: 'feature'
 ticket: '8'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '46b9670b0089da2242c42db71310d394058e8092'
 route: 'full'
 route_source: 'pinned'
@@ -16,8 +16,6 @@ followup_review_recommended: false
 context: []
 warnings: ['oversized']
 deferred: []
-blocked_at: "2026-11-28"
-blocked_reason: "live smoke check (tools/check-smoke.ps1) was declined by the user; review done, finalize and commit not done"
 ---
 
 <intent-contract>
