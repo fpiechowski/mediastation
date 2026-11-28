@@ -250,3 +250,20 @@ Maszyna: UM760 (host `MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`). 
 Żywe kontrole nie zostały uruchomione. Powód: po odrzuconym wywołaniu narzędzia sesja zatrzymała się i nie podjęła ich z własnej decyzji. To nie jest wynik kontroli, tylko jej brak.
 
 Verification verdict: could-not-run
+
+### Attempt 2
+
+Maszyna: UM760 (host MEDIASTATION, płyta F7BSI, model EliteMini Series). HEAD: `c138b4a3610035a29b251adedde045578f1733c2`. Czas: 2026-11-28 17:40–18:02. Zgoda na żywe kontrole: Orchestrator, 2026-11-28 (auto). Żadne okno uprawnień nie zostało odrzucone w tym podejściu.
+
+| Scenariusz | Polecenie lub działanie | Kto | Wynik | Dowód |
+|---|---|---|---|---|
+| `tools/run-all-check-selftests.ps1` w pwsh 7 | `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` | this stage | pass | kod 0 (uzupełnia could-not-run z podejścia 1; 5.1 i reszta komend bez zmian z podejścia 1: pass) |
+| Mutacja gałęzi `volume` w `panelKey` (`volumeStep` zastąpione `'none'`) i gałęzi osi w `barAction`/`timelineKey` (`player(key)` zastąpione `'none'`), potem `npm test` | edycja, `npm test` w `web/`, cofnięcie pliku w `finally` | this stage | pass | mutacja `volume`: `watch-volume.test.ts` 9 z 23 FAIL, `check-watch-prompt.test.ts` 1 FAIL; mutacja osi: `watch-timeline.test.ts` 8 z 20 FAIL, `check-watch-prompt.test.ts` 1 FAIL; po cofnięciu `git status` czysty |
+| `tools/check-netflix-dpad.ps1` (krok 14c, rekordy D4) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` | this stage | pass | kod 0, `VERDICT PASS`, bez `[16] inputHookReregistered`. Katalog: `%LOCALAPPDATA%\MediaStation\logs\netflix-dpad-evidence-20261128-174820` (`measurements.jsonl`, `watch-volume.png`, `watch-bar.png`). `watch-keys-volume-open`: ring `inset` na `scrubber`, `panelKind` `volume`, `volume` 1 i `muted` false jak przed. `-volume-hold`: `panelHeld` true. `-volume-keys`: `none` ×3. `-volume-step`: ↓ → 0,9029, ↑ → 1, `volumeRestored` null, `muted` bez zmiany. `-volume-back`: ring na `control-volume-high`, `volume` 1, `muted` false. `watch-keys-timeline-up`: `ring`, `ringUia` `timeline`, drugi ↑ `none`. `-timeline-seek`: `ArrowRight` t 257,13 → 265,22 i `ArrowLeft` → 252,17, oba `player`, ring na osi, `trustedKeys` tylko `ArrowRight`, `ArrowLeft`. `-timeline-down`: `ring`, ring na `control-volume-high`. `volumeStopped`, `timelineStopped`, `panelStopped`, `nextStopped` 0. Uwaga: po ←  pozycja wyszła 4,96 s przed `t0` (Netflix cofa o ok. 13 s po skoku +8 s); kontrola nie wymaga dokładnego powrotu dla ←, pauza i ring bez zmian. |
+| `tools/check-netflix-pause.ps1` | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-pause.ps1` | this stage | pass | kod 0, `VERDICT PASS`, krok 8e zielony (bez powtórzenia). Katalog: `netflix-pause-evidence-20261128-175445` |
+| `tools/check-smoke.ps1` (`--smoke netflix`, kopia profilu) | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1` | this stage | pass | kod 0, `VERDICT PASS`, dwa przebiegi `--smoke netflix` z kodem 0, zrzuty `watching-1.png` i `watching-2.png`. Katalog: `smoke-evidence-20261128-180023` |
+| Pozostałe wiersze podejścia 1 (diff, npm, 4 skrypty kontroli, 5.1, `dotnet publish`, `dotnet test` z rekordu dev, `repeat`/granice/pilot) | bez zmian | podejście 1 / dev #1 | bez zmian | HEAD tego podejścia różni się od HEAD podejścia 1 tylko o commity planu i metryk (`983bb56`, `c138b4a`); kod produktu bez zmian |
+
+Głośność i prędkość po przebiegu: `volume` 1 i `muted` false przed i po kroku 14c (rekordy `-volume-open` i `-volume-back`); żywe kontrole kończą w pauzie.
+
+Verification verdict: pass
