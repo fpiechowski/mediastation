@@ -53,6 +53,18 @@ describe('fixtures of the player bar and panels', () => {
     expect(panel.querySelector('[data-uia="episode-pane-back"]')).not.toBeNull();
   });
 
+  it('the episode panel tells the current season and the episode that plays by `aria-selected` (ticket 13.7, W3)', () => {
+    const panel = parse(episodes).querySelector('[data-uia="selector-episode"]')!;
+    const selected = (selector: string) => [...panel.querySelectorAll<HTMLElement>(`${selector}[aria-selected="true"]`)];
+
+    expect(panel.querySelectorAll('[role="option"]')).toHaveLength(24);
+    expect(selected('[data-uia^="season-pane-item-"]').map((season) => season.getAttribute('data-uia'))).toEqual(['season-pane-item-11']);
+    const playing = selected('[data-uia="episode-pane-item"]');
+    expect(playing).toHaveLength(1);
+    expect(playing[0]!.querySelector('[data-uia="episode-pane-item-now-playing"]')).not.toBeNull();
+    expect(panel.querySelector('[data-uia="episode-pane-back"]')!.getAttribute('role')).toBe('option');
+  });
+
   it('the speed panel has five items, one of them the active one', () => {
     const panel = parse(speed).querySelector('[data-uia="watch-video-speed-controls"]')!;
 

@@ -13,7 +13,13 @@ export const PROMPTS = '[data-uia^="player-skip-"], [data-uia^="next-episode-sea
 // więc nakładka to każdy inny pokazany przycisk w `WATCH_VIEW`. Napisy i wyjście są tu, bo przy nich OK ma dalej pauzować (7.14).
 // Pasek kontrolek (`controls-*`) i oś czasu zmierzone na żywo 2026-11-06: suwak `timeline-knob` w `controls-standard` (dowody 20261106-013906).
 export const PANEL = '[data-uia="selector-audio-subtitle"]';
-export const CHROME = `[data-uia^="control-"], [data-uia^="controls-"], [data-uia="timeline"], [data-uia="nfplayer-exit"], ${PROMPTS}, [data-uia="watch-credits-seamless-button"], ${PANEL}`;
+// The roots of the episode and speed panels (ticket 13.7, D2): their items are `role="button"` or hold `button` elements, so without these roots
+// in `CHROME` an open panel would count as an overlay (W6). The volume panel adds its root in ticket 13.8.
+export const EPISODES_PANEL = '[data-uia="selector-episode"]';
+export const SPEED_PANEL = '[data-uia="watch-video-speed-controls"]';
+/** The root of every panel of the control bar. */
+export const PANELS = `${PANEL}, ${EPISODES_PANEL}, ${SPEED_PANEL}`;
+export const CHROME = `[data-uia^="control-"], [data-uia^="controls-"], [data-uia="timeline"], [data-uia="nfplayer-exit"], ${PROMPTS}, [data-uia="watch-credits-seamless-button"], ${PANELS}`;
 // Główna akcja nakładki: pierwszy przycisk z tym słowem w `data-uia`, a bez niego pierwszy przycisk.
 const OVERLAY_MAIN = /continue/i;
 
@@ -52,12 +58,12 @@ export const PLAYER = '[data-uia="player"]';
  * Untrusted mouse events at the middle of `element`, as the measurement sent them (`enter`/`leave` do not bubble). `shift` moves the point by a few
  * pixels: the control bar did not wake for the same point twice (measurement 13.1).
  */
-export function dispatchMouse(element: HTMLElement, types: readonly string[], shift: { readonly dx: number; readonly dy: number } = { dx: 0, dy: 0 }): void {
+export function dispatchMouse(element: HTMLElement, types: readonly string[], shift: { readonly dx: number; readonly dy: number } = { dx: 0, dy: 0 }, buttons = 0): void {
   const view = element.ownerDocument.defaultView;
   if (view === null) return;
   const { left, top, width, height } = element.getBoundingClientRect();
   // Without `view`: React finds the window from the target, and jsdom rejects a window of another realm.
-  const at = { clientX: Math.round(left + width / 2) + shift.dx, clientY: Math.round(top + height / 2) + shift.dy, cancelable: true, composed: true };
+  const at = { clientX: Math.round(left + width / 2) + shift.dx, clientY: Math.round(top + height / 2) + shift.dy, cancelable: true, composed: true, buttons };
   // jsdom may lack `PointerEvent`: a mouse event of the same type is the fallback.
   const Pointer = (view as { PointerEvent?: typeof PointerEvent }).PointerEvent;
   for (const type of types) {
@@ -65,4 +71,15 @@ export function dispatchMouse(element: HTMLElement, types: readonly string[], sh
     const event = type.startsWith('pointer') && Pointer !== undefined ? new Pointer(type, { ...at, bubbles, pointerType: 'mouse', isPrimary: true }) : new view.MouseEvent(type, { ...at, bubbles });
     element.dispatchEvent(event);
   }
+}
+
+/** The pointer arriving on `element` (AD-6 "OK na kontrolce", decision 13.3 D2): the events a mouse sends on the way in, with no button down. */
+export const HOVER_EVENTS = ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove'];
+
+/** The whole pointer sequence of a click at the middle of `element`: hover, `down` with the button held, `up`, `click` (`buttons: 1` only between `down` and `up`). */
+export function pressPointer(element: HTMLElement): void {
+  dispatchMouse(element, HOVER_EVENTS);
+  dispatchMouse(element, ['pointerdown', 'mousedown'], undefined, 1);
+  dispatchMouse(element, ['pointerup', 'mouseup']);
+  dispatchMouse(element, ['click']);
 }

@@ -630,12 +630,78 @@ describe('W7: Netflix closes the panel by itself', () => {
     expect(document.activeElement).toBe(document.body);
     await tick();
 
-    expect(ringed()).toEqual([]);
+    // 13.7 (W7): the ring goes to the button of the panel in the bar, as after Back, and keys follow the row.
+    expect(ringNames()).toEqual(['control-audio-subtitle']);
     // Netflix leaves the DOM focus on `body`; the driver gives it back to the player.
+    expect(document.activeElement).toBe(element(PLAYER));
+    expect(press('up')).toBe('none');
+    netflixOpens();
+    expect(press('ok')).toBe('panel');
+    expect(trusted()).toEqual([]);
+  });
+
+  it('with the bar gone (the button not on the screen) the ring just goes, and keys belong to the player again', async () => {
+    await startInPanel();
+    // Netflix keeps the hidden bar in the DOM with `visibility: hidden` (measurement).
+    element(BUTTON).style.visibility = 'hidden';
+
+    panel()!.remove();
+    await tick();
+
+    expect(ringed()).toEqual([]);
     expect(document.activeElement).toBe(element(PLAYER));
     expect(press('ok')).toBe('player');
     expect(trusted()).toEqual([{ key: 'Space' }]);
-    expect(press('up')).toBe('none');
+  });
+
+  it('an overlay that shows with the panel closed by Netflix wins: the ring goes to the overlay (W6)', async () => {
+    await startInPanel();
+    const overlay = document.createElement('button');
+    overlay.setAttribute('data-uia', 'interrupt-autoplay-continue');
+    overlay.getBoundingClientRect = () => rect(800, 500, 150, 40);
+    element(VIEW).append(overlay);
+
+    panel()!.remove();
+    await tick(2);
+
+    expect(ringed()).toEqual([overlay]);
+  });
+});
+
+describe('W11: the bar holds while the panel is open (13.7)', () => {
+  it('a move on the player at least every second for as long as the panel is open, each at another point, and the ring stays in the panel', async () => {
+    await startInPanel();
+    const moves: Array<{ x: number; y: number; at: number }> = [];
+    const watchMoves = (event: Event) => {
+      if (event.type === 'pointermove') moves.push({ x: (event as MouseEvent).clientX, y: (event as MouseEvent).clientY, at: Date.now() });
+    };
+    element(PLAYER).addEventListener('pointermove', watchMoves);
+
+    await vi.advanceTimersByTimeAsync(BAR_RING_MS * 2);
+
+    element(PLAYER).removeEventListener('pointermove', watchMoves);
+    expect(moves.length).toBeGreaterThanOrEqual(12);
+    for (let i = 1; i < moves.length; i++) {
+      expect(moves[i]!.at - moves[i - 1]!.at).toBeLessThanOrEqual(1000);
+      expect(`${moves[i]!.x},${moves[i]!.y}`).not.toBe(`${moves[i - 1]!.x},${moves[i - 1]!.y}`);
+    }
+    expect(ringNames()).toEqual(['subtitle-item-selected-1']);
+  });
+
+  it('after the panel closes (Back) the moves stop once the bar holds no more', async () => {
+    await startInPanel();
+    expect(back()).toBe(true);
+    await vi.advanceTimersByTimeAsync(CLOSE_MS + TICK_MS);
+    const moves: string[] = [];
+    const watchMoves = (event: Event) => moves.push(event.type);
+    element(PLAYER).addEventListener('pointermove', watchMoves);
+
+    await vi.advanceTimersByTimeAsync(BAR_RING_MS * 2);
+
+    element(PLAYER).removeEventListener('pointermove', watchMoves);
+    // The ring on the button holds the bar for 2.5 s after Back and drops after 6 s: well under 2 moves per second for the 12 s.
+    expect(moves.length).toBeLessThanOrEqual(5);
+    expect(ringed()).toEqual([]);
   });
 });
 

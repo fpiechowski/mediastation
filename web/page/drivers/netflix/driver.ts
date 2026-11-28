@@ -8,9 +8,10 @@
 // the arrows walk its buttons and OK clicks the ringed button. The overlay goes before the skip or next-episode prompt (W6, DW-219).
 // A visible prompt without an overlay gets a ring with no key, and OK clicks it instead of pausing. OK on a stopped video calls `play()` with no key, and OK on a playing one pauses with a key.
 // On `watch` ↓ shows Netflix's control bar with untrusted pointer events and puts the ring on play/pause; ←/→ walk the row of buttons with a ring,
-// OK clicks the ringed button and Back hides the bar (EXPERIENCE W1, W5, W10, W11). OK on the audio and subtitle button opens Netflix's panel with
-// a click, an inset ring walks its columns, OK clicks an item and Back closes it and brings the ring back to the button (W3–W5); ↑ outside the
-// bar and the panel does nothing, so the trusted keys stay `Space` and the side arrows (W2). The order is overlay > panel > bar > prompt > player (W6).
+// OK clicks the ringed button and Back hides the bar (EXPERIENCE W1, W5, W10, W11). OK on the button of the audio and subtitle, episodes or speed
+// panel opens Netflix's panel (a click, or the pointer arriving for the episodes and the speed), an inset ring walks its items, OK picks one, and
+// Back closes the panel and brings the ring back to its button; a panel Netflix closes gives the ring back to its button too (W3–W5, W7). ↑ outside
+// the bar and the panel does nothing, so the trusted keys stay `Space` and the side arrows (W2). The order is overlay > panel > bar > prompt > player (W6).
 // Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Po zamknięciu OSK driver zdejmuje fokus z pola i stawia ring na wynikach (`onOskClosed`), a fakt `textFocus`, styl pola i zawieszenie ringu należą do PageRuntime. Samo wpisywanie należy do epic-osk.
 // Ekran błędu na `/watch/<id>` przeładowuje ten adres przez `reloadPaused`: ponowne wejście odzyskuje odcinek (pomiar S8), a nowy dokument stoi do OK. Ring na głównej akcji zostaje, bo reload może odmówić.
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
@@ -19,9 +20,10 @@ import type { PageAction } from '../../../contracts/generated/page-action';
 import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { PlaybackInfo, ServiceDriver } from '../../runtime/driver';
 import type { FocusEngine, FocusRow } from '../../runtime/focus';
-import { BUTTON, overlayButtons, overlayMain, PANEL, PROMPTS, shownOnWatch, WATCH_VIEW, withoutScroll, type ActionTarget } from './watch-dom';
-import { barAction, barHasRing, barPending, dropBar, resetBar, showBar, syncBar } from './watch-bar-controller';
-import { closePanel, dropPanelRing, giveUpOpening, openPanel, panelAction, resetPanel, syncPanel } from './watch-panel-controller';
+import { BUTTON, overlayButtons, overlayMain, PROMPTS, shownOnWatch, WATCH_VIEW, withoutScroll, type ActionTarget } from './watch-dom';
+import { barAction, barHasRing, barPending, dropBar, resetBar, ringBarButton, showBar, syncBar } from './watch-bar-controller';
+import { closeOpenPanels, closePanel, dropPanelRing, giveUpOpening, openPanel, panelAction, resetPanel, syncPanel } from './watch-panel-controller';
+import { panelKindOf } from './watch-panel-kinds';
 
 const ROW = '[data-uia^="carousel-row-section"]';
 const CARD = 'a[data-uia$="-card"]';
@@ -713,12 +715,14 @@ export const netflixDriver: ServiceDriver = {
     if (reported === 'watch') {
       // W6 chain: an overlay closes the panel, ends the bar and takes the ring from the prompt; an open panel and the ring on the bar keep the
       // ring from the prompt, and the bar that is gone gives the ring to a shown prompt in the same tick (W5, W7).
-      syncPanel(document, focus);
+      const closedByNetflix = syncPanel(document, focus);
       const overlay = soleTargets(document, focus) === null ? syncOverlay(document, focus) : [];
       if (overlay.length > 0) {
         dropBar(focus);
         return;
       }
+      // W7: Netflix closed a panel that had the ring, and the ring goes to the button of that panel while the bar shows it.
+      if (closedByNetflix !== null) ringBarButton(document, focus, closedByNetflix);
       syncBar(document, focus);
       syncPrompt(document, focus);
       return;
@@ -742,7 +746,7 @@ export const netflixDriver: ServiceDriver = {
         const overlay = overlayButtons(document, focus).length > 0;
         closePanel(document, focus, panel);
         if (!overlay) {
-          showBar(document, focus, 'audio-subtitle');
+          showBar(document, focus, panelKindOf(panel));
           return true;
         }
       }
@@ -778,8 +782,7 @@ export const netflixDriver: ServiceDriver = {
   onPause({ document, focus }) {
     // First: `closePanel` forgets the opening, and a clicked one would draw its panel after the user left; the tick closes it then.
     giveUpOpening(document);
-    const panel = document.querySelector<HTMLElement>(`${WATCH_VIEW} ${PANEL}`);
-    if (panel !== null) closePanel(document, focus, panel);
+    closeOpenPanels(document, focus);
     dropPanelRing(focus);
   },
 

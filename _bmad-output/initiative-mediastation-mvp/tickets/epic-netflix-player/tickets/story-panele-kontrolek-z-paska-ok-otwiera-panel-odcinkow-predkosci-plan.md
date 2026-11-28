@@ -3,19 +3,26 @@ title: 'Panele kontrolek z paska: OK otwiera panel odcinków, prędkości i dźw
 type: 'feature'
 ticket: '7'
 created: '2026-11-28'
-status: 'ready-for-dev'
+status: 'built'
 baseline_revision: '46f6b58e05b408cedd0407efbc142356e37e26b2'
 route: 'full'
 route_source: 'pinned'
 risk: 'high'
-review: ''
-review_source: ''
-lenses_ran: []
+review: 'thorough'
+review_source: 'pinned'
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: ['oversized']
-deferred: []
+deferred:
+  - summary: >-
+      Sposób ukrycia listy sezonów (lub odcinków) przez Netflixa po OK na `episode-pane-back` i na sezonie nie jest zmierzony; `paneShown` zna tylko `visibility: hidden` i miejsce poza korzeniem.
+    evidence: |-
+      Żywy krok 14c zmierzył tylko stan po otwarciu (`episodeShown` true, `seasonShown` false). Wybór pozycji na koncie jest zakazany (Notes epiki 2026-11-27), więc ukrycie po `episode-pane-back` zna tylko makieta Vitest. Gdyby Netflix chował listę przez `display: none`, obie listy przeszłyby test i wygrałyby odcinki (D4), a ring po przejściu do sezonów zostałby na ukrytej pozycji.
+    location: >-
+      web/page/drivers/netflix/watch-panel-kinds.ts, visibleEpisodeList
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -129,9 +136,52 @@ Dokumenty (stan kodu i wynik pomiaru, reguły bez zmian):
 
 ## Implementation Notes
 
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), sprawdzone poleceniem z AGENTS.md. Etap dev (Dev 13.7), 2026-11-28 i 2026-11-29 (wznowienie po przerwanej sesji).
+
+- Rodzaje paneli: nowy `watch-panel-kinds.ts` (tabela D1: korzeń, przycisk, sposób otwarcia, pozycje, start, ruch, kontener przewijania); `watch-panel-controller.ts` uogólniony na trzy rodzaje (`openPanelFromBar(document, focus, kind)`, `closeOpenPanels`, `syncPanel` zwraca rodzaj panelu zamkniętego przez Netflixa). `watch-dom.ts`: `PANELS`, `EPISODES_PANEL`, `SPEED_PANEL` w `CHROME` (D2), `HOVER_EVENTS`, `pressPointer`, parametr `buttons` w `dispatchMouse`.
+- Pasek: `barAction` otwiera panele odcinków i prędkości; `syncBar` trzyma pasek przy otwartym panelu bez limitu (W11); `ringBarButton` dla W7. `driver.ts`: `onTick` (W7), `onBack` (miejsce rodzaju panelu), `onPause` (`closeOpenPanels`).
+- D6: OK na `episode-pane-item` zamyka panel jak wyjście użytkownika, bez W7.
+- Fixture `watch-episodes.html`: `role="option"` i `aria-selected` (sanitizer i strażnik: zbiory zamknięte).
+- Narzędzia: krok 14c ma części prędkości i odcinków (`Test-WatchSidePanel`, `Test-WatchSideKind` w `steps-14-watch-panel.ps1`, 408 linii < 600), sonda i strażnik w `page-expressions.ps1` (strażnik zatrzymuje też klik na prędkości i `pointerdown`, `mousedown`, `click` na pozycjach odcinków), samotest `check-watch-keys-prompt.ps1` z 9 nowymi przypadkami (stuby `Start-Sleep` nie czekają, bo bez tego przebieg trwał minuty).
+- Wyniki testów: `npm run contracts`, `typecheck` kod 0; `npm test` 56 plików, 2258 testów; `watch-panels.test.ts` 37 testów; mutacja AC2 (wycięcie gałęzi `episodes` i `speed` z OK) daje 34 FAIL z 37, po cofnięciu PASS. `dotnet test MediaStation.slnx`: 5443 zaliczone, 0 niezaliczonych. `check-watch-keys-prompt`, `check-dpad-verdict`, `check-dpad-title-steps`, `check-dpad-login-step`, `check-checks-module`, `check-run-entries` kod 0 (5.1 i pwsh 7), `run-all-check-selftests.ps1` 24 kontrole x 2 edycje PASS (po ostatniej zmianie `check-netflix-dpad -SelfTest` ponownie PASS w 5.1 i 7: 370 przypadków).
+- Żywe przebiegi (po `dotnet publish` z gałęzi, UM760):
+  - `tools/check-netflix-dpad.ps1`: przebieg 1 przerwany w kroku 2 (okno Nimbalyst przejęło pierwszy plan, `inject-power` i „shell is not in the foreground”); przebieg 2 to samo (klawisze nie dochodziły do strony). Przebieg 3 (`netflix-dpad-evidence-20261128-123814`): krok 14c zielony, jedyny problem `[16] unexpected log warn: inputHookReregistered` (`silentHold`, strażnik haka; `src/` bez zmian; ostrzeżenie było też o 08:20 przed zmianami 13.7). Przebieg 4 (`netflix-dpad-evidence-20261128-124429`): `VERDICT PASS`, kod 0.
+  - `panelHeld` (D7): prędkość true, odcinki true (oba przebiegi z 14c). Ring prędkości na pozycji `active`, ring odcinków na `episode-pane-item` z `nowPlaying` true, `episodeShown` true i `seasonShown` false po otwarciu, `rate` 1 przed, w trakcie i po, `handled: true` przy obu Back, 0 nowych `pageScreen`, Back stawia ring na `control-speed` i `control-episodes`, `panelStopped` 0, `nextStopped` 0. D5 nie zaszło (zapas `click()` niepotrzebny). `watch-keys-paused-left` (DW-156) nie wystąpił.
+  - `tools/check-netflix-pause.ps1`: przebieg 1 (`netflix-pause-evidence-20261128-125030`) czerwony: `loading` i `return-in-wait` „no video to resume 20 s after the return, none in 40 s (video False, onWatch True, view True, hellos +0, last screen none)` (sygnatura DW-255, tym razem w krokach 8 i 8b, nie 8e) oraz `restore` (pozycja odcinka na koncie, 257,13 s przed przebiegiem). Przebieg 2 (`netflix-pause-evidence-20261128-125454`): `VERDICT PASS`, kod 0; `restore` 259,64 s do 259,64 s (pozycja konta po przebiegu 259,64 s, przed 257,13 s: różnica z gry przebiegu 1, w granicach tej kontroli).
+  - `tools/check-smoke.ps1` (`--smoke netflix`, 2 przebiegi na kopii profilu): `VERDICT PASS`, kod 0 (`smoke-evidence-20261128-130032`).
+- Wybór pozycji w panelach, `episode-pane-back`, sezony, start innego odcinka i OK na `control-next`: na żywo nie dotyczy (konto); sprawdza Vitest, pilot idzie do zbiorczego odbioru.
+- Sesja dev zakończyła się wcześniej po przebiegu 2 kontroli D-pada i wznowiono ją; narzędzie `tools/_dbg_selftest.ps1` (pomocnicze) usunięte.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-29 — Review pass
+- verdicts: 23 findings — high 0, medium 1, low 9, false 11, maybe-false 2 (findings of one root cause share a row)
+- findings:
+  - `[low]` `[reject]` Blind: no episodes variants of the sim cases (`speed-not-held`, `-rate-changed`, `-back-no-ring`) — `Test-WatchSideKind` is one function over a kind table, so only the table differs; the episodes table is covered by `episodes-not-opened`, `-ring-off`, `-skipped` and `side-panels-whole`. Not worth more cases.
+  - `[low]` `[patch]` Blind: the film branch returns before `watch-keys-panel-held` — fixed: the record is written with `episodes = $null` before the return.
+  - `[false]` `[reject]` Blind: film detection reads one DOM and may misfire — an unreadable read or an empty `controls` runs the episodes part, which fails loudly (problem and `watch-panel:` stop), never silently; no account risk because no OK goes before the ring reaches `control-episodes`.
+  - `[false]` `[reject]` Blind: `$window` and `$Kind` taken by dynamic scope — the same pattern as `Test-WatchPanel` in 13.6, and the live runs read both correctly.
+  - `[false]` `[reject]` Blind: output pollution of `Test-WatchSideKind` — the live records show `speed: True`, `episodes: True` (booleans), the helpers write to the pipeline only through `Write-Host`/`Add-Jsonl` into variables.
+  - `[false]` `[reject]` Blind: global `Start-Sleep` stub spins — the stub `Wait-For` tries 4 times, not against a wall clock, so nothing spins.
+  - `[low]` `[reject]` Blind: probe rule (`paneShown`) copied by hand from TypeScript — a second source of the D4 rule; the probe is the live measure of that very rule, and the Vitest checks cover three configurations. Direct sharing is impossible between a page expression and the driver.
+  - `[low]` `[reject]` Blind: `panelKindOf` falls back to `audio-subtitle` — all roots in `PANELS` have an entry; 13.8 adds the volume entry together with its root, and the fallback cannot be reached today.
+  - `[false]` `[reject]` Blind: the weakened `watch-bar.test.ts` moves test — the W11 interval and the stop after Back are asserted in `watch-panels.test.ts` and `watch-panel.test.ts`.
+  - `[false]` `[reject]` Blind: `it.each` with one element, `kind.root.slice(11, -2)`, positional `buttons` argument — style only, no named harm.
+  - `[maybe-false]` `[reject]` Blind: guard misses `pointerup`, `mouseup`, `keydown` — the driver sends no keyboard event, and the items react to `pointerdown` and `click` (13.1); `pointerup` and `mouseup` alone start nothing. A low at most.
+  - `[low]` `[reject]` Blind: `aria-selected` on episodes and `episode-pane-back` is unused — it is what the raw dump holds (13.1), and the sanitizer keeps one closed set for the attribute.
+  - `[low]` `[reject]` Blind and Edge: the single `panelClosing` slot, so `closeOpenPanels` (W8) and a stuck panel of another kind lose the retry and the exclusion of the earlier panel — real in code, but it needs two panels in the DOM at once and a failed close, which no live run has shown (DW-201); the fix (a set of closed panels) adds state that 12.14 did not need. Recorded under DW-201 update as a known limit; not graded `medium` for the build because the consequence is one more Back.
+  - `[low]` `[patch]` Blind: the new test title in Polish — changed to English.
+  - `[maybe-false]` `[defer]` Edge: `visibleEpisodeList` with a pane hidden by `display: none` or `aria-hidden` — the hiding method after `episode-pane-back` is unmeasured; deferred in the plan frontmatter, `medium (unverified)`.
+  - `[false]` `[reject]` Edge: `openByButton` rings a panel of another kind — `ringPanel` is called with the kind of the panel that was found, and the panel of another kind that Netflix drew belongs to the user's own mouse.
+  - `[false]` `[reject]` Edge: `syncBar` holds the bar with no ceiling — that is W11 (bar holds while a panel is open); a panel the driver closed is excluded from `openPanel`.
+  - `[false]` `[reject]` Edge: film detection and `rate` null — as above; a null `rate` is not equal to any number, so the comparison raises a problem, not a pass.
+  - `[medium]` `[patch]` Verification gap: no test of the new blocks of the guard (click on a speed, `pointerdown`/`mousedown`/`click` on episode items, one set of listeners when put in twice) — fixed: three cases in `check-watch-prompt.test.ts` (`panelStopped` 1, 3 and 3), and the `afterEach` removes `msWatchPromptDown`.
+  - `[false]` `[reject]` Intent alignment: no live result in the diff — the runs are in Implementation Notes (evidence folders named).
+  - `[low]` `[reject]` Intent alignment: the live check also walks the episode panel — a superset of the intent that the guard and the Never list keep safe.
+  - `[false]` `[reject]` Intent alignment: only `rate` is compared, not the account's choice — the guard stops every click on a speed and an item, and `panelStopped` is 0.
+  - `[low]` `[reject]` Intent alignment: D6 closes the panel also for the episode that already plays — the same sequence as a click in Netflix, which also leaves the panel.
 
 ## Design Notes
 
@@ -175,7 +225,23 @@ Przerysowanie: ring, który wypadł z DOM albo stoi na pozycji niewidocznej list
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
+
+### Etap dev (Dev 13.7)
+
+Etap: dev, 2026-11-28 i 2026-11-29, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
+
+Podsumowanie zmiany: OK na przyciskach odcinków i prędkości paska otwiera ich panel (najechanie, bez `click()`), dźwięk i napisy dalej `click()`. W każdym panelu ring `inset` chodzi po pozycjach (prędkość ←/→, odcinki i sezony ↑/↓), OK wybiera (prędkość `click()`, odcinki pełna sekwencja wskaźnika), Back zamyka panel zdarzeniami opuszczenia na korzeniu i przycisku i oddaje ring przyciskowi, panel zamknięty przez Netflixa oddaje ring przyciskowi (W7), pasek trzyma się przy otwartym panelu (W11). Krok 14c kontroli D-pada ma części prędkości i odcinków.
+
+Pliki: `web/page/drivers/netflix/watch-panel-kinds.ts` (nowy, tabela rodzajów), `watch-panel-controller.ts` (trzy rodzaje), `watch-bar-controller.ts` (OK, W7, W11), `watch-dom.ts` (`PANELS`, `pressPointer`), `driver.ts` (tik, Back, pauza), `fixture-guard.ts` i `web/scripts/sanitize-fixture.mjs` (`role` option, `aria-selected`), `fixtures/watch-episodes.html`, testy (`watch-panels.test.ts` nowy, `watch-bar`, `watch-panel`, `check-watch-panel`, `check-watch-prompt`, `fixture-guard`, `sanitize-fixture`, `watch-bar-fixtures`), `tools/check-netflix-dpad/steps-14-watch-panel.ps1`, `steps-14-watch-keys.ps1` (opis), `page-expressions.ps1`, `tools/check-watch-keys-prompt.ps1`, architektura (stan kodu i wynik pomiaru najechania), EXPERIENCE (stan drivera), `deferred-work.md` (DW-198, DW-201).
+
+Przegląd (4 lensy): 23 wpisy; patche: 1 `medium` (testy nowych blokad strażnika), 2 `low` (rekord `watch-keys-panel-held` przy filmie, tytuł testu po angielsku); odroczone: 1 (ukrycie list sezonów, `medium (unverified)`); odrzucone z powodem w Review Triage Log: pozostałe, w tym pojedynczy slot `panelClosing` (wymaga dwóch paneli naraz i nieudanego zamknięcia, czego żywe przebiegi nie pokazały; granica zapisana w DW-201).
+
+`followup_review_recommended: false`: jeden patch `medium`, żaden `high`.
+
+Weryfikacja: `npm run contracts`, `typecheck`, `npm test` (2258) kod 0; `dotnet test` 5443 zaliczone; samotesty narzędzi w 5.1 i pwsh 7; żywe: D-pad `VERDICT PASS` w przebiegu 4 (`panelHeld` true dla prędkości i odcinków, D5 nie zaszło), pauza `VERDICT PASS` w przebiegu 2 (przebieg 1 czerwony sygnaturą DW-255 w krokach 8 i 8b), smoke `VERDICT PASS`. Przebiegi 1 i 2 D-pada przerwało okno spoza aplikacji (foreground), przebieg 3 miał tylko ostrzeżenie haka wejścia (`silentHold`, krok 16).
+
+Ryzyka: sposób ukrycia listy sezonów po `episode-pane-back` niezmierzony (deferred); pojedynczy slot `panelClosing` przy dwóch niezamkniętych panelach naraz; OK na wyborze pozycji w panelach tylko w Vitest.
 
 ### Etap planu
 

@@ -143,6 +143,18 @@ describe('sanitizeFixture', () => {
     expect(findForbidden(output)).toEqual([]);
   });
 
+  it('the episode panel keeps `role` option and `aria-selected` from the closed sets (13.7), and other values are dropped', () => {
+    const html = '<div data-uia="selector-episode"><div data-uia="season-pane"><div data-uia="season-pane-item-8123" role="option" aria-selected="true"></div></div><div data-uia="episode-pane"><div data-uia="episode-pane-item" role="listbox" aria-selected="maybe"></div></div></div>';
+    const output = sanitize(html);
+    const document = parse(output);
+
+    expect(document.querySelector('[data-uia="season-pane-item-1"]')!.getAttribute('role')).toBe('option');
+    expect(document.querySelector('[data-uia="season-pane-item-1"]')!.getAttribute('aria-selected')).toBe('true');
+    expect(document.querySelector('[data-uia="episode-pane-item"]')!.hasAttribute('role')).toBe(false);
+    expect(document.querySelector('[data-uia="episode-pane-item"]')!.hasAttribute('aria-selected')).toBe(false);
+    expect(findForbidden(output)).toEqual([]);
+  });
+
   it('kafelek traci identyfikator i dostaje numer', () => {
     const tiles = [...parse(sanitize()).querySelectorAll('button[data-uia^="profile-selector+tile-"]')];
 

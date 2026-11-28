@@ -95,6 +95,18 @@ describe('findForbidden', () => {
     expect(findForbidden(page(`<!-- ${HAND_MADE} --><div ${attributes}></div>`))).toEqual([]);
   });
 
+  it.each(['true', 'false'])('episode panel (13.7): role option and aria-selected %s pass the guard', (selected) => {
+    expect(findForbidden(page(`<!-- ${CLEANED} --><div data-uia="episode-pane-item" role="option" aria-selected="${selected}"></div>`))).toEqual([]);
+  });
+
+  it.each([
+    ['role', 'listbox'],
+    ['aria-selected', 'yes'],
+    ['aria-selected', TITLE],
+  ])('episode panel (13.7): %s with the value %s is out of the list', (attribute, value) => {
+    expect(findForbidden(page(`<div ${attribute}="${value}"></div>`))).toEqual([`wartość spoza listy: atrybut ${attribute} w div`]);
+  });
+
   it.each([HAND_MADE, CLEANED])('komentarz ze znacznikiem: %s', (comment) => {
     expect(findForbidden(page(`<!-- ${comment} -->`))).toEqual([]);
   });

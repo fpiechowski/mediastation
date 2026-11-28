@@ -484,7 +484,8 @@ describe('OK on the ring of the bar', () => {
     expect(trusted()).toEqual([]);
   });
 
-  it.each(['control-volume-high', 'control-episodes', 'control-speed'])('%s: nothing, `none`, no click (D1)', async (uia) => {
+  // The episode and speed panels open from 13.7 (`watch-panels.test.ts`); the volume panel opens in 13.8.
+  it.each(['control-volume-high'])('%s: nothing, `none`, no click (D1)', async (uia) => {
     await startOn(barFixture);
     press('down');
     walkTo(uia);
@@ -511,10 +512,10 @@ describe('OK on the ring of the bar', () => {
     expect(ringed()[0]!.style.getPropertyValue('box-shadow')).toBe(shadow(FOCUS_RING_INSET));
     expect(clicks).toEqual([element(AUDIO)]);
     expect(trusted()).toEqual([]);
-    // The panel took the ring: the bar sends no more moves.
+    // The panel took the ring, but the bar stays while the panel is open (W11, 13.7): the moves go on past BAR_RING_MS, and the ring stays in the panel.
     const sentMoves = nudges().length;
     await vi.advanceTimersByTimeAsync(BAR_RING_MS);
-    expect(nudges().length).toBe(sentMoves);
+    expect(nudges().length).toBeGreaterThan(sentMoves);
     expect(ringNames()).toEqual(['subtitle-item-selected-1']);
   });
 });

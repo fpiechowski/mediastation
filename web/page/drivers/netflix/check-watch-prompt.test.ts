@@ -10,6 +10,8 @@ import { netflixDriver } from './driver';
 import panelFixture from './fixtures/watch-audio-subtitle.html?raw';
 import nextFixture from './fixtures/watch-next-episode.html?raw';
 import barFixture from './fixtures/watch-bar.html?raw';
+import episodesFixture from './fixtures/watch-episodes.html?raw';
+import speedFixture from './fixtures/watch-speed.html?raw';
 import skipFixture from './fixtures/watch-skip-intro.html?raw';
 import stillWatchingFixture from './fixtures/watch-still-watching.html?raw';
 import watchFixture from './fixtures/watch.html?raw';
@@ -63,7 +65,7 @@ function driverApi(): DriverApi & { trusted: string[] } {
   };
 }
 
-type GuardHolder = { msWatchPromptTimer?: ReturnType<typeof setInterval>; msWatchPromptClick?: EventListener; msWatchPrompt?: unknown };
+type GuardHolder = { msWatchPromptTimer?: ReturnType<typeof setInterval>; msWatchPromptClick?: EventListener; msWatchPromptDown?: EventListener; msWatchPrompt?: unknown };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -74,8 +76,10 @@ afterEach(() => {
   const holder = console.info as unknown as GuardHolder;
   if (holder.msWatchPromptTimer !== undefined) clearInterval(holder.msWatchPromptTimer);
   if (holder.msWatchPromptClick !== undefined) window.removeEventListener('click', holder.msWatchPromptClick, true);
+  if (holder.msWatchPromptDown !== undefined) for (const type of ['pointerdown', 'mousedown']) window.removeEventListener(type, holder.msWatchPromptDown, true);
   delete holder.msWatchPromptTimer;
   delete holder.msWatchPromptClick;
+  delete holder.msWatchPromptDown;
   delete holder.msWatchPrompt;
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -267,6 +271,54 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     expect(handler).not.toHaveBeenCalled();
     expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 0, nextStopped: 1 });
+    netflixDriver.onPause!(api);
+  });
+
+  it('ticket 13.7: OK of the driver on a speed is stopped and counted, so a live run never changes the speed of the account', () => {
+    load(speedFixture, '/watch/1');
+    const handler = vi.fn();
+    document.addEventListener('click', handler);
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    expect(netflixDriver.onAction('down', api, false)).toBe('ring');
+    expect(api.focus.current()!.getAttribute('data-uia')).toBe('playback-speed-item-active');
+    expect(netflixDriver.onAction('ok', api, false)).toBe('panel');
+
+    document.removeEventListener('click', handler);
+    expect(handler).not.toHaveBeenCalled();
+    expect(guardState()).toEqual({ seenAt: null, uia: null, t: null, stopped: 0, panelStopped: 1, nextStopped: 0 });
+    netflixDriver.onPause!(api);
+  });
+
+  it('ticket 13.7: OK of the driver on an episode sends the pointer going down and the click, and the guard stops each of them before the page sees it', () => {
+    load(episodesFixture, '/watch/1');
+    const seen = vi.fn();
+    const types = ['pointerdown', 'mousedown', 'click'];
+    for (const type of types) document.addEventListener(type, seen);
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    expect(netflixDriver.onAction('down', api, false)).toBe('ring');
+    expect(api.focus.current()!.getAttribute('data-uia')).toBe('episode-pane-item');
+    expect(netflixDriver.onAction('ok', api, false)).toBe('panel');
+
+    for (const type of types) document.removeEventListener(type, seen);
+    expect(seen).not.toHaveBeenCalled();
+    expect(guardState()).toMatchObject({ panelStopped: 3, nextStopped: 0 });
+    netflixDriver.onPause!(api);
+  });
+
+  it('ticket 13.7: the guard put in twice leaves one set of listeners, so a press is counted once per event', () => {
+    load(episodesFixture, '/watch/1');
+    evaluate(guardExpression);
+    evaluate(guardExpression);
+    const api = driverApi();
+
+    netflixDriver.onAction('down', api, false);
+    netflixDriver.onAction('ok', api, false);
+
+    expect(guardState()).toMatchObject({ panelStopped: 3 });
     netflixDriver.onPause!(api);
   });
 });

@@ -144,13 +144,15 @@ const ATTRIBUTE_VALUES: Readonly<Record<string, (value: string) => boolean>> = {
   'data-uia': (value) => UIA_VALUES.includes(value) || UIA_ROW.test(value) || UIA_PANEL_ITEM.test(value) || UIA_SEASON_ITEM.test(value),
   class: (value) => value.trim().split(/\s+/).every((token) => CLASS_TOKENS.includes(token)),
   id: VALUES('appMountPoint'),
-  role: VALUES('button', 'dialog', 'link', 'menu', 'menuitem', 'slider'),
+  role: VALUES('button', 'dialog', 'link', 'menu', 'menuitem', 'option', 'slider'),
   type: VALUES('button', 'text', 'password', 'submit'),
   lang: VALUES('pl', 'en'),
   tabindex: VALUES('-1', '0'),
   'aria-hidden': VALUES('true', 'false'),
   'aria-modal': VALUES('true', 'false'),
   'aria-expanded': VALUES('true', 'false'),
+  // The current season and the episode that plays in the episode panel (W3, ticket 13.7): the driver reads them.
+  'aria-selected': VALUES('true', 'false'),
 };
 
 // Numer i `jbv` do 4 cyfr: prawdziwy identyfikator wideo jest dłuższy.

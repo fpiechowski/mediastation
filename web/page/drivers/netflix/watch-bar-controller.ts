@@ -1,4 +1,4 @@
-// The control bar of the Netflix player on `watch` (EXPERIENCE W1, W5, W7, W10, W11; AD-6 "Pasek kontrolek na `watch`", ticket 13.6): showing it,
+// The control bar of the Netflix player on `watch` (EXPERIENCE W1, W5, W7, W10, W11; AD-6 "Pasek kontrolek na `watch`", tickets 13.6 and 13.7): showing it,
 // holding it, the ring on its row of buttons, the keys on that ring and hiding it, with the state they share. The driver talks to the bar with
 // untrusted pointer events and clicks only (AD-1: no new trusted key). The ring is the state of the bar: the bar "has a ring" when the PageRuntime
 // ring stands on a shown button of the row (AD-6, "Stan to ring"). It imports `watch-dom.ts` and the panel controller, never `driver.ts`.
@@ -157,14 +157,14 @@ export function barAction(key: PageAction['key'], repeat: boolean, document: Doc
     ringOn(focus, next.element, next.slot);
     return 'ring';
   }
-  // OK is a click (W1). Volume, episodes and speed open their panels in 13.7 and 13.8: until then they do nothing, as an untrusted `click()` on
-  // the volume button toggles the mute (W3).
+  // OK is a click (W1). The buttons of the panels open their panels (13.6 and 13.7), each its own way (`openPanelFromBar`). The volume panel opens
+  // in 13.8: until then OK on volume does nothing, as an untrusted `click()` on the volume button toggles the mute (W3).
   if (current.slot === 'play-pause' || current.slot === 'next') {
     current.element.click();
     return 'player';
   }
-  if (current.slot === 'audio-subtitle') {
-    const target = openPanelFromBar(document, focus);
+  if (current.slot === 'audio-subtitle' || current.slot === 'speed' || current.slot === 'episodes') {
+    const target = openPanelFromBar(document, focus, current.slot);
     // The ring moved into the panel: it is not the ring of the bar any more (the panel closes through Back, and Back brings the bar again).
     if (openPanel(document) !== null) clearState();
     return target;
@@ -173,17 +173,33 @@ export function barAction(key: PageAction['key'], repeat: boolean, document: Doc
 }
 
 /**
+ * W7: Netflix closed a panel that had the ring, so the ring goes on the button of that panel when the bar shows it, and the count for hiding
+ * starts again (as after Back, W5). Without the button on the screen the bar is gone and the ring with it: `false`.
+ */
+export function ringBarButton(document: Document, focus: FocusEngine, slot: BarSlot): boolean {
+  const button = rowButtons(document, focus).find((candidate) => candidate.slot === slot);
+  if (button === undefined) return false;
+  keyAt = Date.now();
+  nudge(document);
+  pending = null;
+  ringOn(focus, button.element, button.slot);
+  return true;
+}
+
+/**
  * The tick (W1, W7, W11): puts the ring on the button ↓ waited for, follows a redraw, drops the ring that left the row or reached 6 s without a
- * key, and holds the bar with a move every 750 ms until 2.5 s after the last key.
+ * key, and holds the bar with a move every 750 ms until 2.5 s after the last key. An open panel holds the bar for as long as it is open (W11).
  */
 export function syncBar(document: Document, focus: FocusEngine): void {
-  if (ring === null && pending === null) return;
-  // W6: a panel opened from the bar took the ring, and the bar state is its own no more.
+  const now = Date.now();
+  // W6, W11: a panel opened from the bar took the ring, and the bar state is its own no more; the bar stays while the panel is open, so the panel
+  // is not left with no controls behind it.
   if (openPanel(document) !== null) {
     clearState();
+    if (now - nudgedAt >= BAR_NUDGE_MS) nudge(document);
     return;
   }
-  const now = Date.now();
+  if (ring === null && pending === null) return;
   if (pending !== null) {
     if (now >= pending.until) pending = null;
     else {

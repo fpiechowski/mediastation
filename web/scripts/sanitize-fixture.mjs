@@ -120,13 +120,15 @@ export const MAX_PANEL_ITEMS = 12;
 
 // Te same zamknięte zbiory co w strażniku; `sanitize-fixture.test.ts` pilnuje, że wynik i każda wartość z list tego pliku go przechodzą.
 const CLOSED_ATTRIBUTES = {
-  role: new Set(['button', 'dialog', 'link', 'menu', 'menuitem', 'slider']),
+  role: new Set(['button', 'dialog', 'link', 'menu', 'menuitem', 'option', 'slider']),
   type: new Set(['button', 'text', 'password', 'submit']),
   tabindex: new Set(['-1', '0']),
   'aria-hidden': new Set(['true', 'false']),
   'aria-modal': new Set(['true', 'false']),
   // Driver po nim poznaje otwarte menu sezonów.
   'aria-expanded': new Set(['true', 'false']),
+  // The driver tells the current season and the episode that plays from it in the episode panel (W3, ticket 13.7).
+  'aria-selected': new Set(['true', 'false']),
 };
 
 function keptKind(uia) {
