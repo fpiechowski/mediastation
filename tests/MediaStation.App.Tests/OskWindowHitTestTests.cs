@@ -176,6 +176,90 @@ public class OskWindowHitTestTests
         WithWindow(window => Assert.Equal((Func<ScreenPoint?>)PointerInput.ReadCursor, window.ReadMouse));
     }
 
+    private static ScreenPoint ToScreen(OskWindow window, Point inWindow)
+    {
+        var onScreen = window.PointToScreen(inWindow);
+        return new ScreenPoint((int)Math.Round(onScreen.X), (int)Math.Round(onScreen.Y));
+    }
+
+    [Fact]
+    public void The_cursor_read_at_a_term_of_the_hold_is_the_key_under_the_system_cursor_with_the_button_taken_as_down()
+    {
+        // DW-339: the port asks the window at each term where the cursor is. The harness cannot move the real mouse, so the seam stands for it.
+        WithWindow(window =>
+        {
+            var delete = DeleteKey();
+            window.ReadMouse = () => ToScreen(window, Center(window, delete));
+
+            var read = window.ReadPointer();
+
+            Assert.NotNull(read);
+            Assert.Equal(OskPointerKind.Move, read.Value.Kind);
+            Assert.Equal(delete, read.Value.Key);
+            Assert.True(read.Value.LeftButtonDown);
+            Assert.Equal(window.ReadMouse()!.Value.X, read.Value.X);
+            Assert.Equal(window.ReadMouse()!.Value.Y, read.Value.Y);
+        });
+    }
+
+    [Fact]
+    public void The_port_reaches_the_cursor_read_of_the_window_through_the_surface_interface()
+    {
+        // The interface member has a default (null), so a window whose method no longer implements it would compile and the port would never read the cursor (DW-339).
+        WithWindow(window =>
+        {
+            var delete = DeleteKey();
+            window.ReadMouse = () => ToScreen(window, Center(window, delete));
+
+            var read = ((MediaStation.App.Platform.Window.IOskSurface)window).ReadPointer();
+
+            Assert.NotNull(read);
+            Assert.Equal(delete, read.Value.Key);
+        });
+    }
+
+    [Fact]
+    public void The_cursor_read_above_the_window_has_no_key()
+    {
+        WithWindow(window =>
+        {
+            window.ReadMouse = () => ToScreen(window, new Point(window.ActualWidth / 2, -20));
+
+            var read = window.ReadPointer();
+
+            Assert.NotNull(read);
+            Assert.Null(read.Value.Key);
+        });
+    }
+
+    [Fact]
+    public void The_cursor_read_in_the_corner_of_the_window_has_no_key()
+    {
+        WithWindow(window =>
+        {
+            window.ReadMouse = () => ToScreen(window, new Point(0.5, 0.5));
+
+            var read = window.ReadPointer();
+
+            Assert.NotNull(read);
+            Assert.Null(read.Value.Key);
+        });
+    }
+
+    [Fact]
+    public void The_cursor_read_is_nothing_when_the_system_cannot_tell_where_the_mouse_is()
+    {
+        WithWindow(window =>
+        {
+            window.ReadMouse = () => null;
+
+            Assert.Null(window.ReadPointer());
+        });
+    }
+
+    private static OskKey DeleteKey() =>
+        OskPanelModel.Rows.SelectMany(row => row).Single(key => key.Kind == OskKeyKind.Delete);
+
     [Fact]
     public void A_move_is_still_reported_at_the_position_of_the_message_when_the_system_cannot_tell_where_the_mouse_is()
     {
