@@ -1,4 +1,4 @@
-# MediaStation values for fp-e2e (team override, tracked).
+# MediaStation values for fp-verification (team override, tracked; fp-e2e.toml before 2026-11-28).
 # The real-process rules moved here from bmad-build-auto.toml on 2026-11-14, when the E2E check became its own stage.
 
 [workflow]
@@ -13,7 +13,7 @@ requirements = [
 ]
 
 persistent_facts = [
-  "Only one session at a time drives the live machine (the MediaStation app, Edge on the netflix tile's cdpPort from apps.json, the foreground, the Netflix account); the Ticket lead starts this stage only when no other session drives it.",
+  "Only one session at a time drives the live machine (the MediaStation app, Edge on the netflix tile's cdpPort from apps.json, the foreground, the Netflix account); the Ticket Lead starts this stage only when no other session drives it.",
   "MediaStation started from a terminal does not take the foreground by itself: focus it before injecting any key.",
   "The Netflix account is the user's real one: do nothing on it beyond what the live check scripts already do.",
 ]

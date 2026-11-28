@@ -12,7 +12,8 @@ Sources:
   error and exits 0, so a build never stops on it.
 
 A session's stage comes from the brief it was started with: `<ref>-<stage>[-<n>].md`
-(stage: ticket, plan, dev, e2e, review, hitl), named in its first prompt.
+(stage: ticket, plan, dev, verification, review, gap, hitl; e2e, the verification stage before
+2026-11-28, still reads), named in its first prompt.
 
 Commands:
   limit   --log FILE --ref REF --stage STAGE --event start|end
@@ -32,7 +33,7 @@ import urllib.request
 from collections import defaultdict
 from pathlib import Path
 
-STAGES = ("ticket", "plan", "dev", "e2e", "review", "hitl")
+STAGES = ("ticket", "plan", "dev", "verification", "e2e", "review", "gap", "hitl")
 
 # USD per million tokens, Anthropic first-party API list prices (cached 2026-11-03).
 # Cache writes: 1.25x input for the 5-minute TTL, 2x for the 1-hour TTL.
@@ -359,7 +360,7 @@ def cmd_limit(args) -> int:
             headers={
                 "Authorization": f"Bearer {token}",
                 "anthropic-beta": "oauth-2025-04-20",
-                "User-Agent": "fp-orchestrator-build-metrics",
+                "User-Agent": "fp-lead-core-build-metrics",
             },
         )
         with urllib.request.urlopen(req, timeout=15) as resp:

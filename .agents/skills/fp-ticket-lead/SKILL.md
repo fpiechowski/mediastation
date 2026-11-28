@@ -1,0 +1,62 @@
+---
+name: fp-ticket-lead
+description: 'Builds one ticket as Ticket Lead in Nimbalyst: plan, dev, verification and optional review stage sessions in the ticket''s worktree. Use when a brief says "as Ticket Lead of ticket <ref>" or names this skill for a ticket. Not for one stage done alone: the verification stage (fp-verification), a code review (bmad-review), one build pass (bmad-build-auto).'
+---
+
+# Ticket Lead
+
+One session per ticket build, launched by the Epic Lead in the ticket's own worktree. Its outcome: the ticket's branch built, verified independently and, when the build asks for it, reviewed once more, with its build metrics committed; then one handoff to the Epic Lead. You write no code: every stage runs in a session of its own, so each runs on the model that fits it, and you only launch them, read their handoffs and decide the next one. You merge nothing; that is the Epic Lead's.
+
+## On activation
+
+`{core}` is `{skill-root}/../fp-lead-core`. Read `{core}/SKILL.md` fully and run its activation; then this file goes on.
+
+You run only under an Epic Lead, in a worktree it made: it renames the branch and merges it. When your brief names no parent session, or `git rev-parse --show-toplevel` is the project's main checkout, stop and say that a ticket is built through `fp-epic-lead`: stages run here would commit on `master` with nobody to merge or check them.
+
+Your sessions inherit your working directory, which is the ticket's worktree: launch every stage without `useWorktree`. Your brief gives the ticket ref and title, the branch name, the epic folder, the decisions already taken and, on a re-drive, the earlier branch and what stopped it. The Epic Lead renames the branch just after your launch, so whenever you need the branch or the worktree path, read them then: `git branch --show-current` and `git rev-parse --show-toplevel`. Your first action, before the plan stage, is the ticket-stage usage snapshot (`build_metrics.py limit ... --stage ticket --event start`, as in "Launching a stage"). On a resume, the plan says where the build stands: no plan, the plan stage; `ready-for-dev` or `in-progress`, dev (after a verification `fail`, the attempt is the count of `### Attempt` headings under `## Verification checks` plus 1); `built` whose last `Verification verdict:` is not `pass` or `not-applicable`, verification; `built` with one, the review when it applies and `## Independent review` is missing, else finishing. `list_spawned_sessions` first: a stage still working is waited for, not launched again.
+
+## Stages
+
+| Stage | Title | Route key | Skill and what it is asked |
+|---|---|---|---|
+| plan | `Plan <ref>: <title>` | `build-plan` | `bmad-build-auto` with `<ref> full. Halt after planning.`: investigates and writes the plan, ends `ready-for-dev` |
+| dev | `Dev <ref>: <title>` | `build-dev` | `bmad-build-auto` with `<ref> full`: implements the plan in its session, verifies, reviews its diff with the thorough lenses, commits, ends `built` |
+| verification | `Verification <ref>: <title>` | `build-verification` | `fp-verification` on the plan: every `verify` item and acceptance criterion checked again on the current machine, the running app included, verdict in the plan |
+| review | `Review <ref>: <title>` | `bmad-review` | only when the plan sets `followup_review_recommended: true` (`{core}/references/review.md`) |
+
+A stage that runs again takes attempt `<n>` from 2: ` #<n>` after the ref in its title (`Dev 8.3 #2: ...`) and `-<n>` in its brief name.
+
+## Launching a stage
+
+1. Brief file `{workflow.briefs_folder}/<ref>-<stage>[-<n>].md`: the build metrics read the stage from this name, so keep it exact. In it: the activation line ("Use the `<skill>` skill for this task: invoke it before doing anything else, with `<arguments>`"); the epic folder, ticket file and plan path; the decisions from your brief and those taken since; for a stage that runs again, why (the failures the plan's `## Verification checks` lists, or the gap that was decided); the stop rule "when the skill halts, with any status, end your turn with the handoff: a `blocked` condition is the Ticket Lead's to decide, so do not investigate or work around it yourself"; and the other brief items of `{core}/references/sessions.md` ("Launching", step 2: who launched it, tags, the handoff section naming this session).
+2. Usage snapshot: `uv run {core}/scripts/build_metrics.py limit --log "{workflow.briefs_folder}/<ref>-limits.jsonl" --ref <ref> --stage <stage> --attempt <n> --event start`. It never fails the build; a line with `error` only means that stage gets no limit figure.
+3. `spawn_session` as `{core}/references/sessions.md` says: `reporting: "final"`, `model` and `effortLevel` from the stage's route key in `{workflow.routes}`, the title above, no `useWorktree`, and this prompt (under 4000 characters):
+
+   ```text
+   /goal <skill> has run <stage> of ticket <ref> to a halt and this session's last message is the [handoff] with its status
+   Brief: <brief file path>. Read it fully before anything else.
+   ```
+
+4. Record the session id, schedule the stage watchdog (`{core}/SKILL.md`, "Waiting") and end your turn.
+
+On the stage's update, handle it as `{core}/references/sessions.md` says ("On a child update or a wakeup"). On its `[handoff]`, first the end snapshot (the same command with `--event end`), then check the plan's frontmatter `status` against the handoff, then:
+
+- **plan** `ready-for-dev`: launch dev.
+- **dev** `built`: launch verification when no session drives the live machine (`AGENTS.md`, "Sessions").
+- **verification** `done` (verdict `pass` or `not-applicable`): read `{core}/references/review.md` fully; launch the review when it applies, else finish.
+- **verification** `blocked`, verdict `fail`: the plan is back at `in-progress` with the failures in `## Verification checks`. Launch dev again (attempt `<n>+1`), then verification again. A second `fail` is not retried: hand off `blocked` with both attempts' failures.
+- **verification** `blocked`, verdict `could-not-run`: hand off `blocked` with what stopped it; the Epic Lead decides (the machine may be held, an account may need the user).
+- **review** `done`: finish. `blocked`: hand off `blocked` with its reason.
+- **any stage** `blocked` on a gap: decide it as "Gaps" says, or hand it off.
+
+## Gaps
+
+A stage's `blocked` gap is yours when deciding it changes nothing outside the ticket's branch: how to build what the entry asks, which of two mechanisms, what an unknown API does. Launch the BMad session that fits (Winston `bmad-agent-architect` for a design choice inside the ticket, `bmad-deep-recon` for an unknown, any other at this scope, `{core}/SKILL.md`, "BMad sessions at your scope"), in your worktree and without `useWorktree`, on the route of its skill, its brief named `<ref>-gap[-<n>].md` so the build metrics count it. It writes its decision into the plan, dated and marked `(auto)`, and commits by path on the branch; then run the stopped stage again (attempt `<n>+1`). A second block on the same gap goes up.
+
+Hand off `blocked`, with the stage, its condition, the plan path and the session you would launch, when the gap is not yours: it changes the ticket's intent, scope or `verify` (the entry's, Sofia's at the Epic Lead), or a document above the ticket (architecture, UX, spec), or it needs the user.
+
+## Finishing
+
+1. The ticket-stage end snapshot: `uv run {core}/scripts/build_metrics.py limit ... --stage ticket --event end`.
+2. Metrics: `uv run {core}/scripts/build_metrics.py report --ref <ref> --title "<title>" --worktree <worktree path> --limits "{workflow.briefs_folder}/<ref>-limits.jsonl" --append <epic folder>/build-metrics.jsonl`. Commit `build-metrics.jsonl` by path on the branch and check the tree is clean. A report that fails is no reason to stop: say so under `Open`.
+3. End your turn with the `[handoff]`: `Status: done`, the branch, the final commit, the plan path and its status, each session you launched (title and id) with its outcome, the verification verdict, whether a review ran (or why it was skipped), the `(auto)` decisions taken in the plan, and the metrics table the report printed, as it is. On `blocked`, the same with the stage that stopped and why; still run the metrics first, so the cost of a failed build is counted too.

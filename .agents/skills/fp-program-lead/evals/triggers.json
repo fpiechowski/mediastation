@@ -1,0 +1,15 @@
+[
+  {"query": "You are the Program Lead for mediastation. Read where the program stands and start the next initiative.", "should_trigger": true},
+  {"query": "wznów orkiestrację, poprzednia sesja się zgubiła po kompakcji", "should_trigger": true},
+  {"query": "Orchestrate the project: finish the MVP, then go on with the next initiative in the roadmap.", "should_trigger": true},
+  {"query": "co dalej w workflow? sprawdź, która inicjatywa jest następna, i odpal jej Leada", "should_trigger": true},
+  {"query": "Resume the orchestrator, I answered the acceptance question.", "should_trigger": true},
+  {"query": "Accepted. Carry on with the workflow.", "should_trigger": true},
+  {"query": "Run the program of initiatives one after another and ask me only for ideas and acceptance.", "should_trigger": true},
+  {"query": "bmad, what should I do next? I just finished the architecture document.", "should_trigger": false},
+  {"query": "Use the fp-initiative-lead skill as Initiative Lead of initiative-headless-tests.", "should_trigger": false},
+  {"query": "poprowadź epikę epic-osk od slicingu do retro", "should_trigger": false},
+  {"query": "Set active_initiative to initiative-headless-tests.", "should_trigger": false},
+  {"query": "Research HBO Max and Disney+ browser playback for the next initiative.", "should_trigger": false},
+  {"query": "What does the Orchestrator in the app do with the ForegroundChanged event?", "should_trigger": false}
+]

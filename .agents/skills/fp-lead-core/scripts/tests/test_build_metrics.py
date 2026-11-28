@@ -48,6 +48,8 @@ class BuildMetricsTest(unittest.TestCase):
     def test_classify_by_brief_name(self):
         self.assertEqual(bm.classify(r"Brief: C:\tmp\briefs\8.3-plan.md. Read it", "8.3"), ("plan", 1))
         self.assertEqual(bm.classify("Brief: /tmp/8.3-dev-2.md.", "8.3"), ("dev", 2))
+        self.assertEqual(bm.classify("Brief: /tmp/8.3-verification-2.md.", "8.3"), ("verification", 2))
+        self.assertEqual(bm.classify("Brief: /tmp/8.3-e2e.md.", "8.3"), ("e2e", 1))
         self.assertEqual(bm.classify("Brief: /tmp/18.3-dev.md.", "8.3"), ("other", 1))
         self.assertEqual(bm.classify("Brief: /tmp/8.3.md.", "8.3"), ("other", 1))
 

@@ -1,4 +1,5 @@
-# MediaStation values for fp-orchestrator (team override, tracked).
+# MediaStation values for fp-lead-core, read by the four fp Leads (team override, tracked).
+# Renamed from fp-orchestrator.toml on 2026-11-28, when fp-orchestrator split into the Leads.
 
 [workflow]
 
@@ -13,18 +14,20 @@ merge_checks = [
   "When the branch changes anything under tools/: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-all-check-selftests.ps1` and `pwsh -NoProfile -File tools/run-all-check-selftests.ps1`, each exit 0. Each run of the script covers both editions: it runs the `-SelfTest` of every tools/check-*.ps1 whose param block declares `[switch]$SelfTest`, in Windows PowerShell 5.1 and in pwsh 7, one after another with a time limit per run; the rule finds new checks by itself (tools/check-checks-module.ps1 pins it). It prints one `PASS|FAIL <check> [5.1|7] <s> s` row per run and a `SELFTESTS PASS|FAIL` line with the total. One run of the script takes about 7 min on UM760 (ticket 11.18); no self-test starts an app, a browser or Netflix.",
 ]
 
-# Ticket builds run in stage sessions (references/ticket.md, 2026-11-14): the plan on Opus 5.5 high,
-# the implementation on Sonnet 5.5 high, the E2E stage on Sonnet 5.5 medium, the independent review
-# (bmad-review) on Opus; the Ticket lead only relays, on Sonnet low. Before that one Sonnet 5.5 high
+# Ticket builds run in stage sessions (fp-ticket-lead, since 2026-11-14): the plan on Opus 5.5 high,
+# the implementation on Sonnet 5.5 high, the verification stage (the E2E stage before 2026-11-28) on
+# Sonnet 5.5 medium, the independent review (bmad-review) on Opus; the Ticket Lead only relays, on Sonnet low. Before that one Sonnet 5.5 high
 # session built a ticket, because Opus used too many tokens (2026-11-13). Other routes keep the defaults.
 [workflow.routes]
-fp-orchestrator = { model = "claude-code:sonnet", effort = "low" }
+# The Leads relay and decide on Sonnet low; the old Orchestrator (now Program and Initiative Lead) and
+# Build lead (now Epic Lead, own key since 2026-11-25) ran so too.
+program-lead = { model = "claude-code:sonnet", effort = "low" }
+initiative-lead = { model = "claude-code:sonnet", effort = "low" }
+epic-lead = { model = "claude-code:sonnet", effort = "low" }
 ticket-lead = { model = "claude-code:sonnet", effort = "low" }
-# The Build lead has its own key (2026-11-25): it builds an epic's tickets one after another and merges them.
-build-lead = { model = "claude-code:sonnet", effort = "low" }
 build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
-build-e2e = { model = "claude-code:sonnet", effort = "medium" }
+build-verification = { model = "claude-code:sonnet", effort = "medium" }
 bmad-build = { model = "claude-code:sonnet", effort = "high" }
 # Sofia (Product Owner) on Sonnet 5.5 medium (2026-11-15, user's decision).
 bmad-agent-po = { model = "claude-code:sonnet", effort = "medium" }

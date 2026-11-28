@@ -1,0 +1,13 @@
+[
+  {"query": "Use the fp-epic-lead skill for this task: invoke it before doing anything else, as Epic Lead of epic epic-osk (_bmad-output/initiative-mediastation-mvp/tickets/epic-osk).", "should_trigger": true},
+  {"query": "Build epic-osk: every ticket in worktrees one by one, merge them to master, then the retro.", "should_trigger": true},
+  {"query": "poprowadź epikę epic-netflix-player: slicing, budowa, retro", "should_trigger": true},
+  {"query": "Drive the epic epic-deploy-resilience to its retrospective; the remediation entries too.", "should_trigger": true},
+  {"query": "As Epic Lead of epic-netflix-player, inception only.", "should_trigger": true},
+  {"query": "Build ticket 8.3 with bmad-build-auto.", "should_trigger": false},
+  {"query": "Run the retrospective for epic-osk.", "should_trigger": false},
+  {"query": "Merge the branch of ticket 7.31 into master with --no-ff.", "should_trigger": false},
+  {"query": "Use the fp-ticket-lead skill as Ticket Lead of ticket 13.2.", "should_trigger": false},
+  {"query": "poprowadź inicjatywę initiative-headless-tests", "should_trigger": false},
+  {"query": "Split epic-osk into two epics.", "should_trigger": false}
+]

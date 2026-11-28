@@ -1,0 +1,9 @@
+# Skills this module no longer ships. `bmad setup` offers to delete any still installed and moves a
+# renamed skill's `_bmad/custom/` files to the new name. A retired name is never reused.
+# 2026-11-28: fp-orchestrator split into the shared fp-lead-core and four Lead skills
+# (fp-program-lead, fp-initiative-lead, fp-epic-lead, fp-ticket-lead); its E2E stage became fp-verification.
+# Route keys renamed in a moved fp-lead-core.toml override (an old key falls back to `default` silently):
+# build-lead -> epic-lead; fp-orchestrator (the Build lead in the shipped customize.toml, the Orchestrator
+# in the old sessions.md) -> epic-lead, or program-lead and initiative-lead;
+# build-e2e -> build-verification.
+renamed = [{ from = "fp-orchestrator", to = "fp-lead-core" }, { from = "fp-e2e", to = "fp-verification" }]

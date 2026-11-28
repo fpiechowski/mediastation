@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Ticket 11.18: runs the `-SelfTest` of every tools/check-*.ps1 that has one, in Windows PowerShell 5.1 and in pwsh 7, and exits 0 only when every run exits 0.
-    The merge check of the branches that change tools/ (`workflow.merge_checks` in _bmad/custom/fp-orchestrator.toml).
+    The merge check of the branches that change tools/ (`workflow.merge_checks` in _bmad/custom/fp-lead-core.toml).
 
 .DESCRIPTION
     Which checks have a `-SelfTest` is a rule, not a list: a file tools/check-*.ps1 (no subfolder) whose script `param` block declares a parameter

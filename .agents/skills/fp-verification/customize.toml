@@ -1,8 +1,8 @@
 # DO NOT EDIT -- overwritten on every update.
 #
-# Customization surface for fp-e2e.
-# Team overrides:     {project-root}/_bmad/custom/fp-e2e.toml
-# Personal overrides: {project-root}/_bmad/custom/fp-e2e.user.toml
+# Customization surface for fp-verification.
+# Team overrides:     {project-root}/_bmad/custom/fp-verification.toml
+# Personal overrides: {project-root}/_bmad/custom/fp-verification.user.toml
 #
 # Merge rules: scalars override, arrays append, tables merge key by key.
 
@@ -17,7 +17,7 @@ activation_steps_append = []
 # Standing context: literal sentences, or `file:` paths and globs under {project-root}.
 persistent_facts = []
 
-# The project's end-to-end rules: which kinds of change need which real-process checks,
+# The project's verification rules: which kinds of change need which real-process checks,
 # how to build and launch the app, which check scripts exist and how to run them.
 # One rule per entry. Overrides append.
 requirements = []

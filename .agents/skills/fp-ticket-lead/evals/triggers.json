@@ -1,0 +1,14 @@
+[
+  {"query": "Use the fp-ticket-lead skill for this task: invoke it before doing anything else, as Ticket Lead of ticket 13.2.", "should_trigger": true},
+  {"query": "Brief: C:/tmp/briefs/13.2-ticket.md. Read it fully before anything else. You are the Ticket Lead.", "should_trigger": true},
+  {"query": "You are the Ticket Lead of ticket 9.4 in this worktree, launched by Epic lead: epic-osk. Run the plan, dev and verification stages.", "should_trigger": true},
+  {"query": "Jesteś Ticket Leadem ticketu 12.7 (brief od Epic Leada epic-netflix-player): uruchom etapy i zrób handoff.", "should_trigger": true},
+  {"query": "Build ticket 8.3 in stages: plan on Opus, dev on Sonnet, then verification and the optional review.", "should_trigger": true},
+  {"query": "zbuduj ticket 11.4 etapami w tym worktree", "should_trigger": true},
+  {"query": "Build ticket 8.3 with bmad-build-auto.", "should_trigger": false},
+  {"query": "Run the verification stage for the plan of ticket 13.2.", "should_trigger": false},
+  {"query": "Review the diff of branch ticket/13.2-probe against master.", "should_trigger": false},
+  {"query": "Build epic-osk ticket by ticket and merge each one.", "should_trigger": false},
+  {"query": "Make a ticket for the duplicate keys bug.", "should_trigger": false},
+  {"query": "Implement story 7.3 with Amelia.", "should_trigger": false}
+]

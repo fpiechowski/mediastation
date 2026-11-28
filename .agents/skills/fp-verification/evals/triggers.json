@@ -1,0 +1,13 @@
+[
+  {"query": "Use the fp-verification skill for this task: invoke it before doing anything else, with the plan of ticket 13.2, attempt 1.", "should_trigger": true},
+  {"query": "Run the verification stage for the plan _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-player/tickets/story-2-plan.md.", "should_trigger": true},
+  {"query": "Brief: C:/tmp/briefs/9.4-verification-2.md. Read it fully before anything else.", "should_trigger": true},
+  {"query": "Sprawdź niezależnie cały verify ticketu 11.4 na tej maszynie: testy, build, żywa aplikacja, logi, i zapisz werdykt w planie.", "should_trigger": true},
+  {"query": "The dev stage says built; verify every acceptance criterion again with the running app and write ## Verification checks.", "should_trigger": true},
+  {"query": "Write e2e tests for the Netflix tile launch flow.", "should_trigger": false},
+  {"query": "Build ticket 8.3 with bmad-build-auto.", "should_trigger": false},
+  {"query": "Prepare the UM760 acceptance plan for epic-netflix-dpad.", "should_trigger": false},
+  {"query": "Review the diff of branch ticket/13.2-probe against master.", "should_trigger": false},
+  {"query": "Run tools/check-netflix-pause.ps1 -SelfTest in both PowerShell editions.", "should_trigger": false},
+  {"query": "Validate the ticket tree of epic-osk.", "should_trigger": false}
+]

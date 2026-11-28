@@ -1,11 +1,13 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""phase — read the workflow phase of the active initiative from the ticket tree and git.
+"""phase — read where the BMad workflow stands, from the ticket tree and git, for one Lead's scope.
 
-The phase is never taken from memory: a resumed orchestrator runs this and starts the step it names.
-It walks the epics of the active initiative in build order (`tickets.py status`) and stops at the first
-epic that is neither done nor dropped:
+The phase is never taken from memory: a resumed Lead runs this and starts the step it names.
+
+Initiative scope (the default; with --epic, the same walk reported for that one epic): it walks the
+epics of the active initiative in build order (`tickets.py status`) and stops at the first epic that
+is neither done nor dropped:
 
   1  the epic has no folder or no tickets                                  -> epic inception
   2  a ticket's state is neither done nor dropped                           -> epic build
@@ -14,9 +16,18 @@ epic that is neither done nor dropped:
   4  no acceptance plan, or its frontmatter `verdict` is not "accepted"     -> acceptance
   5  accepted, but the epic file's status is not done                       -> close
 With every epic done or dropped: 6 (close the initiative) while the initiative file is not done,
-0 (next initiative) once it is. No active initiative, or tickets.py failing to find one: 0.
+0 (next initiative) once it is. No active initiative, or tickets.py failing to find one: 0. An active
+initiative with no epics yet (a skeleton): 0 with the reason "initiative not set up".
+With --batch-acceptance an epic at phase 4 does not stop the walk: it is listed under
+`awaiting_acceptance` and the walk goes on, for an initiative whose acceptance waits for several epics.
 
-Output: one JSON object on stdout: `phase`, `initiative`, `initiative_status`, `epic` (the slug the
+Program scope (--scope program): the top-level initiatives (folders `initiative-*` under the output
+folder whose file says `type: initiative` and `parent: none` or no parent), ordered by their
+frontmatter `after`. Output: `initiative` (the first one not done or dropped, or null when all are),
+its `state` (`setup`: no epics yet; `in-progress`; `waiting`: an `after` names one not done; `done`),
+`active_initiative`, `evidence`, and `initiatives` (slug, title, status, after) in that order.
+
+Output (initiative scope): one JSON object on stdout: `phase`, `initiative`, `initiative_status`, `epic` (the slug the
 phase is about, or null), `evidence` (what decided it), `next_epic` (slug and phase of the epic after it in
 build order that is not done or dropped, or null), `epics` (slug, status, phase: 6 for a finished epic,
 null for one not read).
@@ -130,7 +141,8 @@ def epic_phase(root: Path, epic_dir: Path, slug: str, tickets: list[dict]) -> tu
     return 5, {**evidence, "reason": "accepted, epic not closed"}
 
 
-def read_phase(root: Path, status: dict | None, out_dir: Path) -> dict:
+def read_phase(root: Path, status: dict | None, out_dir: Path, epic_slug: str | None = None,
+               batch_acceptance: bool = False) -> dict:
     if not status or not status.get("folder"):
         return {"phase": 0, "initiative": None, "initiative_status": None, "epic": None,
                 "evidence": {"reason": "no active initiative"}, "next_epic": None, "epics": []}
@@ -141,24 +153,36 @@ def read_phase(root: Path, status: dict | None, out_dir: Path) -> dict:
     for ticket in status.get("tickets", []):
         by_epic.setdefault(ticket.get("epic"), []).append(ticket)
 
-    rows, current, following = [], None, None
+    rows, current, following, waiting = [], None, None, []
     for epic in status.get("epics", []):
         slug, folder = epic.get("slug"), epic.get("folder")
         row = {"slug": slug, "status": epic.get("status") or "", "phase": None}
         if row["status"] in FINISHED:
             row["phase"] = 6
-        elif current is None or following is None:
+        elif current is None or following is None or slug == epic_slug or batch_acceptance:
             epic_dir = init_dir / "tickets" / (folder or slug)
             tickets = by_epic.get(slug, []) if folder else []
             row["phase"], row["evidence"] = epic_phase(root, epic_dir, slug, tickets)
-            if current is None:
+            if batch_acceptance and row["phase"] == 4:
+                waiting.append(slug)
+            elif current is None:
                 current = row
-            else:
+            elif following is None:
                 following = row
         rows.append(row)
 
     base = {"initiative": initiative, "initiative_status": init_status,
             "epics": [{k: v for k, v in r.items() if k != "evidence"} for r in rows]}
+    if batch_acceptance:
+        base["awaiting_acceptance"] = waiting
+    if epic_slug is not None:
+        mine = next((r for r in rows if r["slug"] == epic_slug), None)
+        if mine is None:
+            raise ScriptError(f"{epic_slug}: not an epic of {initiative}")
+        evidence = mine.get("evidence") or {"reason": "epic done or dropped"}
+        return {"phase": mine["phase"], "epic": epic_slug, "evidence": evidence, "next_epic": None, **base}
+    if not rows and init_status not in FINISHED:
+        return {"phase": 0, "epic": None, "evidence": {"reason": "initiative not set up"}, "next_epic": None, **base}
     if current is None:
         phase = 0 if init_status in FINISHED else 6
         reason = "initiative done" if phase == 0 else "every epic done or dropped, initiative not closed"
@@ -167,15 +191,86 @@ def read_phase(root: Path, status: dict | None, out_dir: Path) -> dict:
     return {"phase": current["phase"], "epic": current["slug"], "evidence": current["evidence"], "next_epic": next_epic, **base}
 
 
+def frontmatter_list(value: str) -> list[str]:
+    """A flat YAML list such as `[a, b]`, or one bare value; empty for `[]` or nothing."""
+    value = value.strip()
+    if value.startswith("[") and value.endswith("]"):
+        value = value[1:-1]
+    items = (v.strip().strip("\"'") for v in value.split(","))
+    return [v for v in items if v]
+
+
+def active_initiative(root: Path) -> str | None:
+    result = run(["uv", "run", str(root / "_bmad/scripts/resolve_config.py"), "--project-root", str(root),
+                  "--key", "core.active_initiative"], root)
+    if result.returncode != 0:
+        raise ScriptError(f"resolve_config.py failed: {result.stderr.strip()}")
+    try:
+        return json.loads(result.stdout).get("core.active_initiative") or None
+    except json.JSONDecodeError as error:
+        raise ScriptError(f"resolve_config.py printed no JSON: {error}") from error
+
+
+def has_epics(folder: Path) -> bool:
+    """The test `tickets.py status` applies too: an epic folder, or an `[[epic]]` table in tickets.toml."""
+    tickets = folder / "tickets"
+    if not tickets.is_dir():
+        return False
+    if any(d.is_dir() for d in tickets.glob("epic-*")):
+        return True
+    breakdown = tickets / "tickets.toml"
+    return breakdown.is_file() and re.search(r"^\s*\[\[epic\]\]", breakdown.read_text(encoding="utf-8"), re.M) is not None
+
+
+def read_program(out_dir: Path, active: str | None) -> dict:
+    found = {}
+    for folder in sorted(out_dir.glob("initiative-*")):
+        fm = frontmatter(folder / f"{folder.name}.md")
+        if fm.get("type") != "initiative" or fm.get("parent", "none") not in ("", "none"):
+            continue
+        found[folder.name] = {"slug": folder.name, "title": fm.get("title", ""), "status": fm.get("status", ""),
+                              "after": [a for a in frontmatter_list(fm.get("after", "")) if a != folder.name],
+                              "has_epics": has_epics(folder)}
+    ordered, placed = [], set()
+    while len(ordered) < len(found):
+        ready = [s for s in found if s not in placed and all(a in placed or a not in found for a in found[s]["after"])]
+        if not ready:  # a cycle in `after`: take the rest in name order rather than fail
+            ready = [s for s in found if s not in placed]
+        placed.add(ready[0])
+        ordered.append(found[ready[0]])
+
+    rows = [{k: r[k] for k in ("slug", "title", "status", "after")} for r in ordered]
+    base = {"scope": "program", "active_initiative": active, "initiatives": rows}
+    current = next((r for r in ordered if r["status"] not in FINISHED), None)
+    if current is None:
+        return {"initiative": None, "state": "done", "evidence": {"reason": "every top-level initiative done or dropped"}, **base}
+    unmet = [a for a in current["after"] if a in found and found[a]["status"] not in FINISHED]
+    if unmet:
+        state, evidence = "waiting", {"reason": "after names an initiative not done", "after": unmet}
+    elif not current["has_epics"]:
+        state, evidence = "setup", {"reason": "no epics yet"}
+    else:
+        state, evidence = "in-progress", {"reason": "epics not all done"}
+    return {"initiative": current["slug"], "state": state, "evidence": evidence, **base}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--project-root", type=Path, default=Path.cwd(), help="the folder holding _bmad/ (default: cwd)")
     parser.add_argument("--status-json", type=Path, help="read tickets.py status output from this file instead of running it")
     parser.add_argument("--output-folder", help="the BMad output folder (default: core.output_folder from resolve_config.py)")
+    parser.add_argument("--scope", choices=("initiative", "program"), default="initiative", help="the Lead's scope (default: initiative)")
+    parser.add_argument("--epic", help="initiative scope: report the phase of this epic slug")
+    parser.add_argument("--batch-acceptance", action="store_true", help="initiative scope: an epic at phase 4 does not stop the walk")
+    parser.add_argument("--active-initiative", help="program scope: the active initiative (default: core.active_initiative)")
     args = parser.parse_args(argv)
     try:
         root = args.project_root.resolve()
-        result = read_phase(root, load_status(root, args.status_json), output_folder(root, args.output_folder))
+        out_dir = output_folder(root, args.output_folder)
+        if args.scope == "program":
+            result = read_program(out_dir, args.active_initiative or active_initiative(root))
+        else:
+            result = read_phase(root, load_status(root, args.status_json), out_dir, args.epic, args.batch_acceptance)
     except (ScriptError, OSError, json.JSONDecodeError) as error:
         print(f"phase: {error}", file=sys.stderr)
         return 2

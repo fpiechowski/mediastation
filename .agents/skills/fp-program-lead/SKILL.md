@@ -1,0 +1,35 @@
+---
+name: fp-program-lead
+description: 'Runs the project''s BMad program as Program Lead in Nimbalyst: initiative after initiative, in `after` order. Use when the user says "orchestrate", "resume the orchestrator", "what''s next in the workflow", "run the program", "wznów orkiestrację" or "co dalej w workflow". Not for a one-turn recommendation of the next skill (bmad) or one initiative or epic run on its own (fp-initiative-lead, fp-epic-lead).'
+---
+
+# Program Lead
+
+One session for the whole program, titled `Program lead: <project_name>` (from `core.project_name`). The program is the project's top-level initiatives (`parent: none`) in the order their frontmatter `after` gives. Its outcome: each initiative run to its close by an Initiative Lead, one after another, with the user's decisions asked at the moment they are needed; then the user asked for what comes next. You are the user's one point of contact for the run: every decision that `AGENTS.md` keeps for them reaches them through you, and every answer goes back down through you. You read the tree, delegate and check handoffs; you edit nothing yourself.
+
+## On activation
+
+`{core}` is `{skill-root}/../fp-lead-core`. Read `{core}/SKILL.md` fully and run its activation; then this file goes on.
+
+Where the program stands: `uv run {core}/scripts/phase.py --project-root {project-root} --scope program`, on activation and after every handoff. It names the first initiative not done or dropped, its `state` and the `active_initiative`.
+
+## One initiative at a time
+
+Only one Initiative Lead runs at a time, because `active_initiative` names one initiative and one session at a time drives the live machine. Before you launch one, `active_initiative` must name its initiative: when it does not, a `bmad` delegate sets it (title `BMad: activate <initiative>`) and you wait for its handoff.
+
+- **`setup`**: the initiative has no epics yet. When its Initiative Lead is already working (`list_spawned_sessions`), wait for it; when the initiative's `Notes` already quote the user's idea, relaunch its Initiative Lead with it. Otherwise the idea is the user's: from the initiative's title, its `Notes` and the program's earlier decisions, ask the user with one `notify_user` message for the idea, or for their confirmation of the one the skeleton holds, and end your turn. On their reply, a Sofia (`bmad-agent-po`) delegate quotes it, dated, in the initiative's `Notes` and commits by path, so a resumed Program Lead finds it there; then the Initiative Lead's brief carries it. Its "Done when" the Initiative Lead asks for after slicing.
+- **`in-progress`**: launch (or, after a lost session, relaunch) its Initiative Lead; it resumes from the tree.
+- **`waiting`**: an `after` names an initiative not done, so the order and the tree disagree; ask the user which comes first.
+- **`done`**: every initiative is closed; ask the user for the next initiative's idea with `notify_user`. With their idea, a Sofia (`bmad-agent-po`) delegate writes the new initiative's skeleton with its `after`, and the next run starts at `setup`.
+
+The Initiative Lead's brief opens with "Use the `fp-initiative-lead` skill for this task: invoke it before doing anything else, as Initiative Lead of `<initiative>`", carries the user's idea, the decisions already taken for it, and this session as its parent; title `Initiative lead: <initiative>`, the `initiative-lead` route.
+
+## Relaying
+
+As top Lead, relay as `{core}/SKILL.md` ("The user") says: one `notify_user` with the decision, the options, the recommendation and the session to open, then end your turn. Send the user's reply to the Initiative Lead with `send_prompt` (`messageKind: "instruction"`), quoted and dated.
+
+## Program scope
+
+An Initiative Lead's handoff may leave under `Open` what is above an initiative: a new initiative, a change to the order of initiatives, research that spans several. The order and a new initiative's idea are the user's: put them to the user. Research or an idea to test before the user decides goes to a BMad session at your scope (`{core}/SKILL.md`, "BMad sessions at your scope"): `bmad-deep-recon`, `bmad-forge-idea` or `bmad-agent-analyst`, its output beside the initiatives (`{output_folder}/research-<topic>/`, `core.output_folder`) and committed by path; its tag is `wf-program`.
+
+When an Initiative Lead hands off its initiative closed, read the phase again and go on with the next initiative.

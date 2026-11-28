@@ -1,8 +1,9 @@
 # DO NOT EDIT -- overwritten on every update.
 #
-# Customization surface for fp-orchestrator.
-# Team overrides:     {project-root}/_bmad/custom/fp-orchestrator.toml
-# Personal overrides: {project-root}/_bmad/custom/fp-orchestrator.user.toml
+# Customization surface for the fp Leads (fp-program-lead, fp-initiative-lead, fp-epic-lead,
+# fp-ticket-lead), which all resolve it.
+# Team overrides:     {project-root}/_bmad/custom/fp-lead-core.toml
+# Personal overrides: {project-root}/_bmad/custom/fp-lead-core.user.toml
 #
 # Merge rules: scalars override, arrays append, tables merge key by key,
 # arrays of tables merge by `code` or `id`.
@@ -12,7 +13,7 @@
 # Instructions run before activation continues.
 activation_steps_prepend = []
 
-# Instructions run after activation, before the role's reference is read.
+# Instructions run after activation, before the Lead's own SKILL.md goes on.
 activation_steps_append = []
 
 # Standing context for the whole run: literal sentences, or `file:` paths and
@@ -23,28 +24,36 @@ persistent_facts = []
 # %VAR% expands.
 briefs_folder = '%TEMP%\bmad-briefs'
 
-# Checks the Build lead re-runs in a ticket's worktree before merging it: commands, or a condition
+# Checks the Epic Lead re-runs in a ticket's worktree before merging it: commands, or a condition
 # and its commands in one sentence. Overrides append.
 merge_checks = []
 
-# Model and effort of each delegate, keyed by the skill it runs (references/sessions.md, "Launching").
-# A persona session goes by its skill, the Build lead by fp-orchestrator, a ticket build's stage by its
-# stage key; a skill without a key uses `default`. Models are Nimbalyst ids: claude-code:opus, :sonnet, :haiku are each family's newest.
+# Hours of the watchdog wakeup a Lead schedules after a launch: `lead` while it waits on a Lead or a
+# document session, `stage` while a Ticket Lead waits on a build stage. Overrides merge key by key.
+[workflow.watchdog_hours]
+lead = 4
+stage = 2
+
+# Model and effort of each delegate (references/sessions.md, "Launching"): a Lead by its key, a ticket
+# build's stage by its stage key, any other session by the skill it runs; no key uses `default`.
+# Models are Nimbalyst ids: claude-code:opus, :sonnet, :haiku are each family's newest.
 # Overrides merge key by key.
 [workflow.routes]
 default = { model = "claude-code:opus", effort = "medium" }
-# The Build lead decides blocked gaps and merges each ticket.
-fp-orchestrator = { model = "claude-code:opus", effort = "high" }
-bmad-agent-po = { model = "claude-code:opus", effort = "medium" }
-# The stages of one unattended ticket build (references/ticket.md) go by stage, not by skill:
-# the Ticket lead only launches stages and relays handoffs; the plan stage investigates and plans
-# (bmad-build-auto, halted after planning); the dev stage implements, verifies and reviews
-# (bmad-build-auto from the plan); the E2E stage runs the real app (fp-e2e).
+# The Leads only launch sessions, read handoffs and decide; the Epic Lead also merges each ticket.
+program-lead = { model = "claude-code:opus", effort = "medium" }
+initiative-lead = { model = "claude-code:opus", effort = "medium" }
+epic-lead = { model = "claude-code:opus", effort = "high" }
 ticket-lead = { model = "claude-code:sonnet", effort = "low" }
+bmad-agent-po = { model = "claude-code:opus", effort = "medium" }
+# The stages of one unattended ticket build (fp-ticket-lead) go by stage, not by skill: the plan stage
+# investigates and plans (bmad-build-auto, halted after planning); the dev stage implements, verifies
+# and reviews (bmad-build-auto from the plan); the verification stage checks the ticket's whole
+# `verify` independently, the running app included (fp-verification).
 build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
-build-e2e = { model = "claude-code:sonnet", effort = "medium" }
-# A ticket the user builds with the Build lead's help (interactive, one session).
+build-verification = { model = "claude-code:sonnet", effort = "medium" }
+# A ticket the user builds with the Epic Lead's help (interactive, one session).
 bmad-build = { model = "claude-code:opus", effort = "high" }
 # The independent review of a ticket also triages, fixes and verifies; it runs only when the build
 # recommends it, and medium is enough to check a finished, already reviewed change.

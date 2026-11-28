@@ -1,0 +1,30 @@
+# Independent review
+
+Read by the Ticket Lead after a verification `done`, and by the Epic Lead after a `hitl` build's `done`. `{core}` is the `fp-lead-core` folder, `{skill-root}/../fp-lead-core` from a Lead skill.
+
+## When it runs
+
+The dev stage's own review (step 4 of `bmad-build-auto`, the thorough lenses pinned in `_bmad/custom/bmad-build-auto.toml`) is the review of every ticket. A fresh session reviews the change once more only when the plan sets `followup_review_recommended: true`: the build patched a `high` finding, or two `medium` ones, and the session that wrote the code also triaged them. It runs `bmad-review`, which only reports findings, so the review session triages them, then applies, verifies and commits its fixes itself.
+
+That flag is the only trigger (the user's decision, 2026-11-15): a review asked for on other grounds, such as `risk = high`, the path the change touches, a brief, an entry's `description`, an epic's `Notes` or a retrospective's lesson, does not run, and your handoff says it was skipped and why. Only the dev stage's Finalize sets the flag: no stage brief asks for a review or tells a stage to set it, and a plan whose flag the plan stage already set to `true` with such a reason, with no patched findings behind it under `## Auto Run Result`, counts as `false`. Flag `false`: no review; finish.
+
+## The brief
+
+`{workflow.briefs_folder}/<ref>-review.md`, in this order:
+
+- the activation line "Use the `bmad-review` skill for this task: invoke it before doing anything else, on the diff of branch `<branch>` against `master`, with the plan file `<absolute plan path>` as its `claims`" (a full review: no lenses named);
+- that this is an independent review of a finished build, so it trusts nothing in the plan's own review section, and the risk the plan names under `## Auto Run Result` as its `also_consider`;
+- that after the review it triages each finding as patch, defer or reject (a reason for each reject), applies the patches, runs the ticket's `verify` and every merge check below, commits by path on the branch, writes deferred findings into the initiative's `deferred-work.md` and the triage with the verification evidence under `## Independent review` in the plan;
+- every entry of `{workflow.merge_checks}`, written out, because the review session does not resolve this skill's customization;
+- that its handoff is `done`, or `blocked` on an intent gap or failed verification;
+- the stop rule: "when the skill halts, with any status, end your turn with the handoff: a `blocked` condition is the launching session's to decide or pass to its Lead, so do not investigate or work around it yourself";
+- the other brief items of `{core}/references/sessions.md` ("Launching", step 2: who launched it, tags, the handoff section).
+
+## The launch
+
+The Ticket Lead first takes the start usage snapshot (`--stage review`), as step 2 of "Launching a stage" in `fp-ticket-lead` says; the end snapshot follows the review's handoff. Then the launch, from the ticket's worktree, with no `useWorktree`, as `{core}/references/sessions.md` says: title `Review <ref>: <ticket title>`, `model` and `effortLevel` from the `bmad-review` route in `{workflow.routes}`, `reporting: "final"`, and this prompt:
+
+```text
+/goal bmad-review has reviewed branch <branch> of plan <plan path>, its findings are triaged, the patches verified and committed, and this session's last message is the [handoff] (done or blocked)
+Brief: <review brief path>. Read it fully before anything else.
+```

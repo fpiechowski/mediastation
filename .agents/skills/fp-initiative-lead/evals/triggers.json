@@ -1,0 +1,14 @@
+[
+  {"query": "Use the fp-initiative-lead skill for this task: invoke it before doing anything else, as Initiative Lead of initiative-headless-tests.", "should_trigger": true},
+  {"query": "poprowadź inicjatywę initiative-shell-moonlight-settings od pomysłu do zamknięcia", "should_trigger": true},
+  {"query": "Run the initiative: set it up from my idea, build its epics, and stop for my acceptance.", "should_trigger": true},
+  {"query": "Set up the new initiative from this idea: nightly smoke tests of every streaming adapter.", "should_trigger": true},
+  {"query": "I'm ready for the acceptance of epic-netflix-dpad now, open the session.", "should_trigger": false},
+  {"query": "The retro is done, take the epic on to the acceptance pause and close it after I accept.", "should_trigger": true},
+  {"query": "Create the product brief for the HBO Max initiative.", "should_trigger": false},
+  {"query": "Slice epic-osk into tickets.", "should_trigger": false},
+  {"query": "Prepare the UM760 acceptance plan for epic-netflix-dpad.", "should_trigger": false},
+  {"query": "wznów orkiestrację całego projektu", "should_trigger": false},
+  {"query": "Drive epic-netflix-player as Epic Lead.", "should_trigger": false},
+  {"query": "Close epic-osk, the user said accepted.", "should_trigger": false}
+]

@@ -44,10 +44,10 @@ class PhaseTest(unittest.TestCase):
             self.status["tickets"].append({"epic": slug, "ref": f"{slug}.{n}", "title": f"t{n}", "state": state, "status": state})
         return folder
 
-    def phase(self) -> dict:
+    def phase(self, *extra: str) -> dict:
         status = self.write(self.root / "status.json", json.dumps(self.status))
         result = subprocess.run([sys.executable, str(SCRIPT), "--project-root", str(self.root), "--status-json", str(status),
-                                 "--output-folder", str(self.out)], capture_output=True, text=True, encoding="utf-8", check=False)
+                                 "--output-folder", str(self.out), *extra], capture_output=True, text=True, encoding="utf-8", check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
@@ -110,6 +110,61 @@ class PhaseTest(unittest.TestCase):
         self.assertEqual(self.phase()["phase"], 6)
         self.write(self.out / INIT / f"{INIT}.md", "---\ntype: initiative\nstatus: done\n---\n")
         self.assertEqual(self.phase()["phase"], 0)
+
+    def test_initiative_without_epics_is_not_set_up(self) -> None:
+        self.commit("skeleton")
+        result = self.phase()
+        self.assertEqual((result["phase"], result["evidence"]["reason"]), (0, "initiative not set up"))
+
+    def accepted_retro(self, slug: str) -> None:
+        folder = self.epic(slug, states=("done",))
+        self.write(folder / f"{slug}-retrospective.md", "---\nverdict: accepted\n---\n")
+
+    def test_epic_option_reports_that_epic(self) -> None:
+        self.epic("epic-a", states=("in-progress",))
+        self.accepted_retro("epic-b")
+        self.commit("tree")
+        result = self.phase("--epic", "epic-b")
+        self.assertEqual((result["phase"], result["epic"]), (4, "epic-b"))
+
+    def test_batch_acceptance_walks_past_phase_4(self) -> None:
+        self.accepted_retro("epic-a")
+        self.epic("epic-b")
+        self.commit("tree")
+        self.assertEqual(self.phase()["epic"], "epic-a")
+        result = self.phase("--batch-acceptance")
+        self.assertEqual((result["phase"], result["epic"], result["awaiting_acceptance"]), (1, "epic-b", ["epic-a"]))
+
+    def initiative(self, slug: str, after: str = "[]", status: str = "", epics: bool = False) -> None:
+        self.write(self.out / slug / f"{slug}.md", f"---\ntype: initiative\nparent: none\nafter: {after}\nstatus: {status}\n---\n")
+        if epics:
+            self.write(self.out / slug / "tickets" / "epic-a" / "epic-a.md", "---\ntype: epic\n---\n")
+
+    def program(self) -> dict:
+        result = subprocess.run([sys.executable, str(SCRIPT), "--project-root", str(self.root), "--scope", "program",
+                                 "--output-folder", str(self.out), "--active-initiative", "initiative-b"],
+                                capture_output=True, text=True, encoding="utf-8", check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def test_program_orders_by_after_and_names_the_first_open(self) -> None:
+        self.write(self.out / INIT / f"{INIT}.md", "---\ntype: initiative\nparent: initiative-p\n---\n")
+        self.initiative("initiative-c", after="[initiative-b]")
+        self.initiative("initiative-b", after="[initiative-a]", epics=True)
+        self.initiative("initiative-a", status="done", epics=True)
+        result = self.program()
+        self.assertEqual([r["slug"] for r in result["initiatives"]], ["initiative-a", "initiative-b", "initiative-c"])
+        self.assertEqual((result["initiative"], result["state"], result["active_initiative"]),
+                         ("initiative-b", "in-progress", "initiative-b"))
+
+    def test_program_skeleton_is_setup_and_all_done_is_done(self) -> None:
+        self.write(self.out / INIT / f"{INIT}.md", "---\ntype: initiative\nparent: initiative-p\n---\n")
+        self.initiative("initiative-a", status="done", epics=True)
+        self.initiative("initiative-b", after="[initiative-a]")
+        self.assertEqual(self.program()["state"], "setup")
+        self.initiative("initiative-b", after="[initiative-a]", status="dropped")
+        result = self.program()
+        self.assertEqual((result["initiative"], result["state"]), (None, "done"))
 
 
 if __name__ == "__main__":
