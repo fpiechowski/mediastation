@@ -95,15 +95,19 @@ public class OrchestratorStartupTests
             command => Assert.Equal(new ProbeExisting(6, "plex"), command));
     }
 
+    /// <summary>
+    /// Wybudzenie bez żadnej żywej aplikacji pokazuje shell (AD-10): jedyna komenda to <see cref="ShowShell"/>,
+    /// bez routingu, bo tryb jest już <c>shell</c>; snapshot ma nowy <c>rev</c> i <c>seq</c>.
+    /// </summary>
     [Fact]
-    public void System_resumed_with_nothing_running_yields_default_focus_with_new_rev_and_seq()
+    public void System_resumed_with_nothing_running_shows_shell_with_new_rev_and_seq()
     {
         var orchestrator = Create();
         var started = Assert.IsType<ShellSnapshot>(orchestrator.Handle(new OrchestratorStarted()).Snapshot);
 
         var result = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
 
-        Assert.Empty(result.Commands);
+        Assert.Equal(new ShowShell(4), Assert.Single(result.Commands));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(2, snapshot.Rev);
         Assert.Equal(ShellScreen.Placeholder, snapshot.Screen);
@@ -143,11 +147,11 @@ public class OrchestratorStartupTests
     }
 
     /// <summary>
-    /// Wybudzenie z Home nie ma czego chować ani przestawiać: jedyną komendą jest odświeżenie sesji
-    /// webowej aplikacji z <c>Background</c>.
+    /// Wybudzenie z Home nie ma czego chować ani przestawiać: komendy to <see cref="ShowShell"/>, bo obce okno mogło
+    /// zakryć shell, i odświeżenie sesji webowej aplikacji z <c>Background</c>, bez minimalizacji i routingu.
     /// </summary>
     [Fact]
-    public void System_resumed_from_home_renews_only_the_web_app()
+    public void System_resumed_from_home_shows_shell_and_renews_only_the_web_app()
     {
         var (orchestrator, _) = Started();
         Background(orchestrator, "netflix");
@@ -155,7 +159,10 @@ public class OrchestratorStartupTests
 
         var result = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
 
-        Assert.Equal(new RenewSession(29, "netflix"), Assert.Single(result.Commands));
+        Assert.Collection(
+            result.Commands,
+            command => Assert.Equal(new ShowShell(29), command),
+            command => Assert.Equal(new RenewSession(30, "netflix"), command));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(new FocusRequest(FocusRequest.DefaultTarget, 2), snapshot.FocusRequest);
         Assert.Equal(AppLifecycleState.Background, StateOf(snapshot, "netflix"));
@@ -163,12 +170,12 @@ public class OrchestratorStartupTests
     }
 
     /// <summary>
-    /// Kolejność <see cref="RenewSession"/> idzie za <c>apps.json</c>, a nie za kolejnością zmian stanu:
+    /// Po <see cref="ShowShell"/> kolejność <see cref="RenewSession"/> idzie za <c>apps.json</c>, a nie za kolejnością zmian stanu:
     /// <c>plex-web</c> schodzi do <c>Background</c> pierwsze, ale odświeżenie dostaje po <c>netflix</c>.
-    /// Moonlight nie ma sesji CDP, więc nie dostaje komendy.
+    /// Moonlight nie ma sesji CDP, więc nie dostaje komendy odświeżenia.
     /// </summary>
     [Fact]
-    public void System_resumed_renews_web_apps_in_apps_json_order_and_skips_moonlight()
+    public void System_resumed_shows_shell_then_renews_web_apps_in_apps_json_order_and_skips_moonlight()
     {
         var (orchestrator, _) = StartedWith(TwoWebAndMoonlight());
         Background(orchestrator, "plex-web", 0x2B3C);
@@ -178,23 +185,24 @@ public class OrchestratorStartupTests
 
         Assert.Collection(
             result.Commands,
-            command => Assert.Equal(new RenewSession(33, "netflix"), command),
-            command => Assert.Equal(new RenewSession(34, "plex-web"), command));
+            command => Assert.Equal(new ShowShell(33), command),
+            command => Assert.Equal(new RenewSession(34, "netflix"), command),
+            command => Assert.Equal(new RenewSession(35, "plex-web"), command));
     }
 
     /// <summary>
-    /// Wybudzenie w trakcie <c>Starting</c> nie odświeża sesji, bo aplikacja nie ma jej jeszcze czym odświeżyć;
+    /// Wybudzenie w trakcie <c>Starting</c> pokazuje shell, ale nie odświeża sesji, bo aplikacja nie ma jej jeszcze czym odświeżyć;
     /// spóźnione okno przegrywa z nowszą decyzją i dostaje kompensację bez aktywacji.
     /// </summary>
     [Fact]
-    public void System_resumed_while_app_is_starting_skips_renew_and_late_window_is_compensated()
+    public void System_resumed_while_app_is_starting_shows_shell_skips_renew_and_late_window_is_compensated()
     {
         var (orchestrator, _) = Started();
         orchestrator.Handle(new LaunchApp("netflix"));
 
         var resumed = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
 
-        Assert.Empty(resumed.Commands);
+        Assert.Equal(new ShowShell(6), Assert.Single(resumed.Commands));
         Assert.Equal(
             new FocusRequest(FocusRequest.DefaultTarget, 2),
             Assert.IsType<ShellSnapshot>(resumed.Snapshot).FocusRequest);
@@ -203,10 +211,10 @@ public class OrchestratorStartupTests
 
         Assert.Collection(
             attached.Commands,
-            command => Assert.Equal(new MuteProcessTree(6, 4321), command),
-            command => Assert.Equal(new MinimizeWindow(7, 0x1A2B), command),
-            command => Assert.Equal(new CancelTimer(8, 1), command),
-            command => AssertManaged(command, 9, 1, (0x1A2B, 4321)));
+            command => Assert.Equal(new MuteProcessTree(7, 4321), command),
+            command => Assert.Equal(new MinimizeWindow(8, 0x1A2B), command),
+            command => Assert.Equal(new CancelTimer(9, 1), command),
+            command => AssertManaged(command, 10, 1, (0x1A2B, 4321)));
         Assert.DoesNotContain(attached.Commands, command => command is ActivateWindow or RenewSession);
         Assert.Equal(
             AppLifecycleState.Background,
@@ -238,12 +246,12 @@ public class OrchestratorStartupTests
 
     /// <summary>
     /// Wybudzenie nie odświeża sesji aplikacji w <c>Failed</c> ani w <c>Stopping</c>: pierwsza nie ma żywego CDP,
-    /// a druga należy do korelacji stopu i nie dostaje żadnych komend.
+    /// a druga należy do korelacji stopu; shell wraca na wierzch, a stan aplikacji się nie zmienia.
     /// </summary>
     [Theory]
     [InlineData("failed")]
     [InlineData("stopping")]
-    public void System_resumed_does_not_renew_web_app_that_is_failed_or_stopping(string state)
+    public void System_resumed_shows_shell_but_does_not_renew_web_app_that_is_failed_or_stopping(string state)
     {
         var (orchestrator, _) = Started();
         ShellSnapshot before;
@@ -260,11 +268,49 @@ public class OrchestratorStartupTests
 
         var result = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
 
-        Assert.Empty(result.Commands);
+        Assert.IsType<ShowShell>(Assert.Single(result.Commands));
         var snapshot = Assert.IsType<ShellSnapshot>(result.Snapshot);
         Assert.Equal(before.Rev + 1, snapshot.Rev);
         Assert.Equal(
             state == "failed" ? AppLifecycleState.Failed : AppLifecycleState.Stopping,
             StateOf(snapshot, "netflix"));
+    }
+
+    /// <summary>
+    /// Ticket 14.13 (AD-10): every wake with no app in <c>Foreground</c> sends exactly one <see cref="ShowShell"/>,
+    /// whatever the state of the web app, and no routing and no <see cref="MinimizeWindow"/>: the mode is already <c>shell</c>.
+    /// </summary>
+    [Theory]
+    [InlineData("notRunning")]
+    [InlineData("background")]
+    [InlineData("starting")]
+    [InlineData("stopping")]
+    [InlineData("failed")]
+    public void System_resumed_without_a_foreground_app_sends_one_show_shell_and_no_routing_or_minimize(string state)
+    {
+        var (orchestrator, _) = Started();
+        switch (state)
+        {
+            case "background":
+                Background(orchestrator, "netflix");
+                break;
+            case "starting":
+                orchestrator.Handle(new LaunchApp("netflix"));
+                break;
+            case "stopping":
+                Background(orchestrator, "netflix");
+                orchestrator.Handle(new CloseApp("netflix"));
+                break;
+            case "failed":
+                Foreground(orchestrator, "netflix");
+                orchestrator.Handle(new CdpLost("netflix"));
+                break;
+        }
+
+        var result = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
+
+        Assert.Single(result.Commands, command => command is ShowShell);
+        Assert.IsType<ShowShell>(result.Commands[0]);
+        Assert.DoesNotContain(result.Commands, command => command is SetInputRouting or MinimizeWindow or MuteProcessTree);
     }
 }
