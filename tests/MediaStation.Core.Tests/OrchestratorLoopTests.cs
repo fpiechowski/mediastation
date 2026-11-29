@@ -746,6 +746,70 @@ public class OrchestratorLoopTests
         Assert.Equal("netflix", failed.Data["appId"]);
     }
 
+    /// <summary>
+    /// Ticket 14.13: after a wake in <c>shell</c> mode a foreign window can cover the shell. The wake sends one <see cref="ShowShell"/>;
+    /// the foreign window that appears later changes no state and gets no <c>foregroundSwitch</c>; Home from the remote
+    /// sends <see cref="ShowShell"/> again, and the log shows the shell on top again. The whole sequence in one loop.
+    /// </summary>
+    [Fact]
+    public void Wake_in_shell_mode_shows_the_shell_and_home_over_a_foreign_window_shows_it_again()
+    {
+        var log = new RecordingLog();
+        var dispatched = new ConcurrentQueue<Command>();
+        var routing = new InputRoutingState();
+        var published = new ConcurrentQueue<ShellSnapshot>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0), new FixedForegroundLookup(shell: 0x500)),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    dispatched.Enqueue(command);
+                }
+            },
+            published.Enqueue,
+            _ => { },
+            log);
+        loop.Start();
+        WaitFor(() => dispatched.OfType<ProbeExisting>().Count() == 2);
+        var routingBeforeWake = dispatched.OfType<SetInputRouting>().Count();
+
+        // No app runs: the wake sends exactly one ShowShell, with no routing and no window command for an app.
+        loop.Post(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
+        WaitFor(() => dispatched.OfType<ShowShell>().Any());
+        var wakeShow = dispatched.OfType<ShowShell>().Single();
+        loop.Post(new CommandCompleted(wakeShow.CmdId));
+
+        // A foreign window (Edge "New tab") comes on top: the owner is foreign and no switch is decided.
+        loop.Post(new ForegroundChanged(0x900, 15620));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "foregroundChanged" && Equals(entry.Data!["owner"], "foreign")));
+        WaitFor(() => dispatched.OfType<ScheduleTimer>().Any(timer => timer.Owner == "foreground"));
+        loop.Post(new TimerElapsed(dispatched.OfType<ScheduleTimer>().Single(timer => timer.Owner == "foreground").TimerId));
+
+        // The queue is FIFO: a handled marker means that everything posted before it was handled.
+        loop.Post(new CdpLost("nieznana"));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "cdpLostHandled"));
+        Assert.DoesNotContain(log.Entries, entry => entry.Msg == "foregroundSwitch");
+
+        // Home from the remote: the action is logged and the shell comes on top again.
+        var sink = new OrchestratorActionSink(log, loop.Post, routing);
+        sink.Deliver(new Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
+        WaitFor(() => dispatched.OfType<ShowShell>().Count() == 2);
+        var homeShow = dispatched.OfType<ShowShell>().Last();
+        Assert.NotEqual(wakeShow.CmdId, homeShow.CmdId);
+        loop.Post(new CommandCompleted(homeShow.CmdId));
+        loop.Post(new ForegroundChanged(0x500, 10));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "foregroundChanged" && Equals(entry.Data!["owner"], "shell")));
+
+        var action = Assert.Single(log.Entries, entry => entry.Msg == "action");
+        Assert.Equal(ActionKind.Home, action.Data!["kind"]);
+        Assert.Equal(routingBeforeWake, dispatched.OfType<SetInputRouting>().Count());
+        Assert.All(published.Last().Apps, app => Assert.Equal(AppLifecycleState.NotRunning, app.State));
+        Assert.DoesNotContain(dispatched, command => command is MinimizeWindow or ActivateWindow or RenewSession);
+        Assert.DoesNotContain(log.Entries, entry => entry.Msg == "foregroundSwitch");
+        Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);
+    }
+
     /// <summary>Wpis <c>pauseResolved</c> poprzedza wykonanie reszty tego kroku, a jego poziom mówi, czy strona zawiodła (AD-14).</summary>
     [Theory]
     [InlineData("paused", "Info", null)]

@@ -276,6 +276,21 @@ public class OrchestratorLeaveTests
         AssertResolved(late, pause.CmdId, PauseOutcome.StaleAnswer);
     }
 
+    /// <summary>Ticket 14.13: a wake over a waiting leave ends the leave first, then shows the shell once and renews the session.</summary>
+    [Fact]
+    public void Wake_over_a_waiting_leave_ends_it_then_shows_the_shell_once_and_renews()
+    {
+        var (orchestrator, home) = LeftNetflix();
+
+        var decided = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
+
+        Assert.Equal(DeadlineOf(home).TimerId, Assert.IsType<CancelTimer>(decided.Commands[0]).TimerId);
+        Assert.Single(decided.Commands.OfType<ShowShell>());
+        Assert.IsType<ShowShell>(decided.Commands[^2]);
+        Assert.IsType<RenewSession>(decided.Commands[^1]);
+        Assert.DoesNotContain(decided.Commands, command => command is SetInputRouting);
+    }
+
     [Fact]
     public void Return_of_the_same_app_ends_with_the_window_on_top_and_sound()
     {
@@ -392,7 +407,10 @@ public class OrchestratorLeaveTests
         Background(orchestrator, "netflix");
 
         var wake = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
-        Assert.IsType<RenewSession>(Assert.Single(wake.Commands));
+        Assert.Collection(
+            wake.Commands,
+            command => Assert.IsType<ShowShell>(command),
+            command => Assert.IsType<RenewSession>(command));
 
         var ready = orchestrator.Handle(new PageSessionReady("netflix"));
         var pause = Assert.IsType<SendPagePause>(Assert.Single(ready.Commands));

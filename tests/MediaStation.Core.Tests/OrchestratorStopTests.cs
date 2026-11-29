@@ -168,7 +168,7 @@ public class OrchestratorStopTests
     public void Restart_decided_before_home_or_wake_in_stopping_loses_its_window(string newer)
     {
         var (orchestrator, _) = Started();
-        var shift = newer == "home" ? 1 : 0;
+        const int shift = 1; // Home and the wake each send one ShowShell, so the later numbers move by one in both cases.
         Background(orchestrator, "netflix");
         var restart = orchestrator.Handle(new RestartApp("netflix"));
 
@@ -181,7 +181,7 @@ public class OrchestratorStopTests
         else
         {
             var resumed = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
-            Assert.Empty(resumed.Commands);
+            Assert.IsType<ShowShell>(Assert.Single(resumed.Commands));
             Assert.Equal(
                 new FocusRequest(FocusRequest.DefaultTarget, 2),
                 Assert.IsType<ShellSnapshot>(resumed.Snapshot).FocusRequest);
