@@ -188,6 +188,7 @@ public partial class SupervisorRunTests
         Assert.Equal("1.2.4", done.Data["toVersion"]);
         Assert.Equal(777, done.Data["supervisorPid"]);
         Assert.Equal("1.2.3", done.Data["rollbackTo"]);
+        Assert.Equal(true, done.Data["breakaway"]);
         Assert.Equal(@"C:\install\1.2.4\MediaStation.exe", log.Entries.Single(entry => entry.Msg == "superviseTaskRepointed").Data!["exe"]);
     }
 
@@ -449,17 +450,40 @@ public partial class SupervisorRunTests
     {
         private int _timersCreated;
         private int _readinessTimersCreated;
+        private int _pollTimersCreated;
+        private int _pollsAdvanced;
 
         /// <summary>The backoff waits; the limit of readiness of a probation child is counted apart, so the settle of a backoff does not mistake it for one.</summary>
         public int TimersCreated => Volatile.Read(ref _timersCreated);
 
         public int ReadinessTimersCreated => Volatile.Read(ref _readinessTimersCreated);
 
+        /// <summary>The steps of the observation of a new supervisor (ticket 14.2); counted apart, so the settle of a backoff does not mistake them for one.</summary>
+        public int PollTimersCreated => Volatile.Read(ref _pollTimersCreated);
+
+        /// <summary>
+        /// Moves the clock by one step of the observation, <paramref name="steps"/> times; each step waits until the observation has made the timer that the step fires,
+        /// so the clock never runs ahead of the code under test.
+        /// </summary>
+        public async Task AdvancePollsAsync(int steps)
+        {
+            for (var step = 0; step < steps; step++)
+            {
+                await WaitUntil(() => PollTimersCreated > _pollsAdvanced);
+                _pollsAdvanced++;
+                Advance(SupervisorRun.HandoffObservationPoll);
+            }
+        }
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             if (dueTime == RollbackPolicy.ReadinessTimeout)
             {
                 Interlocked.Increment(ref _readinessTimersCreated);
+            }
+            else if (dueTime == SupervisorRun.HandoffObservationPoll)
+            {
+                Interlocked.Increment(ref _pollTimersCreated);
             }
             else
             {
@@ -705,6 +729,23 @@ public partial class SupervisorRunTests
 
         public Exception? StartError { get; init; }
 
+        /// <summary>The new supervisor has exited with this code when it is started (it never had an event).</summary>
+        public int? ExitedAtStart { get; init; }
+
+        /// <summary>The job refuses the breakaway: the new supervisor starts plainly and says so.</summary>
+        public bool BreakawayRefused { get; init; }
+
+        public Exception? KillError { get; init; }
+
+        public Exception? WaitError { get; init; }
+
+        /// <summary>Whether the readiness event of the new supervisor exists at the n-th look (1 is the first). By default it exists at once.</summary>
+        public Func<int, bool> ReadyWhen { get; set; } = _ => true;
+
+        public int ReadyChecks { get; private set; }
+
+        public List<FakeNewSupervisor> Supervisors { get; } = [];
+
         public List<string> Calls { get; } = [];
 
         public string? ReadRequest(int supervisorPid)
@@ -726,7 +767,7 @@ public partial class SupervisorRunTests
             }
         }
 
-        public int StartSupervisor(string exePath, string workingDirectory, IReadOnlyList<string> arguments)
+        public INewSupervisor StartSupervisor(string exePath, string workingDirectory, IReadOnlyList<string> arguments)
         {
             Calls.Add($"start {exePath}|{workingDirectory}|{string.Join(' ', arguments)}");
             if (StartError is { } error)
@@ -734,7 +775,60 @@ public partial class SupervisorRunTests
                 throw error;
             }
 
-            return 777;
+            var next = new FakeNewSupervisor(777, breakawayRefused: BreakawayRefused) { KillError = KillError, WaitError = WaitError };
+            if (ExitedAtStart is { } code)
+            {
+                next.ExitWith(code);
+            }
+
+            Supervisors.Add(next);
+            return next;
         }
+
+        public bool ReadyEventExists(int supervisorPid)
+        {
+            Assert.Equal(777, supervisorPid);
+            ReadyChecks++;
+            return ReadyWhen(ReadyChecks);
+        }
+    }
+
+    private sealed class FakeNewSupervisor(int id, bool breakawayRefused) : INewSupervisor
+    {
+        private readonly TaskCompletionSource<int> _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int Id => id;
+
+        public bool Breakaway => !breakawayRefused;
+
+        public int? BreakawayRefusedError => breakawayRefused ? 5 : null;
+
+        public bool HasExited => _exit.Task.IsCompleted;
+
+        public int ExitCode => _exit.Task.Result;
+
+        public int Kills { get; private set; }
+
+        public bool Disposed { get; private set; }
+
+        public Exception? KillError { get; init; }
+
+        public Exception? WaitError { get; init; }
+
+        public void ExitWith(int code) => _exit.TrySetResult(code);
+
+        public Task<int> WaitForExitAsync(CancellationToken cancellationToken) =>
+            WaitError is { } error ? Task.FromException<int>(error) : _exit.Task.WaitAsync(cancellationToken);
+
+        public void Kill()
+        {
+            Kills++;
+            if (KillError is { } error)
+            {
+                throw error;
+            }
+        }
+
+        public void Dispose() => Disposed = true;
     }
 }

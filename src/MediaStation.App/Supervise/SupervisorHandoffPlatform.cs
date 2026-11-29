@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Globalization;
+using System.ComponentModel;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -50,11 +49,13 @@ public sealed class NamedReadinessEvent : IReadinessEvent, IDisposable
 
 /// <summary>
 /// The platform side of the handoff (AD-17, ticket 11.11): the request file of the child, the scheduled task through
-/// <see cref="ScheduledTaskAction"/> and the start of the new supervisor. The pure parts (the command and the arguments) are
-/// <see cref="SupervisorHandoff"/>; <see cref="CreateSupervisorStartInfo"/> is the one pure function here.
+/// <see cref="ScheduledTaskAction"/> and the start of the new supervisor. The pure parts are <see cref="SupervisorHandoff"/> (the command and the arguments)
+/// and <see cref="SupervisorStart"/> (the data of the start, ticket 14.2). <paramref name="starter"/> is the call of <c>CreateProcess</c>; a test gives its own.
 /// </summary>
-public sealed class SupervisorHandoffPlatform(string stagingDir) : IHandoffPort
+public sealed class SupervisorHandoffPlatform(string stagingDir, Func<SupervisorStartSpec, INewSupervisor>? starter = null) : IHandoffPort
 {
+    private readonly Func<SupervisorStartSpec, INewSupervisor> _starter = starter ?? SupervisorStart.Start;
+
     public string? ReadRequest(int supervisorPid)
     {
         var file = Path.Combine(stagingDir, HandoffRequest.FileName(supervisorPid));
@@ -73,30 +74,60 @@ public sealed class SupervisorHandoffPlatform(string stagingDir) : IHandoffPort
     public void RepointTask(string taskName, string exePath, string arguments, string workingDirectory) =>
         ScheduledTaskAction.Repoint(taskName, exePath, arguments, workingDirectory);
 
-    public int StartSupervisor(string exePath, string workingDirectory, IReadOnlyList<string> arguments)
+    /// <summary>
+    /// Starts the new supervisor outside the job of the task instance (<c>CREATE_BREAKAWAY_FROM_JOB</c>, AD-17, DW-356). When the job refuses (<c>ERROR_ACCESS_DENIED</c>) it starts it
+    /// once more without the flag, and the result says so; any other failure goes on as the exception.
+    /// </summary>
+    public INewSupervisor StartSupervisor(string exePath, string workingDirectory, IReadOnlyList<string> arguments)
     {
-        using var process = Process.Start(CreateSupervisorStartInfo(exePath, workingDirectory, arguments))
-            ?? throw new InvalidOperationException("The system did not start the new supervisor.");
-        return process.Id;
+        var environment = SupervisorStart.CurrentEnvironment();
+        try
+        {
+            return _starter(SupervisorStart.CreateSpec(exePath, workingDirectory, arguments, environment, breakaway: true));
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == SupervisorStart.ErrorAccessDenied)
+        {
+            var plain = _starter(SupervisorStart.CreateSpec(exePath, workingDirectory, arguments, environment, breakaway: false));
+            return new BreakawayRefusedSupervisor(plain, ex.NativeErrorCode);
+        }
     }
 
-    /// <summary>
-    /// How the new supervisor starts: the exe of the new version, in its folder, with the arguments as a list (no shell, so nothing is quoted by hand)
-    /// and without the supervisor variable (a supervisor is nobody's child).
-    /// </summary>
-    public static ProcessStartInfo CreateSupervisorStartInfo(string exePath, string workingDirectory, IReadOnlyList<string> arguments)
+    /// <summary>The named readiness event of the supervisor: it is only opened and closed again, so it never keeps the event alive. A failure is "not there".</summary>
+    public bool ReadyEventExists(int supervisorPid)
     {
-        var info = new ProcessStartInfo(exePath)
+        try
         {
-            UseShellExecute = false,
-            WorkingDirectory = workingDirectory,
-        };
-        foreach (var argument in arguments)
-        {
-            info.ArgumentList.Add(argument);
-        }
+            if (!EventWaitHandle.TryOpenExisting(SupervisedChild.ReadyEventName(supervisorPid), out var handle))
+            {
+                return false;
+            }
 
-        info.Environment.Remove(SupervisedChild.EnvironmentVariable);
-        return info;
+            handle.Dispose();
+            return true;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The new supervisor that was started plainly after the job refused the breakaway: the same process, with the refusal on it.</summary>
+    private sealed class BreakawayRefusedSupervisor(INewSupervisor inner, int win32Error) : INewSupervisor
+    {
+        public int Id => inner.Id;
+
+        public bool Breakaway => false;
+
+        public int? BreakawayRefusedError => win32Error;
+
+        public bool HasExited => inner.HasExited;
+
+        public int ExitCode => inner.ExitCode;
+
+        public Task<int> WaitForExitAsync(CancellationToken cancellationToken) => inner.WaitForExitAsync(cancellationToken);
+
+        public void Kill() => inner.Kill();
+
+        public void Dispose() => inner.Dispose();
     }
 }

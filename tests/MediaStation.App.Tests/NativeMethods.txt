@@ -143,3 +143,10 @@ PROCESS_NAME_FORMAT
 MonitorFromWindow
 GetMonitorInfo
 GetDpiForWindow
+CreateProcess
+PROCESS_CREATION_FLAGS
+STARTUPINFOW
+PROCESS_INFORMATION
+GetExitCodeProcess
+TerminateProcess
+CloseHandle

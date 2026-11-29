@@ -82,18 +82,48 @@ public class RollbackPolicyTests
         Assert.Null(policy.ReadinessDeadline());
     }
 
-    [Fact]
-    public void A_failed_rollback_ends_the_probation_and_the_next_failure_only_restarts()
+    [Theory]
+    [InlineData("noExe")]
+    [InlineData("sameVersion")]
+    [InlineData("noTaskName")]
+    public void A_rollback_that_the_plan_refuses_ends_the_probation_and_the_next_failure_only_restarts(string reason)
     {
         var policy = Policy();
         policy.OnFailedStart();
         policy.OnFailedStart();
         Assert.IsType<RollbackDecision.RollBack>(policy.OnFailedStart());
 
-        policy.OnRollbackFailed();
+        policy.OnRollbackFailed(reason);
 
         Assert.False(policy.IsActive);
         Assert.IsType<RollbackDecision.Restart>(policy.OnFailedStart());
         Assert.Null(policy.ReadinessDeadline());
+    }
+
+    [Theory]
+    [InlineData("taskRepointFailed")]
+    [InlineData("startFailed")]
+    [InlineData("newSupervisorExited")]
+    [InlineData("newSupervisorTimeout")]
+    public void A_transient_failure_of_the_rollback_keeps_the_probation_and_the_next_failed_start_rolls_back_again_with_the_count_at_the_limit(string reason)
+    {
+        var policy = Policy();
+        policy.OnFailedStart();
+        policy.OnFailedStart();
+        Assert.IsType<RollbackDecision.RollBack>(policy.OnFailedStart());
+
+        policy.OnRollbackFailed(reason);
+
+        Assert.True(policy.IsActive);
+        Assert.Equal(RollbackPolicy.FailedStartsLimit, policy.FailedStarts);
+        Assert.NotNull(policy.ReadinessDeadline());
+        for (var again = 0; again < 3; again++)
+        {
+            var decision = Assert.IsType<RollbackDecision.RollBack>(policy.OnFailedStart());
+            Assert.Equal(RollbackPolicy.FailedStartsLimit, decision.FailedStarts);
+            policy.OnRollbackFailed(reason);
+        }
+
+        Assert.Equal(RollbackPolicy.FailedStartsLimit, policy.FailedStarts);
     }
 }

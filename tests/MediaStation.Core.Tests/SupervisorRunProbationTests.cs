@@ -75,6 +75,7 @@ public partial class SupervisorRunTests
         Assert.Equal("1.2.3", done.Data!["fromVersion"]);
         Assert.Equal(Previous, done.Data["toVersion"]);
         Assert.Equal(777, done.Data["supervisorPid"]);
+        Assert.Equal(true, done.Data["breakaway"]);
         Assert.Equal(3, launcher.Starts.Count);
     }
 
@@ -299,9 +300,7 @@ public partial class SupervisorRunTests
     [InlineData("noExe")]
     [InlineData("sameVersion")]
     [InlineData("noTaskName")]
-    [InlineData("taskRepointFailed")]
-    [InlineData("startFailed")]
-    public async Task A_rollback_that_fails_ends_the_probation_and_restarts_the_same_version_with_the_next_backoff(string reason)
+    public async Task A_rollback_that_the_plan_refuses_ends_the_probation_and_restarts_the_same_version_with_the_next_backoff(string reason)
     {
         var handoff = new FakeHandoff();
         InstallContext? install = null;
@@ -316,12 +315,6 @@ public partial class SupervisorRunTests
                 break;
             case "noTaskName":
                 install = DefaultInstall with { TaskName = null };
-                break;
-            case "taskRepointFailed":
-                handoff.RepointErrors.Enqueue(new InvalidOperationException("task is gone"));
-                break;
-            case "startFailed":
-                handoff = new FakeHandoff { StartError = new Win32Exception("no exe") };
                 break;
         }
 
@@ -346,10 +339,6 @@ public partial class SupervisorRunTests
         Assert.Equal([1, 2, 3, 4, 5], log.Entries.Where(entry => entry.Msg == "supervisorChildExited").Select(entry => entry.Data!["attempt"]));
         Assert.Equal(4000, log.Entries.Where(entry => entry.Msg == "supervisorChildExited").ElementAt(2).Data!["restartInMs"]);
         Assert.Equal(1, log.Messages().Count(msg => msg == "superviseRollback"));
-        if (reason == "startFailed")
-        {
-            Assert.Equal(@"repoint MediaStation-Test|C:\install\1.2.3\MediaStation.exe|--supervise|C:\install\1.2.3", handoff.Calls[^1]);
-        }
     }
 
     [Fact]
