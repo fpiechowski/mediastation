@@ -29,6 +29,9 @@ public class WindowCommandExecutorTests
 
         public List<WindowShow> Shows { get; } = [];
 
+        /// <summary>Every show command with the window it went to.</summary>
+        public List<(long Hwnd, WindowShow Show)> ShowsByWindow { get; } = [];
+
         public bool IsWindow(long hwnd) => Alive.Contains(hwnd);
 
         /// <summary>Po Restore okno przestaje być iconic dopiero po tylu odczytach <see cref="IsIconic"/>; <c>null</c> = od razu.</summary>
@@ -103,12 +106,13 @@ public class WindowCommandExecutorTests
         {
             Calls.Add($"show:{show}");
             Shows.Add(show);
+            ShowsByWindow.Add((hwnd, show));
             if ((show == WindowShow.Minimize || show == WindowShow.MinimizeNoActivate) && PollsUntilMinimized is not null)
             {
                 _minimizing = true;
             }
 
-            if (show == WindowShow.Restore)
+            if (show is WindowShow.Restore or WindowShow.RestoreNoActivate)
             {
                 if (PollsUntilRestored is null)
                 {
@@ -369,7 +373,7 @@ public class WindowCommandExecutorTests
         rig.Executor.Execute(new MinimizeWindow(1, 100));
         rig.Executor.Execute(new ActivateWindow(2, 100));
 
-        Assert.Equal(["show:Minimize", "handoff", "show:Restore", "foreground", "isChromium", "raise"], rig.Api.Calls);
+        Assert.Equal(["show:Minimize", "handoff", "isChromium", "show:RestoreNoActivate", "foreground", "raise"], rig.Api.Calls);
         Assert.DoesNotContain(100L, rig.Api.Iconic);
         Assert.Equal<IOrchestratorMessage[]>([new CommandCompleted(1), new CommandCompleted(2)], rig.Posted.ToArray());
     }
@@ -399,7 +403,7 @@ public class WindowCommandExecutorTests
 
         rig.Executor.Execute(new ActivateWindow(3, 100));
 
-        Assert.Equal(["show:Restore", "foreground", "isChromium", "raise"], rig.Api.Calls);
+        Assert.Equal(["isChromium", "show:RestoreNoActivate", "foreground", "raise"], rig.Api.Calls);
         Assert.Equal(new CommandCompleted(3), Assert.Single(rig.Posted));
     }
 
@@ -412,7 +416,7 @@ public class WindowCommandExecutorTests
         rig.Executor.Execute(new MinimizeWindow(1, 100));
         rig.Executor.Execute(new ActivateWindow(2, 100));
 
-        Assert.Equal(["show:Minimize", "show:Restore", "foreground", "isChromium", "raise"], rig.Api.Calls);
+        Assert.Equal(["show:Minimize", "isChromium", "show:RestoreNoActivate", "foreground", "raise"], rig.Api.Calls);
         Assert.DoesNotContain(100L, rig.Api.Iconic);
         Assert.Equal<IOrchestratorMessage[]>([new CommandCompleted(1), new CommandCompleted(2)], rig.Posted.ToArray());
     }
@@ -693,6 +697,53 @@ public class WindowCommandExecutorTests
 
         Assert.Equal(["foreground", "isChromium"], rig.Api.Calls);
         Assert.Equal(new CommandCompleted(15), Assert.Single(rig.Posted));
+    }
+
+    [Fact]
+    public void Activate_iconic_non_chromium_window_restores_with_activation_and_does_not_raise()
+    {
+        var rig = new Rig();
+        rig.Api.ChromiumKiosk = false;
+        rig.Api.Iconic.Add(100);
+
+        rig.Executor.Execute(new ActivateWindow(20, 100));
+
+        Assert.Equal(["isChromium", "show:Restore", "foreground"], rig.Api.Calls);
+        Assert.Equal(new CommandCompleted(20), Assert.Single(rig.Posted));
+    }
+
+    [Fact]
+    public void Kiosk_re_entry_after_home_sends_the_same_commands_as_the_first_entry_and_no_activating_show()
+    {
+        var rig = new Rig();
+        rig.Api.PollsUntilMinimized = 1;
+
+        // First entry: the window is not minimized, so no show command comes before the foreground.
+        rig.Executor.Execute(new ActivateWindow(1, 100));
+        var firstEntry = rig.Api.Calls.ToArray();
+        rig.Api.Calls.Clear();
+
+        // Home: the shell takes the foreground, then the kiosk window is minimized without activation.
+        rig.Executor.Execute(new ShowShell(2));
+        rig.Api.Foreground = new(200, 4242);
+        rig.Executor.Execute(new MinimizeWindow(3, 100));
+        Assert.Equal([(100L, WindowShow.MinimizeNoActivate)], rig.Api.ShowsByWindow.Where(s => s.Hwnd == 100));
+        rig.Api.Calls.Clear();
+        rig.Api.ShowsByWindow.Clear();
+
+        // Re-entry into the same window.
+        rig.Executor.Execute(new ActivateWindow(4, 100));
+
+        Assert.Equal(["foreground", "isChromium", "raise"], firstEntry);
+        Assert.Equal(["isChromium", "show:RestoreNoActivate", "foreground", "raise"], rig.Api.Calls);
+        Assert.Equal([(100L, WindowShow.RestoreNoActivate)], rig.Api.ShowsByWindow);
+        Assert.DoesNotContain(100L, rig.Api.Iconic);
+        // After the restore step the commands are the ones of the first entry, without the class reads.
+        var afterRestore = rig.Api.Calls.SkipWhile(c => c != "show:RestoreNoActivate").Skip(1);
+        Assert.Equal(firstEntry.Where(c => c != "isChromium"), afterRestore);
+        Assert.Equal<IOrchestratorMessage[]>(
+            [new CommandCompleted(1), new CommandCompleted(2), new CommandCompleted(3), new CommandCompleted(4)],
+            rig.Posted.ToArray());
     }
 
     [Fact]

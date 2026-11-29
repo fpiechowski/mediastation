@@ -600,4 +600,14 @@ public partial class OskWindowSourceTests
 
         Assert.Contains("WindowShow.HideOsk => SHOW_WINDOW_CMD.SW_HIDE", api, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void The_win32_adapter_restores_the_kiosk_window_without_activation_and_other_windows_with_it()
+    {
+        var api = File.ReadAllText(AppFile("Platform", "Window", "Win32WindowApi.cs"));
+
+        // 14.11: SW_RESTORE activates from the Edge thread and uncovers the taskbar; the mapping must not drift back to it.
+        Assert.Contains("WindowShow.RestoreNoActivate => SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE,", api, StringComparison.Ordinal);
+        Assert.Contains("WindowShow.Restore => SHOW_WINDOW_CMD.SW_RESTORE,", api, StringComparison.Ordinal);
+    }
 }

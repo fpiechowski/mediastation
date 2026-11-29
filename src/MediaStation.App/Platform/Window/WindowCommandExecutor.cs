@@ -12,6 +12,8 @@ namespace MediaStation.App.Platform.Window;
 /// <see cref="CommandFailed"/> and leaves a <c>windowCommand {type, cmdId, hwnd, result}</c> entry, with <c>unlock</c>
 /// (<c>handoff</c>, <c>direct</c>, <c>attach</c>, <c>alt</c>) once the foreground was taken and <c>show</c>
 /// (<c>minimize</c>, <c>minimizeNoActivate</c>) for a <see cref="MinimizeWindow"/>. Does not throw (AD-4).
+/// A minimized Chromium kiosk window comes back without activation (<c>SW_SHOWNOACTIVATE</c>, 14.11), so the restore does not
+/// activate it from the Edge thread; only the unlock chain takes the foreground. Other windows keep <c>SW_RESTORE</c>.
 /// Knows neither threads nor Win32: called from the WindowManager thread.
 /// </summary>
 internal sealed class WindowCommandExecutor
@@ -184,9 +186,14 @@ internal sealed class WindowCommandExecutor
         }
 
         WaitForPostedMinimize(hwnd);
+        bool? kiosk = null;
         if (_api.IsIconic(hwnd))
         {
-            if (!_api.ShowAsync(hwnd, WindowShow.Restore))
+            // The kiosk window comes back without activation (14.11): SW_RESTORE activates it from the Edge thread, Windows denies that
+            // (the foreground is the shell) and flashes the taskbar button, which uncovers the taskbar. The first entry sends no show
+            // command, so the re-entry now differs from it only by this one step. Other windows keep SW_RESTORE.
+            kiosk = _api.IsChromiumKiosk(hwnd);
+            if (!_api.ShowAsync(hwnd, kiosk.Value ? WindowShow.RestoreNoActivate : WindowShow.Restore))
             {
                 return ErrorCode.Unexpected;
             }
@@ -212,7 +219,7 @@ internal sealed class WindowCommandExecutor
 
         // Chromium kiosk musi zostać wyniesiony nad taskbar dopiero po udanym foreground.
         // Inne okna nie są globalnie TOPMOST ani podnoszone przez tę ścieżkę.
-        return _api.IsChromiumKiosk(hwnd) && !_api.RaiseAsync(hwnd)
+        return (kiosk ?? _api.IsChromiumKiosk(hwnd)) && !_api.RaiseAsync(hwnd)
             ? ErrorCode.Unexpected
             : null;
     }

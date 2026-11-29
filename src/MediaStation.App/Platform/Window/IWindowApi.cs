@@ -8,6 +8,13 @@ internal enum WindowShow
     /// <summary>Przywrócenie zminimalizowanego okna (<c>SW_RESTORE</c>).</summary>
     Restore,
 
+    /// <summary>
+    /// Restores a minimized window to its last size and place without activating it (<c>SW_SHOWNOACTIVATE</c>). Only the Chromium kiosk window
+    /// uses it on re-entry: <c>SW_RESTORE</c> activates the window from its own thread, Windows denies that to a background process and
+    /// flashes its taskbar button, which uncovers the taskbar. The foreground comes after, through the unlock chain (14.11).
+    /// </summary>
+    RestoreNoActivate,
+
     /// <summary>Pokazanie okna w obecnym rozmiarze (<c>SW_SHOW</c>).</summary>
     Show,
 
