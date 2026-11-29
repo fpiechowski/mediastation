@@ -309,6 +309,34 @@ public class OrchestratorUpdateTests
     }
 
     [Fact]
+    public void An_install_during_the_daily_check_downloads_and_a_late_check_answer_does_not_change_the_offer()
+    {
+        var (orchestrator, time) = WithOffer("0.0.1");
+        time.Advance(TimeSpan.FromHours(24));
+        var timer = orchestrator.Handle(new TimerElapsed(UpdateCheckPolicy.TimerId));
+        Assert.Equal(new CheckForUpdate(0), timer.Commands[1]);
+
+        // The check is still running when the user presses OK: the Updater cancels it and downloads.
+        var install = orchestrator.Handle(new InstallUpdate());
+        Assert.IsType<DownloadUpdate>(Assert.Single(install.Commands));
+        Assert.Equal(Offer("0.0.1", UpdatePhase.Downloading), install.Snapshot!.Update);
+
+        // An answer of that check that comes late changes nothing, for the same version and for a newer one.
+        foreach (var version in new[] { "0.0.1", "0.0.2" })
+        {
+            var late = orchestrator.Handle(new UpdateAvailable(version));
+            Assert.Null(late.Snapshot);
+            Assert.Null(late.Update);
+        }
+
+        var staged = orchestrator.Handle(new UpdateStaged("0.0.1", @"C:\i\0.0.1"));
+        var apply = Assert.IsType<ApplyUpdate>(Assert.Single(staged.Commands));
+        Assert.Equal(@"C:\i\0.0.1", apply.Path);
+        Assert.Equal(Offer("0.0.1", UpdatePhase.Applying), staged.Snapshot!.Update);
+        Assert.Equal(new UpdateTrace("updateState", UpdatePhase.Downloading, Offer("0.0.1", UpdatePhase.Applying), "UpdateStaged", "0.0.1"), staged.Update);
+    }
+
+    [Fact]
     public void The_daily_timer_plans_the_next_one_and_sends_a_check_in_idle_and_failed_only()
     {
         var (orchestrator, time) = WithOffer();

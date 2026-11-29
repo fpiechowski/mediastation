@@ -17,7 +17,8 @@ namespace MediaStation.App.Update;
 /// <summary>
 /// The Updater (AD-4, AD-17, ticket 11.13): the executor of <see cref="CheckForUpdate"/> and <see cref="DownloadUpdate"/>. It asks <c>releases/latest</c> of the repo with no token, offers a newer
 /// version that is not on the rejected list, and downloads, verifies (sha256) and unpacks a package into a version folder next to the running one. It never switches the version (ticket 11.14) and never touches
-/// the folder of the running version. Work runs off the loop thread, one operation at a time; nothing is thrown across the port, and a network error goes to the log only.
+/// the folder of the running version. Work runs off the loop thread; nothing is thrown across the port, and a network error goes to the log only. One check and one download run at a time, but a download has
+/// priority (DW-380): it cancels a check in progress, because it asks for a fresh <c>releases/latest</c> itself, and that check then posts no offer.
 /// </summary>
 public sealed class Updater : IUpdaterPort, IDisposable
 {
@@ -41,8 +42,11 @@ public sealed class Updater : IUpdaterPort, IDisposable
     private readonly TimeSpan _checkTimeout;
     private readonly TimeSpan _downloadTimeout;
     private readonly CancellationTokenSource _disposed = new();
-    private int _busy;
-    private Task _running = Task.CompletedTask;
+    private readonly object _gate = new();
+    private bool _downloading;
+    private CancellationTokenSource? _check;
+    private Task _checkTask = Task.CompletedTask;
+    private Task _downloadTask = Task.CompletedTask;
 
     /// <param name="readRejected">The text of <c>rejected-versions.json</c>, or <c>null</c> when there is no file; an exception means the list is unreadable.</param>
     public Updater(
@@ -82,72 +86,118 @@ public sealed class Updater : IUpdaterPort, IDisposable
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        if (!TryBegin())
+        lock (_gate)
         {
-            Info("updateCheckSkipped", new Dictionary<string, object?> { ["reason"] = "busy" });
-            return;
+            if (!_disposed.IsCancellationRequested && !_downloading && _check is null)
+            {
+                var source = CancellationTokenSource.CreateLinkedTokenSource(_disposed.Token);
+                _check = source;
+                _checkTask = Start(
+                    async () =>
+                    {
+                        try
+                        {
+                            await CheckCoreAsync(source.Token).ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is not OutOfMemoryException)
+                        {
+                            _log.Warn(Src, "updateCheckFailed", new Dictionary<string, object?> { ["reason"] = "unexpected" }, ex);
+                        }
+                        finally
+                        {
+                            EndCheck(source);
+                        }
+                    },
+                    () => EndCheck(source));
+                return;
+            }
         }
 
-        Start(async () =>
-        {
-            try
-            {
-                await CheckCoreAsync().ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                _log.Warn(Src, "updateCheckFailed", new Dictionary<string, object?> { ["reason"] = "unexpected" }, ex);
-            }
-            finally
-            {
-                End();
-            }
-        });
+        Info("updateCheckSkipped", new Dictionary<string, object?> { ["reason"] = "busy" });
     }
 
     public void Download(DownloadUpdate command)
     {
         ArgumentNullException.ThrowIfNull(command);
 
-        if (!TryBegin())
+        var cancelledCheck = false;
+        bool started;
+        lock (_gate)
+        {
+            // Refused during a download and also after Dispose: a request that comes during the shutdown is refused the same way.
+            started = !_disposed.IsCancellationRequested && !_downloading;
+            if (started)
+            {
+                _downloading = true;
+
+                // The download asks for a fresh release itself, so the answer of a check in progress is of no use: end it. The check ends under the same lock, so this never cancels a disposed source.
+                if (_check is { } check)
+                {
+                    cancelledCheck = true;
+                    try
+                    {
+                        check.Cancel();
+                    }
+                    catch (Exception ex) when (ex is AggregateException or ObjectDisposedException)
+                    {
+                        _log.Warn(Src, "updateCheckCancelFailed", error: ex);
+                    }
+                }
+
+                _downloadTask = Start(
+                    async () =>
+                    {
+                        try
+                        {
+                            await DownloadCoreAsync(command).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (_disposed.IsCancellationRequested)
+                        {
+                            // The app is closing: no result, the cleanup ran in the finally blocks of the operation.
+                        }
+                        catch (Exception ex) when (ex is not OutOfMemoryException)
+                        {
+                            Fail(command, ErrorCode.UpdateDownloadFailed, "unexpected", ex);
+                        }
+                        finally
+                        {
+                            EndDownload();
+                        }
+                    },
+                    EndDownload);
+            }
+        }
+
+        if (!started)
         {
             Fail(command, ErrorCode.UpdateDownloadFailed, "busy");
             return;
         }
 
-        Start(async () =>
+        if (cancelledCheck)
         {
-            try
-            {
-                await DownloadCoreAsync(command).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (_disposed.IsCancellationRequested)
-            {
-                // The app is closing: no result, the cleanup ran in the finally blocks of the operation.
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                Fail(command, ErrorCode.UpdateDownloadFailed, "unexpected", ex);
-            }
-            finally
-            {
-                End();
-            }
-        });
+            Info("updateCheckCancelled", new Dictionary<string, object?> { ["reason"] = "download" });
+        }
     }
 
-    /// <summary>Cancels the operation in progress and waits a few seconds for it to clean up its files.</summary>
+    /// <summary>Cancels the operations in progress and waits a few seconds for them to clean up their files.</summary>
     public void Dispose()
     {
-        if (_disposed.IsCancellationRequested)
+        Task[] tasks;
+        lock (_gate)
         {
-            return;
+            if (_disposed.IsCancellationRequested)
+            {
+                return;
+            }
+
+            _disposed.Cancel();
+            tasks = [_checkTask, _downloadTask];
         }
 
-        _disposed.Cancel();
         try
         {
-            _running.Wait(TimeSpan.FromSeconds(5));
+            Task.WaitAll(tasks, TimeSpan.FromSeconds(5));
         }
         catch (Exception ex) when (ex is AggregateException or ObjectDisposedException)
         {
@@ -157,31 +207,49 @@ public sealed class Updater : IUpdaterPort, IDisposable
         _disposed.Dispose();
     }
 
-    // False while an operation runs and also after Dispose: a request that comes during the shutdown is refused the same way.
-    private bool TryBegin() => !_disposed.IsCancellationRequested && Interlocked.CompareExchange(ref _busy, 1, 0) == 0;
+    private void EndCheck(CancellationTokenSource source)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_check, source))
+            {
+                _check = null;
+            }
+        }
 
-    private void End() => Volatile.Write(ref _busy, 0);
+        source.Dispose();
+    }
 
-    private void Start(Func<Task> work)
+    private void EndDownload()
+    {
+        lock (_gate)
+        {
+            _downloading = false;
+        }
+    }
+
+    // Called under `_gate`: the task is stored before the operation can end, because its end takes the same lock.
+    private Task Start(Func<Task> work, System.Action release)
     {
         try
         {
-            _running = Task.Run(work);
+            return Task.Run(work);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            End();
+            release();
             _log.Warn(Src, "updateWorkNotStarted", error: ex);
+            return Task.CompletedTask;
         }
     }
 
     // ── Check ──────────────────────────────────────────────────────────────────
 
-    private async Task CheckCoreAsync()
+    private async Task CheckCoreAsync(CancellationToken token)
     {
         Info("updateCheck", new Dictionary<string, object?> { ["api"] = _endpoint.LatestUrl, ["current"] = _currentVersion });
 
-        var fetched = await FetchReleaseAsync().ConfigureAwait(false);
+        var fetched = await FetchReleaseAsync(token).ConfigureAwait(false);
         if (fetched.Failure is { } failure)
         {
             if (failure.Reason == "noRelease")
@@ -212,6 +280,14 @@ public sealed class Updater : IUpdaterPort, IDisposable
         }
 
         var offer = ((RequestParse<UpdateOffer>.Parsed)decision).Value;
+
+        // A download took over (or the app closes) while the answer was on its way: the offer is stale, so it goes nowhere.
+        if (token.IsCancellationRequested)
+        {
+            Info("updateCheckDropped", new Dictionary<string, object?> { ["version"] = offer.Version, ["reason"] = _disposed.IsCancellationRequested ? "disposed" : "download" });
+            return;
+        }
+
         Info("updateAvailable", new Dictionary<string, object?> { ["version"] = offer.Version, ["current"] = _currentVersion });
         _post(new UpdateAvailable(offer.Version));
     }
@@ -220,10 +296,10 @@ public sealed class Updater : IUpdaterPort, IDisposable
 
     private sealed record FetchFailure(string Reason, int? Status);
 
-    /// <summary>One <c>GET releases/latest</c> within the check timeout: the release, or why there is none (<c>noRelease</c> for a 404).</summary>
-    private async Task<Fetch> FetchReleaseAsync()
+    /// <summary>One <c>GET releases/latest</c> within the check timeout: the release, or why there is none (<c>noRelease</c> for a 404). When <paramref name="owner"/> ends it, the failure is <c>cancelled</c>, not <c>timeout</c>.</summary>
+    private async Task<Fetch> FetchReleaseAsync(CancellationToken owner)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_disposed.Token);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(owner);
         timeout.CancelAfter(_checkTimeout);
         try
         {
@@ -244,7 +320,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
         }
         catch (OperationCanceledException)
         {
-            return new Fetch(null, new FetchFailure(_disposed.IsCancellationRequested ? "cancelled" : "timeout", null));
+            return new Fetch(null, new FetchFailure(owner.IsCancellationRequested ? "cancelled" : "timeout", null));
         }
         catch (UpdateTransportException ex)
         {
@@ -308,7 +384,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
         try
         {
             // The same decision as the check, on a fresh answer: the version the user chose must still be the offer.
-            var fetched = await FetchReleaseAsync().ConfigureAwait(false);
+            var fetched = await FetchReleaseAsync(_disposed.Token).ConfigureAwait(false);
             if (fetched.Failure is { } failure)
             {
                 // Dispose cancelled the request: the app is closing and nobody waits for a result.
