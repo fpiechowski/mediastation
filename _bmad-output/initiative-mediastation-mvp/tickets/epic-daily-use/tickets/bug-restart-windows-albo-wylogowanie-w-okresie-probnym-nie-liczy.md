@@ -59,3 +59,9 @@ Verify: Na bieżącej maszynie `dotnet test --filter "Category!=Desktop"` przech
 ## Notes
 
 - Decision: pełne kryteria napisane przy remediacji po retro (2026-11-29 (auto), Sofia, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)).
+- Decision (2026-11-29 (auto), Winston, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): AD-17 nie wystarczało, więc ma nowy punkt „Koniec sesji Windows” (pod „Gotowość”). Plan i kod idą za tym punktem. Skrót:
+  - Port `ISessionEndSignal` (Core) jako `SupervisorPorts.SessionEnd` z `SessionEndReason? Reason` (`Logoff` albo `Shutdown`; `null` przed sygnałem). Testy dają fałszywe źródło, które ustawia sygnał w dowolnej chwili przebiegu.
+  - Adapter w App (`Platform/System`) subskrybuje `SystemEvents.SessionEnding` i `SystemEvents.SessionEnded` przed pierwszym startem dziecka. Ustawia też supervisorowi `SetProcessShutdownParameters(0x3FF, SHUTDOWN_NORETRY)` przez CsWin32, więc Windows pyta supervisora przed dzieckiem (`0x280`). Adapter nie rzuca i pisze `superviseShutdownOrder`, `superviseShutdownOrderFailed` albo `superviseSessionEndUnavailable`.
+  - `RunAsync` czyta sygnał po końcu dziecka (przed handoffem i liczeniem), w gałęzi wyjątku startu i przed każdym startem dziecka. Po sygnale koniec bez gotowości nie jest nieudanym startem: bez `OnFailedStart`, bez `TryRollbackAsync`, bez handoffu, bez restartu; plik próby i lista odrzuconych bez zmian. Wpis `superviseSessionEnded {pid, exitCode, reason}`.
+  - Gotowość, udany handoff i rollback po 3 nieudanych startach bez sygnału działają jak dziś. Po logowaniu okres próbny wznawia się z tym samym licznikiem (`superviseProbationResumed`).
+  - Dziecko się nie zmienia. `VersionFolderStore.cs` poza zakresem.
