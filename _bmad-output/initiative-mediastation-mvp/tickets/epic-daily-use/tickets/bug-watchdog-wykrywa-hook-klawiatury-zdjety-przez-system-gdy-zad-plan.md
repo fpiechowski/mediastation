@@ -3,14 +3,14 @@ title: 'Watchdog wykrywa hook klawiatury zdjęty przez system, gdy żaden klawis
 type: bugfix
 ticket: '6'
 created: '2026-11-29'
-status: ready-for-dev
+status: built
 baseline_revision: 'aad4f37281d27ff82fe9f5e32ce264003d17fce7'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -62,10 +62,10 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.App/Platform/Input/HookWatchdog.cs` -- (a) `HookReregistration` dostaje opcjonalne kody Win32 porażki (`KeyboardError`, `MouseError`, domyślnie `null`), żeby istniejące `new HookReregistration(true, true)` się kompilowały; (b) `internal const int HookRefreshMs = 10_000` z komentarzem AD-8/DW-333; (c) `Installed(HookReregistration)` woła hub po `InstallHook`: zapisuje czas rejestracji i stan porażki (bez raportu, start raportuje `InstallHook`); bez wywołania czas startowy to chwila konstrukcji; (d) `Tick`: najpierw ciche trzymanie jak dziś; inaczej, gdy `now - ostatnia rejestracja >= HookRefreshMs`, odświeżenie: rejestracja bez `ResetHookState` i bez wpisu; (e) każda próba (sukces, porażka, wyjątek) przesuwa czas ostatniej rejestracji; (f) raport `KeyboardHook`/`MouseHook` z kodem tylko przy przejściu z „działa” w „zawodzi”, dla obu powodów -- jedno miejsce reguły, testowalne bez Win32.
-- [ ] `src/MediaStation.App/Platform/Input/InputHub.cs` -- `ReinstallHooks` nie raportuje, tylko zwraca kody z `Marshal.GetLastWin32Error()` w `HookReregistration`; `Run` po udanym `InstallHook` woła `_watchdog.Installed(new HookReregistration(true, !_mouseHook.IsNull))`; komentarz klasy i `HookWatchdogPeriodMs` mówią o odświeżeniu (DW-333) -- kolejność „nowy przed starym” bez zmian.
-- [ ] `tests/MediaStation.Core.Tests/HookWatchdogTests.cs` -- nowe testy wierszy macierzy: hook zdjęty bez trzymanego klawisza → rejestracja po `HookRefreshMs`, nie wcześniej, bez wpisu, `press` na następnym key-down (pada przed poprawką: `Calls == 0`); kolejne okresy; trzymana strzałka przez odświeżenie zachowuje `repeat`; `silentHold` daje powód `silentHold` i przesuwa termin; jedna rejestracja przy obu warunkach; porażka co okres → jeden raport, po sukcesie znów jeden; `Installed` z `mouseHook: false` → bez drugiego raportu; wyjątek → `hookCallback` i próba dopiero po 10 000 ms. Popraw test autorepeatu z Code Map.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-333: `status: done 2026-11-29`, `resolution:` (droga AD-8, commit), linia `Update 2026-11-29 (auto)` (maszyna; żywy hook zdjęty przez system sprawdza odbiór epiki na UM760); tylko CRLF, `git diff --stat` pokazuje kilka linii.
+- [x] `src/MediaStation.App/Platform/Input/HookWatchdog.cs` -- (a) `HookReregistration` dostaje opcjonalne kody Win32 porażki (`KeyboardError`, `MouseError`, domyślnie `null`), żeby istniejące `new HookReregistration(true, true)` się kompilowały; (b) `internal const int HookRefreshMs = 10_000` z komentarzem AD-8/DW-333; (c) `Installed(HookReregistration)` woła hub po `InstallHook`: zapisuje czas rejestracji i stan porażki (bez raportu, start raportuje `InstallHook`); bez wywołania czas startowy to chwila konstrukcji; (d) `Tick`: najpierw ciche trzymanie jak dziś; inaczej, gdy `now - ostatnia rejestracja >= HookRefreshMs`, odświeżenie: rejestracja bez `ResetHookState` i bez wpisu; (e) każda próba (sukces, porażka, wyjątek) przesuwa czas ostatniej rejestracji; (f) raport `KeyboardHook`/`MouseHook` z kodem tylko przy przejściu z „działa” w „zawodzi”, dla obu powodów -- jedno miejsce reguły, testowalne bez Win32.
+- [x] `src/MediaStation.App/Platform/Input/InputHub.cs` -- `ReinstallHooks` nie raportuje, tylko zwraca kody z `Marshal.GetLastWin32Error()` w `HookReregistration`; `Run` po udanym `InstallHook` woła `_watchdog.Installed(new HookReregistration(true, !_mouseHook.IsNull))`; komentarz klasy i `HookWatchdogPeriodMs` mówią o odświeżeniu (DW-333) -- kolejność „nowy przed starym” bez zmian.
+- [x] `tests/MediaStation.Core.Tests/HookWatchdogTests.cs` -- nowe testy wierszy macierzy: hook zdjęty bez trzymanego klawisza → rejestracja po `HookRefreshMs`, nie wcześniej, bez wpisu, `press` na następnym key-down (pada przed poprawką: `Calls == 0`); kolejne okresy; trzymana strzałka przez odświeżenie zachowuje `repeat`; `silentHold` daje powód `silentHold` i przesuwa termin; jedna rejestracja przy obu warunkach; porażka co okres → jeden raport, po sukcesie znów jeden; `Installed` z `mouseHook: false` → bez drugiego raportu; wyjątek → `hookCallback` i próba dopiero po 10 000 ms. Popraw test autorepeatu z Code Map.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-333: `status: done 2026-11-29`, `resolution:` (droga AD-8, commit), linia `Update 2026-11-29 (auto)` (maszyna; żywy hook zdjęty przez system sprawdza odbiór epiki na UM760); tylko CRLF, `git diff --stat` pokazuje kilka linii.
 
 **Acceptance Criteria:**
 - Given system zdjął hook, a żaden klawisz nie jest trzymany, when mija `HookRefreshMs` + jeden okres watchdoga (500 ms), then watchdog zarejestrował hooki przez `ReinstallHooks` i następny klawisz daje Action; test pada na kodzie przed poprawką.
@@ -76,9 +76,40 @@ deferred: []
 
 ## Implementation Notes
 
+- Zrobione 2026-11-29 (auto), Dev 14.6, na UM760 (MEDIASTATION, F7BSI, EliteMini Series). Baza `aad4f37281d27ff82fe9f5e32ce264003d17fce7`.
+- `HookWatchdog.cs`: `HookReregistration` dostał opcjonalne `KeyboardError` i `MouseError`; stała `HookRefreshMs` = 10 000; `Installed(HookReregistration)` zapisuje czas startowej rejestracji i stan porażki; `Tick` robi najpierw ciche trzymanie (`Reregister("silentHold")`, jedna rejestracja), inaczej odświeżenie, gdy od ostatniej próby minęło `HookRefreshMs`; jedna prywatna `RegisterHooks()` obsługuje oba powody (czas próby, wyjątek delegata jako `hookCallback`, raport `KeyboardHook`/`MouseHook` z kodem tylko przy przejściu w porażkę).
+- `InputHub.cs`: `ReinstallHooks` nie raportuje, tylko zwraca kody Win32 w `HookReregistration` (nowy hook nadal przed zdjęciem starego); `Run` woła `_watchdog.Installed(new HookReregistration(true, !_mouseHook.IsNull))` po udanym `InstallHook`; komentarze klasy i `HookWatchdogPeriodMs` opisują odświeżenie.
+- `HookWatchdogTests.cs`: `Rig` dostał `RegistrationTimes` i `RunTicks`; test autorepeatu przez 10 s sprawdza brak wpisu `inputHookReregistered` i brak raportów (rejestracja w terminie jest poprawna); 10 nowych testów (wiersze macierzy plus trzy z przeglądu, niżej).
+- Decyzja (2026-11-29 (auto), Dev 14.6): poprawki z przeglądu (trzy, wszystkie `low`) w drugim commicie: odświeżenie nie zależy od celu (wyjątek `IsKeyboardHoldSilent` jest raportem `hookCallback`, a `Tick` idzie dalej do odświeżenia); krok zegara wstecz (różnica ujemna) liczy się jak termin, więc okres nie czeka, aż zegar nadgoni; test raportu „raz na przejście” także na drodze `silentHold`.
+- Bez zmian: supervisor, `CompositionRoot.cs`, `InputPolicy`, `InputHolds`, `IInputTarget`, `HookSilenceMs`. Rejestr `deferred-work.md` (DW-333) zapisany z CRLF, `git diff --stat`: 3 wstawienia, 1 usunięcie.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-29 — Review pass
+- verdicts: 18 findings (rows; a finding that two or three lenses reported shares one row) — high 0, medium 0, low 14, false 4, maybe-false 0
+- lenses: blind-hunter, edge-case-hunter, verification-gap, intent-alignment; 3 rows routed `patch`, 15 rejected with a reason, none deferred
+- findings:
+  - `[low]` `patch` blind: refresh deadline uses wall-clock time, a backward clock step stalls the refresh — `Tick` read `now - last` as negative until the clock caught up; fixed: a negative difference counts as due (`sinceLast < 0`), test `A_clock_that_stepped_back_...`.
+  - `[low]` `patch` blind, edge, gap: a throwing target starves the refresh — `Tick` returned from the catch before the refresh check; fixed: the catch reports and `Tick` goes on to the refresh, test `A_target_that_throws_does_not_stop_the_refresh`.
+  - `[low]` `patch` blind: untested path, silent-hold registration with a failing new hook — added `A_silent_hold_registration_with_a_failing_new_hook_reports_once_per_change_to_failing`. The other untested paths blind lists (both hooks failing at once, `Installed` with `KeyboardHook=false`, a null code) run the same `ReportTransition` code that the new tests already cover.
+  - `[false]` `reject` edge, edge-claim: `_report` throws inside the refresh and `Tick` throws — the only `_report` in production is `InputHub.Report`, which catches everything in `ReportError`; the silent-hold path and the old `Tick` catch call `_report` the same way.
+  - `[low]` `reject` edge: `hookCallback` report of a throwing delegate every 10 s, not once — the plan's matrix row and Design Notes keep this report on every try "jak dziś"; a P/Invoke delegate does not throw, so it is a program-error path.
+  - `[false]` `reject` edge: a changed Win32 code is not reported again — the matrix row says consecutive failures give no report (once per change to failing).
+  - `[low]` `reject` edge: `UnhookWindowsHookEx` result ignored for an old hook the system removed — the call is unchanged from before this ticket and a `false` for a dropped hook is expected.
+  - `[false]` `reject` edge (claim), blind: DW-333 register not in the diff — the register is a separate task of the plan, done in the finalization commit, after the reviewed `src` and `tests` diff.
+  - `[low]` `reject` blind: a failed new hook counts as failing while the old one may still work — by AD-8 the report is once per change to failing; the next try (every 10 s) clears the state when the new hook is in place.
+  - `[low]` `reject` blind: no diagnostic trace of the refresh — AD-8 decision (5) says no log entry on success (10 s noise); the plan's Design Notes say so.
+  - `[low]` `reject` blind: tests hard-code the 500 ms period and `elapsed % 495 < 33` — test-only, the period is private to the hub, a fix adds surface.
+  - `[low]` `reject` blind, intent-alignment: the autorepeat test lost `Calls == 0` — the plan's task says to change it to "no `silentHold` entry"; a registration at the refresh is correct.
+  - `[low]` `reject` blind: no documentation update (AD-8, DW-333, ticket notes) — AD-8 was written by 14.1; the DW-333 and plan updates are in this build's finalization.
+  - `[low]` `reject` gap, intent-alignment: nothing tests the `InputHub` wiring (`Installed`, `ReinstallHooks` codes, `WM_TIMER` to `Tick`) — it needs real Win32 hooks, which the Desktop trait and `live checks off` exclude; the live hook goes to the epic acceptance on UM760. The keyboard value `true` passed to `Installed` is right: a keyboard hook failure ends the Input thread before that line.
+  - `[false]` `reject` intent-alignment: the refresh writes no `inputHookReregistered` entry and adds no new reason, against the ticket text of criterion 1 — the AD-8 rule is binding and the ticket lead accepted this in the plan's Design Notes and in the brief (2026-11-29 (auto)).
+  - `[low]` `reject` intent-alignment: the test "next key gives a press" does not depend on the registration (the policy is separate) — the proof of the refresh is the fake registration call counter; the live case is `not-applicable` (`live checks off`).
+  - `[low]` `reject` intent-alignment: the new refresh tests fail on the old code at compile time (`HookRefreshMs`, `RegistrationTimes`) — a red test either way; the behaviour "the old code did nothing here" is in the test comment.
+  - `[low]` `reject` intent-alignment: failure reporting on the silent-hold path is once per change, not on every try — it follows decision (5) of AD-8; now covered by the new silent-hold test.
+
 
 ## Design Notes
 
@@ -100,6 +131,15 @@ deferred: []
 
 Dev zapisuje tu każde polecenie z kodem wyjścia i commitem.
 
+**Zapis przebiegu (Dev 14.6, 2026-11-29 (auto), UM760: MEDIASTATION, F7BSI, EliteMini Series):**
+- `git merge-base --is-ancestor aad4f37281d27ff82fe9f5e32ce264003d17fce7 HEAD` -- kod 0 (HEAD `3af070e2`).
+- `dotnet build MediaStation.slnx` -- kod 0, 0 błędów, 10 ostrzeżeń (żadne w `HookWatchdog.cs`, `InputHub.cs` ani `HookWatchdogTests.cs`); na drzewie z zatwierdzoną zmianą `bef725ed` i na `6e41a377` (po poprawkach z przeglądu). Log: `%TEMP%\14.6-build.log`, `%TEMP%\14.6-build2.log`.
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- kod 0, 5463 testy zielone na drzewie `bef725ed`; po poprawkach z przeglądu ponownie, jeden raz: kod 0, 5466 testów zielonych, 0 czerwonych, 0 pominiętych, na `6e41a377`. Logi: `%TEMP%\14.6-test.log`, `%TEMP%\14.6-test2.log`. Czerwonych testów brak (DW-348 się nie pojawił).
+- `dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~HookWatchdogTests"` -- kod 0, 21 testów zielonych na `6e41a377` (przebiegi pośrednie przy pracy).
+- `git diff --stat -- _bmad-output/initiative-mediastation-mvp/deferred-work.md` -- 3 wstawienia, 1 usunięcie (CRLF zachowane), na drzewie po `6e41a377`.
+- Audyt macierzy: każdy wiersz ma test, który się wykonał i przeszedł: hook zdjęty (`A_hook_the_system_removed_...`), przed terminem (ta sama metoda, 9 999 ms), kolejne okresy (`An_idle_half_minute_...`), trzymana strzałka (`A_held_arrow_through_the_refresh_...`), ciche trzymanie (`A_silent_hold_registers_with_the_silentHold_reason_...`), oba warunki w jednym ticku (`A_silent_hold_that_is_due_for_the_refresh_too_...`), nowy hook zawodzi co okres (`A_new_hook_that_fails_every_period_...`), hook myszy z porażką przy starcie (`A_mouse_hook_that_failed_at_the_start_...`), rejestracja rzuca wyjątek (`A_refresh_that_throws_...`).
+- Live (not-applicable: live checks off): żywy hook zdjęty przez system i `tools/inject-foreign-input.ps1` -- `not-applicable`, powód `live checks off`; idą do odbioru epiki na UM760.
+
 ## Auto Run Result
 
 - Status: `ready-for-dev` (HALT po planowaniu, zgodnie z wywołaniem `14.6 full. Halt after planning.`). Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-29.
@@ -107,3 +147,15 @@ Dev zapisuje tu każde polecenie z kodem wyjścia i commitem.
 - Render skilla: `_bmad/scripts/render_skill.py` → `[WinError 5]` przy rename; powtórzony przez `tools/render-skill-retry.py` (AGENTS.md) → kod 0.
 - `tickets.py find 14.6` bez folderu → „no active initiative”; z folderem `epic-daily-use` → kod 0.
 - Planowanie bez buildów i testów; bez subagentów.
+
+### Wynik budowy (Dev 14.6, 2026-11-29 (auto), UM760: MEDIASTATION, F7BSI, EliteMini Series)
+
+- Status: `built`.
+- Zmiana: watchdog rejestruje oba hooki ponownie co `HookRefreshMs` = 10 000 ms przez `ReinstallHooks` (nowy hook przed zdjęciem starego), bez warunku, bez `ResetHookState` i bez wpisu logu przy sukcesie. Ciche trzymanie działa jak dziś. Porażka nowego hooka daje jeden raport na przejście w porażkę.
+- Pliki: `src/MediaStation.App/Platform/Input/HookWatchdog.cs` (odświeżenie, stan porażki, `Installed`); `src/MediaStation.App/Platform/Input/InputHub.cs` (`ReinstallHooks` zwraca kody Win32, `Run` woła `Installed`, komentarze); `tests/MediaStation.Core.Tests/HookWatchdogTests.cs` (testy macierzy i poprawek); `deferred-work.md` (DW-333 `done`, `resolution`, `Update`).
+- Commity: `bef725ed51509ab48f9bd59a97cd393de3aaff3d` (zmiana i testy), `6e41a37776595f0313e467d902a189f1f5d8adc4` (poprawki z przeglądu); rejestr i plan w commicie końcowym tego etapu.
+- Przegląd (4 soczewki, `thorough`): 3 poprawki (wszystkie `low`): odświeżenie nie zależy od celu, który rzuca; krok zegara wstecz; test raportu na drodze `silentHold`. Odroczone: brak. Odrzucone: wszystkie pozostałe wiersze `Review Triage Log` z zapisanym powodem.
+- Zalecenie przeglądu uzupełniającego: `false` (3 poprawki `low`, brak `high`, brak dwóch `medium`).
+- Weryfikacja: build kod 0; `dotnet test --filter "Category!=Desktop"` kod 0, 5466 zielonych; live `not-applicable` (`live checks off`). Szczegóły w `## Verification`.
+- Ryzyka resztkowe: (1) hak zdjęty przez system działa tylko na żywo: sprawdza go odbiór epiki na UM760. (2) Opakowanie Win32 (`InputHub.ReinstallHooks`, `Installed`, `WM_TIMER` do `Tick`) nie ma testu bez prawdziwych hooków. (3) Nowy hook jest zakładany co 10 s, więc przez ułamek ms oba hooki żyją naraz; kolejność „nowy przed starym” jest bez zmian, a callback tylko kolejkuje Actions.
+- Odchylenia od wpisu (decyzje (auto) w `## Design Notes`): udane odświeżenie nie pisze `inputHookReregistered`; kryterium 3 (test żywotności) nie dotyczy.
