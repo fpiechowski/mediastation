@@ -269,3 +269,68 @@ Etap weryfikacji, 2026-11-28, UM760 (MEDIASTATION, F7BSI, EliteMini Series). HEA
 Uwagi: (1) przebieg 1 kontroli pauzy z czerwonym krokiem 9b nie jest wynikiem zmiany (tylko `tools/` i testy), ale nie jest też znanym czerwonym krokiem z AGENTS.md; powtórka dała PASS, więc to prawdopodobnie przejściowy czas oczekiwania `pageHello` (domysł). Ticket Lead może to zapisać jako obserwację. (2) Rekord DW-156 `Update` z czterema nowymi folderami dowodów (`-214724`, `-215424`, `-220116`, `-220816`, każdy `outcome` `seek`) nie został dopisany do `deferred-work.md`, bo ten etap zapisuje tylko plan: dane są tu. (3) Głośność i prędkość wróciły do wartości przed przebiegiem (kontrole same je przywracają; nie zmieniano ich ręcznie). Nie klikano kontrolki następnego odcinka ani pozycji panelu odcinków.
 
 Verification verdict: pass
+
+## Independent review
+
+Przegląd niezależny (`bmad-review`, pełny: soczewki adversarial, edge-case-hunter, verification-gap), 2026-11-28/29, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Treść: diff gałęzi `ticket/13.10-kontrola-d-pada-na-watch-straznik-przycisku-w` od `36e0682` do `b25ba02`; `claims` (tylko dla edge-case-hunter): ten plan i opisy commitów. `also_consider` z briefu: `Test-WatchR5`, `Test-NextLeft` i droga powrotna osi czasu po 6 średnich patchach dev oraz gałąź R5 bez żywego przebiegu. Sekcja przeglądu dev w tym planie nie była dowodem dla przeglądu.
+
+### Triage
+
+37 ustaleń: verification-gap 6 (VG), edge-case-hunter 14 (EC), adversarial 17 (ADV). Ustalenia o tym samym miejscu z kilku soczewek mają jeden wiersz. Patch: 12 wierszy, defer: 8 (DW-370 do DW-373), reject: 6.
+
+| Ustalenie | Decyzja | Co zrobiono albo powód |
+|---|---|---|
+| VG1, ADV2: ponowny odczyt strażnika przed OK R5 (patch dev) nie ma przypadku; `r5-next-shown` kończy się na wcześniejszym `$State.nextAt` | patch | przypadki `r5-next-in-ring-wait` (przycisk następnego odcinka w czasie 2 s oczekiwania na ring) i `r5-guard-gone-before-ok` (strażnik nieczytelny przed OK); oba bez OK |
+| VG2, ADV3: trzy z czterech warunków po OK R5 nie mogą paść w symulatorze | patch | przypadki `r5-not-stopped`, `r5-ring-lost`, `r5-guard-gone-after-ok`; każdy sprawdza dokładne problemy `watch-keys-r5:` i pole rekordu |
+| VG3, ADV4: zatrzymanie drogi powrotnej osi czasu (`steps-14-watch-levels.ps1`) bez przypadku | patch | przypadek `next-in-timeline-back`: `at` `watch-keys-timeline-restore`, bez rekordu `watch-keys-timeline-seek`, bez klawisza po przycisku, /browse raz |
+| VG4: przerwanie pętli serii f przy przycisku nie jest obserwowane | patch | `next-in-held` liczy odczyty sondy przy przycisku (`probePolls` 4: pętla, R5, wyjście) |
+| VG5, ADV12: `Stop-OnNextEpisode` daje `stopped` 0 i `t` null, gdy strażnik jest nieczytelny albo zna `nextT` | patch | `stopped` i `t` z jednego odczytu strażnika (`nextT`), null przy błędzie; `next-in-held-back` sprawdza `stopped` 2 i `t` |
+| EC2, ADV1: R5 liczy `trustedKeyDispatched` zaraz po wyniku OK, a spóźnione strzałki serii f mogą przyjść po znaczniku | patch | 500 ms po wyniku (jak `Press-WatchKeyDom`), liczone tylko klawisze inne niż strzałki; przypadek `r5-late-arrow` |
+| EC4, EC5, ADV7 (część): po zatrzymaniu przy panelu krok czeka do 8 s na zniknięcie ringu paska bez strażnika, a gałąź bez drogi powrotnej nie mierzy `leftAfterMs` | patch | oczekiwanie kończy się przy `nextSeen`; gałąź bez drogi powrotnej woła `Test-NextLeft`; przypadek `panel-stop-next` |
+| EC6, EC13 (claim): oczekiwania części c trwają do 5 s, a `resolution` DW-146 mówi „najdłuższe 4 s” | patch | oba oczekiwania c kończą się przy `promptSeen` (jak e); przypadek `next-in-paused-wait`; DW-146 dostał `Update` z poprawką zdania |
+| ADV11: na pauzie przewinięcie do przodu dostaje `outcome` `played-on` | patch (auto, zmiana D4) | `played-on` tylko przy `paused` false; nowy wynik `prompt`, gdy przycisk zakończył oczekiwanie (wtedy problem i tak się nie liczy) |
+| EC12: powód `skipped` R5 niesie tekst wyjątku do `measurements.jsonl` | patch | stały powód `the probe failed`, tekst wyjątku tylko w `Note` |
+| ADV14: DW-147 ma `status: done`, choć R5 nie biegło na żywo | patch | wpis zostaje `done` (zmiana kontroli to rozwiązanie z `verify`), z `Update`, który nazywa brak żywego dowodu, i nowy wpis DW-371 |
+| ADV16: `steps-14-watch-keys.ps1` ma 600 linii, a poprawki dodają linie | patch | `Test-WatchR5`, `Test-NextLeft` i `Stop-OnNextEpisode` przeniesione do `steps-14-watch-levels.ps1` (ładowany przed plikiem kroku w kontroli i w symulatorze); bez nowego pliku, lista `$dpadFiles` bez zmian; 535 i 387 linii |
+| VG6, ADV14 (część): R5 z ringiem, który stawia produkt, nie biegło na żywo | defer | DW-371 (medium, niezweryfikowane; z `deferred` planu) |
+| ADV6: oczekiwania części a i b nie kończą się przy przycisku | defer | DW-370 (1): `progress-card` stał zawsze na początku lub w środku odcinka |
+| EC3, ADV13: pętla f lub oczekiwanie e skończone przy `promptSeen`, a asercja nie odczyta strażnika | defer | DW-370 (3): tylko fałszywa czerwień, bez szkody dla konta; wymaga wyjątku CDP albo nowego dokumentu w tej samej chwili |
+| ADV5: brak rekordu `watch-keys-timeline-seek`, gdy droga powrotna osi czasu stanie przy przycisku | defer | DW-370 (4): rekord `watch-keys-not-applicable` i `-back` nazywają przyczynę |
+| ADV8: po `stoppedBy` `Restore-WatchPosition` jeszcze zapisuje DOM i czeka na klawisze | defer | DW-370 (5): `leftAfterMs` mierzy ten czas, a oczekiwanie kończy się przy pierwszym odczycie, gdy klawisze doszły |
+| VG6 (część): droga powrotna po zatrzymaniu przy panelu bez przypadku | defer | DW-370 (6), jak `deferred` planu |
+| ADV9, ADV10, EC9, EC10: `msWalkStep` przy tym samym węźle z nowym `href`, krótkim rzędzie `[1,2,3,1]` i karcie bez `href` | defer | DW-372: kroki o jeden element są poprawne; kroki 5 i 6 zielone w 7 żywych przebiegach 13.10 |
+| ADV15: wykluczenie znanego czerwonego kroku 14 po numerze ukryłoby `watch-keys-r5` i `watch-keys-next-late` | defer | DW-373 (medium): `$ExcludedSteps` jest dziś puste, więc kod wyjścia łapie oba problemy; zmiana dotyczy werdyktu całej kontroli |
+| EC1, EC14 (claim): `leftAfterMs` czytane przed `Open-BrowseWithCards` | reject | decyzja D1; między odczytem a nawigacją są tylko `Add-Jsonl` i jedno wywołanie CDP (milisekundy); ten sam powód co w przeglądzie dev |
+| ADV7 (reszta): po zatrzymaniu przy panelu `next-late` daje drugi powód w werdykcie | reject | późne wyjście po przycisku jest prawdziwym ryzykiem dla konta, więc drugi problem jest zamierzony |
+| EC7: nowy dokument w c zeruje `keydown`, więc `outcome` może być zły | reject | rekord ma surowe odczyty przed i po; nowy dokument w c nie wystąpił w żadnym przebiegu |
+| EC8: nowy dokument w czasie oczekiwania R5 na ring | reject | strażnik wraca tylko przez `Assert-NoWatchPrompt`, więc na nowym dokumencie odczyt daje null i R5 nie naciska OK |
+| EC11: w rzędzie kołowym o okresie 2 krok w lewo liczy się jako w prawo | reject | w cyklu dwóch tytułów oba kierunki dają ten sam tytuł; reguła bazowa (modulo N) działała tak samo |
+| ADV17: `g.nextAt !== null` przy `undefined` | reject | stan strażnika tworzy tylko `$WatchPromptGuardTemplate`, który ustawia każde pole (`nextAt: null`) |
+
+### Zmiany przeglądu
+
+- `tools/check-netflix-dpad/steps-14-watch-keys.ps1`: oczekiwania c przy `promptSeen`, `outcome` (`prompt`, węższe `played-on`), gałąź zatrzymania przy panelu przy `nextSeen`, opis kroku; trzy funkcje przeniesione (535 linii).
+- `tools/check-netflix-dpad/steps-14-watch-levels.ps1`: `Test-WatchR5` (stały powód, 500 ms, bez strzałek), `Test-NextLeft`, `Stop-OnNextEpisode` (`stopped`/`t` z jednego odczytu) (387 linii).
+- `tools/check-watch-keys-prompt.ps1`: pola symulatora `nextT`, `guardThrows`, `onDom`, `pendingAfter`, `probePolls`, `nextAtStop`; 9 nowych przypadków, `next-in-held` i `next-in-held-back` zaostrzone.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: `Update` w DW-146, DW-147, DW-156; nowe DW-370, DW-371, DW-372, DW-373.
+
+### Dowody
+
+Wszystko na UM760 (MEDIASTATION, F7BSI, EliteMini Series), w worktree `light-stream`, na drzewie roboczym nad `b25ba02` z poprawkami przeglądu.
+
+| Polecenie | Kod | Wynik |
+|---|---|---|
+| Próby mutacji: każda poprawka cofnięta osobno, potem `tools/check-watch-keys-prompt.ps1` (5.1) | - | 7 z 7 wykrytych: przerwanie pętli f → pada `next-in-held`; ponowny odczyt przed OK → `r5-next-in-ring-wait`; filtr strzałek → `r5-late-arrow`; zatrzymanie osi czasu → `next-in-timeline-back`; `promptSeen` w c → `next-in-paused-wait`; `nextSeen` po zatrzymaniu przy panelu → `panel-stop-next`; `stopped` ze strażnika → `next-in-held-back`; po każdej próbie plik przywrócony (`git diff` tylko z poprawkami) |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-dpad-verdict.ps1` | 0 | `All verdict cases passed.` (limit 600 linii, ASCII, CRLF) |
+| `... tools/check-watch-keys-prompt.ps1` | 0 | `All watch-keys prompt cases passed.` (wszystkie 9 nowych przypadków PASS) |
+| `... tools/check-dpad-title-steps.ps1` | 0 | `All title-step cases passed.` |
+| `... tools/check-dpad-login-step.ps1` | 0 | `All login-step cases passed.` |
+| `tools/check-checks-module.ps1`, `tools/check-run-entries.ps1` w 5.1 i w pwsh 7 | 0 | `All module cases passed.`, `All Get-RunEntries cases passed.` (obie edycje) |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-all-check-selftests.ps1` | 0 | `SELFTESTS PASS: 24 checks x 2 editions, 440.1 s (0 failed runs)` |
+| `web/`: `npm run contracts`, `npm run typecheck`, `npm test` | 0 | trzy kody 0 (`check-watch-prompt.test.ts` i `check-title-walk.test.ts` czytają `page-expressions.ps1`, bez zmian w przeglądzie) |
+| `dotnet test` | 0 | 5444 testy: 5443 zaliczone, 1 pominięty, 0 nieudanych |
+| Żywe: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1` (bez `-EpisodePrompts`) | 0 | `VERDICT PASS`, `netflix-dpad-evidence-20261128-231216`; `watch-keys-paused-left` `outcome` `seek`, `sinceRightMs` 312, `dispatched` 1; `watch-keys-held` powrót 1 naciśnięcie, `offset` −0,5; `summary.watchKeysR5` null (przycisk się nie pokazał), `problems` 0 |
+
+Żywy przebieg był dozwolony, bo poprawki zmieniają kod, który kontrola wykonuje na żywo (przeniesione funkcje, warunki oczekiwań c). Znane czerwone kroki (DW-156, DW-255, DW-369) się nie pokazały. Nie klikano kontrolki następnego odcinka ani pozycji panelu odcinków. `check-netflix-pause.ps1` i `--smoke netflix` nie uruchamiane: przegląd nie zmienia `web/page` ani tych kontroli, a etap weryfikacji dał im PASS na tym samym produkcie.
+
+Werdykt przeglądu: poprawki zastosowane i zweryfikowane; zostają DW-370 do DW-373 i otwarte ryzyko DW-371 (R5 na żywo).

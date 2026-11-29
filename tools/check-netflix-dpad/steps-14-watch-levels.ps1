@@ -308,3 +308,80 @@ function Test-WatchMemory {
         Stop-WatchPanel -At 'watch-keys-memory-back' -Reason 'the bar kept its ring after Back, so the step stops before OK'
     }
 }
+
+# DW-146 and DW-147 (ticket 13.10): R5, the exit after a next-episode button and the stop of a way back at it. Step 14 calls them from
+# steps-14-watch-keys.ps1, and Test-WatchTimeline above calls the stop; moved here from that file for its line limit (review of 13.10).
+function Test-WatchR5 {
+    # DW-147: OK on a skip button with the ring on it, once per run, at no cost for the account: the guard stops the click, and the
+    # product sends no key. Without the conditions (a panel, the ring of the bar, no ring on the button, a next-episode button) no OK goes out.
+    # Returns the `stopped` count of the guard after the OK, or $null when no OK was pressed.
+    param($State, [string]$Step)
+    if ($null -ne $script:watchR5) { return $null }
+    $uia = [string]$State.uia
+    $skipped = $null
+    $probe = $null
+    try { $probe = Get-WatchProbe } catch { $skipped = 'the probe failed'; Note "watch-keys: the probe failed before R5: $($_.Exception.Message)" }
+    if ($null -eq $skipped) {
+        if ($uia -notlike 'player-skip-*') { $skipped = 'not a skip button' }
+        elseif ($null -ne $State.nextAt -or $probe.nextSeen -eq $true) { $skipped = 'the next-episode button is shown too' }
+        elseif ($probe.panel -ne $false -or $null -ne $probe.panelKind) { $skipped = 'a panel is open, so OK belongs to it' }
+        elseif ($null -ne $probe.ringUia) { $skipped = 'the bar has the ring, so OK belongs to it' }
+        elseif (-not (Wait-For -Seconds 2 -Condition { try { ((Invoke-PageEvaluate -Expression $WatchDomExpression) | ConvertFrom-Json).ring -ceq $uia } catch { $false } })) { $skipped = 'no ring on the button within 2 s' }
+    }
+    # The ring wait above can take 2 s: read the guard again, so a next-episode button that showed meanwhile keeps the OK back.
+    $stateNow = $null
+    if ($null -eq $skipped) {
+        try { $stateNow = (Invoke-PageEvaluate -Expression $WatchPromptStateExpression) | ConvertFrom-Json } catch { Note "watch-keys: the guard could not be read before R5: $($_.Exception.Message)" }
+        if ($null -eq $stateNow) { $skipped = 'the guard could not be read before OK' } elseif ($null -ne $stateNow.nextAt) { $skipped = 'the next-episode button is shown too' }
+    }
+    if ($null -ne $skipped) {
+        $script:watchR5 = [ordered]@{ uia = $uia; checked = $false; skipped = $skipped }
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-r5'; at = $Step; uia = $uia; checked = $false; skipped = $skipped })
+        return $null
+    }
+    $stoppedBefore = [int]$stateNow.stopped
+    $dispatchedBefore = Get-Count -App $app -Msg 'trustedKeyDispatched'
+    $resultsBefore = Get-Count -App $app -Msg 'pageActionResult'
+    Note "injected ok, R5 on $uia"
+    Send-Key -Vk $vks['ok']
+    [void](Wait-For -Seconds 3 -Condition { (Get-Count -App $app -Msg 'pageActionResult') -gt $resultsBefore })
+    # A key of the OK can be logged after its result, as Press-WatchKeyDom waits for it.
+    Start-Sleep -Milliseconds 500
+    $stateAfter = $null
+    try { $stateAfter = (Invoke-PageEvaluate -Expression $WatchPromptStateExpression) | ConvertFrom-Json } catch { Note "watch-keys: the guard could not be read after R5: $($_.Exception.Message)" }
+    $stoppedAfter = if ($null -ne $stateAfter) { [int]$stateAfter.stopped } else { $null }
+    $targets = @(Get-ActionTargetsAfter -App $app -Before $resultsBefore)
+    # The arrows of a held series of f (R5 from `watch-keys-held`) can still come in after the mark; OK never sends an arrow.
+    $dispatched = @(Get-RunEntries -ProcessId $app.Id -Msg 'trustedKeyDispatched' | Select-Object -Skip $dispatchedBefore | Where-Object { [string]$_.data.key -cnotlike 'Arrow*' }).Count
+    $ringAfter = $false
+    try { $ringAfter = ((Invoke-PageEvaluate -Expression $WatchDomExpression) | ConvertFrom-Json).ring -ceq $uia } catch { Note "watch-keys: the ring could not be read after R5: $($_.Exception.Message)" }
+    if ($null -eq $stoppedAfter) { Problem "watch-keys-r5: the guard could not be read after OK on $uia" }
+    elseif ($stoppedAfter -ne ($stoppedBefore + 1)) { Problem "watch-keys-r5: the guard stopped $($stoppedAfter - $stoppedBefore) click(s) after OK on $uia, expected 1" }
+    if ($dispatched -ne 0) { Problem "watch-keys-r5: trustedKeyDispatched x$dispatched after OK on $uia, expected 0" }
+    if ($targets.Count -lt 1 -or $targets[$targets.Count - 1] -cne 'prompt') { Problem "watch-keys-r5: pageActionResult target [$($targets -join ', ')] after OK on $uia, expected prompt" }
+    if (-not $ringAfter) { Problem "watch-keys-r5: the ring is not on $uia after OK" }
+    $script:watchR5 = [ordered]@{ uia = $uia; checked = $true; skipped = $null }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'watch-keys-r5'; at = $Step; uia = $uia; checked = $true; stoppedBefore = $stoppedBefore; stoppedAfter = $stoppedAfter; dispatched = $dispatched; targets = $targets; ringAfter = $ringAfter })
+    return $stoppedAfter
+}
+
+function Test-NextLeft {
+    # DW-146: the countdown of a next-episode button starts the next episode in 5-10 s: `leftAfterMs` is the time since the guard saw it.
+    param($Record)
+    $ms = $null
+    try { $ms = (Get-WatchProbe).nextMs } catch { Note "watch-keys: the probe failed at the exit: $($_.Exception.Message)" }
+    $Record['leftAfterMs'] = $ms
+    if ($null -eq $ms) { Problem 'watch-keys-next-late: the guard state of the next-episode button is gone at the exit, so the time since it showed is unknown (a new document?)' }
+    elseif ($ms -gt 5000) { Problem "watch-keys-next-late: left $ms ms after the next-episode button, its countdown is 5-10 s" }
+}
+
+function Stop-OnNextEpisode {
+    # A way back that met a next-episode button (DW-146): no more keys. The marker `watch-prompt:` takes the step to the branch of that
+    # button (no way back, /browse at once); the guard's own count of stopped clicks is read here.
+    param($Back, [string]$At)
+    # A guard that cannot be read gives null, not 0: the record then says the count is unknown.
+    $guard = $null
+    try { $guard = (Invoke-PageEvaluate -Expression $WatchPromptStateExpression) | ConvertFrom-Json } catch { Note "watch-keys: the guard could not be read at ${At}: $($_.Exception.Message)" }
+    $script:watchPrompt = [ordered]@{ at = $At; uia = $Back.stoppedBy; t = $(if ($null -ne $guard) { $guard.nextT } else { $null }); stopped = $(if ($null -ne $guard) { [int]$guard.stopped } else { $null }) }
+    throw "watch-prompt: $($Back.stoppedBy) at $At"
+}

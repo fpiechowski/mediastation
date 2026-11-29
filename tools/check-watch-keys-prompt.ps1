@@ -86,6 +86,11 @@
       next-guard-gone   no `nextMs` at the exit: the problem `watch-keys-next-late` (unknown time), no silent pass.
       paused-left-no-key, -played-on, -out-of-bounds  the other outcomes of the arrow, each with its label (DW-156).
       paused-left-no-seek  (DW-156) the arrow reaches the page but does not seek: the problem names `outcome no-seek`, one record.
+      r5-late-arrow, r5-not-stopped, r5-ring-lost, r5-guard-gone-after-ok  (review of 13.10) R5 at the OK: a late arrow is no
+                        problem; a click the guard did not stop, a lost ring or an unreadable guard is.
+      r5-next-in-ring-wait, r5-guard-gone-before-ok  a next-episode button or an unreadable guard during the 2 s ring wait: no OK.
+      next-in-timeline-back, next-in-paused-wait, panel-stop-next  the next-episode button in the way back of the timeline, in the
+                        5 s wait of c, and at a panel stop with the bar's ring standing: no further key, the exit is timed.
 
     Every case that leaves the player checks that `keydown` is 0 when /browse opens, because Open-Address reads the
     silence of the page first. Nothing is started: no app, no browser, no log. Exit code 0 only when every case passes, else 1.
@@ -174,6 +179,10 @@ function New-Sim {
         # `onHold` and `onRelease` hooks of the held key, `afterKeyUp` the actions after its release, `driftAfterBack` that the video plays on
         # once the way back wrote its `-back` record, `waitPolls` the evaluations of a `Wait-For` condition while a button is shown.
         promptRinged = $false; nextAt = $null; seenUia = $null; nextMsValue = 100; pending = $null; onHold = $null; onRelease = $null; afterKeyUp = -1; driftAfterBack = $false; waitPolls = 0
+        # Review of 13.10: `nextT` the position at the next-episode button, `guardThrows` that the guard state cannot be read, `onDom` a hook of each
+        # read of the driver's view, `pendingAfter` the probe reads that pass before `pending` shows, `probePolls` the probe reads while a button is shown.
+        # `nextAtStop` that the next-episode button shows once a panel stop is thrown.
+        nextT = $null; guardThrows = $false; onDom = $null; pendingAfter = 0; probePolls = 0; nextAtStop = $false
         targets = New-Object System.Collections.Generic.List[string]
         backs = New-Object System.Collections.Generic.List[bool]
         evidence = New-Object System.Collections.Generic.List[string]
@@ -185,7 +194,7 @@ function Show-Prompt {
     param($Sim, [string]$Uia = 'player-skip-intro')
     $Sim.prompt = $Uia
     if ($Sim.guard -and $null -eq $Sim.seenAt) { $Sim.seenAt = 1.0; $Sim.seenT = $Sim.t; $Sim.seenUia = $Uia }
-    if ($Sim.guard -and $null -eq $Sim.nextAt -and $Uia -like 'next-episode-seamless-button*') { $Sim.nextAt = 1.0 }
+    if ($Sim.guard -and $null -eq $Sim.nextAt -and $Uia -like 'next-episode-seamless-button*') { $Sim.nextAt = 1.0; $Sim.nextT = $Sim.t }
 }
 
 function Send-Trusted {
@@ -388,7 +397,10 @@ function Get-WatchProbe {
     $s = $script:sim
     if ($s.probeFailsAfterStop -and $null -ne $script:watchPanel) { throw 'simulated: the probe failed after the stop' }
     # A button that shows between two reads of the probe: the guard sees it at once.
-    if ($null -ne $s.pending) { $uiaNow = $s.pending; $s.pending = $null; Show-Prompt $s $uiaNow }
+    if ($null -ne $script:watchPanel -and $s.nextAtStop -and $null -eq $s.nextAt) { Show-Prompt $s 'next-episode-seamless-button-draining' }
+    if ($null -ne $s.pending -and $s.pendingAfter -gt 0) { $s.pendingAfter-- }
+    elseif ($null -ne $s.pending) { $uiaNow = $s.pending; $s.pending = $null; Show-Prompt $s $uiaNow }
+    if ($null -ne $s.prompt) { $s.probePolls++ }
     # A stopped step waits for the ring of the bar to go (the driver drops it 6 s after the last key): by the next read it has.
     if ($null -ne $script:watchPanel -and $s.barExpires) { $s.barRing = $null; $s.onTimeline = $false }
     $ringUia = if ($s.onTimeline) { 'timeline' } elseif ($null -ne $s.barRing) { $script:SimRow[$s.barRing] } else { $null }
@@ -403,16 +415,18 @@ function Invoke-PageEvaluate {
     if ($Expression -like '*progress-card*searchParams*') { return '81234567' }
     switch -CaseSensitive ($Expression) {
         'GUARD-INSTALL' {
-            $s.guard = $true; $s.installs++; $s.seenAt = $null; $s.seenT = $null; $s.seenUia = $null; $s.nextAt = $null; $s.stopped = 0
+            $s.guard = $true; $s.installs++; $s.seenAt = $null; $s.seenT = $null; $s.seenUia = $null; $s.nextAt = $null; $s.nextT = $null; $s.stopped = 0
             if ($null -ne $s.prompt) { Show-Prompt $s $s.prompt }
             return $true
         }
         'GUARD-STATE' {
+            if ($s.guardThrows) { throw 'simulated: the guard state could not be read' }
             if (-not $s.guard) { return 'null' }
-            return ([ordered]@{ seenAt = $s.seenAt; uia = $(if ($null -eq $s.seenAt) { $null } else { $s.seenUia }); t = $s.seenT; nextAt = $s.nextAt; stopped = $s.stopped; panelStopped = $s.panelStopped; nextStopped = $s.nextStopped; volumeStopped = $s.volumeStopped; timelineStopped = $s.timelineStopped } | ConvertTo-Json -Compress)
+            return ([ordered]@{ seenAt = $s.seenAt; uia = $(if ($null -eq $s.seenAt) { $null } else { $s.seenUia }); t = $s.seenT; nextAt = $s.nextAt; nextT = $s.nextT; stopped = $s.stopped; panelStopped = $s.panelStopped; nextStopped = $s.nextStopped; volumeStopped = $s.volumeStopped; timelineStopped = $s.timelineStopped } | ConvertTo-Json -Compress)
         }
         # The idle controls are hidden (none in the DOM), so down takes the wake path of the driver, unless the case keeps them.
         'DOM' {
+            if ($null -ne $s.onDom) { & $s.onDom $s }
             $controls = if ($null -ne $s.barRing -or $s.onTimeline) { @($script:SimRow | Where-Object { -not ($s.film -and $_ -ceq 'control-episodes') }) } else { @() }
             return ([ordered]@{ t = $s.t; paused = $s.paused; prompts = @(); overlay = @(); controls = $controls; controlsInDom = $s.controlsInDom; panel = $s.panel; ring = $(if ($s.promptRinged -and $null -ne $s.prompt) { $s.prompt } else { $null }) } | ConvertTo-Json -Compress)
         }
@@ -1038,6 +1052,9 @@ $na = @(Get-Records 'watch-keys-not-applicable')
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), records $($na.Count), actions $($sim.actions.Count), after release $($sim.afterKeyUp), browse $($sim.browse.Count)"
 $ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $false -and $na.Count -eq 1 -and $na[0].at -ceq 'watch-keys-held' -and $na[0].uia -ceq 'next-episode-seamless-button-draining' -and $null -eq $na[0].returnPresses -and $na[0].leftAfterMs -eq 100
 $ok = $ok -and $sim.afterKeyUp -gt 0 -and $sim.actions.Count -eq $sim.afterKeyUp -and @(Get-Records 'watch-keys-held-series').Count -eq 0 -and $sim.browse.Count -eq 1 -and $sim.keydownAtBrowse -eq 0
+# Review of 13.10: both loops end at the read that saw the button; the other three reads are R5 (no skip button, so no OK) and the exit (position, `leftAfterMs`).
+$why += ", probe reads with the button $($sim.probePolls)"
+$ok = $ok -and $sim.probePolls -eq 4
 Report -Name 'next-in-held' -Ok $ok -Detail $why
 
 # The skip button of the paused left, then the next-episode button during the way back: the loop stops with no further key.
@@ -1107,12 +1124,14 @@ Report -Name 'r5-next-shown' -Ok $ok -Detail $why
 
 # The next-episode button shows during the way back of the held series (after the key was released): no further key, the branch of that button.
 $sim = New-Sim
-$sim.onRelease = { param($Sim) $Sim.t = 3268 + 40 }
+# The guard stopped 2 clicks before: the record takes that count (and the position at the button) from the guard.
+$sim.onRelease = { param($Sim) $Sim.t = 3268 + 40; $Sim.stopped = 2 }
 $sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'left' -and $Sim.afterKeyUp -gt 0 -and $null -eq $Sim.nextAt -and $null -eq $Sim.pending) { $Sim.pending = 'next-episode-seamless-button-draining' } }
 $r = Invoke-Step
 $na = @(Get-Records 'watch-keys-not-applicable')
-$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), records $($na.Count), at '$(if ($na.Count) { $na[0].at })', last key '$($sim.actions[$sim.actions.Count - 1])', browse $($sim.browse.Count)"
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), records $($na.Count), at '$(if ($na.Count) { $na[0].at })', stopped '$(if ($na.Count) { $na[0].stopped })', t '$(if ($na.Count) { $na[0].t })', last key '$($sim.actions[$sim.actions.Count - 1])', browse $($sim.browse.Count)"
 $ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $false -and $na.Count -eq 1 -and $na[0].at -ceq 'watch-keys-held-back' -and "$($na[0].uia)" -like 'next-episode-seamless-button*' -and $null -eq $na[0].returnPresses -and "$($na[0].returnSkipped)".Length -gt 0 -and $na[0].leftAfterMs -eq 100
+$ok = $ok -and $na[0].stopped -eq 2 -and $null -ne $na[0].t
 $ok = $ok -and $sim.actions[$sim.actions.Count - 1] -ceq 'left' -and $sim.browse.Count -eq 1 -and $sim.keydownZeroed -eq 1 -and $sim.keydownAtBrowse -eq 0
 Report -Name 'next-in-held-back' -Ok $ok -Detail $why
 
@@ -1143,8 +1162,79 @@ Test-LeftOutcome -Name 'paused-left-played-on' -Outcome 'played-on' -OnKey { par
 # A seek of 3 s: the position moved, but not into the bounds of a skip.
 Test-LeftOutcome -Name 'paused-left-out-of-bounds' -Outcome 'out-of-bounds' -OnKey { param($Sim, $Kind, $N) } -LeftSkip -3
 
+# Independent review of 13.10. R5 at a ringed skip button at the start, with one change at the OK each: the result in problems and record.
+function Test-R5Fault {
+    param([string]$Name, [scriptblock]$OnKey, [string[]]$Problems, [scriptblock]$Record)
+    $script:sim = New-Sim -T 12
+    Show-Prompt $script:sim
+    $script:sim.promptRinged = $true
+    $script:sim.onKey = $OnKey
+    $r = Invoke-Step
+    $r5 = @(Get-Records 'watch-keys-r5')
+    $why = "problems [$($script:sim.problems -join '; ')], thrown '$($r.thrown)', r5 $($r5.Count)"
+    $ok = $null -eq $r.thrown -and ($script:sim.problems -join '|') -ceq ($Problems -join '|') -and $r5.Count -eq 1 -and $r5[0].checked -eq $true -and (& $Record $r5[0])
+    Report -Name $Name -Ok $ok -Detail $why
+}
+# A late arrow of a held series of f comes in after the mark: OK sent no key, so no problem.
+Test-R5Fault -Name 'r5-late-arrow' -OnKey { param($Sim, $Kind, $N) if ($Kind -ceq 'ok') { Send-Trusted $Sim 'ArrowRight' } } -Problems @() -Record { param($x) $x.dispatched -eq 0 }
+# OK does not reach the button: the guard stops nothing and no result names `prompt`.
+Test-R5Fault -Name 'r5-not-stopped' -OnKey { param($Sim, $Kind, $N) if ($Kind -ceq 'ok') { $Sim.skip = $true } } -Problems @('watch-keys-r5: the guard stopped 0 click(s) after OK on player-skip-intro, expected 1', 'watch-keys-r5: pageActionResult target [] after OK on player-skip-intro, expected prompt') -Record { param($x) $x.stoppedAfter -eq 0 }
+# The ring leaves the button at the OK.
+Test-R5Fault -Name 'r5-ring-lost' -OnKey { param($Sim, $Kind, $N) if ($Kind -ceq 'ok') { $Sim.promptRinged = $false } } -Problems @('watch-keys-r5: the ring is not on player-skip-intro after OK') -Record { param($x) $x.ringAfter -eq $false }
+# The guard cannot be read after the OK: a problem, and null (not a count) in the record.
+Test-R5Fault -Name 'r5-guard-gone-after-ok' -OnKey { param($Sim, $Kind, $N) if ($Kind -ceq 'ok') { $Sim.guardThrows = $true } } -Problems @('watch-keys-r5: the guard could not be read after OK on player-skip-intro') -Record { param($x) $null -eq $x.stoppedAfter }
 
-$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'bar-not-shown', 'bar-ring-stuck', 'bar-ring-stays', 'bar-ring-stays-at-end', 'panel-back-no-ring', 'next-click-stopped', 'panel-not-opened', 'bar-ring-stays-after-stop', 'panel-stays-open', 'panel-stays-open-far', 'panel-state-unknown', 'panel-ring-off', 'panel-click-stopped', 'panel-guard-unreadable', 'panel-closed-in-walk', 'panel-selected-last', 'controls-in-dom', 'speed-not-opened', 'speed-not-held', 'speed-ring-off', 'speed-rate-changed', 'speed-back-no-ring', 'episodes-skipped', 'episodes-not-opened', 'episodes-ring-off', 'side-panels-whole', 'volume-not-opened', 'volume-mute-toggled', 'volume-not-held', 'volume-restored', 'volume-low-first-up', 'volume-click-stopped', 'timeline-pointer-stopped', 'timeline-not-reached', 'timeline-down-stays', 'timeline-no-seek', 'memory-not-kept', 'memory-timeline-not-kept', 'memory-back-ring-stays', 'r5-pass', 'r5-key', 'r5-no-ring', 'r5-bar-ring', 'next-in-playing-wait', 'next-in-held', 'next-in-way-back', 'next-late', 'way-back-playing', 'paused-left-no-seek', 'r5-panel-open', 'r5-next-shown', 'next-in-held-back', 'next-guard-gone', 'paused-left-no-key', 'paused-left-played-on', 'paused-left-out-of-bounds'
+# During the 2 s wait of R5 for the ring (the second read of the driver's view) a next-episode button shows, or the guard cannot be read: no OK.
+function Test-R5BeforeOk {
+    param([string]$Name, [scriptblock]$OnSecondDom, [string]$Skipped, [string]$ReturnSkipped)
+    $script:sim = New-Sim -T 12
+    Show-Prompt $script:sim
+    $script:sim.promptRinged = $true
+    $script:sim.domReads = 0
+    $script:sim.onSecondDom = $OnSecondDom
+    $script:sim.onDom = { param($Sim) $Sim.domReads++; if ($Sim.domReads -eq 2) { & $Sim.onSecondDom $Sim } }
+    $r = Invoke-Step
+    $r5 = @(Get-Records 'watch-keys-r5')
+    $na = @(Get-Records 'watch-keys-not-applicable')
+    $why = "problems [$($script:sim.problems -join '; ')], thrown '$($r.thrown)', r5 $($r5.Count), skipped '$(if ($r5.Count) { $r5[0].skipped })', actions $($script:sim.actions.Count), returnSkipped '$(if ($na.Count) { $na[0].returnSkipped })'"
+    $ok = $null -eq $r.thrown -and $script:sim.problems.Count -eq 0 -and $script:sim.actions.Count -eq 0 -and $r5.Count -eq 1 -and $r5[0].checked -eq $false -and "$($r5[0].skipped)" -ceq $Skipped -and $na.Count -eq 1 -and "$($na[0].returnSkipped)" -like $ReturnSkipped -and $script:sim.browse.Count -eq 1
+    Report -Name $Name -Ok $ok -Detail $why
+}
+Test-R5BeforeOk -Name 'r5-next-in-ring-wait' -OnSecondDom { param($Sim) $Sim.nextAt = 1.0; $Sim.nextT = $Sim.t } -Skipped 'the next-episode button is shown too' -ReturnSkipped 'next-episode button on the way back*'
+Test-R5BeforeOk -Name 'r5-guard-gone-before-ok' -OnSecondDom { param($Sim) $Sim.guardThrows = $true } -Skipped 'the guard could not be read before OK' -ReturnSkipped ''
+
+# DW-146 on the way back of the timeline (ticket 13.8, (29)): the button shows after the last assertion of the left key, so the way back meets it.
+$sim = New-Sim
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'left' -and $Sim.onTimeline -and $null -eq $Sim.nextAt -and $null -eq $Sim.pending) { $Sim.pending = 'next-episode-seamless-button-draining'; $Sim.pendingAfter = 2 } }
+$r = Invoke-Step
+$na = @(Get-Records 'watch-keys-not-applicable')
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran), records $($na.Count), at '$(if ($na.Count) { $na[0].at })', seek records $(@(Get-Records 'watch-keys-timeline-seek').Count), last key '$($sim.actions[$sim.actions.Count - 1])', browse $($sim.browse.Count)"
+$ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $r.ran -eq $false -and $na.Count -eq 1 -and $na[0].at -ceq 'watch-keys-timeline-restore' -and "$($na[0].uia)" -like 'next-episode-seamless-button*' -and $na[0].leftAfterMs -eq 100
+$ok = $ok -and @(Get-Records 'watch-keys-timeline-seek').Count -eq 0 -and $sim.actions[$sim.actions.Count - 1] -ceq 'left' -and $sim.browse.Count -eq 1 -and $sim.keydownAtBrowse -eq 0
+Report -Name 'next-in-timeline-back' -Ok $ok -Detail $why
+
+# DW-146 in the 5 s waits of c: the paused right reaches the page, the player does not seek, and the button shows. The wait ends at that read.
+$sim = New-Sim
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'right' -and $Sim.paused -and $N -eq 1) { Send-Trusted $Sim 'ArrowRight'; $Sim.skip = $true; $Sim.pending = 'next-episode-seamless-button-draining' } }
+$r = Invoke-Step
+$na = @(Get-Records 'watch-keys-not-applicable')
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', records $($na.Count), at '$(if ($na.Count) { $na[0].at })', polls $($sim.waitPolls), browse $($sim.browse.Count)"
+$ok = $null -eq $r.thrown -and $sim.problems.Count -eq 0 -and $na.Count -eq 1 -and $na[0].at -ceq 'watch-keys-paused-right-assert' -and $na[0].leftAfterMs -eq 100 -and $sim.waitPolls -eq 1 -and $sim.browse.Count -eq 1
+Report -Name 'next-in-paused-wait' -Ok $ok -Detail $why
+
+# A panel stop with the ring of the bar standing, and a next-episode button: no 8 s wait for the ring, the exit is timed (`leftAfterMs`).
+$sim = New-Sim
+$sim.opens = $false
+$sim.barExpires = $false
+$sim.nextAtStop = $true
+$r = Invoke-Step
+$stopped = @(Get-Records 'watch-keys-stopped')
+$why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', stopped $($stopped.Count), returnSkipped '$(if ($stopped.Count) { $stopped[0].returnSkipped })', probe reads with the button $($sim.probePolls), leftAfterMs '$(if ($stopped.Count) { $stopped[0].leftAfterMs })'"
+$ok = (Test-PanelStop -Result $r -At 'watch-keys-panel-open' -Problem 'watch-keys-panel-open: within 5 s no open panel*') -and "$($stopped[0].returnSkipped)" -like 'the bar still has the ring*' -and $stopped[0].leftAfterMs -eq 100 -and $sim.probePolls -eq 2 -and $sim.barClicks -eq 0 -and $sim.backs.Count -eq 0
+Report -Name 'panel-stop-next' -Ok $ok -Detail $why
+
+
+$names = 'no-prompt', 'prompt-at-start', 'prompt-midway', 'ring-no-prompt', 'new-document', 'next-episode', 'other-exception', 'bar-not-shown', 'bar-ring-stuck', 'bar-ring-stays', 'bar-ring-stays-at-end', 'panel-back-no-ring', 'next-click-stopped', 'panel-not-opened', 'bar-ring-stays-after-stop', 'panel-stays-open', 'panel-stays-open-far', 'panel-state-unknown', 'panel-ring-off', 'panel-click-stopped', 'panel-guard-unreadable', 'panel-closed-in-walk', 'panel-selected-last', 'controls-in-dom', 'speed-not-opened', 'speed-not-held', 'speed-ring-off', 'speed-rate-changed', 'speed-back-no-ring', 'episodes-skipped', 'episodes-not-opened', 'episodes-ring-off', 'side-panels-whole', 'volume-not-opened', 'volume-mute-toggled', 'volume-not-held', 'volume-restored', 'volume-low-first-up', 'volume-click-stopped', 'timeline-pointer-stopped', 'timeline-not-reached', 'timeline-down-stays', 'timeline-no-seek', 'memory-not-kept', 'memory-timeline-not-kept', 'memory-back-ring-stays', 'r5-pass', 'r5-key', 'r5-no-ring', 'r5-bar-ring', 'next-in-playing-wait', 'next-in-held', 'next-in-way-back', 'next-late', 'way-back-playing', 'paused-left-no-seek', 'r5-panel-open', 'r5-next-shown', 'next-in-held-back', 'next-guard-gone', 'paused-left-no-key', 'paused-left-played-on', 'paused-left-out-of-bounds', 'r5-late-arrow', 'r5-not-stopped', 'r5-ring-lost', 'r5-guard-gone-after-ok', 'r5-next-in-ring-wait', 'r5-guard-gone-before-ok', 'next-in-timeline-back', 'next-in-paused-wait', 'panel-stop-next'
 if ($BreakCase.Length -gt 0 -and $names -cnotcontains $BreakCase) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
 
 if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
