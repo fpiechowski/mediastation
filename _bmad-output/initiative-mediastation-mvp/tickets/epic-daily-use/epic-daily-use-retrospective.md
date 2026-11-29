@@ -157,8 +157,8 @@ Decyzja (2026-11-29 (auto), Retro): RM1 i RM2 to wpisy do zbudowania przed odbio
 Warunek wstępny: odbiór biegnie na produkcie z kodem tej epiki. Pierwsza aktualizacja z wersji starszej niż 14.2 idzie jeszcze starą drogą handoffu (P14.2, „Ryzyka”; AD-17 ryzyko przyjęte). Tag `v<semver>` to decyzja użytkownika.
 
 1. **Handoff z prawdziwym jobem zadania (DW-356, DW-357, DW-392, Done when 1):** aktualizacja przyciskiem; w logu wpis handoffu z `breakaway: true` (albo `superviseBreakawayRefused` i `superviseHandoffWaiting`); po handoffie żywy supervisor nowej wersji. DW-392 i B6: aktualizacja przy żywym Edge (Netflix w tle) i żywym Moonlight; oba przeżywają handoff i nowe dziecko je adoptuje. Przy odmowie breakaway: liczba procesów supervisora po dwóch aktualizacjach (B11).
-2. **Restart Windows i wylogowanie w okresie próbnym (DW-328, B1, B13):** po restarcie `superviseProbationResumed`, a po trzecim nieudanym starcie łącznie rollback. Po RM1: restart w czasie startu nowej wersji nie dodaje nieudanego startu (`failedStarts` w pliku bez zmiany). Brak `superviseProbationUnreadable` przy logowaniu.
-3. **Błąd configu w okresie próbnym (DW-376, B3):** `superviseChildConfigBlocked`, a po poprawie configu ta wersja nie zostaje odrzucona na stałe (`configChanged`). Po RM2 także dla pliku configu skopiowanego z innego komputera.
+2. **Restart Windows i wylogowanie w okresie próbnym (DW-328, B1, B13; stan po RM1, 14.14):** po restarcie `superviseProbationResumed`, a po trzecim nieudanym starcie łącznie rollback. Restart w czasie startu nowej wersji daje w logu `superviseSessionEnded` i nie dodaje nieudanego startu (`failedStarts` w `probation.json` bez zmiany, bez rollbacku). Brak `superviseProbationUnreadable` przy logowaniu.
+3. **Błąd configu w okresie próbnym (DW-376, B3; stan po RM2, 14.15):** `superviseChildConfigBlocked`, a po poprawie configu ta wersja nie zostaje odrzucona na stałe (`configChanged`), także dla pliku configu skopiowanego z innego komputera albo z pendrive'a ze starszą datą zapisu. Poza zakresem odbioru: plik nadpisany w miejscu plikiem ze starszą datą zapisu (DW-399).
 4. **Przycisk aktualizacji w trakcie dobowego sprawdzenia (DW-380):** jedno OK daje pobranie i nową wersję; w logu `updateCheckCancelled`.
 5. **Home przy zawieszonym shellu (DW-31):** brak ducha `dwm` nad shellem, Home z pilota przywraca ekran główny, nie otwiera przeglądarki.
 6. **Hook zdjęty przez system bez trzymanego klawisza (DW-333, B15):** Home i strzałki działają po długiej przerwie bez klawisza; brak wpisu przy udanym odświeżeniu (AD-8). Okno ślepe trwa do 10 s. Klawisze pilota w strumieniu Moonlight działają jak przed epiką (odświeżenie stawia hooki MediaStation przed hookiem Moonlighta).
@@ -180,6 +180,16 @@ Warunek wstępny: odbiór biegnie na produkcie z kodem tej epiki. Pierwsza aktua
 - **D8 (Sofia, backlog, A1):** podział `SupervisorRun.cs` przed następną zmianą AD-17.
 - **D9 (Program Lead / użytkownik, C1, C5):** budżet limitu 5 h przy dwóch budowach naraz.
 
+## Remediacja po retro (2026-11-29)
+
+Źródło: brief Epic leada z 2026-11-29 22:57 i `git log` (SHA sprawdzone). Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series).
+
+- **14.14 (RM1, B1), scalenie `7afaaeec`.** Winston dopisał w AD-17 punkt „Koniec sesji Windows” (`f58144bb`). `SupervisorRun` czyta port `SupervisorPorts.SessionEnd`. Po sygnale pisze `superviseSessionEnded`. Wtedy nie liczy nieudanego startu, nie robi rollbacku i nie zmienia pliku próby. Adapter `SessionEndSignalSource` ustawia `SetProcessShutdownParameters(0x3FF, SHUTDOWN_NORETRY)`. Dowód „pada przed poprawką”: na bazie czerwone asercje w 10 z 167 testów (z asercji, nie z kompilacji, jak chce D6).
+- **14.15 (RM2, B3), scalenie `5cb87978`.** Stempel configu to najpóźniejszy z trzech czasów: zapisu pliku, utworzenia pliku i zapisu folderu `config\`. Przed poprawką dwa testy były czerwone na asercji. Nowy wpis DW-399: plik nadpisany w miejscu plikiem ze starszą datą zapisu dalej nie jest wykrywany.
+- **Wpisy rejestru:** Sofia dopisała remediację w `743d22f5`: DW-396 (RM3: pid bez sesji wychodzi z dziennika bez odciszenia), DW-397 (RM4: brzegi supervisora po 14.2–14.4), DW-398 (RM4: `IsChromiumKiosk` dla aplikacji Electron).
+- **Weryfikacja zintegrowana:** na `master` `7afaaeec` `dotnet test --filter "Category!=Desktop"` daje 5667 zielonych, exit 0. Każdy żywy punkt to `not-applicable` z powodem `live checks off`.
+- **Skutek dla retro:** B1 i B3 są naprawione w kodzie. Punkty 2 i 3 listy odbioru opisują teraz stan po RM1 i RM2. D1 (Winston) ma już punkt „Koniec sesji Windows” w AD-17; reszta D1 bez zmiany. Werdykt bez zmiany: `accepted-with-open-items`.
+
 ## Rekordy decyzji
 
 Test z `acceptance-verdict.md`. Tryb headless tylko proponuje; żaden plik nie powstał.
@@ -199,7 +209,8 @@ Inne decyzje planów (14.6 brak wpisu przy udanym odświeżeniu: AD-8; 14.12 tok
 - Done when 1–8 są spełnione w kodzie, testach i rejestrze (A5). Dowód „pada przed poprawką” w 14.2–14.4 to błąd kompilacji (A5a); to luka dowodu, nie porażka kryterium.
 - Żaden wpis nie sprawdził zachowania na prawdziwym sprzęcie (live checks off). To nie jest porażka kryterium: Done when 7 kieruje prawdziwe użycie do odbioru na UM760.
 - Otwarte pozycje mają właściciela: lista odbioru (2), D1–D9 i pozycje z sekcji B.
-- Przegląd całości: 0 ustaleń blocking; should-fix B1 i B3 idą do remediacji przed odbiorem (RM1, RM2), B2, B4–B6 mają właściciela (DW-378, RM3, DW-392).
+- Przegląd całości: 0 ustaleń blocking; should-fix B1 i B3 są naprawione przez remediację przed odbiorem (RM1 = 14.14, RM2 = 14.15; sekcja „Remediacja po retro”), B2, B4–B6 mają właściciela (DW-378, DW-396, DW-392).
+- Po remediacji werdykt zostaje `accepted-with-open-items`: wszystkie 15 wpisów są `done`, a na `master` `7afaaeec` `dotnet test --filter "Category!=Desktop"` daje 5667 zielonych.
 - Gdy odbiór na UM760 da czerwony wynik w punkcie 1–3 listy odbioru (handoff, okres próbny, błąd configu), werdykt zmienia się na `rejected` do czasu poprawki: te ścieżki zostawiają Elizę bez supervisora albo bez drogi powrotu. To samo, gdy żywy Edge albo Moonlight ginie przy handoffie (punkt 1, B6): to łamie „Must not change” epiki.
 
 ## Decyzje `(auto)` epiki (do potwierdzenia albo uchylenia przez użytkownika)
