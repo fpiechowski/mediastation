@@ -79,6 +79,8 @@
     <Compile Include="..\..\src\MediaStation.App\Supervise\SuperviseMode.cs" Link="App\SuperviseMode.cs" />
     <!-- Ticket 11.11: handoff, readiness and the version switch (AD-17). SuperviseMode builds the platform ports; the rest has its own tests. -->
     <Compile Include="..\..\src\MediaStation.App\Supervise\SupervisorHandoffPlatform.cs" Link="App\SupervisorHandoffPlatform.cs" />
+    <!-- Ticket 14.2: the start of the new supervisor with CreateProcess (breakaway from the job, DW-356). -->
+    <Compile Include="..\..\src\MediaStation.App\Supervise\NewSupervisorProcess.cs" Link="App\NewSupervisorProcess.cs" />
     <!-- Ticket 11.12: the cleanup guard on a real folder and a real process, and the list of rejected versions. -->
     <Compile Include="..\..\src\MediaStation.App\Supervise\VersionFolderStore.cs" Link="App\VersionFolderStore.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessImagePaths.cs" Link="App\ProcessImagePaths.cs" />

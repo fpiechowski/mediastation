@@ -65,11 +65,44 @@ public interface IHandoffPort
     void RepointTask(string taskName, string exePath, string arguments, string workingDirectory);
 
     /// <summary>
-    /// Starts the new supervisor and returns its pid. It must outlive this process: whether a plain process start survives the end of the task instance
-    /// is shown by run H of <c>tools/check-supervise.ps1</c> (the new supervisor alive 30 s after the old one ended); if it does not, the start needs a breakaway from the job of the task.
+    /// Starts the new supervisor and returns its handle (AD-17, ticket 14.2, DW-356). It must outlive this process, so the adapter starts it with a breakaway from the job of the task
+    /// instance; when the job refuses (<c>ERROR_ACCESS_DENIED</c>) it starts it once more without the breakaway and says so in <see cref="INewSupervisor.BreakawayRefusedError"/>.
     /// </summary>
-    /// <exception cref="Exception">Any failure; the task is then pointed back at this version.</exception>
-    int StartSupervisor(string exePath, string workingDirectory, IReadOnlyList<string> arguments);
+    /// <exception cref="Exception">Any failure to start; the task is then pointed back at this version.</exception>
+    INewSupervisor StartSupervisor(string exePath, string workingDirectory, IReadOnlyList<string> arguments);
+
+    /// <summary>
+    /// True when the named readiness event of the supervisor with this pid exists (AD-17, ticket 14.2, DW-357): the new supervisor creates it before its first child, so it proves that the
+    /// new supervisor is alive and in its loop. The adapter only opens the event and closes it at once; a failure is <c>false</c>.
+    /// </summary>
+    bool ReadyEventExists(int supervisorPid);
+}
+
+/// <summary>
+/// The new supervisor that a handoff or a rollback has started (AD-17, ticket 14.2). The adapter in App holds the process handle from <c>CreateProcess</c>, so the exit code is
+/// known also when the process is already gone. The handle is not the process: <see cref="IDisposable.Dispose"/> closes the handle and leaves the process alone.
+/// </summary>
+public interface INewSupervisor : IDisposable
+{
+    int Id { get; }
+
+    /// <summary>True when the process started outside the job of the task instance (with <c>CREATE_BREAKAWAY_FROM_JOB</c>); false after a refusal.</summary>
+    bool Breakaway { get; }
+
+    /// <summary>The Win32 error of the refused breakaway (<c>ERROR_ACCESS_DENIED</c>, 5) when the process was started once more without it; <c>null</c> otherwise.</summary>
+    int? BreakawayRefusedError { get; }
+
+    bool HasExited { get; }
+
+    /// <summary>The exit code of the process; valid when <see cref="HasExited"/> is true.</summary>
+    int ExitCode { get; }
+
+    /// <summary>Completes with the exit code of the process, unchanged.</summary>
+    Task<int> WaitForExitAsync(CancellationToken cancellationToken);
+
+    /// <summary>Ends the process of the new supervisor, and only it: it has no child yet, because no readiness was proved.</summary>
+    /// <exception cref="Exception">Any failure, for example when the process has just ended; <see cref="SupervisorRun"/> logs it.</exception>
+    void Kill();
 }
 
 /// <summary>The list of rejected versions in the data root (AD-17, ticket 11.12). The adapter in App writes the file atomically.</summary>
@@ -127,6 +160,12 @@ public static class SupervisorRun
 {
     public const string Src = "supervise";
 
+    /// <summary>How long the old supervisor waits for the readiness event of the new one (AD-17, ticket 14.2).</summary>
+    public static readonly TimeSpan HandoffObservationTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>The step of the observation: every step looks at the event, then at the process.</summary>
+    public static readonly TimeSpan HandoffObservationPoll = TimeSpan.FromMilliseconds(250);
+
     public static async Task<int> RunAsync(
         SupervisorPorts ports,
         ILog log,
@@ -156,9 +195,10 @@ public static class SupervisorRun
             {
                 // A start that throws never reported readiness, so it extends the running sequence of failures.
                 // On the third failed start the exception goes into the `superviseRollback` entry; a failed rollback falls through to the entry below, so one failure is one entry.
-                if (run.Policy.OnFailedStart() is RollbackDecision.RollBack rollBack && TryRollback(run, rollBack, childPid: null, exitCode: null, startError: ex))
+                if (run.Policy.OnFailedStart() is RollbackDecision.RollBack rollBack
+                    && await TryRollbackAsync(run, rollBack, childPid: null, exitCode: null, cancellationToken, startError: ex).ConfigureAwait(false) is { } startRolledBackCode)
                 {
-                    return 0;
+                    return startRolledBackCode;
                 }
 
                 var (delay, attempt) = backoff.Next(childWasReady: false);
@@ -186,17 +226,18 @@ public static class SupervisorRun
                 (exitCode, ready) = await WaitForChildAsync(run, child, pid, cancellationToken).ConfigureAwait(false);
             }
 
-            if (exitCode == (int)ExitCode.ApplyVersion && TryHandoff(ports, log, context, pid))
+            if (exitCode == (int)ExitCode.ApplyVersion && await TryHandoffAsync(run, pid, cancellationToken).ConfigureAwait(false) is { } handoffCode)
             {
-                return 0;
+                return handoffCode;
             }
 
             if (run.Policy.IsActive)
             {
                 // On probation every end without readiness is a failed start, whatever the code: a version that does not start with this installation is bad.
-                if (run.Policy.OnFailedStart() is RollbackDecision.RollBack rollBack && TryRollback(run, rollBack, pid, exitCode))
+                if (run.Policy.OnFailedStart() is RollbackDecision.RollBack rollBack
+                    && await TryRollbackAsync(run, rollBack, pid, exitCode, cancellationToken).ConfigureAwait(false) is { } rolledBackCode)
                 {
-                    return 0;
+                    return rolledBackCode;
                 }
             }
             else if (!SupervisorBackoff.ShouldRestart(exitCode))
@@ -429,10 +470,17 @@ public static class SupervisorRun
 
     /// <summary>
     /// The rollback (AD-17, ticket 11.12): the current version goes on the list of rejected versions, then the handoff of ticket 11.11 runs for the
-    /// version of <c>--rollback-to</c>, with a new supervisor that starts without <c>--rollback-to</c>. True when the new supervisor runs and this one is to end;
-    /// false after <c>superviseRollbackFailed</c>: the probation ends and the caller restarts the same version.
+    /// version of <c>--rollback-to</c>, with a new supervisor that starts without <c>--rollback-to</c>. Returns the code this supervisor ends with when the new
+    /// supervisor runs (0, or the code of the new supervisor after a refused breakaway); <c>null</c> after <c>superviseRollbackFailed</c>: the caller restarts the same
+    /// version, and <see cref="RollbackPolicy.OnRollbackFailed"/> says whether the probation goes on (ticket 14.2).
     /// </summary>
-    private static bool TryRollback(RunState run, RollbackDecision.RollBack decision, int? childPid, int? exitCode, Exception? startError = null)
+    private static async Task<int?> TryRollbackAsync(
+        RunState run,
+        RollbackDecision.RollBack decision,
+        int? childPid,
+        int? exitCode,
+        CancellationToken cancellationToken,
+        Exception? startError = null)
     {
         var install = run.Context.Install!;
         var data = new Dictionary<string, object?>();
@@ -453,38 +501,41 @@ public static class SupervisorRun
 
         Reject(run, install.CurrentVersion, decision.FailedStarts);
 
-        bool Fail(string reason, Exception? exception)
+        void Fail(SwitchFailure failure)
         {
-            run.Policy.OnRollbackFailed();
-            run.Log.Error(
-                Src,
-                "superviseRollbackFailed",
-                exception,
-                new Dictionary<string, object?> { ["reason"] = reason, ["version"] = decision.ToVersion });
-            return false;
+            run.Policy.OnRollbackFailed(failure.Reason);
+            var failed = new Dictionary<string, object?> { ["reason"] = failure.Reason, ["version"] = decision.ToVersion };
+            failure.AddTo(failed);
+            run.Log.Error(Src, "superviseRollbackFailed", failure.Exception, failed);
         }
 
         var planResult = SupervisorHandoff.PlanRollback(install, decision.ToVersion, run.Ports.Handoff.FileExists);
         if (planResult is not HandoffResult.Planned planned)
         {
-            return Fail(((HandoffResult.Rejected)planResult).Reason, null);
+            Fail(new SwitchFailure(((HandoffResult.Rejected)planResult).Reason));
+            return null;
         }
 
-        if (!Switch(run.Ports, run.Log, run.Context, planned.Plan, Fail, out var newPid))
+        var next = await SwitchAsync(run, planned.Plan, Fail, cancellationToken).ConfigureAwait(false);
+        if (next is null)
         {
-            return false;
+            return null;
         }
 
-        run.Log.Info(
-            Src,
-            "superviseRolledBack",
-            new Dictionary<string, object?>
-            {
-                ["fromVersion"] = install.CurrentVersion,
-                ["toVersion"] = decision.ToVersion,
-                ["supervisorPid"] = newPid,
-            });
-        return true;
+        using (next)
+        {
+            run.Log.Info(
+                Src,
+                "superviseRolledBack",
+                new Dictionary<string, object?>
+                {
+                    ["fromVersion"] = install.CurrentVersion,
+                    ["toVersion"] = decision.ToVersion,
+                    ["supervisorPid"] = next.Id,
+                    ["breakaway"] = next.Breakaway,
+                });
+            return await EndAfterSwitchAsync(run, next, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Writes the version on the list of rejected versions before the task is pointed away from it. A failure to read or write the list never stops the rollback.</summary>
@@ -506,110 +557,267 @@ public static class SupervisorRun
 
     /// <summary>
     /// The handoff after the exit code <see cref="ExitCode.ApplyVersion"/> (AD-17): read the request, plan, point the task at the new
-    /// version folder, start the new supervisor with <c>--rollback-to</c>. True when the new supervisor runs and this one is to end;
-    /// false after <c>superviseHandoffFailed</c> (the task is then back on this version) and the caller restarts the same version.
+    /// version folder, start the new supervisor with <c>--rollback-to</c> and wait for its readiness event. Returns the code this supervisor ends with when the new
+    /// supervisor runs (0, or the code of the new supervisor after a refused breakaway); <c>null</c> after <c>superviseHandoffFailed</c> (the task is then back on
+    /// this version when the new supervisor was started) and the caller restarts the same version.
     /// </summary>
-    private static bool TryHandoff(SupervisorPorts ports, ILog log, SupervisorContext context, int childPid)
+    private static async Task<int?> TryHandoffAsync(RunState run, int childPid, CancellationToken cancellationToken)
     {
+        var ports = run.Ports;
+        var log = run.Log;
         string? requestText;
         try
         {
-            requestText = ports.Handoff.ReadRequest(context.SupervisorPid);
+            requestText = ports.Handoff.ReadRequest(run.Context.SupervisorPid);
         }
         catch (Exception ex)
         {
-            return Fail(log, childPid, "noRequest", version: null, ex);
+            Fail(log, childPid, new SwitchFailure("noRequest", ex), version: null);
+            return null;
         }
 
         if (requestText is null || HandoffRequest.Parse(requestText) is not RequestParse<string>.Parsed request)
         {
-            return Fail(log, childPid, "noRequest", version: null);
+            Fail(log, childPid, new SwitchFailure("noRequest"), version: null);
+            return null;
         }
 
         var version = request.Value;
         log.Info(Src, "superviseHandoffRequested", new Dictionary<string, object?> { ["pid"] = childPid, ["version"] = version });
 
-        var planResult = SupervisorHandoff.Plan(context.Install, version, ports.Handoff.FileExists);
+        var planResult = SupervisorHandoff.Plan(run.Context.Install, version, ports.Handoff.FileExists);
         if (planResult is not HandoffResult.Planned planned)
         {
-            return Fail(log, childPid, ((HandoffResult.Rejected)planResult).Reason, version);
+            Fail(log, childPid, new SwitchFailure(((HandoffResult.Rejected)planResult).Reason), version);
+            return null;
         }
 
         var plan = planned.Plan;
-        if (!Switch(ports, log, context, plan, (reason, exception) => Fail(log, childPid, reason, version, exception), out var newPid))
+        var next = await SwitchAsync(run, plan, failure => Fail(log, childPid, failure, version), cancellationToken).ConfigureAwait(false);
+        if (next is null)
         {
-            return false;
+            return null;
         }
 
-        log.Info(
-            Src,
-            "superviseHandoff",
-            new Dictionary<string, object?>
-            {
-                ["fromVersion"] = plan.RollbackTo,
-                ["toVersion"] = version,
-                ["supervisorPid"] = newPid,
-                ["rollbackTo"] = plan.RollbackTo,
-            });
-        return true;
+        using (next)
+        {
+            log.Info(
+                Src,
+                "superviseHandoff",
+                new Dictionary<string, object?>
+                {
+                    ["fromVersion"] = plan.RollbackTo,
+                    ["toVersion"] = version,
+                    ["supervisorPid"] = next.Id,
+                    ["rollbackTo"] = plan.RollbackTo,
+                    ["breakaway"] = next.Breakaway,
+                });
+            return await EndAfterSwitchAsync(run, next, cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
-    /// The step that a handoff and a rollback share: point the task at the plan's exe (<c>superviseTaskRepointed</c>) and start the new supervisor from it. When the start fails the
-    /// task is pointed back at this version. A failure goes to <paramref name="fail"/> with the reason (<c>taskRepointFailed</c>, <c>startFailed</c>), which logs it and returns false.
+    /// What happens after the new supervisor has proved it is alive. Started outside the job of the task instance, it outlives this supervisor: this one ends with 0. Started
+    /// inside the job after a refused breakaway (<c>superviseHandoffWaiting</c>), it would die with the instance, so this supervisor waits for its end and ends with its code (AD-17, DW-356).
     /// </summary>
-    private static bool Switch(
-        SupervisorPorts ports,
-        ILog log,
-        SupervisorContext context,
-        HandoffPlan plan,
-        Func<string, Exception?, bool> fail,
-        out int newPid)
+    private static async Task<int> EndAfterSwitchAsync(RunState run, INewSupervisor next, CancellationToken cancellationToken)
     {
-        newPid = 0;
+        if (next.Breakaway)
+        {
+            return 0;
+        }
+
+        run.Log.Info(Src, "superviseHandoffWaiting", new Dictionary<string, object?> { ["supervisorPid"] = next.Id });
+        try
+        {
+            return await next.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            run.Log.Error(Src, "superviseHandoffWaitFailed", ex, new Dictionary<string, object?> { ["supervisorPid"] = next.Id });
+            return 1;
+        }
+    }
+
+    /// <summary>
+    /// The step that a handoff and a rollback share: point the task at the plan's exe (<c>superviseTaskRepointed</c>), start the new supervisor from it and wait for the proof
+    /// that it lives (AD-17, ticket 14.2). Returns the new supervisor on success; the caller owns it. Any failure points the task back at this version where the task was
+    /// already repointed and the new supervisor started, goes to <paramref name="fail"/> with the reason (<c>taskRepointFailed</c>, <c>startFailed</c>, <c>newSupervisorExited</c>,
+    /// <c>newSupervisorTimeout</c>) and returns <c>null</c>. Throws only <see cref="OperationCanceledException"/>.
+    /// </summary>
+    private static async Task<INewSupervisor?> SwitchAsync(
+        RunState run,
+        HandoffPlan plan,
+        Action<SwitchFailure> fail,
+        CancellationToken cancellationToken)
+    {
+        var ports = run.Ports;
+        var log = run.Log;
         try
         {
             ports.Handoff.RepointTask(plan.TaskName, plan.ExePath, plan.Arguments, plan.WorkingDirectory);
         }
         catch (Exception ex)
         {
-            return fail("taskRepointFailed", ex);
+            fail(new SwitchFailure("taskRepointFailed", ex));
+            return null;
         }
 
         log.Info(Src, "superviseTaskRepointed", new Dictionary<string, object?> { ["taskName"] = plan.TaskName, ["exe"] = plan.ExePath });
 
+        INewSupervisor next;
         try
         {
-            newPid = ports.Handoff.StartSupervisor(plan.ExePath, plan.WorkingDirectory, plan.SupervisorArguments);
+            next = ports.Handoff.StartSupervisor(plan.ExePath, plan.WorkingDirectory, plan.SupervisorArguments);
         }
         catch (Exception ex)
         {
-            // The task must not stay on a version whose supervisor did not start: point it back at this one.
-            try
-            {
-                ports.Handoff.RepointTask(plan.TaskName, context.ExePath, SupervisorHandoff.TaskArguments, context.WorkingDirectory);
-                log.Info(Src, "superviseTaskRepointed", new Dictionary<string, object?> { ["taskName"] = plan.TaskName, ["exe"] = context.ExePath });
-            }
-            catch (Exception restoreEx)
-            {
-                log.Error(Src, "superviseTaskRestoreFailed", restoreEx, new Dictionary<string, object?> { ["taskName"] = plan.TaskName, ["exe"] = context.ExePath });
-            }
-
-            return fail("startFailed", ex);
+            RestoreTask(run, plan);
+            fail(new SwitchFailure("startFailed", ex));
+            return null;
         }
 
-        return true;
+        var proved = false;
+        try
+        {
+            if (next.BreakawayRefusedError is { } refused)
+            {
+                log.Warn(Src, "superviseBreakawayRefused", new Dictionary<string, object?> { ["win32Error"] = refused });
+            }
+
+            var observation = await ObserveAsync(run, next, cancellationToken).ConfigureAwait(false);
+            if (observation.Failure is { } failure)
+            {
+                RestoreTask(run, plan);
+                fail(failure);
+                return null;
+            }
+
+            proved = true;
+            return next;
+        }
+        finally
+        {
+            if (!proved)
+            {
+                next.Dispose();
+            }
+        }
     }
 
-    private static bool Fail(ILog log, int childPid, string reason, string? version, Exception? exception = null)
+    /// <summary>The task must not stay on a version whose supervisor did not prove it lives: point it back at this one (<c>superviseTaskRestoreFailed</c> when that fails too).</summary>
+    private static void RestoreTask(RunState run, HandoffPlan plan)
     {
-        var data = new Dictionary<string, object?> { ["pid"] = childPid, ["reason"] = reason };
+        var context = run.Context;
+        try
+        {
+            run.Ports.Handoff.RepointTask(plan.TaskName, context.ExePath, SupervisorHandoff.TaskArguments, context.WorkingDirectory);
+            run.Log.Info(Src, "superviseTaskRepointed", new Dictionary<string, object?> { ["taskName"] = plan.TaskName, ["exe"] = context.ExePath });
+        }
+        catch (Exception restoreEx)
+        {
+            run.Log.Error(Src, "superviseTaskRestoreFailed", restoreEx, new Dictionary<string, object?> { ["taskName"] = plan.TaskName, ["exe"] = context.ExePath });
+        }
+    }
+
+    /// <summary>The result of <see cref="ObserveAsync"/>: <c>Failure</c> is <c>null</c> when the readiness event of the new supervisor exists.</summary>
+    private sealed record Observation(SwitchFailure? Failure);
+
+    /// <summary>
+    /// The proof of life (AD-17, ticket 14.2, DW-357): every step of <see cref="HandoffObservationPoll"/> looks at the event first and at the process second; the process that ended
+    /// without the event is <c>newSupervisorExited</c> (with its code), and no event after <see cref="HandoffObservationTimeout"/> ends the process of the new supervisor and is <c>newSupervisorTimeout</c>.
+    /// Time only from the injected <see cref="TimeProvider"/>. Never throws but <see cref="OperationCanceledException"/>.
+    /// </summary>
+    private static async Task<Observation> ObserveAsync(RunState run, INewSupervisor next, CancellationToken cancellationToken)
+    {
+        var deadline = run.Time.GetUtcNow() + HandoffObservationTimeout;
+        while (true)
+        {
+            if (ReadyEventExists(run, next))
+            {
+                return new Observation(null);
+            }
+
+            if (HasExited(next, out var code))
+            {
+                return new Observation(new SwitchFailure("newSupervisorExited", null, next.Id, code));
+            }
+
+            if (run.Time.GetUtcNow() >= deadline)
+            {
+                try
+                {
+                    next.Kill();
+                }
+                catch (Exception ex)
+                {
+                    run.Log.Warn(Src, "superviseNewSupervisorKillFailed", new Dictionary<string, object?> { ["supervisorPid"] = next.Id }, ex);
+                }
+
+                return new Observation(new SwitchFailure("newSupervisorTimeout", null, next.Id));
+            }
+
+            await Task.Delay(HandoffObservationPoll, run.Time, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static bool ReadyEventExists(RunState run, INewSupervisor next)
+    {
+        try
+        {
+            return run.Ports.Handoff.ReadyEventExists(next.Id);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool HasExited(INewSupervisor next, out int exitCode)
+    {
+        exitCode = 0;
+        try
+        {
+            if (!next.HasExited)
+            {
+                return false;
+            }
+
+            exitCode = next.ExitCode;
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Why a handoff or a rollback step failed: the reason, the exception, and, once the new supervisor was started, its pid and (<c>newSupervisorExited</c>) its exit code.</summary>
+    private sealed record SwitchFailure(string Reason, Exception? Exception = null, int? SupervisorPid = null, int? ExitCode = null)
+    {
+        public void AddTo(Dictionary<string, object?> data)
+        {
+            if (SupervisorPid is not null)
+            {
+                data["supervisorPid"] = SupervisorPid;
+            }
+
+            if (ExitCode is not null)
+            {
+                data["exitCode"] = ExitCode;
+            }
+        }
+    }
+
+    private static void Fail(ILog log, int childPid, SwitchFailure failure, string? version)
+    {
+        var data = new Dictionary<string, object?> { ["pid"] = childPid, ["reason"] = failure.Reason };
         if (version is not null)
         {
             data["version"] = version;
         }
 
-        log.Error(Src, "superviseHandoffFailed", exception, data);
-        return false;
+        failure.AddTo(data);
+        log.Error(Src, "superviseHandoffFailed", failure.Exception, data);
     }
 }

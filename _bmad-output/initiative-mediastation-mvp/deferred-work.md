@@ -3911,10 +3911,11 @@ source_spec: epic-deploy-resilience, ticket 11.11 (plan, `deferred`)
 severity: medium (niesprawdzone; bieg H `check-supervise.ps1` mierzy przeżycie próbkami do 30 s po końcu starego)
 reason: Nic w kodzie nie ustawia `CREATE_BREAKAWAY_FROM_JOB`. Gdy bieg H pokaże śmierć nowego supervisora, poprawka to flaga albo start przez `Run` zadania. Obie zmieniają sposób startu procesu, więc to zmiana zachowania.
 owner: epic-daily-use
-status: open
+status: done
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); decyzja w punkcie (1) wpisu 1 (Winston, AD-17), budowa we wpisie 2. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 Update 2026-11-29 (auto), Winston, wpis 14.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja (1) w AD-17 („Start i obserwacja nowego supervisora”): handoff i rollback startują nowego supervisora przez `CreateProcess` z `CREATE_BREAKAWAY_FROM_JOB`, więc koniec starego supervisora i instancji zadania go nie kończy; gdy job odmawia breakaway (`ERROR_ACCESS_DENIED`), jeden zwykły start z wpisem `superviseBreakawayRefused`, a stary supervisor czeka wtedy na koniec nowego, więc instancja zadania trwa, dopóki działa nowy; pole `breakaway` we wpisie `superviseHandoff` pokazuje drogę w odbiorze na UM760; buduje wpis 14.2.
+Update 2026-11-29 (auto), Dev 14.2, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), commit a64a7a50: zrobione. Handoff i rollback startują nowego supervisora przez `CreateProcess` z `CREATE_BREAKAWAY_FROM_JOB` (`SupervisorStart`, `NewSupervisorProcess`); `ERROR_ACCESS_DENIED` daje jeden zwykły start, wpis `superviseBreakawayRefused` i czekanie starego na koniec nowego (`superviseHandoffWaiting`); pole `breakaway` jest w `superviseHandoff` i `superviseRolledBack`. Dowód: testy jednostkowe i z prawdziwym `CreateProcess` (cmd.exe). Drogę breakaway i odmowę w prawdziwym jobie zadania sprawdza dopiero odbiór epiki na UM760 (kontrole na żywo wyłączone).
 
 ### DW-357: Gdy nowy supervisor wystartuje i od razu zginie, zadanie zostaje przepięte na nową wersję, a stary supervisor kończy się kodem 0 bez przywrócenia.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3923,11 +3924,12 @@ source_spec: epic-deploy-resilience, ticket 11.11 (plan, `deferred`)
 severity: medium (niesprawdzone; rollback po trzech nieudanych startach z 11.12 pokrywa część przypadków)
 reason: Przywrócenie przepiętego zadania jest tylko przy wyjątku z `StartSupervisor`. Śmierć nowego supervisora zaraz po starcie zostawia zadanie na nowej wersji bez nadzorcy. Poprawka wymaga nowej reguły w `TryHandoff` (obserwacja nowego procesu), czyli zmiany zachowania.
 owner: epic-daily-use
-status: open
+status: done
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dopisek z retro epiki (R2, P7; remediacja warunkowa RW1, objaw nie zgłoszony w zbiorczym odbiorze 2026-11-29): nowa wersja, która kończy się kodem 10 przed `RunAsync` (np. nieczytelny `install.json`), nie pisze logu; stary supervisor zwrócił już 0, zadanie wskazuje nową wersję, a okres próbny istnieje tylko w nowym procesie, więc nie ma rollbacku ani supervisora (`CompositionRoot.cs:93-99`, `SupervisorRun.cs:189-191`).
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); decyzja w punkcie (2) wpisu 1 (Winston, AD-17), budowa we wpisie 2. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 Update 2026-11-29 (auto), Winston, wpis 14.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja (2) w AD-17 („Start i obserwacja nowego supervisora”): stary supervisor czeka do 30 s, aż istnieje named event `Local\MediaStation.Ready.<pid nowego>`; koniec nowego przed nim (`newSupervisorExited`, także kod 10 bez logu) albo brak eventu w 30 s (`newSupervisorTimeout`, zabicie procesu nowego) cofa zadanie na bieżącą wersję i restartuje bieżącą wersję zamiast kodu 0; przejściowy błąd rollbacku zostawia okres próbny; buduje wpis 14.2.
+Update 2026-11-29 (auto), Dev 14.2, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), commit a64a7a50: zrobione. Po starcie stary supervisor czeka do 30 s na event `Local\MediaStation.Ready.<pid nowego>` (krok co 250 ms, najpierw event, potem koniec procesu). Koniec nowego przed eventem (`newSupervisorExited` z `exitCode`) albo brak eventu w 30 s (`newSupervisorTimeout`, `Kill` tylko procesu nowego) cofa zadanie na bieżącą wersję i restartuje ją po backoffie zamiast kodu 0. Przejściowy błąd rollbacku (`taskRepointFailed`, `startFailed`, `newSupervisorExited`, `newSupervisorTimeout`) zostawia okres próbny z licznikiem na limicie; odrzucony plan kończy go jak dotąd. Plik próby (14.3) i reguły kodów 3/6/0 (14.4) bez zmian.
 
 ### DW-358: `ScheduledTaskAction.Repoint` woła `RegisterTaskDefinition` z `TASK_LOGON_INTERACTIVE_TOKEN` i pustym użytkownikiem, a obiekty COM poza `service` nie są zwalniane.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4264,4 +4266,31 @@ source_spec: epic-moonlight-native, tickets 10.6, 10.12 (retro, F9)
 severity: low
 reason: Jeden uchwyt na każde Zamknij Moonlighta i na każdego kandydata adopcji zostaje do finalizacji.
 owner: initiative-shell-moonlight-settings
+status: open
+
+### DW-392: Po handoffie z breakaway przeglądarki i Moonlight starego dziecka zostają w jobie instancji zadania, która kończy się razem ze starym supervisorem.
+origin: Review 14.2 (2026-11-29 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Supervise/SupervisorHandoffPlatform.cs` (`StartSupervisor`); procesy hostów startowane przez dziecko
+source_spec: epic-daily-use, ticket 14.2 (review, adversarial 1)
+severity: medium (niesprawdzone)
+reason: Breakaway (AD-17, DW-356) dotyczy tylko nowego supervisora. Edge i Moonlight, które ma adoptować nowe dziecko (AD-10), wystartowały w jobie instancji zadania. Gdy Task Scheduler kończy procesy joba po końcu starego supervisora (to założenie DW-356), handoff zamyka przeglądarki i Moonlight mimo adopcji. Przed 14.2 było tak samo, więc to nie regresja. Rozstrzyga odbiór epiki na UM760 (czy po `superviseHandoff {breakaway: true}` przeglądarki żyją); jeśli nie żyją, decyzja w AD-17 (breakaway także dla hostów albo czekanie starego do adopcji) należy do architektury.
+owner: epic-daily-use (odbiór UM760, potem Winston przy AD-17)
+status: open
+
+### DW-393: Wpisy handoffu i rollbacku nie podają czasu do dowodu życia, więc zapasu względem `HandoffObservationTimeout` = 30 s nie widać w logu.
+origin: Review 14.2 (2026-11-29 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Supervise/SupervisorRun.cs` (`ObserveAsync`, `superviseHandoff`, `superviseRolledBack`, `superviseHandoffFailed`)
+source_spec: epic-daily-use, ticket 14.2 (review, adversarial 9)
+severity: low
+reason: Pierwszy start świeżo rozpakowanego exe (skan Defendera) może trwać długo. Pole w rodzaju `elapsedMs` pozwoliłoby odróżnić wolny start od zawieszonego. Plan 14.2 zabrania zmiany udanego handoffu poza polem `breakaway`, a nazwy pól ustala AD-17, więc pole wymaga decyzji w AD-17.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open
+
+### DW-394: `NamedReadinessEvent` nie sprawdza `createdNew`, więc event o tej samej nazwie trzymany przez inny proces (pid użyty ponownie) dałby fałszywy dowód życia.
+origin: Review 14.2 (2026-11-29 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Supervise/SupervisorHandoffPlatform.cs` (`NamedReadinessEvent`), `src/MediaStation.App/Supervise/SuperviseMode.cs`
+source_spec: epic-daily-use, ticket 14.2 (review, adversarial 14)
+severity: low (rzadkie: wymaga ponownego użycia pid, gdy ktoś jeszcze trzyma event)
+reason: Stary supervisor (14.2) uznaje istnienie `Local\MediaStation.Ready.<pid>` za dowód życia nowego. Jeśli pid nowego supervisora był pidem dawnego supervisora, a jego event trzyma jeszcze inny proces (np. osierocone dziecko), event istnieje, zanim nowy go utworzy. Naprawa: konstruktor z `out bool createdNew`, przy `false` wpis `warn` i `Reset()`. Poza plikami planu 14.2.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open

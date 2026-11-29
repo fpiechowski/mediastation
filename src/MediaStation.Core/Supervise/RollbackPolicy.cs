@@ -73,12 +73,31 @@ public sealed class RollbackPolicy
             return new RollbackDecision.Restart();
         }
 
-        _failedStarts++;
+        // The count stops at the limit: after a transient failure of the rollback the probation goes on, and the next failed start tries the rollback again (AD-17, ticket 14.2).
+        _failedStarts = Math.Min(_failedStarts + 1, FailedStartsLimit);
         return _failedStarts >= FailedStartsLimit
             ? new RollbackDecision.RollBack(_rollbackTo!, _failedStarts)
             : new RollbackDecision.Restart();
     }
 
-    /// <summary>The rollback could not be done: the probation ends and the same version goes on under the backoff.</summary>
-    public void OnRollbackFailed() => _active = false;
+    /// <summary>
+    /// The reasons of a rollback that failed for a cause outside the plan (AD-17, ticket 14.2): the task could not be repointed, the new supervisor did not start,
+    /// ended before its readiness event or gave none in time. The version to go back to may still be good.
+    /// </summary>
+    public static bool IsTransientFailure(string reason) =>
+        reason is "taskRepointFailed" or "startFailed" or "newSupervisorExited" or "newSupervisorTimeout";
+
+    /// <summary>
+    /// The rollback could not be done and the same version goes on under the backoff. A plan that was refused (<c>noExe</c>, <c>sameVersion</c>, <c>noTaskName</c>, ...) ends the probation.
+    /// A transient failure (<see cref="IsTransientFailure"/>) keeps it, with the count at <see cref="FailedStartsLimit"/>, so the next failed start rolls back again.
+    /// </summary>
+    public void OnRollbackFailed(string reason)
+    {
+        ArgumentNullException.ThrowIfNull(reason);
+
+        if (!IsTransientFailure(reason))
+        {
+            _active = false;
+        }
+    }
 }
