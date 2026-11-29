@@ -3,7 +3,7 @@ title: 'Po awarii następny start odcisza proces, którego sesja zniknęła z mi
 type: bugfix
 ticket: '8'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '34eeec280fb1bb5e5788779e5d1f07d92f8a0f4a'
 route: full
 route_source: pinned
