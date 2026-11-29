@@ -4267,3 +4267,30 @@ severity: low
 reason: Jeden uchwyt na każde Zamknij Moonlighta i na każdego kandydata adopcji zostaje do finalizacji.
 owner: initiative-shell-moonlight-settings
 status: open
+
+### DW-392: Po handoffie z breakaway przeglądarki i Moonlight starego dziecka zostają w jobie instancji zadania, która kończy się razem ze starym supervisorem.
+origin: Review 14.2 (2026-11-29 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Supervise/SupervisorHandoffPlatform.cs` (`StartSupervisor`); procesy hostów startowane przez dziecko
+source_spec: epic-daily-use, ticket 14.2 (review, adversarial 1)
+severity: medium (niesprawdzone)
+reason: Breakaway (AD-17, DW-356) dotyczy tylko nowego supervisora. Edge i Moonlight, które ma adoptować nowe dziecko (AD-10), wystartowały w jobie instancji zadania. Gdy Task Scheduler kończy procesy joba po końcu starego supervisora (to założenie DW-356), handoff zamyka przeglądarki i Moonlight mimo adopcji. Przed 14.2 było tak samo, więc to nie regresja. Rozstrzyga odbiór epiki na UM760 (czy po `superviseHandoff {breakaway: true}` przeglądarki żyją); jeśli nie żyją, decyzja w AD-17 (breakaway także dla hostów albo czekanie starego do adopcji) należy do architektury.
+owner: epic-daily-use (odbiór UM760, potem Winston przy AD-17)
+status: open
+
+### DW-393: Wpisy handoffu i rollbacku nie podają czasu do dowodu życia, więc zapasu względem `HandoffObservationTimeout` = 30 s nie widać w logu.
+origin: Review 14.2 (2026-11-29 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Supervise/SupervisorRun.cs` (`ObserveAsync`, `superviseHandoff`, `superviseRolledBack`, `superviseHandoffFailed`)
+source_spec: epic-daily-use, ticket 14.2 (review, adversarial 9)
+severity: low
+reason: Pierwszy start świeżo rozpakowanego exe (skan Defendera) może trwać długo. Pole w rodzaju `elapsedMs` pozwoliłoby odróżnić wolny start od zawieszonego. Plan 14.2 zabrania zmiany udanego handoffu poza polem `breakaway`, a nazwy pól ustala AD-17, więc pole wymaga decyzji w AD-17.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open
+
+### DW-394: `NamedReadinessEvent` nie sprawdza `createdNew`, więc event o tej samej nazwie trzymany przez inny proces (pid użyty ponownie) dałby fałszywy dowód życia.
+origin: Review 14.2 (2026-11-29 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Supervise/SupervisorHandoffPlatform.cs` (`NamedReadinessEvent`), `src/MediaStation.App/Supervise/SuperviseMode.cs`
+source_spec: epic-daily-use, ticket 14.2 (review, adversarial 14)
+severity: low (rzadkie: wymaga ponownego użycia pid, gdy ktoś jeszcze trzyma event)
+reason: Stary supervisor (14.2) uznaje istnienie `Local\MediaStation.Ready.<pid>` za dowód życia nowego. Jeśli pid nowego supervisora był pidem dawnego supervisora, a jego event trzyma jeszcze inny proces (np. osierocone dziecko), event istnieje, zanim nowy go utworzy. Naprawa: konstruktor z `out bool createdNew`, przy `false` wpis `warn` i `Reset()`. Poza plikami planu 14.2.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open

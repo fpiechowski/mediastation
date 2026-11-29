@@ -225,3 +225,38 @@ Status: built (Dev 14.2, 2026-11-29 (auto), ran on UM760: MEDIASTATION, F7BSI, E
 - `followup_review_recommended: true`. Powód: dwa wpisy `medium` zostały załatane (zasada: dwa i więcej). Niezweryfikowane ryzyko: działanie `CREATE_BREAKAWAY_FROM_JOB` i odmowy w prawdziwym jobie zadania oraz `ReadyEventExists` przy ACL prawdziwego eventu; testy używają `cmd.exe` i fałszywych portów, a kontrole na żywo są wyłączone.
 - Weryfikacja: build, `dotnet test --filter "Category!=Desktop"` (5416 testów, 0 błędów), dowód „pada przed poprawką” (kompilacja bazy pada) — szczegóły w `## Verification`.
 - Ryzyka: patrz wyżej; pierwsza aktualizacja z wersji starszej niż 14.2 idzie starą drogą (AD-17, ryzyko przyjęte). Odbiór epiki na UM760 sprawdza drogę z prawdziwym jobem (`breakaway` w logu).
+
+## Independent review
+
+Review 14.2, 2026-11-29 (auto), `bmad-review` (soczewki: adversarial, edge-case-hunter, verification-gap; każda w osobnym subagencie, bez wglądu w sekcję przeglądu planu), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Diff `43bda907..d4174ece` (`src`, `tests`). Brane pod uwagę też: `CREATE_BREAKAWAY_FROM_JOB` w prawdziwym jobie zadania, `ReadyEventExists` przy ACL prawdziwego eventu, AD-17 jako wiążąca. Wynik: 26 uwag (adversarial 15, edge 7, gap 4); łaty 4, odroczone 3, odrzucone pozostałe. Zgodność z AD-17 potwierdzona (adversarial 15), poza dwoma punktami niżej.
+
+**Łaty (commit `ade64528`):**
+- `[patch]` adversarial 3, adversarial 12, edge 1, edge 2, gap 2: `ReadyEventExists` czytał `UnauthorizedAccessException` (event jest, ACL odmawia `Modify`) jako brak eventu, więc żywy nowy supervisor ginąłby po 30 s. Teraz odmowa dostępu to `true`: istnienie eventu jest dowodem (AD-17). Nowy test `A_readiness_event_whose_acl_refuses_the_open_still_counts_as_there` (event z ACL tylko `Synchronize`; test sprawdza też, że `TryOpenExisting` rzuca). Ta łata zamyka uwagę z `deferred` we frontmatterze planu. Otwarcie przez `OpenEvent(SYNCHRONIZE)` (edge 2) niepotrzebne: odmowa i tak znaczy „jest”.
+- `[patch]` gap 3: gałąź „start rzuca” w rollbacku zwraca kod nowego supervisora po odmowie breakaway, a nie 0; bez testu. Nowy test `A_rollback_after_three_starts_that_throw_with_a_refused_breakaway_waits_for_the_new_supervisor_and_ends_with_its_code`.
+- `[patch]` gap 4: przejściowy błąd rollbacku z gałęzi „start rzuca” bez testu. Nowy test `A_transient_rollback_failure_after_starts_that_throw_keeps_the_probation_and_the_next_throwing_start_rolls_back_again` (dwa `superviseRollbackFailed` `startFailed`, `failedStarts` [3, 3], bez `superviseProbationEnded`).
+- `[patch]` adversarial 13: test `Kill` zabijał `cmd.exe`, a `ping` zostawał. Test startuje teraz `PING.EXE` wprost.
+
+**Odroczone (`deferred-work.md`):**
+- `[defer]` adversarial 1, adversarial 15 (luka): przeglądarki i Moonlight starego dziecka zostają w jobie instancji po handoffie z breakaway — DW-392. Nie regresja (przed 14.2 tak samo); rozstrzyga odbiór UM760, decyzja dla AD-17.
+- `[defer]` adversarial 9: brak czasu do dowodu życia w logu (zapas względem 30 s) — DW-393. Nowe pole wymaga AD-17; plan zabrania zmian udanego handoffu poza `breakaway`.
+- `[defer]` adversarial 14: `NamedReadinessEvent` bez `createdNew` (pid użyty ponownie) — DW-394. Poza plikami planu, rzadkie.
+
+**Odrzucone (powód):**
+- adversarial 2, edge 4: wyścig event/`Kill` w terminie. Każdy krok sprawdza event tuż przed terminem (kolejność AD-17), okno to mikrosekundy; ten sam wynik co w triage planu (Blind 3).
+- edge 3: `Kill` rzuca, gdy proces żyje. `TerminateProcess` na uchwycie z pełnymi prawami z `CreateProcess` nie pada na żywym procesie; wiersz macierzy I/O każe iść dalej tą samą drogą.
+- adversarial 4: kod 5 nie zawsze z breakaway (ACL pliku, AppLocker). Wtedy zwykły start też daje 5 i jest `startFailed`; ścieżka czekania zachodzi tylko, gdy zwykły start się udał, czyli odmowa była od joba.
+- adversarial 5, edge 5: po odmowie i nieudanym zwykłym starcie ginie pierwszy błąd. Macierz I/O: „zwykły start też pada: `startFailed` jak dziś”; drugi błąd jest przyczyną operacyjną, test `…other error…` to przypina.
+- adversarial 6: łańcuch czekających supervisorów po odmowie breakaway. AD-17 przyjmuje to wprost („stary czeka na koniec nowego”, sprzątanie pomija zajęty katalog).
+- adversarial 7: brak limitu ponowień rollbacku. AD-17 „Błąd rollbacku” każe ponawiać po każdym nieudanym starcie; każde ponowienie kosztuje pełny backoff.
+- adversarial 8: powody jako napisy. Brak nazwanej szkody dziś; nowe testy przypinają cztery powody przez obie gałęzie.
+- adversarial 10: wyciek uchwytu przy `checked((int)dwProcessId)` i `ProcessWaitHandle` bez `DangerousAddRef`. Pid Windows mieści się w `int`; `Dispose` biegnie po `Unregister`, w jednym przepływie, bez współbieżnego `HasExited`.
+- adversarial 11, gap 1: prawdziwy breakaway nie jest obserwowany w teście. AD-17 „Ryzyko przyjęte” i plan (Live `not-applicable`) kierują to do odbioru epiki na UM760; test z jobem wymaga wsadzenia hosta testów albo procesu pomocniczego do joba.
+- edge 6: anulowanie podczas czekania po odmowie bez wpisu. Jedyny wywołujący (`SuperviseMode`) daje `CancellationToken.None`.
+- edge 7: `Breakaway` z flagi, nie ze sprawdzenia joba. Udany `CreateProcess` z `CREATE_BREAKAWAY_FROM_JOB` znaczy proces poza jobem (także przy jobach zagnieżdżonych, wtedy odmowa daje 5); `IsProcessInJob` nie dodałby informacji.
+
+**Weryfikacja (ran on UM760, 2026-11-29):**
+- `git merge-base --is-ancestor 43bda907a27ae914d4d51309245a14dc449e63b6 HEAD` -- exit 0.
+- Testy celowane: `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~SupervisorRun"` -- 84, 0 błędów; `dotnet test --project tests/MediaStation.App.Tests --filter "FullyQualifiedName~SupervisorHandoffPlatform"` -- 27, 0 błędów.
+- Kontrola scalenia `dotnet test --filter "Category!=Desktop"` (raz, na drzewie commitu `ade64528`) -- 5419 testów, 0 błędów, 0 pominiętych, exit 0. DW-348 nie wystąpił.
+- Gałąź nie zmienia `web/` ani `tools/`, więc inne kontrole scalenia nie dotyczą.
+- Live: oba punkty `not-applicable`, powód `live checks off`.
