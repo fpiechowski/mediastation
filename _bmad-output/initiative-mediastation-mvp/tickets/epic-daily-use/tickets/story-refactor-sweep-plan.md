@@ -3,14 +3,14 @@ title: 'Refactor sweep (14.9)'
 type: refactor
 ticket: '9'
 created: '2026-11-29'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: '7f5fa1718d0ec6e245cbc345903d705e9008324c'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -69,9 +69,31 @@ deferred: []
 
 ## Implementation Notes
 
+Dev 14.9, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Baseline `7f5fa1718d0ec6e245cbc345903d705e9008324c`.
+
+- `AudioRouterEngine.cs`: the removal loop moved from `MutedPids()` into the new private `ForgetAbsentPidsWithoutMuteRule()`; `Sweep()` calls it, then `MutedPids()` (inside the same `!result.Unavailable` branch, same order as before). `MutedPids()` is a pure read now. `UnmuteAll()` is unchanged: it calls only `MutedPids()` after `_absentMuted.Clear()`. Both methods have English doc comments. `MutedPids()` has exactly two callers (`Sweep()`, `UnmuteAll()`).
+- `RollbackPolicy.cs`: four `public const string` with `/// <summary>` (`TaskRepointFailed`, `StartFailed`, `NewSupervisorExited`, `NewSupervisorTimeout`), same values; `IsTransientFailure` compares to them.
+- `SupervisorRun.cs`: the four `new SwitchFailure(...)` use `RollbackPolicy.*`; doc comments unchanged.
+- `deferred-work.md`: DW-40 and DW-392 have a new `owner:` and one `Update 2026-11-29 (auto), sweep 14.9` line each; `status` stays `open`. No other entry has `owner: epic-daily-use` with `status: open` (the other eight are `done`). CRLF kept; the diff is 6 lines.
+- Decision (2026-11-29 (auto), Dev 14.9): the machine for the `Update` lines was identified in this session with the AGENTS.md command: MEDIASTATION, F7BSI, EliteMini Series (UM760), as the plan says.
+- Decision (2026-11-29 (auto), Dev 14.9): review ran as `thorough` (the skill's default, no `none` in the brief): four lenses, one pass, no patch.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-29 — Review pass
+- verdicts: 8 findings — high 0, medium 0, low 3, false 5, maybe-false 0
+- findings:
+  - `[false]` `[reject]` Blind Hunter 1: other `MutedPids()` callers lose the pruning — `MutedPids()` has two callers only (`Sweep()` and `UnmuteAll()` after `_absentMuted.Clear()`, `AudioRouterEngine.cs:170, 273`); `Sweep()` prunes in the same branch and order as before, and `UnmuteAll()` has nothing to prune.
+  - `[false]` `[reject]` Blind Hunter 2: behavior change with no test — the order (forget, then journal update) is unchanged; `AudioRouterEngineTests.Journal.cs` (pid leaves the journal after unmute, forget, rootDies, dispose; stays while the rule is active) ran green in the one test run (exit 0, 5639 passed).
+  - `[low]` `[reject]` Blind Hunter 3: only the four transient reasons became constants — the plan limits the scope to them; a grep of `src/` found no other producer or consumer of the four strings (`MoonlightHost.cs` `"startFailed"` is a different log field); other reasons (`ApplyVersionTarget`) already have constants. A wider change is a larger diff for no named harm.
+  - `[false]` `[reject]` Blind Hunter 4: nothing pins the wire values — `RollbackPolicyTests.cs:147-150` and the `SupervisorRun*Tests` compare the literal strings, so a changed value fails them. `public const` follows the pattern of `RejectedVersions`, `SupervisorHandoff`, `ApplyVersionTarget` (plan Code Map).
+  - `[false]` `[reject]` Blind Hunter 5: the `Update` line does not say which entry it belongs to — the line sits inside the `### DW-40` / `### DW-392` entry (the hunk header omits the title); the text names its sweep and the owner change as the plan prescribes.
+  - `[low]` `[reject]` Blind Hunter 6: the `owner:` text differs from the bare slug of other entries — the plan sets this exact text; free text already exists in DW-392 (`epic-daily-use (odbiór UM760, potem Winston przy AD-17)`). A change would edit the plan's decision.
+  - `[false]` `[reject]` Blind Hunter 7: the "ran on UM760" claim is not measured — it was measured in this session with the AGENTS.md command (MEDIASTATION, F7BSI, EliteMini Series), and the tests ran (exit 0).
+  - `[low]` `[reject]` Intent Alignment: "new owner" read as a rewording of the owner (the acceptance step of the same epic), not a different epic — the plan decided it (Design Notes, 2026-11-29 (auto)); both entries wait for the real TV and the live handoff, which only the user's acceptance on UM760 gives. Descriptive, no harm named.
+  - Edge Case Hunter: no findings. Verification Gap: no findings.
 
 ## Design Notes
 
@@ -95,6 +117,26 @@ Maszyna planu: UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 **Live (not-applicable: live checks off):**
 - Brak żywych punktów: sweep nie zmienia zachowania. DW-40 i DW-392 sprawdza odbiór epiki na UM760.
 
+**Results (Dev 14.9, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); the tree was `7f5fa1718d0ec6e245cbc345903d705e9008324c` plus the sweep diff; the sweep commit is in `git log`):**
+- `dotnet build MediaStation.slnx` -- exit 0, 0 errors, 14 warnings, none in `AudioRouterEngine.cs`, `RollbackPolicy.cs` or `SupervisorRun.cs` (they are CS8602 in `OrchestratorLoopTests.cs` and other test files, not changed).
+- `dotnet test --filter "Category!=Desktop"` (once, output to `%TEMP%\14.9-test.log`) -- exit 0; total 5639, passed 5639, failed 0, skipped 0, 1 m 36 s. No red test, so no DW-348 or DW-395 case.
+- `git diff --stat 7f5fa1718d0ec6e245cbc345903d705e9008324c -- tests/` -- empty.
+- `git grep -n` for the four quoted strings in `src/MediaStation.Core` -- four hits, all constants in `RollbackPolicy.cs:31-40`.
+- `git diff --stat 7f5fa1718d0ec6e245cbc345903d705e9008324c -- _bmad-output/initiative-mediastation-mvp/deferred-work.md` -- 4 insertions, 2 deletions: 2 `owner:` lines, 2 `Update` lines.
+- Open `owner: epic-daily-use` entries in the register after the change: none (DW-40 and DW-392 have a new owner and an `Update` of 2026-11-29; the other eight are `done`).
+
 ## Auto Run Result
 
 Status: ready-for-dev. Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-29. Blocking condition: none. Halt after planning (Plan 14.9); baza `e0d48e53a7d18f35e1e1ef1387b478fb275584e8` jest przodkiem HEAD.
+
+### Dev 14.9 (2026-11-29)
+
+Status: built. Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Blocking condition: none.
+
+- **Summary:** `AudioRouterEngine` removes absent pids in `ForgetAbsentPidsWithoutMuteRule()` and `MutedPids()` only reads. The four transient switch-failure reasons are constants in `RollbackPolicy`, used by `IsTransientFailure` and by `SupervisorRun`. DW-40 and DW-392 have a new owner and an `Update`; both stay `open`.
+- **Files:** `src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs` (split of removal and read), `src/MediaStation.Core/Supervise/RollbackPolicy.cs` (four constants), `src/MediaStation.Core/Supervise/SupervisorRun.cs` (four `SwitchFailure` call sites), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-40, DW-392), this plan.
+- **Review (thorough, one pass, four lenses):** 8 findings: patches 0, deferred 0, rejected 8 (5 `false`, 3 `low`; reasons in `## Review Triage Log`). Edge Case Hunter and Verification Gap Reviewer reported none.
+- **Follow-up review recommended:** `false` (no patched entry).
+- **Verification:** see `## Verification`, "Results": build exit 0; tests exit 0 (5639/5639); no diff in `tests/`; the four literals only in `RollbackPolicy.cs`; the register diff is 6 lines.
+- **Residual risks:** none known. The behavior is unchanged; DW-40 (real TV on HDMI) and DW-392 (breakaway hosts, AD-17) still need the user's acceptance on UM760.
+- **Left outside the sweep (behavior changes or live checks; for the session that launched this):** DW-378 and DW-382 (14.4 `deferred`), the 14.13 `deferred` note (order wake-up then foreign window, no DW entry), the 14.11 `deferred` note (`SW_SHOWNOACTIVATE` on the kiosk window, late minimize), the 14.8 `deferred` note (unmute of a process without a session after the rule ends), the 14.7 `deferred` note (screen event series, already in the DW-40 `Update`), DW-391 and DW-394.
