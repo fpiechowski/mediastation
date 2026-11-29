@@ -33,7 +33,9 @@ public sealed class ShellBridge
     private readonly ShellNavigationPolicy _policy;
     private readonly Action<Intent> _postIntent;
     private readonly global::System.Action? _onHomeScreen;
+    private readonly global::System.Action? _onConfigBlocked;
     private bool _homeScreenReported;
+    private bool _configBlockedReported;
     private bool _pageReady;
     private IShellView? _view;
 
@@ -44,7 +46,11 @@ public sealed class ShellBridge
     /// Called once, after the first snapshot without config errors reached a page that had said `ready` (the home screen, ticket 11.11): the readiness signal of the supervised
     /// child. Not called for a snapshot that carries config errors, and never before a send succeeded.
     /// </param>
-    public ShellBridge(ShellSnapshot snapshot, ILog log, Action<global::System.Action> scheduleOnUi, Func<long> nowMs, Action<Intent> postIntent, global::System.Action? onHomeScreen = null)
+    /// <param name="onConfigBlocked">
+    /// Called once, after the first snapshot with config errors reached a page that had said `ready` (ticket 14.4, DW-376): the config-blocked signal of the supervised child, so a supervisor on probation
+    /// fails the start at once. Not called for a snapshot without config errors, and never before the page said `ready`.
+    /// </param>
+    public ShellBridge(ShellSnapshot snapshot, ILog log, Action<global::System.Action> scheduleOnUi, Func<long> nowMs, Action<Intent> postIntent, global::System.Action? onHomeScreen = null, global::System.Action? onConfigBlocked = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(log);
@@ -59,6 +65,7 @@ public sealed class ShellBridge
         _scheduleOnUi = scheduleOnUi;
         _postIntent = postIntent;
         _onHomeScreen = onHomeScreen;
+        _onConfigBlocked = onConfigBlocked;
     }
 
     /// <summary>Podłącza widok; do tego czasu nic nie jest wysyłane (snapshot czeka na <c>ready</c>).</summary>
@@ -194,11 +201,16 @@ public sealed class ShellBridge
     private void LogSnapshotPublished(ShellSnapshot snapshot)
     {
         LogSnapshotPublishedEntry(snapshot);
-        // Only after the page said `ready` (it is loaded and asked for the snapshot) and only for a snapshot without config errors.
+        // Only after the page said `ready` (it is loaded and asked for the snapshot): a snapshot without config errors is the home screen, one with config errors is the config error screen.
         if (!_homeScreenReported && _pageReady && snapshot.ConfigErrors.Count == 0)
         {
             _homeScreenReported = true;
             _onHomeScreen?.Invoke();
+        }
+        else if (!_configBlockedReported && _pageReady && snapshot.ConfigErrors.Count > 0)
+        {
+            _configBlockedReported = true;
+            _onConfigBlocked?.Invoke();
         }
     }
 

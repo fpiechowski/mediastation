@@ -9,14 +9,21 @@ using MediaStation.Core.Supervise;
 
 namespace MediaStation.App.Supervise;
 
-/// <summary>The readiness event of the supervisor (AD-17): a named manual-reset event, created in the supervisor and set by its child.</summary>
+/// <summary>The readiness event of the supervisor (AD-17): a named manual-reset event, created in the supervisor and set by its child. The config-blocked event of ticket 14.4 is the same class with another name.</summary>
 public sealed class NamedReadinessEvent : IReadinessEvent, IDisposable
 {
     private readonly EventWaitHandle _event;
 
     public NamedReadinessEvent(int supervisorPid)
+        : this(SupervisedChild.ReadyEventName(supervisorPid))
     {
-        _event = new EventWaitHandle(initialState: false, EventResetMode.ManualReset, SupervisedChild.ReadyEventName(supervisorPid));
+    }
+
+    public NamedReadinessEvent(string name)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+
+        _event = new EventWaitHandle(initialState: false, EventResetMode.ManualReset, name);
     }
 
     public void Reset() => _event.Reset();

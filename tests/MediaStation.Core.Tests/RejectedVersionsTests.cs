@@ -45,14 +45,101 @@ public class RejectedVersionsTests
     }
 
     [Fact]
-    public void A_version_on_the_list_is_not_added_again_in_any_case_and_keeps_its_first_entry()
+    public void A_version_on_the_list_is_not_added_again_in_any_case_and_its_entry_is_replaced_in_the_same_place()
     {
-        var first = RejectedVersions.Add([], "1.2.3-RC.1", At, 3);
+        var first = RejectedVersions.Add(RejectedVersions.Add([], "1.2.3-RC.1", At, 3), "2.0.0", At, 3);
 
-        var again = RejectedVersions.Add(first, "1.2.3-rc.1", At.AddHours(1), 5);
+        var again = RejectedVersions.Add(first, "1.2.3-rc.1", At.AddHours(1), 5, RejectedVersions.ConfigErrors);
 
-        Assert.Same(first, again);
-        Assert.Equal(3, Assert.Single(again).FailedStarts);
+        Assert.Equal(2, again.Count);
+        Assert.Equal(["1.2.3-rc.1", "2.0.0"], again.Select(entry => entry.Version));
+        Assert.Equal(("1.2.3-rc.1", At.AddHours(1), RejectedVersions.ConfigErrors, 5), (again[0].Version, again[0].RejectedAt, again[0].Reason, again[0].FailedStarts));
+        Assert.Equal(RejectedVersions.NotReady, again[1].Reason);
+        // The list that went in is not changed.
+        Assert.Equal(RejectedVersions.NotReady, first[0].Reason);
+    }
+
+    [Fact]
+    public void The_reason_config_errors_is_written_and_read_back_and_not_ready_stays_the_default()
+    {
+        var list = RejectedVersions.Add(RejectedVersions.Add([], "1.2.3", At, 3, RejectedVersions.ConfigErrors), "1.2.4", At, 3);
+
+        var read = Parsed(RejectedVersions.Serialize(list));
+
+        Assert.Equal("configErrors", RejectedVersions.ConfigErrors);
+        Assert.Equal(["configErrors", "notReady"], read.Select(entry => entry.Reason));
+    }
+
+    private static readonly DateTimeOffset Written = new(2026, 11, 29, 8, 0, 0, TimeSpan.Zero);
+
+    private static RejectedVersion Entry(string version, string reason, DateTimeOffset rejectedAt) => new(version, rejectedAt, reason, 3);
+
+    [Fact]
+    public void ClearOnReady_removes_the_entry_of_the_running_version_in_any_case_and_with_any_reason()
+    {
+        var list = new[] { Entry("1.2.3-RC.1", RejectedVersions.NotReady, Written), Entry("2.0.0", RejectedVersions.NotReady, Written) };
+
+        var cleared = RejectedVersions.ClearOnReady(list, "1.2.3-rc.1", configWrittenAt: null);
+
+        Assert.Equal(["2.0.0"], cleared.Kept.Select(entry => entry.Version));
+        var removed = Assert.Single(cleared.Removed);
+        Assert.Equal(("1.2.3-RC.1", RejectedVersions.VersionReady), (removed.Entry.Version, removed.Reason));
+    }
+
+    [Fact]
+    public void ClearOnReady_removes_a_config_errors_entry_rejected_before_the_newest_config_write()
+    {
+        var list = new[] { Entry("1.2.5", RejectedVersions.ConfigErrors, Written) };
+
+        var cleared = RejectedVersions.ClearOnReady(list, "1.2.3", Written.AddSeconds(1));
+
+        Assert.Empty(cleared.Kept);
+        var removed = Assert.Single(cleared.Removed);
+        Assert.Equal(("1.2.5", RejectedVersions.ConfigChanged), (removed.Entry.Version, removed.Reason));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void ClearOnReady_keeps_a_config_errors_entry_rejected_at_or_after_the_newest_config_write(int secondsAfterRejection)
+    {
+        var list = new[] { Entry("1.2.5", RejectedVersions.ConfigErrors, Written) };
+
+        var cleared = RejectedVersions.ClearOnReady(list, "1.2.3", Written.AddSeconds(secondsAfterRejection));
+
+        Assert.Single(cleared.Kept);
+        Assert.Empty(cleared.Removed);
+    }
+
+    [Fact]
+    public void ClearOnReady_without_a_config_time_applies_only_the_rule_of_the_running_version()
+    {
+        var list = new[] { Entry("1.2.3", RejectedVersions.ConfigErrors, Written), Entry("1.2.5", RejectedVersions.ConfigErrors, Written) };
+
+        var cleared = RejectedVersions.ClearOnReady(list, "1.2.3", configWrittenAt: null);
+
+        Assert.Equal(["1.2.5"], cleared.Kept.Select(entry => entry.Version));
+        Assert.Equal(RejectedVersions.VersionReady, Assert.Single(cleared.Removed).Reason);
+    }
+
+    [Fact]
+    public void ClearOnReady_keeps_a_not_ready_entry_of_another_version_whatever_the_config_time()
+    {
+        var list = new[] { Entry("2.0.0", RejectedVersions.NotReady, Written) };
+
+        var cleared = RejectedVersions.ClearOnReady(list, "1.2.3", Written.AddDays(30));
+
+        Assert.Single(cleared.Kept);
+        Assert.Empty(cleared.Removed);
+    }
+
+    [Fact]
+    public void ClearOnReady_of_an_empty_list_is_empty()
+    {
+        var cleared = RejectedVersions.ClearOnReady([], "1.2.3", Written);
+
+        Assert.Empty(cleared.Kept);
+        Assert.Empty(cleared.Removed);
     }
 
     [Fact]

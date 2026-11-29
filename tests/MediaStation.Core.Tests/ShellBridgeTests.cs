@@ -44,7 +44,7 @@ public class ShellBridgeTests
         {
             Log = new RecordingLog();
             View = new FakeView();
-            Bridge = new ShellBridge(first ?? Snap(0), Log, work => work(), static () => 100, intent => Intents.Add(intent), () => HomeScreenCalls++);
+            Bridge = new ShellBridge(first ?? Snap(0), Log, work => work(), static () => 100, intent => Intents.Add(intent), () => HomeScreenCalls++, () => ConfigBlockedCalls++);
             if (attach)
             {
                 Bridge.Attach(View);
@@ -61,6 +61,9 @@ public class ShellBridgeTests
 
         /// <summary>How many times the home-screen callback (the readiness signal) ran.</summary>
         public int HomeScreenCalls { get; private set; }
+
+        /// <summary>How many times the config-blocked callback (ticket 14.4) ran.</summary>
+        public int ConfigBlockedCalls { get; private set; }
 
         public void SendReady() => Bridge.OnWebMessage(() => ReadyJson, ShellUri);
 
@@ -84,6 +87,60 @@ public class ShellBridgeTests
         rig.SendReady();
 
         Assert.Equal(1, rig.HomeScreenCalls);
+    }
+
+    private static ShellSnapshot SnapWithConfigError(long rev) =>
+        new(rev, ShellScreen.Placeholder, [new ConfigError("apps.json", "$.apps[0]", "bad")], [], null, false, UpdateSnapshot.None);
+
+    [Fact]
+    public void The_config_blocked_callback_runs_once_after_a_snapshot_with_config_errors_reached_the_page()
+    {
+        var rig = new Rig(first: SnapWithConfigError(0));
+        Assert.Equal(0, rig.ConfigBlockedCalls);
+
+        rig.SendReady();
+        Assert.Equal(1, rig.ConfigBlockedCalls);
+        Assert.Equal(0, rig.HomeScreenCalls);
+
+        rig.Bridge.Publish(SnapWithConfigError(1));
+        rig.SendReady();
+
+        Assert.Equal(1, rig.ConfigBlockedCalls);
+        Assert.Equal(0, rig.HomeScreenCalls);
+    }
+
+    [Fact]
+    public void The_config_blocked_callback_does_not_run_before_the_page_is_ready()
+    {
+        var rig = new Rig(first: SnapWithConfigError(0));
+
+        rig.Bridge.Publish(SnapWithConfigError(1));
+
+        Assert.Equal(0, rig.ConfigBlockedCalls);
+        Assert.Equal(0, rig.HomeScreenCalls);
+    }
+
+    [Fact]
+    public void The_config_blocked_callback_does_not_run_for_a_snapshot_without_config_errors()
+    {
+        var rig = new Rig();
+
+        rig.SendReady();
+        rig.Bridge.Publish(Snap(1));
+
+        Assert.Equal(0, rig.ConfigBlockedCalls);
+        Assert.Equal(1, rig.HomeScreenCalls);
+    }
+
+    [Fact]
+    public void The_config_blocked_callback_does_not_run_when_the_send_failed()
+    {
+        var rig = new Rig(first: SnapWithConfigError(0));
+        rig.View.ThrowNext = new InvalidOperationException("webview gone");
+
+        rig.SendReady();
+
+        Assert.Equal(0, rig.ConfigBlockedCalls);
     }
 
     [Fact]

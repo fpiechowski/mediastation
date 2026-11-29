@@ -149,13 +149,31 @@ public interface IProbationFile
     void Delete();
 }
 
+/// <summary>The time of the newest write in the config folder (AD-17, ticket 14.4, DW-376). The adapter in App looks at the files directly in <c>config\</c>.</summary>
+public interface IConfigStamp
+{
+    /// <summary>The newest write time of a file in the config folder (UTC), or <c>null</c> when there is no folder or no file.</summary>
+    /// <exception cref="Exception">Any failure to read; <see cref="SupervisorRun"/> logs it (<c>superviseConfigStampFailed</c>) and skips the rule that needs the time.</exception>
+    DateTimeOffset? LatestWrite();
+}
+
+/// <param name="Launcher">Starts the child.</param>
+/// <param name="Readiness">The readiness event of the supervisor.</param>
+/// <param name="Handoff">The platform side of the handoff.</param>
+/// <param name="Rejected">The list of rejected versions.</param>
+/// <param name="Folders">The version folders of the install root.</param>
+/// <param name="Probation">The probation file.</param>
+/// <param name="ConfigBlocked">The config-blocked event of the supervisor (AD-17, ticket 14.4): the child sets it when its home screen comes with config errors. Same type as the readiness event, another name.</param>
+/// <param name="Config">The time of the newest write in <c>config\</c>.</param>
 public sealed record SupervisorPorts(
     IChildLauncher Launcher,
     IReadinessEvent Readiness,
     IHandoffPort Handoff,
     IRejectedVersionsFile Rejected,
     IVersionFolders Folders,
-    IProbationFile Probation);
+    IProbationFile Probation,
+    IReadinessEvent ConfigBlocked,
+    IConfigStamp Config);
 
 /// <summary>
 /// What the supervisor knows about itself: its exe, folder, pid, installation (<c>null</c> without <c>install.json</c>) and the version
@@ -207,6 +225,7 @@ public static class SupervisorRun
         while (true)
         {
             ports.Readiness.Reset();
+            ports.ConfigBlocked.Reset();
 
             IChildProcess child;
             try
@@ -218,7 +237,7 @@ public static class SupervisorRun
                 // A start that throws never reported readiness, so it extends the running sequence of failures.
                 // On the third failed start the exception goes into the `superviseRollback` entry; a failed rollback falls through to the entry below, so one failure is one entry.
                 if (OnFailedStart(run) is RollbackDecision.RollBack rollBack
-                    && await TryRollbackAsync(run, rollBack, childPid: null, exitCode: null, cancellationToken, startError: ex).ConfigureAwait(false) is { } startRolledBackCode)
+                    && await TryRollbackAsync(run, rollBack, RejectedVersions.NotReady, childPid: null, exitCode: null, cancellationToken, startError: ex).ConfigureAwait(false) is { } startRolledBackCode)
                 {
                     return startRolledBackCode;
                 }
@@ -241,11 +260,12 @@ public static class SupervisorRun
             int exitCode;
             int pid;
             bool ready;
+            bool configBlocked;
             using (child)
             {
                 pid = child.Id;
                 log.Info(Src, "superviseChildStarted", new Dictionary<string, object?> { ["pid"] = pid });
-                (exitCode, ready) = await WaitForChildAsync(run, child, pid, cancellationToken).ConfigureAwait(false);
+                (exitCode, ready, configBlocked) = await WaitForChildAsync(run, child, pid, cancellationToken).ConfigureAwait(false);
             }
 
             if (exitCode == (int)ExitCode.ApplyVersion && await TryHandoffAsync(run, pid, cancellationToken).ConfigureAwait(false) is { } handoffCode)
@@ -253,11 +273,14 @@ public static class SupervisorRun
                 return handoffCode;
             }
 
-            if (run.Policy.IsActive)
+            if (run.Policy.IsActive && exitCode != (int)ExitCode.AlreadyRunning)
             {
-                // On probation every end without readiness is a failed start, whatever the code: a version that does not start with this installation is bad.
+                // On probation every end without readiness is a failed start, whatever the code, except "another instance runs" (3), which is a deliberate end (AD-17, ticket 14.4, DW-376):
+                // that code leaves through the branch below with the probation file as it is. A version that does not start with this installation is bad.
+                // A config error (code 6, or the config-blocked event of the child) gives the reason `configErrors` to the rejection, any other end gives `notReady`.
+                var reason = configBlocked || exitCode == (int)ExitCode.ConfigInvalid ? RejectedVersions.ConfigErrors : RejectedVersions.NotReady;
                 if (OnFailedStart(run) is RollbackDecision.RollBack rollBack
-                    && await TryRollbackAsync(run, rollBack, pid, exitCode, cancellationToken).ConfigureAwait(false) is { } rolledBackCode)
+                    && await TryRollbackAsync(run, rollBack, reason, pid, exitCode, cancellationToken).ConfigureAwait(false) is { } rolledBackCode)
                 {
                     return rolledBackCode;
                 }
@@ -305,9 +328,10 @@ public static class SupervisorRun
     /// <summary>
     /// Waits for the exit of the child and notes its readiness once (<c>superviseChildReady</c>), also when the event was set only just before the exit.
     /// On probation a child that is not ready in <see cref="RollbackPolicy.ReadinessTimeout"/> is killed (<c>superviseChildNotReady</c>); a readiness set just before the kill spares it.
-    /// The first readiness ends the probation and runs the cleanup (once per run).
+    /// On probation the child also ends at once when it sets the config-blocked event before its readiness (AD-17, ticket 14.4): <c>superviseChildConfigBlocked</c>, then the same kill, with no wait for the timeout.
+    /// The first readiness ends the probation and runs the cleanup (once per run). The third result is true when the child did not become ready and the config-blocked event is set.
     /// </summary>
-    private static async Task<(int ExitCode, bool Ready)> WaitForChildAsync(
+    private static async Task<(int ExitCode, bool Ready, bool ConfigBlocked)> WaitForChildAsync(
         RunState run,
         IChildProcess child,
         int pid,
@@ -317,6 +341,7 @@ public static class SupervisorRun
         using var stopWaiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var exitTask = child.WaitForExitAsync(cancellationToken);
         var readyTask = readiness.WaitAsync(stopWaiting.Token);
+        var configBlockedTask = run.Policy.IsActive ? run.Ports.ConfigBlocked.WaitAsync(stopWaiting.Token) : null;
         var deadline = run.Policy.ReadinessDeadline();
         Task? timeoutTask = deadline is { } limit
             ? Task.Delay(Max(limit - run.Time.GetUtcNow(), TimeSpan.Zero), run.Time, stopWaiting.Token)
@@ -325,16 +350,28 @@ public static class SupervisorRun
         var killed = false;
         try
         {
-            var first = timeoutTask is null
-                ? await Task.WhenAny(exitTask, readyTask).ConfigureAwait(false)
-                : await Task.WhenAny(exitTask, readyTask, timeoutTask).ConfigureAwait(false);
+            var waited = new List<Task> { exitTask, readyTask };
+            if (configBlockedTask is not null)
+            {
+                waited.Add(configBlockedTask);
+            }
+
+            if (timeoutTask is not null)
+            {
+                waited.Add(timeoutTask);
+            }
+
+            var first = await Task.WhenAny(waited).ConfigureAwait(false);
             if (ReferenceEquals(first, readyTask) && readyTask.IsCompletedSuccessfully)
             {
                 ready = true;
                 NoteReady(run, pid);
             }
-            else if (ReferenceEquals(first, timeoutTask) && timeoutTask!.IsCompletedSuccessfully && !exitTask.IsCompleted)
+            else if (!exitTask.IsCompleted
+                && ((ReferenceEquals(first, timeoutTask) && timeoutTask!.IsCompletedSuccessfully)
+                    || (ReferenceEquals(first, configBlockedTask) && configBlockedTask!.IsCompletedSuccessfully)))
             {
+                // Readiness wins over the timeout and over the config-blocked event: a child that is ready is alive and well.
                 if (readiness.IsSet)
                 {
                     ready = true;
@@ -343,10 +380,18 @@ public static class SupervisorRun
                 else
                 {
                     killed = true;
-                    run.Log.Warn(
-                        Src,
-                        "superviseChildNotReady",
-                        new Dictionary<string, object?> { ["pid"] = pid, ["timeoutMs"] = (int)RollbackPolicy.ReadinessTimeout.TotalMilliseconds });
+                    if (ReferenceEquals(first, configBlockedTask))
+                    {
+                        run.Log.Warn(Src, "superviseChildConfigBlocked", new Dictionary<string, object?> { ["pid"] = pid });
+                    }
+                    else
+                    {
+                        run.Log.Warn(
+                            Src,
+                            "superviseChildNotReady",
+                            new Dictionary<string, object?> { ["pid"] = pid, ["timeoutMs"] = (int)RollbackPolicy.ReadinessTimeout.TotalMilliseconds });
+                    }
+
                     try
                     {
                         child.Kill();
@@ -365,12 +410,12 @@ public static class SupervisorRun
                 NoteReady(run, pid);
             }
 
-            return (exitCode, ready);
+            return (exitCode, ready, !ready && run.Ports.ConfigBlocked.IsSet);
         }
         finally
         {
             await stopWaiting.CancelAsync().ConfigureAwait(false);
-            foreach (var pending in new[] { readyTask, timeoutTask })
+            foreach (var pending in new[] { readyTask, configBlockedTask, timeoutTask })
             {
                 if (pending is null)
                 {
@@ -403,6 +448,11 @@ public static class SupervisorRun
                 Src,
                 "superviseProbationEnded",
                 new Dictionary<string, object?> { ["version"] = install?.CurrentVersion, ["failedStarts"] = failedStarts });
+        }
+
+        if (install is not null)
+        {
+            ClearRejected(run, install);
         }
 
         if (!run.CleanedUp && install is not null)
@@ -590,8 +640,13 @@ public static class SupervisorRun
     }
 
     /// <summary>The list of rejected versions; a missing, unreadable or wrong file is an empty list (<c>rejectedVersionsUnreadable</c> for the last two).</summary>
-    private static IReadOnlyList<RejectedVersion> ReadRejected(RunState run)
+    private static IReadOnlyList<RejectedVersion> ReadRejected(RunState run) => ReadRejected(run, out _);
+
+    /// <param name="run">The run.</param>
+    /// <param name="readable">False when the file exists but cannot be read or parsed; the caller then must not write the list over it (a missing file is readable and empty).</param>
+    private static IReadOnlyList<RejectedVersion> ReadRejected(RunState run, out bool readable)
     {
+        readable = false;
         string? text;
         try
         {
@@ -605,18 +660,74 @@ public static class SupervisorRun
 
         if (text is null)
         {
+            readable = true;
             return [];
         }
 
         var parse = RejectedVersions.Parse(text);
         if (parse is RequestParse<IReadOnlyList<RejectedVersion>>.Parsed parsed)
         {
+            readable = true;
             return parsed.Value;
         }
 
         var reason = ((RequestParse<IReadOnlyList<RejectedVersion>>.Invalid)parse).Reason;
         run.Log.Warn(Src, "rejectedVersionsUnreadable", new Dictionary<string, object?> { ["reason"] = reason });
         return [];
+    }
+
+    /// <summary>
+    /// The list after a readiness (AD-17, ticket 14.4, DW-376), before the cleanup: the entry of the running version goes (<c>versionReady</c>), and so does a <c>configErrors</c> entry that is older than the
+    /// newest write in <c>config\</c> (<c>configChanged</c>). Writes only when something goes, and never over an unreadable list. No operation throws: a failure is an entry and the run goes on.
+    /// </summary>
+    private static void ClearRejected(RunState run, InstallContext install)
+    {
+        var list = ReadRejected(run, out var readable);
+        if (!readable || list.Count == 0)
+        {
+            return;
+        }
+
+        DateTimeOffset? configWrittenAt = null;
+        if (list.Any(entry => entry.Reason == RejectedVersions.ConfigErrors))
+        {
+            try
+            {
+                configWrittenAt = run.Ports.Config.LatestWrite();
+            }
+            catch (Exception ex)
+            {
+                run.Log.Warn(Src, "superviseConfigStampFailed", new Dictionary<string, object?>(), ex);
+            }
+        }
+
+        var cleared = RejectedVersions.ClearOnReady(list, install.CurrentVersion, configWrittenAt);
+        if (cleared.Removed.Count == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            run.Ports.Rejected.Write(RejectedVersions.Serialize(cleared.Kept));
+        }
+        catch (Exception ex)
+        {
+            run.Log.Warn(
+                Src,
+                "superviseRejectClearFailed",
+                new Dictionary<string, object?> { ["versions"] = cleared.Removed.Select(removed => removed.Entry.Version).ToArray() },
+                ex);
+            return;
+        }
+
+        foreach (var group in cleared.Removed.GroupBy(removed => removed.Reason))
+        {
+            run.Log.Info(
+                Src,
+                "superviseRejectCleared",
+                new Dictionary<string, object?> { ["versions"] = group.Select(removed => removed.Entry.Version).ToArray(), ["reason"] = group.Key });
+        }
     }
 
     /// <summary>
@@ -628,6 +739,7 @@ public static class SupervisorRun
     private static async Task<int?> TryRollbackAsync(
         RunState run,
         RollbackDecision.RollBack decision,
+        string reason,
         int? childPid,
         int? exitCode,
         CancellationToken cancellationToken,
@@ -650,7 +762,7 @@ public static class SupervisorRun
         data["failedStarts"] = decision.FailedStarts;
         run.Log.Warn(Src, "superviseRollback", data, startError);
 
-        Reject(run, install.CurrentVersion, decision.FailedStarts);
+        Reject(run, install.CurrentVersion, decision.FailedStarts, reason);
 
         void Fail(SwitchFailure failure)
         {
@@ -703,10 +815,13 @@ public static class SupervisorRun
         }
     }
 
-    /// <summary>Writes the version on the list of rejected versions before the task is pointed away from it. A failure to read or write the list never stops the rollback.</summary>
-    private static void Reject(RunState run, string version, int failedStarts)
+    /// <summary>
+    /// Writes the version on the list of rejected versions before the task is pointed away from it, with the reason of the failed start that gave the rollback (AD-17, ticket 14.4).
+    /// A failure to read or write the list never stops the rollback.
+    /// </summary>
+    private static void Reject(RunState run, string version, int failedStarts, string reason)
     {
-        var list = RejectedVersions.Add(ReadRejected(run), version, run.Time.GetUtcNow(), failedStarts);
+        var list = RejectedVersions.Add(ReadRejected(run), version, run.Time.GetUtcNow(), failedStarts, reason);
         try
         {
             run.Ports.Rejected.Write(RejectedVersions.Serialize(list));
@@ -717,7 +832,7 @@ public static class SupervisorRun
             return;
         }
 
-        run.Log.Info(Src, "superviseVersionRejected", new Dictionary<string, object?> { ["version"] = version });
+        run.Log.Info(Src, "superviseVersionRejected", new Dictionary<string, object?> { ["version"] = version, ["reason"] = reason });
     }
 
     /// <summary>

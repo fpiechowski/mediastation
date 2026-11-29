@@ -132,7 +132,7 @@ public static class CompositionRoot
         {
             // Supervisor (AD-2): no mutex, no config, no window; the stop entry is registered before the child starts.
             AttachStopLogging(app, log);
-            SuperviseMode.Start(app, log, _install, Paths.Staging, supervise.RollbackTo, Paths.RejectedVersions, Paths.Probation);
+            SuperviseMode.Start(app, log, _install, Paths.Staging, supervise.RollbackTo, Paths.RejectedVersions, Paths.Probation, Paths.Config);
             return;
         }
 
@@ -312,7 +312,7 @@ public static class CompositionRoot
         // Readiness (AD-17, ticket 11.11): the first snapshot of the home screen that reached the page sets the event of the supervisor.
         var supervisorPid = SupervisedChild.SupervisorPid(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
         var readiness = new ReadinessSignal(supervisorPid, ReadinessSignal.OpenNamedEvent, log);
-        var bridge = new ShellBridge(snapshot, log, work => app.Dispatcher.BeginInvoke(work), static () => Environment.TickCount64, intent => postsTo?.Post(intent), readiness.Signal);
+        var bridge = new ShellBridge(snapshot, log, work => app.Dispatcher.BeginInvoke(work), static () => Environment.TickCount64, intent => postsTo?.Post(intent), readiness.Signal, readiness.SignalConfigBlocked);
         var supervised = SupervisedChild.IsSupervised(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
         var window = new ShellWindow(bridge, new ShellRecovery(time), WebView2UserDataDir, IconsDir, log, supervised);
         app.MainWindow = window;
