@@ -165,6 +165,7 @@ public interface IConfigStamp
 /// <param name="Probation">The probation file.</param>
 /// <param name="ConfigBlocked">The config-blocked event of the supervisor (AD-17, ticket 14.4): the child sets it when its home screen comes with config errors. Same type as the readiness event, another name.</param>
 /// <param name="Config">The time of the newest write in <c>config\</c>.</param>
+/// <param name="SessionEnd">The signal that the Windows session ends (AD-17, ticket 14.14): after it an end of the child without readiness is no failed start.</param>
 public sealed record SupervisorPorts(
     IChildLauncher Launcher,
     IReadinessEvent Readiness,
@@ -173,7 +174,8 @@ public sealed record SupervisorPorts(
     IVersionFolders Folders,
     IProbationFile Probation,
     IReadinessEvent ConfigBlocked,
-    IConfigStamp Config);
+    IConfigStamp Config,
+    ISessionEndSignal SessionEnd);
 
 /// <summary>
 /// What the supervisor knows about itself: its exe, folder, pid, installation (<c>null</c> without <c>install.json</c>) and the version

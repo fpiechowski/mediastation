@@ -40,7 +40,8 @@ public static class SuperviseMode
                     new VersionFolderStore(install?.InstallRoot),
                     new ProbationFileStore(probationFile),
                     configBlocked,
-                    new ConfigFolderStamp(configDir));
+                    new ConfigFolderStamp(configDir),
+                    new SessionEndLatch());
                 var context = new SupervisorContext(exePath, workingDirectory, supervisorPid, install, rollbackTo);
                 code = await SupervisorRun
                     .RunAsync(ports, log, TimeProvider.System, context, CancellationToken.None)

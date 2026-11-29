@@ -424,7 +424,8 @@ public partial class SupervisorRunTests
         FakeRejected? rejected = null,
         FakeFolders? folders = null,
         FakeProbation? probation = null,
-        FakeConfigStamp? config = null) =>
+        FakeConfigStamp? config = null,
+        SessionEndLatch? sessionEnd = null) =>
         SupervisorRun.RunAsync(
             new SupervisorPorts(
                 launcher,
@@ -434,7 +435,8 @@ public partial class SupervisorRunTests
                 folders ?? new FakeFolders(),
                 probation ?? new FakeProbation(),
                 launcher.ConfigBlocked,
-                config ?? new FakeConfigStamp()),
+                config ?? new FakeConfigStamp(),
+                sessionEnd ?? new SessionEndLatch()),
             log,
             time,
             new SupervisorContext(Exe, Folder, 5000, withoutInstall ? null : install ?? DefaultInstall, rollbackTo),
@@ -569,8 +571,12 @@ public partial class SupervisorRunTests
 
         public FakeReadiness ConfigBlocked { get; } = new();
 
+        /// <summary>Runs at the start of every <c>Start</c>, before the step is taken: a test sets the session-end signal "while the child starts" here (ticket 14.14).</summary>
+        public System.Action? BeforeStart { get; init; }
+
         public IChildProcess Start(string exePath, string workingDirectory)
         {
+            BeforeStart?.Invoke();
             lock (_gate)
             {
                 Starts.Add((exePath, workingDirectory));
