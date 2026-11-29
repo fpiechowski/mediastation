@@ -4,8 +4,9 @@ type: acceptance-plan
 machine: UM760
 base_head: 02b08683
 created: 2026-11-29
-status: in-progress
+status: executed
 mode: quick
+verdict: accepted
 ---
 
 # Zbiorczy odbiór epik 10, 11 i 13 na UM760: plan
@@ -274,25 +275,27 @@ Kryterium szybkiego odbioru: każda epika dostaje osobny werdykt użytkownika. E
 
 | # | Result | Evidence |
 |---|---|---|
-| Q1 | | |
-| Q2 | | |
-| Q3 | | |
-| Q4 | | |
-| Q5 | | |
-| Q6 | | |
-| Q7 | | |
-| Q8 | | |
-| Q9 | | |
-| Q10 | | |
-| Q11 | | |
-| Q12 | | |
-| Q13 | | |
-| Q14 | | |
-| Q15 | | |
-| Q16 | | |
-| Q17 | | |
-| Q18 | | |
-| Q19 | | |
-| Q20 | | |
-| Q21 | | |
-| Q22 | | |
+| Q1 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q2 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q3 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q4 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q5 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q6 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q7 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q8 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q9 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q10 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q11 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q12 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q13 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q14 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q15 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q16 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q17 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q18 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q19 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q20 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q21 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+| Q22 | accepted (2026-11-29, HEAD cc7685e9) user: przeklikał aplikację na szybko i akceptuje dostarczone; punkt bez osobnego raportu | user: "Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone." |
+
+Werdykt użytkownika (2026-11-29, HEAD `cc7685e9`, UM760): **accepted** dla epic-moonlight-native, epic-deploy-resilience i epic-netflix-player. Słowa użytkownika: „Wiesz co, przeklikałem aplikację na szybko i ja akceptuję to, co jest dostarczone.”
