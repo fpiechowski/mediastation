@@ -3,19 +3,26 @@ title: 'Po wyłączeniu i włączeniu TV albo zmianie rozdzielczości otwarta OS
 type: 'feature'
 ticket: '7'
 created: '2026-11-29'
-status: ready-for-dev
+status: built
 baseline_revision: '15ca3404d4be9bb9395ddbfa12c336f6c555442a'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: ['oversized']
-deferred: []
+deferred:
+  - summary: >-
+      Po serii zdarzeń zmiany ekranu (TV wyłączony i włączony) OSK jest przeliczana raz na zdarzenie, bez wygładzania, i może zostać z położeniem z niedokończonego stanu ekranu.
+    evidence: |-
+      Nie da się sprawdzić bez prawdziwego TV (kontrole na żywo wyłączone). Każde zdarzenie serii daje przeliczenie, więc ostatnie liczy po ostatniej zmianie; kłopot byłby tylko wtedy, gdy system zgłasza zdarzenie przed ustaleniem monitora. Rozstrzyga odbiór epiki na UM760: ostatni wpis `displayChanged` serii (`shellCovers`, `foregroundCovers`) i położenie OSK przy otwartej klawiaturze.
+    location: >-
+      src/MediaStation.App/Platform/Window/WindowOskPort.cs (OnDisplayChanged)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -72,18 +79,18 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.App/Platform/Window/IDisplayChangeSource.cs` -- nowy interfejs: `event Action? Changed`, `Start()`, `IDisposable` -- szew dla fałszywego źródła.
-- [ ] `src/MediaStation.App/Platform/Window/SystemEventsDisplayChangeSource.cs` -- adapter `Microsoft.Win32.SystemEvents.DisplaySettingsChanged`; `Start` subskrybuje, `Dispose` odpina; handler tylko podnosi `Changed` i połyka wyjątek z wpisem `warn` -- jedyne miejsce z `SystemEvents`.
-- [ ] `src/MediaStation.App/Platform/Window/DisplayLayout.cs` -- nowe czyste rekordy `DisplayRect(Left, Top, Width, Height)`, `DisplayForeground(Hwnd, Pid, Rect)`, `DisplayLayout(Monitor?, ShellDpi?, Shell?, Foreground?)`; `Covers(rect, monitor)` (prostokąt zawiera monitor) i `Data(layout, seq)` → słownik pól wpisu -- testowalne bez Win32.
-- [ ] `src/MediaStation.App/Platform/Window/Win32DisplayLayoutReader.cs` -- odczyt `DisplayLayout` dla `shellHwnd` w `PerMonitorDpiScope`: monitor shella, `GetDpiForWindow`, `GetWindowRect` shella i korzenia okna na wierzchu z pid; każde pole z błędem to `null`.
-- [ ] `src/MediaStation.App/Platform/Window/DisplayChangeReporter.cs` -- nowy: na `Changed` woła `onChanged` (port), potem `runOnWindowThread` z odczytem i wpisem `info window displayChanged` (licznik `seq`); wyjątek odczytu daje wpis z `error`; `Dispose` odpina i zwalnia źródło.
-- [ ] `src/MediaStation.App/Platform/Window/WindowOskPort.cs` -- `public void DisplayChanged()` kolejkuje nową pozycję; na wątku okna, gdy `_panel.ShowId` jest i nie `IsUnusable`, `_surface.Reposition()` i `info oskRepositioned {showId}`, inaczej nic.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- po porcie OSK: źródło, czytnik ze `shellHwnd`, reporter z `onChanged` = `DisplayChanged` portu okna (null przy `WindowlessOskPort`), `runOnWindowThread` = `app.Dispatcher.BeginInvoke(work, DispatcherPriority.Background)`, `Start()` w `try` z `error displayChangeSourceFailed`, `app.Exit += … Dispose()`.
-- [ ] `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` -- link `IDisplayChangeSource.cs`, `DisplayLayout.cs`, `DisplayChangeReporter.cs`.
-- [ ] `tests/MediaStation.Core.Tests/OskPlacementTests.cs` -- teoria: 3840×2160 przy 200 % → 1920×1080 przy 100 % → 3840×2160 przy 200 % (`OskMonitor.FromPixels`); każde położenie w DIP i region w pikselach mieszczą się w granicach bieżącego monitora; plus zmiana z 1920×1080 na 1280×720 przy 100 % daje inne położenie.
-- [ ] `tests/MediaStation.Core.Tests/DisplayChangeReporterTests.cs` -- nowy: fałszywe źródło + reporter + prawdziwy `WindowOskPort` z fałszywą powierzchnią, która liczy położenie z fałszywego monitora (`OskPlacement.OnMonitor`); wiersze macierzy I/O; pola wpisu `displayChanged`.
-- [ ] `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` -- test źródła: `SystemEventsDisplayChangeSource` powstaje po porcie OSK, reporter dostaje `DisplayChanged`, a `Dispose` stoi w `app.Exit`.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-40: linia `Update 2026-11-29 (auto)` (zbudowane, co zostaje dla odbioru); `status: open`, właściciel bez zmian; CRLF zachowany.
+- [x] `src/MediaStation.App/Platform/Window/IDisplayChangeSource.cs` -- nowy interfejs: `event Action? Changed`, `Start()`, `IDisposable` -- szew dla fałszywego źródła.
+- [x] `src/MediaStation.App/Platform/Window/SystemEventsDisplayChangeSource.cs` -- adapter `Microsoft.Win32.SystemEvents.DisplaySettingsChanged`; `Start` subskrybuje, `Dispose` odpina; handler tylko podnosi `Changed` i połyka wyjątek z wpisem `warn` -- jedyne miejsce z `SystemEvents`.
+- [x] `src/MediaStation.App/Platform/Window/DisplayLayout.cs` -- nowe czyste rekordy `DisplayRect(Left, Top, Width, Height)`, `DisplayForeground(Hwnd, Pid, Rect)`, `DisplayLayout(Monitor?, ShellDpi?, Shell?, Foreground?)`; `Covers(rect, monitor)` (prostokąt zawiera monitor) i `Data(layout, seq)` → słownik pól wpisu -- testowalne bez Win32.
+- [x] `src/MediaStation.App/Platform/Window/Win32DisplayLayoutReader.cs` -- odczyt `DisplayLayout` dla `shellHwnd` w `PerMonitorDpiScope`: monitor shella, `GetDpiForWindow`, `GetWindowRect` shella i korzenia okna na wierzchu z pid; każde pole z błędem to `null`.
+- [x] `src/MediaStation.App/Platform/Window/DisplayChangeReporter.cs` -- nowy: na `Changed` woła `onChanged` (port), potem `runOnWindowThread` z odczytem i wpisem `info window displayChanged` (licznik `seq`); wyjątek odczytu daje wpis z `error`; `Dispose` odpina i zwalnia źródło.
+- [x] `src/MediaStation.App/Platform/Window/WindowOskPort.cs` -- `public void DisplayChanged()` kolejkuje nową pozycję; na wątku okna, gdy `_panel.ShowId` jest i nie `IsUnusable`, `_surface.Reposition()` i `info oskRepositioned {showId}`, inaczej nic.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- po porcie OSK: źródło, czytnik ze `shellHwnd`, reporter z `onChanged` = `DisplayChanged` portu okna (null przy `WindowlessOskPort`), `runOnWindowThread` = `app.Dispatcher.BeginInvoke(work, DispatcherPriority.Background)`, `Start()` w `try` z `error displayChangeSourceFailed`, `app.Exit += … Dispose()`.
+- [x] `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` -- link `IDisplayChangeSource.cs`, `DisplayLayout.cs`, `DisplayChangeReporter.cs`.
+- [x] `tests/MediaStation.Core.Tests/OskPlacementTests.cs` -- teoria: 3840×2160 przy 200 % → 1920×1080 przy 100 % → 3840×2160 przy 200 % (`OskMonitor.FromPixels`); każde położenie w DIP i region w pikselach mieszczą się w granicach bieżącego monitora; plus zmiana z 1920×1080 na 1280×720 przy 100 % daje inne położenie.
+- [x] `tests/MediaStation.Core.Tests/DisplayChangeReporterTests.cs` -- nowy: fałszywe źródło + reporter + prawdziwy `WindowOskPort` z fałszywą powierzchnią, która liczy położenie z fałszywego monitora (`OskPlacement.OnMonitor`); wiersze macierzy I/O; pola wpisu `displayChanged`.
+- [x] `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` -- test źródła: `SystemEventsDisplayChangeSource` powstaje po porcie OSK, reporter dostaje `DisplayChanged`, a `Dispose` stoi w `app.Exit`.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-40: linia `Update 2026-11-29 (auto)` (zbudowane, co zostaje dla odbioru); `status: open`, właściciel bez zmian; CRLF zachowany.
 
 **Acceptance Criteria:**
 - Given otwarta OSK nad shellem i fałszywe źródło, when źródło zgłasza zmianę ekranu, a fałszywy monitor zmienia się z 1920×1080 na 1280×720, then powierzchnia dostaje nowe położenie w granicach nowego monitora, a log ma `oskRepositioned` z bieżącym `showId`.
@@ -93,9 +100,41 @@ deferred: []
 
 ## Implementation Notes
 
+- Dev 14.7, 2026-11-29, UM760 (MEDIASTATION, F7BSI, EliteMini Series). Baza `15ca3404`; plan na `36403bb3`.
+- `WindowOskPort.DisplayChanged()` kolejkuje `Item.DisplayChangedItem`; `OnDisplayChanged` na wątku okna wywołuje `_surface.Reposition()` i pisze `info osk oskRepositioned {showId}` tylko gdy `_panel.ShowId` jest i nie `IsUnusable`. Wyjątek z `Reposition` trafia do `Drain` (`oskCommandFailed`), następne pozycje idą dalej.
+- Nowe pliki w `src/MediaStation.App/Platform/Window/`: `IDisplayChangeSource` (event `Changed`, `Start()`), `SystemEventsDisplayChangeSource` (jedyne miejsce z `SystemEvents.DisplaySettingsChanged`), `DisplayLayout` (rekordy `DisplayRect`, `DisplayForeground`, `DisplayLayout`; `Covers`, `Data(seq)`), `Win32DisplayLayoutReader` (odczyt w `PerMonitorDpiScope`, każde pole osobno w `Safe`), `DisplayChangeReporter` (`onChanged`, potem `runOnWindowThread` z odczytem i wpisem `info window displayChanged`; `seq` rośnie przy zapisie na wątku okna).
+- Wpis `displayChanged` przy wyjątku odczytu niesie `error` (nazwa typu) i pola `null`, `…Covers: false`. Błąd wywołania portu (`displayChangeKeyboardFailed`) albo planisty okna (`displayChangeReportFailed`) to osobny `warn`, a wyjątek nie dochodzi do źródła.
+- `CompositionRoot.StartRun`: po porcie OSK powstaje źródło, reporter (`onChanged` = `DisplayChanged` portu okna, `null` przy `WindowlessOskPort`; `runOnWindowThread` = `Dispatcher.BeginInvoke(…, Background)`), `Start()` w `try` z `error displayChangeSourceFailed`, `app.Exit += … Dispose()`. Literał `ShellMonitor` bez zmian; brak zmian w gałęzi supervisora i w `TeardownSequence`.
+- Powierzchnia sporu `Action`: w plikach linkowanych do `MediaStation.Core.Tests` (`MediaStation.Core.Contracts.Action`) delegaty są zapisane jako `global::System.Action`.
+- Testy: `DisplayChangeReporterTests` (nowy, wiersze macierzy I/O i pola wpisu), `OskPlacementTests` (zmiana ekranu 3840×2160@200 % ↔ 1920×1080@100 %, 1920×1080 → 1280×720), `CompositionRootStartupOrderTests` (źródło po porcie, `Dispose` w `app.Exit`). Wiersz macierzy „Bez okna OSK” ma test z `onChanged = null`; sam `WindowlessOskPort` nie ma w tym przypadku nic do sprawdzenia, bo App przekazuje `null`.
+
 ## Plan Change Log
 
+Brak: żadna pętla `bad_plan`.
+
 ## Review Triage Log
+
+### 2026-11-29 — Review pass
+- verdicts: 26 findings — high 0, medium 1, low 8, false 4, maybe-false 1 (pozostałe wiersze powtarzają twierdzenie z innej soczewki i mają tę samą trasę); trasy: 4 `patch`, 1 `defer`, 21 `reject`
+- lenses: blind-hunter, edge-case-hunter, verification-gap, intent-alignment (4 subagenty)
+- findings:
+  - `[low]` `[patch]` Blind 1 / Edge 8 / Intent: wpis `Update` DW-40 w `deferred-work.md` (zadanie planu) nie był jeszcze w diffie — dopisany w `72a92e7d`, CRLF zachowany.
+  - `[low]` `[reject]` Blind 2: plan niezgodny ze stanem (zadania `[ ]`, `Auto Run Result`) — to poprawka planu, którą robi Finalize.
+  - `[low]` `[patch]` Blind 3 / Gap 2 / Intent: nazwa testu `…and_a_different_one_between` przeczy asercji `Assert.Equal(before, after)` — zmieniona na `The_placement_in_DIPs_is_the_same_on_3840x2160_at_200_percent_and_1920x1080_at_100_percent_and_the_region_in_pixels_follows_the_scale`.
+  - `[low]` `[reject]` Blind 4: testy `OskPlacementTests` sprawdzają stary kod (`OskMonitor.FromPixels`, `OnMonitor`) — tego wprost żąda `verify` wpisu; zachowanie nowego kodu pokrywa `DisplayChangeReporterTests`.
+  - `[maybe-false]` `[defer]` Blind 5 / Edge 3 / Edge 4: jedno przeliczenie na zdarzenie, bez wygładzania serii; przy TV zdarzenia przychodzą seriami, a stan ekranu może jeszcze się ustalać. Ostatnie zdarzenie serii liczy po ustaleniu, ale bez prawdziwego TV (kontrole na żywo wyłączone) nie da się tego sprawdzić. Rozstrzyga odbiór na UM760 z ostatnim wpisem `displayChanged` serii (wpis w `deferred`, `DW-40 Update`).
+  - `[false]` `[reject]` Blind 6: zmiana nie naprawia okna shella ani przeglądarki — intent wprost zostawia `--kiosk` i daje tylko wpis logu; okno bez pokrycia to nowy wpis DW.
+  - `[low]` `[patch]` Blind 7 / Edge 1 / Edge 2 / Edge 9: `Safe` w `Win32DisplayLayoutReader` łapał tylko 4 typy wyjątków, więc np. `Win32Exception` zerowało cały wpis mimo obietnicy „każde pole osobno” — zmienione na `catch (Exception ex) when (ex is not OutOfMemoryException)`. Część o `PerMonitorDpiScope.Enter()` poza `Safe`: wyjątek daje wpis z `error` (zaprojektowane), odrzucona.
+  - `[false]` `[reject]` Blind 8 / Edge 7: wyścig `Start`/`Dispose` na `_started` — oba są wołane z wątku UI (`StartRun` i `app.Exit`), wyścig nieosiągalny.
+  - `[low]` `[reject]` Blind 9 / Edge 6: `shellDpi` nie pokaże zmiany skali (AD-2, `SYSTEM_AWARE`) — znane ograniczenie z Design Notes; `GetDpiForMonitor` to nowe pole poza intentem.
+  - `[low]` `[reject]` Blind 10: brak wyzwalaczy (resume) i wspólnego id dla `oskRepositioned` i `displayChanged` — hotplug HDMI daje `DisplaySettingsChanged`, reszty intent nie żąda; korelacja po czasie wystarcza przy odbiorze.
+  - `[low]` `[reject]` Blind 11: luki w testach (Dispose między `Raise` a przebiegiem, `null` w `Rect`, hash porównywacza, kruche podciągi, `WM_DISPLAYCHANGE`) — kosmetyka; podciągi to styl `CompositionRootStartupOrderTests`.
+  - `[false]` `[reject]` Edge 4 (zalew logu): jeden wpis na zdarzenie to decyzja Design Notes (odbiór czyta ostatni wpis serii); seria TV to kilka zdarzeń, nie setki.
+  - `[low]` `[reject]` Edge 5: prostokąt monitora o zerowym rozmiarze uznany za pokryty — `rcMonitor` z `GetMonitorInfo` nie bywa zerowy; gałąź to złożoność bez osiągalnego przypadku.
+  - `[low]` `[reject]` Edge 10: wiersz „Bez okna OSK” pokryty przez `onChanged = null`, nie przez `WindowlessOskPort` — gałąź `oskPort as WindowOskPort` w `CompositionRoot` jest przypięta testem źródła, a `WindowlessOskPort` nic z tą zmianą nie robi.
+  - `[medium]` `[patch]` Gap 1: prawdziwy adapter `SystemEventsDisplayChangeSource` bez testu — wszystkie testy szły na `FakeSource`, więc zła subskrypcja albo odwrócony `_started` zostawiłyby testy zielone. Dodane `SystemEventsDisplayChangeSourceTests` w `MediaStation.App.Tests` (prawdziwy `SystemEvents`, sygnał przez wewnętrzny `OnDisplaySettingsChanged`, jak harness `PowerNotifications`): `Start` subskrybuje, drugi `Start` nie dubluje, `Dispose` odpina, wyjątek abonenta ląduje w logu `displayChangeHandlerFailed`.
+  - `[low]` `[reject]` Intent (czytania B i C): testy idą przez fałszywe powierzchnie, nie przez prawdziwe okna, a shell nie jest aktorem — intent zostawia pokrycie ekranu odbiorowi na UM760 (kontrole na żywo wyłączone) i `--kiosk`.
+  - `[low]` `[reject]` Intent: kolejność `Reposition` względem odczytu wpisu — wpis nie ma nieść granic OSK (intent ich nie żąda), kolejność nie zmienia wyniku.
 
 ## Design Notes
 
@@ -111,6 +150,14 @@ deferred: []
 
 Plan napisany na UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 
+**Wyniki (Dev 14.7, UM760: MEDIASTATION, F7BSI, EliteMini Series; kod w commicie `72a92e7d`):**
+- `dotnet build MediaStation.slnx` -- exit 0, 0 błędów; 5 ostrzeżeń istniejących w `MediaStation.App.Tests` (`xUnit2031`, `xUnit1031`, `xUnit1051`, `CA1416`), żadnego z nowych plików.
+- `dotnet test tests/MediaStation.Core.Tests --filter "(…OskPlacementTests|…DisplayChangeReporterTests|…WindowOskPortTests|…CompositionRootStartupOrderTests)&Category!=Desktop"` -- exit 0, 179 z 179, na `36403bb3` ze zmianami z `72a92e7d` (przed poprawkami po review); log `dotnet-test-14.7-targeted.log`.
+- `dotnet test tests/MediaStation.App.Tests --filter "FullyQualifiedName~SystemEventsDisplayChangeSourceTests"` -- exit 0, 2 z 2, na `72a92e7d`; log `dotnet-test-14.7-adapter.log`.
+- `dotnet test --filter "Category!=Desktop"` -- po poprawkach review, na treści `72a92e7d`: exit 0, 5587 z 5587, 0 pominiętych, żadnego czerwonego testu (nie było czego porównywać z `master` ani z DW-348); log `dotnet-test-14.7.log`. Pierwszy pełny przebieg, przed poprawkami review: exit 0, 5585 z 5585.
+- Testy z trait `Desktop` (`OskWindowPlacementTests`): nie uruchamiane, powód `live checks off`.
+- Logi `dotnet-test-14.7.log`, `dotnet-test-14.7-targeted.log` i `dotnet-test-14.7-adapter.log` leżą poza repo, w `%TEMP%\mediastation-briefs\14.7-logs\` na UM760.
+
 **Commands:**
 - `dotnet build` (rozwiązanie) -- expected: exit 0, bez nowych ostrzeżeń.
 - `dotnet test tests/MediaStation.Core.Tests --filter "(FullyQualifiedName~OskPlacementTests|FullyQualifiedName~DisplayChangeReporterTests|FullyQualifiedName~WindowOskPortTests|FullyQualifiedName~CompositionRootStartupOrderTests)&Category!=Desktop"` -- expected: exit 0.
@@ -123,4 +170,12 @@ Plan napisany na UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 
 ## Auto Run Result
 
-Status: ready-for-dev (Plan 14.7, 2026-11-29, ran on UM760 MEDIASTATION / F7BSI / EliteMini Series). Wywołanie `14.7 full. Halt after planning.`: trasa `full` (pinned), ryzyko `medium` (z wpisu, dochodzenie go nie podnosi). Plan przeszedł bramkę READY FOR DEVELOPMENT za pierwszym razem. Bez subagentów (brief: oszczędnie). Ostrzeżenie `oversized`: plan ma ok. 1560 słów, bo macierz I/O i mapa kodu niosą całe dochodzenie dla etapu dev.
+**Dev 14.7 (2026-11-29, UM760 MEDIASTATION / F7BSI / EliteMini Series): status `built`.**
+- Zmiana: źródło zmiany ekranu za interfejsem (`IDisplayChangeSource`, adapter `SystemEventsDisplayChangeSource`); `WindowOskPort.DisplayChanged()` przelicza położenie otwartej OSK przez kolejkę portu i pisze `oskRepositioned`; `DisplayChangeReporter` pisze wpis `displayChanged` (`seq`, `monitor`, `shellDpi`, `shell`, `foreground`, `shellCovers`, `foregroundCovers`) w pikselach fizycznych (`Win32DisplayLayoutReader` w `PerMonitorDpiScope`); `CompositionRoot.StartRun` łączy całość po porcie OSK. DW-40 ma `Update` i zostaje `open`.
+- Pliki: `src/MediaStation.App/Platform/Window/{IDisplayChangeSource,SystemEventsDisplayChangeSource,DisplayLayout,Win32DisplayLayoutReader,DisplayChangeReporter}.cs` (nowe), `WindowOskPort.cs` i `CompositionRoot.cs` (zmienione); testy `DisplayChangeReporterTests` i `SystemEventsDisplayChangeSourceTests` (nowe), `OskPlacementTests`, `CompositionRootStartupOrderTests`; linki w obu `*.Tests.csproj`; `deferred-work.md` (DW-40). Commit `72a92e7d`.
+- Review (4 soczewki, 26 wierszy): patche 4 (1 medium: test prawdziwego adaptera; 3 low: wpis DW-40, nazwa testu, szerszy `catch` w czytniku); odroczone 1 (`maybe-false`, jeśli prawdziwe `medium`: położenie OSK po serii zdarzeń TV bez wygładzania, rozstrzyga odbiór na UM760); odrzucone 21, powody w `## Review Triage Log`.
+- `followup_review_recommended: false` (patche: 0 high, 1 medium).
+- Weryfikacja: build i pełny `dotnet test --filter "Category!=Desktop"` zielone (`## Verification`); żywe punkty `not-applicable`, powód `live checks off`.
+- Ryzyka: (1) zachowanie na prawdziwym TV po serii zdarzeń `DisplaySettingsChanged` (pozycja `deferred`); (2) `shellDpi` z `GetDpiForWindow` zostaje przy DPI systemu po zmianie skali bez ponownego logowania (AD-2, Design Notes); (3) wpis `displayChanged` nie był sprawdzony na prawdziwym ekranie, bo kontrole na żywo są wyłączone.
+
+Poprzedni stan: ready-for-dev (Plan 14.7, 2026-11-29, ran on UM760 MEDIASTATION / F7BSI / EliteMini Series). Wywołanie `14.7 full. Halt after planning.`: trasa `full` (pinned), ryzyko `medium` (z wpisu, dochodzenie go nie podnosi). Plan przeszedł bramkę READY FOR DEVELOPMENT za pierwszym razem. Bez subagentów (brief: oszczędnie). Ostrzeżenie `oversized`: plan ma ok. 1560 słów, bo macierz I/O i mapa kodu niosą całe dochodzenie dla etapu dev.
