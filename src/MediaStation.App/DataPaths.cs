@@ -38,4 +38,10 @@ public sealed class DataPaths(string root)
     /// (the cleanup deletes those) and outside <c>config\</c>, <c>data\</c>, <c>profiles\</c> and <c>logs\</c>.
     /// </summary>
     public string RejectedVersions { get; } = Path.Combine(root, MediaStation.Core.Supervise.RejectedVersions.FileName);
+
+    /// <summary>
+    /// The probation of the version after an update (AD-17, ticket 14.3, DW-328): it keeps the probation across a restart of Windows and a logoff. In the data root for the same reasons
+    /// as <see cref="RejectedVersions"/>.
+    /// </summary>
+    public string Probation { get; } = Path.Combine(root, MediaStation.Core.Supervise.ProbationFile.FileName);
 }

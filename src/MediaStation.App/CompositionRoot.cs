@@ -132,7 +132,7 @@ public static class CompositionRoot
         {
             // Supervisor (AD-2): no mutex, no config, no window; the stop entry is registered before the child starts.
             AttachStopLogging(app, log);
-            SuperviseMode.Start(app, log, _install, Paths.Staging, supervise.RollbackTo, Paths.RejectedVersions);
+            SuperviseMode.Start(app, log, _install, Paths.Staging, supervise.RollbackTo, Paths.RejectedVersions, Paths.Probation);
             return;
         }
 
