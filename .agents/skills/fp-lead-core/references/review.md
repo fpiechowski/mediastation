@@ -1,6 +1,6 @@
 # Independent review
 
-Read by the Ticket Lead after a verification `done`, for a headless and a coached build alike. `{core}` is the `fp-lead-core` folder, `{skill-root}/../fp-lead-core` from a Lead skill.
+Read by the Ticket Lead when the plan's verification verdict is `pass` or `not-applicable` (from the verification stage, or from the dev stage or coached build when that stage is off), for a headless and a coached build alike. `{core}` is the `fp-lead-core` folder, `{skill-root}/../fp-lead-core` from a Lead skill.
 
 ## When it runs
 

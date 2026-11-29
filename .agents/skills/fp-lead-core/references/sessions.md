@@ -10,7 +10,7 @@ Do not build on `send_prompt` with `messageKind: "report"` or `"status"`: those 
 
 ## Launching
 
-1. **Route.** `{workflow.routes}` maps each delegate to a `model` and an `effort`: a Lead by its key (`program-lead`, `initiative-lead`, `epic-lead`, `ticket-lead`), a ticket build's stage by its key in `fp-ticket-lead` (`build-plan`, `build-dev`, `build-verification`), any other session by the skill it runs (Sofia by `bmad-agent-po`, an independent review by `bmad-review`). No key: `default`.
+1. **Route.** `{workflow.routes}` maps each delegate to a `model` and an `effort`: a Lead by its key (`program-lead`, `initiative-lead`, `epic-lead`, `ticket-lead`), a ticket build's stage by its key in `fp-ticket-lead` (`build-plan`, `build-dev`, and `build-verification` while that stage is on), any other session by the skill it runs (Sofia by `bmad-agent-po`, an independent review by `bmad-review`). No key: `default`.
 2. **Brief.** Self-contained, because the delegate starts cold with only the brief and the repository, in the language `_bmad/custom/languages.toml` gives agent-to-agent traffic. In this order:
    - the activation line, first: "Use the `<skill>` skill for this task: invoke it before doing anything else." In words, not `/<skill>`, which only a person's typing expands;
    - who launched it and why: your session's title and `sessionId` (`list_recent_sessions` marks yours `[CURRENT]`; `get_session_summary` on it gives the delegate more context). For a Lead this line is also its parent: a Lead whose brief has it relays the user's decisions to it (`{core}/SKILL.md`, "The user");

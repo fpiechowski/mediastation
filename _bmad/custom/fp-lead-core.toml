@@ -5,6 +5,12 @@
 
 briefs_folder = '%TEMP%\mediastation-briefs'
 
+# No separate verification stage (fp-verification) in a ticket build since 2026-11-29, the user's
+# decision: it took too long, and the machine checks of the dev stage are enough. The dev stage now
+# gives every `verify` item and acceptance criterion its evidence and runs the live checks once
+# (fp-ticket-lead, "Verification in the dev stage"). Set it to true to bring the stage back.
+verification_stage = false
+
 merge_checks = [
   "dotnet test",
   "When the branch changes web/: in web/, `npm ci` if package-lock.json changed, then `npm run contracts`, `npm run typecheck` and `npm test`.",
@@ -15,8 +21,8 @@ merge_checks = [
 ]
 
 # Ticket builds run in stage sessions (fp-ticket-lead, since 2026-11-14): the plan on Opus 5.5 high,
-# the implementation on Sonnet 5.5 high, the verification stage (the E2E stage before 2026-11-28) on
-# Sonnet 5.5 medium, the independent review (bmad-review) on Opus; the Ticket Lead only relays, on Sonnet low. Before that one Sonnet 5.5 high
+# the implementation on Sonnet 5.5 high, the verification stage (the E2E stage before 2026-11-28; off
+# since 2026-11-29, `verification_stage` above) on Sonnet 5.5 medium, the independent review (bmad-review) on Opus; the Ticket Lead only relays, on Sonnet low. Before that one Sonnet 5.5 high
 # session built a ticket, because Opus used too many tokens (2026-11-13). Other routes keep the defaults.
 [workflow.routes]
 # The Leads relay and decide on Sonnet low; the old Orchestrator (now Program and Initiative Lead) and

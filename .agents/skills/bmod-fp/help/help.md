@@ -10,7 +10,7 @@ This document covers the skills of the `fp` module: what each one gives the user
   - `fp-program-lead`: the top-level initiatives in `after` order, one Initiative Lead at a time; asks the user for each initiative's idea and relays every decision kept for them. Recommend it when the user wants the whole workflow run or resumed ("orchestrate", "what's next").
   - `fp-initiative-lead`: one initiative: its setup documents and slicing, an Epic Lead per epic, the user's acceptance with `fp-acceptance`, Sofia's close of each epic, the document follow-ups, the initiative's close. Recommend it when the user wants one initiative run.
   - `fp-epic-lead`: one epic: Sofia's inception, a Ticket Lead per ticket in its own worktree, the checks and the merge of each branch, the retrospective and its remediation. Recommend it when the user wants one epic built.
-  - `fp-ticket-lead`: one ticket, as stage sessions on their own models: plan, dev (`bmad-build-auto`), verification (`fp-verification`), and an independent review only when the build asks for it; it measures each stage's time, tokens and usage share. Launched by the Epic Lead.
+  - `fp-ticket-lead`: one ticket, as stage sessions on their own models: plan, dev (`bmad-build-auto`), verification (`fp-verification`, only while `workflow.verification_stage` of `fp-lead-core` is on; off, the dev stage gives the evidence itself), and an independent review only when the build asks for it; it measures each stage's time, tokens and usage share. Launched by the Epic Lead.
 
   Not for a one-turn recommendation of the next skill: that is `bmad`.
 

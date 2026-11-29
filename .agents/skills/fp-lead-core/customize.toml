@@ -28,6 +28,14 @@ briefs_folder = '%TEMP%\bmad-briefs'
 # and its commands in one sentence. Overrides append.
 merge_checks = []
 
+# The verification stage of a ticket build (fp-ticket-lead): `true` runs fp-verification in a session
+# of its own after the dev stage; `false` leaves that session out, and the dev stage (or the coached
+# build) carries the verification duties itself: every `verify` item and acceptance criterion given
+# evidence in the plan, the app and the live checks run once (fp-ticket-lead, "Verification in the
+# dev stage"). A Ticket Lead reads it from its worktree; its brief's `Verification stage: on|off` line,
+# or a later instruction from its Epic Lead, overrides it for that ticket.
+verification_stage = true
+
 # Hours of the watchdog wakeup a Lead schedules after a launch: `lead` while it waits on a Lead or a
 # document session, `stage` while a Ticket Lead waits on a build stage. Overrides merge key by key.
 [workflow.watchdog_hours]
@@ -49,7 +57,8 @@ bmad-agent-po = { model = "claude-code:opus", effort = "medium" }
 # The stages of one unattended ticket build (fp-ticket-lead) go by stage, not by skill: the plan stage
 # investigates and plans (bmad-build-auto, halted after planning); the dev stage implements, verifies
 # and reviews (bmad-build-auto from the plan); the verification stage runs the app and the live
-# checks and reads the dev stage's command record for the rest of `verify` (fp-verification).
+# checks and reads the dev stage's command record for the rest of `verify` (fp-verification); it runs
+# only while `verification_stage` is true.
 build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
 build-verification = { model = "claude-code:sonnet", effort = "medium" }
