@@ -1,9 +1,9 @@
 # Ticket store for this project: the Nimbalyst trackers of the MediaStation workspace.
 #
-# NOT ACTIVE. read_store.py and tickets.py read only `ticketing-store-config.toml`. To switch the store on,
-# rename this file to that name. Before you do, read the caveat below: on any store other than `repo`,
-# `tickets.py next` refuses without `--synced` and `tickets.py mark` refuses always (exit 2). The fp Leads
-# (`tickets.py next <epic folder>`) and bmad-build-auto (HALT runs `mark ... blocked`) depend on both.
+# ACTIVE since 2026-11-29: this file was `ticketing-store-config.nimbalyst.toml` (inactive) until the open
+# tickets were published (MED-6 to MED-10). read_store.py and tickets.py read only this name; to switch back
+# to the repo store, rename it again. On any store other than `repo`, `tickets.py next` refuses without
+# `--synced` and `tickets.py mark` refuses always (exit 2), so call tickets.py through `tools/tickets-sync.py`.
 # Decision 2026-11-29 (the user): switch it on after epic-netflix-player ends. First change the fp Leads
 # and bmad-build-auto to sync and call `next --synced`, and to set status with the store's write verb,
 # not `mark`.

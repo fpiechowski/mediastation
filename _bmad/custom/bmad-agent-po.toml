@@ -1,5 +1,5 @@
 # Team override for bmad-agent-po (MediaStation). Merge rules: header of the skill's customize.toml.
-# Store: nimbalyst, prepared in _bmad/custom/ticketing-store-config.nimbalyst.toml (not active yet).
+# Store: nimbalyst, active since 2026-11-29 in _bmad/custom/ticketing-store-config.toml.
 
 [workflow]
 # Same as the upstream default; set here so the team choice stays if upstream changes it (2026-11-29).
