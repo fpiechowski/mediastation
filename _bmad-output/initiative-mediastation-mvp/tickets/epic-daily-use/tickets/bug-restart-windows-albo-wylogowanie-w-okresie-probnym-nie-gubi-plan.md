@@ -3,14 +3,14 @@ title: 'Restart Windows albo wylogowanie w okresie próbnym nie gubi drogi powro
 type: 'bugfix'
 ticket: '3'
 created: '2026-11-29'
-status: ready-for-dev
+status: built
 baseline_revision: '978fe1a8f19e5e6c86b82d6b63140fc16b03bccb'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -87,20 +87,20 @@ Bieżąca wersja `1.2.3`, poprzednia `1.2.2`, nowa `1.2.4`; supervisor z `instal
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Supervise/ProbationFile.cs` (nowy) -- rekord `ProbationRecord(Version, RollbackTo, FailedStarts)`; `ProbationFile.FileName = "probation.json"`, `SchemaVersion = 1`, `Parse` (`RequestParse<ProbationRecord>`, powody D2) i `Serialize`; czysta `ProbationStart.Resolve(flagRollbackTo, currentVersion, read)` według Design Notes; port `IProbationFile` (`Read` → tekst albo `null`, `Write`, `Delete`; każdy może rzucić). -- AD-17 „Plik próby”.
-- [ ] `src/MediaStation.Core/Supervise/RollbackPolicy.cs` -- parametr `int failedStarts = 0` (ucięty do 0…`FailedStartsLimit`) i właściwość `RollbackTo`. -- licznik z pliku.
-- [ ] `src/MediaStation.Core/Supervise/SupervisorRun.cs` -- `IProbationFile Probation` jako szósty element `SupervisorPorts`; stała `ProbationReadRetry` = 200 ms i 3 próby. Przy starcie (tylko z `Install`): odczyt, `Resolve`, wpisy i operacje z planu startu, potem polityka z `RollbackTo` i licznikiem planu. Po każdym `OnFailedStart` w okresie próbnym zapis pełnego rekordu (D5). `NoteReady`: pierwsza gotowość przebiegu usuwa plik przed `Cleanup` (D8). `TryRollbackAsync`: usunięcie po `superviseRolledBack` i przy powodzie, który nie jest przejściowy. `TryHandoffAsync`: zapis `{version, plan.RollbackTo, 0}` przed `SwitchAsync`; `SwitchFailure` dostaje `TaskOnCurrent` (`taskRepointFailed` albo udane `RestoreTask`, które zwraca `bool`); porażka handoffu z `TaskOnCurrent` po udanym zapisie usuwa plik (D9). -- kryteria 1–4.
-- [ ] `src/MediaStation.App/Supervise/VersionFolderStore.cs` -- `ProbationFileStore(path) : IProbationFile` obok `RejectedVersionsFile`: `Read` (`null` bez pliku), `Write` (katalog + `AtomicFile`), `Delete` (`File.Delete`, brak pliku to nie błąd).
-- [ ] `src/MediaStation.App/DataPaths.cs` -- `Probation` = `<root>\probation.json` (z `ProbationFile.FileName`).
-- [ ] `src/MediaStation.App/Supervise/SuperviseMode.cs` -- parametr `string probationFile`, port `new ProbationFileStore(probationFile)`.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- l. 135: dodaj argument `Paths.Probation`. Nic więcej.
-- [ ] `tests/MediaStation.Core.Tests/ProbationFileTests.cs` (nowy) -- `Parse` (poprawny plik, każdy powód z D2, wielkość liter w nazwie), `Serialize` w obie strony, `Resolve` dla każdego wiersza macierzy startu.
-- [ ] `tests/MediaStation.Core.Tests/RollbackPolicyTests.cs` -- licznik 2 z pliku: pierwszy `OnFailedStart` to `RollBack(…, 3)`; licznik 7: 3 i `RollBack`; licznik ujemny: 0; `RollbackTo`.
-- [ ] `tests/MediaStation.Core.Tests/SupervisorRunTests.cs` -- `Run` z parametrem `FakeProbation? probation`; `CountingTimeProvider` liczy timery `ProbationReadRetry` osobno; `FakeProbation` (tekst, błędy `Read` dla n pierwszych prób, błąd `Write` i `Delete`, lista zapisów, usunięć i wspólna lista wywołań z `FakeHandoff.Calls` dla kolejności).
-- [ ] `tests/MediaStation.Core.Tests/SupervisorRunProbationFileTests.cs` (nowy, część klasy `SupervisorRunTests`) -- każdy wiersz macierzy I/O; przy restarcie: kolejność wpisów `RollbackSequence` z `superviseProbationResumed` na początku, zapisy liczników [2, 3], argumenty startu po rollbacku tylko `--supervise`, kod 0; przy handoffie: `write` przed `repoint`.
-- [ ] `tests/MediaStation.App.Tests/VersionFolderStoreTests.cs` i `DataPathsTests.cs` -- `ProbationFileStore` na katalogu tymczasowym (brak pliku → `null`, zapis tworzy katalog, brak `.tmp` po zapisie, usunięcie brakującego pliku nie rzuca); ścieżka `C:\r\probation.json`.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-328: `status: done` i linia `Update` (data, `(auto)`, Dev 14.3, maszyna, commit), CRLF.
-- [ ] ten plan -- `## Implementation Notes` (maszyna, decyzje, odstępstwa), `## Verification` z każdą komendą, kodem wyjścia i commitem.
+- [x] `src/MediaStation.Core/Supervise/ProbationFile.cs` (nowy) -- rekord `ProbationRecord(Version, RollbackTo, FailedStarts)`; `ProbationFile.FileName = "probation.json"`, `SchemaVersion = 1`, `Parse` (`RequestParse<ProbationRecord>`, powody D2) i `Serialize`; czysta `ProbationStart.Resolve(flagRollbackTo, currentVersion, read)` według Design Notes; port `IProbationFile` (`Read` → tekst albo `null`, `Write`, `Delete`; każdy może rzucić). -- AD-17 „Plik próby”.
+- [x] `src/MediaStation.Core/Supervise/RollbackPolicy.cs` -- parametr `int failedStarts = 0` (ucięty do 0…`FailedStartsLimit`) i właściwość `RollbackTo`. -- licznik z pliku.
+- [x] `src/MediaStation.Core/Supervise/SupervisorRun.cs` -- `IProbationFile Probation` jako szósty element `SupervisorPorts`; stała `ProbationReadRetry` = 200 ms i 3 próby. Przy starcie (tylko z `Install`): odczyt, `Resolve`, wpisy i operacje z planu startu, potem polityka z `RollbackTo` i licznikiem planu. Po każdym `OnFailedStart` w okresie próbnym zapis pełnego rekordu (D5). `NoteReady`: pierwsza gotowość przebiegu usuwa plik przed `Cleanup` (D8). `TryRollbackAsync`: usunięcie po `superviseRolledBack` i przy powodzie, który nie jest przejściowy. `TryHandoffAsync`: zapis `{version, plan.RollbackTo, 0}` przed `SwitchAsync`; `SwitchFailure` dostaje `TaskOnCurrent` (`taskRepointFailed` albo udane `RestoreTask`, które zwraca `bool`); porażka handoffu z `TaskOnCurrent` po udanym zapisie usuwa plik (D9). -- kryteria 1–4.
+- [x] `src/MediaStation.App/Supervise/VersionFolderStore.cs` -- `ProbationFileStore(path) : IProbationFile` obok `RejectedVersionsFile`: `Read` (`null` bez pliku), `Write` (katalog + `AtomicFile`), `Delete` (`File.Delete`, brak pliku to nie błąd).
+- [x] `src/MediaStation.App/DataPaths.cs` -- `Probation` = `<root>\probation.json` (z `ProbationFile.FileName`).
+- [x] `src/MediaStation.App/Supervise/SuperviseMode.cs` -- parametr `string probationFile`, port `new ProbationFileStore(probationFile)`.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- l. 135: dodaj argument `Paths.Probation`. Nic więcej.
+- [x] `tests/MediaStation.Core.Tests/ProbationFileTests.cs` (nowy) -- `Parse` (poprawny plik, każdy powód z D2, wielkość liter w nazwie), `Serialize` w obie strony, `Resolve` dla każdego wiersza macierzy startu.
+- [x] `tests/MediaStation.Core.Tests/RollbackPolicyTests.cs` -- licznik 2 z pliku: pierwszy `OnFailedStart` to `RollBack(…, 3)`; licznik 7: 3 i `RollBack`; licznik ujemny: 0; `RollbackTo`.
+- [x] `tests/MediaStation.Core.Tests/SupervisorRunTests.cs` -- `Run` z parametrem `FakeProbation? probation`; `CountingTimeProvider` liczy timery `ProbationReadRetry` osobno; `FakeProbation` (tekst, błędy `Read` dla n pierwszych prób, błąd `Write` i `Delete`, lista zapisów, usunięć i wspólna lista wywołań z `FakeHandoff.Calls` dla kolejności).
+- [x] `tests/MediaStation.Core.Tests/SupervisorRunProbationFileTests.cs` (nowy, część klasy `SupervisorRunTests`) -- każdy wiersz macierzy I/O; przy restarcie: kolejność wpisów `RollbackSequence` z `superviseProbationResumed` na początku, zapisy liczników [2, 3], argumenty startu po rollbacku tylko `--supervise`, kod 0; przy handoffie: `write` przed `repoint`.
+- [x] `tests/MediaStation.App.Tests/VersionFolderStoreTests.cs` i `DataPathsTests.cs` -- `ProbationFileStore` na katalogu tymczasowym (brak pliku → `null`, zapis tworzy katalog, brak `.tmp` po zapisie, usunięcie brakującego pliku nie rzuca); ścieżka `C:\r\probation.json`.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-328: `status: done` i linia `Update` (data, `(auto)`, Dev 14.3, maszyna, commit), CRLF.
+- [x] ten plan -- `## Implementation Notes` (maszyna, decyzje, odstępstwa), `## Verification` z każdą komendą, kodem wyjścia i commitem.
 
 **Acceptance Criteria:**
 - Given handoff na `1.2.4` bez gotowości nowej wersji i plik próby po nim, when supervisor `1.2.4` startuje z samym `--supervise` (restart Windows), then log ma `superviseProbationResumed` z tym samym `rollbackTo` i licznikiem, a trzeci nieudany start łącznie przed restartem i po nim daje `superviseRollback`, `superviseVersionRejected` i `superviseRolledBack` do `1.2.3` (kryteria 1 i 2).
@@ -110,9 +110,48 @@ Bieżąca wersja `1.2.3`, poprzednia `1.2.2`, nowa `1.2.4`; supervisor z `instal
 
 ## Implementation Notes
 
+Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), sprawdzona poleceniem z AGENTS.md na starcie dev, 2026-11-29. Baza `978fe1a8f19e5e6c86b82d6b63140fc16b03bccb`; `git merge-base --is-ancestor` exit 0. Kod w commicie 671ee0d8.
+
+Zbudowane wg Tasks & Acceptance, bez zmiany `<intent-contract>` i bez odstępstw od AD-17 „Plik próby”:
+- `ProbationFile.cs` (nowy): `ProbationRecord`, `ProbationFile.Parse/Serialize` (powody D2), `ProbationRead` (`None`, `Unreadable`, `Parsed`), `ProbationStartPlan` i czysta `ProbationStart.Resolve` według szkicu z Design Notes (D3, D4).
+- `RollbackPolicy`: parametr `failedStarts` (ucięty do 0…3) i właściwość `RollbackTo`.
+- `SupervisorRun`: port `IProbationFile` (szósty element `SupervisorPorts`), `StartProbationAsync` (odczyt do 3 prób co 200 ms tylko przy wyjątku `Read`, `Resolve`, wpisy `superviseProbationUnreadable`, `superviseProbationStale`, `superviseProbationResumed`, zapis przy fladze), `OnFailedStart(run)` zapisuje pełny rekord po każdym nieudanym starcie w okresie próbnym (D5, przed backoffem i rollbackiem), `NoteReady` usuwa plik raz przed sprzątaniem (D8), `TryRollbackAsync` usuwa plik po `superviseRolledBack` i po odrzuconym planie (D10), `TryHandoffAsync` pisze `{nowa, bieżąca, 0}` przed `SwitchAsync` i usuwa plik po porażce z `TaskOnCurrent` (D9); `RestoreTask` zwraca `bool`.
+- `VersionFolderStore.cs`: `ProbationFileStore`; `DataPaths.Probation`; `SuperviseMode` (parametr `probationFile`); `CompositionRoot.cs` l. 135: jedna zmieniona linia w gałęzi `StartDecision.Supervise` (`git diff` potwierdza).
+- Decyzja (2026-11-29 (auto), Dev 14.3): wpis `superviseProbationResumed` loguje `failedStarts` po ucięciu do limitu (3 dla pliku z 7), bo to licznik, z którym działa okres próbny (D7).
+- Decyzja (2026-11-29 (auto), Dev 14.3): w testach handoffu użyto `Step.Exit(15)`, nie `ReadyExit(15)`, bo dziecko z gotowością kasowałoby plik przed handoffem (pierwsza gotowość) i zaciemniało kolejność wywołań.
+- Po przeglądzie (patch): przejściowa porażka rollbacku zapisuje rekord od nowa z licznikiem na limicie (supervisor wersji powrotu mógł skasować plik jako nieaktualny, zanim zginął); `ProbationFileStore.Delete` połyka `DirectoryNotFoundException`; komentarze w kodzie po angielsku; testy: `sameVersion` jako powód odrzuconego planu, trzy powody przejściowe, okres próbny wznowiony z limitem 120 s, pierwsza gotowość bez pliku.
+- DW-328 w `deferred-work.md`: `status: done` i jedna linia `Update` (CRLF zachowany, 2 dodane linie, 1 zmieniona).
+- Bez żywego przebiegu, bez zmian w `tools/` (D11), bez testów `Category=Desktop`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-29 — Review pass
+- verdicts: 22 findings — high 0, medium 0, low 18, false 4, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind: `ProbationFileStore.Delete` rzuca `DirectoryNotFoundException`, gdy brak katalogu data root — `File.Delete` tak robi; fix: złap ten wyjątek, test z brakującym katalogiem (grupa z trzema następnymi i z `Delete` z gap).
+  - `[low]` `[patch]` Blind: pierwsza gotowość bez pliku woła `Delete` i przy braku katalogu loguje fałszywy `superviseProbationDeleteFailed` — ten sam korzeń co wyżej; D2 w planie każe wołać `Delete` zawsze, więc poprawiono adapter; dodano test „gotowość bez pliku”.
+  - `[false]` `[reject]` Blind: nieczytelny plik wyłącza rollback, supervisor mógłby wziąć poprzednią wersję z `install.json` — AD-17 „Stan nieczytelny”: „Nie zgaduje wersji powrotu”; reguła wiążąca, a `install.json` nie zna poprzedniej wersji.
+  - `[low]` `[reject]` Blind: nieaktualny plik jest kasowany, potem zapisywany od nowa (okno bez pliku) — macierz i AD każą kasować z wpisem `superviseProbationStale`; okno to jeden zapis, a naprawa zmienia ustaloną kolejność.
+  - `[low]` `[reject]` Blind: zapis handoffu zastępuje rekord bieżącej wersji, a nieudany handoff go kasuje — AD-17 „Zapis” i „Usunięcie” mówią to wprost (D5: następny nieudany start pisze plik od nowa); okno to backoff do 30 s po porażce handoffu w wersji jeszcze nie gotowej.
+  - `[false]` `[reject]` Blind: `TaskOnCurrent` to zgadywanie przy `taskRepointFailed` — AD-17 „Usunięcie”: „przepięcie się nie udało” znaczy zadanie na bieżącej wersji; przepięcie to jedna zmiana akcji.
+  - `[low]` `[reject]` Blind: flaga i plik z tym samym `rollbackTo` zachowują licznik bez wpisu — AD-17 „Odczyt” każe tak; to diagnostyka kosmetyczna, a pole `failedStarts` wchodzi do każdego `superviseRollback`.
+  - `[false]` `[reject]` Blind: wyścig `File.Exists`/`ReadAllText` daje `readFailed` — `FileNotFoundException` jest wyjątkiem `Read`, więc ponowienie po 200 ms widzi brak pliku (`None`); trzy próby wystarczają.
+  - `[low]` `[reject]` Blind: licznik timerów testów odróżnia je po czasie (200 ms) — dotyczy tylko testów, stałą wspólną z kodem (`SupervisorRun.ProbationReadRetry`), więc zmiana stałej zmienia też test.
+  - `[low]` `[patch]` Blind: komentarze z odsyłaczami „Zapis”, „Usuniecie”, „Odczyt” po polsku, brak opisu `IProbationFile.Write` — przepisano na angielskie odsyłacze i dodano opis; wpis do katalogu wpisów (AD) zrobił wpis 14.1.
+  - `[low]` `[patch]` Edge: przejściowa porażka rollbacku po starcie supervisora wersji powrotu: ten supervisor kasuje plik jako nieaktualny (`superviseProbationStale`) i ginie, więc plik znika mimo reguły „Błąd rollbacku” — zapis rekordu od nowa z licznikiem na limicie w gałęzi przejściowej `Fail`; test z trzema powodami (`startFailed`, `taskRepointFailed`, `newSupervisorExited`).
+  - `[low]` `[reject]` Edge: nieudane kasowanie przy gotowości bez ponowienia — AD-17 „Usunięcie”: błąd usunięcia to `superviseProbationDeleteFailed`, „ryzyko przyjęte”.
+  - `[low]` `[patch]` Edge: `Delete` przy braku katalogu — ten sam korzeń co pierwszy wiersz.
+  - `[low]` `[reject]` Edge: rekord bieżącej wersji zastąpiony przez handoff i skasowany po porażce — duplikat wiersza 5 (AD-17, D5).
+  - `[false]` `[reject]` Edge: nieudany zapis handoffu zostawia nieaktualny plik, gdy nie wolno go skasować — to własny plik bieżącej wersji, więc ma zostać (kasuje się tylko po udanym zapisie, AD-17 „Usunięcie”).
+  - `[low]` `[reject]` Gap: brak testu, że `CompositionRoot` przekazuje `Paths.Probation`, a nie `Paths.RejectedVersions` — dwa kolejne argumenty `string`; kod sprawdzony w diffie, a poprawka (fabryka portów) dodaje powierzchnię poza planem; zmiana jednej linii w `CompositionRoot` jest ograniczona granicami wpisu.
+  - `[low]` `[patch]` Gap (inne): `Delete` przy braku katalogu — ten sam korzeń co pierwszy wiersz.
+  - `[low]` `[reject]` Gap (inne): decyzja „plan odrzucony kończy okres próbny” jest w dwóch miejscach (`OnRollbackFailed` i usunięcie pliku) — oba używają `IsTransientFailure`, więc rozjazd wymaga zmiany tej jednej funkcji; testy obejmują oba wyniki.
+  - `[low]` `[reject]` Intent: macierz leży na powierzchni portu, a problem na powierzchni procesu i zadania — żywy przebieg jest wyłączony (`live checks off`), a restart Windows to nowy `SupervisorRun` z plikiem w testach; odbiór epiki na UM760 sprawdza resztę.
+  - `[low]` `[patch]` Intent: wiersz 1 ma plik z licznikiem 1 i limit 120 s, a testy nie dowodzą limitu przy okresie wznowionym — dodano test z `Step.Wait`: dziecko zabite po 120 s, trzeci nieudany start daje rollback (test z licznikiem 1 już był).
+  - `[low]` `[patch]` Intent: macierz „Rollback: plan odrzucony” (`sameVersion`) i „przyczyna przejściowa” (cztery powody) mają po jednym teście — dodano `sameVersion` i trzy powody przejściowe w teorii (czwarty, `newSupervisorTimeout`, dzieli ścieżkę z `newSupervisorExited` w `IsTransientFailure`, sprawdzaną w `RollbackPolicyTests`/14.2); „treść zła” z flagą ma jeden powód, reszta bez flagi jest w teorii `Resolve`.
+  - `[low]` `[patch]` Intent: usunięcie przy pierwszej gotowości bez pliku i bez flagi (D2) nie ma testu — dodano `The_first_readiness_without_a_file_and_without_the_flag_calls_the_delete_once_and_writes_nothing`.
 
 ## Design Notes
 
@@ -148,7 +187,17 @@ return own is not null ? new(own.RollbackTo, own.FailedStarts, write: false, res
 
 Etap verification: off. Kontrole na żywo: off (decyzja użytkownika 2026-11-29).
 
-**Commands:**
+**Run record (Dev 14.3, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series, 2026-11-29; kod w commicie 671ee0d8c9808159f9b4ac02b602438bdd941498, baza 978fe1a8):**
+- `git merge-base --is-ancestor 978fe1a8f19e5e6c86b82d6b63140fc16b03bccb HEAD` -- exit 0 (na HEAD 9f065d44 przed zmianami).
+- `dotnet build MediaStation.slnx -p:SkipWebBuild=true --no-incremental` (po poprawkach przeglądu, na drzewie commitu 671ee0d8) -- exit 0, 0 błędów, 10 ostrzeżeń, wszystkie sprzed zmiany (`OrchestratorLoopTests`, `PointerInputTests`, `ReadinessSignalTests`, `ApplyVersionRequestWatcherTests`); żadne nie dotyczy plików tego wpisu. `SkipWebBuild` pomija `npm`, bo `web/` nie zmienia się.
+- `dotnet test --solution MediaStation.slnx --filter "Category!=Desktop" -p:SkipWebBuild=true` (pierwszy przebieg, przed przeglądem) -- exit 0, 5517 zaliczonych, 0 niezaliczonych (Core.Tests i App.Tests).
+- To samo polecenie po poprawkach przeglądu (na drzewie commitu 671ee0d8) -- exit 0, 5523 zaliczone, 0 niezaliczonych, 0 pominiętych. Nowe testy: `ProbationFileTests`, `RollbackPolicyTests` (4), `SupervisorRunProbationFileTests` (cała klasa częściowa `SupervisorRunTests`), `VersionFolderStoreTests` (4), `DataPathsTests` (1). Bez testów `Category=Desktop`.
+- Dowód „pada przed poprawką”: `git worktree add --detach <tmp>\ms-base-14.3 978fe1a8f19e5e6c86b82d6b63140fc16b03bccb`, skopiowane `ProbationFileTests.cs`, `RollbackPolicyTests.cs`, `SupervisorRunTests.cs`, `SupervisorRunProbationFileTests.cs`, `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop" -p:SkipWebBuild=true` -- exit 1: błędy kompilacji CS0246 (`ProbationRead`, `ProbationRecord`, `IProbationFile` nie istnieją na bazie); worktree usunięty `git worktree remove --force`.
+- `git diff --stat 978fe1a8f19e5e6c86b82d6b63140fc16b03bccb -- _bmad-output/initiative-mediastation-mvp/deferred-work.md` -- 2 dodane linie, 1 zmieniona (`status: open` → `done`, jedna linia `Update`), CRLF zachowany.
+- `git diff 978fe1a8f19e5e6c86b82d6b63140fc16b03bccb -- src/MediaStation.App/CompositionRoot.cs` -- jedna zmieniona linia w gałęzi `StartDecision.Supervise` (l. 135).
+- Audyt macierzy I/O (krok 3): każdy wiersz ma test, który przeszedł; wiersze z macierzy → testy w `ProbationFileTests` (`Resolve`) i `SupervisorRunProbationFileTests`.
+
+**Commands (plan):**
 - `git merge-base --is-ancestor 978fe1a8f19e5e6c86b82d6b63140fc16b03bccb HEAD` -- expected: exit 0.
 - `dotnet build MediaStation.slnx` -- expected: exit 0, bez nowych ostrzeżeń.
 - `dotnet test --filter "Category!=Desktop"` -- expected: exit 0, z nowymi testami `ProbationFileTests`, `RollbackPolicyTests`, `SupervisorRunTests` (`SupervisorRunProbationFileTests.cs`), `VersionFolderStoreTests`, `DataPathsTests`. Znany flake: DW-348; czerwony test porównaj z `master`, zanim nazwiesz go flake.
@@ -165,4 +214,12 @@ Etap verification: off. Kontrole na żywo: off (decyzja użytkownika 2026-11-29)
 
 ## Auto Run Result
 
-Status: ready-for-dev (halt po planowaniu, `14.3 full. Halt after planning.`). Plan napisał `bmad-build-auto` 2026-11-29, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), na bazie `978fe1a8f19e5e6c86b82d6b63140fc16b03bccb`. Bez zmian kodu. Reguła AD-17 „Plik próby” bez zmian; interpretacje w Design Notes D2–D10 (auto). W `CompositionRoot.cs` tylko l. 135 (gałąź supervisora), więc brak konfliktu z 14.10.
+Status: built (Dev 14.3, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series, 2026-11-29). `followup_review_recommended: false`: przegląd (4 soczewki, 22 wiersze) załatał cztery wpisy, wszystkie `low`; zero `high`, zero `medium`.
+
+- Zmiana: okres próbny trwa w `<data root>\probation.json` (AD-17 „Plik próby”). Handoff pisze plik przed przepięciem zadania, supervisor z samym `--supervise` wznawia okres próbny i robi rollback po trzecim nieudanym starcie łącznie przed restartem Windows i po nim. Pierwsza gotowość, udany rollback, odrzucony plan rollbacku i nieudany handoff z zadaniem na bieżącej wersji kasują plik. Stan nieczytelny daje `superviseProbationUnreadable` i brak okresu próbnego bez flagi.
+- Pliki: `src/MediaStation.Core/Supervise/ProbationFile.cs` (nowy: format, rekord, decyzja startu), `RollbackPolicy.cs` (licznik z pliku, `RollbackTo`), `SupervisorRun.cs` (port, odczyt z ponowieniem, zapisy, kasowania, `TaskOnCurrent`), `src/MediaStation.App/Supervise/VersionFolderStore.cs` (`ProbationFileStore`), `SuperviseMode.cs`, `DataPaths.cs`, `CompositionRoot.cs` (jedna linia), pięć plików testów w `tests/`, `deferred-work.md` (DW-328 `done`), ten plan.
+- Przegląd: patch — 4 wpisy `low` (`Delete` bez katalogu; zapis rekordu po przejściowej porażce rollbacku; komentarze po angielsku; luki testów macierzy), odroczone — 0, odrzucone — 18 wierszy z powodami w `## Review Triage Log` (4 `false`, 14 `low` bez opłacalnej poprawki lub z wiążącą regułą AD-17).
+- Weryfikacja: patrz `## Verification`, „Run record”. Żywe punkty: `not-applicable`, powód `live checks off`.
+- Ryzyka resztkowe: (1) brak żywego przebiegu restartu Windows w okresie próbnym; idzie do odbioru epiki na UM760. (2) Okno bez pliku po nieudanym handoffie wersji jeszcze nie gotowej (do pierwszego nieudanego startu, backoff do 30 s) — zgodne z AD-17 „Usunięcie”, D5. (3) Przekazanie `Paths.RejectedVersions` i `Paths.Probation` do `SuperviseMode.Start` to dwa kolejne `string`; poprawność sprawdzona w diffie, bez testu przewodowania.
+
+Wcześniejszy przebieg (planowanie), status wtedy: ready-for-dev (halt po planowaniu, `14.3 full. Halt after planning.`). Plan napisał `bmad-build-auto` 2026-11-29, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), na bazie `978fe1a8f19e5e6c86b82d6b63140fc16b03bccb`. Bez zmian kodu. Reguła AD-17 „Plik próby” bez zmian; interpretacje w Design Notes D2–D10 (auto). W `CompositionRoot.cs` tylko l. 135 (gałąź supervisora), więc brak konfliktu z 14.10.
