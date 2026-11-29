@@ -4313,3 +4313,30 @@ severity: low (test wyścigu: jedna porażka po 14 s w pełnym przebiegu obu pro
 reason: Komunikat: `No CommandCompleted 1; facts: AppWindowAttached { AppId = plex, Hwnd = 7001, RootPid = 700, Adopted = True }, CommandFailed { CmdId = 1, ErrorCode = Unexpected }`. Sonda adopcji wygrała z poleceniem startu i polecenie skończyło się `Unexpected`, a test oczekuje `CommandCompleted`. Zależność od kolejności wątków albo od czasu pod obciążeniem; przyczyny nie ustalono. Poprawka (test albo kod): deterministyczne zsynchronizowanie sondy i startu w teście, albo sprawdzenie, czy `Unexpected` przy adopcji w trakcie startu to błąd kodu.
 owner: initiative-headless-tests
 status: open
+
+### DW-396: Pid wyciszonego procesu bez sesji wychodzi z dziennika bez odciszenia, więc następna sesja tego procesu może wrócić wyciszona.
+origin: retro epic-daily-use (B4, B5, B18), 2026-11-29 (auto), Sofia, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Audio/AudioRouterEngine.cs:180-189` (`ForgetAbsentPidsWithoutMuteRule`, `PruneDead`), `:267-277` (`UnmuteAll`), `:337-351` (`ClearStaleMutes`)
+source_spec: epic-daily-use, ticket 14.8 (retro, B4, B5, B18)
+severity: medium (niesprawdzone: zależy od tego, czy Windows pamięta wyciszenie procesu)
+reason: Gdy reguła się kończy albo następuje sprzątanie po awarii, wpis procesu bez sesji jest liczony jako odciszony (`audioStaleMuteCleared {sessions: 0}`) i wychodzi z dziennika. Jeśli Windows pamięta wyciszenie per proces, sesja, która wróci później, jest wyciszona, a nic tego już nie odciszy. Martwy proces root wychodzi z dziennika, więc `audioStaleMuteUnrecoverable` nie pojawia się dla roota (B18). 14.8 trzyma takie pidy w dzienniku, więc ta droga zdarza się teraz częściej. Test 14.8 tego przypadku nie ma. Naprawa (po pomiarze): pid zostaje jako „do odciszenia”, gdy reguła się kończy i przy sprzątaniu po awarii, i jest odciszany, gdy jego sesja wróci. To samo pytanie (2) co DW-321.
+owner: odbiór epic-daily-use na UM760 (fp-acceptance, punkt 10: pomiar, czy Windows pamięta wyciszenie procesu), potem wpis naprawczy (Sofia) w epice wskazanej przez Program Lead
+status: open
+
+### DW-397: Brzegi supervisora po 14.2–14.4: obserwacja nowego supervisora, odmowa breakaway, budżet odczytu pliku próby, zapis atomowy bez flush i lista odrzuconych czyszczona tylko przy gotowości.
+origin: retro epic-daily-use (B7, B8, B10, B11, B12, B13, B14, B17), 2026-11-29 (auto), Sofia, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Supervise/SupervisorRun.cs` (`ObserveAsync` `:1030-1052`, `:917-933`, `:513-545`, `:453-456`, `:271-287`, `:878`), `src/MediaStation.App/CompositionRoot.cs:533-546`, `src/MediaStation.Core/Supervise/AtomicFile.cs:13-18`
+source_spec: epic-daily-use, tickets 14.2, 14.3, 14.4 (przegląd całości, B7, B8, B10–B14, B17)
+severity: low (każdy punkt osobno; B11 i B13 rosną, gdy odbiór je potwierdzi)
+reason: Osiem rzadkich brzegów, każdy poza kryteriami 14.2–14.4. B7: brak ponownego odczytu eventu przed `Kill` (event w 29,99 s zostawia sierotę). B8: gdy `Kill` rzuci, stary i tak cofa zadanie, więc działają dwa supervisory. B10: po odmowie breakaway błąd `WaitForExitAsync` daje kod 1 i nowy ginie z jobem. B11: każdy odmówiony breakaway dokłada czekającego supervisora, a sprzątanie pomija zajęte katalogi. B12: `--apply-version` w okresie próbnym przed gotowością; kod 15 liczy się jako nieudany start, a `rollbackTo` może wskazać wersję bez gotowości (droga tylko dla autora). B13: odczyt pliku próby ma budżet około 400 ms; blokada antywirusa przy logowaniu daje `Unreadable` i DW-328 wraca. B14: `AtomicFile` bez flush na dysk przed `File.Move`; po zaniku zasilania plik może być pusty. B17: lista odrzuconych jest czyszczona tylko przy gotowości, więc zmiana configu później nie przywraca oferty do restartu. Rekomendacja: jeden wpis zbiorczy, bo to jeden plik i jedna reguła AD-17; przy podjęciu Sofia tnie go na wpisy po jednym zachowaniu. B11 i B13 najpierw w odbiorze (punkty 1 i 2).
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open
+
+### DW-398: `IsChromiumKiosk` pasuje do każdej klasy okna `Chrome_WidgetWin_*`, więc aplikacja exe na Electronie też dostaje `SW_SHOWNOACTIVATE`, a gałąź z nieudanym `TakeForeground` nie ma testu.
+origin: retro epic-daily-use (B19), 2026-11-29 (auto), Sofia, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Windowing/WindowCommandExecutor.cs:195-196`, `src/MediaStation.App/Windowing/Win32WindowApi.cs:25-31`
+source_spec: epic-daily-use, ticket 14.11 (przegląd całości, B19)
+severity: low (dziś `apps.json` nie ma aplikacji na Electronie)
+reason: 14.11 rozpoznaje okno kiosku Chromium po klasie `Chrome_WidgetWin_*`. Ta klasa jest też oknem Electrona, więc aplikacja exe na Electronie dostałaby `SW_SHOWNOACTIVATE` i mogłaby nie wziąć foreground. Brak testu gałęzi, w której `TakeForeground` zawodzi. Sprawdza odbiór (punkt 8); wpis dostaje wyższą wagę, gdy `apps.json` dostanie aplikację na Electronie.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open

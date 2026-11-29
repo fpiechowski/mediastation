@@ -160,3 +160,27 @@ covers = ["CAP-12"]
 after = [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13]
 hitl = false
 risk = "low"
+
+[[entry]]
+id = 14
+type = "bug"
+title = "Restart Windows albo wylogowanie w okresie próbnym nie liczy się jako nieudany start (SessionEnding)"
+description = "Remediacja po retro epic-daily-use (2026-11-29 (auto), Sofia; B1). `src/` nie obsługuje końca sesji Windows (`SessionEnding`, `WM_QUERYENDSESSION`), a 14.3 zapisuje koniec dziecka bez gotowości w okresie próbnym jako nieudany start w `probation.json` (`SupervisorRun.cs:276-287`, `:583-592`). Scenariusz: wersja B ma 2 nieudane starty, Eliza restartuje Windows w czasie startu 3, licznik dochodzi do 3, rollback i odrzucenie B następują w czasie zamykania sesji. To osłabia cel DW-328 (Done when 1). Wpis daje: supervisor wykrywa koniec sesji i wtedy nie woła `OnFailedStart` ani `TryRollbackAsync`, nie restartuje dziecka i nie zmienia licznika w pliku próby; plik próby zostaje, więc po restarcie okres próbny wznawia się (`superviseProbationResumed`). Decision (2026-11-29 (auto), Sofia): sposób wykrycia (zdarzenie `SystemEvents.SessionEnding` w procesie supervisora albo ukryte okno z `WM_QUERYENDSESSION`, kolejność zakończenia dziecka i supervisora przez Windows) to nowa reguła AD-17, więc Ticket Lead uruchamia najpierw sesję Winstona (`bmad-agent-architect`, `bmad-architecture` w trybie aktualizacji) w worktree wpisu, jak 14.1 i 14.12. Zmiana architektury idzie na `master` przez merge Epic Leada; żadna inna epika nie czyta teraz architektury. Gdy Winston stwierdzi, że AD-17 już wystarcza, zapisuje to w planie i kod idzie bez zmiany architektury. Udany handoff, rollback po 3 nieudanych startach z innym powodem i adopcja żywych aplikacji się nie zmieniają."
+verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi, raz, z nowymi testami w `SupervisorRun*Tests` z fałszywymi portami (fałszywe źródło końca sesji, `FakeTimeProvider`, fałszywy plik próby, fałszywe dziecko). Test ma dawać czerwoną asercję na kodzie przed poprawką, nie sam błąd kompilacji (retro D6): gdy test wymaga nowego portu, na bazie wstawia się minimalną atrapę portu, żeby test się kompilował i padał na asercji licznika (`failedStarts` w pliku próby rośnie na starej logice). Przypadki: (1) dziecko kończy się bez gotowości po sygnale końca sesji, a licznik w pliku próby i rollback zostają bez zmian i dziecko nie jest restartowane; (2) to samo bez sygnału końca sesji daje nieudany start jak dziś (3 starty → rollback i odrzucenie); (3) sygnał końca sesji po gotowości nie zmienia niczego. W przebiegu zapisz nazwy testów czerwonych na bazie. Restart Windows i wylogowanie na UM760: `not-applicable`, powód `live checks off`; idzie do odbioru epiki na UM760 (punkt 2 listy). Gdy wpis zmienia AD-17, Winston dopisuje regułę z datą i `(auto)`, a `bmad-architecture` w trybie walidacji nie widzi sprzeczności."
+covers = ["CAP-12"]
+after = []
+hitl = false
+risk = "medium"
+references = ["../../src/MediaStation.Core/Supervise/SupervisorRun.cs (`OnFailedStart`, `TryRollbackAsync`)", "../../src/MediaStation.Core/Supervise/ProbationFile.cs", "architecture-mediastation/architecture-mediastation.md, AD-17 („Plik próby”)", "tickets/epic-daily-use/epic-daily-use-retrospective.md, B1, RM1, D6", "deferred-work.md, DW-328"]
+
+[[entry]]
+id = 15
+type = "bug"
+title = "Zmiana configu w okresie próbnym jest wykrywana także dla pliku skopiowanego ze starszą datą zapisu"
+description = "Remediacja po retro epic-daily-use (2026-11-29 (auto), Sofia; B3). `ConfigFolderStamp` (`src/MediaStation.App/Supervise/VersionFolderStore.cs:146-163`) czyta tylko `LastWriteTimeUtc`. Plik configu skopiowany z Explorera albo z pendrive'a zachowuje starszy `LastWriteTime`, więc wpis `configErrors` nie znika po prawdziwej naprawie, a skutek DW-376 wraca (wersja zostaje zablokowana mimo poprawionego configu). Decision (2026-11-29 (auto), Sofia): rekomendacja retro (RM2) to `max(LastWriteTimeUtc, CreationTimeUtc)` pliku, bo kopia z innego nośnika ma nowy `CreationTime`; skrót treści `config\\*.json` jest drugą opcją, droższą (odczyt wszystkich plików przy każdym starcie). Wybór ostateczny zostaje w planie, jeśli test pokaże przypadek, którego `max` nie łapie (np. zamiana pliku na starszy z zachowaniem obu dat). Wpis nie zmienia AD-17: reguła „zmiana configu czyści wpis” jest ta sama, zmienia się tylko jej czujnik. Dotyka tego samego modułu co 14.4, ale innego pliku niż wpis 14.14, więc bez `after`; Epic Lead buduje je po kolei, 14.14 pierwszy."
+verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` przechodzi, raz, z nowym testem, który pada na kodzie przed poprawką na asercji (nie na kompilacji): plik configu o starym `LastWriteTime` i nowym `CreationTime` (kopia z innego komputera) zmienia stempel, więc wpis `configErrors` jest czyszczony; plik bez zmiany daje ten sam stempel. Istniejące testy `RejectedVersions` i `SupervisorRunConfigErrorsTests` przechodzą bez zmiany asercji. Kopia configu z innego komputera na UM760: `not-applicable`, powód `live checks off`; idzie do odbioru epiki na UM760 (punkt 3 listy)."
+covers = ["CAP-12"]
+after = []
+hitl = false
+risk = "low"
+references = ["../../src/MediaStation.App/Supervise/VersionFolderStore.cs (`ConfigFolderStamp`)", "../../src/MediaStation.Core/Supervise/RejectedVersions.cs", "tickets/epic-daily-use/epic-daily-use-retrospective.md, B3, RM2", "deferred-work.md, DW-376"]
