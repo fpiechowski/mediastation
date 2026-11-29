@@ -360,6 +360,73 @@ public sealed class UpdaterTests : IDisposable
     }
 
     [Fact]
+    public async Task A_download_during_a_check_cancels_the_check_and_is_staged()
+    {
+        Serve();
+        _transport.HoldFirstText = new TaskCompletionSource();
+        var updater = Create();
+        updater.Check(new CheckForUpdate(0));
+        await _transport.TextRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        updater.Download(new DownloadUpdate(7, Next));
+
+        Assert.Equal(new UpdateStaged(Next, Path.Combine(InstallRoot, Next)), await PostedAsync<UpdateStaged>());
+        Assert.Equal("download", (await LoggedAsync("updateCheckCancelled")).Data!["reason"]);
+        Assert.DoesNotContain(_posted, message => message is CommandFailed or UpdateAvailable);
+        Assert.DoesNotContain("updateCheckFailed", _log.Messages());
+        Assert.DoesNotContain("updateDownloadFailed", _log.Messages());
+    }
+
+    [Fact]
+    public async Task A_check_answer_after_a_download_started_posts_no_offer()
+    {
+        Serve();
+        _transport.HoldFirstText = new TaskCompletionSource();
+        _transport.HoldFirstTextIgnoresToken = true;
+        _transport.HoldZip = new TaskCompletionSource();
+        var updater = Create();
+        updater.Check(new CheckForUpdate(0));
+        await _transport.TextRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        updater.Download(new DownloadUpdate(7, Next));
+        await _transport.ZipRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        _transport.HoldFirstText.SetResult();
+
+        var dropped = await LoggedAsync("updateCheckDropped");
+        Assert.Equal(Next, dropped.Data!["version"]);
+        Assert.Equal("download", dropped.Data["reason"]);
+        _transport.HoldZip.SetResult();
+        Assert.Equal(Next, (await PostedAsync<UpdateStaged>()).Version);
+        Assert.DoesNotContain(_posted, message => message is CommandFailed or UpdateAvailable);
+    }
+
+    [Fact]
+    public async Task A_second_check_while_one_runs_is_skipped_and_a_check_after_it_ends_runs()
+    {
+        Serve();
+        _transport.HoldFirstText = new TaskCompletionSource();
+        var updater = Create();
+        updater.Check(new CheckForUpdate(0));
+        await _transport.TextRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        updater.Check(new CheckForUpdate(0));
+
+        Assert.Equal("busy", (await LoggedAsync("updateCheckSkipped")).Data!["reason"]);
+        Assert.Single(_transport.Limits, limit => limit.Name == "latest");
+        _transport.HoldFirstText.SetResult();
+        Assert.Equal(new UpdateAvailable(Next), await PostedAsync<UpdateAvailable>());
+
+        // The first check clears its gate a moment after it posts its result, so an early second check is skipped as busy: try again.
+        for (var i = 0; i < 40 && _transport.Limits.Count(limit => limit.Name == "latest") < 2; i++)
+        {
+            updater.Check(new CheckForUpdate(0));
+            await Task.Delay(250, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(2, _transport.Limits.Count(limit => limit.Name == "latest"));
+    }
+
+    [Fact]
     public async Task An_unexpected_exception_does_not_cross_the_port()
     {
         _transport.TextFails = new InvalidOperationException("boom");
@@ -836,6 +903,13 @@ public sealed class UpdaterTests : IDisposable
 
         public TaskCompletionSource? HoldZip { get; set; }
 
+        /// <summary>Holds the first release request only (a later one is served at once); it ends with the token unless <see cref="HoldFirstTextIgnoresToken"/>.</summary>
+        public TaskCompletionSource? HoldFirstText { get; set; }
+
+        public bool HoldFirstTextIgnoresToken { get; set; }
+
+        private int _textCalls;
+
         public TaskCompletionSource ZipRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public TaskCompletionSource TextRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -850,10 +924,16 @@ public sealed class UpdaterTests : IDisposable
         public async Task<UpdateResponse> GetTextAsync(Uri uri, int maxBytes, CancellationToken cancellationToken)
         {
             Limits.Enqueue(("latest", maxBytes));
+            var first = Interlocked.Increment(ref _textCalls) == 1;
             TextRequested.TrySetResult();
             if (TextFails is not null)
             {
                 throw TextFails;
+            }
+
+            if (first && HoldFirstText is { } holdFirst)
+            {
+                await (HoldFirstTextIgnoresToken ? holdFirst.Task : holdFirst.Task.WaitAsync(cancellationToken));
             }
 
             if (TextHangs)

@@ -4157,8 +4157,9 @@ source_spec: epic-deploy-resilience, tickets 11.13, 11.14 (retro, R6); Done when
 severity: low
 reason: Sprawdzenie i pobranie mają jedną bramkę. W tym oknie jedno OK nie kończy się nową wersją. Test nie istnieje. Zbiorczy odbiór 2026-11-29 przyjął epikę bez osobnego raportu tego punktu (Q22).
 owner: epic-daily-use
-status: open
+status: done 2026-11-29 (ticket 14.5)
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); wpis 5. Decyzja użytkownika z planu „co dalej” (2026-11-29).
+Update 2026-11-29 (auto), Dev 14.5, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): naprawione w `Updater.cs`. Pobranie ma własną bramkę i przerywa trwające sprawdzenie (token anulowania sprawdzenia, powiązany z `_disposed`); przerwane sprawdzenie nie wysyła `UpdateAvailable` (log `updateCheckCancelled`, a przy późnej odpowiedzi `updateCheckDropped`). Sprawdzenie w trakcie pobrania i drugie pobranie dalej dają `busy`. Testy: `A_download_during_a_check_cancels_the_check_and_is_staged`, `A_check_answer_after_a_download_started_posts_no_offer` (`UpdaterTests`), `An_install_during_the_daily_check_downloads_and_a_late_check_answer_does_not_change_the_offer` (`OrchestratorUpdateTests`). Żywy punkt (OK na UM760 z prawdziwym kanałem wydań): `not-applicable`, `live checks off`; idzie do odbioru epiki.
 
 ### DW-381: Workflow wydania nie uruchamia testów Updatera i handoffu z `MediaStation.App.Tests`, choć używają tylko plików tymczasowych i fake'ów.
 origin: retro epic-deploy-resilience (R8, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
