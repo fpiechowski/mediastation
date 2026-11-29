@@ -282,6 +282,36 @@ public sealed class UpdaterTests : IDisposable
         Assert.Empty(_posted);
     }
 
+    [Fact]
+    public async Task A_version_rejected_for_a_config_error_is_not_offered_either()
+    {
+        Serve();
+        _rejectedText = RejectedVersions.Serialize([new RejectedVersion(Next, new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero), RejectedVersions.ConfigErrors, 3)]);
+
+        Create().Check(new CheckForUpdate(0));
+
+        var entry = await LoggedAsync("updateCheckNoUpdate");
+        Assert.Equal("rejected", entry.Data!["reason"]);
+        Assert.Empty(_posted);
+    }
+
+    [Fact]
+    public async Task A_version_is_offered_again_after_the_supervisor_cleared_its_config_errors_entry()
+    {
+        Serve();
+        var rejectedAt = new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero);
+        var list = new[] { new RejectedVersion(Next, rejectedAt, RejectedVersions.ConfigErrors, 3) };
+        // The config was written after the rejection, so the next readiness of the supervisor clears the entry (AD-17, ticket 14.4); the Updater reads the list the supervisor wrote.
+        var cleared = RejectedVersions.ClearOnReady(list, Current, rejectedAt.AddMinutes(5));
+        Assert.Single(cleared.Removed);
+        _rejectedText = RejectedVersions.Serialize(cleared.Kept);
+
+        Create().Check(new CheckForUpdate(0));
+
+        Assert.Equal(new UpdateAvailable(Next), await PostedAsync<UpdateAvailable>());
+        Assert.Equal(Next, (await LoggedAsync("updateAvailable")).Data!["version"]);
+    }
+
     [Theory]
     [InlineData("not json")]
     [InlineData("""{"schemaVersion":9,"versions":[]}""")]

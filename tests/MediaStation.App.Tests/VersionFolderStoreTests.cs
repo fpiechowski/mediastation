@@ -40,6 +40,44 @@ public sealed class VersionFolderStoreTests : IDisposable
     private static VersionFolderStore StoreWith(string? root, params KeyValuePair<int, string>[] processes) =>
         new(root, () => processes, () => []);
 
+    // The time of the newest write in config\ (AD-17, ticket 14.4, DW-376).
+
+    [Fact]
+    public void ConfigFolderStamp_of_a_missing_folder_is_null()
+    {
+        Assert.Null(new ConfigFolderStamp(Path.Combine(_tmp, "config")).LatestWrite());
+    }
+
+    [Fact]
+    public void ConfigFolderStamp_of_an_empty_folder_is_null()
+    {
+        var config = Path.Combine(_tmp, "config");
+        Directory.CreateDirectory(config);
+
+        Assert.Null(new ConfigFolderStamp(config).LatestWrite());
+    }
+
+    [Fact]
+    public void ConfigFolderStamp_is_the_newest_write_of_the_files_in_the_folder_and_ignores_a_file_in_a_subfolder()
+    {
+        var config = Path.Combine(_tmp, "config");
+        Directory.CreateDirectory(Path.Combine(config, "sub"));
+        var older = new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc);
+        var newer = new DateTime(2026, 11, 20, 12, 30, 0, DateTimeKind.Utc);
+        var newest = new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc);
+        File.WriteAllText(Path.Combine(config, "apps.json"), "{}");
+        File.SetLastWriteTimeUtc(Path.Combine(config, "apps.json"), older);
+        File.WriteAllText(Path.Combine(config, "settings.json"), "{}");
+        File.SetLastWriteTimeUtc(Path.Combine(config, "settings.json"), newer);
+        File.WriteAllText(Path.Combine(config, "sub", "deep.json"), "{}");
+        File.SetLastWriteTimeUtc(Path.Combine(config, "sub", "deep.json"), newest);
+
+        var stamp = new ConfigFolderStamp(config).LatestWrite();
+
+        Assert.Equal(new DateTimeOffset(newer), stamp);
+        Assert.Equal(TimeSpan.Zero, stamp!.Value.Offset);
+    }
+
     [Fact]
     public void Delete_removes_only_the_named_folder_with_its_content()
     {

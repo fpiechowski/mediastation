@@ -189,6 +189,24 @@ public sealed class SupervisorHandoffPlatformTests : IDisposable
     }
 
     [Fact]
+    public void A_named_readiness_event_made_from_a_name_is_the_event_of_that_name()
+    {
+        var pid = 1_000_000_000 + Random.Shared.Next(1, 100_000_000);
+        var name = SupervisedChild.ConfigBlockedEventName(pid);
+        using var wrapper = new NamedReadinessEvent(name);
+
+        Assert.True(EventWaitHandle.TryOpenExisting(name, out var opened));
+        using (opened)
+        {
+            opened.Set();
+        }
+
+        Assert.True(wrapper.IsSet);
+        // The readiness event of the same supervisor is another object.
+        Assert.False(new SupervisorHandoffPlatform(_staging).ReadyEventExists(pid));
+    }
+
+    [Fact]
     public void The_readiness_event_of_a_supervisor_is_found_by_its_name_and_not_kept_alive_by_the_look()
     {
         var pid = 1_000_000_000 + Random.Shared.Next(1, 100_000_000);

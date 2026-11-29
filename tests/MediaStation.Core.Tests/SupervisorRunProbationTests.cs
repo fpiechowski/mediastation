@@ -159,7 +159,6 @@ public partial class SupervisorRunTests
     [Theory]
     [InlineData(0)]
     [InlineData(2)]
-    [InlineData(3)]
     [InlineData(6)]
     [InlineData(10)]
     public async Task On_probation_a_code_of_an_intended_end_without_readiness_is_a_failed_start_too(int code)
@@ -167,12 +166,17 @@ public partial class SupervisorRunTests
         var time = new CountingTimeProvider();
         var launcher = new FakeLauncher(Step.Exit(code), Step.Exit(code), Step.Exit(code));
         var log = new RecordingLog();
+        var rejected = new FakeRejected();
 
-        var run = await RunTwoFailuresThen(launcher, log, time, new FakeHandoff(), new FakeRejected());
+        var run = await RunTwoFailuresThen(launcher, log, time, new FakeHandoff(), rejected);
 
         Assert.Equal(0, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
         Assert.Equal(RollbackSequence, log.Messages());
         Assert.Equal(code, log.Entries.Single(entry => entry.Msg == "superviseRollback").Data!["exitCode"]);
+        // Code 6 is a config error (AD-17, ticket 14.4), every other code is a start without readiness.
+        var expectedReason = code == 6 ? RejectedVersions.ConfigErrors : RejectedVersions.NotReady;
+        Assert.Equal(expectedReason, log.Entries.Single(entry => entry.Msg == "superviseVersionRejected").Data!["reason"]);
+        Assert.Equal(expectedReason, RejectedEntries(rejected).Single().Reason);
     }
 
     [Fact]

@@ -18,6 +18,13 @@ public static class SupervisedChild
     public static string ReadyEventName(int supervisorPid) =>
         "Local\\MediaStation.Ready." + supervisorPid.ToString(CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// The name of the config-blocked event of the supervisor with this pid (AD-17, ticket 14.4, DW-376). The supervisor creates it; the child sets it once when its home screen
+    /// comes with config errors, so the supervisor on probation knows at once that the start failed because of the config.
+    /// </summary>
+    public static string ConfigBlockedEventName(int supervisorPid) =>
+        "Local\\MediaStation.ConfigBlocked." + supervisorPid.ToString(CultureInfo.InvariantCulture);
+
     /// <summary>The pid of the supervisor in the variable, or <c>null</c> when there is none (same rule as <see cref="IsSupervised"/>).</summary>
     public static int? SupervisorPid(string? value) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var pid) && pid > 0 ? pid : null;

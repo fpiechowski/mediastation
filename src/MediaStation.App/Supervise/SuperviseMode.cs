@@ -18,7 +18,7 @@ public static class SuperviseMode
     /// Runs the supervisor off the UI thread and shuts the application down with the child's exit code (0 after a handoff).
     /// <paramref name="install"/> is <c>null</c> for an exe without <c>install.json</c>: it never does a handoff.
     /// </summary>
-    public static void Start(Application app, ILog log, InstallContext? install, string stagingDir, string? rollbackTo, string rejectedVersionsFile, string probationFile)
+    public static void Start(Application app, ILog log, InstallContext? install, string stagingDir, string? rollbackTo, string rejectedVersionsFile, string probationFile, string configDir)
     {
         var exePath = Environment.ProcessPath ?? string.Empty;
         var workingDirectory = AppContext.BaseDirectory;
@@ -31,13 +31,16 @@ public static class SuperviseMode
             try
             {
                 using var readiness = new NamedReadinessEvent(supervisorPid);
+                using var configBlocked = new NamedReadinessEvent(SupervisedChild.ConfigBlockedEventName(supervisorPid));
                 var ports = new SupervisorPorts(
                     new ProcessChildLauncher(supervisorPid),
                     readiness,
                     new SupervisorHandoffPlatform(stagingDir),
                     new RejectedVersionsFile(rejectedVersionsFile),
                     new VersionFolderStore(install?.InstallRoot),
-                    new ProbationFileStore(probationFile));
+                    new ProbationFileStore(probationFile),
+                    configBlocked,
+                    new ConfigFolderStamp(configDir));
                 var context = new SupervisorContext(exePath, workingDirectory, supervisorPid, install, rollbackTo);
                 code = await SupervisorRun
                     .RunAsync(ports, log, TimeProvider.System, context, CancellationToken.None)

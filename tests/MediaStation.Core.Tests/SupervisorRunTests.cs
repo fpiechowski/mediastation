@@ -423,9 +423,18 @@ public partial class SupervisorRunTests
         string? rollbackTo = null,
         FakeRejected? rejected = null,
         FakeFolders? folders = null,
-        FakeProbation? probation = null) =>
+        FakeProbation? probation = null,
+        FakeConfigStamp? config = null) =>
         SupervisorRun.RunAsync(
-            new SupervisorPorts(launcher, launcher.Readiness, handoff ?? new FakeHandoff(), rejected ?? new FakeRejected(), folders ?? new FakeFolders(), probation ?? new FakeProbation()),
+            new SupervisorPorts(
+                launcher,
+                launcher.Readiness,
+                handoff ?? new FakeHandoff(),
+                rejected ?? new FakeRejected(),
+                folders ?? new FakeFolders(),
+                probation ?? new FakeProbation(),
+                launcher.ConfigBlocked,
+                config ?? new FakeConfigStamp()),
             log,
             time,
             new SupervisorContext(Exe, Folder, 5000, withoutInstall ? null : install ?? DefaultInstall, rollbackTo),
@@ -526,13 +535,22 @@ public partial class SupervisorRunTests
 
         /// <summary>A child that reports readiness at once and ends when the gate is set.</summary>
         public static Step WaitReady(TaskCompletionSource<int> gate) => new WaitStep(gate, Ready: true);
+
+        /// <summary>A child that shows the config error screen (sets the config-blocked event, ticket 14.4) and lives until the gate is set; a kill sets the gate to -1.</summary>
+        public static Step ConfigBlocked(TaskCompletionSource<int> gate) => new WaitStep(gate, Ready: false, SetsConfigBlocked: true);
+
+        /// <summary>A child that sets the config-blocked event and the readiness event at once and lives until the gate is set.</summary>
+        public static Step ConfigBlockedAndReady(TaskCompletionSource<int> gate) => new WaitStep(gate, Ready: true, SetsConfigBlocked: true);
+
+        /// <summary>A child that sets the config-blocked event and ends with <paramref name="code"/> on its own.</summary>
+        public static Step ConfigBlockedExit(int code) => new ExitStep(code, Ready: false, SetsConfigBlocked: true);
     }
 
-    private sealed record ExitStep(int Code, bool Ready = false) : Step;
+    private sealed record ExitStep(int Code, bool Ready = false, bool SetsConfigBlocked = false) : Step;
 
     private sealed record ThrowStep(Exception Error) : Step;
 
-    private sealed record WaitStep(TaskCompletionSource<int> Gate, bool Ready) : Step;
+    private sealed record WaitStep(TaskCompletionSource<int> Gate, bool Ready, bool SetsConfigBlocked = false) : Step;
 
     private sealed class FakeLauncher(params Step[] steps) : IChildLauncher
     {
@@ -548,6 +566,8 @@ public partial class SupervisorRunTests
         public int StartedWhileAnotherWasAlive { get; private set; }
 
         public FakeReadiness Readiness { get; } = new();
+
+        public FakeReadiness ConfigBlocked { get; } = new();
 
         public IChildProcess Start(string exePath, string workingDirectory)
         {
@@ -577,6 +597,11 @@ public partial class SupervisorRunTests
                 {
                     // The supervisor clears the event before it starts the child, so the child sets it after the start.
                     Readiness.Set();
+                }
+
+                if (step is ExitStep { SetsConfigBlocked: true } or WaitStep { SetsConfigBlocked: true })
+                {
+                    ConfigBlocked.Set();
                 }
 
                 return child;
@@ -663,6 +688,29 @@ public partial class SupervisorRunTests
             }
 
             return signal.WaitAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>The time of the newest write in <c>config\</c> (ticket 14.4): the values of the next calls, then <see cref="Value"/>; <see cref="Error"/> makes every call throw.</summary>
+    private sealed class FakeConfigStamp : IConfigStamp
+    {
+        public DateTimeOffset? Value { get; set; }
+
+        public Queue<DateTimeOffset?> Values { get; } = new();
+
+        public Exception? Error { get; set; }
+
+        public int Reads { get; private set; }
+
+        public DateTimeOffset? LatestWrite()
+        {
+            Reads++;
+            if (Error is { } error)
+            {
+                throw error;
+            }
+
+            return Values.Count > 0 ? Values.Dequeue() : Value;
         }
     }
 

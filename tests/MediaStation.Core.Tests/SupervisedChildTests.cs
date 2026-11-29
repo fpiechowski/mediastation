@@ -35,6 +35,13 @@ public class SupervisedChildTests
         Assert.Equal(@"Local\MediaStation.Ready.4242", SupervisedChild.ReadyEventName(4242));
     }
 
+    [Fact]
+    public void The_config_blocked_event_is_named_by_the_pid_of_the_supervisor_in_the_session_namespace()
+    {
+        Assert.Equal(@"Local\MediaStation.ConfigBlocked.4242", SupervisedChild.ConfigBlockedEventName(4242));
+        Assert.NotEqual(SupervisedChild.ReadyEventName(4242), SupervisedChild.ConfigBlockedEventName(4242));
+    }
+
     [Theory]
     [InlineData("4242", 4242)]
     [InlineData("1", 1)]

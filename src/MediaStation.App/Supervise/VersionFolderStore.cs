@@ -137,6 +137,33 @@ public sealed class RejectedVersionsFile(string path) : IRejectedVersionsFile
     }
 }
 
+/// <summary>
+/// The time of the newest write in the config folder (AD-17, ticket 14.4, DW-376): the newest <c>File.GetLastWriteTimeUtc</c> of the files directly in the folder (subfolders are not looked at).
+/// <c>null</c> when the folder does not exist or holds no file. A failure to read throws; <see cref="SupervisorRun"/> logs it.
+/// </summary>
+public sealed class ConfigFolderStamp(string configDir) : IConfigStamp
+{
+    public DateTimeOffset? LatestWrite()
+    {
+        if (!Directory.Exists(configDir))
+        {
+            return null;
+        }
+
+        DateTime? latest = null;
+        foreach (var file in Directory.EnumerateFiles(configDir, "*", SearchOption.TopDirectoryOnly))
+        {
+            var written = File.GetLastWriteTimeUtc(file);
+            if (latest is null || written > latest)
+            {
+                latest = written;
+            }
+        }
+
+        return latest is { } value ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null;
+    }
+}
+
 /// <summary>The probation file in the data root (AD-17, ticket 14.3, DW-328). The write is atomic, like the list of rejected versions; a missing file is no failure of <see cref="Delete"/>.</summary>
 public sealed class ProbationFileStore(string path) : IProbationFile
 {
