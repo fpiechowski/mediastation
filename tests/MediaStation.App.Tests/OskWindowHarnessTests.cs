@@ -16,6 +16,7 @@ namespace MediaStation.App.Tests;
 /// It reads the foreground, so it shares the collection of the tests that move it (the Notepad test of ticket 8.7) and never runs beside them.
 /// </summary>
 [Collection("ForegroundHarness")]
+[Trait("Category", "Desktop")]
 public class OskWindowHarnessTests
 {
     private const uint ChromeStyle = (uint)(WINDOW_EX_STYLE.WS_EX_NOACTIVATE | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW);

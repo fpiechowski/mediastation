@@ -19,6 +19,7 @@ namespace MediaStation.App.Tests;
 /// </summary>
 // One collection with the other keyboard window tests: loading the XAML of the window on parallel STA threads races inside WPF packaging.
 [Collection("ForegroundHarness")]
+[Trait("Category", "Desktop")]
 public class OskWindowCornerHoverTests
 {
     /// <summary>A <see cref="PointerInput"/> with the real measurement over the real window; the clip is recorded, not applied.</summary>

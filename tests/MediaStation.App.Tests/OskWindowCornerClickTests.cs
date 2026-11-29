@@ -21,6 +21,7 @@ namespace MediaStation.App.Tests;
 /// </summary>
 // One collection with the other keyboard window tests: loading the XAML of the window on parallel STA threads races inside WPF packaging.
 [Collection("ForegroundHarness")]
+[Trait("Category", "Desktop")]
 public class OskWindowCornerClickTests
 {
     private sealed class Seam

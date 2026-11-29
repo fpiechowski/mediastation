@@ -14,6 +14,7 @@ namespace MediaStation.App.Tests;
 /// which makes an ellipse, so the dictionary holds the clamped value.
 /// </summary>
 [Collection("ForegroundHarness")]
+[Trait("Category", "Desktop")]
 public class OskKeyShapeTests
 {
     /// <summary>Pixels of the rendered key per pixel of the stage; the measure tolerates one stage pixel.</summary>

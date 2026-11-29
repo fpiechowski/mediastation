@@ -15,6 +15,7 @@ namespace MediaStation.App.Tests;
 /// the live check shows it (<c>oskFont</c> says <c>loadedBody</c>, and the screenshot shows the line).
 /// </summary>
 [Collection("ForegroundHarness")]
+[Trait("Category", "Desktop")]
 public class OskWindowHintTests
 {
     private const double VariantsRowHeight = 86;

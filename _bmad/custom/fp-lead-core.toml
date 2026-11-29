@@ -15,11 +15,14 @@ verification_stage = false
 # E2E and no live tests for now). No session runs a `tools/check-*` live check, the app, Edge or
 # anything on the Netflix account; each live item in a plan is `not-applicable` with the reason
 # `live checks off`. A `-SelfTest` run is a self-test, not a live check. The merge checks below are
-# tests and self-tests only, so they stay. Set it to true to bring live checks back.
+# tests and self-tests only, so they stay; but the xUnit tests with the trait `Category=Desktop` open
+# real windows or Notepad and take the foreground, so they are live items too: with the switch off no
+# session runs them (the user's decision, 2026-11-29; DW-344). Set it to true to bring live checks back.
 live_checks = false
 
+# Each check runs once in the worktree; a flaky test is a DW entry, not a reason to run a check again.
 merge_checks = [
-  "dotnet test",
+  "The .NET tests, once: with `live_checks` false, `dotnet test --filter \"Category!=Desktop\"`, which leaves out the xUnit tests with the trait `Category=Desktop` (they open real windows or Notepad and take the foreground; DW-344); with `live_checks` true, `dotnet test` in full.",
   "When the branch changes web/: in web/, `npm ci` if package-lock.json changed, then `npm run contracts`, `npm run typecheck` and `npm test`.",
   "When the branch changes tools/check-netflix-dpad.ps1, tools/check-netflix-dpad/, tools/check-dpad-verdict.ps1, tools/check-watch-keys-prompt.ps1, tools/check-dpad-title-steps.ps1 or tools/check-dpad-login-step.ps1: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-dpad-verdict.ps1`, `tools/check-watch-keys-prompt.ps1`, `tools/check-dpad-title-steps.ps1` and `tools/check-dpad-login-step.ps1` the same way, each exit 0, and in web/ `npm run contracts` then `npm test`, because web/page/drivers/netflix/check-watch-prompt.test.ts and check-title-walk.test.ts read tools/check-netflix-dpad/page-expressions.ps1 and check-recorder.test.ts reads tools/check-netflix-dpad/helpers.ps1.",
   "When the branch changes tools/*.ps1, tools/*.psm1, tools/check-self-test-stubs.psd1 or tools/check-netflix-dpad/: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1`, `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-run-entries.ps1` (Windows PowerShell 5.1), `pwsh -NoProfile -File tools/check-checks-module.ps1` and `pwsh -NoProfile -File tools/check-run-entries.ps1` (pwsh 7), each exit 0. They keep the helpers of tools/MediaStation.Checks.psm1 in the module (stubs only where check-self-test-stubs.psd1 lists them) and every Wait-ForegroundLock caller stopping on its reason (DW-140).",
