@@ -360,8 +360,10 @@ source_spec: `tickets/epic-home-screen/epic-home-screen-um760-acceptance.md`, S5
 severity: low
 reason: Brak hosta jest stanem przewidzianym (decyzja tracer bulleta), a `unexpected` znaczy awarię, więc plany odbioru muszą dopuszczać `commandFailed` i tracą czułość na prawdziwe błędy. Rozwiązanie: dedykowany `ErrorCode` (np. `HostMissing`) w AD-4 albo zniknięcie `MissingHostPort` dla typów z prawdziwym hostem; rozstrzyga epic-browserhost przy pierwszym prawdziwym hoście.
 owner: epic-moonlight-native (`MissingHostPort` zostaje dla `native` i dla `moonlight` bez harnessu; decyzja PO 2026-10-30, epic-browserhost zamknięty bez zmiany tego adaptera)
-status: open
+status: done 2026-11-29
+resolution: nieaktualne dla obecnych typów: po 10.1 i 10.3 każdy typ (`web`, `moonlight`, `native`) ma host, więc `HostSelection.For` nie zwraca `Missing`, a `MissingHostPort` jest nieosiągalny (Update Dev 10.12); zostaje tylko jako awaryjne wyjście dla przyszłego typu
 Update 2026-11-25 (auto), Dev 10.12, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): po 10.1 i 10.3 każdy typ (`web`, `moonlight`, `native`) ma host, więc `HostSelection.For` nie zwraca `Missing` i `MissingHostPort` jest nieosiągalny dla trzech typów; zostaje jako awaryjne wyjście dla przyszłego typu i dla testów (komentarz klasy to mówi). Do zamknięcia przez Sofię jako nieaktualny dla obecnych typów.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte; nieaktualne dla obecnych typów: po 10.1 i 10.3 każdy typ (`web`, `moonlight`, `native`) ma host, więc `HostSelection.For` nie zwraca `Missing`, a `MissingHostPort` jest nieosiągalny (Update Dev 10.12); zostaje tylko jako awaryjne wyjście dla przyszłego typu.
 
 ### DW-37: Sessions muted by a MediaStation instance that crashed or was killed stay muted after restart, because the engine ledger is empty and Unmute only restores what it muted.
 origin: spec-deferred 0b621765860a
@@ -398,10 +400,11 @@ reason: Pomiar miał jeden monitor 1920x1080. Nakładka nad pełnoekranowym Edge
 note: 2026-10-30 Odbiór epic-browserhost na UM760, monitor DELL P2415Q po DisplayPort: przy 3840x2160 → 1920x1080 → powrót oraz po wyłączeniu i włączeniu monitora okno zakrywało cały ekran, a Home wracał (S22–S30). Wynik nie przesądza o TV na HDMI; drugiego monitora nie było (S31 n/a).
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7 szedł na monitorze Dell P2415Q wprost na HDMI (P0.5); S39 bez wyłączenia TV (nie dotyczy). Część o TV przechodzi do odbioru epic-netflix-stabilization, część OSK zostaje w epic-osk.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: odbiór szedł na ekranie 3840x2160 wprost na HDMI (P0.5), TV nie było (S46 nie dotyczy). Część o TV przechodzi do odbioru epic-osk, który i tak sprawdza nakładkę nad kioskiem.
-owner: epic-moonlight-native
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
 Update 2026-11-13 (auto), budowa 8.1, ran on UM760: część OSK zmierzona na jednym ekranie 3840×2160 (200%), Edge 157 w `--kiosk` z flagami AD-1: nakładka topmost z `WS_EX_NOACTIVATE` jest widoczna nad kioskiem (5/5 punktów `WindowFromPoint`), także po Home i powrocie (minimalizacja `SW_SHOWMINNOACTIVE` i `SW_RESTORE`), a foreground i fokus pola zostają w Edge (AD-9, punkt „Pomiar [ticket 8.1]”); po powrocie foreground Edge ustawia runner (Alt + `SetForegroundWindow`), więc utrzymanie foreground na ścieżce powrotu produktu sprawdza wpis 8.4. Zostaje: kilka monitorów, TV i wyłączenie TV (odbiór epic-osk na UM760).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-moonlight-native` (był: TV: odbiór epic-osk na UM760, jeśli użytkownik ma TV pod ręką; OSK: epic-osk. Decyzja PO 2026-11-11 (auto)); foreground `TextSink`, OSK w Plexie i UI Moonlighta, test Notatnika (DW-301: jeden właściciel, R5-A4) i kafelek bez hosta.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-moonlight-native); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-41: Home pressed while the shell is already the mode (app window raised by Alt+Tab or script) is logged as an action but sends no window commands, so the app stays on top.
 origin: spec-deferred 5fd06e4660a2
@@ -475,9 +478,11 @@ location: src/MediaStation.App/Hosts/DevHarness/HarnessMoonlight.cs:StreamWindow
 source_spec: `tickets/epic-windows-audio/tickets/bug-moonlight-po-home-i-powrocie-stoi-na-uruchamianie-input-stre-plan.md`
 severity: medium
 reason: Moonlight-qt shows a Qt connecting window (`Qt6120QWindowIcon`) for ~4-6 s before the `SDL_app` stream window; the dev harness fix is in `Hosts/DevHarness` only. Blind hunter finding; the future host does not exist yet.
-status: open
+status: done 2026-11-29
+resolution: od 10.3 host produkcyjny `MoonlightHost` wybiera okno strumienia klasy `SDL_app` (`MoonlightCli.StreamWindowClass`), a `Hosts/DevHarness` usunął 10.12 (Update Dev 10.12); epika przyjęta przez użytkownika 2026-11-29 (zbiorczy odbiór, Q10); ticket backlogu `story-moonlight-production-picks-sdl-window` porzucony jako zdublowany
 ticket: `_bmad-output/backlog/story-moonlight-production-picks-sdl-window.md`
 Update 2026-11-25 (auto), Dev 10.12, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): od ticketu 10.3 host produkcyjny (`MoonlightHost`) wybiera okno strumienia klasy `SDL_app` (`MoonlightCli.StreamWindowClass`), a `Hosts/DevHarness` zniknął; w `src` nie zostało nic z harnessu Moonlighta (10.12 usunęło martwy `OR Name = 'Moonlight.exe'` z zapytania WMI adopcji przeglądarek). Do zamknięcia przez Sofię.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte; od 10.3 host produkcyjny `MoonlightHost` wybiera okno strumienia klasy `SDL_app` (`MoonlightCli.StreamWindowClass`), a `Hosts/DevHarness` usunął 10.12 (Update Dev 10.12); epika przyjęta przez użytkownika 2026-11-29 (zbiorczy odbiór, Q10); ticket backlogu `story-moonlight-production-picks-sdl-window` porzucony jako zdublowany.
 
 ### DW-48: With only a `game` category tile in apps.json the injected OK did not start the tile (restore pass 0/4, no StartApp); cause not diagnosed.
 origin: spec-deferred dd29815a18e8
@@ -846,12 +851,13 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-n
 reason: `limit.html` i zdania limitu są odtworzeniem z S2, S4 i wzorca runnera. Kontrola zapisuje `limit: nie dotyczy`. Rozstrzyga prawdziwy ekran `limit` w odbiorze epiki.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S35 odbioru epiki 7 nie dotyczy (użytkownik nie miał dwóch innych urządzeń).
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: obserwacja na liście odbioru epic-osk na UM760 (Deferred w Notes `epic-osk.md` z tą datą), razem z DW-84.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: odbiór epic-osk na UM760 (obserwacja; „nie dotyczy” bez dwóch innych strumieni)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: prawdziwy `limit` wymaga dwóch innych strumieni na koncie, więc to obserwacja w zbiorczym odbiorze na UM760 (Notes epiki).
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): żywy pomiar ekranu `limit` wymaga dwóch innych strumieni na koncie, a live checks off by user decision 2026-11-29. Warunki z Update 2026-11-27 bez zmian. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-87: Zmierzony jest tylko pierwszy z 4 profili konta, więc profil lądujący na innej ścieżce, np. dziecięcy, dałby `null`, a po 10 s `error`, root, na zdrowej stronie.
 origin: spec-deferred 129a4d45ef02
@@ -860,12 +866,13 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-driver-rozpoznaje-ekrany-n
 reason: Oba narzędzia klikają pierwszy kafelek, a `BROWSE_PATH` zna tylko `/browse`, `/latest` i `/games`. Nie wiadomo, czy inny profil ląduje poza nimi. Rozstrzyga odczyt `pageScreen` po wyborze pozostałych profili w odbiorze epiki; tu bez pomiaru, bo wybór innego profilu może zmienić ostatnio używany profil konta.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7 nie wybierał innych profili.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła. Bramka profilu pojawiła się tylko w S6, na pierwszym profilu.
-owner: epic-netflix-player
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: obserwacja na liście odbioru epic-osk na UM760 (Deferred w Notes `epic-osk.md` z tą datą); inny profil tylko za zgodą użytkownika.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: odbiór epic-osk na UM760 (obserwacja; wybór innego profilu zmienia ostatnio używany profil konta, więc tylko za zgodą uż); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: wybór innego profilu zmienia ostatnio używany profil konta, więc tylko za zgodą użytkownika w zbiorczym odbiorze na UM760 (Notes epiki).
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): żywy pomiar pozostałych profili konta nie biegnie: live checks off by user decision 2026-11-29. Warunki z Update 2026-11-27 bez zmian. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-netflix-player); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-88: OK na kafelku zablokowanym PIN-em może klikać pod nakładką, której pilot nie obsługuje.
 origin: spec-deferred 911c8db24d40
@@ -874,12 +881,13 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-fokus-na-profilu-bez-wybor
 reason: Ekran zostaje `profiles`, więc jedynymi celami są kafelki. Sonda wybrała kafelek bez PIN, więc nakładki nie widziano. Rozstrzygnie próba na profilu z blokadą przy odbiorze.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7 nie dotknął profilu z PIN-em.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła.
-owner: epic-netflix-player
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: obserwacja na liście odbioru epic-osk na UM760 (Deferred w Notes `epic-osk.md` z tą datą), gdy konto ma profil z PIN-em; bez wpisu, bo żaden wpis epiki nie zmienia wyboru profilu.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (profil z PIN-em: PIN to wejście tekstowe; obserwacja w odbiorze UM760, gdy konto ma taki profil)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: obserwacja w zbiorczym odbiorze na UM760, gdy konto ma profil z PIN-em (Notes epiki).
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): żywy pomiar kafelka z PIN-em nie biegnie: live checks off by user decision 2026-11-29. Warunki z Update 2026-11-27 bez zmian. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-netflix-player); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-89: Start po restarcie aplikacji przestał rysować bramkę profili po dodaniu kroku 13 kontroli, a przyczyna jest nieznana.
 origin: spec-deferred dfd742a7b77d
@@ -1135,7 +1143,9 @@ reason: `ShellBridge.Attach` woła `MarkNavigated` przy każdym `NavigationStart
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: Deferred w Notes epic-deploy-resilience; nie Netflix.
 Update 2026-11-25 (auto), Dev 11.4, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zbudowane w commicie c9cbb6d (gałąź `ticket/11.4-odpornosc-shella-pod-supervise-shelloutbox-po`): `ShellBridge.OnNavigationStarting` rozstrzyga nawigację i woła `MarkNavigated` tylko dla przepuszczonej głównej ramki, `ShellWindow` ma jeden handler na zdarzenie; testy `ShellBridgeTests` (fake `IShellView`) i test źródła `ShellWindow`; `dotnet test MediaStation.slnx` 4528 zielone, 0 czerwonych (1 pominięty, jak przed zmianą); kontrole na żywo `tools/check-supervise.ps1` w etapie E2E; zablokowanej nawigacji nie da się wywołać na żywo bez myszy, więc ta gałąź ma tylko testy; `status` zostaje `open` do werdyktu E2E.
 owner: epic-deploy-resilience (odporność shella)
-status: open
+status: done 2026-11-29
+resolution: zbudowane w 11.4 (scalenie `7f78cda4`), E2E 11.4 `pass` (`tools/check-supervise.ps1 -Netflix`, VERDICT PASS, 2026-11-25); status nie był przestawiony po E2E (retro epic-deploy-resilience, P7)
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte; zbudowane w 11.4 (scalenie `7f78cda4`), E2E 11.4 `pass` (`tools/check-supervise.ps1 -Netflix`, VERDICT PASS, 2026-11-25); status nie był przestawiony po E2E (retro epic-deploy-resilience, P7).
 
 ### DW-115: Padnięcie procesu WebView2 shella tylko loguje `webViewProcessFailed`: okno zostaje puste, bez `Reload` i bez wyjścia z kodem awarii dla `--supervise`.
 origin: spec-deferred 7e2c94a518f4
@@ -1146,7 +1156,9 @@ reason: `OnProcessFailed` nie ma innego skutku, a w `src/MediaStation.App` nie m
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: Deferred w Notes epic-deploy-resilience.
 Update 2026-11-25 (auto), Dev 11.4, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zbudowane w commicie c9cbb6d: `ExitCode.ShellProcessFailed = 11`, polityka `ShellRecovery` (renderer: `Reload`, drugi w 60 s: wyjście; przeglądarka WebView2: wyjście; inne rodzaje: nic), `webViewProcessFailed` na `warn` z `action`, `shellFailed` i `Shutdown(11)` bez okna; `SupervisorBackoff.ShouldRestart(11)` = `true`; testy `ShellRecoveryTests`, `ExitCodeTests`, `SupervisorBackoffTests`; `dotnet test MediaStation.slnx` 4528 zielone, 0 czerwonych (1 pominięty, jak przed zmianą); kontrole na żywo `tools/check-supervise.ps1` w etapie E2E (nowe biegi R w kroku 7); `status` zostaje `open` do werdyktu E2E.
 owner: epic-deploy-resilience (`--supervise` i kod awarii)
-status: open
+status: done 2026-11-29
+resolution: zbudowane w 11.4 (scalenie `7f78cda4`, `ExitCode.ShellProcessFailed = 11`, `ShellRecovery`), E2E 11.4 `pass` (`tools/check-supervise.ps1 -Netflix`, biegi R, VERDICT PASS, 2026-11-25); status nie był przestawiony po E2E (retro epic-deploy-resilience, P7)
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte; zbudowane w 11.4 (scalenie `7f78cda4`, `ExitCode.ShellProcessFailed = 11`, `ShellRecovery`), E2E 11.4 `pass` (`tools/check-supervise.ps1 -Netflix`, biegi R, VERDICT PASS, 2026-11-25); status nie był przestawiony po E2E (retro epic-deploy-resilience, P7).
 
 ### DW-116: Most shella ma luki w dowodach i obsłudze błędów: `Flush` bez obsługi wyjątku wysyłki, `snapshotPublished` przy `_webView == null`, `ready` bez wpisu, a nieudane załadowanie shella tylko loguje przy
 origin: spec-deferred 923e796e70fc
@@ -1158,7 +1170,9 @@ Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: Deferred w Notes
 Update 2026-11-25 (auto), Dev 11.4, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zbudowane w commicie c9cbb6d: `TrySend` łapie `COMException` i `InvalidOperationException` (`shellSendFailed`, reszta kolejki idzie dalej), `snapshotPublished` tylko po udanej wysyłce i nie bez widoku, `shellReady {rev}`, nieudane załadowanie dokumentu shella: przed pierwszym sukcesem ścieżka startu (kod 5), po nim `shellFailed {loadFailed}` (kod 11); `ShellNavigationPolicy.IsLoaded` liczy odpowiedź HTTP >= 400 jako nieudane załadowanie; testy `ShellBridgeTests`, `ShellRecoveryTests`; `dotnet test MediaStation.slnx` 4528 zielone, 0 czerwonych (1 pominięty, jak przed zmianą); kontrole na żywo `tools/check-supervise.ps1` w etapie E2E (bieg L w kroku 9); `status` zostaje `open` do werdyktu E2E.
 Update 2026-11-25 (auto), Dev 11.4 #2, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): poprawka w commicie 24c1d56 po `fail` E2E próby 1: `snapshotPublished` nie był logowany dla pierwszego snapshotu (publikacja przed `Attach`), więc kontrole nie widziały ekranu głównego; teraz snapshot odesłany na `ready` jest też logowany jako `snapshotPublished` (po udanej wysyłce, bez widoku nic); `dotnet test` 4529 zielone; `tools/check-supervise.ps1` i `tools/check-install.ps1` `VERDICT PASS` na żywo; `status` zostaje `open` do werdyktu E2E.
 owner: epic-deploy-resilience (odporność shella)
-status: open
+status: done 2026-11-29
+resolution: zbudowane w 11.4 i 11.4 #2 (scalenie `7f78cda4`), E2E 11.4 `pass` (VERDICT PASS, 2026-11-25); status nie był przestawiony po E2E (retro epic-deploy-resilience, P7)
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte; zbudowane w 11.4 i 11.4 #2 (scalenie `7f78cda4`), E2E 11.4 `pass` (VERDICT PASS, 2026-11-25); status nie był przestawiony po E2E (retro epic-deploy-resilience, P7).
 
 ### DW-117: `tokens.css` to w ponad 80% style komponentów, ma ok. 60 wartości wpisanych na stałe i nic nie porównuje go z frontmatterem `DESIGN.md`; `.tile__name` nie ma ucięcia długiego tytułu z `apps.json`.
 origin: spec-deferred 2290432cd269
@@ -1256,12 +1270,13 @@ Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` n
 Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `saw keydown` (`final: keydown 0`).
 Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `saw keydown` (`final: keydown 0`).
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: odbiór na UM760 nie uruchamiał kontroli D-pada (decyzja planu), a 6 przebiegów epiki 12 dało kod 0 bez objawu. Obserwacja przechodzi do epic-osk, która zmienia driver i uruchamia tę kontrolę jako bramkę regresji.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-dpad.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a plan notuje, czy ten objaw wrócił, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: obserwacja; każdy wpis epiki, który uruchamia `tools/check-netflix-dpad.ps1`, sprawdza w dowodzie, czy objaw wrócił, i dopisuje tu `Update`.
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): To obserwacja `tools/check-netflix-dpad.ps1`. Sweep 13.15 tego nie sprawdza: live checks off by user decision 2026-11-29. Wpis nie ma kodu do zmiany. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię). Zamyka wpis: przebieg tej kontroli bez `saw keydown`.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-127: The AGENTS.md rule on known red steps still gives "step 5 of tools/check-netflix-dpad.ps1, DW-96" as its example of a step named in the plan. The exclusion now lives in the script's `$ExcludedSteps`
 origin: spec-deferred e86528cf575d
@@ -1339,10 +1354,11 @@ reason: Review 2026-11-06 (Intent). The code does this on purpose (Boundaries: p
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S34 odbioru epiki 7 nie dotyczy.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła.
 Update 2026-11-11 (auto), UX: przy obu naraz oczekiwane jest zachowanie z W6: ring i OK na nakładce, a ←/→ po jej przyciskach. Kod robi dziś odwrotnie, a zmianę zapisuje DW-219. Obserwacja zapisuje, gdzie stał ring i co zrobiło pierwsze OK.
-owner: zbiorczy odbiór MVP na UM760 (od 2026-11-28 (auto), Dev 13.5; wcześniej odbiór epic-do-oceny; obserwacja ekranów przerywających przy dłuższym oglądaniu; „nie dotyczy”, gdy nie wystąpią)
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: wynik tej obserwacji decyduje, czy DW-219 idzie wcześniej jako hotfix drivera (AD-13) zamiast w epice 13 `epic-netflix-player`; obserwacja z nakładką i przyciskiem naraz dopisuje `Update` w DW-219.
 Update 2026-11-28 (auto), Dev 13.5, ran on UM760: kod ma kolejność W6 (nakładka przed przyciskiem, DW-219 `done`), więc przy obu naraz ring i OK należą do nakładki. Obserwacja na żywo idzie do zbiorczego odbioru MVP na UM760; nowy właściciel: zbiorczy odbiór MVP na UM760, bo epic-do-oceny wyszła z MVP. Zapisać, gdzie stał ring i co zrobiło pierwsze OK; „nie dotyczy”, gdy ekrany nie wystąpią.
+Update 2026-11-29 (auto), Sofia, zamknięcie epik 10, 11 i 13 po zbiorczym odbiorze, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: zbiorczy odbiór MVP na UM760 (od 2026-11-28 (auto), Dev 13.5; wcześniej odbiór epic-do-oceny; obserwacja ekranów przerywających przy dłuższym oglądaniu; „nie do); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu; zbiorczy odbiór 2026-11-29 zakończył się „accepted” bez osobnego raportu tego punktu, więc obserwacja zostaje otwarta.
 
 ### DW-135: On a `/watch` document loaded from its address (`location.assign`, a reload, a direct link), the Netflix driver's `playbackInfo` gives `null`, so no `playback` and no `media` fact goes and the tile
 origin: spec-deferred 7e5cb3b46ace
@@ -1531,12 +1547,13 @@ Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` n
 Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `saw keydown` w `before-search` (`problems []`).
 Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak problemu `saw keydown` w `before-search`.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: odbiór na UM760 nie uruchamiał kontroli D-pada (decyzja planu), a 6 przebiegów epiki 12 dało kod 0 bez objawu. Obserwacja przechodzi do epic-osk, która zmienia driver i uruchamia tę kontrolę jako bramkę regresji.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-dpad.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a plan notuje, czy ten objaw wrócił, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: obserwacja; każdy wpis epiki, który uruchamia `tools/check-netflix-dpad.ps1`, sprawdza w dowodzie, czy objaw wrócił, i dopisuje tu `Update`.
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): To obserwacja `tools/check-netflix-dpad.ps1`. Sweep 13.15 tego nie sprawdza: live checks off by user decision 2026-11-29. Wpis nie ma kodu do zmiany. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię). Zamyka wpis: przebieg tej kontroli bez `saw keydown`.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-151: `FocusEngine.recover` finds the lost ring's row by its index among the rows with `identity`, so a redraw that adds or removes a carousel row above it searches another row, where the same title (Top 10, Continue watching) can take the ring.
 origin: independent review of story 7.35, plan `tickets/epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md`, Independent review; 2026-11-08 (auto)
@@ -1548,13 +1565,14 @@ Update 2026-11-10 (auto), budowa 12.8: przebieg `tools/check-netflix-dpad.ps1` n
 Update 2026-11-10 (auto), budowa 12.9: dwa przebiegi `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261110-092133` i `-095720`, oba kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak rekordu `ring-gap`.
 Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): brak rekordu `ring-gap`.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: odbiór na UM760 nie uruchamiał kontroli D-pada (decyzja planu), a 6 przebiegów epiki 12 dało kod 0 bez objawu. Obserwacja przechodzi do epic-osk, która zmienia driver i uruchamia tę kontrolę jako bramkę regresji.
-owner: epic-netflix-player
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-dpad.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a plan notuje, czy ten objaw wrócił, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez biletu: przerysowania z innymi wierszami nad ringiem nie da się wywołać; fakt odzyskania ringu z biletu 13.13 (DW-154) pokaże, kiedy recover działa.
 Update 2026-11-29 (auto), budowa 13.13, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): fakt `ringRecovered {during}` istnieje (log `pageRingRecovered` na `info`). Obserwacja zostaje otwarta: plan 13.13 zapisuje, czy rekord dowodu miał `pageRingRecovered`, a przerysowania z innymi wierszami nad ringiem nadal nie da się wywołać.
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): To obserwacja `tools/check-netflix-dpad.ps1`. Sweep 13.15 tego nie sprawdza: live checks off by user decision 2026-11-29. Wpis nie ma kodu do zmiany. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię). Zamyka wpis: `pageRingRecovered` w logu po przerysowaniu wiersza.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-netflix-player); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-152: The title walk of steps 5 and 6 (`$MarkTemplate`) dedups a row's titles by first occurrence in DOM order, so a title listed twice outside a circular row's clone cycle gives wrong steps, and a ring jump between elements of the same title counts as no move.
 origin: independent review of story 7.35, plan `tickets/epic-netflix-dpad/tickets/story-kontrola-d-pada-przechodzi-trzy-razy-z-rzedu-rzadkie-problem-plan.md`, Independent review; 2026-11-08 (auto)
@@ -1622,7 +1640,7 @@ Update 2026-11-10 (auto), przegląd 12.9: przebieg `tools/check-netflix-dpad.ps1
 Update 2026-11-11 (auto), budowa 12.14: przebieg `tools/check-netflix-dpad.ps1` na UM760 (`netflix-dpad-evidence-20261111-012606`, kod 0, `VERDICT PASS`, `problems []`, `excluded []`): objaw nie wrócił: krok 14 bez problemu `[14] watch-keys-paused-left`.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: odbiór na UM760 nie uruchamiał kontroli D-pada (decyzja planu), a 6 przebiegów epiki 12 dało kod 0 bez objawu. Obserwacja przechodzi do epic-osk, która zmienia driver i uruchamia tę kontrolę jako bramkę regresji. Decyzja (retro rundy 1, F5): wpis zostaje otwarty jako obserwacja (1 z 25 przebiegów od 7.34), bez zamknięcia jako niewracający.
 Update 2026-11-14 (auto), budowa 8.9 [ticket 8.9], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): krok 14 `tools/check-netflix-dpad.ps1` był raz czerwony na `watch-keys-held` (2 skoki zamiast co najmniej 3 w serii przytrzymanej strzałki), a w powtórzonym przebiegu bez zmiany kodu zielony (`netflix-dpad-evidence-20261114-073939`, kod 0). Ta sama rodzina niestabilnych pomiarów kroku 14 co `watch-keys-paused-left`; zmiana 8.9 nie dotyka `web/page` ani odtwarzacza.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-28 (auto), Dev 13.10 [ticket 13.10], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): krok 14 zapisuje w każdym przebiegu rekord `watch-keys-paused-left` z polami `before` (`t`, `paused`, `readyState`, `seeking`, `keydown`), `sinceRightMs`, `series` (próbki z oczekiwania), `after`, `dispatched`, `landed`, `bounds`, `inTime` i `outcome` (`seek`, `no-key`, `no-seek`, `played-on`, `out-of-bounds`); problem ma `outcome` na końcu komunikatu. Klasyfikacja jedynego wystąpienia (`netflix-dpad-evidence-20261108-081957`: `paused` true, `keydown` 2 → 3, `t` 3294,209 przed i po 5 s) to `no-seek`: strzałka doszła do strony, a odtwarzacz Netflixa nie przewinął. Decyzja (auto): kontrola tego nie naprawia, bo powtórka strzałki ukryłaby objaw przed bramką; krok zostaje znanym czerwonym krokiem z DW-156. Żywe przebiegi z rekordem: `netflix-dpad-evidence-20261128-204650` (kod 0, `VERDICT PASS`): `outcome` `seek`, `dispatched` 1, `sinceRightMs` 202, 4 próbki serii (`t` 9,093 → 0, granice −11,907 do 0,5); `-211838` (czerwony przez `foregroundDenied` w kroku 13, krok 14 czysty): `seek`, `sinceRightMs` 242; `-212550` (kod 0): `seek`, `sinceRightMs` 216. Limit 10 s drogi powrotnej z 8.21 #3 (`watch-keys-held: 10.04 s from t0 after 0 presses`, `20261115-125709`): pętla kończyła się bez naciśnięcia w odczycie ≤ 10 s, a wideo grało dalej; teraz `offset` to odległość z odczytu, który zakończył pętlę, a odczyt po oczekiwaniu idzie do wyniku jako `offsetAfter` (w przebiegu `20261128-204650`: 3,92 i 3,92). Wpis zostaje otwarty: jedno wystąpienie `no-seek` nie ma jeszcze rekordu z nowego pola, więc przyczyna po stronie Netflixa czeka na następne wystąpienie.
 Update 2026-11-28 (auto), Review 13.10 [ticket 13.10], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): cztery przebiegi etapu weryfikacji 13.10 mają rekord `watch-keys-paused-left` z `outcome` `seek`: `netflix-dpad-evidence-20261128-214724` (`sinceRightMs` 242), `-215424` (242), `-220116` (217), `-220816` (291). Przegląd dodał wynik `prompt` (przycisk zakończył oczekiwanie; problem wtedy się nie liczy) i zawęził `played-on` do `paused` false: przewinięcie do przodu na pauzie to teraz `out-of-bounds`.
@@ -1630,6 +1648,7 @@ Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka 
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja kontroli D-pada: wpisy, które uruchamiają `tools/check-netflix-dpad.ps1`, sprawdzają w dowodzie, cz); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem. E2E 8.21 #3: `watch-keys-paused-left` 10,04 s przy limicie 10 s (P8.21), #4 9,35 s; to drugi raz bez własnego wpisu DW, więc obserwacja zostaje otwarta.
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.10 (rekordy `watch-keys-paused-left` i przyczyna).
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): To obserwacja `tools/check-netflix-dpad.ps1`. Sweep 13.15 tego nie sprawdza: live checks off by user decision 2026-11-29. Wpis nie ma kodu do zmiany. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię). Zamyka wpis: rekord `watch-keys-paused-left` z `outcome`.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-157: S3 planu odbioru przyjmuje kod 2 kontroli D-pada tylko z `noGate`/`promptGaps`, a od 7.39 kod 2 daje też `loginGap` kroku 17.
 origin: przegląd buildu 7.39 (blind 1, low, defer), plan `tickets/epic-netflix-dpad/tickets/story-krok-17-kontroli-d-pada-obsuguje-bramke-profili-po-wyczyszcz-plan.md`, Review Triage Log; wpis przez Build leada 2026-11-08 (auto)
@@ -1719,7 +1738,7 @@ location: tools/check-netflix-pause.ps1 (`Get-RestoreNext`, `Restore-Position`)
 severity: medium (unverified)
 reason: Naprawa 12.2 dotyczy lądowania na klatce kluczowej (do ~6,5 s przed celem), odtworzonego na UM760. Chybienie o ~1948 s z odbioru epiki 7 (`netflix-pause-evidence-20261108-110358`) nie wróciło w 9 przebiegach 2026-11-09 i nie pasuje do odstępu klatek. Gdy wróci i żaden z 3 seeków nie trafi, kontrola daje problem z obiema pozycjami, krokiem, kartą i długością tytułu (AC2); gdy kolejny seek trafi, problemu nie ma. Do rozstrzygnięcia: przebieg z takim chybieniem. Od przeglądu 12.2 (2026-11-09) rekord `restore` w `measurements.jsonl` ma `tries` (cel, czas przed seekiem i lądowanie każdego seeka), a linia `restore (...)` w logu kontroli je wypisuje, więc chybienie naprawione kolejnym seekiem też zostaje w dowodach: szukać `attempts` > 1 i lądowania daleko od celu.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S2 odbioru: przywrócenie jednym seekiem, 9,97 s przed i po; chybienie nie wróciło.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: w epic-osk bramka regresji w `verify` wpisów 8.4, 8.9 (gdy zmiana dotyka `web/page`), 8.12 i sweepu 8.11: `tools/check-netflix-pause.ps1` kończy się kodem 0 albo ma nie dotyczy z powodem, a przy problemie `restore` plan notuje, czy chybienie seeka wróciło, i dopisuje tu `Update` (Decision w Notes `epic-osk.md` z tą datą).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: epic-osk (obserwacja przy kolejnym problemie `restore`; kontrola pauzy jest bramką regresji drivera)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
@@ -1727,6 +1746,7 @@ Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (ME
 Update 2026-11-28 (auto), Dev 13.11 [ticket 13.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): ochrona bez zmiany (do 3 seeków, ostatni zawsze na pozycję, czas sprzed seeka nie jest lądowaniem pierwszego seeka). Nowe: każdy wpis `tries` ma `how` i `waitMs` (DW-211). Przebieg dev 2 (`netflix-pause-evidence-20261128-022416`, kod 0): `restore (way back)` jeden seek, 252.17 s do 252.17 s, `moved` po 17 ms; `restore (browse title)` jeden seek, 252.17 s do 252.17 s, `moved` po 9 ms; chybienia nie było. Przebieg dev 1 (`...-021844`) padł w kroku 8e (DW-255), więc krok 9 nie miał odtwarzacza: `sought False`, jeden seek, problem `the seek failed with no position read` i przerwanie `the position is not back`; pozycja na koncie została tam, gdzie Netflix ją zapisał (dryf przyjął użytkownik, D1 odbioru epiki 12). Zostaje `open`.
 Update 2026-11-28 (auto), Verification 13.11 [ticket 13.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dwa przebiegi weryfikacji na `1d5417f` (`netflix-pause-evidence-20261128-025238` i `...-025818`, oba kod 0): `restore (way back)` jeden seek, 249.17 s do 249.17 s, `how moved`, `waitMs` 251 (przebieg 2: 245.2 s, 16 ms); `restore (browse title)` jeden seek, `moved` po 20 i 18 ms. Chybienie seeka nie wróciło w żadnym z czterech powrotów weryfikacji i dev. Zostaje `open` (nieobjaśnione chybienie z S2 nie odtworzone, ochrona bez zmiany).
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): To obserwacja `tools/check-netflix-pause.ps1` (rekordy z 13.11). Sweep 13.15 tego nie sprawdza: live checks off by user decision 2026-11-29. Wpis nie ma kodu do zmiany. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię). Zamyka wpis: przebieg tej kontroli z rekordem, który tłumaczy chybienie seeka.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-166: Każdy przebieg kontroli pauzy może cofać pozycję tytułu na koncie o ~5–6 s, choć jej droga powrotna trafia w start co do setnych.
 origin: budowa 12.2 (2026-11-09), przebiegi na UM760; przegląd: intent-alignment (AC2 mierzy `currentTime`, nie pozycję zapisaną na koncie)
@@ -1833,7 +1853,9 @@ Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S31b od
 Update 2026-11-11 (auto), Architecture: rozstrzygnięte w `architecture-mediastation.md`, AD-14, nowy punkt „Wejście w `Failed`”: wpis pętli `appStateChanged` z `to: failed` jest `warn` przy każdej przyczynie, a reszta `appStateChanged` zostaje `info`; `processExited` hosta zostaje `info` z `exitCode` (host nie zna stanu, AD-4); zamknięcie Edge przez użytkownika w kiosku też daje `warn`, bo kończy się `Failed`; wyjście z `Failed` przez AppMenu nadal bez `warn` z wejścia ani z odrzuconego `prepareClose` (12.7), a timeout `Stopping` to nowe wejście z `warn`. Przyczyny bez własnego `warn`, które dostają w tym wpisie jedyny: nagła śmierć procesu i terminy `Starting` i `Stopping`; `cdpLost`, `cdpUnavailable`, `commandFailed` i `pageMessageRejected` dają dwa wpisy. Zwykłe wyjście Moonlighta albo Plexa z ich UI to decyzja stanu w epic-moonlight-native przez architekturę (AD-10), nie wyjątek poziomu. Odsyłacz w AD-10 (czas przyszły: do budowy wpis jest `info`), a nawias „Śladu” `closeResolved`, który liczył `processExited` i `appStateChanged` (oba `info`) jako własny wpis awarii, poprawiony. Odrzucone: `warn` dla `processExited` poza `Stopping` w hoście (host musiałby znać stan) i `warn` tylko dla przyczyn bez własnego `warn` (dwie jednostki mogłyby różnie ocenić, co go ma). Zostaje otwarty na kod: `LogStateChanges` w `OrchestratorLoop.cs`, test pętli, dozwolone `warn` każdej kontroli, której scenariusz kończy się `Failed` (m.in. `tools/check-browserhost-restart.ps1`, kroki P1, P2, P4 i P7, `check-browserhost-reload.ps1`, `check-browserhost-reconnect.ps1`, `check-browserhost-e2e.ps1`; dopuszczenie tylko `appStateChanged` z `to: failed`), i planów odbioru. Architektura wskazuje epic-deploy-resilience, razem z poziomami logu adopcji (DW-190–DW-192, DW-216).
 Update 2026-11-25 (auto), Dev 11.4, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zbudowane w commicie c9cbb6d: `OrchestratorLoop.LogStateChanges` loguje `appStateChanged` z `to: failed` na `warn` przy każdej przyczynie, reszta `info`; `Test-FailedStateEntry` w `tools/MediaStation.Checks.psm1` (po `data.to`, nigdy po nazwie); listy dozwolonych `warn` w `check-moonlight-host.ps1` (M2 i M3: dokładnie dwa `warn`), `check-browserhost-restart/-reload/-reconnect/-errors.ps1` i fixture `check-browserhost-e2e`; cztery plany odbioru z uwagą (zbiorczy plan odbioru po inicjatywie sam dopuszcza ten wpis); testy `OrchestratorLoopTests` (`ProcessExited` w `Starting`, `Foreground`, `Background`), `MoonlightFailedStartLoopTests`; `dotnet test MediaStation.slnx` 4528 zielone, 0 czerwonych (1 pominięty, jak przed zmianą); kontrole na żywo `tools/check-supervise.ps1` w etapie E2E (bieg A w kroku 8); `status` zostaje `open` do werdyktu E2E.
 owner: epic-deploy-resilience (kod reguły AD-14 „Wejście w `Failed`”: pętla, test, dozwolone `warn` kontroli i planów odbioru)
-status: open
+status: done 2026-11-29
+resolution: zbudowane w 11.4 (scalenie `7f78cda4`: `appStateChanged` z `to: failed` na `warn`, listy dozwolonych `warn` kontroli), E2E 11.4 `pass` (bieg A `check-supervise.ps1`, 2026-11-25); status nie był przestawiony po E2E (retro epic-deploy-resilience, P7)
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte; zbudowane w 11.4 (scalenie `7f78cda4`: `appStateChanged` z `to: failed` na `warn`, listy dozwolonych `warn` kontroli), E2E 11.4 `pass` (bieg A `check-supervise.ps1`, 2026-11-25); status nie był przestawiony po E2E (retro epic-deploy-resilience, P7).
 
 ### DW-176: Architektura nie zna rodzaju celu `panel` w `actionResult` ani metody `ServiceDriver.onPause`, które dodała budowa 12.9.
 origin: budowa 12.9 (2026-11-10 (auto), ran on UM760)
@@ -1959,7 +1981,7 @@ severity: low
 reason: Sonda biegła tylko na bezgłowym Edge z lokalnym serwerem; domyślny wzorzec `*://www.netflix.com/graphql*` pochodzi z sondy 12.1 i nie był sprawdzony na Netfliksie z 2026-11-10. Sonda odpytuje `/json/list` co 200 ms i dopiero po podłączeniu wysyła `Fetch.enable`, a `check-smoke.ps1` startuje własną przeglądarkę na każdy przebieg, więc pierwsze żądania zimnego startu (bramka profilu, pierwszy `/browse`) idą bez wstrzymania; `Fetch.enable` sesji strony nie obejmuje workerów. Kod 1 przy niczym wstrzymanym (od przeglądu 12.10 także przy `continued` 0) chroni przed pustym przebiegiem, nie przed częściowym. Nagłówek nazywa te ograniczenia. Poprawka: podłączenie do przeglądarki (`/json/version`) z `Target.setAutoAttach {autoAttach, waitForDebuggerOnStart, flatten}` i `Fetch.enable` przed `Runtime.runIfWaitingForDebugger`; potem jeden przebieg z `check-smoke.ps1` na koncie (`paused` > 0, `continued` > 0). Przegląd 12.10 nie puścił sondy obok jedynego przebiegu kontroli pauzy, żeby nie zaburzyć kroków zależnych od czasu (DW-166: brak powtórki).
 Update 2026-11-10 (auto), Build lead epic-netflix-stabilization: wszystkie wpisy epiki są `done`, a nowy wpis to decyzja Sofii, więc bez naprawy w tej epice; właściciela (wpis albo inna epika) ustala Sofia przy zamknięciu epiki.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: sonda nie biegła w odbiorze.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: na zamkniętej liście w `description` i `references` wpisu 8.11 (Refactor sweep) w `epic-osk/tickets/tickets.toml` i jego pliku.
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): strażnik w `call` w `tools/probe-slow-netflix.mjs`: `Runtime.enable` rzuca `Error('AD-1')` (`node --check` kod 0, bez żywego przebiegu). Odrzucone: `Target.setAutoAttach` i podłączenie przez `/json/version` (żywy przebieg `check-smoke` na koncie). Zostaje `open` z węższym zakresem.
@@ -1967,6 +1989,7 @@ Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATIO
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.12 (narzędzia Netflixa).
 Update 2026-11-29 (auto), Dev 13.12 [ticket 13.12], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): kod gotowy offline. `probe-slow-netflix.mjs` podłącza się do przeglądarki przez `/json/version` i `Target.setAutoAttach` (`flatten`, `waitForDebuggerOnStart`), włącza `Fetch.enable` na każdej sesji (strona, iframe, worker, service worker, shared worker) przed `Runtime.runIfWaitingForDebugger`, puszcza żądanie na sesji, z której przyszło, łączy się ponownie po restarcie przeglądarki i kończy kodem 2 przy `foreground.lock`; `runProbe(options, deps)` ma 11 przypadków `node --test` na atrapie przeglądarki (`tools/probe-slow-netflix.test.mjs`). Wpis zostaje otwarty: pierwszy żywy przebieg: nie dotyczy, live checks off by user decision 2026-11-29; nowy właściciel: zbiorczy odbiór na UM760. Do sprawdzenia w odbiorze: (1) auto-attach na poziomie przeglądarki dociera do celów sprzed startu sondy (jest zapas przez `Target.getTargets`), (2) domyślny wzorzec `*://www.netflix.com/graphql*` pasuje do żądań dzisiejszego Netflixa (`node tools/probe-slow-netflix.mjs --pattern "*://www.netflix.com/*" --hold-ms 0 --seconds 60` loguje ścieżki bez wstrzymania), (3) `check-smoke` z sondą wstrzymuje co najmniej jedno żądanie zimnego startu (kod 0).
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): kod 13.12 jest gotowy offline. Pierwszy żywy przebieg `tools/probe-slow-netflix.mjs` zostaje: live checks off by user decision 2026-11-29. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-187: `verify` wpisu 2 epic-osk czyta kod 0 `tools/check-home-s10.ps1 -InjectHome` jak całe S10, a od 12.10 (DW-75) bez `-Targets` biegnie tylko `shell-hung`.
 origin: niezależny przegląd 12.10 (2026-11-10 (auto), ran on UM760; adversarial 8)
@@ -2038,8 +2061,9 @@ location: src/MediaStation.App/Platform/Audio/AudioManagerCache.cs, `Scan` (rzut
 severity: low
 reason: Zachowanie sprzed 12.11 (ta sama instrukcja w starej pętli `CoreAudioSessionBackend.Enumerate`), przeniesione bez zmian, gdy pętla trafiła do `Scan`. Poprawka jednowierszowa: `ExceptionDispatchInfo.Capture(lastFailure).Throw()`; poza zakresem 12.11, bo nie wpływa na regułę audio, tylko na diagnostykę.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: bez zmiany treści.
-owner: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, CAP-5)
+owner: initiative-shell-moonlight-settings
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, CAP-5)); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 
 ### DW-194: `CoreAudioSessionBackend.Activate` rzutuje `(IAudioSessionManager2)activated` poza `try`, więc przy `InvalidCastException` obiekt aktywacji nie dostaje `ReleaseComObject`, a urządzenie jest aktywowane od nowa w każdym skanie.
 origin: przegląd budowy 12.11 (2026-11-11 (auto), ran on UM760; blind-hunter)
@@ -2047,8 +2071,9 @@ location: src/MediaStation.App/Platform/Audio/CoreAudioSessionBackend.cs, `Activ
 severity: low
 reason: Kod z 12.10, nietknięty przez 12.11. `IMMDevice.Activate` z IID `IAudioSessionManager2` zwraca ten interfejs, więc rzut jest praktycznie nieosiągalny, a RCW zwolni GC. Poprawka: rzutowanie wewnątrz `try`, które zwalnia `activated`.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: bez zmiany treści.
-owner: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, CAP-5)
+owner: initiative-shell-moonlight-settings
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, CAP-5)); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 
 ### DW-195: Wyjątek sesji audio z innym HRESULT-em niż `AUDCLNT_E_DEVICE_INVALIDATED`, który też oznacza nieświeży obiekt COM (np. `RPC_E_DISCONNECTED` 0x80010108), daje jeden `warn audioSessionFailed` i nie porzuca backendu.
 origin: przegląd budowy 12.11 (2026-11-11 (auto), ran on UM760; edge-case-hunter)
@@ -2057,8 +2082,9 @@ severity: medium (unverified)
 reason: 12.11 porzuca backend tylko przy 0x88890004, bo tylko ten kod nazywa ticket i tylko on wystąpił w S42. Nie wiadomo, czy nieświeży menedżer sesji Core Audio rzuca jeszcze coś innego; gdyby tak, zostaje nieświeży menedżer z F2.1, choć z widocznym `warn`. Rozstrzyga `reason` i HRESULT wpisów `audioSessionFailed` z logu S42 odbioru albo dokumentacja Core Audio.
 Update 2026-11-11 (auto), Acceptance (S42): w oknie 12:44-13:08Z audioSessionFailed 0 i audioSessionInvalidated 0, zdarzeń Kernel-PnP VID_05E3 brak: nie było HRESULT-ów do odczytania, wpis zostaje otwarty.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S42 bez danych (zero `audioSessionFailed` i `audioSessionInvalidated`, brak zdarzeń `VID_05E3`).
-owner: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, CAP-5); obserwacja w każdym odbiorze z hubem USB
+owner: initiative-shell-moonlight-settings
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, CAP-5); obserwacja w każdym odbiorze z hubem USB); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 
 ### DW-196: Tolerancja długości 0,5 s w kroku 9c2 kontroli pauzy opiera się na jednym pomiarze tego samego strumienia, więc ten sam odcinek z długością dalej niż 0,5 s wyszedłby jako inny.
 origin: niezależny przegląd 12.13 (2026-11-11 (auto), ran on UM760; edge-case-hunter 8, adversarial 10)
@@ -2258,7 +2284,7 @@ location: tools/*.mjs; tools/check-netflix-pause.ps1:341; tools/check-netflix-pl
 source_spec: `epic-netflix-stabilization/epic-netflix-stabilization-retrospective.md`
 severity: low
 reason: Brak strażnika `Runtime.enable` w sondzie to ryzyko złamania AD-1 przy jej następnej zmianie; reszta to koszt utrzymania. Łączy się z DW-167, DW-180, DW-186.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-11 (auto), Sofia, replan epic-osk po epice 12: na zamkniętej liście w `description` i `references` wpisu 8.11 (Refactor sweep) w `epic-osk/tickets/tickets.toml` i jego pliku.
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): w sondzie `tools/netflix-watch-panel-probe.mjs` lokalna `const PANEL` zamiast literałów (l. 459–466), strażnik z DW-186 w `probe-slow-netflix.mjs`. Odrzucone: wspólny klient CDP, jedna implementacja powrotu pozycji, jedno `Stop-CouldNotRun` (reguły `stop-functions` sprawdzają definicję w każdym skrypcie), reguła blokady w `.mjs` (ścisłsza niż AGENTS.md; konsolidacja zmieniłaby zachowanie) i selektory poza sondą (`driver.ts`, `page-expressions.ps1` uruchamia merge checks D-pada). Zostaje `open` z węższym zakresem.
@@ -2266,6 +2292,7 @@ Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATIO
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.12 (wspólny klient CDP sond).
 Update 2026-11-29 (auto), Dev 13.12 [ticket 13.12], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zrobione offline w zakresie biletu. Cztery sondy (panel, pasek, zrzuty ekranów, wolna sieć) używają jednego `Cdp` z `netflix-probe-common.mjs` ze strażnikiem AD-1 (`Runtime.enable`, `Input.*`) także dla sesji potomnych (`sessionId`), ze zdarzeniami (`on`), limitem czasu i `closed`; reguła `foreground.lock` to jedno `lockHolder`/`lockHeld` (ścisła: plik nieczytelny albo bez `pid` = trzymana; sonda zrzutów dalej czeka, pozostałe odmawiają). Przypadki w `tools/netflix-probe-common.test.mjs` i `tools/probe-slow-netflix.test.mjs`. Poza zakresem biletu i dalej otwarte: jedno `Stop-CouldNotRun` i jedna implementacja powrotu pozycji (reguła `stop-functions` w `tools/check-checks-module.ps1` sprawdza definicję w każdym skrypcie), selektory panelu jako literały w czterech miejscach oraz klient `tools/osk-overlay-probe/run.mjs` (własne `lockHolder` i klient). Wpis zostaje otwarty: pierwszy żywy przebieg: nie dotyczy, live checks off by user decision 2026-11-29; nowy właściciel: zbiorczy odbiór na UM760 (sondy panelu i paska na wspólnym kliencie kończą się kodem 0).
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): część żywa tego wpisu to DW-186 (klient CDP w `probe-slow-netflix.mjs`): zbiorczy odbiór na UM760, bo live checks off by user decision 2026-11-29. Reszta (jedno `Stop-CouldNotRun`, jeden powrót pozycji, selektory paneli w jednym miejscu, wspólny klient `osk-overlay-probe`) to kod poza tą epiką i bez żywego dowodu. Nowy właściciel: backlog (zmieni go zamknięcie epiki przez Sofię).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-214: Reguła kontroli pauzy „zachowaj pierwszą próbkę, która gra” siedzi tylko w przebiegu żywym, a żaden przypadek `-SelfTest` jej nie uruchamia; próbka po pauzie w drodze powrotu innego odcinka nie jest sprawdzana pod `onWatch`/`view`.
 origin: retro epic-netflix-stabilization, runda 2 (2026-11-11, `6c4e844`), R2-F1, R2-F11
@@ -2287,8 +2314,9 @@ location: src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs:269
 source_spec: `epic-netflix-stabilization/epic-netflix-stabilization-retrospective.md`
 severity: low
 reason: Świadome, przypięte testem `Ongoing_loss_…_drops_the_backend_once_per_sweep`. Kandydat na limit albo `warn` po K sweepach.
-owner: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, CAP-5; razem z DW-193–DW-195)
+owner: initiative-shell-moonlight-settings
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native (AudioRouter dla sesji Moonlight i aplikacji natywnych, CAP-5; razem z DW-193–DW-195)); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 
 ### DW-216: Okno czekania na `hello` po adopcji: `noSession` jest w zbiorze „strona nieosiągnięta”, zamiana prawdziwego wyniku (`noChannel`, `noRuntime`, `sendFailed`) na `adoptionPending` gubi diagnostykę, a poziom logu wybiera porównanie napisu `reason`, więc zamknięcie zwolnione przez `OnLiveFailure("cdpLost")` w oknie loguje `warn`.
 origin: retro epic-netflix-stabilization, runda 2 (2026-11-11, `6c4e844`), R2-F7, R2-F9
@@ -2446,12 +2474,13 @@ location: tools/check-netflix-screens.ps1 (krok 4, `$closeSelector`)
 source_spec: `epic-osk/tickets/story-ekran-zmieniony-bez-mutacji-childlist-jest-rozpoznany-na-now-plan.md`
 severity: low
 reason: Ten sam wynik (4 problemy: `title-closing: nothing to click`, brak `modal` i `browse` w 30 s, rozjazd sekwencji; kroki 1-3 i 5-8 zielone) dał bundle strony z gałęzi 8.12 (`netflix-screens-evidence-20261113-201736`) i bundle z `ffb10d4` bez zmiany tika (`netflix-screens-evidence-20261113-202018`), więc to nie skutek wpisu 8.12: strona `/title/<jbv>` rozpoznana jako `title` nie pokazuje dziś przycisku zamknięcia pod tym selektorem (inna zawartość konta albo zmiana Netflixa). Kontrola 7.8 nie jest bramką regresji epiki (merge_checks jej nie wymieniają); nikt jej nie uruchamia po 12.x.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: nieprzypisany (backlog; kontrola `check-netflix-screens`)); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem.
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.12 (krok 4 `check-netflix-screens`).
 Update 2026-11-29 (auto), Dev 13.12 [ticket 13.12], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): kod gotowy offline. Krok 4 `check-netflix-screens.ps1` bierze selektor z `const CLOSE` w `web/page/drivers/netflix/driver.ts` (kroki 3, 4 i 6) i zamyka `/title/<jbv>` tak jak `onBack` drivera: klik, gdy element jest (oczekiwane `modal`/false, potem `browse`/true), inaczej `location.assign('/browse')` (tylko `browse`/true w nowym dokumencie); droga (`click` albo `navigate`) idzie do `measurements.jsonl` jako `title-close-route`. `-SelfTest` ma 18 przypadków (selektor z prawdziwego `driver.ts` i z tekstów bez linii albo z dwiema, sabotaż linii `CLOSE`, sekwencje obu dróg i ich zamiana, wyrażenie pod node). Wpis zostaje otwarty: pierwszy żywy przebieg: nie dotyczy, live checks off by user decision 2026-11-29; nowy właściciel: zbiorczy odbiór na UM760 (kod 0 z krokiem 4 zielonym). Ryzyko: kontrole, które przeszły własne testy, padały w pierwszym żywym przebiegu co najmniej 6 razy w epikach 10-11.
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): kod 13.12 jest gotowy offline. Pierwszy żywy przebieg kroku 4 `tools/check-netflix-screens.ps1` zostaje: live checks off by user decision 2026-11-29. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-230: `tools/check-netflix-pause.ps1` krok 9b (zamknięcie z `/watch`) z gałęzi 8.4: `prepareClose` dostarczone, strona nie odpowiada `closeReady` w 3 s (`closeResolved timeout`), kod 1.
 origin: budowa 8.4 (2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2459,7 +2488,7 @@ location: tools/check-netflix-pause.ps1 (krok 9b, `close from /watch`); dowody p
 source_spec: `epic-osk/tickets/story-tracer-osk-nad-wyszukiwarka-netflixa-wpisuje-litery-d-padem-plan.md`
 severity: medium
 reason: Jedyny przebieg kontroli pauzy z gałęzi 8.4 (DW-166 pozwala na jeden) skończył się 7 problemami, wszystkie w kroku 9b: `pagePrepareCloseDelivered` (cmdId 156) bez `closeReady`, `closeResolved {outcome: timeout}` po 3013 ms, brak `pageHello` i `pageScreen` w nowym dokumencie, `path: an evaluate failed during the move`, dokument nie na `/browse`; stąd drugi `closeResolved timeout` w sprawdzeniu logu. Kroki 1-9a (w tym pauza, powrót i ekran błędu w tle) zielone. Okno OSK, `SendPageOsk` i `TextSink` nie biorą udziału w tej ścieżce (żadne pole tekstowe, brak `oskOpened`), a zmiany 8.4 nie dotykają `web/page` ani drogi zamknięcia; kontrola D-pada z tej samej gałęzi (kroki 1-17, w tym 13 i 16) przeszła kodem 0. Nie ustalono, czy to nowa wada, czy zmienność strony `/watch` na koncie; baseline z `master` nie biegł (jeden przebieg).
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 resolution: 2026-11-28 (auto), Verification 13.11 [ticket 13.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): krok 9b jest w werdykcie 	ools/check-netflix-pause.ps1 (nic go nie wyłącza w kodzie) i zielony w trzech przebiegach z rzędu na 1d5417f: dev 2 (`netflix-pause-evidence-20261128-022416`), weryfikacja 1 (`...-025238`) i weryfikacja 2 (`...-025818`), kod 0, `cause = ready`, `closeMs` 2141, 2055 i 1979 ms, pierwszy bajt dokumentu 2086, 1987 i 1928 ms (`firstByteMs`). Czerwień nazywa odtąd swoją przyczynę (`Get-CloseWatchCause`: `ready`, `unknown`, `server`, `render`, `page`; linia `close, watch: cause ...`), a rekord `close-watch` ma fazy `move`. Wady produktu nie udowodniono: `cause page` nie wystąpiło, `web/page` bez zmian, termin 3 s i reguła AD-7 bez zmiany. Margines `closeReady` to ok. 1,0-1,1 s z 3 s i zjada go serwer Netflixa (AD-7: pierwszy bajt 1662-2315 ms). `interactiveMs` i `memberMs` są puste we wszystkich trzech rekordach (odczyt fazowy trafia w zajęty wątek strony), więc rozróżnienie `render`/`page` na żywo jeszcze nie miało danych; gdy 9b kiedyś zczerwienieje, linia przyczyny powie, co się stało. Jeśli czerwień wróci, wpis do ponownego otwarcia.
 Update 2026-11-29 (auto), Build lead epic-netflix-player, weryfikacja 13.10, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): czerwień wróciła raz. Przebieg 1 kontroli pauzy w Verification 13.10 (`netflix-pause-evidence-20261128-221532`, build z gałęzi 13.10, która nie zmienia `web/page` ani `src/`): kod 1, 7 problemów w kroku 9b, rekord `close-watch` `outcome timeout`, `cause unknown`, `onBrowse false`, `helloAt -1`, `move.navStartMs` null, `firstByteMs` null, `failedMs` 7130, `resolvedMs` 2967. Strona nie zaczęła nawigacji na `/browse` w 3 s, więc to nie serwer Netflixa (inaczej niż w 13.11). Powtórka tego samego polecenia: kod 0 (`-222138`). Wpis wraca do `open` według resolution; następna obserwacja z `cause unknown` i pustym `navStartMs` wskazuje drogę `prepareClose` na stronie, nie termin.
@@ -2469,6 +2498,7 @@ Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATIO
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.11 (krok 9b przestaje być znanym czerwonym krokiem po naprawie).
 Update 2026-11-28 (auto), Dev 13.11 [ticket 13.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): krok 9b zapisuje `move` (fazy w ms od `pagePrepareCloseDelivered`) i `cause` (`Get-CloseMove`, `Get-CloseWatchCause`: `ready`, `unknown`, `server`, `render`, `page`); czerwony krok sam nazywa przyczynę. Przebieg dev 1 (`netflix-pause-evidence-20261128-021844`) padł wcześniej w kroku 8e (DW-255) i przerwał się w kroku 9, więc 9b nie biegł. Przebieg dev 2 (`...-022416`, kod 0): 9b w werdykcie, `cause = ready`, `closeMs` 2141, `move` = `navStartMs` 0, `firstByteMs` 2086, `seenMs` 2106, `helloMs` 2115, `readyMs` 2116, `resolvedMs` 2117; `interactiveMs` i `memberMs` puste (jeden odczyt dokumentu przy 2106 ms, przed `domInteractive` i `nav-home`; następny `evaluate` wrócił dopiero z błędem przy 6292 ms, najpewniej przy zajętym wątku strony i zakończeniu procesu). Margines `closeReady` to 884 ms z 3000 ms, a pierwszy bajt dokumentu zjada 2086 ms (AD-7 mierzy 1662-2315 ms), więc termin jest wąski przez serwer Netflixa. Decyzja według Design Notes planu: zielony krok w werdykcie, wady produktu nie udowodniono (`cause page` nie wystąpiło). Zostaje `open`: `done` po dwóch przebiegach weryfikacji z 9b zielonym.
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): To obserwacja `tools/check-netflix-pause.ps1` (rekordy z 13.11). Sweep 13.15 tego nie sprawdza: live checks off by user decision 2026-11-29. Wpis nie ma kodu do zmiany. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię). Zamyka wpis: krok 9b tej kontroli bez `closeResolved timeout`.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-231: Kolejka OSK WindowManagera jest opróżniana po kolejce komend okiennych, a `OskWindowExecutor.Show` czeka do 200 ms `Thread.Sleep` na wspólnym wątku `window-manager`.
 origin: przegląd budowy 8.4 (2026-11-13 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2620,13 +2650,14 @@ location: src/MediaStation.App/Platform/Input/InputHub.cs (`MouseHookCallback`);
 source_spec: `epic-osk/tickets/story-kursor-w-osk-ograniczenie-do-okna-fokus-pod-kursorem-i-odpor-plan.md` (Independent review)
 severity: low
 reason: Punkt lądowania (DW-220) jest poprawny tylko dlatego, że `PointerStrokeOf` czyta `GetClipCursor` przed `SyncClip`; zamiana tych dwóch linii w `MouseHookCallback` przeszłaby wszystkie testy (`PointerLandingTests` i `PointerPolicyTests` dostają clip systemu jako stałą), a klik naprawdę poza oknem przy clipie zdjętym przez inny proces przestałby być połykany. To samo zdarzenie czyta `_routing.Current` trzy razy (`StrokeFor`, `ClipCursorGate.Apply`, `InputPolicy.OnPointer`), więc na przejściu trybu mogą się rozjechać (wyścig rzędu mikrosekund, skutek: klik na krawędzi oceniany z surowego `pt`). Nic nie sprawdza, że `GetWindowRect`, `GetClipCursor` i `ClipCursor` idą w `PerMonitorDpiScope` (na UM760 przy jednym ekranie przestrzenie się pokrywają), ani że `PointerInput` dostaje prawdziwą sondę foreground (parametr nadal `IForegroundProbe?`, kalibracja podaje `null` jawnie). Kontrola na żywo nie wysyła wstrzykniętego ruchu absolutnego poza clip razem z `LEFTDOWN`, czyli przypadku, dla którego istnieje punkt lądowania, a ścieżka fizycznej myszy i żyroskopu jest tylko w odbiorze epiki. Naprawa: sekwencja zdarzenia (stroke → `SyncClip` → `OnPointer`) jako metoda `PointerInput` ze szwami bez Win32 i jednym odczytem routingu, test w App.Tests (porządek, zdjęty clip połknięty, obcy foreground zwalnia clip), test kontekstu DPI szwu przy skali innej niż 96 DPI, krok kontroli z ruchem i wciśnięciem w jednym wstrzyknięciu.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): `PointerInput.Process(...)` bierze skalary zamiast `MSLLHOOKSTRUCT`, czyta wiersz routingu raz na zdarzenie (przeciążenie `SyncClip(InputRouting)`; `PointerStrokeOf` nadal czyta clip systemu przed przeliczeniem, co daje punkt lądowania z DW-220) i ma opcjonalne szwy w konstruktorze (`measure`, `readSystemClip`, `apply`, `isManaged`); `MouseHookCallback` woła `Process`. Testy `PointerInputTests` w `MediaStation.App.Tests`: klik poza oknem po zdjęciu clipu przez inny proces (odczyt clipu systemu przed `SyncClip`, klik połknięty), klik w oknie, jeden odczyt routingu na zdarzenie, obcy foreground zwalnia clip bez połknięcia zdarzenia, komunikat poza zbiorem hooka, mapowanie pól. Granica: kontekst DPI szwu ze skalą ≠ 96 nie da się wstrzyknąć z testu (domyślne szwy wchodzą w `PerMonitorDpiScope` same; sam zakres sprawdza `PerMonitorDpiScopeTests`), więc ta część zostaje przy odbiorze epiki na UM760. Trzeci odczyt routingu w `InputPolicy.OnPointer` zostaje (zmiana `IInputTarget` poza zakresem).
 Update 2026-11-14 (auto), przegląd 8.11 (Build 8.11) [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): wpis zostaje otwarty z zawężonym zakresem, bo z naprawy nie zrobiono trzech części: (1) test kontekstu DPI szwu przy skali ≠ 96 (nie do wstrzyknięcia z testu; odbiór epiki na UM760), (2) prawdziwa sonda foreground dla `PointerInput` (parametr nadal `IForegroundProbe?`, kalibracja podaje `null` jawnie), (3) krok `tools/check-osk-netflix.ps1` z ruchem absolutnym poza clip i `LEFTDOWN` w jednym wstrzyknięciu. Zamknięta jest sekwencja zdarzenia (`PointerInput.Process`, jeden odczyt routingu, testy kolejności, zdjętego clipu i obcego foreground). Właściciel: odbiór epiki na UM760 albo następna zmiana `Platform/Input`.
 Update 2026-11-14 (auto), niezależny przegląd 8.11 (Review 8.11) [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): mapowanie pól `MSLLHOOKSTRUCT` na zdarzenie przeszło z `InputHub` (nietestowany) do przeciążenia `PointerInput.Process(uint, in MSLLHOOKSTRUCT)`; `InputHub.MouseHookCallback` woła je ze strukturą. Test `Every_field_of_the_hook_struct_maps_to_its_own_place_in_the_stroke` (`PointerInputTests`) buduje strukturę z inną wartością w każdym polu (`pt`, `mouseData` dla kółka i obu XButton, `flags` z `LLMHF_INJECTED`, `time`, `dwExtraInfo`), więc zamiana dwóch pól nie przejdzie. Zakres otwarty bez zmian (punkty 1-3 wyżej).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-deploy-resilience` (był: epic-osk, wpis 8.11 (sweep) albo następna zmiana `Platform/Input`); odporność, kontrole `tools/check-*` i testy bez Win32 przy okazji kolejnej zmiany; przegląd kontroli OSK i Netflixa.
 Update 2026-11-26 (auto), budowa 11.15 [ticket 11.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte punkty (1) i (2): każdy szew `PointerInput` (wstrzyknięty albo domyślny) idzie w `PerMonitorDpiScope` (opakowanie w konstruktorze; test sprawdza kontekst per-monitor v2 i powrót wątku do poprzedniego), a parametr `foreground` jest niepusty (kalibracja podaje `AlwaysManagedForeground.Instance`); `InputHub.DeliverMouseHook` jest szwem, a test wiąże sondę huba z sondą wskaźnika (`InputHubPointerProbeTests`). Kolejność odczytu clipu i jeden odczyt routingu miały testy od 8.11. Zostaje otwarty punkt (3): krok kontroli z ruchem absolutnym poza clip i `LEFTDOWN` w jednym wstrzyknięciu (`tools/check-osk-netflix.ps1`). Test przy skali ≠ 96 zostaje przy odbiorze UM760: kontekst DPI jest stanem wątku i sprawdza go test, ale skala monitora nie da się wstrzyknąć.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-245: Fokus OSK idzie za każdym ruchem kursora o 1 px nad klawiszem, więc drżenie żyroskopu przy nawigacji D-padem może cofać fokus na klawisz pod uwięzionym kursorem.
 origin: niezależny przegląd 8.6 (Review 8.6, 2026-11-14 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2672,11 +2703,12 @@ location: src/MediaStation.App/Platform/Input/KeyInjector.cs (`TrySendUnicode`);
 source_spec: `epic-osk/tickets/story-textsink-foreground-wpisuje-znaki-do-okna-na-pierwszym-plani-plan.md`
 severity: medium (unverified)
 reason: Jedyny dowód na żywo to Notatnik Windows 11. Klient Moonlight przekazuje klawiaturę przez własną warstwę wejścia i może pomijać zdarzenia z `wVk` 0 (`VK_PACKET`), a Plex ma własne pole. Sprawdzenie przycisku Klawiatura nad prawdziwym oknem `moonlight` nie biegło w 8.7: Moonlight jest zainstalowany i ma sparowany host `alder`, ale host jest wyłączony (port 47989 nie odpowiada), więc nie ma strumienia. Rozstrzyga: wpisanie „ąćęłńóśźż” i „Usuń” w polu UI Moonlighta (poza strumieniem) i w polu Plexa.
-owner: epic-moonlight-native
+owner: initiative-shell-moonlight-settings
 status: open
 Update 2026-11-14 (auto), Review 8.7 (niezależny przegląd), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dwie rzeczy do tego samego sprawdzenia. (1) `info foregroundTextSent` znaczy tylko, że system przyjął wszystkie zdarzenia: `SendInput` nie zgłasza blokady UIPI ani wartością, ani `GetLastError`, więc przy celu z wyższym poziomem integralności log ma sukces, a nic nie dochodzi. Odbiór i asercje logu nie mogą brać tego wpisu za dowód, że tekst trafił do pola; dowodem jest treść pola. (2) „Usuń” idzie przez `KeyInjector.TrySendKey` z `wVk` = `VK_BACK` i `wScan` = 0, bez kodu skanowania; aplikacja czytająca kody skanowania (SDL i Qt w Moonlighcie) może go pominąć, choć litery przejdą. Przy sprawdzeniu „Usuń” w UI Moonlighta i w Plexie patrzeć osobno na litery i na kasowanie; poprawka to `wScan` z `MapVirtualKey(VK_BACK)` dla tej drogi.
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-moonlight-native` (był: epic-moonlight-native (story „OSK w Plexie i UI Moonlighta”, Notes epic-osk 2026-10-18) i odbiór epiki epic-osk na UM760); foreground `TextSink`, OSK w Plexie i UI Moonlighta, test Notatnika (DW-301: jeden właściciel, R5-A4) i kafelek bez hosta.
 Update 2026-11-25 (auto), Dev 10.10, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): UI Moonlighta (klient 6.2.0, Qt 6) przyjmuje `VK_PACKET` z polskimi znakami i `VK_BACK` z `wScan` 0 w polu „Dodaj komputer” (pomiar planu: adres, `ł`, „Usuń” i dziewięć znaków `ąćęłńóśźż` zgodne, foreground bez zmian); poprawka `wScan` dla `VK_BACK` jest niepotrzebna dla Qt. Kontrola `tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight` powtarza to oknem i sinkiem produktu (M4-M5: adres, `ł`, „Usuń”; liczniki `foregroundTextSent` 10, 1 i 1; osobne FAIL dla znaku i kasowania z odnośnikiem do tego wpisu), a krok F3p kontroli `-Target foreground` wpisuje frazę „pamiętniki wampirów” w Notatniku. Status zostaje `open` do Plexa: nie jest zainstalowany na UM760, więc sprawdza go odbiór epiki (Done when 5).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 
 ### DW-249: Pozycje kolejki `ForegroundTextSink` nie niosą `showId`, więc znaki i „Usuń” zebrane przed `HideOsk` albo nowym `ShowOsk` idą do aplikacji po zamknięciu klawiatury.
 origin: niezależny przegląd 8.7 (Review 8.7, 2026-11-14 (auto); soczewki adversarial i edge-case-hunter), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -2762,7 +2794,7 @@ location: tools/check-netflix-pause.ps1 (krok 8e, `page-error-hidden`)
 source_spec: `epic-osk/tickets/story-pole-z-fokusem-po-home-powrocie-i-alt-tab-znowu-otwiera-osk-plan.md` (Implementation Notes)
 severity: low (unverified)
 reason: Pierwszy przebieg `tools/check-netflix-pause.ps1` w 8.9 był czerwony na kroku 8e (`page-error-hidden: no video to resume 20 s after the return`) i na `restore` (DW-165, pozycja odcinka na koncie po przebiegu do sprawdzenia, przed przebiegiem 83.04 s). Powtórzony przebieg bez zmiany kodu przeszedł (`netflix-pause-evidence-20261114-075025`, kod 0). Zmiana 8.9 to pamięć `textFocus` w Orchestratorze i testy, bez związku z tym krokiem; nie wiadomo, czy to Netflix, czy tempo kroku. Rozstrzygnie sweep po kolejnych przebiegach.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja: obserwacja z przebiegów bramek, bez zmiany kodu. Sesja główna uruchamia `check-netflix-pause` raz po ostatniej zmianie kodu 8.11; jeśli krok 8e wróci, wynik trafia tu. Zostaje `open`.
 Update 2026-11-14 (auto), budowa 8.11 [ticket 8.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): jeden przebieg bramki `tools/check-netflix-pause.ps1` z gałęzi po ostatniej zmianie kodu produktu: kod 0, krok 8e zielony (`netflix-pause-evidence-20261114-090607`), bez zmiany kodu kroku od 8.9. To drugi zielony przebieg przy jednym czerwonym (8.9), więc przyczyna nadal nieznana; wpis zostaje otwarty.
@@ -2771,6 +2803,7 @@ Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (ME
 Update 2026-11-28 (auto), Dev 13.11 [ticket 13.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): `Test-OkResumes` zapisuje rekord `<step>-video` (`videoMs`, `lateVideoMs`, ostatnia próbka, liczba `pageHello`, nazwa ostatniego `pageScreen`) i czeka dodatkowe 20 s tylko dla rekordu; werdykt zostaje na 20 s. Przebieg dev 1 (`netflix-pause-evidence-20261128-021844`): 8e czerwony, `page-error-hidden: no video to resume 20 s after the return, none in 40 s (video False, readyState none, paused none, onWatch True, view True, visibility visible, prompt False, hellos +0, last screen none)`; kroki `reload`, `loading`, `return-in-wait`, `page-error` miały `videoMs` 3-6. Przebieg dev 2 (`...-022416`, kod 0): `page-error-hidden-video` `videoMs` 4. Decyzja według Design Notes: `none in 40 s` ze stanem strony (widok odtwarzacza jest, brak `<video>`, bez nowego `hello` i `screen`) to Netflix; 8e jest w tym przebiegu znanym czerwonym krokiem (DW-255). Zostaje `open`.
 Update 2026-11-28 (auto), Verification 13.11 [ticket 13.11], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dwa przebiegi weryfikacji na `1d5417f` (`netflix-pause-evidence-20261128-025238` i `...-025818`, oba kod 0): krok 8e zielony, `page-error-hidden-video` `videoMs` 3 i 4, `lateVideoMs` null; w pozostałych krokach `videoMs` 3-5. Razem z przebiegami dev (1 czerwony `none in 40 s` ze stanem strony = Netflix, 2 zielony): 8e czerwony raz w czterech przebiegach tej epiki, bez zmiany kodu kroku. Zostaje `open` (przyczyna: Netflix, rzadko, nieodtwarzalne na żądanie).
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): To obserwacja `tools/check-netflix-pause.ps1` (rekordy z 13.11). Sweep 13.15 tego nie sprawdza: live checks off by user decision 2026-11-29. Wpis nie ma kodu do zmiany. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię). Zamyka wpis: co najmniej 3 kolejne przebiegi kroku 8e bez zmiany kodu, wszystkie z tym samym wynikiem (zielone albo czerwone z tym samym powodem).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-256: `RawInputReader.OnRawInput` (rozbiór bajtów `RAWINPUTHEADER`, `GetRawInputData`) nie ma testu bez Win32.
 origin: budowa 8.11 [ticket 8.11], 2026-11-14 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), przy DW-224
@@ -2887,9 +2920,11 @@ source_spec: epic-osk (Done when 6-7, DW-247, DW-248); epic-moonlight-native
 severity: medium
 reason: Host alder odpowiada (TcpTestSucceeded=True, port 47989), ale OK na kafelku PC (typ moonlight, host alder) daje błąd na kafelku. Log 22:50:50.863Z: appStateChanged notRunning->starting (LaunchApp), warn startWithoutHost, warn commandFailed unexpected, starting->failed; 22:50:54.463Z failed->stopping (RestartApp), warn stopWithoutHost, commandFailed unexpected; 22:51:39.468Z stopping->failed (TimerElapsed, ok. 45 s). Klawiatury nad Moonlightem (Unicode, polskie litery, Usuń, DW-247, DW-248) nie dało się ocenić. Warn i commandFailed z tej próby zbiły asercje S32 i S33 (reszta pomiarów klawiatury w porządku).
 owner: epic-moonlight-native
-status: open
+status: done 2026-11-29
+resolution: start strumienia w 10.3 i 10.4 (kafelek bez hosta albo klienta: `Failed` z `ClientNotFound` albo `WindowNotFound`), „Zamykanie” w 10.6 i 10.13 (DW-309 `done`); retro epic-moonlight-native („Rejestr i backlog”); zbiorczy odbiór 2026-11-29 przyjęty (Q13, Q16)
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-moonlight-native` (był: epic-moonlight-native (start strumienia z hosta; zachowanie stanu "Zamykanie") i Sofia (czy Done when 6-7 w części moonl); foreground `TextSink`, OSK w Plexie i UI Moonlighta, test Notatnika (DW-301: jeden właściciel, R5-A4) i kafelek bez hosta.
 Update 2026-11-24 (auto), [ticket 10.6], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): część „Zamykanie” zrobiona w kodzie: `MoonlightHost.StopCoreAsync` uruchamia `Moonlight.exe quit <host>`, czeka do 30 s na wyjście klienta i wysyła `ProcessExited` zaraz po nim, więc plakietka znika razem z `ProcessExited`, a nie przy `stoppingTimeout` (testy `MoonlightHostTests`, `MoonlightQuitLoopTests`: `NotRunning` po 2 s, a przy kliencie ignorującym `quit` i `WM_CLOSE` po 35 s, przed 45 s). Dowód z żywego przebiegu (`check-moonlight-host.ps1` M4-M6 na stand-inie) idzie do `## E2E checks` planu ticketu 10.6. Część „start strumienia z hosta” (`startWithoutHost`) została przy 10.3 i 10.4. Status zamyka Sofia.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte; start strumienia w 10.3 i 10.4 (kafelek bez hosta albo klienta: `Failed` z `ClientNotFound` albo `WindowNotFound`), „Zamykanie” w 10.6 i 10.13 (DW-309 `done`); retro epic-moonlight-native („Rejestr i backlog”); zbiorczy odbiór 2026-11-29 przyjęty (Q13, Q16).
 
 ### DW-267: check-netflix-dpad.ps1 krok 11 (nagłówek i wyszukiwarka) pada na buildzie 4f2d5be: strzałki trafiają do strony, nie do klawiatury; check-osk-netflix.ps1 krok 4 mierzy 4 px różnicy przy bezwzględnym ruchu kursora.
 origin: odbiór epiki osk na UM760 (sesja Acceptance, 2026-11-14), plan epic-osk-um760-acceptance.md, wiersze S1 i S2, ran on UM760
@@ -3066,9 +3101,11 @@ source_spec: epic-osk, ticket 8.17 (AD-10 „Skąd Orchestrator wie”)
 severity: low
 reason: Zgubienie argumentu (domyślne `null` = każdy typ ma host) przy refaktoryzacji wraca do błędu 8.17 (`Starting → Failed`, `warn startWithoutHost`, 45 s `Stopping`), a test regexu na źródle może tego nie złapać. Dziś wiązanie potwierdził E2E 8.17 na opublikowanym produkcie, ale żadna kontrola na żywo go nie powtarza. Do rozważenia: mała fabryka `CompositionRoot.CreateOrchestrator(config, time, lookup, harnessValue)` z testem zachowania (`LaunchApp("moonlight-pc")` → `Unavailable` dla `null`, `Starting` dla `"1"`), albo krok `unavailable` w `tools/check-smoke.ps1`. AD-10 zapisuje tę lukę świadomie.
 owner: epic-moonlight-native
-status: open
+status: done 2026-11-29
+resolution: `HostSelectionTests.The_production_orchestrator_starts_a_tile_of_every_hosted_type` sprawdza zachowanie (kafelek każdego typu startuje), nie tekst źródła, a `harnessValue` nie istnieje od 10.3 (Update Dev 10.12)
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-moonlight-native` (był: bmad-build (fabryka i test) albo Winston (czy luka zostaje przyjęta)); foreground `TextSink`, OSK w Plexie i UI Moonlighta, test Notatnika (DW-301: jeden właściciel, R5-A4) i kafelek bez hosta.
 Update 2026-11-25 (auto), Dev 10.12, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): `harnessValue` nie istnieje od 10.3, a `HostSelectionTests.The_production_orchestrator_starts_a_tile_of_every_hosted_type` sprawdza zachowanie (kafelek każdego typu startuje), nie tekst źródła. Do zamknięcia przez Sofię.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zamknięte; `HostSelectionTests.The_production_orchestrator_starts_a_tile_of_every_hosted_type` sprawdza zachowanie (kafelek każdego typu startuje), nie tekst źródła, a `harnessValue` nie istnieje od 10.3 (Update Dev 10.12).
 
 ### DW-283: EXPERIENCE (State Patterns → Unavailable) mówi, że `RestartApp` w `Unavailable` to „nowa próba → Unavailable”, a AD-10, że „nic się nie zmienia”; budowa 8.17 idzie za AD-10.
 origin: niezależny przegląd ticketu 8.17 (sesja Review 8.17, 2026-11-15 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3255,12 +3292,13 @@ location: `web/page/runtime/runtime.ts` (`osk`), `web/page/runtime/focus.ts` (`s
 source_spec: epic-osk, ticket 8.25 (DW-286), R8, R6; EXPERIENCE → OSK → „Klawiatura bez pola” („Netflix, ekran wyszukiwania”, „Zamknięcie OSK bez pola”)
 severity: low
 reason: Sally zapisała dwie rzeczy, których nie da się zrobić bez `web/page`: (1) `Keyboard` bez pola na `search` (np. z fokusem na wynikach po „Gotowe”) oddaje fokus polu wyszukiwania z karetką na końcu; (2) zamknięcie OSK bez pola zostawia ring Netflixa dokładnie tam, gdzie był. Wpis zmieniający `web/page` uruchamia `tools/check-netflix-pause.ps1` jako bramkę regresji (decyzja epic-osk 2026-11-11), a dla 8.25 nie ma zgody użytkownika na ten przebieg (brief Build leada), więc 8.25 buduje wariant bez strony: OSK bez pola dostaje `osk{true}` i `osk{false}` jak dziś, a `onOskClosed` stawia ring z kotwic rzędu (na `browse` i w modalu zwykle ten sam element, na `search` z wynikami pierwszy wynik). EXPERIENCE dopuszcza wycięcie (1) jako stan przejściowy („Kolejność, gdyby budowa musiała ciąć zakres”); (2) na `search` i pamięć klikniętej karty to odstępstwo tego samego stanu. Kierunek (hak `onOskOpened`, runtime bez `onOskClosed` i z przywróceniem ringu po OSK, w której żadne pole nie dostało `input-active`) jest w AD-8. Punkt odbioru UM760: F2 na `search` z fokusem na wynikach i F2, potem „Gotowe” na `browse`, `search` i w modalu.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-netflix-player` (był: Sofia (wpis w epic-osk albo w następnej epice, po zgodzie użytkownika na przebieg `tools/check-netflix-pause.ps1`), pote); obserwacje kontroli D-pada i pauzy oraz żywe pomiary na koncie Netflixa przy pracy nad `web/page` i odtwarzaczem. Klawiatura bez pola na `search`: wpis dopiero po zgodzie użytkownika na przebieg `tools/check-netflix-pause.ps1`, bo zmienia `web/page`.
 Update 2026-11-27 (auto), Sofia, inception epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bilet 13.13; przebieg `tools/check-netflix-pause.ps1` to bramka każdego wpisu epiki, który zmienia `web/page`, więc wpis nie czeka na osobną zgodę (decyzja w Notes epiki, do uchylenia w zbiorczym odbiorze).
 Update 2026-11-29 (auto), budowa 13.13, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zbudowane i pokryte testami jednostkowymi (hak `onOskOpened`, `focus.suspend(false, true)`, ring po OSK bez pola; npm test 2390, 0 porażek). Zostaje otwarte, bo wpis dotyczy zachowania w prawdziwym Edge, a żywe kontrole są wyłączone decyzją użytkownika 2026-11-29; zamknąć po żywym przebiegu `tools/check-osk-netflix.ps1` (kroki 1b `bare-ring-kept` i 5b `search-field-given`).
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): To obserwacja `tools/check-osk-netflix.ps1`, kroki 1b i 5b. Sweep 13.15 tego nie sprawdza: live checks off by user decision 2026-11-29. Wpis nie ma kodu do zmiany. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię). Zamyka wpis: przebieg tej kontroli, w którym kroki 1b i 5b przechodzą.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-300: Zaczepiony clip kursora po `SetOskTarget` maleje wraz z oknem OSK (o rząd wskazówki, 86 px sceny), więc kursor stojący w pasie wskazówki jest przy następnym zdarzeniu ściągnięty do okna.
 origin: Amelia, build wpisu 8.25, 2026-11-15 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3315,8 +3353,9 @@ location: `tools/check-moonlight-host.ps1` (M2, `Get-FailTimingProblems`), `test
 source_spec: epic-moonlight-native, ticket 10.4 (verify: start bez odpowiedzi hosta kończy się w terminie startu)
 severity: low
 reason: M2 czyta prawdziwy `startingTimeout` (30 na UM760), więc czekanie to 20 s, a zapas 10 s; margines 2 s działa dopiero przy `startingTimeout` ≤ 22 i nikt go nie zmierzył na prawdziwych procesach (E2E 10.4: 20,1 s z 30). `Get-FailTimingProblems` nie ma dolnej granicy, więc powrót do stałych 20 s też przechodzi przy 30. Brak testu pętli dla przegranego wyścigu (`startingTimeout` 1–2: `TimerElapsed`, potem spóźniony `CommandFailed` jako jedyny `warn`, Zamknij bez `stoppingTimeout`). Propozycja: wariant M2 z `startingTimeout` 10 przez kopię `settings.json` jak w M3 (`starting>failed` z `CommandFailed` w [8 s, 10 s)), `-MinSeconds` w `Get-FailTimingProblems` z przypadkiem self-testu, test pętli przegranego wyścigu. Review 10.4 przesunął początek czekania na przyjście `StartApp`, więc start procesu i zatrzymanie poprzedniej sesji są już w budżecie.
-owner: epic-moonlight-native
+owner: initiative-shell-moonlight-settings
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 
 ### DW-305: Praca `MoonlightHost` po końcu czekania na okno (diagnostyka, `KillTree`) nie ma limitu czasu ani pomiaru, a mieści się w marginesie 2 s.
 origin: Review 10.4 (bmad-review, soczewki adversarial i edge-case-hunter), 2026-11-24 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3324,8 +3363,9 @@ location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`TimeoutDiagn
 source_spec: epic-moonlight-native, ticket 10.4
 severity: low
 reason: Po czekaniu host zbiera mapę rodziców procesów, listę okien, skanuje `%TEMP%` i czyta cały log klienta, potem synchronicznie zabija drzewo, zanim wyśle `CommandFailed`. Przy zapchanym `%TEMP%` albo dużym logu na wolnym dysku to może zająć ponad 2 s i przy `startingTimeout` ≤ 22 wygra `TimerElapsed` (`Failed` bez przyczyny i spóźniony `warn`). Na UM760 przy 30 s nie wystąpiło. Propozycja: czytać tylko koniec logu (np. 64 KB), limit czasu diagnostyki albo `CommandFailed` przed diagnostyką, oraz pole `diagnosticsMs` w `moonlightStartFailed`, żeby kontrola widziała zużycie marginesu.
-owner: epic-moonlight-native
+owner: initiative-shell-moonlight-settings
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 
 ### DW-306: Home wstrzykuje Alt (`SimulateAlt`) do okna, które ma jeszcze pierwszy plan, czyli przy `moonlight` do okna strumienia, a przez Sunshine na pulpit hosta.
 origin: Dev 10.5 #2 (bmad-build-auto, review `thorough`; E2E 10.5 podejście 1 na stand-inie `SDL_app`), 2026-11-24 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3344,9 +3384,10 @@ source_spec: epic-moonlight-native, ticket 10.6 (AD-10: `quit` z limitem 30 s)
 severity: medium (okno widoczne w M7, wpływ na pierwszy plan po Zamknij nie sprawdzony na żywo, bo host `alder` nie odpowiadał)
 reason: Dwa przebiegi E2E 10.6 (UM760): prawdziwy `Moonlight.exe quit mediastation-no-such-host.invalid` uruchomiony przez kontrolę (M7, `Start-Process -WindowStyle Hidden`, czyli ukryte okno przez `STARTUPINFO`, nie ścieżką produktu) ma po 3 s widoczne okno klasy `Qt6120QWindowIcon`, a proces żyje po 40 s (host nie istnieje). Wniosek dla produktu jest wnioskowaniem: przy `UseShellExecute = false` .NET nie przekazuje `WindowStyle` do `CreateProcess`, więc `StartQuit` nie ukrywa okna ani tym sposobem, a skoro Qt pokazał okno mimo ukrycia przez `STARTUPINFO`, samo `wShowWindow` w produkcie by nie wystarczyło; ścieżki produktu (`MoonlightHost.StartQuit`) żywą sesją nie obserwowano. Skutek: przy żywej sesji `quit` może pokazać okno nad shellem na czas życia procesu `quit` (host zabija go najpóźniej po limicie 30 s i przed `ProcessExited`); M1 (shell na wierzchu 2 s po Zamknij) tego na żywo nie ocenił. Propozycja: sprawdzić ścieżkę produktu w odbiorze epiki na UM760 z prawdziwym hostem (shell na wierzchu po Zamknij; okno `Qt6120QWindowIcon` procesu `quit` w czasie stopu), a gdy okno przeszkadza (mała zmiana w hoście), po `quit` oddać foreground shellowi (`ShowShell`) albo ukryć okno drzewa `quit` po jego pidzie (`ShowWindow(SW_HIDE)` w pętli po starcie), bez zabijania procesu.
 Update (2026-11-25 (auto), Dev 10.13, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): oś pierwszego planu z sondy `tools/probe-moonlight-quit.ps1` na żywym kliencie (host `alder`, dowody `moonlight-quit-probe-20261125-035736`): okno Qt procesu `quit` (`Qt6120QWindowIcon`) bierze pierwszy plan po 0,26–0,30 s od startu `quit` i trzyma go do końca tego procesu: w przebiegu bez ingerencji do 4,1 s (proces `quit` kończy się sam po 4,3 s z kodem 0), po zabiciu `quit` po odpowiedzi hosta (1,2 s) wierzch jest pusty po ok. 1,4 s. Poprawka 10.13 zabija `quit` po pidzie od razu po odpowiedzi hosta w jego logu, więc okno Qt jest na wierzchu ok. 1 s zamiast ok. 4 s; wpis zostaje `open` (okno jest dalej widoczne do ok. 1 s, produkt go nie ukrywa, AD-15), bramką jest „shell na wierzchu 2 s po Zamknij” w M1 i M10.
-owner: epic-moonlight-native
+owner: initiative-shell-moonlight-settings
 Update (2026-11-25 (auto), E2E 10.13, ran on UM760): na zywo (M1 i M10, %LOCALAPPDATA%\MediaStation\logs\moonlight-host-evidence-20261125-042747) powloka byla na wierzchu 2 s po Zamknij, a proces quit ginie po odpowiedzi hosta (1446-1452 ms) zamiast zyc ok. 4 s. Okno Qt procesu quit jest dalej widoczne do ok. 1,4 s, wiec wpis zostaje open.
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 
 ### DW-308: Adopcja żywego Moonlighta po restarcie MediaStation nie obejmuje klienta bez linii `stream <host> <app>` wpisu ani klienta bez okna strumienia, więc OK uruchamia nowy `stream` obok niego, a stary proces zostaje.
 origin: Dev 10.7 (bmad-build-auto), 2026-11-24 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3354,8 +3395,9 @@ location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`TryAdopt`, `
 source_spec: epic-moonlight-native, ticket 10.7 (AD-10, AD-17)
 severity: low
 reason: Granica adopcji zapisana jawnie. Host adoptuje tylko proces, którego obraz to rozwiązany klient, którego linia poleceń ma `stream`, host i app wpisu jako trzy kolejne tokeny po tokenie 0 i który ma widoczne okno `SDL_app` bez właściciela w swoim drzewie. Nie jest więc adoptowany (a) strumień uruchomiony z GUI Moonlighta (brak linii `stream <host> <app>` wpisu), (b) klient po końcu sesji po stronie hosta, który żyje bez okna strumienia (log `moonlightAdoptionSkipped {reason: noStreamWindow}`), (c) klient innego pliku niż `moonlightExe` z `settings.json` albo domyślna instalacja, (d) klient, którego ścieżki obrazu albo linii poleceń WMI nie zwraca (proces z podwyższonymi uprawnieniami albo z innej sesji; `ProcessCommandLines.All` pomija takie wiersze bez wpisu w logu). Wyszukanie adopcji to jedno zapytanie WMI o wszystkie procesy (zwykle 1-2 s, bez limitu czasu) i idzie także przed każdym `Start` bez sesji, więc OK na kafelku Moonlighta czeka na nie, a wisząca WMI zużyłaby budżet `Starting`. W tych przypadkach kafelek jest `NotRunning`, a OK uruchamia nowy `stream`, więc stary proces (jeśli żyje) zostaje obok bez właściciela, dopóki nie zakończy się sam albo użytkownik go nie zamknie. Zachowanie jest świadome (adopcja cudzego klienta mogłaby przejąć sesję, której nie uruchomiliśmy), a nie błąd. Propozycja, gdy będzie potrzebna: przy `Start` zamykać proces bez okna strumienia (`quit <host>`, potem drzewo), a strumień z GUI adoptować po hoście i app z okna klienta, nie z linii poleceń.
-owner: epic-moonlight-native
+owner: initiative-shell-moonlight-settings
 status: open (2026-11-24 (auto), Sofia: zostaje otwarte bez wpisu; granica świadoma, wraca przy odbiorze, gdy pokaże klienta z GUI)
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 
 ### DW-309: Przy żywej sesji prawdziwego klienta Moonlight (6.2.0, host `alder`) proces `quit <host>` nie kończy się w 30 s, więc Zamknij kończy się etapem `close`, nie `quit`.
 origin: E2E 10.7 podejście 2 (fp-e2e), 2026-11-24, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3397,8 +3439,9 @@ location: `src/MediaStation.App/Platform/Window/Win32WindowApi.cs` (`SimulateAlt
 source_spec: epic-moonlight-native, ticket 10.9 (DW-247, DW-251, DW-306)
 severity: low
 reason: Odblokowanie foreground (Alt) musi zajść synchronicznie na wątku WindowManagera tuż przed `SetForegroundWindow` (DW-306); asynchroniczna kolejka kazałaby ścieżce Home czekać na swoją kolej, czego 10.9 nie mierzy. Skutek: stuknięcie Alt (`SendInput` z `TrySendKey`) może trafić do systemu w odstępie poniżej 10 ms od znaku OSK albo `SendKey` z kolejki. Nie zmierzone: Alt idzie przy Home i przejęciu foreground, nie w trakcie pisania.
-owner: epic-moonlight-native
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-moonlight-native); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-313: Kontrola `check-osk-netflix.ps1 -Target foreground` kończona przed F6 zostawia Notatnik z niezapisanym znacznikiem i usuwa plik pod nim, bez wpisu w werdykcie.
 origin: Review 10.9 (2026-11-25 (auto); soczewki verification-gap, edge-case-hunter, adversarial), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3406,8 +3449,9 @@ location: `tools/check-osk-netflix/foreground.ps1` (blok `finally`, F6)
 source_spec: epic-moonlight-native, ticket 10.9 (plan, `deferred` we frontmatterze)
 severity: medium (unverified)
 reason: Po F3 dokument Notatnika trzyma znacznik, a zapis jest dopiero w F6. Przebieg, który kończy się wcześniej (`Stop-NotApplicable` w F4 albo F5, `throw` z `Assert-FgOwnDocument`), albo F6 bez udanego Ctrl+S, w `finally` tylko woła `CloseMainWindow` na Notatniku (z tytułem zawierającym nazwę pliku), nie czeka na jego wyjście i od razu usuwa plik tymczasowy. Brudny Notatnik pokazuje pytanie o zapis i zostaje (następny przebieg: exit 2 „Notepad is already running”) albo zachowuje niezapisaną kartę ze znacznikiem w stanie sesji; werdykt tego nie zgłasza. Poprawka: przed zamknięciem zapisać własną kartę (Ctrl+S po `Assert-FgOwnDocument`) albo ją opróżnić, po `CloseMainWindow` czekać na wyjście Notatnika, a pozostały Notatnik zgłaszać jako problem z poleceniem zamknięcia; plik usuwać dopiero po wyjściu Notatnika. Nie zaobserwowane na żywo: E2E 10.9 (próba 3) doszło do F6 i zamknęło Notatnik. Odłożone, bo zmiana `tools/check-*` wymaga ponownego E2E, a przebieg zielony; dotyczy tylko kontroli.
-owner: epic-moonlight-native
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-moonlight-native); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-314: Kroki F4 i F5 kontroli `check-osk-netflix.ps1 -Target foreground` nie sprawdzają, w co trafiły: klik F4 z ustalonych proporcji okna OSK, „Zapisz jako” w F5 to każde nowe okno Notatnika, a pola dialogu porównywane jako dwa puste napisy.
 origin: Review 10.9 (2026-11-25 (auto); soczewki adversarial i edge-case-hunter), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3415,8 +3459,9 @@ location: `tools/check-osk-netflix/foreground.ps1` (F4: `Move-FgCursorTo`, `oskP
 source_spec: epic-moonlight-native, ticket 10.9
 severity: low
 reason: F4 liczy punkt kliknięcia litery z proporcji sceny i nie sprawdza, czy wskaźnik stanął na klawiszu znaku (inny układ, DPI albo monitor: fałszywy FAIL bez `foregroundMismatch`). F5 przyjmuje jako dialog każde okno procesu Notatnika inne niż główne (wysuwane menu, podpowiedź) i porównuje pola `Edit` przed i po, co przy oknie bez pól daje pusty PASS; poprawka: klasa `#32770` (albo oczekiwana klasa dialogu) i co najmniej jedno pole `Edit`, inaczej not applicable z klasą w dowodzie. Preflight z `throw` poza `try` daje błąd PowerShella zamiast linii `VERDICT`. Na UM760 (E2E 10.9, próba 3) F4 przeszedł z `foregroundMismatch` x1, a F5 był not applicable (klawiatura nie otworzyła się nad drugim oknem), więc gałąź „inne okno tej samej aplikacji” nie jest zmierzona na żywo; pokrywają ją testy jednostkowe i ta sama bramka `GA_ROOT` co w F4.
-owner: epic-moonlight-native
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-moonlight-native); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-315: Zawieszony `SendInput` jednej pozycji wspólnej kolejki `InputInjectionQueue` zatrzymuje wszystkie wstrzyknięcia (`SendKey` Orchestratora i znaki OSK) bez wpisu w logu aż do wyjścia.
 origin: Review 10.9 (2026-11-25 (auto); soczewki adversarial i edge-case-hunter), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3424,8 +3469,9 @@ location: `src/MediaStation.App/Platform/Input/InputInjectionQueue.cs` (`Run`)
 source_spec: epic-moonlight-native, ticket 10.9 (DW-247, DW-251)
 severity: low
 reason: Przed 10.9 zawieszone wysyłanie znaku na wątku `foreground-text` nie blokowało `SendKey` na wątku `key-injection`; teraz oba idą jednym wątkiem (cena jednej kolejności i odstępu, DW-251), więc hak niskiego poziomu, który przytrzyma `SendInput` (Moonlight, Plex), wstrzymuje też nawigację wstrzykiwaną. System ogranicza czas haka (`LowLevelHooksTimeout`), więc zawieszenie jest ograniczone, ale log milczy aż do `inputInjectionShutdownTimedOut` przy wyjściu. Poprawka do rozważenia: pomiar czasu pozycji i jeden `warn inputInjectionItemSlow {ms}` powyżej progu (np. 500 ms), bez tekstu i klawisza (AD-13). Nie zaobserwowane.
-owner: epic-moonlight-native
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-moonlight-native); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-316: `spike/win/AudioMute.cs` ma błędny IID `ISimpleAudioVolume` (`...9215-6F187E86F7F2`, poprawny `...9215-6DA47EF883D8`), więc wniosek spike'a „build 26300 nie odpowiada na `ISimpleAudioVolume`” jest fałszywy.
 origin: Dev 10.11 #2 (2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3443,8 +3489,9 @@ location: `tools/check-audio-tiles.ps1`, `Invoke-Switch` (`Wait-For -Seconds 15`
 source_spec: epic-moonlight-native, ticket 10.11 (soczewka adversarial, ustalenie 9)
 severity: low
 reason: Kontrola sprawdza, że reguła przyszła i zgadza się z mikserem, a nie jak szybko po klawiszu. Wiersz pokazuje `late` tylko po 15 s. Próg (np. 2 s dla Moonlighta i Home, `pauseConfirmMs` + 2 s dla Netflixa) i zapis czasu klawisz → `audioRuleApplied` w `audio-tiles.jsonl` to nowa asercja poza zakresem planu 10.11 (macierz mówi tylko o ≤ 3 s miksera po wpisie). Do zrobienia: zapisać czas i dodać próg z przypadkami `-SelfTest`.
-owner: epic-moonlight-native
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-moonlight-native); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-318: Odczyt po zamknięciu MediaStation w `check-audio-tiles.ps1` ocenia tylko sesje istniejące w tej chwili, więc nie dowodzi, że Windows nie zapamiętał wyciszenia `msedge.exe` ani `Moonlight.exe`.
 origin: Review 10.11 (niezależny przegląd, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3474,8 +3521,9 @@ location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`session.Hwnd = 
 source_spec: epic-moonlight-native, plan ticketu 10.3 (`deferred`)
 severity: low
 reason: Okno ma szerokość milisekund, a Orchestrator ignoruje `AppWindowAttached` poza `Starting`, ale stop wywołany dokładnie między ustawieniem `Hwnd` a postem mógłby zobaczyć sesję z oknem, o którym Orchestrator jeszcze nie wie. Poprawka dotyka obu hostów i wymaga decyzji, czy ustawienie pola i post mają być jedną sekcją pod `_gate` (post pod lockiem to ryzyko zakleszczenia z pętlą Orchestratora). Zakres tego sweepu (bez zmiany zachowania) tego nie obejmuje.
-owner: epic-moonlight-native
+owner: initiative-shell-moonlight-settings
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 
 ### DW-321: Dziennik `audio-muted.json` traci wpis procesu, gdy jego sesja znika z miksera, choć proces żyje, więc po awarii sprzątanie go nie zna.
 origin: Dev 11.3 (przegląd, soczewka edge-case-hunter, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3483,8 +3531,9 @@ location: `src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs` (`MutedPids
 source_spec: epic-deploy-resilience, ticket 11.3 (plan, `deferred`)
 severity: medium (niezweryfikowane)
 reason: Pidy dziennika liczą się z sesji, które AudioRouter trzyma w `_assigned`, a `Apply` usuwa z niego sesję, której nie ma już w wyliczeniu. Jeśli sesja wyciszonego procesu zniknie z miksera (proces przestał grać i zamknął sesję), a proces żyje i Windows zapamiętał wyciszenie jego exe, pid wypada z dziennika: awaria w tym stanie nie zostawia wpisu, więc następny start nie ma czego sprzątać. Do rozstrzygnięcia na żywo: (1) czy sesja Edge'a albo Moonlighta znika z miksera, gdy aplikacja w tle przestaje grać, a proces żyje; (2) czy Windows zapisuje wtedy wyciszenie per exe w chwili znikania sesji. Gdyby oba tak, wpis dziennika powinien trwać do końca procesu albo reguły, a nie do końca sesji (zmiana `MutedPids` i `AudioMuteJournal.Update`, test z sesją znikającą przy żywym procesie).
-owner: epic-deploy-resilience
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-322: Pozostałe kontrole `check-browserhost-*` i `check-browserhost-e2e.ps1` piszą `config\apps.json` użytkownika.
 origin: Dev 11.5 (plan, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3492,9 +3541,10 @@ location: `tools/check-browserhost-action.ps1`, `check-browserhost-reload.ps1`, 
 source_spec: epic-deploy-resilience, ticket 11.5 (plan, `deferred`)
 severity: low
 reason: Ticket 11.5 przeniósł tylko `check-browserhost-adopt.ps1` do izolowanego data roota (kopia aplikacji, `install.json`, AD-17). Pozostałe kontrole `check-browserhost-*` i zestaw `check-browserhost-e2e.ps1` nadal podmieniają `%LOCALAPPDATA%\MediaStation\config\apps.json` użytkownika (kopia i przywrócenie w `finally`) i piszą profil oraz log w jego danych, więc przerwany bieg zostawia `apps.json.restore-bak`, a E2E tych kontroli nie wolno uruchamiać na maszynie z danymi użytkownika bez uwagi. Naprawa to ten sam wzór co w adopt: kopia aplikacji, `install.json`, `Write-CheckConfig`, profil i log pod katalogiem kontroli, asercje izolacji (hash `config\`, `Get-UserLogStartProblems`).
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
 Update 2026-11-26 (auto), Dev 11.15 [ticket 11.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): na polecenie Build lead etap E2E 11.15 nie uruchamia `check-browserhost-action.ps1` na żywo (nie dotyczy, DW-322); krótkie trzymanie (ok. 1,3 s, bez autorepeatu) pokrywa test jednostkowy `HookWatchdogTests`. Wpis zostaje otwarty.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-323: Bieg L w `check-supervise.ps1` (krok 9) może zakończyć oczekiwanie na `snapshotPublished` dziecka, którego shell zaraz padnie.
 origin: Build 11.5 #2 (E2E attempt 2, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3543,6 +3593,7 @@ severity: low
 reason: CLI sprawdza cel z `rejectCurrent: false` (autor może wołać exe dowolnej wersji) i uznaje usunięcie pliku `apply-version.request.json` za odbiór (`applyVersionDelivered`, kod 0). Wykonawca w dziecku sprawdza cel ostrzej (`rejectCurrent: true`, ma też `notSupervised`, `noTaskName`, błąd zapisu), więc żądanie zastosowania bieżącej wersji albo przy błędzie zapisu kończy się wpisem `applyUpdateRejected` albo `applyUpdateFailed` w logu, a autor widzi kod 0. Kod 0 znaczy „dziecko zabrało żądanie”, nie „wersja zastosowana”. Do rozstrzygnięcia przez architekturę: czy CLI ma czekać na wynik (plik wyniku albo zmianę wersji działającego supervisora) i kiedy kod 0 jest prawdziwym sukcesem.
 owner: architecture
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dopisek z retro epiki (R7, P7): `--apply-version` może zgłosić sukces także wtedy, gdy watcher startującego dziecka usunie plik żądania jako przestarzały (`ApplyVersionRequestWatcher.cs:45-50`, `ApplyVersionMode.cs:87-100`). Właściciel bez zmian.
 
 ### DW-328: Restart Windows albo wylogowanie w okresie próbnym gubi `--rollback-to`, więc zła wersja startuje z zadania bez rollbacku.
 origin: Dev 11.12 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3568,8 +3619,9 @@ location: `src/MediaStation.Core/Orchestrator/Orchestrator.Update.cs` (`OnUpdate
 source_spec: epic-deploy-resilience, ticket 11.13 (AD-17: wynik sprawdzenia to Event `UpdateAvailable` albo nic)
 severity: low
 reason: Wynik sprawdzenia to `UpdateAvailable{ version }` albo nic. Gdy właściciel usunie release po tym, jak Updater go zaproponował (albo `releases/latest` wróci do starszej wersji), kolejne sprawdzenie nic nie wysyła, więc oferta w snapshocie (`update.available`) zostaje. Użytkownik, który wybierze „Zainstaluj”, dostaje `UpdateDownloadFailed` z powodem `releaseChanged` i stan `failed`, bez zmiany wersji na dysku. Skutek jest bezpieczny, ale oferta wisi do restartu. Naprawa wymaga nowego Eventu (np. `UpdateWithdrawn`) albo wyniku „brak” z Updatera, czyli zmiany AD-17 i kontraktów.
-owner: epic-deploy-resilience
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-331: Snapshot nie niesie informacji o rollbacku, więc Home nie pokazuje komunikatu „Nowa wersja <wersja> nie wystartowała, działa poprzednia.”
 origin: Dev 11.14 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3588,6 +3640,7 @@ severity: low
 reason: EXPERIENCE.md ma jeden stan błędu z linią „Nie udało się pobrać aktualizacji. Wciśnij OK, żeby spróbować jeszcze raz.”. Gdy `ApplyUpdate` jest odrzucone (np. `notSupervised`, brak `install.json`, błąd zapisu pliku handoffu), pobranie się udało, a Home i tak mówi o pobieraniu, a kolejne OK pobiera paczkę od nowa i dochodzi do tego samego odrzucenia. Rozróżnienie wymaga nowego tekstu w EXPERIENCE.md i pola w snapshocie (np. `update.failure`), czyli zmiany AD-17 i kontraktów, a ticket 11.14 ich wyklucza. W produkcji supervisor zawsze jest (zadanie `--supervise`), więc odrzucenie wymaga zepsutej instalacji.
 owner: architecture
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dopisek z retro epiki (R9, P7): zainstalowany exe uruchomiony ręcznie, bez supervisora, pobiera i rozpakowuje paczkę, a `ApplyUpdate` odpowiada `notSupervised`; rozpakowany katalog zostaje (`UpdateGate.cs:18-31`, `UpdaterSetup.cs:18`; zasila DW-379). Właściciel bez zmian.
 
 ### DW-333: Hook klawiatury zdjęty przez system, gdy żaden klawisz nie jest trzymany, nie jest wykrywany przez watchdog.
 origin: Dev 11.15 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3595,8 +3648,9 @@ location: `src/MediaStation.App/Platform/Input/HookWatchdog.cs`, `src/MediaStati
 source_spec: epic-deploy-resilience, ticket 11.15 (plan, Design Notes, „Sygnał watchdoga: ciche trzymanie”), DW-6
 severity: low
 reason: Watchdog z 11.15 widzi tylko ciche trzymanie: wpis klawiatury bez zdarzenia hooka dłużej niż `HookSilenceMs` (3 s). System zdejmuje hook LL, gdy callback przekroczy `LowLevelHooksTimeout`; gdy w tym czasie żaden klawisz nie jest trzymany, nic nie ciszeje i hook zostaje martwy do końca procesu (pilot bez Actions). `GetLastInputInfo` odrzucone w planie: nie wiadomo, czy system liczy wejście połknięte przez hook, a pad, HID i dotyk dawałyby fałszywe `warn` w kontrolach na żywo. Opcje: okresowy test żywotności (własne wstrzyknięcie z `InjectionMarker` i sprawdzenie, że hook je widzi, co dotyka klawiatury w trakcie pracy użytkownika) albo rejestracja ponowna co jakiś czas bez warunku. Obie zmieniają AD-8.
-owner: epic-deploy-resilience
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-334: AD-9 („okno maleje, a zaczepiony clip maleje z nim”) i notka DESIGN `osk-hint` są nieaktualne po 11.15.
 origin: Dev 11.15 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3622,8 +3676,9 @@ location: `src/MediaStation.App/Shell/OskPanelController.cs` (`Pointer`, gałą�
 source_spec: epic-deploy-resilience, ticket 11.16 (plan, macierz DW-246; Review Triage Log), DW-246
 severity: low
 reason: Poprawka DW-246 działa tylko wtedy, gdy między utraconym zwolnieniem a następnym `Up` do okna dojdzie `Move` z puszczonym przyciskiem albo `Leave`. Ciąg: wciśnięcie na klawiszu k, wyjście bez `MouseLeave`, zwolnienie poza oknem, wciśnięcie poza oknem, przeciągnięcie nad k z wciśniętym przyciskiem, zwolnienie nad k. Każdy ruch, który okno widzi, ma przycisk wciśnięty, więc stare `_pressed = k` zostaje i `Up` nad k jest klikiem bez wciśnięcia w oknie (znak albo zamknięcie „Gotowe”). Przegląd planu i Review 11.16 oceniły ścieżkę jako mało prawdopodobną (wymaga wyjścia kursora bez `MouseLeave`). Opcje: wiązać `Up` z `Down`, które okno naprawdę widziało (czas wiadomości `Down` i `MouseEnter` po nim), albo przechwycenie myszy (`CaptureMouse` przy `Down`, `LostMouseCapture` jak `Leave`), co dotyka AD-9 („Wskaźnik”) i clipu.
-owner: epic-deploy-resilience
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-337: Stan lewego przycisku w prawdziwym kliku i przytrzymaniu z ruchem nie jest sprawdzony ani testem, ani kontrolą na żywo.
 origin: Review 11.16 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3631,8 +3686,9 @@ location: `src/MediaStation.App/Shell/OskWindow.xaml.cs` (`RaisePointer`), `tool
 source_spec: epic-deploy-resilience, ticket 11.16 (plan, Auto Run Result, ryzyko resztkowe 3; Review Triage Log), DW-246, DW-245
 severity: medium
 reason: `OskPointerEvent.LeftButtonDown` pochodzi z `e.LeftButton` WPF (`GetKeyState`). Test okna w harnessie widzi tylko przycisk puszczony, a testy kontrolera i portu podają stan ręcznie. Kliki i przytrzymania `check-osk-netflix.ps1` wysyłają `LEFTDOWN` i `LEFTUP` bez ruchu między nimi, więc kroki 4, 4.6 i 4.7 nie przechodzą przez ruch z wciśniętym przyciskiem ani przez ruch w zwolnieniu (poprawka Review 11.16 w `RaisePointer`). Błędne „puszczony” w trakcie wciśnięcia gubiłoby klik z drganiem pilota-myszy i przytrzymanie z drganiem w klawiszu (DW-245), a żaden test by nie padł. Naprawa: w kroku 4 klik z ruchem 1 px między `LEFTDOWN` a `LEFTUP` oraz `LEFTUP` z ruchem w tym samym `SendInput` (asercja: znak w polu, jeden `oskPointerApplied`), a w kroku 4.7 `-WhileHeld` z ruchem 1 px przy przytrzymaniu „Usuń” (asercja: usunięte znaki jak dziś). Dotyk i pióro (promocja do myszy) na UM760 nie dotyczą: brak takiego wejścia.
-owner: epic-deploy-resilience
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-338: Port bez okna OSK otwiera i zamyka tryb `osk` przy każdym fakcie `textFocus`, z `warn` za każdym razem i połykaniem klawiszy pilota w tej chwili.
 origin: Review 11.16 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3640,8 +3696,9 @@ location: `src/MediaStation.App/Platform/Window/WindowlessOskPort.cs`, `src/Medi
 source_spec: epic-deploy-resilience, ticket 11.16 (plan, Design Notes „Port bez okna zamyka każde pokazanie”; Review Triage Log), DW-235
 severity: low
 reason: Po `oskWindowCreateFailed` Orchestrator nadal wysyła `ShowOsk` i `SetInputRouting(Osk)` na każde pole z fokusem; port bez okna zamyka pokazanie przez posta `OskCloseRequested(showId, Back)`. Klawisze, które przyjdą przed obsługą posta, idą do `Deliver` i giną bez śladu, routing przełącza się przy każdym polu, a log dostaje `oskShowFailed` na każdy fokus (wpis wskazuje porażkę pokazania, nie przyczynę ze startu). Stan występuje tylko po rzadkiej porażce startu i nie zostawia trybu `osk` otwartego, więc nie blokuje. Opcja: flaga Orchestratora „OSK niedostępna” ze startu (`OskHwnd` 0 i port bez okna), przy której `textFocus` nie otwiera OSK; zmienia AD-9 i AD-8.
-owner: epic-deploy-resilience
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-339: Seria „Usuń” z przytrzymanego przycisku myszy nie kończy się, gdy kursor wychodzi z okna OSK ani gdy przycisk jest puszczony poza oknem; kończy ją dopiero powrót kursora do okna.
 origin: E2E 11.17, przebieg 1 (`osk-netflix-evidence-20261126-213116`, podkrok 4.7e `cursor-series-exit`), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3663,8 +3720,9 @@ location: `tools/check-osk-netflix.ps1` (krok 7: `Wait-OskClosed -DeferShellChec
 source_spec: epic-deploy-resilience, ticket 11.17 (DW-276)
 severity: low (E2E 11.17 próba 2: w 104 próbkach bez hover i podglądu; luka dotyczy tylko okna czekania na `pageOskDelivered {active: false}` i ukrycie okna, zwykle krótkiego, najwyżej 7 s)
 reason: `Wait-OskClosed` czeka na `oskClosed`, `pageOskDelivered {active: false}` i ukryte okno; dopiero potem startuje stoper i pierwsza próbka. Hover albo podgląd, który pojawi się i zniknie w tym czasie, nie jest widoczny. Przegląd 11.17 poprawił tylko część bez żywego przebiegu: pierwsza przerwa liczy się od startu stopera (`review-after-close-one-late-sample-is-not-measured`), a komentarze mówią, skąd liczy się czas. Poprawka pełna: liczyć `t` od chwili wpisu `oskClosed` (albo próbkować już w czasie czekania) i sprawdzić na żywo, że krok 7 nie dostaje fałszywej czerwieni z przerwy na początku.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-341: Budżet czekania po Back (`Get-ShellAfterBackBudgetMs`) to najdłuższa droga przy bezczynnym wątku menedżera okien, nie twarda granica; miejsca wywołania nie mają testu.
 origin: Review 11.17 (2026-11-27 (auto), przegląd niezależny bmad-review, soczewki edge-case-hunter, verification-gap), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3672,8 +3730,9 @@ location: `tools/MediaStation.Checks.psm1` (`Get-ShellAfterBackBudgetMs`), `tool
 source_spec: epic-deploy-resilience, ticket 11.17 (DW-291, DW-293)
 severity: low (E2E 11.17 próba 2: brak `shellForeground` i `ShowShell` po Back w krokach 11 i 13c; w liniach bazowych też 0)
 reason: `Win32WindowManagerPort.cs` (komentarz `ReconcileIntervalMs`) mówi, że okres sondy plus `foregroundSettleMs` to nie jest granica ogólna: `WM_TIMER` czeka na kolejkę wątku i `Drain`, a ocena jest odroczona, gdy komenda okienna nie ma wyniku. `ShowShell` albo `foregroundChanged owner=shell` po budżecie nie jest liczony. Do tego żaden przypadek `-SelfTest` nie sprawdza, że oba miejsca wywołania podają ten sam budżet jako sen i jako `-WindowMs` (przypadki `dw293-*` wołają funkcje modułu osobno). Przegląd 11.17 poprawił tylko komentarze. Poprawka: przypadki na wyciągniętych `Close-OskByBack` i `Assert-NoShellAfterBack` z atrapami (`foregroundSettleMs` 2000, `owner=shell` 2,9 s po zamknięciu) i, jeśli trzeba, skan logu dłuższy od snu.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-342: `Wait-OskSettled` zamyka każdą otwartą OSK jako „late autofocus” bez sprawdzenia, czy przed `oskOpened` był `pageTextFocus {active: true}`.
 origin: Review 11.17 (2026-11-27 (auto), przegląd niezależny bmad-review, soczewki adversarial, edge-case-hunter), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3681,8 +3740,9 @@ location: `tools/check-netflix-dpad/steps-11-search.ps1` (`Wait-OskSettled`, wo�
 source_spec: epic-deploy-resilience, ticket 11.17 (DW-238); AD-9 (OSK otwiera się na fokus pola strony)
 severity: medium (fałszywa zieleń: regresja produktu, która otwiera OSK bez pola, przed 11.17 dawała czerwień strzałek w kroku 11, teraz jest notą i rekordem `late-autofocus`)
 reason: Kontrola nie odróżnia późnego autofokusu Netflixa od OSK otwartej bez fokusu pola. Reguła „każde `oskOpened` ma przed sobą `pageTextFocus {active: true}` od ostatniego `oskClosed`” wymaga najpierw dowodu z logów zielonych przebiegów, że ta para zawsze występuje w krokach 1-17; przegląd 11.17 nie czytał logów aplikacji i nie zmienił tej decyzji bez żywego przebiegu. Poprawka: czysta funkcja nad wpisami logu (para `pageTextFocus`/`oskOpened`), problem przy otwarciu bez fokusu, przypadki `-SelfTest` zielony i czerwony, potem przebieg D-pad.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-343: Podkrok 4.7d i seria 4.7e kontroli OSK mają dwie niesprawdzone przesłanki: dojście do „Gotowe” i zgodność liczby kasowań z długością pola w czasie biegnącej serii.
 origin: Review 11.17 (2026-11-27 (auto), przegląd niezależny bmad-review, soczewki adversarial, edge-case-hunter), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3690,8 +3750,9 @@ location: `tools/check-osk-netflix.ps1` (4.7d `ok-hold-done-walk`; `Get-SeriesEx
 source_spec: epic-deploy-resilience, ticket 11.17 (DW-280, DW-339); ticket 8.16 AC 3
 severity: low (E2E 11.17 próba 2: 4.7d zielony dwa razy, pole po 4.7e zgodne z oczekiwaniem; obie luki dają fałszywą zieleń tylko przy zmianie układu klawiatury albo przy kasowaniu bez wpisu)
 reason: (1) Droga `up x3, left x10, down x3, right x2` ma kończyć się na „Gotowe”, ale nic tego nie sprawdza; log `oskActionApplied` nie podaje klawisza. Długie OK na innym klawiszu, który nie pisze (warstwa, shift), też przechodzi. (2) Gdy seria biegnie dalej (DW-339, `productGap` niepusty), warunek „znaków utraconych tyle, ile wpisów kasowania” nie jest sądzony, więc kasowanie bez wpisu jest wtedy niewidoczne. Poprawka wymaga żywego przebiegu: (1) fakt fokusu panelu albo krótkie OK w tym miejscu jako kontrola; (2) ponowny odczyt licznika i długości po zakończeniu serii (po powrocie kursora i jednym interwale) i porównanie wtedy.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-344: `SuperviseStartInfoTests.Kill_ends_the_process_of_the_child_and_leaves_the_processes_under_it_alive` bywa czerwony: pierwszy potomek `cmd.exe` to `conhost.exe`, który kończy się razem z powłoką.
 origin: Dev 11.18, 2026-11-27 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); jedna porażka w pełnym `dotnet test MediaStation.slnx`
@@ -3699,8 +3760,9 @@ location: `tests/MediaStation.App.Tests/SuperviseStartInfoTests.cs` (`FindChildO
 source_spec: epic-deploy-resilience, ticket 11.12 (AD-17, limit gotowości 120 s)
 severity: low (test środowiska: raz na pełny przebieg, osobno 3 z 3 zielone; Build lead go zna jako flaky tylko z tego wpisu)
 reason: Test uruchamia `cmd.exe /c ping -n 60 127.0.0.1 > nul` i bierze za „wnuka” pierwszy proces o `ParentProcessId` równym pidowi powłoki (`FindChildOf`). Przy obciążeniu (pełny przebieg obu projektów równolegle) to bywa `conhost.exe`, a nie `ping.exe`; `conhost.exe` kończy się razem z powłoką po `Kill`, więc `Process.GetProcessById` rzuca „Process with an Id of N is not running” i test pada, choć produkt działa jak ma. Poprawka (tylko test): wybierać potomka po nazwie obrazu (`ping.exe`), ponawiać wyszukiwanie do 10 s i sprawdzać, że wnuk żyje przed `Kill`.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-345: Reguła `preconditions-could-not-run` czyta tylko tekst warunku `if` najwyższego poziomu, więc warunek wstępny zapisany inaczej znowu kończy kontrolę kodem 1.
 origin: Review 11.18 (bmad-review: Adversarial, Edge-Case Hunter, Verification Gap), 2026-11-27 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3708,8 +3770,9 @@ location: `tools/check-checks-module.ps1` (`Get-PreconditionThrows`: filtr `$ins
 source_spec: epic-deploy-resilience, ticket 11.18 (DW-258)
 severity: low (dziś żadna z sześciu kontrol listy nie ma takiego warunku; ograniczenie opisane w nagłówku reguły)
 reason: Nie są widziane: test zapisany najpierw w zmiennej (`$ok = Test-Path ...; if (-not $ok) { throw }`), `if` z warunkiem pliku wewnątrz `try` najwyższego poziomu, i błąd kończący bez `throw` (`Get-Content` brakującego pliku przy `$ErrorActionPreference = 'Stop'`). Każdy z nich daje kod 1 (czytany jak FAIL), a reguła jest zielona. Możliwa poprawka: dla warunków plików pomijać tylko `if` w funkcji (nie w `try`/`if`), po sprawdzeniu, czy dzisiejsze kontrole nie dają wtedy fałszywych trafień; albo test zachowania: każdy warunek kodu 2 z nagłówka kontroli ma przypadek w jej `-SelfTest`.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-346: Przypadki `-SelfTest` warunków wstępnych (DW-258) nie sprawdzają, że kontrola kończy się przed `Wait-ForegroundLock`.
 origin: Review 11.18 (bmad-review: Adversarial, Edge-Case Hunter, Verification Gap), 2026-11-27 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3717,8 +3780,9 @@ location: `tools/check-browserhost-errors.ps1`, `-reconnect.ps1`, `-restart.ps1`
 source_spec: epic-deploy-resilience, ticket 11.18 (DW-258)
 severity: low (dziś każdy warunek stoi przed blokadą; przesunięcie za blokadę wymaga zmiany kodu kontroli)
 reason: Przypadki sprawdzają tylko kod 2 i wiersz `VERDICT could not run:`. Z `LOCALAPPDATA` w folderze tymczasowym blokada jest zawsze wolna, więc warunek przesunięty za `Wait-ForegroundLock` nadal przechodzi, a na żywo kontrola czekałaby do 240 min, zanim zgłosi brak publikacji. Możliwa poprawka: w każdym przypadku położyć w `<tmp>\MediaStation\pause-measure\foreground.lock` blokadę z żywym pidem (np. pidem testu) i sprawdzić, że dziecko kończy się od razu z powodem warunku.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-347: Kontrola scalenia `dotnet test` nie liczy pominięć `ForegroundTextSinkNotepadTests` z powodem DW-310/DW-311, więc wada, przez którą żadne przejęcie foreground się nie udaje, daje zieloną bramkę.
 origin: Review 11.18 (bmad-review: Adversarial, Edge-Case Hunter, Verification Gap), 2026-11-27 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3726,8 +3790,9 @@ location: `_bmad/custom/fp-orchestrator.toml` (`merge_checks`, wpis `dotnet test
 source_spec: epic-deploy-resilience, ticket 11.18 (DW-310, DW-311)
 severity: low (przy dostępnym pulpicie E2E 11.18 dało 0 pominięć z powodu foreground; pominięcie jest widoczne w wyniku `dotnet test`, ale nikt go nie sądzi)
 reason: Od 11.18 każde nieudane przejęcie foreground kończy test pominięciem z powodem, nie porażką. Wada pomocnika testu albo `Win32ForegroundTarget.IsForeground`, przez którą żadne przejęcie się nie udaje, pomija całą klasę, a `dotnet test` kończy się kodem 0. Do tego reguła ponowienia Build leada w polu `severity` DW-310 (ponowienie przy komunikatach o foreground) jest po 11.18 zbędna. Możliwa poprawka: kontrola scalenia z `--logger trx`, która przy dostępnym pulpicie daje porażkę, gdy więcej niż jeden test klasy jest pominięty z powodem DW-310/DW-311; regułę ponowienia usunąć z zapisów Build leada.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-348: `SingleInstanceTests.An_abandoned_mutex_is_taken_with_a_warning` bywa czerwony w pełnym `dotnet test`, choć osobno przechodzi.
 origin: Build lead epic-deploy-resilience, kontrole scalenia 11.14 (Dev 11.14, jedna porażka) i 11.18 (bieg 2 z 3 pełnych), 2026-11-27 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3735,9 +3800,10 @@ location: `tests/MediaStation.App.Tests/SingleInstanceTests.cs` (`An_abandoned_m
 source_spec: epic-deploy-resilience, ticket 11.2 (R4/N3, `mutexUnavailable` i `mutexAbandoned`)
 severity: low (test środowiska: raz na kilka pełnych przebiegów, porażka w 4 ms; osobno `SingleInstanceTests` 5 z 5 zielone na master `eae2eea`; ani 11.14, ani 11.18 nie dotykają `SingleInstance`)
 reason: Test porzuca mutex `Local\MediaStation.SingleInstance` (albo jego testowy odpowiednik) w jednym wątku i oczekuje, że drugi właściciel weźmie go z ostrzeżeniem. W pełnym przebiegu obu projektów naraz porażka pojawia się sporadycznie; prawdopodobna przyczyna to współdzielona nazwa mutexu z innym testem lub procesem w tej samej sesji albo zależność od kolejności wątków. Przyczyny nie ustalono. Poprawka (tylko test): unikalna nazwa mutexu na test i jawne czekanie na koniec wątku porzucającego przed asercją.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
 Update 2026-11-28 (auto), Build lead epic-netflix-player, kontrole scalenia 13.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): jedna porażka w biegu 3 z 3 pełnych `dotnet test` (`SingleInstanceTests.cs:77`, `Assert.True` = False); biegi 1 i 2 zielone; gałąź 13.1 nie zmienia `src/` ani `tests/`.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-349: `check-moonlight-host.ps1` i `check-moonlight-return.ps1` piszą `config\apps.json` i `settings.json` użytkownika.
 origin: Dev 11.20 (plan, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3745,8 +3811,9 @@ location: `tools/check-moonlight-host.ps1`, `tools/check-moonlight-return.ps1`
 source_spec: epic-deploy-resilience, ticket 11.20 (plan, Never)
 severity: low
 reason: Ticket 11.20 przeniósł do izolowanego data roota tylko `check-native-tracer.ps1` (kopia aplikacji, `install.json`, `Write-CheckConfig`, AD-17). Obie kontrole Moonlighta nadal podmieniają `%LOCALAPPDATA%\MediaStation\config\apps.json` i `settings.json` użytkownika (kopia i przywrócenie w `finally`, `moonlightExe` wskazujący klienta albo stand-in), więc przerwany bieg zostawia `apps.json.restore-bak`, a ich E2E nie wolno uruchamiać na maszynie z danymi użytkownika bez uwagi. Dlatego E2E 11.20 nie uruchamia ich na żywo; kod `MoonlightHost` po przejściu na wspólną bazę (DW-319) pokrywają niezmienione testy Moonlighta i nowe testy wyścigu. Naprawa to ten sam wzór co w 11.5 i 11.20: kopia aplikacji, `install.json`, `Write-CheckConfig` z `moonlightExe` w `settings.json` danych kontroli, log pod katalogiem kontroli, asercje izolacji (hash `config\`, `Get-UserLogStartProblems`, brak procesów spod katalogu kontroli) jak w DW-322.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-350: `check-osk-netflix/foreground.ps1` (F1) zakłada, że tytuł okna Notatnika zawiera nazwę pliku kontroli.
 origin: Dev 11.20 #2 (poprawka N2 w `check-native-tracer.ps1`, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3754,8 +3821,9 @@ location: `tools/check-osk-netflix/foreground.ps1` (krok F1, `Wait-WindowTitle .
 source_spec: epic-deploy-resilience, ticket 11.20 (E2E próba 1, porażka N2)
 severity: low (nie dotknięte w 11.20; nie wiadomo, czy kontrola jest dziś zielona na tym Notatniku)
 reason: Notatnik z Windows 11 na UM760 zwraca tytuł `Notatnik` bez nazwy pliku (zakładka niesie nazwę), więc to samo założenie, które w 11.20 zdjęto z N2 w `check-native-tracer.ps1`, rzuca w F1 tej kontroli i zostawia okno poza sprzątaniem po tytule. W F1 tytuł chroni przed wysłaniem klawiszy do cudzego okna Notatnika, więc nie wolno go po prostu zluzować: trzeba zastąpić dowodem tożsamości okna (pid właściciela okna z `appLaunch`/`rootPid`, klasa `Notepad`) jak w `Get-NotepadWindowProblems` z 11.20, a sprzątanie robić po pidzie właściciela okna. Przed zmianą sprawdzić, czy `check-osk-netflix` przechodzi dziś w kroku F1.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-351: `check-supervise.ps1` does not list the warn entry `updateCheckFailed`, so a GitHub 403 on the update check fails the verdict.
 origin: Build 11.20 (E2E #2 and the Ticket lead's repeat, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3773,8 +3841,9 @@ location: `tools/check-moonlight-host.ps1`
 source_spec: epic-deploy-resilience, ticket 11.21 (plan, decyzja 4; retro epic-moonlight-native, A4, W2)
 severity: low
 reason: Wpis 11.21 przeniósł do modułu sześć wspólnych funkcji, ale nie dzieli kontroli na pliki kroków. Podział przenosi około 1000 linii kontroli, której nie wolno uruchomić na żywo przed DW-349 (pisze `config\` użytkownika). Dowodem byłby tylko `-SelfTest`, a diff przeniesienia i diff podziału w jednym przebiegu nie dają się sprawdzić osobno. Warunek: najpierw DW-349 (izolowany data root dla `check-moonlight-host.ps1`), potem podział z przebiegiem na żywo na stand-inie przed i po. Wpis 19 (Refactor sweep) obejmuje tylko kontrole tej epiki (reguła L2), więc podział ma własny wpis rejestru.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-353: `Get-FileState` (×2) i `Get-RunMark` w kontrolach Moonlighta zostają kopiami po 11.21.
 origin: Dev 11.21 (przegląd, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3793,8 +3862,9 @@ location: `src/MediaStation.App/Shell/ShellBridge.cs` (`OnNavigationStarting`)
 source_spec: epic-deploy-resilience, ticket 11.4 (plan, `deferred`)
 severity: low (niesprawdzone; strona shella nie używa dziś nawigacji hash ani historii)
 reason: Stary `Attach` oznaczał każde `NavigationStarting`, a most z 11.4 oznacza każdą przepuszczoną nawigację głównej ramki. Nawigacja w tym samym dokumencie nie ładuje strony od nowa, więc `connectBridge` nie wyśle `ready` ponownie, a `ShellOutbox` zostaje bez `ready` do restartu. To zmiana zachowania mostu (nowy warunek na argumentach `NavigationStarting`), nie sprzątanie. Do zrobienia: nie oznaczać nawigacji w tym samym dokumencie, z testem `ShellBridgeTests` na fake `IShellView`.
-owner: epic-deploy-resilience
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-355: Krok 7 `check-hotfix-driver.ps1` zakłada, że skrypt inicjujący runtime działa na stronie błędu `chrome-error` niedostępnego stand-inu po Restart.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3802,8 +3872,9 @@ location: `tools/check-hotfix-driver.ps1` (krok 7)
 source_spec: epic-deploy-resilience, ticket 11.9 (plan, `deferred`, ryzyko 1)
 severity: medium (niesprawdzone na żywo poza E2E 11.9)
 reason: Po Restart przeglądarka nie jest przechwycona (AD-13, „Bez wyścigu”), więc jej nawigacja startowa kończy się błędem i runtime działa na dokumencie błędu. Nic poza znakowanym `pageHello` w logu nie dowodzi, że skrypt inicjujący tam działa. Dowód to bieg kroku 7 na żywo; zmiana kroku (np. stand-in dostępny po Restart) zmienia kontrolę, więc to nie sprzątanie.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-356: Nowy supervisor startowany przez `Process.Start` w handoffie nie robi breakaway z joba Task Scheduler, więc może zginąć razem z instancją zadania.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3811,8 +3882,9 @@ location: `src/MediaStation.App/Supervise/SupervisorHandoffPlatform.cs` (`StartS
 source_spec: epic-deploy-resilience, ticket 11.11 (plan, `deferred`)
 severity: medium (niesprawdzone; bieg H `check-supervise.ps1` mierzy przeżycie próbkami do 30 s po końcu starego)
 reason: Nic w kodzie nie ustawia `CREATE_BREAKAWAY_FROM_JOB`. Gdy bieg H pokaże śmierć nowego supervisora, poprawka to flaga albo start przez `Run` zadania. Obie zmieniają sposób startu procesu, więc to zmiana zachowania.
-owner: epic-deploy-resilience
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-357: Gdy nowy supervisor wystartuje i od razu zginie, zadanie zostaje przepięte na nową wersję, a stary supervisor kończy się kodem 0 bez przywrócenia.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3820,8 +3892,10 @@ location: `src/MediaStation.Core/Supervise/SupervisorRun.cs` (`TryHandoff`)
 source_spec: epic-deploy-resilience, ticket 11.11 (plan, `deferred`)
 severity: medium (niesprawdzone; rollback po trzech nieudanych startach z 11.12 pokrywa część przypadków)
 reason: Przywrócenie przepiętego zadania jest tylko przy wyjątku z `StartSupervisor`. Śmierć nowego supervisora zaraz po starcie zostawia zadanie na nowej wersji bez nadzorcy. Poprawka wymaga nowej reguły w `TryHandoff` (obserwacja nowego procesu), czyli zmiany zachowania.
-owner: epic-deploy-resilience
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dopisek z retro epiki (R2, P7; remediacja warunkowa RW1, objaw nie zgłoszony w zbiorczym odbiorze 2026-11-29): nowa wersja, która kończy się kodem 10 przed `RunAsync` (np. nieczytelny `install.json`), nie pisze logu; stary supervisor zwrócił już 0, zadanie wskazuje nową wersję, a okres próbny istnieje tylko w nowym procesie, więc nie ma rollbacku ani supervisora (`CompositionRoot.cs:93-99`, `SupervisorRun.cs:189-191`).
 
 ### DW-358: `ScheduledTaskAction.Repoint` woła `RegisterTaskDefinition` z `TASK_LOGON_INTERACTIVE_TOKEN` i pustym użytkownikiem, a obiekty COM poza `service` nie są zwalniane.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3829,8 +3903,9 @@ location: `src/MediaStation.App/Platform/System/ScheduledTaskAction.cs` (`Repoin
 source_spec: epic-deploy-resilience, ticket 11.11 (plan, `deferred`)
 severity: low (zadanie z `install.ps1` ma `Interactive` i `Limited`; `Get-TaskProblems` w biegu H sprawdza typ logowania, poziom, trigger i ustawienia po handoffie)
 reason: Zadanie bez logowania interaktywnego mogłoby zmienić principal przy przepięciu. Zwolnienie obiektów COM (`Marshal.ReleaseComObject`) przy jednorazowym wywołaniu nie szkodzi. Obie zmiany dotykają zachowania przepięcia, więc nie są sprzątaniem.
-owner: epic-deploy-resilience
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-359: Założenie, że `rcMonitor` drugiego monitora leży w tej samej przestrzeni co DIP okna WPF przy `SYSTEM_AWARE`, nie jest sprawdzone na drugim monitorze.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3838,8 +3913,9 @@ location: `src/MediaStation.App/Platform/Window/Win32MonitorLookup.cs`
 source_spec: epic-deploy-resilience, ticket 11.16 (plan, `deferred`)
 severity: medium (niesprawdzone; test z prawdziwym Win32 ma jeden ekran)
 reason: `Win32MonitorLookup` dzieli `rcMonitor` przez `GetDpiForWindow(shell) / 96`. Drugi monitor i mieszane DPI są tylko na fake'ach. Rozstrzygnie zbiorczy odbiór UM760 z telewizorem (panel na monitorze shella, położenie i region); ewentualna poprawka zmienia położenie okna OSK.
-owner: epic-deploy-resilience
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 
 ### DW-360: Próbkowanie punktu pod kursorem co 100 ms (`elementFromPoint` z wyłączonymi arkuszami) w kroku 7 `check-osk-netflix.ps1` mogłoby samo wywołać hover i dać fałszywą czerwień.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3847,8 +3923,9 @@ location: `tools/check-osk-netflix.ps1` (`Measure-AfterCloseSamples`)
 source_spec: epic-deploy-resilience, ticket 11.17 (plan, `deferred`)
 severity: medium (niesprawdzone)
 reason: Rozstrzygnie bieg kroku 7 bez próbkowania i z nim: hover w próbce po zamknięciu bez `cardHovered` w kontrolce pozytywnej wskazałby sondę. Zmiana sondy zmienia zachowanie kontroli i wymaga przebiegu na żywo.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-361: Kopie `Get-ShellHandle` (9), `Get-Foreground` (12) i `Get-FileDigest` (1) w kontrolach poza tą epiką zostają po 11.19.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3856,8 +3933,9 @@ location: `tools/check-browserhost-action.ps1`, `check-browserhost-errors.ps1`, 
 source_spec: epic-deploy-resilience, ticket 11.19 (plan, Boundaries, Never)
 severity: low
 reason: `Get-ShellHandle` ma ten sam kod co `Get-ManagedShellHandle` w module (11.19 zastąpił nim kopię w `check-browserhost-adopt.ps1`), ale 9 pozostałych kopii leży w kontrolach, które wpis 19 pomija (kontrole poza zakresem epiki i niewymienione w opisie wpisu) i które nie wolno uruchamiać na żywo (`check-browserhost-*`, DW-322). `Get-Foreground` potrzebuje własnego typu `Add-Type` (strażnik `-as [type]`) i różni się między skryptami. `Get-FileDigest` ma jedną definicję. Do zrobienia: porównać kopie jedna po drugiej, przenieść identyczne do modułu z przypadkiem w `check-checks-module.ps1`, a bieg na żywo zrobić na stand-inie po DW-322 i DW-349. Liczby z `git grep` na HEAD ticketu 11.19; plan 11.19 podawał 8 i 9 z wcześniejszego przeglądu.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-362: `check-smoke.ps1 -Publish` i `check-browserhost-e2e.ps1 -Publish` wołają `dotnet publish` bez restore projektu testów.
 origin: Dev 11.22 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3865,8 +3943,9 @@ location: `tools/check-smoke.ps1:803` (`-Publish`), `tools/check-browserhost-e2e
 source_spec: epic-deploy-resilience, ticket 11.22 (plan, Boundaries, Never)
 severity: low
 reason: `dotnet publish src/MediaStation.App` przywraca tylko App i Core, a target `BuildWeb` buduje też `tests\MediaStation.Core.Tests`. 11.22 dodał restore tego projektu do `tools/package.ps1`, ale obie kontrole wołają `dotnet publish` same. W checkoucie bez świeżego restore testów `check-smoke.ps1` kończy się `could-not-run` (`Stop-CouldNotRun`, l. 804), a `check-browserhost-e2e.ps1` dopisuje błąd do preflightu (l. 638) i `Get-Verdict` daje `fail`, więc ta druga kontrola daje FAIL z powodu środowiska, nie błędu produktu. Do zrobienia: restore projektu testów przed publish w obu kontrolach albo wywołanie `package.ps1`; bieg na żywo `check-browserhost-*` dopiero po DW-322 (nie wolno ich uruchamiać na żywo).
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-363: `check-supervise.ps1 -Netflix`, krok 14 (bieg H2): `warn pauseResolved {outcome: timeout}` przy adopcji przeglądarki Netflixa czerwieni werdykt.
 origin: Dev 11.23 (P1, pierwszy bieg na żywo, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3874,18 +3953,20 @@ location: `tools/check-supervise.ps1` (krok 14, lista `$allowedH`), produkt: `Or
 source_spec: epic-deploy-resilience, ticket 11.23 (plan, Implementation Notes, P1)
 severity: low
 reason: W pierwszym biegu `check-supervise.ps1 -Netflix` na kodzie 11.23 (`supervise-evidence-20261127172553`) kroki 4, 9, 11 i 16 przeszły, a krok 14 padł jednym problemem: nowy supervisor N miał `warn pauseResolved {appId: supervise-check-netflix, cmdId: 15, outcome: timeout}` (bez `reason`), 0,5 s po `appAdopted` i 22 ms po `pageSessionReady`; `pagePauseResult {paused: true}` przyszedł 10 ms później jako `staleAnswer`. Ten sam `warn` jest w kroku 12 (bez oceny listy). Powtórka (`supervise-evidence-20261127173103`) dała `VERDICT PASS` i 0 takich wpisów, więc to wyścig czasu adopcji strony i terminu pauzy, nie skutek zmiany 11.23 (dotyka tylko shella; strona Netflixa jej nie widzi). Wcześniejsze biegi H2 z 2026-11-26 przeszły. Naprawa to decyzja produktu (czy `timeout` pauzy przy adopcji jest `warn`, jak `adoptionPending` jest `info`) albo wpis na liście `$allowedH`; wymaga zmiany w kodzie poza zakresem 11.23.
-owner: epic-deploy-resilience
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 ### DW-364: Sondy Netflixa nie sprawdzają, czy gra to samo wideo, którego zakładkę przeczytały przed nawigacją; jedyną kontrolą jest pozycja (±15 s).
 origin: Review 13.1 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
 location: `tools/netflix-probe-common.mjs` (`resumeFromModel`, `resumeRule`, `seekBackAndVerify`), `tools/netflix-watch-bar-probe.mjs`, `tools/netflix-watch-panel-probe.mjs` (`measure`)
 source_spec: epic-netflix-player, ticket 13.1 (plan, `## Independent review`, adversarial 2, edge-case 1)
 severity: medium (niesprawdzone; w 14 przebiegach pozycja zgadzała się z zakładką)
 reason: `/watch/<id serialu>` może uruchomić inny odcinek niż `currentEpisode` z modelu, a dwa odcinki z zakładkami bliżej niż 15 s przejdą regułę. Wtedy seek na końcu przesuwa zakładkę innego odcinka na koncie. Do zrobienia: odczytać id grającego wideo (pole API odtwarzacza albo adres po przekierowaniu, do znalezienia na żywo) i porównać z wpisem `Episode:{"videoId":…}`; inny id = rozjazd i tylko pauza. Wymaga przebiegu na żywo, więc poza przeglądem.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-29 (auto), Dev 13.12 [ticket 13.12], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): kod gotowy offline. `playingVideoId` (reguła `$TitleIdExpression` z kontroli pauzy, sprawdzona na żywo od 12.4) czyta id sesji `watch`; `resumeFromModel` zwraca id wpisu z zakładką, `resumeRule(before, atLoadS, playingId)` daje `videoId {expected, playing, check: same|other|unknown}`, a `other` to rozjazd i `otherVideo`; `seekBackAndVerify` przy `otherVideo` tylko pauzuje. Id nieznane zostawia regułę ±15 s. Wynik JSON sond nie ma wartości id (`redactVideoId`, tylko `check`). Przypadki w `tools/netflix-probe-common.test.mjs`. Wpis zostaje otwarty: pierwszy żywy przebieg: nie dotyczy, live checks off by user decision 2026-11-29; nowy właściciel: zbiorczy odbiór na UM760 (czy `getMovieId` zgadza się z id wpisu `Episode:{...}` dla serialu z `progress-card`).
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): kod 13.12 jest gotowy offline. Pierwszy żywy przebieg sondy z kontrolą id wideo zostaje: live checks off by user decision 2026-11-29. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-365: Każdy przebieg sondy Netflixa cofa zakładkę tytułu na koncie o 2–6 s, bez limitu sumy.
 origin: Review 13.1 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3893,10 +3974,11 @@ location: `tools/netflix-probe-common.mjs` (`seekBackAndVerify`, cel `targetS`)
 source_spec: epic-netflix-player, ticket 13.1 (plan, Implementation Notes 3–4, `## Independent review`, adversarial 4)
 severity: low (znane; od 294 s do 257 s po 14 przebiegach)
 reason: Odtwarzacz startuje i ląduje po `seek(targetS)` kilka sekund przed zakładką, a Netflix zapisuje punkt, w którym tytuł stanął. Kontrola końca liczy od `atLoadS`, więc dryf zawsze przechodzi. Do sprawdzenia na żywo: seek na `targetS + (targetS − atLoadS)`, żeby lądowanie trafiło w dawną zakładkę, albo zapis pierwszej zakładki poza repo i odmowa po N s dryfu. Zmiana celu seeku wymaga przebiegu na żywo.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-29 (auto), Dev 13.12 [ticket 13.12], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez kodu w 13.12. Zmiana celu seeku wymaga pomiaru na żywo (seek na `targetS + (targetS - atLoadS)` i odczyt zakładki), a live checks off by user decision 2026-11-29 go nie dopuszcza; nowy właściciel: zbiorczy odbiór na UM760.
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): kod 13.12 jest gotowy offline. Pierwszy żywy przebieg sondy z limitem sumy cofnięcia zakładki zostaje: live checks off by user decision 2026-11-29. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-366: Test suwaków w sondzie paska nie przeciąga: `down`, ruch z przytrzymanym przyciskiem i `up` idą w tym samym punkcie.
 origin: Review 13.1 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3935,9 +4017,10 @@ location: `src/MediaStation.App` (`HookWatchdog`, `InputPolicy.ResetHookState`, 
 source_spec: epic-deploy-resilience, ticket 11.15 (watchdog hooka na wątku Input)
 severity: low (dev 13.7: przebieg 3 z 4 z tym ostrzeżeniem, takie samo ostrzeżenie o 08:20 przed zmianami 13.7; dev 13.8: przebiegi 1 i 2 z 3 czerwone tylko przez nie; weryfikacje 13.7 i 13.8 #2 bez niego; krok 14c zawsze zielony)
 reason: Watchdog widzi wpis klawiatury bez zdarzenia hooka dłużej niż 3000 ms i rejestruje hooki ponownie z jednym `warn`. Kontrola D-pada liczy każde `warn` z logu jako problem kroku 16. Przyczyny nie ustalono: możliwe, że długie przytrzymanie klawisza w kontroli albo obciążenie maszyny przez równoległe sesje (dotnet test, przeglądarka) opóźnia hook. Do rozstrzygnięcia: czy to fałszywy alarm watchdoga przy celowym przytrzymaniu w kontroli, czy prawdziwa utrata hooka; potem albo próg/wyjątek w watchdogu, albo znany czerwony krok w kontroli.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): To obserwacja `tools/check-netflix-dpad.ps1`. Sweep 13.15 tego nie sprawdza: live checks off by user decision 2026-11-29. Wpis nie ma kodu do zmiany. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię). Zamyka wpis: krok 16 bez `inputHookReregistered`.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-370: Krok 14 `tools/check-netflix-dpad.ps1`: części a i b, oczekiwania paneli i dwa rzadkie przypadki strażnika nie kończą się przy przycisku następnego odcinka.
 origin: Review 13.10 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3945,9 +4028,10 @@ location: tools/check-netflix-dpad/steps-14-watch-keys.ps1 (części a, b, f; `R
 source_spec: epic-netflix-player, ticket 13.10 (plan, `## Independent review`: adversarial 5, 6, 8, 13; edge-case 3)
 severity: low
 reason: (1) Oczekiwania części a (do 30 s na odtwarzanie, potem do 10 s wzrostu `t`) i b (2 s pauzy) nie czytają `promptSeen`: przycisk następnego odcinka na starcie widzi dopiero pierwsza asercja, więc `leftAfterMs` może przekroczyć 5000 ms. `progress-card` we wszystkich przebiegach był na początku lub w środku odcinka, więc tego nie widziano. (2) Oczekiwania paneli i osi czasu (do 5 s) czytają strażnika między naciśnięciami. (3) Gdy pętla f albo oczekiwanie e skończy się przy `promptSeen`, a `Assert-NoWatchPrompt` nie odczyta strażnika (wyjątek CDP albo nowy dokument), krok ocenia uciętą serię: fałszywa czerwień, bez szkody dla konta. (4) `Stop-OnNextEpisode` w drodze powrotnej osi czasu rzuca znacznik przed rekordem `watch-keys-timeline-seek`, więc ten przebieg nie ma rekordu klawiszy osi czasu. (5) Po `stoppedBy` `Restore-WatchPosition` wykonuje jeszcze `Save-WatchDom` i czeka na `trustedKeyDispatched` przed wyjściem; `leftAfterMs` mierzy ten czas, a krótsza droga wyjścia to zmiana kolejności kroku. (6) Gałąź drogi powrotnej po zatrzymaniu przy panelu (`watch-keys-stopped`, `Test-NextLeft`) nie ma przypadku symulatora (deferred planu 13.10). Do zrobienia przy następnej zmianie kroku 14: `promptSeen` w warunkach a, b i paneli, znacznik wprost przy `promptSeen` bez odczytu strażnika, rekord osi czasu przed znacznikiem.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez kodu w 13.15. Zmiana kroku 14 zmienia reguły żywej kontroli, a live checks off by user decision 2026-11-29; nie da się jej sprawdzić na żywo. Nowy właściciel: backlog, następna zmiana kroku 14 (zmieni go zamknięcie epiki przez Sofię).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-371: R5 kroku 14 (DW-147) nie biegło na żywo, więc nie wiadomo, czy produkt stawia ring na przycisku pominięcia pokazanym przed pierwszym klawiszem.
 origin: Review 13.10 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); deferred planu 13.10 (medium, niezweryfikowane)
@@ -3955,9 +4039,10 @@ location: tools/check-netflix-dpad/steps-14-watch-levels.ps1 (`Test-WatchR5`), w
 source_spec: epic-netflix-player, ticket 13.10 (plan, `deferred`; `## Independent review`: verification-gap 6, adversarial 14)
 severity: medium (unverified)
 reason: Symulator i Vitest stawiają ring ręcznie (`promptRinged`, `api.focus.set`). Jeśli produkt nie stawia ringu na przycisku pokazanym przed pierwszym klawiszem, R5 na żywo zawsze kończy się `skipped: no ring on the button within 2 s` i nie sprawdza nic. W 7 żywych przebiegach 13.10 (dev `20261128-204650`, `-211838`, `-212550`; weryfikacja `-214724`, `-215424`, `-220116`, `-220816`) krok 14 nie zobaczył przycisku, więc `summary.watchKeysR5` był null. Rozstrzyga pierwszy przebieg z rekordem `watch-keys-r5`: `checked: true` zamyka wpis; `skipped` z powodem ringu to zadanie dla drivera albo zmiana warunku R5.
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): To obserwacja `tools/check-netflix-dpad.ps1`. Sweep 13.15 tego nie sprawdza: live checks off by user decision 2026-11-29. Wpis nie ma kodu do zmiany. Nowy właściciel: zbiorczy odbiór na UM760 (zmieni go zamknięcie epiki przez Sofię). Zamyka wpis: rekord `watch-keys-r5` z `checked: true`.
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-372: Ścieżka tytułów `msWalkStep` (DW-152): trzy przypadki brzegowe reguły po elementach.
 origin: Review 13.10 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3965,9 +4050,10 @@ location: tools/check-netflix-dpad/page-expressions.ps1 (`$MarkTemplate`, `msWal
 source_spec: epic-netflix-player, ticket 13.10 (plan, D3; `## Independent review`: adversarial 9, 10; edge-case 9, 10)
 severity: low
 reason: (1) Ten sam element z nowym `href` (slider, który zachowuje węzły i zmienia ich treść) daje 0 kroków; stara reguła porównywała `href`. (2) Krótki rząd z jednym powtórzeniem na końcu (`[1,2,3,1]`) ma okres 3 równy liczbie tytułów, więc reguła bierze go za rząd kołowy; skok o więcej niż pół okresu liczy się wtedy modulo 3. (3) Karta bez `href` liczy się w `new Set(hrefs)` jako tytuł, więc rząd kołowy z taką kartą nie jest kołowy. Kroki o jeden element są poprawne we wszystkich trzech przypadkach, a kroki 5 i 6 przeszły w 7 żywych przebiegach 13.10. Do zrobienia: przypadki Vitest w `check-title-walk.test.ts` i warunek pełnego cyklu (co najmniej `2p - 1` kart, bez `null`).
-owner: epic-netflix-player
+owner: initiative-headless-tests
 status: open
 Update 2026-11-29 (auto), Dev 13.15 [ticket 13.15], ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): bez kodu w 13.15. Zmiana kroków 5-6 zmienia reguły żywej kontroli, a live checks off by user decision 2026-11-29; kroki o jeden element są poprawne. Nowy właściciel: backlog, następna zmiana kroków 5-6 (zmieni go zamknięcie epiki przez Sofię).
+Update 2026-11-29 (auto), Sofia, zamknięcie epic-netflix-player, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-netflix-player); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-373: Wykluczenie znanego czerwonego kroku kontroli D-pada działa po numerze kroku, więc wykluczony krok 14 (DW-156) ukryłby też nowe problemy `watch-keys-r5` i `watch-keys-next-late`.
 origin: Review 13.10 (przegląd niezależny, 2026-11-28 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3986,8 +4072,9 @@ location: web/page/drivers/netflix/watch-panel-kinds.ts (`visibleEpisodeList`)
 source_spec: epic-netflix-player, ticket 13.7 (`tickets/epic-netflix-player/tickets/story-panele-kontrolek-z-paska-ok-otwiera-panel-odcinkow-predkosci-plan.md`, `deferred`)
 severity: medium (unverified)
 reason: Żywy krok 14c zmierzył tylko stan po otwarciu (`episodeShown` true, `seasonShown` false). Wybór pozycji na koncie jest zakazany (Notes epiki 2026-11-27), więc ukrycie po `episode-pane-back` zna tylko makieta Vitest. Gdyby Netflix chował listę przez `display: none`, obie listy przeszłyby test i wygrałyby odcinki (D4), a ring po przejściu do sezonów zostałby na ukrytej pozycji. Rozstrzyga zbiorczy odbiór: OK na `episode-pane-back` na koncie i odczyt, którą listę widzi test.
-owner: zbiorczy odbiór na UM760
+owner: initiative-headless-tests
 status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epik 10, 11 i 13 po zbiorczym odbiorze, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: zbiorczy odbiór na UM760); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29; zbiorczy odbiór 2026-11-29 zakończył się „accepted” bez osobnego raportu tego punktu, więc obserwacja zostaje otwarta.
 
 ### DW-375: Po `onOskOpened` w oknie bez aktywacji Chromium może nie dać `focusin`, więc pole nie dostanie `input-active` ani faktu `textFocus{true}`.
 origin: Review 13.13 (przegląd, 2026-11-29 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); deferred planu 13.13 (medium, niezweryfikowane); wpis z Dev 13.15 [ticket 13.15]
@@ -3995,5 +4082,150 @@ location: web/page/runtime/runtime.ts (obsługa OSK), web/page/runtime/text-focu
 source_spec: epic-netflix-player, ticket 13.13 (`tickets/epic-netflix-player/tickets/story-pageruntime-poza-odtwarzaczem-klawiatura-bez-pola-na-search-plan.md`, `deferred`)
 severity: medium (unverified)
 reason: Okno klawiatury nie bierze aktywacji (M2). Wcześniejszy krok 5b kontroli OSK ustawił fokus pola tak samo i dostał `oskFieldGained`, ale tylko przebieg w prawdziwym oknie Edge rozstrzyga, czy `focusin` przychodzi. Live checks off by user decision 2026-11-29, więc pozycja zostaje niezweryfikowana. Rozstrzyga zbiorczy odbiór: `tools/check-osk-netflix.ps1` kroki 1b i 5b oraz log z `input-active` na polu wyszukiwania po otwarciu klawiatury.
-owner: zbiorczy odbiór na UM760
+owner: initiative-headless-tests
+status: open
+Update 2026-11-29 (auto), Sofia, zamknięcie epik 10, 11 i 13 po zbiorczym odbiorze, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: zbiorczy odbiór na UM760); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29; zbiorczy odbiór 2026-11-29 zakończył się „accepted” bez osobnego raportu tego punktu, więc obserwacja zostaje otwarta.
+
+### DW-376: W okresie próbnym błąd configu blokuje gotowość, więc ręczne N+1 przy złym configu daje rollback i trwały wpis w `rejected-versions.json`; Updater już nigdy nie zaoferuje N+1.
+origin: retro epic-deploy-resilience (R1, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Supervise/SupervisorRun.cs:194-200`, `:493` (jedyny zapis listy); `src/MediaStation.App/Shell/ShellBridge.cs:194`
+source_spec: epic-deploy-resilience, tickets 11.11, 11.12, 11.13 (`tickets/epic-deploy-resilience/epic-deploy-resilience-retrospective.md`, R1)
+severity: medium
+reason: W okresie próbnym każdy koniec bez gotowości to nieudany start, także kod 0, 3 i 6. Błąd configu (np. zły `update.repo`) blokuje gotowość. Nic nie usuwa wpisu z listy odrzuconych. Decyzja, czy błąd configu ma liczyć się jako nieudany start, należy do AD-17.
+owner: architecture (Winston, AD-17)
+status: open
+
+### DW-377: Nieudany rollback (`noExe`, `taskRepointFailed`, `startFailed`) zostawia bieżącą wersję na liście odrzuconych.
+origin: retro epic-deploy-resilience (R3, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Supervise/SupervisorRun.cs:454`, `:467`, `:473`; luka testu `SupervisorRunProbationTests.cs:329-352`
+source_spec: epic-deploy-resilience, ticket 11.12 (retro, R3)
+severity: low
+reason: Po nieudanym rollbacku wersja, która właśnie biegnie, jest na liście odrzuconych. Test tej ścieżki nie istnieje.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open
+
+### DW-378: Jeden zły wpis listy odrzuconych wyłącza oferty Updatera (`rejectedUnreadable`), a następny rollback nadpisuje listę jednym wpisem i gubi wcześniejsze.
+origin: retro epic-deploy-resilience (R4, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Supervise/SupervisorRun.cs:401-427`; `src/MediaStation.App/Update/Updater.cs:256-282`; `src/MediaStation.Core/Update/UpdateOffer.cs:54-57`
+source_spec: epic-deploy-resilience, tickets 11.12, 11.13 (retro, R4)
+severity: low
+reason: Odczyt listy nie pomija złego wpisu. Zapis po rollbacku nie łączy nowego wpisu z poprzednimi.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open
+
+### DW-379: Katalog wersji rozpakowany przez Updater po odrzuconym `ApplyUpdate` zostaje, więc sprzątanie po następnej aktualizacji może usunąć sprawdzoną wersję, a zostawić tę, która nigdy nie biegła.
+origin: retro epic-deploy-resilience (R5, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Supervise/VersionCleanup.cs:43-55`; `SupervisorRun.cs:364`
+source_spec: epic-deploy-resilience, tickets 11.12, 11.13, 11.14 (retro, R5); powiązane DW-332 (R9)
+severity: low
+reason: Sprzątanie liczy katalogi wersji, nie wersje, które biegły. Katalog z odrzuconego albo ręcznego pobrania (DW-332) wchodzi do liczby.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open
+
+### DW-380: OK na przycisku aktualizacji w trakcie dobowego sprawdzenia (do 30 s) daje `CommandFailed busy` i stan „Nie udało się pobrać…”.
+origin: retro epic-deploy-resilience (R6, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Update/Updater.cs:112-115` (`TryBegin` wspólne dla sprawdzenia i pobrania); `Orchestrator.Update.cs:60-63`
+source_spec: epic-deploy-resilience, tickets 11.13, 11.14 (retro, R6); Done when 7 epiki („jedno OK”)
+severity: low
+reason: Sprawdzenie i pobranie mają jedną bramkę. W tym oknie jedno OK nie kończy się nową wersją. Test nie istnieje. Zbiorczy odbiór 2026-11-29 przyjął epikę bez osobnego raportu tego punktu (Q22).
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open
+
+### DW-381: Workflow wydania nie uruchamia testów Updatera i handoffu z `MediaStation.App.Tests`, choć używają tylko plików tymczasowych i fake'ów.
+origin: retro epic-deploy-resilience (R8, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `.github/workflows/release.yml:48-50`; `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs:114`
+source_spec: epic-deploy-resilience, tickets 11.10, 11.13 (retro, R8)
+severity: low
+reason: Powód „App tests need a desktop” pochodzi sprzed tego kodu. Filtr testów App bez pulpitu (trait `Desktop`, DW-344) pozwoli uruchomić je w workflow.
+owner: initiative-headless-tests
+status: open
+
+### DW-382: `Kill()`, który rzuca dla żywego dziecka, zostawia `await exitTask` bez limitu, więc supervisor wisi bez restartu i bez rollbacku.
+origin: retro epic-deploy-resilience (R10, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Supervise/SupervisorRun.cs:287-298`
+source_spec: epic-deploy-resilience, ticket 11.12 (retro, R10)
+severity: low
+reason: Czekanie na koniec dziecka po `Kill()` nie ma terminu. Wyjątek z `Kill()` nie zmienia tej ścieżki.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open
+
+### DW-383: `UpdateStaged` od razu wysyła `ApplyUpdate`, więc gdy użytkownik w trakcie pobrania (do 15 min) włączy Netflix, shell restartuje się w trakcie odtwarzania.
+origin: retro epic-deploy-resilience (R11), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.Update.cs:107-116`; EXPERIENCE → Component Patterns → Przycisk aktualizacji; AD-17
+source_spec: epic-deploy-resilience, tickets 11.13, 11.14 (retro, R11, pytanie projektowe)
+severity: low
+reason: Adopcja ratuje aplikację, ale restart shella przerywa seans. Moment zastosowania wersji to decyzja UX i architektury, nie wpisu (retro P6).
+owner: ux (Sally), architecture (Winston)
+status: open
+
+### DW-384: `tools/check-supervise.ps1` ma ok. 2600 linii w jednym pliku, a jego krok 9 (bieg L) był niestabilny; nikt nie przegląda go w całości.
+origin: retro epic-deploy-resilience (A1, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tools/check-supervise.ps1`; wzór podziału: `tools/check-netflix-dpad/` i DW-352 (`check-moonlight-host.ps1`)
+source_spec: epic-deploy-resilience (retro, A1, L-A)
+severity: low
+reason: Podział na pliki kroków jak w kontroli D-pada. Zmiana żywej kontroli wymaga jej żywego przebiegu, a live checks are off by user decision 2026-11-29.
+owner: initiative-headless-tests
+status: open
+
+### DW-385: Walidacja przyjmuje `stoppingTimeout` 1–600 s, a budżet Moonlighta „40 s poniżej `stoppingTimeout`” jest tylko komentarzem.
+origin: retro epic-moonlight-native (F3), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs:61-62`; `ConfigValidation.cs:566`, `:571`
+source_spec: epic-moonlight-native, tickets 10.6, 10.13 (`tickets/epic-moonlight-native/epic-moonlight-native-retrospective.md`, F3); poza zakresem wpisu 11.20 (Notes epic-deploy-resilience, 2026-11-25)
+severity: low
+reason: Przy `stoppingTimeout` poniżej ok. 40 s termin `Stopping` wypada w trakcie czekania na `quit`. Kafelek idzie w `Failed`, a późne `ProcessExited` jest nieaktualne.
+owner: initiative-shell-moonlight-settings
+status: open
+
+### DW-386: Brak pliku exe aplikacji `native` kończy się `error nativeCommandFailed` ze stosem i kodem `Unexpected` oraz drugim ostrzeżeniem `nativeStartFailed`, a Moonlight daje w tej sytuacji `ClientNotFound`.
+origin: retro epic-moonlight-native (F4), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs:361-372`, `:519`, `:525`; `SystemHostProcess.cs:15-16`
+source_spec: epic-moonlight-native, tickets 10.1, 10.4 (retro, F4)
+severity: low
+reason: Jedna porażka daje dwa ostrzeżenia. Wpis Moonlighta 10.4 zszedł na `info` z tego powodu, a wpis `native` nie.
+owner: initiative-shell-moonlight-settings
+status: open
+
+### DW-387: `Process.Kill(entireProcessTree: true)` rzuca `AggregateException`, którego `KillTree` nie łapie, choć jego kontrakt mówi „nie rzuca”, więc Stop ucieka do `Fail` bez `ProcessExited`.
+origin: retro epic-moonlight-native (F5), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs:87-97`; `ProcessTreeStop.cs:71`
+source_spec: epic-moonlight-native, ticket 10.12 (retro, F5)
+severity: low
+reason: Wada pochodzi ze starego `BrowserProcess`. Od 10.12 ten kod mają trzy hosty.
+owner: initiative-shell-moonlight-settings
+status: open
+
+### DW-388: Każda komenda okna czyści `_handoffFrom`, więc `MinimizeWindow` okna, które nie jest na wierzchu, kasuje przekazanie foreground z wcześniejszej minimalizacji okna na wierzchu.
+origin: retro epic-moonlight-native (F6), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Platform/Window/WindowCommandExecutor.cs:81-84`, `:153-156`; `src/MediaStation.Core/Orchestrator/Orchestrator.Home.cs:206-215`; AD-5
+source_spec: epic-moonlight-native, ticket 10.5 wobec ścieżki DW-41 (retro, F6, A-W1)
+severity: low
+reason: Scenariusz: Home w trybie shell przy dwóch aplikacjach w tle i jednej wyciągniętej Alt+Tab. `ShowShell` nie czeka wtedy na przekazanie i schodzi do łańcucha aż do Alt. Retro kieruje ocenę do Winstona przy AD-5.
+owner: architecture (Winston, AD-5)
+status: open
+
+### DW-389: Gdy korzeń Moonlighta już nie żyje w chwili Stop, host loguje `appStopped {graceful: true, stage: "quit"}`, choć żadnego `quit` nie wysłał.
+origin: retro epic-moonlight-native (F7), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs:766-769`
+source_spec: epic-moonlight-native, tickets 10.6, 10.13 (retro, F7)
+severity: low
+reason: To mylący dowód dla asercji logu kontroli i planów odbioru, które czytają `stage`.
+owner: initiative-shell-moonlight-settings
+status: open
+
+### DW-390: Walidacja przepuszcza względny `exe` aplikacji `native`, a adopcja wymaga ścieżki bezwzględnej i wtedy milczy, więc po restarcie OK uruchamia drugą instancję.
+origin: retro epic-moonlight-native (F8), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.Core/Config/ConfigValidation.cs:317-340` wobec `src/MediaStation.App/Hosts/Native/NativeAppHost.cs:252`
+source_spec: epic-moonlight-native, tickets 10.1, 10.7 (retro, F8)
+severity: low
+reason: Dla Moonlighta walidacja wymaga ścieżki bezwzględnej (`ConfigValidation.cs:605`), a dla `native` nie.
+owner: initiative-shell-moonlight-settings
+status: open
+
+### DW-391: `IHostProcess` nie jest `IDisposable`, więc opakowane obiekty `Process` (proces `quit`, kandydat adopcji) nie są zwalniane aż do GC.
+origin: retro epic-moonlight-native (F9), 2026-11-25; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs:10`
+source_spec: epic-moonlight-native, tickets 10.6, 10.12 (retro, F9)
+severity: low
+reason: Jeden uchwyt na każde Zamknij Moonlighta i na każdego kandydata adopcji zostaje do finalizacji.
+owner: initiative-shell-moonlight-settings
 status: open

@@ -77,3 +77,4 @@ etflix and moonlight-return (2026-10-28)
 - Decision: severity P1, because two primary application launch paths are broken with no user workaround (2026-10-28).
 - Decision: current machine is UM760 (MEDIASTATION, board F7BSI, model EliteMini Series) (2026-10-28).
 - High-risk extra check: after the fix, launch both apps from a clean MediaStation process and compare the log with the failing startWithoutHost entries.
+- Dropped: zdublowany (2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)). Plan zbudowany 2026-10-28 tylko potwierdził bramkę harnessu; wpisy 10.3 i 10.4 dały produkcyjne hosty `moonlight` i `native` oraz `Failed` z `ClientNotFound`/`WindowNotFound` zamiast `startWithoutHost`, a 10.12 usunął harness (DW-36, DW-266 `done`). Decyzja z Notes epic-moonlight-native (2026-11-24 (auto)) i retro epiki („Rejestr i backlog”); użytkownik przyjął epikę 2026-11-29.

@@ -3,7 +3,7 @@ title: 'Netflix i Moonlight przechodzą w „Nie odpowiada”, bo build nie reje
 type: 'bugfix'
 ticket: '17'
 created: '2026-10-28'
-status: built
+status: dropped
 baseline_revision: 'bfa4e8abbc40c457e86655a29388d4ddd1f6a7f0'
 route: 'oneshot'
 route_source: 'auto'

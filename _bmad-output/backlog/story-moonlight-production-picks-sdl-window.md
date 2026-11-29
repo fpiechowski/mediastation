@@ -36,3 +36,4 @@ Host produkcyjny Moonlight musi wybrać okno strumienia klasy SDL_app, a nie pie
 ## Notes
 
 - Open question: szczegóły rozwiązania rozstrzyga refinement; ten ticket nie zakłada konkretnej implementacji.
+- Dropped: zdublowany (2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)). Wpis 10.3 zbudował wybór okna `SDL_app` w produkcyjnym `MoonlightHost`, a 10.12 usunął harness; DW-47 `done`. Decyzja z Notes epic-moonlight-native (2026-11-24 (auto)) i retro epiki („Rejestr i backlog”); użytkownik przyjął epikę 2026-11-29.
