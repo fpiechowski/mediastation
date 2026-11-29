@@ -3,14 +3,14 @@ title: 'Home działa przy zawieszonym shellu i oknie-duchu dwm'
 type: bugfix
 ticket: '10'
 created: '2026-11-29'
-status: ready-for-dev
+status: built
 baseline_revision: 'e1bf57dfb447fddb8cf00abdbbc6737b37e30293'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -83,9 +83,34 @@ deferred: []
 
 ## Implementation Notes
 
+- Dev 14.10, 2026-11-29, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series). Baza `e1bf57df` jest przodkiem HEAD (kod 0).
+- `StartDecision.DisablesWindowGhosting(args)` (Core): `true` tylko dla `CliMode.Run`. Seam `WindowGhostingStartup.Run(args, ghosting, start)` i port `IWindowGhosting` w `src/MediaStation.App/Platform/Window/WindowGhosting.cs`; adapter `Win32WindowGhosting` na `PInvoke.DisableProcessWindowsGhosting()`; symbol dodany do `Platform/System/NativeMethods.txt`. `App.OnStartup` woła seam, a `base.OnStartup(e)` i `CompositionRoot.Start` są tylko w jego callbacku.
+- W pliku seamu typ `Action` to `global::System.Action`: w projekcie testów `Action` znaczy `MediaStation.Core.Contracts.Action`, a przestrzeń `MediaStation.App.Platform.System` przesłania `System`.
+- Testy: `StartDecisionTests` (macierz trybów), `WindowGhostingStartupTests` (nowy: kolejność, inne tryby, wyjątek portu, wyjątek startu, test źródła `App.xaml.cs`), `ForegroundGateTests` (duch `dwm` nad obcym oknem), `InputHubOskBackTests` (`Rig` z opcjonalną sondą; shell na wierzchu → `home`; duch → bez Action).
+- DW-31 w rejestrze: `status: done 2026-11-29`, `resolution`, linia `Update` (CRLF zachowane, `git diff --stat`: 3 wstawienia, 1 usunięcie).
+- Bez zmian: `CompositionRoot.cs`, `Orchestrator.Startup.cs`, supervisor, bramka (`InputPolicy`, `ManagedWindows`, `ManagedForegroundProbe`), `tools/check-home-s10.ps1`, architektura.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-29 — Review pass
+- verdicts: 14 findings — high 0, medium 0, low 8, false 6, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind 1: a port failure leaves no log trace — the plan's Design Notes decide it: the log exists only after `CompositionRoot.Start`, and `CompositionRoot.cs` is banned for this entry (14.2 runs in parallel); a deferred replay needs a change there and extra state. The UM760 acceptance sees the effect (no ghost over a hung shell).
+  - `[low]` `[patch]` Blind 2: the source test compares `IndexOf` positions only and passes when the start calls sit outside the callback — test-only fix, commit `a2df024b`: the test cuts the `Run(...)` call, asserts `e.Args`, `new Win32WindowGhosting()`, `base.OnStartup(e);` and `CompositionRoot.Start(this, e.Args);` inside it, and each start call once in the whole file (comment lines skipped).
+  - `[false]` `[reject]` Blind 3: `DisablesWindowGhosting` parses a second time and can drift from `Decide` — it uses the same `CliArgs.Parse` as `IsVersionRequest`; the busy-mutex case is decided in the plan's Design Notes (the process calls the API and ends with no window); the theory covers each mode.
+  - `[false]` `[reject]` Blind 4: DW-31 `status: done` and the commit in `resolution` claim too much — the plan's task orders this status, the Update line says the UM760 acceptance checks the effect, and the Epic Lead merges with merge commits, so the SHA stays valid.
+  - `[false]` `[reject]` Blind 5: the gate and hub ghost tests restate old behaviour and do not test the fix — decided in the plan's Design Notes: they are regression tests, green before the fix because AD-8 leaves the gate unchanged; `StartDecisionTests` and `WindowGhostingStartupTests` are the tests that fail before the fix.
+  - `[low]` `[reject]` Blind 6: the port doc does not enforce "before the first window" and `catch (Exception)` is wide — any failure of an optional call must not stop the start, and a narrower list could let an unlisted exception stop the product; the order is tested through the seam and the source test.
+  - `[false]` `[reject]` Blind 7: invalid arguments are said to open no shell without evidence — `CompositionRoot.Start` takes the `StartDecision.Exit` path with a log entry and `app.Shutdown`, no window (`CompositionRoot.cs:115-120`).
+  - `[low]` `[reject]` Edge 1: the same as Blind 1 (a swallowed exception with no trace) — same reason.
+  - `[low]` `[patch]` Edge 2: the same as Blind 2 — same fix.
+  - `[low]` `[patch]` Edge 3: the real adapter could be replaced by a no-op in `App.xaml.cs` with every test green — same fix: the test now requires `new Win32WindowGhosting()` inside the seam call; the adapter implements the port by compilation.
+  - `[low]` `[patch]` Gap 1: `App.OnStartup` wiring (`e.Args`, adapter, callback) is checked only by source text — same fix; a WPF `Application` cannot start without a window in a test, so the text check stays and is now strict.
+  - `[low]` `[reject]` Gap other 1: the same as Blind 1 — same reason.
+  - `[false]` `[reject]` Gap other 2: `Win32WindowGhosting` has no test — one P/Invoke; the CsWin32 build checks the symbol in `NativeMethods.txt`, and the source test checks that `App.OnStartup` passes it.
+  - `[false]` `[reject]` Intent: the diff implements the route of decision 6 (reading A) with regression tests at the gate and hub; the live effect is not covered — the route is binding (AD-8, AD-15); the live effect is `not-applicable` (live checks off) and goes to the UM760 acceptance; criterion 4 does not apply (the plan's Design Notes).
 
 ## Design Notes
 
@@ -107,7 +132,22 @@ deferred: []
 
 Każde polecenie dev zapisuje tu z kodem wyjścia i commitem.
 
+**Zapis dev (2026-11-29, UM760):**
+- `dotnet build MediaStation.slnx` -- kod 0 (0 błędów), commit `f50e41e7` (pierwszy przebieg) i `a2df024b` (po łatce przeglądu).
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- przebieg 1, commit `f50e41e7`: kod 2, 5408 testów, 5407 zielonych, 1 czerwony: `SingleInstanceTests.An_abandoned_mutex_is_taken_with_a_warning` (znany flake DW-348; `SingleInstance.cs` poza diffem). Przebieg 2, po łatce testu z przeglądu, commit `a2df024b`: kod 0, 5408 testów, 5408 zielonych (flake zielony); nowe testy w `StartDecisionTests`, `WindowGhostingStartupTests`, `ForegroundGateTests` i `InputHubOskBackTests` zielone.
+- `git diff --stat -- _bmad-output/initiative-mediastation-mvp/deferred-work.md` -- kod 0: 3 wstawienia, 1 usunięcie (CRLF zachowane).
+- Macierz I/O: wiersze trybu głównego, innych trybów, złych argumentów, portu rzucającego, ducha nad obcym oknem i shella bez ducha pokrywają testy z listy wyżej; wszystkie biegły.
+
 ## Auto Run Result
+
+### Dev 14.10 (2026-11-29, ran on UM760: MEDIASTATION, F7BSI, EliteMini Series)
+
+- Status: `built`. `followup_review_recommended: false` (patched: 0 high, 0 medium, 4 low in one group).
+- Summary: `App.OnStartup` calls `WindowGhostingStartup.Run` first; in main mode (`StartDecision.DisablesWindowGhosting`) it calls `IWindowGhosting.DisableForProcess()` (`Win32WindowGhosting` → `DisableProcessWindowsGhosting`) once, before `base.OnStartup` and `CompositionRoot.Start`; a failing port never stops the start. DW-31 is `done 2026-11-29`.
+- Files: `src/MediaStation.Core/Cli/StartDecision.cs` (pure decision), `src/MediaStation.App/Platform/Window/WindowGhosting.cs` (port and seam), `Win32WindowGhosting.cs` (adapter), `Platform/System/NativeMethods.txt` (symbol), `src/MediaStation.App/App.xaml.cs` (call); tests `StartDecisionTests`, `WindowGhostingStartupTests` (new), `ForegroundGateTests`, `InputHubOskBackTests`, `MediaStation.App.Tests.csproj` (link); `deferred-work.md` (DW-31, CRLF).
+- Review (4 lenses, 14 findings): patches applied 4 (one group: the source test of `App.xaml.cs` made strict, `a2df024b`); deferred 0; rejected 10 with the reasons in `## Review Triage Log`.
+- Verification: see `## Verification` (build 0, tests 0 on `a2df024b`). Live items: `not-applicable`, `live checks off`.
+- Residual risk: the effect of `DisableProcessWindowsGhosting` on Windows 11 and Home from the physical remote over a hung shell is not observed here; the UM760 acceptance checks it. A failure of the call leaves no log entry (decided in Design Notes).
 
 - Status: `ready-for-dev` (HALT po planowaniu, zgodnie z wywołaniem `14.10 full. Halt after planning.`). Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-29.
 - Baza: `git merge-base --is-ancestor e1bf57dfb447fddb8cf00abdbbc6737b37e30293 HEAD` → kod 0; gałąź `ticket/14.10-home-dziala-przy-zawieszonym-shellu-i-oknie-duchu`, drzewo czyste przed planem.
