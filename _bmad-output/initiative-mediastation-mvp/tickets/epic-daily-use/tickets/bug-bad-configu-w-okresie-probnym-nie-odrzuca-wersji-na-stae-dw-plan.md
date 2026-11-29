@@ -3,7 +3,7 @@ title: 'Błąd configu w okresie próbnym nie odrzuca wersji na stałe (DW-376)'
 type: 'bugfix'
 ticket: '4'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '20f35d8d4e25d7e3503e5e838d9fc5b161bc83ef'
 route: 'full'
 route_source: 'pinned'
