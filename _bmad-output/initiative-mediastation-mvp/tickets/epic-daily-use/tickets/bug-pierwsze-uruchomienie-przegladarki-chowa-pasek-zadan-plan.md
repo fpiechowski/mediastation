@@ -3,19 +3,33 @@ title: 'Ponowne wejście do przeglądarki pokazuje pasek zadań Windows'
 type: bugfix
 ticket: '11'
 created: '2026-11-29'
-status: ready-for-dev
+status: built
 baseline_revision: '000f054955a6a43623117c0ea1233334f47daac2'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      SW_SHOWNOACTIVATE może nie przywrócić zminimalizowanego okna kiosku Edge albo przywrócić je do normalnego, nie pełnoekranowego prostokąta.
+    evidence: |-
+      Windows dokumentuje SW_SHOWNOACTIVATE jako pokazanie okna w ostatnim rozmiarze i położeniu, bez aktywacji. Zachowanie wobec zminimalizowanego okna Chromium w trybie --kiosk nie jest zmierzone, bo kontrole na żywo są wyłączone. Rozstrzygnie to ponowne wejście do Netflixa z Home na UM760 (odbiór epiki): pasek zadań niewidoczny i okno na cały monitor. Gdy okno zostaje iconic, wykonawca kończy CommandFailed(Unexpected) po 10 x 50 ms (pokryte testem).
+    location: >-
+      src/MediaStation.App/Platform/Window/Win32WindowApi.cs:40
+    severity: medium (unverified)
+  - summary: >-
+      Gdy zaległa minimalizacja nie wylądowała w 10 x 50 ms, Activate nie widzi okna jako iconic i nie wysyła przywrócenia; późna minimalizacja schowa okno po foreground i raise.
+    evidence: |-
+      Zachowanie sprzed zmiany: WaitForPostedMinimize ma ograniczony czas, a test Activate_after_a_minimize_that_never_lands_waits_a_bounded_time_and_takes_the_foreground je opisuje. Ta zmiana go nie wprowadza ani nie pogarsza.
+    location: >-
+      src/MediaStation.App/Platform/Window/WindowCommandExecutor.cs:WaitForPostedMinimize
+    severity: low
 ---
 
 <intent-contract>
@@ -69,9 +83,36 @@ deferred: []
 
 ## Implementation Notes
 
+- 2026-11-29 (auto), Dev 14.11, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): zmiana według planu, bez odstępstw. `WindowShow.RestoreNoActivate` (`IWindowApi.cs`), mapowanie na `SW_SHOWNOACTIVATE` (`Win32WindowApi.cs`). `Activate` czyta `IsChromiumKiosk` raz przed przywróceniem (`bool? kiosk`) i używa tego wyniku także dla `RaiseAsync`; okno nie iconic czyta go po foreground jak dotąd (kolejność `foreground`, `isChromium`, `raise`).
+- Testy: `FakeWindowApi` zapisuje pary `(hwnd, show)` (`ShowsByWindow`) i traktuje `RestoreNoActivate` jak `Restore`. Trzy istniejące testy dostały nowe listy dla kiosku. Nowe: `Activate_iconic_non_chromium_window_restores_with_activation_and_does_not_raise`, `Kiosk_re_entry_after_home_sends_the_same_commands_as_the_first_entry_and_no_activating_show`, `The_win32_adapter_restores_the_kiosk_window_without_activation_and_other_windows_with_it` (`OskWindowSourceTests.cs`, tekst źródła jak test mapowania `HideOsk`).
+- Niespodzianka: minimalizacja jest postowana, więc `MinimizeWindow` nie wywołuje `IsIconic`. Okno staje się iconic w fake dopiero przy odczycie w `WaitForPostedMinimize`. Test sekwencji nie sprawdza iconic zaraz po `MinimizeWindow`.
+- Test sekwencji na kodzie bazowym (`WindowCommandExecutor.cs` z `000f0549`, enum i mapowanie zostawione) pada: indeks 0, oczekiwane `isChromium`, jest `show:Restore`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-29 — Review pass
+- verdicts: 18 findings — high 0, medium 1, low 9, false 4, maybe-false 4
+- findings:
+  - `[maybe-false]` `[defer]` (blind) SW_SHOWNOACTIVATE przywraca okno do ostatniego rozmiaru, a nie do stanu zmaksymalizowanego — Design Notes planu: Chromium zdejmuje maksymalizację przed pełnym ekranem, więc rozmiar ostatni to cały monitor; nie zmierzone, rozstrzygnie odbiór na UM760; wpis w `deferred` (medium, unverified).
+  - `[low]` `[patch]` (blind) komentarz klasy twierdzi, że żaden krok nie aktywuje okna z tła, a krok foreground je aktywuje — komentarz przeredagowany: przywrócenie nie aktywuje, foreground bierze łańcuch odblokowania.
+  - `[low]` `[reject]` (blind) brak rezerwy i testów, gdy foreground padnie po przywróceniu bez aktywacji — wiersz „Foreground odrzucony” daje `CommandFailed(ForegroundDenied)` jak dziś i Orchestrator decyduje dalej. Testy odrzuconego show i okna, które nie wraca, biegną z domyślnym kioskiem i oknem iconic, więc idą ścieżką `RestoreNoActivate`. Rezerwa to nowa gałąź poza intencją.
+  - `[low]` `[patch]` (blind) nazwa i komentarze testu sekwencji nie pasują do treści — nazwa zostaje (to sformułowanie planu), komentarz „Home” zyskał dowód: asercja `(100, MinimizeNoActivate)` przed czyszczeniem listy.
+  - `[low]` `[reject]` (blind) `bool? kiosk` rozprasza jedną decyzję na dwa miejsca — plan nakazuje jeden odczyt przed przywróceniem i ten sam wynik dla raise; brak nazwanej szkody.
+  - `[low]` `[reject]` (blind) mieszanie języków w komentarzach — AGENTS.md: istniejący tekst nie jest przepisywany przy małej zmianie.
+  - `[maybe-false]` `[defer]` (edge) SW_SHOWNOACTIVATE może zostawić okno iconic i ponowne wejście kończy się `Unexpected` bez rezerwy — ten sam wpis `deferred`; ścieżka błędu pokryta testem `Restore_that_never_clears_is_unexpected_and_skips_foreground`.
+  - `[maybe-false]` `[defer]` (edge) okno zmaksymalizowane przed minimalizacją wraca do normalnego prostokąta — ten sam korzeń co pierwsza uwaga blind, ten sam wpis `deferred`.
+  - `[low]` `[reject]` (edge) rezerwa przez ponowną minimalizację, gdy foreground padnie po przywróceniu — jak trzeci wiersz: nowa gałąź, spekulacja.
+  - `[low]` `[reject]` (edge) `IsChromiumKiosk` pasuje do każdego `Chrome_WidgetWin_*` (Electron, CEF) — zachowanie sprzed zmiany (raise już tak działał); takie okno i tak dostaje foreground, brak szkody.
+  - `[low]` `[defer]` (edge) zaległa minimalizacja po limicie czekania — zachowanie sprzed zmiany; wpis w `deferred` (low).
+  - `[false]` (edge) brak testów kiosku z odrzuconym show i oknem, które nie wraca — `Show_refused_by_the_system_is_unexpected_and_logged` i `Restore_that_never_clears_is_unexpected_and_skips_foreground` mają okno iconic i kiosk domyślnie, więc dotykają `RestoreNoActivate`.
+  - `[low]` `[reject]` (edge) claim „inne okna zostają przy SW_RESTORE” pomija okna Electron — jak dziesiąty wiersz, zachowanie sprzed zmiany.
+  - `[medium]` `[patch]` (verification-gap) brak testu mapowania `RestoreNoActivate` na `SW_SHOWNOACTIVATE`; zmiana mapowania zostawia testy zielone — dodany test źródła `The_win32_adapter_restores_the_kiosk_window_without_activation_and_other_windows_with_it` obok testu mapowania `HideOsk`, commit 92d86c08.
+  - `[false]` `[reject]` (intent) testy sprawdzają kolejność komend na fałszywym API, nie geometrię i pasek zadań — granica weryfikacji z biletu: kontrole na żywo wyłączone, punkt `not-applicable`, odbiór epiki na UM760. To opis, nie defekt.
+  - `[maybe-false]` `[defer]` (intent) mechanizm (SW_RESTORE z tła odsłania pasek) i działanie SW_SHOWNOACTIVATE nie są pokazane testem ani logiem — ten sam wpis `deferred`; wynika z odczytu kodu i dokumentacji Win32 (Design Notes planu).
+  - `[false]` `[reject]` (intent) zmiana dotyka tylko wykonawcy komend, nie BrowserHosta ani geometrii okna (czytania R2 i R3) — plan zapisał to jako decyzję 2026-11-29 (auto) w Design Notes; zakres z intencji planu, nie błąd.
+  - `[false]` `[reject]` (intent) kryterium 4 (brak reprodukcji) bez rozstrzygnięcia — wymaga reprodukcji na żywo, wyłączonej; odbiór epiki.
 
 ## Design Notes
 
@@ -97,3 +138,41 @@ Maszyna: UM760 (`MEDIASTATION`, `F7BSI`, `EliteMini Series`), sprawdzona przy pl
 ## Auto Run Result
 
 Status: ready-for-dev (halt after planning). Plan 14.11, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-29, baza `000f054955a6a43623117c0ea1233334f47daac2`. Bez zmian kodu w tym etapie.
+
+### Dev (2026-11-29, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series))
+
+Status: built. Commit z kodem i testami: `92d86c08635d4090bb3bf01305e1f639a28bdfbb`.
+
+**Zmiana:** okno kiosku Chromium wraca z minimalizacji przez `SW_SHOWNOACTIVATE` (`WindowShow.RestoreNoActivate`) zamiast `SW_RESTORE`. Dalsze kroki jak przy pierwszym wejściu: foreground łańcuchem odblokowania, potem `RaiseAsync`. Inne okna (Moonlight, native) zostają przy `SW_RESTORE`.
+
+**Pliki:**
+- `src/MediaStation.App/Platform/Window/IWindowApi.cs` -- nowa wartość `RestoreNoActivate` z komentarzem.
+- `src/MediaStation.App/Platform/Window/Win32WindowApi.cs` -- mapowanie na `SW_SHOWNOACTIVATE`.
+- `src/MediaStation.App/Platform/Window/WindowCommandExecutor.cs` -- `Activate`: jeden odczyt `IsChromiumKiosk` przed przywróceniem, ten sam wynik dla `RaiseAsync`; komentarz klasy.
+- `tests/MediaStation.Core.Tests/WindowCommandExecutorTests.cs` -- fake z `ShowsByWindow`, trzy testy ze zmienionymi listami, test okna innego niż kiosk, test sekwencji pierwsze wejście → Home → ponowne wejście.
+- `tests/MediaStation.Core.Tests/OskWindowSourceTests.cs` -- test mapowania Win32.
+
+**Przegląd (thorough, cztery soczewki):** 18 uwag, 18 wierszy w `## Review Triage Log`. Naprawione (patch): 3 (medium 1, low 2). Odroczone: 2 wpisy w `deferred` (medium unverified: zachowanie `SW_SHOWNOACTIVATE` na prawdziwym oknie kiosku, z pięcioma wierszami; low: zaległa minimalizacja, zachowanie sprzed zmiany). Odrzucone: 6 low i 4 false, powody w dzienniku.
+
+**Follow-up review recommended:** `false`. Pierwszy przebieg: patche high 0, medium 1 (próg to high albo dwa medium).
+
+**Weryfikacja:** komendy, kody wyjścia i commity w `## Verification`, tabela „Record”. Punkty na żywo: `not-applicable`, powód `live checks off`.
+
+**Ryzyka resztkowe:** mechanizm (SW_RESTORE z tła odsłania pasek) wynika z odczytu kodu i dokumentacji, nie z pomiaru. Kontrole na żywo są wyłączone. Czy `SW_SHOWNOACTIVATE` przywraca okno kiosku na cały monitor bez paska zadań, rozstrzygnie odbiór epiki na UM760. Gdy pasek nadal się pojawia, to nowy wpis (druga możliwa przyczyna: geometria okna przed foreground, opisana w Design Notes).
+
+### Record (Dev 14.11, 2026-11-29, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series))
+
+| Komenda | Kod wyjścia | Commit |
+|---|---|---|
+| nowy test sekwencji na `WindowCommandExecutor.cs` z `000f0549` (enum i mapowanie zostawione): `dotnet test --project tests/MediaStation.Core.Tests --configuration Release --filter "FullyQualifiedName~Kiosk_re_entry"` | 2: pada na indeksie 0, oczekiwane `isChromium`, jest `show:Restore` | baza `000f0549` + kod testu |
+| `dotnet build MediaStation.slnx --configuration Release` | 0, 0 błędów, ostrzeżenia `CS8602` z `OrchestratorLoopTests.cs`, spoza zmiany | `92d86c08` |
+| `dotnet test MediaStation.slnx --configuration Release --no-build --filter "Category!=Desktop"`, przebieg pierwszy, przed patchami przeglądu | 2: 5382 zielone, 1 czerwony w `MediaStation.App.Tests` | drzewo przed `92d86c08` |
+| to samo, przebieg drugi (ta sama zawartość kodu) | 0: 5383 zielone | drzewo przed `92d86c08` |
+| to samo po patchach przeglądu (testy i komentarz) | 2: 5383 zielone, 1 czerwony `SingleInstanceTests.An_abandoned_mutex_is_taken_with_a_warning` (DW-348, znany flake); osobno 3 razy zielony | `92d86c08` |
+| `dotnet test --project tests/MediaStation.Core.Tests --configuration Release --filter "Category!=Desktop&(FullyQualifiedName~WindowCommandExecutorTests\|FullyQualifiedName~OskWindowSourceTests)"` | 0: 86 zielonych | `92d86c08` |
+| `git diff --check -- src tests` | 0 | `92d86c08` |
+| `file` na 5 zmienionych plikach | wszystkie z `CRLF` | `92d86c08` |
+
+DW-348: test i jego kod nie są w diffie (`git diff 000f0549 -- tests/MediaStation.App.Tests` pusty). Pełny przebieg przeszedł raz bez czerwonego i padł dwa razy na tym jednym teście; osobno przeszedł 3 razy. Wpis DW-348 w `deferred-work.md` opisuje to samo. Werdykt: flake, bez drugiego przebiegu.
+
+Audyt macierzy I/O (każdy wiersz ma test, który biegł i przeszedł): „Pierwsze wejście” i „Ponowne wejście” -- `Kiosk_re_entry_after_home_sends_the_same_commands_as_the_first_entry_and_no_activating_show`; „Okno inne niż kiosk, iconic” -- `Activate_iconic_non_chromium_window_restores_with_activation_and_does_not_raise`; „Przywrócenie odrzucone” -- `Show_refused_by_the_system_is_unexpected_and_logged`; „Okno nie wraca” -- `Restore_that_never_clears_is_unexpected_and_skips_foreground`; „Foreground odrzucony” -- istniejące testy `ForegroundDenied` w `WindowCommandExecutorTests`.
