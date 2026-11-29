@@ -272,6 +272,12 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         Enqueue(new Item.DeliverItem(command));
     }
 
+    /// <summary>
+    /// The screen changed (a TV turned off and on, another resolution; DW-40). Queued with the shows and Actions, so it keeps their order and runs on the window's
+    /// thread: an open keyboard is put again where the panel belongs on the monitor of the shell, a closed or never shown one is left alone. Never throws (AD-4).
+    /// </summary>
+    public void DisplayChanged() => Enqueue(new Item.DisplayChangedItem());
+
     /// <summary>Stops taking commands; what is queued is dropped. The window itself dies with the process.</summary>
     public void Dispose()
     {
@@ -397,7 +403,25 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
             case Item.SetTargetItem setTarget:
                 OnSetTarget(setTarget.Command);
                 break;
+            case Item.DisplayChangedItem:
+                OnDisplayChanged();
+                break;
         }
+    }
+
+    /// <summary>
+    /// The screen changed, on the window's thread (DW-40). Only an open, usable show is moved: after <see cref="Hide"/> or a show the WindowManager did not make
+    /// visible the window is not on the screen, and the next <see cref="OnShow"/> places it. A throw from <c>Reposition</c> costs only this item (Drain logs it).
+    /// </summary>
+    private void OnDisplayChanged()
+    {
+        if (_panel.ShowId is not { } showId || IsUnusable(showId))
+        {
+            return;
+        }
+
+        _surface.Reposition();
+        _log.Info(Src, "oskRepositioned", new Dictionary<string, object?> { ["showId"] = showId });
     }
 
     private void OnShow(ShowOsk command)
@@ -936,6 +960,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         public sealed record DeliverItem(SendOskAction Command) : Item;
 
         public sealed record SetTargetItem(SetOskTarget Command) : Item;
+
+        public sealed record DisplayChangedItem : Item;
     }
 }
 

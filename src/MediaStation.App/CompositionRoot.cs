@@ -460,6 +460,26 @@ public static class CompositionRoot
                 isForeground: Win32ForegroundTarget.IsForeground);
         }
 
+        // A change of the screen (a TV turned off and on, another resolution; DW-40): an open keyboard is put again on the monitor of the shell through the queue of its
+        // port, and one `displayChanged` entry says whether the shell and the window in front cover the new screen. Nothing here changes the browser window (`--kiosk`, AD-1).
+        // The source starts after the port, so its first signal finds the port ready; a source that cannot start is logged and the run goes on (AD-4).
+        var displayChangeSource = new SystemEventsDisplayChangeSource(log);
+        var displayChangeReporter = new DisplayChangeReporter(
+            displayChangeSource,
+            () => Win32DisplayLayoutReader.Read(shellHwnd),
+            (oskPort as WindowOskPort) is { } windowOskPort ? windowOskPort.DisplayChanged : null,
+            work => app.Dispatcher.BeginInvoke(work, DispatcherPriority.Background),
+            log);
+        app.Exit += (_, _) => displayChangeReporter.Dispose();
+        try
+        {
+            displayChangeSource.Start();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            log.Error(Src, "displayChangeSourceFailed", ex);
+        }
+
         // AudioRouter na własnym wątku MTA (AD-14, AD-15): wycisza drzewo procesów od `rootPid` z komendy.
         var audioRouter = new Win32AudioRouterPort(log, loop.Post, Paths.AudioMuteJournal);
         audioRouter.Start();
