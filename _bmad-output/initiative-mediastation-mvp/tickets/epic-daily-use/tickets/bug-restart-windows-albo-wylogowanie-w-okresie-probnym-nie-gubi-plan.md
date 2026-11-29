@@ -3,7 +3,7 @@ title: 'Restart Windows albo wylogowanie w okresie próbnym nie gubi drogi powro
 type: 'bugfix'
 ticket: '3'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '978fe1a8f19e5e6c86b82d6b63140fc16b03bccb'
 route: 'full'
 route_source: 'pinned'
