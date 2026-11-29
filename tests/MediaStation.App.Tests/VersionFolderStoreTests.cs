@@ -65,17 +65,107 @@ public sealed class VersionFolderStoreTests : IDisposable
         var older = new DateTime(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc);
         var newer = new DateTime(2026, 11, 20, 12, 30, 0, DateTimeKind.Utc);
         var newest = new DateTime(2026, 12, 25, 0, 0, 0, DateTimeKind.Utc);
-        File.WriteAllText(Path.Combine(config, "apps.json"), "{}");
-        File.SetLastWriteTimeUtc(Path.Combine(config, "apps.json"), older);
-        File.WriteAllText(Path.Combine(config, "settings.json"), "{}");
-        File.SetLastWriteTimeUtc(Path.Combine(config, "settings.json"), newer);
-        File.WriteAllText(Path.Combine(config, "sub", "deep.json"), "{}");
-        File.SetLastWriteTimeUtc(Path.Combine(config, "sub", "deep.json"), newest);
+        PutConfigFile(config, "apps.json", written: older, created: older);
+        PutConfigFile(config, "settings.json", written: newer, created: older);
+        PutConfigFile(Path.Combine(config, "sub"), "deep.json", written: newest, created: newest);
+        Directory.SetLastWriteTimeUtc(config, older);
 
         var stamp = new ConfigFolderStamp(config).LatestWrite();
 
         Assert.Equal(new DateTimeOffset(newer), stamp);
         Assert.Equal(TimeSpan.Zero, stamp!.Value.Offset);
+    }
+
+    // DW-376 follow-up (ticket 14.15, retro B3): a file copied from another computer keeps its old write time, so the stamp also reads the creation time of the files and the write time of the folder.
+
+    private static readonly DateTime StampOld = new(2026, 11, 1, 10, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime StampRejectedAt = new(2026, 11, 20, 12, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime StampNew = new(2026, 11, 25, 9, 30, 0, DateTimeKind.Utc);
+
+    private static void PutConfigFile(string directory, string name, DateTime written, DateTime created)
+    {
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, name);
+        File.WriteAllText(path, "{}");
+        File.SetCreationTimeUtc(path, created);
+        File.SetLastWriteTimeUtc(path, written);
+    }
+
+    private static ClearedList ClearConfigErrors(DateTimeOffset? stamp) =>
+        RejectedVersions.ClearOnReady([new RejectedVersion("1.2.4", new DateTimeOffset(StampRejectedAt), RejectedVersions.ConfigErrors, 1)], "1.2.3", stamp);
+
+    [Fact]
+    public void A_file_copied_with_an_old_write_time_and_a_new_creation_time_changes_the_stamp_and_clears_the_config_errors_entry()
+    {
+        var config = Path.Combine(_tmp, "config");
+        PutConfigFile(config, "apps.json", written: StampOld, created: StampNew);
+        Directory.SetLastWriteTimeUtc(config, StampOld);
+
+        var stamp = new ConfigFolderStamp(config).LatestWrite();
+
+        Assert.Equal(new DateTimeOffset(StampNew), stamp);
+        var cleared = ClearConfigErrors(stamp);
+        Assert.Empty(cleared.Kept);
+        var removed = Assert.Single(cleared.Removed);
+        Assert.Equal(RejectedVersions.ConfigChanged, removed.Reason);
+    }
+
+    [Fact]
+    public void A_file_moved_into_the_folder_with_old_times_changes_the_stamp_through_the_write_time_of_the_folder()
+    {
+        var config = Path.Combine(_tmp, "config");
+        PutConfigFile(config, "apps.json", written: StampOld, created: StampOld);
+        Directory.SetLastWriteTimeUtc(config, StampNew);
+
+        var stamp = new ConfigFolderStamp(config).LatestWrite();
+
+        Assert.Equal(new DateTimeOffset(StampNew), stamp);
+        var removed = Assert.Single(ClearConfigErrors(stamp).Removed);
+        Assert.Equal(RejectedVersions.ConfigChanged, removed.Reason);
+    }
+
+    [Fact]
+    public void A_file_edited_in_place_changes_the_stamp_through_its_write_time()
+    {
+        var config = Path.Combine(_tmp, "config");
+        PutConfigFile(config, "apps.json", written: StampNew, created: StampOld);
+        Directory.SetLastWriteTimeUtc(config, StampOld);
+
+        var stamp = new ConfigFolderStamp(config).LatestWrite();
+
+        Assert.Equal(new DateTimeOffset(StampNew), stamp);
+        var removed = Assert.Single(ClearConfigErrors(stamp).Removed);
+        Assert.Equal(RejectedVersions.ConfigChanged, removed.Reason);
+    }
+
+    [Fact]
+    public void A_config_folder_that_did_not_change_has_the_same_stamp_twice_and_keeps_the_config_errors_entry()
+    {
+        var config = Path.Combine(_tmp, "config");
+        PutConfigFile(config, "apps.json", written: StampOld, created: StampOld);
+        PutConfigFile(config, "settings.json", written: StampOld, created: StampOld);
+        Directory.SetLastWriteTimeUtc(config, StampOld);
+        var stamper = new ConfigFolderStamp(config);
+
+        var first = stamper.LatestWrite();
+        var second = stamper.LatestWrite();
+
+        Assert.Equal(new DateTimeOffset(StampOld), first);
+        Assert.Equal(first, second);
+        var cleared = ClearConfigErrors(second);
+        Assert.Single(cleared.Kept);
+        Assert.Empty(cleared.Removed);
+    }
+
+    [Fact]
+    public void A_new_write_time_of_the_folder_without_any_file_is_not_a_stamp()
+    {
+        var config = Path.Combine(_tmp, "config");
+        Directory.CreateDirectory(Path.Combine(config, "sub"));
+        PutConfigFile(Path.Combine(config, "sub"), "deep.json", written: StampNew, created: StampNew);
+        Directory.SetLastWriteTimeUtc(config, StampNew);
+
+        Assert.Null(new ConfigFolderStamp(config).LatestWrite());
     }
 
     [Fact]

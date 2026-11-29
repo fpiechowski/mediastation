@@ -4340,3 +4340,12 @@ severity: low (dziś `apps.json` nie ma aplikacji na Electronie)
 reason: 14.11 rozpoznaje okno kiosku Chromium po klasie `Chrome_WidgetWin_*`. Ta klasa jest też oknem Electrona, więc aplikacja exe na Electronie dostałaby `SW_SHOWNOACTIVATE` i mogłaby nie wziąć foreground. Brak testu gałęzi, w której `TakeForeground` zawodzi. Sprawdza odbiór (punkt 8); wpis dostaje wyższą wagę, gdy `apps.json` dostanie aplikację na Electronie.
 owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+
+### DW-399: Config nadpisany w miejscu plikiem ze starszą datą zapisu nie zmienia żadnego czasu, który czyta `ConfigFolderStamp`, więc wpis `configErrors` zostaje.
+origin: ticket 14.15 (dev, przegląd), 2026-11-29 (auto), Dev 14.15, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `src/MediaStation.App/Supervise/VersionFolderStore.cs` (`ConfigFolderStamp`), `src/MediaStation.Core/Supervise/RejectedVersions.cs`, `src/MediaStation.Core/Supervise/SupervisorRun.cs`
+source_spec: epic-daily-use, ticket 14.15 (retro B3, RM2)
+severity: low (rzadki sposób naprawy; kopia jako nowy plik, przeniesienie, usunięcie i kopia oraz edycja w Notatniku działają)
+reason: 14.15 liczy stempel jako maksimum z czasu zapisu folderu `config\` oraz czasu zapisu i utworzenia plików. NTFS przy nadpisaniu istniejącego pliku (także „Zamień” w Explorerze) nie zmienia czasu utworzenia, bierze czas zapisu ze źródła i nie rusza czasu folderu, więc stempel się nie zmienia. Wykryłby to tylko skrót treści `config\*.json` zapisany we wpisie `configErrors`: to zmiana `RejectedVersions`, `SupervisorRun` i formatu `rejected-versions.json` (wpis 14.14 i AD-17), poza zakresem 14.15 (decyzja 2026-11-29 (auto)). Przy okazji: komentarze `IConfigStamp` w `SupervisorRun.cs` i `ConfigChanged` w `RejectedVersions.cs` mówią jeszcze „newest write time of a file”, a stempel liczy też czas utworzenia i czas folderu; popraw je razem ze zmianą wpisu 14.14. Czas folderu rusza też `ShellWindow.OnLoaded`, gdy tworzy brakujący `config\icons` (tylko przy pierwszym uruchomieniu powłoki bez tego folderu), co mogłoby raz wyczyścić wpis bez zmiany configu: skutek to jedna próba startu więcej.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open
