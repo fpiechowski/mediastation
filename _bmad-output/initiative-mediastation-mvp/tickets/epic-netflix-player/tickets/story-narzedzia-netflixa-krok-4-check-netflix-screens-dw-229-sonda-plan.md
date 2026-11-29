@@ -3,7 +3,7 @@ title: 'Narzędzia Netflixa: krok 4 check-netflix-screens (DW-229), sonda wolnej
 type: refactor
 ticket: '12'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '1d7213f0362115b455511156167d17ee81b9091a'
 route: full
 route_source: pinned
