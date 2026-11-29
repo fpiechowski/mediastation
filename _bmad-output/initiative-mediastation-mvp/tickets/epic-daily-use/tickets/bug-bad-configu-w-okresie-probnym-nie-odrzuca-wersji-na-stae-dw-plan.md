@@ -3,7 +3,7 @@ title: 'Błąd configu w okresie próbnym nie odrzuca wersji na stałe (DW-376)'
 type: 'bugfix'
 ticket: '4'
 created: '2026-11-29'
-status: in-review
+status: built
 baseline_revision: '20f35d8d4e25d7e3503e5e838d9fc5b161bc83ef'
 route: 'full'
 route_source: 'pinned'
@@ -15,7 +15,21 @@ review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: ['oversized']
-deferred: []
+deferred:
+  - summary: >-
+      `Reject` w `SupervisorRun` nadpisuje nieczytelny `rejected-versions.json` jednym wpisem i gubi wcześniejsze (DW-378).
+    evidence: |-
+      `Reject` czyta listę przez `ReadRejected(run)`, który dla złego JSON daje pustą listę, i zapisuje `Add(...)` nad plikiem. Istniało przed 14.4 i ma wpis DW-378; `ClearRejected` z 14.4 ma już osłonę (`readable`).
+    location: >-
+      src/MediaStation.Core/Supervise/SupervisorRun.cs (Reject)
+    severity: low
+  - summary: >-
+      Gdy `child.Kill()` rzuca (po 120 s albo po evencie `ConfigBlocked`), supervisor czeka na wyjście dziecka bez limitu.
+    evidence: |-
+      Obsługa `superviseChildKillFailed` istnieje od 11.12 i matryca 14.4 zachowuje ją „jak dziś”; event `ConfigBlocked` korzysta z tego samego miejsca. Rozstrzygnęłaby ją sonda, w której zabicie zawodzi na żywym procesie.
+    location: >-
+      src/MediaStation.Core/Supervise/SupervisorRun.cs (WaitForChildAsync)
+    severity: low
 ---
 
 <intent-contract>
@@ -134,6 +148,35 @@ Dev 14.4, 2026-11-29 (auto), ran on UM760 (komenda z AGENTS.md: `MEDIASTATION`, 
 
 ## Review Triage Log
 
+### 2026-11-29 — Review pass
+- verdicts: 25 findings — high 0, medium 2, low 12, false 11, maybe-false 0
+- findings (kolejność: Blind Hunter 1–14, Edge Case Hunter 15–21, Verification Gap 22–24, Intent Alignment 25):
+  - `[false]` `[reject]` 1 Ekran błędu configu znika razem z dzieckiem w okresie próbnym — AD-17 wybiera to jawnie („ekran nowej wersji znika razem z dzieckiem”, przyczyna w logu i w `reason`); nie jest to błąd tej zmiany.
+  - `[false]` `[reject]` 2 Rollback może nie pomóc przy błędzie configu — AD-17 „Odrzucone” opisuje ten przypadek i go przyjmuje; brak `configErrors` ponownie przy gotowości starej wersji, bo wpis zostaje do zmiany configu.
+  - `[false]` `[reject]` 3 Czas zapisu pliku w `config\` może wyczyścić wpis przez zapis samej aplikacji — reguła (a) to dosłownie AD-17; `grep` po `src`: jedyny użytkownik `ConfigDir` to `ConfigFileReader.ReadAll` (odczyt), aplikacja nie zapisuje do `config\`.
+  - `[low]` `[reject]` 4 Usunięcie albo przywrócenie pliku configu ze starym czasem nie czyści wpisu — AD-17: „supervisor czyta tylko czasy zapisu”; naprawa to więcej gałęzi (hash, lista nazw) bez udowodnionej potrzeby, a wpis i tak znika przy każdym zapisie pliku.
+  - `[low]` `[reject]` 5 Katalog wersji z zachowanym wpisem `configErrors` jest usuwany przez sprzątanie — AD-17: sprzątanie bez zmian (`VersionCleanup.Plan` poza zakresem); koszt to ponowne pobranie po naprawie configu.
+  - `[false]` `[reject]` 6 Powód zależy tylko od ostatniego startu — AD-17: powód ma start, który dał rollback; test `The_reason_is_the_one_of_the_start_that_gave_the_rollback` zapisuje tę regułę.
+  - `[low]` `[patch]` 7 `ShellBridge` wywołuje `onConfigBlocked` także po zgłoszeniu ekranu głównego (przeładowanie configu) — realne, ale tylko wpis w logu i ustawiony event zdrowego dziecka; poprawka: warunek `!_homeScreenReported` i test (commit `e4476a20`).
+  - `[low]` `[defer]` 8 `Reject` nadpisuje nieczytelną listę odrzuconych — istniało przed zmianą i ma wpis DW-378; plan wyłącza `Reject` poza powód.
+  - `[false]` `[reject]` 9 Zgodność między wersjami (stare dziecko, stary Updater) — dziecko i supervisor biegną z tego samego katalogu wersji; `RejectedVersions.Parse` przyjmuje dowolny tekst `reason`; AD-17 zapisuje, że starsze dziecko daje `notReady`.
+  - `[medium]` `[patch]` 10 Okablowanie ścieżki (`CompositionRoot`, `SuperviseMode`) nie ma testu: pominięty argument kompiluje się i testy jednostkowe wstrzykują własne porty — poprawka: trzy testy źródłowe w `SuperviseModeSourceTests` (commit `e4476a20`).
+  - `[low]` `[reject]` 11 `Task.Delay(100)` w teście „bez okresu próbnego” — ten sam wzór mają istniejące testy (`Task.Delay(50)`); test sprawdza brak zdarzenia, a nie czas.
+  - `[low]` `[reject]` 12 Stałe powodów usunięcia obok powodów odrzucenia — sama kosmetyka nazw; żaden zapis nie używa stałych usunięcia jako `Reason`.
+  - `[false]` `[reject]` 13 Brak aktualizacji dokumentacji i katalogu logów — AD-17 (Winston, 14.1) już opisuje decyzję i nowe wpisy; DW-376 jest zaktualizowany w commicie `35a21374`; zmiana architektury jest poza zakresem.
+  - `[false]` `[reject]` 14 Kod 3 zostawia okres próbny nierozwiązany — AD-17: „plik próby zostaje, następny start ciągnie ten sam licznik”.
+  - `[low]` `[patch]` 15 (= 7) `onConfigBlocked` po ekranie głównym — ta sama przyczyna, poprawka jak w 7.
+  - `[low]` `[reject]` 16 (= 4) Usunięcie albo przywrócenie pliku ze starym czasem — jak w 4.
+  - `[false]` `[reject]` 17 (= 3) Zapis do `config\` przez wersję po rollbacku — jak w 3.
+  - `[low]` `[defer]` 18 (= 8) `Reject` nadpisuje nieczytelną listę — jak w 8 (DW-378).
+  - `[false]` `[reject]` 19 Dziecko, które kończy się, a event ustawia po wyjściu, dostaje `notReady` — `WaitForChildAsync` czyta `ConfigBlocked.IsSet` po `await exitTask`, a dziecko ustawia event przed wyjściem; test `A_child_that_sets_the_config_blocked_event_and_ends_by_itself_with_code_0...` to pokrywa.
+  - `[false]` `[reject]` 20 Kod 3 nie zeruje licznika i nic nie loguje — AD-17 zostawia plik próby; wpis `superviseChildExited` jest.
+  - `[low]` `[defer]` 21 Nieudane zabicie dziecka po evencie zostawia oczekiwanie na wyjście bez limitu — ta sama obsługa co po 120 s od 11.12 („`superviseChildKillFailed`, jak dziś” w macierzy); istniało przed zmianą.
+  - `[medium]` `[patch]` 22 (= 10) Brak testu okablowania `CompositionRoot` l. 135 i 315 oraz `SuperviseMode` — jak w 10.
+  - `[low]` `[patch]` 23 (= 7) Config-blocked po ekranie głównym, bez testu kolejności — jak w 7; test `The_config_blocked_callback_does_not_run_after_the_home_screen_was_reported`.
+  - `[low]` `[reject]` 24 Test Updatera „oferowana ponownie” woła `ClearOnReady` w teście — plan i kryterium 3 wymagają testu Updatera z listą po usunięciu wpisu; łańcuch supervisor→plik ma `SupervisorRunConfigErrorsTests`.
+  - `[false]` `[reject]` 25 Odczytanie R1 kryterium 1 (kod 6 bez wpisu na liście) — kryterium 1 mówi „robi to, co mówi AD-17”, a AD-17 i brief dają `reason: "configErrors"`; opis rozbieżności jest zgodny z planem (Design Notes D1–D8).
+
 ## Design Notes
 
 Decyzje planu (każda 2026-11-29 (auto), Plan 14.4, ran on UM760):
@@ -181,6 +224,8 @@ Etap verification: off. Kontrole na żywo: off (decyzja użytkownika 2026-11-29)
 | `dotnet test --solution MediaStation.slnx --filter "Category!=Desktop" -p:SkipWebBuild=true` (log `%TEMP%\14.4-test.log`) | 0 | `fd6ca65e` | 5595 testów, 0 niepowodzeń, 0 pominiętych (Core 1 m 35 s, App 10 s); bez czerwonego testu, więc bez porównania z `master` |
 | baza `20f35d8d` + nowe pliki testów: `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop" -p:SkipWebBuild=true` | 1 | `20f35d8d` + testy | nie kompiluje się: `IConfigStamp`, `RejectedVersions.ConfigErrors` bez definicji |
 | to samo dla `tests/MediaStation.App.Tests` | 1 | `20f35d8d` + testy | nie kompiluje się: `ConfigFolderStamp`, `SignalConfigBlocked`, `RejectedVersions.ConfigErrors` bez definicji |
+| po review (patch): `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&(FullyQualifiedName~ShellBridgeTests\|FullyQualifiedName~SuperviseModeSourceTests)" -p:SkipWebBuild=true` | 0 | `e4476a20` | 40 testów, 0 niepowodzeń |
+| po review (patch): `dotnet test --solution MediaStation.slnx --filter "Category!=Desktop" -p:SkipWebBuild=true` (log `%TEMP%\14.4-test2.log`) | 0 | `e4476a20` | 5599 testów, 0 niepowodzeń, 0 pominiętych (Core 1 m 35 s, App 10 s); bez czerwonego testu |
 | `git diff -U0 20f35d8d… -- src/MediaStation.App/CompositionRoot.cs src/MediaStation.App/Platform/Input/` | 0 | `fd6ca65e` | dwie zmienione linie w `CompositionRoot.cs` (argument `Paths.Config`, callback `readiness.SignalConfigBlocked`), nic w `Platform/Input/` |
 | `git diff --stat 20f35d8d… -- …/deferred-work.md` | 0 | (po commicie docs) | 3 linie (2 dodane, 1 zmieniona), CRLF zachowany |
 
@@ -188,4 +233,25 @@ Audyt macierzy I/O: każdy wiersz ma test, który się uruchomił i przeszedł (
 
 ## Auto Run Result
 
-Status: ready-for-dev (halt po planowaniu, `14.4 full. Halt after planning.`). Plan napisał `bmad-build-auto` 2026-11-29, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), na bazie `20f35d8d4e25d7e3503e5e838d9fc5b161bc83ef`. Bez zmian kodu. Reguła AD-17 „Kody wyjścia i błąd configu w okresie próbnym” bez zmian; interpretacje w Design Notes D1–D8 (auto). W `CompositionRoot.cs` tylko l. 135 i l. 315; `Platform/Input/` bez zmian (14.6 biegnie równolegle).
+Status: built. Dev 14.4, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), baza `20f35d8d4e25d7e3503e5e838d9fc5b161bc83ef`.
+
+**Zmiana.** AD-17 (4) zbudowane: w okresie próbnym kod 3 to celowy koniec (supervisor kończy się kodem 3, plik próby i lista bez zmian); kod 0 zostaje nieudanym startem (`notReady`); kod 6 albo event `Local\MediaStation.ConfigBlocked.<pid>` (ustawia dziecko po snapshocie z błędami configu) daje nieudany start z `reason: "configErrors"`, a event kończy dziecko od razu (`superviseChildConfigBlocked`), bez 120 s; gotowość wygrywa z eventem. Ponowne odrzucenie zastępuje wpis w miejscu. Każda gotowość z instalacją czyści listę przed sprzątaniem: wpis własnej wersji (`versionReady`) i wpisy `configErrors` starsze niż najnowszy zapis pliku w `config\` (`configChanged`); lista nieczytelna nie jest nadpisywana. Udany handoff, rollback po 3 nieudanych startach z innym powodem i adopcja żywych aplikacji bez zmian. DW-376: `status: done`.
+
+**Pliki.**
+- `src/MediaStation.Core/Supervise/RejectedVersions.cs`: stałe powodów, `Add(..., reason)` zastępuje wpis, `ClearOnReady`.
+- `src/MediaStation.Core/Supervise/SupervisedChild.cs`: `ConfigBlockedEventName`.
+- `src/MediaStation.Core/Supervise/SupervisorRun.cs`: `IConfigStamp`, dwa nowe porty, kod 3, powód odrzucenia, czekanie na event i zabicie, `ClearRejected`.
+- `src/MediaStation.App/Supervise/`: `NamedReadinessEvent(string)`, `ConfigFolderStamp`, `SuperviseMode.Start(..., configDir)`, `ReadinessSignal.SignalConfigBlocked`.
+- `src/MediaStation.App/Shell/ShellBridge.cs`: `onConfigBlocked` (raz, po `ready`, tylko przed ekranem głównym); `src/MediaStation.App/CompositionRoot.cs`: tylko l. 135 i 315.
+- Testy: nowy `SupervisorRunConfigErrorsTests.cs`; zmienione `SupervisorRunTests.cs`, `SupervisorRunProbationTests.cs`, `RejectedVersionsTests.cs`, `ShellBridgeTests.cs`, `SupervisedChildTests.cs`, `SuperviseModeSourceTests.cs`, `ReadinessSignalTests.cs`, `VersionFolderStoreTests.cs`, `SupervisorHandoffPlatformTests.cs`, `UpdaterTests.cs`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-376 `done` (3 linie, CRLF).
+
+**Commity.** `fd6ca65e` (kod i testy), `35a21374` (DW-376, plan, rekordy weryfikacji), `e4476a20` (patch po review), ten commit planu (po nim w gałęzi).
+
+**Review (4 soczewki, thorough).** 25 uwag: high 0, medium 2, low 12, false 11, maybe-false 0. Patche (2 wpisy): okablowanie bez testu (medium: 3 testy źródłowe) i `onConfigBlocked` po ekranie głównym (low: warunek `!_homeScreenReported` i test). Odroczone (2, w `deferred`): `Reject` nadpisuje nieczytelną listę (DW-378), zabicie, które zawodzi, i oczekiwanie bez limitu (istniało od 11.12). Odrzucone: 17 uwag z powodem w logu triażu (wiersze 1–6, 9, 11–14, 16–17, 19–20, 24–25).
+
+**Follow-up review recommended: `false`.** Patche tego przebiegu: 1 wpis `medium` (okablowanie), 1 wpis `low`; brak `high`, mniej niż dwa `medium`.
+
+**Weryfikacja** (szczegóły i komendy w `## Verification`): `dotnet build` exit 0; `dotnet test --solution MediaStation.slnx --filter "Category!=Desktop"` exit 0, 5599 testów, 0 niepowodzeń (po patchu, commit `e4476a20`; przed patchem 5595); testy kryteriów 1 i 3 nie kompilują się na bazie `20f35d8d` (exit 1). Żywe punkty: `not-applicable`, powód `live checks off`; idą do odbioru epiki na UM760.
+
+**Ryzyka szczątkowe.** Reguła „config zmieniony” czyta tylko czasy zapisu plików wprost w `config\` (AD-17): przywrócenie pliku ze starym czasem nie czyści wpisu. Dziecko starsze niż 14.4 nie ustawia eventu, więc jego start z błędem configu to `notReady` (AD-17). Cała ścieżka (żywe N+1 przy złym configu) nie była uruchomiona na żywo (live checks off).
