@@ -96,7 +96,7 @@ deferred: []
 - [ ] `web/page/runtime/focus.test.ts`, `runtime.test.ts`, `web/page/drivers/netflix/text-focus.test.ts`, `focus-rerender.test.ts` -- przypadki z tabeli I/O; testy, które dziś zamykają OSK bez pola i czekają na wyniki, przechodzą na nową regułę (powód w Implementation Notes).
 - [ ] `tools/check-osk-netflix.ps1`, `tools/check-run-entries.ps1` -- 1b: przed F2 ring na karcie rzędu (D-pad), po zamknięciu F2 ten sam `href`, ten sam indeks rzędu i prostokąt ±2 px z ringiem (rekord `bare-ring-kept`); 5b: F2 na wynikach `search` bez fokusu pola od kontroli: `oskOpened field=false`, potem `oskFieldGained` tego samego `showId` w 3 s, bez `oskClosed` pomiędzy, pole to `activeElement` z karetką na końcu (rekord `search-field-given`, tylko wartości logiczne i długość), wysokość okna jak dziś (DW-300), litera panelu dochodzi na koniec `?q=`, Back zamyka z ringiem na pierwszym wyniku; help kroków; czysta decyzja rekordu z przypadkiem zielonym i czerwonym w `check-run-entries.ps1`.
 - [ ] `architecture-mediastation.md` -- AD-7 „Fakt `ringRecovered`” i AD-8 „Kierunek strony, poza 8.25” dostają znacznik `[zbudowane, ticket 13.13, YYYY-MM-DD (auto)]` z datą dnia zapisu i D4 jednym zdaniem.
-- [ ] `deferred-work.md` -- dev: `Update` w DW-151 (fakt istnieje, obserwacja zostaje); etap weryfikacji po zielonym przebiegu: DW-299 i DW-154 `status: done YYYY-MM-DD` (data dnia zapisu) z `resolution`.
+- [ ] `deferred-work.md` -- dev: `Update` w DW-151 (fakt istnieje, obserwacja zostaje); dev po zielonych żywych przebiegach z Verification: DW-299 i DW-154 `status: done YYYY-MM-DD` (data dnia zapisu) z `resolution`.
 
 **Acceptance Criteria:**
 - Given aplikacja z tej gałęzi na `/search?q=…` z ringiem na wyniku, when Klawiatura (F2), then `oskOpened field=false`, potem `oskFieldGained` tego samego `showId` bez `oskClosed` pomiędzy, a litera z panelu trafia na koniec `?q=` (krok 5b kontroli).
@@ -138,11 +138,9 @@ const suspend = (on: boolean, restore = false): void => {
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-run-entries.ps1` i to samo w `pwsh` -- expected: kod 0 z nowymi przypadkami.
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-all-check-selftests.ps1` i to samo w `pwsh` -- expected: `SELFTESTS PASS`, 0 nieudanych przebiegów.
 - `git diff --stat` -- expected: bez zmiany całego pliku (CRLF zachowane).
-- Dev, jeden żywy przebieg zmienionej kontroli (lekcja epiki): `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, potem `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` -- expected: kod 0; rekordy `bare-ring-kept` i `search-field-given` zielone; wynik w Implementation Notes. Ekran `limit` albo zajęta blokada: nie dotyczy z powodem. Bramki regresji dev nie uruchamia.
-
-**Live (fp-verification stage):**
-- `tools/check-osk-netflix.ps1` (po publikacji z HEAD) -- expected: kod 0, rekordy `bare-ring-kept` i `search-field-given` zielone, zero `oskWindowActivated`.
-- `tools/check-netflix-dpad.ps1` -- expected: kod 0 albo tylko znany czerwony krok: krok 14 `watch-keys-paused-left` (DW-156) albo `[16] inputHookReregistered` (DW-369). Gdy rekord dowodu ma `pageRingRecovered`, plan zapisuje `during` jako obserwację DW-151.
+**Live (dev stage, każdy raz):** Etap weryfikacji jest wyłączony (decyzja Ticket leada, 2026-11-29 (auto)): sesja `fp-verification` nie biegnie. Dev uruchamia każdy punkt niżej raz, po publikacji z HEAD (`dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`), i zapisuje wynik w nowej sekcji `## Verification checks`: maszyna, HEAD, tabela (scenariusz, polecenie, wynik, dowód) i na końcu linia `Verification verdict: pass|fail|not-applicable`. Ekran `limit` albo zajęta blokada `foreground.lock`: nie dotyczy z powodem.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1` -- expected: kod 0, rekordy `bare-ring-kept` i `search-field-given` zielone, zero `oskWindowActivated`.
+- `tools/check-netflix-dpad.ps1` -- expected: kod 0 albo tylko znany czerwony krok: krok 14 `watch-keys-paused-left` (DW-156) albo `[16] inputHookReregistered` (DW-369). Gdy rekord dowodu ma `pageRingRecovered`, plan zapisuje `during` jako obserwację DW-151 (`Update` w rejestrze).
 - `tools/check-netflix-pause.ps1` -- expected: kod 0 albo tylko krok 8e (DW-255) po jednej powtórce, albo krok 9b z `cause unknown` (DW-230) po jednej powtórce.
 - `--smoke netflix` (kopia profilu) -- expected: kod 0.
 - Okno spoza aplikacji przejęło pierwszy plan i przerwało przebieg: powtórzyć raz, to nie wynik zmiany. Głośność i prędkość wracają na wartości sprzed przebiegu.
@@ -151,3 +149,4 @@ const suspend = (on: boolean, restore = false): void => {
 ## Auto Run Result
 
 Status: ready-for-dev (Plan 13.13, 2026-11-29, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)). Halt after planning, zgodnie z poleceniem. Kod bez zmian; dev zaczyna od `baseline_revision`.
+Update 2026-11-29 (auto), Plan 13.13: etap weryfikacji wyłączony przez Ticket leada; żywe punkty (`check-osk-netflix`, D-pad, pauza, `--smoke netflix`) są w `## Verification` jako punkty etapu dev, a dev pisze `## Verification checks` z linią `Verification verdict:`.
