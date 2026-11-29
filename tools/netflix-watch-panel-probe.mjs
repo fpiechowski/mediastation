@@ -22,7 +22,7 @@
 //   node tools/netflix-watch-panel-probe.mjs [--pass-gate]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BASE, LIMIT_PATTERN, NotApplicable, SNAPSHOT, VIDEO_WAIT_MS, call, dataRoot, describeNew, dispatch, exists, handlers, installSpy, openBrowse, pauseVideo, read, readResumeBefore, refuseOnBlocks, resumeRule, seekBackAndVerify, sleep, startSession, stampNow, stopSession, takeEvents, uiaCounts, waitFor } from './netflix-probe-common.mjs';
+import { BASE, LIMIT_PATTERN, NotApplicable, SNAPSHOT, VIDEO_WAIT_MS, call, dataRoot, describeNew, dispatch, exists, handlers, installSpy, openBrowse, pauseVideo, read, playingVideoId, readResumeBefore, redactVideoId, refuseOnBlocks, resumeRule, seekBackAndVerify, sleep, startSession, stampNow, stopSession, takeEvents, uiaCounts, waitFor } from './netflix-probe-common.mjs';
 
 const CDP_PORT = 9434;
 // Off by default (the 12.9 rule: no profile is chosen). `--pass-gate` passes the gate on the profile copy as the bar probe does (tile 1, at most 8 clicks).
@@ -181,7 +181,9 @@ async function measure(cdp, outDir, results) {
   if (!(await waitFor(cdp, `(()=>{const v=document.querySelector('video');return !!v&&!v.paused&&v.currentTime>0.5;})()`, 15_000))) throw new NotApplicable('not playing');
   const start = await cdp.evaluate(call(playerState));
   results.start = start;
-  results.resume = resumeRule(before, start.t);
+  // DW-364: the id the player reports must be the one of the bookmark entry; the ids stay out of the results (only `videoId.check`).
+  results.resume = redactVideoId(resumeRule(before, start.t, await read(cdp, call(playingVideoId))));
+  if (results.resume.otherVideo) throw new NotApplicable('another video started than the one with the bookmark, so no seek back (DW-364)');
   if (results.resume.mismatch) throw new NotApplicable(`resume point mismatch: the title started ${Math.round(Math.abs(start.t - before.beforeNavS))} s from the position before the navigation (DW-180)`);
 
   // 0. Hidden controls: Netflix takes them out of the DOM when idle (evidence 20261110-082434, `controls: []`), so the button of the

@@ -19,7 +19,11 @@
       2. The probe's clicks on the gate: `browse`, root true. The time of the first `pageScreen` after `pageHello` is recorded.
       3. Click a `progress-card`, or the first card without one: `modal`, root false. Click the close button: `browse`. The same
          card again: `modal`, then `history.back()`: `browse`. These changes stay inside one document.
-      4. /title/<jbv>: `title`, root false. Click the close button: `modal` during its exit animation, then `browse`.
+      4. /title/<jbv>: `title`, root false. Closed the way the driver's Back closes it for `title` (DW-229, ticket 13.12): the selector
+         is the `const CLOSE` of web\page\drivers\netflix\driver.ts (the same one steps 3 and 6 click). When the page has that element: click it,
+         `modal` during its exit animation, then `browse`. When it has none (today's /title/<jbv> has no close button): `location.assign('/browse')`,
+         and only `browse`, root true, in the new document. The route (`click` or `navigate`) goes to `measurements.jsonl` as stage
+         `title-close-route`. A driver.ts without exactly one `const CLOSE = '...'` line is not applicable (exit code 2), before the start.
       5. /search?q=a: `search`, root false. Click `nav-home`: `browse`. Inside that document the search icon and a typed value:
          `search`, then `nav-home`: `browse`.
       6. Only with a `progress-card`: /watch/<jbv>: `watch`, root false, `visibilityState` and the `video` element are recorded,
@@ -39,6 +43,12 @@
     Evidence goes to `logs\netflix-screens-evidence-<ts>\measurements.jsonl`. No jbv reaches it.
     Exit code: 0 = PASS, 1 = FAIL, 2 = not applicable, with the reason.
 
+.PARAMETER SelfTest
+    Runs the pure parts on stubs and exits (0 = every case as expected, 1 = a case failed), before the preflight: no app, no Edge, no Netflix,
+    no config. Cases: the close selector read from the real driver.ts and from texts with no line or two lines (and a wrong line in a copy,
+    which must be caught), the expected sequence of step 4 for both routes and their swap, and the title close expression under node on a stub
+    of `document` (without node: an `info` line). The first live run of step 4 waits for the whole-epic acceptance (ticket 13.12).
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-screens.ps1
 #>
@@ -49,7 +59,8 @@ param(
     [ValidateRange(10, 300)][int]$CardsSeconds = 60,
     [ValidateRange(15, 120)][int]$ScreenSeconds = 30,
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
-    [string]$EvidenceDir = ''
+    [string]$EvidenceDir = '',
+    [switch]$SelfTest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -391,6 +402,112 @@ function Get-KeyCode {
     return $null
 }
 
+# --- Step 4 (DW-229, ticket 13.12): the close of /title/<jbv> as the driver's Back does it for `title`. Above Invoke-SelfTest, which runs it. ---
+$DriverPath = Join-Path $repoRoot 'web\page\drivers\netflix\driver.ts'
+
+function Get-DriverCloseSelector {
+    # The selector of `const CLOSE = '...';` in the text of driver.ts, which `onBack` clicks and steps 3 and 6 click. $null unless exactly one such line is there.
+    param([string]$Text)
+    $found = @([regex]::Matches($Text, '(?m)^const CLOSE = ''([^''\r\n]+)'';[ \t]*\r?$'))
+    if ($found.Count -ne 1) { return $null }
+    return $found[0].Groups[1].Value
+}
+
+# The close of the title: the button when the page has it, else the address, as `onBack` of the driver does (click CLOSE, else navigate('/browse')).
+# It answers which route it took, and only that.
+$TitleCloseExpression = @'
+(function () { var e = document.querySelector(__SELECTOR__); if (e) { e.click(); return 'click'; } location.assign('/browse'); return 'navigate'; })()
+'@
+
+function Get-TitleCloseExpression {
+    param([string]$Selector)
+    return $TitleCloseExpression.Replace('__SELECTOR__', ($Selector | ConvertTo-Json -Compress))
+}
+
+function Get-TitleCloseSteps {
+    # The `pageScreen` entries that follow each route. The button leaves the modal in its exit animation before `browse`; the address goes to
+    # /browse in a new document with `browse` only.
+    param([string]$Route)
+    if ($Route -ceq 'click') { return @([ordered]@{ step = 'title-closing'; name = 'modal'; root = $false }, [ordered]@{ step = 'title-closed'; name = 'browse'; root = $true }) }
+    return @([ordered]@{ step = 'title-closed'; name = 'browse'; root = $true })
+}
+
+function Invoke-SelfTest {
+    $realText = if (Test-Path -LiteralPath $DriverPath) { Get-Content -LiteralPath $DriverPath -Raw -Encoding UTF8 } else { '' }
+    $realSelector = Get-DriverCloseSelector -Text $realText
+    $closeLine = "const CLOSE = '[data-uia=`"x-close`"]';"
+    $titleStep = [ordered]@{ step = 'title'; name = 'title'; root = $false }
+    $wantedFor = { param([string]$Route) @(@($titleStep) + @(Get-TitleCloseSteps -Route $Route)) }
+    $entry = { param([string]$Name, [bool]$Root) @{ name = $Name; root = $Root } }
+    $clickLog = @((& $entry 'title' $false), (& $entry 'modal' $false), (& $entry 'browse' $true))
+    $navigateLog = @((& $entry 'title' $false), (& $entry 'browse' $true))
+    $mismatch = { param($Actual, [string]$Route) $got = Get-SequenceMismatch -Actual $Actual -Wanted (& $wantedFor $Route); if ($got -ne '') { "mismatch: $got" } }
+    $expectClean = { param($Actual, [string]$Route) $got = Get-SequenceMismatch -Actual $Actual -Wanted (& $wantedFor $Route); if ($got -ne '') { "unexpected mismatch: $got" } }
+    # What a drift in the driver would look like: a problem for the selector that does not read as the one the check clicks.
+    $drift = {
+        param([string]$Text, [string]$Want)
+        $got = Get-DriverCloseSelector -Text $Text
+        if ($null -eq $got) { return 'no single CLOSE line' }
+        if ($got -cne $Want) { return "CLOSE is $got, expected $Want" }
+    }
+    $hasNode = $null -ne (Get-Command node -ErrorAction SilentlyContinue)
+    # The expression under node on a stub of `document` and `location`: the route, the clicks, the addresses and the selector it asked for.
+    $harness = @'
+var c = JSON.parse(process.env.MS_CASE);
+var log = { clicks: 0, assigned: [], asked: null };
+globalThis.document = { querySelector: function (s) { log.asked = s; return c.present ? { click: function () { log.clicks++; } } : null; } };
+globalThis.location = { assign: function (p) { log.assigned.push(p); } };
+var route = (0, eval)(process.env.MS_EXPR);
+process.stdout.write(JSON.stringify({ route: route, clicks: log.clicks, assigned: log.assigned, asked: log.asked }));
+'@
+    $runExpression = {
+        param([bool]$Present, [string]$Selector)
+        $env:MS_CASE = [ordered]@{ present = $Present } | ConvertTo-Json -Compress
+        $env:MS_EXPR = Get-TitleCloseExpression -Selector $Selector
+        $env:MS_SCRIPT = $harness
+        try { return ((& node -e 'eval(process.env.MS_SCRIPT)' | Out-String) | ConvertFrom-Json) }
+        finally { foreach ($name in 'MS_CASE', 'MS_EXPR', 'MS_SCRIPT') { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue } }
+    }
+    $cases = @(
+        @{ name = 'driver.ts: exactly one CLOSE line, and it reads as a selector'; expect = 0; run = { if ($null -eq $realSelector -or $realSelector.Length -lt 3) { "no CLOSE selector in $DriverPath" } } },
+        @{ name = 'driver.ts: the selector is the text of its own line'; expect = 0; run = { if ($null -ne $realSelector -and -not $realText.Contains("const CLOSE = '$realSelector';")) { "the line for $realSelector is not in the text" } } },
+        @{ name = 'driver.ts: onBack clicks CLOSE and else navigates to /browse (the rule step 4 copies)'; expect = 0; run = { if ($realText -notmatch '(?s)querySelector<HTMLElement>\(CLOSE\);\s*if \(close\) close\.click\(\);\s*else navigate\(''/browse''\);') { 'the last branch of onBack is not click CLOSE, else navigate(/browse) any more: step 4 must follow it' } } },
+        @{ name = 'selector: a copy with the line as it is gives the same selector'; expect = 0; run = { & $drift "// x`r`n$closeLine`r`nconst OTHER = 1;`r`n" '[data-uia="x-close"]' } },
+        @{ name = 'selector: the same line with LF endings and at the end of the text'; expect = 0; run = { & $drift "a`n$closeLine" '[data-uia="x-close"]' } },
+        @{ name = 'selector: a text with no CLOSE line is none'; expect = 1; run = { & $drift "const OTHER = 'x';`r`n" 'x' } },
+        @{ name = 'selector: a commented, an indented and a longer name do not count'; expect = 1; run = { & $drift "// const CLOSE = 'a';`r`n  const CLOSE = 'b';`r`nconst CLOSE_ALL = 'c';`r`n" 'a' } },
+        @{ name = 'selector: two CLOSE lines are none, not the first'; expect = 1; run = { & $drift "const CLOSE = 'a';`r`nconst CLOSE = 'b';`r`n" 'a' } },
+        @{ name = 'selector: a wrong line in a copy of the real text is caught'; expect = 1; run = { if ($realText.Length -eq 0 -or $null -eq $realSelector) { return 'no driver.ts text' }; & $drift ($realText.Replace("const CLOSE = '$realSelector';", "const CLOSE = '.gone';")) $realSelector } },
+        @{ name = 'selector: the real text gives the selector it gave'; expect = 0; run = { & $drift $realText $realSelector } },
+        @{ name = 'sequence: the click route ends title, modal, browse'; expect = 0; run = { & $expectClean $clickLog 'click' } },
+        @{ name = 'sequence: the navigate route ends title, browse (no modal)'; expect = 0; run = { & $expectClean $navigateLog 'navigate' } },
+        @{ name = 'sequence: a navigate log does not pass for the click route'; expect = 1; run = { & $mismatch $navigateLog 'click' } },
+        @{ name = 'sequence: a click log does not pass for the navigate route'; expect = 1; run = { & $mismatch $clickLog 'navigate' } },
+        @{ name = 'steps: the click route has title-closing and title-closed, the navigate route only title-closed'; expect = 0; run = { $c = @(Get-TitleCloseSteps -Route 'click' | ForEach-Object { $_.step }) -join ','; $n = @(Get-TitleCloseSteps -Route 'navigate' | ForEach-Object { $_.step }) -join ','; if ($c -cne 'title-closing,title-closed' -or $n -cne 'title-closed') { "click [$c], navigate [$n]" } } },
+        @{ name = 'expression: the selector is put in as one JSON string, and no placeholder is left'; expect = 0; run = { $text = Get-TitleCloseExpression -Selector '[data-uia="x-close"]'; if ($text.Contains('__SELECTOR__') -or -not $text.Contains('querySelector("[data-uia=\"x-close\"]")')) { $text } } }
+    )
+    if ($hasNode) {
+        $cases += @(
+            @{ name = 'expression (node): the element is there: click, no navigation, and the selector asked for is the driver one'; expect = 0; run = { $r = & $runExpression $true '[data-uia="x-close"]'; if ($r.route -cne 'click' -or $r.clicks -ne 1 -or @($r.assigned).Count -ne 0 -or $r.asked -cne '[data-uia="x-close"]') { $r | ConvertTo-Json -Compress } } },
+            @{ name = 'expression (node): no element: /browse by location.assign, no click'; expect = 0; run = { $r = & $runExpression $false '[data-uia="x-close"]'; if ($r.route -cne 'navigate' -or $r.clicks -ne 0 -or @($r.assigned).Count -ne 1 -or $r.assigned[0] -cne '/browse') { $r | ConvertTo-Json -Compress } } }
+        )
+    }
+    else { Write-Host 'info: title close expression not run: node is not available' }
+
+    $failed = 0
+    foreach ($case in $cases) {
+        $problems = @(& $case.run)
+        $ok = if ($case.expect -eq 0) { $problems.Count -eq 0 } else { $problems.Count -ge 1 }
+        if (-not $ok) { $failed++; Write-Host ("FAIL {0}: [{1}]" -f $case.name, ($problems -join '; ')) -ForegroundColor Red }
+        else { Write-Host ("ok   {0}" -f $case.name) }
+    }
+    if ($failed -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1}" -f $failed, $cases.Count) -ForegroundColor Red; return 1 }
+    Write-Host ("SELFTEST PASS: {0} cases" -f $cases.Count) -ForegroundColor Green
+    return 0
+}
+
+if ($SelfTest) { exit (Invoke-SelfTest) }
+
 # --- Preflight. ---
 if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
 $publishDir = Split-Path -Parent $MediaStation
@@ -398,6 +515,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js'))) { S
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir "page\drivers\$Service\manifest.json"))) { Stop-CouldNotRun "the publish has no manifest of the $Service driver" }
 if (-not (Test-Path -LiteralPath $appsPath)) { Stop-CouldNotRun "$appsPath does not exist" }
 if (-not (Test-Path -LiteralPath $inputPath)) { Stop-CouldNotRun "$inputPath does not exist" }
+if (-not (Test-Path -LiteralPath $DriverPath)) { Stop-CouldNotRun "$DriverPath does not exist: no close selector to follow" }
+$driverCloseSelector = Get-DriverCloseSelector -Text (Get-Content -LiteralPath $DriverPath -Raw -Encoding UTF8)
+if ($null -eq $driverCloseSelector) { Stop-CouldNotRun 'driver.ts has no single const CLOSE line, so the close selector is unknown' }
 # The wait can be long, so the checks of what it may overwrite come after it.
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Stop-CouldNotRun $lockReason }
@@ -495,7 +615,7 @@ try {
     # 3. Modal.
     Note '=== 3. modal ==='
     $cardSelector = if ($hasProgress) { 'a[data-uia="progress-card"]' } else { 'a[data-uia$="-card"]' }
-    $closeSelector = '[data-uia="previewModal-closebtn"]'
+    $closeSelector = $driverCloseSelector
     Click-AndWait -App $app -Step 'modal' -Selector $cardSelector -Name 'modal' -Root $false
     # The modal fades in; its close button can come after the container.
     Start-Sleep -Milliseconds 1500
@@ -512,10 +632,24 @@ try {
     Note '=== 4. title ==='
     Go-AndWait -App $app -Step 'title' -Path "/title/$cardJbv" -Name 'title' -Root $false
     Start-Sleep -Milliseconds 1500
-    # The address goes to /browse first and the modal leaves the DOM after its animation, so `modal` comes between (measured).
+    # DW-229: closed as the driver's Back closes `title`: the close button when the page has it, else /browse by address. With the button the address
+    # goes to /browse first and the modal leaves the DOM after its animation, so `modal` comes between (measured); by address only `browse`
+    # follows, in a new document. The route is the page's answer, never an id.
     $mark = @(Get-ScreenEntries -App $app).Count
-    Click-AndWait -App $app -Step 'title-closing' -Selector $closeSelector -Name 'modal' -Root $false
-    Wait-Screen -App $app -Step 'title-closed' -Name 'browse' -Root $true -Mark $mark
+    # A failed evaluate (the context can go with the navigation) is no route, not the end of the run.
+    $closeRoute = $null
+    try { $closeRoute = Invoke-PageEvaluate -Expression (Get-TitleCloseExpression -Selector $closeSelector) } catch { Note ('title close evaluate: ' + $_.Exception.Message) }
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'title-close-route'; route = $(if ($closeRoute -ceq 'click' -or $closeRoute -ceq 'navigate') { $closeRoute } else { 'none' }) })
+    if ($closeRoute -cne 'click' -and $closeRoute -cne 'navigate') {
+        # Which way the page went is unknown, so no wait on a guess: the sequence verdict at the end names what the log holds.
+        Problem 'title-closing: the close expression gave no route'
+    }
+    else {
+        Note "title close route: $closeRoute"
+        foreach ($closeStep in @(Get-TitleCloseSteps -Route $closeRoute)) {
+            Wait-Screen -App $app -Step $closeStep.step -Name $closeStep.name -Root $closeStep.root -Mark $mark
+        }
+    }
 
     # 5. Search. Back and in again through the page's own controls, inside one document.
     Note '=== 5. search ==='

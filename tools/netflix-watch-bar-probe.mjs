@@ -20,7 +20,7 @@
 //   node tools/netflix-watch-bar-probe.mjs
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BASE, LIMIT_PATTERN, NotApplicable, ON_WATCH_WITH_VIDEO, SNAPSHOT, VIDEO_WAIT_MS, call, dataRoot, describeNew, dispatch, exists, handlers, installSpy, openBrowse, pauseVideo, read, readResumeBefore, refuseOnBlocks, resumeRule, seekBackAndVerify, seekTo, sleep, startSession, stampNow, stopSession, takeEvents, uiaCounts, waitFor } from './netflix-probe-common.mjs';
+import { BASE, LIMIT_PATTERN, NotApplicable, ON_WATCH_WITH_VIDEO, SNAPSHOT, VIDEO_WAIT_MS, call, dataRoot, describeNew, dispatch, exists, handlers, installSpy, openBrowse, pauseVideo, read, playingVideoId, readResumeBefore, redactVideoId, refuseOnBlocks, resumeRule, seekBackAndVerify, seekTo, sleep, startSession, stampNow, stopSession, takeEvents, uiaCounts, waitFor } from './netflix-probe-common.mjs';
 
 const CDP_PORT = 9435;
 const PLAYER = '[data-uia="player"]';
@@ -587,7 +587,9 @@ async function measure(cdp, outDir, results) {
   const start = await cdp.evaluate(call(facts));
   results.start = start;
   results.settingsBefore = settingsOf(start);
-  results.resume = resumeRule(before, start.t);
+  // DW-364: the id the player reports must be the one of the bookmark entry; the ids stay out of the results (only `videoId.check`).
+  results.resume = redactVideoId(resumeRule(before, start.t, await read(cdp, call(playingVideoId))));
+  if (results.resume.otherVideo) throw new NotApplicable('another video started than the one with the bookmark, so no seek back (DW-364)');
   if (results.resume.mismatch) throw new NotApplicable(`resume point mismatch: the title started ${Math.round(Math.abs(start.t - before.beforeNavS))} s from the position before the navigation (DW-180)`);
   results.apiMethods = await read(cdp, call(apiMethods));
   const base = { ...start, paused: true };

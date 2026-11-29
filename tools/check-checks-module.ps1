@@ -38,7 +38,10 @@
         not a subfolder), ends with 1 and a `FAIL <check> [5.1]` and `[7]` row when one self-test exits 1, with 0 when all pass, and
         with 1 for a folder with no check; a self-test that hangs past -TimeoutMinutes is a FAIL, its process tree is stopped and a
         bystander process of the test stays alive (`selftest-runner-timeout`); on the real tools/ it lists check-smoke, check-netflix-dpad and the browserhost checks
-        and not check-dpad-verdict or pause-measure.
+        and not check-dpad-verdict or pause-measure; check-netflix-screens (ticket 13.12) is one of them.
+        `selftest-runner-node-test-pass|fail|list` (DW-368, ticket 13.12): the `*.test.mjs` files of the folder (no subfolder) run once as
+        `node --test`: a green file is a `PASS node --test` row and exit 0, a red one a `FAIL node --test` row and exit 1, the summary line
+        has ` + node --test (<n> files)`, and `-List` lists only the checks.
       - The module imports and exports exactly Set-CheckContext and the moved helpers.
       - `module-calls-exported` (ticket 11.9): no tools/*.ps1 calls a function that the module defines but does not export
         (AST; a call fails at run time as "not recognized", and a -SelfTest that stops before the preflight never reaches it).
@@ -563,8 +566,39 @@ try {
     finally {
         if ($null -ne $bystander -and -not $bystander.HasExited) { Stop-Process -Id $bystander.Id -Force -ErrorAction SilentlyContinue }
     }
+    # DW-368 (ticket 13.12): the `*.test.mjs` files of the folder run once as `node --test`: a green file is a PASS row and exit 0, a red one a FAIL row and exit 1,
+    # a file in a subfolder is not run, and `-List` still lists only the checks. The node files are the fixtures' own, so no real test runs here.
+    $nodeOk = Join-Path $runnerTemp 'node-ok'
+    $nodeRed = Join-Path $runnerTemp 'node-red'
+    foreach ($dir in @($nodeOk, (Join-Path $nodeOk 'sub'), $nodeRed)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
+    $greenTest = "import { test } from 'node:test';`ntest('green', () => {});`n"
+    $redTest = "import assert from 'node:assert/strict';`nimport { test } from 'node:test';`ntest('red', () => { assert.equal(1, 2); });`n"
+    foreach ($dir in @($nodeOk, $nodeRed)) { [System.IO.File]::WriteAllText((Join-Path $dir 'check-a.ps1'), $fixtureFiles['check-a.ps1']) }
+    [System.IO.File]::WriteAllText((Join-Path $nodeOk 'a.test.mjs'), $greenTest)
+    [System.IO.File]::WriteAllText((Join-Path $nodeOk 'sub\skipped.test.mjs'), $redTest)
+    [System.IO.File]::WriteAllText((Join-Path $nodeRed 'a.test.mjs'), $greenTest)
+    [System.IO.File]::WriteAllText((Join-Path $nodeRed 'b.test.mjs'), $redTest)
+    $nodePassing = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $nodeOk)
+    $nodePassingText = $nodePassing.Lines -join "`n"
+    Report -Name 'selftest-runner-node-test-pass' -Ok ($nodePassing.Code -eq 0 -and $nodePassingText -match '(?m)^PASS node --test [0-9.]+ s' -and $nodePassingText -match 'SELFTESTS PASS: 1 checks x 2 editions \+ node --test \(1 files\)' -and $nodePassingText -notmatch 'skipped') -Detail "exit $($nodePassing.Code), output [$($nodePassing.Lines -join ' | ')]"
+    $nodeFailing = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $nodeRed)
+    $nodeFailingText = $nodeFailing.Lines -join "`n"
+    Report -Name 'selftest-runner-node-test-fail' -Ok ($nodeFailing.Code -eq 1 -and $nodeFailingText -match '(?m)^FAIL node --test [0-9.]+ s' -and $nodeFailingText -match '(?m)^PASS check-a \[5\.1\]' -and $nodeFailingText -match 'SELFTESTS FAIL: 1 checks x 2 editions \+ node --test \(2 files\)') -Detail "exit $($nodeFailing.Code), output [$($nodeFailing.Lines -join ' | ')]"
+    $nodeListed = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $nodeRed, '-List')
+    Report -Name 'selftest-runner-node-test-list' -Ok ($nodeListed.Code -eq 0 -and ($nodeListed.Lines -join ',') -ceq 'check-a') -Detail "exit $($nodeListed.Code), listed [$($nodeListed.Lines -join ',')]"
+    # No node.exe on the PATH: the node run is a FAIL with the reason, never a skip that turns the gate green with no test run. The editions start by
+    # their full path, so the check of the fixture still runs with the short PATH.
+    $savedPath = $env:PATH
+    try {
+        # The runner needs pwsh.exe (its folder stays) and not node.exe.
+        $env:PATH = (Join-Path $env:SystemRoot 'System32') + ';' + (Split-Path -Parent (Get-Command pwsh.exe -CommandType Application | Select-Object -First 1).Source)
+        $noNode = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $nodeOk)
+    }
+    finally { $env:PATH = $savedPath }
+    $noNodeText = $noNode.Lines -join "`n"
+    Report -Name 'selftest-runner-node-test-no-node' -Ok ($noNode.Code -eq 1 -and $noNodeText -match '(?m)^FAIL node --test ' -and $noNodeText -match 'node\.exe not found' -and $noNodeText -match '(?m)^PASS check-a \[7\]') -Detail "exit $($noNode.Code), output [$($noNode.Lines -join ' | ')]"
     $real = Invoke-SelfTestRunner -Arguments @('-List')
-    $mustList = @('check-smoke', 'check-netflix-dpad', 'check-browserhost-errors', 'check-browserhost-tracer', 'check-moonlight-return')
+    $mustList = @('check-smoke', 'check-netflix-dpad', 'check-browserhost-errors', 'check-browserhost-tracer', 'check-moonlight-return', 'check-netflix-screens')
     $mustNot = @('check-dpad-verdict', 'pause-measure', 'check-checks-module', 'check-run-entries')
     $missing = @($mustList | Where-Object { $real.Lines -cnotcontains $_ })
     $extra = @($mustNot | Where-Object { $real.Lines -ccontains $_ })
