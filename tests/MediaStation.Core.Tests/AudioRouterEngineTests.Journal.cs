@@ -179,6 +179,34 @@ public partial class AudioRouterEngineTests
         Assert.Empty(store.Last);
     }
 
+    [Theory]
+    [InlineData("unmute")]
+    [InlineData("dispose")]
+    public void The_pid_kept_after_its_session_left_goes_with_the_mute_while_another_session_stays(string how)
+    {
+        var (engine, backend, _, store, _) = CreateJournaled();
+        var gone = backend.Add("a", pid: 300);
+        var stays = backend.Add("b", pid: 22);
+        engine.Execute(new MuteProcessTree(1, 100));
+        backend.Sessions.Remove(gone);
+        engine.Sweep();
+        Assert.Equal([JournalEntry(22), JournalEntry(300)], store.Last);
+        Assert.Single(store.Writes);
+
+        if (how == "unmute")
+        {
+            engine.Execute(new UnmuteProcessTree(2, 100));
+        }
+        else
+        {
+            engine.Dispose();
+        }
+
+        Assert.False(stays.Muted);
+        Assert.Equal(2, store.Writes.Count);
+        Assert.Empty(store.Last);
+    }
+
     [Fact]
     public void A_process_that_ends_muted_stays_in_the_journal_and_the_cleanup_after_a_crash_reports_it()
     {
@@ -195,10 +223,13 @@ public partial class AudioRouterEngineTests
         // The crash: no Dispose. The next instance reads the last write, and the process is not there any more.
         var (next, nextBackend, nextLog, nextStore, nextIdentities) = CreateJournaled([.. store.Last]);
         nextIdentities.Gone(300);
-        nextBackend.Add("a", pid: 300).Muted = true;
+        var ghost = nextBackend.Add("a", pid: 300);
+        ghost.Muted = true;
 
         Assert.Null(next.Execute(new ClearStaleAudioMutes(5)));
 
+        Assert.True(ghost.Muted);
+        Assert.Equal(0, ghost.SetCalls);
         var warning = Assert.Single(nextLog.Entries, entry => entry.Msg == "audioStaleMuteUnrecoverable");
         Assert.Equal(FakeIdentities.IdentityOf(300).Exe, warning.Data!["exe"]);
         AssertCleanup(nextLog, entries: 1, cleared: 0, kept: 0, unrecoverable: 1);
