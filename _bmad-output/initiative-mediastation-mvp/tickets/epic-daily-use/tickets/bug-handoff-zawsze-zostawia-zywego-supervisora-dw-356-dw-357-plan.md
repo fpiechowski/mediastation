@@ -3,7 +3,7 @@ title: 'Handoff zawsze zostawia żywego supervisora (DW-356, DW-357)'
 type: 'bugfix'
 ticket: '2'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '43bda907a27ae914d4d51309245a14dc449e63b6'
 route: 'full'
 route_source: 'pinned'
