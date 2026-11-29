@@ -138,7 +138,9 @@ public sealed class RejectedVersionsFile(string path) : IRejectedVersionsFile
 }
 
 /// <summary>
-/// The time of the newest write in the config folder (AD-17, ticket 14.4, DW-376): the newest <c>File.GetLastWriteTimeUtc</c> of the files directly in the folder (subfolders are not looked at).
+/// The time of the newest change in the config folder (AD-17, tickets 14.4 and 14.15, DW-376): the latest of the write time of the folder and the write time and creation time of every file directly in the folder (files in subfolders are not looked at).
+/// A file copied from another computer keeps its old write time but gets a new creation time; a file moved in keeps both times but changes the write time of the folder. The write time of the folder counts only when the folder holds a file; it also moves when an entry is added, removed or renamed (a subfolder too), which counts as a change of the config.
+/// Not seen: a file overwritten in place by a file with an older write time (NTFS keeps the creation time and does not touch the folder); DW-399.
 /// <c>null</c> when the folder does not exist or holds no file. A failure to read throws; <see cref="SupervisorRun"/> logs it.
 /// </summary>
 public sealed class ConfigFolderStamp(string configDir) : IConfigStamp
@@ -153,15 +155,19 @@ public sealed class ConfigFolderStamp(string configDir) : IConfigStamp
         DateTime? latest = null;
         foreach (var file in Directory.EnumerateFiles(configDir, "*", SearchOption.TopDirectoryOnly))
         {
-            var written = File.GetLastWriteTimeUtc(file);
-            if (latest is null || written > latest)
-            {
-                latest = written;
-            }
+            latest = Latest(latest, File.GetLastWriteTimeUtc(file));
+            latest = Latest(latest, File.GetCreationTimeUtc(file));
+        }
+
+        if (latest is not null)
+        {
+            latest = Latest(latest, Directory.GetLastWriteTimeUtc(configDir));
         }
 
         return latest is { } value ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc)) : null;
     }
+
+    private static DateTime Latest(DateTime? current, DateTime candidate) => current is { } value && value >= candidate ? value : candidate;
 }
 
 /// <summary>The probation file in the data root (AD-17, ticket 14.3, DW-328). The write is atomic, like the list of rejected versions; a missing file is no failure of <see cref="Delete"/>.</summary>
