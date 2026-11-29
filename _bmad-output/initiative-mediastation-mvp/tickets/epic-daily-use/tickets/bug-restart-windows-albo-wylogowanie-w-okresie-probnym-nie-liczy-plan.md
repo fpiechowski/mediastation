@@ -3,7 +3,7 @@ title: 'Restart Windows albo wylogowanie w okresie próbnym nie liczy się jako 
 type: 'bugfix'
 ticket: '14'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: 'f58144bb5bce0314848c404f15c7ef5f900a3a69'
 route: 'full'
 route_source: 'pinned'
