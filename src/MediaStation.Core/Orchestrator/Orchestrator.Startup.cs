@@ -86,10 +86,13 @@ public sealed partial class Orchestrator
     /// Na końcu każda aplikacja webowa w <c>Foreground</c> albo <c>Background</c> dostaje fire-and-forget
     /// <see cref="RenewSession"/> w kolejności <c>apps.json</c>: po schowaniu shell ma wrócić na wierzch,
     /// a zminimalizowana przeglądarka nadal potrzebuje świeżej sesji CDP. Gdy nic nie jest w <c>Foreground</c>,
-    /// komendy okienkowe i routing nie lecą — <c>Background</c>, <c>Starting</c> i <c>Stopping</c> utrzymują
-    /// tryb <c>shell</c>. <see cref="ShowShell"/> wysyłają Home i adopcja, a spóźnione okno <c>Starting</c>
+    /// routing i minimalizacja nie lecą — <c>Background</c>, <c>Starting</c> i <c>Stopping</c> utrzymują
+    /// tryb <c>shell</c> — ale lecą jedno <see cref="ShowShell"/>, przed <see cref="RenewSession"/>, bo obce okno
+    /// (np. Edge „Nowa karta”) mogło po wybudzeniu zakryć shell (AD-10, bilet 14.13). Spóźnione okno <c>Starting</c>
     /// dostaje tylko kompensację <see cref="MinimizeWindow"/>. <c>Starting</c>, <c>Stopping</c>, <c>Failed</c>
-    /// i <c>NotRunning</c> nie dostają <see cref="RenewSession"/>.
+    /// i <c>NotRunning</c> nie dostają <see cref="RenewSession"/>. Aplikacja z <c>Foreground</c> bez znanego <c>hwnd</c>
+    /// nie dostaje żadnej komendy okienkowej: zostaje na pierwszym planie, więc <see cref="ShowShell"/> bez routingu
+    /// dałby niespójny stan.
     /// </summary>
     private OrchestratorResult OnSystemResumed()
     {
@@ -98,8 +101,13 @@ public sealed partial class Orchestrator
         _focus = new FocusRequest(FocusRequest.DefaultTarget, _focusSeq);
 
         var commands = new List<Command>();
-        if (_apps.Find(candidate => candidate.State == AppLifecycleState.Foreground) is { } foreground
-            && foreground.Hwnd is { } hwnd)
+        var foreground = _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground);
+        if (foreground is null)
+        {
+            // Shell jest już trybem, ale obce okno mogło go zakryć po wybudzeniu (AD-10): bez routingu i bez minimalizacji.
+            commands.Add(new ShowShell(NextCmdId()));
+        }
+        else if (foreground.Hwnd is { } hwnd)
         {
             foreground.State = AppLifecycleState.Background;
             if (foreground.Type == AppType.Web)
