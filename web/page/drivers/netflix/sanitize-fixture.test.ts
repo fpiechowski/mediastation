@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Plik jest poza `tsc` (tsconfig.json: exclude), bo importuje skrypt `.mjs` bez deklaracji typów. Treści „z konta” są tu zmyślone.
 import { describe, expect, it } from 'vitest';
-import { CARD_KINDS, CONTROLS, KEPT_UIA, MAX_PANEL_ITEMS, sanitizeFixture } from '../../../scripts/sanitize-fixture.mjs';
+import { CARD_KINDS, CONTROLS, KEPT_UIA, MAX_PANEL_ITEMS, PANEL_LIST_CURRENT, PANEL_LIST_ITEMS, sanitizeFixture } from '../../../scripts/sanitize-fixture.mjs';
 import { netflixDriver } from './driver';
 import { findForbidden } from './fixture-guard';
 import panelFixture from './fixtures/watch-audio-subtitle.html?raw';
@@ -261,21 +261,80 @@ describe('sanitizeFixture', () => {
       expect(findForbidden(output)).toEqual([]);
     });
 
-    it(`at most ${MAX_PANEL_ITEMS} season items and ${MAX_PANEL_ITEMS} episode items stay`, () => {
-      const document = parse(sanitize(dump(30, 30)));
+    // Lists of DW-367 (ticket 13.15): the current item and the first four others, the current one at position 3.
+    const selectedSeason = (index: number, selected: boolean) => `<div data-uia="season-pane-item-${81000000 + index}" role="option" aria-selected="${selected}" aria-label="${SEASON}">${SEASON}</div>`;
+    const seasons = (count: number, current: number | null) => Array.from({ length: count }, (_, i) => selectedSeason(i, i + 1 === current)).join('');
+    const episodeItem = (state: 'closed' | 'playing' | 'preview-open', marker: string) =>
+      `<div data-uia="episode-pane-item" data-x="${marker}" aria-label="${SEASON}" role="option" aria-selected="${state !== 'closed'}"><div data-uia="episode-pane-item-number">${SEASON}</div>${state === 'closed' ? '' : `<div data-uia="episode-pane-item-${state === 'playing' ? 'now-playing' : 'preview-open'}"></div>`}</div>`;
+    const episodes = (count: number, playingAt: number | null, state: 'playing' | 'preview-open' = 'playing') =>
+      Array.from({ length: count }, (_, i) => episodeItem(i + 1 === playingAt ? state : 'closed', String(i + 1))).join('');
+    const panel = (seasonItems: string, episodeItems: string) =>
+      `<div data-uia="watch-video"><div data-uia="selector-episode"><div data-uia="season-pane">${seasonItems}</div><div data-uia="episode-pane">${episodeItems}</div></div></div>`;
+    const buttons = (document: Document) => [...document.querySelectorAll('[aria-label^="Przycisk "]')].map((element) => element.getAttribute('aria-label'));
 
-      expect(document.querySelectorAll('[data-uia^="season-pane-item-"]')).toHaveLength(MAX_PANEL_ITEMS);
-      expect(document.querySelectorAll('[data-uia="episode-pane-item"]')).toHaveLength(MAX_PANEL_ITEMS);
+    it('the list constants are 5 items and position 3', () => {
+      expect([PANEL_LIST_ITEMS, PANEL_LIST_CURRENT]).toEqual([5, 3]);
     });
 
-    it('an episode that plays now stays past the limit, and so does the one with its preview open', () => {
-      const playing = `<div data-uia="episode-pane-item"><div data-uia="episode-pane-item-now-playing"></div></div>`;
-      const previewOpen = `<div data-uia="episode-pane-item"><div data-uia="episode-pane-item-preview-open"></div></div>`;
-      const document = parse(sanitize(`<div data-uia="watch-video"><div data-uia="episode-pane">${episode.repeat(MAX_PANEL_ITEMS + 3)}${playing}${previewOpen}</div></div>`));
+    it('a list of 11 seasons with the 11th selected keeps 5 items, the selected one at position 3', () => {
+      const output = sanitize(panel(seasons(11, 11), ''));
+      const items = [...parse(output).querySelectorAll('[data-uia^="season-pane-item-"]')];
 
-      expect(document.querySelectorAll('[data-uia="episode-pane-item"]')).toHaveLength(MAX_PANEL_ITEMS + 2);
-      expect(document.querySelectorAll('[data-uia="episode-pane-item-now-playing"]')).toHaveLength(1);
-      expect(document.querySelectorAll('[data-uia="episode-pane-item-preview-open"]')).toHaveLength(1);
+      expect(items.map((element) => element.getAttribute('data-uia'))).toEqual([1, 2, 3, 4, 5].map((n) => `season-pane-item-${n}`));
+      expect(items.map((element) => element.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true', 'false', 'false']);
+      expect(output).not.toContain('Tajny');
+      expect(output).not.toContain('81000000');
+      expect(findForbidden(output)).toEqual([]);
+    });
+
+    it('a list of 12 episodes with the 8th playing keeps 5 items, the playing one at position 3', () => {
+      const items = [...parse(sanitize(panel('', episodes(12, 8)))).querySelectorAll('[data-uia="episode-pane-item"]')];
+
+      expect(items).toHaveLength(PANEL_LIST_ITEMS);
+      expect(items.map((element) => element.querySelector('[data-uia="episode-pane-item-now-playing"]') !== null)).toEqual([false, false, true, false, false]);
+    });
+
+    it('an episode with its preview open counts as the playing one', () => {
+      const items = [...parse(sanitize(panel('', episodes(12, 10, 'preview-open')))).querySelectorAll('[data-uia="episode-pane-item"]')];
+
+      expect(items.map((element) => element.querySelector('[data-uia="episode-pane-item-preview-open"]') !== null)).toEqual([false, false, true, false, false]);
+    });
+
+    it('the kept items are the current one and the first four others, in DOM order around it', () => {
+      const html = `<div data-uia="watch-video"><div data-uia="episode-pane">${Array.from({ length: 9 }, (_, i) => `<div data-uia="episode-pane-item"><div data-uia="episode-pane-item-number" role="${i === 6 ? 'slider' : 'button'}"></div>${i === 6 ? '<div data-uia="episode-pane-item-now-playing"></div>' : ''}</div>`).join('')}</div></div>`;
+      const roles = [...parse(sanitize(html)).querySelectorAll('[data-uia="episode-pane-item-number"]')].map((element) => element.getAttribute('role'));
+
+      // Slots 1-2 are the first two others, slot 3 the playing one (7th in DOM), slots 4-5 the third and fourth others.
+      expect(roles).toEqual(['button', 'button', 'slider', 'button', 'button']);
+    });
+
+    it('a short list keeps all items, the current one at position min(3, count)', () => {
+      const document = parse(sanitize(panel(seasons(2, 2), episodes(2, 2))));
+
+      expect([...document.querySelectorAll('[data-uia^="season-pane-item-"]')].map((element) => element.getAttribute('aria-selected'))).toEqual(['false', 'true']);
+      expect([...document.querySelectorAll('[data-uia="episode-pane-item"]')]).toHaveLength(2);
+      expect(document.querySelector('[data-uia="episode-pane-item"]:nth-of-type(2) [data-uia="episode-pane-item-now-playing"]')).not.toBeNull();
+    });
+
+    it('a list without a current item keeps the first 5 items in DOM order', () => {
+      const document = parse(sanitize(panel(seasons(11, null), episodes(12, null))));
+
+      expect([...document.querySelectorAll('[data-uia^="season-pane-item-"]')].map((element) => element.getAttribute('aria-selected'))).toEqual(['false', 'false', 'false', 'false', 'false']);
+      expect(document.querySelectorAll('[data-uia="episode-pane-item"]')).toHaveLength(5);
+      expect(document.querySelectorAll('[data-uia="episode-pane-item-now-playing"]')).toHaveLength(0);
+    });
+
+    it('a current item inside the first four stays in place, and the list still has 5 items', () => {
+      const names = [...parse(sanitize(panel(seasons(11, 2), ''))).querySelectorAll('[data-uia^="season-pane-item-"]')].map((element) => element.getAttribute('aria-selected'));
+
+      expect(names).toEqual(['false', 'false', 'true', 'false', 'false']);
+    });
+
+    it('the button numbers have no gaps, in document order, after items leave the list', () => {
+      const labels = buttons(parse(sanitize(panel(seasons(11, 11), episodes(12, 8)))));
+
+      expect(labels).toEqual(Array.from({ length: labels.length }, (_, i) => `Przycisk ${i + 1}`));
+      expect(labels).toHaveLength(10);
     });
 
     it('season items are numbered per list also when each one has a wrapper of its own', () => {

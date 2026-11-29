@@ -45,9 +45,9 @@ describe('fixtures of the player bar and panels', () => {
     const panel = document.querySelector('[data-uia="selector-episode"]')!;
 
     expect(panel).not.toBeNull();
-    // 11 seasons and 12 episodes in the dump: the list of seasons is whole, the episodes are cut at MAX_PANEL_ITEMS.
-    expect(panel.querySelectorAll('[data-uia^="season-pane-item-"]')).toHaveLength(11);
-    expect(panel.querySelectorAll('[data-uia="episode-pane-item"]')).toHaveLength(12);
+    // 11 seasons and 12 episodes in the dump: both lists are cut to 5 items, the current one at position 3 (DW-367).
+    expect(panel.querySelectorAll('[data-uia^="season-pane-item-"]')).toHaveLength(5);
+    expect(panel.querySelectorAll('[data-uia="episode-pane-item"]')).toHaveLength(5);
     expect(panel.querySelectorAll('[data-uia="episode-pane-item-now-playing"]')).toHaveLength(1);
     expect(panel.querySelectorAll('[data-uia="episode-pane-item-preview-open"]')).toHaveLength(1);
     expect(panel.querySelector('[data-uia="episode-pane-back"]')).not.toBeNull();
@@ -57,8 +57,8 @@ describe('fixtures of the player bar and panels', () => {
     const panel = parse(episodes).querySelector('[data-uia="selector-episode"]')!;
     const selected = (selector: string) => [...panel.querySelectorAll<HTMLElement>(`${selector}[aria-selected="true"]`)];
 
-    expect(panel.querySelectorAll('[role="option"]')).toHaveLength(24);
-    expect(selected('[data-uia^="season-pane-item-"]').map((season) => season.getAttribute('data-uia'))).toEqual(['season-pane-item-11']);
+    expect(panel.querySelectorAll('[role="option"]')).toHaveLength(11);
+    expect(selected('[data-uia^="season-pane-item-"]').map((season) => season.getAttribute('data-uia'))).toEqual(['season-pane-item-3']);
     const playing = selected('[data-uia="episode-pane-item"]');
     expect(playing).toHaveLength(1);
     expect(playing[0]!.querySelector('[data-uia="episode-pane-item-now-playing"]')).not.toBeNull();

@@ -32,8 +32,11 @@
     unlisted file, a removed guard, two names swapped in `$dpadFiles`, a deleted listed file and a top-level `return` in a
     step file must each be reported.
 
-    The cases use their own exclusion list (steps 5, 6 and 7 with DW-94, the list of story 7.26), so they do not depend on
-    what the script's list holds today.
+    The cases use their own exclusion lists (steps 5, 6 and 7 with DW-94, the list of story 7.26, and entries of step 14
+    with and without the optional `problem` prefix of DW-373), so they do not depend on what the script's list holds today.
+    The `problem` cases check that only the problems that start with the prefix are excluded (Ordinal), that a problem
+    of the same step with another start is counted, and that `watch-keys-r5:` and `watch-keys-next-late:`, which guard
+    the account, are counted in every case. The `list-shape` cases check that `problem` matches `^[a-z0-9-]+:$`.
 
     Exit code 0 only when every case passes, else 1.
 
@@ -178,19 +181,25 @@ function Report {
     else { $script:failures++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
 }
 
-# The script's list.
-$seen = @{}
-$listOk = $true
-$listDetail = ''
-foreach ($entry in $scriptList) {
-    $step = [string]$entry.step
-    if ($step -cnotmatch '^\d+[a-z]?\d*$') { $listOk = $false; $listDetail += "step '$step' does not match; " }
-    if ([string]::IsNullOrWhiteSpace([string]$entry.name)) { $listOk = $false; $listDetail += "step '$step' has no name; " }
-    if ([string]$entry.dw -cnotmatch '^DW-\d+$') { $listOk = $false; $listDetail += "step '$step' has dw '$($entry.dw)'; " }
-    if ($seen.ContainsKey($step)) { $listOk = $false; $listDetail += "step '$step' twice; " }
-    $seen[$step] = $true
+# The shape of a list: the problems found in it, '' when it is right. An entry may have `problem`, a message prefix (DW-373).
+function Get-ListShapeProblems([object[]]$List) {
+    $seen = @{}
+    $found = ''
+    foreach ($entry in $List) {
+        $step = [string]$entry.step
+        if ($step -cnotmatch '^\d+[a-z]?\d*$') { $found += "step '$step' does not match; " }
+        if ([string]::IsNullOrWhiteSpace([string]$entry.name)) { $found += "step '$step' has no name; " }
+        if ([string]$entry.dw -cnotmatch '^DW-\d+$') { $found += "step '$step' has dw '$($entry.dw)'; " }
+        if ($null -ne $entry.problem -and [string]$entry.problem -cnotmatch '^[a-z0-9-]+:$') { $found += "step '$step' has problem '$($entry.problem)'; " }
+        if ($seen.ContainsKey($step)) { $found += "step '$step' twice; " }
+        $seen[$step] = $true
+    }
+    return $found
 }
-Report -Name ('script-list ({0} entries: {1})' -f $scriptList.Count, ((@($scriptList | ForEach-Object { '{0} {1} {2}' -f $_.step, $_.name, $_.dw })) -join ', ')) -Ok $listOk -Detail $listDetail
+
+# The script's list.
+$listDetail = Get-ListShapeProblems $scriptList
+Report -Name ('script-list ({0} entries: {1})' -f $scriptList.Count, ((@($scriptList | ForEach-Object { '{0} {1} {2}{3}' -f $_.step, $_.name, $_.dw, $(if ($null -ne $_.problem) { ' ' + $_.problem } else { '' }) })) -join ', ')) -Ok ($listDetail.Length -eq 0) -Detail $listDetail
 
 # The split files, on the real tree.
 $lineLimit = if ($BreakCase -ceq 'split-files') { 0 } else { 600 }
@@ -285,6 +294,8 @@ $list = @(
     [ordered]@{ step = '7'; name = 'modal'; dw = 'DW-94' }
 )
 $all = @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17')
+$prefixList = @([ordered]@{ step = '14'; name = 'paused left'; dw = 'DW-1'; problem = 'watch-keys-paused-left:' })
+$wholeStepList = @([ordered]@{ step = '14'; name = 'paused left'; dw = 'DW-1' })
 
 # Each case: the verdict's inputs and what must hold. `lines` must each be among the excluded lines; `noLines` must not
 # match any of them; `counted` must each be among the counted problems, `countedCount` is their number.
@@ -364,7 +375,36 @@ $cases = @(
         code = 1; status = 'FAIL'; countedCount = 3 },
     @{ name = 'break-step-never-entered'
         in = @{ Problems = @((P 'end' '-BreakStep 8: the run never entered that step')); Excluded = $list; Entered = @('1', '2') }
-        code = 1; status = 'FAIL'; countedCount = 1; counted = @('[end] -BreakStep 8: the run never entered that step') }
+        code = 1; status = 'FAIL'; countedCount = 1; counted = @('[end] -BreakStep 8: the run never entered that step') },
+    # `problem` of an entry (DW-373): a message prefix, so only those problems of the step are excluded.
+    @{ name = 'problem-prefix-matches'
+        in = @{ Problems = @((P '14' 'watch-keys-paused-left: t is 3, expected from 1 to 2 (outcome no-seek)')); Excluded = $prefixList; Entered = $all }
+        code = 0; status = 'PASS'; countedCount = 0; lines = @('excluded 14 paused left (DW-1): watch-keys-paused-left: t is 3, expected from 1 to 2 (outcome no-seek)') },
+    @{ name = 'problem-prefix-other-problem-counts'
+        in = @{ Problems = @((P '14' 'watch-keys-held: 2 rings')); Excluded = $prefixList; Entered = $all }
+        code = 1; status = 'FAIL'; countedCount = 1; counted = @('[14] watch-keys-held: 2 rings') },
+    @{ name = 'problem-prefix-mixed'
+        in = @{ Problems = @((P '14' 'watch-keys-paused-left: t is 3'), (P '14' 'watch-keys-held: 2 rings')); Excluded = $prefixList; Entered = $all }
+        code = 1; status = 'FAIL'; countedCount = 1; counted = @('[14] watch-keys-held: 2 rings'); lines = @('excluded 14 paused left (DW-1): watch-keys-paused-left: t is 3') },
+    @{ name = 'problem-prefix-is-case-sensitive'
+        in = @{ Problems = @((P '14' 'Watch-keys-paused-left: t is 3')); Excluded = $prefixList; Entered = $all }
+        code = 1; status = 'FAIL'; countedCount = 1; counted = @('[14] Watch-keys-paused-left: t is 3') },
+    @{ name = 'problem-prefix-other-step-counts'
+        in = @{ Problems = @((P '13' 'watch-keys-paused-left: t is 3')); Excluded = $prefixList; Entered = $all }
+        code = 1; status = 'FAIL'; countedCount = 1; counted = @('[13] watch-keys-paused-left: t is 3') },
+    @{ name = 'no-problem-field-excludes-the-whole-step'
+        in = @{ Problems = @((P '14' 'watch-keys-held: 2 rings')); Excluded = $wholeStepList; Entered = $all }
+        code = 0; status = 'PASS'; countedCount = 0; lines = @('excluded 14 paused left (DW-1): watch-keys-held: 2 rings') },
+    # The two problems that guard the account are never excluded, with or without a prefix (DW-373).
+    @{ name = 'account-r5-counts-in-whole-step-entry'
+        in = @{ Problems = @((P '14' 'watch-keys-r5: trustedKeyDispatched x1 after OK on player-skip-intro')); Excluded = $wholeStepList; Entered = $all }
+        code = 1; status = 'FAIL'; countedCount = 1; counted = @('[14] watch-keys-r5: trustedKeyDispatched x1 after OK on player-skip-intro') },
+    @{ name = 'account-next-late-counts-in-whole-step-entry'
+        in = @{ Problems = @((P '14' 'watch-keys-next-late: left 6000 ms after the next-episode button, its countdown is 5-10 s')); Excluded = $wholeStepList; Entered = $all }
+        code = 1; status = 'FAIL'; countedCount = 1; counted = @('[14] watch-keys-next-late: left 6000 ms after the next-episode button, its countdown is 5-10 s') },
+    @{ name = 'account-r5-counts-in-prefix-entry-of-its-own-name'
+        in = @{ Problems = @((P '14' 'watch-keys-r5: the ring is not on player-skip-intro after OK')); Excluded = @([ordered]@{ step = '14'; name = 'r5'; dw = 'DW-1'; problem = 'watch-keys-r5:' }); Entered = $all }
+        code = 1; status = 'FAIL'; countedCount = 1; counted = @('[14] watch-keys-r5: the ring is not on player-skip-intro after OK') }
 )
 
 foreach ($c in $cases) {
@@ -390,6 +430,17 @@ foreach ($c in $cases) {
     }
     catch { $detail.Add('THROW: ' + $_.Exception.Message) }
     Report -Name ('case {0}' -f $c.name) -Ok ($detail.Count -eq 0) -Detail ($detail -join '; ')
+}
+
+# The shape of `problem`: a lower-case prefix that ends in a colon, else `script-list` fails.
+foreach ($sc in @(
+        @{ name = 'prefix'; problem = 'watch-keys-paused-left:'; ok = $true },
+        @{ name = 'no colon'; problem = 'watch-keys-paused-left'; ok = $false },
+        @{ name = 'upper case'; problem = 'Watch-keys:'; ok = $false },
+        @{ name = 'empty'; problem = ''; ok = $false },
+        @{ name = 'text after the colon'; problem = 'watch-keys: x'; ok = $false })) {
+    $got = Get-ListShapeProblems @([ordered]@{ step = '14'; name = 'n'; dw = 'DW-1'; problem = $sc.problem })
+    Report -Name ('list-shape problem {0}' -f $sc.name) -Ok (($got.Length -eq 0) -eq $sc.ok) -Detail "got [$got]"
 }
 
 # PASS claims: no claim of an excluded step, or of a step holding an excluded sub-step.
