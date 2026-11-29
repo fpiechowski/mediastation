@@ -3838,6 +3838,7 @@ owner: initiative-headless-tests
 status: open
 Update 2026-11-28 (auto), Build lead epic-netflix-player, kontrole scalenia 13.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): jedna porażka w biegu 3 z 3 pełnych `dotnet test` (`SingleInstanceTests.cs:77`, `Assert.True` = False); biegi 1 i 2 zielone; gałąź 13.1 nie zmienia `src/` ani `tests/`.
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
+Update 2026-11-29 (auto), Epic lead epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): w epice czerwony w pełnym `dotnet test --filter "Category!=Desktop"` co najmniej 4 razy (Dev 14.11 dwa razy, Dev 14.10 raz, kontrola scalenia 14.12 raz, `Assert.True() Failure` w 5 ms); ani 14.10, 14.11, ani 14.12 nie dotykają `SingleInstance`. Kontrola scalenia 14.10 miała też jeden czerwony test bez zapisanej nazwy (drugi przebieg zielony).
 
 ### DW-349: `check-moonlight-host.ps1` i `check-moonlight-return.ps1` piszą `config\apps.json` i `settings.json` użytkownika.
 origin: Dev 11.20 (plan, 2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4300,4 +4301,13 @@ source_spec: epic-daily-use, ticket 14.2 (review, adversarial 14)
 severity: low (rzadkie: wymaga ponownego użycia pid, gdy ktoś jeszcze trzyma event)
 reason: Stary supervisor (14.2) uznaje istnienie `Local\MediaStation.Ready.<pid>` za dowód życia nowego. Jeśli pid nowego supervisora był pidem dawnego supervisora, a jego event trzyma jeszcze inny proces (np. osierocone dziecko), event istnieje, zanim nowy go utworzy. Naprawa: konstruktor z `out bool createdNew`, przy `false` wpis `warn` i `Reset()`. Poza plikami planu 14.2.
 owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open
+
+### DW-395: `NativeAppHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start` bywa czerwony w pełnym `dotnet test`.
+origin: Epic lead epic-daily-use, kontrola scalenia 14.12, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `tests/MediaStation.Core.Tests/NativeAppHostTests.cs` (`A_probe_racing_a_start_gives_one_session_and_no_process_start`)
+source_spec: epic-daily-use, kontrola scalenia 14.12 (gałąź zmienia tylko `web/shell` i DESIGN.md, bez C#)
+severity: low (test wyścigu: jedna porażka po 14 s w pełnym przebiegu obu projektów; ten sam kod przeszedł zielono w kontrolach scalenia 14.4, 14.6 i 14.7 oraz na `master` po 14.7, 5639 testów)
+reason: Komunikat: `No CommandCompleted 1; facts: AppWindowAttached { AppId = plex, Hwnd = 7001, RootPid = 700, Adopted = True }, CommandFailed { CmdId = 1, ErrorCode = Unexpected }`. Sonda adopcji wygrała z poleceniem startu i polecenie skończyło się `Unexpected`, a test oczekuje `CommandCompleted`. Zależność od kolejności wątków albo od czasu pod obciążeniem; przyczyny nie ustalono. Poprawka (test albo kod): deterministyczne zsynchronizowanie sondy i startu w teście, albo sprawdzenie, czy `Unexpected` przy adopcji w trakcie startu to błąd kodu.
+owner: initiative-headless-tests
 status: open
