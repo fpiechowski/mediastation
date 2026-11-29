@@ -3,7 +3,7 @@ title: "Kropka na zakładce jest zbyt ściśnięta poziomo"
 type: bugfix
 ticket: 12
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '480279e727518b3c028d4f6ce6ffa7a5880f1202'
 route: full
 route_source: pinned
