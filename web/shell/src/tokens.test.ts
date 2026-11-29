@@ -136,9 +136,13 @@ describe('tokens.css mirrors the frontmatter of DESIGN.md', () => {
     expect(normalize(property(name))).toBe(normalize(token(path)));
   });
 
-  it('--tab-padding-x is the horizontal padding of components.tab', () => {
-    const [, horizontal] = token('components.tab.padding').split(/\s+/);
-    expect(property('--tab-padding-x')).toBe(horizontal);
+  it('--tab-padding-right and --tab-padding-left are the right and left padding of components.tab', () => {
+    // CSS shorthand order: top right bottom left.
+    const [top, right, bottom, left] = token('components.tab.padding').split(/\s+/);
+    expect(top).toBe('0');
+    expect(bottom).toBe('0');
+    expect(property('--tab-padding-right')).toBe(right);
+    expect(property('--tab-padding-left')).toBe(left);
   });
 
   it('--font-family starts from Roboto Flex, the family of every typography token', () => {
