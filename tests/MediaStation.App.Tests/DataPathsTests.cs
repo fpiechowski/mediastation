@@ -33,4 +33,13 @@ public class DataPathsTests
 
         Assert.Equal(@"C:\r\rejected-versions.json", paths.RejectedVersions);
     }
+
+    /// <summary>The probation file (AD-17, ticket 14.3, DW-328) sits in the data root itself, for the same reasons as the list of rejected versions.</summary>
+    [Fact]
+    public void The_probation_file_is_probation_json_in_the_data_root()
+    {
+        var paths = new DataPaths(@"C:\r");
+
+        Assert.Equal(@"C:\r\probation.json", paths.Probation);
+    }
 }

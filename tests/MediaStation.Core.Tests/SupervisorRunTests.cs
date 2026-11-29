@@ -422,9 +422,10 @@ public partial class SupervisorRunTests
         bool withoutInstall = false,
         string? rollbackTo = null,
         FakeRejected? rejected = null,
-        FakeFolders? folders = null) =>
+        FakeFolders? folders = null,
+        FakeProbation? probation = null) =>
         SupervisorRun.RunAsync(
-            new SupervisorPorts(launcher, launcher.Readiness, handoff ?? new FakeHandoff(), rejected ?? new FakeRejected(), folders ?? new FakeFolders()),
+            new SupervisorPorts(launcher, launcher.Readiness, handoff ?? new FakeHandoff(), rejected ?? new FakeRejected(), folders ?? new FakeFolders(), probation ?? new FakeProbation()),
             log,
             time,
             new SupervisorContext(Exe, Folder, 5000, withoutInstall ? null : install ?? DefaultInstall, rollbackTo),
@@ -452,6 +453,7 @@ public partial class SupervisorRunTests
         private int _readinessTimersCreated;
         private int _pollTimersCreated;
         private int _pollsAdvanced;
+        private int _probationRetryTimersCreated;
 
         /// <summary>The backoff waits; the limit of readiness of a probation child is counted apart, so the settle of a backoff does not mistake it for one.</summary>
         public int TimersCreated => Volatile.Read(ref _timersCreated);
@@ -460,6 +462,9 @@ public partial class SupervisorRunTests
 
         /// <summary>The steps of the observation of a new supervisor (ticket 14.2); counted apart, so the settle of a backoff does not mistake them for one.</summary>
         public int PollTimersCreated => Volatile.Read(ref _pollTimersCreated);
+
+        /// <summary>The pauses between the tries to read the probation file (ticket 14.3); counted apart, so the settle of a backoff does not mistake them for one.</summary>
+        public int ProbationRetryTimersCreated => Volatile.Read(ref _probationRetryTimersCreated);
 
         /// <summary>
         /// Moves the clock by one step of the observation, <paramref name="steps"/> times; each step waits until the observation has made the timer that the step fires,
@@ -484,6 +489,10 @@ public partial class SupervisorRunTests
             else if (dueTime == SupervisorRun.HandoffObservationPoll)
             {
                 Interlocked.Increment(ref _pollTimersCreated);
+            }
+            else if (dueTime == SupervisorRun.ProbationReadRetry)
+            {
+                Interlocked.Increment(ref _probationRetryTimersCreated);
             }
             else
             {
@@ -678,6 +687,62 @@ public partial class SupervisorRunTests
 
             Written.Add(text);
             Text = text;
+        }
+    }
+
+    /// <summary>The probation file: the text, the first reads that throw, the errors of a write and of a delete, and the calls in order (a test can share the list with <see cref="FakeHandoff.Calls"/>).</summary>
+    private sealed class FakeProbation : IProbationFile
+    {
+        public string? Text { get; set; }
+
+        /// <summary>The first n calls of <c>Read</c> throw.</summary>
+        public int ReadFailures { get; set; }
+
+        public Exception? WriteError { get; set; }
+
+        public Exception? DeleteError { get; set; }
+
+        public int Reads { get; private set; }
+
+        public List<string> Written { get; } = [];
+
+        public int Deletes { get; private set; }
+
+        public List<string> Calls { get; set; } = [];
+
+        public string? Read()
+        {
+            Reads++;
+            if (Reads <= ReadFailures)
+            {
+                throw new IOException("locked");
+            }
+
+            return Text;
+        }
+
+        public void Write(string text)
+        {
+            Calls.Add($"probation write {text}");
+            if (WriteError is { } error)
+            {
+                throw error;
+            }
+
+            Written.Add(text);
+            Text = text;
+        }
+
+        public void Delete()
+        {
+            Calls.Add("probation delete");
+            Deletes++;
+            if (DeleteError is { } error)
+            {
+                throw error;
+            }
+
+            Text = null;
         }
     }
 

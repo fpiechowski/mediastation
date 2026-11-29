@@ -237,6 +237,60 @@ public sealed class VersionFolderStoreTests : IDisposable
     }
 
     [Fact]
+    public void The_probation_file_is_absent_then_written_in_a_new_directory_then_replaced_without_a_leftover_temporary_file()
+    {
+        var path = Path.Combine(_tmp, "root", "probation.json");
+        var file = new ProbationFileStore(path);
+
+        Assert.Null(file.Read());
+
+        file.Write("{\"first\":1}");
+        Assert.Equal("{\"first\":1}", file.Read());
+
+        file.Write("{\"second\":2}");
+        Assert.Equal("{\"second\":2}", file.Read());
+        Assert.False(File.Exists(path + ".tmp"));
+        Assert.Equal([path], Directory.GetFiles(Path.GetDirectoryName(path)!));
+    }
+
+    [Fact]
+    public void Deleting_the_probation_file_removes_it_and_deleting_a_missing_one_does_not_throw()
+    {
+        var path = Path.Combine(_tmp, "probation.json");
+        var file = new ProbationFileStore(path);
+
+        file.Delete();
+        file.Write("{}");
+        Assert.True(File.Exists(path));
+
+        file.Delete();
+        Assert.False(File.Exists(path));
+        Assert.Null(file.Read());
+    }
+
+    [Fact]
+    public void Deleting_the_probation_file_in_a_folder_that_does_not_exist_does_not_throw()
+    {
+        var file = new ProbationFileStore(Path.Combine(_tmp, "no-such-root", "probation.json"));
+
+        file.Delete();
+
+        Assert.Null(file.Read());
+    }
+
+    [Fact]
+    public void The_probation_file_has_no_byte_order_mark_and_keeps_the_text_of_the_record()
+    {
+        var path = Path.Combine(_tmp, "probation.json");
+        var text = ProbationFile.Serialize(new ProbationRecord("1.2.4", "1.2.3", 2));
+
+        new ProbationFileStore(path).Write(text);
+
+        Assert.Equal((byte)'{', File.ReadAllBytes(path)[0]);
+        Assert.Equal(new RequestParse<ProbationRecord>.Parsed(new ProbationRecord("1.2.4", "1.2.3", 2)), ProbationFile.Parse(File.ReadAllText(path)));
+    }
+
+    [Fact]
     public void The_list_file_has_no_byte_order_mark()
     {
         var path = Path.Combine(_tmp, "rejected-versions.json");

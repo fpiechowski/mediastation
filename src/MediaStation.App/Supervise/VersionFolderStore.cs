@@ -136,3 +136,32 @@ public sealed class RejectedVersionsFile(string path) : IRejectedVersionsFile
         AtomicFile.WriteAllText(path, text);
     }
 }
+
+/// <summary>The probation file in the data root (AD-17, ticket 14.3, DW-328). The write is atomic, like the list of rejected versions; a missing file is no failure of <see cref="Delete"/>.</summary>
+public sealed class ProbationFileStore(string path) : IProbationFile
+{
+    public string? Read() => File.Exists(path) ? File.ReadAllText(path) : null;
+
+    public void Write(string text)
+    {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        AtomicFile.WriteAllText(path, text);
+    }
+
+    public void Delete()
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // No data root yet means no file; a missing file is no failure, and neither is a missing folder.
+        }
+    }
+}

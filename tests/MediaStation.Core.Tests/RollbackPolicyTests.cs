@@ -6,8 +6,51 @@ namespace MediaStation.Core.Tests;
 /// <summary>The policy of the rollback (AD-17, ticket 11.12): three failed starts in a row, the end of the probation at the first readiness, and the limit of time.</summary>
 public class RollbackPolicyTests
 {
-    private static RollbackPolicy Policy(string? rollbackTo = "1.0.0", bool installed = true, TimeProvider? time = null) =>
-        new(rollbackTo, installed, time ?? new FakeTimeProvider());
+    private static RollbackPolicy Policy(string? rollbackTo = "1.0.0", bool installed = true, TimeProvider? time = null, int failedStarts = 0) =>
+        new(rollbackTo, installed, time ?? new FakeTimeProvider(), failedStarts);
+
+    // The count that comes from the probation file (AD-17, ticket 14.3, DW-328).
+
+    [Fact]
+    public void A_count_of_two_from_the_file_makes_the_first_failed_start_roll_back()
+    {
+        var policy = Policy(failedStarts: 2);
+
+        Assert.Equal(2, policy.FailedStarts);
+        Assert.Equal(new RollbackDecision.RollBack("1.0.0", 3), policy.OnFailedStart());
+    }
+
+    [Fact]
+    public void A_count_of_one_from_the_file_leaves_one_restart_before_the_rollback()
+    {
+        var policy = Policy(failedStarts: 1);
+
+        Assert.IsType<RollbackDecision.Restart>(policy.OnFailedStart());
+        Assert.Equal(new RollbackDecision.RollBack("1.0.0", 3), policy.OnFailedStart());
+    }
+
+    [Fact]
+    public void A_count_above_the_limit_is_cut_to_the_limit_and_a_negative_count_to_zero()
+    {
+        var high = Policy(failedStarts: 7);
+        var negative = Policy(failedStarts: -4);
+
+        Assert.Equal(3, high.FailedStarts);
+        Assert.Equal(new RollbackDecision.RollBack("1.0.0", 3), high.OnFailedStart());
+        Assert.Equal(0, negative.FailedStarts);
+        Assert.IsType<RollbackDecision.Restart>(negative.OnFailedStart());
+    }
+
+    [Fact]
+    public void The_version_to_go_back_to_is_exposed_and_a_count_from_the_file_changes_nothing_without_a_probation()
+    {
+        Assert.Equal("1.0.0", Policy().RollbackTo);
+        Assert.Null(Policy(rollbackTo: null).RollbackTo);
+
+        var inactive = Policy(rollbackTo: null, failedStarts: 2);
+        Assert.False(inactive.IsActive);
+        Assert.IsType<RollbackDecision.Restart>(inactive.OnFailedStart());
+    }
 
     [Fact]
     public void The_limits_are_three_starts_and_120_seconds()

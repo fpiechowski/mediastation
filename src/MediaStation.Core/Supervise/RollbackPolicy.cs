@@ -36,14 +36,19 @@ public sealed class RollbackPolicy
 
     /// <param name="rollbackTo">The value of <c>--rollback-to</c>; null or a name that is not a version folder name gives no probation.</param>
     /// <param name="installed">True when the supervisor has an installation (<c>install.json</c>).</param>
-    public RollbackPolicy(string? rollbackTo, bool installed, TimeProvider time)
+    /// <param name="failedStarts">The failed starts the probation begins with (from the probation file, ticket 14.3); cut to 0 and <see cref="FailedStartsLimit"/>.</param>
+    public RollbackPolicy(string? rollbackTo, bool installed, TimeProvider time, int failedStarts = 0)
     {
         ArgumentNullException.ThrowIfNull(time);
 
         _time = time;
         _rollbackTo = rollbackTo;
         _active = installed && VersionFolder.IsValidName(rollbackTo);
+        _failedStarts = Math.Clamp(failedStarts, 0, FailedStartsLimit);
     }
+
+    /// <summary>The version the probation goes back to; <c>null</c> when the supervisor has none.</summary>
+    public string? RollbackTo => _rollbackTo;
 
     /// <summary>True from the start of the supervisor until the first readiness (or a failed rollback).</summary>
     public bool IsActive => _active;

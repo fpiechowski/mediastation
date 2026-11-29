@@ -133,12 +133,29 @@ public interface IVersionFolders
     void Delete(string versionDir);
 }
 
+/// <summary>The probation file in the data root (AD-17, ticket 14.3, DW-328). The adapter in App writes it atomically.</summary>
+public interface IProbationFile
+{
+    /// <summary>The text of the file, or <c>null</c> when there is none.</summary>
+    /// <exception cref="Exception">Any failure to read; <see cref="SupervisorRun"/> tries three times, then treats the file as unreadable.</exception>
+    string? Read();
+
+    /// <summary>Writes the text over the file, atomically.</summary>
+    /// <exception cref="Exception">Any failure to write; <see cref="SupervisorRun"/> logs it (<c>superviseProbationWriteFailed</c>) and goes on.</exception>
+    void Write(string text);
+
+    /// <summary>Deletes the file; a missing file is no failure.</summary>
+    /// <exception cref="Exception">Any failure to delete; <see cref="SupervisorRun"/> logs it (<c>superviseProbationDeleteFailed</c>) and goes on.</exception>
+    void Delete();
+}
+
 public sealed record SupervisorPorts(
     IChildLauncher Launcher,
     IReadinessEvent Readiness,
     IHandoffPort Handoff,
     IRejectedVersionsFile Rejected,
-    IVersionFolders Folders);
+    IVersionFolders Folders,
+    IProbationFile Probation);
 
 /// <summary>
 /// What the supervisor knows about itself: its exe, folder, pid, installation (<c>null</c> without <c>install.json</c>) and the version
@@ -166,6 +183,11 @@ public static class SupervisorRun
     /// <summary>The step of the observation: every step looks at the event, then at the process.</summary>
     public static readonly TimeSpan HandoffObservationPoll = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>The pause between the tries to read the probation file, and the number of tries (AD-17, ticket 14.3): a file that a virus scanner holds is read a moment later.</summary>
+    public static readonly TimeSpan ProbationReadRetry = TimeSpan.FromMilliseconds(200);
+
+    public const int ProbationReadAttempts = 3;
+
     public static async Task<int> RunAsync(
         SupervisorPorts ports,
         ILog log,
@@ -181,7 +203,7 @@ public static class SupervisorRun
         ArgumentException.ThrowIfNullOrEmpty(context.WorkingDirectory);
 
         var backoff = new SupervisorBackoff();
-        var run = new RunState(ports, log, time, context, new RollbackPolicy(context.RollbackTo, context.Install is not null, time));
+        var run = new RunState(ports, log, time, context, await StartProbationAsync(ports, log, time, context, cancellationToken).ConfigureAwait(false));
         while (true)
         {
             ports.Readiness.Reset();
@@ -195,7 +217,7 @@ public static class SupervisorRun
             {
                 // A start that throws never reported readiness, so it extends the running sequence of failures.
                 // On the third failed start the exception goes into the `superviseRollback` entry; a failed rollback falls through to the entry below, so one failure is one entry.
-                if (run.Policy.OnFailedStart() is RollbackDecision.RollBack rollBack
+                if (OnFailedStart(run) is RollbackDecision.RollBack rollBack
                     && await TryRollbackAsync(run, rollBack, childPid: null, exitCode: null, cancellationToken, startError: ex).ConfigureAwait(false) is { } startRolledBackCode)
                 {
                     return startRolledBackCode;
@@ -234,7 +256,7 @@ public static class SupervisorRun
             if (run.Policy.IsActive)
             {
                 // On probation every end without readiness is a failed start, whatever the code: a version that does not start with this installation is bad.
-                if (run.Policy.OnFailedStart() is RollbackDecision.RollBack rollBack
+                if (OnFailedStart(run) is RollbackDecision.RollBack rollBack
                     && await TryRollbackAsync(run, rollBack, pid, exitCode, cancellationToken).ConfigureAwait(false) is { } rolledBackCode)
                 {
                     return rolledBackCode;
@@ -386,8 +408,137 @@ public static class SupervisorRun
         if (!run.CleanedUp && install is not null)
         {
             run.CleanedUp = true;
+            DeleteProbation(run.Ports, run.Log);
             Cleanup(run, install);
         }
+    }
+
+    /// <summary>
+    /// The probation at the start of the run (AD-17, ticket 14.3, DW-328): reads the probation file (only with an installation), decides with <see cref="ProbationStart.Resolve"/>, deletes the file of
+    /// another version, writes the file when the flag asks for it and returns the policy. No operation on the file throws: a failure is an entry and the run goes on.
+    /// </summary>
+    private static async Task<RollbackPolicy> StartProbationAsync(
+        SupervisorPorts ports,
+        ILog log,
+        TimeProvider time,
+        SupervisorContext context,
+        CancellationToken cancellationToken)
+    {
+        if (context.Install is not { } install)
+        {
+            return new RollbackPolicy(context.RollbackTo, installed: false, time);
+        }
+
+        var read = await ReadProbationAsync(ports, time, cancellationToken).ConfigureAwait(false);
+        if (read is ProbationRead.Unreadable unreadable)
+        {
+            log.Warn(Src, "superviseProbationUnreadable", new Dictionary<string, object?> { ["reason"] = unreadable.Reason }, unreadable.Exception);
+        }
+
+        var plan = ProbationStart.Resolve(context.RollbackTo, install.CurrentVersion, read);
+        if (plan.StaleVersion is { } stale)
+        {
+            log.Info(Src, "superviseProbationStale", new Dictionary<string, object?> { ["version"] = stale });
+            DeleteProbation(ports, log);
+        }
+
+        var policy = new RollbackPolicy(plan.RollbackTo, installed: true, time, plan.FailedStarts);
+        if (plan.Resumed && policy.IsActive)
+        {
+            log.Info(
+                Src,
+                "superviseProbationResumed",
+                new Dictionary<string, object?> { ["version"] = install.CurrentVersion, ["rollbackTo"] = plan.RollbackTo, ["failedStarts"] = policy.FailedStarts });
+        }
+
+        if (plan.Write && policy.IsActive)
+        {
+            WriteProbation(ports, log, new ProbationRecord(install.CurrentVersion, plan.RollbackTo!, 0));
+        }
+
+        return policy;
+    }
+
+    /// <summary>Reads the probation file, up to <see cref="ProbationReadAttempts"/> tries <see cref="ProbationReadRetry"/> apart when <c>Read</c> throws; a wrong text is unreadable at once (a write is atomic, so a second try would not help).</summary>
+    private static async Task<ProbationRead> ReadProbationAsync(SupervisorPorts ports, TimeProvider time, CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            string? text;
+            try
+            {
+                text = ports.Probation.Read();
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (attempt >= ProbationReadAttempts)
+                {
+                    return new ProbationRead.Unreadable("readFailed", ex);
+                }
+
+                await Task.Delay(ProbationReadRetry, time, cancellationToken).ConfigureAwait(false);
+                continue;
+            }
+
+            if (text is null)
+            {
+                return new ProbationRead.None();
+            }
+
+            return ProbationFile.Parse(text) switch
+            {
+                RequestParse<ProbationRecord>.Parsed parsed => new ProbationRead.Parsed(parsed.Value),
+                RequestParse<ProbationRecord>.Invalid invalid => new ProbationRead.Unreadable(invalid.Reason),
+                _ => new ProbationRead.Unreadable("notJson"),
+            };
+        }
+    }
+
+    /// <summary>Writes the probation file; a failure is <c>superviseProbationWriteFailed</c> and never stops the caller. Returns whether the file was written.</summary>
+    private static bool WriteProbation(SupervisorPorts ports, ILog log, ProbationRecord record)
+    {
+        try
+        {
+            ports.Probation.Write(ProbationFile.Serialize(record));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            log.Warn(
+                Src,
+                "superviseProbationWriteFailed",
+                new Dictionary<string, object?> { ["version"] = record.Version, ["rollbackTo"] = record.RollbackTo, ["failedStarts"] = record.FailedStarts },
+                ex);
+            return false;
+        }
+    }
+
+    /// <summary>Deletes the probation file; a failure is <c>superviseProbationDeleteFailed</c> and never stops the caller.</summary>
+    private static void DeleteProbation(SupervisorPorts ports, ILog log)
+    {
+        try
+        {
+            ports.Probation.Delete();
+        }
+        catch (Exception ex)
+        {
+            log.Warn(Src, "superviseProbationDeleteFailed", new Dictionary<string, object?>(), ex);
+        }
+    }
+
+    /// <summary>
+    /// A failed start: the policy counts it and, on probation, the file gets the new count before the backoff or the rollback (AD-17, ticket 14.3). The whole record is written, so a file that
+    /// a failed handoff deleted comes back with the next failed start.
+    /// </summary>
+    private static RollbackDecision OnFailedStart(RunState run)
+    {
+        var decision = run.Policy.OnFailedStart();
+        if (run.Policy.IsActive && run.Context.Install is { } install && run.Policy.RollbackTo is { } rollbackTo)
+        {
+            WriteProbation(run.Ports, run.Log, new ProbationRecord(install.CurrentVersion, rollbackTo, run.Policy.FailedStarts));
+        }
+
+        return decision;
     }
 
     /// <summary>
@@ -507,6 +658,17 @@ public static class SupervisorRun
             var failed = new Dictionary<string, object?> { ["reason"] = failure.Reason, ["version"] = decision.ToVersion };
             failure.AddTo(failed);
             run.Log.Error(Src, "superviseRollbackFailed", failure.Exception, failed);
+
+            // A refused plan ends the probation, so the file goes. A transient cause keeps the probation, with the count at the limit (AD-17, ticket 14.3, the Delete rule): the file is written
+            // again, because the supervisor of the version to go back to may have started and deleted it as stale (a file of another version) before it ended.
+            if (!RollbackPolicy.IsTransientFailure(failure.Reason))
+            {
+                DeleteProbation(run.Ports, run.Log);
+            }
+            else
+            {
+                WriteProbation(run.Ports, run.Log, new ProbationRecord(install.CurrentVersion, decision.ToVersion, RollbackPolicy.FailedStartsLimit));
+            }
         }
 
         var planResult = SupervisorHandoff.PlanRollback(install, decision.ToVersion, run.Ports.Handoff.FileExists);
@@ -534,6 +696,9 @@ public static class SupervisorRun
                     ["supervisorPid"] = next.Id,
                     ["breakaway"] = next.Breakaway,
                 });
+
+            // The new supervisor lives and starts without probation: the file of the version that was rolled back from is done (before the wait after a refused breakaway).
+            DeleteProbation(run.Ports, run.Log);
             return await EndAfterSwitchAsync(run, next, cancellationToken).ConfigureAwait(false);
         }
     }
@@ -593,7 +758,21 @@ public static class SupervisorRun
         }
 
         var plan = planned.Plan;
-        var next = await SwitchAsync(run, plan, failure => Fail(log, childPid, failure, version), cancellationToken).ConfigureAwait(false);
+
+        // The file goes before the task is pointed at the new version, so the task never points at a version without it (AD-17, ticket 14.3, the Write rule).
+        var probationWritten = plan.RollbackTo is { } previous && WriteProbation(ports, log, new ProbationRecord(version, previous, 0));
+        var next = await SwitchAsync(
+            run,
+            plan,
+            failure =>
+            {
+                Fail(log, childPid, failure, version);
+                if (probationWritten && failure.TaskOnCurrent)
+                {
+                    DeleteProbation(ports, log);
+                }
+            },
+            cancellationToken).ConfigureAwait(false);
         if (next is null)
         {
             return null;
@@ -659,7 +838,7 @@ public static class SupervisorRun
         }
         catch (Exception ex)
         {
-            fail(new SwitchFailure("taskRepointFailed", ex));
+            fail(new SwitchFailure("taskRepointFailed", ex, TaskOnCurrent: true));
             return null;
         }
 
@@ -672,8 +851,7 @@ public static class SupervisorRun
         }
         catch (Exception ex)
         {
-            RestoreTask(run, plan);
-            fail(new SwitchFailure("startFailed", ex));
+            fail(new SwitchFailure("startFailed", ex, TaskOnCurrent: RestoreTask(run, plan)));
             return null;
         }
 
@@ -688,8 +866,7 @@ public static class SupervisorRun
             var observation = await ObserveAsync(run, next, cancellationToken).ConfigureAwait(false);
             if (observation.Failure is { } failure)
             {
-                RestoreTask(run, plan);
-                fail(failure);
+                fail(failure with { TaskOnCurrent = RestoreTask(run, plan) });
                 return null;
             }
 
@@ -705,18 +882,20 @@ public static class SupervisorRun
         }
     }
 
-    /// <summary>The task must not stay on a version whose supervisor did not prove it lives: point it back at this one (<c>superviseTaskRestoreFailed</c> when that fails too).</summary>
-    private static void RestoreTask(RunState run, HandoffPlan plan)
+    /// <summary>The task must not stay on a version whose supervisor did not prove it lives: point it back at this one (<c>superviseTaskRestoreFailed</c> when that fails too). Returns whether the task points at this version.</summary>
+    private static bool RestoreTask(RunState run, HandoffPlan plan)
     {
         var context = run.Context;
         try
         {
             run.Ports.Handoff.RepointTask(plan.TaskName, context.ExePath, SupervisorHandoff.TaskArguments, context.WorkingDirectory);
             run.Log.Info(Src, "superviseTaskRepointed", new Dictionary<string, object?> { ["taskName"] = plan.TaskName, ["exe"] = context.ExePath });
+            return true;
         }
         catch (Exception restoreEx)
         {
             run.Log.Error(Src, "superviseTaskRestoreFailed", restoreEx, new Dictionary<string, object?> { ["taskName"] = plan.TaskName, ["exe"] = context.ExePath });
+            return false;
         }
     }
 
@@ -792,8 +971,11 @@ public static class SupervisorRun
         }
     }
 
-    /// <summary>Why a handoff or a rollback step failed: the reason, the exception, and, once the new supervisor was started, its pid and (<c>newSupervisorExited</c>) its exit code.</summary>
-    private sealed record SwitchFailure(string Reason, Exception? Exception = null, int? SupervisorPid = null, int? ExitCode = null)
+    /// <summary>
+    /// Why a handoff or a rollback step failed: the reason, the exception, and, once the new supervisor was started, its pid and (<c>newSupervisorExited</c>) its exit code.
+    /// <paramref name="TaskOnCurrent"/> is true when the task points at this version after the failure (the repoint failed, or the task was pointed back).
+    /// </summary>
+    private sealed record SwitchFailure(string Reason, Exception? Exception = null, int? SupervisorPid = null, int? ExitCode = null, bool TaskOnCurrent = false)
     {
         public void AddTo(Dictionary<string, object?> data)
         {
