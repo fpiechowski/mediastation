@@ -129,7 +129,8 @@ function layoutBar(): void {
 
 const LIST_TOP = 100;
 const ITEM_HEIGHT = 100;
-const PANE_HEIGHT = 700;
+// Three items fit in the pane: the list of the fixture has the back item and 5 items (DW-367), so the ring of the playing one starts below the fold.
+const PANE_HEIGHT = 300;
 
 /** Where the pane and its items stand: the shown list in the rectangle of the root and visible, the other off to the side and `visibility: hidden`. */
 function layoutEpisodes(root: HTMLElement): void {
@@ -180,7 +181,7 @@ function showPanel(kind: Kind): HTMLElement {
         shownList = 'episodes';
         for (const season of shown.querySelectorAll('[data-uia^="season-pane-item-"]')) season.setAttribute('aria-selected', season === item ? 'true' : 'false');
         // Another season has no episode that plays now.
-        if (uia !== 'season-pane-item-11') for (const mark of shown.querySelectorAll('[data-uia="episode-pane-item-now-playing"]')) mark.remove();
+        if (uia !== 'season-pane-item-3') for (const mark of shown.querySelectorAll('[data-uia="episode-pane-item-now-playing"]')) mark.remove();
         for (const episode of shown.querySelectorAll('[data-uia="episode-pane-item"]')) episode.setAttribute('aria-selected', episode.querySelector('[data-uia="episode-pane-item-now-playing"]') === null ? 'false' : 'true');
       }
       layoutEpisodes(shown);
@@ -596,21 +597,21 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
     await openPanel(kind);
     const all = rows();
     expect(all[0]!.getAttribute('data-uia')).toBe('episode-pane-back');
-    expect(all).toHaveLength(13);
-    const playing = all[8]!;
+    expect(all).toHaveLength(6);
+    const playing = all[3]!;
     expect(playing.querySelector('[data-uia="episode-pane-item-now-playing"]')).not.toBeNull();
     expect(ringed()).toEqual([playing]);
 
     expect(press('left')).toBe('none');
     expect(press('right')).toBe('none');
-    for (let index = 7; index >= 0; index--) {
+    for (let index = 2; index >= 0; index--) {
       expect(press('up')).toBe('ring');
       expect(ringed()).toEqual([all[index]]);
     }
     expect(press('up')).toBe('none');
     expect(ringNames()).toEqual(['episode-pane-back']);
-    for (let index = 1; index <= 12; index++) expect(press('down')).toBe('ring');
-    expect(ringed()).toEqual([all[12]]);
+    for (let index = 1; index <= 5; index++) expect(press('down')).toBe('ring');
+    expect(ringed()).toEqual([all[5]]);
     expect(press('down')).toBe('none');
     expect(clicks).toEqual([]);
     expect(seen.filter((entry) => entry.type.includes('down'))).toEqual([]);
@@ -620,7 +621,7 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
   it('the list scrolls so that the ringed item is whole in view; the page and the video do not scroll', async () => {
     await startWatching(kind);
     await openPanel(kind);
-    // Seven items fit in the pane of 700 px: the episode that plays is the ninth, so the ring started below the fold.
+    // Three items fit in the pane of 300 px: the episode that plays is the fourth item (after the back item), so the ring started below the fold.
     const all = rows();
     expect(list().scrollTop).toBeGreaterThan(0);
     const after = (index: number) => {
@@ -629,11 +630,11 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
       expect(itemRect.top).toBeGreaterThanOrEqual(box.top);
       expect(itemRect.bottom).toBeLessThanOrEqual(box.bottom);
     };
-    after(8);
-    for (let index = 0; index < 8; index++) press('up');
+    after(3);
+    for (let index = 0; index < 3; index++) press('up');
     after(0);
     expect(list().scrollTop).toBe(0);
-    for (let index = 1; index <= 12; index++) {
+    for (let index = 1; index <= 5; index++) {
       press('down');
       after(index);
     }
@@ -644,7 +645,7 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
   it('OK on `episode-pane-back`: the whole pointer sequence on it (`buttons: 1` only between down and up), `panel`; the ring goes to the current season', async () => {
     await startWatching(kind);
     await openPanel(kind);
-    for (let index = 0; index < 8; index++) press('up');
+    for (let index = 0; index < 3; index++) press('up');
     expect(ringNames()).toEqual(['episode-pane-back']);
     seen = [];
 
@@ -663,8 +664,8 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
 
     await tick();
 
-    expect(ringNames()).toEqual(['season-pane-item-11']);
-    expect(element('[data-uia="season-pane-item-11"]').getAttribute('aria-selected')).toBe('true');
+    expect(ringNames()).toEqual(['season-pane-item-3']);
+    expect(element('[data-uia="season-pane-item-3"]').getAttribute('aria-selected')).toBe('true');
     expect(ringed()[0]!.style.getPropertyValue('box-shadow')).toBe(shadow(FOCUS_RING_INSET));
     expect(panel(kind)).not.toBeNull();
   });
@@ -672,29 +673,29 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
   it('a key between the swap of the lists and the tick: the ring comes to the seasons first and the key moves on from there', async () => {
     await startWatching(kind);
     await openPanel(kind);
-    for (let index = 0; index < 8; index++) press('up');
+    for (let index = 0; index < 3; index++) press('up');
     press('ok');
 
     expect(press('up')).toBe('ring');
 
-    expect(ringNames()).toEqual(['season-pane-item-10']);
+    expect(ringNames()).toEqual(['season-pane-item-2']);
   });
 
   it('OK on the current season: the sequence on it, `panel`, the episodes show again and the ring goes to the episode that plays', async () => {
     await startWatching(kind);
     await openPanel(kind);
-    for (let index = 0; index < 8; index++) press('up');
+    for (let index = 0; index < 3; index++) press('up');
     press('ok');
     await tick();
-    expect(ringNames()).toEqual(['season-pane-item-11']);
+    expect(ringNames()).toEqual(['season-pane-item-3']);
     seen = [];
 
     expect(press('ok')).toBe('panel');
 
-    expect(seenOn('panel:season-pane-item-11')).toEqual([...HOVER, 'pointerdown', 'mousedown', 'pointerup', 'mouseup']);
+    expect(seenOn('panel:season-pane-item-3')).toEqual([...HOVER, 'pointerdown', 'mousedown', 'pointerup', 'mouseup']);
     await tick();
     expect(shownList).toBe('episodes');
-    expect(ringed()).toEqual([rows()[8]]);
+    expect(ringed()).toEqual([rows()[3]]);
     expect(ringed()[0]!.querySelector('[data-uia="episode-pane-item-now-playing"]')).not.toBeNull();
     expect(picked).toEqual([]);
   });
@@ -702,11 +703,11 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
   it('OK on another season: the episodes of it show, and the ring goes to the first episode, as none of them plays', async () => {
     await startWatching(kind);
     await openPanel(kind);
-    for (let index = 0; index < 8; index++) press('up');
+    for (let index = 0; index < 3; index++) press('up');
     press('ok');
     await tick();
     expect(press('up')).toBe('ring');
-    expect(ringNames()).toEqual(['season-pane-item-10']);
+    expect(ringNames()).toEqual(['season-pane-item-2']);
 
     expect(press('ok')).toBe('panel');
 
@@ -719,14 +720,20 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
   it('↑/↓ in the list of seasons walk the seasons without wrapping', async () => {
     await startWatching(kind);
     await openPanel(kind);
-    for (let index = 0; index < 8; index++) press('up');
+    for (let index = 0; index < 3; index++) press('up');
     press('ok');
     await tick();
     const all = elements('[data-uia^="season-pane-item-"]');
-    expect(all).toHaveLength(11);
+    expect(all).toHaveLength(5);
+    // The current season stands at position 3 (DW-367): the keys move both ways from it.
+    expect(ringed()).toEqual([all[2]]);
 
+    for (let index = 3; index <= 4; index++) {
+      expect(press('down')).toBe('ring');
+      expect(ringed()).toEqual([all[index]]);
+    }
     expect(press('down')).toBe('none');
-    for (let index = 9; index >= 0; index--) {
+    for (let index = 3; index >= 0; index--) {
       expect(press('up')).toBe('ring');
       expect(ringed()).toEqual([all[index]]);
     }
@@ -738,7 +745,7 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
     await startWatching(kind);
     await openPanel(kind);
     press('down');
-    const other = rows()[9]!;
+    const other = rows()[4]!;
     expect(ringed()).toEqual([other]);
     seen = [];
 
@@ -748,7 +755,7 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
     expect(on.map((entry) => entry.type)).toEqual([...HOVER, 'pointerdown', 'mousedown', 'pointerup', 'mouseup']);
     expect(on.every((entry) => !entry.trusted)).toBe(true);
     expect(clicks).toEqual([other]);
-    expect(picked).toEqual(['episode:8']);
+    expect(picked).toEqual(['episode:3']);
     expect(trusted()).toEqual([]);
     expect(seenOn(kind.buttonUia)).toEqual(LEAVE);
     expect(ringNames()).toEqual([]);
@@ -766,7 +773,7 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
     // Both lists in the root and visible: the episodes.
     seasons().style.visibility = 'visible';
     seasons().getBoundingClientRect = () => rect(1200, LIST_TOP, 600, PANE_HEIGHT);
-    expect(rows()).toHaveLength(13);
+    expect(rows()).toHaveLength(6);
     expect(press('up')).toBe('ring');
     expect(ringed()[0]!.getAttribute('data-uia')).toBe('episode-pane-item');
 
@@ -774,7 +781,7 @@ describe('episode panel: walking, scrolling and picking (W3, W4, W9, D4, D6)', (
     list().style.visibility = 'hidden';
     await tick();
     expect(root.isConnected).toBe(true);
-    expect(ringed()[0]!.getAttribute('data-uia')).toBe('season-pane-item-11');
+    expect(ringed()[0]!.getAttribute('data-uia')).toBe('season-pane-item-3');
 
     // The episodes back, the seasons off to the side only by their place: the episodes.
     list().style.visibility = 'visible';

@@ -234,6 +234,7 @@ $MOUSEEVENTF_LEFTUP = 4
 # short `progress-card` row), which 7.27 fixed in the focus engine, so every step counts again. To add an entry for a newly
 # known red step, name its DW entry in the ledger and in the ticket's plan, and write
 # `[ordered]@{ step = '<id of Enter-Step>'; name = '<short name>'; dw = 'DW-<n>' }` inside `@()`; remove it when the DW is done.
+# Optional `problem = '<prefix>:'` (`^[a-z0-9-]+:$`) excludes only the problems of the step that start with it (Ordinal); one entry per step.
 # A sub-step exclusion (`13e`) needs its own `Enter-Step` at that sub-step and at the next one; otherwise it reports
 # `did not run` and its problems count, because live only the ids of `Enter-Step` (today 1-17) get problems.
 # tools/check-dpad-verdict.ps1 reads this assignment from the AST and checks its shape.
@@ -301,9 +302,11 @@ function Test-StepCovered {
 }
 
 function Find-StepExclusion {
-    # Pure: the first entry of `$Excluded` that covers `$Id`, or $null.
-    param([string]$Id, [object[]]$Excluded = @())
-    foreach ($entry in $Excluded) { if (Test-StepCovered -Id $Id -Exclusion ([string]$entry.step)) { return $entry } }
+    # Pure: the first entry of `$Excluded` that covers `$Id` and starts `$Message` with its `problem` (none: the whole step), or $null.
+    # `watch-keys-r5:` and `watch-keys-next-late:` guard the account, so no entry covers them (DW-373).
+    param([string]$Id, [object[]]$Excluded = @(), [string]$Message = '')
+    if ($Message -cmatch '^watch-keys-(r5|next-late):') { return $null }
+    foreach ($entry in $Excluded) { if ((Test-StepCovered -Id $Id -Exclusion ([string]$entry.step)) -and $Message.StartsWith([string]$entry.problem, [StringComparison]::Ordinal)) { return $entry } }
     return $null
 }
 
@@ -326,7 +329,7 @@ function Get-DpadVerdict {
     $stepAborted = @{}
     foreach ($entry in $Excluded) { $stepProblems[[string]$entry.step] = New-Object System.Collections.Generic.List[string]; $stepAborted[[string]$entry.step] = $false }
     foreach ($problem in $Problems) {
-        $exclusion = Find-StepExclusion -Id ([string]$problem.step) -Excluded $Excluded
+        $exclusion = Find-StepExclusion -Id ([string]$problem.step) -Excluded $Excluded -Message ([string]$problem.message)
         if ($null -ne $exclusion) {
             $stepProblems[[string]$exclusion.step].Add([string]$problem.message)
             if ($problem.abort -eq $true) { $stepAborted[[string]$exclusion.step] = $true }
@@ -397,7 +400,7 @@ function Add-ProblemRecord {
 function Problem {
     param([string]$Message)
     Add-ProblemRecord -Message $Message
-    $exclusion = Find-StepExclusion -Id $script:currentStep -Excluded $ExcludedSteps
+    $exclusion = Find-StepExclusion -Id $script:currentStep -Excluded $ExcludedSteps -Message $Message
     if ($null -ne $exclusion) { Note ('  PROBLEM (excluded {0}, {1}): {2}' -f $exclusion.step, $exclusion.dw, $Message) }
     else { Note "  PROBLEM: $Message" }
 }

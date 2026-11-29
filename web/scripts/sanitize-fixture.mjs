@@ -117,6 +117,9 @@ const SEASON_ITEM = /^season-pane-item-\d+$/;
 const EPISODE_ITEM = 'episode-pane-item';
 // Items per column besides the selected one, which is always kept: enough to scroll a column, not the account's whole list.
 export const MAX_PANEL_ITEMS = 12;
+// Items of a season or episode list, and the position of the current one among them (DW-367).
+export const PANEL_LIST_ITEMS = 5;
+export const PANEL_LIST_CURRENT = 3;
 
 // Te same zamknięte zbiory co w strażniku; `sanitize-fixture.test.ts` pilnuje, że wynik i każda wartość z list tego pliku go przechodzą.
 const CLOSED_ATTRIBUTES = {
@@ -172,17 +175,44 @@ export function sanitizeFixture(window, html, { screen, date }) {
     return `${column}-item${selected}-${name}`;
   };
 
-  // Season and episode items of the episode panel, counted per kind in their own container (a list can wrap each item): the first
-  // MAX_PANEL_ITEMS stay, and an episode that plays now or has its preview open stays past the limit, like the selected item of the
-  // audio and subtitle panel.
-  const lists = { season: new Map(), episode: new Map() };
-  const listItem = (element, list) => {
-    const container = element.closest(list === 'season' ? '[data-uia="season-pane"]' : '[data-uia="episode-pane"]') ?? element.parentElement;
-    const number = (lists[list].get(container) ?? 0) + 1;
-    lists[list].set(container, number);
-    const current = list === 'episode' && element.querySelector('[data-uia="episode-pane-item-now-playing"], [data-uia="episode-pane-item-preview-open"]') !== null;
-    return number <= MAX_PANEL_ITEMS || current ? number : null;
+  // Season and episode items of the episode panel (DW-367, ticket 13.15): a list keeps its current item and the first PANEL_LIST_ITEMS - 1
+  // other items in DOM order, and the current item stands at position PANEL_LIST_CURRENT (the last one in a shorter list), so a key
+  // moves both ways from it and the list does not tell how long the show is. The current season is `aria-selected="true"`; the current
+  // episode is the one that plays now, else the one with its preview open, else the selected one. A list can wrap each item.
+  const listKeep = new Map();
+  const planLists = () => {
+    const groups = new Map();
+    for (const element of source.querySelectorAll('[data-uia]')) {
+      const uia = element.getAttribute('data-uia');
+      const season = SEASON_ITEM.test(uia);
+      if (!season && uia !== EPISODE_ITEM) continue;
+      const container = element.closest(season ? '[data-uia="season-pane"]' : '[data-uia="episode-pane"]') ?? element.parentElement;
+      const key = season ? 'season' : 'episode';
+      const lists = groups.get(key) ?? new Map();
+      groups.set(key, lists);
+      lists.set(container, [...(lists.get(container) ?? []), element]);
+    }
+    for (const [kind, lists] of groups) {
+      for (const items of lists.values()) {
+        const marked = (uia) => (item) => item.querySelector(`[data-uia="episode-pane-item-${uia}"]`) !== null;
+        const selected = (item) => item.getAttribute('aria-selected') === 'true' || item.querySelector('[aria-selected="true"]') !== null;
+        const current = (kind === 'episode' ? items.find(marked('now-playing')) ?? items.find(marked('preview-open')) : undefined) ?? items.find(selected);
+        const others = items.filter((item) => item !== current).slice(0, current ? PANEL_LIST_ITEMS - 1 : PANEL_LIST_ITEMS);
+        const order = [...others];
+        if (current) order.splice(Math.min(PANEL_LIST_CURRENT - 1, others.length), 0, current);
+        // The kept items take the DOM slots of the kept items, in the new order.
+        const slots = items.filter((item) => order.includes(item)).map((item) => {
+          const marker = source.createComment('');
+          item.before(marker);
+          return marker;
+        });
+        slots.forEach((marker, index) => marker.replaceWith(order[index]));
+        order.forEach((item, index) => listKeep.set(item, index + 1));
+      }
+    }
   };
+  planLists();
+  const listItem = (element) => listKeep.get(element) ?? null;
 
   const copyOf = (element, uia, kind) => {
     const copy = source.createElement(element.localName);
@@ -233,7 +263,7 @@ export function sanitizeFixture(window, html, { screen, date }) {
         if (uia === null) return;
       }
       if (kind === 'seasonItem' || uia === EPISODE_ITEM) {
-        const number = listItem(element, kind === 'seasonItem' ? 'season' : 'episode');
+        const number = listItem(element);
         if (number === null) return;
         if (kind === 'seasonItem') uia = `season-pane-item-${number}`;
       }
