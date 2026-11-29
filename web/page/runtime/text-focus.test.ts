@@ -563,4 +563,39 @@ describe('watchTextFocus: osk', () => {
     expectPlain(input);
     expect(watcher.isOskOpen()).toBe(false);
   });
+
+  it('osk returns whether the state changed, and `changed` gets `withField` for the episode (ticket 13.13)', () => {
+    const { watcher } = watch();
+    const input = add('<input type="text">');
+    const changed = vi.fn<(withField: boolean) => void>();
+
+    expect(watcher.isFieldActive()).toBe(false);
+    expect(watcher.osk(true, changed)).toBe(true);
+    expect(watcher.osk(true, changed)).toBe(false);
+    expect(changed).toHaveBeenLastCalledWith(false);
+    input.focus();
+    expect(watcher.isFieldActive()).toBe(true);
+    expect(watcher.osk(false, changed)).toBe(true);
+    expect(watcher.osk(false, changed)).toBe(false);
+    expect(changed).toHaveBeenLastCalledWith(true);
+
+    // The next episode starts with no field again, even though the first one had one.
+    input.blur();
+    expect(watcher.osk(true, changed)).toBe(true);
+    expect(watcher.osk(false, changed)).toBe(true);
+    expect(changed).toHaveBeenLastCalledWith(false);
+  });
+
+  it('a field that lost its focus after it got `input-active` still counts for the episode', () => {
+    const { watcher } = watch();
+    const input = add('<input type="text">');
+    const changed = vi.fn<(withField: boolean) => void>();
+    input.focus();
+    watcher.osk(true, changed);
+
+    input.blur();
+    watcher.osk(false, changed);
+
+    expect(changed).toHaveBeenLastCalledWith(true);
+  });
 });

@@ -143,6 +143,17 @@ internal sealed partial class BrowserHost
             return;
         }
 
+        // Ticket 13.13 (AD-7, DW-154): only a log entry, no Event and no PageAnswered. `during` is the camelCase name of the moment; nothing of the page leaves it.
+        if (parsed.RingRecovered is { } recovered)
+        {
+            _log.Info(Src, "pageRingRecovered", new Dictionary<string, object?>
+            {
+                ["appId"] = session.AppId,
+                ["during"] = JsonNamingPolicy.CamelCase.ConvertName(recovered.During.ToString()),
+            });
+            return;
+        }
+
         if (parsed.ActionResult is { } actionResult)
         {
             OnActionResult(session, parsed.Id!, actionResult);

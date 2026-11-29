@@ -1266,6 +1266,7 @@ public class CoreMessageContractTests
                 "page-playback-reported.schema.json",
                 "page-playback.schema.json",
                 "page-prepare-close-dropped.schema.json",
+                "page-ring-recovered.schema.json",
                 "page-screen-reported.schema.json",
                 "page-screen.schema.json",
                 "page-session-ready.schema.json",
@@ -1450,6 +1451,7 @@ public class CoreMessageContractTests
     [InlineData("page-playback-reported.schema.json", "PagePlaybackReported", "appId,playback")]
     [InlineData("page-text-focus.schema.json", "PageTextFocus", "active")]
     [InlineData("page-osk.schema.json", "PageOsk", "active")]
+    [InlineData("page-ring-recovered.schema.json", "PageRingRecovered", "during")]
     [InlineData("page-text-focus-reported.schema.json", "PageTextFocusReported", "appId,active")]
     [InlineData("page-media.schema.json", "PageMedia", "height,keySystem")]
     [InlineData("page-media-reported.schema.json", "PageMediaReported", "appId,media")]

@@ -1054,7 +1054,7 @@ describe('PageRuntime: `textFocus` i `osk`', () => {
     ['napis', 'x'],
   ])('zły `osk`: %s to `error` bez zmiany stanu', (_name, payload) => {
     const onOskClosed = vi.fn();
-    const runtime = start(config, fakeWindow(), { netflix: driver({ onOskClosed }) })!;
+    const runtime = start(config, windowWithField().win, { netflix: driver({ onOskClosed }) })!;
 
     expect(runtime.deliver(osk('a', { active: true }))).toBe('handled');
     expect(runtime.deliver(osk('b', payload))).toBe('error');
@@ -1065,7 +1065,7 @@ describe('PageRuntime: `textFocus` i `osk`', () => {
 
   it('powtórzenie: drugi komunikat nic nie zmienia, a driver nie dostaje wywołania', () => {
     const onOskClosed = vi.fn();
-    const runtime = start(config, fakeWindow(), { netflix: driver({ onOskClosed }) })!;
+    const runtime = start(config, windowWithField().win, { netflix: driver({ onOskClosed }) })!;
 
     expect(runtime.deliver(osk('a', { active: false }))).toBe('handled');
     expect(onOskClosed).not.toHaveBeenCalled();
@@ -1106,7 +1106,7 @@ describe('PageRuntime: `textFocus` i `osk`', () => {
     const onOskClosed = vi.fn(() => {
       throw new Error('driver');
     });
-    const runtime = start(config, fakeWindow(), { netflix: driver({ onOskClosed }) })!;
+    const runtime = start(config, windowWithField().win, { netflix: driver({ onOskClosed }) })!;
 
     runtime.deliver(osk('a', { active: true }));
     expect(runtime.deliver(osk('b', { active: false }))).toBe('error');
@@ -1141,13 +1141,187 @@ describe('PageRuntime: `textFocus` i `osk`', () => {
 
   it('zły `action` przy otwartej OSK nie zamyka jej', () => {
     const onOskClosed = vi.fn();
-    const runtime = start(config, fakeWindow(), { netflix: driver({ onOskClosed }) })!;
+    const runtime = start(config, windowWithField().win, { netflix: driver({ onOskClosed }) })!;
     runtime.deliver(osk('a', { active: true }));
 
     expect(runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: 'b', payload: { key: 'x', repeat: false } }))).toBe('error');
     expect(runtime.deliver(osk('c', { active: false }))).toBe('handled');
 
     expect(onOskClosed).toHaveBeenCalledTimes(1);
+  });
+
+  describe('keyboard without a field (ticket 13.13, DW-299)', () => {
+    const VISIBLE = { getBoundingClientRect: () => ({ left: 10, right: 110, width: 100 }) };
+
+    /** A driver whose `onScreen` puts the ring on `element` and hands over `api`; a window with no field. */
+    function ringed(element: HTMLElement, overrides: Partial<ServiceDriver> = {}, win = fakeWindow()) {
+      win.getComputedStyle = () => ({ borderRadius: '4px' }) as CSSStyleDeclaration;
+      const onScreen = vi.fn<ServiceDriver['onScreen']>();
+      const runtime = start(config, win, { netflix: driver({ onScreen, ...overrides }) })!;
+      vi.advanceTimersByTime(100);
+      const { focus } = onScreen.mock.calls[0]![1];
+      focus.set(element);
+      return { win, runtime, focus };
+    }
+
+    it('`onOskOpened` runs after the ring is suspended: a `set` inside it draws nothing, and the hook gets the same API', () => {
+      const element = fakeElement(VISIBLE);
+      const other = fakeElement(VISIBLE);
+      const onOskOpened = vi.fn<NonNullable<ServiceDriver['onOskOpened']>>(({ focus }) => focus.set(other));
+      const { win, runtime } = ringed(element, { onOskOpened });
+
+      expect(runtime.deliver(osk('a', { active: true }))).toBe('handled');
+
+      expect(onOskOpened).toHaveBeenCalledTimes(1);
+      expect(onOskOpened.mock.calls[0]![0].document).toBe(win.document);
+      expect(shadow(element)).toBe('');
+      expect(shadow(other)).toBe('');
+    });
+
+    it('a field already in `activeElement`: `onOskOpened` is not called', () => {
+      const { win } = windowWithField();
+      const onOskOpened = vi.fn();
+      const runtime = start(config, win, { netflix: driver({ onOskOpened }) })!;
+
+      runtime.deliver(osk('a', { active: true }));
+
+      expect(onOskOpened).not.toHaveBeenCalled();
+    });
+
+    it('a repeated `osk{true}` and a service with no driver do not call the hook a second time', () => {
+      const onOskOpened = vi.fn();
+      const runtime = start(config, fakeWindow(), { netflix: driver({ onOskOpened }) })!;
+      const bare = start({ ...config, service: 'browserhost-sample' }, fakeWindow())!;
+
+      runtime.deliver(osk('a', { active: true }));
+      runtime.deliver(osk('b', { active: true }));
+      expect(bare.deliver(osk('c', { active: true }))).toBe('handled');
+
+      expect(onOskOpened).toHaveBeenCalledTimes(1);
+    });
+
+    it('an `onOskOpened` exception: `handled`, and a close with no field restores the ring, with no `onOskClosed`', () => {
+      const element = fakeElement(VISIBLE);
+      const onOskClosed = vi.fn();
+      const onOskOpened = vi.fn(() => {
+        throw new Error('driver');
+      });
+      const { runtime } = ringed(element, { onOskOpened, onOskClosed });
+
+      expect(runtime.deliver(osk('a', { active: true }))).toBe('handled');
+      expect(shadow(element)).toBe('');
+      expect(runtime.deliver(osk('b', { active: false }))).toBe('handled');
+
+      expect(shadow(element)).not.toBe('');
+      expect(onOskClosed).not.toHaveBeenCalled();
+    });
+
+    it('close with no field: the same element and variant, no `scrollIntoView`, no `onOskClosed`', () => {
+      const scroll = vi.fn();
+      const element = fakeElement({ ...VISIBLE, scrollIntoView: scroll });
+      const onOskClosed = vi.fn();
+      const { runtime, focus } = ringed(element, { onOskClosed });
+      focus.set(element, undefined, 'inset');
+      const ring = shadow(element);
+      scroll.mockClear();
+
+      runtime.deliver(osk('a', { active: true }));
+      expect(shadow(element)).toBe('');
+      runtime.deliver(osk('b', { active: false }));
+
+      expect(shadow(element)).toBe(ring);
+      expect(ring).toContain('inset');
+      expect(focus.current()).toBe(element);
+      expect(scroll).not.toHaveBeenCalled();
+      expect(onOskClosed).not.toHaveBeenCalled();
+    });
+
+    it('close with a field: `onOskClosed`, and the ring does not return by itself', () => {
+      const element = fakeElement(VISIBLE);
+      const onOskClosed = vi.fn();
+      const { win, runtime, focus } = ringed(element, { onOskClosed });
+      (win.document as unknown as { activeElement: unknown }).activeElement = fakeElement(FIELD);
+      runtime.deliver(osk('a', { active: true }));
+
+      runtime.deliver(osk('b', { active: false }));
+
+      expect(onOskClosed).toHaveBeenCalledTimes(1);
+      expect(focus.current()).toBeNull();
+    });
+
+    it('an `action` with no field: the ring returns before the driver, which sees it in `focus.current()`', () => {
+      const element = fakeElement(VISIBLE);
+      let seen: HTMLElement | null = null;
+      const onAction = vi.fn<ServiceDriver['onAction']>((_key, { focus }) => {
+        seen = focus.current();
+        return 'none';
+      });
+      const { runtime } = ringed(element, { onAction });
+      runtime.deliver(osk('a', { active: true }));
+
+      runtime.deliver(action('b'));
+
+      expect(seen).toBe(element);
+    });
+
+    it('a `back` with no field restores the ring before the driver, and a `pagehide` with the keyboard open does the same', () => {
+      const element = fakeElement(VISIBLE);
+      let seen: HTMLElement | null = null;
+      const onBack = vi.fn<ServiceDriver['onBack']>(({ focus }) => {
+        seen = focus.current();
+        return true;
+      });
+      const { win, runtime } = ringed(element, { onBack });
+      runtime.deliver(osk('a', { active: true }));
+      expect(shadow(element)).toBe('');
+
+      runtime.deliver(JSON.stringify({ v: 1, type: 'back', id: 'b', payload: null }));
+      expect(seen).toBe(element);
+
+      runtime.deliver(osk('c', { active: true }));
+      expect(shadow(element)).toBe('');
+      fire(win, 'pagehide', {});
+
+      expect(shadow(element)).not.toBe('');
+    });
+
+    it.each(['action', 'back', 'pagehide'])('lost close of a keyboard with a field (%s): the ring stays off and `onOskClosed` stays silent', (lost) => {
+      const element = fakeElement(VISIBLE);
+      const onOskClosed = vi.fn();
+      const field = windowWithField();
+      const { runtime, focus } = ringed(element, { onOskClosed }, field.win);
+      runtime.deliver(osk('a', { active: true }));
+      expect(caret(field.field)).not.toBe('');
+
+      if (lost === 'action') runtime.deliver(action('b'));
+      else if (lost === 'back') runtime.deliver(JSON.stringify({ v: 1, type: 'back', id: 'b', payload: null }));
+      else fire(field.win, 'pagehide', {});
+
+      expect(focus.current()).toBeNull();
+      expect(shadow(element)).toBe('');
+      expect(onOskClosed).not.toHaveBeenCalled();
+    });
+
+    it('two episodes: a keyboard with a field and then one without: the second close restores the ring and skips `onOskClosed`', () => {
+      const element = fakeElement(VISIBLE);
+      const onOskClosed = vi.fn();
+      const { win, runtime, focus } = ringed(element, { onOskClosed });
+      const field = fakeElement(FIELD);
+      (win.document as unknown as { activeElement: unknown }).activeElement = field;
+
+      runtime.deliver(osk('a', { active: true }));
+      runtime.deliver(osk('b', { active: false }));
+      expect(onOskClosed).toHaveBeenCalledTimes(1);
+      expect(focus.current()).toBeNull();
+
+      (win.document as unknown as { activeElement: unknown }).activeElement = null;
+      focus.set(element);
+      runtime.deliver(osk('c', { active: true }));
+      runtime.deliver(osk('d', { active: false }));
+
+      expect(onOskClosed).toHaveBeenCalledTimes(1);
+      expect(focus.current()).toBe(element);
+    });
   });
 });
 

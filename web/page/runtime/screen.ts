@@ -31,8 +31,17 @@ export interface ScreenWatch {
  * @param urgent Czytane przy każdej mutacji: `true`, dopóki dokument czeka z odpowiedzią na pierwszy `screen` (`prepareClose`). Mutacja sprawdza wtedy od razu, bez timera, bo w ukrytym oknie
  * timery budzą się raz na sekundę (pomiar: `hello` i `screen` razem, 0,7-2,5 s po `domInteractive`), a obserwatora to nie dotyczy. Bez tego zamknięcie z `/watch` stale kończyłoby się terminem.
  * @param after Po `onScreen`, także gdy rzucił: `send` idzie przed `onScreen`, a `blur` z autofokusu musi być przed decyzją o `textFocus`.
+ * @param tick Wrapper of one tick (the screen check and `onTick`): the runtime marks the moment for the `ringRecovered` fact (AD-7) inside it.
  */
-export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: DriverApi, send: (screen: PageScreen) => void, urgent: () => boolean = () => false, after: () => void = () => {}): ScreenWatch {
+export function watchScreens(
+  win: ScreenWindow,
+  driver: ServiceDriver,
+  api: DriverApi,
+  send: (screen: PageScreen) => void,
+  urgent: () => boolean = () => false,
+  after: () => void = () => {},
+  tick: (run: () => void) => void = (run) => run(),
+): ScreenWatch {
   let last: PageScreen | null = null;
   let checkTimer: ReturnType<typeof setTimeout> | null = null;
   let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
@@ -102,12 +111,14 @@ export function watchScreens(win: ScreenWindow, driver: ServiceDriver, api: Driv
   // The tick catches a screen that changed with no `childList` mutation (only the address, a class or text in place): the same check as after a mutation.
   // It sends nothing unless the `name` + `root` pair changed, and it never moves the unrecognized-screen deadline. It goes before `onTick`, which reads the driver's last screen.
   setInterval(() => {
-    try {
-      check();
-    } finally {
-      // A failing `send` or `after` is not the driver's tick: `onTick` runs regardless, as it did before the check joined the tick.
-      tickDriver();
-    }
+    tick(() => {
+      try {
+        check();
+      } finally {
+        // A failing `send` or `after` is not the driver's tick: `onTick` runs regardless, as it did before the check joined the tick.
+        tickDriver();
+      }
+    });
   }, TICK_MS);
 
   return {
