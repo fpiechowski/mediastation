@@ -9,6 +9,9 @@ assignee: ""
 refined: true
 hitl: false
 risk: low
+tracker_id: "MED-10"
+remote: "nimbalyst://MED-10"
+tracker_status: backlog
 ---
 
 # Skrypty smoke BrowserHost korzystają ze wspólnego modułu

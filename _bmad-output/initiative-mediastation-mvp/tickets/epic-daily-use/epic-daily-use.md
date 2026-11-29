@@ -7,6 +7,8 @@ after: []
 assignee: ""
 refined: true
 risk: medium
+tracker_id: "MED-7"
+remote: "nimbalyst://MED-7"
 ---
 
 # Codzienne użycie pod telewizorem
@@ -67,3 +69,4 @@ Supervisor, handoff, okres próbny i Updater (`src/MediaStation.Core/Supervise/`
 - Decision (2026-11-29 (auto), Sofia): pliki liści dla każdego bugu: wpisy 2, 3, 4, 5, 6 i 8 mają pliki z pełnymi kryteriami (`tickets.py pull`), bo bug wymaga ich przed startem; wpisy 10–13 mają pliki z backlogu. Story 1, 7 i 9 budują się z `tickets.toml`. Kryteria wpisów 2, 3, 4, 6 i 10 odwołują się do decyzji wpisu 1, więc gdy Winston zmieni zakres, Epic Lead uruchamia Sofię do przeglądu tych plików przed ich startem.
 - Open question: odbiór tej epiki na UM760 (`fp-acceptance`) potrzebuje TV na HDMI i prawdziwego pilota; DW-40 od 2026-10-30 czeka na TV. Kto prowadzi odbiór, decyduje Initiative Lead.
 - Decision (2026-11-29 (auto), Sofia, remediacja po retro): RM1 (B1, restart Windows albo wylogowanie w okresie próbnym nie liczy się jako nieudany start) i RM2 (B3, `ConfigFolderStamp` także dla pliku skopiowanego ze starszą datą zapisu) to nowe wpisy 14 i 15 (ref 14.14 i 14.15), `hitl = false`, każdy z plikiem liścia z pełnymi kryteriami; kolejność budowy 14, potem 15 (oba dotykają supervisora, różne pliki, bez `after`). RM3 (B4, B5, B18) to DW-396 z właścicielem: odbiór epic-daily-use na UM760 (punkt 10), potem wpis naprawczy. RM4 to DW-397 (brzegi supervisora B7, B8, B10–B14, B17) i DW-398 (`IsChromiumKiosk` dla Electrona, B19), backlog po MVP. B2 to DW-378, B6 to DW-392: bez nowych wpisów. Wpis 14.14 zaczyna się sesją Winstona w worktree wpisu, jeśli sposób wykrycia końca sesji jest nową regułą AD-17 (jak 14.1 i 14.12).
+- Decision (2026-11-29 (auto), aktywacja magazynu `nimbalyst`, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): epika ma element trackera MED-7 (Epic, status `active`) i należy do inicjatywy MED-6. Plik nie ma `status`, ale wszystkie wpisy epiki są `done` i epika czeka na odbiór, więc według `board.md` (kontener jest `in-progress` od startu pierwszego wpisu) status w trackerze to `active`, nie `planned`. Wpisy epiki są `done`, więc nie są publikowane.

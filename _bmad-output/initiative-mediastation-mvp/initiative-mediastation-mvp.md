@@ -6,6 +6,8 @@ covers: [CAP-1, CAP-2, CAP-3, CAP-4, CAP-5, CAP-6, CAP-7, CAP-8, CAP-9, CAP-10, 
 after: []
 assignee: ""
 risk: high
+tracker_id: "MED-6"
+remote: "nimbalyst://MED-6"
 ---
 
 # MediaStation MVP
@@ -63,3 +65,4 @@ Granica: capabilities specu, jedna na epikę, poza CAP-4 + CAP-5 (jeden właści
 - Decision (2026-11-29 (auto), Sofia, zamknięcie epik 10, 11 i 13): otwarte wpisy `deferred-work.md` zamkniętych epik nie mają późniejszej epiki w MVP, więc dostają właściciela poza inicjatywą: `initiative-headless-tests` (kontrole, sondy, testy, obserwacje do pierwszego żywego przebiegu), `initiative-shell-moonlight-settings` (hosty Moonlight i aplikacji natywnych) albo `backlog po MVP` (zachowanie produktu bez inicjatywy; przydziela Program Lead). Szczegóły i listy w Notes każdej epiki. Inicjatywa nie jest zamknięta: „Done when” 1 (success signal Elizy) nie ma jeszcze dowodu, a otwarte wpisy z właścicielem `architecture`, `ux` i narzędziowym czekają na sesje follow-up (krok 6 `fp-initiative-lead`).
 - Decision (2026-11-29, decyzja użytkownika z planu „co dalej”; wykonanie (auto), Sofia, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): nowa epika 14 `epic-daily-use` („Codzienne użycie pod telewizorem”) po `epic-netflix-player`. Usuwa to, co blokuje codzienne użycie na UM760 pod TV przy produkcie zainstalowanym i aktualizowanym z kanału wydań: DW-31, DW-40, DW-321, DW-328, DW-333, DW-356, DW-357, DW-376, DW-380 oraz bilety backlogu 10, 18, 19 i 24 (przeniesione do epiki). 13 wpisów, wszystkie `hitl = false`, `verify` bez kontroli na żywo; szczegóły i cięcie w Notes epiki. Poza zakresem: DW-383 (UX i architektura), DW-87, DW-88, testy headless, ustawienia Moonlighta, HBO i Disney+, MCP. `covers` epiki dodaje CAP-2 (wybudzenie, wpis 13), więc inicjatywa nie zmienia `covers`.
 - Decision (2026-11-29 (auto), Sofia, sprzątanie po MVP): bilety backlogu 5, 6, 8, 9, 11, 12, 14 i 16 są `dropped` (ich wpisy rejestru są `done`), DW-20 i DW-21 są odrzucone (`status: closed`, bmad-loop usunięty), DW-62, DW-63 i 10 wpisów `epic-do-oceny` mają właściciela `backlog po MVP` (commit `cd8a1d07`).
+- Decision (2026-11-29 (auto), aktywacja magazynu `nimbalyst`, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): inicjatywa ma element trackera MED-6 (Initiative, status `active`), bo jest rodzicem otwartej epiki `epic-daily-use` (MED-7). Zamknięte epiki i ich wpisy `done` nie są publikowane. Pozostałe inicjatywy (`initiative-headless-tests`, `initiative-shell-moonlight-settings`, `initiative-streaming-hbo-disney`, `initiative-ai-assistant-mcp`) nie mają jeszcze epik, więc dostaną element trackera przy swojej incepcji (`publication = "at_inception"`).

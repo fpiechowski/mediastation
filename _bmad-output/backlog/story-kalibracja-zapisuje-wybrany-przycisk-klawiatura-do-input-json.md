@@ -9,6 +9,9 @@ assignee: ""
 refined: false
 hitl: true
 risk: medium
+tracker_id: "MED-8"
+remote: "nimbalyst://MED-8"
+tracker_status: backlog
 ---
 
 # `--calibrate-input` zapisuje wybrany przycisk Klawiatura do input.json
