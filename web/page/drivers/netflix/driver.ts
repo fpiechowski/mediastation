@@ -16,7 +16,7 @@
 // (W2). ↓ puts the ring on the control used last for the same title (a series or a film, by its id), and on play/pause without it (W1, 13.9); the page
 // remembers it for the life of the document only. Leaving the app (`onPause`, W8) hides the bar with its ring as it closes a panel.
 // The order is overlay > panel > bar > prompt > player (W6).
-// Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Po zamknięciu OSK driver zdejmuje fokus z pola i stawia ring na wynikach (`onOskClosed`), a fakt `textFocus`, styl pola i zawieszenie ringu należą do PageRuntime. Samo wpisywanie należy do epic-osk.
+// Zatrzymanie przy opuszczeniu należy do PageRuntime, a driver mówi tylko, gdzie wideo ruszy samo (`holdsPause`). Na `search` otwarcie OSK bez pola oddaje fokus polu wyszukiwania (`onOskOpened`, DW-299). Po zamknięciu OSK z polem driver zdejmuje fokus z pola i stawia ring na wynikach (`onOskClosed`); zamknięcie bez pola przywraca ring w silniku fokusu. Fakt `textFocus`, styl pola i zawieszenie ringu należą do PageRuntime. Samo wpisywanie należy do epic-osk.
 // Ekran błędu na `/watch/<id>` przeładowuje ten adres przez `reloadPaused`: ponowne wejście odzyskuje odcinek (pomiar S8), a nowy dokument stoi do OK. Ring na głównej akcji zostaje, bo reload może odmówić.
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
 // Przed zamknięciem driver mówi tylko, dokąd przejść (`closePath`): zejście z `/watch` trzyma ekran planu krócej (S2, S4), a znacznik i `closeReady` należą do PageRuntime.
@@ -818,6 +818,17 @@ export const netflixDriver: ServiceDriver = {
   // Tylko po adresie: ekran na `/watch` z `error` czy `limit`, `/title`, `/search` i logowanie też wychodzą na `/browse`, a strona z rzędami niczego nie trzyma.
   closePath({ location }) {
     return BROWSE_PATH.test(pathOf(location)) ? null : '/browse';
+  },
+
+  // DW-299, AD-8 "Kierunek strony": the keyboard opened with no field (the ring on a result after "Gotowe") gives the focus to the search field, caret at the end, so
+  // the field gets `input-active` and `textFocus{true}`, and the host then takes the keyboard to the field ("Pole, które się pojawi"). Nowhere else: no other screen opens the keyboard for a field.
+  onOskOpened({ document }) {
+    if (screenName(document) !== 'search') return;
+    const field = document.querySelector<HTMLInputElement>(FIELD);
+    if (field === null || field.getBoundingClientRect().width <= 0) return;
+    field.focus();
+    const end = field.value.length;
+    field.setSelectionRange(end, end);
   },
 
   // EXPERIENCE J3: po wpisaniu ring stoi na pierwszym wyniku. `set`, a nie `move`, bo najnowsza kotwica rzędu po ponownym wyszukiwaniu z tą samą kartą trafiłaby w stare `x`.

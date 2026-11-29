@@ -40,9 +40,14 @@ export interface TextFocusWatch {
   pageHidden(): void;
   /** Wysyła fakt, gdy host zna inny; po powrocie z bfcache. */
   flush(): void;
-  /** Otwiera albo zamyka OSK. `changed` woła tylko prawdziwa zmiana, po nadaniu lub zdjęciu stylu; wyjątek idzie dalej, a styl jest już przywrócony. */
-  osk(active: boolean, changed?: () => void): void;
+  /**
+   * Opens or closes the keyboard; `true` only for a real change. Only a real change calls `changed` (on open before the style is applied, on close after the style
+   * is removed); an exception goes on, and the style is already restored. `withField`: some field got `input-active` in this keyboard episode (ticket 13.13, AD-8).
+   */
+  osk(active: boolean, changed?: (withField: boolean) => void): boolean;
   isOskOpen(): boolean;
+  /** `activeElement` is a text field, so the keyboard has somewhere to type. */
+  isFieldActive(): boolean;
 }
 
 /** @param hold `true`: nic nie idzie do `ready()`. */
@@ -52,6 +57,8 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
   let open = !hold;
   let oskOpen = false;
   let styled: { element: HTMLElement; saved: InlineValue[] } | null = null;
+  // Some field got `input-active` since the keyboard opened. A field that lost its focus later still counts (AD-8: "jakieś pole dostało `input-active`").
+  let fieldInEpisode = false;
 
   const flush = (): void => {
     if (!open || focused === sent) return;
@@ -67,7 +74,9 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
 
   const style = (): void => {
     const target = win.document.activeElement;
-    if (!isTextInput(target) || styled?.element === target) return;
+    if (!isTextInput(target)) return;
+    fieldInEpisode = true;
+    if (styled?.element === target) return;
     unstyle();
     styled = { element: target, saved: INPUT_ACTIVE_STYLE.map(([name]) => saveInline(target, name)) };
     for (const [name, value] of INPUT_ACTIVE_STYLE) target.style.setProperty(name, value, 'important');
@@ -132,21 +141,24 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
     },
     flush,
     osk(active, changed) {
-      if (active === oskOpen) return;
+      if (active === oskOpen) return false;
       oskOpen = active;
       if (active) {
-        changed?.();
+        fieldInEpisode = false;
+        changed?.(false);
         style();
-        return;
+        return true;
       }
       unstyle();
       try {
-        changed?.();
+        changed?.(fieldInEpisode);
       } finally {
         // The driver's `onOskClosed` may have blurred the field in a window without activation, which gives no `focusout`.
         reconcile();
       }
+      return true;
     },
     isOskOpen: () => oskOpen,
+    isFieldActive: () => isTextInput(win.document.activeElement),
   };
 }

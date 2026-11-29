@@ -49,7 +49,15 @@ export interface ServiceDriver {
   closePath?(context: ScreenContext): string | null;
   /** `true`: surowe klawisze nawigacji mają dojść do strony, bo ten ekran obsługuje je sam. */
   passesRawKeys(context: ScreenContext): boolean;
-  /** OSK się zamknęła (`osk{active:false}`): fokus DOM zdjęty z pola, a ring przechodzi tam, gdzie usługa ma wyniki. Styl i ring są już przywrócone. Bez tej metody fokus pola zostaje. Zgubione zamknięcie jej nie woła. */
+  /**
+   * The keyboard opened (`osk{active:true}`) and no field is `activeElement` (ticket 13.13, AD-8 "Kierunek strony"): the driver may give the DOM focus to the field the service has on this screen.
+   * Called after the ring is suspended and the style is applied, so a field that takes the focus gets `input-active` and `textFocus{true}` before the call returns. An exception does not leave the `osk` handler.
+   */
+  onOskOpened?(api: DriverApi): void;
+  /**
+   * The keyboard with a field closed (`osk{active:false}`; some field got `input-active` in this episode): the DOM focus leaves the field and the ring goes where the service has its results.
+   * The style and the ring are already restored. Without this method the field keeps the focus. A lost close and a keyboard without a field do not call it: the ring then returns to its own element (focus engine).
+   */
   onOskClosed?(api: DriverApi): void;
   /** The host is leaving the app (`pause`): called before the runtime stops the video, so the driver can close what it opened (EXPERIENCE W8). An exception does not block `pauseResult`. */
   onPause?(api: DriverApi): void;

@@ -99,9 +99,14 @@ function middleOf(element: Element): number {
   return (left + right) / 2;
 }
 
-export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on: boolean): void } {
+/**
+ * @param onRecovered Called after every successful `recover`, also the one inside `move` (AD-7 `ringRecovered`); the runtime decides whether a fact goes out.
+ */
+export function createFocusEngine(win: FocusWindow, onRecovered: () => void = () => {}): FocusEngine & { suspend(on: boolean, restore?: boolean): void } {
   let active: { element: HTMLElement; saved: InlineValue[]; ring: FocusRing } | null = null;
   let suspended = false;
+  // The ring that `suspend(true)` took off: the same element and variant, for `suspend(false, true)` (keyboard closed with no field, ticket 13.13).
+  let parked: { element: HTMLElement; ring: FocusRing } | null = null;
   // Ostatnie `x` w każdym rzędzie, najnowszy wpis na końcu: rzędy modalu nie mogą zgubić pozycji na stronie.
   const anchors = new Map<Element, number>();
   // Okno przewidziane przy kliku. `ref` to karta, na którą poszedł ring, a `refRest` jej środek spoczynkowy przed klikiem: w rzędzie
@@ -122,8 +127,26 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
 
   const current = (): HTMLElement | null => (active !== null && active.element.isConnected ? active.element : null);
 
+  /** Draws the ring on `element` and records it as the active one; no scroll and no recover memory. */
+  const paint = (element: HTMLElement, ring: FocusRing): void => {
+    const saved = [saveInline(element, 'box-shadow')];
+    const radius = win.getComputedStyle(element).borderRadius;
+    element.style.setProperty('box-shadow', RING_CSS[ring], 'important');
+    // Zapis tylko przy fallbacku: usunięcie skrótu `border-radius` przy zejściu skasowałoby inline `border-top-left-radius`.
+    // Wszystkie rogi, bo `parseFloat` czyta tylko pierwszy, a element może mieć `0px 12px 12px 0px`.
+    if (radius === '' || radius.split(/[\s/]+/).every((corner) => parseFloat(corner) === 0)) {
+      saved.push(saveInline(element, 'border-radius'));
+      element.style.setProperty('border-radius', FOCUS_RADIUS_FALLBACK);
+    }
+    active = { element, saved, ring };
+  };
+
   const set = (element: HTMLElement | null, rows?: readonly FocusRow[], ring: FocusRing = 'outset'): void => {
-    if (suspended) return;
+    if (suspended) {
+      // D3 (ticket 13.13): a driver that takes the ring away or moves it while the keyboard is open cancels the ring that waits for the close.
+      if (parked !== null && element !== parked.element) parked = null;
+      return;
+    }
     if (element !== null && active?.element === element) {
       if (active.ring === ring) return;
       // Another variant on the same element: only the shadow changes, so the saved inline values and the anchors stay.
@@ -135,16 +158,7 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
     placed = null;
     if (element === null) return;
 
-    const saved = [saveInline(element, 'box-shadow')];
-    const radius = win.getComputedStyle(element).borderRadius;
-    element.style.setProperty('box-shadow', RING_CSS[ring], 'important');
-    // Zapis tylko przy fallbacku: usunięcie skrótu `border-radius` przy zejściu skasowałoby inline `border-top-left-radius`.
-    // Wszystkie rogi, bo `parseFloat` czyta tylko pierwszy, a element może mieć `0px 12px 12px 0px`.
-    if (radius === '' || radius.split(/[\s/]+/).every((corner) => parseFloat(corner) === 0)) {
-      saved.push(saveInline(element, 'border-radius'));
-      element.style.setProperty('border-radius', FOCUS_RADIUS_FALLBACK);
-    }
-    active = { element, saved, ring };
+    paint(element, ring);
     // Nie rusza karuzeli, bo ta jest na `transform` (pomiar); przewija wiersz i modal w oknie.
     element.scrollIntoView({ block: 'center', inline: 'nearest' });
     const row = rows?.find((candidate) => candidate.items.includes(element));
@@ -233,6 +247,7 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
     const found = row.items.filter((item) => onScreenAtRest(row, item) && row.identity!(item) === lost.identity);
     if (found.length !== 1) return false;
     place(found[0]!, row, rows);
+    onRecovered();
     return true;
   };
 
@@ -341,9 +356,18 @@ export function createFocusEngine(win: FocusWindow): FocusEngine & { suspend(on:
     }
   };
 
-  const suspend = (on: boolean): void => {
-    if (on) release();
-    suspended = on;
+  const suspend = (on: boolean, restore = false): void => {
+    if (on) {
+      if (!suspended) parked = active === null ? null : { element: active.element, ring: active.ring };
+      release();
+      suspended = true;
+      return;
+    }
+    suspended = false;
+    const back = restore ? parked : null;
+    parked = null;
+    // No `scrollIntoView`: the keyboard did not move the page, so the ring comes back where it was (EXPERIENCE "Zamknięcie OSK bez pola").
+    if (back !== null && back.element.isConnected && isInView(back.element)) paint(back.element, back.ring);
   };
 
   return { current, set, move, isInView, recover, suspend };
