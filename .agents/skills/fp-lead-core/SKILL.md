@@ -12,7 +12,7 @@ Four Leads run the project's BMad workflow in Nimbalyst, one scope each: `fp-pro
 
 1. Customization: `uv run {project-root}/_bmad/scripts/resolve_customization.py --skill {core} --project-root {project-root} --key workflow`. Script not found: BMad is not set up here; offer the `bmad` skill's setup, installing it first if needed (`npx skills add bmad-code-org/BMAD-METHOD --skill bmad`), then run it again. Any other failure: use `{core}/customize.toml` as shipped and say the overrides were not applied. Run each entry of `{workflow.activation_steps_prepend}`, hold every entry of `{workflow.persistent_facts}` as fact (`file:` entries are paths or globs under `{project-root}`), then run each entry of `{workflow.activation_steps_append}`.
 2. The Nimbalyst host tools are deferred in Claude Code: load them with one ToolSearch `select:` of `mcp__nimbalyst-host__spawn_session`, `send_prompt`, `get_session_status`, `get_session_result`, `list_spawned_sessions`, `list_queued_prompts`, `list_recent_sessions`, `schedule_wakeup`, `respond_to_prompt`, `notify_user`, `update_session_board` (and `list_worktrees` as Epic Lead) before the first call. Without `spawn_session` nothing can be delegated: say so and stop.
-3. Read `{core}/references/sessions.md` fully: how every session is launched and heard back from. Then go on with your Lead's own `SKILL.md`.
+3. Read `{core}/references/sessions.md` fully: how every session is launched and heard back from. Read `{core}/references/tickets.md` fully before your first `tickets.py` call: `next`, `status` and `mark` go through the project's wrapper on every store. Then go on with your Lead's own `SKILL.md`.
 
 ## The scopes
 
