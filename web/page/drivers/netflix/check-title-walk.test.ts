@@ -312,3 +312,76 @@ describe('ringOnTop under the hover hold of the idle cursor', () => {
     expect(hover.disabled).toBe(false);
   });
 });
+
+describe('a row with a title repeated outside the clone cycle (DW-152)', () => {
+  /** Title 1 stands in two elements (0 and 3), and the row has no cycle: its period would be the length of the row. */
+  const repeated = () => row([1, 2, 3, 1, 4, 5, 6, 7]);
+
+  it('7 × right and 7 × left by elements: each step is ±1, the walk is 7 and 0, also across the jump from title 3 to the second element of title 1', () => {
+    const section = repeated();
+    ringOn(cards()[0]);
+    expect(mark()).toBe(true);
+    expect(state().titleStep).toBe(0);
+
+    for (let i = 1; i <= 7; i++) {
+      ringOn(cards()[i]);
+      vi.advanceTimersByTime(300);
+      // A redraw midway (title 5 stands once) changes no step.
+      if (i === 5) redraw(section);
+      const right = state();
+      expect(right.titleStep).toBe(1);
+      expect(right.titleWalk).toBe(i);
+    }
+    expect(state()).toMatchObject({ titleStep: 0, titleWalk: 7, walkBroken: false });
+
+    for (let i = 6; i >= 0; i--) {
+      ringOn(cards()[i]);
+      vi.advanceTimersByTime(300);
+      const left = state();
+      expect(left.titleStep).toBe(-1);
+      expect(left.titleWalk).toBe(i);
+    }
+    expect(state()).toMatchObject({ titleStep: 0, titleWalk: 0, walkBroken: false });
+  });
+
+  it('a ring jump from element 3 to element 0 (the same title) with no read between gives step -3, not 0', () => {
+    repeated();
+    ringOn(cards()[3]);
+    mark();
+    state();
+
+    ringOn(cards()[0]);
+    vi.advanceTimersByTime(300);
+
+    expect(state()).toMatchObject({ titleStep: -3, titleWalk: -3, walkBroken: false });
+  });
+
+  it('a redraw with the ring on the second element of the repeated title keeps its place: the next move is +1, not +4', () => {
+    const section = repeated();
+    ringOn(cards()[3]);
+    mark();
+    state();
+
+    // New elements with the same `href`; the product puts the ring back on the element at the same place.
+    const scroller = section.querySelector('[data-uia="carousel-scroller"]')!;
+    scroller.replaceChildren(...[...scroller.children].map((element) => card(titleOf(element))));
+    ringOn(cards()[3]);
+    vi.advanceTimersByTime(300);
+    expect(state()).toMatchObject({ titleStep: 0, titleWalk: 0, walkBroken: false });
+
+    ringOn(cards()[4]);
+    vi.advanceTimersByTime(300);
+    expect(state()).toMatchObject({ titleStep: 1, titleWalk: 1, walkBroken: false });
+  });
+
+  it('a row with a cycle and a row with no repeats count as before: 6 titles in two cycles, a move by one cycle gives 0', () => {
+    row([1, 2, 3, 4, 5, 6, 1, 2, 3, 4, 5, 6]);
+    ringOn(cards()[0]);
+    mark();
+    state();
+    ringOn(cards()[6]);
+    vi.advanceTimersByTime(300);
+
+    expect(state()).toMatchObject({ titleStep: 0, titleWalk: 0, walkBroken: false });
+  });
+});
