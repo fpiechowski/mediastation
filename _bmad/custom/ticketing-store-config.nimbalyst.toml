@@ -7,6 +7,22 @@
 # Decision 2026-11-29 (the user): switch it on after epic-netflix-player ends. First change the fp Leads
 # and bmad-build-auto to sync and call `next --synced`, and to set status with the store's write verb,
 # not `mark`.
+# Decisions 2026-11-29 (auto), the sync layer, with no change to upstream BMad:
+# - `tools/tickets-sync.py` wraps tickets.py. On `repo` it passes through. On this store it mirrors the
+#   tracker status from a saved `tracker_list` result before `next` (then `--synced`) and `status`, and
+#   exits 3 when the result is missing or older than 10 minutes.
+# - The query (the user, 2026-11-29): `tracker_list` with `limit: -1` and `includeClosed: true`, one call
+#   for `task` and one for `bug`. The result does not echo its limit, so the wrapper takes a file with
+#   exactly 50, 250 or 10000 items (default limit, cap, ceiling of -1) as cut and exits 3 (auto);
+#   `--no-count-check` accepts it when the store really holds that many.
+# - `mark` writes the plan with `--project-root` set to an empty temporary folder, so tickets.py takes the
+#   repo store for that one call. Rejected: renaming this file for the call (a session beside it would
+#   read the wrong store), patching tickets.py (upstream, lost on update), editing the plan by hand.
+# - The tracker status wins over the plan status in tickets.py's `state`. So `mark` and the wrapper's
+#   `push` print the tracker write to send: in-progress when a build starts, done after the merge.
+# - Before the switch: the skill changes drafted for fp-lead-core (new references/tickets.md, SKILL.md,
+#   references/sessions.md), fp-epic-lead and _bmad/custom/bmad-build-auto.toml, then publish the open
+#   tickets (publication = at_inception) so each has a tracker_id.
 #
 # No starter file exists for this store, so this file holds every key read_store.py needs.
 # The Nimbalyst types are in .nimbalyst/trackers: task (shown as Ticket) and milestone (shown as Epic) are
