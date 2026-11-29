@@ -3,7 +3,7 @@ title: 'Winston: AD-17 (handoff, okres próbny po restarcie Windows, błąd conf
 type: 'chore'
 ticket: '1'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '34eeec280fb1bb5e5788779e5d1f07d92f8a0f4a'
 route: 'full'
 route_source: 'pinned'
