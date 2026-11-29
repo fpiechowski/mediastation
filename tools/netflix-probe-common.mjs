@@ -12,7 +12,7 @@ export const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msed
 export const BASE = 'https://www.netflix.com';
 export const PAGE_WAIT_MS = 30_000;
 export const VIDEO_WAIT_MS = 60_000;
-export const dataRoot = join(process.env.LOCALAPPDATA, 'MediaStation');
+export const dataRoot = join(process.env.LOCALAPPDATA ?? '.', 'MediaStation');
 export const sourceProfile = join(dataRoot, 'profiles', 'netflix');
 export const lockPath = join(dataRoot, 'pause-measure', 'foreground.lock');
 export const EXCLUDED_DIRS = ['Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache'];
@@ -160,6 +160,7 @@ export class Cdp {
     this.ws = ws;
     this.nextId = 0;
     this.pending = new Map();
+    this.listeners = new Map();
     ws.addEventListener('message', (event) => {
       const message = JSON.parse(event.data);
       if (message.id && this.pending.has(message.id)) {
@@ -167,22 +168,55 @@ export class Cdp {
         this.pending.delete(message.id);
         if (message.error) fail(new Error(message.error.message));
         else done(message.result);
+      } else if (typeof message.method === 'string') {
+        // An event: with `flatten` the frame of a child target carries its `sessionId`.
+        for (const listener of this.listeners.get(message.method) ?? []) listener(message.params ?? {}, message.sessionId);
       }
     });
-    ws.addEventListener('close', () => {
-      for (const { fail } of this.pending.values()) fail(new Error('cdp closed'));
-      this.pending.clear();
+    // Settles when the socket closes, so a long-running client can tell that the browser went away.
+    this.closed = new Promise((done) => {
+      ws.addEventListener('close', () => {
+        for (const { fail } of [...this.pending.values()]) fail(new Error('cdp closed'));
+        this.pending.clear();
+        done();
+      });
     });
   }
 
-  send(method, params = {}) {
+  // `fn(params, sessionId)` runs for every event `method`; a throw in it is not the client's to handle.
+  on(method, fn) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(fn);
+  }
+
+  // `sessionId` addresses a child target (DW-186: workers of the page); the guard of AD-1 is for every session. `timeoutMs` rejects a
+  // call whose answer never comes (a page that went away); without it the call waits for the answer or for the close.
+  send(method, params = {}, { sessionId, timeoutMs } = {}) {
     if (method === 'Runtime.enable' || method.startsWith('Input.')) throw new Error('AD-1: the probe sends no input and never Runtime.enable');
     // A send on a closed socket is dropped without an error, so its promise would never settle.
     if (this.ws.readyState !== 1) return Promise.reject(new Error('cdp closed'));
     const id = ++this.nextId;
     return new Promise((done, fail) => {
-      this.pending.set(id, { done, fail });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      let timer = null;
+      const settle = (run) => (value) => {
+        if (timer !== null) clearTimeout(timer);
+        run(value);
+      };
+      this.pending.set(id, { done: settle(done), fail: settle(fail) });
+      if (typeof timeoutMs === 'number') {
+        timer = setTimeout(() => {
+          if (this.pending.delete(id)) fail(new Error(`cdp timeout: ${method}`));
+        }, timeoutMs);
+      }
+      const frame = sessionId === undefined ? { id, method, params } : { id, method, params, sessionId };
+      try {
+        this.ws.send(JSON.stringify(frame));
+      } catch (error) {
+        // The socket closed between the check above and the send: no entry and no timer stay behind.
+        this.pending.delete(id);
+        if (timer !== null) clearTimeout(timer);
+        fail(error);
+      }
     });
   }
 
@@ -248,23 +282,28 @@ export function profileHeld(dir) {
   return ids === null || ids.length > 0;
 }
 
-// As netflix-dump-screens.mjs: an unreadable lock or one without a pid counts as held, so the probe refuses.
-export function lockHeld() {
-  if (!existsSync(lockPath)) return false;
+// Who holds `foreground.lock` (DW-213, one rule for every probe): null when the file is gone or names a dead `pid`; `'unreadable'` for
+// a file that does not parse or has no `pid` (a write in progress); else the `pid` as a string. The rule stays strict on purpose: no
+// 5 s grace for an unreadable file and no check of the start time against `startedAt` (8.11 kept the behaviour of the probes).
+export function lockHolder(path = lockPath) {
+  if (!existsSync(path)) return null;
   let record = null;
   try {
-    record = JSON.parse(readFileSync(lockPath, 'utf8').replace(/^\uFEFF/, ''));
+    record = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
   } catch {
-    return true;
+    return 'unreadable';
   }
-  if (!record?.pid) return true;
+  if (!record?.pid) return 'unreadable';
   try {
     process.kill(record.pid, 0);
-    return true;
+    return String(record.pid);
   } catch (error) {
-    return error.code === 'EPERM';
+    return error.code === 'EPERM' ? String(record.pid) : null;
   }
 }
+
+// An unreadable lock or one without a pid counts as held, so a probe that refuses on it refuses.
+export const lockHeld = (path = lockPath) => lockHolder(path) !== null;
 
 export function refuse(reason) {
   console.log(JSON.stringify({ refused: true, reason }, null, 2));
@@ -404,7 +443,10 @@ export function resumeFromModel(jbv) {
       // credits and the next-episode countdown. Both count as no bookmark, so the caller takes the next card.
       if (typeof position !== 'number' || position < 1) continue;
       if (durationS !== null && durationS - position < 120) continue;
-      return { source: 'model', beforeNavS: position, durationS, viaShow: entry !== data[key] };
+      // The id of the entry that holds the bookmark: the episode that `/watch/<jbv>` starts (DW-364).
+      const idKey = entry !== data[key] ? ref : key;
+      const idMatch = /"videoId":(\d+)\}$/.exec(idKey);
+      return { source: 'model', beforeNavS: position, durationS, viaShow: entry !== data[key], videoId: idMatch ? idMatch[1] : null };
     }
   } catch {
     // no model: the caller refuses
@@ -425,11 +467,51 @@ export const RESUME_SNAP_S = 8;
 // with it. `targetS` is where the probe seeks back to at the end: the point from before the navigation; `atLoadS` is where the player put
 // the title, which is where the same seek lands. A mismatch is `NotApplicable` (the title did not start where the account was), and the
 // caller still seeks back to `targetS`.
-export function resumeRule(before, atLoadS) {
+//
+// DW-364: `playingId` is the id the player reports once the title plays (`playingVideoId`). When it is known and differs from the id of
+// the bookmark entry (`before.videoId`), another video started: `videoId.check` is `other`, the rule is a mismatch and `otherVideo`
+// tells `seekBackAndVerify` to only pause, because the bookmark is not that video's. `same` is a match; with either id unknown the
+// check is `unknown` and the ±`RESUME_TOLERANCE_S` rule decides alone, as before. The ids name a title: `redactVideoId` takes them
+// out before a rule goes to a result file.
+export function resumeRule(before, atLoadS, playingId = null) {
   const rule = { source: before.source, beforeNavS: before.beforeNavS, atLoadS, targetS: before.beforeNavS, toleranceS: RESUME_TOLERANCE_S, mismatch: false };
   rule.offsetS = typeof atLoadS === 'number' ? Math.round((atLoadS - before.beforeNavS) * 100) / 100 : null;
-  rule.mismatch = typeof atLoadS !== 'number' || Math.abs(atLoadS - before.beforeNavS) > RESUME_TOLERANCE_S;
+  const expected = typeof before.videoId === 'string' && before.videoId !== '' ? before.videoId : null;
+  const playing = typeof playingId === 'string' && playingId !== '' ? playingId : null;
+  const check = expected === null || playing === null ? 'unknown' : expected === playing ? 'same' : 'other';
+  rule.videoId = { expected, playing, check };
+  rule.otherVideo = check === 'other';
+  rule.mismatch = rule.otherVideo || typeof atLoadS !== 'number' || Math.abs(atLoadS - before.beforeNavS) > RESUME_TOLERANCE_S;
   return rule;
+}
+
+// The rule for a result file: `videoId` keeps only its `check`.
+export function redactVideoId(rule) {
+  if (rule.videoId) rule.videoId = { check: rule.videoId.check };
+  return rule;
+}
+
+// The id of the player's `watch` session (DW-364), as `$TitleIdExpression` in `tools/check-netflix-pause.ps1` reads it (12.4, live): a
+// number becomes a string, two different ids are none, no API or an empty id is null. A page function.
+export function playingVideoId() {
+  let found = null;
+  try {
+    const player = window.netflix.appContext.state.playerApp.getAPI().videoPlayer;
+    for (const session of player.getAllPlayerSessionIds()) {
+      if (typeof session !== 'string' || session.indexOf('watch') !== 0) continue;
+      const movie = player.getVideoPlayerBySessionId(session)?.getMovieId?.();
+      const id = typeof movie === 'number' ? String(movie) : typeof movie === 'string' && movie.trim() !== '' ? movie : null;
+      if (id === null) continue;
+      if (found !== null && found !== id) {
+        found = null;
+        break;
+      }
+      found = id;
+    }
+  } catch {
+    found = null;
+  }
+  return found;
 }
 
 // The expression that is true only on `watch` with a video: on /browse the billboard has a `<video>` of its own.
@@ -444,6 +526,10 @@ export async function seekBackAndVerify(cdp, resume, settleMs = 3000) {
   if (!resume || typeof resume.targetS !== 'number') return false;
   if (!(await read(cdp, ON_WATCH_WITH_VIDEO))) return false;
   await read(cdp, call(pauseVideo));
+  if (resume.otherVideo) {
+    resume.seekSkipped = 'another video than the one with the bookmark started, so it was only paused (DW-364)';
+    return false;
+  }
   if (typeof resume.atLoadS !== 'number') {
     resume.seekSkipped = 'the title never played, so it was only paused';
     return false;

@@ -12,23 +12,15 @@
 // z powodem, inny błąd to kod 1. Wynik: JSON na stdout, same nazwy kroków i liczby, bez tytułów, nazw profili i adresów.
 //   node tools/netflix-dump-screens.mjs
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+// DW-213: the CDP client, the refusals, the lock rule and the profile checks are the ones of the other probes.
+import { BASE, EDGE, EXCLUDED_DIRS, LIMIT_PATTERN, Cdp, NotApplicable, VIDEO_WAIT_MS, dataRoot, lockHolder, powershell, profileHeld, profileProcessIds, read, sleep, sourceProfile, waitFor } from './netflix-probe-common.mjs';
 
-const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const CDP_PORT = 9433;
-const BASE = 'https://www.netflix.com';
 const LOCK_WAIT_MS = 240 * 60_000;
-const PAGE_WAIT_MS = 30_000;
-const VIDEO_WAIT_MS = 60_000;
 const SETTLE_MS = 2500;
-const dataRoot = join(process.env.LOCALAPPDATA, 'MediaStation');
-const sourceProfile = join(dataRoot, 'profiles', 'netflix');
-const lockPath = join(dataRoot, 'pause-measure', 'foreground.lock');
-// Te same katalogi co `$ExcludedProfileDirs` w `tools/pause-measure.ps1`.
-const EXCLUDED_DIRS = ['Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache'];
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const SELECT = {
   gate: '[data-uia="profile-gate-screen"], [data-uia="profile-selector"]',
@@ -43,7 +35,6 @@ const SELECT = {
   errorView: '.error-page, .nfp-fatal-error-view, .watch-video--error-view',
   login: 'input[data-uia="field-userLoginId"]',
 };
-const LIMIT_PATTERN = /too many (people|devices|screens)|more (devices|screens)|in use on (too many|another)|zbyt wiel\p{L}* (os|urządz|ekran)|zbyt dużo (os|urządz|ekran)|limit (ekran|urządze)/iu;
 
 const exists = (selector) => `!!document.querySelector(${JSON.stringify(selector)})`;
 const click = (selector) => `(()=>{const e=document.querySelector(${JSON.stringify(selector)});if(e)e.click();return !!e;})()`;
@@ -53,107 +44,6 @@ const ERROR_TEXT = `(()=>{const e=document.querySelector(${JSON.stringify(SELECT
 const VIDEO_READY = `(()=>{const v=document.querySelector('video');return !!v&&v.readyState>=2;})()`;
 const VIDEO_PAUSE = `(()=>{const v=document.querySelector('video');if(v)v.pause();return !!v;})()`;
 const FACTS = `JSON.stringify({visibility:document.visibilityState,video:!!document.querySelector('video'),cards:document.querySelectorAll(${JSON.stringify(SELECT.card)}).length,uia:document.querySelectorAll('[data-uia]').length})`;
-
-class Cdp {
-  static open(url) {
-    return new Promise((done, fail) => {
-      const ws = new WebSocket(url);
-      const cdp = new Cdp(ws);
-      ws.addEventListener('open', () => done(cdp));
-      ws.addEventListener('error', () => fail(new Error('ws error')));
-    });
-  }
-
-  constructor(ws) {
-    this.ws = ws;
-    this.nextId = 0;
-    this.pending = new Map();
-    ws.addEventListener('message', (event) => {
-      const message = JSON.parse(event.data);
-      if (message.id && this.pending.has(message.id)) {
-        const { done, fail } = this.pending.get(message.id);
-        this.pending.delete(message.id);
-        if (message.error) fail(new Error(message.error.message));
-        else done(message.result);
-      }
-    });
-    ws.addEventListener('close', () => {
-      for (const { fail } of this.pending.values()) fail(new Error('cdp closed'));
-      this.pending.clear();
-    });
-  }
-
-  send(method, params = {}) {
-    if (method === 'Runtime.enable') throw new Error('AD-1');
-    const id = ++this.nextId;
-    return new Promise((done, fail) => {
-      this.pending.set(id, { done, fail });
-      this.ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  async evaluate(expression) {
-    const reply = await this.send('Runtime.evaluate', { expression, returnByValue: true });
-    if (reply.exceptionDetails) throw new Error('page evaluate failed');
-    return reply.result.value;
-  }
-
-  close() {
-    this.ws.close();
-  }
-}
-
-class NotApplicable extends Error {}
-
-function powershell(script) {
-  const encoded = Buffer.from(script, 'utf16le').toString('base64');
-  return spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], { encoding: 'utf8', windowsHide: true });
-}
-
-const psLiteral = (text) => `'${text.replaceAll("'", "''")}'`;
-
-function profileProcessIds(dir) {
-  const result = powershell(`
-    $dir = ${psLiteral(dir)}
-    Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$dir*" } | ForEach-Object { $_.ProcessId }
-  `);
-  if (result.status !== 0) return null;
-  return result.stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-}
-
-/** Reguła `BrowserPreflight.IsProfileInUse`: Chromium trzyma `lockfile` otwarty przez całe życie profilu. */
-function profileHeld(dir) {
-  const lockfile = join(dir, 'lockfile');
-  if (existsSync(lockfile)) {
-    try {
-      closeSync(openSync(lockfile, 'r+'));
-    } catch (error) {
-      if (['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) return true;
-    }
-  }
-  // Wzorzec z gwiazdką dopasuje też `profiles\netflix-*`, więc działająca kopia kontroli daje odmowę, a nie zły zrzut.
-  // Nieudany odczyt procesów też znaczy „zajęty”.
-  const ids = profileProcessIds(dir);
-  return ids === null || ids.length > 0;
-}
-
-/** Wolny, gdy pliku nie ma albo nazywa martwy `pid` (AGENTS.md); nieczytelny plik to zapis w toku. */
-function lockHolder() {
-  if (!existsSync(lockPath)) return null;
-  let record = null;
-  try {
-    record = JSON.parse(readFileSync(lockPath, 'utf8').replace(/^\uFEFF/, ''));
-  } catch {
-    return 'unreadable';
-  }
-  if (!record?.pid) return 'unreadable';
-  try {
-    process.kill(record.pid, 0);
-    return String(record.pid);
-  } catch (error) {
-    return error.code === 'EPERM' ? String(record.pid) : null;
-  }
-}
 
 function refuse(reason) {
   console.log(JSON.stringify({ refused: true, reason }, null, 2));
@@ -170,24 +60,6 @@ function copyProfile(destination) {
 async function pageTarget() {
   const list = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/list`)).json();
   return list.find((target) => target.type === 'page' && !target.url.startsWith('devtools://'));
-}
-
-/** W trakcie nawigacji kontekst znika, więc błąd odczytu to `null`, a nie koniec sondy. */
-async function read(cdp, expression) {
-  try {
-    return await cdp.evaluate(expression);
-  } catch {
-    return null;
-  }
-}
-
-async function waitFor(cdp, expression, ms = PAGE_WAIT_MS) {
-  const until = Date.now() + ms;
-  while (Date.now() < until) {
-    if (await read(cdp, expression)) return true;
-    await sleep(250);
-  }
-  return false;
 }
 
 /** Zapis jednego kroku: HTML i zrzut ekranu poza repo, na wyjście tylko liczby. */

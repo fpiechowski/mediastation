@@ -1,9 +1,13 @@
-// Tests of the rule for the position to come back to (DW-180) in `netflix-probe-common.mjs`, without a browser or an account:
+// Tests of `netflix-probe-common.mjs` without a browser or an account. The rule for the position to come back to (DW-180) and the id of
+// the video (DW-364), the lock rule (DW-213) and the CDP client with sessions, events and a time limit (DW-186, DW-213):
 // `resumeRule`, `resumeFromModel` on a stub of the page model, `readResumeBefore` and `seekBackAndVerify` on a stub of the CDP client.
 //   node --test tools/netflix-probe-common.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { GATE_CLICKS, NotApplicable, ON_WATCH_WITH_VIDEO, RESUME_END_TOLERANCE_S, RESUME_SNAP_S, RESUME_TOLERANCE_S, dispatch, openBrowse, readResumeBefore, resumeFromModel, resumeRule, seekBackAndVerify } from './netflix-probe-common.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Cdp, GATE_CLICKS, NotApplicable, ON_WATCH_WITH_VIDEO, RESUME_END_TOLERANCE_S, RESUME_SNAP_S, RESUME_TOLERANCE_S, dispatch, lockHeld, lockHolder, openBrowse, playingVideoId, readResumeBefore, redactVideoId, resumeFromModel, resumeRule, seekBackAndVerify } from './netflix-probe-common.mjs';
 
 const MODEL = {
   'Movie:{"videoId":1001}': { runtimeSec: 5000, bookmark: { position: 300 } },
@@ -31,9 +35,9 @@ function withModel(model, run) {
 
 test('resumeFromModel: a movie and an episode give their bookmark, a show goes through its current episode', () => {
   withModel(MODEL, () => {
-    assert.deepEqual(resumeFromModel('1001'), { source: 'model', beforeNavS: 300, durationS: 5000, viaShow: false });
+    assert.deepEqual(resumeFromModel('1001'), { source: 'model', beforeNavS: 300, durationS: 5000, viaShow: false, videoId: '1001' });
     assert.equal(resumeFromModel('3003').beforeNavS, 120);
-    assert.deepEqual(resumeFromModel('4004'), { source: 'model', beforeNavS: 120, durationS: 3000, viaShow: true });
+    assert.deepEqual(resumeFromModel('4004'), { source: 'model', beforeNavS: 120, durationS: 3000, viaShow: true, videoId: '3003' });
   });
 });
 
@@ -262,4 +266,182 @@ test('openBrowse: refuses the gate without passGate, with too few tiles, with no
 test('openBrowse: a limit screen without the page markers is `limit`, other text is `page-unreadable`', async () => {
   await assert.rejects(openBrowse(browseStub({ cards: [], text: 'Too many people are using your account right now.' }), fast), (error) => error instanceof NotApplicable && error.message === 'limit');
   await assert.rejects(openBrowse(browseStub({ cards: [] }), fast), (error) => error instanceof NotApplicable && error.message === 'page-unreadable');
+});
+
+// ── DW-364: the id of the video that plays ─────────────────────────────────
+
+test('resumeRule: the id of the player against the id of the bookmark entry gives same, other or unknown', () => {
+  const before = { source: 'model', beforeNavS: 294, videoId: '3003' };
+  const same = resumeRule(before, 288.29, '3003');
+  assert.deepEqual(same.videoId, { expected: '3003', playing: '3003', check: 'same' });
+  assert.equal(same.mismatch, false);
+  assert.equal(same.otherVideo, false);
+  const other = resumeRule(before, 288.29, '9999');
+  assert.equal(other.videoId.check, 'other');
+  assert.equal(other.otherVideo, true);
+  assert.equal(other.mismatch, true, 'a start inside the tolerance is still a mismatch when it is another video');
+  for (const playing of [null, undefined, '']) {
+    const unknown = resumeRule(before, 288.29, playing);
+    assert.equal(unknown.videoId.check, 'unknown', String(playing));
+    assert.equal(unknown.mismatch, false);
+  }
+  const noExpected = resumeRule({ source: 'model', beforeNavS: 294, videoId: null }, 288.29, '3003');
+  assert.equal(noExpected.videoId.check, 'unknown');
+  assert.equal(resumeRule(before, 40, null).mismatch, true, 'unknown ids leave the ±tolerance rule as it was');
+});
+
+test('redactVideoId: only the check stays, the ids never reach a result file', () => {
+  const rule = redactVideoId(resumeRule({ source: 'model', beforeNavS: 294, videoId: '3003' }, 288.29, '9999'));
+  assert.deepEqual(rule.videoId, { check: 'other' });
+  assert.equal(JSON.stringify(rule).includes('3003'), false);
+  assert.equal(JSON.stringify(rule).includes('9999'), false);
+});
+
+// `playingVideoId` is a page function: it reads `window`.
+function withPlayer(sessions, run) {
+  const before = globalThis.window;
+  globalThis.window = { netflix: { appContext: { state: { playerApp: { getAPI: () => ({ videoPlayer: { getAllPlayerSessionIds: () => Object.keys(sessions), getVideoPlayerBySessionId: (id) => sessions[id] } }) } } } } };
+  try {
+    return run();
+  } finally {
+    globalThis.window = before;
+  }
+}
+
+test('playingVideoId: the id of the watch session as a string; two different ids, an empty id and no API are null', () => {
+  assert.equal(withPlayer({ 'watch-1': { getMovieId: () => 81234567 } }, playingVideoId), '81234567');
+  assert.equal(withPlayer({ 'watch-1': { getMovieId: () => '70012345' }, 'watch-2': { getMovieId: () => '70012345' } }, playingVideoId), '70012345');
+  assert.equal(withPlayer({ 'watch-1': { getMovieId: () => 1 }, 'watch-2': { getMovieId: () => 2 } }, playingVideoId), null);
+  assert.equal(withPlayer({ 'watch-1': { getMovieId: () => '  ' } }, playingVideoId), null);
+  assert.equal(withPlayer({ 'preview-1': { getMovieId: () => 5 } }, playingVideoId), null);
+  assert.equal(withPlayer({ 'watch-1': {} }, playingVideoId), null);
+  const before = globalThis.window;
+  globalThis.window = {};
+  try {
+    assert.equal(playingVideoId(), null);
+  } finally {
+    globalThis.window = before;
+  }
+});
+
+test('resumeFromModel: the id is the one of the entry with the bookmark, for a show the episode', () => {
+  withModel(MODEL, () => {
+    assert.equal(resumeFromModel('1001').videoId, '1001');
+    assert.equal(resumeFromModel('4004').videoId, '3003');
+  });
+});
+
+test('seekBackAndVerify: another video is only paused, with no seek and no end check', async () => {
+  const stub = pageStub({ endS: 1 });
+  const resume = { targetS: 294, atLoadS: 288.29, mismatch: true, otherVideo: true };
+  assert.equal(await seekBackAndVerify(stub, resume, 0), false);
+  assert.equal(stub.calls.some((expression) => expression.includes('.seek(')), false);
+  assert.equal(stub.calls.some((expression) => expression.includes('.pause()')), true);
+  assert.match(resume.seekSkipped, /only paused/);
+  assert.equal(resume.endOk, undefined);
+});
+
+// ── DW-213: the lock rule ──────────────────────────────────────────────────
+
+test('lockHolder: no file and a dead pid are free; a live pid, an unreadable file and a file without a pid are held', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'probe-lock-test-'));
+  try {
+    const path = join(dir, 'foreground.lock');
+    assert.equal(lockHolder(path), null);
+    assert.equal(lockHeld(path), false);
+    writeFileSync(path, JSON.stringify({ pid: process.pid }));
+    assert.equal(lockHolder(path), String(process.pid));
+    assert.equal(lockHeld(path), true);
+    writeFileSync(path, '\uFEFF' + JSON.stringify({ pid: process.pid }));
+    assert.equal(lockHolder(path), String(process.pid), 'a BOM is skipped');
+    writeFileSync(path, JSON.stringify({ pid: 2_000_000_000 }));
+    assert.equal(lockHolder(path), null);
+    assert.equal(lockHeld(path), false);
+    writeFileSync(path, '{"pid":');
+    assert.equal(lockHolder(path), 'unreadable');
+    assert.equal(lockHeld(path), true);
+    writeFileSync(path, JSON.stringify({ startedAt: 'x' }));
+    assert.equal(lockHolder(path), 'unreadable');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ── DW-186, DW-213: the CDP client ─────────────────────────────────────────
+
+// A WebSocket stub: `sent` holds the frames, `emit` delivers a message, `shut` closes it.
+function fakeSocket() {
+  const handlers = { message: [], close: [], open: [], error: [] };
+  const ws = {
+    readyState: 1,
+    sent: [],
+    addEventListener: (type, fn) => handlers[type].push(fn),
+    send: (text) => ws.sent.push(JSON.parse(text)),
+    close: () => ws.shut(),
+    emit: (message) => handlers.message.forEach((fn) => fn({ data: JSON.stringify(message) })),
+    shut: () => {
+      ws.readyState = 3;
+      handlers.close.forEach((fn) => fn({}));
+    },
+  };
+  return ws;
+}
+
+test('Cdp.send: the guard of AD-1 stops Runtime.enable and Input.* with and without a session', () => {
+  const cdp = new Cdp(fakeSocket());
+  for (const options of [undefined, { sessionId: 'S1' }]) {
+    assert.throws(() => cdp.send('Runtime.enable', {}, options), /AD-1/);
+    assert.throws(() => cdp.send('Input.dispatchKeyEvent', {}, options), /AD-1/);
+  }
+  assert.equal(cdp.ws.sent.length, 0);
+});
+
+test('Cdp.send: the frame carries the sessionId only when one is given, and the answer settles the call', async () => {
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws);
+  const plain = cdp.send('Page.enable');
+  const child = cdp.send('Fetch.enable', { patterns: [] }, { sessionId: 'S1' });
+  assert.equal('sessionId' in ws.sent[0], false);
+  assert.equal(ws.sent[1].sessionId, 'S1');
+  ws.emit({ id: ws.sent[1].id, sessionId: 'S1', result: { ok: 2 } });
+  ws.emit({ id: ws.sent[0].id, result: { ok: 1 } });
+  assert.deepEqual(await plain, { ok: 1 });
+  assert.deepEqual(await child, { ok: 2 });
+  const failing = cdp.send('Fetch.enable', {}, { sessionId: 'S1' });
+  ws.emit({ id: ws.sent[2].id, sessionId: 'S1', error: { message: 'no such domain' } });
+  await assert.rejects(failing, /no such domain/);
+});
+
+test('Cdp.on: an event reaches its listeners with the params and the sessionId; a frame with an id is no event', () => {
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws);
+  const seen = [];
+  cdp.on('Target.attachedToTarget', (params, sessionId) => seen.push(['a', params.sessionId, sessionId]));
+  cdp.on('Target.attachedToTarget', () => seen.push(['b']));
+  cdp.on('Fetch.requestPaused', (params, sessionId) => seen.push(['p', params.requestId, sessionId]));
+  ws.emit({ method: 'Target.attachedToTarget', params: { sessionId: 'S9' } });
+  ws.emit({ method: 'Fetch.requestPaused', params: { requestId: 'R1' }, sessionId: 'S9' });
+  ws.emit({ method: 'Other.event' });
+  assert.deepEqual(seen, [['a', 'S9', undefined], ['b'], ['p', 'R1', 'S9']]);
+});
+
+test('Cdp.send: timeoutMs rejects a call that is never answered, and the late answer does nothing', async () => {
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws);
+  await assert.rejects(cdp.send('Fetch.enable', {}, { sessionId: 'S1', timeoutMs: 20 }), /cdp timeout: Fetch.enable/);
+  assert.equal(cdp.pending.size, 0);
+  ws.emit({ id: ws.sent[0].id, result: {} });
+  const answered = cdp.send('Page.enable', {}, { timeoutMs: 1000 });
+  ws.emit({ id: ws.sent[1].id, result: { fine: true } });
+  assert.deepEqual(await answered, { fine: true });
+});
+
+test('Cdp: a close rejects the calls in flight, settles `closed`, and a send after it is rejected', async () => {
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws);
+  const inFlight = cdp.send('Page.enable', {}, { timeoutMs: 1000 });
+  ws.shut();
+  await assert.rejects(inFlight, /cdp closed/);
+  await cdp.closed;
+  await assert.rejects(cdp.send('Page.enable'), /cdp closed/);
 });
