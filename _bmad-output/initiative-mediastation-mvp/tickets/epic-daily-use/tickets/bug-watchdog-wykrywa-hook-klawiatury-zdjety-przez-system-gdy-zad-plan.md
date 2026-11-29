@@ -3,7 +3,7 @@ title: 'Watchdog wykrywa hook klawiatury zdjęty przez system, gdy żaden klawis
 type: bugfix
 ticket: '6'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: 'aad4f37281d27ff82fe9f5e32ce264003d17fce7'
 route: full
 route_source: pinned
