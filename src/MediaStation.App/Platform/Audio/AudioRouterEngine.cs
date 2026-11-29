@@ -166,6 +166,7 @@ internal sealed class AudioRouterEngine : IDisposable
         if (!result.Unavailable)
         {
             // The journal writes only when the set of muted processes changed; a scan without a change writes nothing.
+            ForgetAbsentPidsWithoutMuteRule();
             _journal?.Update(MutedPids());
         }
 
@@ -173,10 +174,10 @@ internal sealed class AudioRouterEngine : IDisposable
     }
 
     /// <summary>
-    /// Pids whose mute this engine holds (AD-5): those with a session assigned to a rule that mutes, and those it muted whose session went away from the
-    /// mixer (DW-321). A process can live on after its session is gone, and Windows may remember the mute, so the entry stays until the rule unmutes or ends.
+    /// Drops the pids of <c>_absentMuted</c> whose root no longer has a mute rule (the rule unmuted or ended), so <see cref="MutedPids"/> and the journal no longer
+    /// hold them. Changes state; call it before <see cref="MutedPids"/> where the journal is updated after a scan.
     /// </summary>
-    private HashSet<int> MutedPids()
+    private void ForgetAbsentPidsWithoutMuteRule()
     {
         foreach (var (pid, root) in _absentMuted.ToArray())
         {
@@ -185,7 +186,15 @@ internal sealed class AudioRouterEngine : IDisposable
                 _absentMuted.Remove(pid);
             }
         }
+    }
 
+    /// <summary>
+    /// Pids whose mute this engine holds (AD-5): those with a session assigned to a rule that mutes, and those it muted whose session went away from the
+    /// mixer (DW-321). A process can live on after its session is gone, and Windows may remember the mute, so the entry stays until the rule unmutes or ends.
+    /// Read only: it changes nothing; <see cref="ForgetAbsentPidsWithoutMuteRule"/> does the removal.
+    /// </summary>
+    private HashSet<int> MutedPids()
+    {
         return _assigned.Values.Where(entry => entry.Value && entry.Pid > 0).Select(entry => entry.Pid).Concat(_absentMuted.Keys).ToHashSet();
     }
 

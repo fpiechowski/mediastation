@@ -953,7 +953,7 @@ public static class SupervisorRun
         }
         catch (Exception ex)
         {
-            fail(new SwitchFailure("taskRepointFailed", ex, TaskOnCurrent: true));
+            fail(new SwitchFailure(RollbackPolicy.TaskRepointFailed, ex, TaskOnCurrent: true));
             return null;
         }
 
@@ -966,7 +966,7 @@ public static class SupervisorRun
         }
         catch (Exception ex)
         {
-            fail(new SwitchFailure("startFailed", ex, TaskOnCurrent: RestoreTask(run, plan)));
+            fail(new SwitchFailure(RollbackPolicy.StartFailed, ex, TaskOnCurrent: RestoreTask(run, plan)));
             return null;
         }
 
@@ -1034,7 +1034,7 @@ public static class SupervisorRun
 
             if (HasExited(next, out var code))
             {
-                return new Observation(new SwitchFailure("newSupervisorExited", null, next.Id, code));
+                return new Observation(new SwitchFailure(RollbackPolicy.NewSupervisorExited, null, next.Id, code));
             }
 
             if (run.Time.GetUtcNow() >= deadline)
@@ -1048,7 +1048,7 @@ public static class SupervisorRun
                     run.Log.Warn(Src, "superviseNewSupervisorKillFailed", new Dictionary<string, object?> { ["supervisorPid"] = next.Id }, ex);
                 }
 
-                return new Observation(new SwitchFailure("newSupervisorTimeout", null, next.Id));
+                return new Observation(new SwitchFailure(RollbackPolicy.NewSupervisorTimeout, null, next.Id));
             }
 
             await Task.Delay(HandoffObservationPoll, run.Time, cancellationToken).ConfigureAwait(false);

@@ -27,6 +27,18 @@ public sealed class RollbackPolicy
 {
     public const int FailedStartsLimit = 3;
 
+    /// <summary>Switch failure reason: the task could not be pointed at the new exe.</summary>
+    public const string TaskRepointFailed = "taskRepointFailed";
+
+    /// <summary>Switch failure reason: the new supervisor could not be started.</summary>
+    public const string StartFailed = "startFailed";
+
+    /// <summary>Switch failure reason: the new supervisor ended before its readiness event.</summary>
+    public const string NewSupervisorExited = "newSupervisorExited";
+
+    /// <summary>Switch failure reason: the new supervisor gave no readiness event in time.</summary>
+    public const string NewSupervisorTimeout = "newSupervisorTimeout";
+
     public static readonly TimeSpan ReadinessTimeout = TimeSpan.FromSeconds(120);
 
     private readonly string? _rollbackTo;
@@ -90,7 +102,7 @@ public sealed class RollbackPolicy
     /// ended before its readiness event or gave none in time. The version to go back to may still be good.
     /// </summary>
     public static bool IsTransientFailure(string reason) =>
-        reason is "taskRepointFailed" or "startFailed" or "newSupervisorExited" or "newSupervisorTimeout";
+        reason is TaskRepointFailed or StartFailed or NewSupervisorExited or NewSupervisorTimeout;
 
     /// <summary>
     /// The rollback could not be done and the same version goes on under the backoff. A plan that was refused (<c>noExe</c>, <c>sameVersion</c>, <c>noTaskName</c>, ...) ends the probation.
