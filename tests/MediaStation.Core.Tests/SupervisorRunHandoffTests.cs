@@ -339,4 +339,60 @@ public partial class SupervisorRunTests
         await cts.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
     }
+
+    [Fact]
+    public async Task A_rollback_after_three_starts_that_throw_with_a_refused_breakaway_waits_for_the_new_supervisor_and_ends_with_its_code()
+    {
+        // Review 14.2: the start-throws branch returns the code of the rollback too, not 0.
+        var time = new CountingTimeProvider();
+        var launcher = new FakeLauncher(Step.Throw(new Win32Exception("a")), Step.Throw(new Win32Exception("b")), Step.Throw(new Win32Exception("c")));
+        var handoff = new FakeHandoff { BreakawayRefused = true };
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None, handoff: handoff, rollbackTo: Previous);
+        await WaitUntil(() => log.Messages().Contains("superviseChildStartFailed"));
+        await SettleTimer(time, log);
+        time.Advance(TimeSpan.FromSeconds(1));
+        await WaitUntil(() => log.Messages().Count(msg => msg == "superviseChildStartFailed") == 2);
+        await SettleTimer(time, log);
+        time.Advance(TimeSpan.FromSeconds(2));
+        await WaitUntil(() => log.Messages().Contains("superviseHandoffWaiting"));
+
+        Assert.False(run.IsCompleted);
+        Assert.Equal(false, log.Entries.Single(entry => entry.Msg == "superviseRolledBack").Data!["breakaway"]);
+
+        handoff.Supervisors[0].ExitWith(7);
+
+        Assert.Equal(7, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_transient_rollback_failure_after_starts_that_throw_keeps_the_probation_and_the_next_throwing_start_rolls_back_again()
+    {
+        // Review 14.2: the start-throws branch keeps the probation after a transient failure, like the branch of a child that exits.
+        var time = new CountingTimeProvider();
+        var launcher = new FakeLauncher(
+            Step.Throw(new Win32Exception("a")), Step.Throw(new Win32Exception("b")), Step.Throw(new Win32Exception("c")), Step.Throw(new Win32Exception("d")));
+        var handoff = new FakeHandoff { StartError = new Win32Exception("no exe") };
+        var log = new RecordingLog();
+        using var cts = new CancellationTokenSource();
+
+        var run = Run(launcher, log, time, cts.Token, handoff: handoff, rollbackTo: Previous, rejected: new FakeRejected());
+        for (var failures = 1; failures <= 3; failures++)
+        {
+            await WaitUntil(() => log.Messages().Count(msg => msg == "superviseChildStartFailed") == failures);
+            await SettleTimer(time, log);
+            time.Advance(TimeSpan.FromSeconds(30));
+        }
+
+        await WaitUntil(() => log.Messages().Count(msg => msg == "superviseRollbackFailed") == 2);
+
+        Assert.All(log.Entries.Where(entry => entry.Msg == "superviseRollbackFailed"), entry => Assert.Equal("startFailed", entry.Data!["reason"]));
+        Assert.Equal([3, 3], log.Entries.Where(entry => entry.Msg == "superviseRollback").Select(entry => entry.Data!["failedStarts"]));
+        Assert.DoesNotContain("superviseProbationEnded", log.Messages());
+        Assert.DoesNotContain("superviseRolledBack", log.Messages());
+
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+    }
 }

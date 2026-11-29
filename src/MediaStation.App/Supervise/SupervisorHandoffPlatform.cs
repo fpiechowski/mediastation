@@ -92,7 +92,10 @@ public sealed class SupervisorHandoffPlatform(string stagingDir, Func<Supervisor
         }
     }
 
-    /// <summary>The named readiness event of the supervisor: it is only opened and closed again, so it never keeps the event alive. A failure is "not there".</summary>
+    /// <summary>
+    /// The named readiness event of the supervisor: it is only opened and closed again, so it never keeps the event alive. An event whose ACL refuses the open
+    /// (<see cref="UnauthorizedAccessException"/>) exists all the same, and its existence is the proof (AD-17). Any other failure is "not there".
+    /// </summary>
     public bool ReadyEventExists(int supervisorPid)
     {
         try
@@ -103,6 +106,10 @@ public sealed class SupervisorHandoffPlatform(string stagingDir, Func<Supervisor
             }
 
             handle.Dispose();
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
             return true;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

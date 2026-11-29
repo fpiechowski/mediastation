@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Threading;
 using MediaStation.App.Supervise;
 using MediaStation.Core.Supervise;
@@ -202,6 +204,20 @@ public sealed class SupervisorHandoffPlatformTests : IDisposable
     }
 
     [Fact]
+    public void A_readiness_event_whose_acl_refuses_the_open_still_counts_as_there()
+    {
+        // Review 14.2: the event exists, so the new supervisor lives; an ACL that grants only Synchronize must not turn the proof of life into a timeout and a kill.
+        var pid = 1_000_000_000 + Random.Shared.Next(1, 100_000_000);
+        var security = new EventWaitHandleSecurity();
+        security.AddAccessRule(new EventWaitHandleAccessRule(WindowsIdentity.GetCurrent().User!, EventWaitHandleRights.Synchronize, AccessControlType.Allow));
+        using var created = EventWaitHandleAcl.Create(false, EventResetMode.ManualReset, SupervisedChild.ReadyEventName(pid), out var createdNew, security);
+        Assert.True(createdNew);
+        Assert.Throws<UnauthorizedAccessException>(() => EventWaitHandle.TryOpenExisting(SupervisedChild.ReadyEventName(pid), out _));
+
+        Assert.True(new SupervisorHandoffPlatform(_staging).ReadyEventExists(pid));
+    }
+
+    [Fact]
     public async Task CreateProcess_starts_the_process_of_the_spec_and_the_handle_gives_its_exit_code()
     {
         var spec = CmdExit(7, breakaway: false);
@@ -248,8 +264,9 @@ public sealed class SupervisorHandoffPlatformTests : IDisposable
     [Fact]
     public async Task Kill_ends_only_the_process_of_the_handle_and_the_handle_gives_its_exit_code()
     {
-        var cmd = Environment.GetEnvironmentVariable("ComSpec") ?? @"C:\Windows\System32\cmd.exe";
-        var spec = SupervisorStart.CreateSpec(cmd, Path.GetTempPath(), ["/c", "ping", "-n", "8", "127.0.0.1"], SupervisorStart.CurrentEnvironment(), breakaway: false);
+        // ping.exe itself, not through cmd.exe: the killed process has no child left behind (review 14.2).
+        var ping = Path.Combine(Environment.SystemDirectory, "PING.EXE");
+        var spec = SupervisorStart.CreateSpec(ping, Path.GetTempPath(), ["-n", "8", "127.0.0.1"], SupervisorStart.CurrentEnvironment(), breakaway: false);
 
         using var process = SupervisorStart.Start(spec with { CreationFlags = spec.CreationFlags | CreateNoWindow });
         Assert.False(process.HasExited);
