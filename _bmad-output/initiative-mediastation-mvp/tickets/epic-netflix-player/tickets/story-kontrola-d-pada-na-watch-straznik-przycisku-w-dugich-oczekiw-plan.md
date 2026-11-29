@@ -3,7 +3,7 @@ title: 'Kontrola D-pada na watch: strażnik przycisku w długich oczekiwaniach (
 type: 'chore'
 ticket: '10'
 created: '2026-11-28'
-status: built
+status: done
 baseline_revision: '36e068217adf52efe6d12a5fe7dc7b340caf60cf'
 route: 'full'
 route_source: 'pinned'
