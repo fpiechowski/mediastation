@@ -23,3 +23,20 @@ Dowód z kodu i DESIGN.md:
 Pytanie do decyzji (DESIGN.md, sesja Sally): jaka jest nowa geometria zakładki? Opcje: (a) asymetryczny padding `0 68px 0 32px` dla każdej zakładki i `right: 28px` (rząd zakładek szerszy o 108px); (b) symetryczny padding 68px (rząd szerszy o 216px); (c) inna. Po zmianie DESIGN.md wpis wraca do planu: zmiana `tokens.css`, `tokens.test.ts` i test Vitest geometrii kropki.
 
 Testy i buildy: nie uruchomione, bo etap planu zatrzymał się przed kodem. Kontrole na żywo: not-applicable, live checks off.
+
+## UX Decision
+
+Decision (2026-11-29 (auto), Sally, sesja „Sally 14.12: geometria zakładki z kropką”, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): opcja (a). DESIGN.md ma teraz:
+- `components.tab.padding`: `0 32px` → `0 68px 0 32px`, dla każdej zakładki, także bez kropki. Szerokość pigułki nie zmienia się, gdy kropka się pojawia albo znika.
+- `components.tab-running-dot.right`: `14px` → `28px`. `note` tego tokenu i wiersz Components → Tab opisują nową geometrię.
+- `components.update-status.note`: koniec rzędu zakładek „ok. 620px” → „ok. 730px”.
+
+Geometria: halo ma 20px (12 + 2 × 4). Halo zajmuje 24–44px od prawej krawędzi pigułki. Odstęp halo do prawej krawędzi = 28 − 4 = 24px. Odstęp halo do końca napisu = 68 − 44 = 24px. Środek kropki zostaje na 32px wysokości 64px (top 50%, translateY(-50%)).
+
+Mieszczenie na 1920×1080: rząd ma 3 zakładki (Video, Audio, Game; `web/shell/src/focus.ts` `CATEGORIES`, EXPERIENCE.md → Home). Każda pigułka rośnie o 36px, więc rząd rośnie o ok. 108px: koniec ok. 730px od lewej, przy granicy 1808px (1920 − gutter 112px). Linia `update-status` leży nad rzędem (dół ok. 150px, rząd od 172px) i zaczyna się ok. 990px od lewej, więc nic nie nachodzi. Opcja (b) (symetryczne 68px) daje za szerokie pigułki bez zysku; odrzucona. Asymetryczny padding ma precedens w DESIGN.md (`padding: 0 18px 0 14px`).
+
+Dla dev (kod nie jest częścią tej sesji):
+- `web/shell/src/tokens.css:79` `--tab-padding-x: 32px` i `:292` `padding: 0 var(--tab-padding-x)`: zmień na padding `0 68px 0 32px` (np. tokeny `--tab-padding-left: 32px` i `--tab-padding-right: 68px`).
+- `web/shell/src/tokens.css:315` `right: 14px` → `right: 28px`.
+- `web/shell/src/tokens.test.ts:139-141`: test bierze drugi element `components.tab.padding` (teraz `68px`) jako `--tab-padding-x`; dopasuj test do czterech wartości paddingu.
+- Test Vitest geometrii kropki z kryterium 3 biletu.
