@@ -3,7 +3,7 @@ title: 'Po wybudzeniu na wierzchu jest obce okno Edge zamiast ekranu głównego'
 type: bugfix
 ticket: '13'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '3d73a6f992fa6a4dc7ba4117516e2b2fc2b0163d'
 route: full
 route_source: pinned
