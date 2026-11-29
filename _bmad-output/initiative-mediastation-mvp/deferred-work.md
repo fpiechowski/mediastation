@@ -316,6 +316,7 @@ decision: 2026-10-28 Verify with physical remote first
 decision: 2026-10-28 Verify with physical remote first
 ticket: `_bmad-output/initiative-mediastation-mvp/tickets/epic-daily-use/tickets/bug-home-shell-hung-dwm-ghost-hook.md`
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: brak); wpis 10 (bilet `tickets/epic-daily-use/tickets/bug-home-shell-hung-dwm-ghost-hook.md`, dawniej bilet 10 backlogu), decyzja drogi w punkcie (6) wpisu 1. Decyzja użytkownika z planu „co dalej” (2026-11-29).
+Update 2026-11-29 (auto), Winston, wpis 14.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja (6) w AD-8 („Zawieszony shell bez okna-ducha”) i AD-15: proces trybu głównego woła `DisableProcessWindowsGhosting` przed pierwszym oknem, więc nad zawieszonym shellem nie ma ducha `dwm`, hook dostaje klawisze, a bramka zostaje bez zmian; skutek na Windows 11 sprawdza odbiór epiki na UM760; duch nad zawieszonym oknem innego procesu zostaje oknem obcym i luką poza zakresem; buduje wpis 14.10.
 
 ### DW-32: Domyślny cel Edge to pierwsze okno `msedge` z tytułem, więc może to być obce okno użytkownika (np. DevTools, PWA).
 origin: spec-deferred 34503e8bb1f7
@@ -3627,6 +3628,7 @@ reason: Supervisor wie, że wersja jest nowa, tylko z flagi `--rollback-to`, kt�
 owner: epic-daily-use
 status: open
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: architecture); decyzja w punkcie (3) wpisu 1 (Winston, AD-17), budowa we wpisie 3. Decyzja użytkownika z planu „co dalej” (2026-11-29).
+Update 2026-11-29 (auto), Winston, wpis 14.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja (3) w AD-17 („Plik próby”): okres próbny trwa w `<data root>\probation.json` `{ schemaVersion: 1, version, rollbackTo, failedStarts }`; pisze go stary supervisor przed przepięciem zadania i każdy nieudany start; okres próbny ma też supervisor z samym `--supervise`, gdy plik wskazuje jego wersję; plik usuwa pierwsza gotowość, rollback i nieudany handoff, gdy zadanie wskazuje bieżącą wersję; stan nieczytelny daje `superviseProbationUnreadable` i brak okresu próbnego bez flagi; zdanie o zgubionym `--rollback-to` zastąpione regułą; buduje wpis 14.3.
 
 ### DW-329: Suma `.sha256` z tego samego release'u chroni przed uszkodzeniem paczki, nie przed podmienionym release'em.
 origin: Dev 11.13 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3676,6 +3678,7 @@ owner: epic-daily-use
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); decyzja w punkcie (5) wpisu 1 (Winston, AD-8), budowa we wpisie 6. Decyzja użytkownika z planu „co dalej” (2026-11-29).
+Update 2026-11-29 (auto), Winston, wpis 14.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja (5) w AD-8 („Watchdog hooka”): odświeżenie obu hooków bez warunku co `HookRefreshMs` = 10 000 ms, także przy trzymanym klawiszu, tą samą `ReinstallHooks`, bez `ResetHookState` i bez wpisu przy sukcesie; test żywotności przez `SendInput` odrzucony (może zerować licznik bezczynności systemu); buduje wpis 14.6.
 
 ### DW-334: AD-9 („okno maleje, a zaczepiony clip maleje z nim”) i notka DESIGN `osk-hint` są nieaktualne po 11.15.
 origin: Dev 11.15 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3911,6 +3914,7 @@ owner: epic-daily-use
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); decyzja w punkcie (1) wpisu 1 (Winston, AD-17), budowa we wpisie 2. Decyzja użytkownika z planu „co dalej” (2026-11-29).
+Update 2026-11-29 (auto), Winston, wpis 14.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja (1) w AD-17 („Start i obserwacja nowego supervisora”): handoff i rollback startują nowego supervisora przez `CreateProcess` z `CREATE_BREAKAWAY_FROM_JOB`, więc koniec starego supervisora i instancji zadania go nie kończy; gdy job odmawia breakaway (`ERROR_ACCESS_DENIED`), jeden zwykły start z wpisem `superviseBreakawayRefused`, a stary supervisor czeka wtedy na koniec nowego, więc instancja zadania trwa, dopóki działa nowy; pole `breakaway` we wpisie `superviseHandoff` pokazuje drogę w odbiorze na UM760; buduje wpis 14.2.
 
 ### DW-357: Gdy nowy supervisor wystartuje i od razu zginie, zadanie zostaje przepięte na nową wersję, a stary supervisor kończy się kodem 0 bez przywrócenia.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3923,6 +3927,7 @@ status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dopisek z retro epiki (R2, P7; remediacja warunkowa RW1, objaw nie zgłoszony w zbiorczym odbiorze 2026-11-29): nowa wersja, która kończy się kodem 10 przed `RunAsync` (np. nieczytelny `install.json`), nie pisze logu; stary supervisor zwrócił już 0, zadanie wskazuje nową wersję, a okres próbny istnieje tylko w nowym procesie, więc nie ma rollbacku ani supervisora (`CompositionRoot.cs:93-99`, `SupervisorRun.cs:189-191`).
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); decyzja w punkcie (2) wpisu 1 (Winston, AD-17), budowa we wpisie 2. Decyzja użytkownika z planu „co dalej” (2026-11-29).
+Update 2026-11-29 (auto), Winston, wpis 14.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja (2) w AD-17 („Start i obserwacja nowego supervisora”): stary supervisor czeka do 30 s, aż istnieje named event `Local\MediaStation.Ready.<pid nowego>`; koniec nowego przed nim (`newSupervisorExited`, także kod 10 bez logu) albo brak eventu w 30 s (`newSupervisorTimeout`, zabicie procesu nowego) cofa zadanie na bieżącą wersję i restartuje bieżącą wersję zamiast kodu 0; przejściowy błąd rollbacku zostawia okres próbny; buduje wpis 14.2.
 
 ### DW-358: `ScheduledTaskAction.Repoint` woła `RegisterTaskDefinition` z `TASK_LOGON_INTERACTIVE_TOKEN` i pustym użytkownikiem, a obiekty COM poza `service` nie są zwalniane.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4122,6 +4127,7 @@ reason: W okresie próbnym każdy koniec bez gotowości to nieudany start, takż
 owner: epic-daily-use
 status: open
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: architecture (Winston, AD-17)); decyzja w punkcie (4) wpisu 1 (Winston, AD-17), budowa we wpisie 4. Decyzja użytkownika z planu „co dalej” (2026-11-29).
+Update 2026-11-29 (auto), Winston, wpis 14.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja (4) w AD-17 („Kody wyjścia i błąd configu w okresie próbnym”): kod 3 to celowy koniec (plik próby zostaje), kod 0 zostaje nieudanym startem; błąd configu zgłasza dziecko named eventem `Local\MediaStation.ConfigBlocked.<pid supervisora>` (albo kod 6), a w okresie próbnym to od razu nieudany start z `reason: "configErrors"` na liście; wpis `configErrors` usuwa gotowość dziecka po zmianie configu, a wpis wersji jej pierwsza gotowość, więc Updater znów ją oferuje; buduje wpis 14.4.
 
 ### DW-377: Nieudany rollback (`noExe`, `taskRepointFailed`, `startFailed`) zostawia bieżącą wersję na liście odrzuconych.
 origin: retro epic-deploy-resilience (R3, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
