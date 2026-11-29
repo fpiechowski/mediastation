@@ -1,0 +1,94 @@
+# Ticket store for this project: the Nimbalyst trackers of the MediaStation workspace.
+#
+# NOT ACTIVE. read_store.py and tickets.py read only `ticketing-store-config.toml`. To switch the store on,
+# rename this file to that name. Before you do, read the caveat below: on any store other than `repo`,
+# `tickets.py next` refuses without `--synced` and `tickets.py mark` refuses always (exit 2). The fp Leads
+# (`tickets.py next <epic folder>`) and bmad-build-auto (HALT runs `mark ... blocked`) depend on both.
+# Decision 2026-11-29 (the user): switch it on after epic-netflix-player ends. First change the fp Leads
+# and bmad-build-auto to sync and call `next --synced`, and to set status with the store's write verb,
+# not `mark`.
+#
+# No starter file exists for this store, so this file holds every key read_store.py needs.
+# The Nimbalyst types are in .nimbalyst/trackers: task (shown as Ticket) and milestone (shown as Epic) are
+# team patches of built-in types; initiative is a team type that extends milestone. bug and plan are
+# built-in and not patched. Proven on 2026-11-29 with MED-1, MED-2 and MED-3 (archived).
+
+[tickets]
+store = "nimbalyst"
+key = "MED"   # the workspace's issue-key prefix; Nimbalyst assigns the number (MED-1)
+team = ""     # no team scope: each type sets its own sharing (all are team:MediaStation)
+
+access = """
+Use the Nimbalyst tracker tools: mcp__nimbalyst-trackers__tracker_create, tracker_update, tracker_get,
+tracker_list, tracker_list_types, tracker_link_session. Load them with ToolSearch first. The workspace is the
+store: no account and no CLI.
+"""
+
+fields = """
+title is the tracker title. description is the ticket's Description and Outcome as markdown.
+priority: P0 = critical, P1 = high, P2 = medium, P3 = low; empty: medium.
+hitl = true is the label `hitl`; risk is the label `risk:<value>`; a spike has the label `spike`.
+Labels replace the whole list on tracker_update: send every label the item keeps.
+Dependencies (`after`) are the dependsOn relationship (item ids, the target must exist first); Nimbalyst
+fills the inverse `blocks` field.
+Custom BMad keys with no tracker field (covers, refine, estimate) go into the description, not a field.
+"""
+
+reference = """
+tracker_id is the issue key (MED-12). remote is `nimbalyst://<issue key>`; the item has no web url.
+Relationship fields take the item id (task_..., milestone_..., initiative_...), not the issue key:
+keep both, read the id from tracker_get when you have only the key.
+"""
+
+[verbs]
+setup = """
+Check that the workspace answers: call tracker_list_types and confirm the types initiative (extends
+milestone, team), milestone (shown as Epic), task (shown as Ticket), bug and plan exist, and that the
+status values in [tickets.status] and in the write verb exist. Nothing else needs connecting.
+"""
+
+write = """
+Create with tracker_create, change with tracker_update. Send only the fields that change.
+Type: [tickets.types]. A spike is a task with the label `spike`: typeTags take only registered types,
+and Nimbalyst drops `spike` from them. A plan is never published by this store.
+Status for task and bug: [tickets.status]. For milestone and initiative: backlog = planned,
+in-progress = active, review = active, done = done, dropped = cancelled.
+The issue key comes with the create (draftByDefault is false on every mapped type). Only when
+issueKeyStatus is not `assigned`, run a separate tracker_update with `published: true` to get it.
+Parent links, tested 2026-11-29:
+- Story, spike or bug into its epic: tracker_update on the child with fields.collection = [<epic item id>].
+  Nimbalyst then adds the child to the epic's `items`. Do not set the epic's `items` at create: that
+  write does not fill the child's `collection`.
+- Epic into its initiative: tracker_update on the initiative with fields.items = the whole list of its epic
+  item ids (read the current list first; the write replaces it). The milestone type has no `collection`
+  field, so the epic does not show its initiative. Never write `collection` on a milestone or an
+  initiative: Nimbalyst stores it as a loose value with no relationship.
+Never set done or cancelled on your own judgment: the user or an orchestrator does, as BMad's board rules
+say. Use in-review, not done, when the work is finished but not committed.
+"""
+
+query = """
+One item: tracker_get with its id or issue key. Many: tracker_list with type, status, labels search, or
+where (field filters), and readiness "ready" or "blocked". Pass includeClosed true for a sync, because
+done and cancelled items are closed by default; pass full true to read items, collection and dependsOn.
+An epic's stories are its `items`; an initiative's epics are its `items`.
+Map statuses back with the same tables as write. A task status with no BMad state maps back as:
+changes-requested = in-progress, approved = review, duplicate = dropped.
+"""
+
+# BMad type -> this store's type. Decision is not mapped; it is never published.
+[tickets.types]
+initiative = "initiative"   # team type, extends milestone (2026-11-29)
+epic = "milestone"          # shown as Epic
+story = "task"              # shown as Ticket
+spike = "task"              # with the label `spike`
+bug = "bug"
+plan = "plan"               # mapped, not published: BMad keeps plans local on every store
+
+# BMad state -> this store's status for task and bug. Milestone and initiative: see the write verb.
+[tickets.status]
+backlog = "to-do"
+in-progress = "in-progress"
+review = "in-review"
+done = "done"
+dropped = "wont-do"

@@ -1,0 +1,33 @@
+# Team override for bmad-agent-po (MediaStation). Merge rules: header of the skill's customize.toml.
+# Store: nimbalyst, prepared in _bmad/custom/ticketing-store-config.nimbalyst.toml (not active yet).
+
+[workflow]
+# Same as the upstream default; set here so the team choice stays if upstream changes it (2026-11-29).
+publication = "at_inception"
+
+# Automatic sync (team decision, 2026-11-29): a deliberate change from BMad's default, where a tracker
+# syncs only on request. Each hook acts only on the nimbalyst store and only on items already published.
+# Drafts wait for approval.
+
+tickets_after = """
+Automatic sync. Run the `read_store.py` command of workflow.md with `-k tickets.store`.
+If it does not print `nimbalyst`, stop here. Otherwise, for each item this slice, story plan or re-slice
+changed that already has a `tracker_id`, push the change with the store's write verb, then run
+`tickets.py mirror` with what the tracker returned. Do not publish an item the user has not approved.
+"""
+
+refine_after = """
+Automatic sync. If `read_store.py -k tickets.store` (the command of workflow.md) prints `nimbalyst` and the ticket has a
+`tracker_id`, push the saved ticket with the store's write verb and mirror the result. Otherwise stop.
+"""
+
+board_after = """
+Automatic sync. If `read_store.py -k tickets.store` prints `nimbalyst`: for each published item this board
+operation changed and did not already write, push it with the store's write verb and mirror the result.
+Done and dropped still come only from the user.
+"""
+
+replan_after = """
+Automatic sync. If `read_store.py -k tickets.store` prints `nimbalyst`: push each published item the replan
+changed with the store's write verb and mirror the result. Otherwise stop.
+"""

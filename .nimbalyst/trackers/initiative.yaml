@@ -1,0 +1,8 @@
+# Shared with MediaStation. Saving this file updates it for everyone. Last changed by f.piechowski.
+
+type: initiative
+extends: milestone
+displayName: Initiative
+displayNamePlural: Initiatives
+icon: account_tree
+color: '#0f766e'
