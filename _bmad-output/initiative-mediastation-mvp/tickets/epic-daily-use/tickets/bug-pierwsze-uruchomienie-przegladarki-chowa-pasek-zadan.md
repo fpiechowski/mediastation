@@ -1,9 +1,9 @@
 ---
-id: 18
+id: 11
 type: bug
 title: "Ponowne wejście do przeglądarki pokazuje pasek zadań Windows"
-parent: none
-covers: []
+parent: epic-daily-use
+covers: [CAP-4, CAP-7]
 after: []
 assignee: ""
 refined: true
@@ -67,3 +67,5 @@ Przy pierwszym uruchomieniu aplikacji webowej, na przykład Netflixa, przegląda
 - Decision (2026-10-28): zakres obejmuje żywy proces przeglądarki po `Home`; ponowny start po zamknięciu procesu jest osobnym przypadkiem tylko wtedy, gdy implementacja używa tej samej ścieżki.
 - Decision (2026-10-28): pasek zadań jest uznany za widoczny, gdy pozostaje odsłonięty po ustabilizowaniu okna, bez celowego ruchu myszy do krawędzi ekranu.
 - Verification boundary: automatyczne testy i dev harness sprawdzają stan oraz geometrię okna; użytkownik wykonuje produktową weryfikację na UM760 w odbiorze całej epiki.
+- Decision: przeniesiony z `_bmad-output/backlog/` (tam bilet 18) do epic-daily-use jako wpis 11 (2026-11-29 (auto), Sofia, cięcie epiki, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)); powód w Notes epiki.
+- Decision: przy wyłączonych kontrolach na żywo (2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)) kryterium 4 (reprodukcja na UM760) i weryfikacja okna na ekranie z kryterium 3 mają w planie `not-applicable` z powodem `live checks off`; wygląd paska zadań sprawdza użytkownik w odbiorze epiki na UM760. Kryteria 1–3 dowodzi test kolejności wywołań na `FakeWindowApi` w `WindowCommandExecutorTests`. Odczyt kodu: jedyna różnica między pierwszym wejściem (`Orchestrator.Attach.cs:71`) a ponownym (`Orchestrator.Launch.cs:79`) to `SW_RESTORE` w `WindowCommandExecutor.Activate` (`src/MediaStation.App/Platform/Window/WindowCommandExecutor.cs:179-218`) przed `TakeForeground` i `RaiseAsync`; plan ustala, co po `SW_RESTORE` odsłania pasek zadań, i naprawia tę drogę.

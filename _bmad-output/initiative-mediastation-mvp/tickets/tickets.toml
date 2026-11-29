@@ -135,3 +135,10 @@ covers = ["CAP-8", "CAP-9"]
 after = [
   { epic = 12, needs = "gałąź `watch` drivera z panelem dźwięku i napisów (12.9, 12.14), `PageActionTarget` `panel`, hak `onPause` i wariant ringu `inset` (AD-6)" },
 ]
+
+[[epic]]
+id = 14
+slug = "epic-daily-use"
+title = "Codzienne użycie pod telewizorem"
+description = "Na UM760 pod TV nic z listy blokad codziennego użycia już nie blokuje: aktualizacja z kanału wydań zawsze zostawia żywego supervisora i drogę powrotu, jedno OK na przycisku aktualizacji kończy się nową wersją, Home wraca na ekran główny przy zawieszonym shellu, po wybudzeniu i po zdjęciu hooka przez system, każde wejście do przeglądarki ma ten sam tryb kiosk bez paska zadań, kiosk i OSK pokrywają ekran po wyłączeniu i włączeniu TV, a po awarii nic nie zostaje wyciszone. Dowód: testy jednostkowe, integracyjne i symulatory; prawdziwe użycie sprawdza użytkownik w odbiorze na UM760."
+covers = ["CAP-2", "CAP-3", "CAP-4", "CAP-5", "CAP-6", "CAP-7", "CAP-9", "CAP-12"]

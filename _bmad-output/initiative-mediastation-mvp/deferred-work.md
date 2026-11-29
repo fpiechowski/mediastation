@@ -310,10 +310,12 @@ location: src/MediaStation.App/Platform/Input/InputHub.cs (hook LL)
 source_spec: `tickets/epic-input/tickets/bug-check-home-s10-home-przy-zawieszonym-shellu-i-cel-edge-nie-d-plan.md`
 severity: medium
 reason: Logi przebiegów 1 i 2 z 2026-10-25 (brak wpisów w oknach shell-hung #1 i #2, na wierzchu `Ghost` procesu `dwm`) oraz sonda na UM760: z duchem na wierzchu wstrzyknięte Enter nie dało `keyEnter`, bez ducha dało. Wstrzyknięcie mogła zablokować UIPI, więc dla fizycznego pilota rozstrzygnie dopiero przebieg użytkownika; ewentualna poprawka to zmiana uprawnień hooka (AD-8).
+owner: epic-daily-use
 status: open
 decision: 2026-10-28 Verify with physical remote first
 decision: 2026-10-28 Verify with physical remote first
-ticket: `_bmad-output/backlog/bug-home-shell-hung-dwm-ghost-hook.md`
+ticket: `_bmad-output/initiative-mediastation-mvp/tickets/epic-daily-use/tickets/bug-home-shell-hung-dwm-ghost-hook.md`
+Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: brak); wpis 10 (bilet `tickets/epic-daily-use/tickets/bug-home-shell-hung-dwm-ghost-hook.md`, dawniej bilet 10 backlogu), decyzja drogi w punkcie (6) wpisu 1. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 
 ### DW-32: Domyślny cel Edge to pierwsze okno `msedge` z tytułem, więc może to być obce okno użytkownika (np. DevTools, PWA).
 origin: spec-deferred 34503e8bb1f7
@@ -404,11 +406,12 @@ reason: Pomiar miał jeden monitor 1920x1080. Nakładka nad pełnoekranowym Edge
 note: 2026-10-30 Odbiór epic-browserhost na UM760, monitor DELL P2415Q po DisplayPort: przy 3840x2160 → 1920x1080 → powrót oraz po wyłączeniu i włączeniu monitora okno zakrywało cały ekran, a Home wracał (S22–S30). Wynik nie przesądza o TV na HDMI; drugiego monitora nie było (S31 n/a).
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: odbiór epiki 7 szedł na monitorze Dell P2415Q wprost na HDMI (P0.5); S39 bez wyłączenia TV (nie dotyczy). Część o TV przechodzi do odbioru epic-netflix-stabilization, część OSK zostaje w epic-osk.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: odbiór szedł na ekranie 3840x2160 wprost na HDMI (P0.5), TV nie było (S46 nie dotyczy). Część o TV przechodzi do odbioru epic-osk, który i tak sprawdza nakładkę nad kioskiem.
-owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+owner: epic-daily-use
 status: open
 Update 2026-11-13 (auto), budowa 8.1, ran on UM760: część OSK zmierzona na jednym ekranie 3840×2160 (200%), Edge 157 w `--kiosk` z flagami AD-1: nakładka topmost z `WS_EX_NOACTIVATE` jest widoczna nad kioskiem (5/5 punktów `WindowFromPoint`), także po Home i powrocie (minimalizacja `SW_SHOWMINNOACTIVE` i `SW_RESTORE`), a foreground i fokus pola zostają w Edge (AD-9, punkt „Pomiar [ticket 8.1]”); po powrocie foreground Edge ustawia runner (Alt + `SetForegroundWindow`), więc utrzymanie foreground na ścieżce powrotu produktu sprawdza wpis 8.4. Zostaje: kilka monitorów, TV i wyłączenie TV (odbiór epic-osk na UM760).
 Update 2026-11-24 (auto), Sofia, zamknięcie epic-osk, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `epic-moonlight-native` (był: TV: odbiór epic-osk na UM760, jeśli użytkownik ma TV pod ręką; OSK: epic-osk. Decyzja PO 2026-11-11 (auto)); foreground `TextSink`, OSK w Plexie i UI Moonlighta, test Notatnika (DW-301: jeden właściciel, R5-A4) i kafelek bez hosta.
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-moonlight-native); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
+Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); wpis 7 (OSK po zmianie ekranu i wpis logu `displayChanged`); pokrycie ekranu przy prawdziwym TV sprawdza odbiór epiki na UM760. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 
 ### DW-41: Home pressed while the shell is already the mode (app window raised by Alt+Tab or script) is logged as an action but sends no window commands, so the app stays on top.
 origin: spec-deferred 5fd06e4660a2
@@ -3549,9 +3552,10 @@ location: `src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs` (`MutedPids
 source_spec: epic-deploy-resilience, ticket 11.3 (plan, `deferred`)
 severity: medium (niezweryfikowane)
 reason: Pidy dziennika liczą się z sesji, które AudioRouter trzyma w `_assigned`, a `Apply` usuwa z niego sesję, której nie ma już w wyliczeniu. Jeśli sesja wyciszonego procesu zniknie z miksera (proces przestał grać i zamknął sesję), a proces żyje i Windows zapamiętał wyciszenie jego exe, pid wypada z dziennika: awaria w tym stanie nie zostawia wpisu, więc następny start nie ma czego sprzątać. Do rozstrzygnięcia na żywo: (1) czy sesja Edge'a albo Moonlighta znika z miksera, gdy aplikacja w tle przestaje grać, a proces żyje; (2) czy Windows zapisuje wtedy wyciszenie per exe w chwili znikania sesji. Gdyby oba tak, wpis dziennika powinien trwać do końca procesu albo reguły, a nie do końca sesji (zmiana `MutedPids` i `AudioMuteJournal.Update`, test z sesją znikającą przy żywym procesie).
-owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+owner: epic-daily-use
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
+Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); wpis 8. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 
 ### DW-322: Pozostałe kontrole `check-browserhost-*` i `check-browserhost-e2e.ps1` piszą `config\apps.json` użytkownika.
 origin: Dev 11.5 (plan, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3619,8 +3623,9 @@ location: `src/MediaStation.Core/Supervise/SupervisorRun.cs`, `RollbackPolicy.cs
 source_spec: epic-deploy-resilience, ticket 11.12 (plan, Design Notes, „Okres próbny tylko po handoffie”)
 severity: low
 reason: Supervisor wie, że wersja jest nowa, tylko z flagi `--rollback-to`, którą dostaje od poprzedniego supervisora przy starcie procesu. Akcja zadania ma samo `--supervise` (AD-17), więc restart Windows albo wylogowanie w okresie próbnym (od handoffu do pierwszej gotowości, sekundy do kilku minut) uruchamia supervisora z zadania bez `--rollback-to`. Zła wersja jest wtedy restartowana z backoffem bez końca i nie wraca do poprzedniej. Opcje: plik próby w data root (wersja, do której wracać, i licznik porażek, kasowany po pierwszej gotowości) albo flaga w akcji zadania, którą rollback zmienia razem z celem. Obie zmieniają AD-17.
-owner: architecture
+owner: epic-daily-use
 status: open
+Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: architecture); decyzja w punkcie (3) wpisu 1 (Winston, AD-17), budowa we wpisie 3. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 
 ### DW-329: Suma `.sha256` z tego samego release'u chroni przed uszkodzeniem paczki, nie przed podmienionym release'em.
 origin: Dev 11.13 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3666,9 +3671,10 @@ location: `src/MediaStation.App/Platform/Input/HookWatchdog.cs`, `src/MediaStati
 source_spec: epic-deploy-resilience, ticket 11.15 (plan, Design Notes, „Sygnał watchdoga: ciche trzymanie”), DW-6
 severity: low
 reason: Watchdog z 11.15 widzi tylko ciche trzymanie: wpis klawiatury bez zdarzenia hooka dłużej niż `HookSilenceMs` (3 s). System zdejmuje hook LL, gdy callback przekroczy `LowLevelHooksTimeout`; gdy w tym czasie żaden klawisz nie jest trzymany, nic nie ciszeje i hook zostaje martwy do końca procesu (pilot bez Actions). `GetLastInputInfo` odrzucone w planie: nie wiadomo, czy system liczy wejście połknięte przez hook, a pad, HID i dotyk dawałyby fałszywe `warn` w kontrolach na żywo. Opcje: okresowy test żywotności (własne wstrzyknięcie z `InjectionMarker` i sprawdzenie, że hook je widzi, co dotyka klawiatury w trakcie pracy użytkownika) albo rejestracja ponowna co jakiś czas bez warunku. Obie zmieniają AD-8.
-owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+owner: epic-daily-use
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
+Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); decyzja w punkcie (5) wpisu 1 (Winston, AD-8), budowa we wpisie 6. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 
 ### DW-334: AD-9 („okno maleje, a zaczepiony clip maleje z nim”) i notka DESIGN `osk-hint` są nieaktualne po 11.15.
 origin: Dev 11.15 (2026-11-26 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3900,9 +3906,10 @@ location: `src/MediaStation.App/Supervise/SupervisorHandoffPlatform.cs` (`StartS
 source_spec: epic-deploy-resilience, ticket 11.11 (plan, `deferred`)
 severity: medium (niesprawdzone; bieg H `check-supervise.ps1` mierzy przeżycie próbkami do 30 s po końcu starego)
 reason: Nic w kodzie nie ustawia `CREATE_BREAKAWAY_FROM_JOB`. Gdy bieg H pokaże śmierć nowego supervisora, poprawka to flaga albo start przez `Run` zadania. Obie zmieniają sposób startu procesu, więc to zmiana zachowania.
-owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+owner: epic-daily-use
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
+Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); decyzja w punkcie (1) wpisu 1 (Winston, AD-17), budowa we wpisie 2. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 
 ### DW-357: Gdy nowy supervisor wystartuje i od razu zginie, zadanie zostaje przepięte na nową wersję, a stary supervisor kończy się kodem 0 bez przywrócenia.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -3910,10 +3917,11 @@ location: `src/MediaStation.Core/Supervise/SupervisorRun.cs` (`TryHandoff`)
 source_spec: epic-deploy-resilience, ticket 11.11 (plan, `deferred`)
 severity: medium (niesprawdzone; rollback po trzech nieudanych startach z 11.12 pokrywa część przypadków)
 reason: Przywrócenie przepiętego zadania jest tylko przy wyjątku z `StartSupervisor`. Śmierć nowego supervisora zaraz po starcie zostawia zadanie na nowej wersji bez nadzorcy. Poprawka wymaga nowej reguły w `TryHandoff` (obserwacja nowego procesu), czyli zmiany zachowania.
-owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+owner: epic-daily-use
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dopisek z retro epiki (R2, P7; remediacja warunkowa RW1, objaw nie zgłoszony w zbiorczym odbiorze 2026-11-29): nowa wersja, która kończy się kodem 10 przed `RunAsync` (np. nieczytelny `install.json`), nie pisze logu; stary supervisor zwrócił już 0, zadanie wskazuje nową wersję, a okres próbny istnieje tylko w nowym procesie, więc nie ma rollbacku ani supervisora (`CompositionRoot.cs:93-99`, `SupervisorRun.cs:189-191`).
+Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); decyzja w punkcie (2) wpisu 1 (Winston, AD-17), budowa we wpisie 2. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 
 ### DW-358: `ScheduledTaskAction.Repoint` woła `RegisterTaskDefinition` z `TASK_LOGON_INTERACTIVE_TOKEN` i pustym użytkownikiem, a obiekty COM poza `service` nie są zwalniane.
 origin: Dev 11.19 (2026-11-27 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4110,8 +4118,9 @@ location: `src/MediaStation.Core/Supervise/SupervisorRun.cs:194-200`, `:493` (je
 source_spec: epic-deploy-resilience, tickets 11.11, 11.12, 11.13 (`tickets/epic-deploy-resilience/epic-deploy-resilience-retrospective.md`, R1)
 severity: medium
 reason: W okresie próbnym każdy koniec bez gotowości to nieudany start, także kod 0, 3 i 6. Błąd configu (np. zły `update.repo`) blokuje gotowość. Nic nie usuwa wpisu z listy odrzuconych. Decyzja, czy błąd configu ma liczyć się jako nieudany start, należy do AD-17.
-owner: architecture (Winston, AD-17)
+owner: epic-daily-use
 status: open
+Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: architecture (Winston, AD-17)); decyzja w punkcie (4) wpisu 1 (Winston, AD-17), budowa we wpisie 4. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 
 ### DW-377: Nieudany rollback (`noExe`, `taskRepointFailed`, `startFailed`) zostawia bieżącą wersję na liście odrzuconych.
 origin: retro epic-deploy-resilience (R3, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4146,8 +4155,9 @@ location: `src/MediaStation.App/Update/Updater.cs:112-115` (`TryBegin` wspólne 
 source_spec: epic-deploy-resilience, tickets 11.13, 11.14 (retro, R6); Done when 7 epiki („jedno OK”)
 severity: low
 reason: Sprawdzenie i pobranie mają jedną bramkę. W tym oknie jedno OK nie kończy się nową wersją. Test nie istnieje. Zbiorczy odbiór 2026-11-29 przyjął epikę bez osobnego raportu tego punktu (Q22).
-owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+owner: epic-daily-use
 status: open
+Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); wpis 5. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 
 ### DW-381: Workflow wydania nie uruchamia testów Updatera i handoffu z `MediaStation.App.Tests`, choć używają tylko plików tymczasowych i fake'ów.
 origin: retro epic-deploy-resilience (R8, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)

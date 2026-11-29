@@ -1,9 +1,9 @@
 ---
-id: 19
+id: 12
 type: bug
 title: "Kropka na zakładce jest zbyt ściśnięta poziomo"
-parent: none
-covers: []
+parent: epic-daily-use
+covers: [CAP-6]
 after: []
 assignee: ""
 refined: true
@@ -64,3 +64,5 @@ Poziomy inset przeznaczony na kropkę i halo jest zbyt mały względem szerokoś
 
 - Decision: minimalny widoczny odstęp od tekstu i od prawej krawędzi pigułki wynosi 24 px, zgodnie ze skalą spacing `24px` w DESIGN.md (2026-10-29).
 - Risk: low — zmiana jest kosmetyczna i nie zmienia semantyki ani nawigacji zakładek.
+- Decision: przeniesiony z `_bmad-output/backlog/` (tam bilet 19) do epic-daily-use jako wpis 12 (2026-11-29 (auto), Sofia, cięcie epiki, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)); powód w Notes epiki.
+- Decision: (2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)) odczyt kodu: styl kropki to `web/shell/src/tokens.css:311-323` (`right: 14px`, kropka 12 px, halo 4 px), a pigułka ma `padding: 0 var(--tab-padding-x)` = 32 px, więc halo ma ok. 10 px do krawędzi i ok. 2 px do napisu. Poprawka używa istniejących tokenów DESIGN.md (skala `spacing` 24 px). `tokens.test.ts` wymaga, żeby tokeny odpowiadały frontmatterowi DESIGN.md, więc nowy token wymaga zmiany DESIGN.md: wtedy wpis kończy się `blocked` z prośbą o sesję Sally w `Open`, bo ta epika nie zmienia dokumentów UX.
