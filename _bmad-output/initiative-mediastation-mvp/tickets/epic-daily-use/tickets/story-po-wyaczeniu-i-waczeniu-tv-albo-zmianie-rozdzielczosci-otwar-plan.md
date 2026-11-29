@@ -3,7 +3,7 @@ title: 'Po wyłączeniu i włączeniu TV albo zmianie rozdzielczości otwarta OS
 type: 'feature'
 ticket: '7'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '15ca3404d4be9bb9395ddbfa12c336f6c555442a'
 route: 'full'
 route_source: 'pinned'
