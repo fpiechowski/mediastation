@@ -392,7 +392,10 @@ public class OrchestratorLeaveTests
         Background(orchestrator, "netflix");
 
         var wake = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
-        Assert.IsType<RenewSession>(Assert.Single(wake.Commands));
+        Assert.Collection(
+            wake.Commands,
+            command => Assert.IsType<ShowShell>(command),
+            command => Assert.IsType<RenewSession>(command));
 
         var ready = orchestrator.Handle(new PageSessionReady("netflix"));
         var pause = Assert.IsType<SendPagePause>(Assert.Single(ready.Commands));
