@@ -122,6 +122,19 @@ public abstract record StartDecision
     }
 
     /// <summary>
+    /// True only for the main mode (<see cref="CliMode.Run"/>: no arguments, the supervised child and a start without a supervisor).
+    /// App then calls <c>DisableProcessWindowsGhosting</c> once, before the first window of the process (AD-8, AD-15; DW-31): a shell that does
+    /// not answer for about 5 s then gets no <c>dwm</c> ghost window on top of it, so the low-level keyboard hook still sees Home. The other
+    /// modes (supervise, calibrate, smoke, apply-version, version) and invalid arguments never open the shell, so they leave the API alone.
+    /// </summary>
+    public static bool DisablesWindowGhosting(IReadOnlyList<string> args)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        return CliArgs.Parse(args) is CliParseResult.Parsed { Mode: CliMode.Run };
+    }
+
+    /// <summary>
     /// Kod zakończenia trybu <c>--calibrate-input</c> po odczycie configu (AD-11): tryb nie ma ekranu błędu, więc
     /// każde naruszenie walidacji kończy proces kodem <see cref="ExitCode.ConfigInvalid"/> bez logowania kodów,
     /// a poprawny config daje <see cref="ExitCode.Ok"/>. Decyzja w Core (AD-3), App tylko ją wykonuje.

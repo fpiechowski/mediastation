@@ -144,3 +144,4 @@ PROCESS_NAME_FORMAT
 MonitorFromWindow
 GetMonitorInfo
 GetDpiForWindow
+DisableProcessWindowsGhosting

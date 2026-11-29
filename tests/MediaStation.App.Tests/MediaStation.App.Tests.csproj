@@ -54,6 +54,8 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\WinEventForegroundHook.cs" Link="App\WinEventForegroundHook.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\IOskWindowVisibility.cs" Link="App\IOskWindowVisibility.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowManagerQueue.cs" Link="App\WindowManagerQueue.cs" />
+    <!-- Ticket 14.10 (DW-31): the start seam that turns window ghosting off before the first window, tested on a fake port. -->
+    <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowGhosting.cs" Link="App\WindowGhosting.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\OskWindowExecutor.cs" Link="App\OskWindowExecutor.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\OskWindowChrome.cs" Link="App\OskWindowChrome.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\OskWindowRegion.cs" Link="App\OskWindowRegion.cs" />

@@ -317,4 +317,33 @@ public class ForegroundGateTests
         window.Value = new ForegroundWindowInfo(555, 8);
         Assert.False(probe.IsManaged());
     }
+
+    [Fact]
+    public void Dwm_ghost_over_a_foreign_window_stays_foreign_and_home_follows_the_gate_table()
+    {
+        // DW-31 (AD-8): a ghost window of dwm is no managed window (no uiAccess, no hung-window test), so keyboard Home passes and remote Home gives home.
+        var window = new FakeForegroundWindow { Value = new ForegroundWindowInfo(900, 6004) };
+        var managed = new ManagedWindows();
+        managed.SetShell(100);
+        managed.Apply(new SetManagedWindows(1, null, [new ManagedWindow(300, 4321)], 2));
+        var routing = new InputRoutingState();
+        routing.Apply(new SetInputRouting(1, InputMode.Shell, null, PointerPolicy.Blocked, 1));
+        var probe = new ManagedForegroundProbe(window, managed);
+        var policy = new InputPolicy(Config(), new FakeTimeProvider(T0), routing, probe);
+
+        Assert.False(probe.IsManaged());
+
+        var keyboard = policy.OnKey(Down(0x24, 1000));
+        Assert.False(keyboard.Swallow);
+        Assert.Empty(keyboard.Actions);
+
+        policy.OnHidConsumer(new HidConsumerReport(DonglePath, 1970, 0x0C, 0x0223));
+        var remote = policy.OnKey(Down(0xAC, 2000, injected: true));
+        Assert.True(remote.Swallow);
+        Assert.Equal(ActionKind.Home, Assert.Single(remote.Actions).Kind);
+
+        // The shell on top (no ghost over it) is managed again.
+        window.Value = new ForegroundWindowInfo(100, 4000);
+        Assert.True(probe.IsManaged());
+    }
 }
