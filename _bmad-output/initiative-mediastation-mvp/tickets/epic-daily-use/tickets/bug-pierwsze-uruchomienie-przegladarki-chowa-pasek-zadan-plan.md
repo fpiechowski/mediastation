@@ -3,7 +3,7 @@ title: 'Ponowne wejście do przeglądarki pokazuje pasek zadań Windows'
 type: bugfix
 ticket: '11'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '000f054955a6a43623117c0ea1233334f47daac2'
 route: full
 route_source: pinned
