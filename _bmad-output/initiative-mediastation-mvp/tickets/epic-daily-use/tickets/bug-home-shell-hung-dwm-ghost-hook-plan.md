@@ -3,7 +3,7 @@ title: 'Home działa przy zawieszonym shellu i oknie-duchu dwm'
 type: bugfix
 ticket: '10'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: 'e1bf57dfb447fddb8cf00abdbbc6737b37e30293'
 route: full
 route_source: pinned
