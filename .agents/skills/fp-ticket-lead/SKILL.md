@@ -49,7 +49,7 @@ A stage that runs again takes attempt `<n>` from 2: ` #<n>` after the ref in its
 
 4. Record the session id, schedule the stage watchdog (`{core}/SKILL.md`, "Waiting") and end your turn.
 
-On the stage's update, handle it as `{core}/references/sessions.md` says ("On a child update or a wakeup"). On its `[handoff]`, first the end snapshot (the same command with `--event end`), then check the plan's frontmatter `status` against the handoff, then:
+On the stage's update, handle it as `{core}/references/sessions.md` says ("On a child update or a wakeup"): the stage's `[handoff]` is the last item of the update, not the first, and a cut one is read from the stage's handoff file. On its `[handoff]`, first the end snapshot (the same command with `--event end`), then check the plan's frontmatter `status` against the handoff, then:
 
 - **plan** `ready-for-dev`: launch dev.
 - **dev** `built`, verification stage on: launch verification; with live checks on, only when no session drives the live machine (`AGENTS.md`, "Sessions").
