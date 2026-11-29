@@ -4,8 +4,8 @@ type: acceptance-plan
 machine: UM760
 base_head: 02b08683
 created: 2026-11-29
-status: planned
-mode: auto
+status: in-progress
+mode: quick
 ---
 
 # Zbiorczy odbiór epik 10, 11 i 13 na UM760: plan
@@ -240,3 +240,59 @@ Wiersze G to blok „pierwszy bieg żywych bramek na HEAD”. Żywe kontrole są
 | D15 | | |
 | D16 | | |
 | Z1 | | |
+
+## Szybki odbiór, 2026-11-29, HEAD `cc7685e9`, UM760
+
+Użytkownik wybrał tryb szybki (2026-11-29). Użytkownik sam uruchamia aplikację i sam klika. Agent niczego nie pokazuje, nie naciska i nie uruchamia na żywo. Werdyktem jest raport użytkownika. Plan interaktywny wyżej zostaje bez zmian jako źródło szczegółów (wiersze G, N, M, D). Build: `dotnet restore tests/MediaStation.Core.Tests`, potem `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`, kod 0, `MediaStation.exe` z 2026-11-29 13:01, HEAD `cc7685e9` (kod epik = `2163ea57`). Start: `src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\MediaStation.exe`.
+
+| # | Funkcja | Jak ma działać | Jak sprawdzić | Done when |
+|---|---|---|---|---|
+| Q1 | Żywe bramki na HEAD (opcjonalne, ok. 1 h) | Kontrole kończą się kodem 0 albo czerwone są tylko znane kroki: krok 14 `watch-keys-paused-left:` (DW-156), krok 16 `inputHookReregistered` (DW-369), krok 8e (DW-255), krok 9b (DW-230). | Bez uruchomionej MediaStation, po kolei: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1`, to samo z `check-netflix-pause.ps1`, `check-smoke.ps1`, `check-osk-netflix.ps1`. Podaj kod wyjścia i linie problemów każdej. | E13:8, E11:4 |
+| Q2 | Pasek kontrolek odtwarzacza | ↓ na grającym odcinku pokazuje pasek z ringiem na play/pauzie. ←/→ przesuwają ring po przyciskach, bez zawijania. ↑/↓ przenoszą ring między osią czasu a przyciskami. Wstecz, zgłoś problem, −10 s, +10 s i pełny ekran nie mają ringu. | Netflix z kafelka, karta z „Kontynuuj oglądanie”, OK. Pilotem: ↓, potem ←/→ do końca rzędu w obie strony, potem ↑ i ↓. | E13:1 |
+| Q3 | Panele i Back | OK otwiera panel kontrolki: odcinki, prędkość, dźwięk i napisy. Back zamyka panel i stawia ring na przycisku. Następny Back chowa pasek. Dopiero trzeci Back wychodzi z odtwarzacza. | Na pasku OK na każdym z tych przycisków. W panelu ↑/↓. Potem Back, Back, Back. Pozycji z panelu odcinków nie wybieraj, chyba że chcesz zmienić odcinek. | E13:2, 3 |
+| Q4 | Głośność | Na suwaku głośności ↑/↓ zmienia głośność odtwarzacza o 10 %. ←/→ i OK nic nie robią. Poza paskiem ↑/↓ nie zmieniają głośności. Głośność Windows bez zmian. | Ring na ikonie głośności, OK albo ↑, potem ↑/↓ kilka razy. Schowaj pasek i naciśnij ↑/↓. | E13:5 |
+| Q5 | Chowanie paska i trzymana strzałka | Bez klawisza pasek i ring znikają po ok. 5 s. Przy otwartym panelu pasek zostaje. Trzymana → na osi czasu przewija równo, bez przyspieszenia. Trzymana strzałka w rzędzie przycisków nic nie robi. | Pokaż pasek, odczekaj 6 s. Otwórz panel, odczekaj 6 s. Ring na osi czasu, trzymaj → 3 s. | E13:6 |
+| Q6 | Wyjście, powrót i pamięć kontrolki | Home przy pasku albo panelu, potem powrót na kafelek: film na pauzie, bez paska i ringu. OK wznawia. Następne ↓ stawia ring na ostatnio użytej kontrolce. Inny tytuł albo przeładowanie strony czyści tę pamięć. | Ring np. na napisach, Home, OK na kafelku Netflixa, OK, ↓. Potem inny tytuł i ↓. | E13:7 |
+| Q7 | Panel odcinków, nakładki, pominięcie czołówki | W panelu odcinków po OK na „wstecz” albo na sezonie widać jedną listę z ringiem na widocznej pozycji (DW-374). Gdy Netflix pokaże „Czy nadal oglądasz?” i przycisk pominięcia naraz, ring i OK są na nakładce (DW-219). Przycisk „Pomiń czołówkę” pokazany przed pierwszym klawiszem dostaje ring (DW-371). | Panel odcinków, OK na sezonie i na „wstecz”. Nakładki i czołówki: tylko gdy wystąpią same; inaczej napisz „nie wystąpiło”. | E13:2, 4 |
+| Q8 | Klawiatura ekranowa nad Netflixem | Seria „Usuń” z przytrzymanego przycisku myszy pilota kończy się, gdy kursor wyjdzie z okna klawiatury albo gdy puścisz przycisk poza oknem (DW-339). Przycisk Klawiatura na wyszukiwaniu bez pola daje fokus polu wyszukiwania (DW-299). | Na wyszukiwaniu Netflixa przycisk Klawiatura, wpisz kilka liter. Myszą pilota przytrzymaj „Usuń”, wyjedź z okna, puść. | E13 (CAP-9) |
+| Q9 | Pomiary na koncie (tylko jeśli chcesz) | DW-86: ekran limitu przy trzecim strumieniu. DW-87: inny profil konta. DW-88: profil z PIN-em. | Każdy osobno, jeśli się zgadzasz. Napisz, co pokazał ekran. Bez zgody: „pomijam”. | rejestr E13 |
+| Q10 | Gra przez Moonlight | Kafelek Moonlighta startuje grę na pełnym ekranie, bez zmiany trybu monitora. Back z pilota działa w grze jak Escape. | Host `alder` włączony. OK na kafelku Moonlighta, w grze Back. | E10:1 |
+| Q11 | Home w trakcie gry i dźwięk | Home z pada i z pilota chowa grę i pokazuje ekran główny. OK na kafelku wraca do tej samej sesji. Na Home gra jest wyciszona. Po przełączeniu Netflix ↔ Moonlight kafelkami słychać tylko aplikację na pierwszym planie. Na pulpicie hosta nie ma Alt. | 10 razy: Home, OK na kafelku (raz pad, raz pilot). Potem Netflix i Moonlight na zmianę z kafelków. | E10:1, 4 |
+| Q12 | Restart MediaStation przy grze | Po zamknięciu i ponownym starcie MediaStation gra żyje, kafelek jest w tle, gra jest wyciszona. OK wraca do tej samej gry. Klient uruchomiony z GUI Moonlighta nie jest przejmowany (DW-308): oceń, czy to wystarcza. | Przy grze w tle zamknij MediaStation (`taskkill /IM MediaStation.exe`), uruchom znowu, OK na kafelku. | E10:4 |
+| Q13 | Zamknij w trakcie gry | AppMenu kafelka, „Zamknij”: po ok. 4 s ekran główny. Gra kończy się na hoście. Okno Qt może mignąć na ok. 1,4 s (DW-307): oceń, czy to dopuszczalne. | Długie OK na kafelku Moonlighta, „Zamknij”. Sprawdź host `alder`. | E10:2 |
+| Q14 | Plex z kafelka | Plex startuje z kafelka. Back i Home wracają na ekran główny. „Zamknij” kończy Plexa. Restart MediaStation przy żywym Plexie i szybkie OK nie dają drugiego Plexa. | Wymaga Plex HTPC i wpisu w `apps.json`. Bez Plexa napisz „brak Plexa”. | E10:3 |
+| Q15 | Klawiatura nad Plexem i UI Moonlighta | Klawiatura jest widoczna nad pełnoekranowym Plexem. Fraza „pamiętniki wampirów” wpisana samym pilotem trafia do wyszukiwarki Plexa. W UI Moonlighta dojdziesz pilotem do „Dodaj komputer” i wpiszesz adres i PIN. Fokus zostaje w aplikacji. | Plex: wyszukiwarka, przycisk Klawiatura, wpisz frazę. Moonlight: UI klienta, dojdź do „Dodaj komputer” bez klawiatury komputera. | E10:5 |
+| Q16 | Kafelek Moonlighta bez hosta | Przy wyłączonym hoście kafelek pokazuje czytelny błąd. „Zamknij” kończy go w kilka sekund. | Wyłącz `alder`, OK na kafelku Moonlighta, potem „Zamknij”. | E10 (AD-10) |
+| Q17 | TV i drugi ekran (jeśli jest) | Moonlight na TV bez zmiany trybu. Klawiatura nad Moonlightem i ekranem głównym na TV, w skali tego ekranu. Wyłączenie i włączenie TV w trakcie sesji nie psuje obrazu. | Tylko z TV. Bez TV napisz „brak TV”. | E10:1, 5; DW-40, DW-359 |
+| Q18 | Instalacja i start po zalogowaniu | Skrypt instaluje wersję do katalogu wersji i rejestruje zadanie „MediaStation” at logon. Po restarcie Windows i zalogowaniu ekran główny pojawia się sam. | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1 -Version 0.9.1 -OutDir $env:TEMP\acc`, potem `powershell -NoProfile -ExecutionPolicy Bypass -File tools/install.ps1 -Package <zip z poprzedniego kroku>`. Restart Windows, zaloguj się, nic nie dotykaj. | E11:1 |
+| Q19 | Powrót po awarii | Zabicie procesu dziecka: po ok. 1 s wraca ekran główny. Netflix i Moonlight w tle są przejęte, bez nowego startu. W mikserze Windows nic nie zostaje wyciszone na stałe (DW-318). | Zainstalowana wersja, Netflix gra, Moonlight w tle. `taskkill /F /PID <pid dziecka>` (dziecko to `MediaStation.exe` bez `--supervise` w linii poleceń). Sprawdź mikser. | E11:2 |
+| Q20 | Hotfix drivera | Zmieniony plik drivera w `page\` zainstalowanej wersji działa po „Uruchom ponownie” z AppMenu, bez reinstalacji. | Według `docs/driver-hotfix.md`, kroki 5–9: zmień tylko `driverVersion` w `page\drivers\netflix\manifest.json` na `0.9.1-hotfix.1`. Pilotem: Home, długie OK na kafelku Netflix, „Uruchom ponownie”. W logu `pageHello` ma nowe `driverVersion`. | E11:3 |
+| Q21 | Nowa wersja ręcznie i rollback | N+1 nad N: ekran główny nowej wersji, Netflix przejęty; po 5 min nowy supervisor żyje, zadanie wskazuje nową wersję. Zepsuta N+2: po 3 nieudanych startach sama wraca N+1. Restart Windows tuż po zmianie wersji gubi rollback (DW-328): oceń, czy przyjmujesz to ryzyko. | Paczka 0.9.2 rozpakowana do `%LOCALAPPDATA%\Programs\MediaStation\0.9.2`, potem `<katalog 0.9.1>\MediaStation.exe --apply-version %LOCALAPPDATA%\Programs\MediaStation\0.9.2`. Dla N+2: paczka 0.9.3 bez `index.html` shella, tak samo. | E11:6 |
+| Q22 | Release i przycisk aktualizacji (twoja decyzja) | Tag `v<semver>` daje GitHub Release z zipem i `.sha256`. Przy nowszym release na ekranie głównym jest przycisk „Zaktualizuj”. Jedno OK kończy się nową wersją, bez przycisku. Bez nowszego release przycisku nie ma. | Tylko jeśli chcesz opublikować release: push mastera, tag (`v0.0.0-test.1` sprawdza sam workflow; przycisk wymaga wersji bez sufiksu). Na Home ↑ z rzędu zakładek, OK. Bez decyzji napisz „pomijam”. | E11:5, 7 |
+
+Kryterium szybkiego odbioru: każda epika dostaje osobny werdykt użytkownika. Epika 13 z punktów Q1–Q9, epika 10 z Q10–Q17, epika 11 z Q18–Q22. Punkt bez sprzętu, bez zgody albo bez decyzji to `n/a` z powodem, nie porażka. Porażka punktu daje nowy wpis w `deferred-work.md` i wpis naprawczy. „Accepted” pozwala Sofii zamknąć epikę.
+
+| # | Result | Evidence |
+|---|---|---|
+| Q1 | | |
+| Q2 | | |
+| Q3 | | |
+| Q4 | | |
+| Q5 | | |
+| Q6 | | |
+| Q7 | | |
+| Q8 | | |
+| Q9 | | |
+| Q10 | | |
+| Q11 | | |
+| Q12 | | |
+| Q13 | | |
+| Q14 | | |
+| Q15 | | |
+| Q16 | | |
+| Q17 | | |
+| Q18 | | |
+| Q19 | | |
+| Q20 | | |
+| Q21 | | |
+| Q22 | | |
