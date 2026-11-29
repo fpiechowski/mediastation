@@ -3,7 +3,7 @@ title: 'OK na przycisku aktualizacji w trakcie dobowego sprawdzenia pobiera nowÄ
 type: bugfix
 ticket: '5'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: 'ecbf26186d213f8e5b95d3287a169c8e7f43de5d'
 route: full
 route_source: pinned
