@@ -209,6 +209,7 @@ public partial class SupervisorRunTests
         await WaitForSessionEndDecision(log);
 
         Assert.Single(launcher.Starts);
+        Assert.Contains("superviseSessionEnded", log.Messages());
         Assert.Equal(-1, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
         Assert.Empty(probation.Written);
         Assert.Equal(1, probation.Deletes);
