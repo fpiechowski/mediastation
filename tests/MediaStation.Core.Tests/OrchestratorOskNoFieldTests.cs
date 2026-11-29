@@ -259,6 +259,8 @@ public class OrchestratorOskNoFieldTests
         var resumed = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
 
         // No app was in the foreground, so the mode is still `osk` and the keyboard has nothing to leave: it stays, and so does `shellOsk`.
+        // The wake still shows the shell (ticket 14.13): the keyboard has the topmost flag, so it stays over the shell.
+        Assert.IsType<ShowShell>(Assert.Single(resumed.Commands));
         Assert.Empty(resumed.Commands.OfType<HideOsk>());
         Assert.True(resumed.Snapshot!.ShellOsk);
         Assert.IsType<SendOskAction>(Assert.Single(orchestrator.Handle(Act(ActionKind.Down)).Commands));

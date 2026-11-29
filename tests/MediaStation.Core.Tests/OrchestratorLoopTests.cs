@@ -757,6 +757,7 @@ public class OrchestratorLoopTests
         var log = new RecordingLog();
         var dispatched = new ConcurrentQueue<Command>();
         var routing = new InputRoutingState();
+        var published = new ConcurrentQueue<ShellSnapshot>();
         using var loop = new OrchestratorLoop(
             new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0), new FixedForegroundLookup(shell: 0x500)),
             batch =>
@@ -766,25 +767,24 @@ public class OrchestratorLoopTests
                     dispatched.Enqueue(command);
                 }
             },
-            _ => { },
+            published.Enqueue,
             _ => { },
             log);
         loop.Start();
+        WaitFor(() => dispatched.OfType<ProbeExisting>().Count() == 2);
+        var routingBeforeWake = dispatched.OfType<SetInputRouting>().Count();
 
         // No app runs: the wake sends exactly one ShowShell, with no routing and no window command for an app.
         loop.Post(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
         WaitFor(() => dispatched.OfType<ShowShell>().Any());
         var wakeShow = dispatched.OfType<ShowShell>().Single();
         loop.Post(new CommandCompleted(wakeShow.CmdId));
-        var routingAfterStart = dispatched.OfType<SetInputRouting>().Count();
 
         // A foreign window (Edge "New tab") comes on top: the owner is foreign and no switch is decided.
         loop.Post(new ForegroundChanged(0x900, 15620));
         WaitFor(() => log.Entries.Any(entry => entry.Msg == "foregroundChanged" && Equals(entry.Data!["owner"], "foreign")));
-        foreach (var timer in dispatched.OfType<ScheduleTimer>().Where(timer => timer.Owner == "foreground").ToArray())
-        {
-            loop.Post(new TimerElapsed(timer.TimerId));
-        }
+        WaitFor(() => dispatched.OfType<ScheduleTimer>().Any(timer => timer.Owner == "foreground"));
+        loop.Post(new TimerElapsed(dispatched.OfType<ScheduleTimer>().Single(timer => timer.Owner == "foreground").TimerId));
 
         // The queue is FIFO: a handled marker means that everything posted before it was handled.
         loop.Post(new CdpLost("nieznana"));
@@ -803,7 +803,8 @@ public class OrchestratorLoopTests
 
         var action = Assert.Single(log.Entries, entry => entry.Msg == "action");
         Assert.Equal(ActionKind.Home, action.Data!["kind"]);
-        Assert.Equal(routingAfterStart, dispatched.OfType<SetInputRouting>().Count());
+        Assert.Equal(routingBeforeWake, dispatched.OfType<SetInputRouting>().Count());
+        Assert.All(published.Last().Apps, app => Assert.Equal(AppLifecycleState.NotRunning, app.State));
         Assert.DoesNotContain(dispatched, command => command is MinimizeWindow or ActivateWindow or RenewSession);
         Assert.DoesNotContain(log.Entries, entry => entry.Msg == "foregroundSwitch");
         Assert.DoesNotContain(log.Entries, entry => entry.Level >= LogLevel.Warn);

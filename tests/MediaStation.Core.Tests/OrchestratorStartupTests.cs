@@ -312,5 +312,50 @@ public class OrchestratorStartupTests
         Assert.Single(result.Commands, command => command is ShowShell);
         Assert.IsType<ShowShell>(result.Commands[0]);
         Assert.DoesNotContain(result.Commands, command => command is SetInputRouting or MinimizeWindow or MuteProcessTree);
+        Assert.Equal(state == "background", result.Commands.Any(command => command is RenewSession));
+        var expected = state switch
+        {
+            "background" => AppLifecycleState.Background,
+            "starting" => AppLifecycleState.Starting,
+            "stopping" => AppLifecycleState.Stopping,
+            "failed" => AppLifecycleState.Failed,
+            _ => AppLifecycleState.NotRunning,
+        };
+        Assert.Equal(expected, StateOf(Assert.IsType<ShellSnapshot>(result.Snapshot), "netflix"));
+    }
+
+    /// <summary>
+    /// Ticket 14.13: an app in <c>Foreground</c> without a known <c>hwnd</c> (DW-42) stays as it is on a wake: no window command and no routing,
+    /// because <see cref="ShowShell"/> without the routing change would leave the app <c>Foreground</c> under the shell. Its session is renewed.
+    /// </summary>
+    [Fact]
+    public void System_resumed_from_foreground_without_hwnd_sends_no_window_command_and_renews()
+    {
+        var (orchestrator, _) = Started();
+        Foreground(orchestrator, "netflix");
+        ClearHwnd(orchestrator, "netflix");
+
+        var result = orchestrator.Handle(new SystemResumed("PBT_APMRESUMEAUTOMATIC"));
+
+        Assert.Single(result.Commands, command => command is RenewSession);
+        Assert.DoesNotContain(result.Commands, command => command is ShowShell or SetInputRouting or MinimizeWindow or MuteProcessTree);
+        Assert.Equal(
+            AppLifecycleState.Foreground,
+            StateOf(Assert.IsType<ShellSnapshot>(result.Snapshot), "netflix"));
+    }
+
+    /// <summary>The state <c>Foreground</c> without <c>hwnd</c> is not reachable through the public messages, so the test clears it by reflection.</summary>
+    private static void ClearHwnd(CoreOrchestrator orchestrator, string appId)
+    {
+        const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var apps = (System.Collections.IEnumerable)typeof(CoreOrchestrator).GetField("_apps", flags)!.GetValue(orchestrator)!;
+        foreach (var app in apps)
+        {
+            var type = app.GetType();
+            if ((string)type.GetProperty("AppId")!.GetValue(app)! == appId)
+            {
+                type.GetProperty("Hwnd")!.SetValue(app, null);
+            }
+        }
     }
 }

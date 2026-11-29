@@ -104,7 +104,7 @@ public sealed partial class Orchestrator
         var foreground = _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground);
         if (foreground is null)
         {
-            // Shell jest już trybem, ale obce okno mogło go zakryć po wybudzeniu (AD-10): bez routingu i bez minimalizacji.
+            // The mode is already `shell`, but a foreign window may cover it after the wake (AD-10): no routing, no minimize.
             commands.Add(new ShowShell(NextCmdId()));
         }
         else if (foreground.Hwnd is { } hwnd)
