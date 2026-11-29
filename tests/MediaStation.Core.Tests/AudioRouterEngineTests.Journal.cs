@@ -126,15 +126,127 @@ public partial class AudioRouterEngineTests
     }
 
     [Fact]
-    public void A_session_that_ends_while_muted_leaves_the_journal_at_the_next_scan()
+    public void A_session_that_leaves_the_mixer_while_its_process_lives_keeps_the_pid_in_the_journal()
+    {
+        // DW-321: the mute of a live process stays in the journal after its session is gone, so a crash now still leaves an entry to clean up.
+        var (engine, backend, _, store, identities) = CreateJournaled();
+        var session = backend.Add("a", pid: 300);
+        engine.Execute(new MuteProcessTree(1, 100));
+        var lookups = identities.Lookups;
+
+        backend.Sessions.Remove(session);
+        engine.Sweep();
+        engine.Sweep();
+
+        Assert.Equal([JournalEntry(300)], store.Last);
+        Assert.Single(store.Writes);
+        Assert.Equal(lookups, identities.Lookups);
+    }
+
+    [Theory]
+    [InlineData("unmute")]
+    [InlineData("forget")]
+    [InlineData("rootDies")]
+    [InlineData("dispose")]
+    public void The_pid_kept_after_its_session_left_goes_when_the_mute_ends_in_any_way(string how)
     {
         var (engine, backend, _, store, _) = CreateJournaled();
         var session = backend.Add("a", pid: 300);
         engine.Execute(new MuteProcessTree(1, 100));
+        backend.Sessions.Remove(session);
+        engine.Sweep();
+        Assert.Equal([JournalEntry(300)], store.Last);
+        Assert.Single(store.Writes);
 
+        switch (how)
+        {
+            case "unmute":
+                engine.Execute(new UnmuteProcessTree(2, 100));
+                break;
+            case "forget":
+                engine.Execute(new ForgetProcessTree(2, 100));
+                break;
+            case "rootDies":
+                backend.Processes = [new(1, 0), new(900, 1), new(300, 200), new(200, 100)];
+                engine.Sweep();
+                break;
+            default:
+                engine.Dispose();
+                break;
+        }
+
+        Assert.Equal(2, store.Writes.Count);
+        Assert.Empty(store.Last);
+    }
+
+    [Fact]
+    public void A_process_that_ends_muted_stays_in_the_journal_and_the_cleanup_after_a_crash_reports_it()
+    {
+        var (engine, backend, _, store, identities) = CreateJournaled();
+        var session = backend.Add("a", pid: 300);
+        engine.Execute(new MuteProcessTree(1, 100));
+
+        backend.Sessions.Remove(session);
+        identities.Gone(300);
+        backend.Processes = [new(1, 0), new(100, 1), new(200, 100), new(22, 100), new(21, 1), new(900, 1)];
+        engine.Sweep();
+        Assert.Equal([JournalEntry(300)], store.Last);
+
+        // The crash: no Dispose. The next instance reads the last write, and the process is not there any more.
+        var (next, nextBackend, nextLog, nextStore, nextIdentities) = CreateJournaled([.. store.Last]);
+        nextIdentities.Gone(300);
+        nextBackend.Add("a", pid: 300).Muted = true;
+
+        Assert.Null(next.Execute(new ClearStaleAudioMutes(5)));
+
+        var warning = Assert.Single(nextLog.Entries, entry => entry.Msg == "audioStaleMuteUnrecoverable");
+        Assert.Equal(FakeIdentities.IdentityOf(300).Exe, warning.Data!["exe"]);
+        AssertCleanup(nextLog, entries: 1, cleared: 0, kept: 0, unrecoverable: 1);
+        Assert.Empty(Assert.Single(nextStore.Writes));
+    }
+
+    [Fact]
+    public void The_cleanup_after_a_crash_unmutes_a_live_process_whose_session_had_left_the_mixer()
+    {
+        var (engine, backend, _, store, _) = CreateJournaled();
+        var session = backend.Add("a", pid: 300);
+        engine.Execute(new MuteProcessTree(1, 100));
         backend.Sessions.Remove(session);
         engine.Sweep();
 
+        // The crash: no Dispose. The process lives on, its session is back and still muted, and no rule holds it.
+        var (next, nextBackend, nextLog, nextStore, _) = CreateJournaled([.. store.Last]);
+        var back = nextBackend.Add("a", pid: 300);
+        back.Muted = true;
+
+        Assert.Null(next.Execute(new ClearStaleAudioMutes(5)));
+
+        Assert.False(back.Muted);
+        var cleared = Assert.Single(nextLog.Entries, entry => entry.Msg == "audioStaleMuteCleared");
+        Assert.Equal(300, cleared.Data!["pid"]);
+        AssertCleanup(nextLog, entries: 1, cleared: 1, kept: 0, unrecoverable: 0);
+        Assert.Empty(Assert.Single(nextStore.Writes));
+    }
+
+    [Fact]
+    public void A_pid_kept_after_its_session_left_is_not_written_again_when_a_session_comes_back()
+    {
+        var (engine, backend, _, store, _) = CreateJournaled();
+        var session = backend.Add("a", pid: 300);
+        engine.Execute(new MuteProcessTree(1, 100));
+        backend.Sessions.Remove(session);
+        engine.Sweep();
+
+        var back = backend.Add("b", pid: 300);
+        engine.Sweep();
+        engine.Sweep();
+
+        Assert.True(back.Muted);
+        Assert.Single(store.Writes);
+        Assert.Equal([JournalEntry(300)], store.Last);
+
+        // The new session rules the pid now: when it ends with the rule, the pid goes with it.
+        engine.Execute(new UnmuteProcessTree(2, 100));
         Assert.Empty(store.Last);
     }
 
