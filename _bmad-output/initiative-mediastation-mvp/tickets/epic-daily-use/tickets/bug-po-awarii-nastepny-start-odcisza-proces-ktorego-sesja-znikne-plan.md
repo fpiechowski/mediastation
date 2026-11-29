@@ -3,19 +3,26 @@ title: 'Po awarii następny start odcisza proces, którego sesja zniknęła z mi
 type: bugfix
 ticket: '8'
 created: '2026-11-29'
-status: ready-for-dev
+status: built
 baseline_revision: '34eeec280fb1bb5e5788779e5d1f07d92f8a0f4a'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      Gdy reguła się kończy, a sesja trzymanego pidu jest nieobecna, nic nie odcisza procesu, jeśli Windows zapamiętał wyciszenie per exe; wpis dziennika znika, więc sprzątanie po awarii też go nie zna.
+    evidence: |-
+      Edge-case-hunter i blind-hunter (Dev 14.8). To samo było w bazie (wpis znikał jeszcze przy końcu sesji), więc to nie skutek tej zmiany. Nie wiadomo, czy Windows zapamiętuje wyciszenie per exe przy znikaniu sesji: to pytanie (2) DW-321, które ticket zostawia na żywo. Rozstrzygnie to pomiar na UM760: wyciszyć Edge albo Moonlighta, poczekać aż sesja zniknie, odciszyć regułę, sprawdzić czy proces wraca do wyciszenia po powrocie sesji.
+    location: >-
+      src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs (MutedPids, UnmuteAll)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -68,9 +75,32 @@ deferred: []
 
 ## Implementation Notes
 
+- Maszyna: UM760 (MEDIASTATION, F7BSI, EliteMini Series), sprawdzona komendą z AGENTS.md (2026-11-29).
+- `AudioRouterEngine.cs`: pole `_absentMuted` (pid -> korzeń reguły). `Apply` zapisuje tam pid wyciszonej sesji (`Value == true`, `Pid > 0`), zanim usunie ją z `_assigned`; po pętli zdejmuje pidy, które mają obecny wpis w `_assigned`. `MutedPids` zdejmuje pidy, których reguła korzenia nie wycisza (`_rule.IsMuted(root) != true`), i zwraca sumę z pidami z `_assigned`. `UnmuteAll` przy pustym `_assigned` czyści trzymane pidy i woła `_journal.Update`, bo wcześniejszy `return true` pomijał skan, więc `Dispose` zostawiłby pid w dzienniku. `AudioMuteJournal`, `ClearStaleMutes` i format pliku bez zmian.
+- Testy (`AudioRouterEngineTests.Journal.cs`): test z :128 zastąpiony przez `A_session_that_leaves_the_mixer_while_its_process_lives_keeps_the_pid_in_the_journal` (kryterium 1, bez nowego zapisu i bez nowego odczytu tożsamości); teoria `The_pid_kept_after_its_session_left_goes_when_the_mute_ends_in_any_way` (unmute, forget, rootDies, dispose); `The_pid_kept_after_its_session_left_goes_with_the_mute_while_another_session_stays` (unmute, dispose z żywą sesją obok); `A_process_that_ends_muted_stays_in_the_journal_and_the_cleanup_after_a_crash_reports_it` (`audioStaleMuteUnrecoverable` z exe, sesja bez zmian); `The_cleanup_after_a_crash_unmutes_a_live_process_whose_session_had_left_the_mixer` (kryterium 3, `audioStaleMuteCleared` z pid 300); `A_pid_kept_after_its_session_left_is_not_written_again_when_a_session_comes_back`.
+- Dowód „pada przed poprawką” (commit poprawki `c93e84d7`, silnik z `34eeec28` wstawiony na chwilę, filtr `AudioRouterEngineTests&Category!=Desktop`): padło 8 testów: `A_session_that_leaves_the_mixer_while_its_process_lives_keeps_the_pid_in_the_journal`, `The_cleanup_after_a_crash_unmutes_a_live_process_whose_session_had_left_the_mixer`, `A_process_that_ends_muted_stays_in_the_journal_and_the_cleanup_after_a_crash_reports_it`, `A_pid_kept_after_its_session_left_is_not_written_again_when_a_session_comes_back` i cztery przypadki teorii `The_pid_kept_after_its_session_left_goes_when_the_mute_ends_in_any_way`. Przy cofnięciu `git checkout -- AudioRouterEngine.cs` poprawka wróciła (8 trafień `_absentMuted`). Dwa testy z review (`..._while_another_session_stays`) dodane później, nie biegły na bazie.
+- Decision (2026-11-29 (auto), Dev 14.8): wpis procesu, który zakończył się wyciszony, zostaje do końca reguły; silnik nie sprawdza żywości procesu (plan i description).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-11-29 — Review pass
+- verdicts: 13 findings — high 0, medium 0, low 8, false 2, maybe-false 3
+- findings:
+  - `[low]` `[reject]` Martwy proces zostaje w dzienniku, a mapa rośnie (blind-hunter) — zgodne z description i planem („wpis procesu, który nie żyje, zostaje do sprzątania”); mapa jest ograniczona liczbą pidów drzewa w czasie reguły; poprawka to nowa logika żywości wbrew planowi.
+  - `[maybe-false]` `[defer]` Koniec reguły przy nieobecnej sesji nie odcisza procesu, który Windows zapamiętał per exe (blind-hunter) — to pytanie (2) DW-321, które ticket zostawia na żywo; to samo było w bazie. Rozstrzygnie pomiar na UM760 (patrz `deferred`).
+  - `[low]` `[patch]` Droga „reguła się kończy” przy żywej sesji obok trzymanego pidu nie jest przetestowana (blind-hunter) — dodano teorię `..._while_another_session_stays` (unmute, dispose).
+  - `[low]` `[reject]` `MutedPids` ma efekt uboczny (czyszczenie) (blind-hunter) — nazwa myląca, ale wołają ją tylko `Sweep` i `UnmuteAll`, bez szkody; refaktor to kosmetyka. Przypadek unmute-potem-mute między dwoma wywołaniami nie istnieje: każdy `Execute` kończy się `Sweep`.
+  - `[low]` `[reject]` Brakujące przypadki brzegowe testów (dwie sesje jednego pidu, zmiana korzenia, błąd zapisu) (blind-hunter) — kod stoi na prostych regułach z kryteriów; żaden z przypadków nie pokazuje złego wyniku.
+  - `[false]` `[reject]` Status DW-321 `done` jest zbyt mocny (blind-hunter) — ticket wprost żąda `status: done` dla DW-321; żywy punkt opisuje linia `Update` (`not-applicable`, `live checks off`, odbiór epiki na UM760).
+  - `[low]` `[reject]` Komentarz niejasny, teoria z napisami zamiast enum (blind-hunter) — kosmetyka, istniejący wzorzec w tym pliku (teoria `how`).
+  - `[low]` `[reject]` Pid trzymany po śmierci procesu może zostać użyty ponownie w drzewie; dziennik zostaje ze starym czasem startu, po awarii nowy proces jest „unrecoverable” (edge-case-hunter) — wymaga ponownego użycia pidu w drzewie w czasie reguły i awarii w tym oknie; w bazie wpis ginął razem z sesją, więc to wąskie pogorszenie. Poprawka wymaga zmiany `AudioMuteJournal` (zakaz w planie) albo sprawdzania żywości (wbrew planowi). Zapisane jako ryzyko szczątkowe.
+  - `[maybe-false]` `[defer]` Koniec reguły przy nieobecnej sesji zostawia proces bez odciszenia i bez wpisu (edge-case-hunter) — ta sama przyczyna co wiersz 2; wspólny wpis `deferred`.
+  - `[maybe-false]` `[defer]` `Dispose` przy pustym `_assigned` i sesji, która wróciła od ostatniego skanu, czyści wpis, choć sesja jest wyciszona (edge-case-hunter) — okno do 1 s; w bazie sesja i tak nie byłaby odciszona; ta sama przyczyna co wiersz 2 (wspólny `deferred`). Skan przed czyszczeniem nie pomógłby: bez wpisu w `_assigned` `Apply` niczego nie odcisza.
+  - `[low]` `[patch]` Test martwego procesu nie sprawdza, że sesja zostaje bez zmian (edge-case-hunter) — test trzyma teraz sesję i sprawdza `Muted == true` i `SetCalls == 0`.
+  - `[low]` `[reject]` Diff i testy nie dotykają powierzchni żywej (prawdziwy miks, plik, Windows) (intent-alignment) — intencja wprost wyłącza ją: ticket i decyzja użytkownika 2026-11-29 (`live checks off`); idzie do odbioru epiki na UM760.
+  - `[false]` `[reject]` Pole `status` rejestru ma tekst `done 2026-11-29 (ticket 14.8)`, a nie samo `done` (intent-alignment) — ten format żąda plan i ticket, tak samo jak inne wpisy rejestru (np. DW-319 `done 2026-11-27 (ticket 11.20)`).
 
 ## Design Notes
 
@@ -101,6 +131,29 @@ Maszyna planu: UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 **Live (not-applicable: live checks off):**
 - Prawdziwa awaria MediaStation przy wyciszonym Edge albo Moonlighcie, którego sesja zniknęła z miksera, i następny start z odciszeniem -- `not-applicable`, powód `live checks off`; idzie do odbioru epiki na UM760.
 
+**Zapis przebiegu (Dev 14.8, UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-29):**
+- `dotnet build MediaStation.slnx` -- exit 0, 0 błędów; żadne ostrzeżenie nie dotyczy `Platform/Audio/` ani nowych testów (ostrzeżenia CS8602 w `OrchestratorLoopTests.cs` są sprzed zmiany).
+- `dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~AudioRouterEngineTests&Category!=Desktop"` na `baseline_revision` (silnik z `34eeec28` + nowe testy z `c93e84d7`) -- exit 2, 8 testów pada (nazwy w Implementation Notes). Z poprawką: exit 0, 85 zielonych.
+- `dotnet test --filter "Category!=Desktop"` na `c93e84d7` (poprawka i pierwsze testy) -- exit 0, 5367 zielonych, 0 pominiętych.
+- `dotnet test --filter "Category!=Desktop"` na `36e03259` (po patchach z review, kod produktu bez zmian) -- exit 0, 5369 zielonych, 0 pominiętych. Zmieniły się tylko testy, więc przebieg powtórzony raz.
+- `git diff --stat -- _bmad-output/initiative-mediastation-mvp/deferred-work.md` (commit `31c560ed`) -- 3 linie (2 wstawienia, 1 usunięcie), CRLF zachowany.
+- Live (not-applicable: live checks off): prawdziwa awaria przy wyciszonym Edge albo Moonlighcie -- `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev (halt after planning, Plan 14.8, 2026-11-29, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)). Blocking condition: none.
+Status: built. Ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), 2026-11-29. Blocking condition: none.
+
+**Zmiana:** `AudioRouterEngine` trzyma pid wyciszonego procesu po zniknięciu jego sesji z miksera (mapa pid -> korzeń reguły) do odciszenia, końca reguły, powrotu sesji albo `UnmuteAll`/`Dispose`; dziennik nie zmienił formatu ani momentu zapisu. DW-321 ma `status: done 2026-11-29 (ticket 14.8)`.
+
+**Pliki:**
+- `src/MediaStation.App/Platform/Audio/AudioRouterEngine.cs` -- pole `_absentMuted`, zapis w `Apply`, zdjęcie w `MutedPids`, czyszczenie w `UnmuteAll`.
+- `tests/MediaStation.Core.Tests/AudioRouterEngineTests.Journal.cs` -- test zastąpiony (kryterium 1) i 9 dalszych przypadków w 5 metodach (w tym 2 teorie).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-321 `done` i linia `Update`.
+
+**Commity:** `c93e84d77cde79f038953bb97e859ceb789acdea` (poprawka i testy), `36e03259` (testy z review), `31c560ed` (rejestr).
+
+**Review (thorough, 4 soczewki):** 13 wpisów: high 0, medium 0, low 8, false 2, maybe-false 3. Patche: 2 (low, tylko testy). Odroczone: 1 wpis `deferred` (3 wiersze, medium niezweryfikowane: odciszenie procesu bez sesji po końcu reguły, pytanie (2) DW-321). Odrzucone: 8 wierszy `low` i `false` z powodami w Review Triage Log.
+
+**Follow-up review recommended:** `false` (patche: 0 high, 0 medium).
+
+**Ryzyka szczątkowe:** (1) ponowne użycie pidu w drzewie w czasie reguły zostawia w dzienniku stary czas startu, więc po awarii nowy proces dałby `audioStaleMuteUnrecoverable`; poprawka wymaga zmiany `AudioMuteJournal` albo sprawdzania żywości, wbrew planowi. (2) Żywe pytania DW-321 (czy sesja znika przy żywym procesie, czy Windows zapamiętuje wyciszenie per exe) zostają do odbioru epiki na UM760.
