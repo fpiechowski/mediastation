@@ -31,6 +31,7 @@ public sealed class SessionEndLatch : ISessionEndSignal
     // 0 means no signal; a signal is stored as the value of the reason plus one.
     private int _state;
 
+    /// <inheritdoc />
     public SessionEndReason? Reason => Volatile.Read(ref _state) is var state and > 0 ? (SessionEndReason)(state - 1) : null;
 
     /// <summary>Stores the reason when no signal came before.</summary>

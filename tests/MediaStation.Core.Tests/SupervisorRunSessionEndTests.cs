@@ -264,6 +264,39 @@ public partial class SupervisorRunTests
     }
 
     [Fact]
+    public async Task A_start_that_throws_after_the_signal_ends_the_run_with_the_pid_and_the_code_of_the_last_child()
+    {
+        var time = new CountingTimeProvider();
+        var sessionEnd = new SessionEndLatch();
+        var starts = 0;
+        var launcher = new FakeLauncher(Step.Exit(-1), Step.Throw(new Win32Exception(5)))
+        {
+            BeforeStart = () =>
+            {
+                if (++starts == 2)
+                {
+                    sessionEnd.TrySet(SessionEndReason.Shutdown);
+                }
+            },
+        };
+        var probation = new FakeProbation { Text = ProbationText(failedStarts: 0) };
+        var log = new RecordingLog();
+
+        var run = Run(launcher, log, time, CancellationToken.None, probation: probation, sessionEnd: sessionEnd);
+        await WaitUntil(() => log.Messages().Contains("supervisorChildExited"));
+        await SettleTimer(time, log);
+        time.Advance(TimeSpan.FromSeconds(30));
+        await WaitUntil(() => log.Messages().Contains("superviseSessionEnded") || log.Messages().Contains("superviseChildStartFailed"));
+
+        Assert.DoesNotContain("superviseChildStartFailed", log.Messages());
+        Assert.Equal(-1, await run.WaitAsync(Patience, TestContext.Current.CancellationToken));
+        Assert.Equal([1], WrittenCounts(probation));
+        var ended = SessionEndedEntry(log);
+        Assert.Equal(100, ended.Data!["pid"]);
+        Assert.Equal(-1, ended.Data["exitCode"]);
+    }
+
+    [Fact]
     public void The_latch_keeps_the_first_reason()
     {
         var latch = new SessionEndLatch();

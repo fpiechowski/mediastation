@@ -29,7 +29,7 @@ internal interface ISessionEndPlatform
 /// </summary>
 internal sealed class SessionEndSignalSource : ISessionEndSignal, IDisposable
 {
-    /// <summary>The level of the process in the shutdown order: above the child (<c>0x280</c>), the highest of the application range.</summary>
+    /// <summary>The level of the process in the shutdown order: above the default level of the child (<c>0x280</c>), so Windows notifies the supervisor first.</summary>
     internal const uint ShutdownLevel = 0x3FF;
 
     /// <summary>Windows does not show a retry dialog for the process (<c>SHUTDOWN_NORETRY</c>).</summary>

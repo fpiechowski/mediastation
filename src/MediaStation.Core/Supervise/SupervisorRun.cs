@@ -249,7 +249,7 @@ public static class SupervisorRun
                 // The session ends while the child starts: the failure of the start belongs to the shutdown, so it is no failed start and no entry of an error.
                 if (ports.SessionEnd.Reason is { } endedOnStartError)
                 {
-                    return EndOnSessionEnd(log, endedOnStartError, pid: null, exitCode: null);
+                    return EndOnSessionEnd(log, endedOnStartError, lastPid, lastExitCode);
                 }
 
                 // A start that throws never reported readiness, so it extends the running sequence of failures.
@@ -338,7 +338,7 @@ public static class SupervisorRun
     }
 
     /// <summary>
-    /// Ends the run because the Windows session ends (AD-17, ticket 14.14): one entry, <c>superviseSessionEnded</c>, and the exit code of the last child (0 when there was none).
+    /// Ends the run because the Windows session ends (AD-17, ticket 14.14): one entry, <c>superviseSessionEnded</c> with the pid and the exit code of the last child that ran, and that exit code as the result (0 when no child ran).
     /// It touches no file and starts no process, so the probation file and the rejected list stay as they are and the next supervisor of this version resumes the probation.
     /// </summary>
     private static int EndOnSessionEnd(ILog log, SessionEndReason reason, int? pid, int? exitCode)

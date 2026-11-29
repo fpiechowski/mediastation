@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Reflection;
 using MediaStation.App.Platform.System;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Supervise;
@@ -93,10 +94,68 @@ public class SessionEndSignalSourceTests
     public void The_real_platform_sets_the_shutdown_order_of_the_process_and_reads_it_back()
     {
         var platform = new SystemSessionEndPlatform();
+        var (originalLevel, originalFlags) = platform.GetShutdownOrder();
+        try
+        {
+            platform.SetShutdownOrder(SessionEndSignalSource.ShutdownLevel, SessionEndSignalSource.ShutdownNoRetry);
 
-        platform.SetShutdownOrder(SessionEndSignalSource.ShutdownLevel, SessionEndSignalSource.ShutdownNoRetry);
+            Assert.Equal((0x3FFu, 1u), platform.GetShutdownOrder());
+        }
+        finally
+        {
+            // The order belongs to the process of the tests: put it back for the other tests of the run.
+            platform.SetShutdownOrder(originalLevel, originalFlags);
+        }
+    }
 
-        Assert.Equal((0x3FFu, 1u), platform.GetShutdownOrder());
+    [Fact]
+    public void The_real_platform_gives_both_system_events_to_the_signal_with_their_reasons_and_stops_after_Dispose()
+    {
+        EnsureSystemEventsInitialized();
+        var platform = new SystemSessionEndPlatform();
+        var received = new List<SessionEndReason>();
+        var subscription = platform.Subscribe(received.Add);
+
+        // The logoff flag of WM_QUERYENDSESSION and WM_ENDSESSION (ENDSESSION_LOGOFF) is the high bit of lParam; without it the reason is a shutdown.
+        var logoff = unchecked((nint)0x80000000);
+        Assert.Equal(1, RaiseSessionEnding(logoff));
+        RaiseSessionEnded(logoff);
+        Assert.Equal(1, RaiseSessionEnding(0));
+        RaiseSessionEnded(0);
+        Assert.Equal([SessionEndReason.Logoff, SessionEndReason.Logoff, SessionEndReason.Shutdown, SessionEndReason.Shutdown], received);
+
+        subscription.Dispose();
+        subscription.Dispose();
+        RaiseSessionEnding(logoff);
+        RaiseSessionEnded(logoff);
+        Assert.Equal(4, received.Count);
+    }
+
+    /// <summary>Starts the thread of <c>SystemEvents</c> before the first subscription, as the display-change test does: the first one waits for it.</summary>
+    private static void EnsureSystemEventsInitialized()
+    {
+        void Noop(object? sender, SessionEndingEventArgs e)
+        {
+        }
+
+        SystemEvents.SessionEnding += Noop;
+        SystemEvents.SessionEnding -= Noop;
+    }
+
+    /// <summary>The path the hidden window of <c>SystemEvents</c> takes for <c>WM_QUERYENDSESSION</c>; no real session ends. Returns the answer to the system: 1 lets the session end (the handler did not cancel).</summary>
+    private static int RaiseSessionEnding(nint lParam) => (int)InvokeSystemEvents("OnSessionEnding", lParam)!;
+
+    /// <summary>The path for <c>WM_ENDSESSION</c> with <c>wParam</c> = TRUE.</summary>
+    private static void RaiseSessionEnded(nint lParam) => InvokeSystemEvents("OnSessionEnded", 1, lParam);
+
+    private static object? InvokeSystemEvents(string name, params nint[] arguments)
+    {
+        const BindingFlags nonPublic = BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+        var instance = typeof(SystemEvents).GetField("s_systemEvents", nonPublic)?.GetValue(null);
+        var method = typeof(SystemEvents).GetMethods(nonPublic).SingleOrDefault(candidate => candidate.Name == name && candidate.GetParameters().Length == arguments.Length);
+        Assert.NotNull(instance);
+        Assert.NotNull(method);
+        return method.Invoke(instance, arguments.Select(argument => (object)(IntPtr)argument).ToArray());
     }
 
     private sealed class FakePlatform : ISessionEndPlatform
