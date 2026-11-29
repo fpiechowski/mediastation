@@ -4130,9 +4130,10 @@ source_spec: epic-deploy-resilience, tickets 11.11, 11.12, 11.13 (`tickets/epic-
 severity: medium
 reason: W okresie próbnym każdy koniec bez gotowości to nieudany start, także kod 0, 3 i 6. Błąd configu (np. zły `update.repo`) blokuje gotowość. Nic nie usuwa wpisu z listy odrzuconych. Decyzja, czy błąd configu ma liczyć się jako nieudany start, należy do AD-17.
 owner: epic-daily-use
-status: open
+status: done
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: architecture (Winston, AD-17)); decyzja w punkcie (4) wpisu 1 (Winston, AD-17), budowa we wpisie 4. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 Update 2026-11-29 (auto), Winston, wpis 14.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja (4) w AD-17 („Kody wyjścia i błąd configu w okresie próbnym”): kod 3 to celowy koniec (plik próby zostaje), kod 0 zostaje nieudanym startem; błąd configu zgłasza dziecko named eventem `Local\MediaStation.ConfigBlocked.<pid supervisora>` (albo kod 6), a w okresie próbnym to od razu nieudany start z `reason: "configErrors"` na liście; wpis `configErrors` usuwa gotowość dziecka po zmianie configu, a wpis wersji jej pierwsza gotowość, więc Updater znów ją oferuje; buduje wpis 14.4.
+Update 2026-11-29 (auto), Dev 14.4, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series), commit fd6ca65e: zbudowane wg AD-17 (4): kod 3 w okresie próbnym to celowy koniec; błąd configu (kod 6 albo event `ConfigBlocked`) daje od razu nieudany start z `reason: "configErrors"`; każda gotowość usuwa wpis własnej wersji i wpisy `configErrors` starsze niż najnowszy zapis w `config\`; ponowne odrzucenie zastępuje wpis. Testy .NET (bez Desktop) zielone; żywy przebieg `not-applicable` (live checks off), idzie do odbioru epiki na UM760.
 
 ### DW-377: Nieudany rollback (`noExe`, `taskRepointFailed`, `startFailed`) zostawia bieżącą wersję na liście odrzuconych.
 origin: retro epic-deploy-resilience (R3, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)

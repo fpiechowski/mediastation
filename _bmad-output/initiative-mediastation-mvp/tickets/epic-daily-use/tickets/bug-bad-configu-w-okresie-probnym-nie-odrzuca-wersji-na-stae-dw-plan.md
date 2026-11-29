@@ -3,14 +3,14 @@ title: 'Błąd configu w okresie próbnym nie odrzuca wersji na stałe (DW-376)'
 type: 'bugfix'
 ticket: '4'
 created: '2026-11-29'
-status: ready-for-dev
+status: in-review
 baseline_revision: '20f35d8d4e25d7e3503e5e838d9fc5b161bc83ef'
 route: 'full'
 route_source: 'pinned'
 risk: 'medium'
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -118,6 +118,18 @@ Bieżąca wersja `1.2.3` z `install.json`, `rollbackTo` `1.2.2`; „okres próbn
 
 ## Implementation Notes
 
+Dev 14.4, 2026-11-29 (auto), ran on UM760 (komenda z AGENTS.md: `MEDIASTATION`, `F7BSI`, `EliteMini Series`). Baza `20f35d8d`, kod w commicie `fd6ca65e`.
+
+- Kod Core: `RejectedVersions` (stała `ConfigErrors`, `VersionReady`, `ConfigChanged`; `Add(..., reason)` zastępuje wpis w miejscu; `ClearOnReady` zwraca `ClearedList(Kept, Removed)`), `SupervisedChild.ConfigBlockedEventName`, `SupervisorRun` (porty `ConfigBlocked` i `Config`/`IConfigStamp` na końcu `SupervisorPorts`; kod 3 w okresie próbnym wychodzi gałęzią `ShouldRestart`; powód `configErrors` przy kodzie 6 albo ustawionym evencie; `WaitForChildAsync` czeka też na event i zabija dziecko jak po 120 s, gotowość wygrywa; `ClearRejected` przy każdej gotowości z `Install`, przed plikiem próby i sprzątaniem).
+- Kod App: `NamedReadinessEvent(string name)`, `ConfigFolderStamp`, `SuperviseMode.Start(..., configDir)`, `ReadinessSignal.SignalConfigBlocked` (wspólna metoda `SetOnce` z `Signal`, osobny latch), `ShellBridge` (`onConfigBlocked`), `CompositionRoot` tylko l. 135 i l. 315. `Platform/Input/` bez zmian.
+- Decyzje wykonawcze (2026-11-29 (auto), Dev 14.4):
+  - `ClearRejected` czyta czas configu tylko gdy lista ma wpis `configErrors`: bez wpisu nie ma pracy na dysku ani ostrzeżeń przy każdej gotowości. Brak wpisu `configErrors` = brak odczytu `LatestWrite`.
+  - `ReadRejected` dostał wariant `out bool readable` (plik jest, ale nieczytelny): wtedy `ClearRejected` nie zapisuje, więc zły JSON nie jest nadpisany. Brak pliku to lista pusta i też brak zapisu.
+  - Wynik `WaitForChildAsync` ma trzeci element `ConfigBlocked` = `!ready && event ustawiony po wyjściu dziecka`. Dotyczy tylko okresu próbnego, bo poza nim `OnFailedStart` się nie woła.
+  - `FakeLauncher` ustawia `ConfigBlocked` po starcie, jak `Readiness`; rekordy `ExitStep` i `WaitStep` mają pole `SetsConfigBlocked` (nazwa `ConfigBlocked` kolidowała ze statyczną metodą `Step.ConfigBlocked`).
+- Odstępstwa od planu: brak. Reguła AD-17 (4) bez zmian.
+- Dowód „pada przed poprawką”: patrz `## Verification` (kompilacja testów na bazie nie przechodzi: brak `IConfigStamp`, `RejectedVersions.ConfigErrors`, `ConfigFolderStamp`).
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -159,6 +171,20 @@ Etap verification: off. Kontrole na żywo: off (decyzja użytkownika 2026-11-29)
 **Live (not-applicable: live checks off):**
 - Ręczne `--apply-version` N+1 przy złym configu (np. zły `update.repo`) na UM760: ekran błędu, `superviseChildConfigBlocked`, rollback, wpis `configErrors`, po poprawie configu gotowość usuwa wpis i Updater znów oferuje N+1: `not-applicable`, powód `live checks off`; idzie do odbioru epiki na UM760.
 - Bieg X `tools/check-supervise.ps1` (rollback z `reason: notReady`): `not-applicable`, powód `live checks off`.
+
+**Records (Dev 14.4, ran on UM760, 2026-11-29):**
+
+| Komenda | Exit | Commit | Wynik |
+|---------|------|--------|-------|
+| `git merge-base --is-ancestor 20f35d8d… HEAD` | 0 | `b671f016` (start) | baza jest przodkiem |
+| `dotnet build MediaStation.slnx -p:SkipWebBuild=true` | 0 | `fd6ca65e` | 0 błędów; ostrzeżenia tylko dawne (`OrchestratorLoopTests` CS8602, `PointerInputTests` CA1416, `ApplyVersionRequestWatcherTests` xUnit2031, `ReadinessSignalTests` l. 193 xUnit1031/1051) |
+| `dotnet test --solution MediaStation.slnx --filter "Category!=Desktop" -p:SkipWebBuild=true` (log `%TEMP%\14.4-test.log`) | 0 | `fd6ca65e` | 5595 testów, 0 niepowodzeń, 0 pominiętych (Core 1 m 35 s, App 10 s); bez czerwonego testu, więc bez porównania z `master` |
+| baza `20f35d8d` + nowe pliki testów: `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop" -p:SkipWebBuild=true` | 1 | `20f35d8d` + testy | nie kompiluje się: `IConfigStamp`, `RejectedVersions.ConfigErrors` bez definicji |
+| to samo dla `tests/MediaStation.App.Tests` | 1 | `20f35d8d` + testy | nie kompiluje się: `ConfigFolderStamp`, `SignalConfigBlocked`, `RejectedVersions.ConfigErrors` bez definicji |
+| `git diff -U0 20f35d8d… -- src/MediaStation.App/CompositionRoot.cs src/MediaStation.App/Platform/Input/` | 0 | `fd6ca65e` | dwie zmienione linie w `CompositionRoot.cs` (argument `Paths.Config`, callback `readiness.SignalConfigBlocked`), nic w `Platform/Input/` |
+| `git diff --stat 20f35d8d… -- …/deferred-work.md` | 0 | (po commicie docs) | 3 linie (2 dodane, 1 zmieniona), CRLF zachowany |
+
+Audyt macierzy I/O: każdy wiersz ma test, który się uruchomił i przeszedł (`SupervisorRunConfigErrorsTests.cs`, `SupervisorRunProbationTests.cs`, `RejectedVersionsTests.cs`, `ShellBridgeTests.cs`, `ReadinessSignalTests.cs`, `VersionFolderStoreTests.cs`, `SupervisorHandoffPlatformTests.cs`, `UpdaterTests.cs`).
 
 ## Auto Run Result
 
