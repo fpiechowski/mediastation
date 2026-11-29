@@ -81,6 +81,8 @@ internal sealed class HookWatchdog
     /// <summary>
     /// One watchdog period: registers the hooks again and resets the hook state when a keyboard hold has been silent for too long, and otherwise registers
     /// them again without a reset when <see cref="HookRefreshMs"/> has passed since the last registration. Both conditions in one tick give one registration.
+    /// A target that throws does not stop the refresh (it does not depend on the target), and a clock that stepped back counts as due, so the period never
+    /// waits for the clock to catch up.
     /// </summary>
     internal void Tick()
     {
@@ -95,10 +97,10 @@ internal sealed class HookWatchdog
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             _report(InputHubOperations.HookCallback, null);
-            return;
         }
 
-        if ((_time.GetUtcNow() - _lastRegistration).TotalMilliseconds >= HookRefreshMs)
+        var sinceLast = (_time.GetUtcNow() - _lastRegistration).TotalMilliseconds;
+        if (sinceLast >= HookRefreshMs || sinceLast < 0)
         {
             RegisterHooks();
         }

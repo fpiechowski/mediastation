@@ -411,8 +411,70 @@ public class HookWatchdogTests
         Assert.Empty(rig.Log.Entries);
     }
 
+    [Fact]
+    public void A_target_that_throws_does_not_stop_the_refresh()
+    {
+        var time = new FakeTimeProvider(T0);
+        var calls = 0;
+        var watchdog = new HookWatchdog(new ThrowingTarget(), time, () => { calls++; return new HookReregistration(true, true); }, null, (operation, code) => Reports.Add(operation));
+
+        time.Advance(TimeSpan.FromMilliseconds(HookWatchdog.HookRefreshMs));
+        watchdog.Tick();
+
+        Assert.Equal(1, calls);
+        Assert.Equal([InputHubOperations.HookCallback], Reports);
+    }
+
+    [Fact]
+    public void A_clock_that_stepped_back_does_not_stop_the_refresh_and_the_period_counts_from_the_new_time()
+    {
+        // FakeTimeProvider cannot go back, so the watchdog gets a clock that can; the policy has no key held, so its own clock does not matter.
+        var clock = new SteppableClock(T0);
+        var calls = 0;
+        var watchdog = new HookWatchdog(new Rig().Policy, clock, () => { calls++; return new HookReregistration(true, true); }, null, (_, _) => { });
+
+        clock.Now = T0.AddSeconds(5);
+        watchdog.Tick();
+        Assert.Equal(0, calls);
+
+        clock.Now = T0.AddHours(-1);
+        watchdog.Tick();
+        Assert.Equal(1, calls);
+
+        clock.Now = T0.AddHours(-1).AddMilliseconds(HookWatchdog.HookRefreshMs - 500);
+        watchdog.Tick();
+        Assert.Equal(1, calls);
+        clock.Now = T0.AddHours(-1).AddMilliseconds(HookWatchdog.HookRefreshMs);
+        watchdog.Tick();
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public void A_silent_hold_registration_with_a_failing_new_hook_reports_once_per_change_to_failing()
+    {
+        var rig = new Rig(() => new HookReregistration(KeyboardHook: false, MouseHook: true, KeyboardError: 1428));
+
+        for (var hold = 0; hold < 2; hold++)
+        {
+            rig.Policy.OnKey(Down(1000 + hold));
+            rig.Time.Advance(TimeSpan.FromMilliseconds(InputPolicy.HookSilenceMs + 1));
+            rig.Watchdog.Tick();
+        }
+
+        Assert.Equal(2, rig.Calls);
+        Assert.Equal(2, rig.Log.Entries.Count);
+        Assert.Equal([(InputHubOperations.KeyboardHook, (int?)1428)], rig.Reports);
+    }
+
     // Test-only: reports are collected by the one test that needs them.
     private List<string> Reports { get; } = [];
+
+    private sealed class SteppableClock(DateTimeOffset start) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = start;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
 
     private sealed class ThrowingTarget : IInputTarget
     {
