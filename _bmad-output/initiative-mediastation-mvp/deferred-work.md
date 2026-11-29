@@ -3553,9 +3553,10 @@ source_spec: epic-deploy-resilience, ticket 11.3 (plan, `deferred`)
 severity: medium (niezweryfikowane)
 reason: Pidy dziennika liczą się z sesji, które AudioRouter trzyma w `_assigned`, a `Apply` usuwa z niego sesję, której nie ma już w wyliczeniu. Jeśli sesja wyciszonego procesu zniknie z miksera (proces przestał grać i zamknął sesję), a proces żyje i Windows zapamiętał wyciszenie jego exe, pid wypada z dziennika: awaria w tym stanie nie zostawia wpisu, więc następny start nie ma czego sprzątać. Do rozstrzygnięcia na żywo: (1) czy sesja Edge'a albo Moonlighta znika z miksera, gdy aplikacja w tle przestaje grać, a proces żyje; (2) czy Windows zapisuje wtedy wyciszenie per exe w chwili znikania sesji. Gdyby oba tak, wpis dziennika powinien trwać do końca procesu albo reguły, a nie do końca sesji (zmiana `MutedPids` i `AudioMuteJournal.Update`, test z sesją znikającą przy żywym procesie).
 owner: epic-daily-use
-status: open
+status: done 2026-11-29 (ticket 14.8)
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `backlog po MVP` (był: epic-deploy-resilience); zmiana zachowania produktu bez epiki w MVP; Program Lead przydziela ją inicjatywie albo wpisowi backlogu.
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: backlog po MVP); wpis 8. Decyzja użytkownika z planu „co dalej” (2026-11-29).
+Update 2026-11-29 (auto), Dev 14.8, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): dziennik trzyma pid wyciszonego procesu po zniknięciu sesji do odciszenia albo końca reguły (`AudioRouterEngine`: mapa pid -> korzeń reguły dla nieobecnych wyciszonych sesji; pid odpada przy odciszeniu, końcu reguły, powrocie sesji i `UnmuteAll`/`Dispose`). Testy w `AudioRouterEngineTests.Journal.cs`; punkt żywy (prawdziwa awaria przy wyciszonym Edge albo Moonlighcie) `not-applicable`, powód `live checks off`, idzie do odbioru epiki na UM760.
 
 ### DW-322: Pozostałe kontrole `check-browserhost-*` i `check-browserhost-e2e.ps1` piszą `config\apps.json` użytkownika.
 origin: Dev 11.5 (plan, 2026-11-25 (auto)), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
