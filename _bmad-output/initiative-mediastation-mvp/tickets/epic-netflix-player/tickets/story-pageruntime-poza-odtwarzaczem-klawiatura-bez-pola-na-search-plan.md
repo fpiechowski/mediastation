@@ -3,7 +3,7 @@ title: 'PageRuntime poza odtwarzaczem: Klawiatura bez pola na search oddaje foku
 type: 'feature'
 ticket: '13'
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '81bb5591ba68a48c946144d71fded391ebf144e6'
 route: 'full'
 route_source: 'pinned'
