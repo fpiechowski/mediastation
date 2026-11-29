@@ -48,7 +48,7 @@ public sealed class ShellBridge
     /// </param>
     /// <param name="onConfigBlocked">
     /// Called once, after the first snapshot with config errors reached a page that had said `ready` (ticket 14.4, DW-376): the config-blocked signal of the supervised child, so a supervisor on probation
-    /// fails the start at once. Not called for a snapshot without config errors, and never before the page said `ready`.
+    /// fails the start at once. Not called for a snapshot without config errors, never before the page said `ready` and never after the home screen was reported (the child is then ready).
     /// </param>
     public ShellBridge(ShellSnapshot snapshot, ILog log, Action<global::System.Action> scheduleOnUi, Func<long> nowMs, Action<Intent> postIntent, global::System.Action? onHomeScreen = null, global::System.Action? onConfigBlocked = null)
     {
@@ -207,7 +207,7 @@ public sealed class ShellBridge
             _homeScreenReported = true;
             _onHomeScreen?.Invoke();
         }
-        else if (!_configBlockedReported && _pageReady && snapshot.ConfigErrors.Count > 0)
+        else if (!_configBlockedReported && !_homeScreenReported && _pageReady && snapshot.ConfigErrors.Count > 0)
         {
             _configBlockedReported = true;
             _onConfigBlocked?.Invoke();

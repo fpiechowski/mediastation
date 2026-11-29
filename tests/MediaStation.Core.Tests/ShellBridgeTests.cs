@@ -133,6 +133,19 @@ public class ShellBridgeTests
     }
 
     [Fact]
+    public void The_config_blocked_callback_does_not_run_after_the_home_screen_was_reported()
+    {
+        var rig = new Rig();
+
+        rig.SendReady();
+        rig.Bridge.Publish(SnapWithConfigError(1));
+
+        // The child that showed the home screen is ready; a later snapshot with config errors (a reload) is not a blocked start.
+        Assert.Equal(1, rig.HomeScreenCalls);
+        Assert.Equal(0, rig.ConfigBlockedCalls);
+    }
+
+    [Fact]
     public void The_config_blocked_callback_does_not_run_when_the_send_failed()
     {
         var rig = new Rig(first: SnapWithConfigError(0));
