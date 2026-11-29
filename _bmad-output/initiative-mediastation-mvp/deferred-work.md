@@ -190,8 +190,10 @@ source_spec: `tickets/epic-input/epic-input-retrospective.md`, F17
 severity: low
 reason: Atrybucja per ticket zadziałała, bo żadna epika się nie przeplatała; następna przeplatana będzie wymagała ręcznej oceny zakresu commitów. Naprawa po stronie pętli: zapisać close HEAD w planie przy zamknięciu, nie etykietować jednorodzicowych squashy jako `Merge`.
 owner: bmad-loop tooling
-status: open
+status: closed
+resolution: odrzucone 2026-11-29 (auto), Sofia: narzędzie bmad-loop jest usunięte (`46f543cb`), więc nie ma czego naprawiać
 ticket: `_bmad-output/backlog/story-bmad-loop-close-head-timeout-reconciliation.md`
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): odrzucone, decyzja użytkownika z planu „co dalej” (2026-11-29). Pętla bmad-loop nie działa od `46f543cb` (budowy idą przez Leady `fp`), więc ten brak nie ma już miejsca, w którym występuje. Bilet `story-bmad-loop-close-head-timeout-reconciliation.md` nie istnieje w `_bmad-output/backlog/`.
 
 ### DW-21: Pętla nie uzgadnia planu w stanie `built` z sesją dev zakończoną timeoutem.
 origin: retro epiki 2 (A7)
@@ -200,8 +202,10 @@ source_spec: `tickets/epic-input/epic-input-retrospective.md`, follow-through A7
 severity: low
 reason: Nie wystąpiło w epice 3 (brak timeoutu sesji dev), więc ani niezrealizowane, ani obalone. Zostaje jako znany brak do pierwszego timeoutu.
 owner: bmad-loop tooling
-status: open
+status: closed
+resolution: odrzucone 2026-11-29 (auto), Sofia: narzędzie bmad-loop jest usunięte (`46f543cb`), więc nie ma czego naprawiać
 ticket: `_bmad-output/backlog/story-bmad-loop-close-head-timeout-reconciliation.md`
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): odrzucone, decyzja użytkownika z planu „co dalej” (2026-11-29). Pętla bmad-loop nie działa od `46f543cb` (budowy idą przez Leady `fp`), więc ten brak nie ma już miejsca, w którym występuje. Bilet `story-bmad-loop-close-head-timeout-reconciliation.md` nie istnieje w `_bmad-output/backlog/`.
 
 ### DW-22: Clip kursora jest liczony tylko przy zmianie `epoch`; zdegenerowany `GetWindowRect` jest przyjmowany jako clip.
 origin: retro epiki 3, 2026-10-23 (F9/A6/Q5)
@@ -623,7 +627,9 @@ origin: spec-deferred 3341b9a704f6
 location: src/MediaStation.App/Platform/System/PowerSignalRouter.cs
 source_spec: `plan-dw-dw-power-echo-not-wake.md`
 reason: Across 511 logged starts on UM760, 4 had such a signal: 2026-10-26 13:29:28 (+9.76 s), 19:36:21 (+2.70 s), 20:18:36 (+7.26 s) and 2026-10-27 09:45:06 (+3.30 s). Each produced a systemResumed and a new snapshot. The log does not record the display state or any preceding off, so a real display-on cannot be told apart from a repeated on. When the echo lands inside the registration window, as in the 3 measured starts, such a signal still reports. Settled by logging Data[0] for each display-state notification over a few starts, including starts where the screen flickers, and checking whether an off precedes each on.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: brak). Nie blokuje codziennego użycia: fałszywe `systemResumed` przychodzi 2,7–9,8 s po starcie, gdy ekran główny i tak jest na wierzchu, a skutek to tylko nowy snapshot. Pomiar `Data[0]` potrzebuje żywych startów, a kontrole na żywo są wyłączone od 2026-11-29.
 
 ### DW-63: With no tiles at all, the start screen still has no visible focus, and a new test pins that state.
 origin: spec-deferred 1d1eac62976f
@@ -631,7 +637,9 @@ location: web/shell/src/focus.ts:81
 source_spec: `plan-dw-dw-game-only-tile-ok-start.md`
 severity: low
 reason: `{ "apps": [] }` passes config validation. `applyFocusRequest` then leaves zone `tiles` with `focusedAppId: null`, while EXPERIENCE.md and DESIGN.md say focus stays on the tab of an empty state. It predates this change and OK has nothing to start, so only the visible focus is missing; Up still reaches the tabs. The fix would be to set zone `tabs` when there is no tile.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: brak). Nie blokuje codziennego użycia: dotyczy tylko `apps.json` bez żadnego kafelka, a konfiguracja UM760 ma kafelki.
 
 ### DW-64: The AGENTS.md foreground.lock rule is one-way, has no wait limit, and ignores pid reuse.
 origin: spec-deferred 8ee3df10f156
@@ -971,8 +979,9 @@ location: web/page/drivers/netflix/driver.ts, `episodePlace`
 source_spec: `tickets/epic-netflix-dpad/tickets/story-fakty-playback-trafiaja-do-orchestratora-w-ksztacie-ad-7-plan.md`
 reason: Model odtwarzacza nie mówi o niewyemitowanych odcinkach, a AD-12 zakłada `null` tylko bez wiedzy. Na żywo `lastInSeason: true` nie wystąpiło, bo żadna karta nie była ostatnim odcinkiem sezonu; pilnuje tego `npm test`.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: w odbiorze epiki 7 nie wystąpiło; ryzyko przedwczesnej karty należy do `RatingPolicy` (Deferred w Notes epic-do-oceny).
-owner: epic-do-oceny (AD-12, `RatingPolicy`)
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: epic-do-oceny). `epic-do-oceny` jest `dropped` i poza MVP od 2026-11-15, więc wpis zostaje `open` jako materiał na przyszłą inicjatywę „Do oceny” (decyzja z Notes inicjatywy, 2026-11-24).
 
 ### DW-99: Zmiana lub usunięcie modelu odtwarzacza odcina wszystkie fakty `playback` po cichu, bo bez `kind` nic nie idzie.
 origin: spec-deferred 46d144234d40
@@ -981,8 +990,9 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-fakty-playback-trafiaja-do
 severity: medium
 reason: Model to nieudokumentowane API, a fallback z DOM jest zakazany. Zobaczy to tylko `tools/check-netflix-playback.ps1` albo `--smoke`; w logu produktu brak faktu nie zostawia śladu.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: brak faktów po cichu uderza w „Do oceny”; sygnał braku faktu do ustalenia przy refinementie epic-do-oceny (Deferred w Notes); trasa z adresu to wpis 12.4.
-owner: epic-do-oceny (fakty `playback` jako wejście „Do oceny”)
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: epic-do-oceny). `epic-do-oceny` jest `dropped` i poza MVP od 2026-11-15, więc wpis zostaje `open` jako materiał na przyszłą inicjatywę „Do oceny” (decyzja z Notes inicjatywy, 2026-11-24).
 
 ### DW-100: Końcowy `paused` przy następnym odcinku w tym samym dokumencie może mieć pozycję nowego odcinka, gdy `<video>` wyzeruje się przed zmianą `videoId` w modelu.
 origin: spec-deferred 65cdd5eafbca
@@ -992,8 +1002,9 @@ reason: `seen` czyta bieżące `<video>` przed porównaniem stanu, a kolejność
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S27 odbioru epiki 7 ma rozbieżność pozycji po wybudzeniu; wpis 12.5 sprawdza tę kolejność.
 Update 2026-11-09 (auto), budowa 12.5 (ran on UM760): S27 nie ma związku z tą kolejnością. W logu S26–S27 to jeden odcinek i jedno `videoId` w każdym fakcie, a skok 461,7 → 1225,1 s nastąpił w pauzie bez zmiany odcinka (plan 12.5, „Odczyt logu S26–S27”). Sonda tylko do odczytu w przebiegu kontroli pauzy (`netflix-pause-evidence-20261109-192708`, `%LOCALAPPDATA%\MediaStation\logs\probe-12.5-20261109\`): na `/watch` najwyżej jedno `<video>` w każdej z 251 próbek (10 dokumentów, w tym reloady kroków 7, 8, 8c, 8e). Następnego odcinka w tym samym dokumencie nie da się wywołać bez nowych żywych przebiegów poza `verify` wpisu 12.5, więc kolejność dalej niezmierzona; rozstrzygnie ją odbiór epic-netflix-stabilization na UM760: przejście do następnego odcinka w tym samym dokumencie (przycisk następnego odcinka albo odliczanie, jak S13, S14 zamkniętego odbioru epiki 7) i pierwszy `pagePlayback` nowego odcinka z `position` bliskim 0.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła. Następny odcinek w tym samym dokumencie nie wystąpił.
-owner: epic-do-oceny (koniec odcinka i następny odcinek w tym samym dokumencie to wejście „Do oceny”, AD-12; razem z DW-100, DW-101, DW-171, DW-172)
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: epic-do-oceny). `epic-do-oceny` jest `dropped` i poza MVP od 2026-11-15, więc wpis zostaje `open` jako materiał na przyszłą inicjatywę „Do oceny” (decyzja z Notes inicjatywy, 2026-11-24).
 
 ### DW-101: Pierwszy fakt następnego odcinka w tym samym dokumencie może nieść pozycję, długość albo `ended` poprzedniego, gdy adres i model zmienią się przed `<video>`.
 origin: spec-deferred fac6e61c3972
@@ -1003,8 +1014,9 @@ reason: `check` po zmianie `videoId` woła `finish()` i czyta `seen` z tego same
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: jak DW-100; pierwszy `pagePlayback` po następnym odcinku nie był mierzony w odbiorze.
 Update 2026-11-09 (auto), budowa 12.5 (ran on UM760): jak DW-100. S27 to nie ta kolejność (ten sam odcinek, jedno `<video>`), a pierwszy fakt następnego odcinka dalej niezmierzony; idzie do odbioru epic-netflix-stabilization na UM760 (ten sam scenariusz następnego odcinka co DW-100).
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła. Następny odcinek w tym samym dokumencie nie wystąpił.
-owner: epic-do-oceny (koniec odcinka i następny odcinek w tym samym dokumencie to wejście „Do oceny”, AD-12; razem z DW-100, DW-101, DW-171, DW-172)
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: epic-do-oceny). `epic-do-oceny` jest `dropped` i poza MVP od 2026-11-15, więc wpis zostaje `open` jako materiał na przyszłą inicjatywę „Do oceny” (decyzja z Notes inicjatywy, 2026-11-24).
 
 ### DW-102: Fizyczny Alt+Tab z kafelka na shell i z powrotem nie ma wpisu, który `fp-acceptance` przeczyta przy przygotowaniu odbioru epiki.
 origin: spec-deferred ff83b8348434
@@ -1313,8 +1325,9 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywaja
 reason: Review 2026-11-06 (Blind, Edge). The real DOM of the dialog was never measured; `interrupt-autoplay-continue` in the fixture is unmeasured. Settle at the UM760 acceptance: on "Czy nadal oglądasz?", the ring must be on the continue action; if not, record the dialog's button `data-uia` values and order.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S34 odbioru epiki 7 nie dotyczy (ekran nie wystąpił).
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła. W6 (nakładka „Czy nadal oglądasz?” przy otwartym panelu) też nie wystąpiła.
-owner: odbiór epic-do-oceny na UM760 (obserwacja ekranów przerywających przy dłuższym oglądaniu; „nie dotyczy”, gdy nie wystąpią)
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: odbiór epic-do-oceny na UM760). Obserwacja ekranów przerywających miała przypaść na odbiór `epic-do-oceny`, a ta epika jest `dropped` i poza MVP od 2026-11-15. Wpis zostaje `open` jako materiał na przyszłą inicjatywę „Do oceny” (decyzja z Notes inicjatywy, 2026-11-24) albo na pierwszy żywy przebieg, gdy ekran wystąpi.
 
 ### DW-131: A non-chrome button shown during playback states not seen in the live run (ads, notices, popups) would be taken for an overlay and turn OK from pause into a click.
 origin: spec-deferred b0472fdd4b78
@@ -1323,8 +1336,9 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywaja
 reason: Review 2026-11-06 (Edge). The live probe in run 20261106-015734 saw exactly one such button through step 14 (`timeline-knob`, now chrome). Other states are unmeasured. Settle at the acceptance: a whole evening without a ring appearing on the player except on an interruption screen.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S17 odbioru epiki 7: żadnej ramki na odtwarzaczu przez cały pokaz.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła.
-owner: odbiór epic-do-oceny na UM760 (obserwacja ekranów przerywających przy dłuższym oglądaniu; „nie dotyczy”, gdy nie wystąpią)
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: odbiór epic-do-oceny na UM760). Obserwacja ekranów przerywających miała przypaść na odbiór `epic-do-oceny`, a ta epika jest `dropped` i poza MVP od 2026-11-15. Wpis zostaje `open` jako materiał na przyszłą inicjatywę „Do oceny” (decyzja z Notes inicjatywy, 2026-11-24) albo na pierwszy żywy przebieg, gdy ekran wystąpi.
 
 ### DW-132: An interruption screen whose actions are links (`a`) rather than `button`/`[role="button"]` would not be detected.
 origin: spec-deferred 8c906c84c505
@@ -1333,8 +1347,9 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywaja
 reason: Review 2026-11-06 (Edge). Unmeasured DOM. Settle at the UM760 acceptance on both screens.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S33, S34 odbioru epiki 7 nie dotyczy.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła.
-owner: odbiór epic-do-oceny na UM760 (obserwacja ekranów przerywających przy dłuższym oglądaniu; „nie dotyczy”, gdy nie wystąpią)
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: odbiór epic-do-oceny na UM760). Obserwacja ekranów przerywających miała przypaść na odbiór `epic-do-oceny`, a ta epika jest `dropped` i poza MVP od 2026-11-15. Wpis zostaje `open` jako materiał na przyszłą inicjatywę „Do oceny” (decyzja z Notes inicjatywy, 2026-11-24) albo na pierwszy żywy przebieg, gdy ekran wystąpi.
 
 ### DW-133: An overlay button hidden by `opacity: 0`, `aria-hidden` or vertical position counts as shown, so the ring could land on an invisible button.
 origin: spec-deferred 08cf77ebb801
@@ -1343,8 +1358,9 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-na-watch-ekrany-przerywaja
 reason: Review 2026-11-06 (Edge). The shown test mirrors 7.14's measured prompt rule (`isInView` horizontal plus computed `visibility`); how the overlays hide themselves is unmeasured. Settle at the acceptance: after either screen goes, no ring remains on an invisible element and OK pauses.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: S33, S34 odbioru epiki 7 nie dotyczy.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła.
-owner: odbiór epic-do-oceny na UM760 (obserwacja ekranów przerywających przy dłuższym oglądaniu; „nie dotyczy”, gdy nie wystąpią)
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: odbiór epic-do-oceny na UM760). Obserwacja ekranów przerywających miała przypaść na odbiór `epic-do-oceny`, a ta epika jest `dropped` i poza MVP od 2026-11-15. Wpis zostaje `open` jako materiał na przyszłą inicjatywę „Do oceny” (decyzja z Notes inicjatywy, 2026-11-24) albo na pierwszy żywy przebieg, gdy ekran wystąpi.
 
 ### DW-134: With an entry-14 prompt (skip intro, next episode) and an interruption overlay shown together, the prompt wins, so OK clicks the prompt and left/right still seek while the overlay is visible.
 origin: spec-deferred 8874d76ae579
@@ -1810,8 +1826,9 @@ reason: Pomiar 12.4 objął tylko start odcinka z adresu i z `/browse`: zawsze j
 Update 2026-11-09 (auto), niezależny przegląd 12.4: (1) „milkną” jest nieścisłe. `null` w `playing` wywołuje w `web/page/runtime/playback.ts` `finish()`, więc host dostaje końcowy `paused` grającego odcinka (kafelek „Wstrzymane”), potem nic, a po zniknięciu starej sesji nowy `playing`; jeśli stara sesja zostaje do końca dokumentu, fakty milkną do jego końca. (2) Zmiana tytułu jedynej sesji A → B w tym samym dokumencie daje `paused` A i fakt B (test „the session moves on to the next episode in the same document” w `web/page/drivers/netflix/playback.test.ts`); kolejność sesji, adresu i `<video>` dalej niezmierzona. (3) Do wyboru po pomiarze, nie wcześniej: przy kilku sesjach `watch…` wziąć tę, której `playbackStateBySessionId[<sesja>]` gra (pole jest w modelu, pomiar 12.4); strażnik przynależności adresu (id z adresu ∈ {id sesji, `video.id`, odcinki z `seasons`}) przeciw metadanym A pod adresem B, z zastrzeżeniem, że film na trasie z adresu nie jest zmierzony; `currentEpisode` różne od `getMovieId()` (dziś `videoId` z `currentEpisode`, wpis z sesji) to ten sam moment przejścia. Sonda ma tylko jedną trwałą kopię: ścieżka wyżej (plan 12.4 nazywa też kopię roboczą w `%TEMP%`).
 Update 2026-11-09 (auto), budowa 12.5 (ran on UM760): sonda tylko do odczytu (`%LOCALAPPDATA%\MediaStation\logs\probe-12.5-20261109\probe.mjs`, wynik `probe.jsonl`) w jedynym przebiegu `tools/check-netflix-pause.ps1` (`netflix-pause-evidence-20261109-192708`, kod 0): w 246 próbkach `/watch` z sesją dokładnie jedna sesja `watch…`, zawsze z tytułem, a obok niej tylko sesja podglądu `motion-billboard…` na `/browse`; 5 próbek na starcie dokumentu ma sesję z tytułem bez wpisu w `videoMetadata` i bez `<video>` (wtedy i tak bez faktu). Czas sesji (`getCurrentTime()`) równy `currentTime` `<video>` w 211 z 233 próbek, maks. 2,09 s tuż po `video.pause()` z MediaStation (sesja odtwarzacza jeszcze `playing`). Przejścia do następnego odcinka nie da się wywołać bez nowych żywych przebiegów poza `verify` wpisu 12.5, więc dwie sesje i kolejność sesja/adres/`<video>` dalej niezmierzone (sonda co 1 s nie widzi stanu krótszego niż 1 s); poprawka nie ma wspólnej przyczyny z S27 (12.5: brak zmiany kodu, AC4). Rozstrzygnie to odbiór epic-netflix-stabilization na UM760 w scenariuszu następnego odcinka z DW-100.
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła. Retro rundy 1 F2.13 (tytuł `playback` z nieświeżej sesji odtwarzacza przy `/watch/A` → `/browse` → `/watch/B` w jednym dokumencie, `driver.ts:790-805`, 12.4) dopisane tutaj: to ta sama reguła sesji `watch…`.
-owner: epic-do-oceny (koniec odcinka i następny odcinek w tym samym dokumencie to wejście „Do oceny”, AD-12; razem z DW-100, DW-101, DW-171, DW-172)
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: epic-do-oceny). `epic-do-oceny` jest `dropped` i poza MVP od 2026-11-15, więc wpis zostaje `open` jako materiał na przyszłą inicjatywę „Do oceny” (decyzja z Notes inicjatywy, 2026-11-24).
 
 ### DW-172: Reguła sesji `watch…` z 12.4 wymaga żywej sesji z tytułem także na ekranie błędu, `limit` i przy końcu tytułu, a jej chwilowy brak w `playing` daje fałszywą parę `paused`/`playing`; żadnego z tych momentów nie zmierzono.
 origin: niezależny przegląd 12.4 (2026-11-09; adversarial 4, 5; edge-case-hunter 1–3)
@@ -1820,8 +1837,9 @@ severity: medium (unverified)
 reason: Przed 12.4 fakt potrzebował tylko wpisu `videoMetadata[<id z adresu>]`; od 12.4 także sesji `watch…` ze znanym `getMovieId()` w każdym sprawdzeniu (co 1 s). Pomiar 12.4 objął start i granie: przed `<video>` `getMovieId()` nic nie trafia. Niezmierzone: czy Netflix zamyka sesję albo czyści `getMovieId()` przy błędzie odtwarzania i ekranie `limit` (wtedy zamiast faktu `error` idzie `paused` z `finish()`, a host widzi zwykłą pauzę), przy `ended` (zamiast `ended` końcowy `paused`) i czy sesja bywa na chwilę bez tytułu w trakcie gry (wtedy `paused` i nowy `playing` w środku odcinka). Testy błędu i `limit` w `playback.test.ts` trzymają sesję w modelu. Rozstrzygnie sonda tylko do odczytu z DW-171 na krokach `page-error` (8c, 8e) i ekranie `limit` kontroli pauzy oraz na końcu odcinka, albo odbiór epiki na UM760. Gdyby to była prawda: driver pamięta ostatnie id sesji dla tego samego dokumentu i adresu na czas ekranu `error`/`limit`, a przy chwilowym braku przez N sprawdzeń; dziś bez tej logiki, bo to zgadywanie bez pomiaru.
 Update 2026-11-09 (auto), budowa 12.5 (ran on UM760), częściowy pomiar tą samą sondą co w DW-171: (1) chwilowy brak tytułu sesji w `playing` nie wystąpił: w żadnej próbce grające `<video>` nie było bez sesji `watch…` z tytułem (251 próbek `/watch`, ok. 4 min gry i pauzy w 10 dokumentach). (2) Ekran błędu kontroli (struktura `fixtures/error.html` wstawiona w odtwarzacz, kroki 8d i 8e) trzyma sesję z tytułem, a host dostał `pagePlayback {state: error}` (19:30:36,757Z i 19:30:46,382Z), nie `paused` z `finish()`; w 8c reload przyszedł 0,53 s po widoku błędu, przed następnym sprawdzeniem, więc tam bez faktu `error`. Niezmierzone dalej: prawdziwy błąd odtwarzacza Netflixa (sesja może się wtedy zamknąć, czego wstawiony widok nie odtwarza), ekran `limit` i `ended`; żadnego nie da się wywołać bez nowych żywych przebiegów poza `verify` wpisu 12.5. Poprawka „pamiętaj ostatnie id” bez pomiaru zostaje odłożona. Rozstrzygnie to odbiór epic-netflix-stabilization na UM760, gdy prawdziwy błąd, `limit` albo koniec odcinka wystąpi (log: `pagePlayback {state: error}` albo `ended` zamiast samego `paused`).
 Update 2026-11-11 (auto), Sofia, zamknięcie epic-netflix-stabilization: S46 odbioru (UM760, 2026-11-11) nie dotyczy: okazja nie wystąpiła. Błąd odtwarzania, `limit` i koniec tytułu nie wystąpiły.
-owner: epic-do-oceny (koniec odcinka i następny odcinek w tym samym dokumencie to wejście „Do oceny”, AD-12; razem z DW-100, DW-101, DW-171, DW-172)
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+Update 2026-11-29 (auto), Sofia, sprzątanie po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `backlog po MVP` (był: epic-do-oceny). `epic-do-oceny` jest `dropped` i poza MVP od 2026-11-15, więc wpis zostaje `open` jako materiał na przyszłą inicjatywę „Do oceny” (decyzja z Notes inicjatywy, 2026-11-24).
 
 ### DW-173: Fixture modelu odtwarzacza `player-model.fixture.ts` leży poza strażnikiem fixture'ów, więc wklejony wynik sondy z prawdziwym tytułem albo id sesji przeszedłby CI.
 origin: niezależny przegląd 12.4 (2026-11-09; verification-gap 6)

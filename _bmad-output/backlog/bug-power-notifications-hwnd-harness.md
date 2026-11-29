@@ -37,3 +37,4 @@ Adapter power notifications ma nieprzetestowane połączenie HWND/WPF i SystemEv
 ## Notes
 
 - Open question: szczegóły rozwiązania rozstrzyga refinement; ten ticket nie zakłada konkretnej implementacji.
+- Dropped: zrobiony poza biletem (2026-11-29 (auto), Sofia, sprzątanie backlogu po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); plan „co dalej” zatwierdzony przez użytkownika 2026-11-29). Paczka rejestru `dw-power-notifications-harness` (plan `plan-dw-power-notifications-harness.md`, `done`) dała test rejestracji power notifications; DW-1 ma `status: done` od 2026-10-28.

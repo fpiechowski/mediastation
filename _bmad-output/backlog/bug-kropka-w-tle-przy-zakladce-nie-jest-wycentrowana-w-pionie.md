@@ -61,3 +61,4 @@ Styl kropki pozycjonuje ją stałym odstępem od góry pigułki zamiast względe
 
 - Decision: kropka wycentrowana w pionie, po prawej stronie pigułki; słowa użytkownika z odbioru (2026-10-27).
 - Open question: czy DESIGN.md dostaje zapis położenia kropki (prompt dla `bmad-ux`); build nie czeka na to.
+- Dropped: zrobiony poza biletem (2026-11-29 (auto), Sofia, sprzątanie backlogu po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); plan „co dalej” zatwierdzony przez użytkownika 2026-11-29). Paczka rejestru `dw-tab-running-dot-centred` (plan `plan-dw-tab-running-dot-centred.md`, `built`) wycentrowała kropkę w pionie; DW-46 ma `status: done` od 2026-10-28. Bug 19 zaczyna od kropki już wycentrowanej w pionie.

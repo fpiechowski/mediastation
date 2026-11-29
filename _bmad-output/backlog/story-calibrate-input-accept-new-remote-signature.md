@@ -36,3 +36,4 @@ Tryb --calibrate-input nie może milczeć tylko dlatego, że nowy pilot ma inną
 ## Notes
 
 - Open question: szczegóły rozwiązania rozstrzyga refinement; ten ticket nie zakłada konkretnej implementacji.
+- Dropped: zrobiony poza biletem (2026-11-29 (auto), Sofia, sprzątanie backlogu po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); plan „co dalej” zatwierdzony przez użytkownika 2026-11-29). Paczka rejestru `dw-calibrate-input-hardening` (plan `plan-dw-calibrate-input-hardening.md`, `built`) obsłużyła nową sygnaturę pilota w `--calibrate-input`; DW-27 ma `status: done` od 2026-10-28.

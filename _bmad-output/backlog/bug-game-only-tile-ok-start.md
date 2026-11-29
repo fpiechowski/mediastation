@@ -37,3 +37,4 @@ Przy apps.json zawierającym tylko kategorię game wstrzyknięte OK loguje actio
 ## Notes
 
 - Open question: szczegóły rozwiązania rozstrzyga refinement; ten ticket nie zakłada konkretnej implementacji.
+- Dropped: zrobiony poza biletem (2026-11-29 (auto), Sofia, sprzątanie backlogu po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); plan „co dalej” zatwierdzony przez użytkownika 2026-11-29). Paczka rejestru `dw-dw-game-only-tile-ok-start` (plan `plan-dw-dw-game-only-tile-ok-start.md`, `built`) naprawiła start pojedynczego kafelka `game`; DW-48 ma `status: done` od 2026-10-30. Pozostały brak widocznego fokusu bez kafelków to DW-63 (właściciel `backlog po MVP`).

@@ -37,3 +37,4 @@ Home wysłany, gdy aplikacja jest Foreground, ale nie ma znanego Hwnd, nie wysy�
 ## Notes
 
 - Open question: szczegóły rozwiązania rozstrzyga refinement; ten ticket nie zakłada konkretnej implementacji.
+- Dropped: zrobiony poza biletem (2026-11-29 (auto), Sofia, sprzątanie backlogu po MVP, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series); plan „co dalej” zatwierdzony przez użytkownika 2026-11-29). Paczka rejestru `dw-foreground-no-hwnd-shows-shell` (plan `plan-dw-foreground-no-hwnd-shows-shell.md`, `built`) dała `ShowShell` po Home na aplikacji Foreground bez Hwnd; DW-42 ma `status: done` od 2026-10-28.
