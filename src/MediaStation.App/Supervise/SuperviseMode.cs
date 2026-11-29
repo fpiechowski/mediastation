@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using MediaStation.App.Platform.System;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Supervise;
 
@@ -30,6 +31,8 @@ public static class SuperviseMode
             int code;
             try
             {
+                // The signal of the end of the Windows session (AD-17, ticket 14.14): subscribed before the first start of the child, so no end of the session is missed.
+                using var sessionEnd = SessionEndSignalSource.Start(log);
                 using var readiness = new NamedReadinessEvent(supervisorPid);
                 using var configBlocked = new NamedReadinessEvent(SupervisedChild.ConfigBlockedEventName(supervisorPid));
                 var ports = new SupervisorPorts(
@@ -40,7 +43,8 @@ public static class SuperviseMode
                     new VersionFolderStore(install?.InstallRoot),
                     new ProbationFileStore(probationFile),
                     configBlocked,
-                    new ConfigFolderStamp(configDir));
+                    new ConfigFolderStamp(configDir),
+                    sessionEnd);
                 var context = new SupervisorContext(exePath, workingDirectory, supervisorPid, install, rollbackTo);
                 code = await SupervisorRun
                     .RunAsync(ports, log, TimeProvider.System, context, CancellationToken.None)

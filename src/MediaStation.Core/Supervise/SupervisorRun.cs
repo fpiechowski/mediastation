@@ -165,6 +165,7 @@ public interface IConfigStamp
 /// <param name="Probation">The probation file.</param>
 /// <param name="ConfigBlocked">The config-blocked event of the supervisor (AD-17, ticket 14.4): the child sets it when its home screen comes with config errors. Same type as the readiness event, another name.</param>
 /// <param name="Config">The time of the newest write in <c>config\</c>.</param>
+/// <param name="SessionEnd">The signal that the Windows session ends (AD-17, ticket 14.14): after it an end of the child without readiness is no failed start.</param>
 public sealed record SupervisorPorts(
     IChildLauncher Launcher,
     IReadinessEvent Readiness,
@@ -173,7 +174,8 @@ public sealed record SupervisorPorts(
     IVersionFolders Folders,
     IProbationFile Probation,
     IReadinessEvent ConfigBlocked,
-    IConfigStamp Config);
+    IConfigStamp Config,
+    ISessionEndSignal SessionEnd);
 
 /// <summary>
 /// What the supervisor knows about itself: its exe, folder, pid, installation (<c>null</c> without <c>install.json</c>) and the version
@@ -190,6 +192,8 @@ public sealed record SupervisorContext(string ExePath, string WorkingDirectory, 
 /// A supervisor that was started with <c>--rollback-to</c> is on probation (<see cref="RollbackPolicy"/>, ticket 11.12): the third start in a row
 /// without readiness sends the task back to the previous version with the same handoff, and the first readiness ends the probation and, once, deletes the
 /// older version folders (<see cref="VersionCleanup"/>).
+/// The run also ends when the Windows session ends (<see cref="SupervisorPorts.SessionEnd"/>, AD-17, ticket 14.14): the signal is read after every exit of the child, before every start and when a start throws.
+/// After it no end of the child is a failed start, and there is no rollback, no handoff and no restart; the probation file and the rejected list stay as they are, and the run ends with the code of the last child.
 /// </summary>
 public static class SupervisorRun
 {
@@ -222,8 +226,16 @@ public static class SupervisorRun
 
         var backoff = new SupervisorBackoff();
         var run = new RunState(ports, log, time, context, await StartProbationAsync(ports, log, time, context, cancellationToken).ConfigureAwait(false));
+        int? lastPid = null;
+        int? lastExitCode = null;
         while (true)
         {
+            // The Windows session ends (AD-17, "Koniec sesji Windows", ticket 14.14): no new child, no failed start. The check also covers a signal that came in the backoff.
+            if (ports.SessionEnd.Reason is { } endedBeforeStart)
+            {
+                return EndOnSessionEnd(log, endedBeforeStart, lastPid, lastExitCode);
+            }
+
             ports.Readiness.Reset();
             ports.ConfigBlocked.Reset();
 
@@ -234,6 +246,12 @@ public static class SupervisorRun
             }
             catch (Exception ex)
             {
+                // The session ends while the child starts: the failure of the start belongs to the shutdown, so it is no failed start and no entry of an error.
+                if (ports.SessionEnd.Reason is { } endedOnStartError)
+                {
+                    return EndOnSessionEnd(log, endedOnStartError, lastPid, lastExitCode);
+                }
+
                 // A start that throws never reported readiness, so it extends the running sequence of failures.
                 // On the third failed start the exception goes into the `superviseRollback` entry; a failed rollback falls through to the entry below, so one failure is one entry.
                 if (OnFailedStart(run) is RollbackDecision.RollBack rollBack
@@ -266,6 +284,16 @@ public static class SupervisorRun
                 pid = child.Id;
                 log.Info(Src, "superviseChildStarted", new Dictionary<string, object?> { ["pid"] = pid });
                 (exitCode, ready, configBlocked) = await WaitForChildAsync(run, child, pid, cancellationToken).ConfigureAwait(false);
+            }
+
+            lastPid = pid;
+            lastExitCode = exitCode;
+
+            // The signal is read after the exit and before the handoff and the count: a child that ends with the session never counts as a failed start and never starts a handoff.
+            // A signal that comes after readiness changes nothing in the files: the readiness has already ended the probation.
+            if (ports.SessionEnd.Reason is { } endedAfterExit)
+            {
+                return EndOnSessionEnd(log, endedAfterExit, pid, exitCode);
             }
 
             if (exitCode == (int)ExitCode.ApplyVersion && await TryHandoffAsync(run, pid, cancellationToken).ConfigureAwait(false) is { } handoffCode)
@@ -307,6 +335,24 @@ public static class SupervisorRun
                 });
             await Task.Delay(restartDelay, time, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Ends the run because the Windows session ends (AD-17, ticket 14.14): one entry, <c>superviseSessionEnded</c> with the pid and the exit code of the last child that ran, and that exit code as the result (0 when no child ran).
+    /// It touches no file and starts no process, so the probation file and the rejected list stay as they are and the next supervisor of this version resumes the probation.
+    /// </summary>
+    private static int EndOnSessionEnd(ILog log, SessionEndReason reason, int? pid, int? exitCode)
+    {
+        log.Info(
+            Src,
+            "superviseSessionEnded",
+            new Dictionary<string, object?>
+            {
+                ["pid"] = pid,
+                ["exitCode"] = exitCode,
+                ["reason"] = reason == SessionEndReason.Logoff ? "logoff" : "shutdown",
+            });
+        return exitCode ?? 0;
     }
 
     /// <summary>The state of one run: the ports, the log, the clock, the context, the rollback policy and whether the cleanup has run.</summary>
