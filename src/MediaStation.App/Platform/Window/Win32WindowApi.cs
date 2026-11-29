@@ -37,6 +37,7 @@ internal sealed class Win32WindowApi : IWindowApi
         var command = show switch
         {
             WindowShow.Restore => SHOW_WINDOW_CMD.SW_RESTORE,
+            WindowShow.RestoreNoActivate => SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE,
             WindowShow.Show => SHOW_WINDOW_CMD.SW_SHOW,
             WindowShow.Minimize => SHOW_WINDOW_CMD.SW_MINIMIZE,
             WindowShow.MinimizeNoActivate => SHOW_WINDOW_CMD.SW_SHOWMINNOACTIVE,
