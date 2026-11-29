@@ -446,7 +446,7 @@ $FirstResultRingExpression = @'
   const ringed = [...document.querySelectorAll('[style*="box-shadow"]')].filter((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important');
   const first = [...document.querySelectorAll('[data-uia="gallery"] ' + CARD)].find((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; }) || null;
   const field = document.querySelector('input[data-uia="navigation+actions+search+input"]');
-  return JSON.stringify({ ringCount: ringed.length, onFirst: !!first && ringed[0] === first, fieldFocused: !!field && document.activeElement === field });
+  return JSON.stringify({ ringCount: ringed.length, onFirst: !!first && ringed[0] === first, firstInView: !!first, ringUia: ringed[0] ? ringed[0].getAttribute('data-uia') : null, fieldFocused: !!field && document.activeElement === field });
 })()
 '@
 $FirstResultRingExpression = $FirstResultRingExpression.Replace('__RING__', $ringMatch.Groups[1].Value)
@@ -2009,6 +2009,9 @@ try {
         $lateOpenedBefore = Get-Count -App $app -Msg 'oskOpened'
         $lateIgnoredBefore = Get-Count -App $app -Msg 'oskIgnored'
         $lateShownBefore = Get-Count -App $app -Msg 'oskWindowShown'
+        # Before F2: the page gives the field the focus inside the delivery of `osk{true}` (DW-299), so `oskFieldGained` follows `oskOpened` within a few ms.
+        $lateGainedBefore = Get-Count -App $app -Msg 'oskFieldGained'
+        $lateClosedBefore = Get-Count -App $app -Msg 'oskClosed'
         Note 'injected the keyboard button (F2) on the results with the field blurred'
         Send-Key -Vk $vks['keyboard']
         if (-not (Wait-OskOpened -Before $lateOpenedBefore -Step 'late-field')) { throw 'late-field: the keyboard did not open on the keyboard button, so the rest cannot run' }
@@ -2017,8 +2020,6 @@ try {
         if ((Get-Count -App $app -Msg 'oskIgnored') -ne $lateIgnoredBefore) { Problem 'late-field: the keyboard button was ignored (oskIgnored)' }
         Assert-OskShown -Step 'late-field' -ShownBefore $lateShownBefore
         $latePanelBare = Invoke-PerMonitor { Get-PanelPoints }
-        $lateGainedBefore = Get-Count -App $app -Msg 'oskFieldGained'
-        $lateClosedBefore = Get-Count -App $app -Msg 'oskClosed'
         $lateLength = Get-QueryLength -EmptyAsZero
         # Ticket 13.13 (DW-299): the check does not touch the field. The page gives it the focus (`onOskOpened`), so `oskFieldGained` of the same show follows on its own.
         Note 'waiting for the page to give the search field the focus (oskFieldGained)'
@@ -2050,6 +2051,9 @@ try {
         $lateEntryKey = Press-OskKey -Key 'ok' -Step 'late-field-letter'
         if ($null -ne $lateEntryKey -and $lateEntryKey.data.typed -ne $true) { Problem 'late-field: OK on the key typed nothing' }
         if (-not (Wait-For -Seconds $TypeSeconds -Condition { (Get-QueryLength -EmptyAsZero) -eq ($lateLength + 1) })) { Problem "late-field: /search?q= did not grow by one character within $TypeSeconds s of the letter" }
+        # The results of the new query may still be loading: wait for a card in view, so the ring of the close (J3) has a first result to stand on.
+        [void](Wait-For -Seconds 6 -Condition { ((Invoke-PageEvaluate -Expression $FirstResultRingExpression) | ConvertFrom-Json).firstInView -eq $true })
+        Start-Sleep -Milliseconds 500
         $lateCloseBefore = Get-Count -App $app -Msg 'oskClosed'
         $lateDeliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
         [void](Press-OskKey -Key 'back' -Step 'late-field-back')
@@ -2057,7 +2061,7 @@ try {
         Start-Sleep -Milliseconds 800
         # Ticket 13.13 (J3): a keyboard that opened without a field and got one closes like a keyboard with a field: the ring on the first result, the field blurred.
         $lateAfter = (Invoke-PageEvaluate -Expression $FirstResultRingExpression) | ConvertFrom-Json
-        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'late-field-back-ring'; ringCount = $lateAfter.ringCount; onFirst = $lateAfter.onFirst; fieldFocused = $lateAfter.fieldFocused })
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'late-field-back-ring'; ringCount = $lateAfter.ringCount; onFirst = $lateAfter.onFirst; firstInView = $lateAfter.firstInView; ringUia = $lateAfter.ringUia; fieldFocused = $lateAfter.fieldFocused })
         if ($lateAfter.ringCount -ne 1 -or $lateAfter.onFirst -ne $true) { Problem "late-field-back: after Back the ring is not on the first result ($($lateAfter.ringCount) rings, on the first $($lateAfter.onFirst))" }
         if ($lateAfter.fieldFocused -eq $true) { Problem 'late-field-back: the field still has the focus after Back' }
         Save-Evidence -Stage 'osk-late-field' -Window $window
