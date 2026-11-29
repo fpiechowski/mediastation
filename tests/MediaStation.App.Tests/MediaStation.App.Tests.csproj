@@ -41,6 +41,7 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\System\PowerSignalRouter.cs" Link="App\PowerSignalRouter.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\PowerSourcesAttachment.cs" Link="App\PowerSourcesAttachment.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\WakeSignalGate.cs" Link="App\WakeSignalGate.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\SessionEndSignalSource.cs" Link="App\SessionEndSignalSource.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\KeyInjector.cs" Link="App\KeyInjector.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\ForegroundTextSink.cs" Link="App\ForegroundTextSink.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Input\InputInjectionQueue.cs" Link="App\InputInjectionQueue.cs" />

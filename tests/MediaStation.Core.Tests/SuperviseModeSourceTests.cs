@@ -88,6 +88,25 @@ public class SuperviseModeSourceTests
             "the config-blocked port follows the probation port");
     }
 
+    // Ticket 14.14 (DW-328): the adapter of the end of the Windows session must exist before the first start of the child and be the last port; every unit test gives its own latch.
+
+    [Fact]
+    public void The_session_end_adapter_is_made_before_the_ports_and_is_their_last_argument()
+    {
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MediaStation.App", "Supervise", "SuperviseMode.cs"));
+
+        var adapter = source.IndexOf("SessionEndSignalSource.Start(log)", StringComparison.Ordinal);
+        var ports = source.IndexOf("new SupervisorPorts(", StringComparison.Ordinal);
+        var end = source.IndexOf(");", ports, StringComparison.Ordinal);
+        var run = source.IndexOf("SupervisorRun", ports, StringComparison.Ordinal);
+
+        Assert.True(adapter >= 0, "no SessionEndSignalSource.Start(log) in SuperviseMode");
+        Assert.True(ports > adapter, "SessionEndSignalSource.Start(log) must stand before new SupervisorPorts(");
+        Assert.True(end > ports && run > end, "no end of the SupervisorPorts call");
+        Assert.EndsWith("sessionEnd", source[ports..end].TrimEnd(), StringComparison.Ordinal);
+        Assert.Contains("using var sessionEnd = SessionEndSignalSource.Start(log);", source, StringComparison.Ordinal);
+    }
+
     private static string RepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

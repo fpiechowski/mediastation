@@ -150,3 +150,6 @@ PROCESS_INFORMATION
 GetExitCodeProcess
 TerminateProcess
 CloseHandle
+SetProcessShutdownParameters
+GetProcessShutdownParameters
+SHUTDOWN_NORETRY
