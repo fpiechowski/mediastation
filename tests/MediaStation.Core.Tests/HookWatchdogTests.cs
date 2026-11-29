@@ -8,9 +8,10 @@ using Microsoft.Extensions.Time.Testing;
 namespace MediaStation.Core.Tests;
 
 /// <summary>
-/// The hook watchdog (DW-6, ticket 11.15) on the real <see cref="InputPolicy"/> with a fake clock and a fake registration: a silent hold registers the hooks again
-/// once, writes one <c>inputHookReregistered</c> entry and resets the policy; a held key with autorepeat does not; a failing registration or target is a report and
-/// no exception; the reset emits no Action and keeps the pad.
+/// The hook watchdog (DW-6, ticket 11.15; DW-333, ticket 14.6) on the real <see cref="InputPolicy"/> with a fake clock and a fake registration: a silent hold registers
+/// the hooks again once, writes one <c>inputHookReregistered</c> entry and resets the policy; a held key with autorepeat does not; every <see cref="HookWatchdog.HookRefreshMs"/>
+/// both hooks are registered again without a condition, with no entry and no reset; a failing registration or target is a report and no exception; the reset emits
+/// no Action and keeps the pad.
 /// </summary>
 public class HookWatchdogTests
 {
@@ -28,6 +29,7 @@ public class HookWatchdogTests
                 () =>
                 {
                     Calls++;
+                    RegistrationTimes.Add(Time.GetUtcNow());
                     return (reregister ?? (() => new HookReregistration(true, true)))();
                 },
                 Log,
@@ -45,6 +47,18 @@ public class HookWatchdogTests
         public RecordingLog Log { get; } = new();
 
         public int Calls { get; private set; }
+
+        public List<DateTimeOffset> RegistrationTimes { get; } = [];
+
+        /// <summary>Ticks every 500 ms (the watchdog period of the hub) for <paramref name="milliseconds"/>.</summary>
+        public void RunTicks(int milliseconds)
+        {
+            for (var elapsed = 0; elapsed < milliseconds; elapsed += 500)
+            {
+                Time.Advance(TimeSpan.FromMilliseconds(500));
+                Watchdog.Tick();
+            }
+        }
 
         public List<(string Operation, int? Code)> Reports { get; } = [];
     }
@@ -111,8 +125,9 @@ public class HookWatchdogTests
             }
         }
 
-        Assert.Equal(0, rig.Calls);
-        Assert.Empty(rig.Log.Entries);
+        // The refresh of DW-333 is not due before HookRefreshMs; whatever it does, it is not the silent-hold registration.
+        Assert.DoesNotContain(rig.Log.Entries, entry => entry.Msg == "inputHookReregistered");
+        Assert.Empty(rig.Reports);
     }
 
     [Theory]
@@ -207,6 +222,193 @@ public class HookWatchdogTests
 
         var quiet = new HookWatchdog(rig.Policy, rig.Time, () => new HookReregistration(true, true), null, (_, _) => { });
         quiet.Reregister("silentHold");
+    }
+
+    [Fact]
+    public void A_hook_the_system_removed_is_registered_again_after_the_refresh_period_with_no_entry_and_the_next_key_gives_a_press()
+    {
+        var rig = new Rig();
+
+        // Nothing is held and nothing goes silent: the old code did nothing here to the end of the process.
+        rig.Time.Advance(TimeSpan.FromMilliseconds(HookWatchdog.HookRefreshMs - 1));
+        rig.Watchdog.Tick();
+        Assert.Equal(0, rig.Calls);
+
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        rig.Watchdog.Tick();
+
+        Assert.Equal(1, rig.Calls);
+        Assert.Empty(rig.Log.Entries);
+        Assert.Empty(rig.Reports);
+        var press = rig.Policy.OnKey(Down(HookWatchdog.HookRefreshMs + 5));
+        Assert.Equal(
+            new Contracts.Action(ActionKind.Down, ActionPhase.Press, ActionSource.Keyboard, HookWatchdog.HookRefreshMs + 5),
+            Assert.Single(press.Actions));
+    }
+
+    [Fact]
+    public void An_idle_half_minute_registers_the_hooks_three_times_each_period_after_the_last_one()
+    {
+        var rig = new Rig();
+
+        rig.RunTicks(30_000);
+
+        Assert.Equal([T0.AddSeconds(10), T0.AddSeconds(20), T0.AddSeconds(30)], rig.RegistrationTimes);
+        Assert.Empty(rig.Log.Entries);
+        Assert.Empty(rig.Reports);
+    }
+
+    [Fact]
+    public void The_installation_at_the_start_moves_the_first_refresh_to_a_period_after_it()
+    {
+        var rig = new Rig();
+        rig.Time.Advance(TimeSpan.FromMilliseconds(6000));
+
+        rig.Watchdog.Installed(new HookReregistration(true, true));
+        rig.Time.Advance(TimeSpan.FromMilliseconds(HookWatchdog.HookRefreshMs - 500));
+        rig.Watchdog.Tick();
+        Assert.Equal(0, rig.Calls);
+
+        rig.Time.Advance(TimeSpan.FromMilliseconds(500));
+        rig.Watchdog.Tick();
+        Assert.Equal(1, rig.Calls);
+    }
+
+    [Fact]
+    public void A_held_arrow_through_the_refresh_keeps_its_repeat_and_its_key_up_like_a_run_without_the_watchdog()
+    {
+        var withWatchdog = new Rig();
+        var control = new Rig();
+        var actionsWith = new List<Contracts.Action>();
+        var actionsControl = new List<Contracts.Action>();
+
+        // The arrow goes down 1 s before the refresh and the system autorepeats it (every 33 ms) up to its key-up; the watchdog ticks every 500 ms.
+        withWatchdog.Time.Advance(TimeSpan.FromMilliseconds(9000));
+        control.Time.Advance(TimeSpan.FromMilliseconds(9000));
+        for (var elapsed = 0; elapsed <= 2000; elapsed += 33)
+        {
+            actionsWith.AddRange(withWatchdog.Policy.OnKey(Down(9000 + elapsed)).Actions);
+            actionsControl.AddRange(control.Policy.OnKey(Down(9000 + elapsed)).Actions);
+            actionsWith.AddRange(withWatchdog.Policy.OnTimer(withWatchdog.Time.GetUtcNow()).Actions);
+            actionsControl.AddRange(control.Policy.OnTimer(control.Time.GetUtcNow()).Actions);
+            if (elapsed % 495 < 33)
+            {
+                withWatchdog.Watchdog.Tick();
+            }
+
+            withWatchdog.Time.Advance(TimeSpan.FromMilliseconds(33));
+            control.Time.Advance(TimeSpan.FromMilliseconds(33));
+        }
+
+        actionsWith.AddRange(withWatchdog.Policy.OnKey(Up(11_100)).Actions);
+        actionsControl.AddRange(control.Policy.OnKey(Up(11_100)).Actions);
+
+        Assert.Equal(1, withWatchdog.Calls);
+        Assert.Empty(withWatchdog.Log.Entries);
+        Assert.Equal(actionsControl, actionsWith);
+        Assert.Contains(actionsWith, action => action.Phase == ActionPhase.Repeat);
+        Assert.Single(actionsWith, action => action.Phase == ActionPhase.Press);
+    }
+
+    [Fact]
+    public void A_silent_hold_registers_with_the_silentHold_reason_and_the_refresh_period_counts_from_that_registration()
+    {
+        var rig = new Rig();
+        rig.Policy.OnKey(Down(1000));
+        rig.Time.Advance(TimeSpan.FromMilliseconds(InputPolicy.HookSilenceMs + 500));
+
+        rig.Watchdog.Tick();
+
+        Assert.Equal(1, rig.Calls);
+        Assert.Equal("silentHold", Assert.Single(rig.Log.Entries).Data!["reason"]);
+
+        // The period counts from the registration of the silent hold at +3500 ms, so the refresh comes at +13 500 ms, writes no entry and resets nothing.
+        rig.Time.Advance(TimeSpan.FromMilliseconds(HookWatchdog.HookRefreshMs - 1));
+        rig.Watchdog.Tick();
+        Assert.Equal(1, rig.Calls);
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        rig.Watchdog.Tick();
+        Assert.Equal(2, rig.Calls);
+        Assert.Single(rig.Log.Entries);
+    }
+
+    [Fact]
+    public void A_silent_hold_that_is_due_for_the_refresh_too_gives_one_registration_with_the_silentHold_reason()
+    {
+        var rig = new Rig();
+        rig.Policy.OnKey(Down(1000));
+        rig.Time.Advance(TimeSpan.FromMilliseconds(HookWatchdog.HookRefreshMs));
+
+        rig.Watchdog.Tick();
+
+        Assert.Equal(1, rig.Calls);
+        Assert.Equal("silentHold", Assert.Single(rig.Log.Entries).Data!["reason"]);
+        Assert.False(rig.Policy.IsKeyboardHoldSilent(rig.Time.GetUtcNow()));
+    }
+
+    [Fact]
+    public void A_new_hook_that_fails_every_period_is_one_report_and_a_second_one_only_after_it_worked_again()
+    {
+        var failing = true;
+        var rig = new Rig(() => failing
+            ? new HookReregistration(KeyboardHook: false, MouseHook: true, KeyboardError: 1428)
+            : new HookReregistration(true, true));
+
+        rig.RunTicks(60_000);
+
+        Assert.Equal(6, rig.Calls);
+        Assert.Equal([(InputHubOperations.KeyboardHook, (int?)1428)], rig.Reports);
+
+        failing = false;
+        rig.RunTicks(10_000);
+        Assert.Equal(7, rig.Calls);
+
+        failing = true;
+        rig.RunTicks(30_000);
+        Assert.Equal(10, rig.Calls);
+        Assert.Equal([(InputHubOperations.KeyboardHook, (int?)1428), (InputHubOperations.KeyboardHook, (int?)1428)], rig.Reports);
+    }
+
+    [Fact]
+    public void A_mouse_hook_that_failed_at_the_start_is_not_reported_again_by_a_refresh_that_fails_too_and_works_after_one_that_succeeds()
+    {
+        var mouseWorks = false;
+        var rig = new Rig(() => new HookReregistration(true, mouseWorks, MouseError: mouseWorks ? null : 5));
+        rig.Watchdog.Installed(new HookReregistration(true, false));
+
+        rig.RunTicks(30_000);
+
+        Assert.Equal(3, rig.Calls);
+        Assert.Empty(rig.Reports);
+
+        mouseWorks = true;
+        rig.RunTicks(10_000);
+        Assert.Empty(rig.Reports);
+
+        mouseWorks = false;
+        rig.RunTicks(10_000);
+        Assert.Equal([(InputHubOperations.MouseHook, (int?)5)], rig.Reports);
+    }
+
+    [Fact]
+    public void A_refresh_that_throws_is_a_hookCallback_report_and_the_next_try_comes_after_a_full_period()
+    {
+        var rig = new Rig(() => throw new InvalidOperationException("boom"));
+
+        rig.RunTicks(HookWatchdog.HookRefreshMs - 500);
+        Assert.Equal(0, rig.Calls);
+
+        rig.RunTicks(500);
+        Assert.Equal(1, rig.Calls);
+        Assert.Equal([(InputHubOperations.HookCallback, (int?)null)], rig.Reports);
+
+        rig.RunTicks(HookWatchdog.HookRefreshMs - 500);
+        Assert.Equal(1, rig.Calls);
+
+        rig.RunTicks(500);
+        Assert.Equal(2, rig.Calls);
+        Assert.Equal(2, rig.Reports.Count);
+        Assert.Empty(rig.Log.Entries);
     }
 
     // Test-only: reports are collected by the one test that needs them.

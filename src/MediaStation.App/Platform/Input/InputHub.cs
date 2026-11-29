@@ -24,8 +24,10 @@ namespace MediaStation.App.Platform.Input;
 /// <c>--calibrate-input</c> — <see cref="InputCalibration"/>), a callback hooka tylko wkłada Actions do
 /// <see cref="ActionQueue"/> i uzbraja timer — nie czeka, nie loguje i nie gubi Action (także Home przy
 /// zawieszonym UI).
-/// Hook watchdog (DW-6): a <c>WM_TIMER</c> every <see cref="HookWatchdogPeriodMs"/> asks the target whether a held key went silent (a lost key-up); then
-/// <see cref="HookWatchdog"/> registers the hooks again and resets the hook state of the target. All of it runs on the Input thread, outside any callback.
+/// Hook watchdog (DW-6, DW-333): a <c>WM_TIMER</c> every <see cref="HookWatchdogPeriodMs"/> asks the target whether a held key went silent (a lost key-up); then
+/// <see cref="HookWatchdog"/> registers the hooks again and resets the hook state of the target. It also registers both hooks again every
+/// <see cref="HookWatchdog.HookRefreshMs"/> whatever the keys do, because the system removes a slow hook without a word. All of it runs on the Input thread,
+/// outside any callback.
 /// Porażki rejestracji degradują: brak okna kończy wątek, brak Raw Input zostawia hooki (tylko <c>source</c>
 /// spada do <c>keyboard</c>), brak hooka myszy wyłącza połknięcia wskaźnika, a brak hooka klawiatury kończy wątek
 /// po wpisie <c>inputHubError</c>.
@@ -49,7 +51,10 @@ internal sealed unsafe class InputHub : IDisposable
     /// <summary>Okres pollingu XInput; bez <c>timeBeginPeriod</c> ziarno zegara systemowego jest większe.</summary>
     private const uint GamepadPollMs = 10;
 
-    /// <summary>Period of the hook watchdog; a hold silent for longer than <see cref="InputPolicy.HookSilenceMs"/> is found with this delay at most (DW-6).</summary>
+    /// <summary>
+    /// Period of the hook watchdog; a hold silent for longer than <see cref="InputPolicy.HookSilenceMs"/> is found with this delay at most (DW-6), and a hook
+    /// that the system removed, <see cref="HookWatchdog.HookRefreshMs"/> after the last registration at most (DW-333).
+    /// </summary>
     private const uint HookWatchdogPeriodMs = 500;
 
     /// <summary>Górna granica czekania na zakończenie wątku w <see cref="Dispose"/>; zawieszony wątek nie może zamrozić wyjścia.</summary>
@@ -188,6 +193,9 @@ internal sealed unsafe class InputHub : IDisposable
                 return;
             }
 
+            // The watchdog counts its refresh period from the hooks as they stand now; a mouse hook that failed here is already reported.
+            _watchdog.Installed(new HookReregistration(true, !_mouseHook.IsNull));
+
             // Termin startowy celu (koniec kalibracji albo brak long-press) uzbrajamy po hooku: od tej chwili
             // każdy WM_TIMER ma już prawo przyjść, a kalibracja kończy się także bez żadnego wejścia.
             ArmTimer();
@@ -255,19 +263,21 @@ internal sealed unsafe class InputHub : IDisposable
     }
 
     /// <summary>
-    /// Registers both hooks again (DW-6), for the watchdog, on the Input thread outside any callback: the new hook comes first and the old one is removed only
-    /// after it, in this one handler, so no callback comes between them. A new hook that fails leaves the old one in place and is reported like at the start;
-    /// a mouse hook that failed at the start gets its second try here.
+    /// Registers both hooks again (DW-6, DW-333), for the watchdog, on the Input thread outside any callback: the new hook comes first and the old one is
+    /// removed only after it, in this one handler, so no callback comes between them. A new hook that fails leaves the old one in place; its Win32 error code
+    /// goes back in the result and the watchdog decides whether to report it (once for each change to failing, not every period). A mouse hook that failed at
+    /// the start gets its second try here.
     /// </summary>
     private HookReregistration ReinstallHooks()
     {
         var module = PInvoke.GetModuleHandle(default(PCWSTR));
 
         var keyboard = false;
+        int? keyboardError = null;
         var freshKeyboard = PInvoke.SetWindowsHookEx(WINDOWS_HOOK_ID.WH_KEYBOARD_LL, _hookProc, module, dwThreadId: 0);
         if (freshKeyboard.IsNull)
         {
-            Report(InputHubOperations.KeyboardHook, Marshal.GetLastWin32Error());
+            keyboardError = Marshal.GetLastWin32Error();
         }
         else
         {
@@ -281,10 +291,11 @@ internal sealed unsafe class InputHub : IDisposable
         }
 
         var mouse = false;
+        int? mouseError = null;
         var freshMouse = PInvoke.SetWindowsHookEx(WINDOWS_HOOK_ID.WH_MOUSE_LL, _mouseHookProc, module, dwThreadId: 0);
         if (freshMouse.IsNull)
         {
-            Report(InputHubOperations.MouseHook, Marshal.GetLastWin32Error());
+            mouseError = Marshal.GetLastWin32Error();
         }
         else
         {
@@ -297,7 +308,7 @@ internal sealed unsafe class InputHub : IDisposable
             mouse = true;
         }
 
-        return new HookReregistration(keyboard, mouse);
+        return new HookReregistration(keyboard, mouse, keyboardError, mouseError);
     }
 
     private bool InstallHook()
