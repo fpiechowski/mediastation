@@ -76,7 +76,8 @@
   --tab-size: 30px;
   --tab-weight: 500;
   --tab-height: 64px;
-  --tab-padding-x: 32px;
+  --tab-padding-left: 32px;
+  --tab-padding-right: 68px;
   --tab-gap: 12px;
 
   /* components.logo */
@@ -289,7 +290,7 @@ body {
 .tab {
   position: relative;
   height: var(--tab-height);
-  padding: 0 var(--tab-padding-x);
+  padding: 0 var(--tab-padding-right) 0 var(--tab-padding-left);
   display: flex;
   align-items: center;
   border-radius: calc(var(--tab-height) / 2);
@@ -308,11 +309,12 @@ body {
   color: var(--focus-ink);
 }
 
-/* components.tab-running-dot: w zakładce działa coś w tle; poza przepływem, żeby rząd zakładek nie skakał (nic nie zmienia się pod fokusem). */
+/* components.tab-running-dot: something runs in the background in this tab. Out of the flow, so the tab row does not jump
+   (nothing changes under focus). The halo keeps 24px from the pill edge and 24px from the label; tabRunningDot.test.ts holds the numbers. */
 .tab-running-dot {
   position: absolute;
   top: 50%;
-  right: 14px;
+  right: 28px;
   transform: translateY(-50%);
   width: 12px;
   height: 12px;
