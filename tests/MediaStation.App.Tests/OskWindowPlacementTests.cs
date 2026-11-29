@@ -16,6 +16,7 @@ namespace MediaStation.App.Tests;
 /// Win32 calls are real: the region of the window and the lookup of the monitor of a window.
 /// </summary>
 [Collection("ForegroundHarness")]
+[Trait("Category", "Desktop")]
 public class OskWindowPlacementTests
 {
     /// <summary>The fake monitors: A is the primary one in size and scale 2, B lies to the right of the whole desktop with another size and scale.</summary>

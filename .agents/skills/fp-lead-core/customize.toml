@@ -25,7 +25,8 @@ persistent_facts = []
 briefs_folder = '%TEMP%\bmad-briefs'
 
 # Checks the Epic Lead re-runs in a ticket's worktree before merging it: commands, or a condition
-# and its commands in one sentence. Overrides append.
+# and its commands in one sentence. Each runs once; a check that depends on `live_checks` says the
+# command for each value. Overrides append.
 merge_checks = []
 
 # The verification stage of a ticket build (fp-ticket-lead): `true` runs fp-verification in a session
@@ -40,7 +41,9 @@ verification_stage = true
 # Live checks in the sessions of a run: `true` lets a session run the app, Edge, the live machine and
 # the project's live checks where its skill asks for them (one session at a time); `false` lets no
 # session do it. Then a session runs only tests, builds, self-tests and simulators, and each live item
-# is `not-applicable` with the reason `live checks off`. The key does not cover the user's own
+# is `not-applicable` with the reason `live checks off`. A test that needs the desktop (it opens a
+# real window or an app, or takes the foreground) is a live item too: with `false`, every test command
+# leaves those tests out, with the filter the project's `merge_checks` name. The key does not cover the user's own
 # acceptance (fp-acceptance), which the user leads. A brief's `Live checks: on|off` line overrides it
 # for that session (references/sessions.md, "Launching").
 live_checks = true

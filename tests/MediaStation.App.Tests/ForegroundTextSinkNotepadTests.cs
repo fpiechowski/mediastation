@@ -38,6 +38,7 @@ namespace MediaStation.App.Tests;
 /// the least gap between two sends for that (<see cref="InputInjectionQueue.DefaultMinGap"/>, DW-247), and the burst case queues keys with no wait at all.
 /// </remarks>
 [Collection("ForegroundHarness")]
+[Trait("Category", "Desktop")]
 public class ForegroundTextSinkNotepadTests
 {
     private const string Polish = "ąćęłńóśźż";

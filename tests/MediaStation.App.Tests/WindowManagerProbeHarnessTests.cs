@@ -11,6 +11,7 @@ namespace MediaStation.App.Tests;
 /// przechodzą przez wątek portu.
 /// </summary>
 [Collection("ForegroundHarness")]
+[Trait("Category", "Desktop")]
 public class WindowManagerProbeHarnessTests
 {
     /// <summary>

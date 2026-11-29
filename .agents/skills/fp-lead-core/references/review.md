@@ -15,8 +15,8 @@ That flag is the only trigger (the user's decision, 2026-11-15): a review asked 
 - the activation line "Use the `bmad-review` skill for this task: invoke it before doing anything else, on the diff of branch `<branch>` against `master`, with the plan file `<absolute plan path>` as its `claims`" (a full review: no lenses named);
 - that this is an independent review of a finished build, so it trusts nothing in the plan's own review section, and the risk the plan names under `## Auto Run Result` as its `also_consider`;
 - that after the review it triages each finding as patch, defer or reject (a reason for each reject), applies the patches, runs the ticket's `verify` and every merge check below, commits by path on the branch, writes deferred findings into the initiative's `deferred-work.md` and the triage with the verification evidence under `## Independent review` in the plan;
-- every entry of `{workflow.merge_checks}`, written out, because the review session does not resolve this skill's customization;
-- the build's `Live checks:` line; with `off`, that it runs no live item of the ticket's `verify` and marks each `not-applicable` with the reason `live checks off`;
+- every entry of `{workflow.merge_checks}`, written out in the form for the build's `Live checks:` value, because the review session does not resolve this skill's customization; each runs once;
+- the build's `Live checks:` line; with `off`, that it runs no live item of the ticket's `verify` and no test that needs the desktop (one that opens a real window or an app, or takes the foreground; the merge checks name the filter that leaves them out), and marks each live item `not-applicable` with the reason `live checks off`;
 - that its handoff is `done`, or `blocked` on an intent gap or failed verification;
 - the stop rule: "when the skill halts, with any status, end your turn with the handoff: a `blocked` condition is the launching session's to decide or pass to its Lead, so do not investigate or work around it yourself";
 - the other brief items of `{core}/references/sessions.md` ("Launching", step 2: who launched it, tags, the handoff section).

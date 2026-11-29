@@ -12,6 +12,7 @@ namespace MediaStation.App.Tests;
 /// row; a point in the gap between keys is no key. The window is created, given its handle and shown parked off every screen, as the harness of the chrome does.
 /// </summary>
 [Collection("ForegroundHarness")]
+[Trait("Category", "Desktop")]
 public class OskWindowHitTestTests
 {
     private static OskKey Letter(string letter) =>

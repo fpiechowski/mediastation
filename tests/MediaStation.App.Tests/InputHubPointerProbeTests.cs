@@ -15,6 +15,7 @@ namespace MediaStation.App.Tests;
 /// over a managed one the window is measured (a handle no window has makes that measurement fail, which is the one <c>clipCursor</c> entry).
 /// </summary>
 [Collection("ForegroundHarness")]
+[Trait("Category", "Desktop")]
 public class InputHubPointerProbeTests
 {
     /// <summary>A handle no window of a session has: <c>GetWindowRect</c> fails on it.</summary>
