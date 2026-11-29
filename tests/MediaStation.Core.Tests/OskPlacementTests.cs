@@ -154,6 +154,56 @@ public class OskPlacementTests
         Assert.Equal(scale, monitor.DpiScale);
     }
 
+    // ── DW-40: the screen changed under an open keyboard, so the placement is computed again for the new monitor of the shell ─────────────────────────
+
+    [Theory]
+    [InlineData(3840, 2160, 2.0)]
+    [InlineData(1920, 1080, 1.0)]
+    [InlineData(1280, 720, 1.0)]
+    public void After_a_change_of_the_screen_the_panel_lies_inside_the_new_monitor_in_DIPs_and_in_pixels(int widthPx, int heightPx, double scale)
+    {
+        var monitor = OskMonitor.FromPixels(0, 0, widthPx, heightPx, scale);
+
+        var placement = PlaceOn(monitor);
+        var region = OskPlacement.RegionPx(placement, RadiusStage, monitor.DpiScale);
+
+        Assert.True(placement.Left >= monitor.Left);
+        Assert.True(placement.Top >= monitor.Top);
+        Assert.True(placement.Left + placement.Width <= monitor.Left + monitor.Width);
+        Assert.True(placement.Top + placement.Height <= monitor.Top + monitor.Height);
+        Assert.True(region.Width <= widthPx);
+        Assert.True(region.Height <= heightPx);
+    }
+
+    [Fact]
+    public void The_placement_in_DIPs_is_the_same_on_3840x2160_at_200_percent_and_1920x1080_at_100_percent_and_the_region_in_pixels_follows_the_scale()
+    {
+        var uhd = OskMonitor.FromPixels(0, 0, 3840, 2160, 2.0);
+        var hd = OskMonitor.FromPixels(0, 0, 1920, 1080, 1.0);
+
+        var before = PlaceOn(uhd);
+        var after = PlaceOn(hd);
+        var back = PlaceOn(OskMonitor.FromPixels(0, 0, 3840, 2160, 2.0));
+
+        // Both monitors are 1920x1080 DIPs, so the panel is the same in DIPs; the region in pixels is what follows the scale.
+        Assert.Equal(before, back);
+        Assert.Equal(before, after);
+        Assert.Equal(new OskRegionPx(3392, 664, 44), OskPlacement.RegionPx(before, RadiusStage, uhd.DpiScale));
+        Assert.Equal(new OskRegionPx(1696, 332, 22), OskPlacement.RegionPx(after, RadiusStage, hd.DpiScale));
+    }
+
+    [Fact]
+    public void A_change_from_1920x1080_to_1280x720_at_100_percent_moves_the_panel_and_makes_it_smaller()
+    {
+        var hd = PlaceOn(OskMonitor.FromPixels(0, 0, 1920, 1080, 1.0));
+        var smaller = PlaceOn(OskMonitor.FromPixels(0, 0, 1280, 720, 1.0));
+
+        Assert.NotEqual(hd, smaller);
+        Assert.True(smaller.Width < hd.Width);
+        Assert.True(smaller.Left + smaller.Width <= 1280);
+        Assert.True(smaller.Top + smaller.Height <= 720);
+    }
+
     [Fact]
     public void The_region_is_the_window_in_pixels_and_the_radius_rounded_like_before()
     {

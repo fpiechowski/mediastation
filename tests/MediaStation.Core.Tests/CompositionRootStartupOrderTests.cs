@@ -367,6 +367,38 @@ public class CompositionRootStartupOrderTests
         }
     }
 
+    /// <summary>
+    /// Ticket 14.7 (DW-40): the source of the screen change is created after the keyboard port (its first signal finds the port ready), the reporter hands the signal
+    /// to <c>WindowOskPort.DisplayChanged</c> and reads the layout from the shell window, and the source is released in <c>app.Exit</c>. Without it the keyboard would stay
+    /// where it was after the TV was turned off and on. The behaviour is in <c>DisplayChangeReporterTests</c>; this pins that the root wires it.
+    /// </summary>
+    [Fact]
+    public void The_display_change_source_comes_after_the_osk_port_and_is_released_on_exit()
+    {
+        var source = ReadCompositionRoot();
+
+        var port = source.IndexOf("oskPort = new WindowOskPort(", StringComparison.Ordinal);
+        var create = source.IndexOf("new SystemEventsDisplayChangeSource(log)", StringComparison.Ordinal);
+        var reporter = source.IndexOf("new DisplayChangeReporter(", StringComparison.Ordinal);
+        var start = source.IndexOf("displayChangeSource.Start();", StringComparison.Ordinal);
+        var failed = source.IndexOf("\"displayChangeSourceFailed\"", StringComparison.Ordinal);
+        var exit = source.IndexOf("app.Exit += (_, _) => displayChangeReporter.Dispose();", StringComparison.Ordinal);
+
+        Assert.True(port >= 0, "no keyboard port");
+        Assert.True(create > port, "the source comes after the keyboard port");
+        Assert.True(reporter > create, "the reporter takes the source");
+        Assert.True(start > reporter, "the source starts after the reporter subscribed");
+        Assert.True(failed > start, "a source that cannot start is logged as displayChangeSourceFailed");
+        Assert.True(exit > reporter, "the reporter (and with it the source) is released in app.Exit");
+        Assert.Equal(1, CountOf(source, "new SystemEventsDisplayChangeSource("));
+        Assert.Matches(@"windowOskPort\.DisplayChanged\s*:\s*null", source);
+        Assert.Contains("Win32DisplayLayoutReader.Read(shellHwnd)", source, StringComparison.Ordinal);
+        Assert.Contains("DispatcherPriority.Background", source[reporter..exit], StringComparison.Ordinal);
+
+        // The browser window stays on --kiosk (AD-1): the change of the screen only places the keyboard and writes the entry.
+        Assert.DoesNotContain("WM_DISPLAYCHANGE", source, StringComparison.Ordinal);
+    }
+
     private static int CountOf(string text, string needle)
     {
         var count = 0;
