@@ -100,3 +100,7 @@ Maszyna planu: UM760 (MEDIASTATION, F7BSI, EliteMini Series).
 
 **Live (not-applicable: live checks off):**
 - Prawdziwa awaria MediaStation przy wyciszonym Edge albo Moonlighcie, którego sesja zniknęła z miksera, i następny start z odciszeniem -- `not-applicable`, powód `live checks off`; idzie do odbioru epiki na UM760.
+
+## Auto Run Result
+
+Status: ready-for-dev (halt after planning, Plan 14.8, 2026-11-29, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)). Blocking condition: none.
