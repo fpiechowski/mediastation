@@ -3,8 +3,8 @@ review = "thorough"
 
 # Since 2026-11-14 a ticket build runs in stage sessions (fp-ticket-lead, before 2026-11-28 fp-orchestrator):
 # a Plan session (halts after planning), a Dev session (implements, verifies, reviews), then the
-# verification stage (fp-verification, the E2E stage fp-e2e before 2026-11-28; off since 2026-11-29, when
-# the Dev session verifies alone) and an optional independent review. The Dev session runs on its own route,
+# verification stage (fp-verification, the E2E stage fp-e2e before 2026-11-28; off since 2026-11-29, with
+# no session in its place) and an optional independent review. The Dev session runs on its own route,
 # so it implements in place instead of handing the plan to a subagent on the same model.
 implementation_handoff = """
 Implement the plan yourself, in this session: do not launch an implementation subagent. Read {plan_file} fully and load every file listed in its frontmatter `context:` before you start; the plan is the sole source of truth. Append decisions, files touched and surprises to `## Implementation Notes`. The step's following instruction to invoke a subagent synchronously and wait for it does not apply: when the implementation is done, continue at "Verify". When step-04 has review fixes for "the implementation subagent", there is none: apply them yourself.
@@ -12,15 +12,15 @@ Implement the plan yourself, in this session: do not launch an implementation su
 
 activation_steps_append = [
   """
-Your brief says whether a verification stage (fp-verification) runs after this build, with the line `Verification stage: on` or `Verification stage: off` (`workflow.verification_stage` in `_bmad/custom/fp-lead-core.toml`; off since 2026-11-29). A brief without the line reads as `on`.
+Two lines of your brief say how this ticket is verified (fp-ticket-lead, "The switches"): `Verification stage: on|off` and `Live checks: on|off`. A brief without a line reads the key in `_bmad/custom/fp-lead-core.toml` (`verification_stage`, `live_checks`; both false since 2026-11-29, the user's decision: no verification stage and no live tests for now).
 
-With `Verification stage: off`, no stage comes after this build to verify it: this build runs the app and the live checks itself, once, and gives every `verify` item and acceptance criterion its evidence under `## Verification checks`, as the verification duties in your brief say; those duties replace the rest of this note. When planning: list the checks that need the running app, a window, a screenshot, a log assertion or a `tools/check-*.ps1` live check under `## Verification` in a bullet list headed `Live (dev stage, run once)`, each executable as written, separate from the commands.
+This build's own checks are the same with every value. When implementing and verifying: run the build, unit, integration and self-test commands and the simulators of `## Verification`, and record each in the plan with the command as run, its exit code and the commit it ran on; a verification stage, when one runs, takes that record as its evidence, and the Epic Lead merges on it. Do not launch the app, Edge or anything on the Netflix account, and do not run a `tools/check-*.ps1` live check (its `-SelfTest` run is a self-test, not a live check); do not halt for their missing evidence. Write no `## Verification checks` section and no `Verification verdict:` line: only a verification stage writes them.
 
-With `Verification stage: on`, a verification stage runs in its own session after this build is `built`: it alone runs the real-process checks, and for the commands this build runs it reads this build's record instead of running them again:
-- When planning: write each acceptance criterion that needs the running app, a window, a screenshot, a log assertion or a `tools/check-*.ps1` live check so it can be executed as written, and list those checks under `## Verification` in a bullet list headed `Live (fp-verification stage)`, separate from the commands this build runs.
-- When implementing and verifying: run the build, unit, integration and self-test commands of `## Verification`, and record each in the plan with the command as run, its exit code and the commit it ran on, because the verification stage takes that record as its evidence; do not launch the app or run the live checks listed for the verification stage, and do not halt for their missing evidence.
+When planning: write each acceptance criterion and `verify` item that needs the running app, a window, a screenshot, a log assertion of the running app or a `tools/check-*.ps1` live check so it can be executed as written, and list those checks under `## Verification` in a bullet list separate from the commands, headed:
+- `Live (fp-verification stage)` when both lines are `on`: the verification stage runs them;
+- `Live (not-applicable: live checks off)` with `Live checks: off`, else `Live (not-applicable: verification stage off)` with `Verification stage: off`: no session runs them, and each item is `not-applicable` with that reason.
 
-In both cases: when the plan holds a `## Verification checks` section (`## E2E checks` in a plan from before 2026-11-28) whose last verdict is `fail`, fix every failure it lists, and turn each one into a regression test or a repeatable smoke check before you finish.
+When the plan holds a `## Verification checks` section (`## E2E checks` in a plan from before 2026-11-28) whose last verdict is `fail`, fix every failure it lists, and turn each one into a regression test or a repeatable smoke check before you finish.
 
 `followup_review_recommended` is set only by step-04's Finalize, from the count of findings that pass patched, as that step says. When planning, leave it as the template sets it (`false`). Never set it, or write that an independent review is needed, because of the ticket's `risk`, the path it touches, a brief, an entry's or epic's Notes or a retrospective lesson: the flag is the only trigger of the independent review (the user's decision, 2026-11-15).
 """

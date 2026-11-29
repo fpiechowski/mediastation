@@ -6,10 +6,17 @@
 briefs_folder = '%TEMP%\mediastation-briefs'
 
 # No separate verification stage (fp-verification) in a ticket build since 2026-11-29, the user's
-# decision: it took too long, and the machine checks of the dev stage are enough. The dev stage now
-# gives every `verify` item and acceptance criterion its evidence and runs the live checks once
-# (fp-ticket-lead, "Verification in the dev stage"). Set it to true to bring the stage back.
+# decision: it took too long. No session takes its place: the dev stage does only what it did before
+# (tests, builds, self-tests, simulators), and the plan's live items are `not-applicable`.
+# Set it to true to bring the stage back.
 verification_stage = false
+
+# No live checks in any session since 2026-11-29, the user's decision (corrected the same day: no full
+# E2E and no live tests for now). No session runs a `tools/check-*` live check, the app, Edge or
+# anything on the Netflix account; each live item in a plan is `not-applicable` with the reason
+# `live checks off`. A `-SelfTest` run is a self-test, not a live check. The merge checks below are
+# tests and self-tests only, so they stay. Set it to true to bring live checks back.
+live_checks = false
 
 merge_checks = [
   "dotnet test",

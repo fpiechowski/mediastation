@@ -29,12 +29,21 @@ briefs_folder = '%TEMP%\bmad-briefs'
 merge_checks = []
 
 # The verification stage of a ticket build (fp-ticket-lead): `true` runs fp-verification in a session
-# of its own after the dev stage; `false` leaves that session out, and the dev stage (or the coached
-# build) carries the verification duties itself: every `verify` item and acceptance criterion given
-# evidence in the plan, the app and the live checks run once (fp-ticket-lead, "Verification in the
-# dev stage"). A Ticket Lead reads it from its worktree; its brief's `Verification stage: on|off` line,
-# or a later instruction from its Epic Lead, overrides it for that ticket.
+# of its own after the dev stage; `false` leaves that session out, and no session takes its place.
+# The dev stage does the same work with either value: its tests, builds, self-tests and simulators.
+# With the stage off, no stage runs the app or the live checks, the plan's live items are
+# `not-applicable` with the reason `verification stage off`, and no `Verification verdict:` is written.
+# A Ticket Lead reads the key from its worktree; its brief's `Verification stage: on|off` line, or a
+# later instruction from its Epic Lead, overrides it for that ticket.
 verification_stage = true
+
+# Live checks in the sessions of a run: `true` lets a session run the app, Edge, the live machine and
+# the project's live checks where its skill asks for them (one session at a time); `false` lets no
+# session do it. Then a session runs only tests, builds, self-tests and simulators, and each live item
+# is `not-applicable` with the reason `live checks off`. The key does not cover the user's own
+# acceptance (fp-acceptance), which the user leads. A brief's `Live checks: on|off` line overrides it
+# for that session (references/sessions.md, "Launching").
+live_checks = true
 
 # Hours of the watchdog wakeup a Lead schedules after a launch: `lead` while it waits on a Lead or a
 # document session, `stage` while a Ticket Lead waits on a build stage. Overrides merge key by key.
@@ -58,7 +67,8 @@ bmad-agent-po = { model = "claude-code:opus", effort = "medium" }
 # investigates and plans (bmad-build-auto, halted after planning); the dev stage implements, verifies
 # and reviews (bmad-build-auto from the plan); the verification stage runs the app and the live
 # checks and reads the dev stage's command record for the rest of `verify` (fp-verification); it runs
-# only while `verification_stage` is true.
+# only while `verification_stage` is true, and runs the app and the live checks only while
+# `live_checks` is true.
 build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
 build-verification = { model = "claude-code:sonnet", effort = "medium" }
