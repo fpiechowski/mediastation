@@ -34,6 +34,7 @@ internal sealed class AudioRouterEngine : IDisposable
     private readonly IProcessIdentitySource? _identities;
     private readonly AudioRule _rule = new();
     private readonly Dictionary<string, Assigned> _assigned = new(StringComparer.Ordinal);
+    private readonly Dictionary<int, int> _absentMuted = [];
     private readonly HashSet<(string Key, string Msg)> _reported = [];
     private readonly HashSet<string> _invalidated = new(StringComparer.Ordinal);
     private IAudioSessionBackend? _backend;
@@ -171,8 +172,22 @@ internal sealed class AudioRouterEngine : IDisposable
         return result;
     }
 
-    /// <summary>Pids with a session assigned to a rule that mutes: the processes whose mute this engine holds (AD-5).</summary>
-    private HashSet<int> MutedPids() => _assigned.Values.Where(entry => entry.Value && entry.Pid > 0).Select(entry => entry.Pid).ToHashSet();
+    /// <summary>
+    /// Pids whose mute this engine holds (AD-5): those with a session assigned to a rule that mutes, and those it muted whose session went away from the
+    /// mixer (DW-321). A process can live on after its session is gone, and Windows may remember the mute, so the entry stays until the rule unmutes or ends.
+    /// </summary>
+    private HashSet<int> MutedPids()
+    {
+        foreach (var (pid, root) in _absentMuted.ToArray())
+        {
+            if (_rule.IsMuted(root) != true)
+            {
+                _absentMuted.Remove(pid);
+            }
+        }
+
+        return _assigned.Values.Where(entry => entry.Value && entry.Pid > 0).Select(entry => entry.Pid).Concat(_absentMuted.Keys).ToHashSet();
+    }
 
     private SweepResult SweepCore()
     {
@@ -242,6 +257,13 @@ internal sealed class AudioRouterEngine : IDisposable
 
         if (_assigned.Count == 0)
         {
+            // No session to unmute, but a pid held after its session went away leaves the journal with the rules.
+            if (_absentMuted.Count > 0)
+            {
+                _absentMuted.Clear();
+                _journal?.Update(MutedPids());
+            }
+
             return true;
         }
 
@@ -411,7 +433,19 @@ internal sealed class AudioRouterEngine : IDisposable
 
         foreach (var stale in _assigned.Keys.Where(key => !present.Contains(key)).ToArray())
         {
+            // DW-321: the session left the mixer, the process may not have, so its mute stays in the journal until the rule ends or unmutes.
+            if (_assigned[stale] is { Value: true, Pid: > 0 } muted)
+            {
+                _absentMuted[muted.Pid] = muted.Root;
+            }
+
             _assigned.Remove(stale);
+        }
+
+        // A pid with a session in the registry again is ruled by that session's state, so it is not held on its own.
+        foreach (var entry in _assigned.Values)
+        {
+            _absentMuted.Remove(entry.Pid);
         }
 
         _invalidated.IntersectWith(lost);
