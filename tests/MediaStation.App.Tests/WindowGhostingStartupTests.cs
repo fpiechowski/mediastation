@@ -72,17 +72,36 @@ public sealed class WindowGhostingStartupTests
     [Fact]
     public void App_startup_calls_the_seam_and_the_composition_start_only_inside_it()
     {
-        var source = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "src", "MediaStation.App", "App.xaml.cs"));
+        var path = Path.Combine(FindRepositoryRoot(), "src", "MediaStation.App", "App.xaml.cs");
+        var code = string.Join('\n', File.ReadAllLines(path).Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal)));
 
-        var seam = source.IndexOf("WindowGhostingStartup.Run(", StringComparison.Ordinal);
-        var start = source.IndexOf("CompositionRoot.Start(", StringComparison.Ordinal);
-        var baseStartup = source.IndexOf("base.OnStartup(", StringComparison.Ordinal);
-
+        var seam = code.IndexOf("WindowGhostingStartup.Run(", StringComparison.Ordinal);
         Assert.True(seam >= 0, "App.OnStartup must call WindowGhostingStartup.Run");
-        Assert.True(start > seam, "CompositionRoot.Start must come after the seam call, inside its start callback");
-        Assert.True(baseStartup > seam, "base.OnStartup must come after the seam call, inside its start callback");
-        Assert.Equal(source.LastIndexOf("CompositionRoot.Start(", StringComparison.Ordinal), start);
-        Assert.Contains("new Win32WindowGhosting()", source, StringComparison.Ordinal);
+
+        // The call ends at the first line that closes it; both start calls must sit between its opening and that line (inside its start callback).
+        var end = code.IndexOf("\n            });", seam, StringComparison.Ordinal);
+        Assert.True(end > seam, "the seam call must end with the callback closing line");
+        var call = code[seam..end];
+
+        Assert.Contains("e.Args", call, StringComparison.Ordinal);
+        Assert.Contains("new Win32WindowGhosting()", call, StringComparison.Ordinal);
+        Assert.Contains("base.OnStartup(e);", call, StringComparison.Ordinal);
+        Assert.Contains("CompositionRoot.Start(this, e.Args);", call, StringComparison.Ordinal);
+
+        // Neither start call appears anywhere outside the seam call.
+        Assert.Equal(1, CountOf(code, "base.OnStartup("));
+        Assert.Equal(1, CountOf(code, "CompositionRoot.Start("));
+    }
+
+    private static int CountOf(string text, string needle)
+    {
+        var count = 0;
+        for (var at = text.IndexOf(needle, StringComparison.Ordinal); at >= 0; at = text.IndexOf(needle, at + needle.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
     }
 
     private static string FindRepositoryRoot()
