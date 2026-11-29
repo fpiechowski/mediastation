@@ -311,12 +311,14 @@ source_spec: `tickets/epic-input/tickets/bug-check-home-s10-home-przy-zawieszony
 severity: medium
 reason: Logi przebiegów 1 i 2 z 2026-10-25 (brak wpisów w oknach shell-hung #1 i #2, na wierzchu `Ghost` procesu `dwm`) oraz sonda na UM760: z duchem na wierzchu wstrzyknięte Enter nie dało `keyEnter`, bez ducha dało. Wstrzyknięcie mogła zablokować UIPI, więc dla fizycznego pilota rozstrzygnie dopiero przebieg użytkownika; ewentualna poprawka to zmiana uprawnień hooka (AD-8).
 owner: epic-daily-use
-status: open
+status: done 2026-11-29
+resolution: `f50e41e7` (ticket 14.10): `App.OnStartup` calls `DisableProcessWindowsGhosting` once, in the main mode only, before `CompositionRoot.Start` and the first window (AD-8 decision 6, AD-15); the gate is unchanged.
 decision: 2026-10-28 Verify with physical remote first
 decision: 2026-10-28 Verify with physical remote first
 ticket: `_bmad-output/initiative-mediastation-mvp/tickets/epic-daily-use/tickets/bug-home-shell-hung-dwm-ghost-hook.md`
 Update 2026-11-29 (auto), Sofia, cięcie epic-daily-use, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): właściciel `epic-daily-use` (był: brak); wpis 10 (bilet `tickets/epic-daily-use/tickets/bug-home-shell-hung-dwm-ghost-hook.md`, dawniej bilet 10 backlogu), decyzja drogi w punkcie (6) wpisu 1. Decyzja użytkownika z planu „co dalej” (2026-11-29).
 Update 2026-11-29 (auto), Winston, wpis 14.1, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): decyzja (6) w AD-8 („Zawieszony shell bez okna-ducha”) i AD-15: proces trybu głównego woła `DisableProcessWindowsGhosting` przed pierwszym oknem, więc nad zawieszonym shellem nie ma ducha `dwm`, hook dostaje klawisze, a bramka zostaje bez zmian; skutek na Windows 11 sprawdza odbiór epiki na UM760; duch nad zawieszonym oknem innego procesu zostaje oknem obcym i luką poza zakresem; buduje wpis 14.10.
+Update 2026-11-29 (auto), Dev 14.10, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): droga z decyzji (6) AD-8 gotowa w kodzie (seam `WindowGhostingStartup` + port `IWindowGhosting`, decyzja `StartDecision.DisablesWindowGhosting` w Core, testy z fałszywym portem); testy bramki i huba potwierdzają Home nad shellem bez ducha. Skutek na Windows 11 i Home z fizycznego pilota przy zawieszonym shellu sprawdza odbiór epiki na UM760 (kontrole na żywo wyłączone). Powód S10 „target not foreground (DWM ghost over the shell)” oznacza teraz, że droga zawiodła: decyzja wraca do Winstona (kryterium 5 ticketu).
 
 ### DW-32: Domyślny cel Edge to pierwsze okno `msedge` z tytułem, więc może to być obce okno użytkownika (np. DevTools, PWA).
 origin: spec-deferred 34503e8bb1f7

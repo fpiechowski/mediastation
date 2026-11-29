@@ -129,6 +129,30 @@ public sealed class InputHubOskBackTests
     }
 
     [Fact]
+    public void Keyboard_home_over_the_hung_shell_with_no_ghost_is_swallowed_and_gives_home()
+    {
+        // DW-31 (AD-8): with ghosting off a hung shell stays the window on top, and the gate knows it by its hwnd.
+        var window = new FakeForegroundWindow { Value = new ForegroundWindowInfo(ShellHwnd, 7001) };
+        using var rig = new Rig(Probe(window));
+
+        Assert.True(rig.KeyboardHomeDown());
+
+        Assert.Equal(ActionKind.Home, Assert.Single(rig.Drain()).Kind);
+    }
+
+    [Fact]
+    public void Keyboard_home_over_a_dwm_ghost_passes_without_an_action()
+    {
+        // The state before the fix, which ghosting off no longer creates over the shell: the ghost belongs to dwm, so it is no managed window.
+        var window = new FakeForegroundWindow { Value = new ForegroundWindowInfo(0x900, 6004) };
+        using var rig = new Rig(Probe(window));
+
+        Assert.False(rig.KeyboardHomeDown());
+
+        Assert.Empty(rig.Drain());
+    }
+
+    [Fact]
     public void A_remote_back_key_held_down_gives_one_close_and_no_action_from_autorepeat()
     {
         using var rig = new Rig();
@@ -244,6 +268,22 @@ public sealed class InputHubOskBackTests
         throw new FileNotFoundException("tools/samples/config/input.json not found above the test binaries");
     }
 
+    private const long ShellHwnd = 0x100;
+
+    private static ManagedForegroundProbe Probe(FakeForegroundWindow window)
+    {
+        var managed = new ManagedWindows();
+        managed.SetShell(ShellHwnd);
+        return new ManagedForegroundProbe(window, managed);
+    }
+
+    private sealed class FakeForegroundWindow : IForegroundWindow
+    {
+        public ForegroundWindowInfo? Value { get; set; }
+
+        public ForegroundWindowInfo? Current() => Value;
+    }
+
     // ── The rig ──────────────────────────────────────────────────────────────
 
     /// <summary>Real hub (never started: no window, no hook), real policy from the sample <c>input.json</c>, real orchestrator, a loop that does what the production one does.</summary>
@@ -255,12 +295,12 @@ public sealed class InputHubOskBackTests
         private readonly List<Action> _pending = [];
         private long _showId;
 
-        public Rig()
+        public Rig(IForegroundProbe? probe = null)
         {
             Routing = new InputRoutingState();
             Queue = new ActionQueue();
             var config = LoadSampleInput();
-            _policy = new InputPolicy(config, _time, Routing);
+            _policy = new InputPolicy(config, _time, Routing, probe);
             Hub = new InputHub(_policy, Queue, new ErrorSink(Errors), _time, Routing, registrationTraceLog: null, foreground: null);
             _orchestrator = new CoreOrchestrator(
                 new LoadedConfig(
@@ -405,6 +445,9 @@ public sealed class InputHubOskBackTests
 
             return Drain();
         }
+
+        /// <summary>One keyboard Home key-down through the hub's hook seam; returns whether the hook swallowed it.</summary>
+        public bool KeyboardHomeDown() => Key(HomeKey, down: true, injected: false, HidTime + 20);
 
         private bool Key(uint vk, bool down, bool injected, uint time)
         {

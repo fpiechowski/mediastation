@@ -151,3 +151,4 @@ PROCESS_INFORMATION
 GetExitCodeProcess
 TerminateProcess
 CloseHandle
+DisableProcessWindowsGhosting

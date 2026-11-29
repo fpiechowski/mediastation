@@ -298,4 +298,30 @@ public class StartDecisionTests
     {
         Assert.Throws<ArgumentNullException>(() => StartDecision.Decide([], null!));
     }
+
+    [Fact]
+    public void Window_ghosting_is_disabled_in_the_main_mode()
+    {
+        Assert.True(StartDecision.DisablesWindowGhosting([]));
+    }
+
+    [Theory]
+    [InlineData("--supervise")]
+    [InlineData("--supervise", "--rollback-to", "1.2.3")]
+    [InlineData("--version")]
+    [InlineData("--calibrate-input")]
+    [InlineData("--smoke", "netflix")]
+    [InlineData("--apply-version", @"C:\versions\1.2.3")]
+    [InlineData("--bogus")]
+    [InlineData("--smoke")]
+    public void Window_ghosting_is_left_alone_in_every_other_mode_and_for_invalid_arguments(params string[] args)
+    {
+        Assert.False(StartDecision.DisablesWindowGhosting(args));
+    }
+
+    [Fact]
+    public void Null_args_throw_for_the_ghosting_decision()
+    {
+        Assert.Throws<ArgumentNullException>(() => StartDecision.DisablesWindowGhosting(null!));
+    }
 }
