@@ -324,7 +324,7 @@ describe('sanitizeFixture', () => {
       expect(document.querySelectorAll('[data-uia="episode-pane-item-now-playing"]')).toHaveLength(0);
     });
 
-    it('a current item inside the first four stays in place, and the list still has 5 items', () => {
+    it('a current item inside the first four also ends at position 3, and the list has 5 items', () => {
       const names = [...parse(sanitize(panel(seasons(11, 2), ''))).querySelectorAll('[data-uia^="season-pane-item-"]')].map((element) => element.getAttribute('aria-selected'));
 
       expect(names).toEqual(['false', 'false', 'true', 'false', 'false']);
@@ -335,6 +335,31 @@ describe('sanitizeFixture', () => {
 
       expect(labels).toEqual(Array.from({ length: labels.length }, (_, i) => `Przycisk ${i + 1}`));
       expect(labels).toHaveLength(10);
+    });
+
+    it('an episode that is only `aria-selected`, with no playing marker, is the current one', () => {
+      const items = Array.from({ length: 12 }, (_, i) => `<div data-uia="episode-pane-item" role="option" aria-selected="${i === 7}" aria-label="${SEASON}"><div data-uia="episode-pane-item-number" role="${i === 7 ? 'slider' : 'button'}"></div></div>`).join('');
+      const roles = [...parse(sanitize(panel('', items))).querySelectorAll('[data-uia="episode-pane-item-number"]')].map((element) => element.getAttribute('role'));
+
+      expect(roles).toEqual(['button', 'button', 'slider', 'button', 'button']);
+    });
+
+    it('the episode that plays now is the current one, also when an earlier item has its preview open', () => {
+      const item = (inner: string, role: string) => `<div data-uia="episode-pane-item"><div data-uia="episode-pane-item-number" role="${role}"></div>${inner}</div>`;
+      const html = [item('<div data-uia="episode-pane-item-preview-open"></div>', 'link'), item('', 'button'), item('', 'button'), item('', 'button'), item('', 'button'), item('<div data-uia="episode-pane-item-now-playing"></div>', 'slider')].join('');
+      const roles = [...parse(sanitize(panel('', html))).querySelectorAll('[data-uia="episode-pane-item-number"]')].map((element) => element.getAttribute('role'));
+
+      expect(roles).toEqual(['link', 'button', 'slider', 'button', 'button']);
+    });
+
+    it('wrapped season items: the current one moves to position 3, and no wrapper is left in the output', () => {
+      const wrapped = Array.from({ length: 11 }, (_, i) => `<div class="${SEASON}">${selectedSeason(i, i === 10)}</div>`).join('');
+      const output = sanitize(`<div data-uia="watch-video"><div data-uia="season-pane">${wrapped}</div></div>`);
+      const items = [...parse(output).querySelectorAll('[data-uia^="season-pane-item-"]')];
+
+      expect(items.map((element) => element.getAttribute('data-uia'))).toEqual([1, 2, 3, 4, 5].map((n) => `season-pane-item-${n}`));
+      expect(items.map((element) => element.getAttribute('aria-selected'))).toEqual(['false', 'false', 'true', 'false', 'false']);
+      expect(output).not.toContain(SEASON);
     });
 
     it('season items are numbered per list also when each one has a wrapper of its own', () => {

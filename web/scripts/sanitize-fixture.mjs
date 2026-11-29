@@ -178,7 +178,7 @@ export function sanitizeFixture(window, html, { screen, date }) {
   // Season and episode items of the episode panel (DW-367, ticket 13.15): a list keeps its current item and the first PANEL_LIST_ITEMS - 1
   // other items in DOM order, and the current item stands at position PANEL_LIST_CURRENT (the last one in a shorter list), so a key
   // moves both ways from it and the list does not tell how long the show is. The current season is `aria-selected="true"`; the current
-  // episode is the one that plays now or has its preview open, else the selected one. A list can wrap each item.
+  // episode is the one that plays now, else the one with its preview open, else the selected one. A list can wrap each item.
   const listKeep = new Map();
   const planLists = () => {
     const groups = new Map();
@@ -194,9 +194,9 @@ export function sanitizeFixture(window, html, { screen, date }) {
     }
     for (const [kind, lists] of groups) {
       for (const items of lists.values()) {
-        const playing = (item) => item.querySelector('[data-uia="episode-pane-item-now-playing"], [data-uia="episode-pane-item-preview-open"]') !== null;
+        const marked = (uia) => (item) => item.querySelector(`[data-uia="episode-pane-item-${uia}"]`) !== null;
         const selected = (item) => item.getAttribute('aria-selected') === 'true' || item.querySelector('[aria-selected="true"]') !== null;
-        const current = (kind === 'episode' ? items.find(playing) : undefined) ?? items.find(selected);
+        const current = (kind === 'episode' ? items.find(marked('now-playing')) ?? items.find(marked('preview-open')) : undefined) ?? items.find(selected);
         const others = items.filter((item) => item !== current).slice(0, current ? PANEL_LIST_ITEMS - 1 : PANEL_LIST_ITEMS);
         const order = [...others];
         if (current) order.splice(Math.min(PANEL_LIST_CURRENT - 1, others.length), 0, current);

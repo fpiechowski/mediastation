@@ -235,8 +235,8 @@ $MOUSEEVENTF_LEFTUP = 4
 # known red step, name its DW entry in the ledger and in the ticket's plan, and write
 # `[ordered]@{ step = '<id of Enter-Step>'; name = '<short name>'; dw = 'DW-<n>' }` inside `@()`; remove it when the DW is done.
 # Optional `problem = '<prefix>:'` (`^[a-z0-9-]+:$`) excludes only the problems of the step that start with it (Ordinal); one entry per step.
-# A sub-step exclusion (`13e`) needs its own `Enter-Step` at that sub-step and at the next one; else it reports `did not run`
-# and its problems count, because live only the ids of `Enter-Step` (today 1-17) get problems.
+# A sub-step exclusion (`13e`) needs its own `Enter-Step` at that sub-step and at the next one; otherwise it reports
+# `did not run` and its problems count, because live only the ids of `Enter-Step` (today 1-17) get problems.
 # tools/check-dpad-verdict.ps1 reads this assignment from the AST and checks its shape.
 $ExcludedSteps = @()
 # Records { step, message, abort }: the step is the one current when the problem was raised (`Enter-Step`).

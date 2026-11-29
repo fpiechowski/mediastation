@@ -443,6 +443,13 @@ foreach ($sc in @(
     Report -Name ('list-shape problem {0}' -f $sc.name) -Ok (($got.Length -eq 0) -eq $sc.ok) -Detail "got [$got]"
 }
 
+# The account guard names two prefixes: the step files must still raise problems that start with them, or a rename would end the guard.
+$stepText = (@(Get-ChildItem -LiteralPath $dpadDir -Filter '*.ps1' | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n")
+foreach ($guarded in 'watch-keys-r5:', 'watch-keys-next-late:') {
+    $raised = [regex]::IsMatch($stepText, '(?m)\bProblem\s+["'']' + [regex]::Escape($guarded))
+    Report -Name ('account-guard prefix {0} is raised by a step file' -f $guarded) -Ok $raised -Detail "no Problem call that starts with '$guarded' in tools/check-netflix-dpad/*.ps1"
+}
+
 # PASS claims: no claim of an excluded step, or of a step holding an excluded sub-step.
 $claims = @(@{ step = '4'; text = 'c4' }, @{ step = '5'; text = 'c5' }, @{ step = '6'; text = 'c6' }, @{ step = '7'; text = 'c7' }, @{ step = '8'; text = 'c8' }, @{ step = '13'; text = 'c13' })
 foreach ($pc in @(
