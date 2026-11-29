@@ -502,7 +502,7 @@ foreach ($c in $cardCases) {
 
 # Ticket 11.17: the decisions that tools/check-osk-netflix.ps1 took out of its steps, each with a green and a red case, named by the entry of the register they close
 # (DW-298, DW-275, DW-276, DW-280). The functions come out of the AST of the script, as above, and run over synthetic measurements.
-foreach ($name in 'Test-InRect', 'Test-InInsetBand', 'Get-ReopenClipVerdict', 'Get-CornerClickProblems', 'Get-AfterCloseSampleProblems', 'Get-PreviewControlProblems', 'Get-DoneHoldProblems', 'Get-SeriesExitFindings', 'Add-SeriesExitFindings', 'Get-ShortHoldProblems', 'Add-KnownRed') {
+foreach ($name in 'Test-InRect', 'Test-InInsetBand', 'Get-ReopenClipVerdict', 'Get-CornerClickProblems', 'Get-AfterCloseSampleProblems', 'Get-PreviewControlProblems', 'Get-DoneHoldProblems', 'Get-SeriesExitFindings', 'Add-SeriesExitFindings', 'Get-ShortHoldProblems', 'Get-BareRingProblems', 'Get-SearchFieldGivenProblems', 'Add-KnownRed') {
     $found = @($oskAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))
     if ($found.Count -ne 1) { Report -Variant 'steps' -Name "step-function $name" -Got "$($found.Count) definitions" -Expect '1 definitions'; continue }
     . ([ScriptBlock]::Create($found[0].Extent.Text))
@@ -666,6 +666,23 @@ Report -Variant 'steps' -Name 'review-strict-known-red-is-the-switch-of-the-chec
 Report-Problems 'dw280-short-hold-is-a-click' @(Get-ShortHoldProblems -Deletes 1 -Holds 0 -Dropped 1) '' 0
 Report-Problems 'dw280-short-hold-took-the-long-step' @(Get-ShortHoldProblems -Deletes 2 -Holds 1 -Dropped 2) 'logged 1 hold entries' 3
 Report-Problems 'dw280-short-hold-deleted-nothing' @(Get-ShortHoldProblems -Deletes 0 -Holds 0 -Dropped 0) 'logged 0 deletions, expected exactly 1' 2
+
+# Ticket 13.13 (DW-299): `bare-ring-kept` of step 1b and `search-field-given` of step 5b, each with a green and a red case.
+$ringBefore = [pscustomobject]@{ ringCount = 1; onCard = $true }
+$ringKept = [pscustomobject]@{ ringCount = 1; sameHref = $true; sameRow = $true; maxShift = 0.5 }
+Report-Problems 'dw299-bare-ring-kept-passes' @(Get-BareRingProblems -Before $ringBefore -After $ringKept) '' 0
+Report-Problems 'dw299-bare-ring-kept-within-2-px' @(Get-BareRingProblems -Before $ringBefore -After ([pscustomobject]@{ ringCount = 1; sameHref = $true; sameRow = $true; maxShift = 2 })) '' 0
+Report-Problems 'dw299-bare-ring-gone-after-the-close' @(Get-BareRingProblems -Before $ringBefore -After ([pscustomobject]@{ ringCount = 0; sameHref = $false; sameRow = $false; maxShift = $null })) '0 rings after the keyboard without a field closed' 4
+Report-Problems 'dw299-bare-ring-on-another-card' @(Get-BareRingProblems -Before $ringBefore -After ([pscustomobject]@{ ringCount = 1; sameHref = $false; sameRow = $true; maxShift = 0 })) 'not on the card of the same href' 1
+Report-Problems 'dw299-bare-ring-in-another-row' @(Get-BareRingProblems -Before $ringBefore -After ([pscustomobject]@{ ringCount = 1; sameHref = $true; sameRow = $false; maxShift = 0 })) 'not in the row of the same index' 1
+Report-Problems 'dw299-bare-ring-card-moved-3-px' @(Get-BareRingProblems -Before $ringBefore -After ([pscustomobject]@{ ringCount = 1; sameHref = $true; sameRow = $true; maxShift = 3 })) 'moved 3 px' 1
+Report-Problems 'dw299-bare-ring-not-set-up-before-f2' @(Get-BareRingProblems -Before ([pscustomobject]@{ ringCount = 0; onCard = $false }) -After $ringKept) 'the ring was not set up, so the close was not measured' 1
+Report-Problems 'dw299-field-given-passes' @(Get-SearchFieldGivenProblems -Gained $true -SameShow $true -ClosedBetween $false -ActiveIsField $true -CaretAtEnd $true) '' 0
+Report-Problems 'dw299-field-given-no-field-gained' @(Get-SearchFieldGivenProblems -Gained $false -SameShow $false -ClosedBetween $false -ActiveIsField $false -CaretAtEnd $false) 'no oskFieldGained within 3 s' 1
+Report-Problems 'dw299-field-given-another-show' @(Get-SearchFieldGivenProblems -Gained $true -SameShow $false -ClosedBetween $false -ActiveIsField $true -CaretAtEnd $true) 'another show' 1
+Report-Problems 'dw299-field-given-closed-between' @(Get-SearchFieldGivenProblems -Gained $true -SameShow $true -ClosedBetween $true -ActiveIsField $true -CaretAtEnd $true) 'oskClosed came between' 1
+Report-Problems 'dw299-field-given-not-active' @(Get-SearchFieldGivenProblems -Gained $true -SameShow $true -ClosedBetween $false -ActiveIsField $false -CaretAtEnd $true) 'not document.activeElement' 1
+Report-Problems 'dw299-field-given-caret-not-at-the-end' @(Get-SearchFieldGivenProblems -Gained $true -SameShow $true -ClosedBetween $false -ActiveIsField $true -CaretAtEnd $false) 'caret of the search field is not at the end' 1
 
 # DW-291, DW-293 (module): `foregroundChanged owner=shell` in the scan, the budget of the wait after a Back, and the `foregroundSettleMs` it takes from a config.
 $sFgShell = '{"msg":"foregroundChanged","data":{"owner":"shell","appId":null}}'

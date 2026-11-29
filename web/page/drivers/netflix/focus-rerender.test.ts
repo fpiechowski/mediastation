@@ -56,6 +56,8 @@ function rerender(row: HTMLElement): HTMLElement {
 let runtime: PageRuntime;
 let driver: ServiceDriver;
 let next = 0;
+let sent: Array<{ v: number; type: string; id: unknown; payload: unknown }> = [];
+let raw: string[] = [];
 const press = (key: string) => runtime.deliver(JSON.stringify({ v: 1, type: 'action', id: `r-${next++}`, payload: { key, repeat: false } }));
 const tick = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 const settle = () => tick(SCREEN_CHECK_MS + 1);
@@ -83,6 +85,12 @@ beforeEach(async () => {
   vi.useFakeTimers();
   window.innerWidth = VIEWPORT;
   clicks = [];
+  sent = [];
+  raw = [];
+  (window as unknown as Record<string, unknown>).__msBridge = (json: string) => {
+    raw.push(json);
+    sent.push(JSON.parse(json));
+  };
   document.addEventListener('click', countClick);
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(layout);
 });
@@ -248,5 +256,125 @@ describe('pole po świeżym `/search` (AD-6, DW-129)', () => {
 
     expect(document.activeElement).not.toBe(field());
     expect(hrefOf(ringed()[0])).toBe('/browse?jbv=1');
+  });
+});
+
+describe('`ringRecovered` fact (AD-7, DW-154)', () => {
+  const recovered = () => sent.filter((message) => message.type === 'ringRecovered');
+
+  it('tick after a redraw: one `tick` fact, in an envelope with `id: null` and only `during`', async () => {
+    const row = await ringOnFourth();
+    rerender(row);
+
+    await tick(TICK_MS);
+
+    expect(recovered()).toEqual([{ v: 1, type: 'ringRecovered', id: null, payload: { during: 'tick' } }]);
+    expect(raw.filter((json) => json.includes('ringRecovered'))).toHaveLength(1);
+    expect(raw.join('\n')).not.toContain('jbv');
+  });
+
+  it('a next tick with no redraw adds nothing', async () => {
+    const row = await ringOnFourth();
+    rerender(row);
+    await tick(TICK_MS);
+
+    await tick(3 * TICK_MS);
+
+    expect(recovered()).toHaveLength(1);
+  });
+
+  it('key before the tick: one `action` fact, and the tick after it sends none', async () => {
+    const row = await ringOnFourth();
+    rerender(row);
+
+    press('right');
+    await tick(TICK_MS);
+
+    expect(recovered().map((message) => message.payload)).toEqual([{ during: 'action' }]);
+  });
+
+  it('OK before the tick (recover in `onAction`): an `action` fact', async () => {
+    const row = await ringOnFourth();
+    rerender(row);
+
+    press('ok');
+
+    expect(recovered().map((message) => message.payload)).toEqual([{ during: 'action' }]);
+  });
+
+  it('no card with that `href`: recover finds nothing, so no fact', async () => {
+    const row = await ringOnFourth();
+    const fresh = rerender(row);
+    cardsOf(fresh)[3]!.setAttribute('href', '/browse?jbv=99');
+
+    await tick(TICK_MS);
+    press('right');
+
+    expect(recovered()).toEqual([]);
+  });
+
+  it('a redraw seen by the screen check after a mutation, with no tick and no key: no fact (D4)', async () => {
+    const row = await ringOnFourth();
+    rerender(row);
+
+    await settle();
+
+    expect(recovered()).toEqual([]);
+  });
+
+  it('a plain move with no redraw sends no fact', async () => {
+    await ringOnFourth();
+
+    press('left');
+    press('right');
+    await tick(TICK_MS);
+
+    expect(recovered()).toEqual([]);
+  });
+});
+
+describe('keyboard without a field on `browse` (DW-299)', () => {
+  const osk = (active: boolean) => runtime.deliver(JSON.stringify({ v: 1, type: 'osk', id: `o-${next++}`, payload: { active } }));
+
+  it('ring on a card: after open and close the same element, no scroll and no `onOskClosed`', async () => {
+    const row = await ringOnFourth();
+    const card = ringed()[0]!;
+    const closed = vi.spyOn(driver as Required<ServiceDriver>, 'onOskClosed');
+    const scroll = vi.mocked(card.scrollIntoView);
+    scroll.mockClear();
+    const before = card.style.getPropertyValue('box-shadow');
+
+    expect(osk(true)).toBe('handled');
+    expect(ringed()).toEqual([]);
+    expect(document.activeElement).toBe(document.body);
+    expect(osk(false)).toBe('handled');
+
+    expect(ringed()).toEqual([card]);
+    expect(cardsOf(row)[3]).toBe(card);
+    expect(card.style.getPropertyValue('box-shadow')).toBe(before);
+    expect(scroll).not.toHaveBeenCalled();
+    expect(closed).not.toHaveBeenCalled();
+    expect(sent.filter((message) => message.type === 'textFocus')).toEqual([]);
+  });
+
+  it('the card left the DOM while the keyboard was open: no ring, and the next key enters from the row anchor', async () => {
+    const row = await ringOnFourth();
+    osk(true);
+    rerender(row);
+
+    osk(false);
+    expect(ringed()).toEqual([]);
+
+    press('right');
+    expect(ringed()).toHaveLength(1);
+  });
+
+  it('`action` instead of `osk{false}`: the ring returns and the key moves from it', async () => {
+    const row = await ringOnFourth();
+    osk(true);
+
+    press('right');
+
+    expect(ringed()).toEqual([cardsOf(row)[4]]);
   });
 });

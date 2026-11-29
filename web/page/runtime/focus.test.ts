@@ -1260,6 +1260,236 @@ describe('createFocusEngine', () => {
 
       expect(engine.current()).toBe(element);
     });
+
+    describe('ring restore (ticket 13.13)', () => {
+      const parked = (left = 10): HTMLElement => {
+        const element = placed(left);
+        element.scrollIntoView = scroll;
+        return element;
+      };
+
+      it('`suspend(false, true)` restores the same element with the same variant, with no scroll', () => {
+        const engine = createFocusEngine(win);
+        const element = parked();
+        engine.set(element, undefined, 'inset');
+        const before = ring(element);
+        scroll.mockClear();
+        engine.suspend(true);
+
+        engine.suspend(false, true);
+
+        expect(engine.current()).toBe(element);
+        expect(ring(element)).toBe(before);
+        expect(ring(element)).toContain('inset');
+        expect(element.style.getPropertyPriority('box-shadow')).toBe('important');
+        expect(scroll).not.toHaveBeenCalled();
+      });
+
+      it('the `outset` variant returns as `outset`', () => {
+        const engine = createFocusEngine(win);
+        const element = parked();
+        engine.set(element);
+        const before = ring(element);
+        engine.suspend(true);
+
+        engine.suspend(false, true);
+
+        expect(ring(element)).toBe(before);
+        expect(ring(element)).not.toContain('inset');
+      });
+
+      it('taking the ring off restores the style from before the ring, also after a restore', () => {
+        const engine = createFocusEngine(win);
+        const element = card('box-shadow: 1px 1px red');
+        element.getBoundingClientRect = () => rect(10);
+        engine.set(element);
+        engine.suspend(true);
+        engine.suspend(false, true);
+
+        engine.set(null);
+
+        expect(ring(element)).toBe('1px 1px red');
+      });
+
+      it('without `restore` the ring does not return', () => {
+        const engine = createFocusEngine(win);
+        const element = parked();
+        engine.set(element);
+        engine.suspend(true);
+
+        engine.suspend(false);
+
+        expect(engine.current()).toBeNull();
+        expect(ring(element)).toBe('');
+      });
+
+      it('a parked ring restores once: the next suspend with no ring restores nothing', () => {
+        const engine = createFocusEngine(win);
+        const element = parked();
+        engine.set(element);
+        engine.suspend(true);
+        engine.suspend(false, true);
+        engine.set(null);
+
+        engine.suspend(true);
+        engine.suspend(false, true);
+
+        expect(engine.current()).toBeNull();
+      });
+
+      it('the element left the DOM or is off screen: no ring', () => {
+        const engine = createFocusEngine(win);
+        const gone = parked();
+        engine.set(gone);
+        engine.suspend(true);
+        gone.remove();
+        engine.suspend(false, true);
+        expect(engine.current()).toBeNull();
+
+        const away = parked();
+        engine.set(away);
+        engine.suspend(true);
+        away.getBoundingClientRect = () => rect(950);
+        engine.suspend(false, true);
+
+        expect(engine.current()).toBeNull();
+        expect(ring(away)).toBe('');
+      });
+
+      it('`set(null)` while suspended forgets the ring (D3)', () => {
+        const engine = createFocusEngine(win);
+        const element = parked();
+        engine.set(element);
+        engine.suspend(true);
+
+        engine.set(null);
+        engine.suspend(false, true);
+
+        expect(engine.current()).toBeNull();
+        expect(ring(element)).toBe('');
+      });
+
+      it('`set` on another element while suspended forgets the ring, and `set` on the same one keeps it (D3)', () => {
+        const engine = createFocusEngine(win);
+        const element = parked();
+        const other = parked(300);
+        engine.set(element);
+        engine.suspend(true);
+        engine.set(element);
+        engine.suspend(false, true);
+        expect(engine.current()).toBe(element);
+
+        engine.suspend(true);
+        engine.set(other);
+        engine.suspend(false, true);
+
+        expect(engine.current()).toBeNull();
+        expect(ring(other)).toBe('');
+        expect(ring(element)).toBe('');
+      });
+
+      it('a repeated `suspend(true)` does not lose the parked ring', () => {
+        const engine = createFocusEngine(win);
+        const element = parked();
+        engine.set(element);
+        engine.suspend(true);
+        engine.suspend(true);
+
+        engine.suspend(false, true);
+
+        expect(engine.current()).toBe(element);
+      });
+
+      it('with no ring before the suspend, `restore` draws nothing', () => {
+        const engine = createFocusEngine(win);
+        engine.suspend(true);
+
+        engine.suspend(false, true);
+
+        expect(engine.current()).toBeNull();
+      });
+
+      it('a restored ring is still recovered after a redraw (the remembered identity survives the suspend)', () => {
+        const engine = createFocusEngine(win);
+        const row = (names: string[]): FocusRow => {
+          const items = names.map((name, index) => {
+            const element = parked(60 + index * 150);
+            element.setAttribute('id-of', name);
+            return element;
+          });
+          return { key: document.createElement('div'), items, identity: (element) => element.getAttribute('id-of') };
+        };
+        const old = row(['a', 'b']);
+        engine.move([old], 'up');
+        engine.move([old], 'right');
+        engine.suspend(true);
+        engine.suspend(false, true);
+        for (const element of old.items) element.remove();
+        const fresh = row(['a', 'b']);
+
+        expect(engine.recover([fresh])).toBe(true);
+
+        expect(engine.current()).toBe(fresh.items[1]);
+      });
+    });
+
+    describe('callback after a ring recovery (AD-7 `ringRecovered`)', () => {
+      const named = (names: string[]): FocusRow => {
+        const items = names.map((name, index) => {
+          const element = placed(60 + index * 150);
+          element.setAttribute('id-of', name);
+          return element;
+        });
+        return { key: document.createElement('div'), items, identity: (element) => element.getAttribute('id-of') };
+      };
+      const redrawn = (old: FocusRow): FocusRow => {
+        for (const element of old.items) element.remove();
+        return named(old.items.map((element) => element.getAttribute('id-of')!));
+      };
+
+      it('once after a successful `recover`, and never after a failed one', () => {
+        const recovered = vi.fn();
+        const engine = createFocusEngine(win, recovered);
+        const old = named(['a', 'b']);
+        engine.move([old], 'up');
+        const fresh = redrawn(old);
+
+        expect(engine.recover([named(['x'])])).toBe(false);
+        expect(recovered).not.toHaveBeenCalled();
+        expect(engine.recover([fresh])).toBe(true);
+
+        expect(recovered).toHaveBeenCalledTimes(1);
+        expect(engine.recover([fresh])).toBe(false);
+        expect(recovered).toHaveBeenCalledTimes(1);
+      });
+
+      it('once also for the `recoverOnce` inside `move`', () => {
+        const recovered = vi.fn();
+        const engine = createFocusEngine(win, recovered);
+        const old = named(['a', 'b', 'c']);
+        engine.move([old], 'up');
+        const fresh = redrawn(old);
+
+        engine.move([fresh], 'right');
+
+        expect(recovered).toHaveBeenCalledTimes(1);
+        expect(engine.current()).toBe(fresh.items[1]);
+      });
+
+      it('a plain move, `set` and a suspend do not call it', () => {
+        const recovered = vi.fn();
+        const engine = createFocusEngine(win, recovered);
+        const row = named(['a', 'b']);
+
+        engine.move([row], 'up');
+        engine.move([row], 'right');
+        engine.suspend(true);
+        engine.suspend(false, true);
+        engine.set(null);
+
+        expect(recovered).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('isInView', () => {

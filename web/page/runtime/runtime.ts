@@ -13,11 +13,14 @@
 // `prepareClose` (AD-7): driver mówi, dokąd przejść, a `closeReady` z `id` żądania wysyła następny dokument przy pierwszym `screen` (close.ts). Bez przejścia odpowiada ten dokument.
 // Usługa z driverem połyka surowe klawisze nawigacji (raw-keys.ts). Kursor w bezruchu chowa każda usługa poza `pointer: allowed` (idle-cursor.ts).
 // `textFocus` (AD-7) idzie po pierwszym `screen` usługi z driverem, a od razu bez drivera (text-focus.ts). `osk` zawiesza ring i nadaje polu `input-active`, a zamknięcie prosi driver o przejście na wyniki.
+// Ticket 13.13: a keyboard that opens with no field asks the driver to give the focus to the field (`onOskOpened`); a keyboard that closes with no field gives the ring back to its own element, with no driver call.
+// `ringRecovered` (AD-7): the focus engine reports a successful ring recovery after a redraw, and the runtime sends the fact only from an action (`action`) or from the tick (`tick`).
 import type { PageAction } from '../../contracts/generated/page-action';
 import type { PageActionResult } from '../../contracts/generated/page-action-result';
 import type { PageBackResult } from '../../contracts/generated/page-back-result';
 import type { PageHello } from '../../contracts/generated/page-hello';
 import type { PageOsk } from '../../contracts/generated/page-osk';
+import type { PageRingRecovered } from '../../contracts/generated/page-ring-recovered';
 import type { PageTextFocus } from '../../contracts/generated/page-text-focus';
 import type { PageTrustedKey } from '../../contracts/generated/page-trusted-key';
 import { ACTION_TARGETS } from './action-targets';
@@ -75,7 +78,11 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   const { bridge, deliver, restartWaiting } = createBridge(win, config.binding);
   // `hasOwn`, bo `constructor` w `config.service` to nie driver.
   const driver = Object.hasOwn(drivers, config.service) ? drivers[config.service] : undefined;
-  const focus = createFocusEngine(win);
+  // AD-7 `ringRecovered`: `action` from the driver's `onAction`, `tick` from the screen tick; a recover at any other moment (D4, ticket 13.13) sends nothing.
+  let during: PageRingRecovered['during'] | null = null;
+  const focus = createFocusEngine(win, () => {
+    if (during !== null) bridge.send('ringRecovered', { during } satisfies PageRingRecovered);
+  });
   // Gettery, bo skrypt startowy biegnie przed stroną, a DOM czyta dopiero akcja albo sprawdzenie ekranu.
   const api: DriverApi = {
     get document() {
@@ -105,11 +112,13 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   // Ticket 8.23: the idle cursor holds the hover sheet while the keyboard is open and hides the cursor again when it closes; empty for `pointer: allowed`.
   let idle: IdleCursor = NO_IDLE_CURSOR;
   // Zgubione `osk{false}`: `action` i `back` nie idą w trybie `osk` (AD-8), a dokument z bfcache nie może wrócić zawieszony, więc OSK już nie ma. Bez przejścia na wyniki.
-  const dropOsk = (): void =>
-    textFocus.osk(false, () => {
+  // Without a field (ticket 13.13, D5): the ring returns to its own element, as after `osk{false}`.
+  const dropOsk = (): void => {
+    textFocus.osk(false, (withField) => {
       idle.osk(false);
-      focus.suspend(false);
+      focus.suspend(false, !withField);
     });
+  };
 
   const hello = (): void => {
     const payload: PageHello = {
@@ -157,7 +166,13 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
     }
     // Przed driverem: OK ma wznowić, a trzymanie zatrzymałoby wideo zaraz po `play()`.
     if (key === 'ok') pause.release();
-    const target = driver.onAction(key as PageAction['key'], api, repeat);
+    during = 'action';
+    let target: PageActionResult['target'];
+    try {
+      target = driver.onAction(key as PageAction['key'], api, repeat);
+    } finally {
+      during = null;
+    }
     // AD-13, DW-207: a hotfixed driver cannot add a target. The reply stays as it is, so the host logs one diagnosis, and the author of the hotfix sees the cause here.
     if (!Object.hasOwn(ACTION_TARGETS, target)) {
       win.console.warn?.("[MediaStation] actionResult: target outside the Core list; a driver hotfix returns 'other'");
@@ -191,11 +206,23 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
   bridge.receive('osk', (payload) => {
     const active = (payload as Partial<PageOsk> | null)?.active;
     if (typeof active !== 'boolean') throw new Error('osk: zły payload');
-    textFocus.osk(active, () => {
+    const changed = textFocus.osk(active, (withField) => {
       idle.osk(active);
-      focus.suspend(active);
-      if (!active) driver?.onOskClosed?.(api);
+      if (active) {
+        focus.suspend(true);
+        return;
+      }
+      // With no field there is nowhere to go: the ring returns to the element it left when the keyboard opened, and the driver does not hear of the keyboard.
+      focus.suspend(false, !withField);
+      if (withField) driver?.onOskClosed?.(api);
     });
+    if (!changed || !active || driver?.onOskOpened === undefined || textFocus.isFieldActive()) return;
+    // Like `onScreen`: an exception of the driver does not leave the handler, and the keyboard stays open without a field.
+    try {
+      driver.onOskOpened(api);
+    } catch {
+      // The user types with the panel as before, or closes the keyboard.
+    }
   });
 
   // Bez odpowiedzi: Orchestrator nie czeka na wznowienie i go nie wysyła, a komunikat należy do kontroli i kolejnych wpisów.
@@ -231,6 +258,14 @@ export function start(config: PageConfig, win: PageWindow, drivers: Readonly<Rec
       },
       () => closeId !== null,
       () => textFocus.ready(),
+      (run) => {
+        during = 'tick';
+        try {
+          run();
+        } finally {
+          during = null;
+        }
+      },
     );
   }
   if (driver?.playbackInfo !== undefined) {

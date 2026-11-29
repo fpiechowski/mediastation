@@ -1,6 +1,6 @@
 # Independent review
 
-Read by the Ticket Lead when the plan's verification verdict is `pass` or `not-applicable` (from the verification stage, or from the dev stage or coached build when that stage is off), for a headless and a coached build alike. `{core}` is the `fp-lead-core` folder, `{skill-root}/../fp-lead-core` from a Lead skill.
+Read by the Ticket Lead after a verification `done`, or after a dev or coached build `built` when the verification stage is off, for a headless and a coached build alike. `{core}` is the `fp-lead-core` folder, `{skill-root}/../fp-lead-core` from a Lead skill.
 
 ## When it runs
 
@@ -16,6 +16,7 @@ That flag is the only trigger (the user's decision, 2026-11-15): a review asked 
 - that this is an independent review of a finished build, so it trusts nothing in the plan's own review section, and the risk the plan names under `## Auto Run Result` as its `also_consider`;
 - that after the review it triages each finding as patch, defer or reject (a reason for each reject), applies the patches, runs the ticket's `verify` and every merge check below, commits by path on the branch, writes deferred findings into the initiative's `deferred-work.md` and the triage with the verification evidence under `## Independent review` in the plan;
 - every entry of `{workflow.merge_checks}`, written out, because the review session does not resolve this skill's customization;
+- the build's `Live checks:` line; with `off`, that it runs no live item of the ticket's `verify` and marks each `not-applicable` with the reason `live checks off`;
 - that its handoff is `done`, or `blocked` on an intent gap or failed verification;
 - the stop rule: "when the skill halts, with any status, end your turn with the handoff: a `blocked` condition is the launching session's to decide or pass to its Lead, so do not investigate or work around it yourself";
 - the other brief items of `{core}/references/sessions.md` ("Launching", step 2: who launched it, tags, the handoff section).

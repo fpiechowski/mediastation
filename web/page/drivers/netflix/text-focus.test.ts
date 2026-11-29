@@ -308,16 +308,18 @@ describe('`osk{active:true}`', () => {
     expect(field().style.getPropertyValue('border-bottom')).toBe('');
   });
 
-  it('bez pola z fokusem: bez stylu, ring zawieszony', async () => {
+  it('on `search` with no field focus: the ring is suspended, and the field gets the focus and `input-active` (DW-299)', async () => {
     await startOn(search, '/search?q=1');
     press('down');
     expect(ringed()).toHaveLength(1);
+    sent.length = 0;
 
     expect(osk(true)).toBe('handled');
 
     expect(ringed()).toEqual([]);
-    expect(field().style.getPropertyValue('caret-color')).toBe('');
-    expect(field().style.getPropertyValue('box-shadow')).toBe('');
+    expect(document.activeElement).toBe(field());
+    expectInputActive(field());
+    expect(factValues()).toEqual([true]);
   });
 
   it('przy otwartej OSK `onScreen` modalu nie stawia ringu', async () => {
@@ -363,6 +365,178 @@ describe('`osk{active:true}`', () => {
     expectInputActive(second);
     expect(field().style.getPropertyValue('caret-color')).toBe('');
     expect(field().style.getPropertyValue('box-shadow')).toBe('');
+  });
+});
+
+describe('`osk{active:true}` with no field: `onOskOpened` (DW-299)', () => {
+  it('caret at the end of the value, one `textFocus{true}`', async () => {
+    await startOn(search, '/search?q=1');
+    field().value = 'abc';
+    field().setSelectionRange(0, 0);
+    press('down');
+    sent.length = 0;
+
+    osk(true);
+
+    expect(document.activeElement).toBe(field());
+    expect([field().selectionStart, field().selectionEnd]).toEqual([3, 3]);
+    expect(factValues()).toEqual([true]);
+    expect(types().filter((type) => type === 'textFocus')).toHaveLength(1);
+  });
+
+  it('a field that has the focus from the start: `onOskOpened` is not called', async () => {
+    await fieldWithFocus();
+    const spy = vi.spyOn(driver as Required<ServiceDriver>, 'onOskOpened');
+
+    osk(true);
+
+    expect(spy).not.toHaveBeenCalled();
+    expectInputActive(field());
+  });
+
+  it('a repeated `osk{true}` calls `onOskOpened` once', async () => {
+    await startOn(search, '/search?q=1');
+    press('down');
+    const spy = vi.spyOn(driver as Required<ServiceDriver>, 'onOskOpened');
+
+    osk(true);
+    osk(true);
+
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('invisible field (width 0): nothing happens, the keyboard stays without a field, and the close restores the ring on the same result', async () => {
+    await startOn(search, '/search?q=1');
+    stub(field(), rect(1219, 12, 0, 56));
+    press('down');
+    const card = ringed()[0]!;
+    const closed = vi.spyOn(driver as Required<ServiceDriver>, 'onOskClosed');
+    sent.length = 0;
+
+    osk(true);
+    expect(ringed()).toEqual([]);
+    expect(document.activeElement).toBe(document.body);
+    expect(facts()).toEqual([]);
+
+    expect(osk(false)).toBe('handled');
+
+    expect(closed).not.toHaveBeenCalled();
+    expect(ringed()).toEqual([card]);
+    expect(facts()).toEqual([]);
+  });
+
+  it('no field in the document: nothing leaves the handler', async () => {
+    await startOn(search, '/search?q=1');
+    press('down');
+    field().remove();
+
+    expect(osk(true)).toBe('handled');
+    expect(document.activeElement).toBe(document.body);
+    expect(osk(false)).toBe('handled');
+  });
+
+  it('an `onOskOpened` exception does not leave the handler: `handled`, the ring is suspended, and a close with no field restores the ring', async () => {
+    await startOn(search, '/search?q=1');
+    press('down');
+    const card = ringed()[0]!;
+    vi.spyOn(driver as Required<ServiceDriver>, 'onOskOpened').mockImplementation(() => {
+      throw new Error('driver');
+    });
+
+    expect(osk(true)).toBe('handled');
+    expect(ringed()).toEqual([]);
+    expect(osk(false)).toBe('handled');
+
+    expect(ringed()).toEqual([card]);
+  });
+
+  it('a screen other than `search` (`browse`): the DOM focus is unchanged and no `textFocus`', async () => {
+    await startOn(browse, '/browse');
+    sent.length = 0;
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+
+    expect(osk(true)).toBe('handled');
+
+    expect(focus).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+    expect(facts()).toEqual([]);
+  });
+
+  it('modal: the ring on a modal item returns after a keyboard with no field, and after the modal closes the ring returns to the clicked card', async () => {
+    const swallowClick = (event: Event) => event.preventDefault();
+    document.addEventListener('click', swallowClick);
+    try {
+      await startOn(search, '/search?q=1');
+      stub(field(), rect(1219, 12, 0, 56));
+      const card = results()[1]!;
+      press('down');
+      press('right');
+      expect(ringed()).toEqual([card]);
+      press('ok');
+      const modal = openModal();
+      await settle();
+      const action = ringed()[0]!;
+      expect(modal.contains(action)).toBe(true);
+      const closed = vi.spyOn(driver as Required<ServiceDriver>, 'onOskClosed');
+
+      osk(true);
+      expect(ringed()).toEqual([]);
+      osk(false);
+
+      expect(closed).not.toHaveBeenCalled();
+      expect(ringed()).toEqual([action]);
+
+      modal.remove();
+      await settle();
+
+      expect(ringed()).toEqual([card]);
+    } finally {
+      document.removeEventListener('click', swallowClick);
+    }
+  });
+
+  it('lost `osk{false}`: an `action` with no field restores the ring and moves from it, with no `onOskClosed`', async () => {
+    await startOn(search, '/search?q=1');
+    stub(field(), rect(1219, 12, 0, 56));
+    press('down');
+    const first = ringed()[0]!;
+    const closed = vi.spyOn(driver as Required<ServiceDriver>, 'onOskClosed');
+    osk(true);
+
+    press('right');
+
+    expect(closed).not.toHaveBeenCalled();
+    expect(ringed()).toHaveLength(1);
+    expect(ringed()[0]).toBe(results()[results().indexOf(first) + 1]);
+  });
+
+  it('a field that got `input-active` and lost the focus still counts as a keyboard with a field: `onOskClosed`, J3', async () => {
+    await startOn(search, '/search?q=1');
+    press('down');
+    press('right');
+    const closed = vi.spyOn(driver as Required<ServiceDriver>, 'onOskClosed');
+    osk(true);
+    expect(document.activeElement).toBe(field());
+    field().blur();
+    expect(field().style.getPropertyValue('caret-color')).toBe('');
+
+    osk(false);
+
+    expect(closed).toHaveBeenCalledTimes(1);
+    expect(ringed()).toEqual([results()[0]]);
+  });
+
+  it('keyboard with a field: `osk{false}` as before, J3 and `textFocus{false}`', async () => {
+    await startOn(search, '/search?q=1');
+    press('down');
+    osk(true);
+    sent.length = 0;
+
+    osk(false);
+
+    expect(factValues()).toEqual([false]);
+    expect(ringed()).toEqual([results()[0]]);
+    expect(document.activeElement).toBe(document.body);
   });
 });
 

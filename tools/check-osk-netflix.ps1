@@ -29,6 +29,9 @@
          address stays; F2 again closes it (`oskClosed` reason `keyboard`, action `keyboard`). A keydown the page does see is the problem `bare: the page saw
          keydown x<n> <breakdown> <origins>` with a `page-keys` record (ticket 11.17, DW-302, Get-PageKeysProblem of tools/check-netflix-dpad/helpers.ps1: the keys, the
          step and the foreground owner of each, and its class `product`, `device` or `text`; the same text and record in step 3 as `type`), so the next unstable one shows its source.
+         Ticket 13.13 (AD-8 "Zamkniecie OSK bez pola", DW-299): before F2 the ring stands on a card of a row (the D-pad puts it there); after the close it stands on the same
+         card: the same `href`, the same row index and a rectangle within 2 px, one ring (record `bare-ring-kept`, Get-BareRingProblems; the `href` is compared on the page,
+         only booleans and a distance leave it). With the keyboard open there is no ring.
       2. open: up to the header, right to the search icon, OK. `oskOpened` (textFocus), the window is shown by the WindowManager (`oskWindowShown`, timings in
          the evidence). M1, M2 (foreground and `document.hasFocus()` and the field's focus unchanged, `input-active` and no ring), screenshot `osk-open.png`.
          Ticket 8.23 (AD-8, "Kursor stoi tam, gdzie go zostawiono", DW-287): the cursor stood at the corner of the browser window, outside the keyboard window, and it
@@ -84,10 +87,12 @@
          foreground>background of the app within 1.5 s of it, here and after every other Back of the check; ticket 11.17: within Get-ShellAfterBackBudgetMs of the
          module, 1.5 s with the default `foregroundSettleMs` of 300 ms and longer with a larger one (DW-293), and no `foregroundChanged owner=shell` either, DW-291).
          Ticket 8.23: the cursor stays where it was (`cursor-still-back`).
-      5b. (ticket 8.25) a field that shows up after the keyboard opened without one: on the results after step 5, F2 opens the keyboard (`field` false), the check
-         focuses the search field itself, `oskFieldGained` names the same show and `oskClosed` does not come between, the window keeps its height (+- 2 physical
-         px; ticket 11.15, DW-300: the strip of the hint stays reserved, so the cursor clip, a rectangle inside the window, does not shrink under the cursor; stage
-         `late-field-window`, field `unchanged`), a letter of the panel reaches `?q=`, Back closes it like a keyboard with a field.
+      5b. (ticket 8.25, ticket 13.13) a field that shows up after the keyboard opened without one: on the results after step 5, F2 opens the keyboard (`field` false)
+         and the PAGE gives the search field the focus (DW-299, `onOskOpened` of the Netflix driver; the check does not focus it): `oskFieldGained` names the same show within 3 s
+         and `oskClosed` does not come between, the field is `document.activeElement` with the caret at the end (record `search-field-given`: booleans and the length only,
+         Get-SearchFieldGivenProblems), the window keeps its height (+- 2 physical px; ticket 11.15, DW-300: the strip of the hint stays reserved, so the cursor clip,
+         a rectangle inside the window, does not shrink under the cursor; stage `late-field-window`, field `unchanged`), a letter of the panel reaches `?q=`, Back closes it
+         like a keyboard with a field, with the ring on the first result and the field blurred.
       6 (round 1, ticket 8.25) Over the home screen, after the first Home: F2, F2, F2 and Home: `oskOpened` without `appId` (`field` false) with `snapshotPublished` `shellOsk` true,
          `oskClosed` reason `keyboard`, `shellOsk` false, a second `oskOpened`, then Home closes it (`oskClosed` reason `exit`, action `home`, `shellOsk` false); the
          shell stays on top and OK on the tile brings the same app back.
@@ -402,6 +407,49 @@ $InputActiveCaret = ConvertTo-Rgb -Hex $caretMatch.Groups[1].Value
 $InputActiveShadow = '{0} 0px -2px 0px 0px inset' -f (ConvertTo-Rgb -Hex $lineMatch.Groups[1].Value)
 $StateExpression = $StateTemplate.Replace('__RING__', $ringMatch.Groups[1].Value).Replace('__KEY__', $LastProfileKey)
 $MarkExpression = $MarkTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
+# Ticket 13.13: the ring of a card before F2 and after the keyboard without a field closed. The `href`, the row index and the rectangle are kept on the page
+# (`console.info.msBareRing`, the recorder of the check) and compared there; only booleans, counts and a distance in px leave it.
+$BareRingTemplate = @'
+(() => {
+  const CARD = 'a[data-uia$="-card"]', ROW = '[data-uia^="carousel-row-section"]';
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const ringed = [...document.querySelectorAll('[style*="box-shadow"]')].filter((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important');
+  const el = ringed[0] || null;
+  const rows = [...document.querySelectorAll(ROW)];
+  const row = el ? el.closest(ROW) : null;
+  const box = el ? el.getBoundingClientRect() : null;
+  const here = { href: el ? el.getAttribute('href') : null, rowIndex: row ? rows.indexOf(row) : -1, rect: box ? [box.left, box.top, box.right, box.bottom] : null };
+  if (__MARK__) console.info.msBareRing = here;
+  const mark = console.info.msBareRing || null;
+  return JSON.stringify({
+    ringCount: ringed.length,
+    onCard: !!el && el.matches(CARD) && here.href !== null && here.rowIndex >= 0,
+    sameHref: !!mark && here.href !== null && here.href === mark.href,
+    sameRow: !!mark && here.rowIndex >= 0 && here.rowIndex === mark.rowIndex,
+    maxShift: mark && mark.rect && here.rect ? Math.max(...here.rect.map((v, i) => Math.abs(v - mark.rect[i]))) : null
+  });
+})()
+'@
+$BareRingMarkExpression = $BareRingTemplate.Replace('__RING__', $ringMatch.Groups[1].Value).Replace('__MARK__', 'true')
+$BareRingReadExpression = $BareRingTemplate.Replace('__RING__', $ringMatch.Groups[1].Value).Replace('__MARK__', 'false')
+# Ticket 13.13 (DW-299): the facts of the search field after the page gave it the focus: values of the page compared on the page, the length only leaves it.
+$SearchFieldFactsExpression = "(()=>{const f=document.querySelector('input[data-uia=`"navigation+actions+search+input`"]');if(!f)return JSON.stringify({found:false});return JSON.stringify({found:true,activeIsField:document.activeElement===f,caretAtEnd:f.selectionStart===f.value.length&&f.selectionEnd===f.value.length,length:f.value.length});})()"
+# Ticket 13.13 (J3): the ring stands on the first visible result of the gallery.
+$FirstResultRingExpression = @'
+(() => {
+  const CARD = 'a[data-uia$="-card"]';
+  const probe = document.createElement('div');
+  probe.style.setProperty('box-shadow', '__RING__');
+  const want = probe.style.getPropertyValue('box-shadow');
+  const ringed = [...document.querySelectorAll('[style*="box-shadow"]')].filter((c) => c.style.getPropertyValue('box-shadow') === want && c.style.getPropertyPriority('box-shadow') === 'important');
+  const first = [...document.querySelectorAll('[data-uia="gallery"] ' + CARD)].find((c) => { const b = c.getBoundingClientRect(); return b.width > 0 && b.left >= 0 && b.right <= innerWidth; }) || null;
+  const field = document.querySelector('input[data-uia="navigation+actions+search+input"]');
+  return JSON.stringify({ ringCount: ringed.length, onFirst: !!first && ringed[0] === first, firstInView: !!first, ringUia: ringed[0] ? ringed[0].getAttribute('data-uia') : null, fieldFocused: !!field && document.activeElement === field });
+})()
+'@
+$FirstResultRingExpression = $FirstResultRingExpression.Replace('__RING__', $ringMatch.Groups[1].Value)
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Stop-CouldNotRun $lockReason }
 if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" }
@@ -1073,6 +1121,32 @@ function Get-ShortHoldProblems {
     return $problems.ToArray()
 }
 
+function Get-BareRingProblems {
+    # Ticket 13.13 (AD-8 "Zamkniecie OSK bez pola"), pure: the facts of the page before F2 (`Before`: `ringCount`, `onCard`) and after the keyboard without a field closed
+    # (`After`: `ringCount`, `sameHref`, `sameRow`, `maxShift`, the largest distance in px of an edge of the card from its place before). The same card, row and place, one ring.
+    param([object]$Before, [object]$After)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($Before.ringCount -ne 1 -or $Before.onCard -ne $true) { $problems.Add("bare-ring: before F2 the page had $($Before.ringCount) rings, on a card $($Before.onCard); the ring was not set up, so the close was not measured"); return $problems.ToArray() }
+    if ($After.ringCount -ne 1) { $problems.Add("bare-ring: $($After.ringCount) rings after the keyboard without a field closed, expected 1 (the ring stays where it was)") }
+    if ($After.sameHref -ne $true) { $problems.Add('bare-ring: the ring is not on the card of the same href after the close') }
+    if ($After.sameRow -ne $true) { $problems.Add('bare-ring: the ring is not in the row of the same index after the close') }
+    if ($null -eq $After.maxShift -or [double]$After.maxShift -gt 2) { $problems.Add("bare-ring: the card moved $($After.maxShift) px from its place before the keyboard, expected within 2") }
+    return $problems.ToArray()
+}
+
+function Get-SearchFieldGivenProblems {
+    # Ticket 13.13 (DW-299), pure: on the results the keyboard opened without a field and the page gave the search field the focus. `Gained`: an `oskFieldGained` came within
+    # 3 s; `SameShow`: of the same show as the `oskOpened`; `ClosedBetween`: an `oskClosed` came meanwhile; `ActiveIsField` and `CaretAtEnd`: the facts of the page.
+    param([bool]$Gained, [bool]$SameShow, [bool]$ClosedBetween, [bool]$ActiveIsField, [bool]$CaretAtEnd)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not $Gained) { $problems.Add('search-field-given: no oskFieldGained within 3 s of the keyboard opening on the results, so the page did not give the field the focus (DW-299)'); return $problems.ToArray() }
+    if (-not $SameShow) { $problems.Add('search-field-given: oskFieldGained names another show than the oskOpened') }
+    if ($ClosedBetween) { $problems.Add('search-field-given: oskClosed came between oskOpened and oskFieldGained') }
+    if (-not $ActiveIsField) { $problems.Add('search-field-given: the search field is not document.activeElement after oskFieldGained') }
+    if (-not $CaretAtEnd) { $problems.Add('search-field-given: the caret of the search field is not at the end of its value') }
+    return $problems.ToArray()
+}
+
 function Get-AfterCloseSampleProblems {
     # Ticket 11.17 (DW-276), pure: the cursor stays where it was when the keyboard closes (ticket 8.23), and the page holds the hover off. `Samples` are the facts of the
     # CSS point of the cursor, taken every 100 ms or so from the close on (`t` ms since it, `inView`, `inCard`, `cardHovered`, `previewOpen`, `pointerSheetOn`).
@@ -1315,6 +1389,11 @@ try {
     $bareShownBefore = Get-Count -App $app -Msg 'oskWindowShown'
     $bareActivatedBefore = Get-Count -App $app -Msg 'oskWindowActivated'
     $bareDroppedBefore = (Get-Count -App $app -Msg 'textInsertDropped') + (Get-Count -App $app -Msg 'oskTextDropped')
+    # Ticket 13.13: the ring on a card of a row before F2 (the D-pad puts it there), so the close of the keyboard without a field can be seen to give it back.
+    $bareRingState = Get-State
+    for ($guard = 0; ($bareRingState.ringCount -ne 1 -or [string]$bareRingState.uia -notlike '*-card') -and $guard -lt 3; $guard++) { $bareRingState = Press-Arrow -App $app -Key 'down' }
+    $bareRingBefore = (Invoke-PageEvaluate -Expression $BareRingMarkExpression) | ConvertFrom-Json
+    Note "bare: the ring before F2: $($bareRingBefore.ringCount) rings, on a card $($bareRingBefore.onCard)"
     Note 'injected the keyboard button (F2) over the page without a field, bare'
     Send-Key -Vk $vks['keyboard']
     if (-not (Wait-OskOpened -Before $bareOpenedBefore -Step 'bare')) { throw 'bare: the keyboard did not open on the keyboard button without a field, so the rest cannot run' }
@@ -1351,6 +1430,10 @@ try {
     Send-Key -Vk $vks['keyboard']
     Wait-OskClosed -ClosedBefore $bareClosedBefore -DeliveredBefore $bareDeliveredBefore -Reason 'keyboard' -Step 'bare-close'
     Start-Sleep -Milliseconds 800
+    # Ticket 13.13 (DW-299): the keyboard without a field gives the ring back to the card it took it from.
+    $bareRingAfter = (Invoke-PageEvaluate -Expression $BareRingReadExpression) | ConvertFrom-Json
+    Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'bare-ring-kept'; ringsBefore = $bareRingBefore.ringCount; onCardBefore = $bareRingBefore.onCard; ringsAfter = $bareRingAfter.ringCount; sameHref = $bareRingAfter.sameHref; sameRow = $bareRingAfter.sameRow; maxShift = $bareRingAfter.maxShift })
+    foreach ($ringProblem in @(Get-BareRingProblems -Before $bareRingBefore -After $bareRingAfter)) { Problem $ringProblem }
 
     # 2. Open: M1, M2.
     Enter-Step -Id '2' -Title 'open over the search field (M1, M2)'
@@ -1926,6 +2009,9 @@ try {
         $lateOpenedBefore = Get-Count -App $app -Msg 'oskOpened'
         $lateIgnoredBefore = Get-Count -App $app -Msg 'oskIgnored'
         $lateShownBefore = Get-Count -App $app -Msg 'oskWindowShown'
+        # Before F2: the page gives the field the focus inside the delivery of `osk{true}` (DW-299), so `oskFieldGained` follows `oskOpened` within a few ms.
+        $lateGainedBefore = Get-Count -App $app -Msg 'oskFieldGained'
+        $lateClosedBefore = Get-Count -App $app -Msg 'oskClosed'
         Note 'injected the keyboard button (F2) on the results with the field blurred'
         Send-Key -Vk $vks['keyboard']
         if (-not (Wait-OskOpened -Before $lateOpenedBefore -Step 'late-field')) { throw 'late-field: the keyboard did not open on the keyboard button, so the rest cannot run' }
@@ -1934,18 +2020,26 @@ try {
         if ((Get-Count -App $app -Msg 'oskIgnored') -ne $lateIgnoredBefore) { Problem 'late-field: the keyboard button was ignored (oskIgnored)' }
         Assert-OskShown -Step 'late-field' -ShownBefore $lateShownBefore
         $latePanelBare = Invoke-PerMonitor { Get-PanelPoints }
-        $lateGainedBefore = Get-Count -App $app -Msg 'oskFieldGained'
-        $lateClosedBefore = Get-Count -App $app -Msg 'oskClosed'
         $lateLength = Get-QueryLength -EmptyAsZero
-        Note 'the check focuses the search field of the page'
-        [void](Invoke-PageEvaluate -Expression "(()=>{const f=document.querySelector('input[data-uia=`"$FieldUia`"]');if(!f)return false;f.focus();return document.activeElement===f;})()")
-        if (-not (Wait-For -Seconds 4 -Condition { (Get-Count -App $app -Msg 'oskFieldGained') -gt $lateGainedBefore })) { Problem 'late-field: no oskFieldGained within 4 s of the field getting the focus' }
-        else {
+        # Ticket 13.13 (DW-299): the check does not touch the field. The page gives it the focus (`onOskOpened`), so `oskFieldGained` of the same show follows on its own.
+        Note 'waiting for the page to give the search field the focus (oskFieldGained)'
+        $lateGained = Wait-For -Seconds 3 -Condition { (Get-Count -App $app -Msg 'oskFieldGained') -gt $lateGainedBefore }
+        $lateSameShow = $false
+        if ($lateGained) {
             $gained = @(Get-RunEntries -ProcessId $app.Id -Msg 'oskFieldGained' | Select-Object -Skip $lateGainedBefore)[0]
-            if ([string]$gained.data.showId -cne [string]$lateEntry.data.showId) { Problem "late-field: oskFieldGained showId $($gained.data.showId), expected the show of the open ($($lateEntry.data.showId))" }
+            $lateSameShow = ([string]$gained.data.showId -ceq [string]$lateEntry.data.showId)
             if ([string]$gained.data.appId -cne $AppId) { Problem "late-field: oskFieldGained appId $($gained.data.appId), expected $AppId" }
         }
-        if ((Get-Count -App $app -Msg 'oskClosed') -ne $lateClosedBefore) { Problem 'late-field: the keyboard closed when the field appeared' }
+        $lateClosedBetween = ((Get-Count -App $app -Msg 'oskClosed') -ne $lateClosedBefore)
+        $lateField = (Invoke-PageEvaluate -Expression $SearchFieldFactsExpression) | ConvertFrom-Json
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'search-field-given'; gained = $lateGained; sameShow = $lateSameShow; closedBetween = $lateClosedBetween; activeIsField = ($lateField.activeIsField -eq $true); caretAtEnd = ($lateField.caretAtEnd -eq $true); length = $lateField.length })
+        foreach ($givenProblem in @(Get-SearchFieldGivenProblems -Gained $lateGained -SameShow $lateSameShow -ClosedBetween $lateClosedBetween -ActiveIsField ($lateField.activeIsField -eq $true) -CaretAtEnd ($lateField.caretAtEnd -eq $true))) { Problem $givenProblem }
+        if (-not $lateGained) {
+            # The rest of the step needs a field with the focus, so it stays measurable: the check gives it, and the problem above stands.
+            Note 'the page did not give the field the focus: the check focuses it for the rest of the step'
+            [void](Invoke-PageEvaluate -Expression "(()=>{const f=document.querySelector('input[data-uia=`"$FieldUia`"]');if(!f)return false;f.focus();return document.activeElement===f;})()")
+            [void](Wait-For -Seconds 4 -Condition { (Get-Count -App $app -Msg 'oskFieldGained') -gt $lateGainedBefore })
+        }
         # DW-300 (ticket 11.15): the hint line goes, the strip it stood in stays, so the window does not change its height. A shrink would come within a moment of
         # the target (the panel presents at once), so the height is read after a pause, not at the first sample, which would pass before a late shrink.
         Start-Sleep -Milliseconds 800
@@ -1957,11 +2051,19 @@ try {
         $lateEntryKey = Press-OskKey -Key 'ok' -Step 'late-field-letter'
         if ($null -ne $lateEntryKey -and $lateEntryKey.data.typed -ne $true) { Problem 'late-field: OK on the key typed nothing' }
         if (-not (Wait-For -Seconds $TypeSeconds -Condition { (Get-QueryLength -EmptyAsZero) -eq ($lateLength + 1) })) { Problem "late-field: /search?q= did not grow by one character within $TypeSeconds s of the letter" }
+        # The results of the new query may still be loading: wait for a card in view, so the ring of the close (J3) has a first result to stand on.
+        [void](Wait-For -Seconds 6 -Condition { ((Invoke-PageEvaluate -Expression $FirstResultRingExpression) | ConvertFrom-Json).firstInView -eq $true })
+        Start-Sleep -Milliseconds 500
         $lateCloseBefore = Get-Count -App $app -Msg 'oskClosed'
         $lateDeliveredBefore = Get-Count -App $app -Msg 'pageOskDelivered'
         [void](Press-OskKey -Key 'back' -Step 'late-field-back')
         Wait-OskClosed -ClosedBefore $lateCloseBefore -DeliveredBefore $lateDeliveredBefore -Reason 'back' -Step 'late-field-back'
         Start-Sleep -Milliseconds 800
+        # Ticket 13.13 (J3): a keyboard that opened without a field and got one closes like a keyboard with a field: the ring on the first result, the field blurred.
+        $lateAfter = (Invoke-PageEvaluate -Expression $FirstResultRingExpression) | ConvertFrom-Json
+        Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'late-field-back-ring'; ringCount = $lateAfter.ringCount; onFirst = $lateAfter.onFirst; firstInView = $lateAfter.firstInView; ringUia = $lateAfter.ringUia; fieldFocused = $lateAfter.fieldFocused })
+        if ($lateAfter.ringCount -ne 1 -or $lateAfter.onFirst -ne $true) { Problem "late-field-back: after Back the ring is not on the first result ($($lateAfter.ringCount) rings, on the first $($lateAfter.onFirst))" }
+        if ($lateAfter.fieldFocused -eq $true) { Problem 'late-field-back: the field still has the focus after Back' }
         Save-Evidence -Stage 'osk-late-field' -Window $window
     }
 
