@@ -1,6 +1,13 @@
 # Team override for bmad-agent-po (MediaStation). Merge rules: header of the skill's customize.toml.
 # Store: nimbalyst, active since 2026-11-29 in _bmad/custom/ticketing-store-config.toml.
 
+[agent]
+# Team rules on the method (customize.toml: "Team rules on the method go in `persistent_facts`").
+persistent_facts = [
+  # Retro epic-daily-use D6 (A5a), 2026-11-30.
+  "When a ticket's `verify` or acceptance criteria ask for a test that fails before the fix, write it as a red assertion on the old logic, never a compile error of the test project on the base. When the test needs a new type, `verify` says how to get the red assertion: put a minimal stub of the type on the base, or test the behaviour through an interface that already exists. The plan records the names of the red tests and their assertion messages as the evidence.",
+]
+
 [workflow]
 # Same as the upstream default; set here so the team choice stays if upstream changes it (2026-11-29).
 publication = "at_inception"
