@@ -40,8 +40,10 @@ const px = (value: string | undefined, what: string): number => {
 const tab = rule('.tab');
 const dot = rule('.tab-running-dot');
 
-// padding: top right bottom left; the geometry needs the right one.
-const paddingRight = px((declaration(tab, 'padding') ?? '').split(/\s+/)[1], '.tab padding-right');
+// padding: top right bottom left; the geometry needs the right and the left one.
+const paddingParts = (declaration(tab, 'padding') ?? '').split(/\s+/);
+const paddingRight = px(paddingParts[1], '.tab padding-right');
+const paddingLeft = px(paddingParts[3], '.tab padding-left');
 const right = px(declaration(dot, 'right'), '.tab-running-dot right');
 const width = px(declaration(dot, 'width'), '.tab-running-dot width');
 // box-shadow: 0 0 0 <spread> <colour>; the halo is the spread.
@@ -55,6 +57,15 @@ describe('the running dot on a tab', () => {
   it('keeps the halo 24px or more from the end of the label', () => {
     // The label ends at the padding-right of the pill; the dot is out of the flow, so it does not move the label.
     expect(paddingRight - (right + width + halo)).toBeGreaterThanOrEqual(MIN_GAP);
+  });
+
+  it('centres the label in the pill: the left and right padding are equal, with or without the dot (DW-400)', () => {
+    expect(paddingLeft).toBe(paddingRight);
+    // The dot is out of the flow, so a tab without the dot has the same symmetric padding and no empty space on the right.
+    expect(declaration(dot, 'position')).toBe('absolute');
+    // The halo keeps 24px to the label end (at padding-right) and to the right edge of the pill.
+    expect(paddingRight - (right + width + halo)).toBe(MIN_GAP);
+    expect(right - halo).toBe(MIN_GAP);
   });
 
   it('takes the dot out of the flow and gives .tab the padding, so the dot does not change the pill width', () => {

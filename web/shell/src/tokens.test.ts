@@ -145,6 +145,12 @@ describe('tokens.css mirrors the frontmatter of DESIGN.md', () => {
     expect(property('--tab-padding-left')).toBe(left);
   });
 
+  it('the left and right padding of components.tab are equal, so the label is centred (DW-400)', () => {
+    const [, right, , left] = token('components.tab.padding').split(/\s+/);
+    expect(left).toBe(right);
+    expect(property('--tab-padding-left')).toBe(property('--tab-padding-right'));
+  });
+
   it('--font-family starts from Roboto Flex, the family of every typography token', () => {
     expect(property('--font-family')).toContain("'Roboto Flex'");
     expect(token('typography.body.fontFamily')).toBe('Roboto Flex');
