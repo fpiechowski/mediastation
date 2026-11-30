@@ -172,7 +172,7 @@ components:
     fontWeight: '650'
   tab:
     height: 64px
-    padding: 0 68px 0 32px
+    padding: 0 68px 0 68px
     radius: '{rounded.full}'
     gap: '{spacing.2}'
     textColor: '{colors.text-3}'
@@ -190,7 +190,7 @@ components:
     position: 'poza przepływem (absolute) wewnątrz pigułki tab'
     verticalAlign: 'środek kropki na środku wysokości pigułki (top 50%, translateY(-50%); przy 64px środek na 32px)'
     right: 28px
-    note: 'Kropka z halo (20px) zajmuje 24–44px od prawej krawędzi pigułki. Padding-right 68px daje {spacing.4} (24px) od halo do końca napisu i {spacing.4} od halo do prawej krawędzi pigułki. Każda zakładka ma padding-right 68px, także bez kropki (decyzja 2026-11-29 (auto), Sally, ticket 14.12). Pojawienie się i zniknięcie kropki nie zmienia szerokości pigułki ani położenia napisów, w każdym stanie zakładki (nieaktywna, aktywna, z fokusem).'
+    note: 'Kropka z halo (20px) zajmuje 24–44px od prawej krawędzi pigułki. Padding-right 68px daje {spacing.4} (24px) od halo do końca napisu i {spacing.4} od halo do prawej krawędzi pigułki. Każda zakładka ma padding 68px z lewej i z prawej, także bez kropki, więc napis jest na środku pigułki (decyzja 2026-11-30 (auto), Sally, DW-400; zastępuje padding 0 68px 0 32px z decyzji 2026-11-29 (auto), ticket 14.12). Zakładka bez kropki jest symetryczna; w zakładce z kropką kropka leży w prawym paddingu, naprzeciw pustego lewego paddingu. Pojawienie się i zniknięcie kropki nie zmienia szerokości pigułki ani położenia napisów, w każdym stanie zakładki (nieaktywna, aktywna, z fokusem).'
   tile:
     width: 544px
     height: 306px
@@ -366,7 +366,7 @@ components:
     align: right
     right: '{spacing.gutter}'
     maxLines: 1
-    note: 'Linia pod przyciskiem aktualizacji, wyrównana do prawej krawędzi nagłówka: top = {spacing.bar-top} + 48px + {spacing.2}; dół ok. 150px, 22px nad {spacing.tabs-top}. Treść: „Nowa wersja <wersja>” (idle, downloading, applying), komunikat błędu (failed) albo komunikat po rollbacku (bez przycisku). <wersja> = semver bez „v”. Kontrast text-2 / ground 11.2:1. Poziomo nie nachodzi na rząd zakładek (zakładki kończą się ok. 730px, najdłuższa linia ok. 930px od prawej).'
+    note: 'Linia pod przyciskiem aktualizacji, wyrównana do prawej krawędzi nagłówka: top = {spacing.bar-top} + 48px + {spacing.2}; dół ok. 150px, 22px nad {spacing.tabs-top}. Treść: „Nowa wersja <wersja>” (idle, downloading, applying), komunikat błędu (failed) albo komunikat po rollbacku (bez przycisku). <wersja> = semver bez „v”. Kontrast text-2 / ground 11.2:1. Poziomo nie nachodzi na rząd zakładek (zakładki kończą się ok. 840px, najdłuższa linia ok. 930px od prawej).'
   config-error:
     background: '{colors.ground}'
     titleTypography: '{typography.card-title}'
@@ -494,7 +494,7 @@ Obrys fokusu przyjmuje promień elementu (`outline-offset: 0`) — w shellu i w 
 | **Tile** (`tile`, `tile-focused`, `tile-meta`) | 544×306, `{rounded.tile}`, gradient 160° od `{colors.tile-gradient-top}`, wordmark aplikacji `{typography.tile-mark}` na środku; pod spodem nazwa + linia stanu | Spoczynek: nazwa `{typography.tile-name-unfocused}`, `{colors.text-3}`. Fokus: ring, nazwa `{typography.tile-name}`, `{colors.text}`. Stany cyklu życia → chip + linia stanu (tabela niżej). Przykłady: [`mockups/key-home-video.html`](mockups/key-home-video.html) (Background), [`mockups/key-home-failed-appmenu.html`](mockups/key-home-failed-appmenu.html) (Failed, Starting) |
 | **Chip** (`chip`, `chip-*`) | Pigułka 44px w lewym dolnym rogu kafelka (inset 24px), tło `{colors.scrim}`, ikona 22px z **Material Symbols Rounded** + krótki tekst | Tylko krótka etykieta; pełny komunikat idzie do linii stanu (tabela niżej) |
 | **State dot** (`state-dot`) | Kropka 10px `{colors.accent}` przed linią stanu kafelka | Tylko Background („W tle · …”) |
-| **Tab** (`tab`, `tab-active`, `tab-focused`, `tab-running-dot`) | Pigułka 64px, padding 0 68px 0 32px (prawy padding rezerwuje miejsce na kropkę w każdej zakładce) | Nieaktywna: tekst `{colors.text-3}`. Aktywna bez fokusu: tło `{colors.surface-2}`, tekst `{colors.text}`. Fokus: `focus-pill`. Kropka 12px `{colors.accent}` z halo `{colors.accent-halo}` = w zakładce działa coś w tle. Położenie: po prawej stronie pigułki, 28px od prawej krawędzi, wycentrowana w pionie (środek kropki na środku wysokości pigułki), poza przepływem, w obrębie prawego paddingu; halo ma 24px do końca napisu i 24px do prawej krawędzi pigułki; nic nie skacze, gdy kropka się pojawia albo znika. Decyzja 2026-11-29 (auto), Sally, ticket 14.12: asymetryczny padding dla każdej zakładki zamiast symetrycznego 68px; rząd 3 zakładek rośnie o ok. 108px (koniec ok. 730px) i mieści się w 1920px |
+| **Tab** (`tab`, `tab-active`, `tab-focused`, `tab-running-dot`) | Pigułka 64px, padding 0 68px 0 68px (napis na środku; prawy padding rezerwuje miejsce na kropkę, lewy padding ma tę samą szerokość, więc zakładka bez kropki jest symetryczna) | Nieaktywna: tekst `{colors.text-3}`. Aktywna bez fokusu: tło `{colors.surface-2}`, tekst `{colors.text}`. Fokus: `focus-pill`. Kropka 12px `{colors.accent}` z halo `{colors.accent-halo}` = w zakładce działa coś w tle. Położenie: po prawej stronie pigułki, 28px od prawej krawędzi, wycentrowana w pionie (środek kropki na środku wysokości pigułki), poza przepływem, w obrębie prawego paddingu; halo ma 24px do końca napisu i 24px do prawej krawędzi pigułki; nic nie skacze, gdy kropka się pojawia albo znika. Decyzja 2026-11-30 (auto), Sally, DW-400 (uwaga użytkownika z odbioru epic-daily-use: zakładka bez kropki wygląda na dłuższą po prawej): symetryczny padding 68px dla każdej zakładki zamiast asymetrycznego 0 68px 0 32px z 14.12. Szerokość pigułki zależna od kropki odrzucona: kropka pojawia się i znika także wtedy, gdy ekran główny jest widoczny (EXPERIENCE.md: aplikacja przechodzi w tło ekranem głównym; aplikacja w tle się kończy), i wtedy zakładki na prawo przesunęłyby się o 36px pod fokusem. Rząd 3 zakładek rośnie o kolejne ok. 108px (koniec ok. 840px) i mieści się w 1920px |
 | **Rate row** (`rate-row`) | Nagłówek „Do oceny” `{typography.section-title}` + poziomy wiersz kart | Peek i scroll: geometria w Layout & Spacing, zachowanie w `EXPERIENCE.md` → Scroll Home. Pusty: wiersz znika |
 | **Card „Do oceny”** (`card-do-oceny`) | 820×288 (focused 940×408), `{rounded.card}`, `{colors.surface}`; QR po lewej; tytuł `{typography.card-title}` max 2 linie, podtytuł (`{colors.text-3}`), podpowiedź (`{colors.text-2}`, 1 linia), przyciski na dole. Ilustracja: [`mockups/key-home-video.html`](mockups/key-home-video.html) | Fokus na przyciskach karty, nie na całej karcie |
 | **QR** (`qr`) | Białe pole ok. 240px (focused ok. 360px), quiet zone ≥ 4 moduły, moduły w pełnych px, ECC L, `{rounded.qr}`, moduły `{colors.qr-ink}` | Statyczny; nigdy nie dostaje fokusu |
