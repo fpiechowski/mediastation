@@ -4350,3 +4350,12 @@ severity: low (rzadki sposób naprawy; kopia jako nowy plik, przeniesienie, usun
 reason: 14.15 liczy stempel jako maksimum z czasu zapisu folderu `config\` oraz czasu zapisu i utworzenia plików. NTFS przy nadpisaniu istniejącego pliku (także „Zamień” w Explorerze) nie zmienia czasu utworzenia, bierze czas zapisu ze źródła i nie rusza czasu folderu, więc stempel się nie zmienia. Wykryłby to tylko skrót treści `config\*.json` zapisany we wpisie `configErrors`: to zmiana `RejectedVersions`, `SupervisorRun` i formatu `rejected-versions.json` (wpis 14.14 i AD-17), poza zakresem 14.15 (decyzja 2026-11-29 (auto)). Przy okazji: komentarze `IConfigStamp` w `SupervisorRun.cs` i `ConfigChanged` w `RejectedVersions.cs` mówią jeszcze „newest write time of a file”, a stempel liczy też czas utworzenia i czas folderu; popraw je razem ze zmianą wpisu 14.14. Czas folderu rusza też `ShellWindow.OnLoaded`, gdy tworzy brakujący `config\icons` (tylko przy pierwszym uruchomieniu powłoki bez tego folderu), co mogłoby raz wyczyścić wpis bez zmiany configu: skutek to jedna próba startu więcej.
 owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
 status: open
+
+### DW-400: Zakładka bez kropki ma po prawej puste miejsce na kropkę, więc jest szersza niż jej napis.
+origin: szybki odbiór epic-daily-use na UM760, punkt Q4 (`tickets/epic-daily-use/epic-daily-use-um760-acceptance.md`), 2026-11-30, decyzja użytkownika, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
+location: `web/shell/src` (styl `.tab`, `tab.padding` `0 68px 0 32px`), DESIGN.md (`tab.padding`, `tab-running-dot`)
+source_spec: epic-daily-use, ticket 14.12 (bilet 19)
+severity: low (wygląd; nie blokuje odbioru, słowa użytkownika)
+reason: 14.12 dał każdej zakładce stały prawy padding 68 px, żeby kropka uruchomionej aplikacji miała odstęp 24 px od napisu i od krawędzi. Zakładka bez kropki ma ten sam padding, więc wygląda na dłuższą po prawej stronie, jakby czekała na kropkę (zrzut z odbioru: aktywna zakładka „Audio” bez kropki). Użytkownik chce, żeby zakładka bez kropki miała szerokość tylko na napis, a dodatkowe miejsce po prawej dostała tylko zakładka z kropką (np. prawy padding zależny od obecności `.tab-running-dot`). Zmiana tokenów DESIGN.md należy do UX (Sally), potem test Vitest `tabRunningDot.test.ts` dla obu wariantów.
+owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP)
+status: open
