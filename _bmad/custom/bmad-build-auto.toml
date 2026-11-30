@@ -25,5 +25,7 @@ When planning: write each acceptance criterion and `verify` item that needs the 
 When the plan holds a `## Verification checks` section (`## E2E checks` in a plan from before 2026-11-28) whose last verdict is `fail`, fix every failure it lists, and turn each one into a regression test or a repeatable smoke check before you finish.
 
 `followup_review_recommended` is set only by step-04's Finalize, from the count of findings that pass patched, as that step says. When planning, leave it as the template sets it (`false`). Never set it, or write that an independent review is needed, because of the ticket's `risk`, the path it touches, a brief, an entry's or epic's Notes or a retrospective lesson: the flag is the only trigger of the independent review (the user's decision, 2026-11-15).
+
+Leave `oversized` out of the plan's frontmatter `warnings`, whatever the plan's size (step-02, "Warning check"): this project's plans carry an I/O matrix and a command record, so every plan passed 1600 tokens (13 of 13 in epic-daily-use) and the warning no longer told anyone anything (retro of epic-daily-use, A4c; 2026-11-30 (auto)). `multiple-goals` stays.
 """
 ]

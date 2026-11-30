@@ -22,7 +22,7 @@ live_checks = false
 
 # Each check runs once in the worktree; a flaky test is a DW entry, not a reason to run a check again.
 merge_checks = [
-  "The .NET tests, once: with `live_checks` false, `dotnet test --filter \"Category!=Desktop\"`, which leaves out the xUnit tests with the trait `Category=Desktop` (they open real windows or Notepad and take the foreground; DW-344); with `live_checks` true, `dotnet test` in full.",
+  "The .NET tests, once: with `live_checks` false, `dotnet test --filter \"Category!=Desktop\"`, which leaves out the xUnit tests with the trait `Category=Desktop` (they open real windows or Notepad and take the foreground; DW-344); with `live_checks` true, `dotnet test` in full. Its whole output goes to `%TEMP%\\mediastation-briefs\\<ref>-merge-dotnet.log` (`*>` in PowerShell); on a non-zero exit, name each red test from its `Failed <test>` lines in the DW entry or the handoff, because a red run with no output left the failing test unknown (retro of epic-daily-use, C3).",
   "When the branch changes web/: in web/, `npm ci` if package-lock.json changed, then `npm run contracts`, `npm run typecheck` and `npm test`.",
   "When the branch changes tools/check-netflix-dpad.ps1, tools/check-netflix-dpad/, tools/check-dpad-verdict.ps1, tools/check-watch-keys-prompt.ps1, tools/check-dpad-title-steps.ps1 or tools/check-dpad-login-step.ps1: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-dpad-verdict.ps1`, `tools/check-watch-keys-prompt.ps1`, `tools/check-dpad-title-steps.ps1` and `tools/check-dpad-login-step.ps1` the same way, each exit 0, and in web/ `npm run contracts` then `npm test`, because web/page/drivers/netflix/check-watch-prompt.test.ts and check-title-walk.test.ts read tools/check-netflix-dpad/page-expressions.ps1 and check-recorder.test.ts reads tools/check-netflix-dpad/helpers.ps1.",
   "When the branch changes tools/*.ps1, tools/*.psm1, tools/check-self-test-stubs.psd1 or tools/check-netflix-dpad/: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1`, `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-run-entries.ps1` (Windows PowerShell 5.1), `pwsh -NoProfile -File tools/check-checks-module.ps1` and `pwsh -NoProfile -File tools/check-run-entries.ps1` (pwsh 7), each exit 0. They keep the helpers of tools/MediaStation.Checks.psm1 in the module (stubs only where check-self-test-stubs.psd1 lists them) and every Wait-ForegroundLock caller stopping on its reason (DW-140).",
@@ -34,6 +34,12 @@ merge_checks = [
 # the implementation on Sonnet 5.5 high, the verification stage (the E2E stage before 2026-11-28; off
 # since 2026-11-29, `verification_stage` above) on Sonnet 5.5 medium, the independent review (bmad-review) on Opus; the Ticket Lead only relays, on Sonnet low. Before that one Sonnet 5.5 high
 # session built a ticket, because Opus used too many tokens (2026-11-13). Other routes keep the defaults.
+# Watchdog hours shortened on 2026-11-30 (the user's decision): every session reports with send_prompt
+# under `reporting: "none"`, so the watchdog is the only sign of a session that stopped without a report.
+[workflow.watchdog_hours]
+lead = 2
+stage = 1
+
 [workflow.routes]
 # The Leads relay and decide on Sonnet low; the old Orchestrator (now Program and Initiative Lead) and
 # Build lead (now Epic Lead, own key since 2026-11-25) ran so too.

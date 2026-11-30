@@ -18,14 +18,14 @@ That flag is the only trigger (the user's decision, 2026-11-15): a review asked 
 - every entry of `{workflow.merge_checks}`, written out in the form for the build's `Live checks:` value, because the review session does not resolve this skill's customization; each runs once;
 - the build's `Live checks:` line; with `off`, that it runs no live item of the ticket's `verify` and no test that needs the desktop (one that opens a real window or an app, or takes the foreground; the merge checks name the filter that leaves them out), and marks each live item `not-applicable` with the reason `live checks off`;
 - that its handoff is `done`, or `blocked` on an intent gap or failed verification;
-- the stop rule: "when the skill halts, with any status, end your turn with the handoff: a `blocked` condition is the launching session's to decide or pass to its Lead, so do not investigate or work around it yourself";
-- the other brief items of `{core}/references/sessions.md` ("Launching", step 2: who launched it, tags, the handoff section).
+- the stop rule: "when the skill halts, with any status, send the handoff: a `blocked` condition is the launching session's to decide or pass to its Lead, so do not investigate or work around it yourself";
+- the other brief items of `{core}/references/sessions.md` ("Launching", step 2: who launched it, tags, the reporting section).
 
 ## The launch
 
-The Ticket Lead first takes the start usage snapshot (`--stage review`), as step 2 of "Launching a stage" in `fp-ticket-lead` says; the end snapshot follows the review's handoff. Then the launch, from the ticket's worktree, with no `useWorktree`, as `{core}/references/sessions.md` says: title `Review <ref>: <ticket title>`, `model` and `effortLevel` from the `bmad-review` route in `{workflow.routes}`, `reporting: "final"`, and this prompt:
+The Ticket Lead first takes the start usage snapshot (`--stage review`), as step 2 of "Launching a stage" in `fp-ticket-lead` says; the end snapshot follows the review's handoff. Then the launch, from the ticket's worktree, with no `useWorktree`, as `{core}/references/sessions.md` says: title `Review <ref>: <ticket title>`, `model` and `effortLevel` from the `bmad-review` route in `{workflow.routes}`, `reporting: "none"`, and this prompt:
 
 ```text
-/goal bmad-review has reviewed branch <branch> of plan <plan path>, its findings are triaged, the patches verified and committed, and this session's last message is the [handoff] (done or blocked)
+/goal bmad-review has reviewed branch <branch> of plan <plan path>, its findings are triaged, the patches verified and committed, and this session has sent its [handoff] (done or blocked) with send_prompt to the Ticket Lead
 Brief: <review brief path>. Read it fully before anything else.
 ```

@@ -30,6 +30,8 @@ The Initiative Lead's brief opens with "Use the `fp-initiative-lead` skill for t
 
 As top Lead, relay as `{core}/SKILL.md` ("The user") says: one `notify_user` with the decision, the options, the recommendation and the session to open, then end your turn. Send the user's reply to the Initiative Lead with `send_prompt` (`messageKind: "instruction"`), quoted and dated.
 
+When the user asks how far the run is, answer from the state files down the tree (`{workflow.briefs_folder}/*-state.md`, `{core}/references/sessions.md`, "The reporting contract") and the phase, not by asking the Leads below: a question wakes each of them for nothing.
+
 ## Program scope
 
 An Initiative Lead's handoff may leave under `Open` what is above an initiative: a new initiative, a change to the order of initiatives, research that spans several. The order and a new initiative's idea are the user's: put them to the user. Research or an idea to test before the user decides goes to a BMad session at your scope (`{core}/SKILL.md`, "BMad sessions at your scope"): `bmad-deep-recon`, `bmad-forge-idea` or `bmad-agent-analyst`, its output beside the initiatives (`{output_folder}/research-<topic>/`, `core.output_folder`) and committed by path; its tag is `wf-program`.

@@ -1,0 +1,3 @@
+# Each ticket branch appends one line to its epic's build-metrics.jsonl; two tickets built
+# side by side then conflict at the merge. Union keeps the lines of both (retro of epic-daily-use, C2).
+build-metrics.jsonl merge=union
