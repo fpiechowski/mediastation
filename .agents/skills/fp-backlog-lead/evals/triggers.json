@@ -1,0 +1,16 @@
+[
+  {"query": "Use the fp-backlog-lead skill for this task: invoke it before doing anything else, as Backlog Lead.", "should_trigger": true},
+  {"query": "Build the backlog: every ready standalone ticket in its own worktree, merged to master.", "should_trigger": true},
+  {"query": "zbuduj backlog, wszystkie gotowe tickety po kolei", "should_trigger": true},
+  {"query": "Drive the backlog tickets 25 and 26, then prepare their acceptance.", "should_trigger": true},
+  {"query": "As Backlog Lead, Tickets: bug-w-netflixie-podczas-odtwarzania-widac-scrollbar-przegladarki.md", "should_trigger": true},
+  {"query": "Build epic-osk: every ticket in worktrees one by one, merge them to master, then the retro.", "should_trigger": false},
+  {"query": "Write a new backlog ticket for the blurry UI on a 4K TV.", "should_trigger": false},
+  {"query": "Build backlog ticket 21 with bmad-build, with me at the checkpoints.", "should_trigger": false},
+  {"query": "What's in the backlog right now?", "should_trigger": false},
+  {"query": "Use the fp-ticket-lead skill as Ticket Lead of ticket backlog-14.", "should_trigger": false},
+  {"query": "run the program", "should_trigger": false},
+  {"query": "Sofia, refine the backlog tickets that are not refined yet.", "should_trigger": false},
+  {"query": "Prepare the acceptance plan of the delivered backlog bugs.", "should_trigger": false},
+  {"query": "Drive the backlog: refine, build and merge what is ready.", "should_trigger": true}
+]

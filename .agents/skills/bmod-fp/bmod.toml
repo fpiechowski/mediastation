@@ -2,9 +2,9 @@
 
 [bmod]
 code = "fp"
-version = "0.3.0"
+version = "0.4.0"
 update_source = "github:fpiechowski/mediastation/.agents/skills"
-skills = ["fp-acceptance", "fp-verification", "fp-lead-core", "fp-program-lead", "fp-initiative-lead", "fp-epic-lead", "fp-ticket-lead"]
+skills = ["fp-acceptance", "fp-verification", "fp-lead-core", "fp-program-lead", "fp-initiative-lead", "fp-epic-lead", "fp-backlog-lead", "fp-ticket-lead"]
 required_skills = [{ skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills" }]
 
 # Nice to have alongside. `bmad` mentions these once and does not insist.

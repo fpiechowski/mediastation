@@ -26,7 +26,7 @@ A file older than 10 minutes is stale: exit 3 again, so query again. A file with
 
 `push [<dir>] <ref> [<status>]` gives the same row and writes nothing. Use it when the plan status changes without `mark`:
 
-- **A ticket's build starts** (the Epic Lead, before it launches the Ticket Lead): `push <ref> in-progress`. On a tracker store `next` reads the tracker, so a ticket whose tracker item stays `to-do` shows `ready_to_start` again.
-- **A ticket is merged** (the Epic Lead, after `git merge` and before its `status` check): `push <ref>`, which maps the plan's `done`.
+- **A ticket's build starts** (the Epic or Backlog Lead, before it launches the Ticket Lead): `push <ref> in-progress`. On a tracker store `next` reads the tracker, so a ticket whose tracker item stays `to-do` shows `ready_to_start` again.
+- **A ticket is merged** (the Epic or Backlog Lead, after `git merge` and before its `status` check): `push <ref>`, which maps the plan's `done`.
 
 Done and dropped come only from the user or an orchestrator (the store's write verb, `board.md`). A Lead that merged a ticket is that orchestrator; any other session sends no `done`.

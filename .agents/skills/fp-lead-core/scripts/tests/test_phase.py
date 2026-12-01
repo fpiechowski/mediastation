@@ -166,6 +166,53 @@ class PhaseTest(unittest.TestCase):
         result = self.program()
         self.assertEqual((result["initiative"], result["state"]), (None, "done"))
 
+    def backlog(self, tickets: list[tuple[int, str]]) -> dict:
+        self.status = {"backlog": {"folder": "backlog", "tickets": [
+            {"epic": "backlog", "id": n, "file": f"bug-{n}.md", "ref": f"bug-{n}.md", "title": f"b{n}", "state": state}
+            for n, state in tickets]}}
+        return self.phase("--scope", "backlog")
+
+    def merge(self, branch: str) -> None:
+        git(self.root, "checkout", "-q", "-b", branch)
+        self.write(self.root / f"{branch.replace('/', '-')}.txt", "x")
+        self.commit(f"build {branch}")
+        git(self.root, "checkout", "-q", "-")
+        git(self.root, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "--no-edit", branch)
+
+    def test_backlog_delivered_needs_a_plan_then_waits_for_the_verdict(self) -> None:
+        self.commit("base")
+        self.merge("ticket/backlog-7-fix-it")
+        result = self.backlog([(7, "done"), (8, "done"), (9, "backlog")])
+        self.assertEqual(result["state"], "needs-acceptance-plan")
+        self.assertEqual([t["id"] for t in result["delivered"]], [7])  # 8 is done but was not built from a backlog branch
+        self.assertEqual(len(result["delivered"][0]["merge"]), 40)
+        self.assertEqual([t["id"] for t in result["open"]], [9])
+        plan = self.write(self.out / "backlog" / "backlog-2026-12-01-alder-acceptance.md",
+                          "---\ntickets: [bug-7.md]\nverdict:\n---\n")
+        result = self.backlog([(7, "done"), (9, "backlog")])
+        self.assertEqual((result["state"], result["delivered"]), ("awaiting-acceptance", []))
+        self.assertEqual(result["awaiting_acceptance"][0]["tickets"], ["bug-7.md"])
+        self.write(plan, "---\ntickets: [bug-7.md]\nverdict: accepted\n---\n")
+        self.assertEqual(self.backlog([(7, "done")])["state"], "clear")
+
+    def test_backlog_plan_with_a_block_list_covers_its_tickets(self) -> None:
+        self.commit("base")
+        self.merge("ticket/backlog-7-fix-it")
+        self.write(self.out / "backlog" / "backlog-2026-12-01-alder-acceptance.md",
+                   "---\nepic: backlog\ntickets:\n  - bug-7.md\nverdict: accepted\n---\n")
+        self.assertEqual(self.backlog([(7, "done")])["state"], "clear")
+
+    def test_backlog_plan_without_tickets_is_an_error(self) -> None:
+        self.write(self.out / "backlog" / "backlog-2026-12-01-alder-acceptance.md", "---\nepic: backlog\n---\n")
+        status = self.write(self.root / "status.json", json.dumps({"backlog": {"folder": "backlog", "tickets": []}}))
+        result = subprocess.run([sys.executable, str(SCRIPT), "--project-root", str(self.root), "--status-json", str(status),
+                                 "--output-folder", str(self.out), "--scope", "backlog"], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("no `tickets` list", result.stderr)
+
+    def test_backlog_with_no_commits_is_clear(self) -> None:
+        self.assertEqual(self.backlog([(1, "backlog")])["state"], "clear")
+
 
 if __name__ == "__main__":
     unittest.main()

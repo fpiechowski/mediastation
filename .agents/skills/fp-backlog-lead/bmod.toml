@@ -1,0 +1,5 @@
+[skill]
+bmod = "bmod-fp"
+source = "github:fpiechowski/mediastation/.agents/skills"
+required_skills = ["fp-lead-core", "fp-ticket-lead", "fp-acceptance", { skill = "bmad-agent-po", source = "github:bmad-code-org/BMAD-METHOD/skills" }]
+recommended_skills = [{ skill = "bmad-agent-architect", source = "github:bmad-code-org/BMAD-METHOD/skills" }, { skill = "bmad-build", source = "github:bmad-code-org/BMAD-METHOD/skills" }]

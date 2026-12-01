@@ -27,6 +27,16 @@ frontmatter `after`. Output: `initiative` (the first one not done or dropped, or
 its `state` (`setup`: no epics yet; `in-progress`; `waiting`: an `after` names one not done; `done`),
 `active_initiative`, `evidence`, and `initiatives` (slug, title, status, after) in that order.
 
+Backlog scope (--scope backlog): the standalone tickets of the backlog folder (`backlog` in `tickets.py
+status`), for the Backlog Lead. Which ticket to refine or build next comes from `tickets.py next backlog`;
+this reports what the acceptance needs. `delivered`: backlog tickets that are done, were merged from a
+`ticket/backlog-<id>-...` branch (a merge commit on HEAD names it), and are in no backlog acceptance plan
+(`backlog-*-acceptance.md` in the backlog folder, its frontmatter `tickets` a list of ticket file names,
+inline or one `- item` per line; a plan without it is an error); each carries `merge`, the merge commit.
+`awaiting_acceptance`: those plans whose frontmatter `verdict` is empty (the user has not given it).
+`state`: `awaiting-acceptance` when a plan waits, else `needs-acceptance-plan` when `delivered` is not
+empty, else `clear`. Also `open` (tickets not done or dropped: ref, id, title, state) and `folder`.
+
 Output (initiative scope): one JSON object on stdout: `phase`, `initiative`, `initiative_status`, `epic` (the slug the
 phase is about, or null), `evidence` (what decided it), `next_epic` (slug and phase of the epic after it in
 build order that is not done or dropped, or null), `epics` (slug, status, phase: 6 for a finished epic,
@@ -254,12 +264,97 @@ def read_program(out_dir: Path, active: str | None) -> dict:
     return {"initiative": current["slug"], "state": state, "evidence": evidence, **base}
 
 
+BACKLOG_BRANCH = re.compile(r"ticket/backlog-(\d+)-")
+
+
+def merged_backlog_ids(root: Path) -> dict[int, str]:
+    """Id -> newest merge commit of each backlog ticket whose branch a merge on HEAD names
+    (`Merge branch 'ticket/backlog-14-...'`)."""
+    if run(["git", "rev-parse", "--verify", "-q", "HEAD"], root).returncode != 0:
+        if run(["git", "rev-parse", "--git-dir"], root).returncode != 0:
+            raise ScriptError(f"{root} is not a git repository")
+        return {}  # no commits yet: nothing merged
+    result = run(["git", "log", "--merges", "--format=%H %s", "HEAD"], root)
+    if result.returncode != 0:
+        raise ScriptError(f"git log failed: {result.stderr.strip()}")
+    merged: dict[int, str] = {}
+    for line in result.stdout.splitlines():
+        sha, _, subject = line.partition(" ")
+        for m in BACKLOG_BRANCH.finditer(subject):
+            merged.setdefault(int(m.group(1)), sha)  # git log lists the newest first
+    return merged
+
+
+def frontmatter_block_list(path: Path, key: str) -> list[str]:
+    """A frontmatter list in either form: `key: [a, b]` or `key:` followed by `  - a` lines."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    match = re.match(r"^---\r?\n(.*?)\r?\n---", text, re.S)
+    if not match:
+        return []
+    lines = match.group(1).splitlines()
+    for i, line in enumerate(lines):
+        name, sep, value = line.partition(":")
+        if sep and name.strip() == key and not line.startswith((" ", "\t")):
+            if value.strip():
+                return frontmatter_list(value)
+            items = []
+            for item in lines[i + 1:]:
+                stripped = item.strip()
+                if not stripped.startswith("- "):
+                    break
+                items.append(stripped[2:].strip().strip("\"'"))
+            return [v for v in items if v]
+    return []
+
+
+def read_backlog(root: Path, status: dict | None, out_dir: Path) -> dict:
+    view = (status or {}).get("backlog") or {}
+    if view.get("error"):
+        raise ScriptError(f"tickets.py could not read the backlog: {view['error']}")
+    folder = out_dir / (view.get("folder") or "backlog")
+    tickets = view.get("tickets", [])
+    covered, waiting = set(), []
+    for plan in sorted(folder.glob("backlog-*-acceptance.md")):
+        fm = frontmatter(plan)
+        names = frontmatter_block_list(plan, "tickets")
+        if not names:
+            raise ScriptError(f"{rel(root, plan)}: no `tickets` list in its frontmatter")
+        covered.update(names)
+        if not fm.get("verdict", "").strip():
+            waiting.append({"plan": rel(root, plan), "tickets": names, "status": fm.get("status", "")})
+    merged = merged_backlog_ids(root)
+    delivered = [{"ref": t.get("ref") or t.get("file"), "id": t.get("id"), "title": t.get("title"),
+                  "merge": merged[_int(t.get("id"))]}
+                 for t in tickets
+                 if t.get("state") == "done" and _int(t.get("id")) in merged and (t.get("file") or t.get("ref")) not in covered]
+    open_tickets = [{"ref": t.get("ref") or t.get("file"), "id": t.get("id"), "title": t.get("title"), "state": t.get("state")}
+                    for t in tickets if t.get("state") not in FINISHED]
+    if waiting:
+        state, reason = "awaiting-acceptance", "an acceptance plan has no verdict from the user"
+    elif delivered:
+        state, reason = "needs-acceptance-plan", "delivered tickets are in no acceptance plan"
+    else:
+        state, reason = "clear", "no delivered ticket waits for acceptance"
+    return {"scope": "backlog", "folder": rel(root, folder), "state": state, "evidence": {"reason": reason},
+            "delivered": delivered, "awaiting_acceptance": waiting, "open": open_tickets}
+
+
+def _int(value) -> int | None:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--project-root", type=Path, default=Path.cwd(), help="the folder holding _bmad/ (default: cwd)")
     parser.add_argument("--status-json", type=Path, help="read tickets.py status output from this file instead of running it")
     parser.add_argument("--output-folder", help="the BMad output folder (default: core.output_folder from resolve_config.py)")
-    parser.add_argument("--scope", choices=("initiative", "program"), default="initiative", help="the Lead's scope (default: initiative)")
+    parser.add_argument("--scope", choices=("initiative", "program", "backlog"), default="initiative", help="the Lead's scope (default: initiative)")
     parser.add_argument("--epic", help="initiative scope: report the phase of this epic slug")
     parser.add_argument("--batch-acceptance", action="store_true", help="initiative scope: an epic at phase 4 does not stop the walk")
     parser.add_argument("--active-initiative", help="program scope: the active initiative (default: core.active_initiative)")
@@ -269,6 +364,8 @@ def main(argv: list[str] | None = None) -> int:
         out_dir = output_folder(root, args.output_folder)
         if args.scope == "program":
             result = read_program(out_dir, args.active_initiative or active_initiative(root))
+        elif args.scope == "backlog":
+            result = read_backlog(root, load_status(root, args.status_json), out_dir)
         else:
             result = read_phase(root, load_status(root, args.status_json), out_dir, args.epic, args.batch_acceptance)
     except (ScriptError, OSError, json.JSONDecodeError) as error:

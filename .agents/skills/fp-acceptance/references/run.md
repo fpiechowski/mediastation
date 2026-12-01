@@ -1,5 +1,7 @@
 # Run
 
+For a backlog acceptance (frontmatter `epic: backlog`): the sources are each ticket's leaf file (its acceptance criteria stand for the Done when) and its plan (`## Verification` stands for the Behavior verification); there is no retrospective, no `deferred-work.md` and no epic to close. A failed point goes to Sofia (`bmad-agent-po`) as a new backlog ticket; "accepted" closes nothing, the plan's `verdict` ends it.
+
 Outcome: every row of the plan's current results table filled with a verdict that a script or the user decided, then the user's own verdict on the epic.
 
 `A` below is `uv run {skill-root}/scripts/acceptance.py`, and `LOGS` is `--logs "{workflow.log_glob}"`, which every `launch`, `wait`, `check` and `inventory` takes. `VOICE` is `--voice "{workflow.voice}"` when it is set, else nothing.

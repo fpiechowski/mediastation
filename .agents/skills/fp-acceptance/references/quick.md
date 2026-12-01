@@ -6,6 +6,8 @@ Outcome: the user's verdict on the epic, recorded in the acceptance plan, from t
 
 ## The plan
 
+For a backlog acceptance (frontmatter `epic: backlog`): the sources are each ticket's leaf file (its acceptance criteria stand for the Done when) and its plan (`## Verification` stands for the Behavior verification); there is no retrospective, no `deferred-work.md` and no epic to close. A failed point goes to Sofia (`bmad-agent-po`) as a new backlog ticket; "accepted" closes nothing, the plan's `verdict` ends it.
+
 Read the sources an interactive plan cites (the epic's Done when, the retrospective's acceptance list and Behavior verification, `deferred-work.md` entries deferred to this acceptance); the scope is the same, what only the acceptance machine can show. An interactive plan already prepared in the file is the best source: its What we accept carries over, and each Demo segment becomes a point.
 
 - No plan yet: write it with the frontmatter of an interactive plan (`epic`, `type: acceptance-plan`, `machine`, `base_head`, `created`, `status`) and `mode: quick`, then a title, What we accept (for a stakeholder, what the product's user can now do, no log vocabulary), Sources, and the quick pass.

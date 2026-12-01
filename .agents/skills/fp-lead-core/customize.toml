@@ -1,7 +1,7 @@
 # DO NOT EDIT -- overwritten on every update.
 #
 # Customization surface for the fp Leads (fp-program-lead, fp-initiative-lead, fp-epic-lead,
-# fp-ticket-lead), which all resolve it.
+# fp-backlog-lead, fp-ticket-lead), which all resolve it.
 # Team overrides:     {project-root}/_bmad/custom/fp-lead-core.toml
 # Personal overrides: {project-root}/_bmad/custom/fp-lead-core.user.toml
 #
@@ -54,16 +54,31 @@ live_checks = true
 lead = 4
 stage = 2
 
+# The most delegates of its own kind each Lead runs at once, by its route key: child Leads for the
+# Program and Initiative Lead, Ticket Leads for the Epic and Backlog Lead, stage sessions for the
+# Ticket Lead. A ceiling: each Lead's own conditions on a second delegate (one live-machine driver
+# while `live_checks` is true, files that do not overlap, the usage gate) and Nimbalyst's limit of
+# 4 children in flight still hold. For the Program and Initiative Lead only 1 and 2 differ (their skills
+# say what the second Lead may be); the Ticket Lead's stages feed each other, so they run one at a time
+# at any value. Overrides merge key by key.
+[workflow.max_concurrency]
+program-lead = 1
+initiative-lead = 1
+epic-lead = 1
+backlog-lead = 1
+ticket-lead = 1
+
 # Model and effort of each delegate (references/sessions.md, "Launching"): a Lead by its key, a ticket
 # build's stage by its stage key, any other session by the skill it runs; no key uses `default`.
 # Models are Nimbalyst ids: claude-code:opus, :sonnet, :haiku are each family's newest.
 # Overrides merge key by key.
 [workflow.routes]
 default = { model = "claude-code:opus", effort = "medium" }
-# The Leads only launch sessions, read handoffs and decide; the Epic Lead also merges each ticket.
+# The Leads only launch sessions, read handoffs and decide; the Epic and Backlog Leads also merge each ticket.
 program-lead = { model = "claude-code:opus", effort = "medium" }
 initiative-lead = { model = "claude-code:opus", effort = "medium" }
 epic-lead = { model = "claude-code:opus", effort = "high" }
+backlog-lead = { model = "claude-code:opus", effort = "high" }
 ticket-lead = { model = "claude-code:sonnet", effort = "low" }
 bmad-agent-po = { model = "claude-code:opus", effort = "medium" }
 # The stages of one unattended ticket build (fp-ticket-lead) go by stage, not by skill: the plan stage

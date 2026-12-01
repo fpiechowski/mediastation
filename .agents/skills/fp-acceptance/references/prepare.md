@@ -16,6 +16,8 @@ Read them and cite them in the plan's Sources section:
 - `{workflow.check_scripts}`, globs under `{project-root}`: a scenario one of them covers runs it, and its exit code is the assertion;
 - earlier `*-acceptance.md` plans in sibling epic folders: match their tone; where their tables differ, the format below wins.
 
+For a backlog acceptance (frontmatter `epic: backlog`): the sources are each ticket's leaf file (its acceptance criteria stand for the Done when) and its plan (`## Verification` stands for the Behavior verification); there is no retrospective, no `deferred-work.md` and no epic to close. A failed point goes to Sofia (`bmad-agent-po`) as a new backlog ticket; "accepted" closes nothing, the plan's `verdict` ends it.
+
 Scope is what only the acceptance machine can show. A mechanism that the tests and the retrospective's runs already prove gets no scenario; say so in one line.
 
 ## Format

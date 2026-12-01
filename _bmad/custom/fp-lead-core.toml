@@ -1,4 +1,4 @@
-# MediaStation values for fp-lead-core, read by the four fp Leads (team override, tracked).
+# MediaStation values for fp-lead-core, read by the five fp Leads (team override, tracked).
 # Renamed from fp-orchestrator.toml on 2026-11-28, when fp-orchestrator split into the Leads.
 
 [workflow]
@@ -40,12 +40,23 @@ merge_checks = [
 lead = 2
 stage = 1
 
+# One delegate of its own kind per Lead at a time (the user's decision, 2026-12-01). It replaces
+# "up to two Ticket Leads at once" of fp-epic-lead (2026-11-30). Raise a value to let a Lead run more;
+# the Lead's own conditions (live machine, overlapping files, the 50% five_hour gate) still hold.
+[workflow.max_concurrency]
+program-lead = 1
+initiative-lead = 1
+epic-lead = 1
+backlog-lead = 1
+ticket-lead = 1
+
 [workflow.routes]
 # The Leads relay and decide on Sonnet low; the old Orchestrator (now Program and Initiative Lead) and
 # Build lead (now Epic Lead, own key since 2026-11-25) ran so too.
 program-lead = { model = "claude-code:sonnet", effort = "low" }
 initiative-lead = { model = "claude-code:sonnet", effort = "low" }
 epic-lead = { model = "claude-code:sonnet", effort = "low" }
+backlog-lead = { model = "claude-code:sonnet", effort = "low" }
 ticket-lead = { model = "claude-code:sonnet", effort = "low" }
 build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
