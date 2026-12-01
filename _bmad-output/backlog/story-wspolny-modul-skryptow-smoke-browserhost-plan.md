@@ -103,7 +103,7 @@ Etap dev, 2026-12-01, maszyna ALDER (`ALDER`, płyta `B760 Pro RS/D4`, ustalona 
 
 **Decyzje (auto), 2026-12-01.**
 - Test "jedna zwrotka `.Count`" na pojedynczym `[pscustomobject]` pominięty: w Windows PowerShell 5.1 `.Count` takiego obiektu jest `$null`, w pwsh 7 jest 1. Kopie miały to samo zachowanie (`return @(...)` rozwija jeden element), a prawdziwe wiersze to `CimInstance`; zachowanie wywołujących bez zmian. Test sprawdza liczbę przez `@(...)` i `.Count` dla pustego wyniku.
-- Czerwony wiersz `fetch-interceptor-live` w `tools/check-checks-module.ps1` nie wynika z tej zmiany: ten sam wiersz jest czerwony na bazie `7a145fb` (archiwum `tools/` z `git archive`, 5.1 i pwsh 7, ALDER). Test uruchamia headless Edge na porcie 9228 i Edge kończy się od razu (`ready True, exited True`). Dev go nie naprawia ani nie omija (poza zakresem; test sam uruchamia Edge, a przy `Live checks: off` żaden agent tego nie robi). Kryterium 1 ze skryptu (kod 0 `check-checks-module.ps1`) dlatego nie jest spełnione na tej maszynie z powodu stanu bazowego, a nie zmiany. Decyzja o tym wierszu należy do Ticket Lead. W pwsh 7 przy jednym przebiegu zaszły dodatkowo czerwone `fetch-interceptor-live-holds-its-origin` i `-holds-file` (ten sam test Edge, niestabilny); w pozostałych przebiegach nie wystąpiły.
+- Czerwony wiersz `fetch-interceptor-live` w `tools/check-checks-module.ps1` nie wynika z tej zmiany: ten sam wiersz jest czerwony na bazie `7a145fb` (archiwum `tools/` z `git archive`, 5.1 i pwsh 7, ALDER). Test uruchamia headless Edge na porcie 9228 i Edge kończy się od razu (`ready True, exited True`). Dev go nie naprawia ani nie omija (poza zakresem; test sam uruchamia Edge, a przy `Live checks: off` żaden agent tego nie robi). Kryterium 1 ze skryptu (kod 0 `check-checks-module.ps1`) dlatego nie jest spełnione na tej maszynie z powodu stanu bazowego, a nie zmiany. Decyzja o tym wierszu należy do Ticket Lead. W Windows PowerShell 5.1 przy jednym przebiegu (log `b21-ccm-51-r2.log`; poprawione w niezależnym przeglądzie, wcześniej tu stało „pwsh 7”) zaszły dodatkowo czerwone `fetch-interceptor-live-holds-its-origin` i `-holds-file` (ten sam test Edge, niestabilny); w pozostałych przebiegach nie wystąpiły.
 
 **Kryterium 1, różnice wersji.** Bez nowych różnic: 8 kopii `Get-ProfileProcesses` było identycznych (porównane na 7a145fb, patrz Design Notes); pozostałe 8 funkcji miały już jedną definicję (story 7.30).
 
@@ -222,3 +222,51 @@ Etap dev (`bmad-build-auto backlog-21 full`), 2026-12-01, ALDER (`B760 Pro RS/D4
 **Follow-up review recommended: true.** Ryzyko bez niezależnego sprawdzenia: dwa wpisy medium poprawiono po przeglądzie nowym kodem testowym (reguła AST `browserhost-profile-calls` i test `get-profile-processes-cim` z kopią `cmd.exe` pod nazwą `msedge.exe`), który nie przeszedł osobnego przeglądu; test CIM zależy od czasu pojawienia się procesu w zapytaniu CIM (czeka do 10 s). Poprawki wg wpisów medium: 2 patched.
 
 **Ryzyka resztkowe.** (1) `fetch-interceptor-live` jest niestabilny na ALDER (w jednym biegu 5.1 padły też `-holds-its-origin` i `-holds-file`); (2) smoke'i na buildzie Release (wymaganie 2) nie biegły: `live checks off`; (3) skrypty `check-audio-tiles` i `check-osk-netflix` wołają `Get-ProfileProcesses` bez argumentu i polegają na kopii z pożyczonego `helpers.ps1`, która przesłania moduł.
+
+## Independent review
+
+Etap review (`bmad-review`, pełny przegląd, bez wybranych soczewek), 2026-12-01, ran on ALDER (`ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`; ustalone poleceniem z `AGENTS.md`). Baza `7a145fb585e49960e9c69dd2d6a6ca02e0ec53a7` jest przodkiem HEAD (kod 0). Przegląd objął diff gałęzi do `master` (commity `68d44a2`, `ce14856`, `75fc679`); plan był `claims` tylko dla soczewki edge-case. Soczewki: adversarial (14 uwag), edge-case-hunter (10), verification-gap (3); razem 27 uwag. Najpierw sprawdzony kod dodany po przeglądzie dev: reguła AST `browserhost-profile-calls` i test `get-profile-processes-cim`.
+
+**Triage.** Uwagi o tej samej przyczynie są w jednym wierszu (soczewki w nawiasie).
+
+| # | Uwaga | Decyzja | Uzasadnienie / poprawka |
+|---|---|---|---|
+| 1 | `get-profile-processes-cim`: błąd `Copy-Item`, `Start-Process` lub CIM (AV, AppLocker, WMI) przerywa cały skrypt (zewnętrzny `try` nie ma `catch`), więc `missing-module` i podsumowanie nie biegną (edge, adv) | patch | Własny `catch`: błąd daje wiersz FAIL `could not run: ...`, kolejne przypadki biegną. |
+| 2 | `taskkill` wraca przed zwolnieniem obrazu, `Remove-Item` z `SilentlyContinue` zostawia kopię `msedge.exe` w `%TEMP%` (edge, adv) | patch | `WaitForExit(5000)` po `taskkill`; folder, który zostaje, daje FAIL `left behind`. |
+| 3 | Fałszywy `msedge.exe` żyje do 30 s; inne narzędzia, które listują `msedge.exe`, mogą go zobaczyć (edge, adv) | patch (część) / reject (reszta) | Kopia ginie zaraz po policzeniu (ok. 1 s). Reszta: przy `live checks off` nic nie liczy Edge równolegle, a `run-all-check-selftests.ps1` uruchamia skrypty po kolei. |
+| 4 | Gałąź `chrome.exe` filtra CIM nie ma testu (verification-gap, adv) | patch | Drugi proces: kopia `cmd.exe` jako `chrome.exe` z własnym folderem; oba muszą dać 1 trafienie, inny folder 0. |
+| 5 | `browserhost-profile-calls` przechodzi przy 0 znalezionych skryptów (edge) | patch | Warunek `$bhScripts.Count -gt 0`, liczba w `Detail`. |
+| 6 | Wywołanie z modułem w nazwie (`MediaStation.Checks\Get-ProfileProcesses`) omija regułę (edge, adv) | patch | Nazwa bez kwalifikatora modułu; sondy reguły. |
+| 7 | Reguła sprawdza tylko obecność `-ProfileDir`, nie argument: `$profilDir` (literówka), `$profilesRoot` (folder nadrzędny, pasuje do każdego profilu, także `netflix`), `''`, brak wartości przechodzą (edge, verification-gap, adv) | patch | Argument (`-ProfileDir $x` lub `-ProfileDir:$x`) musi być zmienną `$profileDir`; 9 nowych sond reguły (m.in. `$profilesRoot`, `$profilDir`, `''`, brak wartości). |
+| 8 | Reguła zgłasza poprawne wywołania pozycyjne, splat i skrót `-Prof` (edge, adv) | reject | Forma nazwana jest wymagana celowo: jeden kształt wywołania łatwo sprawdzić, a FAIL podaje plik i linię. Sonda przypina, że wywołanie pozycyjne jest zgłaszane. |
+| 9 | `[Parameter(Mandatory)]`: gołe wywołanie w hoście konsoli bez `-NonInteractive` czeka na wpisanie wartości, a nie rzuca wyjątku; twierdzenie z triage dev („padłoby”) jest nieścisłe (edge, adv) | patch | `ProfileDir` bez `Mandatory`; funkcja rzuca `Get-ProfileProcesses: -ProfileDir is required and must not be empty.` dla braku, pustej i białej wartości. Sondy: pusta, biała, brak. Wiersz macierzy I/O „Pusty katalog” daje teraz ten wyjątek, nie błąd wiązania parametru. |
+| 10 | Wiersz „brak `CommandLine`” testuje `''`, nie `$null`: `New-ProcessRow` ma `[string]`, który zmienia `$null` w `''` (edge, claim) | patch | `New-ProcessRow` z `[object]`; osobne sondy `$null` i `''`. |
+| 11 | `Get-NamedDefinitions` nie widzi `function script:Note` (prefiks zakresu), więc kopia z prefiksem omija `browserhost-copies` (adv) | patch | Prefiks `global:`/`script:`/`local:`/`private:` usunięty przed porównaniem; 2 sondy. |
+| 12 | `-Processes $null` podany jawnie uruchamia zapytanie CIM (adv) | patch | Źródło CIM tylko gdy `-Processes` nie jest podany (`$PSBoundParameters`); sonda `-Processes $null` = 0. |
+| 13 | `missing-module` sprawdza tylko nazwę pliku `MediaStation.Checks.psm1`, którą pokazuje też echo linii importu (adv) | patch | Wyjście musi zawierać pełną ścieżkę brakującego modułu obok kopii (białe znaki i `\|` usunięte, bo 5.1 łamie linię w środku ścieżki, a 7 dodaje margines `\|`; sprawdzone w obu edycjach). |
+| 14 | `missing-module`: `Copy-Item` przy zmienionej nazwie skryptu przerywa cały skrypt; lista 5 skryptów na sztywno, bez `e2e` (adv) | patch (część) / reject (reszta) | `catch` dla każdego skryptu (FAIL z powodem). Lista: decyzja planu (kryterium 3 i ticket wymieniają te 5 smoke'ów). |
+| 15 | Skrypty innych epik (`check-audio-tiles.ps1:727`, `check-osk-netflix.ps1:373`) wołają gołe `Get-ProfileProcesses` i polegają na kopii z pożyczonego `check-netflix-dpad/helpers.ps1`; nic tego nie pilnuje (verification-gap) | defer | Plan zabrania zmian w skryptach innych epik (Never). Dziś nie ma regresji: kopia z `helpers.ps1` przesłania moduł przed pierwszym wywołaniem. Po poprawce 9 brak tej kopii da wyjątek, nie czekanie na wpis. Kandydat na osobny ticket: reguła AST dla wszystkich `tools/*.ps1` (gołe wywołanie tylko gdy skrypt ma własną albo pożyczoną definicję). |
+| 16 | `fetch-interceptor-live` w `check-checks-module.ps1` uruchamia headless Edge, a `live checks off` tego zabrania; kryterium 1 (kod 0) dlatego nie przechodzi (adv) | defer | Stan sprzed zmiany (czerwony na `7a145fb`). Decyzja Ticket Lead (auto, 2026-12-01): wiersz wyłączony z werdyktu, bez naprawy. Kandydat na osobny ticket: przełącznik, który pomija przypadki z Edge, gdy `live_checks` jest off. |
+| 17 | Edycja niestabilnych `-holds-its-origin`/`-holds-file`: Implementation Notes mówiły „pwsh 7”, Ryzyka resztkowe „5.1” (adv) | patch | Log `b21-ccm-51-r2.log` pokazuje 5.1; Implementation Notes poprawione. |
+| 18 | `## Auto Run Result` zaczyna się od `Status: ready-for-dev` przy `status: built` we frontmatter (adv) | reject | Sekcja to datowany zapis etapów; pierwszy wpis to stan etapu plan i jest prawdziwy dla tego etapu. Stan ticketu podaje frontmatter (`status: built`) i wpis etapu dev. |
+
+Odłożone wcześniej przez dev (dopasowanie przez wildcard, siostra z tym samym prefiksem) zostaje w `deferred` bez zmian.
+
+**Poprawki.** `tools/MediaStation.Checks.psm1` (`Get-ProfileProcesses`: wyjątek zamiast `Mandatory`, `-Processes` przez `$PSBoundParameters`) i `tools/check-checks-module.ps1` (wiersze `browserhost-copies-rule`, `browserhost-profile-calls`, `-rule`, `get-profile-processes`, `get-profile-processes-cim`, `missing-module` i nagłówek). Skrypty `check-browserhost-*.ps1` bez zmian. Commit: ten z tym wpisem.
+
+**Weryfikacja** (ALDER, z korzenia worktree, na drzewie z poprawkami; logi w `%TEMP%\mediastation-briefs\`).
+
+| Polecenie | Kod | Wynik |
+|---|---|---|
+| `dotnet test --filter "Category!=Desktop"` | 0 | 5714 testów, 0 czerwonych; log `backlog-21-review-test-1.log` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1` | 1 | PASS `import`, `browserhost-copies`, `-rule`, `browserhost-profile-calls`, `-rule`, `get-profile-processes`, `get-profile-processes-cim`, `missing-module` i każdy inny wiersz; jedyny FAIL: `fetch-interceptor-live` (wyłączony z werdyktu, stan bazowy, niestabilny); log `b21-review-ccm-51.log` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1` | 1 | jak wyżej, jedyny FAIL `fetch-interceptor-live`; log `b21-review-ccm-7.log` |
+| `powershell ... tools/check-run-entries.ps1` / `pwsh ...` | 0 / 0 | logi `b21-review-cre-51.log`, `-7.log` |
+| `powershell ... tools/check-browserhost-e2e.ps1 -SelfTest` / `pwsh ...` | 0 / 0 | `SELF-TEST PASS: ... each of 25 mutations fails exactly its own row.` w obu |
+| `powershell ... tools/run-all-check-selftests.ps1` / `pwsh ...` (z korzenia repo) | 0 / 0 | `SELFTESTS PASS: 25 checks x 2 editions + node --test (2 files) ... (0 failed runs)` w obu; logi `b21-review-selftests-51.log`, `-7.log` |
+| `Select-String tools/check-browserhost-*.ps1` (9 nazw) | — | 0 definicji w skryptach, 9 w module |
+| `git diff --stat 7a145fb… -- src tests web` | 0 | pusty |
+
+Po biegach w `%TEMP%` nie ma folderów `check-checks-module-*` ani procesów `msedge.exe`/`chrome.exe` z `%TEMP%`.
+
+**Live (not-applicable: live checks off).** Smoke'i tracer, reconnect, errors, adopt i restart na opublikowanym buildzie: `not-applicable`, powód `live checks off`.

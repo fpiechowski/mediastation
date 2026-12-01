@@ -221,9 +221,12 @@ function Get-ProfileProcesses {
     # The browser processes (msedge.exe, chrome.exe) whose command line holds --user-data-dir=<ProfileDir>, quotes removed, wildcard match.
     # One definition for the check-browserhost-* scripts (ticket backlog-21): the copy in each of them took the script's $profileDir, so the
     # directory is a parameter now. The scripts of other epics keep their own, stricter copy, which shadows this one in their scope.
-    # -Processes is the seam of the module's self-test: objects with a CommandLine in place of the CIM query.
-    param([Parameter(Mandatory)][string]$ProfileDir, [object[]]$Processes = $null)
-    if ($null -eq $Processes) { $Processes = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'") }
+    # -Processes is the seam of the module's self-test: objects with a CommandLine in place of the CIM query (only when given, also as $null).
+    # -ProfileDir is required, but not [Parameter(Mandatory)]: a bare call in a console host started without -NonInteractive would stop on a
+    # prompt for the value in the middle of an unattended run. It throws instead; an empty or blank directory would match every browser.
+    param([string]$ProfileDir, [object[]]$Processes)
+    if ([string]::IsNullOrWhiteSpace($ProfileDir)) { throw 'Get-ProfileProcesses: -ProfileDir is required and must not be empty.' }
+    if (-not $PSBoundParameters.ContainsKey('Processes')) { $Processes = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'") }
     return @($Processes | Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$ProfileDir*" })
 }
 
