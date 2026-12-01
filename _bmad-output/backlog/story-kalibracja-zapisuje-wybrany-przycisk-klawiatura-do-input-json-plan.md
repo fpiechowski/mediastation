@@ -3,14 +3,14 @@ title: '`--calibrate-input` zapisuje wybrany przycisk Klawiatura do input.json'
 type: feature
 ticket: 4
 created: '2026-12-01'
-status: ready-for-dev
+status: built
 baseline_revision: 'eaa283c1aa676474b0bfdcc5b8d6a831b62efbcb'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -82,19 +82,19 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:** (kolejność pracy: najpierw krok czerwony z Design Notes, potem zadania w tej kolejności)
-- [ ] `src/MediaStation.Core/Cli/ExitCode.cs` -- dodać `CalibrationNoPress = 17` (tryb pick bez naciśnięcia HID Consumer do końca trybu, także po Esc) i `CalibrationSaveFailed = 18` (odmowa `Apply` albo błąd I/O; `input.json` bez zmian), z dokumentacją po angielsku -- kryteria 3 i 4.
-- [ ] `src/MediaStation.Core/Cli/CliArgs.cs` -- `PickKeyboardFlag`; `CalibrateInput(bool PickKeyboard = false)`; w `Parse`: 1 argument → bez flagi, 2 z `args[1] == PickKeyboardFlag` → z flagą, więcej po fladze → `ExtraArgumentReason(args, 2)`, inny drugi argument → `ExtraArgumentReason(args, 1)`; samo `--pick-keyboard` zostaje `nieznany argument`. Zaktualizować XML doc klasy -- kryterium 1.
-- [ ] `src/MediaStation.Core/Cli/StartDecision.cs` -- `CalibrateInput(bool PickKeyboard = false)`; ramię `CliMode.CalibrateInput calibrate => new CalibrateInput(calibrate.PickKeyboard)` -- kryterium 1.
-- [ ] `src/MediaStation.Core/Ports/Ports.cs` -- port `IInputConfigFile { string ReadText(); void ReplaceText(string text); }`; kontrakt: `ReplaceText` jest atomowy i zostawia poprzednią wersję jako kopię; oba mogą rzucić `IOException`/`UnauthorizedAccessException` -- szew dla testu z fałszywym zapisem.
-- [ ] `src/MediaStation.Core/Input/InputCalibration.cs` -- (a) opcjonalny parametr konstruktora `bool pickKeyboard = false` i właściwość `RawInputEntry? Picked`; w `Flush`, po `_sink.Deliver`, w trybie pick: pierwszy wpis z `Usage is not null` → `Picked = entry`, `Complete()`. Wpis bez usage nie kończy trybu. (b) `usage == 0`: zamiast `ReleaseAll` zwolnić `_heldUsages` i dla każdej pary z `_usageByVk` jej VK z `_heldVks`, `_heldRemoteVks`, `_heldRawVks`, potem wyczyścić `_usageByVk`; VK bez pary zostają trzymane do własnego key-up. Zaktualizować XML doc -- kryteria 2 i 6.
-- [ ] `src/MediaStation.Core/Input/KeyboardPick.cs` (nowy) -- statyczna klasa: `LogStart(ILog log)` → `calibrationPickStart {waitSeconds: InputCalibration.DurationSeconds}` (Info, src `input`); `Finish(RawInputEntry? picked, IInputConfigFile file, ILog log)` → `ExitCode`: `null` → `CalibrationNoPress` + `calibrationPickFailed {reason}` (Warn); inaczej `ReadText` → `Apply` → przy `Error` `CalibrationSaveFailed` + `calibrationPickFailed {reason: Error}` (Error) bez `ReplaceText`; przy `Text` `ReplaceText` → `calibrationPickSaved {signature, section, key}` (Info) i `Ok`. Wyjątek I/O z odczytu albo zapisu → `CalibrationSaveFailed` + `calibrationPickFailed {reason}`. Sekcję i klucz liczyć tą samą regułą co `Apply` -- kryteria 2, 3, 4, 5.
-- [ ] `src/MediaStation.App/Calibration/InputConfigFile.cs` (nowy) -- adapter `IInputConfigFile` dla ścieżki: `ReadText` = `File.ReadAllText`; `ReplaceText` = zapis do `<path>.tmp` (UTF-8 bez BOM), potem `File.Replace(tmp, path, path + ".bak")`; po wyjątku usunąć `.tmp` i rzucić dalej -- kryterium 3.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- `Start`: `decision is StartDecision.CalibrateInput calibrate` → `StartCalibration(app, log, time, calibrate.PickKeyboard)`. `StartCalibration`: `new InputCalibration(config.Input, time, rawSink, pickKeyboard)`; w trybie pick `KeyboardPick.LogStart(log)` przed `hub.Start()`; po `completed` w trybie pick `KeyboardPick.Finish(calibration.Picked, new InputConfigFile(Path.Combine(ConfigDir, ConfigPreflight.InputFile)), log)`, inaczej `CalibrationExit` jak dziś. Ścieżki `InputHubFailed` bez zmian -- kryteria 2–5.
-- [ ] `tests/MediaStation.Core.Tests/CliArgsTests.cs`, `StartDecisionTests.cs` -- flaga daje `PickKeyboard: true`, bez flagi `false`, każda zła kombinacja z macierzy daje `Invalid`/`InvalidArguments`; teorię l. 308–316 uzupełnić o `--calibrate-input --pick-keyboard` -- kryteria 1 i 7.
-- [ ] `tests/MediaStation.Core.Tests/ExitCodeTests.cs`, `SupervisorBackoffTests.cs` -- przypięte `("CalibrationNoPress", 17)`, `("CalibrationSaveFailed", 18)`; oba kody na liście `failures` (tryb kalibracji nigdy nie biegnie pod supervisorem, a `ShouldRestart` zostaje bez zmian) -- decyzja z Notes.
-- [ ] `tests/MediaStation.Core.Tests/InputCalibrationTests.cs` -- pick z VK, pick bez VK, naciśnięcie bez usage nie kończy, brak naciśnięcia → `Picked == null` po 60 s, Esc → `Picked == null`, tryb bez flagi nie kończy się na naciśnięciu; test dedupe z ostatniego wiersza macierzy (`Hid_release_keeps_a_held_unpaired_vk_deduplicated`) z komunikatem asercji -- kryteria 2, 4, 6, 7.
-- [ ] `tests/MediaStation.Core.Tests/KeyboardPickTests.cs` (nowy) -- fałszywy `IInputConfigFile` (tekst w pamięci, licznik `ReplaceText`, opcjonalny wyjątek) i `RecordingLog`: wszystkie wiersze macierzy od „Przycisk z VK” do „Błąd I/O”, liczba i treść wpisów logu (kryterium 5); test end-to-end: `InputCalibration` w trybie pick + `RecordingRawSink` + `FakeTimeProvider`, wstrzyknięty `HidConsumerReport` `0x000C:0x00CF` → `Finish` → tekst fałszywego pliku ma `"0x000C:0x00CF": "keyboard"` w `hid`, kod `Ok` -- kryteria 2–5, 7.
-- [ ] `tests/MediaStation.App.Tests/InputConfigFileTests.cs` (nowy) + csproj -- katalog tymczasowy: `ReplaceText` daje nowy tekst w `input.json`, stary w `input.json.bak`, brak `.tmp`; brak pliku docelowego → wyjątek, brak `.tmp`; end-to-end na prawdziwym pliku: `KeyboardPick.Finish` z wpisem bez VK i `InputConfigFile` → `input.json` ma `"0x000C:0x00CF": "keyboard"` w `hid`, `.bak` ma stary tekst; odmowa `Apply` → `input.json` bajt w bajt bez zmian, brak `.bak` i `.tmp`. Bez traitu `Desktop` (tylko pliki) -- kryterium 3.
+- [x] `src/MediaStation.Core/Cli/ExitCode.cs` -- dodać `CalibrationNoPress = 17` (tryb pick bez naciśnięcia HID Consumer do końca trybu, także po Esc) i `CalibrationSaveFailed = 18` (odmowa `Apply` albo błąd I/O; `input.json` bez zmian), z dokumentacją po angielsku -- kryteria 3 i 4.
+- [x] `src/MediaStation.Core/Cli/CliArgs.cs` -- `PickKeyboardFlag`; `CalibrateInput(bool PickKeyboard = false)`; w `Parse`: 1 argument → bez flagi, 2 z `args[1] == PickKeyboardFlag` → z flagą, więcej po fladze → `ExtraArgumentReason(args, 2)`, inny drugi argument → `ExtraArgumentReason(args, 1)`; samo `--pick-keyboard` zostaje `nieznany argument`. Zaktualizować XML doc klasy -- kryterium 1.
+- [x] `src/MediaStation.Core/Cli/StartDecision.cs` -- `CalibrateInput(bool PickKeyboard = false)`; ramię `CliMode.CalibrateInput calibrate => new CalibrateInput(calibrate.PickKeyboard)` -- kryterium 1.
+- [x] `src/MediaStation.Core/Ports/Ports.cs` -- port `IInputConfigFile { string ReadText(); void ReplaceText(string text); }`; kontrakt: `ReplaceText` jest atomowy i zostawia poprzednią wersję jako kopię; oba mogą rzucić `IOException`/`UnauthorizedAccessException` -- szew dla testu z fałszywym zapisem.
+- [x] `src/MediaStation.Core/Input/InputCalibration.cs` -- (a) opcjonalny parametr konstruktora `bool pickKeyboard = false` i właściwość `RawInputEntry? Picked`; w `Flush`, po `_sink.Deliver`, w trybie pick: pierwszy wpis z `Usage is not null` → `Picked = entry`, `Complete()`. Wpis bez usage nie kończy trybu. (b) `usage == 0`: zamiast `ReleaseAll` zwolnić `_heldUsages` i dla każdej pary z `_usageByVk` jej VK z `_heldVks`, `_heldRemoteVks`, `_heldRawVks`, potem wyczyścić `_usageByVk`; VK bez pary zostają trzymane do własnego key-up. Zaktualizować XML doc -- kryteria 2 i 6.
+- [x] `src/MediaStation.Core/Input/KeyboardPick.cs` (nowy) -- statyczna klasa: `LogStart(ILog log)` → `calibrationPickStart {waitSeconds: InputCalibration.DurationSeconds}` (Info, src `input`); `Finish(RawInputEntry? picked, IInputConfigFile file, ILog log)` → `ExitCode`: `null` → `CalibrationNoPress` + `calibrationPickFailed {reason}` (Warn); inaczej `ReadText` → `Apply` → przy `Error` `CalibrationSaveFailed` + `calibrationPickFailed {reason: Error}` (Error) bez `ReplaceText`; przy `Text` `ReplaceText` → `calibrationPickSaved {signature, section, key}` (Info) i `Ok`. Wyjątek I/O z odczytu albo zapisu → `CalibrationSaveFailed` + `calibrationPickFailed {reason}`. Sekcję i klucz liczyć tą samą regułą co `Apply` -- kryteria 2, 3, 4, 5.
+- [x] `src/MediaStation.App/Calibration/InputConfigFile.cs` (nowy) -- adapter `IInputConfigFile` dla ścieżki: `ReadText` = `File.ReadAllText`; `ReplaceText` = zapis do `<path>.tmp` (UTF-8 bez BOM), potem `File.Replace(tmp, path, path + ".bak")`; po wyjątku usunąć `.tmp` i rzucić dalej -- kryterium 3.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- `Start`: `decision is StartDecision.CalibrateInput calibrate` → `StartCalibration(app, log, time, calibrate.PickKeyboard)`. `StartCalibration`: `new InputCalibration(config.Input, time, rawSink, pickKeyboard)`; w trybie pick `KeyboardPick.LogStart(log)` przed `hub.Start()`; po `completed` w trybie pick `KeyboardPick.Finish(calibration.Picked, new InputConfigFile(Path.Combine(ConfigDir, ConfigPreflight.InputFile)), log)`, inaczej `CalibrationExit` jak dziś. Ścieżki `InputHubFailed` bez zmian -- kryteria 2–5.
+- [x] `tests/MediaStation.Core.Tests/CliArgsTests.cs`, `StartDecisionTests.cs` -- flaga daje `PickKeyboard: true`, bez flagi `false`, każda zła kombinacja z macierzy daje `Invalid`/`InvalidArguments`; teorię l. 308–316 uzupełnić o `--calibrate-input --pick-keyboard` -- kryteria 1 i 7.
+- [x] `tests/MediaStation.Core.Tests/ExitCodeTests.cs`, `SupervisorBackoffTests.cs` -- przypięte `("CalibrationNoPress", 17)`, `("CalibrationSaveFailed", 18)`; oba kody na liście `failures` (tryb kalibracji nigdy nie biegnie pod supervisorem, a `ShouldRestart` zostaje bez zmian) -- decyzja z Notes.
+- [x] `tests/MediaStation.Core.Tests/InputCalibrationTests.cs` -- pick z VK, pick bez VK, naciśnięcie bez usage nie kończy, brak naciśnięcia → `Picked == null` po 60 s, Esc → `Picked == null`, tryb bez flagi nie kończy się na naciśnięciu; test dedupe z ostatniego wiersza macierzy (`Hid_release_keeps_a_held_unpaired_vk_deduplicated`) z komunikatem asercji -- kryteria 2, 4, 6, 7.
+- [x] `tests/MediaStation.Core.Tests/KeyboardPickTests.cs` (nowy) -- fałszywy `IInputConfigFile` (tekst w pamięci, licznik `ReplaceText`, opcjonalny wyjątek) i `RecordingLog`: wszystkie wiersze macierzy od „Przycisk z VK” do „Błąd I/O”, liczba i treść wpisów logu (kryterium 5); test end-to-end: `InputCalibration` w trybie pick + `RecordingRawSink` + `FakeTimeProvider`, wstrzyknięty `HidConsumerReport` `0x000C:0x00CF` → `Finish` → tekst fałszywego pliku ma `"0x000C:0x00CF": "keyboard"` w `hid`, kod `Ok` -- kryteria 2–5, 7.
+- [x] `tests/MediaStation.App.Tests/InputConfigFileTests.cs` (nowy) + csproj -- katalog tymczasowy: `ReplaceText` daje nowy tekst w `input.json`, stary w `input.json.bak`, brak `.tmp`; brak pliku docelowego → wyjątek, brak `.tmp`; end-to-end na prawdziwym pliku: `KeyboardPick.Finish` z wpisem bez VK i `InputConfigFile` → `input.json` ma `"0x000C:0x00CF": "keyboard"` w `hid`, `.bak` ma stary tekst; odmowa `Apply` → `input.json` bajt w bajt bez zmian, brak `.bak` i `.tmp`. Bez traitu `Desktop` (tylko pliki) -- kryterium 3.
 
 **Acceptance Criteria:**
 - Given argumenty `--calibrate-input --pick-keyboard`, when `StartDecision.Decide` je czyta, then wynik to `CalibrateInput { PickKeyboard: true }`; given każda zła kombinacja z macierzy, then wynik to `Exit` z `ExitCode.InvalidArguments`.
@@ -107,9 +107,83 @@ deferred: []
 
 ## Implementation Notes
 
+Maszyna: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`), 2026-12-01. Etap dev, `bmad-build-auto` route `full`, bez subagenta implementacji.
+
+**Pliki:**
+- `src/MediaStation.Core/Cli/ExitCode.cs` -- `CalibrationNoPress = 17`, `CalibrationSaveFailed = 18`.
+- `src/MediaStation.Core/Cli/CliArgs.cs` -- `PickKeyboardFlag`, `CalibrateInput(bool PickKeyboard = false)`, gałąź `Parse`.
+- `src/MediaStation.Core/Cli/StartDecision.cs` -- `CalibrateInput(bool PickKeyboard = false)` i ramię z polem.
+- `src/MediaStation.Core/Ports/Ports.cs` -- port `IInputConfigFile`.
+- `src/MediaStation.Core/Input/InputCalibration.cs` -- parametr `pickKeyboard`, `Picked`, koniec trybu w `Flush`, `ReleaseUsages` zamiast `ReleaseAll`.
+- `src/MediaStation.Core/Input/KeyboardPick.cs` (nowy) -- `LogStart` i `Finish`.
+- `src/MediaStation.App/Calibration/InputConfigFile.cs` (nowy) -- adapter: `<path>.tmp` + `File.Replace` z `<path>.bak`.
+- `src/MediaStation.App/CompositionRoot.cs` -- flaga do `StartCalibration`, `LogStart` przed `hub.Start()`, `Finish` w trybie pick.
+- Testy: `CliArgsTests`, `StartDecisionTests`, `ExitCodeTests`, `SupervisorBackoffTests`, `InputCalibrationTests`, `KeyboardPickTests` (nowy), `CompositionRootStartupOrderTests` (jeden test źródła), `InputConfigFileTests` (nowy, App) i linia w `MediaStation.App.Tests.csproj`.
+
+**Decyzje (auto), 2026-12-01:**
+- Powtórzona flaga (`--calibrate-input --pick-keyboard --pick-keyboard`) daje `nadmiarowy argument: --pick-keyboard` (`ExtraArgumentReason(args, 2)`, jak w zadaniu planu). Flaga nie jest trybem, więc komunikat „tryb podano więcej niż raz" byłby mylący.
+- `KeyboardPick.Finish` zamienia każdy wyjątek odczytu, `Apply` i zapisu (poza `OutOfMemoryException`) na `CalibrationSaveFailed` z powodem w logu. Wyjątek spoza I/O nie trafia więc do ogólnego `catch` trybu jako błąd huba (kod 7).
+- Nowe komentarze i nowy tekst powodu porażki są po angielsku (`AGENTS.md`, „Languages": kod i komentarze po angielsku od 2026-11-07). Istniejące polskie komentarze zostały bez zmian.
+- Okablowanie `CompositionRoot` nie da się wykonać w teście, więc pilnuje go jeden test źródła (precedens DW-60 w `CompositionRootStartupOrderTests`). Parametr `pickKeyboard` jest opcjonalny, więc jego zgubienie przy refaktorze kompilowałoby się po cichu.
+- `Merge` może zawołać `Flush(previous)`, który woła `Complete()`, a potem i tak tworzy nowy wpis `_pending`. Ten wpis nigdy nie jest domykany (`OnTimer` i obsługa zdarzeń wracają od razu po `Complete`), więc nic nie trafia do sinka. Komentarz w `Flush` opisuje to dokładnie.
+
+**Krok czerwony (kryterium 7), 2026-12-01.** Stuby: `ExitCode` 17/18, `IInputConfigFile`, `pickKeyboard` z `Picked => null`, `KeyboardPick` pusty (`Finish` zwraca `Ok`), `CliMode`/`StartDecision` z polem bez obsługi w `Parse`. Polecenie: `dotnet test tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter 'Category!=Desktop&(FullyQualifiedName~KeyboardPickTests|FullyQualifiedName~InputCalibrationTests|FullyQualifiedName~CliArgsTests)'`. Wynik: exit 2, 124 testy, 21 czerwonych, 103 zielone. Log: `%TEMP%\mediastation-briefs\backlog-4-dev-red.log`. Baza: `5bed7a9` plus stuby (bez commita). Każdy test padł asercją, nie błędem kompilacji.
+- `InputCalibrationTests.Hid_release_keeps_a_held_unpaired_vk_deduplicated` (dedupe, kryterium 6): `usage 0 must not release a held VK without a usage pair; expected 2 entries, got 3`.
+- `InputCalibrationTests.Pick_with_vk_ends_on_the_first_hid_consumer_press_and_keeps_the_vk`: `Assert.NotNull() Failure: Value is null`.
+- `InputCalibrationTests.Pick_without_vk_ends_on_a_hid_consumer_press_with_the_usage_only`: `Assert.NotNull() Failure: Value is null`.
+- `InputCalibrationTests.Pick_ignores_a_press_without_a_usage_and_waits_for_a_hid_consumer_press`: `Assert.Equal() Failure: Values differ, Expected: 207, Actual: null`.
+- `KeyboardPickTests` (14 testów): `Start_logs_one_entry_with_the_wait_time` (`Assert.Single() Failure: The collection was empty`); `Button_with_vk_is_saved_to_keys_and_logged_once` i `Button_without_vk_is_saved_to_hid_and_logged_once` (`Expected: 1, Actual: 0` zapisów); `Previous_keyboard_button_in_the_section_is_replaced` (`Assert.DoesNotContain() Failure: Sub-string found`); `Injected_hid_consumer_report_with_vk_ends_in_a_saved_keys_mapping` i `Injected_hid_consumer_report_without_vk_ends_in_a_saved_hid_mapping` (`Assert.Contains() Failure: Sub-string not found`); `No_press_leaves_the_file_alone_and_returns_the_no_press_code_with_a_warning` i `Calibration_without_a_press_ends_in_the_no_press_code` (`Expected: CalibrationNoPress, Actual: Ok`); `Missing_remote_device_is_refused_with_the_reason_and_the_file_is_not_written`, `Key_that_already_holds_another_action_is_refused_and_the_file_is_not_written`, `Result_that_fails_the_schema_is_refused_and_the_file_is_not_written`, `Unreadable_file_returns_the_save_failed_code` i `Failing_write_returns_the_save_failed_code_and_logs_no_saved_entry` (IOException i UnauthorizedAccessException) (`Expected: CalibrationSaveFailed, Actual: Ok`).
+- `CliArgsTests`: `Calibrate_input_with_pick_keyboard_is_calibrate_mode_with_the_pick` (`Assert.IsType() Failure: Expected Parsed, Actual Invalid`); `Calibrate_input_with_pick_keyboard_and_an_extra_argument_is_invalid` (`Expected: "nadmiarowy argument: x", Actual: "nadmiarowy argument: --pick-keyboard"`); `Calibrate_input_with_a_repeated_pick_keyboard_is_invalid` (na stubach: oczekiwano `tryb podano więcej niż raz`; po review oczekiwanie to `nadmiarowy argument: --pick-keyboard`).
+
+**Audyt macierzy I/O** (każdy wiersz ma test, który biegł i przeszedł w przebiegu 2):
+- Flaga, Bez flagi, Zła kombinacja: `CliArgsTests` (`Calibrate_input_is_calibrate_mode`, `Calibrate_input_with_pick_keyboard_is_calibrate_mode_with_the_pick`, `Pick_keyboard_alone_is_an_unknown_argument`, `Pick_keyboard_before_calibrate_input_is_an_unknown_argument`, `Calibrate_input_with_pick_keyboard_and_an_extra_argument_is_invalid`, `Calibrate_input_with_a_repeated_pick_keyboard_is_invalid`, `Calibrate_input_with_another_argument_is_invalid`) i `StartDecisionTests` (`Free_instance_in_calibrate_mode_*`, `Wrong_pick_keyboard_combination_exits_with_invalid_arguments_before_the_mutex`).
+- Przycisk z VK i bez VK: `InputCalibrationTests.Pick_with_vk_*`, `Pick_without_vk_*`; `KeyboardPickTests.Button_with_vk_*`, `Button_without_vk_*`, `Injected_hid_consumer_report_*`; na dysku `InputConfigFileTests.A_picked_button_without_vk_is_saved_to_hid_on_a_real_file_with_the_old_text_in_the_backup`.
+- Poprzednia Klawiatura: `KeyboardPickTests.Previous_keyboard_button_in_the_section_is_replaced`.
+- Naciśnięcie bez usage: `InputCalibrationTests.Pick_ignores_a_press_without_a_usage_and_waits_for_a_hid_consumer_press`.
+- Brak naciśnięcia i Esc: `InputCalibrationTests.Pick_without_a_press_ends_after_the_duration_with_nothing_picked`, `Pick_ends_with_nothing_picked_on_a_physical_escape`; `KeyboardPickTests.No_press_leaves_the_file_alone_*`, `Calibration_without_a_press_ends_in_the_no_press_code`.
+- Odmowa `Apply`: `KeyboardPickTests.Missing_remote_device_is_refused_*`, `Key_that_already_holds_another_action_is_refused_*`, `Result_that_fails_the_schema_is_refused_*`; na dysku `InputConfigFileTests.A_refused_result_leaves_the_file_byte_for_byte_*`.
+- Błąd I/O: `KeyboardPickTests.Unreadable_file_returns_the_save_failed_code`, `Failing_write_returns_the_save_failed_code_and_logs_no_saved_entry` (IO, UnauthorizedAccess, NotSupported); `InputConfigFileTests.A_missing_input_file_ends_in_the_save_failed_code_and_creates_nothing`, `Replace_without_a_target_file_throws_and_leaves_no_temporary_file`.
+- Dedupe (DW-24): `InputCalibrationTests.Hid_release_keeps_a_held_unpaired_vk_deduplicated`, `Hid_release_frees_the_vk_paired_with_a_usage_so_its_next_press_is_logged`.
+
 ## Plan Change Log
 
+Brak: żaden wpis review nie dał `bad_plan`.
+
 ## Review Triage Log
+
+### 2026-12-01 — Review pass
+- verdicts: 30 findings — high 0, medium 3, low 19, false 7, maybe-false 1
+- findings:
+  - `[low]` `[patch]` Blind: powtórzona `--pick-keyboard` daje komunikat „tryb podano więcej niż raz", choć flaga nie jest trybem — komunikat mylący; naprawione: `ExtraArgumentReason(args, 2)`, test zmieniony (grupa z Edge 7).
+  - `[low]` `[patch]` Blind: nowe komentarze i pliki po polsku, a `AGENTS.md` każe angielski — naprawione: komentarze nowego i zmienionego tekstu oraz powód `calibrationPickFailed` po angielsku.
+  - `[low]` `[reject]` Blind: `KeyboardPick.SectionAndKey` kopiuje regułę z `Apply` — `Apply` nie wolno zmieniać (Never), a `KeyboardPickTests` przypinają sekcję i klucz w logu i w zapisanym tekście dla obu wierszy; rozjazd wykryje test.
+  - `[false]` `[reject]` Blind: kody 17 i 18 na liście `failures` supervisora — decyzja planu (Design Notes, auto); tryb nigdy nie biegnie pod supervisorem, a test wymaga, by każdy kod był na jednej z list.
+  - `[medium]` `[patch]` Blind: okablowanie `StartCalibration` bez testu — dodany test źródła w `CompositionRootStartupOrderTests` (grupa z Verification-gap 1 i Intent 1); część o braku wpisu porażki przy timeoucie huba: patrz Edge 2.
+  - `[false]` `[reject]` Blind: jedna kopia `.bak` jest nadpisywana — decyzja planu (Design Notes, auto): kopia obok, nadpisywana; kryterium 3 mówi „kopia obok".
+  - `[low]` `[reject]` Blind: `ReleaseUsages` zostawia VK bez pary do key-up, a zgubiony key-up blokuje go do końca trybu — taki jest wymóg kryterium 6 i Design Notes; skutek to jeden przycisk, który nie wchodzi do logu przez najwyżej 60 s w trybie tylko-log; poprawka wymaga zegarów (więcej niż prosta korekta).
+  - `[false]` `[reject]` Blind: brak sygnału dla osoby przy pilocie — intencja go wyklucza (kryterium 5, „Poza zakresem: okno lub dźwięk"); komunikat to log.
+  - `[false]` `[reject]` Blind: `Picked` przyjmuje wpis `Injected` — dla pilota `injected: true` jest normą (AD-8); wpisy powstają tylko dla sygnatur `remote`.
+  - `[low]` `[patch]` Blind: `Finish` łapie tylko `IOException` i `UnauthorizedAccessException` — inny wyjątek wychodziłby jako błąd huba (kod 7); naprawione: każdy wyjątek poza `OutOfMemoryException` daje kod 18; dodany `NotSupportedException` do teorii (grupa z Edge 1 i Verification-gap 2).
+  - `[low]` `[reject]` Blind: `Dispose` testu łapie tylko `IOException` — higiena testu; testy nie tworzą plików tylko do odczytu, a katalog tymczasowy nie jest wynikiem.
+  - `[low]` `[reject]` Blind: brak testu na zostawiony `.tmp` i plik tylko do odczytu — `File.WriteAllText` nadpisuje zostawiony `.tmp`; cel tylko do odczytu rzuca `UnauthorizedAccessException`, a `catch` adaptera sprząta `.tmp`, więc obie ścieżki są obsłużone.
+  - `[false]` `[reject]` Blind: naciśnięcia w trakcie zapisu trafiają do logu — po `Complete` każda obsługa zdarzeń i `OnTimer` wracają od razu (`_completed`), więc do sinka nic nie trafia.
+  - `[low]` `[patch]` Edge 1: wyjątek spoza I/O w `ReadText`/`Apply` ucieka do `catch` trybu jako `inputHubStartFailed` i kod 7 — jak wyżej (grupa z Blind 10).
+  - `[low]` `[reject]` Edge 2: przy timeoucie huba (`completed.Wait` false) po `calibrationPickStart` nie ma wpisu porażki — plan trzyma ścieżki `InputHubFailed` bez zmian; dotyczy tylko martwego huba, a kod 7 nadal jest zwrócony; poprawka dodaje publiczną metodę (więcej niż prosta korekta). Ryzyko resztkowe w wyniku.
+  - `[low]` `[patch]` Edge 3: `Merge` tworzy nowy `_pending` po `Complete` z `Flush` — nic się nie domyka i nie wchodzi do sinka; naprawione: komentarz w `Flush` opisuje to dokładnie (grupa z Edge 9).
+  - `[low]` `[reject]` Edge 4: VK bez usage scalony z raportem Consumer w oknie 50 ms trafiłby do `keys` — to dotychczasowe scalanie jednego naciśnięcia (`MergeWindowMs`); dwa różne przyciski w 50 ms przez człowieka są nierealne; nie jest to skutek tej zmiany.
+  - `[low]` `[reject]` Edge 5: `ReleaseUsages` zostawia zgubiony key-up VK bez pary — jak Blind 7.
+  - `[maybe-false]` `[reject]` Edge 6: `File.Replace` mógłby zostawić brak `input.json` po błędzie między przeniesieniem a podmianą — dokumentacja Win32 mówi, że przy podanej kopii plik zastępowany zachowuje nazwę, a przypadek `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2` jest niejasny; rozstrzygnąłby test na uszkodzonym dysku, którego tu nie ma; gdyby to było prawdą, skutek jest niski (kopia `.bak` leży obok), więc odrzucone.
+  - `[low]` `[patch]` Edge 7: powtórzona flaga, zły komunikat — jak Blind 1 (grupa).
+  - `[low]` `[reject]` Edge 8: usunięty `ReleaseAll` leczył zgubiony key-up — jak Blind 7.
+  - `[low]` `[patch]` Edge 9: komentarz „po Complete żadne zdarzenie nie otwiera wpisu" nieścisły — jak Edge 3 (grupa).
+  - `[low]` `[reject]` Edge 10: kod porażki to 17 albo 18, a hub i config dają 7 i 6 bez wpisu porażki trybu — kody 6 i 7 mają własne wpisy (`configError`, `inputHubStartFailed`) i plan je zostawia; jak Edge 2.
+  - `[medium]` `[patch]` Verification-gap 1: żaden test nie sprawdza, że flaga dociera do `InputCalibration` i że `Finish` daje kod trybu — dodany test źródła (grupa z Blind 5 i Intent 1).
+  - `[low]` `[patch]` Verification-gap 2: `Finish` łapie za wąsko — jak Blind 10 (grupa).
+  - `[medium]` `[patch]` Intent 1: powierzchnia procesu (A) kontra komponentów (B), `CompositionRoot` bez testu — jak Verification-gap 1; reszta (rzeczywisty proces z pilotem) jest `not-applicable` z powodem `live checks off`.
+  - `[low]` `[reject]` Intent 2: ścieżki porażki poza `KeyboardPick` bez wpisu `calibrationPickFailed` — jak Edge 2.
+  - `[false]` `[reject]` Intent 3: Esc i VK-only dają kod 17 z jednym powodem — decyzja planu (Design Notes, auto, Esc = brak naciśnięcia) i Notes biletu (pierwszy przycisk z raportu HID Consumer).
+  - `[low]` `[reject]` Intent 4: `usage == 0` czyści wszystkie usages naraz — raport `usage 0` nie wskazuje usage; zwolnienie jednego przycisku przez key-up idzie dalej per VK→usage (test `Releasing_one_of_two_held_remote_buttons_keeps_the_other_deduplicated`); Design Notes opisują ten wybór.
+  - `[false]` `[reject]` Intent 5: nowe typy nie kompilowałyby się na bazie — krok czerwony użył stubów typów, a nazwy czerwonych testów i komunikaty są w Implementation Notes.
 
 ## Design Notes
 
@@ -133,9 +207,33 @@ Maszyna planu: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`). Dev zapisu
 
 Każde polecenie: w planie polecenie jak uruchomione, kod wyjścia i SHA commita.
 
+**Rekord poleceń** (maszyna ALDER, 2026-12-01; logi w `%TEMP%\mediastation-briefs\`):
+- Przebieg czerwony: `dotnet test tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter 'Category!=Desktop&(FullyQualifiedName~KeyboardPickTests|FullyQualifiedName~InputCalibrationTests|FullyQualifiedName~CliArgsTests)'` -- exit 2 (zamierzony: 21 czerwonych, 103 zielone), na `5bed7a9` plus stuby bez commita. Log `backlog-4-dev-red.log`. Nazwy i komunikaty w Implementation Notes.
+- Przebieg 1: `dotnet build MediaStation.slnx -c Release` -- exit 0; `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- exit 0, 5712 testów, 0 czerwonych, 0 pominiętych (1 min 36 s). Log `backlog-4-dev-test-1.log`. Drzewo: `5bed7a9` plus zmiany bez commita (przed poprawkami z review).
+- Celowane przebiegi tego samego drzewa: `dotnet test tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj --filter "Category!=Desktop&FullyQualifiedName~InputConfigFileTests"` -- exit 0, 9 testów; `dotnet test tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&(…KeyboardPickTests|…InputCalibrationTests|…CliArgsTests|…ExitCodeTests|…SupervisorBackoffTests|…StartDecisionTests)"` -- exit 0, 201 testów.
+- Przebieg 2, po poprawkach z review (kod się zmienił, więc polecenia biegną jeszcze raz): `dotnet build MediaStation.slnx -c Release` -- exit 0, log `backlog-4-dev-build-2.log`; `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- exit 0, 5714 testów, 0 czerwonych, 0 pominiętych (1 min 36 s). Log `backlog-4-dev-test-2.log`. Commit `4edf002d1eeead35e2ec7f4eb7657bf9463861e0` (drzewo przebiegu 2 jest równe temu commitowi).
+- Ostrzeżenia buildu: 14, wszystkie w plikach, których ten bilet nie dotyka (`ApplyVersionRequestWatcherTests`, `PointerInputTests`, `ReadinessSignalTests`, `SystemEventsDisplayChangeSourceTests`, `OrchestratorLoopTests`); żadne nie wskazuje pliku zmienionego tutaj. Nie porównywałem ich z buildem bazy.
+- Czerwone testy w przebiegach pełnych: brak.
+- Symulator: `KeyboardPickTests.Injected_hid_consumer_report_with_vk_ends_in_a_saved_keys_mapping` i `…without_vk_ends_in_a_saved_hid_mapping` oraz testy `Pick_*` w `InputCalibrationTests` wstrzykują `HidConsumerReport` (z VK i bez VK) do `InputCalibration` na `FakeTimeProvider`, a `InputConfigFileTests` biegną na prawdziwym katalogu tymczasowym -- zielone w przebiegu 2.
+
 **Live (not-applicable: live checks off):**
 - Prawdziwy pilot G20S Pro na donglu: `MediaStation.exe --calibrate-input --pick-keyboard`, przycisk asystenta → `input.json` ma `"hid": { "0x000C:0x00CF": "keyboard" }`, a log ma `calibrationPickSaved`; następny start aplikacji daje `action {kind: keyboard, source: remote}`. `not-applicable`, powód `live checks off` i brak sprzętu na ALDER; best-effort w odbiorze na UM760.
 
 ## Auto Run Result
 
-Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, pinned) zatrzymany po planowaniu na polecenie `Halt after planning.` Ran on ALDER (B760 Pro RS/D4), 2026-12-01. Bez kodu i bez przebiegu testów w tym etapie. Bilet 8 (`story-calibrate-input-dedupe-usages`) ma `status: dropped`; kryterium 6 buduje ten plan.
+Status: built. Etap dev (bmad-build-auto, route `full`, review `thorough`), ran on ALDER (B760 Pro RS/D4), 2026-12-01.
+
+**Zmiana:** `--calibrate-input --pick-keyboard` kończy się na pierwszym przycisku pilota z raportu HID Consumer. `KeyboardPick` zapisuje go jako Klawiaturę przez `KeyboardButtonMapping.Apply` i port `IInputConfigFile`. Adapter App zapisuje `<path>.tmp`, podmienia plik przez `File.Replace` i zostawia `<path>.bak`. Nowe kody wyjścia: `CalibrationNoPress` (17) i `CalibrationSaveFailed` (18). Raport `usage == 0` zwalnia tylko usages i sparowane z nimi VK, więc VK trzymany bez usage zostaje zdeduplikowany (kryterium 6; bilet 8 jest `dropped`).
+
+**Pliki:** zob. Implementation Notes. Commit `4edf002d1eeead35e2ec7f4eb7657bf9463861e0` (kod i testy); plan w osobnym commicie.
+
+**Review (4 soczewki, 30 wpisów):** 11 wpisów w 5 grupach `patch` (1 grupa `medium`, 4 `low`): komunikat powtórzonej flagi, język komentarzy, szerszy `catch` w `Finish`, komentarz w `Flush`, test źródła okablowania `CompositionRoot`. Odrzucone: 19 wpisów z powodem każdego w Review Triage Log (7 `false`, 1 `maybe-false`, 11 `low`). Odroczone: brak.
+
+**Follow-up review: `false`.** Poprawiono 1 wpis `medium` i 4 `low`, żaden `high`; próg „dwa `medium`" nie jest przekroczony.
+
+**Weryfikacja:** przebieg 2 po poprawkach — `dotnet build MediaStation.slnx -c Release` exit 0; `dotnet test MediaStation.slnx --filter "Category!=Desktop"` exit 0, 5714 testów, 0 czerwonych. Log `%TEMP%\mediastation-briefs\backlog-4-dev-test-2.log`. Krok czerwony i audyt macierzy: Implementation Notes. Krok z prawdziwym pilotem: `not-applicable`, `live checks off`.
+
+**Ryzyka resztkowe:**
+- Brak wpisu `calibrationPickFailed`, gdy hub nie domknie trybu w 70 s albo nie wystartuje (kod 7, jak dotąd). Osoba przy pilocie widzi wtedy `calibrationPickStart` i kod 7 bez wpisu porażki trybu.
+- Zgubiony key-up VK bez pary blokuje powtórki tego przycisku w logu do końca trybu (60 s); to skutek wymaganej deduplikacji (kryterium 6).
+- Okablowanie `CompositionRoot` pilnuje tylko test źródła; prawdziwy przebieg z pilotem G20S Pro idzie do odbioru na UM760 jako best-effort.
