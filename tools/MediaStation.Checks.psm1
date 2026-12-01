@@ -12,7 +12,7 @@
         Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath `
             -LockWaitMinutes $LockWaitMinutes -OnProblem { param($Message) $problems.Add($Message) } `
             -Foreground { Get-Foreground } -Geometry { param($Window) Get-Geometry -Window $Window } `
-            -ProfileProcesses { Get-ProfileProcesses }
+            -ProfileProcesses { Get-ProfileProcesses -ProfileDir $profileDir }
 
     Windows PowerShell 5.1 and PowerShell 7. Nothing here calls `exit`: Wait-ForegroundLock returns its reason and the caller
     decides (`$r = Wait-ForegroundLock; if ($r) { Stop-CouldNotRun $r }`).
@@ -215,6 +215,19 @@ function Stop-Profile {
         }
     }
     [void](Wait-For -Seconds 10 -Condition { @(& $ProfileProcesses).Count -eq 0 })
+}
+
+function Get-ProfileProcesses {
+    # The browser processes (msedge.exe, chrome.exe) whose command line holds --user-data-dir=<ProfileDir>, quotes removed, wildcard match.
+    # One definition for the check-browserhost-* scripts (ticket backlog-21): the copy in each of them took the script's $profileDir, so the
+    # directory is a parameter now. The scripts of other epics keep their own, stricter copy, which shadows this one in their scope.
+    # -Processes is the seam of the module's self-test: objects with a CommandLine in place of the CIM query (only when given, also as $null).
+    # -ProfileDir is required, but not [Parameter(Mandatory)]: a bare call in a console host started without -NonInteractive would stop on a
+    # prompt for the value in the middle of an unattended run. It throws instead; an empty or blank directory would match every browser.
+    param([string]$ProfileDir, [object[]]$Processes)
+    if ([string]::IsNullOrWhiteSpace($ProfileDir)) { throw 'Get-ProfileProcesses: -ProfileDir is required and must not be empty.' }
+    if (-not $PSBoundParameters.ContainsKey('Processes')) { $Processes = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'") }
+    return @($Processes | Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$ProfileDir*" })
 }
 
 function Save-Evidence {
@@ -1592,4 +1605,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Get-FreePort, Complete-Step, Read-CheckLog, Save-RunLog, Start-TestTask
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Get-FreePort, Complete-Step, Read-CheckLog, Save-RunLog, Start-TestTask

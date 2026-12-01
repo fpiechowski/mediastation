@@ -112,7 +112,7 @@ $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $Logs
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
 $lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
-    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-Foreground } -Geometry { param($Window) Get-Geometry -Window $Window } -ProfileProcesses { Get-ProfileProcesses }
+    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-Foreground } -Geometry { param($Window) Get-Geometry -Window $Window } -ProfileProcesses { Get-ProfileProcesses -ProfileDir $profileDir }
 $configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
 $appsPath = Join-Path $configDir 'apps.json'
 $backupPath = $appsPath + '.restore-bak'
@@ -159,13 +159,8 @@ function Get-Geometry {
     return [ordered]@{ hwnd = $Window.ToInt64(); left = $rect.left; top = $rect.top; right = $rect.right; bottom = $rect.bottom; coversMonitor = $covers }
 }
 
-function Get-ProfileProcesses {
-    return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
-        Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$profileDir*" })
-}
-
 function Get-ProfileRoots {
-    return @(Get-ProfileProcesses | Where-Object { $_.CommandLine -notmatch ' --type=' } | ForEach-Object { [int]$_.ProcessId } | Sort-Object)
+    return @(Get-ProfileProcesses -ProfileDir $profileDir | Where-Object { $_.CommandLine -notmatch ' --type=' } | ForEach-Object { [int]$_.ProcessId } | Sort-Object)
 }
 
 function Remove-TestProfile {
@@ -459,12 +454,12 @@ try {
     Send-MenuKey -Vk 0x28 -Extended $true -Name 'Down'
     Send-MenuKey -Vk 0x0D -Name 'OK (Zamknij)'
     if (-not (Wait-State -App $app -Mark $mark -To 'notRunning' -Seconds 20)) { Problem 'P3: the tile did not reach notRunning' }
-    $gone = Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses).Count -eq 0 }
+    $gone = Wait-For -Seconds 10 -Condition { (Get-ProfileProcesses -ProfileDir $profileDir).Count -eq 0 }
     $transitions = Get-Transitions -App $app -Mark $mark
     Note ("P3: appStateChanged [{0}], profile processes gone {1}" -f ($transitions -join ', '), $gone)
     Assert-Sequence -Phase 'P3' -Transitions $transitions -Expected @('failed>stopping', 'stopping>notRunning')
     Assert-Cause -Phase 'P3' -Transitions $transitions -Transition 'failed>stopping' -Cause 'CloseApp'
-    if (-not $gone) { Problem "P3: profile processes left: $(@(Get-ProfileProcesses | ForEach-Object { $_.ProcessId }) -join ',')" }
+    if (-not $gone) { Problem "P3: profile processes left: $(@(Get-ProfileProcesses -ProfileDir $profileDir | ForEach-Object { $_.ProcessId }) -join ',')" }
     $close = Assert-DroppedCloseInfo -App $app -Mark $mark -Phase 'P3' -Reason 'version'
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'p3-closed'; transitions = $transitions; profileProcessesGone = $gone; close = $close })
 

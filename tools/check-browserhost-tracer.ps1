@@ -98,7 +98,7 @@ $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $Logs
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
 $lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
-    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-ForegroundPid } -Geometry { param($Window) Get-Geometry -Window $Window } -ProfileProcesses { Get-ProfileProcesses }
+    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-ForegroundPid } -Geometry { param($Window) Get-Geometry -Window $Window } -ProfileProcesses { Get-ProfileProcesses -ProfileDir $profileDir }
 $appsPath = Join-Path (Join-Path $env:LOCALAPPDATA 'MediaStation\config') 'apps.json'
 $backupPath = $appsPath + '.restore-bak'
 
@@ -120,11 +120,6 @@ function Get-Geometry {
     $covers = ($rect.left -le $info.rcMonitor.left -and $rect.top -le $info.rcMonitor.top -and
         $rect.right -ge $info.rcMonitor.right -and $rect.bottom -ge $info.rcMonitor.bottom)
     return [ordered]@{ hwnd = $Window.ToInt64(); left = $rect.left; top = $rect.top; right = $rect.right; bottom = $rect.bottom; monitorLeft = $info.rcMonitor.left; monitorTop = $info.rcMonitor.top; monitorRight = $info.rcMonitor.right; monitorBottom = $info.rcMonitor.bottom; coversMonitor = $covers }
-}
-
-function Get-ProfileProcesses {
-    return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
-        Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$profileDir*" })
 }
 
 function Invoke-SelfTest {
@@ -183,7 +178,7 @@ $runtimeHash = (Get-FileHash -LiteralPath $runtimePath -Algorithm SHA256).Hash
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation is already running; close it and retry.'; exit 2 }
-if ((Get-ProfileProcesses).Count -gt 0) { Write-Host "VERDICT could not run: A browser already holds $profileDir; close it and retry."; exit 2 }
+if ((Get-ProfileProcesses -ProfileDir $profileDir).Count -gt 0) { Write-Host "VERDICT could not run: A browser already holds $profileDir; close it and retry."; exit 2 }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host "VERDICT could not run: Port $CdpPort is already listening; free it and retry."; exit 2 }
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 
@@ -265,7 +260,7 @@ try {
     if (@($addresses | Where-Object { $_ -ne '127.0.0.1' }).Count -gt 0) { $problems.Add("port $CdpPort listens on non-loopback: $($addresses -join ',')") }
     if ($owners.Count -gt 0 -and $owners -notcontains $rootPid) { $problems.Add("port $CdpPort is not owned by the browser root $rootPid") }
     $rootLine = (Get-CimInstance Win32_Process -Filter "ProcessId=$rootPid").CommandLine
-    $profileLines = @(Get-ProfileProcesses | ForEach-Object { $_.CommandLine })
+    $profileLines = @(Get-ProfileProcesses -ProfileDir $profileDir | ForEach-Object { $_.CommandLine })
     if ($rootLine -notmatch '--kiosk') { $problems.Add('browser root command line lacks --kiosk') }
     if (@($profileLines | Where-Object { $_ -match '--remote-allow-origins' }).Count -gt 0) { $problems.Add('a browser command line contains --remote-allow-origins') }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'browser'; listenAddresses = $addresses; listenOwners = $owners; rootPid = $rootPid; rootCommandLine = $rootLine })

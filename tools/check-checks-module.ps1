@@ -42,7 +42,7 @@
         `selftest-runner-node-test-pass|fail|list` (DW-368, ticket 13.12): the `*.test.mjs` files of the folder (no subfolder) run once as
         `node --test`: a green file is a `PASS node --test` row and exit 0, a red one a `FAIL node --test` row and exit 1, the summary line
         has ` + node --test (<n> files)`, and `-List` lists only the checks.
-      - The module imports and exports exactly Set-CheckContext and the moved helpers.
+      - The module imports and exports exactly Set-CheckContext, the moved helpers and Get-ProfileProcesses.
       - `module-calls-exported` (ticket 11.9): no tools/*.ps1 calls a function that the module defines but does not export
         (AST; a call fails at run time as "not recognized", and a -SelfTest that stops before the preflight never reaches it).
         The rule is also run on five short sources (`module-calls-exported-rule`).
@@ -98,6 +98,17 @@
         `mediastation-*.jsonl` files in order, a cut-off line and a blank line skipped, a file that a stream holds open for writing, no folder), `run-log-saved` (the lines of a run as
         run-<name>.jsonl without a BOM, written twice) and `start-test-task-missing` (the Note line names the task and a task that does not exist fails; no real task is started).
       - Stop-Profile: a dead root pid does not throw, a live root is gone when it returns, no callback throws.
+      - BrowserHost scripts on the module (ticket backlog-21, criteria 1 and 3):
+        `browserhost-copies`: no tools/check-browserhost-*.ps1 defines any of the 9 functions of the ticket (Wait-For, Stop-Profile, Set-Front, Send-Key, Save-Evidence, Note,
+        Get-RunEntries, Get-ProfileProcesses, Add-Jsonl) and the module defines each exactly once (AST; `browserhost-copies-rule` runs the rule on short sources: a copy counts, a
+        call and another name do not; a scope prefix such as `function script:Note` counts). `get-profile-processes`: Get-ProfileProcesses on given process rows (a quoted
+        path, an unquoted one, another profile, a $null and an empty command line, no rows with `.Count`, an explicit `-Processes $null`, the CIM default for an unused
+        profile, an empty, blank or missing -ProfileDir that throws, not prompts, and does not list every browser).
+        `browserhost-profile-calls` (and `-rule`): every call of Get-ProfileProcesses in those scripts, also module-qualified, passes the named `-ProfileDir $profileDir`
+        (AST; another variable, a literal, no value or a positional call is reported). `get-profile-processes-cim`: the default CIM query finds a copy of cmd.exe named
+        msedge.exe and one named chrome.exe by the folder in its command line, and nothing for another folder; an error there is a FAIL row, not a stop of the script.
+        `missing-module`: each of check-browserhost-tracer, -reconnect, -errors, -adopt and -restart, copied alone to a new folder in %TEMP% and started from %TEMP% with
+        `-SelfTest` by this edition, ends with a code other than 0 and names the full path of the missing MediaStation.Checks.psm1 next to the copy.
 
     Exit code 0 only when every case passes, else 1.
 
@@ -112,6 +123,9 @@ param()
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
 $moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Get-FreePort', 'Complete-Step', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
+# Moved for the check-browserhost-* scripts only (ticket backlog-21). Not in $moved: the scripts of other epics define their own Get-ProfileProcesses, so the
+# rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
+$browserHostMoved = @('Get-ProfileProcesses')
 $failures = 0
 
 function Report {
@@ -629,7 +643,7 @@ Remove-Item -LiteralPath $s10Temp -Recurse -Force -ErrorAction SilentlyContinue
 try {
     Import-Module $modulePath -Force -DisableNameChecking
     $exported = @((Get-Module MediaStation.Checks).ExportedFunctions.Keys | Sort-Object)
-    $expected = @(@('Set-CheckContext') + $moved | Sort-Object)
+    $expected = @(@('Set-CheckContext') + $moved + $browserHostMoved | Sort-Object)
     Report -Name 'import' -Ok (($exported -join ',') -ceq ($expected -join ',')) -Detail ("exports " + ($exported -join ','))
 }
 catch {
@@ -1387,6 +1401,194 @@ try {
     $thrown = $null
     try { Stop-Profile } catch { $thrown = $_.Exception.Message }
     Report -Name 'stop-profile-no-callback' -Ok ($thrown -like 'Stop-Profile: no ProfileProcesses callback*') -Detail "thrown: $thrown"
+
+    # --- BrowserHost scripts on the module (ticket backlog-21). ---
+
+    # Criterion 1: each of the 9 functions has one definition, in the module (AST).
+    $ticketNames = @('Wait-For', 'Stop-Profile', 'Set-Front', 'Send-Key', 'Save-Evidence', 'Note', 'Get-RunEntries', 'Get-ProfileProcesses', 'Add-Jsonl')
+    function Get-NamedDefinitions {
+        # The name of every function of $Ast that is one of $Names, one entry per definition. A scope prefix (`function script:Note`) is removed first.
+        param([System.Management.Automation.Language.Ast]$Ast, [string[]]$Names)
+        $all = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))
+        return @($all | ForEach-Object { $_.Name -replace '^(global|script|local|private):', '' } | Where-Object { $Names -contains $_ })
+    }
+    $bhScripts = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'check-browserhost-*.ps1')
+    $bhCopies = New-Object System.Collections.Generic.List[string]
+    foreach ($bhScript in $bhScripts) {
+        $bhAst = [System.Management.Automation.Language.Parser]::ParseFile($bhScript.FullName, [ref]$null, [ref]$null)
+        foreach ($name in @(Get-NamedDefinitions -Ast $bhAst -Names $ticketNames)) { $bhCopies.Add(('{0} defines {1}' -f $bhScript.Name, $name)) }
+    }
+    $moduleCounts = @($ticketNames | Where-Object { @(Get-NamedDefinitions -Ast $moduleAst -Names @($_)).Count -ne 1 })
+    Report -Name 'browserhost-copies' -Ok ($bhScripts.Count -gt 0 -and $bhCopies.Count -eq 0 -and $moduleCounts.Count -eq 0) -Detail ("scripts found $($bhScripts.Count); defined in a script: [$($bhCopies -join '; ')]; not exactly once in the module: [$($moduleCounts -join ', ')]")
+    $copyProbes = @(
+        @{ source = 'function Wait-For { }'; expect = 1 },
+        @{ source = "function Get-ProfileProcesses { 1 }`nfunction Other { }"; expect = 1 },
+        @{ source = "function Note { }`nfunction Add-Jsonl { }"; expect = 2 },
+        @{ source = 'function Get-ProfileProcessesX { }'; expect = 0 },
+        @{ source = 'Get-ProfileProcesses -ProfileDir $x'; expect = 0 },
+        @{ source = 'function Problem { }'; expect = 0 },
+        @{ source = 'function script:Note { }'; expect = 1 },
+        @{ source = 'function global:Get-ProfileProcesses { }'; expect = 1 }
+    )
+    $wrong = @($copyProbes | Where-Object { @(Get-NamedDefinitions -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_.source, [ref]$null, [ref]$null)) -Names $ticketNames).Count -ne $_.expect } | ForEach-Object { $_.source })
+    Report -Name 'browserhost-copies-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+    # Every call of Get-ProfileProcesses in a BrowserHost script passes `-ProfileDir $profileDir`: a bare call (a copy from a check-netflix-* script) or another
+    # argument (a typo such as $profilDir, a parent folder such as $profilesRoot, which matches every profile under it) would show only when the callback runs,
+    # in the middle of a live run. The named form is required: a positional or splatted call is reported too.
+    function Get-BareProfileCalls {
+        # "line" of every call of Get-ProfileProcesses in $Ast (also module-qualified) whose -ProfileDir argument is not the variable $profileDir.
+        param([System.Management.Automation.Language.Ast]$Ast)
+        $bare = New-Object System.Collections.Generic.List[string]
+        foreach ($call in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+            $commandName = $call.GetCommandName()
+            if ($null -eq $commandName -or ($commandName -replace '^.*\\', '') -ne 'Get-ProfileProcesses') { continue }
+            $elements = @($call.CommandElements)
+            $argumentOk = $false
+            for ($i = 1; $i -lt $elements.Count; $i++) {
+                $element = $elements[$i]
+                if (-not ($element -is [System.Management.Automation.Language.CommandParameterAst] -and $element.ParameterName -eq 'ProfileDir')) { continue }
+                $value = $element.Argument
+                if ($null -eq $value -and $i + 1 -lt $elements.Count -and -not ($elements[$i + 1] -is [System.Management.Automation.Language.CommandParameterAst])) { $value = $elements[$i + 1] }
+                $argumentOk = $value -is [System.Management.Automation.Language.VariableExpressionAst] -and $value.VariablePath.UserPath -eq 'profileDir'
+            }
+            if (-not $argumentOk) { $bare.Add([string]$call.Extent.StartLineNumber) }
+        }
+        return $bare.ToArray()
+    }
+    $bareCalls = New-Object System.Collections.Generic.List[string]
+    foreach ($bhScript in $bhScripts) {
+        $bhAst = [System.Management.Automation.Language.Parser]::ParseFile($bhScript.FullName, [ref]$null, [ref]$null)
+        foreach ($line in @(Get-BareProfileCalls -Ast $bhAst)) { $bareCalls.Add(('{0}:{1}' -f $bhScript.Name, $line)) }
+    }
+    Report -Name 'browserhost-profile-calls' -Ok ($bhScripts.Count -gt 0 -and $bareCalls.Count -eq 0) -Detail ("scripts found $($bhScripts.Count); Get-ProfileProcesses without -ProfileDir `$profileDir: " + ($bareCalls -join ', '))
+    $callProbes = @(
+        @{ source = '$a = Get-ProfileProcesses'; expect = 1 },
+        @{ source = 'Set-CheckContext -ProfileProcesses { Get-ProfileProcesses }'; expect = 1 },
+        @{ source = 'if ((Get-ProfileProcesses).Count -gt 0) { }'; expect = 1 },
+        @{ source = 'Set-CheckContext -ProfileProcesses { Get-ProfileProcesses -ProfileDir $profileDir }'; expect = 0 },
+        @{ source = '"left: $(@(Get-ProfileProcesses -ProfileDir $profileDir | ForEach-Object { $_.ProcessId }) -join '','')"'; expect = 0 },
+        @{ source = '"left: $(@(Get-ProfileProcesses | ForEach-Object { $_.ProcessId }) -join '','')"'; expect = 1 },
+        @{ source = 'function Get-ProfileProcesses { }'; expect = 0 },
+        @{ source = 'Get-ProfileProcesses -ProfileDir:$profileDir'; expect = 0 },
+        @{ source = 'MediaStation.Checks\Get-ProfileProcesses'; expect = 1 },
+        @{ source = 'MediaStation.Checks\Get-ProfileProcesses -ProfileDir $profileDir'; expect = 0 },
+        @{ source = 'Get-ProfileProcesses -ProfileDir $profilesRoot'; expect = 1 },
+        @{ source = 'Get-ProfileProcesses -ProfileDir $profilDir'; expect = 1 },
+        @{ source = "Get-ProfileProcesses -ProfileDir ''"; expect = 1 },
+        @{ source = 'Get-ProfileProcesses -ProfileDir'; expect = 1 },
+        @{ source = 'Get-ProfileProcesses -ProfileDir -Processes $p'; expect = 1 },
+        @{ source = 'Get-ProfileProcesses $profileDir'; expect = 1 }
+    )
+    $wrong = @($callProbes | Where-Object { @(Get-BareProfileCalls -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_.source, [ref]$null, [ref]$null))).Count -ne $_.expect } | ForEach-Object { $_.source })
+    Report -Name 'browserhost-profile-calls-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+    # Get-ProfileProcesses on process rows (the I/O matrix of the plan).
+    # [object], not [string]: a [string] parameter turns $null into '', and the "no command line" row must hold a real $null (a CIM row that cannot be read).
+    function New-ProcessRow { param([object]$CommandLine) return [pscustomobject]@{ ProcessId = 1; CommandLine = $CommandLine } }
+    $profileA = 'C:\p\a'
+    $profileProbes = @(
+        @{ name = 'quoted path'; line = 'msedge.exe "--user-data-dir=C:\p\a" --x'; expect = 1 },
+        @{ name = 'no quotes'; line = 'msedge.exe --user-data-dir=C:\p\a --x'; expect = 1 },
+        @{ name = 'other profile'; line = 'msedge.exe --user-data-dir=C:\q\b --x'; expect = 0 },
+        @{ name = 'no command line'; line = $null; expect = 0 },
+        @{ name = 'empty command line'; line = ''; expect = 0 }
+    )
+    $profileWrong = New-Object System.Collections.Generic.List[string]
+    foreach ($probe in $profileProbes) {
+        $listed = @(Get-ProfileProcesses -ProfileDir $profileA -Processes @(New-ProcessRow -CommandLine $probe.line))
+        if ($listed.Count -ne $probe.expect) { $profileWrong.Add("$($probe.name): found $($listed.Count), expected $($probe.expect)") }
+    }
+    $oneRow = New-ProcessRow -CommandLine 'msedge.exe --user-data-dir=C:\p\a'
+    # The callers read `.Count` of the call itself: no rows still counts 0.
+    $noneCount = (Get-ProfileProcesses -ProfileDir $profileA -Processes @()).Count
+    if ($noneCount -ne 0) { $profileWrong.Add("no rows .Count $noneCount, expected 0") }
+    # No -Processes: the CIM query for msedge.exe and chrome.exe, for a profile nobody uses.
+    $unusedProfile = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-unused-profile-' + [Guid]::NewGuid().ToString('N'))
+    $defaultCount = (Get-ProfileProcesses -ProfileDir $unusedProfile).Count
+    if ($defaultCount -ne 0) { $profileWrong.Add("default source, unused profile: found $defaultCount, expected 0") }
+    # An empty, blank or missing directory must be refused with an exception (not a prompt): "*--user-data-dir=*" would match every Edge.
+    foreach ($emptyCase in @(@{ name = 'empty'; args = @{ ProfileDir = '' } }, @{ name = 'blank'; args = @{ ProfileDir = '  ' } }, @{ name = 'missing'; args = @{} })) {
+        $emptyThrown = $null
+        $emptyResult = @()
+        $emptyArgs = $emptyCase.args
+        try { $emptyResult = @(Get-ProfileProcesses @emptyArgs -Processes @($oneRow)) } catch { $emptyThrown = $_.Exception.Message }
+        if ($emptyThrown -notlike 'Get-ProfileProcesses: -ProfileDir is required*' -or $emptyResult.Count -ne 0) { $profileWrong.Add("$($emptyCase.name) -ProfileDir: threw [$emptyThrown], returned $($emptyResult.Count)") }
+    }
+    # An explicit -Processes $null is a given source (no rows), not the CIM query.
+    $nullSourceCount = @(Get-ProfileProcesses -ProfileDir $profileA -Processes $null).Count
+    if ($nullSourceCount -ne 0) { $profileWrong.Add("-Processes `$null: found $nullSourceCount, expected 0") }
+    Report -Name 'get-profile-processes' -Ok ($profileWrong.Count -eq 0) -Detail ($profileWrong -join '; ')
+
+    # The CIM default finds a real process by name and command line, for both names of its filter: a copy of cmd.exe named msedge.exe and one named
+    # chrome.exe (not a browser), each with its own folder in its command line. The copies live only until they are counted; an error (a blocked copy or
+    # start, a WMI fault) is a FAIL row with the reason, and the cases below still run.
+    $cimTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-cim-' + [Guid]::NewGuid().ToString('N'))
+    $cimOther = Join-Path $cimTemp 'other'
+    $cimProcesses = New-Object System.Collections.Generic.List[System.Diagnostics.Process]
+    $cimProblems = New-Object System.Collections.Generic.List[string]
+    try {
+        [void](New-Item -ItemType Directory -Path $cimTemp -Force)
+        foreach ($cimName in @('msedge.exe', 'chrome.exe')) {
+            $cimProfile = Join-Path $cimTemp ('profile-' + $cimName)
+            $cimExeDir = Join-Path $cimTemp ('bin-' + $cimName)
+            [void](New-Item -ItemType Directory -Path $cimExeDir -Force)
+            $cimExe = Join-Path $cimExeDir $cimName
+            Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\cmd.exe') -Destination $cimExe
+            $cimProcess = Start-Process -FilePath $cimExe -ArgumentList "/c ping -n 30 127.0.0.1 >nul & rem --user-data-dir=$cimProfile" -WindowStyle Hidden -PassThru
+            $cimProcesses.Add($cimProcess)
+            [void](Wait-For -Seconds 10 -Condition { @(Get-ProfileProcesses -ProfileDir $cimProfile).Count -eq 1 })
+            $cimFound = @(Get-ProfileProcesses -ProfileDir $cimProfile).Count
+            try { & taskkill.exe /PID $cimProcess.Id /T /F 2>&1 | Out-Null } catch { }
+            [void]$cimProcess.WaitForExit(5000)
+            if ($cimFound -ne 1) { $cimProblems.Add("${cimName}: found $cimFound for its folder, expected 1") }
+        }
+        $cimFoundOther = @(Get-ProfileProcesses -ProfileDir $cimOther).Count
+        if ($cimFoundOther -ne 0) { $cimProblems.Add("another folder: found $cimFoundOther, expected 0") }
+    }
+    catch { $cimProblems.Add("could not run: $($_.Exception.Message)") }
+    finally {
+        foreach ($cimProcess in $cimProcesses) {
+            if (-not $cimProcess.HasExited) { try { & taskkill.exe /PID $cimProcess.Id /T /F 2>&1 | Out-Null; [void]$cimProcess.WaitForExit(5000) } catch { } }
+        }
+        Remove-Item -LiteralPath $cimTemp -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $cimTemp) { $cimProblems.Add("left behind: $cimTemp") }
+    }
+    Report -Name 'get-profile-processes-cim' -Ok ($cimProblems.Count -eq 0) -Detail ('default source (msedge.exe and chrome.exe copies of cmd.exe): ' + ($cimProblems -join '; '))
+
+    # Criterion 3: a script without its module ends with a code other than 0 and names the module. Each script alone in a new folder, started from %TEMP%.
+    $missingNames = @('tracer', 'reconnect', 'errors', 'adopt', 'restart')
+    $missingTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-missing-' + [Guid]::NewGuid().ToString('N'))
+    $missingWrong = New-Object System.Collections.Generic.List[string]
+    $hostExe = (Get-Process -Id $PID).Path
+    Push-Location -LiteralPath ([System.IO.Path]::GetTempPath())
+    try {
+        foreach ($missingName in $missingNames) {
+            try {
+                $missingDir = Join-Path $missingTemp $missingName
+                [void](New-Item -ItemType Directory -Path $missingDir -Force)
+                $missingCopy = Join-Path $missingDir "check-browserhost-$missingName.ps1"
+                Copy-Item -LiteralPath (Join-Path $PSScriptRoot "check-browserhost-$missingName.ps1") -Destination $missingCopy
+                # Windows PowerShell turns native stderr into a terminating error under 'Stop'; the child's error text is what is read here.
+                $missingOut = @(& {
+                        $ErrorActionPreference = 'Continue'
+                        & $hostExe -NoProfile -ExecutionPolicy Bypass -File $missingCopy -SelfTest 2>&1 | ForEach-Object { [string]$_ }
+                    })
+                $missingCode = $LASTEXITCODE
+                # The error must name the full path of the missing module next to the copy. Both editions wrap long lines (5.1 inside the path, 7 with a
+                # "| " margin), so whitespace and "|" are removed from the output and from the path before the comparison.
+                $missingFlat = ($missingOut -join '') -replace '[\s|]', ''
+                $missingExpected = (Join-Path $missingDir 'MediaStation.Checks.psm1') -replace '[\s|]', ''
+                if ($missingCode -eq 0 -or -not $missingFlat.Contains($missingExpected)) { $missingWrong.Add("${missingName}: exit $missingCode, output [$($missingOut -join ' | ')]") }
+            }
+            catch { $missingWrong.Add("${missingName}: could not run: $($_.Exception.Message)") }
+        }
+    }
+    finally {
+        Pop-Location
+        Remove-Item -LiteralPath $missingTemp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Report -Name 'missing-module' -Ok ($missingWrong.Count -eq 0) -Detail ($missingWrong -join '; ')
 }
 finally {
     if ($null -ne $sleeper -and -not $sleeper.HasExited) { try { $sleeper.Kill() } catch { } }
