@@ -20,6 +20,8 @@
 // Ekran błędu na `/watch/<id>` przeładowuje ten adres przez `reloadPaused`: ponowne wejście odzyskuje odcinek (pomiar S8), a nowy dokument stoi do OK. Ring na głównej akcji zostaje, bo reload może odmówić.
 // Metadane faktu `playback` czyta z modelu odtwarzacza na `window`, bo tytułu w DOM nie ma przy ukrytych kontrolkach (pomiar); stan i pozycja należą do PageRuntime.
 // Przed zamknięciem driver mówi tylko, dokąd przejść (`closePath`): zejście z `/watch` trzyma ekran planu krócej (S2, S4), a znacznik i `closeReady` należą do PageRuntime.
+// Under the address `/watch` (also while it loads) `onScreen` and `onTick` keep one constructed sheet that hides the document scrollbar,
+// and disable it elsewhere (`watch-scrollbar.ts`).
 import type { PageScreen } from '../../../contracts/generated/page-screen';
 import type { PlaybackInfo, ServiceDriver } from '../../runtime/driver';
 import type { FocusEngine, FocusRow } from '../../runtime/focus';
@@ -27,6 +29,7 @@ import { BUTTON, overlayButtons, overlayMain, PROMPTS, shownOnWatch, WATCH_VIEW,
 import { barAction, barHasRing, barPending, dropBar, rememberedSlot, resetBar, ringBarButton, showBar, syncBar } from './watch-bar-controller';
 import { closeOpenPanels, closePanel, dropPanelRing, giveUpOpening, openPanel, panelAction, resetPanel, syncPanel } from './watch-panel-controller';
 import { panelKindOf } from './watch-panel-kinds';
+import { syncScrollbar } from './watch-scrollbar';
 
 const ROW = '[data-uia^="carousel-row-section"]';
 const CARD = 'a[data-uia$="-card"]';
@@ -675,6 +678,7 @@ export const netflixDriver: ServiceDriver = {
   },
 
   onScreen({ name }, { document, focus, reloadPaused }) {
+    syncScrollbar(document, WATCH_PATH.test(pathOf(document.location)));
     // Świeży dokument `/search` Netflix sam fokusuje pole (pomiar), a pilot ma wtedy wejść klawiszem. Zmiana z `browse` na `search`
     // w trakcie wpisywania nie jest pierwszym ekranem, więc pole tam zostaje. Fokus, który Netflix da polu dopiero po tym `screen`,
     // też zostaje (AD-6: prawdziwe `textFocus{active:true}`, a w epic-osk R1 otwiera OSK bez OK); schodzi z pierwszą strzałką.
@@ -733,6 +737,7 @@ export const netflixDriver: ServiceDriver = {
   // nie został na karcie, którą rząd kołowy wyrzucił poza ekran (`followTwin`), i czy nie wypadł z DOM z przerysowanym rzędem
   // (`recover`: ring wraca na kartę tego samego `href`).
   onTick({ document, focus }) {
+    syncScrollbar(document, WATCH_PATH.test(pathOf(document.location)));
     // Nakładka po przycisku i po `limit`/`error`: widok błędu w `WATCH_VIEW` przed swoim `screen` to też przyciski spoza odtwarzacza.
     if (reported === 'watch') {
       // W6 chain: an overlay closes the panel, ends the bar and takes the ring from the prompt; an open panel and the ring on the bar keep the
