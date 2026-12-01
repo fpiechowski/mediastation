@@ -3,7 +3,7 @@ title: 'Skrypty smoke BrowserHost korzystają ze wspólnego modułu'
 type: refactor
 ticket: '21'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: '7a145fb585e49960e9c69dd2d6a6ca02e0ec53a7'
 route: full
 route_source: pinned

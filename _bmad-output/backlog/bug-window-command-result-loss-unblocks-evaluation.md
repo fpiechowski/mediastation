@@ -12,7 +12,7 @@ risk: medium
 severity: P2
 tracker_id: "MED-9"
 remote: "nimbalyst://MED-9"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Utrata wyniku komendy okna nie blokuje cyklu
