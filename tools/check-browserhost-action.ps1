@@ -99,7 +99,7 @@ $inputPath = Join-Path $configDir 'input.json'
 $backupPath = $appsPath + '.restore-bak'
 $lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
-    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-Foreground } -ProfileProcesses { Get-ProfileProcesses }
+    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-Foreground } -ProfileProcesses { Get-ProfileProcesses -ProfileDir $profileDir }
 $sampleManifest = Join-Path $PSScriptRoot 'samples\page\drivers\browserhost-sample\manifest.json'
 $installRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-browserhost-action-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 $installApp = Join-Path $installRoot 'app'
@@ -139,11 +139,6 @@ function Get-Foreground {
     [uint32]$owner = 0
     [void]$native::GetWindowThreadProcessId($window, [ref]$owner)
     return [ordered]@{ hwnd = $window.ToInt64(); pid = [int]$owner }
-}
-
-function Get-ProfileProcesses {
-    return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
-        Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$profileDir*" })
 }
 
 function Remove-TestProfile {

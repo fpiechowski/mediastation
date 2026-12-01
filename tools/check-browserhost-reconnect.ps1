@@ -91,7 +91,7 @@ $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $Logs
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
 $lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
-    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-ForegroundPid } -ProfileProcesses { Get-ProfileProcesses }
+    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-ForegroundPid } -ProfileProcesses { Get-ProfileProcesses -ProfileDir $profileDir }
 $appsPath = Join-Path (Join-Path $env:LOCALAPPDATA 'MediaStation\config') 'apps.json'
 $backupPath = $appsPath + '.restore-bak'
 $cdpBase = "http://127.0.0.1:$CdpPort"
@@ -101,11 +101,6 @@ function Get-ForegroundPid {
     [uint32]$owner = 0
     [void]$native::GetWindowThreadProcessId($window, [ref]$owner)
     return [ordered]@{ hwnd = $window.ToInt64(); pid = [int]$owner }
-}
-
-function Get-ProfileProcesses {
-    return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
-        Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$profileDir*" })
 }
 
 function New-CdpClient {
@@ -192,7 +187,7 @@ foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) 
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation is already running; close it and retry.'; exit 2 }
-if ((Get-ProfileProcesses).Count -gt 0) { Write-Host "VERDICT could not run: A browser already holds $profileDir; close it and retry."; exit 2 }
+if ((Get-ProfileProcesses -ProfileDir $profileDir).Count -gt 0) { Write-Host "VERDICT could not run: A browser already holds $profileDir; close it and retry."; exit 2 }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host "VERDICT could not run: Port $CdpPort is already listening; free it and retry."; exit 2 }
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 

@@ -108,7 +108,7 @@ $appsPath = Join-Path $configDir 'apps.json'
 $appsBackupPath = $appsPath + '.restore-bak'
 $profileDir = Join-Path $env:LOCALAPPDATA ('MediaStation\profiles\' + $AppId)
 # Stop-Profile of the module kills with the same taskkill /T /F under a local 'Continue' as Invoke-TaskKill below.
-Set-CheckContext -LogsDir $logsDir -ProfileProcesses { Get-ProfileProcesses }
+Set-CheckContext -LogsDir $logsDir -ProfileProcesses { Get-ProfileProcesses -ProfileDir $profileDir }
 $ts = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
 
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
@@ -454,11 +454,6 @@ if ($SelfTest) { exit (Invoke-SelfTest) }
 # ---------------------------------------------------------------------------
 # Live run helpers
 # ---------------------------------------------------------------------------
-
-function Get-ProfileProcesses {
-    return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
-        Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$profileDir*" })
-}
 
 function Invoke-TaskKill {
     param([int]$ProcessId)

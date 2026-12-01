@@ -106,7 +106,7 @@ $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $Logs
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
 $lockPath = Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'
 Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
-    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-ForegroundPid } -Geometry { param($Window) Get-Geometry -Window $Window } -ProfileProcesses { Get-ProfileProcesses }
+    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-ForegroundPid } -Geometry { param($Window) Get-Geometry -Window $Window } -ProfileProcesses { Get-ProfileProcesses -ProfileDir $profileDir }
 $configDir = Join-Path $env:LOCALAPPDATA 'MediaStation\config'
 $appsPath = Join-Path $configDir 'apps.json'
 $backupPath = $appsPath + '.restore-bak'
@@ -147,11 +147,6 @@ function Get-Geometry {
     $covers = ($rect.left -le $info.rcMonitor.left -and $rect.top -le $info.rcMonitor.top -and
         $rect.right -ge $info.rcMonitor.right -and $rect.bottom -ge $info.rcMonitor.bottom)
     return [ordered]@{ hwnd = $Window.ToInt64(); left = $rect.left; top = $rect.top; right = $rect.right; bottom = $rect.bottom; coversMonitor = $covers }
-}
-
-function Get-ProfileProcesses {
-    return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
-        Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$profileDir*" })
 }
 
 function Remove-TestProfile {
@@ -341,7 +336,7 @@ function Invoke-HeldScenario {
     finally { Stop-Run -App $app }
 }
 
-function Get-ProfilePids { return @(Get-ProfileProcesses | ForEach-Object { [int]$_.ProcessId } | Sort-Object) }
+function Get-ProfilePids { return @(Get-ProfileProcesses -ProfileDir $profileDir | ForEach-Object { [int]$_.ProcessId } | Sort-Object) }
 
 function Invoke-SelfTest {
     # DW-258: every missing prerequisite of this script is "could not run" (exit 2, a VERDICT line with the reason), never a throw

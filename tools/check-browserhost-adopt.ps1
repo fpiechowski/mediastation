@@ -199,7 +199,7 @@ $userConfigDir = Join-Path $userDataRoot 'config'
 $lockPath = Join-Path $userDataRoot 'pause-measure\foreground.lock'
 $MutexName = 'Local\MediaStation.SingleInstance'
 Set-CheckContext -LogsDir $checkLogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath -LockWaitMinutes $LockWaitMinutes `
-    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-Foreground } -ProfileProcesses { Get-ProfileProcesses }
+    -OnProblem { param($Message) $problems.Add($Message) } -Foreground { Get-Foreground } -ProfileProcesses { Get-ProfileProcesses -ProfileDir $profileDir }
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
 # Guard: this script only ever touches its own throwaway profile.
@@ -229,13 +229,8 @@ function Get-Foreground {
     return [ordered]@{ hwnd = $window.ToInt64(); pid = [int]$owner }
 }
 
-function Get-ProfileProcesses {
-    return @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" |
-        Where-Object { $_.CommandLine -and $_.CommandLine.Replace('"', '') -like "*--user-data-dir=$profileDir*" })
-}
-
 function Get-ProfileRoots {
-    return @(Get-ProfileProcesses | Where-Object { $_.CommandLine -notmatch ' --type=' } | ForEach-Object { [int]$_.ProcessId } | Sort-Object)
+    return @(Get-ProfileProcesses -ProfileDir $profileDir | Where-Object { $_.CommandLine -notmatch ' --type=' } | ForEach-Object { [int]$_.ProcessId } | Sort-Object)
 }
 
 function Remove-TestProfile {
