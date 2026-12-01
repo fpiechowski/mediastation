@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using MediaStation.App.Calibration;
 using MediaStation.App.Config;
 using MediaStation.App.Diagnostics;
 using MediaStation.App.Hosts;
@@ -144,11 +145,11 @@ public static class CompositionRoot
             return;
         }
 
-        if (decision is StartDecision.CalibrateInput)
+        if (decision is StartDecision.CalibrateInput calibrate)
         {
             // Tryb bez okna i bez UI: AttachStopLogging rejestruje stop przed startem huba, więc ostatni wpis
             // logu to stop także na ścieżce złego configu i porażki huba.
-            var code = StartCalibration(app, log, time);
+            var code = StartCalibration(app, log, time, calibrate.PickKeyboard);
             app.Shutdown((int)code);
             return;
         }
@@ -221,9 +222,11 @@ public static class CompositionRoot
     /// <see cref="InputPolicy"/>, bez okna i UI. Kalibracja nie mapuje i nie połyka klawiszy, a wpisy
     /// <c>rawInput</c> powstają wyłącznie dla urządzeń <c>source: remote</c>. App czeka na <c>Completed</c>
     /// z ograniczeniem <see cref="InputCalibration.DurationSeconds"/> + 10 s, bo tryb nie ma pętli UI, a martwy
-    /// hub nie może zawiesić procesu; zwraca kod, którym <see cref="Start"/> kończy aplikację.
+    /// hub nie może zawiesić procesu; zwraca kod, którym <see cref="Start"/> kończy aplikację. With <paramref name="pickKeyboard"/>
+    /// (<c>--pick-keyboard</c>) the mode ends on the first remote button that comes as an HID Consumer report, and <see cref="KeyboardPick"/> saves it
+    /// to <c>input.json</c> as the Keyboard button and gives the code (saved, no press, refused); the message to the person at the remote is log entries.
     /// </summary>
-    private static ExitCode StartCalibration(Application app, ILog log, TimeProvider time)
+    private static ExitCode StartCalibration(Application app, ILog log, TimeProvider time, bool pickKeyboard)
     {
         AttachStopLogging(app, log);
 
@@ -235,7 +238,7 @@ public static class CompositionRoot
         }
 
         var rawSink = new LogRawInputSink(log);
-        var calibration = new InputCalibration(config.Input, time, rawSink);
+        var calibration = new InputCalibration(config.Input, time, rawSink, pickKeyboard);
         using var completed = new ManualResetEventSlim(initialState: false);
         calibration.Completed += completed.Set;
 
@@ -255,6 +258,11 @@ public static class CompositionRoot
                 // Calibration has no foreground probe and no clip: the routing copy stays at its initial row.
                 foreground: null,
                 log: log);
+            if (pickKeyboard)
+            {
+                KeyboardPick.LogStart(log);
+            }
+
             hub.Start();
 
             // Termin kalibracji to 60 s; zapas 10 s pokrywa start wątku Input i rotację timera. Przekroczenie
@@ -264,7 +272,9 @@ public static class CompositionRoot
                 return ExitCode.InputHubFailed;
             }
 
-            return StartDecision.CalibrationExit(result);
+            return pickKeyboard
+                ? KeyboardPick.Finish(calibration.Picked, new InputConfigFile(Path.Combine(ConfigDir, ConfigPreflight.InputFile)), log)
+                : StartDecision.CalibrationExit(result);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

@@ -49,8 +49,49 @@ public class CliArgsTests
     {
         var mode = ParsedMode("--calibrate-input");
 
-        Assert.IsType<CliMode.CalibrateInput>(mode);
+        var calibrate = Assert.IsType<CliMode.CalibrateInput>(mode);
+        Assert.False(calibrate.PickKeyboard);
         Assert.Equal("calibrateInput", mode.LogName);
+    }
+
+    [Fact]
+    public void Calibrate_input_with_pick_keyboard_is_calibrate_mode_with_the_pick()
+    {
+        var mode = ParsedMode("--calibrate-input", "--pick-keyboard");
+
+        var calibrate = Assert.IsType<CliMode.CalibrateInput>(mode);
+        Assert.True(calibrate.PickKeyboard);
+        Assert.Equal("calibrateInput", mode.LogName);
+    }
+
+    [Fact]
+    public void Pick_keyboard_alone_is_an_unknown_argument()
+    {
+        Assert.Equal("nieznany argument: --pick-keyboard", InvalidReason("--pick-keyboard"));
+    }
+
+    [Fact]
+    public void Pick_keyboard_before_calibrate_input_is_an_unknown_argument()
+    {
+        Assert.Equal("nieznany argument: --pick-keyboard", InvalidReason("--pick-keyboard", "--calibrate-input"));
+    }
+
+    [Fact]
+    public void Calibrate_input_with_pick_keyboard_and_an_extra_argument_is_invalid()
+    {
+        Assert.Equal("nadmiarowy argument: x", InvalidReason("--calibrate-input", "--pick-keyboard", "x"));
+    }
+
+    [Fact]
+    public void Calibrate_input_with_a_repeated_pick_keyboard_is_invalid()
+    {
+        Assert.Equal("nadmiarowy argument: --pick-keyboard", InvalidReason("--calibrate-input", "--pick-keyboard", "--pick-keyboard"));
+    }
+
+    [Fact]
+    public void Calibrate_input_with_another_argument_is_invalid()
+    {
+        Assert.Equal("nadmiarowy argument: x", InvalidReason("--calibrate-input", "x"));
     }
 
     [Fact]

@@ -27,8 +27,11 @@ public abstract record CliMode
         public override string LogName => "smoke";
     }
 
-    /// <summary>Kalibracja wejścia (AD-8, AD-13): tylko-log surowych kodów urządzenia <c>remote</c>, bez mapowania.</summary>
-    public sealed record CalibrateInput : CliMode
+    /// <summary>
+    /// Kalibracja wejścia (AD-8, AD-13): tylko-log surowych kodów urządzenia <c>remote</c>, bez mapowania. With <paramref name="PickKeyboard"/>
+    /// (<c>--pick-keyboard</c>) the mode ends on the first remote button that comes as an HID Consumer report and saves it as the Keyboard button.
+    /// </summary>
+    public sealed record CalibrateInput(bool PickKeyboard = false) : CliMode
     {
         public override string LogName => "calibrateInput";
     }
@@ -76,7 +79,8 @@ public abstract record CliParseResult
 
 /// <summary>
 /// Czysty parser argumentów CLI (AD-3: bez I/O). Rozpoznaje dokładnie te kształty, z rozróżnianiem wielkości liter:
-/// brak argumentów → <see cref="CliMode.Run"/>; <c>--calibrate-input</c> → <see cref="CliMode.CalibrateInput"/>;
+/// brak argumentów → <see cref="CliMode.Run"/>; <c>--calibrate-input</c> i <c>--calibrate-input --pick-keyboard</c> → <see cref="CliMode.CalibrateInput"/>
+/// (<c>--pick-keyboard</c> anywhere else is an unknown or an extra argument);
 /// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>; <c>--supervise</c> i <c>--supervise --rollback-to &lt;wersja&gt;</c> → <see cref="CliMode.Supervise"/>; <c>--apply-version &lt;ścieżka&gt;</c> → <see cref="CliMode.ApplyVersion"/>; <c>--version</c> → <see cref="CliMode.Version"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
 /// z polskim powodem. <c>appId</c> musi spełniać <see cref="AppIdRule"/>, tak jak <c>id</c> w <c>apps.json</c>, więc
 /// <c>--smoke " "</c> nie jest trybem; to, czy taka aplikacja jest w <c>apps.json</c>, sprawdza dopiero tryb Smoke.
@@ -86,6 +90,9 @@ public static class CliArgs
     public const string SmokeFlag = "--smoke";
 
     public const string CalibrateInputFlag = "--calibrate-input";
+
+    /// <summary>The only flag of <see cref="CalibrateInputFlag"/>; it is not a mode, so it is valid only as the second argument right after it.</summary>
+    public const string PickKeyboardFlag = "--pick-keyboard";
 
     public const string SuperviseFlag = "--supervise";
 
@@ -111,9 +118,22 @@ public static class CliArgs
 
         if (args[0] == CalibrateInputFlag)
         {
-            return args.Count == 1
-                ? new CliParseResult.Parsed(new CliMode.CalibrateInput())
-                : new CliParseResult.Invalid(ExtraArgumentReason(args, 1));
+            if (args.Count == 1)
+            {
+                return new CliParseResult.Parsed(new CliMode.CalibrateInput());
+            }
+
+            if (args[1] != PickKeyboardFlag)
+            {
+                return new CliParseResult.Invalid(ExtraArgumentReason(args, 1));
+            }
+
+            if (args.Count == 2)
+            {
+                return new CliParseResult.Parsed(new CliMode.CalibrateInput(PickKeyboard: true));
+            }
+
+            return new CliParseResult.Invalid(ExtraArgumentReason(args, 2));
         }
 
         if (args[0] == SuperviseFlag)

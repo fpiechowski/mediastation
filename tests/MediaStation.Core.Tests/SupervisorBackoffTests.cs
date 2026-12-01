@@ -102,7 +102,7 @@ public class SupervisorBackoffTests
     public void Every_exit_code_has_a_restart_decision()
     {
         ExitCode[] intended = [ExitCode.Ok, ExitCode.InvalidArguments, ExitCode.AlreadyRunning, ExitCode.ConfigInvalid, ExitCode.InstallInvalid];
-        ExitCode[] failures = [ExitCode.ShellStartFailed, ExitCode.InputHubFailed, ExitCode.SmokeFailed, ExitCode.SuperviseChildStartFailed, ExitCode.ShellProcessFailed, ExitCode.CdpUnavailable, ExitCode.PortInUse, ExitCode.ProfileInUse, ExitCode.ApplyVersion, ExitCode.ApplyVersionFailed];
+        ExitCode[] failures = [ExitCode.ShellStartFailed, ExitCode.InputHubFailed, ExitCode.SmokeFailed, ExitCode.SuperviseChildStartFailed, ExitCode.ShellProcessFailed, ExitCode.CdpUnavailable, ExitCode.PortInUse, ExitCode.ProfileInUse, ExitCode.ApplyVersion, ExitCode.ApplyVersionFailed, ExitCode.CalibrationNoPress, ExitCode.CalibrationSaveFailed];
 
         foreach (var code in Enum.GetValues<ExitCode>())
         {

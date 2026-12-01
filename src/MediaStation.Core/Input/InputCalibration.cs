@@ -16,6 +16,9 @@ namespace MediaStation.Core.Input;
 /// timerem <c>flushAt</c>, więc kolejność źródeł nie ma znaczenia. Hook bez zdarzenia urządzenia <c>remote</c>
 /// w oknie jest tylko buforowany w pamięci i nigdy nie trafia do logu (zwykła klawiatura, AD-13).
 /// Tryb kończy się po <see cref="DurationSeconds"/> sekundach albo na fizyczny Esc, zawsze bez połknięcia.
+/// In the pick mode (<c>pickKeyboard</c>) it also ends on the first closed press that has an HID Consumer usage; that press goes to
+/// <see cref="Picked"/>. A <c>usage == 0</c> report releases only the usages and the VKs paired with them; a VK held without a usage
+/// stays deduplicated until its own key-up (DW-24).
 /// Czas płynie wyłącznie przez wstrzyknięty <see cref="TimeProvider"/> (AD-14); typ nie jest wątkowo bezpieczny —
 /// App woła go z jednego wątku Input.
 /// </summary>
@@ -57,13 +60,19 @@ public sealed partial class InputCalibration : IInputTarget
     private readonly HashSet<int> _heldRawVks = [];
     private readonly DateTimeOffset _endsAt;
 
+    private readonly bool _pickKeyboard;
+
     private PendingPress? _pending;
     private bool _completed;
 
     /// <param name="config">Config wejścia; filtr bierze z niego wyłącznie urządzenia <c>source: remote</c>.</param>
     /// <param name="time">Zegar końca trybu i terminu domknięcia wpisu (AD-14).</param>
     /// <param name="sink">Port wpisów kalibracji; wołany z wątku Input, poza callbackiem hooka.</param>
-    public InputCalibration(InputConfig config, TimeProvider time, IRawInputSink sink)
+    /// <param name="pickKeyboard">
+    /// The button pick mode (<c>--pick-keyboard</c>): the mode ends on the first closed press of the remote that has an HID Consumer usage,
+    /// and that entry is in <see cref="Picked"/>. Without the flag the mode only logs, as before.
+    /// </param>
+    public InputCalibration(InputConfig config, TimeProvider time, IRawInputSink sink, bool pickKeyboard = false)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -71,6 +80,7 @@ public sealed partial class InputCalibration : IInputTarget
 
         _time = time;
         _sink = sink;
+        _pickKeyboard = pickKeyboard;
         _endsAt = time.GetUtcNow().AddSeconds(DurationSeconds);
 
         foreach (var device in config.Devices)
@@ -93,6 +103,12 @@ public sealed partial class InputCalibration : IInputTarget
     /// trybie nie ma okna ani pętli UI. Wołane z wątku Input i tylko raz.
     /// </summary>
     public event System.Action? Completed;
+
+    /// <summary>
+    /// The entry picked in the <c>--pick-keyboard</c> mode: the first closed press of the remote that has an HID Consumer usage. <c>null</c> when the mode
+    /// is not the pick mode, or when it ended (60 s, Esc) without such a press. Read it after <see cref="Completed"/>.
+    /// </summary>
+    public RawInputEntry? Picked { get; private set; }
 
     /// <summary>Najbliższy termin: domknięcie otwartego wpisu albo koniec trybu; <c>null</c> po zakończeniu.</summary>
     public DateTimeOffset? NextDeadline
@@ -196,7 +212,7 @@ public sealed partial class InputCalibration : IInputTarget
 
         if (report.Usage == 0)
         {
-            ReleaseAll();
+            ReleaseUsages();
             return PassDecision;
         }
 
@@ -355,7 +371,7 @@ public sealed partial class InputCalibration : IInputTarget
         AttachBufferedHook(press);
         TrackUsage(press);
 
-        _sink.Deliver(new RawInputEntry(
+        var entry = new RawInputEntry(
             press.Signature,
             press.VirtualKey,
             press.Scan,
@@ -363,7 +379,16 @@ public sealed partial class InputCalibration : IInputTarget
             press.Usage,
             press.Injected,
             press.VirtualKey is not null,
-            BeforeRaw(press)));
+            BeforeRaw(press));
+        _sink.Deliver(entry);
+
+        // The pick mode ends on the first closed press that has a Consumer usage; an entry without a usage (OK, arrows) only stays in the log.
+        // After Complete every handler and OnTimer return at once, so no later entry is flushed and the first pick is the only one.
+        if (_pickKeyboard && entry.Usage is not null)
+        {
+            Picked = entry;
+            Complete();
+        }
     }
 
     /// <summary>
@@ -521,14 +546,22 @@ public sealed partial class InputCalibration : IInputTarget
         }
     }
 
-    /// <summary>Raport HID z <c>usage == 0</c> zwalnia przycisk: czyści znaczniki trzymania obu źródeł.</summary>
-    private void ReleaseAll()
+    /// <summary>
+    /// An HID report with <c>usage == 0</c> releases the Consumer buttons: it clears the usage markers and the VKs paired with a usage (DW-24). A VK without
+    /// a pair is another button of the remote (for example an arrow held at the same time), so it stays held until its own key-up and its repeats are still
+    /// deduplicated. A lost key-up of a Consumer button does not block its next press, because the paired VK is released here.
+    /// </summary>
+    private void ReleaseUsages()
     {
-        _heldUsages.Clear();
+        foreach (var virtualKey in _usageByVk.Keys)
+        {
+            _heldVks.Remove(virtualKey);
+            _heldRemoteVks.Remove(virtualKey);
+            _heldRawVks.Remove(virtualKey);
+        }
+
         _usageByVk.Clear();
-        _heldVks.Clear();
-        _heldRemoteVks.Clear();
-        _heldRawVks.Clear();
+        _heldUsages.Clear();
     }
 
     /// <summary>Kończy tryb raz; <c>Completed</c> budzi App czekający na koniec kalibracji.</summary>
