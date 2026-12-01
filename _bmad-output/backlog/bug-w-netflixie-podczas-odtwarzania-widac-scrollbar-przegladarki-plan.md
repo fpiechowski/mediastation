@@ -3,7 +3,7 @@ title: 'W Netflixie podczas odtwarzania widać scrollbar przeglądarki'
 type: bugfix
 ticket: 25
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: '43be5664e4e210da24f42d1b329e4857e6d97c57'
 route: full
 route_source: pinned
