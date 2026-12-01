@@ -3,7 +3,7 @@ title: '`--calibrate-input` zapisuje wybrany przycisk Klawiatura do input.json'
 type: feature
 ticket: 4
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: 'eaa283c1aa676474b0bfdcc5b8d6a831b62efbcb'
 route: full
 route_source: pinned
