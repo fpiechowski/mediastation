@@ -12,7 +12,7 @@
         Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -LockPath $lockPath `
             -LockWaitMinutes $LockWaitMinutes -OnProblem { param($Message) $problems.Add($Message) } `
             -Foreground { Get-Foreground } -Geometry { param($Window) Get-Geometry -Window $Window } `
-            -ProfileProcesses { Get-ProfileProcesses }
+            -ProfileProcesses { Get-ProfileProcesses -ProfileDir $profileDir }
 
     Windows PowerShell 5.1 and PowerShell 7. Nothing here calls `exit`: Wait-ForegroundLock returns its reason and the caller
     decides (`$r = Wait-ForegroundLock; if ($r) { Stop-CouldNotRun $r }`).
