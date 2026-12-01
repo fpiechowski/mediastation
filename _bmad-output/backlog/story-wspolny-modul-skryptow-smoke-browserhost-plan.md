@@ -3,19 +3,27 @@ title: 'Skrypty smoke BrowserHost korzystają ze wspólnego modułu'
 type: refactor
 ticket: '21'
 created: '2026-12-01'
-status: ready-for-dev
+status: built
 baseline_revision: '7a145fb585e49960e9c69dd2d6a6ca02e0ec53a7'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: ['{project-root}/AGENTS.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Get-ProfileProcesses matches a profile directory by a loose wildcard, so a sibling folder with a shared prefix and a path with [ ] match wrongly.
+    evidence: |-
+      The match is `-like "*--user-data-dir=$ProfileDir*"` on the command line with quotes removed, as in the eight copies it replaced (verified identical at 7a145fb).
+      `...\browserhost-check` also matches `...\browserhost-check-slow` (adopt: AppId and SlowAppId). Known and unchanged by this ticket (Design Notes).
+    location: >-
+      tools/MediaStation.Checks.psm1 (Get-ProfileProcesses)
+    severity: low
 ---
 
 <intent-contract>
@@ -86,9 +94,73 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev, 2026-12-01, maszyna ALDER (`ALDER`, płyta `B760 Pro RS/D4`, ustalona poleceniem z `AGENTS.md`). Baza `7a145fb585e49960e9c69dd2d6a6ca02e0ec53a7` jest przodkiem HEAD (`git merge-base --is-ancestor`, kod 0). Commit kodu: `68d44a2e42fd47597e7ba69e6594907f6e1858e2`.
+
+**Zmiany.**
+- `tools/MediaStation.Checks.psm1`: nowa `Get-ProfileProcesses -ProfileDir <dir> [-Processes <obiekty>]` (`ProfileDir` Mandatory, bez `AllowEmptyString`; dopasowanie i zwrot `@(...)` jak w kopiach); nazwa w `Export-ModuleMember`.
+- 8 skryptów `tools/check-browserhost-{action,adopt,e2e,errors,reconnect,reload,restart,tracer}.ps1`: usunięta kopia; 16 miejsc wywołania przechodzi na `Get-ProfileProcesses -ProfileDir $profileDir` (action 1, adopt 2, e2e 1, errors 2, reconnect 2, reload 1, restart 4, tracer 3). Zmienne skryptów i import modułu bez zmian.
+- `tools/check-checks-module.ps1`: `$browserHostMoved` (poza `$moved`), `import` oczekuje `Set-CheckContext` + `$moved` + `$browserHostMoved`; nowe wiersze `browserhost-copies`, `browserhost-copies-rule`, `get-profile-processes` (6 wierszy macierzy I/O: cudzysłów, bez cudzysłowu, inny profil, `$null`, domyślne źródło CIM dla nieużywanego profilu, pusty katalog), `missing-module` (5 skryptów); opis w nagłówku.
+
+**Decyzje (auto), 2026-12-01.**
+- Test "jedna zwrotka `.Count`" na pojedynczym `[pscustomobject]` pominięty: w Windows PowerShell 5.1 `.Count` takiego obiektu jest `$null`, w pwsh 7 jest 1. Kopie miały to samo zachowanie (`return @(...)` rozwija jeden element), a prawdziwe wiersze to `CimInstance`; zachowanie wywołujących bez zmian. Test sprawdza liczbę przez `@(...)` i `.Count` dla pustego wyniku.
+- Czerwony wiersz `fetch-interceptor-live` w `tools/check-checks-module.ps1` nie wynika z tej zmiany: ten sam wiersz jest czerwony na bazie `7a145fb` (archiwum `tools/` z `git archive`, 5.1 i pwsh 7, ALDER). Test uruchamia headless Edge na porcie 9228 i Edge kończy się od razu (`ready True, exited True`). Dev go nie naprawia ani nie omija (poza zakresem; test sam uruchamia Edge, a przy `Live checks: off` żaden agent tego nie robi). Kryterium 1 ze skryptu (kod 0 `check-checks-module.ps1`) dlatego nie jest spełnione na tej maszynie z powodu stanu bazowego, a nie zmiany. Decyzja o tym wierszu należy do Ticket Lead. W pwsh 7 przy jednym przebiegu zaszły dodatkowo czerwone `fetch-interceptor-live-holds-its-origin` i `-holds-file` (ten sam test Edge, niestabilny); w pozostałych przebiegach nie wystąpiły.
+
+**Kryterium 1, różnice wersji.** Bez nowych różnic: 8 kopii `Get-ProfileProcesses` było identycznych (porównane na 7a145fb, patrz Design Notes); pozostałe 8 funkcji miały już jedną definicję (story 7.30).
+
+**Verification record** (każde polecenie z korzenia worktree, ALDER). Pierwszy komplet biegł na `68d44a2e42fd47597e7ba69e6594907f6e1858e2` (kod). Po poprawkach z przeglądu (commit `ce148568c2ed715f685c0623e7909ad1d50372e1`, tylko `tools/MediaStation.Checks.psm1` w komentarzu i `tools/check-checks-module.ps1`) cały komplet biegł ponownie na `ce148568c2ed715f685c0623e7909ad1d50372e1`; tabela podaje ten bieg. Kody i wyniki biegu na `68d44a2` były takie same (z wierszami sprzed poprawek).
+
+| Polecenie | Kod | Wynik |
+|---|---|---|
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1` | 1 | PASS `import`, `browserhost-copies`, `browserhost-copies-rule`, `browserhost-profile-calls`, `browserhost-profile-calls-rule`, `get-profile-processes`, `get-profile-processes-cim`, `missing-module`; jedyny FAIL: `fetch-interceptor-live` (też na bazie 7a145fb) |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1` | 1 | jak wyżej (jedyny FAIL: `fetch-interceptor-live`, też na bazie) |
+| te dwa polecenia na bazie `7a145fb` (archiwum `tools/`, `%TEMP%\b21-baseline`) | 1 i 1 | FAIL `fetch-interceptor-live` w 5.1 i 7 (+ `check-browser-arguments-match-source`: artefakt archiwum bez `src/`) |
+| `powershell ... tools/check-run-entries.ps1` | 0 | — |
+| `pwsh ... tools/check-run-entries.ps1` | 0 | — |
+| `powershell ... tools/check-browserhost-e2e.ps1 -SelfTest` | 0 | `SELF-TEST PASS: ... each of 25 mutations fails exactly its own row.` |
+| `pwsh ... tools/check-browserhost-e2e.ps1 -SelfTest` | 0 | jak wyżej |
+| `powershell ... tools/run-all-check-selftests.ps1` (z korzenia repo) | 0 | `SELFTESTS PASS: 25 checks x 2 editions + node --test (2 files)`; `check-browserhost-{adopt,cdp-reset,e2e,errors,reconnect,restart,tracer}` PASS w 5.1 i 7 |
+| `pwsh ... tools/run-all-check-selftests.ps1` (z korzenia repo) | 0 | jak wyżej |
+| `Select-String -Path tools/check-browserhost-*.ps1 -Pattern '^\s*function\s+(...9 nazw...)\b'` | 0 | 0 trafień; w module 9 definicji (`browserhost-copies` PASS: każda dokładnie raz) |
+| `git diff --stat 7a145fb585e49960e9c69dd2d6a6ca02e0ec53a7 -- src tests web` | 0 | pusty |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 5714 testów, 0 czerwonych; log `%TEMP%\mediastation-briefs\backlog-21-dev-test-2.log` (bieg 1 na `68d44a2`: `backlog-21-dev-test-1.log`, też 5714 / 0). Czerwonych testów brak. |
+
+Logi przebiegów skryptów: `%TEMP%\mediastation-briefs\b21-*.log`. `check-browserhost-{action,reload}.ps1` nie mają `-SelfTest`, więc `run-all-check-selftests.ps1` ich nie uruchamia; pokrywa je `browserhost-copies` (AST) i parsowanie w `check-checks-module.ps1` (`parse` PASS).
+
+**Live (not-applicable: live checks off).** Smoke'i tracer, reconnect, errors, adopt i restart na opublikowanym buildzie (domyślne parametry, `-Service`, `-EvidenceDir`): `not-applicable`, powód `live checks off`.
+
+**Audyt macierzy I/O.** Wiersze 1–6: `get-profile-processes` (PASS w 5.1 i 7; domyślne źródło dodatkowo `get-profile-processes-cim`); wiersz 7 (brak modułu): `missing-module` (PASS w 5.1 i 7).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-01 — Review pass
+- verdicts: 24 findings — high 0, medium 4, low 12, false 8, maybe-false 0
+- findings:
+  - `[low]` `[reject]` (Blind) pusty `-ProfileDir` odrzuca tylko wiązanie `Mandatory`; spacje przechodzą — spacje dają wzorzec `*--user-data-dir=  *`, który nic nie dopasowuje, więc nikt nie dostaje "wszystkich Edge"; skrypty zawsze podają prawdziwy katalog; poprawka to dodatkowy strażnik.
+  - `[medium]` `[patch]` (Blind) nic nie pilnuje, że każde wywołanie podaje `-ProfileDir` — gołe `Get-ProfileProcesses` w skrypcie BrowserHost padłoby (Mandatory) dopiero w środku biegu na żywo, a `-SelfTest` tam nie sięga; dodane `browserhost-profile-calls` (AST) i `browserhost-profile-calls-rule`. Wspólna przyczyna z wierszem 19.
+  - `[low]` `[defer]` (Blind) brak sondy dla katalogu-siostry o wspólnym prefiksie (`C:\p\a` i `C:\p\ab`), znaków wildcard (`[`, `]`), wielkości liter — zachowanie sprzed zmiany, opisane w Design Notes jako kandydat na osobny ticket; test przypięłby decyzję, której nikt nie podjął. Patrz `deferred`.
+  - `[low]` `[reject]` (Blind) `missing-module` sprawdza tylko kod ≠ 0 i nazwę modułu, bez limitu czasu — to zakres kryterium 3 (kod ≠ 0 i czytelny błąd); proces dziecka kończy się na `Import-Module` w sekundę (próba na bazie i na ALDER); limit czasu to nowa złożoność (`Start-Process` + `WaitForExit`) za mało prawdopodobny przypadek.
+  - `[low]` `[reject]` (Blind) `missing-module` obejmuje 5 skryptów z 8 — ticket i kryterium 2 wymieniają te pięć smoke'ów; `action` i `reload` nie mają `-SelfTest`, a `e2e` ma ten sam wiersz importu co reszta; lista z planu jest decyzją planu.
+  - `[medium]` `[patch]` (Blind) `-Processes` jest parametrem publicznym, a ścieżka domyślna (CIM) sprawdzona tylko dla katalogu, którego nikt nie używa — zepsuty filtr zwracałby 0 i test by przechodził; dodane `get-profile-processes-cim` (kopia `cmd.exe` jako `msedge.exe` z katalogiem w wierszu poleceń; 1 trafienie dla katalogu, 0 dla innego). Wspólna przyczyna z wierszem 18.
+  - `[low]` `[reject]` (Blind) ten sam callback `{ Get-ProfileProcesses -ProfileDir $profileDir }` w ośmiu skryptach; lepiej `-ProfileDir` w `Set-CheckContext` — decyzja planu (Design Notes, 2026-12-01 (auto)): `adopt` zmienia `$profileDir` w kroku 8, a reguła 7.30 zabrania niejawnego czytania zmiennych; zmiana projektu poza zakresem.
+  - `[false]` `[reject]` (Blind) dwie definicje nie są opisane — Design Notes i komentarz w module podają, że skrypty innych epik mają własną, ściślejszą kopię (`Test-UsesProfile`), wymieniają je (Boundaries: `check-netflix-pause`, `-playback`, `-screens`, `bug23-monitor`, `check-netflix-dpad/helpers.ps1`) i wyjaśniają przesłanianie.
+  - `[low]` `[patch]` (Blind) nazwa wiersza `browserhost-copies (N scripts)` zmienia się z liczbą skryptów, a kryterium wymaga wiersza `browserhost-copies` — nazwa bez liczby, liczba w `Detail`.
+  - `[low]` `[patch]` (Blind) opisy błędów "1 of 0" czytają się odwrotnie — zmienione na "found N, expected M".
+  - `[low]` `[reject]` (Blind) nagłówek bez własnej listy 9 funkcji; `$oneRow` daleko od użycia — nagłówek podaje je teraz w całości; kosmetyka.
+  - `[false]` `[reject]` (Edge) `check-audio-tiles.ps1:727` i `check-osk-netflix.ps1:373` wołają `{ Get-ProfileProcesses }` bez własnej definicji — oba pożyczają `check-netflix-dpad/helpers.ps1` (`foreach ($borrowed ...)`), a ten definiuje `Get-ProfileProcesses` w zakresie skryptu po imporcie modułu, więc przesłania moduł; `Stop-Profile` nie biegnie przed pożyczeniem (recenzent sam pisze, że nic w diffie tak nie wywołuje).
+  - `[low]` `[patch]` (Edge) przykład w nagłówku modułu pokazuje `-ProfileProcesses { Get-ProfileProcesses }` bez `-ProfileDir` — zmieniony na `{ Get-ProfileProcesses -ProfileDir $profileDir }`.
+  - `[low]` `[defer]` (Edge) brak sondy dla siostry o wspólnym prefiksie i dla wildcardów w `-ProfileDir` — jak wiersz 3 (wspólna przyczyna, jedna pozycja w `deferred`).
+  - `[false]` `[reject]` (Edge) `ParseFile` z `[ref]$null` ukrywa błędy składni, więc częściowe AST mogłoby ukryć kopię — wiersz `parse` w tym samym skrypcie parsuje każdy `tools/*.ps1` z listą błędów i jest PASS; skrypt z błędem składni nie przechodzi.
+  - `[low]` `[reject]` (Edge) proces dziecka `missing-module` bez limitu czasu — jak wiersz 4.
+  - `[false]` `[reject]` (Edge) twierdzenie planu "skrypty innych epik przesłaniają funkcję" nie dotyczy `check-audio-tiles` i `check-osk-netflix` — dotyczy: oba dostają własną kopię z `helpers.ps1` (patrz wiersz 12).
+  - `[medium]` `[patch]` (Verification gap) domyślne źródło CIM sprawdzone tylko dla nieużywanego katalogu — jak wiersz 6; poprawka: `get-profile-processes-cim`.
+  - `[medium]` `[patch]` (Verification gap) nic nie przypina, że wywołania w skryptach BrowserHost podają `-ProfileDir` — jak wiersz 2; poprawka: `browserhost-profile-calls` i `-rule`.
+  - `[false]` `[reject]` (Verification gap, other) `check-osk-netflix.ps1` w gałęzi `-Target foreground` kończy się przed pożyczeniem `helpers.ps1` — recenzent: "nothing in the diff calls it on that path, so this is not a regression today"; `Stop-Profile` tam nie biegnie.
+  - `[false]` `[reject]` (Intent) wymaganie 2 (biegi na żywo na buildzie Release) nie ma testu w diffie — nie ma być: `Live checks: off`, każda pozycja na żywo jest `not-applicable` (brief, `AGENTS.md`), a dowodem są samotesty i `-SelfTest` e2e z 25 mutacjami; odbiór w `fp-acceptance`.
+  - `[false]` `[reject]` (Intent) wymaganie 3 sprawdzane w jednej edycji na bieg — `check-checks-module.ps1` biegnie w obu edycjach i każdy bieg uruchamia dziecko własną edycją; oba biegi PASS `missing-module`.
+  - `[low]` `[reject]` (Intent) brak testu strony "znajduje moduł z innego katalogu" — pokrywa go `run-all-check-selftests.ps1` z korzenia repo (kryterium 4: katalog inny niż `tools/`, obie edycje, PASS); osobny test dublowałby go.
+  - `[false]` `[reject]` (Intent) czytanie B (opis ticketu przestarzały: 8 z 9 funkcji już w module) — to czytanie planu (Intent, Problem); rozbieżności z diffem nie ma.
 
 ## Design Notes
 
@@ -136,3 +208,17 @@ Status: ready-for-dev
 Etap plan (`bmad-build-auto backlog-21 full. Halt after planning.`), 2026-12-01, ran on ALDER (`ALDER`, płyta `B760 Pro RS/D4`), worktree `misty-mesa`, gałąź `ticket/backlog-21-skrypty-smoke-browserhost-korzystaja-ze-wspolnego`, baza `7a145fb585e49960e9c69dd2d6a6ca02e0ec53a7`.
 Przebiegi w etapie plan (próby, bez zmian kodu): `pwsh -NoProfile -File tools/check-browserhost-e2e.ps1 -SelfTest` kod 0 (25 mutacji); kopia `check-browserhost-tracer.ps1` bez modułu, `-SelfTest` z `%TEMP%`: kod 1 w 5.1 i w pwsh 7, błąd `Import-Module` z pełną ścieżką modułu. Pełnych biegów testów (`dotnet test`, `npm test`) nie było, więc nie ma logu testów.
 Halt po planowaniu, zgodnie z wywołaniem.
+
+Etap dev (`bmad-build-auto backlog-21 full`), 2026-12-01, ALDER (`B760 Pro RS/D4`), gałąź `ticket/backlog-21-skrypty-smoke-browserhost-korzystaja-ze-wspolnego`, baza `7a145fb585e49960e9c69dd2d6a6ca02e0ec53a7`. Status końcowy: `built`.
+
+**Zmiana.** `Get-ProfileProcesses -ProfileDir <dir> [-Processes <wiersze>]` ma jedną definicję w `tools/MediaStation.Checks.psm1` (eksport dodany); osiem skryptów `tools/check-browserhost-{action,adopt,e2e,errors,reconnect,reload,restart,tracer}.ps1` straciło kopię i podaje `-ProfileDir $profileDir` w 16 wywołaniach. Pozostałe 8 funkcji miało już jedną definicję (story 7.30). `tools/check-checks-module.ps1` ma nowe wiersze `browserhost-copies`, `browserhost-copies-rule`, `browserhost-profile-calls`, `browserhost-profile-calls-rule`, `get-profile-processes`, `get-profile-processes-cim`, `missing-module`.
+
+**Commity.** `68d44a2e42fd47597e7ba69e6594907f6e1858e2` (kod), `ce148568c2ed715f685c0623e7909ad1d50372e1` (poprawki z przeglądu); plan w commicie z tym wpisem.
+
+**Przegląd.** 24 uwagi (high 0, medium 4, low 12, false 8). Poprawione (`patch`): 2 wpisy medium (4 uwagi): wywołania bez `-ProfileDir` (AST `browserhost-profile-calls`) i domyślne źródło CIM (`get-profile-processes-cim`); 3 wpisy low (nazwa wiersza bez liczby, opis błędów, przykład w nagłówku modułu). Odłożone (`defer`): 1 pozycja low (dopasowanie katalogu przez wildcard, sprzed zmiany). Odrzucone: 12 uwag low/false z powodami w Review Triage Log.
+
+**Weryfikacja.** Komplet poleceń z `## Verification` na `ce14856` (tabela w Implementation Notes): `check-run-entries`, `check-browserhost-e2e -SelfTest` (25 mutacji), `run-all-check-selftests` (5.1 i 7: `SELFTESTS PASS`), grep (0 definicji w skryptach, 9 w module), `git diff` `src tests web` pusty, `dotnet test --filter "Category!=Desktop"` 5714 / 0 czerwonych: wszystko kod 0. **Wyjątek:** `check-checks-module.ps1` kończy się kodem 1 w 5.1 i w pwsh 7 przez jeden wiersz `fetch-interceptor-live` (headless Edge na porcie 9228 kończy się od razu); ten sam wiersz jest czerwony na bazie `7a145fb`, więc to nie skutek zmiany. Wszystkie wiersze tej zmiany (`import` i siedem nowych) mają PASS. Kryterium 1 z listy AC (kod 0 tego skryptu) nie jest spełnione na ALDER z tego powodu; decyzję o wierszu podejmuje Ticket Lead (zob. Implementation Notes). Pozycje na żywo: `not-applicable`, powód `live checks off`.
+
+**Follow-up review recommended: true.** Ryzyko bez niezależnego sprawdzenia: dwa wpisy medium poprawiono po przeglądzie nowym kodem testowym (reguła AST `browserhost-profile-calls` i test `get-profile-processes-cim` z kopią `cmd.exe` pod nazwą `msedge.exe`), który nie przeszedł osobnego przeglądu; test CIM zależy od czasu pojawienia się procesu w zapytaniu CIM (czeka do 10 s). Poprawki wg wpisów medium: 2 patched.
+
+**Ryzyka resztkowe.** (1) `fetch-interceptor-live` jest niestabilny na ALDER (w jednym biegu 5.1 padły też `-holds-its-origin` i `-holds-file`); (2) smoke'i na buildzie Release (wymaganie 2) nie biegły: `live checks off`; (3) skrypty `check-audio-tiles` i `check-osk-netflix` wołają `Get-ProfileProcesses` bez argumentu i polegają na kopii z pożyczonego `helpers.ps1`, która przesłania moduł.
