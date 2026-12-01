@@ -12,7 +12,7 @@ risk: medium
 severity: P2
 tracker_id: "MED-9"
 remote: "nimbalyst://MED-9"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Utrata wyniku komendy okna nie blokuje cyklu
@@ -80,3 +80,4 @@ Komenda okna zostaje w `_pendingWindow` do następnego transitionId, a `IsHardBl
 - Open question (zamknięte 2026-12-01, auto): szczegóły rozwiązania rozstrzygnął plan DW-49 (termin `windowResultTimeout`, odzyskanie przez `ReportForeground`); ten bilet tylko je potwierdza.
 - Decision: kod DW-49 jest na `master` (commit `c7317ba`). Refine uruchomił `OrchestratorForegroundTests` na ALDER: 38 testów, 38 zielonych, 0 pominiętych. Zachowanie obowiązuje, więc najkrótsza droga to kryterium 5: build potwierdza pełny przebieg `dotnet test --filter "Category!=Desktop"` i zamyka bilet z dowodem, bez zmian w kodzie (auto, 2026-12-01).
 - Decision: bilet zostaje w backlogu jako zadanie weryfikacji, bo status ledgera DW-49 jest po stronie użytkownika (auto, 2026-12-01).
+- Evidence (2026-12-01, Ticket lead backlog-15, ALDER): kryterium 5, bez zmian w kodzie. c7317ba (DW-49) jest na master. `dotnet test --filter "Category!=Desktop"` raz: 5714 testów, 0 czerwonych, 0 pominiętych. `OrchestratorForegroundTests` 38 z 38 (m.in. `Lost_window_result_blocks_every_settle_until_the_next_transition`), `OrchestratorLoopTests.Lost_show_shell_result_logs_window_result_lost_and_the_recovery_report_switches` 1 z 1. Kod ma `windowResultTimeout` i `WindowResultsLost`. Żywe punkty: not-applicable (live checks off). Status DW-49 w ledgerze zostaje po stronie użytkownika (auto).
