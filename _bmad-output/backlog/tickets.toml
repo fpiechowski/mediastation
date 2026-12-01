@@ -1,2 +1,49 @@
-# Backlog counter only: standalone tickets here have no entries. Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 25
+# Backlog counter; standalone tickets here have no entries, except 25-28 (2026-12-01, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
+next_id = 29
+
+# Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
+# Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
+
+[[entry]]
+id = 25
+type = "bug"
+title = "W Netflixie podczas odtwarzania widać scrollbar przeglądarki"
+description = "Użytkownik zgłosił (2026-12-01): na ekranie odtwarzania Netflixa widać pasek przewijania przeglądarki. Pasek nie powinien być widoczny pod telewizorem."
+verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` i testy `web/` przechodzą, z nowym testem, który pada przed poprawką (czerwona asercja na starej logice): na `/watch` runtime strony ukrywa scrollbar. Sprawdzenie na prawdziwym Netflixie na UM760: best-effort; w planie `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "low"
+references = ["web/page/drivers/netflix/driver.ts"]
+
+[[entry]]
+id = 26
+type = "bug"
+title = "W Netflixie po wyborze profilu nie da się go zmienić (D-pad nie dochodzi do ikonki profilu, Back wraca do Home)"
+description = "Użytkownik zgłosił (2026-12-01): po wyborze profilu w Netflixie nie da się zmienić profilu. Nawigacja D-pad nie dochodzi do ikonki profilu w górnym pasku strony. Back z przeglądania nie wraca do wyboru profilu, tylko do Home MediaStation."
+verify = "Na bieżącej maszynie `dotnet test --filter \"Category!=Desktop\"` i testy `web/` przechodzą, z nowymi testami, które padają przed poprawką: D-pad dochodzi do ikonki profilu w górnym pasku, a ścieżka Back z przeglądania nie opuszcza Netflixa przed wyborem profilu (wg reguły, którą rozstrzygnie refine). Sprawdzenie na prawdziwym Netflixie na UM760: best-effort; w planie `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "medium"
+references = ["web/page/drivers/netflix/driver.ts", "web/page/drivers/netflix/back.test.ts"]
+
+[[entry]]
+id = 27
+type = "bug"
+title = "Na TV 4K przy skalowaniu 300% UI MediaStation jest rozmyte"
+description = "Użytkownik zgłosił (2026-12-01): na TV 4K (85 cali) przy skalowaniu 300% UI MediaStation jest rozmyte, jak w niskiej rozdzielczości. Layout ma te same proporcje co przy 100% i 150%, a tam rozmycia nie widać. Hipoteza (bmad, 2026-12-01): aplikacja WPF jest celowo `SYSTEM_AWARE` (AD-8), więc przy DPI monitora innym niż DPI systemu z logowania Windows rozciąga okno jako bitmapę. Naprawa przez PerMonitorV2 zmienia AD-8. Przed buildem Winston (`bmad-architecture`) aktualizuje AD-8."
+verify = "Na bieżącej maszynie `dotnet build -c Release` i `dotnet test --filter \"Category!=Desktop\"` przechodzą, z testami współrzędnych i prostokątów okien wg zaktualizowanego AD-8. Sprawdzenie, czy ponowne zalogowanie przy 300% usuwa rozmycie, i widok na TV 4K: best-effort na UM760; w planie `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "high"
+references = ["src/MediaStation.App/Platform/Input/PerMonitorDpiScope.cs", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-8 („Przestrzeń współrzędnych”)"]
+
+[[entry]]
+id = 28
+type = "story"
+title = "Nawigacja D-pad w pasku odtwarzacza Netflixa przechodzi też przez przyciski przewijania"
+description = "Użytkownik zgłosił (2026-12-01): w pasku odtwarzacza Netflixa nawigacja D-pad pomija przyciski przewijania. Fokus ma przechodzić także przez nie."
+verify = "Na bieżącej maszynie testy `web/` (`check-watch-panel` i pokrewne) i `dotnet test --filter \"Category!=Desktop\"` przechodzą, z testem, że kolejność fokusu w panelu odtwarzacza obejmuje przyciski przewijania. Sprawdzenie na prawdziwym Netflixie na UM760: best-effort; w planie `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "low"
+references = ["web/page/drivers/netflix/check-watch-panel.test.ts", "web/page/drivers/netflix/driver.ts"]
