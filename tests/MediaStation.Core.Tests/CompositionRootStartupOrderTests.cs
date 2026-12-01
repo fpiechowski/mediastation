@@ -410,6 +410,28 @@ public class CompositionRootStartupOrderTests
         return count;
     }
 
+    /// <summary>
+    /// backlog-4: the root is not executable in a test, so this pins the wiring of <c>--calibrate-input --pick-keyboard</c>. The flag of the decision reaches
+    /// <c>StartCalibration</c> and the <c>InputCalibration</c> (an optional parameter that a refactor could drop without a compile error); the start entry
+    /// is logged before the hub starts; and the exit code of the pick mode is the one of <c>KeyboardPick.Finish</c> on the real <c>input.json</c>, while the
+    /// mode without the flag keeps <c>CalibrationExit</c>.
+    /// </summary>
+    [Fact]
+    public void The_pick_flag_reaches_the_calibration_and_its_result_is_the_exit_code_of_the_pick_mode()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Contains("StartCalibration(app, log, time, calibrate.PickKeyboard)", source, StringComparison.Ordinal);
+        Assert.Contains("new InputCalibration(config.Input, time, rawSink, pickKeyboard)", source, StringComparison.Ordinal);
+        Assert.Matches(
+            @"pickKeyboard\s+\?\s+KeyboardPick\.Finish\(calibration\.Picked, new InputConfigFile\(Path\.Combine\(ConfigDir, ConfigPreflight\.InputFile\)\), log\)\s+:\s+StartDecision\.CalibrationExit\(result\)",
+            source);
+
+        var start = source.IndexOf("KeyboardPick.LogStart(log)", StringComparison.Ordinal);
+        var hubStart = source.IndexOf("hub.Start()", StringComparison.Ordinal);
+        Assert.True(start >= 0 && hubStart >= 0 && start < hubStart, "the pick start entry is logged before the hub starts");
+    }
+
     private static string ReadCompositionRoot() =>
         File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "MediaStation.App", "CompositionRoot.cs"));
 

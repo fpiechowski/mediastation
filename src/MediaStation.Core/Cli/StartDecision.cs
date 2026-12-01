@@ -20,9 +20,10 @@ public abstract record StartDecision
 
     /// <summary>
     /// Kalibracja wejścia (AD-13): sam InputHub bez okna i bez UI, log wyłącznie surowych kodów urządzenia
-    /// <c>remote</c>, zamknięcie po 60 s albo Esc z klawiatury.
+    /// <c>remote</c>, zamknięcie po 60 s albo Esc z klawiatury. With <paramref name="PickKeyboard"/> the mode ends on the first remote
+    /// button that comes as an HID Consumer report and saves it to <c>input.json</c> as the Keyboard button.
     /// </summary>
-    public sealed record CalibrateInput : StartDecision;
+    public sealed record CalibrateInput(bool PickKeyboard = false) : StartDecision;
 
     /// <summary>
     /// Smoke test aplikacji (AD-13): prawdziwy BrowserHost i driver do <c>hello</c>, bez shella i Orchestratora,
@@ -104,7 +105,7 @@ public abstract record StartDecision
         return mode switch
         {
             CliMode.Run => new Run(),
-            CliMode.CalibrateInput => new CalibrateInput(),
+            CliMode.CalibrateInput calibrate => new CalibrateInput(calibrate.PickKeyboard),
             CliMode.Smoke smoke => new Smoke(smoke.AppId),
             _ => throw new InvalidOperationException($"Tryb {mode.LogName} nie ma decyzji startu."),
         };

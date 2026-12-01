@@ -6,7 +6,8 @@ namespace MediaStation.Core.Cli;
 /// </summary>
 /// <remarks>
 /// Each epic adds the codes of its modes: 11.8 added <c>CdpUnavailable</c>, <c>PortInUse</c> and <c>ProfileInUse</c>
-/// to <c>--smoke</c>, and the deploy epic added the codes 9 to 16 for the supervisor, the shell, <c>--smoke</c> and the version switch.
+/// to <c>--smoke</c>, and the deploy epic added the codes 9 to 16 for the supervisor, the shell, <c>--smoke</c> and the version switch;
+/// backlog-4 added 17 and 18 for <c>--calibrate-input --pick-keyboard</c>.
 /// <c>1</c> stays free for a general failure, so a deliberate rejection can be told from a crash: .NET returns <c>0xE0434352</c>
 /// for an unhandled exception, not 1. The value <c>4</c> belonged to a code of a mode that was never implemented and was removed;
 /// it is not used again, so that an old record does not change its meaning.
@@ -97,4 +98,17 @@ public enum ExitCode
     /// returns it.
     /// </summary>
     ApplyVersionFailed = 16,
+
+    /// <summary>
+    /// <c>--calibrate-input --pick-keyboard</c> only: no HID Consumer button of the remote came before the mode ended (60 s, or a physical Esc).
+    /// <c>input.json</c> is unchanged and the reason is in the <c>calibrationPickFailed</c> entry. The mode never runs under the supervisor.
+    /// </summary>
+    CalibrationNoPress = 17,
+
+    /// <summary>
+    /// <c>--calibrate-input --pick-keyboard</c> only: the pressed button could not be saved. <c>KeyboardButtonMapping.Apply</c> refused it
+    /// (no <c>remote</c> device of that signature, a key that already holds another Action, a result that fails the schema) or the read or the write of
+    /// <c>input.json</c> failed. <c>input.json</c> is unchanged and the reason is in the <c>calibrationPickFailed</c> entry.
+    /// </summary>
+    CalibrationSaveFailed = 18,
 }

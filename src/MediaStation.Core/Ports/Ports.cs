@@ -203,6 +203,23 @@ public interface IInputHubErrorSink
 }
 
 /// <summary>
+/// Port of the <c>input.json</c> file for the save from the calibration (<c>--calibrate-input --pick-keyboard</c>): App gives the file adapter,
+/// Core decides the content (<c>KeyboardButtonMapping.Apply</c>). Both operations may throw <see cref="System.IO.IOException"/>
+/// or <see cref="UnauthorizedAccessException"/>.
+/// </summary>
+public interface IInputConfigFile
+{
+    /// <summary>Reads the whole text of the file.</summary>
+    string ReadText();
+
+    /// <summary>
+    /// Replaces the file with <paramref name="text"/> atomically and leaves the previous version beside it as a copy. When it throws,
+    /// the target file stays as it was.
+    /// </summary>
+    void ReplaceText(string text);
+}
+
+/// <summary>
 /// Port surowych zdarzeń kalibracji wejścia (AD-13): jedno <see cref="Deliver"/> na jedno naciśnięcie przycisku
 /// urządzenia <c>source: remote</c>. Wołany z wątku Input poza callbackiem hooka: nie blokuje się długo i nie rzuca.
 /// Surowych kodów nie dostaje żaden inny tryb ani żaden inny port.

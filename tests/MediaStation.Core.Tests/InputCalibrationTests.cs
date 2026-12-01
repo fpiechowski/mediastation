@@ -345,6 +345,186 @@ public class InputCalibrationTests
     }
 
     [Fact]
+    public void Hid_release_keeps_a_held_unpaired_vk_deduplicated()
+    {
+        var (calibration, time, sink) = Create();
+
+        // The remote holds VK 0x27 (no usage); the Consumer button 0x00CF is pressed and released (a usage 0 report).
+        calibration.OnRawKeyboard(new RawKeyboardInput(DonglePath, 1000, 0x27, 0x4D, Down: true));
+        time.Advance(TimeSpan.FromMilliseconds(InputCalibration.MergeWindowMs));
+        calibration.OnTimer(time.GetUtcNow());
+        calibration.OnHidConsumer(new HidConsumerReport(DonglePath, 2000, 0x0C, 0x00CF));
+        time.Advance(TimeSpan.FromMilliseconds(InputCalibration.MergeWindowMs));
+        calibration.OnTimer(time.GetUtcNow());
+        calibration.OnHidConsumer(new HidConsumerReport(DonglePath, 2100, 0x0C, 0x0000));
+        Assert.Equal(2, sink.Entries.Count);
+
+        // A WM_INPUT repeat of the held 0x27 is not a new press: usage 0 does not release a VK without a pair.
+        calibration.OnRawKeyboard(new RawKeyboardInput(DonglePath, 3000, 0x27, 0x4D, Down: true));
+        time.Advance(TimeSpan.FromMilliseconds(InputCalibration.MergeWindowMs));
+        calibration.OnTimer(time.GetUtcNow());
+
+        Assert.True(
+            sink.Entries.Count == 2,
+            $"usage 0 must not release a held VK without a usage pair; expected 2 entries, got {sink.Entries.Count}");
+    }
+
+    [Fact]
+    public void Hid_release_frees_the_vk_paired_with_a_usage_so_its_next_press_is_logged()
+    {
+        var (calibration, time, sink) = Create();
+
+        // The Consumer button 0x00B0 with VK 0x0D (a pair); the VK key-up is lost, but the usage 0 report releases it.
+        calibration.OnHidConsumer(new HidConsumerReport(DonglePath, 1000, 0x0C, 0x00B0));
+        calibration.OnRawKeyboard(new RawKeyboardInput(DonglePath, 1001, 0x0D, 0x1C, Down: true));
+        time.Advance(TimeSpan.FromMilliseconds(InputCalibration.MergeWindowMs));
+        calibration.OnTimer(time.GetUtcNow());
+        calibration.OnHidConsumer(new HidConsumerReport(DonglePath, 1100, 0x0C, 0x0000));
+        Assert.Single(sink.Entries);
+
+        calibration.OnRawKeyboard(new RawKeyboardInput(DonglePath, 2000, 0x0D, 0x1C, Down: true));
+        time.Advance(TimeSpan.FromMilliseconds(InputCalibration.MergeWindowMs));
+        calibration.OnTimer(time.GetUtcNow());
+
+        Assert.Equal(2, sink.Entries.Count);
+    }
+
+    private static (InputCalibration Calibration, FakeTimeProvider Time, RecordingRawSink Sink, Counter Completed) CreatePick()
+    {
+        var time = new FakeTimeProvider(T0);
+        var sink = new RecordingRawSink();
+        var calibration = new InputCalibration(Config(), time, sink, pickKeyboard: true);
+        var completed = new Counter();
+        calibration.Completed += completed.Increment;
+        return (calibration, time, sink, completed);
+    }
+
+    [Fact]
+    public void Pick_with_vk_ends_on_the_first_hid_consumer_press_and_keeps_the_vk()
+    {
+        var (calibration, time, sink, completed) = CreatePick();
+
+        calibration.OnHidConsumer(new HidConsumerReport(DonglePath, 1000, 0x0C, 0x00B0));
+        calibration.OnRawKeyboard(new RawKeyboardInput(DonglePath, 1001, 0xB3, 0x6A, Down: true));
+        Assert.Null(calibration.Picked);
+        time.Advance(TimeSpan.FromMilliseconds(InputCalibration.MergeWindowMs));
+        calibration.OnTimer(time.GetUtcNow());
+
+        var picked = calibration.Picked;
+        Assert.NotNull(picked);
+        Assert.Equal(DongleSignature, picked.Signature);
+        Assert.Equal(0xB3, picked.VirtualKey);
+        Assert.Equal(0x0C, picked.UsagePage);
+        Assert.Equal(0x00B0, picked.Usage);
+        Assert.True(picked.HasVk);
+        Assert.Equal(1, completed.Value);
+        Assert.Single(sink.Entries);
+        Assert.Null(calibration.NextDeadline);
+    }
+
+    [Fact]
+    public void Pick_without_vk_ends_on_a_hid_consumer_press_with_the_usage_only()
+    {
+        var (calibration, time, _, completed) = CreatePick();
+
+        calibration.OnHidConsumer(new HidConsumerReport(DonglePath, 1000, 0x0C, 0x00CF));
+        time.Advance(TimeSpan.FromMilliseconds(InputCalibration.MergeWindowMs));
+        calibration.OnTimer(time.GetUtcNow());
+
+        var picked = calibration.Picked;
+        Assert.NotNull(picked);
+        Assert.Null(picked.VirtualKey);
+        Assert.False(picked.HasVk);
+        Assert.Equal(0x0C, picked.UsagePage);
+        Assert.Equal(0x00CF, picked.Usage);
+        Assert.Equal(1, completed.Value);
+    }
+
+    [Fact]
+    public void Pick_ignores_a_press_without_a_usage_and_waits_for_a_hid_consumer_press()
+    {
+        var (calibration, time, sink, completed) = CreatePick();
+
+        // The OK button of the remote comes as a VK without a usage: the entry stays in the log, but the mode keeps waiting.
+        calibration.OnRawKeyboard(new RawKeyboardInput(DonglePath, 1000, 0x0D, 0x1C, Down: true));
+        time.Advance(TimeSpan.FromMilliseconds(InputCalibration.MergeWindowMs));
+        calibration.OnTimer(time.GetUtcNow());
+
+        Assert.Single(sink.Entries);
+        Assert.Null(calibration.Picked);
+        Assert.Equal(0, completed.Value);
+
+        calibration.OnHidConsumer(new HidConsumerReport(DonglePath, 2000, 0x0C, 0x00CF));
+        time.Advance(TimeSpan.FromMilliseconds(InputCalibration.MergeWindowMs));
+        calibration.OnTimer(time.GetUtcNow());
+
+        Assert.Equal(0x00CF, calibration.Picked?.Usage);
+        Assert.Equal(1, completed.Value);
+    }
+
+    [Fact]
+    public void Pick_without_a_press_ends_after_the_duration_with_nothing_picked()
+    {
+        var (calibration, time, sink, completed) = CreatePick();
+
+        time.Advance(TimeSpan.FromSeconds(InputCalibration.DurationSeconds));
+        calibration.OnTimer(time.GetUtcNow());
+
+        Assert.Null(calibration.Picked);
+        Assert.Empty(sink.Entries);
+        Assert.Equal(1, completed.Value);
+    }
+
+    [Fact]
+    public void Pick_ends_with_nothing_picked_on_a_physical_escape()
+    {
+        var (calibration, _, _, completed) = CreatePick();
+
+        calibration.OnKey(Down(InputCalibration.EscapeVirtualKey, 1000));
+
+        Assert.Null(calibration.Picked);
+        Assert.Equal(1, completed.Value);
+    }
+
+    [Fact]
+    public void Pick_ignores_a_hid_press_that_arrives_after_the_mode_ended()
+    {
+        var (calibration, time, _, completed) = CreatePick();
+
+        calibration.OnKey(Down(InputCalibration.EscapeVirtualKey, 1000));
+        calibration.OnHidConsumer(new HidConsumerReport(DonglePath, 2000, 0x0C, 0x00CF));
+        time.Advance(TimeSpan.FromMilliseconds(InputCalibration.MergeWindowMs));
+        calibration.OnTimer(time.GetUtcNow());
+
+        Assert.Null(calibration.Picked);
+        Assert.Equal(1, completed.Value);
+    }
+
+    [Fact]
+    public void Without_the_pick_flag_a_hid_consumer_press_does_not_end_the_mode()
+    {
+        var (calibration, time, sink) = Create();
+        var completed = new Counter();
+        calibration.Completed += completed.Increment;
+
+        calibration.OnHidConsumer(new HidConsumerReport(DonglePath, 1000, 0x0C, 0x00CF));
+        time.Advance(TimeSpan.FromMilliseconds(InputCalibration.MergeWindowMs));
+        calibration.OnTimer(time.GetUtcNow());
+
+        Assert.Single(sink.Entries);
+        Assert.Null(calibration.Picked);
+        Assert.Equal(0, completed.Value);
+        Assert.NotNull(calibration.NextDeadline);
+    }
+
+    private sealed class Counter
+    {
+        public int Value { get; private set; }
+
+        public void Increment() => Value++;
+    }
+
+    [Fact]
     public void Unknown_hid_device_is_reported_once_per_vid_pid_without_an_entry()
     {
         var (calibration, _, sink) = Create();

@@ -24,6 +24,8 @@ public class ExitCodeTests
             ("ProfileInUse", 14),
             ("ApplyVersion", 15),
             ("ApplyVersionFailed", 16),
+            ("CalibrationNoPress", 17),
+            ("CalibrationSaveFailed", 18),
         ];
 
         var actual = Enum.GetValues<ExitCode>()

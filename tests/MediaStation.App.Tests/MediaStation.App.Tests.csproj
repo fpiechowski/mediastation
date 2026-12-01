@@ -95,6 +95,8 @@
     <Compile Include="..\..\src\MediaStation.App\Supervise\ApplyVersionRequestWatcher.cs" Link="App\ApplyVersionRequestWatcher.cs" />
     <Compile Include="..\..\src\MediaStation.App\Supervise\ApplyVersionMode.cs" Link="App\ApplyVersionMode.cs" />
     <Compile Include="..\..\src\MediaStation.App\Supervise\AtomicFile.cs" Link="App\AtomicFile.cs" />
+    <!-- backlog-4: the file adapter of the keyboard pick of calibrate-input (atomic replace with a .bak copy), tested on a temporary folder. -->
+    <Compile Include="..\..\src\MediaStation.App\Calibration\InputConfigFile.cs" Link="App\InputConfigFile.cs" />
     <!-- Ticket 11.13: the Updater, its HTTP port and the start decision, tested on a fake transport and a temporary install root. -->
     <Compile Include="..\..\src\MediaStation.App\Update\IUpdateTransport.cs" Link="App\IUpdateTransport.cs" />
     <Compile Include="..\..\src\MediaStation.App\Update\HttpUpdateTransport.cs" Link="App\HttpUpdateTransport.cs" />

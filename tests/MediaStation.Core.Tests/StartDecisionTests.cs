@@ -118,8 +118,47 @@ public class StartDecisionTests
             return true;
         });
 
-        Assert.IsType<StartDecision.CalibrateInput>(decision);
+        var calibrate = Assert.IsType<StartDecision.CalibrateInput>(decision);
+        Assert.False(calibrate.PickKeyboard);
         Assert.Equal(1, acquireCalls);
+    }
+
+    [Fact]
+    public void Free_instance_in_calibrate_mode_with_pick_keyboard_starts_calibration_with_the_pick()
+    {
+        var acquireCalls = 0;
+
+        var decision = StartDecision.Decide(["--calibrate-input", "--pick-keyboard"], () =>
+        {
+            acquireCalls++;
+            return true;
+        });
+
+        var calibrate = Assert.IsType<StartDecision.CalibrateInput>(decision);
+        Assert.True(calibrate.PickKeyboard);
+        Assert.Equal(1, acquireCalls);
+    }
+
+    [Theory]
+    [InlineData("--pick-keyboard")]
+    [InlineData("--pick-keyboard", "--calibrate-input")]
+    [InlineData("--calibrate-input", "--pick-keyboard", "x")]
+    [InlineData("--calibrate-input", "--pick-keyboard", "--pick-keyboard")]
+    [InlineData("--calibrate-input", "x")]
+    public void Wrong_pick_keyboard_combination_exits_with_invalid_arguments_before_the_mutex(params string[] args)
+    {
+        var acquireCalls = 0;
+
+        var decision = StartDecision.Decide(args, () =>
+        {
+            acquireCalls++;
+            return true;
+        });
+
+        var exit = Assert.IsType<StartDecision.Exit>(decision);
+        Assert.Equal(ExitCode.InvalidArguments, exit.Code);
+        Assert.Equal("invalidArguments", exit.Msg);
+        Assert.Equal(0, acquireCalls);
     }
 
     [Fact]
@@ -310,6 +349,7 @@ public class StartDecisionTests
     [InlineData("--supervise", "--rollback-to", "1.2.3")]
     [InlineData("--version")]
     [InlineData("--calibrate-input")]
+    [InlineData("--calibrate-input", "--pick-keyboard")]
     [InlineData("--smoke", "netflix")]
     [InlineData("--apply-version", @"C:\versions\1.2.3")]
     [InlineData("--bogus")]
