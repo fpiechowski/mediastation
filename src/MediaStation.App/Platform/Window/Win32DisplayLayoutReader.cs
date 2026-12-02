@@ -10,8 +10,9 @@ namespace MediaStation.App.Platform.Window;
 
 /// <summary>
 /// Reads <see cref="DisplayLayout"/> from Win32 (DW-40): the monitor of the shell window, the DPI of the shell, the shell window and the root of the window in front,
-/// in physical pixels (<see cref="PerMonitorDpiScope"/>, AD-8 "Przestrzeń współrzędnych"; App itself is <c>SYSTEM_AWARE</c>, AD-2). Each field is read alone, so a
-/// failed call leaves that field <c>null</c> and the others stay. Call it on the window's thread. Carries no window title and no path (AD-13).
+/// in physical pixels (<see cref="PerMonitorDpiScope"/>, AD-8 "Przestrzeń współrzędnych"; App is PerMonitorV2, AD-2). The DPI of the shell (<c>shellDpi</c>) is the DPI of the
+/// monitor of the shell window at the time of the read, not the system DPI of the logon (AD-15). Each field is read alone, so a failed call leaves that field
+/// <c>null</c> and the others stay. Call it on the window's thread. Carries no window title and no path (AD-13).
 /// </summary>
 internal static class Win32DisplayLayoutReader
 {

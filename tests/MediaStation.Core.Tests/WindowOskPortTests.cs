@@ -51,6 +51,16 @@ public class WindowOskPortTests
 
         public bool Subscribed => Pointer is not null;
 
+        public event global::System.Action? ScaleChanged;
+
+        /// <summary>The window raises a change of its DPI (on the window thread; AD-8).</summary>
+        public void RaiseScaleChanged() => ScaleChanged?.Invoke();
+
+        public bool ScaleSubscribed => ScaleChanged is not null;
+
+        /// <summary>How many times the port asked the window to place itself.</summary>
+        public int Repositions => Calls.Count(call => call == "reposition");
+
         /// <summary>Where the system holds the cursor now (DW-339), as the window reads it at a term of the hold; <c>null</c> when it cannot be read.</summary>
         public OskPointerEvent? Cursor { get; set; }
 
@@ -1026,6 +1036,82 @@ public class WindowOskPortTests
         rig.Port.Dispose();
 
         Assert.False(rig.Surface.Subscribed);
+    }
+
+    // ── Backlog-27 (AD-8, AD-9 "Zmiana ekranu"): a change of the DPI of the window is handled like a change of the screen ─────────────────────────────
+
+    [Fact]
+    public void A_change_of_the_dpi_of_an_open_keyboard_places_it_once_and_logs_oskRepositioned_through_the_queue()
+    {
+        var rig = ShownRig(5);
+        var before = rig.Surface.Repositions;
+
+        rig.Surface.RaiseScaleChanged();
+
+        // Queued like a change of the screen: nothing ran on the thread of the window until it drains.
+        Assert.Equal(before, rig.Surface.Repositions);
+        rig.RunWindowThread();
+
+        Assert.Equal(before + 1, rig.Surface.Repositions);
+        var entry = Assert.Single(rig.Log.Entries, e => e.Msg == "oskRepositioned");
+        Assert.Equal(5L, entry.Data!["showId"]);
+    }
+
+    [Fact]
+    public void A_change_of_the_dpi_of_a_closed_keyboard_does_nothing()
+    {
+        var rig = ShownRig(1);
+        rig.Port.Hide(new HideOsk(300, 1));
+        rig.RunWindowThread();
+        var before = rig.Surface.Repositions;
+
+        rig.Surface.RaiseScaleChanged();
+        rig.RunWindowThread();
+
+        Assert.Equal(before, rig.Surface.Repositions);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "oskRepositioned");
+    }
+
+    [Fact]
+    public void A_change_of_the_dpi_under_a_show_the_window_manager_did_not_make_visible_does_nothing()
+    {
+        var rig = ShownRig(4);
+        rig.Visibility.RaiseShowFailed(4);
+        rig.RunWindowThread();
+        var before = rig.Surface.Repositions;
+
+        rig.Surface.RaiseScaleChanged();
+        rig.RunWindowThread();
+
+        Assert.Equal(before, rig.Surface.Repositions);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "oskRepositioned");
+    }
+
+    [Fact]
+    public void A_change_of_the_dpi_of_a_keyboard_that_was_never_shown_does_nothing()
+    {
+        var rig = new Rig();
+
+        rig.Surface.RaiseScaleChanged();
+        rig.RunWindowThread();
+
+        Assert.Equal(0, rig.Surface.Repositions);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "oskRepositioned");
+    }
+
+    [Fact]
+    public void After_dispose_a_change_of_the_dpi_is_not_heard()
+    {
+        var rig = ShownRig(1);
+        Assert.True(rig.Surface.ScaleSubscribed);
+
+        rig.Port.Dispose();
+        rig.Surface.RaiseScaleChanged();
+        rig.RunWindowThread();
+
+        Assert.False(rig.Surface.ScaleSubscribed);
+        Assert.Equal(1, rig.Surface.Repositions);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "oskRepositioned");
     }
 
     [Fact]

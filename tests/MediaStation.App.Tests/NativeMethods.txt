@@ -153,3 +153,7 @@ CloseHandle
 SetProcessShutdownParameters
 GetProcessShutdownParameters
 SHUTDOWN_NORETRY
+GetDpiForMonitor
+MONITOR_DPI_TYPE
+GetSystemMetrics
+SYSTEM_METRICS_INDEX

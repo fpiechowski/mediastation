@@ -11,6 +11,8 @@
     <RootNamespace>MediaStation.App</RootNamespace>
     <!-- Potrzebne tylko na `&guid` w RegisterPowerSettingNotification (CsWin32 chce Guid*). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- AD-2, AD-8: PerMonitorV2 comes from this manifest only; no code sets the process DPI awareness at run time. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>

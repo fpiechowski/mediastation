@@ -327,11 +327,12 @@ public partial class OskWindowSourceTests
     {
         var tokens = DesignTokens();
         var dictionary = Dictionary();
-        var main = File.ReadAllText(Path.Combine(RepoRoot(), "web", "shell", "src", "main.tsx"));
+        var stage = File.ReadAllText(Path.Combine(RepoRoot(), "web", "shell", "src", "stage.ts"));
 
-        // The stage of the shell (fitStage) and the panel "full width minus the gutter, bottom at the title-safe margin".
-        Assert.Equal(Number(dictionary, "OskStageWidth"), double.Parse(Regex.Match(main, @"STAGE_WIDTH = (\d+)").Groups[1].Value, CultureInfo.InvariantCulture));
-        Assert.Equal(Number(dictionary, "OskStageHeight"), double.Parse(Regex.Match(main, @"STAGE_HEIGHT = (\d+)").Groups[1].Value, CultureInfo.InvariantCulture));
+        // The stage of the shell (stageFit, used by fitStage; backlog-27 moved the constants from main.tsx to stage.ts) and the panel "full width minus the gutter,
+        // bottom at the title-safe margin".
+        Assert.Equal(Number(dictionary, "OskStageWidth"), double.Parse(Regex.Match(stage, @"STAGE_WIDTH = (\d+)").Groups[1].Value, CultureInfo.InvariantCulture));
+        Assert.Equal(Number(dictionary, "OskStageHeight"), double.Parse(Regex.Match(stage, @"STAGE_HEIGHT = (\d+)").Groups[1].Value, CultureInfo.InvariantCulture));
         Assert.Equal(Number(dictionary, "OskStageWidth") - (2 * Pixels(tokens["spacing.gutter"])), Number(dictionary, "OskPanelWidth"));
 
         // The mockup: padding, four rows of keys and three gaps (key-netflix-search-osk.html); both layers have the same four rows.

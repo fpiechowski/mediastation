@@ -224,8 +224,9 @@ public class OskWindowCornerHoverTests
     [Fact]
     public void A_region_at_half_scale_has_no_inset_because_it_is_not_a_measurement_of_this_rectangle()
     {
-        // App is SYSTEM_AWARE: after the monitor scale went from 100% to 200% in the session the region is half the rectangle (DW-11): no measurement, the
-        // rectangle rule of ticket 8.18 holds and every key stays clickable.
+        // A region that lags behind the window (the DPI of the open window changed, and Reposition has not run yet): here it is half the rectangle. App is
+        // PerMonitorV2, so the region and the rectangle are in the same physical pixels at every scale (AD-8): no measurement, the rectangle rule of ticket 8.18
+        // holds and every key stays clickable.
         WithWindow(window =>
         {
             var rect = WindowRect(window);

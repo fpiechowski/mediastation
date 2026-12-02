@@ -40,7 +40,7 @@
       4. M4 and the cursor (ticket 8.6): 4.0 (ticket 8.23) the cursor on the left edge of the window rectangle at mid height, in the strip the inset leaves out,
          does not engage the clip and is not moved (`cursor-band`; ticket 11.17, DW-298: `cursor-band-position` says the cursor really stood in that strip,
          Test-InInsetBand), and an injected move to the middle engages it, again without a move (`cursor-engage`);
-         `GetProcessDpiAwareness` of the product (evidence for DW-11); `GetClipCursor` is the rectangle of the window drawn in
+         `GetProcessDpiAwareness` of the product (expected per-monitor, 2: PerMonitorV2 through the manifest, AD-8; evidence for DW-11); `GetClipCursor` is the rectangle of the window drawn in
          by one inset on all four sides, `1 <= inset <= ceil(22 x panel width / 1696)` (the radius in px; ticket 8.22, DW-288), and the four corner pixels of the clip
          have the keyboard window under them (`WindowFromPoint`; record `cursor-clip`: `inset`, `cornersOnKeyboard`);
          injected relative moves in four directions leave the cursor on the edge of the clip (`GetCursorPos` in the per-monitor context, within 1 px of
@@ -1501,8 +1501,8 @@ try {
     $actionsBefore = Get-Count -App $app -Msg 'oskActionApplied'
     $foregroundBefore = Get-Foreground
 
-    # The DPI space (DW-11): the product is SYSTEM_AWARE without a manifest; the rectangle of the window, the clip and the cursor are all read in the
-    # per-monitor context, where they are physical pixels like the `pt` of the mouse hook.
+    # The DPI space (AD-8, "Przestrzeń współrzędnych"): the product is PerMonitorV2 through its manifest, so GetProcessDpiAwareness expects per-monitor (2); the
+    # rectangle of the window, the clip and the cursor are all read in the per-monitor context, where they are physical pixels like the `pt` of the mouse hook.
     $awareness = -1
     $awarenessResult = $native::GetProcessDpiAwareness($app.Handle, [ref]$awareness)
     $awarenessName = switch ($awareness) { 0 { 'unaware' } 1 { 'system' } 2 { 'per-monitor' } default { 'unknown' } }

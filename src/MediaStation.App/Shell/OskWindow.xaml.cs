@@ -42,6 +42,7 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     private OskKey? _focused;
     private OskKey? _source;
     private bool _monitorUnavailable;
+    private readonly OskDpiChangeFilter _dpiChanges = new();
     private OskPointerEvent? _releasedMove;
     private bool _releasedMoveFlushQueued;
 
@@ -50,6 +51,7 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         ArgumentNullException.ThrowIfNull(log);
         _log = log;
         InitializeComponent();
+        WindowDpiScale = () => VisualTreeHelper.GetDpi(this).DpiScaleX;
         BuildKeys();
         PreviewMouseMove += (_, e) => RaisePointer(OskPointerKind.Move, e);
         PreviewMouseLeftButtonDown += (_, e) => RaisePointer(OskPointerKind.Down, e);
@@ -70,6 +72,9 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
 
     /// <inheritdoc />
     public event global::System.Action? Elapsed;
+
+    /// <inheritdoc />
+    public event global::System.Action? ScaleChanged;
 
     /// <inheritdoc />
     public void Arm(TimeSpan delay)
@@ -111,33 +116,55 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
         var panelHeight = Number("OskPanelHeight") + (_topSlotOpen ? Number("OskVariantsRowHeight") : 0);
         Panel.Height = panelHeight;
 
-        // The monitor of the shell and its scale (DW-236), read at every placement because the shell may have moved between two shows; without one the primary screen
-        // and the scale of this window, as before.
-        var monitor = ReadShellMonitor();
-        var placement = monitor is { } onMonitor
-            ? OskPlacement.OnMonitor(
-                onMonitor,
-                Number("OskStageWidth"),
-                Number("OskStageHeight"),
-                Number("OskGutter"),
-                Number("OskSafeY"),
-                Number("OskPanelWidth"),
-                panelHeight)
-            : OskPlacement.Compute(
-                SystemParameters.PrimaryScreenWidth,
-                SystemParameters.PrimaryScreenHeight,
-                Number("OskStageWidth"),
-                Number("OskStageHeight"),
-                Number("OskGutter"),
-                Number("OskSafeY"),
-                Number("OskPanelWidth"),
-                panelHeight);
+        // The monitor of the shell and its scale (DW-236), read at every placement because the shell may have moved between two shows. Without one the primary monitor
+        // of Win32 (never the WPF primary-screen sizes, which are DIPs of the system DPI, AD-8), and without that a monitor of the stage size at the DPI of this window.
+        var windowScale = WindowDpiScale();
+        var shellMonitor = ReadShellMonitor();
+        var monitor = OskPlacement.ChooseMonitor(
+            shellMonitor,
+            shellMonitor is null ? ReadPrimaryMonitor() : null,
+            Number("OskStageWidth"),
+            Number("OskStageHeight"),
+            windowScale);
 
-        Left = placement.Left;
-        Top = placement.Top;
-        Width = placement.Width;
-        Height = placement.Height;
-        RoundCorners(placement, monitor?.DpiScale ?? VisualTreeHelper.GetDpi(this).DpiScaleX);
+        // AD-8 (OskWindow): Left, Top, Width and Height are DIPs of the DPI of the window, and the window may still have the DPI of another monitor (several monitors
+        // of different scales, the window parked at one of them). OskPlacement.Reposition first moves it to the corner of the monitor of the shell, so WPF takes that
+        // DPI (WM_DPICHANGED), and only then places it. The move raises OnDpiChanged, which is not a change of the screen, so the filter keeps it from the port.
+        _dpiChanges.WhilePlacing(() => OskPlacement.Reposition(
+            monitor,
+            windowScale,
+            (left, top) =>
+            {
+                Left = left;
+                Top = top;
+            },
+            onMonitor =>
+            {
+                var placement = OskPlacement.OnMonitor(
+                    onMonitor,
+                    Number("OskStageWidth"),
+                    Number("OskStageHeight"),
+                    Number("OskGutter"),
+                    Number("OskSafeY"),
+                    Number("OskPanelWidth"),
+                    panelHeight);
+                Left = placement.Left;
+                Top = placement.Top;
+                Width = placement.Width;
+                Height = placement.Height;
+                RoundCorners(placement, onMonitor.DpiScale);
+            }));
+    }
+
+    /// <summary>
+    /// A change of the DPI of the window (the scale of its monitor changed in the session, AD-8): the port places an open keyboard again, as it does for a change of the
+    /// screen, because WPF scales the window to the new DPI and its region would stay the old one. The DPI change that <see cref="Reposition"/> causes itself is no
+    /// event: it places the window right after it.
+    /// </summary>
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        _dpiChanges.OnDpiChanged(() => ScaleChanged?.Invoke());
     }
 
     /// <summary>
@@ -146,6 +173,31 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     /// a log entry; a seam that answers <c>null</c> does the same and logs <c>oskMonitorUnavailable</c> once for each change into that state.
     /// </summary>
     internal Func<OskMonitor?>? ShellMonitor { get; set; }
+
+    /// <summary>
+    /// The primary monitor of the system in DIPs of its own scale, or <c>null</c> for "unknown": the placement when the shell gives no monitor (AD-8). A seam of the
+    /// composition root's default (<see cref="Win32MonitorLookup"/>) and of the harness tests.
+    /// </summary>
+    internal Func<OskMonitor?> PrimaryMonitor { get; set; } = Win32MonitorLookup.PrimaryMonitor;
+
+    /// <summary>The scale (1 = 96 dpi) of the DPI this window has now; a seam of the harness tests, which cannot give a real window another DPI.</summary>
+    internal Func<double> WindowDpiScale { get; set; }
+
+    /// <summary>The left edge of the virtual screen in physical pixels, or <c>null</c> when it cannot be read (<see cref="ParkOffscreen"/>); a seam of the harness tests.</summary>
+    internal Func<int?> VirtualScreenLeftPx { get; set; } = Win32MonitorLookup.VirtualScreenLeftPx;
+
+    private OskMonitor? ReadPrimaryMonitor()
+    {
+        try
+        {
+            return PrimaryMonitor();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // AD-4: the seam is the caller's; an exception must not stop a show. The placement then takes the monitor of the stage size.
+            return null;
+        }
+    }
 
     private OskMonitor? ReadShellMonitor()
     {
@@ -346,13 +398,16 @@ internal sealed partial class OskWindow : Window, IOskSurface, IOskHoldTimer
     internal Border? DrawnKey(OskKey key) =>
         _keys.TryGetValue(key, out var visual) && visual.Root.IsDescendantOf(this) ? visual.Root : null;
 
-    /// <summary>The window is parked beyond the left edge of every screen until the WindowManager hides it, so the one <c>Show()</c> never flashes it.</summary>
-    private void ParkOffscreen() => Left = SystemParameters.VirtualScreenLeft - Width - Width;
+    /// <summary>
+    /// The window is parked beyond the left edge of every screen until the WindowManager hides it, so the one <c>Show()</c> never flashes it. The edge is the left edge of the
+    /// virtual screen in physical pixels (AD-8), taken to the DIPs of the window by <see cref="OskPlacement.ParkLeft"/>, not the virtual-screen edge of WPF (system DPI).
+    /// </summary>
+    private void ParkOffscreen() => _dpiChanges.WhilePlacing(() => Left = OskPlacement.ParkLeft(VirtualScreenLeftPx(), WindowDpiScale(), Width));
 
     /// <summary>
-    /// The rounded region in the pixels of <paramref name="dpiScale"/>, the scale of the shell window (<see cref="Reposition"/>), not of the place the keyboard window is
-    /// parked at (DW-236). App is <c>SYSTEM_AWARE</c> (AD-2), so today that scale is the system DPI on every monitor, the same value the window's own DPI gives; it
-    /// only differs from it if the process becomes per-monitor aware (Review 11.16). The arithmetic is <see cref="OskPlacement.RegionPx"/>.
+    /// The rounded region in the pixels of <paramref name="dpiScale"/>, the scale of the monitor of the shell (<see cref="Reposition"/>), not of the place the keyboard
+    /// window is parked at (DW-236). App is PerMonitorV2 (AD-2, AD-8), and <see cref="Reposition"/> first gives the window the DPI of that monitor, so the scale of the
+    /// monitor and the DPI of the window are the same number here. The arithmetic is <see cref="OskPlacement.RegionPx"/>.
     /// </summary>
     private void RoundCorners(OskPlacement placement, double dpiScale)
     {

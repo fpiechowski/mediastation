@@ -53,6 +53,17 @@ internal interface IOskSurface
     /// a release inside the window has its own <see cref="OskPointerKind.Up"/> message in the queue, and a read that raced it could lose a click.
     /// </summary>
     OskPointerEvent? ReadPointer() => null;
+
+    /// <summary>
+    /// The DPI of the window changed while it exists (AD-8, <c>Shell/OskWindow</c>; the scale of its monitor changed in the session), raised on the window's own thread. The
+    /// port treats it as a change of the screen (<see cref="WindowOskPort.DisplayChanged"/>), because WPF scales the window to the new DPI and its region would stay the
+    /// old one. A change the window causes itself while it places itself is not raised. A surface that never changes its DPI (a test double) keeps the empty default.
+    /// </summary>
+    event global::System.Action? ScaleChanged
+    {
+        add { }
+        remove { }
+    }
 }
 
 /// <summary>
@@ -195,6 +206,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         }
 
         _surface.Pointer += OnPointer;
+        _surface.ScaleChanged += DisplayChanged;
         _visibility.OskShowFailed += OnShowFailed;
     }
 
@@ -273,8 +285,8 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
     }
 
     /// <summary>
-    /// The screen changed (a TV turned off and on, another resolution; DW-40). Queued with the shows and Actions, so it keeps their order and runs on the window's
-    /// thread: an open keyboard is put again where the panel belongs on the monitor of the shell, a closed or never shown one is left alone. Never throws (AD-4).
+    /// The screen changed (a TV turned off and on, another resolution; DW-40) or the DPI of the window did (<see cref="IOskSurface.ScaleChanged"/>, AD-8). Queued with the
+    /// shows and Actions, so it keeps their order and runs on the window's thread: an open keyboard is put again where the panel belongs on the monitor of the shell, a closed or never shown one is left alone. Never throws (AD-4).
     /// </summary>
     public void DisplayChanged() => Enqueue(new Item.DisplayChangedItem());
 
@@ -288,6 +300,7 @@ internal sealed class WindowOskPort : IOskPort, IDisposable
         }
 
         _surface.Pointer -= OnPointer;
+        _surface.ScaleChanged -= DisplayChanged;
         _visibility.OskShowFailed -= OnShowFailed;
     }
 
