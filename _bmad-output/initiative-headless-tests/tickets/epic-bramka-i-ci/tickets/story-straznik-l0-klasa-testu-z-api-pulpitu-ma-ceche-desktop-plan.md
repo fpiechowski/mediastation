@@ -3,16 +3,16 @@ title: 'Strażnik L0: klasa testu z API pulpitu ma cechę Desktop'
 type: feature
 ticket: '2'
 created: '2026-12-02'
-status: ready-for-dev
+status: built
 baseline_revision: 'c0b5c1c266b9bbc2e8d5722e46a1038ef3b8373f'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - '{project-root}/tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs'
 warnings: []
@@ -78,9 +78,9 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.App.Tests/ForegroundTextSinkNotepadTests.cs` -- `[Fact]` nad `Dw301_burst_measurement_opt_in` na `[Fact(Explicit = true)]`; ostatnie zdanie doc comment zmienić na: zwykły bieg go nie uruchamia (Explicit); uruchamia go wywołanie po nazwie z opcją explicit xUnit (`--explicit on`) -- AD-20: pomiar nie biegnie w L5.
-- [ ] `tests/MediaStation.Core.Tests/DesktopTraitGuardTests.cs` -- nowy plik: `public class DesktopTraitGuardTests` z (a) stałą zamkniętej listy API, (b) czystą funkcją `Check(string relativePath, string source)` zwracającą listę komunikatów naruszeń, z lekserem C# (komentarze `//`, `///`, `/* */`; literały zwykłe, verbatim `@"`, raw `"""`, interpolowane z zagnieżdżonymi klamrami i literałami, znakowe) i podziałem na klasy najwyższego poziomu przez liczenie klamer, (c) testami na prawdziwych plikach App.Tests: `Every_app_test_class_whose_file_uses_a_desktop_api_has_the_Desktop_trait` i `Assert_Skip_is_called_only_in_a_class_with_the_Desktop_trait`, (d) testami w pamięci dla każdego wiersza macierzy I/O, (e) `The_DW301_measurement_is_explicit` (czyta źródło: atrybut metody `Dw301_burst_measurement_opt_in` to `[Fact(Explicit = true)]`) -- strażnik L0 z AD-20 i dowód na źródle w pamięci.
-- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-straznik-l0-klasa-testu-z-api-pulpitu-ma-ceche-desktop-plan.md` (`## Implementation Notes`) -- zapisać nazwy wszystkich testów strażnika i dosłowne komunikaty asercji (Verify 4).
+- [x] `tests/MediaStation.App.Tests/ForegroundTextSinkNotepadTests.cs` -- `[Fact]` nad `Dw301_burst_measurement_opt_in` na `[Fact(Explicit = true)]`; ostatnie zdanie doc comment zmienić na: zwykły bieg go nie uruchamia (Explicit); uruchamia go wywołanie po nazwie z opcją explicit xUnit (`--explicit on`) -- AD-20: pomiar nie biegnie w L5.
+- [x] `tests/MediaStation.Core.Tests/DesktopTraitGuardTests.cs` -- nowy plik: `public class DesktopTraitGuardTests` z (a) stałą zamkniętej listy API, (b) czystą funkcją `Check(string relativePath, string source)` zwracającą listę komunikatów naruszeń, z lekserem C# (komentarze `//`, `///`, `/* */`; literały zwykłe, verbatim `@"`, raw `"""`, interpolowane z zagnieżdżonymi klamrami i literałami, znakowe) i podziałem na klasy najwyższego poziomu przez liczenie klamer, (c) testami na prawdziwych plikach App.Tests: `Every_app_test_class_whose_file_uses_a_desktop_api_has_the_Desktop_trait` i `Assert_Skip_is_called_only_in_a_class_with_the_Desktop_trait`, (d) testami w pamięci dla każdego wiersza macierzy I/O, (e) `The_DW301_measurement_is_explicit` (czyta źródło: atrybut metody `Dw301_burst_measurement_opt_in` to `[Fact(Explicit = true)]`) -- strażnik L0 z AD-20 i dowód na źródle w pamięci.
+- [x] `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-straznik-l0-klasa-testu-z-api-pulpitu-ma-ceche-desktop-plan.md` (`## Implementation Notes`) -- zapisać nazwy wszystkich testów strażnika i dosłowne komunikaty asercji (Verify 4).
 
 **Acceptance Criteria:**
 - Given drzewo z obu zadaniami, when biegnie raz `dotnet test MediaStation.slnx --filter "Category!=Desktop"` w katalogu repo, then exit 0, 0 czerwonych, a testy `DesktopTraitGuardTests` są w wyniku wśród wykonanych (Verify 1, 3).
@@ -90,9 +90,70 @@ deferred: []
 
 ## Implementation Notes
 
+Dev stage ran on ALDER (2026-12-02), base `c0b5c1c266b9bbc2e8d5722e46a1038ef3b8373f` (ancestor of HEAD, checked).
+
+**Files touched**
+- `tests/MediaStation.App.Tests/ForegroundTextSinkNotepadTests.cs` -- `Dw301_burst_measurement_opt_in` is now `[Fact(Explicit = true)]`; doc comment says an ordinary run does not start it and that `--explicit on` runs it by name. `Assert.Skip` stays.
+- `tests/MediaStation.Core.Tests/DesktopTraitGuardTests.cs` -- new. No `Desktop` trait on it (runs in the gate).
+
+**Design as built.** `DesktopApis` (one constant array) is the closed list. `Lex` builds two views of the source with the same offsets: `Code` (comments and literal text blanked) and `Full` (comments blanked only). The lexer knows `//`, `///`, `/* */`, char, regular, verbatim, raw (`"""`, `$$"""`) and interpolated strings with holes (nested strings and braces). Types come from a regex on `Code` plus brace matching; a type inside another type's body is nested. The class header (attributes, modifiers) is the `Full` text between the last `;`, `{` or `}` and the keyword. `Analyze` returns apis, top-level types, skip calls and violations; `Check` joins the violations.
+
+**Decisions**
+- `notepad` is a case-insensitive substring of `Full` (code and literal text, not comments), as the contract says. Today only `ForegroundTextSinkNotepadTests` (has the trait) matches it.
+- `.Show()` is the regex `\.\s*Show\s*\(\s*\)`; `.ShowDialog(` is `\.\s*ShowDialog\s*\(`. `Assert.Skip*` is `\bAssert\s*\.\s*Skip(When|Unless)?\s*\(`; a call outside any top-level type counts as a violation with class `(none)`.
+- Real-file reader skips `bin/` and `obj/`.
+- Task 1's doc comment: kept both facts (not run by default; `--explicit on`). Under `dotnet test` the option is `--explicit on|off|only` (`dotnet test --help` lists it). The App.Tests exe `--help` (xUnit native runner) lists it as `-explicit <option>` with a single dash, so AC 4's literal `--explicit` is the `dotnet test` spelling.
+
+**Tests of the guard (41 cases after the review patches, all in `DesktopTraitGuardTests`)**
+- Real files: `Every_app_test_class_whose_file_uses_a_desktop_api_has_the_Desktop_trait`, `Assert_Skip_is_called_only_in_a_class_with_the_Desktop_trait`, `The_DW301_measurement_is_explicit`.
+- In memory: `A_class_that_calls_SendInput_without_the_trait_is_a_violation`, `The_same_class_with_the_trait_is_not_a_violation`, `Each_API_of_the_closed_list_is_a_violation_in_a_class_without_the_trait` (10 InlineData), `Assert_Skip_in_a_class_without_the_trait_is_a_violation_with_the_line` (3), `Assert_Skip_in_a_nested_type_of_a_class_with_the_trait_is_not_a_violation`, `A_desktop_api_in_a_helper_class_makes_the_test_class_next_to_it_a_violation`, `A_desktop_api_only_in_a_comment_is_not_a_violation`, `A_name_that_only_looks_like_an_API_is_not_a_violation`, `The_trait_on_a_method_does_not_count_for_the_class`, `The_trait_counts_in_each_form_of_a_class_attribute` (3), `A_literal_that_looks_like_code_does_not_confuse_the_class_boundaries`, `A_type_nested_in_a_class_belongs_to_that_class_and_a_record_without_a_body_ends_at_the_semicolon`, `The_DW301_check_tells_an_explicit_method_from_one_that_is_not`.
+- Added by the review patches: `A_test_attribute_in_any_position_of_the_list_makes_a_test_class` (5), `Only_the_test_class_without_the_trait_is_a_violation_when_a_file_has_two`, `A_desktop_api_inside_an_interpolated_or_verbatim_string_is_not_a_violation` (3), `A_desktop_api_in_a_hole_of_an_interpolated_string_is_a_violation`, `A_source_with_CRLF_line_ends_gives_the_same_result_and_the_right_line`, `Assert_Skip_outside_every_class_is_a_violation_named_none`.
+
+**Assertion messages (verbatim)**
+- `the guard found no .cs file in tests/MediaStation.App.Tests`
+- `the guard found no file that uses an API of the closed list; the list or the reader is broken`
+- `the guard found no test class with the Desktop trait; the reader is broken`
+- `A test class of a file that uses a desktop API must have [Trait("Category", "Desktop")]:` + one line per violation, e.g. `OskKeyShapeTests.cs: class OskKeyShapeTests uses .Show() but has no [Trait("Category", "Desktop")]`
+- `the guard found no Assert.Skip call; the reader is broken`
+- `Assert.Skip* (the gate does not see skips, DW-347) is allowed only in a class with [Trait("Category", "Desktop")]:` + one line per violation, e.g. `Foo.cs: class Foo calls Assert.Skip at line 12 but has no [Trait("Category", "Desktop")]`
+- `Dw301_burst_measurement_opt_in must be [Fact(Explicit = true)]: the measurement does not run in L5 (AD-20)`
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-02 — Review pass
+- verdicts: 26 findings — high 0, medium 4, low 16, false 6, maybe-false 0
+- findings (Blind Hunter, 12):
+  - `[medium]` `patch` Test class detection misses `[Trait(..), Fact]`, `[FactAttribute]`, `[SkippableFact]` — verified: the regex needed `Fact` right after `[`, so such a class got `IsTest == false` and passed with an API. Fixed: `TestAttribute` is `[\[,]\s*(?:Xunit\.)?\w*(?:Fact|Theory)(?:Attribute)?\b`; test `A_test_attribute_in_any_position_of_the_list_makes_a_test_class` (5 cases).
+  - `[low]` `defer` `Assert.Skip` rule misses `[Fact(Skip = ...)]`, `using static` skips — real, but the intent names `Assert.Skip*` only; deferred (a wider skip rule is a change of the contract).
+  - `[medium]` `patch` Sanity checks on real files too weak (no assertion that any class is a test class) — verified: `IsTest` broken everywhere would give no violation and pass the three `> 0` checks. Fixed: the third check counts `IsTest && HasTrait`; message `the guard found no test class with the Desktop trait; the reader is broken`. An exact 10 is not asserted: it would break on a new class with the trait (rejected as brittle).
+  - `[low]` `reject` Closed list is narrow (`.Show(owner)`, `SetWindowPos`, `SendKeys`) — the intent fixes the list; extending it is a ticket of its own. The `.Show()` of a test double forcing the trait is loud and rare.
+  - `[low]` `defer` Helper in another file and `partial class` stay outside the guard — documented in Design Notes; no such file today (`MessageOnlyWindow.cs`, `StaThread.cs` have no listed API).
+  - `[low]` `reject` `IsExplicit` couples to `void`, `[^\]]*` stops at `]` in a literal — the one real method is `public void` with `[Fact(Explicit = true)]`; a change fails loudly in `The_DW301_measurement_is_explicit`.
+  - `[low]` `patch` Lexer gaps untested (`$@"`, `@$"`, CRLF, `Assert.Skip` outside a class, two classes in a file) — fixed with tests, no change of code: `A_desktop_api_inside_an_interpolated_or_verbatim_string_is_not_a_violation`, `A_desktop_api_in_a_hole_of_an_interpolated_string_is_a_violation`, `A_source_with_CRLF_line_ends_gives_the_same_result_and_the_right_line`, `Assert_Skip_outside_every_class_is_a_violation_named_none`, `Only_the_test_class_without_the_trait_is_a_violation_when_a_file_has_two`.
+  - `[low]` `patch` Doc comment of DW-301 names only `--explicit on` — fixed: it now names the `dotnet test` and exe spellings and says `MEDIASTATION_DW301_RUNS` is still needed. AC 4's `--explicit` in the plan is not edited here (a fix that edits the plan is rejected); it goes under Open.
+  - `[false]` `reject` DW-301 has two ways off, the second silent — the doc comment already says the method skips without `MEDIASTATION_DW301_RUNS`; unchanged behaviour.
+  - `[false]` `reject` Plan file state contradicts itself (status, Auto Run Result, `[ ]` tasks) — fix edits the plan; the finalize step rewrites them.
+  - `[low]` `reject` Failure messages carry no line for an API violation — the contract asks for a line only for `Assert.Skip*`; the message names file and class.
+  - `[low]` `patch` Scan covers one project; path literal duplicated — scope is the intent's (App.Tests only). The duplicate literal is fixed: `AppTestsRoot()` uses `AppTestsFolder`.
+- findings (Edge Case Hunter, 10):
+  - `[medium]` `patch` Test attribute not first in its list / derived attribute — same root cause as the first Blind Hunter row; fixed together.
+  - `[low]` `defer` Public nested test class inside a class with the trait has no own trait — real in xUnit (traits are not inherited into nested classes), but the contract says a nested type belongs to its top-level class; no such class today.
+  - `[low]` `defer` Derived class without `[Fact]` of its own, tests inherited — rare; the matrix defines a test class as one whose body has `[Fact`/`[Theory`.
+  - `[low]` `reject` `.Show(` with arguments, `MessageBox.Show` — the contract's list has `.Show()` only.
+  - `[low]` `defer` `Skip` as attribute property or bare `Skip()` — same as the Blind Hunter row.
+  - `[false]` `reject` Local variable `record` makes a bogus type `in` — the bogus span sits inside a class body, so it is nested and dropped; the paren counter goes negative and finds no body, so it ends as a body-less span. No wrong result.
+  - `[low]` `reject` `notepad` in an identifier flags a class — the contract says `notepad` in code and literals; loud and rare.
+  - `[low]` `defer` P/Invoke helper in a file without tests — same as the Blind Hunter row.
+  - `[low]` `reject` `[assembly: Trait(...)]` before a class leaks into its header — contrived; the fix (parse only the attribute lists attached to the type) adds complexity for a case the repo does not have.
+  - `[medium]` `reject` AC 4 `--explicit` vs `-explicit` in the exe help — the claim is true (recorded in Implementation Notes); the fix is a change of the plan's AC, which this build does not edit. Under Open.
+- findings (Verification Gap Reviewer, 0): none.
+- findings (Intent Alignment Auditor, 4):
+  - `[false]` `reject` In-memory tests do not exercise the assertion wiring of the real-file tests — the wiring is `Assert.True(violations.Length == 0, message)`; AC 3 proves it by a temporary removal of the trait (record row 3, repeated after the patches).
+  - `[false]` `reject` Presence of the guard in the gate run is inferred — closed by record row 7 (41 guard tests listed under the gate filter).
+  - `[false]` `reject` The exact count of 10 trait classes is not asserted — see the Blind Hunter row; the `> 0` checks and the red proof are the contract's.
+  - `[low]` `reject` The permanent `The_DW301_measurement_is_explicit` goes beyond the ticket text — the plan's task list asks for it.
 
 ## Design Notes
 
@@ -121,9 +182,27 @@ Foo.cs: class Foo calls Assert.Skip at line 12 but has no [Trait("Category", "De
 **Live (not-applicable: live checks off):**
 - Bieg testów `Category=Desktop` (10 klas App.Tests) i pomiar DW-301 z `--explicit on` -- `not-applicable`, powód `live checks off`.
 
+**Record of the dev stage (ALDER, 2026-12-02; "commit" = HEAD `8103972c7e222d7f122745042fb6ddd2206926da` plus the uncommitted tree of this ticket; the final commit is named in the handoff):**
+
+| # | Command | Exit | Result |
+|---|---------|------|--------|
+| 1 | `dotnet build tests/MediaStation.Core.Tests` | 0 | 0 errors (5 old CS8602 warnings in `OrchestratorLoopTests.cs`) |
+| 2 | `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~DesktopTraitGuardTests"` | 0 | 29 passed, 0 failed, 0 skipped (before the review patches); 41 passed, 0 failed, 0 skipped (after them) |
+| 3 | same run with the `[Trait("Category", "Desktop")]` line of `OskKeyShapeTests.cs` removed (temporary), before and after the review patches | 2 | 1 failed; message `OskKeyShapeTests.cs: class OskKeyShapeTests uses .Show() but has no [Trait("Category", "Desktop")]`; then `git checkout -- tests/MediaStation.App.Tests/OskKeyShapeTests.cs` and `git diff --quiet -- tests/MediaStation.App.Tests/OskKeyShapeTests.cs` exit 0 |
+| 4 | `tests/MediaStation.App.Tests/bin/Debug/net10.0-windows/MediaStation.App.Tests.exe --help` | 2 (the runner returns 2 for `--help`) | lists `-explicit <option>` (on / off / only); `dotnet test --project tests/MediaStation.App.Tests --help` lists `--explicit` |
+| 5 | `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (first run, before the review patches) | 0 | 5788 passed, 0 failed, 0 skipped (App.Tests and Core.Tests assemblies); log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.2-dev-test-1.log`; no red test |
+| 6 | same command, again after the review patched code | 0 | 5800 passed, 0 failed, 0 skipped (5788 + 12 new guard tests); log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.2-dev-test-2.log`; no red test |
+| 7 | `dotnet test --project tests/MediaStation.Core.Tests --no-build --list-tests --filter "Category!=Desktop"`, count of `DesktopTraitGuardTests.` lines | 0 | 41: the guard tests are in the set that the gate filter selects (a listing, nothing ran) |
+
+The guard tests are in Core.Tests, which the gate run covers. No Desktop test, app, Edge or `tools/check-*` ran. AC 4 literally: the exe lists `-explicit`, not `--explicit`; see Implementation Notes (Decisions).
+
 ## Auto Run Result
 
-- Status: `ready-for-dev` (HALT po planowaniu, wywołanie `2.2 full. Halt after planning.`). Etap plan, ran on ALDER, baza `c0b5c1c266b9bbc2e8d5722e46a1038ef3b8373f`.
-- Route `full` (pinned), risk `low` (z ticketu; badanie go nie podniosło: zmiana tylko w testach).
-- Żaden test nie biegł w tym etapie (sam plan), więc nie ma logu `2.2-plan-test-<k>.log` ani czerwonych testów. Nie uruchomiono aplikacji, Edge ani `tools/check-*` (live checks off).
-- Bramka Ready for Development: jedna naprawa (zadanie bez ścieżki pliku; kolejność zadań wg zależności), potem spełniona.
+- Plan stage (earlier): `ready-for-dev`, ran on ALDER, route `full` (pinned), risk `low`; no test ran in that stage.
+- Status now: `built`. Dev stage ran on ALDER (2026-12-02), base `c0b5c1c266b9bbc2e8d5722e46a1038ef3b8373f`; route `full`, review `thorough` (4 lenses).
+- Change: new guard `DesktopTraitGuardTests` in Core.Tests (closed API list in one constant, C# lexer, class-level trait check, `Assert.Skip*` check, DW-301 explicit check; 41 tests, 3 on the real files); `Dw301_burst_measurement_opt_in` is `[Fact(Explicit = true)]`.
+- Files: `tests/MediaStation.Core.Tests/DesktopTraitGuardTests.cs` (new), `tests/MediaStation.App.Tests/ForegroundTextSinkNotepadTests.cs` (Explicit and doc comment), this plan.
+- Review: 26 findings (medium 4, low 16, false 6). Patched: 2 medium entries (test-attribute detection in any list position; the sanity check counts test classes with the trait) and some low ones (extra lexer tests, DW-301 doc comment, path constant). Deferred (low, outside the intent): `[Fact(Skip = ...)]` and bare `Skip`, helper in another file and `partial`, nested public test class, derived class without its own `[Fact]`. Rejected with reasons: see the Review Triage Log.
+- Follow-up review recommended: `true` (two medium entries patched). Unverified risk: the broadened `TestAttribute` (`\w*Fact` or `\w*Theory` after `[` or `,`) had no independent review; it can only make the guard stricter, not weaker.
+- Verification: record under `## Verification` (rows 1-7). Final gate run `dotnet test MediaStation.slnx --filter "Category!=Desktop"` exit 0, 5800 passed, 0 failed, log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.2-dev-test-2.log`. Red proof (trait removed from `OskKeyShapeTests`) exit 2, then restored (`git diff --quiet` exit 0). Live items: `not-applicable`, reason `live checks off`.
+- Residual risks: AC 4 says `--explicit` in the exe help; the exe lists `-explicit` (xUnit native, single dash) and `dotnet test --help` lists `--explicit`; the AC text of the plan was not edited (under Open of the handoff). A P/Invoke helper in a separate file stays outside the guard (Design Notes).
