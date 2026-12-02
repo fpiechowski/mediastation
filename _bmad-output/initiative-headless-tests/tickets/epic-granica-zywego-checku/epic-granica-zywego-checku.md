@@ -5,7 +5,7 @@ parent: initiative-headless-tests
 covers: [R3]
 after: []
 assignee: ""
-refined: false
+refined: true
 risk: low
 ---
 
@@ -37,3 +37,6 @@ Tylko dwa dokumenty instrukcji: `AGENTS.md` i skill `fp-lead-core` (moduł `fp`)
 
 - Decision (2026-12-02 (auto), Sofia): epika jest osobna i pierwsza, bo prośba Initiative Leada wymaga tej zmiany przed pierwszym ticketem L3; zmiana `AGENTS.md` i `fp-lead-core` to ticket, nie edycja przy cięciu.
 - `AGENTS.md` ma dziś niezacommitowane zmiany spoza tego cięcia; ticket sprawdza je przed edycją (pliki, których nie stworzył agent tego biegu, są sprawą użytkownika).
+- Decision (2026-12-02 (auto), Sofia, cięcie): dwa tickety w tej kolejności: 1 `AGENTS.md`, 2 `fp-lead-core` (`sessions.md`, `customize.toml`) i komentarz w `_bmad/custom/fp-lead-core.toml`; tracer bullet to ticket 1, bo ustala brzmienie reguły. Skill jest śledzony w `.agents/skills/fp-lead-core/`, a `.claude/skills/fp-lead-core` to junction do niego.
+- Decision (2026-12-02 (auto), Sofia, refine): epika nie potrzebuje nic przed ticketami; reguła pochodzi z AD-18..AD-23 i z commitu c6bd7dd. Epika dziedziczy R3 inicjatywy.
+- Poza granicą (do decyzji Initiative Leada): `fp-ticket-lead/SKILL.md` (linia 21) i `fp-verification/SKILL.md` (linia 20) mówią „no Edge” bez wyjątku.
