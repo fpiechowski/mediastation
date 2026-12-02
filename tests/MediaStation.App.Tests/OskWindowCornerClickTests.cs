@@ -270,9 +270,10 @@ public class OskWindowCornerClickTests
     [Fact]
     public void A_region_at_another_scale_is_no_measurement_so_the_rectangle_rule_keeps_every_key_clickable()
     {
-        // App is SYSTEM_AWARE: the region is in the window's own DPI, the rectangle in physical pixels. After the monitor scale went from 100% to 200% in the
-        // session the region is half the rectangle; testing physical offsets against it would swallow the clicks on the keys of the right and bottom of the
-        // window, so the hit test answers unknown and the rectangle rule of before 8.18 holds (AD-8, "Narożniki", DW-11).
+        // A region that lags behind the window (the DPI of the open window changed, and Reposition has not run yet): here it is half the rectangle. App is
+        // PerMonitorV2, so the region and the rectangle are in the same physical pixels at every scale (AD-8, "Przestrzeń współrzędnych"); testing physical offsets
+        // against a region this small would swallow the clicks on the keys of the right and bottom of the window, so the hit test answers unknown and the
+        // rectangle rule of before 8.18 holds (AD-8, "Narożniki").
         WithWindow(window =>
         {
             var rectangle = Rectangle(window);

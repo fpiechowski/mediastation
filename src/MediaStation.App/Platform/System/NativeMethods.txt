@@ -155,3 +155,8 @@ DisableProcessWindowsGhosting
 SetProcessShutdownParameters
 GetProcessShutdownParameters
 SHUTDOWN_NORETRY
+MonitorFromPoint
+GetDpiForMonitor
+MONITOR_DPI_TYPE
+GetSystemMetrics
+SYSTEM_METRICS_INDEX

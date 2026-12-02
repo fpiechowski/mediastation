@@ -6,10 +6,11 @@ namespace MediaStation.App.Platform.Input;
 
 /// <summary>
 /// Sets the calling thread to <c>DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2</c> for the length of a scope and restores the previous context on
-/// <see cref="Dispose"/> (AD-8, "Przestrzeń współrzędnych"). App stays <c>SYSTEM_AWARE</c>, so <c>GetWindowRect</c>, <c>GetClipCursor</c> and
-/// <c>ClipCursor</c> would be virtualized to the system DPI on a monitor with another scale; in this context they are in the physical pixels
-/// <c>MSLLHOOKSTRUCT.pt</c> is in. The window procedure of a window switches the thread to the context of its creation, so the scope is set
-/// around every call, not once per thread.
+/// <see cref="Dispose"/> (AD-8, "Przestrzeń współrzędnych"). App is PerMonitorV2 through its manifest (AD-2), so the process already has this context. The scope
+/// stays as the explicit guarantee of the coordinate space, not as a workaround: <c>GetWindowRect</c>, <c>GetClipCursor</c>, <c>ClipCursor</c> and the other calls
+/// with coordinates are in the physical pixels <c>MSLLHOOKSTRUCT.pt</c> is in, whatever context the calling thread got. The window procedure of a window switches
+/// the thread to the context of its creation, and a window created in another context cannot change the space of the hook, so the scope is set around every
+/// call, not once per thread.
 /// </summary>
 internal readonly ref struct PerMonitorDpiScope
 {

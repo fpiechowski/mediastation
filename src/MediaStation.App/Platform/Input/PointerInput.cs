@@ -399,10 +399,11 @@ internal sealed class PointerInput
                     return true;
                 }
 
-                // The region is in the coordinates of the window's own DPI (App is SYSTEM_AWARE), the rectangle in physical pixels. After a change of the
-                // monitor scale in the session (DW-11) both sides of the region differ from the rectangle, and testing physical offsets against it could
-                // swallow the clicks on the keys of the right and bottom of the window: no measurement, unknown. A region that differs in one side only is
-                // the moment the window grew (the variants row) before its region did, and the system routes the click by that region: it is tested as is.
+                // The window of a PerMonitorV2 process has the physical pixels of its monitor, so its region and the rectangle are in the same pixels at every scale.
+                // The region can still lag behind the window: after a change of the DPI of the open window, before its Reposition, both sides of the region differ
+                // from the rectangle, and testing physical offsets against it could swallow the clicks on the keys of the right and bottom of the window: no
+                // measurement, unknown. A region that differs in one side only is the moment the window grew (the variants row) before its region did, and the
+                // system routes the click by that region: it is tested as is.
                 if (kind != GDI_REGION_TYPE.NULLREGION
                     && (!RegionBox(region, out var box)
                         || (global::System.Math.Abs(box.right - box.left - (rect.right - rect.left)) > RegionSpanTolerancePx

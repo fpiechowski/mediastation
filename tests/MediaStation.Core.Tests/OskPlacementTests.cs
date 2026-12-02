@@ -154,6 +154,177 @@ public class OskPlacementTests
         Assert.Equal(scale, monitor.DpiScale);
     }
 
+    [Theory]
+    [InlineData(96, 1.0, 3840, 2160)]
+    [InlineData(144, 1.5, 2560, 1440)]
+    [InlineData(288, 3.0, 1280, 720)]
+    public void A_4k_monitor_in_a_per_monitor_process_is_divided_by_the_scale_of_the_shell_at_100_150_and_300_percent(int shellDpi, double scale, double widthDip, double heightDip)
+    {
+        // AD-8: rcMonitor is 0,0 - 3840x2160 physical pixels, and the scale is GetDpiForWindow of the shell divided by 96.
+        var monitor = OskMonitor.FromPixels(0, 0, 3840, 2160, shellDpi / 96.0);
+
+        Assert.Equal(scale, monitor.DpiScale, 9);
+        Assert.Equal(0, monitor.Left, 9);
+        Assert.Equal(0, monitor.Top, 9);
+        Assert.Equal(widthDip, monitor.Width, 9);
+        Assert.Equal(heightDip, monitor.Height, 9);
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    [InlineData(3.0)]
+    public void The_region_in_pixels_is_the_window_in_pixels_at_each_scale(double scale)
+    {
+        var monitor = OskMonitor.FromPixels(0, 0, 3840, 2160, scale);
+
+        var placement = PlaceOn(monitor);
+        var region = OskPlacement.RegionPx(placement, RadiusStage, scale);
+
+        // The region is the rectangle of the window within a pixel, so the clip measures the real region and does not fall back to the rectangle rule (ClipCornerInsetTests).
+        Assert.InRange(region.Width - (placement.Width * scale), -1, 1);
+        Assert.InRange(region.Height - (placement.Height * scale), -1, 1);
+    }
+
+    // ── Backlog-27 (AD-8): the step "first the monitor, then the placement" and the parking, as pure arithmetic ────────────────────────────────────────
+
+    [Theory]
+    [InlineData(1.0, 3.0, 0, 0)]
+    [InlineData(1.0, 3.0, 3840, -540)]
+    [InlineData(1.5, 1.0, 1920, 100)]
+    [InlineData(3.0, 1.5, 0, 0)]
+    public void A_window_of_another_dpi_goes_to_the_corner_of_the_monitor_in_its_own_dips(double monitorScale, double windowScale, double cornerXPx, double cornerYPx)
+    {
+        var monitor = new OskMonitor(cornerXPx / monitorScale, cornerYPx / monitorScale, 1920, 1080, monitorScale);
+
+        var corner = OskPlacement.MonitorEntry(monitor, windowScale);
+
+        // The corner in pixels is the same whatever the DPI of the window; only its DIPs follow the scale of the window.
+        Assert.NotNull(corner);
+        Assert.Equal(cornerXPx / windowScale, corner.Value.Left, 9);
+        Assert.Equal(cornerYPx / windowScale, corner.Value.Top, 9);
+        Assert.Equal(cornerXPx, corner.Value.Left * windowScale, 9);
+        Assert.Equal(cornerYPx, corner.Value.Top * windowScale, 9);
+    }
+
+    [Theory]
+    [InlineData(1.0, 1.0)]
+    [InlineData(1.5, 1.5)]
+    [InlineData(3.0, 3.0004)]
+    [InlineData(3.0, 2.9996)]
+    public void A_window_with_the_dpi_of_the_monitor_has_no_step_to_the_corner(double monitorScale, double windowScale)
+    {
+        Assert.Null(OskPlacement.MonitorEntry(new OskMonitor(-1920, 0, 1920, 1080, monitorScale), windowScale));
+    }
+
+    [Theory]
+    [InlineData(0, 1.0, 1696)]
+    [InlineData(0, 1.5, 1130.6666666666667)]
+    [InlineData(0, 3.0, 565.3333333333334)]
+    [InlineData(-1920, 1.0, 1696)]
+    [InlineData(-1920, 1.5, 1130.6666666666667)]
+    [InlineData(-3840, 3.0, 565.3333333333334)]
+    public void The_parking_puts_the_right_edge_of_the_window_in_pixels_left_of_the_virtual_screen_at_each_scale(int virtualLeftPx, double windowScale, double width)
+    {
+        var left = OskPlacement.ParkLeft(virtualLeftPx, windowScale, width);
+
+        Assert.Equal((virtualLeftPx / windowScale) - (2 * width), left, 9);
+        var rightEdgePx = (left + width) * windowScale;
+        Assert.True(rightEdgePx < virtualLeftPx, $"right edge {rightEdgePx} px, screen starts at {virtualLeftPx} px");
+        Assert.Equal(virtualLeftPx - (width * windowScale), rightEdgePx, 6);
+    }
+
+    [Fact]
+    public void An_unreadable_virtual_screen_parks_the_window_at_minus_32000_pixels()
+    {
+        var left = OskPlacement.ParkLeft(null, 1.5, 1130.6666666666667);
+
+        Assert.Equal((-32000 / 1.5) - (2 * 1130.6666666666667), left, 9);
+        Assert.True((left + 1130.6666666666667) * 1.5 < -32000);
+    }
+
+    [Fact]
+    public void The_monitor_of_the_shell_wins_and_without_it_the_primary_monitor_and_without_both_a_stage_sized_monitor_at_the_dpi_of_the_window()
+    {
+        var shell = OskMonitor.FromPixels(3840, 0, 7680, 2160, 3.0);
+        var primary = OskMonitor.FromPixels(0, 0, 1920, 1080, 1.5);
+
+        Assert.Equal(shell, OskPlacement.ChooseMonitor(shell, primary, StageWidth, StageHeight, 1.0));
+        Assert.Equal(primary, OskPlacement.ChooseMonitor(null, primary, StageWidth, StageHeight, 1.0));
+        Assert.Equal(new OskMonitor(0, 0, StageWidth, StageHeight, 3.0), OskPlacement.ChooseMonitor(null, null, StageWidth, StageHeight, 3.0));
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    [InlineData(3.0)]
+    public void The_stage_sized_monitor_places_the_panel_inside_the_stage_at_each_window_dpi(double windowScale)
+    {
+        var monitor = OskPlacement.ChooseMonitor(null, null, StageWidth, StageHeight, windowScale);
+
+        var placement = PlaceOn(monitor);
+
+        Assert.Equal(1.0, placement.Scale, 9);
+        Assert.Equal(Gutter, placement.Left, 9);
+        Assert.InRange(placement.Left + placement.Width, 0, StageWidth);
+        Assert.InRange(placement.Top + placement.Height, 0, StageHeight);
+    }
+
+    [Fact]
+    public void A_change_of_the_dpi_during_the_own_placement_is_not_passed_on_and_one_outside_it_is()
+    {
+        var filter = new OskDpiChangeFilter();
+        var raised = 0;
+
+        filter.OnDpiChanged(() => raised++);
+        filter.WhilePlacing(() => filter.OnDpiChanged(() => raised++));
+        filter.OnDpiChanged(() => raised++);
+
+        Assert.Equal(2, raised);
+    }
+
+    [Fact]
+    public void The_filter_is_open_again_after_a_placement_that_throws()
+    {
+        var filter = new OskDpiChangeFilter();
+        var raised = 0;
+
+        Assert.Throws<InvalidOperationException>(() => filter.WhilePlacing(() => throw new InvalidOperationException("boom")));
+        filter.OnDpiChanged(() => raised++);
+
+        Assert.Equal(1, raised);
+    }
+
+    [Fact]
+    public void A_placement_on_a_monitor_of_another_dpi_moves_the_window_first_and_places_it_after_that()
+    {
+        var order = new List<string>();
+        var monitor = OskMonitor.FromPixels(3840, 0, 7680, 2160, 3.0);
+
+        OskPlacement.Reposition(
+            monitor,
+            1.0,
+            (left, top) => order.Add($"move:{left}:{top}"),
+            placed =>
+            {
+                order.Add("place");
+                Assert.Equal(monitor, placed);
+            });
+
+        Assert.Equal(["move:3840:0", "place"], order);
+    }
+
+    [Fact]
+    public void A_placement_on_a_monitor_of_the_same_dpi_only_places_the_window()
+    {
+        var order = new List<string>();
+        var monitor = OskMonitor.FromPixels(0, 0, 3840, 2160, 3.0);
+
+        OskPlacement.Reposition(monitor, 3.0, (_, _) => order.Add("move"), _ => order.Add("place"));
+
+        Assert.Equal(["place"], order);
+    }
+
     // ── DW-40: the screen changed under an open keyboard, so the placement is computed again for the new monitor of the shell ─────────────────────────
 
     [Theory]

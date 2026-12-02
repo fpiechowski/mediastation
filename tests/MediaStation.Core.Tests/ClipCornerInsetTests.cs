@@ -23,6 +23,24 @@ public class ClipCornerInsetTests
         return (dx * dx) + (dy * dy) <= radius * radius;
     };
 
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.5)]
+    [InlineData(3.0)]
+    public void The_region_of_the_window_at_a_scale_gives_an_inset_above_zero_because_it_is_the_rectangle_of_the_window(double scale)
+    {
+        // AD-8: a PerMonitorV2 window has the physical pixels of its monitor, so the region of OskPlacement.RegionPx is the rectangle of the window and the inset is
+        // measured on it (not 0, the rectangle rule). A 3840x2160 monitor is 3840/scale x 2160/scale DIPs.
+        var monitor = MediaStation.App.Shell.OskMonitor.FromPixels(0, 0, 3840, 2160, scale);
+        var placement = MediaStation.App.Shell.OskPlacement.OnMonitor(monitor, 1920, 1080, 112, 54, 1696, 332);
+        var region = MediaStation.App.Shell.OskPlacement.RegionPx(placement, 22, scale);
+
+        var inset = ClipCornerInset.Of(region.Width, region.Height, Rounded(region.Width, region.Height, region.Radius));
+
+        Assert.True(inset > 0, $"inset {inset} at scale {scale}, region {region}");
+        Assert.True(inset <= Math.Min(region.Width, region.Height) / 4);
+    }
+
     [Fact]
     public void A_rounded_rectangle_gives_the_smallest_inset_that_puts_the_corners_in_the_region()
     {

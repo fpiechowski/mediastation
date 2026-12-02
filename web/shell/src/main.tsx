@@ -6,17 +6,15 @@ import '@fontsource-variable/roboto-flex/standard.css';
 import '@fontsource/material-symbols-rounded/400.css';
 import './tokens.css';
 import { App } from './App';
+import { stageFit } from './stage';
 
-const STAGE_WIDTH = 1920;
-const STAGE_HEIGHT = 1080;
-
-// Skaluje powierzchnię 1920×1080 do okna (np. TV z 200% DPI daje viewport 960×540).
+// Scales the 1920×1080 stage to the window (e.g. a TV at 200% DPI gives a 960×540 viewport, at 300% 1280×720). The arithmetic is `stageFit` (AD-8).
 function fitStage() {
-  const scale = Math.min(window.innerWidth / STAGE_WIDTH, window.innerHeight / STAGE_HEIGHT);
+  const { scale, x, y } = stageFit(window.innerWidth, window.innerHeight);
   const style = document.documentElement.style;
   style.setProperty('--stage-scale', String(scale));
-  style.setProperty('--stage-x', `${(window.innerWidth - STAGE_WIDTH * scale) / 2}px`);
-  style.setProperty('--stage-y', `${(window.innerHeight - STAGE_HEIGHT * scale) / 2}px`);
+  style.setProperty('--stage-x', `${x}px`);
+  style.setProperty('--stage-y', `${y}px`);
 }
 
 fitStage();

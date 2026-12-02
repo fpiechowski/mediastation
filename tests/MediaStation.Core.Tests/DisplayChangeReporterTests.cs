@@ -277,6 +277,22 @@ public class DisplayChangeReporterTests
     }
 
     [Fact]
+    public void At_300_percent_the_entry_carries_the_dpi_of_the_monitor_of_the_shell_and_the_shell_still_covers_it()
+    {
+        // AD-8, AD-15: shellDpi is the DPI of the monitor of the shell at the time of the read (288 at 300%), and in a PerMonitorV2 process the rectangles are physical
+        // pixels, so the shell window of the whole 3840x2160 monitor covers it at every scale.
+        var rig = new Rig { Read = () => new DisplayLayout(Uhd, 288, new DisplayRect(0, 0, 3840, 2160), new DisplayForeground(0x1234, 4321, new DisplayRect(0, 0, 3840, 2160))) };
+
+        rig.Source.Raise();
+        rig.RunWindowThread();
+
+        var data = Assert.Single(rig.Entries("displayChanged")).Data!;
+        Assert.Equal(288, data["shellDpi"]);
+        Assert.Equal(true, data["shellCovers"]);
+        Assert.Equal(true, data["foregroundCovers"]);
+    }
+
+    [Fact]
     public void A_foreground_window_that_does_not_cover_the_monitor_is_told_apart_from_the_shell_that_does()
     {
         var rig = new Rig
