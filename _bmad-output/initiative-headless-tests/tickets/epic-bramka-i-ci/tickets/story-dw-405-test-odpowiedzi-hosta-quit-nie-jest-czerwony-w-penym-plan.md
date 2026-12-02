@@ -3,20 +3,27 @@ title: 'DW-405: test odpowiedzi hosta (quit) nie jest czerwony w pełnym biegu'
 type: bugfix
 ticket: '11'
 created: '2026-12-02'
-status: ready-for-dev
+status: built
 baseline_revision: '9072cdf916dadbdafd13185a2971a71dcb976ea5'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/_bmad/custom/languages.toml'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      `MoonlightHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start` bywa czerwony w pełnym biegu klasy; nie ma własnego wpisu DW (DW-395 opisuje wersję w `NativeAppHostTests`).
+    evidence: |-
+      Bieg 3 z 5 osobnych biegów `MoonlightHostTests` (ten sam commit `2e3024d`, bez zmiany kodu): kod 2, 1 porażka z 97, "The start did not complete." w `MoonlightHostTests.cs:1647` po 15 s. Log: `%TEMP%\mediastation-briefs\2.11-dev-moonlight-3.log`. Blokuje kryterium 2 ticketu 2.11 (5 z 5 zielonych biegów klasy).
+    location: >-
+      tests/MediaStation.Core.Tests/MoonlightHostTests.cs:1647
+    severity: medium
 ---
 
 <intent-contract>
@@ -78,9 +85,52 @@ deferred: []
 
 ## Implementation Notes
 
+Dev 2.11, 2026-12-02 (auto), ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Worktree on base `9072cdf` (`git merge-base --is-ancestor` exit 0). Live checks off, verification stage off.
+
+- Zmiana w teście: `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`, jedna linia `await rig.WaitLog("moonlightQuit");` z komentarzem po angielsku między `rig.Port.Stop(...)` a `rig.AdvanceUntil(...)`. Commit `2e3024da0b14256c6a72c1a2c7ef7078ecbfd684`. Asercje bez zmian. `src/` bez zmian. Plik zachował CRLF.
+- Rejestr: `_bmad-output/initiative-mediastation-mvp/deferred-work.md`, jedna dopisana linia `Update` w DW-405 (CRLF zachowane, 1 wstawka). `status` zostaje `open`: kryterium 2 nie jest spełnione (patrz niżej).
+- Pętla `moonlightQuit`: `MoonlightHost.StartQuit` pisze wpis po `_startProcess`, po odczycie `quitStartedAt`; `WaitLog` czeka czasem rzeczywistym (`Task.Delay(5)`), więc zegar testowy stoi do tego czasu.
+
+### Runs (ran on ALDER, commit `2e3024da0b14256c6a72c1a2c7ef7078ecbfd684`, bez zmiany kodu między biegami)
+
+| Komenda | Bieg | Kod wyjścia | Log | Czerwone testy |
+|---|---|---|---|---|
+| `dotnet build MediaStation.slnx` | 1 | 0 (0 błędów, 14 ostrzeżeń sprzed zmiany) | `%TEMP%\mediastation-briefs\2.11-dev-build.log` | brak |
+| `dotnet test --filter "Category!=Desktop"` | 1 | 0 (5759 testów, 0 porażek) | `%TEMP%\mediastation-briefs\2.11-dev-test-1.log` | brak |
+| `dotnet test --filter "Category!=Desktop"` | 2 | 0 (5759, 0) | `%TEMP%\mediastation-briefs\2.11-dev-test-2.log` | brak |
+| `dotnet test --filter "Category!=Desktop"` | 3 | 0 (5759, 0) | `%TEMP%\mediastation-briefs\2.11-dev-test-3.log` | brak |
+| `dotnet test --filter "Category!=Desktop"` | 4 | 0 (5759, 0) | `%TEMP%\mediastation-briefs\2.11-dev-test-4.log` | brak |
+| `dotnet test --filter "Category!=Desktop"` | 5 | 0 (5759, 0) | `%TEMP%\mediastation-briefs\2.11-dev-test-5.log` | brak |
+| `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~MoonlightHostTests&Category!=Desktop"` | 1 | 0 (97, 0) | `%TEMP%\mediastation-briefs\2.11-dev-moonlight-1.log` | brak |
+| (ta sama) | 2 | 0 (97, 0) | `%TEMP%\mediastation-briefs\2.11-dev-moonlight-2.log` | brak |
+| (ta sama) | 3 | **2** (97 testów, 1 porażka) | `%TEMP%\mediastation-briefs\2.11-dev-moonlight-3.log` | `MediaStation.Core.Tests.MoonlightHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start` ("The start did not complete.", `MoonlightHostTests.cs:1647`, 15 s) |
+| (ta sama) | 4 | 0 (97, 0) | `%TEMP%\mediastation-briefs\2.11-dev-moonlight-4.log` | brak |
+| (ta sama) | 5 | 0 (97, 0) | `%TEMP%\mediastation-briefs\2.11-dev-moonlight-5.log` | brak |
+
+Wynik kryteriów: (1) spełnione: 5 z 5 pełnych biegów z kodem 0, brak czerwonych testów. (2) **niespełnione: 4 z 5**: bieg 3 ma jedną porażkę w innym teście klasy, `A_probe_racing_a_start_gives_one_session_and_no_process_start` w `MoonlightHostTests` (bliźniak DW-395, który nazywa wersję w `NativeAppHostTests`; `MoonlightHostTests` nie ma własnego wpisu DW). Test DW-405 (`The_answer_of_the_host_kills_quit_at_once_…`) zielony we wszystkich 10 biegach. Ta porażka nie ma związku ze zmianą (inny test, ta sama klasa, wyścig sondy ze startem w pętli 100 rund); Dev nie bada jej ani nie obchodzi (reguła stopu briefu). (3), (4) i (5): patrz diff i `git diff --stat` w `## Auto Run Result`.
+
+Matrix Test Audit: wiersze 1 i 2 pokrywa test DW-405 (uruchomiony i zielony w 10 biegach); wiersz 3 (regresja produkcji, `No log entry moonlightQuit.`) pokrywa `WaitLog` (`Assert.Fail`) i nie ma osobnego testu; to ścieżka błędu istniejącego helpera, nie nowa logika.
+
+Live (not-applicable: live checks off): brak punktów żywych w tickecie.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-02 — Review pass
+- verdicts: 9 findings — high 0, medium 1, low 3, false 5, maybe-false 0
+- findings:
+  - `[false]` `[reject]` (Blind Hunter) Fix may be fragile: `moonlightQuit` may be logged before the clock read — `MoonlightHost.cs:347` reads `quitStartedAt`, `StartQuit` logs `moonlightQuit` at `:528` after it; the clock read always comes first.
+  - `[false]` `[reject]` (Blind Hunter) `WaitLog` may hang with no timeout — `Rig.WaitLog` (`MoonlightHostTests.cs:1910`) has a deadline (`Wait`) and ends with `Assert.Fail("No log entry …")`.
+  - `[low]` `[reject]` (Blind Hunter) Other tests with `Stop` then `AdvanceUntil` may share the race — true but pre-existing and outside the intent ("Nie zmienia … innych testów klasy"); they compare against ranges wider than 100 ms (e.g. `elapsed < 1.5 s`), so a shift does not turn them red; the fix would touch many tests.
+  - `[false]` `[reject]` (Blind Hunter) Production code is unchanged and may hide a production race — the host gives every log read the time its own `quit` started; this is the contract, and the 0,1 s shift comes from the test clock moving, not from `src/`.
+  - `[low]` `[defer]` (Blind Hunter) The DW-405 entry does not say who closes it and the new flake has no DW entry — the entry has the status `open` with its reason; a new DW entry is outside this ticket ("Nie zmienia innych wpisów"); grouped with the next medium row, deferred to the Ticket Lead (see `deferred`).
+  - `[low]` `[reject]` (Blind Hunter) Style: one long paragraph, mixed Polish and English fragments, `(DW-405)` in the code comment — the line follows the form of the neighbouring `Update` lines (DW-348); the comment text was prescribed by the plan; no named harm.
+  - `[false]` `[reject]` (Intent Alignment) The diff implements "wait for the clock state" (R1), not "assert from one read" (R2) — the intent says "albo", so both readings are allowed; the diff follows one of them.
+  - `[false]` `[reject]` (Intent Alignment) The run evidence is not in the diff — the diff excludes the plan folder by the plan's own command; the runs are in `## Implementation Notes` and in the DW-405 line.
+  - `[medium]` `[defer]` (Intent Alignment) `MoonlightHostTests` has 4 of 5 green runs, not 5 of 5 — real (run 3, `A_probe_racing_a_start_gives_one_session_and_no_process_start`, `MoonlightHostTests.cs:1647`), but a different test with another cause, not caused by this change; recorded in `deferred` and in `## Auto Run Result`.
+
+Edge Case Hunter: no findings (`[]`). Verification Gap Reviewer: no gaps.
 
 ## Design Notes
 
@@ -113,5 +163,17 @@ Zapisz każdy bieg w `## Implementation Notes`: komendę jak uruchomiona, kod wy
 - Brak żywych punktów w tickecie; każdy punkt żywy jest `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
+
+### Dev 2.11, 2026-12-02 (auto), ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+
+Status: built (kryterium 2 niespełnione; handoff `partial`).
+
+- Zmieniona implementacja: test DW-405 czeka na wpis `moonlightQuit` (`rig.WaitLog`) między `Port.Stop` a `AdvanceUntil`, więc zegar testowy stoi, dopóki wątek z puli nie odczyta `quitStartedAt`. Commit testu `2e3024da0b14256c6a72c1a2c7ef7078ecbfd684`.
+- Pliki: `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` (+2 linie: komentarz i `WaitLog`); `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (+1 linia `Update` w DW-405, status `open`, CRLF zachowane); ten plan.
+- Przegląd (4 soczewki, `review: thorough`): 9 znalezisk, 0 patchy, 1 odroczone (grupa: flaky bliźniak w `MoonlightHostTests`, medium), 8 odrzuconych z powodami w `## Review Triage Log`. Edge Case Hunter i Verification Gap: brak znalezisk.
+- Weryfikacja: pełne biegi 5 z 5 kod 0 (5759 testów, 0 porażek); osobne biegi `MoonlightHostTests` 4 z 5: bieg 3 kod 2, 1 porażka w `A_probe_racing_a_start_gives_one_session_and_no_process_start`. Test DW-405 zielony w 10 z 10 biegów. Logi i komendy: `## Implementation Notes`, `### Runs`. `git diff --stat` od `9072cdf` bez `_bmad-output/initiative-headless-tests`: tylko `MoonlightHostTests.cs` i `deferred-work.md` (kryteria 3, 4 i 5 spełnione).
+- Ryzyka: kryterium 2 (5 z 5 biegów klasy bez porażek) nie jest spełnione przez inny, wcześniej nieopisany flaky test w tej samej klasie (wyścig sondy ze startem, `MoonlightHostTests.cs:1647`); DW-405 zostaje `open` do decyzji Ticket Leada (nowy wpis DW albo wyjątek jak w tickecie 2.3). `followup_review_recommended`: `false` (0 patchy).
+
+### Plan session (before dev)
 
 Status: ready-for-dev (halt po planowaniu, zgodnie z poleceniem `2.11 full. Halt after planning.`). Sesja planu ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-02, na `9072cdf916dadbdafd13185a2971a71dcb976ea5`. Bez zmian kodu i bez biegów `dotnet test` w tej sesji (brak logów `2.11-plan-test-<k>.log`, brak czerwonych testów do zapisania). Przyczyna DW-405 ustalona czytaniem kodu (Design Notes): wyścig testu między `Task.Run` w `ProcessAppHost.Stop` a pierwszym `Time.Advance(100 ms)` w `AdvanceUntil`; w produkcji wyścigu nie ma, więc `src/` zostaje bez zmian.
