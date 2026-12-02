@@ -8,7 +8,7 @@ scope: 'MediaStation MVP: pełnoekranowy shell TV na Windows 11 (UM760), sterowa
 status: final
 created: '2026-10-16'
 updated: '2026-12-02'
-binds: [brief-mediastation, forge-filmweb-rating-prompt, ux-mediastation]
+binds: [brief-mediastation, forge-filmweb-rating-prompt, ux-mediastation, initiative-headless-tests]
 sources:
   - ../brief-mediastation/brief-mediastation.md
   - ../brief-mediastation/addendum.md
@@ -21,6 +21,9 @@ sources:
   - ../spec-mediastation/spec-mediastation.md
   - ../change-osk-everywhere-github-update/change-osk-everywhere-github-update.md
   - ../../../spike/
+  - ../../initiative-headless-tests/initiative-headless-tests.md
+  - ../../initiative-headless-tests/brief-headless-tests/brief-headless-tests.md
+  - ../../research-headless-tests-nightly-smoke/research-headless-tests-nightly-smoke.md
 companions: []
 ---
 
@@ -81,7 +84,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
 
 ### AD-1: Mechanizm sterowania przeglądarką: B (hybryda D3) [ADOPTED]
 
-- **Binds:** BrowserHost, page bundle, smoke test, OSK (klawisz OSK listy zaufanych klawiszy) [2026-11-14 (auto), wpis 8.5]
+- **Binds:** BrowserHost, page bundle, smoke test, OSK (klawisz OSK listy zaufanych klawiszy) [2026-11-14 (auto), wpis 8.5]; zakaz frameworków automatyzacji wiąże też `tests/`, `tools/` i `web/` (AD-19) [2026-12-02 (auto), initiative-headless-tests]
 - **Prevents:** powrót do Playwrighta, spatial navigation albo flag, które zmieniają DRM, jakość lub ślad automatyzacji; zaufany klawisz zamówiony przez cudzą stronę poza listą klawiszy strony [2026-11-14 (auto)]
 - **Rule:**
   - BrowserHost uruchamia `msedge.exe`/`chrome.exe` z flagami `--user-data-dir=<profiles\<appId>> --remote-debugging-port=<cdpPort> --no-first-run --no-default-browser-check --autoplay-policy=no-user-gesture-required`, plus jedną flagą trybu okna: **`--kiosk`** (spike 6.1, UM760, Edge 156.0.4314.42). Okno zajmuje cały monitor bez ramki, paska tytułu, zakładek i paska adresu (także po najechaniu na górną krawędź). `f` włącza pełny ekran HTML, `Escape` go wyłącza i nie wychodzi z kiosku. `ShowWindow(SW_MINIMIZE)` i `SW_RESTORE` wystarczają (bez `SW_HIDE`): odtwarzanie biegnie w zminimalizowanym oknie, a po przywróceniu okno znów pokrywa monitor. Okno na wierzch nadal wynosi WindowManager (`SetForegroundWindow` z odblokowaniem, S10), bo okno zasłonięte przez inną aplikację zgłasza `visibilityState=hidden`, a Netflix wtedy nie startuje odtwarzania (wyjątek: reload na `/watch`, AD-10, „Wyjątek od AD-5”). Kiosk zamyka się przez `CloseMainWindow` bez błędów. Odrzucone: `--app` (okno 945×1012 z paskiem tytułu, `f` i `Escape` przełączają między małym oknem a pełnym ekranem, nie do trybu pełnoekranowego) i `--start-fullscreen` (najechanie na górną krawędź odsłania zakładki i pasek adresu, po poprzednim zamknięciu, także przez `CloseMainWindow`, pojawia się dymek „Przywróć strony”). DRM i jakość: w pomiarze (jedno konto, jeden tytuł, jeden monitor, bez HDR) Netflix grał 1920×1080 w każdym z trzech trybów. System kluczy zmienił się z PlayReady (HEVC) na Widevine `SW_SECURE_DECODE` (H.264) w trakcie spike'a, także w tym samym trybie `--app`, więc nie da się go przypisać fladze, a przyczyna zmiany nie jest ustalona (szczegóły w planie spike'a 6.1). Smoke (AD-13) loguje system kluczy przy każdym przebiegu.
@@ -107,7 +110,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
       - test portu: „Usuń” przy celu `web(appId)` woła `DeleteBackward(appId)` raz, przy celu `foreground` nie woła go wcale, a Action innego `showId`, starsza niż próg albo po `HideOsk` nie woła niczego;
       - test kolejności z fałszywym CDP: `InsertText`, `DeleteBackward`, `InsertText` dają wysyłki w tej kolejności, a para `Backspace` się nie rozdziela.
     - Rozszerzenie którejkolwiek części, także przeniesienie klawisza między nimi, to poprawka tego AD.
-  - Zakazane: `Runtime.enable`, Playwright, `--enable-spatial-navigation`, flagi Playwrighta, `--remote-allow-origins`, nasłuch poza `127.0.0.1`.
+  - Zakazane: `Runtime.enable`, Playwright, `--enable-spatial-navigation`, flagi Playwrighta, `--remote-allow-origins`, nasłuch poza `127.0.0.1`. Zakaz Playwrighta i innych frameworków automatyzacji przeglądarki obejmuje całe repo, także testy i narzędzia (AD-19) [2026-12-02 (auto), Winston, initiative-headless-tests, ADR-A].
   - Plan awaryjny C (rozszerzenie) uruchamiamy, gdy przeglądarka zablokuje `--remote-debugging-port` dla niestandardowych profili albo serwis zacznie reagować na CDP. Przejście zmienia tylko most (AD-6).
 
 ### AD-2: Jeden proces aplikacji, .NET 10 + WebView2, dedykowane wątki
@@ -228,7 +231,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - **Stan to ring.** Pasek ma ring, gdy ring PageRuntime stoi na widocznej kontrolce paska albo na pozycji jego panelu. Driver nie trzyma osobnej flagi widoczności paska. Trzyma tylko czas ostatniego klawisza na pasku i pamięć ostatniej kontrolki przy tytule (W1, wpis 13.9: na czas dokumentu, kluczowana tytułem, bez zapisu na dysk i bez logu). Pasek, który Netflix pokazał sam, nie ma ringu i nie zmienia klawiszy (W1).
     - **Pokazanie i trzymanie.** ↓ (W1) wysyła `pointermove` i `mousemove` z `buttons: 0` na `[data-uia="player"]` i stawia ring na kontrolce z W1. Schowany pasek nie ma w DOM żadnej kontrolki, więc ring staje od razu, gdy kontrolka jest widoczna, a inaczej w pierwszym tiku, w którym jest widoczna. Netflix chowa pasek ok. 2,5 s po ostatnim ruchu (pomiar: 2561–2887 ms), a ruch co ≤ 1 s trzyma go dowolnie długo. Dlatego driver wysyła ruch przy każdym klawiszu na pasku i z `onTick` co ≤ 1 s. Ostatni ruch idzie najpóźniej 2,5 s po ostatnim klawiszu na pasku (5 s z W11 minus czas Netflixa), więc pasek znika ok. 5 s po ostatnim klawiszu. Przy otwartym panelu ruch idzie bez tego limitu (W11). Każdy ruch ma punkt przesunięty o kilka pikseli względem poprzedniego, bo ten sam punkt drugi raz nie budził paska. Ruch to tylko `pointermove` i `mousemove`, bez zdarzeń `over`, `enter` i opuszczenia, więc nie otwiera i nie zamyka panelu. Niezaufane zdarzenia nie pokazują kursora (punkt „Kursor” wyżej).
     - **Schowanie.** Driver nie chowa paska zdarzeniem, bo zdarzenia opuszczenia nie chowają go wcześniej (pomiar). Driver tylko przestaje wysyłać ruch. Ring schodzi w pierwszym tiku, w którym kontrolka z ringiem nie jest widoczna (W7), a najpóźniej 6 s po ostatnim klawiszu, także gdy Netflix nadal pokazuje pasek (np. po ruchu prawdziwej myszy); wtedy to pasek pokazany przez Netflixa, bez ringu (W1). Back na pasku (W5), nakładka (W6) i `onPause` (W8, wpis 13.9) zdejmują ring od razu i kończą ruch. Po schowaniu ring przechodzi na widoczny przycisk pominięcia (W5, W6).
-    - **Ruch po pasku (W1, W10).** Rzędy to oś czasu (`timeline`) i rząd widocznych przycisków z ringiem, od lewej: play/pauza, −10 s (`control-back10`), +10 s (`control-forward10`), głośność, następny odcinek, odcinki, dźwięk i napisy, prędkość. Bez ringu zostają `control-nav-back`, `control-flag` i `control-fullscreen-enter` [2026-12-02 (auto), Winston, ticket backlog-28, EXPERIENCE W10 z 2026-12-02 (auto); wcześniej −10 s i +10 s były bez ringu]. ←/→ w rzędzie nie zawijają. `repeat` w rzędzie przycisków nic nie robi (W11), więc driver czyta fazę z `action` (punkt o fazie wyżej, AD-7). Ring na pasku i w panelach ma wariant z W9 (`inset` w przewijanej liście, przez `set`). ←/→ w rzędzie nie zawijają. `repeat` w rzędzie przycisków nic nie robi (W11), więc driver czyta fazę z `action` (punkt o fazie wyżej, AD-7). Ring na pasku i w panelach ma wariant z W9 (`inset` w przewijanej liście, przez `set`).
+    - **Ruch po pasku (W1, W10).** Rzędy to oś czasu (`timeline`) i rząd widocznych przycisków z ringiem, od lewej: play/pauza, −10 s (`control-back10`), +10 s (`control-forward10`), głośność, następny odcinek, odcinki, dźwięk i napisy, prędkość. Bez ringu zostają `control-nav-back`, `control-flag` i `control-fullscreen-enter` [2026-12-02 (auto), Winston, ticket backlog-28, EXPERIENCE W10 z 2026-12-02 (auto); wcześniej −10 s i +10 s były bez ringu]. ←/→ w rzędzie nie zawijają. `repeat` w rzędzie przycisków nic nie robi (W11), więc driver czyta fazę z `action` (punkt o fazie wyżej, AD-7). Ring na pasku i w panelach ma wariant z W9 (`inset` w przewijanej liście, przez `set`).
     - **OK na kontrolce (W1, W3, W10).**
       - Przewijanie −10 s i +10 s (`control-back10`, `control-forward10`): niezaufany `click()`, `actionResult` to `player`. Netflix przewija o 10 s, a ring zostaje na przycisku. Pasek liczy czas chowania od nowa, jak po każdym klawiszu na pasku (W11). Bez nowego zaufanego klawisza: ←/→ przy oglądaniu i na osi czasu dalej dają `ArrowLeft` i `ArrowRight` [2026-12-02 (auto), Winston, ticket backlog-28, EXPERIENCE W10]. Sprawdza to Vitest na fixture'ze `watch-bar.html`; żywego pomiaru kliku w te przyciski nie ma (live checks off), a założenie z pomiaru 13.1 (żadna kontrolka nie czeka tylko na klawiaturę) sprawdza odbiór.
       - Play/pauza i następny odcinek (`control-next`): niezaufany `click()`. `control-next` nie był zmierzony (Never: inny odcinek na koncie), ale ma `onClick`; sprawdza go Vitest na fixture'ze `watch-bar.html`, a nie żywy przebieg.
@@ -690,21 +693,22 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - `global.json` przypina SDK 10.0.4xx (`rollForward: latestFeature`);
     - build web (Node 24 LTS, npm) działa jako target MSBuild przed `dotnet publish` self-contained win-x64;
     - page bundle trafia jako pliki do `page/` katalogu wersji;
-    - **release:** tag `v<semver>` uruchamia `.github/workflows/release.yml` na runnerze Windows: `dotnet test`, testy web, `dotnet publish` self-contained win-x64 z `Version` z tagu, zip `MediaStation-<wersja>-win-x64.zip` i plik `.sha256`, publikacja jako GitHub Release. To jedyny CI w projekcie.
+    - **release:** tag `v<semver>` uruchamia `.github/workflows/release.yml` na runnerze Windows: testy, `dotnet publish` self-contained win-x64 z `Version` z tagu, zip `MediaStation-<wersja>-win-x64.zip` i plik `.sha256`, publikacja jako GitHub Release. Krok testów to skrypt bramki bez pulpitu (AD-20); do jego budowy to `dotnet test` Core i testy web. `release.yml` to jedyny workflow z tagiem i z publikacją. Bramka przy każdym pushu to `ci.yml` (AD-20) [2026-12-02 (auto), initiative-headless-tests].
   - **Deploy:**
     - `tools/install.ps1` (pierwsza instalacja) rozpakowuje paczkę release'u do `%LOCALAPPDATA%\Programs\MediaStation\<wersja>\`;
     - rejestruje zadanie Task Scheduler „at logon” (tylko zalogowany użytkownik), które uruchamia `<wersja>\MediaStation.exe --supervise`;
     - zapewnia katalogi danych w data root i pisze `install.json` w katalogu instalacji (AD-17, „Data root i katalog instalacji”) [2026-11-25 (auto)];
     - kolejne aktualizacje idą z ekranu głównego (AD-17). Skrypt zostaje do pierwszej instalacji i naprawy.
   - **Podział z autorem:** autologowanie, ukrycie pulpitu i polityka Windows Update są poza produktem.
-  - **Środowiska:** Debug ładuje shell z Vite dev servera w WebView2, a Release z plików lokalnych. Jedna maszyna docelowa (UM760). Maszyna deweloperska służy do buildu i testów bez Netflixa.
+  - **Środowiska:** Debug ładuje shell z Vite dev servera w WebView2, a Release z plików lokalnych. Jedna maszyna docelowa (UM760). Maszyna deweloperska (ALDER) służy do buildu i bramki bez pulpitu. Żywe biegi z kontem Netflixa (AD-21) biegną na maszynie, na której działa agent, dziś głównie na ALDER [2026-12-02 (auto), decyzje użytkownika (a) z 2026-12-01 i (b) z 2026-12-02]. Różnice sprzętowe ALDER i UM760 są poza tym AD; odbiór epiki zostaje na UM760.
   - **Hotfix drivera:** page bundle jest czytany z dysku przy każdym wstrzyknięciu. Hotfix = podmiana pliku w `page/` bieżącej wersji + „uruchom ponownie” z pilota. Następna aktualizacja go nadpisuje, więc poprawka musi trafić też do repo. **Hotfix nie zmienia kontraktów (AD-16) [decyzja 2026-11-11 (auto), DW-176, DW-207]:** nowy typ komunikatu albo wartość zamkniętej listy, których zainstalowany Core nie zna, host odrzuca (`pageMessageRejected` na `warn`), a nowe pole pomija bez śladu (`ContractJson.ReadOptions`), więc żadne z nich nie dochodzi do Core. Hotfix buduje się z tagu zainstalowanej wersji (`v<semver>`) z jedną poprawką drivera, nigdy z `master`, bo bundle niesie też PageRuntime; wtedy `npm run contracts` daje kontrakt zainstalowanego Core, a nowa wartość zamkniętej listy się nie kompiluje. Zastępstwa w hotfixie: nowy rodzaj celu `actionResult` to `other`, nowy ekran to `null` z `recognizeScreen` (po 10 s `error`, AD-7), a nieznane metadane to `null` z `playbackInfo`; własne wartości przychodzą z wydaniem (AD-17). Tylko z wydaniem Core przychodzą też pole `repeat` w `action` (wpis 13.6) i fakt `ringRecovered` (wpis 13.13), oba z AD-7: hotfix drivera wersji sprzed tych wpisów ich nie zna. Odbiór, który je sprawdza, biegnie więc na wydaniu z tymi wpisami albo na pakiecie całego produktu z `master` (exe i `page/` razem, zastosowanym jak wydanie). Nigdy nie biegnie na samym page bundle z `master` w `page/` zainstalowanej wersji: PageRuntime z `master` odrzuca każdą `action` bez `repeat` [2026-11-30 (auto), Winston, retro epic-netflix-player R2]. Procedurę hotfixu (Done when 3) zapisuje epic-deploy-resilience. Odrzucone: host, który nieznaną wartość przyjmuje, bo łamie zamkniętą listę i typy generowane.
   - **Testy:**
+    - **Warstwy, bramka i żywy bieg:** warstwy L0–L8 według zasobu (AD-18), kontrakt strony w headless Edge i jeden klient CDP narzędzi (AD-19), bramka bez pulpitu i CI (AD-20), skrypt żywego biegu i sprawdzenie bezczynności (AD-21), mapa pokrycia i werdykt żywego biegu (AD-22), sonda dryfu i pomiar ekranów (AD-23) [2026-12-02 (auto), initiative-headless-tests];
     - Core: xunit (polityki i Orchestrator na fake'ach portów z `FakeTimeProvider`), plus źródła App bez WPF i Win32 linkowane do `MediaStation.Core.Tests` (Consistency Conventions);
     - web: Vitest to jedyny runner testów web, jedno `npm test` w `web/` dla `web/shell` i page bundle (drivery na zapisanych fixture'ach DOM Netflixa, CAP-8). Testy `web/shell` sprawdzają czystą logikę bez DOM (model fokusu, zakładki, wyzwalacze AppMenu, mapowanie stanu na chip i linię kafelka) na snapshotach testowych, więc Shell trzyma tę logikę poza komponentami React. Testy page bundle na fixture'ach biegną w jsdom, wybieranym komentarzem `// @vitest-environment jsdom` w pliku testu, a środowiskiem domyślnym zostaje node. Shell dalej nie ma DOM ani Testing Library. Każdy plik `web/page/drivers/<service>/fixtures/*.html` przechodzi test strażnika z listą dozwolonej treści i zamkniętymi zbiorami wartości atrybutów budowy, także `data-uia`. Fixture'y powstają z realnych zrzutów: `tools/netflix-dump-screens.mjs` zapisuje surowy zrzut poza repo, w `%LOCALAPPDATA%\MediaStation\logs\fixture-dump-<ts>`, a do repo trafia tylko wynik `web/scripts/sanitize-fixture.mjs`, który buduje nowy dokument z listy dozwolonej. `limit.html` i `error.html` są odtworzone ręcznie i oznaczone w pliku: `limit` nie da się wywołać bez nadzoru, a prawdziwe strony `error` da się, ale oczyszczanie usuwa klasy, po których driver rozpoznaje widok błędu;
     - zgodność kontraktów zapewniają typy generowane (AD-16);
     - **Własne CDP kontroli [decyzja 2026-11-25 (auto), Winston, ticket 11.5, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)]:**
-      - **Zakres:** kontrola `tools/check-*` może mieć własnego klienta CDP tylko na przeglądarce kontroli: profil pod katalogiem kontroli i `cdpPort` kafelka kontroli. Nigdy na porcie ani profilu z `apps.json` użytkownika. Lista metod AD-1 i „jeden klient CDP na przeglądarkę” (AD-4) wiążą produkt, a nie kontrolę.
+      - **Zakres:** kontrola `tools/check-*` może mieć własnego klienta CDP tylko na przeglądarce kontroli: profil pod katalogiem kontroli i `cdpPort` kafelka kontroli. Nigdy na porcie ani profilu z `apps.json` użytkownika. Lista metod AD-1 i „jeden klient CDP na przeglądarkę” (AD-4) wiążą produkt, a nie kontrolę. „Własny klient” znaczy własną przeglądarkę, profil i port; kod klienta pochodzi z modułu CDP narzędzi (AD-19) [2026-12-02 (auto), initiative-headless-tests].
       - **Wolna strona startowa:** wolną, zawieszoną albo nieudaną stronę startową daje przechwycenie `Fetch` w przeglądarce kontroli. To `Fetch.enable` ze wzorcem hosta `startUrl` i `resourceType: Document`, a potem `Fetch.fulfillRequest` po opóźnieniu, brak odpowiedzi albo `Fetch.failRequest`. Nie daje jej wyjątek w walidacji manifestu (AD-6). `startUrl` manifestu kontroli stoi na domenie `.invalid` (RFC 6761), więc bez przechwycenia nawigacja od razu kończy się błędem sieci i nie dociera do serwera ani do certyfikatu.
       - **Bez wyścigu:** przechwycenie jest włączone, zanim jakakolwiek MediaStation może nawigować tę kartę. Kontrola sama uruchamia przeglądarkę z listą argumentów `BrowserLaunch.BuildArguments` (zgodności ze źródłem pilnuje self-test modułu, wzór `tools/bug23-monitor.ps1`), a MediaStation ją adoptuje (AD-10, „Adopcja sierot przy starcie”). Przechwytywanie pierwszego `Page.navigate` startu przez hosta jest zakazane, bo to wyścig z hostem.
       - **Manifest kontroli** przechodzi przez prawdziwy `DriverManifest.Parse` w teście jednostkowym (fixture w `tools/fixtures/`), bo self-test kontroli nie ładuje manifestu przez host.
@@ -947,6 +951,290 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
       - Mutex per data root: dopuszcza dwie instancje naraz.
     - **Budowa:** wpis 11.1 zostaje cienki, z domyślnym data rootem i bez `install.json`. Jego kontrola czyta log użytkownika od znacznika czasu, jak inne kontrole, a pochodzenie dziecka bierze z `Win32_Process.ParentProcessId`, bez `parentPid` w logu. `install.json`, `-DataRoot`, `InstallInvalid` i izolację kontroli buduje wpis 11.2, bo to pierwsza kontrola, która potrzebuje własnego configu (kafelek stand-inu `native`) i zabija procesy pod supervisorem.
 
+### AD-18: Warstwy testów według zasobu i granica konta serwisu
+
+[2026-12-02 (auto), Winston, initiative-headless-tests, ADR-B; ran on ALDER]
+
+- **Binds:** `tests/`, testy `web/`, `tools/check-*`, self-testy, sonda dryfu, pomiar ekranów, CI, `merge_checks`, Leady `fp` (`fp-program-lead`, `fp-initiative-lead`, `fp-epic-lead`, `fp-backlog-lead`, `fp-ticket-lead`, `fp-lead-core` z `references/ticket-builds.md`), `fp-verification`, `_bmad/custom/fp-lead-core.toml`, `bmad-build.toml`, `bmad-build-auto.toml`, `fp-verification.toml`, AGENTS.md („Acceptance and verification”)
+- **Prevents:** test, który po cichu zajmuje pulpit albo konto w bramce bez pulpitu; konto serwisu na runnerze GitHub; różne znaczenia słowa „żywy” w checkach, w flow i w AGENTS.md; żywa pozycja w buildzie ticketu
+- **Rule:**
+  - Każdy test xUnit, test web, self-test, check i sonda należy do dokładnie jednej warstwy. Warstwę wyznacza najcięższy zasób, którego dotyka. Zasoby od najlżejszego:
+    - żaden;
+    - Edge headless na profilu tymczasowym, bez ruchu do originu serwisu;
+    - pulpit: okno, foreground, wejście systemowe, dźwięk, wyświetlacz;
+    - konto serwisu.
+
+    | Warstwa | Co | Zasób | Gdzie i kiedy |
+    | --- | --- | --- | --- |
+    | L0 | strażnicy źródeł i zakazanych symboli | żaden | bramka (AD-20) |
+    | L1 | `MediaStation.Core.Tests` i `MediaStation.App.Tests` bez cechy `Desktop` | żaden | bramka |
+    | L2 | testy `web/` w Vitest (node, jsdom na fixture'ach) | żaden | bramka |
+    | L3 | kontrakt strony w headless Edge (AD-19) | Edge headless | bramka |
+    | L4 | self-testy checków, czyste testy `tools/check-*` i testy narzędzi (`tools/*.test.mjs`) | żaden albo Edge headless | bramka |
+    | L5 | testy xUnit z cechą `Desktop` i przypadki pulpitu `check-checks-module.ps1` (AD-20) | pulpit | żywy bieg (AD-21) |
+    | L6 | sonda dryfu (AD-23) | konto, tylko odczyt | żywy bieg, raz na noc |
+    | L7 | żywe checki: `tools/check-*` z deklaracją kroków `$Steps` (AD-22) | pulpit, często konto | żywy bieg epiki albo backlogu |
+    | L8 | odbiór użytkownika (`fp-acceptance`) i pozycje `needsPerson` (AD-22) | UM760, konto, człowiek | po epice albo po backlogu |
+
+  - **Bramka bez pulpitu (L0–L4):**
+    - biegnie przy każdym tickecie i w CI przy każdym pushu, bez względu na `live_checks` i `live_run`;
+    - nie zajmuje foregroundu, ekranu, dźwięku ani konta;
+    - Edge headless warstw L3 i L4 nie jest żywym biegiem. Dzisiejsze `merge_checks` już tak działają: `check-checks-module.ps1` uruchamia Edge headless przy `live_checks = false`.
+  - **Żywy bieg (L5, L6, L7 i pomiar ekranów)** idzie tylko przez skrypt żywego biegu (AD-21). Nigdy w CI. Ticket Lead, jego etapy (plan, dev, review) i etap weryfikacji (`fp-verification`, gdy wróci) nie uruchamiają żywej pozycji przy żadnej wartości przełączników (R3).
+  - **Granica konta [ADR-B]:**
+    - konta serwisu (zalogowany profil i jego kopia) dotyka tylko maszyna, na której działa agent. Dziś to głównie ALDER (decyzje użytkownika (a) z 2026-12-01 i (b) z 2026-12-02);
+    - konto dotykają tylko L6, L7, L8 i pomiar ekranów;
+    - runner hostowany GitHub nigdy nie dostaje profilu, ciasteczek, hasła ani sekretu konta;
+    - repo jest publiczne, więc nie ma self-hosted runnera;
+    - żaden workflow GitHub nie ma `schedule` dla sondy dryfu ani kroku z kontem;
+    - L3 nie wysyła nic do originu serwisu (AD-19), więc CI nie dotknie serwisu nawet przez błąd fixture'u.
+  - **Nowy test** idzie do najniższej warstwy, która złapie wadę. Build naprawczy po regresji z żywego biegu dodaje test L0–L4 albo zostawia pozycję mapy jako `live-only` z powodem (AD-22).
+  - **Słowa w AGENTS.md:** „live check” to L5, L6, L7 i pomiar ekranów. Zdanie „launches the app or Edge” znaczy aplikację, Edge z oknem albo Edge na profilu serwisu, a nie Edge headless L3 i L4. Poprawka tego zdania idzie przed pierwszym ticketem L3.
+
+### AD-19: Kontrakt strony w headless Edge (L3) i jeden klient CDP narzędzi
+
+[2026-12-02 (auto), Winston, initiative-headless-tests, ADR-A i wybór narzędzia; ran on ALDER]
+
+- **Binds:** `web/` (testy L3, konfiguracja Vitest), `tools/*.mjs` (sondy, zrzut ekranów, `osk-overlay-probe`), CDP w `MediaStation.Checks.psm1` i w `tools/check-*`, sonda dryfu i pomiar ekranów (AD-23), eksport kontraktów (AD-16), AD-1 (zakaz frameworków), AD-13 („Własne CDP kontroli”), CI
+- **Prevents:** Playwright albo inny framework automatyzacji wprowadzony przez testy; inny silnik zamiast Edge; harness z własną kopią transportu hosta; przypadek L3, który działa tylko na jednym zrzucie albo nie ma układu; sonda dryfu, która zgłasza `pass`, choć L3 nic nie sprawdził; ruch do serwisu z CI; tryb klienta CDP wybrany przez pominięcie; kolejny ręczny klient CDP (DW-213)
+- **Rule:**
+  - **Narzędzie [ADR-A]:** L3 to testy Vitest z własnym klientem CDP w Node, na wbudowanym `WebSocket` Node 24, bez nowej zależności. Zakazane w całym repo, poza zamrożonym `spike/`: Playwright, Puppeteer, WebDriver, Selenium i tryb przeglądarkowy Vitest (`@vitest/browser`). Odrzucone:
+    - Playwright tylko w testach: nowa zależność; jego domyślny headless to osobny `chromium-headless-shell`, a nie Edge; jego flagi automatyzacji zmieniają ślad strony;
+    - tryb przeglądarkowy Vitest: dostawcy Playwright i WebdriverIO są zakazane, a dostawca `preview` działa tylko z widocznym oknem i bez CDP;
+    - L3 w xUnit z prawdziwym BrowserHost: wiąże `dotnet test` z buildem `web/` i z Edge, a przechwycenie `Fetch` i tak należy do testu.
+  - **Strażnik zakazu (L0):** test źródeł szuka `playwright`, `puppeteer`, `webdriverio`, `selenium` i `@vitest/browser` w każdym `*.csproj`, w każdym `package.json` poza `spike/` i w importach `tools/**/*.mjs` i `web/**/*.ts`. Nie czyta `web/package-lock.json`, bo Vitest ma tam opcjonalnego peera `@vitest/browser-playwright`. Dziś test `No_playwright_package_in_any_project_or_web_package` sprawdza tylko pierwsze słowo.
+  - **Klient CDP w Node (zamyka część CDP wpisu DW-213):**
+    - jeden moduł `tools/cdp.mjs` z klientem `Cdp`, który dziś stoi w `tools/netflix-probe-common.mjs` (ticket 13.12). Leży w głównym folderze `tools/`, więc `node --test` widzi jego testy. Importują go L3, sonda dryfu, pomiar ekranów, `netflix-dump-screens.mjs`, sondy `netflix-*` i `osk-overlay-probe`. Typy dla `web/` daje plik `.d.ts` obok modułu;
+    - klient zawsze odrzuca `Runtime.enable`;
+    - tryb to obowiązkowy argument klienta, bez wartości domyślnej. Tryby:
+      - `fixture` (tylko L3): klient przyjmuje polecenia dopiero po własnym `Fetch.enable` ze wzorcem `*`, przed pierwszą nawigacją. `Input.dispatchKeyEvent` tylko z części strony listy zaufanych klawiszy;
+      - `account-read` (sonda dryfu, pomiar ekranów): bez `Input.*`. `Page.navigate` tylko na ścieżki z listy dozwolonej trybu. Klient słucha `Page.frameNavigated` i `Page.navigatedWithinDocument` głównej ramki. Adres spoza listy zamyka Edge, a wynik to `error`. To łapie też nawigację z kliknięcia;
+      - `account-manual` (ręczny zrzut i dzisiejsze sondy `netflix-*`): bez `Input.*`. Ścieżkę `/watch` otwiera tylko według reguł danej sondy.
+    - pomocnik, który startuje Edge na kopii profilu serwisu, zwraca tylko klienta w trybie `account-read` albo `account-manual`;
+    - test L4 (`tools/cdp.test.mjs`) sprawdza każdy tryb, każdą metodę zakazaną i nawigację przez `location.href` w `account-read`.
+  - **CDP w PowerShell:** nowy kod używa funkcji `MediaStation.Checks.psm1` (seed: `Connect-CdpPage`, `Invoke-Cdp`). Dziś 15 plików w `tools/` ma własny `ClientWebSocket`. To lista zastana z wpisem DW i właścicielem. Test L0 liczy pliki z `ClientWebSocket` w `tools/` i odrzuca każdy nowy plik spoza listy. „Własny klient CDP” kontroli z AD-13 znaczy własną przeglądarkę, profil i port; kod klienta pochodzi z modułu.
+  - **Przeglądarka L3:**
+    - `msedge.exe` z flagami AD-1 bez `--kiosk`, plus `--headless=new`, na profilu w katalogu tymczasowym biegu. Lista flag hosta (AD-1) się nie zmienia;
+    - `--remote-debugging-port=0`; harness czyta port z pliku `DevToolsActivePort` profilu. Ta sama reguła wiąże sondę dryfu, pomiar ekranów i ręczny zrzut. Checki, które adoptuje MediaStation, zostają przy porcie ze swojego configu kontroli (AD-13);
+    - brak `msedge.exe` to FAIL bramki, a nie pominięcie. Ta sama reguła wiąże przypadek z Edge w `check-checks-module.ps1`.
+  - **Bez ruchu do serwisu:** przed pierwszą nawigacją harness włącza `Fetch.enable` ze wzorcem `*` dla każdego typu zasobu. Dokument fixture'u i arkusz układu idą przez `Fetch.fulfillRequest` pod adresem z originem serwisu z `manifest.json` drivera (np. `https://www.netflix.com/browse`). Każde inne żądanie strony dostaje `Fetch.failRequest`. Żadne żądanie strony nie wychodzi, a nic nie idzie do originu serwisu. Ruch własny procesu przeglądarki (aktualizacje składników) jest poza tą regułą. Przypadek L3 z `<img src>` na origin serwisu sprawdza `failRequest`.
+  - **Wstrzyknięcie i transport jak w hoście (AD-7):**
+    - bundle z `npm run build:page`; `Page.addScriptToEvaluateOnNewDocument`; `Runtime.addBinding` po każdej nawigacji głównej ramki;
+    - komunikaty host → page idą przez wyrażenie transportu hosta. Harness nie ma własnej kopii tego wyrażenia ani listy zaufanych klawiszy. `npm run contracts` eksportuje je do `web/contracts/host/host-literals.json`: `deliver.prefix`, `deliver.suffix` i `trustedPageKeys` z `BrowserHost.Transport.cs` i `BrowserHost.TrustedKeys.cs`. Eksport to test w kategorii `SchemaExport`, a plik jest poza git, jak schematy (AD-16). Test L1 sprawdza, że host daje `prefix + Serialize(koperta) + suffix`;
+    - na prośbę strony (`trustedKey`) harness wysyła `Input.dispatchKeyEvent` tylko z `trustedPageKeys`;
+    - inne `Runtime.evaluate` harnessu służą tylko do asercji na DOM.
+  - **Układ fixture'ów:** oczyszczony fixture nie ma tekstu, klas ani stylów, więc jego elementy mają w Edge szerokość 0, a driver uznaje je za niewidoczne. Każdy driver ma jeden arkusz układu `web/page/drivers/<service>/fixtures/layout.css` ze stałymi rozmiarami kart, rzędów, przycisków i pól. Harness podaje arkusz przez `Fetch` i dokleja do dokumentu jego `<link>` przy podaniu fixture'u. Ten sam arkusz działa dla fixture'ów z repo i dla świeżych zrzutów sondy dryfu. `sanitize-fixture.mjs` go nie zmienia. Prawdziwy układ serwisu sprawdza L7.
+  - **Lista plików fixture'ów:** każdy driver ma jedną listę `web/page/drivers/<service>/fixtures/screens.json` z wpisami `{ file, screen, probe }`. Ręczny zrzut, sonda dryfu i L3 używają tych nazw plików. Wpis `probe: true` to ekran, który sonda dryfu musi zapisać.
+  - **Przypadek L3 nie zależy od treści zrzutu.** Sprawdza zachowanie, które zachodzi na każdym oczyszczonym zrzucie tego ekranu: nazwę ekranu, ring na widocznym elemencie, kierunek ruchu ringu, odpowiedź na Back, `limit` i `error`. Nie sprawdza tytułów, liczby kart ani identyfikatorów jednego zrzutu; to należy do L2.
+  - **Świeży zrzut:** zmienna środowiskowa (seed: `MS_FIXTURE_DIR`) podmienia katalog fixture'ów na świeży zrzut sondy dryfu. L3 raportuje liczbę wykonanych przypadków na plik (reporter JSON Vitest). Brak pliku `probe: false` daje „nie dotyczy”. Brak pliku `probe: true` albo zero wykonanych przypadków na nim ocenia sonda dryfu (AD-23).
+  - **Uruchomienie:**
+    - `npm run test:edge` w `web/` sam buduje bundle i uruchamia własną konfigurację Vitest (seed: `vitest.edge.config.ts`) na plikach `*.edge.test.ts`;
+    - konfiguracja edge uruchamia pliki po kolei i ma wyższe limity czasu testu i hooka niż domyślne 5 s i 10 s;
+    - domyślna `web/vitest.config.ts` wyklucza `**/*.edge.test.ts`, więc `npm test` zostaje bez przeglądarki;
+    - skrypt bramki (AD-20) woła oba.
+  - **Czego L3 nie sprawdza:** DRM, foreground, wejścia z pilota, dźwięku, prawdziwego układu serwisu i wartości `webdriver`. Smoke i sonda dryfu sprawdzają `webdriver` w Edge z oknem. Fixture'y `watch` biegną bez strumienia wideo.
+  - **Nowy driver** (HBO Max, Disney+) dostaje od pierwszego ticketu fixture'y, `screens.json`, `layout.css`, przypadki L3 i wpis sondy dryfu.
+
+### AD-20: Bramka bez pulpitu: cecha `Desktop`, jeden skrypt bramki, self-testy i CI
+
+[2026-12-02 (auto), Winston, initiative-headless-tests, ADR-C; ran on ALDER]
+
+- **Binds:** `tests/*`, `tools/check-*`, `tools/run-all-check-selftests.ps1`, `merge_checks` w `_bmad/custom/fp-lead-core.toml`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `ReleaseWorkflowTests`, Leady `fp`
+- **Prevents:** zielona bramka przy pominiętych testach (DW-347); inny zestaw kroków w `merge_checks` i w CI; czysty test `tools/check-*`, który wypada z bramki; test pulpitu bez cechy, który w CI pada albo na maszynie agenta bierze foreground; dwie bramki naraz na jednym porcie i plikach; CI, które dotyka konta
+- **Rule:**
+  - **Cecha `Desktop` [ADR-C]:**
+    - klasa testów xUnit dostaje `[Trait("Category", "Desktop")]`, gdy jej test robi jedno z: otwiera prawdziwe okno, otwiera Notatnik, zakłada hook, wysyła `SendInput`, bierze foreground. Dziś to 10 klas w `MediaStation.App.Tests` (DW-344);
+    - strażnik L0: klasa w `tests/MediaStation.App.Tests`, której plik używa API z zamkniętej listy (`SendInput`, `keybd_event`, `SetForegroundWindow`, `SetWindowsHookEx`, pokazanie okna, `notepad`), ma tę cechę;
+    - pominięcie w czasie biegu (`Assert.Skip*`) wolno tylko w klasie `Desktop`;
+    - testy `Desktop` biegną tylko w żywym biegu (L5, AD-21). Tam każde pominięcie daje pozycji `could-not-run`, a więcej niż jedno pominięcie w klasie z powodem foreground daje FAIL (DW-347). Pomiar DW-301 (`MEDIASTATION_DW301_RUNS`) dostaje `Explicit = true` i nie biegnie w L5.
+  - **Jeden skrypt bramki** (seed: `tools/run-gates.ps1`) to jedyne wejście L0–L4. Wołają go `merge_checks`, `ci.yml` i krok testów `release.yml` (zamyka DW-381). Żadne z nich nie ma własnej listy kroków. Skrypt zawsze uruchamia cały zestaw, bez wyboru po zmienionych ścieżkach, bo self-testy biegną przy każdym tickecie (R10). Kroki:
+    - `dotnet test` całego rozwiązania z `--filter "Category!=Desktop"`, raz. „Raz” dotyczy przebiegu testów; eksport `Category=SchemaExport` (`npm run contracts`) to osobny krok;
+    - w `web/`: `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test`, `npm run test:edge` (AD-19);
+    - `tools/run-all-check-selftests.ps1`: każdy check z `[switch]$SelfTest` w 5.1 i w 7, plus `node --test` dla `tools/*.test.mjs`;
+    - czyste testy `tools/check-*` bez części żywej, z listy w skrypcie bramki, każdy w 5.1 i w 7. Dziś: `check-checks-module.ps1`, `check-run-entries.ps1`, `check-dpad-verdict.ps1`, `check-watch-keys-prompt.ps1`, `check-dpad-title-steps.ps1`, `check-dpad-login-step.ps1`, `check-log-append.ps1`;
+    - asercja DW-217: wynik `check-netflix-pause.ps1 -SelfTest` nie ma linii `info: title id not applicable: node is not available`;
+    - test mapy pokrycia (AD-22), jako ostatni krok.
+  - **Każdy `tools/check-*.ps1` jest dokładnie jednym z dwóch:** ma `[switch]$SelfTest` albo stoi na liście czystych testów skryptu bramki. Test L4 to pilnuje.
+  - **Przypadki pulpitu w `check-checks-module.ps1`** (okno WinForms, zrzut ekranu) bramka pomija przełącznikiem (seed: `-NoDesktop`) i liczy w `desktopExcluded`. Biegną w L5 jako pozycje `desktop:` mapy (AD-22). Bramka na maszynie agenta nie zajmuje więc pulpitu.
+  - **Raport bramki (R8):**
+    - `PASS|FAIL <krok> <s> s` dla każdego kroku;
+    - `DOTNET passed=<n> failed=<n> skipped=<n> desktopExcluded=<n>`. `desktopExcluded` to liczba testów z cechą `Desktop` i przypadków pulpitu, których bramka nie uruchomiła. Skrypt liczy je z listy testów platformy testów, a nie z tekstu;
+    - `GATE PASS|FAIL`.
+
+    Kod 0 tylko wtedy, gdy każdy krok to PASS i `skipped=0`. Parametr `-LogDir` (domyślnie `%TEMP%\mediastation-briefs\<ref>-gate\`) dostaje pełny wynik każdego kroku i inwentarz wykonanych testów (TRX, reporter JSON Vitest, reporter `node --test`) dla testu mapy.
+  - **Jedna bramka naraz:** `max_concurrency` pozwala na dwa buildy naraz, a self-testy używają plików o stałych nazwach. Skrypt bramki bierze mutex sesji (seed: `Local\MediaStation.Gate`) i czeka na niego.
+  - **Self-testy:** `tools/run-all-check-selftests.ps1` to jedyne wejście self-testów; nowy check z `-SelfTest` wchodzi do niego sam (reguła AST). Self-test nie uruchamia aplikacji, Edge z oknem ani konta.
+  - **CI:** `.github/workflows/ci.yml`:
+    - wyzwalacze `push` z `branches: ['**']` (bez tagów) i `pull_request`;
+    - `runs-on: windows-latest` (standardowy runner hostowany, darmowy dla repo publicznego);
+    - `permissions: contents: read`, bez sekretów, bez `schedule`, bez artefaktów;
+    - akcje tylko z listy `release.yml` (`actions/checkout`, `actions/setup-dotnet`, `actions/setup-node`);
+    - jeden job, który woła skrypt bramki w `pwsh`.
+
+    Test w `MediaStation.Core.Tests` (wzór `ReleaseWorkflowTests`) pilnuje tych punktów i wywołania skryptu bramki w obu workflow. Epika CI zmienia testy `The_core_tests_run_and_the_app_tests_do_not` i `The_steps_run_in_the_order_version_tests_package_check_publish` oraz komentarz „The only CI of the project” w `release.yml`. `release.yml` zostaje jedynym workflow z tagiem i z publikacją. Edge w obrazie runnera ma inną wersję niż Edge na maszynie agenta, więc bramka loguje wersję Edge, z którą biegł L3.
+
+### AD-21: Skrypt żywego biegu, sprawdzenie bezczynności i `foreground.lock`
+
+[2026-12-02 (auto), Winston, initiative-headless-tests; ran on ALDER]
+
+- **Binds:** `tools/` (skrypt żywego biegu, żywe checki, sonda dryfu, pomiar ekranów, `pause-measure.ps1`), `tools/MediaStation.Checks.psm1`, `tools/cdp.mjs`, Leady `fp` (AD-18), `live_run` i `live_checks` w `_bmad/custom/fp-lead-core.toml`, AGENTS.md („Acceptance and verification”), Task Scheduler na maszynie agenta
+- **Prevents:** żywy bieg, który startuje przy użytkowniku (R4); dwie definicje bezczynności; drugi pisarz `foreground.lock`; check pod skryptem, który czeka na lock własnego skryptu; żywy check uruchomiony obok skryptu; jeden przełącznik z dwoma znaczeniami; bieg na drzewie, które w tym czasie zmienia agent; epika, której `could-not-run` blokuje odbiór bez końca
+- **Rule:**
+  - **Skrypt żywego biegu** (seed: `tools/live-run.ps1`) to jedyna droga do L5, L6, L7 i pomiaru ekranów. Kroki:
+    1. odmowa przy `live_run = false` (`could-not-run`, powód `live-run-off`) i przy starcie z linked worktree (powód `worktree`);
+    2. sprawdzenie bezczynności;
+    3. wzięcie `foreground.lock`;
+    4. własny odłączony worktree na `master` (seed: `%LOCALAPPDATA%\MediaStation\live-runs\tree`): `npm ci`, `npm run contracts`, `npm run build:page`, `dotnet publish`. Skrypt nigdy nie używa `node_modules` ani buildów głównego checkoutu i zapisuje SHA;
+    5. pozycje biegu po kolei (AD-22, AD-23);
+    6. zwolnienie locka w `finally`;
+    7. raport (AD-22).
+  - **Przełączniki:**
+    - skrypt czyta tylko `live_run` w `_bmad/custom/fp-lead-core.toml`. Wartość ustawia użytkownik;
+    - bramka (AD-20) nie czyta żadnego przełącznika;
+    - stare znaczenie `live_checks` (żywe pozycje i testy `Desktop` w buildzie ticketu, pełny `dotnet test` w `merge_checks`) znika w tym samym commicie epiki flow, który dodaje `live_run`. Od tego commitu `merge_checks` to tylko skrypt bramki;
+    - do tego commitu skrypt żywego biegu sprawdza tylko jego self-test (fałszywe fakty bezczynności, fałszywy check z liniami `STEP`), a żywe pozycje planu mają `not-applicable` z powodem `live run off`.
+  - **Kto woła skrypt:**
+    - Epic Lead raz na epikę, po ostatnim scaleniu ticketu, przed retrospektywą. Pętla naprawcza (AD-22) kończy się przed retrospektywą;
+    - Backlog Lead raz na partię backlogu, przed planem `fp-acceptance`. Regresje idą do backlogu;
+    - zadanie sondy dryfu i pomiar ekranów (AD-23).
+  - **Tylko przez skrypt:** check w trybie żywym (bez `-SelfTest`) bez zmiennej `MS_FOREGROUND_LOCK_OWNER` kończy się `could-not-run` z powodem `not-under-runner`. Wyjątek to jawny przełącznik dla człowieka (seed: `-Manual`); agent go nie używa. Sondy Node na koncie odmawiają tak samo. Reguła w `check-checks-module.ps1` pilnuje, że każdy check ma tę odmowę.
+  - **Sprawdzenie bezczynności:** jedna funkcja w `MediaStation.Checks.psm1` (seed: `Get-IdleVerdict`). To czysta decyzja na faktach, a cienki odczyt Win32 stoi obok, więc test bez pulpitu sprawdza każdą gałąź. Maszyna jest bezczynna tylko wtedy, gdy potwierdzają to wszystkie sygnały:
+    - `input`: brak wejścia klawiatury i myszy od progu (`GetLastInputInfo`; domyślnie 30 min);
+    - `notification`: `SHQueryUserNotificationState` daje `QUNS_ACCEPTS_NOTIFICATIONS` (5) albo `QUNS_QUIET_TIME` (6). Wartości 2, 3, 4 i 7 (pełny ekran, Direct3D, prezentacja, aplikacja Store) dają `busy`. `QUNS_NOT_PRESENT` (1, blokada albo wygaszacz) daje `could-not-run` z powodem `locked` dla L5 i L7. Sonda dryfu i pomiar ekranów mogą biec przy blokadzie, gdy epika sondy zmierzy, że zrzut działa bez odblokowanej sesji (AD-23);
+    - `xinput`: zmiana `dwPacketNumber` w `XInputGetState` dla slotów 0–3 w oknie 60 s daje `busy`. Ten sygnał łapie też wirtualny pad streamu gier;
+    - `display-required`: `CallNtPowerInformation(SystemExecutionState)` z `ES_DISPLAY_REQUIRED` daje `busy` (gra, odtwarzacz). Epika skryptu mierzy na ALDER, że odczyt działa bez uprawnień administratora;
+    - `process`: działa proces z listy maszyny. Host streamu gier liczy się tylko przy aktywnej sesji klienta, a nie przy samym procesie, bo Sunshine działa na ALDER stale;
+    - `lock`: `foreground.lock` ma stan `free` albo `dead` (`Get-ForegroundLockState`). Między pozycjami skrypt pomija ten sygnał, bo sam trzyma lock.
+
+    Sygnał, którego nie da się odczytać, daje `busy`. Każda decyzja to wpis `idleVerdict` w `run.jsonl`: `idle`, `reasons`, `inputIdleS`, `notificationState`, `xinput`, `displayRequired`, `processes` (dowód R4).
+  - **Między pozycjami i w trakcie pozycji:**
+    - przed każdą następną pozycją sygnał `input` znaczy: brak wejścia od końca poprzedniej pozycji, bo pozycje same wstrzykują wejście;
+    - w trakcie pozycji skrypt słucha wejścia hakiem LL i odróżnia wejście wstrzyknięte (`LLKHF_INJECTED`, `LLMHF_INJECTED`) od realnego. Realne wejście kończy pozycję jako `could-not-run` z powodem `user-returned`, a nie FAIL;
+    - `busy` przed pierwszą pozycją kończy bieg bez locka. `busy` między pozycjami kończy bieg i zwalnia lock, a reszta pozycji dostaje `could-not-run`.
+  - **Config maszyny** (seed: `tools/live-run.config.json`, w repo): sekcja na `COMPUTERNAME` z progiem `input`, listą procesów i sposobem wykrycia sesji streamu. Na maszynie, na której MediaStation biegnie w autostarcie (UM760), sygnał `process` daje `busy`. Żywe biegi biegną więc dziś na ALDER, a UM760 zostaje dla L8.
+  - **`foreground.lock`:**
+    - pisze go tylko skrypt żywego biegu (granica inicjatywy). `pause-measure.ps1` po powrocie biegnie jako pozycja skryptu i sam locka nie pisze;
+    - skrypt trzyma lock przez cały bieg i przekazuje dzieciom swój `pid` w zmiennej `MS_FOREGROUND_LOCK_OWNER`. `Get-ForegroundLockState` (więc każdy czytelnik w PowerShell) i `lockHolder` w Node traktują lock z tym `pid` jak wolny dla tego dziecka. Żadne dziecko nie pisze ani nie usuwa locka;
+    - format rekordu zostaje bez zmian. Reguła Node zostaje ostrzejsza dla nieczytelnego pliku (zawsze zajęty), a reguła PowerShell zostaje przy 5 s. Jedna tabela przypadków (brak pliku, plik bez JSON młodszy i starszy niż 5 s, `pid` żywy, martwy, użyty ponownie, `pid` ze zmiennej) biegnie w L4 dla obu;
+    - epika flow dopisuje przypadek zmiennej do akapitu AGENTS.md o locku.
+  - **`could-not-run` i ponowienie:** przy powodach `busy`, `locked`, `limit`, `no-session` i `no-profile` Lead ponawia bieg w następnym oknie bezczynności (`schedule_wakeup`), najwyżej 3 próby. Potem wysyła `[status] needs-user` z listą `id` i powodów. `not-applicable` (brak sprzętu) nie blokuje.
+
+### AD-22: Mapa pokrycia, protokół kroków i werdykt żywego biegu
+
+[2026-12-02 (auto), Winston, initiative-headless-tests; ran on ALDER]
+
+- **Binds:** `tools/coverage-map.json`, każdy żywy check `tools/check-*`, testy `Desktop`, skrypt żywego biegu (AD-21), skrypt bramki (AD-20), Epic Lead, Backlog Lead, Initiative Lead (sygnał stopu C5), AGENTS.md (reguła o znanym czerwonym kroku)
+- **Prevents:** pozycja mapy, której check nie raportuje; dwóch właścicieli wykluczenia kroku (check i mapa); „nie dotyczy” i „nie mógł biec” pod jednym kodem wyjścia; luka bez rozstrzygnięcia (R2); regresja pozycji `covered`, której bieg nie widzi; nazwy testów, których test mapy nie umie sprawdzić; C5 bez źródła liczb
+- **Rule:**
+  - **Plik mapy:** `tools/coverage-map.json`, JSON, bo czytają go PowerShell 5.1, Node i C# bez nowych bibliotek. Pozycja ma pola:
+    - `id`: stałe; `<plik checku bez .ps1>#<krok>` (np. `check-netflix-dpad#5`) albo `desktop:<pełna nazwa klasy>` (np. `desktop:MediaStation.App.Tests.OskWindowHitTestTests`), albo `desktop:check-checks-module#<przypadek>`. Usunięte `id` nie wraca;
+    - `status`: `covered`, `live-only` albo `gap`;
+    - `tests`: przy `covered` lista `<runner>:<id>`. Runner z zamkniętej listy: `dotnet` (`Namespace.Class.Method`), `vitest` i `vitest-edge` (`<ścieżka od web/>#<nazwy describe i it złączone ' > '>`), `node` (`<ścieżka od repo>#<nazwa>`), `selftest` (`<check>#<przypadek>`);
+    - `reason`: przy `live-only` i `gap`;
+    - `owner`: przy `gap`; epika albo ticket, który lukę zamyka;
+    - `excluded`: wpis DW, gdy krok jest znanym czerwonym krokiem;
+    - `needsPerson`: `true`, gdy krok czeka na człowieka (np. Home w `check-home-s10.ps1`). Taka pozycja należy do L8;
+    - `run`: przy pozycji żywej check i jego parametry, bez kroku.
+  - **Protokół kroków (L7):**
+    - żywy check deklaruje kroki w jednym literale, który czyta AST (seed: `$Steps = @(...)`). Check bez kroków ma jeden krok `all`. Podkrok (np. `13e`) należy do kroku z deklaracji;
+    - check wypisuje dla każdego zadeklarowanego kroku jedną linię `STEP <id> PASS|FAIL|NOT-APPLICABLE|COULD-NOT-RUN [<powód>]`. Powód pochodzi z zamkniętej listy w module (seed: `no-hardware:<rodzaj>`, `limit`, `no-session`, `no-profile`, `lock`, `busy`, `locked`, `user-returned`, `needs-person`);
+    - skrypt żywego biegu czyta tylko linie `STEP`. Brak linii kroku daje `could-not-run` z powodem `no-step-line`. Kod wyjścia checku zostaje dla człowieka;
+    - każdy check biegnie najwyżej raz na bieg, ze wszystkimi krokami;
+    - mapa jest jedynym właścicielem wykluczenia: pole `excluded` daje wynik `excluded`, a nie FAIL. `$ExcludedSteps` w checkach znika albo powstaje z mapy. Epika flow poprawia regułę AGENTS.md o znanym czerwonym kroku.
+  - **Test mapy** (ostatni krok bramki, AD-20) sprawdza:
+    - każda pozycja ma `status`; `live-only` i `gap` mają `reason`; `gap` ma `owner`;
+    - każdy zadeklarowany krok każdego żywego checku ma jedną pozycję, a każda pozycja checku ma krok w deklaracji;
+    - każda klasa `Desktop` i każdy przypadek pulpitu `check-checks-module.ps1` ma pozycję `desktop:`, a każda pozycja `desktop:` ma klasę albo przypadek;
+    - każda nazwa z `tests` jest w inwentarzu bramki jako wykonana i zaliczona;
+    - linia raportu bramki `MAP covered=<n> live-only=<n> gap=<n>`. Done when 1 inicjatywy to `gap=0`.
+  - **Żywy bieg epiki albo backlogu:**
+    - skrypt uruchamia każdy check, który ma co najmniej jedną pozycję `live-only` albo `gap`, oraz testy `Desktop` i przypadki pulpitu (L5);
+    - skrypt ocenia każdy krok, który check wykonał, bez względu na status pozycji. FAIL pozycji `covered` to FAIL biegu; ticket naprawczy wtedy wzmacnia test L0–L4 albo zmienia pozycję na `live-only`;
+    - pozycja `needsPerson` dostaje `not-applicable` z powodem `needs-person`, a sprawdza ją odbiór (L8);
+    - pozycja, która potrzebuje sprzętu niedostępnego na maszynie (host Moonlight, wyświetlacz z HDCP), dostaje `not-applicable` z powodem, a nie FAIL (AGENTS.md);
+    - bieg jest zielony, gdy żadna pozycja nie ma FAIL ani `could-not-run`.
+  - **Raport:** skrypt pisze `run.jsonl` (JSON Lines, UTC) i `report.json` w `%LOCALAPPDATA%\MediaStation\live-runs\<runId>\`. `report.json` ma pola:
+    - `schemaVersion`, `runId`, `trigger` (`epic`, `backlog`, `probe`, `measure`), `scope` (`epic-<slug>`, `backlog` albo `null`);
+    - `machine` (`COMPUTERNAME`, płyta, model), `sha`, `startedAt`, `endedAt`;
+    - `verdict`: `green`, `red` albo `could-not-run`;
+    - `items[]` z polami `id`, `mapStatus`, `result` (`pass`, `fail`, `not-applicable`, `could-not-run`, `excluded`), `reason`, `evidence`.
+
+    Ostatnia linia wyjścia to `LIVE-RUN <verdict> <ścieżka report.json>`. Kody wyjścia: 0 zielony, 1 czerwony, 2 `could-not-run`. Retencja: katalogi biegów 90 dni.
+  - **Regresja i sygnał stopu (R5, C5):**
+    - Epic Lead zapisuje każdy bieg w `Notes` epiki: data, `runId`, `sha`, `verdict`, `id` porażek, `(auto)`. Backlog Lead zapisuje to samo w `Notes` swojego planu `fp-acceptance`;
+    - każda porażka daje ticket naprawczy w tej samej epice, który cytuje `id`. Build naprawczy dodaje test L0–L4 i zmienia pozycję na `covered` albo zostawia ją `live-only` z powodem;
+    - epika idzie do odbioru dopiero po zielonym biegu na SHA, który zawiera ostatnie scalenie epiki. Retrospektywa i handoff odbioru cytują `runId` tego biegu. Ta reguła wiąże od `live_run = true` (AD-21); wcześniej Epic Lead zapisuje bieg jako `not-applicable` z powodem `live run off`;
+    - sygnał stopu C5 liczy z wpisów w `Notes`: powroty tego samego `id` po naprawie, bez względu na status pozycji, i liczbę buildów naprawczych epiki po żywym biegu. Initiative Lead liczy powroty `id` także między epikami.
+
+### AD-23: Sonda dryfu (L6) i pomiar ekranów
+
+[2026-12-02 (auto), Winston, initiative-headless-tests; ran on ALDER]
+
+- **Binds:** sonda dryfu, pomiar ekranów, `tools/cdp.mjs` (tryb `account-read`), `screens.json` i L3 (AD-19), `web/scripts/sanitize-fixture.mjs`, skrypt żywego biegu (AD-21), Task Scheduler na maszynie agenta, Program Lead i Backlog Lead (czytelnicy raportu)
+- **Prevents:** sonda, która otwiera `/watch`, loguje się, wpisuje tekst albo commituje (C1); sygnał dryfu bez danych; `pass` przy braku zrzutu; drugi bieg sondy w jednej nocy; noc bez biegu, która wygląda jak `pass`; raport `drift`, którego nikt nie czyta; dźwięk zwiastunów w nocy; drugi pomiar ekranów bez decyzji użytkownika
+- **Rule:**
+  - **Wyzwalacz:**
+    - zadanie Task Scheduler użytkownika (seed: `MediaStation-DriftProbe`), „tylko gdy użytkownik jest zalogowany”, bo żywa przeglądarka potrzebuje sesji użytkownika;
+    - raz na noc, w oknie godzin z pomiaru ekranów (R11); `WakeToRun` nie, `StartWhenAvailable` nie, limit czasu zadania;
+    - zadanie woła skrypt żywego biegu z jedną pozycją: sondą dryfu;
+    - zadanie rejestruje skrypt narzędzi na maszynie agenta, nigdy `tools/install.ps1`;
+    - skrypt odmawia sondy serwisu, gdy raport sondy tego serwisu z tej nocy już jest;
+    - odrzucone: automatyzacja Nimbalyst (wymaga sesji agenta w nocy) i `schedule` w GitHub (ADR-B, AD-18).
+  - **Przeglądarka:**
+    - Edge z oknem, nie headless: strona ma widzieć tę samą przeglądarkę co produkt;
+    - flagi sondy i pomiaru: flagi AD-1 z `--kiosk`, plus `--mute-audio` i `--disable-features=CalculateNativeWinOcclusion`. Lista stoi w jednym miejscu w `tools/cdp.mjs`, a test L4 ją pilnuje;
+    - kopia zalogowanego profilu bez katalogów cache, w katalogu tymczasowym; `--remote-debugging-port=0`;
+    - klient CDP w trybie `account-read` (AD-19).
+  - **Zakres:**
+    - tylko ekrany przeglądania z `screens.json` z `probe: true` (listę ustala epika sondy), bez `/watch`, bez wpisywania tekstu, bez logowania;
+    - sonda nie używa `netflix-dump-screens.mjs` bez zmian, bo jego kroki otwierają `/watch`;
+    - ekran `limit`, komunikat „konto w użyciu” albo brak sesji dają `could-not-run` z powodem;
+    - epika sondy mierzy, czy zrzut działa przy zablokowanej sesji i wyłączonym monitorze. Gdy działa, sonda biegnie przy `QUNS_NOT_PRESENT` (AD-21).
+  - **Ocena offline:** część żywa kończy się zrzutem i zamknięciem Edge. Potem, w worktree biegu (AD-21):
+    1. `sanitize-fixture.mjs` zapisuje pliki pod nazwami z `screens.json`;
+    2. L3 biegnie na świeżym zrzucie (`MS_FIXTURE_DIR`, AD-19);
+    3. sygnał struktury: wartość `data-uia` z `KEPT_UIA` sanitizera, która jest w fixture'ze repo, a nie ma jej w surowym świeżym zrzucie tego ekranu, daje `drift`. `manifest.json` zostaje przy polach AD-6.
+  - **Wynik:**
+    - `pass`, `drift`, `could-not-run` albo `error` w raporcie skryptu (AD-22, `trigger: probe`);
+    - brak pliku `probe: true` albo zero przypadków L3 na nim daje `drift`, gdy część żywa weszła na `/browse`. Inaczej daje `error`;
+    - noc bez raportu to `missed` w podsumowaniu sondy, a nie `pass`;
+    - surowy zrzut zostaje poza repo (AD-13). Retencja: 7 ostatnich surowych zrzutów;
+    - sonda nie commituje i nie zmienia fixture'ów w repo. Odświeżenie fixture'u to ticket.
+  - **Czytelnik raportu:** Program Lead i Backlog Lead czytają przy starcie i wznowieniu nowe raporty sondy. `drift` i `error` zlecają Sofii ticket backlogu z `runId` i plikami ekranów. Powiadomienie użytkownika jest lokalne (kanał ustala epika sondy); nic nie idzie do usługi zewnętrznej bez decyzji użytkownika.
+  - **Pomiar ekranów (R11):**
+    - jeden raz (decyzja użytkownika z 2026-11-28); powtórzenie wymaga decyzji użytkownika;
+    - pozycja skryptu żywego biegu z tym samym sprawdzeniem bezczynności i lockiem;
+    - przeglądanie jak sonda dryfu, z tymi samymi flagami, więc pomiar obejmuje też zwiastun billboardu (badanie, pytanie 6);
+    - bez odtwarzania i bez drugiego urządzenia. W trakcie przeglądania pomiar czyta stronę konta z aktywnymi urządzeniami. Ta ścieżka jest na liście dozwolonej `account-read` tylko dla pomiaru;
+    - wynik zapisuje okno godzin sondy w tym AD.
+  - **Profil serwisu:** brak zalogowanego profilu na maszynie daje `could-not-run` z powodem `no-profile` dla sondy dryfu, pomiaru i każdej pozycji z kontem.
+
+```mermaid
+flowchart LR
+  subgraph GH["GitHub Actions, windows-latest (bez konta)"]
+    CI["ci.yml, release.yml"] --> G1["run-gates.ps1<br/>L0–L4"]
+  end
+  subgraph AG["Maszyna agenta (dziś ALDER)"]
+    ML["Epic / Backlog Lead<br/>merge_checks"] --> G2["run-gates.ps1<br/>L0–L4"]
+    EL["Epic / Backlog Lead<br/>raz na epikę albo partię"] --> LR["live-run.ps1"]
+    TSK["Task Scheduler<br/>MediaStation-DriftProbe"] --> LR
+    MAP[("coverage-map.json")] --> LR
+    LR --> IG{"sprawdzenie<br/>bezczynności"}
+    IG -- "idle" --> LK[("foreground.lock")]
+    LK --> TR["worktree biegu<br/>master, SHA"]
+    TR --> L5["L5 testy Desktop"]
+    TR --> L7["L7 żywe checki<br/>linie STEP"]
+    TR --> L6["L6 sonda dryfu<br/>account-read"]
+    L6 -- "świeży zrzut" --> L3S["L3 offline"]
+    LR --> REP[("report.json")]
+  end
+  G1 --> HE["Edge headless<br/>Fetch: nic do serwisu"]
+  G2 --> HE
+  L6 -- "HTTPS, kopia profilu" --> NF["Netflix"]
+  L7 -- "HTTPS" --> NF
+  REP --> NOTES["Notes epiki<br/>C5"]
+```
+
 ## Consistency Conventions
 
 | Concern | Convention |
@@ -959,7 +1247,11 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
 | Pliki | `<data root>\{config,data,profiles\<appId>,logs}`, a data root to domyślnie `%LOCALAPPDATA%\MediaStation`, z nadpisaniem tylko przez `install.json` instalacji (AD-17); każdy plik w `data/` ma `schemaVersion` i zapis atomowy |
 | Błędy | `CommandFailed{cmdId, errorCode}` z enumem `ErrorCode` w Core; o stanie `Failed` decyduje Orchestrator |
 | Interop Win32 | tylko w `Platform/*`, przez CsWin32; C# i JS ze spike'u to referencja zachowania, nie kod do skopiowania bez przeglądu |
-| Testy kodu App | Nie ma osobnego projektu testów App. Źródła `MediaStation.App` bez WPF, WebView2 i Win32 są linkowane (`<Compile Include="…" Link="App\…" />`) do `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` (23 pliki na 2026-10-26). Logikę, którą chcemy testować, wydziela się z typów WPF/WebView2/Win32 do osobnego pliku (np. walidacja wiadomości `ShellBridge` od `CoreWebView2`) |
+| Testy kodu App | Źródła `MediaStation.App` bez WPF, WebView2 i Win32 są linkowane (`<Compile Include="…" Link="App\…" />`) do `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` (102 linki na 2026-12-02). Kod, który potrzebuje WPF albo Win32, testuje `tests/MediaStation.App.Tests` (`net10.0-windows`, od 2026-10-28); jego klasy z prawdziwym pulpitem mają cechę `Desktop` (AD-20) [ratyfikacja 2026-12-02 (auto)]. Logikę, którą chcemy testować bez pulpitu, wydziela się z typów WPF/WebView2/Win32 do osobnego pliku (np. walidacja wiadomości `ShellBridge` od `CoreWebView2`) |
+| Warstwa testu | L0–L8 według najcięższego zasobu (AD-18); bramka bez pulpitu tylko przez skrypt bramki (AD-20), żywy bieg tylko przez skrypt żywego biegu (AD-21) |
+| Pozycja mapy pokrycia | `id` stałe: `<check>#<krok>`, `desktop:<klasa>` albo `desktop:check-checks-module#<przypadek>`; nazwy testów `<runner>:<id>`; raport żywego biegu, `Notes` epiki, ticket naprawczy i sygnał stopu C5 cytują to `id` (AD-22) |
+| Linia kroku żywego checku | `STEP <id> PASS\|FAIL\|NOT-APPLICABLE\|COULD-NOT-RUN [<powód>]`; kroki w literale `$Steps`, powody z zamkniętej listy modułu (AD-22) |
+| Tryb klienta CDP narzędzi | obowiązkowy argument: `fixture`, `account-read` albo `account-manual`; bez wartości domyślnej (AD-19) |
 | Zmiana AD w budowie | Reguła pod tabelą [decyzja 2026-11-11 (auto), retro epic-netflix-stabilization A5] |
 
 **Zmiana AD w budowie [decyzja 2026-11-11 (auto), retro epic-netflix-stabilization A5/L2, F4.2]:**
@@ -988,6 +1280,10 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
 | jsdom (środowisko DOM testów page bundle na fixture'ach, tylko dev) | 30.1.3 |
 | json-schema-to-typescript | 16.0.0 |
 | Microsoft Edge (Netflix) / Chrome | stable, kanał evergreen (155 w spike'u) |
+| Klient CDP narzędzi i L3 (`tools/cdp.mjs`, AD-19) | globalny `WebSocket` Node 24.22.0, bez zależności |
+| Runner CI `windows-latest` (AD-20) | Windows Server 2025, obraz 20261124.341.2, Edge z obrazu (158.0.4370.33); wersje zmienia obraz |
+| Windows PowerShell (checki i self-testy w 5.1) | 5.1.26100 (ALDER, 2026-12-02) |
+| PowerShell (checki i self-testy w 7, skrypt bramki w CI) | 7.7.0 (ALDER, 2026-12-02); w CI wersja z obrazu |
 | Moonlight-qt | 6.2.0 |
 | Windows 11 | 26H2, build 26300 |
 
@@ -1007,10 +1303,18 @@ mediastation/
     contracts/                  # typy TS generowane z JSON Schema Core (nie edytować)
     shell/                      # React + Vite → zasoby Shell
     page/runtime/               # PageRuntime
-    page/drivers/netflix/       # ServiceDriver + manifest.json + fixtures/
+    page/drivers/netflix/       # ServiceDriver + manifest.json + fixtures/ (screens.json, layout.css: AD-19)
+  web/vitest.edge.config.ts     # L3: npm run test:edge, pliki *.edge.test.ts (AD-19)
   tests/MediaStation.Core.Tests/  # xunit Core + linkowane źródła App + eksport schematów (AD-16)
+  tests/MediaStation.App.Tests/   # net10.0-windows: kod z WPF/Win32; klasy z pulpitem mają cechę Desktop (AD-20)
   tools/install.ps1
+  tools/cdp.mjs                 # jedyny klient CDP w Node, tryby fixture / account-read / account-manual (AD-19)
+  tools/run-gates.ps1           # jedyne wejście bramki L0–L4 (AD-20)
+  tools/live-run.ps1            # skrypt żywego biegu: bezczynność, lock, worktree biegu (AD-21)
+  tools/live-run.config.json    # config maszyny dla sprawdzenia bezczynności (AD-21)
+  tools/coverage-map.json       # mapa pokrycia (AD-22)
   .github/workflows/release.yml # release na tagu v<semver> (AD-13, AD-17)
+  .github/workflows/ci.yml      # bramka przy każdym pushu (AD-20)
   spike/                        # zamrożona referencja, nie budowana
 ```
 
@@ -1045,6 +1349,26 @@ flowchart TB
 | „Do oceny” | driver `netflix`, `RatingPolicy`, Store, Shell UI | AD-7, AD-12 |
 | Start po logowaniu i restart po awarii (decyzja spine'u, zmienia brief) | `tools/install.ps1`, `--supervise` | AD-2, AD-13 |
 
+## Zakres initiative-headless-tests → architektura
+
+| Pozycja | Lives in | Governed by |
+| --- | --- | --- |
+| R1, R2: mapa pokrycia bez pozycji bez statusu i bez luki bez rozstrzygnięcia | `tools/coverage-map.json`, test mapy (ostatni krok bramki), linie `STEP` | AD-22 |
+| R3, R12: Ticket Lead bez żywych checków, żywy bieg raz na epikę | `fp-epic-lead`, `fp-backlog-lead`, `fp-lead-core`, `live_run`, `tools/live-run.ps1` | AD-18, AD-21 |
+| R4: żaden żywy bieg przy użytkowniku | `Get-IdleVerdict`, hak LL w trakcie pozycji, wpis `idleVerdict` | AD-21 |
+| R5: regresja → ticket naprawczy i test, odbiór po zielonym biegu | `report.json`, `Notes` epiki, mapa pokrycia | AD-18, AD-22 |
+| R6: sonda wyprzedza użytkownika | `MediaStation-DriftProbe`, skrypt żywego biegu, L3 na świeżym zrzucie, sygnał `KEPT_UIA` | AD-19, AD-23 |
+| R7: testy i self-testy w GitHub Actions | `ci.yml`, `tools/run-gates.ps1` | AD-20 |
+| R8: liczba pominiętych testów `Desktop` | linia `DOTNET … desktopExcluded=<n>` skryptu bramki | AD-20 |
+| R9: kontrakt drivera w headless Edge | `web/**/*.edge.test.ts`, `tools/cdp.mjs` (tryb `fixture`), `layout.css`, `screens.json` | AD-19 |
+| R10: `-SelfTest` przy każdym tickecie i w CI | `tools/run-all-check-selftests.ps1` i lista czystych testów w skrypcie bramki | AD-20 |
+| R11: pomiar ekranów na maszynie agenta | pozycja skryptu żywego biegu, tryb `account-read` | AD-21, AD-23 |
+| C1: sonda tylko czyta, bez `/watch`, z lockiem, raz na noc | tryb `account-read`, `foreground.lock`, odmowa drugiego biegu | AD-19, AD-21, AD-23 |
+| C2, C3 (ADR-B): konto tylko na maszynie agenta, nigdy w CI | skrypt żywego biegu, `ci.yml` bez sekretów i bez `schedule` | AD-18, AD-20, AD-21 |
+| C4 (ADR-A): bez Playwrighta, harness w AD-13 | klient CDP Node, harness L3, strażnik L0 | AD-1, AD-13, AD-19 |
+| C5: sygnał stopu | wpisy żywych biegów w `Notes` epiki, `id` pozycji | AD-22 |
+| C6: żywe checki wyłączone do nowego flow | `live_run = false` do decyzji użytkownika; `not-applicable: live run off` | AD-21, AD-22 |
+
 ## Deferred
 
 | Pozycja | Dlaczego może czekać / gdzie wraca |
@@ -1064,9 +1388,22 @@ flowchart TB
 | Mechanizm ustalenia `lastInSeason` i `seriesId` | Wewnętrzna sprawa drivera. Kontrakt jest stały |
 | Wyciszenie odziedziczone przez aplikację uruchomioną poza MediaStation po awarii MediaStation | Zaakceptowane ryzyko (AD-5): następna instancja MediaStation poprawia je przy adopcji i aktywacji. Wraca, jeśli odbiór pokaże to w praktyce |
 | Wyłączenie Home i Back przeglądarki w przerwie MediaStation (polityka Edge `ConfigureKeyboardShortcuts`, DW-160) | Udokumentowane zachowanie (AD-10, „Przerwa MediaStation”) [2026-11-09 (auto)]. Wraca, gdy odbiór po `--supervise` pokaże szkodę z przerwy, której adopcja nie naprawia. Najpierw pomiar na UM760, czy polityka wyłącza klawisze Browser Home i Browser Back w kiosku: prawdziwe 0xAC i 0xA6 z pilota albo `SendInput`, nie Alt+Home, przy polityce widocznej w `edge://policy` profilu kiosku. Potem decyzja o instalacji w `tools/install.ps1` |
+| Testy `Desktop` w CI | Sesja interaktywna na `windows-latest` nie ma gwarancji GitHub (badanie headless-tests, pytanie 4). Wraca, gdy CI zmierzy okno i zrzut w `check-checks-module.ps1` (AD-20) |
+| DRM w headless Edge | Piramida go nie wymaga (AD-19). Wraca, gdy pozycje DRM w L7 okażą się za drogie; najpierw pomiar `requestMediaKeySystemAccess` |
+| L3 i sonda dla HBO Max i Disney+ | `initiative-streaming-hbo-disney`; reguła „nowy driver” w AD-19 |
+| Style serwisu w fixture'ach | `sanitize-fixture.mjs` buduje dokument z listy dozwolonej, więc układ w L3 to układ tego dokumentu, a nie strony serwisu. Wraca, gdy regresję układu (ring poza ekranem) złapie L7, a L3 ją przepuści |
+| Lista ekranów sondy i kanał powiadomienia | Epika sondy, w granicach AD-23 (tryb `account-read`, powiadomienie lokalne) |
+| Wspólny klient CDP dla 15 plików PowerShell z własnym `ClientWebSocket` | Lista zastana (AD-19); test L0 blokuje nowe pliki. Wraca, gdy ticket zmienia jeden z tych plików: wtedy plik przechodzi na funkcje modułu |
+| Drugi pomiar ekranów | Pomiar biegnie raz (decyzja użytkownika z 2026-11-28, AD-23). Wraca tylko z decyzją użytkownika |
+| Bramka z wyborem kroków po zmienionych ścieżkach | Odrzucona dla R10 (AD-20). Wraca, gdy bramka na tickecie trwa dłużej niż ok. 30 min |
 | Granica łańcucha czekających supervisorów (DW-401, DW-392) | Łańcuch kończy koniec sesji Windows (AD-17, „Łańcuch czekających supervisorów”) [2026-11-30 (auto)]. Wraca po pomiarze na UM760, czy koniec procesu zadania kończy inne procesy joba. Gdy nie kończy, czekanie znika. Gdy kończy, korzeń przejmuje czekanie na następcę (najwyżej dwa supervisory), a zmiana działa w łańcuchu z wersjami sprzed niej: ogniwo starszej wersji czeka dalej. Wraca też, gdy log pokaże `breakaway: true` supervisora w jobie (pole z DW-401) |
 
 **Otwarte pytania z miejscem rozstrzygnięcia:**
+- **Profil Netflixa na ALDER [z initiative-headless-tests]:** sonda, pomiar ekranów i pozycje z kontem biegną na maszynie agenta, dziś głównie ALDER. Bez zalogowanego profilu skrypt żywego biegu daje `could-not-run` z powodem `no-profile` (AD-23). Właściciel: użytkownik przez Initiative Leada, przed pierwszym żywym biegiem.
+- **Przełączenie `live_run` [2026-12-02 (auto)]:** wartość ustawia użytkownik (AD-21). Do tej decyzji żywe pozycje mają `not-applicable` z powodem `live run off`, a epiki idą do odbioru jak dziś. Właściciel: użytkownik przez Initiative Leada, po epice flow.
+- **Ustawienia nocy na ALDER [2026-12-02 (auto)]:** sen, wygaszacz i blokada sesji decydują, czy sonda dryfu ma w nocy sesję (AD-21, AD-23). Zadanie nie budzi maszyny (`WakeToRun` nie). Właściciel: użytkownik przez Initiative Leada; pomiar zrzutu przy blokadzie robi epika sondy.
+- **Bezczynność przy grze na padzie i przy streamie gier z ALDER [2026-12-02 (auto)]:** wejście z pada (XInput, Steam Input) prawdopodobnie nie odświeża `GetLastInputInfo`, a wpływu wejścia ze streamu Sunshine albo Apollo nie zmierzono. Lukę zamykają sygnały `xinput`, `notification`, `display-required` i `process` (sesja klienta streamu) (AD-21). Miejsce rozstrzygnięcia: pomiar na ALDER w epice skryptu żywego biegu; gdy sygnały nie złapią gry, config maszyny dostaje proces albo AD-21 dostaje nowy sygnał.
+- **Okno godzin sondy:** pomiar ekranów (R11, AD-23); wynik zapisuje AD-23.
 - **Tryb okna przeglądarki** (`--app` / `--start-fullscreen` / `--kiosk`): rozstrzygnięty spike'iem 6.1 (2026-10-27, UM760) w AD-1: `--kiosk`. Źródło wersji przeglądarki poza CDP: rozstrzygnięte w AD-13 (`FileVersion` binarki i `Last Version` w `user-data-dir`).
 - **Przycisk Klawiatura na G20S Pro (dongle USB 2.4G):** rozstrzygnięty 2026-10-25 w AD-8: przycisk asystenta głosowego (usage `0x00CF`) przez wyzwalacz `hid`. Raport zwolnienia zmierzony na UM760 2026-10-26 (AD-8). Bluetooth nie jest wymagany.
 - **OSK nad pełnoekranowym Plexem i polskie znaki przez `SendInput` w Plexie i UI Moonlighta:** story „OSK w Plexie i UI Moonlighta” w epice Moonlight & native.
