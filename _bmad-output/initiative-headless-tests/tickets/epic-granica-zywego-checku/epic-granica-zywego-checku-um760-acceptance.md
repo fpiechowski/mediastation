@@ -4,8 +4,9 @@ type: acceptance-plan
 machine: UM760
 base_head: bdc1efc
 created: 2026-12-02
-status: planned
+status: executed
 mode: quick
+verdict: accepted
 ---
 
 # Odbiór epic-granica-zywego-checku na UM760: plan
@@ -61,8 +62,10 @@ Kryterium: Q1–Q4 przechodzą, gdy każdy plik mówi wszystkie elementy reguły
 
 | # | Wynik | Dowód |
 |---|-------|-------|
-| Q1 | | |
-| Q2 | | |
-| Q3 | | |
-| Q4 | | |
-| Q5 | | |
+| Q1 | pass (2026-12-02, HEAD 6b1e128) user: zgadza się | user: "zgadza się" |
+| Q2 | pass (2026-12-02, HEAD 6b1e128) user: zgadza się | user: "zgadza się" |
+| Q3 | pass (2026-12-02, HEAD 6b1e128) user: zgadza się | user: "zgadza się" |
+| Q4 | pass (2026-12-02, HEAD 6b1e128) user: zgadza się | user: "zgadza się" |
+| Q5 | pass (2026-12-02, HEAD 6b1e128) user: zgadza się | user: "zgadza się" |
+
+Werdykt użytkownika (2026-12-02): „zgadza się” — odpowiedź na pytanie, czy wszystko się zgadza i czy akceptuje epikę. Wszystkie punkty Q1–Q5 uznane, żadna decyzja (auto) nie została cofnięta. Otwarte akcje retro A1–A3 zostają u Initiative Leada.
