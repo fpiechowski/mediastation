@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Tests;
+using Microsoft.Win32.SafeHandles;
 
 namespace MediaStation.App.Tests;
 
@@ -66,9 +68,23 @@ public class SingleInstanceTests
         var name = UniqueName();
         // The handle stays open in the test, so the OS keeps the mutex when its owner thread ends: abandoned.
         using var keepOpen = new Mutex(initiallyOwned: false, name);
-        var dead = new Thread(() => keepOpen.WaitOne());
+        // The thread opens a handle to its own OS thread while it is alive (an id can be reused after the thread ends).
+        SafeWaitHandle? threadHandle = null;
+        var openError = 0;
+        var dead = new Thread(() =>
+        {
+            threadHandle = OpenThread(Synchronize, false, GetCurrentThreadId());
+            openError = Marshal.GetLastWin32Error();
+            keepOpen.WaitOne();
+        });
         dead.Start();
         dead.Join();
+
+        // Join() returns when the managed thread is dead, but the OS thread can still be alive. The kernel abandons the
+        // mutex only when the OS thread ends, so TryAcquire right after Join() sometimes saw it as held (DW-348).
+        Assert.False(threadHandle!.IsInvalid, $"OpenThread failed with Win32 error {openError}");
+        using var osThreadExited = new ThreadExitHandle(threadHandle);
+        Assert.True(osThreadExited.WaitOne(TimeSpan.FromSeconds(10)), "the abandoning OS thread did not end within 10 s");
 
         var log = new RecordingLog();
         var taken = SingleInstance.TryAcquire(log, name, out var held);
@@ -84,6 +100,20 @@ public class SingleInstanceTests
         {
             Release(held);
         }
+    }
+
+    private const uint Synchronize = 0x00100000;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern SafeWaitHandle OpenThread(uint desiredAccess, bool inheritHandle, uint threadId);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint GetCurrentThreadId();
+
+    /// <summary>A wait handle over an OS thread handle: it is signaled when the OS thread has ended.</summary>
+    private sealed class ThreadExitHandle : WaitHandle
+    {
+        public ThreadExitHandle(SafeWaitHandle threadHandle) => SafeWaitHandle = threadHandle;
     }
 
     private static void Release(Mutex? held)
