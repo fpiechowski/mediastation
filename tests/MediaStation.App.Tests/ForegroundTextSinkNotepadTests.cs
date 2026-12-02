@@ -297,9 +297,9 @@ public class ForegroundTextSinkNotepadTests
     /// (the sink's least gap, 10), <c>MEDIASTATION_DW301_HOOK</c> (1: a <c>WH_KEYBOARD_LL</c> hook as the <c>InputHub</c> has it), <c>MEDIASTATION_DW301_WARMUP</c>
     /// (1: one key typed and erased, waiting for each, before the burst), <c>MEDIASTATION_DW301_SETTLE_MS</c> (the wait after the foreground, 500) and
     /// <c>MEDIASTATION_DW301_SECOND_THREAD</c> (1: a second thread sends <c>KeyInjector.TrySendKey(VK_SHIFT)</c> during the burst, the model of DW-251).
-    /// Run it with the filter of this method only; it changes nothing of the regular run beyond one skipped test.
+    /// An ordinary run does not start it (<c>Explicit = true</c>, AD-20: the measurement does not run in L5). Run it by name with the xUnit explicit option (<c>--explicit only</c> in <c>dotnet test</c>, <c>-explicit only</c> in the test exe; <c>on</c> also runs every other test that the filter selects) and with <c>MEDIASTATION_DW301_RUNS</c> set; without that variable it skips.
     /// </summary>
-    [Fact]
+    [Fact(Explicit = true)]
     public void Dw301_burst_measurement_opt_in()
     {
         var runsText = Environment.GetEnvironmentVariable("MEDIASTATION_DW301_RUNS");
