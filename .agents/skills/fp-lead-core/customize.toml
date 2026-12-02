@@ -40,10 +40,14 @@ verification_stage = true
 
 # Live checks in the sessions of a run: `true` lets a session run the app, Edge, the live machine and
 # the project's live checks where its skill asks for them (one session at a time); `false` lets no
-# session do it. Then a session runs only tests, builds, self-tests and simulators, and each live item
-# is `not-applicable` with the reason `live checks off`. A test that needs the desktop (it opens a
-# real window or an app, or takes the foreground) is a live item too: with `false`, every test command
-# leaves those tests out, with the filter the project's `merge_checks` name. The key does not cover the user's own
+# session do it. Exception: Edge with `--headless=new` in the L3 and L4 tests on fixtures is not a live
+# check (AD-18 and AD-19 of the architecture). It uses no Netflix account and does not take the
+# foreground, so a session may launch it also with `false`. Edge with a window, the `account-read`
+# mode and the `account-manual` mode stay a live run. With `false`, a session runs only tests,
+# builds, self-tests and simulators, and each live item is `not-applicable` with the reason
+# `live checks off`. A test that needs the desktop (it opens a real window or an app, or takes the
+# foreground) is a live item too: with `false`, every test command leaves those tests out, with the
+# filter the project's `merge_checks` name. The key does not cover the user's own
 # acceptance (fp-acceptance), which the user leads. A brief's `Live checks: on|off` line overrides it
 # for that session (references/sessions.md, "Launching").
 live_checks = true
