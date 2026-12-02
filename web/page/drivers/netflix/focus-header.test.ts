@@ -3,7 +3,7 @@
 // jsdom nie liczy układu, więc rozmiary i `visibility` są podstawione z pomiaru w planie, a ikona ma podsłuch naśladujący Netflixa.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceDriver } from '../../runtime/driver';
-import { start, type PageConfig, type PageRuntime } from '../../runtime/runtime';
+import { start, type PageConfig, type PageRuntime, type PageWindow } from '../../runtime/runtime';
 import { SCREEN_CHECK_MS } from '../../runtime/screen';
 import browse from './fixtures/browse.html?raw';
 import modalFixture from './fixtures/modal.html?raw';
@@ -14,8 +14,9 @@ const VIEWPORT = 1920;
 const MODAL_SELECTOR = '[data-uia="modal-motion-container-DETAIL_MODAL"]';
 const ICON = '[data-uia="navigation+actions+search+icon"]';
 const FIELD = '[data-uia="navigation+actions+search+input"]';
-// Otwierają popupy bez celów albo dublują inne, więc nigdy nie są celem.
-const FORBIDDEN = ['navigation+logo', 'notification-bell', 'navigation+actions+kids', 'navigation+profile-menu+trigger', 'navigation+actions+search+submit'];
+const PROFILE = '[data-uia="navigation+profile-menu+trigger"]';
+// They open popups without targets or duplicate other targets, so they are never a target. The profile icon is a target: OK on it goes to the gate, with no click (AD-6).
+const FORBIDDEN = ['navigation+logo', 'notification-bell', 'navigation+actions+kids', 'navigation+actions+search+submit'];
 
 const config: PageConfig = { binding: '__msBridge', deliverEvent: '__msDeliver', service: 'netflix', driverVersion: '0.0.0' };
 
@@ -478,6 +479,224 @@ describe('OK w nagłówku', () => {
     const overBody = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
     document.body.dispatchEvent(overBody);
     expect(overBody.defaultPrevented).toBe(true);
+  });
+});
+
+describe('profile icon in the header', () => {
+  const POINTER_EVENTS = ['pointerover', 'pointerenter', 'pointerdown', 'mouseover', 'mouseenter', 'mousedown', 'click'];
+  type Sent = { type: string; id: unknown; payload: unknown };
+  let sent: Sent[] = [];
+  let assign: ReturnType<typeof vi.fn<(path: string) => void>>;
+  let historyBack: ReturnType<typeof vi.fn<() => void>>;
+  let touched: string[] = [];
+
+  /** The real window with a stubbed navigation (the pattern of `testWindow()` in back.test.ts): jsdom does not navigate, and `location.assign` cannot be replaced. */
+  function pageWindow(): PageWindow {
+    const location = {
+      get pathname() {
+        return window.location.pathname;
+      },
+      assign: (path: string) => assign(path),
+      replace: (path: string) => assign(path),
+    };
+    const history = { length: 2, back: () => historyBack() };
+    const page: PageWindow = new Proxy(window as unknown as PageWindow, {
+      get(target, key) {
+        if (key === 'location') return location;
+        if (key === 'history') return history;
+        if (key === 'top') return page;
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === 'function' && key !== 'MutationObserver' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    return page;
+  }
+
+  async function startPage(html: string, path: string): Promise<void> {
+    load(html, path);
+    (window as unknown as Record<string, unknown>).__msBridge = (json: string) => sent.push(JSON.parse(json) as Sent);
+    runtime = start(config, pageWindow(), { netflix: driver })!;
+    await settle();
+  }
+
+  /** The header of Netflix after the search field, in the document order of the measurement: the kids profile, the bell, the profile icon (all sized and in view). */
+  function addProfileIcon(): HTMLElement {
+    const nav = document.querySelector<HTMLElement>('[data-uia="navigation"]')!;
+    const made = (tag: string, name: string, left: number) => {
+      const element = document.createElement(tag);
+      element.setAttribute('data-uia', name);
+      element.scrollIntoView = vi.fn();
+      stub(element, rect(left, 20, 40));
+      nav.append(element);
+      return element;
+    };
+    made('button', 'navigation+actions+kids', 1625);
+    made('button', 'notification-bell', 1665);
+    const profile = made('button', 'navigation+profile-menu+trigger', 1705);
+    for (const type of POINTER_EVENTS) profile.addEventListener(type, () => touched.push(type));
+    return profile;
+  }
+
+  /** At most 14 keys, as `rightUntil`, but with an assertion message, so a regression reads as a failed assertion and not as a compile error. */
+  function walkRightTo(target: HTMLElement, what: string): void {
+    for (let i = 0; i < 14 && ringed()[0] !== target; i++) press('right');
+    expect(ringed().map(nameOf), `ring after → stands on: ${what}`).toEqual([nameOf(target)]);
+  }
+
+  /** Ring in the header: ↑ from the first row (on `/search` once more, because the suggestions are above the results). */
+  function enterHeader(path: string): void {
+    pressAll('down', 'up');
+    if (path.startsWith('/search')) press('up');
+  }
+
+  const profileRing = () => ringed().filter((element) => element.matches(PROFILE));
+  const backRequest = () => {
+    const id = `b-${next++}`;
+    const result = runtime.deliver(JSON.stringify({ v: 1, type: 'back', id, payload: null }));
+    const replies = sent.filter((message) => message.type === 'backResult' && message.id === id);
+    return { result, handled: (replies[0]?.payload as { handled?: unknown } | undefined)?.handled, replies: replies.length };
+  };
+  const actionTargets = () => sent.filter((message) => message.type === 'actionResult').map((message) => (message.payload as { target: unknown }).target);
+
+  beforeEach(() => {
+    sent = [];
+    touched = [];
+    assign = vi.fn<(path: string) => void>();
+    historyBack = vi.fn<() => void>();
+  });
+
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__msBridge;
+  });
+
+  describe('/browse', () => {
+    let profile: HTMLElement;
+
+    beforeEach(async () => {
+      await startPage(browse, '/browse');
+      profile = addProfileIcon();
+    });
+
+    it('→ from the search icon puts the ring on the profile icon, another → keeps it, ← goes back to the search icon', () => {
+      toIcon();
+
+      expect(press('right'), '→ on the search icon is handled').toBe('handled');
+      expect(ringed().map(nameOf), '→ from the search icon puts the ring on the profile icon').toEqual([nameOf(profile)]);
+
+      press('right');
+      expect(ringed().map(nameOf), 'row edge: → keeps the ring on the profile icon').toEqual([nameOf(profile)]);
+
+      press('left');
+      expect(ringed().map(nameOf), '← from the profile icon goes back to the search icon').toEqual([nameOf(icon())]);
+    });
+
+    it('the kids profile and the bell still get no ring on the way to the profile icon', () => {
+      pressAll('down', 'up');
+      const seen = new Set<string>();
+      for (let i = 0; i < 14; i++) {
+        press('right');
+        for (const element of ringed()) seen.add(nameOf(element)!);
+      }
+
+      expect([...seen].filter((name) => FORBIDDEN.includes(name)), 'forbidden targets that got a ring').toEqual([]);
+      expect(seen.has(nameOf(profile)!), 'the profile icon got a ring').toBe(true);
+    });
+
+    it('OK on the profile icon: one `location.assign` with the gate, no click and no pointer events, the result is `header`', () => {
+      pressAll('down', 'up');
+      walkRightTo(profile, 'the profile icon');
+
+      expect(press('ok'), 'OK on the profile icon is handled').toBe('handled');
+
+      expect(assign, 'number of `location.assign` calls').toHaveBeenCalledTimes(1);
+      expect(assign, 'address of the profile gate').toHaveBeenCalledWith('/ProfilesGate');
+      expect(clicks, 'clicked elements').toEqual([]);
+      expect(touched, 'click and pointer events on the profile icon').toEqual([]);
+      expect(actionTargets().at(-1), 'target of the last `actionResult`').toBe('header');
+      expect(profileRing(), 'the ring stays on the profile icon (the new document replaces the page anyway)').toEqual([profile]);
+    });
+
+    it('another OK on the profile icon calls `navigate` again, still without a click', () => {
+      pressAll('down', 'up');
+      walkRightTo(profile, 'the profile icon');
+
+      press('ok');
+      press('ok');
+
+      expect(assign, 'number of `location.assign` calls after two OKs').toHaveBeenCalledTimes(2);
+      expect(clicks, 'clicked elements').toEqual([]);
+    });
+
+    it('the ring on the profile icon gives no DOM focus', () => {
+      pressAll('down', 'up');
+      walkRightTo(profile, 'the profile icon');
+
+      expect(focusins, '`focusin` after the ring on the profile icon').toEqual([]);
+      expect(document.activeElement, '`activeElement` after the ring on the profile icon').toBe(document.body);
+    });
+
+    it('open field: → from the field puts the ring on the profile icon, ← goes back to the field', () => {
+      openField();
+      pressAll('down', 'up');
+      walkRightTo(field(), 'the search field');
+
+      press('right');
+      expect(ringed().map(nameOf), '→ from the field puts the ring on the profile icon').toEqual([nameOf(profile)]);
+
+      press('left');
+      expect(ringed().map(nameOf), '← from the profile icon goes back to the field').toEqual([nameOf(field())]);
+    });
+
+    it('a profile icon with `visibility: hidden` is not a target: → from the search icon stays on it', () => {
+      profile.style.visibility = 'hidden';
+      toIcon();
+
+      press('right');
+
+      expect(ringed().map(nameOf), 'ring after → from the search icon when the profile icon is hidden').toEqual([nameOf(icon())]);
+      expect(profileRing(), 'ring on the hidden profile icon').toEqual([]);
+    });
+
+    it('Back with the ring on the profile icon: `handled:false`, no navigation and no click', () => {
+      pressAll('down', 'up');
+      walkRightTo(profile, 'the profile icon');
+
+      expect(backRequest(), 'reply to Back').toEqual({ result: 'handled', handled: false, replies: 1 });
+
+      expect(assign, '`location.assign` after Back').not.toHaveBeenCalled();
+      expect(historyBack, '`history.back` after Back').not.toHaveBeenCalled();
+      expect(clicks, 'clicked elements').toEqual([]);
+      expect(profileRing(), 'ring after Back').toEqual([profile]);
+    });
+  });
+
+  describe('/browse without the profile icon', () => {
+    it('header as before the change: → from the search icon keeps the ring, OK on it does not navigate', async () => {
+      await startPage(browse, '/browse');
+      toIcon();
+
+      press('right');
+
+      expect(ringed().map(nameOf), 'ring after → from the search icon, the last target of the row').toEqual([nameOf(icon())]);
+      expect(assign, '`location.assign` after the walk').not.toHaveBeenCalled();
+    });
+  });
+
+  describe('/search', () => {
+    it('OK on the profile icon: one `location.assign` with the gate, no click, the result is `header`', async () => {
+      await startPage(search, '/search?q=1');
+      const profile = addProfileIcon();
+      enterHeader('/search?q=1');
+      walkRightTo(profile, 'the profile icon');
+
+      expect(press('ok'), 'OK on the profile icon is handled').toBe('handled');
+
+      expect(assign, 'number of `location.assign` calls').toHaveBeenCalledTimes(1);
+      expect(assign, 'address of the profile gate').toHaveBeenCalledWith('/ProfilesGate');
+      expect(clicks, 'clicked elements').toEqual([]);
+      expect(touched, 'click and pointer events on the profile icon').toEqual([]);
+      expect(actionTargets().at(-1), 'target of the last `actionResult`').toBe('header');
+    });
   });
 });
 
