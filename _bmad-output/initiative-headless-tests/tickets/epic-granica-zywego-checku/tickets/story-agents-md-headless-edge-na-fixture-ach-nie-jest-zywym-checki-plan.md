@@ -3,7 +3,7 @@ title: "AGENTS.md: headless Edge na fixture'ach nie jest żywym checkiem"
 type: chore
 ticket: '1'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '9c0557e80938cbb6737db6a09b349a8841aa4f32'
 route: full
 route_source: pinned
