@@ -3,7 +3,7 @@ title: 'fp-lead-core: ta sama granica w skillu i w konfiguracji projektu'
 type: chore
 ticket: '2'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: 'f9a7351d8db2b8416d44be187a96186cfa8e336b'
 route: full
 route_source: pinned
