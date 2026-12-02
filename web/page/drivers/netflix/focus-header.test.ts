@@ -3,7 +3,7 @@
 // jsdom nie liczy układu, więc rozmiary i `visibility` są podstawione z pomiaru w planie, a ikona ma podsłuch naśladujący Netflixa.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceDriver } from '../../runtime/driver';
-import { start, type PageConfig, type PageRuntime } from '../../runtime/runtime';
+import { start, type PageConfig, type PageRuntime, type PageWindow } from '../../runtime/runtime';
 import { SCREEN_CHECK_MS } from '../../runtime/screen';
 import browse from './fixtures/browse.html?raw';
 import modalFixture from './fixtures/modal.html?raw';
@@ -14,8 +14,9 @@ const VIEWPORT = 1920;
 const MODAL_SELECTOR = '[data-uia="modal-motion-container-DETAIL_MODAL"]';
 const ICON = '[data-uia="navigation+actions+search+icon"]';
 const FIELD = '[data-uia="navigation+actions+search+input"]';
-// Otwierają popupy bez celów albo dublują inne, więc nigdy nie są celem.
-const FORBIDDEN = ['navigation+logo', 'notification-bell', 'navigation+actions+kids', 'navigation+profile-menu+trigger', 'navigation+actions+search+submit'];
+const PROFILE = '[data-uia="navigation+profile-menu+trigger"]';
+// Otwierają popupy bez celów albo dublują inne, więc nigdy nie są celem. Ikona profilu jest celem: OK na niej nawiguje na bramkę, bez kliku (AD-6).
+const FORBIDDEN = ['navigation+logo', 'notification-bell', 'navigation+actions+kids', 'navigation+actions+search+submit'];
 
 const config: PageConfig = { binding: '__msBridge', deliverEvent: '__msDeliver', service: 'netflix', driverVersion: '0.0.0' };
 
@@ -478,6 +479,212 @@ describe('OK w nagłówku', () => {
     const overBody = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
     document.body.dispatchEvent(overBody);
     expect(overBody.defaultPrevented).toBe(true);
+  });
+});
+
+describe('ikona profilu w nagłówku', () => {
+  const POINTER_EVENTS = ['pointerover', 'pointerenter', 'pointerdown', 'mouseover', 'mouseenter', 'mousedown', 'click'];
+  type Sent = { type: string; id: unknown; payload: unknown };
+  let sent: Sent[] = [];
+  let assign: ReturnType<typeof vi.fn<(path: string) => void>>;
+  let historyBack: ReturnType<typeof vi.fn<() => void>>;
+  let touched: string[] = [];
+
+  /** Prawdziwe okno z podstawioną nawigacją (wzór `testWindow()` z back.test.ts): jsdom nie nawiguje, a `location.assign` nie da się podmienić. */
+  function pageWindow(): PageWindow {
+    const location = {
+      get pathname() {
+        return window.location.pathname;
+      },
+      assign: (path: string) => assign(path),
+      replace: (path: string) => assign(path),
+    };
+    const history = { length: 2, back: () => historyBack() };
+    const page: PageWindow = new Proxy(window as unknown as PageWindow, {
+      get(target, key) {
+        if (key === 'location') return location;
+        if (key === 'history') return history;
+        if (key === 'top') return page;
+        const value = Reflect.get(target, key) as unknown;
+        return typeof value === 'function' && key !== 'MutationObserver' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+      },
+    });
+    return page;
+  }
+
+  async function startPage(html: string, path: string): Promise<void> {
+    load(html, path);
+    (window as unknown as Record<string, unknown>).__msBridge = (json: string) => sent.push(JSON.parse(json) as Sent);
+    runtime = start(config, pageWindow(), { netflix: driver })!;
+    await settle();
+  }
+
+  /** Nagłówek Netflixa za polem wyszukiwania, w kolejności dokumentu z pomiaru: profil dzieci, dzwonek, ikona profilu (wszystkie z rozmiarem w widoku). */
+  function addProfileIcon(): HTMLElement {
+    const nav = document.querySelector<HTMLElement>('[data-uia="navigation"]')!;
+    const made = (tag: string, name: string, left: number) => {
+      const element = document.createElement(tag);
+      element.setAttribute('data-uia', name);
+      element.scrollIntoView = vi.fn();
+      stub(element, rect(left, 20, 40));
+      nav.append(element);
+      return element;
+    };
+    made('button', 'navigation+actions+kids', 1625);
+    made('button', 'notification-bell', 1665);
+    const profile = made('button', 'navigation+profile-menu+trigger', 1705);
+    for (const type of POINTER_EVENTS) profile.addEventListener(type, () => touched.push(type));
+    return profile;
+  }
+
+  /** Najwyżej 14 klawiszy, jak `rightUntil`, ale z komunikatem asercji, żeby regresja nie wyglądała jak błąd kompilacji ani brak testu. */
+  function walkRightTo(target: HTMLElement, what: string): void {
+    for (let i = 0; i < 14 && ringed()[0] !== target; i++) press('right');
+    expect(ringed().map(nameOf), `ring po → stoi na: ${what}`).toEqual([nameOf(target)]);
+  }
+
+  /** Ring w nagłówku: z pierwszego rzędu góra (na `/search` jeszcze raz, bo wyżej są propozycje). */
+  function enterHeader(path: string): void {
+    pressAll('down', 'up');
+    if (path.startsWith('/search')) press('up');
+  }
+
+  const profileRing = () => ringed().filter((element) => element.matches(PROFILE));
+  const backRequest = () => {
+    const id = `b-${next++}`;
+    const result = runtime.deliver(JSON.stringify({ v: 1, type: 'back', id, payload: null }));
+    const replies = sent.filter((message) => message.type === 'backResult' && message.id === id);
+    return { result, handled: (replies[0]?.payload as { handled?: unknown } | undefined)?.handled, replies: replies.length };
+  };
+  const actionTargets = () => sent.filter((message) => message.type === 'actionResult').map((message) => (message.payload as { target: unknown }).target);
+
+  beforeEach(() => {
+    sent = [];
+    touched = [];
+    assign = vi.fn<(path: string) => void>();
+    historyBack = vi.fn<() => void>();
+  });
+
+  afterEach(() => {
+    delete (window as unknown as Record<string, unknown>).__msBridge;
+  });
+
+  describe('/browse', () => {
+    let profile: HTMLElement;
+
+    beforeEach(async () => {
+      await startPage(browse, '/browse');
+      profile = addProfileIcon();
+    });
+
+    it('→ z ikony wyszukiwania daje ring na ikonie profilu, kolejne → zostawia ring, ← wraca na ikonę wyszukiwania', () => {
+      toIcon();
+
+      expect(press('right'), 'klawisz → na ikonie wyszukiwania jest obsłużony').toBe('handled');
+      expect(ringed().map(nameOf), '→ z ikony wyszukiwania stawia ring na ikonie profilu').toEqual([nameOf(profile)]);
+
+      press('right');
+      expect(ringed().map(nameOf), 'krawędź rzędu: → zostawia ring na ikonie profilu').toEqual([nameOf(profile)]);
+
+      press('left');
+      expect(ringed().map(nameOf), '← z ikony profilu wraca na ikonę wyszukiwania').toEqual([nameOf(icon())]);
+    });
+
+    it('profil dzieci, dzwonek i logo dalej nie dostają ringu po drodze do ikony profilu', () => {
+      pressAll('down', 'up');
+      const seen = new Set<string>();
+      for (let i = 0; i < 14; i++) {
+        press('right');
+        for (const element of ringed()) seen.add(nameOf(element)!);
+      }
+
+      expect([...seen].filter((name) => FORBIDDEN.includes(name)), 'cele zakazane, które dostały ring').toEqual([]);
+      expect(seen.has(nameOf(profile)!), 'ikona profilu dostała ring').toBe(true);
+    });
+
+    it('OK na ikonie profilu: `location.assign` raz z bramką, bez kliku i zdarzeń wskaźnika, wynik `header`', () => {
+      pressAll('down', 'up');
+      walkRightTo(profile, 'ikona profilu');
+
+      expect(press('ok'), 'OK na ikonie profilu jest obsłużone').toBe('handled');
+
+      expect(assign, 'liczba wywołań `location.assign`').toHaveBeenCalledTimes(1);
+      expect(assign, 'adres bramki profili').toHaveBeenCalledWith('/ProfilesGate');
+      expect(clicks, 'kliknięte elementy').toEqual([]);
+      expect(touched, 'zdarzenia kliku i wskaźnika na ikonie profilu').toEqual([]);
+      expect(actionTargets().at(-1), 'ostatni `actionResult.target`').toBe('header');
+      expect(profileRing(), 'ring zostaje na ikonie profilu (nowy dokument i tak zastąpi stronę)').toEqual([profile]);
+    });
+
+    it('kolejne OK na ikonie profilu woła `navigate` jeszcze raz, nadal bez kliku', () => {
+      pressAll('down', 'up');
+      walkRightTo(profile, 'ikona profilu');
+
+      press('ok');
+      press('ok');
+
+      expect(assign, 'liczba wywołań `location.assign` po dwóch OK').toHaveBeenCalledTimes(2);
+      expect(clicks, 'kliknięte elementy').toEqual([]);
+    });
+
+    it('ring na ikonie profilu nie daje fokusu DOM', () => {
+      pressAll('down', 'up');
+      walkRightTo(profile, 'ikona profilu');
+
+      expect(focusins, '`focusin` po ringu na ikonie profilu').toEqual([]);
+      expect(document.activeElement, '`activeElement` po ringu na ikonie profilu').toBe(document.body);
+    });
+
+    it('pole otwarte: → z pola daje ring na ikonie profilu, ← z niej wraca na pole', () => {
+      openField();
+      pressAll('down', 'up');
+      walkRightTo(field(), 'pole wyszukiwania');
+
+      press('right');
+      expect(ringed().map(nameOf), '→ z pola stawia ring na ikonie profilu').toEqual([nameOf(profile)]);
+
+      press('left');
+      expect(ringed().map(nameOf), '← z ikony profilu wraca na pole').toEqual([nameOf(field())]);
+    });
+
+    it('ikona profilu z `visibility: hidden` nie jest celem: → z ikony wyszukiwania zostaje na niej', () => {
+      profile.style.visibility = 'hidden';
+      toIcon();
+
+      press('right');
+
+      expect(ringed().map(nameOf), 'ring po → z ikony wyszukiwania, gdy ikona profilu jest ukryta').toEqual([nameOf(icon())]);
+      expect(profileRing(), 'ring na ukrytej ikonie profilu').toEqual([]);
+    });
+
+    it('Back z ringiem na ikonie profilu: `handled:false`, bez nawigacji i kliku', () => {
+      pressAll('down', 'up');
+      walkRightTo(profile, 'ikona profilu');
+
+      expect(backRequest(), 'odpowiedź na Back').toEqual({ result: 'handled', handled: false, replies: 1 });
+
+      expect(assign, '`location.assign` po Back').not.toHaveBeenCalled();
+      expect(historyBack, '`history.back` po Back').not.toHaveBeenCalled();
+      expect(clicks, 'kliknięte elementy').toEqual([]);
+      expect(profileRing(), 'ring po Back').toEqual([profile]);
+    });
+  });
+
+  describe('/search', () => {
+    it('OK na ikonie profilu: `location.assign` raz z bramką, bez kliku, wynik `header`', async () => {
+      await startPage(search, '/search?q=1');
+      const profile = addProfileIcon();
+      enterHeader('/search?q=1');
+      walkRightTo(profile, 'ikona profilu');
+
+      expect(press('ok'), 'OK na ikonie profilu jest obsłużone').toBe('handled');
+
+      expect(assign, 'liczba wywołań `location.assign`').toHaveBeenCalledTimes(1);
+      expect(assign, 'adres bramki profili').toHaveBeenCalledWith('/ProfilesGate');
+      expect(clicks, 'kliknięte elementy').toEqual([]);
+      expect(touched, 'zdarzenia kliku i wskaźnika na ikonie profilu').toEqual([]);
+      expect(actionTargets().at(-1), 'ostatni `actionResult.target`').toBe('header');
+    });
   });
 });
 

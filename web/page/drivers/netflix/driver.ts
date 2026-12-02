@@ -1,6 +1,6 @@
 // ServiceDriver Netflixa (AD-6): selektory, budowa rzędów i rozpoznawanie ekranów; ruch i ring należą do silnika PageRuntime.
 // Rzędy to nagłówek, propozycje, rzędy karuzeli i wiersze wyników albo, przy otwartym modalu, wyłącznie rzędy modalu z przyciskami akcji na pierwszym miejscu.
-// OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
+// OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. OK on the profile icon of the header does not click: it goes to the profile gate (`navigate`). Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
 // An OK without a ring on `browse` before any card is on the screen does nothing. Every key returns the kind of element it hit (`actionResult`).
 // Back: `root` odpowiada `false` i wychodzi na Home, a reszta sama wraca: modal i `title` zamyka przycisk karty, `search` link `nav-home`, a `watch` historia.
 // On `watch` without a prompt and without an overlay, OK and the side arrows are the trusted player keys and every other key does nothing.
@@ -43,8 +43,12 @@ const MENU_ITEM = 'ul[data-uia="dropdown-menu"] li[data-uia="dropdown-menu-item"
 const NAV = '[data-uia="navigation"]';
 const ICON = '[data-uia="navigation+actions+search+icon"]';
 const FIELD = 'input[data-uia="navigation+actions+search+input"]';
-// Lista dozwolona: logo, dzwonek, profil dzieci, menu profilu i `submit` otwierają popupy bez celów albo dublują inne (pomiar).
-const HEADER_ITEMS = `a[data-uia^="nav-"], ${ICON}, ${FIELD}`;
+// The profile icon is the last target of the header row (document order). Netflix opens its menu, a popup without targets, on a click and on a hover
+// (measured 2026-10-31), so OK on it never clicks: it goes to the profile gate by address (AD-6, "Zmiana profilu").
+const PROFILE = '[data-uia="navigation+profile-menu+trigger"]';
+const PROFILES_GATE_PATH = '/ProfilesGate';
+// Allow list: the logo, the bell, the kids profile and `submit` open popups without targets or duplicate other targets (measured).
+const HEADER_ITEMS = `a[data-uia^="nav-"], ${ICON}, ${FIELD}, ${PROFILE}`;
 const SUGGESTION = 'a[data-uia="search-suggestion-item-link"]';
 const GALLERY = '[data-uia="gallery"]';
 // Elementy treści modalu i karty wyników w jednym wierszu różnią się w pionie o mniej niż to.
@@ -567,7 +571,7 @@ export const netflixDriver: ServiceDriver = {
     return null;
   },
 
-  onAction(key, { document, focus, trustedKey }, repeat) {
+  onAction(key, { document, focus, trustedKey, navigate }, repeat) {
     const targets = soleTargets(document, focus);
     if (targets !== null) {
       const onTarget = focus.current();
@@ -641,6 +645,11 @@ export const netflixDriver: ServiceDriver = {
       if (focused.matches(FIELD)) {
         if (document.activeElement !== focused) focused.focus();
         return 'field';
+      }
+      if (focused.matches(PROFILE)) {
+        // A click or a hover opens the profile menu, a popup without targets (AD-6), so the driver goes to the profile gate by address.
+        navigate(PROFILES_GATE_PATH);
+        return 'header';
       }
       const toggle = focused.matches(MENU_ITEM) ? modal?.querySelector<HTMLElement>(OPEN_TOGGLE) : null;
       const field = focused.matches(ICON) ? document.querySelector<HTMLElement>(FIELD) : null;
