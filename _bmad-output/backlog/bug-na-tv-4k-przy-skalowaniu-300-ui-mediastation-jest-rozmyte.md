@@ -12,7 +12,7 @@ risk: high
 severity: P2
 tracker_id: "MED-12"
 remote: "nimbalyst://MED-12"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Na TV 4K przy skalowaniu 300% UI MediaStation jest rozmyte

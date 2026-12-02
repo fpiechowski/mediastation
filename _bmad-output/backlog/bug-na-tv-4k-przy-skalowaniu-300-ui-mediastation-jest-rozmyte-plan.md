@@ -3,7 +3,7 @@ title: 'Na TV 4K przy skalowaniu 300% UI MediaStation jest rozmyte'
 type: bugfix
 ticket: '27'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '76ea0bed01d037c0f1f2ceacc7285e86101c1491'
 route: full
 route_source: pinned
