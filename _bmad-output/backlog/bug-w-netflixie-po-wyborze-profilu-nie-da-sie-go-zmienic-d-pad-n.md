@@ -12,7 +12,7 @@ risk: medium
 severity: P2
 tracker_id: "MED-11"
 remote: "nimbalyst://MED-11"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # W Netflixie po wyborze profilu nie da się go zmienić (D-pad nie dochodzi do ikonki profilu, Back wraca do Home)

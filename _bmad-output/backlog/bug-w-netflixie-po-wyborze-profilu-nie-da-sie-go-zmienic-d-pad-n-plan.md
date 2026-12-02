@@ -3,7 +3,7 @@ title: 'W Netflixie po wyborze profilu nie da się go zmienić (D-pad nie dochod
 type: bugfix
 ticket: '26'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '0edadb400f9a5bd11bbd95faea5081642c9456e3'
 route: full
 route_source: pinned
