@@ -2,10 +2,10 @@
 epic: backlog
 type: acceptance-plan
 machine: UM760
-base_head: 0a97028
+base_head: c0b5c1c
 created: 2026-12-02
-status: planned
-mode: auto
+status: in-progress
+mode: quick
 tickets: [bug-w-netflixie-podczas-odtwarzania-widac-scrollbar-przegladarki.md, story-kalibracja-zapisuje-wybrany-przycisk-klawiatura-do-input-json.md, bug-window-command-result-loss-unblocks-evaluation.md, story-wspolny-modul-skryptow-smoke-browserhost.md, bug-w-netflixie-po-wyborze-profilu-nie-da-sie-go-zmienic-d-pad-n.md, bug-na-tv-4k-przy-skalowaniu-300-ui-mediastation-jest-rozmyte.md, story-nawigacja-d-pad-w-pasku-odtwarzacza-netflixa-przechodzi-tez.md]
 ---
 
@@ -282,3 +282,31 @@ Dlaczego każdy scenariusz:
 | S48 | | |
 | S49 | | |
 | S50 | | |
+
+## Odbiór szybki (2026-12-02, HEAD `c0b5c1c`, przygotowany na ALDER, odbiór na UM760)
+
+Użytkownik wybrał ścieżkę szybką (2026-12-02): bez pokazu, bez nakładki i bez wstrzykiwanych klawiszy. Użytkownik sprawdza aplikację sam według tabeli niżej i podaje, co działa. Tabele S1–S50 powyżej zostają bez zmian i bez wyników: ten plan nie biegnie jako pokaz. Punkty Q wynikają z części 1–7 pokazu. Wynik każdego punktu cytuje słowa użytkownika.
+
+Przed próbą: na UM760 zaktualizuj repozytorium do `c0b5c1c` albo nowszego i zbuduj aplikację poleceniem `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained true`. Stary build da wynik, który nie dotyczy tych zadań.
+
+| # | Funkcja | Jak ma działać | Jak sprawdzić | Done when |
+|---|---------|----------------|---------------|-----------|
+| Q1 | Ostry ekran na TV 4K przy 300% (id 27) | Napisy i kafelki ekranu głównego oraz klawiatura ekranowa są ostre, nie rozmyte jak w niskiej rozdzielczości. | Zacznij na TV 4K ze skalą 300%, aplikacja świeżo uruchomiona. Spójrz na ekran główny. Potem wejdź w kafelek Netflix OK, ↑ do paska, → do lupy, OK: otwiera się klawiatura ekranowa. Patrz na jej napisy i na to, czy stoi w swoim narożniku bez ucięcia. | S28, S29 |
+| Q2 | Zmiana profilu w Netflixie pilotem (id 26) | Ostatni cel paska Netflixa to ikona profilu (prawy górny róg). OK na niej otwiera ekran „Kto ogląda?”. Back z ekranu wyboru profilu i ze strony głównej Netflixa wraca do ekranu głównego MediaStation. | Zacznij na stronie głównej Netflixa po wyborze profilu. ↑ do paska, → aż ramka stanie na ikonie profilu (dalsze → jej nie ruszają), OK. Zobacz ekran „Kto ogląda?” (bez otwartego menu przy ikonie), wybierz swój profil. Na stronie głównej Netflixa wciśnij Back: wraca ekran główny MediaStation. Wejdź w Netflixa jeszcze raz i na ekranie „Kto ogląda?” wciśnij Back: też ekran główny. Gdy ekranu wyboru nie ma, opisz, co pokazał Netflix. | S19–S25 |
+| Q3 | Netflix bez paska przewijania (id 25) | Podczas odtwarzania nie widać paska przewijania przeglądarki przy prawej krawędzi, także z pokazanym paskiem kontrolek. Po Back strona główna, okno tytułu i wyszukiwanie wyglądają jak zawsze. | Włącz dowolny film. Spójrz na prawą krawędź, wciśnij ↓ (pasek kontrolek) i spójrz jeszcze raz. Wyjdź Back na stronę główną Netflixa, otwórz okno tytułu OK, wejdź w wyszukiwanie w nagłówku. | S2, S4 |
+| Q4 | Przyciski przewijania w pasku odtwarzacza (id 28) | Ramka D-pada chodzi w pasku: play/pauza, −10 s, +10 s, głośność. OK na −10 s cofa film o ok. 10 s, OK na +10 s przesuwa o ok. 10 s do przodu, ramka zostaje na przycisku, pasek chowa się ok. 5 s po ostatnim klawiszu. | W trakcie filmu wciśnij ↓, potem → po kolei i patrz, gdzie stoi ramka; ← wraca tą samą drogą. OK na −10 s, potem OK na +10 s. Na końcu wciśnij ↓ i przytrzymaj OK na +10 s około 2 s: film przewija się kilka razy. Powiedz, czy powtarzane przewijanie przy trzymaniu OK ma tak zostać. | S39–S49 |
+| Q5 | Układ przy skali 150% i 100% (id 27) | Przy skali 150% i 100% układ i rozmiary ekranu głównego są takie jak zawsze, napisy ostre. | Przy działającej aplikacji zmień skalę w Ustawienia → System → Ekran na 150%, potem na 100%, na końcu z powrotem na 300%. Patrz na ekran główny po każdej zmianie. Gdy zmiana skali wymaga wylogowania, napisz to. Opcjonalnie, z drugim monitorem o innej skali: przesuń okno albo klawiaturę ekranową na drugi monitor. | S30–S35 |
+| Q6 | Kalibracja zapisuje przycisk Klawiatura (id 4) | `MediaStation.exe --calibrate-input --pick-keyboard` zapisuje naciśnięty przycisk pilota w `input.json` (z kopią `input.json.bak`). Bez naciśnięcia przez 60 s plik zostaje bez zmian, a program kończy się kodem 17. Kalibracja bez flagi działa jak dawniej. | Zamknij aplikację. Zrób kopię `%LOCALAPPDATA%\MediaStation\config\input.json`. Gdy przycisk asystenta jest już zmapowany jako Klawiatura w `input.json`, usuń to mapowanie z kopii roboczej albo wybierz inny przycisk. Uruchom polecenie z flagą w PowerShell (`$p = Start-Process <ścieżka do MediaStation.exe> --calibrate-input,--pick-keyboard -PassThru; $p.WaitForExit(); $p.ExitCode`) i w ciągu 60 s naciśnij przycisk asystenta: kod 0, w `input.json` jest ten przycisk, obok jest `input.json.bak`. Uruchom aplikację i naciśnij ten przycisk: akcja Klawiatura. Uruchom polecenie jeszcze raz i nic nie naciskaj przez 60 s: kod 17, plik bez zmian. Uruchom `--calibrate-input` bez flagi i naciśnij kilka przycisków: zbiera surowe wejście i kończy się kodem 0. Na końcu przywróć kopię `input.json`. | S6–S11 |
+| Q7 | Testy i narzędzia kontroli (id 15 i 21) | Testy DW-49 przechodzą. Samotesty narzędzi kontroli przechodzą, z jednym znanym czerwonym wierszem `fetch-interceptor-live`. | Opcjonalnie. Z korzenia repozytorium: `dotnet test MediaStation.slnx --filter "Category!=Desktop&(FullyQualifiedName~OrchestratorForegroundTests\|FullyQualifiedName~OrchestratorLoopTests)"` (zielone); `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1` (wszystko PASS poza `fetch-interceptor-live`); `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-e2e.ps1 -SelfTest` (kończy się kodem 0). Punkt, którego nie próbujesz, ma wynik „n/a”. | S12–S14 |
+
+**Kryterium odbioru.** Q1–Q6 mają działać. Q7 jest opcjonalny. Wynik „źle” w Q2 (brak ekranu „Kto ogląda?” po OK), w Q4 (film nie rusza po OK na −10 s albo +10 s) albo w Q1 (rozmycie) wraca do Sofii (`bmad-agent-po`) jako nowe zadanie w backlogu; trzymane OK w Q4 jest decyzją użytkownika, nie porażką. Pasek z Q3, jeśli jest widoczny, to otwarty punkt ticketu 25 (pasek należy do kontenera `div`, nie do dokumentu). „Zaakceptowane” znaczy: siedem zadań z backlogu jest przyjętych albo wskazane punkty wróciły do Sofii; odbiór niczego nie zamyka, kończy go `verdict` w tym planie.
+
+| # | Wynik | Dowód |
+|---|-------|-------|
+| Q1 | | |
+| Q2 | | |
+| Q3 | | |
+| Q4 | | |
+| Q5 | | |
+| Q6 | | |
+| Q7 | | |
