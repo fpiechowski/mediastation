@@ -23,7 +23,20 @@ const PANEL = '[data-uia="selector-audio-subtitle"]';
 const SKIP = '[data-uia="player-skip-intro"]';
 const CONTINUE = '[data-uia="interrupt-autoplay-continue"]';
 // The row of W10, from the left, in `watch-bar.html`.
-const ROW = ['control-play-pause-play', 'control-volume-high', 'control-next', 'control-episodes', 'control-audio-subtitle', 'control-speed'];
+const ROW = [
+  'control-play-pause-play',
+  'control-back10',
+  'control-forward10',
+  'control-volume-high',
+  'control-next',
+  'control-episodes',
+  'control-audio-subtitle',
+  'control-speed',
+];
+const BACK10 = '[data-uia="control-back10"]';
+const FORWARD10 = '[data-uia="control-forward10"]';
+// The controls that never have a ring (W10): the player never walks to them.
+const NO_RING = ['control-nav-back', 'control-flag', 'control-fullscreen-enter'];
 // What Netflix draws after a click on the button (measured 1.5 s) and removes after leave events (1.2 s); the controls come back 1 s after a move and go 2.5 s after the last one.
 const OPEN_MS = 1500;
 const CLOSE_MS = 1200;
@@ -324,7 +337,7 @@ describe('W1: ↓ shows the bar with the ring on play/pause', () => {
 });
 
 describe('W10: ←/→ walk the row of buttons with a ring', () => {
-  it('→ goes to the next button of the row without the buttons without a ring, and stops at the end; ← goes back', async () => {
+  it('→ goes to the next button of the row, the seek buttons included, without the buttons without a ring, and stops at the end; ← goes back', async () => {
     await startOn(barFixture);
     press('down');
     const visited = [ringNames()[0]];
@@ -354,12 +367,11 @@ describe('W10: ←/→ walk the row of buttons with a ring', () => {
     expect(trusted()).toEqual([]);
   });
 
-  it('a button without a ring is skipped, and one that is not shown is not walked to (a title without the episodes button)', async () => {
+  it('a button that is not shown is not walked to (a title without the episodes button)', async () => {
     await startOn(barFixture);
     element('[data-uia="control-episodes"]').remove();
     press('down');
-    press('right');
-    press('right');
+    walkTo('control-next');
 
     expect(press('right')).toBe('ring');
     expect(ringNames()).toEqual(['control-audio-subtitle']);
@@ -368,7 +380,7 @@ describe('W10: ←/→ walk the row of buttons with a ring', () => {
   it('`repeat` in the row does nothing: the ring stands, `none`, and the count for hiding starts again', async () => {
     await startOn(barFixture);
     press('down');
-    press('right');
+    walkTo('control-volume-high');
     const before = nudges().length;
 
     expect(press('right', true)).toBe('none');
@@ -399,6 +411,107 @@ describe('W10: ←/→ walk the row of buttons with a ring', () => {
     expect(nudges().length).toBe(before + 1);
     expect(clicks).toEqual([]);
     expect(trusted()).toEqual([]);
+  });
+});
+
+describe('W10 (backlog-28): the seek buttons have a ring', () => {
+  it('→ walks play/pause, −10 s, +10 s, volume, next episode, episodes, audio and subtitles, speed; the eighth → is `none`; ← walks it back', async () => {
+    await startOn(barFixture);
+    press('down');
+    const forward = [ringNames()[0]];
+    const results: string[] = [];
+
+    for (let step = 0; step < ROW.length; step++) {
+      results.push(press('right')!);
+      forward.push(ringNames()[0]);
+    }
+
+    expect(forward).toEqual([...ROW, 'control-speed']);
+    expect(results).toEqual([...ROW.slice(1).map(() => 'ring'), 'none']);
+    const backward = [ringNames()[0]];
+    for (let step = 0; step < ROW.length; step++) {
+      results.push(press('left')!);
+      backward.push(ringNames()[0]);
+    }
+    expect(backward).toEqual([...ROW].reverse().concat('control-play-pause-play'));
+    expect(results.slice(ROW.length)).toEqual([...ROW.slice(1).map(() => 'ring'), 'none']);
+    expect(trusted()).toEqual([]);
+    expect(clicks).toEqual([]);
+  });
+
+  it('← from the volume goes through +10 s and −10 s to play/pause, and the fourth ← is `none`', async () => {
+    await startOn(barFixture);
+    press('down');
+    walkTo('control-volume-high');
+
+    for (const expected of ['control-forward10', 'control-back10', 'control-play-pause-play']) {
+      expect(press('left')).toBe('ring');
+      expect(ringNames()).toEqual([expected]);
+    }
+    expect(press('left')).toBe('none');
+    expect(ringNames()).toEqual(['control-play-pause-play']);
+  });
+
+  it.each([
+    ['−10 s', 'control-back10', BACK10],
+    ['+10 s', 'control-forward10', FORWARD10],
+  ])('OK on %s: one untrusted click on the button, `player`, no trusted key, and the ring is still on it 5.5 s after the key', async (_name, uia, selector) => {
+    await startOn(barFixture);
+    press('down');
+    walkTo(uia);
+    expect(ringNames()).toEqual([uia]);
+
+    expect(press('ok')).toBe('player');
+
+    expect(clicks).toEqual([element(selector)]);
+    expect(trusted()).toEqual([]);
+    expect(ringed()).toEqual([element(selector)]);
+    await vi.advanceTimersByTimeAsync(BAR_RING_MS - 500);
+    expect(ringNames()).toEqual([uia]);
+    expect(press('ok')).toBe('player');
+    expect(clicks).toEqual([element(selector), element(selector)]);
+  });
+
+  const HIDERS: Array<[string, (target: HTMLElement) => void]> = [
+    ['removed from the DOM', (target) => target.remove()],
+    ['`visibility: hidden`', (target) => void (target.style.visibility = 'hidden')],
+  ];
+  it.each(HIDERS)('a title without the −10 s button (%s): → from play/pause goes to +10 s', async (_name, hide) => {
+    await startOn(barFixture);
+    hide(element(BACK10));
+    press('down');
+
+    expect(press('right')).toBe('ring');
+
+    expect(ringNames()).toEqual(['control-forward10']);
+  });
+
+  it('without both seek buttons → from play/pause goes to the volume, as before', async () => {
+    await startOn(barFixture);
+    element(BACK10).remove();
+    element(FORWARD10).remove();
+    press('down');
+
+    expect(press('right')).toBe('ring');
+
+    expect(ringNames()).toEqual(['control-volume-high']);
+  });
+
+  it('the back, flag and full-screen controls never have a ring on the way through the row', async () => {
+    await startOn(barFixture);
+    press('down');
+    const seen = new Set(ringNames());
+    for (let step = 0; step < ROW.length; step++) {
+      press('right');
+      ringNames().forEach((name) => seen.add(name));
+    }
+    for (let step = 0; step < ROW.length; step++) {
+      press('left');
+      ringNames().forEach((name) => seen.add(name));
+    }
+
+    expect(NO_RING.filter((name) => seen.has(name))).toEqual([]);
+    expect(NO_RING.every((name) => element(`[data-uia="${name}"]`) !== null)).toBe(true);
   });
 });
 
@@ -474,8 +587,7 @@ describe('OK on the ring of the bar', () => {
   it('next episode: one click on the control, `player` (Vitest only: a live click would start another episode)', async () => {
     await startOn(barFixture);
     press('down');
-    press('right');
-    press('right');
+    walkTo('control-next');
     expect(ringNames()).toEqual(['control-next']);
 
     expect(press('ok')).toBe('player');
@@ -679,7 +791,7 @@ describe('W11: holding and hiding', () => {
     await startOn(barFixture);
     press('down');
     await vi.advanceTimersByTimeAsync(4000);
-    press('right');
+    walkTo('control-volume-high');
     await vi.advanceTimersByTimeAsync(4000);
 
     expect(ringNames()).toEqual(['control-volume-high']);
@@ -688,7 +800,7 @@ describe('W11: holding and hiding', () => {
   it('W7: Netflix hides the button with the ring (removed or `visibility: hidden`): the ring goes in the first tick, the shown skip button gets it', async () => {
     await startOn(skipFixture);
     press('down');
-    press('right');
+    walkTo('control-volume-medium');
     expect(ringNames()).toEqual(['control-volume-medium']);
 
     element('[data-uia="control-volume-medium"]').style.visibility = 'hidden';

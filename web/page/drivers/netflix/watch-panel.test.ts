@@ -179,7 +179,7 @@ const press = (key: string) => {
 /** The way to the panel (ticket 13.6): ↓ shows the bar with the ring on play/pause, then → along the row to the audio and subtitle button. */
 const toButton = () => {
   press('down');
-  for (let i = 0; i < 3; i++) press('right');
+  for (let i = 0; i < 5; i++) press('right');
   return press('right');
 };
 const openByBar = () => {

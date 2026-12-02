@@ -47,9 +47,9 @@
             the `watch-keys-bar` record says which it was (`controlsHidden`).
             (1) down: within 3 s one outer ring on play/pause (`ringUia` starts with `control-play-pause-`), no inset ring, `paused`
             and `t` unchanged, no new `trustedKeyDispatched`, `keydown` unchanged, `pageActionResult {target: ring}`, screenshot
-            `watch-bar.png`. (2) right: the ring is on another control of the row of W10 (play/pause, volume, next episode, episodes,
-            audio and subtitles, speed), `ring`. (3) 4 s after the key (counted from the key, not from the end of its checks): the same ring and a shown bar (the moves of the driver hold the
-            bar past the 2.5 s of Netflix). (4) left: the ring is back on play/pause. (5) right, at most 5 times, until `ringUia` is
+            `watch-bar.png`. (2) right: the ring is on another control of the row of W10 (play/pause, -10 s, +10 s, volume, next
+            episode, episodes, audio and subtitles, speed), `ring`. (3) 4 s after the key (counted from the key, not from the end of its checks): the same ring and a shown bar (the moves of the driver hold the
+            bar past the 2.5 s of Netflix). (4) left: the ring is back on play/pause. (5) right, at most 6 times, until `ringUia` is
             `control-audio-subtitle`; each key must change the ring. (6) OK, only now: within 5 s the audio and subtitle panel is open
             with one inset ring, on the selected subtitle item (the evidence names its column and `selected`, never its language), 0
             outer rings, `paused` and `t` unchanged, no new `trustedKeyDispatched`, `keydown` unchanged, `pageActionResult {target:

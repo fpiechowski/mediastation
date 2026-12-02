@@ -23,7 +23,16 @@ const CLOSE_MS = 1200;
 const LEAVE = ['pointerout', 'pointerleave', 'mouseout', 'mouseleave'];
 const HOVER = ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove'];
 // The row of W10, from the left, in `watch-bar.html`.
-const ROW = ['control-play-pause-play', 'control-volume-high', 'control-next', 'control-episodes', 'control-audio-subtitle', 'control-speed'];
+const ROW = [
+  'control-play-pause-play',
+  'control-back10',
+  'control-forward10',
+  'control-volume-high',
+  'control-next',
+  'control-episodes',
+  'control-audio-subtitle',
+  'control-speed',
+];
 
 const rect = (left: number, top: number, width: number, height = 100) => ({ left, right: left + width, top, bottom: top + height, width, height, x: left, y: top }) as DOMRect;
 const everything = () => [...document.querySelectorAll<HTMLElement>('*')];

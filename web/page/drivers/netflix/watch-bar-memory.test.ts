@@ -17,7 +17,16 @@ const PLAYER = '[data-uia="player"]';
 const TIMELINE = '[data-uia="timeline"]';
 const AUDIO = '[data-uia="control-audio-subtitle"]';
 const PANEL = '[data-uia="selector-audio-subtitle"]';
-const ROW = ['control-play-pause-play', 'control-volume-high', 'control-next', 'control-episodes', 'control-audio-subtitle', 'control-speed'];
+const ROW = [
+  'control-play-pause-play',
+  'control-back10',
+  'control-forward10',
+  'control-volume-high',
+  'control-next',
+  'control-episodes',
+  'control-audio-subtitle',
+  'control-speed',
+];
 const OTHER_EPISODE_ID = '82000103';
 const LEAVE = ['pointerout', 'pointerleave', 'mouseout', 'mouseleave'];
 // What Netflix draws after a click on the button (measured 1.5 s) and removes after leave events (1.2 s).
@@ -236,6 +245,17 @@ describe('↓ with and without a memory (W1, D1, D3)', () => {
     expect(ringNames()).toEqual(['control-next']);
   });
 
+  it.each(['control-back10', 'control-forward10'])('a seek button (backlog-28): OK on %s is a use, so Back and ↓ ring it again (W1)', async (uia) => {
+    await startWatching();
+    useButton(uia);
+    expect(back()).toBe(true);
+    expect(ringed()).toEqual([]);
+
+    expect(press('down')).toBe('ring');
+
+    expect(ringNames()).toEqual([uia]);
+  });
+
   it('the timeline: → there (`player`), Back, ↓ puts the outer ring on `timeline`, and ↓ from it goes to play/pause', async () => {
     await startWatching();
     press('down');
@@ -279,7 +299,8 @@ describe('↓ with and without a memory (W1, D1, D3)', () => {
     expect(back()).toBe(true);
     element('[data-uia="control-play-pause-play"]').style.visibility = 'hidden';
     expect(press('down')).toBe('ring');
-    expect(ringNames()).toEqual(['control-volume-high']);
+    // The first button of the row is now −10 s (W10 gives the seek buttons a ring).
+    expect(ringNames()).toEqual(['control-back10']);
   });
 
   it('the timeline is not on the bar that shows buttons: play/pause', async () => {

@@ -9,10 +9,12 @@ import type { FocusEngine } from '../../runtime/focus';
 import { dispatchMouse, PLAYER, shownOnWatch, WATCH_VIEW, withoutScroll, type ActionTarget } from './watch-dom';
 import { openPanel, openPanelFromBar } from './watch-panel-controller';
 
-// The row of buttons with a ring in the order of W10, from the left. Without a ring stay `control-nav-back`, `control-flag`, `control-back10`,
-// `control-forward10` and `control-fullscreen-enter`. Netflix changes the `data-uia` of play/pause on a click, so the slot is a kind, not an id.
+// The row of buttons with a ring in the order of W10, from the left. Without a ring stay `control-nav-back`, `control-flag` and
+// `control-fullscreen-enter`. Netflix changes the `data-uia` of play/pause on a click, so the slot is a kind, not an id.
 const SLOTS = [
   { slot: 'play-pause', selector: '[data-uia^="control-play-pause-"]' },
+  { slot: 'back10', selector: '[data-uia="control-back10"]' },
+  { slot: 'forward10', selector: '[data-uia="control-forward10"]' },
   { slot: 'volume', selector: '[data-uia^="control-volume-"]' },
   { slot: 'next', selector: '[data-uia="control-next"]' },
   { slot: 'episodes', selector: '[data-uia="control-episodes"]' },
@@ -222,9 +224,9 @@ export function barAction(
     ringOn(focus, next.element, next.slot);
     return 'ring';
   }
-  // OK is a click (W1), except on the volume, where a click toggles the mute (W3). The buttons of the panels open their panels (13.6–13.8), each its
-  // own way (`openPanelFromBar`).
-  if (current.slot === 'play-pause' || current.slot === 'next') {
+  // OK is a click (W1), except on the volume, where a click toggles the mute (W3). The seek buttons (−10 s, +10 s) are an untrusted click too: the ring
+  // stays on the button, and Netflix does the seek. The buttons of the panels open their panels (13.6–13.8), each its own way (`openPanelFromBar`).
+  if (current.slot === 'play-pause' || current.slot === 'back10' || current.slot === 'forward10' || current.slot === 'next') {
     current.element.click();
     remember(title, current.slot);
     return 'player';

@@ -398,16 +398,16 @@ describe('kind of target per branch', () => {
       document.querySelector('[data-uia="watch-video"]')!.append(document.importNode(panel, true));
     });
 
-    // ↓ shows the bar with the ring on play/pause, → walks the row (volume, then the button of this fixture), OK opens the panel (13.6).
+    // ↓ shows the bar with the ring on play/pause, → walks the row (−10 s, +10 s, volume, then the button of this fixture), OK opens the panel (13.6).
     press('down');
-    for (let step = 0; step < 2; step++) press('right');
+    for (let step = 0; step < 4; step++) press('right');
     press('ok');
     press('down');
     press('ok');
 
     expect(ringed().map(nameOf)).toEqual(['subtitle-item-2']);
     expect(clicks).toEqual([button, ringed()[0]]);
-    expect(targets()).toEqual(['ring', 'ring', 'ring', 'panel', 'ring', 'panel']);
+    expect(targets()).toEqual(['ring', 'ring', 'ring', 'ring', 'ring', 'panel', 'ring', 'panel']);
   });
 
   it('ring: an arrow on the player that rings a skip button the tick has not reached yet', async () => {

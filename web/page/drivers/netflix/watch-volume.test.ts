@@ -25,7 +25,16 @@ const LEAVE = ['pointerout', 'pointerleave', 'mouseout', 'mouseleave'];
 const HOVER = ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'pointermove', 'mousemove'];
 // The sequence of one step on the slider: the pointer arrives, goes down with the button held, goes up and clicks (D3).
 const PRESS = [...HOVER, 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'];
-const ROW = ['control-play-pause-play', 'control-volume-high', 'control-next', 'control-episodes', 'control-audio-subtitle', 'control-speed'];
+const ROW = [
+  'control-play-pause-play',
+  'control-back10',
+  'control-forward10',
+  'control-volume-high',
+  'control-next',
+  'control-episodes',
+  'control-audio-subtitle',
+  'control-speed',
+];
 // The rail of the stand-in: 150 px high from y = 600 (its bottom is 0 %, its top 100 %).
 const RAIL_TOP = 600;
 const RAIL_HEIGHT = 150;

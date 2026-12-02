@@ -13,7 +13,16 @@ import { BAR_RING_MS } from './watch-bar-controller';
 const config: PageConfig = { binding: '__msBridge', deliverEvent: '__msDeliver', service: 'netflix', driverVersion: '0.0.0' };
 const PLAYER = '[data-uia="player"]';
 const TIMELINE = '[data-uia="timeline"]';
-const ROW = ['control-play-pause-play', 'control-volume-high', 'control-next', 'control-episodes', 'control-audio-subtitle', 'control-speed'];
+const ROW = [
+  'control-play-pause-play',
+  'control-back10',
+  'control-forward10',
+  'control-volume-high',
+  'control-next',
+  'control-episodes',
+  'control-audio-subtitle',
+  'control-speed',
+];
 // The keys the driver may send (AD-1).
 const ALLOWED = ['Space', 'ArrowLeft', 'ArrowRight'];
 const ON_TIMELINE = ['pointerover', 'pointerenter', 'pointermove', 'pointerdown', 'pointerup', 'pointerout', 'pointerleave', 'mouseover', 'mouseenter', 'mousemove', 'mousedown', 'mouseup', 'mouseout', 'mouseleave', 'click'];
@@ -227,7 +236,8 @@ describe('↑ and ↓ between the row and the timeline (W1, D1)', () => {
     element('[data-uia="control-speed"]').style.visibility = 'hidden';
     element('[data-uia="control-play-pause-play"]').style.visibility = 'hidden';
     expect(press('down')).toBe('ring');
-    expect(ringNames()).toEqual(['control-volume-high']);
+    // The first button of the row is now −10 s (W10 gives the seek buttons a ring).
+    expect(ringNames()).toEqual(['control-back10']);
 
     press('up');
     for (const uia of ROW) element(`[data-uia="${uia}"]`).style.visibility = 'hidden';

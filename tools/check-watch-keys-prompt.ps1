@@ -10,7 +10,7 @@
     knows, and dot-sources the step file once per case. The simulated player: OK on a playing video sends `Space` and
     pauses, OK on a paused one plays without a key, the side arrows send their key and seek by a fixed number of seconds
     per case, up does nothing, down shows the control bar with the ring on play/pause (ticket 13.6), right and left move the
-    ring along its row of six buttons without a key and without a wrap, OK on the audio and subtitle button opens the panel
+    ring along its row of eight buttons without a key and without a wrap, OK on the audio and subtitle button opens the panel
     with one inset ring on the subtitle selection, the arrows walk the ring in the open panel without a key (down off the
     selection, up back, left to the audio selection, right back to the subtitle selection), Back closes the panel and puts the
     ring on its button (ticket 12.9, W5), Back on the bar hides it, the idle controls read as hidden, and every
@@ -126,8 +126,8 @@ $WatchPromptStateExpression = 'GUARD-STATE'
 $vks = @{ left = 0x25; up = 0x26; right = 0x27; down = 0x28; ok = 0x0D; back = 0xA6 }
 $kindOf = @{}
 foreach ($pair in $vks.GetEnumerator()) { $kindOf[[int]$pair.Value] = $pair.Key }
-# The row of the bar with a ring, in the order of W10 (ticket 13.6): the fifth place (index 4) is the audio and subtitle button, the sixth speed.
-$SimRow = 'control-play-pause-play', 'control-volume-high', 'control-next', 'control-episodes', 'control-audio-subtitle', 'control-speed'
+# The row of the bar with a ring, in the order of W10 (ticket 13.6; the seek buttons since backlog-28): the seventh place (index 6) is the audio and subtitle button, the eighth speed.
+$SimRow = 'control-play-pause-play', 'control-back10', 'control-forward10', 'control-volume-high', 'control-next', 'control-episodes', 'control-audio-subtitle', 'control-speed'
 $app = [pscustomobject]@{ Id = 4242 }
 $window = [IntPtr]::Zero
 
@@ -220,7 +220,7 @@ function Send-SideKey {
         $Sim.backs.Add($true)
         $Sim.afterBack = $Sim.actions.Count
         if ($Sim.sideCloses) {
-            $button = if ($Sim.side -ceq 'volume') { 1 } elseif ($Sim.side -ceq 'speed') { 5 } else { 3 }
+            $button = if ($Sim.side -ceq 'volume') { 3 } elseif ($Sim.side -ceq 'speed') { 7 } else { 5 }
             $Sim.side = $null
             if ($Sim.sideRingBack) { $Sim.barRing = $button }
         }
@@ -263,7 +263,7 @@ function Send-SimKey {
         $s.afterBack = $s.actions.Count
         if ($s.panel) {
             # W5: the panel closes and the ring goes to its button on the bar.
-            if ($s.closes) { $s.panel = $false; $s.insetRings = 0; $s.panelRing = $null; if ($s.ringAfterPanelBack) { $s.barRing = 4 } }
+            if ($s.closes) { $s.panel = $false; $s.insetRings = 0; $s.panelRing = $null; if ($s.ringAfterPanelBack) { $s.barRing = 6 } }
         }
         elseif ($s.onTimeline -and $s.hidesBar) { $s.onTimeline = $false }
         elseif ($null -ne $s.barRing -and $s.hidesBar) { $s.barRing = $null }
@@ -300,21 +300,21 @@ function Send-SimKey {
     # The ring on the bar (W1, W10): the arrows walk the row without a key and without a wrap, OK is a click on the button.
     if ($null -ne $s.barRing) {
         switch ($Kind) {
-            'right' { if ($s.barRing -lt 5 -and -not $s.barStuck) { $s.barRing++; if ($s.film -and $s.barRing -eq 3) { $s.barRing++ }; $s.targets.Add('ring') } else { $s.targets.Add('none') } }
-            'left' { if ($s.barRing -gt 0 -and -not $s.barStuck) { $s.barRing--; if ($s.film -and $s.barRing -eq 3) { $s.barRing-- }; $s.targets.Add('ring') } else { $s.targets.Add('none') } }
+            'right' { if ($s.barRing -lt 7 -and -not $s.barStuck) { $s.barRing++; if ($s.film -and $s.barRing -eq 5) { $s.barRing++ }; $s.targets.Add('ring') } else { $s.targets.Add('none') } }
+            'left' { if ($s.barRing -gt 0 -and -not $s.barStuck) { $s.barRing--; if ($s.film -and $s.barRing -eq 5) { $s.barRing-- }; $s.targets.Add('ring') } else { $s.targets.Add('none') } }
             'ok' {
                 $used = $s.barRing
-                if ($s.barRing -eq 4) {
+                if ($s.barRing -eq 6) {
                     if ($s.opens) { $s.targets.Add('panel'); $s.barRing = $null; $s.panel = $true; $s.insetRings = 1; $s.panelRing = [pscustomobject]@{ column = $s.ringColumn; selected = $true; last = $s.selectedLast } }
                     else { $s.targets.Add('none') }
                 }
-                elseif ($s.barRing -eq 1) {
+                elseif ($s.barRing -eq 3) {
                     # The volume button (ticket 13.8): the pointer arrives and the panel opens with the ring on the slider.
                     if ($s.volumeOpenFails) { $s.targets.Add('none') }
                     else { $s.targets.Add('panel'); $s.side = 'volume'; $s.sidePos = 0; $s.barRing = $null }
                 }
-                elseif ($s.barRing -eq 5 -or $s.barRing -eq 3) {
-                    $sideName = if ($s.barRing -eq 5) { 'speed' } else { 'episodes' }
+                elseif ($s.barRing -eq 7 -or $s.barRing -eq 5) {
+                    $sideName = if ($s.barRing -eq 7) { 'speed' } else { 'episodes' }
                     if ($s.sideOpenFails -cne $sideName) {
                         $s.targets.Add('panel')
                         $s.side = $sideName
@@ -343,7 +343,7 @@ function Send-SimKey {
                 $s.targets.Add('ring')
                 # Ticket 13.9 (W1): the ring goes to the control used last for this title, and to play/pause without one.
                 if ($null -ne $s.memory -and "$($s.memory)" -ceq 'timeline') { $s.onTimeline = $true; $s.rowBefore = 0 }
-                elseif ($null -ne $s.memory) { $s.barRing = [int]$s.memory; if ($s.film -and $s.barRing -eq 3) { $s.barRing = 0 } }
+                elseif ($null -ne $s.memory) { $s.barRing = [int]$s.memory; if ($s.film -and $s.barRing -eq 5) { $s.barRing = 0 } }
                 else { $s.barRing = 0 }
             }
             else { $s.targets.Add('none') }
@@ -366,8 +366,8 @@ function Start-Sleep {
     if ($Seconds -ge 3 -or $Milliseconds -ge 3000) {
         # A side panel that Netflix closes while the step waits for it to stand.
         $s = $script:sim
-        if ($null -ne $s.side -and $s.side -ceq 'volume' -and $s.volumeLeaves) { $s.side = $null; $s.barRing = 1 }
-        elseif ($null -ne $s.side -and $s.side -cne 'volume' -and $s.sideLeaves) { $button = if ($s.side -ceq 'speed') { 5 } else { 3 }; $s.side = $null; $s.barRing = $button }
+        if ($null -ne $s.side -and $s.side -ceq 'volume' -and $s.volumeLeaves) { $s.side = $null; $s.barRing = 3 }
+        elseif ($null -ne $s.side -and $s.side -cne 'volume' -and $s.sideLeaves) { $button = if ($s.side -ceq 'speed') { 7 } else { 5 }; $s.side = $null; $s.barRing = $button }
         return
     }
     # Shorter waits do not sleep either: nothing in the simulated player moves with time, and the 500 ms after each press added minutes to the run.
@@ -533,7 +533,7 @@ $ok = $ok -and $memTimeline.Count -eq 1 -and $memTimeline[0].ringUia -ceq 'timel
 $ok = $ok -and $memBack.Count -eq 1 -and $memBack[0].rings -eq 0 -and @($memBack[0].handled)[0] -eq $true -and $memBack[0].screens -eq 0 -and $memBack[0].dispatched -eq 0
 # The bar record holds the row as the step walked it: play/pause, then the ring along the row, back, and on to the button.
 $barKeys = @($bar[0].steps | ForEach-Object { "$($_.key):$($_.ringUia)" })
-$ok = $ok -and ($barKeys -join ',') -ceq 'down:control-play-pause-play,right:control-volume-high,hold:control-volume-high,left:control-play-pause-play,right:control-volume-high,right:control-next,right:control-episodes,right:control-audio-subtitle' -and ($bar[0].targets -join ',') -ceq 'ring,ring,ring,ring,ring,ring,ring'
+$ok = $ok -and ($barKeys -join ',') -ceq 'down:control-play-pause-play,right:control-back10,hold:control-back10,left:control-play-pause-play,right:control-back10,right:control-forward10,right:control-volume-high,right:control-next,right:control-episodes,right:control-audio-subtitle' -and ($bar[0].targets -join ',') -ceq 'ring,ring,ring,ring,ring,ring,ring,ring,ring'
 # Ticket 13.10 (DW-156): the arrow of c leaves one record with its outcome, and the way back records both reads.
 $leftRecord = @(Get-Records 'watch-keys-paused-left')
 $ok = $ok -and $leftRecord.Count -eq 1 -and $leftRecord[0].outcome -ceq 'seek' -and $leftRecord[0].inTime -eq $true -and $leftRecord[0].dispatched -eq 1 -and @($leftRecord[0].series).Count -ge 1 -and $leftRecord[0].after.keydown -eq ($leftRecord[0].before.keydown + 1) -and $null -ne $leftRecord[0].sinceRightMs -and $leftRecord[0].bounds.from -eq ($leftRecord[0].landed - 21) -and $null -ne $r.watchKeys.returnOffsetAfter -and @(Get-Records 'watch-keys-r5').Count -eq 0
@@ -827,7 +827,7 @@ Report -Name 'speed-ring-off' -Ok $ok -Detail $why
 
 # The speed of the video changes with the OK on the button: the problem names the speed before and after.
 $sim = New-Sim
-$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'ok' -and $Sim.barRing -eq 5) { $Sim.rate = 1.5 } }
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'ok' -and $Sim.barRing -eq 7) { $Sim.rate = 1.5 } }
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran)"
 $ok = $null -eq $r.thrown -and $r.ran -eq $true -and @($sim.problems | Where-Object { $_ -ceq 'watch-keys-speed-open: the speed went from 1 to 1.5' }).Count -eq 1
@@ -897,7 +897,7 @@ Report -Name 'volume-not-opened' -Ok $ok -Detail $why
 
 # OK on the volume button changes the volume or the mute (a click would toggle it): the problem names both values, and the step runs on.
 $sim = New-Sim
-$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'ok' -and $Sim.barRing -eq 1) { $Sim.muted = $true } }
+$sim.onKey = { param($Sim, $Kind, $N) if ($Kind -ceq 'ok' -and $Sim.barRing -eq 3) { $Sim.muted = $true } }
 $r = Invoke-Step
 $why = "problems [$($sim.problems -join '; ')], thrown '$($r.thrown)', ran $($r.ran)"
 $ok = $null -eq $r.thrown -and $r.ran -eq $true -and $sim.problems.Count -ge 1 -and $sim.problems[0] -like 'watch-keys-volume-open: the volume went from 0.5 (muted False) to 0.5 (muted True)*'

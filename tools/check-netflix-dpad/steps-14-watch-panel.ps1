@@ -8,8 +8,8 @@
     is at the top of that file. Split from it for its line limit (check-dpad-verdict.ps1, case split-files).
 #>
 if ($MyInvocation.InvocationName -ne '.') { throw 'steps-14-watch-panel.ps1 is dot-sourced by tools/check-netflix-dpad.ps1; run that script.' }
-# The row of buttons of the control bar that take a ring (W10, ticket 13.6), by the start of their `data-uia`, in the order of the bar.
-$script:WatchBarRow = @('control-play-pause-', 'control-volume-', 'control-next', 'control-episodes', 'control-audio-subtitle', 'control-speed')
+# The row of buttons of the control bar that take a ring (W10, ticket 13.6; the seek buttons since backlog-28), by the start of their `data-uia`, in the order of the bar.
+$script:WatchBarRow = @('control-play-pause-', 'control-back10', 'control-forward10', 'control-volume-', 'control-next', 'control-episodes', 'control-audio-subtitle', 'control-speed')
 
 function Get-BarSlot {
     # The place of a ringed control in the row of the bar, or -1 for no ring and for a control outside the row.
@@ -291,11 +291,11 @@ function Test-WatchPanel {
     }
     if ($target -cne 'ring') { Problem "watch-keys-bar-left: pageActionResult [$target], expected [ring]" }
 
-    # (5) right, at most 5 times, to the audio and subtitle button. Each key must change the ring: a key that does nothing is a stop,
+    # (5) right, at most 6 times (-10 s, +10 s, volume, next episode, episodes, audio and subtitles), to the audio and subtitle button. Each key must change the ring: a key that does nothing is a stop,
     # because OK on any other control must never be sent (`control-next` would start another episode).
     $reached = $false
     $at = $back
-    for ($press5 = 1; $press5 -le 5 -and -not $reached; $press5++) {
+    for ($press5 = 1; $press5 -le 6 -and -not $reached; $press5++) {
         $previous = $at.ringUia
         $target = & $press 'right' "watch-keys-bar-right-$press5"
         [void](Wait-For -Seconds 3 -Condition { $uia = (Get-WatchProbe).ringUia; -not [string]::IsNullOrEmpty($uia) -and $uia -cne $previous })
@@ -311,7 +311,7 @@ function Test-WatchPanel {
         $reached = $at.ringUia -ceq 'control-audio-subtitle'
     }
     if (-not $reached) {
-        Problem "watch-keys-bar-walk: the ring is on '$($at.ringUia)' after 5 presses of right, expected control-audio-subtitle"
+        Problem "watch-keys-bar-walk: the ring is on '$($at.ringUia)' after 6 presses of right, expected control-audio-subtitle"
         & $saveBar
         Stop-WatchPanel -At 'watch-keys-bar-walk' -Reason 'the ring did not reach the audio and subtitle button, so the step stops before OK and Back'
     }
