@@ -699,28 +699,59 @@ public class NativeAppHostTests
         Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
     }
 
+    /// <summary>
+    /// The start holds in the image paths while it searches, the probe adopts the same process first, then the start is released: its registration
+    /// loses, so the start must report the probe's session through the fallback and start nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_probe_that_adopts_while_a_start_is_searching_gives_the_start_that_session_and_no_process_start()
+    {
+        var rig = new Rig { BlockFirstImagePaths = true };
+        var adopted = rig.Adoptable(700);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        Assert.True(rig.ImagePathsEntered.Wait(Wait, Ct));
+        rig.Port.Probe(new ProbeExisting(5, AppId));
+        await rig.WaitPosted(1);
+        rig.ReleaseImagePaths.Set();
+        await rig.WaitCompleted(1);
+
+        Assert.Equal(
+            [
+                new AppWindowAttached(AppId, 7001, 700, Adopted: true),
+                new AppWindowAttached(AppId, 7001, 700, Adopted: true),
+                new CommandCompleted(1),
+            ],
+            rig.Posted);
+        Assert.Empty(rig.Starts);
+        Assert.Empty(rig.PostedCloses);
+        Assert.False(adopted.HasExited);
+    }
+
+    /// <summary>
+    /// A probe and a start race for the same live process. Every check holds for any thread order and for a probe that ends after the start's
+    /// <see cref="CommandCompleted"/>: the probe starts nothing, closes nothing and completes no command, so the test waits for state, not time.
+    /// </summary>
     [Fact]
     public async Task A_probe_racing_a_start_gives_one_session_and_no_process_start()
     {
         for (var round = 0; round < 50; round++)
         {
             var rig = new Rig();
-            rig.Adoptable(700);
+            var adopted = rig.Adoptable(700);
 
             var probe = Task.Run(() => rig.Port.Probe(new ProbeExisting(5, AppId)), Ct);
             var start = Task.Run(() => rig.Port.Start(new StartApp(1, AppId)), Ct);
             await Task.WhenAll(probe, start);
             await rig.WaitCompleted(1);
-            await Task.Delay(100, Ct);
 
             Assert.Empty(rig.Starts);
+            Assert.Empty(rig.PostedCloses);
+            Assert.DoesNotContain(rig.Posted, m => m is CommandFailed);
             Assert.Single(rig.Posted, m => m is CommandCompleted);
             Assert.All(rig.Posted.OfType<AppWindowAttached>(), m => Assert.Equal(new AppWindowAttached(AppId, 7001, 700, Adopted: true), m));
             Assert.InRange(rig.Posted.OfType<AppWindowAttached>().Count(), 1, 2);
-
-            rig.Port.Stop(new StopApp(9, AppId));
-            await rig.AdvanceUntil(() => rig.Posted.Any(m => m is CommandCompleted { CmdId: 9 }));
-            Assert.Single(rig.Posted, m => m is ProcessExited);
+            Assert.False(adopted.HasExited);
         }
     }
 
