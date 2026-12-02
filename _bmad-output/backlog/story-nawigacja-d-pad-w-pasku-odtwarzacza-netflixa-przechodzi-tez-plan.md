@@ -3,7 +3,7 @@ title: 'Nawigacja D-pad w pasku odtwarzacza Netflixa przechodzi też przez przyc
 type: feature
 ticket: '28'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '6e8b97fdcd94beba40d7e90957b63e5388f399e6'
 route: full
 route_source: pinned
