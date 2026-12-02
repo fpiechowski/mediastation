@@ -763,6 +763,8 @@ public class MoonlightHostTests
         var stoppedAt = rig.Time.GetUtcNow();
 
         rig.Port.Stop(new StopApp(2, AppId));
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405).
+        await rig.WaitLog("moonlightQuit");
         await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
         await rig.Settled(4);
 
