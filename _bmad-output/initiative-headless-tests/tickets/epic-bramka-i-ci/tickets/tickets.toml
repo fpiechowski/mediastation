@@ -32,8 +32,9 @@ id = 3
 type = "story"
 title = "DW-348: test porzuconego mutexu nie jest czerwony w pełnym biegu"
 description = """Zamyka DW-348 jako stabilizację bramki: `SingleInstanceTests.An_abandoned_mutex_is_taken_with_a_warning` (`tests/MediaStation.App.Tests/SingleInstanceTests.cs`) bywa czerwony w pełnym `dotnet test`, choć osobno przechodzi. Poprawka tylko w teście (wg DW-348): unikalna nazwa mutexu na test i jawne czekanie na koniec wątku, który porzuca mutex, przed asercją. `src/MediaStation.App/SingleInstance.cs` zostaje bez zmian, chyba że plan pokaże, że test nie może zastąpić nazwy z produkcji; wtedy wstrzyknięcie nazwy przez istniejący punkt rozszerzenia, nie nowa funkcja. Ticket zapisuje ustaloną przyczynę w DW-348 wg konwencji `deferred-work.md`.
-Decision (2026-12-02 (auto), Sofia): ticket stoi przed skryptem bramki, bo bramka z niestabilnym testem daje losowy `GATE FAIL`. Test nie ma cechy `Desktop`: nie otwiera okna ani nie bierze foregroundu."""
-verify = """(1) Pełny `dotnet test --filter "Category!=Desktop"` zielony 5 razy z rzędu bez zmiany kodu między biegami (kody wyjścia w planie); to wyjątek od reguły „raz”, bo stabilizacja flaky testu jest celem ticketu. (2) `SingleInstanceTests` osobno 5 z 5 zielone. (3) Test używa unikalnej nazwy mutexu na przypadek i czeka na wątek porzucający (czytanie diffu). (4) `git diff --stat` pokazuje tylko `SingleInstanceTests.cs` i wpis DW-348. Punkty żywe: `not-applicable`, powód `live checks off`."""
+Decision (2026-12-02 (auto), Sofia): ticket stoi przed skryptem bramki, bo bramka z niestabilnym testem daje losowy `GATE FAIL`. Test nie ma cechy `Desktop`: nie otwiera okna ani nie bierze foregroundu.
+Decision (2026-12-02 (auto), Epic Lead): przyjęto poprawkę ticketu 2.3 na dowodzie `SingleInstanceTests` (5 z 5 pełnych biegów i 5 z 5 osobnych zielone, commit eb72758). Pełny bieg padł 2 razy z 5 na innych testach: `NativeAppHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start` (DW-395, bieg 3) i `SupervisorRunTests.A_wrong_file_is_unreadable_at_once_and_three_failed_starts_give_only_the_backoff_and_no_rollback` (DW-406, bieg 5). Punkt (1) jest zawężony do `SingleInstanceTests`; stabilizacja tych dwóch testów to ticket 12."""
+verify = """(1) Pełny `dotnet test --filter "Category!=Desktop"` biegnie 5 razy z rzędu bez zmiany kodu między biegami (kody wyjścia w planie); to wyjątek od reguły „raz”, bo stabilizacja flaky testu jest celem ticketu. Żaden z 5 biegów nie jest czerwony przez `SingleInstanceTests`; inne czerwone testy są nazwane i śledzone we własnych wpisach DW (DW-395, DW-406) i w tickecie 12. (2) `SingleInstanceTests` osobno 5 z 5 zielone. (3) Test używa unikalnej nazwy mutexu na przypadek i czeka na wątek porzucający (czytanie diffu). (4) `git diff --stat` pokazuje tylko `SingleInstanceTests.cs` i wpis DW-348. Punkty żywe: `not-applicable`, powód `live checks off`."""
 covers = ["R8"]
 after = []
 hitl = false
@@ -52,6 +53,18 @@ hitl = false
 risk = "low"
 
 [[entry]]
+id = 12
+type = "story"
+title = "DW-395 i DW-406: dwa flaky testy (NativeAppHost, SupervisorRun) nie są czerwone w pełnym biegu"
+description = """Zamyka DW-395 i DW-406 jako stabilizację bramki. Dwa testy bywają czerwone w pełnym `dotnet test`, choć osobno przechodzą: `NativeAppHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start` (`tests/MediaStation.Core.Tests/NativeAppHostTests.cs`; DW-395: sonda adopcji wygrywa z poleceniem startu, `CommandFailed Unexpected` zamiast `CommandCompleted`) i `SupervisorRunTests.A_wrong_file_is_unreadable_at_once_and_three_failed_starts_give_only_the_backoff_and_no_rollback` (`SupervisorRunProbationFileTests.cs:483`; DW-406, wykryty w biegu 5 ticketu 2.3). Poprawka tylko w testach: deterministyczne zsynchronizowanie wyścigu (czekanie na stan, nie na czas), bez zmiany kodu produktu. Jeśli plan pokaże, że `Unexpected` przy adopcji w trakcie startu to błąd kodu (DW-395 dopuszcza taką ocenę), plan to nazywa, zawęża poprawkę do minimum i zapisuje wniosek w DW. Ticket zapisuje ustaloną przyczynę obu testów w DW-395 i DW-406 wg konwencji `deferred-work.md`.
+Decision (2026-12-02 (auto), Epic Lead i Sofia): ticket powstał, bo ticket 3 (DW-348) przyjęto na dowodzie `SingleInstanceTests`, a jego pełny bieg 5 razy padł 2 razy na tych dwóch testach (bieg 3 i bieg 5). Stoi przed skryptem bramki (ticket 4), bo bramka z `GATE FAIL` na każdą czerwień dałaby przez nie losowy wynik. Testy nie mają cechy `Desktop`."""
+verify = """(1) Pełny `dotnet test --filter "Category!=Desktop"` zielony 5 razy z rzędu bez zmiany kodu między biegami (kody wyjścia w planie); to wyjątek od reguły „raz”, bo stabilizacja flaky testów jest celem ticketu. (2) Oba testy osobno 5 z 5 zielone (klasy `NativeAppHostTests` i `SupervisorRunTests`). (3) Żaden z dwóch testów nie zależy od kolejności wątków ani od czasu: czeka na stan (czytanie diffu). (4) `git diff --stat` pokazuje tylko pliki testów i wpisy DW-395 i DW-406 (plus plan); `src/` bez zmian, chyba że plan nazwał błąd w produkcji. (5) DW-395 i DW-406 mają zapisaną przyczynę. Punkty żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R8"]
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
 id = 4
 type = "story"
 title = "tools/run-gates.ps1: L0–L2, raport i kod wyjścia (tracer)"
@@ -61,7 +74,7 @@ Test w `MediaStation.Core.Tests` (wzór `ReleaseWorkflowTests`) czyta `tools/run
 Decision (2026-12-02 (auto), Sofia): ticket zaczyna od L0–L2 i raportu, bo to najcieńsza ścieżka przez skrypt, raport i kod wyjścia; self-testy i czyste testy dochodzą w ticketach 5 i 6. `-SelfTest` bramki nie woła `run-all-check-selftests.ps1` (rekurencja)."""
 verify = """(1) `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` i to samo w `powershell -NoProfile -ExecutionPolicy Bypass -File`: exit 0 i `GATE PASS`; ze stubem `skipped=1` albo krokiem FAIL: `GATE FAIL` i exit różny od 0. (2) Pełny bieg `tools/run-gates.ps1` na tej maszynie: `PASS <krok>` dla każdego kroku, `DOTNET passed=<n> failed=0 skipped=0 desktopExcluded=<n>` z `desktopExcluded` równym liczbie testów klas z cechą `Desktop` (policzonej osobno w planie), `GATE PASS`, exit 0; pełny wynik w `-LogDir`. (3) Test w Core.Tests czyta skrypt i jest zielony. (4) Drugi bieg czeka na mutex (self-test z zajętym mutexem), nie startuje równolegle. (5) Żaden krok nie startuje aplikacji ani Edge z oknem (czytanie skryptu). Punkty żywe: `not-applicable`, powód `live checks off`."""
 covers = ["R8", "R10"]
-after = [2, 3, 11]
+after = [2, 3, 11, 12]
 hitl = false
 risk = "medium"
 

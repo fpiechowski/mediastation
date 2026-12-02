@@ -4318,8 +4318,9 @@ location: `tests/MediaStation.Core.Tests/NativeAppHostTests.cs` (`A_probe_racing
 source_spec: epic-daily-use, kontrola scalenia 14.12 (gałąź zmienia tylko `web/shell` i DESIGN.md, bez C#)
 severity: low (test wyścigu: jedna porażka po 14 s w pełnym przebiegu obu projektów; ten sam kod przeszedł zielono w kontrolach scalenia 14.4, 14.6 i 14.7 oraz na `master` po 14.7, 5639 testów)
 reason: Komunikat: `No CommandCompleted 1; facts: AppWindowAttached { AppId = plex, Hwnd = 7001, RootPid = 700, Adopted = True }, CommandFailed { CmdId = 1, ErrorCode = Unexpected }`. Sonda adopcji wygrała z poleceniem startu i polecenie skończyło się `Unexpected`, a test oczekuje `CommandCompleted`. Zależność od kolejności wątków albo od czasu pod obciążeniem; przyczyny nie ustalono. Poprawka (test albo kod): deterministyczne zsynchronizowanie sondy i startu w teście, albo sprawdzenie, czy `Unexpected` przy adopcji w trakcie startu to błąd kodu.
-owner: initiative-headless-tests
+owner: epic-bramka-i-ci (ticket 2.12)
 status: open
+Update 2026-12-02 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): wrócił w tickecie 2.3, bieg 3 z 5 pełnych `dotnet test --filter "Category!=Desktop"` (gałąź ticketu zmienia tylko `SingleInstanceTests`). Właściciel `epic-bramka-i-ci` (był: initiative-headless-tests); ticket 2.12 (tracker MED-37) stabilizuje ten test i DW-406. Przyczyna nieustalona; status zostaje open.
 
 ### DW-396: Pid wyciszonego procesu bez sesji wychodzi z dziennika bez odciszenia, więc następna sesja tego procesu może wrócić wyciszona.
 origin: retro epic-daily-use (B4, B5, B18), 2026-11-29 (auto), Sofia, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4418,3 +4419,12 @@ reason: `Assert.All` w linii 781 oczekuje `12:00:00.0`, a dostaje `12:00:00.1`. 
 owner: initiative-headless-tests (epic-bramka-i-ci: Epic Lead dopisuje ticket obok ticketu 3 (DW-348) przy dopracowaniu epiki, przed ticketem skryptu bramki)
 status: open
 Update 2026-12-02 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Epic Lead dopisał ticket 2.11 w epic-bramka-i-ci (tracker MED-36), obok ticketu 2.3 (DW-348), przed ticketem 2.4 (skrypt bramki). Ticket jeszcze nie zbudowany: przyczyna nieustalona; status zostaje open.
+
+### DW-406: `SupervisorRunTests.A_wrong_file_is_unreadable_at_once_and_three_failed_starts_give_only_the_backoff_and_no_rollback` bywa czerwony w pełnym `dotnet test`.
+origin: ticket 2.3 (epic-bramka-i-ci), bieg 5 z 5 pełnych `dotnet test --filter "Category!=Desktop"`, 2026-12-02 (auto), Epic Lead i Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/SupervisorRunProbationFileTests.cs:483` (`SupervisorRunTests.A_wrong_file_is_unreadable_at_once_and_three_failed_starts_give_only_the_backoff_and_no_rollback`)
+source_spec: epic-bramka-i-ci, ticket 2.3 (handoff `blocked`: weryfikacja (1) niespełniona przez inne testy)
+severity: low (test środowiska: 1 porażka w 5 pełnych biegach; gałąź ticketu 2.3 zmienia tylko `SingleInstanceTests`, więc to nie jej skutek)
+reason: Test padł w biegu 5 z 5 pełnych biegów ticketu 2.3, w biegach 1 do 4 przeszedł. Przyczyny nie ustalono; prawdopodobnie zależność od czasu albo kolejności wątków pod obciążeniem pełnego przebiegu. Poprawka (tylko test, o ile plan nie wskaże błędu w produkcji): zsynchronizować test ze stanem supervisora zamiast z czasem. Naprawia ticket 2.12 razem z DW-395.
+owner: epic-bramka-i-ci
+status: open
