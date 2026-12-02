@@ -34,8 +34,12 @@ public class DesktopTraitGuardTests
         @"\b(?:record\s+(?:class|struct)|record|class|struct|interface|enum)\s+(?<name>@?[A-Za-z_]\w*)",
         RegexOptions.CultureInvariant);
 
-    // A test attribute opens an attribute list or follows another attribute in it (`[Trait(...), Fact]`); `[SkippableFact]` and `[FactAttribute]` count too.
-    private static readonly Regex TestAttribute = new(@"[\[,]\s*(?:Xunit\.)?\w*(?:Fact|Theory)(?:Attribute)?\b", RegexOptions.CultureInvariant);
+    // A test attribute stands in an attribute list that opens a line or follows `]`, `{`, `}` or `;`. It is the first item of the list or
+    // follows another item (`[Trait(...), Fact]`); `[SkippableFact]` and `[FactAttribute]` count too. An indexer or an argument such as
+    // `map[keyTheory]` or `f(a, lastFact)` in the middle of a line does not count. The regex runs on the view without literal text.
+    private static readonly Regex TestAttribute = new(
+        @"(?<=^[ \t]*|[\]{};][ \t]*)\[(?:[^\[\]]*,)?\s*(?:Xunit\.)?\w*(?:Fact|Theory)(?:Attribute)?\s*[\](,]",
+        RegexOptions.CultureInvariant | RegexOptions.Multiline);
 
     private static readonly Regex DesktopTrait = new(
         @"\bTrait(?:Attribute)?\s*\(\s*""Category""\s*,\s*""Desktop""\s*\)", RegexOptions.CultureInvariant);
@@ -70,8 +74,8 @@ public class DesktopTraitGuardTests
     {
         var analyses = AnalyzeAppTests();
 
+        // No count of Assert.Skip calls here: zero calls is the state DW-347 aims at, so it must pass. The in-memory tests prove the reader.
         Assert.True(analyses.Count > 0, $"the guard found no .cs file in {AppTestsFolder}");
-        Assert.True(analyses.Sum(a => a.SkipCalls) > 0, "the guard found no Assert.Skip call; the reader is broken");
 
         var violations = analyses.SelectMany(a => a.SkipViolations).ToArray();
         Assert.True(
@@ -331,6 +335,30 @@ public class DesktopTraitGuardTests
         var source = "namespace Sample;\n\npublic class FooTests\n{\n    " + attribute + "\n    public void T() { PInvoke.SendInput(1, null, 40); }\n}\n";
 
         var analysis = Analyze("FooTests.cs", source);
+
+        Assert.True(Assert.Single(analysis.Types).IsTest);
+        Assert.Single(analysis.ApiViolations);
+    }
+
+    [Theory]
+    [InlineData("var x = map[keyTheory];")]
+    [InlineData("Use(a, lastFact);")]
+    [InlineData("int[] all = [first, LastFact];")]
+    public void A_name_that_ends_in_Fact_or_Theory_inside_code_does_not_make_a_test_class(string statement)
+    {
+        var source = "namespace Sample;\n\npublic class Helper\n{\n    public void Run()\n    {\n        " + statement
+            + "\n        PInvoke.SendInput(1, null, 40);\n    }\n}\n";
+
+        var analysis = Analyze("Helper.cs", source);
+
+        Assert.False(Assert.Single(analysis.Types).IsTest);
+        Assert.Empty(analysis.ApiViolations);
+    }
+
+    [Fact]
+    public void A_test_attribute_after_a_brace_on_the_same_line_makes_a_test_class()
+    {
+        var analysis = Analyze("FooTests.cs", "namespace Sample;\npublic class FooTests { [Fact] public void T() { PInvoke.SendInput(1, null, 40); } }\n");
 
         Assert.True(Assert.Single(analysis.Types).IsTest);
         Assert.Single(analysis.ApiViolations);

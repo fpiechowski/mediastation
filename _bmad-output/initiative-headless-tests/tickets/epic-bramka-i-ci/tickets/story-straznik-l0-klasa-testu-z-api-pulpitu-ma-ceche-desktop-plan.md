@@ -206,3 +206,30 @@ The guard tests are in Core.Tests, which the gate run covers. No Desktop test, a
 - Follow-up review recommended: `true` (two medium entries patched). Unverified risk: the broadened `TestAttribute` (`\w*Fact` or `\w*Theory` after `[` or `,`) had no independent review; it can only make the guard stricter, not weaker.
 - Verification: record under `## Verification` (rows 1-7). Final gate run `dotnet test MediaStation.slnx --filter "Category!=Desktop"` exit 0, 5800 passed, 0 failed, log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.2-dev-test-2.log`. Red proof (trait removed from `OskKeyShapeTests`) exit 2, then restored (`git diff --quiet` exit 0). Live items: `not-applicable`, reason `live checks off`.
 - Residual risks: AC 4 says `--explicit` in the exe help; the exe lists `-explicit` (xUnit native, single dash) and `dotnet test --help` lists `--explicit`; the AC text of the plan was not edited (under Open of the handoff). A P/Invoke helper in a separate file stays outside the guard (Design Notes).
+
+## Independent review
+
+Review 2.2 (`bmad-review`, full: lenses adversarial, edge-case-hunter with this plan as claims, verification-gap; editorial lenses not applicable to code), ran on ALDER, 2026-12-02, base `c0b5c1c266b9bbc2e8d5722e46a1038ef3b8373f` (ancestor of HEAD, checked). Diff reviewed: `master...53f0744` without `_bmad-output`. The earlier Review Triage Log and `also_consider` of Auto Run Result were not trusted; each finding below was weighed again.
+
+**Findings: 24** (adversarial 14, edge-case-hunter 9, verification-gap 0). Overlap: 7 findings appear in both lenses (signal, not noise).
+
+**Triage**
+- `patch` Real-file self-check `the guard found no Assert.Skip call` (adversarial, edge-case): zero `Assert.Skip` calls is the state DW-347 aims at, and the contract names only three counters (files, files with an API, classes with the trait). Removed; the in-memory tests prove the reader.
+- `patch` `TestAttribute` too broad (adversarial, edge-case; the independent pass that the dev stage asked for): `[\[,]\s*\w*(Fact|Theory)` matched any comma or indexer in a body (`map[keyTheory]`, `f(a, lastFact)`), so a non-test class became a test class (false violation; it also inflated the sanity count). Now the list must open a line or follow `]`, `{`, `}` or `;`, and the name must end at `]`, `(` or `,`. New tests: `A_name_that_ends_in_Fact_or_Theory_inside_code_does_not_make_a_test_class` (3), `A_test_attribute_after_a_brace_on_the_same_line_makes_a_test_class`. The 5 cases of `A_test_attribute_in_any_position_of_the_list_makes_a_test_class` still pass.
+- `patch` DW-301 doc comment (adversarial): `--explicit on` also runs every other test the filter selects; it now names `--explicit only` / `-explicit only` and says the method skips without `MEDIASTATION_DW301_RUNS`.
+- `defer` (DW-406): API in a helper in another file, `partial`, base class; nested public test class without its own trait (and the reverse false violation); class with inherited tests only; skips other than `Assert.Skip*`; `notepad` in an identifier; `#if` unknown to the lexer; other test projects not scanned. All outside the contract of this ticket; none occurs in the repo today.
+- `reject` Wider closed list (`MessageBox.Show(...)`, `.Activate()`, `SetCursorPos`, production wrappers such as `KeyInjector`): the intent fixes the list; a wider list is a change of AD-20, not a defect of this build.
+- `reject` Trait as constants or a custom trait attribute not recognised: the failure is loud (a false violation), never a silent pass.
+- `reject` `IsExplicit` tied to `void` and the first match: the one real method is `public void`; a change fails loudly in `The_DW301_measurement_is_explicit`.
+- `reject` `bin/`/`obj/` excluded only at the project root, `*.g.cs`: App.Tests has no subfolders; generated sources live under `obj/`, which is excluded.
+- `accepted` (Ticket Lead decision, auto, 2026-12-02): AC 4 says the exe `--help` lists `--explicit`; it lists `-explicit` (xUnit native runner, single dash), and `dotnet test --help` lists `--explicit`. Not a defect.
+
+**Verification of the patches (ALDER, 2026-12-02)**
+
+| # | Command | Exit | Result |
+|---|---------|------|--------|
+| 1 | `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~DesktopTraitGuardTests"` | 0 | 45 passed, 0 failed (41 + 4 new) |
+| 2 | same run with the `[Trait("Category", "Desktop")]` line of `OskKeyShapeTests.cs` removed (temporary) | 2 | 1 failed: `OskKeyShapeTests.cs: class OskKeyShapeTests uses .Show() but has no [Trait("Category", "Desktop")]`; then `git checkout` and `git diff --quiet` exit 0 |
+| 3 | merge check `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (once), log `%TEMP%\mediastation-briefs\2.2-review-test-1.log` | 2 | 5804 total, 5803 passed, 1 failed, 0 skipped. Red: `MediaStation.Core.Tests.MoonlightHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start` (`The start did not complete.`, `MoonlightHostTests.cs:1645`); this branch does not touch that file or `src/`. Not investigated (brief). |
+
+Live items: `not-applicable`, reason `live checks off`. No Desktop test, app, Edge or `tools/check-*` ran.

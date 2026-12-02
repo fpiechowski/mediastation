@@ -4418,3 +4418,12 @@ reason: `Assert.All` w linii 781 oczekuje `12:00:00.0`, a dostaje `12:00:00.1`. 
 owner: initiative-headless-tests (epic-bramka-i-ci: Epic Lead dopisuje ticket obok ticketu 3 (DW-348) przy dopracowaniu epiki, przed ticketem skryptu bramki)
 status: open
 Update 2026-12-02 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): Epic Lead dopisał ticket 2.11 w epic-bramka-i-ci (tracker MED-36), obok ticketu 2.3 (DW-348), przed ticketem 2.4 (skrypt bramki). Ticket jeszcze nie zbudowany: przyczyna nieustalona; status zostaje open.
+
+### DW-406: Strażnik L0 cechy `Desktop` (`DesktopTraitGuardTests`, ticket 2.2) nie widzi kilku dróg do pulpitu i do pominięć poza swoim kontraktem.
+origin: niezależny review ticketu 2.2, 2026-12-02 (auto), Review 2.2; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/DesktopTraitGuardTests.cs` — `Analyze`, `DesktopApis`, `SkipCall`, `AnalyzeAppTests`
+source_spec: `initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-straznik-l0-klasa-testu-z-api-pulpitu-ma-ceche-desktop-plan.md`, `## Independent review`
+severity: low
+reason: Strażnik trzyma się kontraktu ticketu 2.2 (wykrycie API po pliku, wymóg cechy po klasie najwyższego poziomu, tylko `Assert.Skip*`, tylko `tests/MediaStation.App.Tests`). Poza nim zostają: (1) pomocnik z API z listy w osobnym pliku, `partial class` albo klasa bazowa z testami w innym pliku; (2) zagnieżdżona publiczna klasa testowa bez własnej cechy w klasie z cechą (xUnit nie dziedziczy cechy do klasy zagnieżdżonej), i odwrotnie: zagnieżdżona klasa z cechą w klasie bez niej daje fałszywe naruszenie; (3) klasa, która dziedziczy `[Fact]` i nie ma własnego; (4) pominięcia inne niż `Assert.Skip*`: `[Fact(Skip = ...)]`, `SkipWhen =`/`SkipUnless =`, `SkipException`, goły `Skip(` po `using static Xunit.Assert`; (5) `notepad` liczy się też w identyfikatorze (np. klasa z `Notepad` w nazwie), jak każe kontrakt; (6) dyrektywy preprocesora (`#if`) nie są znane lekserowi; (7) inne projekty testów (`MediaStation.Core.Tests`) nie są skanowane. Dziś żaden z tych przypadków nie występuje w repo (sprawdzone grep, brak `#if` w App.Tests). Zakres: osobny ticket, który zmienia kontrakt strażnika (AD-20), z testami w pamięci dla każdego przypadku.
+owner: initiative-headless-tests (epic-bramka-i-ci: Epic Lead decyduje przy dopracowaniu epiki)
+status: open
