@@ -3,7 +3,7 @@ title: 'DW-405: test odpowiedzi hosta (quit) nie jest czerwony w pełnym biegu'
 type: bugfix
 ticket: '11'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '9072cdf916dadbdafd13185a2971a71dcb976ea5'
 route: full
 route_source: pinned
