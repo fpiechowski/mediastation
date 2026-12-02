@@ -3,7 +3,7 @@ title: 'Strażnik L0: klasa testu z API pulpitu ma cechę Desktop'
 type: feature
 ticket: '2'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: 'c0b5c1c266b9bbc2e8d5722e46a1038ef3b8373f'
 route: full
 route_source: pinned
