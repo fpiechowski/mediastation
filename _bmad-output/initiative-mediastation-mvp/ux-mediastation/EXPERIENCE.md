@@ -163,7 +163,7 @@ Szczegóły:
 | Wiele kart | Video | Poziomy wiersz, najnowsza z lewej, bez limitu, przewijany strzałkami |
 | Pusta Audio | Audio | Empty state z jednym zdaniem; brak fokusowalnych elementów — fokus zostaje na zakładce. Ilustracja: [`mockups/key-home-game.html`](mockups/key-home-game.html) |
 | Błąd konfiguracji (AD-11) | Shell | Pełnoekranowy komunikat do autora |
-| Profile gate | Netflix | Po starcie i po wybudzeniu ServiceDriver/PageRuntime rozpoznaje ekran `profiles` i stawia fokus na ostatnio używanym profilu, ale go nie wybiera; profil wybiera Eliza jednym OK |
+| Profile gate | Netflix | Po starcie i po wybudzeniu ServiceDriver/PageRuntime rozpoznaje ekran `profiles` i stawia fokus na ostatnio używanym profilu, ale go nie wybiera; profil wybiera Eliza jednym OK. **Zmiana profilu z `browse`** (2026-12-02 (auto), backlog-26, AD-6 „Nagłówek i wyszukiwarka”): ↑ do nagłówka, → do ikony profilu (ostatni cel rzędu nagłówka), OK. Driver nie klika ikony; woła `navigate('/ProfilesGate')`, więc menu profilu się nie otwiera. Bramka pokazuje profile z ringiem na ostatnio używanym profilu, a Eliza wybiera profil jednym OK. Back na `browse` dalej wraca na Home (tabela Back) |
 | Wylogowany Netflix | Netflix | Ekran logowania Netflixa as-is; klawisz Home ratuje; logowanie to sprawa autora (wariant OSK) |
 | Limit („Too many people…”) | Netflix | Ekran Netflixa bez komunikatu MediaStation; PageRuntime stawia fokus na głównej akcji („Spróbuj ponownie”) |
 | Błąd (`error`) | Netflix | Jak limit: ekran Netflixa as-is, fokus na głównej akcji |
@@ -183,6 +183,7 @@ Szczegóły:
 - Powrót na Home → ostatni kafelek. Zimny start/wybudzenie → pierwszy kafelek Video, a bez kafelków Video pierwszy kafelek pierwszej niepustej zakładki (kolejność Video, Audio, Game; DW-48). Awaria na pierwszym planie → kafelek Failed. Alt+Tab na ekran główny → fokus tam, gdzie był w shellu, bez nowego `focusRequest`.
 - Góra z rzędu zakładek → przycisk aktualizacji, gdy jest widoczny; inaczej nic.
 - W Netflixie: w modalu akcje mają pierwszeństwo przed geometrią, fokus zawężony do dialogu; na `/watch` klawisze według „Odtwarzacz Netflixa (`watch`)” niżej: OK pauza, ←/→ ±10 s, ↓ pasek kontrolek z ringiem (DW-159, 2026-11-09; pasek 2026-11-28 (auto)).
+- W Netflixie nagłówek `browse` to rząd: odnośniki `nav-*`, ikona i pole wyszukiwania, a na końcu ikona profilu (2026-12-02 (auto), backlog-26, AD-6). OK na ikonie profilu otwiera bramkę profili (State Patterns → Profile gate). Logo, dzwonek i profil dzieci nie dostają ringu.
 - Przejście fokusu ok. 150 ms ease-out.
 
 **Scroll Home (wiersz „Do oceny”)** — geometria: `DESIGN.md` → Layout & Spacing
@@ -258,7 +259,7 @@ Reguły W1–W11 to kryteria dla drivera Netflixa i PageRuntime. W1–W10 są de
 | Netflix `watch` | `history.back`, także przy przycisku pominięcia i nakładce przerywającej |
 | Netflix `modal` / `title` | Zamknięcie |
 | Netflix `search` | → `browse` |
-| Netflix `browse` / `profiles` (`root:true`) | → Home (Netflix w Background na pauzie); jeśli strona nie potwierdzi obsługi Back w ~500 ms, host wraca na Home |
+| Netflix `browse` / `profiles` (`root:true`) | → Home (Netflix w Background na pauzie); jeśli strona nie potwierdzi obsługi Back w ~500 ms, host wraca na Home. Back nie otwiera bramki profili; do zmiany profilu służy ikona profilu w nagłówku (2026-12-02 (auto), backlog-26) |
 | Moonlight | `back=key:Escape` — Back idzie do gry; klawisz Home to jedyne wyjście |
 | Plex / natywne | `back=home` |
 | OSK — rząd wariantów otwarty | Zamyka rząd wariantów, fokus wraca na klawisz bazowy |
@@ -298,7 +299,7 @@ Reguły W1–W11 to kryteria dla drivera Netflixa i PageRuntime. W1–W10 są de
 
 ## Accessibility Floor
 
-- Wszystko z D-pada: każda akcja osiągalna strzałkami + OK/Back/Home (OSK w Plexie i UI Moonlighta także przyciskiem Klawiatura, który otwiera ją wszędzie), na odtwarzaczu Netflixa także kontrolki paska z ringiem: napisy, język dźwięku, odcinki, prędkość, głośność odtwarzacza i oś czasu (W1–W11, 2026-11-28 (auto)); nic nie wymaga celowania.
+- Wszystko z D-pada: każda akcja osiągalna strzałkami + OK/Back/Home (OSK w Plexie i UI Moonlighta także przyciskiem Klawiatura, który otwiera ją wszędzie), na odtwarzaczu Netflixa także kontrolki paska z ringiem: napisy, język dźwięku, odcinki, prędkość, głośność odtwarzacza i oś czasu (W1–W11, 2026-11-28 (auto)), a na `browse` także zmiana profilu przez ikonę profilu w nagłówku (2026-12-02 (auto)); nic nie wymaga celowania.
 - Dokładnie jeden fokus, widoczny z 3 m i rozpoznawalny bez koloru (obrys + skala na kafelku; odwrócona pigułka na małych kontrolkach; obrys + ciemna obwódka w Netflixie). Ramka, którą Netflix rysuje wokół swojego panelu na `watch`, nie jest fokusem (W9). Świadomy wyjątek: przy OSK nad Plexem i UI Moonlighta pole aplikacji zachowuje własny wskaźnik fokusu, bo MediaStation go nie rysuje. Kontrast fokusu (non-text) ≥ 3:1 wobec przyległych kolorów, także na jasnym artworku (`DESIGN.md` → Colors).
 - Akcje i treść z fokusem w title-safe 5% (96px / 54px) — overscan TV ich nie utnie.
 - Tekst ≥ 24px; kontrast tekstu ≥ 5.5:1 (`DESIGN.md` → Colors).
@@ -436,7 +437,7 @@ DW-198, 2026-11-11 (auto). Uwaga użytkownika z odbioru epiki 12 (UM760, 2026-11
 | Przełączenie z zewnątrz (Alt+Tab) | Na shell: aplikacja z pierwszego planu przechodzi w tło jak po Home, tryb `shell`, fokus shella bez zmian (bez `focusRequest`). Na okno aplikacji w Background: aktywacja jak po OK na kafelku, bez autowznowienia. Obce okno: bez zmiany trybu, stanu i dźwięku; działa tylko Home z pilota. OSK zamykana przed przełączeniem na shell albo aplikację (U2/DW-44, 2026-10-27) | AD-5, AD-8, AD-15 |
 | Fokus startowy | Zimny start, restart, wybudzenie → `focusRequest{default, seq}` (Video, pierwszy kafelek; bez kafelków Video pierwszy kafelek pierwszej niepustej zakładki); UI stosuje każde nowe `seq` raz (R7, L31) | AD-10, AD-16 |
 | Zerwane CDP | Bez UI; D-pad niebuforowany; po `cdpReconnectTimeout` (30 s) → Failed (R8) | AD-7, AD-10, AD-11 |
-| Profil Netflixa | ServiceDriver/PageRuntime rozpoznaje `profiles` i fokusuje ostatnio używany profil, ale go nie wybiera (R9) | AD-7, AD-10 |
+| Profil Netflixa | ServiceDriver/PageRuntime rozpoznaje `profiles` i fokusuje ostatnio używany profil, ale go nie wybiera (R9). Od 2026-12-02 (auto, backlog-26): ikona profilu to ostatni cel nagłówka `browse`; OK na niej to `navigate('/ProfilesGate')` bez kliku, a Back na `browse` bez zmian (Home) | AD-6, AD-7, AD-10 |
 | Fokus w trybie `osk` | Host ogłasza stronie `osk{active}`; PageRuntime przełącza ring pola na `input-active`; jedyny fokus na klawiszu OSK (R1) | AD-7, AD-9 |
 | Fokus wstrzykiwany | Biały obrys + ciemna obwódka, promień elementu (`getComputedStyle`, fallback 4 px), bez skali (R4) | AD-7 |
 | Mapowanie `AppMenu` | Long-press OK (`phase: long`) na kafelku w `shell`; OK ma `press` dopiero na key-up przed progiem long | AD-8 |
@@ -492,7 +493,7 @@ Założenia z rundy triage „Dokończ” (A1–A26) i rozstrzygnięcia Reviewer
 | R6 | Stany kafelka: chip + linia stanu (tabela); ikony Material Symbols Rounded; copy „Chwilka…” | DESIGN → `chip-*`, Stany kafelka; EXPERIENCE → State Patterns, Voice and Tone, Chip |
 | R7 | Aplikacja pada na pierwszym planie → MediaStation wraca na Home, fokus na kafelku Failed | EXPERIENCE → Awarie w trakcie użycia, Model fokusu, J1, J4, Handoff |
 | R8 | Zerwane CDP przy żywym procesie: bez UI, klawisz Home ratuje, D-pad niebuforowany, po `cdpReconnectTimeout` = 30 s (`settings.json`) → Failed (AD-10, AD-11) | EXPERIENCE → Awarie w trakcie użycia, Klawisz Home, Handoff |
-| R9 | Profil Netflixa wybiera Eliza; driver tylko fokusuje ostatnio używany profil (też po wybudzeniu) | EXPERIENCE → Profile gate, J1 krok 3, Handoff |
+| R9 | Profil Netflixa wybiera Eliza; driver tylko fokusuje ostatnio używany profil (też po wybudzeniu); zmiana profilu z `browse` przez ikonę profilu w nagłówku (2026-12-02 (auto), backlog-26) | EXPERIENCE → Profile gate, Model fokusu, Back, J1 krok 3, Handoff |
 | R10 | **Zastąpione 2026-10-18** (`change-osk-everywhere-github-update`): Action `Keyboard` jest w MVP; OSK w Netflixie auto, w Plexie, UI Moonlighta i polach shella przyciskiem Klawiatura | EXPERIENCE → Foundation, IA, OSK, Deferred, Handoff |
 | R11 | Meta: wszystkie założenia obu spine'ów zebrane w jednej tabeli z id i miejscem (memlog L66); po potwierdzeniu 2026-10-17 tabela to ta sekcja, tagi inline usunięte | EXPERIENCE → Rozstrzygnięcia R/A |
 | R12 | OSK: QWERTY, „Usuń”, „Spacja”, „123”, „Gotowe”; znacznik wariantów na a c e l n o s z; `press` wstawia, `long` otwiera rząd wariantów bez litery bazowej, Back go zamyka | DESIGN → `osk-key`, `osk-variants-row`, Components; EXPERIENCE → OSK, Back, J3, Handoff |
