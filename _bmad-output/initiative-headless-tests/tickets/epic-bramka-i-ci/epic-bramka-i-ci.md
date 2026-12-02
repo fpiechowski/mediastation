@@ -5,7 +5,7 @@ parent: initiative-headless-tests
 covers: [R7, R8, R10]
 after: [epic-granica-zywego-checku]
 assignee: ""
-refined: false
+refined: true
 risk: medium
 ---
 
@@ -42,3 +42,6 @@ Skrypt bramki, `ci.yml`, `release.yml` (tylko wołanie bramki), `merge_checks` w
 - Decision (2026-12-02 (auto), Sofia): DW-347 i DW-348 mają `owner: initiative-headless-tests`; DW-347 wchodzi do epiki wprost, DW-348 jako stabilizacja bramki.
 - Decision (2026-12-02 (auto), Sofia): `merge_checks` leży w `_bmad/custom/fp-lead-core.toml`, który ma dziś niezacommitowane zmiany użytkownika; ticket zmienia ten plik dopiero po sprawdzeniu, czyje to zmiany.
 - Poza epiką: pytanie 4 badania (sesja interaktywna na `windows-latest`); App.Tests `Desktop` zostają poza CI (AD-18).
+- Decision (2026-12-02 (auto), Sofia, cięcie): dziesięć ticketów w kolejności: 1 skille `fp-ticket-lead` i `fp-verification` (A1 z retro 1, najpierw), 2 strażnik L0 cechy `Desktop`, 3 DW-348, 4 skrypt bramki z L0–L2 i raportem (tracer bullet), 5 self-testy, 6 czyste testy `check-*` i `-NoDesktop`, 7 `merge_checks`, 8 `ci.yml`, 9 `release.yml`, 10 dowód `GATE FAIL`. Skille leżą w `.agents/skills/` (`.claude/` jest w `.gitignore`; `.claude/skills/*` to junction).
+- Decision (2026-12-02 (auto), Sofia): zielony i czerwony bieg workflow na GitHubie wymaga pushu, a build go nie robi; Done when 3 i część Done when 4 (czerwony workflow) sprawdza odbiór użytkownika po scaleniu. Dowód budowy to testy statyczne workflow i lokalny bieg bramki.
+- Decision (2026-12-02 (auto), Sofia): kroki `test:edge` i test mapy zostają jako nazwane puste miejsca w skrypcie bramki (ticket 4); dochodzą od epik 4 i 3.
