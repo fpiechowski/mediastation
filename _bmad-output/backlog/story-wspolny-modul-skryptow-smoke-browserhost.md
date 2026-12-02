@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-10"
 remote: "nimbalyst://MED-10"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Skrypty smoke BrowserHost korzystają ze wspólnego modułu
