@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-36"
 remote: "nimbalyst://MED-36"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # DW-405: test odpowiedzi hosta (quit) nie jest czerwony w pełnym biegu
