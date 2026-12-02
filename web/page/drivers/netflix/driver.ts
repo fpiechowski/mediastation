@@ -1,6 +1,7 @@
 // ServiceDriver Netflixa (AD-6): selektory, budowa rzędów i rozpoznawanie ekranów; ruch i ring należą do silnika PageRuntime.
 // Rzędy to nagłówek, propozycje, rzędy karuzeli i wiersze wyników albo, przy otwartym modalu, wyłącznie rzędy modalu z przyciskami akcji na pierwszym miejscu.
-// OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. OK on the profile icon of the header does not click: it goes to the profile gate (`navigate`). Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
+// OK klika element z fokusem, a na polu wyszukiwania daje mu fokus DOM. Na bramce celem są tylko kafelki profili, a na `limit` i `error` tylko główna akcja.
+// OK on the profile icon of the header does not click: it goes to the profile gate by address (`navigate`, AD-6).
 // An OK without a ring on `browse` before any card is on the screen does nothing. Every key returns the kind of element it hit (`actionResult`).
 // Back: `root` odpowiada `false` i wychodzi na Home, a reszta sama wraca: modal i `title` zamyka przycisk karty, `search` link `nav-home`, a `watch` historia.
 // On `watch` without a prompt and without an overlay, OK and the side arrows are the trusted player keys and every other key does nothing.

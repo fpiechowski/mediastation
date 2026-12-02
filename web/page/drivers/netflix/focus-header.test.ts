@@ -15,7 +15,7 @@ const MODAL_SELECTOR = '[data-uia="modal-motion-container-DETAIL_MODAL"]';
 const ICON = '[data-uia="navigation+actions+search+icon"]';
 const FIELD = '[data-uia="navigation+actions+search+input"]';
 const PROFILE = '[data-uia="navigation+profile-menu+trigger"]';
-// Otwierają popupy bez celów albo dublują inne, więc nigdy nie są celem. Ikona profilu jest celem: OK na niej nawiguje na bramkę, bez kliku (AD-6).
+// They open popups without targets or duplicate other targets, so they are never a target. The profile icon is a target: OK on it goes to the gate, with no click (AD-6).
 const FORBIDDEN = ['navigation+logo', 'notification-bell', 'navigation+actions+kids', 'navigation+actions+search+submit'];
 
 const config: PageConfig = { binding: '__msBridge', deliverEvent: '__msDeliver', service: 'netflix', driverVersion: '0.0.0' };
@@ -482,7 +482,7 @@ describe('OK w nagłówku', () => {
   });
 });
 
-describe('ikona profilu w nagłówku', () => {
+describe('profile icon in the header', () => {
   const POINTER_EVENTS = ['pointerover', 'pointerenter', 'pointerdown', 'mouseover', 'mouseenter', 'mousedown', 'click'];
   type Sent = { type: string; id: unknown; payload: unknown };
   let sent: Sent[] = [];
@@ -490,7 +490,7 @@ describe('ikona profilu w nagłówku', () => {
   let historyBack: ReturnType<typeof vi.fn<() => void>>;
   let touched: string[] = [];
 
-  /** Prawdziwe okno z podstawioną nawigacją (wzór `testWindow()` z back.test.ts): jsdom nie nawiguje, a `location.assign` nie da się podmienić. */
+  /** The real window with a stubbed navigation (the pattern of `testWindow()` in back.test.ts): jsdom does not navigate, and `location.assign` cannot be replaced. */
   function pageWindow(): PageWindow {
     const location = {
       get pathname() {
@@ -519,7 +519,7 @@ describe('ikona profilu w nagłówku', () => {
     await settle();
   }
 
-  /** Nagłówek Netflixa za polem wyszukiwania, w kolejności dokumentu z pomiaru: profil dzieci, dzwonek, ikona profilu (wszystkie z rozmiarem w widoku). */
+  /** The header of Netflix after the search field, in the document order of the measurement: the kids profile, the bell, the profile icon (all sized and in view). */
   function addProfileIcon(): HTMLElement {
     const nav = document.querySelector<HTMLElement>('[data-uia="navigation"]')!;
     const made = (tag: string, name: string, left: number) => {
@@ -537,13 +537,13 @@ describe('ikona profilu w nagłówku', () => {
     return profile;
   }
 
-  /** Najwyżej 14 klawiszy, jak `rightUntil`, ale z komunikatem asercji, żeby regresja nie wyglądała jak błąd kompilacji ani brak testu. */
+  /** At most 14 keys, as `rightUntil`, but with an assertion message, so a regression reads as a failed assertion and not as a compile error. */
   function walkRightTo(target: HTMLElement, what: string): void {
     for (let i = 0; i < 14 && ringed()[0] !== target; i++) press('right');
-    expect(ringed().map(nameOf), `ring po → stoi na: ${what}`).toEqual([nameOf(target)]);
+    expect(ringed().map(nameOf), `ring after → stands on: ${what}`).toEqual([nameOf(target)]);
   }
 
-  /** Ring w nagłówku: z pierwszego rzędu góra (na `/search` jeszcze raz, bo wyżej są propozycje). */
+  /** Ring in the header: ↑ from the first row (on `/search` once more, because the suggestions are above the results). */
   function enterHeader(path: string): void {
     pressAll('down', 'up');
     if (path.startsWith('/search')) press('up');
@@ -577,20 +577,20 @@ describe('ikona profilu w nagłówku', () => {
       profile = addProfileIcon();
     });
 
-    it('→ z ikony wyszukiwania daje ring na ikonie profilu, kolejne → zostawia ring, ← wraca na ikonę wyszukiwania', () => {
+    it('→ from the search icon puts the ring on the profile icon, another → keeps it, ← goes back to the search icon', () => {
       toIcon();
 
-      expect(press('right'), 'klawisz → na ikonie wyszukiwania jest obsłużony').toBe('handled');
-      expect(ringed().map(nameOf), '→ z ikony wyszukiwania stawia ring na ikonie profilu').toEqual([nameOf(profile)]);
+      expect(press('right'), '→ on the search icon is handled').toBe('handled');
+      expect(ringed().map(nameOf), '→ from the search icon puts the ring on the profile icon').toEqual([nameOf(profile)]);
 
       press('right');
-      expect(ringed().map(nameOf), 'krawędź rzędu: → zostawia ring na ikonie profilu').toEqual([nameOf(profile)]);
+      expect(ringed().map(nameOf), 'row edge: → keeps the ring on the profile icon').toEqual([nameOf(profile)]);
 
       press('left');
-      expect(ringed().map(nameOf), '← z ikony profilu wraca na ikonę wyszukiwania').toEqual([nameOf(icon())]);
+      expect(ringed().map(nameOf), '← from the profile icon goes back to the search icon').toEqual([nameOf(icon())]);
     });
 
-    it('profil dzieci, dzwonek i logo dalej nie dostają ringu po drodze do ikony profilu', () => {
+    it('the kids profile and the bell still get no ring on the way to the profile icon', () => {
       pressAll('down', 'up');
       const seen = new Set<string>();
       for (let i = 0; i < 14; i++) {
@@ -598,92 +598,104 @@ describe('ikona profilu w nagłówku', () => {
         for (const element of ringed()) seen.add(nameOf(element)!);
       }
 
-      expect([...seen].filter((name) => FORBIDDEN.includes(name)), 'cele zakazane, które dostały ring').toEqual([]);
-      expect(seen.has(nameOf(profile)!), 'ikona profilu dostała ring').toBe(true);
+      expect([...seen].filter((name) => FORBIDDEN.includes(name)), 'forbidden targets that got a ring').toEqual([]);
+      expect(seen.has(nameOf(profile)!), 'the profile icon got a ring').toBe(true);
     });
 
-    it('OK na ikonie profilu: `location.assign` raz z bramką, bez kliku i zdarzeń wskaźnika, wynik `header`', () => {
+    it('OK on the profile icon: one `location.assign` with the gate, no click and no pointer events, the result is `header`', () => {
       pressAll('down', 'up');
-      walkRightTo(profile, 'ikona profilu');
+      walkRightTo(profile, 'the profile icon');
 
-      expect(press('ok'), 'OK na ikonie profilu jest obsłużone').toBe('handled');
+      expect(press('ok'), 'OK on the profile icon is handled').toBe('handled');
 
-      expect(assign, 'liczba wywołań `location.assign`').toHaveBeenCalledTimes(1);
-      expect(assign, 'adres bramki profili').toHaveBeenCalledWith('/ProfilesGate');
-      expect(clicks, 'kliknięte elementy').toEqual([]);
-      expect(touched, 'zdarzenia kliku i wskaźnika na ikonie profilu').toEqual([]);
-      expect(actionTargets().at(-1), 'ostatni `actionResult.target`').toBe('header');
-      expect(profileRing(), 'ring zostaje na ikonie profilu (nowy dokument i tak zastąpi stronę)').toEqual([profile]);
+      expect(assign, 'number of `location.assign` calls').toHaveBeenCalledTimes(1);
+      expect(assign, 'address of the profile gate').toHaveBeenCalledWith('/ProfilesGate');
+      expect(clicks, 'clicked elements').toEqual([]);
+      expect(touched, 'click and pointer events on the profile icon').toEqual([]);
+      expect(actionTargets().at(-1), 'target of the last `actionResult`').toBe('header');
+      expect(profileRing(), 'the ring stays on the profile icon (the new document replaces the page anyway)').toEqual([profile]);
     });
 
-    it('kolejne OK na ikonie profilu woła `navigate` jeszcze raz, nadal bez kliku', () => {
+    it('another OK on the profile icon calls `navigate` again, still without a click', () => {
       pressAll('down', 'up');
-      walkRightTo(profile, 'ikona profilu');
+      walkRightTo(profile, 'the profile icon');
 
       press('ok');
       press('ok');
 
-      expect(assign, 'liczba wywołań `location.assign` po dwóch OK').toHaveBeenCalledTimes(2);
-      expect(clicks, 'kliknięte elementy').toEqual([]);
+      expect(assign, 'number of `location.assign` calls after two OKs').toHaveBeenCalledTimes(2);
+      expect(clicks, 'clicked elements').toEqual([]);
     });
 
-    it('ring na ikonie profilu nie daje fokusu DOM', () => {
+    it('the ring on the profile icon gives no DOM focus', () => {
       pressAll('down', 'up');
-      walkRightTo(profile, 'ikona profilu');
+      walkRightTo(profile, 'the profile icon');
 
-      expect(focusins, '`focusin` po ringu na ikonie profilu').toEqual([]);
-      expect(document.activeElement, '`activeElement` po ringu na ikonie profilu').toBe(document.body);
+      expect(focusins, '`focusin` after the ring on the profile icon').toEqual([]);
+      expect(document.activeElement, '`activeElement` after the ring on the profile icon').toBe(document.body);
     });
 
-    it('pole otwarte: → z pola daje ring na ikonie profilu, ← z niej wraca na pole', () => {
+    it('open field: → from the field puts the ring on the profile icon, ← goes back to the field', () => {
       openField();
       pressAll('down', 'up');
-      walkRightTo(field(), 'pole wyszukiwania');
+      walkRightTo(field(), 'the search field');
 
       press('right');
-      expect(ringed().map(nameOf), '→ z pola stawia ring na ikonie profilu').toEqual([nameOf(profile)]);
+      expect(ringed().map(nameOf), '→ from the field puts the ring on the profile icon').toEqual([nameOf(profile)]);
 
       press('left');
-      expect(ringed().map(nameOf), '← z ikony profilu wraca na pole').toEqual([nameOf(field())]);
+      expect(ringed().map(nameOf), '← from the profile icon goes back to the field').toEqual([nameOf(field())]);
     });
 
-    it('ikona profilu z `visibility: hidden` nie jest celem: → z ikony wyszukiwania zostaje na niej', () => {
+    it('a profile icon with `visibility: hidden` is not a target: → from the search icon stays on it', () => {
       profile.style.visibility = 'hidden';
       toIcon();
 
       press('right');
 
-      expect(ringed().map(nameOf), 'ring po → z ikony wyszukiwania, gdy ikona profilu jest ukryta').toEqual([nameOf(icon())]);
-      expect(profileRing(), 'ring na ukrytej ikonie profilu').toEqual([]);
+      expect(ringed().map(nameOf), 'ring after → from the search icon when the profile icon is hidden').toEqual([nameOf(icon())]);
+      expect(profileRing(), 'ring on the hidden profile icon').toEqual([]);
     });
 
-    it('Back z ringiem na ikonie profilu: `handled:false`, bez nawigacji i kliku', () => {
+    it('Back with the ring on the profile icon: `handled:false`, no navigation and no click', () => {
       pressAll('down', 'up');
-      walkRightTo(profile, 'ikona profilu');
+      walkRightTo(profile, 'the profile icon');
 
-      expect(backRequest(), 'odpowiedź na Back').toEqual({ result: 'handled', handled: false, replies: 1 });
+      expect(backRequest(), 'reply to Back').toEqual({ result: 'handled', handled: false, replies: 1 });
 
-      expect(assign, '`location.assign` po Back').not.toHaveBeenCalled();
-      expect(historyBack, '`history.back` po Back').not.toHaveBeenCalled();
-      expect(clicks, 'kliknięte elementy').toEqual([]);
-      expect(profileRing(), 'ring po Back').toEqual([profile]);
+      expect(assign, '`location.assign` after Back').not.toHaveBeenCalled();
+      expect(historyBack, '`history.back` after Back').not.toHaveBeenCalled();
+      expect(clicks, 'clicked elements').toEqual([]);
+      expect(profileRing(), 'ring after Back').toEqual([profile]);
+    });
+  });
+
+  describe('/browse without the profile icon', () => {
+    it('header as before the change: → from the search icon keeps the ring, OK on it does not navigate', async () => {
+      await startPage(browse, '/browse');
+      toIcon();
+
+      press('right');
+
+      expect(ringed().map(nameOf), 'ring after → from the search icon, the last target of the row').toEqual([nameOf(icon())]);
+      expect(assign, '`location.assign` after the walk').not.toHaveBeenCalled();
     });
   });
 
   describe('/search', () => {
-    it('OK na ikonie profilu: `location.assign` raz z bramką, bez kliku, wynik `header`', async () => {
+    it('OK on the profile icon: one `location.assign` with the gate, no click, the result is `header`', async () => {
       await startPage(search, '/search?q=1');
       const profile = addProfileIcon();
       enterHeader('/search?q=1');
-      walkRightTo(profile, 'ikona profilu');
+      walkRightTo(profile, 'the profile icon');
 
-      expect(press('ok'), 'OK na ikonie profilu jest obsłużone').toBe('handled');
+      expect(press('ok'), 'OK on the profile icon is handled').toBe('handled');
 
-      expect(assign, 'liczba wywołań `location.assign`').toHaveBeenCalledTimes(1);
-      expect(assign, 'adres bramki profili').toHaveBeenCalledWith('/ProfilesGate');
-      expect(clicks, 'kliknięte elementy').toEqual([]);
-      expect(touched, 'zdarzenia kliku i wskaźnika na ikonie profilu').toEqual([]);
-      expect(actionTargets().at(-1), 'ostatni `actionResult.target`').toBe('header');
+      expect(assign, 'number of `location.assign` calls').toHaveBeenCalledTimes(1);
+      expect(assign, 'address of the profile gate').toHaveBeenCalledWith('/ProfilesGate');
+      expect(clicks, 'clicked elements').toEqual([]);
+      expect(touched, 'click and pointer events on the profile icon').toEqual([]);
+      expect(actionTargets().at(-1), 'target of the last `actionResult`').toBe('header');
     });
   });
 });
