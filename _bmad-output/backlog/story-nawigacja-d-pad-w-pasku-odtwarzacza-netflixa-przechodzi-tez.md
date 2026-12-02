@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-13"
 remote: "nimbalyst://MED-13"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Nawigacja D-pad w pasku odtwarzacza Netflixa przechodzi też przez przyciski przewijania
