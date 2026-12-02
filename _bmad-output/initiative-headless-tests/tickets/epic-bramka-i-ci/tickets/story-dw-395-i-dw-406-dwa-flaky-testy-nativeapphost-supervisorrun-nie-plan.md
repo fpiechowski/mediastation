@@ -3,19 +3,26 @@ title: 'DW-395 i DW-406: dwa flaky testy (NativeAppHost, SupervisorRun) nie są 
 type: bugfix
 ticket: '12'
 created: '2026-12-02'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: '9b1070fae153baf41f146def819bda02684cd0de'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Bliźniaczy MoonlightHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start ma kształt usunięty z testu Native (Task.Delay(20) i Stop w teście wyścigu).
+    evidence: |-
+      Istniał przed zmianą; plan zakazuje zmiany MoonlightHostTests.cs; ścieżka sonda kontra Stop zapisana w DW-408.
+    location: >-
+      tests/MediaStation.Core.Tests/MoonlightHostTests.cs:1632
+    severity: low
 ---
 
 <intent-contract>
@@ -76,9 +83,60 @@ deferred: []
 
 ## Implementation Notes
 
+Dev 2.12, 2026-12-02 (auto), ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Baza worktree `a9e06fa3263bdf092963fb6c3ec8437329b4a524` sprawdzona (`git merge-base --is-ancestor`, kod 0). `baseline_revision` = `9b1070fae153baf41f146def819bda02684cd0de`.
+
+**Pliki:**
+- `src/MediaStation.App/Hosts/ProcessAppHost.cs` -- `TryReportExisting`: jeden odczyt mapy sesji (`lock { hasSession = ContainsKey }`), gdy sesja jest: `return ReportAdoptedSession(command)`; gdy jej nie ma: `adopt` jak dotąd. Fallback i obsługa wyjątków bez zmian.
+- `tests/MediaStation.Core.Tests/NativeAppHostTests.cs` -- test wyścigu bez `Task.Delay` i bez `Stop` (asercje: `Starts` i `PostedCloses` puste, brak `CommandFailed`, jeden `CommandCompleted`, każdy `AppWindowAttached` równy `(AppId, 7001, 700, Adopted: true)`, ich liczba 1..2, `adopted.HasExited` fałsz); nowy test `A_probe_that_adopts_while_a_start_is_searching_gives_the_start_that_session_and_no_process_start` (start trzymany w `ImagePaths`, sonda adoptuje pierwsza, fallback; `Posted == [Attached, Attached, CommandCompleted(1)]`).
+- `tests/MediaStation.Core.Tests/SupervisorRunTests.cs` -- `CountingTimeProvider.CreateTimer`: najpierw `base.CreateTimer`, potem licznik (DW-406).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-395 i DW-406: `status: done 2026-12-02` i linia `Update` z przyczyną; nowy DW-408 (sonda kontra `Stop`, decyzja Ticket Leada: poza zakresem). CRLF zachowane.
+
+**Commity:** `424e2e0483e4e8a557c63475f309ee0ae87909c9` (poprawka kodu i testów), `8b545738685a417e55b09eb872f7ebda06833c24` (dwa komentarze po przeglądzie i wpisy DW; zmiana tylko komentarzy w kodzie).
+
+**Decyzje (auto):** Dawnej szczeliny między dwoma odczytami nie da się wymusić istniejącymi seamami, więc nie ma testu, który byłby czerwony na starym kodzie; dowodem są diff, test fallbacku (b) i stres. Nowego seamu w produkcie nie dodano (reguła planu). Stres przed poprawką na `a9e06fa` nie był uruchamiany (punkt informacyjny planu; DW-406 odtworzono już w planowaniu: 2 z 48).
+
+**Dowody.** Komendy z `## Verification`, każda z kodem wyjścia. Zestaw 1 biegł na `424e2e0` (logi zestawu 1 zostały nadpisane zestawem 2; wyniki poniżej z zapisu sesji). Zestaw 2 biegł na `8b54573` (zmiana tylko komentarzy w kodzie i wpisy DW).
+
+| Komenda | Zestaw 1 (`424e2e0`) | Zestaw 2 (`8b54573`) |
+|---|---|---|
+| `dotnet build MediaStation.slnx` | kod 0, 0 błędów | kod 0, 0 błędów (`/tmp/mediastation-briefs/2.12-dev-build.log`) |
+| `NativeAppHostTests` osobno, 5 biegów (`--project tests/MediaStation.Core.Tests --no-build --filter "FullyQualifiedName~NativeAppHostTests&Category!=Desktop"`) | 5 z 5 kod 0 (45 testów) | 5 z 5 kod 0 |
+| `SupervisorRunTests` osobno, 5 biegów | 5 z 5 kod 0 | 5 z 5 kod 0 |
+| `MoonlightHostTests` osobno, 5 biegów (bliźniak DW-395, dowód dodatkowy) | nie uruchamiano | 5 z 5 kod 0 |
+| Stres po poprawce, 48 biegów klasy po 4 równolegle (12 tur), `SupervisorRunTests` | 0 porażek z 48 | 0 porażek z 48 |
+| Stres po poprawce, 48 biegów klasy po 4 równolegle, `NativeAppHostTests` | 0 porażek z 48 | 0 porażek z 48 |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"`, 5 pełnych biegów (5805 testów) | kody 0, 0, 0, 0, 0 | kody 0, 0, **2**, 0, 0 |
+
+Logi zestawu 2: `/tmp/mediastation-briefs/2.12-dev-test-<k>.log` (k = 1..5), biegi klas `2.12-dev-class-<klasa>-<k>.log`, stres `2.12-dev-stress-<klasa>-<n>.log`, zbiorczy wynik `2.12-dev-verify2.out`.
+
+**Czerwony test w zestawie 2, bieg 3 (kod 2, 1 z 5805):** `MoonlightHostTests.The_answer_of_the_host_kills_quit_at_once_and_a_client_that_waited_for_it_ends_the_stop_at_the_quit_stage` (`MoonlightHostTests.cs:781`, `Assert.All` 10 z 10: oczekiwany czas `12:00:00.0`, jest `12:00:00.1`). To jest **DW-405** (inny ticket epiki, `story-dw-405-test-odpowiedzi-hosta-quit-nie-jest-czerwony-w-penym`), nie DW-395 ani DW-406; ticket 2.12 go nie dotyka. Log biegu 3: `/tmp/mediastation-briefs/2.12-dev-test-3.log`. Weryfikacja (1) wprost („zielony 5 razy z rzędu”) jest więc spełniona na `424e2e0` (zestaw 1) i niespełniona na `8b54573` (4 z 5) z powodu DW-405; reguła weryfikacji każe nazwać czerwony test innego DW z jego DW, co zrobiono. Dwa testy ticketu nie padły w żadnym z 10 pełnych biegów.
+
+**Punkty żywe (not-applicable: live checks off):** F1 na żywym systemie -- `not-applicable`, powód `live checks off`.
+
+**Audyt macierzy I/O:** wiersze 1 i 2 (sonda pierwsza, sonda w szczelinie): `A_probe_racing_a_start_...` (50 rund) i `Probe_adopts_...`; wiersz 3 (start pierwszy, sonda w trakcie szukania): nowy test `A_probe_that_adopts_while_a_start_is_searching_...` oraz `A_start_that_adopts_while_a_probe_is_still_searching_...`; wiersze 4 i 5 (sesja własna/startująca, adoptowana bez okna): bez zmiany zachowania, pokrywają istniejące testy (`Probe_of_a_live_own_session_reports_its_window_again_...`, `Probe_is_silent_when_the_matching_process_has_no_window_...`); wiersz 6 (backoff): `SupervisorRunTests` (w tym test DW-406). Każdy z tych testów biegł i przeszedł w pełnych biegach.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-02 -- Review pass
+- verdicts: 15 findings -- high 0, medium 0, low 10, false 4, maybe-false 1
+- findings:
+  - `low` `patch` Blind: komentarz „One read of the session map” przecenia poprawkę, bo `ReportAdoptedSession` czyta mapę jeszcze raz -- prawda co do komentarza; drugi odczyt po `hasSession == true` kończy się `false` i zwykłym startem jak dotąd (Design Notes). Poprawiono komentarz w `ProcessAppHost.cs` (jeden odczyt rozstrzyga, czy sesja jest; późniejszą sesję sondy łapie fallback), `8b54573`.
+  - `low` `reject` Blind: brak deterministycznego testu dla naprawionej ścieżki -- między dwoma starymi odczytami nie ma wywołania rigu, więc test wymagałby seamu w produkcie (zakaz planu); pokrywają diff, test fallbacku (b) i stres 0 z 48; poprawka byłaby większa niż korekta.
+  - `low` `reject` Blind: test wyścigu traci `Stop`, a praca w tle może przeżyć asercje -- stop adoptowanej sesji pokrywa `An_adopted_session_stops_like_a_started_one`; każdy `Rig` jest lokalny dla rundy, więc nic nie przecieka między rundami; droga sonda kontra stop jest w DW-408.
+  - `false` `reject` Blind: Moonlight bez dowodu -- `MoonlightHostTests` 5 z 5 osobno i w 5 pełnych biegach (poza DW-405, bieg 3) kod 0.
+  - `false` `reject` Blind: `CountingTimeProvider` nieudowodniony -- ten sam zestaw biegów `SupervisorRunTests` (5 z 5, stres 0 z 48, 10 pełnych biegów) przechodzi; `base.CreateTimer` nie rzuca w `FakeTimeProvider`.
+  - `false` `reject` Blind: szczegóły wpisów DW (hash, `closed_by`, `(auto)` w DW-408) -- hash `424e2e0` istnieje; konwencja DW-348 nie ma `closed_by`; `origin` DW-408 ma datę i `(auto)`.
+  - `low` `patch` Edge: ta sama przyczyna co pierwszy wiersz (twierdzenie „one read”) -- naprawione tym samym komentarzem.
+  - `maybe-false` `reject` Edge: dwa równoległe `StartApp` tej samej aplikacji zamykają sesje nawzajem -- istniało przed zmianą (zwykły start zamyka sesję własną), zmiana tego nie dotyka; do rozstrzygnięcia trzeba by sprawdzić, czy pętla orkiestratora serializuje polecenia; gdyby prawda, `low`.
+  - `low` `reject` Edge: 50 zadań `WatchExit` czeka na wyjście procesu atrapy -- zadania należą do lokalnego `Rig` i znikają z nim; brak szkody w teście.
+  - `low` `reject` Edge: usunięto sprawdzenie `Stop`/`ProcessExited` po wyścigu -- pokrywa je test `:478`; droga sonda kontra stop to DW-408.
+  - `low` `patch` Edge: komentarz testu (b) opisuje inną kolejność niż kod -- prawda; przepisano na „start trzymany w ImagePaths, sonda adoptuje pierwsza, rejestracja startu przegrywa”, `8b54573`.
+  - `low` `reject` Verification gap: brak testu, który byłby czerwony na starym kodzie -- jak drugi wiersz; seam w produkcie zakazany planem, szczelina niewymuszalna.
+  - `low` `defer` Verification gap (inne): bliźniaczy `MoonlightHostTests.A_probe_racing_a_start_...` ma kształt usunięty z testu Native (`Task.Delay(20)`, `Stop`) -- istniał przed zmianą, plan zakazuje zmiany `MoonlightHostTests.cs`; dopisano do DW-408 i do `deferred`.
+  - `false` `reject` Intent: zmiana `src/` poza „tylko testy” -- ticket i Requirements (4) dopuszczają ją, gdy plan nazwał błąd w produkcji; plan go nazwał (Intent, DW-395).
+  - `low` `reject` Intent: nowy DW-408 i dowód Moonlight poza listą wpisów -- DW-408 to zapis zakresu, o który prosił Ticket Lead; nie zmienia kodu.
 
 ## Design Notes
 
@@ -108,4 +166,14 @@ Dawnej szczeliny nie da się wymusić deterministycznie istniejącymi seamami (m
 
 ## Auto Run Result
 
-Status: ready-for-dev (Plan 2.12, 2026-12-02 (auto), ran on ALDER: COMPUTERNAME ALDER, board B760 Pro RS/D4). Halt po planowaniu, zgodnie z wywołaniem `2.12 full. Halt after planning.`; baza worktree `a9e06fa3263bdf092963fb6c3ec8437329b4a524` sprawdzona (`git merge-base --is-ancestor`, kod 0). Dochodzenie: dwa synchroniczne subagenty (DW-395 i DW-406), wnioski sprawdzone w kodzie. Decyzja (auto): DW-395 to błąd produktu w `ProcessAppHost.TryReportExisting`, ticket dopuszcza taką ocenę; poprawka zawężona do jednego odczytu mapy. `risk` podniesione z `low` do `medium`, bo zmiana dotyka drogi startu `NativeAppHost` i `MoonlightHost`. Planowanie nie uruchamiało pełnego `dotnet test` (brak logów `2.12-plan-test-<k>.log`); reprodukcję DW-406 (2 z 48 biegów `SupervisorRunTests`, 4 równolegle) zrobił subagent bez zapisu logu.
+Status: built (Dev 2.12, 2026-12-02 (auto), ran on ALDER: B760 Pro RS/D4). Zastępuje wpis „ready-for-dev” z planowania.
+
+**Zmiana:** DW-395 to błąd produktu (`ProcessAppHost.TryReportExisting` czytał mapę sesji dwa razy); poprawka to jeden odczyt, wspólna dla `NativeAppHost` i `MoonlightHost`. DW-406 to wyścig w pomocniku testu (licznik timerów przed rejestracją timera); poprawka tylko w teście. Oba wpisy DW zamknięte z przyczyną i commitem.
+
+**Pliki:** `src/MediaStation.App/Hosts/ProcessAppHost.cs` (jeden odczyt mapy), `tests/MediaStation.Core.Tests/NativeAppHostTests.cs` (test wyścigu bez czasu, nowy test fallbacku), `tests/MediaStation.Core.Tests/SupervisorRunTests.cs` (kolejność w `CreateTimer`), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-395, DW-406 done; nowy DW-408), ten plan.
+
+**Przegląd (4 soczewki, 15 ustaleń):** patch: 3 (dwa komentarze w kodzie, wszystkie `low`); odroczone: 1 (bliźniak Moonlight, w DW-408 i w `deferred`); odrzucone: 11 z powodami w `## Review Triage Log`. Zalecany kolejny przegląd: `false` (brak patcha `high` ani dwóch `medium`).
+
+**Weryfikacja:** tabela w `## Implementation Notes`. Zestaw 1 (`424e2e0`): 5 z 5 pełnych biegów kod 0. Zestaw 2 (`8b54573`): 4 z 5 pełnych biegów kod 0, bieg 3 czerwony na `MoonlightHostTests.The_answer_of_the_host_kills_quit_at_once_...` (DW-405, inny ticket, 1 z 5805). Oba testy ticketu zielone w 10 z 10 pełnych biegów, 10 z 10 biegów klas, stres 0 z 96 na klasę. Punkty żywe: `not-applicable`, powód `live checks off`.
+
+**Ryzyka resztkowe:** (1) Poprawka bazy nie ma testu czerwonego na starym kodzie (szczelina niewymuszalna bez seamu); dowodem są diff, test fallbacku i stres. (2) Droga sonda kontra `Stop` i bliźniaczy test Moonlight: DW-408. (3) Weryfikacja (1) wprost („5 razy z rzędu”) nie jest spełniona na ostatnim commicie przez DW-405; ten test czeka na własny ticket epiki.
