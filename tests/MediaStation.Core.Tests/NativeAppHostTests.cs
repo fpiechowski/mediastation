@@ -700,8 +700,8 @@ public class NativeAppHostTests
     }
 
     /// <summary>
-    /// The probe holds at its snapshot, the start finds the same process and registers it first, then the probe reaches the registration: the
-    /// start's search is the one that waits in the image paths here, so the probe adopts first and the start must report the probe's session.
+    /// The start holds in the image paths while it searches, the probe adopts the same process first, then the start is released: its registration
+    /// loses, so the start must report the probe's session through the fallback and start nothing.
     /// </summary>
     [Fact]
     public async Task A_probe_that_adopts_while_a_start_is_searching_gives_the_start_that_session_and_no_process_start()

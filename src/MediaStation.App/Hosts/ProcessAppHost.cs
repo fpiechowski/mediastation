@@ -371,7 +371,8 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
         try
         {
-            // One read of the session map: a second read would let a probe that registers in between look like an own or starting session.
+            // One read of the session map decides whether a session exists. A session that a probe registers after this read is handled by the
+            // fallback below; a second decision read in between would let that probe's session look like an own or starting one.
             bool hasSession;
             lock (_gate)
             {
