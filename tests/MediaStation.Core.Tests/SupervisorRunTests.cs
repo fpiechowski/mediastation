@@ -493,6 +493,9 @@ public partial class SupervisorRunTests
 
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
+            // Register the timer first and count it after: a counter that a test can read means the timer already waits on the clock, so the
+            // Advance that follows the read always fires it (a count before the registration lets Advance run first and the timer is lost).
+            var timer = base.CreateTimer(callback, state, dueTime, period);
             if (dueTime == RollbackPolicy.ReadinessTimeout)
             {
                 Interlocked.Increment(ref _readinessTimersCreated);
@@ -510,7 +513,7 @@ public partial class SupervisorRunTests
                 Interlocked.Increment(ref _timersCreated);
             }
 
-            return base.CreateTimer(callback, state, dueTime, period);
+            return timer;
         }
     }
 

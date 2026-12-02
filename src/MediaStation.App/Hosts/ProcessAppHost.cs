@@ -371,18 +371,17 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
         try
         {
-            if (ReportAdoptedSession(command))
-            {
-                return true;
-            }
-
+            // One read of the session map: a second read would let a probe that registers in between look like an own or starting session.
+            bool hasSession;
             lock (_gate)
             {
-                // Another kind of session (own or starting) is closed by the regular start, as before.
-                if (_sessions.ContainsKey(command.AppId))
-                {
-                    return false;
-                }
+                hasSession = _sessions.ContainsKey(command.AppId);
+            }
+
+            if (hasSession)
+            {
+                // An adopted session is reported; another kind (own, starting, stopping) is closed by the regular start, as before.
+                return ReportAdoptedSession(command);
             }
 
             if (adopt((window, pid) =>
