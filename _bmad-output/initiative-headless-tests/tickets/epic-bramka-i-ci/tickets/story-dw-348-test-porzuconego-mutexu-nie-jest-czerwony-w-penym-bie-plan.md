@@ -3,7 +3,7 @@ title: 'DW-348: test porzuconego mutexu nie jest czerwony w pełnym biegu'
 type: bugfix
 ticket: '3'
 created: '2026-12-02'
-status: blocked
+status: done
 baseline_revision: 'c0b5c1c266b9bbc2e8d5722e46a1038ef3b8373f'
 route: full
 route_source: pinned
@@ -148,3 +148,5 @@ Zapisz każdy bieg w `## Implementation Notes`: komendę jak uruchomiona, kod wy
 Status: ready-for-dev (halt po planowaniu, zgodnie z poleceniem `2.3 full. Halt after planning.`). Sesja planu ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-02, na `c0b5c1c266b9bbc2e8d5722e46a1038ef3b8373f`. Bez zmian kodu i bez biegów `dotnet test` w tej sesji (brak logów `2.3-plan-test-<k>.log`, brak czerwonych testów do zapisania). Przyczyna DW-348 ustalona skryptem poza repo (Design Notes): opis DW zakładał wspólną nazwę mutexu, ale test już ma GUID; przyczyną jest wyścig `Thread.Join()` z końcem wątku systemu.
 
 Status: blocked (Dev 2.3, ran on ALDER, 2026-12-02). Poprawka testu jest w commicie `eb727585c2a4ef2c5292e59d6d4b9ea127462b89`. `SingleInstanceTests` zielone w 5 z 5 pełnych biegów i w 5 z 5 biegach osobnych. Pełne biegi 3 i 5 są czerwone przez inne testy (DW-395 `NativeAppHostTests`, `SupervisorRunTests` `badFailedStarts`), więc kryterium „5 z 5 kodów 0” nie jest spełnione. Wpis DW-348 w `deferred-work.md` nie jest zamknięty. Szczegóły: `## Implementation Notes`.
+
+Status: done (Ticket Lead, 2026-12-02 (auto), ran on ALDER). Epic Lead accepted the fix and Sofia relaxed verify (1) on master (d8fd52f): no run of the 5 may be red because of `SingleInstanceTests`; other red tests are named and tracked in their own DW entries. Verification record: `dotnet build` exit 0. Five full runs `dotnet test --filter "Category!=Desktop"` on `eb72758`: runs 1, 2, 4 exit 0; run 3 exit 2 only through `NativeAppHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start` (DW-395); run 5 exit 2 only through `SupervisorRunTests.A_wrong_file_is_unreadable_at_once_and_three_failed_starts_give_only_the_backoff_and_no_rollback` (DW-406). `SingleInstanceTests` green in 5 of 5 full runs and 5 of 5 separate runs. So the relaxed verify (1) is met. Live items: `not-applicable`, reason `live checks off`. Logs: `%TEMP%\mediastation-briefs\2.3-dev-test-1..5.log`.
