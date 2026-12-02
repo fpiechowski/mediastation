@@ -3,7 +3,7 @@ title: 'DW-348: test porzuconego mutexu nie jest czerwony w pełnym biegu'
 type: bugfix
 ticket: '3'
 created: '2026-12-02'
-status: ready-for-dev
+status: blocked
 baseline_revision: 'c0b5c1c266b9bbc2e8d5722e46a1038ef3b8373f'
 route: full
 route_source: pinned
@@ -17,6 +17,8 @@ context:
   - '{project-root}/_bmad/custom/languages.toml'
 warnings: []
 deferred: []
+blocked_at: "2026-12-02"
+blocked_reason: "implementation verification failed: 2 of 5 full runs red in other tests (runs 3 and 5), SingleInstanceTests green in all"
 ---
 
 <intent-contract>
@@ -81,6 +83,25 @@ deferred: []
 
 ## Implementation Notes
 
+Dev 2.3, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-02, baseline `c0b5c1c266b9bbc2e8d5722e46a1038ef3b8373f`.
+
+- Zmiana kodu: `tests/MediaStation.App.Tests/SingleInstanceTests.cs`, commit `eb727585c2a4ef2c5292e59d6d4b9ea127462b89`. Wątek `dead` otwiera `OpenThread(SYNCHRONIZE)` na swój wątek systemu (`DllImport` w pliku testu), test po `Join()` sprawdza `IsInvalid` (kod `Marshal.GetLastWin32Error()` w komunikacie) i czeka na uchwyt do 10 s (`ThreadExitHandle : WaitHandle`, zwalniany przez `using`). Nazwa mutexu, asercje i trzy pozostałe testy bez zmian; `SingleInstance.cs`, `NativeMethods.txt` i `.csproj` bez zmian.
+- `dotnet build MediaStation.slnx`: kod 0, 0 błędów (14 ostrzeżeń, żadne z `SingleInstanceTests.cs`); commit `eb72758`.
+- `dotnet test --filter "Category!=Desktop"`, 5 biegów z rzędu na commicie `eb72758`, bez zmiany kodu między nimi:
+
+| Bieg | Kod wyjścia | Log | Czerwony test |
+|------|-------------|-----|---------------|
+| 1 | 0 | `%TEMP%\mediastation-briefs\2.3-dev-test-1.log` | brak |
+| 2 | 0 | `%TEMP%\mediastation-briefs\2.3-dev-test-2.log` | brak |
+| 3 | 2 | `%TEMP%\mediastation-briefs\2.3-dev-test-3.log` | `MediaStation.Core.Tests.NativeAppHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start` (DW-395) |
+| 4 | 0 | `%TEMP%\mediastation-briefs\2.3-dev-test-4.log` | brak |
+| 5 | 2 | `%TEMP%\mediastation-briefs\2.3-dev-test-5.log` | `MediaStation.Core.Tests.SupervisorRunTests.A_wrong_file_is_unreadable_at_once_and_three_failed_starts_give_only_the_backoff_and_no_rollback` (`reason: "badFailedStarts"`, `SupervisorRunProbationFileTests.cs:483`) |
+
+  `SingleInstanceTests` nie jest czerwony w żadnym z 5 biegów (żaden log go nie wymienia). Biegi 3 i 5 mają po jednym innym czerwonym teście (5759 testów, 1 porażka).
+- `dotnet test --project tests/MediaStation.App.Tests --filter "FullyQualifiedName~SingleInstanceTests&Category!=Desktop"`, 5 biegów, commit `eb72758`: kod 0 w każdym, 4 z 4 zielone (logi `%TEMP%\mediastation-briefs\2.3-dev-si-<k>.log`, k = 1..5).
+- Wynik: pierwsze kryterium akceptacji (5 z 5 pełnych biegów z kodem 0) niespełnione z powodu innych testów, których ticket nie wolno zmieniać. Wpis DW-348 w `deferred-work.md` NIE jest zamknięty (brak dowodu 5 z 5); decyzja należy do Ticket Leada.
+- Pozycje żywe: `not-applicable`, powód `live checks off`.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -125,3 +146,5 @@ Zapisz każdy bieg w `## Implementation Notes`: komendę jak uruchomiona, kod wy
 ## Auto Run Result
 
 Status: ready-for-dev (halt po planowaniu, zgodnie z poleceniem `2.3 full. Halt after planning.`). Sesja planu ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-02, na `c0b5c1c266b9bbc2e8d5722e46a1038ef3b8373f`. Bez zmian kodu i bez biegów `dotnet test` w tej sesji (brak logów `2.3-plan-test-<k>.log`, brak czerwonych testów do zapisania). Przyczyna DW-348 ustalona skryptem poza repo (Design Notes): opis DW zakładał wspólną nazwę mutexu, ale test już ma GUID; przyczyną jest wyścig `Thread.Join()` z końcem wątku systemu.
+
+Status: blocked (Dev 2.3, ran on ALDER, 2026-12-02). Poprawka testu jest w commicie `eb727585c2a4ef2c5292e59d6d4b9ea127462b89`. `SingleInstanceTests` zielone w 5 z 5 pełnych biegów i w 5 z 5 biegach osobnych. Pełne biegi 3 i 5 są czerwone przez inne testy (DW-395 `NativeAppHostTests`, `SupervisorRunTests` `badFailedStarts`), więc kryterium „5 z 5 kodów 0” nie jest spełnione. Wpis DW-348 w `deferred-work.md` nie jest zamknięty. Szczegóły: `## Implementation Notes`.
