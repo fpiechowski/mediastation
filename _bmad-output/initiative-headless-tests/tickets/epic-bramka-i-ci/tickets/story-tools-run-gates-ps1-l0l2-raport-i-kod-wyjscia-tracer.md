@@ -4,7 +4,7 @@ type: story
 title: "tools/run-gates.ps1: L0–L2, raport i kod wyjścia (tracer)"
 parent: epic-bramka-i-ci
 covers: [R8, R10]
-after: [2, 3, 11]
+after: [2, 3, 11, 12]
 hitl: false
 risk: medium
 tracker_id: "MED-29"
