@@ -3,7 +3,7 @@ title: 'DW-395 i DW-406: dwa flaky testy (NativeAppHost, SupervisorRun) nie są 
 type: bugfix
 ticket: '12'
 created: '2026-12-02'
-status: built
+status: done
 baseline_revision: '9b1070fae153baf41f146def819bda02684cd0de'
 route: full
 route_source: pinned
