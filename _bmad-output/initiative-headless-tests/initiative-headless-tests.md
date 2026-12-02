@@ -88,3 +88,4 @@ Granica: testy, CI, sonda i flow żywych checków. Poza zakresem: różnice sprz
 - Decision (2026-12-02 (auto), Sofia): DW-404 (15 plików PowerShell z własnym `ClientWebSocket`, AD-19) ma właściciela `epic-kontrakt-strony-headless`; pełna migracja nie jest w „Done when”.
 - Open question (użytkownik): włączenie przełącznika `live_run`. Decyzja użytkownika, nie agenta; potrzebna przed pierwszym żywym biegiem (epika 6).
 - Open question (użytkownik): ustawienia nocy na ALDER (sen, wygaszacz, blokada) dla nocnej sondy i żywego biegu bez nadzoru (epiki 6 i 7).
+- Decision (2026-12-02 (user)): użytkownik potwierdził „Done when” 1–5 bez zmian, po cięciu na 7 epik (commit 5a05f52). Jego słowa: „1. Ok”. Linie „Done when” z `(auto)` zachowują znaczniki; użytkownik potwierdził je tym wpisem.
