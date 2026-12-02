@@ -2,7 +2,7 @@
 type: epic
 tracker_id: "MED-17"
 remote: "nimbalyst://MED-17"
-tracker_status: backlog
+tracker_status: done
 title: "Edge headless nie jest żywym checkiem"
 parent: initiative-headless-tests
 covers: [R3]
@@ -10,6 +10,7 @@ after: []
 assignee: ""
 refined: true
 risk: low
+status: done
 ---
 
 # Edge headless nie jest żywym checkiem
@@ -43,3 +44,5 @@ Tylko dwa dokumenty instrukcji: `AGENTS.md` i skill `fp-lead-core` (moduł `fp`)
 - Decision (2026-12-02 (auto), Sofia, cięcie): dwa tickety w tej kolejności: 1 `AGENTS.md`, 2 `fp-lead-core` (`sessions.md`, `customize.toml`) i komentarz w `_bmad/custom/fp-lead-core.toml`; tracer bullet to ticket 1, bo ustala brzmienie reguły. Skill jest śledzony w `.agents/skills/fp-lead-core/`, a `.claude/skills/fp-lead-core` to junction do niego.
 - Decision (2026-12-02 (auto), Sofia, refine): epika nie potrzebuje nic przed ticketami; reguła pochodzi z AD-18..AD-23 i z commitu c6bd7dd. Epika dziedziczy R3 inicjatywy.
 - Poza granicą (do decyzji Initiative Leada): `fp-ticket-lead/SKILL.md` (linia 21) i `fp-verification/SKILL.md` (linia 20) mówią „no Edge” bez wyjątku.
+- Decision (2026-12-02, decyzja użytkownika; wykonanie Sofia, ran on ALDER): epika zamknięta, `status: done`. Payload: odbiór użytkownika w trybie szybkim, plan `epic-granica-zywego-checku-um760-acceptance.md` (werdykt ACCEPTED, commit 005fad2). Słowa użytkownika dosłownie: „zgadza się”. Retro (`epic-granica-zywego-checku-retrospective.md`, bdc1efc): werdykt maszynowy `accepted-with-open-items`, zastąpiony odbiorem użytkownika. Żadna z decyzji `(auto)` epiki nie została uchylona.
+- Decision (2026-12-02 (auto), Sofia, zamknięcie, ran on ALDER): otwarte pozycje retro posortowane. A1: ticket 1 `epic-bramka-i-ci` już go obejmuje (sprawdzone: `fp-ticket-lead` i `fp-verification`, brzmienie z `AGENTS.md:49`), bez nowego wpisu. A2: bez wpisu (uwaga do kolejnych briefów: Lead czyta `sessions.md:35` ponownie przed briefem). A3: nowy wpis DW-405, właściciel `epic-bramka-i-ci`. A4: uwaga w `Notes` `epic-zywy-bieg-raz-na-epike` (epika nie jest jeszcze pocięta, więc to wymaganie dla cięcia, nie wpis). A5: właściciel `bmad-project-context`, pod `Open` uchwytu. A6: właściciel `workflow.routes` (Program Lead), pod `Open` uchwytu. Brak otwartych wpisów `deferred-work.md` z właścicielem tej epiki.

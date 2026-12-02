@@ -4408,3 +4408,12 @@ severity: low (lista zastana: to żywe checki z własnym kodem CDP; przy wyłąc
 reason: Każdy z 15 plików otwiera własne połączenie `ClientWebSocket` do portu CDP. AD-19 wprowadza jeden klient (`tools/cdp.mjs`, tryby `fixture`, `account-read`, `account-manual`) i zakazuje nowych klientów. Zakres: strażnik L0 pilnuje, że lista nie rośnie; plik, który i tak zmienia inny ticket, przechodzi na klienta wspólnego; reszta zostaje na liście do czasu własnej zmiany. Pełna migracja nie jest w „Done when” inicjatywy.
 owner: initiative-headless-tests (epic-kontrakt-strony-headless: strażnik listy i klient; migracja plików przy okazji zmian innych ticketów)
 status: open
+
+### DW-405: `MoonlightHostTests.The_answer_of_the_host_kills_quit_at_once_and_a_client_that_waited_for_it_ends_the_stop_at_the_quit_stage` bywa czerwony w pełnym `dotnet test`, bo zegar testu przesuwa się o 0,1 s.
+origin: retro epic-granica-zywego-checku, P2 i A3, 2026-12-02 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightHostTests.cs:781`
+source_spec: `tickets/epic-granica-zywego-checku/epic-granica-zywego-checku-retrospective.md`, P2, A3
+severity: low
+reason: `Assert.All` w linii 781 oczekuje `12:00:00.0`, a dostaje `12:00:00.1`. Test padł w merge checku ticketu 1.1 (5713 z 5714) i przeszedł w merge checku ticketu 1.2 (5714 z 5714) bez zmiany tego kodu. Epika nie dotyka tego kodu; Epic Lead scalił 1.1 jako niezwiązany. Bramka z `skipped=0` i `GATE FAIL` na każdą czerwień (`epic-bramka-i-ci`) dałaby przez ten test losowy wynik. Zakres: test czeka na stan zegara testowego albo asercja bierze czas z jednego odczytu, bez zmiany kodu produktu, chyba że plan wskaże wyścig w produkcji. Dowód: pełny `dotnet test --filter "Category!=Desktop"` zielony kilka razy z rzędu bez zmiany kodu (jak ticket 3, DW-348).
+owner: initiative-headless-tests (epic-bramka-i-ci: Epic Lead dopisuje ticket obok ticketu 3 (DW-348) przy dopracowaniu epiki, przed ticketem skryptu bramki)
+status: open
