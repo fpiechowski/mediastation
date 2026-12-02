@@ -3,20 +3,27 @@ title: 'fp-lead-core: ta sama granica w skillu i w konfiguracji projektu'
 type: chore
 ticket: '2'
 created: '2026-12-02'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: 'f9a7351d8db2b8416d44be187a96186cfa8e336b'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/_bmad/custom/languages.toml'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      `fp-ticket-lead/SKILL.md:21` i `fp-verification/SKILL.md:20` nadal mówią „no Edge” przy wyłączonych żywych checkach, bez wyjątku headless.
+    evidence: |-
+      Oba pliki mają to samo, bezwzględne sformułowanie. Ticket Lead pisze briefy etapów z `fp-ticket-lead` („The switches”), więc brief etapu może nadal zabraniać headless Edge L3/L4 na fixture'ach. Ticket wyłącza oba pliki (Decision 2026-12-02 (auto), Sofia).
+    location: >-
+      .agents/skills/fp-ticket-lead/SKILL.md:21; .agents/skills/fp-verification/SKILL.md:20
+    severity: low
 ---
 
 <intent-contract>
@@ -84,9 +91,35 @@ deferred: []
 
 ## Implementation Notes
 
+- Maszyna: ALDER (`hostname` = alder), 2026-12-02. Baza `31a221ea1a0fa8633edb8db859e0446d819fd6bd` jest przodkiem HEAD (exit 0). HEAD na starcie `f9a7351d8db2b8416d44be187a96186cfa8e336b`, zapisany w `baseline_revision`.
+- `git status --short .agents _bmad/custom` przed edycją: pusty. Żadna cudza zmiana nie jest w tym biegu.
+- `sessions.md:35`: „does not launch the app or Edge” zmienione na „does not launch the app or Edge (with the one exception below)”, potem zdania wyjątku według wzoru A, potem „Otherwise the session runs only tests, …”. Reszta punktu bez zmian.
+- `customize.toml` i `_bmad/custom/fp-lead-core.toml`: komentarz `live_checks` dostał wyjątek według wzoru B. Po review pierwsze zdanie komentarza projektu mówi „Edge (with the one exception below)”, a dotknięte linie komentarza są zawinięte od nowa na ok. 100 znaków. Zmieniły się tylko linie `#`; wartości `live_checks` są te same (`true` i `false`).
+- Żaden test, aplikacja, Edge ani `tools/check-*` nie biegły (live checks off). Ticket zmienia sam tekst, więc `dotnet test` i bieg `web/` nie były potrzebne.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-02 — Review pass
+- verdicts: 16 findings — high 0, medium 0, low 13, false 3, maybe-false 0
+- findings:
+  - `[low]` `[defer]` Blind 1: inne skille (`fp-ticket-lead`, `fp-verification`, Leady) mogą nadal podawać starą regułę — to sformułowanie istniało wcześniej i leży poza ticketem (Decision 2026-12-02 (auto), Sofia); brief etapu może nadal zabraniać headless Edge; dopisane do `deferred` i do `Open` handoffu.
+  - `[low]` `[patch]` Blind 2: pierwsze zdanie w `fp-lead-core.toml` mówiło „Edge” bez zastrzeżenia przed wyjątkiem — poprawione: „Edge (with the one exception below)”.
+  - `[low]` `[reject]` Blind 3: „L3 and L4 tests on fixtures” nie ma definicji operacyjnej — brzmienie jest z `AGENTS.md:49` (ticket 1), a ticket wymaga tego samego brzmienia; definiują to AD-18 i AD-19; cecha testu albo filtr to nowy zakres.
+  - `[false]` `[reject]` Blind 4: współbieżność i sprzątanie headless Edge — AD-18 i AD-19 ustalają tymczasowy profil i port testów L3/L4; ticket zmienia tylko tekst granicy; żaden kod tu nie uruchamia Edge.
+  - `[false]` `[reject]` Blind 5a: linia może przekroczyć limit 1800 znaków — limit dotyczy wiadomości raportów; brief ponad 3500 znaków idzie do pliku (`sessions.md`, „Launching”), więc dłuższa linia jest dozwolona.
+  - `[low]` `[reject]` Blind 5b: STE, jedna instrukcja na zdanie, i „also with `false`” — wyjątek jest rozbity na krótkie zdania w stronie czynnej; „also” pochodzi z `AGENTS.md:49`; brak nazwanej szkody.
+  - `[low]` `[patch]` Blind 5c: poszarpane zawinięcie komentarza w `customize.toml` — dotknięte linie zawinięte od nowa na ok. 100 znaków.
+  - `[false]` `[reject]` Blind 6: brak zapisu decyzji — decyzja jest zapisana u właściciela: w `description` ticketu (Decision 2026-12-02 (auto)) i w Design Notes tego planu; `AGENTS.md:49` też nie ma datowanej notki.
+  - `[low]` `[defer]` Edge 1: `fp-ticket-lead/SKILL.md:21` zachowuje „no Edge” — ta sama przyczyna co Blind 1; w `deferred`.
+  - `[low]` `[defer]` Edge 2: `fp-verification/SKILL.md:20` zachowuje „no Edge” — ta sama przyczyna co Blind 1; w `deferred`.
+  - `[low]` `[reject]` Edge 3: „AD-18 and AD-19 of the architecture” bez ścieżki — decyzja w Design Notes: linia ma zostać krótka, a pełna ścieżka jest w `AGENTS.md:49`; w tym drzewie jest jeden dokument architektury.
+  - `[low]` `[reject]` Edge 4: wyjątek projektowy w ogólnym `customize.toml` skilla — `customize.toml` i `sessions.md` w `fp-lead-core` już nazywają rzeczy projektu (`tools/check-*`, Netflix, `merge_checks`); ticket nazywa ten plik; decyzja w Design Notes.
+  - `[low]` `[patch]` Edge 5: osierocone krótkie linie komentarza po wstawce — ta sama poprawka co Blind 5c, także w `fp-lead-core.toml`.
+  - `[low]` `[defer]` Intent 1: pliki, które powtarzają regułę (`fp-ticket-lead`, `fp-verification`, `ticket-builds.md:40`, `review.md:19`), bez zmian — ta sama przyczyna co Blind 1; `review.md:18-19` i `SKILL.md:77` mówią o `live_checks` bez Edge (Code Map), więc w `deferred` zostają dwa skille.
+  - `[low]` `[patch]` Intent 2: niekwalifikowane „Edge” w `fp-lead-core.toml:15` — ta sama poprawka co Blind 2.
+  - `[low]` `[patch]` Intent 3: ponowne zawinięcie komentarza zostawia krótką linię w `customize.toml` — ta sama poprawka co Blind 5c.
 
 ## Design Notes
 
@@ -125,14 +158,35 @@ Zmiana dotyczy tylko dokumentacji i komentarzy TOML. Żaden build ani test nie c
 
 Dev stage zapisuje każde polecenie z kodem wyjścia i commitem, na którym biegło.
 
+**Record (dev stage, ALDER, 2026-12-02).** Polecenia biegły na HEAD `f9a7351d8db2b8416d44be187a96186cfa8e336b` z niezatwierdzonym drzewem roboczym tego ticketu (trzy pliki; po poprawkach review). Ten sam stan trafia do commitu ticketu; jego SHA jest w handoffie.
+
+| # | Polecenie | Exit | Wynik |
+|---|-----------|------|-------|
+| 1 | `git merge-base --is-ancestor 31a221ea… HEAD` | 0 | baza jest przodkiem |
+| 2 | `git status --short .agents _bmad/custom` (przed edycją) | 0 | pusty |
+| 3 | `grep -c -i -- "--headless=new"` na trzech plikach | 0 | po 1 linii w każdym pliku |
+| 4 | `grep -c "account-read"`, `"account-manual"`, `"with a window"` na trzech plikach | 0 | po 1 trafieniu w każdym pliku, dla każdego wzorca |
+| 5 | `grep -c "tools/check-"` i `grep -c "Netflix account"` na `sessions.md` | 0 | po 1 (punkt `Live checks: off` nadal zabrania obu) |
+| 6 | `uv run --no-project python -c "…tomllib…"` na obu TOML | 0 | `customize.toml` `True`, `fp-lead-core.toml` `False` |
+| 7 | `git diff --stat f9a7351… -- . ':(exclude)_bmad-output'` | 0 | trzy pliki: `customize.toml`, `sessions.md`, `fp-lead-core.toml` (19 wstawień, 11 usunięć) |
+| 8 | `git diff --check -- .agents _bmad/custom` | 0 | brak błędów białych znaków |
+
+Test log rule: żaden pełny bieg testów nie biegł (ticket zmienia sam tekst), więc nie ma `1.2-dev-test-<k>.log` i nie ma czerwonych testów.
+Polecenie 7 liczy od HEAD ticketu `f9a7351…`, który zmienia względem bazy `31a221ea…` tylko `_bmad-output`, więc lista plików jest ta sama co względem bazy.
+
 **Manual checks (if no CLI):**
 - Przeczytaj punkt z linii 35 `sessions.md` i oba komentarze: zdania krótkie, po angielsku, strona czynna; treść wyjątku jak w `AGENTS.md:49`; reszta punktu i plików bez zmian.
 
 **Live (not-applicable: live checks off):**
 - Uruchomienie testu L3 albo L4 z headless Edge jako dowód wyjątku -- `not-applicable`, powód `live checks off`; tych testów jeszcze nie ma albo nie należą do tego ticketu, a weryfikacja idzie przez czytanie, grep i parsowanie TOML.
-</content>
-</invoke>
 
 ## Auto Run Result
 
-Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, pinned) zatrzymany po planowaniu na polecenie `Halt after planning.`; ran on ALDER, 2026-12-02, baza `31a221ea1a0fa8633edb8db859e0446d819fd6bd` (`git merge-base --is-ancestor` exit 0). `git status --short .agents _bmad/custom` przed planem: pusty wynik; `git add --refresh` exit 0, drzewo czyste. Polecenie parsowania TOML z `## Verification` sprawdzone na plikach przed zmianą: exit 0, `True` i `False`. Etap plan nie uruchamiał testów, aplikacji ani Edge (live checks off).
+Status: built. Dev stage (bmad-build-auto, route `full`, pinned) na ALDER, 2026-12-02, baza `31a221ea1a0fa8633edb8db859e0446d819fd6bd`.
+
+- Zmiana: wyjątek z `AGENTS.md:49` (headless Edge L3/L4 na fixture'ach nie jest żywym checkiem; Edge z oknem, `account-read` i `account-manual` zostają żywym biegiem) jest teraz w trzech miejscach: w linii `Live checks: off` (`sessions.md`, krok 2 „Launching”) oraz w komentarzach `live_checks` w `customize.toml` i `_bmad/custom/fp-lead-core.toml`. Wartości `live_checks` bez zmian.
+- Pliki: `.agents/skills/fp-lead-core/references/sessions.md` (linia briefu), `.agents/skills/fp-lead-core/customize.toml` (komentarz), `_bmad/custom/fp-lead-core.toml` (komentarz) i ten plan.
+- Review (thorough, cztery soczewki): 16 ustaleń, wszystkie `low` lub `false`. Patche: 5 wierszy (kwalifikator „with the one exception below” w `fp-lead-core.toml` i ponowne zawinięcie komentarzy). Odroczone: 4 wiersze (jedna przyczyna: `fp-ticket-lead/SKILL.md:21` i `fp-verification/SKILL.md:20`), jeden wpis w `deferred` na dwa pliki. Odrzucone: 7 wierszy (Blind 3, 4, 5a, 5b, 6; Edge 3, 4) z powodami w Review Triage Log.
+- `followup_review_recommended`: `false` (żaden patch `high`, mniej niż dwa `medium`).
+- Weryfikacja: osiem poleceń z tabeli w `## Verification`, wszystkie exit 0. Pozycje żywe: `not-applicable`, powód `live checks off`.
+- Ryzyka resztkowe: `fp-ticket-lead` i `fp-verification` nadal zabraniają Edge bez wyjątku, więc brief etapu ticketu może zabronić headless Edge L3/L4, dopóki ktoś spoza tej epiki ich nie zmieni (w `Open` handoffu).

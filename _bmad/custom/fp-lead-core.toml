@@ -12,12 +12,16 @@ briefs_folder = '%TEMP%\mediastation-briefs'
 verification_stage = false
 
 # No live checks in any session since 2026-11-29, the user's decision (corrected the same day: no full
-# E2E and no live tests for now). No session runs a `tools/check-*` live check, the app, Edge or
-# anything on the Netflix account; each live item in a plan is `not-applicable` with the reason
-# `live checks off`. A `-SelfTest` run is a self-test, not a live check. The merge checks below are
-# tests and self-tests only, so they stay; but the xUnit tests with the trait `Category=Desktop` open
-# real windows or Notepad and take the foreground, so they are live items too: with the switch off no
-# session runs them (the user's decision, 2026-11-29; DW-344). Set it to true to bring live checks back.
+# E2E and no live tests for now). No session runs a `tools/check-*` live check, the app, Edge (with the
+# one exception below) or anything on the Netflix account; each live item in a plan is
+# `not-applicable` with the reason `live checks off`. A `-SelfTest` run is a self-test, not a live
+# check. Exception: Edge with `--headless=new` in the L3 and L4 tests on fixtures is not a live check
+# (AD-18 and AD-19 of the architecture). It uses no Netflix account and does not take the foreground,
+# so a session may launch it also with the switch off. Edge with a window, the `account-read` mode and
+# the `account-manual` mode stay a live run. The merge checks below are tests and self-tests only, so
+# they stay; but the xUnit tests with the trait `Category=Desktop` open real windows or Notepad and
+# take the foreground, so they are live items too: with the switch off no session runs them (the
+# user's decision, 2026-11-29; DW-344). Set it to true to bring live checks back.
 live_checks = false
 
 # Each check runs once in the worktree; a flaky test is a DW entry, not a reason to run a check again.
