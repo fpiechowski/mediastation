@@ -4399,3 +4399,12 @@ severity: low
 reason: W epice 14 plik urósł z 542 do 1120 linii (14.2 handoff z breakaway, 14.3 plik próby, 14.4 błąd configu i lista odrzuconych, 14.9 stałe powodów), a 14.14 dodał koniec sesji Windows (1166 linii 2026-11-30). Nowe typy są już w osobnych plikach (`ProbationFile.cs`, `RejectedVersions.cs`, `RollbackPolicy.cs`, `NewSupervisorProcess.cs`, `SessionEnd.cs`). Zakres: podział `SupervisorRun` na przepływ handoffu, okres próbny i listę odrzuconych, bez zmiany zachowania. Dowód: testy `SupervisorRun*Tests` bez zmian asercji i `dotnet test --filter "Category!=Desktop"` raz. To jest refaktor, nie błąd.
 owner: backlog po MVP (bez inicjatywy; Program Lead przydziela przy planowaniu po MVP); przed następną zmianą AD-17 albo `SupervisorRun`, w inicjatywie, która ją robi
 status: open
+
+### DW-404: 15 plików PowerShell w `tools/` ma własny `ClientWebSocket` do CDP, więc każda poprawka klienta CDP musi trafić do 15 miejsc, a AD-19 zabrania nowych klientów poza `tools/cdp.mjs`.
+origin: Winston, architecture headless-tests (AD-19), 2026-12-02 (auto); wpis Sofia przy cięciu `initiative-headless-tests`, 2026-12-02 (auto), ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/bug23-monitor.ps1`, `tools/check-browserhost-action.ps1`, `tools/check-browserhost-adopt.ps1`, `tools/check-browserhost-cdp-reset.ps1`, `tools/check-browserhost-reconnect.ps1`, `tools/check-browserhost-reload.ps1`, `tools/check-checks-module.ps1`, `tools/check-netflix-dpad/helpers.ps1`, `tools/check-netflix-pause.ps1`, `tools/check-netflix-playback.ps1`, `tools/check-netflix-screens.ps1`, `tools/check-shell-long-title.ps1`, `tools/check-supervise.ps1`, `tools/check-update.ps1`, `tools/pause-measure.ps1`
+source_spec: architecture-mediastation, AD-19; research-headless-tests-nightly-smoke, sekcja 5.2 (wspólny klient CDP)
+severity: low (lista zastana: to żywe checki z własnym kodem CDP; przy wyłączonych żywych checkach nikt ich dziś nie uruchamia)
+reason: Każdy z 15 plików otwiera własne połączenie `ClientWebSocket` do portu CDP. AD-19 wprowadza jeden klient (`tools/cdp.mjs`, tryby `fixture`, `account-read`, `account-manual`) i zakazuje nowych klientów. Zakres: strażnik L0 pilnuje, że lista nie rośnie; plik, który i tak zmienia inny ticket, przechodzi na klienta wspólnego; reszta zostaje na liście do czasu własnej zmiany. Pełna migracja nie jest w „Done when” inicjatywy.
+owner: initiative-headless-tests (epic-kontrakt-strony-headless: strażnik listy i klient; migracja plików przy okazji zmian innych ticketów)
+status: open

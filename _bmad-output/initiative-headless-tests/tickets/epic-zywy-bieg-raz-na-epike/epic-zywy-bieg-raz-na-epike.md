@@ -1,0 +1,49 @@
+---
+type: epic
+title: "Żywy bieg raz na epikę"
+parent: initiative-headless-tests
+covers: [R3, R4, R5, R12]
+after: [epic-granica-zywego-checku, epic-mapa-pokrycia, epic-luki-mapy]
+assignee: ""
+refined: false
+risk: high
+---
+
+# Żywy bieg raz na epikę
+
+## Description
+
+Zmiana flow (decyzja (c) z 2026-12-01): Ticket Lead nie uruchamia żywych checków, a Epic Lead uruchamia je raz na epikę, po ostatnim scaleniu i przed retro (Backlog Lead raz przed `fp-acceptance`). AD-21: tylko przez `tools/live-run.ps1`, z głównego checkoutu, na własnym worktree biegu na `master`. Praca tej epiki:
+
+- nowy przełącznik `live_run` w `_bmad/custom/fp-lead-core.toml`; stare znaczenie `live_checks` znika w commicie tej epiki, a do tego czasu żywe pozycje mają `not-applicable: live run off`;
+- `Get-IdleVerdict` (sprawdzenie bezczynności: `input`, `notification`, `xinput`, `display-required`, `process`, `lock`) i hak LL w trakcie pozycji (`user-returned`);
+- tylko skrypt pisze `foreground.lock`; procesy potomne dostają `MS_FOREGROUND_LOCK_OWNER`, a reguła o locku w `AGENTS.md` to opisuje;
+- werdykt `report.json` i wiersz `LIVE-RUN <verdict> <path>`; pole `excluded` mapy zastępuje ręczne wykluczenie znanego czerwonego kroku w regule „live check with a known red step”;
+- opis flow w `fp-epic-lead` i `fp-lead-core`: ticket naprawczy w tej samej epice dla każdej regresji, ponowienie `could-not-run` (najwyżej 3 próby, potem `[status] needs-user`), sygnał stopu C5 liczony z `Notes` epiki, odbiór epiki dopiero po zielonym biegu na SHA ostatniego scalenia.
+
+## Outcome
+
+Użytkownik ma wolny komputer w czasie budowy ticketów, a żywe checki biegną raz na epikę, gdy nikt nie używa komputera; sygnałem są R3, R4 i R5 inicjatywy.
+
+## Done when
+
+1. `fp-lead-core` i `fp-epic-lead` opisują żywy bieg raz na epikę, ticket naprawczy z testem albo wpisem live-only i sygnał stopu; zapis builda ticketu nie ma żywego checku (R3, R5, R12).
+2. `tools/live-run.ps1` nie startuje, gdy `Get-IdleVerdict` widzi użytkownika, a wynik jest w logu biegu; test sprawdzenia bezczynności jest w bramce (R4).
+3. Przełącznik `live_run` istnieje, `live_checks` w starym znaczeniu zniknął, a `foreground.lock` pisze tylko skrypt biegu z `MS_FOREGROUND_LOCK_OWNER` dla dzieci.
+4. Pole `excluded` mapy zastępuje ręczne wykluczenie w `AGENTS.md`.
+
+## Boundaries
+
+Skrypt biegu, flow w dwóch skillach, `AGENTS.md` (reguły o locku i przełączniku), `_bmad/custom/fp-lead-core.toml`. Nie: sonda i pomiar ekranów (epic-nocna-sonda-dryfu), testy luk (epic-luki-mapy). Włączenie `live_run` robi użytkownik, nie agent.
+
+## References
+
+- parent — `_bmad-output/initiative-headless-tests/initiative-headless-tests.md`, R3, R4, R5, R12, C5, C6, Notes (c)
+- architecture — `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, AD-21, AD-22
+
+## Notes
+
+- Open question (użytkownik): włączenie przełącznika `live_run`. Decyzja użytkownika, nie agenta; przed pierwszym żywym biegiem. Agent zostawia przełącznik wyłączony.
+- Open question (użytkownik): ustawienia nocy na ALDER (sen, wygaszacz, blokada). Dotyczy sondy i żywego biegu bez nadzoru.
+- Open question (użytkownik, właściciel: planowanie): zalogowany profil Netflixa na ALDER przed pierwszym żywym biegiem.
+- Decision (2026-12-02 (auto), Sofia): ticket zmieniający `AGENTS.md` i `fp-lead-core.toml` sprawdza najpierw cudze niezacommitowane zmiany tych plików.

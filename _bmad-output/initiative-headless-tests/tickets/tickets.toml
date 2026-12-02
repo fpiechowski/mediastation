@@ -1,0 +1,72 @@
+# Testy bez pulpitu i nocne smoke testy adapterów — epiki w kolejności budowy. tickets.py reads it.
+# Kolejność tabel = kolejność budowy; `id` nie jest kolejnością.
+# Cięcie: 2026-12-02 (auto), Sofia. Kandydaci z badania 5.2 pocięci według AD-18–AD-23.
+
+[[epic]]
+id = 1
+slug = "epic-granica-zywego-checku"
+title = "Edge headless nie jest żywym checkiem"
+description = "AGENTS.md i fp-lead-core mówią wprost, że headless Edge na warstwach L3 i L4 nie jest żywym checkiem, więc ticket z testem L3 nie łamie przełącznika żywych checków."
+covers = ["R3"]
+
+[[epic]]
+id = 2
+slug = "epic-bramka-i-ci"
+title = "Bramka testów i CI w GitHub Actions"
+description = "Jeden skrypt bramki biegnie w merge_checks i w GitHub Actions przy każdym pushu, liczy pominięcia testów Desktop i woła self-testy wszystkich żywych checków."
+covers = ["R7", "R8", "R10"]
+after = [{ epic = 1, needs = "reguła, że headless Edge L3/L4 nie jest żywym checkiem (AD-18), bo bramka woła test:edge" }]
+
+[[epic]]
+id = 3
+slug = "epic-mapa-pokrycia"
+title = "Mapa pokrycia żywych checków"
+description = "Każda pozycja żywych checków ma w mapie status covered, live-only albo gap z właścicielem, a test mapy w bramce pilnuje, że mapa i kroki checków się zgadzają."
+covers = ["R1"]
+after = [{ epic = 2, needs = "skrypt bramki, do którego dochodzi test mapy jako ostatni krok (AD-20, AD-22)" }]
+
+[[epic]]
+id = 4
+slug = "epic-kontrakt-strony-headless"
+title = "Kontrakt strony w headless Edge"
+description = "Kontrakt drivera Netflixa biegnie w headless Edge na nagranych fixture'ach, bez konta i bez foregroundu, a jeden klient CDP (tools/cdp.mjs) zastępuje nowe własne klienty."
+covers = ["R9"]
+after = [
+  { epic = 1, needs = "reguła, że headless Edge L3 nie jest żywym checkiem (AD-18)" },
+  { epic = 2, needs = "bramka z krokiem test:edge i CI (AD-20)" },
+  { epic = 3, needs = "mapa pokrycia: luki Netflixa z właścicielem tej epiki (AD-22)" },
+]
+
+[[epic]]
+id = 5
+slug = "epic-luki-mapy"
+title = "Luki mapy: test bez pulpitu albo wpis live-only"
+description = "Każda luka z mapy pokrycia ma test bez pulpitu albo wpis live-only z powodem, więc mapa nie ma luki bez rozstrzygnięcia."
+covers = ["R2"]
+after = [
+  { epic = 3, needs = "mapa pokrycia z listą luk i właścicielami" },
+  { epic = 4, needs = "harness L3 i klient CDP, na których powstają testy luk Netflixa" },
+]
+
+[[epic]]
+id = 6
+slug = "epic-zywy-bieg-raz-na-epike"
+title = "Żywy bieg raz na epikę"
+description = "Ticket Lead nie uruchamia żywych checków, a Epic Lead uruchamia żywy bieg raz na epikę przez tools/live-run.ps1 po sprawdzeniu bezczynności; każda regresja ma ticket naprawczy w tej samej epice."
+covers = ["R3", "R4", "R5", "R12"]
+after = [
+  { epic = 1, needs = "granica żywego checku w AGENTS.md i fp-lead-core" },
+  { epic = 3, needs = "mapa pokrycia z polem excluded i werdyktem żywego biegu (AD-22)" },
+  { epic = 5, needs = "luki rozstrzygnięte, więc żywy bieg liczy tylko pozycje live-only" },
+]
+
+[[epic]]
+id = 7
+slug = "epic-nocna-sonda-dryfu"
+title = "Nocna sonda dryfu UI Netflixa"
+description = "Zadanie MediaStation-DriftProbe biegnie co noc bez nadzoru na maszynie agenta, tylko czyta strony przeglądania, nie koliduje z użytkownikiem i daje czerwony raport po celowo zepsutym driverze; pomiar ekranów wyznacza okno sondy."
+covers = ["R6", "R4", "R11"]
+after = [
+  { epic = 4, needs = "klient CDP w trybie account-read i L3 na świeżym zrzucie (AD-19, AD-23)" },
+  { epic = 6, needs = "tools/live-run.ps1, sprawdzenie bezczynności i foreground.lock (AD-21)" },
+]

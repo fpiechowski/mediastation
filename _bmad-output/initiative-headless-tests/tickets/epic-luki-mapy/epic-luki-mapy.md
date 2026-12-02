@@ -1,0 +1,39 @@
+---
+type: epic
+title: "Luki mapy: test bez pulpitu albo wpis live-only"
+parent: initiative-headless-tests
+covers: [R2]
+after: [epic-mapa-pokrycia, epic-kontrakt-strony-headless]
+assignee: ""
+refined: false
+risk: medium
+---
+
+# Luki mapy: test bez pulpitu albo wpis live-only
+
+## Description
+
+Po mapie (epic-mapa-pokrycia) i harnessie (epic-kontrakt-strony-headless) zostają pozycje o statusie `gap`. Każda dostaje test bez pulpitu (L1, L2, L3) i status `covered` z nazwą testu, albo wpis `live-only` z powodem (DRM, dźwięk, Moonlight, wejście natywne), albo `needsPerson` do odbioru. Liczba i rozmiar luk wyjdą z mapy, więc Epic Lead tnie tickety po niej, najlepiej według powierzchni (Netflix, shell, host).
+
+## Outcome
+
+Nie ma pozycji żywych checków bez rozstrzygnięcia; sygnałem jest R2 inicjatywy.
+
+## Done when
+
+1. Mapa nie ma pozycji `gap` bez testu bez pulpitu ani wpisu `live-only` z powodem (R2).
+2. Każdy nowy test z tej epiki jest w bramce i w `ci.yml`, a test mapy jest zielony.
+3. Pozycje `live-only` mają powód zgodny z AD-18 (zasób, którego CI i headless nie mają).
+
+## Boundaries
+
+Testy dla luk z mapy i zmiana statusów w mapie. Nie: zmiana samych checków, nowy harness, żywy bieg.
+
+## References
+
+- parent — `_bmad-output/initiative-headless-tests/initiative-headless-tests.md`, R2
+- architecture — `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, AD-18, AD-22
+
+## Notes
+
+- Decision (2026-12-02 (auto), Sofia): zakres zależy od listy luk, której jeszcze nie ma; cięcie na tickety jest po mapie. Epika ma `refined: false`, więc Epic Lead refinuje ją przy inception.

@@ -5,7 +5,8 @@ parent: none
 sources:
   - _bmad-output/initiative-headless-tests/brief-headless-tests/brief-headless-tests.md
   - _bmad-output/research-headless-tests-nightly-smoke/research-headless-tests-nightly-smoke.md
-companions: []
+companions:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 after: [initiative-mediastation-mvp]
 assignee: ""
 risk: medium
@@ -48,26 +49,26 @@ Użytkownik ma wolny komputer w czasie budowy ticketów i wie, co testy pokrywaj
 ## Done when
 
 1. Mapa pokrycia jest pełna, a każda luka ma test bez pulpitu albo wpis „tylko żywy check” z powodem (R1, R2). (auto)
-2. Ticket Lead nie uruchamia żywych checków, a Epic Lead uruchamia żywy bieg raz na epikę po sprawdzeniu bezczynności; każda znaleziona regresja ma ticket naprawczy i test (R3, R4, R5, R12). (auto)
+2. Ticket Lead nie uruchamia żywych checków, a Epic Lead uruchamia żywy bieg raz na epikę po sprawdzeniu bezczynności (po włączeniu `live_run` przez użytkownika); każda znaleziona regresja ma ticket naprawczy i test (R3, R4, R5, R12). (auto, zmiana 2026-12-02: klauzula o `live_run`)
 3. Testy bez pulpitu, `-SelfTest` żywych checków i bramka z liczeniem pominięć `Desktop` biegną zielono w GitHub Actions na `master` (R7, R8, R10). (auto)
 4. Kontrakt headless Edge dla drivera Netflixa czerwienieje po celowej zmianie selektora (R9). (auto)
-5. Nocna sonda biegnie bez nadzoru, nie koliduje z użytkownikiem i daje czerwony raport po celowo zepsutym driverze (R6, R4, R11). (auto)
+5. Nocna sonda biegnie bez nadzoru (po decyzjach użytkownika o ustawieniach nocy i profilu Netflixa na ALDER), nie koliduje z użytkownikiem i daje czerwony raport po celowo zepsutym driverze (R6, R4, R11). (auto, zmiana 2026-12-02: warunek decyzji użytkownika)
 
 ## Boundaries
 
 Granica: testy, CI, sonda i flow żywych checków. Poza zakresem: różnice sprzętowe między ALDER a UM760; drivery HBO Max i Disney+ (osobna inicjatywa `initiative-streaming-hbo-disney`); wybór narzędzi (np. Playwright, ADR A–C z badania) i cięcie na epiki, bo to decyzje planowania. Tracer path: mapa pokrycia → kontrakt headless dla luk Netflixa → CI → sonda → flow raz na epikę.
 
-- Touch point: `fp-epic-lead` i `fp-lead-core` (moduł `fp`; zmiana flow) — owner: do cięcia na epiki
-- Touch point: `tools/check-*` i `tools/run-all-check-selftests.ps1` (żywe checki i self-testy) — owner: do cięcia na epiki
-- Touch point: Netflix (strony przeglądania, tylko odczyt) — owner: do cięcia na epiki
-- Touch point: GitHub Actions (nowy workflow CI; dziś jest tylko `release.yml`) — owner: do cięcia na epiki
+- Touch point: `fp-epic-lead` i `fp-lead-core` (moduł `fp`; zmiana flow) — owner: epic-granica-zywego-checku (granica L3/L4), epic-zywy-bieg-raz-na-epike (flow)
+- Touch point: `tools/check-*` i `tools/run-all-check-selftests.ps1` (żywe checki i self-testy) — owner: epic-bramka-i-ci (self-testy w bramce), epic-mapa-pokrycia (kroki)
+- Touch point: Netflix (strony przeglądania, tylko odczyt) — owner: epic-nocna-sonda-dryfu
+- Touch point: GitHub Actions (nowy workflow CI; dziś jest tylko `release.yml`) — owner: epic-bramka-i-ci
 - Must not change: lista flag hosta w produkcie (AD-1); `foreground.lock` pisze tylko runner żywego biegu
 
 ## References
 
 - brief — `_bmad-output/initiative-headless-tests/brief-headless-tests/brief-headless-tests.md`, Success criteria i Scope
 - research — `_bmad-output/research-headless-tests-nightly-smoke/research-headless-tests-nightly-smoke.md`, sekcje 3 (sonda), 5.2 (kandydaci na epiki), 5.3 (ADR A–C)
-- architecture — `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/` (żywy dokument produktu; AD-1, AD-13)
+- architecture — `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (żywy dokument produktu; AD-1, AD-13, AD-18–AD-23)
 
 ## Notes
 
@@ -81,4 +82,9 @@ Granica: testy, CI, sonda i flow żywych checków. Poza zakresem: różnice sprz
 - Decision (c) (2026-12-01, (user)): żywe checki biegną raz na epikę, a nie przy każdym tickecie. Uruchamia je Epic Lead, po sprawdzeniu bezczynności. Każda regresja staje się ticketem naprawczym w tej samej epice. To zmiana flow w `fp-epic-lead` i `fp-lead-core` i jest częścią pracy tej inicjatywy.
 - Decision (2026-12-02 (auto), Sofia, spec): „Done when” 1–5 wzięte z kryteriów sukcesu briefu i pokrywają R1–R12. Setup był `coached`, ale ta sesja jest `headless`, więc użytkownik może je zmienić po cięciu na epiki (zob. „Ścieżka setupu” wyżej).
 - Open question: Czy ALDER ma zalogowany profil Netflixa? Żywe checki, sonda i pomiar biegną głównie na ALDER, więc potrzebują kopii zalogowanego profilu. Właściciel: planowanie (Sofia z użytkownikiem). Rozstrzygnąć przed pierwszym żywym biegiem; czeka na to sonda, pomiar ekranów i żywy bieg epiki.
-- Open question: Wybór narzędzi (własny klient CDP czy Playwright) i ADR A–C z badania. Właściciel: architektura (`bmad-architecture`), przed cięciem na epiki.
+- Resolved (2026-12-02 (auto), Sofia): pytanie „Wybór narzędzi (własny klient CDP czy Playwright) i ADR A–C” jest rozstrzygnięte w AD-18–AD-23 (commit c6bd7dd, Winston): własny klient CDP w Node (`tools/cdp.mjs`), Playwright zakazany, headless Edge L3 poza żywym biegiem, konto tylko na maszynie agenta, jedna bramka `tools/run-gates.ps1`, `live_run`, mapa pokrycia i sonda dryfu. Architektura jest w `companions:`.
+- Decision (2026-12-02 (auto), Sofia, cięcie): 7 epik w kolejności: `epic-granica-zywego-checku` (reguła w `AGENTS.md` i `fp-lead-core`, że headless Edge L3/L4 nie jest żywym checkiem; pierwsza, bo poprzedza każdy ticket L3), `epic-bramka-i-ci` (R7, R8, R10; DW-347, DW-348), `epic-mapa-pokrycia` (R1), `epic-kontrakt-strony-headless` (R9; DW-404), `epic-luki-mapy` (R2), `epic-zywy-bieg-raz-na-epike` (R3–R5, R12: `live_run`, koniec starego `live_checks`, `MS_FOREGROUND_LOCK_OWNER`, pole `excluded`, żywy bieg raz na epikę), `epic-nocna-sonda-dryfu` (R6, R4, R11). Kandydaci z badania 5.2 cięci według AD-18–AD-23; „przycięcie żywego E2E” z 5.2 weszło w epiki 5 i 6. Każdy wpis ticketu ma `hitl = false` (C6).
+- Decision (2026-12-02 (auto), Sofia): „Done when” 1–5 sprawdzone z epikami: 1 → epiki 3 i 5; 2 → epiki 1 i 6; 3 → epika 2; 4 → epika 4; 5 → epika 7. Zmiany: punkt 2 zależy od włączenia `live_run` przez użytkownika, punkt 5 od jego decyzji o nocy i profilu na ALDER. Użytkownik potwierdza je po tym cięciu.
+- Decision (2026-12-02 (auto), Sofia): DW-404 (15 plików PowerShell z własnym `ClientWebSocket`, AD-19) ma właściciela `epic-kontrakt-strony-headless`; pełna migracja nie jest w „Done when”.
+- Open question (użytkownik): włączenie przełącznika `live_run`. Decyzja użytkownika, nie agenta; potrzebna przed pierwszym żywym biegiem (epika 6).
+- Open question (użytkownik): ustawienia nocy na ALDER (sen, wygaszacz, blokada) dla nocnej sondy i żywego biegu bez nadzoru (epiki 6 i 7).
