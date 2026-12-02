@@ -1,5 +1,8 @@
 ---
 type: epic
+tracker_id: "MED-22"
+remote: "nimbalyst://MED-22"
+tracker_status: backlog
 title: "Żywy bieg raz na epikę"
 parent: initiative-headless-tests
 covers: [R3, R4, R5, R12]

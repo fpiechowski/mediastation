@@ -1,5 +1,8 @@
 ---
 type: epic
+tracker_id: "MED-21"
+remote: "nimbalyst://MED-21"
+tracker_status: backlog
 title: "Luki mapy: test bez pulpitu albo wpis live-only"
 parent: initiative-headless-tests
 covers: [R2]

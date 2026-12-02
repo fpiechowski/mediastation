@@ -1,5 +1,8 @@
 ---
 type: epic
+tracker_id: "MED-23"
+remote: "nimbalyst://MED-23"
+tracker_status: backlog
 title: "Nocna sonda dryfu UI Netflixa"
 parent: initiative-headless-tests
 covers: [R6, R4, R11]

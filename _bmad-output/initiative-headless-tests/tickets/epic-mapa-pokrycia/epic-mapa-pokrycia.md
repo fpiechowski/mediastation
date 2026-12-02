@@ -1,5 +1,8 @@
 ---
 type: epic
+tracker_id: "MED-19"
+remote: "nimbalyst://MED-19"
+tracker_status: backlog
 title: "Mapa pokrycia żywych checków"
 parent: initiative-headless-tests
 covers: [R1]

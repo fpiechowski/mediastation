@@ -1,5 +1,8 @@
 ---
 type: initiative
+tracker_id: "MED-16"
+remote: "nimbalyst://MED-16"
+tracker_status: backlog
 title: "Testy bez pulpitu i nocne smoke testy adapterów"
 parent: none
 sources:

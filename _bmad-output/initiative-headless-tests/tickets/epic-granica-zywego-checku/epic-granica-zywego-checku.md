@@ -1,5 +1,8 @@
 ---
 type: epic
+tracker_id: "MED-17"
+remote: "nimbalyst://MED-17"
+tracker_status: backlog
 title: "Edge headless nie jest żywym checkiem"
 parent: initiative-headless-tests
 covers: [R3]

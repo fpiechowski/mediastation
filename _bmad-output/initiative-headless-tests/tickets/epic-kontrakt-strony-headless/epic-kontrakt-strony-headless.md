@@ -1,5 +1,8 @@
 ---
 type: epic
+tracker_id: "MED-20"
+remote: "nimbalyst://MED-20"
+tracker_status: backlog
 title: "Kontrakt strony w headless Edge"
 parent: initiative-headless-tests
 covers: [R9]

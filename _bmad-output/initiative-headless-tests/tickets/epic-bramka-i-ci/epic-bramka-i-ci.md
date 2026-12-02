@@ -1,5 +1,8 @@
 ---
 type: epic
+tracker_id: "MED-18"
+remote: "nimbalyst://MED-18"
+tracker_status: backlog
 title: "Bramka testów i CI w GitHub Actions"
 parent: initiative-headless-tests
 covers: [R7, R8, R10]
