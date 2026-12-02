@@ -125,7 +125,8 @@ describe('step 14 probes on the control bar (ticket 13.6)', () => {
     expect(JSON.parse(evaluate(probeExpression))).toMatchObject({ rings: 0, ringUia: null, barShown: true });
     expect(netflixDriver.onAction('down', api, false)).toBe('ring');
     expect(JSON.parse(evaluate(probeExpression))).toMatchObject({ rings: 1, ringUia: 'control-play-pause-play', insetRings: 0, barShown: true });
-    expect(netflixDriver.onAction('right', api, false)).toBe('ring');
+    // → walks −10 s and +10 s (they have a ring since W10, backlog-28) before the volume.
+    for (let step = 0; step < 3; step++) expect(netflixDriver.onAction('right', api, false)).toBe('ring');
     expect(JSON.parse(evaluate(probeExpression))).toMatchObject({ rings: 1, ringUia: 'control-volume-high' });
 
     // A ring on a button outside the bar is no `ringUia`, and a bar with no control in the DOM is not shown.

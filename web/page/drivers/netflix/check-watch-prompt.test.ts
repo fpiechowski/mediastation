@@ -273,8 +273,8 @@ describe('strażnik przycisków odtwarzacza kroku 14', () => {
 
     // ↓ shows the bar with the ring on play/pause, → walks the row to the next-episode control, OK clicks it.
     expect(netflixDriver.onAction('down', api, false)).toBe('ring');
-    expect(netflixDriver.onAction('right', api, false)).toBe('ring');
-    expect(netflixDriver.onAction('right', api, false)).toBe('ring');
+    // The seek buttons (−10 s, +10 s) and the volume come first (W10).
+    for (let step = 0; step < 4; step++) expect(netflixDriver.onAction('right', api, false)).toBe('ring');
     expect(api.focus.current()).toBe(next);
     expect(netflixDriver.onAction('ok', api, false)).toBe('player');
 
