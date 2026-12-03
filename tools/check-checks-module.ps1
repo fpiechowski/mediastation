@@ -110,15 +110,32 @@
         `missing-module`: each of check-browserhost-tracer, -reconnect, -errors, -adopt and -restart, copied alone to a new folder in %TEMP% and started from %TEMP% with
         `-SelfTest` by this edition, ends with a code other than 0 and names the full path of the missing MediaStation.Checks.psm1 next to the copy.
 
+      - `nodesktop-cases-named` (ticket 2.6; always runs): each name of the list $desktopCases (the 15 cases below) is reported by a Report call of this script as
+        `-Name '<name>'`, so the list keeps no name that nothing reports.
+      - `selftest-runner-output-dir` (ticket 2.6, the deferral of 2.5): the runner on the fixture of two passing checks with `-OutputDir <folder>` ends with 0, the
+        folder stays, and it holds `check-a-5.1.out.txt`, `check-a-7.out.txt`, `check-e-5.1.out.txt` and `check-e-7.out.txt`, each with the text `PASS case`.
+
+    -NoDesktop (ticket 2.6, for tools/run-gates.ps1 and a machine with no desktop): leaves out the 15 cases that need a desktop: the Save-Evidence cases with a screenshot and
+    a window of their own (`save-evidence-record`, `-passthru`, `-physical-pixels`, `-on-problem`, `-window`, `-window-gone`), `window-class-own-window`, `window-class-zero`
+    and the Edge cases (`fetch-interceptor-live-holds-its-origin`, `-lets-another-origin-through`, `-holds-file`, `-stopped`, `-body-file-answers`, `-cleanup` and
+    `fetch-interceptor-body-file-is-an-optional-parameter`). Each one prints `SKIP <case>: -NoDesktop`, no window shows, no screenshot is taken and no Edge starts. The last line
+    before the verdict is `NODESKTOP excluded=<n>` (n = the length of $desktopCases). Without the switch the script runs as before and prints neither line.
+
     Exit code 0 only when every case passes, else 1.
+
+.PARAMETER NoDesktop
+    Leave out the 15 cases that need a desktop (see the description) and print `SKIP <case>: -NoDesktop` for each and `NODESKTOP excluded=<n>` at the end.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1
 
 .EXAMPLE
     pwsh -NoProfile -File tools/check-checks-module.ps1
+
+.EXAMPLE
+    pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop
 #>
-param()
+param([switch]$NoDesktop)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
@@ -127,6 +144,14 @@ $moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-F
 # rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
 $browserHostMoved = @('Get-ProfileProcesses')
 $failures = 0
+# Ticket 2.6: the cases that need a desktop (a WinForms window, a screenshot, an Edge of their own). With -NoDesktop none of them runs; each one gets a line
+# `SKIP <name>: -NoDesktop` here and the last line is `NODESKTOP excluded=<n>`. The case `nodesktop-cases-named` keeps each name in step with a Report call.
+$desktopCases = @(
+    'save-evidence-record', 'save-evidence-passthru', 'save-evidence-physical-pixels', 'save-evidence-on-problem', 'save-evidence-window',
+    'window-class-own-window', 'window-class-zero', 'save-evidence-window-gone',
+    'fetch-interceptor-live-holds-its-origin', 'fetch-interceptor-live-lets-another-origin-through', 'fetch-interceptor-live-holds-file', 'fetch-interceptor-live-stopped',
+    'fetch-interceptor-live-body-file-answers', 'fetch-interceptor-body-file-is-an-optional-parameter', 'fetch-interceptor-live-cleanup'
+)
 
 function Report {
     param([string]$Name, [bool]$Ok, [string]$Detail = '')
@@ -141,6 +166,12 @@ function Get-HostText {
 }
 
 Write-Host ("edition: PowerShell {0} ({1})" -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition)
+if ($NoDesktop) { foreach ($desktopCase in $desktopCases) { Write-Host ('SKIP {0}: -NoDesktop' -f $desktopCase) } }
+
+# Ticket 2.6: each name of $desktopCases is reported by a Report call of this script (-Name '<name>'), so the list does not keep a name that nothing reports. Runs always.
+$ownScript = [System.IO.File]::ReadAllText($PSCommandPath)
+$unnamedDesktopCases = @($desktopCases | Where-Object { -not $ownScript.Contains(("-Name '{0}'" -f $_)) })
+Report -Name 'nodesktop-cases-named' -Ok ($desktopCases.Count -gt 0 -and $unnamedDesktopCases.Count -eq 0 -and @($desktopCases | Select-Object -Unique).Count -eq $desktopCases.Count) -Detail ('names that no Report call uses, or doubles: [' + ($unnamedDesktopCases -join ',') + ']')
 
 # --- Parse and single source. ---
 
@@ -563,6 +594,16 @@ try {
     Report -Name 'selftest-runner-failing-check' -Ok ($failing.Code -eq 1 -and $failingText -match '(?m)^FAIL check-g \[5\.1\]' -and $failingText -match '(?m)^FAIL check-g \[7\]' -and $failingText -match '(?m)^PASS check-a \[5\.1\]' -and $failingText -match '(?m)^PASS check-e \[7\]' -and $failingText -match 'SELFTESTS FAIL: 3 checks x 2 editions') -Detail "exit $($failing.Code), output [$($failing.Lines -join ' | ')]"
     $passing = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $okOnly)
     Report -Name 'selftest-runner-all-pass' -Ok ($passing.Code -eq 0 -and ($passing.Lines -join "`n") -match 'SELFTESTS PASS: 2 checks x 2 editions') -Detail "exit $($passing.Code), output [$($passing.Lines -join ' | ')]"
+    # Ticket 2.6 (the deferral of 2.5): -OutputDir keeps the output file of every run in the folder it names, `<check>-<5.1|7>.out.txt`, and the run ends with 0.
+    $outputDir = Join-Path $runnerTemp 'output-dir'
+    $outputRun = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $okOnly, '-OutputDir', $outputDir)
+    $outputWrong = New-Object System.Collections.Generic.List[string]
+    foreach ($outputName in @('check-a-5.1.out.txt', 'check-a-7.out.txt', 'check-e-5.1.out.txt', 'check-e-7.out.txt')) {
+        $outputPath = Join-Path $outputDir $outputName
+        if (-not (Test-Path -LiteralPath $outputPath)) { $outputWrong.Add('no file ' + $outputName) }
+        elseif (-not ([System.IO.File]::ReadAllText($outputPath)).Contains('PASS case')) { $outputWrong.Add($outputName + ' has no text "PASS case"') }
+    }
+    Report -Name 'selftest-runner-output-dir' -Ok ($outputRun.Code -eq 0 -and (Test-Path -LiteralPath $outputDir -PathType Container) -and $outputWrong.Count -eq 0) -Detail "exit $($outputRun.Code), problems [$($outputWrong -join '; ')], output [$($outputRun.Lines -join ' | ')]"
     $empty = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $none)
     Report -Name 'selftest-runner-empty-folder' -Ok ($empty.Code -eq 1 -and ($empty.Lines -join "`n") -match 'SELFTESTS FAIL: no check') -Detail "exit $($empty.Code), output [$($empty.Lines -join ' | ')]"
     # A self-test that hangs: the run past -TimeoutMinutes is a FAIL, the tree of the hung child is stopped, and a process of the test that is not under the runner stays alive.
@@ -854,53 +895,55 @@ try {
     $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
     $found = New-Object System.Collections.Generic.List[string]
     Set-CheckContext -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -OnProblem { param($Message) $found.Add($Message) } -Foreground { [ordered]@{ hwnd = 0; pid = $PID } }
-    $returned = @(Save-Evidence -Stage 'no-window' -Extra @{ extra = 'x' })
-    $record = Save-Evidence -Stage 'passthru' -Shot 'passthru-shot' -PassThru
-    $rows = @([System.IO.File]::ReadAllLines($evidenceJsonl) | ForEach-Object { $_ | ConvertFrom-Json })
-    $first = $rows[0]
-    $shotOk = if ($null -ne $first.screenshot) { (Test-Path -LiteralPath $first.screenshot) -and $found.Count -eq 0 } else { $found.Count -eq 2 -and $found[0] -like 'no-window: screenshot failed: *' }
-    Report -Name 'save-evidence-record' -Ok ($rows.Count -eq 2 -and $first.stage -ceq 'no-window' -and $first.extra -ceq 'x' -and $first.foreground.pid -eq $PID -and $shotOk -and $first.iconic -eq $false -and $first.visible -eq $false -and $null -eq $first.PSObject.Properties['browserWindowAlive'] -and $null -eq $first.PSObject.Properties['browserWindow'] -and $null -eq $first.PSObject.Properties['geometry']) -Detail ("rows=$($rows.Count) screenshot=$($first.screenshot) problems=" + ($found -join '|'))
-    Report -Name 'save-evidence-passthru' -Ok ($returned.Count -eq 0 -and $null -ne $record -and $record.stage -ceq 'passthru' -and ($null -eq $record.screenshot -or ([string]$record.screenshot).EndsWith('passthru-shot.png'))) -Detail "without: $($returned.Count) value(s); with: $($record.stage) $($record.screenshot)"
-    if ($null -ne $first.screenshot) {
-        Add-Type -AssemblyName System.Drawing
-        $image = [System.Drawing.Image]::FromFile($first.screenshot)
-        try { $shotWidth = $image.Width; $shotHeight = $image.Height } finally { $image.Dispose() }
-        Write-Host ("info: screenshot {0}x{1} ({2})" -f $shotWidth, $shotHeight, $first.screenshot)
-        # Physical pixels (DW-76, DW-120): the display mode from WMI does not depend on this process's DPI awareness, and
-        # the virtual screen covers every monitor, so a DPI-unaware capture at 200% (a quarter) is smaller than it.
-        $modes = @(Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentHorizontalResolution -gt 0 })
-        if ($modes.Count -eq 0) { Write-Host 'info: no display mode from Win32_VideoController; physical size not checked' }
-        else {
-            $modeWidth = ($modes | Measure-Object -Property CurrentHorizontalResolution -Maximum).Maximum
-            $modeHeight = ($modes | Measure-Object -Property CurrentVerticalResolution -Maximum).Maximum
-            Report -Name 'save-evidence-physical-pixels' -Ok ($shotWidth -ge $modeWidth -and $shotHeight -ge $modeHeight) -Detail "screenshot ${shotWidth}x${shotHeight}, display mode ${modeWidth}x${modeHeight}"
+    if (-not $NoDesktop) {
+        $returned = @(Save-Evidence -Stage 'no-window' -Extra @{ extra = 'x' })
+        $record = Save-Evidence -Stage 'passthru' -Shot 'passthru-shot' -PassThru
+        $rows = @([System.IO.File]::ReadAllLines($evidenceJsonl) | ForEach-Object { $_ | ConvertFrom-Json })
+        $first = $rows[0]
+        $shotOk = if ($null -ne $first.screenshot) { (Test-Path -LiteralPath $first.screenshot) -and $found.Count -eq 0 } else { $found.Count -eq 2 -and $found[0] -like 'no-window: screenshot failed: *' }
+        Report -Name 'save-evidence-record' -Ok ($rows.Count -eq 2 -and $first.stage -ceq 'no-window' -and $first.extra -ceq 'x' -and $first.foreground.pid -eq $PID -and $shotOk -and $first.iconic -eq $false -and $first.visible -eq $false -and $null -eq $first.PSObject.Properties['browserWindowAlive'] -and $null -eq $first.PSObject.Properties['browserWindow'] -and $null -eq $first.PSObject.Properties['geometry']) -Detail ("rows=$($rows.Count) screenshot=$($first.screenshot) problems=" + ($found -join '|'))
+        Report -Name 'save-evidence-passthru' -Ok ($returned.Count -eq 0 -and $null -ne $record -and $record.stage -ceq 'passthru' -and ($null -eq $record.screenshot -or ([string]$record.screenshot).EndsWith('passthru-shot.png'))) -Detail "without: $($returned.Count) value(s); with: $($record.stage) $($record.screenshot)"
+        if ($null -ne $first.screenshot) {
+            Add-Type -AssemblyName System.Drawing
+            $image = [System.Drawing.Image]::FromFile($first.screenshot)
+            try { $shotWidth = $image.Width; $shotHeight = $image.Height } finally { $image.Dispose() }
+            Write-Host ("info: screenshot {0}x{1} ({2})" -f $shotWidth, $shotHeight, $first.screenshot)
+            # Physical pixels (DW-76, DW-120): the display mode from WMI does not depend on this process's DPI awareness, and
+            # the virtual screen covers every monitor, so a DPI-unaware capture at 200% (a quarter) is smaller than it.
+            $modes = @(Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentHorizontalResolution -gt 0 })
+            if ($modes.Count -eq 0) { Write-Host 'info: no display mode from Win32_VideoController; physical size not checked' }
+            else {
+                $modeWidth = ($modes | Measure-Object -Property CurrentHorizontalResolution -Maximum).Maximum
+                $modeHeight = ($modes | Measure-Object -Property CurrentVerticalResolution -Maximum).Maximum
+                Report -Name 'save-evidence-physical-pixels' -Ok ($shotWidth -ge $modeWidth -and $shotHeight -ge $modeHeight) -Detail "screenshot ${shotWidth}x${shotHeight}, display mode ${modeWidth}x${modeHeight}"
+            }
         }
-    }
-    Set-CheckContext -EvidenceDir (Join-Path $temp 'missing-dir') -EvidenceJsonl $evidenceJsonl
-    $found.Clear()
-    Save-Evidence -Stage 'bad-dir'
-    Report -Name 'save-evidence-on-problem' -Ok ($found.Count -eq 1 -and $found[0] -like 'bad-dir: screenshot failed: *') -Detail ($found -join '|')
+        Set-CheckContext -EvidenceDir (Join-Path $temp 'missing-dir') -EvidenceJsonl $evidenceJsonl
+        $found.Clear()
+        Save-Evidence -Stage 'bad-dir'
+        Report -Name 'save-evidence-on-problem' -Ok ($found.Count -eq 1 -and $found[0] -like 'bad-dir: screenshot failed: *') -Detail ($found -join '|')
 
-    # A real window: a minimized form of this process, then the same handle after the form is gone.
-    Add-Type -AssemblyName System.Windows.Forms
-    $geometrySeen = New-Object System.Collections.Generic.List[object]
-    Set-CheckContext -EvidenceDir $evidenceDir -Geometry { param($Window) $geometrySeen.Add($Window); [ordered]@{ left = 7; coversMonitor = $true } }
-    $form = New-Object System.Windows.Forms.Form
-    $form.ShowInTaskbar = $false
-    $form.WindowState = [System.Windows.Forms.FormWindowState]::Minimized
-    $form.Show()
-    [System.Windows.Forms.Application]::DoEvents()
-    $handle = $form.Handle
-    $ownWindowClass = Get-WindowClass -Handle $handle
-    try { $shown = Save-Evidence -Stage 'window' -Window $handle -PassThru }
-    finally { $form.Dispose() }
-    [System.Windows.Forms.Application]::DoEvents()
-    Report -Name 'save-evidence-window' -Ok ($shown.browserWindowAlive -eq $true -and $shown.iconic -eq $true -and $shown.visible -eq $true -and $shown.browserWindow -eq $handle.ToInt64() -and $shown.geometry.left -eq 7 -and $geometrySeen.Count -eq 1 -and [IntPtr]$geometrySeen[0] -eq $handle) -Detail ("alive=$($shown.browserWindowAlive) iconic=$($shown.iconic) visible=$($shown.visible) geometry=$($shown.geometry.left) callback=" + ($geometrySeen -join ','))
-    # Ticket 11.21: Get-WindowClass of the window above (read while it was alive), of no window and of the handle after the window is gone.
-    Report -Name 'window-class-own-window' -Ok ($ownWindowClass -like 'WindowsForms10.*') -Detail "class '$ownWindowClass'"
-    Report -Name 'window-class-zero' -Ok ((Get-WindowClass -Handle ([IntPtr]::Zero)) -ceq '' -and (Get-WindowClass -Handle $handle) -ceq '') -Detail "zero '$(Get-WindowClass -Handle ([IntPtr]::Zero))', gone '$(Get-WindowClass -Handle $handle)'"
-    $gone = Save-Evidence -Stage 'window-gone' -Window $handle -PassThru
-    Report -Name 'save-evidence-window-gone' -Ok ($gone.browserWindowAlive -eq $false -and $gone.iconic -eq $false -and $gone.visible -eq $false) -Detail "alive=$($gone.browserWindowAlive) iconic=$($gone.iconic) visible=$($gone.visible)"
+        # A real window: a minimized form of this process, then the same handle after the form is gone.
+        Add-Type -AssemblyName System.Windows.Forms
+        $geometrySeen = New-Object System.Collections.Generic.List[object]
+        Set-CheckContext -EvidenceDir $evidenceDir -Geometry { param($Window) $geometrySeen.Add($Window); [ordered]@{ left = 7; coversMonitor = $true } }
+        $form = New-Object System.Windows.Forms.Form
+        $form.ShowInTaskbar = $false
+        $form.WindowState = [System.Windows.Forms.FormWindowState]::Minimized
+        $form.Show()
+        [System.Windows.Forms.Application]::DoEvents()
+        $handle = $form.Handle
+        $ownWindowClass = Get-WindowClass -Handle $handle
+        try { $shown = Save-Evidence -Stage 'window' -Window $handle -PassThru }
+        finally { $form.Dispose() }
+        [System.Windows.Forms.Application]::DoEvents()
+        Report -Name 'save-evidence-window' -Ok ($shown.browserWindowAlive -eq $true -and $shown.iconic -eq $true -and $shown.visible -eq $true -and $shown.browserWindow -eq $handle.ToInt64() -and $shown.geometry.left -eq 7 -and $geometrySeen.Count -eq 1 -and [IntPtr]$geometrySeen[0] -eq $handle) -Detail ("alive=$($shown.browserWindowAlive) iconic=$($shown.iconic) visible=$($shown.visible) geometry=$($shown.geometry.left) callback=" + ($geometrySeen -join ','))
+        # Ticket 11.21: Get-WindowClass of the window above (read while it was alive), of no window and of the handle after the window is gone.
+        Report -Name 'window-class-own-window' -Ok ($ownWindowClass -like 'WindowsForms10.*') -Detail "class '$ownWindowClass'"
+        Report -Name 'window-class-zero' -Ok ((Get-WindowClass -Handle ([IntPtr]::Zero)) -ceq '' -and (Get-WindowClass -Handle $handle) -ceq '') -Detail "zero '$(Get-WindowClass -Handle ([IntPtr]::Zero))', gone '$(Get-WindowClass -Handle $handle)'"
+        $gone = Save-Evidence -Stage 'window-gone' -Window $handle -PassThru
+        Report -Name 'save-evidence-window-gone' -Ok ($gone.browserWindowAlive -eq $false -and $gone.iconic -eq $false -and $gone.visible -eq $false) -Detail "alive=$($gone.browserWindowAlive) iconic=$($gone.iconic) visible=$($gone.visible)"
+    }
 
     # --- Get-MoonlightClientPath (ticket 10.3). ---
 
@@ -1283,7 +1326,8 @@ try {
     ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     $livePort = 9228
     $livePortBusy = @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $livePort }).Count -gt 0
-    if ($null -eq $liveEdge) { Write-Host 'SKIP fetch-interceptor-live: msedge.exe not found' }
+    if ($NoDesktop) { <# -NoDesktop: no Edge starts; the SKIP lines of its cases are printed at the top. #> }
+    elseif ($null -eq $liveEdge) { Write-Host 'SKIP fetch-interceptor-live: msedge.exe not found' }
     elseif ($livePortBusy) { Write-Host "SKIP fetch-interceptor-live: port $livePort is busy" }
     else {
         # An ASCII folder of its own: the temp folder of this test has non-ASCII characters in its name on purpose.
@@ -1596,6 +1640,8 @@ finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# Ticket 2.6: the run-gates.ps1 gate reads this line from the log of each run with -NoDesktop (a run without it is a FAIL there).
+if ($NoDesktop) { Write-Host ('NODESKTOP excluded={0}' -f $desktopCases.Count) }
 if ($failures -gt 0) { Write-Host "FAILED: $failures problem(s)"; exit 1 }
 Write-Host 'All module cases passed.'
 exit 0
