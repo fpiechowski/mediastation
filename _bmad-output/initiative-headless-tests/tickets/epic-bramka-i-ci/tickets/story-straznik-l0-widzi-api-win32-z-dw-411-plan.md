@@ -3,7 +3,7 @@ title: 'Strażnik L0 widzi API Win32 z DW-411'
 type: feature
 ticket: '16'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'd14b1234b729328a37ec48ea17a4c724a7e5e0ec'
 route: full
 route_source: pinned
