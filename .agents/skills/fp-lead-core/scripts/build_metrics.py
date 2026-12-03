@@ -18,7 +18,7 @@ read), named in its first prompt.
 
 Commands:
   limit   --log FILE --ref REF --stage STAGE --event start|end
-  report  --ref REF --worktree PATH [--limits FILE] [--title T] [--append FILE] [--json]
+  report  --ref REF --worktree PATH [--limits FILE] [--title T] [--append FILE] [--json] [--allow-empty]
   summary --metrics FILE [--json]
 """
 
@@ -222,12 +222,18 @@ def chain_delta(snaps: list[dict], window: str) -> dict | None:
     return {"pp": round(total, 1), "partial": resets > 0, "from": points[0]["ts"], "to": points[-1]["ts"]}
 
 
-def build_report(ref: str, worktree: str, limits: Path | None, title: str | None) -> dict:
+def build_report(ref: str, worktree: str, limits: Path | None, title: str | None,
+                 allow_empty: bool = False) -> dict:
     root = Path(os.path.expanduser("~")) / ".claude" / "projects" / project_dir_name(worktree)
+    note = None
     if not root.is_dir():
-        raise SystemExit(f"error: no transcripts for {worktree} (looked in {root})")
+        if not allow_empty:
+            raise SystemExit(f"error: no transcripts for {worktree} (looked in {root})")
+        # A ticket built with no session in its worktree still gets its line, so an epic's sum
+        # counts every ticket (epic-bramka-i-ci, 2.1): no stages, zero cost, and why.
+        note = f"no transcripts in {root}"
     seen: set[str] = set()
-    sessions = [scan_session(p, seen) for p in sorted(root.glob("*.jsonl"))]
+    sessions = [scan_session(p, seen) for p in sorted(root.glob("*.jsonl"))] if note is None else []
     snaps = load_limits(limits, ref)
     stages = []
     for s in sessions:
@@ -273,6 +279,7 @@ def build_report(ref: str, worktree: str, limits: Path | None, title: str | None
         "ref": ref,
         "title": title,
         "worktree": worktree,
+        **({"note": note} if note else {}),
         "measured_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "stages": stages,
         "total": {
@@ -385,7 +392,7 @@ def cmd_limit(args) -> int:
 
 def cmd_report(args) -> int:
     limits = Path(os.path.expandvars(args.limits)) if args.limits else None
-    report = build_report(args.ref, args.worktree, limits, args.title)
+    report = build_report(args.ref, args.worktree, limits, args.title, args.allow_empty)
     if args.append:
         dest = Path(args.append)
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -513,6 +520,8 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("--title")
     rep.add_argument("--append", help="append the report as one JSON line to this file")
     rep.add_argument("--json", action="store_true")
+    rep.add_argument("--allow-empty", action="store_true",
+                     help="no transcripts for the worktree: write a line with no stages instead of failing")
     summ = sub.add_parser("summary", help="aggregate an epic's build-metrics.jsonl per stage")
     summ.add_argument("--metrics", required=True)
     summ.add_argument("--limits-dir", help="folder of <ref>-limits.jsonl, for metrics lines recorded without snapshots")

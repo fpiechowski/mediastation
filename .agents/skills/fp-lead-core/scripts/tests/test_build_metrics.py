@@ -89,6 +89,28 @@ class BuildMetricsTest(unittest.TestCase):
         self.assertEqual(rep["total"]["wall_min"], 90.0)
         self.assertIn("| dev |", bm.markdown(rep))
 
+    def test_ticket_with_no_stage_sessions_gets_a_ticket_line(self):
+        # A doc-only ticket the Ticket Lead finished with no stage session (epic-bramka-i-ci, 2.1).
+        self.write(self.root / "t.jsonl", [
+            user("2026-12-02T04:00:00Z", "Brief: C:\\b\\2.1-ticket.md. Read it fully"),
+            assistant("2026-12-02T04:20:00Z", "t1", "claude-opus-5-5", 100),
+        ])
+        rep = bm.build_report("2.1", WORKTREE, None, "doc")
+        self.assertEqual([r["stage"] for r in rep["stages"]], ["ticket"])
+        self.assertEqual(rep["total"]["wall_min"], 20.0)
+        self.assertEqual(bm.summarize([rep])["stages"]["ticket"]["runs"], 1)
+
+    def test_no_transcripts_fails_unless_allowed(self):
+        other = r"C:\nowhere\worktree"
+        with self.assertRaises(SystemExit):
+            bm.build_report("2.1", other, None, None)
+        rep = bm.build_report("2.1", other, None, "doc", allow_empty=True)
+        self.assertEqual(rep["stages"], [])
+        self.assertEqual(rep["total"]["cost_usd"], 0)
+        self.assertIn("no transcripts", rep["note"])
+        self.assertIn("**total**", bm.markdown(rep))
+        self.assertEqual(bm.summarize([rep])["tickets"], ["2.1"])
+
     def test_unknown_model_has_no_cost(self):
         self.write(self.root / "a.jsonl", [
             user("2026-11-14T10:00:00Z", "8.3-e2e.md"),
