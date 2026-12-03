@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Ticket 2.4 (AD-20, tracer): the one entry to the gate, levels L0-L2. Runs the build and test steps, prints one report and exits 0 only when
+    Tickets 2.4 and 2.5 (AD-20): the one entry to the gate, levels L0-L2 and the self-tests of the live checks. Runs the build and test steps, prints one report and exits 0 only when
     every step passes and no test was skipped. The merge check, ci.yml and release.yml will call it (tickets 7 to 10).
 
 .DESCRIPTION
@@ -14,26 +14,36 @@
       4. npm-contracts        npm run contracts, in web/
       5. npm-typecheck        npm run typecheck, in web/
       6. npm-test             npm test, in web/
+      7. selftests            tools/run-all-check-selftests.ps1 -OutputDir <LogDir>\selftests (ticket 2.5): the -SelfTest of every live check in
+                              Windows PowerShell 5.1 and in pwsh 7, and node --test; the same PowerShell host as this script
 
     The counts come from the TRX files, not from the console text: `dotnet test` exits 0 when tests are skipped (DW-347). passed = Passed;
     failed = Failed, Error, Timeout, Aborted and any other outcome; skipped = NotExecuted and NotRunnable. No TRX file or no result at all fails the step dotnet-test.
-    desktopExcluded is the count in the line `Discovered <n> tests in <m> assemblies.` of step 2; no such line fails step 2.
+    desktopExcluded is the count in the last total line of step 2, in one of two forms: `Discovered <n> tests in <m> assemblies.` (a solution) or
+    `Discovered <n> tests.` (one project); a line `Discovered <n> tests in assembly - <path> ...` is not a total. No total line fails step 2, and
+    desktopExcluded=0 is a valid state (PASS).
+
+    Step 7 (R10, DW-217): the runner prints the output of a self-test only for a FAIL, so the script clears <LogDir>\selftests before step 1 and the
+    runner writes the output files of every run there. After the step the script reads `check-netflix-pause-5.1.out.txt` and `check-netflix-pause-7.out.txt`
+    (and the `.err.txt` files): a missing `.out.txt` file fails the step, and so does the line `info: title id not applicable: node is not available` in any
+    of them (the reason starts with `DW-217:` and names the file). The reasons add up: the exit code of the runner and the DW-217 problem are both in the
+    report. The whole console of the runner (`PASS|FAIL <check> [5.1|7]`, `PASS|FAIL node --test`, `SELFTESTS ...`) is in <LogDir>\selftests.log.
 
     Report: `PASS|FAIL <step> <s> s` after each step (for a FAIL the last 20 lines of its log, and for dotnet-test one `failed: <test>` line per
     failed test), then `DOTNET passed=<n> failed=<n> skipped=<n> desktopExcluded=<n>` (`n/a` for a value the script does not know), then
     `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS, failed=0 and skipped=0; 1 = anything else.
 
-    The script starts no app, no browser, no account and no live check, and it never runs the tests of the Desktop trait. It always runs the whole
+    The script starts no app, no browser, no account and no live check (step 7 runs only the `-SelfTest` of the checks, through their runner), and it never runs the tests of the Desktop trait. It always runs the whole
     set; it does not choose steps by the changed paths.
 
-    -SelfTest runs this script as a child process for each case of the I/O matrix, on stub steps (no dotnet, no npm), with a mutex name and a log
+    -SelfTest runs this script as a child process for each case of the I/O matrix, on stub steps (no dotnet, no npm, no runner of the self-tests), with a mutex name and a log
     folder of its own per case, and checks the exit code and the lines of the result. It does not take the gate mutex.
 
 .PARAMETER Ref
     A label of the run: the ticket or the commit (default `local`). It names the default log folder.
 
 .PARAMETER LogDir
-    The folder of the logs and the TRX files (default `%TEMP%\mediastation-briefs\<Ref>-gate\`).
+    The folder of the logs, the TRX files and the output files of the self-tests (default `%TEMP%\mediastation-briefs\<Ref>-gate\`).
 
 .PARAMETER StepTimeoutMinutes
     The time limit of one step (default 60; a fraction is allowed).
@@ -71,7 +81,12 @@ $ErrorActionPreference = 'Continue'
 $invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
-# The steps, in this order. Tool is the program ('dotnet', 'npm' or a stub), Dir is 'repo' or 'web', {trx} is the TRX folder.
+# Step 7 (DW-217): the line that check-netflix-pause prints when node is not in PATH, and the check whose output files the gate reads.
+$dw217Line = 'info: title id not applicable: node is not available'
+$dw217Check = 'check-netflix-pause'
+
+# The steps, in this order. Tool is the program ('dotnet', 'npm', 'shell' = the PowerShell host of this script, or a stub), Dir is 'repo' or 'web',
+# {trx} is the TRX folder, {tools} is <repo>\tools and {selftests} is the folder of the output files of the self-tests.
 $stepTable = @(
     [pscustomobject]@{ Name = 'dotnet-test'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --filter "Category!=Desktop" --report-xunit-trx --results-directory "{trx}" --results-directory-layout per-module' }
     [pscustomobject]@{ Name = 'dotnet-list-desktop'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --no-build --list-tests --filter "Category=Desktop" --ignore-exit-code 8' }
@@ -79,6 +94,7 @@ $stepTable = @(
     [pscustomobject]@{ Name = 'npm-contracts'; Tool = 'npm'; Dir = 'web'; Args = 'run contracts' }
     [pscustomobject]@{ Name = 'npm-typecheck'; Tool = 'npm'; Dir = 'web'; Args = 'run typecheck' }
     [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test' }
+    [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"' }
 )
 
 function Format-Seconds { param([double]$Value) return $Value.ToString('0.0', $invariant) }
@@ -175,9 +191,11 @@ function Get-TrxCounts {
 }
 
 function Get-DiscoveredCount {
-    # The count of the last line `Discovered <n> tests in <m> assemblies.` of a log, or $null when there is none (read from the whole text: the console breaks long lines).
+    # The count of the last total line of a log, or $null when there is none (read from the whole text: the console breaks long lines).
+    # A total line is `Discovered <n> test(s) in <m> assembly|assemblies.` (a solution) or `Discovered <n> test(s).` (one project);
+    # `Discovered <n> tests in assembly - <path> ...` is the line of one assembly, not a total.
     param([string]$Text)
-    $found = @([regex]::Matches($Text, 'Discovered\s+(\d+)\s+tests?\s+in\s+\d+\s+assemblies?'))
+    $found = @([regex]::Matches($Text, 'Discovered\s+(\d+)\s+tests?(?:\s+in\s+\d+\s+assembl(?:y|ies))?\.'))
     if ($found.Count -eq 0) { return $null }
     return [int]$found[$found.Count - 1].Groups[1].Value
 }
@@ -190,8 +208,8 @@ function ConvertTo-StubArguments {
 }
 
 function Get-StubScript {
-    # What a stub step does: writes the fixture of the case (TRX files or the list line) and ends with the code of the case.
-    param([string]$Step, [string]$Case, [string]$TrxDir)
+    # What a stub step does: writes the fixture of the case (TRX files, the list lines or the pause output files) and ends with the code of the case.
+    param([string]$Step, [string]$Case, [string]$TrxDir, [string]$SelfTestsDir)
     $code = 0
     $text = "Write-Output 'stub $Step ($Case)'"
     if ($Step -eq 'dotnet-test') {
@@ -216,7 +234,23 @@ function Get-StubScript {
         }
     }
     elseif ($Step -eq 'dotnet-list-desktop') {
-        $text += if ($Case -eq 'no-list-line') { "; Write-Output 'no test found'" } else { "; Write-Output 'Discovered 2 tests in 1 assemblies.'" }
+        $lines = switch ($Case) {
+            'no-list-line' { @('Discovered 2 tests in assembly - C:\probe\Probe.Tests.dll (net10.0|x64)') }
+            'zero-desktop' { @('Discovered 0 tests in assembly - C:\probe\Probe.App.Tests.dll (net10.0|x64)', 'Discovered 0 tests in assembly - C:\probe\Probe.Core.Tests.dll (net10.0|x64)', 'Discovered 0 tests in 2 assemblies.') }
+            'one-assembly' { @('Discovered 1 test in assembly - C:\probe\Probe.Tests.dll (net10.0|x64)', 'Discovered 1 test.') }
+            default { @('Discovered 2 tests in 1 assemblies.') }
+        }
+        foreach ($line in $lines) { $text += "; Write-Output '" + $line + "'" }
+    }
+    elseif ($Step -eq 'selftests') {
+        # The output files of the pause check in both editions, as the runner leaves them (none in the case no-pause-output).
+        $text += "; New-Item -ItemType Directory -Force -Path '" + $SelfTestsDir.Replace("'", "''") + "' | Out-Null"
+        if ($Case -ne 'no-pause-output') {
+            foreach ($edition in @('5.1', '7')) {
+                $line = if ($Case -eq 'dw217' -and $edition -eq '7') { $dw217Line } else { 'stub output of the pause self-test' }
+                $text += "; Set-Content -LiteralPath '" + (Join-Path $SelfTestsDir ($dw217Check + '-' + $edition + '.out.txt')).Replace("'", "''") + "' -Value '" + $line + "'"
+            }
+        }
     }
     elseif ($Step -eq 'npm-test' -and $Case -eq 'step-fail') {
         $code = 1
@@ -226,7 +260,7 @@ function Get-StubScript {
 
 function Get-GateSteps {
     # The steps of this run: the table, with the program, the folder and the arguments filled in (stubs in a self-test child).
-    param([string]$TrxDir)
+    param([string]$TrxDir, [string]$SelfTestsDir)
     $dotnet = Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $npm = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $steps = New-Object System.Collections.Generic.List[object]
@@ -234,7 +268,11 @@ function Get-GateSteps {
         $dir = if ($row.Dir -eq 'web') { Join-Path $repoRoot 'web' } else { $repoRoot }
         if ($StubCase -ne '') {
             $filePath = Get-ShellPath
-            $arguments = ConvertTo-StubArguments -ScriptText (Get-StubScript -Step $row.Name -Case $StubCase -TrxDir $TrxDir)
+            $arguments = ConvertTo-StubArguments -ScriptText (Get-StubScript -Step $row.Name -Case $StubCase -TrxDir $TrxDir -SelfTestsDir $SelfTestsDir)
+        }
+        elseif ($row.Tool -eq 'shell') {
+            $filePath = Get-ShellPath
+            $arguments = $row.Args.Replace('{tools}', (Join-Path $repoRoot 'tools')).Replace('{selftests}', $SelfTestsDir)
         }
         else {
             $tool = if ($row.Tool -eq 'dotnet') { $dotnet } else { $npm }
@@ -260,8 +298,24 @@ function Write-StepVerdict {
     }
 }
 
+function Get-PauseOutputProblems {
+    # DW-217 (R10): the problems in the output files that the runner of the self-tests left in a folder, for the pause check in each edition.
+    # A missing .out.txt file is a problem (the guard that finds nothing fails), and so is the DW-217 line in a .out.txt or .err.txt file.
+    param([string]$Folder)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($edition in @('5.1', '7')) {
+        $outName = '{0}-{1}.out.txt' -f $dw217Check, $edition
+        $errName = '{0}-{1}.err.txt' -f $dw217Check, $edition
+        if (-not (Test-Path -LiteralPath (Join-Path $Folder $outName))) { $problems.Add('no output file ' + $outName + ' of the self-test in ' + $Folder); continue }
+        foreach ($name in @($outName, $errName)) {
+            if ((Read-LogText -Path (Join-Path $Folder $name)).Contains($dw217Line)) { $problems.Add('DW-217: ' + $name + ' has the line "' + $dw217Line + '"') }
+        }
+    }
+    return $problems.ToArray()
+}
+
 function Invoke-GateStep {
-    # Runs one step. Returns Ok, Seconds and, for the two dotnet steps, their counts (Trx or Desktop).
+    # Runs one step. Returns Ok, Seconds and, for the two dotnet steps, their counts (Trx or Desktop). The step selftests also reads <Folder>\selftests.
     param($Step, [string]$Folder, [string]$TrxDir)
     $logPath = Join-Path $Folder ($Step.Name + '.log')
     $outPath = Join-Path $Folder ($Step.Name + '.out.tmp')
@@ -288,8 +342,12 @@ function Invoke-GateStep {
         $desktop = Get-DiscoveredCount -Text (Read-LogText -Path $logPath)
         if ($null -eq $desktop) {
             $ok = $false
-            if ($reason -eq '') { $reason = 'no line "Discovered <n> tests in <m> assemblies." in the log' }
+            if ($reason -eq '') { $reason = 'no total line "Discovered <n> tests in <m> assemblies." or "Discovered <n> tests." in the log' }
         }
+    }
+    elseif ($Step.Name -eq 'selftests') {
+        $problems = @(Get-PauseOutputProblems -Folder (Join-Path $Folder 'selftests'))
+        if ($problems.Count -gt 0) { $ok = $false; $reason = (@($reason) + $problems | Where-Object { $_ -ne '' }) -join '; ' }
     }
     Write-StepVerdict -Name $Step.Name -Seconds $run.Seconds -Ok $ok -Reason $reason -LogPath $logPath
     if ($null -ne $trx -and -not $ok) {
@@ -337,13 +395,17 @@ function Start-MutexHolder {
 function Invoke-SelfTest {
     # The cases of the I/O matrix. Each one runs this script as a child on stub steps and checks its exit code and its lines.
     $cases = @(
-        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'GATE PASS'); Not = @('FAIL ') }
+        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'GATE PASS'); Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)' }
         [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
         [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
         [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'failed-test'; Stub = 'failed-test'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'no-trx'; Stub = 'no-trx'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'DOTNET passed=n/a', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'no-list-line'; Stub = 'no-list-line'; Exit = 'nonzero'; Has = @('FAIL dotnet-list-desktop ', 'desktopExcluded=n/a', 'GATE FAIL'); Not = @('GATE PASS') }
+        [pscustomobject]@{ Name = 'zero-desktop'; Stub = 'zero-desktop'; Exit = 'zero'; Has = @('PASS dotnet-list-desktop ', 'desktopExcluded=0', 'GATE PASS'); Not = @('FAIL ') }
+        [pscustomobject]@{ Name = 'one-assembly'; Stub = 'one-assembly'; Exit = 'zero'; Has = @('PASS dotnet-list-desktop ', 'desktopExcluded=1', 'GATE PASS'); Not = @('FAIL ') }
+        [pscustomobject]@{ Name = 'dw217'; Stub = 'dw217'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'DW-217:', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'no-pause-output'; Stub = 'no-pause-output'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'two-trx'; Stub = 'two-trx'; Exit = 'zero'; Has = @('DOTNET passed=4 failed=0 skipped=0 desktopExcluded=2', 'GATE PASS'); Not = @('FAIL ') }
         [pscustomobject]@{ Name = 'mutex-wait'; Stub = 'all-pass'; Exit = 'zero'; Has = @('waiting for ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'release'; WaitMinutes = '1'; MinSeconds = 3 }
         [pscustomobject]@{ Name = 'mutex-timeout'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('PASS dotnet-test'); Holder = 'long'; WaitMinutes = '0.05' }
@@ -384,6 +446,7 @@ function Invoke-SelfTest {
                 elseif ($case.Exit -eq 'nonzero' -and $run.Code -eq 0) { $problems.Add('expected an exit code other than 0') }
                 foreach ($want in $case.Has) { if (-not $text.Contains($want)) { $problems.Add('missing: ' + $want) } }
                 foreach ($unwanted in $case.Not) { if ($text.Contains($unwanted)) { $problems.Add('unexpected: ' + $unwanted) } }
+                if ($case.PSObject.Properties['LogFile'] -and -not (Read-LogText -Path (Join-Path (Join-Path $folder 'gate') $case.LogFile)).Contains($case.LogHas)) { $problems.Add('missing in ' + $case.LogFile + ': ' + $case.LogHas) }
                 if ($case.PSObject.Properties['MinSeconds'] -and $run.Seconds -lt $case.MinSeconds) { $problems.Add(('ran {0} s, expected at least {1} s' -f (Format-Seconds $run.Seconds), $case.MinSeconds)) }
             }
             $lines = @($text -split "`r?`n" | Where-Object { $_.Trim() -ne '' })
@@ -412,6 +475,7 @@ if ($LogDir -eq '') { $LogDir = Join-Path ([System.IO.Path]::GetTempPath()) ('me
 if (-not [System.IO.Path]::IsPathRooted($LogDir)) { $LogDir = Join-Path (Get-Location).ProviderPath $LogDir }
 $LogDir = [System.IO.Path]::GetFullPath($LogDir)
 $trxDir = Join-Path $LogDir 'trx'
+$selftestsDir = Join-Path $LogDir 'selftests'
 $gateExit = 1
 $lock = $null
 $lockError = ''
@@ -428,8 +492,9 @@ try {
     else {
         [void](New-Item -ItemType Directory -Path $LogDir -Force)
         if (Test-Path -LiteralPath $trxDir) { Remove-Item -LiteralPath $trxDir -Recurse -Force }
+        if (Test-Path -LiteralPath $selftestsDir) { Remove-Item -LiteralPath $selftestsDir -Recurse -Force }
         $results = New-Object System.Collections.Generic.List[object]
-        foreach ($step in @(Get-GateSteps -TrxDir $trxDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
+        foreach ($step in @(Get-GateSteps -TrxDir $trxDir -SelfTestsDir $selftestsDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
         Invoke-EdgeStep
         Invoke-MapStep
         $trxResult = @($results | Where-Object { $_.Name -eq 'dotnet-test' })[0].Trx

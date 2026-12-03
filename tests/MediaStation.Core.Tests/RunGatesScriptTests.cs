@@ -9,7 +9,7 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class RunGatesScriptTests
 {
-    private static readonly string[] ExpectedSteps = ["dotnet-test", "dotnet-list-desktop", "npm-ci", "npm-contracts", "npm-typecheck", "npm-test"];
+    private static readonly string[] ExpectedSteps = ["dotnet-test", "dotnet-list-desktop", "npm-ci", "npm-contracts", "npm-typecheck", "npm-test", "selftests"];
 
     [Fact]
     public void The_test_step_leaves_out_the_Desktop_tests_and_every_Desktop_command_only_lists()
@@ -25,7 +25,7 @@ public class RunGatesScriptTests
     }
 
     [Fact]
-    public void The_steps_are_the_six_of_the_gate_in_their_order()
+    public void The_steps_are_the_seven_of_the_gate_in_their_order()
     {
         var names = StepLines()
             .Select(line => Regex.Match(line, "Name = '([^']+)'").Groups[1].Value)
@@ -46,7 +46,7 @@ public class RunGatesScriptTests
         var edgeCall = Assert.Single(edgeCalls);
         var mapCall = Assert.Single(mapCalls);
 
-        var lastStep = script.IndexOf("Name = 'npm-test'", StringComparison.Ordinal);
+        var lastStep = script.IndexOf("Name = 'selftests'", StringComparison.Ordinal);
         // The report format literal, not the expected lines of -SelfTest, which also name "DOTNET passed=".
         var dotnetLine = script.IndexOf("'DOTNET passed={0}", StringComparison.Ordinal);
         Assert.True(lastStep >= 0 && dotnetLine >= 0, "the last step and the DOTNET report line must be in the script.");
@@ -78,16 +78,44 @@ public class RunGatesScriptTests
     }
 
     [Fact]
-    public void The_script_starts_no_app_no_browser_no_live_check_and_no_self_test_runner()
+    public void The_script_starts_no_app_no_browser_and_no_live_check()
     {
         var script = ReadScript();
 
-        foreach (var forbidden in new[] { "msedge", "MediaStation.exe", "MediaStation.App.exe", "run-all-check-selftests" })
+        foreach (var forbidden in new[] { "msedge", "MediaStation.exe", "MediaStation.App.exe" })
         {
             Assert.DoesNotContain(forbidden, script, StringComparison.OrdinalIgnoreCase);
         }
 
-        Assert.False(Regex.IsMatch(script, @"check-[A-Za-z0-9-]+\.ps1"), "the gate must not call a tools/check-*.ps1 live check.");
+        // The runner of the self-tests is the one script of the tools folder whose name ends in check-<name>.ps1 that the gate may name (ticket 2.5).
+        var withoutRunner = script.Replace("run-all-check-selftests.ps1", string.Empty, StringComparison.Ordinal);
+        Assert.False(Regex.IsMatch(withoutRunner, @"check-[A-Za-z0-9-]+\.ps1"), "the gate must not call a tools/check-*.ps1 live check.");
+    }
+
+    [Fact]
+    public void Exactly_one_step_runs_the_self_test_runner_in_the_gate_host_with_an_output_folder_and_no_list_of_checks()
+    {
+        var runnerSteps = StepLines().Where(line => line.Contains("run-all-check-selftests.ps1", StringComparison.Ordinal)).ToArray();
+
+        var step = Assert.Single(runnerSteps);
+        Assert.Contains("Name = 'selftests'", step, StringComparison.Ordinal);
+        Assert.Contains("Tool = 'shell'", step, StringComparison.Ordinal);
+        Assert.Contains("-OutputDir", step, StringComparison.Ordinal);
+        Assert.DoesNotContain("-ToolsDir", step, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_self_test_of_the_gate_does_not_call_the_self_test_runner_and_the_DW_217_line_is_in_the_script()
+    {
+        var script = ReadScript();
+
+        var start = script.IndexOf("function Invoke-SelfTest", StringComparison.Ordinal);
+        Assert.True(start >= 0, "function Invoke-SelfTest must be in the script.");
+        var functionEnd = script.IndexOf("\nfunction ", start + 1, StringComparison.Ordinal);
+        var mainEnd = script.IndexOf("\nif ($SelfTest)", start + 1, StringComparison.Ordinal);
+        var end = new[] { functionEnd, mainEnd }.Where(index => index > start).DefaultIfEmpty(script.Length).Min();
+        Assert.DoesNotContain("run-all-check-selftests", script[start..end], StringComparison.Ordinal);
+        Assert.Contains("'info: title id not applicable: node is not available'", script, StringComparison.Ordinal);
     }
 
     private static string[] StepLines() =>
