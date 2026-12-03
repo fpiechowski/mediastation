@@ -222,17 +222,17 @@ Review 3.1 (`bmad-review`, pełny przegląd: soczewki adversarial, edge-case-hun
 - `[patch]` A3: powód dla obcego folderu kazał go usunąć (agent w trybie auto mógłby to zrobić) — teraz: „give another -LogDir, or examine it and delete it by hand if it is a gate folder from before ticket 3.1”.
 - `[patch]` E7, A15: `Join-Path(` bez spacji (łatka z pierwszego przeglądu była niepełna) — przywrócone `Join-Path (`.
 - `[patch]` E9: AC i komendy planu mówiły `28 cases` — teraz 30, z adnotacją.
-- `[defer]` A2: wytyczne Leadów (`fp-lead-core.toml`, `ticket-builds.md`) nie znają `FAIL gate-logdir` — DW-NEW-3.1-1 (brief zabrania zmian w `fp-lead-core.toml`).
-- `[defer]` E4, A6: dowiązania w 5.1 przy `Remove-Item -Recurse` — DW-NEW-3.1-2.
-- `[defer]` A16: okno ponowień około 1 s — DW-NEW-3.1-3.
-- `[reject]` A1: stare foldery `<ref>-gate` bez znacznika dają `FAIL` — zamierzone (Design Notes, „Jednorazowe przejście”); instrukcja dla Leadów w DW-NEW-3.1-1.
+- `[defer]` A2: wytyczne Leadów (`fp-lead-core.toml`, `ticket-builds.md`) nie znają `FAIL gate-logdir` — DW-421 (brief zabrania zmian w `fp-lead-core.toml`).
+- `[defer]` E4, A6: dowiązania w 5.1 przy `Remove-Item -Recurse` — DW-422.
+- `[defer]` A16: okno ponowień około 1 s — DW-423.
+- `[reject]` A1: stare foldery `<ref>-gate` bez znacznika dają `FAIL` — zamierzone (Design Notes, „Jednorazowe przejście”); instrukcja dla Leadów w DW-421.
 - `[reject]` A7: pusty folder bez znacznika zostaje przejęty — decyzja planu (Boundaries, „Pusty folder bez znacznika jest dozwolony”); znacznik mówi, że folder należy do bramki.
 - `[reject]` A9: dwa biegi z różnym `-MutexName` na tym samym `-LogDir` — `-MutexName` to parametr self-testu; AD-20 wymaga jednego mutexu bramki.
 - `[reject]` A13, A14: testy tekstu kruche i nie widzą innych sposobów usuwania — verify (3) wymaga testu tekstu; zachowanie pilnują przypadki uruchomieniowe (`logdir-*` w obu edycjach).
 - `[reject]` E6: wyjątek w `New-LogDirSeed` przerywa self-test — skutek to czerwony self-test (brak `SELFTEST PASS`), nie fałszywa zieleń.
 - `[reject]` A12 (część): brak przypadku „dwa biegi pod rząd” — `logdir-stale` daje ten sam stan, a etap dev zrobił dwa prawdziwe biegi na `3.1-gate`.
 
-**Zmiany:** commit `e624eb34296f7692ea883a90679f025af1926503` (`tools/run-gates.ps1`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`); plan i `deferred-work.md` (DW-418: linia `Update`; DW-NEW-3.1-1 … 3) w commicie dokumentacji po nim.
+**Zmiany:** commit `e624eb34296f7692ea883a90679f025af1926503` (`tools/run-gates.ps1`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`); plan i `deferred-work.md` (DW-418: linia `Update`; DW-421 … 3) w commicie dokumentacji po nim.
 
 **Weryfikacja (ran on ALDER; logi w `%TEMP%\mediastation-briefs\`):**
 

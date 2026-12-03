@@ -4555,7 +4555,7 @@ owner: epic-bramka-i-ci (Epic Lead decyduje; epiki 3 i 4 dopiszą kroki do bramk
 status: done
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Folder `-LogDir`”) wybiera jedną poprawkę: liczby i inwentarz pochodzą tylko z plików tego biegu; skrypt jest właścicielem całego folderu `-LogDir` i pod mutexem usuwa go na starcie, tylko folder ze swoim plikiem znacznika (seed: `.gate-logdir`); gdy nie może, bieg to `FAIL gate-logdir` i żaden krok nie biegnie. Inwentarz leży w `<LogDir>\inventory\`, a na runnerze `-LogDir` to `$env:RUNNER_TEMP\mediastation-gate\<ref>` (DW-416). Dziś skrypt tego nie robi. Ticket epic-mapa-pokrycia albo wcześniejszy robi to przed pierwszym nowym plikiem inwentarza. Status i właściciel bez zmian.
 Update 2026-12-03 (auto), Dev 3.1 (epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte. `tools/run-gates.ps1` jest właścicielem folderu `-LogDir`: `Initialize-GateLogDir` pod mutexem usuwa folder ze znacznikiem `.gate-logdir`, tworzy folder i znacznik na nowo; folder niepusty bez znacznika, plik zajęty, folder nieczytelny albo ścieżka-plik dają `FAIL gate-logdir` i żaden krok nie biegnie. Poprawka: commit `3add0b81028670137e10c3cbffb761b06fe54369`, łatki po przeglądzie `e72b39beaac44eaa2fc94976ce2a9a5cbdc0ab02`. Dowód na `e72b39b`: `run-gates.ps1 -SelfTest` w 5.1 i w pwsh 7 oba `SELFTEST PASS (29 cases)` (przypadki `logdir-stale`, `logdir-empty`, `logdir-foreign`, `logdir-locked`, `logdir-file`, `logdir-mutex`), `dotnet test --filter "Category!=Desktop"` total 5910, failed 0, skipped 0, bramka `-Ref 3.1` `GATE PASS` z `DOTNET passed=5910 failed=0 skipped=0`.
-Update 2026-12-03 (auto), Review 3.1 (niezależny przegląd), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): commit `e624eb34296f7692ea883a90679f025af1926503` zmienia jedno: folder ze znacznikiem nie jest usuwany w całości; skrypt usuwa jego zawartość poza znacznikiem, a folder i znacznik zostają (powłoka z bieżącym folderem `-LogDir` i folder w stanie „delete pending” nie dają już `FAIL`). Nowy przypadek `logdir-unreadable`; self-test ma 30 przypadków. Status bez zmian (`done`). Odroczone z przeglądu: DW-NEW-3.1-1, DW-NEW-3.1-2, DW-NEW-3.1-3.
+Update 2026-12-03 (auto), Review 3.1 (niezależny przegląd), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): commit `e624eb34296f7692ea883a90679f025af1926503` zmienia jedno: folder ze znacznikiem nie jest usuwany w całości; skrypt usuwa jego zawartość poza znacznikiem, a folder i znacznik zostają (powłoka z bieżącym folderem `-LogDir` i folder w stanie „delete pending” nie dają już `FAIL`). Nowy przypadek `logdir-unreadable`; self-test ma 30 przypadków. Status bez zmian (`done`). Odroczone z przeglądu: DW-421, DW-422, DW-423.
 
 ### DW-419: Lista `-NoDesktop` w `check-checks-module.ps1` jest sprawdzona tylko częściowo: przypadek `nodesktop-cases-named` sprawdza, że nazwa ma wywołanie `Report -Name`, nie że wywołanie leży w gałęzi `-not $NoDesktop`.
 origin: retro epic-bramka-i-ci, D11 i A7, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4576,7 +4576,7 @@ reason: Komenda: `rg -n -U '(new CloseApp|Port\.Stop)\([^\n]*\n(\s*[^\n]*WaitFor
 owner: epic-bramka-i-ci (ticket 2.15 zmienia ten plik; Epic Lead dołącza zakres do 2.15 albo robi osobny ticket)
 status: open
 
-### DW-NEW-3.1-1: Wytyczne Leadów nie znają `FAIL gate-logdir`: `fp-lead-core.toml` i `ticket-builds.md` nazywają `FAIL gate-mutex` jako could-not-run, a `FAIL gate-logdir` nie.
+### DW-421: Wytyczne Leadów nie znają `FAIL gate-logdir`: `fp-lead-core.toml` i `ticket-builds.md` nazywają `FAIL gate-mutex` jako could-not-run, a `FAIL gate-logdir` nie.
 origin: ticket 3.1 (epic-mapa-pokrycia), niezależny przegląd, soczewka adversarial (2), 2026-12-03 (auto), Review 3.1; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `_bmad/custom/fp-lead-core.toml` (instrukcja bramki), `.agents/skills/fp-lead-core/references/ticket-builds.md`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-bramka-jest-wascicielem-folderu-logdir-dw-418-plan.md`, `## Independent review`
@@ -4585,7 +4585,7 @@ reason: `FAIL gate-logdir` to problem środowiska (obcy folder, plik zajęty), n
 owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana w `_bmad/custom` i w skillu `fp`)
 status: open
 
-### DW-NEW-3.1-2: W Windows PowerShell 5.1 `Remove-Item -Recurse` może wejść w dowiązanie (junction, symlink) w folderze `-LogDir` i usunąć pliki celu.
+### DW-422: W Windows PowerShell 5.1 `Remove-Item -Recurse` może wejść w dowiązanie (junction, symlink) w folderze `-LogDir` i usunąć pliki celu.
 origin: ticket 3.1 (epic-mapa-pokrycia), niezależny przegląd, soczewki edge-case-hunter (4) i adversarial (6), 2026-12-03 (auto), Review 3.1; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1`, `Initialize-GateLogDir`, pętla usuwania dzieci
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-bramka-jest-wascicielem-folderu-logdir-dw-418-plan.md`, `## Independent review`
@@ -4594,7 +4594,7 @@ reason: Skutek byłby poza folderem bramki. Możliwa poprawka: dziecko z atrybut
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
 
-### DW-NEW-3.1-3: Okno ponowień usuwania w `Initialize-GateLogDir` to około 1 s (3 próby co 500 ms); skan antywirusa świeżych plików TRX może trwać dłużej.
+### DW-423: Okno ponowień usuwania w `Initialize-GateLogDir` to około 1 s (3 próby co 500 ms); skan antywirusa świeżych plików TRX może trwać dłużej.
 origin: ticket 3.1 (epic-mapa-pokrycia), niezależny przegląd, soczewka adversarial (16), 2026-12-03 (auto), Review 3.1; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1`, `Initialize-GateLogDir`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-bramka-jest-wascicielem-folderu-logdir-dw-418-plan.md`, `## Independent review`
