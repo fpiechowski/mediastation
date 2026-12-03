@@ -147,6 +147,65 @@ public class RunGatesScriptTests
         Assert.True(dotnetLine >= 0 && checksLine > dotnetLine, "the CHECKS report line must be in the script after the DOTNET line.");
     }
 
+    [Fact]
+    public void Only_Initialize_GateLogDir_deletes_the_log_folder_and_it_never_deletes_a_folder_without_the_marker()
+    {
+        var script = ReadScript();
+
+        Assert.Single(Regex.Matches(script, Regex.Escape("$logDirMarker = '.gate-logdir'")));
+        Assert.Single(Regex.Matches(script, @"(?m)^function Initialize-GateLogDir\b"));
+        var body = FunctionBody(script, "Initialize-GateLogDir");
+        var foreignReturn = body.IndexOf("if (-not $hasMarker -and $children.Count -gt 0) {", StringComparison.Ordinal);
+        var markerBranch = body.IndexOf("if ($hasMarker) {", StringComparison.Ordinal);
+        var firstRemove = body.IndexOf("Remove-Item", StringComparison.Ordinal);
+        Assert.True(foreignReturn >= 0 && markerBranch > foreignReturn, "the check 'no marker and not empty: return' must come before the branch 'if ($hasMarker)'.");
+        var returnAt = body.IndexOf("return (", foreignReturn, StringComparison.Ordinal);
+        Assert.True(returnAt > foreignReturn && returnAt < markerBranch, "the check 'no marker and not empty' must return the reason.");
+        Assert.True(firstRemove > markerBranch, "the first Remove-Item must be inside the branch 'if ($hasMarker)', after the check that returns for a folder without the marker.");
+        foreach (Match remove in Regex.Matches(body, "Remove-Item"))
+        {
+            Assert.True(remove.Index > markerBranch, "every Remove-Item must be inside the branch 'if ($hasMarker)'.");
+            var line = body[remove.Index..].Split('\n')[0];
+            Assert.Contains("-ErrorAction Stop", line, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void The_main_body_makes_the_log_folder_once_under_the_mutex_and_deletes_nothing_itself()
+    {
+        var script = ReadScript();
+
+        var mainStart = script.IndexOf("\nif ($SelfTest) { exit (Invoke-SelfTest) }", StringComparison.Ordinal);
+        Assert.True(mainStart >= 0, "the call of Invoke-SelfTest must be in the script.");
+        var main = script[mainStart..];
+        Assert.DoesNotContain("Remove-Item", main, StringComparison.Ordinal);
+        var held = main.IndexOf("$held =", StringComparison.Ordinal);
+        var call = Assert.Single(Regex.Matches(main, Regex.Escape("Initialize-GateLogDir -Path $LogDir")));
+        var steps = main.IndexOf("Get-GateSteps -TrxDir", StringComparison.Ordinal);
+        Assert.True(held >= 0 && held < call.Index && call.Index < steps, "Initialize-GateLogDir -Path $LogDir must be called after $held = (under the mutex) and before Get-GateSteps.");
+        Assert.Contains("-Name 'gate-logdir'", main, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_self_test_has_the_cases_of_the_log_folder()
+    {
+        var script = ReadScript();
+
+        foreach (var name in new[] { "logdir-stale", "logdir-empty", "logdir-foreign", "logdir-locked", "logdir-unreadable", "logdir-file", "logdir-mutex" })
+        {
+            Assert.Single(Regex.Matches(script, Regex.Escape($"Name = '{name}'")));
+        }
+    }
+
+    // The text of one function of the script: from its line to the line of the next function.
+    private static string FunctionBody(string script, string name)
+    {
+        var start = script.IndexOf($"function {name}", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"function {name} must be in the script.");
+        var end = script.IndexOf("\nfunction ", start + 1, StringComparison.Ordinal);
+        return end > start ? script[start..end] : script[start..];
+    }
+
     private static string[] StepLines() =>
         ReadScript().Split('\n').Where(line => line.Contains("Tool = '", StringComparison.Ordinal) && line.Contains("Name = '", StringComparison.Ordinal)).ToArray();
 
