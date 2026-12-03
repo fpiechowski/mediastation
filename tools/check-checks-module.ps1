@@ -1121,10 +1121,24 @@ try {
         Write-StepResult -Id '3' -Result 'NOT-APPLICABLE' -Reason 'no-hardware:hdcp' 6>&1
         Write-StepResult -Id '4b' -Result 'NOT-APPLICABLE' -Reason 'needs-person' 6>&1
         Write-StepResult -Id '5' -Result 'COULD-NOT-RUN' 6>&1)
-    Report -Name 'write-step-result-forms' -Ok ($stepForms.Count -eq 5 -and $stepForms[0] -ceq 'STEP 1 PASS' -and $stepForms[1] -ceq 'STEP 2 FAIL' -and $stepForms[2] -ceq 'STEP 3 NOT-APPLICABLE no-hardware:hdcp' -and $stepForms[3] -ceq 'STEP 4b NOT-APPLICABLE needs-person' -and $stepForms[4] -ceq 'STEP 5 COULD-NOT-RUN') -Detail ("lines [$($stepForms -join ' | ')]")
+    # Every reason of the closed list is printed with NOT-APPLICABLE and COULD-NOT-RUN, and is refused with PASS and FAIL.
+    $listedReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person', 'no-hardware:hdcp')
+    $reasonWrong = New-Object System.Collections.Generic.List[string]
+    foreach ($listedReason in $listedReasons) {
+        foreach ($withReason in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
+            $reasonText = Get-HostText -Output @(Write-StepResult -Id '1' -Result $withReason -Reason $listedReason 6>&1)
+            if ($reasonText.Count -ne 1 -or $reasonText[0] -cne "STEP 1 $withReason $listedReason") { $reasonWrong.Add("$withReason $listedReason -> [$($reasonText -join ' | ')]") }
+        }
+        foreach ($noReason in @('PASS', 'FAIL')) {
+            $noReasonThrew = $false
+            try { Write-StepResult -Id '1' -Result $noReason -Reason $listedReason 6>&1 | Out-Null } catch { $noReasonThrew = $true }
+            if (-not $noReasonThrew) { $reasonWrong.Add("$noReason $listedReason did not throw") }
+        }
+    }
+    Report -Name 'write-step-result-forms' -Ok ($reasonWrong.Count -eq 0 -and $stepForms.Count -eq 5 -and $stepForms[0] -ceq 'STEP 1 PASS' -and $stepForms[1] -ceq 'STEP 2 FAIL' -and $stepForms[2] -ceq 'STEP 3 NOT-APPLICABLE no-hardware:hdcp' -and $stepForms[3] -ceq 'STEP 4b NOT-APPLICABLE needs-person' -and $stepForms[4] -ceq 'STEP 5 COULD-NOT-RUN') -Detail ("lines [$($stepForms -join ' | ')], reasons [$($reasonWrong -join '; ')]")
 
     $badReasons = New-Object System.Collections.Generic.List[string]
-    foreach ($badReason in @(@('NOT-APPLICABLE', 'dark'), @('NOT-APPLICABLE', 'no-hardware:'), @('COULD-NOT-RUN', 'No-Hardware:hdcp'), @('PASS', 'limit'), @('FAIL', 'lock'))) {
+    foreach ($badReason in @(@('NOT-APPLICABLE', 'dark'), @('NOT-APPLICABLE', 'no-hardware:'), @('COULD-NOT-RUN', 'No-Hardware:hdcp'), @('NOT-APPLICABLE', "no-hardware:hdcp`n"), @('PASS', 'limit'), @('FAIL', 'lock'))) {
         $badThrew = $false
         $badOutput = @()
         try { $badOutput = @(Write-StepResult -Id '1' -Result $badReason[0] -Reason $badReason[1] 6>&1) } catch { $badThrew = $true }
@@ -1135,7 +1149,7 @@ try {
     Report -Name 'write-step-result-bad-reason' -Ok ($badReasons.Count -eq 0 -and $badResultThrew) -Detail ("not rejected: [$($badReasons -join '; ')], lower-case result rejected: $badResultThrew")
 
     $badIds = New-Object System.Collections.Generic.List[string]
-    foreach ($badId in @('', '1 2', '-1', '1_2')) {
+    foreach ($badId in @('', '1 2', '-1', '1_2', "1`n")) {
         $badIdThrew = $false
         $badIdOutput = @()
         try { $badIdOutput = @(Write-StepResult -Id $badId -Result 'PASS' 6>&1) } catch { $badIdThrew = $true }
@@ -1165,6 +1179,9 @@ try {
         $lineProblems = @(Get-StepLineProblems -Lines $lineCases[$lineCase].Lines -Steps $lineSteps)
         if ($lineProblems.Count -ne $lineCases[$lineCase].Expect) { $lineWrong.Add("${lineCase}: $($lineProblems.Count) problems [$($lineProblems -join ' | ')]") }
     }
+    # A step id is compared with its case: `STEP 1B` is not the declared step `1b` (a missing line and an undeclared line).
+    $caseProblems = @(Get-StepLineProblems -Lines @('STEP 1B PASS') -Steps @('1b'))
+    if ($caseProblems.Count -ne 2) { $lineWrong.Add("a wrong-cased id: $($caseProblems.Count) problems [$($caseProblems -join ' | ')]") }
     Report -Name 'step-line-problems' -Ok ($lineWrong.Count -eq 0) -Detail ($lineWrong -join '; ')
 
     $checkLogFolder = Join-Path $temp 'check-log'

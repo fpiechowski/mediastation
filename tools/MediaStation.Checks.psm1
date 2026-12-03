@@ -1584,11 +1584,12 @@ function Get-StepFieldProblems {
     # The problems of the three fields of one STEP line; an empty list when they are valid. Shared by Write-StepResult and Get-StepLineProblems.
     param([string]$Id, [string]$Result, [string]$Reason)
     $problems = New-Object System.Collections.Generic.List[string]
-    if ($Id -cnotmatch '^[0-9A-Za-z][0-9A-Za-z-]*$') { $problems.Add("the step id '$Id' is not a step id (^[0-9A-Za-z][0-9A-Za-z-]*$)") }
+    # \z, not $: a `$` anchor also matches before a final line feed, and an id or a reason with one would print two lines.
+    if ($Id -cnotmatch '^[0-9A-Za-z][0-9A-Za-z-]*\z') { $problems.Add("the step id '$Id' is not a step id (^[0-9A-Za-z][0-9A-Za-z-]*$)") }
     if ($script:StepResults -cnotcontains $Result) { $problems.Add("the result '$Result' is not one of $($script:StepResults -join ', ')") }
     elseif ($Reason.Length -gt 0) {
         if ($Result -ceq 'PASS' -or $Result -ceq 'FAIL') { $problems.Add("the result $Result takes no reason, got '$Reason'") }
-        elseif ($script:StepReasons -cnotcontains $Reason -and $Reason -cnotmatch '^no-hardware:[a-z0-9][a-z0-9-]*$') {
+        elseif ($script:StepReasons -cnotcontains $Reason -and $Reason -cnotmatch '^no-hardware:[a-z0-9][a-z0-9-]*\z') {
             $problems.Add("the reason '$Reason' is not on the list (no-hardware:<kind>, $($script:StepReasons -join ', '))")
         }
     }
@@ -1615,7 +1616,8 @@ function Get-StepLineProblems {
     # and every line of a valid shape. -Lines is the output (a line without the prefix `STEP ` is not read); -Steps is the `$Steps` of the check.
     param([string[]]$Lines = @(), [string[]]$Steps = @())
     $problems = New-Object System.Collections.Generic.List[string]
-    $count = @{}
+    # Ordinal keys: a hashtable ignores case, and `STEP 1B` must not count as the declared step `1b`.
+    $count = New-Object 'System.Collections.Generic.Dictionary[string,int]' ([System.StringComparer]::Ordinal)
     foreach ($step in $Steps) { $count[$step] = 0 }
     foreach ($line in $Lines) {
         if ($null -eq $line -or -not $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { continue }

@@ -176,16 +176,16 @@ function Invoke-ReleaseCheck {
         foreach ($problem in $Problems) { Write-Host "  PROBLEM: $problem"; $failures.Add("${Name}: $problem") }
     }
     function Write-MissingSteps {
-        # A run that ends early still gives every declared step its line: the step at work FAIL, each later one COULD-NOT-RUN (no reason).
+        # A run that ends early still gives every declared step its line: -InProgress (the step at work, '' for none) FAIL, each other one COULD-NOT-RUN (no reason).
+        param([string]$InProgress)
         foreach ($step in $Steps) {
             if ($ledger.Contains($step)) { continue }
-            Write-StepResult -Id $step -Result $(if ($step -ceq $current) { 'FAIL' } else { 'COULD-NOT-RUN' }) -Ledger $ledger
+            Write-StepResult -Id $step -Result $(if ($step -ceq $InProgress) { 'FAIL' } else { 'COULD-NOT-RUN' }) -Ledger $ledger
         }
     }
     function Write-CouldNotRun {
         param([string]$Reason)
-        $current = ''
-        Write-MissingSteps
+        Write-MissingSteps -InProgress ''
         Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
         return 2
     }
@@ -301,7 +301,7 @@ function Invoke-ReleaseCheck {
         if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
-    Write-MissingSteps
+    Write-MissingSteps -InProgress $current
     Write-Host ''
     if ($failures.Count -gt 0) { Write-Host "VERDICT FAIL: $($failures.Count) problems" -ForegroundColor Red; return 1 }
     Write-Host 'VERDICT PASS' -ForegroundColor Green
@@ -367,6 +367,10 @@ function Invoke-SelfTest {
             RunVersion     = { param($Exe, $WorkDir) [pscustomobject]@{ Pid = 4242; TimedOut = $false; ExitCode = 0; Stdout = "1.2.3`r`n"; Stderr = '' } }
             GetLogProblems = { param($LogsDir, $Since, $Pids) @() }
         }
+        # The members must be the ones of the real seam, so a member renamed in one place fails the self-test and not the live run.
+        $realKeys = @((New-ReleaseCheckIo).Keys | Sort-Object) -join ','
+        if ((@($fake.Keys | Sort-Object) -join ',') -cne $realKeys) { throw "New-FakeIo members [$(@($fake.Keys | Sort-Object) -join ',')] differ from New-ReleaseCheckIo [$realKeys]" }
+        foreach ($key in $Override.Keys) { if (-not $fake.ContainsKey($key)) { throw "New-FakeIo: -Override has the unknown member '$key'" } }
         foreach ($key in $Override.Keys) { $fake[$key] = $Override[$key] }
         foreach ($key in @($fake.Keys)) { $fake[$key] = $fake[$key].GetNewClosure() }
         return $fake

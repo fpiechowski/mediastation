@@ -26,7 +26,7 @@ An item has no field other than the ones below.
 | `tests` | array of string | `covered` only | At least one name. It is absent for `live-only` and `gap`. Each name is `<runner>:<id>` (see "Tests"). |
 | `reason` | string | `live-only` and `gap` | Why a test does not cover the item. Optional for `covered`. |
 | `owner` | string | `gap` only | The epic (`epic-<slug>`) or the ticket ref that closes the gap. |
-| `excluded` | string | no | A `DW-<n>` entry. It marks a step that is a known red step: its result is `excluded`, not FAIL. |
+| `excluded` | string | no | A `DW-<n>` entry. It marks a step that is a known red step. The live run script scores that step `excluded`, not FAIL. The check itself still prints `PASS` or `FAIL` in its STEP line: `excluded` is not a result of the STEP line. |
 | `needsPerson` | boolean | no | Only `true`. The step waits for a person, so the item belongs to the acceptance (L8). |
 | `run` | string | `live-only` and `gap` | The live check as a person starts it: the file from the root of the repository and its parameters, without a step. |
 
