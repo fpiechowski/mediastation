@@ -1,3 +1,6 @@
 # Each ticket branch appends one line to its epic's build-metrics.jsonl; two tickets built
 # side by side then conflict at the merge. Union keeps the lines of both (retro of epic-daily-use, C2).
 build-metrics.jsonl merge=union
+# Keep deferred-work.md as LF in the index and in checkouts. With core.autocrlf=true, an edit from CRLF
+# rotated the whole file in merges and broke git blame (retro of epic-bramka-i-ci, D5, T4).
+_bmad-output/initiative-mediastation-mvp/deferred-work.md text eol=lf
