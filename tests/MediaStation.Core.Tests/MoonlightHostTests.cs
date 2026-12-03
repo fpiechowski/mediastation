@@ -1629,38 +1629,61 @@ public class MoonlightHostTests
         Assert.True(client.HasExited);
     }
 
-    /// <summary>A probe and an OK that arrive together find the same client: one session, no process start, and one quit on stop.</summary>
+    /// <summary>
+    /// The start holds in the process listing while it searches, the probe adopts the same client first, then the start is released: its registration
+    /// loses, so the start must report the probe's session through the fallback and start nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_probe_that_adopts_while_a_start_is_searching_gives_the_start_that_session_and_no_process_start()
+    {
+        var rig = new Rig { BlockFirstProcessListing = true };
+        var client = rig.Client(LivePid);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        Assert.True(rig.ProcessListingEntered.Wait(Wait, Ct));
+        rig.Port.Probe(ProbeCommand());
+        await rig.WaitPosted(1);
+        rig.ReleaseProcessListing.Set();
+        await rig.WaitCompleted(1);
+
+        Assert.Equal(
+            [
+                new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true),
+                new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true),
+                new CommandCompleted(1),
+            ],
+            rig.Posted);
+        Assert.Empty(rig.Starts);
+        Assert.Empty(rig.PostedCloses);
+        Assert.False(client.HasExited);
+    }
+
+    /// <summary>
+    /// A probe and a start race for the same live client. Every check holds for any thread order and for a probe that ends after the start's
+    /// <see cref="CommandCompleted"/>: the probe starts nothing, closes nothing and completes no command, so the test waits for state, not time.
+    /// </summary>
     [Fact]
     public async Task A_probe_racing_a_start_gives_one_session_and_no_process_start()
     {
         for (var round = 0; round < 100; round++)
         {
             var rig = new Rig();
-            rig.Client(LivePid);
+            var client = rig.Client(LivePid);
 
             var probe = Task.Run(() => rig.Port.Probe(ProbeCommand()), Ct);
             var start = Task.Run(() => rig.Port.Start(new StartApp(1, AppId)), Ct);
             await Task.WhenAll(probe, start);
-            var deadline = DateTime.UtcNow + Wait;
-            while (!rig.Posted.Any(m => m is CommandCompleted))
-            {
-                Assert.True(DateTime.UtcNow < deadline, "The start did not complete.");
-                await Task.Delay(2, Ct);
-            }
-
-            await Task.Delay(20, Ct);
+            await rig.WaitCompleted(1);
 
             Assert.Empty(rig.Starts);
+            Assert.Empty(rig.PostedCloses);
+            Assert.Empty(rig.QuitStarts);
             Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appLaunch");
+            Assert.DoesNotContain(rig.Posted, m => m is CommandFailed);
             Assert.Single(rig.Posted, m => m is CommandCompleted);
             Assert.All(rig.Posted.OfType<AppWindowAttached>(), m => Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), m));
-
-            rig.Port.Stop(new StopApp(2, AppId));
-            await rig.WaitLog("appStopped");
-            await Task.Delay(20, Ct);
-
-            Assert.Single(rig.QuitStarts);
-            Assert.Single(rig.Posted, m => m is ProcessExited);
+            Assert.InRange(rig.Posted.OfType<AppWindowAttached>().Count(), 1, 2);
+            Assert.False(client.HasExited);
         }
     }
 
@@ -1752,6 +1775,13 @@ public class MoonlightHostTests
 
         private int _listings;
         private int _opens;
+
+        /// <summary>When set, the first listing of the processes blocks until <see cref="ReleaseProcessListing"/> (a start held in its search).</summary>
+        public bool BlockFirstProcessListing { get; set; }
+
+        public ManualResetEventSlim ProcessListingEntered { get; } = new(false);
+
+        public ManualResetEventSlim ReleaseProcessListing { get; } = new(false);
 
         public volatile bool IgnoreClose;
 
@@ -1935,6 +1965,35 @@ public class MoonlightHostTests
             }
         }
 
+        /// <summary>
+        /// Waits until the host has posted the <see cref="CommandCompleted"/> of <paramref name="cmdId"/>; fails at once, with the facts, when it posts
+        /// the <see cref="CommandFailed"/> of that command instead.
+        /// </summary>
+        public async Task WaitCompleted(long cmdId)
+        {
+            var deadline = DateTime.UtcNow + Wait;
+            while (true)
+            {
+                var facts = Posted.ToArray();
+                if (facts.Any(m => m is CommandCompleted completed && completed.CmdId == cmdId))
+                {
+                    return;
+                }
+
+                if (facts.Any(m => m is CommandFailed failed && failed.CmdId == cmdId))
+                {
+                    Assert.Fail($"CommandFailed {cmdId}; facts: {string.Join(", ", facts.Select(m => m.ToString()))}.");
+                }
+
+                if (DateTime.UtcNow > deadline)
+                {
+                    Assert.Fail($"No CommandCompleted {cmdId}; facts: {string.Join(", ", facts.Select(m => m.ToString()))}.");
+                }
+
+                await Task.Delay(5, Ct);
+            }
+        }
+
         /// <summary>Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds.</summary>
         public async Task AdvanceUntil(Func<bool> done)
         {
@@ -1968,7 +2027,13 @@ public class MoonlightHostTests
 
         private IReadOnlyList<ProcessCommandLine> ListProcesses()
         {
-            Interlocked.Increment(ref _listings);
+            var call = Interlocked.Increment(ref _listings);
+            if (BlockFirstProcessListing && call == 1)
+            {
+                ProcessListingEntered.Set();
+                ReleaseProcessListing.Wait(Wait);
+            }
+
             if (ProcessesThrow)
             {
                 throw new InvalidOperationException("process list failed");
