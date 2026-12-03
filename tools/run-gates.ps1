@@ -29,8 +29,14 @@
     `Discovered <n> tests.` (one project); a line `Discovered <n> tests in assembly - <path> ...` is not a total. No total line fails step 2, and
     desktopExcluded=0 is a valid state (PASS).
 
-    Step 7 (R10, DW-217): the runner prints the output of a self-test only for a FAIL, so the script clears <LogDir>\selftests before step 1 and the
-    runner writes the output files of every run there. After the step the script reads `check-netflix-pause-5.1.out.txt` and `check-netflix-pause-7.out.txt`
+    The -LogDir folder (ticket 3.1, DW-418): the script owns the whole folder. Under the mutex, before step 1, it makes the folder new, so no file of an earlier
+    run reaches the counts: a folder that has the marker file `.gate-logdir` (the script writes it) is deleted, then the folder and the marker are made. A folder
+    without the marker that is not empty is not touched: the run prints `FAIL gate-logdir` with the reason and `GATE FAIL`, and no step runs. An empty folder
+    without the marker is allowed. A file that cannot be deleted (it is held open) gives the same `FAIL gate-logdir` after 3 tries. A run that cannot take the mutex
+    does not touch the folder.
+
+    Step 7 (R10, DW-217): the runner prints the output of a self-test only for a FAIL, so the script makes <LogDir>\selftests new before step 1 (it is inside the
+    folder that the script makes new) and the runner writes the output files of every run there. After the step the script reads `check-netflix-pause-5.1.out.txt` and `check-netflix-pause-7.out.txt`
     (and the `.err.txt` files): a missing `.out.txt` file fails the step, and so does the line `info: title id not applicable: node is not available` in any
     of them (the reason starts with `DW-217:` and names the file). The reasons add up: the exit code of the runner and the DW-217 problem are both in the
     report. The whole console of the runner (`PASS|FAIL <check> [5.1|7]`, `PASS|FAIL node --test`, `SELFTESTS ...`) is in <LogDir>\selftests.log.
@@ -50,13 +56,15 @@
     set; it does not choose steps by the changed paths.
 
     -SelfTest runs this script as a child process for each case of the I/O matrix, on stub steps (no dotnet, no npm, no runner of the self-tests), with a mutex name and a log
-    folder of its own per case, and checks the exit code and the lines of the result. It does not take the gate mutex.
+    folder of its own per case (the cases logdir-* first put files in that folder), and checks the exit code and the lines of the result. It does not take the gate mutex.
 
 .PARAMETER Ref
     A label of the run: the ticket or the commit (default `local`). It names the default log folder.
 
 .PARAMETER LogDir
-    The folder of the logs, the TRX files and the output files of the self-tests (default `%TEMP%\mediastation-briefs\<Ref>-gate\`).
+    The folder of the logs, the TRX files and the output files of the self-tests (default `%TEMP%\mediastation-briefs\<Ref>-gate\`). The script owns it: it deletes
+    the folder at the start when the folder has the file `.gate-logdir`, and it makes the folder and that file again. It does not touch a folder that has no
+    such file and is not empty (`FAIL gate-logdir`).
 
 .PARAMETER StepTimeoutMinutes
     The time limit of one step (default 60; a fraction is allowed).
@@ -97,6 +105,9 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 # Step 7 (DW-217): the line that check-netflix-pause prints when node is not in PATH, and the check whose output files the gate reads.
 $dw217Line = 'info: title id not applicable: node is not available'
 $dw217Check = 'check-netflix-pause'
+
+# Ticket 3.1 (DW-418, AD-20): the name of the marker file. The script owns the whole -LogDir folder, but it deletes only a folder that has this file.
+$logDirMarker = '.gate-logdir'
 
 # The steps, in this order. Tool is the program ('dotnet', 'npm', 'shell' = the PowerShell host of this script, or a stub), Dir is 'repo' or 'web',
 # {trx} is the TRX folder, {tools} is <repo>\tools and {selftests} is the folder of the output files of the self-tests.
@@ -482,6 +493,42 @@ function Get-GateMutex {
     return [pscustomobject]@{ Mutex = $mutex; Held = $held }
 }
 
+function Initialize-GateLogDir {
+    # Ticket 3.1 (DW-418): makes the -LogDir folder new for this run. Called under the gate mutex, before the first step. Returns '' or the reason it failed.
+    # A folder that has the marker file is a folder of an earlier gate run: it is deleted (the marker last, so a failed delete leaves a folder that the next run can clean).
+    # A folder without the marker that is not empty is not ours: it is not touched. An empty folder without the marker is allowed. Then the folder and the marker are made.
+    param([string]$Path)
+    $markerPath = Join-Path $Path $logDirMarker
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        $hasMarker = Test-Path -LiteralPath $markerPath -PathType Leaf
+        $children = @(Get-ChildItem -LiteralPath $Path -Force)
+        if (-not $hasMarker -and $children.Count -gt 0) {
+            return ('{0} has no {1} file and is not empty, so it is not a folder of the gate: delete it or give another -LogDir' -f $Path, $logDirMarker)
+        }
+        if ($hasMarker) {
+            # Up to 3 tries, 500 ms apart: a short hold of a file (an indexer, an antivirus) is not a FAIL.
+            $deleteError = ''
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                $deleteError = ''
+                try {
+                    foreach ($child in @(Get-ChildItem -LiteralPath $Path -Force | Where-Object { $_.Name -ne $logDirMarker })) { Remove-Item -LiteralPath $child.FullName -Recurse -Force -ErrorAction Stop }
+                    Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+                }
+                catch { $deleteError = $_.Exception.Message }
+                if ($deleteError -eq '') { break }
+                if ($attempt -lt 3) { Start-Sleep -Milliseconds 500 }
+            }
+            if ($deleteError -ne '') { return ('could not delete {0}: {1}' -f $Path, $deleteError) }
+        }
+    }
+    try {
+        [void][System.IO.Directory]::CreateDirectory($Path)
+        [System.IO.File]::WriteAllText($markerPath, 'This folder belongs to tools/run-gates.ps1. The next gate run with this -LogDir deletes it and makes it new.')
+    }
+    catch { return ('could not make {0}: {1}' -f $Path, $_.Exception.Message) }
+    return ''
+}
+
 function Start-MutexHolder {
     # A child that takes the mutex, writes the signal file, holds it for some seconds and then releases it (or ends without releasing it).
     param([string]$Name, [int]$HoldSeconds, [bool]$Release, [string]$SignalPath, [string]$Folder)
@@ -523,12 +570,50 @@ function Stop-LeftoverGrandchild {
     return ('the grandchild {0} is still running after the time limit' -f $grandchildPid)
 }
 
+function Resolve-GatePath {
+    # Ticket 3.1: a path under the folder of a self-test case; `.` is the folder itself.
+    param([string]$Root, [string]$Relative)
+    if ($Relative -eq '.') { return $Root }
+    return (Join-Path $Root $Relative)
+}
+
+function New-LogDirSeed {
+    # Ticket 3.1: the state of the -LogDir folder before the child runs, for the self-test cases logdir-*. Seeds: stale (a folder of an earlier run: marker, old files, an old
+    # TRX file with a Failed result), empty (a folder with no file), foreign (a folder with one file and no marker), locked (a folder with the marker and a file that this process
+    # holds open with FileShare.None) and file (the -LogDir path is a file). Returns the open FileStream for locked, and $null for the others: the caller closes it.
+    param([string]$Seed, [string]$GateDir)
+    if ($Seed -eq 'file') {
+        [System.IO.File]::WriteAllText($GateDir, 'this file is not a folder')
+        return $null
+    }
+    [void](New-Item -ItemType Directory -Path $GateDir -Force)
+    if ($Seed -eq 'empty') { return $null }
+    if ($Seed -eq 'foreign') {
+        [System.IO.File]::WriteAllText((Join-Path $GateDir 'foreign.txt'), 'foreign file')
+        return $null
+    }
+    [System.IO.File]::WriteAllText((Join-Path $GateDir $logDirMarker), 'marker of an earlier gate run')
+    if ($Seed -eq 'locked') {
+        $oldDir = Join-Path $GateDir 'trx\Old'
+        [void](New-Item -ItemType Directory -Path $oldDir -Force)
+        return (New-Object System.IO.FileStream((Join-Path $oldDir 'locked.trx'), [System.IO.FileMode]::Create, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None))
+    }
+    # stale
+    [System.IO.File]::WriteAllText((Join-Path $GateDir 'stale-old-run.txt'), 'a file of an earlier run')
+    [void](New-Item -ItemType Directory -Path (Join-Path $GateDir 'inventory') -Force)
+    [System.IO.File]::WriteAllText((Join-Path $GateDir 'inventory\stale.json'), '{}')
+    $trxDir = Join-Path $GateDir 'trx\Old\net10.0_x64'
+    [void](New-Item -ItemType Directory -Path $trxDir -Force)
+    [System.IO.File]::WriteAllText((Join-Path $trxDir 'old.trx'), '<?xml version="1.0" encoding="UTF-8"?><TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testName="Old.Breaks" outcome="Failed" /></Results></TestRun>')
+    return $null
+}
+
 function Invoke-SelfTest {
     # The cases of the I/O matrix. Each one runs this script as a child on stub steps and checks its exit code and its lines.
     # The lines `PASS <check> [5.1|7] ` of the 14 steps of the pure checks (the case all-pass).
     $pureStepNames = @(foreach ($row in $pureCheckTable) { foreach ($edition in @('5.1', '7')) { 'PASS {0} [{1}] ' -f $row.Check, $edition } })
     $cases = @(
-        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'GATE PASS') + $pureStepNames; Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)' }
+        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'GATE PASS') + $pureStepNames; Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir') }
         [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
         [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
         [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'GATE FAIL'); Not = @('GATE PASS') }
@@ -554,8 +639,20 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'trx-error'; Stub = 'trx-error'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'trx-timeout'; Stub = 'trx-timeout'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'trx-aborted'; Stub = 'trx-aborted'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
+        # Ticket 3.1 (DW-418): the gate owns the -LogDir folder. Seed = the state of the folder before the child runs; Present and Absent = paths under the folder after it (`.` = the folder itself);
+        # KeepFile and KeepText = a file that must keep its text.
+        # logdir-stale: a folder of an earlier run (marker, old files, an old TRX file with a Failed result) is deleted, so no old file reaches the counts.
+        [pscustomobject]@{ Name = 'logdir-stale'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'DOTNET passed=3 failed=0 skipped=0', 'GATE PASS'); Not = @('FAIL '); Seed = 'stale'; Present = @('.gate-logdir', 'dotnet-test.log'); Absent = @('stale-old-run.txt', 'inventory\stale.json', 'trx\Old\net10.0_x64\old.trx') }
+        # logdir-empty: an empty folder without the marker is allowed; the gate writes the marker.
+        [pscustomobject]@{ Name = 'logdir-empty'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Seed = 'empty'; Present = @('.gate-logdir', 'dotnet-test.log') }
+        # logdir-foreign: a folder that is not empty and has no marker is not touched: FAIL gate-logdir and no step runs.
+        [pscustomobject]@{ Name = 'logdir-foreign'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'has no .gate-logdir file and is not empty', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'foreign'; Present = @('foreign.txt'); Absent = @('.gate-logdir', 'dotnet-test.log'); KeepFile = 'foreign.txt'; KeepText = 'foreign file' }
+        # logdir-locked: a file that another process holds open cannot be deleted: FAIL gate-logdir after 3 tries, the marker stays and no step runs.
+        [pscustomobject]@{ Name = 'logdir-locked'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not delete ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'locked'; Present = @('.gate-logdir', 'trx\Old\locked.trx'); Absent = @('dotnet-test.log') }
+        # logdir-file: the -LogDir path is a file, so the folder cannot be made: FAIL gate-logdir and the file is not touched.
+        [pscustomobject]@{ Name = 'logdir-file'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not make ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'file'; Present = @('.'); KeepFile = '.'; KeepText = 'this file is not a folder' }
     )
-    $base = Join-Path ([System.IO.Path]::GetTempPath()) ('run-gates-selftest-' + [Guid]::NewGuid().ToString('N'))
+    $base =Join-Path ([System.IO.Path]::GetTempPath()) ('run-gates-selftest-' + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $base -Force)
     $failures = 0
     try {
@@ -568,7 +665,9 @@ function Invoke-SelfTest {
             $run = $null
             $text = ''
             $goneProblem = ''
+            $seedStream = $null
             try {
+                if ($case.PSObject.Properties['Seed']) { $seedStream = New-LogDirSeed -Seed $case.Seed -GateDir (Join-Path $folder 'gate') }
                 if ($case.PSObject.Properties['Holder']) {
                     $hold = switch ($case.Holder) { 'release' { 4 } 'long' { 60 } default { 6 } }
                     $holder = Start-MutexHolder -Name $name -HoldSeconds $hold -Release ($case.Holder -eq 'release') -SignalPath (Join-Path $folder 'holder.signal') -Folder $folder
@@ -593,6 +692,8 @@ function Invoke-SelfTest {
                 $text = (Read-LogText -Path $outPath) + (Read-LogText -Path $errPath)
             }
             finally {
+                # The file that the case logdir-locked holds open is closed before the check of the files and before the folder of the run is deleted.
+                if ($null -ne $seedStream) { $seedStream.Dispose() }
                 if ($null -ne $holder) { Stop-OwnTree -RootPid $holder.Id }
                 # The grandchild of the case step-timeout is stopped in any case; a grandchild that the time limit left alive is a problem of the case.
                 if ($case.PSObject.Properties['GoneFile']) { $goneProblem = Stop-LeftoverGrandchild -PidPath (Join-Path (Join-Path $folder 'gate') $case.GoneFile) }
@@ -606,6 +707,13 @@ function Invoke-SelfTest {
                 foreach ($want in $case.Has) { if (-not $text.Contains($want)) { $problems.Add('missing: ' + $want) } }
                 foreach ($unwanted in $case.Not) { if ($text.Contains($unwanted)) { $problems.Add('unexpected: ' + $unwanted) } }
                 if ($case.PSObject.Properties['LogFile'] -and -not (Read-LogText -Path (Join-Path (Join-Path $folder 'gate') $case.LogFile)).Contains($case.LogHas)) { $problems.Add('missing in ' + $case.LogFile + ': ' + $case.LogHas) }
+                $gateDir = Join-Path $folder 'gate'
+                if ($case.PSObject.Properties['Present']) { foreach ($relative in $case.Present) { if (-not (Test-Path -LiteralPath (Resolve-GatePath -Root $gateDir -Relative $relative))) { $problems.Add('missing path after the run: ' + $relative) } } }
+                if ($case.PSObject.Properties['Absent']) { foreach ($relative in $case.Absent) { if (Test-Path -LiteralPath (Resolve-GatePath -Root $gateDir -Relative $relative)) { $problems.Add('unexpected path after the run: ' + $relative) } } }
+                if ($case.PSObject.Properties['KeepFile']) {
+                    $keepPath = Resolve-GatePath -Root $gateDir -Relative $case.KeepFile
+                    if ((Test-Path -LiteralPath $keepPath -PathType Leaf) -and [System.IO.File]::ReadAllText($keepPath) -ne $case.KeepText) { $problems.Add('the text of ' + $case.KeepFile + ' changed') }
+                }
                 if ($case.PSObject.Properties['MinSeconds'] -and $run.Seconds -lt $case.MinSeconds) { $problems.Add(('ran {0} s, expected at least {1} s' -f (Format-Seconds $run.Seconds), $case.MinSeconds)) }
             }
             $lines = @($text -split "`r?`n" | Where-Object { $_.Trim() -ne '' })
@@ -649,29 +757,36 @@ try {
         Write-Host 'GATE FAIL'
     }
     else {
-        [void](New-Item -ItemType Directory -Path $LogDir -Force)
-        if (Test-Path -LiteralPath $trxDir) { Remove-Item -LiteralPath $trxDir -Recurse -Force }
-        if (Test-Path -LiteralPath $selftestsDir) { Remove-Item -LiteralPath $selftestsDir -Recurse -Force }
-        $results = New-Object System.Collections.Generic.List[object]
-        foreach ($step in @(Get-GateSteps -TrxDir $trxDir -SelfTestsDir $selftestsDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
-        Invoke-EdgeStep
-        Invoke-MapStep
-        $trxResult = @($results | Where-Object { $_.Name -eq 'dotnet-test' })[0].Trx
-        $desktopResult = @($results | Where-Object { $_.Name -eq 'dotnet-list-desktop' })[0].Desktop
-        $known = $null -ne $trxResult -and $trxResult.Files -gt 0 -and $trxResult.Results -gt 0 -and $trxResult.Parsed
-        $passedText = if ($known) { [string]$trxResult.Passed } else { 'n/a' }
-        $failedText = if ($known) { [string]$trxResult.Failed } else { 'n/a' }
-        $skippedText = if ($known) { [string]$trxResult.Skipped } else { 'n/a' }
-        $desktopText = if ($null -ne $desktopResult) { [string]$desktopResult } else { 'n/a' }
-        Write-Host ('DOTNET passed={0} failed={1} skipped={2} desktopExcluded={3}' -f $passedText, $failedText, $skippedText, $desktopText)
-        # Ticket 2.6: runs = the steps of the pure checks, failed = how many of them are a FAIL, desktopExcluded = the sum of the cases the two runs of the check left out (n/a when a run printed no count).
-        $pureResults = @($results | Where-Object { $_.Pure })
-        $noDesktopResults = @($pureResults | Where-Object { $_.Check -eq $noDesktopCheck })
-        $excludedText = if ($noDesktopResults.Count -gt 0 -and @($noDesktopResults | Where-Object { $null -eq $_.Excluded }).Count -eq 0) { [string](@($noDesktopResults | ForEach-Object { $_.Excluded } | Measure-Object -Sum).Sum) } else { 'n/a' }
-        Write-Host ('CHECKS runs={0} failed={1} desktopExcluded={2}' -f $pureResults.Count, @($pureResults | Where-Object { -not $_.Ok }).Count, $excludedText)
-        $allPass = @($results | Where-Object { -not $_.Ok }).Count -eq 0
-        if ($allPass -and $known -and $trxResult.Failed -eq 0 -and $trxResult.Skipped -eq 0) { Write-Host 'GATE PASS'; $gateExit = 0 }
-        else { Write-Host 'GATE FAIL' }
+        # Ticket 3.1 (DW-418): under the mutex, before the first step, the gate makes the whole -LogDir folder new. A folder that it cannot make or delete is a FAIL, and no step runs.
+        $logDirWatch = [System.Diagnostics.Stopwatch]::StartNew()
+        $logDirProblem = Initialize-GateLogDir -Path $LogDir
+        $logDirWatch.Stop()
+        if ($logDirProblem -ne '') {
+            Write-StepVerdict -Name 'gate-logdir' -Seconds $logDirWatch.Elapsed.TotalSeconds -Ok $false -Reason $logDirProblem -LogPath ''
+            Write-Host 'GATE FAIL'
+        }
+        else {
+            $results = New-Object System.Collections.Generic.List[object]
+            foreach ($step in @(Get-GateSteps -TrxDir $trxDir -SelfTestsDir $selftestsDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
+            Invoke-EdgeStep
+            Invoke-MapStep
+            $trxResult = @($results | Where-Object { $_.Name -eq 'dotnet-test' })[0].Trx
+            $desktopResult = @($results | Where-Object { $_.Name -eq 'dotnet-list-desktop' })[0].Desktop
+            $known = $null -ne $trxResult -and $trxResult.Files -gt 0 -and $trxResult.Results -gt 0 -and $trxResult.Parsed
+            $passedText = if ($known) { [string]$trxResult.Passed } else { 'n/a' }
+            $failedText = if ($known) { [string]$trxResult.Failed } else { 'n/a' }
+            $skippedText = if ($known) { [string]$trxResult.Skipped } else { 'n/a' }
+            $desktopText = if ($null -ne $desktopResult) { [string]$desktopResult } else { 'n/a' }
+            Write-Host ('DOTNET passed={0} failed={1} skipped={2} desktopExcluded={3}' -f $passedText, $failedText, $skippedText, $desktopText)
+            # Ticket 2.6: runs = the steps of the pure checks, failed = how many of them are a FAIL, desktopExcluded = the sum of the cases the two runs of the check left out (n/a when a run printed no count).
+            $pureResults = @($results | Where-Object { $_.Pure })
+            $noDesktopResults = @($pureResults | Where-Object { $_.Check -eq $noDesktopCheck })
+            $excludedText = if ($noDesktopResults.Count -gt 0 -and @($noDesktopResults | Where-Object { $null -eq $_.Excluded }).Count -eq 0) { [string](@($noDesktopResults | ForEach-Object { $_.Excluded } | Measure-Object -Sum).Sum) } else { 'n/a' }
+            Write-Host ('CHECKS runs={0} failed={1} desktopExcluded={2}' -f $pureResults.Count, @($pureResults | Where-Object { -not $_.Ok }).Count, $excludedText)
+            $allPass = @($results | Where-Object { -not $_.Ok }).Count -eq 0
+            if ($allPass -and $known -and $trxResult.Failed -eq 0 -and $trxResult.Skipped -eq 0) { Write-Host 'GATE PASS'; $gateExit = 0 }
+            else { Write-Host 'GATE FAIL' }
+        }
     }
 }
 finally {
