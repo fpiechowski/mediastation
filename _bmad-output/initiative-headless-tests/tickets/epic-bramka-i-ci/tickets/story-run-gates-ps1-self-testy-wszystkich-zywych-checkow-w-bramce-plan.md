@@ -3,7 +3,7 @@ title: 'run-gates.ps1: self-testy wszystkich żywych checków w bramce'
 type: feature
 ticket: '5'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '9c67491991a6ae694e2a90ef013582203fbcc80c'
 route: full
 route_source: pinned
