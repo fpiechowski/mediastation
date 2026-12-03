@@ -3,14 +3,14 @@ title: 'release.yml woła bramkę zamiast własnych kroków testów'
 type: chore
 ticket: '9'
 created: '2026-12-03'
-status: ready-for-dev
+status: built
 baseline_revision: 'a374e0ab0b6d31c64543834b544875bbbf11d37e'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -92,9 +92,39 @@ Wiersze teorii `A_broken_copy_of_release_yml_is_reported_by_the_rule_for_it` w `
 
 ## Implementation Notes
 
+- Dev 2.9 (ALDER, 2026-12-03, baza `a374e0ab0b6d31c64543834b544875bbbf11d37e`). Kolejność: najpierw testy (TDD), czerwone na starym `release.yml` (`dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~ReleaseWorkflowTests|FullyQualifiedName~CiWorkflowTests"`: 78 testów, 11 czerwonych), potem `release.yml`, `docs/release.md` i `tools/run-gates.ps1:4`, potem zielone (78 z 78).
+- `ReleaseWorkflowTests.cs`: reguły `GateProblems(workflowText, gateScriptText)` i `OrderProblems(workflowText)` w słowniku `Rules`; dwa `[Fact]` pod nowymi nazwami `The_gate_runs_the_tests_and_the_desktop_tests_stay_out` i `The_steps_run_in_the_order_version_gate_package_check_publish`; `[Theory]` na 10 wierszach macierzy; `[Fact]` na mutację bez zmiany (`Replace` rzuca, gdy kotwicy brak; `Assert.NotEqual` na parze tekst workflow i tekst skryptu); `[Theory]` na dziwnych plikach (bez wyjątku). Pomocniki na tekście: `StepsOf`, `Parse`, `Child`, `ScalarOf`, `RunOf`. Pozostałe testy klasy bez zmian; stary pomocnik `IndexOf` usunięty, bo nikt go już nie woła.
+- `release.yml`: kroki „Test Core” i „Test web” zastąpił krok „Run the gate” (`./tools/run-gates.ps1 -Ref release` i linia kodu wyjścia), w tym samym miejscu (po setup Node, przed package); komentarz nad krokiem i nagłówek bez tekstów `run-gates`, `dotnet test`, `npm` (komentarz mówi „the gate”). Reszta pliku bez zmian.
+- `docs/release.md`: intro (ci.yml robi bramkę przy pushu, release.yml publikuje na tagu); kroki 3 i 4 zastąpił jeden krok bramki; dalsze kroki i „step 7” zmienione na numerację 4-6 i „step 6”.
+- `tools/run-gates.ps1`: tylko linia 4 `.SYNOPSIS` („ci.yml and release.yml call it (tickets 8 and 9).”, bez słowa o `merge_checks`).
+- Zaskoczenia: pliki są w CRLF, więc edycje szły przez skrypt z konwersją CRLF-LF-CRLF (`python` z aliasu nie działa, użyto `uv run --no-project python -I`). Pierwsza próba biegu bramki z limitem 10 min byłaby za krótka (bramka ok. 11 min na ALDER); zatrzymana i uruchomiona od nowa z limitem 1 h.
+- Commity (bez pushu, bez tagu): `94dfe479fb815707f06d070d6207c6803a000cf8` (zmiana) i `a1bd1852c5f1be98ddc5302ff745e4e8a040a19b` (łatki przeglądu).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 18 findings — high 0, medium 0, low 13, false 5, maybe-false 0 (2 zgrupowane wpisy po łatce: filtr `Desktop` — 6 członków, martwy `IndexOf` — 2 członków; 5 odrzuconych `low`, 5 odrzuconych `false`)
+- findings:
+  - `[false]` `[reject]` Blind 1: tylko pierwsze zadanie jest sprawdzane przez `StepsOf` — istniejący test `One_job_runs_on_a_windows_runner` (`Assert.Single(Keys(jobs))`) wymaga jednego zadania; klucze zadania są w tym tickecie bez zmian (Always).
+  - `[low]` `[reject]` Blind 2: macierz nie ma wierszy na wszystkie gałęzie reguł (package po check, brak `-SelfTest`, dwa kroki bramki itd.) — 10 wierszy to kontrakt planu; dodatkowe wiersze to złożoność bez nazwanej szkody dla dzisiejszego pliku.
+  - `[low]` `[patch]` Blind 3: kontrola filtra `Desktop` to podciąg całego skryptu, a ten sam tekst stoi w komentarzu `.SYNOPSIS` (`run-gates.ps1:11`) — poprawione w commicie `a1bd185`: reguła czyta wiersz `Name = 'dotnet-test'` tabeli kroków; grupa A.
+  - `[low]` `[patch]` Blind 4: martwy pomocnik `IndexOf` obok nowych — usunięty w commicie `a1bd185` (`Steps` i `Run` zostają, woła je reszta klasy; `Keys` istnieje w klasie); grupa B.
+  - `[false]` `[reject]` Blind 5: „ci.yml nie jest w diffie, ticket 7 zniknął z listy, nagłówek skryptu zaczyna od 2.4-2.6” — `ci.yml` jest na bazie (`git ls-files .github/workflows/ci.yml`); ticket 7 jest niescalony i plan zakazuje twierdzić, że `merge_checks` już woła bramkę (Never); inna zmiana nagłówka skryptu jest zakazana.
+  - `[low]` `[reject]` Blind 6: `docs/release.md` nie opisuje zawartości bramki, mutexu ani czasu — ticket każe jedno zdanie o skrypcie i o powtórzeniu kroku na PC; resztę opisuje nagłówek `run-gates.ps1`.
+  - `[false]` `[reject]` Blind 7: krok bramki bez `timeout-minutes` — zadanie ma `timeout-minutes: 60` (bez zmian; ryzyko w DW-410); klucze kroku poza `name` i `run` są zakazane (AD-20).
+  - `[low]` `[reject]` Blind 8: podciąg `npm` łapie też komentarz; `.NET` przed Node; `ThrowsAny<Exception>`; grube podłańcuchy w `Expect` — kolejność `.NET`, Node, bramka to Always planu; reszta to ten sam wzór co `CiWorkflowTests`; brak nazwanej szkody.
+  - `[low]` `[reject]` Blind 9: teoria „dziwny plik” nie zmienia drugiego argumentu — brak wymagania; wiersz `script-without-desktop-filter` pokrywa błędny skrypt.
+  - `[low]` `[patch]` Edge 1: filtr `Desktop` sprawdzany w całym skrypcie, nie w wierszu kroku — grupa A, poprawione.
+  - `[low]` `[patch]` Edge 2: wiersz macierzy zamienia wszystkie wystąpienia filtra, więc ukrywa, że reguła przepuszcza komentarz — grupa A: mutacja `BreakDotnetTestFilter` zmienia tylko wiersz `dotnet-test` (komentarz zostaje), test jest czerwony bez nowej reguły.
+  - `[low]` `[reject]` Edge 3: `OwnTestText` nie łapie `npx`, `pnpm`, `yarn`, `NPM` — domysł o przyszłej zmianie; lista słów to kontrakt planu, a regex dodaje złożoność.
+  - `[low]` `[patch]` Edge 4: `IndexOf` jest martwy po usunięciu starego testu kolejności — grupa B, usunięty.
+  - `[low]` `[patch]` Edge 5: plan mówi, że reguła sprawdza linię 104, a sprawdza cały plik — grupa A, reguła czyta teraz wiersz `dotnet-test`.
+  - `[low]` `[patch]` Verification Gap: filtr w komentarzu `.SYNOPSIS` spełnia regułę, mimo że `RunGatesScriptTests` pilnuje filtra w kroku — grupa A (reguła po łatce czyta ten sam wiersz co `RunGatesScriptTests`).
+  - `[false]` `[reject]` Intent 1: zakres testów większy niż „dwa testy” — plan (Always i Design Notes) ustala reguły i teorię na zepsutych kopiach według `CiWorkflowTests`; to decyzja planu, nie rozbieżność.
+  - `[false]` `[reject]` Intent 2: `docs/release.md` zmienione szerzej niż „jedno zdanie” — Always każe zastąpić kroki 3 i 4 jednym krokiem i przenumerować; bez tego dokument by kłamał.
+  - `[low]` `[patch]` Intent 3: oczekiwanie „skrypt wyklucza `Desktop`” testowane tekstem, który może spełnić komentarz — grupa A; że test nie biegnie na runnerze (DW-381), jest poza zakresem (zakaz biegu na GitHubie, Never), a lokalny `GATE PASS` pokazuje bieg testów App bez `Desktop`.
 
 ## Design Notes
 
@@ -119,10 +149,24 @@ Maszyna planu: ALDER (`B760 Pro RS/D4`, `B760 Pro RS/D4`). Baza `a374e0ab0b6d31c
 **Live (not-applicable: live checks off):**
 - Brak pozycji żywych w tym tickecie; ticket nie uruchamia aplikacji, Edge ani konta. Każda taka pozycja: `not-applicable`, powód `live checks off`.
 
+**Zapis biegu (Dev 2.9, ALDER, 2026-12-03):**
+- Pętla TDD: `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~ReleaseWorkflowTests|FullyQualifiedName~CiWorkflowTests"` — przed zmianą `release.yml`: exit 2, 11 czerwonych z 78 (wiersze teorii i oba zmienione `[Fact]`); po zmianie: exit 0, 78 z 78. Po łatce przeglądu (z `RunGatesScriptTests`): exit 0, 88 z 88.
+- `grep -n -E "run-gates|dotnet test|npm" .github/workflows/release.yml` — exit 0, dwa trafienia: linia 53 `./tools/run-gates.ps1 -Ref release` i linia 46 `cache: npm`.
+- `grep -rn -i -E "only CI|will call it" .github/workflows/release.yml docs/release.md tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs tools/run-gates.ps1` — exit 1, brak trafień.
+- `grep -n "tools/run-gates.ps1" docs/release.md` — exit 0, trafienie w kroku 3 sekcji „What the workflow does”; lista kroków nie ma `npm` ani `MediaStation.Core.Tests`.
+- Bieg 1 (przed przeglądem): `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.9 *> C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.9-dev-test-1.log` — exit 0 na commicie `94dfe479fb815707f06d070d6207c6803a000cf8`; `DOTNET passed=5886 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=30`, `GATE PASS`; w TRX (`%TEMP%\mediastation-briefs\2.9-gate\trx`) `ReleaseWorkflowTests` 30 z 30 `Passed` (w tym 10 wierszy teorii), `CiWorkflowTests` 48 z 48 `Passed`.
+- Bieg 2 (po łatkach przeglądu, wersja końcowa): to samo polecenie, log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.9-dev-test-2.log` — exit 0 na commicie `a1bd1852c5f1be98ddc5302ff745e4e8a040a19b`; `DOTNET passed=5886 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=30`, `GATE PASS`; `ReleaseWorkflowTests` 30 z 30 i `CiWorkflowTests` 48 z 48 `Passed`. Czerwone testy: brak w obu biegach.
+- Audyt macierzy I/O: każdy z 10 wierszy teorii `A_broken_copy_of_release_yml_is_reported_by_the_rule_for_it` ma wynik `Passed` w TRX; wiersz „Plik zgodny” pokrywają dwa zmienione `[Fact]`.
+- Punkty żywe i bieg `release.yml` na tagu: `not-applicable` (powody jak wyżej: `live checks off`, `tag publikuje GitHub Release (decyzja użytkownika)`). Verify 5 (lokalny `GATE PASS`) spełniony biegiem 2.
+
 ## Auto Run Result
 
-Status: ready-for-dev (Plan 2.9, ALDER, 2026-12-03; baza `a374e0ab0b6d31c64543834b544875bbbf11d37e`). Halt po planowaniu (brief: `Halt after planning.`).
+Status: built (Dev 2.9, ALDER, 2026-12-03; baza `a374e0ab0b6d31c64543834b544875bbbf11d37e`; commity `94dfe479fb815707f06d070d6207c6803a000cf8` i `a1bd1852c5f1be98ddc5302ff745e4e8a040a19b`).
 
-- Plan: `release.yml` woła `./tools/run-gates.ps1 -Ref release` zamiast kroków „Test Core” i „Test web” (zamyka DW-381); dwa testy `ReleaseWorkflowTests` jako reguły na tekście z teorią na 10 zepsutych kopiach (wzór `CiWorkflowTests`); DW-412 w zakresie (`release.yml:2`, `docs/release.md:4`, `ReleaseWorkflowTests.cs:8`, `run-gates.ps1:4`).
-- Decyzje (auto) w Design Notes: `-Ref release`, nowe nazwy dwóch testów, `timeout-minutes` bez zmian, DW-381 i DW-412 zamyka Lead po scaleniu, brak zależności od ticketu 2.7.
-- Render skilla dał `[WinError 5]`; ponowiony przez `tools/render-skill-retry.py` (AGENTS.md). Etap plan nie uruchomił pełnego biegu testów. Delegaci: brak.
+- Zmiana: `release.yml` woła `./tools/run-gates.ps1 -Ref release` zamiast kroków „Test Core” i „Test web” (treść DW-381); dwa testy `ReleaseWorkflowTests` to reguły na tekście z teorią na 10 zepsutych kopiach; stary tekst „only CI” poprawiony w `release.yml`, `docs/release.md`, `ReleaseWorkflowTests.cs` i `run-gates.ps1:4` (treść DW-412). Statusu DW-381 i DW-412 w `deferred-work.md` nie zmieniono: zamyka je Lead po scaleniu.
+- Pliki: `.github/workflows/release.yml` (krok bramki, nagłówek); `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` (reguły, teoria, summary); `docs/release.md` (intro i lista kroków 1-6); `tools/run-gates.ps1` (tylko linia 4); ten plan.
+- Przegląd (thorough, 4 soczewki: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 18 ustaleń — 2 zgrupowane patche, oba `low` (A: reguła filtra `Desktop` czyta wiersz `dotnet-test`, 6 ustaleń; B: usunięty martwy `IndexOf`, 2 ustalenia), odroczone 0, odrzucone 10 (5 `false`, 5 `low`) z powodami w `## Review Triage Log`.
+- Weryfikacja: patrz `## Verification` (zapis biegu): bramka `GATE PASS` dwa razy, drugi bieg na końcowym commicie kodu; wszystkie testy `ReleaseWorkflowTests` i `CiWorkflowTests` `Passed`.
+- `followup_review_recommended`: false (patche tego przebiegu: 2 `low`, 0 `high`, 0 `medium`).
+- Ryzyka resztkowe (sprawdza dopiero bieg na GitHubie, bez zmian względem planu): czas bramki na runnerze (ok. 11-15 min na ALDER; zadanie ma 60 min z package; DW-410); testy App bez cechy `Desktop` z API Win32 biegną teraz też przed publikacją (DW-411); pierwszy bieg `ci.yml` po pushu pokaże oba przed pierwszym tagiem. `release.yml` nie sprawdza już, że testy Core budują się w `-c Release`; build Release robi `tools/package.ps1`.
+- Delegaci: cztery sesje przeglądu (blokujące, wg kroku 4): Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment. Implementacja i łatki: ta sesja.
