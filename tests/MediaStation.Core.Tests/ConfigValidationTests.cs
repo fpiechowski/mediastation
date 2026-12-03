@@ -22,6 +22,9 @@ public class ConfigValidationTests
     private const string Moonlight =
         """{ "type": "moonlight", "id": "moonlight-pc", "category": "game", "title": "PC", "icon": "pc.png", "host": "desktop", "app": "Desktop" }""";
 
+    private const string MoonlightAppModeEntry =
+        """{ "type": "moonlight", "id": "moonlight-pc", "category": "game", "title": "PC", "icon": "pc.png" }""";
+
     private const string Plex =
         """{ "type": "native", "id": "plex", "category": "video", "title": "Plex", "icon": "plex.png", "exe": "C:\\Plex\\Plex.exe" }""";
 
@@ -192,6 +195,17 @@ public class ConfigValidationTests
     }
 
     [Fact]
+    public void Moonlight_entry_without_host_and_app_is_app_mode()
+    {
+        var config = Loaded(apps: AppsJson(Netflix, MoonlightAppModeEntry, Plex));
+
+        var moonlight = Assert.Single(config.Apps.Apps.OfType<MoonlightApp>());
+        Assert.True(moonlight.IsAppMode);
+        Assert.Null(moonlight.Host);
+        Assert.Null(moonlight.App);
+    }
+
+    [Fact]
     public void Sample_config_files_are_valid()
     {
         var result = ConfigValidation.Validate(SampleFiles());
@@ -199,6 +213,11 @@ public class ConfigValidationTests
         Assert.Empty(result.Errors);
         var config = Assert.IsType<LoadedConfig>(result.Config);
         Assert.Equal(3, config.Apps.Apps.Count);
+
+        // The "PC" tile opens the Moonlight application: no host and no app (backlog-30, AD-11).
+        var pc = Assert.IsType<MoonlightApp>(Assert.Single(config.Apps.Apps, a => a.Id == "moonlight-pc"));
+        Assert.True(pc.IsAppMode);
+        Assert.Equal("PC", pc.Title);
         Assert.Equal(UpdateChannel.Release, config.Settings.Update.Channel);
         // 9222 is held by the agent client (ticket 7.36).
         Assert.Equal(9224, Assert.IsType<WebApp>(Assert.Single(config.Apps.Apps, a => a.Id == "netflix")).CdpPort);
@@ -798,6 +817,64 @@ public class ConfigValidationTests
 
         Assert.Equal($"$.apps[0].{field}", error.Path);
         Assert.Equal(reason, error.Reason);
+    }
+
+    /// <summary>AD-11: <c>host</c> and <c>app</c> are both there or both absent; one alone is an error on the path of the missing field, naming both fields.</summary>
+    [Theory]
+    [InlineData(""" "host": "alder" """, "$.apps[0].app")]
+    [InlineData(""" "app": "Desktop" """, "$.apps[0].host")]
+    [InlineData(""" "host": "alder", "app": null """, "$.apps[0].app")]
+    [InlineData(""" "host": null, "app": "Desktop" """, "$.apps[0].host")]
+    public void Moonlight_with_only_one_of_host_and_app_is_rejected_on_the_missing_field(string fields, string path)
+    {
+        var error = SingleError(apps: AppsJson(
+            $$"""{ "type": "moonlight", "id": "pc", "category": "game", "title": "P", "icon": "i", {{fields}} }"""));
+
+        Assert.Equal(path, error.Path);
+        Assert.Equal("„host” i „app” muszą być oba albo żadne (bez obu wpis otwiera aplikację Moonlight)", error.Reason);
+    }
+
+    [Fact]
+    public void Moonlight_with_one_field_empty_and_the_other_absent_reports_the_pair_and_the_empty_field()
+    {
+        var result = Validate(apps: AppsJson(
+            """{ "type": "moonlight", "id": "pc", "category": "game", "title": "P", "icon": "i", "host": "" }"""));
+
+        Assert.Equal(
+            ["$.apps[0].app", "$.apps[0].host"],
+            result.Errors.Select(e => e.Path).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Moonlight_with_null_host_and_null_app_is_app_mode()
+    {
+        var config = Loaded(apps: AppsJson(
+            """{ "type": "moonlight", "id": "pc", "category": "game", "title": "P", "icon": "i", "host": null, "app": null }"""));
+
+        Assert.True(Assert.IsType<MoonlightApp>(Assert.Single(config.Apps.Apps)).IsAppMode);
+    }
+
+    [Fact]
+    public void Moonlight_in_app_mode_and_in_stream_mode_can_share_a_config_and_stream_mode_is_not_app_mode()
+    {
+        var config = Loaded(apps: AppsJson(
+            MoonlightAppModeEntry,
+            """{ "type": "moonlight", "id": "pc-stream", "category": "game", "title": "S", "icon": "i", "host": "alder", "app": "Desktop" }"""));
+
+        Assert.Equal([true, false], config.Apps.Apps.OfType<MoonlightApp>().Select(a => a.IsAppMode));
+    }
+
+    /// <summary>AD-11: at most one entry in app mode; the error is on the second entry and names the <c>id</c> of the first.</summary>
+    [Fact]
+    public void A_second_moonlight_entry_in_app_mode_is_rejected_naming_the_first()
+    {
+        var error = SingleError(apps: AppsJson(
+            MoonlightAppModeEntry,
+            Netflix,
+            """{ "type": "moonlight", "id": "pc-two", "category": "game", "title": "Two", "icon": "i" }"""));
+
+        Assert.Equal("$.apps[2]", error.Path);
+        Assert.Equal("tylko jeden wpis moonlight może być w trybie aplikacji (bez host i app); „moonlight-pc” już nim jest", error.Reason);
     }
 
     [Fact]
@@ -1531,6 +1608,32 @@ public class ConfigValidationTests
         Assert.Equal(["video", "audio", "game"], Strings(web["category"]!["enum"]));
         Assert.Contains("back", variants[1]!["properties"]!.AsObject().Select(p => p.Key));
         Assert.Contains("args", variants[2]!["properties"]!.AsObject().Select(p => p.Key));
+    }
+
+    /// <summary>
+    /// AD-11: the <c>moonlight</c> variant has <c>host</c> and <c>app</c> as optional fields that depend on each other (<c>dependentRequired</c>), so a schema
+    /// accepts none or both and rejects one alone. Checked by structure: the repo has no JSON Schema validator.
+    /// </summary>
+    [Fact]
+    public void Apps_schema_makes_moonlight_host_and_app_optional_and_dependent_on_each_other()
+    {
+        var variants = Schema("apps-config.schema.json")["properties"]!["apps"]!["items"]!["anyOf"]!.AsArray();
+        var moonlight = variants.Single(v => v!["title"]!.GetValue<string>() == "MoonlightApp")!;
+
+        var properties = moonlight["properties"]!.AsObject().Select(p => p.Key).ToArray();
+        Assert.Contains("host", properties);
+        Assert.Contains("app", properties);
+        Assert.DoesNotContain("isAppMode", properties);
+        var required = Strings(moonlight["required"]);
+        Assert.DoesNotContain("host", required);
+        Assert.DoesNotContain("app", required);
+        var dependent = moonlight["dependentRequired"]!.AsObject();
+        Assert.Equal(["host", "app"], dependent.Select(p => p.Key));
+        Assert.Equal(["app"], Strings(dependent["host"]));
+        Assert.Equal(["host"], Strings(dependent["app"]));
+
+        // The other variants have no such rule.
+        Assert.All(variants.Where(v => v != moonlight), v => Assert.Null(v!["dependentRequired"]));
     }
 
     [Fact]

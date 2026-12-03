@@ -253,6 +253,7 @@ public static class ConfigValidation
         var appsPath = JsonErrorPath.Property("$", "apps");
         var ids = new Dictionary<string, string>(StringComparer.Ordinal);
         var ports = new Dictionary<int, string>();
+        string? appModeEntry = null;
 
         for (var i = 0; i < config.Apps.Count; i++)
         {
@@ -300,15 +301,35 @@ public static class ConfigValidation
                     break;
 
                 case MoonlightApp moonlight:
-                    // F18 for `moonlight` (ticket 10.3): an empty or whitespace `host` or `app` is a config error, not a start that fails.
-                    if (string.IsNullOrWhiteSpace(moonlight.Host))
+                    // AD-11: `host` and `app` are both present (stream mode) or both absent (app mode; a JSON `null` counts as absent). One alone is a
+                    // config error, so a typo does not change the mode silently.
+                    var hostPath = JsonErrorPath.Property(entryPath, "host");
+                    var appPath = JsonErrorPath.Property(entryPath, "app");
+                    const string PairReason = "„host” i „app” muszą być oba albo żadne (bez obu wpis otwiera aplikację Moonlight)";
+                    if ((moonlight.Host is null) != (moonlight.App is null))
                     {
-                        errors.Add(JsonErrorPath.Property(entryPath, "host"), "host nie może być pusty");
+                        errors.Add(moonlight.Host is null ? hostPath : appPath, PairReason);
                     }
 
-                    if (string.IsNullOrWhiteSpace(moonlight.App))
+                    // F18 for `moonlight` (ticket 10.3): an empty or whitespace `host` or `app` is a config error, not a start that fails.
+                    if (moonlight.Host is not null && string.IsNullOrWhiteSpace(moonlight.Host))
                     {
-                        errors.Add(JsonErrorPath.Property(entryPath, "app"), "app nie może być pusty");
+                        errors.Add(hostPath, "host nie może być pusty");
+                    }
+
+                    if (moonlight.App is not null && string.IsNullOrWhiteSpace(moonlight.App))
+                    {
+                        errors.Add(appPath, "app nie może być pusty");
+                    }
+
+                    // AD-11: at most one entry in app mode, because the client has one list of hosts and MediaStation does not know which entry started it.
+                    if (moonlight.IsAppMode && appModeEntry is { } firstAppMode)
+                    {
+                        errors.Add(entryPath, $"tylko jeden wpis moonlight może być w trybie aplikacji (bez host i app); {Quote(firstAppMode)} już nim jest");
+                    }
+                    else if (moonlight.IsAppMode)
+                    {
+                        appModeEntry = moonlight.Id;
                     }
 
                     CheckBack(moonlight.Back, entryPath, errors);

@@ -38,6 +38,14 @@ namespace MediaStation.App.Hosts.Moonlight;
 /// A start that cannot succeed ends in <see cref="CommandFailed"/> with <see cref="ErrorCode.ClientNotFound"/> (no client file) or
 /// <see cref="ErrorCode.WindowNotFound"/> (no stream window within the window timeout, which stays below the <c>Starting</c> deadline); the host
 /// logs the diagnostics as <c>moonlightStartFailed</c> at info, and the Orchestrator loop's <c>commandFailed</c> is the one warning of the attempt (ticket 10.4).
+/// <para>
+/// App mode (backlog-30, AD-5, AD-10, AD-11, AD-15): an entry with no <c>host</c> and no <c>app</c> runs <c>Moonlight.exe</c> with no arguments, and the user picks the
+/// host and the app in Moonlight. The window is the SDL stream window, else the Qt main window (<see cref="MoonlightCli.PickAppWindow"/>); a start succeeds on the
+/// Qt window, and a start without any window fails with <c>failedStage: noWindow</c>. An observer reports a change of that window as a new
+/// <see cref="AppWindowAttached"/> of the same process (<see cref="ObserveWindowAsync"/>). The stop has no <c>quit</c> (the host is unknown, and the session on the host stays):
+/// <c>WM_CLOSE</c> to the Qt main window, then a kill of the tree. <see cref="ProcessExited"/> carries the exit code of the client, so the Orchestrator can tell
+/// a normal end (0) from a failure. A client with no arguments is adopted like a stream client.
+/// </para>
 /// </summary>
 internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
 {
@@ -125,15 +133,169 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         /// <summary>The client file the session was started with; <c>quit</c> uses the same one.</summary>
         public string? Exe;
 
-        /// <summary>The game host of the entry, the argument of <c>quit</c>.</summary>
+        /// <summary>The game host of the entry, the argument of <c>quit</c>; <c>null</c> in app mode.</summary>
         public string? Host;
+
+        /// <summary>The entry is in app mode (AD-11): the client runs with no arguments, the stop has no <c>quit</c>, the host observes the window (AD-15).</summary>
+        public bool AppMode;
+
+        /// <summary>Which window the last close of the session targeted: <c>qt</c> (the Qt main window) or <c>session</c> (the attached window); <c>null</c> before a close.</summary>
+        public volatile string? CloseTargetKind;
     }
 
     /// <summary>The stream window, not the Qt connection window that shows first (DW-47, bug 5.8).</summary>
     protected override string? WindowClass => MoonlightCli.StreamWindowClass;
 
+    /// <summary>Whether the entry of <paramref name="appId"/> is in app mode (AD-11).</summary>
+    private bool IsAppMode(string appId) => _apps.TryGetValue(appId, out var app) && app.IsAppMode;
+
+    /// <summary>The window of an entry in app mode is the SDL stream window, else the Qt main window (AD-15); a stream entry keeps the <c>SDL_app</c> class only.</summary>
+    protected override WindowInfo? PickWindow(string appId, IEnumerable<WindowInfo> windows, ISet<int> tree) =>
+        IsAppMode(appId) ? MoonlightCli.PickAppWindow(windows, tree) : base.PickWindow(appId, windows, tree);
+
+    /// <summary>
+    /// The close of an entry in app mode goes to the Qt main window of the tree, even a hidden one (AD-10): the attached window may be the SDL stream
+    /// window, and closing only it would leave the client alive. Without a Qt window the attached window gets it. A stream entry closes the attached window.
+    /// </summary>
+    protected override long CloseTarget(Session session)
+    {
+        if (session.AppMode && session.Process is { } process)
+        {
+            try
+            {
+                var tree = WindowTreePicker.Descendants(process.Id, _processParents());
+                if (MoonlightCli.FindQtMainWindow(_windows.EnumerateTopLevel(), tree) is { } qt)
+                {
+                    session.CloseTargetKind = "qt";
+                    return qt.Hwnd;
+                }
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // The windows cannot be read: the attached window gets the close, as in stream mode.
+            }
+        }
+
+        session.CloseTargetKind = "session";
+        return session.Hwnd;
+    }
+
+    /// <summary>The exit code goes into <see cref="ProcessExited"/> for an entry in app mode only (AD-10); a stream entry leaves the field empty.</summary>
+    protected override int? ExitCodeOf(Session session, IHostProcess process)
+    {
+        if (!session.AppMode)
+        {
+            return null;
+        }
+
+        try
+        {
+            return process.ExitCode;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return null;
+        }
+    }
+
+    protected override void OnSessionWatched(string appId, Session session, IHostProcess process)
+    {
+        if (session.AppMode)
+        {
+            _ = Task.Run(() => ObserveWindowAsync(appId, session, process));
+        }
+    }
+
+    /// <summary>
+    /// The observer of the window of a session in app mode (AD-15, "Zmiana okna"): every <see cref="HostTimes.Poll"/> it reads the windows of the tree and
+    /// applies <see cref="MoonlightCli.PickAppWindow"/>. A pick that is not the session's window in two reads in a row (the same one) is reported as a new
+    /// <see cref="AppWindowAttached"/> with the same root and <c>adopted</c> flag (the Qt list of hosts and the SDL stream window swap while a stream starts and
+    /// ends). No pick reports nothing. It ends with the exit of the process and when the session is marked <see cref="HostSession.Stopping"/>, which every path that
+    /// removes or replaces a session does (a stop, a restart, a failed start); the report itself is checked under the gate against the current session and
+    /// <see cref="HostSession.ExitReported"/> (<see cref="ProcessAppHost{TSession}.TryReportWindowChange"/>). A read that fails is one <c>info</c> entry and the next poll tries again.
+    /// </summary>
+    private async Task ObserveWindowAsync(string appId, Session session, IHostProcess process)
+    {
+        long candidate = 0;
+        var readFailing = false;
+        try
+        {
+            while (true)
+            {
+                if (await WaitForRootExitAsync(process, HostTimes.Poll).ConfigureAwait(false) || session.Stopping)
+                {
+                    return;
+                }
+
+                WindowInfo? pick;
+                try
+                {
+                    pick = MoonlightCli.PickAppWindow(_windows.EnumerateTopLevel(), WindowTreePicker.Descendants(process.Id, _processParents()));
+                    readFailing = false;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    if (!readFailing)
+                    {
+                        _log.Info(Src, "moonlightWindowReadFailed", new Dictionary<string, object?> { ["appId"] = appId, ["error"] = ex.GetType().Name });
+                    }
+
+                    readFailing = true;
+                    candidate = 0;
+                    continue;
+                }
+
+                if (pick is null || pick.Hwnd == session.Hwnd)
+                {
+                    candidate = 0;
+                    continue;
+                }
+
+                if (pick.Hwnd != candidate)
+                {
+                    candidate = pick.Hwnd;
+                    continue;
+                }
+
+                candidate = 0;
+                if (TryReportWindowChange(appId, session, process.Id, pick) is { } previous)
+                {
+                    _log.Info(Src, "moonlightWindowChanged", new Dictionary<string, object?>
+                    {
+                        ["appId"] = appId,
+                        ["hwnd"] = pick.Hwnd,
+                        ["class"] = pick.ClassName,
+                        ["previousHwnd"] = previous,
+                        ["rootPid"] = process.Id,
+                    });
+                }
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // The root cannot be observed: the exit watcher decides about the session.
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(Src, "moonlightWatchFailed", ex, new Dictionary<string, object?> { ["appId"] = appId });
+        }
+    }
+
     protected override async Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(Session session, StopApp command)
     {
+        if (session.AppMode)
+        {
+            // No `quit` (AD-10): MediaStation does not know the host, and the session on the host stays. `WM_CLOSE` to the Qt window, then a kill.
+            MarkStopping(session);
+            var closed = await CloseAndKillAsync(session).ConfigureAwait(false);
+            return new Dictionary<string, object?>
+            {
+                ["graceful"] = closed.Graceful,
+                ["stage"] = closed.Stage,
+                ["closeTarget"] = session.CloseTargetKind ?? "session",
+            };
+        }
+
         var outcome = await StopSessionWithQuitAsync(session, command).ConfigureAwait(false);
         return new Dictionary<string, object?>
         {
@@ -191,11 +353,11 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
                 return;
             }
 
-            var launch = MoonlightCli.BuildLaunch(exe, app.Host, app.App, _environmentNames());
+            var launch = MoonlightCli.BuildLaunch(exe, app, _environmentNames());
 
             // The session is registered before the process starts, so a Stop from the gap is not lost; a second start of the same app
             // first closes the previous session instead of orphaning it.
-            var session = new Session { Exe = exe, Host = app.Host };
+            var session = new Session { Exe = exe, Host = app.Host, AppMode = app.IsAppMode };
             await RegisterForStartAsync(app.Id, session).ConfigureAwait(false);
 
             var info = new ProcessStartInfo(exe) { UseShellExecute = false };
@@ -238,14 +400,14 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             _log.Info(Src, "appLaunch", new Dictionary<string, object?>
             {
                 ["appId"] = app.Id,
-                ["commandLine"] = $"\"{exe}\" {string.Join(' ', launch.Args)}",
+                ["commandLine"] = $"\"{exe}\" {string.Join(' ', launch.Args)}".TrimEnd(),
                 ["args"] = launch.Args,
                 ["workingDirectory"] = info.WorkingDirectory,
                 ["removedEnvironment"] = launch.EnvironmentToRemove,
                 ["pid"] = started.Id,
             });
 
-            var window = FindStartedWindow(session, started, received);
+            var window = FindStartedWindow(app.Id, session, started, received);
 
             if (window is null || session.Stopping)
             {
@@ -256,7 +418,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
                 var reason = stoppedFromOutside ? "stoppedDuringStart" : exitedEarly ? "exitedBeforeWindow" : "windowTimeout";
 
                 // The diagnostics are read before the kill, because the tree's windows go with it.
-                var diagnostics = stoppedFromOutside ? null : TimeoutDiagnostics(started);
+                var diagnostics = stoppedFromOutside ? null : TimeoutDiagnostics(started, app.IsAppMode);
                 session.Stopping = true;
                 started.KillTree();
                 FailWith(command, reason, diagnostics);
@@ -281,8 +443,10 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     private bool TryAdopt(MoonlightApp app, string exe, string trigger, Action<WindowInfo, int> report)
     {
         var parents = _processParents();
-        var roots = MoonlightCli.AdoptionRoots(_processes(), parents, exe, app.Host, app.App);
-        return TryAdopt(app.Id, roots, parents, trigger, () => new Session { Exe = exe, Host = app.Host }, report);
+        var roots = app.IsAppMode
+            ? MoonlightCli.AppModeAdoptionRoots(_processes(), parents, exe)
+            : MoonlightCli.AdoptionRoots(_processes(), parents, exe, app.Host!, app.App!);
+        return TryAdopt(app.Id, roots, parents, trigger, () => new Session { Exe = exe, Host = app.Host, AppMode = app.IsAppMode }, report);
     }
 
     protected override void OnAdoptionSkipped(string appId, int pid, string reason, string trigger)
@@ -291,7 +455,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         {
             ["appId"] = appId,
             ["pid"] = pid,
-            ["reason"] = reason == "noWindow" ? "noStreamWindow" : reason,
+            ["reason"] = reason == "noWindow" && !IsAppMode(appId) ? "noStreamWindow" : reason,
             ["trigger"] = trigger,
         });
     }
@@ -300,13 +464,22 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     /// Why no stream window came up: the stage (<c>handshake</c> or <c>windowAttach</c>), the last warning lines of the client's log and the
     /// tree's windows (<c>hwnd/pid/class/visible/owner</c>, no titles). A failure to read them must not hide the start failure itself.
     /// </summary>
-    private IReadOnlyDictionary<string, object?>? TimeoutDiagnostics(IHostProcess process)
+    private IReadOnlyDictionary<string, object?>? TimeoutDiagnostics(IHostProcess process, bool appMode)
     {
         try
         {
             var tree = WindowTreePicker.Descendants(process.Id, _processParents());
             var snapshot = _windows.EnumerateTopLevel().ToList();
-            var data = new Dictionary<string, object?>(MoonlightCli.TimeoutDiagnostics(snapshot, tree, MoonlightCli.StreamWindowClass, _clientLogLines()))
+
+            // App mode has one failed stage: no window of the app at all (AD-15); the stream stages tell a Qt-only tree from an unselectable SDL window.
+            var diagnostics = appMode
+                ? new Dictionary<string, object?>
+                {
+                    ["failedStage"] = MoonlightCli.StageNoWindow,
+                    ["moonlightLogHints"] = MoonlightCli.LogHints(_clientLogLines()),
+                }
+                : MoonlightCli.TimeoutDiagnostics(snapshot, tree, MoonlightCli.StreamWindowClass, _clientLogLines());
+            var data = new Dictionary<string, object?>(diagnostics)
             {
                 ["windows"] = snapshot
                     .Where(w => tree.Contains(w.Pid))

@@ -107,8 +107,15 @@ public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid, [pr
 /// Proces aplikacji zakończył się (AD-4): host raportuje fakt, który zamyka <c>Stopping</c> (AD-10) bez czekania
 /// na <see cref="CommandCompleted"/>. W <c>Starting</c>, <c>Foreground</c> i <c>Background</c> Orchestrator przechodzi
 /// wtedy w <c>Failed</c>; w <c>NotRunning</c>, <c>Failed</c> i <c>Stopping</c> bez korelacji stopu fakt jest ignorowany.
+/// Wyjątek (AD-10, EXPERIENCE): aplikacja <c>moonlight</c> w trybie aplikacji (wpis bez <c>host</c> i <c>app</c>) z kodem wyjścia 0 w
+/// <c>Foreground</c> albo <c>Background</c> kończy się czysto: kafelek wraca do <c>NotRunning</c>, a nie <c>Failed</c>.
 /// </summary>
-public sealed record ProcessExited(string AppId) : Event;
+/// <param name="AppId"><c>appId</c> aplikacji, której proces się zakończył.</param>
+/// <param name="ExitCode">
+/// Kod wyjścia procesu korzenia, jaki host odczytał; <c>null</c>, gdy host go nie podaje (tryb strumieniowy, aplikacje <c>native</c> i <c>web</c>, stop z Orchestratora)
+/// albo nie mógł go odczytać. Dziś podaje go tylko host Moonlight w trybie aplikacji. Pole opcjonalne w kontrakcie (AD-16).
+/// </param>
+public sealed record ProcessExited(string AppId, int? ExitCode = null) : Event;
 
 /// <summary>
 /// Host stracił działający most CDP ze stroną aplikacji albo go nie dostał (AD-10). BrowserHost raportuje fakt

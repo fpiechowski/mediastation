@@ -15,9 +15,7 @@
       "id": "moonlight-pc",
       "category": "game",
       "title": "PC",
-      "icon": "pc.png",
-      "host": "desktop",
-      "app": "Desktop"
+      "icon": "pc.png"
     },
     {
       "type": "native",
