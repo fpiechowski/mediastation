@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
+using MediaStation.Core.Config;
 
 namespace MediaStation.App.Hosts.Moonlight;
 
@@ -234,6 +235,26 @@ internal static partial class MoonlightCli
         ArgumentNullException.ThrowIfNull(environmentNames);
 
         return new MoonlightLaunch(exe, BuildArguments(host, app), WorkingDirectoryOf(exe), EnvironmentToRemove(environmentNames));
+    }
+
+    /// <summary>RED-PHASE STUB (backlog-30): the old logic in the new shape; always the <c>stream</c> arguments, without validation.</summary>
+    public static MoonlightLaunch BuildLaunch(string exe, MoonlightApp app, IEnumerable<string> environmentNames)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(exe);
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(environmentNames);
+
+        IReadOnlyList<string> args = ["stream", app.Host ?? "", app.App ?? "", "--display-mode", "borderless", "--mute-on-focus-loss"];
+        return new MoonlightLaunch(exe, args, WorkingDirectoryOf(exe), EnvironmentToRemove(environmentNames));
+    }
+
+    /// <summary>RED-PHASE STUB (backlog-30): the old logic in the new shape; always <c>quit &lt;host&gt;</c>.</summary>
+    public static MoonlightLaunch? BuildQuitLaunch(string exe, MoonlightApp app, IEnumerable<string> environmentNames)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+
+        IReadOnlyList<string> args = ["quit", app.Host ?? ""];
+        return new MoonlightLaunch(exe, args, WorkingDirectoryOf(exe), EnvironmentToRemove(environmentNames));
     }
 
     /// <summary>Stop arguments: <c>quit &lt;host&gt;</c> ends the stream session on the game host and in the client (AD-10).</summary>

@@ -191,7 +191,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
                 return;
             }
 
-            var launch = MoonlightCli.BuildLaunch(exe, app.Host, app.App, _environmentNames());
+            var launch = MoonlightCli.BuildLaunch(exe, app, _environmentNames());
 
             // The session is registered before the process starts, so a Stop from the gap is not lost; a second start of the same app
             // first closes the previous session instead of orphaning it.
@@ -281,7 +281,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     private bool TryAdopt(MoonlightApp app, string exe, string trigger, Action<WindowInfo, int> report)
     {
         var parents = _processParents();
-        var roots = MoonlightCli.AdoptionRoots(_processes(), parents, exe, app.Host, app.App);
+        var roots = MoonlightCli.AdoptionRoots(_processes(), parents, exe, app.Host!, app.App!);
         return TryAdopt(app.Id, roots, parents, trigger, () => new Session { Exe = exe, Host = app.Host }, report);
     }
 

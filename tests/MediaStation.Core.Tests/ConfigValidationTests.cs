@@ -22,6 +22,9 @@ public class ConfigValidationTests
     private const string Moonlight =
         """{ "type": "moonlight", "id": "moonlight-pc", "category": "game", "title": "PC", "icon": "pc.png", "host": "desktop", "app": "Desktop" }""";
 
+    private const string MoonlightAppModeEntry =
+        """{ "type": "moonlight", "id": "moonlight-pc", "category": "game", "title": "PC", "icon": "pc.png" }""";
+
     private const string Plex =
         """{ "type": "native", "id": "plex", "category": "video", "title": "Plex", "icon": "plex.png", "exe": "C:\\Plex\\Plex.exe" }""";
 
@@ -189,6 +192,17 @@ public class ConfigValidationTests
 
         Assert.Empty(config.Apps.Apps);
         Assert.Empty(config.Input.Devices);
+    }
+
+    [Fact]
+    public void Moonlight_entry_without_host_and_app_is_app_mode()
+    {
+        var config = Loaded(apps: AppsJson(Netflix, MoonlightAppModeEntry, Plex));
+
+        var moonlight = Assert.Single(config.Apps.Apps.OfType<MoonlightApp>());
+        Assert.True(moonlight.IsAppMode);
+        Assert.Null(moonlight.Host);
+        Assert.Null(moonlight.App);
     }
 
     [Fact]

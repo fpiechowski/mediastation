@@ -3,7 +3,7 @@ title: 'Kafelek „PC” otwiera aplikację Moonlight zamiast streamu na stałym
 type: feature
 ticket: '30'
 created: '2026-12-03'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '41790c6d7e23d74d21802610c04a77d9a8c6e115'
 route: full
 route_source: pinned

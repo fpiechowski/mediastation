@@ -53,6 +53,50 @@ public class MoonlightHostTests
         Assert.Contains("--display-mode borderless --mute-on-focus-loss", (string)launch.Data["commandLine"]!, StringComparison.Ordinal);
     }
 
+    /// <summary>The tile in app mode (AD-11): no <c>host</c> and no <c>app</c>, so no <c>stream</c> arguments and no <c>quit</c> (backlog-30).</summary>
+    private static readonly MoonlightApp PcAppMode = new(AppId, AppCategory.Game, "Moonlight", "moonlight.png");
+
+    [Fact]
+    public async Task App_mode_start_runs_the_client_without_arguments_and_attaches_the_qt_window()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: true, HasOwner: false));
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        var info = Assert.Single(rig.Starts);
+        Assert.Empty(info.ArgumentList);
+        Assert.Equal(@"C:\Program Files\Moonlight Game Streaming", info.WorkingDirectory);
+        Assert.False(info.UseShellExecute);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<string>>(Assert.Single(rig.Log.Entries, e => e.Msg == "appLaunch").Data!["args"]));
+        await rig.Settled(2);
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), new CommandCompleted(1)], rig.Posted);
+        Assert.Equal(QtClass, Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached").Data!["class"]);
+    }
+
+    [Fact]
+    public async Task App_mode_stop_closes_the_qt_window_without_quit()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = rig.Prepare();
+
+        // The stream is on: the hidden Qt main window (the list of hosts) and the visible SDL window, which is the one the host reports.
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: false, HasOwner: false));
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitCompleted(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        Assert.Empty(rig.QuitStarts);
+        Assert.Equal([process.Id + 1L], rig.PostedCloses);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+        Assert.Equal(0, process.KillCalls);
+    }
+
     [Fact]
     public async Task A_configured_client_path_wins_over_the_default_installation()
     {
@@ -1703,13 +1747,13 @@ public class MoonlightHostTests
         private FakeProcess? _pendingStart;
         private readonly Dictionary<int, FakeProcess> _live = [];
 
-        public Rig(TimeSpan? windowTimeout = null)
+        public Rig(TimeSpan? windowTimeout = null, MoonlightApp? entry = null)
         {
             Started = Time.GetUtcNow();
             Port = new MoonlightHost(
                 Log,
                 Post,
-                new Dictionary<string, MoonlightApp>(StringComparer.Ordinal) { [AppId] = Pc },
+                new Dictionary<string, MoonlightApp>(StringComparer.Ordinal) { [AppId] = entry ?? Pc },
                 Windows,
                 ParentMap,
                 () => ConfiguredExe,

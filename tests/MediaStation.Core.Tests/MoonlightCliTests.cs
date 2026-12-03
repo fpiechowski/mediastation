@@ -196,6 +196,30 @@ public class MoonlightCliTests
         Assert.True(info.Environment.ContainsKey("KEEP_ME"));
     }
 
+    private static readonly MediaStation.Core.Config.MoonlightApp AppModeEntry =
+        new("moonlight-pc", MediaStation.Core.Contracts.AppCategory.Game, "PC", "pc.png");
+
+    [Fact]
+    public void App_mode_launch_has_no_arguments()
+    {
+        var exe = @"C:\M\Moonlight.exe";
+        string[] environment = ["PATH", "MEDIASTATION_X"];
+
+        var launch = MoonlightCli.BuildLaunch(exe, AppModeEntry, environment);
+        var stream = MoonlightCli.BuildLaunch(exe, "desktop", "Desktop", environment);
+
+        Assert.Empty(launch.Args);
+        Assert.Equal(exe, launch.Exe);
+        Assert.Equal(stream.WorkingDirectory, launch.WorkingDirectory);
+        Assert.Equal(stream.EnvironmentToRemove, launch.EnvironmentToRemove);
+    }
+
+    [Fact]
+    public void App_mode_has_no_quit_launch()
+    {
+        Assert.Null(MoonlightCli.BuildQuitLaunch(@"C:\M\Moonlight.exe", AppModeEntry, ["PATH"]));
+    }
+
     [Fact]
     public void ClassifyStage_is_handshake_with_only_qt_window_and_windowAttach_with_unselectable_sdl_window()
     {
