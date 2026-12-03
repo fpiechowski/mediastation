@@ -3,7 +3,7 @@ title: 'merge_checks woła tools/run-gates.ps1'
 type: chore
 ticket: '7'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'a374e0ab0b6d31c64543834b544875bbbf11d37e'
 route: full
 route_source: pinned
