@@ -3,9 +3,9 @@ using System.Text.RegularExpressions;
 namespace MediaStation.Core.Tests;
 
 /// <summary>
-/// Ticket 2.4 (AD-20): the shape of <c>tools/run-gates.ps1</c>, the one entry to the gate. The script runs dotnet and npm, so a test cannot run it;
-/// these tests read it and keep what the gate relies on: the filter that leaves out the Desktop tests, the order of the steps, the places
-/// that later tickets fill, the report lines and the mutex name. The behaviour is proved by <c>run-gates.ps1 -SelfTest</c>.
+/// Ticket 2.4 (AD-20): the shape of <c>tools/run-gates.ps1</c>, the one entry to the gate. The script runs dotnet and npm, so these tests do not run the gate;
+/// they read the script and keep what the gate relies on: the filter that leaves out the Desktop tests, the order of the steps, the places
+/// that later tickets fill, the report lines and the mutex name. The behaviour is proved by <c>run-gates.ps1 -SelfTest</c>, which <c>RunGatesSelfTestTests</c> runs.
 /// </summary>
 public class RunGatesScriptTests
 {
