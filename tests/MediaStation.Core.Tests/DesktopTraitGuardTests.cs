@@ -8,6 +8,9 @@ namespace MediaStation.Core.Tests;
 /// foreground (DW-344), and <c>Assert.Skip*</c> stays out of the gate, which does not see skips (DW-347). The guard reads the source
 /// files of <c>tests/MediaStation.App.Tests</c> as text. It has no <c>Desktop</c> trait itself: it runs in the gate.
 /// The logic is a pure function of the source text (<see cref="Analyze"/>), so the in-memory tests prove that it catches a defect.
+/// Ticket 2.16 (DW-411): since ticket 2.9 <c>release.yml</c> also calls the gate, so the list knows three Win32 APIs more (<c>SystemEvents</c>,
+/// <c>RegisterPowerSettingNotification</c>, the message-only window). A class that uses them has the trait or an entry of
+/// <see cref="DesktopTraitExceptions"/> with a reason; the entry never frees it from the APIs of ticket 2.2.
 /// </summary>
 public class DesktopTraitGuardTests
 {
@@ -28,6 +31,30 @@ public class DesktopTraitGuardTests
         new(".Show()", @"\.\s*Show\s*\(\s*\)", SearchLiterals: false, IgnoreCase: false),
         new(".ShowDialog(", @"\.\s*ShowDialog\s*\(", SearchLiterals: false, IgnoreCase: false),
         new("notepad", "notepad", SearchLiterals: true, IgnoreCase: true),
+
+        // Ticket 2.16 (DW-411): the Win32 objects that the gate also runs since ticket 2.9 (`release.yml` calls `tools/run-gates.ps1`). A class
+        // that uses them needs the trait or an entry of DesktopTraitExceptions; the old APIs above always need the trait.
+        new("SystemEvents", @"\bSystemEvents\b", SearchLiterals: false, IgnoreCase: false, Exemptable: true),
+        new("RegisterPowerSettingNotification", @"\bRegisterPowerSettingNotification\b", SearchLiterals: false, IgnoreCase: false, Exemptable: true),
+        // `HwndSource` and `MessageOnlyWindow` are how the repo makes the window (`MessageOnlyWindow.cs`); `HwndSourceHook` and `HwndMessage` do not match.
+        new("message-only window", @"\b(?:CreateWindowEx\w*|HWND_MESSAGE|HwndSource|MessageOnlyWindow)\b", SearchLiterals: false, IgnoreCase: false, Exemptable: true),
+    ];
+
+    /// <summary>
+    /// The explicit list of test classes that use an <c>Exemptable</c> API without the <c>Desktop</c> trait, each with its reason (2026-12-03
+    /// (auto), ticket 2.16). The key is the file path relative to <c>tests/MediaStation.App.Tests</c> and the top-level class name. An entry
+    /// frees the class from the exemptable APIs only; <see cref="Every_exception_entry_names_an_existing_test_class_without_the_trait"/> checks the list.
+    /// </summary>
+    private static readonly DesktopTraitException[] DesktopTraitExceptions =
+    [
+        new("PowerNotificationsHarnessTests.cs", "PowerNotificationsHarnessTests",
+            "2026-12-03 (auto), Plan 2.16, DW-411: a message-only window (HWND_MESSAGE, never visible), RegisterPowerSettingNotification on it and SystemEvents; messages come from SendMessage and reflection, no input, no foreground, so no interactive session is needed"),
+        new("SessionEndSignalSourceTests.cs", "SessionEndSignalSourceTests",
+            "2026-12-03 (auto), Plan 2.16, DW-411: SetProcessShutdownParameters of the test process and SystemEvents driven by reflection; no window of its own, no input, no foreground, so no interactive session is needed"),
+        new("SystemEventsDisplayChangeSourceTests.cs", "SystemEventsDisplayChangeSourceTests",
+            "2026-12-03 (auto), Plan 2.16, DW-411: SystemEvents driven by reflection; the screen is not touched, no window, no input, no foreground, so no interactive session is needed"),
+        new("Win32MonitorLookupTests.cs", "Win32MonitorLookupTests",
+            "2026-12-03 (auto), Plan 2.16, DW-411: reads system metrics and the primary monitor only; null without a display; the guard does not catch it today, the entry records the review of DW-411"),
     ];
 
     private static readonly Regex TypeDeclaration = new(
@@ -46,7 +73,10 @@ public class DesktopTraitGuardTests
 
     private static readonly Regex SkipCall = new(@"\bAssert\s*\.\s*(?<method>Skip(?:When|Unless)?)\s*\(", RegexOptions.CultureInvariant);
 
-    private const string TraitHint = "[Trait(\"Category\", \"Desktop\")]";
+    // The reason of an exception entry starts with a date and `(auto)` (ticket 2.16).
+    private static readonly Regex ReasonMarker = new(@"^\d{4}-\d{2}-\d{2} \(auto\)", RegexOptions.CultureInvariant);
+
+    private const string TraitHint ="[Trait(\"Category\", \"Desktop\")]";
 
     // ── The real files ───────────────────────────────────────────────────────
 
@@ -131,6 +161,105 @@ public class DesktopTraitGuardTests
         Assert.Contains("FooTests.cs", message);
         Assert.Contains("class FooTests ", message);
         Assert.Empty(Check("FooTests.cs", TestClass(fragment, TraitHint + "\n")));
+    }
+
+    // ── In memory: the Win32 APIs of ticket 2.16 and the exception list ──────
+
+    private static readonly DesktopTraitException[] FooException =
+        [new("FooTests.cs", "FooTests", "2026-12-03 (auto), test: no interactive session needed")];
+
+    [Theory]
+    [InlineData("SystemEvents.DisplaySettingsChanged += handler;", "SystemEvents")]
+    [InlineData("PInvoke.RegisterPowerSettingNotification(h, g, 0);", "RegisterPowerSettingNotification")]
+    [InlineData("PInvoke.CreateWindowEx(0, c, n, 0, 0, 0, 0, 0, p, m, i, IntPtr.Zero);", "message-only window")]
+    [InlineData("PInvoke.CreateWindowExW(0, c, n, 0, 0, 0, 0, 0, p, m, i, IntPtr.Zero);", "message-only window")]
+    [InlineData("var parent = HWND_MESSAGE;", "message-only window")]
+    [InlineData("using var source = new HwndSource(parameters);", "message-only window")]
+    [InlineData("using var window = new MessageOnlyWindow();", "message-only window")]
+    public void Each_Win32_API_of_ticket_2_16_is_a_violation_without_the_trait_or_an_exception(string fragment, string label)
+    {
+        var message = Assert.Single(Check("FooTests.cs", TestClass(fragment)));
+
+        Assert.Contains("FooTests.cs", message);
+        Assert.Contains("class FooTests ", message);
+        Assert.Contains("uses " + label + " but", message);
+        Assert.Contains(nameof(DesktopTraitExceptions), message);
+        Assert.Empty(Check("FooTests.cs", TestClass(fragment, TraitHint + "\n")));
+        Assert.Empty(Check("FooTests.cs", TestClass(fragment), FooException));
+    }
+
+    [Fact]
+    public void An_exception_does_not_free_the_class_from_an_API_of_the_old_list()
+    {
+        var message = Assert.Single(Check(
+            "FooTests.cs", TestClass("PInvoke.SendInput(1, inputs, 40);\n        SystemEvents.PowerModeChanged += handler;"), FooException));
+
+        Assert.Contains("uses SendInput but has no", message);
+        Assert.DoesNotContain("SystemEvents", message);
+        Assert.DoesNotContain(nameof(DesktopTraitExceptions), message);
+    }
+
+    [Theory]
+    [InlineData("FooTests.cs", "OtherTests")]
+    [InlineData("Other.cs", "FooTests")]
+    public void An_exception_of_another_class_or_file_leaves_the_violation(string file, string className)
+    {
+        var exceptions = new DesktopTraitException[] { new(file, className, "2026-12-03 (auto), test") };
+
+        var message = Assert.Single(Check("FooTests.cs", TestClass("SystemEvents.PowerModeChanged += handler;"), exceptions));
+        Assert.Contains("class FooTests uses SystemEvents", message);
+    }
+
+    [Theory]
+    [InlineData("var source = new SystemEventsDisplayChangeSource();")]
+    [InlineData("var hook = new HwndSourceHook(OnMessage);")]
+    [InlineData("var parameters = new HwndSourceParameters();")]
+    [InlineData("var id = HwndMessage;")]
+    [InlineData("// SystemEvents.PowerModeChanged += handler; new HwndSource(p); HWND_MESSAGE")]
+    [InlineData("var text = \"SystemEvents, RegisterPowerSettingNotification, HwndSource, MessageOnlyWindow\";")]
+    public void A_similar_name_a_comment_or_a_literal_is_not_a_Win32_API_of_ticket_2_16(string fragment)
+    {
+        Assert.Empty(Check("FooTests.cs", TestClass(fragment)));
+    }
+
+    [Fact]
+    public void The_exception_list_of_the_repo_has_the_four_classes_of_DW_411()
+    {
+        Assert.Equal(
+            ["PowerNotificationsHarnessTests", "SessionEndSignalSourceTests", "SystemEventsDisplayChangeSourceTests", "Win32MonitorLookupTests"],
+            DesktopTraitExceptions.Select(e => e.Class).Order(StringComparer.Ordinal).ToArray());
+    }
+
+    [Fact]
+    public void Every_exception_entry_names_an_existing_test_class_without_the_trait()
+    {
+        var root = AppTestsRoot();
+        var problems = ExceptionProblems(
+            DesktopTraitExceptions,
+            file => File.Exists(Path.Combine(root, file)) ? File.ReadAllText(Path.Combine(root, file)) : null);
+
+        Assert.True(problems.Count == 0, "Invalid entries in DesktopTraitExceptions:" + Environment.NewLine + string.Join(Environment.NewLine, problems));
+    }
+
+    [Fact]
+    public void An_exception_entry_with_a_missing_file_a_non_test_class_a_trait_or_no_auto_reason_is_a_problem()
+    {
+        const string good = "public class FooTests\n{\n    [Fact]\n    public void T() { }\n}\n";
+        const string withTrait = "[Trait(\"Category\", \"Desktop\")]\npublic class FooTests\n{\n    [Fact]\n    public void T() { }\n}\n";
+        const string helper = "public class FooTests\n{\n    public void T() { }\n}\n";
+
+        List<string> Problems(string? source, string className, string reason) =>
+            ExceptionProblems([new("FooTests.cs", className, reason)], _ => source);
+
+        Assert.Empty(Problems(good, "FooTests", "2026-12-03 (auto), ok"));
+
+        Assert.Contains("FooTests.cs", Assert.Single(Problems(null, "FooTests", "2026-12-03 (auto), ok")));
+        Assert.Contains("FooTests", Assert.Single(Problems(good, "BarTests", "2026-12-03 (auto), ok")));
+        Assert.Contains("FooTests", Assert.Single(Problems(helper, "FooTests", "2026-12-03 (auto), ok")));
+        Assert.Contains("FooTests", Assert.Single(Problems(withTrait, "FooTests", "2026-12-03 (auto), ok")));
+        Assert.Contains("FooTests", Assert.Single(Problems(good, "FooTests", "2026-12-03, no marker")));
+        Assert.Contains("FooTests", Assert.Single(Problems(good, "FooTests", "no date (auto), marker only")));
+        Assert.Contains("FooTests", Assert.Single(Problems(good, "FooTests", "")));
     }
 
     [Theory]
@@ -462,10 +591,12 @@ public class DesktopTraitGuardTests
 
     // ── The pure function ────────────────────────────────────────────────────
 
-    private sealed record DesktopApi(string Label, string Pattern, bool SearchLiterals, bool IgnoreCase)
+    private sealed record DesktopApi(string Label, string Pattern, bool SearchLiterals, bool IgnoreCase, bool Exemptable = false)
     {
         public Regex Regex { get; } = new(Pattern, RegexOptions.CultureInvariant | (IgnoreCase ? RegexOptions.IgnoreCase : RegexOptions.None));
     }
+
+    private sealed record DesktopTraitException(string File, string Class, string Reason);
 
     private sealed record TypeInfo(string Name, bool IsTest, bool HasTrait, int BodyStart, int BodyEnd);
 
@@ -476,15 +607,50 @@ public class DesktopTraitGuardTests
         IReadOnlyList<string> ApiViolations,
         IReadOnlyList<string> SkipViolations);
 
-    /// <summary>The violations of one source file: a message per test class and per <c>Assert.Skip*</c> call.</summary>
-    private static IReadOnlyList<string> Check(string relativePath, string source)
+    /// <summary>The problems of an exception list: each entry needs an existing file, a top-level test class without the trait and an <c>(auto)</c> reason.</summary>
+    private static List<string> ExceptionProblems(IEnumerable<DesktopTraitException> entries, Func<string, string?> readSource)
     {
-        var analysis = Analyze(relativePath, source);
+        var problems = new List<string>();
+        foreach (var entry in entries)
+        {
+            var name = $"{entry.File} / {entry.Class}";
+            var source = readSource(entry.File);
+            if (source is null)
+            {
+                problems.Add($"{name}: no file {entry.File} in {AppTestsFolder}");
+            }
+            else
+            {
+                var type = Analyze(entry.File, source).Types.FirstOrDefault(t => t.Name == entry.Class);
+                if (type is not { IsTest: true })
+                {
+                    problems.Add($"{name}: {entry.Class} is not a top-level test class of the file");
+                }
+                else if (type.HasTrait)
+                {
+                    problems.Add($"{name}: {entry.Class} has the Desktop trait, so it needs no entry");
+                }
+            }
+
+            if (!ReasonMarker.IsMatch(entry.Reason))
+            {
+                problems.Add($"{name}: the reason must start with a date and (auto), as in `2026-12-03 (auto), ...`");
+            }
+        }
+
+        return problems;
+    }
+
+    /// <summary>The violations of one source file: a message per test class and per <c>Assert.Skip*</c> call.</summary>
+    private static IReadOnlyList<string> Check(string relativePath, string source, IReadOnlyList<DesktopTraitException>? exceptions = null)
+    {
+        var analysis = Analyze(relativePath, source, exceptions);
         return analysis.ApiViolations.Concat(analysis.SkipViolations).ToArray();
     }
 
-    private static FileAnalysis Analyze(string relativePath, string source)
+    private static FileAnalysis Analyze(string relativePath, string source, IReadOnlyList<DesktopTraitException>? exceptions = null)
     {
+        exceptions ??= [];
         var views = Lex(source);
         var code = views.Code;
         var full = views.Full;
@@ -499,14 +665,26 @@ public class DesktopTraitGuardTests
             types.Add(new TypeInfo(declaration.Name, isTest, DesktopTrait.IsMatch(header), declaration.BodyStart, declaration.BodyEnd));
         }
 
-        var apis = DesktopApis.Where(api => api.Regex.IsMatch(api.SearchLiterals ? full : code)).Select(api => api.Label).ToArray();
+        var found = DesktopApis.Where(api => api.Regex.IsMatch(api.SearchLiterals ? full : code)).ToArray();
+        var apis = found.Select(api => api.Label).ToArray();
 
         var apiViolations = new List<string>();
-        if (apis.Length > 0)
+        if (found.Length > 0)
         {
             foreach (var type in types.Where(t => t.IsTest && !t.HasTrait))
             {
-                apiViolations.Add($"{relativePath}: class {type.Name} uses {string.Join('/', apis)} but has no {TraitHint}");
+                // An entry of the exception list frees the class from the Exemptable APIs only (ticket 2.16).
+                var exempt = exceptions.Any(e => e.File == relativePath && e.Class == type.Name);
+                var blocking = found.Where(api => !(exempt && api.Exemptable)).ToArray();
+                if (blocking.Length == 0)
+                {
+                    continue;
+                }
+
+                var way = blocking.Any(api => api.Exemptable)
+                    ? $"{TraitHint} or an entry in {nameof(DesktopTraitExceptions)}"
+                    : TraitHint;
+                apiViolations.Add($"{relativePath}: class {type.Name} uses {string.Join('/', blocking.Select(api => api.Label))} but has no {way}");
             }
         }
 
@@ -901,7 +1079,7 @@ public class DesktopTraitGuardTests
             .Where(file => !file.Relative.StartsWith("obj/", StringComparison.Ordinal) && !file.Relative.StartsWith("bin/", StringComparison.Ordinal))
             .OrderBy(file => file.Relative, StringComparer.Ordinal);
 
-        return files.Select(file => Analyze(file.Relative, File.ReadAllText(file.Path))).ToList();
+        return files.Select(file => Analyze(file.Relative, File.ReadAllText(file.Path), DesktopTraitExceptions)).ToList();
     }
 
     private static string AppTestsRoot()
