@@ -306,7 +306,7 @@ public partial class InputPolicyTests
 
     /// <summary>
     /// Wiersze połykające (<c>shell</c>, <c>osk</c> i <c>app</c> + <c>web</c>): D-pad, OK, Back, Home i Keyboard
-    /// dają dokładnie jedną Action <c>press</c> (OK w <c>shell</c> i <c>osk</c> na key-up, reszta na key-down),
+    /// dają dokładnie jedną Action <c>press</c> (OK w <c>shell</c> i <c>osk</c> oraz Home na key-up, reszta na key-down),
     /// a klawisz jest połknięty na key-down i na key-up.
     /// </summary>
     [Theory]
