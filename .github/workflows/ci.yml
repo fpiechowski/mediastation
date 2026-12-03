@@ -36,8 +36,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      # The headless Edge tests of the gate use the Edge of the runner image. This step only prints its version and does not start Edge.
-      # A missing msedge.exe fails the job (AD-19).
+      # The gate has no Edge step yet: epic-kontrakt-strony-headless adds the headless Edge tests, and they will use the Edge of the runner image.
+      # This step only prints the version of that Edge and does not start it. A missing msedge.exe fails the job (AD-19).
       - name: Show the Edge version
         run: |
           $edge = $null
