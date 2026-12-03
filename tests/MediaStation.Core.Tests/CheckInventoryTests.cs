@@ -170,13 +170,14 @@ public class CheckInventoryTests
         using (process)
         {
             var error = process.StandardError.ReadToEndAsync();
-            var output = process.StandardOutput.ReadToEnd();
+            var outputTask = process.StandardOutput.ReadToEndAsync();
             if (!process.WaitForExit(120_000))
             {
                 process.Kill(entireProcessTree: true);
                 throw new Xunit.Sdk.XunitException("tools/run-all-check-selftests.ps1 -List did not end within 120 s.");
             }
 
+            var output = outputTask.GetAwaiter().GetResult();
             Assert.True(process.ExitCode == 0, $"tools/run-all-check-selftests.ps1 -List exited with {process.ExitCode}: {output} {error.GetAwaiter().GetResult()}");
             return output.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0).ToArray();
         }
