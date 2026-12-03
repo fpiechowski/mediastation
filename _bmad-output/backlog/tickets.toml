@@ -1,5 +1,5 @@
-# Backlog counter; standalone tickets here have no entries, except 25-28 (2026-12-01, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 29
+# Backlog counter; standalone tickets here have no entries, except 25-31 (2026-12-01 to 2026-12-03, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
+next_id = 32
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -58,3 +58,27 @@ hitl = false
 refine = true
 risk = "medium"
 references = ["src/MediaStation.Core/Input/InputPolicy.cs", "src/MediaStation.Core/Input/InputHolds.cs", "src/MediaStation.Core/Contracts/Action.cs", "src/MediaStation.App/Platform/Input/InputInjectionQueue.cs", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-8, AD-9"]
+
+# Bilety ze zgłoszenia użytkownika 2026-12-03. Backlog, bez epiku; budowane przed initiative-shell-moonlight-settings (decyzja użytkownika, 2026-12-03).
+
+[[entry]]
+id = 30
+type = "story"
+title = "Kafelek „PC” otwiera aplikację Moonlight zamiast streamu na stałym hoście"
+description = "Użytkownik zgłosił (2026-12-03): po zamknięciu streamu skrótem Moonlight okno streamu znika i na wierzchu jest MediaStation. Stream jest zamknięty tylko po stronie klienta. Połączenie z hostem trwa, a zamknąć je można tylko w oknie Moonlight, którego nie ma na wierzchu. Natywny Moonlight po zamknięciu streamu pokazuje listę aplikacji hosta z przyciskami „wznów” i „zakończ”. Decyzja użytkownika (2026-12-03): kafelek „PC” w zakładce Gaming uruchamia aplikację Moonlight bez argumentów `stream <host> <app>`. Użytkownik wybiera hosta i aplikację w Moonlight. Po zamknięciu streamu na wierzchu zostaje okno Moonlight, w którym można zakończyć połączenie. Wpis `moonlight` w `apps.json` bez `host` i `app` uruchamia Moonlight w trybie aplikacji; wpis z `host` i `app` działa jak dziś. Decyzja użytkownika (2026-12-03): gdy MediaStation zamyka taki kafelek, zamyka klienta Moonlight bez `quit` (MediaStation nie zna hosta); sesja na hoście zostaje, użytkownik kończy ją w Moonlight. Pełna integracja hostów Moonlight z MediaStation należy do initiative-shell-moonlight-settings. Zmiana dotyczy AD-5, AD-10 (stop przez `quit <host>`), AD-11 i AD-15 (okno Qt i okno SDL tego samego procesu). Przed buildem Winston (`bmad-architecture`) aktualizuje te AD."
+verify = "Na bieżącej maszynie `dotnet build -c Release` i `dotnet test --filter \"Category!=Desktop\"` przechodzą, z nowymi testami, które padają przed poprawką (czerwona asercja na starej logice, nie błąd kompilacji): wpis `moonlight` bez `host` i `app` przechodzi walidację configu, start daje Moonlight bez argumentów `stream`, stop zamyka klienta bez `quit`, a wpis z `host` i `app` dalej daje `stream <host> <app>` i `quit <host>`. Sample `tools/samples/config/apps.json` i schema `apps-config` pokazują wpis bez hosta. Sprawdzenie na prawdziwym Moonlight na UM760 (zamknięcie streamu zostawia okno Moonlight na wierzchu): best-effort; w planie `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "medium"
+references = ["src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs", "src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs", "src/MediaStation.Core/Config/AppsConfig.cs", "tools/samples/config/apps.json", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-5, AD-10, AD-11, AD-15"]
+
+[[entry]]
+id = 31
+type = "story"
+title = "Kanał aktualizacji release albo prerelease w settings.json"
+description = "Użytkownik zgłosił (2026-12-03): nie da się przełączyć MediaStation na kanał prerelease. Kanał jest potrzebny do testów acceptance: instancja na UM760 ma się aktualizować bez pełnego release. Decyzja użytkownika (2026-12-03): kanał dystrybucji (`release` albo `prerelease`) to klucz configu aplikacji, `update.channel` w `settings.json`, domyślnie `release`. Na kanale `release` Updater działa jak dziś. Na kanale `prerelease` Updater oferuje najwyższą wersję wyższą od własnej spośród wydań bez `draft`, także oznaczonych `prerelease`. Decyzja użytkownika (2026-12-03): powrót z `prerelease` na `release` nie cofa wersji; instancja zostaje na prerelease, aż wyjdzie wyższy release. Dziś Updater pyta `releases/latest` (GitHub nie zwraca tam prerelease) i odrzuca każdy prerelease (`UpdateOffer.Decide`), a `release.yml` już oznacza tagi z `-` jako prerelease. Zmiana dotyczy AD-17. Przed buildem Winston (`bmad-architecture`) aktualizuje AD-17. Przełącznik kanału w UI ustawień zostaje w initiative-shell-moonlight-settings."
+verify = "Na bieżącej maszynie `dotnet build -c Release` i `dotnet test --filter \"Category!=Desktop\"` przechodzą, z nowymi testami, które padają przed poprawką (czerwona asercja na starej logice, nie błąd kompilacji): na kanale `prerelease` Updater oferuje nowszy prerelease, na kanale `release` (i bez klucza) dalej go odrzuca, `draft` nie jest oferowany na żadnym kanale, a wyższy release wygrywa z niższym prerelease. Nieznana wartość `update.channel` nie przechodzi walidacji configu. Testy na atrapie API (override `UpdateEndpoint`), bez sieci. Aktualizacja instancji na UM760 z prawdziwego prerelease: best-effort; w planie `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "medium"
+references = ["src/MediaStation.Core/Update/UpdateOffer.cs", "src/MediaStation.Core/Update/UpdateEndpoint.cs", "src/MediaStation.App/Update/Updater.cs", "src/MediaStation.Core/Config/Settings.cs", ".github/workflows/release.yml", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-17"]

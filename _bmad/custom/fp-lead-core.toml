@@ -40,9 +40,9 @@ live_checks = false
 # and whose plan changes only Markdown files (`*.md`) outside `tools/` runs its dev stage with
 # bmad-build-auto's quick lenses (fp-ticket-lead, "Doc-only review"); a ticket that changes code or a
 # file under `tools/` keeps `thorough`, and a dev diff that leaves the Markdown files gets the
-# independent review. The value below is today's behaviour: every ticket `thorough`. To turn the rule
-# on, set "quick"; to revert, set "" again or delete this key.
-doc_only_review = ""
+# independent review. Turned on 2026-12-03 (auto, Program Lead; the retro evidence above stands). To revert,
+# set "" again or delete this key.
+doc_only_review = "quick"
 
 # Each check runs once in the worktree; a flaky test is a DW entry, not a reason to run a check again.
 # Ticket 2.7 (AD-20): one gate for merge_checks, ci.yml and release.yml. The gate runs the .NET and web
