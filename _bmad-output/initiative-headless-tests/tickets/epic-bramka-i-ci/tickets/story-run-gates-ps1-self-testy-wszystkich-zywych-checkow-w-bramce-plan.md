@@ -3,14 +3,14 @@ title: 'run-gates.ps1: self-testy wszystkich żywych checków w bramce'
 type: feature
 ticket: '5'
 created: '2026-12-03'
-status: ready-for-dev
+status: built
 baseline_revision: '9c67491991a6ae694e2a90ef013582203fbcc80c'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -18,7 +18,14 @@ context:
   - '{project-root}/tools/run-all-check-selftests.ps1'
   - '{project-root}/tests/MediaStation.Core.Tests/RunGatesScriptTests.cs'
 warnings: [multiple-goals]
-deferred: []
+deferred:
+  - summary: >-
+      Nic automatycznie nie sprawdza, że `run-all-check-selftests.ps1 -OutputDir` zostawia pliki `<check>-<edycja>.out.txt` (zmiana nazw albo odwrócenie warunku `$keepOutput` wyszłoby dopiero w prawdziwym biegu bramki).
+    evidence: |-
+      Przypadki `-SelfTest` bramki używają stubów, które same piszą nazwy plików; przypadki `selftest-runner-*` w `tools/check-checks-module.ps1` nie czytają folderu wyjścia. Intencja zabrania zmian w `tools/check-checks-module.ps1` (ticket 2.6). Dowód ręczny: sonda `-OutputDir` z tego biegu i pełny bieg bramki (`PASS selftests`, 50 plików `check-*-<edycja>.out.txt`).
+    location: >-
+      tools/check-checks-module.ps1 (grupa selftest-runner-*)
+    severity: medium
 ---
 
 <intent-contract>
@@ -92,9 +99,42 @@ Przypadki `-SelfTest` (stub, bez dotnet, npm i runnera). 11 przypadków z 2.4 zo
 
 ## Implementation Notes
 
+Dev 2.5, 2026-12-03, ALDER (B760 Pro RS/D4). Implementacja w tej sesji, bez subagenta implementacji. Zmienione pliki: `tools/run-all-check-selftests.ps1`, `tools/run-gates.ps1`, `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` (commit `89605bc58b0d16f7fc49e05077210bc513c98b5a`).
+
+- `-OutputDir` w runnerze: `$keepOutput`; folder tworzony, nieusuwany; ścieżka względna liczona od `Get-Location`. Pomoc ma `.PARAMETER OutputDir`. Plik zostaje ASCII.
+- Bramka: stałe `$dw217Line` i `$dw217Check` (raz w skrypcie), wiersz `selftests` (`Tool = 'shell'`), podstawienia `{tools}`/`{selftests}` w `Get-GateSteps`, czyszczenie `<LogDir>\selftests`, `Get-PauseOutputProblems` wołany z `Invoke-GateStep`; powody łączą się przez `; `. Funkcja ma tylko `.out.txt`-owy strażnik istnienia; `.err.txt` jest czytany, gdy go nie ma, `Read-LogText` zwraca pusty tekst.
+- `Get-DiscoveredCount`: jedna regex `Discovered\s+(\d+)\s+tests?(?:\s+in\s+\d+\s+assembl(?:y|ies))?\.`; linia jednego assembly (`... in assembly - <ścieżka>`) nie pasuje. To jest poprawka odroczenia z 2.4 (zakres z briefu). Test z filtrem, który nic nie łapie: przypadki `-SelfTest` `zero-desktop` (tekst z ALDER, `desktopExcluded=0`, PASS) i `one-assembly` (`Discovered 1 test.`, `desktopExcluded=1`), oraz `no-list-line` z samą linią jednego assembly (FAIL).
+- `-SelfTest`: 15 przypadków (11 z 2.4 + `zero-desktop`, `one-assembly`, `dw217`, `no-pause-output`); `all-pass` ma `PASS selftests` i pole `LogFile`/`LogHas` (`selftests.log` zawiera `stub selftests (all-pass)`).
+- Testy C#: `ExpectedSteps` ma siedem kroków; anker = `Name = 'selftests'`; `run-all-check-selftests` zniknęło z listy zakazanych; dwa nowe testy (jeden wiersz kroku z runnerem: `shell`, `-OutputDir`, bez `-ToolsDir`; `Invoke-SelfTest` nie woła runnera, literał DW-217 jest w skrypcie).
+- Decyzja (auto, 2026-12-03, Dev 2.5): reguła C# `check-[A-Za-z0-9-]+\.ps1` łapie sama nazwę `run-all-check-selftests.ps1`, którą Boundaries każą mieć w `Args`. Test usuwa tę jedną nazwę przed regexem; zakaz wołania żywego checku zostaje. Plan nie wskazywał tej zmiany wprost (Code Map: regex :90); inne odczytanie (nazwa budowana z kawałków) byłoby obejściem testu.
+- Uwaga: `tools/check-checks-module.ps1` nie ma `[switch]$SelfTest`, więc runner go nie uruchamia; czerwony `fetch-interceptor-live` (ticket 2.6) nie wpływa na krok `selftests`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 19 findings — high 0, medium 1, low 14, false 4, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind: limit kroku (60 min) a limity biegów runnera (30 min) — decyzja planu (auto), pomiar 11.18 ok. 7 min, pełny bieg 427 s; poprawka dodaje parametr/gałąź bez realnego skutku.
+  - `[low]` `[reject]` Blind: strażnik DW-217 obejmuje tylko `check-netflix-pause` — intencja wskazuje ten check z nazwy (DW-217 dotyczy jego linii).
+  - `[false]` `[reject]` Blind: `Read-LogText` na brakującym `.err.txt` — funkcja zwraca `''`, gdy pliku nie ma (`Read-LogText`, `Test-Path`).
+  - `[low]` `[reject]` Blind: brak przypadków `.err.txt`/5.1 i exit≠0 razem z DW-217 — macierz I/O ma stałe 15 przypadków; łączenie powodów to jedna linia kodu.
+  - `[low]` `[reject]` Blind: test C# łączy dwie asercje — kosmetyka nazwy testu.
+  - `[low]` `[reject]` Blind: test regex słabszy o nazwę runnera — nadal łapie każdy inny `check-*.ps1`.
+  - `[low]` `[reject]` Blind: `-OutputDir` biały znak/dysk względny/stare pliki — bramka czyści folder przed biegiem; wywołanie ręczne poza zakresem.
+  - `[low]` `[reject]` Blind: dokumentacja (AGENTS.md, wpis DW-217, czas kroku) — AGENTS.md to plik kontekstu agentów; czas kroku zapisany w `## Verification`.
+  - `[false]` `[reject]` Edge: `check-checks-module.ps1` z czerwonym krokiem wpadnie do `selftests` — plik nie ma `[switch]$SelfTest`; pełny bieg `PASS selftests`, 25 checków.
+  - `[false]` `[reject]` Edge: ten sam plik otwiera okno i Edge — jw., runner go nie uruchamia.
+  - `[false]` `[reject]` Edge: regex wymaga kropki po sumie — pełny bieg: `desktopExcluded=110`, lista fixture ma `Discovered 0 tests in 2 assemblies.` z kropką.
+  - `[low]` `[reject]` Edge: nieudane `Remove-Item` folderu `selftests` zostawia stare pliki — mało prawdopodobne; poprawka to nowa gałąź.
+  - `[low]` `[reject]` Edge: pusty plik `.out.txt` przechodzi strażnika — zabity self-test daje kod ≠ 0 runnera i FAIL kroku.
+  - `[low]` `[reject]` Edge: limit 60 min a 51 biegów — duplikat pierwszego wiersza.
+  - `[low]` `[reject]` Edge: błędny `-OutputDir` — ręczne wywołanie z nonsensem; bramka podaje ścieżkę sama.
+  - `[medium]` `[defer]` Gap: `-OutputDir` runnera bez automatycznego testu — nowy przypadek należałoby dopisać w `tools/check-checks-module.ps1`, a intencja tego zakazuje (ticket 2.6); wpis w `deferred`. Dowód ręczny: sonda i pełny bieg.
+  - `[low]` `[reject]` Gap: prawdziwa gałąź `shell` nie jest w `-SelfTest` — dowodzi jej pełny bieg bramki (`PASS selftests`, pliki w `<LogDir>\selftests`); asercja tekstowa na `.Replace` nic by nie dodała.
+  - `[low]` `[reject]` Intent: zmiana testu C# zamiast jego spełnienia — jedyne odczytanie, które da się spełnić (patrz Implementation Notes, decyzja auto).
+  - `[low]` `[reject]` Intent: prawdziwy krok i `-OutputDir` nie są ćwiczone przez testy diffu — duplikat dwóch wierszy Gap.
 
 ## Design Notes
 
@@ -118,7 +158,24 @@ Decyzje (2026-12-03 (auto), Plan 2.5): krok `selftests` jest ostatnim wierszem t
 **Live (not-applicable: live checks off):**
 - Brak pozycji żywych: self-testy nie uruchamiają aplikacji, Edge z oknem ani konta (AD-20). `tools/check-*` żywe, testy `Category=Desktop` i `tools/check-checks-module.ps1` (okno WinForms, Edge na porcie 9228) -- `not-applicable`, powód `live checks off`.
 
+**Rekord biegów (Dev 2.5, 2026-12-03, ALDER B760 Pro RS/D4; kod na commicie `89605bc58b0d16f7fc49e05077210bc513c98b5a`):**
+- `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` -- exit 0, 15 × `PASS selftest`, `SELFTEST PASS (15 cases)`, 44 s.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` -- exit 0, `SELFTEST PASS (15 cases)`.
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~RunGatesScriptTests"` -- exit 0, 8 z 8 zielonych.
+- Polecenie AST `single-source` (przez plik skryptu z parametrem, bo `pwsh -Command` z argumentem ma kłopot z cytowaniem) na `tools/run-gates.ps1`: `defs=19 moved=79`, exit 0; na `tools/run-all-check-selftests.ps1`: `defs=5 moved=79`, exit 0. Nic więcej w wyniku.
+- Sonda `-List` z tymczasowym `tools/check-zz-gate-probe.ps1`: 26 pozycji, `check-zz-gate-probe` jest na liście; po usunięciu pliku `git status --porcelain` go nie ma. Sonda `-OutputDir` (folder tymczasowy z `check-a.ps1`): exit 0, `out\check-a-5.1.out.txt` i `check-a-7.out.txt` mają `probe line`; bez `-OutputDir` exit 0 i w `%TEMP%` 0 folderów `run-all-check-selftests-*` przed i po.
+- `dotnet test MediaStation.slnx --no-build --list-tests --filter "Category=NoSuchTrait" --ignore-exit-code 8` -- exit 0, ostatnia linia `Discovered 0 tests in 2 assemblies.`
+- Pełny bieg (raz): `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.5` -- exit 0, `GATE PASS`, log `%TEMP%\mediastation-briefs\2.5-dev-test-1.log`, `-LogDir` = `%TEMP%\mediastation-briefs\2.5-gate`. `PASS` dla 7 kroków; `DOTNET passed=5813 failed=0 skipped=0 desktopExcluded=110`; czas kroku `selftests` 427,4 s (`dotnet-test` 95,8 s, `npm-test` 17,1 s). `selftests.log`: `SELFTESTS PASS: 25 checks x 2 editions + node --test (2 files), 426.6 s (0 failed runs)`, `PASS node --test`; folder `selftests\` ma `check-netflix-pause-5.1.out.txt` i `-7.out.txt`. Czerwonych testów: 0 (brak wpisów DW do dodania).
+- Po przeglądzie nie było poprawek kodu (zero `patch`), więc bez ponownego biegu.
+
 ## Auto Run Result
+
+**Dev 2.5 (2026-12-03, ALDER), status `built`.** Zmiana: krok 7 `selftests` w `tools/run-gates.ps1` z asercją DW-217 na plikach wyniku pauzy obu edycji; `-OutputDir` w `tools/run-all-check-selftests.ps1`; `Get-DiscoveredCount` zna obie formy linii sumy (odroczenie 2.4); 15 przypadków `-SelfTest`; testy C# `RunGatesScriptTests` (8). Pliki: `tools/run-gates.ps1`, `tools/run-all-check-selftests.ps1`, `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`.
+- Przegląd (thorough, 4 soczewki): 19 uwag; patches 0; deferred 1 (`-OutputDir` runnera bez automatycznego testu, medium, w `deferred`; ticket 2.6 zmienia `check-checks-module.ps1`); odrzucone 18 z powodami w `## Review Triage Log`. `followup_review_recommended: false` (zero patchy).
+- Weryfikacja: rekord w `## Verification`. Pozycje żywe: `not-applicable`, powód `live checks off`.
+- Ryzyka: krok `selftests` trwa ok. 7 min (cały bieg bramki ok. 9 min) przy limicie kroku 60 min; zmiana testu C# (regex `check-*.ps1` pomija nazwę runnera) opisana w Implementation Notes jako decyzja (auto).
+
+### Plan 2.5 (planowanie)
 
 Status: ready-for-dev (Plan 2.5, 2026-12-03, ran on ALDER (B760 Pro RS/D4); route `full` pinned; halt after planning).
 
