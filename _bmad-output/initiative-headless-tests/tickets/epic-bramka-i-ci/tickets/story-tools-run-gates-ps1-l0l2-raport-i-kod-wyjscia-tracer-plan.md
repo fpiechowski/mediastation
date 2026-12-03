@@ -3,7 +3,7 @@ title: 'tools/run-gates.ps1: L0–L2, raport i kod wyjścia (tracer)'
 type: feature
 ticket: '4'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '4f0e24542f6880b73c99bf76f7d0e6a962906575'
 route: full
 route_source: pinned
