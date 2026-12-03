@@ -3,20 +3,38 @@ title: 'Kafelek „PC” otwiera aplikację Moonlight zamiast streamu na stałym
 type: feature
 ticket: '30'
 created: '2026-12-03'
-status: in-progress
+status: built
 baseline_revision: '41790c6d7e23d74d21802610c04a77d9a8c6e115'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Czy Moonlight sam wynosi okno Qt na wierzch po końcu streamu, a MediaStation go nie zasłania (wymaganie „okno Moonlight zostaje na wierzchu”).
+    evidence: |-
+      Nic w diffie nie wynosi ani nie sprawdza okna Moonlight: Orchestrator przy zmianie okna nie wysyła komend okiennych (AD-15, „Kto wynosi okno”), a testy ćwiczą
+      fałszywe okna, wiadomości i snapshot. Wynik zależy od zachowania Moonlighta i Windows; AD-15 („Ryzyka i nie zmierzone”) mówi o tym wprost i kieruje decyzję do
+      Winstona (kierunek: `ActivateWindow` przy zmianie okna w `Foreground`). Rozstrzyga ją tylko żywy odbiór na UM760 (live checks są wyłączone).
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.Attach.cs (gałąź zmiany okna)
+    severity: high (unverified)
+  - summary: >-
+      Kafelek w `Background` (po Home): gdy stream się kończy, Moonlight może pokazać okno Qt nad shellem, a Orchestrator go nie zminimalizuje.
+    evidence: |-
+      Zmiana okna w `Background` zmienia tylko `Hwnd` i zbiór okien zarządzanych, bez `MinimizeWindow` (AD-15: MediaStation nie wynosi ani nie chowa okna przy
+      zmianie okna; foreground ocenia się po `rootPid`). Czy Moonlight w ogóle pokazuje okno Qt w tym stanie i jak bramka foreground to potraktuje, rozstrzyga
+      tylko odbiór na UM760 (Home nad listą hostów i powrót).
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.Attach.cs (gałąź zmiany okna, `Background`)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -141,9 +159,75 @@ Maszyna: ALDER (płyta B760 Pro RS/D4), Windows 11 Home; bieg 2026-12-03. Baza: 
   - `MoonlightHostTests.App_mode_start_runs_the_client_without_arguments_and_attaches_the_qt_window` -- `Assert.Empty() Failure: Collection was not empty`, `["stream", "", "", "--display-mode", "borderless", ···]`.
   - `MoonlightHostTests.App_mode_stop_closes_the_qt_window_without_quit` -- `Expected 4 facts, got: AppWindowAttached…, CommandCompleted 1` (`Assert.Fail` z `Rig.WaitPosted`): na starej logice host zamyka okno SDL (`WM_CLOSE` do 502, nie do okna Qt 501), więc proces nie kończy się i stop nie kończy się w teście. To asercja z komunikatem, nie błąd kompilacji.
 
+**Faza zielona** (commit `6796c90214f6b2032936e271c365876dd848dfb1`; po przeglądzie łatki w `e524450967687e4405683762ccdff88881a8527f`):
+- `dotnet build -c Release` -- kod 0 na `6796c90`, log `%TEMP%\mediastation-briefs\backlog-30-dev-build-2.log`; kod 0 na `e524450`, log `…-build-3.log`.
+- `dotnet test -c Release --filter "Category!=Desktop"` -- kod 0 na `6796c90`: 6063 testów, wszystkie zielone (5987 z bazy czerwonej + 76 nowych), log `%TEMP%\mediastation-briefs\backlog-30-dev-test-2.log`. Po łatkach z przeglądu kod 0 na `e524450`: 6069 testów, wszystkie zielone, log `…-test-3.log`. Czerwone testy w obu biegach: brak.
+- `cd web && npm ci && npm run contracts && npm run typecheck` -- kod 0 na `6796c90` (potem zmieniły się tylko `ProcessAppHost.cs`, `MoonlightHost.cs` i testy, bez kontraktów), log `%TEMP%\mediastation-briefs\backlog-30-dev-web.log`. `web/contracts/generated/process-exited.ts` ma `exitCode?: number | null`, `apps-config.ts` ma `host?: string | null` i `app?: string | null`.
+
+**Zmiany (pliki):**
+- `src/MediaStation.Core/Config/AppsConfig.cs` -- `MoonlightApp(…, string? Host = null, string? App = null)`, `[JsonIgnore] IsAppMode`.
+- `src/MediaStation.Core/Config/ConfigValidation.cs` -- reguła `moonlight`: oba `null` to tryb aplikacji; jedno `null` to błąd na ścieżce brakującego pola, z komunikatem „„host” i „app” muszą być oba albo żadne (bez obu wpis otwiera aplikację Moonlight)”; pusty lub biały `host`/`app` bez zmian; drugi wpis trybu aplikacji to błąd na `$.apps[i]` z `id` pierwszego.
+- `src/MediaStation.Core/Contracts/ContractJson.cs` -- `dependentRequired` (`host` → `app`, `app` → `host`) w schemacie `MoonlightApp`; `host` i `app` wypadają z `required` same (opcjonalne pola rekordu).
+- `src/MediaStation.Core/Contracts/Messages.cs` -- `ProcessExited(string AppId, int? ExitCode = null)`.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `.Failures.cs`, `.Attach.cs` -- flaga `MoonlightAppMode`; `EnterNotRunning` (kod 0 w `Foreground`/`Background` trybu aplikacji); gałąź zmiany okna (ten sam `rootPid`, inny `hwnd`: tylko `Hwnd`).
+- `src/MediaStation.App/Hosts/ProcessAppHost.cs` -- hooki z domyślnym dzisiejszym zachowaniem: `PickWindow(appId, windows, tree)`, `CloseTarget(session)`, `ExitCodeOf(session, process)`, `OnSessionWatched(appId, session, process)`; `TryReportWindowChange`; `FindWindow(appId, rootPid)` i `FindStartedWindow(appId, …)` dostały `appId`; wpis `processExited` ma `exitCode` tylko przy wartości.
+- `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` -- tylko nowy argument `FindStartedWindow(app.Id, …)`.
+- `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` -- `BuildLaunch(exe, app, env)`, `BuildQuitLaunch(exe, app, env)`, `IsQtMainWindowClass`, `PickAppWindow`, `FindQtMainWindow`, `IsAppModeCommandLine`, `AppModeAdoptionRoots`, `StageNoWindow`.
+- `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` -- sesja z `AppMode`; start, adopcja, stop i diagnostyka trybu aplikacji; obserwator okna (`ObserveWindowAsync`); wpisy `info`: `moonlightWindowChanged`, `moonlightWindowReadFailed`, pole `closeTarget` w `appStopped`.
+- `tools/samples/config/apps.json` -- `moonlight-pc` bez `host` i `app`.
+- Testy: `ConfigValidationTests`, `CoreMessageContractTests`, `MoonlightCliTests`, `MoonlightHostTests` (nowy konstruktor `Rig(…, entry)`, `FakeWindows.EnumerateCalls`, `OnNextEnumeration`), nowe pliki `OrchestratorMoonlightAppModeTests.cs` i `MoonlightAppModeLoopTests.cs`.
+
+**Decyzje (2026-12-03 (auto)):**
+- `ProcessAppHost.CloseTarget` i `closeTarget` w `appStopped` (`qt` | `session`): decyzja planu; start ponowny (`RegisterForStartAsync`) używa tego samego celu.
+- Komunikat o drugim wpisie trybu aplikacji: „tylko jeden wpis moonlight może być w trybie aplikacji (bez host i app); „<id>” już nim jest”.
+- Test `App_mode_stop_closes_the_qt_window_without_quit` na starej logice kończy się komunikatem `Expected 4 facts` z `Rig.WaitPosted` (asercja `Assert.Fail`), nie `Assert.Empty(QuitStarts)`: stary kod nie uruchamia `quit` (stub ma `Host == null`), więc zamyka okno SDL. Zostawiony bez zmiany, bo spełnia „pada asercją z komunikatem”.
+- Gałąź zmiany okna w Orchestratorze jest ogólna (AD-15: „Reguła jest ogólna”), nie ograniczona do `MoonlightAppMode`; przegląd zgłosił to dwa razy, odrzucone, a zachowanie dla `web` i `native` przypięte testem.
+- Bez zmian architektury, UX i specyfikacji; bez `.nimbalyst/trackers/*` i innych plików `_bmad-output/backlog/`.
+
+**Audyt macierzy I/O (każdy wiersz ma test, który biegł i przeszedł w `…-test-2.log` i `…-test-3.log`):**
+- Wpis trybu aplikacji, jedno pole, puste pole, drugi wpis: `ConfigValidationTests` (`Moonlight_entry_without_host_and_app_is_app_mode`, `Moonlight_with_only_one_of_host_and_app_is_rejected_on_the_missing_field`, `Moonlight_with_one_field_empty_and_the_other_absent_…`, `Moonlight_with_null_host_and_null_app_is_app_mode`, `A_second_moonlight_entry_in_app_mode_is_rejected_naming_the_first`, istniejące testy pustych pól).
+- Start trybu aplikacji, oba okna, brak okna: `MoonlightHostTests.App_mode_start_*` (3 testy) i `MoonlightCliTests.App_mode_launch_has_no_arguments`.
+- Zmiana okna (host): `App_mode_observer_*` (zmiana po 2 odczytach, 1 odczyt, brak wyboru, wyjątek odczytu, po stopie, po wyjściu, dwa wyścigi); (Core): `OrchestratorMoonlightAppModeTests.A_window_change_*`, `A_repeated_fact_*`, `A_fact_of_another_process_*`, `The_window_change_rule_applies_to_web_and_native_tiles_too`, `Returning_from_the_background_*`.
+- Stop trybu aplikacji (do 10 s): `App_mode_stop_*` (4 testy), `App_mode_has_no_quit_launch`.
+- Koniec procesu: kod 0 z `Foreground`/`Background`, inny kod i `null`, tryb strumieniowy, `Starting`, `Stopping`: `OrchestratorMoonlightAppModeTests`; host: `App_mode_exit_*`, `A_stream_tile_exit_reports_no_exit_code`; pętla: `MoonlightAppModeLoopTests` (3 testy).
+- Adopcja trybu aplikacji i klient z argumentami: `App_mode_probe_*`, `A_stream_entry_does_not_adopt_a_client_with_no_arguments`, `App_mode_start_takes_over_a_live_client_*`, `MoonlightCliTests.App_mode_adoption_roots_*`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 29 findings — high 0, medium 1, low 14, false 11, maybe-false 3
+- findings:
+  - `[low]` `[reject]` Blind: obserwator odpytuje okna i drzewo procesów co 100 ms przez całe życie sesji — odpytywanie co `HostTimes.Poll` jest wymogiem AD-15 („Zmiana okna”); host robi to samo przy starcie; poprawka to zmiana architektury, a nie bezpośrednia korekta.
+  - `[low]` `[reject]` Blind: gdy żadne okno nie spełnia reguły, `Hwnd` w Orchestratorze wskazuje zniszczone okno — AD-15 mówi wprost, że `ActivateWindow` do nieistniejącego okna daje `CommandFailed`, a następny fakt okna naprawia `Hwnd`; zmiana reguły należy do Winstona.
+  - `[low]` `[reject]` Blind (i Edge): schemat z `dependentRequired` i walidacja Core różnią się na kluczu z wartością `null` (`{"host": null}` bez `app`) — AD-11 przepisuje właśnie `dependentRequired`, a `null` jako brak pola dotyczy walidacji Core; rozbieżność dotyczy tylko narzędzi schematu; poprawka (if/then) dodałaby złożoność.
+  - `[false]` `[reject]` Blind: `"exitCode":null` w każdym `ProcessExited` bez zmian konsumentów i dokumentów — typy webowe wygenerowane na nowo i `typecheck` kod 0; architektura jest poza zakresem builda, a AD-10 i AD-16 opisują pole.
+  - `[low]` `[patch]` Blind: brak testu, że `ProcessExited` z kodem w `Stopping` nie zmienia zamknięcia (kod wyjścia czyta tylko watcher, który w `Stopping` milczy) — dodano `An_exit_in_stopping_settles_the_stop_the_same_way_with_or_without_a_code` (kody 0 i 1).
+  - `[low]` `[reject]` Blind: `EnterNotRunning` kopiuje kolejność `EnterFailed` — ryzyko rozjazdu jest tylko deweloperskie; wspólny helper to refaktoryzacja większa niż korekta, a plan wprost każe odwzorować kolejność `EnterFailed`.
+  - `[low]` `[patch]` Blind: gałąź zmiany okna dotyczy każdego typu aplikacji i nie ma testów dla `web` i `native` — zachowanie jest zamierzone (AD-15), więc dodano `The_window_change_rule_applies_to_web_and_native_tiles_too`.
+  - `[low]` `[reject]` Blind: testy z `Thread.Sleep(5)` i `Task.Delay(100)` przed asercjami „nic nie przyszło” mogą być powolne — to wzór istniejących testów (`MoonlightHostTests`, `MoonlightQuitLoopTests`); zegar jest sztuczny, a opóźnienia krótkie.
+  - `[false]` `[reject]` Blind: sample traci pokrycie trybu strumieniowego — tryb strumieniowy ma testy w `ConfigValidationTests` (stała `Moonlight`, `Valid_config_loads…`); sample ma być w trybie aplikacji (kryterium 6 biletu, AD-11).
+  - `[low]` `[reject]` Blind: duplikat dwóch testów startu i podwójny `try/catch` wokół kodu wyjścia — nieszkodliwe; drugi `catch` w bazie chroni każdego hosta, a testy sprawdzają inne pola wpisu (`appLaunch` kontra fakty).
+  - `[false]` `[reject]` Blind: `session.Hwnd` czytany bez blokady w obserwatorze, a pierwszy fakt zmiany może trafić na `Starting` — odczyt `long` jest atomowy na x64, a `TryReportWindowChange` sprawdza pod blokadą; obserwator startuje po wysłaniu `AppWindowAttached` i `CommandCompleted` do tej samej kolejki, więc kolejność jest zachowana.
+  - `[false]` `[reject]` Blind: potomny proces `Moonlight.exe stream` mógłby zostać adoptowany przez wpis strumieniowy — Moonlight-qt pokazuje stream w oknie SDL tego samego procesu (AD-15); nic w kodzie ani w AD nie wskazuje drugiego procesu, a adopcja idzie od korzenia (`Topmost`).
+  - `[maybe-false]` `[defer]` Edge: kafelek w `Background` — Moonlight może po końcu streamu pokazać okno Qt nad shellem, bez `MinimizeWindow` — AD-15 zabrania komend okiennych przy zmianie okna; czy tak się dzieje i jak bramka foreground to ocenia, rozstrzyga odbiór na UM760; wpis w `deferred` (medium, niezweryfikowane).
+  - `[false]` `[reject]` Edge: ograniczyć gałąź zmiany okna do `MoonlightAppMode` — AD-15: „Reguła jest ogólna, ale dziś zmianę okna raportuje tylko Moonlight w trybie aplikacji”; ograniczenie byłoby sprzeczne z AD.
+  - `[low]` `[patch]` Edge: `ProbeOwnSession` zgłasza okno wybrane regułą, ale nie zapisuje go w sesji, więc `session.Hwnd` i Orchestrator mogą się rozejść — dodano `session.Hwnd = ownWindow.Hwnd` (jak w `ReportAdoptedSession`).
+  - `[low]` `[patch]` Edge: obserwator „osierocony” po zastąpieniu sesji — każda ścieżka usunięcia lub zastąpienia sesji ustawia `Stopping` (`RegisterForStartAsync`, `MarkStopping`, nieudany start), więc pętla kończy się; poprawiono komentarz XML, który obiecywał koniec „gdy sesja nie jest bieżąca”.
+  - `[low]` `[reject]` Edge: schemat przepuszcza `host: null` z `app`, a walidacja Core odrzuca — to samo co trzeci wiersz tego przeglądu.
+  - `[maybe-false]` `[reject]` Edge: kilka ukrytych okien `Qt…QWindowIcon` bez właściciela — `WM_CLOSE` mógłby pójść do pomocniczego; gdyby się zdarzyło, stop trwa 5 s dłużej do zabicia drzewa (low), a `FindQtMainWindow` bierze widoczne pierwsze; AD-15 mówi, że tylko `…QWindowIcon` liczy się jako okno główne.
+  - `[low]` `[patch]` Edge (claim): plan mówi, że obserwator kończy się, gdy sesja nie jest bieżąca — to samo co wiersz o osieroconym obserwatorze; komentarz poprawiony.
+  - `[false]` `[reject]` Edge (claim): gałąź zmiany okna dotyczy wszystkich typów, a plan mówi „Native bez zmian” — „Native bez zmian” dotyczy hooków hosta; gałąź Orchestratora jest ogólna z AD-15 i przypięta testem.
+  - `[low]` `[patch]` Verification gap: test `Attached_window_outside_not_running_and_starting_is_ignored` nie pokrywa tego samego `rootPid` z innym `hwnd` dla `web` i `native` — dodano `The_window_change_rule_applies_to_web_and_native_tiles_too` (ten sam wiersz co obserwacja o braku testów dla typów innych niż Moonlight); istniejący test (inny `rootPid`) nadal przechodzi bez zmiany.
+  - `[medium]` `[patch]` Verification gap: strażnicy w `TryReportWindowChange` (`ExitReported`, `Stopping`, bieżąca sesja) nie mają testu wyścigu; po usunięciu strażnika wszystkie testy by przeszły — dodano `FakeWindows.OnNextEnumeration` i testy `App_mode_observer_drops_a_change_when_the_client_exits_during_the_read` i `…_when_a_stop_starts_during_the_read`.
+  - `[maybe-false]` `[defer]` Intent: oczekiwanie „okno Moonlight zostaje na wierzchu” żyje w foreground i z-order Windows, a diff i testy ćwiczą fałszywe okna i wiadomości; nic nie wynosi okna Moonlight — AD-15 przyjmuje, że okno wynosi sam Moonlight, i opisuje ryzyko; rozstrzyga odbiór na UM760; wpis w `deferred` (high, niezweryfikowane).
+  - `[false]` `[reject]` Intent: kryterium 5 — w `CoreMessageContractTests` zmieniła się asercja koperty `processExited` — to decyzja planu (2026-12-03 (auto), „Design Notes”): nowe pole kontraktu `exitCode`; ten test nie jest testem `MoonlightCli`, `MoonlightHost` ani walidacji configu z kryterium 5.
+  - `[false]` `[reject]` Intent: kryterium 7 — nowe testy nie kompilują się na starej bazie — faza czerwona użyła stubu kształtu (commit `8421f1c`), więc testy kompilowały się i padały asercją (zapisane wyżej).
+  - `[false]` `[reject]` Intent: kod wyjścia 0 daje `NotRunning` i jest jeden wpis trybu aplikacji — to poza biletem — oba wynikają z AD-10 i AD-11, które wiążą (decyzja Backlog Lead, 2026-12-03 (auto)).
+  - `[false]` `[reject]` Intent: kryterium 6 — odrzucenie jednego pola przez schemat sprawdza tylko struktura — decyzja planu: repo nie ma walidatora JSON Schema, a „Never” zabrania nowego pakietu.
+  - `[low]` `[patch]` Intent: testy nie odnoszą się do `settings.stoppingTimeout` — do testu zabicia po `WM_CLOSE` dodano asercję, że stop trwa krócej niż domyślne `stoppingTimeout` (45 s).
+  - `[false]` `[reject]` Intent: czytania ścieżki błędu „wpisu” i etapu „brak okna” w logu, nie w `CommandFailed` — plan i AD-11 wybrały ścieżkę brakującego pola, a etap w `moonlightStartFailed` jest wzorem trybu strumieniowego; opis niczego nie przeczy.
 
 ## Design Notes
 
@@ -175,16 +259,40 @@ return candidates.FirstOrDefault(w => w.ClassName == StreamWindowClass)
 
 Każde polecenie zapisz w `## Implementation Notes`: polecenie, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
 
-**Live (not-applicable: live checks off):**
-- Start kafelka „PC” na prawdziwym Moonlight pokazuje okno Moonlight z listą hostów (wpis `appLaunch` bez argumentów, `appWindowAttached` z klasą `Qt…QWindowIcon`).
-- Stream z listy, Home i powrót wracają do streamu (`moonlightWindowChanged` na `SDL_app`, `MinimizeWindow show=minimize` na oknie SDL).
-- Zamknięcie streamu skrótem Moonlight zostawia na wierzchu okno Moonlight, bez `appStateChanged` i bez `foregroundSwitch` na `shell`.
-- Home nad listą hostów i powrót.
-- Zamknięcie okna Moonlight daje `NotRunning` i ekran główny z fokusem na kafelku; zamknięcie kafelka w MediaStation nie uruchamia `quit` (`closeTarget: qt`).
+**Zapis biegu (Dev, ALDER, 2026-12-03; logi w `%TEMP%\mediastation-briefs\`):**
 
-Każdy punkt: `not-applicable`, powód `live checks off`; należy do odbioru użytkownika na UM760.
+| Polecenie | Commit | Kod wyjścia | Wynik / log |
+|---|---|---|---|
+| `dotnet build -c Release` (faza czerwona, stub) | `8421f1c` | 0 | bez błędów |
+| `dotnet test -c Release --filter "Category!=Desktop"` (faza czerwona) | `8421f1c` | 2 | 5 czerwonych z 5987, nazwy w `## Implementation Notes`; `backlog-30-dev-test-1.log` |
+| `dotnet build -c Release` (faza zielona) | `6796c90` | 0 | `backlog-30-dev-build-2.log` |
+| `dotnet test -c Release --filter "Category!=Desktop"` (faza zielona) | `6796c90` | 0 | 6063 z 6063 zielonych; `backlog-30-dev-test-2.log` |
+| `cd web && npm ci && npm run contracts && npm run typecheck` | `6796c90` | 0 | `backlog-30-dev-web.log` |
+| `dotnet build -c Release` (po łatkach z przeglądu) | `e524450` | 0 | `backlog-30-dev-build-3.log` |
+| `dotnet test -c Release --filter "Category!=Desktop"` (po łatkach z przeglądu) | `e524450` | 0 | 6069 z 6069 zielonych; `backlog-30-dev-test-3.log` |
+
+Pomocniczo, bez zapisu jako dowód: wybrane klasy testowe (`MediaStation.Core.Tests.exe -class …`, bez cechy `Desktop`) biegły w trakcie pracy po zmianach, żeby szybciej znaleźć błąd.
+
+**Live (not-applicable: live checks off):**
+- Start kafelka „PC” na prawdziwym Moonlight pokazuje okno Moonlight z listą hostów (wpis `appLaunch` bez argumentów, `appWindowAttached` z klasą `Qt…QWindowIcon`). -- `not-applicable`, powód `live checks off`.
+- Stream z listy, Home i powrót wracają do streamu (`moonlightWindowChanged` na `SDL_app`, `MinimizeWindow show=minimize` na oknie SDL). -- `not-applicable`, powód `live checks off`.
+- Zamknięcie streamu skrótem Moonlight zostawia na wierzchu okno Moonlight, bez `appStateChanged` i bez `foregroundSwitch` na `shell`. -- `not-applicable`, powód `live checks off`.
+- Home nad listą hostów i powrót. -- `not-applicable`, powód `live checks off`.
+- Zamknięcie okna Moonlight daje `NotRunning` i ekran główny z fokusem na kafelku; zamknięcie kafelka w MediaStation nie uruchamia `quit` (`closeTarget: qt`). -- `not-applicable`, powód `live checks off`.
+
+Każdy punkt należy do odbioru użytkownika na UM760. Dwa ryzyka z przeglądu (okno Qt nad shellem po końcu streamu, także w `Background`) są w `deferred` jako niezweryfikowane.
 
 ## Auto Run Result
 
-Status: ready-for-dev
-Bieg `bmad-build-auto` z `30 full. Halt after planning.` (2026-12-03, ran on ALDER, B760 Pro RS/D4). Plan napisany na bazie `41790c6d7e23d74d21802610c04a77d9a8c6e115`, bez zmian kodu i bez biegów testów. `risk` podniesione z `medium` na `high`: zmiana dotyka wspólnej bazy hostów (`ProcessAppHost`, także Native), cyklu życia w Orchestratorze i kontraktu `ProcessExited` (2026-12-03 (auto)).
+Status: built
+
+**Planowanie.** Bieg `bmad-build-auto` z `30 full. Halt after planning.` (2026-12-03, ran on ALDER, B760 Pro RS/D4). Plan napisany na bazie `41790c6d7e23d74d21802610c04a77d9a8c6e115`, bez zmian kodu i bez biegów testów. `risk` podniesione z `medium` na `high`: zmiana dotyka wspólnej bazy hostów (`ProcessAppHost`, także Native), cyklu życia w Orchestratorze i kontraktu `ProcessExited` (2026-12-03 (auto)).
+
+**Budowa i przegląd (etap Dev, `30 full`, 2026-12-03, ALDER).**
+- Zmiana: wpis `moonlight` bez `host` i `app` to tryb aplikacji. Host uruchamia `Moonlight.exe` bez argumentów, wybiera okno SDL, a bez niego okno Qt, raportuje zmianę okna, zamyka klienta bez `quit` (`WM_CLOSE` do okna Qt, potem zabicie drzewa) i podaje kod wyjścia w `ProcessExited`. Kod 0 daje `NotRunning` (nie `Failed`). Config, schemat (`dependentRequired`) i sample przyjmują nowy kształt; tryb strumieniowy bez zmian.
+- Pliki: lista w `## Implementation Notes`. Commity: `8421f1c` (faza czerwona), `6796c90` (faza zielona), `e524450` (łatki z przeglądu), potem commit planu.
+- Przegląd (`thorough`: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 29 uwag — high 0, medium 1, low 14, false 11, maybe-false 3. Łatki: 6 wpisów (1 medium: testy wyścigu obserwatora; 5 low: test `Stopping` z kodem, testy reguły zmiany okna dla `web` i `native`, `session.Hwnd` w `ProbeOwnSession`, komentarz XML obserwatora, asercja `stoppingTimeout`). Odroczone: 2 (okno Qt nad shellem po końcu streamu i w `Background`; obie niezweryfikowane, do odbioru na UM760). Odrzucone: reszta, każda z powodem w `## Review Triage Log`.
+- Follow-up review recommended: `false` (jeden załatany wpis `medium`, żaden `high`).
+- Weryfikacja: zapis poleceń w `## Verification` (build, pełny `dotnet test` czerwony 5 z 5987 i zielony 6063 z 6063 oraz 6069 z 6069 po łatkach, `npm ci`/`contracts`/`typecheck` kod 0). Elementy żywe: wszystkie `not-applicable`, powód `live checks off`.
+- Ryzyka resztkowe: (1) czy Moonlight sam wynosi okno Qt po końcu streamu i czy bramka foreground go nie zasłoni (AD-15, „Ryzyka i nie zmierzone”; kierunek, gdyby nie: `ActivateWindow` przy zmianie okna w `Foreground`, decyzja Winstona); (2) Home nad listą hostów w `Background`; (3) obserwator okna odpytuje co 100 ms przez całe życie kafelka (wymóg AD-15).
+- Decyzje `(auto)` tego biegu: w `## Implementation Notes`.
