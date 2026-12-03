@@ -3,14 +3,14 @@ title: 'Self-test bramki biegnie w CI i ma brakujące przypadki'
 type: feature
 ticket: '14'
 created: '2026-12-03'
-status: ready-for-dev
+status: built
 baseline_revision: '0268d494a17798d3366493ba2077636cb5159003'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -96,9 +96,61 @@ Pomiary planowania (ALDER, baza `0268d49`):
 
 ## Implementation Notes
 
+Dev 2.14, 2026-12-03 (auto), ALDER (COMPUTERNAME ALDER, board B760 Pro RS/D4). Baza `0268d494a17798d3366493ba2077636cb5159003` (`git merge-base --is-ancestor` = 0). Commit kodu: `1c51aedc2457f32f1bafcf2cbecf4952aab9afbe`.
+
+Zmiany:
+- `tools/run-gates.ps1`: nowa funkcja `Get-PureCheckHosts` (wyszukiwanie hosta 5.1 i pwsh wydzielone z `Get-GateSteps`; wołana w obu trybach; w trybie stuba pusty host daje ten sam `HostError`, a `FilePath` zostaje `Get-ShellPath`). Stuby: `trx-error`, `trx-timeout`, `trx-aborted`, `bad-trx` (`dotnet-test`; `Probe.Breaks` dla każdego wyniku spoza `Passed`/`NotExecuted`/`NotRunnable`) i `step-timeout` (`npm-test`: wnuk, plik PID, sen 120 s). `Invoke-SelfTest`: 6 nowych przypadków (17 -> 23), właściwości `StepTimeoutMinutes`, `HidePwsh`, `GoneFile`; funkcje `Remove-PureCheckHostFromPath` i `Stop-LeftoverGrandchild`. Bez nowych parametrów skryptu; tryb bez `-SelfTest` bez zmian.
+- `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` (nowy, bez cechy `Desktop`): jeden `[Fact]` `The_self_test_of_the_gate_exits_0_and_prints_SELFTEST_PASS`.
+- `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`: tylko zdanie `<summary>`.
+
+Decyzje i odchylenia od planu (2026-12-03 (auto), Dev 2.14):
+1. Przypadek `no-host`: dziecko pwsh 7 z MSIX (Microsoft Store, ALDER) samo dopisuje swoje foldery z `pwsh.exe` do `PATH` przy starcie, więc ukrycie `pwsh.exe` w `PATH` rodzica nie działało (pierwszy bieg: `FAIL selftest no-host`, `GATE PASS`). Dziecko tego przypadku jest więc Windows PowerShell 5.1 (`(Get-PureCheckHosts).WindowsPowerShell`), który `PATH` nie zmienia. To zmienia decyzję 3 planu tylko w tym: host dziecka 5.1 zamiast hosta rodzica; wykrywanie pwsh (`Get-Command`) zostaje prawdziwe.
+2. Test czeka na koniec procesu drugim `WaitForExit()` po limicie, żeby strumienie były pełne; limit 15 min i `Kill(entireProcessTree: true)` jak w planie. Analizatory xUnit dają ostrzeżenia xUnit1031 i xUnit1051 (jak inne testy tego typu), bez błędów.
+
+Dowód czerwieni (komenda 3 z odwróconą asercją `two-trx`, log `%TEMP%\mediastation-briefs\2.14-dev-test-5.log`, kod 2): czerwony `MediaStation.Core.Tests.RunGatesSelfTestTests.The_self_test_of_the_gate_exits_0_and_prints_SELFTEST_PASS`; komunikat: `tools/run-gates.ps1 -SelfTest exited with 1 and printed no line SELFTEST PASS (<n> cases).`, `FAIL selftest two-trx: exit 0, GATE PASS`, `expected an exit code other than 0`, potem ostatnie 40 linii. Po `git checkout -- tools/run-gates.ps1` skrypt czysty (`git status --porcelain` pokazuje tylko ten plan).
+
+Pomiar DW-410 (pełna bramka, ALDER, commit `1c51aed`): `dotnet-test` 158.9 s wobec bazy 95.6 s (2.13) = przyrost +63.3 s. `duration` nowego testu z TRX: 00:02:32.84 (152.8 s). Uwaga: konsola biegu zaczyna się od `waiting for Local\MediaStation.Gate: another gate run holds it` (inna sesja trzymała mutex), a w trakcie biegu mogły pracować inne sesje, więc czasy kroków są górną oceną; krok `dotnet-test` rośnie do czasu tego testu (test biegnie równolegle z innymi klasami). Pozostałe czasy kroków: dotnet-list-desktop 1.6 s, npm-ci 2.7 s, npm-contracts 3.8 s, npm-typecheck 2.3 s, npm-test 18.2 s, selftests 430.6 s, check-watch-keys-prompt 114.7 s [5.1] i 110.7 s [7], check-checks-module 38.6 s i 35.7 s, reszta pure checks < 16 s.
+
+Czerwonych testów: 0 (żaden flaky, żaden wpis DW). Numeru DW nie użyto (ostatni na `master` według planu: DW-420).
+
+Komendy (komenda, kod wyjścia, commit, log):
+1. `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest`: pierwszy bieg exit 1 (`no-host` czerwony, skutek decyzji 1; log `%TEMP%\mediastation-briefs\2.14-dev-test-1.log`, kod roboczy sprzed `1c51aed`); po poprawce exit 0, `SELFTEST PASS (23 cases)`, 2 m 37 s, log `2.14-dev-test-2.log`; każdy z 6 nowych przypadków `PASS selftest <case>: exit 1, GATE FAIL`. Kod = `1c51aed`.
+2. `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest`: exit 0, `SELFTEST PASS (23 cases)`, 2 m 23 s, log `2.14-dev-test-3.log`; to samo 6 przypadków `PASS`. Kod = `1c51aed`.
+3. `dotnet test tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&FullyQualifiedName~MediaStation.Core.Tests.RunGatesSelfTestTests"`: exit 0, 1 test zielony (2 m 43 s), log `2.14-dev-test-4.log`, commit `1c51aed`. Z odwróconą asercją `two-trx`: exit 2, test czerwony (wyżej), log `2.14-dev-test-5.log`.
+4. `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.14`: exit 0, ostatnia linia `GATE PASS`, `DOTNET passed=5887 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=30`; konsola `%TEMP%\mediastation-briefs\2.14-dev-gate-console.log`, TRX `%TEMP%\mediastation-briefs\2.14-gate\trx` (`RunGatesSelfTestTests` `outcome="Passed"`), commit `1c51aed`.
+5. `dotnet test ... --filter "Category!=Desktop&FullyQualifiedName~MediaStation.Core.Tests.RunGatesScriptTests"`: exit 0, 10 testów zielonych, log `2.14-dev-test-6.log`, commit `1c51aed`.
+6. `git diff --stat 0268d494a17798d3366493ba2077636cb5159003`: `tools/run-gates.ps1`, `RunGatesSelfTestTests.cs`, `RunGatesScriptTests.cs` i ten plan (4 pliki).
+
+Matrix Test Audit: wiersze matrycy (6 nowych przypadków i 2 wiersze testu xUnit) mają test, który biegł i dał wynik zgodny z oczekiwaniem (przypadki: komendy 1, 2, 4; test xUnit: komenda 3 zielona i dowód czerwieni); żaden nie jest pominięty ani odfiltrowany.
+
+Live (not-applicable: live checks off): bieg `ci.yml` na GitHubie z nowym testem i czas kroku na runnerze `windows-latest`: `not-applicable`, powód `live checks off`; sprawdza go odbiór U1 epiki.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 19 findings (Verification Gap lens: none) — high 0, medium 0, low 12, false 7, maybe-false 0; routes: patch 1, reject 18
+- findings:
+  - `[low]` `[patch]` (Blind 1, Edge 1) Komunikat porażki `Describe` mówi "fewer than 23 cases" także przy kodzie wyjścia ≠ 0 i liczbie ≥ 23 — prawdziwe (`RunGatesSelfTestTests.cs`, `Describe`); poprawione w `ae63ba2`: trzy osobne powody (brak linii, za mało przypadków, kod ≠ 0 przy poprawnej liczbie).
+  - `[low]` `[reject]` (Blind 2) Brak częściowego wyniku przy limicie 15 min — prawdziwe, ale limit 15 min nie jest osiągalny w zwykłym biegu (test trwa 2,5 min), a poprawka dodaje gałęzie; odrzucone jako niska waga.
+  - `[false]` `[reject]` (Blind 3) Twarda liczba 23 — plan i matryca każą `n >= 23`; zmiana liczby przypadków wymaga zmiany w dwóch plikach z woli intencji.
+  - `[false]` `[reject]` (Blind 4) Brak cechy/guardu platformy — intencja każe test bez cechy `Desktop`, w filtrze `Category!=Desktop`; repo jest tylko Windows, a brak `pwsh` daje jasny `XunitException` (jak `CheckInventoryTests`).
+  - `[low]` `[reject]` (Blind 5, Edge 6) Wyszukiwanie hosta w trybie stuba: self-test na maszynie bez `pwsh` w `PATH` daje `FAIL` — prawdziwe, ale to decyzja 3 planu (zapisana, z powodem; runner i ALDER mają pwsh, a sam test xUnit wymaga pwsh); poprawka (host zastępczy w stubie) dodałaby nowy szew.
+  - `[low]` `[reject]` (Blind 6, Edge 5) `Stop-LeftoverGrandchild`: asynchroniczne zakończenie procesu i `StartTime` = `$null` — prawdopodobieństwo małe: trzy biegi (pwsh 7 ×2, 5.1 ×1) i pełna bramka pod obciążeniem bez fałszywej porażki; `StartTime` czytalny dla procesów tego użytkownika; poprawka (pętla, dodatkowe gałęzie) niewarta.
+  - `[false]` `[reject]` (Blind 6, część) Niejawne `Split-Path -Parent $TrxDir` — przypadek `step-timeout` bez pliku PID daje problem przypadku, więc rozjazd byłby widoczny; opisane w stubie komentarzem.
+  - `[false]` `[reject]` (Blind 7) Słabe asercje `bad-trx`, brak `Inconclusive` itd., brak `NotExecuted` w nowych przypadkach — matryca planu (intencja) wymienia dokładnie te asercje i wyniki `Error`/`Timeout`/`Aborted`; `skipped` ma przypadki istniejące (`skipped`, `not-runnable`).
+  - `[low]` `[reject]` (Blind 8) Sprzężenie reguły `Probe.Breaks` i znacznik `bad-xml` — kosmetyka stuba; poprawka zmienia strukturę stuba bez korzyści dla użytkownika.
+  - `[low]` `[reject]` (Edge 2) Nieograniczone `WaitForExit()` po limicie — dzieci self-testu piszą do plików, nie do rury, więc potomek nie trzyma rury; nieosiągalne w tym teście.
+  - `[low]` `[reject]` (Edge 3) `Kill` może rzucić, gdy proces skończył się między `WaitForExit` a `Kill` — okno ułamka ms po limicie 15 min; poprawka dodaje `catch`.
+  - `[low]` `[reject]` (Edge 4) Limit 15 s wszystkich kroków przypadku `step-timeout` może dać `no pid file` pod obciążeniem — zgodne z matrycą (brak pliku PID = problem przypadku); pełna bramka pod obciążeniem (inna sesja trzymała mutex) i 5887 testów równolegle: przypadek zielony; zapas 15 s opisany w decyzji 6 planu.
+  - `[low]` `[reject]` (Edge 7) Brak przypadków `Inconclusive`, `Disconnected`, `Pending`, `Warning` — intencja wymienia `Error`, `Timeout`, `Aborted`; reszta poza zakresem.
+  - `[low]` `[reject]` (Edge 8) Limit 15 s dla każdego kroku — patrz Edge 4.
+  - `[low]` `[reject]` (Edge 9) Wpis `PATH` w cudzysłowie lub ze spacją przy `Remove-PureCheckHostFromPath` — na ALDER i na runnerze takich wpisów z `pwsh.exe` nie ma; poprawka dodaje normalizację.
+  - `[low]` `[reject]` (Edge 10, claim) Wnuk bez pliku PID żyje po przypadku — stub zapisuje plik zaraz po starcie wnuka; okno kilku ms; brak pliku jest zgłaszany jako problem.
+  - `[false]` `[reject]` (Intent) Opis: `no-host` biegnie w dziecku 5.1, nie w literze matrycy "PATH bez pwsh" dla dziecka pwsh — odstępstwo zapisane w `## Implementation Notes` (decyzja 1); pwsh 7 z MSIX sam dopisuje swoje foldery do `PATH`, więc dziecko pwsh nie dawało brakującego hosta; oczekiwane linie matrycy są sprawdzane bez zmian.
+  - `[false]` `[reject]` (Intent) Podłoga `n >= 23` nie wykrywa osłabionego `Has`/`Not` przy liczbie ≥ 23 — to zakres intencji (D1): test xUnit ma wymagać wyjścia 0 i `SELFTEST PASS`; asercje przypadków zostają w skrypcie.
+  - `[false]` `[reject]` (Intent) Zmiana kodu `Get-GateSteps` poza `-SelfTest` — linie raportu, kody wyjścia i komunikaty bez zmian (pełna bramka `GATE PASS`, ten sam `HostError`); intencja dopuszcza wydzielenie funkcji.
 
 ## Design Notes
 
@@ -139,3 +191,15 @@ Każda komenda w `## Implementation Notes`: komenda, kod wyjścia, commit, ście
 ## Auto Run Result
 
 Status: ready-for-dev. Plan 2.14, 2026-12-03 (auto), ran on ALDER (COMPUTERNAME ALDER, board B760 Pro RS/D4). Baza `0268d494a17798d3366493ba2077636cb5159003` (`git merge-base --is-ancestor` = 0). Render skilla: `render_skill.py` dał `[WinError 5]`, `tools/render-skill-retry.py` przeszedł. Jedyny bieg testów planowania: `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` na `0268d49`, exit 0, `SELFTEST PASS (17 cases)`, 113 s, log `%TEMP%\mediastation-briefs\2.14-plan-test-1.log`, czerwonych: 0. Halt po planowaniu (brief).
+
+Status: built. Dev 2.14, 2026-12-03 (auto), ALDER.
+
+Zmiana: self-test bramki ma 23 przypadki (6 nowych: `step-timeout`, `no-host`, `bad-trx`, `trx-error`, `trx-timeout`, `trx-aborted`) i biegnie w teście xUnit `RunGatesSelfTestTests` (krok `dotnet-test` bramki, więc `ci.yml`). Szczegóły, decyzje i odchylenie (`no-host` w dziecku 5.1) w `## Implementation Notes`.
+
+Pliki: `tools/run-gates.ps1` (`Get-PureCheckHosts`, stuby, 6 przypadków, funkcje pomocnicze self-testu), `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` (nowy), `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` (jedno zdanie `<summary>`), ten plan. Commity: `1c51aed` (kod), `ae63ba2` (łata przeglądu), potem commit planu.
+
+Przegląd (thorough, 4 soczewki): 19 ustaleń; 1 łata (komunikat porażki testu, `low`, `ae63ba2`), 0 odroczonych, 18 odrzuconych z powodem w `## Review Triage Log`. `followup_review_recommended: false` (łata `low`, 0 `high`, 0 `medium`).
+
+Weryfikacja (ALDER; szczegóły komend w `## Implementation Notes`): `-SelfTest` w pwsh 7 i w 5.1 exit 0, `SELFTEST PASS (23 cases)`; komenda 3 zielona (1 test), z odwróconą asercją `two-trx` czerwona z `FAIL selftest two-trx`; pełna bramka (jeden bieg, `1c51aed`): `GATE PASS`, `DOTNET passed=5887 failed=0 skipped=0`; po łacie komendy 3 i 5 powtórzone na `ae63ba2` (logi `2.14-dev-test-7.log`, `2.14-dev-test-8.log`, exit 0); pełnej bramki po łacie nie powtórzono (zmiana tylko tekstu komunikatu w teście). Pomiar DW-410: `dotnet-test` 158.9 s wobec 95.6 s = +63.3 s; nowy test 152.8 s. Żywe punkty: `not-applicable`, `live checks off`.
+
+Ryzyka resztkowe: (1) czasy bramki zmierzone pod obciążeniem (inna sesja trzymała mutex) — górna ocena; (2) self-test wymaga `pwsh` w `PATH` (decyzja 3 planu); (3) limit 15 s kroków przypadku `step-timeout` zostawia mały zapas pod mocnym obciążeniem runnera — sprawdza go odbiór U1 epiki (bieg `ci.yml`); (4) brak biegu na `windows-latest`.
