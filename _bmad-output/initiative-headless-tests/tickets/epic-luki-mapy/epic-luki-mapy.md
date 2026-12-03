@@ -30,7 +30,7 @@ Nie ma pozycji żywych checków bez rozstrzygnięcia; sygnałem jest R2 inicjaty
 
 ## Boundaries
 
-Testy dla luk z mapy i zmiana statusów w mapie. Nie: zmiana samych checków, nowy harness, żywy bieg.
+Testy dla luk z mapy i zmiana statusów w mapie. Nie: zmiana samych checków (ich kroki nazwała epic-mapa-pokrycia i tu zostają bez zmian), nowy harness, żywy bieg.
 
 ## References
 
@@ -40,3 +40,4 @@ Testy dla luk z mapy i zmiana statusów w mapie. Nie: zmiana samych checków, no
 ## Notes
 
 - Decision (2026-12-02 (auto), Sofia): zakres zależy od listy luk, której jeszcze nie ma; cięcie na tickety jest po mapie. Epika ma `refined: false`, więc Epic Lead refinuje ją przy inception.
+- Decision (2026-12-03 (auto), Sofia, po aktualizacji AD-22 przez Winstona, commit 0f2e4f2): wpisy `tests` mapy używają zamkniętej listy runnerów AD-22 (`dotnet`, `vitest`, `vitest-edge`, `node`, `selftest`, `check`), a nazwa musi być w inwentarzu bramki jako wykonana i zaliczona. Nowy test luki ma więc nazwę, którą inwentarz umie odczytać (np. czysty check z linią `CASE`).

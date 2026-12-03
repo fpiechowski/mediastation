@@ -18,6 +18,14 @@ risk: medium
 
 AD-22 wprowadza `tools/coverage-map.json`: każda pozycja żywych checków (linie `STEP` z `$Steps`) ma status `covered` (z nazwą testu), `live-only` (z powodem, np. DRM, dźwięk, Moonlight) albo `gap` (z właścicielem). Pole `excluded` niesie znany czerwony krok z wpisem DW. Pole `needsPerson` kieruje pozycję do odbioru (L8). Test mapy jest bijekcją kroków checków i klas `Desktop` i biegnie jako ostatni krok bramki.
 
+Po epic-bramka-i-ci AD-20 i AD-22 (aktualizacja 2026-12-03) wymagają od tej epiki jeszcze tego, co dziś nie istnieje:
+
+- **Protokół kroków:** żaden `tools/check-*.ps1` nie ma `$Steps` ani linii `STEP`. Epika dodaje deklarację `$Steps = @(...)` i wywołania `Write-StepResult` w każdym żywym checku, w tym samym tickecie co pozycje mapy tego checku; `$ExcludedSteps` tego checku znika w tym samym tickecie (mapa jest jedynym właścicielem wykluczenia). Strażnik L0 (AST) i przypadek self-testu pilnują jednej linii `STEP` na krok.
+- **Linia `CASE` i inwentarz:** jedna funkcja modułu (`Write-CaseResult`) wypisuje `CASE PASS|FAIL|SKIP <przypadek>` w self-testach i czystych checkach, w miejsce dzisiejszych formatów (`ok …`, `PASS …`). Bramka zbiera inwentarz w `<LogDir>\inventory\`: `dotnet` z `TestMethod` w TRX, `vitest` i `vitest-edge` z reportera JSON, `node` z reportera `node --test`, `selftest` i `check` z `cases.jsonl`. Ta sama praca liczy pominięcia każdego runnera (`skipped=0` dla Vitest i `node --test`, `SKIP` w linii `CASE`) i drukuje linię `passed/failed/skipped` na runner.
+- **Kroki jako wiersze tabeli:** krok mapy (`coverage-map`) i, gdy wejdzie, krok L3 (`npm-test-edge`) to wiersze tabeli kroków skryptu bramki; `Invoke-MapStep` i `Invoke-EdgeStep` znikają razem z nimi. Test mapy jest ostatnim wierszem i drukuje linię `MAP covered=… live-only=… gap=…`.
+- **Podział list `-NoDesktop`:** `check-checks-module.ps1` ma dziś jedną listę 15 nazw. Epika dzieli ją na `$desktopCases` (8 przypadków pulpitu) i listę odroczoną (7 przypadków Edge headless do DW-409), z liniami `NODESKTOP excluded=` i `DEFERRED excluded=`; linia `CHECKS` dostaje pole `deferred=`. Test mapy czyta pulpit tylko z literału `$desktopCases` (AST, zamyka DW-419). Dzieli je pierwszy ticket, który dotyka którejkolwiek z nich, najpóźniej ticket mapy `check-checks-module`.
+- **Folder `-LogDir` (DW-418):** skrypt bramki zostaje właścicielem całego folderu (plik znacznika `.gate-logdir`, usunięcie pod mutexem, `FAIL gate-logdir`, gdy się nie da). Ten ticket idzie przed pierwszym nowym plikiem inwentarza.
+
 ## Outcome
 
 Autor widzi, co testy bez pulpitu pokrywają, a co zostaje żywym checkiem; sygnałem jest R1 inicjatywy.
@@ -27,11 +35,14 @@ Autor widzi, co testy bez pulpitu pokrywają, a co zostaje żywym checkiem; sygn
 1. `tools/coverage-map.json` ma wpis dla każdej pozycji `STEP` i każdej klasy `Desktop`, bez pozycji bez statusu (R1).
 2. Test mapy w bramce czerwienieje, gdy krok checku nie ma wpisu albo wpis nie ma kroku.
 3. Każda `gap` ma właściciela (epikę tej inicjatywy albo epikę poza nią) i powód.
-4. Pole `excluded` jest w schemacie i w teście mapy; reguła „znany czerwony krok” w `AGENTS.md` odsyła do niego (zmiana reguły: epic-zywy-bieg-raz-na-epike).
+4. Każdy żywy check ma `$Steps` i linie `STEP`, a `$ExcludedSteps` nie istnieje w żadnym checku; self-test checku daje dokładnie jedną linię `STEP` na zadeklarowany krok.
+5. Bramka drukuje `passed/failed/skipped` dla każdego runnera, zbiera inwentarz z plików tego biegu i daje FAIL, gdy `-LogDir` nie da się wyczyścić.
+6. `-NoDesktop` ma dwie listy; `desktopExcluded` liczy tylko pulpit, a `deferred` jest osobnym polem.
+7. Pole `excluded` jest w schemacie i w teście mapy; reguła „znany czerwony krok” w `AGENTS.md` odsyła do niego (zmiana reguły: epic-zywy-bieg-raz-na-epike).
 
 ## Boundaries
 
-Mapa, jej schemat i test. Nie: testy dla luk (epic-luki-mapy), werdykt żywego biegu (epic-zywy-bieg-raz-na-epike), zmiana kroków istniejących checków.
+Mapa, jej schemat i test; protokół kroków (`$Steps`, `STEP`, `CASE`) w istniejących checkach; inwentarz i liczenie pominięć w skrypcie bramki; podział list `-NoDesktop`; folder `-LogDir`. Nie: testy dla luk (epic-luki-mapy), werdykt żywego biegu (epic-zywy-bieg-raz-na-epike), zmiana tego, co kroki istniejących checków robią i sprawdzają (kod wyjścia, działania na aplikacji, kryteria PASS), powrót przypadków Edge headless do bramki (epic-kontrakt-strony-headless).
 
 ## References
 
@@ -41,3 +52,9 @@ Mapa, jej schemat i test. Nie: testy dla luk (epic-luki-mapy), werdykt żywego b
 ## Notes
 
 - Decision (2026-12-02 (auto), Sofia): pierwszy ticket to tracer: schemat mapy i test bijekcji na jednym checku; reszta pozycji idzie po nim.
+- Decision (2026-12-03 (auto), Sofia, po aktualizacji AD-20..AD-22 przez Winstona, commit 0f2e4f2): sprzeczność z Boundaries „zmiana kroków istniejących checków” rozstrzygnięta na korzyść architektury. AD-22 („Właściciel”) mówi, że deklarację `$Steps`, linie `STEP` i usunięcie `$ExcludedSteps` robi ta epika, i że to „nie zmienia kroków checku, tylko je nazywa”. Boundaries dopuszczają więc nazywanie i raportowanie kroków, a zabraniają zmiany tego, co krok robi i sprawdza. Epika żywego biegu i epika luk tego nie powtarzają.
+- Decision (2026-12-03 (auto), Sofia): kolejność przy cięciu: najpierw ticket `-LogDir` (DW-418), bo inwentarz wymaga czystego folderu; potem tracer (schemat mapy, jeden check z `$Steps`, test bijekcji, wiersz `coverage-map` w tabeli); potem `Write-CaseResult` z inwentarzem i liczeniem pominięć; potem pozostałe checki po jednym tickecie z ich pozycjami mapy; podział list `-NoDesktop` wchodzi w tickecie `check-checks-module`, najpóźniej tam.
+- Decision (2026-12-03 (auto), Sofia): tickety poniżej nie mają jeszcze `tickets.toml` epiki; Epic Lead zamienia je w wpisy przy cięciu. Leżą tu, bo ta epika pierwsza zmienia skrypt bramki po epic-bramka-i-ci:
+  - krok `npm-build-shell` (`npm run build:shell`) w tabeli kroków bramki, bo Debug robi tylko `typecheck`, a błąd bundla shella wychodzi dziś dopiero w kroku Package po tagu (AD-20, „Bundle shella w bramce”). Ten sam ticket albo kolejny dodaje strażnika L0 miejsc zależnych od konfiguracji (AD-20, „Konfiguracja”: zamknięta lista dzisiejszych miejsc, `#if`, `[Conditional]`, `Debug.*`, warunek MSBuild, `import.meta.env.*`, `process.env.NODE_ENV`; nowe miejsce idzie przez architekturę). Zależność: wiersz kroku w tabeli. Przyrost czasu kroku to decyzja Epic Leada w `Notes` (AD-20, „Czas bramki”);
+  - budżet bramki i limity po U1 (DW-410): `-GateBudgetMinutes` (po budżecie każdy następny krok to `FAIL <krok>` z powodem `gate budget`, raport i `GATE FAIL` zawsze), `-StepTimeoutMinutes` najwyżej `timeout-minutes` minus 30, `timeout-minutes` w `ci.yml` (budżet plus 10 min) i w `release.yml` (budżet plus paczka i publikacja plus 10 min), z testami workflowów, które czytają budżet ze skryptu. Zmiany CI z AD-20 („Zmiany CI po pierwszym biegu na GitHubie”: `concurrency`, `push` tylko na `master`, artefakt; DW-413, DW-416, DW-417) idą w tym samym tickecie albo obok. Warunek: ticket zaczyna się dopiero po odbiorze U1 i U2 (pierwszy zielony bieg `ci.yml`, patrz Notes `epic-bramka-i-ci`). Jeśli odbioru jeszcze nie ma przy cięciu, Epic Lead zostawia ticket `planned` na końcu epiki, a gdy epika ma się zamknąć bez niego, przekazuje go Initiative Leadowi do `epic-kontrakt-strony-headless`;
+  - niski priorytet, na końcu epiki, każdy osobno gotowy do odrzucenia przez Epic Leada: `cache: npm` w `release.yml` (przy `contents: write` README `setup-node` radzi wyłączyć; ticket kończy się decyzją z powodem, nie samą zmianą); stary nagłówek „levels L0-L2” w `tools/run-gates.ps1`; `dotnet --version` w raporcie bramki.

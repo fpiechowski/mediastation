@@ -21,6 +21,8 @@ Zmiana flow (decyzja (c) z 2026-12-01): Ticket Lead nie uruchamia żywych check�
 - nowy przełącznik `live_run` w `_bmad/custom/fp-lead-core.toml`; stare znaczenie `live_checks` znika w commicie tej epiki, a do tego czasu żywe pozycje mają `not-applicable: live run off`;
 - `Get-IdleVerdict` (sprawdzenie bezczynności: `input`, `notification`, `xinput`, `display-required`, `process`, `lock`) i hak LL w trakcie pozycji (`user-returned`);
 - tylko skrypt pisze `foreground.lock`; procesy potomne dostają `MS_FOREGROUND_LOCK_OWNER`, a reguła o locku w `AGENTS.md` to opisuje;
+- źródła wyniku L5 (AD-22, 2026-12-03): pozycję `desktop:<klasa>` skrypt ocenia z TRX biegu `dotnet test --filter "Category=Desktop"` (każdy test klasy i każdy wiersz teorii ma `Passed`), a pozycję `desktop:check-checks-module#<przypadek>` z linii `CASE` biegu samych przypadków pulpitu (`check-checks-module.ps1 -DesktopOnly`; `check-checks-module.ps1` nie deklaruje `$Steps`). Przełącznik `-DesktopOnly` dodaje ta epika; `-NoDesktop` z epic-mapa-pokrycia zostaje jego odwrotnością;
+- mutex bramki (AD-21, 2026-12-03): na czas pozycji L5 skrypt bierze `Local\MediaStation.Gate`, bo testy `Desktop` i przypadki pulpitu używają tych samych plików co bramka; gdy bramka Leada trzyma mutex, L5 czeka, a po limicie wynik pozycji to `could-not-run` (nie FAIL);
 - werdykt `report.json` i wiersz `LIVE-RUN <verdict> <path>`; pole `excluded` mapy zastępuje ręczne wykluczenie znanego czerwonego kroku w regule „live check with a known red step”;
 - opis flow w `fp-epic-lead` i `fp-lead-core`: ticket naprawczy w tej samej epice dla każdej regresji, ponowienie `could-not-run` (najwyżej 3 próby, potem `[status] needs-user`), sygnał stopu C5 liczony z `Notes` epiki, odbiór epiki dopiero po zielonym biegu na SHA ostatniego scalenia.
 
@@ -34,10 +36,12 @@ Użytkownik ma wolny komputer w czasie budowy ticketów, a żywe checki biegną 
 2. `tools/live-run.ps1` nie startuje, gdy `Get-IdleVerdict` widzi użytkownika, a wynik jest w logu biegu; test sprawdzenia bezczynności jest w bramce (R4).
 3. Przełącznik `live_run` istnieje, `live_checks` w starym znaczeniu zniknął, a `foreground.lock` pisze tylko skrypt biegu z `MS_FOREGROUND_LOCK_OWNER` dla dzieci.
 4. Pole `excluded` mapy zastępuje ręczne wykluczenie w `AGENTS.md`.
+5. Wynik pozycji `desktop:<klasa>` pochodzi z TRX `Category=Desktop`, a `desktop:check-checks-module#<przypadek>` z linii `CASE` biegu `-DesktopOnly`; żaden z nich nie czeka na linię `STEP`. Test (L0–L4, bez pulpitu) sprawdza na fałszywych wynikach, że brak testu klasy albo przypadku daje `could-not-run`, a nie `pass`.
+6. Skrypt biegu bierze mutex `Local\MediaStation.Gate` na czas pozycji L5; test na drugim procesie, który trzyma mutex, pokazuje `could-not-run` po limicie.
 
 ## Boundaries
 
-Skrypt biegu, flow w dwóch skillach, `AGENTS.md` (reguły o locku i przełączniku), `_bmad/custom/fp-lead-core.toml`. Nie: sonda i pomiar ekranów (epic-nocna-sonda-dryfu), testy luk (epic-luki-mapy). Włączenie `live_run` robi użytkownik, nie agent.
+Skrypt biegu (w tym źródła L5, mutex i przełącznik `-DesktopOnly` w `check-checks-module.ps1`), flow w dwóch skillach, `AGENTS.md` (reguły o locku i przełączniku), `_bmad/custom/fp-lead-core.toml`. Nie: sonda i pomiar ekranów (epic-nocna-sonda-dryfu), testy luk (epic-luki-mapy). Włączenie `live_run` robi użytkownik, nie agent.
 
 ## References
 
@@ -51,3 +55,5 @@ Skrypt biegu, flow w dwóch skillach, `AGENTS.md` (reguły o locku i przełączn
 - Open question (użytkownik, właściciel: planowanie): zalogowany profil Netflixa na ALDER przed pierwszym żywym biegiem.
 - Decision (2026-12-02 (auto), Sofia): ticket zmieniający `AGENTS.md` i `fp-lead-core.toml` sprawdza najpierw cudze niezacommitowane zmiany tych plików.
 - Decision (2026-12-02 (auto), Sofia, z retro `epic-granica-zywego-checku`, A4): przy cięciu tej epiki ticket (albo ticket pierwszy) wymienia każde miejsce, z którego Lead albo etap pisze brief i które mówi regułę o żywych checkach: `AGENTS.md` (reguła o przełączniku), `.agents/skills/fp-lead-core/references/sessions.md`, `.agents/skills/fp-lead-core/customize.toml`, komentarze `live_checks` w `_bmad/custom/fp-lead-core.toml`, `.agents/skills/fp-ticket-lead/SKILL.md`, `.agents/skills/fp-verification/SKILL.md` i `fp-epic-lead`. Reguła jest dziś w kilku miejscach naraz (duplication map retro); zmiana granicy musi dotknąć każdego z nich. Epika nie ma jeszcze `tickets.toml`, więc Sofia zamienia tę uwagę w wpis przy cięciu.
+- Decision (2026-12-03 (auto), Sofia, po aktualizacji AD-21 i AD-22 przez Winstona, commit 0f2e4f2): L5 ma własne źródła wyniku, bo `check-checks-module.ps1` nie ma `$Steps`, a klasy `Desktop` nie mają kroków w ogóle; to ta epika, nie mapy, dodaje `-DesktopOnly`. Pozycje `desktop:` powstają w mapie (epic-mapa-pokrycia), a ich ocenę robi skrypt biegu. Mutex bramki bierze skrypt biegu, nie `Get-IdleVerdict`; sama bramka (AD-20) nie czyta żadnego przełącznika.
+- Decision (2026-12-03 (auto), Sofia): ta epika nie zmienia kroków istniejących checków. Nazwanie ich (`$Steps`, `STEP`) zrobiła epic-mapa-pokrycia; skrypt biegu tylko czyta linie `STEP`.
