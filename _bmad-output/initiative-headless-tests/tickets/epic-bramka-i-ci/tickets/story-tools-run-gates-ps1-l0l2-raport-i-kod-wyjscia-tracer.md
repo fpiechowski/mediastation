@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-29"
 remote: "nimbalyst://MED-29"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # tools/run-gates.ps1: L0–L2, raport i kod wyjścia (tracer)

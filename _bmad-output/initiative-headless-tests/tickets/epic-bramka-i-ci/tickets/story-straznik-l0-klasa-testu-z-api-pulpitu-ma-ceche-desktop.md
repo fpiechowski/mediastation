@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-27"
 remote: "nimbalyst://MED-27"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Strażnik L0: klasa testu z API pulpitu ma cechę Desktop

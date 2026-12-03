@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-31"
 remote: "nimbalyst://MED-31"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # run-gates.ps1: czyste testy tools/check-* i przełącznik -NoDesktop

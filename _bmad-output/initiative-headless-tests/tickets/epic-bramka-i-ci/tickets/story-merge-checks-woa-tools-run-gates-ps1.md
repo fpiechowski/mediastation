@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-32"
 remote: "nimbalyst://MED-32"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # merge_checks woła tools/run-gates.ps1

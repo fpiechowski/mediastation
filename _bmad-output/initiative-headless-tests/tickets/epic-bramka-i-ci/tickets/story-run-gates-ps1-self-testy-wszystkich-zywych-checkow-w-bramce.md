@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-30"
 remote: "nimbalyst://MED-30"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # run-gates.ps1: self-testy wszystkich żywych checków w bramce

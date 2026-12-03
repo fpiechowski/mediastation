@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-37"
 remote: "nimbalyst://MED-37"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # DW-395 i DW-406: dwa flaky testy (NativeAppHost, SupervisorRun) nie są czerwone w pełnym biegu

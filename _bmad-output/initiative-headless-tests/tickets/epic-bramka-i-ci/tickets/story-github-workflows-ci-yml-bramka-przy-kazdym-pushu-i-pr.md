@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-33"
 remote: "nimbalyst://MED-33"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # .github/workflows/ci.yml: bramka przy każdym pushu i PR

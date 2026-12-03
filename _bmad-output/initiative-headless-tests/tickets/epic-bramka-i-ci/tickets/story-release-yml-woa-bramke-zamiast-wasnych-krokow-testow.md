@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-34"
 remote: "nimbalyst://MED-34"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # release.yml woła bramkę zamiast własnych kroków testów

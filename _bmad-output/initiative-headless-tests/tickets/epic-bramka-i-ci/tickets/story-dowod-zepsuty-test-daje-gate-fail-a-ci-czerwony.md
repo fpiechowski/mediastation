@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-35"
 remote: "nimbalyst://MED-35"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Dowód: zepsuty test daje GATE FAIL, a CI czerwony

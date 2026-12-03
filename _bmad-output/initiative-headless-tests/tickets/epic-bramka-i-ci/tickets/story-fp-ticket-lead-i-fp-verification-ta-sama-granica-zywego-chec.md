@@ -8,7 +8,7 @@ hitl: false
 risk: low
 tracker_id: "MED-26"
 remote: "nimbalyst://MED-26"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # fp-ticket-lead i fp-verification: ta sama granica żywego checku co AGENTS.md
