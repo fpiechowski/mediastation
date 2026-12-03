@@ -3,7 +3,7 @@ title: 'Tracer: schemat mapy, Write-StepResult i krok check-release-package'
 type: feature
 ticket: 2
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'f908a10bc49c23217897f1f2d53ff14963285c42'
 route: full
 route_source: pinned
