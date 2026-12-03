@@ -9,9 +9,12 @@ namespace MediaStation.Core.Orchestrator;
 
 public sealed partial class Orchestrator
 {
+    /// <summary>VK_LWIN: the key a held Home injects (AD-8, "Długi Home = klawisz Windows").</summary>
+    private const int WindowsKeyVk = 0x5B;
+
     /// <summary>
-    /// Action z InputHub: Home jest obsługiwany jak dotąd (<see cref="OnHome"/>) i zawsze trafia też do Shell,
-    /// także gdy nic nie zmienił. Pozostałe Actions Shell dostaje tylko w trybie <c>shell</c> (AD-8): strzałki
+    /// Action z InputHub: Home <c>press</c> jest obsługiwany jak dotąd (<see cref="OnHome"/>) i zawsze trafia też do Shell,
+    /// także gdy nic nie zmienił. Home <c>long</c> daje tylko jedną <see cref="SendKey"/> z <see cref="WindowsKeyVk"/> (AD-8). Pozostałe Actions Shell dostaje tylko w trybie <c>shell</c> (AD-8): strzałki
     /// (<c>press</c>/<c>repeat</c>), Ok (<c>press</c>/<c>long</c>) i Back (<c>press</c>). W trybie <c>app</c>/<c>osk</c>
     /// wejście należy do aplikacji, więc <see cref="OrchestratorResult.Actions"/> zostaje puste (w <c>osk</c> do panelu, nie do Shell). W trybie <c>app</c> z
     /// aplikacją <c>web</c> na pierwszym planie strzałki (<c>press</c>/<c>repeat</c>) i Ok (<c>press</c>) idą do strony jako
@@ -21,6 +24,13 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnAction(ActionMessage action)
     {
+        // A held Home is the Windows key (AD-8, "Skutek `long`"): one SendKey and nothing else, in every mode and state. No transitionId,
+        // snapshot, routing, HideOsk or Action to the Shell, so the mode, the app state and an open keyboard stay as they are.
+        if (action is { Kind: ActionKind.Home, Phase: ActionPhase.Long })
+        {
+            return new OrchestratorResult([new SendKey(NextCmdId(), WindowsKeyVk)], null);
+        }
+
         if (_osk is { } osk && _mode == InputMode.Osk)
         {
             return OnOskAction(action, osk);
@@ -54,7 +64,7 @@ public sealed partial class Orchestrator
         }
 
         var result = OnHome(action);
-        var forward = action.Kind == ActionKind.Home || (_mode == InputMode.Shell && IsShellAction(action));
+        var forward = action is { Kind: ActionKind.Home, Phase: ActionPhase.Press } || (_mode == InputMode.Shell && IsShellAction(action));
         return forward ? result with { Actions = [action] } : result;
     }
 
@@ -183,7 +193,7 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnHome(ActionMessage action)
     {
-        if (action.Kind != ActionKind.Home)
+        if (action is not { Kind: ActionKind.Home, Phase: ActionPhase.Press })
         {
             return OrchestratorResult.None;
         }

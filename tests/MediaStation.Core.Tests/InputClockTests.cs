@@ -78,16 +78,17 @@ public class InputClockTests
         var down = policy.OnKey(new KeyStroke(0xAC, KeyTransition.Down, Injected: true, downMs));
 
         Assert.True(down.Swallow);
-        var action = Assert.Single(down.Actions);
-        Assert.Equal(ActionKind.Home, action.Kind);
-        Assert.Equal(ActionPhase.Press, action.Phase);
-        Assert.Equal(ActionSource.Remote, action.Source);
-        Assert.Equal(downMs, action.TsMono);
+        Assert.Empty(down.Actions);
 
+        // Home gives its press on the key-up (AD-8, "Długi Home = klawisz Windows"): the source comes from the key-down, the time from the key-up.
         var upMs = clock.Normalize(0x0000_0080);
         var up = policy.OnKey(new KeyStroke(0xAC, KeyTransition.Up, Injected: true, upMs));
 
-        Assert.Empty(up.Actions);
+        var action = Assert.Single(up.Actions);
+        Assert.Equal(ActionKind.Home, action.Kind);
+        Assert.Equal(ActionPhase.Press, action.Phase);
+        Assert.Equal(ActionSource.Remote, action.Source);
+        Assert.Equal(upMs, action.TsMono);
         Assert.True(upMs > reportMs);
     }
 }

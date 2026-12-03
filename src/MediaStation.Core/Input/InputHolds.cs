@@ -240,7 +240,8 @@ internal sealed class InputHolds
     /// Brings the grid in line with the routing <paramref name="mode"/> before anything is armed (AD-8, DW-6): when the
     /// mode differs from the last one seen, the <c>repeat</c> grids and the waiting <c>long</c> of keys pressed in the
     /// previous mode end without emission. The entries stay, so a key-up and system autorepeat follow the decision
-    /// of their key-down.
+    /// of their key-down. The one exception is the waiting <c>long</c> of a Home from the hook: it is the same in every
+    /// mode, so it stays and a key-up before the threshold still gives <c>press</c> (AD-8, "Zmiana trybu w trakcie trzymania").
     /// </summary>
     internal void SyncMode(InputMode mode)
     {
@@ -256,7 +257,11 @@ internal sealed class InputHolds
             return;
         }
 
-        _pending = null;
+        if (_pending is not { Kind: ActionKind.Home, Id.IsGamepad: false })
+        {
+            _pending = null;
+        }
+
         List<HeldId>? withGrid = null;
         foreach (var (id, held) in _held)
         {
