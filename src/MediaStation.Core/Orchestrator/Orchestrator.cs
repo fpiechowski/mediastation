@@ -221,7 +221,10 @@ public sealed partial class Orchestrator
         foreach (var app in config.Apps.Apps)
         {
             var (type, pointer, back) = Describe(app);
-            var state = new AppState(app.Id, app.Category, app.Title, config.IconOf(app), type, pointer, back);
+            var state = new AppState(app.Id, app.Category, app.Title, config.IconOf(app), type, pointer, back)
+            {
+                MoonlightAppMode = app is MoonlightApp { IsAppMode: true },
+            };
             _apps.Add(state);
             _appsById.Add(state.AppId, state);
         }
@@ -393,6 +396,12 @@ public sealed partial class Orchestrator
 
         /// <summary>Parsed <c>back</c> policy of a <c>moonlight</c>/<c>native</c> entry; <c>null</c> for <c>web</c>, whose Back goes to the page (AD-7).</summary>
         public BackAction? Back { get; } = back;
+
+        /// <summary>
+        /// A <c>moonlight</c> entry without <c>host</c> and <c>app</c> (AD-11): the tile opens the Moonlight application, so the client ending with exit code 0
+        /// is a normal end (<see cref="OnProcessExited"/>, AD-10), not a failure. <c>false</c> for every other entry.
+        /// </summary>
+        public bool MoonlightAppMode { get; init; }
 
         /// <summary>Jedyne miejsce reguły tytułu treści: wejście w stan inny niż <c>Foreground</c> i <c>Background</c> go kasuje, więc snapshot tego kroku ma już <c>null</c>.</summary>
         public AppLifecycleState State

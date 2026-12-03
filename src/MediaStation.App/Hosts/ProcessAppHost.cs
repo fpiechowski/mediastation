@@ -184,9 +184,37 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// <summary>Stage that ended the process: <c>quit</c>, <c>close</c> (<c>WM_CLOSE</c>), <c>kill</c> (tree kill) or <c>none</c> (no process).</summary>
     protected readonly record struct StopOutcome(bool Graceful, string Stage);
 
-    /// <summary>The main window of the process tree of <paramref name="rootPid"/>, of the class <see cref="WindowClass"/>.</summary>
-    protected WindowInfo? FindWindow(int rootPid) =>
-        WindowTreePicker.FindInTree(_windows.EnumerateTopLevel(), _processParents(), rootPid, WindowClass);
+    /// <summary>The window of the app <paramref name="appId"/> in the process tree of <paramref name="rootPid"/>, chosen by <see cref="PickWindow"/>.</summary>
+    protected WindowInfo? FindWindow(string appId, int rootPid) =>
+        PickWindow(appId, _windows.EnumerateTopLevel(), WindowTreePicker.Descendants(rootPid, _processParents()));
+
+    /// <summary>
+    /// The window of the app <paramref name="appId"/> among <paramref name="windows"/> whose process is in <paramref name="tree"/>; <c>null</c> while there is none.
+    /// The default is the main window of the class <see cref="WindowClass"/> (<see cref="WindowTreePicker.Pick"/>). A host overrides it when the window depends on the entry
+    /// (Moonlight in app mode, AD-15); every search of the base goes through it.
+    /// </summary>
+    protected virtual WindowInfo? PickWindow(string appId, IEnumerable<WindowInfo> windows, ISet<int> tree) =>
+        WindowTreePicker.Pick(windows, tree, WindowClass);
+
+    /// <summary>
+    /// The handle that <c>WM_CLOSE</c> goes to when the session is closed (<see cref="CloseAndKillAsync"/>); the default is the attached window.
+    /// A host overrides it when the attached window is not the one that closes the app (Moonlight in app mode: the Qt main window, AD-10).
+    /// </summary>
+    protected virtual long CloseTarget(TSession session) => session.Hwnd;
+
+    /// <summary>
+    /// The exit code that goes into <see cref="ProcessExited.ExitCode"/> when the watcher reports the exit of <paramref name="process"/>; <c>null</c> by default
+    /// (the field stays empty). A host that gives it reads the code here and returns <c>null</c> when it cannot be read.
+    /// </summary>
+    protected virtual int? ExitCodeOf(TSession session, IHostProcess process) => null;
+
+    /// <summary>
+    /// Called once for each session that has a process and an exit watcher (a start that got its window, an adoption), before the watcher starts to wait.
+    /// The default does nothing. Moonlight in app mode starts the observer of the window here (AD-15).
+    /// </summary>
+    protected virtual void OnSessionWatched(string appId, TSession session, IHostProcess process)
+    {
+    }
 
     /// <summary>Marks the session as being closed; under the gate, because the watcher decides on the report in a section under the same lock.</summary>
     protected void MarkStopping(TSession session)
@@ -256,7 +284,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         }
 
         var graceful = await ProcessTreeStop.CloseThenKillAsync(
-            process, session.Hwnd, _postClose, _time, _log, HostSource, HostTimes.GracefulClose, HostTimes.KillExit).ConfigureAwait(false);
+            process, CloseTarget(session), _postClose, _time, _log, HostSource, HostTimes.GracefulClose, HostTimes.KillExit).ConfigureAwait(false);
         return graceful ? new StopOutcome(true, "close") : new StopOutcome(false, "kill");
     }
 
@@ -265,10 +293,10 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// stopped ends the wait at once. The wait ends on the clock without a last look, so a window that came up during the final poll sleep (or a wait
     /// whose budget was used up before it began) would be killed as <c>windowTimeout</c>: one more search before the session is given up.
     /// </summary>
-    protected WindowInfo? FindStartedWindow(TSession session, IHostProcess process, long received)
+    protected WindowInfo? FindStartedWindow(string appId, TSession session, IHostProcess process, long received)
     {
         var window = session.Stopping ? null : WindowWait.FindWindow(
-            () => FindWindow(process.Id),
+            () => FindWindow(appId, process.Id),
             () => process.HasExited,
             () => session.Stopping,
             () => Task.Delay(HostTimes.Poll, _time).GetAwaiter().GetResult(),
@@ -277,7 +305,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
         if (window is null && !session.Stopping && !process.HasExited)
         {
-            window = FindWindow(process.Id);
+            window = FindWindow(appId, process.Id);
         }
 
         return window;
@@ -317,7 +345,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         var snapshot = _windows.EnumerateTopLevel().ToList();
         foreach (var pid in roots)
         {
-            if (WindowTreePicker.FindInTree(snapshot, parents, pid, WindowClass) is not { } window)
+            if (PickWindow(appId, snapshot, WindowTreePicker.Descendants(pid, parents)) is not { } window)
             {
                 OnAdoptionSkipped(appId, pid, "noWindow", trigger);
                 continue;
@@ -439,11 +467,21 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
     protected void WatchExit(string appId, TSession session, IHostProcess process)
     {
+        try
+        {
+            OnSessionWatched(appId, session, process);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _log.Error(HostSource, _names.WatchFailed, ex, new Dictionary<string, object?> { ["appId"] = appId });
+        }
+
         _ = Task.Run(async () =>
         {
             try
             {
                 await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+                var exitCode = ReadExitCode(session, process);
 
                 // DW-58: decision, flag, deregistration and ProcessExited in one section under `_gate` (the DW-3 rule of the browser host).
                 // `_post` only enqueues to the loop, so it does not block under the lock.
@@ -461,12 +499,18 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
                         _exitsReported.Add(appId);
                     }
 
-                    _log.Info(HostSource, "processExited", new Dictionary<string, object?>
+                    var entry = new Dictionary<string, object?>
                     {
                         ["appId"] = appId,
                         ["cause"] = "exit",
-                    });
-                    _post(new ProcessExited(appId));
+                    };
+                    if (exitCode is { } code)
+                    {
+                        entry["exitCode"] = code;
+                    }
+
+                    _log.Info(HostSource, "processExited", entry);
+                    _post(new ProcessExited(appId, exitCode));
                 }
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -474,6 +518,42 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
                 _log.Error(HostSource, _names.WatchFailed, ex, new Dictionary<string, object?> { ["appId"] = appId });
             }
         });
+    }
+
+    /// <summary>The code for <see cref="ProcessExited"/> from <see cref="ExitCodeOf"/>; a read that throws gives <c>null</c> (the fact still goes out).</summary>
+    private int? ReadExitCode(TSession session, IHostProcess process)
+    {
+        try
+        {
+            return ExitCodeOf(session, process);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Reports a change of the window of a live session of the same process (AD-15, "Zmiana okna"): the session gets <paramref name="window"/> and
+    /// <see cref="AppWindowAttached"/> goes out with the session's <c>adopted</c> flag. The check and the post are one section under the gate, like the
+    /// exit watcher's, so no fact of a window follows the <see cref="ProcessExited"/> of the same process. Returns the previous handle of the session, or
+    /// <c>null</c> when nothing was reported (the session is stopping, its exit was reported, a newer session replaced it, or the window is the one it has).
+    /// </summary>
+    protected long? TryReportWindowChange(string appId, TSession session, int rootPid, WindowInfo window)
+    {
+        lock (_gate)
+        {
+            if (session.Stopping || session.ExitReported || session.Hwnd == window.Hwnd
+                || !_sessions.TryGetValue(appId, out var current) || !ReferenceEquals(current, session))
+            {
+                return null;
+            }
+
+            var previous = session.Hwnd;
+            session.Hwnd = window.Hwnd;
+            _post(new AppWindowAttached(appId, window.Hwnd, rootPid, session.Adopted));
+            return previous;
+        }
     }
 
     /// <summary>An unexpected exception of a command: the entry named by the host and <see cref="ErrorCode.Unexpected"/>.</summary>
@@ -518,7 +598,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
             return false;
         }
 
-        if (session.Process is { } own && !own.HasExited && FindWindow(own.Id) is { } ownWindow)
+        if (session.Process is { } own && !own.HasExited && FindWindow(command.AppId, own.Id) is { } ownWindow)
         {
             _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id, Adopted: session.Adopted));
         }
@@ -536,7 +616,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         }
 
         if (session is not { Adopted: true, Stopping: false, Process: { } process } || process.HasExited
-            || FindWindow(process.Id) is not { } window)
+            || FindWindow(command.AppId, process.Id) is not { } window)
         {
             return false;
         }

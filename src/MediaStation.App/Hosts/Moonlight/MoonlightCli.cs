@@ -28,6 +28,9 @@ internal static partial class MoonlightCli
     /// <summary>Failed-start stage: a stream window exists but cannot be picked (hidden, owned).</summary>
     public const string StageWindowAttach = "windowAttach";
 
+    /// <summary>Failed-start stage of an entry in app mode (AD-15): no window of the app (Qt or SDL) came up in the window timeout.</summary>
+    public const string StageNoWindow = "noWindow";
+
     /// <summary>Folder of the default installation under <c>%ProgramFiles%</c>.</summary>
     private const string DefaultInstallFolder = "Moonlight Game Streaming";
 
@@ -237,24 +240,31 @@ internal static partial class MoonlightCli
         return new MoonlightLaunch(exe, BuildArguments(host, app), WorkingDirectoryOf(exe), EnvironmentToRemove(environmentNames));
     }
 
-    /// <summary>RED-PHASE STUB (backlog-30): the old logic in the new shape; always the <c>stream</c> arguments, without validation.</summary>
+    /// <summary>
+    /// The launch of an entry (AD-5, AD-11): an entry in app mode (no <c>host</c>, no <c>app</c>) runs the client with no arguments, so the user picks the host
+    /// and the app in Moonlight (no <c>stream</c>, no <c>--display-mode</c>); a stream entry gets <see cref="BuildLaunch(string, string, string, IEnumerable{string})"/>.
+    /// The working directory and the child environment are the same in both modes.
+    /// </summary>
     public static MoonlightLaunch BuildLaunch(string exe, MoonlightApp app, IEnumerable<string> environmentNames)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(exe);
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(environmentNames);
 
-        IReadOnlyList<string> args = ["stream", app.Host ?? "", app.App ?? "", "--display-mode", "borderless", "--mute-on-focus-loss"];
-        return new MoonlightLaunch(exe, args, WorkingDirectoryOf(exe), EnvironmentToRemove(environmentNames));
+        return app.IsAppMode
+            ? new MoonlightLaunch(exe, [], WorkingDirectoryOf(exe), EnvironmentToRemove(environmentNames))
+            : BuildLaunch(exe, app.Host!, app.App!, environmentNames);
     }
 
-    /// <summary>RED-PHASE STUB (backlog-30): the old logic in the new shape; always <c>quit &lt;host&gt;</c>.</summary>
+    /// <summary>
+    /// The <c>quit</c> launch of an entry (AD-10): <c>null</c> for an entry in app mode, because MediaStation does not know the host, so it never runs
+    /// <c>quit</c> for it; a stream entry gets <see cref="BuildQuitLaunch(string, string, IEnumerable{string})"/>.
+    /// </summary>
     public static MoonlightLaunch? BuildQuitLaunch(string exe, MoonlightApp app, IEnumerable<string> environmentNames)
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        IReadOnlyList<string> args = ["quit", app.Host ?? ""];
-        return new MoonlightLaunch(exe, args, WorkingDirectoryOf(exe), EnvironmentToRemove(environmentNames));
+        return app.IsAppMode ? null : BuildQuitLaunch(exe, app.Host!, environmentNames);
     }
 
     /// <summary>Stop arguments: <c>quit &lt;host&gt;</c> ends the stream session on the game host and in the client (AD-10).</summary>
@@ -422,6 +432,77 @@ internal static partial class MoonlightCli
         foreach (var process in processes)
         {
             if (IsStreamOf(process.CommandLine, host, app)
+                && ProcessRoots.TryFullPath(process.ExecutablePath, out var full)
+                && string.Equals(full, exeFull, StringComparison.OrdinalIgnoreCase))
+            {
+                matching.Add(process.Pid);
+            }
+        }
+
+        return ProcessRoots.Topmost(matching, parents);
+    }
+
+    /// <summary>
+    /// Whether a window class is the main window of the Qt client (AD-15): <c>Qt&lt;version&gt;QWindowIcon</c> (for example <c>Qt673QWindowIcon</c>), so the version
+    /// number does not matter. Other Qt windows (tips, menus, <c>…QWindowToolSaveBits</c>) are not.
+    /// </summary>
+    public static bool IsQtMainWindowClass(string? className) =>
+        className is not null
+        && className.StartsWith("Qt", StringComparison.Ordinal)
+        && className.EndsWith("QWindowIcon", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The one window of an entry in app mode (AD-15): among the visible top-level windows without an owner in the session's tree, the SDL stream window first,
+    /// otherwise the Qt main window; <c>null</c> when none qualifies (the moment between two windows). Pure: the host reads the windows.
+    /// </summary>
+    public static WindowInfo? PickAppWindow(IEnumerable<WindowInfo> windows, ISet<int> tree)
+    {
+        ArgumentNullException.ThrowIfNull(windows);
+        ArgumentNullException.ThrowIfNull(tree);
+
+        var candidates = windows.Where(w => tree.Contains(w.Pid) && w.Visible && !w.HasOwner).ToList();
+        return candidates.FirstOrDefault(w => string.Equals(w.ClassName, StreamWindowClass, StringComparison.Ordinal))
+            ?? candidates.FirstOrDefault(w => IsQtMainWindowClass(w.ClassName));
+    }
+
+    /// <summary>
+    /// The Qt main window of the session's tree, the target of <c>WM_CLOSE</c> in the stop of an entry in app mode (AD-10): a window without an owner, visible
+    /// or not (the real client hides it while a stream runs), the visible one first; <c>null</c> when the tree has none.
+    /// </summary>
+    public static WindowInfo? FindQtMainWindow(IEnumerable<WindowInfo> windows, ISet<int> tree)
+    {
+        ArgumentNullException.ThrowIfNull(windows);
+        ArgumentNullException.ThrowIfNull(tree);
+
+        var candidates = windows.Where(w => tree.Contains(w.Pid) && !w.HasOwner && IsQtMainWindowClass(w.ClassName)).ToList();
+        return candidates.FirstOrDefault(w => w.Visible) ?? candidates.FirstOrDefault();
+    }
+
+    /// <summary>Whether a command line is the client with no arguments (AD-5, app mode): token 0, the program, and nothing else.</summary>
+    public static bool IsAppModeCommandLine(string? commandLine) => SplitCommandLine(commandLine).Count == 1;
+
+    /// <summary>
+    /// Roots of the live clients that an entry in app mode may adopt (AD-10): processes whose image path equals <paramref name="exe"/> (full paths,
+    /// case-insensitive) and whose command line is <see cref="IsAppModeCommandLine"/>, minus those whose parent is such a process itself; in pid order.
+    /// A client with arguments (<c>stream …</c>, <c>quit …</c>) is never one.
+    /// </summary>
+    public static IReadOnlyList<int> AppModeAdoptionRoots(
+        IEnumerable<ProcessCommandLine> processes,
+        IEnumerable<KeyValuePair<int, int>> parents,
+        string exe)
+    {
+        ArgumentNullException.ThrowIfNull(processes);
+        ArgumentNullException.ThrowIfNull(parents);
+
+        if (!ProcessRoots.TryFullPath(exe, out var exeFull))
+        {
+            return [];
+        }
+
+        var matching = new HashSet<int>();
+        foreach (var process in processes)
+        {
+            if (IsAppModeCommandLine(process.CommandLine)
                 && ProcessRoots.TryFullPath(process.ExecutablePath, out var full)
                 && string.Equals(full, exeFull, StringComparison.OrdinalIgnoreCase))
             {

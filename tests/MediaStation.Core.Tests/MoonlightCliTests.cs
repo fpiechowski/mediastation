@@ -221,6 +221,119 @@ public class MoonlightCliTests
     }
 
     [Fact]
+    public void A_stream_entry_keeps_the_stream_arguments_and_the_quit_launch_through_the_entry_overloads()
+    {
+        var stream = new MediaStation.Core.Config.MoonlightApp("pc", MediaStation.Core.Contracts.AppCategory.Game, "PC", "pc.png", "desktop", "Desktop");
+        var exe = @"C:\M\Moonlight.exe";
+
+        string[] environment = ["PATH", "MEDIASTATION_X"];
+
+        var launch = MoonlightCli.BuildLaunch(exe, stream, environment);
+        var oldLaunch = MoonlightCli.BuildLaunch(exe, "desktop", "Desktop", environment);
+        Assert.Equal(["stream", "desktop", "Desktop", "--display-mode", "borderless", "--mute-on-focus-loss"], launch.Args);
+        Assert.Equal(oldLaunch.Args, launch.Args);
+        Assert.Equal(oldLaunch.WorkingDirectory, launch.WorkingDirectory);
+        Assert.Equal(oldLaunch.EnvironmentToRemove, launch.EnvironmentToRemove);
+
+        var quit = Assert.IsType<MoonlightCli.MoonlightLaunch>(MoonlightCli.BuildQuitLaunch(exe, stream, environment));
+        var oldQuit = MoonlightCli.BuildQuitLaunch(exe, "desktop", environment);
+        Assert.Equal(["quit", "desktop"], quit.Args);
+        Assert.Equal(oldQuit.WorkingDirectory, quit.WorkingDirectory);
+        Assert.Equal(oldQuit.EnvironmentToRemove, quit.EnvironmentToRemove);
+    }
+
+    [Theory]
+    [InlineData("Qt673QWindowIcon", true)]
+    [InlineData("Qt6QWindowIcon", true)]
+    [InlineData("Qt5152QWindowIcon", true)]
+    [InlineData("Qt673QWindowToolSaveBits", false)]
+    [InlineData("Qt673QWindowToolTipSaveBits", false)]
+    [InlineData("Qt673QWindowPopupDropShadowSaveBits", false)]
+    [InlineData("SDL_app", false)]
+    [InlineData("qt6QWindowIcon", false)]
+    [InlineData("Qt6qwindowicon", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void The_qt_main_window_class_is_qt_version_qwindowicon(string? className, bool expected)
+    {
+        Assert.Equal(expected, MoonlightCli.IsQtMainWindowClass(className));
+    }
+
+    [Fact]
+    public void The_app_window_is_the_sdl_window_and_otherwise_the_qt_main_window()
+    {
+        WindowInfo qt = new(1, 10, "Qt673QWindowIcon", Visible: true, HasOwner: false);
+        WindowInfo sdl = new(2, 10, "SDL_app", Visible: true, HasOwner: false);
+
+        Assert.Equal(1L, MoonlightCli.PickAppWindow([qt], Tree)?.Hwnd);
+        Assert.Equal(2L, MoonlightCli.PickAppWindow([qt, sdl], Tree)?.Hwnd);
+        Assert.Equal(2L, MoonlightCli.PickAppWindow([sdl, qt], Tree)?.Hwnd);
+        Assert.Equal(1L, MoonlightCli.PickAppWindow([qt, sdl with { Visible = false }], Tree)?.Hwnd);
+    }
+
+    [Fact]
+    public void The_app_window_skips_other_qt_windows_owned_and_hidden_windows_and_other_trees()
+    {
+        WindowInfo qt = new(1, 10, "Qt673QWindowIcon", Visible: true, HasOwner: false);
+        WindowInfo tip = new(3, 10, "Qt673QWindowToolSaveBits", Visible: true, HasOwner: false);
+        WindowInfo foreign = new(4, 99, "SDL_app", Visible: true, HasOwner: false);
+
+        Assert.Null(MoonlightCli.PickAppWindow([], Tree));
+        Assert.Null(MoonlightCli.PickAppWindow([tip], Tree));
+        Assert.Null(MoonlightCli.PickAppWindow([qt with { Visible = false }], Tree));
+        Assert.Null(MoonlightCli.PickAppWindow([qt with { HasOwner = true }], Tree));
+        Assert.Null(MoonlightCli.PickAppWindow([foreign], Tree));
+        Assert.Equal(1L, MoonlightCli.PickAppWindow([tip, foreign, qt], Tree)?.Hwnd);
+    }
+
+    [Fact]
+    public void The_qt_main_window_for_a_close_may_be_hidden_and_the_visible_one_comes_first()
+    {
+        WindowInfo hidden = new(1, 10, "Qt673QWindowIcon", Visible: false, HasOwner: false);
+        WindowInfo visible = new(2, 11, "Qt673QWindowIcon", Visible: true, HasOwner: false);
+
+        Assert.Equal(1L, MoonlightCli.FindQtMainWindow([hidden], Tree)?.Hwnd);
+        Assert.Equal(2L, MoonlightCli.FindQtMainWindow([hidden, visible], Tree)?.Hwnd);
+        Assert.Null(MoonlightCli.FindQtMainWindow([hidden with { HasOwner = true }], Tree));
+        Assert.Null(MoonlightCli.FindQtMainWindow([new WindowInfo(5, 10, "SDL_app", Visible: true, HasOwner: false)], Tree));
+        Assert.Null(MoonlightCli.FindQtMainWindow([hidden with { Pid = 99 }], Tree));
+    }
+
+    [Theory]
+    [InlineData(@"C:\M\Moonlight.exe", true)]
+    [InlineData(@"""C:\M\Moonlight.exe""", true)]
+    [InlineData(@"""C:\Program Files\Moonlight Game Streaming\Moonlight.exe""", true)]
+    [InlineData(@"C:\M\Moonlight.exe stream desktop Desktop", false)]
+    [InlineData(@"C:\M\Moonlight.exe quit desktop", false)]
+    [InlineData(@"C:\M\Moonlight.exe --flag", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void A_command_line_with_no_arguments_is_the_client_in_app_mode(string? commandLine, bool expected)
+    {
+        Assert.Equal(expected, MoonlightCli.IsAppModeCommandLine(commandLine));
+    }
+
+    [Fact]
+    public void App_mode_adoption_roots_are_the_topmost_clients_with_no_arguments_at_the_resolved_path()
+    {
+        var exe = @"C:\M\Moonlight.exe";
+        ProcessCommandLine[] processes =
+        [
+            new(30, exe, exe),
+            new(10, exe, $"\"{exe}\""),
+            new(40, exe, $"{exe} stream desktop Desktop"),
+            new(50, @"C:\Other\Moonlight.exe", @"C:\Other\Moonlight.exe"),
+            new(60, exe, $"{exe} quit desktop"),
+            new(70, exe, null!),
+        ];
+
+        Assert.Equal([10, 30], MoonlightCli.AppModeAdoptionRoots(processes, [], exe));
+        Assert.Equal([10], MoonlightCli.AppModeAdoptionRoots(processes, [new KeyValuePair<int, int>(30, 10)], exe));
+        Assert.Empty(MoonlightCli.AppModeAdoptionRoots(processes.Where(p => p.Pid is 40 or 50 or 60), [], exe));
+        Assert.Empty(MoonlightCli.AppModeAdoptionRoots(processes, [], ""));
+    }
+
+    [Fact]
     public void ClassifyStage_is_handshake_with_only_qt_window_and_windowAttach_with_unselectable_sdl_window()
     {
         WindowInfo[] qtOnly = [new(1, 10, "Qt6QWindowIcon", Visible: true, HasOwner: false), new(2, 99, "SDL_app", Visible: true, HasOwner: false)];

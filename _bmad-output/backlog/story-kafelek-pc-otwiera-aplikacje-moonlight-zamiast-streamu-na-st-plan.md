@@ -130,6 +130,17 @@ Faza zielona:
 
 ## Implementation Notes
 
+Maszyna: ALDER (płyta B760 Pro RS/D4), Windows 11 Home; bieg 2026-12-03. Baza: `41790c6d7e23d74d21802610c04a77d9a8c6e115` (sprawdzona `git merge-base --is-ancestor`, kod 0).
+
+**Faza czerwona** (commit `8421f1c86fd4cc24fc5b0a00dc6c361e6235fec1`: stub kształtu `MoonlightApp` z opcjonalnymi `host` i `app` i `IsAppMode`, stub `MoonlightCli.BuildLaunch(exe, app, env)` i `BuildQuitLaunch(exe, app, env)` ze starą logiką, pięć nowych testów):
+- `dotnet build -c Release` -- kod 0, na `8421f1c`.
+- `dotnet test -c Release --filter "Category!=Desktop"` -- kod 2, na `8421f1c`, log `%TEMP%\mediastation-briefs\backlog-30-dev-test-1.log` (5987 testów: 5982 zielone, 5 czerwonych; projekt `MediaStation.App.Tests` zielony). Czerwone są dokładnie te pięć, każdy z asercją:
+  - `ConfigValidationTests.Moonlight_entry_without_host_and_app_is_app_mode` -- `Assert.Empty() Failure: Collection was not empty`; błędy: `$.apps[1].host` „host nie może być pusty”, `$.apps[1].app` „app nie może być pusty”.
+  - `MoonlightCliTests.App_mode_launch_has_no_arguments` -- `Assert.Empty() Failure: Collection was not empty`, `["stream", "", "", "--display-mode", "borderless", ···]`.
+  - `MoonlightCliTests.App_mode_has_no_quit_launch` -- `Assert.Null() Failure: Value is not null` (`MoonlightLaunch { Exe = C:\M\Moonlight.exe, … }`).
+  - `MoonlightHostTests.App_mode_start_runs_the_client_without_arguments_and_attaches_the_qt_window` -- `Assert.Empty() Failure: Collection was not empty`, `["stream", "", "", "--display-mode", "borderless", ···]`.
+  - `MoonlightHostTests.App_mode_stop_closes_the_qt_window_without_quit` -- `Expected 4 facts, got: AppWindowAttached…, CommandCompleted 1` (`Assert.Fail` z `Rig.WaitPosted`): na starej logice host zamyka okno SDL (`WM_CLOSE` do 502, nie do okna Qt 501), więc proces nie kończy się i stop nie kończy się w teście. To asercja z komunikatem, nie błąd kompilacji.
+
 ## Plan Change Log
 
 ## Review Triage Log
