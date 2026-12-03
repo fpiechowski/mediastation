@@ -22,6 +22,9 @@
                               -NoDesktop), check-run-entries, check-dpad-verdict, check-watch-keys-prompt, check-dpad-title-steps, check-dpad-login-step and
                               check-log-append. The table is $pureCheckTable. The children get the Machine and User PSModulePath (DW-182). A missing PowerShell
                               host is a FAIL of the step with the reason, and the gate goes on.
+      9. coverage-map         tools/test-coverage-map.ps1 (ticket 3.3, AD-20, AD-22): the coverage map test, the last step of the gate. It reads
+                              tools/coverage-map.json and the `$Steps` of the checks (no run of a check) and prints `MAP covered=<n> live-only=<n> gap=<n>`
+                              before its verdict. A map problem is a FAIL of the step; `gap` items alone are not.
 
     The counts come from the TRX files, not from the console text: `dotnet test` exits 0 when tests are skipped (DW-347). passed = Passed;
     failed = Failed, Error, Timeout, Aborted and any other outcome; skipped = NotExecuted and NotRunnable. No TRX file or no result at all fails the step dotnet-test.
@@ -42,6 +45,8 @@
     of them (the reason starts with `DW-217:` and names the file). The reasons add up: the exit code of the runner and the DW-217 problem are both in the
     report. The whole console of the runner (`PASS|FAIL <check> [5.1|7]`, `PASS|FAIL node --test`, `SELFTESTS ...`) is in <LogDir>\selftests.log.
 
+    Step 9 (ticket 3.3): the step coverage-map has the same time limit, log (<LogDir>\coverage-map.log), `PASS|FAIL` line and share in `GATE` as the other steps.
+
     Step 8: check-checks-module with -NoDesktop leaves out 15 cases that need a desktop (the window, the screenshot and the Edge of fetch-interceptor-live)
     and prints one line `SKIP <case>: -NoDesktop` for each and, last, `NODESKTOP excluded=<n>`. The script reads that last line from the log of each of the
     two runs: a run without the line is a FAIL of its step (a guard that finds nothing fails).
@@ -50,7 +55,8 @@
     failed test), then `DOTNET passed=<n> failed=<n> skipped=<n> desktopExcluded=<n>` (`n/a` for a value the script does not know), then
     `CHECKS runs=<n> failed=<n> desktopExcluded=<n>` (runs = the steps of the pure checks, failed = how many of them are a FAIL, desktopExcluded = the sum of the
     NODESKTOP counts of the two runs of check-checks-module, or `n/a` when one run has no count; it is not the number of the DOTNET line, which counts xUnit
-    tests), then `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS, failed=0 and skipped=0; 1 = anything else.
+    tests), then `MAP covered=<n> live-only=<n> gap=<n>` (the counts from the log of the step coverage-map, `n/a` for all three when the log has no such line; the
+    step is a FAIL then), then `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS, failed=0 and skipped=0; 1 = anything else.
 
     The script starts no app, no browser, no account and no live check (step 7 runs only the `-SelfTest` of the checks, through their runner; step 8 runs only the
     pure checks), and it never runs the tests of the Desktop trait. It always runs the whole
@@ -111,7 +117,8 @@ $dw217Check = 'check-netflix-pause'
 $logDirMarker = '.gate-logdir'
 
 # The steps, in this order. Tool is the program ('dotnet', 'npm', 'shell' = the PowerShell host of this script, or a stub), Dir is 'repo' or 'web',
-# {trx} is the TRX folder, {tools} is <repo>\tools and {selftests} is the folder of the output files of the self-tests.
+# {trx} is the TRX folder, {tools} is <repo>\tools and {selftests} is the folder of the output files of the self-tests. The pure checks ($pureCheckTable) run after the row selftests,
+# so the last row, coverage-map (ticket 3.3), is the last step of the gate.
 $stepTable = @(
     [pscustomobject]@{ Name = 'dotnet-test'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --filter "Category!=Desktop" --report-xunit-trx --results-directory "{trx}" --results-directory-layout per-module' }
     [pscustomobject]@{ Name = 'dotnet-list-desktop'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --no-build --list-tests --filter "Category=Desktop" --ignore-exit-code 8' }
@@ -120,6 +127,7 @@ $stepTable = @(
     [pscustomobject]@{ Name = 'npm-typecheck'; Tool = 'npm'; Dir = 'web'; Args = 'run typecheck' }
     [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test' }
     [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"' }
+    [pscustomobject]@{ Name = 'coverage-map'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\test-coverage-map.ps1"' }
 )
 
 # Ticket 2.6: the pure checks (no window, no browser, no account), each one run in Windows PowerShell 5.1 and in pwsh 7 after the step selftests. Check is the name of
@@ -247,6 +255,15 @@ function Get-NoDesktopCount {
     return [int]$found[$found.Count - 1].Groups[1].Value
 }
 
+function Get-MapCounts {
+    # Ticket 3.3: the counts of the last line `MAP covered=<n> live-only=<n> gap=<n>` of the log of the step coverage-map, or $null when there is none.
+    param([string]$Text)
+    $found = @([regex]::Matches($Text, '(?m)^MAP covered=(\d+) live-only=(\d+) gap=(\d+)[ \t\r]*$'))
+    if ($found.Count -eq 0) { return $null }
+    $last = $found[$found.Count - 1]
+    return [pscustomobject]@{ Covered = [int]$last.Groups[1].Value; LiveOnly = [int]$last.Groups[2].Value; Gap = [int]$last.Groups[3].Value }
+}
+
 function ConvertTo-StubArguments {
     # The arguments of a PowerShell child that runs a script text (encoded, so no quote of the text can break the command line).
     param([string]$ScriptText)
@@ -306,6 +323,11 @@ function Get-StubScript {
             }
         }
     }
+    elseif ($Step -eq 'coverage-map') {
+        # Ticket 3.3: the map test prints the line `MAP covered=<n> live-only=<n> gap=<n>`; the case map-fail ends with code 1 and a gap, the case no-map-line prints no line.
+        if ($Case -eq 'map-fail') { $code = 1; $text += "; Write-Output 'MAP covered=1 live-only=2 gap=1'" }
+        elseif ($Case -ne 'no-map-line') { $text += "; Write-Output 'MAP covered=1 live-only=2 gap=0'" }
+    }
     elseif ($Step -eq 'npm-test' -and $Case -eq 'step-fail') {
         $code = 1
     }
@@ -334,8 +356,35 @@ function Get-PureCheckHosts {
     return [pscustomobject]@{ WindowsPowerShell = $windowsPowerShell; Pwsh = $pwshPath }
 }
 
+function Get-PureCheckSteps {
+    # Ticket 2.6: the pure checks, two steps each. A host that is missing is a FAIL of the step with the reason. Ticket 2.14: the hosts are looked up in a stub run too
+    # (the stub steps still run in the shell of this script), so that the self-test case no-host can check the real lookup.
+    param([string]$TrxDir, [string]$SelfTestsDir)
+    $steps = New-Object System.Collections.Generic.List[object]
+    $hosts = Get-PureCheckHosts
+    foreach ($row in $pureCheckTable) {
+        foreach ($edition in @('5.1', '7')) {
+            $name = '{0} [{1}]' -f $row.Check, $edition
+            $hostPath = if ($edition -eq '5.1') { $hosts.WindowsPowerShell } else { $hosts.Pwsh }
+            $hostError = ''
+            if ($hostPath -eq '') { $hostError = if ($edition -eq '5.1') { 'powershell.exe (Windows PowerShell 5.1) not found' } else { 'pwsh.exe (PowerShell 7) not found' } }
+            if ($StubCase -ne '') {
+                $filePath = Get-ShellPath
+                $arguments = ConvertTo-StubArguments -ScriptText (Get-StubScript -Step $name -Case $StubCase -TrxDir $TrxDir -SelfTestsDir $SelfTestsDir)
+            }
+            else {
+                $filePath = $hostPath
+                $arguments = ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f (Join-Path (Join-Path $repoRoot 'tools') ($row.Check + '.ps1')), $row.Args).TrimEnd()
+            }
+            $steps.Add([pscustomobject]@{ Name = $name; LogName = ('{0}-{1}' -f $row.Check, $edition); FilePath = $filePath; Args = $arguments; Dir = $repoRoot; Pure = $true; Check = $row.Check; HostError = $hostError })
+        }
+    }
+    return $steps.ToArray()
+}
+
 function Get-GateSteps {
     # The steps of this run: the table, with the program, the folder and the arguments filled in (stubs in a self-test child).
+    # Ticket 3.3: the 14 steps of the pure checks follow the row selftests, so the last row of the table (coverage-map) is the last step.
     param([string]$TrxDir, [string]$SelfTestsDir)
     $dotnet = Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $npm = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -356,26 +405,7 @@ function Get-GateSteps {
             $arguments = $row.Args.Replace('{trx}', $TrxDir)
         }
         $steps.Add([pscustomobject]@{ Name = $row.Name; LogName = $row.Name; FilePath = $filePath; Args = $arguments; Dir = $dir; Pure = $false; Check = ''; HostError = '' })
-    }
-    # Ticket 2.6: the pure checks, two steps each. A host that is missing is a FAIL of the step with the reason. Ticket 2.14: the hosts are looked up in a stub run too
-    # (the stub steps still run in the shell of this script), so that the self-test case no-host can check the real lookup.
-    $hosts = Get-PureCheckHosts
-    foreach ($row in $pureCheckTable) {
-        foreach ($edition in @('5.1', '7')) {
-            $name = '{0} [{1}]' -f $row.Check, $edition
-            $hostPath = if ($edition -eq '5.1') { $hosts.WindowsPowerShell } else { $hosts.Pwsh }
-            $hostError = ''
-            if ($hostPath -eq '') { $hostError = if ($edition -eq '5.1') { 'powershell.exe (Windows PowerShell 5.1) not found' } else { 'pwsh.exe (PowerShell 7) not found' } }
-            if ($StubCase -ne '') {
-                $filePath = Get-ShellPath
-                $arguments = ConvertTo-StubArguments -ScriptText (Get-StubScript -Step $name -Case $StubCase -TrxDir $TrxDir -SelfTestsDir $SelfTestsDir)
-            }
-            else {
-                $filePath = $hostPath
-                $arguments = ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f (Join-Path (Join-Path $repoRoot 'tools') ($row.Check + '.ps1')), $row.Args).TrimEnd()
-            }
-            $steps.Add([pscustomobject]@{ Name = $name; LogName = ('{0}-{1}' -f $row.Check, $edition); FilePath = $filePath; Args = $arguments; Dir = $repoRoot; Pure = $true; Check = $row.Check; HostError = $hostError })
-        }
+        if ($row.Name -eq 'selftests') { foreach ($pureStep in @(Get-PureCheckSteps -TrxDir $TrxDir -SelfTestsDir $SelfTestsDir)) { $steps.Add($pureStep) } }
     }
     return $steps.ToArray()
 }
@@ -419,7 +449,7 @@ function Invoke-GateStep {
     if ($Step.HostError -ne '') {
         # The PowerShell host of a pure check is missing: a FAIL of the step with the reason, the gate goes on.
         Write-StepVerdict -Name $Step.Name -Seconds 0 -Ok $false -Reason $Step.HostError -LogPath ''
-        return [pscustomobject]@{ Name = $Step.Name; Ok = $false; Seconds = 0.0; Trx = $null; Desktop = $null; Pure = $Step.Pure; Check = $Step.Check; Excluded = $null }
+        return [pscustomobject]@{ Name = $Step.Name; Ok = $false; Seconds = 0.0; Trx = $null; Desktop = $null; Pure = $Step.Pure; Check = $Step.Check; Excluded = $null; Map = $null }
     }
     # DW-182: a Windows PowerShell child started from pwsh 7 inherits a PSModulePath without its own modules; the pure checks get the Machine and User values.
     $savedModulePath = $env:PSModulePath
@@ -432,6 +462,7 @@ function Invoke-GateStep {
     $trx = $null
     $desktop = $null
     $excluded = $null
+    $map = $null
     if (-not $run.Started) { $reason = 'the process did not start: ' + $run.StartError }
     elseif ($run.TimedOut) { $reason = 'timed out after {0} min, the process tree was stopped' -f $StepTimeoutMinutes.ToString($invariant) }
     elseif (-not $run.Ok) { $reason = 'exit code {0}' -f $run.Code }
@@ -455,6 +486,14 @@ function Invoke-GateStep {
         $problems = @(Get-PauseOutputProblems -Folder (Join-Path $Folder 'selftests'))
         if ($problems.Count -gt 0) { $ok = $false; $reason = (@($reason) + $problems | Where-Object { $_ -ne '' }) -join '; ' }
     }
+    elseif ($Step.Name -eq 'coverage-map') {
+        # Ticket 3.3: the last line `MAP covered=<n> live-only=<n> gap=<n>` of the log (the map test prints it before its verdict). No line: the guard that finds nothing fails.
+        $map = Get-MapCounts -Text (Read-LogText -Path $logPath)
+        if ($null -eq $map) {
+            $ok = $false
+            $reason = (@($reason) + 'no line "MAP covered=<n> live-only=<n> gap=<n>" in the log' | Where-Object { $_ -ne '' }) -join '; '
+        }
+    }
     elseif ($Step.Check -eq $noDesktopCheck) {
         # The last line `NODESKTOP excluded=<n>` of the log: how many desktop cases this run of the check left out. No line: the guard that finds nothing fails.
         $excluded = Get-NoDesktopCount -Text (Read-LogText -Path $logPath)
@@ -467,16 +506,13 @@ function Invoke-GateStep {
     if ($null -ne $trx -and -not $ok) {
         foreach ($name in $trx.FailedNames) { Write-Host ('     failed: ' + $name) }
     }
-    return [pscustomobject]@{ Name = $Step.Name; Ok = $ok; Seconds = $run.Seconds; Trx = $trx; Desktop = $desktop; Pure = $Step.Pure; Check = $Step.Check; Excluded = $excluded }
+    return [pscustomobject]@{ Name = $Step.Name; Ok = $ok; Seconds = $run.Seconds; Trx = $trx; Desktop = $desktop; Pure = $Step.Pure; Check = $Step.Check; Excluded = $excluded; Map = $map }
 }
 
 function Invoke-EdgeStep {
     # Placeholder. epic-kontrakt-strony-headless adds `npm run test:edge` here (L3, Edge with --headless=new on fixtures). It prints nothing until then.
 }
 
-function Invoke-MapStep {
-    # Placeholder. epic-mapa-pokrycia adds the coverage map test here, as the last step of the gate. It prints nothing until then.
-}
 
 function Get-GateMutex {
     # Takes the named mutex, waits for it (one line when it is held) and takes it over from a run that ended without releasing it.
@@ -635,7 +671,7 @@ function Invoke-SelfTest {
     # The lines `PASS <check> [5.1|7] ` of the 14 steps of the pure checks (the case all-pass).
     $pureStepNames = @(foreach ($row in $pureCheckTable) { foreach ($edition in @('5.1', '7')) { 'PASS {0} [{1}] ' -f $row.Check, $edition } })
     $cases = @(
-        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'GATE PASS') + $pureStepNames; Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir') }
+        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS') + $pureStepNames; Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir'); Order = @('PASS check-log-append [7] ', 'PASS coverage-map ', 'CHECKS runs=', 'MAP covered=', 'GATE PASS') }
         [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
         [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
         [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'GATE FAIL'); Not = @('GATE PASS') }
@@ -649,6 +685,10 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'two-trx'; Stub = 'two-trx'; Exit = 'zero'; Has = @('DOTNET passed=4 failed=0 skipped=0 desktopExcluded=2', 'GATE PASS'); Not = @('FAIL ') }
         [pscustomobject]@{ Name = 'pure-fail'; Stub = 'pure-fail'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7]', 'stub check-dpad-verdict [7] (pure-fail)', 'CHECKS runs=14 failed=1 desktopExcluded=30', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         [pscustomobject]@{ Name = 'no-nodesktop-line'; Stub = 'no-nodesktop-line'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [5.1]', 'no line "NODESKTOP excluded=<n>" in the log', 'CHECKS runs=14 failed=1 desktopExcluded=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
+        # Ticket 3.3 (AD-20, AD-22): the step coverage-map is the last step; its line `MAP covered=<n> live-only=<n> gap=<n>` is in the report before the verdict.
+        # map-fail: the stub ends with code 1 and a gap, so the step is a FAIL and the report has the counts of the step. no-map-line: the stub ends with code 0 and prints no line, so the guard fails the step.
+        [pscustomobject]@{ Name = 'map-fail'; Stub = 'map-fail'; Exit = 'nonzero'; Has = @('FAIL coverage-map ', 'stub coverage-map (map-fail)', 'MAP covered=1 live-only=2 gap=1', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); Order = @('FAIL coverage-map ', 'CHECKS runs=', 'MAP covered=1 live-only=2 gap=1', 'GATE FAIL') }
+        [pscustomobject]@{ Name = 'no-map-line'; Stub = 'no-map-line'; Exit = 'nonzero'; Has = @('FAIL coverage-map ', 'no line "MAP covered=<n> live-only=<n> gap=<n>" in the log', 'MAP covered=n/a live-only=n/a gap=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         [pscustomobject]@{ Name = 'mutex-wait'; Stub = 'all-pass'; Exit = 'zero'; Has = @('waiting for ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'release'; WaitMinutes = '1'; MinSeconds = 3 }
         [pscustomobject]@{ Name = 'mutex-timeout'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('PASS dotnet-test'); Holder = 'long'; WaitMinutes = '0.05' }
         [pscustomobject]@{ Name = 'mutex-abandoned'; Stub = 'all-pass'; Exit = 'zero'; Has = @('info: ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'abandon'; WaitMinutes = '1' }
@@ -734,6 +774,15 @@ function Invoke-SelfTest {
                 elseif ($case.Exit -eq 'nonzero' -and $run.Code -eq 0) { $problems.Add('expected an exit code other than 0') }
                 foreach ($want in $case.Has) { if (-not $text.Contains($want)) { $problems.Add('missing: ' + $want) } }
                 foreach ($unwanted in $case.Not) { if ($text.Contains($unwanted)) { $problems.Add('unexpected: ' + $unwanted) } }
+                if ($case.PSObject.Properties['Order']) {
+                    # Each text must come after the one before it (the first place of it after the place of the one before).
+                    $at = 0
+                    foreach ($next in $case.Order) {
+                        $found = $text.IndexOf($next, $at, [System.StringComparison]::Ordinal)
+                        if ($found -lt 0) { $problems.Add('not in this order: ' + ($case.Order -join ' < ') + ' (stops at: ' + $next + ')'); break }
+                        $at = $found + $next.Length
+                    }
+                }
                 if ($case.PSObject.Properties['LogFile'] -and -not (Read-LogText -Path (Join-Path (Join-Path $folder 'gate') $case.LogFile)).Contains($case.LogHas)) { $problems.Add('missing in ' + $case.LogFile + ': ' + $case.LogHas) }
                 $gateDir = Join-Path $folder 'gate'
                 if ($case.PSObject.Properties['Present']) { foreach ($relative in $case.Present) { if (-not (Test-Path -LiteralPath (Resolve-GatePath -Root $gateDir -Relative $relative))) { $problems.Add('missing path after the run: ' + $relative) } } }
@@ -798,7 +847,6 @@ try {
             $results = New-Object System.Collections.Generic.List[object]
             foreach ($step in @(Get-GateSteps -TrxDir $trxDir -SelfTestsDir $selftestsDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
             Invoke-EdgeStep
-            Invoke-MapStep
             $trxResult = @($results | Where-Object { $_.Name -eq 'dotnet-test' })[0].Trx
             $desktopResult = @($results | Where-Object { $_.Name -eq 'dotnet-list-desktop' })[0].Desktop
             $known = $null -ne $trxResult -and $trxResult.Files -gt 0 -and $trxResult.Results -gt 0 -and $trxResult.Parsed
@@ -812,6 +860,10 @@ try {
             $noDesktopResults = @($pureResults | Where-Object { $_.Check -eq $noDesktopCheck })
             $excludedText = if ($noDesktopResults.Count -gt 0 -and @($noDesktopResults | Where-Object { $null -eq $_.Excluded }).Count -eq 0) { [string](@($noDesktopResults | ForEach-Object { $_.Excluded } | Measure-Object -Sum).Sum) } else { 'n/a' }
             Write-Host ('CHECKS runs={0} failed={1} desktopExcluded={2}' -f $pureResults.Count, @($pureResults | Where-Object { -not $_.Ok }).Count, $excludedText)
+            # Ticket 3.3 (AD-22): the counts of the map test, from the log of the step coverage-map; n/a when the step has no line (it is a FAIL then).
+            $mapResult = @($results | Where-Object { $_.Name -eq 'coverage-map' })[0].Map
+            if ($null -ne $mapResult) { Write-Host ('MAP covered={0} live-only={1} gap={2}' -f $mapResult.Covered, $mapResult.LiveOnly, $mapResult.Gap) }
+            else { Write-Host 'MAP covered=n/a live-only=n/a gap=n/a' }
             $allPass = @($results | Where-Object { -not $_.Ok }).Count -eq 0
             if ($allPass -and $known -and $trxResult.Failed -eq 0 -and $trxResult.Skipped -eq 0) { Write-Host 'GATE PASS'; $gateExit = 0 }
             else { Write-Host 'GATE FAIL' }

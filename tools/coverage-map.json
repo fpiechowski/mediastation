@@ -49,10 +49,9 @@
     },
     {
       "id": "check-release-package#6",
-      "status": "covered",
-      "tests": [
-        "dotnet:MediaStation.Core.Tests.CompositionRootStartupOrderTests.The_version_request_is_answered_before_install_json_is_read"
-      ]
+      "status": "live-only",
+      "reason": "reads the user log after a run of the published MediaStation.exe --version; CompositionRootStartupOrderTests reads only the source text of Start, so a start entry written outside the version block passes it",
+      "run": "tools/check-release-package.ps1 -Version 0.0.0-test.1"
     }
   ]
 }
