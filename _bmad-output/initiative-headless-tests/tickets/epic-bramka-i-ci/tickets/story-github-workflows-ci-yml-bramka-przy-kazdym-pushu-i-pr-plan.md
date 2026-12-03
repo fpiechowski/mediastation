@@ -3,16 +3,16 @@ title: '.github/workflows/ci.yml: bramka przy każdym pushu i PR'
 type: chore
 ticket: '8'
 created: '2026-12-03'
-status: ready-for-dev
+status: built
 baseline_revision: 'bfda4eb87b7b38dd363f90134055de53c7b0a2c9'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: []
 deferred: []
@@ -76,8 +76,8 @@ Każda mutacja sprawdza, że kopia różni się od oryginału (mutacja, która n
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- nowa klasa (bez cechy `Desktop`): funkcje reguł na tekście (wyzwalacze, runner i job, uprawnienia, zakazany tekst, akcje i wersje z `release.yml`, kroki i ich kolejność, powłoka `pwsh` kroku bramki, brak `${{` w `run`, `timeout-minutes` od 30 do 120), `[Fact]` na pliku dla każdej reguły i `[Theory]` na każdym wierszu macierzy I/O -- napisz najpierw, czerwona bez pliku.
-- [ ] `.github/workflows/ci.yml` -- nowy workflow według Always; nagłówek z komentarzem (ticket 2.8, AD-20: co robi, że bez konta i bez sekretów, że publikację robi `release.yml`).
+- [x] `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- nowa klasa (bez cechy `Desktop`): funkcje reguł na tekście (wyzwalacze, runner i job, uprawnienia, zakazany tekst, akcje i wersje z `release.yml`, kroki i ich kolejność, powłoka `pwsh` kroku bramki, brak `${{` w `run`, `timeout-minutes` od 30 do 120), `[Fact]` na pliku dla każdej reguły i `[Theory]` na każdym wierszu macierzy I/O -- napisz najpierw, czerwona bez pliku.
+- [x] `.github/workflows/ci.yml` -- nowy workflow według Always; nagłówek z komentarzem (ticket 2.8, AD-20: co robi, że bez konta i bez sekretów, że publikację robi `release.yml`).
 
 **Acceptance Criteria:**
 - Given repo z `ci.yml`, when biegnie `dotnet test --filter "Category!=Desktop"` (krok `dotnet-test` bramki), then wszystkie testy `CiWorkflowTests` są w TRX jako `Passed`, w tym przypadki z zepsutymi kopiami (sekret, `schedule`, obca akcja).
@@ -87,9 +87,49 @@ Każda mutacja sprawdza, że kopia różni się od oryginału (mutacja, która n
 
 ## Implementation Notes
 
+- Dev 2.8, ALDER, 2026-12-03. Render skilla dał `[WinError 5]`; ponowiony przez `tools/render-skill-retry.py` (AGENTS.md).
+- Pliki: `.github/workflows/ci.yml` (nowy, 59 linii), `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` (nowy). Nic poza tym; `release.yml`, `run-gates.ps1`, `docs/release.md`, `AGENTS.md` bez zmian.
+- Test napisany pierwszy i czerwony bez pliku (21 z 23 czerwonych: brak `ci.yml`; zielone zostały dwa testy bez pliku), potem `ci.yml` i zielone 23 z 23.
+- Mutacje w pamięci: zamiana tekstu z kotwicą (`Replace` wywala test, gdy kotwicy brak) i `Assert.NotEqual(original, broken)`. Tekst `ci.yml` i `release.yml` jest normalizowany do LF przed kotwicami (checkout może mieć CRLF).
+- Krok Edge: pętla po `${env:ProgramFiles(x86)}` i `$env:ProgramFiles`, `Test-Path`, `VersionInfo.ProductVersion`; pusty folder daje komunikat i `exit 1`.
+- Poprawki z przeglądu (commit `0eefd48`): reguła kroków wymaga dokładnie `./tools/run-gates.ps1 -Ref ci` i linii kodu wyjścia (żadnego innego parametru); klucze kroku tylko `name`, `uses`, `with`, `run`, `shell` (bez `if`, `continue-on-error`, `env`); klucze workflow tylko `name`, `on`, `permissions`, `jobs`; zakazany tekst bez względu na wielkość liter i z `secrets[`, `github.token`; `exit 1` musi stać w gałęzi `if (-not $edge)`; reguły nie rzucają na dziwnym YAML (job nie jest mapą, dwa użycia tej samej akcji w `release.yml`); dziesięć nowych wierszy macierzy (po jednym na każdy poddział reguły).
+- Decyzja (auto, 2026-12-03, Dev 2.8): reguła „zakazany tekst" czyta cały plik, także komentarze (sprawdzenie Verify (2) to `grep` całego pliku).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 24 findings — high 0, medium 6, low 15, false 3, maybe-false 0
+- findings:
+  - Blind Hunter:
+    - `[low]` `[patch]` poddziały reguł (filtr `pull_request`, `global-json-file`, node, kolejność x86/native, `Start-Process`, kod wyjścia bramki) bez wiersza macierzy — dodane wiersze `pull-request-filter`, `dotnet-no-global-json`, `node-wrong-cache`, `edge-order`, `edge-start`, `gate-no-exit-code`.
+    - `[medium]` `[patch]` krok bramki da się wyłączyć (`continue-on-error`, `if`) bez czerwonego testu — klucze kroku tylko z listy, klucze workflow tylko z listy, wiersze `gate-continue-on-error`, `edge-if`, `secret` (env na górze).
+    - `[low]` `[reject]` brak diagnostyki po czerwonym biegu — `upload-artifact` zakazany przez intencję (Never); log bramki idzie na konsolę runnera.
+    - `[low]` `[reject]` podwójny bieg (push i PR) i brak `concurrency` — wyzwalacze i zakaz `concurrency` to wprost intencja (Always, Never).
+    - `[low]` `[reject]` akcje na ruchomych tagach, `persist-credentials` — intencja każe tej samej wersji co `release.yml`; poprawka to więcej niż bezpośrednia korekta i zmiana polityki.
+    - `[false]` `[reject]` twarde wartości (Node `'24'`, wersje z `release.yml`) — intencja je zadaje; test czyta wersje akcji z `release.yml` celowo.
+    - `[low]` `[patch]` zakazany tekst: duże i małe litery, `secrets[`, `github.token` — `OrdinalIgnoreCase` i dwa wpisy na liście; wiersz `secret-uppercase`.
+    - `[low]` `[patch]` `exit 1` jako podłańcuch (`exit 10`, komentarz) — regex na gałąź `if (-not $edge) { ... exit 1 ... }`.
+    - `[low]` `[patch]` `JobProblems` rzuca, gdy job nie jest mapą — zwraca problem.
+    - `[false]` `[reject]` zmiany „spoza diffu" (`YamlDotNet`, `-Ref ci`, dokumentacja) — `YamlDotNet` jest już w csproj (plan, Code Map); `-Ref` działa (bramka biegła z `-Ref 2.8`); dokumentacja to zakres ticketu 2.9.
+    - `[low]` `[reject]` release niezależny od CI — poza intencją (ticket 2.9, `release.yml` bez zmian).
+  - Edge Case Hunter:
+    - `[medium]` `[patch]` dodatkowy parametr `run-gates.ps1` (`-SelfTest`, `-StubCase`, `-LogDir`...) przechodzi — krok musi być dokładnie `-Ref ci` plus linia kodu wyjścia; wiersz `gate-extra-switch`.
+    - `[medium]` `[patch]` `continue-on-error`, `if`, `env` na kroku — jak wyżej (klucze kroku).
+    - `[low]` `[patch]` sekret bez literalnego `secrets.` (`secrets['X']`, `SECRETS.X`, `github.token`) — jak wyżej; `${{` w `env`/`with` blokuje lista kluczy (`env` zabronione, `with` tylko setup).
+    - `[low]` `[patch]` job nie jest mapą — jak wyżej.
+    - `[low]` `[patch]` `exit 1` w dowolnym miejscu kroku Edge — jak wyżej.
+    - `[low]` `[patch]` dwa użycia tej samej akcji w `release.yml` rzucają `ArgumentException` — `ToLookup`, `First`.
+    - `[medium]` `[patch]` (claim) tekst „tylko `-Ref ci`" kontra kod sprawdzający dwie nazwy — jak wyżej (dokładne porównanie).
+    - `[low]` `[patch]` (claim) `exit 1` tylko jako podłańcuch — jak wyżej.
+  - Verification Gap:
+    - `[medium]` `[patch]` dodatkowe przełączniki bramki — jak wyżej.
+    - `[medium]` `[patch]` `continue-on-error` i `if` na kroku — jak wyżej.
+    - `[low]` `[reject]` (Other) podwójny bieg dla gałęzi z PR — decyzja intencji; kosztu nie ruszamy.
+  - Intent Alignment (opis, bez zaleceń):
+    - `[low]` `[reject]` oczekiwanie intencji (werdykt na GitHubie) leży na runnerze, a testy czytają tekst pliku — nieusuwalne w tym tickecie (Never: bez pushu); sprawdza je odbiór użytkownika (Manual checks).
+    - `[false]` `[reject]` `IndexOf("$env:ProgramFiles")` może trafić w `${env:ProgramFiles(x86)}` — ta druga forma ma `${env:`, nie `$env:`; wiersz `edge-order` pokazuje, że kolejność jest sprawdzana.
 
 ## Design Notes
 
@@ -112,10 +152,26 @@ Każda mutacja sprawdza, że kopia różni się od oryginału (mutacja, która n
 **Live (not-applicable: live checks off):**
 - Brak pozycji żywych w tym tickecie; ticket nie uruchamia aplikacji, Edge ani konta. Każda taka pozycja: `not-applicable`, powód `live checks off`.
 
+## Verification record (Dev 2.8, ALDER, 2026-12-03)
+
+Maszyna: ALDER (płyta `B760 Pro RS/D4`). Baza `bfda4eb87b7b38dd363f90134055de53c7b0a2c9`: `git merge-base --is-ancestor` exit 0.
+
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~CiWorkflowTests"` — pętla TDD, nie dowód. Bez `ci.yml`: exit 2, 21 czerwonych z 23. Z `ci.yml` (`2722dca`): exit 0, 23 z 23. Po poprawkach z przeglądu (`0eefd48`): exit 0, 33 z 33.
+- `grep -n -E "schedule|secrets[.]|upload-artifact" .github/workflows/ci.yml` — exit 1, brak trafień (na `2722dca`; `ci.yml` nie zmienił się w `0eefd48`).
+- Blok `run` kroku Edge zapisany do `%TEMP%\mediastation-briefs\2.8-edge\edge-version.ps1` (11 linii), `pwsh -NoProfile -File`: zwykły bieg drukuje `Edge version: 158.0.4370.45`, exit 0; z procesu-rodzica z obiema zmiennymi `ProgramFiles` ustawionymi na pusty folder: komunikat `msedge.exe was not found in Program Files (x86) or in Program Files.`, exit 1.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.8 *> %TEMP%\mediastation-briefs\2.8-dev-test-1.log` na `2722dcac7ce314a9b4cf32866d76d5b0b092f3af`: exit 0; `DOTNET passed=5844 failed=0 skipped=0 desktopExcluded=110`; `CHECKS runs=14 failed=0 desktopExcluded=30`; `GATE PASS`. W TRX 23 testów `CiWorkflowTests`, wszystkie `Passed`. Czerwonych testów: brak.
+- To samo polecenie po poprawkach z przeglądu (kod testu zmieniony), log `%TEMP%\mediastation-briefs\2.8-dev-test-2.log`, na `0eefd487182062258418ba8bf320f036ffbe0afd`: exit 0; `DOTNET passed=5854 failed=0 skipped=0 desktopExcluded=110`; `CHECKS runs=14 failed=0 desktopExcluded=30`; `GATE PASS`. W TRX (`%TEMP%\mediastation-briefs\2.8-gate\trx`) 33 testy `CiWorkflowTests`, wszystkie `Passed`, w tym wszystkie 9 wierszy macierzy I/O (sekret, `schedule`, obca akcja, inna wersja akcji, `tags`, zapis, artefakt, inny runner, brak bramki) i 10 dodatkowych. Czerwonych testów: brak.
+- Matrix Test Audit: każdy wiersz macierzy ma test `A_broken_copy_is_reported_by_the_rule_for_it(row: …)`, który biegł i przeszedł; wiersz „Plik zgodny” pokrywa osiem `[Fact]` na pliku.
+- Pozycje żywe: `not-applicable`, powód `live checks off`. Bieg `ci.yml` na GitHubie: `not-applicable`, powód `brak pushu w buildzie` (sprawdza go odbiór użytkownika).
+
 ## Auto Run Result
 
-Status: ready-for-dev (Plan 2.8, 2026-12-03, ran on ALDER, board `B760 Pro RS/D4`; baza `bfda4eb87b7b38dd363f90134055de53c7b0a2c9`, `git merge-base --is-ancestor` exit 0). Zatrzymanie po planowaniu (`Halt after planning.`).
+Status: built (Dev 2.8, ALDER, 2026-12-03; baza `bfda4eb87b7b38dd363f90134055de53c7b0a2c9`; commity `2722dcac7ce314a9b4cf32866d76d5b0b092f3af` i `0eefd487182062258418ba8bf320f036ffbe0afd`, plus commit planu).
 
-- Testów w tej sesji nie uruchomiono: brak logów `2.8-plan-test-<k>.log`, brak czerwonych testów do zapisania. Ostatni pełny bieg bramki to bieg 2.6 (`7276dcb0237b7fc3d941c78bcb23faa73936fd4b`): `DOTNET passed=5821 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=30`, `GATE PASS`.
-- Render skilla dał `[WinError 5]` przy publikacji; ponowiony przez `tools/render-skill-retry.py` (AGENTS.md).
-- Delegaci: dwa podagenty Explore (podsumowanie planów 2.4–2.6; przegląd zależności bramki na czystym runnerze `windows-latest`).
+- Zmiana: nowy workflow `ci.yml` (AD-20): jeden job na `windows-latest`, push na każdą gałąź i PR bez filtrów, `contents: read`, kroki checkout, .NET, Node, wersja Edge, bramka `./tools/run-gates.ps1 -Ref ci` jako ostatni krok. Nowa klasa `CiWorkflowTests` (33 testy): osiem reguł jako funkcje na tekście, każda sprawdza plik i zepsute kopie w pamięci.
+- Pliki: `.github/workflows/ci.yml` (nowy workflow), `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` (reguły, `[Fact]` na pliku, `[Theory]` na 23 wiersze zepsutych kopii), plan.
+- Przegląd (thorough, cztery soczewki): 24 uwagi, patche zastosowane w `0eefd48` (dokładne wywołanie bramki, klucze kroków i workflow, wielkość liter, gałąź `exit 1`, odporność na dziwny YAML, wiersze dla poddziałów), zero odroczonych, odrzucone: diagnostyka po czerwonym biegu, podwójny bieg push+PR, ruchome tagi akcji, release niezależny od CI, werdykt na runnerze niemożliwy do sprawdzenia w buildzie (powody w Review Triage Log).
+- Zalecany przegląd następczy: `true`. Dwa wpisy `medium` zostały załatane (dokładne wywołanie bramki; klucze kroków `if`/`continue-on-error`/`env`), patche: high 0, medium 2, low 5. Niezweryfikowane ryzyko: nowe ograniczenia w `StepProblems` i `JobProblems` (lista dozwolonych kluczy kroku i workflow) nie przeszły drugiego, niezależnego przeglądu i mogą być zbyt ścisłe dla przyszłej, uprawnionej edycji `ci.yml`.
+- Weryfikacja: opis w „Verification record” wyżej; ostatni bieg bramki `GATE PASS`, `skipped=0`.
+- Ryzyka resztkowe (sprawdza dopiero bieg na GitHubie w odbiorze): self-test `check-browserhost-cdp-reset` idzie na runnerze gałęzią „elevated”; `Win32MonitorLookupTests` czyta monitor główny; czas bramki na runnerze nieznany (limit 60 min); Edge z obrazu `windows-latest` może zmienić wersję.
+- Render skilla dał `[WinError 5]`; ponowiony przez `tools/render-skill-retry.py`. Delegaci: cztery podagenty przeglądu (Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment), każdy blokująco.
