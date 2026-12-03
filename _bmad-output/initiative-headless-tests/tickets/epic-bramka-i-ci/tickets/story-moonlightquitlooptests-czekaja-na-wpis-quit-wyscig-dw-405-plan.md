@@ -3,7 +3,7 @@ title: 'MoonlightQuitLoopTests czekają na wpis quit (wyścig DW-405)'
 type: bugfix
 ticket: '13'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '42a3b03ead747b7a944e0ef51900314dbfc292c3'
 route: full
 route_source: pinned
