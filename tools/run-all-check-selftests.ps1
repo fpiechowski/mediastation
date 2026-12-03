@@ -29,6 +29,11 @@
 .PARAMETER TimeoutMinutes
     The time limit of one run (default 30; a fraction is allowed, so a self-test can run the runner on a check that hangs).
 
+.PARAMETER OutputDir
+    Ticket 2.5: a folder for the output files of the runs (`<check>-<edition>.out.txt` and `.err.txt`, and `node-test.out.txt` and `.err.txt`). The runner
+    creates it when it does not exist and does not delete it, so a caller can read the whole output of a run that passed (the console shows the output of a
+    FAIL only). Without it the files go to a temporary folder that the runner deletes at the end.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-all-check-selftests.ps1
 
@@ -38,7 +43,8 @@
 param(
     [string]$ToolsDir = $PSScriptRoot,
     [switch]$List,
-    [ValidateRange(0.01, 600)][double]$TimeoutMinutes = 30
+    [ValidateRange(0.01, 600)][double]$TimeoutMinutes = 30,
+    [string]$OutputDir = ''
 )
 
 # Windows PowerShell 5.1 turns a line a native child writes to stderr into a terminating error under 'Stop', which would end this run and hide the other checks.
@@ -143,7 +149,15 @@ if ($null -eq $pwshCommand) { Write-Host 'SELFTESTS FAIL: pwsh.exe (PowerShell 7
 $editions.Add([pscustomobject]@{ Label = '5.1'; Path = $windowsPowerShell })
 $editions.Add([pscustomobject]@{ Label = '7'; Path = $pwshCommand.Source })
 
-$tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ('run-all-check-selftests-' + [Guid]::NewGuid().ToString('N'))
+$keepOutput = $OutputDir -ne ''
+if ($keepOutput) {
+    # A relative folder is read from the current folder of the caller.
+    if (-not [System.IO.Path]::IsPathRooted($OutputDir)) { $OutputDir = Join-Path (Get-Location).ProviderPath $OutputDir }
+    $tempDir = [System.IO.Path]::GetFullPath($OutputDir)
+}
+else {
+    $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) ('run-all-check-selftests-' + [Guid]::NewGuid().ToString('N'))
+}
 [void](New-Item -ItemType Directory -Path $tempDir -Force)
 $results = New-Object System.Collections.Generic.List[object]
 $runStart = [System.Diagnostics.Stopwatch]::StartNew()
@@ -179,7 +193,7 @@ try {
 }
 finally {
     $env:PSModulePath = $savedModulePath
-    Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+    if (-not $keepOutput) { Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 $runStart.Stop()
 $failedRuns = @($results | Where-Object { -not $_.Ok })
