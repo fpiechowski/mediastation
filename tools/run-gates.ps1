@@ -16,7 +16,7 @@
       6. npm-test             npm test, in web/
 
     The counts come from the TRX files, not from the console text: `dotnet test` exits 0 when tests are skipped (DW-347). passed = Passed;
-    failed = Failed, Error, Timeout, Aborted; skipped = NotExecuted and NotRunnable. No TRX file or no result at all fails the step dotnet-test.
+    failed = Failed, Error, Timeout, Aborted and any other outcome; skipped = NotExecuted and NotRunnable. No TRX file or no result at all fails the step dotnet-test.
     desktopExcluded is the count in the line `Discovered <n> tests in <m> assemblies.` of step 2; no such line fails step 2.
 
     Report: `PASS|FAIL <step> <s> s` after each step (for a FAIL the last 20 lines of its log, and for dotnet-test one `failed: <test>` line per
@@ -254,7 +254,8 @@ function Write-StepVerdict {
     if (-not $Ok) {
         if ($Reason -ne '') { Write-Host ('     ' + $Reason) }
         if ($LogPath -ne '' -and (Test-Path -LiteralPath $LogPath)) {
-            foreach ($line in @(Get-Content -LiteralPath $LogPath -Tail 20)) { Write-Host ('     ' + $line) }
+            # The log is UTF-8 without a BOM; Windows PowerShell 5.1 reads such a file as ANSI unless told.
+            foreach ($line in @(Get-Content -LiteralPath $LogPath -Tail 20 -Encoding UTF8)) { Write-Host ('     ' + $line) }
         }
     }
 }
@@ -407,12 +408,21 @@ function Invoke-SelfTest {
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 if ($LogDir -eq '') { $LogDir = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-briefs\' + $Ref + '-gate') }
+# The children run in the repo folder, so a relative folder would mean two places: make it a full path first.
+if (-not [System.IO.Path]::IsPathRooted($LogDir)) { $LogDir = Join-Path (Get-Location).ProviderPath $LogDir }
+$LogDir = [System.IO.Path]::GetFullPath($LogDir)
 $trxDir = Join-Path $LogDir 'trx'
 $gateExit = 1
-$lock = Get-GateMutex -Name $MutexName -WaitMinutes $MutexWaitMinutes
+$lock = $null
+$lockError = ''
+$waitWatch = [System.Diagnostics.Stopwatch]::StartNew()
+try { $lock = Get-GateMutex -Name $MutexName -WaitMinutes $MutexWaitMinutes } catch { $lockError = $_.Exception.Message }
+$waitWatch.Stop()
+$held = $null -ne $lock -and $lock.Held
 try {
-    if (-not $lock.Held) {
-        Write-StepVerdict -Name 'gate-mutex' -Seconds ($MutexWaitMinutes * 60) -Ok $false -Reason ('could not take {0} in {1} min' -f $MutexName, $MutexWaitMinutes.ToString($invariant)) -LogPath ''
+    if (-not $held) {
+        $reason = if ($lockError -ne '') { 'could not create {0}: {1}' -f $MutexName, $lockError } else { 'could not take {0} in {1} min' -f $MutexName, $MutexWaitMinutes.ToString($invariant) }
+        Write-StepVerdict -Name 'gate-mutex' -Seconds $waitWatch.Elapsed.TotalSeconds -Ok $false -Reason $reason -LogPath ''
         Write-Host 'GATE FAIL'
     }
     else {
@@ -436,7 +446,7 @@ try {
     }
 }
 finally {
-    if ($lock.Held) { $lock.Mutex.ReleaseMutex() }
-    $lock.Mutex.Dispose()
+    if ($held) { $lock.Mutex.ReleaseMutex() }
+    if ($null -ne $lock) { $lock.Mutex.Dispose() }
 }
 exit $gateExit

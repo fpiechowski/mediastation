@@ -62,8 +62,9 @@ public class RunGatesScriptTests
 
         Assert.Contains("'{0} {1} {2} s'", script, StringComparison.Ordinal);
         Assert.Contains("'DOTNET passed={0} failed={1} skipped={2} desktopExcluded={3}'", script, StringComparison.Ordinal);
-        Assert.Contains("'GATE PASS'", script, StringComparison.Ordinal);
-        Assert.Contains("'GATE FAIL'", script, StringComparison.Ordinal);
+        // The Write-Host calls, not the bare literals: -SelfTest also names 'GATE PASS' and 'GATE FAIL' in its expected lines.
+        Assert.Contains("Write-Host 'GATE PASS'", script, StringComparison.Ordinal);
+        Assert.Contains("Write-Host 'GATE FAIL'", script, StringComparison.Ordinal);
         Assert.Contains("[string]$MutexName = 'Local\\MediaStation.Gate'", script, StringComparison.Ordinal);
     }
 
