@@ -81,6 +81,7 @@ On a wakeup, `list_spawned_sessions`, then for each session you launched that ha
 | the usage-limit message or menu (`Enter to confirm · Esc to cancel`) | `schedule_wakeup` just after the reset it names, then `send_prompt` it to continue |
 | idle, its handoff file newer than the last report you handled from it | handle the file as its `[handoff]`: the message was lost |
 | an idle Lead whose state file names a next watchdog still ahead | nothing: it waits on its own sessions |
+| an idle Epic Lead after its handoff "inception done, waiting for the build go" | nothing: it waits for your build go, which you send to this same session |
 | idle otherwise, without a handoff | one `send_prompt` (`messageKind: "instruction"`): "finish the task and send the `[handoff]` from your brief"; the second time, your Lead's re-drive, or `Status: blocked` with the reason "stopped twice without a handoff" |
 | an error | `get_session_result` for what failed (on a stage session only: a Lead's result is too large to read); relaunch once with the same brief plus what failed; a second error is `blocked` |
 
