@@ -175,3 +175,43 @@ Status: built (Dev 2.8, ALDER, 2026-12-03; baza `bfda4eb87b7b38dd363f90134055de5
 - Weryfikacja: opis w „Verification record” wyżej; ostatni bieg bramki `GATE PASS`, `skipped=0`.
 - Ryzyka resztkowe (sprawdza dopiero bieg na GitHubie w odbiorze): self-test `check-browserhost-cdp-reset` idzie na runnerze gałęzią „elevated”; `Win32MonitorLookupTests` czyta monitor główny; czas bramki na runnerze nieznany (limit 60 min); Edge z obrazu `windows-latest` może zmienić wersję.
 - Render skilla dał `[WinError 5]`; ponowiony przez `tools/render-skill-retry.py`. Delegaci: cztery podagenty przeglądu (Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment), każdy blokująco.
+
+## Independent review
+
+Review 2.8, ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-03. Skill `bmad-review`, pełny przegląd: soczewki adversarial, edge-case-hunter (z planem jako `claims`), verification-gap; structure i prose nie dotyczą kodu. Treść: `git diff master...HEAD` bez `_bmad-output` (`ci.yml`, `CiWorkflowTests.cs`). Sekcji `## Review Triage Log` ani `also_consider` z `## Auto Run Result` nie przyjęto bez sprawdzenia. Baza `bfda4eb87b7b38dd363f90134055de53c7b0a2c9`: `git merge-base --is-ancestor` exit 0. Wszystkie decyzje: (auto).
+
+### Triage
+
+28 uwag (adversarial 13, edge-case-hunter 12, verification-gap 3): patch 17, defer 6, reject 5. Uwagi kilku soczewek o tym samym miejscu mają wspólny punkt (overlap to sygnał). Numery: A = adversarial, E = edge-case-hunter, VG = verification-gap, w kolejności raportu soczewki (pełna lista w `%TEMP%\mediastation-briefs\2.8-review-handoff.md`).
+
+Patch (commit `7d6fcbe6b8daed94f5b0b871ee32321aa95b51d2`):
+- A4: komentarz kroku Edge w `ci.yml` mówił, że testy Edge bramki używają Edge z obrazu; `Invoke-EdgeStep` w `tools/run-gates.ps1:442` to dziś placeholder. Komentarz mówi teraz, że bramka nie ma jeszcze kroku Edge (epic-kontrakt-strony-headless). Blok `run` bez zmian.
+- E1, E2, E10 (claim): `StepProblems` nie ograniczał liczby kroków; dodatkowy krok `run` (np. zapis do `GITHUB_PATH`) albo drugi `setup-node` przechodził. Teraz dokładnie pięć kroków. Wiersze `extra-step`, `duplicate-node`, `step-after-gate`.
+- A11, E3, E4, E11 (claim): `with` nie był sprawdzany (checkout z `ref`, dodatkowe wejście `setup-dotnet`). Teraz każda akcja ma dokładną listę wejść (`checkout`: brak; `setup-dotnet`: `global-json-file`; `setup-node`: trzy), a krok `run` nie ma `with`. Wiersze `checkout-with`, `dotnet-extra-input`.
+- A9, E5, E6: `${{` był sprawdzany tylko w `run`; `with`, `name` i `toJSON(secrets)` przechodziły. Reguła `RunExpressions` zastąpiona regułą `Expressions`: cały plik bez `${{` (jak reguła zakazanego tekstu). Wiersz `expression-in-with`.
+- E9: `defaults.run` mógł mieć `working-directory`, co omijało listę kluczy kroku. Teraz `defaults` ma tylko `run.shell`. Wiersz `defaults-working-directory`.
+- E7: inne formy startu Edge (`Invoke-Item`, `&$edge`, `Process]::Start`, `saps`, `start $edge`) nie były na liście; lista rozszerzona, bez względu na wielkość liter. Wiersz `edge-invoke-item`.
+- E8: `exit 1` w napisie spełniał regex. Teraz `exit 1` musi być osobną linią w gałęzi `if (-not $edge)`. Wiersz `edge-exit-in-string`.
+- E12 (claim „reguły nie rzucają na dziwnym YAML”): `Load` rzucał na pustym, wielodokumentowym albo złym YAML. Teraz zwraca `null` i reguły zgłaszają problem. Nowa teoria `A_strange_file_gives_problems_and_no_exception` (5 wejść).
+- A10: `ReleaseActionVersion` rzucał niejasny wyjątek, gdy `release.yml` nie ma akcji. Teraz `Assert` z nazwą akcji.
+- VG2: brak wiersza dla dodatkowego klucza `permissions` i dla kroku po bramce. Wiersze `extra-permission`, `step-after-gate`.
+
+Defer (`_bmad-output/initiative-mediastation-mvp/deferred-work.md`):
+- A1, A12 → DW-410: limit joba 60 min równy limitowi kroku bramki 60 min; zawieszony krok kończy job bez raportu. Intencja przypina `timeout-minutes: 60` i zakazuje parametrów bramki.
+- A3 → DW-411: cztery pliki `MediaStation.App.Tests` z API Win32 bez cechy `Desktop` biegną na runnerze; `release.yml:50` z tego powodu uruchamia tylko Core. Sprawdza pierwszy bieg na GitHubie.
+- VG1, VG3 → DW-412: „jedyne CI projektu” w `release.yml:2`, `docs/release.md:4`, `ReleaseWorkflowTests.cs:8` i czas przyszły w `run-gates.ps1:4`; te pliki są w Never ticketu 2.8 (ticket 2.9).
+- A7 → DW-413: podwójne `npm ci` na czystym runnerze (`BuildWeb` i krok `npm-ci`); zmiana bramki poza zakresem.
+
+Reject:
+- A2 (brak `upload-artifact` dla logów bramki): intencja, Never (artefakty).
+- A5 (podwójny bieg push+PR, brak `concurrency`): intencja, Always (wyzwalacze) i Never (`concurrency`).
+- A6 (wywołanie w procesie zamiast `pwsh -File`): `run-gates.ps1:93` ustawia własne `$ErrorActionPreference = 'Continue'`, więc `stop` z opakowania GitHuba nie działa w skrypcie; postać wywołania przypina intencja (Always).
+- A8 (zakazany tekst także w komentarzach): decyzja (auto) Dev 2.8; Verify (2) to `grep` całego pliku.
+- A13 (testy `ci.yml` w Core blokują release przy rozjeździe wersji akcji): sprzężenie zamierzone (intencja: te same wersje co `release.yml`); rozjazd jest czerwony już na pushu, przed tagiem.
+### Verification record (Review 2.8, ALDER, 2026-12-03)
+
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~CiWorkflowTests"` — pętla, nie dowód: exit 0, 48 z 48 (33 wcześniejsze, 10 nowych wierszy macierzy, 5 dziwnych plików). Brak ostrzeżeń kompilatora w `CiWorkflowTests.cs`.
+- `grep -n -E "schedule|secrets[.]|upload-artifact" .github/workflows/ci.yml` — exit 1, brak trafień (na `7d6fcbe`).
+- Blok `run` kroku Edge bez zmian względem `0eefd48`, więc dowód kroku Edge z Verification record Dev 2.8 nadal obowiązuje.
+- Merge check: `dotnet test --filter "Category!=Desktop" *> %TEMP%\mediastation-briefs\2.8-review-test-1.log`, raz, na `7d6fcbe6b8daed94f5b0b871ee32321aa95b51d2`: exit 0; `total: 5869, failed: 0, succeeded: 5869, skipped: 0`. Czerwonych testów: brak.
+- Pozycje żywe: `not-applicable`, powód `live checks off`. Bieg `ci.yml` na GitHubie: `not-applicable`, powód `brak pushu w buildzie`.

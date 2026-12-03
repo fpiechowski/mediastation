@@ -4460,3 +4460,39 @@ severity: medium (bez poprawki zwykły bieg `check-checks-module.ps1` jest czerw
 reason: Sonda planu 2.6 (ALDER, Edge `Edg/158.0.4370.45` z `--headless=new` na porcie 9228, świeży profil): `/json/list` ma przez cały czas dwa cele typu `page`, `edge://sync-confirmation-dialog/` i `about:blank`. Filtr `type -eq 'page' -and -not url.StartsWith('devtools://')` nigdy nie daje jednej strony, więc `Wait-For` 20 s kończy się wyjątkiem `the headless Edge of the test shows no single page within 20 s` (`fetch-interceptor-live`: "no single page target on port 9228"). To defekt filtra wobec nowej wersji Edge, nie środowiska. Ten sam filtr stoi w `tools/MediaStation.Checks.psm1` i w 13 innych skryptach, więc ta sama czerwień grozi każdemu z nich, gdy startuje Edge headless na świeżym profilu. Możliwa poprawka: jedna funkcja wyboru celu (strona z adresem `about:blank` albo pierwsza `page` spoza `edge://` i `devtools://`) w `tools/MediaStation.Checks.psm1` i w `tools/cdp.mjs` (AD-19), potem przejście skryptów; zob. DW-404. Ticket 2.6 nie naprawia filtra: przypadek `fetch-interceptor-live` jest na liście `$desktopCases` i bramka go pomija (`-NoDesktop`), zwykły bieg zostaje jak był.
 owner: initiative-headless-tests (epic-kontrakt-strony-headless: wspólny klient CDP i wybór celu; Epic Lead decyduje przy dopracowaniu epiki)
 status: open
+
+### DW-410: Limit joba `ci.yml` (`timeout-minutes: 60`) jest równy limitowi jednego kroku bramki (`-StepTimeoutMinutes 60`), więc zawieszony krok kończy się anulowaniem joba bez raportu bramki.
+origin: niezależny review ticketu 2.8, 2026-12-03 (auto), Review 2.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/ci.yml` (`timeout-minutes: 60`), `tools/run-gates.ps1:85` (`StepTimeoutMinutes = 60`), `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` (`JobProblems`: zakres 30–120, `GateCall`: tylko `-Ref ci`)
+source_spec: `initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-github-workflows-ci-yml-bramka-przy-kazdym-pushu-i-pr-plan.md`, `## Independent review`
+severity: low (dotyczy tylko zawieszonego kroku na runnerze; czas bramki na runnerze jest nieznany)
+reason: GitHub kończy job po 60 min, zanim bramka sama zatrzyma krok po 60 min i wypisze `FAIL <step>` i `GATE FAIL`. Wtedy log ma tylko "job cancelled", bez nazwy kroku. Intencja 2.8 przypina `timeout-minutes: 60` i zakazuje parametrów bramki, więc review tego nie zmienia. Możliwa poprawka po pierwszym biegu na GitHubie (zmierzony czas bramki): limit joba większy niż najgorszy przypadek bramki (np. 120) albo `-StepTimeoutMinutes` mniejszy od limitu joba, dozwolony w `GateCall`, z regułą w `CiWorkflowTests`, że limit joba > limit kroku.
+owner: epic-bramka-i-ci (Epic Lead decyduje po pierwszym biegu `ci.yml` w odbiorze)
+status: open
+
+### DW-411: Testy `MediaStation.App.Tests` bez cechy `Desktop`, które tworzą obiekty Win32 (okno message-only, `RegisterPowerSettingNotification`, `SystemEvents`), biegną w `ci.yml` na `windows-latest`, a `release.yml` z tego powodu uruchamia tylko testy Core.
+origin: niezależny review ticketu 2.8, 2026-12-03 (auto), Review 2.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.App.Tests/PowerNotificationsHarnessTests.cs`, `MessageOnlyWindow.cs`, `SessionEndSignalSourceTests.cs`, `SystemEventsDisplayChangeSourceTests.cs`; `.github/workflows/release.yml:50` (komentarz: testy App potrzebują pulpitu, którego runner nie obiecuje); `tools/run-gates.ps1:104` (`dotnet test MediaStation.slnx --filter "Category!=Desktop"`)
+source_spec: `initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-github-workflows-ci-yml-bramka-przy-kazdym-pushu-i-pr-plan.md`, `## Independent review`
+severity: medium (ryzyko nieodtworzone: na ALDER te testy przechodzą; runner GitHuba to sesja bez interakcji)
+reason: Te cztery pliki używają API okna i zdarzeń systemu bez cechy `Desktop`. Na runnerze mogą być czerwone albo czekać do limitu, a wtedy `ci.yml` jest czerwony na każdym pushu. Plan 2.8 wymienia podobne ryzyka resztkowe (`Win32MonitorLookupTests`, self-test `check-browserhost-cdp-reset`). Sprawdza to dopiero pierwszy bieg na GitHubie (odbiór użytkownika). Możliwa poprawka po czerwonym biegu: cecha `Desktop` dla testu, który potrzebuje sesji interaktywnej (strażnik L0, ticket 2.2, AD-20), albo zapis `(auto)`, dlaczego założenie `ci.yml` różni się od komentarza `release.yml`.
+owner: epic-bramka-i-ci (Epic Lead; odbiór epiki na pierwszym biegu `ci.yml`)
+status: open
+
+### DW-412: Tekst "jedyne CI projektu" w `release.yml`, `docs/release.md` i `ReleaseWorkflowTests.cs` oraz "ci.yml ... will call it" w `run-gates.ps1` są nieaktualne po `ci.yml`.
+origin: niezależny review ticketu 2.8, 2026-12-03 (auto), Review 2.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/release.yml:2`, `docs/release.md:4`, `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs:8`, `tools/run-gates.ps1:4`
+source_spec: `initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-github-workflows-ci-yml-bramka-przy-kazdym-pushu-i-pr-plan.md`, `## Independent review`
+severity: low (tylko komentarze i dokumentacja; żadna asercja na nich nie polega)
+reason: Ticket 2.8 ma w Never zmiany w `release.yml`, `ReleaseWorkflowTests` i `docs/release.md` (ticket 2.9) oraz w `tools/run-gates.ps1`. Poprawka: w ticket 2.9 nazwać `release.yml` workflow publikacji obok `ci.yml` (bramka, AD-20) w trzech miejscach, i zmienić zdanie w nagłówku `run-gates.ps1` na czas teraźniejszy dla `ci.yml`.
+owner: epic-bramka-i-ci (ticket 2.9)
+status: open
+
+### DW-413: Na czystym runnerze `ci.yml` instaluje zależności `web/` dwa razy: `npm ci` celu `BuildWeb` w kroku `dotnet-test` bramki, potem krok `npm-ci`.
+origin: niezależny review ticketu 2.8, 2026-12-03 (auto), Review 2.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1` (kroki 1 `dotnet-test` i 3 `npm-ci`), `src/MediaStation.App/MediaStation.App.csproj` (cel `BuildWeb`), `.github/workflows/ci.yml` (`cache: npm` trzyma tylko `~/.npm`)
+source_spec: `initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-github-workflows-ci-yml-bramka-przy-kazdym-pushu-i-pr-plan.md`, `## Independent review`
+severity: low (tylko czas biegu; błąd rejestru npm w `BuildWeb` widać jako FAIL `dotnet-test`)
+reason: Cache `setup-node` nie trzyma `web/node_modules`, więc oba `npm ci` biegną od zera. Możliwa poprawka: krok `npm-ci` przed `dotnet-test` w bramce (zmiana bramki, także lokalnej) albo pominięcie `npm ci` w `BuildWeb`, gdy `node_modules` jest aktualne. Decyzja po zmierzeniu czasu bramki na runnerze (DW-410).
+owner: epic-bramka-i-ci (Epic Lead decyduje przy dopracowaniu epiki)
+status: open
