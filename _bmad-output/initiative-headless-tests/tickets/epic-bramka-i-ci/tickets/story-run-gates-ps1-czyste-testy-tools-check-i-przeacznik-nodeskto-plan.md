@@ -3,14 +3,14 @@ title: 'run-gates.ps1: czyste testy tools/check-* i przełącznik -NoDesktop'
 type: feature
 ticket: '6'
 created: '2026-12-03'
-status: ready-for-dev
+status: built
 baseline_revision: '2c1b4b69146622625eb3a9f554db266e5d44cea5'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -18,7 +18,14 @@ context:
   - '{project-root}/tools/run-all-check-selftests.ps1'
   - '{project-root}/tests/MediaStation.Core.Tests/RunGatesScriptTests.cs'
 warnings: [multiple-goals]
-deferred: []
+deferred:
+  - summary: >-
+      No automatic test runs `tools/run-gates.ps1 -SelfTest`, so the logic of the gate (pure-check steps, the sum of desktopExcluded, FAIL without the NODESKTOP line) is guarded only by a manual run.
+    evidence: |-
+      Verification-gap review of ticket 2.6. `RunGatesScriptTests` only reads the script text; no xUnit test and no gate step starts `run-gates.ps1 -SelfTest`. The state is the same since ticket 2.4 and the ticket did not cause it. A test that starts the script takes about 1-2 min (17 stub cases, the mutex cases wait for seconds).
+    location: >-
+      tests/MediaStation.Core.Tests/RunGatesScriptTests.cs
+    severity: medium
 ---
 
 <intent-contract>
@@ -86,12 +93,12 @@ Test L4 na łańcuchach (`CheckInventoryTests`, reguła statyczna):
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-checks-module.ps1` -- `-NoDesktop`, `$desktopCases`, linie `SKIP`/`NODESKTOP`, przypadki `nodesktop-cases-named` i `selftest-runner-output-dir`, pomoc -- R8, Verify 2, odroczenie 2.5.
-- [ ] `tools/run-gates.ps1` -- `$pureCheckTable`, 14 kroków, `PSModulePath`, odczyt `NODESKTOP`, linia `CHECKS`, stuby i 17 przypadków `-SelfTest`, pomoc -- R8, R10, Verify 1.
-- [ ] `tests/MediaStation.Core.Tests/CheckInventoryTests.cs` -- nowa klasa: test drzewa i cztery testy reguły na łańcuchach z macierzy -- Verify 3, 4.
-- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- test tabeli czystych testów i linii `CHECKS`, komentarz testu regexu -- Verify 1.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- nowy wpis DW (następny wolny numer) dla filtra celu CDP i Edge 158, w formie wpisów DW-404..408 (`owner`, `status: open`, dowód z Code Map, miejsca filtra, data, `(auto)`, `Dev 2.6`, maszyna); bez naprawy.
-- [ ] ten plan (`## Implementation Notes`, `## Verification`) -- rekord poleceń (polecenie, exit, commit, liczby, ścieżka logu), czasy kroków czystych testów, każdy czerwony test z wpisem DW.
+- [x] `tools/check-checks-module.ps1` -- `-NoDesktop`, `$desktopCases`, linie `SKIP`/`NODESKTOP`, przypadki `nodesktop-cases-named` i `selftest-runner-output-dir`, pomoc -- R8, Verify 2, odroczenie 2.5.
+- [x] `tools/run-gates.ps1` -- `$pureCheckTable`, 14 kroków, `PSModulePath`, odczyt `NODESKTOP`, linia `CHECKS`, stuby i 17 przypadków `-SelfTest`, pomoc -- R8, R10, Verify 1.
+- [x] `tests/MediaStation.Core.Tests/CheckInventoryTests.cs` -- nowa klasa: test drzewa i cztery testy reguły na łańcuchach z macierzy -- Verify 3, 4.
+- [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- test tabeli czystych testów i linii `CHECKS`, komentarz testu regexu -- Verify 1.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- nowy wpis DW (następny wolny numer) dla filtra celu CDP i Edge 158, w formie wpisów DW-404..408 (`owner`, `status: open`, dowód z Code Map, miejsca filtra, data, `(auto)`, `Dev 2.6`, maszyna); bez naprawy.
+- [x] ten plan (`## Implementation Notes`, `## Verification`) -- rekord poleceń (polecenie, exit, commit, liczby, ścieżka logu), czasy kroków czystych testów, każdy czerwony test z wpisem DW.
 
 **Acceptance Criteria:**
 - Given drzewo z zadaniami, when biegnie `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest`, a potem to samo w `powershell -NoProfile -ExecutionPolicy Bypass`, then każdy bieg daje exit 0, 17 linii `PASS selftest <przypadek>` i `SELFTEST PASS (17 cases)`.
@@ -101,9 +108,38 @@ Test L4 na łańcuchach (`CheckInventoryTests`, reguła statyczna):
 
 ## Implementation Notes
 
+Dev 2.6, 2026-12-03, ran on ALDER (`ALDER`, płyta B760 Pro RS/D4). Baza `2c1b4b6` jest przodkiem HEAD (`git merge-base --is-ancestor`, exit 0).
+
+- `tools/run-gates.ps1`: `$pureCheckTable` (7 wierszy) i `$noDesktopCheck` pod `$stepTable`; `Get-GateSteps` dodaje 14 kroków (`<check> [5.1]`, `<check> [7]`, pole `LogName`, `Pure`, `Check`, `HostError`); brak hosta = FAIL kroku bez przerwania bramki; `Get-NoDesktopCount`; `Invoke-GateStep` ustawia `PSModulePath` (Machine + User, DW-182) dla kroków czystych testów i przywraca go w `finally`; brak linii `NODESKTOP excluded=<n>` w logu `check-checks-module` = FAIL kroku; linia `CHECKS runs= failed= desktopExcluded=` po `DOTNET`; stuby `pure-fail` i `no-nodesktop-line` (17 przypadków `-SelfTest`); pomoc.
+- `tools/check-checks-module.ps1`: `param([switch]$NoDesktop)`, `$desktopCases` (15 nazw), linie `SKIP <nazwa>: -NoDesktop` wypisane raz na górze (zamiast przy każdym bloku: jedno miejsce, lista i linie nie rozjadą się), blok Save-Evidence i okna w `if (-not $NoDesktop)` (wcięcie o 4 spacje), blok Edge omijany gałęzią `if ($NoDesktop) { }` (Edge i port 9228 nie są dotykane), linia `NODESKTOP excluded=<n>` tuż przed werdyktem; przypadki `nodesktop-cases-named` (zawsze) i `selftest-runner-output-dir`; pomoc.
+- `tests/MediaStation.Core.Tests/CheckInventoryTests.cs` (nowa klasa, 6 testów: drzewo, nowy check, oba zbiory, wpis bez pliku na liście bramki i w `LiveOnly`, zgodne pliki) i dwa testy w `RunGatesScriptTests.cs` (tabela, linia `CHECKS`); komentarz testu regexu zaktualizowany.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-409 (filtr celu CDP w Edge 158; następny wolny numer na `master` `2c1b4b6` i na lokalnych gałęziach; bez naprawy).
+- Decyzja (auto, 2026-12-03, Ticket Lead): bramka rośnie z ok. 9 do ok. 15 min, bo ticket każe wprowadzić czyste testy do bramki. Zmierzone w biegu `2.6-dev-test-1`: `selftests` 427,4 s, czyste testy łącznie ok. 5,5 min (patrz `## Verification`), cały bieg ok. 15 min. Drugiego biegu self-testów nie ma.
+- Surowa uwaga: `check-checks-module -NoDesktop` trwa 34-38 s na edycję; plan zakładał, że czas nieznany.
+- Commit przez zwykły `git commit` po ścieżkach (brief: commit po ścieżkach na gałęzi); narzędzie z widgetem czeka na człowieka, więc w sesji bez człowieka go nie użyłem.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 17 findings (Blind 10, Edge 6, Verification-gap 1; Intent-alignment dał opis, nie listę) — high 0, medium 1, low 14, false 2, maybe-false 0. Trasy: patch 2 przyczyny (3 ustalenia), defer 1, reject 13. Wiersze zbiorcze nazywają numery ustaleń obu soczewek (`Blind n + Edge m` = ta sama przyczyna).
+- findings:
+  - `[low]` `[patch]` Blind 1 + Edge 1: `ListChecksWithSelfTest` czyta `StandardOutput.ReadToEnd()` przed `WaitForExit(120 s)`, więc limit nigdy nie zadziała — realne w kodzie, ale tylko gdy runner `-List` zawiesi się; poprawka: `ReadToEndAsync` i odczyt wyniku po `WaitForExit` (commit `937bd48`).
+  - `[low]` `[patch]` Blind 6: asercja `'NODESKTOP'` w przypadku `no-nodesktop-line` łapie też tekst powodu, więc nie odróżnia powodu od linii — poprawka: asercja na pełny powód `no line "NODESKTOP excluded=<n>" in the log` (commit `937bd48`).
+  - `[low]` `[reject]` Blind 2: `desktopExcluded` liczy zadeklarowane przypadki i sumuje dwie edycje — to decyzja planu (Design Notes: suma z obu edycji, liczba z linii checku); nazwa pola w `CHECKS` jest opisana w pomocy.
+  - `[low]` `[reject]` Blind 3 + Edge 6: `nodesktop-cases-named` sprawdza tekst `-Name '<nazwa>'`, nie położenie w bloku — plan każe tekst albo AST; położenie w bloku dowodzi AC 3 (brak linii `PASS|FAIL` nazw pulpitu przy `-NoDesktop`, sprawdzone w obu edycjach); poprawka wymagałaby parsera AST.
+  - `[low]` `[reject]` Blind 4: brak przypadku `-SelfTest` dla brakującego hosta — plan ustala 17 przypadków; ścieżka to kilka linii z `HostError`; dodatkowy przypadek wymagałby tabeli zamiennej hostów (nowa powierzchnia).
+  - `[low]` `[reject]` Blind 5 + Edge 4: `PSModulePath` pusty, gdy Machine i User puste — nierealne na Windows (Machine zawsze ma wartość); ten sam kod ma `run-all-check-selftests.ps1` (DW-182).
+  - `[low]` `[reject]` Blind 7: kopia wyboru hostów — decyzja planu (skopiować, nie importować; `run-all-check-selftests.ps1` bez zmian).
+  - `[low]` `[reject]` Blind 8: dwa miejsca parsują tabelę, `LiveOnly` stała, tylko `TopDirectoryOnly`, brak `pwsh` = porażka — wszystko to decyzje planu (zbiór plików bez podfolderów, `LiveOnly` w teście, brak `pwsh` to porażka z powodem).
+  - `[low]` `[reject]` Blind 9: DW-409 bez polecenia odtworzenia — wpis podaje port, flagi i wynik `/json/list`; zielona bramka nie ukrywa czerwieni, bo wpis mówi, że bramka biegnie z `-NoDesktop`.
+  - `[low]` `[reject]` Blind 10: brak czasów w diffie — czasy są w `## Verification` tego planu, nie w diffie.
+  - `[low]` `[reject]` Edge 2: `NODESKTOP excluded=0` przechodzi — liczba to długość `$desktopCases`; pusta lista wywala `nodesktop-cases-named` (`Count -gt 0`).
+  - `[false]` `[reject]` Edge 3: stary log w użytym ponownie `-LogDir` — `Merge-StepLog` zawsze nadpisuje `<LogName>.log` (też pustym tekstem, gdy proces nie wystartował), więc stary log nie przeżyje kroku.
+  - `[false]` `[reject]` Edge 5: podwójny wpis w tabeli — test `The_pure_check_table_has_the_seven_checks_in_their_order…` wymaga dokładnie siedmiu nazw w kolejności, więc duplikat go wywala.
+  - `[medium]` `[defer]` Verification-gap 1: żaden test automatyczny nie uruchamia `run-gates.ps1 -SelfTest`; zachowanie bramki (tabela, suma, FAIL bez linii) trzyma tylko ręczny bieg `-SelfTest` — to stan od 2.4 (komentarz klasy `RunGatesScriptTests`: "zachowanie dowodzi `-SelfTest`"), nie skutek tej zmiany; zostaje do decyzji Epic Leada (zob. `deferred` we froncie).
+  - `[low]` `[reject]` Intent-alignment (opis, 1 wiersz): odczyty R1-R4; dyff realizuje wszystkie cztery; rozbieżności to znane decyzje planu: `desktopExcluded=30` ze stuba (liczba z prawdziwego skryptu jest w biegu `2.6-dev-test-1`), inwentarz "dokładnie jeden zbiór" jest w Boundaries planu, a test z plikiem próbnym biegł ręcznie (AC 4).
 
 ## Design Notes
 
@@ -145,9 +181,43 @@ GATE PASS
 - `tools/check-checks-module.ps1` bez `-NoDesktop` (okno WinForms, zrzut ekranu, Edge na porcie 9228; dziś czerwony `fetch-interceptor-live`, wpis DW) -- `not-applicable`, powód `live checks off`; biegnie w L5 i w `merge_checks` do ticketu 7.
 - Żywe `tools/check-*` (w tym `LiveOnly`) i testy `Category=Desktop` -- `not-applicable`, powód `live checks off`.
 
+**Rekord poleceń (Dev 2.6, 2026-12-03, ALDER).** Commity: `7276dcb0237b7fc3d941c78bcb23faa73936fd4b` (implementacja), `937bd48416194a234a14778f7b1683004c8abf4c` (poprawki po przeglądzie). Logi w `%TEMP%\mediastation-briefs\`.
+
+| Polecenie | Commit | Exit | Wynik |
+|---|---|---|---|
+| `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | `7276dcb`, po poprawkach `937bd48` | 0, 0 | 17 × `PASS selftest`, `SELFTEST PASS (17 cases)` (`2.6-dev-selftest-7.log`, `2.6-dev-selftest-after.log`) |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` | `7276dcb`, po poprawkach `937bd48` | 0, 0 | to samo (`2.6-dev-selftest-51.log`) |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | `7276dcb` | 0 | 154 × `PASS`, 15 × `SKIP … -NoDesktop`, `NODESKTOP excluded=15`, `PASS nodesktop-cases-named`, `PASS selftest-runner-output-dir`, bez `PASS|FAIL` nazw pulpitu (`2.6-dev-ccm-7.log`) |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | `7276dcb` | 0 | 15 × `SKIP`, `NODESKTOP excluded=15`, `All module cases passed.` (`2.6-dev-ccm-51.log`) |
+| `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~CheckInventoryTests\|FullyQualifiedName~RunGatesScriptTests"` | `7276dcb`, po poprawkach `937bd48` | 0, 0 | 16 z 16 zielone |
+| ten sam filtr z `tools/check-zz-probe.ps1` (`param([string]$X)`, bez commitu) | `7276dcb` | ≠ 0 | test drzewa czerwony z komunikatem o `check-zz-probe.ps1`; po usunięciu pliku zielony; `git status --porcelain` bez `check-zz-probe` |
+| AST `single-source` (plik skryptu `2.6-dev-ast.ps1`, parametry: `tools/run-gates.ps1`, `tools/check-checks-module.ps1`) | `7276dcb` | 0 | `defs=20 moved=79`, nic więcej (na `check-checks-module.ps1`: `defs=25 moved=79`, nic więcej) |
+| inwentarz `LiveOnly` (`comm -23`, `grep -L`) | `7276dcb` | 0 | 10 nazw = 7 czystych + `check-browserhost-action`, `check-browserhost-reload`, `check-netflix-playback`; `grep -L` = 9 |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.6` (jedyny pełny bieg, w nim `dotnet test MediaStation.slnx --filter "Category!=Desktop"` i `selftests`) | `7276dcb` | 0 | `GATE PASS`; log `%TEMP%\mediastation-briefs\2.6-dev-test-1.log`; `-LogDir` = `%TEMP%\mediastation-briefs\2.6-gate\` |
+
+Pełny bieg: `PASS` dla 7 kroków (`dotnet-test` 98,4 s, `dotnet-list-desktop` 1,4 s, `npm-ci` 2,4 s, `npm-contracts` 3,6 s, `npm-typecheck` 2,2 s, `npm-test` 17,1 s, `selftests` 427,4 s) i dla 14 kroków czystych testów; `DOTNET passed=5821 failed=0 skipped=0 desktopExcluded=110`; `CHECKS runs=14 failed=0 desktopExcluded=30`; `GATE PASS`. Czerwonych testów: brak. `<LogDir>\check-checks-module-7.log`: 15 × `SKIP … -NoDesktop`, `NODESKTOP excluded=15`, `PASS selftest-runner-output-dir`, `PASS nodesktop-cases-named`.
+
+Czasy kroków czystych testów (s, 5.1 / 7): `check-checks-module` 37,8 / 34,4; `check-run-entries` 15,5 / 14,5; `check-dpad-verdict` 3,1 / 3,1; `check-watch-keys-prompt` 114,5 / 110,6; `check-dpad-title-steps` 5,7 / 5,6; `check-dpad-login-step` 6,9 / 7,0; `check-log-append` 4,8 / 3,1. Razem ok. 367 s, razem z `selftests` i `dotnet-test` całość ok. 15 min.
+
+Po poprawkach przeglądu (`937bd48`, zmiana testu `CheckInventoryTests` i jednej asercji przypadku `no-nodesktop-line`) powtórzone: oba `-SelfTest` i dwie klasy testów (wiersze wyżej). Pełny bieg bramki nie był powtarzany: poprawki nie zmieniają logiki bramki ani `check-checks-module.ps1`.
+
+Znana czerwień: `fetch-interceptor-live` w zwykłym biegu `check-checks-module.ps1` (DW-409); bramka biegnie z `-NoDesktop`, więc go nie dotyka.
+
+**Live (not-applicable: live checks off)** — wynik: `tools/check-checks-module.ps1` bez `-NoDesktop` — `not-applicable`, powód `live checks off`; żywe `tools/check-*` (w tym `LiveOnly`) i testy `Category=Desktop` — `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev (Plan 2.6, 2026-12-03, ran on ALDER (B760 Pro RS/D4, `ALDER`); route `full` pinned; halt after planning). Baza `2c1b4b69146622625eb3a9f554db266e5d44cea5` jest przodkiem HEAD (`git merge-base --is-ancestor`, exit 0).
+Status: built (Dev 2.6, 2026-12-03, ran on ALDER (B760 Pro RS/D4, `ALDER`); route `full` pinned; przegląd `thorough`, jedna runda). Baza `2c1b4b69146622625eb3a9f554db266e5d44cea5` jest przodkiem HEAD (`git merge-base --is-ancestor`, exit 0).
+
+- Zmiana: bramka uruchamia siedem czystych checków w 5.1 i w 7 (14 kroków), `check-checks-module.ps1` ma `-NoDesktop` (15 przypadków pulpitu pominięte, liczba w linii `NODESKTOP`), linia `CHECKS` w raporcie, nowy test inwentarza `tools/check-*.ps1`, przypadek `selftest-runner-output-dir`, wpis DW-409. Pliki: `tools/run-gates.ps1`, `tools/check-checks-module.ps1`, `tests/MediaStation.Core.Tests/CheckInventoryTests.cs` (nowy), `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md`, ten plan.
+- Przegląd: 17 ustalień (Blind 10, Edge 6, Verification-gap 1): poprawki 2 przyczyny (3 ustalenia: limit czasu testu inwentarza, asercja `no-nodesktop-line`), odroczone 1 (średnie, brak testu automatycznego dla `run-gates.ps1 -SelfTest`; pole `deferred`), odrzucone 13 z powodami w `## Review Triage Log`.
+- `followup_review_recommended: false` (poprawki: 0 × high, 0 × medium).
+- Weryfikacja: rekord w `## Verification`; pełny bieg `GATE PASS`, 0 czerwonych testów, `.NET` 5821 zielonych.
+- Ryzyka resztkowe: bramka rośnie z ok. 9 do ok. 15 min (decyzja Ticket Leada); zwykły bieg `check-checks-module.ps1` zostaje czerwony na `fetch-interceptor-live` do naprawy z DW-409; logika bramki ma tylko ręczny `-SelfTest` (odroczone).
+
+### Notatki planowania (Plan 2.6)
+
+Status planu: ready-for-dev (Plan 2.6, 2026-12-03, ran on ALDER).
 
 - Bez zmian kodu. Bez pełnego biegu testów, więc bez logów `2.6-plan-test-<k>.log` i bez czerwonych testów do zapisania.
 - Biegi tej sesji: `run-all-check-selftests.ps1 -List` (25, exit 0); sześć czystych checków w obu edycjach (12 × exit 0, Code Map); sonda Edge `--headless=new` na porcie 9228 na świeżym profilu (przyczyna czerwieni `fetch-interceptor-live`, Code Map; procesy sondy zatrzymane, `left: 0`). `check-checks-module.ps1` nie był uruchamiany (okno WinForms). Pliki: `%TEMP%\mediastation-briefs\2.6-plan-probe\`.
