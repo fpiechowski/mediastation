@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "items": [
+    {
+      "id": "check-release-package#1",
+      "status": "live-only",
+      "reason": "builds the package with tools/package.ps1 (dotnet publish, minutes); no test runs package.ps1, ReleaseWorkflowTests reads only its text; release.yml runs the check with -Zip before it publishes",
+      "run": "tools/check-release-package.ps1 -Version 0.0.0-test.1"
+    },
+    {
+      "id": "check-release-package#2",
+      "status": "covered",
+      "tests": [
+        "selftest:check-release-package#sha256: a good file has no problems",
+        "selftest:check-release-package#sha256: a good file with the right hash has no problems",
+        "selftest:check-release-package#sha256: upper-case hex",
+        "selftest:check-release-package#sha256: a wrong name",
+        "selftest:check-release-package#sha256: one space between hash and name",
+        "selftest:check-release-package#sha256: a blank line after the line",
+        "selftest:check-release-package#sha256: two lines",
+        "selftest:check-release-package#sha256: a BOM",
+        "selftest:check-release-package#sha256: CRLF",
+        "selftest:check-release-package#sha256: no final LF",
+        "selftest:check-release-package#sha256: an empty file",
+        "selftest:check-release-package#sha256: a hash that is not the real one"
+      ]
+    },
+    {
+      "id": "check-release-package#3",
+      "status": "covered",
+      "tests": [
+        "selftest:check-release-package#entries: a complete list has no problems",
+        "selftest:check-release-package#entries: no page/runtime.js",
+        "selftest:check-release-package#entries: a backslash in a name",
+        "selftest:check-release-package#entries: a name of another case is no match"
+      ]
+    },
+    {
+      "id": "check-release-package#4",
+      "status": "live-only",
+      "reason": "reads ProductVersion and FileVersion of the published MediaStation.exe; only a real publish makes that file",
+      "run": "tools/check-release-package.ps1 -Version 0.0.0-test.1"
+    },
+    {
+      "id": "check-release-package#5",
+      "status": "live-only",
+      "reason": "starts the published MediaStation.exe --version; the printed version comes from the build of the package",
+      "run": "tools/check-release-package.ps1 -Version 0.0.0-test.1"
+    },
+    {
+      "id": "check-release-package#6",
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.CompositionRootStartupOrderTests.The_version_request_is_answered_before_install_json_is_read"
+      ]
+    }
+  ]
+}

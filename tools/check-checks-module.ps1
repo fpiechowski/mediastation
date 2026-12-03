@@ -58,6 +58,7 @@
         LockWaitMinutes 0 returns the reason; the context keeps LockPath when a later Set-CheckContext sets one key.
       - Wait-For: the last check after the deadline, and `timeout: <What>` only with -What.
       - Add-Jsonl: UTF-8 without BOM, under a path with non-ASCII characters.
+      - `write-step-result-*` and `step-line-problems` (ticket 3.2, AD-22): Write-StepResult prints the five forms of the STEP line and throws on a reason outside the list, a reason with PASS or FAIL, a bad id or a second line of one id (-Ledger); Get-StepLineProblems finds a missing, a double, an undeclared and a bad STEP line.
       - Note: the timestamped line, and the same line in -NoteFile when it is set, UTF-8 without BOM (DW-141).
       - Save-Evidence without a window: a record with `screenshot` (or the failure through OnProblem), the PNG on disk,
         `iconic` and `visible` false, no other window fields, and the record returned only with -PassThru. With a
@@ -139,7 +140,7 @@ param([switch]$NoDesktop)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Get-FreePort', 'Complete-Step', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepLineProblems', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
 # Moved for the check-browserhost-* scripts only (ticket backlog-21). Not in $moved: the scripts of other epics define their own Get-ProfileProcesses, so the
 # rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
 $browserHostMoved = @('Get-ProfileProcesses')
@@ -1112,6 +1113,59 @@ try {
     Set-CheckContext -EvidenceJsonl $evidenceJsonl
     $stepRecords = @(Get-Content -LiteralPath $stepJsonl -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
     Report -Name 'complete-step' -Ok ($stepRecords.Count -eq 3 -and $stepRecords[0].step -ceq 'a pass' -and $stepRecords[0].status -ceq 'pass' -and $stepRecords[0].detail -ceq 'd1' -and @($stepRecords[0].problems).Count -eq 0 -and $stepRecords[1].status -ceq 'fail' -and @($stepRecords[1].problems)[0] -ceq 'boom' -and $stepRecords[2].status -ceq 'skipped' -and $stepFailures.Count -eq 1 -and $stepFailures[0] -ceq 'a fail: boom' -and $passText.Count -eq 1 -and $passText[0] -like '* a pass: pass' -and $failText.Count -eq 2 -and $failText[0] -like '* a fail: fail' -and $failText[1] -like '*  PROBLEM: boom' -and $forcedText[0] -like '* forced: skipped') -Detail "records $($stepRecords.Count), failures [$($stepFailures -join '; ')], pass [$($passText -join ' | ')], fail [$($failText -join ' | ')]"
+
+    # Ticket 3.2 (AD-22): Write-StepResult and Get-StepLineProblems, the one home of the STEP line.
+    $stepForms = Get-HostText -Output @(
+        Write-StepResult -Id '1' -Result 'PASS' 6>&1
+        Write-StepResult -Id '2' -Result 'FAIL' 6>&1
+        Write-StepResult -Id '3' -Result 'NOT-APPLICABLE' -Reason 'no-hardware:hdcp' 6>&1
+        Write-StepResult -Id '4b' -Result 'NOT-APPLICABLE' -Reason 'needs-person' 6>&1
+        Write-StepResult -Id '5' -Result 'COULD-NOT-RUN' 6>&1)
+    Report -Name 'write-step-result-forms' -Ok ($stepForms.Count -eq 5 -and $stepForms[0] -ceq 'STEP 1 PASS' -and $stepForms[1] -ceq 'STEP 2 FAIL' -and $stepForms[2] -ceq 'STEP 3 NOT-APPLICABLE no-hardware:hdcp' -and $stepForms[3] -ceq 'STEP 4b NOT-APPLICABLE needs-person' -and $stepForms[4] -ceq 'STEP 5 COULD-NOT-RUN') -Detail ("lines [$($stepForms -join ' | ')]")
+
+    $badReasons = New-Object System.Collections.Generic.List[string]
+    foreach ($badReason in @(@('NOT-APPLICABLE', 'dark'), @('NOT-APPLICABLE', 'no-hardware:'), @('COULD-NOT-RUN', 'No-Hardware:hdcp'), @('PASS', 'limit'), @('FAIL', 'lock'))) {
+        $badThrew = $false
+        $badOutput = @()
+        try { $badOutput = @(Write-StepResult -Id '1' -Result $badReason[0] -Reason $badReason[1] 6>&1) } catch { $badThrew = $true }
+        if (-not $badThrew -or $badOutput.Count -gt 0) { $badReasons.Add("$($badReason[0]) $($badReason[1]): threw=$badThrew, printed $($badOutput.Count)") }
+    }
+    $badResultThrew = $false
+    try { Write-StepResult -Id '1' -Result 'pass' 6>&1 | Out-Null } catch { $badResultThrew = $true }
+    Report -Name 'write-step-result-bad-reason' -Ok ($badReasons.Count -eq 0 -and $badResultThrew) -Detail ("not rejected: [$($badReasons -join '; ')], lower-case result rejected: $badResultThrew")
+
+    $badIds = New-Object System.Collections.Generic.List[string]
+    foreach ($badId in @('', '1 2', '-1', '1_2')) {
+        $badIdThrew = $false
+        $badIdOutput = @()
+        try { $badIdOutput = @(Write-StepResult -Id $badId -Result 'PASS' 6>&1) } catch { $badIdThrew = $true }
+        if (-not $badIdThrew -or $badIdOutput.Count -gt 0) { $badIds.Add("'$badId': threw=$badIdThrew, printed $($badIdOutput.Count)") }
+    }
+    Report -Name 'write-step-result-bad-id' -Ok ($badIds.Count -eq 0) -Detail ("not rejected: [$($badIds -join '; ')]")
+
+    $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+    $ledgerFirst = Get-HostText -Output @(Write-StepResult -Id '1' -Result 'PASS' -Ledger $stepLedger 6>&1)
+    $ledgerOther = Get-HostText -Output @(Write-StepResult -Id '2' -Result 'PASS' -Ledger $stepLedger 6>&1)
+    $ledgerThrew = $false
+    $ledgerOutput = @()
+    try { $ledgerOutput = @(Write-StepResult -Id '1' -Result 'FAIL' -Ledger $stepLedger 6>&1) } catch { $ledgerThrew = $true }
+    Report -Name 'write-step-result-ledger' -Ok ($ledgerFirst.Count -eq 1 -and $ledgerOther.Count -eq 1 -and $ledgerThrew -and $ledgerOutput.Count -eq 0 -and $stepLedger.Count -eq 2) -Detail "first $($ledgerFirst.Count), other $($ledgerOther.Count), second threw $ledgerThrew, printed $($ledgerOutput.Count), ledger $($stepLedger.Count)"
+
+    $goodLines = @('some other line', 'STEP 1 PASS', 'PASS case', 'STEP 2 FAIL', 'STEP 3 NOT-APPLICABLE no-hardware:hdcp', 'STEP 4 COULD-NOT-RUN limit')
+    $lineSteps = @('1', '2', '3', '4')
+    $lineCases = [ordered]@{
+        'good output'        = @{ Lines = $goodLines; Expect = 0 }
+        'no line of a step'  = @{ Lines = @($goodLines | Where-Object { $_ -ne 'STEP 4 COULD-NOT-RUN limit' }); Expect = 1 }
+        'a double line'      = @{ Lines = $goodLines + @('STEP 2 PASS'); Expect = 1 }
+        'an undeclared step' = @{ Lines = $goodLines + @('STEP 7 PASS'); Expect = 1 }
+        'a bad line'         = @{ Lines = @($goodLines | ForEach-Object { if ($_ -ceq 'STEP 1 PASS') { 'STEP 1 NOT-APPLICABLE dark' } else { $_ } }); Expect = 1 }
+    }
+    $lineWrong = New-Object System.Collections.Generic.List[string]
+    foreach ($lineCase in $lineCases.Keys) {
+        $lineProblems = @(Get-StepLineProblems -Lines $lineCases[$lineCase].Lines -Steps $lineSteps)
+        if ($lineProblems.Count -ne $lineCases[$lineCase].Expect) { $lineWrong.Add("${lineCase}: $($lineProblems.Count) problems [$($lineProblems -join ' | ')]") }
+    }
+    Report -Name 'step-line-problems' -Ok ($lineWrong.Count -eq 0) -Detail ($lineWrong -join '; ')
 
     $checkLogFolder = Join-Path $temp 'check-log'
     [void](New-Item -ItemType Directory -Path $checkLogFolder)
