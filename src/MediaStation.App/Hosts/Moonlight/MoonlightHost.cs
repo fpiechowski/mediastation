@@ -210,8 +210,9 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     /// The observer of the window of a session in app mode (AD-15, "Zmiana okna"): every <see cref="HostTimes.Poll"/> it reads the windows of the tree and
     /// applies <see cref="MoonlightCli.PickAppWindow"/>. A pick that is not the session's window in two reads in a row (the same one) is reported as a new
     /// <see cref="AppWindowAttached"/> with the same root and <c>adopted</c> flag (the Qt list of hosts and the SDL stream window swap while a stream starts and
-    /// ends). No pick reports nothing. It ends with the exit of the process, with the stop, and when the session is no longer the current one. A read that
-    /// fails is one <c>info</c> entry and the next poll tries again.
+    /// ends). No pick reports nothing. It ends with the exit of the process and when the session is marked <see cref="HostSession.Stopping"/>, which every path that
+    /// removes or replaces a session does (a stop, a restart, a failed start); the report itself is checked under the gate against the current session and
+    /// <see cref="HostSession.ExitReported"/> (<see cref="ProcessAppHost{TSession}.TryReportWindowChange"/>). A read that fails is one <c>info</c> entry and the next poll tries again.
     /// </summary>
     private async Task ObserveWindowAsync(string appId, Session session, IHostProcess process)
     {

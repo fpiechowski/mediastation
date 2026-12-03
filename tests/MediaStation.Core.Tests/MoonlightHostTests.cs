@@ -223,6 +223,7 @@ public class MoonlightHostTests
 
         var elapsed = rig.Time.GetUtcNow() - stoppedAt;
         Assert.True(elapsed >= TimeSpan.FromSeconds(5) && elapsed < TimeSpan.FromSeconds(10), $"stopped after {elapsed}");
+        Assert.True(elapsed < TimeSpan.FromSeconds(new Settings().StoppingTimeout), $"stopped after {elapsed}, over the default stoppingTimeout");
         Assert.Empty(rig.QuitStarts);
         Assert.Equal(1, process.KillCalls);
         var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
@@ -399,6 +400,63 @@ public class MoonlightHostTests
 
         Assert.Equal(3, rig.Posted.Count);
         Assert.IsType<ProcessExited>(rig.Posted[2]);
+    }
+
+    /// <summary>
+    /// The race the gate decides: the client exits between the observer's read of the windows and its report. The report is checked under the same gate as the
+    /// exit watcher's, so no fact of a window follows the <see cref="ProcessExited"/> (the Orchestrator would take it for an adoption of a dead process).
+    /// </summary>
+    [Fact]
+    public async Task App_mode_observer_drops_a_change_when_the_client_exits_during_the_read()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        await ObserverReads(rig, 1);
+
+        rig.Windows.OnNextEnumeration(() =>
+        {
+            process.Exit();
+            SpinUntil(() => rig.Posted.Any(m => m is ProcessExited), "the exit fact");
+        });
+        await ObserverReads(rig, 1);
+        await rig.WaitPosted(3);
+        await rig.AdvanceFor(TimeSpan.FromSeconds(1));
+        await Task.Delay(100, Ct);
+
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), new CommandCompleted(1), new ProcessExited(AppId, 0)], rig.Posted);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightWindowChanged");
+    }
+
+    /// <summary>The same race with a stop: the session is marked stopping before the report, so the Orchestrator gets no new window of a client that is being closed.</summary>
+    [Fact]
+    public async Task App_mode_observer_drops_a_change_when_a_stop_starts_during_the_read()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        await ObserverReads(rig, 1);
+
+        rig.Windows.OnNextEnumeration(() =>
+        {
+            rig.Port.Stop(new StopApp(2, AppId));
+            SpinUntil(() => rig.PostedCloses.Count > 0, "the close of the stop");
+        });
+        await ObserverReads(rig, 1);
+        await rig.Settled(4);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightWindowChanged");
+    }
+
+    private static void SpinUntil(Func<bool> condition, string what)
+    {
+        var deadline = DateTime.UtcNow + Wait;
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"Timed out waiting for {what}.");
+            Thread.Sleep(2);
+        }
     }
 
     [Fact]
@@ -2796,9 +2854,31 @@ public class MoonlightHostTests
 
         private int _enumerateCalls;
 
+        private System.Action? _onNextEnumeration;
+
+        /// <summary>
+        /// Runs <paramref name="action"/> once, inside the next <see cref="EnumerateTopLevel"/> and before it returns the list: an event (the exit or the stop of the
+        /// client) that lands between the host's read of the windows and its use of the answer.
+        /// </summary>
+        public void OnNextEnumeration(System.Action action)
+        {
+            lock (_gate)
+            {
+                _onNextEnumeration = action;
+            }
+        }
+
         public IReadOnlyList<WindowInfo> EnumerateTopLevel()
         {
             Interlocked.Increment(ref _enumerateCalls);
+            System.Action? hook;
+            lock (_gate)
+            {
+                hook = _onNextEnumeration;
+                _onNextEnumeration = null;
+            }
+
+            hook?.Invoke();
             lock (_gate)
             {
                 if (_throwNext)

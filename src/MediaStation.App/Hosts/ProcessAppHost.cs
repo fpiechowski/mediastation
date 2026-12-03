@@ -600,6 +600,8 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
         if (session.Process is { } own && !own.HasExited && FindWindow(command.AppId, own.Id) is { } ownWindow)
         {
+            // The session keeps the window it reported, so the close target and the observer of the window agree with the Orchestrator.
+            session.Hwnd = ownWindow.Hwnd;
             _post(new AppWindowAttached(command.AppId, ownWindow.Hwnd, own.Id, Adopted: session.Adopted));
         }
 

@@ -195,6 +195,49 @@ public class OrchestratorMoonlightAppModeTests
         Assert.Null(result.Snapshot);
     }
 
+    /// <summary>AD-15: the window-change rule is general (any tile whose host reports another window of the same process), not only Moonlight in app mode.</summary>
+    [Theory]
+    [InlineData("netflix")]
+    [InlineData("plex")]
+    public void The_window_change_rule_applies_to_web_and_native_tiles_too(string appId)
+    {
+        var (orchestrator, _) = Started();
+        Foreground(orchestrator, appId);
+
+        var changed = orchestrator.Handle(new AppWindowAttached(appId, 0x2B3C, RootPid, Adopted: false));
+        var same = orchestrator.Handle(new AppWindowAttached(appId, 0x2B3C, RootPid, Adopted: false));
+        var otherRoot = orchestrator.Handle(new AppWindowAttached(appId, 0x3C4D, RootPid + 1, Adopted: false));
+
+        var managed = Assert.IsType<SetManagedWindows>(Assert.Single(changed.Commands, c => c is not ReportForeground));
+        Assert.Equal([new ManagedWindow(0x2B3C, RootPid)], managed.Apps);
+        Assert.Null(changed.Snapshot);
+        Assert.Empty(same.Commands);
+        Assert.Empty(otherRoot.Commands);
+    }
+
+    /// <summary>A clean exit code does not change the close of a tile: in <c>Stopping</c> the exit settles the stop whatever the code is (AD-10).</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void An_exit_in_stopping_settles_the_stop_the_same_way_with_or_without_a_code(int code)
+    {
+        var withCode = AppModeOrchestrator();
+        var without = AppModeOrchestrator();
+        foreach (var orchestrator in new[] { withCode, without })
+        {
+            Background(orchestrator, AppId);
+            orchestrator.Handle(new CloseApp(AppId));
+        }
+
+        var resultWithCode = withCode.Handle(new ProcessExited(AppId, code));
+        var resultWithout = without.Handle(new ProcessExited(AppId));
+
+        Assert.Equal(resultWithout.Commands.Select(c => c.GetType()), resultWithCode.Commands.Select(c => c.GetType()));
+        var snapshot = Assert.IsType<ShellSnapshot>(resultWithCode.Snapshot);
+        Assert.Equal(StateOf(Assert.IsType<ShellSnapshot>(resultWithout.Snapshot), AppId), StateOf(snapshot, AppId));
+        Assert.Equal(AppLifecycleState.NotRunning, StateOf(snapshot, AppId));
+    }
+
     [Fact]
     public void Returning_from_the_background_after_a_window_change_activates_the_new_window()
     {
