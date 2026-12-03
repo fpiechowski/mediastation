@@ -81,7 +81,7 @@ deferred: []
 - [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis DW-418: linia `Update`, w kształcie wzoru z Code Map, z autorem `Dev 3.1 (epic-mapa-pokrycia)`, maszyną ustaloną według AGENTS.md („Current machine”), słowem „zamknięte”, pełnym SHA commitu poprawki i dowodem (self-test w obu edycjach, `dotnet test`, bramka); linia `status:` zmieniona na `done` -- ticket zamyka DW-418.
 
 **Acceptance Criteria:**
-- Given gałąź z tą zmianą, when `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` i `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` biegną, then każdy kończy się exit 0 i linią `SELFTEST PASS (28 cases)`, a linie `PASS selftest logdir-stale`, `logdir-empty`, `logdir-foreign`, `logdir-locked`, `logdir-file` są w wyjściu.
+- Given gałąź z tą zmianą, when `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` i `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` biegną, then każdy kończy się exit 0 i linią `SELFTEST PASS (30 cases)`, a linie `PASS selftest logdir-stale`, `logdir-empty`, `logdir-foreign`, `logdir-locked`, `logdir-unreadable`, `logdir-file`, `logdir-mutex` są w wyjściu. (Liczba zmieniona w niezależnym przeglądzie: 28 → 30, przypadki `logdir-mutex` i `logdir-unreadable`.)
 - Given folder `-LogDir` bez `.gate-logdir` z jednym plikiem, when bramka biegnie z tym `-LogDir`, then wyjście ma `FAIL gate-logdir` z powodem i ostatnią linię `GATE FAIL`, exit 1, a plik ma tę samą zawartość co przed biegiem (przypadek `logdir-foreign`).
 - Given gałąź z tą zmianą, when `dotnet test MediaStation.slnx --filter "Category!=Desktop"` biegnie, then exit 0, 0 nieudanych, 0 pominiętych, w tym `RunGatesScriptTests` i `RunGatesSelfTestTests`.
 - Given świeży `%TEMP%\mediastation-briefs\3.1-gate` (nie istnieje przed biegiem), when `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.1` biegnie raz, then ostatnia linia to `GATE PASS`, exit 0, a folder ma `.gate-logdir`.
@@ -162,8 +162,8 @@ function Initialize-GateLogDir {
 
 **Commands:**
 - `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~RunGates"` -- expected: exit 0, nowe testy tekstu i `RunGatesSelfTestTests` zielone.
-- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` -- expected: exit 0, ostatnia linia `SELFTEST PASS (28 cases)`.
-- `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` -- expected: exit 0, ostatnia linia `SELFTEST PASS (28 cases)`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` -- expected: exit 0, ostatnia linia `SELFTEST PASS (30 cases)` (28 w pierwotnym planie).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` -- expected: exit 0, ostatnia linia `SELFTEST PASS (30 cases)` (28 w pierwotnym planie).
 - `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- expected: exit 0, 0 failed, 0 skipped. Całe wyjście każdego pełnego biegu do pliku, który podaje brief etapu (np. `%TEMP%\mediastation-briefs\3.1-dev-test-<k>.log`); ścieżkę i nazwę każdego czerwonego testu zapisać w planie.
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.1 *> $env:TEMP\mediastation-briefs\3.1-dev-gate.log`, raz, po wszystkich zmianach -- expected: exit 0, ostatnia linia `GATE PASS`, `DOTNET ... failed=0 skipped=0`; przed biegiem sprawdzić, że `%TEMP%\mediastation-briefs\3.1-gate` nie istnieje albo ma `.gate-logdir`.
 
@@ -206,3 +206,41 @@ Status: built. Dev stage (bmad-build-auto, `3.1 full`), ran on ALDER (B760 Pro R
 **Follow-up review recommended: true** (dwa wpisy medium załatane w pierwszym przebiegu). Niezweryfikowane ryzyko: gałąź `could not read` (folder, którego nie da się wylistować) nie ma przypadku self-testu; jest tylko w kodzie i w teście tekstu. Dowód uruchomieniowy wymagałby folderu bez prawa odczytu.
 
 **Open:** brak decyzji do podjęcia. Na ALDER jest 17 starych folderów `%TEMP%\mediastation-briefs\<ref>-gate` bez znacznika; bieg z takim `-Ref` da `FAIL gate-logdir` (zamierzone); folderów innych refów nie usuwano.
+
+## Independent review
+
+Review 3.1 (`bmad-review`, pełny przegląd: soczewki adversarial, edge-case-hunter, verification-gap), 2026-12-03 (auto), ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Diff gałęzi `ticket/3.1-bramka-jest-wlascicielem-folderu-logdir-dw-418` względem bazy `aeff50822afa54ca73f0b1dc7717b60a9e8a591a` (commity `3add0b8`, `e72b39b`, `9264767`); `claims` = ten plan. `## Review Triage Log` wyżej nie był podstawą oceny.
+
+**Decyzja (auto), 2026-12-03:** folder `-LogDir` ze znacznikiem nie jest usuwany w całości. Skrypt usuwa całą jego zawartość poza znacznikiem; folder i znacznik zostają, a znacznik jest zapisywany na nowo. Skutek dla liczb bramki jest ten sam (żaden plik starego biegu nie zostaje), a znikają trzy błędy: powłoka z bieżącym folderem `-LogDir` blokowała usunięcie folderu przy każdym biegu, folder w stanie „delete pending” psuł `CreateDirectory`, a `Remove-Item $Path -Recurse` usuwał znacznik przed folderem (komentarz „the marker last” był nieprawdziwy). Intencja („usuwa go na starcie … tworzy folder na nowo”) mówi o usunięciu folderu; to jest odstępstwo w sposobie, nie w skutku.
+
+**Triage (26 znalezisk: VG = verification-gap, E = edge-case-hunter, A = adversarial):**
+- `[patch]` E1, E2, E8, A4, A5: usuwanie samego folderu (delete pending, bieżący folder powłoki, znacznik nie był ostatni) — decyzja wyżej.
+- `[patch]` E3: porażka usuwania liczona po pustym `Message` — flaga `$deleteFailed`.
+- `[patch]` E5, A10: `KeepFile` przechodził, gdy pliku nie było albo był folderem — teraz to problem przypadku.
+- `[patch]` VG1, A12 (część), A8: gałąź `could not read` bez przypadku uruchomieniowego (ryzyko z `## Auto Run Result`) — nowy seed `unreadable` (reguła ACL Deny `ListDirectory` dla bieżącego użytkownika, zdejmowana w `finally` przed sprawdzeniem plików) i przypadek `logdir-unreadable`: `FAIL gate-logdir`, `could not read`, znacznik nie powstaje, `foreign.txt` nietknięty. Ten przypadek potwierdza też, że `Test-Path -PathType Container` widzi folder bez prawa listowania (A8 nie zachodzi). `MinimumCases = 30`, nazwa w `The_self_test_has_the_cases_of_the_log_folder`.
+- `[patch]` A11: `MinSeconds = 1` nie dowodził ponowień — powód ma teraz `after 3 tries`, a `logdir-locked` sprawdza ten tekst.
+- `[patch]` A3: powód dla obcego folderu kazał go usunąć (agent w trybie auto mógłby to zrobić) — teraz: „give another -LogDir, or examine it and delete it by hand if it is a gate folder from before ticket 3.1”.
+- `[patch]` E7, A15: `Join-Path(` bez spacji (łatka z pierwszego przeglądu była niepełna) — przywrócone `Join-Path (`.
+- `[patch]` E9: AC i komendy planu mówiły `28 cases` — teraz 30, z adnotacją.
+- `[defer]` A2: wytyczne Leadów (`fp-lead-core.toml`, `ticket-builds.md`) nie znają `FAIL gate-logdir` — DW-NEW-3.1-1 (brief zabrania zmian w `fp-lead-core.toml`).
+- `[defer]` E4, A6: dowiązania w 5.1 przy `Remove-Item -Recurse` — DW-NEW-3.1-2.
+- `[defer]` A16: okno ponowień około 1 s — DW-NEW-3.1-3.
+- `[reject]` A1: stare foldery `<ref>-gate` bez znacznika dają `FAIL` — zamierzone (Design Notes, „Jednorazowe przejście”); instrukcja dla Leadów w DW-NEW-3.1-1.
+- `[reject]` A7: pusty folder bez znacznika zostaje przejęty — decyzja planu (Boundaries, „Pusty folder bez znacznika jest dozwolony”); znacznik mówi, że folder należy do bramki.
+- `[reject]` A9: dwa biegi z różnym `-MutexName` na tym samym `-LogDir` — `-MutexName` to parametr self-testu; AD-20 wymaga jednego mutexu bramki.
+- `[reject]` A13, A14: testy tekstu kruche i nie widzą innych sposobów usuwania — verify (3) wymaga testu tekstu; zachowanie pilnują przypadki uruchomieniowe (`logdir-*` w obu edycjach).
+- `[reject]` E6: wyjątek w `New-LogDirSeed` przerywa self-test — skutek to czerwony self-test (brak `SELFTEST PASS`), nie fałszywa zieleń.
+- `[reject]` A12 (część): brak przypadku „dwa biegi pod rząd” — `logdir-stale` daje ten sam stan, a etap dev zrobił dwa prawdziwe biegi na `3.1-gate`.
+
+**Zmiany:** commit `e624eb34296f7692ea883a90679f025af1926503` (`tools/run-gates.ps1`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`); plan i `deferred-work.md` (DW-418: linia `Update`; DW-NEW-3.1-1 … 3) w commicie dokumentacji po nim.
+
+**Weryfikacja (ran on ALDER; logi w `%TEMP%\mediastation-briefs\`):**
+
+| Komenda | Commit | Kod wyjścia | Wynik |
+|---|---|---|---|
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` (5.1) | drzewo = `e624eb3` | 0 | `SELFTEST PASS (30 cases)`, w tym 7 przypadków `logdir-*`; log `3.1-review-selftest-51.log` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` | drzewo = `e624eb3` | 0 | `SELFTEST PASS (30 cases)`; log `3.1-review-selftest-7.log`; po obu biegach brak folderów `run-gates-selftest-*` w `%TEMP%` (reguła ACL zdjęta) |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | drzewo = `e624eb3` | 0 | total 5910, failed 0, skipped 0; log `3.1-review-test-1.log`; czerwonych testów brak |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.1-review` (folder `3.1-review-gate` nie istniał) | `e624eb3` | 0 | `DOTNET passed=5910 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=30`, ostatnia linia `GATE PASS`; log `3.1-review-gate.log`; folder ma `.gate-logdir` |
+
+Verify wpisu `id = 1`: (1) zielone; (2) przypadki „stary plik znika” (`logdir-stale`), „folder bez znacznika nietknięty, `FAIL gate-logdir`” (`logdir-foreign`), „plik zajęty, `FAIL gate-logdir`, żaden krok nie biegnie” (`logdir-locked`) PASS w 5.1 i pwsh; (3) `Only_Initialize_GateLogDir_deletes_...` zielony; (4) `GATE PASS`. Pozycje żywe: `not-applicable`, powód `live checks off`. Foldery `<ref>-gate` innych refów nie były ruszane.
