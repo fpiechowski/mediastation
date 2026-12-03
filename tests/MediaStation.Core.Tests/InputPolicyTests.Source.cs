@@ -20,6 +20,14 @@ public partial class InputPolicyTests
         var decision = policy.OnKey(Down(vk, 1000, injected: true));
 
         Assert.True(decision.Swallow);
+        if (kind == ActionKind.Home)
+        {
+            // Home gives its press on the key-up, with the source of the key-down (AD-8, "Długi Home = klawisz Windows").
+            Assert.Empty(decision.Actions);
+            Assert.Equal(Press(kind, ActionSource.Remote, 1100), Assert.Single(policy.OnKey(Up(vk, 1100, injected: true)).Actions));
+            return;
+        }
+
         Assert.Equal(Press(kind, ActionSource.Remote, 1000), Assert.Single(decision.Actions));
     }
 
@@ -31,7 +39,8 @@ public partial class InputPolicyTests
         var decision = policy.OnKey(Down(0xAC, 1000, injected: true));
 
         Assert.True(decision.Swallow);
-        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1000), Assert.Single(decision.Actions));
+        Assert.Empty(decision.Actions);
+        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1100), Assert.Single(policy.OnKey(Up(0xAC, 1100, injected: true)).Actions));
     }
 
     [Fact]
@@ -41,15 +50,15 @@ public partial class InputPolicyTests
 
         policy.OnHidConsumer(new HidConsumerReport(DonglePath, 949, 0x0C, RemoteHomeUsage));
 
+        Assert.Empty(policy.OnKey(Down(0xAC, 1000, injected: true)).Actions);
         Assert.Equal(
-            Press(ActionKind.Home, ActionSource.Keyboard, 1000),
-            Assert.Single(policy.OnKey(Down(0xAC, 1000, injected: true)).Actions));
+            Press(ActionKind.Home, ActionSource.Keyboard, 1005),
+            Assert.Single(policy.OnKey(Up(0xAC, 1005, injected: true)).Actions));
 
-        policy.OnKey(Up(0xAC, 1005, injected: true));
-
+        Assert.Empty(policy.OnKey(Down(0xAC, 1400, injected: true)).Actions);
         Assert.Equal(
-            Press(ActionKind.Home, ActionSource.Keyboard, 1400),
-            Assert.Single(policy.OnKey(Down(0xAC, 1400, injected: true)).Actions));
+            Press(ActionKind.Home, ActionSource.Keyboard, 1450),
+            Assert.Single(policy.OnKey(Up(0xAC, 1450, injected: true)).Actions));
     }
 
     [Fact]
@@ -58,19 +67,21 @@ public partial class InputPolicyTests
         var (policy, _, _) = Create();
 
         var first = policy.OnKey(Down(0xAC, 1000));
-        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1000), Assert.Single(first.Actions));
+        Assert.Empty(first.Actions);
 
-        // Autorepeat bez key-up, key-up i ponowny key-down tego samego VK w oknie scalania nie dają drugiej Action.
+        // Autorepeat without a key-up, the key-up and a new key-down of the same VK inside the window give no second Action.
         Assert.Empty(policy.OnKey(Down(0xAC, 1030)).Actions);
-        Assert.Empty(policy.OnKey(Up(0xAC, 1050)).Actions);
+        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1050), Assert.Single(policy.OnKey(Up(0xAC, 1050)).Actions));
         var again = policy.OnKey(Down(0xAC, 1100));
         Assert.True(again.Swallow);
         Assert.Empty(again.Actions);
-        policy.OnKey(Up(0xAC, 1120));
+        Assert.Empty(policy.OnKey(Up(0xAC, 1120)).Actions);
 
-        // Drugie naciśnięcie po oknie scalania jest nowym Home.
-        var second = policy.OnKey(Down(0xAC, 1000 + InputPolicy.HomeCoalesceMs));
-        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1000 + InputPolicy.HomeCoalesceMs), Assert.Single(second.Actions));
+        // The second press after the window is a new Home: its press comes on its key-up.
+        Assert.Empty(policy.OnKey(Down(0xAC, 1000 + InputPolicy.HomeCoalesceMs)).Actions);
+        Assert.Equal(
+            Press(ActionKind.Home, ActionSource.Keyboard, 1000 + InputPolicy.HomeCoalesceMs + 50),
+            Assert.Single(policy.OnKey(Up(0xAC, 1000 + InputPolicy.HomeCoalesceMs + 50)).Actions));
     }
 
     [Fact]
@@ -78,11 +89,13 @@ public partial class InputPolicyTests
     {
         var (policy, _) = RoutedWildcard(InputMode.Shell, null);
 
-        Assert.Single(policy.OnKey(Down(0xAC, 1000)).Actions);
+        Assert.Empty(policy.OnKey(Down(0xAC, 1000)).Actions);
 
         var second = policy.OnKey(Down(0x24, 1010));
         Assert.True(second.Swallow);
         Assert.Empty(second.Actions);
+        Assert.Empty(policy.OnKey(Up(0x24, 1020)).Actions);
+        Assert.Single(policy.OnKey(Up(0xAC, 1030)).Actions);
     }
 
     [Fact]
@@ -92,10 +105,11 @@ public partial class InputPolicyTests
 
         policy.OnHidConsumer(new HidConsumerReport(DonglePath, 990, 0x0C, RemoteHomeUsage));
         var first = policy.OnKey(Down(0xAC, 1000, injected: true));
-        policy.OnKey(Up(0xAC, 1010, injected: true));
+        var firstUp = policy.OnKey(Up(0xAC, 1010, injected: true));
         var echo = policy.OnKey(Down(0xAC, 1020, injected: true));
 
-        Assert.Equal(Press(ActionKind.Home, ActionSource.Remote, 1000), Assert.Single(first.Actions));
+        Assert.Empty(first.Actions);
+        Assert.Equal(Press(ActionKind.Home, ActionSource.Remote, 1010), Assert.Single(firstUp.Actions));
         Assert.True(echo.Swallow);
         Assert.Empty(echo.Actions);
     }
@@ -105,14 +119,15 @@ public partial class InputPolicyTests
     {
         var (policy, _, _) = Create();
 
-        Assert.Single(policy.OnKey(Down(0xAC, 1000)).Actions);
-        policy.OnKey(Up(0xAC, 1010));
+        Assert.Empty(policy.OnKey(Down(0xAC, 1000)).Actions);
+        Assert.Single(policy.OnKey(Up(0xAC, 1010)).Actions);
 
         Assert.Empty(policy.OnKey(Down(0xAC, 1000 + InputPolicy.HomeCoalesceMs - 1)).Actions);
-        policy.OnKey(Up(0xAC, 1000 + InputPolicy.HomeCoalesceMs));
+        Assert.Empty(policy.OnKey(Up(0xAC, 1000 + InputPolicy.HomeCoalesceMs)).Actions);
 
-        // Zdławiony key-down nie przesuwa okna: liczy się od ostatniej Action.
-        Assert.Single(policy.OnKey(Down(0xAC, 1000 + InputPolicy.HomeCoalesceMs)).Actions);
+        // A swallowed key-down does not move the window: it counts from the key-down that began the press.
+        Assert.Empty(policy.OnKey(Down(0xAC, 1000 + InputPolicy.HomeCoalesceMs)).Actions);
+        Assert.Single(policy.OnKey(Up(0xAC, 1000 + InputPolicy.HomeCoalesceMs + 10)).Actions);
     }
 
     [Fact]
@@ -120,7 +135,7 @@ public partial class InputPolicyTests
     {
         var (policy, _, _) = Create();
 
-        Assert.Single(policy.OnKey(Down(0xAC, 1000)).Actions);
+        Assert.Empty(policy.OnKey(Down(0xAC, 1000)).Actions);
 
         var back = policy.OnKey(Down(0xA6, 1010));
         Assert.Equal(Press(ActionKind.Back, ActionSource.Keyboard, 1010), Assert.Single(back.Actions));
@@ -133,9 +148,10 @@ public partial class InputPolicyTests
 
         policy.OnHidConsumer(new HidConsumerReport(DonglePath, 1010, 0x0C, RemoteHomeUsage));
 
+        Assert.Empty(policy.OnKey(Down(0xAC, 1000, injected: true)).Actions);
         Assert.Equal(
-            Press(ActionKind.Home, ActionSource.Keyboard, 1000),
-            Assert.Single(policy.OnKey(Down(0xAC, 1000, injected: true)).Actions));
+            Press(ActionKind.Home, ActionSource.Keyboard, 1050),
+            Assert.Single(policy.OnKey(Up(0xAC, 1050, injected: true)).Actions));
     }
 
     [Fact]
@@ -159,9 +175,10 @@ public partial class InputPolicyTests
 
         policy.OnHidConsumer(new HidConsumerReport(path, 990, usagePage, usage));
 
+        Assert.Empty(policy.OnKey(Down(0xAC, 1000, injected: true)).Actions);
         Assert.Equal(
-            Press(ActionKind.Home, ActionSource.Keyboard, 1000),
-            Assert.Single(policy.OnKey(Down(0xAC, 1000, injected: true)).Actions));
+            Press(ActionKind.Home, ActionSource.Keyboard, 1050),
+            Assert.Single(policy.OnKey(Up(0xAC, 1050, injected: true)).Actions));
     }
 
     [Theory]
@@ -175,6 +192,13 @@ public partial class InputPolicyTests
         var decision = policy.OnKey(Down(vk, 1000, injected: true));
 
         Assert.True(decision.Swallow);
+        if (kind == ActionKind.Home)
+        {
+            Assert.Empty(decision.Actions);
+            Assert.Equal(Press(kind, ActionSource.Keyboard, 1050), Assert.Single(policy.OnKey(Up(vk, 1050, injected: true)).Actions));
+            return;
+        }
+
         Assert.Equal(Press(kind, ActionSource.Keyboard, 1000), Assert.Single(decision.Actions));
     }
 
@@ -184,12 +208,13 @@ public partial class InputPolicyTests
         var (policy, _, _) = Create();
 
         policy.OnHidConsumer(new HidConsumerReport(DonglePath, 990, 0x0C, RemoteHomeUsage));
-        var first = policy.OnKey(Down(0xAC, 1000, injected: true));
-        policy.OnKey(Up(0xAC, 1010, injected: true));
-        var second = policy.OnKey(Down(0xAC, 1400, injected: true));
+        Assert.Empty(policy.OnKey(Down(0xAC, 1000, injected: true)).Actions);
+        var firstUp = policy.OnKey(Up(0xAC, 1010, injected: true));
+        Assert.Empty(policy.OnKey(Down(0xAC, 1400, injected: true)).Actions);
+        var secondUp = policy.OnKey(Up(0xAC, 1450, injected: true));
 
-        Assert.Equal(Press(ActionKind.Home, ActionSource.Remote, 1000), Assert.Single(first.Actions));
-        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1400), Assert.Single(second.Actions));
+        Assert.Equal(Press(ActionKind.Home, ActionSource.Remote, 1010), Assert.Single(firstUp.Actions));
+        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1450), Assert.Single(secondUp.Actions));
     }
 
     [Fact]
@@ -356,7 +381,8 @@ public partial class InputPolicyTests
         var down = policy.OnKey(Down(0xAC, 1000, injected: true));
 
         Assert.True(down.Swallow);
-        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1000), Assert.Single(down.Actions));
+        Assert.Empty(down.Actions);
+        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1100), Assert.Single(policy.OnKey(Up(0xAC, 1100, injected: true)).Actions));
     }
 
     // ── Wildcard `*` ──────────────────────────────────────────────────────────
@@ -398,7 +424,8 @@ public partial class InputPolicyTests
         var decision = policy.OnKey(Down(0xAC, 1000, injected: true));
 
         Assert.True(decision.Swallow);
-        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1000), Assert.Single(decision.Actions));
+        Assert.Empty(decision.Actions);
+        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1100), Assert.Single(policy.OnKey(Up(0xAC, 1100, injected: true)).Actions));
     }
 
     [Fact]

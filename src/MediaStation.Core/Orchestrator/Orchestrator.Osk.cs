@@ -174,7 +174,7 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnOskAction(ActionMessage action, OskSession osk)
     {
-        if (action.Kind == ActionKind.Home)
+        if (action is { Kind: ActionKind.Home, Phase: ActionPhase.Press })
         {
             // Over an app, LeaveForeground routes on its own; over the home screen nothing does, so the keyboard puts the shell routing back first.
             var hidden = CloseOsk(OskReasons.Exit, restoreRouting: osk.AppId is null, OskCloseAction.Home, withSnapshot: false);

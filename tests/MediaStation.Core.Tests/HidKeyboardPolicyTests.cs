@@ -174,11 +174,14 @@ public class HidKeyboardPolicyTests
 
         var hid = policy.OnHidConsumer(Report(950, 0x0223));
         var key = policy.OnKey(new KeyStroke(0xAC, KeyTransition.Down, true, 1000));
+        var keyUp = policy.OnKey(new KeyStroke(0xAC, KeyTransition.Up, true, 1050));
 
+        // The one action is the press on the key-up (AD-8, "Długi Home = klawisz Windows"), with the source of the key-down.
         Assert.Empty(hid.Actions);
+        Assert.Empty(key.Actions);
         Assert.Equal(
-            new Contracts.Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1000),
-            Assert.Single(key.Actions));
+            new Contracts.Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1050),
+            Assert.Single(keyUp.Actions));
     }
 
     [Fact]

@@ -136,7 +136,9 @@ public sealed class InputHubOskBackTests
         using var rig = new Rig(Probe(window));
 
         Assert.True(rig.KeyboardHomeDown());
+        Assert.Empty(rig.Drain());
 
+        Assert.True(rig.KeyboardHomeUp());
         Assert.Equal(ActionKind.Home, Assert.Single(rig.Drain()).Kind);
     }
 
@@ -448,6 +450,9 @@ public sealed class InputHubOskBackTests
 
         /// <summary>One keyboard Home key-down through the hub's hook seam; returns whether the hook swallowed it.</summary>
         public bool KeyboardHomeDown() => Key(HomeKey, down: true, injected: false, HidTime + 20);
+
+        /// <summary>The key-up of that Home: the press comes on it (AD-8, "Długi Home = klawisz Windows"); returns whether the hook swallowed it.</summary>
+        public bool KeyboardHomeUp() => Key(HomeKey, down: false, injected: false, HidTime + 120);
 
         private bool Key(uint vk, bool down, bool injected, uint time)
         {

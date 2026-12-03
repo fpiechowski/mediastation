@@ -259,6 +259,14 @@ public partial class InputPolicyTests
         var down = policy.OnKey(Down(virtualKey, 1000));
 
         Assert.True(down.Swallow);
+        if (kind == ActionKind.Home)
+        {
+            // Home from the hook gives its press on the key-up (AD-8, "Długi Home = klawisz Windows").
+            Assert.Empty(down.Actions);
+            Assert.Equal(Press(kind, ActionSource.Keyboard, 1100), Assert.Single(policy.OnKey(Up(virtualKey, 1100)).Actions));
+            return;
+        }
+
         Assert.Equal(Press(kind, ActionSource.Keyboard, 1000), Assert.Single(down.Actions));
     }
 
@@ -276,7 +284,11 @@ public partial class InputPolicyTests
         var down = policy.OnKey(Down(0xAC, 1000));
 
         Assert.True(down.Swallow);
-        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1000), Assert.Single(down.Actions));
+        Assert.Empty(down.Actions);
+
+        var up = policy.OnKey(Up(0xAC, 1100));
+        Assert.True(up.Swallow);
+        Assert.Equal(Press(ActionKind.Home, ActionSource.Keyboard, 1100), Assert.Single(up.Actions));
     }
 
     [Theory]
@@ -422,19 +434,20 @@ public partial class InputPolicyTests
         // Key-up połkniętego Home ginie (secure desktop, zablokowana stacja): bez wygaszania Home byłby martwy.
         var first = policy.OnKey(Down(0xAC, 1000));
         Assert.True(first.Swallow);
-        Assert.Single(first.Actions);
+        Assert.Empty(first.Actions);
 
         // Do granicy MaxRepeatHoldMs wpis jest świeży: to autorepeat, połykany bez Actions.
         var beforeBound = policy.OnKey(Down(0xAC, 1000 + InputPolicy.MaxRepeatHoldMs));
         Assert.True(beforeBound.Swallow);
         Assert.Empty(beforeBound.Actions);
 
-        // Po granicy key-down zaczyna nowe naciśnięcie i daje Action.
+        // Po granicy key-down zaczyna nowe naciśnięcie: bez Action na key-down (press przychodzi na key-up, AD-8), ale z nowym terminem.
         var afterBound = policy.OnKey(Down(0xAC, 1000 + InputPolicy.MaxRepeatHoldMs + 1));
         Assert.True(afterBound.Swallow);
+        Assert.Empty(afterBound.Actions);
         Assert.Equal(
-            Press(ActionKind.Home, ActionSource.Keyboard, 1000 + InputPolicy.MaxRepeatHoldMs + 1),
-            Assert.Single(afterBound.Actions));
+            Press(ActionKind.Home, ActionSource.Keyboard, 1000 + InputPolicy.MaxRepeatHoldMs + 100),
+            Assert.Single(policy.OnKey(Up(0xAC, 1000 + InputPolicy.MaxRepeatHoldMs + 100)).Actions));
     }
 
     [Fact]

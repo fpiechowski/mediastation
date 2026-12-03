@@ -121,11 +121,13 @@ public class ForegroundGateTests
         var down = policy.OnKey(Down(0xAC, 1000, injected: true));
         var up = policy.OnKey(Up(0xAC, 1050));
 
+        // Home gives its press on the key-up, with the source of the key-down (AD-8, "Długi Home = klawisz Windows").
         Assert.True(down.Swallow);
-        Assert.Equal(
-            new Contracts.Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1000),
-            Assert.Single(down.Actions));
+        Assert.Empty(down.Actions);
         Assert.True(up.Swallow);
+        Assert.Equal(
+            new Contracts.Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1050),
+            Assert.Single(up.Actions));
     }
 
     [Fact]
@@ -340,7 +342,9 @@ public class ForegroundGateTests
         policy.OnHidConsumer(new HidConsumerReport(DonglePath, 1970, 0x0C, 0x0223));
         var remote = policy.OnKey(Down(0xAC, 2000, injected: true));
         Assert.True(remote.Swallow);
-        Assert.Equal(ActionKind.Home, Assert.Single(remote.Actions).Kind);
+        Assert.Empty(remote.Actions);
+        var remoteUp = policy.OnKey(Up(0xAC, 2050));
+        Assert.Equal(ActionKind.Home, Assert.Single(remoteUp.Actions).Kind);
 
         // The shell on top (no ghost over it) is managed again.
         window.Value = new ForegroundWindowInfo(100, 4000);

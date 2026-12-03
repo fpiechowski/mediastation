@@ -64,7 +64,7 @@ public sealed partial class Orchestrator
 
         switch (message)
         {
-            case ActionMessage { Kind: ActionKind.Home } or LaunchApp or CloseApp or RestartApp or SystemResumed:
+            case ActionMessage { Kind: ActionKind.Home, Phase: ActionPhase.Press } or LaunchApp or CloseApp or RestartApp or SystemResumed:
                 foreach (var app in _apps)
                 {
                     EndLeave(app.AppId, commands);
