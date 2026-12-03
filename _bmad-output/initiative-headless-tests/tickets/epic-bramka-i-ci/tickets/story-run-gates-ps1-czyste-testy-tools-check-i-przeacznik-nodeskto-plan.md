@@ -3,7 +3,7 @@ title: 'run-gates.ps1: czyste testy tools/check-* i przełącznik -NoDesktop'
 type: feature
 ticket: '6'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '2c1b4b69146622625eb3a9f554db266e5d44cea5'
 route: full
 route_source: pinned
