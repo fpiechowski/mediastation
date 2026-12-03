@@ -3,7 +3,7 @@ title: 'Self-test bramki biegnie w CI i ma brakujące przypadki'
 type: feature
 ticket: '14'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '0268d494a17798d3366493ba2077636cb5159003'
 route: full
 route_source: pinned
