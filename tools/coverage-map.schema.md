@@ -1,0 +1,55 @@
+# Schema of `tools/coverage-map.json`
+
+The coverage map says, for each step of a live check and each desktop test, what covers it. It is defined by AD-22 in `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`. The map test (ticket 3.3, the last step of the gate) checks this schema. A rule here that the test does not check yet is marked "not checked yet".
+
+The file is JSON, ASCII only, with no BOM. Windows PowerShell 5.1 (`ConvertFrom-Json`), PowerShell 7 and Node (`JSON.parse`) all read it.
+
+## File
+
+```json
+{ "schemaVersion": 1, "items": [ ... ] }
+```
+
+| Field | Type | Rule |
+|---|---|---|
+| `schemaVersion` | number | Required. It is `1`. A change of this schema raises it. |
+| `items` | array | Required. One object for each item, in any order. |
+
+## Item
+
+An item has no field other than the ones below.
+
+| Field | Type | Required | Rule |
+|---|---|---|---|
+| `id` | string | always | Unique. It never changes, and a removed `id` is never used again. Forms: `<check>#<step>` (for example `check-release-package#2`), `desktop:<full class name>`, `desktop:check-checks-module#<case>`. `<check>` is the file name of the check without `.ps1`. `<step>` is an element of the `$Steps` of that check, the same text as in its `STEP <id> ...` line. |
+| `status` | string | always | `covered`, `live-only` or `gap`. |
+| `tests` | array of string | `covered` only | At least one name. It is absent for `live-only` and `gap`. Each name is `<runner>:<id>` (see "Tests"). |
+| `reason` | string | `live-only` and `gap` | Why a test does not cover the item. Optional for `covered`. |
+| `owner` | string | `gap` only | The epic (`epic-<slug>`) or the ticket ref that closes the gap. |
+| `excluded` | string | no | A `DW-<n>` entry. It marks a step that is a known red step. The live run script scores that step `excluded`, not FAIL. The check itself still prints `PASS` or `FAIL` in its STEP line: `excluded` is not a result of the STEP line. |
+| `needsPerson` | boolean | no | Only `true`. The step waits for a person, so the item belongs to the acceptance (L8). |
+| `run` | string | `live-only` and `gap` | The live check as a person starts it: the file from the root of the repository and its parameters, without a step. |
+
+## Tests
+
+`<runner>:<id>`. The runner is one of this closed list.
+
+| Runner | `<id>` |
+|---|---|
+| `dotnet` | `Namespace.Class.Method` |
+| `vitest`, `vitest-edge` | `<path from web/>#<describe and it names joined with ' > '>` |
+| `node` | `<path from the repository root>#<test name>` |
+| `selftest` | `<check>#<case>`: a case of the `-SelfTest` of the check, with the name that the case prints after `PASS ` |
+| `check` | `<check>#<case>`: a case of a pure check from the table of the gate |
+
+The map test accepts a name only when the gate inventory of the same run has it as executed and passed (not checked yet: the inventory comes with ticket 3.5).
+
+## The STEP line
+
+A live check declares its steps in one literal, `$Steps = @(...)`, and prints one line for each step:
+
+```
+STEP <id> PASS|FAIL|NOT-APPLICABLE|COULD-NOT-RUN [<reason>]
+```
+
+`Write-StepResult` in `tools/MediaStation.Checks.psm1` prints it, and `Get-StepLineProblems` counts the lines of an output against `$Steps`. A reason is allowed only with `NOT-APPLICABLE` and `COULD-NOT-RUN`. It is `no-hardware:<kind>`, `limit`, `no-session`, `no-profile`, `lock`, `busy`, `locked`, `user-returned` or `needs-person`.

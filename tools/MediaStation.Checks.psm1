@@ -1573,6 +1573,69 @@ function Complete-Step {
     foreach ($problem in $Found) { $Failures.Add("${Name}: $problem"); Note "  PROBLEM: $problem" }
 }
 
+# --- The STEP line (AD-22): one line per declared step of a live check. The format has this one home. ---
+# `STEP <id> <result>` or `STEP <id> <result> <reason>`, one space between the fields. <id> is an element of the `$Steps` of the check
+# (not the `id` of the coverage map, which is `<check>#<id>`). The reason is allowed with NOT-APPLICABLE and COULD-NOT-RUN only.
+
+$script:StepResults = @('PASS', 'FAIL', 'NOT-APPLICABLE', 'COULD-NOT-RUN')
+$script:StepReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person')
+
+function Get-StepFieldProblems {
+    # The problems of the three fields of one STEP line; an empty list when they are valid. Shared by Write-StepResult and Get-StepLineProblems.
+    param([string]$Id, [string]$Result, [string]$Reason)
+    $problems = New-Object System.Collections.Generic.List[string]
+    # \z, not $: a `$` anchor also matches before a final line feed, and an id or a reason with one would print two lines.
+    if ($Id -cnotmatch '^[0-9A-Za-z][0-9A-Za-z-]*\z') { $problems.Add("the step id '$Id' is not a step id (^[0-9A-Za-z][0-9A-Za-z-]*$)") }
+    if ($script:StepResults -cnotcontains $Result) { $problems.Add("the result '$Result' is not one of $($script:StepResults -join ', ')") }
+    elseif ($Reason.Length -gt 0) {
+        if ($Result -ceq 'PASS' -or $Result -ceq 'FAIL') { $problems.Add("the result $Result takes no reason, got '$Reason'") }
+        elseif ($script:StepReasons -cnotcontains $Reason -and $Reason -cnotmatch '^no-hardware:[a-z0-9][a-z0-9-]*\z') {
+            $problems.Add("the reason '$Reason' is not on the list (no-hardware:<kind>, $($script:StepReasons -join ', '))")
+        }
+    }
+    return $problems.ToArray()
+}
+
+function Write-StepResult {
+    # Prints one STEP line of a live check. A field that is not valid throws and prints nothing.
+    # -Ledger (a HashSet of the check) makes a second line for the same -Id throw, so a check cannot print one step twice.
+    param(
+        [string]$Id = '',
+        [ValidateSet('PASS', 'FAIL', 'NOT-APPLICABLE', 'COULD-NOT-RUN')][string]$Result,
+        [string]$Reason = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $problems = @(Get-StepFieldProblems -Id $Id -Result $Result -Reason $Reason)
+    if ($problems.Count -gt 0) { throw "Write-StepResult: $($problems -join '; ')" }
+    if ($null -ne $Ledger -and -not $Ledger.Add($Id)) { throw "Write-StepResult: the step '$Id' has a STEP line already" }
+    if ($Reason.Length -gt 0) { Write-Host "STEP $Id $Result $Reason" } else { Write-Host "STEP $Id $Result" }
+}
+
+function Get-StepLineProblems {
+    # Counts the STEP lines of the output of a check against its declared steps: one line for each, none for a step that is not declared,
+    # and every line of a valid shape. -Lines is the output (a line without the prefix `STEP ` is not read); -Steps is the `$Steps` of the check.
+    param([string[]]$Lines = @(), [string[]]$Steps = @())
+    $problems = New-Object System.Collections.Generic.List[string]
+    # Ordinal keys: a hashtable ignores case, and `STEP 1B` must not count as the declared step `1b`.
+    $count = New-Object 'System.Collections.Generic.Dictionary[string,int]' ([System.StringComparer]::Ordinal)
+    foreach ($step in $Steps) { $count[$step] = 0 }
+    foreach ($line in $Lines) {
+        if ($null -eq $line -or -not $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { continue }
+        $match = [regex]::Match($line, '^STEP ([^ ]*) ([^ ]*)(?: ([^ ]+))?$')
+        if (-not $match.Success) { $problems.Add("the line '$line' is not 'STEP <id> <result> [<reason>]'"); continue }
+        $id = $match.Groups[1].Value
+        $found = @(Get-StepFieldProblems -Id $id -Result $match.Groups[2].Value -Reason $match.Groups[3].Value)
+        foreach ($found1 in $found) { $problems.Add("the line '$line': $found1") }
+        if ($count.ContainsKey($id)) { $count[$id]++ }
+        elseif ($found.Count -eq 0) { $problems.Add("the line '$line' is of a step that is not declared") }
+    }
+    foreach ($step in $Steps) {
+        if ($count[$step] -eq 0) { $problems.Add("step '$step' has no STEP line") }
+        elseif ($count[$step] -gt 1) { $problems.Add("step '$step' has $($count[$step]) STEP lines, expected 1") }
+    }
+    return $problems.ToArray()
+}
+
 function Read-CheckLog {
     # Every entry of the check's own data root, in order (the files are shared for reading: the app keeps its log open). -Folder is its `logs` folder.
     # Moved from check-supervise.ps1 and check-hotfix-driver.ps1 (ticket 11.19).
@@ -1605,4 +1668,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Get-FreePort, Complete-Step, Read-CheckLog, Save-RunLog, Start-TestTask
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Get-FreePort, Complete-Step, Write-StepResult, Get-StepLineProblems, Read-CheckLog, Save-RunLog, Start-TestTask

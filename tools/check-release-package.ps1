@@ -21,8 +21,17 @@
       6. The user's own log (`-LogsDir`) has no `start` entry of the pid of that process since the check began: `--version` writes no log.
     `<tmp>` is `$env:TEMP\ms-check-release-<ts>-<pid>`; it is removed at the end.
 
+    The steps are declared in `$Steps` (1-6; the sub-step `1b zip name` belongs to step 1). The run prints one line `STEP <id> <result>`
+    for each of them, with Write-StepResult of the module (AD-22), before the VERDICT line. A step with a problem is FAIL, one without is PASS.
+    When the run ends before a step, the step at work is FAIL and each later step is COULD-NOT-RUN. A run that could not start (a bad
+    -Version, no dotnet, no zip at -Zip) gives COULD-NOT-RUN to every step. The lines `PASS <step>`, `FAIL <step>`, `  PROBLEM: ...`,
+    `STOPPED: ...` and VERDICT stay for a person. `tools/coverage-map.json` has one item for each step (`check-release-package#<step>`).
+
     -SelfTest needs no package and no app: the `.sha256` format (good, upper-case hex, a wrong name, two lines, a BOM, CRLF, empty, a
-    wrong hash) and the list of zip entries (complete, no page/runtime.js, a '\' in a name) run on synthetic data.
+    wrong hash) and the list of zip entries (complete, no page/runtime.js, a '\' in a name) run on synthetic data. The nine cases
+    `steps: ...` run the whole live run (Invoke-ReleaseCheck) on fake facts (the -Io seam, no file, no process): they check the exit
+    code and exactly one STEP line for each step and no other, and that the counter (Get-StepLineProblems) finds a missing, a double,
+    an undeclared and a bad STEP line.
 
     Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (no dotnet, or no zip at -Zip).
 
@@ -52,9 +61,10 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
-$RequiredEntries = @('MediaStation.exe', 'page/runtime.js', 'page/drivers/netflix/manifest.json', 'shell/index.html')
+# The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
+$Steps = @('1', '2', '3', '4', '5', '6')
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow; exit 2 }
+$RequiredEntries = @('MediaStation.exe', 'page/runtime.js', 'page/drivers/netflix/manifest.json', 'shell/index.html')
 
 # --- Scoring: pure functions, shared by the live run and -SelfTest ---
 
@@ -91,6 +101,212 @@ function Get-ZipEntryProblems {
 }
 
 function Test-Semver { param([string]$Text) return ($Text -cmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') }
+
+# --- The facts of the live run (the seam) ---
+
+function New-ReleaseCheckIo {
+    # The calls of the live run that touch the machine: what the check does today, and nothing else (DW-202 shape: a hashtable of script blocks).
+    # The self-test passes a hashtable of fake blocks to Invoke-ReleaseCheck instead, so a whole run needs no package, no file and no process.
+    return @{
+        HasDotnet     = { $null -ne (Get-Command dotnet -ErrorAction SilentlyContinue) }
+        BuildPackage  = { param($Version, $OutDir) Invoke-ToolScript (Join-Path $PSScriptRoot 'package.ps1') @('-Version', $Version, '-OutDir', $OutDir) }
+        FileExists    = { param($Path) Test-Path -LiteralPath $Path -PathType Leaf }
+        ResolvePath   = { param($Path) (Resolve-Path -LiteralPath $Path).ProviderPath }
+        ReadBytes     = { param($Path) [System.IO.File]::ReadAllBytes($Path) }
+        GetHash       = { param($Path) (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
+        GetEntries    = {
+            param($Zip)
+            Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+            $archive = [System.IO.Compression.ZipFile]::OpenRead($Zip)
+            try { return @($archive.Entries | ForEach-Object { $_.FullName }) } finally { $archive.Dispose() }
+        }
+        Expand        = {
+            param($Zip, $Dest)
+            Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $Dest)
+        }
+        GetVersionInfo = {
+            param($Exe)
+            $info = (Get-Item -LiteralPath $Exe).VersionInfo
+            [pscustomobject]@{ ProductVersion = $info.ProductVersion; FileVersion = $info.FileVersion }
+        }
+        RunVersion    = {
+            # `MediaStation.exe --version` with stdout and stderr redirected, at most 30 s; a process that runs longer is killed.
+            param($Exe, $WorkDir)
+            $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+            $startInfo.FileName = $Exe
+            $startInfo.Arguments = '--version'
+            $startInfo.WorkingDirectory = $WorkDir
+            $startInfo.UseShellExecute = $false
+            $startInfo.CreateNoWindow = $true
+            $startInfo.RedirectStandardOutput = $true
+            $startInfo.RedirectStandardError = $true
+            $process = [System.Diagnostics.Process]::Start($startInfo)
+            try {
+                $processId = $process.Id
+                $stdoutTask = $process.StandardOutput.ReadToEndAsync()
+                $stderrTask = $process.StandardError.ReadToEndAsync()
+                if (-not $process.WaitForExit(30000)) {
+                    try { $process.Kill() } catch { }
+                    return [pscustomobject]@{ Pid = $processId; TimedOut = $true; ExitCode = $null; Stdout = ''; Stderr = '' }
+                }
+                $process.WaitForExit()
+                return [pscustomobject]@{ Pid = $processId; TimedOut = $false; ExitCode = $process.ExitCode; Stdout = $stdoutTask.Result; Stderr = $stderrTask.Result }
+            }
+            finally { try { if (-not $process.HasExited) { $process.Kill() } } catch { } }
+        }
+        GetLogProblems = { param($LogsDir, $Since, $Pids) Get-UserLogStartProblems -LogsDir $LogsDir -Since $Since -Pids $Pids }
+    }
+}
+
+# --- Live run ---
+
+function Invoke-ReleaseCheck {
+    # The live run, steps 1-6. Returns 0 (PASS), 1 (FAIL) or 2 (could not run). Prints one STEP line for each element of $Steps, before the VERDICT line.
+    param([string]$Version, [string]$Zip, [string]$LogsDir, [hashtable]$Io)
+
+    $ledger = New-Object 'System.Collections.Generic.HashSet[string]'
+    $failures = New-Object System.Collections.Generic.List[string]
+    $current = ''
+
+    function Add-Step {
+        param([string]$Name, [string[]]$Problems)
+        if ($Problems.Count -eq 0) { Write-Host "PASS $Name"; return }
+        Write-Host "FAIL $Name" -ForegroundColor Red
+        foreach ($problem in $Problems) { Write-Host "  PROBLEM: $problem"; $failures.Add("${Name}: $problem") }
+    }
+    function Write-MissingSteps {
+        # A run that ends early still gives every declared step its line: -InProgress (the step at work, '' for none) FAIL, each other one COULD-NOT-RUN (no reason).
+        param([string]$InProgress)
+        foreach ($step in $Steps) {
+            if ($ledger.Contains($step)) { continue }
+            Write-StepResult -Id $step -Result $(if ($step -ceq $InProgress) { 'FAIL' } else { 'COULD-NOT-RUN' }) -Ledger $ledger
+        }
+    }
+    function Write-CouldNotRun {
+        param([string]$Reason)
+        Write-MissingSteps -InProgress ''
+        Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
+        return 2
+    }
+
+    if (-not (Test-Semver $Version)) { return (Write-CouldNotRun "-Version '$Version' is not <major>.<minor>.<patch>[-<prerelease>]") }
+
+    $stamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
+    $tmp = Join-Path ([System.IO.Path]::GetTempPath()) "ms-check-release-$stamp-$PID"
+    $began = [DateTimeOffset]::UtcNow.AddSeconds(-5)
+    $versionPid = 0
+    $versionRan = $false
+
+    try {
+        # --- 1. The zip ---
+        $current = '1'
+        $before = $failures.Count
+        if ([string]::IsNullOrWhiteSpace($Zip)) {
+            if (-not (& $Io.HasDotnet)) { return (Write-CouldNotRun 'dotnet is not on the PATH, so the package cannot be built (pass -Zip to check one that exists)') }
+            $pkgDir = Join-Path $tmp 'pkg'
+            $pkg = & $Io.BuildPackage -Version $Version -OutDir $pkgDir
+            $pkg.Output | ForEach-Object { Write-Host "  package: $_" }
+            $Zip = Join-Path $pkgDir "MediaStation-$Version-win-x64.zip"
+            $problems = @()
+            if ($pkg.ExitCode -ne 0) { $problems += "package.ps1 exit $($pkg.ExitCode)" }
+            elseif (-not (& $Io.FileExists $Zip)) { $problems += "no zip at $Zip" }
+            Add-Step '1 package' $problems
+            if ($problems.Count -gt 0) { throw 'no package, the later steps cannot run' }
+        }
+        else {
+            if (-not (& $Io.FileExists $Zip)) { return (Write-CouldNotRun "no zip at -Zip $Zip") }
+            $Zip = & $Io.ResolvePath $Zip
+            Add-Step '1 package' @()
+        }
+        $zipName = Split-Path -Leaf $Zip
+        $expectedName = "MediaStation-$Version-win-x64.zip"
+        if ($zipName -cne $expectedName) { Add-Step '1b zip name' @("the zip is named '$zipName', expected '$expectedName'") }
+        Write-StepResult -Id '1' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+
+        # --- 2. The .sha256 ---
+        $current = '2'
+        $before = $failures.Count
+        $shaPath = "$Zip.sha256"
+        if (-not (& $Io.FileExists $shaPath)) { Add-Step '2 sha256' @("no file at $shaPath") }
+        else {
+            $realHash = & $Io.GetHash $Zip
+            $shaBytes = [byte[]]@(& $Io.ReadBytes $shaPath)
+            Add-Step '2 sha256' @(Get-Sha256FileProblems -Bytes $shaBytes -ZipName $zipName -ExpectedHash $realHash)
+        }
+        Write-StepResult -Id '2' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+
+        # --- 3. The entries of the zip ---
+        $current = '3'
+        $before = $failures.Count
+        $names = @(& $Io.GetEntries $Zip)
+        Add-Step '3 entries' @(Get-ZipEntryProblems -Names $names -Required $RequiredEntries)
+        Write-StepResult -Id '3' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+
+        # --- 4. The versions of the exe ---
+        $current = '4'
+        $before = $failures.Count
+        $unpacked = Join-Path $tmp 'unpacked'
+        $null = & $Io.Expand $Zip $unpacked
+        $exe = Join-Path $unpacked 'MediaStation.exe'
+        $problems = @()
+        if (-not (& $Io.FileExists $exe)) { $problems += 'no MediaStation.exe after unpacking' }
+        else {
+            $info = & $Io.GetVersionInfo $exe
+            if ($info.ProductVersion -cne $Version) { $problems += "ProductVersion '$($info.ProductVersion)', expected '$Version'" }
+            $core = ($Version -split '-', 2)[0]
+            $fileVersion = $null
+            if (-not [version]::TryParse([string]$info.FileVersion, [ref]$fileVersion)) { $problems += "FileVersion '$($info.FileVersion)' is not a version number" }
+            else {
+                $expected = [version]$core
+                if ($fileVersion.Major -ne $expected.Major -or $fileVersion.Minor -ne $expected.Minor -or $fileVersion.Build -ne $expected.Build) {
+                    $problems += "FileVersion '$($info.FileVersion)' does not start with $core"
+                }
+            }
+        }
+        Add-Step '4 versions of the exe' $problems
+        Write-StepResult -Id '4' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+
+        # --- 5. --version ---
+        $current = '5'
+        $before = $failures.Count
+        $problems = @()
+        if (-not (& $Io.FileExists $exe)) { $problems += 'no MediaStation.exe to run' }
+        else {
+            $run = & $Io.RunVersion $exe $unpacked
+            $versionRan = $true
+            $versionPid = [int]$run.Pid
+            if ($run.TimedOut) { $problems += '--version did not end within 30 s (the process was killed)' }
+            else {
+                if ($run.ExitCode -ne 0) { $problems += "--version exit code $($run.ExitCode), expected 0 (stderr: $(([string]$run.Stderr).Trim()))" }
+                if (([string]$run.Stdout).Trim() -cne $Version) { $problems += "--version printed '$(([string]$run.Stdout).Trim())', expected '$Version'" }
+            }
+        }
+        Add-Step '5 --version' $problems
+        Write-StepResult -Id '5' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+
+        # --- 6. No log entry of that process ---
+        $current = '6'
+        $before = $failures.Count
+        $problems = @()
+        if ($versionRan) { $problems += @(& $Io.GetLogProblems -LogsDir $LogsDir -Since $began -Pids @($versionPid)) }
+        Add-Step '6 no start entry in the log of the user' $problems
+        Write-StepResult -Id '6' -Result $(if ($failures.Count -gt $before) { 'FAIL' } else { 'PASS' }) -Ledger $ledger
+    }
+    catch {
+        $failures.Add("stopped: $($_.Exception.Message)")
+        Write-Host "STOPPED: $($_.Exception.Message)" -ForegroundColor Red
+    }
+    finally {
+        if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    Write-MissingSteps -InProgress $current
+    Write-Host ''
+    if ($failures.Count -gt 0) { Write-Host "VERDICT FAIL: $($failures.Count) problems" -ForegroundColor Red; return 1 }
+    Write-Host 'VERDICT PASS' -ForegroundColor Green
+    return 0
+}
 
 function Invoke-SelfTest {
     $failed = New-Object System.Collections.Generic.List[string]
@@ -132,6 +348,78 @@ function Invoke-SelfTest {
     Assert-Case 'semver: 1.2.3 and 0.0.0-test.1 pass' ((Test-Semver '1.2.3') -and (Test-Semver '0.0.0-test.1'))
     Assert-Case 'semver: v1.2.3, 1.2 and a plus suffix fail' (-not (Test-Semver 'v1.2.3') -and -not (Test-Semver '1.2') -and -not (Test-Semver '1.2.3+abc'))
 
+    # --- The whole live run on fake facts (ticket 3.2, AD-22): one STEP line for each declared step, and no other STEP line ---
+    function New-FakeIo {
+        # The facts of a good package; -Override replaces single members. Each block is a closure: it holds its own copy of the values below.
+        param([hashtable]$Override = @{})
+        $fakeHash = 'ab12' * 16
+        $fakeAscii = [System.Text.Encoding]::ASCII
+        $fake = @{
+            HasDotnet      = { $true }
+            BuildPackage   = { param($Version, $OutDir) [pscustomobject]@{ ExitCode = 0; Output = @('built') } }
+            FileExists     = { param($Path) $true }
+            ResolvePath    = { param($Path) $Path }
+            ReadBytes      = { param($Path) $leaf = Split-Path -Leaf $Path; $fakeAscii.GetBytes("$fakeHash  $($leaf.Substring(0, $leaf.Length - 7))`n") }
+            GetHash        = { param($Path) $fakeHash.ToUpperInvariant() }
+            GetEntries     = { param($Zip) @('MediaStation.exe', 'page/runtime.js', 'page/drivers/netflix/manifest.json', 'shell/index.html') }
+            Expand         = { param($Zip, $Dest) }
+            GetVersionInfo = { param($Exe) [pscustomobject]@{ ProductVersion = '1.2.3'; FileVersion = '1.2.3.0' } }
+            RunVersion     = { param($Exe, $WorkDir) [pscustomobject]@{ Pid = 4242; TimedOut = $false; ExitCode = 0; Stdout = "1.2.3`r`n"; Stderr = '' } }
+            GetLogProblems = { param($LogsDir, $Since, $Pids) @() }
+        }
+        # The members must be the ones of the real seam, so a member renamed in one place fails the self-test and not the live run.
+        $realKeys = @((New-ReleaseCheckIo).Keys | Sort-Object) -join ','
+        if ((@($fake.Keys | Sort-Object) -join ',') -cne $realKeys) { throw "New-FakeIo members [$(@($fake.Keys | Sort-Object) -join ',')] differ from New-ReleaseCheckIo [$realKeys]" }
+        foreach ($key in $Override.Keys) { if (-not $fake.ContainsKey($key)) { throw "New-FakeIo: -Override has the unknown member '$key'" } }
+        foreach ($key in $Override.Keys) { $fake[$key] = $Override[$key] }
+        foreach ($key in @($fake.Keys)) { $fake[$key] = $fake[$key].GetNewClosure() }
+        return $fake
+    }
+    function Invoke-FakeRun {
+        # The lines that Invoke-ReleaseCheck wrote with Write-Host (stream 6, so nothing reaches the console) and its exit code.
+        param([string]$RunVersion, [string]$RunZip = '', [hashtable]$Override = @{})
+        $out = @(Invoke-ReleaseCheck -Version $RunVersion -Zip $RunZip -LogsDir 'C:\fake\logs' -Io (New-FakeIo $Override) 6>&1)
+        $codes = @($out | Where-Object { $_ -is [int] })
+        return [pscustomobject]@{
+            Lines = [string[]]@($out | Where-Object { $_ -is [System.Management.Automation.InformationRecord] } | ForEach-Object { [string]$_.MessageData })
+            Code  = $(if ($codes.Count -gt 0) { $codes[$codes.Count - 1] } else { -1 })
+        }
+    }
+    function Assert-Steps {
+        # The result of each step, the exit code, the VERDICT line (its start), and the counter finds nothing wrong. The STEP lines come before VERDICT.
+        param([string]$Name, [object]$Run, [int]$Code, [string[]]$Results, [string]$Verdict, [string]$Stopped = '')
+        $want = @(for ($i = 0; $i -lt $Steps.Count; $i++) { 'STEP {0} {1}' -f $Steps[$i], $Results[$i] })
+        $got = @($Run.Lines | Where-Object { $_.StartsWith('STEP ') })
+        $verdictAt = [array]::FindIndex([string[]]$Run.Lines, [Predicate[string]]{ param($l) $l.StartsWith('VERDICT') })
+        $lastStepAt = [array]::FindLastIndex([string[]]$Run.Lines, [Predicate[string]]{ param($l) $l.StartsWith('STEP ') })
+        $counter = @(Get-StepLineProblems -Lines $Run.Lines -Steps $Steps)
+        $stoppedOk = ($Stopped.Length -eq 0) -or (@($Run.Lines | Where-Object { $_.StartsWith($Stopped) }).Count -eq 1)
+        Assert-Case $Name ($Run.Code -eq $Code -and ($got -join ' | ') -ceq ($want -join ' | ') -and $verdictAt -ge 0 -and $lastStepAt -lt $verdictAt -and $Run.Lines[$verdictAt].StartsWith($Verdict) -and $counter.Count -eq 0 -and $stoppedOk) "code $($Run.Code), steps [$($got -join ' | ')], counter [$($counter -join ' | ')], lines [$($Run.Lines -join ' / ')]"
+    }
+    $allPass = @('PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS')
+    $noRun = @('COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN')
+
+    $runPass = Invoke-FakeRun -RunVersion '1.2.3'
+    Assert-Steps 'steps: all pass' $runPass 0 $allPass 'VERDICT PASS'
+    $upper = $hash.ToUpperInvariant()
+    Assert-Steps 'steps: step 2 fails' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ ReadBytes = { param($Path) [System.Text.Encoding]::ASCII.GetBytes("$($upper)  MediaStation-1.2.3-win-x64.zip`n") }.GetNewClosure() }) 1 @('PASS', 'FAIL', 'PASS', 'PASS', 'PASS', 'PASS') 'VERDICT FAIL'
+    Assert-Steps 'steps: zip name' (Invoke-FakeRun -RunVersion '1.2.3' -RunZip 'C:\fake\other.zip') 1 @('FAIL', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS') 'VERDICT FAIL'
+    Assert-Steps 'steps: no package' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ BuildPackage = { param($Version, $OutDir) [pscustomobject]@{ ExitCode = 1; Output = @('boom') } } }) 1 @('FAIL', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN') 'VERDICT FAIL' 'STOPPED:'
+    Assert-Steps 'steps: a step throws' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ GetEntries = { param($Zip) throw 'the zip cannot be read' } }) 1 @('PASS', 'PASS', 'FAIL', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN') 'VERDICT FAIL' 'STOPPED:'
+    Assert-Steps 'steps: no dotnet' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ HasDotnet = { $false } }) 2 $noRun 'VERDICT could not run: '
+    Assert-Steps 'steps: no zip at -Zip' (Invoke-FakeRun -RunVersion '1.2.3' -RunZip 'C:\fake\none.zip' -Override @{ FileExists = { param($Path) $false } }) 2 $noRun 'VERDICT could not run: '
+    Assert-Steps 'steps: bad version' (Invoke-FakeRun -RunVersion 'v1.2') 2 $noRun 'VERDICT could not run: '
+
+    # The counter must see each way a run can go wrong: a missing line, a double line, a line of a step that is not declared, a bad line.
+    $badRuns = @{
+        'a missing line'   = @($runPass.Lines | Where-Object { $_ -ne 'STEP 4 PASS' })
+        'a double line'    = @($runPass.Lines | ForEach-Object { $_; if ($_ -ceq 'STEP 2 PASS') { 'STEP 2 PASS' } })
+        'an undeclared step' = @($runPass.Lines | ForEach-Object { $_; if ($_ -ceq 'STEP 6 PASS') { 'STEP 7 PASS' } })
+        'a bad line'       = @($runPass.Lines | ForEach-Object { if ($_ -ceq 'STEP 5 PASS') { 'STEP 5 NOT-APPLICABLE dark' } else { $_ } })
+    }
+    $missed = @($badRuns.Keys | Where-Object { @(Get-StepLineProblems -Lines $badRuns[$_] -Steps $Steps).Count -eq 0 })
+    Assert-Case 'steps: counter catches a bad output' ($missed.Count -eq 0 -and @(Get-StepLineProblems -Lines $runPass.Lines -Steps $Steps).Count -eq 0) "not found: $($missed -join ', ')"
+
     Write-Host ''
     if ($failed.Count -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1} cases" -f $failed.Count, $script:caseNo) -ForegroundColor Red; return 1 }
     Write-Host ("SELFTEST PASS: {0} cases" -f $script:caseNo) -ForegroundColor Green
@@ -140,125 +428,5 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-# --- Live run ---
-
-if (-not (Test-Semver $Version)) { Stop-CouldNotRun "-Version '$Version' is not <major>.<minor>.<patch>[-<prerelease>]" }
-
-$failures = New-Object System.Collections.Generic.List[string]
-function Add-Step {
-    param([string]$Name, [string[]]$Problems)
-    if ($Problems.Count -eq 0) { Write-Host "PASS $Name"; return }
-    Write-Host "FAIL $Name" -ForegroundColor Red
-    foreach ($problem in $Problems) { Write-Host "  PROBLEM: $problem"; $failures.Add("${Name}: $problem") }
-}
-
-$stamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
-$tmp = Join-Path ([System.IO.Path]::GetTempPath()) "ms-check-release-$stamp-$PID"
-$began = [DateTimeOffset]::UtcNow.AddSeconds(-5)
-$versionProcess = $null
-
-try {
-    # --- 1. The zip ---
-    if ([string]::IsNullOrWhiteSpace($Zip)) {
-        if ($null -eq (Get-Command dotnet -ErrorAction SilentlyContinue)) { Stop-CouldNotRun 'dotnet is not on the PATH, so the package cannot be built (pass -Zip to check one that exists)' }
-        $pkgDir = Join-Path $tmp 'pkg'
-        $pkg = Invoke-ToolScript (Join-Path $PSScriptRoot 'package.ps1') @('-Version', $Version, '-OutDir', $pkgDir)
-        $pkg.Output | ForEach-Object { Write-Host "  package: $_" }
-        $Zip = Join-Path $pkgDir "MediaStation-$Version-win-x64.zip"
-        $problems = @()
-        if ($pkg.ExitCode -ne 0) { $problems += "package.ps1 exit $($pkg.ExitCode)" }
-        elseif (-not (Test-Path -LiteralPath $Zip -PathType Leaf)) { $problems += "no zip at $Zip" }
-        Add-Step '1 package' $problems
-        if ($problems.Count -gt 0) { throw 'no package, the later steps cannot run' }
-    }
-    else {
-        if (-not (Test-Path -LiteralPath $Zip -PathType Leaf)) { Stop-CouldNotRun "no zip at -Zip $Zip" }
-        $Zip = (Resolve-Path -LiteralPath $Zip).ProviderPath
-        Add-Step '1 package' @()
-    }
-    $zipName = Split-Path -Leaf $Zip
-    $expectedName = "MediaStation-$Version-win-x64.zip"
-    if ($zipName -cne $expectedName) { Add-Step '1b zip name' @("the zip is named '$zipName', expected '$expectedName'") }
-
-    # --- 2. The .sha256 ---
-    $shaPath = "$Zip.sha256"
-    if (-not (Test-Path -LiteralPath $shaPath -PathType Leaf)) { Add-Step '2 sha256' @("no file at $shaPath") }
-    else {
-        $realHash = (Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash
-        Add-Step '2 sha256' @(Get-Sha256FileProblems -Bytes ([System.IO.File]::ReadAllBytes($shaPath)) -ZipName $zipName -ExpectedHash $realHash)
-    }
-
-    # --- 3. The entries of the zip ---
-    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
-    $archive = [System.IO.Compression.ZipFile]::OpenRead($Zip)
-    try { $names = @($archive.Entries | ForEach-Object { $_.FullName }) } finally { $archive.Dispose() }
-    Add-Step '3 entries' @(Get-ZipEntryProblems -Names $names -Required $RequiredEntries)
-
-    # --- 4. The versions of the exe ---
-    $unpacked = Join-Path $tmp 'unpacked'
-    [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $unpacked)
-    $exe = Join-Path $unpacked 'MediaStation.exe'
-    $problems = @()
-    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { $problems += 'no MediaStation.exe after unpacking' }
-    else {
-        $info = (Get-Item -LiteralPath $exe).VersionInfo
-        if ($info.ProductVersion -cne $Version) { $problems += "ProductVersion '$($info.ProductVersion)', expected '$Version'" }
-        $core = ($Version -split '-', 2)[0]
-        $fileVersion = $null
-        if (-not [version]::TryParse([string]$info.FileVersion, [ref]$fileVersion)) { $problems += "FileVersion '$($info.FileVersion)' is not a version number" }
-        else {
-            $expected = [version]$core
-            if ($fileVersion.Major -ne $expected.Major -or $fileVersion.Minor -ne $expected.Minor -or $fileVersion.Build -ne $expected.Build) {
-                $problems += "FileVersion '$($info.FileVersion)' does not start with $core"
-            }
-        }
-    }
-    Add-Step '4 versions of the exe' $problems
-
-    # --- 5. --version ---
-    $problems = @()
-    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { $problems += 'no MediaStation.exe to run' }
-    else {
-        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-        $startInfo.FileName = $exe
-        $startInfo.Arguments = '--version'
-        $startInfo.WorkingDirectory = $unpacked
-        $startInfo.UseShellExecute = $false
-        $startInfo.CreateNoWindow = $true
-        $startInfo.RedirectStandardOutput = $true
-        $startInfo.RedirectStandardError = $true
-        $versionProcess = [System.Diagnostics.Process]::Start($startInfo)
-        $versionPid = $versionProcess.Id
-        $stdoutTask = $versionProcess.StandardOutput.ReadToEndAsync()
-        $stderrTask = $versionProcess.StandardError.ReadToEndAsync()
-        if (-not $versionProcess.WaitForExit(30000)) {
-            $problems += "--version did not end within 30 s (the process was killed)"
-            try { $versionProcess.Kill() } catch { }
-        }
-        else {
-            $versionProcess.WaitForExit()
-            $stdout = $stdoutTask.Result
-            if ($versionProcess.ExitCode -ne 0) { $problems += "--version exit code $($versionProcess.ExitCode), expected 0 (stderr: $($stderrTask.Result.Trim()))" }
-            if ($stdout.Trim() -cne $Version) { $problems += "--version printed '$($stdout.Trim())', expected '$Version'" }
-        }
-    }
-    Add-Step '5 --version' $problems
-
-    # --- 6. No log entry of that process ---
-    $problems = @()
-    if ($null -ne $versionProcess) { $problems += @(Get-UserLogStartProblems -LogsDir $LogsDir -Since $began -Pids @($versionPid)) }
-    Add-Step '6 no start entry in the log of the user' $problems
-}
-catch {
-    $failures.Add("stopped: $($_.Exception.Message)")
-    Write-Host "STOPPED: $($_.Exception.Message)" -ForegroundColor Red
-}
-finally {
-    if ($null -ne $versionProcess) { try { if (-not $versionProcess.HasExited) { $versionProcess.Kill() } } catch { } }
-    if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
-}
-
-Write-Host ''
-if ($failures.Count -gt 0) { Write-Host "VERDICT FAIL: $($failures.Count) problems" -ForegroundColor Red; exit 1 }
-Write-Host 'VERDICT PASS' -ForegroundColor Green
-exit 0
+$result = @(Invoke-ReleaseCheck -Version $Version -Zip $Zip -LogsDir $LogsDir -Io (New-ReleaseCheckIo))
+exit ([int]$result[$result.Count - 1])
