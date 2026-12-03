@@ -58,20 +58,6 @@ live_checks = true
 lead = 4
 stage = 2
 
-# The most delegates of its own kind each Lead runs at once, by its route key: child Leads for the
-# Program and Initiative Lead, Ticket Leads for the Epic and Backlog Lead, stage sessions for the
-# Ticket Lead. A ceiling: each Lead's own conditions on a second delegate (one live-machine driver
-# while `live_checks` is true, files that do not overlap, the usage gate) and Nimbalyst's limit of
-# 4 children in flight still hold. For the Program and Initiative Lead only 1 and 2 differ (their skills
-# say what the second Lead may be); the Ticket Lead's stages feed each other, so they run one at a time
-# at any value. Overrides merge key by key.
-[workflow.max_concurrency]
-program-lead = 1
-initiative-lead = 1
-epic-lead = 1
-backlog-lead = 1
-ticket-lead = 1
-
 # Model and effort of each delegate (references/sessions.md, "Launching"): a Lead by its key, a ticket
 # build's stage by its stage key, any other session by the skill it runs; no key uses `default`.
 # Models are Nimbalyst ids: claude-code:opus, :sonnet, :haiku are each family's newest.

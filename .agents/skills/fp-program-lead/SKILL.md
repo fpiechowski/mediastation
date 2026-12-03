@@ -17,7 +17,7 @@ Where the program stands: `uv run {core}/scripts/phase.py --project-root {projec
 
 ## One initiative at a time
 
-Run at most `{workflow.max_concurrency.program-lead}` child Leads at once (`{core}/SKILL.md`, "How many at once"). Only one of them is an Initiative Lead, because `active_initiative` names one initiative and one session at a time drives the live machine. Before you launch one, `active_initiative` must name its initiative: when it does not, a `bmad` delegate sets it (title `BMad: activate <initiative>`) and you wait for its handoff.
+Only one of your child Leads is an Initiative Lead (`{core}/SKILL.md`, "How many at once"), because `active_initiative` names one initiative and one session at a time drives the live machine. Before you launch one, `active_initiative` must name its initiative: when it does not, a `bmad` delegate sets it (title `BMad: activate <initiative>`) and you wait for its handoff.
 
 - **`setup`**: the initiative has no epics yet. When its Initiative Lead is already working (`list_spawned_sessions`), wait for it; when the initiative's `Notes` already quote the user's idea, relaunch its Initiative Lead with it. Otherwise the idea is the user's: from the initiative's title, its `Notes` and the program's earlier decisions, ask the user with one `notify_user` message for the idea, or for their confirmation of the one the skeleton holds, and end your turn. In the same message, offer the setup path (`fp-initiative-lead`, `references/setup.md`, step 1): a brief with Mary (the default), a PRD with John or a PRFAQ with Mary, each worked out with them in one session. On their reply, a Sofia (`bmad-agent-po`) delegate quotes it (the idea and the path), dated, in the initiative's `Notes` and commits by path, so a resumed Program Lead finds it there; then the Initiative Lead's brief carries it. Its "Done when" the Initiative Lead asks for after slicing. With `setup` headless: with the idea already quoted in the `Notes`, launch the Initiative Lead and ask nothing; without it, the run cannot go on: tell the user with one `notify_user` that the initiative needs its idea, and end your turn.
 - **`in-progress`**: launch (or, after a lost session, relaunch) its Initiative Lead; it resumes from the tree.
@@ -32,7 +32,7 @@ The brief also says whether an Initiative Lead runs beside it, from `list_spawne
 
 On its handoff go on with the initiative, whatever it left open (blocked tickets, an acceptance that waits for the user): it runs once per point, so a backlog that cannot move does not hold the program.
 
-With `{workflow.max_concurrency.program-lead}` at 2 or more and `{workflow.live_checks}` false, you may launch it beside the running Initiative Lead instead: then the live machine is free for both.
+With `{workflow.live_checks}` false, you may launch it beside the running Initiative Lead instead: then the live machine is free for both.
 
 The Initiative Lead's brief opens with "Use the `fp-initiative-lead` skill for this task: invoke it before doing anything else, as Initiative Lead of `<initiative>`", carries the user's idea, the decisions already taken for it, and this session as its parent; title `Initiative lead: <initiative>`, the `initiative-lead` route.
 

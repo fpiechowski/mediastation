@@ -16,6 +16,7 @@ press_map = ["ok=enter", "back=escape", "home=home"]
 press_targets = ["msedge"]
 
 persistent_facts = [
+  "Default acceptance kind is quick (2026-12-02, the user's decision): when the request does not name interactive or quick, do not ask; prepare and run a quick acceptance (`mode: quick`, `references/quick.md`). Run interactive only when the user asks for it.",
   "Per-ticket checks run on ALDER; only the whole-epic acceptance runs on UM760, and it is the user's.",
   "The `start` entry carries `data.version` as `1.0.0+<full sha>`, so the first launch asserts the build with `msg=start,data.version~=<short HEAD>`; a stale publish folder otherwise passes unnoticed.",
   "Run check scripts as `powershell -NoProfile -ExecutionPolicy Bypass -File tools/<script>.ps1`; `check-home-s10.ps1` has `-SelfTest` for P0. If execution policy still blocks: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.",

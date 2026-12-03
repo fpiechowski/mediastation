@@ -19,7 +19,7 @@ A ticket whose entry or leaf file has `hitl = true`:
 
 ## How many at once
 
-Run at most `{workflow.max_concurrency.<your route key>}` Ticket Leads at once (`{core}/SKILL.md`, "How many at once"). Above one, launch a further one only while all of these hold:
+No setting caps the Ticket Leads you run at once (`{core}/SKILL.md`, "How many at once"). Launch a further one, beside a running one, only while all of these hold:
 
 - `{workflow.live_checks}` is false: with it true, one session at a time drives the live machine, so the next ticket starts only after the last is merged;
 - neither ticket waits on the other;

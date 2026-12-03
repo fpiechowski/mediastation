@@ -5,6 +5,15 @@
 
 briefs_folder = '%TEMP%\mediastation-briefs'
 
+# Project default of the `acceptance` task is `headless` since 2026-12-02 (the user's decision): finished
+# epics wait for acceptance and do not block the run. It replaces the table's `coached` default of
+# `{core}/SKILL.md` ("The mode") only where no argument sets the task: an `acceptance=...` key, a level
+# key or a default word still win. The user starts the acceptance of the collected epics in a later run
+# with `acceptance=coached`.
+persistent_facts = [
+  "Project default of the `acceptance` task is `headless` (2026-12-02, the user's decision), in place of the table's `coached`: with no mode argument, or one that does not set `acceptance`, read the phase with `--batch-acceptance`, build every epic, prepare the acceptance plans and leave the epics open; the user accepts them in a later run with `acceptance=coached`. The other tasks keep the table's defaults.",
+]
+
 # No separate verification stage (fp-verification) in a ticket build since 2026-11-29, the user's
 # decision: it took too long. No session takes its place: the dev stage does only what it did before
 # (tests, builds, self-tests, simulators), and the plan's live items are `not-applicable`.
@@ -43,17 +52,6 @@ merge_checks = [
 [workflow.watchdog_hours]
 lead = 2
 stage = 1
-
-# Delegates of its own kind per Lead at a time. Set to 1 on 2026-12-01 (the user's decision); raised
-# to 2 on 2026-12-02 (the user's decision, for every Lead). It replaces "up to two Ticket Leads at once"
-# of fp-epic-lead (2026-11-30). Raise a value to let a Lead run more; the Lead's own conditions (live
-# machine, overlapping files, the 50% five_hour gate) still hold.
-[workflow.max_concurrency]
-program-lead = 2
-initiative-lead = 2
-epic-lead = 2
-backlog-lead = 2
-ticket-lead = 2
 
 [workflow.routes]
 # The Leads relay and decide on Sonnet low; the old Orchestrator (now Program and Initiative Lead) and
