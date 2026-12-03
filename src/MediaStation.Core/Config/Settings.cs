@@ -45,4 +45,14 @@ public sealed record UpdateSettings
 {
     /// <summary>Repo w formacie <c>owner/name</c>.</summary>
     public string Repo { get; init; } = "fpiechowski/mediastation";
+
+    /// <summary>Update channel (AD-17, backlog-31); the default is <see cref="UpdateChannel.Release"/>.</summary>
+    public UpdateChannel Channel { get; init; } = UpdateChannel.Release;
+}
+
+/// <summary>The update channel (AD-17, backlog-31): <c>release</c> (the default) asks <c>releases/latest</c>, <c>prerelease</c> reads the list of releases. In JSON: <c>release</c>, <c>prerelease</c>.</summary>
+public enum UpdateChannel
+{
+    Release,
+    Prerelease,
 }

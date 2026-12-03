@@ -15,6 +15,12 @@ public sealed record UpdateEndpoint(string Repo, string LatestUrl, string AssetP
 {
     public const string OverrideVariable = "MEDIASTATION_UPDATE_API";
 
+    /// <summary>
+    /// The list of the last 30 releases (<c>releases?per_page=30</c>), on the same origin as <see cref="LatestUrl"/>; the source of the <see cref="UpdateChannel.Prerelease"/> channel
+    /// (AD-17, backlog-31). An <c>init</c> property outside the positional parameters, so the record keeps its shape; <see cref="Resolve"/> sets it, and it is the seam of the tests.
+    /// </summary>
+    public string ReleasesUrl { get; init; } = string.Empty;
+
     public const string ApiOverrideInvalid = "apiOverrideInvalid";
 
     public const string RepoInvalid = "repoInvalid";
@@ -35,7 +41,10 @@ public sealed record UpdateEndpoint(string Repo, string LatestUrl, string AssetP
             return new RequestParse<UpdateEndpoint>.Parsed(new UpdateEndpoint(
                 repo!,
                 $"https://api.github.com/repos/{repo}/releases/latest",
-                $"https://github.com/{repo}/releases/download/"));
+                $"https://github.com/{repo}/releases/download/")
+            {
+                ReleasesUrl = $"https://api.github.com/repos/{repo}/releases?per_page=30",
+            });
         }
 
         if (!LoopbackOrigin.IsMatch(apiOverride))
@@ -50,7 +59,10 @@ public sealed record UpdateEndpoint(string Repo, string LatestUrl, string AssetP
         }
 
         var origin = uri.GetLeftPart(UriPartial.Authority);
-        return new RequestParse<UpdateEndpoint>.Parsed(new UpdateEndpoint(repo!, $"{origin}/repos/{repo}/releases/latest", origin + "/", IsOverride: true));
+        return new RequestParse<UpdateEndpoint>.Parsed(new UpdateEndpoint(repo!, $"{origin}/repos/{repo}/releases/latest", origin + "/", IsOverride: true)
+        {
+            ReleasesUrl = $"{origin}/repos/{repo}/releases?per_page=30",
+        });
     }
 
     /// <summary>

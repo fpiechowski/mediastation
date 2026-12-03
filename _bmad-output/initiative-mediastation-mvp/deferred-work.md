@@ -4573,3 +4573,12 @@ severity: low (poprawka `2e3024d` objęła tylko test z linii 768; 8 z 21 miejsc
 reason: Komenda: `rg -n -U '(new CloseApp|Port\.Stop)\([^\n]*\n(\s*[^\n]*WaitForState[^\n]*\n)?\s*(await )?(fixture|rig)\.Advance(Until|For)' tests/MediaStation.Core.Tests --glob '*Moonlight*.cs'`: 4 trafienia w `MoonlightQuitLoopTests.cs` (naprawione w tym tickecie), 21 w `MoonlightHostTests.cs`, 0 w innych klasach Moonlight. Plik `MoonlightHostTests.cs` należy do ticketu 2.15, więc ticket 2.13 go nie edytuje. Zakres: miejsca z asercją czasu (lista w severity) czekają na `rig.WaitLog("moonlightQuit")` przed `AdvanceUntil` lub `AdvanceFor`, jak w `2e3024d`, bez luzowania asercji; pozostałe tylko po sprawdzeniu, że zależą od zegara. Dowód: klasa 5 z 5 i pełna bramka `GATE PASS`.
 owner: epic-bramka-i-ci (ticket 2.15 zmienia ten plik; Epic Lead dołącza zakres do 2.15 albo robi osobny ticket)
 status: open
+
+### DW-NEW-backlog-31-1: `tools/check-update.ps1` ma stand-in tylko dla `releases/latest`, więc żaden live check nie biegnie na kanale `prerelease` (lista `releases?per_page=30`).
+origin: backlog-31 (kanał aktualizacji `update.channel`), 2026-12-03 (auto), Dev backlog-31; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-update.ps1` (stand-in HTTP na pętli zwrotnej), `tools/samples/config/settings.json` (`update.channel`)
+source_spec: `_bmad-output/backlog/story-kana-aktualizacji-release-albo-prerelease-w-settings-json-plan.md` (Design Notes, decyzje (auto) 2026-12-03); AD-17 („Kanał aktualizacji”)
+severity: low
+reason: Ticket backlog-31 dodał kanał `prerelease`: Updater czyta wtedy `releases?per_page=30` zamiast `releases/latest`. Skrypt `tools/check-update.ps1` jest poza granicami biletu, a live checki są wyłączone (`live_checks`), więc stand-in nadal obsługuje tylko `releases/latest` i żaden bieg A–R nie ustawia `update.channel`. Kanał `prerelease` ma dowód w testach jednostkowych i integracyjnych (`UpdateLogicTests`, `UpdaterTests`, atrapa transportu). Zakres poprawki: stand-in zwraca listę wydań pod `.../releases` (z `per_page`), a jeden bieg ustawia `"channel": "prerelease"` w `settings.json` i sprawdza `updateCheck` z `channel: "prerelease"` oraz ofertę prerelease wyższego niż bieżąca wersja.
+owner: Backlog Lead
+status: open

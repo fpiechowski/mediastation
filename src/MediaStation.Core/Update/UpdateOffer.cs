@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MediaStation.Core.Config;
 using MediaStation.Core.Supervise;
 
 namespace MediaStation.Core.Update;
@@ -21,11 +22,14 @@ public sealed record UpdateOffer(string Version, string ZipName, string ZipUrl, 
     public static string ZipNameOf(string version) => $"MediaStation-{version}-win-x64.zip";
 
     /// <summary>
-    /// The offer for <paramref name="release"/>, or the reason there is none (AD-17, ticket 11.13). A release is offered when it is no draft and no prerelease, its tag is <c>v</c> and a version
+    /// The offer for <paramref name="release"/>, or the reason there is none (AD-17, ticket 11.13, backlog-31). A release is offered when it is no draft and, on the
+    /// <see cref="UpdateChannel.Release"/> channel (the default), no prerelease; its tag is <c>v</c> and a version
     /// folder name, the version is higher than <paramref name="current"/>, it is not on the rejected list and both assets exist at an address <paramref name="endpoint"/> allows.
+    /// On the <see cref="UpdateChannel.Prerelease"/> channel a prerelease passes the <c>prerelease</c> check; a draft never does. The version is never lower than the current one on any
+    /// channel (<c>notNewer</c>), also when the current version is a prerelease.
     /// <paramref name="rejected"/> is <c>null</c> when the list is unreadable: no offer then, because the Updater cannot tell a version that was already rolled back.
     /// </summary>
-    public static RequestParse<UpdateOffer> Decide(string current, GitHubRelease release, IReadOnlyList<RejectedVersion>? rejected, UpdateEndpoint endpoint)
+    public static RequestParse<UpdateOffer> Decide(string current, GitHubRelease release, IReadOnlyList<RejectedVersion>? rejected, UpdateEndpoint endpoint, UpdateChannel channel = UpdateChannel.Release)
     {
         ArgumentNullException.ThrowIfNull(release);
         ArgumentNullException.ThrowIfNull(endpoint);
@@ -35,7 +39,7 @@ public sealed record UpdateOffer(string Version, string ZipName, string ZipUrl, 
             return No(Draft);
         }
 
-        if (release.Prerelease)
+        if (release.Prerelease && channel == UpdateChannel.Release)
         {
             return No(Prerelease);
         }
@@ -75,6 +79,46 @@ public sealed record UpdateOffer(string Version, string ZipName, string ZipUrl, 
         }
 
         return new RequestParse<UpdateOffer>.Parsed(new UpdateOffer(version, zipName, zip.Url, sha.Url));
+    }
+
+    /// <summary>
+    /// The offer on the <see cref="UpdateChannel.Prerelease"/> channel (AD-17, backlog-31): every release of the list goes through <see cref="Decide"/> with that channel, and the offer
+    /// is the one of the highest version (<see cref="VersionOrder.Compare"/>; a tie goes to the first release of the list). With no offer the reason is that of the release with the highest
+    /// version among those with a <c>v</c> tag and a valid version name, or <see cref="BadTag"/> when there is none (also for an empty list).
+    /// </summary>
+    public static RequestParse<UpdateOffer> Choose(string current, IReadOnlyList<GitHubRelease> releases, IReadOnlyList<RejectedVersion>? rejected, UpdateEndpoint endpoint)
+    {
+        ArgumentNullException.ThrowIfNull(releases);
+
+        RequestParse<UpdateOffer>? best = null;
+        RequestParse<UpdateOffer>? reason = null;
+        string? bestVersion = null;
+        string? reasonVersion = null;
+
+        foreach (var release in releases)
+        {
+            var decision = Decide(current, release, rejected, endpoint, UpdateChannel.Prerelease);
+            if (decision is RequestParse<UpdateOffer>.Parsed parsed)
+            {
+                if (bestVersion is null || VersionOrder.Compare(parsed.Value.Version, bestVersion) > 0)
+                {
+                    best = parsed;
+                    bestVersion = parsed.Value.Version;
+                }
+
+                continue;
+            }
+
+            if (decision is RequestParse<UpdateOffer>.Invalid invalid
+                && release.Tag.StartsWith('v') && VersionFolder.IsValidName(release.Tag[1..])
+                && (reasonVersion is null || VersionOrder.Compare(release.Tag[1..], reasonVersion) > 0))
+            {
+                reason = invalid;
+                reasonVersion = release.Tag[1..];
+            }
+        }
+
+        return best ?? reason ?? No(BadTag);
     }
 
     private static RequestParse<UpdateOffer> No(string reason) => new RequestParse<UpdateOffer>.Invalid(reason);
