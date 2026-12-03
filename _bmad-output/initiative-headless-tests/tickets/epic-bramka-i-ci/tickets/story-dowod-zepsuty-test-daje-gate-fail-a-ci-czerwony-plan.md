@@ -3,7 +3,7 @@ title: 'Dowód: zepsuty test daje GATE FAIL, a CI czerwony'
 type: chore
 ticket: '10'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '487472b1baea9005c1c8d7ff8b2a4c3045e1ca42'
 route: full
 route_source: pinned
