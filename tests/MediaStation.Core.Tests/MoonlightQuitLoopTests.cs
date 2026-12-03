@@ -35,6 +35,8 @@ public class MoonlightQuitLoopTests
 
         fixture.Loop.Post(new CloseApp(AppId));
         fixture.WaitForState(AppLifecycleState.Stopping);
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405, DW-414).
+        fixture.WaitLog("moonlightQuit");
         fixture.AdvanceUntil(() => fixture.State == AppLifecycleState.NotRunning);
 
         var took = fixture.Elapsed - closedAt;
@@ -59,6 +61,8 @@ public class MoonlightQuitLoopTests
 
         fixture.Loop.Post(new CloseApp(AppId));
         fixture.WaitForState(AppLifecycleState.Stopping);
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405, DW-414).
+        fixture.WaitLog("moonlightQuit");
         fixture.AdvanceUntil(() => fixture.State == AppLifecycleState.NotRunning);
 
         var took = fixture.Elapsed - closedAt;
@@ -83,6 +87,8 @@ public class MoonlightQuitLoopTests
 
         fixture.Loop.Post(new CloseApp(AppId));
         fixture.WaitForState(AppLifecycleState.Stopping);
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405, DW-414).
+        fixture.WaitLog("moonlightQuit");
         fixture.AdvanceUntil(() => fixture.State == AppLifecycleState.NotRunning);
 
         var took = fixture.Elapsed - closedAt;
@@ -108,6 +114,8 @@ public class MoonlightQuitLoopTests
 
         fixture.Loop.Post(new CloseApp(AppId));
         fixture.WaitForState(AppLifecycleState.Stopping);
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405, DW-414).
+        fixture.WaitLog("moonlightQuit");
         fixture.AdvanceUntil(() => fixture.State == AppLifecycleState.NotRunning);
 
         var took = fixture.Elapsed - closedAt;
@@ -178,6 +186,9 @@ public class MoonlightQuitLoopTests
         }
 
         public void WaitForState(AppLifecycleState state) => WaitFor(() => State == state, $"the tile in {state}");
+
+        /// <summary>Waits until the host has written a log entry with this message.</summary>
+        public void WaitLog(string msg) => WaitFor(() => Rig.Log.Entries.Any(e => e.Msg == msg), $"the {msg} log entry");
 
         public void WaitFor(Func<bool> condition, string what)
         {
