@@ -1,5 +1,6 @@
 # Release workflow (ticket 11.10, AD-13): a tag `v<semver>` builds the install package and publishes it as a GitHub Release
-# with two assets, MediaStation-<version>-win-x64.zip and the same name with `.sha256`. The only CI of the project.
+# with two assets, MediaStation-<version>-win-x64.zip and the same name with `.sha256`. It runs the gate before the package (AD-20).
+# The gate on every push and every pull request is a job of ci.yml, not of this file.
 # How to release and how to repeat the steps on a PC: docs/release.md.
 name: release
 
@@ -45,20 +46,11 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      # Only the Core tests: the App tests need a real desktop (Notepad, keyboard windows, hooks), which a runner does not promise.
-      - name: Test Core
-        run: dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj -c Release
-
-      - name: Test web
-        working-directory: web
+      # The same gate as in ci.yml and on the development PC, with no parameter besides -Ref (AD-20). This file has no list of tests of its own.
+      # The tests with the trait Desktop stay out of the gate: they need a real desktop (Notepad, keyboard windows, hooks), which a runner does not promise.
+      - name: Run the gate
         run: |
-          npm ci
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run contracts
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm run typecheck
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          npm test
+          ./tools/run-gates.ps1 -Ref release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package
