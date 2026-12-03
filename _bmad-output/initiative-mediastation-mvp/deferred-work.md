@@ -3832,6 +3832,7 @@ reason: Od 11.18 każde nieudane przejęcie foreground kończy test pominięciem
 owner: initiative-headless-tests
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
+Update 2026-12-03 (auto), Dev 2.4, ran on ALDER (B760 Pro RS/D4): the gate `tools/run-gates.ps1` counts skipped tests from the TRX files and exits with a code other than 0 when `skipped>0`; the entry stays `open` until ticket 7 (`merge_checks` calls the gate): partial closure.
 
 ### DW-348: `SingleInstanceTests.An_abandoned_mutex_is_taken_with_a_warning` bywa czerwony w pełnym `dotnet test`, choć osobno przechodzi.
 origin: Build lead epic-deploy-resilience, kontrole scalenia 11.14 (Dev 11.14, jedna porażka) i 11.18 (bieg 2 z 3 pełnych), 2026-11-27 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)

@@ -1,0 +1,442 @@
+<#
+.SYNOPSIS
+    Ticket 2.4 (AD-20, tracer): the one entry to the gate, levels L0-L2. Runs the build and test steps, prints one report and exits 0 only when
+    every step passes and no test was skipped. The merge check, ci.yml and release.yml will call it (tickets 7 to 10).
+
+.DESCRIPTION
+    The script takes the mutex `Local\MediaStation.Gate` (it waits when another gate run holds it) and runs these steps in this order, each one as a
+    child process with its whole output in `<LogDir>\<step>.log` and a time limit (-StepTimeoutMinutes; past it the script stops the process tree of
+    its own child and the step is a FAIL). Every step runs, whatever the verdict of the steps before it, so one run gives the whole picture:
+
+      1. dotnet-test          dotnet test MediaStation.slnx --filter "Category!=Desktop" with xUnit TRX files in <LogDir>\trx (once)
+      2. dotnet-list-desktop  the list of the tests that step 1 left out (the xUnit trait Desktop), from the test platform, never run
+      3. npm-ci               npm ci, in web/
+      4. npm-contracts        npm run contracts, in web/
+      5. npm-typecheck        npm run typecheck, in web/
+      6. npm-test             npm test, in web/
+
+    The counts come from the TRX files, not from the console text: `dotnet test` exits 0 when tests are skipped (DW-347). passed = Passed;
+    failed = Failed, Error, Timeout, Aborted; skipped = NotExecuted and NotRunnable. No TRX file or no result at all fails the step dotnet-test.
+    desktopExcluded is the count in the line `Discovered <n> tests in <m> assemblies.` of step 2; no such line fails step 2.
+
+    Report: `PASS|FAIL <step> <s> s` after each step (for a FAIL the last 20 lines of its log, and for dotnet-test one `failed: <test>` line per
+    failed test), then `DOTNET passed=<n> failed=<n> skipped=<n> desktopExcluded=<n>` (`n/a` for a value the script does not know), then
+    `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS, failed=0 and skipped=0; 1 = anything else.
+
+    The script starts no app, no browser, no account and no live check, and it never runs the tests of the Desktop trait. It always runs the whole
+    set; it does not choose steps by the changed paths.
+
+    -SelfTest runs this script as a child process for each case of the I/O matrix, on stub steps (no dotnet, no npm), with a mutex name and a log
+    folder of its own per case, and checks the exit code and the lines of the result. It does not take the gate mutex.
+
+.PARAMETER Ref
+    A label of the run: the ticket or the commit (default `local`). It names the default log folder.
+
+.PARAMETER LogDir
+    The folder of the logs and the TRX files (default `%TEMP%\mediastation-briefs\<Ref>-gate\`).
+
+.PARAMETER StepTimeoutMinutes
+    The time limit of one step (default 60; a fraction is allowed).
+
+.PARAMETER MutexName
+    The name of the gate mutex (default `Local\MediaStation.Gate`).
+
+.PARAMETER MutexWaitMinutes
+    How long to wait for the mutex (default 120; a fraction is allowed). Past it the run is `FAIL gate-mutex` and no step runs.
+
+.PARAMETER SelfTest
+    Run the cases of the I/O matrix on stub steps and print `PASS|FAIL selftest <case>` and `SELFTEST PASS|FAIL (<n> cases)`.
+
+.PARAMETER StubCase
+    For -SelfTest only: the name of the case whose fixtures the stub steps write. With it, the steps are short PowerShell processes, not dotnet and npm.
+
+.EXAMPLE
+    pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.4
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest
+#>
+param(
+    [string]$Ref = 'local',
+    [string]$LogDir = '',
+    [ValidateRange(0.01, 600)][double]$StepTimeoutMinutes = 60,
+    [string]$MutexName = 'Local\MediaStation.Gate',
+    [ValidateRange(0, 1440)][double]$MutexWaitMinutes = 120,
+    [switch]$SelfTest,
+    [string]$StubCase = ''
+)
+
+# Windows PowerShell 5.1 turns a line a native child writes to stderr into a terminating error under 'Stop', which would end this run and hide the other steps.
+$ErrorActionPreference = 'Continue'
+$invariant = [System.Globalization.CultureInfo]::InvariantCulture
+$repoRoot = Split-Path -Parent $PSScriptRoot
+
+# The steps, in this order. Tool is the program ('dotnet', 'npm' or a stub), Dir is 'repo' or 'web', {trx} is the TRX folder.
+$stepTable = @(
+    [pscustomobject]@{ Name = 'dotnet-test'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --filter "Category!=Desktop" --report-xunit-trx --results-directory "{trx}" --results-directory-layout per-module' }
+    [pscustomobject]@{ Name = 'dotnet-list-desktop'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --no-build --list-tests --filter "Category=Desktop" --ignore-exit-code 8' }
+    [pscustomobject]@{ Name = 'npm-ci'; Tool = 'npm'; Dir = 'web'; Args = 'ci' }
+    [pscustomobject]@{ Name = 'npm-contracts'; Tool = 'npm'; Dir = 'web'; Args = 'run contracts' }
+    [pscustomobject]@{ Name = 'npm-typecheck'; Tool = 'npm'; Dir = 'web'; Args = 'run typecheck' }
+    [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test' }
+)
+
+function Format-Seconds { param([double]$Value) return $Value.ToString('0.0', $invariant) }
+
+function Get-ShellPath {
+    # The PowerShell host of this process: the stub steps and the self-test children run in the same edition as their parent.
+    return (Get-Process -Id $PID).Path
+}
+
+function Stop-OwnTree {
+    # Stops a process of this script and its descendants (children first). Only called with the pid of a child this script started.
+    param([int]$RootPid)
+    if ($RootPid -le 4) { return }
+    $all = @(Get-CimInstance Win32_Process)
+    $root = @($all | Where-Object { [int]$_.ProcessId -eq $RootPid }) | Select-Object -First 1
+    if ($null -eq $root) { return }
+    $ids = New-Object System.Collections.Generic.List[int]
+    $created = @{}
+    $ids.Add($RootPid)
+    $created[$RootPid] = $root.CreationDate
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+        # A process whose parent pid is in the tree but that started before that parent is not its child: the pid was reused after the real parent ended.
+        foreach ($child in @($all | Where-Object { [int]$_.ParentProcessId -eq $ids[$i] -and $_.CreationDate -ge $created[$ids[$i]] })) {
+            if (-not $ids.Contains([int]$child.ProcessId)) { $ids.Add([int]$child.ProcessId); $created[[int]$child.ProcessId] = $child.CreationDate }
+        }
+    }
+    for ($i = $ids.Count - 1; $i -ge 0; $i--) { Stop-Process -Id $ids[$i] -Force -ErrorAction SilentlyContinue }
+}
+
+function Invoke-TimedChild {
+    # One child process with its output in files of its own and a time limit. Returns the run: Started, Ok, Seconds, Code, TimedOut, StartError.
+    param([string]$FilePath, [string]$ArgumentList, [string]$WorkingDirectory, [string]$OutPath, [string]$ErrPath, [double]$LimitMinutes)
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    $process = $null
+    $startError = ''
+    try {
+        $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -WorkingDirectory $WorkingDirectory -NoNewWindow -PassThru -RedirectStandardOutput $OutPath -RedirectStandardError $ErrPath -ErrorAction Stop
+    }
+    catch {
+        $startError = $_.Exception.Message
+    }
+    $timedOut = $false
+    $code = $null
+    if ($null -ne $process) {
+        # Windows PowerShell 5.1 keeps no exit code of a process whose handle was not read while it ran.
+        $handle = $process.Handle
+        $timedOut = -not $process.WaitForExit([int]($LimitMinutes * 60 * 1000))
+        if ($timedOut) { Stop-OwnTree -RootPid $process.Id; [void]$process.WaitForExit(10000) }
+        $code = if ($timedOut) { -1 } else { $process.ExitCode }
+    }
+    $watch.Stop()
+    $ok = (-not $timedOut) -and $null -ne $code -and $code -eq 0
+    return [pscustomobject]@{ Started = ($null -ne $process); Ok = $ok; Seconds = $watch.Elapsed.TotalSeconds; Code = $code; TimedOut = $timedOut; StartError = $startError }
+}
+
+function Read-LogText {
+    param([string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return '' }
+    return [System.IO.File]::ReadAllText($Path)
+}
+
+function Merge-StepLog {
+    # The log of a step is its stdout, then its stderr, in one file.
+    param([string]$OutPath, [string]$ErrPath, [string]$LogPath)
+    $text = (Read-LogText -Path $OutPath) + (Read-LogText -Path $ErrPath)
+    [System.IO.File]::WriteAllText($LogPath, $text, (New-Object System.Text.UTF8Encoding($false)))
+    Remove-Item -LiteralPath $OutPath, $ErrPath -Force -ErrorAction SilentlyContinue
+}
+
+function Get-TrxCounts {
+    # The counts of all *.trx files under a folder (recursive). Files = how many files, Results = how many results, Parsed = false when a file is not readable XML.
+    param([string]$TrxDir)
+    $files = @()
+    if (Test-Path -LiteralPath $TrxDir) { $files = @(Get-ChildItem -LiteralPath $TrxDir -Filter '*.trx' -File -Recurse) }
+    $passed = 0; $failed = 0; $skipped = 0; $parsed = $true
+    $failedNames = New-Object System.Collections.Generic.List[string]
+    foreach ($file in $files) {
+        try {
+            $doc = New-Object System.Xml.XmlDocument
+            $doc.Load($file.FullName)
+            foreach ($result in @($doc.GetElementsByTagName('UnitTestResult'))) {
+                switch ($result.GetAttribute('outcome')) {
+                    'Passed' { $passed++ }
+                    { $_ -in @('NotExecuted', 'NotRunnable') } { $skipped++ }
+                    default { $failed++; $failedNames.Add($result.GetAttribute('testName')) }
+                }
+            }
+        }
+        catch {
+            $parsed = $false
+        }
+    }
+    return [pscustomobject]@{ Files = $files.Count; Results = ($passed + $failed + $skipped); Passed = $passed; Failed = $failed; Skipped = $skipped; FailedNames = $failedNames.ToArray(); Parsed = $parsed }
+}
+
+function Get-DiscoveredCount {
+    # The count of the last line `Discovered <n> tests in <m> assemblies.` of a log, or $null when there is none (read from the whole text: the console breaks long lines).
+    param([string]$Text)
+    $found = @([regex]::Matches($Text, 'Discovered\s+(\d+)\s+tests?\s+in\s+\d+\s+assemblies?'))
+    if ($found.Count -eq 0) { return $null }
+    return [int]$found[$found.Count - 1].Groups[1].Value
+}
+
+function ConvertTo-StubArguments {
+    # The arguments of a PowerShell child that runs a script text (encoded, so no quote of the text can break the command line).
+    param([string]$ScriptText)
+    $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($ScriptText))
+    return '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + $encoded
+}
+
+function Get-StubScript {
+    # What a stub step does: writes the fixture of the case (TRX files or the list line) and ends with the code of the case.
+    param([string]$Step, [string]$Case, [string]$TrxDir)
+    $code = 0
+    $text = "Write-Output 'stub $Step ($Case)'"
+    if ($Step -eq 'dotnet-test') {
+        $files = @(switch ($Case) {
+            'skipped' { @(, @('ModA', 'Passed', 'Passed', 'NotExecuted')) }
+            'not-runnable' { @(, @('ModA', 'Passed', 'Passed', 'NotRunnable')) }
+            'failed-test' { $code = 2; @(, @('ModA', 'Passed', 'Passed', 'Failed')) }
+            'no-trx' { @() }
+            'two-trx' { @(@('ModA', 'Passed', 'Passed'), @('ModB', 'Passed', 'Passed')) }
+            default { @(, @('ModA', 'Passed', 'Passed', 'Passed')) }
+        })
+        foreach ($file in $files) {
+            $dir = Join-Path $TrxDir ($file[0] + '\net10.0_x64')
+            $results = ''
+            for ($i = 1; $i -lt $file.Count; $i++) {
+                $name = if ($file[$i] -eq 'Failed') { 'Probe.Breaks' } else { 'Probe.Test' + $i }
+                $results += '<UnitTestResult testName="' + $name + '" outcome="' + $file[$i] + '" />'
+            }
+            $xml = '<?xml version="1.0" encoding="UTF-8"?><TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>' + $results + '</Results></TestRun>'
+            $text += "; New-Item -ItemType Directory -Force -Path '" + $dir.Replace("'", "''") + "' | Out-Null"
+            $text += "; Set-Content -LiteralPath '" + (Join-Path $dir 'stub.trx').Replace("'", "''") + "' -Value '" + $xml + "' -Encoding UTF8"
+        }
+    }
+    elseif ($Step -eq 'dotnet-list-desktop') {
+        $text += if ($Case -eq 'no-list-line') { "; Write-Output 'no test found'" } else { "; Write-Output 'Discovered 2 tests in 1 assemblies.'" }
+    }
+    elseif ($Step -eq 'npm-test' -and $Case -eq 'step-fail') {
+        $code = 1
+    }
+    return $text + "; exit $code"
+}
+
+function Get-GateSteps {
+    # The steps of this run: the table, with the program, the folder and the arguments filled in (stubs in a self-test child).
+    param([string]$TrxDir)
+    $dotnet = Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $npm = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $steps = New-Object System.Collections.Generic.List[object]
+    foreach ($row in $stepTable) {
+        $dir = if ($row.Dir -eq 'web') { Join-Path $repoRoot 'web' } else { $repoRoot }
+        if ($StubCase -ne '') {
+            $filePath = Get-ShellPath
+            $arguments = ConvertTo-StubArguments -ScriptText (Get-StubScript -Step $row.Name -Case $StubCase -TrxDir $TrxDir)
+        }
+        else {
+            $tool = if ($row.Tool -eq 'dotnet') { $dotnet } else { $npm }
+            $filePath = if ($null -ne $tool) { $tool.Source } else { $row.Tool }
+            $arguments = $row.Args.Replace('{trx}', $TrxDir)
+        }
+        $steps.Add([pscustomobject]@{ Name = $row.Name; FilePath = $filePath; Args = $arguments; Dir = $dir })
+    }
+    return $steps.ToArray()
+}
+
+function Write-StepVerdict {
+    # `PASS|FAIL <step> <s> s`; for a FAIL the reason and the last 20 lines of the log of the step.
+    param([string]$Name, [double]$Seconds, [bool]$Ok, [string]$Reason, [string]$LogPath)
+    $verdict = if ($Ok) { 'PASS' } else { 'FAIL' }
+    Write-Host ('{0} {1} {2} s' -f $verdict, $Name, (Format-Seconds $Seconds))
+    if (-not $Ok) {
+        if ($Reason -ne '') { Write-Host ('     ' + $Reason) }
+        if ($LogPath -ne '' -and (Test-Path -LiteralPath $LogPath)) {
+            foreach ($line in @(Get-Content -LiteralPath $LogPath -Tail 20)) { Write-Host ('     ' + $line) }
+        }
+    }
+}
+
+function Invoke-GateStep {
+    # Runs one step. Returns Ok, Seconds and, for the two dotnet steps, their counts (Trx or Desktop).
+    param($Step, [string]$Folder, [string]$TrxDir)
+    $logPath = Join-Path $Folder ($Step.Name + '.log')
+    $outPath = Join-Path $Folder ($Step.Name + '.out.tmp')
+    $errPath = Join-Path $Folder ($Step.Name + '.err.tmp')
+    $run = Invoke-TimedChild -FilePath $Step.FilePath -ArgumentList $Step.Args -WorkingDirectory $Step.Dir -OutPath $outPath -ErrPath $errPath -LimitMinutes $StepTimeoutMinutes
+    Merge-StepLog -OutPath $outPath -ErrPath $errPath -LogPath $logPath
+    $ok = $run.Ok
+    $reason = ''
+    $trx = $null
+    $desktop = $null
+    if (-not $run.Started) { $reason = 'the process did not start: ' + $run.StartError }
+    elseif ($run.TimedOut) { $reason = 'timed out after {0} min, the process tree was stopped' -f $StepTimeoutMinutes.ToString($invariant) }
+    elseif (-not $run.Ok) { $reason = 'exit code {0}' -f $run.Code }
+    if ($Step.Name -eq 'dotnet-test') {
+        $trx = Get-TrxCounts -TrxDir $TrxDir
+        if ($trx.Files -eq 0 -or $trx.Results -eq 0 -or -not $trx.Parsed) {
+            $ok = $false
+            if ($reason -eq '') { $reason = 'no TRX result found under ' + $TrxDir }
+        }
+        elseif ($trx.Failed -gt 0 -and $reason -eq '') { $ok = $false; $reason = '{0} test(s) failed' -f $trx.Failed }
+        elseif ($trx.Failed -gt 0) { $ok = $false }
+    }
+    elseif ($Step.Name -eq 'dotnet-list-desktop') {
+        $desktop = Get-DiscoveredCount -Text (Read-LogText -Path $logPath)
+        if ($null -eq $desktop) {
+            $ok = $false
+            if ($reason -eq '') { $reason = 'no line "Discovered <n> tests in <m> assemblies." in the log' }
+        }
+    }
+    Write-StepVerdict -Name $Step.Name -Seconds $run.Seconds -Ok $ok -Reason $reason -LogPath $logPath
+    if ($null -ne $trx -and -not $ok) {
+        foreach ($name in $trx.FailedNames) { Write-Host ('     failed: ' + $name) }
+    }
+    return [pscustomobject]@{ Name = $Step.Name; Ok = $ok; Seconds = $run.Seconds; Trx = $trx; Desktop = $desktop }
+}
+
+function Invoke-EdgeStep {
+    # Placeholder. epic-kontrakt-strony-headless adds `npm run test:edge` here (L3, Edge with --headless=new on fixtures). It prints nothing until then.
+}
+
+function Invoke-MapStep {
+    # Placeholder. epic-mapa-pokrycia adds the coverage map test here, as the last step of the gate. It prints nothing until then.
+}
+
+function Get-GateMutex {
+    # Takes the named mutex, waits for it (one line when it is held) and takes it over from a run that ended without releasing it.
+    # The mutex belongs to the thread that took it, so the caller releases it on the same thread.
+    param([string]$Name, [double]$WaitMinutes)
+    $mutex = New-Object System.Threading.Mutex($false, $Name)
+    $held = $false
+    $abandoned = $false
+    try { $held = $mutex.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $held = $true; $abandoned = $true }
+    if (-not $held) {
+        Write-Host ('waiting for {0}: another gate run holds it' -f $Name)
+        try { $held = $mutex.WaitOne([int]($WaitMinutes * 60 * 1000)) } catch [System.Threading.AbandonedMutexException] { $held = $true; $abandoned = $true }
+    }
+    if ($abandoned) { Write-Host ('info: {0} was left by a gate run that ended without releasing it; taken' -f $Name) }
+    return [pscustomobject]@{ Mutex = $mutex; Held = $held }
+}
+
+function Start-MutexHolder {
+    # A child that takes the mutex, writes the signal file, holds it for some seconds and then releases it (or ends without releasing it).
+    param([string]$Name, [int]$HoldSeconds, [bool]$Release, [string]$SignalPath, [string]$Folder)
+    $text = "`$m = New-Object System.Threading.Mutex(`$false, '{0}'); [void]`$m.WaitOne(); Set-Content -LiteralPath '{1}' -Value held; Start-Sleep -Seconds {2}" -f $Name, $SignalPath, $HoldSeconds
+    if ($Release) { $text += '; $m.ReleaseMutex()' }
+    $process = Start-Process -FilePath (Get-ShellPath) -ArgumentList (ConvertTo-StubArguments -ScriptText $text) -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $Folder 'holder.out.txt') -RedirectStandardError (Join-Path $Folder 'holder.err.txt')
+    $handle = $process.Handle
+    $until = (Get-Date).AddSeconds(30)
+    while (-not (Test-Path -LiteralPath $SignalPath) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
+    return $process
+}
+
+function Invoke-SelfTest {
+    # The cases of the I/O matrix. Each one runs this script as a child on stub steps and checks its exit code and its lines.
+    $cases = @(
+        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'GATE PASS'); Not = @('FAIL ') }
+        [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
+        [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
+        [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'GATE FAIL'); Not = @('GATE PASS') }
+        [pscustomobject]@{ Name = 'failed-test'; Stub = 'failed-test'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
+        [pscustomobject]@{ Name = 'no-trx'; Stub = 'no-trx'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'DOTNET passed=n/a', 'GATE FAIL'); Not = @('GATE PASS') }
+        [pscustomobject]@{ Name = 'no-list-line'; Stub = 'no-list-line'; Exit = 'nonzero'; Has = @('FAIL dotnet-list-desktop ', 'desktopExcluded=n/a', 'GATE FAIL'); Not = @('GATE PASS') }
+        [pscustomobject]@{ Name = 'two-trx'; Stub = 'two-trx'; Exit = 'zero'; Has = @('DOTNET passed=4 failed=0 skipped=0 desktopExcluded=2', 'GATE PASS'); Not = @('FAIL ') }
+        [pscustomobject]@{ Name = 'mutex-wait'; Stub = 'all-pass'; Exit = 'zero'; Has = @('waiting for ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'release'; WaitMinutes = '1'; MinSeconds = 3 }
+        [pscustomobject]@{ Name = 'mutex-timeout'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('PASS dotnet-test'); Holder = 'long'; WaitMinutes = '0.05' }
+        [pscustomobject]@{ Name = 'mutex-abandoned'; Stub = 'all-pass'; Exit = 'zero'; Has = @('info: ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'abandon'; WaitMinutes = '1' }
+    )
+    $base = Join-Path ([System.IO.Path]::GetTempPath()) ('run-gates-selftest-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $base -Force)
+    $failures = 0
+    try {
+        foreach ($case in $cases) {
+            $folder = Join-Path $base $case.Name
+            [void](New-Item -ItemType Directory -Path $folder -Force)
+            $name = 'Local\MediaStation.Gate.SelfTest.' + [Guid]::NewGuid().ToString('N')
+            $holder = $null
+            $problems = New-Object System.Collections.Generic.List[string]
+            $run = $null
+            $text = ''
+            try {
+                if ($case.PSObject.Properties['Holder']) {
+                    $hold = switch ($case.Holder) { 'release' { 4 } 'long' { 60 } default { 6 } }
+                    $holder = Start-MutexHolder -Name $name -HoldSeconds $hold -Release ($case.Holder -eq 'release') -SignalPath (Join-Path $folder 'holder.signal') -Folder $folder
+                    if (-not (Test-Path -LiteralPath (Join-Path $folder 'holder.signal'))) { $problems.Add('the holder did not take the mutex') }
+                }
+                $waitMinutes = if ($case.PSObject.Properties['WaitMinutes']) { $case.WaitMinutes } else { '1' }
+                $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Ref selftest-{1} -LogDir "{2}" -MutexName "{3}" -MutexWaitMinutes {4} -StubCase {5}' -f $PSCommandPath, $case.Name, (Join-Path $folder 'gate'), $name, $waitMinutes, $case.Stub
+                $outPath = Join-Path $folder 'child.out.txt'
+                $errPath = Join-Path $folder 'child.err.txt'
+                $run = Invoke-TimedChild -FilePath (Get-ShellPath) -ArgumentList $arguments -WorkingDirectory $repoRoot -OutPath $outPath -ErrPath $errPath -LimitMinutes 5
+                $text = (Read-LogText -Path $outPath) + (Read-LogText -Path $errPath)
+            }
+            finally {
+                if ($null -ne $holder) { Stop-OwnTree -RootPid $holder.Id }
+            }
+            if ($null -ne $run) {
+                if (-not $run.Started) { $problems.Add('the child did not start: ' + $run.StartError) }
+                elseif ($run.TimedOut) { $problems.Add('the child timed out') }
+                elseif ($case.Exit -eq 'zero' -and $run.Code -ne 0) { $problems.Add('expected exit 0') }
+                elseif ($case.Exit -eq 'nonzero' -and $run.Code -eq 0) { $problems.Add('expected an exit code other than 0') }
+                foreach ($want in $case.Has) { if (-not $text.Contains($want)) { $problems.Add('missing: ' + $want) } }
+                foreach ($unwanted in $case.Not) { if ($text.Contains($unwanted)) { $problems.Add('unexpected: ' + $unwanted) } }
+                if ($case.PSObject.Properties['MinSeconds'] -and $run.Seconds -lt $case.MinSeconds) { $problems.Add(('ran {0} s, expected at least {1} s' -f (Format-Seconds $run.Seconds), $case.MinSeconds)) }
+            }
+            $lines = @($text -split "`r?`n" | Where-Object { $_.Trim() -ne '' })
+            $last = if ($lines.Count -gt 0) { $lines[$lines.Count - 1] } else { '' }
+            $code = if ($null -ne $run -and $null -ne $run.Code) { $run.Code } else { 'n/a' }
+            $ok = $problems.Count -eq 0
+            if (-not $ok) { $failures++ }
+            Write-Host ('{0} selftest {1}: exit {2}, {3}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $case.Name, $code, $last)
+            if (-not $ok) {
+                foreach ($problem in $problems) { Write-Host ('     ' + $problem) }
+                foreach ($line in @($lines | Select-Object -Last 20)) { Write-Host ('     | ' + $line) }
+            }
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Write-Host ('SELFTEST {0} ({1} cases)' -f $(if ($failures -eq 0) { 'PASS' } else { 'FAIL' }), $cases.Count)
+    return $(if ($failures -eq 0) { 0 } else { 1 })
+}
+
+if ($SelfTest) { exit (Invoke-SelfTest) }
+
+if ($LogDir -eq '') { $LogDir = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-briefs\' + $Ref + '-gate') }
+$trxDir = Join-Path $LogDir 'trx'
+$gateExit = 1
+$lock = Get-GateMutex -Name $MutexName -WaitMinutes $MutexWaitMinutes
+try {
+    if (-not $lock.Held) {
+        Write-StepVerdict -Name 'gate-mutex' -Seconds ($MutexWaitMinutes * 60) -Ok $false -Reason ('could not take {0} in {1} min' -f $MutexName, $MutexWaitMinutes.ToString($invariant)) -LogPath ''
+        Write-Host 'GATE FAIL'
+    }
+    else {
+        [void](New-Item -ItemType Directory -Path $LogDir -Force)
+        if (Test-Path -LiteralPath $trxDir) { Remove-Item -LiteralPath $trxDir -Recurse -Force }
+        $results = New-Object System.Collections.Generic.List[object]
+        foreach ($step in @(Get-GateSteps -TrxDir $trxDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
+        Invoke-EdgeStep
+        Invoke-MapStep
+        $trxResult = @($results | Where-Object { $_.Name -eq 'dotnet-test' })[0].Trx
+        $desktopResult = @($results | Where-Object { $_.Name -eq 'dotnet-list-desktop' })[0].Desktop
+        $known = $null -ne $trxResult -and $trxResult.Files -gt 0 -and $trxResult.Results -gt 0 -and $trxResult.Parsed
+        $passedText = if ($known) { [string]$trxResult.Passed } else { 'n/a' }
+        $failedText = if ($known) { [string]$trxResult.Failed } else { 'n/a' }
+        $skippedText = if ($known) { [string]$trxResult.Skipped } else { 'n/a' }
+        $desktopText = if ($null -ne $desktopResult) { [string]$desktopResult } else { 'n/a' }
+        Write-Host ('DOTNET passed={0} failed={1} skipped={2} desktopExcluded={3}' -f $passedText, $failedText, $skippedText, $desktopText)
+        $allPass = @($results | Where-Object { -not $_.Ok }).Count -eq 0
+        if ($allPass -and $known -and $trxResult.Failed -eq 0 -and $trxResult.Skipped -eq 0) { Write-Host 'GATE PASS'; $gateExit = 0 }
+        else { Write-Host 'GATE FAIL' }
+    }
+}
+finally {
+    if ($lock.Held) { $lock.Mutex.ReleaseMutex() }
+    $lock.Mutex.Dispose()
+}
+exit $gateExit
