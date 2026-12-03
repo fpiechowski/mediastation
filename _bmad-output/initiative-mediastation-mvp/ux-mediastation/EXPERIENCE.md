@@ -2,7 +2,7 @@
 name: MediaStation
 status: final
 created: 2026-10-16
-updated: 2026-12-02
+updated: 2026-12-03
 sources:
   - ../brief-mediastation/brief-mediastation.md
   - ../brief-mediastation/addendum.md
@@ -46,7 +46,7 @@ sources:
 | **AppMenu** (nakładka, tylko `shell`) | Long-press OK na kafelku; OK na kafelku Failed | „Uruchom ponownie”, „Zamknij” (AD-10) |
 | **OSK** (okno nakładki, tryb `osk`) | Automatycznie na `textFocus` w serwisie webowym (Netflix); przycisk Klawiatura zawsze: w Plexie, w UI Moonlighta, w Netflixie z polem i bez pola i na ekranie głównym (od 8.25, Interaction Primitives → OSK → Klawiatura bez pola) | QWERTY, „Usuń”, „Spacja”, „123”, „Gotowe”, warianty PL; bez pola także wskazówka |
 | **Netflix** (zewnętrzny, Edge, tryb `app`) | Kafelek Netflix | Ekrany Netflixa (`profiles\|browse\|modal\|title\|search\|watch\|limit\|error`) z wstrzykniętym fokusem PageRuntime |
-| **Moonlight / Plex** (natywne, tryb `app`) | Kafelek | Własne UI aplikacji; MediaStation tylko uruchamia i chowa |
+| **Moonlight / Plex** (natywne, tryb `app`) | Kafelek | Własne UI aplikacji; MediaStation tylko uruchamia i chowa. Kafelek Moonlight bez `host` i `app` (np. „PC”) otwiera aplikację Moonlight bez streamu: hosta i grę użytkownik wybiera w oknie Moonlight (2026-12-03 (auto), backlog-30, AD-5, AD-11) |
 | **Ekran błędu konfiguracji** (AD-11) | Błąd `apps.json` / configu przy starcie | Pełnoekranowy komunikat w głosie MediaStation, adresowany do autora |
 
 Głębokość nawigacji: Home → aplikacja; nakładki (AppMenu, OSK) zawsze jeden poziom, nigdy dwie naraz.
@@ -130,6 +130,10 @@ Chip + linia stanu: copy, ikony i wygląd ma jedno źródło — `DESIGN.md` →
 |---|---|
 | Aplikacja pada na pierwszym planie (Foreground → Failed) | MediaStation sama wraca na Home, na zakładkę tej aplikacji; fokus staje na kafelku w stanie Failed, więc jedno OK otwiera AppMenu z fokusem na „Uruchom ponownie”. Bez dodatkowego dialogu |
 | Zerwane CDP przy żywym procesie Netflixa | Brak osobnego UI; BrowserHost robi reconnect z backoffem (AD-4, AD-10). Strona (PageRuntime + driver) nie ma wtedy kanału do hosta i tylko buforuje własne komunikaty (AD-6). D-pad nie jest buforowany: `action` do strony są odrzucane. Klawisz Home zawsze ratuje. Jeśli reconnect nie uda się w `cdpReconnectTimeout` (30 s, `settings.json`) → Failed i zachowanie jak wyżej (AD-10, AD-11) |
+
+**Zwykłe zamknięcie Moonlight w trybie aplikacji to nie awaria** (2026-12-03 (auto), backlog-30, AD-10, AD-15). Kafelek Moonlight bez `host` i `app` otwiera okno Moonlight, a użytkownik może sam je zamknąć. Zwykłe zamknięcie (kod wyjścia 0) daje stan NotRunning, bez chipu „Nie odpowiada”. Gdy Moonlight był na pierwszym planie, MediaStation wraca na ekran główny, na zakładkę tej aplikacji, z fokusem na kafelku NotRunning. Jedno OK otwiera Moonlight znowu. Gdy Moonlight był w tle, ekran główny się nie zmienia, a kropka „w tle” znika z zakładki. Nie ma AppMenu ani dialogu. Inny kod wyjścia, nieznany kod i koniec procesu w Starting dają Failed i wzorzec „Aplikacja pada” z tabeli wyżej. Moonlight w trybie strumieniowym (wpis z `host` i `app`), Netflix i aplikacje natywne zostają przy wzorcu „Aplikacja pada”.
+
+**Okno Moonlight w trybie aplikacji** (2026-12-03 (auto), backlog-30, AD-5). MediaStation nie zmienia trybu wyświetlania Moonlight w trybie aplikacji; ten tryb należy do ustawień Moonlight. Zalecenie dla autora: w ustawieniach Moonlight wybierz okno bez ramek (borderless). Przy wyłącznym pełnym ekranie każde wejście do streamu i wyjście z niego przełącza tryb monitora, a ekran gaśnie na 1–2 s.
 
 ### Przełączenie okna poza pilotem (Alt+Tab)
 
@@ -260,14 +264,16 @@ Reguły W1–W11 to kryteria dla drivera Netflixa i PageRuntime. W1–W10 są de
 | Netflix `modal` / `title` | Zamknięcie |
 | Netflix `search` | → `browse` |
 | Netflix `browse` / `profiles` (`root:true`) | → Home (Netflix w Background na pauzie); jeśli strona nie potwierdzi obsługi Back w ~500 ms, host wraca na Home. Back nie otwiera bramki profili; do zmiany profilu służy ikona profilu w nagłówku (2026-12-02 (auto), backlog-26) |
-| Moonlight | `back=key:Escape` — Back idzie do gry; klawisz Home to jedyne wyjście |
+| Moonlight | `back=key:Escape` — Back idzie do gry, a w trybie aplikacji poza streamem do UI Moonlighta; klawisz Home to jedyne wyjście na ekran główny, które zostawia Moonlight żywy |
 | Plex / natywne | `back=home` |
 | OSK — rząd wariantów otwarty | Zamyka rząd wariantów, fokus wraca na klawisz bazowy |
 | OSK | Zamyka OSK; w Netflixie fokus PageRuntime na wyniki, w Plexie i UI Moonlighta fokus aplikacji zostaje na polu. OSK bez pola: fokus wraca tam, gdzie był przed otwarciem (Netflix i ekran główny) |
 | AppMenu | Zamyka menu, fokus na kafelek |
 | Home (shell) | Brak akcji |
 
-**Klawisz Home** — zawsze połykany przez MediaStation, zawsze ratuje: z aplikacji chowa ją (pause, jeśli aplikacja to wspiera → mute → minimize) i pokazuje Home. Z OSK/AppMenu: zamyka nakładkę i pokazuje Home. Działa też przy zerwanym CDP i nad obcym oknem (tylko Home z pilota). Po Alt+Tab na okno MediaStation Home nie jest potrzebny: pilot steruje oknem na wierzchu (State Patterns → Przełączenie okna poza pilotem).
+**Klawisz Home** — zawsze połykany przez MediaStation. Krótki Home działa na zwolnieniu klawisza, przed `timing.longPressMs` (sample: 600 ms), i zawsze ratuje: z aplikacji chowa ją (pause, jeśli aplikacja to wspiera → mute → minimize) i pokazuje Home. Z OSK/AppMenu: zamyka nakładkę i pokazuje Home. Działa też przy zerwanym CDP i nad obcym oknem (tylko Home z pilota). Po Alt+Tab na okno MediaStation Home nie jest potrzebny: pilot steruje oknem na wierzchu (State Patterns → Przełączenie okna poza pilotem).
+- **Długi Home = klawisz Windows** (2026-12-03 (auto), backlog-29, AD-8). Home trzymany do progu `timing.longPressMs` otwiera menu Start Windows, tak jak klawisz Windows na klawiaturze. MediaStation nie zmienia wtedy stanu, trybu, dźwięku ani OSK: nie pokazuje ekranu głównego i nie zamyka OSK ani AppMenu. Długi Home działa w każdym trybie, a z pilota także nad obcym oknem. Gdy użytkownik wybierze w menu Start okno MediaStation albo okno aplikacji, działa przełączenie poza pilotem (State Patterns → Przełączenie okna poza pilotem). Kombinacja Home na gamepadzie nie ma fazy długiej: działa od razu jak krótki Home.
+- **Krótki Home przychodzi na zwolnieniu**, więc ekran główny pojawia się później o czas naciśnięcia (zwykle ok. 100–200 ms). Przyjęte: jeden przycisk ma dwa skutki, a skutek wybiera czas trzymania.
 
 **Pointer** — w `shell` zablokowany. W `osk` dozwolony (żyroskop; override AD-8): kursor przenosi ten sam jedyny fokus, pod wskaźnikiem jest `focus-pill`. W `app` wg polityki z `apps.json`: Moonlight i Plex/natywne — dozwolony; Netflix — D-pad. Kursor przy OSK od 8.23 (DW-287, DW-297, AD-8 „Kursor stoi tam, gdzie go zostawiono”; 2026-11-15 (auto)):
 - **Kursor stoi tam, gdzie go zostawiono.** Otwarcie OSK nie przesuwa kursora. Żadne zamknięcie („Gotowe”, Back, Klawiatura, utrata pola, Home) nie odsuwa go w róg ani nigdzie indziej. Odsunięcie w róg z 8.15 użytkownik ocenił jako obejście i już go nie ma.
@@ -330,7 +336,7 @@ Ilustracja: [`mockups/key-home-game.html`](mockups/key-home-game.html) (zakładk
 
 1. Netflix gra (J1, krok 4). Autor bierze pilota: klawisz Home → Netflix pauzuje, wycisza się, chowa.
 2. Home: kafelek Netflix „W tle”. Góra → zakładki, Prawo → Game → kafelek Moonlight → OK.
-3. Moonlight startuje (okno po 1–2 s, borderless); Back idzie do gry.
+3. Moonlight startuje (okno po 1–2 s). Kafelek bez `host` i `app` (np. „PC”, backlog-30) otwiera okno Moonlight z listą hostów, a autor wybiera hosta i grę. Kafelek z `host` i `app` od razu otwiera stream (borderless). Back idzie do gry.
 4. Autor idzie jeść, oddaje pilota. Eliza: klawisz Home → Moonlight chowa się i wycisza (sesja przeżywa minimalizację); kropka na zakładce Game.
 5. Zakładka Video, fokus na ostatnim kafelku (Netflix) → OK.
 6. **Kulminacja:** Netflix wraca dokładnie tam, gdzie był — na pauzie; OK wznawia. Nic nie zostało zamknięte.
@@ -395,7 +401,7 @@ Odrzucone (forge): Filmweb na TV, ocena z pilota, karta tylko dla profilu Elizy,
 
 ## Deferred / poza MVP
 
-- Przełącznik aplikacji pod przytrzymaniem Home.
+- Przełącznik aplikacji. Od 2026-12-03 (auto) przytrzymanie Home daje klawisz Windows (backlog-29, AD-8), więc przełącznik potrzebuje innego gestu albo przycisku.
 - Toast z QR nad playerem (w MVP kulminacja na Home).
 - Widgety rekomendacji / continue watching.
 - Kafelki Moonlight per host / per gra z customową grafiką; Vibepollo per gra.
@@ -445,7 +451,9 @@ DW-198, 2026-11-11 (auto). Uwaga użytkownika z odbioru epiki 12 (UM760, 2026-11
 | Etykieta akcji karty | „Ocenione” zamiast „Oceniłam” (brief, forge) | brief, AD-12 |
 | QR payload | Minimalny URL wyszukiwarki filmweb.pl z tytułem, bez zewnętrznego skracacza, ECC L (R2); test 3 m w story „Do oceny” | AD-12 |
 | `ratingPendingDays` | 7 | AD-12, `settings.json` |
-| Moonlight | `back=key:Escape`, `pointer` dozwolony; Home jedynym wyjściem | AD-8, `apps.json` |
+| Moonlight | `back=key:Escape`, `pointer` dozwolony; Home jedynym wyjściem, które zostawia Moonlight żywy | AD-8, `apps.json` |
+| Długi Home (2026-12-03 (auto), backlog-29) | Krótki Home: `press` na key-up przed `timing.longPressMs`. Długi Home: `long` → klawisz Windows (menu Start), bez zmiany stanu, trybu, dźwięku i OSK. `gamepadHome` bez `long` | AD-8, AD-9 |
+| Moonlight w trybie aplikacji (2026-12-03 (auto), backlog-30) | Wpis bez `host` i `app`: okno Moonlight bez streamu. Zwykłe zamknięcie (kod 0) → NotRunning, a z Foreground ekran główny z fokusem na kafelku; inny kod → Failed. Tryb wyświetlania z ustawień Moonlight, zalecane okno bez ramek | AD-5, AD-10, AD-11, AD-15 |
 | Plex / natywne | `back=home`, `pointer` dozwolony | AD-8, `apps.json` |
 | UX ekranu `limit` (i `error`) | Ekran Netflixa as-is; PageRuntime fokus na głównej akcji | AD-7 |
 | Klawisze na `watch` (DW-159, 2026-11-09) | ↓ otwiera panel dźwięku i napisów Netflixa, OK wybiera pozycję, Back zamyka panel (W1–W10 z 2026-11-09; od 2026-11-28 (auto) ↓ pokazuje pasek kontrolek, W1–W11). Oczekiwanie UX: bez nowych zaufanych klawiszy, lista AD-1 bez zmian (W2). Potwierdzone na żywo: 12.9 otworzyło i zamknęło panel niezaufanymi zdarzeniami, a J5.2 odbioru epiki 12 wybrało napisy niezaufanym kliknięciem | AD-1, AD-6, AD-7 |
