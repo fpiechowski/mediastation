@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-28"
 remote: "nimbalyst://MED-28"
-tracker_status: done
+tracker_status: backlog
 ---
 
 # DW-348: test porzuconego mutexu nie jest czerwony w pełnym biegu
