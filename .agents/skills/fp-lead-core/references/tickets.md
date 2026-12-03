@@ -18,7 +18,7 @@ On the `repo` store the wrapper is a plain pass-through: same arguments, same JS
 2. Write each result, as the tool returned it, to `{workflow.briefs_folder}/tracker-task.json` and `{workflow.briefs_folder}/tracker-bug.json`.
 3. Run the same command again with `--tracker-json` for each file.
 
-A file older than 10 minutes is stale: exit 3 again, so query again. A file with exactly 50, 250 or 10000 items is probably cut by a limit: exit 3 again. Check that the call had `limit: -1` and query again. If the store really holds that many items of the type, add `--no-count-check`. The sync writes only the `tracker_status` lines of leaf files whose tracker status changed. Commit those files by path in the main checkout (`chore(tickets): mirror tracker status`), never with `git add -A`.
+A file older than 10 minutes is stale: exit 3 again, so query again. A file with exactly 50, 250 or 10000 items is probably cut by a limit: exit 3 again. Check that the call had `limit: -1` and query again. If the store really holds that many items of the type, add `--no-count-check`. The sync writes only the `tracker_status` lines of leaf files whose tracker status changed. It never moves a ticket whose plan status is `done` or `dropped` off that state, because a saved file can be fresh by its time but old by its content (epic-bramka-i-ci, `9c67491`): such a ticket comes back under `tracker_sync.held`, and each row of `tracker_sync.push` goes to the tracker as "A `push` row" below says. Never save a tracker result again from memory: query again. Commit those files by path in the main checkout (`chore(tickets): mirror tracker status`), never with `git add -A`.
 
 ## A `push` row: send it
 

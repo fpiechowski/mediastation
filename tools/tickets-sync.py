@@ -16,7 +16,10 @@ On a tracker store (`[tickets] store` in `_bmad/custom/ticketing-store-config.to
 
 - `next` and `status` need a fresh tracker query (`--tracker-json`). The wrapper maps each tracker item's
   status back to a BMad state, runs `tickets.py mirror` for each published ticket whose `tracker_status`
-  changed, then runs the command. `next` gets `--synced`. No query, a stale one or a bad file: exit 3 and
+  changed, then runs the command. `next` gets `--synced`. A ticket whose plan status is `done` or `dropped`
+  is never moved off that state by the tracker (a saved JSON can be fresh by mtime but old by content): it
+  is listed under `tracker_sync.held`, its leaf is not written, and `tracker_sync.push` holds the tracker
+  write that puts the tracker back on the plan's state; send it as a `push` row. No query, a stale one or a bad file: exit 3 and
   a `query` hint on stderr; make the query, save its JSON and run again.
 - `mark` writes the ticket's plan, as on the repo store. tickets.py refuses `mark` on a tracker store, but
   plans are local on every store (bmad-agent-po `references/board.md`), so the wrapper runs `mark` with
@@ -29,6 +32,7 @@ On a tracker store (`[tickets] store` in `_bmad/custom/ticketing-store-config.to
   a published ticket's tracker status match <status>, by default its plan's status. A Lead uses it when a
   plan status changes without `mark` (a build writes `ready-for-dev` through `built` itself) or before a
   plan exists (`push <ref> in-progress` when a ticket's build starts). On the repo store `push` is empty.
+- `self-test` checks the sync's write rules on built-in cases, with no tracker and no tree: exit 0 on PASS.
 - Any other command (`find`, `pull`, `mirror`, `move`) passes through.
 
 The query: Nimbalyst `tracker_list` with `type` one of the leaf types (task, bug), `includeClosed: true` and
@@ -70,6 +74,8 @@ STATE_OF = {
     "done": "done",
     "dropped": "dropped",
 }
+# Plan statuses the tracker never undoes: only the user or an orchestrator sets them (board.md).
+FINAL_STATUSES = ("done", "dropped")
 # Tracker statuses with no BMad state of their own, from the store config's query verb.
 EXTRA_BACK = {"changes-requested": "in-progress", "approved": "review", "duplicate": "dropped"}
 QUERY_HINT = (
@@ -161,6 +167,68 @@ def back_map(table: dict) -> dict[str, str]:
     return out
 
 
+def plan_mirror(wanted: dict, rows: dict, table: dict):
+    """What the sync writes, from the tracker states (`wanted`) and the tree's rows.
+
+    A plan status in FINAL_STATUSES is never undone by the tracker: a saved tracker JSON can be
+    fresh by its mtime but old by its content (epic-bramka-i-ci, 9c67491: MED-27 and MED-28 were
+    `done` on the tracker, yet the sync wrote `backlog`). Such a ticket is held: its leaf is not
+    written, and a push row puts the tracker back on the plan's state.
+    Returns (payload, unchanged, held, push rows).
+    """
+    payload, unchanged, held, push_rows = [], 0, [], []
+    for low, (key, state) in wanted.items():
+        r = rows.get(low)
+        if r is None:
+            continue  # not in this tree: another initiative's, or not pulled yet (Sofia's sync handles it)
+        plan_state = STATE_OF.get(r.get("status", ""))
+        if r.get("status") in FINAL_STATUSES and state != plan_state:
+            held.append({"tracker_id": r["tracker_id"], "plan_status": r["status"], "tracker_state": state})
+            tracker = table.get("status", {}).get(plan_state)
+            if tracker:
+                push_rows.append({"id": r["tracker_id"], "status": tracker, "state": plan_state, "was": state})
+            continue
+        if r.get("tracker_status") == state:
+            unchanged += 1
+            continue
+        payload.append({"tracker_id": r["tracker_id"], "tracker_status": state})
+    return payload, unchanged, held, push_rows
+
+
+def self_test() -> int:
+    """Checks plan_mirror without a tracker or a tree; prints one line per case."""
+    table = {"status": {"backlog": "to-do", "in-progress": "in-progress", "review": "in-review",
+                        "done": "done", "dropped": "wont-do"}}
+
+    def row(tid, status, tracker_status):
+        return {"tracker_id": tid, "status": status, "tracker_status": tracker_status}
+
+    cases = []
+    rows = {"med-28": row("MED-28", "done", "done"), "med-36": row("MED-36", "in-progress", "in-progress"),
+            "med-40": row("MED-40", "", "backlog"), "med-41": row("MED-41", "dropped", "dropped"),
+            "med-42": row("MED-42", "done", "review")}
+    wanted = {"med-28": ("MED-28", "backlog"), "med-36": ("MED-36", "backlog"),
+              "med-40": ("MED-40", "in-progress"), "med-41": ("MED-41", "done"),
+              "med-42": ("MED-42", "done"), "med-99": ("MED-99", "done")}
+    payload, unchanged, held, push_rows = plan_mirror(wanted, rows, table)
+    cases.append(("done-not-downgraded", "MED-28" in [h["tracker_id"] for h in held]
+                  and all(p["tracker_id"] != "MED-28" for p in payload)))
+    cases.append(("held-gets-push-row", {"id": "MED-28", "status": "done", "state": "done", "was": "backlog"}
+                  in push_rows))
+    cases.append(("dropped-not-undone", "MED-41" in [h["tracker_id"] for h in held]
+                  and {"id": "MED-41", "status": "wont-do", "state": "dropped", "was": "done"} in push_rows))
+    cases.append(("open-ticket-still-mirrored", {"tracker_id": "MED-36", "tracker_status": "backlog"} in payload
+                  and {"tracker_id": "MED-40", "tracker_status": "in-progress"} in payload))
+    cases.append(("done-catches-up", {"tracker_id": "MED-42", "tracker_status": "done"} in payload))
+    cases.append(("not-in-tree-ignored", all(p["tracker_id"] != "MED-99" for p in payload)))
+    cases.append(("counts", unchanged == 0 and len(payload) == 3 and len(held) == 2))
+    for name, ok in cases:
+        print(f"{'PASS' if ok else 'FAIL'} {name}")
+    failed = [n for n, ok in cases if not ok]
+    print(f"SELFTEST {'FAIL' if failed else 'PASS'} ({len(cases)} cases)")
+    return 1 if failed else 0
+
+
 def sync(root: Path, table: dict, files: list[Path], max_age: float, folder: str | None,
          check_count: bool = True) -> dict:
     """Mirror the tracker status of each published ticket that changed; the rest is left as it is."""
@@ -189,17 +257,12 @@ def sync(root: Path, table: dict, files: list[Path], max_age: float, folder: str
         for r in [*view.get("tickets", []), *view.get("backlog", {}).get("tickets", [])]:
             if r.get("tracker_id"):
                 rows[r["tracker_id"].lower()] = r
-    payload, unchanged = [], 0
-    for low, (key, state) in wanted.items():
-        r = rows.get(low)
-        if r is None:
-            continue  # not in this tree: another initiative's, or not pulled yet (Sofia's sync handles it)
-        if r.get("tracker_status") == state:
-            unchanged += 1
-            continue
-        payload.append({"tracker_id": r["tracker_id"], "tracker_status": state})
+    payload, unchanged, held, push_rows = plan_mirror(wanted, rows, table)
     result = {"items": len(items), "mirrored": [], "unchanged": unchanged, "not_in_tree": 0, "skipped": skipped}
     result["not_in_tree"] = sum(1 for low in wanted if low not in rows)
+    if held:
+        result["held"] = held
+        result["push"] = push_rows
     if payload:
         # The active initiative and its backlog first; a ticket only the named folder holds, then there.
         out = tickets_json(root, ["mirror"], stdin=json.dumps(payload))
@@ -282,6 +345,8 @@ def main() -> int:
     table = store_table(root)
     store = store_name(table)
     cmd, rest = a.command[0], a.command[1:]
+    if cmd == "self-test":
+        return self_test()
     if cmd == "push":
         # Not a tickets.py command: on the repo store there is no tracker, so nothing to push.
         out = push(root, table, rest) if store != "repo" else {"store": store, "push": []}
