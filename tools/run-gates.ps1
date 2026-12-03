@@ -254,16 +254,23 @@ function Get-StubScript {
             'failed-test' { $code = 2; @(, @('ModA', 'Passed', 'Passed', 'Failed')) }
             'no-trx' { @() }
             'two-trx' { @(@('ModA', 'Passed', 'Passed'), @('ModB', 'Passed', 'Passed')) }
+            # Ticket 2.14: the exit code of the stub is 0 in these cases, so the FAIL comes from the outcome in the TRX file only.
+            'trx-error' { @(, @('ModA', 'Passed', 'Passed', 'Error')) }
+            'trx-timeout' { @(, @('ModA', 'Passed', 'Passed', 'Timeout')) }
+            'trx-aborted' { @(, @('ModA', 'Passed', 'Passed', 'Aborted')) }
+            # A good file and a file whose text is not XML (the marker 'bad-xml' in place of the results).
+            'bad-trx' { @(@('ModA', 'Passed', 'Passed', 'Passed'), @('ModB', 'bad-xml')) }
             default { @(, @('ModA', 'Passed', 'Passed', 'Passed')) }
         })
         foreach ($file in $files) {
             $dir = Join-Path $TrxDir ($file[0] + '\net10.0_x64')
             $results = ''
             for ($i = 1; $i -lt $file.Count; $i++) {
-                $name = if ($file[$i] -eq 'Failed') { 'Probe.Breaks' } else { 'Probe.Test' + $i }
+                $name = if ($file[$i] -notin @('Passed', 'NotExecuted', 'NotRunnable')) { 'Probe.Breaks' } else { 'Probe.Test' + $i }
                 $results += '<UnitTestResult testName="' + $name + '" outcome="' + $file[$i] + '" />'
             }
             $xml = '<?xml version="1.0" encoding="UTF-8"?><TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>' + $results + '</Results></TestRun>'
+            if ($file[1] -eq 'bad-xml') { $xml = 'this text is not XML, it is a stub of a broken TRX file' }
             $text += "; New-Item -ItemType Directory -Force -Path '" + $dir.Replace("'", "''") + "' | Out-Null"
             $text += "; Set-Content -LiteralPath '" + (Join-Path $dir 'stub.trx').Replace("'", "''") + "' -Value '" + $xml + "' -Encoding UTF8"
         }
@@ -290,12 +297,29 @@ function Get-StubScript {
     elseif ($Step -eq 'npm-test' -and $Case -eq 'step-fail') {
         $code = 1
     }
+    elseif ($Step -eq 'npm-test' -and $Case -eq 'step-timeout') {
+        # Ticket 2.14: the step starts a grandchild in the same console (it writes the pid of the grandchild to <LogDir>\stub-grandchild.pid) and sleeps past the time limit.
+        # The self-test then checks that the limit stopped the whole process tree: the grandchild must be gone.
+        $pidPath = Join-Path (Split-Path -Parent $TrxDir) 'stub-grandchild.pid'
+        $text += "; `$g = Start-Process -FilePath (Get-Process -Id `$PID).Path -ArgumentList '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 120' -NoNewWindow -PassThru"
+        $text += "; Set-Content -LiteralPath '" + $pidPath.Replace("'", "''") + "' -Value `$g.Id; Start-Sleep -Seconds 120"
+    }
     elseif ($Step -match '^check-[a-z0-9-]+ \[(5\.1|7)\]$') {
         # A pure check: exit 0 unless the case says otherwise; the check of the NODESKTOP line prints it, except in the case that leaves it out of one edition.
         if ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $code = 1 }
         if ($Step.StartsWith($noDesktopCheck + ' ') -and -not ($Case -eq 'no-nodesktop-line' -and $Step -eq ($noDesktopCheck + ' [5.1]'))) { $text += "; Write-Output 'NODESKTOP excluded=15'" }
     }
     return $text + "; exit $code"
+}
+
+function Get-PureCheckHosts {
+    # The PowerShell hosts of the pure checks: Windows PowerShell 5.1 and pwsh 7, each a full path or '' when it is not found.
+    # Same host choice as run-all-check-selftests.ps1 (copied, not imported).
+    $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    if (-not (Test-Path -LiteralPath $windowsPowerShell)) { $found = Get-Command powershell.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; $windowsPowerShell = if ($found) { $found.Source } else { '' } }
+    $pwshCommand = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $pwshPath = if ($null -ne $pwshCommand) { $pwshCommand.Source } else { '' }
+    return [pscustomobject]@{ WindowsPowerShell = $windowsPowerShell; Pwsh = $pwshPath }
 }
 
 function Get-GateSteps {
@@ -321,26 +345,21 @@ function Get-GateSteps {
         }
         $steps.Add([pscustomobject]@{ Name = $row.Name; LogName = $row.Name; FilePath = $filePath; Args = $arguments; Dir = $dir; Pure = $false; Check = ''; HostError = '' })
     }
-    # Ticket 2.6: the pure checks, two steps each. Same host choice as run-all-check-selftests.ps1 (copied, not imported). A host that is missing is a FAIL of the step with the reason.
-    $windowsPowerShell = ''
-    $pwshPath = ''
-    if ($StubCase -eq '') {
-        $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-        if (-not (Test-Path -LiteralPath $windowsPowerShell)) { $found = Get-Command powershell.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; $windowsPowerShell = if ($found) { $found.Source } else { '' } }
-        $pwshCommand = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        $pwshPath = if ($null -ne $pwshCommand) { $pwshCommand.Source } else { '' }
-    }
+    # Ticket 2.6: the pure checks, two steps each. A host that is missing is a FAIL of the step with the reason. Ticket 2.14: the hosts are looked up in a stub run too
+    # (the stub steps still run in the shell of this script), so that the self-test case no-host can check the real lookup.
+    $hosts = Get-PureCheckHosts
     foreach ($row in $pureCheckTable) {
         foreach ($edition in @('5.1', '7')) {
             $name = '{0} [{1}]' -f $row.Check, $edition
+            $hostPath = if ($edition -eq '5.1') { $hosts.WindowsPowerShell } else { $hosts.Pwsh }
             $hostError = ''
+            if ($hostPath -eq '') { $hostError = if ($edition -eq '5.1') { 'powershell.exe (Windows PowerShell 5.1) not found' } else { 'pwsh.exe (PowerShell 7) not found' } }
             if ($StubCase -ne '') {
                 $filePath = Get-ShellPath
                 $arguments = ConvertTo-StubArguments -ScriptText (Get-StubScript -Step $name -Case $StubCase -TrxDir $TrxDir -SelfTestsDir $SelfTestsDir)
             }
             else {
-                $filePath = if ($edition -eq '5.1') { $windowsPowerShell } else { $pwshPath }
-                if ($filePath -eq '') { $hostError = if ($edition -eq '5.1') { 'powershell.exe (Windows PowerShell 5.1) not found' } else { 'pwsh.exe (PowerShell 7) not found' } }
+                $filePath = $hostPath
                 $arguments = ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f (Join-Path (Join-Path $repoRoot 'tools') ($row.Check + '.ps1')), $row.Args).TrimEnd()
             }
             $steps.Add([pscustomobject]@{ Name = $name; LogName = ('{0}-{1}' -f $row.Check, $edition); FilePath = $filePath; Args = $arguments; Dir = $repoRoot; Pure = $true; Check = $row.Check; HostError = $hostError })
@@ -475,6 +494,35 @@ function Start-MutexHolder {
     return $process
 }
 
+function Remove-PureCheckHostFromPath {
+    # Ticket 2.14: a PATH value without the folders that have a pwsh.exe, for the self-test case no-host.
+    param([string]$PathValue)
+    $kept = foreach ($entry in @($PathValue -split ';')) {
+        if ($entry -eq '') { continue }
+        $hasPwsh = $false
+        try { $hasPwsh = [System.IO.File]::Exists([System.IO.Path]::Combine($entry, 'pwsh.exe')) } catch { $hasPwsh = $false }
+        if (-not $hasPwsh) { $entry }
+    }
+    return (@($kept) -join ';')
+}
+
+function Stop-LeftoverGrandchild {
+    # Ticket 2.14: the self-test case step-timeout. The stub wrote the pid of its grandchild to a file. Returns a problem text, or '' when the grandchild is gone.
+    # A process that is still there and started before the file was written is the grandchild: it is stopped. A later one has a pid that was reused: it is left alone.
+    param([string]$PidPath)
+    if (-not (Test-Path -LiteralPath $PidPath)) { return 'no pid file of the grandchild: ' + $PidPath }
+    $grandchildPid = 0
+    if (-not [int]::TryParse((Read-LogText -Path $PidPath).Trim(), [ref]$grandchildPid)) { return 'the pid file of the grandchild has no pid: ' + $PidPath }
+    $process = Get-Process -Id $grandchildPid -ErrorAction SilentlyContinue
+    if ($null -eq $process) { return '' }
+    $started = $null
+    try { $started = $process.StartTime.ToUniversalTime() } catch { $started = $null }
+    $written = (Get-Item -LiteralPath $PidPath).LastWriteTimeUtc
+    if ($null -ne $started -and $started -gt $written) { return '' }
+    Stop-Process -Id $grandchildPid -Force -ErrorAction SilentlyContinue
+    return ('the grandchild {0} is still running after the time limit' -f $grandchildPid)
+}
+
 function Invoke-SelfTest {
     # The cases of the I/O matrix. Each one runs this script as a child on stub steps and checks its exit code and its lines.
     # The lines `PASS <check> [5.1|7] ` of the 14 steps of the pure checks (the case all-pass).
@@ -497,6 +545,15 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'mutex-wait'; Stub = 'all-pass'; Exit = 'zero'; Has = @('waiting for ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'release'; WaitMinutes = '1'; MinSeconds = 3 }
         [pscustomobject]@{ Name = 'mutex-timeout'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('PASS dotnet-test'); Holder = 'long'; WaitMinutes = '0.05' }
         [pscustomobject]@{ Name = 'mutex-abandoned'; Stub = 'all-pass'; Exit = 'zero'; Has = @('info: ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'abandon'; WaitMinutes = '1' }
+        # Ticket 2.14 (retro D2): the limit of a step, a missing host, a TRX that is not XML and the TRX outcomes Error, Timeout and Aborted.
+        # step-timeout: the limit is 15 s a step; the stub of npm-test starts a grandchild and sleeps, so the step times out and the tree must be stopped.
+        [pscustomobject]@{ Name = 'step-timeout'; Stub = 'step-timeout'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'timed out after 0.25 min, the process tree was stopped', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); StepTimeoutMinutes = '0.25'; MinSeconds = 15; GoneFile = 'stub-grandchild.pid' }
+        # no-host: the child runs with a PATH that has no folder with pwsh.exe, so the seven steps [7] are a FAIL with the reason and the steps [5.1] are not.
+        [pscustomobject]@{ Name = 'no-host'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'pwsh.exe (PowerShell 7) not found', 'CHECKS runs=14 failed=7 desktopExcluded=n/a', 'GATE FAIL'); Not = @('FAIL check-dpad-verdict [5.1]', 'FAIL dotnet-test', 'GATE PASS'); HidePwsh = $true }
+        [pscustomobject]@{ Name = 'bad-trx'; Stub = 'bad-trx'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'DOTNET passed=n/a', 'GATE FAIL'); Not = @('GATE PASS') }
+        [pscustomobject]@{ Name = 'trx-error'; Stub = 'trx-error'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
+        [pscustomobject]@{ Name = 'trx-timeout'; Stub = 'trx-timeout'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
+        [pscustomobject]@{ Name = 'trx-aborted'; Stub = 'trx-aborted'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
     )
     $base = Join-Path ([System.IO.Path]::GetTempPath()) ('run-gates-selftest-' + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $base -Force)
@@ -510,6 +567,7 @@ function Invoke-SelfTest {
             $problems = New-Object System.Collections.Generic.List[string]
             $run = $null
             $text = ''
+            $goneProblem = ''
             try {
                 if ($case.PSObject.Properties['Holder']) {
                     $hold = switch ($case.Holder) { 'release' { 4 } 'long' { 60 } default { 6 } }
@@ -518,14 +576,28 @@ function Invoke-SelfTest {
                 }
                 $waitMinutes = if ($case.PSObject.Properties['WaitMinutes']) { $case.WaitMinutes } else { '1' }
                 $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Ref selftest-{1} -LogDir "{2}" -MutexName "{3}" -MutexWaitMinutes {4} -StubCase {5}' -f $PSCommandPath, $case.Name, (Join-Path $folder 'gate'), $name, $waitMinutes, $case.Stub
+                if ($case.PSObject.Properties['StepTimeoutMinutes']) { $arguments += ' -StepTimeoutMinutes ' + $case.StepTimeoutMinutes }
                 $outPath = Join-Path $folder 'child.out.txt'
                 $errPath = Join-Path $folder 'child.err.txt'
-                $run = Invoke-TimedChild -FilePath (Get-ShellPath) -ArgumentList $arguments -WorkingDirectory $repoRoot -OutPath $outPath -ErrPath $errPath -LimitMinutes 5
+                $savedPath = $env:PATH
+                $childHost = Get-ShellPath
+                try {
+                    if ($case.PSObject.Properties['HidePwsh']) {
+                        # A pwsh child puts its own folders into PATH when it starts, so this child is Windows PowerShell 5.1, which does not.
+                        $childHost = (Get-PureCheckHosts).WindowsPowerShell
+                        $env:PATH = Remove-PureCheckHostFromPath -PathValue $savedPath
+                    }
+                    $run = Invoke-TimedChild -FilePath $childHost -ArgumentList $arguments -WorkingDirectory $repoRoot -OutPath $outPath -ErrPath $errPath -LimitMinutes 5
+                }
+                finally { $env:PATH = $savedPath }
                 $text = (Read-LogText -Path $outPath) + (Read-LogText -Path $errPath)
             }
             finally {
                 if ($null -ne $holder) { Stop-OwnTree -RootPid $holder.Id }
+                # The grandchild of the case step-timeout is stopped in any case; a grandchild that the time limit left alive is a problem of the case.
+                if ($case.PSObject.Properties['GoneFile']) { $goneProblem = Stop-LeftoverGrandchild -PidPath (Join-Path (Join-Path $folder 'gate') $case.GoneFile) }
             }
+            if ($goneProblem -ne '') { $problems.Add($goneProblem) }
             if ($null -ne $run) {
                 if (-not $run.Started) { $problems.Add('the child did not start: ' + $run.StartError) }
                 elseif ($run.TimedOut) { $problems.Add('the child timed out') }
