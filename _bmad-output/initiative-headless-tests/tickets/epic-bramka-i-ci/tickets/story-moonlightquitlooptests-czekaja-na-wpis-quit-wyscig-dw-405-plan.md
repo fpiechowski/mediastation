@@ -3,7 +3,7 @@ title: 'MoonlightQuitLoopTests czekają na wpis quit (wyścig DW-405)'
 type: bugfix
 ticket: '13'
 created: '2026-12-03'
-status: ready-for-dev
+status: built
 baseline_revision: '42a3b03ead747b7a944e0ef51900314dbfc292c3'
 route: full
 route_source: pinned
@@ -68,9 +68,9 @@ Wynik `grep` kształtu (planowanie, na `42a3b03`), komenda:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.Core.Tests/MoonlightQuitLoopTests.cs` -- przed zmianą uruchom klasę raz na bazie (komenda 1 z `## Verification`) i zapisz wynik. Potem dodaj do `Fixture` metodę `WaitLog(string msg)` na `WaitFor` z komunikatem `the {msg} log entry`. W każdym z czterech testów wstaw `fixture.WaitLog("moonlightQuit");` między `WaitForState(AppLifecycleState.Stopping)` a `AdvanceUntil`, z komentarzem w stylu `2e3024d` (Stop runs on the thread pool; wait until the host has read its clock and started quit before the fake clock moves, DW-405/DW-414). Asercje bez zmian. -- usuwa wyścig odczytu zegara.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightQuitLoopTests.cs` -- uruchom grep z `## Verification` po zmianie i zapisz wynik w `## Implementation Notes` (oczekiwane: 0 trafień w tym pliku, 21 w `MoonlightHostTests.cs`). -- dowód kryterium 5 ticketu.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- nowy wpis na końcu pliku, pierwszy wolny numer na `master` (`git show master:_bmad-output/initiative-mediastation-mvp/deferred-work.md | grep -o '^### DW-[0-9]*' | sort -t- -k2 -n | tail -1`, plus 1): 21 trafień kształtu w `MoonlightHostTests.cs` (lista linii z grep), `origin` ticket 2.13 z datą i `ran on ALDER`, `severity: low` (te testy nie mają asercji czasu od `Stop` jak `MoonlightQuitLoopTests`; do sprawdzenia, które z nich zależą od czasu), `owner: epic-bramka-i-ci`, `status: open`. Potem DW-414: `status: done` i linia `Update` w formacie DW-405: data dnia zapisu, `(auto), Dev 2.13 (epic-bramka-i-ci), ran on` i maszyna sprawdzona komendą z AGENTS.md ("Current machine"), dalej przyczyna, poprawką (commit), dowodem (5 z 5, bramka) i numerem nowego wpisu. Inne wpisy bez zmian. -- kryteria 5 i 6 ticketu.
+- [x] `tests/MediaStation.Core.Tests/MoonlightQuitLoopTests.cs` -- przed zmianą uruchom klasę raz na bazie (komenda 1 z `## Verification`) i zapisz wynik. Potem dodaj do `Fixture` metodę `WaitLog(string msg)` na `WaitFor` z komunikatem `the {msg} log entry`. W każdym z czterech testów wstaw `fixture.WaitLog("moonlightQuit");` między `WaitForState(AppLifecycleState.Stopping)` a `AdvanceUntil`, z komentarzem w stylu `2e3024d` (Stop runs on the thread pool; wait until the host has read its clock and started quit before the fake clock moves, DW-405/DW-414). Asercje bez zmian. -- usuwa wyścig odczytu zegara.
+- [x] `tests/MediaStation.Core.Tests/MoonlightQuitLoopTests.cs` -- uruchom grep z `## Verification` po zmianie i zapisz wynik w `## Implementation Notes` (oczekiwane: 0 trafień w tym pliku, 21 w `MoonlightHostTests.cs`). -- dowód kryterium 5 ticketu.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- nowy wpis na końcu pliku, pierwszy wolny numer na `master` (`git show master:_bmad-output/initiative-mediastation-mvp/deferred-work.md | grep -o '^### DW-[0-9]*' | sort -t- -k2 -n | tail -1`, plus 1): 21 trafień kształtu w `MoonlightHostTests.cs` (lista linii z grep), `origin` ticket 2.13 z datą i `ran on ALDER`, `severity: low` (te testy nie mają asercji czasu od `Stop` jak `MoonlightQuitLoopTests`; do sprawdzenia, które z nich zależą od czasu), `owner: epic-bramka-i-ci`, `status: open`. Potem DW-414: `status: done` i linia `Update` w formacie DW-405: data dnia zapisu, `(auto), Dev 2.13 (epic-bramka-i-ci), ran on` i maszyna sprawdzona komendą z AGENTS.md ("Current machine"), dalej przyczyna, poprawką (commit), dowodem (5 z 5, bramka) i numerem nowego wpisu. Inne wpisy bez zmian. -- kryteria 5 i 6 ticketu.
 
 **Acceptance Criteria:**
 - Given baza `42a3b03`, when plan zapisuje dowód czerwieni, then `## Implementation Notes` ma nazwę testu `An_answer_in_the_quit_log_and_a_client_that_waits_for_quit_leave_stopping_after_about_a_second` i komunikat `stopped after 00:00:01.6000000` z pełnej bramki retro na `ced37ca`, plus kod wyjścia `git diff --quiet ced37ca 42a3b03 -- src tests tools` równy 0 (ten sam kod co baza), plus wynik jednego biegu klasy na bazie przed zmianą (zielony albo czerwony, z komunikatem).
@@ -80,6 +80,23 @@ Wynik `grep` kształtu (planowanie, na `42a3b03`), komenda:
 - Given `deferred-work.md` po zmianie, when czytasz DW-414 i nowy wpis, then DW-414 ma `status: done` i `Update` z datą, a nowy wpis ma listę 21 linii z `MoonlightHostTests.cs` i `status: open`.
 
 ## Implementation Notes
+
+Dev 2.13, 2026-12-03 (auto), ran on ALDER (COMPUTERNAME ALDER, board B760 Pro RS/D4). Render skilla: `render_skill.py` dał `[WinError 5]`, `tools/render-skill-retry.py` przeszedł. Baza `42a3b03ead747b7a944e0ef51900314dbfc292c3` zachowana w `baseline_revision`. Logi w `%TEMP%\mediastation-briefs\`.
+
+**Zmiana** (commit `a5104476c11aee886d244d05e8c49df52306b6af`, tylko `tests/MediaStation.Core.Tests/MoonlightQuitLoopTests.cs`, 11 dopisanych linii): `Fixture.WaitLog(string msg)` na `WaitFor` z komunikatem `the {msg} log entry`; w czterech testach (dawne linie 38, 62, 86, 111) `fixture.WaitLog("moonlightQuit");` z komentarzem między `WaitForState(Stopping)` a `AdvanceUntil`. Asercje bez zmian, `src/` bez zmian.
+
+**Dowód czerwieni** (kryterium 1):
+- Test `MediaStation.Core.Tests.MoonlightQuitLoopTests.An_answer_in_the_quit_log_and_a_client_that_waits_for_quit_leave_stopping_after_about_a_second`, komunikat `stopped after 00:00:01.6000000`: z pełnej bramki retro na `ced37ca` (cytat w DW-414 i w retro).
+- `git diff --quiet ced37ca 42a3b03ead747b7a944e0ef51900314dbfc292c3 -- src tests tools`: kod 0 (kod biegu retro = kod bazy).
+- Jeden bieg klasy na bazie przed zmianą (komenda 1, HEAD `5767b58b1fe36af100bd19ca687cb42e62f8d57e`): kod 0, 4 z 4 zielone, wyścig nie wystąpił w tym biegu. Log: `%TEMP%\mediastation-briefs\2.13-dev-test-0.log`. Czerwonych testów w żadnym biegu tego etapu nie było, więc nie ma czerwonej nazwy do wpisania poza czerwienią retro wyżej.
+
+**Grep kształtu po zmianie** (kryterium 5): 0 trafień w `MoonlightQuitLoopTests.cs`; 21 w `MoonlightHostTests.cs`, linie 401, 460, 480, 509, 532, 585, 621, 646, 681, 706, 739, 802, 828, 847, 887, 915, 931, 954, 987, 1006, 1071 (to samo co w planowaniu; `-o` drukuje też linię `CloseApp`/`Stop`, stąd pary 400-401 itd.); 0 w innych klasach Moonlight. Trafienia z `MoonlightHostTests.cs` są w DW-420.
+
+**Ryzyko resztkowe** z Design Notes: nie zaszło. Wszystkie 5 biegów i bramka zielone; żaden `took` w przedziale 1,6–2 s.
+
+**Numer DW:** `git show master:…/deferred-work.md` na `42a3b03` (HEAD `master`): ostatni `DW-419`, więc nowy wpis to `DW-420` (sprawdzone ponownie tuż przed zapisem, 2026-12-03). DW-414: `status: done` z `Update`.
+
+**Sprawdzenie Matrix Test Audit:** wiersze matrycy: (1) wątek `Stop` spóźniony: pokryty przez cztery testy z `WaitLog` (brak wpisu w 10 s daje `TimeoutException` z listą logu przez `WaitFor`); (2) test linii 99 (`An_answer_in_the_quit_log_…`) biegł w każdym z 6 biegów klasy i w bramce; (3) test linii 52 (`A_client_that_ignores_quit_and_wm_close_is_gone_after_thirty_five_seconds_…`) tak samo. Każdy z 4 testów biegł (`total: 4`, `failed: 0` w logach 0–5).
 
 ## Plan Change Log
 
@@ -114,9 +131,22 @@ Decyzje (2026-12-03 (auto), Plan 2.13): (1) Trafienia w `MoonlightHostTests.cs` 
 
 Każdą komendę zapisz w `## Implementation Notes`: komenda, kod wyjścia, commit, ścieżka logu.
 
+**Rekord komend** (Dev 2.13, 2026-12-03, ran on ALDER; `Live checks: off`, `Verification stage: off`; testy .NET z `--filter "Category!=Desktop"`):
+
+| # | Komenda | Kod | Commit | Log |
+|---|---------|-----|--------|-----|
+| 1 | `dotnet test tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&FullyQualifiedName~MediaStation.Core.Tests.MoonlightQuitLoopTests"` (przed zmianą, baza) | 0 (4 z 4) | `5767b58b1fe36af100bd19ca687cb42e62f8d57e` | `%TEMP%\mediastation-briefs\2.13-dev-test-0.log` |
+| 2 | ta sama komenda, 5 biegów po zmianie, bez zmiany kodu między biegami | 0, 0, 0, 0, 0 (4 z 4 w każdym) | `a5104476c11aee886d244d05e8c49df52306b6af` | `%TEMP%\mediastation-briefs\2.13-dev-test-1.log` ... `2.13-dev-test-5.log` |
+| 3 | `git diff --quiet ced37ca 42a3b03ead747b7a944e0ef51900314dbfc292c3 -- src tests tools` | 0 | `5767b58b1fe36af100bd19ca687cb42e62f8d57e` | (brak wyjścia) |
+| 4 | `rg -n -U '(new CloseApp\|Port\.Stop)\(...' tests/MediaStation.Core.Tests --glob '*Moonlight*.cs'` (komenda z kroku Verification) | 0 | `a5104476c11aee886d244d05e8c49df52306b6af` | 0 trafień w `MoonlightQuitLoopTests.cs`, 21 w `MoonlightHostTests.cs` (linie w Implementation Notes) |
+| 5 | `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.13` (jeden bieg) | 0: `GATE PASS`, `DOTNET passed=5886 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=30` | `a5104476c11aee886d244d05e8c49df52306b6af` (kod testów i narzędzi; potem tylko dokumenty) | `%TEMP%\mediastation-briefs\2.13-dev-gate-console.log`, `%TEMP%\mediastation-briefs\2.13-gate\` |
+| 6 | `git diff --stat 42a3b03ead747b7a944e0ef51900314dbfc292c3` | 0: trzy pliki: `MoonlightQuitLoopTests.cs` (+11), `deferred-work.md` (+12, -1), ten plan; `src/` bez zmian | drzewo robocze przed commitem dokumentów | (brak logu) |
+
+Kryteria: (1) czerwień na `ced37ca` i kod 0 komendy 3, bieg bazy zielony: spełnione; (2) 5 z 5 kodów 0: spełnione; (3) `GATE PASS`, `failed=0 skipped=0`, jeden bieg: spełnione; (4) trzy pliki: spełnione; (5) DW-414 `done` z `Update`, DW-420 z 21 liniami i `status: open`: spełnione.
+
 **Live (not-applicable: live checks off):**
 - Brak punktów żywych w tickecie; zamknięcie kafelka `moonlight` na żywym kliencie Moonlight i hoście Sunshine: `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
 
-Status: ready-for-dev (HALT po planowaniu, zgodnie z wywołaniem `2.13 full. Halt after planning.`). Plan 2.13, 2026-12-03, ran on ALDER (B760 Pro RS/D4). Baza `42a3b03ead747b7a944e0ef51900314dbfc292c3` sprawdzona (`git merge-base --is-ancestor`, kod 0). Render skilla: `render_skill.py` dał `[WinError 5]`, `tools/render-skill-retry.py` przeszedł. Planowanie nie uruchamiało testów.
+Status: built. Dev 2.13, 2026-12-03, ran on ALDER (B760 Pro RS/D4). Poprawka testu: commit `a5104476c11aee886d244d05e8c49df52306b6af`. Klasa 5 z 5 zielona, pełna bramka `GATE PASS` (`failed=0 skipped=0`), DW-414 `done`, nowy wpis DW-420 (21 miejsc w `MoonlightHostTests.cs`, ticket 2.15). Punkty żywe `not-applicable` (live checks off). Poprzedni wpis tej sekcji (Plan 2.13, ready-for-dev) zastąpiony.

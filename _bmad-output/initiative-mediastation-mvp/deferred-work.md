@@ -4506,7 +4506,8 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/ep
 severity: medium (bramka na końcowym `master` jest czerwona; bez poprawki `ci.yml` bywa losowo czerwony)
 reason: Bieg retro (`ced37ca`): `failed: MediaStation.Core.Tests.MoonlightQuitLoopTests.An_answer_in_the_quit_log_and_a_client_that_waits_for_quit_leave_stopping_after_about_a_second`, komunikat `stopped after 00:00:01.6000000`. Test woła `AdvanceUntil` zaraz po `CloseApp`, zanim wątek `Stop` odczyta czas startu `quit`, więc zegar testu ucieka o 0,1 s na krok. Ticket 2.11 (DW-405) naprawił tylko `MoonlightHostTests`; cztery testy `MoonlightQuitLoopTests` mają ten sam kształt i zero `WaitLog`. Zakres: każdy z czterech testów czeka na wpis `moonlightQuit` przed `AdvanceUntil` (jak `2e3024d`), bez luzowania asercji, `src/` bez zmian, chyba że plan wskaże wyścig w produkcji; plan szuka tego kształtu także w innych klasach Moonlight. Dowód: klasa 5 z 5 i pełna bramka `GATE PASS`.
 owner: epic-bramka-i-ci (ticket 2.13)
-status: open
+status: done
+Update 2026-12-03 (auto), Dev 2.13 (epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte. Przyczyna: wyścig testu, nie produkcji (ta sama co DW-405); `ProcessAppHost.Stop` zatrzymuje sesję przez `Task.Run`, a cztery testy wołały `AdvanceUntil` zaraz po `WaitForState(Stopping)`, więc zegar testu mógł przesunąć się o 0,1 s, zanim host odczytał `quitStartedAt` (`MoonlightHost.cs:347-349`). Poprawka (tylko test, commit `a5104476c11aee886d244d05e8c49df52306b6af`): `Fixture.WaitLog` na `WaitFor` i `fixture.WaitLog("moonlightQuit")` przed `AdvanceUntil` w czterech testach; asercje i `src/` bez zmian. Dowód: czerwień na `ced37ca` (bieg retro, `stopped after 00:00:01.6000000`; `src`, `tests`, `tools` identyczne z bazą `42a3b03`); jeden bieg klasy na bazie zielony (wyścig nie wystąpił); po poprawce klasa 5 z 5 z kodem 0 (4 testy w każdym biegu); pełna bramka `tools/run-gates.ps1 -Ref 2.13` jeden bieg: `GATE PASS`, `DOTNET passed=5886 failed=0 skipped=0`. Ten sam kształt w `MoonlightHostTests.cs` (21 miejsc, plik ticketu 2.15) jest w DW-420.
 
 ### DW-415: `MoonlightHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start` zależy od czasu (`Task.Delay(20)`, `Stop` po wyścigu) i bywa czerwony w pełnym biegu.
 origin: retro epic-bramka-i-ci, D4 i T2, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4551,4 +4552,13 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/ep
 severity: low
 reason: Nowy przypadek pulpitu spoza listy pobiegnie pod `-NoDesktop` i w bramce może otworzyć okno. Możliwa poprawka: przypadek `nodesktop-cases-named` czyta AST i wymaga, żeby wywołanie `Report -Name <nazwa z listy>` leżało w gałęzi `-not $NoDesktop`.
 owner: epic-bramka-i-ci (Epic Lead decyduje; powiązane z AD-20 o zakresie `-NoDesktop`, Above the epic)
+status: open
+
+### DW-420: 21 miejsc w `MoonlightHostTests.cs` ma kształt wyścigu DW-405/DW-414: `AdvanceUntil` albo `AdvanceFor` zaraz po `Stop` lub `CloseApp`, bez `WaitLog("moonlightQuit")`.
+origin: ticket 2.13 (epic-bramka-i-ci), grep kształtu planu, 2026-12-03 (auto), Dev 2.13; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`, linie (druga linia każdej pary to wywołanie `Advance*`): 400-401, 459-460, 479-480, 508-509, 531-532, 584-585, 620-621, 645-646, 680-681, 705-706, 738-739, 801-802, 827-828, 846-847, 886-887, 914-915, 930-931, 953-954, 986-987, 1005-1006, 1070-1071
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-moonlightquitlooptests-czekaja-na-wpis-quit-wyscig-dw-405-plan.md` (Code Map, wynik `grep`); DW-405, DW-414
+severity: low (poprawka `2e3024d` objęła tylko test z linii 768; 8 z 21 miejsc leży w testach z asercją czasu od `Stop`: linie 464, 488, 513, 591, 710, 810, 832-833, 896; reszta nie mierzy czasu od `Stop`)
+reason: Komenda: `rg -n -U '(new CloseApp|Port\.Stop)\([^\n]*\n(\s*[^\n]*WaitForState[^\n]*\n)?\s*(await )?(fixture|rig)\.Advance(Until|For)' tests/MediaStation.Core.Tests --glob '*Moonlight*.cs'`: 4 trafienia w `MoonlightQuitLoopTests.cs` (naprawione w tym tickecie), 21 w `MoonlightHostTests.cs`, 0 w innych klasach Moonlight. Plik `MoonlightHostTests.cs` należy do ticketu 2.15, więc ticket 2.13 go nie edytuje. Zakres: miejsca z asercją czasu (lista w severity) czekają na `rig.WaitLog("moonlightQuit")` przed `AdvanceUntil` lub `AdvanceFor`, jak w `2e3024d`, bez luzowania asercji; pozostałe tylko po sprawdzeniu, że zależą od zegara. Dowód: klasa 5 z 5 i pełna bramka `GATE PASS`.
+owner: epic-bramka-i-ci (ticket 2.15 zmienia ten plik; Epic Lead dołącza zakres do 2.15 albo robi osobny ticket)
 status: open
