@@ -4,6 +4,8 @@ date: 2026-12-03
 verdict: accepted-with-open-items
 criteria: declared
 headless: true
+updated: 2026-12-03
+tickets_commit: 6a57bbf
 ---
 
 # Retrospektywa: epic-bramka-i-ci
@@ -30,6 +32,18 @@ Epika: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/` (MED-1
 | 2.10 | dowód `GATE FAIL` | done | `487472b` | plan, dev; 4,90 USD |
 
 Suma 11 linii metryk: 73,08 USD. Wszystkie biegi na ALDER.
+
+**Aktualizacja 2026-12-03 (close-out).** Po retro (`099e98c`) Sofia dopisała tickety remediacji 2.13–2.17 (`42a3b03`). Epic Lead zbudował je i scalił na `master`. `tickets.py status`: 17 z 17 `done`, `pending_tickets` puste, żaden ticket nie stoi na `built`.
+
+| Ref | Ticket (z retro) | Stan | Merge | Etapy (`build-metrics.jsonl`) |
+|-----|------------------|------|-------|-------------------------------|
+| 2.13 | T5: `MoonlightQuitLoopTests` czekają na wpis `quit` | done | `4fd920a` | ticket, plan, dev; 3,84 USD |
+| 2.14 | T1: self-test bramki w CI | done | `dfc0047` | ticket, plan, dev (review w dev); 7,09 USD |
+| 2.15 | T2: deterministyczny test sondy Moonlight | done | `ea12f45` | ticket, plan, dev; 5,23 USD |
+| 2.16 | T3: strażnik L0 widzi API Win32 z DW-411 | done | `308ab6c` | ticket, plan, dev (review w dev); 5,98 USD |
+| 2.17 | T4: `.gitattributes` dla `deferred-work.md` | done | `99c7404` | ticket, plan, dev (review w dev); 2,66 USD |
+
+Suma remediacji: 24,80 USD. Suma epiki (16 linii metryk; 2.1 bez linii): 97,88 USD. Wszystkie biegi na ALDER.
 
 **Zakresy.** Buildy szły równolegle w worktree, więc zakresy „baseline do następnego baseline” zachodzą na siebie. Retro czyta jeden zakres całej epiki: `c0b5c1c..ced37ca` (`git_evidence.py`: 87 commitów, 14 merge'y, 12 zmierzonych; dwa merge'e poza osią pierwszego rodzica nie są zmierzone). Przypisanie commitów do ticketów pochodzi z tematów commitów i z merge'y `Merge ticket/2.<n>`. 2.2 i 2.3 mają ten sam baseline; 2.7 i 2.9 też.
 
@@ -96,6 +110,26 @@ Odstępstwa od ticketów (accept, `(auto)`, do listy odbioru): verify (1) 2.3 z�
 | P8 | Łańcuch flaky: każdy ticket stabilizacji (2.3, 2.11, 2.12) widział czerwień innego testu; Sofia dwa razy dopisała ticket (2.11, 2.12) przed tracerem 2.4. Bramka startowała więc na stabilnym zestawie: wszystkie zapisane biegi bramki 2.4–2.10 mają `failed=0 skipped=0`. | plik stanu (22:05–23:50), plany 2.4–2.10 | accept (dobra praktyka: najpierw stabilizacja, potem bramka) |
 | P9 | Limit 5 h wyczerpany w 2.12 (99 %) i na starcie 2.4 (100 %); etap planu 2.4 trwał 102,5 min, bo czekał na reset. | `build-metrics.jsonl` (2.12, 2.4) | accept; informacja dla Program Leada |
 
+## Wynik napraw
+
+Aktualizacja 2026-12-03, ALDER. Źródła: plany 2.13–2.17 w `tickets/`, handoffy `%TEMP%\mediastation-briefs\2.1[3-7]-ticket-handoff.md` i `2.1[4-7]-dev-handoff.md`, plik stanu Epic Leada (wpisy 75–90), `deferred-work.md`, git. Etap weryfikacji był wyłączony, żywe checki też; dowód każdego ticketu to testy, bramka i self-testy na ALDER.
+
+| # | Ustalenie | Ticket | Wynik | Commit | Dowód |
+|---|-----------|--------|-------|--------|-------|
+| T5 | D15 | 2.13 | naprawione. Cztery testy `MoonlightQuitLoopTests` czekają na wpis `moonlightQuit` przed `AdvanceUntil`; `src/` bez zmian. DW-414 `done`. | `a510447` (kod), `ab33f28` (plan, DW-414, DW-420), merge `4fd920a` | klasa 5 z 5 z kodem 0; dowód czerwieni na `ced37ca` (`stopped after 00:00:01.6000000`); pełna bramka `GATE PASS`, `DOTNET passed=5886 failed=0 skipped=0` (`2.13-ticket-handoff.md`) |
+| T1 | D1, D2 | 2.14 | naprawione. `run-gates.ps1 -SelfTest` ma 23 przypadki (6 nowych: `step-timeout`, `no-host`, `bad-trx`, `trx-error`, `trx-timeout`, `trx-aborted`). Nowa klasa xUnit `RunGatesSelfTestTests` (bez cechy `Desktop`) uruchamia self-test w kroku `dotnet-test`, więc biegnie w `ci.yml`. | `1c51aed`, `ae63ba2` (patch review), `61e3229` (plan), merge `dfc0047` | self-test pwsh 7 i 5.1: kod 0, 23 przypadki; próba mutacji (`two-trx` odwrócony): test czerwony, kod 2; pełna bramka `GATE PASS`, `DOTNET passed=5887 failed=0`; krok `dotnet-test` +63,3 s (158,9 s wobec 95,6 s, górne oszacowanie: bieg czekał na mutex bramki) (`2.14-dev-handoff.md`) |
+| T2 | D4 | 2.15 | naprawione z ryzykiem. Deterministyczny test sondy Moonlight z `BlockFirstImagePaths`, bez `Task.Delay`. DW-415 `done`. | `fb5417f` (test), `a097cb3` (DW-415, plan), merge `ea12f45` | `MoonlightHostTests` 5 z 5; pełny `dotnet test` 5 z 5 (5887 testów, 0 czerwonych); stres na starej logice 0 z 24 czerwonych. Ryzyko: test nie wykrywa cofnięcia `424e2e0` (wymuszenie czerwieni na starym kodzie niemożliwe, powód w planie); brak testu `Stop` po adopcji (DW-408) (`2.15-ticket-handoff.md`) |
+| T3 | D3, DW-411 | 2.16 | naprawione lokalnie; wynik na runnerze w U1. Strażnik zna `SystemEvents`, `RegisterPowerSettingNotification`, okno message-only. Wariant `(auto)`: jawna lista wyjątków `DesktopTraitExceptions` dla czterech klas (bez cechy `Desktop`), więc `desktopExcluded` zostaje 110. DW-411 `done 2026-12-03`, DW-407 tylko `Update`. | `874563f`, merge `308ab6c` | strażnik 64 z 64; próba mutacji wpisu: kod 2 z nazwą klasy, po przywróceniu 0; `run-gates.ps1 -Ref 2.16` `GATE PASS`, `DOTNET passed=5905 failed=0 skipped=0 desktopExcluded=110` (`2.16-dev-handoff.md`) |
+| T4 | D5 | 2.17 | naprawione. `.gitattributes`: `_bmad-output/initiative-mediastation-mvp/deferred-work.md text eol=lf`; plik w indeksie już miał LF, więc bez commitu normalizacji. | `a00de08`, merge `99c7404` | `git ls-files --eol` na `master` (ten bieg): `i/lf w/lf attr/text eol=lf`; `git diff --ignore-cr-at-eol` pusty; merge check `2.17-merge-gate.log`: `GATE PASS` (`2.17-dev-handoff.md`) |
+| A7 | D6, D8–D11 | — (Sofia) | wylądowało. DW-410 ma `release.yml:17`; nowe DW-416 (D8), DW-417 (D9), DW-418 (D10), DW-419 (D11), wszystkie `open`. | `42a3b03` | `deferred-work.md:4466-4560` |
+| A8 | P5 | — (Epic Lead) | częściowo. Log merge checku `<ref>-merge-gate.log` jest tylko dla 2.17. Dla 2.13–2.16 plik stanu zapisuje merge, ale nie wynik merge checku, a w `%TEMP%\mediastation-briefs` nie ma `2.1[3-6]-merge-gate.log`. „no evidence found”, nie „nie biegły”. Bramka tego biegu na `master` pokrywa ten brak (Behavior verification). | — | `Get-ChildItem %TEMP%\mediastation-briefs\*merge*`, `epic-epic-bramka-i-ci-state.md:75-90` |
+
+Nowe ustalenia z remediacji (wszystkie `defer`, bez ticketu tej epiki):
+
+- **DW-420** (z 2.13, `ab33f28`): 21 miejsc w `MoonlightHostTests.cs` ma kształt wyścigu DW-405/DW-414 (`AdvanceUntil`/`AdvanceFor` zaraz po `Stop` lub `CloseApp`, bez `WaitLog`). Ticket 2.15 go nie objął. `open`, `deferred-work.md:4560`.
+- **Ryzyka 2.14** (`2.14-dev-handoff.md`, Open 1–3): przypadek `no-host` uruchamia dziecko w Windows PowerShell 5.1, nie w pwsh (pwsh z MSIX dopisuje sobie PATH); self-test i test xUnit wymagają `pwsh.exe` w PATH; przypadek `step-timeout` ma limit 15 s na krok, mały margines przy obciążeniu runnera. Do odbioru U1 i U3.
+- **Ryzyko 2.15**: patrz wiersz T2. Do U3.
+
 ## Behavior verification
 
 Epika zmienia skrypty bramki, workflowy i testy; jedyna zmiana produktu to `ProcessAppHost.TryReportExisting` (2.12, `424e2e0`). Żywe checki są wyłączone, więc aplikacja nie biegła; zmiana produktu ma dowód z testów i stresu (plan 2.12:103-108), nie z żywego biegu.
@@ -110,6 +144,14 @@ Retro uruchomiło na ALDER:
    - czas sumy kroków ok. 931 s (ok. 15,5 min) na ALDER.
 
    Wniosek: bramka działa jak zaprojektowano (jedna czerwień daje `GATE FAIL` z nazwą testu), ale `master` po epice nie ma dziś zielonego biegu. Ostatni zapisany zielony bieg całej bramki to bieg kontrolny 2.10 na `73611ef` (plan 2.10). Między nim a `ced37ca` zmieniły się tylko `fp-lead-core.toml`, dwa pliki skilli i pliki `_bmad-output` (2.7, 2.1, `660e7c5`), więc czerwień to flaky test, nie regresja kodu epiki.
+
+3. **Bieg końcowy po remediacji (aktualizacja 2026-12-03).** Pełna bramka `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -Ref retro2` na `6a57bbf` (`master` po 2.13–2.17), główny checkout, ALDER, raz, log `%TEMP%\mediastation-briefs\retro2-gate.log`:
+   - wszystkie 21 kroków `PASS`: `dotnet-test` 159,8 s, `dotnet-list-desktop`, cztery kroki `npm-*`, `selftests` 426,6 s, 14 czystych checków (razem ok. 370 s);
+   - `DOTNET passed=5907 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=30`, **`GATE PASS`**, wyjście 0;
+   - zero czerwonych testów, więc brak nowego wpisu DW; następny wolny numer zostaje DW-421;
+   - suma czasów kroków ok. 983 s (ok. 16,4 min) na ALDER; `dotnet-test` dłuższy o ok. 55 s wobec biegu `ced37ca` (105,0 s), zgodnie z pomiarem 2.14 (test `RunGatesSelfTestTests`).
+
+   Wniosek: D15 jest naprawione, `master` ma zielony bieg całej bramki. Jeden bieg nie dowodzi braku flaky testów (DW-420 zostaje `open`).
 
 GitHub Actions nie biegł nigdy (brak pushu): Done when 3 i czerwony workflow z Done when 4 są w liście odbioru.
 
@@ -168,9 +210,20 @@ Sofia (`bmad-agent-po`) dopisuje je do `epic-bramka-i-ci/tickets/tickets.toml` j
 
 Odbiór to bieg na GitHubie i odczyt; nic na koncie Netflix, nic na UM760 poza tym, co użytkownik sam wybierze.
 
-1. **U1 (Done when 3, R7), po T5:** push `master` na GitHub. `ci.yml` na `windows-latest` jest zielony; log ma `DOTNET … skipped=0 desktopExcluded=<n>`, `CHECKS …` i `GATE PASS`. Zapisać czas bramki na runnerze (decyzje DW-410 i DW-413) i wynik czterech klas z DW-411 (T3). Sprawdzić, że `actions/checkout@v7`, `actions/setup-dotnet@v6`, `actions/setup-node@v7` się rozwiązują.
-2. **U2 (Done when 4):** gałąź próbna z jednym zepsutym testem (jak próba 1 w planie 2.10: `ExitCodeTests`, `("Ok",0)`→`("Ok",1)`), push. Workflow czerwony, log ma `FAIL dotnet-test` i `GATE FAIL`. Potem usunąć gałąź.
+Odświeżone 2026-12-03 po remediacji 2.13–2.17; warunek „po T5” jest spełniony (2.13, bramka `retro2` zielona).
+
+1. **U1 (Done when 3, R7):** push `master` na GitHub. `ci.yml` na `windows-latest` jest zielony; log ma `DOTNET … skipped=0 desktopExcluded=110`, `CHECKS …` i `GATE PASS`. Zapisać:
+   - czas bramki na runnerze wobec limitu joba 60 min (DW-410; na ALDER ok. 16,4 min) i podwójną instalację `web/` (DW-413);
+   - wynik czterech klas z DW-411 na runnerze (`PowerNotificationsHarnessTests`, `SessionEndSignalSourceTests`, `SystemEventsDisplayChangeSourceTests`, `Win32MonitorLookupTests`; dziś na liście wyjątków 2.16); czerwień = nowy DW i cecha `Desktop`;
+   - że `RunGatesSelfTestTests` przechodzi na runnerze (pwsh w PATH, przypadek `no-host` w 5.1, margines 15 s przypadku `step-timeout`);
+   - że `actions/checkout@v7`, `actions/setup-dotnet@v6`, `actions/setup-node@v7` się rozwiązują.
+2. **U2 (Done when 4):** gałąź próbna z jednym zepsutym testem (jak próba 1 w planie 2.10: `ExitCodeTests`, `("Ok",0)`→`("Ok",1)`), push. Workflow `ci.yml` czerwony, log ma `FAIL dotnet-test` i `GATE FAIL`. Potem usunąć gałąź.
 3. **U3:** decyzje `(auto)` do ewentualnego cofnięcia:
+   - 2.14: przypadek `no-host` biegnie w Windows PowerShell 5.1, nie w pwsh (pwsh z MSIX dopisuje PATH); self-test i test xUnit wymagają `pwsh.exe` w PATH; przypadek `step-timeout` ma 15 s na krok (mały margines na obciążonym runnerze);
+   - 2.15: test deterministyczny nie wykrywa cofnięcia `424e2e0` (dowód to stres i test (b)); brak testu `Stop` po adopcji (DW-408);
+   - 2.16: lista wyjątków `DesktopTraitExceptions` zamiast cechy `Desktop` dla czterech klas DW-411;
+   - 2.17: LF dla `deferred-work.md`, bez commitu normalizacji;
+   - 2.13: 21 miejsc wyścigu w `MoonlightHostTests` odłożone do DW-420, nie do 2.15;
    - tickety 2.11 (DW-405) i 2.12 (DW-395, DW-406) dodane przez Sofię przed tracerem;
    - 2.3 przyjęty na dowodzie `SingleInstanceTests`, z złagodzonym verify (1) (`d8fd52f`);
    - 2.9 rozpoczęty przed merge'em 2.7;
@@ -199,20 +252,23 @@ Decyzje testów stabilizacji (2.3, 2.11, 2.12) nie przechodzą testu ADR: zmieni
 
 **accepted-with-open-items** (kryteria zadeklarowane w pliku epiki, Done when 1–4).
 
-- Wszystkie 12 ticketów `done`; `pending_tickets` puste.
-- Done when 1 i 2: spełnione w ewidencji (tabela reconciliation). Done when 4: spełnione lokalnie.
-- Done when 3 i czerwony workflow z Done when 4: niewykazane w buildzie z powodu zapisanego `(auto)` Sofii (brak pushu); są pozycjami U1 i U2 odbioru. Bez nich werdykt użytkownika nie może być „accepted”.
-- Otwarte pozycje: T1–T5 (remediacja tej epiki), A7–A8, DW-407, DW-408, DW-409, DW-410, DW-411, DW-413, DW-347 (`open`).
-- Bramka retro na końcowym `master` jest czerwona przez flaky test spoza kodu epiki (D15). Narzędzie epiki działa poprawnie; Done when 3 nie przejdzie pewnie, póki T5 nie wejdzie. Dlatego werdykt nie jest **rejected**, ale T5 jest warunkiem U1: odbiór przed T5 może dać losowo czerwony `ci.yml`.
-- Drugie ryzyko odbioru: D3/DW-411 (czerwony `ci.yml` i `release.yml` na runnerze bez sesji interaktywnej).
+Aktualizacja 2026-12-03 (close-out): werdykt bez zmiany, **accepted-with-open-items**; powód „bramka czerwona” jest usunięty.
+
+- Wszystkie 17 ticketów `done` (12 epiki i 5 remediacji 2.13–2.17); `pending_tickets` puste.
+- Remediacja T1–T5 zrobiona (sekcja Wynik napraw); A7 wylądowało, A8 częściowo. Nie ma nowych ticketów remediacji: bramka końcowa jest zielona.
+- Bramka na końcowym `master` (`6a57bbf`, bieg `retro2`): **GATE PASS**, `DOTNET passed=5907 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0`. D15 naprawione.
+- Done when 1, 2 i 4 (lokalnie): spełnione w ewidencji. Done when 3 i czerwony workflow z Done when 4: niewykazane w buildzie (brak pushu, `(auto)` Sofii); to U1 i U2 odbioru. Bez nich werdykt użytkownika nie może być „accepted”.
+- Otwarte pozycje (zostają otwarte): DW-420 (21 miejsc wyścigu w `MoonlightHostTests`), DW-408, DW-409, DW-410, DW-413, DW-416, DW-417, DW-418, DW-419; także DW-407 i DW-347 (`open`); A8 (logi merge checków); Above the epic (AD-20, L1–L4, D14, trzy ADR).
+- Ryzyka odbioru: DW-411 na runnerze (lista wyjątków 2.16 sprawdzona tylko lokalnie); `RunGatesSelfTestTests` na runnerze (pwsh w PATH, margines 15 s); czas bramki wobec 60 min (DW-410).
 - Werdykt maszyny nie jest odbiorem użytkownika; tylko jego „accepted” pozwala Sofii zamknąć epikę.
 
 ## Open questions
 
-1. Czy klasy z DW-411 biegną na `windows-latest`? Odpowiedź U1 rozstrzyga wariant T3 (cecha `Desktop` albo lista wyjątków).
-2. Ile trwa bramka na runnerze? Od tego zależą DW-410 (limit joba wobec limitu kroku) i DW-413.
-3. Czy T1 ma biec jako test xUnit (w kroku `dotnet-test`) czy jako osobny krok bramki? Plan T1 wybiera; oba dają self-test w CI.
+1. Czy klasy z DW-411 biegną na `windows-latest`? 2.16 wybrał listę wyjątków `(auto)`; U1 to sprawdza. Czerwień tam: nowy wpis DW i cecha `Desktop` dla tej klasy (`2.16-dev-handoff.md`).
+2. Ile trwa bramka na runnerze? Od tego zależą DW-410 (limit joba wobec limitu kroku) i DW-413. Na ALDER bramka trwa teraz dłużej o test self-testu (2.14, ok. +60 s).
+3. ~~Czy T1 ma biec jako test xUnit czy jako osobny krok bramki?~~ Rozstrzygnięte w 2.14: klasa xUnit `RunGatesSelfTestTests` w kroku `dotnet-test`.
 4. Czy `-NoDesktop` ma dalej pomijać headless Edge, czy te przypadki idą do `test:edge` (epika 4)? Decyzja w AD-20.
+5. Kto i kiedy bierze DW-420 (21 miejsc wyścigu w `MoonlightHostTests`)? Nie blokuje odbioru: bramka tego biegu (Behavior verification) pokazuje stan klasy na `master`.
 
 ## Assumptions
 
@@ -224,3 +280,6 @@ Decyzje testów stabilizacji (2.3, 2.11, 2.12) nie przechodzą testu ADR: zmieni
 - T1–T5, A7–A8, L1–L4 i trzy ADR to propozycje; żadna nie jest zastosowana.
 - Pełna bramka na `master` biegła raz i nie była powtórzona po czerwieni (reguła `merge_checks`); werdykt `accepted-with-open-items` mimo `GATE FAIL`, bo czerwień to flaky test spoza kodu epiki (D15), a T5 ją usuwa.
 - Brak transkryptów sesji: lekcje procesu tylko z handoffów, pliku stanu, metryk i gita.
+- Aktualizacja close-out 2026-12-03 (`bmad-retrospective -H`, ALDER, HEAD `6a57bbf`): brief Epic Leada zawęża bieg do wyniku napraw, jednego biegu bramki na `master`, listy odbioru i werdyktu. Ustalenia D1–D15 i P1–P9 zostają bez nowego przeglądu diffu; nowy diff remediacji (2.13–2.17) ma review w dev 2.14, 2.16 i 2.17 (4 soczewki) i nie dostał drugiego review w tym biegu.
+- Wynik napraw z planów, handoffów i gita; nic nie było powtórzone poza jednym biegiem bramki.
+- A8 „częściowo”: brak logów merge checku 2.13–2.16 to brak dowodu, nie dowód braku biegu.
