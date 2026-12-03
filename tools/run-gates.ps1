@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Tickets 2.4, 2.5 and 2.6 (AD-20): the one entry to the gate, levels L0-L2, the self-tests of the live checks and the pure checks. Runs the build and test steps, prints one report and exits 0 only when
-    every step passes and no test was skipped. The merge check, ci.yml and release.yml will call it (tickets 7 to 10).
+    every step passes and no test was skipped. ci.yml and release.yml call it (tickets 8 and 9).
 
 .DESCRIPTION
     The script takes the mutex `Local\MediaStation.Gate` (it waits when another gate run holds it) and runs these steps in this order, each one as a

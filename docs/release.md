@@ -1,7 +1,8 @@
 # Release
 
 A tag `v<semver>` builds the install package and publishes it as a GitHub Release. The workflow is
-`.github/workflows/release.yml` (ticket 11.10, AD-13). It is the only CI of the project.
+`.github/workflows/release.yml` (ticket 11.10, AD-13). It publishes on a tag. The gate on every push and every pull request
+is a different workflow, `.github/workflows/ci.yml` (AD-20).
 
 ## How to make a release
 
@@ -20,13 +21,13 @@ It runs on a Windows runner, in this order:
 
 1. Reads the version from the tag (`v1.2.3` gives `1.2.3`).
 2. Sets up .NET (from `global.json`) and Node 24.
-3. Runs the tests of `MediaStation.Core.Tests`. It does not run `MediaStation.App.Tests`: they need a real desktop.
-4. Runs the web tests in `web/`: `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test`.
-5. Builds the package with `tools/package.ps1 -Version <version> -OutDir artifacts`.
-6. Checks the package with `tools/check-release-package.ps1`.
-7. Publishes the release with `gh release create`, with two assets.
+3. Runs the gate: `./tools/run-gates.ps1 -Ref release`. The gate is `tools/run-gates.ps1`, the same script that `ci.yml` calls, and the
+   same command repeats this step on a PC. The tests with the trait `Desktop` need a real desktop, so the gate leaves them out.
+4. Builds the package with `tools/package.ps1 -Version <version> -OutDir artifacts`.
+5. Checks the package with `tools/check-release-package.ps1`.
+6. Publishes the release with `gh release create`, with two assets.
 
-If the release for the tag exists already, step 7 fails and overwrites nothing. To repeat a release, delete the release and the
+If the release for the tag exists already, step 6 fails and overwrites nothing. To repeat a release, delete the release and the
 tag (see "Delete a test release"), then push the tag again.
 
 ## The assets

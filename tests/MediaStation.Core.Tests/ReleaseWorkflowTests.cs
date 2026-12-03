@@ -5,13 +5,36 @@ using YamlDotNet.RepresentationModel;
 namespace MediaStation.Core.Tests;
 
 /// <summary>
-/// Ticket 11.10 (AD-13): the shape of <c>.github/workflows/release.yml</c>, the only CI of the project. The workflow cannot run
-/// in a test (a tag publishes a GitHub Release), so these tests parse it and keep the parts that the Updater and the release
-/// rely on: the trigger, the order of the steps and the two assets. <c>actionlint</c> checks the syntax; this class checks the intent.
+/// Ticket 11.10 (AD-13) and ticket 2.9 (AD-20): the shape of <c>.github/workflows/release.yml</c>, the workflow that publishes a
+/// GitHub Release on a tag. The gate on every push and pull request is <c>ci.yml</c>, not this file; <c>release.yml</c> calls the same
+/// gate (<c>tools/run-gates.ps1</c>) and has no list of tests of its own. The workflow cannot run in a test (a tag publishes a GitHub
+/// Release), so these tests parse it and keep the parts that the Updater and the release rely on: the trigger, the order of the steps
+/// and the two assets. <c>actionlint</c> checks the syntax; this class checks the intent. The rules of the gate step and of the
+/// order are functions on the workflow text that return a list of problems: the same function checks the real file (zero problems)
+/// and a broken copy in memory (at least one problem), so a rule that checks nothing fails the matrix tests.
 /// </summary>
 public class ReleaseWorkflowTests
 {
+    private const string GateCall = "./tools/run-gates.ps1 -Ref release";
+
+    private const string ExitCodeLine = "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }";
+
+    // The step of the gate as it stands in release.yml: the anchor of the broken copies.
+    private const string GateStep =
+        "      - name: Run the gate\n        run: |\n          ./tools/run-gates.ps1 -Ref release\n          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n";
+
     private static readonly string[] AllowedActions = ["actions/checkout", "actions/setup-dotnet", "actions/setup-node"];
+
+    // No step of release.yml has a list of tests of its own (AD-20): the gate is the only one, and it holds the Desktop filter.
+    private static readonly string[] OwnTestText = ["dotnet test", "npm", "MediaStation.Core.Tests", "MediaStation.App.Tests"];
+
+    private static readonly string[] AllowedGateStepKeys = ["name", "run"];
+
+    private static readonly Dictionary<string, Func<string, string, List<string>>> Rules = new(StringComparer.Ordinal)
+    {
+        ["Gate"] = GateProblems,
+        ["Order"] = (workflow, _) => OrderProblems(workflow),
+    };
 
     [Fact]
     public void The_trigger_is_a_push_of_v_tags_and_nothing_else()
@@ -64,31 +87,7 @@ public class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void The_steps_run_in_the_order_version_tests_package_check_publish()
-    {
-        var steps = Steps();
-
-        var version = IndexOf(steps, step => Scalar(Get(step, "id", required: false)) == "version");
-        var dotnetTest = IndexOf(steps, step => Run(step).Contains("dotnet test", StringComparison.Ordinal));
-        var npmTest = IndexOf(steps, step => Run(step).Contains("npm test", StringComparison.Ordinal));
-        var package = IndexOf(steps, step => Run(step).Contains("tools/package.ps1", StringComparison.Ordinal));
-        var check = IndexOf(steps, step => Run(step).Contains("tools/check-release-package.ps1", StringComparison.Ordinal));
-        var publishSteps = Enumerable.Range(0, steps.Length).Where(i => Run(steps[i]).Contains("gh release", StringComparison.Ordinal)).ToArray();
-
-        var publish = Assert.Single(publishSteps);
-        Assert.True(version < dotnetTest, "the version step must come before the tests");
-        Assert.True(dotnetTest < npmTest, "dotnet test must come before npm test");
-        Assert.True(npmTest < package, "the tests must come before the package");
-        Assert.True(package < check, "the package must come before its check");
-        Assert.True(check < publish, "the check must come before the publish");
-        Assert.Equal(steps.Length - 1, publish);
-
-        // The self-test of the check runs first in the same step, so a loosened validator cannot pass a bad .sha256 unseen.
-        var checkRun = Run(steps[check]);
-        var selfTest = checkRun.IndexOf("check-release-package.ps1 -SelfTest", StringComparison.Ordinal);
-        Assert.True(selfTest >= 0, "the check step must run check-release-package.ps1 -SelfTest");
-        Assert.True(selfTest < checkRun.IndexOf("-Zip", StringComparison.Ordinal), "-SelfTest must run before the real check");
-    }
+    public void The_steps_run_in_the_order_version_gate_package_check_publish() => AssertClean("Order");
 
     [Fact]
     public void The_publish_step_has_both_assets_and_a_prerelease_switch()
@@ -107,12 +106,236 @@ public class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void The_core_tests_run_and_the_app_tests_do_not()
-    {
-        var runs = Steps().Select(Run).ToArray();
+    public void The_gate_runs_the_tests_and_the_desktop_tests_stay_out() => AssertClean("Gate");
 
-        Assert.Contains(runs, run => run.Contains("tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj", StringComparison.Ordinal));
-        Assert.DoesNotContain(runs, run => run.Contains("MediaStation.App.Tests", StringComparison.Ordinal));
+    [Fact]
+    public void The_rule_set_is_the_one_that_the_matrix_uses()
+    {
+        // A rule that is not in Rules is not checked by the facts above; keep the names in one place.
+        Assert.Equal(["Gate", "Order"], Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("a: [")]
+    [InlineData("a: 1\n---\nb: 2\n")]
+    [InlineData("jobs: 3\n")]
+    [InlineData("jobs:\n  release: 3\n")]
+    public void A_strange_file_gives_problems_and_no_exception(string text)
+    {
+        foreach (var rule in Rules.Keys)
+        {
+            var problems = Rules[rule](text, GateScriptText());
+            Assert.True(problems.Count > 0, $"rule {rule} found no problem in '{text}'");
+        }
+    }
+
+    // ---- Broken copies: each row of the I/O matrix of the ticket. ----
+
+    [Theory]
+    [InlineData("no-gate")]
+    [InlineData("own-dotnet-test")]
+    [InlineData("own-npm")]
+    [InlineData("gate-extra-switch")]
+    [InlineData("gate-no-exit-code")]
+    [InlineData("gate-continue-on-error")]
+    [InlineData("gate-after-package")]
+    [InlineData("gate-before-node")]
+    [InlineData("publish-not-last")]
+    [InlineData("script-without-desktop-filter")]
+    public void A_broken_copy_of_release_yml_is_reported_by_the_rule_for_it(string row)
+    {
+        var workflow = WorkflowText();
+        var script = GateScriptText();
+        var (brokenWorkflow, brokenScript) = Break(row, workflow, script);
+
+        // A change that changed nothing would pass every rule: the copy must differ from the file.
+        Assert.NotEqual((workflow, script), (brokenWorkflow, brokenScript));
+
+        foreach (var (rule, expected) in Expect(row))
+        {
+            var problems = Rules[rule](brokenWorkflow, brokenScript);
+            Assert.True(
+                problems.Any(p => p.Contains(expected, StringComparison.Ordinal)),
+                $"rule {rule} did not report '{expected}' for row {row}; it reported: [{string.Join(" | ", problems)}]");
+        }
+    }
+
+    [Fact]
+    public void A_mutation_that_changes_nothing_is_a_test_failure()
+    {
+        Assert.ThrowsAny<Exception>(() => Replace("abc", "missing anchor", "x"));
+    }
+
+    private static (string Workflow, string Script) Break(string row, string workflow, string script) => row switch
+    {
+        "no-gate" => (Replace(workflow, GateStep, string.Empty), script),
+        "own-dotnet-test" => (Replace(workflow, GateStep, GateStep + "      - name: Test App\n        run: dotnet test --project tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj\n\n"), script),
+        "own-npm" => (Replace(workflow, GateStep, GateStep + "      - name: Test web\n        working-directory: web\n        run: npm test\n\n"), script),
+        "gate-extra-switch" => (Replace(workflow, "run-gates.ps1 -Ref release", "run-gates.ps1 -Ref release -StepTimeoutMinutes 5"), script),
+        "gate-no-exit-code" => (Replace(workflow, "-Ref release\n          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n", "-Ref release\n"), script),
+        "gate-continue-on-error" => (Replace(workflow, "      - name: Run the gate\n", "      - name: Run the gate\n        continue-on-error: true\n"), script),
+        "gate-after-package" => (Replace(Replace(workflow, GateStep, string.Empty), "      - name: Check the package\n", GateStep + "      - name: Check the package\n"), script),
+        "gate-before-node" => (Replace(Replace(workflow, GateStep, string.Empty), "      - name: Set up Node\n", GateStep + "      - name: Set up Node\n"), script),
+        "publish-not-last" => (workflow.TrimEnd() + "\n\n      - name: After the publish\n        run: Write-Host done\n", script),
+        "script-without-desktop-filter" => (workflow, BreakDotnetTestFilter(script)),
+        _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
+    };
+
+    // Only the dotnet-test row loses its filter: the synopsis of the script keeps the words, so a rule that reads any text passes.
+    private static string BreakDotnetTestFilter(string script)
+    {
+        var broken = Regex.Replace(script, "(Name = 'dotnet-test';[^\n]*)--filter \"Category!=Desktop\"", "$1--filter \"Category!=None\"");
+        Assert.NotEqual(script, broken);
+        return broken;
+    }
+
+    private static (string Rule, string Expected)[] Expect(string row) => row switch
+    {
+        "no-gate" => [("Gate", "./tools/run-gates.ps1")],
+        "own-dotnet-test" => [("Gate", "dotnet test")],
+        "own-npm" => [("Gate", "npm"), ("Gate", "working-directory")],
+        "gate-extra-switch" => [("Gate", "gate call")],
+        "gate-no-exit-code" => [("Gate", "exit-code line")],
+        "gate-continue-on-error" => [("Gate", "continue-on-error")],
+        "gate-after-package" => [("Order", "gate must come before the package")],
+        "gate-before-node" => [("Order", "setup Node must come before the gate")],
+        "publish-not-last" => [("Order", "publish must be the last step")],
+        "script-without-desktop-filter" => [("Gate", "Category!=Desktop")],
+        _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
+    };
+
+    // ---- Rules. Each takes the workflow text (and the gate script text) and returns the problems found. ----
+
+    private static List<string> GateProblems(string workflowText, string gateScriptText)
+    {
+        var problems = new List<string>();
+        var steps = StepsOf(workflowText);
+
+        // No own list of tests (AD-20): not a `dotnet test`, not an npm call, not a test project, not a directory change.
+        foreach (var (step, i) in steps.Select((s, i) => (s, i)))
+        {
+            var run = RunOf(step);
+            foreach (var text in OwnTestText.Where(text => run.Contains(text, StringComparison.Ordinal)))
+            {
+                problems.Add($"step {i + 1} runs '{text}': the gate is the only test step of release.yml");
+            }
+        }
+
+        if (Regex.IsMatch(workflowText, @"^[ \t]*(-[ \t]+)?working-directory[ \t]*:", RegexOptions.Multiline))
+        {
+            problems.Add("the file has a `working-directory`: every step runs at the root of the repository");
+        }
+
+        var gates = steps.Where(step => RunOf(step).Contains("run-gates.ps1", StringComparison.Ordinal)).ToArray();
+        if (gates.Length != 1)
+        {
+            problems.Add($"exactly one step must run ./tools/run-gates.ps1, found {gates.Length}");
+        }
+        else
+        {
+            var gate = gates[0];
+
+            // The whole script is the call and the exit-code line, nothing else: no other parameter (-SelfTest, -StubCase,
+            // -StepTimeoutMinutes) can turn the gate into a stub or a shorter run (AD-20: the same set as the local gate and ci.yml).
+            var lines = RunOf(gate).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+            if (lines.Length == 0 || lines[0] != GateCall)
+            {
+                problems.Add($"the gate call must be exactly `{GateCall}`, with no other parameter");
+            }
+
+            if (!lines.Skip(1).SequenceEqual([ExitCodeLine]))
+            {
+                problems.Add($"the gate step needs the exit-code line `{ExitCodeLine}` right after the call, and nothing else");
+            }
+
+            // A key such as `if` or `continue-on-error` could skip the gate or let it fail unseen.
+            foreach (var key in Keys(gate).Where(k => !AllowedGateStepKeys.Contains(k)))
+            {
+                problems.Add($"the gate step has the key '{key}'; it may have only {string.Join(" and ", AllowedGateStepKeys)}");
+            }
+        }
+
+        // The tests that the gate runs must leave out the Desktop tests: a runner has no real desktop. The filter must stand in the
+        // dotnet-test row of the step table; the same words in the synopsis of the script do not count.
+        if (!Regex.IsMatch(gateScriptText, "Name = 'dotnet-test';[^\n]*test MediaStation\\.slnx --filter \"Category!=Desktop\""))
+        {
+            problems.Add("tools/run-gates.ps1 has no dotnet-test step with --filter \"Category!=Desktop\": the Desktop tests must stay out of the gate");
+        }
+
+        return problems;
+    }
+
+    private static List<string> OrderProblems(string workflowText)
+    {
+        var problems = new List<string>();
+        var steps = StepsOf(workflowText);
+
+        int Find(Func<YamlMappingNode, bool> match) => Array.FindIndex(steps, step => match(step));
+        bool IsAction(YamlMappingNode step, string action) => ScalarOf(Child(step, "uses")).StartsWith(action + "@", StringComparison.Ordinal);
+        bool Runs(YamlMappingNode step, string text) => RunOf(step).Contains(text, StringComparison.Ordinal);
+
+        var checkout = Find(step => IsAction(step, "actions/checkout"));
+        var version = Find(step => ScalarOf(Child(step, "id")) == "version");
+        var dotnet = Find(step => IsAction(step, "actions/setup-dotnet"));
+        var node = Find(step => IsAction(step, "actions/setup-node"));
+        var gate = Find(step => Runs(step, "run-gates.ps1"));
+        var package = Find(step => Runs(step, "tools/package.ps1"));
+        var check = Find(step => Runs(step, "tools/check-release-package.ps1"));
+        var publishes = Enumerable.Range(0, steps.Length).Where(i => Runs(steps[i], "gh release")).ToArray();
+
+        if (new[] { checkout, version, dotnet, node, gate, package, check }.Any(i => i < 0) || publishes.Length != 1)
+        {
+            problems.Add("the steps must hold checkout, the version, setup .NET, setup Node, the gate, the package, its check and one publish");
+            return problems;
+        }
+
+        var publish = publishes[0];
+        if (!(checkout < version && version < dotnet && dotnet < node))
+        {
+            problems.Add("wrong order: expected checkout, the version, setup .NET and setup Node first");
+        }
+
+        // Setup .NET and Node stand before the gate: its dotnet-test step builds the App, and the BuildWeb target of the App calls npm.
+        if (gate < dotnet)
+        {
+            problems.Add("setup .NET must come before the gate");
+        }
+
+        if (gate < node)
+        {
+            problems.Add("setup Node must come before the gate");
+        }
+
+        if (gate > package)
+        {
+            problems.Add("the gate must come before the package");
+        }
+
+        if (package > check)
+        {
+            problems.Add("the package must come before its check");
+        }
+
+        if (check > publish)
+        {
+            problems.Add("the check must come before the publish");
+        }
+
+        if (publish != steps.Length - 1)
+        {
+            problems.Add("the publish must be the last step");
+        }
+
+        // The self-test of the check runs first in the same step, so a loosened validator cannot pass a bad .sha256 unseen.
+        var checkRun = RunOf(steps[check]);
+        var selfTest = checkRun.IndexOf("check-release-package.ps1 -SelfTest", StringComparison.Ordinal);
+        if (selfTest < 0 || selfTest > checkRun.IndexOf("-Zip", StringComparison.Ordinal))
+        {
+            problems.Add("the check step must run check-release-package.ps1 -SelfTest before the real check with -Zip");
+        }
+
+        return problems;
     }
 
     [Fact]
@@ -273,18 +496,48 @@ public class ReleaseWorkflowTests
 
     private static string Run(YamlMappingNode step) => Scalar(Get(step, "run", required: false));
 
-    private static int IndexOf(YamlMappingNode[] steps, Func<YamlMappingNode, bool> match)
+    private static void AssertClean(string rule)
     {
-        for (var i = 0; i < steps.Length; i++)
+        var problems = Rules[rule](WorkflowText(), GateScriptText());
+        Assert.True(problems.Count == 0, $"rule {rule}: {string.Join(" | ", problems)}");
+    }
+
+    private static string Replace(string text, string anchor, string replacement)
+    {
+        Assert.True(text.Contains(anchor, StringComparison.Ordinal), $"the anchor '{anchor}' is not in the text");
+        return text.Replace(anchor, replacement, StringComparison.Ordinal);
+    }
+
+    // The rules read text that may be no workflow at all, so these helpers give an empty result in place of an exception.
+    private static YamlMappingNode[] StepsOf(string text)
+    {
+        var jobs = Child(Parse(text), "jobs") as YamlMappingNode;
+        var job = jobs?.Children.Values.OfType<YamlMappingNode>().FirstOrDefault();
+        return Child(job, "steps") is YamlSequenceNode steps ? steps.Children.OfType<YamlMappingNode>().ToArray() : [];
+    }
+
+    private static YamlMappingNode? Parse(string text)
+    {
+        using var reader = new StringReader(text);
+        var stream = new YamlStream();
+        try
         {
-            if (match(steps[i]))
-            {
-                return i;
-            }
+            stream.Load(reader);
+        }
+        catch (YamlDotNet.Core.YamlException)
+        {
+            return null;
         }
 
-        throw new Xunit.Sdk.XunitException("no step matches");
+        return stream.Documents.Count == 1 ? stream.Documents[0].RootNode as YamlMappingNode : null;
     }
+
+    private static YamlNode? Child(YamlMappingNode? map, string key) =>
+        map is not null && map.Children.TryGetValue(new YamlScalarNode(key), out var node) ? node : null;
+
+    private static string ScalarOf(YamlNode? node) => (node as YamlScalarNode)?.Value ?? string.Empty;
+
+    private static string RunOf(YamlMappingNode step) => ScalarOf(Child(step, "run"));
 
     private static YamlMappingNode LoadWorkflow()
     {
@@ -292,6 +545,16 @@ public class ReleaseWorkflowTests
         var stream = new YamlStream();
         stream.Load(reader);
         return Assert.IsType<YamlMappingNode>(stream.Documents.Single().RootNode);
+    }
+
+    // The checkout may hold CRLF line ends; the anchors of the broken copies hold LF.
+    private static string WorkflowText() => File.ReadAllText(WorkflowPath()).Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    private static string GateScriptText()
+    {
+        var path = Path.Combine(FindRepoRoot(), "tools", "run-gates.ps1");
+        Assert.True(File.Exists(path), $"no {path}");
+        return File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal);
     }
 
     private static string WorkflowPath()
