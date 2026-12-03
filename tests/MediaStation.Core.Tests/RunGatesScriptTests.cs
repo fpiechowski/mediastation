@@ -191,7 +191,7 @@ public class RunGatesScriptTests
     {
         var script = ReadScript();
 
-        foreach (var name in new[] { "logdir-stale", "logdir-empty", "logdir-foreign", "logdir-locked", "logdir-file", "logdir-mutex" })
+        foreach (var name in new[] { "logdir-stale", "logdir-empty", "logdir-foreign", "logdir-locked", "logdir-unreadable", "logdir-file", "logdir-mutex" })
         {
             Assert.Single(Regex.Matches(script, Regex.Escape($"Name = '{name}'")));
         }

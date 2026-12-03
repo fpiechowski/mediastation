@@ -30,7 +30,8 @@
     desktopExcluded=0 is a valid state (PASS).
 
     The -LogDir folder (ticket 3.1, DW-418): the script owns the whole folder. Under the mutex, before step 1, it makes the folder new, so no file of an earlier
-    run reaches the counts: a folder that has the marker file `.gate-logdir` (the script writes it) is deleted, then the folder and the marker are made. A folder
+    run reaches the counts: in a folder that has the marker file `.gate-logdir` (the script writes it) all contents except the marker are deleted, then the
+    folder and the marker are made (the folder itself is kept). A folder
     without the marker that is not empty is not touched: the run prints `FAIL gate-logdir` with the reason and `GATE FAIL`, and no step runs. An empty folder
     without the marker is allowed. A file that cannot be deleted (it is held open) gives the same `FAIL gate-logdir` after 3 tries, and so does a folder that cannot
     be read or made (for example, the path is a file). A run that cannot take the mutex does not touch the folder.
@@ -63,7 +64,7 @@
 
 .PARAMETER LogDir
     The folder of the logs, the TRX files and the output files of the self-tests (default `%TEMP%\mediastation-briefs\<Ref>-gate\`). The script owns it: it deletes
-    the folder at the start when the folder has the file `.gate-logdir`, and it makes the folder and that file again. It does not touch a folder that has no
+    all contents of the folder at the start when the folder has the file `.gate-logdir`, and it makes the folder and that file again. It does not touch a folder that has no
     such file and is not empty (`FAIL gate-logdir`).
 
 .PARAMETER StepTimeoutMinutes
@@ -495,7 +496,8 @@ function Get-GateMutex {
 
 function Initialize-GateLogDir {
     # Ticket 3.1 (DW-418): makes the -LogDir folder new for this run. Called under the gate mutex, before the first step. Returns '' or the reason it failed.
-    # A folder that has the marker file is a folder of an earlier gate run: it is deleted (the marker last, so a failed delete leaves a folder that the next run can clean).
+    # A folder that has the marker file is a folder of an earlier gate run: all its contents except the marker are deleted. The folder itself and the marker stay,
+    # so a failed delete leaves a folder that the next run can clean, and a shell whose current folder is -LogDir does not stop the delete.
     # A folder without the marker that is not empty is not ours: it is not touched. An empty folder without the marker is allowed. Then the folder and the marker are made.
     param([string]$Path)
     $markerPath = Join-Path $Path $logDirMarker
@@ -506,27 +508,28 @@ function Initialize-GateLogDir {
         try { $children = @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop) }
         catch { return ('could not read {0}: {1}' -f $Path, $_.Exception.Message) }
         if (-not $hasMarker -and $children.Count -gt 0) {
-            return ('{0} has no {1} file and is not empty, so it is not a folder of the gate: delete it or give another -LogDir' -f $Path, $logDirMarker)
+            return ('{0} has no {1} file and is not empty, so it is not a folder of the gate: give another -LogDir, or examine it and delete it by hand if it is a gate folder from before ticket 3.1' -f $Path, $logDirMarker)
         }
         if ($hasMarker) {
             # Up to 3 tries, 500 ms apart: a short hold of a file (an indexer, an antivirus) is not a FAIL.
+            $deleteFailed = $false
             $deleteError = ''
             for ($attempt = 1; $attempt -le 3; $attempt++) {
+                $deleteFailed = $false
                 $deleteError = ''
                 try {
                     foreach ($child in @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop | Where-Object { $_.Name -ne $logDirMarker })) { Remove-Item -LiteralPath $child.FullName -Recurse -Force -ErrorAction Stop }
-                    Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
                 }
-                catch { $deleteError = $_.Exception.Message }
-                if ($deleteError -eq '') { break }
+                catch { $deleteFailed = $true; $deleteError = $_.Exception.Message }
+                if (-not $deleteFailed) { break }
                 if ($attempt -lt 3) { Start-Sleep -Milliseconds 500 }
             }
-            if ($deleteError -ne '') { return ('could not delete {0}: {1}' -f $Path, $deleteError) }
+            if ($deleteFailed) { return ('could not delete the contents of {0} after 3 tries: {1}' -f $Path, $deleteError) }
         }
     }
     try {
         [void][System.IO.Directory]::CreateDirectory($Path)
-        [System.IO.File]::WriteAllText($markerPath, 'This folder belongs to tools/run-gates.ps1. The next gate run with this -LogDir deletes it and makes it new.')
+        [System.IO.File]::WriteAllText($markerPath, 'This folder belongs to tools/run-gates.ps1. The next gate run with this -LogDir deletes all its contents.')
     }
     catch { return ('could not make {0}: {1}' -f $Path, $_.Exception.Message) }
     return ''
@@ -580,10 +583,20 @@ function Resolve-GatePath {
     return (Join-Path $Root $Relative)
 }
 
+function Set-LogDirListDenied {
+    # Ticket 3.1 (review): adds or removes an ACL rule that denies the current user the right to list the folder, for the self-test case logdir-unreadable.
+    param([string]$Path, [bool]$Denied)
+    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($user, [System.Security.AccessControl.FileSystemRights]::ListDirectory, [System.Security.AccessControl.AccessControlType]::Deny)
+    $acl = Get-Acl -LiteralPath $Path
+    if ($Denied) { $acl.AddAccessRule($rule) } else { [void]$acl.RemoveAccessRule($rule) }
+    Set-Acl -LiteralPath $Path -AclObject $acl
+}
+
 function New-LogDirSeed {
     # Ticket 3.1: the state of the -LogDir folder before the child runs, for the self-test cases logdir-*. Seeds: stale (a folder of an earlier run: marker, old files, an old
     # TRX file with a Failed result), empty (a folder with no file), foreign (a folder with one file and no marker), locked (a folder with the marker and a file that this process
-    # holds open with FileShare.None) and file (the -LogDir path is a file). Returns the open FileStream for locked, and $null for the others: the caller closes it.
+    # holds open with FileShare.None), unreadable (a folder with one file and no marker that the current user cannot list) and file (the -LogDir path is a file). Returns the open FileStream for locked, and $null for the others: the caller closes it.
     param([string]$Seed, [string]$GateDir)
     if ($Seed -eq 'file') {
         [System.IO.File]::WriteAllText($GateDir, 'this file is not a folder')
@@ -593,6 +606,12 @@ function New-LogDirSeed {
     if ($Seed -eq 'empty') { return $null }
     if ($Seed -eq 'foreign') {
         [System.IO.File]::WriteAllText((Join-Path $GateDir 'foreign.txt'), 'foreign file')
+        return $null
+    }
+    if ($Seed -eq 'unreadable') {
+        # A foreign folder that this user cannot list: the caller removes the rule (Set-LogDirListDenied -Denied $false) before the checks.
+        [System.IO.File]::WriteAllText((Join-Path $GateDir 'foreign.txt'), 'foreign file')
+        Set-LogDirListDenied -Path $GateDir -Denied $true
         return $null
     }
     [System.IO.File]::WriteAllText((Join-Path $GateDir $logDirMarker), 'marker of an earlier gate run')
@@ -651,13 +670,15 @@ function Invoke-SelfTest {
         # logdir-foreign: a folder that is not empty and has no marker is not touched: FAIL gate-logdir and no step runs.
         [pscustomobject]@{ Name = 'logdir-foreign'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'has no .gate-logdir file and is not empty', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'foreign'; Present = @('foreign.txt'); Absent = @('.gate-logdir', 'dotnet-test.log'); KeepFile = 'foreign.txt'; KeepText = 'foreign file' }
         # logdir-locked: a file that another process holds open cannot be deleted: FAIL gate-logdir after 3 tries, the marker stays and no step runs.
-        [pscustomobject]@{ Name = 'logdir-locked'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not delete ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'locked'; Present = @('.gate-logdir', 'trx\Old\locked.trx'); Absent = @('dotnet-test.log'); MinSeconds = 1 }
+        [pscustomobject]@{ Name = 'logdir-locked'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not delete ', ' after 3 tries: ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'locked'; Present = @('.gate-logdir', 'trx\Old\locked.trx'); Absent = @('dotnet-test.log'); MinSeconds = 1 }
+        # logdir-unreadable: a folder without the marker that cannot be listed is not an empty folder: FAIL gate-logdir, no marker is written and no step runs.
+        [pscustomobject]@{ Name = 'logdir-unreadable'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not read ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'unreadable'; Present = @('foreign.txt'); Absent = @('.gate-logdir', 'dotnet-test.log'); KeepFile = 'foreign.txt'; KeepText = 'foreign file' }
         # logdir-file: the -LogDir path is a file, so the folder cannot be made: FAIL gate-logdir and the file is not touched.
         [pscustomobject]@{ Name = 'logdir-file'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not make ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'file'; Present = @('.'); KeepFile = '.'; KeepText = 'this file is not a folder' }
         # logdir-mutex: a run that cannot take the mutex does not touch the folder of the run that holds it (the I/O matrix row "mutex busy").
         [pscustomobject]@{ Name = 'logdir-mutex'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('FAIL gate-logdir', 'PASS dotnet-test', 'GATE PASS'); Holder = 'long'; WaitMinutes = '0.05'; Seed = 'stale'; Present = @('.gate-logdir', 'stale-old-run.txt', 'inventory\stale.json', 'trx\Old\net10.0_x64\old.trx'); Absent = @('dotnet-test.log') }
     )
-    $base = Join-Path([System.IO.Path]::GetTempPath()) ('run-gates-selftest-' + [Guid]::NewGuid().ToString('N'))
+    $base = Join-Path ([System.IO.Path]::GetTempPath()) ('run-gates-selftest-' + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $base -Force)
     $failures = 0
     try {
@@ -699,6 +720,8 @@ function Invoke-SelfTest {
             finally {
                 # The file that the case logdir-locked holds open is closed before the check of the files and before the folder of the run is deleted.
                 if ($null -ne $seedStream) { $seedStream.Dispose() }
+                # The rule of the case logdir-unreadable is removed before the check of the files and before the folder of the run is deleted.
+                if ($case.PSObject.Properties['Seed'] -and $case.Seed -eq 'unreadable') { Set-LogDirListDenied -Path (Join-Path $folder 'gate') -Denied $false }
                 if ($null -ne $holder) { Stop-OwnTree -RootPid $holder.Id }
                 # The grandchild of the case step-timeout is stopped in any case; a grandchild that the time limit left alive is a problem of the case.
                 if ($case.PSObject.Properties['GoneFile']) { $goneProblem = Stop-LeftoverGrandchild -PidPath (Join-Path (Join-Path $folder 'gate') $case.GoneFile) }
@@ -717,7 +740,8 @@ function Invoke-SelfTest {
                 if ($case.PSObject.Properties['Absent']) { foreach ($relative in $case.Absent) { if (Test-Path -LiteralPath (Resolve-GatePath -Root $gateDir -Relative $relative)) { $problems.Add('unexpected path after the run: ' + $relative) } } }
                 if ($case.PSObject.Properties['KeepFile']) {
                     $keepPath = Resolve-GatePath -Root $gateDir -Relative $case.KeepFile
-                    if ((Test-Path -LiteralPath $keepPath -PathType Leaf) -and [System.IO.File]::ReadAllText($keepPath) -ne $case.KeepText) { $problems.Add('the text of ' + $case.KeepFile + ' changed') }
+                    if (-not (Test-Path -LiteralPath $keepPath -PathType Leaf)) { $problems.Add('the file ' + $case.KeepFile + ' is gone or is not a file') }
+                    elseif ([System.IO.File]::ReadAllText($keepPath) -ne $case.KeepText) { $problems.Add('the text of ' + $case.KeepFile + ' changed') }
                 }
                 if ($case.PSObject.Properties['MinSeconds'] -and $run.Seconds -lt $case.MinSeconds) { $problems.Add(('ran {0} s, expected at least {1} s' -f (Format-Seconds $run.Seconds), $case.MinSeconds)) }
             }
