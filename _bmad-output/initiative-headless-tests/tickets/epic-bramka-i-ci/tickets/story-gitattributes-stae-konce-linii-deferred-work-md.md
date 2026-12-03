@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-42"
 remote: "nimbalyst://MED-42"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # .gitattributes: stałe końce linii deferred-work.md

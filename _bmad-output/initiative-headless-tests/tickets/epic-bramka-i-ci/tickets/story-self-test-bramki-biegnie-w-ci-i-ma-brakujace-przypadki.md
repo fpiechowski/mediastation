@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-39"
 remote: "nimbalyst://MED-39"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Self-test bramki biegnie w CI i ma brakujące przypadki

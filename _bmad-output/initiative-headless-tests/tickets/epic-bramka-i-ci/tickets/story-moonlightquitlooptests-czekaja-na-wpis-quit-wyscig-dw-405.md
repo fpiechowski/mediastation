@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-38"
 remote: "nimbalyst://MED-38"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # MoonlightQuitLoopTests czekają na wpis quit (wyścig DW-405)

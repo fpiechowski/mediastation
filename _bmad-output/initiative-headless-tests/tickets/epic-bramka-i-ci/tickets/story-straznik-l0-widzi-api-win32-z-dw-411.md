@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-41"
 remote: "nimbalyst://MED-41"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Strażnik L0 widzi API Win32 z DW-411

@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-40"
 remote: "nimbalyst://MED-40"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Deterministyczny test sondy Moonlight (A_probe_racing_a_start)
