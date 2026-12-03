@@ -32,8 +32,8 @@
     The -LogDir folder (ticket 3.1, DW-418): the script owns the whole folder. Under the mutex, before step 1, it makes the folder new, so no file of an earlier
     run reaches the counts: a folder that has the marker file `.gate-logdir` (the script writes it) is deleted, then the folder and the marker are made. A folder
     without the marker that is not empty is not touched: the run prints `FAIL gate-logdir` with the reason and `GATE FAIL`, and no step runs. An empty folder
-    without the marker is allowed. A file that cannot be deleted (it is held open) gives the same `FAIL gate-logdir` after 3 tries. A run that cannot take the mutex
-    does not touch the folder.
+    without the marker is allowed. A file that cannot be deleted (it is held open) gives the same `FAIL gate-logdir` after 3 tries, and so does a folder that cannot
+    be read or made (for example, the path is a file). A run that cannot take the mutex does not touch the folder.
 
     Step 7 (R10, DW-217): the runner prints the output of a self-test only for a FAIL, so the script makes <LogDir>\selftests new before step 1 (it is inside the
     folder that the script makes new) and the runner writes the output files of every run there. After the step the script reads `check-netflix-pause-5.1.out.txt` and `check-netflix-pause-7.out.txt`
@@ -501,7 +501,10 @@ function Initialize-GateLogDir {
     $markerPath = Join-Path $Path $logDirMarker
     if (Test-Path -LiteralPath $Path -PathType Container) {
         $hasMarker = Test-Path -LiteralPath $markerPath -PathType Leaf
-        $children = @(Get-ChildItem -LiteralPath $Path -Force)
+        # A folder that cannot be read is not a folder that is empty: the gate must not write its marker in it (the next run would delete it).
+        $children = @()
+        try { $children = @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop) }
+        catch { return ('could not read {0}: {1}' -f $Path, $_.Exception.Message) }
         if (-not $hasMarker -and $children.Count -gt 0) {
             return ('{0} has no {1} file and is not empty, so it is not a folder of the gate: delete it or give another -LogDir' -f $Path, $logDirMarker)
         }
@@ -511,7 +514,7 @@ function Initialize-GateLogDir {
             for ($attempt = 1; $attempt -le 3; $attempt++) {
                 $deleteError = ''
                 try {
-                    foreach ($child in @(Get-ChildItem -LiteralPath $Path -Force | Where-Object { $_.Name -ne $logDirMarker })) { Remove-Item -LiteralPath $child.FullName -Recurse -Force -ErrorAction Stop }
+                    foreach ($child in @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop | Where-Object { $_.Name -ne $logDirMarker })) { Remove-Item -LiteralPath $child.FullName -Recurse -Force -ErrorAction Stop }
                     Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
                 }
                 catch { $deleteError = $_.Exception.Message }
@@ -648,11 +651,13 @@ function Invoke-SelfTest {
         # logdir-foreign: a folder that is not empty and has no marker is not touched: FAIL gate-logdir and no step runs.
         [pscustomobject]@{ Name = 'logdir-foreign'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'has no .gate-logdir file and is not empty', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'foreign'; Present = @('foreign.txt'); Absent = @('.gate-logdir', 'dotnet-test.log'); KeepFile = 'foreign.txt'; KeepText = 'foreign file' }
         # logdir-locked: a file that another process holds open cannot be deleted: FAIL gate-logdir after 3 tries, the marker stays and no step runs.
-        [pscustomobject]@{ Name = 'logdir-locked'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not delete ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'locked'; Present = @('.gate-logdir', 'trx\Old\locked.trx'); Absent = @('dotnet-test.log') }
+        [pscustomobject]@{ Name = 'logdir-locked'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not delete ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'locked'; Present = @('.gate-logdir', 'trx\Old\locked.trx'); Absent = @('dotnet-test.log'); MinSeconds = 1 }
         # logdir-file: the -LogDir path is a file, so the folder cannot be made: FAIL gate-logdir and the file is not touched.
         [pscustomobject]@{ Name = 'logdir-file'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not make ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'file'; Present = @('.'); KeepFile = '.'; KeepText = 'this file is not a folder' }
+        # logdir-mutex: a run that cannot take the mutex does not touch the folder of the run that holds it (the I/O matrix row "mutex busy").
+        [pscustomobject]@{ Name = 'logdir-mutex'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('FAIL gate-logdir', 'PASS dotnet-test', 'GATE PASS'); Holder = 'long'; WaitMinutes = '0.05'; Seed = 'stale'; Present = @('.gate-logdir', 'stale-old-run.txt', 'inventory\stale.json', 'trx\Old\net10.0_x64\old.trx'); Absent = @('dotnet-test.log') }
     )
-    $base =Join-Path ([System.IO.Path]::GetTempPath()) ('run-gates-selftest-' + [Guid]::NewGuid().ToString('N'))
+    $base = Join-Path([System.IO.Path]::GetTempPath()) ('run-gates-selftest-' + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $base -Force)
     $failures = 0
     try {

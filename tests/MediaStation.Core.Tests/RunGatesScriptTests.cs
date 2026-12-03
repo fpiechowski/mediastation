@@ -187,11 +187,11 @@ public class RunGatesScriptTests
     }
 
     [Fact]
-    public void The_self_test_has_the_five_cases_of_the_log_folder()
+    public void The_self_test_has_the_cases_of_the_log_folder()
     {
         var script = ReadScript();
 
-        foreach (var name in new[] { "logdir-stale", "logdir-empty", "logdir-foreign", "logdir-locked", "logdir-file" })
+        foreach (var name in new[] { "logdir-stale", "logdir-empty", "logdir-foreign", "logdir-locked", "logdir-file", "logdir-mutex" })
         {
             Assert.Single(Regex.Matches(script, Regex.Escape($"Name = '{name}'")));
         }
