@@ -85,9 +85,11 @@ public class RunGatesSelfTestTests
             }
         }
 
-        var expected = cases >= 0
-            ? $"the line SELFTEST PASS ({cases} cases) has fewer than {MinimumCases} cases"
-            : "no line SELFTEST PASS (<n> cases)";
+        var expected = cases < 0
+            ? "no line SELFTEST PASS (<n> cases)"
+            : cases < MinimumCases
+                ? $"the line SELFTEST PASS ({cases} cases) with fewer than {MinimumCases} cases"
+                : $"the line SELFTEST PASS ({cases} cases) but the exit code is not 0";
         return $"tools/run-gates.ps1 -SelfTest exited with {exitCode} and printed {expected}.{Environment.NewLine}"
             + $"Failed cases:{Environment.NewLine}{(failed.Count == 0 ? "(none)" : string.Join(Environment.NewLine, failed))}{Environment.NewLine}"
             + $"Last 40 lines:{Environment.NewLine}{string.Join(Environment.NewLine, lines.TakeLast(40))}";
