@@ -17,9 +17,14 @@ public class CiWorkflowTests
     // Text that must never appear anywhere in the file, comments included: the gate has no timer, no secret, no artifact,
     // no manual trigger, no queue and no own runner (AD-20).
     private static readonly string[] ForbiddenText =
-        ["schedule", "secrets.", "upload-artifact", "workflow_dispatch", "concurrency", "self-hosted"];
+        ["schedule", "secrets.", "secrets[", "github.token", "upload-artifact", "workflow_dispatch", "concurrency", "self-hosted"];
+
+    private static readonly string[] AllowedWorkflowKeys = ["name", "on", "permissions", "jobs"];
 
     private static readonly string[] AllowedJobKeys = ["name", "runs-on", "timeout-minutes", "defaults", "steps"];
+
+    // A step has no `if`, no `continue-on-error`, no `env` and no `working-directory`: they could skip the gate or let it fail unseen.
+    private static readonly string[] AllowedStepKeys = ["name", "uses", "with", "run", "shell"];
 
     private static readonly Dictionary<string, Func<string, List<string>>> Rules = new(StringComparer.Ordinal)
     {
@@ -84,6 +89,16 @@ public class CiWorkflowTests
     [InlineData("expression-in-run")]
     [InlineData("no-timeout")]
     [InlineData("gate-before-node")]
+    [InlineData("secret-uppercase")]
+    [InlineData("pull-request-filter")]
+    [InlineData("dotnet-no-global-json")]
+    [InlineData("node-wrong-cache")]
+    [InlineData("edge-start")]
+    [InlineData("edge-order")]
+    [InlineData("gate-extra-switch")]
+    [InlineData("gate-no-exit-code")]
+    [InlineData("gate-continue-on-error")]
+    [InlineData("edge-if")]
     public void A_broken_copy_is_reported_by_the_rule_for_it(string row)
     {
         var original = WorkflowText();
@@ -122,12 +137,22 @@ public class CiWorkflowTests
         "expression-in-run" => Replace(text, "Write-Host \"Edge version:", "Write-Host \"${{ github.sha }} Edge version:"),
         "no-timeout" => Replace(text, "    timeout-minutes: 60\n", string.Empty),
         "gate-before-node" => MoveGateBeforeNode(text),
+        "secret-uppercase" => Replace(text, "\npermissions:", "\nenv:\n  TOKEN: ${{ SECRETS.X }}\n\npermissions:"),
+        "pull-request-filter" => Replace(text, "  pull_request:\n", "  pull_request:\n    branches: [main]\n"),
+        "dotnet-no-global-json" => Replace(text, "global-json-file: global.json", "dotnet-version: 10.0.x"),
+        "node-wrong-cache" => Replace(text, "cache: npm", "cache: yarn"),
+        "edge-start" => Replace(text, "          Write-Host \"Edge version:", "          Start-Process $edge --headless\n          Write-Host \"Edge version:"),
+        "edge-order" => Replace(text, "@(${env:ProgramFiles(x86)}, $env:ProgramFiles)", "@($env:ProgramFiles, ${env:ProgramFiles(x86)})"),
+        "gate-extra-switch" => Replace(text, "run-gates.ps1 -Ref ci", "run-gates.ps1 -Ref ci -SelfTest"),
+        "gate-no-exit-code" => Replace(text, "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n", string.Empty),
+        "gate-continue-on-error" => Replace(text, "      - name: Run the gate\n", "      - name: Run the gate\n        continue-on-error: true\n"),
+        "edge-if" => Replace(text, "      - name: Show the Edge version\n", "      - name: Show the Edge version\n        if: false\n"),
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 
     private static (string Rule, string Expected)[] Expect(string row) => row switch
     {
-        "secret" => [("ForbiddenText", "secrets.")],
+        "secret" => [("ForbiddenText", "secrets."), ("Job", "'env'")],
         "schedule" => [("Triggers", "schedule"), ("ForbiddenText", "schedule")],
         "foreign-action" => [("Actions", "someone/setup-node")],
         "other-action-version" => [("Actions", "release.yml")],
@@ -140,6 +165,16 @@ public class CiWorkflowTests
         "expression-in-run" => [("RunExpressions", "${{")],
         "no-timeout" => [("Job", "timeout-minutes")],
         "gate-before-node" => [("Steps", "order")],
+        "secret-uppercase" => [("ForbiddenText", "secrets.")],
+        "pull-request-filter" => [("Triggers", "pull_request")],
+        "dotnet-no-global-json" => [("Steps", "setup-dotnet")],
+        "node-wrong-cache" => [("Steps", "setup-node")],
+        "edge-start" => [("Edge", "must not start Edge")],
+        "edge-order" => [("Edge", "first")],
+        "gate-extra-switch" => [("Steps", "exactly")],
+        "gate-no-exit-code" => [("Steps", "exactly")],
+        "gate-continue-on-error" => [("Steps", "continue-on-error")],
+        "edge-if" => [("Steps", "'if'")],
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 
@@ -196,13 +231,27 @@ public class CiWorkflowTests
     private static List<string> JobProblems(string text)
     {
         var problems = new List<string>();
-        var jobs = Map(Load(text), "jobs");
-        if (jobs is null || jobs.Children.Count != 1)
+        var workflow = Load(text);
+        if (workflow is not null)
         {
-            return ["the workflow must have exactly one job"];
+            foreach (var key in Keys(workflow).Where(k => !AllowedWorkflowKeys.Contains(k)))
+            {
+                problems.Add($"the workflow has the key '{key}', which is not allowed (no env, defaults or concurrency at the top level)");
+            }
         }
 
-        var job = Assert.IsType<YamlMappingNode>(jobs.Children.Values.Single());
+        var jobs = Map(workflow, "jobs");
+        if (jobs is null || jobs.Children.Count != 1)
+        {
+            problems.Add("the workflow must have exactly one job");
+            return problems;
+        }
+
+        if (jobs.Children.Values.Single() is not YamlMappingNode job)
+        {
+            problems.Add("the job is not a mapping");
+            return problems;
+        }
 
         var runsOn = ScalarOf(Get(job, "runs-on"));
         if (runsOn != "windows-latest")
@@ -253,12 +302,12 @@ public class CiWorkflowTests
     }
 
     private static List<string> ForbiddenTextProblems(string text) =>
-        ForbiddenText.Where(word => text.Contains(word, StringComparison.Ordinal)).Select(word => $"the file holds the forbidden text '{word}'").ToList();
+        ForbiddenText.Where(word => text.Contains(word, StringComparison.OrdinalIgnoreCase)).Select(word => $"the file holds the forbidden text '{word}'").ToList();
 
     private static List<string> ActionProblems(string text, string releaseText)
     {
         var problems = new List<string>();
-        var release = Uses(releaseText).Select(u => u.Split('@')).Where(p => p.Length == 2).ToDictionary(p => p[0], p => p[1], StringComparer.Ordinal);
+        var release = Uses(releaseText).Select(u => u.Split('@')).Where(p => p.Length == 2).ToLookup(p => p[0], p => p[1], StringComparer.Ordinal);
 
         foreach (var action in Uses(text))
         {
@@ -269,9 +318,9 @@ public class CiWorkflowTests
                 continue;
             }
 
-            if (!release.TryGetValue(parts[0], out var version) || parts[1] != version)
+            if (!release[parts[0]].Contains(parts[1]))
             {
-                problems.Add($"the action '{action}' differs from release.yml ({parts[0]}@{(release.TryGetValue(parts[0], out var v) ? v : "missing")})");
+                problems.Add($"the action '{action}' differs from release.yml ({parts[0]}@{string.Join(" or ", release[parts[0]].DefaultIfEmpty("missing"))})");
             }
         }
 
@@ -292,6 +341,14 @@ public class CiWorkflowTests
         var edge = Find(s => Run(s).Contains("msedge.exe", StringComparison.Ordinal));
         var gates = Enumerable.Range(0, steps.Length).Where(i => Run(steps[i]).Contains("run-gates.ps1", StringComparison.Ordinal)).ToArray();
 
+        foreach (var (step, i) in steps.Select((s, i) => (s, i)))
+        {
+            foreach (var key in Keys(step).Where(k => !AllowedStepKeys.Contains(k)))
+            {
+                problems.Add($"step {i + 1} has the key '{key}': a step may have only {string.Join(", ", AllowedStepKeys)}");
+            }
+        }
+
         if (checkout < 0 || dotnet < 0 || node < 0 || edge < 0)
         {
             problems.Add("the steps must hold checkout, setup-dotnet, setup-node and the Edge version step");
@@ -305,19 +362,12 @@ public class CiWorkflowTests
         {
             var gate = gates[0];
             var run = Run(steps[gate]);
-            if (!run.Contains(GateCall, StringComparison.Ordinal))
+            // The whole script is the call and the exit-code line, nothing else: no other parameter (-SelfTest, -StubCase, -StepTimeoutMinutes)
+            // can turn the gate into a stub or a shorter run (AD-20: the same set as the local gate).
+            var lines = run.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+            if (!lines.SequenceEqual([GateCall, "if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"]))
             {
-                problems.Add($"the gate step must run `{GateCall}`");
-            }
-
-            if (run.Contains("-StepTimeoutMinutes", StringComparison.Ordinal) || run.Replace(GateCall, string.Empty, StringComparison.Ordinal).Contains("-Ref", StringComparison.Ordinal))
-            {
-                problems.Add("the gate step must pass only -Ref ci: the same set as the local gate (AD-20)");
-            }
-
-            if (!run.Contains("if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }", StringComparison.Ordinal))
-            {
-                problems.Add("the gate step must pass on the exit code of the gate: `if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }`");
+                problems.Add($"the gate step must be exactly `{GateCall}` and then `if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}`");
             }
 
             if (gate != steps.Length - 1)
@@ -380,9 +430,9 @@ public class CiWorkflowTests
         }
 
         // AD-19: a missing msedge.exe is a FAIL, not a skip.
-        if (!run.Contains("exit 1", StringComparison.Ordinal))
+        if (!System.Text.RegularExpressions.Regex.IsMatch(run, @"if \(-not \$edge\)\s*\{[^}]*\bexit 1\b[^}]*\}"))
         {
-            problems.Add("the Edge step must stop with `exit 1` when msedge.exe is missing");
+            problems.Add("the Edge step must stop with `exit 1` in the `if (-not $edge) { ... }` branch when msedge.exe is missing");
         }
 
         // The step reads the file. It never starts Edge, not even with --headless.
@@ -445,7 +495,7 @@ public class CiWorkflowTests
     private static string Run(YamlMappingNode step) => ScalarOf(Get(step, "run"));
 
     private static string ReleaseActionVersion(string action) =>
-        Uses(ReleaseText()).Select(u => u.Split('@')).Single(p => p[0] == action)[1];
+        Uses(ReleaseText()).Select(u => u.Split('@')).First(p => p[0] == action)[1];
 
     private static string ReleaseText() => ReadWorkflow("release.yml");
 
