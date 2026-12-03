@@ -3,7 +3,7 @@ title: '.gitattributes: stałe końce linii deferred-work.md'
 type: chore
 ticket: '17'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '42a3b03ead747b7a944e0ef51900314dbfc292c3'
 route: full
 route_source: pinned
