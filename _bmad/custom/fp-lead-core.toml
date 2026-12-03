@@ -33,6 +33,17 @@ verification_stage = false
 # user's decision, 2026-11-29; DW-344). Set it to true to bring live checks back.
 live_checks = false
 
+# Doc-only review (A6 of the retro of epic-granica-zywego-checku; 2026-12-03 (auto), Smithy on the
+# Program Lead's decision). Evidence: epic 1 spent about 23 pp of the 5-hour limit on 2 tickets that
+# changed 4 documentation files, with the `thorough` review of bmad-build-auto; in epic 2, ticket 2.1
+# (doc-only) went without stage sessions at all. With "quick", a ticket whose entry has `risk = low`
+# and whose plan changes only Markdown files (`*.md`) outside `tools/` runs its dev stage with
+# bmad-build-auto's quick lenses (fp-ticket-lead, "Doc-only review"); a ticket that changes code or a
+# file under `tools/` keeps `thorough`, and a dev diff that leaves the Markdown files gets the
+# independent review. The value below is today's behaviour: every ticket `thorough`. To turn the rule
+# on, set "quick"; to revert, set "" again or delete this key.
+doc_only_review = ""
+
 # Each check runs once in the worktree; a flaky test is a DW entry, not a reason to run a check again.
 # Ticket 2.7 (AD-20): one gate for merge_checks, ci.yml and release.yml. The gate runs the .NET and web
 # tests, the pure checks and the self-tests of the live checks (the xUnit tests with the trait

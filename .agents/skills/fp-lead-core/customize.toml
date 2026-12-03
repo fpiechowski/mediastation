@@ -52,6 +52,13 @@ verification_stage = true
 # for that session (references/sessions.md, "Launching").
 live_checks = true
 
+# The dev stage's review for a documentation-only ticket (fp-ticket-lead, "Doc-only review"). Empty:
+# the Ticket Lead names no review, so bmad-build-auto takes its own `workflow.review`. "quick": a ticket
+# whose entry has `risk = low` and whose plan changes only Markdown files (`*.md`) outside `tools/` gets
+# bmad-build-auto's quick lenses; every other ticket keeps the dev stage's own review. Only "" and
+# "quick": no value switches the review off.
+doc_only_review = ""
+
 # Hours of the watchdog wakeup a Lead schedules after a launch: `lead` while it waits on a Lead or a
 # document session, `stage` while a Ticket Lead waits on a build stage. Overrides merge key by key.
 [workflow.watchdog_hours]

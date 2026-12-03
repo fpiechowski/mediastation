@@ -34,6 +34,8 @@ Your first action after the base, before the plan stage, is the ticket-stage usa
 | review | `Review <ref>: <title>` | `bmad-review` | only when the plan sets `followup_review_recommended: true` (`{core}/references/review.md`) |
 | build (coached only) | `Build <ref> (with you): <title>` | `bmad-build` | `bmad-build` with `<ref>`, the user at its checkpoints, in place of plan and dev (`references/coached-build.md`) |
 
+**Doc-only review.** With `{workflow.doc_only_review}` set to `quick`, the dev stage's arguments are `<ref> full quick` when both hold: the ticket's entry has `risk = low` (`tickets.py find`), and every file the plan's `## Code Map` names to change is a Markdown file (`*.md`) outside `tools/`. A ticket that changes code or any file under `tools/` never gets it. Otherwise, and with the key empty, the arguments stay as the table gives them. After a dev stage that ran with `quick`, run `git diff --name-only <Base>..HEAD`: a file that is not a Markdown file outside `tools/` means the lighter review did not fit, so launch the review stage whatever the plan's flag (`{core}/references/review.md`). Name the choice in your handoff.
+
 A stage that runs again takes attempt `<n>` from 2: ` #<n>` after the ref in its title (`Dev 8.3 #2: ...`) and `-<n>` in its brief name.
 
 ## Launching a stage
