@@ -7,7 +7,7 @@ paradigm: 'hexagonal (ports & adapters) z jednowątkowym actor core (Orchestrato
 scope: 'MediaStation MVP: pełnoekranowy shell TV na Windows 11 (UM760), sterowanie Netflixem w Edge przez CDP, wejście z pilota/klawiatury/gamepada, audio focus, Moonlight, aplikacje natywne, „Do oceny”'
 status: final
 created: '2026-10-16'
-updated: '2026-12-02'
+updated: '2026-12-03'
 binds: [brief-mediastation, forge-filmweb-rating-prompt, ux-mediastation, initiative-headless-tests]
 sources:
   - ../brief-mediastation/brief-mediastation.md
@@ -693,7 +693,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - `global.json` przypina SDK 10.0.4xx (`rollForward: latestFeature`);
     - build web (Node 24 LTS, npm) działa jako target MSBuild przed `dotnet publish` self-contained win-x64;
     - page bundle trafia jako pliki do `page/` katalogu wersji;
-    - **release:** tag `v<semver>` uruchamia `.github/workflows/release.yml` na runnerze Windows: testy, `dotnet publish` self-contained win-x64 z `Version` z tagu, zip `MediaStation-<wersja>-win-x64.zip` i plik `.sha256`, publikacja jako GitHub Release. Krok testów to skrypt bramki bez pulpitu (AD-20); do jego budowy to `dotnet test` Core i testy web. `release.yml` to jedyny workflow z tagiem i z publikacją. Bramka przy każdym pushu to `ci.yml` (AD-20) [2026-12-02 (auto), initiative-headless-tests].
+    - **release:** tag `v<semver>` uruchamia `.github/workflows/release.yml` na runnerze Windows: testy, `dotnet publish` self-contained win-x64 z `Version` z tagu, zip `MediaStation-<wersja>-win-x64.zip` i plik `.sha256`, publikacja jako GitHub Release. Krok testów to skrypt bramki bez pulpitu (AD-20), bez innych parametrów niż `-Ref`. Bramka testuje w konfiguracji domyślnej (Debug), a `tools/package.ps1` publikuje `Release` (AD-20, „Konfiguracja”). `release.yml` to jedyny workflow z tagiem i z publikacją. Bramka przy każdym pushu to `ci.yml` (AD-20) [2026-12-02 (auto), initiative-headless-tests; 2026-12-03 (auto), Winston, po epic-bramka-i-ci].
   - **Deploy:**
     - `tools/install.ps1` (pierwsza instalacja) rozpakowuje paczkę release'u do `%LOCALAPPDATA%\Programs\MediaStation\<wersja>\`;
     - rejestruje zadanie Task Scheduler „at logon” (tylko zalogowany użytkownik), które uruchamia `<wersja>\MediaStation.exe --supervise`;
@@ -970,8 +970,8 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     | L1 | `MediaStation.Core.Tests` i `MediaStation.App.Tests` bez cechy `Desktop` | żaden | bramka |
     | L2 | testy `web/` w Vitest (node, jsdom na fixture'ach) | żaden | bramka |
     | L3 | kontrakt strony w headless Edge (AD-19) | Edge headless | bramka |
-    | L4 | self-testy checków, czyste testy `tools/check-*` i testy narzędzi (`tools/*.test.mjs`) | żaden albo Edge headless | bramka |
-    | L5 | testy xUnit z cechą `Desktop` i przypadki pulpitu `check-checks-module.ps1` (AD-20) | pulpit | żywy bieg (AD-21) |
+    | L4 | self-testy checków, czyste testy `tools/check-*` (z nich 7 przypadków Edge headless w `check-checks-module.ps1`, lista w AD-20) i testy narzędzi (`tools/*.test.mjs`) | żaden albo Edge headless | bramka (przypadki Edge headless: od epic-kontrakt-strony-headless, AD-20) |
+    | L5 | testy xUnit z cechą `Desktop` i przypadki pulpitu `check-checks-module.ps1` (okno WinForms, zrzut ekranu; AD-20) | pulpit | żywy bieg (AD-21) |
     | L6 | sonda dryfu (AD-23) | konto, tylko odczyt | żywy bieg, raz na noc |
     | L7 | żywe checki: `tools/check-*` z deklaracją kroków `$Steps` (AD-22) | pulpit, często konto | żywy bieg epiki albo backlogu |
     | L8 | odbiór użytkownika (`fp-acceptance`) i pozycje `needsPerson` (AD-22) | UM760, konto, człowiek | po epice albo po backlogu |
@@ -979,7 +979,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
   - **Bramka bez pulpitu (L0–L4):**
     - biegnie przy każdym tickecie i w CI przy każdym pushu, bez względu na `live_checks` i `live_run`;
     - nie zajmuje foregroundu, ekranu, dźwięku ani konta;
-    - Edge headless warstw L3 i L4 nie jest żywym biegiem. Dzisiejsze `merge_checks` już tak działają: `check-checks-module.ps1` uruchamia Edge headless przy `live_checks = false`.
+    - Edge headless warstw L3 i L4 nie jest żywym biegiem. Do epic-kontrakt-strony-headless bramka nie uruchamia Edge headless (AD-20, `-NoDesktop`); potem uruchamiają go krok L3 i przypadki Edge headless `check-checks-module.ps1` [2026-12-03 (auto)].
   - **Żywy bieg (L5, L6, L7 i pomiar ekranów)** idzie tylko przez skrypt żywego biegu (AD-21). Nigdy w CI. Ticket Lead, jego etapy (plan, dev, review) i etap weryfikacji (`fp-verification`, gdy wróci) nie uruchamiają żywej pozycji przy żadnej wartości przełączników (R3).
   - **Granica konta [ADR-B]:**
     - konta serwisu (zalogowany profil i jego kopia) dotyka tylko maszyna, na której działa agent. Dziś to głównie ALDER (decyzje użytkownika (a) z 2026-12-01 i (b) z 2026-12-02);
@@ -990,6 +990,7 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
     - L3 nie wysyła nic do originu serwisu (AD-19), więc CI nie dotknie serwisu nawet przez błąd fixture'u.
   - **Nowy test** idzie do najniższej warstwy, która złapie wadę. Build naprawczy po regresji z żywego biegu dodaje test L0–L4 albo zostawia pozycję mapy jako `live-only` z powodem (AD-22).
   - **Słowa w AGENTS.md:** „live check” to L5, L6, L7 i pomiar ekranów. Zdanie „launches the app or Edge” znaczy aplikację, Edge z oknem albo Edge na profilu serwisu, a nie Edge headless L3 i L4. Poprawka tego zdania idzie przed pierwszym ticketem L3.
+  - **`-SelfTest` to L4:** bieg checku z `-SelfTest` (sam albo przez `tools/run-all-check-selftests.ps1`) i self-test skryptu bramki to L4, a nie żywy check, przy każdej wartości `live_checks` i `live_run`, bo reguła self-testu (AD-20) zabrania pulpitu i konta. Każdy plik z regułą granicy żywego checku mówi to jawnie zdaniem „A `-SelfTest` run is a self-test, not a live check.”: AGENTS.md, `fp-lead-core` `references/sessions.md`, `fp-ticket-lead`, `fp-verification`, `_bmad/custom/bmad-build.toml`, `_bmad/custom/bmad-build-auto.toml` i komentarz `live_checks` w `_bmad/custom/fp-lead-core.toml`. Dwa pliki `bmad-build*.toml` dostają też wyjątek Edge headless (L3, L4) przed pierwszym ticketem L3, jak AGENTS.md [2026-12-03 (auto), Winston, retro epic-bramka-i-ci D14].
 
 ### AD-19: Kontrakt strony w headless Edge (L3) i jeden klient CDP narzędzi
 
@@ -1012,11 +1013,11 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
       - `account-manual` (ręczny zrzut i dzisiejsze sondy `netflix-*`): bez `Input.*`. Ścieżkę `/watch` otwiera tylko według reguł danej sondy.
     - pomocnik, który startuje Edge na kopii profilu serwisu, zwraca tylko klienta w trybie `account-read` albo `account-manual`;
     - test L4 (`tools/cdp.test.mjs`) sprawdza każdy tryb, każdą metodę zakazaną i nawigację przez `location.href` w `account-read`.
-  - **CDP w PowerShell:** nowy kod używa funkcji `MediaStation.Checks.psm1` (seed: `Connect-CdpPage`, `Invoke-Cdp`). Dziś 15 plików w `tools/` ma własny `ClientWebSocket`. To lista zastana z wpisem DW i właścicielem. Test L0 liczy pliki z `ClientWebSocket` w `tools/` i odrzuca każdy nowy plik spoza listy. „Własny klient CDP” kontroli z AD-13 znaczy własną przeglądarkę, profil i port; kod klienta pochodzi z modułu.
+  - **CDP w PowerShell:** nowy kod używa funkcji `MediaStation.Checks.psm1` (seed: `Connect-CdpPage`, `Invoke-Cdp`). Dziś 15 plików w `tools/` ma własny `ClientWebSocket`. To lista zastana z wpisem DW i właścicielem. Test L0 liczy pliki z `ClientWebSocket` w `tools/` i odrzuca każdy nowy plik spoza listy. „Własny klient CDP” kontroli z AD-13 znaczy własną przeglądarkę, profil i port; kod klienta pochodzi z modułu. Wybór celu `page` w narzędziach to jedna funkcja modułu i jedna w `tools/cdp.mjs`, a nie filtr w każdym skrypcie: dzisiejszy filtr (tylko bez `devtools://`) widzi w Edge 158 headless dwie strony (DW-409, epic-kontrakt-strony-headless). Moduł i nowy kod używają jej od epiki 4; skrypty z listy zastanej przechodzą na nią razem z klientem (wiersz Deferred „15 plików”) [2026-12-03 (auto), Winston].
   - **Przeglądarka L3:**
     - `msedge.exe` z flagami AD-1 bez `--kiosk`, plus `--headless=new`, na profilu w katalogu tymczasowym biegu. Lista flag hosta (AD-1) się nie zmienia;
     - `--remote-debugging-port=0`; harness czyta port z pliku `DevToolsActivePort` profilu. Ta sama reguła wiąże sondę dryfu, pomiar ekranów i ręczny zrzut. Checki, które adoptuje MediaStation, zostają przy porcie ze swojego configu kontroli (AD-13);
-    - brak `msedge.exe` to FAIL bramki, a nie pominięcie. Ta sama reguła wiąże przypadek z Edge w `check-checks-module.ps1`.
+    - brak `msedge.exe` to FAIL bramki, a nie pominięcie. Ta sama reguła wiąże przypadki Edge headless w `check-checks-module.ps1`, gdy wrócą do bramki (AD-20). Te przypadki biorą też `--remote-debugging-port=0` i `DevToolsActivePort`, a nie stały port 9228. W bramce każdy `SKIP` przypadku Edge headless (brak `msedge.exe`, zajęty port) to FAIL kroku; dzisiejsze linie `SKIP fetch-interceptor-live: …` znikają wtedy [2026-12-03 (auto)].
   - **Bez ruchu do serwisu:** przed pierwszą nawigacją harness włącza `Fetch.enable` ze wzorcem `*` dla każdego typu zasobu. Dokument fixture'u i arkusz układu idą przez `Fetch.fulfillRequest` pod adresem z originem serwisu z `manifest.json` drivera (np. `https://www.netflix.com/browse`). Każde inne żądanie strony dostaje `Fetch.failRequest`. Żadne żądanie strony nie wychodzi, a nic nie idzie do originu serwisu. Ruch własny procesu przeglądarki (aktualizacje składników) jest poza tą regułą. Przypadek L3 z `<img src>` na origin serwisu sprawdza `failRequest`.
   - **Wstrzyknięcie i transport jak w hoście (AD-7):**
     - bundle z `npm run build:page`; `Page.addScriptToEvaluateOnNewDocument`; `Runtime.addBinding` po każdej nawigacji głównej ramki;
@@ -1037,56 +1038,85 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
 
 ### AD-20: Bramka bez pulpitu: cecha `Desktop`, jeden skrypt bramki, self-testy i CI
 
-[2026-12-02 (auto), Winston, initiative-headless-tests, ADR-C; ran on ALDER]
+[2026-12-02 (auto), Winston, initiative-headless-tests, ADR-C; ran on ALDER. Aktualizacja 2026-12-03 (auto), Winston, po epic-bramka-i-ci (retro, „Above the epic” a–e i D14; trzy ADR w `tools/adr-*.md`); ran on ALDER]
 
-- **Binds:** `tests/*`, `tools/check-*`, `tools/run-all-check-selftests.ps1`, `merge_checks` w `_bmad/custom/fp-lead-core.toml`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `ReleaseWorkflowTests`, Leady `fp`
-- **Prevents:** zielona bramka przy pominiętych testach (DW-347); inny zestaw kroków w `merge_checks` i w CI; czysty test `tools/check-*`, który wypada z bramki; test pulpitu bez cechy, który w CI pada albo na maszynie agenta bierze foreground; dwie bramki naraz na jednym porcie i plikach; CI, które dotyka konta
+- **Binds:** `tests/*`, `tools/run-gates.ps1`, `tools/check-*` (z `-NoDesktop` w `check-checks-module.ps1`), `tools/run-all-check-selftests.ps1`, `tools/package.ps1`, `merge_checks` w `_bmad/custom/fp-lead-core.toml`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, testy tekstu bramki i workflowów (`RunGatesScriptTests`, `RunGatesSelfTestTests`, `CiWorkflowTests`, `ReleaseWorkflowTests`, `CheckInventoryTests`, `DesktopTraitGuardTests`), Leady `fp`
+- **Prevents:** zielona bramka przy pominiętych testach (DW-347); inny zestaw kroków w `merge_checks` i w CI; czysty test `tools/check-*`, który wypada z bramki; test pulpitu bez cechy, który w CI pada albo na maszynie agenta bierze foreground; dwie bramki naraz na jednym porcie i plikach; CI, które dotyka konta; przypadek Edge headless, który na stałe zostaje poza bramką jako „pulpit”; wydanie, które testuje inne zachowanie niż to, które publikuje; zawieszony krok, po którym job kończy się bez raportu bramki; dłuższa bramka bez decyzji epiki
 - **Rule:**
   - **Cecha `Desktop` [ADR-C]:**
-    - klasa testów xUnit dostaje `[Trait("Category", "Desktop")]`, gdy jej test robi jedno z: otwiera prawdziwe okno, otwiera Notatnik, zakłada hook, wysyła `SendInput`, bierze foreground. Dziś to 10 klas w `MediaStation.App.Tests` (DW-344);
-    - strażnik L0: klasa w `tests/MediaStation.App.Tests`, której plik używa API z zamkniętej listy (`SendInput`, `keybd_event`, `SetForegroundWindow`, `SetWindowsHookEx`, pokazanie okna, `notepad`), ma tę cechę;
-    - pominięcie w czasie biegu (`Assert.Skip*`) wolno tylko w klasie `Desktop`;
-    - testy `Desktop` biegną tylko w żywym biegu (L5, AD-21). Tam każde pominięcie daje pozycji `could-not-run`, a więcej niż jedno pominięcie w klasie z powodem foreground daje FAIL (DW-347). Pomiar DW-301 (`MEDIASTATION_DW301_RUNS`) dostaje `Explicit = true` i nie biegnie w L5.
-  - **Jeden skrypt bramki** (seed: `tools/run-gates.ps1`) to jedyne wejście L0–L4. Wołają go `merge_checks`, `ci.yml` i krok testów `release.yml` (zamyka DW-381). Żadne z nich nie ma własnej listy kroków. Skrypt zawsze uruchamia cały zestaw, bez wyboru po zmienionych ścieżkach, bo self-testy biegną przy każdym tickecie (R10). Kroki:
-    - `dotnet test` całego rozwiązania z `--filter "Category!=Desktop"`, raz. „Raz” dotyczy przebiegu testów; eksport `Category=SchemaExport` (`npm run contracts`) to osobny krok;
-    - w `web/`: `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test`, `npm run test:edge` (AD-19);
-    - `tools/run-all-check-selftests.ps1`: każdy check z `[switch]$SelfTest` w 5.1 i w 7, plus `node --test` dla `tools/*.test.mjs`;
-    - czyste testy `tools/check-*` bez części żywej, z listy w skrypcie bramki, każdy w 5.1 i w 7. Dziś: `check-checks-module.ps1`, `check-run-entries.ps1`, `check-dpad-verdict.ps1`, `check-watch-keys-prompt.ps1`, `check-dpad-title-steps.ps1`, `check-dpad-login-step.ps1`, `check-log-append.ps1`;
-    - asercja DW-217: wynik `check-netflix-pause.ps1 -SelfTest` nie ma linii `info: title id not applicable: node is not available`;
-    - test mapy pokrycia (AD-22), jako ostatni krok.
-  - **Każdy `tools/check-*.ps1` jest dokładnie jednym z dwóch:** ma `[switch]$SelfTest` albo stoi na liście czystych testów skryptu bramki. Test L4 to pilnuje.
-  - **Przypadki pulpitu w `check-checks-module.ps1`** (okno WinForms, zrzut ekranu) bramka pomija przełącznikiem (seed: `-NoDesktop`) i liczy w `desktopExcluded`. Biegną w L5 jako pozycje `desktop:` mapy (AD-22). Bramka na maszynie agenta nie zajmuje więc pulpitu.
-  - **Raport bramki (R8):**
-    - `PASS|FAIL <krok> <s> s` dla każdego kroku;
-    - `DOTNET passed=<n> failed=<n> skipped=<n> desktopExcluded=<n>`. `desktopExcluded` to liczba testów z cechą `Desktop` i przypadków pulpitu, których bramka nie uruchomiła. Skrypt liczy je z listy testów platformy testów, a nie z tekstu;
-    - `GATE PASS|FAIL`.
+    - klasa testów xUnit dostaje `[Trait("Category", "Desktop")]`, gdy jej test robi jedno z: otwiera prawdziwe okno, otwiera Notatnik, zakłada hook, wysyła `SendInput`, bierze foreground. Dziś to 10 klas i 110 testów w `MediaStation.App.Tests` (DW-344);
+    - strażnik L0 (`DesktopTraitGuardTests`) ma dwie zamknięte listy API dla klas w `tests/MediaStation.App.Tests`:
+      - API pulpitu (`SendInput`, `keybd_event`, `SetForegroundWindow`, `SetWindowsHookEx`, pokazanie okna, `notepad`): klasa ma cechę, bez wyjątku;
+      - API obiektów Win32 bez sesji interaktywnej (`SystemEvents`, `RegisterPowerSettingNotification`, okno message-only: `CreateWindowEx*`, `HWND_MESSAGE`, `HwndSource`, `MessageOnlyWindow`): klasa ma cechę albo wpis na jawnej liście wyjątków strażnika (`DesktopTraitExceptions`) z powodem `(auto)`. Dziś są 4 wpisy (DW-411, ticket 2.16). Wynik tych klas na runnerze pokazuje pierwszy bieg `ci.yml`; czerwień tam daje wpis DW i cechę `Desktop` [2026-12-03 (auto)];
+      - luki kontraktu strażnika (pomocnik w innym pliku, klasy zagnieżdżone, inne formy pominięcia, `#if`) są w DW-407;
+    - pominięcie w czasie biegu (`Assert.Skip*`) i `[Fact(Explicit = true)]` wolno tylko w klasie `Desktop`. Poza nią bramka liczy taki test jako pominięty i daje FAIL („Raport bramki”, ADR `tools/adr-gate-fails-on-any-skipped-test-including-explicit.md`) [2026-12-03 (auto)];
+    - testy `Desktop` biegną tylko w żywym biegu (L5, AD-21). Tam każde pominięcie daje pozycji `could-not-run`, a więcej niż jedno pominięcie w klasie z powodem foreground daje FAIL (DW-347). Pomiar DW-301 (`MEDIASTATION_DW301_RUNS`) ma `Explicit = true` i nie biegnie w L5;
+    - nowa cecha `Desktop` (wzrost `desktopExcluded`) to decyzja Epic Leada w `Notes` epiki. Przy `live_run = false` taka klasa nie biegnie nigdzie, a klasa bez API z pierwszej listy strażnika dostaje też wpis DW z powodem [2026-12-03 (auto)].
+  - **Jeden skrypt bramki** (`tools/run-gates.ps1`) to jedyne wejście L0–L4. Wołają go `merge_checks`, `ci.yml` i krok testów `release.yml` (DW-381 zamknięty). Bieg bramki wołają zawsze tylko z `-Ref`; `merge_checks` woła osobno `-SelfTest` (punkt „Self-testy”). Żadne z nich nie ma własnej listy kroków ani innego parametru skryptu; w workflowach pilnują tego `CiWorkflowTests` i `ReleaseWorkflowTests`. Skrypt zawsze uruchamia cały zestaw, bez wyboru po zmienionych ścieżkach, bo self-testy biegną przy każdym tickecie (R10). Każdy krok biegnie bez względu na wynik kroków przed nim. Kroki:
+    - `dotnet-test`: `dotnet test` całego rozwiązania z `--filter "Category!=Desktop"`, raz, z plikami TRX. „Raz” dotyczy przebiegu testów; eksport `Category=SchemaExport` (`npm run contracts`) to osobny krok;
+    - `dotnet-list-desktop`: lista testów z cechą `Desktop` z platformy testów, bez biegu (liczba `desktopExcluded`);
+    - w `web/`: `npm-ci`, `npm-contracts`, `npm-typecheck`, `npm-test`. `npm run test:edge` (L3, AD-19) dochodzi z epic-kontrakt-strony-headless w miejscu `Invoke-EdgeStep`;
+    - `selftests`: `tools/run-all-check-selftests.ps1`, czyli każdy check z `[switch]$SelfTest` w 5.1 i w 7 (dziś 25 checków), plus `node --test` dla `tools/*.test.mjs`. W tym kroku stoi asercja DW-217: wynik `check-netflix-pause.ps1 -SelfTest` w obu edycjach jest, a nie ma linii `info: title id not applicable: node is not available`;
+    - czyste testy `tools/check-*` bez części żywej, z tabeli w skrypcie bramki, każdy w 5.1 i w 7 jako osobny krok `<check> [5.1|7]`. Dziś 7 checków i 14 kroków: `check-checks-module` (z `-NoDesktop`), `check-run-entries`, `check-dpad-verdict`, `check-watch-keys-prompt`, `check-dpad-title-steps`, `check-dpad-login-step`, `check-log-append`;
+    - test mapy pokrycia (AD-22), jako ostatni krok, w miejscu `Invoke-MapStep` (epic-mapa-pokrycia).
 
-    Kod 0 tylko wtedy, gdy każdy krok to PASS i `skipped=0`. Parametr `-LogDir` (domyślnie `%TEMP%\mediastation-briefs\<ref>-gate\`) dostaje pełny wynik każdego kroku i inwentarz wykonanych testów (TRX, reporter JSON Vitest, reporter `node --test`) dla testu mapy.
-  - **Jedna bramka naraz:** `max_concurrency` pozwala na dwa buildy naraz, a self-testy używają plików o stałych nazwach. Skrypt bramki bierze mutex sesji (seed: `Local\MediaStation.Gate`) i czeka na niego.
-  - **Self-testy:** `tools/run-all-check-selftests.ps1` to jedyne wejście self-testów; nowy check z `-SelfTest` wchodzi do niego sam (reguła AST). Self-test nie uruchamia aplikacji, Edge z oknem ani konta.
+    Dziś bramka biegnie więc L0 (strażnicy w kroku `dotnet-test`), L1, L2 i L4. L3 i test mapy to puste, nazwane miejsca w skrypcie. Krok L3 i krok mapy wchodzą jako wiersze tabeli kroków (seed: `npm-test-edge`, `coverage-map`), z tym samym limitem, logiem, linią `PASS|FAIL`, udziałem w `GATE` i zaślepką self-testu co inne kroki; `Invoke-EdgeStep` i `Invoke-MapStep` znikają razem z nimi. Kolejność kroków wybiera skrypt w granicach zależności danych: `dotnet-list-desktop` po `dotnet-test`; `npm-contracts` po `npm-ci`; `npm-typecheck`, `npm-test` i krok L3 po `npm-contracts`; test mapy ostatni. `npm-ci` przed `dotnet-test` (DW-413) nie wymaga więc architektury [2026-12-03 (auto)].
+  - **Bundle shella w bramce [2026-12-03 (auto)]:** bramka ma krok `npm run build:shell` (seed: `npm-build-shell`), bo build Debug (`BuildWeb`) robi tylko `typecheck`, a bundle shella buduje dziś dopiero `tools/package.ps1` przy wydaniu. Dziś tego kroku nie ma: błąd bundla shella wychodzi dopiero w kroku Package po tagu.
+  - **Bramka na wyniku scalenia [2026-12-03 (auto)]:** Lead scala gałąź tylko wtedy, gdy jej bramka biegła na drzewie, które zawiera bieżący `master`. Gdy `master` ma commit spoza gałęzi, Lead scala `master` do gałęzi w worktree i uruchamia bramkę jeszcze raz; to zmiana kodu, a nie ponowny bieg dla ukrycia flaky testu. Procedurę zapisuje `fp-lead-core` (`references/ticket-builds.md`).
+  - **Każdy `tools/check-*.ps1` jest dokładnie jednym z trzech:** ma `[switch]$SelfTest`, stoi na liście czystych testów skryptu bramki albo stoi na jawnej liście `LiveOnly` testu inwentarza. `LiveOnly` to żywy check bez self-testu (dziś `check-browserhost-action`, `check-browserhost-reload`, `check-netflix-playback`); jego pokrycie należy do mapy (AD-22). Strażnik L0 `CheckInventoryTests` to pilnuje [2026-12-03 (auto), ticket 2.6].
+  - **`-NoDesktop` w `check-checks-module.ps1` [2026-12-03 (auto)]:**
+    - przypadki pulpitu (okno WinForms, zrzut ekranu; dziś 8) bramka pomija przełącznikiem `-NoDesktop`. Biegną w L5 jako pozycje `desktop:` mapy (AD-22). Bramka na maszynie agenta nie zajmuje więc pulpitu;
+    - 7 przypadków Edge headless to L4 (AD-18), a nie pulpit: `fetch-interceptor-live-holds-its-origin`, `fetch-interceptor-live-lets-another-origin-through`, `fetch-interceptor-live-holds-file`, `fetch-interceptor-live-stopped`, `fetch-interceptor-live-body-file-answers`, `fetch-interceptor-body-file-is-an-optional-parameter`, `fetch-interceptor-live-cleanup`. Do epic-kontrakt-strony-headless `-NoDesktop` pomija także je: to wyjątek przejściowy (decyzja briefu 2.6), bo filtr celu w Edge 158 daje dziś czerwień (DW-409). Wracają do bramki z poprawką DW-409 i z regułami AD-19 (port 0, każdy `SKIP` to FAIL). Nie dostają pozycji `desktop:` mapy (ADR `tools/adr-gate-nodesktop-skips-headless-edge-cases.md`);
+    - check ma dwie listy: `$desktopCases` (tylko pulpit) i drugą listę przypadków Edge odroczonych do DW-409 (seed: `$deferredEdgeCases`). Dziś jest jedna lista z 15 nazwami; dzieli ją pierwszy ticket, który dotyka którejkolwiek z nich (najpóźniej epika mapy). Pod `-NoDesktop` przypadek pulpitu daje `SKIP <przypadek>: -NoDesktop` i linię końcową `NODESKTOP excluded=<n>`, a przypadek odroczony `SKIP <przypadek>: deferred DW-409` i linię (seed) `DEFERRED excluded=<n>`. Brak linii końcowej to FAIL kroku;
+    - test mapy czyta przypadki pulpitu tylko z literału `$desktopCases` (AST). Każde wywołanie przypadku z obu list leży w gałęzi, którą `-NoDesktop` omija; dziś test sprawdza tylko nazwę (DW-419);
+    - gdy krok L3 wchodzi do bramki, lista odroczona jest pusta; test tekstu bramki pada, gdy krok L3 jest w tabeli, a lista odroczona ma nazwę.
+  - **Raport bramki (R8):**
+    - `PASS|FAIL <krok> <s> s` dla każdego kroku. Przy FAIL: powód i 20 ostatnich linii logu kroku, a przy `dotnet-test` także linia `failed: <test>` dla każdego czerwonego testu;
+    - `DOTNET passed=<n> failed=<n> skipped=<n> desktopExcluded=<n>`. Liczby pochodzą z plików TRX, a nie z tekstu konsoli: `passed` = `Passed`; `failed` = `Failed`, `Error`, `Timeout`, `Aborted` i każdy inny wynik; `skipped` = `NotExecuted` i `NotRunnable` (niewykonany `Explicit`). `desktopExcluded` to liczba testów xUnit z cechą `Desktop` z listy platformy testów (dziś 110). Wartość, której skrypt nie zna, to `n/a`. Przy `skipped` większym od 0 raport ma linię `skipped: <test>` dla każdego pominiętego testu;
+    - `CHECKS runs=<n> failed=<n> desktopExcluded=<n>`: kroki czystych testów, ich porażki i suma linii `NODESKTOP excluded` z obu edycji. Dziś `runs=14`, `desktopExcluded=30`, z czego 14 to przypadki Edge headless; po podziale list `desktopExcluded` liczy tylko pulpit (16), a linia dostaje pole (seed) `deferred=<n>` z linii `DEFERRED`. Od epic-kontrakt-strony-headless `deferred` większe od 0 to FAIL;
+    - linia (seed) `EDGE version=<x>`, gdy biegnie krok L3: wypisuje ją harness L3 do logu kroku, a skrypt bramki ją przepisuje. Skrypt sam nie nazywa Edge (`RunGatesScriptTests`);
+    - linia `MAP covered=<n> live-only=<n> gap=<n>` testu mapy (AD-22), przed werdyktem;
+    - `GATE PASS|FAIL` jako ostatnia linia.
+
+    Kod 0 tylko wtedy, gdy każdy krok to PASS, `failed=0` i `skipped=0`.
+  - **Pominięcia każdego runnera [2026-12-03 (auto)]:** `skipped=0` dotyczy każdego runnera, a nie tylko xUnit: Vitest i krok L3 (`skipped`, `pending`, `todo` z reportera JSON), `node --test` (`skip`, `todo`) oraz przypadki self-testów i czystych checków (`SKIP` w linii przypadku, AD-22). Raport ma linię liczb `passed`, `failed`, `skipped` dla każdego runnera. Jedyne dozwolone pominięcia w bramce to linie `SKIP <przypadek>: -NoDesktop` i, do epic-kontrakt-strony-headless, `SKIP <przypadek>: deferred DW-409`. „Nie dotyczy” pliku `probe: false` (AD-19) obowiązuje tylko w biegu na świeżym zrzucie (`MS_FIXTURE_DIR`), nie w bramce. Dziś bramka liczy pominięcia tylko z TRX: resztę dodaje epika mapy razem z reporterami inwentarza.
+  - **Folder `-LogDir` [2026-12-03 (auto), DW-418]:** liczby i inwentarz pochodzą tylko z plików tego biegu. Skrypt jest właścicielem całego folderu `-LogDir`: pod mutexem usuwa go na starcie, ale tylko folder ze swoim plikiem znacznika (seed: `.gate-logdir`). Gdy nie może go usunąć, bieg to `FAIL gate-logdir` i żaden krok nie biegnie. Pliki inwentarza leżą w `<LogDir>\inventory\`. Domyślny `-LogDir` to `%TEMP%\mediastation-briefs\<ref>-gate\`, a na runnerze GitHub (zmienna `RUNNER_TEMP`) `$env:RUNNER_TEMP\mediastation-gate\<ref>`. Folder dostaje pełny wynik każdego kroku i inwentarz wykonanych testów: dziś TRX, a reporter JSON Vitest, reporter `node --test` i linie przypadków dochodzą z epiką mapy (AD-22). Dziś skrypt czyści tylko foldery `trx` i `selftests` i nie daje FAIL, gdy nie może (DW-418, open).
+  - **Konfiguracja [2026-12-03 (auto), retro D7]:** bramka buduje i testuje w konfiguracji domyślnej (Debug) wszędzie, także przed wydaniem. `tools/package.ps1` publikuje `Release`, więc błąd kompilacji `Release` zatrzymuje wydanie przed publikacją. Poza optymalizacją jedyna różnica między konfiguracjami to źródło shella: właściwość `MediaStationShellFromDevServer` i symbol `SHELL_DEV_SERVER` (`ShellOrigin.cs`, `ShellWindow.xaml.cs`; AD-13 „Środowiska”) oraz bundle shella, który `BuildWeb` buduje tylko poza Debug (punkt „Bundle shella w bramce”). Nowe miejsce zależne od konfiguracji idzie przez architekturę: `#if` na symbolu zależnym od `Configuration`, `[Conditional]`, `Debug.*`, warunek MSBuild na `Configuration` albo na właściwości od niej zależnej, `import.meta.env.*`, `process.env.NODE_ENV`. Strażnik L0 z zamkniętą listą dzisiejszych miejsc pilnuje tej reguły; dziś go nie ma (ADR `tools/adr-release-tests-in-default-configuration.md`).
+  - **Czas bramki [2026-12-03 (auto), retro P3 i L1]:** ok. 16,4 min na ALDER (bieg `retro2` na `6a57bbf` w hoście Windows PowerShell 5.1; `merge_checks` i workflowy wołają bramkę w `pwsh`, a krok `selftests` biegnie w hoście skryptu: `dotnet-test` ok. 160 s, `selftests` ok. 427 s, czyste testy razem ok. 370 s). Reguły:
+    - skrypt ma jeden budżet całego biegu (seed: `-GateBudgetMinutes`, wartość domyślna w skrypcie). Po budżecie każdy następny krok to `FAIL <krok>` z powodem `gate budget`, a raport i `GATE FAIL` skrypt pisze zawsze. Limit joba w workflowach wynika z budżetu („Zmiany CI”). Dziś budżetu nie ma (DW-410);
+    - ticket, który dodaje krok bramki albo czysty check, to decyzja Epic Leada, a nie `(auto)` Ticket Leada;
+    - Epic Lead mierzy przyrost raz na epikę: bramka na `master` przed pierwszym i po ostatnim scaleniu, na tej samej maszynie. Przyrost ponad 2 min albo czas ponad 80 % budżetu to decyzja epiki w `Notes`.
+
+    Próg wyboru kroków po ścieżkach: Deferred.
+  - **Jedna bramka naraz:** Leady mogą prowadzić kilka buildów naraz (od 2026-12-02 żaden przełącznik tego nie ogranicza), a self-testy używają plików o stałych nazwach. Skrypt bramki bierze mutex sesji `Local\MediaStation.Gate` i czeka na niego najwyżej `-MutexWaitMinutes` (domyślnie 120); potem jest `FAIL gate-mutex`. `FAIL gate-mutex` to `could-not-run`, a nie czerwień ticketu: Lead uruchamia bramkę jeszcze raz i nie pisze wpisu DW [2026-12-03 (auto)]. Limit jednego kroku to `-StepTimeoutMinutes` (domyślnie 60). Po nim skrypt zatrzymuje drzewo procesów kroku, a krok to FAIL.
+  - **Self-testy:** `tools/run-all-check-selftests.ps1` to jedyne wejście self-testów checków; nowy check z `-SelfTest` wchodzi do niego sam (reguła AST). Self-test nie uruchamia aplikacji, Edge z oknem ani konta i nie używa pulpitu (okno, foreground, wejście systemowe, dźwięk; AD-18). Każdy self-test i każdy czysty check wypisuje dla każdego przypadku jedną linię `CASE PASS|FAIL|SKIP <przypadek>` przez jedną funkcję modułu (seed: `Write-CaseResult`); linie z obu edycji idą do inwentarza bramki (AD-22). Dziś formaty linii przypadków są różne (`ok <przypadek>`, `PASS <nazwa>`), a funkcję wprowadza epic-mapa-pokrycia [2026-12-03 (auto)]. Self-test samego skryptu bramki (`-SelfTest`, 23 przypadki na krokach zastępczych) biegnie w CI przez klasę xUnit `RunGatesSelfTestTests` (w `pwsh`, w kroku `dotnet-test`, bez cechy `Desktop`). `merge_checks` wołają go osobno w 5.1 i w `pwsh`, więc w `pwsh` biegnie on tam dwa razy (raz przez `RunGatesSelfTestTests`, ok. 1,5 min).
   - **CI:** `.github/workflows/ci.yml`:
     - wyzwalacze `push` z `branches: ['**']` (bez tagów) i `pull_request`;
     - `runs-on: windows-latest` (standardowy runner hostowany, darmowy dla repo publicznego);
-    - `permissions: contents: read`, bez sekretów, bez `schedule`, bez artefaktów;
+    - `permissions: contents: read`, bez sekretów, bez `schedule`;
     - akcje tylko z listy `release.yml` (`actions/checkout`, `actions/setup-dotnet`, `actions/setup-node`);
-    - jeden job, który woła skrypt bramki w `pwsh`.
+    - jeden job w `pwsh` z pięcioma krokami: checkout, .NET, Node (przed bramką, bo `dotnet-test` buduje App, a cel `BuildWeb` woła npm), wersja Edge z obrazu runnera (brak `msedge.exe` daje czerwony job) i wywołanie bramki. Gdy przyjdzie krok L3, bramka loguje wersję Edge, z którą biegł L3.
 
-    Test w `MediaStation.Core.Tests` (wzór `ReleaseWorkflowTests`) pilnuje tych punktów i wywołania skryptu bramki w obu workflow. Epika CI zmienia testy `The_core_tests_run_and_the_app_tests_do_not` i `The_steps_run_in_the_order_version_tests_package_check_publish` oraz komentarz „The only CI of the project” w `release.yml`. `release.yml` zostaje jedynym workflow z tagiem i z publikacją. Edge w obrazie runnera ma inną wersję niż Edge na maszynie agenta, więc bramka loguje wersję Edge, z którą biegł L3.
+    `CiWorkflowTests` i `ReleaseWorkflowTests` pilnują tych punktów jako list dozwolonych elementów. `release.yml` zostaje jedynym workflow z tagiem i z publikacją.
+  - **Zmiany CI po pierwszym biegu na GitHubie [2026-12-03 (auto)]:** ticket po odbiorze U1 i U2 zmienia workflowy tak, bez nowej decyzji architektury, razem z testami workflowów:
+    - limit joba wynika z budżetu bramki („Czas bramki”): `timeout-minutes` w `ci.yml` to budżet plus 10 min, a w `release.yml` budżet plus czas paczki i publikacji plus 10 min. Zawieszony krok kończy się wtedy raportem bramki, a nie anulowaniem joba (DW-410). Testy workflowów czytają budżet ze skryptu i sprawdzają obie wartości. Workflowy dalej przekazują tylko `-Ref`. Dziś oba limity joba to 60 min, tyle co limit kroku, więc zawieszony krok kończy job bez raportu. Do budżetu (DW-410) domyślny `-StepTimeoutMinutes` to najwyżej `timeout-minutes` minus 30;
+    - pełny bieg bramki ma każda głowa pushu na `master` i każda głowa PR. Commit w środku pushu pokrywa bramka na wyniku scalenia. Bieg `push` i bieg `pull_request` jednego commita mają inny ref i inny SHA, więc grupa `concurrency` ich nie łączy: `ci.yml` dostaje `push` tylko na `master` plus `pull_request` (DW-417). `concurrency` ma grupę `ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` i `cancel-in-progress: true` (DW-413): PR ma jedną grupę na ref, a push na `master` jedną grupę na SHA. Grupa na ref dla `master` nie wystarcza, bo GitHub w grupie usuwa bieg oczekujący, gdy przychodzi następny, także bez `cancel-in-progress`. Test workflowu dopuszcza tylko to wyrażenie. `release.yml` nigdy nie dostaje `concurrency` z anulowaniem;
+    - artefakt (DW-416): krok z `if: failure()`, `path: ${{ runner.temp }}/mediastation-gate/ci` (domyślny `-LogDir` przy `-Ref ci`, punkt „Folder `-LogDir`”), `if-no-files-found: error` i `retention-days` najwyżej 7; `actions/upload-artifact` dochodzi wtedy do listy akcji. Test workflowu dopuszcza tylko te klucze i to wyrażenie. Runner nie ma konta, więc artefakt nie ma nic z profilu serwisu (ADR-B).
 
 ### AD-21: Skrypt żywego biegu, sprawdzenie bezczynności i `foreground.lock`
 
-[2026-12-02 (auto), Winston, initiative-headless-tests; ran on ALDER]
+[2026-12-02 (auto), Winston, initiative-headless-tests; ran on ALDER. Aktualizacja 2026-12-03 (auto), Winston, po epic-bramka-i-ci: mutex bramki na czas L5; ran on ALDER]
 
 - **Binds:** `tools/` (skrypt żywego biegu, żywe checki, sonda dryfu, pomiar ekranów, `pause-measure.ps1`), `tools/MediaStation.Checks.psm1`, `tools/cdp.mjs`, Leady `fp` (AD-18), `live_run` i `live_checks` w `_bmad/custom/fp-lead-core.toml`, AGENTS.md („Acceptance and verification”), Task Scheduler na maszynie agenta
-- **Prevents:** żywy bieg, który startuje przy użytkowniku (R4); dwie definicje bezczynności; drugi pisarz `foreground.lock`; check pod skryptem, który czeka na lock własnego skryptu; żywy check uruchomiony obok skryptu; jeden przełącznik z dwoma znaczeniami; bieg na drzewie, które w tym czasie zmienia agent; epika, której `could-not-run` blokuje odbiór bez końca
+- **Prevents:** żywy bieg, który startuje przy użytkowniku (R4); dwie definicje bezczynności; drugi pisarz `foreground.lock`; check pod skryptem, który czeka na lock własnego skryptu; żywy check uruchomiony obok skryptu; jeden przełącznik z dwoma znaczeniami; bieg na drzewie, które w tym czasie zmienia agent; epika, której `could-not-run` blokuje odbiór bez końca; bramka Leada obok pozycji L5 na tych samych plikach
 - **Rule:**
   - **Skrypt żywego biegu** (seed: `tools/live-run.ps1`) to jedyna droga do L5, L6, L7 i pomiaru ekranów. Kroki:
     1. odmowa przy `live_run = false` (`could-not-run`, powód `live-run-off`) i przy starcie z linked worktree (powód `worktree`);
     2. sprawdzenie bezczynności;
     3. wzięcie `foreground.lock`;
     4. własny odłączony worktree na `master` (seed: `%LOCALAPPDATA%\MediaStation\live-runs\tree`): `npm ci`, `npm run contracts`, `npm run build:page`, `dotnet publish`. Skrypt nigdy nie używa `node_modules` ani buildów głównego checkoutu i zapisuje SHA;
-    5. pozycje biegu po kolei (AD-22, AD-23);
-    6. zwolnienie locka w `finally`;
+    5. pozycje biegu po kolei (AD-22, AD-23). Na czas pozycji L5 skrypt bierze też mutex bramki `Local\MediaStation.Gate` (AD-20), bo testy `Desktop` i przypadki pulpitu `check-checks-module.ps1` używają tych samych plików co bramka; bramka Leada w worktree nie biegnie więc obok nich [2026-12-03 (auto)];
+    6. zwolnienie mutexu i locka w `finally`;
     7. raport (AD-22).
   - **Przełączniki:**
     - skrypt czyta tylko `live_run` w `_bmad/custom/fp-lead-core.toml`. Wartość ustawia użytkownik;
@@ -1121,34 +1151,41 @@ Strzałki to jedyne dozwolone kierunki zależności i komunikacji. Wykonawca nig
 
 ### AD-22: Mapa pokrycia, protokół kroków i werdykt żywego biegu
 
-[2026-12-02 (auto), Winston, initiative-headless-tests; ran on ALDER]
+[2026-12-02 (auto), Winston, initiative-headless-tests; ran on ALDER. Aktualizacja 2026-12-03 (auto), Winston, po epic-bramka-i-ci: inwentarz bramki, właściciel protokołu kroków, źródła wyniku L5; ran on ALDER]
 
-- **Binds:** `tools/coverage-map.json`, każdy żywy check `tools/check-*`, testy `Desktop`, skrypt żywego biegu (AD-21), skrypt bramki (AD-20), Epic Lead, Backlog Lead, Initiative Lead (sygnał stopu C5), AGENTS.md (reguła o znanym czerwonym kroku)
-- **Prevents:** pozycja mapy, której check nie raportuje; dwóch właścicieli wykluczenia kroku (check i mapa); „nie dotyczy” i „nie mógł biec” pod jednym kodem wyjścia; luka bez rozstrzygnięcia (R2); regresja pozycji `covered`, której bieg nie widzi; nazwy testów, których test mapy nie umie sprawdzić; C5 bez źródła liczb
+- **Binds:** `tools/coverage-map.json`, każdy żywy check `tools/check-*`, `tools/MediaStation.Checks.psm1` (linie `STEP` i `CASE`), testy `Desktop`, skrypt żywego biegu (AD-21), skrypt bramki (AD-20), Epic Lead, Backlog Lead, Initiative Lead (sygnał stopu C5), AGENTS.md (reguła o znanym czerwonym kroku)
+- **Prevents:** pozycja mapy, której check nie raportuje; dwóch właścicieli wykluczenia kroku (check i mapa); „nie dotyczy” i „nie mógł biec” pod jednym kodem wyjścia; luka bez rozstrzygnięcia (R2); regresja pozycji `covered`, której bieg nie widzi; nazwy testów, których test mapy nie umie sprawdzić; C5 bez źródła liczb; żywy check, którego kroków nikt nie deklaruje; pozycja L5 bez źródła wyniku
 - **Rule:**
   - **Plik mapy:** `tools/coverage-map.json`, JSON, bo czytają go PowerShell 5.1, Node i C# bez nowych bibliotek. Pozycja ma pola:
     - `id`: stałe; `<plik checku bez .ps1>#<krok>` (np. `check-netflix-dpad#5`) albo `desktop:<pełna nazwa klasy>` (np. `desktop:MediaStation.App.Tests.OskWindowHitTestTests`), albo `desktop:check-checks-module#<przypadek>`. Usunięte `id` nie wraca;
     - `status`: `covered`, `live-only` albo `gap`;
-    - `tests`: przy `covered` lista `<runner>:<id>`. Runner z zamkniętej listy: `dotnet` (`Namespace.Class.Method`), `vitest` i `vitest-edge` (`<ścieżka od web/>#<nazwy describe i it złączone ' > '>`), `node` (`<ścieżka od repo>#<nazwa>`), `selftest` (`<check>#<przypadek>`);
+    - `tests`: przy `covered` lista `<runner>:<id>`. Runner z zamkniętej listy: `dotnet` (`Namespace.Class.Method`), `vitest` i `vitest-edge` (`<ścieżka od web/>#<nazwy describe i it złączone ' > '>`), `node` (`<ścieżka od repo>#<nazwa>`), `selftest` (`<check>#<przypadek>`, przypadek self-testu), `check` (`<check>#<przypadek>`, przypadek czystego checku z tabeli bramki) [2026-12-03 (auto)];
     - `reason`: przy `live-only` i `gap`;
     - `owner`: przy `gap`; epika albo ticket, który lukę zamyka;
     - `excluded`: wpis DW, gdy krok jest znanym czerwonym krokiem;
     - `needsPerson`: `true`, gdy krok czeka na człowieka (np. Home w `check-home-s10.ps1`). Taka pozycja należy do L8;
     - `run`: przy pozycji żywej check i jego parametry, bez kroku.
+  - **Inwentarz bramki [2026-12-03 (auto)]:** pliki w `<LogDir>\inventory\` (AD-20, „Folder `-LogDir`”), tylko z tego biegu:
+    - `dotnet`: z TRX; nazwa z elementu `TestMethod` (`className` + `.` + `name`), a nie z `testName`, bo `testName` teorii ma argumenty, a `DisplayName` go zmienia. Test z teorią jest wykonany i zaliczony, gdy każdy jego wiersz ma `Passed`;
+    - `vitest` i `vitest-edge`: reporter JSON Vitest; `node`: reporter `node --test`;
+    - `selftest` i `check`: plik `cases.jsonl` z linii `CASE` (AD-20, „Self-testy”) z polami `runner`, `check`, `edition`, `case`, `result`. Przypadek jest wykonany i zaliczony, gdy ma `PASS` w obu edycjach.
   - **Protokół kroków (L7):**
-    - żywy check deklaruje kroki w jednym literale, który czyta AST (seed: `$Steps = @(...)`). Check bez kroków ma jeden krok `all`. Podkrok (np. `13e`) należy do kroku z deklaracji;
+    - **Właściciel [2026-12-03 (auto)]:** dziś żaden z `tools/check-*.ps1` nie ma deklaracji kroków ani linii `STEP`. Deklarację i linie w istniejącym żywym checku dodaje epic-mapa-pokrycia, w tym samym tickecie co pozycje mapy tego checku; `$ExcludedSteps` tego checku znika w tym samym tickecie. To nie zmienia kroków checku, tylko je nazywa;
+    - żywy check deklaruje kroki w jednym literale, który czyta AST (seed: `$Steps = @(...)`). Krok `all` wolno tylko checkowi, który nie ma osobnych kroków w swoim wyniku; check z numerowanymi krokami (np. `check-netflix-dpad`) deklaruje je. Podkrok (np. `13e`) należy do kroku z deklaracji;
+    - linie `STEP` wypisuje jedna funkcja modułu (seed: `Write-StepResult`). Strażnik L0 (AST) sprawdza, że każdy krok z deklaracji ma w checku wywołanie tej funkcji. Self-test checku z `-SelfTest` sprawdza, że bieg na fałszywych faktach daje dokładnie jedną linię `STEP` na każdy zadeklarowany krok i żadnej innej;
     - check wypisuje dla każdego zadeklarowanego kroku jedną linię `STEP <id> PASS|FAIL|NOT-APPLICABLE|COULD-NOT-RUN [<powód>]`. Powód pochodzi z zamkniętej listy w module (seed: `no-hardware:<rodzaj>`, `limit`, `no-session`, `no-profile`, `lock`, `busy`, `locked`, `user-returned`, `needs-person`);
-    - skrypt żywego biegu czyta tylko linie `STEP`. Brak linii kroku daje `could-not-run` z powodem `no-step-line`. Kod wyjścia checku zostaje dla człowieka;
+    - w L7 skrypt żywego biegu czyta tylko linie `STEP`. Brak linii kroku daje `could-not-run` z powodem `no-step-line`. Kod wyjścia checku zostaje dla człowieka;
     - każdy check biegnie najwyżej raz na bieg, ze wszystkimi krokami;
     - mapa jest jedynym właścicielem wykluczenia: pole `excluded` daje wynik `excluded`, a nie FAIL. `$ExcludedSteps` w checkach znika albo powstaje z mapy. Epika flow poprawia regułę AGENTS.md o znanym czerwonym kroku.
   - **Test mapy** (ostatni krok bramki, AD-20) sprawdza:
     - każda pozycja ma `status`; `live-only` i `gap` mają `reason`; `gap` ma `owner`;
     - każdy zadeklarowany krok każdego żywego checku ma jedną pozycję, a każda pozycja checku ma krok w deklaracji;
-    - każda klasa `Desktop` i każdy przypadek pulpitu `check-checks-module.ps1` ma pozycję `desktop:`, a każda pozycja `desktop:` ma klasę albo przypadek;
+    - każda klasa `Desktop` i każdy przypadek pulpitu `check-checks-module.ps1` (okno WinForms, zrzut ekranu; nie przypadek Edge headless, AD-20) ma pozycję `desktop:`, a każda pozycja `desktop:` ma klasę albo przypadek;
     - każda nazwa z `tests` jest w inwentarzu bramki jako wykonana i zaliczona;
     - linia raportu bramki `MAP covered=<n> live-only=<n> gap=<n>`. Done when 1 inicjatywy to `gap=0`.
   - **Żywy bieg epiki albo backlogu:**
     - skrypt uruchamia każdy check, który ma co najmniej jedną pozycję `live-only` albo `gap`, oraz testy `Desktop` i przypadki pulpitu (L5);
+    - wynik L5 nie pochodzi z linii `STEP` [2026-12-03 (auto)]: pozycję `desktop:<klasa>` skrypt ocenia z TRX biegu `dotnet test --filter "Category=Desktop"` (każdy test klasy i każdy wiersz teorii ma `Passed`), a pozycję `desktop:check-checks-module#<przypadek>` z linii `CASE` biegu samych przypadków pulpitu (seed: `check-checks-module.ps1 -DesktopOnly`). `check-checks-module.ps1` nie deklaruje `$Steps`;
     - skrypt ocenia każdy krok, który check wykonał, bez względu na status pozycji. FAIL pozycji `covered` to FAIL biegu; ticket naprawczy wtedy wzmacnia test L0–L4 albo zmienia pozycję na `live-only`;
     - pozycja `needsPerson` dostaje `not-applicable` z powodem `needs-person`, a sprawdza ją odbiór (L8);
     - pozycja, która potrzebuje sprzętu niedostępnego na maszynie (host Moonlight, wyświetlacz z HDCP), dostaje `not-applicable` z powodem, a nie FAIL (AGENTS.md);
@@ -1359,7 +1396,7 @@ flowchart TB
 | R5: regresja → ticket naprawczy i test, odbiór po zielonym biegu | `report.json`, `Notes` epiki, mapa pokrycia | AD-18, AD-22 |
 | R6: sonda wyprzedza użytkownika | `MediaStation-DriftProbe`, skrypt żywego biegu, L3 na świeżym zrzucie, sygnał `KEPT_UIA` | AD-19, AD-23 |
 | R7: testy i self-testy w GitHub Actions | `ci.yml`, `tools/run-gates.ps1` | AD-20 |
-| R8: liczba pominiętych testów `Desktop` | linia `DOTNET … desktopExcluded=<n>` skryptu bramki | AD-20 |
+| R8: liczba pominiętych testów `Desktop` | linie `DOTNET … desktopExcluded=<n>` (testy xUnit) i `CHECKS … desktopExcluded=<n>` (przypadki `check-checks-module.ps1`) skryptu bramki | AD-20 |
 | R9: kontrakt drivera w headless Edge | `web/**/*.edge.test.ts`, `tools/cdp.mjs` (tryb `fixture`), `layout.css`, `screens.json` | AD-19 |
 | R10: `-SelfTest` przy każdym tickecie i w CI | `tools/run-all-check-selftests.ps1` i lista czystych testów w skrypcie bramki | AD-20 |
 | R11: pomiar ekranów na maszynie agenta | pozycja skryptu żywego biegu, tryb `account-read` | AD-21, AD-23 |
@@ -1395,7 +1432,8 @@ flowchart TB
 | Lista ekranów sondy i kanał powiadomienia | Epika sondy, w granicach AD-23 (tryb `account-read`, powiadomienie lokalne) |
 | Wspólny klient CDP dla 15 plików PowerShell z własnym `ClientWebSocket` | Lista zastana (AD-19); test L0 blokuje nowe pliki. Wraca, gdy ticket zmienia jeden z tych plików: wtedy plik przechodzi na funkcje modułu |
 | Drugi pomiar ekranów | Pomiar biegnie raz (decyzja użytkownika z 2026-11-28, AD-23). Wraca tylko z decyzją użytkownika |
-| Bramka z wyborem kroków po zmienionych ścieżkach | Odrzucona dla R10 (AD-20). Wraca, gdy bramka na tickecie trwa dłużej niż ok. 30 min |
+| Bramka z wyborem kroków po zmienionych ścieżkach | Odrzucona dla R10 (AD-20). Wraca, gdy bramka na tickecie trwa dłużej niż ok. 30 min. Pomiar 2026-12-03: ok. 16,4 min na ALDER (AD-20, „Czas bramki”); czas na runnerze daje odbiór U1 epic-bramka-i-ci |
+| Testy bramki w konfiguracji `Release` | Bramka testuje Debug, wydanie publikuje `Release`, a jedyna różnica zachowania to źródło shella; bundle shella `Release` bramka buduje osobnym krokiem `npm-build-shell` (AD-20, „Konfiguracja”, „Bundle shella w bramce”). Wraca, gdy kod dostanie inną różnicę zachowania zależną od konfiguracji |
 | Granica łańcucha czekających supervisorów (DW-401, DW-392) | Łańcuch kończy koniec sesji Windows (AD-17, „Łańcuch czekających supervisorów”) [2026-11-30 (auto)]. Wraca po pomiarze na UM760, czy koniec procesu zadania kończy inne procesy joba. Gdy nie kończy, czekanie znika. Gdy kończy, korzeń przejmuje czekanie na następcę (najwyżej dwa supervisory), a zmiana działa w łańcuchu z wersjami sprzed niej: ogniwo starszej wersji czeka dalej. Wraca też, gdy log pokaże `breakaway: true` supervisora w jobie (pole z DW-401) |
 
 **Otwarte pytania z miejscem rozstrzygnięcia:**
@@ -1403,6 +1441,12 @@ flowchart TB
 - **Przełączenie `live_run` [2026-12-02 (auto)]:** wartość ustawia użytkownik (AD-21). Do tej decyzji żywe pozycje mają `not-applicable` z powodem `live run off`, a epiki idą do odbioru jak dziś. Właściciel: użytkownik przez Initiative Leada, po epice flow.
 - **Ustawienia nocy na ALDER [2026-12-02 (auto)]:** sen, wygaszacz i blokada sesji decydują, czy sonda dryfu ma w nocy sesję (AD-21, AD-23). Zadanie nie budzi maszyny (`WakeToRun` nie). Właściciel: użytkownik przez Initiative Leada; pomiar zrzutu przy blokadzie robi epika sondy.
 - **Bezczynność przy grze na padzie i przy streamie gier z ALDER [2026-12-02 (auto)]:** wejście z pada (XInput, Steam Input) prawdopodobnie nie odświeża `GetLastInputInfo`, a wpływu wejścia ze streamu Sunshine albo Apollo nie zmierzono. Lukę zamykają sygnały `xinput`, `notification`, `display-required` i `process` (sesja klienta streamu) (AD-21). Miejsce rozstrzygnięcia: pomiar na ALDER w epice skryptu żywego biegu; gdy sygnały nie złapią gry, config maszyny dostaje proces albo AD-21 dostaje nowy sygnał.
+- **Pierwszy bieg `ci.yml` na GitHubie [2026-12-03 (auto), epic-bramka-i-ci]:** build nie robi pushu, więc na `windows-latest` nikt jeszcze nie zmierzył:
+  - czasu całej bramki;
+  - wyniku 4 klas z listy wyjątków strażnika (DW-411) i `RunGatesSelfTestTests`;
+  - 14 kroków czystych checków i self-testów w Windows PowerShell 5.1 i w 7. README obrazu runnera wymienia tylko PowerShell 7, a brak hosta 5.1 to FAIL kroku.
+
+  Pierwszy punkt danych to bieg `release.yml` dla `v0.2.0` (2026-12-02, `windows-latest`, stary zestaw kroków): testy Core w `Release` 3:00 min, kroki web 1:47 min, cały job 6:35 min. Miejsce rozstrzygnięcia: odbiór U1 i U2 epic-bramka-i-ci (użytkownik). Do tego odbioru `release.yml` biegnie przy tagu z bramką niesprawdzoną na runnerze, więc następny tag `v*` dopiero po pushu `master` i zielonym `ci.yml`. Zmiany workflowów po odbiorze idą w granicach AD-20, „Zmiany CI po pierwszym biegu na GitHubie”.
 - **Okno godzin sondy:** pomiar ekranów (R11, AD-23); wynik zapisuje AD-23.
 - **Tryb okna przeglądarki** (`--app` / `--start-fullscreen` / `--kiosk`): rozstrzygnięty spike'iem 6.1 (2026-10-27, UM760) w AD-1: `--kiosk`. Źródło wersji przeglądarki poza CDP: rozstrzygnięte w AD-13 (`FileVersion` binarki i `Last Version` w `user-data-dir`).
 - **Przycisk Klawiatura na G20S Pro (dongle USB 2.4G):** rozstrzygnięty 2026-10-25 w AD-8: przycisk asystenta głosowego (usage `0x00CF`) przez wyzwalacz `hid`. Raport zwolnienia zmierzony na UM760 2026-10-26 (AD-8). Bluetooth nie jest wymagany.
