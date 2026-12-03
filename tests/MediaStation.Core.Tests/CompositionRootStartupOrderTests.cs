@@ -32,7 +32,7 @@ public class CompositionRootStartupOrderTests
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"UpdaterSetup\.Resolve\("));
         Assert.Matches(@"UpdaterSetup\.Resolve\(\s+_install,\s+ShellOrigin\.IsDevServer,\s+config\.Settings\.Update\.Repo,\s+Environment\.GetEnvironmentVariable\(UpdateEndpoint\.OverrideVariable\),\s+log\)", source);
         Assert.Contains("if (updateEndpoint is not null && _install is not null)", source, StringComparison.Ordinal);
-        Assert.Matches(@"new Updater\(\s+updateEndpoint,\s+_install\.CurrentVersion,\s+_install\.InstallRoot,\s+Paths\.Staging,\s+new RejectedVersionsFile\(Paths\.RejectedVersions\)\.Read,\s+transport,\s+loop\.Post,\s+log\)", source);
+        Assert.Matches(@"new Updater\(\s+updateEndpoint,\s+_install\.CurrentVersion,\s+_install\.InstallRoot,\s+Paths\.Staging,\s+new RejectedVersionsFile\(Paths\.RejectedVersions\)\.Read,\s+transport,\s+loop\.Post,\s+log,\s+channel: config\.Settings\.Update\.Channel\)", source);
         Assert.Matches(@"log\),\s+updater\);", source);
         Assert.Contains("updater.Dispose();", source, StringComparison.Ordinal);
 

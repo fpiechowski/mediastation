@@ -54,6 +54,41 @@ public sealed record GitHubRelease(string Tag, bool Draft, bool Prerelease, IRea
         }
     }
 
+    /// <summary>
+    /// The releases of the answer of <c>GET /repos/&lt;repo&gt;/releases</c> (AD-17, backlog-31): a JSON array in which every element passes <see cref="Parse"/>, in the order of the text.
+    /// <c>[]</c> is an empty list. Anything else (not JSON, not an array, an element that is no release) is <c>invalidRelease</c>.
+    /// </summary>
+    public static RequestParse<IReadOnlyList<GitHubRelease>> ParseList(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return new RequestParse<IReadOnlyList<GitHubRelease>>.Invalid(InvalidRelease);
+            }
+
+            var releases = new List<GitHubRelease>();
+            foreach (var element in document.RootElement.EnumerateArray())
+            {
+                if (Parse(element.GetRawText()) is not RequestParse<GitHubRelease>.Parsed parsed)
+                {
+                    return new RequestParse<IReadOnlyList<GitHubRelease>>.Invalid(InvalidRelease);
+                }
+
+                releases.Add(parsed.Value);
+            }
+
+            return new RequestParse<IReadOnlyList<GitHubRelease>>.Parsed(releases);
+        }
+        catch (JsonException)
+        {
+            return new RequestParse<IReadOnlyList<GitHubRelease>>.Invalid(InvalidRelease);
+        }
+    }
+
     private static bool Flag(JsonElement root, string name) =>
         root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 }

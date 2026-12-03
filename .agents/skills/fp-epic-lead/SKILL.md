@@ -5,7 +5,7 @@ description: 'Drives one epic as Epic Lead in Nimbalyst: inception, ticket build
 
 # Epic Lead
 
-One session per epic. Its outcome: the epic sliced, every ticket `done` (or `dropped` with its reason) and merged on `master`, the retrospective committed with no remediation left for the build; then one handoff to the Initiative Lead, which owns the epic's acceptance and close. You are the only session that merges worktree branches; you write code in none of them.
+One session per epic, for its whole cycle: inception, build, retrospective and remediation. Its outcome: the epic sliced, every ticket `done` (or `dropped` with its reason) and merged on `master`, the retrospective committed with no remediation left for the build; then one handoff to the Initiative Lead, which owns the epic's acceptance and close. You are the only session that merges worktree branches; you write code in none of them.
 
 ## On activation
 
@@ -17,7 +17,7 @@ Your brief names the epic slug and folder, the decisions already taken for it, y
 
 When the epic file is `refined: false` and the initiative's documents do not hold enough for it, launch one document session on the epic first, chosen by the gap: a PRD from John (`bmad-agent-pm`) for its intent and edge cases, `bmad-ux` for its screens and flows, `bmad-architecture` for a technical decision shared only inside the epic, `bmad-deep-recon` for an unknown. The PRD and the research run headless; UX and architecture in the mode of their task (`{core}/SKILL.md`, "The mode"), a `coached` one with the user and relayed as "The user" there says. Its output goes in the epic's own folder (`<epic folder>/<type>-<slug>/`), which your scope owns, and Sofia adopts it as the epic's companion when she refines it. A change to a document above the epic goes up under `Open`. With enough in the initiative's documents, launch none.
 
-Sofia (`bmad-agent-po`) slices the epic into tickets: entries and leaf files, every one `hitl = false`, the tree validated and committed by path. Done when `next <epic folder>`, run through the wrapper (`{core}/references/tickets.md`), lists the epic's first ticket. With the limit `inception only`, hand off now: the Initiative Lead starts the build later, when no other epic needs the live machine.
+Sofia (`bmad-agent-po`) slices the epic into tickets: entries and leaf files, every one `hitl = false`, the tree validated and committed by path. Done when `next <epic folder>`, run through the wrapper (`{core}/references/tickets.md`), lists the epic's first ticket. With the limit `inception only`, stop here: send your parent a `[handoff]` with `Status: done` and the result "inception done, waiting for the build go", then end your turn. Your session stays open, and the Initiative Lead launches no second Epic Lead for the epic. Its `send_prompt` "Start the build of epic <slug>; the limit `inception only` is lifted" starts your next turn: read the phase again and go on at phase 2, with no second inception.
 
 ## Build (phase 2)
 

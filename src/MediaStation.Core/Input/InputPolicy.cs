@@ -62,6 +62,9 @@ public sealed record InputDecision(bool Swallow, IReadOnlyList<ActionMessage> Ac
 /// ticket 8.16; the policy knows the mode, <see cref="InputHolds"/> arms the grid when the <c>long</c> is emitted),
 /// a wiersz <c>app</c> + <c>moonlight</c>/<c>native</c> przepuszcza D-pad i OK bez Actions. Decyzja zapada na
 /// key-down i rządzi key-upem oraz autorepeatem, także po zmianie trybu w trakcie trzymania.
+/// Home from the hook (keyboard and <c>remote</c>) follows the same hold rule in every mode but gets no <c>repeat</c> (AD-8, "Długi Home = klawisz Windows"):
+/// <c>press</c> on the key-up before the threshold, <c>long</c> after it. The Orchestrator turns that <c>long</c> into the Windows key.
+/// <c>gamepadHome</c> stays one <c>home</c> per full combination, with no <c>long</c>.
 /// Pad (XInput) używa tej samej siatki <c>repeat</c>/<c>long</c>, ale nie ma połknięcia: wiersz AD-8 decyduje
 /// wyłącznie o tym, czy przycisk daje Actions, a kombinacja <see cref="InputConfig.GamepadHome"/> daje jedno
 /// <c>home</c> na pełne złożenie. Czas płynie wyłącznie przez wstrzyknięty <see cref="TimeProvider"/> (AD-14).
@@ -81,8 +84,9 @@ public sealed class InputPolicy : IInputTarget
     public const int CorrelationWindowMs = 50;
 
     /// <summary>
-    /// Okno scalania Home z klawiatury (hook LL): drugi key-down Home w tym czasie od poprzedniego, który dał Action
-    /// (powtórzony sygnał, drugi VK tego samego naciśnięcia, echo), nie daje drugiej Action ani drugiego przejścia.
+    /// Okno scalania Home z klawiatury (hook LL): drugi key-down Home w tym czasie od key-downu, który zaczął poprzednie
+    /// naciśnięcie (powtórzony sygnał, drugi VK tego samego naciśnięcia, echo), nie daje Action ani terminu <c>long</c>,
+    /// a jego key-up też nic nie daje (AD-8). Okno liczy od key-downu do key-downu, bo <c>press</c> przychodzi dopiero na key-up.
     /// Człowiek nie wciska Home dwa razy szybciej; klawisz zostaje połknięty jak zwykle.
     /// </summary>
     public const int HomeCoalesceMs = 250;
@@ -253,22 +257,30 @@ public sealed class InputPolicy : IInputTarget
                 return PassDecision;
             }
 
-            if (RequiresLongPress(kind, routing))
-            {
-                // One long deadline (AD-8): a second OK held in parallel gets press at once.
-                return _holds.TryArmLong(id, kind, source, key.TimeMs)
-                    ? new InputDecision(true, NoActions)
-                    : new InputDecision(true, [new ActionMessage(kind, ActionPhase.Press, source, key.TimeMs)]);
-            }
-
             if (kind == ActionKind.Home)
             {
+                // Home from the hook is held like OK in shell (AD-8, "Długi Home = klawisz Windows"): press on the key-up before the
+                // threshold, long after it, in every mode. The window counts from key-down to key-down; a key-down inside it is swallowed
+                // with no Action and no deadline, so its key-up gives nothing either.
                 if (_lastKeyHomeMs is { } lastHome && key.TimeMs - lastHome is >= 0 and < HomeCoalesceMs)
                 {
                     return new InputDecision(true, NoActions);
                 }
 
                 _lastKeyHomeMs = key.TimeMs;
+
+                // One long deadline: while another key's long waits, Home gets press at once and no long.
+                return _holds.TryArmLong(id, kind, source, key.TimeMs)
+                    ? new InputDecision(true, NoActions)
+                    : new InputDecision(true, [new ActionMessage(kind, ActionPhase.Press, source, key.TimeMs)]);
+            }
+
+            if (RequiresLongPress(kind, routing))
+            {
+                // One long deadline (AD-8): a second OK held in parallel gets press at once.
+                return _holds.TryArmLong(id, kind, source, key.TimeMs)
+                    ? new InputDecision(true, NoActions)
+                    : new InputDecision(true, [new ActionMessage(kind, ActionPhase.Press, source, key.TimeMs)]);
             }
 
             return new InputDecision(true, [new ActionMessage(kind, ActionPhase.Press, source, key.TimeMs)]);

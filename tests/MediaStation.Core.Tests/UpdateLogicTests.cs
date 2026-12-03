@@ -1,3 +1,4 @@
+using MediaStation.Core.Config;
 using MediaStation.Core.Supervise;
 using MediaStation.Core.Update;
 
@@ -237,6 +238,99 @@ public class UpdateLogicTests
     {
         Assert.Equal("draft", ReasonOf(UpdateOffer.Decide("0.0.0", Release("v0.0.1", draft: true), [], Github)));
         Assert.Equal("prerelease", ReasonOf(UpdateOffer.Decide("0.0.0", Release("v0.0.1", prerelease: true), [], Github)));
+    }
+
+    // ── The update channel (AD-17, backlog-31) ───────────────────────────────────
+
+    private static string OfferedVersion(RequestParse<UpdateOffer> decision) => Assert.IsType<RequestParse<UpdateOffer>.Parsed>(decision).Value.Version;
+
+    [Fact]
+    public void On_the_release_channel_and_by_default_a_prerelease_is_still_rejected()
+    {
+        var release = Release("v0.0.1-rc.1", prerelease: true);
+
+        Assert.Equal("prerelease", ReasonOf(UpdateOffer.Decide("0.0.0", release, [], Github)));
+        Assert.Equal("prerelease", ReasonOf(UpdateOffer.Decide("0.0.0", release, [], Github, UpdateChannel.Release)));
+    }
+
+    [Fact]
+    public void On_the_prerelease_channel_a_newer_prerelease_is_offered()
+    {
+        var decision = UpdateOffer.Decide("0.0.0", Release("v0.0.1-rc.1", prerelease: true), [], Github, UpdateChannel.Prerelease);
+
+        Assert.Equal("0.0.1-rc.1", OfferedVersion(decision));
+    }
+
+    [Fact]
+    public void A_higher_release_wins_over_a_lower_prerelease()
+    {
+        var candidate = Release("v1.2.0-rc1", prerelease: true);
+        var final = Release("v1.2.0");
+
+        Assert.Equal("1.2.0", OfferedVersion(UpdateOffer.Choose("1.1.0", [candidate, final], [], Github)));
+        Assert.Equal("1.2.0", OfferedVersion(UpdateOffer.Choose("1.1.0", [final, candidate], [], Github)));
+    }
+
+    [Fact]
+    public void A_draft_is_skipped_and_never_offered_on_the_prerelease_channel()
+    {
+        var draft = Release("v0.0.2", draft: true);
+        var candidate = Release("v0.0.1-rc.1", prerelease: true);
+
+        Assert.Equal("0.0.1-rc.1", OfferedVersion(UpdateOffer.Choose("0.0.0", [draft, candidate], [], Github)));
+        Assert.Equal("draft", ReasonOf(UpdateOffer.Choose("0.0.0", [draft], [], Github)));
+        Assert.Equal("draft", ReasonOf(UpdateOffer.Decide("0.0.0", draft, [], Github, UpdateChannel.Prerelease)));
+    }
+
+    [Fact]
+    public void Choosing_never_goes_back_below_the_current_version()
+    {
+        // The instance runs a prerelease 1.3.0-rc1 and the channel is changed to release.
+        Assert.Equal("notNewer", ReasonOf(UpdateOffer.Decide("1.3.0-rc1", Release("v1.2.0"), [], Github, UpdateChannel.Release)));
+        Assert.Equal("notNewer", ReasonOf(UpdateOffer.Choose("1.3.0-rc1", [Release("v1.2.0"), Release("v1.2.1-rc1", prerelease: true)], [], Github)));
+        Assert.Equal("1.3.0", OfferedVersion(UpdateOffer.Decide("1.3.0-rc1", Release("v1.3.0"), [], Github, UpdateChannel.Release)));
+        Assert.Equal("1.3.0", OfferedVersion(UpdateOffer.Choose("1.3.0-rc1", [Release("v1.3.0-rc1", prerelease: true), Release("v1.3.0")], [], Github)));
+    }
+
+    [Fact]
+    public void When_nothing_is_offered_the_reason_is_that_of_the_highest_version()
+    {
+        Assert.Equal("noAssets", ReasonOf(UpdateOffer.Choose("0.0.0", [Release("v0.0.3", sha: false), Release("v0.0.2", prerelease: true, sha: false)], [], Github)));
+        Assert.Equal("noAssets", ReasonOf(UpdateOffer.Choose("0.0.0", [Release("v0.0.2", prerelease: true, sha: false), Release("v0.0.3", sha: false)], [], Github)));
+        // A release that cannot be offered does not hide a lower one that can.
+        Assert.Equal("0.0.2", OfferedVersion(UpdateOffer.Choose("0.0.0", [Release("v0.0.3", sha: false), Release("v0.0.2", prerelease: true)], [], Github)));
+        Assert.Equal("badTag", ReasonOf(UpdateOffer.Choose("0.0.0", [Release("vfoo"), Release("v0.0")], [], Github)));
+        Assert.Equal("badTag", ReasonOf(UpdateOffer.Choose("0.0.0", [], [], Github)));
+        Assert.Equal("rejectedUnreadable", ReasonOf(UpdateOffer.Choose("0.0.0", [Release("v0.0.1", prerelease: true)], null, Github)));
+        Assert.Equal("assetUrlRejected", ReasonOf(UpdateOffer.Choose("0.0.0", [Release("v0.0.1", origin: "https://evil.example/")], [], Github)));
+
+        // A version on the rejected list does not hide the next lower one.
+        var rejected = new List<RejectedVersion> { new("0.0.3", DateTimeOffset.UnixEpoch, RejectedVersions.NotReady, 3) };
+        Assert.Equal("0.0.2", OfferedVersion(UpdateOffer.Choose("0.0.0", [Release("v0.0.3"), Release("v0.0.2", prerelease: true)], rejected, Github)));
+    }
+
+    [Fact]
+    public void The_releases_url_is_the_list_of_thirty_on_the_same_origin()
+    {
+        Assert.Equal("https://api.github.com/repos/fpiechowski/mediastation/releases?per_page=30", Github.ReleasesUrl);
+        Assert.Equal($"http://localhost:5001/repos/{Repo}/releases?per_page=30", Local.ReleasesUrl);
+    }
+
+    [Fact]
+    public void A_release_list_json_gives_the_releases_and_anything_else_is_invalid()
+    {
+        var two = GitHubRelease.ParseList("""[{"tag_name":"v0.0.2","prerelease":true},{"tag_name":"v0.0.1","draft":true}]""");
+        var releases = Assert.IsType<RequestParse<IReadOnlyList<GitHubRelease>>.Parsed>(two).Value;
+
+        Assert.Equal(["v0.0.2", "v0.0.1"], releases.Select(r => r.Tag));
+        Assert.True(releases[0].Prerelease);
+        Assert.True(releases[1].Draft);
+        Assert.Empty(Assert.IsType<RequestParse<IReadOnlyList<GitHubRelease>>.Parsed>(GitHubRelease.ParseList("[]")).Value);
+
+        foreach (var text in new[] { "{}", "[5]", """[{"tag_name":5}]""", "not json", """[{"tag_name":"v0.0.1"},{}]""" })
+        {
+            Assert.Equal(GitHubRelease.InvalidRelease, Assert.IsType<RequestParse<IReadOnlyList<GitHubRelease>>.Invalid>(GitHubRelease.ParseList(text)).Reason);
+        }
     }
 
     [Fact]

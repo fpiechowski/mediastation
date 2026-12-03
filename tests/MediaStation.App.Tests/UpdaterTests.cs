@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaStation.App.Update;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Supervise;
@@ -55,7 +56,7 @@ public sealed class UpdaterTests : IDisposable
         }
     }
 
-    private Updater Create(TimeSpan? checkTimeout = null, TimeSpan? downloadTimeout = null, Action<IOrchestratorMessage>? onPost = null)
+    private Updater Create(TimeSpan? checkTimeout = null, TimeSpan? downloadTimeout = null, Action<IOrchestratorMessage>? onPost = null, UpdateChannel channel = UpdateChannel.Release)
     {
         var updater = new Updater(
             _endpoint,
@@ -71,7 +72,8 @@ public sealed class UpdaterTests : IDisposable
             },
             _log,
             checkTimeout,
-            downloadTimeout);
+            downloadTimeout,
+            channel);
         _updaters.Add(updater);
         return updater;
     }
@@ -121,6 +123,21 @@ public sealed class UpdaterTests : IDisposable
         _transport.LatestJson = ReleaseJson("v" + version);
         _transport.Files[ZipName(version)] = bytes;
         _transport.Files[ZipName(version) + ".sha256"] = Encoding.UTF8.GetBytes(shaText ?? $"{Sum(bytes)}  {ZipName(version)}\n");
+        return bytes;
+    }
+
+    /// <summary>A server whose list of releases holds <paramref name="tags"/> (a tag with a <c>-</c> is a prerelease), each with a good package; returns the zip bytes of the last one.</summary>
+    private byte[] ServeList(params string[] tags)
+    {
+        _transport.ListJson = "[" + string.Join(",", tags.Select(tag => ReleaseJson(tag, prerelease: tag.Contains('-')))) + "]";
+        byte[] bytes = [];
+        foreach (var version in tags.Select(tag => tag.TrimStart('v')))
+        {
+            bytes = ZipBytes(version);
+            _transport.Files[ZipName(version)] = bytes;
+            _transport.Files[ZipName(version) + ".sha256"] = Encoding.UTF8.GetBytes($"{Sum(bytes)}  {ZipName(version)}\n");
+        }
+
         return bytes;
     }
 
@@ -186,6 +203,154 @@ public sealed class UpdaterTests : IDisposable
         Assert.Equal(Next, available.Data!["version"]);
         Assert.Equal(LogLevel.Info, available.Level);
         Assert.Equal("update", available.Src);
+    }
+
+    // ── Channel (AD-17, backlog-31) ─────────────────────────────────────────────
+
+    [Fact]
+    public async Task On_the_prerelease_channel_the_check_asks_the_release_list_and_offers_a_newer_prerelease()
+    {
+        const string Candidate = "0.0.1-rc.1";
+        ServeList("v" + Candidate, "v0.0.0");
+
+        Create(channel: UpdateChannel.Prerelease).Check(new CheckForUpdate(0));
+
+        Assert.Equal(new UpdateAvailable(Candidate), await PostedAsync<UpdateAvailable>());
+        var check = await LoggedAsync("updateCheck");
+        Assert.Equal($"{Origin}/repos/{Repo}/releases?per_page=30", check.Data!["api"]);
+        Assert.Equal(Current, check.Data["current"]);
+        Assert.Equal("prerelease", check.Data["channel"]);
+        Assert.Equal([("releases", (long)Updater.ReleaseListLimit)], _transport.Limits.ToArray());
+        Assert.Equal(4L * 1024 * 1024, Updater.ReleaseListLimit);
+        Assert.Equal([$"{Origin}/repos/{Repo}/releases?per_page=30"], _transport.Requested.ToArray());
+    }
+
+    [Fact]
+    public async Task On_the_release_channel_the_check_logs_the_channel_and_asks_latest_only()
+    {
+        Serve();
+
+        Create().Check(new CheckForUpdate(0));
+
+        await PostedAsync<UpdateAvailable>();
+        var check = await LoggedAsync("updateCheck");
+        Assert.Equal("release", check.Data!["channel"]);
+        Assert.Equal([$"{Origin}/repos/{Repo}/releases/latest"], _transport.Requested.ToArray());
+        Assert.Equal([("latest", (long)Updater.ReleaseJsonLimit)], _transport.Limits.ToArray());
+    }
+
+    [Fact]
+    public async Task On_the_prerelease_channel_a_download_takes_the_offer_from_the_list()
+    {
+        const string Candidate = "0.0.1-rc.1";
+        ServeList("v" + Candidate);
+        var updater = Create(channel: UpdateChannel.Prerelease);
+
+        updater.Download(new DownloadUpdate(7, Candidate));
+
+        Assert.Equal(Candidate, (await PostedAsync<UpdateStaged>()).Version);
+        Assert.Equal([$"{Origin}/repos/{Repo}/releases?per_page=30"], _transport.Requested.ToArray());
+    }
+
+    [Fact]
+    public async Task On_the_prerelease_channel_a_download_of_a_version_that_is_no_longer_the_highest_is_release_changed()
+    {
+        ServeList("v0.0.1-rc.1", "v0.0.2-rc.1");
+
+        Create(channel: UpdateChannel.Prerelease).Download(new DownloadUpdate(7, "0.0.1-rc.1"));
+
+        Assert.Equal(new CommandFailed(7, ErrorCode.UpdateDownloadFailed), await PostedAsync<CommandFailed>());
+        var entry = await LoggedAsync("updateDownloadFailed");
+        Assert.Equal("releaseChanged", entry.Data!["reason"]);
+        Assert.Equal("otherVersion", entry.Data!["cause"]);
+        AssertNothingLeft("0.0.1-rc.1");
+    }
+
+    [Fact]
+    public async Task On_the_prerelease_channel_a_version_on_the_rejected_list_is_not_offered()
+    {
+        ServeList("v0.0.1-rc.1");
+        _rejectedText = RejectedVersions.Serialize([new RejectedVersion("0.0.1-rc.1", new DateTimeOffset(2026, 11, 25, 10, 0, 0, TimeSpan.Zero), RejectedVersions.ConfigErrors, 3)]);
+
+        Create(channel: UpdateChannel.Prerelease).Check(new CheckForUpdate(0));
+
+        Assert.Equal("rejected", (await LoggedAsync("updateCheckNoUpdate")).Data!["reason"]);
+        Assert.Empty(_posted);
+    }
+
+    [Fact]
+    public async Task On_the_prerelease_channel_an_unreadable_rejected_list_offers_nothing_and_warns()
+    {
+        ServeList("v0.0.1-rc.1");
+        _rejectedText = "not json";
+
+        Create(channel: UpdateChannel.Prerelease).Check(new CheckForUpdate(0));
+
+        Assert.Equal("rejectedUnreadable", (await LoggedAsync("updateCheckNoUpdate")).Data!["reason"]);
+        Assert.Equal(LogLevel.Warn, (await LoggedAsync("rejectedVersionsUnreadable")).Level);
+        Assert.Empty(_posted);
+    }
+
+    [Fact]
+    public async Task On_the_prerelease_channel_a_list_of_drafts_only_offers_nothing()
+    {
+        _transport.ListJson = "[" + ReleaseJson("v0.0.2", draft: true) + "]";
+
+        Create(channel: UpdateChannel.Prerelease).Check(new CheckForUpdate(0));
+
+        Assert.Equal("draft", (await LoggedAsync("updateCheckNoUpdate")).Data!["reason"]);
+        Assert.Empty(_posted);
+    }
+
+    [Fact]
+    public async Task On_the_prerelease_channel_a_transport_error_on_the_list_is_only_a_warning_in_the_log()
+    {
+        // The transport enforces the 4 MiB limit of the list and throws; the Updater logs the reason of the transport.
+        _transport.TextFails = new UpdateTransportException("tooLarge");
+
+        Create(channel: UpdateChannel.Prerelease).Check(new CheckForUpdate(0));
+
+        var entry = await LoggedAsync("updateCheckFailed");
+        Assert.Equal(LogLevel.Warn, entry.Level);
+        Assert.Equal("tooLarge", entry.Data!["reason"]);
+        Assert.Empty(_posted);
+    }
+
+    [Theory]
+    [InlineData("[]", 200)]
+    [InlineData("[]", 404)]
+    public async Task On_the_prerelease_channel_a_download_with_an_empty_list_or_404_is_release_changed(string list, int status)
+    {
+        _transport.ListJson = list;
+        _transport.ListStatus = status;
+
+        Create(channel: UpdateChannel.Prerelease).Download(new DownloadUpdate(7, "0.0.1-rc.1"));
+
+        Assert.Equal(new CommandFailed(7, ErrorCode.UpdateDownloadFailed), await PostedAsync<CommandFailed>());
+        Assert.Equal("releaseChanged", (await LoggedAsync("updateDownloadFailed")).Data!["reason"]);
+        AssertNothingLeft("0.0.1-rc.1");
+    }
+
+    [Theory]
+    [InlineData("[]", 200, "updateCheckNoRelease", null)]
+    [InlineData("[]", 404, "updateCheckNoRelease", null)]
+    [InlineData("{}", 200, "updateCheckFailed", "invalidRelease")]
+    [InlineData("[5]", 200, "updateCheckFailed", "invalidRelease")]
+    [InlineData("not json", 200, "updateCheckFailed", "invalidRelease")]
+    public async Task On_the_prerelease_channel_an_empty_list_or_404_is_no_release_and_a_bad_list_is_invalid_release(string list, int status, string logged, string? reason)
+    {
+        _transport.ListJson = list;
+        _transport.ListStatus = status;
+
+        Create(channel: UpdateChannel.Prerelease).Check(new CheckForUpdate(0));
+
+        var entry = await LoggedAsync(logged);
+        if (reason is not null)
+        {
+            Assert.Equal(reason, entry.Data!["reason"]);
+        }
+
+        Assert.Empty(_posted);
     }
 
     [Theory]
@@ -923,6 +1088,14 @@ public sealed class UpdaterTests : IDisposable
     {
         public string LatestJson { get; set; } = "{}";
 
+        /// <summary>The answer for a path that ends with <c>/releases</c> (the list of the <c>prerelease</c> channel).</summary>
+        public string ListJson { get; set; } = "[]";
+
+        public int ListStatus { get; set; } = 200;
+
+        /// <summary>The address of every release request, in order.</summary>
+        public ConcurrentQueue<string> Requested { get; } = new();
+
         public int LatestStatus { get; set; } = 200;
 
         public Exception? TextFails { get; set; }
@@ -944,7 +1117,7 @@ public sealed class UpdaterTests : IDisposable
 
         public TaskCompletionSource TextRequested { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        /// <summary>The name and the limit of every request, in order; the release JSON is named "latest".</summary>
+        /// <summary>The name and the limit of every request, in order; the release JSON is named "latest" and the list "releases".</summary>
         public ConcurrentQueue<(string Name, long MaxBytes)> Limits { get; } = new();
 
         public Dictionary<string, byte[]> Files { get; } = [];
@@ -953,7 +1126,9 @@ public sealed class UpdaterTests : IDisposable
 
         public async Task<UpdateResponse> GetTextAsync(Uri uri, int maxBytes, CancellationToken cancellationToken)
         {
-            Limits.Enqueue(("latest", maxBytes));
+            var isList = uri.AbsolutePath.EndsWith("/releases", StringComparison.Ordinal);
+            Limits.Enqueue((isList ? "releases" : "latest", maxBytes));
+            Requested.Enqueue(uri.ToString());
             var first = Interlocked.Increment(ref _textCalls) == 1;
             TextRequested.TrySetResult();
             if (TextFails is not null)
@@ -971,7 +1146,8 @@ public sealed class UpdaterTests : IDisposable
                 await Task.Delay(Timeout.Infinite, cancellationToken);
             }
 
-            return LatestStatus is >= 200 and <= 299 ? new UpdateResponse(LatestStatus, LatestJson) : new UpdateResponse(LatestStatus, null);
+            var status = isList ? ListStatus : LatestStatus;
+            return status is >= 200 and <= 299 ? new UpdateResponse(status, isList ? ListJson : LatestJson) : new UpdateResponse(status, null);
         }
 
         public async Task<int> DownloadToFileAsync(Uri uri, string path, long maxBytes, CancellationToken cancellationToken)

@@ -199,6 +199,7 @@ public class ConfigValidationTests
         Assert.Empty(result.Errors);
         var config = Assert.IsType<LoadedConfig>(result.Config);
         Assert.Equal(3, config.Apps.Apps.Count);
+        Assert.Equal(UpdateChannel.Release, config.Settings.Update.Channel);
         // 9222 is held by the agent client (ticket 7.36).
         Assert.Equal(9224, Assert.IsType<WebApp>(Assert.Single(config.Apps.Apps, a => a.Id == "netflix")).CdpPort);
         Assert.Equal(2, config.Input.Devices.Count);
@@ -273,6 +274,7 @@ public class ConfigValidationTests
         { "apps-duplicate-port.json", Apps, "$.apps[1].cdpPort", "port 9222 jest już użyty w $.apps[0]" },
         { "apps-port-out-of-range.json", Apps, "$.apps[0].cdpPort", "port 9300 poza zakresem 9220–9239" },
         { "settings-unknown-field.json", SettingsJson, "$.x", "nieznane pole „x”" },
+        { "settings-update-channel-unknown.json", SettingsJson, "$.update.channel", "zła wartość albo typ" },
         {
             "input-gamepad-home-mapped.json",
             Input,
@@ -395,6 +397,41 @@ public class ConfigValidationTests
 
         Assert.Null(result.Config);
         Assert.Equal(new ConfigError(file, path, "zła wartość albo typ"), Assert.Single(result.Errors));
+    }
+
+    // ── settings.json: update.channel (AD-17, backlog-31) ─────────────────────
+
+    [Theory]
+    [InlineData("release")]
+    [InlineData("prerelease")]
+    public void Update_channel_release_and_prerelease_are_valid(string channel)
+    {
+        var result = Validate(settings: $$"""{ "update": { "channel": "{{channel}}" } }""");
+
+        Assert.Empty(result.Errors);
+        Assert.NotNull(result.Config);
+        Assert.Equal(Enum.Parse<UpdateChannel>(channel, ignoreCase: true), result.Config.Settings.Update.Channel);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{ "update": {} }""")]
+    [InlineData("""{ "update": { "repo": "owner/name" } }""")]
+    public void Missing_update_channel_is_release(string settings) =>
+        Assert.Equal(UpdateChannel.Release, Loaded(settings: settings).Settings.Update.Channel);
+
+    [Theory]
+    [InlineData("\"beta\"")]
+    [InlineData("\"\"")]
+    [InlineData("\"Release\"")]
+    [InlineData("\"PRERELEASE\"")]
+    [InlineData("null")]
+    [InlineData("1")]
+    public void Update_channel_other_value_case_or_type_is_wrong_value(string value)
+    {
+        var error = SingleError(settings: $$"""{ "update": { "channel": {{value}} } }""");
+
+        Assert.Equal(new ConfigError(SettingsJson, "$.update.channel", "zła wartość albo typ"), error);
     }
 
     // ── apps.json: cdpPort ────────────────────────────────────────────────────
@@ -1573,6 +1610,7 @@ public class ConfigValidationTests
         Assert.Equal("UpdateSettings", update["title"]!.GetValue<string>());
         Assert.Null(update["required"]);
         Assert.False(update["additionalProperties"]!.GetValue<bool>());
+        Assert.Equal(["repo", "channel"], update["properties"]!.AsObject().Select(p => p.Key));
     }
 
     [Fact]

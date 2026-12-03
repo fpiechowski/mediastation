@@ -12,8 +12,9 @@ is a different workflow, `.github/workflows/ci.yml` (AD-20).
 
 A tag that is not `v<major>.<minor>.<patch>[-<prerelease>]` stops the workflow in its first step.
 
-A tag with a suffix (`-...`) makes a **prerelease**. GitHub's `releases/latest` skips prereleases, so a test tag such as
-`v0.0.0-test.1` never reaches the Updater.
+A tag with a suffix (`-...`) makes a **prerelease**. GitHub's `releases/latest` skips prereleases, so on the default `release`
+channel a test tag such as `v0.0.0-test.1` never reaches the Updater. An instance with `"update": { "channel": "prerelease" }` in
+`settings.json` does get it (see "Update channel" below).
 
 ## What the workflow does
 
@@ -86,25 +87,34 @@ The running app finds, downloads and applies new versions itself (tickets 11.13 
 downloads it, verifies it and unpacks it (11.13), shows the update button on the home screen and switches to the new version
 after one OK (11.14).
 
-- **Where it looks.** `settings.json` → `update.repo` (default `fpiechowski/mediastation`, only `owner/name`). The Updater asks
+- **Where it looks.** `settings.json` → `update.repo` (default `fpiechowski/mediastation`, only `owner/name`) and `update.channel`
+  (`release` or `prerelease`, default `release`; any other value makes the config invalid). On the `release` channel the Updater asks
   `https://api.github.com/repos/<owner>/<name>/releases/latest`. The repo is public, so it sends no token and no `Authorization`
-  header. A release is offered when it is not a draft or a prerelease, its tag is `v<semver>`, the version is higher than the running one,
+  header. On the `release` channel a release is offered when it is not a draft or a prerelease, its tag is `v<semver>`, the version is higher than the running one,
   the version is not in `rejected-versions.json` (written by the supervisor after a rollback, ticket 11.12), and the release has both
   assets: `MediaStation-<version>-win-x64.zip` and `<zip>.sha256`. The address of each asset in the release must be under
   `https://github.com/<owner>/<name>/releases/download/`. GitHub then redirects the download to its own storage host, and the
   Updater follows up to 5 redirects (it never follows a redirect from `https` to `http`).
   An unreadable `rejected-versions.json` means no offer (`updateCheckNoUpdate` with `rejectedUnreadable`, and a `rejectedVersionsUnreadable` warning).
+- **Update channel.** `update.channel` is read at start, so a change needs a restart of MediaStation. On the `prerelease` channel the Updater asks one
+  page of the list of releases, `https://api.github.com/repos/<owner>/<name>/releases?per_page=30` (the last 30 releases, no paging),
+  and offers the highest version that is higher than the running one, from the releases that pass the same checks as above, except that a
+  prerelease is allowed. A draft is never offered, on any channel. The order of the versions is SemVer 2.0 (`1.2.0` is higher than `1.2.0-rc.1`),
+  so a release wins over its own prerelease. The version never goes back: an instance on `1.3.0-rc.1` that is switched to `release` stays there
+  until a release higher than `1.3.0-rc.1` comes out. The download asks the same source as the check and decides with the same rule. The
+  `updateCheck` log entry has the fields `api` (the address asked), `current` and `channel` (`release` or `prerelease`). With no offer,
+  `updateCheckNoUpdate` has the `reason` of the release with the highest version.
 - **When.** At start and once every 24 hours. A network error, a 404 (no release) or a bad answer only writes a log entry
   (`updateCheckFailed`, `updateCheckNoRelease`, `updateCheckNoUpdate` with a `reason`). A check never changes anything on disk.
 - **When it stays off.** Only an installed build checks. An exe without `install.json` (a build in `bin\`), a build against the Vite dev
   server (Debug) and an install folder whose name is not a version never ask the network. The app logs `updateChecksDisabled` once with the
   `reason` (`notInstalled`, `devServer`, `currentVersionInvalid`, `apiOverrideInvalid`, `repoInvalid`).
-- **Download.** After the `installUpdate` Intent the Updater asks `releases/latest` again (the version must still be the offer), downloads
+- **Download.** After the `installUpdate` Intent the Updater asks the source of the channel again (`releases/latest`, or the list on the `prerelease` channel; the version must still be the offer), downloads
   the `.sha256` and the zip to `<data root>\staging\`, compares the sha256 of the zip with the file, unpacks to
   `<install root>\.<version>.partial-<guid>` and moves the folder to `<install root>\<version>\`. A wrong sum is
   `commandFailed` with `updateChecksumMismatch`: no unpacking, no version folder, no file left in `staging\`. Any other failure is
   `updateDownloadFailed` with a `reason` in the `updateDownloadFailed` entry. The folder of the running version is never touched.
-- **Limits.** The release JSON may be 1 MiB, the `.sha256` file 4 KiB and the zip 1 GiB. A check has 30 seconds and a download 15 minutes. Only one operation
+- **Limits.** The release JSON may be 1 MiB, the list of releases (`prerelease` channel) 4 MiB, the `.sha256` file 4 KiB and the zip 1 GiB. A check has 30 seconds and a download 15 minutes. Only one operation
   runs at a time: a check during a download is skipped (`updateCheckSkipped`), and a second download is refused (`updateDownloadFailed` with `reason: busy`).
   A leftover `.<version>.partial-<guid>` or `.<version>.stale-<guid>` folder in the install root (after a crash) is removed at the start of the next download.
 - **The offer stays** until the app restarts, even when the release is withdrawn later (DW-330). A download then fails with `reason: releaseChanged` and a `cause`.

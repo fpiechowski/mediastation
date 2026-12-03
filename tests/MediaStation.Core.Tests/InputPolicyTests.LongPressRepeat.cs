@@ -265,7 +265,6 @@ public partial class InputPolicyTests
 
     [Theory]
     [InlineData(0xA6, ActionKind.Back)]
-    [InlineData(0xAC, ActionKind.Home)]
     public void Held_non_arrow_key_never_repeats(int virtualKey, ActionKind kind)
     {
         var (policy, time, _) = Create();

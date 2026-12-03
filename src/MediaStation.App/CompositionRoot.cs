@@ -509,7 +509,8 @@ public static class CompositionRoot
                 new RejectedVersionsFile(Paths.RejectedVersions).Read,
                 transport,
                 loop.Post,
-                log);
+                log,
+                channel: config.Settings.Update.Channel);
             app.Exit += (_, _) =>
             {
                 updater.Dispose();

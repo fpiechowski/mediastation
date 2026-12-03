@@ -1,0 +1,198 @@
+# Wpisy epiki epic-kontrakt-strony-headless. Kolejność tabel = kolejność budowy.
+# Cięcie: 2026-12-03 (auto), Sofia; maszyna ALDER. Tracer bullet: tickety 1–4 (literały transportu, klient CDP, harness Edge z jednym fixture'em Netflixa, jedna asercja).
+# Wszystkie wpisy mają `hitl = false`. Żywe checki są wyłączone: pozycje żywe to `not-applicable`, powód `live checks off`.
+# Headless Edge (`--headless=new`) na fixture'ach, na profilu tymczasowym i bez ruchu do serwisu nie jest żywym checkiem (AGENTS.md; AD-18), więc ticket może go uruchomić.
+# Testy: `dotnet test --filter "Category!=Desktop"` i bramka `tools/run-gates.ps1`; nikt nie uruchamia testów z cechą `Desktop`.
+# Łańcuchy zmian w tych samych plikach: harness (3, 4, 5, 9–11), bramka (7, 8), klient CDP (2, 12). Tickety 1, 2 i 6 nie dotykają tych samych plików, więc mogą biec obok siebie.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Literały transportu hosta w npm run contracts"
+description = """Pierwsza część tracera (AD-19, „Wstrzyknięcie i transport jak w hoście”). Harness L3 nie ma własnej kopii wyrażenia transportu ani listy zaufanych klawiszy. `npm run contracts` eksportuje je do `web/contracts/host/host-literals.json` (poza git, jak schematy AD-16): `deliver.prefix`, `deliver.suffix` i `trustedPageKeys` (część strony listy `BrowserHost.TrustedKeys.cs`, bez `OskKeys`). Eksport to test w kategorii `SchemaExport` w `tests/MediaStation.Core.Tests` albo `MediaStation.App.Tests`, bo `BrowserHost.Transport.cs` i `BrowserHost.TrustedKeys.cs` są w `MediaStation.App` (plan wybiera projekt i opisuje, jak literały wychodzą z klasy `internal`). Dziś wyrażenie `deliver` jest zlepione w kodzie hosta; ticket wyciąga prefiks i sufiks do stałych, z których korzystają host i eksport, bez zmiany wartości wysyłanego tekstu.
+Nowy test L1: host daje `prefix + Serialize(koperta) + suffix` dla każdego rodzaju koperty z `DeliverActionAsync` (action, back, pause, prepareClose, osk). Typy dla `web/` (plik `.d.ts` albo typ z generatora) są w `web/contracts/`.
+Nie zmienia listy flag hosta (AD-1), listy zaufanych klawiszy ani protokołu AD-7. Nie dodaje harnessu (ticket 3)."""
+verify = """(1) `npm run contracts` w `web/` zapisuje `web/contracts/host/host-literals.json` z polami `deliver.prefix`, `deliver.suffix` i `trustedPageKeys`; `git status` nie pokazuje tego pliku (poza git). (2) Test L1: zmiana prefiksu w kodzie hosta bez zmiany eksportu nie jest możliwa (jedna stała) i test pada, gdy host wysyła tekst inny niż `prefix + Serialize(koperta) + suffix`; przypadek ujemny na kopii stałej w teście. (3) `trustedPageKeys` nie zawiera kluczy `OskKeys` (przypadek). (4) `dotnet test --filter "Category!=Desktop"` zielone, `npm run typecheck` i `npm test` zielone; bramka `GATE PASS`. Pozycje żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R9"]
+after = []
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 2
+type = "story"
+title = "tools/cdp.mjs: jeden klient CDP z trybem fixture"
+description = """Druga część tracera (AD-19, „Klient CDP w Node”). Klient `Cdp` stoi dziś w `tools/netflix-probe-common.mjs` (od linii 149). Ticket przenosi go do `tools/cdp.mjs` (główny folder `tools/`, żeby `node --test` widział testy) z plikiem `tools/cdp.d.ts` obok. `netflix-probe-common.mjs`, `netflix-dump-screens.mjs` i sondy `netflix-*` importują go stamtąd i działają jak dziś (tryb `account-manual`, bez `Input.*`).
+Zmiany klienta: (a) `Runtime.enable` zawsze odrzucone; (b) tryb to obowiązkowy argument, bez wartości domyślnej: brak trybu albo tryb spoza listy to błąd; (c) tryb `fixture` przyjmuje polecenia dopiero po własnym `Fetch.enable` ze wzorcem `*`, przed pierwszą nawigacją; `Input.dispatchKeyEvent` tylko z części strony listy zaufanych klawiszy (z `host-literals.json` po tickecie 1; do tego czasu lista jest argumentem klienta); (d) tryb `account-manual` zachowuje dzisiejsze reguły sond. Tryb `account-read` dochodzi w tickecie 12.
+Nowy test L4 `tools/cdp.test.mjs` (`node --test`, bez przeglądarki: fałszywy serwer WebSocket): każdy z dwóch trybów, `Runtime.enable` odrzucone, brak trybu odrzucony, `Input.*` w `account-manual` odrzucone, w `fixture` przed `Fetch.enable` odrzucone.
+Nie zmienia tego, co sondy robią na koncie."""
+verify = """(1) `node --test tools/cdp.test.mjs` zielone, w tym przypadki ujemne: brak trybu, `Runtime.enable`, `Input.dispatchKeyEvent` w trybie `account-manual`, polecenie w `fixture` przed `Fetch.enable`. (2) `node --test tools/*.test.mjs` zielone (istniejące testy sond po zmianie importu). (3) `grep -n "class Cdp" tools/netflix-probe-common.mjs` bez trafień; moduł eksportuje klienta z `tools/cdp.mjs`. (4) `dotnet test --filter "Category!=Desktop"` i bramka zielone. Sondy `netflix-*` na koncie: `not-applicable`, powód `live checks off`."""
+covers = ["R9"]
+after = []
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Tracer: harness L3 startuje Edge i podaje fixture przez Fetch"
+description = """Trzecia część tracera, najmniej pewna (`risk: high`). Dodaje: (a) `web/vitest.edge.config.ts` (własna konfiguracja, pliki `*.edge.test.ts` po kolei, limity testu i hooka wyższe niż 5 s i 10 s) i skrypt `npm run test:edge` w `web/package.json`, który najpierw buduje bundle (`npm run build:page`); `web/vitest.config.ts` wyklucza `**/*.edge.test.ts`, więc `npm test` zostaje bez przeglądarki; (b) pomocnik harnessu (w `web/page/`, plan wybiera miejsce) startujący `msedge.exe` z flagami AD-1 bez `--kiosk`, plus `--headless=new`, na profilu w katalogu tymczasowym biegu i z `--remote-debugging-port=0`; port czyta z pliku `DevToolsActivePort` profilu; brak `msedge.exe` to błąd testu (FAIL), nie pominięcie; (c) funkcję wyboru celu `page` w `tools/cdp.mjs` (reguła DW-409: strona z adresem `about:blank` albo pierwsza `page` spoza `edge://` i `devtools://`; Edge 158 headless ma na świeżym profilu dwa cele, `edge://sync-confirmation-dialog/` i `about:blank`); (d) przed pierwszą nawigacją `Fetch.enable` ze wzorcem `*`; dokument fixture'u `browse.html` z `web/page/drivers/netflix/fixtures/` idzie przez `Fetch.fulfillRequest` pod adresem z originem z `manifest.json` drivera (`https://www.netflix.com/browse`), każde inne żądanie dostaje `Fetch.failRequest`; (e) harness wypisuje do logu linię `EDGE version=<x>` (wersja z `Browser.getVersion`); (f) sprzątanie: proces Edge i profil tymczasowy znikają po teście, także po błędzie.
+Pierwszy plik `*.edge.test.ts`: dokument fixture'u jest wyświetlony pod originem serwisu, a żądanie `<img src>` na origin serwisu dostaje `failRequest` (żądanie nie wychodzi). Bez wstrzyknięcia bundla (ticket 4).
+Decision (2026-12-03 (auto), Sofia): funkcja wyboru celu powstaje tu, w tracerze, bo harness jej potrzebuje od pierwszego startu. Wersja PowerShell (moduł) i poprawka przypadków `check-checks-module.ps1` to ticket 6 (DW-409); oba używają tej samej reguły, zapisanej w komentarzu nad funkcją.
+Nie wstrzykuje bundla i nie wysyła komunikatów hosta (ticket 4). Nie dodaje kroku bramki (ticket 8)."""
+verify = """(1) `npm run test:edge` w `web/` biegnie w headless Edge na ALDER, zielone, w `<LogDir>` albo w wyjściu jest linia `EDGE version=<x>`; Edge nie pokazuje okna ani nie bierze foregroundu (plan opisuje, jak to sprawdzono, np. brak okna najwyższego poziomu procesu). (2) Przypadek `<img src>` na origin serwisu: żądanie dostaje `failRequest` (zdarzenie `Fetch.requestPaused` zarejestrowane, żadne żądanie nie wychodzi). (3) Test jednostkowy wyboru celu (L4, `node --test`, na liście celów z dwiema stronami `edge://sync-confirmation-dialog/` i `about:blank` oraz z celem `devtools://`): wynik to `about:blank`; lista bez żadnej strony daje błąd. (4) Port 0: harness nie używa stałego portu; test pada, gdy `DevToolsActivePort` nie powstał w limicie. (5) Brak `msedge.exe` (ścieżka podmieniona w teście): test pada, nie przechodzi. (6) Po biegu żaden proces `msedge.exe` z profilu harnessu nie żyje. (7) `npm test` nie uruchamia pliku `*.edge.test.ts`; `npm run typecheck` zielone; `dotnet test --filter "Category!=Desktop"` i bramka zielone."""
+covers = ["R9"]
+after = [2]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Tracer: wstrzyknięcie bundla, transport hosta i jedna asercja na fixture'ze Netflixa"
+description = """Zamyka tracer: jeden fixture Netflixa przez cały harness (start Edge, `Fetch`, wstrzyknięcie, jedna asercja). Dodaje: (a) `web/page/drivers/netflix/fixtures/layout.css` (stałe rozmiary kart, rzędów, przycisków i pól; oczyszczony fixture nie ma tekstu, klas ani stylów, więc jego elementy mają w Edge szerokość 0, a driver uznaje je za niewidoczne; arkusz podaje harness przez `Fetch` i dokleja jego `<link>` do dokumentu fixture'u; `sanitize-fixture.mjs` go nie zmienia); (b) `web/page/drivers/netflix/fixtures/screens.json` z wpisami `{ file, screen, probe }` dla wszystkich 10 plików HTML w `fixtures/` (`browse`, `browse-progress-row`, `error`, `limit`, `login`, `modal`, `profiles`, `search`, `title`, `watch-audio-subtitle`); wartość `probe` plan ustala na podstawie `tools/netflix-dump-screens.mjs` i opisuje w planie; (c) wstrzyknięcie bundla z `npm run build:page` przez `Page.addScriptToEvaluateOnNewDocument` owiniętego jak w hoście (`BrowserLaunch.BuildInitScript`), `Runtime.addBinding` po każdej nawigacji głównej ramki; (d) komunikaty host → page przez `deliver.prefix + JSON(koperta) + deliver.suffix` z `host-literals.json` (ticket 1), bez własnej kopii wyrażenia; (e) na prośbę strony `trustedKey` harness wysyła `Input.dispatchKeyEvent` tylko z `trustedPageKeys`; (f) jedna asercja: po dostarczeniu koperty `action` driver na fixture'ze `browse` zgłasza ekran `browse` i stawia ring na widocznym elemencie (nazwa ekranu i ring, bez tytułów i liczby kart; zasada AD-19 „Przypadek L3 nie zależy od treści zrzutu”).
+Pozostałe `Runtime.evaluate` harnessu służą tylko do asercji na DOM.
+Nie dodaje przypadków dla pozostałych ekranów (tickety 9–11) ani kroku bramki (ticket 8)."""
+verify = """(1) `npm run test:edge` zielone w headless Edge: asercja ekranu i ringu na fixture'ze `browse`; w kodzie harnessu nie ma literału wyrażenia `deliver` ani listy klawiszy (`grep` w teście L0 albo w teście harnessu). (2) Bez `layout.css` ten sam przypadek jest czerwony (element o szerokości 0): przypadek ujemny na kopii fixture'ów w folderze tymczasowym pokazuje, że arkusz jest potrzebny. (3) `screens.json` ma 10 wpisów, każdy plik z `fixtures/` ma wpis, każdy wpis ma plik (test; przypadki ujemne). (4) `trustedKey` z klawiszem spoza `trustedPageKeys` nie daje `Input.dispatchKeyEvent`. (5) `npm test`, `npm run typecheck` i `dotnet test --filter "Category!=Desktop"` zielone; bramka `GATE PASS`. Żywe pozycje: `not-applicable`, powód `live checks off`."""
+covers = ["R9"]
+after = [1, 3]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Celowo zmieniony selektor w fixture'ze daje czerwony wynik (MS_FIXTURE_DIR)"
+description = """Zamyka Done when 2 (R9). Zmienna `MS_FIXTURE_DIR` podmienia katalog fixture'ów Netflixa w harnessie L3 (AD-19, „Świeży zrzut”; ta sama zmienna posłuży sondzie dryfu). Brak zmiennej: fixture'y z repo. L3 raportuje liczbę wykonanych przypadków na plik (reporter JSON Vitest). Brak pliku z `probe: false` daje „nie dotyczy” tylko w biegu na świeżym zrzucie (nie w bramce); brak pliku z `probe: true` albo zero wykonanych przypadków na nim ocenia sonda dryfu (epic-nocna-sonda-dryfu), więc ten ticket tylko wypisuje liczby.
+Test mutacji (L4, `node --test`, `tools/`): kopiuje fixture `browse.html` do folderu tymczasowego, zmienia w nim selektor, który zna driver (np. atrybut `data-uia`, od którego driver wybiera ekran; plan wybiera selektor i podaje jego źródło w `web/page/drivers/netflix/driver.ts`), ustawia `MS_FIXTURE_DIR` i uruchamia przypadek L3 z ticketu 4 jako proces potomny. Oczekuje kodu wyjścia różnego od 0 i nazwy przypadku w raporcie JSON. Ten sam przebieg na kopii bez zmiany daje kod 0 (kontrola).
+Nie zmienia fixture'ów z repo."""
+verify = """(1) Test mutacji: selektor zmieniony w kopii daje czerwony przypadek L3 (kod wyjścia ≠ 0, przypadek ze nazwą w raporcie); ta sama kopia bez zmiany daje zielony. (2) `MS_FIXTURE_DIR` ustawione na folder bez pliku z `probe: true`: raport ma liczbę 0 wykonanych przypadków na tym pliku, a bieg bramki (bez zmiennej) nie zmienia się. (3) `node --test tools/*.test.mjs`, `npm run test:edge` i `dotnet test --filter "Category!=Desktop"` zielone; bramka zielona. Plan zapisuje, który selektor zmieniono, i dowód czerwieni (komunikat asercji)."""
+covers = ["R9"]
+after = [4]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 6
+type = "story"
+title = "DW-409: jedna funkcja wyboru celu w module i poprawka 7 przypadków Edge (port 0)"
+description = """Pierwsza połowa powrotu 7 przypadków Edge headless do bramki (AD-19, AD-20, ADR `tools/adr-gate-nodesktop-skips-headless-edge-cases.md`; Decision 2026-12-03 w Notes epiki: ticket stoi przed krokiem L3 w tabeli bramki). Dodaje do `tools/MediaStation.Checks.psm1` jedną funkcję wyboru celu `page` (ta sama reguła co funkcja z `tools/cdp.mjs` z ticketu 3: strona z adresem `about:blank` albo pierwsza `page` spoza `edge://` i `devtools://`) i w `tools/check-checks-module.ps1` używa jej w przypadkach `fetch-interceptor-live-*` zamiast filtra `type -eq 'page' -and -not url.StartsWith('devtools://')` (dziś linia ~1346). Te przypadki biorą `--remote-debugging-port=0` i plik `DevToolsActivePort` zamiast stałego portu 9228; sprawdzenie „port zajęty” znika, bo port 0 go nie ma. Skrypty z listy DW-404, które mają ten sam filtr, zostają: przechodzą na funkcję przy własnej zmianie (wiersz Deferred „15 plików”).
+Po tym tickecie siedem przypadków (`fetch-interceptor-live-holds-its-origin`, `-lets-another-origin-through`, `-holds-file`, `-stopped`, `-body-file-answers`, `fetch-interceptor-body-file-is-an-optional-parameter`, `fetch-interceptor-live-cleanup`) jest zielonych w headless Edge 158, ale bramka dalej je pomija (lista odroczona z epic-mapa-pokrycia; ticket 7 ją usuwa). Ticket dodaje do `check-checks-module.ps1` sposób uruchomienia tylko tych siedmiu przypadków bez przypadków pulpitu (okno, zrzut ekranu; parametr albo inna nazwa wybrana w planie), bo bez niego nie da się ich sprawdzić, nie uruchamiając pulpitu.
+Nie usuwa listy odroczonej i nie zmienia raportu bramki (ticket 7)."""
+verify = """(1) Funkcja wyboru celu w module, przypadki w self-teście modułu (5.1 i pwsh): lista z `edge://sync-confirmation-dialog/` i `about:blank` daje `about:blank`; lista z `devtools://` pomija ten cel; lista bez strony daje błąd. (2) Sposób uruchomienia samych 7 przypadków Edge na ALDER (Edge 158 headless, `--headless=new`, profil tymczasowy, bez konta i bez foregroundu): wszystkie 7 `ok`, w 5.1 i w pwsh; linii `SKIP fetch-interceptor-live: …` nie ma. Przypadków pulpitu ten bieg nie uruchamia. (3) `grep -n "9228" tools/check-checks-module.ps1` trafia tylko w przypadki, które nie dotyczą Edge headless (parametry przeglądarki kontroli), nie w `fetch-interceptor-live-*`. (4) Bramka dalej zielona; lista odroczona i linie `SKIP … deferred DW-409` bez zmian. Przypadki pulpitu: `not-applicable`, powód `live checks off`."""
+covers = ["R9"]
+after = [3]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Siedem przypadków Edge wraca do bramki: lista odroczona znika, SKIP = FAIL (zamyka DW-409)"
+description = """Druga połowa powrotu (Done when 4 i 5; AD-20, „`-NoDesktop`” i „Raport bramki”). Pierwszy krok: sprawdza, że lista odroczona istnieje (`$deferredEdgeCases`, linie `SKIP <przypadek>: deferred DW-409`, `DEFERRED excluded=<n>`, pole `deferred=` w linii `CHECKS` z epic-mapa-pokrycia, ticket 3.21); gdyby jej nie było, dzieli listę 15 nazw sam według ADR. Potem: (a) lista odroczona i jej gałąź znikają z `check-checks-module.ps1`; 7 przypadków biegnie pod `-NoDesktop` jak przypadki czyste; (b) każdy `SKIP` przypadku Edge w bramce (brak `msedge.exe`) to FAIL kroku z powodem; linie `SKIP fetch-interceptor-live: …` znikają, a w skrypcie nie zostaje żadne sprawdzenie „port zajęty” dla tych przypadków; (c) linia `DEFERRED excluded=` znika z checku; w `tools/run-gates.ps1` pole `deferred=` w linii `CHECKS` zostaje i `deferred` większe od 0 to FAIL; `CHECKS … deferred=0` w raporcie; `desktopExcluded` liczy tylko pulpit (16 z dwóch edycji); (d) test tekstu bramki (`RunGatesScriptTests`) pada, gdy krok L3 (`npm-test-edge`) jest w tabeli, a lista odroczona ma nazwę (przypadek na tekście w pamięci); (e) wpis DW-409 w `_bmad-output/initiative-mediastation-mvp/deferred-work.md` dostaje `status: resolved` z odsyłaczem do ticketu i commitu, razem z linią `Update`; wpis DW-419 (podział list) nie zmienia się.
+Zmienia też self-test `check-checks-module.ps1` i opis w nagłówku (linie o `fetch-interceptor-live-*` i `SKIP`) tak, by zgadzały się z kodem. Czas kroku `check-checks-module` rośnie o czas Edge; plan podaje czas z jednego biegu na ALDER, a decyzję o przyroście podejmuje Epic Lead w Notes epiki (AD-20, „Czas bramki”).
+Nie dodaje kroku `npm-test-edge` (ticket 8)."""
+verify = """(1) Pełna bramka na ALDER: `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`, brak linii `SKIP fetch-interceptor-live`, `GATE PASS`; siedem przypadków ma linie `CASE PASS` w obu edycjach. (2) Self-test bramki (5.1 i pwsh): zaślepka z `deferred=1` daje `FAIL` i `GATE FAIL`; zaślepka bez linii `NODESKTOP` dalej daje FAIL kroku. (3) Przypadek ujemny `check-checks-module`: ścieżka `msedge.exe` podmieniona w teście na nieistniejącą daje FAIL przypadku (a nie `SKIP`), bez zmiany pliku repo. (4) `RunGatesScriptTests`: przypadek ujemny „krok L3 w tabeli i lista odroczona z nazwą” pada; przypadek „lista usunięta” przechodzi. (5) `grep -n "deferredEdgeCases\\|deferred DW-409" tools` bez trafień w kodzie (komentarze historyczne dopuszczone). (6) `dotnet test --filter "Category!=Desktop"` zielone; wpis DW-409 zamknięty."""
+covers = ["R9"]
+after = [6]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Krok npm-test-edge w bramce i w ci.yml, linia EDGE i inwentarz vitest-edge"
+description = """Done when 1 i 5. Dodaje do tabeli kroków `tools/run-gates.ps1` wiersz `npm-test-edge` (`npm run test:edge` w `web/`, po `npm-contracts`; kolejność zależności danych jak w AD-20) z tym samym limitem, logiem, linią `PASS|FAIL`, udziałem w `GATE` i zaślepką self-testu co inne kroki. `Invoke-EdgeStep` znika razem z miejscem. Raport bramki ma linię `EDGE version=<x>`, którą skrypt przepisuje z logu kroku (linię wypisuje harness z ticketu 3); skrypt sam nie nazywa Edge (`RunGatesScriptTests`). Brak linii `EDGE` w logu przy zielonym kroku to FAIL kroku (strażnik, który nic nie znajduje, pada). Reporter JSON Vitest daje inwentarz `vitest-edge` (nazwa `<ścieżka od web/>#<describe > it>`, miejsce z epic-mapa-pokrycia, ticket 3.6) i linię `passed/failed/skipped` dla runnera; `skipped`, `pending` i `todo` większe od 0 to FAIL (każdy `SKIP` L3 to FAIL, Done when 5). `.github/workflows/ci.yml`: krok „Show the Edge version” zostaje (brak `msedge.exe` daje czerwony job), jego komentarz o „no Edge step yet” jest poprawiony; bramka loguje wersję Edge, z którą biegł L3. `ci.yml` nadal przekazuje tylko `-Ref`.
+Decision (2026-12-03 (auto), Sofia): ticket stoi po 7, bo bramka nie może mieć kroku L3 i niepustej listy odroczonej naraz; po 7 lista jest pusta. Przyrost czasu bramki (nowy krok, jedna konfiguracja Vitest, start Edge) mierzy plan na ALDER; o jego przyjęciu decyduje Epic Lead w Notes epiki (AD-20, „Czas bramki”). Budżet i limity (DW-410) są poza tym ticketem (epic-mapa-pokrycia, ticket 3.25)."""
+verify = """(1) Pełna bramka na ALDER: wiersz `PASS npm-test-edge <s> s`, linia `EDGE version=<x>` zgodna z wersją w logu kroku, `GATE PASS`; czas kroku i czas całej bramki w planie. (2) Self-test bramki (5.1 i pwsh): zaślepka kroku L3 z logiem bez linii `EDGE` daje FAIL; zaślepka z jednym `skipped` w raporcie JSON daje `GATE FAIL`; zaślepka z linią `EDGE` i zielonym raportem daje PASS. (3) `RunGatesScriptTests`: skrypt nie zawiera słowa `msedge` ani `Edge` poza opisem; `Invoke-EdgeStep` nie istnieje; krok L3 jest po `npm-contracts`. (4) Test `CiWorkflowTests` zielony i pilnuje, że workflow nie dostaje nowych parametrów bramki. (5) Plik inwentarza `vitest-edge` ma wpis przypadku z ticketu 4. (6) `dotnet test --filter "Category!=Desktop"` zielone. Bieg `ci.yml` na GitHubie: `not-applicable`, powód `live checks off` (odbiór U1 i U2 jest decyzją użytkownika w epic-bramka-i-ci)."""
+covers = ["R9"]
+after = [4, 7]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 9
+type = "story"
+title = "L3 Netflix: ekrany przeglądania (browse, browse-progress-row, profiles, login, search)"
+description = """Kontrakt drivera Netflixa na istniejących fixture'ach, część 1 (Done when 2 i 6; AD-19, „Przypadek L3 nie zależy od treści zrzutu”). Dla pięciu fixture'ów (`browse.html`, `browse-progress-row.html`, `profiles.html`, `login.html`, `search.html`) pliki `*.edge.test.ts` sprawdzają zachowanie, które zachodzi na każdym oczyszczonym zrzucie tego ekranu: nazwę ekranu, ring na widocznym elemencie, kierunek ruchu ringu na klawisze kierunku (przez koperty `action`) i odpowiedź na Back. Nie sprawdzają tytułów, liczby kart ani identyfikatorów jednego zrzutu (to L2). Ticket dokłada do `layout.css` reguły dla elementów tych ekranów i uzupełnia `screens.json`, jeśli któryś wpis brakuje. Przypadek dla fixture'u z `probe: true` jest wykonywany w bramce; liczba przypadków na plik jest w raporcie JSON.
+Przypadki wyprowadza plan z istniejących testów L2 tych ekranów w `web/page/drivers/netflix/*.test.ts` (te same zachowania, ale w prawdziwym układzie Edge). Plan zapisuje, których zachowań L2 nie da się powtórzyć w L3, z powodem.
+Nie zmienia drivera ani fixture'ów HTML; błąd drivera odkryty przez przypadek to wpis DW albo ticket naprawczy w epice (plan decyduje, bo zmiana drivera jest poza tą epiką)."""
+verify = """(1) `npm run test:edge` zielone: dla każdego z pięciu fixture'ów co najmniej przypadek nazwy ekranu, ringu na widocznym elemencie, kierunku ruchu i Back (liczby w planie z raportu JSON na plik). (2) Przypadek ujemny na kopii fixture'u (folder tymczasowy, `MS_FIXTURE_DIR`): usunięcie elementu, na którym driver stawia ring, daje czerwony przypadek ringu. (3) Żaden przypadek nie zawiera tytułu, nazwy profilu ani liczby kart z jednego zrzutu (przegląd w planie). (4) `npm test`, `npm run typecheck`, `dotnet test --filter "Category!=Desktop"` zielone; bramka `GATE PASS`, `vitest-edge` w raporcie z `skipped=0`."""
+covers = ["R9"]
+after = [8]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 10
+type = "story"
+title = "L3 Netflix: tytuł, okno modalne i ekran odtwarzania (title, modal, watch-audio-subtitle)"
+description = """Kontrakt drivera Netflixa, część 2. Te same rodzaje przypadków co w tickecie 9, dla `title.html`, `modal.html` i `watch-audio-subtitle.html`: nazwa ekranu, ring na widocznym elemencie, kierunek ruchu, Back (dla `modal` zamknięcie okna; dla ekranu odtwarzania zachowanie paska i panelu audio i napisów z drivera). Fixture'y `watch` biegną bez strumienia wideo (AD-19, „Czego L3 nie sprawdza”: DRM, foreground, dźwięk). Ticket dokłada do `layout.css` reguły dla tych ekranów. Zasady jak w 9: zachowanie wspólne dla każdego oczyszczonego zrzutu, bez treści jednego zrzutu.
+Nie zmienia drivera ani fixture'ów HTML."""
+verify = """(1) `npm run test:edge` zielone: dla każdego z trzech fixture'ów przypadki nazwy ekranu, ringu, kierunku i Back (lub zamknięcia okna), liczby w planie. (2) Przypadek ujemny na kopii fixture'u: usunięcie elementu docelowego ringu na `modal.html` daje czerwony przypadek. (3) Przegląd w planie: brak treści jednego zrzutu w asercjach. (4) `npm test`, `npm run typecheck`, `dotnet test --filter "Category!=Desktop"` zielone; bramka `GATE PASS`, `vitest-edge` z `skipped=0`."""
+covers = ["R9"]
+after = [9]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 11
+type = "story"
+title = "L3 Netflix: ekrany error i limit, żądanie do originu serwisu"
+description = """Kontrakt drivera Netflixa, część 3. Dla `error.html` i `limit.html`: nazwa ekranu `error` i `limit`, odpowiedź drivera na `limit` i `error` (to, co driver zgłasza hostowi; zachowanie wspólne dla każdego zrzutu), ring na widocznym elemencie (tam, gdzie ekran ma elementy do wybrania), Back. Do tego przypadek `<img src>` na origin serwisu w dokumencie fixture'u: harness daje mu `failRequest` i żadne żądanie nie wychodzi (AD-19, „Bez ruchu do serwisu”); przypadek sprawdza, że zdarzenie `Fetch.requestPaused` dla tego adresu zakończyło się `failRequest`, a nie `fulfillRequest` ani `continueRequest`. Ticket kończy kontrakt: po nim każdy z 10 plików `fixtures/*.html` jest użyty w co najmniej jednym przypadku L3 (test w harnessie porównuje listę z `screens.json`).
+Nie zmienia drivera ani fixture'ów HTML."""
+verify = """(1) `npm run test:edge` zielone: przypadki `error` i `limit`, przypadek `failRequest` dla `<img src>`. (2) Przypadek ujemny: harness w teście z błędną regułą (`continueRequest` dla origin serwisu, kopia w pamięci) daje czerwony przypadek `failRequest`. (3) Test pokrycia plików: usunięcie przypadków jednego fixture'u daje FAIL z nazwą pliku; na repo wszystkie 10 plików ma przypadek. (4) `npm test`, `npm run typecheck`, `dotnet test --filter "Category!=Desktop"` zielone; bramka `GATE PASS`, `vitest-edge` z `skipped=0`."""
+covers = ["R9"]
+after = [10]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 12
+type = "story"
+title = "tools/cdp.mjs: tryb account-read i pomocnik profilu serwisu"
+description = """Done when 3 (AD-19). Dodaje do klienta tryb `account-read` (sonda dryfu, pomiar ekranów): bez `Input.*`; `Page.navigate` tylko na ścieżki z listy dozwolonej trybu; klient słucha `Page.frameNavigated` i `Page.navigatedWithinDocument` głównej ramki, adres spoza listy zamyka Edge, a wynik to `error` (to łapie też nawigację z kliknięcia i przez `location.href`). Pomocnik, który startuje Edge na kopii profilu serwisu, zwraca tylko klienta w trybie `account-read` albo `account-manual` (nigdy `fixture`); kopia profilu to kod z `tools/netflix-probe-common.mjs` (`sourceProfile`, `EXCLUDED_DIRS`), przeniesiony do wspólnego miejsca bez zmiany zachowania. Port to `--remote-debugging-port=0` i `DevToolsActivePort` (ta sama reguła wiąże sondę dryfu, pomiar ekranów i ręczny zrzut). Lista dozwolonych ścieżek jest argumentem trybu; jej wartość dla Netflixa ustala epic-nocna-sonda-dryfu.
+`tools/cdp.test.mjs` dostaje przypadki trybu `account-read`: `Input.*` odrzucone, `Page.navigate` na ścieżkę spoza listy odrzucony, nawigacja przez `location.href` na adres spoza listy zamyka klienta z wynikiem `error`, adres z listy przechodzi. Pomocnik nie otwiera przeglądarki w teście (fałszywy serwer CDP).
+Nie uruchamia Edge na koncie ani na kopii profilu użytkownika."""
+verify = """(1) `node --test tools/cdp.test.mjs` zielone: wszystkie przypadki trybu `account-read` (w tym nawigacja przez `location.href`, `Page.navigatedWithinDocument` i adres spoza listy). (2) Pomocnik nie zwraca klienta w trybie `fixture` (przypadek ujemny). (3) `node --test tools/*.test.mjs` zielone. (4) `dotnet test --filter "Category!=Desktop"` i bramka zielone. Start Edge na kopii profilu serwisu i konto: `not-applicable`, powód `live checks off`."""
+covers = ["R9"]
+after = [8]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 13
+type = "story"
+title = "Strażnik L0: zakazane frameworki i lista 15 plików z ClientWebSocket (DW-404)"
+description = """Done when 3 (AD-19, „Strażnik zakazu” i „CDP w PowerShell”). Test źródeł w `tests/MediaStation.Core.Tests` (wzór: `No_playwright_package_in_any_project_or_web_package`, bez cechy `Desktop`) szuka `playwright`, `puppeteer`, `webdriverio`, `selenium` i `@vitest/browser` w każdym `*.csproj`, w każdym `package.json` poza `spike/` i w importach `tools/**/*.mjs` i `web/**/*.ts`; nie czyta `web/package-lock.json` (Vitest ma tam opcjonalnego peera `@vitest/browser-playwright`). Dziś test sprawdza tylko pierwsze słowo. Drugi test liczy pliki w `tools/` z `ClientWebSocket` (dziś 15; lista z DW-404: `bug23-monitor.ps1`, `check-browserhost-action.ps1`, `check-browserhost-adopt.ps1`, `check-browserhost-cdp-reset.ps1`, `check-browserhost-reconnect.ps1`, `check-browserhost-reload.ps1`, `check-checks-module.ps1`, `check-netflix-dpad/helpers.ps1`, `check-netflix-pause.ps1`, `check-netflix-playback.ps1`, `check-netflix-screens.ps1`, `check-shell-long-title.ps1`, `check-supervise.ps1`, `check-update.ps1`, `pause-measure.ps1`) i odrzuca każdy nowy plik spoza listy, z nazwą pliku w komunikacie. Plik z listy, który przeszedł na klienta wspólnego, może z niej zniknąć; lista nie rośnie. Plan potwierdza listę poleceniem `grep -rl ClientWebSocket tools` (plus `MediaStation.Checks.psm1`, który ma klienta w module: wchodzi do reguły jako wyjątek nazwany, bo to wspólny klient).
+Wpis DW-404 w `deferred-work.md` dostaje linię `Update` z datą i odsyłaczem do tego ticketu: strażnik pilnuje, że lista nie rośnie; migracja plików odbywa się przy okazji zmian innych ticketów (status `open`, właściciel bez zmian).
+Nie migruje żadnego z 15 plików."""
+verify = """(1) Przypadki ujemne na źródle w pamięci: nowy `*.csproj` z `Playwright`, `package.json` z `puppeteer`, import `selenium-webdriver` w `tools/x.mjs` i `@vitest/browser` w `web/x.ts` dają porażkę z nazwą pliku; `spike/package.json` z `playwright` nie daje. (2) Przypadek ujemny: 16. plik z `ClientWebSocket` w `tools/` daje porażkę z jego nazwą; usunięcie jednego z 15 z listy nie jest błędem. (3) Na repo oba testy zielone; lista z planu zgadza się z `grep`. (4) `dotnet test --filter "Category!=Desktop"` zielone, oba testy wśród wykonanych (nazwy w planie); bramka zielona. DW-404 ma linię `Update`."""
+covers = ["R9"]
+after = [12]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 14
+type = "story"
+title = "Luki mapy pokrycia z właścicielem tej epiki: test L3 albo zmieniony status"
+description = """Done when 6. Po epic-mapa-pokrycia istnieje `tools/coverage-map.json`. Ticket czyta mapę i wybiera pozycje, których `owner` to `epic-kontrakt-strony-headless` (AD-22 przypisuje tej epice luki stron Netflixa; tickety 3.15 i 3.10 tej epiki mapy je wskazują, np. kroki checków `check-netflix-screens`, `check-netflix-dpad` i `check-shell-long-title`, o ile mają status `gap`). Dla każdej takiej pozycji plan wybiera jedno z dwóch: (a) dopisuje przypadek L3 albo L4 i zmienia status na `covered` z nazwą z inwentarza (`vitest-edge:<ścieżka>#<przypadek>`), albo (b) zmienia status na `live-only` z powodem (DRM, dźwięk, układ prawdziwego serwisu, foreground) i zapisuje powód także w Notes epiki. Plan zaczyna od listy pozycji z mapy i podaje ją w pierwszej sekcji; gdyby lista była pusta, ticket kończy się wpisem „brak luk tej epiki” z datą (test mapy zielony) i nie zmienia nic poza Notes.
+Nie zmienia pozycji innych właścicieli ani schematu mapy. Nie dopisuje kroków do żadnego checku."""
+verify = """(1) Przed zmianą: `grep` albo `tools/coverage-map.json` pokazuje listę pozycji z `owner = epic-kontrakt-strony-headless` (zapisana w planie). (2) Po zmianie: żadna pozycja z tym właścicielem nie ma statusu `gap`; każda `covered` ma nazwę z inwentarza, a każda `live-only` ma `reason`. (3) Test mapy w bramce zielony z linią `MAP`; przypadek ujemny na kopii mapy: nazwa nieistniejącego testu `vitest-edge:` daje FAIL. (4) `npm run test:edge`, `dotnet test --filter "Category!=Desktop"` i bramka zielone. Pozycje żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R9"]
+after = [11, 13]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 15
+type = "story"
+title = "Refactor sweep"
+description = """Zamyka epikę. Czeka na wszystkie wpisy 1–14. Zakres ustala na starcie z planów i przeglądów, które epika odroczyła: tylko sprzątanie (zduplikowane pomocniki harnessu, wspólne stałe `layout.css`, nazwy, komentarze i nagłówki zgodne z kodem). Zakres wypchnięty z innego ticketu jest nowym ticketem, nie częścią sweepu. Sprawdza też, że komentarze w `tools/check-checks-module.ps1`, `tools/run-gates.ps1` i `.github/workflows/ci.yml` nie mówią o liście odroczonej ani o „no Edge step yet”.
+Decision (2026-12-03 (auto), Sofia): sweep jest domyślny dla epiki z więcej niż trzema wpisami i nie ma zamykającego testu E2E: `npm run test:edge` w bramce (ticket 8) i test mutacji (ticket 5) są zintegrowaną weryfikacją epiki."""
+verify = """(1) Zakres sweepu spisany w planie z odsyłaczami do planów i przeglądów, z których pochodzi; brak zmian zachowania. (2) `grep -rn "deferredEdgeCases\\|deferred DW-409\\|no Edge step yet" tools .github` bez trafień w kodzie i komentarzach. (3) `npm run test:edge`, `npm test`, `node --test tools/*.test.mjs`, `dotnet test --filter "Category!=Desktop"` i bramka zielone; liczby `passed` przed i po sweepie w planie są równe."""
+covers = ["R9"]
+after = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+hitl = false
+risk = "low"
