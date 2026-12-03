@@ -3,7 +3,7 @@ title: '.github/workflows/ci.yml: bramka przy każdym pushu i PR'
 type: chore
 ticket: '8'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'bfda4eb87b7b38dd363f90134055de53c7b0a2c9'
 route: full
 route_source: pinned
