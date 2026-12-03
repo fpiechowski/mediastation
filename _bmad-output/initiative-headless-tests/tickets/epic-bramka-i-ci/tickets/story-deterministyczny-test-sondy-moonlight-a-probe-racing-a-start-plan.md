@@ -3,7 +3,7 @@ title: 'Deterministyczny test sondy Moonlight (A_probe_racing_a_start)'
 type: bugfix
 ticket: '15'
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'b307d312da45802ee35f9f966e4dbbd722ff824c'
 route: full
 route_source: pinned
