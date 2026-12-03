@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-14"
 remote: "nimbalyst://MED-14"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Długie wciśnięcie Home wysyła klawisz Windows

@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-43"
 remote: "nimbalyst://MED-43"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kafelek „PC” otwiera aplikację Moonlight zamiast streamu na stałym hoście
