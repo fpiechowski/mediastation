@@ -4464,10 +4464,10 @@ status: open
 
 ### DW-410: Limit joba `ci.yml` (`timeout-minutes: 60`) jest równy limitowi jednego kroku bramki (`-StepTimeoutMinutes 60`), więc zawieszony krok kończy się anulowaniem joba bez raportu bramki.
 origin: niezależny review ticketu 2.8, 2026-12-03 (auto), Review 2.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
-location: `.github/workflows/ci.yml` (`timeout-minutes: 60`), `tools/run-gates.ps1:85` (`StepTimeoutMinutes = 60`), `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` (`JobProblems`: zakres 30–120, `GateCall`: tylko `-Ref ci`)
+location: `.github/workflows/ci.yml` (`timeout-minutes: 60`), `.github/workflows/release.yml:17` (`timeout-minutes: 60`; od ticketu 2.9 biegnie w nim cała bramka, potem pakiet i publikacja), `tools/run-gates.ps1:85` (`StepTimeoutMinutes = 60`), `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` (`JobProblems`: zakres 30–120, `GateCall`: tylko `-Ref ci`)
 source_spec: `initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-github-workflows-ci-yml-bramka-przy-kazdym-pushu-i-pr-plan.md`, `## Independent review`
 severity: low (dotyczy tylko zawieszonego kroku na runnerze; czas bramki na runnerze jest nieznany)
-reason: GitHub kończy job po 60 min, zanim bramka sama zatrzyma krok po 60 min i wypisze `FAIL <step>` i `GATE FAIL`. Wtedy log ma tylko "job cancelled", bez nazwy kroku. Intencja 2.8 przypina `timeout-minutes: 60` i zakazuje parametrów bramki, więc review tego nie zmienia. Możliwa poprawka po pierwszym biegu na GitHubie (zmierzony czas bramki): limit joba większy niż najgorszy przypadek bramki (np. 120) albo `-StepTimeoutMinutes` mniejszy od limitu joba, dozwolony w `GateCall`, z regułą w `CiWorkflowTests`, że limit joba > limit kroku.
+reason: GitHub kończy job po 60 min, zanim bramka sama zatrzyma krok po 60 min i wypisze `FAIL <step>` i `GATE FAIL`. Wtedy log ma tylko "job cancelled", bez nazwy kroku. Intencja 2.8 przypina `timeout-minutes: 60` i zakazuje parametrów bramki, więc review tego nie zmienia. Uzupełnienie 2026-12-03 (auto), Sofia (retro epic-bramka-i-ci, D6): ten sam limit ma job wydania w `release.yml:17`; decyzja po pierwszym biegu `ci.yml` (odbiór U1) obejmuje oba workflow. Możliwa poprawka po pierwszym biegu na GitHubie (zmierzony czas bramki): limit joba większy niż najgorszy przypadek bramki (np. 120) albo `-StepTimeoutMinutes` mniejszy od limitu joba, dozwolony w `GateCall`, z regułą w `CiWorkflowTests`, że limit joba > limit kroku.
 owner: epic-bramka-i-ci (Epic Lead decyduje po pierwszym biegu `ci.yml` w odbiorze)
 status: open
 
@@ -4497,4 +4497,58 @@ source_spec: `initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-g
 severity: low (tylko czas biegu; błąd rejestru npm w `BuildWeb` widać jako FAIL `dotnet-test`)
 reason: Cache `setup-node` nie trzyma `web/node_modules`, więc oba `npm ci` biegną od zera. Możliwa poprawka: krok `npm-ci` przed `dotnet-test` w bramce (zmiana bramki, także lokalnej) albo pominięcie `npm ci` w `BuildWeb`, gdy `node_modules` jest aktualne. Decyzja po zmierzeniu czasu bramki na runnerze (DW-410).
 owner: epic-bramka-i-ci (Epic Lead decyduje przy dopracowaniu epiki)
+status: open
+
+### DW-414: `MoonlightQuitLoopTests` (4 testy) mają ten sam wyścig co DW-405: `AdvanceUntil` zaraz po `CloseApp`, zanim wątek `Stop` odczyta czas startu `quit`; `An_answer_in_the_quit_log_and_a_client_that_waits_for_quit_leave_stopping_after_about_a_second` jest czerwony w pełnej bramce na `master`.
+origin: retro epic-bramka-i-ci, D15 i T5, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightQuitLoopTests.cs:38`, `:62`, `:86`, `:111` (granica `< 1.6 s` w linii 114)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/epic-bramka-i-ci-retrospective.md`, D15, T5
+severity: medium (bramka na końcowym `master` jest czerwona; bez poprawki `ci.yml` bywa losowo czerwony)
+reason: Bieg retro (`ced37ca`): `failed: MediaStation.Core.Tests.MoonlightQuitLoopTests.An_answer_in_the_quit_log_and_a_client_that_waits_for_quit_leave_stopping_after_about_a_second`, komunikat `stopped after 00:00:01.6000000`. Test woła `AdvanceUntil` zaraz po `CloseApp`, zanim wątek `Stop` odczyta czas startu `quit`, więc zegar testu ucieka o 0,1 s na krok. Ticket 2.11 (DW-405) naprawił tylko `MoonlightHostTests`; cztery testy `MoonlightQuitLoopTests` mają ten sam kształt i zero `WaitLog`. Zakres: każdy z czterech testów czeka na wpis `moonlightQuit` przed `AdvanceUntil` (jak `2e3024d`), bez luzowania asercji, `src/` bez zmian, chyba że plan wskaże wyścig w produkcji; plan szuka tego kształtu także w innych klasach Moonlight. Dowód: klasa 5 z 5 i pełna bramka `GATE PASS`.
+owner: epic-bramka-i-ci (ticket 2.13)
+status: open
+
+### DW-415: `MoonlightHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start` zależy od czasu (`Task.Delay(20)`, `Stop` po wyścigu) i bywa czerwony w pełnym biegu.
+origin: retro epic-bramka-i-ci, D4 i T2, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightHostTests.cs:1634-1661` (czerwień w linii 1647); wzór: `tests/MediaStation.Core.Tests/NativeAppHostTests.cs:699-756`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/epic-bramka-i-ci-retrospective.md`, D4, T2; powiązane DW-395, DW-408
+severity: medium (test czerwony w merge checku ticketu 2.2 i w biegu 3 z 5 ticketu 2.11: `The start did not complete.` po 15 s)
+reason: Ticket 2.12 przepisał tylko wersję Native i dodał deterministyczny test z `BlockFirstImagePaths`. Poprawka produktu `424e2e0` jest we wspólnym `ProcessAppHost<TSession>`, więc Moonlight nie ma deterministycznego testu tej poprawki. Zakres: test jak w 2.12 dla Native: bez `Task.Delay`, wariant z `BlockFirstImagePaths`, bez `Stop` po wyścigu (DW-408 zostaje otwarty). Dowód: klasa `MoonlightHostTests` 5 z 5 i pełny bieg 5 z 5 z kodem 0.
+owner: epic-bramka-i-ci (ticket 2.15)
+status: open
+
+### DW-416: `ci.yml` nie zachowuje artefaktów: przy czerwonej bramce zostaje 20 linii logu na krok, a TRX i pełne logi zostają w `%TEMP%` runnera.
+origin: retro epic-bramka-i-ci, D8 i A7, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/ci.yml`, `tests/MediaStation.Core.Tests/CiWorkflowTests.cs:20` (zakaz `upload-artifact`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/epic-bramka-i-ci-retrospective.md`, D8, A7
+severity: low
+reason: `CiWorkflowTests` zabrania `upload-artifact` (AD-20: bez artefaktów). Czerwony bieg na runnerze daje więc tylko ogon logu kroku. Możliwa poprawka po pierwszym czerwonym biegu na GitHubie: dopuścić artefakt z TRX tylko przy porażce i zapisać to w AD-20 (Above the epic) oraz w teście. Decyzja po odbiorze U1 i U2.
+owner: epic-bramka-i-ci (Epic Lead decyduje po odbiorze)
+status: open
+
+### DW-417: Commit w PR uruchamia bramkę dwa razy (`push: ['**']` i `pull_request`), a `concurrency` jest zabronione.
+origin: retro epic-bramka-i-ci, D9 i A7, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/ci.yml:6-10`, `tests/MediaStation.Core.Tests/CiWorkflowTests.cs:20`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/epic-bramka-i-ci-retrospective.md`, D9, A7; plan 2.8 (linia 109); powiązany DW-413
+severity: low (tylko czas i koszt biegów; bramka biegnie ok. 15 min na ALDER)
+reason: Wyzwalacze `push` na wszystkich gałęziach i `pull_request` dają dwa biegi na jeden commit w PR. `CiWorkflowTests` nie dopuszcza `concurrency`. Możliwa poprawka: `concurrency` z `cancel-in-progress` albo `push` tylko dla `master` plus `pull_request`; zmiana wymaga decyzji w AD-20 i w teście. Decyzja razem z DW-413, po zmierzeniu czasu bramki na runnerze (DW-410).
+owner: epic-bramka-i-ci (Epic Lead decyduje po odbiorze U1)
+status: open
+
+### DW-418: Stare pliki ze starego biegu mogą wejść do liczenia bramki: czyszczenie folderów TRX i self-testów biegnie z `ErrorActionPreference = Continue`, a `Get-TrxCounts` czyta TRX rekursywnie.
+origin: retro epic-bramka-i-ci, D10 i A7, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1:197`, `:581-582`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/epic-bramka-i-ci-retrospective.md`, D10, A7
+severity: low (zablokowany plik zdarza się rzadko; na czystym runnerze nie ma starych plików)
+reason: Zablokowany plik ze starego biegu zostaje po czyszczeniu i jest liczony; stary `check-netflix-pause-*.out.txt` spełnia strażnika DW-217. Możliwa poprawka: czyszczenie z `-ErrorAction Stop` (porażka kroku, gdy nie da się wyczyścić) albo świeży podfolder na bieg, z którego `Get-TrxCounts` czyta tylko ten folder.
+owner: epic-bramka-i-ci (Epic Lead decyduje; epiki 3 i 4 dopiszą kroki do bramki)
+status: open
+
+### DW-419: Lista `-NoDesktop` w `check-checks-module.ps1` jest sprawdzona tylko częściowo: przypadek `nodesktop-cases-named` sprawdza, że nazwa ma wywołanie `Report -Name`, nie że wywołanie leży w gałęzi `-not $NoDesktop`.
+origin: retro epic-bramka-i-ci, D11 i A7, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1:170-174`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/epic-bramka-i-ci-retrospective.md`, D11, A7
+severity: low
+reason: Nowy przypadek pulpitu spoza listy pobiegnie pod `-NoDesktop` i w bramce może otworzyć okno. Możliwa poprawka: przypadek `nodesktop-cases-named` czyta AST i wymaga, żeby wywołanie `Report -Name <nazwa z listy>` leżało w gałęzi `-not $NoDesktop`.
+owner: epic-bramka-i-ci (Epic Lead decyduje; powiązane z AD-20 o zakresie `-NoDesktop`, Above the epic)
 status: open

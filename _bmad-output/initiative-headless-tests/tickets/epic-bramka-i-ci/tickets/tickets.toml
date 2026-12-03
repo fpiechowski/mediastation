@@ -153,3 +153,71 @@ covers = ["R7", "R8"]
 after = [8, 9]
 hitl = false
 risk = "low"
+
+# Remediacja po retro (2026-12-03, Sofia, (auto)): tickety 13-17, kolejność budowy T5, T1, T2, T3, T4.
+# Źródło: epic-bramka-i-ci-retrospective.md, tabela „Nowe tickety tej epiki”.
+
+[[entry]]
+id = 13
+type = "story"
+title = "MoonlightQuitLoopTests czekają na wpis quit (wyścig DW-405)"
+description = """Zamyka DW-414 (retro D15, T5). Test `MoonlightQuitLoopTests.An_answer_in_the_quit_log_and_a_client_that_waits_for_quit_leave_stopping_after_about_a_second` był czerwony w pełnej bramce na `master` (`ced37ca`): `stopped after 00:00:01.6000000` wobec granicy `< 1.6 s` (`tests/MediaStation.Core.Tests/MoonlightQuitLoopTests.cs:114`). Przyczyna ta sama co w DW-405: test woła `AdvanceUntil` zaraz po `CloseApp`, zanim wątek `Stop` odczyta czas startu `quit`, więc zegar testu ucieka o 0,1 s na krok. Ticket 2.11 naprawił tylko `MoonlightHostTests`. Zakres: każdy z czterech testów klasy (linie 38, 62, 86, 111) czeka na wpis `moonlightQuit` (`rig.WaitLog`) przed `AdvanceUntil`, jak w `2e3024d`; asercje bez luzowania; `src/` bez zmian, chyba że plan wskaże wyścig w produkcji. Plan szuka tego kształtu (`AdvanceUntil` zaraz po `CloseApp` bez `WaitLog`) także w innych klasach Moonlight i zapisuje wynik `grep`; znalezione trafienia tej samej klasy naprawia tu, a inne wpisuje do DW. Test nie ma cechy `Desktop`.
+Pliki, które ticket edytuje: `tests/MediaStation.Core.Tests/MoonlightQuitLoopTests.cs` (ewentualnie inne pliki testów Moonlight z trafieniem `grep`, ale nie `MoonlightHostTests.cs`: ten należy do ticketu 15) i wpis DW-414 w `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (tylko ten wpis; status i `Update`). Wpis DW-414 już istnieje (dopisała go Sofia); nie zmienia numeracji.
+Decision (2026-12-03 (auto), Sofia): ticket jest pierwszy w remediacji, bo bez niego `master` nie ma zielonej bramki, a odbiór U1 (pierwszy bieg `ci.yml`) mógłby być losowo czerwony. Id 13 to następny wolny; `after` puste."""
+verify = """(1) `MoonlightQuitLoopTests` osobno 5 z 5 zielone (kody wyjścia w planie), bez zmiany kodu między biegami. (2) Czerwona asercja przed poprawką: plan zapisuje nazwę testu i komunikat (`stopped after 00:00:01.6000000` albo odpowiednik), na bazie, nie błąd kompilacji. (3) Pełna bramka `pwsh -NoProfile -File tools/run-gates.ps1` kończy się `GATE PASS`, `failed=0 skipped=0`; to jedyny pełny bieg, bez powtarzania po czerwieni. (4) `git diff --stat` pokazuje tylko pliki testów Moonlight, `deferred-work.md` (DW-414) i plan; `src/` bez zmian, chyba że plan nazwał błąd produktu. (5) Wynik `grep` kształtu `AdvanceUntil` po `CloseApp` bez `WaitLog` w testach Moonlight jest w planie. (6) DW-414 ma status `done` z datą i `Update`. Punkty żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R8"]
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 14
+type = "story"
+title = "Self-test bramki biegnie w CI i ma brakujące przypadki"
+description = """Zamyka D1 i D2 retro (T1). Dziś żaden test automatyczny nie uruchamia `tools/run-gates.ps1 -SelfTest`: `ci.yml` woła tylko `-Ref ci`, a `CiWorkflowTests` zabrania innych przełączników; self-test biegnie tylko z ręcznego wpisu `merge_checks`, więc regresja w parsowaniu TRX albo w werdykcie przejdzie przez CI. Ticket dodaje test xUnit w `MediaStation.Core.Tests` bez cechy `Desktop`, który uruchamia `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` (wzór: `CheckInventoryTests.cs:145-180`) i wymaga wyjścia 0 oraz linii `SELFTEST PASS`. Self-test (dziś 17 przypadków) dostaje przypadki: limit czasu kroku (`Invoke-TimedChild`, `Stop-OwnTree`), brak hosta PowerShell, TRX niepoprawny jako XML, wynik TRX `Error`, `Timeout`, `Aborted`. Plan wybiera miejsce testu (nowa klasa albo `RunGatesScriptTests`) i zapisuje wybór; `-SelfTest` bramki nie woła `run-all-check-selftests.ps1` ani żywego checku (AD-20), nie uruchamia aplikacji ani Edge.
+Pliki, które ticket edytuje: `tools/run-gates.ps1` (tylko przypadki `-SelfTest`, ewentualnie funkcje, które trzeba oddzielić do testu), `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` albo nowy plik w tym folderze. Nie edytuje `ci.yml`, `CiWorkflowTests.cs` ani `deferred-work.md`.
+Decision (2026-12-03 (auto), Sofia): ticket po tickecie 13 (`after`), bo jego dowód (pełna bramka `GATE PASS` i pomiar czasu kroku `dotnet-test`) wymaga zielonego `master`. Wybór między testem xUnit a osobnym krokiem bramki zostaje planowi (otwarte pytanie 3 retro); oba dają self-test w CI. Zmierzony przyrost czasu kroku `dotnet-test` idzie do planu jako wejście do DW-410."""
+verify = """(1) Nowy test w `MediaStation.Core.Tests` bez cechy `Desktop` zielony: uruchamia `run-gates.ps1 -SelfTest` i wymaga wyjścia 0 i `SELFTEST PASS`; wśród wykonanych w `dotnet test --filter "Category!=Desktop"`. (2) Test jest czerwony, gdy jeden przypadek self-testu jest zepsuty: kopia skryptu w pamięci albo w folderze tymczasowym z odwróconą asercją jednego przypadku daje wyjście różne od 0 i test pada (nazwa testu i komunikat w planie, nie błąd kompilacji). (3) Self-test ma nowe przypadki: limit czasu kroku, brak hosta PowerShell, TRX niepoprawny XML, wyniki `Error`, `Timeout`, `Aborted`; każdy daje `FAIL` i `GATE FAIL` (liczba przypadków w planie wobec 17 dziś). (4) `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` i to samo w Windows PowerShell 5.1: exit 0. (5) Pełna bramka kończy się `GATE PASS`; zmierzony przyrost czasu kroku `dotnet-test` w planie (DW-410). (6) `git diff --stat`: tylko pliki z opisu i plan. Punkty żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R10"]
+after = [13]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 15
+type = "story"
+title = "Deterministyczny test sondy Moonlight (A_probe_racing_a_start)"
+description = """Zamyka DW-415 (retro D4, T2). `MoonlightHostTests.A_probe_racing_a_start_gives_one_session_and_no_process_start` (`tests/MediaStation.Core.Tests/MoonlightHostTests.cs:1634-1661`) nadal zależy od czasu (`Task.Delay(20)`, `Stop` po wyścigu) i był czerwony w merge checku ticketu 2.2 oraz w biegu 3 z 5 ticketu 2.11 (`The start did not complete.`, linia 1647). Ticket 2.12 przepisał tylko wersję Native (`NativeAppHostTests.cs:699-756`) i dodał deterministyczny test z `BlockFirstImagePaths`; poprawka produktu `424e2e0` leży we wspólnym `ProcessAppHost<TSession>`. Zakres: test Moonlight jak w 2.12 dla Native: bez `Task.Delay`, wariant z `BlockFirstImagePaths`, bez `Stop` po wyścigu (DW-408 zostaje otwarty). `src/` bez zmian, chyba że plan wskaże wyścig w produkcji.
+Pliki, które ticket edytuje: `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` i wpis DW-415 w `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (tylko ten wpis; status i `Update`). Nie edytuje `MoonlightQuitLoopTests.cs` (ticket 13) ani wspólnego pomocnika testów (rig); jeśli plan musi zmienić pomocnika, który zmienia też ticket 13, ten ticket czeka na jego merge i plan to zapisuje.
+Decision (2026-12-03 (auto), Sofia): ticket niezależny od 13 i 14 (inne pliki); wpis DW-415 dopisała Sofia z retro, więc ticket go tylko zamyka. Kolejność budowy: po tickecie 14, żeby bramka biegła na zielonym `master`."""
+verify = """(1) Klasa `MoonlightHostTests` 5 z 5 zielona (kody wyjścia w planie), bez zmiany kodu między biegami; pełny `dotnet test --filter "Category!=Desktop"` 5 z 5 z kodem 0 (wyjątek od reguły „raz”: stabilizacja flaky testu jest celem ticketu). (2) Nowy test nie zawiera `Task.Delay` ani `Stop` po wyścigu; czeka na stan (czytanie diffu). (3) Czerwona asercja na starej logice: test z `BlockFirstImagePaths` pada na bazie bez poprawki produktu `424e2e0` (cofnięcie jej w kopii roboczej bez commitu) z komunikatem zapisanym w planie, albo plan podaje, dlaczego tego nie da się zrobić, i pokazuje test przez istniejący interfejs. (4) `git diff --stat`: tylko `MoonlightHostTests.cs`, `deferred-work.md` (DW-415) i plan; `src/` bez zmian, chyba że plan nazwał błąd produktu. (5) DW-415 ma status `done` z datą i `Update`. Punkty żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R8"]
+after = []
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 16
+type = "story"
+title = "Strażnik L0 widzi API Win32 z DW-411"
+description = """Zamyka D3 retro (T3), DW-411 i część DW-407. Od ticketu 2.9 (`94dfe47`) także `release.yml` woła bramkę, więc testy `MediaStation.App.Tests` bez cechy `Desktop`, które tworzą obiekty Win32, biegną i przy wydaniu, i w `ci.yml`; wpis DW-411 nadal mówi, że `release.yml` uruchamia tylko testy Core. Strażnik L0 (`DesktopTraitGuardTests.cs:18-32`) tych API nie zna (0 trafień `SystemEvents`). Zakres: lista API strażnika dostaje `SystemEvents`, `RegisterPowerSettingNotification` i okno message-only (`CreateWindowEx`/`HWND_MESSAGE`). Każda klasa, którą to złapie (`PowerNotificationsHarnessTests`, `SessionEndSignalSourceTests`, `SystemEventsDisplayChangeSourceTests`, `Win32MonitorLookupTests`; plan zapisuje wynik strażnika co do jednej), ma cechę `Desktop` albo stoi na jawnej liście wyjątków strażnika z powodem `(auto)`. Plan wybiera wariant z dowodu (czy klasa potrzebuje sesji interaktywnej) i go zapisuje; ostateczny wynik na runnerze (czy te klasy biegną na `windows-latest`) daje odbiór U1 retro. Wpis DW-411 dostaje aktualny powód: od 2.9 `release.yml` też je uruchamia (i status, jeśli plan go zamyka).
+Pliki, które ticket edytuje: `tests/MediaStation.Core.Tests/DesktopTraitGuardTests.cs`, cztery pliki w `tests/MediaStation.App.Tests/` (tylko cecha `Desktop`, jeśli plan wybierze cechę) i wpis DW-411 (oraz uwaga przy DW-407) w `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Nie edytuje `tools/run-gates.ps1` ani workflowów.
+Decision (2026-12-03 (auto), Sofia): wariant (cecha albo lista wyjątków) zostaje planowi, bo zależy od tego, czy klasa naprawdę potrzebuje pulpitu; cecha `Desktop` usuwa test z `desktopExcluded=110`, więc plan zapisuje nową liczbę. Niezależny od 13–15 (inne pliki)."""
+verify = """(1) Test strażnika L0 ma czerwone asercje na łańcuchu w pamięci dla każdego nowego API (`SystemEvents`, `RegisterPowerSettingNotification`, okno message-only) w klasie bez cechy `Desktop`; zielone dla klasy z cechą albo z wpisem na liście wyjątków. (2) Strażnik na repo przechodzi: każda z czterech klas (plan podaje wynik co do jednej) ma cechę `Desktop` albo wpis na liście wyjątków z powodem `(auto)`. (3) `dotnet test --filter "Category!=Desktop"` zielone raz; `desktopExcluded` w linii `DOTNET` w planie z nową liczbą wobec 110; pełna bramka `GATE PASS`. (4) DW-411 ma aktualny powód z `release.yml` (od 2.9) i datę `Update`. (5) `git diff --stat`: tylko pliki z opisu i plan. (6) Wynik na runnerze: `not-applicable`, powód `brak pushu w buildzie`; sprawdza go odbiór U1. Punkty żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R8"]
+after = []
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 17
+type = "story"
+title = ".gitattributes: stałe końce linii deferred-work.md"
+description = """Zamyka D5 retro (T4). `_bmad-output/initiative-mediastation-mvp/deferred-work.md` stracił CRLF w merge'u `c7a5b52` (ticket 2.2): oba rodzice miały CRLF, wynik ma 0; ticket 2.3 zrobił wcześniej ten sam obrót i go cofnął (`547e1e9`, `d417dbc`). `.gitattributes` nie ma reguły dla tego pliku, a `core.autocrlf=true`, więc następna edycja z CRLF obróci plik znowu i zgubi `blame`. Zakres: reguła w `.gitattributes` dla tego jednego pliku z jedną wybraną końcówką. Zalecenie: `text eol=lf`, bo indeks i drzewo robocze na `master` mają dziś LF (`git ls-files --eol`: `i/lf w/lf`), więc reguła nie wymaga commita normalizacji treści, a równoległe edycje wpisów DW nie obracają pliku. Plan może wybrać CRLF tylko z dowodem; wtedy jeden osobny commit normalizacji idzie po scaleniu ticketów 13, 15 i 16 (edytują ten plik). Ticket sprawdza `git add --renormalize` (bez commitu zmian poza regułą i ewentualną normalizacją) i zapisuje wynik.
+Pliki, które ticket edytuje: `.gitattributes` (jedna reguła z komentarzem). Przy wariancie LF nie dotyka `deferred-work.md`.
+Decision (2026-12-03 (auto), Sofia): wariant LF zalecony, bo zero obrotu i zero konfliktu z ticketami 13, 15, 16; wcześniejsza treść pliku (CRLF w `c0b5c1c`) nie jest powodem do kolejnego obrotu 8959 linii. Retro A7 każe dopisać DW po T4; ponieważ wpisy DW-414 do DW-419 już dopisano na LF bez obrotu (diff +56/−2), kolejność nie ma znaczenia przy wariancie LF."""
+verify = """(1) `git ls-files --eol _bmad-output/initiative-mediastation-mvp/deferred-work.md` pokazuje wybraną końcówkę (`i/lf w/lf attr/text eol=lf` dla zalecanego wariantu). (2) `git check-attr -a _bmad-output/initiative-mediastation-mvp/deferred-work.md` pokazuje regułę. (3) `git diff --ignore-cr-at-eol` na pliku bez zmian treści; `git add --renormalize _bmad-output/initiative-mediastation-mvp/deferred-work.md` nie dodaje zmian poza dozwoloną normalizacją (wynik `git status` w planie). (4) Próba w katalogu tymczasowym albo na kopii: zapis pliku z CRLF i `git add` daje w indeksie wybraną końcówkę (kopia z folderu tymczasowego, bez commitu w repo). (5) `git diff --stat`: tylko `.gitattributes` (i ewentualny commit normalizacji, nazwany w planie) oraz plan. Punkty żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R8"]
+after = []
+hitl = false
+risk = "low"
