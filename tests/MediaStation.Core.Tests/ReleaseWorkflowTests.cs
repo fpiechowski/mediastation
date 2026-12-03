@@ -178,9 +178,17 @@ public class ReleaseWorkflowTests
         "gate-after-package" => (Replace(Replace(workflow, GateStep, string.Empty), "      - name: Check the package\n", GateStep + "      - name: Check the package\n"), script),
         "gate-before-node" => (Replace(Replace(workflow, GateStep, string.Empty), "      - name: Set up Node\n", GateStep + "      - name: Set up Node\n"), script),
         "publish-not-last" => (workflow.TrimEnd() + "\n\n      - name: After the publish\n        run: Write-Host done\n", script),
-        "script-without-desktop-filter" => (workflow, Replace(script, "--filter \"Category!=Desktop\"", "--filter \"Category!=None\"")),
+        "script-without-desktop-filter" => (workflow, BreakDotnetTestFilter(script)),
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
+
+    // Only the dotnet-test row loses its filter: the synopsis of the script keeps the words, so a rule that reads any text passes.
+    private static string BreakDotnetTestFilter(string script)
+    {
+        var broken = Regex.Replace(script, "(Name = 'dotnet-test';[^\n]*)--filter \"Category!=Desktop\"", "$1--filter \"Category!=None\"");
+        Assert.NotEqual(script, broken);
+        return broken;
+    }
 
     private static (string Rule, string Expected)[] Expect(string row) => row switch
     {
@@ -248,8 +256,9 @@ public class ReleaseWorkflowTests
             }
         }
 
-        // The tests that the gate runs must leave out the Desktop tests: a runner has no real desktop.
-        if (!gateScriptText.Contains("test MediaStation.slnx --filter \"Category!=Desktop\"", StringComparison.Ordinal))
+        // The tests that the gate runs must leave out the Desktop tests: a runner has no real desktop. The filter must stand in the
+        // dotnet-test row of the step table; the same words in the synopsis of the script do not count.
+        if (!Regex.IsMatch(gateScriptText, "Name = 'dotnet-test';[^\n]*test MediaStation\\.slnx --filter \"Category!=Desktop\""))
         {
             problems.Add("tools/run-gates.ps1 has no dotnet-test step with --filter \"Category!=Desktop\": the Desktop tests must stay out of the gate");
         }
@@ -529,19 +538,6 @@ public class ReleaseWorkflowTests
     private static string ScalarOf(YamlNode? node) => (node as YamlScalarNode)?.Value ?? string.Empty;
 
     private static string RunOf(YamlMappingNode step) => ScalarOf(Child(step, "run"));
-
-    private static int IndexOf(YamlMappingNode[] steps, Func<YamlMappingNode, bool> match)
-    {
-        for (var i = 0; i < steps.Length; i++)
-        {
-            if (match(steps[i]))
-            {
-                return i;
-            }
-        }
-
-        throw new Xunit.Sdk.XunitException("no step matches");
-    }
 
     private static YamlMappingNode LoadWorkflow()
     {
