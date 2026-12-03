@@ -66,8 +66,9 @@ public class RunGatesScriptTests
         var mapLine = script.IndexOf("'MAP covered={0} live-only={1} gap={2}'", StringComparison.Ordinal);
         var gatePass = script.IndexOf("Write-Host 'GATE PASS'", StringComparison.Ordinal);
         Assert.True(checksLine >= 0 && checksLine < mapLine && mapLine < gatePass, "the MAP report line must be in the script after the CHECKS line and before 'GATE PASS'.");
-        var pureStepsCall = script.IndexOf("Get-PureCheckSteps -TrxDir", StringComparison.Ordinal);
-        Assert.True(pureStepsCall > 0, "Get-GateSteps must add the steps of the pure checks (after the row selftests).");
+        // The steps of the pure checks are added inside Get-GateSteps on the row selftests, so the last row of the table (coverage-map) is the last step that runs.
+        var callLine = Assert.Single(script.Split('\n'), line => line.Contains("Get-PureCheckSteps -TrxDir", StringComparison.Ordinal) && line.Contains("foreach", StringComparison.Ordinal));
+        Assert.Contains("if ($row.Name -eq 'selftests')", callLine, StringComparison.Ordinal);
     }
 
     [Fact]

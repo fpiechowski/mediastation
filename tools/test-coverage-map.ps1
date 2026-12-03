@@ -15,7 +15,7 @@
     Rules of the steps (AST, no run): each tools/check-*.ps1 that assigns `$Steps` does it once, at the top level, with a literal @('<id>', ...) of strings
     without doubles. Each step of such a check has one item `<check>#<step>`, and each item `<check>#<step>` has a step in a declaration (bijection).
 
-    Not checked yet: the inventory of the tests (3.5), the items `desktop:` against their source (3.20, 3.21), a call of Write-StepResult for each step
+    Not checked yet: the encoding of the map file (ASCII only, no BOM: DW-NEW-3.3-1), the inventory of the tests (3.5), the items `desktop:` against their source (3.20, 3.21), a call of Write-StepResult for each step
     and a check without `$Steps` (3.22). An item `desktop:` gets the schema check only.
 
     Output: one line `FAIL <where>: <problem>` for each problem (<where> is the id of an item, the name of a check without .ps1, or `map`), then
@@ -52,11 +52,11 @@ if ($ToolsDir -eq '') { $ToolsDir = $PSScriptRoot }
 
 $itemFields = @('id', 'status', 'tests', 'reason', 'owner', 'excluded', 'needsPerson', 'run')
 $statuses = @('covered', 'live-only', 'gap')
-$testNamePattern = '^(dotnet|vitest|vitest-edge|node|selftest|check):.+$'
-$ownerPattern = '^(epic-[a-z0-9][a-z0-9-]*|[0-9]+\.[0-9]+|backlog-[0-9]+)$'
-$stepIdPattern = '^[0-9A-Za-z][0-9A-Za-z-]*$'
-$checkItemPattern = '^(check-[a-z0-9-]+)#([0-9A-Za-z][0-9A-Za-z-]*)$'
-$desktopItemPattern = '^desktop:\S+$'
+$testNamePattern = '^(dotnet|vitest|vitest-edge|node|selftest|check):.+\z'
+$ownerPattern = '^(epic-[a-z0-9][a-z0-9-]*|[0-9]+\.[0-9]+|backlog-[0-9]+)\z'
+$stepIdPattern = '^[0-9A-Za-z][0-9A-Za-z-]*\z'
+$checkItemPattern = '^(check-[a-z0-9-]+)#([0-9A-Za-z][0-9A-Za-z-]*)\z'
+$desktopItemPattern = '^desktop:\S+\z'
 
 function Test-IsText {
     # A string with at least one character that is not white space.
@@ -102,7 +102,7 @@ function Get-ItemProblems {
         elseif ($Item.owner -isnot [string] -or $Item.owner -cnotmatch $ownerPattern) { $problems.Add('owner must be epic-<slug>, a ticket ref <n>.<m> or backlog-<n>') }
     }
     elseif ($isGap) { $problems.Add('a gap item needs an owner') }
-    if ((& $has 'excluded') -and ($Item.excluded -isnot [string] -or $Item.excluded -cnotmatch '^DW-[0-9]+$')) { $problems.Add('excluded must be DW-<n>') }
+    if ((& $has 'excluded') -and ($Item.excluded -isnot [string] -or $Item.excluded -cnotmatch '^DW-[0-9]+\z')) { $problems.Add('excluded must be DW-<n>') }
     if ((& $has 'needsPerson') -and ($Item.needsPerson -isnot [bool] -or $Item.needsPerson -ne $true)) { $problems.Add('needsPerson must be true when it is present') }
     if (& $has 'run') {
         if ($Item.run -isnot [string]) { $problems.Add('run must be a string') }
@@ -182,7 +182,8 @@ function Get-CoverageMapReport {
     $mapLine = $null
     $map = $null
     try { $map = [System.IO.File]::ReadAllText($MapFile) | ConvertFrom-Json }
-    catch { $problems.Add('FAIL map: the file is not readable JSON: ' + $_.Exception.Message) }
+    catch { $problems.Add('FAIL map: the file is not readable JSON: ' + ($_.Exception.Message -replace '\s+', ' ')) }
+    if ($null -eq $map -and $problems.Count -eq 0) { $problems.Add('FAIL map: the file has no top-level object') }
     $items = @()
     $itemsOk = $false
     if ($null -ne $map) {
@@ -289,34 +290,34 @@ function Invoke-SelfTest {
     # Kind 'copy': the map of the repository with a change, the real folder of the checks. Kind 'fixture': a map text and fake check files.
     $cases = @(
         @{ Name = 'repo-copy'; Kind = 'copy'; Change = { param($m) }; Code = 0; Has = @('MAP covered=', 'MAPTEST PASS'); NoFail = $true }
-        @{ Name = 'step-item-removed'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items | Where-Object { $_.id -cne 'check-release-package#3' }) }; Code = 1; Fail = @('check-release-package#3') }
-        @{ Name = 'item-without-step'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'check-release-package#7'; status = 'covered'; tests = @('dotnet:A.B.C') }) }; Code = 1; Fail = @('check-release-package#7') }
-        @{ Name = 'gap-without-owner'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#1').status = 'gap' }; Code = 1; Fail = @('check-release-package#1') }
-        @{ Name = 'live-only-without-reason'; Kind = 'copy'; Change = { param($m) [void](& $itemOf $m 'check-release-package#4').PSObject.Properties.Remove('reason') }; Code = 1; Fail = @('check-release-package#4') }
-        @{ Name = 'excluded-without-dw'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4') | Add-Member -NotePropertyName excluded -NotePropertyValue '418' }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'step-item-removed'; Text = 'the step has no item in the map'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items | Where-Object { $_.id -cne 'check-release-package#3' }) }; Code = 1; Fail = @('check-release-package#3') }
+        @{ Name = 'item-without-step'; Text = 'the item has no step in a $Steps declaration'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'check-release-package#7'; status = 'covered'; tests = @('dotnet:A.B.C') }) }; Code = 1; Fail = @('check-release-package#7') }
+        @{ Name = 'gap-without-owner'; Text = 'a gap item needs an owner'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#1').status = 'gap' }; Code = 1; Fail = @('check-release-package#1') }
+        @{ Name = 'live-only-without-reason'; Text = 'a live-only or gap item needs a reason'; Kind = 'copy'; Change = { param($m) [void](& $itemOf $m 'check-release-package#4').PSObject.Properties.Remove('reason') }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'excluded-without-dw'; Text = 'excluded must be DW-<n>'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4') | Add-Member -NotePropertyName excluded -NotePropertyValue '418' }; Code = 1; Fail = @('check-release-package#4') }
         @{ Name = 'excluded-with-dw'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4') | Add-Member -NotePropertyName excluded -NotePropertyValue 'DW-418' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
-        @{ Name = 'no-status'; Kind = 'copy'; Change = { param($m) [void](& $itemOf $m 'check-release-package#2').PSObject.Properties.Remove('status') }; Code = 1; Fail = @('check-release-package#2') }
-        @{ Name = 'bad-status'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2').status = 'done' }; Code = 1; Fail = @('check-release-package#2') }
-        @{ Name = 'duplicate-id'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'check-release-package#2'; status = 'covered'; tests = @('dotnet:A.B.C') }) }; Code = 1; Fail = @('check-release-package#2') }
-        @{ Name = 'covered-without-tests'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2').tests = @() }; Code = 1; Fail = @('check-release-package#2') }
-        @{ Name = 'bad-runner'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2').tests = @('foo:x') }; Code = 1; Fail = @('check-release-package#2') }
-        @{ Name = 'tests-on-live-only'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4') | Add-Member -NotePropertyName tests -NotePropertyValue @('dotnet:A.B.C') }; Code = 1; Fail = @('check-release-package#4') }
-        @{ Name = 'unknown-field'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2') | Add-Member -NotePropertyName note -NotePropertyValue 'x' }; Code = 1; Fail = @('check-release-package#2') }
-        @{ Name = 'owner-on-covered'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2') | Add-Member -NotePropertyName owner -NotePropertyValue 'epic-x' }; Code = 1; Fail = @('check-release-package#2') }
-        @{ Name = 'needs-person-not-true'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4') | Add-Member -NotePropertyName needsPerson -NotePropertyValue $false }; Code = 1; Fail = @('check-release-package#4') }
-        @{ Name = 'live-only-without-run'; Kind = 'copy'; Change = { param($m) [void](& $itemOf $m 'check-release-package#4').PSObject.Properties.Remove('run') }; Code = 1; Fail = @('check-release-package#4') }
-        @{ Name = 'run-of-another-check'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = 'tools/check-log-append.ps1' }; Code = 1; Fail = @('check-release-package#4') }
-        @{ Name = 'not-json'; Kind = 'text'; MapText = 'this is not JSON {'; Code = 1; Fail = @('map'); NoMapLine = $true }
-        @{ Name = 'wrong-schema-version'; Kind = 'copy'; Change = { param($m) $m.schemaVersion = 2 }; Code = 1; Fail = @('map') }
+        @{ Name = 'no-status'; Text = 'the item has no status'; Kind = 'copy'; Change = { param($m) [void](& $itemOf $m 'check-release-package#2').PSObject.Properties.Remove('status') }; Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'bad-status'; Text = 'the status must be covered, live-only or gap'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2').status = 'done' }; Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'duplicate-id'; Text = 'the id is used twice'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'check-release-package#2'; status = 'covered'; tests = @('dotnet:A.B.C') }) }; Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'covered-without-tests'; Text = 'tests must be a list with at least one name'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2').tests = @() }; Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'bad-runner'; Text = 'is not <runner>:<id>'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2').tests = @('foo:x') }; Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'tests-on-live-only'; Text = 'tests is allowed only for a covered item'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4') | Add-Member -NotePropertyName tests -NotePropertyValue @('dotnet:A.B.C') }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'unknown-field'; Text = 'is not in the schema'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2') | Add-Member -NotePropertyName note -NotePropertyValue 'x' }; Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'owner-on-covered'; Text = 'owner is allowed only for a gap item'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2') | Add-Member -NotePropertyName owner -NotePropertyValue 'epic-x' }; Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'needs-person-not-true'; Text = 'needsPerson must be true'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4') | Add-Member -NotePropertyName needsPerson -NotePropertyValue $false }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'live-only-without-run'; Text = 'needs run'; Kind = 'copy'; Change = { param($m) [void](& $itemOf $m 'check-release-package#4').PSObject.Properties.Remove('run') }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'run-of-another-check'; Text = 'run must start with tools/check-release-package.ps1'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = 'tools/check-log-append.ps1' }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'not-json'; Text = 'not readable JSON'; Kind = 'text'; MapText = 'this is not JSON {'; Code = 1; Fail = @('map'); NoMapLine = $true }
+        @{ Name = 'wrong-schema-version'; Text = 'schemaVersion must be the number 1'; Kind = 'copy'; Change = { param($m) $m.schemaVersion = 2 }; Code = 1; Fail = @('map') }
         @{ Name = 'counts'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 0; Has = @('MAP covered=1 live-only=1 gap=1', 'MAPTEST PASS'); NoFail = $true }
         @{ Name = 'check-without-steps-needs-no-item'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = $fixtureMap; Code = 0; NoFail = $true }
-        @{ Name = 'item-of-check-without-steps'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + ',{"id":"check-nosteps#1","status":"live-only","reason":"needs the app","run":"tools/check-nosteps.ps1"}]}'); Code = 1; Fail = @('check-nosteps#1') }
-        @{ Name = 'item-of-missing-check'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + ',{"id":"check-absent#1","status":"live-only","reason":"needs the app","run":"tools/check-absent.ps1"}]}'); Code = 1; Fail = @('check-absent#1') }
-        @{ Name = 'steps-not-literal'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$x = ''2''' + "`r`n" + '$Steps = @(''1'', $x)') }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
-        @{ Name = 'steps-twice'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = @(''1'')' + "`r`n" + '$Steps = @(''1'', ''2'')') }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
-        @{ Name = 'steps-duplicate'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''1'', ''1'')' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
-        @{ Name = 'steps-bad-id'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''1 a'')' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
-        @{ Name = 'check-parse-error'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''1''' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'item-of-check-without-steps'; Text = 'the item has no step in a $Steps declaration'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + ',{"id":"check-nosteps#1","status":"live-only","reason":"needs the app","run":"tools/check-nosteps.ps1"}]}'); Code = 1; Fail = @('check-nosteps#1') }
+        @{ Name = 'item-of-missing-check'; Text = 'the item has no step in a $Steps declaration'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + ',{"id":"check-absent#1","status":"live-only","reason":"needs the app","run":"tools/check-absent.ps1"}]}'); Code = 1; Fail = @('check-absent#1') }
+        @{ Name = 'steps-not-literal'; Text = 'must be a literal'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$x = ''2''' + "`r`n" + '$Steps = @(''1'', $x)') }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'steps-twice'; Text = 'times at the top level'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = @(''1'')' + "`r`n" + '$Steps = @(''1'', ''2'')') }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'steps-duplicate'; Text = 'is in $Steps twice'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''1'', ''1'')' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'steps-bad-id'; Text = 'is not an id of the form'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''1 a'')' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'check-parse-error'; Text = 'syntax error'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''1''' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
         @{ Name = 'desktop-item-schema-only'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'desktop:Fake.Class'; status = 'live-only'; reason = 'opens a window'; run = 'tools/check-fake.ps1' }) }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
     )
     try {
@@ -351,7 +352,7 @@ function Invoke-SelfTest {
                 $last = $report.Lines[$report.Lines.Count - 1]
                 if ($code -eq 0 -and $last -cne 'MAPTEST PASS') { $problems.Add('the last line is not MAPTEST PASS') }
                 if ($code -ne 0 -and $last -cnotmatch '^MAPTEST FAIL: [0-9]+ problems$') { $problems.Add('the last line is not MAPTEST FAIL: <n> problems') }
-                if ($case.ContainsKey('Fail')) { foreach ($where in $case.Fail) { if (@($report.Lines | Where-Object { $_.StartsWith('FAIL ' + $where + ': ', [System.StringComparison]::Ordinal) }).Count -eq 0) { $problems.Add(('missing a line "FAIL {0}: "' -f $where)) } } }
+                if ($case.ContainsKey('Fail')) { foreach ($where in $case.Fail) { if (@($report.Lines | Where-Object { $_.StartsWith('FAIL ' + $where + ': ', [System.StringComparison]::Ordinal) -and (-not $case.ContainsKey('Text') -or $_.Contains($case.Text)) }).Count -eq 0) { $problems.Add(('missing a line "FAIL {0}: ...{1}"' -f $where, $(if ($case.ContainsKey('Text')) { $case.Text } else { '' }))) } } }
                 if ($case.ContainsKey('Has')) { foreach ($want in $case.Has) { if (@($report.Lines | Where-Object { $_.StartsWith($want, [System.StringComparison]::Ordinal) }).Count -eq 0) { $problems.Add(('missing a line that starts with "{0}"' -f $want)) } } }
                 if ($case.ContainsKey('NoFail') -and @($report.Lines | Where-Object { $_.StartsWith('FAIL ', [System.StringComparison]::Ordinal) }).Count -gt 0) { $problems.Add('unexpected a line "FAIL "') }
                 if ($case.ContainsKey('NoMapLine') -and @($report.Lines | Where-Object { $_.StartsWith('MAP ', [System.StringComparison]::Ordinal) }).Count -gt 0) { $problems.Add('unexpected a line "MAP "') }

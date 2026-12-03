@@ -4611,3 +4611,12 @@ severity: low
 reason: Ticket backlog-31 dodał kanał `prerelease`: Updater czyta wtedy `releases?per_page=30` zamiast `releases/latest`. Skrypt `tools/check-update.ps1` jest poza granicami biletu, a live checki są wyłączone (`live_checks`), więc stand-in nadal obsługuje tylko `releases/latest` i żaden bieg A–R nie ustawia `update.channel`. Kanał `prerelease` ma dowód w testach jednostkowych i integracyjnych (`UpdateLogicTests`, `UpdaterTests`, atrapa transportu). Zakres poprawki: stand-in zwraca listę wydań pod `.../releases` (z `per_page`), a jeden bieg ustawia `"channel": "prerelease"` w `settings.json` i sprawdza `updateCheck` z `channel: "prerelease"` oraz ofertę prerelease wyższego niż bieżąca wersja.
 owner: Backlog Lead
 status: open
+
+### DW-NEW-3.3-1: Test mapy `tools/test-coverage-map.ps1` nie sprawdza kodowania pliku `tools/coverage-map.json` (tylko ASCII, bez BOM), choć schemat to wymaga.
+origin: 3.3 (test mapy jako ostatni krok bramki), 2026-12-04 (auto), Dev 3.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/test-coverage-map.ps1` (`Get-CoverageMapReport`, odczyt `ReadAllText`), `tools/coverage-map.schema.md` (zdanie o pliku JSON)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-tracer-test-mapy-jako-ostatni-wiersz-tabeli-krokow-bramki-plan.md` (przegląd, wiersz Triage Log)
+severity: low
+reason: `ReadAllText` zdejmuje BOM po cichu, więc mapa z BOM albo ze znakiem spoza ASCII przechodzi test mapy, a `JSON.parse` w Node (czytnik mapy z biletu 3.5) rzuci błąd na takim pliku. Dodanie sprawdzenia i przypadku do self-testu zmienia liczbę przypadków (plan i AC 3.3 mówią 30), więc zostaje na osobny bilet. Schemat ma przy tej regule zdanie „nie sprawdzane jeszcze”. Zakres poprawki: odczyt bajtów pliku, `FAIL map` dla BOM i dla bajtu powyżej 0x7F, dwa przypadki self-testu (BOM, znak spoza ASCII), zdanie w schemacie bez „nie sprawdzane jeszcze”.
+owner: epic-mapa-pokrycia (Epic Lead decyduje; naturalny kandydat: bilet 3.5, który czyta mapę w Node)
+status: open

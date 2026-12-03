@@ -45,11 +45,11 @@
     of them (the reason starts with `DW-217:` and names the file). The reasons add up: the exit code of the runner and the DW-217 problem are both in the
     report. The whole console of the runner (`PASS|FAIL <check> [5.1|7]`, `PASS|FAIL node --test`, `SELFTESTS ...`) is in <LogDir>\selftests.log.
 
-    Step 9 (ticket 3.3): the step coverage-map has the same time limit, log (<LogDir>\coverage-map.log), `PASS|FAIL` line and share in `GATE` as the other steps.
-
     Step 8: check-checks-module with -NoDesktop leaves out 15 cases that need a desktop (the window, the screenshot and the Edge of fetch-interceptor-live)
     and prints one line `SKIP <case>: -NoDesktop` for each and, last, `NODESKTOP excluded=<n>`. The script reads that last line from the log of each of the
     two runs: a run without the line is a FAIL of its step (a guard that finds nothing fails).
+
+    Step 9 (ticket 3.3): the step coverage-map has the same time limit, log (<LogDir>\coverage-map.log), `PASS|FAIL` line and share in `GATE` as the other steps.
 
     Report: `PASS|FAIL <step> <s> s` after each step (for a FAIL the last 20 lines of its log, and for dotnet-test one `failed: <test>` line per
     failed test), then `DOTNET passed=<n> failed=<n> skipped=<n> desktopExcluded=<n>` (`n/a` for a value the script does not know), then
@@ -512,7 +512,6 @@ function Invoke-GateStep {
 function Invoke-EdgeStep {
     # Placeholder. epic-kontrakt-strony-headless adds `npm run test:edge` here (L3, Edge with --headless=new on fixtures). It prints nothing until then.
 }
-
 
 function Get-GateMutex {
     # Takes the named mutex, waits for it (one line when it is held) and takes it over from a run that ended without releasing it.
