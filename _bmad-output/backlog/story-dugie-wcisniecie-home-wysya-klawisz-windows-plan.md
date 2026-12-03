@@ -3,14 +3,18 @@ title: 'Długie wciśnięcie Home wysyła klawisz Windows'
 type: feature
 ticket: 29
 created: '2026-12-03'
-status: ready-for-dev
+status: built
 baseline_revision: '7ba30d70ab6be2f07024d72d56a906c7e465f4e0'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran:
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -112,9 +116,56 @@ Czas: `longPressMs` = 600 ms z configu testu; „+600” to przesunięcie `FakeT
 
 ## Implementation Notes
 
+Etap dev (bmad-build-auto, route `full`), maszyna ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`), 2026-12-03, baza `7ba30d70ab6be2f07024d72d56a906c7e465f4e0`. Kod i testy w commicie `ed10b581d53e7749733a0e29f64c545805490207`.
+
+**Zmienione pliki produkcyjne:**
+- `src/MediaStation.Core/Input/InputPolicy.cs` -- w `OnKey` key-down gałąź `kind == Home` stoi przed `RequiresLongPress`: okno scalania (key-down do key-downu, bez Action i bez terminu), `_lastKeyHomeMs = key.TimeMs`, potem `TryArmLong` (brak Actions) albo `press` od razu, gdy termin zajęty. Key-up i `OnTimer` bez zmian: dają `press` z `tsMono` key-upu i `long` z `tsMono` down + `longPressMs`. Docstringi klasy i `HomeCoalesceMs` zaktualizowane. Bramka foreground, `RequiresLongPress` i `GamepadPolicy` bez zmian.
+- `src/MediaStation.Core/Input/InputHolds.cs` -- `SyncMode` zostawia `_pending`, gdy `Kind == Home` i `!Id.IsGamepad`; siatki `repeat` kasuje jak dziś.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Home.cs` -- stała `WindowsKeyVk = 0x5B`; na początku `OnAction` (przed gałęzią `osk`) `home` `long` daje `OrchestratorResult([SendKey(NextCmdId(), 0x5B)], null)`; `OnHome` i `forward` tylko dla `Phase == Press`.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Osk.cs` -- `OnOskAction`: Home tylko z `Phase == Press`.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Leave.cs` -- `EndLeavesBeforeDecision`: `Home` tylko z `Phase == Press` (`long` nie kończy czekającego wyjścia).
+
+**Nowe testy:** `InputPolicyTests.LongHome.cs` (polityka: wszystkie wiersze macierzy od „Krótki Home” do „`gamepadHome`” i „Własne VK_LWIN”), `OrchestratorLongHomeTests.cs` (`Long_home_sends_only_the_windows_key` po 6 stanach, plus test, że `long` nie zmienia stanu), `LongHomeWindowsKeyTests.cs` (symulator polityka → Orchestrator → `KeyInjectionPump` → delegat na wspólnej `InputInjectionQueue`).
+
+**Dostosowane istniejące testy (kryterium 6).** Lista z Code Map była niepełna: pełny przebieg 1 dał 31 czerwonych testów, wszystkie z założeniem „`press` Home na key-down” (przyczyna: AD-8, `press` Home przychodzi na key-up). Każdy dostał oczekiwane `press` na key-upie (z `tsMono` key-upu), bez zmiany innych asercji; w `Held_non_arrow_key_never_repeats` został tylko wiersz Back (Home bez `repeat` pokrywa `Held_home_gets_no_repeat_after_its_long`):
+- z listy planu: `InputPolicyTests.Home_is_swallowed_with_action_in_every_row` (6 wierszy), `App_with_moonlight_or_native_swallows_back_home_and_keyboard` (0xAC, 2 wiersze), `Swallowed_home_with_missing_key_up_is_stale_after_max_hold_and_acts_again`, `Held_non_arrow_key_never_repeats` (wiersz 0xAC), `InputClockTests.Wrapped_hook_time_keeps_the_fifty_millisecond_correlation_window`, `HidKeyboardPolicyTests.Home_after_consumer_0223_and_vk_0xAC_is_still_one_action_from_the_vk`, `ForegroundGateTests.Remote_home_over_foreign_window_is_swallowed_and_yields_home`, `ForegroundGateTests.Dwm_ghost_over_a_foreign_window_stays_foreign_and_home_follows_the_gate_table`, `InputHubOskBackTests.Keyboard_home_over_the_hung_shell_with_no_ghost_is_swallowed_and_gives_home` (nowy helper `Rig.KeyboardHomeUp`);
+- spoza listy, ta sama przyczyna (testy w `InputPolicyTests.Source.cs`, każdy dawał `Assert.Single(...OnKey(Down(0xAC...)).Actions)`): `Exact_remote_consumer_and_browser_vk_pair_is_remote` (wiersz Home), `Injected_home_without_consumer_report_or_raw_input_is_keyboard`, `Consumer_report_outside_the_window_is_ignored`, `Single_home_press_with_repeated_or_second_vk_gives_one_action`, `Second_vk_mapped_to_home_inside_the_window_gives_no_second_action`, `Remote_home_followed_by_keyboard_home_inside_the_window_gives_one_remote_action`, `Home_coalescing_window_ends_exactly_at_home_coalesce_ms`, `Home_coalescing_does_not_swallow_other_keys`, `Consumer_report_after_the_key_is_ignored`, `Consumer_report_from_wrong_device_page_or_usage_is_ignored` (3 wiersze), `A_consumer_usage_with_the_wrong_home_back_pair_falls_back_to_keyboard` (wiersz Home), `One_consumer_report_cannot_authorize_two_home_presses`, `Injected_without_marker_is_still_mapped_and_swallowed`, `Unrelated_consumer_device_does_not_match_remote_signature`.
+
+**Decyzje (auto), 2026-12-03:**
+- (auto) Okno scalania w `Home_coalescing_window_ends_exactly_at_home_coalesce_ms` liczy teraz od key-downu do key-downu (AD-8), więc test sprawdza nowe naciśnięcie w chwili down + `HomeCoalesceMs` i jego `press` na key-upie.
+- (auto) Komentarze i dokumentacja kodu w nowych fragmentach po angielsku (reguła `code = English`); istniejące polskie docstringi zostają.
+
+**Krok czerwony (kryterium 7).** Ran on ALDER, na HEAD `10fc702df4c714f8cb5b6f431d5ab9d5a4b2dc4d` (kod bazowy `7ba30d7` plus plan), przed zmianą kodu produkcyjnego, `dotnet test tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&(FullyQualifiedName~InputPolicyTests|FullyQualifiedName~OrchestratorLongHomeTests|FullyQualifiedName~LongHomeWindowsKeyTests)"`, exit 2 (wyjście: `%TEMP%\mediastation-briefs\backlog-29-dev-red.log`; 170 testów, 31 czerwonych, 0 błędów kompilacji; filtr zapisany w `backlog-29-dev-red-filter.txt`). Czerwone asercją: `Short_home_gives_no_press_on_key_down_and_one_press_on_key_up` (kryt. 1), `Held_home_gives_one_long_after_the_threshold_and_nothing_on_key_up` i `Held_home_gets_no_repeat_after_its_long` (kryt. 2), `Held_home_reaches_the_injection_queue_as_the_windows_key` (`Expected: [91] Actual: []`) i `Short_home_reaches_the_orchestrator_as_show_shell_and_injects_nothing` (kryt. 3), `Long_home_sends_only_the_windows_key` (6 wierszy: `Assert.IsType() Failure ... Expected: SendKey, Actual: ShowShell` albo `Assert.Single() Failure: The collection contained N items`), `Long_home_changes_no_state_...` (4 wiersze), `Two_long_homes_give_two_windows_keys_...`, oraz testy polityki: `Remote_home_over_a_foreign_window_gives_long_and_nothing_on_key_up`, `Remote_home_over_a_foreign_window_released_before_the_threshold_gives_press_on_key_up`, `A_mode_change_while_home_is_held_keeps_its_deadline` (2 wiersze), `A_stale_home_entry_is_replaced_by_a_new_press_that_arms_the_deadline`, `Second_vk_mapped_to_home_in_the_window_is_swallowed_and_the_first_gives_one_press`, `Home_gives_press_on_key_up_and_long_after_the_threshold_in_every_mode` (5 wierszy), `The_coalescing_window_counts_from_key_down_to_key_down`, `Ok_after_a_waiting_home_gives_press_at_once`, `A_hook_reset_while_home_is_held_gives_no_action_and_the_next_press_arms_again`, `Echo_key_down_after_a_key_up_in_the_window_is_swallowed_without_a_deadline`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 22 findings — high 0, medium 0, low 17, false 5, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind: zgubiony key-up zamienia stuknięcie Home w klawisz Windows po progu — AD-8 przyjmuje to wprost („Zgubiony key-up i watchdog hooka … bez zmian”, „Ryzyka”); OK w `shell` zachowuje się tak samo; rzadkie (secure desktop), a poprawka (fallback `press`) zmienia regułę AD-8.
+  - `[low]` `[reject]` Blind: brak testu na poziomie hubu, że termin `long` Home idzie przez timer hubu — hub bierze `NextDeadline` ogólnie, ścieżkę `long` OK pokrywają istniejące testy; test hubu z timerem wymaga okna (Win32).
+  - `[low]` `[reject]` Blind: symulator nie sprawdza `KeyInjector` (para down/up, znacznik) — `KeyInjector.TrySendKey` bez zmian, jego kontrakt opisuje AD-8/AD-9; `SendInput` nie biegnie w testach bez Win32 (live checks off); `InjectionMarker` pokrywa test polityki „Własne VK_LWIN”.
+  - `[low]` `[reject]` Blind: symulator tylko dla `source` keyboard i tylko z `shell` — źródło nie wpływa na Orchestrator ani pompę; `remote` `long` pokrywa `Remote_home_over_a_foreign_window_gives_long_and_nothing_on_key_up`, a stany Orchestratora `Long_home_sends_only_the_windows_key` (6 wierszy).
+  - `[low]` `[reject]` Blind: test zmiany trybu tylko Shell → App+Web, klauzula `Id.IsGamepad: false` martwa — klauzula to tekst planu i AD-8 (pad nie uzbraja `long` Home), nieszkodliwa; zmiana trybu nie zależy od pary trybów w `SyncMode`; wycięcie wyjątku wywala oba wiersze testu.
+  - `[low]` `[reject]` Blind: test „`long` nie zmienia stanu” porównuje tylko typy komend, snapshot, Actions i OSK — wynik `Long_home_sends_only_the_windows_key` sprawdza dokładnie jedną komendę, a porównanie z bliźniakiem łapie zmianę stanu w następnym `press`; mocniejsze porównanie to więcej kodu bez nazwanej szkody.
+  - `[low]` `[reject]` Blind: `if (kind == Home)` w istniejących Theory — kosmetyka; podział Theory powiększa diff (kryterium 6: zmieniać tylko asercje z założeniem `press` na key-down).
+  - `[low]` `[reject]` Blind: mieszane PL/EN w docstringach i powtórzony cytat AD-8 w komentarzach testów — kosmetyka; istniejące docstringi zostają po polsku, nowe fragmenty są po angielsku (AGENTS.md: nie przepisywać istniejącego tekstu).
+  - `[low]` `[reject]` Blind: `0x5B` w kilku miejscach — stała Orchestratora jest prywatna, testy celowo sprawdzają literał jako specyfikację; wspólny typ `KeyCodes` to nowa powierzchnia publiczna.
+  - `[false]` `[reject]` Blind: diff nie aktualizuje dokumentów — AD-8 i AD-9 zaktualizował Winston przed buildem (commit `6527203`), plan niesie dowody, status biletu należy do Ticket Lead; zmiana UX poza zakresem biletu.
+  - `[low]` `[reject]` Edge: brak key-upu daje klawisz Windows po progu (jak wiersz 1 Blind) — ten sam powód; AD-8 „Ryzyka”: gdy key-up przychodzi razem z key-downem, długi Home z pilota nie powstaje, a decyzja wraca do Winstona po odbiorze na UM760.
+  - `[low]` `[reject]` Edge: Home trzymany ponad `MaxRepeatHoldMs` uzbraja nowe `long` co 60 s — AD-8: „jedna Action na `MaxRepeatHoldMs`” dla każdego wpisu, OK w `shell` ma to samo; nikt nie trzyma Home minutę.
+  - `[low]` `[reject]` Edge: drugi VK Home ≥ 250 ms po pierwszym, gdy pierwszy dalej trzymany, daje dwa `press` — jedno fizyczne naciśnięcie daje drugi VK w ms, nie po 250 ms; okno 250 ms to decyzja AD-8; poprawka dodaje gałąź i stan.
+  - `[false]` `[reject]` Edge: `SyncMode` zachowuje `long` Home przy zmianie trybu na `osk`/`app`, klawisz Windows wychodzi nad innym oknem — AD-8 „Zmiana trybu w trakcie trzymania” stanowi to wprost, a OSK zostaje otwarta („Skutek `long`”).
+  - `[false]` `[reject]` Edge: `Handle` dokłada komendy po `OnAction` (`ApplyForegroundPolicy`, `CloseOskAfterExit`), więc wynik to nie zawsze jedna komenda — to siatki bezpieczeństwa zależne od oczekującego stanu, wspólne dla każdej Action (np. Back z `SendKey`); „jedna komenda” dotyczy decyzji `OnAction`, a testy w 6 stanach dają `[SendKey]`.
+  - `[low]` `[patch]` Verification-gap: komentarz nad `Swallowing_row_gives_exactly_one_press_action_per_key_press` mówił, że Home daje `press` na key-down — poprawiony komentarz (commit `7536d94bdfeed16743fb728a86a78948fcee7a29`).
+  - `[low]` `[reject]` Intent: ścieżki `InputHub` (pętla timera), `CommandRouter` i `KeyInjector` nie biegną w testach — poza `MediaStation.Core.Tests` wymagają Win32 (live checks off); część, której diff nie zmienia.
+  - `[low]` `[reject]` Intent: kryterium 3 — symulator zapisuje tylko VK, nie parę down/up ani znacznik — jak wiersz 3 Blind.
+  - `[low]` `[reject]` Intent: rzeczywisty czas key-upu pilota (G20S Pro) tylko założony — AD-8 „Ryzyka i nie zmierzone”; sprawdza odbiór na UM760, a build nie zmienia reguły (wpis w `deferred` niepotrzebny: ryzyko jest w AD-8 i w `## Verification`).
+  - `[false]` `[reject]` Intent: konsumenci Actions (tracing, kontrakty web, OSK) mogą nie przyjąć `home` `long` — `grep` po `ActionPhase.Long`: tylko `OskPanelModel` (`Ok`), a `LogActionSink` i kontrakt są ogólne; Orchestrator nie przekazuje `home` `long` do Shell.
+  - `[low]` `[reject]` Intent: klucz Windows wstrzyknięty nad obcym oknem nie jest testowany w Orchestratorze — `SendKey` nie ma bramki foreground (AD-8, „Droga wstrzyknięcia”); bramkę nad obcym oknem pokrywają testy polityki.
+  - `[false]` `[reject]` Intent: `gamepadHome` w Orchestratorze nie jest pokryty — `gamepadHome` daje zwykłe `home` `press`, a ścieżkę `press` pokrywają istniejące testy Orchestratora i `Home_press_in_shell_still_shows_the_shell_and_forwards_the_action`.
 
 ## Design Notes
 
@@ -154,11 +205,35 @@ Każde polecenie: w planie polecenie jak uruchomione, kod wyjścia i SHA commita
 
 Etap planu nie uruchamiał testów ani buildu (brak zmian kodu).
 
+**Zapis etapu dev** (maszyna ALDER, `B760 Pro RS/D4`, 2026-12-03; logi w `%TEMP%\mediastation-briefs\`):
+- Przebieg czerwony: `dotnet test tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&(FullyQualifiedName~InputPolicyTests|FullyQualifiedName~OrchestratorLongHomeTests|FullyQualifiedName~LongHomeWindowsKeyTests)"` -- exit 2, 170 testów, 31 czerwonych asercją, 0 błędów kompilacji; HEAD `10fc702df4c714f8cb5b6f431d5ab9d5a4b2dc4d` (kod bazowy `7ba30d7`), nowe testy jeszcze niezacommitowane; nazwy i komunikaty w Implementation Notes; log `backlog-29-dev-red.log`.
+- `dotnet build MediaStation.slnx -c Release` -- exit 0, 0 błędów, 18 ostrzeżeń (żadne w zmienionych plikach); trzy razy: na kodzie przed commitem (`backlog-29-dev-build.log`, HEAD `10fc702`, z zmianami produkcyjnymi), po dostosowaniu testów (`backlog-29-dev-build-2.log`, drzewo robocze przed commitem `ed10b58`), po łacie przeglądu (`backlog-29-dev-build-3.log`, commit `7536d94bdfeed16743fb728a86a78948fcee7a29`).
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"`:
+  - przebieg 1 (`backlog-29-dev-test-1.log`), kod produkcyjny gotowy, testy starej logiki jeszcze nie dostosowane, drzewo robocze nad HEAD `10fc702` -- exit 2, 5945 testów, 31 czerwonych (lista w Implementation Notes: wszystkie z założeniem `press` Home na key-down); żaden nowy test nie był czerwony;
+  - przebieg 2 (`backlog-29-dev-test-2.log`), po dostosowaniu testów, drzewo robocze nad `10fc702`, zacommitowane jako `ed10b581d53e7749733a0e29f64c545805490207` -- exit 0, 5944 testów, 0 czerwonych (5945 - 1: wiersz Home usunięty z `Held_non_arrow_key_never_repeats`);
+  - przebieg 3 (`backlog-29-dev-test-3.log`), po łacie przeglądu (zmiana komentarza), commit `7536d94bdfeed16743fb728a86a78948fcee7a29` -- exit 0, 5944 testów, 0 czerwonych, 0 pominiętych. Czerwone testy w końcowym przebiegu: brak.
+- Symulator `LongHomeWindowsKeyTests` i `InputPolicyTests.LongHome` (w `InputPolicyTests.LongHome.cs`) zielone w przebiegu 3. Audyt macierzy I/O: każdy wiersz ma test, który biegł i przeszedł w przebiegu 3 (wiersze „Krótki Home” … „`gamepadHome`”, „Własne VK_LWIN” w `InputPolicyTests.LongHome.cs`; „Orchestrator `home` `long`” w `OrchestratorLongHomeTests`; „Orchestrator `home` `press`” w istniejących testach Orchestratora i `Home_press_in_shell_still_shows_the_shell_and_forwards_the_action`).
+- Nie uruchomiono: `tools/check-*`, aplikacji, Edge, niczego na koncie Netflix, testów `Category=Desktop` (live checks off).
+
 **Live (not-applicable: live checks off):**
 - Odbiór na UM760 z prawdziwym G20S Pro: krótki Home 10 razy daje ekran główny; długi Home z pilota nad shellem, Netflixem, Moonlightem i pulpitem otwiera menu Start; log ma `action` `home` `long` i `keyInjection {cmdId}`. `not-applicable`, powód `live checks off`; best-effort i część odbioru.
 - Pomiar, czy G20S Pro przez dongle daje key-up `VK_BROWSER_HOME` przy fizycznym zwolnieniu (AD-8, „Ryzyka”). `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
+
+Status: built. Etap dev (bmad-build-auto, route `full`, review `thorough`), ran on ALDER (`B760 Pro RS/D4`), 2026-12-03, baza `7ba30d70ab6be2f07024d72d56a906c7e465f4e0`.
+
+**Zmiana:** Home z hooka (klawiatura i `remote`, każdy tryb) daje `press` na key-up przed progiem `timing.longPressMs` i `long` po progu; `home` `long` w Orchestratorze daje dokładnie jedną komendę `SendKey` z `Vk` `0x5B` (VK_LWIN) przez istniejącą `KeyInjectionPump` i wspólną `InputInjectionQueue`, bez zmiany stanu, trybu, OSK i bez Action do Shell. `gamepadHome` bez zmian.
+
+**Pliki:** `src/MediaStation.Core/Input/InputPolicy.cs` (gałąź Home w `OnKey`, okno scalania key-down do key-downu), `InputHolds.cs` (`SyncMode` zostawia `long` Home), `Orchestrator/Orchestrator.Home.cs` (`long` → `SendKey` 0x5B; `press` tylko dla `Phase == Press`), `Orchestrator.Osk.cs`, `Orchestrator.Leave.cs` (warunek `Phase == Press`); nowe testy `InputPolicyTests.LongHome.cs`, `OrchestratorLongHomeTests.cs`, `LongHomeWindowsKeyTests.cs`; dostosowane testy: 31 przypadków w `InputPolicyTests*.cs`, `ForegroundGateTests.cs`, `InputClockTests.cs`, `HidKeyboardPolicyTests.cs`, `MediaStation.App.Tests/InputHubOskBackTests.cs` (lista w Implementation Notes; lista z Code Map była niepełna). Commity: `ed10b581d53e7749733a0e29f64c545805490207` (kod i testy), `7536d94bdfeed16743fb728a86a78948fcee7a29` (łata komentarza), plan w osobnym commicie.
+
+**Przegląd (4 soczewki: blind-hunter, edge-case-hunter, verification-gap, intent-alignment):** 22 ustalenia — high 0, medium 0, low 17, false 5. Łaty: 1 (low: komentarz testu). Odroczone: 0. Odrzucone: 21, każde z powodem w `## Review Triage Log`. Tematy odrzuceń: zgubiony key-up i okno 250 ms to decyzje AD-8; ścieżki Win32 (`KeyInjector`, pętla timera hubu) nie biegną bez live checks; kosmetyka. `followup_review_recommended: false` (zero łat `high` i `medium`).
+
+**Weryfikacja:** build Release exit 0; `dotnet test --filter "Category!=Desktop"` w końcowym przebiegu 3: exit 0, 5944 testów, 0 czerwonych; krok czerwony: 31 czerwonych asercją, 0 błędów kompilacji. Szczegóły w `## Verification`. Live: `not-applicable`, `live checks off`.
+
+**Ryzyka resztkowe:** (1) nie zmierzono, czy G20S Pro przez dongle daje key-up `VK_BROWSER_HOME` przy fizycznym zwolnieniu (AD-8, „Ryzyka”); gdy key-up przychodzi razem z key-downem, długi Home z pilota nie powstaje, a decyzja wraca do Winstona; sprawdza odbiór na UM760. (2) Krótki Home, także wyjście awaryjne, przychodzi o czas naciśnięcia później. (3) Utracony key-up Home po progu daje klawisz Windows. (4) `KeyInjector.TrySendKey(0x5B)` (`SendInput`) i pętla timera hubu nie biegły w testach (live checks off).
+
+Poprzedni wpis (etap planu):
 
 Status: ready-for-dev. Etap planu (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4), 2026-12-03, baza `7ba30d70ab6be2f07024d72d56a906c7e465f4e0`.
 
