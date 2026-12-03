@@ -8,6 +8,7 @@
   "pauseConfirmMs": 500,
   "windowResultTimeout": 5,
   "update": {
-    "repo": "fpiechowski/mediastation"
+    "repo": "fpiechowski/mediastation",
+    "channel": "release"
   }
 }

@@ -4602,3 +4602,12 @@ severity: low (nie zaobserwowano; wynik to `FAIL gate-logdir`, nie fałszywy `GA
 reason: Bieg zaraz po innym biegu z tym samym `-LogDir` może dostać fałszywy `FAIL gate-logdir`. Możliwa poprawka: dłuższe okno (np. narastające przerwy do 5-10 s) w zmiennej skryptu, którą self-test może zmienić. Do zrobienia, gdy FAIL się pojawi.
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
+
+### DW-424: `tools/check-update.ps1` ma stand-in tylko dla `releases/latest`, więc żaden live check nie biegnie na kanale `prerelease` (lista `releases?per_page=30`).
+origin: backlog-31 (kanał aktualizacji `update.channel`), 2026-12-03 (auto), Dev backlog-31; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-update.ps1` (stand-in HTTP na pętli zwrotnej), `tools/samples/config/settings.json` (`update.channel`)
+source_spec: `_bmad-output/backlog/story-kana-aktualizacji-release-albo-prerelease-w-settings-json-plan.md` (Design Notes, decyzje (auto) 2026-12-03); AD-17 („Kanał aktualizacji”)
+severity: low
+reason: Ticket backlog-31 dodał kanał `prerelease`: Updater czyta wtedy `releases?per_page=30` zamiast `releases/latest`. Skrypt `tools/check-update.ps1` jest poza granicami biletu, a live checki są wyłączone (`live_checks`), więc stand-in nadal obsługuje tylko `releases/latest` i żaden bieg A–R nie ustawia `update.channel`. Kanał `prerelease` ma dowód w testach jednostkowych i integracyjnych (`UpdateLogicTests`, `UpdaterTests`, atrapa transportu). Zakres poprawki: stand-in zwraca listę wydań pod `.../releases` (z `per_page`), a jeden bieg ustawia `"channel": "prerelease"` w `settings.json` i sprawdza `updateCheck` z `channel: "prerelease"` oraz ofertę prerelease wyższego niż bieżąca wersja.
+owner: Backlog Lead
+status: open

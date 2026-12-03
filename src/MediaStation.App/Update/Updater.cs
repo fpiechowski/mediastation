@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Ports;
@@ -15,16 +16,18 @@ using MediaStation.Core.Update;
 namespace MediaStation.App.Update;
 
 /// <summary>
-/// The Updater (AD-4, AD-17, ticket 11.13): the executor of <see cref="CheckForUpdate"/> and <see cref="DownloadUpdate"/>. It asks <c>releases/latest</c> of the repo with no token, offers a newer
+/// The Updater (AD-4, AD-17, ticket 11.13): the executor of <see cref="CheckForUpdate"/> and <see cref="DownloadUpdate"/>. It asks <c>releases/latest</c> of the repo with no token (on the <c>prerelease</c> channel of <c>update.channel</c>, backlog-31: the list <c>releases?per_page=30</c>, and it
+/// offers the highest version, see <see cref="UpdateOffer.Choose"/>), offers a newer
 /// version that is not on the rejected list, and downloads, verifies (sha256) and unpacks a package into a version folder next to the running one. It never switches the version (ticket 11.14) and never touches
 /// the folder of the running version. Work runs off the loop thread; nothing is thrown across the port, and a network error goes to the log only. One check and one download run at a time, but a download has
-/// priority (DW-380): it cancels a check in progress, because it asks for a fresh <c>releases/latest</c> itself, and that check then posts no offer.
+/// priority (DW-380): it cancels a check in progress, because it asks for a fresh answer from the source of the channel itself (<c>releases/latest</c> or the list), and that check then posts no offer.
 /// </summary>
 public sealed class Updater : IUpdaterPort, IDisposable
 {
     public const string Src = "update";
 
     public const int ReleaseJsonLimit = 1024 * 1024;
+    public const int ReleaseListLimit = 4 * 1024 * 1024;
     public const int ChecksumFileLimit = 4 * 1024;
     public const long PackageLimit = 1024L * 1024 * 1024;
 
@@ -32,6 +35,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
     public static readonly TimeSpan DefaultDownloadTimeout = TimeSpan.FromMinutes(15);
 
     private readonly UpdateEndpoint _endpoint;
+    private readonly UpdateChannel _channel;
     private readonly string _currentVersion;
     private readonly string _installRoot;
     private readonly string _stagingDir;
@@ -59,7 +63,8 @@ public sealed class Updater : IUpdaterPort, IDisposable
         Action<IOrchestratorMessage> post,
         ILog log,
         TimeSpan? checkTimeout = null,
-        TimeSpan? downloadTimeout = null)
+        TimeSpan? downloadTimeout = null,
+        UpdateChannel channel = UpdateChannel.Release)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentException.ThrowIfNullOrEmpty(currentVersion);
@@ -71,6 +76,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
         ArgumentNullException.ThrowIfNull(log);
 
         _endpoint = endpoint;
+        _channel = channel;
         _currentVersion = currentVersion;
         _installRoot = installRoot;
         _stagingDir = stagingDir;
@@ -247,7 +253,12 @@ public sealed class Updater : IUpdaterPort, IDisposable
 
     private async Task CheckCoreAsync(CancellationToken token)
     {
-        Info("updateCheck", new Dictionary<string, object?> { ["api"] = _endpoint.LatestUrl, ["current"] = _currentVersion });
+        Info("updateCheck", new Dictionary<string, object?>
+        {
+            ["api"] = SourceUrl,
+            ["current"] = _currentVersion,
+            ["channel"] = _channel == UpdateChannel.Prerelease ? "prerelease" : "release",
+        });
 
         var fetched = await FetchReleaseAsync(token).ConfigureAwait(false);
         if (fetched.Failure is { } failure)
@@ -272,7 +283,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
             return;
         }
 
-        var decision = UpdateOffer.Decide(_currentVersion, fetched.Release!, ReadRejected(), _endpoint);
+        var decision = Decide(fetched.Releases!);
         if (decision is RequestParse<UpdateOffer>.Invalid invalid)
         {
             Info("updateCheckNoUpdate", new Dictionary<string, object?> { ["reason"] = invalid.Reason });
@@ -292,18 +303,32 @@ public sealed class Updater : IUpdaterPort, IDisposable
         _post(new UpdateAvailable(offer.Version));
     }
 
-    private sealed record Fetch(GitHubRelease? Release, FetchFailure? Failure);
+    /// <summary>The answer of the source: the releases it holds (one for <c>releases/latest</c>, the list for the <c>prerelease</c> channel), or why there is none.</summary>
+    private sealed record Fetch(IReadOnlyList<GitHubRelease>? Releases, FetchFailure? Failure);
 
     private sealed record FetchFailure(string Reason, int? Status);
 
-    /// <summary>One <c>GET releases/latest</c> within the check timeout: the release, or why there is none (<c>noRelease</c> for a 404). When <paramref name="owner"/> ends it, the failure is <c>cancelled</c>, not <c>timeout</c>.</summary>
+    /// <summary>The address the channel asks: <c>releases/latest</c> or, on the <c>prerelease</c> channel, the list of releases.</summary>
+    private string SourceUrl => _channel == UpdateChannel.Prerelease ? _endpoint.ReleasesUrl : _endpoint.LatestUrl;
+
+    /// <summary>The decision of the channel, for a check and for a download alike: <see cref="UpdateOffer.Decide"/> on <c>release</c>, <see cref="UpdateOffer.Choose"/> on <c>prerelease</c>. The rejected list is read once per decision.</summary>
+    private RequestParse<UpdateOffer> Decide(IReadOnlyList<GitHubRelease> releases)
+    {
+        var rejected = ReadRejected();
+        return _channel == UpdateChannel.Prerelease
+            ? UpdateOffer.Choose(_currentVersion, releases, rejected, _endpoint)
+            : UpdateOffer.Decide(_currentVersion, releases[0], rejected, _endpoint);
+    }
+
+    /// <summary>One <c>GET</c> of the channel source within the check timeout: the releases, or why there is none (<c>noRelease</c> for a 404 and, on the <c>prerelease</c> channel, for an empty list). When <paramref name="owner"/> ends it, the failure is <c>cancelled</c>, not <c>timeout</c>.</summary>
     private async Task<Fetch> FetchReleaseAsync(CancellationToken owner)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(owner);
         timeout.CancelAfter(_checkTimeout);
         try
         {
-            var response = await _transport.GetTextAsync(new Uri(_endpoint.LatestUrl), ReleaseJsonLimit, timeout.Token).ConfigureAwait(false);
+            var list = _channel == UpdateChannel.Prerelease;
+            var response = await _transport.GetTextAsync(new Uri(SourceUrl), list ? ReleaseListLimit : ReleaseJsonLimit, timeout.Token).ConfigureAwait(false);
             if (response.Status == 404)
             {
                 return new Fetch(null, new FetchFailure("noRelease", 404));
@@ -314,8 +339,20 @@ public sealed class Updater : IUpdaterPort, IDisposable
                 return new Fetch(null, new FetchFailure("httpStatus", response.Status));
             }
 
+            if (list)
+            {
+                if (GitHubRelease.ParseList(response.Text) is not RequestParse<IReadOnlyList<GitHubRelease>>.Parsed { Value: var releases })
+                {
+                    return new Fetch(null, new FetchFailure(GitHubRelease.InvalidRelease, null));
+                }
+
+                return releases.Count == 0
+                    ? new Fetch(null, new FetchFailure("noRelease", null))
+                    : new Fetch(releases, null);
+            }
+
             return GitHubRelease.Parse(response.Text) is RequestParse<GitHubRelease>.Parsed parsed
-                ? new Fetch(parsed.Value, null)
+                ? new Fetch([parsed.Value], null)
                 : new Fetch(null, new FetchFailure(GitHubRelease.InvalidRelease, null));
         }
         catch (OperationCanceledException)
@@ -397,7 +434,7 @@ public sealed class Updater : IUpdaterPort, IDisposable
                 return;
             }
 
-            var decision = UpdateOffer.Decide(_currentVersion, fetched.Release!, ReadRejected(), _endpoint);
+            var decision = Decide(fetched.Releases!);
             if (decision is not RequestParse<UpdateOffer>.Parsed { Value: var offer } || !string.Equals(offer.Version, command.Version, StringComparison.Ordinal))
             {
                 // `cause` says why the chosen version is no longer the offer (a draft, a rejected version, an unreadable list...), so the log can tell them apart.
