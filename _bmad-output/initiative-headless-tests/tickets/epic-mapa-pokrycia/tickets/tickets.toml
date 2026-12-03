@@ -1,0 +1,344 @@
+# Wpisy epiki epic-mapa-pokrycia. Kolejność tabel = kolejność budowy.
+# Cięcie: 2026-12-03 (auto), Sofia; maszyna ALDER. Tracer bullet: tickety 2 i 3 (jedna pozycja mapy, jeden check z $Steps, test bijekcji, wiersz `coverage-map` w bramce).
+# Wszystkie tickety zmieniają `tools/run-gates.ps1`, `tools/MediaStation.Checks.psm1` albo `tools/coverage-map.json`, więc tworzą jeden łańcuch `after`; żaden nie biegnie równolegle z innym.
+# Wszystkie wpisy mają `verify` bez żywych checków (żywe checki są wyłączone: pozycje żywe to `not-applicable`, powód `live checks off`).
+
+[[entry]]
+id = 1
+type = "story"
+title = "Bramka jest właścicielem folderu -LogDir (DW-418)"
+description = """Zamyka DW-418 i stoi przed każdym nowym plikiem inwentarza (AD-20, „Folder `-LogDir`”). Dziś `tools/run-gates.ps1` czyści tylko podfoldery `trx` i `selftests` i nie daje FAIL, gdy nie może. Po tickecie skrypt jest właścicielem całego folderu `-LogDir`: pod mutexem `Local\\MediaStation.Gate` usuwa go na starcie, ale tylko folder, który ma jego plik znacznika `.gate-logdir`; potem zapisuje znacznik i tworzy folder na nowo. Folder bez znacznika, który nie jest pusty, nie jest usuwany: bieg kończy się `FAIL gate-logdir` z powodem, a żaden krok nie biegnie. To samo, gdy usunięcie się nie udaje (plik zajęty). `FAIL gate-logdir` pojawia się w raporcie i w `GATE FAIL`. Zaślepki self-testu skryptu (`-StubCase`) dostają przypadki: stary folder z plikami innego biegu jest czyszczony, folder bez znacznika nie jest ruszany, usunięcie niemożliwe daje FAIL. Testy tekstu bramki (`RunGatesScriptTests`, `RunGatesSelfTestTests`) są dopasowane. Nie dodaje plików inwentarza ani nowych kroków.
+Decision (2026-12-03 (auto), Sofia): ticket jest pierwszy, bo wszystkie następne wpisują do `<LogDir>\\inventory\\` i liczby mają pochodzić tylko z plików tego biegu."""
+verify = """(1) `dotnet test --filter "Category!=Desktop"` zielone, w tym przypadki self-testu bramki dla folderu `-LogDir`. (2) `tools/run-gates.ps1 -SelfTest` w 5.1 i w pwsh: przypadek „stary plik z poprzedniego biegu znika”, przypadek „folder bez `.gate-logdir` zostaje nietknięty i daje `FAIL gate-logdir`”, przypadek „plik zajęty daje `FAIL gate-logdir` i żaden krok nie biegnie”. (3) Test tekstu bramki pilnuje, że skrypt nie czyści folderu bez znacznika. (4) Jedna bramka na gałęzi zielona, `GATE PASS`. Pozycje żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R1"]
+after = []
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Tracer: schemat mapy, Write-StepResult i krok check-release-package"
+description = """Pierwsza połowa tracera (AD-22): najcieńsza ścieżka od checku do mapy. Dodaje: (a) `tools/coverage-map.json` ze schematem (pola: `id`, `status`, `tests`, `reason`, `owner`, `excluded`, `needsPerson`, `run`) i opisem w nagłówku testu mapy albo w osobnym pliku schematu; (b) funkcję `Write-StepResult` w `tools/MediaStation.Checks.psm1`, która wypisuje `STEP <id> PASS|FAIL|NOT-APPLICABLE|COULD-NOT-RUN [<powód>]` i zna zamkniętą listę powodów (`no-hardware:<rodzaj>`, `limit`, `no-session`, `no-profile`, `lock`, `busy`, `locked`, `user-returned`, `needs-person`); (c) w `tools/check-release-package.ps1` deklarację `$Steps = @(...)` (kroki 1–6 z nagłówka), wywołanie `Write-StepResult` na każdy krok i przypadek self-testu: bieg na fałszywych faktach daje dokładnie jedną linię `STEP` na krok i żadnej innej; (d) jedna pozycja mapy na każdy krok tego checku (`check-release-package#<krok>`) ze statusem `covered` (z nazwą `selftest:`), `live-only` albo `gap` i z powodem.
+Wybór checku (2026-12-03 (auto), Sofia): `check-release-package` jest tracerem, bo ma 6 numerowanych kroków, self-test (7 przypadków), nie ma `$ExcludedSteps` i nie dotyka aplikacji ani konta. `check-netflix-dpad` odpada: jego `$ExcludedSteps` czyta `check-dpad-verdict` z AST (ticket 16).
+Nie zmienia tego, co kroki checku robią i sprawdzają (kod wyjścia, kryteria PASS). Nie dodaje testu mapy ani kroku bramki (ticket 3)."""
+verify = """(1) `pwsh` i Windows PowerShell 5.1: `tools/check-release-package.ps1 -SelfTest` zielone; przypadek nowego self-testu liczy linie `STEP` i pada przy brakującej albo podwójnej linii (przypadek ujemny na fałszywych faktach). (2) `Write-StepResult` ma przypadki w self-teście modułu (`tools/check-checks-module.ps1`): każda forma linii, powód spoza listy daje błąd. (3) `tools/coverage-map.json` parsuje się w 5.1, w pwsh i w Node (`JSON.parse`); każda pozycja ma `status`, `live-only` i `gap` mają `reason`, `gap` ma `owner`. (4) `dotnet test --filter "Category!=Desktop"` i bramka zielone. Żywy bieg checku: `not-applicable`, powód `live checks off`."""
+covers = ["R1"]
+after = [1]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Tracer: test mapy jako ostatni wiersz tabeli kroków bramki"
+description = """Druga połowa tracera (AD-20, AD-22). Test mapy (skrypt w `tools/`, nazwę wybiera plan) czyta `tools/coverage-map.json` i sprawdza: każda pozycja ma `status`; `live-only` i `gap` mają `reason`; `gap` ma `owner`; pole `excluded`, gdy jest, ma wpis `DW-<n>` (Done when 7: pole jest w schemacie i w teście); każdy krok z literału `$Steps` (AST) checków, które go mają, ma jedną pozycję, a każda pozycja checku ma krok w deklaracji (bijekcja). Pozycje `desktop:` i brak `$Steps` w checku dochodzą w późniejszych ticketach (20, 22); do tego czasu test sprawdza tylko checki, które `$Steps` deklarują. Skrypt bramki dostaje wiersz tabeli kroków `coverage-map` jako ostatni, z limitem, logiem, linią `PASS|FAIL`, udziałem w `GATE` i zaślepką self-testu jak inne kroki; `Invoke-MapStep` znika. Raport ma linię `MAP covered=<n> live-only=<n> gap=<n>` przed werdyktem. Testy tekstu bramki (`RunGatesScriptTests`, `RunGatesSelfTestTests`) i opis skryptu są dopasowane.
+Wiersz `coverage-map` jest nowym krokiem bramki: według AD-20 („Czas bramki”) o jego czasie decyduje Epic Lead w `Notes` epiki, nie ticket.
+Nie zmienia `check-release-package.ps1` ani samej mapy poza przypadkami testowymi."""
+verify = """(1) Przypadki ujemne testu na kopii mapy w folderze tymczasowym (nie na pliku repo): usunięta pozycja kroku daje FAIL z id kroku; dodana pozycja bez kroku daje FAIL z id; `gap` bez `owner`, `live-only` bez `reason` i `excluded` bez `DW-` dają FAIL. (2) Na mapie repo test jest zielony i drukuje `MAP covered=<n> live-only=<n> gap=<n>`. (3) `tools/run-gates.ps1 -SelfTest` w 5.1 i w pwsh: wiersz `coverage-map` ma przypadek zaślepki (PASS i FAIL), `Invoke-MapStep` nie istnieje, linia `MAP` stoi przed `GATE`. (4) `dotnet test --filter "Category!=Desktop"` zielone; pełna bramka `GATE PASS`. Żywe pozycje: `not-applicable`, powód `live checks off`."""
+covers = ["R1"]
+after = [2]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Write-CaseResult: jedna linia CASE w self-testach i czystych checkach"
+description = """Wprowadza funkcję `Write-CaseResult` w `tools/MediaStation.Checks.psm1`: wypisuje `CASE PASS|FAIL|SKIP <przypadek>` (AD-20, „Self-testy”). Zamienia nią dzisiejsze formaty linii przypadków (`ok <przypadek>`, `PASS <nazwa>`) w 7 czystych checkach z tabeli bramki (`check-checks-module`, `check-run-entries`, `check-dpad-verdict`, `check-watch-keys-prompt`, `check-dpad-title-steps`, `check-dpad-login-step`, `check-log-append`) i w samej funkcji pomocniczej self-testów, jeśli taka istnieje. Zmienia format linii, nie to, co przypadek sprawdza ani jego wynik. Self-testy żywych checków przechodzą na `Write-CaseResult` w ticketach 7–19, razem z krokami tego checku. `tools/run-all-check-selftests.ps1` zostaje wejściem self-testów i działa z linią `CASE` i ze starymi formatami (okres przejściowy). Przypadek `SKIP` pisze się tylko z powodem (`-NoDesktop`, `deferred DW-409`).
+Decision (2026-12-03 (auto), Sofia): migracja formatu leży w tickecie checku (7–19), a nie w osobnym tickecie „wszystkie self-testy”, bo ten sam plik zmienia też protokół kroków, a dwa tickety w jednym pliku nie mogą biec równolegle."""
+verify = """(1) Przypadki `Write-CaseResult` w self-teście modułu: forma `PASS`, `FAIL`, `SKIP` z powodem, `SKIP` bez powodu daje błąd. (2) Siedem czystych checków z tabeli bramki w 5.1 i w pwsh: każdy przypadek ma dokładnie jedną linię `CASE ...`, liczba przypadków równa liczbie sprzed zmiany (liczby przed i po są w planie). (3) `tools/run-all-check-selftests.ps1` zielone w obu edycjach. (4) `dotnet test --filter "Category!=Desktop"` i bramka zielone. Żywe pozycje: `not-applicable`, powód `live checks off`."""
+covers = ["R1"]
+after = [3]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Inwentarz bramki: dotnet i linie CASE oraz nazwy testów w teście mapy"
+description = """Bramka zbiera inwentarz wykonanych testów w `<LogDir>\\inventory\\` z plików tego biegu (AD-22, „Inwentarz bramki”): `dotnet.jsonl` z TRX (nazwa z elementu `TestMethod`: `className` + `.` + `name`; test z teorią jest zaliczony, gdy każdy wiersz ma `Passed`) i `cases.jsonl` z linii `CASE` kroku `selftests` i czystych checków, z polami `runner` (`selftest` albo `check`), `check`, `edition`, `case`, `result`; przypadek jest zaliczony, gdy ma `PASS` w obu edycjach. Test mapy (ticket 3) dostaje regułę: każda nazwa z `tests` pozycji `covered` jest w inwentarzu jako wykonana i zaliczona; runner bez pliku inwentarza (jeszcze `vitest`, `vitest-edge`, `node`) daje FAIL z powodem „no inventory for runner”. Format nazw: `<runner>:<id>` z zamkniętej listy runnerów. Testy tekstu bramki są dopasowane. Pominięcia: linia `DOTNET ... skipped=<n>` zostaje bez zmian; liczenie innych runnerów to ticket 6.
+Nie dodaje reporterów Vitest i `node --test`."""
+verify = """(1) Po biegu bramki `<LogDir>\\inventory\\dotnet.jsonl` ma wpis dla znanego testu (np. test strażnika `DesktopTraitGuardTests`) z nazwą `Namespace.Class.Method`, a `cases.jsonl` ma przypadek znanego self-testu z `PASS` w 5.1 i w 7. (2) Test teorii z jednym wierszem `Failed` nie jest w inwentarzu jako zaliczony (przypadek na TRX w pliku tymczasowym). (3) Przypadki ujemne testu mapy na kopii mapy: nazwa nieistniejącego testu daje FAIL; nazwa testu `Skipped` daje FAIL; nazwa runnera bez inwentarza daje FAIL. (4) Dwa biegi bramki z rzędu: inwentarz drugiego nie ma plików z pierwszego (ticket 1). (5) `dotnet test --filter "Category!=Desktop"` i bramka zielone."""
+covers = ["R1"]
+after = [4]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Inwentarz Vitest i node --test oraz liczenie pominięć każdego runnera"
+description = """Dokłada reportery inwentarza (AD-22): `vitest` i, gdy krok L3 wejdzie (epic-kontrakt-strony-headless), `vitest-edge` z reportera JSON Vitest (nazwa `<ścieżka od web/>#<describe > it>`), `node` z reportera `node --test` (`<ścieżka od repo>#<nazwa>`). Ta sama praca liczy pominięcia każdego runnera (AD-20, „Pominięcia każdego runnera”): `skipped`, `pending`, `todo` Vitest, `skip` i `todo` `node --test`, `SKIP` w linii `CASE`; `skipped` większe od 0 to FAIL kroku, z wyjątkiem `SKIP <przypadek>: -NoDesktop` i `SKIP <przypadek>: deferred DW-409`. Raport bramki drukuje linię `passed/failed/skipped` dla każdego runnera (`dotnet`, `vitest`, `node`, `selftest`, `check`; `vitest-edge` po wejściu L3). Linia `DOTNET ...` zostaje. Testy tekstu bramki i jej self-test (przypadek: jeden pominięty test Vitest daje `GATE FAIL`) są dopasowane.
+Nie dodaje kroku `npm-test-edge` (epic-kontrakt-strony-headless): tylko miejsce na `vitest-edge`, gdy krok powstanie."""
+verify = """(1) Po biegu bramki `<LogDir>\\inventory\\` ma pliki `vitest` i `node` z wpisem znanego testu. (2) Self-test bramki: zaślepka z jednym `skipped` Vitest, jednym `todo` `node --test` i jednym `SKIP` w linii `CASE` daje `FAIL` kroku i `GATE FAIL`; `SKIP ...: -NoDesktop` nie daje. (3) Raport ma po jednej linii `passed/failed/skipped` na runner i liczby zgadzają się z plikami inwentarza. (4) Przypadek ujemny testu mapy: nazwa z `vitest:` i `node:` bez wykonanego testu daje FAIL, a z wykonanym przechodzi. (5) `npm test` i `node --test tools/*.test.mjs` zielone; `dotnet test --filter "Category!=Desktop"` i bramka zielone."""
+covers = ["R1"]
+after = [5]
+hitl = false
+risk = "medium"
+
+# ---- Pozostałe żywe checki: protokół kroków, przejście self-testu na CASE i pozycje mapy, po jednym tickecie na rodzinę ----
+# Wspólny zakres każdego z ticketów 7–19 (nie powtarzany w opisach niżej):
+#  - `$Steps = @(...)` w jednym literale (AST) i `Write-StepResult` na każdy zadeklarowany krok; kroki to te, które check dziś numeruje albo opisuje w nagłówku (nowych kroków nie ma);
+#  - jeśli check ma `$ExcludedSteps`, znika w tym samym tickecie (mapa jest jedynym właścicielem wykluczenia); pole `excluded` pozycji mapy niesie wpis DW;
+#  - self-test checku przechodzi na `Write-CaseResult` i dostaje przypadek: bieg na fałszywych faktach daje dokładnie jedną linię `STEP` na zadeklarowany krok i żadnej innej; check bez `-SelfTest` (LiveOnly) ma tylko strażnika AST z ticketu 22;
+#  - po jednej pozycji `coverage-map.json` na krok (`<check>#<krok>`): `covered` z nazwami z inwentarza, `live-only` z powodem (DRM, dźwięk, Moonlight, sprzęt) albo `gap` z `reason` i `owner` (epic-luki-mapy; luki Netflixa: epic-kontrakt-strony-headless); `needsPerson` tam, gdzie krok czeka na człowieka;
+#  - nie zmienia tego, co krok robi i sprawdza (kod wyjścia, działania na aplikacji, kryteria PASS).
+# Wspólny `verify` (żywych checków nie uruchamia się): self-test checku w 5.1 i w pwsh zielony; test mapy w bramce zielony i bijekcja kroków tych checków; przypadek ujemny na kopii mapy (usunięta pozycja albo krok = FAIL); `dotnet test --filter "Category!=Desktop"` i bramka zielone; pozycje żywe `not-applicable`, powód `live checks off`.
+# Jeśli plan nie mieści ticketu w jednej sesji, Epic Lead dzieli go po checku i dopisuje wpis (następny `next_id`).
+
+[[entry]]
+id = 7
+type = "story"
+title = "Kroki i mapa: check-browserhost-tracer, -cdp-reset i -reconnect"
+description = """Protokół kroków, przejście na `Write-CaseResult` i pozycje mapy dla trzech małych checków browserhosta: `tools/check-browserhost-tracer.ps1`, `tools/check-browserhost-cdp-reset.ps1`, `tools/check-browserhost-reconnect.ps1` (po 4–6 przypadków self-testu). Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tych trzech checków. Dowód w planie: liczba kroków i przypadków sprzed i po zmianie w każdym checku."""
+covers = ["R1"]
+after = [6]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Kroki i mapa: check-browserhost-restart, -errors, -action i -reload"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-browserhost-restart.ps1`, `tools/check-browserhost-errors.ps1`, `tools/check-browserhost-action.ps1` i `tools/check-browserhost-reload.ps1`. Dwa ostatnie nie mają `-SelfTest` (lista `LiveOnly`, AD-20); ich kroki pilnuje strażnik AST z ticketu 22, a pozycje mapy mają status `live-only` albo `gap` z powodem. Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tych czterech checków. Dla checków bez `-SelfTest`: test AST (w teście mapy albo w strażniku z ticketu 22) widzi wywołanie `Write-StepResult` dla każdego kroku z `$Steps`."""
+covers = ["R1"]
+after = [7]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Kroki i mapa: check-browserhost-e2e i -adopt"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-browserhost-e2e.ps1` (748 linii) i `tools/check-browserhost-adopt.ps1` (1508 linii, już ma pięć miejsc z kolejnymi krokami). Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tych dwóch checków."""
+covers = ["R1"]
+after = [8]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 10
+type = "story"
+title = "Kroki i mapa: check-native-tracer, -shell-long-title i -foreground-report"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-native-tracer.ps1` (kroki N1–N4 i R1–R3), `tools/check-shell-long-title.ps1` (headless Edge na zbudowanym shellu; pozycja może być `covered` testem L3/L4 dopiero po epic-kontrakt-strony-headless, teraz `live-only` albo `gap` z właścicielem) i `tools/check-foreground-report.ps1`. Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tych trzech checków."""
+covers = ["R1"]
+after = [9]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Kroki i mapa: check-install, -hotfix-driver i -update"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-install.ps1`, `tools/check-hotfix-driver.ps1` i `tools/check-update.ps1`. Każdy ma krok 0 (preflight) i kroki od 1; krok 0 z powodem `lock`, `busy` albo `no-session` to `COULD-NOT-RUN`, nie FAIL. Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tych trzech checków. Dowód w planie: lista kroków z nagłówka każdego checku i ich nazwy w `$Steps`."""
+covers = ["R1"]
+after = [10]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 12
+type = "story"
+title = "Kroki i mapa: check-smoke i check-supervise"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-smoke.ps1` (989 linii; kroki 1–… z nagłówka, runy żywe na kopii profilu Netflixa należą do `live-only` z powodem) i `tools/check-supervise.ps1` (2871 linii, sześć miejsc z numerami kroków). Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tych dwóch checków."""
+covers = ["R1"]
+after = [11]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 13
+type = "story"
+title = "Kroki i mapa: check-moonlight-host i check-moonlight-return"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-moonlight-host.ps1` (1588 linii) i `tools/check-moonlight-return.ps1` (924 linie). Kroki, które potrzebują hosta Moonlight albo wyświetlacza z HDCP, mają status `live-only` z powodem (Moonlight) i w żywym biegu dostają `NOT-APPLICABLE` z powodem `no-hardware:<rodzaj>`. Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tych dwóch checków."""
+covers = ["R1"]
+after = [12]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 14
+type = "story"
+title = "Kroki i mapa: check-audio-tiles (bez $ExcludedSteps)"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-audio-tiles.ps1` (1509 linii; sprawdzenia dźwięku to `live-only` z powodem „dźwięk”). Check ma dziś `$ExcludedSteps = @()` i woła `Get-VerdictProblems -Excluded $ExcludedSteps`; zmienna znika, a wywołanie dostaje pustą listę wykluczeń z mapy albo wersję bez parametru. Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tego checku oraz: `grep -rn ExcludedSteps tools/check-audio-tiles.ps1` bez trafień."""
+covers = ["R1"]
+after = [13]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 15
+type = "story"
+title = "Kroki i mapa: check-netflix-preflight, -screens i -playback"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-netflix-preflight.ps1`, `tools/check-netflix-screens.ps1` i `tools/check-netflix-playback.ps1` (ten ostatni bez `-SelfTest`, lista `LiveOnly`). Luki stron Netflixa dostają właściciela `epic-kontrakt-strony-headless` (AD-22), pozostałe `epic-luki-mapy`; krok „operator potwierdza dźwięk” ma `needsPerson`. Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tych trzech checków."""
+covers = ["R1"]
+after = [14]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 16
+type = "story"
+title = "Kroki i mapa: check-netflix-dpad (bez $ExcludedSteps i adaptacja check-dpad-verdict)"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-netflix-dpad.ps1` i jego plików `tools/check-netflix-dpad/steps-*.ps1` (kroki numerowane 1–14 z podkrokami, np. `13e`; podkrok należy do kroku z deklaracji). Check ma dziś `$ExcludedSteps = @()` (linia 241) i woła `Get-DpadVerdict -Excluded`. `tools/check-dpad-verdict.ps1` (czysty check w bramce) czyta tę zmienną z AST i wymaga dokładnie jednego przypisania; zmiana tej reguły i jego przypadków należy do tego ticketu: po zmianie sprawdza, że `$ExcludedSteps` nie istnieje w skrypcie ani w plikach kroków, a wykluczenie bierze z pola `excluded` mapy. Znany czerwony krok (DW-96) dostaje `excluded` w mapie. Zakres wspólny: komentarz nad tabelą wpisów 7–19.
+Decision (2026-12-03 (auto), Sofia): ticket stoi osobno, bo zmienia dwa pliki w bramce (`check-dpad-verdict` i check), a nie jeden."""
+verify = """Wspólny `verify` ticketów 7–19 dla tego checku oraz: (1) `check-dpad-verdict.ps1` w 5.1 i w pwsh zielony, jego przypadki na `$ExcludedSteps` przerobione na przypadki pola `excluded`; (2) `grep -rn ExcludedSteps tools` trafia tylko w komentarze historyczne albo wcale; (3) kody wyjścia i kryteria PASS kroków bez zmiany: lista sprawdzeń sprzed i po jest w planie."""
+covers = ["R1"]
+after = [15]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 17
+type = "story"
+title = "Kroki i mapa: check-netflix-pause"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-netflix-pause.ps1` (3060 linii, 38 miejsc z numerami kroków). Check ma krok z asercją DW-217 w kroku bramki `selftests` (brak linii `info: title id not applicable: node is not available`); zmiana formatu linii przypadków jej nie osłabia. Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tego checku oraz asercja DW-217 nadal w kroku `selftests` (jej przypadek przechodzi w obu edycjach)."""
+covers = ["R1"]
+after = [16]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 18
+type = "story"
+title = "Kroki i mapa: check-osk-netflix"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-osk-netflix.ps1` (2808 linii, 18 miejsc z numerami kroków) i folderu `tools/check-osk-netflix/`. Kroki, które wstrzykują wejście albo biorą foreground, to `live-only` z powodem. Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tego checku."""
+covers = ["R1"]
+after = [17]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 19
+type = "story"
+title = "Kroki i mapa: check-home-s10 (needsPerson)"
+description = """Protokół kroków, `Write-CaseResult` i pozycje mapy dla `tools/check-home-s10.ps1` (1806 linii). Krok Home czeka na człowieka: pozycja ma `needsPerson = true` i w żywym biegu dostaje `NOT-APPLICABLE` z powodem `needs-person`; należy do odbioru (L8). Zakres wspólny: komentarz nad tabelą wpisów 7–19."""
+verify = """Wspólny `verify` ticketów 7–19 dla tego checku oraz: test mapy akceptuje `needsPerson` tylko jako `true` i pozycja z tym polem ma status."""
+covers = ["R1"]
+after = [18]
+hitl = false
+risk = "low"
+
+# ---- Pulpit: klasy Desktop i podział list -NoDesktop ----
+
+[[entry]]
+id = 20
+type = "story"
+title = "Pozycje desktop: dla klas Desktop i bijekcja w teście mapy"
+description = """Dla każdej klasy z `[Trait("Category", "Desktop")]` w `tests/MediaStation.App.Tests` (dziś 10 plików: `ForegroundTextSinkNotepadTests`, `InputHubPointerProbeTests`, `OskKeyShapeTests`, `OskWindowCornerClickTests`, `OskWindowCornerHoverTests`, `OskWindowHarnessTests`, `OskWindowHintTests`, `OskWindowHitTestTests`, `OskWindowPlacementTests`, `WindowManagerProbeHarnessTests`; plan potwierdza listę poleceniem `dotnet test --list-tests --filter "Category=Desktop"`) powstaje pozycja `desktop:<pełna nazwa klasy>` w mapie, ze statusem `covered` (jeśli logikę pokrywa test bez pulpitu), `live-only` z powodem albo `gap` z właścicielem i powodem. Test mapy dostaje bijekcję: każda klasa `Desktop` ma pozycję, a każda pozycja `desktop:` ma klasę. Listę klas bierze z kodu źródłowego (atrybut), nie z ręcznej listy w teście, tak jak strażnik `DesktopTraitGuardTests`. Nowa klasa `Desktop` bez pozycji daje czerwoną bramkę (AD-20: wzrost `desktopExcluded` to decyzja Epic Leada w `Notes`).
+Pozycja `desktop:check-checks-module#<przypadek>` należy do ticketu 21."""
+verify = """(1) Przypadki ujemne na kopii mapy i na źródle w pamięci: klasa `Desktop` bez pozycji daje FAIL z nazwą klasy; pozycja `desktop:` bez klasy daje FAIL. (2) Mapa repo: 10 pozycji `desktop:` (liczba potwierdzona listą testów), każda ze statusem. (3) `dotnet test --filter "Category!=Desktop"` zielone, testów `Desktop` nie uruchamia; bramka zielona z linią `MAP`. Pozycje żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R1"]
+after = [19]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 21
+type = "story"
+title = "Podział list -NoDesktop w check-checks-module i pozycje desktop: przypadków (DW-419)"
+description = """Zamyka DW-419 i ADR `tools/adr-gate-nodesktop-skips-headless-edge-cases.md`. `tools/check-checks-module.ps1` ma dziś jedną listę 15 nazw (`$desktopCases`). Ticket dzieli ją na `$desktopCases` (8 przypadków pulpitu: okno WinForms, zrzut ekranu) i `$deferredEdgeCases` (7 przypadków Edge headless do DW-409: `fetch-interceptor-live-holds-its-origin`, `fetch-interceptor-live-lets-another-origin-through`, `fetch-interceptor-live-holds-file`, `fetch-interceptor-live-stopped`, `fetch-interceptor-live-body-file-answers`, `fetch-interceptor-body-file-is-an-optional-parameter`, `fetch-interceptor-live-cleanup`). Pod `-NoDesktop` przypadek pulpitu daje `SKIP <przypadek>: -NoDesktop` i linię końcową `NODESKTOP excluded=<n>`, a przypadek odroczony `SKIP <przypadek>: deferred DW-409` i `DEFERRED excluded=<n>`; brak linii końcowej to FAIL kroku. Linia `CHECKS` w raporcie bramki dostaje pole `deferred=<n>` z linii `DEFERRED`, a `desktopExcluded` liczy tylko pulpit (z 30 do 16 po obu edycjach). Każde wywołanie przypadku z obu list leży w gałęzi, którą `-NoDesktop` omija. Test mapy czyta pulpit tylko z literału `$desktopCases` (AST) i wymaga pozycji `desktop:check-checks-module#<przypadek>` dla każdego z 8 przypadków (bijekcja); przypadki Edge headless nie mają pozycji `desktop:`. Test tekstu bramki pada, gdy krok L3 jest w tabeli, a lista odroczona ma nazwę. `check-checks-module.ps1` przechodzi też na `Write-CaseResult` (ticket 4 zrobił to dla jego przypadków czystych; tu dla linii `SKIP`).
+Nie zmienia tego, co przypadki sprawdzają; nie przywraca przypadków Edge do bramki (epic-kontrakt-strony-headless)."""
+verify = """(1) `tools/check-checks-module.ps1 -NoDesktop` w 5.1 i w pwsh: linie `NODESKTOP excluded=8` i `DEFERRED excluded=7`, 15 linii `SKIP` z właściwymi powodami. (2) Linia `CHECKS` bramki: `desktopExcluded=16 deferred=14` (suma obu edycji; wartości potwierdza plan). (3) Przypadki ujemne: brak linii `DEFERRED` daje FAIL kroku; przypadek pulpitu na liście odroczonej albo odwrotnie daje FAIL testu mapy; wywołanie przypadku poza gałęzią `-NoDesktop` daje FAIL testu AST. (4) `RunGatesScriptTests` i `RunGatesSelfTestTests` zielone. (5) `dotnet test --filter "Category!=Desktop"` i bramka zielone. Przypadków pulpitu (bez `-NoDesktop`) nie uruchamia się: `not-applicable`, powód `live checks off`."""
+covers = ["R1"]
+after = [20]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 22
+type = "story"
+title = "Strażnik L0: każdy żywy check ma $Steps, mapa ma wszystkie pozycje"
+description = """Zamyka Done when 1, 3, 4 i 7. Strażnik L0 (AST; w teście mapy albo w teście xUnit w `tests/MediaStation.Core.Tests`, wybiera plan) sprawdza: każdy z 28 żywych `tools/check-*.ps1` (wszystkie poza 7 czystymi z tabeli bramki, z `check-checks-module` włącznie) ma literał `$Steps`, a każdy krok ma wywołanie `Write-StepResult`; `$ExcludedSteps` nie istnieje w żadnym checku; check z `-SelfTest` ma przypadek „jedna linia `STEP` na krok”. Test mapy przechodzi z trybu „tylko checki, które mają `$Steps`” na tryb ścisły: check bez `$Steps` to FAIL. Liczy `gap` (linia `MAP`); każdy `gap` ma `owner` i `reason`; wartość `gap` większa od 0 jest dozwolona do epic-luki-mapy (jej Done when 1 inicjatywy wymaga `gap=0`). Pole `excluded` z wpisem DW jest w schemacie i w teście od ticketu 3; reguła „znany czerwony krok” w `AGENTS.md` zmienia się w epic-zywy-bieg-raz-na-epike (Boundaries), więc ten ticket jej nie edytuje.
+Decision (2026-12-03 (auto), Sofia): Done when 7 epiki czytam tak: pole `excluded` jest w schemacie i w teście mapy (ticket 3 i ten); tekst reguły w `AGENTS.md` zmienia epic-zywy-bieg-raz-na-epike, jak mówi nawias w Done when 7 i Boundaries."""
+verify = """(1) Przypadki ujemne na źródle w pamięci i na kopii mapy: check bez `$Steps` daje FAIL z nazwą pliku; `$ExcludedSteps` w checku daje FAIL; krok z `$Steps` bez `Write-StepResult` daje FAIL; `gap` bez właściciela daje FAIL. (2) Na repo wszystkie 28 checków przechodzi, `MAP` drukuje liczby, a lista pozycji bez statusu jest pusta. (3) `grep -rn ExcludedSteps tools` bez trafień w kodzie. (4) `dotnet test --filter "Category!=Desktop"` i bramka zielone. Plan zapisuje końcowe `MAP covered=… live-only=… gap=…` i listę `gap` z właścicielami."""
+covers = ["R1"]
+after = [21]
+hitl = false
+risk = "medium"
+
+# ---- Z ostatniej pozycji Notes epiki: bundle shella i strażnik konfiguracji ----
+
+[[entry]]
+id = 23
+type = "story"
+title = "Krok npm-build-shell w bramce (bundle shella)"
+description = """AD-20, „Bundle shella w bramce”: Debug (`BuildWeb`) robi tylko `typecheck`, a `vite build shell` (`npm run build:shell`) biegnie dziś tylko przy wydaniu (`tools/package.ps1`), więc błąd bundla shella wychodzi dopiero w kroku Package po tagu. Ticket dodaje do tabeli kroków `tools/run-gates.ps1` wiersz `npm-build-shell` (`npm run build:shell` w `web/`, po `npm-contracts`) z tym samym limitem, logiem, linią `PASS|FAIL`, udziałem w `GATE` i zaślepką self-testu co inne kroki. Testy tekstu bramki i jej opis są dopasowane. Przyrost czasu kroku jest decyzją Epic Leada w `Notes` epiki (AD-20, „Czas bramki”); plan podaje czas kroku z jednego biegu na ALDER.
+Decision (2026-12-03 (auto), Sofia): ticket stoi po wszystkich ticketach mapy, bo zmienia ten sam skrypt bramki; strażnik konfiguracji (ticket 24) jest osobnym ticketem po nim."""
+verify = """(1) `tools/run-gates.ps1 -SelfTest` w 5.1 i w pwsh: nowy wiersz ma przypadek PASS i FAIL zaślepki; `RunGatesScriptTests` pilnuje kolejności (`npm-build-shell` po `npm-contracts`). (2) Pełna bramka: wiersz `PASS npm-build-shell <s> s` w raporcie, czas w planie. (3) Przypadek ujemny: zepsuty import w kopii shella (folder tymczasowy, nie repo) daje `FAIL npm-build-shell` z 20 ostatnimi liniami logu. (4) `dotnet test --filter "Category!=Desktop"` zielone."""
+covers = []
+after = [22]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 24
+type = "story"
+title = "Strażnik L0: miejsca zależne od konfiguracji z zamkniętej listy"
+description = """AD-20, „Konfiguracja”, i ADR `tools/adr-release-tests-in-default-configuration.md`: bramka buduje i testuje w Debug, a wydanie publikuje Release. Strażnik L0 (test w `tests/MediaStation.Core.Tests`, wzór: `DesktopTraitGuardTests`, bez cechy `Desktop`) przegląda źródła i pada, gdy znajdzie miejsce zależne od konfiguracji poza zamkniętą listą dzisiejszych miejsc: `#if` na symbolu zależnym od `Configuration` (`DEBUG`, `SHELL_DEV_SERVER`), `[Conditional]`, `Debug.*`, warunek MSBuild na `Configuration` albo na właściwości od niej zależnej (`MediaStationShellFromDevServer`), `import.meta.env.*`, `process.env.NODE_ENV`. Lista dzisiejszych miejsc powstaje w planie z przeszukania `src/`, `web/` i plików `.csproj`; każde ma powód. Nowe miejsce idzie przez architekturę (komunikat strażnika to mówi). Strażnik sam nie zmienia kodu produkcyjnego.
+Decision (2026-12-03 (auto), Sofia): lista dzisiejszych miejsc jest częścią testu; luki kontraktu (pomocnik w innym pliku, `#if` w nietypowej formie) zapisuje plan jako wpis DW, jak przy `DesktopTraitGuardTests` (DW-407)."""
+verify = """(1) Przypadki na źródle w pamięci: `#if DEBUG` w nowym pliku daje porażkę z nazwą pliku; to samo miejsce na liście dzisiejszych przechodzi; `import.meta.env.MODE` w pliku `.ts` poza listą daje porażkę; `[Conditional("DEBUG")]` daje porażkę. (2) Na repo strażnik jest zielony, a plan wylicza dzisiejsze miejsca. (3) `dotnet test --filter "Category!=Desktop"` zielone, strażnik wśród wykonanych testów (nazwa w planie); bramka zielona."""
+covers = []
+after = [23]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 25
+type = "story"
+title = "Warunkowy: budżet bramki i limity po odbiorze U1 i U2 (DW-410)"
+description = """Zaczyna się dopiero po odbiorze U1 i U2 (pierwszy zielony bieg `ci.yml`, patrz Notes `epic-bramka-i-ci`); dziś ticket zostaje `planned` i nie jest gotowy (pole `unknown`). Zamyka DW-410 i zmiany CI z AD-20 („Zmiany CI po pierwszym biegu na GitHubie”): (a) `tools/run-gates.ps1` dostaje `-GateBudgetMinutes` (po budżecie każdy następny krok to `FAIL <krok>` z powodem `gate budget`, raport i `GATE FAIL` zawsze); (b) `-StepTimeoutMinutes` najwyżej `timeout-minutes` minus 30; (c) `timeout-minutes` w `ci.yml` to budżet plus 10 min, w `release.yml` budżet plus paczka i publikacja plus 10 min, a testy workflowów (`CiWorkflowTests`, `ReleaseWorkflowTests`) czytają budżet ze skryptu; (d) `concurrency` w `ci.yml` (grupa `ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}`, `cancel-in-progress: true`; DW-413), `push` tylko na `master` plus `pull_request` (DW-417), krok artefaktu z `if: failure()` (DW-416). Gdy epika ma się zamknąć bez tego ticketu, Epic Lead przekazuje go Initiative Leadowi do `epic-kontrakt-strony-headless` (Notes epiki).
+Decision (2026-12-03 (auto), Sofia): odbiór U1 i U2 nie nastąpił przy cięciu (epic-bramka-i-ci czeka na odbiór użytkownika), więc ticket stoi na końcu głównej ścieżki, jest warunkowy i nie blokuje kolejnych."""
+verify = """(1) Self-test bramki: zaślepka, która przekracza budżet, daje `FAIL <krok>` z powodem `gate budget` i `GATE FAIL` z raportem; `-StepTimeoutMinutes` powyżej `timeout-minutes` minus 30 jest odrzucone. (2) `CiWorkflowTests` i `ReleaseWorkflowTests` czytają budżet ze skryptu i pilnują obu wartości `timeout-minutes`, wyrażenia `concurrency`, listy wyzwalaczy i kroku artefaktu (przypadki ujemne). (3) `dotnet test --filter "Category!=Desktop"` i bramka zielone. Bieg `ci.yml` na GitHubie nie jest dowodem tego ticketu, jeśli nie ma odbioru U1."""
+unknown = "Czy użytkownik odebrał już U1 i U2 z epic-bramka-i-ci (pierwszy zielony bieg ci.yml)? Do tego czasu ticket zostaje planned."
+covers = []
+after = [24]
+hitl = false
+risk = "medium"
+
+# ---- Niski priorytet, na końcu; każdy osobno, gotowy do odrzucenia przez Epic Leada ----
+
+[[entry]]
+id = 26
+type = "story"
+title = "Decyzja: cache npm w release.yml"
+description = """Ticket kończy się decyzją z powodem, nie samą zmianą. `release.yml` ma `permissions: contents: write`, a README `actions/setup-node` odradza wtedy cache menedżera pakietów (zatruty cache w workflow z prawem zapisu). Plan sprawdza README akcji w przypięnej wersji i dowodzi, czy `cache: npm` jest bezpieczny w tym workflow, i zapisuje wynik w Notes epiki z datą i `(auto)`. Zmiana w `release.yml` powstaje tylko, gdy decyzja jest „tak”, razem z przypadkiem w `ReleaseWorkflowTests`; „nie” kończy ticket samym zapisem powodu. Epic Lead może odrzucić ticket bez budowy."""
+verify = """(1) Notes epiki mają wpis decyzji z powodem i odsyłaczem do README akcji. (2) Jeśli zmiana weszła: `ReleaseWorkflowTests` dopuszcza dokładnie ten klucz `cache` i pada przy innym; jeśli nie weszła: `release.yml` bez zmiany. (3) `dotnet test --filter "Category!=Desktop"` zielone."""
+covers = []
+after = [24]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 27
+type = "story"
+title = "Nagłówek tools/run-gates.ps1: stare „levels L0-L2” zastąpione"
+description = """Opis skryptu `tools/run-gates.ps1` mówi jeszcze o „levels L0-L2”, a bramka biegnie L0, L1, L2 i L4 (L3 po epic-kontrakt-strony-headless; AD-20). Ticket poprawia nagłówek i komentarze o poziomach tak, by zgadzały się z AD-18 i z listą kroków w tabeli. Sam tekst; kod i zachowanie bez zmian. Epic Lead może odrzucić ticket bez budowy."""
+verify = """(1) `grep -n "L0-L2" tools/run-gates.ps1` bez trafień. (2) Testy tekstu bramki zielone i nie pilnują starego zdania. (3) `dotnet test --filter "Category!=Desktop"` zielone; bramka zielona."""
+covers = []
+after = [24]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 28
+type = "story"
+title = "Raport bramki: wersja dotnet"
+description = """Raport bramki wypisuje wersję `dotnet --version` (jedna linia `DOTNET-SDK version=<x>` przed `GATE`; wzór: linia `EDGE version=` w AD-20), bo zielona bramka na innym SDK jest dziś nie do odróżnienia. Skrypt woła `dotnet --version` raz, bez wpływu na kod wyjścia (błąd odczytu to `n/a`). Testy tekstu bramki i jej self-test dostają przypadek. Epic Lead może odrzucić ticket bez budowy."""
+verify = """(1) Self-test bramki: zaślepka daje linię z wersją, a przy błędzie odczytu `n/a` bez zmiany kodu wyjścia. (2) Pełna bramka: linia stoi przed `GATE PASS` i zgadza się z `dotnet --version`. (3) `dotnet test --filter "Category!=Desktop"` zielone."""
+covers = []
+after = [24]
+hitl = false
+risk = "low"
