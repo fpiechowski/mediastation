@@ -3,14 +3,14 @@ title: 'Deterministyczny test sondy Moonlight (A_probe_racing_a_start)'
 type: bugfix
 ticket: '15'
 created: '2026-12-03'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: 'b307d312da45802ee35f9f966e4dbbd722ff824c'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -71,9 +71,53 @@ deferred: []
 
 ## Implementation Notes
 
+Dev 2.15, 2026-12-03 (auto), ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Baza `0268d494a17798d3366493ba2077636cb5159003` jest przodkiem HEAD (`git merge-base --is-ancestor`, kod 0). Baseline planu `b307d312da45802ee35f9f966e4dbbd722ff824c`. Logi w `%TEMP%\mediastation-briefs\`.
+
+**Pliki:** `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` (commit testów `fb5417f9003415689e3256c0576c0f8ae06bcae7`): `Rig.BlockFirstProcessListing`, `ProcessListingEntered`, `ReleaseProcessListing` (opt-in, domyślnie wyłączone, blokada pierwszego wywołania `ListProcesses`), `Rig.WaitCompleted(cmdId)` (czeka na `CommandCompleted`, `Assert.Fail` z listą faktów przy `CommandFailed` tego `cmdId` albo po `Wait`), przepisany `A_probe_racing_a_start_gives_one_session_and_no_process_start` (100 rund, bez `Task.Delay`, bez `Stop`, bez własnej pętli `deadline`), nowy `A_probe_that_adopts_while_a_start_is_searching_gives_the_start_that_session_and_no_process_start`. `deferred-work.md`: tylko DW-415 (`status: done 2026-12-03`, linia `Update`, CRLF zachowany). `src/` bez zmian.
+
+**Komendy (kod wyjścia; commit):**
+
+| Komenda | Kod | Commit |
+|---|---|---|
+| `dotnet build MediaStation.slnx` | 0, 0 błędów | zmiany testów przed `fb5417f` |
+| `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~MoonlightHostTests&Category!=Desktop"` bieg 1, 2, 3, 4, 5 (logi `2.15-dev-class-<k>.log`) | 0, 0, 0, 0, 0 (98 testów w każdym, 0 nieudanych, 0 pominiętych) | `fb5417f` |
+| Stary kod: `ProcessAppHost.cs` z `424e2e0^` w kopii roboczej, `dotnet build tests/MediaStation.Core.Tests` (kod 0), test (b) `--no-build` (log `2.15-dev-old-b.log`) | 0 (1 z 1 zielony; fallback istniał przed poprawką, Design Notes) | kopia robocza na `fb5417f`, bez commitu |
+| Stary kod: stres testu (a) 3 tury po 8 równolegle `--no-build` (logi `2.15-dev-old-stress-<t>-<p>.log`) | 0 z 24 czerwonych (24 x kod 0); sonda planu miała 1 z 24 z `The start did not complete.` (linia 1647) | kopia robocza na `fb5417f`, bez commitu |
+| `git checkout -- src/MediaStation.App/Hosts/ProcessAppHost.cs`, `git status --short` | 0; `src/` czyste | — |
+| Gałąź z poprawką: stres testu (a) 3 x 8 po przebudowie (logi `2.15-dev-head-stress-<t>-<p>.log`) | 0 z 24 czerwonych (24 x kod 0) | `fb5417f` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` bieg 1, 2, 3, 4, 5 (logi `2.15-dev-test-<k>.log`) | 0, 0, 0, 0, 0 (5887 testów, 0 nieudanych, 0 pominiętych w każdym); czerwonych testów brak, więc brak nazw i DW | `fb5417f` |
+
+**Verify (3):** test (b) przypina fallback i jest zielony także na `424e2e0^`, więc nie jest czerwoną asercją na starej logice. Stara szczelina leży między dwoma odczytami mapy sesji bez żadnego seamu (Design Notes), a stres testu (a) na starym kodzie dał w tym biegu 0 z 24 czerwonych (w sondzie planu 1 z 24). Plan podaje powód i pokazuje test przez istniejący interfejs, jak wymaga ticket. Komunikat czerwonego biegu: sonda planu, `The start did not complete.`, linia 1647 starego testu (`%TEMP%\mediastation-briefs\2.15-plan-probe-old-stress-2-7.log`). Nowy test wyścigu w razie takiej porażki kończy się od razu z `CommandFailed 1` i listą faktów (nie po 15 s).
+
+**Macierz I/O:** wiersz 1 i 2 pokrywa `A_probe_racing_a_start...` (bieg w klasie 5 z 5 i w pełnych biegach), wiersz 3 pokrywa test (b) (1 z 1 w każdym biegu klasy).
+
+**Live (not-applicable: live checks off):** sonda adopcji Moonlight w trakcie startu na żywym kliencie -- `not-applicable`, powód `live checks off`.
+
+**Review:** poprawka po przeglądzie dotyczy tylko DW-415 (zdanie o teście (b) na `424e2e0^`); kod testów po `fb5417f` bez zmian, więc pięć biegów klasy i pełnych zostaje ważne.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 16 rows (findings with the same claim from several lenses share a row) — high 0, medium 1, low 9, false 4, maybe-false 2
+- findings:
+  - `[medium]` `[patch]` Blind: test (b) nie jest czerwony na `424e2e0^`; DW-415 sugeruje, że pilnuje poprawki (to samo: edge-case 4, verification-gap „Other” 3) — prawda: test (b) przeszedł na `424e2e0^` (kod 0), fallback istniał przed poprawką; zdanie w DW poprawione, wynik zapisany w Implementation Notes.
+  - `[low]` `[reject]` Blind: test wyścigu stracił sprawdzenie „jedna sesja” przez `Stop` (to samo: edge-case 1, verification-gap główny, intent-alignment) — intent wyklucza `Stop` po wyścigu (DW-408 zostaje otwarty), a pokrycie `Stop` po adopcji ma osobne testy; guard `TryAdopt` poza zakresem intent.
+  - `[low]` `[reject]` Blind: asercje czytają migawkę, sonda może jeszcze biec (to samo: intent-alignment) — asercje są prawdziwe przy każdej kolejności (dokumentuje `<summary>`), sonda nie ma sygnału końca w interfejsie; wzór jak w Native z 2.12; poprawka dodałaby nowy seam.
+  - `[low]` `[reject]` Blind: test (b) ma mniej asercji niż stary (`appLaunch`, `QuitStarts`) — `Starts` i `PostedCloses` puste już wykluczają start i zamknięcie, a `QuitStarts` powstaje tylko po zamknięciu; wiersz 3 macierzy ich nie wymienia.
+  - `[low]` `[reject]` Blind: zablokowane listowanie trwa `Wait` przy porażce testu, wynik `Wait` ignorowany (to samo: edge-case 3, verification-gap „Other” 2) — ten sam wzór ma Native (`NativeAppHostTests.cs:994-1000`); koszt to najwyżej 10 s przy czerwonym teście.
+  - `[low]` `[reject]` Blind: `BlockFirstProcessListing` bez `volatile` — flaga jest ustawiana w inicjalizatorze przed startem wątków; nie ma ścieżki, na której ktoś ją zmienia później.
+  - `[low]` `[reject]` Blind: `WaitCompleted` powiela `WaitPosted`/`WaitLog` — ta sama forma w Native; wspólny pomocnik poza zakresem (zmiana pomocnika Rig).
+  - `[false]` `[reject]` Blind: wpis DW zamknięty przed końcem przeglądu, `lenses_ran` wypełnione, hash może się zestarzeć — status `done` wymaga Verify (5) ticketu; `lenses_ran` zapisuje protokół kroku 4; commit testów leży na gałęzi i jest scalany bez zmiany skrótu; styl wpisu jak DW-414.
+  - `[low]` `[reject]` Edge: sonda połyka wyjątek (`ProbeSafe`), brak asercji na `LogLevel.Error` — nie pokazano ścieżki, na której sonda rzuca w tym scenariuszu; asercja mogłaby czerwienieć od dozwolonych błędów.
+  - `[maybe-false]` `[reject]` Verification-gap: strażnik `TryAdopt` „pierwsza rejestracja wygrywa” nie jest przypięty testem po usunięciu ogona `Stop` — sprawdzenie wymagałoby `Stop` w teście (b); intent wyklucza `Stop` po wyścigu i nie wymaga pokrycia strażnika; luka pre-existing (ogon starego testu łapał ją tylko losowo); poza intent.
+  - `[false]` `[reject]` Verification-gap „Other”: test (b) przypina fallback poprawnie — potwierdzenie, nie wada.
+  - `[false]` `[reject]` Intent: seam `BlockFirstProcessListing` różni się od `BlockFirstImagePaths` — Moonlight listuje procesy z linią komend, nie ścieżki obrazów (Design Notes, Rig); intent mówi „wariant z blokadą” i „jak w 2.12”.
+  - `[low]` `[patch]` Intent: DW mówi „przypina fallback”, a stres starego kodu nie dał czerwieni, brak wyniku (b) w DW — ten sam fakt co wiersz 1; zdanie o `424e2e0^` dopisane do DW-415.
+  - `[maybe-false]` `[reject]` Intent: wiersz weryfikacji (3) bez czerwonej asercji w pierwszej gałęzi — ticket dopuszcza drugą gałąź (powód i test przez istniejący interfejs); plan i Implementation Notes ją podają.
+  - `[false]` `[reject]` Intent: przyczyna czerwieni to DW-395, nie czas — zgodne z sondą planu; test zostaje poprawiony także za czekanie na czas.
+  - `[low]` `[reject]` Intent: `WaitCompleted` używa `Task.Delay(5)` do odpytywania — to czekanie na stan z siatką bezpieczeństwa `Wait`, nie synchronizacja czasem testu; Verify (2) dotyczy ciał testów.
 
 ## Design Notes
 
@@ -110,3 +154,22 @@ Status: ready-for-dev (Plan 2.15, 2026-12-03 (auto), ran on ALDER: komputer `ALD
 **Ustalenie:** czerwień z DW-415 to DW-395 (już naprawiony w `424e2e0`). Sonda planu na `ProcessAppHost.cs` z `424e2e0^` (kopia robocza, przywrócona, drzewo czyste): stary test wyścigu 10 z 10 pojedynczych biegów kod 0, stres 3 x 8 równolegle: 1 z 24 kod 2 (`The start did not complete.`, `MoonlightHostTests.cs:1647`). Na `0268d49` ten sam stres: 0 z 24. Logi: `%TEMP%\mediastation-briefs\2.15-plan-probe-*.log`. Pełnego `dotnet test` w planowaniu nie uruchamiano (brak logów `2.15-plan-test-<k>.log`).
 
 **Decyzje (auto):** opt-in w `MoonlightHostTests.Rig` (`BlockFirstProcessListing`, `WaitCompleted`) jest w zakresie, bo ticket 13 nie zmienił rigu i jest scalony; Verify (3): deterministycznej czerwieni na starym kodzie nie da się wymusić (brak seamu między dwoma odczytami), dowodem jest stres testu (a) i test (b) przez istniejący interfejs (Design Notes). `src/` bez zmian.
+
+### Dev 2.15 (2026-12-03 (auto), ran on ALDER): built
+
+Status: built.
+
+**Zmiana:** test wyścigu sondy i startu Moonlight czeka na stan (`Rig.WaitCompleted`), bez `Task.Delay` i `Stop`; nowy test z `Rig.BlockFirstProcessListing` przypina fallback, na którym stoi poprawka `424e2e0`; DW-415 zamknięty z przyczyną (DW-395).
+
+**Pliki:**
+- `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` — opt-in w `Rig`, `WaitCompleted`, dwa testy (commit `fb5417f9003415689e3256c0576c0f8ae06bcae7`).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — tylko DW-415: `status: done 2026-12-03` i `Update`.
+- ten plan — Implementation Notes, Review Triage Log, ten wpis.
+
+**Przegląd (4 soczewki: blind-hunter, edge-case-hunter, verification-gap, intent-alignment):** 16 wierszy: patch 2 (oba o tym samym: zdanie w DW-415 o teście (b) na `424e2e0^`; medium i low, bez zmiany kodu testów), odroczone 0, odrzucone 14 z powodami w Review Triage Log. Najważniejsze odrzucenia: ogon `Stop` w teście wyścigu (intent go wyklucza, DW-408 zostaje otwarty); migawka przy sondzie, która jeszcze biegnie (asercje prawdziwe przy każdej kolejności, brak seamu); `BlockFirstProcessListing` bez `volatile` i bez `finally` (ten sam wzór co Native).
+
+**followup_review_recommended:** `false` (poprawiono 1 medium i 1 low z tego samego powodu; 0 high, mniej niż 2 medium).
+
+**Weryfikacja (komendy, kody, commity w Implementation Notes):** `dotnet build MediaStation.slnx` kod 0; klasa `MoonlightHostTests` 5 z 5 kod 0 (98 testów); pełny `dotnet test MediaStation.slnx --filter "Category!=Desktop"` 5 z 5 kod 0 (5887 testów, 0 nieudanych, 0 pominiętych; logi `%TEMP%\mediastation-briefs\2.15-dev-test-<k>.log`); stres nowego testu (a) 3 x 8: 0 z 24 czerwonych; stary kod (`424e2e0^`): test (b) zielony, stres (a) 0 z 24 (sonda planu 1 z 24); `src/` po przywróceniu czysty. Punkty żywe: `not-applicable`, powód `live checks off`.
+
+**Ryzyka resztkowe:** test (b) nie wykryje cofnięcia `424e2e0` (zielony także na starym kodzie; szczeliny nie da się wymusić istniejącym interfejsem). Strażnik `TryAdopt` „pierwsza rejestracja wygrywa” nie ma testu z `Stop` po adopcji (intent wyklucza `Stop` po wyścigu; DW-408 otwarty). DW-420 (21 miejsc) poza zakresem.
