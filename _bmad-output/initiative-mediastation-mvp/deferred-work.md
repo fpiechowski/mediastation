@@ -4192,7 +4192,8 @@ source_spec: epic-deploy-resilience, tickets 11.10, 11.13 (retro, R8)
 severity: low
 reason: Powód „App tests need a desktop” pochodzi sprzed tego kodu. Filtr testów App bez pulpitu (trait `Desktop`, DW-344) pozwoli uruchomić je w workflow.
 owner: initiative-headless-tests
-status: open
+status: done
+Update 2026-12-03 (auto), Epic Lead (epic-bramka-i-ci), ran on ALDER: zamknięte w tickecie 2.9, release.yml woła tools/run-gates.ps1 (bramka biegnie też testy App bez cechy Desktop).
 
 ### DW-382: `Kill()`, który rzuca dla żywego dziecka, zostawia `await exitTask` bez limitu, więc supervisor wisi bez restartu i bez rollbacku.
 origin: retro epic-deploy-resilience (R10, P7), 2026-11-27; wpis z zamknięcia epiki, Sofia, 2026-11-29 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4486,7 +4487,8 @@ source_spec: `initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-g
 severity: low (tylko komentarze i dokumentacja; żadna asercja na nich nie polega)
 reason: Ticket 2.8 ma w Never zmiany w `release.yml`, `ReleaseWorkflowTests` i `docs/release.md` (ticket 2.9) oraz w `tools/run-gates.ps1`. Poprawka: w ticket 2.9 nazwać `release.yml` workflow publikacji obok `ci.yml` (bramka, AD-20) w trzech miejscach, i zmienić zdanie w nagłówku `run-gates.ps1` na czas teraźniejszy dla `ci.yml`.
 owner: epic-bramka-i-ci (ticket 2.9)
-status: open
+status: done
+Update 2026-12-03 (auto), Epic Lead (epic-bramka-i-ci), ran on ALDER: zamknięte w tickecie 2.9 (tekst 'jedyne CI' poprawiony w release.yml i docs/release.md).
 
 ### DW-413: Na czystym runnerze `ci.yml` instaluje zależności `web/` dwa razy: `npm ci` celu `BuildWeb` w kroku `dotnet-test` bramki, potem krok `npm-ci`.
 origin: niezależny review ticketu 2.8, 2026-12-03 (auto), Review 2.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
