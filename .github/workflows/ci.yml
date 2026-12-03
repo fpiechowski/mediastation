@@ -1,0 +1,59 @@
+# CI gate (ticket 2.8, AD-20): every push and every pull request runs the same gate as the local one, tools/run-gates.ps1.
+# The job uses no account and no secret. It only reads the repository.
+# Publishing a release is not done here: release.yml does it on a tag v<semver>.
+name: ci
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: windows-latest
+    # The gate takes about 15 minutes on the development PC. A runner is slower, so the limit is generous.
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      # Node must be ready before the gate: its dotnet-test step builds the App, and the BuildWeb target of the App calls npm.
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # The gate has no Edge step yet: epic-kontrakt-strony-headless adds the headless Edge tests, and they will use the Edge of the runner image.
+      # This step only prints the version of that Edge and does not start it. A missing msedge.exe fails the job (AD-19).
+      - name: Show the Edge version
+        run: |
+          $edge = $null
+          foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+            if (-not $root) { continue }
+            $candidate = Join-Path $root 'Microsoft\Edge\Application\msedge.exe'
+            if (Test-Path -LiteralPath $candidate) { $edge = $candidate; break }
+          }
+          if (-not $edge) {
+            Write-Host 'msedge.exe was not found in Program Files (x86) or in Program Files.'
+            exit 1
+          }
+          Write-Host "Edge version: $((Get-Item -LiteralPath $edge).VersionInfo.ProductVersion)"
+
+      # The same set of steps as on the development PC: no parameter besides -Ref.
+      - name: Run the gate
+        run: |
+          ./tools/run-gates.ps1 -Ref ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
