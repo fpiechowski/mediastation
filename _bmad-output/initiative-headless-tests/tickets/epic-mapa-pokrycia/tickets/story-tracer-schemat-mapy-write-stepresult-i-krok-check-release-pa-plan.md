@@ -3,19 +3,26 @@ title: 'Tracer: schemat mapy, Write-StepResult i krok check-release-package'
 type: feature
 ticket: 2
 created: '2026-12-03'
-status: ready-for-dev
+status: built
 baseline_revision: 'f908a10bc49c23217897f1f2d53ff14963285c42'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      No fake-run case of check-release-package fails step 4, 5 or 6 (wrong ProductVersion or FileVersion, --version timeout, exit code or stdout, a log problem), and none checks the -Pids and -Since that step 6 passes to the log reader.
+    evidence: |-
+      The nine `steps:` cases fail only steps 1, 2 and 3. The logic of steps 4-6 moved from script scope into Invoke-ReleaseCheck behind the -Io seam, so the seam makes such cases cheap. The dev stage ran all of these paths once in an uncommitted probe in both editions (wrong ProductVersion, wrong FileVersion, FileVersion not a number, --version timeout, exit code 3, wrong stdout, a log problem, Expand throws, no exe): each gave the expected STEP lines and exit 1. No committed test keeps them. The I/O matrix of this ticket has nine rows and the acceptance criteria name `SELFTEST PASS: 27 cases` and 9 lines `PASS steps:`, so adding cases means a change of those numbers.
+    location: >-
+      tools/check-release-package.ps1 (Invoke-SelfTest, cases `steps: ...`)
+    severity: medium
 ---
 
 <intent-contract>
@@ -76,12 +83,12 @@ Przypadki self-testu `check-release-package.ps1` na fałszywych faktach (szew `-
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/MediaStation.Checks.psm1` -- dodać `Write-StepResult` (`-Id`, `-Result` z `ValidateSet`, `-Reason` domyślnie `''`, opcjonalny `-Ledger` typu `System.Collections.Generic.HashSet[string]`: dodaje `-Id`, a drugi zapis tego samego `-Id` rzuca wyjątek) i `Get-StepLineProblems` (`-Lines [string[]]`, `-Steps [string[]]`; linie bez prefiksu `STEP ` pomija; zwraca problem dla kroku bez linii, kroku z 2+ liniami, linii niezadeklarowanego kroku i linii `STEP` w złym kształcie albo ze złym powodem); jedna prywatna lista powodów i jedna funkcja walidacji dla obu; obie na liście `Export-ModuleMember` -- jedno miejsce formatu linii `STEP` (AD-22).
-- [ ] `tools/check-checks-module.ps1` -- dopisać obie nazwy do `$moved`; nowe przypadki `write-step-result-forms` (5 form: `PASS`, `FAIL`, `NOT-APPLICABLE no-hardware:hdcp`, `NOT-APPLICABLE needs-person`, `COULD-NOT-RUN` bez powodu; dokładny tekst przez `Get-HostText`), `write-step-result-bad-reason` (`dark`, `no-hardware:`, `PASS` z `limit`, `FAIL` z `lock`: każdy rzuca i nic nie wypisuje), `write-step-result-bad-id` (`''`, `'1 2'`), `write-step-result-ledger` (drugi zapis `-Id` rzuca), `step-line-problems` (dobre wyjście 0; brak, podwójna, niezadeklarowana, zła linia: po jednym problemie); punkt w nagłówku -- verify (2).
-- [ ] `tools/check-release-package.ps1` -- `$Steps = @('1', '2', '3', '4', '5', '6')` na górnym poziomie po imporcie modułu; bieg żywy w funkcji `Invoke-ReleaseCheck` (`-Version`, `-Zip`, `-LogsDir`, `-Io`), która zwraca 0/1/2, a górny poziom robi `exit (Invoke-ReleaseCheck ...)`; szew `-Io` według Design Notes; w każdym kroku `Write-StepResult -Id '<n>' -Result ... -Ledger $ledger`; uzupełnienie brakujących linii (krok w toku `FAIL`, dalsze `COULD-NOT-RUN`; could-not-run: wszystkie `COULD-NOT-RUN`) przed linią `VERDICT`; `Stop-CouldNotRun` usunąć, gdy nic go nie woła; nagłówek: akapit o liniach `STEP` i o nowych przypadkach self-testu -- (c) wpisu.
-- [ ] `tools/check-release-package.ps1` -- w `Invoke-SelfTest` 9 przypadków z macierzy (prefiks nazwy `steps: `), każdy uruchamia `Invoke-ReleaseCheck` z fałszywym `-Io` i `6>&1`, sprawdza wynik, oczekiwane linie `STEP` i `Get-StepLineProblems` = 0; przypadek ujemny modyfikuje wyjście `steps: all pass` -- verify (1). Linie `STEP` biegów w self-teście nie idą na konsolę (przechwycone).
-- [ ] `tools/coverage-map.json` -- obiekt `{ "schemaVersion": 1, "items": [...] }` z 6 pozycjami według Design Notes -- (d) wpisu.
-- [ ] `tools/coverage-map.schema.md` -- opis schematu (angielski): pola, typy, kiedy są wymagane, zakaz innych pól, format `id`, `tests` (`<runner>:<id>`, zamknięta lista runnerów z AD-22), `run`; zdanie, że test mapy (3.3) to sprawdza; odnośnik do AD-22 -- (a) wpisu.
+- [x] `tools/MediaStation.Checks.psm1` -- dodać `Write-StepResult` (`-Id`, `-Result` z `ValidateSet`, `-Reason` domyślnie `''`, opcjonalny `-Ledger` typu `System.Collections.Generic.HashSet[string]`: dodaje `-Id`, a drugi zapis tego samego `-Id` rzuca wyjątek) i `Get-StepLineProblems` (`-Lines [string[]]`, `-Steps [string[]]`; linie bez prefiksu `STEP ` pomija; zwraca problem dla kroku bez linii, kroku z 2+ liniami, linii niezadeklarowanego kroku i linii `STEP` w złym kształcie albo ze złym powodem); jedna prywatna lista powodów i jedna funkcja walidacji dla obu; obie na liście `Export-ModuleMember` -- jedno miejsce formatu linii `STEP` (AD-22).
+- [x] `tools/check-checks-module.ps1` -- dopisać obie nazwy do `$moved`; nowe przypadki `write-step-result-forms` (5 form: `PASS`, `FAIL`, `NOT-APPLICABLE no-hardware:hdcp`, `NOT-APPLICABLE needs-person`, `COULD-NOT-RUN` bez powodu; dokładny tekst przez `Get-HostText`), `write-step-result-bad-reason` (`dark`, `no-hardware:`, `PASS` z `limit`, `FAIL` z `lock`: każdy rzuca i nic nie wypisuje), `write-step-result-bad-id` (`''`, `'1 2'`), `write-step-result-ledger` (drugi zapis `-Id` rzuca), `step-line-problems` (dobre wyjście 0; brak, podwójna, niezadeklarowana, zła linia: po jednym problemie); punkt w nagłówku -- verify (2).
+- [x] `tools/check-release-package.ps1` -- `$Steps = @('1', '2', '3', '4', '5', '6')` na górnym poziomie po imporcie modułu; bieg żywy w funkcji `Invoke-ReleaseCheck` (`-Version`, `-Zip`, `-LogsDir`, `-Io`), która zwraca 0/1/2, a górny poziom robi `exit (Invoke-ReleaseCheck ...)`; szew `-Io` według Design Notes; w każdym kroku `Write-StepResult -Id '<n>' -Result ... -Ledger $ledger`; uzupełnienie brakujących linii (krok w toku `FAIL`, dalsze `COULD-NOT-RUN`; could-not-run: wszystkie `COULD-NOT-RUN`) przed linią `VERDICT`; `Stop-CouldNotRun` usunąć, gdy nic go nie woła; nagłówek: akapit o liniach `STEP` i o nowych przypadkach self-testu -- (c) wpisu.
+- [x] `tools/check-release-package.ps1` -- w `Invoke-SelfTest` 9 przypadków z macierzy (prefiks nazwy `steps: `), każdy uruchamia `Invoke-ReleaseCheck` z fałszywym `-Io` i `6>&1`, sprawdza wynik, oczekiwane linie `STEP` i `Get-StepLineProblems` = 0; przypadek ujemny modyfikuje wyjście `steps: all pass` -- verify (1). Linie `STEP` biegów w self-teście nie idą na konsolę (przechwycone).
+- [x] `tools/coverage-map.json` -- obiekt `{ "schemaVersion": 1, "items": [...] }` z 6 pozycjami według Design Notes -- (d) wpisu.
+- [x] `tools/coverage-map.schema.md` -- opis schematu (angielski): pola, typy, kiedy są wymagane, zakaz innych pól, format `id`, `tests` (`<runner>:<id>`, zamknięta lista runnerów z AD-22), `run`; zdanie, że test mapy (3.3) to sprawdza; odnośnik do AD-22 -- (a) wpisu.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-release-package.ps1 -SelfTest` i `pwsh -NoProfile -File tools/check-release-package.ps1 -SelfTest` biegną, then każdy kończy się exit 0 i linią `SELFTEST PASS: 27 cases`, a 9 linii `PASS steps: ...` jest w wyjściu.
@@ -91,9 +98,60 @@ Przypadki self-testu `check-release-package.ps1` na fałszywych faktach (szew `-
 
 ## Implementation Notes
 
+Etap dev, 2026-12-03, ran on ALDER (B760 Pro RS/D4). Baza `f908a10`, commit kodu `20eb51307b357040dfe1685c3f4f6b6a084acd3d`.
+
+**Pliki:**
+- `tools/MediaStation.Checks.psm1` -- `Write-StepResult`, `Get-StepLineProblems`, prywatne `Get-StepFieldProblems` (jedna walidacja pól linii `STEP` dla obu) i dwie prywatne listy (`$script:StepResults`, `$script:StepReasons`); obie funkcje publiczne są na liście `Export-ModuleMember`.
+- `tools/check-checks-module.ps1` -- obie nazwy w `$moved`; przypadki `write-step-result-forms`, `write-step-result-bad-reason`, `write-step-result-bad-id`, `write-step-result-ledger`, `step-line-problems`; punkt w nagłówku. Przypadki nie są w `$desktopCases`.
+- `tools/check-release-package.ps1` -- `$Steps = @('1'..'6')`; szew `New-ReleaseCheckIo` (hashtable bloków, 11 członków); `Invoke-ReleaseCheck -Version -Zip -LogsDir -Io` zwraca 0/1/2; górny poziom robi `exit` z ostatniej liczby wyniku. `Stop-CouldNotRun` (z `exit`) usunięty; w jego miejsce lokalna `Write-CouldNotRun` w `Invoke-ReleaseCheck` (zwraca 2, nie wychodzi). 9 przypadków `steps: ...` w `Invoke-SelfTest` (SELFTEST: 18 → 27 przypadków). Nagłówek opisuje linie `STEP` i nowe przypadki.
+- `tools/coverage-map.json` -- 6 pozycji `check-release-package#1..6` (`#1`, `#4`, `#5` `live-only`; `#2`, `#3`, `#6` `covered`) według Design Notes.
+- `tools/coverage-map.schema.md` -- opis schematu (angielski), odnośnik do AD-22.
+
+**Decyzje dev (auto, 2026-12-03):**
+- Krok `1` ma jedno wywołanie `Write-StepResult -Id '1'`, bez wczesnego zapisu przy braku paczki: gdy wyjątek przerywa bieg w kroku `1`, uzupełnienie (`Write-MissingSteps`) daje `STEP 1 FAIL`, bo `$current = '1'`. Dzięki temu każdy krok ma w pliku jedno wywołanie z literałem (warunek strażnika AST 3.3/3.22). Uzupełnienie używa `-Id $step` (zmienna), więc nie liczy się jako drugie wywołanie literału.
+- Nowa funkcja `Write-CouldNotRun` zamiast starej `Stop-CouldNotRun`, bo reguła self-testu modułu wymaga `exit` albo `throw` w każdej funkcji o nazwie `Stop-*`; nowa funkcja nie kończy procesu, tylko zwraca 2.
+- `-Result` ma `ValidateSet` (bez rozróżnienia wielkości liter) i dodatkowe sprawdzenie `-cnotcontains`, więc `pass` małymi literami też rzuca (przypadek `write-step-result-bad-reason`).
+- Funkcje modułu zwracają `$problems.ToArray()` bez przecinka: wzór `return , ...` z `New-Found` zawinąłby tablicę przy `@(...)` (błąd `System.String[]` w komunikacie wyjątku wyszedł w pierwszym biegu).
+- Szew `-Io`: blok `ReadBytes` zwraca zwykłą tablicę bajtów; `Invoke-ReleaseCheck` rzutuje wynik na `[byte[]]@(...)`. Bloki sfałszowanych faktów w self-teście to domknięcia (`GetNewClosure`) z własnymi kopiami wartości.
+- Domyślny szew nie wykonuje nic nowego: te same wywołania co przed zmianą. Sprawdziłem go poza biegiem checku na zipie z `%TEMP%` i na `dotnet --version` w 5.1 i w pwsh (bez aplikacji, bez Edge, bez konta): `HasDotnet`, `FileExists`, `ResolvePath`, `ReadBytes`, `GetHash`, `GetEntries`, `Expand`, `GetVersionInfo` (cmd.exe), `RunVersion` (kod wyjścia, stdout, `Pid`), `GetLogProblems`.
+- Żywego biegu checku (`-Version` bez `-SelfTest`) nie uruchomiłem: live checks off.
+
+**Audyt macierzy I/O:** każdy z 9 wierszy ma przypadek `steps: ...` w `Invoke-SelfTest` (nazwy zgodne z macierzą); każdy sprawdza kod wyjścia, dokładną listę linii `STEP`, początek linii `VERDICT`, że linie `STEP` stoją przed `VERDICT`, `Get-StepLineProblems` = 0 oraz (dla dwóch wierszy) linię `STOPPED:`. Wszystkie biegły i przeszły w obu edycjach (`PASS steps: ...` x9 w obu logach).
+**Poprawki po przeglądzie (patch, commit `972d695d285a7a5ba8ed29ad0d0db66d35fb20e4`):** kotwica `\z` w wzorach `id` i powodu; licznik `Get-StepLineProblems` z porównaniem porządkowym (wielkość liter); `Write-MissingSteps -InProgress` zamiast odczytu `$current` przez zasięg dynamiczny; `New-FakeIo` rzuca, gdy jego członkowie różnią się od prawdziwego szwu; pętla po wszystkich 9 powodach w `write-step-result-forms` i przypadki `"1`n"`, `"no-hardware:hdcp`n"` oraz `STEP 1B` w self-teście modułu; zdanie o `excluded` w schemacie. Liczby się nie zmieniły: `SELFTEST PASS: 27 cases`, 5 nowych przypadków modułu.
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 27 findings — high 0, medium 4, low 17, false 6, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind Hunter: krok 6 daje `STEP 6 PASS`, gdy krok 5 nie uruchomił `--version` (brak exe) — dzisiejszy kod też drukował `PASS 6 ...` na tej ścieżce; plan (Boundaries) wymaga `PASS`, gdy krok nie ma problemów; bez exe kroki 3, 4 i 5 są `FAIL`, więc werdykt jest `FAIL`; zmiana kryterium PASS jest poza intencją
+  - `[medium]` `[defer]` Blind Hunter: bieg na fałszywych faktach nie ma przypadków `FAIL` dla kroków 4, 5, 6 — prawda, tylko kroki 1–3 mają przypadek; macierz ma 9 wierszy i AC liczą 27 przypadków, więc dodanie przypadków zmienia liczby planu; dev uruchomił te ścieżki raz w sondzie bez commitu (obie edycje, wynik zgodny); wpis w `deferred`
+  - `[false]` `[reject]` Blind Hunter: `steps: step 2 fails` może padać z innego powodu — `$hash` w self-teście to `'ab12' * 16`, tyle samo co fałszywy `GetHash`; krok 2 pada na regule „lower-case hex” (wiersz macierzy: `.sha256` z wielkimi literami)
+  - `[low]` `[reject]` Blind Hunter: mapa (`live-only` dla 1, 4, 5; brak pozycji `1b`; krok 6 przez test `dotnet:`; nazwy `selftest:`) — wybory zapisane w Design Notes (auto) 2026-12-03 i w opisie wpisu; podkrok `1b` należy do kroku `1` (AD-22); nazwy `selftest:` są dokładnie nazwami `Assert-Case`; brief nakazuje je zachować
+  - `[low]` `[patch]` Blind Hunter: schemat pisze, że wynik pozycji z `excluded` to `excluded`, a linia `STEP` nie zna takiego wyniku — poprawka: zdanie w `tools/coverage-map.schema.md` mówi, że wynik `excluded` daje skrypt żywego biegu, a check drukuje `PASS` albo `FAIL`
+  - `[low]` `[reject]` Blind Hunter: lista powodów luźna (`lock`/`locked`/`busy`), pusty powód dozwolony, lista w dwóch miejscach — lista jest z AD-22; pusty powód to decyzja 2 planu (Design Notes); lista w schemacie to opis, nie drugi kod; brak nazwanej szkody
+  - `[low]` `[patch]` Blind Hunter: `Write-CouldNotRun` ustawia `$current` lokalnie i działa tylko przez zasięg dynamiczny — poprawka: `Write-MissingSteps -InProgress <krok>` jako parametr; zgrupowane z wierszem „Other findings” Verification Gap
+  - `[low]` `[reject]` Blind Hunter: `Get-StepLineProblems` nie sprawdza `$Steps`, brak części przypadków brzegowych, `StartsWith` z kulturą w pomocniku testu — `$Steps` to literał checku; brakujące przypadki (`STEP 1`, podwójna spacja, dodatkowe pola) kończą w „zły kształt” (regex); `'STEP '` jest ASCII, więc kultura nie ma znaczenia; brak nazwanej szkody
+  - `[false]` `[reject]` Blind Hunter: linie `STEP` tylko na `Write-Host`, nie w `Note` — AD-22: „skrypt żywego biegu czyta tylko linie `STEP`” z wyjścia checku; `Note` pisze plik dowodu, to inna rzecz
+  - `[false]` `[reject]` Blind Hunter: mapa i schemat bez walidatora, `id` dwuznaczne — walidator to test mapy (3.3, poza zakresem: „Bez testu mapy”); `desktop:check-checks-module#<przypadek>` ma prefiks `desktop:`, więc nie koliduje z `<check>#<krok>`
+  - `[low]` `[reject]` Blind Hunter: `RunVersion` nie zwalnia obiektu `Process` i na limicie zabija tylko proces główny — to samo robił kod przed zmianą (`Kill()` bez `Dispose`); Boundaries: bez zmiany tego, co krok robi; `--version` nie tworzy procesów potomnych
+  - `[low]` `[patch]` Edge Case Hunter: wzór `$` w `Get-StepFieldProblems` przyjmuje `id` lub powód z końcowym LF — poprawka: kotwica `\z` (id i powód), przypadki `"1`n"` i `"no-hardware:hdcp`n"` w self-teście modułu
+  - `[low]` `[patch]` Edge Case Hunter: licznik w `Get-StepLineProblems` to hashtable bez rozróżniania wielkości liter, więc `STEP 1B` liczy się jako krok `1b` — poprawka: `Dictionary[string,int]` z `StringComparer.Ordinal`; przypadek `STEP 1B` w `step-line-problems`
+  - `[low]` `[reject]` Edge Case Hunter: krok 6 `PASS` bez uruchomienia — jak pierwszy wiersz (ta sama przyczyna)
+  - `[low]` `[reject]` Edge Case Hunter: linia z końcowym CR jest uznana za zły kształt — wyjście `6>&1` i `Write-Host` nie dają CR; protokół każe jedną spację i nic więcej; luźniejszy parser złamałby kontrakt formatu
+  - `[low]` `[reject]` Edge Case Hunter (claim, low): „bez zmiany tego, co kroki sprawdzają” a krok 6 `PASS` po `FAIL` kroku 5 — jak pierwszy wiersz; dzisiejszy kod miał ten sam wynik kroku 6
+  - `[low]` `[reject]` Verification Gap: pozycja `#6` jest `covered` testem tekstu (`CompositionRootStartupOrderTests`), który nie widzi wpisu w logu — decyzja 3 w Design Notes planu (auto) i brief („follow them”); test pilnuje kolejności `--version` przed logiem; skutek ogranicza się do etykiety w mapie; pytanie do Epic Leada w handoffie (`Open`)
+  - `[medium]` `[defer]` Verification Gap: żaden przypadek nie psuje kroku 4, 5 ani 6 i nie sprawdza `-Pids`/`-Since` kroku 6 — ta sama przyczyna co drugi wiersz; wpis w `deferred`
+  - `[medium]` `[patch]` Verification Gap: prawdziwy szew `New-ReleaseCheckIo` nie jest sprawdzony względem fałszywego — poprawka: `New-FakeIo` rzuca, gdy jego członkowie różnią się od `New-ReleaseCheckIo` albo `-Override` ma nieznanego członka; dev uruchomił też wszystkie bloki prawdziwego szwu (zip z `%TEMP%`, `dotnet --version`) w obu edycjach
+  - `[low]` `[patch]` Verification Gap: tylko część powodów z listy ma przypadek dodatni — poprawka: pętla po 9 powodach w `write-step-result-forms` (każdy drukuje się z `NOT-APPLICABLE` i `COULD-NOT-RUN`, każdy rzuca z `PASS` i `FAIL`)
+  - `[low]` `[patch]` Verification Gap (inne): `Write-CouldNotRun` i zasięg dynamiczny `$current` — zgrupowane z siódmym wierszem, ta sama poprawka
+  - `[false]` `[reject]` Verification Gap (inne): `steps: step 2 fails` nie ćwiczy niezgodności skrótu — wiersz macierzy każe użyć wielkich liter w `.sha256`; niezgodność skrótu ma przypadek `sha256: a hash that is not the real one`
+  - `[low]` `[reject]` Intent Alignment: mapa nie ma sprawdzającego jej testu w tym tickecie — test mapy to 3.3 (intencja: „Nie dodaje testu mapy”); parsowanie mapy w 5.1, pwsh i Node uruchomił dev (verify 3)
+  - `[medium]` `[patch]` Intent Alignment: prawdziwe bloki szwu i wyjście z `exit` nie są ćwiczone przez test — ta sama poprawka co szew (zgodność członków) i sonda dev; wynik 0/1/2 testują przypadki `steps:` przez `Invoke-ReleaseCheck`
+  - `[false]` `[reject]` Intent Alignment: przypadek ujemny testuje licznik na zmienionych kopiach wyjścia, a nie bieg — to wiersz 9 macierzy planu; podwójna linia z biegu jest niemożliwa, bo `-Ledger` rzuca
+  - `[low]` `[reject]` Intent Alignment: pozycja `#6` przez `dotnet:` a nie `selftest:` — decyzja 3 Design Notes; AD-22 dopuszcza runner `dotnet`
+  - `[false]` `[reject]` Intent Alignment: dodatki poza opisem (`-Ledger`, `schemaVersion`, `run`, `Get-StepLineProblems`) — wszystkie są w planie (Tasks, Design Notes, Boundaries)
 
 ## Design Notes
 
@@ -146,6 +204,35 @@ Write-StepResult -Id '2' -Result $(if (@($problems).Count) { 'FAIL' } else { 'PA
 
 **Record of the runs (plan stage, ran on ALDER, B760 Pro RS/D4):** etap planu nie uruchomił testów ani bramki (tylko czytanie kodu), więc brak plików `3.2-plan-test-<k>.log`.
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4; commit `20eb51307b357040dfe1685c3f4f6b6a084acd3d`; logi w `%TEMP%\mediastation-briefs\`):**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-release-package.ps1 -SelfTest` (5.1) -- exit 0, `SELFTEST PASS: 27 cases`, 9 linii `PASS steps: ...` (`3.2-dev-release-powershell-final.log`).
+- `pwsh -NoProfile -File tools/check-release-package.ps1 -SelfTest` -- exit 0, `SELFTEST PASS: 27 cases`, 9 linii `PASS steps: ...` (`3.2-dev-release-pwsh-final.log`).
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` (5.1) -- exit 0, `All module cases passed.`, `PASS import`, 4 linie `PASS write-step-result-*` i `PASS step-line-problems`, `NODESKTOP excluded=15` (`3.2-dev-checks-powershell-final.log`).
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- te same wyniki (`3.2-dev-checks-pwsh-final.log`).
+- Parsowanie mapy: `pwsh`, `powershell` (5.1) i `node` -- każde exit 0, `items=6 bad=0`. Plik: ASCII, bez BOM.
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- exit 0, total 5910, failed 0, skipped 0, bez czerwonych testów (`3.2-dev-test-1.log`; jeden bieg na stan kodu).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.2-dev` -- exit 0, `DOTNET passed=5910 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=30`, `GATE PASS` (`3.2-dev-gate.log`). Bieg czekał na mutex `Local\MediaStation.Gate` (inny bieg bramki go trzymał) i potem poszedł; nie było `FAIL gate-mutex`.
+- Żywy bieg `tools/check-release-package.ps1 -Version 0.0.0-test.1`: `not-applicable`, powód `live checks off` (etap weryfikacji też wyłączony).
+
+**Record of the runs po poprawkach przeglądu (dev stage, ran on ALDER, B760 Pro RS/D4; stan kodu = commit `972d695d285a7a5ba8ed29ad0d0db66d35fb20e4`; to jest stan końcowy, bieg powyżej na `20eb513` jest poprzednim stanem kodu):**
+- `check-release-package.ps1 -SelfTest` w 5.1 i w pwsh -- oba exit 0, `SELFTEST PASS: 27 cases` (`3.2-dev-release-powershell-final2.log`, `3.2-dev-release-pwsh-final2.log`).
+- `check-checks-module.ps1 -NoDesktop` w 5.1 i w pwsh -- oba exit 0, `All module cases passed.` (`3.2-dev-checks-powershell-final2.log`, `3.2-dev-checks-pwsh-final2.log`).
+- Sonda ścieżek `FAIL` kroków 4–6 (bez commitu, obie edycje, fałszywy szew): zły `ProductVersion`, zły `FileVersion`, `FileVersion` nie liczba, limit `--version`, kod wyjścia 3, zły stdout, problem z logiem, wyjątek `Expand`, brak exe -- w każdym przypadku oczekiwane linie `STEP` i kod 1 (`3.2-dev-fail-probe.ps1`).
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- exit 0, total 5910, failed 0, skipped 0, bez czerwonych testów (`3.2-dev-test-2.log`).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.2-dev-2` -- exit 0, `DOTNET passed=5910 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=30`, `GATE PASS` (`3.2-dev-gate-2.log`; świeży `-Ref`, bo `3.2-dev` zużył pierwszy bieg). Bieg czekał na mutex `Local\MediaStation.Gate` i poszedł; nie było `FAIL gate-mutex`.
+
 ## Auto Run Result
 
-Status: ready-for-dev. Etap planu (bmad-build-auto, `3.2 full. Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `f908a10bc49c23217897f1f2d53ff14963285c42`. Plan spełnia standard Ready for Development; bieg zatrzymany po planowaniu zgodnie z poleceniem. Testy nie biegły (etap planu). Decyzje `(auto)` są w `## Design Notes`.
+Status: built. Etap dev (bmad-build-auto, `3.2 full`, review `thorough`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `f908a10bc49c23217897f1f2d53ff14963285c42`, końcowy commit kodu `972d695d285a7a5ba8ed29ad0d0db66d35fb20e4` (pierwszy commit kodu `20eb51307b357040dfe1685c3f4f6b6a084acd3d`).
+
+**Zmiana:** moduł ma `Write-StepResult` (linia `STEP`, zamknięta lista powodów, opcjonalny `-Ledger`) i `Get-StepLineProblems` (licznik linii względem `$Steps`); `check-release-package.ps1` deklaruje `$Steps`, drukuje jedną linię `STEP` na krok w każdej ścieżce biegu (bieg żywy jest w `Invoke-ReleaseCheck` z szwem `-Io`), a jego self-test ma 9 przypadków `steps: ...` na fałszywych faktach (27 przypadków razem); `tools/coverage-map.json` ma 6 pozycji `check-release-package#1..6`; `tools/coverage-map.schema.md` opisuje schemat.
+
+**Pliki:** `tools/MediaStation.Checks.psm1` (dwie funkcje publiczne, jedna prywatna, eksport), `tools/check-checks-module.ps1` (`$moved`, 5 przypadków, nagłówek), `tools/check-release-package.ps1` (`$Steps`, szew, `Invoke-ReleaseCheck`, 9 przypadków, nagłówek), `tools/coverage-map.json` (nowy), `tools/coverage-map.schema.md` (nowy), plan.
+
+**Przegląd (thorough, 4 soczewki):** 27 ustaleń: high 0, medium 4, low 17, false 6. Poprawione (patch): 6 wpisów (1 medium: zgodność szwu fałszywego z prawdziwym; 5 low: kotwica `\z`, wielkość liter w liczniku, `Write-MissingSteps -InProgress`, pętla po powodach, zdanie o `excluded` w schemacie). Odroczone (defer): 1 wpis medium (przypadki `FAIL` kroków 4–6 w self-teście checku; w `deferred`). Odrzucone: wszystkie pozostałe, z powodem w `## Review Triage Log` (m.in. krok 6 `PASS` bez uruchomienia: zgodne z dzisiejszym kodem; pozycja `#6` przez test `dotnet:`: decyzja 3 Design Notes).
+
+**Weryfikacja:** self-testy checku i modułu w 5.1 i pwsh, parsowanie mapy w 5.1, pwsh i Node, `dotnet test` (5910 zielonych, 0 pominiętych) i bramka (`GATE PASS`) na końcowym stanie kodu; polecenia, kody wyjścia, commity i logi są w `## Verification`. Żywy bieg checku: `not-applicable`, powód `live checks off`.
+
+**Follow-up review:** `followup_review_recommended: false`. Poprawki: 1 medium, 5 low, 0 high.
+
+**Ryzyka resztkowe:** prawdziwy szew `New-ReleaseCheckIo` biegł tylko w sondzie na zipie z `%TEMP%` i na `dotnet --version`, a nie na prawdziwej paczce (live checks off): pierwszy żywy bieg `check-release-package.ps1 -Version ...` w żywym biegu epiki jest jego pierwszym pełnym użyciem. Pozycja `#6` mapy jest `covered` testem tekstu, który nie widzi wpisu w logu (decyzja 3 planu): Epic Lead może ją zmienić na `live-only` w 3.3. Przypadki `FAIL` kroków 4–6 nie mają stałego testu (wpis `deferred`).
