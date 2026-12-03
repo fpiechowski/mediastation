@@ -3,7 +3,7 @@ title: 'Bramka jest właścicielem folderu -LogDir (DW-418)'
 type: bugfix
 ticket: 1
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: 'e7a37621b83fb2e1af3672aa9a1403f1c881cdf8'
 route: full
 route_source: pinned
