@@ -3,19 +3,33 @@ title: 'merge_checks woła tools/run-gates.ps1'
 type: chore
 ticket: '7'
 created: '2026-12-03'
-status: ready-for-dev
+status: built
 baseline_revision: 'a374e0ab0b6d31c64543834b544875bbbf11d37e'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      With live_checks true, no merge check runs the 15 desktop cases of the module check (the gate runs it with -NoDesktop).
+    evidence: |-
+      The old entry 32 ran the module check in full. The gate runs it with -NoDesktop (30 runs excluded in the gate log). Verify 2 forbids a separate check entry. Known in Design Notes; the user decides with the live-run epic (AD-21).
+    location: >-
+      _bmad/custom/fp-lead-core.toml, merge_checks
+    severity: low
+  - summary: >-
+      The comment at tools/run-all-check-selftests.ps1:4 still says the script is a merge check of tools/ branches; the gate calls it now.
+    evidence: |-
+      Plan-stage open item. The file is out of scope (Verify 4: only fp-lead-core.toml changes).
+    location: >-
+      tools/run-all-check-selftests.ps1:4
+    severity: low
 ---
 
 <intent-contract>
@@ -73,8 +87,8 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `_bmad/custom/fp-lead-core.toml` -- przed edycją zapisz w planie wynik `git status --short` i `git diff` tego pliku; potem zastąp sześć wpisów `merge_checks` trzema wpisami z sekcji Always (bramka; `-SelfTest` w 5.1 i 7; `Category=Desktop` tylko przy `live_checks = true`). Możesz dodać nad listą najwyżej trzy linie komentarza (ticket 2.7, AD-20: jedna bramka dla `merge_checks`, `ci.yml`, `release.yml`) zaraz po linii 27; nic poza liniami 27–35 -- R10 i AD-20 przy małym diffie, który nie koliduje ze zmianami użytkownika.
-- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-merge-checks-woa-tools-run-gates-ps1-plan.md` -- zapisz polecenia z sekcji Verification z kodem wyjścia, pełnym SHA commitu i ścieżką logu -- dowód dla Epic Leada.
+- [x] `_bmad/custom/fp-lead-core.toml` -- przed edycją zapisz w planie wynik `git status --short` i `git diff` tego pliku; potem zastąp sześć wpisów `merge_checks` trzema wpisami z sekcji Always (bramka; `-SelfTest` w 5.1 i 7; `Category=Desktop` tylko przy `live_checks = true`). Możesz dodać nad listą najwyżej trzy linie komentarza (ticket 2.7, AD-20: jedna bramka dla `merge_checks`, `ci.yml`, `release.yml`) zaraz po linii 27; nic poza liniami 27–35 -- R10 i AD-20 przy małym diffie, który nie koliduje ze zmianami użytkownika.
+- [x] `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/tickets/story-merge-checks-woa-tools-run-gates-ps1-plan.md` -- zapisz polecenia z sekcji Verification z kodem wyjścia, pełnym SHA commitu i ścieżką logu -- dowód dla Epic Leada.
 
 **Acceptance Criteria:**
 - Given plik po edycji, when `tomllib.load` go czyta, then nie ma błędu, a `workflow.merge_checks` ma dokładnie 3 wpisy.
@@ -85,9 +99,40 @@ deferred: []
 
 ## Implementation Notes
 
+- Maszyna: ALDER. Baza `a374e0ab0b6d31c64543834b544875bbbf11d37e` jest przodkiem HEAD (`git merge-base --is-ancestor` exit 0). `_bmad/custom/config.user.toml` był w worktree.
+- Przed edycją (worktree, HEAD `ffcd4aced6bad20447c4960d5c2e8b9db3ba270f`): `git status --short _bmad/custom/fp-lead-core.toml` pusty, `git diff _bmad/custom/fp-lead-core.toml` pusty. Główny checkout nie był czytany ani kopiowany.
+- Zmiana: tylko linie 28–34 pliku (trzy linie komentarza po linii 27, `merge_checks` z trzema wpisami); `merge_checks = [` i `]` bez zmian; CRLF zachowane. Diff do bazy: 2 hunki, `@@ -27,0 +28,3 @@` i `@@ -29,6 +32,3 @@`.
+- Decyzja: wpisy 1–3 wg sekcji Always; komentarz ma 3 linie (ticket 2.7, AD-20, AD-21). Decyzja `check-run-entries`: bramka go biega (Design Notes), więc brak osobnego wpisu.
+- Zamiana wpisu bramki po przeglądzie (patch, commit `4456a88ef2d6765b8f7381b97e422526112f4a92`): dopisano zdanie o linii `DOTNET` (`skipped` powyżej 0 też kończy bramkę czerwono, bez linii `FAIL`) i zasadę ponownego biegu (tylko po zmianie kodu).
+- Żaden test xUnit nie biega `run-gates.ps1 -SelfTest` (odłożone, jak w planie).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-03 — Review pass
+- verdicts: 20 findings — high 0, medium 2, low 5, false 13, maybe-false 0
+- findings:
+  - `[low]` `[defer]` Blind 1: the dropped rules (DW-217, d-pad scripts, DW-140 callers) are not named — the gate covers them (`run-gates.ps1`: `$pureCheckTable`, DW-217 guard lines 366–380); the entry names the groups in words by Verify 2. Dropped 15 desktop cases: see Edge row 5.
+  - `[false]` `[reject]` Blind 2: the web steps are not defined — `run-gates.ps1` lines 105–108 define `npm-ci`, `npm-contracts`, `npm-typecheck`, `npm-test`; Verify 2 forbids naming `npm` in the entry.
+  - `[false]` `[reject]` Blind 3: the change is not complete (other files, `ci.yml`, `release.yml`) — those are tickets 2.4–2.6 and 2.8 (merged) and 2.9; the intent limits this ticket to `merge_checks`.
+  - `[false]` `[reject]` Blind 4: fixed cost of the full gate for each merge — AD-20 and the intent: "bramka biegnie zawsze w całości, bez warunku na zmienione ścieżki".
+  - `[false]` `[reject]` Blind 5: no note about the 10-minute foreground limit — the entry names the 15 min; running it in the background is how the Epic Lead runs every long command; no harm shown in the diff.
+  - `[medium]` `[patch]` Blind 6: "do not run the gate again" conflicts with a code fix — fixed with the same patch as the next row: the entry now allows a rerun after a code change (commit `4456a88`).
+  - `[medium]` `[patch]` Edge 1: `skipped>0` gives `GATE FAIL` with no `FAIL` or `failed:` line (`run-gates.ps1` lines 484–485, 592–594: `PASS dotnet-test`, `skipped=1`, `GATE FAIL`) — fixed: the entry now says to read the `DOTNET` line (commit `4456a88`).
+  - `[false]` `[reject]` Blind 7: the two filters and two scopes can drift — both name `MediaStation.slnx` and the gate's step `dotnet-list-desktop` lists the same `Category=Desktop` set; one live machine driver is already AGENTS.md "Sessions".
+  - `[false]` `[reject]` Blind 8: the gate self-test should run only on a change of the gate — Verify 2 and the plan decide: always, about 3 min; `<n> cases` is pinned to 17 in the plan's Verify and AC 5.
+  - `[false]` `[reject]` Blind 9: no UM760 timing — the entry names ALDER as the measured machine; a time limit is not part of the intent.
+  - `[low]` `[reject]` Edge 2: `FAIL gate-mutex` or a missing host reads as a red branch — the entry says to name each `FAIL <step>`, so `gate-mutex` is named; a rerun after a mutex timeout is not a flaky-test rerun, but the case is rare (120 min wait) and the Epic Lead can judge it; a guard would add a sentence for a case nobody met.
+  - `[false]` `[reject]` Edge 3: exit code 8 on the Desktop run — `dotnet-list-desktop` shows 110 Desktop tests exist (`desktopExcluded=110` in the gate log), so exit 8 does not occur; the entry runs only with `live_checks` true.
+  - `[false]` `[reject]` Edge 4: the Desktop run beside another gate — with `live_checks` true only one session drives the live machine (AGENTS.md "Sessions"); the Desktop run is a live item.
+  - `[low]` `[defer]` Edge 5: the 15 desktop cases of the module check have no merge check with `live_checks` true — known in Design Notes; moved to `deferred` and `Open`.
+  - `[low]` `[reject]` Edge 6: `npm ci` on every gate run — the gate's design (R10, AD-20); the whole run took 15 min on ALDER.
+  - `[low]` `[reject]` Edge 7: STE style of entry 1 — the old entries had the same length and shape (one condition and command, then the reason); sentence length is not a defect in this file.
+  - `[false]` `[reject]` Intent R4: Verify 2 versus entry 3 — Design Notes decide it: `dotnet test MediaStation.slnx --filter ...` is not the string `dotnet test --filter`, and the intent asks for the entry.
+  - `[false]` `[reject]` Intent: the three added comment lines go beyond "only the list" — the plan allows up to three comment lines after line 27 inside lines 27–35.
+  - `[false]` `[reject]` Intent: DW-217 rule is gone — the gate enforces it (`run-gates.ps1` lines 366–380, case `dw217` at line 492).
+  - `[false]` `[reject]` Intent: `Failed <test>` equals `failed: <test>` and mutex text missing — a detail of the report that the entry does not need; the matrix row for the mutex is a gate behavior, not an entry text.
 
 ## Design Notes
 
@@ -137,6 +182,26 @@ Szkic wpisu 1 (do dopracowania w STE, nie dosłownie):
 - Brak innych pozycji żywych: ticket nie uruchamia aplikacji, Edge ani konta.
 
 ## Auto Run Result
+
+### Dev 2.7 (ALDER, 2026-12-03), status `built`
+
+Podsumowanie: `merge_checks` w `_bmad/custom/fp-lead-core.toml` ma trzy wpisy zamiast sześciu: (1) bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` z logiem `<ref>-merge-gate.log`; (2) `run-gates.ps1 -SelfTest` w 5.1 i 7; (3) tylko przy `live_checks = true` testy `Category=Desktop`. Trzy linie komentarza nad listą (ticket 2.7, AD-20, AD-21). Diff jest mały i lokalny (linie 28–34), więc merge po commicie zmian użytkownika w głównym checkoucie (wstawka po linii 7 i usunięcie linii 47–57) zostaje prosty: edycja nie dzieli z nimi kontekstu.
+
+Pliki: `_bmad/custom/fp-lead-core.toml` (lista `merge_checks`), ten plan. Commity: `70db84bdadd952746d3463698744b6a035b0f75c` (zmiana), `4456a88ef2d6765b8f7381b97e422526112f4a92` (patch z przeglądu).
+
+Przegląd (thorough, 4 soczewki): 20 znalezisk — high 0, medium 2, low 5, false 13. Patch: 2 wpisy `medium` (jedna zmiana tekstu wpisu 1: linia `DOTNET`, ponowny bieg po zmianie kodu); defer: 2 (`low`: 15 przypadków pulpitu modułu checków przy `live_checks = true`; nieaktualny komentarz `tools/run-all-check-selftests.ps1:4`); odrzucone: reszta, każde z powodem w Triage Log. `followup_review_recommended: false` (dwa wpisy `medium` w jednej zmianie, żaden `high`).
+
+Weryfikacja (ALDER, wszystko ok):
+- `git status --short` i `git diff` pliku przed edycją: puste (HEAD `ffcd4ac`).
+- `tomllib.load` plik: exit 0; kontrola AC 2 (3 wpisy, brak `dotnet test --filter`, `npm`, `run-all-check-selftests`, `check-[a-z0-9]`; wymagane ciągi w wpisach 1–3): lista problemów pusta, na `70db84b` i na `4456a88`.
+- `git diff --stat a374e0a -- ':(exclude)_bmad-output'`: jeden plik, `_bmad/custom/fp-lead-core.toml`; hunki `-27,0 +28,3` i `-29,6 +32,3` (tylko linie 28–34).
+- Bramka (wpis 1, raz) na `70db84bdadd952746d3463698744b6a035b0f75c`: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.7 *> %TEMP%\mediastation-briefs\2.7-dev-test-1.log` → exit 0; `DOTNET passed=5869 failed=0 skipped=0 desktopExcluded=110`; `CHECKS runs=14 failed=0 desktopExcluded=30`; ostatnia linia `GATE PASS`. Czerwone kroki i testy: brak. Patch z przeglądu zmienia tylko tekst wpisu w TOML, którego bramka i testy nie czytają (plan: żaden test nie czyta `fp-lead-core.toml`), więc nie biegła drugi raz.
+- `-SelfTest` bramki na `70db84b`: Windows PowerShell 5.1 exit 0, 86 s, `SELFTEST PASS (17 cases)` (`2.7-dev-selftest-5.1.log`); pwsh 7 exit 0, 100 s, `SELFTEST PASS (17 cases)` (`2.7-dev-selftest-7.log`).
+- Wpis 3 (`Category=Desktop`) i pozycje żywe: `not-applicable`, powód `live checks off`.
+
+Ryzyka: wpis 3 nie ma testu (tylko opis); żaden test xUnit nie biega `run-gates.ps1 -SelfTest` (odłożone). Przy `live_checks = true` nie biega nic dla 15 przypadków pulpitu modułu checków (deferred).
+
+### Plan 2.7
 
 Status: ready-for-dev (Plan 2.7, ALDER, 2026-12-03). Halt po planowaniu, zgodnie z briefem (`2.7 full. Halt after planning.`).
 Baza `a374e0ab0b6d31c64543834b544875bbbf11d37e`: `git merge-base --is-ancestor` exit 0. Maszyna: ALDER (`B760 Pro RS/D4`).
