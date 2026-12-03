@@ -3,7 +3,7 @@ title: 'Długie wciśnięcie Home wysyła klawisz Windows'
 type: feature
 ticket: 29
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '7ba30d70ab6be2f07024d72d56a906c7e465f4e0'
 route: full
 route_source: pinned
