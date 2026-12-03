@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Tickets 2.4 and 2.5 (AD-20): the one entry to the gate, levels L0-L2 and the self-tests of the live checks. Runs the build and test steps, prints one report and exits 0 only when
+    Tickets 2.4, 2.5 and 2.6 (AD-20): the one entry to the gate, levels L0-L2, the self-tests of the live checks and the pure checks. Runs the build and test steps, prints one report and exits 0 only when
     every step passes and no test was skipped. The merge check, ci.yml and release.yml will call it (tickets 7 to 10).
 
 .DESCRIPTION
@@ -17,6 +17,12 @@
       7. selftests            tools/run-all-check-selftests.ps1 -OutputDir <LogDir>\selftests (ticket 2.5): the -SelfTest of every live check in
                               Windows PowerShell 5.1 and in pwsh 7, and node --test; the same PowerShell host as this script
 
+      8. the pure checks (ticket 2.6): seven checks that start no window, no browser and no account, each one in Windows PowerShell 5.1 and in pwsh 7
+                              (14 steps, named `<check> [5.1]` and `<check> [7]`, the log in <LogDir>\<check>-<5.1|7>.log): check-checks-module (with
+                              -NoDesktop), check-run-entries, check-dpad-verdict, check-watch-keys-prompt, check-dpad-title-steps, check-dpad-login-step and
+                              check-log-append. The table is $pureCheckTable. The children get the Machine and User PSModulePath (DW-182). A missing PowerShell
+                              host is a FAIL of the step with the reason, and the gate goes on.
+
     The counts come from the TRX files, not from the console text: `dotnet test` exits 0 when tests are skipped (DW-347). passed = Passed;
     failed = Failed, Error, Timeout, Aborted and any other outcome; skipped = NotExecuted and NotRunnable. No TRX file or no result at all fails the step dotnet-test.
     desktopExcluded is the count in the last total line of step 2, in one of two forms: `Discovered <n> tests in <m> assemblies.` (a solution) or
@@ -29,11 +35,18 @@
     of them (the reason starts with `DW-217:` and names the file). The reasons add up: the exit code of the runner and the DW-217 problem are both in the
     report. The whole console of the runner (`PASS|FAIL <check> [5.1|7]`, `PASS|FAIL node --test`, `SELFTESTS ...`) is in <LogDir>\selftests.log.
 
+    Step 8: check-checks-module with -NoDesktop leaves out 15 cases that need a desktop (the window, the screenshot and the Edge of fetch-interceptor-live)
+    and prints one line `SKIP <case>: -NoDesktop` for each and, last, `NODESKTOP excluded=<n>`. The script reads that last line from the log of each of the
+    two runs: a run without the line is a FAIL of its step (a guard that finds nothing fails).
+
     Report: `PASS|FAIL <step> <s> s` after each step (for a FAIL the last 20 lines of its log, and for dotnet-test one `failed: <test>` line per
     failed test), then `DOTNET passed=<n> failed=<n> skipped=<n> desktopExcluded=<n>` (`n/a` for a value the script does not know), then
-    `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS, failed=0 and skipped=0; 1 = anything else.
+    `CHECKS runs=<n> failed=<n> desktopExcluded=<n>` (runs = the steps of the pure checks, failed = how many of them are a FAIL, desktopExcluded = the sum of the
+    NODESKTOP counts of the two runs of check-checks-module, or `n/a` when one run has no count; it is not the number of the DOTNET line, which counts xUnit
+    tests), then `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS, failed=0 and skipped=0; 1 = anything else.
 
-    The script starts no app, no browser, no account and no live check (step 7 runs only the `-SelfTest` of the checks, through their runner), and it never runs the tests of the Desktop trait. It always runs the whole
+    The script starts no app, no browser, no account and no live check (step 7 runs only the `-SelfTest` of the checks, through their runner; step 8 runs only the
+    pure checks), and it never runs the tests of the Desktop trait. It always runs the whole
     set; it does not choose steps by the changed paths.
 
     -SelfTest runs this script as a child process for each case of the I/O matrix, on stub steps (no dotnet, no npm, no runner of the self-tests), with a mutex name and a log
@@ -96,6 +109,20 @@ $stepTable = @(
     [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test' }
     [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"' }
 )
+
+# Ticket 2.6: the pure checks (no window, no browser, no account), each one run in Windows PowerShell 5.1 and in pwsh 7 after the step selftests. Check is the name of
+# the script in tools without its extension; Args is what follows -File <script>. The script of the first row takes -NoDesktop: it leaves out its cases that need a desktop.
+$pureCheckTable = @(
+    [pscustomobject]@{ Check = 'check-checks-module'; Args = '-NoDesktop' }
+    [pscustomobject]@{ Check = 'check-run-entries'; Args = '' }
+    [pscustomobject]@{ Check = 'check-dpad-verdict'; Args = '' }
+    [pscustomobject]@{ Check = 'check-watch-keys-prompt'; Args = '' }
+    [pscustomobject]@{ Check = 'check-dpad-title-steps'; Args = '' }
+    [pscustomobject]@{ Check = 'check-dpad-login-step'; Args = '' }
+    [pscustomobject]@{ Check = 'check-log-append'; Args = '' }
+)
+# The check whose log the gate reads for the line `NODESKTOP excluded=<n>`.
+$noDesktopCheck = 'check-checks-module'
 
 function Format-Seconds { param([double]$Value) return $Value.ToString('0.0', $invariant) }
 
@@ -200,6 +227,14 @@ function Get-DiscoveredCount {
     return [int]$found[$found.Count - 1].Groups[1].Value
 }
 
+function Get-NoDesktopCount {
+    # The count of the last line `NODESKTOP excluded=<n>` of a log, or $null when there is none.
+    param([string]$Text)
+    $found = @([regex]::Matches($Text, '(?m)^NODESKTOP excluded=(\d+)[ \t\r]*$'))
+    if ($found.Count -eq 0) { return $null }
+    return [int]$found[$found.Count - 1].Groups[1].Value
+}
+
 function ConvertTo-StubArguments {
     # The arguments of a PowerShell child that runs a script text (encoded, so no quote of the text can break the command line).
     param([string]$ScriptText)
@@ -255,6 +290,11 @@ function Get-StubScript {
     elseif ($Step -eq 'npm-test' -and $Case -eq 'step-fail') {
         $code = 1
     }
+    elseif ($Step -match '^check-[a-z0-9-]+ \[(5\.1|7)\]$') {
+        # A pure check: exit 0 unless the case says otherwise; the check of the NODESKTOP line prints it, except in the case that leaves it out of one edition.
+        if ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $code = 1 }
+        if ($Step.StartsWith($noDesktopCheck + ' ') -and -not ($Case -eq 'no-nodesktop-line' -and $Step -eq ($noDesktopCheck + ' [5.1]'))) { $text += "; Write-Output 'NODESKTOP excluded=15'" }
+    }
     return $text + "; exit $code"
 }
 
@@ -279,7 +319,32 @@ function Get-GateSteps {
             $filePath = if ($null -ne $tool) { $tool.Source } else { $row.Tool }
             $arguments = $row.Args.Replace('{trx}', $TrxDir)
         }
-        $steps.Add([pscustomobject]@{ Name = $row.Name; FilePath = $filePath; Args = $arguments; Dir = $dir })
+        $steps.Add([pscustomobject]@{ Name = $row.Name; LogName = $row.Name; FilePath = $filePath; Args = $arguments; Dir = $dir; Pure = $false; Check = ''; HostError = '' })
+    }
+    # Ticket 2.6: the pure checks, two steps each. Same host choice as run-all-check-selftests.ps1 (copied, not imported). A host that is missing is a FAIL of the step with the reason.
+    $windowsPowerShell = ''
+    $pwshPath = ''
+    if ($StubCase -eq '') {
+        $windowsPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        if (-not (Test-Path -LiteralPath $windowsPowerShell)) { $found = Get-Command powershell.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; $windowsPowerShell = if ($found) { $found.Source } else { '' } }
+        $pwshCommand = Get-Command pwsh.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        $pwshPath = if ($null -ne $pwshCommand) { $pwshCommand.Source } else { '' }
+    }
+    foreach ($row in $pureCheckTable) {
+        foreach ($edition in @('5.1', '7')) {
+            $name = '{0} [{1}]' -f $row.Check, $edition
+            $hostError = ''
+            if ($StubCase -ne '') {
+                $filePath = Get-ShellPath
+                $arguments = ConvertTo-StubArguments -ScriptText (Get-StubScript -Step $name -Case $StubCase -TrxDir $TrxDir -SelfTestsDir $SelfTestsDir)
+            }
+            else {
+                $filePath = if ($edition -eq '5.1') { $windowsPowerShell } else { $pwshPath }
+                if ($filePath -eq '') { $hostError = if ($edition -eq '5.1') { 'powershell.exe (Windows PowerShell 5.1) not found' } else { 'pwsh.exe (PowerShell 7) not found' } }
+                $arguments = ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f (Join-Path (Join-Path $repoRoot 'tools') ($row.Check + '.ps1')), $row.Args).TrimEnd()
+            }
+            $steps.Add([pscustomobject]@{ Name = $name; LogName = ('{0}-{1}' -f $row.Check, $edition); FilePath = $filePath; Args = $arguments; Dir = $repoRoot; Pure = $true; Check = $row.Check; HostError = $hostError })
+        }
     }
     return $steps.ToArray()
 }
@@ -317,15 +382,25 @@ function Get-PauseOutputProblems {
 function Invoke-GateStep {
     # Runs one step. Returns Ok, Seconds and, for the two dotnet steps, their counts (Trx or Desktop). The step selftests also reads <Folder>\selftests.
     param($Step, [string]$Folder, [string]$TrxDir)
-    $logPath = Join-Path $Folder ($Step.Name + '.log')
-    $outPath = Join-Path $Folder ($Step.Name + '.out.tmp')
-    $errPath = Join-Path $Folder ($Step.Name + '.err.tmp')
-    $run = Invoke-TimedChild -FilePath $Step.FilePath -ArgumentList $Step.Args -WorkingDirectory $Step.Dir -OutPath $outPath -ErrPath $errPath -LimitMinutes $StepTimeoutMinutes
+    $logPath = Join-Path $Folder ($Step.LogName + '.log')
+    $outPath = Join-Path $Folder ($Step.LogName + '.out.tmp')
+    $errPath = Join-Path $Folder ($Step.LogName + '.err.tmp')
+    if ($Step.HostError -ne '') {
+        # The PowerShell host of a pure check is missing: a FAIL of the step with the reason, the gate goes on.
+        Write-StepVerdict -Name $Step.Name -Seconds 0 -Ok $false -Reason $Step.HostError -LogPath ''
+        return [pscustomobject]@{ Name = $Step.Name; Ok = $false; Seconds = 0.0; Trx = $null; Desktop = $null; Pure = $Step.Pure; Check = $Step.Check; Excluded = $null }
+    }
+    # DW-182: a Windows PowerShell child started from pwsh 7 inherits a PSModulePath without its own modules; the pure checks get the Machine and User values.
+    $savedModulePath = $env:PSModulePath
+    if ($Step.Pure) { $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';' }
+    try { $run = Invoke-TimedChild -FilePath $Step.FilePath -ArgumentList $Step.Args -WorkingDirectory $Step.Dir -OutPath $outPath -ErrPath $errPath -LimitMinutes $StepTimeoutMinutes }
+    finally { $env:PSModulePath = $savedModulePath }
     Merge-StepLog -OutPath $outPath -ErrPath $errPath -LogPath $logPath
     $ok = $run.Ok
     $reason = ''
     $trx = $null
     $desktop = $null
+    $excluded = $null
     if (-not $run.Started) { $reason = 'the process did not start: ' + $run.StartError }
     elseif ($run.TimedOut) { $reason = 'timed out after {0} min, the process tree was stopped' -f $StepTimeoutMinutes.ToString($invariant) }
     elseif (-not $run.Ok) { $reason = 'exit code {0}' -f $run.Code }
@@ -349,11 +424,19 @@ function Invoke-GateStep {
         $problems = @(Get-PauseOutputProblems -Folder (Join-Path $Folder 'selftests'))
         if ($problems.Count -gt 0) { $ok = $false; $reason = (@($reason) + $problems | Where-Object { $_ -ne '' }) -join '; ' }
     }
+    elseif ($Step.Check -eq $noDesktopCheck) {
+        # The last line `NODESKTOP excluded=<n>` of the log: how many desktop cases this run of the check left out. No line: the guard that finds nothing fails.
+        $excluded = Get-NoDesktopCount -Text (Read-LogText -Path $logPath)
+        if ($null -eq $excluded) {
+            $ok = $false
+            $reason = (@($reason) + 'no line "NODESKTOP excluded=<n>" in the log' | Where-Object { $_ -ne '' }) -join '; '
+        }
+    }
     Write-StepVerdict -Name $Step.Name -Seconds $run.Seconds -Ok $ok -Reason $reason -LogPath $logPath
     if ($null -ne $trx -and -not $ok) {
         foreach ($name in $trx.FailedNames) { Write-Host ('     failed: ' + $name) }
     }
-    return [pscustomobject]@{ Name = $Step.Name; Ok = $ok; Seconds = $run.Seconds; Trx = $trx; Desktop = $desktop }
+    return [pscustomobject]@{ Name = $Step.Name; Ok = $ok; Seconds = $run.Seconds; Trx = $trx; Desktop = $desktop; Pure = $Step.Pure; Check = $Step.Check; Excluded = $excluded }
 }
 
 function Invoke-EdgeStep {
@@ -394,8 +477,10 @@ function Start-MutexHolder {
 
 function Invoke-SelfTest {
     # The cases of the I/O matrix. Each one runs this script as a child on stub steps and checks its exit code and its lines.
+    # The lines `PASS <check> [5.1|7] ` of the 14 steps of the pure checks (the case all-pass).
+    $pureStepNames = @(foreach ($row in $pureCheckTable) { foreach ($edition in @('5.1', '7')) { 'PASS {0} [{1}] ' -f $row.Check, $edition } })
     $cases = @(
-        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'GATE PASS'); Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)' }
+        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'GATE PASS') + $pureStepNames; Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)' }
         [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
         [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
         [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'GATE FAIL'); Not = @('GATE PASS') }
@@ -407,6 +492,8 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'dw217'; Stub = 'dw217'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'DW-217:', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         [pscustomobject]@{ Name = 'no-pause-output'; Stub = 'no-pause-output'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'two-trx'; Stub = 'two-trx'; Exit = 'zero'; Has = @('DOTNET passed=4 failed=0 skipped=0 desktopExcluded=2', 'GATE PASS'); Not = @('FAIL ') }
+        [pscustomobject]@{ Name = 'pure-fail'; Stub = 'pure-fail'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7]', 'stub check-dpad-verdict [7] (pure-fail)', 'CHECKS runs=14 failed=1 desktopExcluded=30', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'no-nodesktop-line'; Stub = 'no-nodesktop-line'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [5.1]', 'no line "NODESKTOP excluded=<n>" in the log', 'CHECKS runs=14 failed=1 desktopExcluded=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         [pscustomobject]@{ Name = 'mutex-wait'; Stub = 'all-pass'; Exit = 'zero'; Has = @('waiting for ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'release'; WaitMinutes = '1'; MinSeconds = 3 }
         [pscustomobject]@{ Name = 'mutex-timeout'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('PASS dotnet-test'); Holder = 'long'; WaitMinutes = '0.05' }
         [pscustomobject]@{ Name = 'mutex-abandoned'; Stub = 'all-pass'; Exit = 'zero'; Has = @('info: ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'abandon'; WaitMinutes = '1' }
@@ -505,6 +592,11 @@ try {
         $skippedText = if ($known) { [string]$trxResult.Skipped } else { 'n/a' }
         $desktopText = if ($null -ne $desktopResult) { [string]$desktopResult } else { 'n/a' }
         Write-Host ('DOTNET passed={0} failed={1} skipped={2} desktopExcluded={3}' -f $passedText, $failedText, $skippedText, $desktopText)
+        # Ticket 2.6: runs = the steps of the pure checks, failed = how many of them are a FAIL, desktopExcluded = the sum of the cases the two runs of the check left out (n/a when a run printed no count).
+        $pureResults = @($results | Where-Object { $_.Pure })
+        $noDesktopResults = @($pureResults | Where-Object { $_.Check -eq $noDesktopCheck })
+        $excludedText = if ($noDesktopResults.Count -gt 0 -and @($noDesktopResults | Where-Object { $null -eq $_.Excluded }).Count -eq 0) { [string](@($noDesktopResults | ForEach-Object { $_.Excluded } | Measure-Object -Sum).Sum) } else { 'n/a' }
+        Write-Host ('CHECKS runs={0} failed={1} desktopExcluded={2}' -f $pureResults.Count, @($pureResults | Where-Object { -not $_.Ok }).Count, $excludedText)
         $allPass = @($results | Where-Object { -not $_.Ok }).Count -eq 0
         if ($allPass -and $known -and $trxResult.Failed -eq 0 -and $trxResult.Skipped -eq 0) { Write-Host 'GATE PASS'; $gateExit = 0 }
         else { Write-Host 'GATE FAIL' }

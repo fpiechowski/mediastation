@@ -10,6 +10,7 @@ namespace MediaStation.Core.Tests;
 public class RunGatesScriptTests
 {
     private static readonly string[] ExpectedSteps = ["dotnet-test", "dotnet-list-desktop", "npm-ci", "npm-contracts", "npm-typecheck", "npm-test", "selftests"];
+    private static readonly string[] ExpectedPureChecks = ["check-checks-module", "check-run-entries", "check-dpad-verdict", "check-watch-keys-prompt", "check-dpad-title-steps", "check-dpad-login-step", "check-log-append"];
 
     [Fact]
     public void The_test_step_leaves_out_the_Desktop_tests_and_every_Desktop_command_only_lists()
@@ -87,7 +88,8 @@ public class RunGatesScriptTests
             Assert.DoesNotContain(forbidden, script, StringComparison.OrdinalIgnoreCase);
         }
 
-        // The runner of the self-tests is the one script of the tools folder whose name ends in check-<name>.ps1 that the gate may name (ticket 2.5).
+        // The runner of the self-tests is the one script of the tools folder that the gate may name with its extension (ticket 2.5). The pure checks (ticket 2.6)
+        // are named only in the table $pureCheckTable, without the extension, and the gate builds the file name at run time.
         var withoutRunner = script.Replace("run-all-check-selftests.ps1", string.Empty, StringComparison.Ordinal);
         Assert.False(Regex.IsMatch(withoutRunner, @"check-[A-Za-z0-9-]+\.ps1"), "the gate must not call a tools/check-*.ps1 live check.");
     }
@@ -116,6 +118,33 @@ public class RunGatesScriptTests
         var end = new[] { functionEnd, mainEnd }.Where(index => index > start).DefaultIfEmpty(script.Length).Min();
         Assert.DoesNotContain("run-all-check-selftests", script[start..end], StringComparison.Ordinal);
         Assert.Contains("'info: title id not applicable: node is not available'", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_pure_check_table_has_the_seven_checks_in_their_order_and_only_the_first_takes_NoDesktop()
+    {
+        var rows = ReadScript().Split('\n').Where(line => line.Contains("[pscustomobject]@{ Check = '", StringComparison.Ordinal)).ToArray();
+
+        var names = rows.Select(line => Regex.Match(line, "Check = '([^']+)'").Groups[1].Value).ToArray();
+        Assert.True(ExpectedPureChecks.SequenceEqual(names), $"the pure checks must be {string.Join(", ", ExpectedPureChecks)} in this order, but the table has {string.Join(", ", names)}.");
+        foreach (var row in rows)
+        {
+            Assert.DoesNotContain("Tool = '", row, StringComparison.Ordinal);
+            Assert.DoesNotContain("Name = '", row, StringComparison.Ordinal);
+            var arguments = Regex.Match(row, "Args = '([^']*)'").Groups[1].Value;
+            var expected = row.Contains("Check = 'check-checks-module'", StringComparison.Ordinal) ? "-NoDesktop" : string.Empty;
+            Assert.True(arguments == expected, $"the arguments of this row must be '{expected}': {row.Trim()}");
+        }
+    }
+
+    [Fact]
+    public void The_CHECKS_report_line_is_in_the_script_after_the_DOTNET_line()
+    {
+        var script = ReadScript();
+
+        var dotnetLine = script.IndexOf("'DOTNET passed={0}", StringComparison.Ordinal);
+        var checksLine = script.IndexOf("'CHECKS runs={0} failed={1} desktopExcluded={2}'", StringComparison.Ordinal);
+        Assert.True(dotnetLine >= 0 && checksLine > dotnetLine, "the CHECKS report line must be in the script after the DOTNET line.");
     }
 
     private static string[] StepLines() =>
