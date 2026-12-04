@@ -9,7 +9,7 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class RunGatesScriptTests
 {
-    private static readonly string[] ExpectedSteps = ["dotnet-test", "dotnet-list-desktop", "npm-ci", "npm-contracts", "npm-typecheck", "npm-test", "selftests"];
+    private static readonly string[] ExpectedSteps = ["dotnet-test", "dotnet-list-desktop", "npm-ci", "npm-contracts", "npm-typecheck", "npm-test", "selftests", "coverage-map"];
     private static readonly string[] ExpectedPureChecks = ["check-checks-module", "check-run-entries", "check-dpad-verdict", "check-watch-keys-prompt", "check-dpad-title-steps", "check-dpad-login-step", "check-log-append"];
 
     [Fact]
@@ -26,7 +26,7 @@ public class RunGatesScriptTests
     }
 
     [Fact]
-    public void The_steps_are_the_seven_of_the_gate_in_their_order()
+    public void The_steps_are_the_eight_of_the_gate_in_their_order_and_coverage_map_is_the_last()
     {
         var names = StepLines()
             .Select(line => Regex.Match(line, "Name = '([^']+)'").Groups[1].Value)
@@ -36,24 +36,39 @@ public class RunGatesScriptTests
     }
 
     [Fact]
-    public void The_edge_and_map_steps_are_defined_once_and_called_once_after_the_last_step_and_before_the_report()
+    public void The_edge_step_is_defined_once_and_called_once_after_the_last_step_and_before_the_report_and_the_map_placeholder_is_gone()
     {
         var script = ReadScript();
 
         Assert.Single(Regex.Matches(script, @"(?m)^function Invoke-EdgeStep\b"));
-        Assert.Single(Regex.Matches(script, @"(?m)^function Invoke-MapStep\b"));
-        var edgeCalls = Regex.Matches(script, @"(?m)^[ \t]+Invoke-EdgeStep[ \t]*\r?$");
-        var mapCalls = Regex.Matches(script, @"(?m)^[ \t]+Invoke-MapStep[ \t]*\r?$");
-        var edgeCall = Assert.Single(edgeCalls);
-        var mapCall = Assert.Single(mapCalls);
+        var edgeCall = Assert.Single(Regex.Matches(script, @"(?m)^[ \t]+Invoke-EdgeStep[ \t]*\r?$"));
+        // Ticket 3.3: the map test is the last row of the step table, so the placeholder function and its call are gone.
+        Assert.DoesNotContain("Invoke-" + "MapStep", script, StringComparison.Ordinal);
 
-        var lastStep = script.IndexOf("Name = 'selftests'", StringComparison.Ordinal);
+        var lastStep = script.IndexOf("Name = 'coverage-map'", StringComparison.Ordinal);
         // The report format literal, not the expected lines of -SelfTest, which also name "DOTNET passed=".
         var dotnetLine = script.IndexOf("'DOTNET passed={0}", StringComparison.Ordinal);
         Assert.True(lastStep >= 0 && dotnetLine >= 0, "the last step and the DOTNET report line must be in the script.");
         Assert.True(lastStep < edgeCall.Index, "Invoke-EdgeStep must be called after the last step is declared.");
-        Assert.True(edgeCall.Index < mapCall.Index, "Invoke-EdgeStep must be called before Invoke-MapStep.");
-        Assert.True(mapCall.Index < dotnetLine, "Invoke-MapStep must be called before the DOTNET report line.");
+        Assert.True(edgeCall.Index < dotnetLine, "Invoke-EdgeStep must be called before the DOTNET report line.");
+    }
+
+    [Fact]
+    public void The_coverage_map_step_runs_the_map_test_in_the_gate_host_and_the_MAP_line_is_reported_after_CHECKS_and_before_GATE()
+    {
+        var script = ReadScript();
+
+        var step = Assert.Single(StepLines(), line => line.Contains("Name = 'coverage-map'", StringComparison.Ordinal));
+        Assert.Contains("Tool = 'shell'", step, StringComparison.Ordinal);
+        Assert.Contains(@"{tools}\test-coverage-map.ps1", step, StringComparison.Ordinal);
+        // The report literals, not the expected lines of -SelfTest. The pure checks run after the row selftests, so the map test is the last step that runs.
+        var checksLine = script.IndexOf("'CHECKS runs={0}", StringComparison.Ordinal);
+        var mapLine = script.IndexOf("'MAP covered={0} live-only={1} gap={2}'", StringComparison.Ordinal);
+        var gatePass = script.IndexOf("Write-Host 'GATE PASS'", StringComparison.Ordinal);
+        Assert.True(checksLine >= 0 && checksLine < mapLine && mapLine < gatePass, "the MAP report line must be in the script after the CHECKS line and before 'GATE PASS'.");
+        // The steps of the pure checks are added inside Get-GateSteps on the row selftests, so the last row of the table (coverage-map) is the last step that runs.
+        var callLine = Assert.Single(script.Split('\n'), line => line.Contains("Get-PureCheckSteps -TrxDir", StringComparison.Ordinal) && line.Contains("foreach", StringComparison.Ordinal));
+        Assert.Contains("if ($row.Name -eq 'selftests')", callLine, StringComparison.Ordinal);
     }
 
     [Fact]

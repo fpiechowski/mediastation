@@ -4611,3 +4611,30 @@ severity: low
 reason: Ticket backlog-31 dodał kanał `prerelease`: Updater czyta wtedy `releases?per_page=30` zamiast `releases/latest`. Skrypt `tools/check-update.ps1` jest poza granicami biletu, a live checki są wyłączone (`live_checks`), więc stand-in nadal obsługuje tylko `releases/latest` i żaden bieg A–R nie ustawia `update.channel`. Kanał `prerelease` ma dowód w testach jednostkowych i integracyjnych (`UpdateLogicTests`, `UpdaterTests`, atrapa transportu). Zakres poprawki: stand-in zwraca listę wydań pod `.../releases` (z `per_page`), a jeden bieg ustawia `"channel": "prerelease"` w `settings.json` i sprawdza `updateCheck` z `channel: "prerelease"` oraz ofertę prerelease wyższego niż bieżąca wersja.
 owner: Backlog Lead
 status: open
+
+### DW-NEW-3.3-1: Test mapy `tools/test-coverage-map.ps1` nie sprawdza kodowania pliku `tools/coverage-map.json` (tylko ASCII, bez BOM), choć schemat to wymaga.
+origin: 3.3 (test mapy jako ostatni krok bramki), 2026-12-04 (auto), Dev 3.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/test-coverage-map.ps1` (`Get-CoverageMapReport`, odczyt `ReadAllText`), `tools/coverage-map.schema.md` (zdanie o pliku JSON)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-tracer-test-mapy-jako-ostatni-wiersz-tabeli-krokow-bramki-plan.md` (przegląd, wiersz Triage Log)
+severity: low
+reason: `ReadAllText` zdejmuje BOM po cichu, więc mapa z BOM albo ze znakiem spoza ASCII przechodzi test mapy, a `JSON.parse` w Node (czytnik mapy z biletu 3.5) rzuci błąd na takim pliku. Dodanie sprawdzenia i przypadku do self-testu zmienia liczbę przypadków (plan i AC 3.3 mówią 30), więc zostaje na osobny bilet. Schemat ma przy tej regule zdanie „nie sprawdzane jeszcze”. Zakres poprawki: odczyt bajtów pliku, `FAIL map` dla BOM i dla bajtu powyżej 0x7F, dwa przypadki self-testu (BOM, znak spoza ASCII), zdanie w schemacie bez „nie sprawdzane jeszcze”.
+owner: epic-mapa-pokrycia (Epic Lead decyduje; naturalny kandydat: bilet 3.5, który czyta mapę w Node)
+status: open
+
+### DW-NEW-3.3-2: Test xUnit self-testu mapy sprawdza tylko dolną granicę liczby przypadków, nie nazwy przypadków.
+origin: 3.3 (test mapy jako ostatni krok bramki), 2026-12-04 (auto), Review 3.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs` (`MinimumCases`, test `The_self_test_of_the_map_test_exits_0_and_prints_SELFTEST_PASS`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-tracer-test-mapy-jako-ostatni-wiersz-tabeli-krokow-bramki-plan.md` (`## Independent review`)
+severity: low
+reason: Test wymaga `SELFTEST PASS: <n> cases` z `n >= 58`. Gdy ktoś zastąpi przypadek ujemny trywialnym przypadkiem o innej nazwie, liczba zostaje i test przechodzi. AC 2 planu mówi o linii `PASS <case>` dla każdej nazwy macierzy. Lista nazw w C# powiela listę ze skryptu, więc to decyzja o koszcie utrzymania, nie poprawka przeglądu. Zakres poprawki: lista nazw przypadków w teście xUnit (albo plik z listą czytany przez skrypt i test) i asercja linii `PASS <case>` dla każdej nazwy.
+owner: epic-mapa-pokrycia (Epic Lead decyduje)
+status: open
+
+### DW-NEW-3.3-3: Wynik parsowania checków w teście mapy zależy od edycji PowerShell, w której biegnie bramka.
+origin: 3.3 (test mapy jako ostatni krok bramki), 2026-12-04 (auto), Review 3.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/test-coverage-map.ps1` (`Get-StepsDeclaration`, `Parser.ParseFile`), `tools/run-gates.ps1` (wiersz `coverage-map`, `Tool = 'shell'`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-tracer-test-mapy-jako-ostatni-wiersz-tabeli-krokow-bramki-plan.md` (`## Independent review`)
+severity: low
+reason: Krok `coverage-map` biegnie w hoście bramki. Check ze składnią tylko z PowerShell 7 daje `FAIL <check>: the file has a syntax error` tylko w 5.1, więc ten sam commit ma inny werdykt bramki w pwsh i w 5.1. Dziś bramka biegnie w pwsh 7 (brief, merge checks), a checki biegną w obu edycjach. Zakres poprawki: zdanie w `.DESCRIPTION` i w schemacie, że werdykt kroku zależy od hosta bramki, albo bieg testu mapy w obu edycjach (dwa kroki, jak czyste checki).
+owner: epic-mapa-pokrycia (Epic Lead decyduje)
+status: open
