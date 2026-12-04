@@ -53,8 +53,9 @@
     each through all -Cycles cycles), `log` (the checks of the log of the whole run, in `try`) and `end` (the checks after the run: the configuration files, the Moonlight
     client log and the audio sessions). A live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`, after the checks of `end`,
     before the `FAIL:` and `OK:` lines). The result of a step comes from the list of problems: FAIL when the list grew while the step ran, else PASS. `home`, `ok` and `back` get
-    their result after the last cycle. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL, so a run that stops in a cycle gives FAIL to all three
-    steps of the cycle. A step that did not begin is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (MediaStation or Moonlight already running) when
+    their result after the last cycle. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A cycle step begins in its own part of the cycle, so a
+    run that stops in cycle 2 or later gives FAIL to all three; a run that stops in `home` of cycle 1 gives FAIL to `home` and COULD-NOT-RUN to `ok` and `back`, and a stop in `ok` of
+    cycle 1 gives COULD-NOT-RUN to `back`. A step that did not begin is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (MediaStation or Moonlight already running) when
     the cause is one of them. When the host does not answer (`Sunshine not reachable`), every step is NOT-APPLICABLE with the reason `no-hardware:moonlight-host`; the exit
     code stays 2. The coverage map has one item for each step.
 

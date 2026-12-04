@@ -3,19 +3,31 @@ title: 'Kroki i mapa: check-moonlight-host i check-moonlight-return'
 type: feature
 ticket: 13
 created: '2026-12-04'
-status: ready-for-dev
+status: built
 baseline_revision: '2ea741737ae94c928e70bc0277e2ca8a4835dda2'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      The live wiring of the two Moonlight checks has no test on fake facts: the step variables and counters, Save-StepResult, Update-StepFailure, and
+      the preflight Stop-CouldNotRun of check-moonlight-host (STEP lines before VERDICT, reasons lock and busy).
+    evidence: |-
+      The self-tests feed ready-made result dictionaries to Write-RunSteps, and check-moonlight-return runs children only for the three exits before the lock wait.
+      A wrong -Since snapshot, swapped lock and busy reasons, or Write-RunSteps moved after the VERDICT line in check-moonlight-host would pass every case.
+      The plan excludes the fix: no -Io seam (DW-431), no lock child (Design Notes, -LockWaitMinutes has ValidateRange(1, 1440)), and the case counts 170 and 98
+      are fixed in the intent contract. The wiring was checked once by the AST script 3.13-wiring.ps1 (log 3.13-dev-wiring.log). Tickets 3.22 (lint of the steps) and
+      DW-431 are the place for a test.
+    location: >-
+      tools/check-moonlight-host.ps1, tools/check-moonlight-return.ps1
+    severity: low
 ---
 
 <intent-contract>
@@ -113,11 +125,11 @@ Numery linii na `2ea7417`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-moonlight-host.ps1` -- `$Steps` i zmienne kroków, `Write-RunSteps`, `Stop-CouldNotRun` (`lock`, `busy`, bez powodu), `Save-StepResult`, `Begun`/licznik/`Save` dla 13 kroków, `NOT-APPLICABLE` `M1`/`M10` przy `$m1Reason`, wywołanie `Write-RunSteps`, `Expect` na `Write-CaseResult`, 9 przypadków `steps:`, `.DESCRIPTION` i `.PARAMETER SelfTest` -- protokół kroków i `CASE` (AD-22).
-- [ ] `tools/check-moonlight-return.ps1` -- `$Steps` i zmienne kroków, `Write-RunSteps`, `Stop-CouldNotRun` (`lock`, `busy`, `no-hardware:moonlight-host`, bez powodu), `Update-StepFailure`, `Save-StepResult`, granice 6 kroków, wywołanie `Write-RunSteps`, `Expect` na `Write-CaseResult`, podział `Get-CouldNotRunProblems`, 11 przypadków `steps:`, `.DESCRIPTION` i `.PARAMETER SelfTest` -- jw.
-- [ ] `tools/coverage-map.json` -- 19 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.13-1` -- wyjątek preflightu bez linii `STEP` zostaje zapisany.
-- [ ] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
+- [x] `tools/check-moonlight-host.ps1` -- `$Steps` i zmienne kroków, `Write-RunSteps`, `Stop-CouldNotRun` (`lock`, `busy`, bez powodu), `Save-StepResult`, `Begun`/licznik/`Save` dla 13 kroków, `NOT-APPLICABLE` `M1`/`M10` przy `$m1Reason`, wywołanie `Write-RunSteps`, `Expect` na `Write-CaseResult`, 9 przypadków `steps:`, `.DESCRIPTION` i `.PARAMETER SelfTest` -- protokół kroków i `CASE` (AD-22).
+- [x] `tools/check-moonlight-return.ps1` -- `$Steps` i zmienne kroków, `Write-RunSteps`, `Stop-CouldNotRun` (`lock`, `busy`, `no-hardware:moonlight-host`, bez powodu), `Update-StepFailure`, `Save-StepResult`, granice 6 kroków, wywołanie `Write-RunSteps`, `Expect` na `Write-CaseResult`, podział `Get-CouldNotRunProblems`, 11 przypadków `steps:`, `.DESCRIPTION` i `.PARAMETER SelfTest` -- jw.
+- [x] `tools/coverage-map.json` -- 19 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.13-1` -- wyjątek preflightu bez linii `STEP` zostaje zapisany.
+- [x] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when self-test każdego z dwóch checków biegnie w 5.1 i w pwsh, then exit 0, liczba linii `CASE PASS` 170 i 98, każda nazwa raz, 0 `CASE FAIL`, żadnej linii, która zaczyna się od `PASS ` albo `FAIL `, a przypadki `steps:` są `PASS`.
@@ -130,9 +142,41 @@ Numery linii na `2ea7417`.
 
 ## Implementation Notes
 
+Etap dev (bmad-build-auto, `3.13 full`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `2ea741737ae94c928e70bc0277e2ca8a4835dda2`, commit kodu `5d799c4a11807b2cafcef820feee76795d0f7d04`. Bez odstępstw od planu.
+
+- `tools/check-moonlight-host.ps1`: `$Steps` (13) i zmienne kroków po `Set-ChecksPSModulePath`; `Write-RunSteps` (jawne `Write-StepResult` na krok) i `Stop-CouldNotRun -Reason -StepReason` przed `if ($SelfTest)`; `Save-StepResult -Id -Since` po `Add-Problems`; `Begun` + licznik + `Save-StepResult` wokół `M1`, `M10`, `M2`, `M3`, `M4`, `M5`, `M6`, `M11`, `M12`, `M8`, `M9`, `M7` i `config`; blok `$m1Reason` zapisuje `NOT-APPLICABLE no-hardware:moonlight-host` dla `M1` i `M10`; preflight przechodzi na `Stop-CouldNotRun` (`lock`, `busy`, dwa bez powodu), `throw "MediaStation.exe not found ..."` bez zmian; `Expect` na `Write-CaseResult` (nowa funkcja `Assert-Case`, jeden ledger na bieg); 9 przypadków `steps:`; akapit „Steps (AD-22)” w `.DESCRIPTION` i zdanie o `CASE` w `.PARAMETER SelfTest`.
+- `tools/check-moonlight-return.ps1`: `$Steps` (6) po `Import-Module`; `Write-RunSteps` i `Stop-CouldNotRun -Reason -StepReason -NotApplicableReason`; `Update-StepFailure` i `Save-StepResult` po `Add-Problems`; granice kroków `start`, `home`, `ok`, `back` (wynik po ostatnim cyklu), `log` (koniec `try`) i `end` (po `finally`, po bloku dźwięku); `Sunshine not reachable` daje 6 × `NOT-APPLICABLE no-hardware:moonlight-host` (kod 2 bez zmian); `Expect` na `Write-CaseResult`; `Get-CouldNotRunProblems` podzielone na `Invoke-PreconditionChild` i ocenę; 8 przypadków `steps:` w procesie i 3 `steps: precondition: ...` na wyjściu dzisiejszych dzieci (bez nowego dziecka); akapit „Steps (AD-22)” i zdanie o `CASE`.
+- `tools/coverage-map.json`: 19 pozycji (18 `live-only`, 1 `gap`: `check-moonlight-host#M3`, owner `epic-luki-mapy`) z tabeli Design Notes, `reason` skopiowane z tego planu skryptem; mapa ma 146 pozycji, ASCII, CRLF, bez BOM.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: wpis `DW-NEW-3.13-1` po DW-433.
+- Pliki zmieniane skryptem Pythona (zachowanie CRLF); skrypty pomocnicze (`3.13-patch-*.py`, `3.13-wiring.ps1`) leżą w `%TEMP%\mediastation-briefs\`, nie w repo.
+- Czas (AC 7): pojedyncze biegi z zapisu (`3.13-dev-test-2..5.log`): host 3,4 s (5.1) i 3,0 s (pwsh), return 12,8 s (5.1) i 8,7 s (pwsh), na komputerze z szumem. Pomiar na przemian stary (`2ea7417`) i nowy skrypt, 3 rundy w każdej edycji: najkrótszy bieg host 5.1 1,2 s przed i 1,4 s po, host pwsh 1,0 przed i 1,2 po, return 5.1 4,5 przed i 5,0 po, return pwsh 4,9 przed i 5,1 po; wzrost najwyżej 0,5 s przy najkrótszym biegu. Mediana jest zaszumiona (pojedyncze biegi stare i nowe dochodzą do 9–10 s), więc pojedyncze biegi z zapisu (return +3,4 do +5,7 s względem biegów planu) nie rozstrzygają AC 7; najkrótsze biegi naprzemienne mieszczą się w +0,5 s. Dla Epic Leada: nowe przypadki biegną w procesie i nie dodają dziecka, a bramka mierzy czas kroku `selftests` w biegu scalającym.
+- Pełnej bramki nie uruchomiono (brief i Verification). Zmieniono tylko pliki z listy Verification, więc nie ma warunku na jej bieg.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-04 — Review pass
+- verdicts: 18 findings — high 0, medium 0, low 9, false 9, maybe-false 0
+- findings:
+  - `[low]` `[patch]` (blind-hunter) the `.DESCRIPTION` of `check-moonlight-return` says a run that stops in a cycle gives FAIL to all three cycle steps — real: a cycle step begins in its own part of the cycle, so a stop in `home` of cycle 1 leaves `ok` and `back` COULD-NOT-RUN; patched: the paragraph now names the cases (cycle 2 or later: three FAIL; `home` of cycle 1: `ok` and `back` COULD-NOT-RUN; `ok` of cycle 1: `back` COULD-NOT-RUN); the code follows the plan (`Begun` at the start of each part), so the code stays; the sentence in Design Notes has the same flaw, and a fix of the plan is not made here
+  - `[false]` `[reject]` (blind-hunter) problems added in `finally` belong to no step — the `finally` blocks of both checks have no `Problem` and no `$problems.Add` (grep of both blocks, no hit); the restore of the configuration files is checked after `finally` by `config` (host) and `end` (return), and the phase functions count their own `finally` problems inside their step
+  - `[low]` `[defer]` (blind-hunter) `Save-StepResult` and `Update-StepFailure` have no self-test — real but excluded by the intent (no `-Io` seam, DW-431; the case counts are fixed); checked once by the AST wiring script; deferred (item in `deferred`)
+  - `[low]` `[defer]` (blind-hunter) `check-moonlight-host` has no child case for the new `Stop-CouldNotRun` exits — same root cause as the row above and the verification-gap row; deferred together
+  - `[false]` `[reject]` (blind-hunter) the two checks treat the same cause (stand-in build) differently — they keep the exit codes of today: the build failure of the host is a problem (exit 1, `M4` FAIL), that of `check-moonlight-return` is `VERDICT could not run` (exit 2, all COULD-NOT-RUN); the contract fixes both (Boundaries); the reason list is one list in `Write-StepResult`
+  - `[false]` `[reject]` (blind-hunter) `-Cycles 0` prints PASS for steps that never ran — `-Cycles` has `ValidateRange(1, 100)`, so the loop runs at least once
+  - `[low]` `[reject]` (blind-hunter) the two `Write-RunSteps` and the self-test helpers are copies — the plan prescribes local pure functions with explicit `Write-StepResult` (pattern of 3.10 to 3.12), and a change of `MediaStation.Checks.psm1` is in Never; a shared helper is a refactor of all checks, not a direct correction
+  - `[low]` `[reject]` (blind-hunter) map entries uneven (M3 gap without a DW, M10 reason generic, no cycle in the STEP line, ids `ok` and `end`) — the `gap` has an owner, which is the tracked form of the map; the reasons and ids are the text of the plan; the cycle detail stays in the `PROBLEM` notes of the run; no named harm
+  - `[low]` `[patch]` (edge-case-hunter) the claim that a stop in a cycle gives FAIL to all three cycle steps (hunks of `home` and `ok`) — same defect as the first row; patched there
+  - `[low]` `[patch]` (edge-case-hunter) the `.DESCRIPTION` sentence about the cycle — same defect as the first row; patched there
+  - `[low]` `[defer]` (verification-gap) the `Stop-CouldNotRun` of `check-moonlight-host`, with its `lock` and `busy` call sites, has no test — pre-verified; the host child is not deterministic (exits after the lock wait depend on the processes of the machine), and the contract fixes the 170 cases; deferred (item in `deferred`)
+  - `[false]` `[reject]` (verification-gap, other findings) `check-moonlight-host` still throws on a missing `MediaStation.exe` — the reviewer says it is not a gap of this change; recorded as `DW-NEW-3.13-1`
+  - `[low]` `[defer]` (verification-gap, other findings) the live wiring is verified only by a live run — known (3.22, DW-431); the AST wiring script checked it once; deferred with the item above
+  - `[false]` `[reject]` (intent-alignment) `NOT-APPLICABLE` only for `M1` and `M10` (host) and only on the `Sunshine not reachable` path (return) — the plan decides it: the steps against the stand-in or against a host that does not exist need no real host; `-StandIn` skips the Sunshine probe
+  - `[false]` `[reject]` (intent-alignment) the map reasons have no tie to the `no-hardware:moonlight-host` code — the schema has no such field; the reason says what only a live run sees
+  - `[false]` `[reject]` (intent-alignment) `check-moonlight-host#M3` is a `gap` — an honest status from the test review (the notes of Design Notes); the owner closes it
+  - `[false]` `[reject]` (intent-alignment) no HDCP step in the two checks — they do not read HDCP (Design Notes), so the kind `hdcp` does not occur
+  - `[false]` `[reject]` (intent-alignment) the shared comment and the `verify` of tickets 7 to 19 are not in the diff — not a defect; the plan stage read them and the plan carries the result
 
 ## Design Notes
 
@@ -210,9 +254,44 @@ Razem 18 `live-only` i 1 `gap`. Mapa po zmianie: 146 pozycji, `MAP covered=2 liv
 | `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.11-ast-steps.ps1 -Files tools/check-moonlight-host.ps1,tools/check-moonlight-return.ps1` | 1 | `declarations=0` w każdym (stan przed zmianą), `ASTSTEPS FAIL: 2 file(s)` |
 | `pwsh -NoProfile -File tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.12-merge-gate\inventory` | 0 | `MAP covered=2 live-only=110 gap=15`, `MAPTEST PASS`: inwentarz `3.12-merge-gate` wystarcza testowi mapy bez bramki (nowe pozycje nie mają `tests`) |
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; kod na `5d799c4a11807b2cafcef820feee76795d0f7d04`; logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):**
+
+| Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|
+| `git merge-base --is-ancestor 2ea741737ae94c928e70bc0277e2ca8a4835dda2 HEAD` | 0 | worktree na bazie |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-moonlight-host.ps1 -SelfTest` (`3.13-dev-test-2.log`) | 0 | 170 × `CASE PASS`, 0 `CASE FAIL`, 0 linii `PASS `/`FAIL `, 0 powtórzonych nazw, 9 przypadków `steps:`, `All self-test cases passed.`, 3,4 s |
+| `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check-moonlight-host.ps1 -SelfTest` (`3.13-dev-test-3.log`) | 0 | jw., 3,0 s |
+| `powershell ... tools/check-moonlight-return.ps1 -SelfTest` (`3.13-dev-test-4.log`) | 0 | 98 × `CASE PASS`, 0 `CASE FAIL`, 0 linii `PASS `/`FAIL `, 0 powtórzonych nazw, 11 przypadków `steps:`, 12,8 s |
+| `pwsh ... tools/check-moonlight-return.ps1 -SelfTest` (`3.13-dev-test-5.log`) | 0 | jw., 8,7 s |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.11-ast-steps.ps1 -Files tools/check-moonlight-host.ps1,tools/check-moonlight-return.ps1` | 0 | `declarations=1` w obu, kroki jak w Boundaries, `missing=[]`, `ASTSTEPS PASS` |
+| to samo w `powershell -NoProfile -ExecutionPolicy Bypass` | 0 | jw. |
+| `pwsh -NoProfile -File ...\3.11-ast-steps.ps1 -Files tools/check-moonlight-host.ps1 -Replace "Write-StepResult -Id 'M7'" -With "Write-StepResult -Id 'x'"` | 1 | `missing=[M7]`, `ASTSTEPS FAIL: 1 file(s)` |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.13-wiring.ps1` (`3.13-dev-wiring.log`) | 0 | `WIRING PASS: no deviation`: 13 kroków hosta po jednym `Begun` i `Save-StepResult`, `M1` i `M10` z `NOT-APPLICABLE` w bloku `$m1Reason`; `start`, `log`, `end` po jednym `Begun`, `Update-StepFailure`, `Save-StepResult`; `home`, `ok`, `back` z `Begun` i `Update-StepFailure` w pętli i `Save-StepResult` po niej; powody każdego `Stop-CouldNotRun` jak w Boundaries; 0 luźnych `VERDICT could not run` poza `Stop-CouldNotRun` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `All module cases passed.`, `NODESKTOP excluded=15`; `stop-functions`, `lock-callers`, `lock-required`, `preconditions-could-not-run` `CASE PASS` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | 0 | jw. |
+| `tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.12-merge-gate\inventory` w 5.1 i w pwsh | 0 i 0 | `MAP covered=2 live-only=128 gap=16`, `MAPTEST PASS` |
+| `tools/test-coverage-map.ps1 -SelfTest` w 5.1 i w pwsh | 0 i 0 | `SELFTEST PASS: 86 cases` |
+| kopie mapy (`3.13-dev-test-mapneg.log`): bez `check-moonlight-host#M7` / z `check-moonlight-return#home2` / `check-moonlight-host#M3` bez `owner` / bez zmian | 1, 1, 1, 0 | po jednej linii `FAIL` z tym id (`the step has no item in the map`, `the item has no step in a $Steps declaration`, `a gap item needs an owner`) i `MAPTEST FAIL: 1 problems`; kopia bez zmian `MAPTEST PASS` |
+| `dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&(FullyQualifiedName~CoverageMapTestScriptTests\|FullyQualifiedName~CheckInventoryTests\|FullyQualifiedName~RunGatesScriptTests)"` (`3.13-dev-test-1.log`) | 0 | 34 testów, 0 czerwonych, 0 pominiętych, 1 m 28 s; czerwonych testów brak |
+
+Polecenia AST, okablowania, `check-checks-module`, testu mapy i kopii mapy biegły na drzewie roboczym tej samej treści co `5d799c4` (po nich był tylko commit, bez zmian kodu). Self-testy i `dotnet test` biegły na `5d799c4`. Pełnej bramki ani żywego checku nie uruchomiono (live checks off, brief).
+
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest`. Liczby bazowe bramki pochodzą z `3.12-merge-gate.log` (`RUNNER selftest passed=1722`, `MAP covered=2 live-only=110 gap=15`, `selftests` 498,9 s, `GATE PASS`). Czasy self-testów zmierzył `Measure-Command` (osobny bieg tych samych poleceń). Przegląd testów pokrywających kroki zrobił subagent Explore (tylko odczyt); wynik jest w Design Notes (statusy i powody pozycji).
 
 ## Auto Run Result
 Status: ready-for-dev. Etap planu (bmad-build-auto, `3.13 full. Halt after planning.`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `2ea741737ae94c928e70bc0277e2ca8a4835dda2`. Plan przeszedł bramkę READY FOR DEVELOPMENT bez poprawek; route `full` (pinned), risk `medium` (z wpisu; przegląd nie pokazał więcej). Warnings: brak.
 
 Decyzje (auto), szczegóły w Design Notes: `check-moonlight-host` ma kroki `M1`–`M12` i `config` (przywrócenie plików z nagłówka); `check-moonlight-return` ma kroki `start`, `home`, `ok`, `back`, `log`, `end` (części nagłówka, który nie numeruje kroków); wynik kroku z licznika `$problems` przed krokiem i po nim, bez zmiany funkcji faz; kroki cyklu dostają wynik po ostatnim cyklu; brak hosta Moonlight daje `NOT-APPLICABLE no-hardware:moonlight-host` (`M1`, `M10` w hoście; wszystkie 6 kroków w return przy `Sunshine not reachable`, kod 2 bez zmian); żaden krok nie potrzebuje HDCP; bez dziecka na locku (`-LockWaitMinutes` od 1 min); 19 pozycji mapy: 18 `live-only`, 1 `gap` (`check-moonlight-host#M3`, owner `epic-luki-mapy`); nowy wpis `DW-NEW-3.13-1` (`throw` przy braku `MediaStation.exe` w `check-moonlight-host`). Dev nie uruchamia pełnej bramki: self-testy, polecenie AST, skrypt okablowania, `check-checks-module -NoDesktop`, test mapy na inwentarzu `3.12-merge-gate` i jeden `dotnet test --project tests/MediaStation.Core.Tests/... --filter "Category!=Desktop&(...)"`. Etap planu nie uruchomił `dotnet test`, bramki ani żywego checku; pełne wyjście biegów planu: `%TEMP%\mediastation-briefs\3.13-plan-test-1..4.log` (czerwonych testów brak).
+
+### Etap dev (bmad-build-auto, `3.13 full`, 2026-12-04, ran on ALDER: B760 Pro RS/D4, Windows 11 Home)
+Status: built. Baza `2ea741737ae94c928e70bc0277e2ca8a4835dda2`, commity kodu: `5d799c4a11807b2cafcef820feee76795d0f7d04` (kroki, przypadki, mapa, DW) i poprawka przeglądu (opis w `.DESCRIPTION` `check-moonlight-return`).
+
+**Zmiana:** oba checki mają `$Steps`, linie `STEP` z `Write-RunSteps` na końcu biegu (wynik kroku z licznika `$problems`, `NOT-APPLICABLE no-hardware:moonlight-host` dla `M1` i `M10` hosta oraz dla 6 kroków return przy `Sunshine not reachable`), `Stop-CouldNotRun` z powodami `lock` i `busy`, self-testy na `Write-CaseResult` (170 i 98 przypadków, 9 i 11 nowych `steps:`), 19 pozycji mapy (146 razem) i wpis `DW-NEW-3.13-1`.
+
+**Pliki:** `tools/check-moonlight-host.ps1` (kroki, przypadki, opis), `tools/check-moonlight-return.ps1` (jw.), `tools/coverage-map.json` (+19 pozycji), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (+`DW-NEW-3.13-1`), ten plan.
+
+**Przegląd (thorough, cztery soczewki, `review_source: pinned`):** 18 ustaleń: high 0, medium 0, low 9, false 9, maybe-false 0. Patch: 1 (opis cyklu w `.DESCRIPTION`; trzy wiersze tej samej przyczyny). Odroczone: 1 pozycja w `deferred` (4 wiersze: brak testu okablowania żywego biegu i `Stop-CouldNotRun` hosta; DW-431, 3.22). Odrzucone: 9 `false` i 2 `low` (kopie helperów, nierówne pozycje mapy), każde z powodem w `## Review Triage Log`. Follow-up review recommended: `false` (patch: 3 wiersze `low` jednej przyczyny, 0 `high`, 0 `medium`).
+
+**Weryfikacja:** polecenia z `## Verification` bez odstępstw (tabela w `Record of the runs (dev stage ...)`): self-testy 170 i 98 × `CASE PASS` w 5.1 i w pwsh, 0 `CASE FAIL`; AST `ASTSTEPS PASS` i przypadek ujemny `missing=[M7]`; okablowanie `WIRING PASS`; `check-checks-module -NoDesktop` zielone w obu edycjach; test mapy `MAP covered=2 live-only=128 gap=16`, `MAPTEST PASS`, `SELFTEST PASS: 86 cases`; trzy kopie mapy czerwone z właściwą linią `FAIL`, kopia bez zmian zielona; `dotnet test` (34 testy, 0 czerwonych, 0 pominiętych; `3.13-dev-test-1.log`). Po poprawce przeglądu powtórzone: self-testy, AST, okablowanie, `check-checks-module`, test mapy (wszystko zielone, logi `3.13-dev-test-patch-*.log`); `dotnet test` nie powtórzony (poprawka zmienia tylko komentarz pomocy skryptu, a żaden test .NET nie czyta tych checków). Żywe punkty: `not-applicable`, powód `live checks off`. Pełnej bramki nie uruchomiono (brief).
+
+**Ryzyka resztkowe:** okablowanie żywego biegu (`Begun`, liczniki, `Save-StepResult`, `Update-StepFailure`, preflight hosta) sprawdził tylko skrypt AST i czytanie; żywy bieg (live checks off) go nie sprawdził. `throw` przy braku `MediaStation.exe` w `check-moonlight-host` zostaje (`DW-NEW-3.13-1`). Zdanie w Design Notes o przerwaniu w cyklu jest nieścisłe dla przerwania w pierwszym cyklu (opis w kodzie jest poprawiony). Czas self-testów `check-moonlight-return` w pojedynczych biegach z zapisu jest wyższy niż w biegach planu, ale w pomiarze naprzemiennym stary i nowy skrypt mieszczą się w szumie (Implementation Notes); bramka mierzy krok `selftests` w biegu scalającym.
