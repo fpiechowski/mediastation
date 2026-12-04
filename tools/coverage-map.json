@@ -408,6 +408,73 @@
       "status": "live-only",
       "reason": "the real apps.json, test profile and install copy after a real run; the -SelfTest checks only that a broken isolation fails the verdict",
       "run": "tools/check-browserhost-e2e.ps1"
+    },
+    {
+      "id": "check-native-tracer#N1",
+      "status": "live-only",
+      "reason": "no Notepad process and no attached window before OK in a real session of the published app; NativeAppHostTests check that the probe is silent without a live process or a window",
+      "run": "tools/check-native-tracer.ps1"
+    },
+    {
+      "id": "check-native-tracer#N2",
+      "status": "live-only",
+      "reason": "a real Notepad started through NativeAppHost, its real window class and title, the foreground, and the real Back through the hook that minimizes it and brings it back; NativeAppHostTests check the start and the attached window, OrchestratorLaunchTests the launch, OrchestratorBackPolicyTests and OrchestratorLoopTests the home policy on fakes",
+      "run": "tools/check-native-tracer.ps1"
+    },
+    {
+      "id": "check-native-tracer#N3",
+      "status": "live-only",
+      "reason": "the real shell window in the foreground after Home over a real Notepad window; OrchestratorHomeTests and WindowCommandExecutorTests check the home sequence on fakes",
+      "run": "tools/check-native-tracer.ps1"
+    },
+    {
+      "id": "check-native-tracer#N4",
+      "status": "live-only",
+      "reason": "a real long-press through the hook, the real AppMenu and a real WM_CLOSE that ends Notepad; NativeAppHostTests check the graceful stop and one processExited, OrchestratorStopTests the stopping and notRunning states, and the web tests the AppMenu",
+      "run": "tools/check-native-tracer.ps1"
+    },
+    {
+      "id": "check-native-tracer#R1",
+      "status": "live-only",
+      "reason": "a real end of the MediaStation process while the stand-in it started lives on; no test exists, and the host has no code that stops a session when MediaStation ends (NativeAppHost has no dispose, AD-17)",
+      "run": "tools/check-native-tracer.ps1"
+    },
+    {
+      "id": "check-native-tracer#R2",
+      "status": "live-only",
+      "reason": "a real stand-in window that the check hides from the startup probe of a new MediaStation and shows again before OK; NativeAppHostTests check the silent probe and the adoption by the start without a second process on fakes",
+      "run": "tools/check-native-tracer.ps1"
+    },
+    {
+      "id": "check-native-tracer#R3",
+      "status": "live-only",
+      "reason": "a quick OK right after a real restart over a live stand-in, then a real Zamknij of the adopted window; NativeAppLoopTests and NativeAppHostTests check the adoption races and the stop of an adopted session on fakes",
+      "run": "tools/check-native-tracer.ps1"
+    },
+    {
+      "id": "check-foreground-report#1",
+      "status": "live-only",
+      "reason": "the real foreground window behind which the app starts, with the startup report against GetForegroundWindow; ForegroundReporterTests check the startup report and the probe on fakes, and the Desktop class WindowManagerProbeHarnessTests checks the order of the first messages",
+      "run": "tools/check-foreground-report.ps1"
+    },
+    {
+      "id": "check-foreground-report#2",
+      "status": "live-only",
+      "reason": "real SetForegroundWindow raises and a real silent first raise of the shell; ForegroundReporterTests check that the probe reports a silent change once, and ForegroundOwnerTests the owners shell and foreign",
+      "run": "tools/check-foreground-report.ps1"
+    },
+    {
+      "id": "check-foreground-report#3",
+      "status": "live-only",
+      "reason": "real Alt+Tab through the system switcher and the events of the real WinEventForegroundHook; ForegroundReporterTests check that a late switcher event reports the foreground and not the switcher",
+      "run": "tools/check-foreground-report.ps1"
+    },
+    {
+      "id": "check-shell-long-title#all",
+      "status": "gap",
+      "reason": "no test measures the layout of the built Shell in a browser (one line, the ellipsis, the tile height, the lead and tail inside the line); Tile.test.tsx reads only the rules in tokens.css, and an L3 test in headless Edge on the built Shell can measure it",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-shell-long-title.ps1"
     }
   ]
 }

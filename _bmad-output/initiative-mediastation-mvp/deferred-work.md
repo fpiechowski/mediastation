@@ -4685,3 +4685,12 @@ severity: low
 reason: AD-22 każe uruchomić w żywym biegu każdy check z pozycją `live-only` albo `gap` i każdy najwyżej raz. Pozycje `check-browserhost-e2e` są `live-only`, a `e2e` uruchamia `tracer`, `reconnect`, `errors`, `adopt` i `restart` jako fazy (każda do 15 min), więc te pięć checków pobiegnie dwa razy: raz osobno i raz w fazie `e2e`. Decyzja (pominąć `e2e`, pominąć pięć checków albo inna) należy do skryptu żywego biegu, nie do epiki mapy.
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
 status: open
+
+### DW-NEW-3.10-1: Problem z bloku finally w check-browserhost-action, -errors, -reload i -restart daje kod 1 przy samych liniach STEP PASS.
+origin: 3.10 (kroki i mapa: check-native-tracer, -shell-long-title i -foreground-report), 2026-12-04 (auto), Plan 3.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-browserhost-action.ps1`, `tools/check-browserhost-errors.ps1`, `tools/check-browserhost-reload.ps1`, `tools/check-browserhost-restart.ps1` (`Write-StepResult` w `try`, `$problems.Add` w `finally`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-native-tracer-shell-long-title-i-foregrou-plan.md` (`## Design Notes`)
+severity: low
+reason: te cztery checki (3.7–3.8) wypisują linie kroków w `try`, a ich `finally` dodaje problemy (`cleanup: ...`, np. hash `page\runtime.js` w `restart`). Problem sprzątania daje tam kod 1 przy samych `STEP ... PASS`, a L7 czyta tylko linie `STEP`. `adopt` (3.9) ma na to krok `10`; `tracer`, `cdp-reset`, `reconnect` i `e2e` nie dodają problemów w `finally`. Zakres poprawki: problemy z `finally` dają `FAIL` ostatniego rozpoczętego kroku (wzór `Write-RunSteps` z 3.10, linie z faktów biegu po bloku `finally`) albo krok sprzątania z nagłówka (wzór kroku `10` z 3.9). Ticket 3.10 nie zmienia tych checków.
+owner: epic-mapa-pokrycia (Epic Lead decyduje: osobny ticket albo 3.22)
+status: open

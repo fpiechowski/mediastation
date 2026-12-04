@@ -12,8 +12,14 @@
     Evidence goes to `logs\shell-long-title-evidence-<ts>`: `long-title.png` and `measurements.jsonl`.
     Exit code: 0 = PASS, 1 = FAIL, including a Shell that was not built (`cd web; npm run build:shell`).
 
+    Steps (AD-22): `$Steps` is `all`: the check has one measurement and no step of its own. The run prints one `STEP all PASS|FAIL` line (FAIL when the run has
+    a problem, PASS when it has none), after the cleanup and before the empty line, the `Evidence:` line and the `VERDICT` line. The check has no exit code 2, so it
+    has no COULD-NOT-RUN line. tools/coverage-map.json has an item for the step.
+
 .PARAMETER SelfTest
-    Scores recorded layouts with the same function as the live run, passing and failing ones, with no browser.
+    Scores recorded layouts with the same function as the live run, passing and failing ones, with no browser. Each case prints one `CASE PASS|FAIL <case>` line
+    (Write-CaseResult). A last pair of cases runs this script as a child on a Shell folder that does not exist: the exit code 1 and the `VERDICT` line, and the
+    `steps:` case, the one `STEP all FAIL` line before the `VERDICT` line (AD-22). The child starts no Edge.
 
 .PARAMETER ShellDir
     The built Shell. Another folder proves the check can fail, on a copy with the rules taken out.
@@ -34,6 +40,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+# The steps of the live run (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
+$Steps = @('all')
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 # Layout pixels at scale 1: a difference below this is rounding.
 $ToleranceP = 0.5
@@ -97,16 +107,51 @@ function Invoke-SelfTest {
         @{ name = 'tiles missing'; expect = 1; run = { Get-LayoutProblems -Layout @{ tiles = 0 } } }
     )
 
+    # Every case prints one CASE line (Write-CaseResult); one ledger for the run, so a case name cannot be printed twice.
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $failed = 0
+    $total = 0
     foreach ($case in $cases) {
+        $total++
         $problems = @(& $case.run)
         $ok = if ($case.expect -eq 0) { $problems.Count -eq 0 } else { $problems.Count -ge 1 }
-        if (-not $ok) { $failed++; Write-Host ("FAIL {0}: [{1}]" -f $case.name, ($problems -join '; ')) -ForegroundColor Red }
-        else { Write-Host ("ok   {0}" -f $case.name) }
+        if (-not $ok) { $failed++; Write-CaseResult -Name $case.name -Result FAIL -Detail "[$($problems -join '; ')]" -Ledger $caseLedger }
+        else { Write-CaseResult -Name $case.name -Result PASS -Ledger $caseLedger }
     }
 
-    if ($failed -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1}" -f $failed, $cases.Count) -ForegroundColor Red; return 1 }
-    Write-Host ("SELFTEST PASS: {0} cases" -f $cases.Count) -ForegroundColor Green
+    # AD-22: this script runs as a child of this edition on a Shell folder that does not exist. The child stops in its try, before the port and Edge,
+    # so no browser starts. One run gives two cases: the exit code and the VERDICT line, and `steps:`, the one STEP line before the VERDICT line.
+    $ErrorActionPreference = 'Continue'
+    $edition = (Get-Process -Id $PID).Path
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-shell-long-title-selftest-' + [Guid]::NewGuid().ToString('N'))
+    try {
+        $name = 'no built Shell'
+        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -ShellDir (Join-Path $temp 'missing') -LogsDir (Join-Path $temp 'logs') -Edge (Join-Path $temp 'missing-edge.exe') 2>&1 | ForEach-Object { [string]$_ })
+        $code = $LASTEXITCODE
+        $verdicts = @($out | Where-Object { $_ -ceq 'VERDICT FAIL (1 problems)' })
+        $problemLines = @($out | Where-Object { $_.StartsWith('  - no built Shell in ', [StringComparison]::Ordinal) })
+        $total++
+        if ($code -eq 1 -and $verdicts.Count -eq 1 -and $problemLines.Count -eq 1) { Write-CaseResult -Name $name -Result PASS -Ledger $caseLedger }
+        else { $failed++; Write-CaseResult -Name $name -Result FAIL -Detail "exit $code, output [$($out -join ' | ')]" -Ledger $caseLedger }
+        $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $stepProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
+        $seenVerdict = $false
+        $late = $false
+        foreach ($line in $out) {
+            if ($line.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
+            elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
+        }
+        $total++
+        if (($stepLines -join "`n") -ceq 'STEP all FAIL' -and $stepProblems.Count -eq 0 -and $seenVerdict -and -not $late) { Write-CaseResult -Name "steps: $name" -Result PASS -Ledger $caseLedger }
+        else {
+            $failed++
+            Write-CaseResult -Name "steps: $name" -Result FAIL -Detail "STEP lines [$($stepLines -join ' | ')], expected [STEP all FAIL], line problems [$($stepProblems -join '; ')], VERDICT seen $seenVerdict, a STEP line after it $late" -Ledger $caseLedger
+        }
+    }
+    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+
+    if ($failed -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1}" -f $failed, $total) -ForegroundColor Red; return 1 }
+    Write-Host ("SELFTEST PASS: {0} cases" -f $total) -ForegroundColor Green
     return 0
 }
 
@@ -284,6 +329,9 @@ finally {
         try { Remove-Item -LiteralPath $profileDir -Recurse -Force -ErrorAction Stop } catch { Start-Sleep -Milliseconds 500 }
     }
 }
+
+# The one STEP line (AD-22), from the whole run: a problem of the cleanup above counts too. The check has no could-not-run path.
+Write-StepResult -Id 'all' -Result $(if ($problems.Count -gt 0) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
 Write-Host ''
 if (Test-Path -LiteralPath $evidenceDir) { Write-Host "Evidence: $evidenceDir" }
