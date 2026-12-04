@@ -4713,3 +4713,12 @@ severity: low
 reason: DW-258 zmienił ten warunek na `VERDICT could not run` i kod 2 w `check-moonlight-return` i w checkach browserhosta, a `check-moonlight-host.ps1` nie jest na liście reguły `preconditions-could-not-run`. Brak publikacji czyta się tu jako FAIL, a żywy bieg (L7) nie dostaje żadnej linii `STEP` (`no-step-line`). Poprawka: `Stop-CouldNotRun` bez powodu, check na liście reguły, przypadek dziecka; zmienia kod wyjścia, więc nie w tickecie kroków.
 owner: epic-mapa-pokrycia (Epic Lead decyduje: osobny ticket albo 3.22)
 status: open
+
+### DW-NEW-3.14-1: `check-audio-tiles.ps1` ma dwa wykluczające się tryby: żywy bieg uruchomi go dwa razy albo zostawi kroki `K`, `D`, `T` albo kroki przełączeń jako `NOT-APPLICABLE`.
+origin: 3.14 (kroki i mapa: check-audio-tiles), 2026-12-04 (auto), Plan 3.14; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-audio-tiles.ps1` (`-CrashRecovery`), `tools/coverage-map.json` (pozycje `check-audio-tiles#K`, `#D`, `#T` z `run` `tools/check-audio-tiles.ps1 -CrashRecovery`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-audio-tiles-bez-excludedsteps-plan.md` (`## Design Notes`)
+severity: low
+reason: AD-22 każe uruchomić każdy check najwyżej raz na bieg, ze wszystkimi krokami. Ten check ma dwa tryby: przełączenia Netflix–Moonlight (bez parametru) i trzy awarie K, D, T (`-CrashRecovery`), a każdy bieg daje kroki drugiego trybu `NOT-APPLICABLE` bez powodu. Pozycje mają więc dwie wartości `run`. Decyzja (dwa biegi tego checku, połączenie wyników albo jeden tryb na bieg) należy do skryptu żywego biegu, nie do epiki mapy; zmiana checku na jeden bieg z oboma trybami zmienia to, co check robi (Boundaries epiki).
+owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
+status: open

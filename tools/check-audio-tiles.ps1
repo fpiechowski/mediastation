@@ -64,6 +64,14 @@
     Exit code: 0 `VERDICT PASS` (both sides real, no problem; with -CrashRecovery K, D and T hold); 1 `VERDICT FAIL (n problems)`; 2 `VERDICT not applicable: <reasons>; stand-in assertions passed` or
     `VERDICT could not run: <reason>`.
 
+    Steps (AD-22): the parts of this description are the steps of the check: `install` (tools, mixer reader, package and install, keys, sides), `start`, `home`, `moonlight`, `web` and `end`
+    (the parts of the switches), `K`, `D` and `T` (the three crashes of -CrashRecovery) and `isolation` (the cleanup and the data of the user after the run). A live run prints one
+    `STEP <id> <result> [<reason>]` line for each of them (`Write-RunSteps`, in the order of $Steps, before the `FAIL:` lines and the `VERDICT` line; also before each `VERDICT could not run`
+    that ends the run before it starts). A step is FAIL when a problem came up while it ran (in any pass, a stand-in pass too), and PASS when it ran with no problem. A step of the switches that
+    judged a side that ran on a stand-in is NOT-APPLICABLE, with the reason `limit`, `no-session`, `no-profile` or `no-hardware:moonlight-host` when the text of the stand-in says so. The two modes
+    exclude each other: without -CrashRecovery K, D and T are NOT-APPLICABLE, with -CrashRecovery the steps of the switches are. A step that did not run is COULD-NOT-RUN (with the reason `lock` or
+    `busy` when the run stopped before it started). The coverage map has one item for each step.
+
 .PARAMETER Cycles
     Rounds of the four switches (default 3, 2-20).
 
@@ -83,7 +91,7 @@
     Where the evidence folder `audio-tiles-<ts>` goes by default, and the log of the user, which is read after the run for a `start` entry of the check's processes (default: the logs of the user's data root).
 
 .PARAMETER SelfTest
-    Runs the verdict functions on fabricated entries and sessions and exits; starts nothing.
+    Runs the verdict functions on fabricated entries and sessions and exits; starts nothing. Prints one `CASE PASS <case>` or `CASE FAIL <case>` line for each case.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1
@@ -115,8 +123,19 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP, for Get-NetTCPConnection); DW-182.
 Set-ChecksPSModulePath
 
-# Known red steps of this check, each named with its DW entry (AGENTS.md); none today. A problem whose text starts with a listed step is left out of the verdict.
-$ExcludedSteps = @()
+$Steps = @('install', 'start', 'home', 'moonlight', 'web', 'end', 'K', 'D', 'T', 'isolation')
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one and the reason of a result that has one, the steps that began,
+# the steps of a pass part that had a problem or ended, the open pass part, and the steps of the mode that is not run (NOT-APPLICABLE).
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepReasons = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepsFailed = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepsDone = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepOpen = ''
+$partAt = 0
+$script:couldNotRunStep = ''
+$stepsNotApplicable = @(if ($CrashRecovery) { @('start', 'home', 'moonlight', 'web', 'end') } else { @('K', 'D', 'T') })
 $allowedWarnings = @('appIconMissing')
 $MinSwitches = 8
 $AppearLimitMs = 3000
@@ -274,9 +293,9 @@ function Get-StandInToneProblems {
     return $problems
 }
 
-# A problem of a listed known red step is left out of the verdict.
+# A problem of a listed known red step is left out of the verdict. The list is empty: the coverage map owns the known red steps of a check (AD-22).
 function Get-VerdictProblems {
-    param([string[]]$Problems, [string[]]$Excluded)
+    param([string[]]$Problems, [string[]]$Excluded = @())
     return @($Problems | Where-Object { $text = $_; @($Excluded | Where-Object { $text.StartsWith($_) }).Count -eq 0 })
 }
 
@@ -424,14 +443,81 @@ function Copy-ProbeCompanions {
     }
 }
 
+# AD-22: the reason code of the text of a stand-in (the first that matches, the Netflix text before the Moonlight text), or '' when the text names none.
+function Get-AudioStepReason {
+    param([string]$Netflix = '', [string]$Moonlight = '')
+    $codes = @(
+        @{ Text = 'the Netflix limit screen is showing'; Code = 'limit' },
+        @{ Text = 'no Netflix session in profiles\netflix'; Code = 'no-session' },
+        @{ Text = 'no profiles\netflix to copy'; Code = 'no-profile' },
+        @{ Text = 'the stream host does not answer on port'; Code = 'no-hardware:moonlight-host' }
+    )
+    foreach ($text in @($Netflix, $Moonlight)) {
+        foreach ($entry in $codes) { if ($text.StartsWith($entry.Text, [StringComparison]::Ordinal)) { return $entry.Code } }
+    }
+    return ''
+}
+
+# AD-22: the result of a part of the switches, after all the passes. FAIL when a pass had a problem in it; COULD-NOT-RUN when it never ended; NOT-APPLICABLE when a side it judges
+# ran on a stand-in (-Netflix and -Moonlight are the texts of the stand-ins; the start judges the web side only, so it takes -WebOnly); else PASS.
+function Get-PassStepResult {
+    param([switch]$Failed, [switch]$Done, [string]$Netflix = '', [string]$Moonlight = '', [switch]$WebOnly)
+    if ($Failed) { return [pscustomobject]@{ Result = 'FAIL'; Reason = '' } }
+    if (-not $Done) { return [pscustomobject]@{ Result = 'COULD-NOT-RUN'; Reason = '' } }
+    $judgedMoonlight = if ($WebOnly) { '' } else { $Moonlight }
+    if ($Netflix.Length -gt 0 -or $judgedMoonlight.Length -gt 0) {
+        return [pscustomobject]@{ Result = 'NOT-APPLICABLE'; Reason = (Get-AudioStepReason -Netflix $Netflix -Moonlight $judgedMoonlight) }
+    }
+    return [pscustomobject]@{ Result = 'PASS'; Reason = '' }
+}
+
+function Write-RunSteps {
+    # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
+    # -Results: step -> result (the reason of a NOT-APPLICABLE or COULD-NOT-RUN result is in -Reasons). -Begun: the steps that began. A step in -Results has that result.
+    # A step in -Begun and not in -Results is FAIL (the run stopped in it). A step in -NotApplicable is NOT-APPLICABLE without a reason (the mode that is not run).
+    # Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    param(
+        [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
+        [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
+        [System.Collections.Generic.HashSet[string]]$Begun = $null,
+        [string[]]$NotApplicable = @(),
+        [string]$Reason = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($id in $Steps) {
+        $why[$id] = ''
+        if ($null -ne $Results -and $Results.ContainsKey($id)) {
+            $result[$id] = $Results[$id]
+            if (($result[$id] -ceq 'NOT-APPLICABLE' -or $result[$id] -ceq 'COULD-NOT-RUN') -and $null -ne $Reasons -and $Reasons.ContainsKey($id)) { $why[$id] = $Reasons[$id] }
+        }
+        elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
+        elseif (@($NotApplicable) -ccontains $id) { $result[$id] = 'NOT-APPLICABLE' }
+        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+    }
+    Write-StepResult -Id 'install' -Result $result['install'] -Reason $why['install'] -Ledger $Ledger
+    Write-StepResult -Id 'start' -Result $result['start'] -Reason $why['start'] -Ledger $Ledger
+    Write-StepResult -Id 'home' -Result $result['home'] -Reason $why['home'] -Ledger $Ledger
+    Write-StepResult -Id 'moonlight' -Result $result['moonlight'] -Reason $why['moonlight'] -Ledger $Ledger
+    Write-StepResult -Id 'web' -Result $result['web'] -Reason $why['web'] -Ledger $Ledger
+    Write-StepResult -Id 'end' -Result $result['end'] -Reason $why['end'] -Ledger $Ledger
+    Write-StepResult -Id 'K' -Result $result['K'] -Reason $why['K'] -Ledger $Ledger
+    Write-StepResult -Id 'D' -Result $result['D'] -Reason $why['D'] -Ledger $Ledger
+    Write-StepResult -Id 'T' -Result $result['T'] -Reason $why['T'] -Ledger $Ledger
+    Write-StepResult -Id 'isolation' -Result $result['isolation'] -Reason $why['isolation'] -Ledger $Ledger
+}
+
 if ($SelfTest) {
     $failures = 0
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     function Expect {
         param([string]$Name, [object[]]$Got, [string]$Contains = '')
         $items = @(@($Got) | Where-Object { $null -ne $_ -and [string]$_ -ne '' })
         $text = ($items -join ' | ')
         $ok = if ($Contains.Length -eq 0) { $items.Count -eq 0 } else { $text.Contains($Contains) }
-        if ($ok) { Write-Host "PASS $Name" } else { $script:failures++; Write-Host "FAIL ${Name}: got [$text], expected $(if ($Contains) { "'$Contains'" } else { 'no problem' })" }
+        if ($ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger }
+        else { $script:failures++; Write-CaseResult -Name $Name -Result FAIL -Detail "got [$text], expected $(if ($Contains) { "'$Contains'" } else { 'no problem' })" -Ledger $caseLedger }
     }
     function E {
         param([string]$Msg, $Data = @{}, [string]$Level = 'info')
@@ -632,6 +718,96 @@ if ($SelfTest) {
     }
     finally { Remove-Item -LiteralPath $companionRoot -Recurse -Force -ErrorAction SilentlyContinue }
 
+    # AD-22: the result of a part of the switches for the texts of the stand-ins.
+    function Assert-Case {
+        param([string]$Name, [bool]$Ok, [string]$Detail = '')
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger } else { $script:failures++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
+    }
+    function Assert-PassStep {
+        param([string]$Name, $Got, [string]$Result, [string]$Reason = '')
+        $gotText = ("$($Got.Result) $($Got.Reason)").Trim()
+        $wantText = ("$Result $Reason").Trim()
+        Assert-Case $Name ($gotText -ceq $wantText) "got [$gotText], expected [$wantText]"
+    }
+    $limitText = 'the Netflix limit screen is showing: too many screens in use'
+    $hostText = 'the stream host does not answer on port 47989'
+    Assert-PassStep 'pass step: a problem' (Get-PassStepResult -Failed -Done -Netflix $limitText) 'FAIL'
+    Assert-PassStep 'pass step: both sides real' (Get-PassStepResult -Done) 'PASS'
+    Assert-PassStep 'pass step: the Netflix limit screen' (Get-PassStepResult -Done -Netflix $limitText) 'NOT-APPLICABLE' 'limit'
+    Assert-PassStep 'pass step: no Netflix session' (Get-PassStepResult -Done -Netflix 'no Netflix session in profiles\netflix: the copy shows the login page') 'NOT-APPLICABLE' 'no-session'
+    Assert-PassStep 'pass step: no Netflix profile' (Get-PassStepResult -Done -Netflix 'no profiles\netflix to copy') 'NOT-APPLICABLE' 'no-profile'
+    Assert-PassStep 'pass step: no Moonlight host' (Get-PassStepResult -Done -Moonlight $hostText) 'NOT-APPLICABLE' 'no-hardware:moonlight-host'
+    Assert-PassStep 'pass step: stand-ins requested' (Get-PassStepResult -Done -Netflix 'stand-in requested' -Moonlight 'stand-in requested') 'NOT-APPLICABLE'
+    Assert-PassStep 'pass step: the start judges the web side only' (Get-PassStepResult -Done -WebOnly -Moonlight $hostText) 'PASS'
+    Assert-PassStep 'pass step: a Netflix reason without a code' (Get-PassStepResult -Done -Netflix 'the video does not play within 30 s' -Moonlight $hostText) 'NOT-APPLICABLE' 'no-hardware:moonlight-host'
+    Assert-PassStep 'pass step: the Netflix code comes first' (Get-PassStepResult -Done -Netflix $limitText -Moonlight $hostText) 'NOT-APPLICABLE' 'limit'
+    Assert-PassStep 'pass step: never completed' (Get-PassStepResult) 'COULD-NOT-RUN'
+
+    # AD-22: the STEP lines of Write-RunSteps for the facts of a run, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
+    # -Result is step -> result, -Reasons step -> reason, -Started the steps that began, -NotApplicable the steps of the mode that is not run, -Why the reason of the steps that did not run.
+    $passSteps = @('start', 'home', 'moonlight', 'web', 'end')
+    $crashSteps = @('K', 'D', 'T')
+    function Get-RunStepLines {
+        param([hashtable]$Result = @{}, [hashtable]$Reasons = @{}, [string[]]$Started = @(), [string[]]$NotApplicable = @(), [string]$Why = '')
+        $results = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        foreach ($key in $Result.Keys) { $results[[string]$key] = [string]$Result[$key] }
+        $reasonMap = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        foreach ($key in $Reasons.Keys) { $reasonMap[[string]$key] = [string]$Reasons[$key] }
+        $begunSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Started) { [void]$begunSet.Add($id) }
+        $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        return @(& { Write-RunSteps -Results $results -Reasons $reasonMap -Begun $begunSet -NotApplicable $NotApplicable -Reason $Why -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+    }
+    function Assert-StepLines {
+        # -Default is the end of the line of each step (for example 'PASS'), -Tail the end of the line of the steps that differ, by step.
+        param([string]$Name, [string[]]$Lines, [string]$Default, [hashtable]$Tail = @{})
+        $expected = @($Steps | ForEach-Object { if ($Tail.ContainsKey($_)) { "STEP $_ $($Tail[$_])" } else { "STEP $_ $Default" } })
+        $stepProblems = @(Get-StepLineProblems -Lines $Lines -Steps $Steps)
+        Assert-Case $Name (($Lines -join "`n") -ceq ($expected -join "`n") -and $stepProblems.Count -eq 0) "STEP lines [$($Lines -join ' | ')], expected [$($expected -join ' | ')], problems [$($stepProblems -join ' | ')]"
+    }
+    function Get-Tails {
+        # The same tail for each step of -Ids, with -Over on top.
+        param([string[]]$Ids, [string]$Tail, [hashtable]$Over = @{})
+        $tails = @{}
+        foreach ($id in $Ids) { $tails[$id] = $Tail }
+        foreach ($key in $Over.Keys) { $tails[$key] = $Over[$key] }
+        return $tails
+    }
+    function Get-FullResult {
+        $all = @{}
+        foreach ($id in @('install') + $passSteps + @('isolation')) { $all[$id] = 'PASS' }
+        return $all
+    }
+    function Get-CrashResult {
+        $all = @{}
+        foreach ($id in @('install') + $crashSteps + @('isolation')) { $all[$id] = 'PASS' }
+        return $all
+    }
+    $fullBegun = @('install') + $passSteps + @('isolation')
+    Assert-StepLines 'steps: a full run' (Get-RunStepLines -Result (Get-FullResult) -Started $fullBegun -NotApplicable $crashSteps) 'PASS' (Get-Tails -Ids $crashSteps -Tail 'NOT-APPLICABLE')
+    Assert-StepLines 'steps: a crash recovery run' (Get-RunStepLines -Result (Get-CrashResult) -Started (@('install') + $crashSteps + @('isolation')) -NotApplicable $passSteps) 'PASS' (Get-Tails -Ids $passSteps -Tail 'NOT-APPLICABLE')
+    $standIns = Get-FullResult
+    foreach ($id in $passSteps) { $standIns[$id] = 'NOT-APPLICABLE' }
+    $standInReasons = @{ start = 'limit' }
+    foreach ($id in @('home', 'moonlight', 'web', 'end')) { $standInReasons[$id] = 'no-hardware:moonlight-host' }
+    Assert-StepLines 'steps: stand-ins' (Get-RunStepLines -Result $standIns -Reasons $standInReasons -Started $fullBegun -NotApplicable $crashSteps) 'PASS' (Get-Tails -Ids $crashSteps -Tail 'NOT-APPLICABLE' -Over @{
+        start = 'NOT-APPLICABLE limit'; home = 'NOT-APPLICABLE no-hardware:moonlight-host'; moonlight = 'NOT-APPLICABLE no-hardware:moonlight-host'; web = 'NOT-APPLICABLE no-hardware:moonlight-host'; end = 'NOT-APPLICABLE no-hardware:moonlight-host' })
+    $failMoonlight = Get-FullResult
+    $failMoonlight['moonlight'] = 'FAIL'
+    Assert-StepLines 'steps: a problem in moonlight' (Get-RunStepLines -Result $failMoonlight -Started $fullBegun -NotApplicable $crashSteps) 'PASS' (Get-Tails -Ids $crashSteps -Tail 'NOT-APPLICABLE' -Over @{ moonlight = 'FAIL' })
+    Assert-StepLines 'steps: run aborted in K' (Get-RunStepLines -Result @{ install = 'PASS'; isolation = 'PASS' } -Started @('install', 'K', 'isolation') -NotApplicable $passSteps) 'PASS' (Get-Tails -Ids $passSteps -Tail 'NOT-APPLICABLE' -Over @{
+        K = 'FAIL'; D = 'COULD-NOT-RUN'; T = 'COULD-NOT-RUN' })
+    Assert-StepLines 'steps: run aborted after the passes' (Get-RunStepLines -Result @{ install = 'PASS'; isolation = 'PASS' } -Started $fullBegun -NotApplicable $crashSteps) 'PASS' (Get-Tails -Ids ($passSteps + $crashSteps) -Tail 'FAIL' -Over @{
+        K = 'NOT-APPLICABLE'; D = 'NOT-APPLICABLE'; T = 'NOT-APPLICABLE' })
+    $installCouldNotRun = @{ install = 'COULD-NOT-RUN'; isolation = 'PASS' }
+    $installBegun = @('install', 'isolation')
+    Assert-StepLines 'steps: the install could not run' (Get-RunStepLines -Result $installCouldNotRun -Started $installBegun -NotApplicable $crashSteps) 'PASS' (Get-Tails -Ids ($passSteps + $crashSteps + @('install')) -Tail 'COULD-NOT-RUN' -Over @{
+        K = 'NOT-APPLICABLE'; D = 'NOT-APPLICABLE'; T = 'NOT-APPLICABLE' })
+    Assert-StepLines 'steps: the Netflix profile is in use' (Get-RunStepLines -Result $installCouldNotRun -Reasons @{ install = 'busy' } -Started $installBegun -NotApplicable $crashSteps -Why 'busy') 'PASS' (Get-Tails -Ids ($passSteps + $crashSteps + @('install')) -Tail 'COULD-NOT-RUN busy' -Over @{
+        K = 'NOT-APPLICABLE'; D = 'NOT-APPLICABLE'; T = 'NOT-APPLICABLE' })
+    Assert-StepLines 'steps: lock' (Get-RunStepLines -NotApplicable $crashSteps -Why 'lock') 'COULD-NOT-RUN lock' (Get-Tails -Ids $crashSteps -Tail 'NOT-APPLICABLE')
+    Assert-StepLines 'steps: busy' (Get-RunStepLines -NotApplicable $crashSteps -Why 'busy') 'COULD-NOT-RUN busy' (Get-Tails -Ids $crashSteps -Tail 'NOT-APPLICABLE')
+
     if ($failures -gt 0) { Write-Host "$failures self-test case(s) failed"; exit 1 }
     Write-Host 'self-test OK'
     exit 0
@@ -710,6 +886,31 @@ function Problem {
 
 function Add-Problems { param([string[]]$Messages) foreach ($message in @($Messages)) { if (-not [string]::IsNullOrEmpty($message)) { Problem $message } } }
 
+# AD-22: a step is FAIL when the list of problems grew since the step began (-Since is the count then), else -Result; the -Reason goes with a result that is not FAIL.
+function Save-StepResult {
+    param([string]$Id, [int]$Since, [string]$Result = 'PASS', [string]$Reason = '')
+    if ($problems.Count -gt $Since) { $stepResults[$Id] = 'FAIL' }
+    else {
+        $stepResults[$Id] = $Result
+        if ($Reason.Length -gt 0) { $stepReasons[$Id] = $Reason }
+    }
+}
+
+# AD-22: a part of the switches runs in every cycle and in every pass. Start-PassPart opens it, Complete-PassPart closes it: a problem in any run of it marks the step failed,
+# and a step that never completed has no result (COULD-NOT-RUN).
+function Start-PassPart {
+    param([string]$Id)
+    [void]$stepsBegun.Add($Id)
+    $script:stepOpen = $Id
+    $script:partAt = $problems.Count
+}
+function Complete-PassPart {
+    param([string]$Id)
+    if ($problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($Id) }
+    [void]$stepsDone.Add($Id)
+    $script:stepOpen = ''
+}
+
 function Stop-NotApplicable {
     # Inside a pass: its `finally` still has to clean up, so this leaves through the catch of the pass.
     param([string]$Reason)
@@ -719,8 +920,9 @@ function Stop-NotApplicable {
 
 function Stop-CouldNotRun {
     # After the install exists: leaves through the catch of the run, whose `finally` removes everything of the check; the verdict is `could not run` (exit 2).
-    param([string]$Reason)
+    param([string]$Reason, [string]$StepReason = '')
     $script:couldNotRun = $Reason
+    $script:couldNotRunStep = $StepReason
     throw "could not run: $Reason"
 }
 
@@ -729,25 +931,51 @@ Set-CheckContext -LogsDir $checkLogsDir -LockPath $lockPath -LockWaitMinutes $Lo
 # The probe's helpers and page expressions, dot-sourced into this scope (they use the variables above), as tools/check-osk-netflix.ps1 does.
 foreach ($borrowed in @('helpers.ps1', 'page-expressions.ps1')) {
     $borrowedPath = Join-Path $dpadDir $borrowed
-    if (-not (Test-Path -LiteralPath $borrowedPath)) { Write-Host "VERDICT could not run: missing $borrowedPath"; exit 2 }
+    if (-not (Test-Path -LiteralPath $borrowedPath)) {
+        Write-RunSteps -NotApplicable $stepsNotApplicable -Reason '' -Ledger $stepLedger
+        Write-Host "VERDICT could not run: missing $borrowedPath"
+        exit 2
+    }
     . $borrowedPath
 }
 
 # --- Preconditions: each ends the run as could-not-run (exit 2) before anything is built, installed or started. ---
 $fixturePath = Join-Path $PSScriptRoot 'fixtures\harness-audio.html'
 $sampleManifest = Join-Path $PSScriptRoot 'samples\page\drivers\audio-tone-sample\manifest.json'
-foreach ($required in @($fixturePath, $sampleManifest)) { if (-not (Test-Path -LiteralPath $required)) { Write-Host "VERDICT could not run: $required does not exist"; exit 2 } }
+foreach ($required in @($fixturePath, $sampleManifest)) {
+    if (-not (Test-Path -LiteralPath $required)) {
+        Write-RunSteps -NotApplicable $stepsNotApplicable -Reason '' -Ledger $stepLedger
+        Write-Host "VERDICT could not run: $required does not exist"
+        exit 2
+    }
+}
 
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long, so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
+if ($lockReason) {
+    Write-RunSteps -NotApplicable $stepsNotApplicable -Reason 'lock' -Ledger $stepLedger
+    Write-Host "VERDICT could not run: $lockReason"
+    exit 2
+}
 $mutexProbe = $null
 $mutexExists = [System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)
 if ($mutexExists) { $mutexProbe.Dispose() }
 $preflight = Get-PreflightReason -MutexExists $mutexExists -Processes @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'") -TempRoot $tmp
-if ($preflight) { Write-Host "VERDICT could not run: $preflight"; exit 2 }
-if (-not $CrashRecovery -and @(Get-Process -Name 'Moonlight' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: Moonlight is already running; close it and retry.'; exit 2 }
-if (@(Get-NetTCPConnection -LocalPort 9230, 9231 -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: port 9230 or 9231 is already listening; free it and retry.'; exit 2 }
+if ($preflight) {
+    Write-RunSteps -NotApplicable $stepsNotApplicable -Reason 'busy' -Ledger $stepLedger
+    Write-Host "VERDICT could not run: $preflight"
+    exit 2
+}
+if (-not $CrashRecovery -and @(Get-Process -Name 'Moonlight' -ErrorAction SilentlyContinue).Count -gt 0) {
+    Write-RunSteps -NotApplicable $stepsNotApplicable -Reason 'busy' -Ledger $stepLedger
+    Write-Host 'VERDICT could not run: Moonlight is already running; close it and retry.'
+    exit 2
+}
+if (@(Get-NetTCPConnection -LocalPort 9230, 9231 -State Listen -ErrorAction SilentlyContinue).Count -gt 0) {
+    Write-RunSteps -NotApplicable $stepsNotApplicable -Reason 'busy' -Ledger $stepLedger
+    Write-Host 'VERDICT could not run: port 9230 or 9231 is already listening; free it and retry.'
+    exit 2
+}
 
 New-Item -ItemType Directory -Force -Path $ShotsDir | Out-Null
 Set-CheckContext -NoteFile (Join-Path $ShotsDir 'run.log') -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl
@@ -1162,6 +1390,8 @@ $passes = @()
 $passIndex = 0
 $taskRegistered = $false
 
+[void]$stepsBegun.Add('install')
+$installAt = $problems.Count
 try {
     [void](New-Item -ItemType Directory -Path $tmp -Force)
 
@@ -1230,7 +1460,7 @@ try {
         if ($useMoonlightStandIn) { $MoonlightHost = $StandInHost }
         if ($NetflixStandIn) { $netflixReason = 'stand-in requested' }
         elseif (-not (Test-Path -LiteralPath $sourceProfile)) { $netflixReason = 'no profiles\netflix to copy' }
-        elseif (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" }
+        elseif (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" -StepReason 'busy' }
         $netflixNotApplicable = $netflixReason
         $passes = @(if ($netflixReason.Length -eq 0) { 'netflix' } else { 'tone' })
     }
@@ -1238,6 +1468,7 @@ try {
         moonlight = $(if ($CrashRecovery) { 'not used' } elseif ($useMoonlightStandIn) { 'stand-in' } else { 'real client' }); netflix = $(if ($CrashRecovery) { 'not used' } elseif ($netflixReason.Length -eq 0) { 'real' } else { 'stand-in' }); cycles = $Cycles; crashRecovery = [bool]$CrashRecovery; version = $version; task = $taskName; tmp = $tmp }
     Note ('machine ' + ($machine | ConvertTo-Json -Compress))
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'machine'; machine = $machine; moonlightReason = $moonlightReason; netflixReason = $netflixReason; configHash = $configHashBefore; programsFolderExisted = $programsFolderExisted; userFoldersAbsent = @($userFoldersAbsent) })
+    Save-StepResult -Id 'install' -Since $installAt
 
     if ($CrashRecovery) {
         $standInA = Join-Path $tmp 'standin-a'
@@ -1245,9 +1476,18 @@ try {
         foreach ($copy in @($standInA, $standInB)) { Copy-Item -LiteralPath $standInDir -Destination $copy -Recurse -Force }
         $tileA = [ordered]@{ type = 'native'; id = $idA; category = 'video'; title = 'Audio crash A'; icon = 'netflix.png'; exe = (Join-Path $standInA 'sdl-app-standin.exe'); args = @() }
         $tileB = [ordered]@{ type = 'native'; id = $idB; category = 'video'; title = 'Audio crash B'; icon = 'return.png'; exe = (Join-Path $standInB 'sdl-app-standin.exe'); args = @() }
+        [void]$stepsBegun.Add('K')
+        $crashAtK = $problems.Count
         Invoke-CrashRunK
+        Save-StepResult -Id 'K' -Since $crashAtK
+        [void]$stepsBegun.Add('D')
+        $crashAtD = $problems.Count
         Invoke-CrashRunLastChance -Mode 'dispatcher' -ToneName 'tone-d'
+        Save-StepResult -Id 'D' -Since $crashAtD
+        [void]$stepsBegun.Add('T')
+        $crashAtT = $problems.Count
         Invoke-CrashRunLastChance -Mode 'thread' -ToneName 'tone-t'
+        Save-StepResult -Id 'T' -Since $crashAtT
     }
 
     $passIndex = 0
@@ -1279,6 +1519,7 @@ try {
         $watchStart = $null
         $webWindow = [IntPtr]::Zero
         try {
+            Start-PassPart -Id 'start'
             Remove-TestProfile
             if ($passKind -eq 'netflix') { Note 'copying profiles\netflix'; [void](New-Item -ItemType Directory -Path $profilesRoot -Force); Copy-NetflixProfile -Source $sourceProfile -Destination $profileDir }
             if ($useMoonlightStandIn) {
@@ -1335,12 +1576,16 @@ try {
                     if (-not (Wait-For -Seconds 15 -Condition { @((Get-Mixer -Roots @($script:treeRoots['web'])).sessions | Where-Object { $null -ne $_.root -and [string]$_.state -ne 'expired' }).Count -gt 0 })) { Stop-NotApplicable 'the tone page has no audio session within 15 s (is https://example.com/ reachable?)' }
                 }
             }
+            Complete-PassPart -Id 'start'
 
             for ($cycle = 1; $cycle -le $Cycles; $cycle++) {
+                Start-PassPart -Id 'home'
                 Invoke-Switch -From $webId -To 'home' -State 'home' -AllowedApps @($webId, $moonlightId) -Action {
                     Note "cycle ${cycle}: Home over the web app"
                     Send-Key -Vk $vks['home']
                 }
+                Complete-PassPart -Id 'home'
+                Start-PassPart -Id 'moonlight'
                 Invoke-Switch -From 'home' -To $moonlightId -State 'moonlight' -AllowedApps @($webId, $moonlightId) -Action {
                     Send-ShellTileKey -App $app -Vk $vks['right'] -Name 'right (to the Moonlight tile)'
                     Send-ShellTileKey -App $app -Vk $vks['ok'] -Name 'OK (Moonlight tile)'
@@ -1357,10 +1602,14 @@ try {
                         Start-Sleep -Seconds 4
                     }
                 }
+                Complete-PassPart -Id 'moonlight'
+                Start-PassPart -Id 'home'
                 Invoke-Switch -From $moonlightId -To 'home' -State 'home' -AllowedApps @($webId, $moonlightId) -Action {
                     Note "cycle ${cycle}: Home over Moonlight"
                     Send-Key -Vk $vks['home']
                 }
+                Complete-PassPart -Id 'home'
+                Start-PassPart -Id 'web'
                 Invoke-Switch -From 'home' -To $webId -State 'web' -AllowedApps @($webId, $moonlightId) -Action {
                     Send-ShellTileKey -App $app -Vk $vks['left'] -Name 'left (to the web tile)'
                     Send-ShellTileKey -App $app -Vk $vks['ok'] -Name 'OK (web tile)'
@@ -1376,18 +1625,26 @@ try {
                         Problem "cycle ${cycle}: Netflix did not resume after OK within 10 s (playing, position growing)"
                     }
                 }
+                Complete-PassPart -Id 'web'
             }
 
+            Start-PassPart -Id 'end'
             Add-Problems (Get-SwitchCountProblems -Count $switchTotal -Min $MinSwitches)
         }
         catch {
             if ($script:notApplicable.Length -gt 0) {
                 Note "pass $passIndex is not applicable: $($script:notApplicable)"
                 if ($passKind -eq 'netflix') { $netflixNotApplicable = $script:notApplicable } else { $tonePassNotApplicable = $script:notApplicable }
+                # The part this pass stopped in does not end here (the next pass repeats it), but a problem it already had counts (a problem in an aborted or stand-in pass counts too).
+                if ($script:stepOpen.Length -gt 0 -and $problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($script:stepOpen) }
             }
-            else { Problem "run aborted: $($_.Exception.Message)" }
+            else {
+                Problem "run aborted: $($_.Exception.Message)"
+                if ($script:stepOpen.Length -gt 0) { [void]$stepsFailed.Add($script:stepOpen) }
+            }
         }
         finally {
+            if ($script:stepOpen -cne 'end') { Start-PassPart -Id 'end' }
             Remove-Item Env:\SDL_APP_STANDIN_TONE -ErrorAction SilentlyContinue
             $entries = @()
             if ($null -ne $app) {
@@ -1446,6 +1703,7 @@ try {
                 $clientLog = Get-ChildItem -Path $env:TEMP -Filter 'Moonlight-*.log' | Where-Object { $logsBefore -notcontains $_.Name } | Sort-Object LastWriteTime | Select-Object -Last 1
                 if ($null -ne $clientLog) { $clientLines = @(Get-Content -LiteralPath $clientLog.FullName) }
             }
+            Complete-PassPart -Id 'end'
         }
 
         # A pass that went to the Netflix stand-in is followed by the pass with the tone page; the Moonlight side stays as chosen.
@@ -1454,17 +1712,28 @@ try {
 
     # What each side was heard through: the trees had sessions of their own (not the tone processes of this check) at least once, or the reason they did not.
     if (-not $CrashRecovery) {
+        Start-PassPart -Id 'end'
         foreach ($side in @(@{ Kind = 'web'; Site = $(if ($netflixNotApplicable.Length -eq 0) { 'Netflix' } else { 'tone page' }); StandIn = ($netflixNotApplicable.Length -gt 0) }, @{ Kind = 'moonlight'; Site = 'Moonlight'; StandIn = $useMoonlightStandIn })) {
             $reason = Get-OwnSessionReason -Site $side.Site -OwnSeen $ownSeen[$side.Kind] -ClientLogLines $clientLines -StandIn ([bool]$side.StandIn)
             if ($reason.Length -gt 0) { Note "info: $reason" }
         }
         if ($useMoonlightStandIn) { Add-Problems (Get-StandInToneProblems -Events @(Read-StandInEvents -Path $standInEvents)) }
+        Complete-PassPart -Id 'end'
+        # The result of each part of the switches, from all the passes: a problem in any pass is FAIL, a side on a stand-in is NOT-APPLICABLE.
+        foreach ($id in @('start', 'home', 'moonlight', 'web', 'end')) {
+            $partResult = Get-PassStepResult -Failed:($stepsFailed.Contains($id)) -Done:($stepsDone.Contains($id)) -Netflix $netflixNotApplicable -Moonlight $moonlightReason -WebOnly:($id -ceq 'start')
+            $stepResults[$id] = $partResult.Result
+            $stepReasons[$id] = $partResult.Reason
+        }
     }
 }
 catch {
     if ($script:couldNotRun.Length -eq 0) { Problem "run aborted: $($_.Exception.Message)" }
+    else { Save-StepResult -Id 'install' -Since $installAt -Result 'COULD-NOT-RUN' -Reason $script:couldNotRunStep }
 }
 finally {
+    [void]$stepsBegun.Add('isolation')
+    $isolationAt = $problems.Count
     # --- Clean up: only what this run created, then the proof that nothing of the user's changed. ---
     foreach ($tone in @($script:tones.ToArray())) {
         # Unmuted before it is killed, so no muted entry of its exe path is left in the mixer's memory.
@@ -1492,6 +1761,7 @@ finally {
     try { if ((Get-FolderHash -Folder $userConfigDir) -cne $configHashBefore) { Problem 'cleanup: the files of the config folder of the user changed during the run' } }
     catch { Problem "cleanup: the config folder of the user could not be hashed after the run: $($_.Exception.Message)" }
     if (-not $programsFolderExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { Problem 'cleanup: Programs\MediaStation was created' }
+    Save-StepResult -Id 'isolation' -Since $isolationAt
 }
 
 $bgText = if ($newBgTimes.Count -gt 0) { 'min {0} max {1}' -f ($newBgTimes | Measure-Object -Minimum).Minimum, ($newBgTimes | Measure-Object -Maximum).Maximum } else { 'none' }
@@ -1499,9 +1769,10 @@ $fgText = if ($newFgTimes.Count -gt 0) { 'min {0} max {1}' -f ($newFgTimes | Mea
 Note ("summary: switches={0} newBg(ms, from appearing to the state) {1} newFg {2}" -f $switchTotal, $bgText, $fgText)
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; switches = $switchTotal; newBgMs = @($newBgTimes); newFgMs = @($newFgTimes); netflixReason = $netflixNotApplicable; moonlightReason = $moonlightReason; crashRecovery = [bool]$CrashRecovery })
 
+Write-RunSteps -Results $stepResults -Reasons $stepReasons -Begun $stepsBegun -NotApplicable $stepsNotApplicable -Reason $script:couldNotRunStep -Ledger $stepLedger
 if ($script:couldNotRun.Length -gt 0 -and $problems.Count -eq 0) { Write-Host "VERDICT could not run: $($script:couldNotRun)"; exit 2 }
 if ($tonePassNotApplicable.Length -gt 0 -and $problems.Count -eq 0) { Write-Host "VERDICT could not run: the tone page pass is not applicable: $tonePassNotApplicable"; exit 2 }
-$counted = @(Get-VerdictProblems -Problems @($problems) -Excluded $ExcludedSteps)
+$counted = @(Get-VerdictProblems -Problems @($problems))
 foreach ($text in $counted) { Write-Host "FAIL: $text" }
 $verdict = Get-Verdict -ProblemCount $counted.Count -NotApplicable $(if ($CrashRecovery) { '' } else { Get-NotApplicableText -Netflix $netflixNotApplicable -Moonlight $moonlightReason })
 Note "$($verdict.Line); evidence in $ShotsDir"
