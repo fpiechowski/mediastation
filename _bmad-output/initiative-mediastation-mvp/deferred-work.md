@@ -4714,7 +4714,7 @@ reason: DW-258 zmienił ten warunek na `VERDICT could not run` i kod 2 w `check-
 owner: epic-mapa-pokrycia (Epic Lead decyduje: osobny ticket albo 3.22)
 status: open
 
-### DW-NEW-3.14-1: `check-audio-tiles.ps1` ma dwa wykluczające się tryby: żywy bieg uruchomi go dwa razy albo zostawi kroki `K`, `D`, `T` albo kroki przełączeń jako `NOT-APPLICABLE`.
+### DW-436: `check-audio-tiles.ps1` ma dwa wykluczające się tryby: żywy bieg uruchomi go dwa razy albo zostawi kroki `K`, `D`, `T` albo kroki przełączeń jako `NOT-APPLICABLE`.
 origin: 3.14 (kroki i mapa: check-audio-tiles), 2026-12-04 (auto), Plan 3.14; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-audio-tiles.ps1` (`-CrashRecovery`), `tools/coverage-map.json` (pozycje `check-audio-tiles#K`, `#D`, `#T` z `run` `tools/check-audio-tiles.ps1 -CrashRecovery`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-audio-tiles-bez-excludedsteps-plan.md` (`## Design Notes`)
