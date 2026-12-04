@@ -3,19 +3,26 @@ title: 'Kroki i mapa: check-audio-tiles (bez $ExcludedSteps)'
 type: feature
 ticket: 14
 created: '2026-12-04'
-status: ready-for-dev
+status: built
 baseline_revision: '88d4e630214396544884baf7de7d2d9bbacf3aff'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Okablowanie krokow (Start-PassPart, Complete-PassPart, Save-StepResult, petla przejsc) nie ma testu w repo: self-test sprawdza tylko Get-PassStepResult i Write-RunSteps na sztucznych faktach.
+    evidence: |-
+      Funkcje zyja po bloku `if ($SelfTest)`, a zywy bieg jest wylaczony (live checks off). Bez szwu `-Io` (DW-431) nie da sie ich uruchomic na falszywych faktach. Dev sprawdzil okablowanie raz skryptem AST (`3.14-wiring.ps1`, `3.14-dev-wiring.log`). To znany przeniesiony dlug (brief: DW-431 nie do naprawy w 3.14).
+    location: >-
+      tools/check-audio-tiles.ps1 (Start-PassPart, Complete-PassPart, Save-StepResult)
+    severity: medium (known: DW-431)
 ---
 
 <intent-contract>
@@ -130,10 +137,10 @@ Numery linii na `88d4e63`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-audio-tiles.ps1` -- `$Steps` i zmienne kroków, `Get-AudioStepReason`, `Get-PassStepResult`, `Write-RunSteps`, `Save-StepResult`, `Start-PassPart`, `Complete-PassPart`, okablowanie 10 kroków, `Write-RunSteps` przed 6 wyjściami najwyższego poziomu i przed werdyktem, `-StepReason` w `Stop-CouldNotRun`, usunięcie `$ExcludedSteps`, `Get-VerdictProblems` z pustą listą domyślną, `Expect` na `Write-CaseResult`, 21 nowych przypadków, `.DESCRIPTION` i `.PARAMETER SelfTest` -- protokół kroków i `CASE` (AD-22).
-- [ ] `tools/coverage-map.json` -- 10 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.14-1` -- dwa wykluczające się tryby checku w żywym biegu.
-- [ ] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
+- [x] `tools/check-audio-tiles.ps1` -- `$Steps` i zmienne kroków, `Get-AudioStepReason`, `Get-PassStepResult`, `Write-RunSteps`, `Save-StepResult`, `Start-PassPart`, `Complete-PassPart`, okablowanie 10 kroków, `Write-RunSteps` przed 6 wyjściami najwyższego poziomu i przed werdyktem, `-StepReason` w `Stop-CouldNotRun`, usunięcie `$ExcludedSteps`, `Get-VerdictProblems` z pustą listą domyślną, `Expect` na `Write-CaseResult`, 21 nowych przypadków, `.DESCRIPTION` i `.PARAMETER SelfTest` -- protokół kroków i `CASE` (AD-22).
+- [x] `tools/coverage-map.json` -- 10 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.14-1` -- dwa wykluczające się tryby checku w żywym biegu.
+- [x] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when self-test checku biegnie w 5.1 i w pwsh, then exit 0, 140 linii `CASE PASS`, każda nazwa raz, 0 `CASE FAIL`, żadnej linii, która zaczyna się od `PASS ` albo `FAIL `, a przypadki `pass step:` i `steps:` są `PASS`.
@@ -147,9 +154,43 @@ Numery linii na `88d4e63`.
 
 ## Implementation Notes
 
+Etap dev, 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `88d4e630214396544884baf7de7d2d9bbacf3aff`. Dev pisal sam, w tej sesji (bez podagenta implementacji, jak mowi krok 3 tego przebiegu).
+
+- Pliki: `tools/check-audio-tiles.ps1` (commit `f0bb9cfc93749a7f71df2c09969ef1cc93fa23a6`, poprawka z przegladu `42e54c6d94edac0541d70e9dd582ac7651104b3a`), `tools/coverage-map.json` (10 pozycji `live-only` na koncu `items`, 156 razem; tekst `reason` dokladnie z tabeli Design Notes), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (wpis `DW-NEW-3.14-1`, na koncu).
+- Skrypt: `$Steps` zaraz po `Set-ChecksPSModulePath` (`$Steps` i zmienne krokow zastapily `$ExcludedSteps`); nowe czyste funkcje `Get-AudioStepReason`, `Get-PassStepResult` i `Write-RunSteps` (przed `if ($SelfTest)`); `Save-StepResult`, `Start-PassPart`, `Complete-PassPart` zaraz po `Add-Problems`; `Stop-CouldNotRun` z `-StepReason`; `Write-RunSteps` w szesciu wyjsciach `VERDICT could not run` najwyzszego poziomu (kazde z wlasnym `exit 2`) i raz przed werdyktem; `Get-VerdictProblems` z domyslna pusta lista, wywolanie bez parametru. `Expect` drukuje przez `Write-CaseResult`; 21 nowych przypadkow (11 `pass step:`, 10 `steps:`). `.DESCRIPTION` i `.PARAMETER SelfTest` zgodnie z planem.
+- Plik skryptu zostal zapisany z CRLF, bez BOM, tylko ASCII (jak przed zmiana; edycja szla na kopii LF, na koniec `\r\n` przywrocone).
+- Poza planem (jedna zmiana, z przegladu): w galezi `Stop-NotApplicable` `catch` przejscia krok `$script:stepOpen` idzie do `$stepsFailed`, gdy ma problem po `$script:partAt`. Plan nazywa tylko galaz `run aborted`, ale Design Notes mowia, ze problem w przejsciu przerwanym albo na zastepstwie liczy sie tez; bez tego problem otwartej czesci znika z linii `STEP` przy przejsciu `Stop-NotApplicable` (patrz wiersz 1 w Review Triage Log). Zmienia tylko ksiegowanie krokow, nie to, co check robi i sprawdza.
+- Nie zmieniono: `Invoke-Switch`, `Invoke-CrashRunK`, `Invoke-CrashRunLastChance`, `Restore-NetflixPosition`, `Close-Client`, funkcji werdyktu (poza `-Excluded`), `tools/run-gates.ps1`, `tools/MediaStation.Checks.psm1`, mapy schematu, innych checkow, `AGENTS.md`, architektury. Zadne pole `tracker_id`/`remote`, zadne narzedzie trackera.
+- `-CrashRecovery` zastepuje przejscia: `$stepsNotApplicable` daje `K`, `D`, `T` albo piec krokow przejsc `NOT-APPLICABLE` bez powodu (DW-NEW-3.14-1).
+- Przeniesione, nienaprawiane (brief): DW-429, DW-430, DW-431, DW-433, DW-432, brak lintu na zagniezdzone `$steps` (3.22), brak stalego testu `could-not-run` dla `action` i `reload`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-05 — Review pass
+- verdicts: 20 findings — high 0, medium 1, low 2, false 17, maybe-false 0 (patched 1, deferred 1, rejected 18; sześć wierszy to opisy soczewki intent-alignment, ocenione tak samo jak reszta)
+- findings:
+  - `[low]` `[patch]` (edge-case 1, 2 i 4; blind-hunter 1 w czesci) problem otwartej czesci przejscia, ktore konczy `Stop-NotApplicable`, nie trafia do `$stepsFailed` — w galezi `Stop-NotApplicable` `catch` nic nie dopisuje; po tej galezi `finally` restartuje `end` i zeruje `$partAt`. Zweryfikowane: problem przed `Stop-NotApplicable` (np. `moonlightHostEnabled x...` w `start`) liczy sie w werdykcie (`VERDICT FAIL`), a linia `STEP start` moze byc `PASS` albo `NOT-APPLICABLE` po przejsciu tonu. Naprawa (commit `42e54c6`): jedna linia w galezi `Stop-NotApplicable` `catch`, `if ($script:stepOpen.Length -gt 0 -and $problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($script:stepOpen) }`. Rzadkie w zywym biegu (maly zakres kodu miedzy `Start-PassPart` a `Stop-NotApplicable`), stad `low`.
+  - `[false]` `[reject]` (blind-hunter 1, reszta) przerwanie miedzy czesciami nie jest przypisane zadnemu krokowi — miedzy `Complete-PassPart` a nastepnym `Start-PassPart` nie ma instrukcji, ktora moze rzucic; `Start-PassPart 'end'` przed `Add-Problems` stoi w `try`, a przerwanie wewnatrz `end` ma `$stepOpen = 'end'`, wiec idzie do `$stepsFailed`.
+  - `[false]` `[reject]` (blind-hunter 2) pozne `could not run` nadpisuje `install` — wszystkie wywolania `Stop-CouldNotRun` stoja przed `Save-StepResult -Id 'install'` (ostatnie w linii z `input.json`/`$sourceProfile`, przed rekordem `machine`); po nim nie ma wywolania.
+  - `[false]` `[reject]` (blind-hunter 3) ukonczone kroki dostaja `FAIL` po przerwaniu po przejsciach — to wiersz `steps: run aborted after the passes` I/O Matrix i Design Notes („znane ksztalty ... gruby wynik”); to decyzja planu, nie blad.
+  - `[false]` `[reject]` (blind-hunter 6) `Write-RunSteps` pisze dziesiec jawnych `Write-StepResult` — wymaga tego plan (kazdy krok ma jawne `Write-StepResult -Id '<krok>'`; test mapy czyta literaly przez AST).
+  - `[false]` `[reject]` (blind-hunter 7) `NOT-APPLICABLE` bez kodu ukrywa regresje — `VERDICT not applicable` (exit 2) przy braku problemu to dzisiejszy werdykt checku; wiersz `pass step: a Netflix reason without a code` I/O Matrix opisuje to wprost.
+  - `[false]` `[reject]` (blind-hunter 8) wpis bez numeru, data origin — brief wymaga `DW-NEW-3.14-<k>`; data zgodna z planem.
+  - `[false]` `[reject]` (blind-hunter 9; verification-gap, inne ustalenie) martwy parametr `-Excluded`, dokumentacja `AGENTS.md` — plan: `Get-VerdictProblems` zostaje z pusta lista domyslna (dwa dzisiejsze przypadki self-testu go uzywaja); `AGENTS.md` poza zakresem (Never).
+  - `[false]` `[reject]` (blind-hunter 10) pozycje `install` i `isolation` nie maja notatki o trybie — oba kroki biegna w obu trybach, `run` bez parametrow jest wlasciwy; nie ma bledu.
+  - `[low]` `[reject]` (blind-hunter 5; verification-gap 2) kody powodow zalezne od literalow tekstow zastepstw bez testu na tekstach producentow — realne, ale rzadkie: zmiana tekstu w `helpers.ps1` (wspolny dla ok. 10 checkow) wymagalaby tez innych checkow; ten sam wzor ma `check-smoke.ps1` (`StartsWith`); naprawa dodalaby 22. przypadek i zmienilaby liczby planu (140, 2300).
+  - `[false]` `[reject]` (edge-case 3) `end` ma wynik, gdy przejscie tonu stanelo w `start` — `end` w przejsciu przerwanym naprawde biegnie (zamkniecie, log, licznik) i jej wynik jest prawdziwy; Design Notes: „`Stop-NotApplicable` nie zamyka czesci: przejscie tonu ja powtarza”.
+  - `[false]` `[reject]` (edge-case 4, claim) opis „FAIL, gdy problem w dowolnym przejsciu” — po poprawce z wiersza 1 jest zgodny z kodem.
+  - `[medium]` `[defer]` (blind-hunter 4; verification-gap 1; intent-alignment, powierzchnia testow) okablowanie krokow (`Start-PassPart`, `Complete-PassPart`, `Save-StepResult`, petla przejsc) nie ma testu w repo — zweryfikowane: funkcje sa po `exit` self-testu, a zywy bieg jest wylaczony. To DW-431 (brak szwu `-Io`), brief zabrania naprawy w 3.14; dev sprawdzil okablowanie jednorazowo skryptem AST (`3.14-dev-wiring.log`, `WIRING PASS`). Wpis w `deferred` planu.
+  - `[false]` `[reject]` (intent-alignment, R-C) `Get-VerdictProblems` zachowuje parametr `-Excluded` — plan: „Get-VerdictProblems zostaje z pusta lista domyslna” (brief: „drop the parameter” w wywolaniu, nie w funkcji); wywolanie biegu idzie bez parametru.
+  - `[false]` `[reject]` (intent-alignment, R-D) powod pozycji mapy to angielskie „sound” a nie „dzwiek” — mapa jest ASCII, pozycje 3.7–3.13 pisza powod po angielsku; plan podaje tekst `reason` dokladnie.
+  - `[false]` `[reject]` (intent-alignment, R-E) nie widzi komentarza nad tabela wpisow 7–19 — to nie ustalenie o zmianie; komentarz czytal Plan i dev.
+  - `[false]` `[reject]` (intent-alignment, mapa a `$Steps`) brak testu zgodnosci pozycji mapy z `$Steps` w diffie — ten test to `tools/test-coverage-map.ps1` (bijekcja z AST), uruchomiony w Verification (`MAPTEST PASS` i dwie kopie ujemne).
+  - `[false]` `[reject]` (intent-alignment, dwa tryby) tryb `-CrashRecovery` wymaga drugiego biegu — to `DW-NEW-3.14-1`, nie blad zmiany.
+  - `[false]` `[reject]` (verification-gap, inne ustalenie 2) wpis `DW-NEW-3.14-1` — opis zgodny z kodem (`$stepsNotApplicable`); brak akcji.
+  - `[false]` `[reject]` (intent-alignment, powierzchnia) liczy sie tylko `grep ExcludedSteps` — AC 2 spelnione (exit 1, bez trafien); opis zakresu to wyjscie zywego biegu i mapa, oba dostarczone.
 
 ## Design Notes
 
@@ -189,6 +230,8 @@ Razem 10 `live-only`. Mapa po zmianie: 156 pozycji, `MAP covered=2 live-only=138
 |---|---|---|---|---|
 | `check-audio-tiles` | 0 (bez `$Steps`; `$ExcludedSteps = @()`) | 10 | 119 (`PASS <przypadek>`), 0 `CASE` | 140 `CASE PASS` |
 
+Po (dev, z faktycznych biegow na ALDER): kroki 10 (`declarations=1`, `missing=[]`); przypadki 140 `CASE PASS` w 5.1 i w pwsh (0 `CASE FAIL`, 0 linii `PASS `/`FAIL `, 0 powtorzonych nazw, 0 `STEP` w self-tescie), czas 1,1 s w 5.1 i 1,1 s w pwsh (przed: 1,0 s i 1,1 s; wzrost w granicy AC 8); mapa 156 pozycji, `MAP covered=2 live-only=138 gap=16`.
+
 ## Verification
 
 **Commands:** (każde z kodem wyjścia i commitem w planie; logi w `%TEMP%\mediastation-briefs\`; pełne wyjście każdego biegu testów do `3.14-dev-test-<k>.log`, każdy czerwony test w planie)
@@ -218,7 +261,41 @@ Razem 10 `live-only`. Mapa po zmianie: 156 pozycji, `MAP covered=2 live-only=138
 
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest`. Liczby bazowe bramki pochodzą z `3.13-merge-gate.log` (`RUNNER selftest passed=2258`, `MAP covered=2 live-only=128 gap=16`, `selftests` 651,6 s, `GATE PASS`). Czasy self-testów zmierzył `Stopwatch` w tym samym biegu.
 
+**Record of the runs (dev stage, 2026-12-05, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; `A` = commit `f0bb9cfc93749a7f71df2c09969ef1cc93fa23a6`, `B` = commit `42e54c6d94edac0541d70e9dd582ac7651104b3a` po poprawce z przegladu; logi w `%TEMP%\mediastation-briefs\`):**
+
+| Polecenie (jak uruchomione) | Commit | Exit | Wynik |
+|---|---|---|---|
+| `git merge-base --is-ancestor 88d4e630214396544884baf7de7d2d9bbacf3aff HEAD` | baza | 0 | worktree na bazie |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1 -SelfTest` (`3.14-dev-test-1.log`) | A | 0 | 140 × `CASE PASS`, 0 `CASE FAIL`, 0 linii `PASS `/`FAIL `, 0 powtorzonych nazw, `self-test OK`, 1,1 s; czerwonych brak |
+| `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1 -SelfTest` (`3.14-dev-test-2.log`) | A | 0 | jw., 1,1 s |
+| to samo w 5.1 (`3.14-dev-test-4.log`) i w pwsh (`3.14-dev-test-5.log`) | B | 0 i 0 | jw., 140 × `CASE PASS`, 0 `CASE FAIL` |
+| `git grep -n ExcludedSteps -- tools/check-audio-tiles.ps1` | B | 1 | brak trafien (AC 2) |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.11-ast-steps.ps1 -Files tools/check-audio-tiles.ps1`, to samo w `powershell -NoProfile -ExecutionPolicy Bypass`, przypadek ujemny `-Replace "Write-StepResult -Id 'K'" -With "Write-StepResult -Id 'x'"` | B | 0, 0, 1 | `declarations=1`, kroki jak w Boundaries, `missing=[]`, `ASTSTEPS PASS`; ujemny: `missing=[K]`, `ASTSTEPS FAIL: 1 file(s)` (AC 3) |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.14-wiring.ps1` (`3.14-dev-wiring.log`) | B | 0 | `WIRING PASS`: `Begun` i `Save-StepResult` po jednym (`install` dwa), `Start-PassPart`/`Complete-PassPart` wedlug planu (`end` 3 i 2), 6 wyjsc `VERDICT could not run` z `Write-RunSteps` przed `Write-Host` i `exit 2` na koncu bloku (powody `lock`, `busy` ×3, bez powodu ×2), `Write-RunSteps` biegu przed pierwszym koncowym `VERDICT` (skrypt dev, nie test w repo) |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (`3.14-dev-cm-pwsh.log`) i `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` (`3.14-dev-cm-51.log`) | B | 0 i 0 | `All module cases passed.`, 0 `CASE FAIL` (AC 4). Uwaga: pierwszy bieg 5.1 uruchomiony z procesu pwsh dziedziczyl jego `PSModulePath` i padl na `Import-PowerShellDataFile` (srodowisko, nie zmiana); powtorzony z powloki bez tego dziedziczenia dal exit 0 |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.13-merge-gate\inventory` i to samo w `pwsh` | B | 0 i 0 | `MAP covered=2 live-only=138 gap=16`, `MAPTEST PASS` (AC 5) |
+| `tools/test-coverage-map.ps1 -SelfTest` w 5.1 i w pwsh | B | 0 i 0 | `SELFTEST PASS: 86 cases` |
+| kopie mapy `a` (bez `check-audio-tiles#K`), `b` (dodatkowa `check-audio-tiles#home2`), `c` (bez zmian) w folderze tymczasowym | A | 1, 1, 0 | `a`: `FAIL check-audio-tiles#K: the step has no item in the map`, `MAPTEST FAIL: 1 problems`; `b`: `FAIL check-audio-tiles#home2: the item has no step in a $Steps declaration`, `MAPTEST FAIL: 1 problems`; `c`: `MAPTEST PASS` (AC 6; mapa nie zmienila sie w B) |
+| `dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&(FullyQualifiedName~CoverageMapTestScriptTests\|FullyQualifiedName~CheckInventoryTests\|FullyQualifiedName~RunGatesScriptTests)"` (`3.14-dev-test-3.log`) | A | 0 | 34 testow, 34 passed, 0 failed, 0 skipped, 53,8 s; czerwonych brak |
+| to samo polecenie po poprawce z przegladu (`3.14-dev-test-6.log`) | B | 0 | 34 passed, 0 failed, 0 skipped, 58,3 s; czerwonych brak. Drugi bieg wynika z reguły „po zmianie kodu uruchom ponownie” (poprawka z Review Triage Log); AC 7 spelnione tez przez bieg 1 |
+
+Pelnej bramki dev nie uruchomil (brief; bramka ok. 20 min, uruchamia ja Epic Lead). Dev nie zmienil nic poza `tools/check-audio-tiles.ps1`, `tools/coverage-map.json`, `deferred-work.md` i tym planem, wiec `-Ref` bramki nie byl potrzebny. Oczekiwane linie bramki scalajacej: `RUNNER selftest passed=2300`, `MAP covered=2 live-only=138 gap=16`.
+
+Live (not-applicable: live checks off): oba punkty z listy powyzej maja wynik `not-applicable`, powod `live checks off`.
+
 ## Auto Run Result
+Status: built (etap dev, bmad-build-auto `3.14 full`, 2026-12-05, ran on ALDER, baza `88d4e630214396544884baf7de7d2d9bbacf3aff`). Ponizej wynik etapu planu (status wtedy: ready-for-dev):
+
 Status: ready-for-dev. Etap planu (bmad-build-auto, `3.14 full. Halt after planning.`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `88d4e630214396544884baf7de7d2d9bbacf3aff`. Plan przeszedł bramkę READY FOR DEVELOPMENT bez poprawek; route `full` (pinned), risk `medium` (z wpisu; przegląd nie pokazał więcej). Warnings: brak.
 
 Decyzje (auto), szczegóły w Design Notes: 10 kroków z części nagłówka (`install`, `start`, `home`, `moonlight`, `web`, `end`, `K`, `D`, `T`, `isolation`); wynik części z licznika `$problems`, części przełączeń po wszystkich przejściach (`FAIL` przy problemie w dowolnym przejściu, `COULD-NOT-RUN` bez zakończenia); zastępstwo daje `NOT-APPLICABLE` z powodem `limit`, `no-session`, `no-profile` albo `no-hardware:moonlight-host` (czysta funkcja `Get-PassStepResult`); kroki drugiego trybu (`-CrashRecovery` albo przełączenia) `NOT-APPLICABLE` bez powodu; linie `STEP` przed każdym `VERDICT could not run` najwyższego poziomu przez `Write-RunSteps` w bloku (reguła `lock-required` nie przyjmuje rzucającego `Stop-CouldNotRun`); `$ExcludedSteps` znika, `Get-VerdictProblems` z pustą listą domyślną; 21 nowych przypadków (140 `CASE` na edycję); 10 pozycji mapy `live-only` (powód: dźwięk i prawdziwe aplikacje), `K`, `D`, `T` z `run` `-CrashRecovery`; nowy wpis `DW-NEW-3.14-1` (dwa wykluczające się tryby w żywym biegu; owner epic-zywy-bieg-raz-na-epike). Dev nie uruchamia pełnej bramki. Etap planu nie uruchomił `dotnet test`, bramki ani żywego checku; pełne wyjście biegów planu: `%TEMP%\mediastation-briefs\3.14-plan-test-1..2.log` (czerwonych testów brak).
+
+### Wynik etapu dev (2026-12-05)
+Status: built. Ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `88d4e630214396544884baf7de7d2d9bbacf3aff`.
+
+- Zmiana: `tools/check-audio-tiles.ps1` ma `$Steps` (10 kroków), linie `STEP` z `Write-RunSteps` (też przed sześcioma wyjściami `VERDICT could not run` najwyższego poziomu), wynik części przełączeń z `Get-PassStepResult`, self-test na `Write-CaseResult` (140 przypadków: 119 + 11 `pass step:` + 10 `steps:`), bez `$ExcludedSteps`.
+- Pliki: `tools/check-audio-tiles.ps1` (kroki, funkcje, okablowanie, self-test, nagłówek), `tools/coverage-map.json` (10 pozycji `live-only`, razem 156), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (`DW-NEW-3.14-1`), ten plan.
+- Commity: `f0bb9cfc93749a7f71df2c09969ef1cc93fa23a6` (zmiana), `42e54c6d94edac0541d70e9dd582ac7651104b3a` (poprawka z przeglądu), plus commit planu na końcu etapu.
+- Przegląd (thorough, 4 soczewki): 20 ustaleń, 1 poprawka (`low`), 1 odroczone (`medium`, znane DW-431, wpis w `deferred`), 18 odrzuconych z powodami w `## Review Triage Log`. Poprawki z `high`: 0; z `medium`: 0. `followup_review_recommended: false`.
+- Weryfikacja: wszystkie polecenia z `## Verification` zielone na commicie `42e54c6` (self-test 5.1 i pwsh: 140 `CASE PASS`, 0 `CASE FAIL`, 1,1 s; AST i okablowanie `PASS`, ujemny `FAIL` z `missing=[K]`; `check-checks-module -NoDesktop` w obu edycjach exit 0; mapa `MAP covered=2 live-only=138 gap=16` i `MAPTEST PASS`, `SELFTEST PASS: 86 cases`, kopie `a`/`b` exit 1, `c` exit 0; `dotnet test` filtr bez Desktop: 34 z 34, 0 czerwonych, 0 pominiętych). Logi: `%TEMP%\mediastation-briefs\3.14-dev-test-1..6.log`, `3.14-dev-wiring.log`, `3.14-dev-cm-pwsh.log`, `3.14-dev-cm-51.log`. Każdy punkt „Live” jest `not-applicable`, powód `live checks off`. Pełnej bramki dev nie uruchomił (Epic Lead).
+- Ryzyka: okablowanie kroków nie ma testu w repo (DW-431, jednorazowy skrypt AST); żywy bieg wyłączony, więc wiersz `STEP` na prawdziwym biegu nie był widziany. Oczekiwane linie bramki scalającej: `RUNNER selftest passed=2300`, `MAP covered=2 live-only=138 gap=16`.
