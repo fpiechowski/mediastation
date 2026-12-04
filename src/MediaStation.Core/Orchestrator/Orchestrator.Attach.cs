@@ -17,8 +17,9 @@ public sealed partial class Orchestrator
     /// <see cref="MuteProcessTree"/>, <see cref="MinimizeWindow"/> i <c>Background</c> bez <see cref="ActivateWindow"/> i bez routingu, bo shell
     /// ma zostać na wierzchu (AD-14). Timeout <c>Starting</c> jest wtedy zdejmowany, a zapisane <c>hwnd</c> pozwala
     /// wrócić przez <c>LaunchApp</c>. Spóźnione okno po timeoucie <c>Starting</c> (<c>Failed</c> z flagą, DW-4) dostaje
-    /// jedną kompensację w <see cref="OnLateWindow"/>. Poza tym fakt poza <c>NotRunning</c> i <c>Starting</c> jest
-    /// ignorowany.
+    /// jedną kompensację w <see cref="OnLateWindow"/>. W <c>Foreground</c> i <c>Background</c> fakt z tym samym <c>rootPid</c> i innym
+    /// <c>hwnd</c> to zmiana okna w obrębie procesu (AD-15): tylko <c>Hwnd</c> się zmienia, a <see cref="SetManagedWindows"/> dokłada
+    /// <see cref="WithManagedWindows"/>. Poza tym fakt poza <c>NotRunning</c> i <c>Starting</c> jest ignorowany.
     /// </summary>
     private OrchestratorResult OnAppWindowAttached(AppWindowAttached attached)
     {
@@ -37,6 +38,19 @@ public sealed partial class Orchestrator
         if (app.State == AppLifecycleState.Failed)
         {
             return app.LateWindowExpected ? OnLateWindow(app, attached) : OrchestratorResult.None;
+        }
+
+        // AD-15, "Zmiana okna": a fact of the same process with another window is a change of window inside the process (Moonlight in app mode:
+        // the Qt list of hosts and the SDL stream window). Only `Hwnd` moves; `SetManagedWindows` follows from `WithManagedWindows`. No window
+        // command, no state change, no sound: Moonlight raises its own window. Another `rootPid` or the same `hwnd` changes nothing.
+        if (app.State is AppLifecycleState.Foreground or AppLifecycleState.Background)
+        {
+            if (app.RootPid == attached.RootPid && app.Hwnd != attached.Hwnd)
+            {
+                app.Hwnd = attached.Hwnd;
+            }
+
+            return OrchestratorResult.None;
         }
 
         if (app.State != AppLifecycleState.Starting)

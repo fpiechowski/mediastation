@@ -210,7 +210,7 @@ internal sealed class NativeAppHost : ProcessAppHost<HostSession>
             });
 
             // F2: the wait counts from the arrival of the command and ends with one last search of the window.
-            var window = FindStartedWindow(session, started, received);
+            var window = FindStartedWindow(app.Id, session, started, received);
             if (window is null || session.Stopping)
             {
                 // Only our own session is removed (by reference): a newer start may have written the next one already.

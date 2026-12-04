@@ -36,7 +36,8 @@ public sealed partial class Orchestrator
     /// Zakończony proces domyka <c>Stopping</c> tak samo jak potwierdzony <see cref="StopApp"/>.
     /// W żywym cyklu (<c>Starting</c>, <c>Foreground</c>, <c>Background</c>) fakt jest awarią i prowadzi w <c>Failed</c>;
     /// <c>NotRunning</c>, <c>Failed</c> i <c>Stopping</c> bez korelacji stopu ignorują go, bo spóźniony fakt nie może
-    /// wskrzesić kafelka.
+    /// wskrzesić kafelka. Wyjątek (AD-10): kafelek <c>moonlight</c> w trybie aplikacji z kodem wyjścia 0 w <c>Foreground</c> albo
+    /// <c>Background</c> wraca do <c>NotRunning</c> (<see cref="EnterNotRunning"/>).
     /// </summary>
     private OrchestratorResult OnProcessExited(ProcessExited exited)
     {
@@ -71,9 +72,63 @@ public sealed partial class Orchestrator
                 : OrchestratorResult.None;
         }
 
+        // AD-10: the client of a tile in app mode that ends with code 0 (the user closed the Moonlight window) is a normal end, not a failure.
+        if (app.MoonlightAppMode && exited.ExitCode == 0
+            && app.State is AppLifecycleState.Foreground or AppLifecycleState.Background)
+        {
+            return EnterNotRunning(app, wasForeground: app.State == AppLifecycleState.Foreground);
+        }
+
         return app.State is AppLifecycleState.Starting or AppLifecycleState.Foreground or AppLifecycleState.Background
             ? EnterFailed(app, wasForeground: app.State == AppLifecycleState.Foreground, processAlive: false)
             : OrchestratorResult.None;
+    }
+
+    /// <summary>
+    /// Czysty koniec procesu aplikacji <c>moonlight</c> w trybie aplikacji (AD-10): kod wyjścia 0 w <c>Foreground</c> albo <c>Background</c>.
+    /// Kolejność jak w <see cref="EnterFailed"/> po śmierci procesu: <c>Hwnd</c> znika, stan <c>NotRunning</c> (bez <c>LateWindowExpected</c>),
+    /// korelacje startu i stopu przepadają, potem <see cref="ForgetProcessTree"/>. Na pierwszym planie dalej: nowe <c>transitionId</c>,
+    /// <see cref="ShowShell"/>, routing <c>shell</c> i fokus z nowym <c>seq</c> na kafelku (AD-5, AD-16). W tle zostaje samo <see cref="ForgetProcessTree"/>.
+    /// Różnica wobec <c>Failed</c>: stan to <c>NotRunning</c>, więc <c>appStateChanged</c> jest na poziomie <c>info</c>.
+    /// </summary>
+    private OrchestratorResult EnterNotRunning(AppState app, bool wasForeground)
+    {
+        app.Hwnd = null;
+        app.State = AppLifecycleState.NotRunning;
+        var cancelWindow = LowerAdoptionWindow(app);
+        DropPendingStarts(app.AppId);
+        DropPendingStops(app.AppId);
+
+        var commands = new List<Command>();
+        if (ForgetRule(app) is { } forget)
+        {
+            commands.Add(forget);
+        }
+
+        if (wasForeground)
+        {
+            NextTransitionId();
+            commands.Add(new ShowShell(NextCmdId()));
+            commands.Add(Route(InputMode.Shell, null, PointerPolicy.Blocked));
+            _focus = new FocusRequest(app.AppId, ++_focusSeq);
+        }
+
+        if (CancelStartTimeout(app.AppId) is { } cancel)
+        {
+            commands.Add(cancel);
+        }
+
+        if (cancelWindow is not null)
+        {
+            commands.Add(cancelWindow);
+        }
+
+        if (DropClose(app.AppId) is { } cancelClose)
+        {
+            commands.Add(cancelClose);
+        }
+
+        return new OrchestratorResult(commands, Snapshot());
     }
 
     /// <summary>

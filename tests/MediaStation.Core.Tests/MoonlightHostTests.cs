@@ -53,6 +53,515 @@ public class MoonlightHostTests
         Assert.Contains("--display-mode borderless --mute-on-focus-loss", (string)launch.Data["commandLine"]!, StringComparison.Ordinal);
     }
 
+    /// <summary>The tile in app mode (AD-11): no <c>host</c> and no <c>app</c>, so no <c>stream</c> arguments and no <c>quit</c> (backlog-30).</summary>
+    private static readonly MoonlightApp PcAppMode = new(AppId, AppCategory.Game, "Moonlight", "moonlight.png");
+
+    [Fact]
+    public async Task App_mode_start_runs_the_client_without_arguments_and_attaches_the_qt_window()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: true, HasOwner: false));
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        var info = Assert.Single(rig.Starts);
+        Assert.Empty(info.ArgumentList);
+        Assert.Equal(@"C:\Program Files\Moonlight Game Streaming", info.WorkingDirectory);
+        Assert.False(info.UseShellExecute);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<string>>(Assert.Single(rig.Log.Entries, e => e.Msg == "appLaunch").Data!["args"]));
+        await rig.Settled(2);
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), new CommandCompleted(1)], rig.Posted);
+        Assert.Equal(QtClass, Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached").Data!["class"]);
+    }
+
+    [Fact]
+    public async Task App_mode_stop_closes_the_qt_window_without_quit()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = rig.Prepare();
+
+        // The stream is on: the hidden Qt main window (the list of hosts) and the visible SDL window, which is the one the host reports.
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: false, HasOwner: false));
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitCompleted(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        Assert.Empty(rig.QuitStarts);
+        Assert.Equal([process.Id + 1L], rig.PostedCloses);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+        Assert.Equal(0, process.KillCalls);
+    }
+
+    // --- The tile in app mode (backlog-30, AD-5, AD-10, AD-11, AD-15) ---
+
+    private static readonly string AppModeCommandLine = $"\"{DefaultExe}\"";
+
+    /// <summary>Starts the entry in app mode with its Qt window up; the window of the process <c>pid</c> has the handle <c>pid + 1</c>.</summary>
+    private static async Task<FakeProcess> StartAppMode(Rig rig, long cmdId = 1)
+    {
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(cmdId, AppId));
+        await rig.WaitCompleted(cmdId);
+        return process;
+    }
+
+    /// <summary>Moves the fake clock in 100 ms steps until the observer has read the windows <paramref name="reads"/> more times.</summary>
+    private static async Task ObserverReads(Rig rig, int reads)
+    {
+        var target = rig.Windows.EnumerateCalls + reads;
+        await rig.AdvanceUntil(() => rig.Windows.EnumerateCalls >= target);
+    }
+
+    [Fact]
+    public async Task App_mode_start_with_both_windows_attaches_the_sdl_window()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: true, HasOwner: false));
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 2, process.Id, Adopted: false), new CommandCompleted(1)], rig.Posted);
+    }
+
+    /// <summary>The start succeeds on the Qt window alone (the SDL window exists only after the user picks a stream) and the launch entry has no arguments.</summary>
+    [Fact]
+    public async Task App_mode_start_logs_a_launch_with_no_arguments_and_the_qt_window_class()
+    {
+        var rig = new Rig(entry: PcAppMode);
+
+        await StartAppMode(rig);
+
+        var launch = Assert.Single(rig.Log.Entries, e => e.Msg == "appLaunch");
+        Assert.Equal($"\"{DefaultExe}\"", launch.Data!["commandLine"]);
+        Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<string>>(launch.Data["args"]));
+        Assert.Equal(["MEDIASTATION_DEV_HARNESS"], Assert.IsAssignableFrom<IReadOnlyList<string>>(launch.Data["removedEnvironment"]));
+        Assert.Equal(QtClass, Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached").Data!["class"]);
+    }
+
+    [Fact]
+    public async Task App_mode_start_without_any_window_kills_the_tree_and_fails_with_the_no_window_stage()
+    {
+        var rig = new Rig(entry: PcAppMode) { ClientLog = ["noise", "Warning: something"] };
+        var process = rig.Prepare();
+
+        // Neither a Qt tooltip window of the tree nor the windows of another tree are the window of the app.
+        rig.Windows.Add(new WindowInfo(901, process.Id, "Qt6QWindowToolSaveBits", Visible: true, HasOwner: false));
+        rig.Windows.Add(new WindowInfo(950, process.Id + 999, QtClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
+        await rig.Settled(1);
+
+        Assert.Equal(new CommandFailed(1, ErrorCode.WindowNotFound), rig.Posted[0]);
+        var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
+        Assert.Equal("windowTimeout", failed.Data!["reason"]);
+        Assert.Equal("noWindow", failed.Data["failedStage"]);
+        Assert.Equal(["Warning: something"], Assert.IsAssignableFrom<IReadOnlyList<string>>(failed.Data["moonlightLogHints"]));
+        Assert.Equal(LogLevel.Info, failed.Level);
+        Assert.Equal(1, process.KillCalls);
+        Assert.True(rig.Time.GetUtcNow() - rig.Started >= TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task App_mode_stop_without_a_qt_window_closes_the_attached_window()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, SdlClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitCompleted(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        Assert.Empty(rig.QuitStarts);
+        Assert.Equal([process.Id + 1L], rig.PostedCloses);
+        var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
+        Assert.Equal("session", stopped.Data!["closeTarget"]);
+        Assert.Equal("close", stopped.Data["stage"]);
+        Assert.Equal(true, stopped.Data["graceful"]);
+    }
+
+    [Fact]
+    public async Task App_mode_stop_logs_the_qt_close_target_and_posts_the_exit_without_a_code()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
+        Assert.Equal("qt", stopped.Data!["closeTarget"]);
+        Assert.Equal("close", stopped.Data["stage"]);
+        Assert.Equal([process.Id + 1L], rig.PostedCloses);
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg is "moonlightQuit" or "moonlightQuitFailed" || e.Level >= LogLevel.Warn);
+    }
+
+    /// <summary>A client that ignores <c>WM_CLOSE</c> is killed after the grace period, with no <c>quit</c> ever: the whole stop stays inside <c>stoppingTimeout</c> (about 10 s).</summary>
+    [Fact]
+    public async Task App_mode_stop_kills_a_client_that_ignores_wm_close_after_five_seconds_and_never_runs_quit()
+    {
+        var rig = new Rig(entry: PcAppMode) { IgnoreClose = true };
+        var process = await StartAppMode(rig);
+        var stoppedAt = rig.Time.GetUtcNow();
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
+        await rig.Settled(4);
+
+        var elapsed = rig.Time.GetUtcNow() - stoppedAt;
+        Assert.True(elapsed >= TimeSpan.FromSeconds(5) && elapsed < TimeSpan.FromSeconds(10), $"stopped after {elapsed}");
+        Assert.True(elapsed < TimeSpan.FromSeconds(new Settings().StoppingTimeout), $"stopped after {elapsed}, over the default stoppingTimeout");
+        Assert.Empty(rig.QuitStarts);
+        Assert.Equal(1, process.KillCalls);
+        var stopped = Assert.Single(rig.Log.Entries, e => e.Msg == "appStopped");
+        Assert.Equal("kill", stopped.Data!["stage"]);
+        Assert.Equal(false, stopped.Data["graceful"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    public async Task App_mode_exit_of_the_client_reports_its_exit_code(int exitCode)
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+
+        process.ExitCodeValue = exitCode;
+        process.Exit();
+        await rig.Settled(3);
+
+        Assert.Equal(new ProcessExited(AppId, exitCode), rig.Posted[2]);
+        var exited = Assert.Single(rig.Log.Entries, e => e.Msg == "processExited");
+        Assert.Equal("exit", exited.Data!["cause"]);
+        Assert.Equal(exitCode, exited.Data["exitCode"]);
+    }
+
+    [Fact]
+    public async Task App_mode_exit_with_an_unreadable_code_reports_none()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+
+        process.ExitCodeValue = null;
+        process.Exit();
+        await rig.Settled(3);
+
+        Assert.Equal(new ProcessExited(AppId), rig.Posted[2]);
+        Assert.False(Assert.Single(rig.Log.Entries, e => e.Msg == "processExited").Data!.ContainsKey("exitCode"));
+    }
+
+    /// <summary>A stream tile does not give the exit code: the field stays empty even when the process ends with 0 (AD-10).</summary>
+    [Fact]
+    public async Task A_stream_tile_exit_reports_no_exit_code()
+    {
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+
+        process.Exit();
+        await rig.Settled(3);
+
+        Assert.Equal(new ProcessExited(AppId), rig.Posted[2]);
+        Assert.False(Assert.Single(rig.Log.Entries, e => e.Msg == "processExited").Data!.ContainsKey("exitCode"));
+    }
+
+    // The observer of the window (AD-15, "Zmiana okna"): the Qt list of hosts and the SDL window of a stream swap inside one process.
+
+    [Fact]
+    public async Task App_mode_observer_reports_a_new_window_after_two_reads_and_back_again()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+
+        // The user picks a stream: the SDL window comes up and the Qt window is hidden.
+        rig.Windows.Remove(process.Id + 1);
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: false, HasOwner: false));
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+
+        await ObserverReads(rig, 1);
+        await Task.Delay(100, Ct);
+        Assert.Equal(2, rig.Posted.Count);
+        await ObserverReads(rig, 1);
+        await rig.Settled(3);
+
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 2, process.Id, Adopted: false), rig.Posted[2]);
+        var changed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightWindowChanged");
+        Assert.Equal(LogLevel.Info, changed.Level);
+        Assert.Equal(process.Id + 2L, changed.Data!["hwnd"]);
+        Assert.Equal(SdlClass, changed.Data["class"]);
+        Assert.Equal(process.Id + 1L, changed.Data["previousHwnd"]);
+        Assert.Equal(process.Id, changed.Data["rootPid"]);
+        Assert.Equal(AppId, changed.Data["appId"]);
+
+        // The stream ends: the SDL window goes and the Qt window shows again.
+        rig.Windows.Remove(process.Id + 2);
+        rig.Windows.Remove(process.Id + 1);
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: true, HasOwner: false));
+        await ObserverReads(rig, 3);
+        await rig.Settled(4);
+
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), rig.Posted[3]);
+        Assert.Equal(2, rig.Log.Entries.Count(e => e.Msg == "moonlightWindowChanged"));
+        Assert.DoesNotContain(rig.Posted, m => m is ProcessExited or CommandFailed);
+    }
+
+    [Fact]
+    public async Task App_mode_observer_ignores_a_window_that_is_there_for_one_read_only()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        await ObserverReads(rig, 1);
+        rig.Windows.Remove(process.Id + 2);
+        await ObserverReads(rig, 4);
+        await Task.Delay(100, Ct);
+
+        Assert.Equal(2, rig.Posted.Count);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightWindowChanged");
+    }
+
+    [Fact]
+    public async Task App_mode_observer_reports_nothing_while_no_window_qualifies()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+
+        rig.Windows.Remove(process.Id + 1);
+        await ObserverReads(rig, 5);
+        await Task.Delay(100, Ct);
+
+        Assert.Equal(2, rig.Posted.Count);
+
+        // The window comes back as it was: still nothing to report.
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: true, HasOwner: false));
+        await ObserverReads(rig, 4);
+        await Task.Delay(100, Ct);
+        Assert.Equal(2, rig.Posted.Count);
+    }
+
+    [Fact]
+    public async Task App_mode_observer_survives_a_window_read_that_throws_and_logs_it_once()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+
+        rig.Windows.ThrowOnNextEnumeration();
+        await ObserverReads(rig, 1);
+        await ObserverReads(rig, 2);
+        await rig.Settled(3);
+
+        Assert.Equal(new AppWindowAttached(AppId, process.Id + 2, process.Id, Adopted: false), rig.Posted[2]);
+        var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightWindowReadFailed");
+        Assert.Equal(LogLevel.Info, failed.Level);
+    }
+
+    [Fact]
+    public async Task App_mode_observer_reports_nothing_after_stop()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        await rig.AdvanceFor(TimeSpan.FromSeconds(1));
+        await Task.Delay(100, Ct);
+
+        Assert.Equal(4, rig.Posted.Count);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightWindowChanged");
+    }
+
+    /// <summary>No fact of a window follows the <see cref="ProcessExited"/> of the same process: the Orchestrator would take it for an adoption of a dead process.</summary>
+    [Fact]
+    public async Task App_mode_observer_reports_nothing_after_the_exit_of_the_client()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+        process.Exit();
+        await rig.Settled(3);
+
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        await rig.AdvanceFor(TimeSpan.FromSeconds(1));
+        await Task.Delay(100, Ct);
+
+        Assert.Equal(3, rig.Posted.Count);
+        Assert.IsType<ProcessExited>(rig.Posted[2]);
+    }
+
+    /// <summary>
+    /// The race the gate decides: the client exits between the observer's read of the windows and its report. The report is checked under the same gate as the
+    /// exit watcher's, so no fact of a window follows the <see cref="ProcessExited"/> (the Orchestrator would take it for an adoption of a dead process).
+    /// </summary>
+    [Fact]
+    public async Task App_mode_observer_drops_a_change_when_the_client_exits_during_the_read()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        await ObserverReads(rig, 1);
+
+        rig.Windows.OnNextEnumeration(() =>
+        {
+            process.Exit();
+            SpinUntil(() => rig.Posted.Any(m => m is ProcessExited), "the exit fact");
+        });
+        await ObserverReads(rig, 1);
+        await rig.WaitPosted(3);
+        await rig.AdvanceFor(TimeSpan.FromSeconds(1));
+        await Task.Delay(100, Ct);
+
+        Assert.Equal([new AppWindowAttached(AppId, process.Id + 1, process.Id, Adopted: false), new CommandCompleted(1), new ProcessExited(AppId, 0)], rig.Posted);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightWindowChanged");
+    }
+
+    /// <summary>The same race with a stop: the session is marked stopping before the report, so the Orchestrator gets no new window of a client that is being closed.</summary>
+    [Fact]
+    public async Task App_mode_observer_drops_a_change_when_a_stop_starts_during_the_read()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        var process = await StartAppMode(rig);
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        await ObserverReads(rig, 1);
+
+        rig.Windows.OnNextEnumeration(() =>
+        {
+            rig.Port.Stop(new StopApp(2, AppId));
+            SpinUntil(() => rig.PostedCloses.Count > 0, "the close of the stop");
+        });
+        await ObserverReads(rig, 1);
+        await rig.Settled(4);
+
+        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightWindowChanged");
+    }
+
+    private static void SpinUntil(Func<bool> condition, string what)
+    {
+        var deadline = DateTime.UtcNow + Wait;
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"Timed out waiting for {what}.");
+            Thread.Sleep(2);
+        }
+    }
+
+    [Fact]
+    public async Task A_stream_tile_has_no_observer()
+    {
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+        var reads = rig.Windows.EnumerateCalls;
+
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        await rig.AdvanceFor(TimeSpan.FromSeconds(1));
+        await Task.Delay(100, Ct);
+
+        Assert.Equal(reads, rig.Windows.EnumerateCalls);
+        Assert.Equal(2, rig.Posted.Count);
+    }
+
+    // Adoption of a client with no arguments (AD-10, AD-11).
+
+    [Fact]
+    public async Task App_mode_probe_adopts_a_client_with_no_arguments_and_a_window_of_the_rule()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        rig.Client(LivePid, commandLine: AppModeCommandLine, windowClass: QtClass);
+
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), rig.Posted[0]);
+        var attached = Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached");
+        Assert.Equal(true, attached.Data!["adopted"]);
+        Assert.Equal(QtClass, attached.Data["class"]);
+        Assert.Empty(rig.Starts);
+    }
+
+    [Fact]
+    public async Task App_mode_probe_leaves_a_client_with_stream_or_quit_arguments()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        rig.Client(LivePid);
+        rig.Client(LivePid + 100, commandLine: $"\"{DefaultExe}\" quit alder");
+
+        await ProbeAndSettle(rig);
+
+        Assert.Empty(rig.Posted);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped");
+    }
+
+    [Fact]
+    public async Task App_mode_probe_leaves_a_client_without_a_window_and_says_why()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        rig.Client(LivePid, commandLine: AppModeCommandLine, window: false);
+
+        await ProbeAndSettle(rig);
+
+        Assert.Empty(rig.Posted);
+        var skipped = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped");
+        Assert.Equal("noWindow", skipped.Data!["reason"]);
+        Assert.Equal(LivePid, skipped.Data["pid"]);
+        Assert.Equal("probe", skipped.Data["trigger"]);
+    }
+
+    [Fact]
+    public async Task A_stream_entry_does_not_adopt_a_client_with_no_arguments()
+    {
+        var rig = new Rig();
+        rig.Client(LivePid, commandLine: AppModeCommandLine, windowClass: SdlClass);
+
+        await ProbeAndSettle(rig);
+
+        Assert.Empty(rig.Posted);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightAdoptionSkipped");
+    }
+
+    [Fact]
+    public async Task App_mode_start_takes_over_a_live_client_with_no_arguments_instead_of_a_second_process()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        rig.Client(LivePid, commandLine: AppModeCommandLine, windowClass: QtClass);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Equal([new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), new CommandCompleted(1)], rig.Posted);
+        Assert.Empty(rig.Starts);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appLaunch");
+    }
+
+    /// <summary>The window change of an adopted session carries <c>adopted: true</c>, like the first fact (AD-15).</summary>
+    [Fact]
+    public async Task App_mode_observer_of_an_adopted_session_reports_adopted_true()
+    {
+        var rig = new Rig(entry: PcAppMode);
+        rig.Client(LivePid, commandLine: AppModeCommandLine, windowClass: QtClass);
+        rig.Port.Probe(ProbeCommand());
+        await rig.Settled(1);
+
+        rig.Windows.Add(new WindowInfo(LivePid + 2, LivePid, SdlClass, Visible: true, HasOwner: false));
+        await ObserverReads(rig, 2);
+        await rig.Settled(2);
+
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 2, LivePid, Adopted: true), rig.Posted[1]);
+    }
+
     [Fact]
     public async Task A_configured_client_path_wins_over_the_default_installation()
     {
@@ -1703,13 +2212,13 @@ public class MoonlightHostTests
         private FakeProcess? _pendingStart;
         private readonly Dictionary<int, FakeProcess> _live = [];
 
-        public Rig(TimeSpan? windowTimeout = null)
+        public Rig(TimeSpan? windowTimeout = null, MoonlightApp? entry = null)
         {
             Started = Time.GetUtcNow();
             Port = new MoonlightHost(
                 Log,
                 Post,
-                new Dictionary<string, MoonlightApp>(StringComparer.Ordinal) { [AppId] = Pc },
+                new Dictionary<string, MoonlightApp>(StringComparer.Ordinal) { [AppId] = entry ?? Pc },
                 Windows,
                 ParentMap,
                 () => ConfiguredExe,
@@ -2340,8 +2849,36 @@ public class MoonlightHostTests
             }
         }
 
+        /// <summary>How many times the host listed the top-level windows (the observer of a session in app mode reads them every poll).</summary>
+        public int EnumerateCalls => Volatile.Read(ref _enumerateCalls);
+
+        private int _enumerateCalls;
+
+        private System.Action? _onNextEnumeration;
+
+        /// <summary>
+        /// Runs <paramref name="action"/> once, inside the next <see cref="EnumerateTopLevel"/> and before it returns the list: an event (the exit or the stop of the
+        /// client) that lands between the host's read of the windows and its use of the answer.
+        /// </summary>
+        public void OnNextEnumeration(System.Action action)
+        {
+            lock (_gate)
+            {
+                _onNextEnumeration = action;
+            }
+        }
+
         public IReadOnlyList<WindowInfo> EnumerateTopLevel()
         {
+            Interlocked.Increment(ref _enumerateCalls);
+            System.Action? hook;
+            lock (_gate)
+            {
+                hook = _onNextEnumeration;
+                _onNextEnumeration = null;
+            }
+
+            hook?.Invoke();
             lock (_gate)
             {
                 if (_throwNext)

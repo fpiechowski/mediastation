@@ -176,6 +176,16 @@ public static class ContractJson
                     obj["additionalProperties"] = false;
                 }
 
+                // Wpis `moonlight` (AD-11): `host` i `app` są oba albo żadne (tryb aplikacji, gdy żadne); jedno bez drugiego schemat odrzuca.
+                if (isObject && type == typeof(MoonlightApp))
+                {
+                    obj["dependentRequired"] = new JsonObject
+                    {
+                        ["host"] = new JsonArray("app"),
+                        ["app"] = new JsonArray("host"),
+                    };
+                }
+
                 // Typ pochodny polimorficznej bazy: dyskryminator jest wymagany, więc TS dostaje rozłączną unię (`type: "web"`).
                 if (isObject
                     && context.BaseTypeInfo?.PolymorphismOptions?.TypeDiscriminatorPropertyName is { } discriminator

@@ -62,16 +62,25 @@ public sealed record WebApp(
     public PointerPolicy Pointer { get; init; } = PointerPolicy.Blocked;
 }
 
-/// <summary>Klient Moonlight streamujący <see cref="App"/> z hosta <see cref="Host"/>.</summary>
+/// <summary>
+/// Klient Moonlight streamujący <see cref="App"/> z hosta <see cref="Host"/> (tryb strumieniowy) albo, gdy oba pola są nieobecne, otwierający
+/// aplikację Moonlight bez argumentów (tryb aplikacji, AD-5, AD-11).
+/// </summary>
+/// <param name="Host">Host Moonlight; razem z <paramref name="App"/> nieobecny w trybie aplikacji (<c>null</c> liczy się jak brak pola).</param>
+/// <param name="App">Aplikacja hosta; razem z <paramref name="Host"/> nieobecna w trybie aplikacji.</param>
 public sealed record MoonlightApp(
     string Id,
     AppCategory Category,
     string Title,
     string Icon,
-    string Host,
-    string App)
+    string? Host = null,
+    string? App = null)
     : AppEntry(Id, Category, Title, Icon)
 {
+    /// <summary>Tryb aplikacji (AD-11): oba pola <c>host</c> i <c>app</c> są nieobecne. Nie jest polem pliku.</summary>
+    [JsonIgnore]
+    public bool IsAppMode => Host is null && App is null;
+
     /// <summary>Polityka Back (AD-8): <c>home</c> albo <c>key:&lt;nazwa&gt;</c>.</summary>
     public string Back { get; init; } = "key:Escape";
 

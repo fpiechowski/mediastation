@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-44"
 remote: "nimbalyst://MED-44"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kanał aktualizacji release albo prerelease w settings.json

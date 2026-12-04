@@ -370,10 +370,25 @@ public class CoreMessageContractTests
 
         var json = ContractJson.SerializeEnvelope(exited);
 
-        Assert.Equal("""{"v":1,"type":"processExited","payload":{"appId":"netflix"}}""", json);
+        // `exitCode` is optional in the contract (AD-10, AD-16) and carried as `null` when the host gives none, like `clipHwnd`.
+        Assert.Equal("""{"v":1,"type":"processExited","payload":{"appId":"netflix","exitCode":null}}""", json);
         var back = ContractJson.DeserializeEnvelope<Event>(json);
         Assert.IsType<ProcessExited>(back);
         Assert.Equal(exited, back);
+    }
+
+    [Fact]
+    public void Process_exited_event_carries_the_exit_code_and_reads_an_envelope_without_it()
+    {
+        Event exited = new ProcessExited("moonlight-pc", 0);
+
+        var json = ContractJson.SerializeEnvelope(exited);
+
+        Assert.Equal("""{"v":1,"type":"processExited","payload":{"appId":"moonlight-pc","exitCode":0}}""", json);
+        Assert.Equal(exited, ContractJson.DeserializeEnvelope<Event>(json));
+        Assert.Equal(
+            new ProcessExited("netflix"),
+            ContractJson.DeserializeEnvelope<Event>("""{"v":1,"type":"processExited","payload":{"appId":"netflix"}}"""));
     }
 
     [Fact]
