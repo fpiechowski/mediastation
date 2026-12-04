@@ -4676,3 +4676,12 @@ severity: low
 reason: Bieg na fałszywych faktach (AD-22) to tu bieg checku jako dziecka, który kończy się przed jakimkolwiek działaniem na maszynie (brak exe, brak `page\runtime.js`, brak manifestu drivera, wolny port bez MediaStation). Self-test sprawdza więc tylko ścieżkę `could not run`: jedna linia `STEP <id> COULD-NOT-RUN` na krok, przed linią `VERDICT`. Ścieżki `PASS`, `FAIL` (krok przez `$problems`), `run aborted` (krok w toku `FAIL`, reszta `COULD-NOT-RUN`) i `lock` (zajęty `foreground.lock`: `STEP <id> COULD-NOT-RUN lock` w tracer i reconnect) biegną tylko w żywym biegu, który przy wyłączonych żywych checkach (`live_checks`) nie biegnie. Przypadek `lock` w self-teście kosztowałby 60-75 s na check i edycję (`Wait-ForegroundLock` czeka co 15 s do minimum `-LockWaitMinutes 1`), a ticket dopuszcza najwyżej ok. 15 s więcej dla kroku `selftests`. Szew `-Io` jak w `check-release-package` odrzucono: przebudowa żywej ścieżki z Win32, oknem i CDP to zmiana tego, co kroki robią, bez możliwości sprawdzenia. Pilnują: ledger `Write-StepResult` (druga linia kroku rzuca), `Write-MissingSteps` po `finally`, strażnik AST z 3.22 i przegląd. Dotyczy też checków 3.8-3.19 bez szwu. Zakres poprawki: szew w checku, gdy żywe checki wrócą, albo decyzja epiki, że to wystarcza.
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
+
+### DW-NEW-3.9-1: Żywy bieg uruchomi pięć checków browserhosta dwa razy: osobno i jako fazy check-browserhost-e2e.
+origin: 3.9 (kroki i mapa: check-browserhost-e2e i -adopt), 2026-12-04 (auto), Plan 3.9; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-browserhost-e2e.ps1` (`Invoke-Phase`), `tools/coverage-map.json` (pozycje `check-browserhost-e2e#...`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-browserhost-e2e-i-adopt-plan.md` (`## Design Notes`)
+severity: low
+reason: AD-22 każe uruchomić w żywym biegu każdy check z pozycją `live-only` albo `gap` i każdy najwyżej raz. Pozycje `check-browserhost-e2e` są `live-only`, a `e2e` uruchamia `tracer`, `reconnect`, `errors`, `adopt` i `restart` jako fazy (każda do 15 min), więc te pięć checków pobiegnie dwa razy: raz osobno i raz w fazie `e2e`. Decyzja (pominąć `e2e`, pominąć pięć checków albo inna) należy do skryptu żywego biegu, nie do epiki mapy.
+owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
+status: open

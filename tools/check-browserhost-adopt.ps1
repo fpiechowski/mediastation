@@ -114,6 +114,13 @@
     Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (the pause measurement holds `foreground.lock`, no Edge, port 9237
     busy, something listens on 127.0.0.1:49151, no publish, a MediaStation of the user already runs or holds the instance mutex).
 
+    Steps (AD-22): `$Steps` is `1` to `10` (the steps above; the sub-steps 9a to 9e belong to step 9). Step 10 is the cleanup in the `finally`
+    block: it runs also after `run aborted`, so it has its own result. The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step,
+    before the `Evidence:` line and the `FAIL (<n> problems)` or `PASS:` line. Steps 1 to 9 are FAIL when `$problems` grew during the step, step 10
+    when it grew in the `finally` block. A run that ends early prints the lines it lacks: the step at work gets FAIL (after `run aborted`), each
+    other step before 10 gets COULD-NOT-RUN; the line of step 10 comes last. A run that could not run prints COULD-NOT-RUN for each step before the
+    `VERDICT could not run` line (with the reason `lock` while foreground.lock is held). tools/coverage-map.json has an item for each step.
+
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
     exist. The e2e suite (`check-browserhost-e2e.ps1`) passes its test-only sample driver here.
@@ -126,7 +133,9 @@
 
 .PARAMETER SelfTest
     Runs the rules of the module and the scoring of steps 8 and 9 on artificial log entries and holds, with no application, no
-    browser and no interceptor; every case prints PASS or FAIL. Exit code 0 only when every case passes.
+    browser and no interceptor; each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult). It runs this script once as a child
+    of this edition with no MediaStation.exe (exit 2, one `VERDICT could not run` line) and checks the `STEP <id> COULD-NOT-RUN` lines of that
+    run in the case `steps: no MediaStation.exe` (AD-22). Exit code 0 only when every case passes.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1
@@ -142,6 +151,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+# The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
+$Steps = @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10')
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
@@ -205,7 +217,28 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 # Guard: this script only ever touches its own throwaway profile.
 if ($AppId -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-check') { throw "Refusing to use profile $profileDir." }
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason"; exit 2 }
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+$currentStep = ''
+
+function Write-MissingSteps {
+    # A run that ends early still gives every declared step its line (AD-22): -InProgress (the step at work, '' for none) FAIL,
+    # each other step without a line COULD-NOT-RUN with -Reason ('' or 'lock'). -Except is a step that has its own line later (step 10, the finally block).
+    # After a full run it writes nothing.
+    param([string]$InProgress = '', [string]$Reason = '', [string]$Except = '')
+    foreach ($step in $Steps) {
+        if ($stepLedger.Contains($step) -or $step -ceq $Except) { continue }
+        if ($step -ceq $InProgress) { Write-StepResult -Id $step -Result 'FAIL' -Ledger $stepLedger }
+        else { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason -Ledger $stepLedger }
+    }
+}
+
+function Stop-CouldNotRun {
+    # Every "could not run" of this script ends here: the missing STEP lines, then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-MissingSteps -InProgress '' -Reason $StepReason
+    Write-Host "VERDICT could not run: $Reason"
+    exit 2
+}
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 
@@ -721,10 +754,12 @@ function Get-RenewForeignProblems {
 
 function Invoke-SelfTest {
     # No application, no browser and no interceptor: the rules of the module on artificial entries, and the scoring of steps 8 and 9 on logs and holds written here.
+    # Each case prints one CASE line (Write-CaseResult); one ledger for the run, so a case name cannot be printed twice.
     $script:failed = 0
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     function Assert-Case {
         param([string]$Name, [bool]$Ok, [string]$Detail = '')
-        if ($Ok) { Write-Host ('PASS {0}' -f $Name) } else { $script:failed++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger } else { $script:failed++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
     }
     $tile = 'browserhost-check-slow'
     $lines = @(
@@ -932,6 +967,34 @@ function Invoke-SelfTest {
     }
     $wrongHoldsD = @(Get-RenewForeignProblems -Entries (& $entriesOf $linesD) -Holds @((& $hold "$origin/watch/dw-204?case=9c")) -HoldsOrigin $origin -HoldUrls $urlsD)
     Assert-Case 'step 9: 9d a hold of the Renew is missing' ($wrongHoldsD.Count -ge 1) 'the scoring let the holds through'
+    # AD-22: this script as a child of this edition, with no MediaStation.exe, ends with exit 2 and one VERDICT line; the same run gives a second case,
+    # `steps: no MediaStation.exe`: one STEP COULD-NOT-RUN line for each step, in order, before the VERDICT line. LOCALAPPDATA and -EvidenceDir are in a
+    # temp folder, and the child stops at the first preflight check, so no app, no browser and no config of the user is touched.
+    $ErrorActionPreference = 'Continue'
+    $childTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-adopt-selftest-' + [Guid]::NewGuid().ToString('N'))
+    $savedLocalAppData = $env:LOCALAPPDATA
+    try {
+        [void](New-Item -ItemType Directory -Path $childTemp -Force)
+        $env:LOCALAPPDATA = $childTemp
+        $edition = (Get-Process -Id $PID).Path
+        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -MediaStation (Join-Path $childTemp 'missing.exe') -EvidenceDir (Join-Path $childTemp 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+        $code = $LASTEXITCODE
+        $verdicts = @($out | Where-Object { $_ -like 'VERDICT could not run: MediaStation.exe not found*' })
+        Assert-Case 'no MediaStation.exe' ($code -eq 2 -and $verdicts.Count -eq 1) "exit $code, output [$($out -join ' | ')]"
+        $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+        $seenVerdict = $false
+        $late = $false
+        foreach ($line in $out) {
+            if ($line.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
+            elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
+        }
+        Assert-Case 'steps: no MediaStation.exe' (($stepLines -join "`n") -ceq ($expected -join "`n") -and $seenVerdict -and -not $late) "STEP lines [$($stepLines -join ' | ')], expected [$($expected -join ' | ')], VERDICT seen $seenVerdict, a STEP line after it $late"
+    }
+    finally {
+        $env:LOCALAPPDATA = $savedLocalAppData
+        Remove-Item -LiteralPath $childTemp -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if ($script:failed -gt 0) { Write-Host "FAILED: $($script:failed) case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
     exit 0
@@ -952,7 +1015,7 @@ $edgeExe = @(
 if ($null -eq $edgeExe) { Stop-CouldNotRun 'msedge.exe not found' }
 # The wait can be long, so the checks of what the run may disturb come after it.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
+if ($lockReason) { Stop-CouldNotRun -Reason $lockReason -StepReason 'lock' }
 # A MediaStation of the user's (or any instance holding the mutex) is never touched: it ends the run before anything starts.
 $mutexProbe = $null
 $mutexExists = [System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)
@@ -985,6 +1048,8 @@ $notBefore = [DateTimeOffset]::UtcNow
 $userConfigHashBefore = Get-FolderHash -Folder $userConfigDir
 $appExe = Join-Path $appDir (Split-Path -Leaf $MediaStation)
 try {
+    $currentStep = '1'
+    $problemsBefore = $problems.Count
     # The copy of the published app and its install.json (AD-17: beside the version folder), then the check's own config.
     [void](New-Item -ItemType Directory -Path (Split-Path -Parent $appDir) -Force)
     Copy-Item -LiteralPath (Split-Path -Parent $MediaStation) -Destination $appDir -Recurse -Force
@@ -1010,6 +1075,9 @@ try {
     Send-Key -Vk 0x24 -Extended $true
     if (-not (Wait-For -Seconds 5 -Condition { $native::IsIconic($window) })) { Problem 'Edge window not minimized after Home in the first run' }
 
+    Write-StepResult -Id '1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    $currentStep = '2'
+    $problemsBefore = $problems.Count
     # 2. Crash: MediaStation dies, Edge stays.
     Note '=== 2. kill MediaStation ==='
     $rootsBefore = Get-ProfileRoots
@@ -1022,6 +1090,9 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'killed'; rootPid = $rootPid; rootsBefore = $rootsBefore; rootsAfterKill = $rootsAfterKill })
     if ($rootsAfterKill.Count -ne 1 -or $rootsAfterKill[0] -ne $rootPid) { throw "after the kill the profile roots are [$($rootsAfterKill -join ',')], expected [$rootPid]" }
 
+    Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    $currentStep = '3'
+    $problemsBefore = $problems.Count
     # 3. Restart: adoption without a second launch.
     Note '=== 3. restart and adoption ==='
     $second = Start-Run
@@ -1060,6 +1131,9 @@ try {
     if (-not $shellAfterAdopt.ok) { Problem 'the shell is not foreground within 5 s of the adoption' }
     if (-not ($shot.iconic -and $shot.visible)) { Problem 'adopted Edge window is not IsIconic and IsWindowVisible' }
 
+    Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    $currentStep = '4'
+    $problemsBefore = $problems.Count
     # 4. Synthetic wake: RenewSession on the adopted session.
     Note '=== 4. synthetic resume ==='
     $second.Refresh()
@@ -1083,6 +1157,9 @@ try {
     if (-not $shellAfterRenew.ok) { Problem 'the shell is not foreground after the synthetic resume' }
     if ($lost.Count -ne 0) { Problem ('unexpected ' + (($lost | ForEach-Object { $_.msg }) -join ', ')) }
 
+    Write-StepResult -Id '4' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    $currentStep = '5'
+    $problemsBefore = $problems.Count
     # 5. The bridge after renew: OK brings Edge back, a reload gives a hello on the renewed session.
     Note '=== 5. OK and reload ==='
     $hellosBefore = @(Get-RunEntries -ProcessId $second.Id -Msg 'pageHello').Count
@@ -1117,6 +1194,9 @@ try {
     if ($reloadsInAdoptingRun -ne 0) { Problem "pageReloaded x$reloadsInAdoptingRun in the adopting run (F5 is the page's own reload, not the host's)" }
     if ($navigationsInAdoptingRun -ne 0) { Problem "pageNavigated {trigger: adoption} x$navigationsInAdoptingRun in the adopting run" }
 
+    Write-StepResult -Id '5' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    $currentStep = '6'
+    $problemsBefore = $problems.Count
     # 6. Story 7.32 (DW-72): a document loaded while MediaStation is down has no PageRuntime, and the adoption reloads it.
     Note '=== 6. adoption of a document without PageRuntime ==='
     Start-Sleep -Seconds 1
@@ -1203,6 +1283,9 @@ try {
     $entries = @(Get-RunEntries -ProcessId $third.Id)
     Assert-Levels -Stage 'reloading adoption run' -Entries $entries
 
+    Write-StepResult -Id '6' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    $currentStep = '7'
+    $problemsBefore = $problems.Count
     # 7. Ticket 12.3 (AD-10, DW-160): Home on the remote while MediaStation is down takes the kiosk to the browser's own
     # page, and the adoption navigates it back to startUrl instead of asking it or reloading it.
     Note '=== 7. adoption of a document outside the app ==='
@@ -1320,6 +1403,9 @@ try {
 
     $entries = @(Get-RunEntries -ProcessId $fourth.Id)
     Assert-Levels -Stage 'foreign adoption run' -Entries $entries
+    Write-StepResult -Id '7' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    $currentStep = '8'
+    $problemsBefore = $problems.Count
     # 8. Ticket 11.5 (AD-14 "Okno adopcji", AD-13 "Wlasne CDP kontroli", DW-191, DW-192, DW-216): the wait for `hello` after an adoption lasts as long as the page
     # is slow, so OK, an arrow and Back after the shell is up land in it deterministically. The check starts a browser of its own (the argument list of
     # BrowserLaunch.BuildArguments, the tile's profile and port, `about:blank`) and an interceptor of its own that holds the document request of the start page
@@ -1383,6 +1469,9 @@ try {
     $interceptor = $null
     Assert-Levels -Stage 'slow adoption run' -Entries @(Get-RunEntries -ProcessId $fifth.Id)
 
+    Write-StepResult -Id '8' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    $currentStep = '9'
+    $problemsBefore = $problems.Count
     # 9. Ticket 11.6 (AD-10 "Dokument spoza aplikacji", DW-203, DW-204, DW-205): the same check's browser, taken to a page outside the app by the check's own CDP
     # while MediaStation is dead (`Stop-Process -Force`, the browser stays), then adopted by the next run. Each case has its own holds file in the evidence.
     Note '=== 9. documents outside the app: new tab, error pages, Renew after hello, a navigation that gets no reply ==='
@@ -1454,11 +1543,14 @@ try {
     Stop-HoldingInterceptor
 
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; rootPid = $rootPid; launchesInAdoptingRun = $launchesInAdoptingRun; pageReloadedInAdoptingRun = $reloadsInAdoptingRun; pageNavigatedInAdoptingRun = $navigationsInAdoptingRun; adoptionReloads = $reloaded3.Count; adoptionNavigationsOnReload = $navigated3.Count; foreignBy = $foreignBy; foreignOrigin = $foreignOrigin; foreignNavigations = $navigated4.Count; foreignReloads = $reloaded4.Count; slowOkBranch = $scored.Branch; slowBackTimeouts = $scored.BackTimeouts; slowDroppedWithAdoptionPending = $scored.Dropped; problems = @($problems) })
+    Write-StepResult -Id '9' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
+    # Step 10 (AD-22) counts the problems of this block only.
+    $problemsBeforeCleanup = $problems.Count
     foreach ($app in @($first, $second, $third, $fourth, $fifth, $sixth, $seventh, $eighth, $ninth)) {
         if ($null -ne $app -and -not $app.HasExited) {
             [void]$app.CloseMainWindow()
@@ -1496,6 +1588,9 @@ finally {
     try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Note ("could not remove $tmp (" + $_.Exception.Message + ')') }
 }
 
+# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest COULD-NOT-RUN. Step 10 (the finally block) has its own line, last.
+Write-MissingSteps -InProgress $currentStep -Except '10'
+Write-StepResult -Id '10' -Result $(if ($problems.Count -gt $problemsBeforeCleanup) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {

@@ -306,6 +306,108 @@
       "status": "live-only",
       "reason": "the warn and error entries of a whole run of the published app with a real Edge",
       "run": "tools/check-browserhost-reload.ps1"
+    },
+    {
+      "id": "check-browserhost-adopt#1",
+      "status": "live-only",
+      "reason": "the published app in its own data root with a real Edge: OK on the tile, a real pageHello and Home that minimizes the real window; BrowserHostTests check the start and the hello on a fake CDP transport",
+      "run": "tools/check-browserhost-adopt.ps1"
+    },
+    {
+      "id": "check-browserhost-adopt#2",
+      "status": "live-only",
+      "reason": "a real kill of MediaStation while the real Edge root lives on (no job object) and the real root PIDs of the profile; BrowserHostTests and BrowserProfileMatchTests check the launch arguments only",
+      "run": "tools/check-browserhost-adopt.ps1"
+    },
+    {
+      "id": "check-browserhost-adopt#3",
+      "status": "live-only",
+      "reason": "the adoption of the real live root with the same PID, a real IsIconic and IsWindowVisible and the shell foreground within 5 s; BrowserHostTests check probeExisting, appAdopted, cdpConnected, the mute, the minimize and adoptionProbed ready on a fake transport, AudioRouterEngineTests the audio rule on a fake backend",
+      "run": "tools/check-browserhost-adopt.ps1"
+    },
+    {
+      "id": "check-browserhost-adopt#4",
+      "status": "live-only",
+      "reason": "a real WM_POWERBROADCAST to the published window, the same real root and the shell foreground; PowerSignalRouterTests, OrchestratorStartupTests and BrowserHostTests check systemResumed and the renew of the adopted session on fakes",
+      "run": "tools/check-browserhost-adopt.ps1"
+    },
+    {
+      "id": "check-browserhost-adopt#5",
+      "status": "live-only",
+      "reason": "the real Edge window in the foreground after OK and a real F5 or Ctrl+R that gives a new pageHello; OrchestratorAdoptionWindowTests and WindowCommandExecutorTests check the commands on fakes",
+      "run": "tools/check-browserhost-adopt.ps1"
+    },
+    {
+      "id": "check-browserhost-adopt#6",
+      "status": "live-only",
+      "reason": "a real document without PageRuntime from the tool's own CDP reload, the real null envelope, the foreground and a Right arrow through the real hook; BrowserHostTests check the one reload, the hello, the pause and the deadline on a fake transport",
+      "run": "tools/check-browserhost-adopt.ps1"
+    },
+    {
+      "id": "check-browserhost-adopt#7",
+      "status": "live-only",
+      "reason": "VK_BROWSER_HOME in a real Edge, the real origins of the new tab page and the foreground; BrowserHostTests check the one navigation to startUrl, the pause after hello and the deadline on a fake transport",
+      "run": "tools/check-browserhost-adopt.ps1"
+    },
+    {
+      "id": "check-browserhost-adopt#8",
+      "status": "live-only",
+      "reason": "a real Fetch interceptor that holds a real document for 8 s and keys that land in the real wait for hello; the -SelfTest scores the run on artificial entries and holds, and OrchestratorAdoptionWindowTests, OrchestratorLoopAdoptionWindowTests and BrowserHostTests check the adoption window on fakes",
+      "run": "tools/check-browserhost-adopt.ps1"
+    },
+    {
+      "id": "check-browserhost-adopt#9",
+      "status": "live-only",
+      "reason": "real Edge error pages, the new tab page, a Renew after hello and a held navigation with real holds; the -SelfTest scores 9a to 9e on artificial entries and frames, and BrowserHostTests check each case on a fake transport",
+      "run": "tools/check-browserhost-adopt.ps1"
+    },
+    {
+      "id": "check-browserhost-adopt#10",
+      "status": "live-only",
+      "reason": "the cleanup of real processes, the real user config folder and log, and the real certificate stores and Edge policy keys; check-checks-module checks Get-TrustProblems on fake snapshots",
+      "run": "tools/check-browserhost-adopt.ps1"
+    },
+    {
+      "id": "check-browserhost-e2e#tracer",
+      "status": "live-only",
+      "reason": "the whole live run of tools/check-browserhost-tracer.ps1 on an install copy with the test-only sample driver; the steps of that check have their own items",
+      "run": "tools/check-browserhost-e2e.ps1"
+    },
+    {
+      "id": "check-browserhost-e2e#reconnect",
+      "status": "live-only",
+      "reason": "the whole live run of tools/check-browserhost-reconnect.ps1 on an install copy with the test-only sample driver; the steps of that check have their own items",
+      "run": "tools/check-browserhost-e2e.ps1"
+    },
+    {
+      "id": "check-browserhost-e2e#errors",
+      "status": "live-only",
+      "reason": "the whole live run of tools/check-browserhost-errors.ps1 on an install copy with the test-only sample driver; the steps of that check have their own items",
+      "run": "tools/check-browserhost-e2e.ps1"
+    },
+    {
+      "id": "check-browserhost-e2e#adopt",
+      "status": "live-only",
+      "reason": "the whole live run of tools/check-browserhost-adopt.ps1 on an install copy with the test-only sample driver; the steps of that check have their own items",
+      "run": "tools/check-browserhost-e2e.ps1"
+    },
+    {
+      "id": "check-browserhost-e2e#restart",
+      "status": "live-only",
+      "reason": "the whole live run of tools/check-browserhost-restart.ps1 on an install copy with the test-only sample driver; the steps of that check have their own items",
+      "run": "tools/check-browserhost-e2e.ps1"
+    },
+    {
+      "id": "check-browserhost-e2e#requirements",
+      "status": "live-only",
+      "reason": "the markers in the log slices and measurements of the real phase runs; the -SelfTest scores every row and each mutation on the recorded fixture",
+      "run": "tools/check-browserhost-e2e.ps1"
+    },
+    {
+      "id": "check-browserhost-e2e#isolation",
+      "status": "live-only",
+      "reason": "the real apps.json, test profile and install copy after a real run; the -SelfTest checks only that a broken isolation fails the verdict",
+      "run": "tools/check-browserhost-e2e.ps1"
     }
   ]
 }
