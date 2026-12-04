@@ -1635,6 +1635,8 @@ try {
             if ($script:notApplicable.Length -gt 0) {
                 Note "pass $passIndex is not applicable: $($script:notApplicable)"
                 if ($passKind -eq 'netflix') { $netflixNotApplicable = $script:notApplicable } else { $tonePassNotApplicable = $script:notApplicable }
+                # The part this pass stopped in does not end here (the next pass repeats it), but a problem it already had counts (a problem in an aborted or stand-in pass counts too).
+                if ($script:stepOpen.Length -gt 0 -and $problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($script:stepOpen) }
             }
             else {
                 Problem "run aborted: $($_.Exception.Message)"
