@@ -404,7 +404,7 @@ function Write-NewOutput {
     } finally { $stream.Dispose() }
 }
 
-# Fixture lines`{ phase, source: log|measurement, record }` -> per phase { log, measurements }.
+# Fixture lines `{ phase, source: log|measurement, record }` -> per phase { log, measurements }.
 function ConvertTo-PhaseData {
     param([string[]]$Lines)
     $data = @{}
@@ -606,7 +606,6 @@ function ConvertTo-Argument {
     if ($Value.Length -gt 0 -and $Value -notmatch '[\s"]') { return $Value }
     return '"' + (($Value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
 }
-
 
 function Read-ChildOutput {
     param([string]$Path)
