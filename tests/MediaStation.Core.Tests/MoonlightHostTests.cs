@@ -32,6 +32,33 @@ public class MoonlightHostTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>The fake clock moves by the whole span on a machine so slow that every read of the wall clock jumps a second (DW-420).</summary>
+    [Fact]
+    public async Task AdvanceFor_moves_the_fake_clock_whatever_the_speed_of_the_machine()
+    {
+        var rig = new Rig();
+        var wall = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+        rig.WallClock = () => wall = wall.AddSeconds(1);
+        var start = rig.Time.GetUtcNow();
+
+        await rig.AdvanceFor(TimeSpan.FromSeconds(15));
+
+        Assert.Equal(TimeSpan.FromSeconds(15), rig.Time.GetUtcNow() - start);
+    }
+
+    /// <summary>A condition that never holds ends the loop with an assertion after the fake-time limit, not after a wall-clock limit (DW-420).</summary>
+    [Fact]
+    public async Task AdvanceUntil_fails_with_an_assertion_after_its_fake_time_limit()
+    {
+        var rig = new Rig();
+        var start = rig.Time.GetUtcNow();
+
+        var failure = await Assert.ThrowsAsync<Xunit.Sdk.FailException>(() => rig.AdvanceUntil(() => false, TimeSpan.FromSeconds(1)));
+
+        Assert.Contains("did not hold within", failure.Message);
+        Assert.Equal(TimeSpan.FromSeconds(1), rig.Time.GetUtcNow() - start);
+    }
+
     [Fact]
     public async Task Start_runs_the_client_with_the_borderless_stream_arguments_in_its_folder()
     {
@@ -966,6 +993,8 @@ public class MoonlightHostTests
         var stoppedAt = rig.Time.GetUtcNow();
 
         rig.Port.Stop(new StopApp(2, AppId));
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405, DW-420).
+        await rig.WaitLog("moonlightQuit");
         await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
         await rig.Settled(4);
 
@@ -986,6 +1015,8 @@ public class MoonlightHostTests
         var stoppedAt = rig.Time.GetUtcNow();
 
         rig.Port.Stop(new StopApp(2, AppId));
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405, DW-420).
+        await rig.WaitLog("moonlightQuit");
         await rig.AdvanceFor(TimeSpan.FromSeconds(29));
         await Task.Delay(50, Ct);
         Assert.Equal(2, rig.Posted.Count);
@@ -1015,6 +1046,8 @@ public class MoonlightHostTests
         var stoppedAt = rig.Time.GetUtcNow();
 
         rig.Port.Stop(new StopApp(2, AppId));
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405, DW-420).
+        await rig.WaitLog("moonlightQuit");
         await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
         await rig.Settled(4);
 
@@ -1212,6 +1245,8 @@ public class MoonlightHostTests
         var stoppedAt = rig.Time.GetUtcNow();
 
         rig.Port.Stop(new StopApp(2, AppId));
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405, DW-420).
+        await rig.WaitLog("moonlightQuit");
         await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
         await rig.Settled(4);
 
@@ -1308,6 +1343,8 @@ public class MoonlightHostTests
         var stoppedAt = rig.Time.GetUtcNow();
 
         rig.Port.Stop(new StopApp(2, AppId));
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405, DW-420).
+        await rig.WaitLog("moonlightQuit");
         await rig.AdvanceFor(TimeSpan.FromSeconds(2));
         await Task.Delay(50, Ct);
         Assert.Equal(1, Assert.Single(rig.QuitProcesses).KillCalls);
@@ -1334,6 +1371,8 @@ public class MoonlightHostTests
         var stoppedAt = rig.Time.GetUtcNow();
 
         rig.Port.Stop(new StopApp(2, AppId));
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405, DW-420).
+        await rig.WaitLog("moonlightQuit");
         await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
         await rig.Settled(4);
 
@@ -1393,6 +1432,8 @@ public class MoonlightHostTests
         var stoppedAt = rig.Time.GetUtcNow();
 
         rig.Port.Stop(new StopApp(2, AppId));
+        // Stop runs on the thread pool: wait until the host has read its clock and started quit before the fake clock moves (DW-405, DW-420).
+        await rig.WaitLog("moonlightQuit");
         await rig.AdvanceFor(TimeSpan.FromSeconds(2));
         await Task.Delay(50, Ct);
         var quit = Assert.Single(rig.QuitProcesses);
@@ -2237,6 +2278,12 @@ public class MoonlightHostTests
 
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
 
+        /// <summary>Gets or sets the source of real time for the wall-clock limits of the waits of this rig (the fake <see cref="Time"/> is separate).</summary>
+        public Func<DateTime> WallClock { get; set; } = () => DateTime.UtcNow;
+
+        /// <summary>Default fake-time limit of <see cref="AdvanceUntil"/>: 3 times the stop budget of the host (<c>MoonlightHost.StopBudget</c>, 40 s), at most 1200 steps.</summary>
+        public static readonly TimeSpan AdvanceLimit = TimeSpan.FromMinutes(2);
+
         public DateTimeOffset Started { get; }
 
         public RecordingLog Log { get; } = new();
@@ -2448,10 +2495,10 @@ public class MoonlightHostTests
 
         public async Task WaitLog(string msg)
         {
-            var deadline = DateTime.UtcNow + Wait;
+            var deadline = WallClock() + Wait;
             while (!Log.Entries.Any(e => e.Msg == msg))
             {
-                if (DateTime.UtcNow > deadline)
+                if (WallClock() > deadline)
                 {
                     Assert.Fail($"No log entry {msg}.");
                 }
@@ -2462,10 +2509,10 @@ public class MoonlightHostTests
 
         public async Task WaitPosted(int count)
         {
-            var deadline = DateTime.UtcNow + Wait;
+            var deadline = WallClock() + Wait;
             while (Posted.Count < count)
             {
-                if (DateTime.UtcNow > deadline)
+                if (WallClock() > deadline)
                 {
                     Assert.Fail($"Expected {count} facts, got: {string.Join(", ", Posted)}.");
                 }
@@ -2480,7 +2527,7 @@ public class MoonlightHostTests
         /// </summary>
         public async Task WaitCompleted(long cmdId)
         {
-            var deadline = DateTime.UtcNow + Wait;
+            var deadline = WallClock() + Wait;
             while (true)
             {
                 var facts = Posted.ToArray();
@@ -2494,7 +2541,7 @@ public class MoonlightHostTests
                     Assert.Fail($"CommandFailed {cmdId}; facts: {string.Join(", ", facts.Select(m => m.ToString()))}.");
                 }
 
-                if (DateTime.UtcNow > deadline)
+                if (WallClock() > deadline)
                 {
                     Assert.Fail($"No CommandCompleted {cmdId}; facts: {string.Join(", ", facts.Select(m => m.ToString()))}.");
                 }
@@ -2503,15 +2550,20 @@ public class MoonlightHostTests
             }
         }
 
-        /// <summary>Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds.</summary>
-        public async Task AdvanceUntil(Func<bool> done)
+        /// <summary>
+        /// Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds. The loop ends on fake time, not on
+        /// wall-clock time: it fails when <paramref name="limit"/> (default <see cref="AdvanceLimit"/>) of fake time has passed, so how fast the machine
+        /// runs the steps cannot fail a test (DW-420).
+        /// </summary>
+        public async Task AdvanceUntil(Func<bool> done, TimeSpan? limit = null)
         {
-            var deadline = DateTime.UtcNow + Wait;
+            var span = limit ?? AdvanceLimit;
+            var deadline = Time.GetUtcNow() + span;
             while (!done())
             {
-                if (DateTime.UtcNow > deadline)
+                if (Time.GetUtcNow() >= deadline)
                 {
-                    Assert.Fail($"The condition did not hold; facts: {string.Join(", ", Posted)}.");
+                    Assert.Fail($"The condition did not hold within {span} of fake time; facts: {string.Join(", ", Posted)}.");
                 }
 
                 Time.Advance(TimeSpan.FromMilliseconds(100));
@@ -2519,11 +2571,11 @@ public class MoonlightHostTests
             }
         }
 
-        /// <summary>Moves the fake clock by <paramref name="span"/> in 100 ms steps.</summary>
+        /// <summary>Moves the fake clock by <paramref name="span"/> in 100 ms steps; <paramref name="span"/> is also the fake-time limit of the loop.</summary>
         public async Task AdvanceFor(TimeSpan span)
         {
             var until = Time.GetUtcNow() + span;
-            await AdvanceUntil(() => Time.GetUtcNow() >= until);
+            await AdvanceUntil(() => Time.GetUtcNow() >= until, span);
         }
 
         /// <summary>Waits for <paramref name="count"/> facts and gives the background work time for an extra one.</summary>
