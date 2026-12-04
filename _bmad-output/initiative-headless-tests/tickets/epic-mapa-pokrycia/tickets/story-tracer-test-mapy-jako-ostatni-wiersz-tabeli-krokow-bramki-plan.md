@@ -3,7 +3,7 @@ title: 'Tracer: test mapy jako ostatni wiersz tabeli kroków bramki'
 type: feature
 ticket: 3
 created: '2026-12-03'
-status: built
+status: done
 baseline_revision: '6bafb245ec0c5aab0bdf257e59f90c626ab48295'
 route: full
 route_source: pinned
