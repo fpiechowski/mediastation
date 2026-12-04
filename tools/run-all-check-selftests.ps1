@@ -23,7 +23,8 @@
     same time limit and prints `PASS|FAIL node --test <s> s`. A FAIL of it (a red test, a time-out, or no `node.exe`) is a failed run, so exit code 1. The
     `-List` output stays the list of checks. The tests need no browser and no account: they run on stubs.
     Ticket 3.6 (AD-22): the same run also writes the JUnit report of `node --test` to `<OutputDir>\node-test.junit.xml` (reporter `junit`; the console keeps the `spec`
-    reporter). The gate reads that file to make the inventory of the runner `node`. The exit code and the console lines do not change.
+    reporter, which is the console format of `node --test` on a terminal, set by name so that it does not depend on the Node version). The gate reads that file to make the inventory of the
+    runner `node`. The exit code and the line `PASS|FAIL node --test <s> s` do not change.
 
 .PARAMETER ToolsDir
     The folder searched for checks (default: the folder of this script).

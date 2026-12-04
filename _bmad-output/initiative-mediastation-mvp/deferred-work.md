@@ -4647,4 +4647,23 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: medium (przed zmianą też nic tego nie sprawdzało)
 reason: Bramka czyta z `check-checks-module -NoDesktop` tylko ostatnią linię `NODESKTOP excluded=<n>`. Gdy ktoś usunie pętlę linii `CASE SKIP` albo zmieni filtr `fetch-interceptor-*`, bieg zostaje zielony, a inwentarz 3.5 gubi pominięte przypadki. Gałęzie bez Edge i bez pwsh nie mają żadnej asercji (maszyna ALDER ma oba). Nowy przypadek w `check-checks-module` zmieniłby liczby „po” z planu 3.4, a `run-gates.ps1` jest w Never tego ticketu.
 owner: ticket 3.6 (liczenie pominięć): porównać liczbę linii `CASE SKIP` z `NODESKTOP excluded=<n>` i z `DEFERRED excluded=<n>`
+status: done
+Update 2026-12-04 (auto): zamknięty w ticketcie 3.6 (Dev 3.6, ran on ALDER). `tools/run-gates.ps1` porównuje w kroku `check-checks-module` (obie edycje) liczbę linii `CASE SKIP ...: -NoDesktop` z `NODESKTOP excluded=<n>` i liczbę linii z `deferred DW-409` z `DEFERRED excluded=<n>` (brak linii = 0); różnica to FAIL kroku (przypadki `nodesktop-count-mismatch`, `deferred-skip`). `SKIP` z innym powodem albo w innym checku (gałęzie `msedge.exe not found`, `port 9228 is busy`, `pwsh is not installed`) to FAIL kroku (`case-skip`). `WriteInventoryOfTheMap` w `CoverageMapTestScriptTests` zna `vitest`, `vitest-edge` i `node` (carry-over z 3.4). Commit: 0876f09f6e32c3be2c81012b00b1f7bde9149201 (kod bramki i testów); przegląd i poprawki dokumentacji w następnym commicie tego ticketu.
+
+### DW-NEW-3.6-1: Self-test bramki nie ma przypadków dla części strażników inwentarza Vitest i `node --test` ani dla zakazanego pominięcia w `check-checks-module`.
+origin: 3.6 (inwentarz Vitest i `node --test`, liczenie pominięć), 2026-12-04 (auto), Dev 3.6, review (Verification Gap, Blind Hunter); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1` (`Get-VitestInventory`, `Get-NodeInventory`, `Get-RunnerRecords`, blok `$Step.Pure` w `Invoke-GateStep`, `-SelfTest`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-inwentarz-vitest-i-node-test-oraz-liczenie-pominiec-kazdego-plan.md` (`## Review Triage Log`)
+severity: low
+reason: Macierz ticketu przypina 9 nowych przypadków i liczby `SELFTEST PASS (43 cases)` i `(86 cases)`, więc review nie dodał przypadków. Bez przypadku zostają: test Vitest ze statusem `failed` (liczba `failed=1`, rekord `FAIL`), plik testowy poza `web/`, raport JSON bez `testResults` albo nie-JSON, `<testcase>` bez `file`, `<failure>` i `<error>` w raporcie `node`, zagnieżdżone `<testsuite>`, nazwa powtórzona w raporcie (`rows=2`, PASS, FAIL i SKIP scalone), `CASE SKIP` z niedozwolonym powodem (`msedge.exe not found`) w samym `check-checks-module` i `CASE SKIP ...: -NoDesktop` w innym checku. Mutacja któregokolwiek z tych strażników nie zmienia wyniku self-testu. Prawdziwy bieg bramki (2452 nazwy Vitest przy 2453 testach, 44 testy `node`) potwierdza ścieżkę zieloną i jedną powtórzoną nazwę. Zakres poprawki: osobne przypadki w `run-gates.ps1 -SelfTest` i podniesienie `MinimumCases` w `RunGatesSelfTestTests`.
+owner: epic-mapa-pokrycia (Epic Lead decyduje)
+status: open
+
+### DW-NEW-3.6-2: Prawdziwe wyjście obu reporterów (Vitest JSON, `node --test` JUnit) sprawdza tylko pełny bieg bramki, nie test automatyczny.
+origin: 3.6 (inwentarz Vitest i `node --test`, liczenie pominięć), 2026-12-04 (auto), Dev 3.6, review (Verification Gap, Blind Hunter); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-all-check-selftests.ps1` (argumenty `node --test`), `tools/run-gates.ps1` (wiersz `npm-test`, `Get-VitestInventory`, `Get-NodeInventory`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-inwentarz-vitest-i-node-test-oraz-liczenie-pominiec-kazdego-plan.md` (`## Review Triage Log`)
+severity: low
+reason: Zaślepki self-testu bramki piszą raporty ręcznie w kształcie, który parser czyta. Zmiana flag reportera, nazwy pliku `node-test.junit.xml` albo wersji Node lub Vitest (pole `file`, `ancestorTitles`, `--outputFile.json`) nie zmieni zielonego self-testu i wyjdzie dopiero w pełnym biegu bramki jako `FAIL npm-test` (`no Vitest JSON report`) albo `FAIL selftests` (`no node --test report`). Błąd jest głośny, nie cichy. Zakres poprawki: test xUnit, który uruchamia `run-all-check-selftests.ps1 -ToolsDir <folder tymczasowy z jednym checkiem z [switch]$SelfTest i jednym *.test.mjs> -OutputDir <folder>` i czyta `node-test.junit.xml`, oraz przypadek bramki z zapisanym prawdziwym raportem Vitest JSON.
+owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open

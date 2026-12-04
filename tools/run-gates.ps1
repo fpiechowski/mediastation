@@ -68,7 +68,8 @@
                      A name that a report has twice is one record (rows = 2): PASS when every row is PASS, FAIL when a row is FAIL, else SKIP. Names are compared ordinally.
                      vitest-edge.jsonl has the same form with "runner":"vitest-edge"; its step, npm-test-edge, does not exist yet (the epic of the page contract adds it), so the file does not exist.
       node.jsonl     (ticket 3.6) written by the step selftests from <LogDir>\selftests\node-test.junit.xml (the JUnit reporter of node --test): one record for each <testcase>, the name is
-                     `<file from the repository root>#<names of the <testsuite> elements above it and its own name, joined with ' > '>`; a child <skipped> (skip or todo) is SKIP, a <failure> or an
+                     `<file from the repository root>#<names of the <testsuite> and <testcase> elements above it (a subtest has the name of its parent test first) and its own name, joined
+                     with ' > '>`; a child <skipped> (skip or todo) is SKIP, a <failure> or an
                      <error> is FAIL, else PASS. Same form and same rule for a name that is reported twice.
     The step coverage-map reads these files (tools/test-coverage-map.ps1 -InventoryDir). The guards that find nothing fail: no Vitest report, no node report, a report without a test, a Vitest
     test file without a test (a load error: status failed) and a test file outside web/ are a FAIL of the step npm-test or selftests (reason `no Vitest JSON report`, `no node --test report`, ...).

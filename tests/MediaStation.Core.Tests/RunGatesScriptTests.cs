@@ -119,7 +119,9 @@ public class RunGatesScriptTests
         Assert.Single(Regex.Matches(script, Regex.Escape("$allowedSkipReasons = @('-NoDesktop', 'deferred DW-409')")));
         Assert.Contains("'npm-test-edge' = 'vitest-edge'", script, StringComparison.Ordinal);
         // The step npm-test-edge is not in the table of the steps yet (a later epic adds it), so the gate writes no vitest-edge file and prints no RUNNER vitest-edge line.
-        Assert.DoesNotContain(StepLines(), line => line.Contains("Name = 'npm-test-edge'", StringComparison.Ordinal));
+        Assert.False(
+            StepLines().Any(line => line.Contains("Name = 'npm-test-edge'", StringComparison.Ordinal)),
+            "the step npm-test-edge is added by epic-kontrakt-strony-headless: when it exists, change this test and add the self-test cases of its RUNNER vitest-edge line and its inventory file.");
     }
 
     [Fact]
