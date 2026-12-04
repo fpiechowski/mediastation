@@ -10,15 +10,16 @@
     or a task that is not its own, never changes a certificate or an Edge policy, and never opens the real Netflix. Every step writes a record to steps.jsonl.
       0. Preflight: foreground.lock free, the instance mutex `Local\MediaStation.SingleInstance` free, no MediaStation.exe, Edge installed, port 9232
          free and not a cdpPort of the user's apps.json; otherwise `VERDICT could not run: <reason>` (exit 2) before anything is built.
-      1. `tools/package.ps1 -Version 0.0.0-check.<ts>`, then `tools/install.ps1 -Package ... -InstallRoot <tmp>\install -DataRoot <tmp>\data -TaskName ...`.
-      2. `<tmp>\data\config` with one tile `{type: web, id: hotfix-check-web, service: hotfix-check, browser: edge, cdpPort: 9232}`; its driver manifest
+      1. `tools/package.ps1 -Version 0.0.0-check.<ts>`.
+      2. `tools/install.ps1 -Package ... -InstallRoot <tmp>\install -DataRoot <tmp>\data -TaskName ...`.
+      3. `<tmp>\data\config` with one tile `{type: web, id: hotfix-check-web, service: hotfix-check, browser: edge, cdpPort: 9232}`; its driver manifest
          in `<versionDir>\page\drivers\hotfix-check` has the start page `https://hotfix-check.mediastation.invalid/`. Before the task starts the check
          starts a browser of its own on about:blank and an interceptor that answers the held document request with tools/fixtures/hotfix-standin.html.
-      3. The task starts the supervisor and its child. The child adopts the browser (`appAdopted`), the page says `pageHello` with `driverVersion` 0.0.0.
-      4. Facts before: the folders of `<tmp>\install`, the hash of MediaStation.exe, the pids of the supervisor and the child.
-      5. The hotfix: `page\drivers\hotfix-check\manifest.json` gets `driverVersion` `0.0.0-hotfix.<ts>`, and `page\runtime.js` gets one line that adds
+      4. The task starts the supervisor and its child. The child adopts the browser (`appAdopted`), the page says `pageHello` with `driverVersion` 0.0.0.
+      5. Facts before: the folders of `<tmp>\install`, the hash of MediaStation.exe, the pids of the supervisor and the child.
+         Then the hotfix: `page\drivers\hotfix-check\manifest.json` gets `driverVersion` `0.0.0-hotfix.<ts>`, and `page\runtime.js` gets one line that adds
          `+runtime.<ts>` to the `driverVersion` of the page config. Each file is written beside the old one and moved over it.
-      6. The same path as the AppMenu: long OK on the tile, OK on the first item ("Restart"). The restart is tried once more after 3 s when the first
+      6. Restart: the same path as the AppMenu: long OK on the tile, OK on the first item ("Restart"). The restart is tried once more after 3 s when the first
          one is ignored or no `appStateChanged background>stopping` comes in 10 s.
       7. The log is scored (`Get-HotfixRunProblems`): `background>stopping {cause: RestartApp}`, a new `appLaunch`, `cdpConnected` with the new manifest
          version, `pageHello` with `0.0.0-hotfix.<ts>+runtime.<ts>` within 60 s, `starting>foreground`, no `start`, `stop` or supervisor entry after the
@@ -34,9 +35,17 @@
     `fetch-holds.jsonl`, `check-data-logs\`).
 
     -SelfTest needs no app, task, browser or account: the scoring runs on `tools/fixtures/check-hotfix-driver.fixture.jsonl` and short mutations of it
-    (exactly one problem each), and `Get-HotfixedRuntime` on two small scripts. Every case prints PASS or FAIL.
+    (exactly one problem each), and `Get-HotfixedRuntime` on two small scripts. Every case prints one `CASE PASS <case>` or `CASE FAIL <case>` line
+    (`Write-CaseResult`, AD-20). Two more cases run this script as a child of the same edition on a `foreground.lock` that this process holds, and check the
+    verdict and the STEP lines.
 
     Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (reason in the verdict).
+
+    Steps (AD-22): `$Steps` is the list 0 to 8 above, and a live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`,
+    after the cleanup and before the blank line, `Evidence:` and `VERDICT`). The result of a step is the one that its `Complete-Step` recorded: PASS without a problem,
+    FAIL with one. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin is COULD-NOT-RUN. When the run
+    stops before step 0 ends, every step is COULD-NOT-RUN, with the reason `lock` (foreground.lock held), `busy` (the instance mutex, a MediaStation.exe or port 9232),
+    or none (Edge is not installed, or port 9232 is a cdpPort of the user's apps.json).
 
 .PARAMETER SelfTest
     Runs the self-test and exits.
@@ -66,6 +75,12 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 Set-ChecksPSModulePath
 
+$Steps = @('0', '1', '2', '3', '4', '5', '6', '7', '8')
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that ended (PASS or FAIL), and the steps that began.
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+
 $MutexName = 'Local\MediaStation.SingleInstance'
 $DataFolders = @('config', 'data', 'profiles', 'logs')
 $AppId = 'hotfix-check-web'
@@ -74,7 +89,48 @@ $Port = 9232
 $OldDriverVersion = '0.0.0'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow; exit 2 }
+function Save-StepResult {
+    # The result of a step that ended: FAIL with a problem in -Found, else PASS (the rule of Complete-Step). It runs right after Complete-Step, before any throw.
+    param([string]$Id, [System.Collections.Generic.List[string]]$Found)
+    $stepResults[$Id] = if ($Found.Count -gt 0) { 'FAIL' } else { 'PASS' }
+}
+
+function Write-RunSteps {
+    # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
+    # -Results: step -> PASS or FAIL of a step that ended. -Begun: the steps that began. A step in -Results has that result. A step in -Begun with no result
+    # is FAIL (the run stopped in it). Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    param(
+        [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
+        [System.Collections.Generic.HashSet[string]]$Begun = $null,
+        [string]$Reason = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($id in $Steps) {
+        $why[$id] = ''
+        if ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id] }
+        elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
+        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+    }
+    Write-StepResult -Id '0' -Result $result['0'] -Reason $why['0'] -Ledger $Ledger
+    Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
+    Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger
+    Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger
+    Write-StepResult -Id '4' -Result $result['4'] -Reason $why['4'] -Ledger $Ledger
+    Write-StepResult -Id '5' -Result $result['5'] -Reason $why['5'] -Ledger $Ledger
+    Write-StepResult -Id '6' -Result $result['6'] -Reason $why['6'] -Ledger $Ledger
+    Write-StepResult -Id '7' -Result $result['7'] -Reason $why['7'] -Ledger $Ledger
+    Write-StepResult -Id '8' -Result $result['8'] -Reason $why['8'] -Ledger $Ledger
+}
+
+function Stop-CouldNotRun {
+    # Every "could not run" before step 0 ends here: the STEP COULD-NOT-RUN lines (with -StepReason 'lock' or 'busy', or none), then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-RunSteps -Reason $StepReason -Ledger $stepLedger
+    Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
+    exit 2
+}
 
 # --- Scoring: pure functions, shared by the live run and -SelfTest ---
 
@@ -187,10 +243,12 @@ function Get-HotfixRunProblems {
 function Invoke-SelfTest {
     $failed = New-Object System.Collections.Generic.List[string]
     $script:caseNo = 0
+    # One ledger for the run: a case name cannot be printed twice (Write-CaseResult throws).
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     function Assert-Case {
         param([string]$Name, [bool]$Ok, [string]$Detail = '')
         $script:caseNo++
-        if ($Ok) { Write-Host ("PASS {0}" -f $Name) } else { Write-Host ("FAIL {0} {1}" -f $Name, $Detail) -ForegroundColor Red; $failed.Add($Name) }
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger } else { Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger; $failed.Add($Name) }
     }
     function Assert-One {
         param([string]$Name, [object[]]$Problems, [string]$Needle)
@@ -287,6 +345,72 @@ function Invoke-SelfTest {
     $unresolved = @($called | Where-Object { $ownNames -cnotcontains $_ -and $null -eq (Get-Command -Name $_ -ErrorAction SilentlyContinue) })
     Assert-Case 'every command the script calls resolves (own function, module export or cmdlet)' ($unresolved.Count -eq 0) ('not found: ' + ($unresolved -join ', '))
 
+    # AD-22: the STEP lines of Write-RunSteps for the facts of a run, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
+    function Get-RunStepLines {
+        param([string[]]$Pass = @(), [string[]]$Fail = @(), [string[]]$Begun = @(), [string]$Reason = '')
+        $results = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Pass) { $results[$id] = 'PASS' }
+        foreach ($id in $Fail) { $results[$id] = 'FAIL' }
+        # Not `$begun`: a variable name has no case, so it would be the parameter $Begun.
+        $begunSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Begun) { [void]$begunSet.Add($id) }
+        $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        return @(& { Write-RunSteps -Results $results -Begun $begunSet -Reason $Reason -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+    }
+    function Assert-StepLines {
+        # -Default is the end of the line of each step (for example 'PASS'), -Tail the end of the line of the steps that differ, by step.
+        param([string]$Name, [string[]]$Lines, [string]$Default, [hashtable]$Tail = @{}, [bool]$InOrder = $true)
+        $expected = @($Steps | ForEach-Object { if ($Tail.ContainsKey($_)) { "STEP $_ $($Tail[$_])" } else { "STEP $_ $Default" } })
+        $problems = @(Get-StepLineProblems -Lines $Lines -Steps $Steps)
+        Assert-Case $Name (($Lines -join "`n") -ceq ($expected -join "`n") -and $problems.Count -eq 0 -and $InOrder) "STEP lines [$($Lines -join ' | ')], expected [$($expected -join ' | ')], problems [$($problems -join ' | ')], before the VERDICT line $InOrder"
+    }
+    $all = @('0', '1', '2', '3', '4', '5', '6', '7', '8')
+    Assert-StepLines 'steps: a full run' (Get-RunStepLines -Pass $all) 'PASS'
+    Assert-StepLines 'steps: a problem in step 7' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '5', '6', '8') -Fail @('7')) 'PASS' @{ '7' = 'FAIL' }
+    Assert-StepLines 'steps: the first start failed' (Get-RunStepLines -Pass @('0', '1', '2', '3', '8') -Fail @('4') -Begun @('1', '2', '3', '4', '8')) 'COULD-NOT-RUN' @{ '0' = 'PASS'; '1' = 'PASS'; '2' = 'PASS'; '3' = 'PASS'; '4' = 'FAIL'; '8' = 'PASS' }
+    Assert-StepLines 'steps: run aborted in step 5' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '8') -Begun @('1', '2', '3', '4', '5', '8')) 'PASS' @{ '5' = 'FAIL'; '6' = 'COULD-NOT-RUN'; '7' = 'COULD-NOT-RUN' }
+    Assert-StepLines 'steps: a cleanup problem' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '5', '6', '7') -Fail @('8')) 'PASS' @{ '8' = 'FAIL' }
+    Assert-StepLines 'steps: lock' (Get-RunStepLines -Reason 'lock') 'COULD-NOT-RUN lock'
+    Assert-StepLines 'steps: busy' (Get-RunStepLines -Reason 'busy') 'COULD-NOT-RUN busy'
+
+    # AD-22: this script as a child of this edition on a foreground.lock that this process holds. The lock is the first step of the preflight and the run creates
+    # nothing before it, so the child ends at once: exit 2, one VERDICT line, no logs and no evidence folder. The other preflight exits stay in-process
+    # (the child would reject a real start of MediaStation or touch a port of this machine).
+    $lockWork = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Temp\ms-check-hotfix-selftest-lock-' + [guid]::NewGuid().ToString('N'))
+    try {
+        [void](New-Item -ItemType Directory -Path $lockWork -Force)
+        $lockFile = Join-Path $lockWork 'foreground.lock'
+        [System.IO.File]::WriteAllText($lockFile, (@{ pid = $PID; startedAt = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress))
+        $childOut = @()
+        $childCode = -1
+        $childNote = ''
+        if ((Get-ForegroundLockState -Path $lockFile -OwnerPid 0) -cne 'held') { $childNote = 'the lock file is not held; the child was not started' }
+        else {
+            $edition = (Get-Process -Id $PID).Path
+            $savedPreference = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -LockPath $lockFile -LockWaitMinutes 0 -LogsDir (Join-Path $lockWork 'logs') -EvidenceDir (Join-Path $lockWork 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+                $childCode = $LASTEXITCODE
+            }
+            finally { $ErrorActionPreference = $savedPreference }
+            $childNote = "exit $childCode, output [$($childOut -join ' | ')]"
+        }
+        $verdicts = @($childOut | Where-Object { $_.StartsWith('VERDICT ', [StringComparison]::Ordinal) })
+        $stepLines = @($childOut | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $seenVerdict = $false
+        $late = $false
+        foreach ($line in $childOut) {
+            if ($line.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
+            elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
+        }
+        $noFolders = -not (Test-Path -LiteralPath (Join-Path $lockWork 'evidence')) -and -not (Test-Path -LiteralPath (Join-Path $lockWork 'logs'))
+        Assert-Case 'held foreground.lock' ($childCode -eq 2 -and $verdicts.Count -eq 1 -and $verdicts[0] -ceq 'VERDICT could not run: foreground.lock still held after 0 minutes' -and $noFolders) $(if ($childNote -like 'the lock file is not held*') { $childNote } else { "$childNote, evidence or logs folder left: $(-not $noFolders)" })
+        if ($childNote -like 'the lock file is not held*') { Assert-Case 'steps: held foreground.lock' $false $childNote }
+        else { Assert-StepLines 'steps: held foreground.lock' $stepLines 'COULD-NOT-RUN lock' @{} ($seenVerdict -and -not $late) }
+    }
+    finally { if (Test-Path -LiteralPath $lockWork) { Remove-Item -LiteralPath $lockWork -Recurse -Force -ErrorAction SilentlyContinue } }
+
     Write-Host ''
     if ($failed.Count -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1} cases" -f $failed.Count, $script:caseNo) -ForegroundColor Red; return 1 }
     Write-Host ("SELFTEST PASS: {0} cases" -f $script:caseNo) -ForegroundColor Green
@@ -346,16 +470,16 @@ function Write-FileBeside {
 # --- Preflight (before anything is built) ---
 
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
 $mutexProbe = $null
 $mutexExists = [System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)
 if ($mutexExists) { $mutexProbe.Dispose() }
 $running = @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'")
 $preflight = Get-PreflightReason -MutexExists $mutexExists -Processes $running -TempRoot $tmp
-if ($preflight) { Stop-CouldNotRun $preflight }
+if ($preflight) { Stop-CouldNotRun $preflight -StepReason 'busy' }
 $edgeExe = Get-CheckEdgeExe
 if ($edgeExe.Length -eq 0) { Stop-CouldNotRun 'Edge is not installed' }
-if (Test-TcpPortListening -Port $Port) { Stop-CouldNotRun "port $Port is busy" }
+if (Test-TcpPortListening -Port $Port) { Stop-CouldNotRun "port $Port is busy" -StepReason 'busy' }
 $configDir = Join-Path $userDataRoot 'config'
 if (@(Get-UserCdpPorts -ConfigDir $configDir) -contains $Port) { Stop-CouldNotRun "port $Port is a cdpPort in the apps.json of the user" }
 
@@ -368,6 +492,7 @@ $installRootExisted = Test-Path -LiteralPath (Join-Path $localApp 'Programs\Medi
 # What the check must leave as it found it (AD-13): no certificate and no Edge policy changes, read again in the cleanup.
 $trustBefore = Get-TrustSnapshot
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; programsFolderExisted = $installRootExisted; userFoldersAbsent = $userFoldersAbsent })
+$stepResults['0'] = 'PASS'
 Note ("machine {0} / {1} / {2}; version {3}; task {4}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $version, $taskName)
 $notBefore = [DateTimeOffset]::UtcNow.AddSeconds(-1)
 $interceptor = $null
@@ -376,7 +501,8 @@ $taskRegistered = $false
 try {
     [void](New-Item -ItemType Directory -Path $tmp -Force)
 
-    # --- 1. Package and install into the data root of the check ---
+    # --- 1. Package ---
+    [void]$stepsBegun.Add('1')
     $found = New-Found
     $pkgDir = Join-Path $tmp 'pkg'
     $pkg = Invoke-ToolScript (Join-Path $PSScriptRoot 'package.ps1') @('-Version', $version, '-OutDir', $pkgDir)
@@ -385,8 +511,11 @@ try {
     if ($pkg.ExitCode -ne 0) { $found.Add("package.ps1 exit $($pkg.ExitCode)") }
     elseif (-not (Test-Path -LiteralPath $zip)) { $found.Add("no zip at $zip") }
     Complete-Step -Failures $failures -Name '1 package' -Found $found -Detail $zip
+    Save-StepResult -Id '1' -Found $found
     if ($found.Count -gt 0) { throw 'no package, the next steps cannot run' }
 
+    # --- 2. Install into the data root of the check ---
+    [void]$stepsBegun.Add('2')
     $found = New-Found
     $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'install-output.txt'), [string[]]$install.Output, $utf8)
@@ -401,9 +530,11 @@ try {
     if (-not $taskRegistered) { $found.Add("the task $taskName is not registered") }
     else { foreach ($problem in (Get-TaskProblems -Facts (Get-TaskFacts -TaskName $taskName) -ExePath $exePath -VersionDir $versionDir -User $user)) { $found.Add($problem) } }
     Complete-Step -Failures $failures -Name '2 install' -Found $found -Detail $versionDir
+    Save-StepResult -Id '2' -Found $found
     if ($found.Count -gt 0) { throw 'the install is not as the check needs it, the next steps cannot run' }
 
     # --- 3. The tile, its driver and the browser of the check ---
+    [void]$stepsBegun.Add('3')
     $found = New-Found
     [void](Write-SlowPageDriver -AppDir $versionDir -Service $Service)
     $origin = Get-SlowPageOrigin -Service $Service
@@ -421,8 +552,10 @@ try {
     Note ("browser pid {0}, root {1}, port {2}; interceptor pid {3}, origin {4}" -f $browser.pid, $oldRootPid, $Port, $interceptor.pid, $origin)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '3 browser'; browserPid = $browser.pid; rootPid = $oldRootPid; port = $Port; profile = $profile; interceptorPid = $interceptor.pid; origin = $origin })
     Complete-Step -Failures $failures -Name '3 tile and browser' -Found $found
+    Save-StepResult -Id '3' -Found $found
 
     # --- 4. The first start: the child adopts the browser and the page says hello with the old driver ---
+    [void]$stepsBegun.Add('4')
     $found = New-Found
     Note "Start-ScheduledTask $taskName"
     Start-ScheduledTask -TaskName $taskName
@@ -442,9 +575,11 @@ try {
         if (-not (Wait-For -Seconds 15 -What 'the tile in background' -Condition { @(Get-TileEntries -Since $epoch -Msg 'appStateChanged' | Where-Object { [string]$_.data.to -ieq 'background' }).Count -ge 1 })) { $found.Add('the tile is not in background within 15 s of the page session') }
     }
     Complete-Step -Failures $failures -Name '4 first start (old driver)' -Found $found
+    Save-StepResult -Id '4' -Found $found
     if ($found.Count -gt 0) { throw 'the first start did not reach the old driver, no hotfix to make' }
 
     # --- 5. Facts before, then the hotfix of the two files ---
+    [void]$stepsBegun.Add('5')
     $found = New-Found
     $factsBefore = Get-InstallFacts -SupervisorPid $sPid -ChildPid $cPid
     $hotfixStamp = [DateTime]::UtcNow.ToString('yyyyMMddHHmmss')
@@ -466,8 +601,10 @@ try {
     Note "hotfix written: manifest driverVersion $manifestVersion, runtime marker $runtimeMarker"
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '5 hotfix'; manifestVersion = $manifestVersion; runtimeMarker = $runtimeMarker; before = $factsBefore })
     Complete-Step -Failures $failures -Name '5 hotfix of page\' -Found $found
+    Save-StepResult -Id '5' -Found $found
 
     # --- 6. Restart from the AppMenu: long OK on the tile, OK on the first item ---
+    [void]$stepsBegun.Add('6')
     $found = New-Found
     $mark = [DateTimeOffset]::UtcNow
     $childProcess = Get-Process -Id $cPid
@@ -488,8 +625,10 @@ try {
         $found.Add("Restart did not reach background>stopping within 10 s of two tries (intentIgnored: [$($why -join '; ')])")
     }
     Complete-Step -Failures $failures -Name '6 Restart from the AppMenu' -Found $found
+    Save-StepResult -Id '6' -Found $found
 
     # --- 7. The new document: the hello with the marker, then the score ---
+    [void]$stepsBegun.Add('7')
     $found = New-Found
     $gotHello = Wait-For -Seconds 60 -What 'pageHello with the marker' -Condition { @(Get-TileEntries -Since $mark -Msg 'pageHello' | Where-Object { [string]$_.data.driverVersion -ceq $expectedHello }).Count -ge 1 }
     if (-not $gotHello) { Note 'no pageHello with the marker within 60 s' }
@@ -502,6 +641,7 @@ try {
     foreach ($problem in (Get-FetchHoldProblems -Holds $holds -Origin $origin -Expected 1 -MinHeldMs 400)) { $found.Add($problem) }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '7 evidence'; helloWithMarker = $gotHello; expectedHello = $expectedHello; after = $factsAfter; holds = $holds })
     Complete-Step -Failures $failures -Name '7 hotfix in place (log and facts)' -Found $found
+    Save-StepResult -Id '7' -Found $found
     $remarks.Add("The physical remote (Action from InputHub through keybd_event) and the real Netflix after a hotfix: not applicable on this machine; they go to the user's batch acceptance on UM760")
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'physical remote and real Netflix'; status = 'notApplicable'; reason = "the physical remote and the real Netflix after a hotfix go to the user's batch acceptance on UM760" })
 }
@@ -510,6 +650,7 @@ catch {
 }
 finally {
     # --- 8. Clean up: only what this run created ---
+    [void]$stepsBegun.Add('8')
     $stepFound = New-Found
     if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
         try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
@@ -546,8 +687,10 @@ finally {
     if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
     if (Test-TcpPortListening -Port $Port) { $stepFound.Add("port $Port still listens after the run") }
     Complete-Step -Failures $failures -Name '8 cleanup' -Found $stepFound
+    Save-StepResult -Id '8' -Found $stepFound
 }
 
+Write-RunSteps -Results $stepResults -Begun $stepsBegun -Ledger $stepLedger
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 foreach ($remark in $remarks) { Write-Host ('REMARK: ' + $remark) -ForegroundColor Yellow }
