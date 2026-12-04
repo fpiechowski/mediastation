@@ -2,7 +2,7 @@
 
 The coverage map says, for each step of a live check and each desktop test, what covers it. It is defined by AD-22 in `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`. The map test is `tools/test-coverage-map.ps1` (ticket 3.3); it is the last step of the gate, `coverage-map`, and it checks this schema. A rule here that the test does not check yet is marked "not checked yet".
 
-The file is JSON, ASCII only, with no BOM (the map test does not check the encoding yet: DW-NEW-3.3-1). Windows PowerShell 5.1 (`ConvertFrom-Json`), PowerShell 7 and Node (`JSON.parse`) all read it.
+The file is JSON, ASCII only, with no BOM (the map test does not check the encoding yet: DW-425). Windows PowerShell 5.1 (`ConvertFrom-Json`), PowerShell 7 and Node (`JSON.parse`) all read it.
 
 ## File
 

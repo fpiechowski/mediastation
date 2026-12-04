@@ -16,7 +16,7 @@
     level, with a literal @('<id>', ...) of strings without doubles. Each step of such a check has one item `<check>#<step>`, and each item `<check>#<step>` has a
     step in a declaration (bijection). All comparisons of ids and steps are ordinal (case-sensitive).
 
-    Not checked yet: the encoding of the map file (ASCII only, no BOM: DW-NEW-3.3-1), the inventory of the tests (3.5), the items `desktop:` against their source (3.20, 3.21), a call of Write-StepResult for each step
+    Not checked yet: the encoding of the map file (ASCII only, no BOM: DW-425), the inventory of the tests (3.5), the items `desktop:` against their source (3.20, 3.21), a call of Write-StepResult for each step
     and a check without `$Steps` (3.22). An item `desktop:` gets the schema check only.
 
     Output: one line `FAIL <where>: <problem>` for each problem (<where> is the id of an item, the name of a check without .ps1, or `map`), then

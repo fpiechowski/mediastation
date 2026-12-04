@@ -4612,7 +4612,7 @@ reason: Ticket backlog-31 dodał kanał `prerelease`: Updater czyta wtedy `relea
 owner: Backlog Lead
 status: open
 
-### DW-NEW-3.3-1: Test mapy `tools/test-coverage-map.ps1` nie sprawdza kodowania pliku `tools/coverage-map.json` (tylko ASCII, bez BOM), choć schemat to wymaga.
+### DW-425: Test mapy `tools/test-coverage-map.ps1` nie sprawdza kodowania pliku `tools/coverage-map.json` (tylko ASCII, bez BOM), choć schemat to wymaga.
 origin: 3.3 (test mapy jako ostatni krok bramki), 2026-12-04 (auto), Dev 3.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/test-coverage-map.ps1` (`Get-CoverageMapReport`, odczyt `ReadAllText`), `tools/coverage-map.schema.md` (zdanie o pliku JSON)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-tracer-test-mapy-jako-ostatni-wiersz-tabeli-krokow-bramki-plan.md` (przegląd, wiersz Triage Log)
@@ -4621,7 +4621,7 @@ reason: `ReadAllText` zdejmuje BOM po cichu, więc mapa z BOM albo ze znakiem sp
 owner: epic-mapa-pokrycia (Epic Lead decyduje; naturalny kandydat: bilet 3.5, który czyta mapę w Node)
 status: open
 
-### DW-NEW-3.3-2: Test xUnit self-testu mapy sprawdza tylko dolną granicę liczby przypadków, nie nazwy przypadków.
+### DW-426: Test xUnit self-testu mapy sprawdza tylko dolną granicę liczby przypadków, nie nazwy przypadków.
 origin: 3.3 (test mapy jako ostatni krok bramki), 2026-12-04 (auto), Review 3.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs` (`MinimumCases`, test `The_self_test_of_the_map_test_exits_0_and_prints_SELFTEST_PASS`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-tracer-test-mapy-jako-ostatni-wiersz-tabeli-krokow-bramki-plan.md` (`## Independent review`)
@@ -4630,7 +4630,7 @@ reason: Test wymaga `SELFTEST PASS: <n> cases` z `n >= 58`. Gdy ktoś zastąpi p
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
 
-### DW-NEW-3.3-3: Wynik parsowania checków w teście mapy zależy od edycji PowerShell, w której biegnie bramka.
+### DW-427: Wynik parsowania checków w teście mapy zależy od edycji PowerShell, w której biegnie bramka.
 origin: 3.3 (test mapy jako ostatni krok bramki), 2026-12-04 (auto), Review 3.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/test-coverage-map.ps1` (`Get-StepsDeclaration`, `Parser.ParseFile`), `tools/run-gates.ps1` (wiersz `coverage-map`, `Tool = 'shell'`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-tracer-test-mapy-jako-ostatni-wiersz-tabeli-krokow-bramki-plan.md` (`## Independent review`)

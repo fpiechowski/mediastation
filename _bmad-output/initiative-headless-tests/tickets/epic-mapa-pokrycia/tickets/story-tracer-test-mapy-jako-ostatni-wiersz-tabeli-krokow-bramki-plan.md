@@ -123,7 +123,7 @@ Etap dev (bmad-build-auto, `3.3 full`), ran on ALDER (B760 Pro RS/D4), baza `6ba
 - verdicts: 27 findings — high 0, medium 4, low 20, false 3, maybe-false 0 (wiersze „powtórzenie” mają werdykt wiersza, który powtarzają)
 - findings:
   - `[low]` `[reject]` Blind: `coverage-map` nie jest ostatnim, co biegnie, bo `Invoke-EdgeStep` woła się po krokach — opis i test mówią „ostatni wiersz tabeli”, a `Invoke-EdgeStep` nic nie drukuje; miejsce kroku Edge ustali jego epika (kontrakt: `Invoke-EdgeStep` bez zmian).
-  - `[low]` `[reject]` Blind: test mapy nie sprawdza kodowania pliku mapy (ASCII, bez BOM) — rzecz prawdziwa, ale poprawka dodaje przypadek self-testu, więc zmienia liczbę 30 z macierzy i z AC; zapisane jako DW-NEW-3.3-1 i zdanie „nie sprawdzane jeszcze” w schemacie.
+  - `[low]` `[reject]` Blind: test mapy nie sprawdza kodowania pliku mapy (ASCII, bez BOM) — rzecz prawdziwa, ale poprawka dodaje przypadek self-testu, więc zmienia liczbę 30 z macierzy i z AC; zapisane jako DW-425 i zdanie „nie sprawdzane jeszcze” w schemacie.
   - `[low]` `[reject]` Blind: brak przypadków dla części reguł (`$steps` w funkcji, nieznane pole najwyższego poziomu, `items` nie tablica, zły `owner`, wspólny prefiks `run`, biały znak w `desktop:`) — przypadek repo-copy biegnie na prawdziwych checkach `check-browserhost-*` z lokalnym `$steps`, więc ta reguła ma dowód; reszta wymaga nowych przypadków poza macierzą.
   - `[low]` `[reject]` Blind: `$Steps` w `if`, `try` albo bloku nazwanym liczy się jak brak deklaracji — to opisana granica (schemat, 3.22 zajmie się checkiem bez `$Steps`).
   - `[low]` `[reject]` Blind: self-test zależy od pozycji `#1..#4`, `#7` prawdziwej mapy — tego chce macierz kontraktu („kopia mapy repo”); ryzyko resztkowe opisane niżej.
@@ -134,7 +134,7 @@ Etap dev (bmad-build-auto, `3.3 full`), ran on ALDER (B760 Pro RS/D4), baza `6ba
   - `[false]` `[reject]` Blind: zmiana `#6` na `live-only` nie jest zapisana — jest w Design Notes planu („Pozycja `#6`”), w `reason` pozycji i w tym Implementation Notes; kontrakt ją nakazuje.
   - `[low]` `[reject]` Blind: `Invoke-GateStep` bierze ostatnią linię `MAP` bez porównania z `MAPTEST`; liczba „14” w komentarzach; numeracja kroków 9 przed 8; dwie puste linie po usunięciu `Invoke-MapStep` — kod wyjścia kroku i tak decyduje o PASS; kolejność akapitów i puste linie poprawione (091cc57), reszta kosmetyka.
   - `[medium]` `[patch]` Edge: mapa, która parsuje się do `$null` (`null`, pusty plik), daje `MAPTEST PASS` bez linii `MAP` — dodany `FAIL map: the file has no top-level object`; sprawdzone ręcznie w pwsh i w 5.1 (091cc57).
-  - `[low]` `[reject]` Edge: BOM albo znak spoza ASCII w mapie przechodzi test — powtórzenie wiersza 2 (DW-NEW-3.3-1).
+  - `[low]` `[reject]` Edge: BOM albo znak spoza ASCII w mapie przechodzi test — powtórzenie wiersza 2 (DW-425).
   - `[low]` `[reject]` Edge (dup): self-test przywiązany do prawdziwej mapy — powtórzenie wiersza 5.
   - `[medium]` `[patch]` Edge: przypadek ujemny sprawdza tylko prefiks `FAIL <where>: `, więc może przejść z innego powodu — każdy przypadek ma pole `Text` z treścią problemu, które linia musi zawierać (091cc57).
   - `[low]` `[reject]` Edge: `ParseFile` rzuca na pliku, którego nie da się odczytać — wyjątek kończy skrypt z kodem różnym od 0 i bez linii `MAP`, więc krok bramki jest FAIL (strażnik zadziała).
@@ -207,9 +207,9 @@ Status: built. Commity: `be90e9a1d34cb3937f9890c8bc9ca43c03422b26` (kod), `091cc
 
 **Zmiana:** nowy `tools/test-coverage-map.ps1` (schemat mapy i bijekcja kroków z `$Steps` przez AST, linia `MAP covered=<n> live-only=<n> gap=<n>`, `-SelfTest` z 30 przypadkami); `tools/run-gates.ps1` z ostatnim wierszem `coverage-map`, linią `MAP` przed `GATE` i bez `Invoke-MapStep` (32 przypadki self-testu); pozycja `check-release-package#6` na `live-only`; schemat mapy dopasowany; trzy klasy testów xUnit (`CoverageMapTestScriptTests` nowa, `RunGatesScriptTests`, `RunGatesSelfTestTests`).
 
-**Pliki:** `tools/test-coverage-map.ps1` (nowy), `tools/run-gates.ps1`, `tools/coverage-map.json`, `tools/coverage-map.schema.md`, `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs` (nowy), `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (wpis `DW-NEW-3.3-1`), ten plan.
+**Pliki:** `tools/test-coverage-map.ps1` (nowy), `tools/run-gates.ps1`, `tools/coverage-map.json`, `tools/coverage-map.schema.md`, `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs` (nowy), `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (wpis `DW-425`), ten plan.
 
-**Przegląd (thorough, 4 soczewki):** 27 wierszy w Triage Log. Poprawione (patch): 4 medium (pusta mapa `null`; przypadki ujemne bez treści problemu, w tym `no-status` i `bad-status`; brak testu zwykłego biegu skryptu), 3 low (wzorce `\z`, tekst wyjątku w jednej linii, test kolejności kroków) oraz kolejność akapitów i puste linie w nagłówku. Odrzucone z powodem: 20 low i 3 false, każdy w logu; w tym kodowanie pliku mapy (ASCII, bez BOM), które dostało `DW-NEW-3.3-1` zamiast przypadku, bo przypadek zmieniłby liczbę 30 z macierzy i z AC. Zdeferowane do `deferred`: nic.
+**Przegląd (thorough, 4 soczewki):** 27 wierszy w Triage Log. Poprawione (patch): 4 medium (pusta mapa `null`; przypadki ujemne bez treści problemu, w tym `no-status` i `bad-status`; brak testu zwykłego biegu skryptu), 3 low (wzorce `\z`, tekst wyjątku w jednej linii, test kolejności kroków) oraz kolejność akapitów i puste linie w nagłówku. Odrzucone z powodem: 20 low i 3 false, każdy w logu; w tym kodowanie pliku mapy (ASCII, bez BOM), które dostało `DW-425` zamiast przypadku, bo przypadek zmieniłby liczbę 30 z macierzy i z AC. Zdeferowane do `deferred`: nic.
 
 **Weryfikacja:** patrz `## Verification` (rekord biegów): test mapy i oba self-testy zielone w pwsh i w 5.1, `dotnet test` 5990 zielonych, pełna bramka `GATE PASS`, `PASS coverage-map 0.7 s`. Matrix Test Audit: każdy z 30 przypadków macierzy testu mapy i 3 przypadki bramki (`all-pass`, `map-fail`, `no-map-line`) ma test, który biegł i przeszedł (self-test przez `CoverageMapTestScriptTests` i `RunGatesSelfTestTests` w kroku `dotnet-test`).
 
@@ -232,12 +232,12 @@ Etap przeglądu (bmad-review, pełny: soczewki adversarial, edge-case-hunter, ve
 - `[patch]` edge 12: deklaracja w bloku `begin` albo `process` i przedrostki `global:`, `local:` nie były widoczne. Teraz test czyta instrukcje wszystkich bloków najwyższego poziomu i trzy przedrostki zakresu.
 - `[patch]` edge (claim, schemat): schemat mówił o regułach, których test nie sprawdza. Teraz „not checked yet” przy: `id` nigdy nie używany ponownie, dwie formy `desktop:`, forma `<id>` dla każdego runnera; zdanie o nazwie pliku checku i o porównaniu z wielkością liter.
 - `[patch]` adversarial 10: w `map-fail` warunek `Has` dla linii `MAP` spełnia też ogon logu kroku; dowodem jest tylko `Order`. Komentarz w `run-gates.ps1` mówi, żeby zostawić `Order`.
-- `[defer]` edge 13: test xUnit sprawdza tylko dolną granicę liczby przypadków, nie nazwy z AC 2 → `DW-NEW-3.3-2`.
-- `[defer]` adversarial 11: wynik `ParseFile` zależy od edycji hosta bramki → `DW-NEW-3.3-3`.
+- `[defer]` edge 13: test xUnit sprawdza tylko dolną granicę liczby przypadków, nie nazwy z AC 2 → `DW-426`.
+- `[defer]` adversarial 11: wynik `ParseFile` zależy od edycji hosta bramki → `DW-427`.
 - `[reject]` edge 6 (gałąź `BareWord`): `@(abc)` to polecenie, nie stała tekstowa, więc reguła literału już daje `FAIL`; w trybie wyrażenia element `BareWord` w `@(...)` nie powstaje, gałąź zostaje jako straż.
 - `[reject]` edge (claim, `Text` tylko dla reguł macierzy) i edge (claim, `null` tylko ręcznie): pokryte poprawkami wyżej (przypadki `null-map` i reguły bez przypadku).
 
-**Decyzja (2026-12-04 (auto), Review 3.3, ran on ALDER):** AC 2 i `## Verification` mówią `SELFTEST PASS: 30 cases`. Po przeglądzie self-test ma 58 przypadków: 30 z macierzy (bez zmian nazw i reguł) i 28 z przeglądu. Powód: przegląd mutacją pokazał reguły bez ochrony, a powód odrzucenia z pierwszego przeglądu („zmienia liczbę 30”) blokował dowód reguł, które schemat opisuje jako sprawdzane. `DW-NEW-3.3-1` (kodowanie pliku mapy) zostaje otwarte; jego powód „zmienia liczbę 30” już nie obowiązuje.
+**Decyzja (2026-12-04 (auto), Review 3.3, ran on ALDER):** AC 2 i `## Verification` mówią `SELFTEST PASS: 30 cases`. Po przeglądzie self-test ma 58 przypadków: 30 z macierzy (bez zmian nazw i reguł) i 28 z przeglądu. Powód: przegląd mutacją pokazał reguły bez ochrony, a powód odrzucenia z pierwszego przeglądu („zmienia liczbę 30”) blokował dowód reguł, które schemat opisuje jako sprawdzane. `DW-425` (kodowanie pliku mapy) zostaje otwarte; jego powód „zmienia liczbę 30” już nie obowiązuje.
 
 **Commit poprawek:** `28e1ffb` (`tools/test-coverage-map.ps1`, `tools/run-gates.ps1`, `tools/coverage-map.schema.md`, `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs`).
 
@@ -252,4 +252,4 @@ Etap przeglądu (bmad-review, pełny: soczewki adversarial, edge-case-hunter, ve
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.3-review *> %TEMP%\mediastation-briefs\3.3-review-gate.log` (świeży folder, raz, po ostatniej zmianie kodu) -- exit 0; `PASS coverage-map 0.7 s` po `PASS check-log-append [7]`; `DOTNET passed=5990 failed=0 skipped=0 desktopExcluded=110`; `CHECKS runs=14 failed=0 desktopExcluded=30`; `MAP covered=2 live-only=4 gap=0`; ostatnia linia `GATE PASS`.
 - Żywe pozycje: `not-applicable`, powód `live checks off` (`tools/check-release-package.ps1 -Version 0.0.0-test.1` i pozycje `live-only` mapy).
 
-**Status po przeglądzie:** done. Brak otwartych poprawek; zdeferowane `DW-NEW-3.3-2` i `DW-NEW-3.3-3` w `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (tam jest też `DW-NEW-3.3-1`; plik `initiative-headless-tests/deferred-work.md` nie istnieje).
+**Status po przeglądzie:** done. Brak otwartych poprawek; zdeferowane `DW-426` i `DW-427` w `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (tam jest też `DW-425`; plik `initiative-headless-tests/deferred-work.md` nie istnieje).
