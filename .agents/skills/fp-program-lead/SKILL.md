@@ -36,9 +36,18 @@ With `{workflow.live_checks}` false, you may launch it beside the running Initia
 
 The Initiative Lead's brief opens with "Use the `fp-initiative-lead` skill for this task: invoke it before doing anything else, as Initiative Lead of `<initiative>`", carries the user's idea, the decisions already taken for it, and this session as its parent; title `Initiative lead: <initiative>`, the `initiative-lead` route.
 
+## The Process Lead
+
+The agent layer (the `fp-*` skills, the overrides, `AGENTS.md`, BMad updates, the Lead tooling) belongs to the Process Lead (`fp-process-lead`), your child beside the Initiative and Backlog Leads. Route to it without judging:
+
+- each `process: <request>` line under `Open` of a handoff or a `[status]` that reaches you, and each `[status] process`, goes unchanged, with the `From:` of the message it came in, to the Process Lead with `send_prompt` (`messageKind: "instruction"`); requests of one handoff go in one message. A process change the user asks of you goes the same way.
+- The Process Lead is the session in `list_spawned_sessions` whose title starts with `Process lead:`. None there, but one the user started runs (`list_recent_sessions` with that query and `searchField: "title"`, not archived): send the requests there, with the line "Report this request to `<your sessionId>`". None at all: launch it, with the requests in its brief: brief opening with "Use the `fp-process-lead` skill for this task: invoke it before doing anything else, as Process Lead", this session as its parent, no `Mode:` line (its sessions are always `headless`); title `Process lead: <project_name>`, the `process-lead` route, no worktree.
+- Its `[handoff] Process: <slug>`, one per request: record it in your state file; its `Open` goes on as any `Open` does, without its `process:` lines, which it owns.
+- Its `[status] instructions-changed`: act on it and send it on to your other child Leads, as `{core}/SKILL.md` ("Instructions changed") says; not back to the Process Lead.
+
 ## Relaying
 
-As top Lead, relay as `{core}/SKILL.md` ("The user") says: one `notify_user` with the decision, the options, the recommendation and the session to open, then end your turn. Send the user's reply to the Initiative Lead with `send_prompt` (`messageKind: "instruction"`), quoted and dated.
+As top Lead, relay as `{core}/SKILL.md` ("The user") says: one `notify_user` with the decision, the options, the recommendation and the session to open, then end your turn. Send the user's reply to the child Lead you relayed the question from (the Initiative, Backlog or Process Lead) with `send_prompt` (`messageKind: "instruction"`), quoted and dated.
 
 When the user asks how far the run is, answer from the state files down the tree (`{workflow.briefs_folder}/*-state.md`, `{core}/references/sessions.md`, "The reporting contract") and the phase, not by asking the Leads below: a question wakes each of them for nothing.
 

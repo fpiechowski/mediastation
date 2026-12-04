@@ -1,7 +1,7 @@
 # DO NOT EDIT -- overwritten on every update.
 #
 # Customization surface for the fp Leads (fp-program-lead, fp-initiative-lead, fp-epic-lead,
-# fp-backlog-lead, fp-ticket-lead), which all resolve it.
+# fp-backlog-lead, fp-ticket-lead, fp-process-lead), which all resolve it.
 # Team overrides:     {project-root}/_bmad/custom/fp-lead-core.toml
 # Personal overrides: {project-root}/_bmad/custom/fp-lead-core.user.toml
 #
@@ -77,6 +77,8 @@ initiative-lead = { model = "claude-code:opus", effort = "medium" }
 epic-lead = { model = "claude-code:opus", effort = "high" }
 backlog-lead = { model = "claude-code:opus", effort = "high" }
 ticket-lead = { model = "claude-code:sonnet", effort = "low" }
+# The Process Lead delegates every change to the agent layer, then merges and relays it.
+process-lead = { model = "claude-code:opus", effort = "medium" }
 bmad-agent-po = { model = "claude-code:opus", effort = "medium" }
 # The stages of one unattended ticket build (fp-ticket-lead) go by stage, not by skill: the plan stage
 # investigates and plans (bmad-build-auto, halted after planning); the dev stage implements, verifies
