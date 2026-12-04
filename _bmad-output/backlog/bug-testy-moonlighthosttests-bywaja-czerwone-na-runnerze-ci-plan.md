@@ -3,7 +3,7 @@ title: 'Testy MoonlightHostTests bywają czerwone na runnerze CI: Rig.AdvanceUnt
 type: bugfix
 ticket: 32
 created: '2026-12-04'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '53068e122dfe2cf5de5408a9c0561f94457dd9c4'
 route: full
 route_source: pinned
