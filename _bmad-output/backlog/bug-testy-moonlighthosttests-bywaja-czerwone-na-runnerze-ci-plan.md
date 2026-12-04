@@ -3,7 +3,7 @@ title: 'Testy MoonlightHostTests bywają czerwone na runnerze CI: Rig.AdvanceUnt
 type: bugfix
 ticket: 32
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: '53068e122dfe2cf5de5408a9c0561f94457dd9c4'
 route: full
 route_source: pinned
@@ -30,7 +30,7 @@ deferred: []
 
 **Always:** Zmiany tylko w `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` (klasa `MoonlightHostTests` i jej `Rig`) oraz w plikach ticketu i we wpisach `deferred-work.md` (DW-420, nowe `DW-NEW-backlog-32-<k>`). Krok pętli zostaje: `Time.Advance(100 ms)`, potem `await Task.Delay(2, Ct)`. Pętla ma gwarantowany koniec: limit czasu testowego. Komunikat porażki podaje limit czasu testowego i listę faktów (`Posted`). `dotnet test` tylko z `--filter "Category!=Desktop"`.
 
-**Never:** Zmiana w `src/`. Zmiana w innych klasach testów (także w ich własnych pomocnikach `AdvanceUntil`: `MoonlightQuitLoopTests`, `MoonlightFailedStartLoopTests`, `MoonlightAppModeLoopTests`, `NativeAppHostTests`, `BrowserHostTests.*`; to idzie do `DW-NEW-backlog-32-1`). Luzowanie asercji czasu albo zmiana ich granic. Dłuższy `Wait` jako poprawka. Zmiana `.nimbalyst/trackers/*` albo innych plików `_bmad-output/backlog/`. Uruchomienie aplikacji, Edge, sprawdzenia `tools/check-*` (poza `-SelfTest` w bramce) albo testów `Category=Desktop`.
+**Never:** Zmiana w `src/`. Zmiana w innych klasach testów (także w ich własnych pomocnikach `AdvanceUntil`: `MoonlightQuitLoopTests`, `MoonlightFailedStartLoopTests`, `MoonlightAppModeLoopTests`, `NativeAppHostTests`, `BrowserHostTests.*`; to idzie do `DW-434`). Luzowanie asercji czasu albo zmiana ich granic. Dłuższy `Wait` jako poprawka. Zmiana `.nimbalyst/trackers/*` albo innych plików `_bmad-output/backlog/`. Uruchomienie aplikacji, Edge, sprawdzenia `tools/check-*` (poza `-SelfTest` w bramce) albo testów `Category=Desktop`.
 
 ## I/O & Edge-Case Matrix
 
@@ -63,7 +63,7 @@ deferred: []
 - [ ] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` -- Krok B (poprawka): `AdvanceUntil(Func<bool> done, TimeSpan? limit = null)` liczy limit od `Time.GetUtcNow()` (domyślnie stała `AdvanceLimit` = 2 min z komentarzem: 3 × `MoonlightHost.StopBudget`), sprawdza `done()` przed limitem i nie czyta `WallClock`; porażka przez `Assert.Fail` z limitem i faktami. `AdvanceFor(span)` przekazuje `span` jako limit. Zaktualizuj komentarze XML obu metod. -- usuwa zależność od szybkości maszyny we wszystkich 22 miejscach DW-420.
 - [ ] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` -- Dodaj test `AdvanceUntil_fails_with_an_assertion_after_its_fake_time_limit`: `AdvanceUntil(() => false, TimeSpan.FromSeconds(1))` rzuca wyjątek `Assert.Fail` (xUnit v3: `Xunit.Sdk.FailException`, sprawdź typ), a sztuczny zegar przesunął się o dokładnie 1 s. -- przypina gwarantowany koniec pętli.
 - [ ] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` -- W 7 testach z Code Map wstaw `await rig.WaitLog("moonlightQuit");` zaraz po `rig.Port.Stop(...)`, z komentarzem jak w linii 1275 (DW-405, DW-420). Asercje bez zmian. -- kształt DW-405/DW-414.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-420: dopisz linię `Update`, jak przy DW-414 (data, `(auto)`, `Dev backlog-32`, nazwa maszyny z komendy w AGENTS.md „Current machine”), z przyczyną, commitem i dowodem; `status: done`. Dodaj wpis `DW-NEW-backlog-32-1`: ten sam limit zegarowy przy przesuwaniu sztucznego zegara w osobnych pomocnikach `MoonlightQuitLoopTests`, `MoonlightFailedStartLoopTests`, `MoonlightAppModeLoopTests` (`Fixture.AdvanceUntil`, 20 s, `Thread.Sleep(5)`), `NativeAppHostTests`, `NativeAppLoopTests` i `BrowserHostTests.*` (lista z `rg` w Design Notes), severity low, poza zakresem AC4. -- AC6.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-420: dopisz linię `Update`, jak przy DW-414 (data, `(auto)`, `Dev backlog-32`, nazwa maszyny z komendy w AGENTS.md „Current machine”), z przyczyną, commitem i dowodem; `status: done`. Dodaj wpis `DW-434`: ten sam limit zegarowy przy przesuwaniu sztucznego zegara w osobnych pomocnikach `MoonlightQuitLoopTests`, `MoonlightFailedStartLoopTests`, `MoonlightAppModeLoopTests` (`Fixture.AdvanceUntil`, 20 s, `Thread.Sleep(5)`), `NativeAppHostTests`, `NativeAppLoopTests` i `BrowserHostTests.*` (lista z `rg` w Design Notes), severity low, poza zakresem AC4. -- AC6.
 
 **Acceptance Criteria:**
 - Given test `AdvanceFor_moves_the_fake_clock_whatever_the_speed_of_the_machine` z kroku A, when biegnie na kodzie sprzed kroku B, then pada na asercji „The condition did not hold”, a po kroku B przechodzi.
@@ -71,13 +71,13 @@ deferred: []
 - Given poprawiony `Rig`, when czytamy `AdvanceUntil`, `AdvanceFor` i ich wywołania w klasie, then żaden warunek końca pętli przesuwania zegara nie zależy od limitu zegarowego, a 22 miejsca DW-420 wołają poprawiony pomocnik.
 - Given diff ticketu względem `53068e122dfe2cf5de5408a9c0561f94457dd9c4`, when `git diff --stat` biegnie, then zmienione są tylko `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`, `deferred-work.md` i pliki tego ticketu (plan); nic w `src/`.
 - Given gałąź ticketu, when `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-32` biegnie raz, then wynik to `GATE PASS`.
-- Given `deferred-work.md`, when ticket jest gotowy, then DW-420 ma `status: done` z datą, a nowy wpis ma znacznik `DW-NEW-backlog-32-1`.
+- Given `deferred-work.md`, when ticket jest gotowy, then DW-420 ma `status: done` z datą, a nowy wpis ma znacznik `DW-434`.
 
 ## Implementation Notes
 
 Maszyna: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`, Windows 11 Home, 20 rdzeni logicznych). Baza `53068e122dfe2cf5de5408a9c0561f94457dd9c4`; `git merge-base --is-ancestor` zwróciło 0.
 
-Pliki: `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` (kod), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-420 `done 2026-12-04`, nowy `DW-NEW-backlog-32-1`), ten plan. `src/` bez zmian (`git diff --stat 53068e1 -- src` pusty).
+Pliki: `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` (kod), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-420 `done 2026-12-04`, nowy `DW-434`), ten plan. `src/` bez zmian (`git diff --stat 53068e1 -- src` pusty).
 
 Rejestr biegów (komenda, kod, commit, log w `%TEMP%\mediastation-briefs\`):
 - Bieg 1, krok A (stan „przed”: seam `WallClock` w starym `AdvanceUntil`), `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~AdvanceFor_moves_the_fake_clock_whatever_the_speed_of_the_machine&Category!=Desktop"`, kod 2, `HEAD` `483676f` + zmiany robocze, `backlog-32-dev-test-1.log`. Czerwony test: `MoonlightHostTests.AdvanceFor_moves_the_fake_clock_whatever_the_speed_of_the_machine`, `Assert.Fail` „The condition did not hold” w `Rig.AdvanceUntil` (nie błąd kompilacji). Dowód czerwieni AC3.
@@ -113,7 +113,7 @@ Decyzje:
   - `[low]` `reject` Blind: `AdvanceLimit` ma literał 2 min obok komentarza o `StopBudget` — `StopBudget` jest `internal` w innym zestawie, test nie ma na nim zależności; zmiana wartości nie psuje poprawności.
   - `[low]` `reject` Blind: `Task.Delay(50)` w asercjach negatywnych poza zakresem — istniało przed zmianą i nie należy do DW-420.
   - `[low]` `reject` Blind: akapit `Update` w DW-420 jest długi, SHA w pliku tego samego commitu — styl; SHA wskazuje commit kodu, który istnieje.
-  - `[low]` `reject` Blind: severity `low` dla `DW-NEW-backlog-32-1` i skrót nazw plików w `location` — ocena i lista z komendą `rg` są w wpisie; decyzję o tickecie podejmuje Backlog Lead.
+  - `[low]` `reject` Blind: severity `low` dla `DW-434` i skrót nazw plików w `location` — ocena i lista z komendą `rg` są w wpisie; decyzję o tickecie podejmuje Backlog Lead.
   - `[low]` `reject` Verification-gap, Intent: drugi test nie sprawdza, że komunikat zawiera `Posted` — komunikat ma `Posted` w kodzie; test zero faktów dałby pustą listę; brak realnej szkody.
   - `[low]` `reject` Intent: dowód poziomu CI jest narracją, nie testem — AC7/AC3 ticketu dopuszcza dowód zastępczy z atrapą; bramka CI po merge potwierdza (not-applicable: live checks off).
   - `[low]` `reject` Intent: `WaitLog("moonlightQuit")` jest ograniczony zegarem `Wait` 10 s — czekania zegarowe zostają zgodnie z intencją.
@@ -135,14 +135,14 @@ Dlaczego czas testowy, nie dłuższy `Wait`: dłuższy limit zegarowy tylko prze
 
 Dlaczego `WaitLog("moonlightQuit")` tylko w 7 testach: `Stop` biegnie w `Task.Run`; gdy pętla przesunie zegar, zanim host odczyta czas startu `quit`, czas od `stoppedAt` rośnie o 100 ms na krok (DW-405). To psuje tylko górną granicę czasu albo stan w trakcie stopu zależny od startu `quit`. Dolnej granicy nie psuje. Wpis `moonlightQuit` istnieje tylko, gdy `quit` startuje.
 
-Komenda do `DW-NEW-backlog-32-1`: `rg -l -U 'deadline[^\n]*\n(?:[^\n]*\n){0,8}?[^\n]*Time\.Advance\(' tests/MediaStation.Core.Tests tests/MediaStation.App.Tests` (na bazie: `BrowserHostTests.Cdp.cs`, `.DocumentReload.cs`, `.ForeignDocument.cs`, `.Reconnect.cs`, `.Smoke.cs`, `.Transport.cs`, `MoonlightAppModeLoopTests.cs`, `MoonlightFailedStartLoopTests.cs`, `MoonlightHostTests.cs`, `MoonlightQuitLoopTests.cs`, `NativeAppHostTests.cs`, `NativeAppLoopTests.cs`).
+Komenda do `DW-434`: `rg -l -U 'deadline[^\n]*\n(?:[^\n]*\n){0,8}?[^\n]*Time\.Advance\(' tests/MediaStation.Core.Tests tests/MediaStation.App.Tests` (na bazie: `BrowserHostTests.Cdp.cs`, `.DocumentReload.cs`, `.ForeignDocument.cs`, `.Reconnect.cs`, `.Smoke.cs`, `.Transport.cs`, `MoonlightAppModeLoopTests.cs`, `MoonlightFailedStartLoopTests.cs`, `MoonlightHostTests.cs`, `MoonlightQuitLoopTests.cs`, `NativeAppHostTests.cs`, `NativeAppLoopTests.cs`).
 
 Decyzje:
 - Decision: seam `Rig.WallClock` jako „minimalny zalążek” stanu „przed” (AC3, `verify` ticketu); zostaje w kodzie, bo używają go `WaitLog`, `WaitPosted`, `WaitCompleted` (2026-12-04 (auto)).
-- Decision: zmiany w `deferred-work.md` (zamknięcie DW-420, wpis `DW-NEW-backlog-32-1`) są w zakresie, bo wymaga ich AC6 ticketu i brief (znacznik `DW-NEW-backlog-32-<k>`) (2026-12-04 (auto)).
+- Decision: zmiany w `deferred-work.md` (zamknięcie DW-420, wpis `DW-434`) są w zakresie, bo wymaga ich AC6 ticketu i brief (znacznik `DW-NEW-backlog-32-<k>`) (2026-12-04 (auto)).
 - Decision: pełny bieg `dotnet test --filter "Category!=Desktop"` to krok `dotnet-test` bramki (ta sama komenda, liczby z TRX); osobnego pełnego biegu nie ma, bo AGENTS.md każe uruchomić go raz (2026-12-04 (auto)).
 - Decision: `-Ref backlog-32` dla bramki; jeśli folder `backlog-32-gate` bez znacznika istnieje, `FAIL gate-logdir` to could-not-run (DW-421): użyj `-Ref backlog-32-b` (2026-12-04 (auto)).
-- Decision: pomocniki `AdvanceUntil` innych klas zostają (AC4 ticketu); idą do `DW-NEW-backlog-32-1` (2026-12-04 (auto)).
+- Decision: pomocniki `AdvanceUntil` innych klas zostają (AC4 ticketu); idą do `DW-434` (2026-12-04 (auto)).
 
 ## Verification
 
@@ -170,11 +170,11 @@ Status: built (dev stage, ticket backlog-32; ran on ALDER). Ticket: `Rig.Advance
 
 Pliki:
 - `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` -- limit czasu testowego w `AdvanceUntil`/`AdvanceFor`, seam `Rig.WallClock` dla `WaitLog`/`WaitPosted`/`WaitCompleted`, 3 nowe testy, `WaitLog("moonlightQuit")` w 8 testach (7 z planu + 1 z przeglądu).
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-420 `done 2026-12-04`, nowy `DW-NEW-backlog-32-1`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-420 `done 2026-12-04`, nowy `DW-434`.
 - ten plan.
 
 Przegląd: 20 findings, patche 2 (low), odroczone 0, odrzucone 18 z powodami w `## Review Triage Log`. `followup_review_recommended: false` (zero patchy high, zero medium).
 
 Weryfikacja (ALDER, szczegóły i logi w `## Implementation Notes`): czerwień kroku A potwierdzona; klasa 127/127 i 128/128 zielona, 3 razy pod 20 procesami obciążenia zielona; bramka `-Ref backlog-32` i po łatkach `-Ref backlog-32-c`: `GATE PASS`, `DOTNET passed=6087 failed=0 skipped=0`; `src/` bez zmian. Punkty żywe: `not-applicable`, powód `live checks off`.
 
-Ryzyka: CI na runnerze potwierdzi dopiero bramka po merge. Pomocniki innych klas z tym samym limitem zegarowym: DW-NEW-backlog-32-1.
+Ryzyka: CI na runnerze potwierdzi dopiero bramka po merge. Pomocniki innych klas z tym samym limitem zegarowym: DW-434.
