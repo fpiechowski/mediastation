@@ -654,6 +654,146 @@
       "status": "live-only",
       "reason": "the real task, server, processes and folders of this run and the log and config of the user after it; the self-test checks Get-UserLogStartProblems on artificial data",
       "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-smoke#1",
+      "status": "live-only",
+      "reason": "two real --smoke processes with a blank app id and an app id with a space, their exit code 2 and the one invalidArguments entry in the log of the data root of the check; StartDecisionTests and CliArgsTests check the kebab-case reason and that the mutex is not asked on fakes",
+      "run": "tools/check-smoke.ps1 -Publish"
+    },
+    {
+      "id": "check-smoke#2",
+      "status": "live-only",
+      "reason": "two real --smoke processes on the apps.json of the check, their exit code 8, the one smokeReport in the log and no new browser on a profile of the check; SmokeModeTests check the report, the code 8 and that no host is made for unknownApp and notWebApp, SmokeFlowTests the rejected report on fakes",
+      "run": "tools/check-smoke.ps1 -Publish"
+    },
+    {
+      "id": "check-smoke#3",
+      "status": "live-only",
+      "reason": "a real listener on the CDP port, a real Edge that holds the profile and a real Edge started with remote debugging off, the exit codes 13, 14 and 12 and the browsers left after each run; SmokeModeTests, SmokeFlowTests and BrowserHostTests check the error code, the report, the stop and cdpUnavailable with browserVersion on fakes, BrowserPreflightTests the lockfile and listener checks, and the self-test checks Get-ErrorCodeRunProblems on synthetic entries",
+      "run": "tools/check-smoke.ps1 -Publish"
+    },
+    {
+      "id": "check-smoke#4",
+      "status": "live-only",
+      "reason": "the real instance mutex held by a running main instance, the real --smoke process that exits 3 with no browser and the main instance alive with no appLaunch; StartDecisionTests and SingleInstanceTests check the rejection with mode smoke and the bad arguments before the mutex on fakes",
+      "run": "tools/check-smoke.ps1 -Publish"
+    },
+    {
+      "id": "check-smoke#5",
+      "status": "live-only",
+      "reason": "the real Netflix account on a copy of the user's profile, DRM, playback at 1080p or more, the pause, the back and the profile gate in a real Edge; SmokeFlowTests, SmokeModeTests and BrowserHostTests check the flow, the report, the quality gate and the browser versions on fakes, the tests in web/page/drivers/netflix and web/page/runtime the page side on fixtures",
+      "run": "tools/check-smoke.ps1 -Publish"
+    },
+    {
+      "id": "check-smoke#user-data",
+      "status": "live-only",
+      "reason": "the user's real config folder and log and the temp folder of the check after the run; no test reads them, and the self-tests of check-install and check-supervise check Get-UserLogStartProblems only on artificial data",
+      "run": "tools/check-smoke.ps1 -Publish"
+    },
+    {
+      "id": "check-supervise#0",
+      "status": "live-only",
+      "reason": "the real state of the machine before the run (foreground.lock, the instance mutex, a running MediaStation.exe, and with -Netflix the Netflix profile, Edge and port 9239); the self-test checks Get-PreflightReason on artificial process lists",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#1",
+      "status": "live-only",
+      "reason": "builds two packages with tools/package.ps1 (dotnet publish, minutes) and the stand-in app with dotnet build; no test runs package.ps1, ReleaseWorkflowTests reads only its text",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#2",
+      "status": "gap",
+      "reason": "the same tools/install.ps1 run with -DataRoot as check-install#2: no test runs a good install (the version folder, install.json, the data folders), and the supervisor needs the install.json and the task that it writes; the shape of the task needs the real Task Scheduler",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#3",
+      "status": "live-only",
+      "reason": "the real task, supervisor and children killed three times, the backoff on the clock and the restarted child that adopts the real stand-in window; SupervisorRunTests, SupervisorBackoffTests, ReadinessSignalTests, ShellBridgeTests, NativeAppHostTests, NativeAppLoopTests and SuperviseStartInfoTests check the restart, the backoff reset by readiness, the adoption, one child at a time and the exit code on fakes",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#4",
+      "status": "live-only",
+      "reason": "a real WebView2 that cannot start on a data folder that is a file, no real dialog window and the real restarts with a rising backoff; ShellStartFailureTests check the exit 5 without a dialog under a supervisor, SupervisorRunTests and SupervisorBackoffTests the rising backoff on fakes",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#5",
+      "status": "live-only",
+      "reason": "a real named event that holds the name of the instance mutex, the real child that exits 3 and the task result 3; SingleInstanceTests check mutexUnavailable on a real event, StartDecisionTests the rejection and SupervisorRunTests that code 3 is passed on with no restart on fakes",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#6",
+      "status": "gap",
+      "reason": "no test runs tools/install.ps1 again over an installed version to repair an invalid install.json (the case of check-install#3); DataRootResolutionTests, InstallFileReaderTests and CompositionRootStartupOrderTests check the exit 10 before the log on fakes and in the source, the task result 10 needs the real Task Scheduler; a test with a small zip and a stand-in for the task registration can check the repair",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#7",
+      "status": "live-only",
+      "reason": "real WebView2 renderer and browser processes killed by parentage, the reload, the exit 11 and the restart by the real supervisor; ShellRecoveryTests check the reload or exit decision and its reasons, SupervisorRunTests and SupervisorBackoffTests the restart and its attempt on fakes",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#8",
+      "status": "live-only",
+      "reason": "the real stand-in killed in Foreground and after an adoption in Background, the warn appStateChanged to failed and no restart of the real child; OrchestratorLoopTests, OrchestratorFailureTests and NativeAppHostTests check the one warning entering Failed with cause ProcessExited and the exit fact on fakes",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#9",
+      "status": "live-only",
+      "reason": "a real WebView2 without the shell document, navigationFailed and webView2StartFailed of real children with no dialog and the restarts until the file is back; ShellRecoveryTests, ShellNavigationPolicyTests, ShellStartFailureTests, ShellBridgeTests and SupervisorRunTests check the start failure, the logged failure, the exit 5, no snapshot before ready and the restart on fakes",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#10",
+      "status": "live-only",
+      "reason": "a real Edge of the check adopted by two real children while a CDP Fetch interceptor holds the start page, then OK and Back in the adoption window; BrowserHostTests, OrchestratorAdoptionWindowTests, OrchestratorAdoptionPendingTests and OrchestratorLoopAdoptionWindowTests check the navigation of the foreign document, the adoption window and the info levels on a fake transport",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#11",
+      "status": "live-only",
+      "reason": "the warn and error entries of the real runs K, W, U, R, A, L and F; OrchestratorLoopTests, SupervisorRunTests, ShellStartFailureTests and UpdaterTests check the level of each entry on fakes, and the self-test checks Get-LevelProblems and the 403 and 429 exception on fixture logs",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#12",
+      "status": "live-only",
+      "reason": "the real Netflix page on a copy of the user's profile, adopted by a restarted child in a real Edge; BrowserHostTests check appAdopted, probeExisting adopted, adoptionProbed and the ready session on a fake transport",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#13",
+      "status": "live-only",
+      "reason": "the real handoff from N to N+1 (the apply-version processes, the task repointed in the real Task Scheduler, the new supervisor outside the job of the task and the stand-in adopted); SupervisorRunTests, SupervisorRunHandoffTests, SupervisorHandoffTests, SupervisorHandoffPlatformTests, ApplyVersionModeTests, ApplyVersionRequestWatcherTests, ApplyVersionTargetTests, ApplyUpdateExecutorTests and OrchestratorApplyUpdateTests check each part on fakes",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#14",
+      "status": "live-only",
+      "reason": "a real handoff from N+1 back to N while the real Netflix page of a copy of the user's profile runs, and its adoption by the new child; SupervisorRunTests, SupervisorHandoffTests and BrowserHostTests check the handoff with rollback-to and the adoption on fakes",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#15",
+      "status": "live-only",
+      "reason": "three real crashes of N+2 before readiness, the rollback by the real supervisor, the task repointed in the real Task Scheduler and the version folders deleted on disk; SupervisorRunProbationTests, RollbackPolicyTests, RejectedVersionsTests, VersionCleanupTests, VersionFolderStoreTests and DebugCrashTests check the probation, the rejected list, the cleanup and the crash switch on fakes and a temporary folder",
+      "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-supervise#16",
+      "status": "live-only",
+      "reason": "the real task, processes and folders of this run, the certificate stores, the Edge policies and the user's config, profiles and log after it; the self-test checks Get-UserLogStartProblems on artificial data",
+      "run": "tools/check-supervise.ps1 -Netflix"
     }
   ]
 }

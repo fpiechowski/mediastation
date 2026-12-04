@@ -70,6 +70,15 @@
     versions and `profileGate`, no titles or ids), one log slice per process and `watching-<n>.png` per live run.
     Exit code: 0 = PASS, 1 = FAIL, 2 = not applicable, skipped or could not run, with the reason named in the verdict.
 
+    Steps (AD-22): `$Steps` is the list 1 to 5 above and `user-data` (the three checks of the user's data at the end), and a live run prints one
+    `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`, after the checks of the user's data and the record of the profile
+    gate, before the blank line, `Evidence:` and `VERDICT`). The result of a step comes from its records (`Complete-SmokeStep` calls `Add-SmokeStepRecord`):
+    FAIL when one record failed, else NOT-APPLICABLE when one record is notApplicable or skipped, else PASS. The reason of a NOT-APPLICABLE step is the code of the text
+    of its first such record (`Get-SmokeStepReason`): `lock`, `busy`, `no-profile`, `limit` or `no-session`; any other text gives no reason. `user-data` is FAIL when one
+    of the three checks added a problem, else PASS. A step that began and did not end (the run stopped in it, `run aborted`) is FAIL. A step that did not begin is
+    COULD-NOT-RUN. When the run stops before step 1, every step is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (MediaStation is already running)
+    when the cause is one of them.
+
 .PARAMETER Publish
     Runs `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained` first.
 
@@ -105,7 +114,9 @@
 .PARAMETER SelfTest
     Runs the pure rules of the check on synthetic entries (error-code assertions for the codes 12, 13 and 14, the quality gate, the
     browser versions of the report, the OK targets by `cmdId` and the rules that `ConfigValidation` applies to the config of the
-    check), with no application, browser or Netflix account, and exits.
+    check), with no application, browser or Netflix account, and exits. Every case prints one `CASE PASS <case>` or `CASE FAIL <case>` line
+    (`Write-CaseResult`, AD-20). Two more cases run this script as a child of the same edition on a `foreground.lock` that this process holds, and
+    check the verdict and the STEP lines.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish
@@ -129,6 +140,15 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 Set-ChecksPSModulePath
+
+$Steps = @('1', '2', '3', '4', '5', 'user-data')
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step from its records (PASS, FAIL or NOT-APPLICABLE), the reason code of a
+# NOT-APPLICABLE step, and the steps that began and that ended.
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepReasons = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepsEnded = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
@@ -167,7 +187,13 @@ $liveStarted = $false
 $liveGateShown = New-Object System.Collections.Generic.List[string]
 $liveGateSkipped = New-Object System.Collections.Generic.List[string]
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow; exit 2 }
+function Stop-CouldNotRun {
+    # Every "could not run" before step 1 ends here: the STEP COULD-NOT-RUN lines (with -StepReason 'lock' or 'busy'), then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-RunSteps -Reason $StepReason -Ledger $stepLedger
+    Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
+    exit 2
+}
 
 function Complete-SmokeStep {
     # One record per step: pass, fail, notApplicable or skipped, always with what was seen.
@@ -179,6 +205,7 @@ function Complete-SmokeStep {
     if ($null -ne $Found) { foreach ($problem in $Found) { $failures.Add("${Name}: $problem"); Note "  PROBLEM: $problem" } }
     if ($Status -eq 'notApplicable') { $notApplicable.Add("${Name}: $Reason") }
     if ($Status -eq 'skipped') { $notApplicable.Add("${Name} (skipped): $Reason") }
+    Add-SmokeStepRecord -Results $stepResults -Reasons $stepReasons -Name $Name -Status $Status -Reason $Reason
 }
 
 function Get-MediaStationBrowsers {
@@ -698,12 +725,90 @@ function Stop-Main {
     }
 }
 
+function Get-SmokeStepId {
+    # AD-22: the step of a record of Complete-SmokeStep, by its name. A name that no step owns throws, so a new record cannot stay without a step.
+    param([string]$Name)
+    if ($Name -ceq 'bad arguments') { return '1' }
+    if ($Name -ceq 'unknown app' -or $Name -ceq 'not web') { return '2' }
+    if (@('error code 13 (portInUse)', 'error code 14 (profileInUse)', 'error code 12 (cdpUnavailable)', 'error codes') -ccontains $Name) { return '3' }
+    if ($Name -ceq 'live instance') { return '4' }
+    if ($Name -cmatch '^live run( [0-9]+)?\z') { return '5' }
+    throw "Get-SmokeStepId: the record '$Name' has no step"
+}
+
+function Get-SmokeStepReason {
+    # AD-22: the reason code of the text of a notApplicable record, by the start of the text; any other text gives '' (no reason).
+    # The texts are the ones of Get-CheckBlocker, Get-LiveBlocker and Test-LiveRun, so a changed text there gives no reason here, never another one.
+    param([string]$Reason)
+    if ($Reason.StartsWith('foreground.lock still held', [StringComparison]::Ordinal)) { return 'lock' }
+    if ($Reason -cmatch '^port [0-9]+ is already listening' -or $Reason.StartsWith('a browser already holds ', [StringComparison]::Ordinal)) { return 'busy' }
+    if ($Reason.StartsWith('there is no Netflix profile to copy', [StringComparison]::Ordinal)) { return 'no-profile' }
+    if ($Reason.StartsWith('the Netflix limit screen is showing', [StringComparison]::Ordinal)) { return 'limit' }
+    if ($Reason.StartsWith('no Netflix session', [StringComparison]::Ordinal)) { return 'no-session' }
+    return ''
+}
+
+function Add-SmokeStepRecord {
+    # AD-22: joins one record of Complete-SmokeStep into the result of its step. FAIL beats NOT-APPLICABLE (notApplicable and skipped), and that beats PASS.
+    # The reason code of the step is the one of the text of its first NOT-APPLICABLE record. It prints nothing and starts nothing.
+    param(
+        [System.Collections.Generic.Dictionary[string,string]]$Results,
+        [System.Collections.Generic.Dictionary[string,string]]$Reasons,
+        [string]$Name,
+        [string]$Status,
+        [string]$Reason = ''
+    )
+    $id = Get-SmokeStepId -Name $Name
+    if ($Status -ceq 'fail') { $new = 'FAIL' }
+    elseif ($Status -ceq 'notApplicable' -or $Status -ceq 'skipped') { $new = 'NOT-APPLICABLE' }
+    elseif ($Status -ceq 'pass') { $new = 'PASS' }
+    else { throw "Add-SmokeStepRecord: the status '$Status' of the record '$Name' is not one of pass, fail, notApplicable, skipped" }
+    $old = if ($Results.ContainsKey($id)) { $Results[$id] } else { '' }
+    if ($new -ceq 'NOT-APPLICABLE' -and -not $Reasons.ContainsKey($id)) { $Reasons[$id] = Get-SmokeStepReason -Reason $Reason }
+    if ($old -ceq 'FAIL' -or $new -ceq 'FAIL') { $Results[$id] = 'FAIL' }
+    elseif ($old -ceq 'NOT-APPLICABLE' -or $new -ceq 'NOT-APPLICABLE') { $Results[$id] = 'NOT-APPLICABLE' }
+    else { $Results[$id] = 'PASS' }
+}
+
+function Write-RunSteps {
+    # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
+    # -Results: step -> PASS, FAIL or NOT-APPLICABLE from its records (and 'user-data'). -Reasons: step -> reason code of a NOT-APPLICABLE step ('' = no reason).
+    # -Begun and -Ended: the steps that began and that ended. A step in -Begun and not in -Ended is FAIL (the run stopped in it). A step in -Results has that result.
+    # Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    param(
+        [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
+        [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
+        [System.Collections.Generic.HashSet[string]]$Begun = $null,
+        [System.Collections.Generic.HashSet[string]]$Ended = $null,
+        [string]$Reason = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($id in $Steps) {
+        $why[$id] = ''
+        if ($null -ne $Begun -and $Begun.Contains($id) -and ($null -eq $Ended -or -not $Ended.Contains($id))) { $result[$id] = 'FAIL' }
+        elseif ($null -ne $Results -and $Results.ContainsKey($id)) {
+            $result[$id] = $Results[$id]
+            if ($result[$id] -ceq 'NOT-APPLICABLE' -and $null -ne $Reasons -and $Reasons.ContainsKey($id)) { $why[$id] = $Reasons[$id] }
+        }
+        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+    }
+    Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
+    Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger
+    Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger
+    Write-StepResult -Id '4' -Result $result['4'] -Reason $why['4'] -Ledger $Ledger
+    Write-StepResult -Id '5' -Result $result['5'] -Reason $why['5'] -Ledger $Ledger
+    Write-StepResult -Id 'user-data' -Result $result['user-data'] -Reason $why['user-data'] -Ledger $Ledger
+}
+
 function Invoke-SelfTest {
     # No application, no browser and no account: the pure rules of the check on synthetic entries.
     $script:failed = 0
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     function Assert-Case {
         param([string]$Name, [bool]$Ok, [string]$Detail = '')
-        if ($Ok) { Write-Host ('PASS {0}' -f $Name) } else { $script:failed++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger } else { $script:failed++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
     }
     function E([string]$Msg, [hashtable]$Data = @{}) { [pscustomobject]@{ msg = $Msg; level = 'info'; data = [pscustomobject]$Data } }
     function Run-Entries([int]$Code, [string]$Err, [bool]$Launched) {
@@ -775,7 +880,7 @@ function Invoke-SelfTest {
     $defaultPort = [int]$CdpPort
     Assert-Case "config: the CdpPort $defaultPort and its +1 are in 9220-9239" ($defaultPort -ge 9220 -and ($defaultPort + 1) -le 9239) 'the port or its +1 is outside the range of ConfigValidation'
     Assert-Case "config: the whole -CdpPort range ($($range.MinRange)-$($range.MaxRange)) and its +1 are in 9220-9239" ($range.MinRange -ge 9220 -and ($range.MaxRange + 1) -le 9239) 'a -CdpPort that the parameter accepts can be rejected by ConfigValidation'
-    foreach ($port in @($range.MinRange, $defaultPort, $range.MaxRange)) {
+    foreach ($port in @(@($range.MinRange, $defaultPort, $range.MaxRange) | Select-Object -Unique)) {
         $own = @(Get-CheckConfigProblems -Apps (New-CheckTiles -Port $port))
         Assert-Case "config: the config of the check on port $port passes ConfigValidation" ($own.Count -eq 0) ($own -join '; ')
     }
@@ -788,6 +893,124 @@ function Invoke-SelfTest {
     Assert-Case 'config: a bad id, icon and title are problems' (@(Get-CheckConfigProblems -Apps @($badTile)).Count -ge 3) 'the rules let a bad id, icon or title through'
     $noHost = (New-CheckTiles -Port 9233)[1]; $noHost.host = ''
     Assert-Case 'config: a moonlight tile without a host is a problem' (@(Get-CheckConfigProblems -Apps @($noHost)).Count -ge 1) 'the rules let an empty host through'
+
+    # AD-22: the STEP lines of Write-RunSteps for the facts of a run, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
+    # -Record is a list of 'name:status' or 'name:status:text' (the text may hold colons), joined by Add-SmokeStepRecord like the run does.
+    function Get-RunStepLines {
+        param([string[]]$Record = @(), [string[]]$Begun = @(), [string[]]$Ended = @(), [string]$UserData = '', [string]$Reason = '')
+        $results = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        $reasons = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        foreach ($item in $Record) {
+            $part = $item -split ':', 3
+            Add-SmokeStepRecord -Results $results -Reasons $reasons -Name $part[0] -Status $part[1] -Reason $(if ($part.Count -gt 2) { $part[2] } else { '' })
+        }
+        if ($UserData.Length -gt 0) { $results['user-data'] = $UserData }
+        # Not `$begun` and `$ended`: a variable name has no case, so they would be the parameters.
+        $begunSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Begun) { [void]$begunSet.Add($id) }
+        $endedSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Ended) { [void]$endedSet.Add($id) }
+        $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        return @(& { Write-RunSteps -Results $results -Reasons $reasons -Begun $begunSet -Ended $endedSet -Reason $Reason -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+    }
+    function Assert-StepLines {
+        # -Default is the end of the line of each step (for example 'PASS'), -Tail the end of the line of the steps that differ, by step.
+        param([string]$Name, [string[]]$Lines, [string]$Default, [hashtable]$Tail = @{}, [bool]$InOrder = $true)
+        $expected = @($Steps | ForEach-Object { if ($Tail.ContainsKey($_)) { "STEP $_ $($Tail[$_])" } else { "STEP $_ $Default" } })
+        $problems = @(Get-StepLineProblems -Lines $Lines -Steps $Steps)
+        Assert-Case $Name (($Lines -join "`n") -ceq ($expected -join "`n") -and $problems.Count -eq 0 -and $InOrder) "STEP lines [$($Lines -join ' | ')], expected [$($expected -join ' | ')], problems [$($problems -join ' | ')], before the VERDICT line $InOrder"
+    }
+    $codes3 = @('error code 13 (portInUse)', 'error code 14 (profileInUse)', 'error code 12 (cdpUnavailable)')
+    $full = @('bad arguments:pass', 'unknown app:pass', 'not web:pass') + @($codes3 | ForEach-Object { "${_}:pass" }) + @('live instance:pass', 'live run 1:pass', 'live run 2:pass')
+    $allSteps = @('1', '2', '3', '4', '5', 'user-data')
+    $noProfile = 'there is no Netflix profile to copy at C:\x'
+    $limit = 'the Netflix limit screen is showing: code 9'
+    Assert-StepLines 'steps: a full run' (Get-RunStepLines -Record $full -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS'
+    $failTwo = @($full | ForEach-Object { if ($_ -ceq 'not web:pass') { 'not web:fail' } else { $_ } })
+    Assert-StepLines 'steps: a problem in one app of step 2' (Get-RunStepLines -Record $failTwo -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '2' = 'FAIL' }
+    $oneCode = @($full | ForEach-Object { if ($_ -ceq 'error code 14 (profileInUse):pass') { 'error code 14 (profileInUse):notApplicable:msedge.exe not found, so there is no browser to hold the profile' } else { $_ } })
+    Assert-StepLines 'steps: one error code not applicable' (Get-RunStepLines -Record $oneCode -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '3' = 'NOT-APPLICABLE' }
+    $busyPort = @($full | Where-Object { $codes3 -cnotcontains ($_ -replace ':pass\z', '') }) + @('error codes:notApplicable:port 9233 is already listening')
+    Assert-StepLines 'steps: the error codes blocked by a busy port' (Get-RunStepLines -Record $busyPort -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '3' = 'NOT-APPLICABLE busy' }
+    $noLive = @($full | Where-Object { -not $_.StartsWith('live ', [StringComparison]::Ordinal) }) + @("live instance:notApplicable:$noProfile", "live run:notApplicable:$noProfile")
+    Assert-StepLines 'steps: the live steps blocked (no Netflix profile)' (Get-RunStepLines -Record $noLive -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '4' = 'NOT-APPLICABLE no-profile'; '5' = 'NOT-APPLICABLE no-profile' }
+    $limitTwo = @($full | ForEach-Object { if ($_ -ceq 'live run 2:pass') { "live run 2:notApplicable:$limit" } else { $_ } })
+    Assert-StepLines 'steps: the limit screen in the second live run' (Get-RunStepLines -Record $limitTwo -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '5' = 'NOT-APPLICABLE limit' }
+    $failThenLimit = @($full | ForEach-Object { if ($_ -ceq 'live run 1:pass') { 'live run 1:fail' } elseif ($_ -ceq 'live run 2:pass') { "live run 2:notApplicable:$limit" } else { $_ } })
+    Assert-StepLines 'steps: a failed live run before a not applicable one' (Get-RunStepLines -Record $failThenLimit -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '5' = 'FAIL' }
+    Assert-StepLines 'steps: run aborted in step 4' (Get-RunStepLines -Record @($full | Select-Object -First 6) -Begun @('1', '2', '3', '4', 'user-data') -Ended @('1', '2', '3', 'user-data') -UserData 'PASS') 'PASS' @{ '4' = 'FAIL'; '5' = 'COULD-NOT-RUN' }
+    Assert-StepLines 'steps: a problem with the user data' (Get-RunStepLines -Record $full -Begun $allSteps -Ended $allSteps -UserData 'FAIL') 'PASS' @{ 'user-data' = 'FAIL' }
+    Assert-StepLines 'steps: lock' (Get-RunStepLines -Reason 'lock') 'COULD-NOT-RUN lock'
+    Assert-StepLines 'steps: busy' (Get-RunStepLines -Reason 'busy') 'COULD-NOT-RUN busy'
+
+    # AD-22: the step of each record name, and the reason code of each kind of text.
+    $badNames = @()
+    foreach ($pair in @(
+            @('bad arguments', '1'), @('unknown app', '2'), @('not web', '2'),
+            @('error code 13 (portInUse)', '3'), @('error code 14 (profileInUse)', '3'), @('error code 12 (cdpUnavailable)', '3'), @('error codes', '3'),
+            @('live instance', '4'), @('live run', '5'), @('live run 1', '5'), @('live run 10', '5'))) {
+        $got = Get-SmokeStepId -Name $pair[0]
+        if ($got -cne $pair[1]) { $badNames += "'$($pair[0])' gave step '$got', expected $($pair[1])" }
+    }
+    Assert-Case 'step of a record: every record name of the check has its step' ($badNames.Count -eq 0) ($badNames -join '; ')
+    $threw = $false
+    try { [void](Get-SmokeStepId -Name 'no such record') } catch { $threw = $true }
+    Assert-Case 'step of a record: an unknown name throws' $threw 'Get-SmokeStepId gave a step for a name that no record has'
+    foreach ($case in @(
+            @{ Name = 'foreground.lock still held'; Text = 'foreground.lock still held after 30 minutes'; Code = 'lock' },
+            @{ Name = 'a busy port'; Text = 'port 9233 is already listening'; Code = 'busy' },
+            @{ Name = 'a browser on the profile'; Text = 'a browser already holds C:\x\profiles\netflix (pids 1,2)'; Code = 'busy' },
+            @{ Name = 'no Netflix profile'; Text = $noProfile; Code = 'no-profile' },
+            @{ Name = 'the limit screen'; Text = $limit; Code = 'limit' },
+            @{ Name = 'no Netflix session'; Text = 'no Netflix session (error screen before the profile gate): code 9'; Code = 'no-session' },
+            @{ Name = 'no browser has no reason'; Text = 'msedge.exe not found, so there is no browser to hold the profile'; Code = '' })) {
+        $code = Get-SmokeStepReason -Reason $case.Text
+        Assert-Case "step reason: $($case.Name)" ($code -ceq $case.Code) "'$($case.Text)' gave '$code', expected '$($case.Code)'"
+    }
+
+    # AD-22: this script as a child of this edition on a foreground.lock that this process holds. The lock comes before anything that the run creates, so the child
+    # ends at once: exit 2, one VERDICT line, no logs and no evidence folder. The child gets an empty MediaStation.exe and page\runtime.js (the checks before the lock)
+    # and a LOCALAPPDATA of its own (no apps.json of the user to read); the variable is restored after the call.
+    $lockWork = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Temp\ms-check-smoke-selftest-lock-' + [guid]::NewGuid().ToString('N'))
+    try {
+        [void](New-Item -ItemType Directory -Path (Join-Path $lockWork 'app\page') -Force)
+        [void](New-Item -ItemType Directory -Path (Join-Path $lockWork 'localappdata') -Force)
+        $fakeExe = Join-Path $lockWork 'app\MediaStation.exe'
+        [System.IO.File]::WriteAllBytes($fakeExe, [byte[]]@())
+        [System.IO.File]::WriteAllBytes((Join-Path $lockWork 'app\page\runtime.js'), [byte[]]@())
+        $lockFile = Join-Path $lockWork 'foreground.lock'
+        [System.IO.File]::WriteAllText($lockFile, (@{ pid = $PID; startedAt = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress))
+        $childOut = @()
+        $childCode = -1
+        $childNote = ''
+        if ((Get-ForegroundLockState -Path $lockFile -OwnerPid 0) -cne 'held') { $childNote = 'the lock file is not held; the child was not started' }
+        else {
+            $edition = (Get-Process -Id $PID).Path
+            $savedPreference = $ErrorActionPreference
+            $savedLocalAppData = $env:LOCALAPPDATA
+            $ErrorActionPreference = 'Continue'
+            try {
+                $env:LOCALAPPDATA = Join-Path $lockWork 'localappdata'
+                $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -MediaStation $fakeExe -LockPath $lockFile -LockWaitMinutes 0 -LogsDir (Join-Path $lockWork 'logs') -EvidenceDir (Join-Path $lockWork 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+                $childCode = $LASTEXITCODE
+            }
+            finally { $env:LOCALAPPDATA = $savedLocalAppData; $ErrorActionPreference = $savedPreference }
+            $childNote = "exit $childCode, output [$($childOut -join ' | ')]"
+        }
+        $verdicts = @($childOut | Where-Object { $_.StartsWith('VERDICT ', [StringComparison]::Ordinal) })
+        $stepLines = @($childOut | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $seenVerdict = $false
+        $lateStep = $false
+        foreach ($line in $childOut) {
+            if ($line.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
+            elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $lateStep = $true }
+        }
+        $noFolders = -not (Test-Path -LiteralPath (Join-Path $lockWork 'evidence')) -and -not (Test-Path -LiteralPath (Join-Path $lockWork 'logs'))
+        Assert-Case 'held foreground.lock' ($childCode -eq 2 -and $verdicts.Count -eq 1 -and $verdicts[0] -ceq 'VERDICT could not run: foreground.lock still held after 0 minutes' -and $noFolders) $(if ($childNote -like 'the lock file is not held*') { $childNote } else { "$childNote, evidence or logs folder left: $(-not $noFolders)" })
+        if ($childNote -like 'the lock file is not held*') { Assert-Case 'steps: held foreground.lock' $false $childNote }
+        else { Assert-StepLines 'steps: held foreground.lock' $stepLines 'COULD-NOT-RUN lock' @{} ($seenVerdict -and -not $lateStep) }
+    }
+    finally { if (Test-Path -LiteralPath $lockWork) { Remove-Item -LiteralPath $lockWork -Recurse -Force -ErrorAction SilentlyContinue } }
 
     if ($script:failed -gt 0) { Write-Host "FAILED: $($script:failed) case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
@@ -820,8 +1043,8 @@ foreach ($port in @($CdpPort, ($CdpPort + 1))) {
 # The lock wait comes before the "already running" test (DW-184): while the pause measurement holds the lock, its own
 # MediaStation is the one that runs, and the check waits for it instead of stopping at once.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' -StepReason 'busy' }
 Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
 Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue
 $edgeExe = @(
@@ -853,16 +1076,21 @@ try {
     Note "data root $dataRoot, app copy $appDir, CDP port $CdpPort"
 
     # --- 1. Bad arguments ---
+    [void]$stepsBegun.Add('1')
     $found = New-Found
     Test-BadArgument -Arguments '--smoke " "' -Name 'bad-space' -Found $found
     Test-BadArgument -Arguments '--smoke "a b"' -Name 'bad-inner-space' -Found $found
     Complete-SmokeStep -Name 'bad arguments' -Found $found
+    [void]$stepsEnded.Add('1')
 
     # --- 2. Apps the mode cannot run ---
+    [void]$stepsBegun.Add('2')
     Test-Rejected -AppId $MissingAppId -Failure 'unknownApp' -Name 'unknown app' -RunLog 'unknown-app'
     Test-Rejected -AppId $MoonlightAppId -Failure 'notWebApp' -Name 'not web' -RunLog 'not-web'
+    [void]$stepsEnded.Add('2')
 
     # --- 3. The three error codes, on the empty profile of the check ---
+    [void]$stepsBegun.Add('3')
     $blocker = Get-CheckBlocker
     if ($null -ne $blocker) {
         Complete-SmokeStep -Name 'error codes' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
@@ -891,12 +1119,17 @@ try {
             return @{}
         } -Cleanup $null
     }
+    [void]$stepsEnded.Add('3')
 
     # --- 4 and 5. The live steps ---
+    [void]$stepsBegun.Add('4')
     $blocker = Get-LiveBlocker
     if ($null -ne $blocker) {
         Complete-SmokeStep -Name 'live instance' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
+        [void]$stepsEnded.Add('4')
+        [void]$stepsBegun.Add('5')
         Complete-SmokeStep -Name 'live run' -Found (New-Found) -Status 'notApplicable' -Reason $blocker
+        [void]$stepsEnded.Add('5')
     } else {
         # A live main instance owns the mutex.
         $found = New-Found
@@ -925,9 +1158,11 @@ try {
         Stop-Main
         Save-RunLog -EvidenceDir $evidenceDir -Name 'main-instance' -ProcessId $main.Id
         $main = $null
+        [void]$stepsEnded.Add('4')
 
         # The full passes on a copy of the user's profile (read only on the source), one straight after the other. The pause measurement
         # can take the lock while the main instance or a previous run is on screen, so each run checks the blockers again.
+        [void]$stepsBegun.Add('5')
         Remove-CheckProfile
         Note "copying the Netflix profile of the user to $profileDir"
         Copy-NetflixProfile -Source $userProfileDir -Destination $profileDir
@@ -940,12 +1175,14 @@ try {
             $liveStarted = $true
             if (-not (Test-LiveRun -Index $n)) { break }
         }
+        [void]$stepsEnded.Add('5')
     }
 }
 catch {
     $failures.Add('run aborted: ' + $_.Exception.Message)
 }
 finally {
+    [void]$stepsBegun.Add('user-data')
     Stop-Main
     # The pids of the processes the check saw, before the log folder goes with $tmp.
     $checkStartPids = @(Get-StartPids -LogsDir $checkLogsDir)
@@ -957,9 +1194,12 @@ finally {
 }
 
 # --- The user's data stays as it was ---
+$userDataProblemsBefore = $failures.Count
 if ((Get-FolderHash -Folder $userConfigDir) -cne $userConfigHashBefore) { $failures.Add("the user's config folder $userConfigDir changed during the run") }
 foreach ($problem in @(Get-UserLogStartProblems -LogsDir $LogsDir -Since $notBefore -Pids $checkStartPids)) { $failures.Add($problem) }
 if (Test-Path -LiteralPath $tmp) { $failures.Add("the folder of the check is still there: $tmp") }
+$stepResults['user-data'] = if ($failures.Count -gt $userDataProblemsBefore) { 'FAIL' } else { 'PASS' }
+[void]$stepsEnded.Add('user-data')
 
 if ($liveStarted) {
     $gateNote = $null
@@ -971,6 +1211,7 @@ if ($liveStarted) {
     Note ("profile gate shown in: {0}; skipped in: {1}" -f (@($liveGateShown) -join ', '), (@($liveGateSkipped) -join ', '))
 }
 
+Write-RunSteps -Results $stepResults -Reasons $stepReasons -Begun $stepsBegun -Ended $stepsEnded -Ledger $stepLedger
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 foreach ($remark in $remarks) { Write-Host ('REMARK: ' + $remark) -ForegroundColor Yellow }
