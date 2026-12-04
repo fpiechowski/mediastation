@@ -4677,7 +4677,7 @@ reason: Bieg na fałszywych faktach (AD-22) to tu bieg checku jako dziecka, któ
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
 
-### DW-NEW-3.9-1: Żywy bieg uruchomi pięć checków browserhosta dwa razy: osobno i jako fazy check-browserhost-e2e.
+### DW-432: Żywy bieg uruchomi pięć checków browserhosta dwa razy: osobno i jako fazy check-browserhost-e2e.
 origin: 3.9 (kroki i mapa: check-browserhost-e2e i -adopt), 2026-12-04 (auto), Plan 3.9; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-browserhost-e2e.ps1` (`Invoke-Phase`), `tools/coverage-map.json` (pozycje `check-browserhost-e2e#...`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-browserhost-e2e-i-adopt-plan.md` (`## Design Notes`)
