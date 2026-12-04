@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-install, -hotfix-driver i -update'
 type: feature
 ticket: 11
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: '728c1aa618ecb101e3b435233f8c252de7aa773b'
 route: full
 route_source: pinned
