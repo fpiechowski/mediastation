@@ -475,6 +475,185 @@
       "reason": "no test measures the layout of the built Shell in a browser (one line, the ellipsis, the tile height, the lead and tail inside the line); Tile.test.tsx reads only the rules in tokens.css, and an L3 test in headless Edge on the built Shell can measure it",
       "owner": "epic-kontrakt-strony-headless",
       "run": "tools/check-shell-long-title.ps1"
+    },
+    {
+      "id": "check-install#0",
+      "status": "live-only",
+      "reason": "the real state of the machine before the run (foreground.lock, the instance mutex, a running MediaStation.exe); the self-test checks Get-PreflightReason on artificial process lists",
+      "run": "tools/check-install.ps1"
+    },
+    {
+      "id": "check-install#1",
+      "status": "live-only",
+      "reason": "builds the package with tools/package.ps1 (dotnet publish, minutes) and reads the ProductVersion of the published exe; no test runs package.ps1, ReleaseWorkflowTests reads only its text",
+      "run": "tools/check-install.ps1"
+    },
+    {
+      "id": "check-install#2",
+      "status": "gap",
+      "reason": "no test runs a good tools/install.ps1 (the version folder, install.json with dataRoot, the four data folders in the data root and none in the version folder); InstallFileReaderTests and DataRootResolutionTests read install.json on fakes and the self-test runs install.ps1 only on bad packages; a test with a small zip and a stand-in for the task registration can check the files, the shape of the task needs the real Task Scheduler",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-install.ps1"
+    },
+    {
+      "id": "check-install#3",
+      "status": "gap",
+      "reason": "no test runs tools/install.ps1 twice on one version (already installed, the exe kept) or without -DataRoot (install.json without dataRoot, the folders in the default data root); a test with a small zip and a stand-in for the task registration can check it",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-install.ps1"
+    },
+    {
+      "id": "check-install#4",
+      "status": "live-only",
+      "reason": "the real task starts the real supervisor and its one child, the WebView2 home screen, the window close and LastTaskResult 0; SupervisorRunTests, SuperviseStartInfoTests, SuperviseModeSourceTests and ShellBridgeTests check the child start, the exit code and the first snapshot on fakes",
+      "run": "tools/check-install.ps1"
+    },
+    {
+      "id": "check-install#5",
+      "status": "live-only",
+      "reason": "the real instance mutex held by another process, the real child that exits 3 and the task result 3; StartDecisionTests, SingleInstanceTests and SupervisorRunTests check the rejection and the passed-on code on fakes",
+      "run": "tools/check-install.ps1"
+    },
+    {
+      "id": "check-install#6",
+      "status": "gap",
+      "reason": "no test kills a supervisor and sees its child live on with no restart (SuperviseStartInfoTests checks only that Kill ends the child); a test with real processes without a window can show it",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-install.ps1"
+    },
+    {
+      "id": "check-install#7",
+      "status": "live-only",
+      "reason": "the real task, processes and folders of this run and the log and config of the user after it; the self-test checks Get-ProcessesUnder and Get-UserLogStartProblems on artificial data",
+      "run": "tools/check-install.ps1"
+    },
+    {
+      "id": "check-hotfix-driver#0",
+      "status": "live-only",
+      "reason": "the real state of the machine before the run (foreground.lock, the instance mutex, a running MediaStation.exe, Edge, port 9232 and the cdpPorts of the user); the self-test checks Get-PreflightReason on artificial process lists",
+      "run": "tools/check-hotfix-driver.ps1"
+    },
+    {
+      "id": "check-hotfix-driver#1",
+      "status": "live-only",
+      "reason": "builds the package with tools/package.ps1 (dotnet publish, minutes); no test runs package.ps1, ReleaseWorkflowTests reads only its text",
+      "run": "tools/check-hotfix-driver.ps1"
+    },
+    {
+      "id": "check-hotfix-driver#2",
+      "status": "gap",
+      "reason": "the same tools/install.ps1 run with -DataRoot as check-install#2: no test runs a good install (the version folder, install.json, the data folders); the shape of the task needs the real Task Scheduler",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-hotfix-driver.ps1"
+    },
+    {
+      "id": "check-hotfix-driver#3",
+      "status": "live-only",
+      "reason": "the own tile, driver manifest, Edge on port 9232 and fetch interceptor of the check in the real version folder; the self-test checks that the check shares no appId or port with the apps of the user",
+      "run": "tools/check-hotfix-driver.ps1"
+    },
+    {
+      "id": "check-hotfix-driver#4",
+      "status": "live-only",
+      "reason": "a real Edge adopted by the real child, the pageHello of the real page runtime and the tile in background; BrowserHostTests check the adoption, the hello and the ready session on a fake transport",
+      "run": "tools/check-hotfix-driver.ps1"
+    },
+    {
+      "id": "check-hotfix-driver#5",
+      "status": "live-only",
+      "reason": "the write of the page runtime and the driver manifest in the real version folder; BrowserHostTests check that changed files on disk reach the next start without a rebuild",
+      "run": "tools/check-hotfix-driver.ps1"
+    },
+    {
+      "id": "check-hotfix-driver#6",
+      "status": "live-only",
+      "reason": "a real long OK and OK in the AppMenu through the hook give background>stopping with cause RestartApp; the AppMenu tests in focus.test.ts and OrchestratorCloseTests check the menu and the restart decision on fakes",
+      "run": "tools/check-hotfix-driver.ps1"
+    },
+    {
+      "id": "check-hotfix-driver#7",
+      "status": "live-only",
+      "reason": "the hello of the hotfixed runtime in a real Edge within 60 s and the same real supervisor, child and exe after the restart; BrowserHostTests check that the new manifest version reaches cdpConnected and that a restart brings a new root on a fake transport",
+      "run": "tools/check-hotfix-driver.ps1"
+    },
+    {
+      "id": "check-hotfix-driver#8",
+      "status": "live-only",
+      "reason": "the real task, processes and folders of this run, the certificate stores, the Edge policies and the log and config of the user after it; no test reads them",
+      "run": "tools/check-hotfix-driver.ps1"
+    },
+    {
+      "id": "check-update#0",
+      "status": "live-only",
+      "reason": "the real state of the machine before the run (foreground.lock, the instance mutex, a running MediaStation.exe); the self-test checks Get-PreflightReason on artificial process lists",
+      "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-update#1",
+      "status": "live-only",
+      "reason": "builds two packages with tools/package.ps1 (dotnet publish, minutes) with their .sha256 files; no test runs package.ps1, UpdateLogicTests read a .sha256 file",
+      "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-update#2",
+      "status": "gap",
+      "reason": "the same tools/install.ps1 run with -DataRoot as check-install#2: no test runs a good install, and the Updater needs the install.json that it writes",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-update#3",
+      "status": "live-only",
+      "reason": "the stand-in server of the check on a real loopback port, reached by the real exe through MEDIASTATION_UPDATE_API; UpdaterSetupTests and UpdateLogicTests check the loopback override and the offer from it",
+      "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-update#A",
+      "status": "live-only",
+      "reason": "one real OK through the hook on the WebView2 update button, the real handoff of the supervisor to N+1 and the repointed task; UpdaterTests, OrchestratorUpdateTests, ApplyUpdateExecutorTests, SupervisorRunTests, SupervisorHandoffTests and the shell tests of the update button check each part on fakes",
+      "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-update#B",
+      "status": "live-only",
+      "reason": "the error state of the real WebView2 button and a real process alive after two failures; UpdaterTests and OrchestratorUpdateTests check the checksum mismatch, the clean staging and the retry, updateButton.test.ts the error view",
+      "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-update#C",
+      "status": "live-only",
+      "reason": "the real exe on the same version and the WebView2 home screen with no button; UpdaterTests check that the same or an older release posts nothing, Header.test.tsx the header with no offer",
+      "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-update#R",
+      "status": "live-only",
+      "reason": "the real exe with a real rejected-versions.json and the stand-in; UpdaterTests and UpdateLogicTests check that a rejected version is not offered",
+      "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-update#S",
+      "status": "live-only",
+      "reason": "the requests that the real exes of runs A to R made to the stand-in, with the User-Agent of N+1 as the proof that the new version ran; HttpUpdateTransportTests check the headers and no Authorization on a loopback listener",
+      "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-update#D",
+      "status": "live-only",
+      "reason": "the real exe with the stand-in stopped and the process alive 10 s after updateCheckFailed; UpdaterTests and HttpUpdateTransportTests check the network error as a warning",
+      "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-update#G",
+      "status": "live-only",
+      "reason": "one real read-only request to the public GitHub API of the default repo (best effort, -GitHub); UpdaterSetupTests and UpdateLogicTests check that an installed build uses the GitHub endpoint",
+      "run": "tools/check-update.ps1 -GitHub"
+    },
+    {
+      "id": "check-update#Z",
+      "status": "live-only",
+      "reason": "the real task, server, processes and folders of this run and the log and config of the user after it; the self-test checks Get-UserLogStartProblems on artificial data",
+      "run": "tools/check-update.ps1 -GitHub"
     }
   ]
 }

@@ -43,9 +43,15 @@
     -SelfTest needs no app, task or log: the scoring functions run on `tools/fixtures/check-install.fixture.jsonl` and short
     mutations of it (one problem each), the preflight on artificial process lists, the process and task scoring on artificial
     facts, and the real `tools/install.ps1` on bad packages (a bad name, a missing file, a zip without MediaStation.exe), which
-    must exit 1 and leave no install root and register nothing. Every case prints PASS or FAIL.
+    must exit 1 and leave no install root and register nothing. Every case prints one `CASE PASS <case>` or `CASE FAIL <case>` line (`Write-CaseResult`, AD-20).
+    Two more cases run this script as a child of the same edition on a `foreground.lock` that this process holds, and check the verdict and the STEP lines.
 
     Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (reason in the verdict).
+
+    Steps (AD-22): `$Steps` is the list 0 to 7 above, and a live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`,
+    after the cleanup and before the blank line, `Evidence:` and `VERDICT`). The result of a step is the one that its `Complete-Step` recorded: PASS without a problem,
+    FAIL with one. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin is COULD-NOT-RUN. When the run
+    stops before step 0 ends, every step is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (the instance mutex or a MediaStation.exe).
 
 .PARAMETER SelfTest
     Runs the self-test and exits.
@@ -75,12 +81,58 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 Set-ChecksPSModulePath
 
+$Steps = @('0', '1', '2', '3', '4', '5', '6', '7')
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that ended (PASS or FAIL), and the steps that began.
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $MutexName = 'Local\MediaStation.SingleInstance'
 $DataFolders = @('config', 'data', 'profiles', 'logs')
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow; exit 2 }
+function Save-StepResult {
+    # The result of a step that ended: FAIL with a problem in -Found, else PASS (the rule of Complete-Step). It runs right after Complete-Step, before any throw.
+    param([string]$Id, [System.Collections.Generic.List[string]]$Found)
+    $stepResults[$Id] = if ($Found.Count -gt 0) { 'FAIL' } else { 'PASS' }
+}
+
+function Write-RunSteps {
+    # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
+    # -Results: step -> PASS or FAIL of a step that ended. -Begun: the steps that began. A step in -Results has that result. A step in -Begun with no result
+    # is FAIL (the run stopped in it). Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    param(
+        [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
+        [System.Collections.Generic.HashSet[string]]$Begun = $null,
+        [string]$Reason = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($id in $Steps) {
+        $why[$id] = ''
+        if ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id] }
+        elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
+        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+    }
+    Write-StepResult -Id '0' -Result $result['0'] -Reason $why['0'] -Ledger $Ledger
+    Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
+    Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger
+    Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger
+    Write-StepResult -Id '4' -Result $result['4'] -Reason $why['4'] -Ledger $Ledger
+    Write-StepResult -Id '5' -Result $result['5'] -Reason $why['5'] -Ledger $Ledger
+    Write-StepResult -Id '6' -Result $result['6'] -Reason $why['6'] -Ledger $Ledger
+    Write-StepResult -Id '7' -Result $result['7'] -Reason $why['7'] -Ledger $Ledger
+}
+
+function Stop-CouldNotRun {
+    # Every "could not run" before step 0 ends here: the STEP COULD-NOT-RUN lines (with -StepReason 'lock' or 'busy'), then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-RunSteps -Reason $StepReason -Ledger $stepLedger
+    Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
+    exit 2
+}
 
 # --- Scoring: pure functions, shared by the live run and -SelfTest ---
 
@@ -149,10 +201,12 @@ function Get-SupervisedRunProblems {
 function Invoke-SelfTest {
     $failed = New-Object System.Collections.Generic.List[string]
     $script:caseNo = 0
+    # One ledger for the run: a case name cannot be printed twice (Write-CaseResult throws).
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     function Assert-Case {
         param([string]$Name, [bool]$Ok, [string]$Detail = '')
         $script:caseNo++
-        if ($Ok) { Write-Host ("PASS {0}" -f $Name) } else { Write-Host ("FAIL {0} {1}" -f $Name, $Detail) -ForegroundColor Red; $failed.Add($Name) }
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger } else { Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger; $failed.Add($Name) }
     }
 
     $fixture = Join-Path $PSScriptRoot 'fixtures\check-install.fixture.jsonl'
@@ -296,6 +350,72 @@ function Invoke-SelfTest {
     }
     finally { if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue } }
 
+    # AD-22: the STEP lines of Write-RunSteps for the facts of a run, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
+    function Get-RunStepLines {
+        param([string[]]$Pass = @(), [string[]]$Fail = @(), [string[]]$Begun = @(), [string]$Reason = '')
+        $results = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Pass) { $results[$id] = 'PASS' }
+        foreach ($id in $Fail) { $results[$id] = 'FAIL' }
+        # Not `$begun`: a variable name has no case, so it would be the parameter $Begun.
+        $begunSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Begun) { [void]$begunSet.Add($id) }
+        $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        return @(& { Write-RunSteps -Results $results -Begun $begunSet -Reason $Reason -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+    }
+    function Assert-StepLines {
+        # -Default is the end of the line of each step (for example 'PASS'), -Tail the end of the line of the steps that differ, by step.
+        param([string]$Name, [string[]]$Lines, [string]$Default, [hashtable]$Tail = @{}, [bool]$InOrder = $true)
+        $expected = @($Steps | ForEach-Object { if ($Tail.ContainsKey($_)) { "STEP $_ $($Tail[$_])" } else { "STEP $_ $Default" } })
+        $problems = @(Get-StepLineProblems -Lines $Lines -Steps $Steps)
+        Assert-Case $Name (($Lines -join "`n") -ceq ($expected -join "`n") -and $problems.Count -eq 0 -and $InOrder) "STEP lines [$($Lines -join ' | ')], expected [$($expected -join ' | ')], problems [$($problems -join ' | ')], before the VERDICT line $InOrder"
+    }
+    $all = @('0', '1', '2', '3', '4', '5', '6', '7')
+    Assert-StepLines 'steps: a full run' (Get-RunStepLines -Pass $all) 'PASS'
+    Assert-StepLines 'steps: a problem in step 4' (Get-RunStepLines -Pass @('0', '1', '2', '3', '5', '6', '7') -Fail @('4')) 'PASS' @{ '4' = 'FAIL' }
+    Assert-StepLines 'steps: no package' (Get-RunStepLines -Pass @('0', '7') -Fail @('1') -Begun @('1', '7')) 'COULD-NOT-RUN' @{ '0' = 'PASS'; '1' = 'FAIL'; '7' = 'PASS' }
+    Assert-StepLines 'steps: run aborted in step 5' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '7') -Begun @('1', '2', '3', '4', '5', '7')) 'PASS' @{ '5' = 'FAIL'; '6' = 'COULD-NOT-RUN' }
+    Assert-StepLines 'steps: a cleanup problem' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '5', '6') -Fail @('7')) 'PASS' @{ '7' = 'FAIL' }
+    Assert-StepLines 'steps: lock' (Get-RunStepLines -Reason 'lock') 'COULD-NOT-RUN lock'
+    Assert-StepLines 'steps: busy' (Get-RunStepLines -Reason 'busy') 'COULD-NOT-RUN busy'
+
+    # AD-22: this script as a child of this edition on a foreground.lock that this process holds. The lock is the first step of the preflight and the run creates
+    # nothing before it, so the child ends at once: exit 2, one VERDICT line, no logs and no evidence folder. The preflight with a held mutex stays in-process
+    # (the child would reject a real start of MediaStation on this machine).
+    $lockWork = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Temp\ms-check-install-selftest-lock-' + [guid]::NewGuid().ToString('N'))
+    try {
+        [void](New-Item -ItemType Directory -Path $lockWork -Force)
+        $lockFile = Join-Path $lockWork 'foreground.lock'
+        [System.IO.File]::WriteAllText($lockFile, (@{ pid = $PID; startedAt = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress))
+        $childOut = @()
+        $childCode = -1
+        $childNote = ''
+        if ((Get-ForegroundLockState -Path $lockFile -OwnerPid 0) -cne 'held') { $childNote = 'the lock file is not held; the child was not started' }
+        else {
+            $edition = (Get-Process -Id $PID).Path
+            $savedPreference = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -LockPath $lockFile -LockWaitMinutes 0 -LogsDir (Join-Path $lockWork 'logs') -EvidenceDir (Join-Path $lockWork 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+                $childCode = $LASTEXITCODE
+            }
+            finally { $ErrorActionPreference = $savedPreference }
+            $childNote = "exit $childCode, output [$($childOut -join ' | ')]"
+        }
+        $verdicts = @($childOut | Where-Object { $_.StartsWith('VERDICT ', [StringComparison]::Ordinal) })
+        $stepLines = @($childOut | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $seenVerdict = $false
+        $late = $false
+        foreach ($line in $childOut) {
+            if ($line.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
+            elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
+        }
+        $noFolders = -not (Test-Path -LiteralPath (Join-Path $lockWork 'evidence')) -and -not (Test-Path -LiteralPath (Join-Path $lockWork 'logs'))
+        Assert-Case 'held foreground.lock' ($childCode -eq 2 -and $verdicts.Count -eq 1 -and $verdicts[0] -ceq 'VERDICT could not run: foreground.lock still held after 0 minutes' -and $noFolders) "$childNote, evidence or logs folder left: $(-not $noFolders)"
+        if ($childNote -like 'the lock file is not held*') { Assert-Case 'steps: held foreground.lock' $false $childNote }
+        else { Assert-StepLines 'steps: held foreground.lock' $stepLines 'COULD-NOT-RUN lock' @{} ($seenVerdict -and -not $late) }
+    }
+    finally { if (Test-Path -LiteralPath $lockWork) { Remove-Item -LiteralPath $lockWork -Recurse -Force -ErrorAction SilentlyContinue } }
+
     Write-Host ''
     if ($failed.Count -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1} cases" -f $failed.Count, $script:caseNo) -ForegroundColor Red; return 1 }
     Write-Host ("SELFTEST PASS: {0} cases" -f $script:caseNo) -ForegroundColor Green
@@ -346,14 +466,14 @@ function Close-Child {
 # --- Preflight (before anything is built) ---
 
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
 $mutexProbe = $null
 $mutexExists = [System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)
 if ($mutexExists) { $mutexProbe.Dispose() }
 $running = @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'")
 # $tmp does not exist yet, so any running MediaStation.exe (also a leftover of an earlier run of this check) stops the run.
 $preflight = Get-PreflightReason -MutexExists $mutexExists -Processes $running -TempRoot $tmp
-if ($preflight) { Stop-CouldNotRun $preflight }
+if ($preflight) { Stop-CouldNotRun $preflight -StepReason 'busy' }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $board = Get-CimInstance Win32_BaseBoard
@@ -363,6 +483,7 @@ $userFoldersAbsent = @($DataFolders | Where-Object { -not (Test-Path -LiteralPat
 $configHashBefore = Get-FolderHash -Folder $configDir
 $installRootExisted = Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation')
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; programsFolderExisted = $installRootExisted; userFoldersAbsent = $userFoldersAbsent; checkDataRoot = $dataRoot })
+$stepResults['0'] = 'PASS'
 Note ("machine {0} / {1} / {2}; version {3}; task {4}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $version, $taskName)
 $notBefore = [DateTimeOffset]::UtcNow.AddSeconds(-1)
 $mutex = $null
@@ -372,6 +493,7 @@ try {
     [void](New-Item -ItemType Directory -Path $tmp -Force)
 
     # --- 1. Package ---
+    [void]$stepsBegun.Add('1')
     $found = New-Found
     $pkgDir = Join-Path $tmp 'pkg'
     $pkg = Invoke-ToolScript (Join-Path $PSScriptRoot 'package.ps1') @('-Version', $version, '-OutDir', $pkgDir)
@@ -384,9 +506,11 @@ try {
         if ($productVersion -cne $version) { $found.Add("ProductVersion '$productVersion', expected '$version'") }
     }
     Complete-Step -Failures $failures -Name '1 package' -Found $found -Detail $zip
+    Save-StepResult -Id '1' -Found $found
     if ($found.Count -gt 0) { throw 'no package, the install steps cannot run' }
 
     # --- 2. Install ---
+    [void]$stepsBegun.Add('2')
     $found = New-Found
     $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'install-output.txt'), [string[]]$install.Output, $utf8)
@@ -406,9 +530,11 @@ try {
     Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = 'install-check-native'; category = 'video'; title = 'Install check'; icon = 'install-check.png'; exe = (Join-Path $tmp 'none\none.exe'); args = @() })
     Set-CheckContext -LogsDir $checkLogsDir
     Complete-Step -Failures $failures -Name '2 install' -Found $found -Detail $versionDir
+    Save-StepResult -Id '2' -Found $found
     if ($found.Count -gt 0 -and -not $taskRegistered) { throw 'the task is not registered, the runs cannot start' }
 
     # --- 3. The same version again ---
+    [void]$stepsBegun.Add('3')
     $found = New-Found
     $old = [DateTime]::new(2001, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)
     (Get-Item -LiteralPath $exePath).LastWriteTimeUtc = $old
@@ -435,8 +561,10 @@ try {
     }
     if ($null -ne (Get-ScheduledTask -TaskName $defaultTaskName -ErrorAction SilentlyContinue)) { Unregister-ScheduledTask -TaskName $defaultTaskName -Confirm:$false }
     Complete-Step -Failures $failures -Name '3 reinstall' -Found $found
+    Save-StepResult -Id '3' -Found $found
 
     # --- 4. Run A: the task starts the supervisor, the child shows the home screen ---
+    [void]$stepsBegun.Add('4')
     $found = New-Found
     Start-TestTask -TaskName $taskName
     $pair = $null
@@ -466,9 +594,11 @@ try {
         if (-not (Wait-For -Seconds 15 -Condition { (Get-ScheduledTaskInfo -TaskName $taskName).LastTaskResult -eq 0 })) { $found.Add("LastTaskResult $((Get-ScheduledTaskInfo -TaskName $taskName).LastTaskResult), expected 0") }
     }
     Complete-Step -Failures $failures -Name '4 run A (home screen)' -Found $found
+    Save-StepResult -Id '4' -Found $found
     [void](Wait-For -Seconds 30 -Condition { @(Get-MediaStationProcessesUnder -Folder $versionDir).Count -eq 0 })
 
     # --- 5. Run B: the mutex is held, the supervisor starts its child anyway ---
+    [void]$stepsBegun.Add('5')
     $found = New-Found
     $mutex = New-Object System.Threading.Mutex($false, $MutexName)
     if (-not $mutex.WaitOne(0)) { $found.Add('the check could not take the instance mutex') }
@@ -498,9 +628,11 @@ try {
     $mutex.Dispose()
     $mutex = $null
     Complete-Step -Failures $failures -Name '5 run B (mutex held)' -Found $found
+    Save-StepResult -Id '5' -Found $found
     [void](Wait-For -Seconds 30 -Condition { @(Get-MediaStationProcessesUnder -Folder $versionDir).Count -eq 0 })
 
     # --- 6. Run C: the supervisor dies, the child stays and nothing else starts ---
+    [void]$stepsBegun.Add('6')
     $found = New-Found
     Start-TestTask -TaskName $taskName
     $pair = $null
@@ -526,6 +658,7 @@ try {
         if (-not (Wait-For -Seconds 60 -What 'the child closes' -Condition { $null -eq (Get-Process -Id $c.ProcessId -ErrorAction SilentlyContinue) })) { $found.Add('the child did not close within 60 s') }
     }
     Complete-Step -Failures $failures -Name '6 run C (supervisor killed)' -Found $found
+    Save-StepResult -Id '6' -Found $found
 
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'windows restart'; status = 'notApplicable'; reason = "the real restart goes to the user's batch acceptance on UM760" })
     $remarks.Add("Windows restart (Done when 1 of the epic): not applicable here; the real restart goes to the user's batch acceptance on UM760")
@@ -535,6 +668,7 @@ catch {
 }
 finally {
     # --- 7. Clean up: only what this run created ---
+    [void]$stepsBegun.Add('7')
     $stepFound = New-Found
     if ($null -ne $mutex) { try { $mutex.ReleaseMutex() } catch { } ; $mutex.Dispose() }
     if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
@@ -560,8 +694,10 @@ finally {
     catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
     if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
     Complete-Step -Failures $failures -Name '7 cleanup' -Found $stepFound
+    Save-StepResult -Id '7' -Found $stepFound
 }
 
+Write-RunSteps -Results $stepResults -Begun $stepsBegun -Ledger $stepLedger
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 foreach ($remark in $remarks) { Write-Host ('REMARK: ' + $remark) -ForegroundColor Yellow }

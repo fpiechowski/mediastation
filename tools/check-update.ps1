@@ -36,6 +36,8 @@
       C. Run C (the same version): the server answers the tag of N. `updateCheckNoUpdate {reason: notNewer}`, no `updateAvailable` for 15 s, the snapshot never has `available`, the probe finds no button
          (`C-no-button.png`).
       R. Run R (a rejected version): `<tmp>\data\rejected-versions.json` names N+1, the server offers it. `updateCheckNoUpdate {reason: rejected}`, no `updateAvailable`.
+      S. The requests of runs A, B, C and R (read after run R): at least 8 requests of `releases/latest` (A 3, B 3, C 1, R 1), at least one request with the `User-Agent` of N+1 (the child of
+         N+1 checked for updates), at least 2 answered requests of the `.sha256` and 2 of the zip (A and B), and `Get-UpdateRequestProblems` on all of them; the file goes to the evidence.
       D. Run D (no network): the server is stopped. `updateCheckFailed` on `warn` with `reason` `network`, no `updateAvailable`, the process is alive 10 s after the entry.
       G. Run G (only with -GitHub, best effort): no `MEDIASTATION_UPDATE_API`, the default `update.repo` (`fpiechowski/mediastation`): the exe makes one read-only `GET` of the public `releases/latest`.
          Within 60 s exactly one of `updateCheckNoRelease`, `updateCheckNoUpdate`, `updateAvailable` and `updateCheckFailed` is logged; which one goes to a REMARK. Nothing is downloaded.
@@ -53,9 +55,15 @@
     `A-offer.png`, `A-focused.png`, `A-after.png`, `B-failed.png`, `C-no-button.png`).
 
     -SelfTest needs no app, no server and no log of the user: the scoring runs on `tools/fixtures/check-update.fixture.jsonl` and short mutations of it (one problem each), the probe of the home screen
-    on artificial views, the requests and the install tree on artificial data. Every case prints PASS or FAIL.
+    on artificial views, the requests and the install tree on artificial data. Every case prints one `CASE PASS <case>` or `CASE FAIL <case>` line (`Write-CaseResult`, AD-20).
+    Two more cases run this script as a child of the same edition on a `foreground.lock` that this process holds, and check the verdict and the STEP lines.
 
     Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (reason in the verdict).
+
+    Steps (AD-22): `$Steps` is the list 0, 1, 2, 3, A, B, C, R, S, D, G, Z above, and a live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`,
+    after the cleanup and before the blank line, `Evidence:` and `VERDICT`). The result of a step is the one that its `Complete-Step` recorded: PASS without a problem, FAIL with one.
+    A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin is COULD-NOT-RUN. Step G is NOT-APPLICABLE without -GitHub, in every run,
+    also when the run stops before step 0 ends. In that last case every other step is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (the instance mutex or a MediaStation.exe).
 
 .PARAMETER SelfTest
     Runs the self-test and exits.
@@ -93,13 +101,67 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 Set-ChecksPSModulePath
 
+$Steps = @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D', 'G', 'Z')
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that ended (PASS or FAIL), the steps that began, and the steps that do not apply.
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepsNotApplicable = @(if ($GitHub) { @() } else { @('G') })
+
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $MutexName = 'Local\MediaStation.SingleInstance'
 $CheckRepo = 'check-owner/mediastation-check'
 $ShellHost = 'shell.mediastation.example'
 $utf8 = New-Object System.Text.UTF8Encoding $false
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow; exit 2 }
+function Save-StepResult {
+    # The result of a step that ended: FAIL with a problem in -Found, else PASS (the rule of Complete-Step). It runs right after Complete-Step, before any throw.
+    param([string]$Id, [System.Collections.Generic.List[string]]$Found)
+    $stepResults[$Id] = if ($Found.Count -gt 0) { 'FAIL' } else { 'PASS' }
+}
+
+function Write-RunSteps {
+    # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
+    # -Results: step -> PASS or FAIL of a step that ended. -Begun: the steps that began. -NotApplicable: the steps that do not apply to this run (G without -GitHub).
+    # A step in -Results has that result. A step in -Begun with no result is FAIL (the run stopped in it). A step in -NotApplicable is NOT-APPLICABLE, with no reason.
+    # Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    param(
+        [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
+        [System.Collections.Generic.HashSet[string]]$Begun = $null,
+        [string[]]$NotApplicable = @(),
+        [string]$Reason = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($id in $Steps) {
+        $why[$id] = ''
+        if ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id] }
+        elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
+        elseif ($NotApplicable -ccontains $id) { $result[$id] = 'NOT-APPLICABLE' }
+        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+    }
+    Write-StepResult -Id '0' -Result $result['0'] -Reason $why['0'] -Ledger $Ledger
+    Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
+    Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger
+    Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger
+    Write-StepResult -Id 'A' -Result $result['A'] -Reason $why['A'] -Ledger $Ledger
+    Write-StepResult -Id 'B' -Result $result['B'] -Reason $why['B'] -Ledger $Ledger
+    Write-StepResult -Id 'C' -Result $result['C'] -Reason $why['C'] -Ledger $Ledger
+    Write-StepResult -Id 'R' -Result $result['R'] -Reason $why['R'] -Ledger $Ledger
+    Write-StepResult -Id 'S' -Result $result['S'] -Reason $why['S'] -Ledger $Ledger
+    Write-StepResult -Id 'D' -Result $result['D'] -Reason $why['D'] -Ledger $Ledger
+    Write-StepResult -Id 'G' -Result $result['G'] -Reason $why['G'] -Ledger $Ledger
+    Write-StepResult -Id 'Z' -Result $result['Z'] -Reason $why['Z'] -Ledger $Ledger
+}
+
+function Stop-CouldNotRun {
+    # Every "could not run" before step 0 ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', G NOT-APPLICABLE without -GitHub), then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-RunSteps -NotApplicable $stepsNotApplicable -Reason $StepReason -Ledger $stepLedger
+    Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
+    exit 2
+}
 
 # --- Scoring: pure functions, shared by the live run and -SelfTest ---
 
@@ -483,10 +545,12 @@ function Get-RunEntriesIfLogged {
 function Invoke-SelfTest {
     $failed = New-Object System.Collections.Generic.List[string]
     $script:caseNo = 0
+    # One ledger for the run: a case name cannot be printed twice (Write-CaseResult throws).
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     function Assert-Case {
         param([string]$Name, [bool]$Ok, [string]$Detail = '')
         $script:caseNo++
-        if ($Ok) { Write-Host ("PASS {0}" -f $Name) } else { Write-Host ("FAIL {0} {1}" -f $Name, $Detail) -ForegroundColor Red; $failed.Add($Name) }
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger } else { Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger; $failed.Add($Name) }
     }
     function Assert-One {
         param([string]$Name, [object[]]$Problems, [string]$Needle)
@@ -679,6 +743,74 @@ function Invoke-SelfTest {
     $userLines = @('{"ts":"2026-11-26T12:00:00.000Z","level":"info","src":"app","msg":"start","data":{"version":"1.0.0","pid":100,"args":[]}}')
     Assert-One 'user log: a start of a check pid' @(Get-UserLogStartProblems -Lines $userLines -Since $before -Pids @(100)) 'pid 100'
     Assert-Case 'user log: another pid' (@(Get-UserLogStartProblems -Lines $userLines -Since $before -Pids @(200)).Count -eq 0)
+
+    # AD-22: the STEP lines of Write-RunSteps for the facts of a run, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
+    function Get-RunStepLines {
+        param([string[]]$Pass = @(), [string[]]$Fail = @(), [string[]]$Begun = @(), [string[]]$Skipped = @(), [string]$Reason = '')
+        $results = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Pass) { $results[$id] = 'PASS' }
+        foreach ($id in $Fail) { $results[$id] = 'FAIL' }
+        # Not `$begun`: a variable name has no case, so it would be the parameter $Begun.
+        $begunSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Begun) { [void]$begunSet.Add($id) }
+        $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        return @(& { Write-RunSteps -Results $results -Begun $begunSet -NotApplicable $Skipped -Reason $Reason -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+    }
+    function Assert-StepLines {
+        # -Default is the end of the line of each step (for example 'PASS'), -Tail the end of the line of the steps that differ, by step.
+        param([string]$Name, [string[]]$Lines, [string]$Default, [hashtable]$Tail = @{}, [bool]$InOrder = $true)
+        $expected = @($Steps | ForEach-Object { if ($Tail.ContainsKey($_)) { "STEP $_ $($Tail[$_])" } else { "STEP $_ $Default" } })
+        $problems = @(Get-StepLineProblems -Lines $Lines -Steps $Steps)
+        Assert-Case $Name (($Lines -join "`n") -ceq ($expected -join "`n") -and $problems.Count -eq 0 -and $InOrder) "STEP lines [$($Lines -join ' | ')], expected [$($expected -join ' | ')], problems [$($problems -join ' | ')], before the VERDICT line $InOrder"
+    }
+    $all = @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D', 'G', 'Z')
+    $noG = @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D', 'Z')
+    Assert-StepLines 'steps: a full run with -GitHub' (Get-RunStepLines -Pass $all) 'PASS'
+    Assert-StepLines 'steps: a full run without -GitHub' (Get-RunStepLines -Pass $noG -Skipped @('G')) 'PASS' @{ 'G' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: a problem in run B' (Get-RunStepLines -Pass @('0', '1', '2', '3', 'A', 'C', 'R', 'S', 'D', 'Z') -Fail @('B') -Skipped @('G')) 'PASS' @{ 'B' = 'FAIL'; 'G' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: the stand-in server does not work' (Get-RunStepLines -Pass @('0', '1', '2', 'Z') -Fail @('3') -Begun @('1', '2', '3', 'Z') -Skipped @('G')) 'COULD-NOT-RUN' @{ '0' = 'PASS'; '1' = 'PASS'; '2' = 'PASS'; '3' = 'FAIL'; 'G' = 'NOT-APPLICABLE'; 'Z' = 'PASS' }
+    Assert-StepLines 'steps: run aborted in run D' (Get-RunStepLines -Pass @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'Z') -Begun @('1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D', 'Z') -Skipped @('G')) 'PASS' @{ 'D' = 'FAIL'; 'G' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: a cleanup problem' (Get-RunStepLines -Pass @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D') -Fail @('Z') -Skipped @('G')) 'PASS' @{ 'Z' = 'FAIL'; 'G' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: lock' (Get-RunStepLines -Skipped @('G') -Reason 'lock') 'COULD-NOT-RUN lock' @{ 'G' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: busy' (Get-RunStepLines -Skipped @('G') -Reason 'busy') 'COULD-NOT-RUN busy' @{ 'G' = 'NOT-APPLICABLE' }
+
+    # AD-22: this script (without -GitHub) as a child of this edition on a foreground.lock that this process holds. The lock is the first step of the preflight and the run creates
+    # nothing before it, so the child ends at once: exit 2, one VERDICT line, no logs and no evidence folder. The preflight with a held mutex stays in-process
+    # (the child would reject a real start of MediaStation on this machine).
+    $lockWork = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Temp\ms-check-update-selftest-lock-' + [guid]::NewGuid().ToString('N'))
+    try {
+        [void](New-Item -ItemType Directory -Path $lockWork -Force)
+        $lockFile = Join-Path $lockWork 'foreground.lock'
+        [System.IO.File]::WriteAllText($lockFile, (@{ pid = $PID; startedAt = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress))
+        $childOut = @()
+        $childCode = -1
+        $childNote = ''
+        if ((Get-ForegroundLockState -Path $lockFile -OwnerPid 0) -cne 'held') { $childNote = 'the lock file is not held; the child was not started' }
+        else {
+            $edition = (Get-Process -Id $PID).Path
+            $savedPreference = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -LockPath $lockFile -LockWaitMinutes 0 -LogsDir (Join-Path $lockWork 'logs') -EvidenceDir (Join-Path $lockWork 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+                $childCode = $LASTEXITCODE
+            }
+            finally { $ErrorActionPreference = $savedPreference }
+            $childNote = "exit $childCode, output [$($childOut -join ' | ')]"
+        }
+        $verdicts = @($childOut | Where-Object { $_.StartsWith('VERDICT ', [StringComparison]::Ordinal) })
+        $stepLines = @($childOut | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $seenVerdict = $false
+        $afterVerdict = $false
+        foreach ($line in $childOut) {
+            if ($line.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
+            elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $afterVerdict = $true }
+        }
+        $noFolders = -not (Test-Path -LiteralPath (Join-Path $lockWork 'evidence')) -and -not (Test-Path -LiteralPath (Join-Path $lockWork 'logs'))
+        Assert-Case 'held foreground.lock' ($childCode -eq 2 -and $verdicts.Count -eq 1 -and $verdicts[0] -ceq 'VERDICT could not run: foreground.lock still held after 0 minutes' -and $noFolders) "$childNote, evidence or logs folder left: $(-not $noFolders)"
+        if ($childNote -like 'the lock file is not held*') { Assert-Case 'steps: held foreground.lock' $false $childNote }
+        else { Assert-StepLines 'steps: held foreground.lock' $stepLines 'COULD-NOT-RUN lock' @{ 'G' = 'NOT-APPLICABLE' } ($seenVerdict -and -not $afterVerdict) }
+    }
+    finally { if (Test-Path -LiteralPath $lockWork) { Remove-Item -LiteralPath $lockWork -Recurse -Force -ErrorAction SilentlyContinue } }
 
     Write-Host ''
     if ($failed.Count -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1} cases" -f $failed.Count, $script:caseNo) -ForegroundColor Red; return 1 }
@@ -950,13 +1082,13 @@ function Wait-Entry {
 # --- Preflight (before anything is built) ---
 
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
 $mutexProbe = $null
 $mutexExists = [System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)
 if ($mutexExists) { $mutexProbe.Dispose() }
 $running = @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'")
 $preflight = Get-PreflightReason -MutexExists $mutexExists -Processes $running -TempRoot $tmp
-if ($preflight) { Stop-CouldNotRun $preflight }
+if ($preflight) { Stop-CouldNotRun $preflight -StepReason 'busy' }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $board = Get-CimInstance Win32_BaseBoard
@@ -966,6 +1098,7 @@ $configHashBefore = Get-FolderHash -Folder $configDir
 $programsExisted = Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation')
 $userCdpPorts = @(Get-UserCdpPorts -ConfigDir $configDir)
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; current = $current; next = $next; task = $taskName; tmp = $tmp; configHash = $configHashBefore; programsFolderExisted = $programsExisted; userCdpPorts = $userCdpPorts; checkDataRoot = $dataRoot })
+$stepResults['0'] = 'PASS'
 Note ("machine {0} / {1} / {2}; versions {3} -> {4}; task {5}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $current, $next, $taskName)
 $notBefore = [DateTimeOffset]::UtcNow.AddSeconds(-1)
 $taskRegistered = $false
@@ -974,6 +1107,7 @@ try {
     [void](New-Item -ItemType Directory -Path $tmp, $filesDir -Force)
 
     # --- 1. Packages ---
+    [void]$stepsBegun.Add('1')
     $found = New-Found
     $pkgDir = Join-Path $tmp 'pkg'
     $zips = @{}
@@ -986,9 +1120,11 @@ try {
         elseif (-not (Test-Path -LiteralPath $zip) -or -not (Test-Path -LiteralPath "$zip.sha256")) { $found.Add("no zip or .sha256 for $version") }
     }
     Complete-Step -Failures $failures -Name '1 packages' -Found $found -Detail $pkgDir
+    Save-StepResult -Id '1' -Found $found
     if ($found.Count -gt 0) { throw 'no packages, the runs cannot start' }
 
     # --- 2. Install N, the check's own config ---
+    [void]$stepsBegun.Add('2')
     $found = New-Found
     $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zips[$current], '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'install-output.txt'), [string[]]$install.Output, $utf8)
@@ -1000,9 +1136,11 @@ try {
     Set-Settings -Repo $CheckRepo
     Set-CheckContext -LogsDir $checkLogsDir
     Complete-Step -Failures $failures -Name '2 install' -Found $found -Detail $versionDir
+    Save-StepResult -Id '2' -Found $found
     if ($found.Count -gt 0) { throw 'N is not installed, the runs cannot start' }
 
     # --- 3. The stand-in server ---
+    [void]$stepsBegun.Add('3')
     $port = Get-FreePort
     $origin = "http://localhost:$port"
     $api = "$origin/repos/$CheckRepo/releases/latest"
@@ -1021,12 +1159,14 @@ try {
     # The probe above is the check's own request: not scored.
     if (Test-Path -LiteralPath $requestsPath) { Remove-Item -LiteralPath $requestsPath -Force }
     Complete-Step -Failures $failures -Name '3 server' -Found $found -Detail $origin
+    Save-StepResult -Id '3' -Found $found
     if ($found.Count -gt 0) { throw 'the stand-in server does not work' }
 
     # --- A. Good package, one OK, under a supervisor (ticket 11.14) ---
     # The exe of N is started with `--supervise` (ApplyUpdate is rejected without a supervisor): S starts the child of N, which shows the offer. The check presses Up, Up and Enter on the
     # shell (the keys of the remote reach the InputHub), N downloads, unpacks and hands off to N+1: S starts S' (`--supervise --rollback-to N`) and ends, S' starts the child of N+1.
     # The test task is registered by install.ps1 but never started: the handoff re-points only it. Both supervisors and both children inherit the two variables of this start.
+    [void]$stepsBegun.Add('A')
     $found = New-Found
     $cdpPortA = Get-FreePort
     $supervisor = Start-CheckedApp -Api $origin -CdpPort $cdpPortA -Supervise
@@ -1084,10 +1224,12 @@ try {
         $remarks.Add("run A: the child of N+1 logged start version $($newStart.data.version); the task of the check points to $((Get-TaskFacts -TaskName $taskName).Execute) after the handoff.")
     }
     Complete-Step -Failures $failures -Name 'A run A (one OK under a supervisor)' -Found $found
+    Save-StepResult -Id 'A' -Found $found
     # The next runs start from N alone.
     Remove-Item -LiteralPath $versionDirNext -Recurse -Force -ErrorAction SilentlyContinue
 
     # --- B. Wrong sum, the Intent by keys, then a retry from failed ---
+    [void]$stepsBegun.Add('B')
     $found = New-Found
     [System.IO.File]::WriteAllText((Join-Path $filesDir $shaName), $shaBad, $utf8)
     $run = Invoke-Run -Name 'B' -Api $origin -Drive {
@@ -1116,8 +1258,10 @@ try {
     foreach ($problem in (Get-InstallTreeProblems -InstallRoot $installRoot -Staging $stagingDir -Next $next -Expect 'absent')) { $found.Add($problem) }
     if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
     Complete-Step -Failures $failures -Name 'B run B (wrong sum, retry)' -Found $found
+    Save-StepResult -Id 'B' -Found $found
 
     # --- C. The same version ---
+    [void]$stepsBegun.Add('C')
     $found = New-Found
     [System.IO.File]::WriteAllText($latestFile, (Get-UpdateJson -Version $current -Origin $origin), $utf8)
     $run = Invoke-Run -Name 'C' -Api $origin -Drive {
@@ -1132,8 +1276,10 @@ try {
     foreach ($problem in (Get-UpdateRunProblems -Entries $entries -Kind 'C' -Current $current -Next $next -Api $api -NotBefore $notBefore)) { $found.Add($problem) }
     if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
     Complete-Step -Failures $failures -Name 'C run C (same version)' -Found $found
+    Save-StepResult -Id 'C' -Found $found
 
     # --- R. A rejected version ---
+    [void]$stepsBegun.Add('R')
     $found = New-Found
     [System.IO.File]::WriteAllText($latestFile, (Get-UpdateJson -Version $next -Origin $origin), $utf8)
     $rejectedPath = Join-Path $dataRoot 'rejected-versions.json'
@@ -1150,8 +1296,10 @@ try {
     foreach ($problem in (Get-UpdateRunProblems -Entries $entries -Kind 'R' -Current $current -Next $next -Api $api -NotBefore $notBefore)) { $found.Add($problem) }
     if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
     Complete-Step -Failures $failures -Name 'R run R (rejected version)' -Found $found
+    Save-StepResult -Id 'R' -Found $found
 
     # --- Requests of runs A, B, C and R ---
+    [void]$stepsBegun.Add('S')
     $found = New-Found
     $requests = @(Read-Requests)
     Copy-Item -LiteralPath $requestsPath -Destination (Join-Path $evidenceDir 'requests.jsonl') -Force
@@ -1166,8 +1314,10 @@ try {
     if ($zipRequests.Count -lt 2) { $found.Add("the server answered $($zipRequests.Count) requests of the zip, expected at least 2 (A and B)") }
     foreach ($problem in (Get-UpdateRequestProblems -Requests $requests -Current $current -Repo $CheckRepo -Next $next)) { $found.Add($problem) }
     Complete-Step -Failures $failures -Name 'S requests of the server' -Found $found -Detail "$($requests.Count) requests"
+    Save-StepResult -Id 'S' -Found $found
 
     # --- D. No network: the server is stopped ---
+    [void]$stepsBegun.Add('D')
     $found = New-Found
     Stop-StandInServer
     $run = Invoke-Run -Name 'D' -Api $origin -Drive {
@@ -1181,9 +1331,11 @@ try {
     foreach ($problem in (Get-UpdateRunProblems -Entries $entries -Kind 'D' -Current $current -Next $next -Api $api -NotBefore $notBefore)) { $found.Add($problem) }
     if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
     Complete-Step -Failures $failures -Name 'D run D (no network)' -Found $found
+    Save-StepResult -Id 'D' -Found $found
 
     # --- G. The public API (best effort) ---
     if ($GitHub) {
+        [void]$stepsBegun.Add('G')
         $found = New-Found
         Set-Settings -Repo 'fpiechowski/mediastation'
         $run = Invoke-Run -Name 'G' -Api '' -Drive {
@@ -1199,6 +1351,7 @@ try {
         if ($null -ne $outcome) { $remarks.Add("run G (the public API of fpiechowski/mediastation): $($outcome.msg) $($outcome.data | ConvertTo-Json -Compress)") }
         if (-not $run.Closed) { $found.Add('the app did not close within 30 s') }
         Complete-Step -Failures $failures -Name 'G run G (public API)' -Found $found
+        Save-StepResult -Id 'G' -Found $found
     }
     else { Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'G run G'; status = 'notApplicable'; reason = 'not requested (-GitHub)' }) }
 
@@ -1209,6 +1362,7 @@ catch {
 }
 finally {
     # --- Z. Clean up: only what this run created ---
+    [void]$stepsBegun.Add('Z')
     $stepFound = New-Found
     Remove-Item Env:\MEDIASTATION_UPDATE_API -ErrorAction SilentlyContinue
     Remove-Item Env:\WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue
@@ -1232,8 +1386,10 @@ finally {
     catch { $stepFound.Add("the config folder could not be hashed after the run: $($_.Exception.Message)") }
     if (-not $programsExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
     Complete-Step -Failures $failures -Name 'Z cleanup' -Found $stepFound
+    Save-StepResult -Id 'Z' -Found $stepFound
 }
 
+Write-RunSteps -Results $stepResults -Begun $stepsBegun -NotApplicable $stepsNotApplicable -Ledger $stepLedger
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 foreach ($remark in $remarks) { Write-Host ('REMARK: ' + $remark) -ForegroundColor Yellow }
