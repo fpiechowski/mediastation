@@ -405,7 +405,7 @@ function Invoke-SelfTest {
             elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
         }
         $noFolders = -not (Test-Path -LiteralPath (Join-Path $lockWork 'evidence')) -and -not (Test-Path -LiteralPath (Join-Path $lockWork 'logs'))
-        Assert-Case 'held foreground.lock' ($childCode -eq 2 -and $verdicts.Count -eq 1 -and $verdicts[0] -ceq 'VERDICT could not run: foreground.lock still held after 0 minutes' -and $noFolders) "$childNote, evidence or logs folder left: $(-not $noFolders)"
+        Assert-Case 'held foreground.lock' ($childCode -eq 2 -and $verdicts.Count -eq 1 -and $verdicts[0] -ceq 'VERDICT could not run: foreground.lock still held after 0 minutes' -and $noFolders) $(if ($childNote -like 'the lock file is not held*') { $childNote } else { "$childNote, evidence or logs folder left: $(-not $noFolders)" })
         if ($childNote -like 'the lock file is not held*') { Assert-Case 'steps: held foreground.lock' $false $childNote }
         else { Assert-StepLines 'steps: held foreground.lock' $stepLines 'COULD-NOT-RUN lock' @{} ($seenVerdict -and -not $late) }
     }
@@ -501,7 +501,7 @@ $taskRegistered = $false
 try {
     [void](New-Item -ItemType Directory -Path $tmp -Force)
 
-    # --- 1. Package and install into the data root of the check ---
+    # --- 1. Package ---
     [void]$stepsBegun.Add('1')
     $found = New-Found
     $pkgDir = Join-Path $tmp 'pkg'
@@ -514,6 +514,7 @@ try {
     Save-StepResult -Id '1' -Found $found
     if ($found.Count -gt 0) { throw 'no package, the next steps cannot run' }
 
+    # --- 2. Install into the data root of the check ---
     [void]$stepsBegun.Add('2')
     $found = New-Found
     $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
