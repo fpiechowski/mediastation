@@ -35,10 +35,12 @@ foreach ($name in $Scripts) {
     $code = $LASTEXITCODE
     $passes = 0
     $fails = 0
+    $afterFail = $false
     foreach ($line in $lines) {
-        # Ticket 3.4: CASE PASS|FAIL <case> (Write-CaseResult) or the old PASS|FAIL <case>; a CASE SKIP line is neither a pass nor a fail. The detail lines of a FAIL are indented and stay unread.
-        if ($line -match '^(?:CASE )?PASS (.*)$') { $cases++; $passes++; Write-Host ('ok   {0}: {1}' -f $name, $Matches[1]) }
-        elseif ($line -match '^(?:CASE )?FAIL (.*)$') { $cases++; $fails++; Write-Host ('FAIL {0}: {1}' -f $name, $Matches[1]) -ForegroundColor Red }
+        # Ticket 3.4: CASE PASS|FAIL <case> (Write-CaseResult) or the old PASS|FAIL <case>; a CASE SKIP line is neither a pass nor a fail. The detail lines of a FAIL (indented by 4 spaces) are shown under it, also when the script exits 0.
+        if ($line -match '^(?:CASE )?PASS (.*)$') { $cases++; $passes++; $afterFail = $false; Write-Host ('ok   {0}: {1}' -f $name, $Matches[1]) }
+        elseif ($line -match '^(?:CASE )?FAIL (.*)$') { $cases++; $fails++; $afterFail = $true; Write-Host ('FAIL {0}: {1}' -f $name, $Matches[1]) -ForegroundColor Red }
+        elseif ($afterFail -and $line -match '^ {4}\S') { Write-Host ('     {0}: {1}' -f $name, $line.Substring(4)) -ForegroundColor Red }
         elseif ($code -ne 0 -and $line.Trim().Length -gt 0) { Write-Host ('     {0}: {1}' -f $name, $line) }
     }
     # Independent review of 11.17: a FAIL case fails the script even when the script exits 0, and an exit code that is not set (a script that was not run) is a failure.

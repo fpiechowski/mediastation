@@ -1673,7 +1673,7 @@ function Write-CaseResult {
     if ($null -ne $Ledger -and -not $Ledger.Add($Name)) { throw "Write-CaseResult: the case '$Name' has a CASE line already" }
     if ($Result -ceq 'SKIP') { Write-Host "CASE SKIP ${Name}: $Reason" } else { Write-Host "CASE $Result $Name" }
     $detailText = $Detail.TrimEnd("`r", "`n")
-    if ($detailText.Length -gt 0) { foreach ($line in ($detailText -split "\r?\n")) { Write-Host ('    ' + $line) } }
+    if ($detailText.Length -gt 0) { foreach ($line in ($detailText -split "\r\n|\r|\n")) { Write-Host ('    ' + $line) } }
 }
 
 function Read-CheckLog {
