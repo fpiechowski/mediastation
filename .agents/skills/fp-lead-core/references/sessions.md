@@ -30,7 +30,16 @@ One message goes down, not up: `[status] instructions-changed`, after the Proces
     What: <one sentence on what changed>
     Main checkout: <absolute path>
 
-No progress and no acknowledgement go up: the parent does not confirm a report, and a child answers only a `question`, so no loop starts. Progress goes into the Lead's state file, which the parent and the user read themselves: `{workflow.briefs_folder}/<scope>-state.md` (`program-state.md`, `initiative-<slug>-state.md`, `epic-<slug>-state.md`, `backlog-state.md`, `<ref>-ticket-state.md`, `process-state.md`). It holds the phase, the sessions in flight (title, id, since when), the last report handled from each, the decisions taken in the session (`(auto)` and the user's), the time of the next watchdog and `updated:`; the Lead writes it after every launch, every report handled and every wakeup. It is the session's memory, not the source of the phase, which still comes from the tree.
+No progress and no acknowledgement go up: the parent does not confirm a report, and a child answers only a `question`, so no loop starts. Progress goes into the Lead's state file, which the parent and the user read themselves: `{workflow.briefs_folder}/<scope>-state.md` (`program-state.md`, `initiative-<slug>-state.md`, `epic-<slug>-state.md`, `backlog-state.md`, `<ref>-ticket-state.md`, `process-state.md`). It holds the phase, the sessions in flight (title, id, since when), the last report handled from each, the decisions taken in the session (`(auto)` and the user's), and the header below; the Lead writes it after every launch, every report handled and every wakeup. It is the session's memory, not the source of the phase, which still comes from the tree.
+
+Start the state file with this header after its `# ` title line: `key: value` lines up to the first blank line, with the free-form text below. `{core}/scripts/lead_state.py` reads it to tell the Process Lead which Leads run. Overwrite the values in place.
+
+    session: <your sessionId>
+    status: running | waiting | done | archived
+    next_watchdog: YYYY-MM-DD HH:MM
+    updated: YYYY-MM-DD HH:MM
+
+`running`: you wait on a session you launched; `waiting`: you wait only on the user or on a go from your parent; `done`: you sent your last handoff; `archived`: the session is archived. A state file without the header stays valid.
 
 A message stays under 1800 characters. The full `[handoff]` is first written to the session's handoff file, `{workflow.briefs_folder}/<brief name>-handoff.md` (the brief file's name without `.md`; a brief sent inline: a short name of the task), and its `Result:` starts with that path. A `send_prompt` result without `queuedPromptId`: send once more; a second failure goes into the state file, and the parent's watchdog still finds the handoff file.
 

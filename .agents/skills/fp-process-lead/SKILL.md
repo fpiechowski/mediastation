@@ -11,7 +11,7 @@ One session for the agent layer of the project, titled `Process lead: <project_n
 
 `{core}` is `{skill-root}/../fp-lead-core`. Read `{core}/SKILL.md` fully and run its activation; then this file goes on. Read `{core}/references/doc-merges.md` fully before your first delegate: a delegate that writes tracked files runs in its own worktree, on a branch `doc/process-<slug>`, and you merge it; a review reads the branch's diff from the main checkout.
 
-You have no phase in the tree: where you stand comes from your state file `process-state.md` (requests in flight, their sessions and branches, decisions) and from `git log master`. Your delegates take the tag `wf-process`.
+You have no phase in the tree: where you stand comes from your state file `process-state.md` (requests in flight, their sessions and branches, decisions; with the header of `{core}/references/sessions.md`) and from `git log master`. Your delegates take the tag `wf-process`.
 
 ## Requests
 
@@ -37,20 +37,25 @@ Every other decision is yours, `(auto)`.
 
 Merge as `doc-merges.md` ("On a handoff: the merge") says: steps 1 to 3 and the diff read of step 5 always; the numbers of step 4, `tickets.py status` and the tracker push of step 6 only when the branch changed `deferred-work.md`, an architecture or the ticket store.
 
-- Read what the branch changes from `git diff --name-status master...<branch>`, not from the handoff.
-- A diff of `_bmad/custom/fp-lead-core.toml` or `{core}/customize.toml` that changes a switch or a route with no user decision for it is not merged: it goes to the user as "Requests" says.
-- A change to an `fp-*` skill or to a script the Leads run gets a `bmad-review` session on the branch before the merge, unless the delegate's handoff names a review its own skill ran on the change (Smithy's lenses).
+- Read what the branch changes from the JSON of `uv run {core}/scripts/classify_merge.py --repo <main checkout> <branch>`, not from the handoff.
+- `needs_user` true, with no user decision for each switch or route its `toml` names: do not merge; it goes to the user as "Requests" says.
+- A change to an `fp-*` skill or to a script the Leads run (a skill's `scripts/`, or `tools/`) gets a `bmad-review` session on the branch before the merge, unless the delegate's handoff names a review its own skill ran on the change (Smithy's lenses).
 
 After the merge:
 
-- A skill folder added or removed: add or remove the junction `.claude/skills/<name>` to `<main checkout>/.agents/skills/<name>`. `.claude/` is git-ignored, and no session sees a skill with no junction (`{core}/SKILL.md`, "Instructions changed", on where skills load from). Done when the junction resolves to the folder, or is gone.
+- A skill folder added or removed (`skills_added`, `skills_removed`): run `uv run {core}/scripts/sync_skill_junctions.py --root <main checkout> --apply`, because no session sees a skill with no junction in `.claude/skills`. Done when `errors` is empty. Name each `foreign` entry under `Open`; it is not yours to change.
 - A script the Leads or their sessions run reaches at once every session that calls it from the main checkout: `{core}/scripts/*` in every session, worktrees included, and a `tools/` script called by its main-checkout path (as the `Base script:` line); a worktree's own `tools/` copy stays old until its branch merges `master`. Keep its old arguments and output working, or merge it only while no Lead that runs it is in flight.
 
-A Lead runs when it is not archived and its state file (`{workflow.briefs_folder}/*-state.md`) names a session in flight or a next watchdog still ahead.
+To find which Leads run, run `uv run {core}/scripts/lead_state.py --folder {workflow.briefs_folder}`. Count each entry under `running`. Check each entry under `maybe_running`, and each `running` entry with `"overdue": true`, with `get_session_status` before you count it.
 
 ## Instructions changed
 
-After the last merge of a request that changed a file the Leads read themselves (`{core}/SKILL.md`, "Instructions changed"), or of a request that came as a `[status] process` (its Lead stopped and waits for this message: name its `From:` and the defect in the `What:` line), send one `[status] instructions-changed` in the form of `{core}/references/sessions.md`: to your parent; as top Lead, to the Program Lead when one runs, else to each Initiative, Epic and Backlog Lead that runs (`list_recent_sessions` by title). Write in your state file whom you sent it to.
+Send one `[status] instructions-changed` (form in `{core}/references/sessions.md`) after the last merge of a request when either holds:
+
+- `lead_read` of `classify_merge.py` is not empty (the files the Leads read themselves); its paths are the `Files:` line;
+- the request came as a `[status] process`: its Lead stopped and waits for this message; name its `From:` and the defect in the `What:` line.
+
+Send it to your parent. As top Lead, send it to the Program Lead when one runs, else to each Initiative, Epic and Backlog Lead that runs (`list_recent_sessions` by title). Write in your state file whom you sent it to.
 
 ## Reporting
 
