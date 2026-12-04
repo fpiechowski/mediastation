@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-audio-tiles (bez $ExcludedSteps)'
 type: feature
 ticket: 14
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: '88d4e630214396544884baf7de7d2d9bbacf3aff'
 route: full
 route_source: pinned
