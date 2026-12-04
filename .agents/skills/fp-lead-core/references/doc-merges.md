@@ -8,8 +8,9 @@ Read by every Lead before it launches its first BMad session that writes files (
 - It only reads, or only sends a report: no. It stays in the main checkout.
 - Its whole change is one short edit (for example one `tickets.py mark` or one line in a state file): no. It commits by path in the main checkout, as before.
 - Your own state file, briefs and handoff files (`{workflow.briefs_folder}`): you write them in the main checkout, as before.
+- It uses the Nimbalyst tracker (`tracker_*` tools: publish, sync, `write`, or `tickets-sync.py` with tracker JSON): no, never. It runs in the main checkout and commits by path. The tracker tools are bound to the session's workspace and take no path: in a worktree they see an empty store, and a `tracker_create` there writes new ids with no parents, so duplicates (2026-12-04, a Sofia session on `doc/initiative-headless-tests-tracker-sync`). When its other work needs a worktree, split the task: the worktree session writes the files without the tracker, and after its branch is merged a second session in the main checkout does the tracker part. Say this in both briefs.
 
-When in doubt, use a worktree.
+When in doubt, use a worktree, except for tracker work.
 
 ## What does not change
 
@@ -31,6 +32,7 @@ Write these into the brief:
 - Copy `_bmad/custom/config.user.toml` from the main checkout when the worktree has no such file (it is git-ignored; without it `tickets.py` fails with "no active initiative"). Do not commit it.
 - Run a BMad render command through `tools/render-skill-retry.py` when it stops with `[WinError 5]` (`AGENTS.md`, "Agent tooling").
 - Commit by path on the branch (`git add -- <paths>`, never `-A`) and leave nothing staged.
+- Do not call a `tracker_*` tool here, also where a skill says "on a tracker, publish": the tracker sees an empty store in a worktree. Write the files only, and name the tracker step under `Open` for a session in the main checkout.
 - A new `deferred-work.md` entry gets the placeholder `DW-NEW-<slug>-<k>`, and a new AD gets the placeholder `AD-NEW-<slug>-<k>` (`<k>` counts the entries this branch adds, from 1). Use it in the heading and wherever the text cites it. Two worktrees that read the same file give the same next number; the Lead gives the real number at the merge.
 - Before the handoff: `git merge master` into the branch, and settle every conflict yourself. You know what your change means; the Lead does not. When two changes contradict each other (not only overlap as text), keep the earlier one in `master` and change yours to fit it, unless the earlier one is wrong: then say so under `Open` and stop.
 - Report as in `sessions.md`: the handoff names the branch, its head commit and the files it changed.

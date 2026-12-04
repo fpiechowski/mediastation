@@ -10,6 +10,8 @@ uv run {project-root}/tools/tickets-sync.py --project-root {project-root} [--tra
 
 On the `repo` store the wrapper is a plain pass-through: same arguments, same JSON, same exit codes. On a tracker store (`[tickets] store` in `_bmad/custom/ticketing-store-config.toml` is not `repo`) it syncs first, as below. `find`, `pull`, `mirror` and `move` pass through on every store.
 
+Every tracker call (query, publish, `push` row, sync) runs in the main checkout, never in a worktree: there the `tracker_*` tools see an empty store (`{core}/references/doc-merges.md`, "When a session needs a worktree").
+
 ## Exit 3: query the tracker
 
 `next` and `status` on a tracker store need a fresh tracker query. Without one the wrapper exits 3 and names the query on stderr. Then:
