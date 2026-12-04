@@ -4650,7 +4650,7 @@ owner: ticket 3.6 (liczenie pominięć): porównać liczbę linii `CASE SKIP` z 
 status: done
 Update 2026-12-04 (auto): zamknięty w ticketcie 3.6 (Dev 3.6, ran on ALDER). `tools/run-gates.ps1` porównuje w kroku `check-checks-module` (obie edycje) liczbę linii `CASE SKIP ...: -NoDesktop` z `NODESKTOP excluded=<n>` i liczbę linii z `deferred DW-409` z `DEFERRED excluded=<n>` (brak linii = 0); różnica to FAIL kroku (przypadki `nodesktop-count-mismatch`, `deferred-skip`). `SKIP` z innym powodem albo w innym checku (gałęzie `msedge.exe not found`, `port 9228 is busy`, `pwsh is not installed`) to FAIL kroku (`case-skip`). `WriteInventoryOfTheMap` w `CoverageMapTestScriptTests` zna `vitest`, `vitest-edge` i `node` (carry-over z 3.4). Commit: 0876f09f6e32c3be2c81012b00b1f7bde9149201 (kod bramki i testów); przegląd i poprawki dokumentacji w następnym commicie tego ticketu.
 
-### DW-NEW-3.6-1: Self-test bramki nie ma przypadków dla części strażników inwentarza Vitest i `node --test` ani dla zakazanego pominięcia w `check-checks-module`.
+### DW-429: Self-test bramki nie ma przypadków dla części strażników inwentarza Vitest i `node --test` ani dla zakazanego pominięcia w `check-checks-module`.
 origin: 3.6 (inwentarz Vitest i `node --test`, liczenie pominięć), 2026-12-04 (auto), Dev 3.6, review (Verification Gap, Blind Hunter); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1` (`Get-VitestInventory`, `Get-NodeInventory`, `Get-RunnerRecords`, blok `$Step.Pure` w `Invoke-GateStep`, `-SelfTest`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-inwentarz-vitest-i-node-test-oraz-liczenie-pominiec-kazdego-plan.md` (`## Review Triage Log`)
@@ -4659,7 +4659,7 @@ reason: Macierz ticketu przypina 9 nowych przypadków i liczby `SELFTEST PASS (4
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
 
-### DW-NEW-3.6-2: Prawdziwe wyjście obu reporterów (Vitest JSON, `node --test` JUnit) sprawdza tylko pełny bieg bramki, nie test automatyczny.
+### DW-430: Prawdziwe wyjście obu reporterów (Vitest JSON, `node --test` JUnit) sprawdza tylko pełny bieg bramki, nie test automatyczny.
 origin: 3.6 (inwentarz Vitest i `node --test`, liczenie pominięć), 2026-12-04 (auto), Dev 3.6, review (Verification Gap, Blind Hunter); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-all-check-selftests.ps1` (argumenty `node --test`), `tools/run-gates.ps1` (wiersz `npm-test`, `Get-VitestInventory`, `Get-NodeInventory`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-inwentarz-vitest-i-node-test-oraz-liczenie-pominiec-kazdego-plan.md` (`## Review Triage Log`)

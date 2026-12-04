@@ -130,10 +130,10 @@ Etap dev, 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), w worktree
 - lenses: blind-hunter (12), edge-case-hunter (6), verification-gap (5 + 2 inne), intent-alignment (4 odchylenia opisowe)
 - findings:
   - `[low]` `[patch]` blind-hunter: `<SHA>` w zamkniętym DW-428 — wpisano SHA `0876f09f6e32c3be2c81012b00b1f7bde9149201` (commit `8fc0fcc`).
-  - `[low]` `[reject]` blind-hunter: brak testu na prawdziwym wyjściu reporterów — prawdziwy bieg bramki (`RUNNER vitest passed=2452`, `RUNNER node passed=44`, GATE PASS) jest dowodem ścieżki zielonej; test automatyczny wpisany jako DW-NEW-3.6-2.
+  - `[low]` `[reject]` blind-hunter: brak testu na prawdziwym wyjściu reporterów — prawdziwy bieg bramki (`RUNNER vitest passed=2452`, `RUNNER node passed=44`, GATE PASS) jest dowodem ścieżki zielonej; test automatyczny wpisany jako DW-430.
   - `[low]` `[patch]` blind-hunter: zdanie „console lines do not change” w `run-all-check-selftests.ps1` za mocne — poprawione: bez zmiany zostają kod wyjścia i linia `PASS|FAIL node --test`.
-  - `[low]` `[reject]` blind-hunter: część strażników (status `failed`, plik poza `web/`, raport bez `testResults`, `<failure>`, powtórzona nazwa i inne) nie ma przypadku self-testu — macierz ticketu przypina 9 przypadków i liczby 43 i 86, dodanie przypadków zmienia kontrakt; zapisane jako DW-NEW-3.6-1.
-  - `[low]` `[reject]` blind-hunter: reguła pominięć w `check-checks-module` testowana tylko po stronie dozwolonej — jak wyżej, DW-NEW-3.6-1. Porażka bramki na maszynie bez Edge albo pwsh to zamierzony skutek DW-428.
+  - `[low]` `[reject]` blind-hunter: część strażników (status `failed`, plik poza `web/`, raport bez `testResults`, `<failure>`, powtórzona nazwa i inne) nie ma przypadku self-testu — macierz ticketu przypina 9 przypadków i liczby 43 i 86, dodanie przypadków zmienia kontrakt; zapisane jako DW-429.
+  - `[low]` `[reject]` blind-hunter: reguła pominięć w `check-checks-module` testowana tylko po stronie dozwolonej — jak wyżej, DW-429. Porażka bramki na maszynie bez Edge albo pwsh to zamierzony skutek DW-428.
   - `[false]` `[reject]` blind-hunter: pomocnik mapy zawsze pisze `vitest-edge.jsonl`, bramka nie — Design Notes i plan każą generatorowi pisać pięć plików, a bramce nie pisać pliku bez kroku `npm-test-edge`; to dwie różne rzeczy.
   - `[low]` `[patch]` blind-hunter: testy tekstu `RunGatesScriptTests` — wymaga ich opis ticketu; poprawiony tylko komunikat asercji o `npm-test-edge` (wskazuje epik, który dodaje krok).
   - `[low]` `[reject]` blind-hunter: wzór ścieżki przepuszcza `../x`, `a//b` — bramka nie tworzy takich nazw, nazwa dałaby „is not in the inventory”; poprawka dodaje wzór i przypadki (liczba 86 przypięta).
@@ -147,11 +147,11 @@ Etap dev, 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), w worktree
   - `[low]` `[reject]` edge-case-hunter: wzór ścieżki a `..` i puste segmenty — duplikat wiersza o wzorze ścieżki.
   - `[low]` `[reject]` edge-case-hunter: brak statusu w raporcie Vitest daje ogólny komunikat „failed” — kosmetyka komunikatu.
   - `[false]` `[reject]` edge-case-hunter: cytowanie `--test-reporter-destination="<ścieżka>"` psuje się przy końcowym `\` albo cudzysłowie — wartość to pełna ścieżka pliku `node-test.junit.xml`, bez końcowego `\`, a cudzysłów nie występuje w nazwie pliku Windows.
-  - `[low]` `[reject]` verification-gap: JUnit prawdziwego runnera sprawdza tylko zaślepka — DW-NEW-3.6-2; prawdziwy bieg bramki jest w Verification.
-  - `[low]` `[reject]` verification-gap: prawdziwy kształt raportu Vitest tylko w zaślepce — DW-NEW-3.6-2; ten sam dowód.
-  - `[low]` `[reject]` verification-gap: scalanie powtórzonej nazwy (`rows=2`) bez przypadku — DW-NEW-3.6-1; prawdziwy bieg ma jedną powtórzoną nazwę (2453 testy, 2452 rekordy).
-  - `[low]` `[reject]` verification-gap: strażnicy i mapowanie statusu bez przypadków — DW-NEW-3.6-1.
-  - `[low]` `[reject]` verification-gap: niedozwolone pominięcie w samym `check-checks-module` bez przypadku — DW-NEW-3.6-1.
+  - `[low]` `[reject]` verification-gap: JUnit prawdziwego runnera sprawdza tylko zaślepka — DW-430; prawdziwy bieg bramki jest w Verification.
+  - `[low]` `[reject]` verification-gap: prawdziwy kształt raportu Vitest tylko w zaślepce — DW-430; ten sam dowód.
+  - `[low]` `[reject]` verification-gap: scalanie powtórzonej nazwy (`rows=2`) bez przypadku — DW-429; prawdziwy bieg ma jedną powtórzoną nazwę (2453 testy, 2452 rekordy).
+  - `[low]` `[reject]` verification-gap: strażnicy i mapowanie statusu bez przypadków — DW-429.
+  - `[low]` `[reject]` verification-gap: niedozwolone pominięcie w samym `check-checks-module` bez przypadku — DW-429.
   - `[false]` `[reject]` verification-gap (inne): `check-checks-module` nie drukuje `DEFERRED excluded` ani `deferred DW-409` — zamierzone: brak linii znaczy 0, a przypadek `deferred-skip` sprawdza regułę na zaślepce.
   - `[low]` `[patch]` verification-gap (inne): `<SHA>` w DW-428 — jak wyżej.
   - `[false]` `[reject]` intent-alignment: osobne zaślepki zamiast jednej z trzema pominięciami — macierz planu przypina osobne przypadki, każdy daje `GATE FAIL`.
@@ -159,7 +159,7 @@ Etap dev, 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), w worktree
   - `[false]` `[reject]` intent-alignment: jednostki `RUNNER` a `DOTNET` — decyzja w Design Notes (linia `DOTNET` zostaje bez zmian).
   - `[false]` `[reject]` intent-alignment: dowód na prawdziwym biegu — jest w `## Verification` (bramka, `npm test`, `node --test`, `dotnet test`).
 - patch: `[low]` ×4 (SHA, zdanie o konsoli, komunikat asercji, opis zagnieżdżonych testów), commit `8fc0fcc`; po poprawkach powtórzono self-testy bramki, `dotnet test` i bramkę (patrz `## Verification`).
-- defer: DW-NEW-3.6-1 i DW-NEW-3.6-2 w `deferred-work.md`.
+- defer: DW-429 i DW-430 w `deferred-work.md`.
 
 ## Design Notes
 
@@ -249,9 +249,9 @@ Status: built. Etap dev (bmad-build-auto, `3.6 full`), 2026-12-04, ran on ALDER 
 
 **Co zrobiono:** `npm-test` pisze raport JSON Vitest, a runner self-testów pisze raport JUnit `node --test`. Bramka zamienia je w `inventory\vitest.jsonl` i `inventory\node.jsonl`, liczy pominięcia każdego runnera (FAIL kroku poza `-NoDesktop` i `deferred DW-409` w `check-checks-module`), porównuje liczbę linii `CASE SKIP` z `NODESKTOP` i `DEFERRED` (DW-428) i drukuje pięć linii `RUNNER` między `DOTNET` a `CHECKS`. Test mapy czyta pięć plików inwentarza i sprawdza formę nazw `vitest`, `vitest-edge`, `node`. `vitest-edge`: tylko miejsce w `$vitestStepRunners`, bez kroku, pliku i linii.
 
-**Pliki (commity `0876f09`, `8fc0fcc`):** `tools/run-gates.ps1`, `tools/run-all-check-selftests.ps1`, `tools/test-coverage-map.ps1`, `tools/coverage-map.schema.md`, `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-428 `done`, DW-NEW-3.6-1 i DW-NEW-3.6-2), ten plan.
+**Pliki (commity `0876f09`, `8fc0fcc`):** `tools/run-gates.ps1`, `tools/run-all-check-selftests.ps1`, `tools/test-coverage-map.ps1`, `tools/coverage-map.schema.md`, `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-428 `done`, DW-429 i DW-430), ten plan.
 
-**Przegląd (thorough, 4 lensy):** 29 findings — high 0, medium 0, low 20, false 8, maybe-false 1. Poprawki (patch): 4 × low (SHA w DW-428, zdanie o konsoli `node --test`, komunikat asercji `npm-test-edge`, opis nazw zagnieżdżonych testów `node`). Odrzucone (reject): 25, każdy z powodem w `## Review Triage Log`; dwa wpisy `deferred-work.md` zbierają brakujące przypadki self-testu (DW-NEW-3.6-1) i test prawdziwego wyjścia reporterów (DW-NEW-3.6-2). Odroczone w frontmatter planu: brak.
+**Przegląd (thorough, 4 lensy):** 29 findings — high 0, medium 0, low 20, false 8, maybe-false 1. Poprawki (patch): 4 × low (SHA w DW-428, zdanie o konsoli `node --test`, komunikat asercji `npm-test-edge`, opis nazw zagnieżdżonych testów `node`). Odrzucone (reject): 25, każdy z powodem w `## Review Triage Log`; dwa wpisy `deferred-work.md` zbierają brakujące przypadki self-testu (DW-429) i test prawdziwego wyjścia reporterów (DW-430). Odroczone w frontmatter planu: brak.
 
 **`followup_review_recommended: false`** (żaden `high`, żaden `medium` nie został poprawiony).
 
@@ -259,4 +259,4 @@ Status: built. Etap dev (bmad-build-auto, `3.6 full`), 2026-12-04, ran on ALDER 
 
 **Do decyzji Epic Leada:** wzrost czasu bramki o ok. 69 s (AC 3: ok. 60 s) leży w `dotnet-test` (+63,7 s), nie w reporterach (+0,6 s `npm-test`, +3,0 s `selftests`); `coverage-map` 3,3 s. Bramka na maszynie bez Edge albo pwsh padnie na regule pominięć (zamierzony skutek DW-428). Argument reportera ma formę `"--outputFile.json={vitestreport}"` (cały argument w cudzysłowie), nie `--outputFile.json="{vitestreport}"` z Code Map.
 
-**Ryzyka resztkowe:** brak automatycznego testu prawdziwego wyjścia reporterów (DW-NEW-3.6-2) i części strażników (DW-NEW-3.6-1); pełny bieg bramki jest dowodem dla ścieżki zielonej.
+**Ryzyka resztkowe:** brak automatycznego testu prawdziwego wyjścia reporterów (DW-430) i części strażników (DW-429); pełny bieg bramki jest dowodem dla ścieżki zielonej.
