@@ -146,7 +146,7 @@
     when their record says notApplicable (the reason is the code `busy`, `no-profile` or `limit` when the text says one, else none), and steps 12 and 14 without
     -Netflix. Step 11 with no run scored is COULD-NOT-RUN. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin
     is COULD-NOT-RUN. When the run stops before step 0 ends, every step is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (the instance mutex or
-    a MediaStation.exe), and steps 12 and 14 are NOT-APPLICABLE without -Netflix.
+    a MediaStation.exe), and steps 12 and 14 are NOT-APPLICABLE without -Netflix. tools/coverage-map.json has one item for each step (`check-supervise#<id>`).
 
 .PARAMETER SelfTest
     Runs the self-test and exits.

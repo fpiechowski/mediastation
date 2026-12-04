@@ -77,7 +77,7 @@
     of its first such record (`Get-SmokeStepReason`): `lock`, `busy`, `no-profile`, `limit` or `no-session`; any other text gives no reason. `user-data` is FAIL when one
     of the three checks added a problem, else PASS. A step that began and did not end (the run stopped in it, `run aborted`) is FAIL. A step that did not begin is
     COULD-NOT-RUN. When the run stops before step 1, every step is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (MediaStation is already running)
-    when the cause is one of them.
+    when the cause is one of them. tools/coverage-map.json has one item for each step (`check-smoke#<id>`).
 
 .PARAMETER Publish
     Runs `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained` first.
@@ -880,6 +880,7 @@ function Invoke-SelfTest {
     $defaultPort = [int]$CdpPort
     Assert-Case "config: the CdpPort $defaultPort and its +1 are in 9220-9239" ($defaultPort -ge 9220 -and ($defaultPort + 1) -le 9239) 'the port or its +1 is outside the range of ConfigValidation'
     Assert-Case "config: the whole -CdpPort range ($($range.MinRange)-$($range.MaxRange)) and its +1 are in 9220-9239" ($range.MinRange -ge 9220 -and ($range.MaxRange + 1) -le 9239) 'a -CdpPort that the parameter accepts can be rejected by ConfigValidation'
+    # -Unique: a -CdpPort at the start or the end of the range would give one case name twice, and Write-CaseResult throws on a second line for a name.
     foreach ($port in @(@($range.MinRange, $defaultPort, $range.MaxRange) | Select-Object -Unique)) {
         $own = @(Get-CheckConfigProblems -Apps (New-CheckTiles -Port $port))
         Assert-Case "config: the config of the check on port $port passes ConfigValidation" ($own.Count -eq 0) ($own -join '; ')
