@@ -24,6 +24,12 @@
     The recovery path (socket drop with the target still there) needs an elevated TCP reset and is covered by the
     BrowserHost unit tests and the connector test on a real loopback socket.
 
+    Steps (AD-22): `$Steps` is `1` to `4` (the numbered items above) and `log` (the allowed `warn`/`error` entries, the single
+    `pagePauseDropped` and `pauseResolved`, and no `processExited` in the whole run). The run prints one
+    `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `FAIL (<n> problems)` or `PASS:` line and before the `Evidence:` line.
+    A run that ends early prints the lines it lacks: the step at work gets FAIL (after `run aborted`), each other step COULD-NOT-RUN
+    (with the reason `lock` while foreground.lock is held). tools/coverage-map.json has an item for each step.
+
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
     exist. The e2e suite (`check-browserhost-e2e.ps1`) passes its test-only sample driver here.
@@ -37,8 +43,10 @@
 
 .PARAMETER SelfTest
     Runs this script as a child for each missing prerequisite (no MediaStation.exe, no page\runtime.js, no driver manifest)
-    in a temp folder and checks exit 2 and the `VERDICT could not run` line (DW-258). It starts no app and no browser, and
-    exits 0 when every case passes.
+    in a temp folder and checks exit 2 and the `VERDICT could not run` line (DW-258). For each of these runs a second case,
+    `steps: <the same name>`, checks that the output of the child has exactly one `STEP <id> COULD-NOT-RUN` line for each step, in the
+    order of `$Steps` and before the `VERDICT` line (AD-22). Each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult).
+    It starts no app and no browser, and exits 0 when every case passes.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-reconnect.ps1
@@ -59,6 +67,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+# The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
+$Steps = @('1', '2', '3', '4', 'log')
+
 Set-ChecksPSModulePath
 
 if ([string]::IsNullOrWhiteSpace($MediaStation)) {
@@ -135,11 +147,36 @@ function Invoke-BrowserCdp {
     finally { $socket.Abort(); $socket.Dispose(); $cts.Dispose() }
 }
 
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+$currentStep = ''
+
+function Write-MissingSteps {
+    # A run that ends early still gives every declared step its line (AD-22): -InProgress (the step at work, '' for none) FAIL,
+    # each other step without a line COULD-NOT-RUN with -Reason ('' or 'lock'). After a full run it writes nothing.
+    param([string]$InProgress = '', [string]$Reason = '')
+    foreach ($step in $Steps) {
+        if ($stepLedger.Contains($step)) { continue }
+        if ($step -ceq $InProgress) { Write-StepResult -Id $step -Result 'FAIL' -Ledger $stepLedger }
+        else { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason -Ledger $stepLedger }
+    }
+}
+
+function Stop-CouldNotRun {
+    # Every "could not run" of this script ends here: the missing STEP lines, then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-MissingSteps -InProgress '' -Reason $StepReason
+    Write-Host "VERDICT could not run: $Reason"
+    exit 2
+}
+
 function Invoke-SelfTest {
     # DW-258: every missing prerequisite of this script is "could not run" (exit 2, a VERDICT line with the reason), never a throw
     # (exit 1 reads as FAIL). Each case runs this script as a child of this edition with LOCALAPPDATA, -LogsDir and -MediaStation
     # in a temp folder; the child stops before the lock wait, so no app, no browser and no config of the user is touched.
+    # AD-22: the same child run gives a second case, `steps: <case>`: one STEP COULD-NOT-RUN line for each step, in order, before the VERDICT line.
+    # Every case prints one CASE line (Write-CaseResult); one ledger for the run, so a case name cannot be printed twice.
     $ErrorActionPreference = 'Continue'
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-reconnect-selftest-' + [Guid]::NewGuid().ToString('N'))
     $pub = Join-Path $temp 'pub'
     $drivers = Join-Path $pub 'page\drivers\netflix'
@@ -152,9 +189,23 @@ function Invoke-SelfTest {
         $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $self -MediaStation $Media -LogsDir (Join-Path $temp 'logs') @More 2>&1 | ForEach-Object { [string]$_ })
         $code = $LASTEXITCODE
         $lines = @($out | Where-Object { $_ -like "VERDICT could not run: $Reason*" })
-        if ($code -eq 2 -and $lines.Count -eq 1) { Write-Host "PASS $Case"; return 0 }
-        Write-Host "FAIL ${Case}: exit $code, output [$($out -join ' | ')]"
-        return 1
+        $bad = 0
+        if ($code -eq 2 -and $lines.Count -eq 1) { Write-CaseResult -Name $Case -Result PASS -Ledger $caseLedger }
+        else { Write-CaseResult -Name $Case -Result FAIL -Detail "exit $code, output [$($out -join ' | ')]" -Ledger $caseLedger; $bad++ }
+        $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+        $seenVerdict = $false
+        $late = $false
+        foreach ($line in $out) {
+            if ($line.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
+            elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
+        }
+        if (($stepLines -join "`n") -ceq ($expected -join "`n") -and $seenVerdict -and -not $late) { Write-CaseResult -Name "steps: $Case" -Result PASS -Ledger $caseLedger }
+        else {
+            Write-CaseResult -Name "steps: $Case" -Result FAIL -Detail "STEP lines [$($stepLines -join ' | ')], expected [$($expected -join ' | ')], VERDICT seen $seenVerdict, a STEP line after it $late" -Ledger $caseLedger
+            $bad++
+        }
+        return $bad
     }
     $failed = 0
     try {
@@ -178,23 +229,25 @@ function Invoke-SelfTest {
 if ($SelfTest) { Invoke-SelfTest }
 
 # A missing prerequisite is "could not run" (exit 2), not a FAIL (DW-258).
-if (-not (Test-Path -LiteralPath $MediaStation)) { Write-Host "VERDICT could not run: MediaStation.exe not found: $MediaStation - publish Release first."; exit 2 }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun -Reason "MediaStation.exe not found: $MediaStation - publish Release first." }
 foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) {
-    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { Write-Host "VERDICT could not run: the publish has no $asset next to MediaStation.exe."; exit 2 }
+    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { Stop-CouldNotRun -Reason "the publish has no $asset next to MediaStation.exe." }
 }
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation is already running; close it and retry.'; exit 2 }
-if ((Get-ProfileProcesses -ProfileDir $profileDir).Count -gt 0) { Write-Host "VERDICT could not run: A browser already holds $profileDir; close it and retry."; exit 2 }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host "VERDICT could not run: Port $CdpPort is already listening; free it and retry."; exit 2 }
+if ($lockReason) { Stop-CouldNotRun -Reason $lockReason -StepReason 'lock' }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun -Reason 'MediaStation is already running; close it and retry.' }
+if ((Get-ProfileProcesses -ProfileDir $profileDir).Count -gt 0) { Stop-CouldNotRun -Reason "A browser already holds $profileDir; close it and retry." }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun -Reason "Port $CdpPort is already listening; free it and retry." }
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $tile = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'Netflix'; icon = "$AppId.png"; service = $Service; browser = 'edge'; cdpPort = $CdpPort }
 $app = $null
 try {
+    $currentStep = '1'
+    $problemsBefore = $problems.Count
     Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
     Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
@@ -225,8 +278,11 @@ try {
     if (-not (Wait-For -Seconds 20 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpConnected').Count -ge 1 })) { throw 'No cdpConnected within 20s.' }
     if (-not (Wait-For -Seconds $HelloSeconds -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'pageHello').Count -ge 1 })) { throw "No pageHello within ${HelloSeconds}s." }
     Note ('pageHello ' + (@(Get-RunEntries -ProcessId $app.Id -Msg 'pageHello')[0].data | ConvertTo-Json -Compress))
+    Write-StepResult -Id '1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
     # 2. The host's target is the only page target; open a second one first so Edge stays alive, then close it.
+    $currentStep = '2'
+    $problemsBefore = $problems.Count
     $pages = @(Get-PageTargets)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'targets-before'; targets = @($pages | ForEach-Object { [ordered]@{ id = $_.id; url = $_.url } }) })
     if ($pages.Count -ne 1) { throw "Expected exactly one page target before the drop, found $($pages.Count)." }
@@ -253,8 +309,11 @@ try {
     Note ("closed host target: $closeReply")
     $after = @(Get-PageTargets)
     Add-Jsonl -Record ([ordered]@{ utc = $closedUtc.ToString('o'); stage = 'target-closed'; opened = $opened; closedId = $original.id; targets = @($after | ForEach-Object { [ordered]@{ id = $_.id; url = $_.url } }) })
+    Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
     # 3. cdpClosed, then Home before the limit.
+    $currentStep = '3'
+    $problemsBefore = $problems.Count
     if (-not (Wait-For -Seconds 10 -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpClosed').Count -ge 1 })) { throw 'No cdpClosed within 10s of closing the target.' }
     $cdpClosed = @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpClosed')[0]
     $closedTs = [DateTimeOffset]::Parse($cdpClosed.ts)
@@ -273,8 +332,11 @@ try {
     $before = Save-Evidence -PassThru -Stage 'before-limit' -Window $window -Extra @{ shellForegroundWithin2s = $shellBefore; shellForegroundMs = $shellBeforeMs }
     Note ("before limit: shell foreground={0} ({1} ms), foreground pid={2}" -f $shellBefore, $shellBeforeMs, $before.foreground.pid)
     if (-not $shellBefore) { $problems.Add('shell is not foreground within 2 s of Home before the limit') }
+    Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
     # 4. cdpLost at the limit, Failed in the Orchestrator, Edge still alive; Home again.
+    $currentStep = '4'
+    $problemsBefore = $problems.Count
     if (-not (Wait-For -Seconds ($ReconnectTimeoutSeconds + 10) -Condition { @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpLostHandled').Count -ge 1 })) { throw 'No cdpLostHandled within the limit + 10 s.' }
     $lost = @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpLost')
     $handled = @(Get-RunEntries -ProcessId $app.Id -Msg 'cdpLostHandled')
@@ -302,7 +364,11 @@ try {
     $afterHome = Save-Evidence -PassThru -Stage 'after-limit-home' -Window $window -Extra @{ shellForegroundWithin2s = $shellAfter; shellForegroundMs = $shellAfterMs }
     Note ("after limit Home: shell foreground={0} ({1} ms), foreground pid={2}" -f $shellAfter, $shellAfterMs, $afterHome.foreground.pid)
     if (-not $shellAfter) { $problems.Add('shell is not foreground within 2 s of Home after the limit') }
+    Write-StepResult -Id '4' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
+    # Step log: the log of the whole run.
+    $currentStep = 'log'
+    $problemsBefore = $problems.Count
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     $badLevel = @($entries | Where-Object { $_.level -in @('warn', 'error') -and $allowedWarnings -notcontains $_.msg -and -not (Test-FailedStateEntry -Entry $_) })
     foreach ($entry in $badLevel) { $problems.Add("log $($entry.level): $($entry.msg) $($entry.data | ConvertTo-Json -Compress -Depth 4)") }
@@ -314,6 +380,7 @@ try {
     $exited = @($entries | Where-Object { $_.msg -eq 'processExited' }).Count
     if ($exited -ne 0) { $problems.Add("processExited x$exited, expected 0") }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'log'; cdpClosed = $cdpClosed; cdpLost = $lost; cdpLostHandled = $handled; cdpLostAfterSeconds = $lostAfter })
+    Write-StepResult -Id 'log' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
@@ -327,6 +394,8 @@ finally {
     if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 }
 
+# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest COULD-NOT-RUN.
+Write-MissingSteps -InProgress $currentStep
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {

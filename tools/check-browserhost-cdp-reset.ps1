@@ -24,10 +24,16 @@
     Exit code: 0 = PASS, 1 = FAIL (printed as `VERDICT PASS` / `VERDICT FAIL`), 2 = could not run (no app, UAC declined,
     more than one candidate connection).
 
+    Steps (AD-22): `$Steps` is `1` to `6` (the numbered items above). The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for
+    each step, before the `VERDICT` line and the `FAIL: <problem>` lines. A step that does not run (steps 4 to 6 after a problem of
+    step 3 or 4) and every step after a stop of the run get COULD-NOT-RUN. tools/coverage-map.json has an item for each step.
+
 .PARAMETER SelfTest
     Runs without MediaStation: the MIB_TCPROW layout, the port and address byte order, and a loopback socket pair found
     in the TCP table. Not elevated, SetTcpEntry must refuse and the socket must survive. Elevated (`-Elevate`), the
-    reset must break the socket at once. Exit code 0 = PASS.
+    reset must break the socket at once. Then one run of this script as a child on a free port (`steps: a run that could not start`):
+    it must end with exit 2, one `VERDICT could not run: expected one ` line and, before it, one `STEP <id> COULD-NOT-RUN` line for
+    each step. Each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult). Exit code 0 = PASS.
 
 .PARAMETER Elevate
     With -SelfTest: reruns the self-test in an elevated process (one UAC prompt), which runs the real reset.
@@ -55,6 +61,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+# The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
+$Steps = @('1', '2', '3', '4', '5', '6')
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
@@ -139,7 +148,15 @@ if ($SelfTest) {
     $lines = New-Object System.Collections.Generic.List[string]
     $failed = 0
     $say = { param([string]$Line) $lines.Add($Line); Write-Host $Line }
-    $assert = { param([bool]$Condition, [string]$Name) if ($Condition) { & $say "ok   $Name" } else { & $say "FAIL $Name"; $script:failed++ } }
+    # Every case prints one CASE line (Write-CaseResult, AD-20); one ledger for the run, so a case name cannot be printed twice.
+    # The lines are captured (6>&1) and said again, so the result file of an elevated child holds them too.
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $assert = {
+        param([bool]$Condition, [string]$Name, [string]$Detail = '')
+        if ($Condition) { $written = @(Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger 6>&1) }
+        else { $written = @(Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger 6>&1); $script:failed++ }
+        foreach ($item in $written) { $lines.Add([string]$item); Write-Host ([string]$item) }
+    }
 
     & $assert ([System.Runtime.InteropServices.Marshal]::SizeOf([type][BrowserCdpReset.MIB_TCPROW]) -eq 20) 'MIB_TCPROW is 20 bytes'
     & $assert ((ConvertTo-NetworkPort -Value 9222) -eq 0x0624) 'port 9222 in network byte order'
@@ -184,14 +201,46 @@ if ($SelfTest) {
         $listener.Stop()
     }
 
+    # AD-22: a run of this script as a child, in the live mode, on a port nothing uses. It ends before it does anything to the machine:
+    # with no MediaStation process, or with no connection from one to the free port, it is "could not run" (exit 2) and prints
+    # one STEP COULD-NOT-RUN line for each step before the VERDICT line. It needs no elevation, starts no app and no browser.
+    $edition = (Get-Process -Id $PID).Path
+    $childLogs = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-cdp-reset-selftest-' + [Guid]::NewGuid().ToString('N'))
+    $savedPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Port (Get-FreePort) -LogsDir $childLogs 2>&1 | ForEach-Object { [string]$_ }); $childCode = $LASTEXITCODE }
+    finally { $ErrorActionPreference = $savedPreference }
+    $childSteps = @($childOut | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+    $expectedSteps = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+    $childVerdicts = @($childOut | Where-Object { $_ -like 'VERDICT could not run: expected one *' })
+    $seenVerdict = $false
+    $late = $false
+    foreach ($childLine in $childOut) {
+        if ($childLine.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
+        elseif ($seenVerdict -and $childLine.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
+    }
+    & $assert ($childCode -eq 2 -and $childVerdicts.Count -eq 1 -and ($childSteps -join "`n") -ceq ($expectedSteps -join "`n") -and $seenVerdict -and -not $late) 'steps: a run that could not start' "exit $childCode, output [$($childOut -join ' | ')]"
+
     & $say ($(if ($failed -eq 0) { 'VERDICT PASS' } else { 'VERDICT FAIL' }))
     if ($ResultFile) { [System.IO.File]::WriteAllLines($ResultFile, $lines, $utf8) }
     if ($failed -eq 0) { exit 0 } else { exit 1 }
 }
 
 # --- The live check. ---
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+
+function Write-MissingSteps {
+    # A run that ends early still gives every declared step its line (AD-22): each step without a line is COULD-NOT-RUN.
+    # A step that did not run (steps 4 to 6 after a problem) gets its line here too. After a full run it writes nothing.
+    foreach ($step in $Steps) {
+        if (-not $stepLedger.Contains($step)) { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Ledger $stepLedger }
+    }
+}
+
+function Stop-CouldNotRun { param([string]$Reason) Write-MissingSteps; Write-Host "VERDICT could not run: $Reason"; exit 2 }
+
 # An unexpected error says nothing about the host, so it is "could not run", not a failed check.
-trap { Write-Host "VERDICT could not run: $($_.Exception.Message)"; exit 2 }
+trap { Stop-CouldNotRun $_.Exception.Message }
 $cdpBase = "http://127.0.0.1:$Port"
 $evidenceDir = if ([string]::IsNullOrWhiteSpace($EvidenceDir)) { Join-Path $LogsDir ('browserhost-cdp-reset-evidence-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')) } else { $EvidenceDir }
 $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
@@ -199,8 +248,6 @@ Set-CheckContext -LogsDir $LogsDir -EvidenceDir $evidenceDir -EvidenceJsonl $evi
 $problems = New-Object System.Collections.Generic.List[string]
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
-
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason"; exit 2 }
 
 function Get-PageTargets {
     $client = New-Object System.Net.WebClient
@@ -266,6 +313,7 @@ function Wait-LogEntry {
     return $null
 }
 
+$problemsBefore = $problems.Count
 $apps = @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)
 if ($apps.Count -ne 1) { Stop-CouldNotRun "expected one MediaStation process, found $($apps.Count)." }
 $appPid = $apps[0].Id
@@ -280,11 +328,17 @@ $target = $targets[0]
 $machine = [ordered]@{ computer = $env:COMPUTERNAME; board = (Get-CimInstance Win32_BaseBoard).Product; model = (Get-CimInstance Win32_ComputerSystem).Model }
 Note ('machine ' + ($machine | ConvertTo-Json -Compress))
 Note ("MediaStation pid {0}, connection 127.0.0.1:{1} -> 127.0.0.1:{2}, target {3} {4}" -f $appPid, $localPort, $Port, $target.id, $target.url)
+Write-StepResult -Id '1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
+# Step 2: the identity of the document before the reset.
+$problemsBefore = $problems.Count
 $before = Get-DocumentIdentity -WebSocketUrl $target.webSocketDebuggerUrl
 Note ("document before: timeOrigin {0}, binding {1}, webdriver {2}, {3}" -f $before.timeOrigin, $before.binding, $before.webdriver, $before.href)
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'before'; machine = $machine; appPid = $appPid; localPort = $localPort; targetId = $target.id; document = $before })
+Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
+# Step 3: the elevated reset of the connection.
+$problemsBefore = $problems.Count
 $resultPath = Join-Path $env:TEMP ('cdp-reset-{0}.json' -f [Guid]::NewGuid().ToString('N'))
 Note 'asking for elevation (UAC) to reset the connection'
 try { [void](Start-Elevated -Arguments @('-Port', $Port, '-ResetLocalPort', $localPort, '-ResultFile', ('"{0}"' -f $resultPath))) }
@@ -300,24 +354,33 @@ if ($reset.hostCode -ne 0) { Problem "SetTcpEntry on MediaStation's row returned
 # With the host's row deleted, the reset has already taken the browser's: SetTcpEntry answers 1168 or 317 for the missing row.
 if ($reset.hostCode -eq 0 -and $reset.peerCode -notin @(0, $ERROR_NOT_FOUND, $ERROR_MR_MID_NOT_FOUND)) { Problem "SetTcpEntry on the browser's row returned $($reset.peerCode)." }
 if (@(Get-OwnedConnections -OwnerPid $appPid -RemotePort $Port | Where-Object { $_.LocalPort -eq $localPort }).Count -ne 0) { Problem "The connection from port $localPort is still established after the reset." }
+Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
+# Step 4 runs only when steps 1 to 3 found no problem; a step that does not run gets COULD-NOT-RUN from Write-MissingSteps.
 if ($problems.Count -eq 0) {
+    $problemsBefore = $problems.Count
     $closed = Wait-LogEntry -Since $resetAt -Msg 'cdpClosed' -Seconds 5
     if ($null -eq $closed) { Problem 'No cdpClosed within 5 s of the reset.' }
     $reconnected = Wait-LogEntry -Since $resetAt -Msg 'cdpReconnected' -Seconds $ReconnectSeconds -Where { $_.data.trigger -eq 'cdpClosed' }
     if ($null -eq $reconnected) { Problem "No cdpReconnected {trigger: cdpClosed} within $ReconnectSeconds s." }
     else { Note ("cdpReconnected after {0} ms, attempts {1}" -f $reconnected.data.elapsedMs, $reconnected.data.attempts) }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'reconnect'; cdpClosed = $closed; cdpReconnected = $reconnected })
+    Write-StepResult -Id '4' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 }
 
+# Steps 5 and 6 run only when steps 1 to 4 found no problem.
 if ($problems.Count -eq 0) {
+    $problemsBefore = $problems.Count
     $after = @(Get-PageTargets)
     if ($after.Count -ne 1 -or $after[0].id -ne $target.id) { Problem 'The page target changed across the reset.' }
     $document = Get-DocumentIdentity -WebSocketUrl $target.webSocketDebuggerUrl
     Note ("document after: timeOrigin {0}, binding {1}, webdriver {2}, {3}" -f $document.timeOrigin, $document.binding, $document.webdriver, $document.href)
     if ($document.timeOrigin -ne $before.timeOrigin) { Problem 'timeOrigin changed: the document was reloaded, so this says nothing about the loaded document.' }
     if ($document.binding -ne 'function') { Problem "window.__msBridge is '$($document.binding)' in the loaded document." }
+    Write-StepResult -Id '5' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
+    # Step 6: the binding call of the loaded document reaches the host's new session.
+    $problemsBefore = $problems.Count
     $beforeCall = [DateTimeOffset]::UtcNow.AddSeconds(-1)
     $expression = "(function(){window.__msBridge(JSON.stringify({v:1,type:'hello',id:null,payload:{service:'$Service',driverVersion:'$Marker',webdriver:navigator.webdriver===true}}));return 'sent';})()"
     $sent = Invoke-PageEvaluate -WebSocketUrl $target.webSocketDebuggerUrl -Expression $expression
@@ -327,8 +390,11 @@ if ($problems.Count -eq 0) {
     elseif ($hello.data.webdriver -ne $false) { Problem 'pageHello reports webdriver true.' }
     else { Note ("pageHello from the loaded document on the new session: {0}" -f ($hello | ConvertTo-Json -Compress -Depth 4)) }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'binding'; document = $document; pageHello = $hello })
+    Write-StepResult -Id '6' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 }
 
+# A step that did not run (steps 4 to 6 after a problem) gets its line now, before the verdict.
+Write-MissingSteps
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'verdict'; problems = @($problems) })
 Note "evidence: $evidenceDir"
 if ($problems.Count -eq 0) {

@@ -52,6 +52,117 @@
       "status": "live-only",
       "reason": "reads the user log after a run of the published MediaStation.exe --version; CompositionRootStartupOrderTests reads only the source text of Start, so a start entry written outside the version block passes it",
       "run": "tools/check-release-package.ps1 -Version 0.0.0-test.1"
+    },
+    {
+      "id": "check-browserhost-tracer#runtime",
+      "status": "live-only",
+      "reason": "reads page/runtime.js of the Release publish; bundle.test.ts checks the banner of a fresh build-page.mjs build, not the copy in the publish, and the gate does not publish Release",
+      "run": "tools/check-browserhost-tracer.ps1"
+    },
+    {
+      "id": "check-browserhost-tracer#1",
+      "status": "live-only",
+      "reason": "starts the published app and a real Edge, injects OK, checks the foreground and that the window covers its monitor; BrowserHostTests check the arguments and the log entries on a fake CDP",
+      "run": "tools/check-browserhost-tracer.ps1"
+    },
+    {
+      "id": "check-browserhost-tracer#2",
+      "status": "live-only",
+      "reason": "reads the listen address and the command line of the real Edge process; the tests check only the arguments that MediaStation passes",
+      "run": "tools/check-browserhost-tracer.ps1"
+    },
+    {
+      "id": "check-browserhost-tracer#3",
+      "status": "live-only",
+      "reason": "injects F5 into the foreground Edge; BrowserHostTests check the host page (binding, second hello) only",
+      "run": "tools/check-browserhost-tracer.ps1"
+    },
+    {
+      "id": "check-browserhost-tracer#4",
+      "status": "live-only",
+      "reason": "injects Home and reads IsIconic and IsWindowVisible of a real window; OrchestratorHomeTests and WindowCommandExecutorTests check the commands on a fake window API",
+      "run": "tools/check-browserhost-tracer.ps1"
+    },
+    {
+      "id": "check-browserhost-tracer#5",
+      "status": "live-only",
+      "reason": "three re-entries through the tile on a real window (foreground, geometry, monitor); WindowCommandExecutorTests check the commands only",
+      "run": "tools/check-browserhost-tracer.ps1"
+    },
+    {
+      "id": "check-browserhost-tracer#log",
+      "status": "live-only",
+      "reason": "reads the warn, error and processExited entries of a whole run of the published app with a real Edge",
+      "run": "tools/check-browserhost-tracer.ps1"
+    },
+    {
+      "id": "check-browserhost-cdp-reset#1",
+      "status": "live-only",
+      "reason": "reads the TCP table of a running MediaStation and /json/list of a real Edge",
+      "run": "tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224"
+    },
+    {
+      "id": "check-browserhost-cdp-reset#2",
+      "status": "live-only",
+      "reason": "reads timeOrigin and href of a real document over a second CDP connection",
+      "run": "tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224"
+    },
+    {
+      "id": "check-browserhost-cdp-reset#3",
+      "status": "live-only",
+      "reason": "SetTcpEntry with elevation after a UAC prompt; the self-test checks the row and the refusal without elevation",
+      "needsPerson": true,
+      "run": "tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224"
+    },
+    {
+      "id": "check-browserhost-cdp-reset#4",
+      "status": "gap",
+      "reason": "no test shows that the real CDP WebSocket transport reports a TCP reset as a close (BrowserHostTests close a fake transport); a test on a loopback socket without elevation can show it",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224"
+    },
+    {
+      "id": "check-browserhost-cdp-reset#5",
+      "status": "live-only",
+      "reason": "the identity of a real document after the reset; BrowserHostTests check the decision not to reload on a fake transport",
+      "run": "tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224"
+    },
+    {
+      "id": "check-browserhost-cdp-reset#6",
+      "status": "live-only",
+      "reason": "whether Edge delivers bindingCalled from the loaded document to the new session; BrowserHostTests check it on a fake transport only",
+      "run": "tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224"
+    },
+    {
+      "id": "check-browserhost-reconnect#1",
+      "status": "live-only",
+      "reason": "injects OK, starts the published app and a real Edge; BrowserHostTests check the log entries on a fake CDP",
+      "run": "tools/check-browserhost-reconnect.ps1"
+    },
+    {
+      "id": "check-browserhost-reconnect#2",
+      "status": "live-only",
+      "reason": "opens and closes the targets of a real Edge through /json",
+      "run": "tools/check-browserhost-reconnect.ps1"
+    },
+    {
+      "id": "check-browserhost-reconnect#3",
+      "status": "live-only",
+      "reason": "the shell is foreground within 2 s of an injected Home; BrowserHostTests check the cdpClosed entry",
+      "run": "tools/check-browserhost-reconnect.ps1"
+    },
+    {
+      "id": "check-browserhost-reconnect#4",
+      "status": "gap",
+      "reason": "no test reconnects to a port that listens but has no target (cdpLost, no cdpReconnected); the time of cdpLost and the failed state are checked by BrowserHostTests and OrchestratorLoopTests, and the foreground stays live",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-browserhost-reconnect.ps1"
+    },
+    {
+      "id": "check-browserhost-reconnect#log",
+      "status": "live-only",
+      "reason": "the list of allowed entries and the counts of pagePauseDropped, pauseResolved and processExited over a whole run",
+      "run": "tools/check-browserhost-reconnect.ps1"
     }
   ]
 }
