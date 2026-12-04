@@ -59,6 +59,13 @@
 
     Before it starts anything it waits up to -LockWaitMinutes (default 240) for foreground.lock of the pause measurement.
 
+    Steps (AD-22): `$Steps` is `N1`, `N2`, `N3`, `N4`, `R1`, `R2` and `R3` (`N2b` and `N2c` are parts of `N2`). The run prints one
+    `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step (Write-RunSteps, from the facts of the run), after the cleanup, before the empty line, the
+    `Evidence:` line and the verdict. A step has FAIL when a problem came up while it was at work (a problem of the cleanup counts for the last step
+    that began), PASS when it ran to its end with no problem, and COULD-NOT-RUN when it did not begin or stopped with no problem. A step that did not
+    begin has the reason `lock` while foreground.lock is held. A run that could not run before the steps prints COULD-NOT-RUN for each step, before the
+    `VERDICT could not run` line. tools/coverage-map.json has an item for each step.
+
 .PARAMETER MediaStation
     The published MediaStation.exe (default: the Release publish folder of this checkout).
 
@@ -71,7 +78,9 @@
 
 .PARAMETER SelfTest
     Runs the scoring of R1-R3 on artificial log entries and stand-in lists, and the N2 rule for the attached window (class and title) on artificial titles, with no application and no process; every case prints
-    PASS or FAIL. Exit code 0 only when every case passes.
+    one `CASE PASS|FAIL <case>` line (Write-CaseResult). The cases `steps: <case>` run Write-RunSteps on artificial facts and check its `STEP` lines (AD-22). A last pair of cases runs this script as a child
+    with a missing MediaStation.exe: exit 2 and the `VERDICT could not run` line, and the `steps:` case, the seven `STEP COULD-NOT-RUN` lines before that line. The child starts no application.
+    Exit code 0 only when every case passes.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-native-tracer.ps1
@@ -86,6 +95,13 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 Set-ChecksPSModulePath
+
+# The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
+$Steps = @('N1', 'N2', 'N3', 'N4', 'R1', 'R2', 'R3')
+# The facts of the run that Write-RunSteps reads: the count of problems when each step began, the steps that ran to their end, and the STEP lines printed.
+$stepMarks = [ordered]@{}
+$stepsDone = New-Object System.Collections.Generic.List[string]
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 $NotepadAppId = 'native-tracer-notepad'
 $StandinAppId = 'native-tracer-standin'
@@ -133,7 +149,49 @@ $tempFile = Join-Path $tempDir ($stem + '.txt')
 $AppId = $NotepadAppId
 $script:notepadOwnerPid = 0
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason"; exit 2 }
+function Write-RunSteps {
+    # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
+    # -Marks: step -> the count of problems when the step began, in the order of $Steps. -Done: the steps whose block ran to its end. -Final: the count of problems
+    # at the end of the run. The window of a step is the problems from its mark to the mark of the next step that began; the last step that began has the window up to -Final.
+    # No mark: COULD-NOT-RUN with -Reason ('' or 'lock'). A problem in the window: FAIL. A step in -Done with no problem in the window: PASS. A step that began, is not in -Done
+    # and has no problem: COULD-NOT-RUN with no reason.
+    param(
+        [System.Collections.Specialized.OrderedDictionary]$Marks,
+        [string[]]$Done = @(),
+        [int]$Final = 0,
+        [string]$Reason = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    for ($i = 0; $i -lt $Steps.Count; $i++) {
+        $id = $Steps[$i]
+        $why[$id] = ''
+        if (-not $Marks.Contains($id)) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason; continue }
+        $end = $Final
+        for ($j = $i + 1; $j -lt $Steps.Count; $j++) {
+            if ($Marks.Contains($Steps[$j])) { $end = [int]$Marks[$Steps[$j]]; break }
+        }
+        if ($end -gt [int]$Marks[$id]) { $result[$id] = 'FAIL' }
+        elseif ($Done -ccontains $id) { $result[$id] = 'PASS' }
+        else { $result[$id] = 'COULD-NOT-RUN' }
+    }
+    Write-StepResult -Id 'N1' -Result $result['N1'] -Reason $why['N1'] -Ledger $Ledger
+    Write-StepResult -Id 'N2' -Result $result['N2'] -Reason $why['N2'] -Ledger $Ledger
+    Write-StepResult -Id 'N3' -Result $result['N3'] -Reason $why['N3'] -Ledger $Ledger
+    Write-StepResult -Id 'N4' -Result $result['N4'] -Reason $why['N4'] -Ledger $Ledger
+    Write-StepResult -Id 'R1' -Result $result['R1'] -Reason $why['R1'] -Ledger $Ledger
+    Write-StepResult -Id 'R2' -Result $result['R2'] -Reason $why['R2'] -Ledger $Ledger
+    Write-StepResult -Id 'R3' -Result $result['R3'] -Reason $why['R3'] -Ledger $Ledger
+}
+
+function Stop-CouldNotRun {
+    # Every "could not run" before the steps ends here: the STEP COULD-NOT-RUN lines (with the reason `lock` while foreground.lock is held), then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-RunSteps -Marks ([ordered]@{}) -Reason $StepReason -Ledger $stepLedger
+    Write-Host "VERDICT could not run: $Reason"
+    exit 2
+}
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 
@@ -238,10 +296,12 @@ function Get-AdoptStopProblems {
 
 function Invoke-SelfTest {
     # No application and no process: the scoring of R1-R3 on artificial entries and stand-in lists.
+    # Every case prints one CASE line (Write-CaseResult); one ledger for the run, so a case name cannot be printed twice.
     $script:failed = 0
+    $script:caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     function Assert-Case {
         param([string]$Name, [bool]$Ok, [string]$Detail = '')
-        if ($Ok) { Write-Host ('PASS {0}' -f $Name) } else { $script:failed++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $script:caseLedger } else { $script:failed++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $script:caseLedger }
     }
     $tile = 'native-tracer-standin'
     $startLines = @(
@@ -324,6 +384,52 @@ function Invoke-SelfTest {
         $result = @(Get-NotepadWindowProblems -Title $case.Title -WindowClass $case.Class -ExpectedClass 'Notepad' -Stem $stemText)
         Assert-Case "N2: $name" (($result.Count -eq 0) -eq $case.Ok) ("title '{0}', class '{1}': problems [{2}], expected {3}" -f $case.Title, $case.Class, ($result -join '; '), $(if ($case.Ok) { 'none' } else { 'a problem' }))
     }
+    # AD-22: Write-RunSteps on artificial facts (no application, no process): each case checks the exact STEP lines, in the order of $Steps, and Get-StepLineProblems.
+    $marksOf = { param([int[]]$Counts) $marks = [ordered]@{}; for ($i = 0; $i -lt $Counts.Count; $i++) { $marks[$Steps[$i]] = $Counts[$i] }; $marks }
+    $stepsCase = {
+        param([string]$Name, [string[]]$Expected, [System.Collections.Specialized.OrderedDictionary]$Marks, [string[]]$Done, [int]$Final, [string]$Reason = '')
+        $expectedLines = @(for ($i = 0; $i -lt $Steps.Count; $i++) { 'STEP {0} {1}' -f $Steps[$i], $Expected[$i] })
+        $printed = @(& { Write-RunSteps -Marks $Marks -Done $Done -Final $Final -Reason $Reason -Ledger (New-Object 'System.Collections.Generic.HashSet[string]') } 6>&1 | ForEach-Object { [string]$_ })
+        $found = @(Get-StepLineProblems -Lines $printed -Steps $Steps)
+        Assert-Case "steps: $Name" ((($printed -join "`n") -ceq ($expectedLines -join "`n")) -and $found.Count -eq 0) "STEP lines [$($printed -join ' | ')], expected [$($expectedLines -join ' | ')], problems [$($found -join '; ')]"
+    }
+    $allPass = @('PASS') * 7
+    & $stepsCase 'a full run' $allPass (& $marksOf @(0, 0, 0, 0, 0, 0, 0)) $Steps 0
+    & $stepsCase 'a problem in N3' @('PASS', 'PASS', 'FAIL', 'PASS', 'PASS', 'PASS', 'PASS') (& $marksOf @(0, 0, 0, 1, 1, 1, 1)) $Steps 1
+    & $stepsCase 'run aborted in R2' @('PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'FAIL', 'COULD-NOT-RUN') (& $marksOf @(0, 0, 0, 0, 0, 0)) @('N1', 'N2', 'N3', 'N4', 'R1') 1
+    & $stepsCase 'a cleanup problem' @('PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'FAIL') (& $marksOf @(0, 0, 0, 0, 0, 0, 0)) $Steps 1
+    & $stepsCase 'lock' (@('COULD-NOT-RUN lock') * 7) ([ordered]@{}) @() 0 'lock'
+
+    # AD-22: this script runs as a child of this edition with a MediaStation.exe that does not exist. The child stops in the preflight (exit 2), before the lock wait,
+    # the build and any process; LOCALAPPDATA and -EvidenceDir are in a temp folder. One run gives two cases: the exit code and the VERDICT line, and `steps:`,
+    # one STEP COULD-NOT-RUN line for each step, in order, before the VERDICT line.
+    $ErrorActionPreference = 'Continue'
+    $edition = (Get-Process -Id $PID).Path
+    $selfTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-native-tracer-selftest-' + [Guid]::NewGuid().ToString('N'))
+    $savedLocalAppData = $env:LOCALAPPDATA
+    try {
+        [void](New-Item -ItemType Directory -Path $selfTemp -Force)
+        $env:LOCALAPPDATA = $selfTemp
+        $caseName = 'no MediaStation.exe'
+        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -MediaStation (Join-Path $selfTemp 'missing.exe') -EvidenceDir (Join-Path $selfTemp 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+        $code = $LASTEXITCODE
+        $verdicts = @($out | Where-Object { $_ -like 'VERDICT could not run: MediaStation.exe not found*' })
+        Assert-Case $caseName ($code -eq 2 -and $verdicts.Count -eq 1) "exit $code, output [$($out -join ' | ')]"
+        $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+        $stepProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
+        $seenVerdict = $false
+        $late = $false
+        foreach ($line in $out) {
+            if ($line.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
+            elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
+        }
+        Assert-Case "steps: $caseName" ((($stepLines -join "`n") -ceq ($expected -join "`n")) -and $stepProblems.Count -eq 0 -and $seenVerdict -and -not $late) "STEP lines [$($stepLines -join ' | ')], expected [$($expected -join ' | ')], line problems [$($stepProblems -join '; ')], VERDICT seen $seenVerdict, a STEP line after it $late"
+    }
+    finally {
+        $env:LOCALAPPDATA = $savedLocalAppData
+        Remove-Item -LiteralPath $selfTemp -Recurse -Force -ErrorAction SilentlyContinue
+    }
     if ($script:failed -gt 0) { Write-Host "FAILED: $($script:failed) case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
     exit 0
@@ -338,12 +444,12 @@ if ($null -eq (Get-Command -Name 'dotnet' -ErrorAction SilentlyContinue)) { Stop
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation is already running; close it and retry.'; exit 2 }
+if ($lockReason) { Stop-CouldNotRun -Reason $lockReason -StepReason 'lock' }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry.' }
 # A MediaStation of the user's (or any instance holding the mutex) is never touched: it ends the run before anything starts.
 $mutexProbe = $null
-if ([System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)) { $mutexProbe.Dispose(); Write-Host "VERDICT could not run: the instance mutex $MutexName is held: another MediaStation instance runs."; exit 2 }
-if ((Get-NotepadProcessCount) -gt 0) { Write-Host 'VERDICT could not run: Notepad is already running (its tabs are a person''s work); close it and retry.'; exit 2 }
+if ([System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)) { $mutexProbe.Dispose(); Stop-CouldNotRun "the instance mutex $MutexName is held: another MediaStation instance runs." }
+if ((Get-NotepadProcessCount) -gt 0) { Stop-CouldNotRun 'Notepad is already running (its tabs are a person''s work); close it and retry.' }
 
 $sample = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'samples\config\apps.json') -Raw -Encoding UTF8 | ConvertFrom-Json).apps | Where-Object { $_.type -eq 'native' })
 if ($sample.Count -lt 1) { throw 'tools/samples/config/apps.json has no native entry.' }
@@ -387,6 +493,7 @@ function Get-StandinPids { return @(Get-ProcessesUnder -Folder $standinDir | Whe
 
 $app = $null
 try {
+    $stepMarks['N1'] = $problems.Count
     # The copy of the published app and its install.json (AD-17: beside the version folder), then the check's own config.
     [void](New-Item -ItemType Directory -Path (Split-Path -Parent $appDir) -Force)
     Copy-Item -LiteralPath (Split-Path -Parent $MediaStation) -Destination $appDir -Recurse -Force
@@ -416,8 +523,10 @@ try {
     Note ('N1: appWindowAttached {0}, Notepad processes {1}' -f $beforeAttached, $beforeNotepad)
     if ($beforeAttached -ne 0) { Problem "N1: appWindowAttached x$beforeAttached before OK" }
     if ($beforeNotepad -ne 0) { Problem "N1: $beforeNotepad Notepad process(es) before OK" }
+    $stepsDone.Add('N1')
 
-    # N2: OK starts the tile.
+    # N2: OK starts the tile (N2b and N2c below are parts of N2).
+    $stepMarks['N2'] = $problems.Count
     Note '=== N2. OK on the tile ==='
     $mark = Get-Mark -App $app
     Send-ShellTileKey -App $app -Vk 0x0D -Name 'OK (start)'
@@ -481,8 +590,10 @@ try {
     if (-not $edgeFront) { Problem ("N2c: the same window is not the foreground window ({0})" -f ((Get-Foreground) | ConvertTo-Json -Compress)) }
     if ($again.Count -ne 0) { Problem "N2c: a second appLaunch or appWindowAttached ($($again.Count)) on the return" }
     [void](Save-Evidence -Stage 'n2c-resumed' -Window $window -Extra @{ transitions = $transitions; windowForeground = $edgeFront })
+    $stepsDone.Add('N2')
 
     # N3: Home sends it to the background and puts the shell on top.
+    $stepMarks['N3'] = $problems.Count
     Note '=== N3. Home ==='
     $mark = Get-Mark -App $app
     Note 'injected Home'
@@ -495,8 +606,10 @@ try {
     if (-not $shellTop) { Problem 'N3: the shell is not the foreground window after Home' }
     if (-not $native::IsWindow($window)) { Problem 'N3: the Notepad window vanished on Home' }
     [void](Save-Evidence -Stage 'n3-home' -Window $window -Extra @{ transitions = $transitions; shellForeground = $shellTop })
+    $stepsDone.Add('N3')
 
     # N4: long-press OK opens the AppMenu, Down, OK = Zamknij.
+    $stepMarks['N4'] = $problems.Count
     Note '=== N4. Zamknij ==='
     Send-ShellTileKey -App $app -Vk 0x0D -Name ('long OK ({0} ms, AppMenu)' -f ($LongPressMs + 300)) -HoldMs ($LongPressMs + 300)
     Start-Sleep -Milliseconds 1200
@@ -539,8 +652,10 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary-n'; appLaunch = $launchAll; appWindowAttached = $attachedAll; processExited = $exitedAll; problems = @($problems) })
     Stop-Run -Run $app
     $app = $null
+    $stepsDone.Add('N4')
 
     # ===== Restart phase: R1-R3 on the stand-in (F1) =====
+    $stepMarks['R1'] = $problems.Count
     $script:AppId = $StandinAppId
     Write-CheckConfig -DataRoot $dataRoot -Apps @($standinTile)
 
@@ -570,8 +685,10 @@ try {
     if (-not $standinAlive) { Problem "R1: the stand-in $standinPid did not survive the exit of MediaStation" }
     if ($standinsAfterExit.Count -ne 1 -or $standinsAfterExit[0] -ne $standinPid) { Problem ("R1: stand-in processes [{0}], expected only {1}" -f ($standinsAfterExit -join ', '), $standinPid) }
     if (-not $standinAlive) { throw 'R1: no live stand-in, R2 and R3 cannot run.' }
+    $stepsDone.Add('R1')
 
     # R2: the window is hidden while M3 starts, so the startup probe finds nothing; the OK after it takes the start branch and adopts.
+    $stepMarks['R2'] = $problems.Count
     Note '=== R2. restart with the window hidden for the probe, then OK (start branch) ==='
     [void]$native::ShowWindow($standinWindow, 0)
     $hiddenOk = Wait-For -Seconds 5 -Condition { -not $native::IsWindowVisible($standinWindow) }
@@ -598,8 +715,10 @@ try {
     [void](Save-Evidence -Stage 'r2-adopted' -Window $standinWindow -Extra @{ branch = $r2.Branch; windowForeground = $r2Front; transitions = @(Get-AdoptTransitions -Entries $r2Entries -TileId $StandinAppId) })
     Stop-Run -Run $m3
     if (-not (Wait-For -Seconds 5 -Condition { $null -ne (Get-Process -Id $standinPid -ErrorAction SilentlyContinue) })) { throw 'R2: the stand-in did not survive the exit of MediaStation.' }
+    $stepsDone.Add('R2')
 
     # R3: a quick OK right after the startup of M4; whichever branch finds the stand-in, there is one adoption and no second instance.
+    $stepMarks['R3'] = $problems.Count
     Note '=== R3. restart with the window visible, quick OK ==='
     $m4 = Start-Run
     Send-ShellTileKey -App $m4 -Vk 0x0D -Name 'OK (quick, after the restart)' -NoLeadIn
@@ -634,6 +753,7 @@ try {
     if ($standinsLeft.Count -ne 0) { Problem ("R3: stand-in processes left after Zamknij: [{0}]" -f ($standinsLeft -join ', ')) }
     [void](Save-Evidence -Stage 'r3-closed' -Window ([IntPtr]::Zero) -Extra @{ windowGone = $r3WindowGone; rootGone = $r3RootGone })
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary-r'; r2Branch = $r2.Branch; r3Branch = $r3.Branch; standinPid = $standinPid; problems = @($problems) })
+    $stepsDone.Add('R3')
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
@@ -664,6 +784,9 @@ finally {
     Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
     try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Note ("could not remove $tmp (" + $_.Exception.Message + ')') }
 }
+
+# The STEP lines (AD-22), from the facts of the whole run: a problem of the cleanup above counts for the last step that began.
+Write-RunSteps -Marks $stepMarks -Done @($stepsDone) -Final $problems.Count -Ledger $stepLedger
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
