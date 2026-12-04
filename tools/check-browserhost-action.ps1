@@ -41,7 +41,7 @@
 
     Steps (AD-22): `$Steps` is `1` to `4` (the numbered items above) and `log` (the allowed warn/error entries of the whole run). The run prints
     one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `Evidence:` line and the `VERDICT` line. Step `3` prints
-    COULD-NOT-RUN when it found no minimized hit and no new problem (the verdict `undecided`). A run that ends early prints the lines it lacks:
+    COULD-NOT-RUN when it found no minimized hit and no new problem (with no other problem in the run the verdict is `undecided`, exit 2). A run that ends early prints the lines it lacks:
     the step at work gets FAIL (after `run aborted`), each other step COULD-NOT-RUN (with the reason `lock` while foreground.lock is held). A run
     that could not run prints COULD-NOT-RUN for each step before the `VERDICT could not run` line. The check has no `-SelfTest` (it is on the
     LiveOnly list of CheckInventoryTests). tools/coverage-map.json has an item for each step.
