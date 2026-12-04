@@ -909,6 +909,66 @@
       "status": "live-only",
       "reason": "the real log of the Moonlight client (one RTSP handshake, frames), the real audio sessions of the stream and the real apps.json and settings.json of the user after the run; AudioRouterEngineTests count sessions on a fake backend and the self-test checks the verdict functions on artificial data",
       "run": "tools/check-moonlight-return.ps1"
+    },
+    {
+      "id": "check-audio-tiles#install",
+      "status": "live-only",
+      "reason": "the real build of audio-probe and the SDL_app stand-in, the real default audio render device and the audio-probe selftest that mutes its own tone session on it (sound), and the real package and install of the check; the self-test checks Get-ProbeReaderProblem only on artificial output",
+      "run": "tools/check-audio-tiles.ps1"
+    },
+    {
+      "id": "check-audio-tiles#start",
+      "status": "live-only",
+      "reason": "OK on the real web tile (a copy of the Netflix profile, or the tone page): its window attached, the video or the tone playing and its tree heard in the real mixer (sound); AudioRouterEngineTests and OrchestratorForegroundTests check the rule of a tree on fakes, and the self-test checks the verdict functions on artificial entries and sessions",
+      "run": "tools/check-audio-tiles.ps1"
+    },
+    {
+      "id": "check-audio-tiles#home",
+      "status": "live-only",
+      "reason": "Home over the real web app and over the real Moonlight stream: both trees muted in the real mixer and a new tone session under each tree muted within 2 s with audioSessionMuted logged (sound); OrchestratorHomeTests, AudioRouterEngineTests and AudioChangeContextTests check the mute of the trees and of a new session on fakes",
+      "run": "tools/check-audio-tiles.ps1"
+    },
+    {
+      "id": "check-audio-tiles#moonlight",
+      "status": "live-only",
+      "reason": "OK on the real Moonlight tile (the client, or the SDL_app stand-in with its tone): the stream window attached, its tree heard and the web tree muted in the real mixer, and new tone sessions in both trees (sound); OrchestratorForegroundTests, OrchestratorLeaveTests and AudioRouterEngineTests check the switch of the rule on fakes",
+      "run": "tools/check-audio-tiles.ps1"
+    },
+    {
+      "id": "check-audio-tiles#web",
+      "status": "live-only",
+      "reason": "OK on the real web tile after Home: the web tree heard and the Moonlight tree muted in the real mixer, new tone sessions in both trees (sound), and Netflix resumed by OK on the paused page; OrchestratorForegroundTests, OrchestratorLeaveTests and AudioRouterEngineTests check the rule on fakes, and no test plays a real Netflix video",
+      "run": "tools/check-audio-tiles.ps1"
+    },
+    {
+      "id": "check-audio-tiles#end",
+      "status": "live-only",
+      "reason": "the end of each pass with the real apps: at least 8 switches, the Netflix position put back on the account, no unexpected warning in the log, CloseMainWindow that unmutes every tree in the real mixer (sound), and the record of the tone of the stand-in; the self-test checks Get-CloseProblems, Get-CloseCoverageLines and Get-StandInToneProblems only on artificial data",
+      "run": "tools/check-audio-tiles.ps1"
+    },
+    {
+      "id": "check-audio-tiles#K",
+      "status": "live-only",
+      "reason": "a real hard kill of MediaStation with three real tone sessions muted, the journal audio-muted.json on disk and the cleanup of the next start in the real mixer (sound); AudioMuteJournalTests, AudioRouterEngineTests and OrchestratorStaleMuteTests check the journal and the cleanup on fakes, and the self-test checks Get-CrashKProblems and the journal functions on artificial data",
+      "run": "tools/check-audio-tiles.ps1 -CrashRecovery"
+    },
+    {
+      "id": "check-audio-tiles#D",
+      "status": "live-only",
+      "reason": "a real unhandled exception of the dispatcher (MEDIASTATION_DEBUG_CRASH=dispatcher:30) that ends the process, and the last chance that unmutes a real tone session within 500 ms (sound); LastChanceUnmuteTests and DebugCrashTests check the last chance and the switch on fakes, and the self-test checks Get-LastChanceProblems on artificial entries",
+      "run": "tools/check-audio-tiles.ps1 -CrashRecovery"
+    },
+    {
+      "id": "check-audio-tiles#T",
+      "status": "live-only",
+      "reason": "a real unhandled exception of a thread (MEDIASTATION_DEBUG_CRASH=thread:30) that ends the process, and the last chance that unmutes a real tone session within 500 ms (sound); LastChanceUnmuteTests and DebugCrashTests check the last chance and the switch on fakes, and the self-test checks Get-LastChanceProblems on artificial entries",
+      "run": "tools/check-audio-tiles.ps1 -CrashRecovery"
+    },
+    {
+      "id": "check-audio-tiles#isolation",
+      "status": "live-only",
+      "reason": "the real config folder, log and data folders of the user, the test task and the temp folder of the check after the run; no test reads them, and the self-test does not check the cleanup",
+      "run": "tools/check-audio-tiles.ps1"
     }
   ]
 }
