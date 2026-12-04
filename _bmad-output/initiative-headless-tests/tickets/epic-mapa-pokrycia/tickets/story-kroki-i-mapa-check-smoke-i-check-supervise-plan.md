@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-smoke i check-supervise'
 type: feature
 ticket: 12
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: '3500ec7c62184896d29a5be4c08a80ad380846c2'
 route: full
 route_source: pinned
