@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-browserhost-restart, -errors, -action i -reload'
 type: feature
 ticket: 8
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: '2e89491cdaafbd433eb7cafb98bb011fe0154159'
 route: full
 route_source: pinned
