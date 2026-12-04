@@ -11,8 +11,9 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class RunGatesSelfTestTests
 {
-    // The self-test has 32 cases (ticket 3.3: 30 before; ticket 3.1: 23 before that; ticket 2.14: 17 before that). A lower count means a case was dropped from the script.
-    private const int MinimumCases = 32;
+    // The self-test has 34 cases (ticket 3.5: 32 before, with two new ones for the inventory; ticket 3.3: 30 before that; ticket 3.1: 23 before that; ticket 2.14: 17 before that).
+    // A lower count means a case was dropped from the script.
+    private const int MinimumCases = 34;
 
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(15);
 

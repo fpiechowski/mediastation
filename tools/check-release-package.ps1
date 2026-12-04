@@ -27,6 +27,9 @@
     -Version, no dotnet, no zip at -Zip) gives COULD-NOT-RUN to every step. The lines `PASS <step>`, `FAIL <step>`, `  PROBLEM: ...`,
     `STOPPED: ...` and VERDICT stay for a person. `tools/coverage-map.json` has one item for each step (`check-release-package#<step>`).
 
+    -SelfTest prints one line `CASE PASS|FAIL <case>` for each case (Write-CaseResult of the module, ticket 3.5; the detail of a FAIL is in the lines under it), then
+    `SELFTEST PASS: <n> cases`. The sixteen cases of the steps 2 and 3 of the map are named in `tools/coverage-map.json` by these lines.
+
     -SelfTest needs no package and no app: the `.sha256` format (good, upper-case hex, a wrong name, two lines, a BOM, CRLF, empty, a
     wrong hash) and the list of zip entries (complete, no page/runtime.js, a '\' in a name) run on synthetic data. The nine cases
     `steps: ...` run the whole live run (Invoke-ReleaseCheck) on fake facts (the -Io seam, no file, no process): they check the exit
@@ -311,10 +314,13 @@ function Invoke-ReleaseCheck {
 function Invoke-SelfTest {
     $failed = New-Object System.Collections.Generic.List[string]
     $script:caseNo = 0
+    # Ticket 3.5 (AD-20, AD-22): every case prints one `CASE PASS|FAIL <case>` line through Write-CaseResult; one ledger for the run, so a case name cannot be printed twice.
+    # The gate reads these lines into its inventory, and tools/coverage-map.json names the cases of the steps 2 and 3 by them.
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     function Assert-Case {
         param([string]$Name, [bool]$Ok, [string]$Detail = '')
         $script:caseNo++
-        if ($Ok) { Write-Host ("PASS {0}" -f $Name) } else { Write-Host ("FAIL {0} {1}" -f $Name, $Detail) -ForegroundColor Red; $failed.Add($Name) }
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger } else { Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger; $failed.Add($Name) }
     }
     function Assert-One {
         param([string]$Name, [object[]]$Problems, [string]$Needle)

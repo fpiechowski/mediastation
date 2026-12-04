@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace MediaStation.Core.Tests;
@@ -13,9 +15,9 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class CoverageMapTestScriptTests
 {
-    // The self-test has 58 cases (ticket 3.3: 30, and 28 from its review, one for each rule that a mutation showed without a case). A lower count means a case was
-    // dropped from the script.
-    private const int MinimumCases = 58;
+    // The self-test has 76 cases (ticket 3.3: 30, and 28 from its review, one for each rule that a mutation showed without a case; ticket 3.5: 18 for the inventory and the encoding
+    // of the map). A lower count means a case was dropped from the script.
+    private const int MinimumCases = 76;
 
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(5);
 
@@ -38,13 +40,40 @@ public class CoverageMapTestScriptTests
     [InlineData("powershell", "Windows PowerShell 5.1")]
     public void A_run_on_the_repository_map_exits_0_and_prints_the_MAP_line_before_MAPTEST_PASS(string host, string edition)
     {
+        // Ticket 3.5: the names of the map need an inventory, so the test makes one that has each of them as passed (the gate writes the real one in <LogDir>\inventory).
+        var folder = Path.Combine(Path.GetTempPath(), "coverage-map-inventory-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            WriteInventoryOfTheMap(folder);
+
+            var (exitCode, lines) = Run(host, edition, "-InventoryDir", folder);
+
+            var mapAt = Array.FindIndex(lines, line => Regex.IsMatch(line, @"^MAP covered=\d+ live-only=\d+ gap=\d+$"));
+            var last = lines.Where(line => line.Trim().Length > 0).LastOrDefault() ?? string.Empty;
+            Assert.True(
+                exitCode == 0 && mapAt >= 0 && last == "MAPTEST PASS" && !lines.Any(line => line.StartsWith("FAIL ", StringComparison.Ordinal)),
+                $"tools/test-coverage-map.ps1 in {edition} on the repository map must exit 0, print the MAP line and end with MAPTEST PASS, but it exited with {exitCode}.{Environment.NewLine}{string.Join(Environment.NewLine, lines.TakeLast(40))}");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("pwsh", "PowerShell 7")]
+    [InlineData("powershell", "Windows PowerShell 5.1")]
+    public void A_run_on_the_repository_map_without_an_inventory_folder_fails_each_name_with_no_inventory_for_runner(string host, string edition)
+    {
         var (exitCode, lines) = Run(host, edition);
 
-        var mapAt = Array.FindIndex(lines, line => Regex.IsMatch(line, @"^MAP covered=\d+ live-only=\d+ gap=\d+$"));
+        var names = MapTestNames().Count;
+        var noInventory = lines.Count(line => line.StartsWith("FAIL ", StringComparison.Ordinal) && line.Contains(": no inventory for runner ", StringComparison.Ordinal));
         var last = lines.Where(line => line.Trim().Length > 0).LastOrDefault() ?? string.Empty;
         Assert.True(
-            exitCode == 0 && mapAt >= 0 && last == "MAPTEST PASS" && !lines.Any(line => line.StartsWith("FAIL ", StringComparison.Ordinal)),
-            $"tools/test-coverage-map.ps1 in {edition} on the repository map must exit 0, print the MAP line and end with MAPTEST PASS, but it exited with {exitCode}.{Environment.NewLine}{string.Join(Environment.NewLine, lines.TakeLast(40))}");
+            exitCode == 1 && names > 0 && noInventory == names && last == $"MAPTEST FAIL: {names} problems",
+            $"tools/test-coverage-map.ps1 in {edition} without -InventoryDir must exit 1 with one line \"FAIL <id>: no inventory for runner <runner>\" for each of the {names} test names of the map, but it exited with {exitCode} and printed {noInventory} such lines.{Environment.NewLine}{string.Join(Environment.NewLine, lines.TakeLast(40))}");
     }
 
     [Theory]
@@ -82,6 +111,50 @@ public class CoverageMapTestScriptTests
 
         var firstNonAscii = Array.FindIndex(bytes, value => value > 0x7F);
         Assert.True(firstNonAscii < 0, $"tools/test-coverage-map.ps1 must be ASCII only, but byte {firstNonAscii} is not.");
+    }
+
+    // The test names of the covered items of tools/coverage-map.json.
+    private static List<string> MapTestNames()
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(FindRepoRoot(), "tools", "coverage-map.json")));
+        var names = new List<string>();
+        foreach (var item in document.RootElement.GetProperty("items").EnumerateArray())
+        {
+            if (item.TryGetProperty("tests", out var tests))
+            {
+                names.AddRange(tests.EnumerateArray().Select(test => test.GetString() ?? string.Empty));
+            }
+        }
+
+        return names;
+    }
+
+    // Writes dotnet.jsonl and cases.jsonl with every test name of the map as passed (a selftest or check name in 5.1 and in 7), in the form that tools/run-gates.ps1 writes.
+    private static void WriteInventoryOfTheMap(string folder)
+    {
+        var dotnet = new StringBuilder();
+        var cases = new StringBuilder();
+        foreach (var name in MapTestNames())
+        {
+            var colon = name.IndexOf(':', StringComparison.Ordinal);
+            var runner = name[..colon];
+            var id = name[(colon + 1)..];
+            if (runner == "dotnet")
+            {
+                dotnet.Append(JsonSerializer.Serialize(new Dictionary<string, object> { ["runner"] = "dotnet", ["test"] = id, ["result"] = "PASS", ["rows"] = 1 })).Append('\n');
+            }
+            else if (runner is "selftest" or "check")
+            {
+                var hash = id.IndexOf('#', StringComparison.Ordinal);
+                foreach (var edition in new[] { "5.1", "7" })
+                {
+                    cases.Append(JsonSerializer.Serialize(new Dictionary<string, object> { ["runner"] = runner, ["check"] = id[..hash], ["edition"] = edition, ["case"] = id[(hash + 1)..], ["result"] = "PASS" })).Append('\n');
+                }
+            }
+        }
+
+        File.WriteAllText(Path.Combine(folder, "dotnet.jsonl"), dotnet.ToString(), new UTF8Encoding(false));
+        File.WriteAllText(Path.Combine(folder, "cases.jsonl"), cases.ToString(), new UTF8Encoding(false));
     }
 
     // Runs tools/test-coverage-map.ps1 in a PowerShell host with a time limit; returns the exit code and the lines of stdout and stderr.

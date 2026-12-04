@@ -50,6 +50,20 @@
     two runs: a run without the line is a FAIL of its step (a guard that finds nothing fails).
 
     Step 9 (ticket 3.3): the step coverage-map has the same time limit, log (<LogDir>\coverage-map.log), `PASS|FAIL` line and share in `GATE` as the other steps.
+    Ticket 3.5: it runs with -InventoryDir <LogDir>\inventory, so it also checks that every test named in the map was executed and passed in this run.
+
+    The inventory of the gate (ticket 3.5, AD-22, "Inventory of the gate"): the steps that have result files write what ran into <LogDir>\inventory (new for each run: the folder of the
+    run is made new, see above). No step is added and no line of the report changes. Both files are UTF-8 without a BOM, one JSON object in each line, the keys in the order shown.
+      dotnet.jsonl   written by the step dotnet-test from the TRX files: one record for each name `className.name` of a TestMethod (the id of the UnitTest is the testId of the result), as
+                     {"runner":"dotnet","test":"<Namespace.Class.Method>","result":"PASS|FAIL|SKIP","rows":<n>}. A theory has many rows with one name: PASS when every row is Passed; FAIL when a row
+                     has an outcome other than Passed, NotExecuted and NotRunnable; else SKIP. A result whose testId has no TestMethod is a FAIL of the step (the reason has `has no TestMethod`)
+                     and no file is written.
+      cases.jsonl    made by the step selftests (also empty: a missing file means that the step did not run) with the lines `CASE` of <LogDir>\selftests\check-*-<5.1|7>.out.txt, as
+                     {"runner":"selftest","check":"<check>","edition":"5.1|7","case":"<case>","result":"PASS|FAIL|SKIP"}; each pure check appends the lines `CASE` of its log, with "runner":"check".
+                     A SKIP record has the field "reason" after "result". A line that starts with `CASE ` but is not a line of Write-CaseResult, and a case that a log prints twice, are a FAIL of the
+                     step that read the log (the step goes on, so does the gate).
+    The step coverage-map reads these two files (tools/test-coverage-map.ps1 -InventoryDir). The runners vitest, vitest-edge and node have no file yet (ticket 3.6); the line `DOTNET ... skipped=<n>`
+    is unchanged, and so is each other line of the report.
 
     Report: `PASS|FAIL <step> <s> s` after each step (for a FAIL the last 20 lines of its log, and for dotnet-test one `failed: <test>` line per
     failed test), then `DOTNET passed=<n> failed=<n> skipped=<n> desktopExcluded=<n>` (`n/a` for a value the script does not know), then
@@ -127,8 +141,13 @@ $stepTable = @(
     [pscustomobject]@{ Name = 'npm-typecheck'; Tool = 'npm'; Dir = 'web'; Args = 'run typecheck' }
     [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test' }
     [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"' }
-    [pscustomobject]@{ Name = 'coverage-map'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\test-coverage-map.ps1"' }
+    [pscustomobject]@{ Name = 'coverage-map'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\test-coverage-map.ps1" -InventoryDir "{inventory}"' }
 )
+
+# Ticket 3.5 (AD-22, "Inventory of the gate"): the forms of a CASE line. The same forms as Write-CaseResult of the module (ticket 3.4). The name of a case may have ': ',
+# the reason of a SKIP has no colon, so a SKIP line is split at its last ': '.
+$casePassFailPattern = '^CASE (PASS|FAIL) (\S(?:.*\S)?)\z'
+$caseSkipPattern = '^CASE SKIP (\S(?:.*\S)?): ([^:\s](?:[^:\r\n]*[^:\s])?)\z'
 
 # Ticket 2.6: the pure checks (no window, no browser, no account), each one run in Windows PowerShell 5.1 and in pwsh 7 after the step selftests. Check is the name of
 # the script in tools without its extension; Args is what follows -File <script>. The script of the first row takes -NoDesktop: it leaves out its cases that need a desktop.
@@ -213,28 +232,106 @@ function Merge-StepLog {
 
 function Get-TrxCounts {
     # The counts of all *.trx files under a folder (recursive). Files = how many files, Results = how many results, Parsed = false when a file is not readable XML.
+    # Ticket 3.5 (AD-22): Records = the lines of dotnet.jsonl, one for each name `className.name` of a TestMethod (a theory has one name for all its rows) and
+    # Problems = the results whose testId has no TestMethod (a guard that finds nothing fails). Both come from the files that parse.
     param([string]$TrxDir)
     $files = @()
     if (Test-Path -LiteralPath $TrxDir) { $files = @(Get-ChildItem -LiteralPath $TrxDir -Filter '*.trx' -File -Recurse) }
     $passed = 0; $failed = 0; $skipped = 0; $parsed = $true
     $failedNames = New-Object System.Collections.Generic.List[string]
+    $problems = New-Object System.Collections.Generic.List[string]
+    $order = New-Object System.Collections.Generic.List[string]
+    $byName = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
     foreach ($file in $files) {
         try {
             $doc = New-Object System.Xml.XmlDocument
             $doc.Load($file.FullName)
+            # The name of a test comes from the element TestMethod of its UnitTest (the id of the UnitTest is the testId of the result), not from the attribute testName of the result.
+            $methods = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+            foreach ($unit in @($doc.GetElementsByTagName('UnitTest'))) {
+                foreach ($child in @($unit.ChildNodes)) {
+                    if ($child.LocalName -eq 'TestMethod') { $methods[$unit.GetAttribute('id')] = $child.GetAttribute('className') + '.' + $child.GetAttribute('name'); break }
+                }
+            }
             foreach ($result in @($doc.GetElementsByTagName('UnitTestResult'))) {
-                switch ($result.GetAttribute('outcome')) {
+                $outcome = $result.GetAttribute('outcome')
+                switch ($outcome) {
                     'Passed' { $passed++ }
                     { $_ -in @('NotExecuted', 'NotRunnable') } { $skipped++ }
                     default { $failed++; $failedNames.Add($result.GetAttribute('testName')) }
                 }
+                $testId = $result.GetAttribute('testId')
+                $name = ''
+                if (-not $methods.TryGetValue($testId, [ref]$name)) { $problems.Add(('{0}: the result "{1}" (testId {2}) has no TestMethod in TestDefinitions' -f $file.Name, $result.GetAttribute('testName'), $testId)); continue }
+                if (-not $byName.ContainsKey($name)) { $byName[$name] = [pscustomobject]@{ Rows = 0; Passed = 0; Bad = 0 }; $order.Add($name) }
+                $entry = $byName[$name]
+                $entry.Rows++
+                if ($outcome -eq 'Passed') { $entry.Passed++ } elseif ($outcome -notin @('NotExecuted', 'NotRunnable')) { $entry.Bad++ }
             }
         }
         catch {
             $parsed = $false
         }
     }
-    return [pscustomobject]@{ Files = $files.Count; Results = ($passed + $failed + $skipped); Passed = $passed; Failed = $failed; Skipped = $skipped; FailedNames = $failedNames.ToArray(); Parsed = $parsed }
+    # PASS = every row is Passed; FAIL = a row has an outcome other than Passed, NotExecuted and NotRunnable; else SKIP.
+    $records = New-Object System.Collections.Generic.List[string]
+    foreach ($name in $order) {
+        $entry = $byName[$name]
+        $verdict = if ($entry.Bad -gt 0) { 'FAIL' } elseif ($entry.Passed -eq $entry.Rows) { 'PASS' } else { 'SKIP' }
+        $records.Add((ConvertTo-Json -InputObject ([ordered]@{ runner = 'dotnet'; test = $name; result = $verdict; rows = $entry.Rows }) -Compress))
+    }
+    return [pscustomobject]@{ Files = $files.Count; Results = ($passed + $failed + $skipped); Passed = $passed; Failed = $failed; Skipped = $skipped; FailedNames = $failedNames.ToArray(); Parsed = $parsed; Records = $records.ToArray(); Problems = $problems.ToArray() }
+}
+
+function Get-CaseRecords {
+    # Ticket 3.5 (AD-22): the records of cases.jsonl from the text of one output: one for each line `CASE ...` (a line that starts with `CASE ` but has not the form of
+    # Write-CaseResult is a problem, and so is a name that is printed twice). Lines with other text, and the detail lines under a FAIL (they start with spaces), are left out.
+    param([string]$Text, [string]$Runner, [string]$Check, [string]$Edition, [string]$Where)
+    $records = New-Object System.Collections.Generic.List[string]
+    $problems = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $number = 0
+    foreach ($raw in ($Text -split "`n")) {
+        $number++
+        $line = $raw.TrimEnd("`r")
+        if (-not $line.StartsWith('CASE ', [System.StringComparison]::Ordinal)) { continue }
+        $reason = ''
+        if ($line -cmatch $casePassFailPattern) { $result = $Matches[1]; $name = $Matches[2] }
+        elseif ($line -cmatch $caseSkipPattern) { $result = 'SKIP'; $name = $Matches[1]; $reason = $Matches[2] }
+        else {
+            $shown = if ($line.Length -gt 60) { $line.Substring(0, 60) + '...' } else { $line }
+            $problems.Add(('{0} line {1}: "{2}" is not a CASE line of the form "CASE PASS|FAIL <case>" or "CASE SKIP <case>: <reason>"' -f $Where, $number, $shown))
+            continue
+        }
+        if (-not $seen.Add($name)) { $problems.Add(('{0} line {1}: the case "{2}" is printed twice' -f $Where, $number, $name)); continue }
+        $record = [ordered]@{ runner = $Runner; check = $Check; edition = $Edition; case = $name; result = $result }
+        if ($result -ceq 'SKIP') { $record['reason'] = $reason }
+        $records.Add((ConvertTo-Json -InputObject $record -Compress))
+    }
+    return [pscustomobject]@{ Records = $records.ToArray(); Problems = $problems.ToArray() }
+}
+
+function Write-InventoryFile {
+    # Ticket 3.5: the lines of one inventory file, UTF-8 without a BOM, one record in each line and a line feed after the last one. -Append adds to the file.
+    # Returns '' or the reason it failed (the caller makes the step a FAIL; the gate goes on).
+    param([string]$Path, [string[]]$Lines, [switch]$Append)
+    try {
+        [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $Path))
+        $text = if (@($Lines).Count -gt 0) { (@($Lines) -join "`n") + "`n" } else { '' }
+        $encoding = New-Object System.Text.UTF8Encoding($false)
+        if ($Append) { [System.IO.File]::AppendAllText($Path, $text, $encoding) } else { [System.IO.File]::WriteAllText($Path, $text, $encoding) }
+    }
+    catch { return ('could not write {0}: {1}' -f $Path, $_.Exception.Message) }
+    return ''
+}
+
+function Join-Problems {
+    # The reason of a step: the problems, at most 5 of them, and the count of the rest.
+    param([string[]]$Problems)
+    $shown = @($Problems | Select-Object -First 5)
+    $text = $shown -join '; '
+    if (@($Problems).Count -gt 5) { $text += ('; and {0} more' -f (@($Problems).Count - 5)) }
+    return $text
 }
 
 function Get-DiscoveredCount {
@@ -289,16 +386,26 @@ function Get-StubScript {
             'trx-aborted' { @(, @('ModA', 'Passed', 'Passed', 'Aborted')) }
             # A good file and a file whose text is not XML (the marker 'bad-xml' in place of the results).
             'bad-trx' { @(@('ModA', 'Passed', 'Passed', 'Passed'), @('ModB', 'bad-xml')) }
+            # Ticket 3.5: the third result has a testId that is not in TestDefinitions (the marker Passed:nodef: outcome Passed, no UnitTest).
+            'trx-no-testmethod' { @(, @('ModA', 'Passed', 'Passed', 'Passed:nodef')) }
             default { @(, @('ModA', 'Passed', 'Passed', 'Passed')) }
         })
         foreach ($file in $files) {
             $dir = Join-Path $TrxDir ($file[0] + '\net10.0_x64')
             $results = ''
+            $definitions = ''
             for ($i = 1; $i -lt $file.Count; $i++) {
-                $name = if ($file[$i] -notin @('Passed', 'NotExecuted', 'NotRunnable')) { 'Probe.Breaks' } else { 'Probe.Test' + $i }
-                $results += '<UnitTestResult testName="' + $name + '" outcome="' + $file[$i] + '" />'
+                # Ticket 3.5: every result has a testId and, except for the marker nodef, a UnitTest with a TestMethod (the name of a test in the inventory is className.name).
+                # The case failed-test has a theory: its second row is Passed and has the name of the failed row (Probe.Class.Breaks), so the record is FAIL with rows=2.
+                $outcome = ($file[$i] -split ':')[0]
+                $breaks = ($outcome -notin @('Passed', 'NotExecuted', 'NotRunnable')) -or ($Case -eq 'failed-test' -and $i -eq 2)
+                $name = if ($breaks) { 'Probe.Breaks' } else { 'Probe.Test' + $i }
+                $method = if ($breaks) { 'Breaks' } else { 'Test' + $i }
+                $testId = $file[0] + '-' + $i
+                $results += '<UnitTestResult testId="' + $testId + '" testName="' + $name + '" outcome="' + $outcome + '" />'
+                if ($file[$i] -ne 'Passed:nodef') { $definitions += '<UnitTest id="' + $testId + '"><TestMethod className="Probe.Class" name="' + $method + '" /></UnitTest>' }
             }
-            $xml = '<?xml version="1.0" encoding="UTF-8"?><TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>' + $results + '</Results></TestRun>'
+            $xml = '<?xml version="1.0" encoding="UTF-8"?><TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>' + $results + '</Results><TestDefinitions>' + $definitions + '</TestDefinitions></TestRun>'
             if ($file[1] -eq 'bad-xml') { $xml = 'this text is not XML, it is a stub of a broken TRX file' }
             $text += "; New-Item -ItemType Directory -Force -Path '" + $dir.Replace("'", "''") + "' | Out-Null"
             $text += "; Set-Content -LiteralPath '" + (Join-Path $dir 'stub.trx').Replace("'", "''") + "' -Value '" + $xml + "' -Encoding UTF8"
@@ -314,12 +421,12 @@ function Get-StubScript {
         foreach ($line in $lines) { $text += "; Write-Output '" + $line + "'" }
     }
     elseif ($Step -eq 'selftests') {
-        # The output files of the pause check in both editions, as the runner leaves them (none in the case no-pause-output).
+        # The output files of the pause check in both editions, as the runner leaves them (none in the case no-pause-output); ticket 3.5: each has a line CASE.
         $text += "; New-Item -ItemType Directory -Force -Path '" + $SelfTestsDir.Replace("'", "''") + "' | Out-Null"
         if ($Case -ne 'no-pause-output') {
             foreach ($edition in @('5.1', '7')) {
                 $line = if ($Case -eq 'dw217' -and $edition -eq '7') { $dw217Line } else { 'stub output of the pause self-test' }
-                $text += "; Set-Content -LiteralPath '" + (Join-Path $SelfTestsDir ($dw217Check + '-' + $edition + '.out.txt')).Replace("'", "''") + "' -Value '" + $line + "'"
+                $text += "; Set-Content -LiteralPath '" + (Join-Path $SelfTestsDir ($dw217Check + '-' + $edition + '.out.txt')).Replace("'", "''") + "' -Value @('" + $line + "', 'CASE PASS stub-selftest-case'" + $(if ($Case -eq 'bad-case-line' -and $edition -eq '7') { ", 'CASE OK stub-selftest-case'" } else { '' }) + ')'
             }
         }
     }
@@ -341,6 +448,13 @@ function Get-StubScript {
     elseif ($Step -match '^check-[a-z0-9-]+ \[(5\.1|7)\]$') {
         # A pure check: exit 0 unless the case says otherwise; the check of the NODESKTOP line prints it, except in the case that leaves it out of one edition.
         if ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $code = 1 }
+        # Ticket 3.5: every pure check prints a line CASE. The case bad-case-line prints a line that is not a CASE line in one step and the same case twice in another.
+        if ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE OK stub-case'" }
+        elseif ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE FAIL stub-case'; Write-Output '    stub detail of the failure'" }
+        elseif ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-login-step [5.1]') { $text += "; Write-Output 'CASE PASS stub-case'; Write-Output 'CASE PASS stub-case'" }
+        else { $text += "; Write-Output 'CASE PASS stub-case'" }
+        # A case that the check leaves out with -NoDesktop is a line CASE SKIP with the reason (ticket 3.5: the record of it has the field reason).
+        if ($Step.StartsWith($noDesktopCheck + ' ')) { $text += "; Write-Output 'CASE SKIP stub-skipped-case: -NoDesktop'" }
         if ($Step.StartsWith($noDesktopCheck + ' ') -and -not ($Case -eq 'no-nodesktop-line' -and $Step -eq ($noDesktopCheck + ' [5.1]'))) { $text += "; Write-Output 'NODESKTOP excluded=15'" }
     }
     return $text + "; exit $code"
@@ -376,7 +490,7 @@ function Get-PureCheckSteps {
                 $filePath = $hostPath
                 $arguments = ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f (Join-Path (Join-Path $repoRoot 'tools') ($row.Check + '.ps1')), $row.Args).TrimEnd()
             }
-            $steps.Add([pscustomobject]@{ Name = $name; LogName = ('{0}-{1}' -f $row.Check, $edition); FilePath = $filePath; Args = $arguments; Dir = $repoRoot; Pure = $true; Check = $row.Check; HostError = $hostError })
+            $steps.Add([pscustomobject]@{ Name = $name; LogName = ('{0}-{1}' -f $row.Check, $edition); FilePath = $filePath; Args = $arguments; Dir = $repoRoot; Pure = $true; Check = $row.Check; Edition = $edition; HostError = $hostError })
         }
     }
     return $steps.ToArray()
@@ -385,7 +499,7 @@ function Get-PureCheckSteps {
 function Get-GateSteps {
     # The steps of this run: the table, with the program, the folder and the arguments filled in (stubs in a self-test child).
     # Ticket 3.3: the 14 steps of the pure checks follow the row selftests, so the last row of the table (coverage-map) is the last step.
-    param([string]$TrxDir, [string]$SelfTestsDir)
+    param([string]$TrxDir, [string]$SelfTestsDir, [string]$InventoryDir)
     $dotnet = Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $npm = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $steps = New-Object System.Collections.Generic.List[object]
@@ -397,14 +511,14 @@ function Get-GateSteps {
         }
         elseif ($row.Tool -eq 'shell') {
             $filePath = Get-ShellPath
-            $arguments = $row.Args.Replace('{tools}', (Join-Path $repoRoot 'tools')).Replace('{selftests}', $SelfTestsDir)
+            $arguments = $row.Args.Replace('{tools}', (Join-Path $repoRoot 'tools')).Replace('{selftests}', $SelfTestsDir).Replace('{inventory}', $InventoryDir)
         }
         else {
             $tool = if ($row.Tool -eq 'dotnet') { $dotnet } else { $npm }
             $filePath = if ($null -ne $tool) { $tool.Source } else { $row.Tool }
             $arguments = $row.Args.Replace('{trx}', $TrxDir)
         }
-        $steps.Add([pscustomobject]@{ Name = $row.Name; LogName = $row.Name; FilePath = $filePath; Args = $arguments; Dir = $dir; Pure = $false; Check = ''; HostError = '' })
+        $steps.Add([pscustomobject]@{ Name = $row.Name; LogName = $row.Name; FilePath = $filePath; Args = $arguments; Dir = $dir; Pure = $false; Check = ''; Edition = ''; HostError = '' })
         if ($row.Name -eq 'selftests') { foreach ($pureStep in @(Get-PureCheckSteps -TrxDir $TrxDir -SelfTestsDir $SelfTestsDir)) { $steps.Add($pureStep) } }
     }
     return $steps.ToArray()
@@ -446,6 +560,7 @@ function Invoke-GateStep {
     $logPath = Join-Path $Folder ($Step.LogName + '.log')
     $outPath = Join-Path $Folder ($Step.LogName + '.out.tmp')
     $errPath = Join-Path $Folder ($Step.LogName + '.err.tmp')
+    $inventoryDir = Join-Path $Folder 'inventory'
     if ($Step.HostError -ne '') {
         # The PowerShell host of a pure check is missing: a FAIL of the step with the reason, the gate goes on.
         Write-StepVerdict -Name $Step.Name -Seconds 0 -Ok $false -Reason $Step.HostError -LogPath ''
@@ -474,6 +589,16 @@ function Invoke-GateStep {
         }
         elseif ($trx.Failed -gt 0 -and $reason -eq '') { $ok = $false; $reason = '{0} test(s) failed' -f $trx.Failed }
         elseif ($trx.Failed -gt 0) { $ok = $false }
+        # Ticket 3.5 (AD-22): the inventory of the tests of this run. A result without a TestMethod is a FAIL of the step and no file is written (the map test then
+        # says "no inventory for runner dotnet"); a TRX that cannot be read is already a FAIL above.
+        if ($trx.Files -gt 0 -and $trx.Results -gt 0 -and $trx.Parsed) {
+            $inventoryProblems = @($trx.Problems)
+            if ($inventoryProblems.Count -eq 0) {
+                $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'dotnet.jsonl') -Lines $trx.Records
+                if ($writeProblem -ne '') { $inventoryProblems = @($writeProblem) }
+            }
+            if ($inventoryProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $inventoryProblems) | Where-Object { $_ -ne '' }) -join '; ' }
+        }
     }
     elseif ($Step.Name -eq 'dotnet-list-desktop') {
         $desktop = Get-DiscoveredCount -Text (Read-LogText -Path $logPath)
@@ -485,6 +610,22 @@ function Invoke-GateStep {
     elseif ($Step.Name -eq 'selftests') {
         $problems = @(Get-PauseOutputProblems -Folder (Join-Path $Folder 'selftests'))
         if ($problems.Count -gt 0) { $ok = $false; $reason = (@($reason) + $problems | Where-Object { $_ -ne '' }) -join '; ' }
+        # Ticket 3.5 (AD-22): cases.jsonl is made here, also when it stays empty (no file means the step did not run); the pure checks append to it. One record for each
+        # line CASE of the file <check>-<edition>.out.txt of a self-test (the files of node --test do not have that name).
+        $caseRecords = New-Object System.Collections.Generic.List[string]
+        $caseProblems = New-Object System.Collections.Generic.List[string]
+        $selftestsFolder = Join-Path $Folder 'selftests'
+        if (Test-Path -LiteralPath $selftestsFolder -PathType Container) {
+            foreach ($outFile in @(Get-ChildItem -LiteralPath $selftestsFolder -Filter '*.out.txt' -File | Sort-Object Name)) {
+                if ($outFile.Name -cmatch '^(check-[a-z0-9-]+)-(5\.1|7)\.out\.txt\z') { $selfCheck = $Matches[1]; $selfEdition = $Matches[2] } else { continue }
+                $found = Get-CaseRecords -Text (Read-LogText -Path $outFile.FullName) -Runner 'selftest' -Check $selfCheck -Edition $selfEdition -Where $outFile.Name
+                foreach ($record in $found.Records) { $caseRecords.Add($record) }
+                foreach ($problem in $found.Problems) { $caseProblems.Add($problem) }
+            }
+        }
+        $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'cases.jsonl') -Lines $caseRecords.ToArray()
+        if ($writeProblem -ne '') { $caseProblems.Add($writeProblem) }
+        if ($caseProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $caseProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
     }
     elseif ($Step.Name -eq 'coverage-map') {
         # Ticket 3.3: the last line `MAP covered=<n> live-only=<n> gap=<n>` of the log (the map test prints it before its verdict). No line: the guard that finds nothing fails.
@@ -501,6 +642,15 @@ function Invoke-GateStep {
             $ok = $false
             $reason = (@($reason) + 'no line "NODESKTOP excluded=<n>" in the log' | Where-Object { $_ -ne '' }) -join '; '
         }
+    }
+    if ($Step.Pure) {
+        # Ticket 3.5 (AD-22): one record for each line CASE of the log of a pure check, appended to cases.jsonl (also for check-checks-module: not an elseif of the chain above).
+        $found = Get-CaseRecords -Text (Read-LogText -Path $logPath) -Runner 'check' -Check $Step.Check -Edition $Step.Edition -Where $Step.Name
+        $caseProblems = New-Object System.Collections.Generic.List[string]
+        foreach ($problem in $found.Problems) { $caseProblems.Add($problem) }
+        $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'cases.jsonl') -Lines $found.Records -Append
+        if ($writeProblem -ne '') { $caseProblems.Add($writeProblem) }
+        if ($caseProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $caseProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
     }
     Write-StepVerdict -Name $Step.Name -Seconds $run.Seconds -Ok $ok -Reason $reason -LogPath $logPath
     if ($null -ne $trx -and -not $ok) {
@@ -630,7 +780,7 @@ function Set-LogDirListDenied {
 
 function New-LogDirSeed {
     # Ticket 3.1: the state of the -LogDir folder before the child runs, for the self-test cases logdir-*. Seeds: stale (a folder of an earlier run: marker, old files, an old
-    # TRX file with a Failed result), empty (a folder with no file), foreign (a folder with one file and no marker), locked (a folder with the marker and a file that this process
+    # inventory file with the test Old.Stale (ticket 3.5), an old TRX file with a Failed result), empty (a folder with no file), foreign (a folder with one file and no marker), locked (a folder with the marker and a file that this process
     # holds open with FileShare.None), unreadable (a folder with one file and no marker that the current user cannot list) and file (the -LogDir path is a file). Returns the open FileStream for locked, and $null for the others: the caller closes it.
     param([string]$Seed, [string]$GateDir)
     if ($Seed -eq 'file') {
@@ -658,7 +808,7 @@ function New-LogDirSeed {
     # stale
     [System.IO.File]::WriteAllText((Join-Path $GateDir 'stale-old-run.txt'), 'a file of an earlier run')
     [void](New-Item -ItemType Directory -Path (Join-Path $GateDir 'inventory') -Force)
-    [System.IO.File]::WriteAllText((Join-Path $GateDir 'inventory\stale.json'), '{}')
+    [System.IO.File]::WriteAllText((Join-Path $GateDir 'inventory\dotnet.jsonl'), '{"runner":"dotnet","test":"Old.Stale","result":"PASS","rows":1}' + "`n")
     $trxDir = Join-Path $GateDir 'trx\Old\net10.0_x64'
     [void](New-Item -ItemType Directory -Path $trxDir -Force)
     [System.IO.File]::WriteAllText((Join-Path $trxDir 'old.trx'), '<?xml version="1.0" encoding="UTF-8"?><TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testName="Old.Breaks" outcome="Failed" /></Results></TestRun>')
@@ -670,11 +820,11 @@ function Invoke-SelfTest {
     # The lines `PASS <check> [5.1|7] ` of the 14 steps of the pure checks (the case all-pass).
     $pureStepNames = @(foreach ($row in $pureCheckTable) { foreach ($edition in @('5.1', '7')) { 'PASS {0} [{1}] ' -f $row.Check, $edition } })
     $cases = @(
-        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS') + $pureStepNames; Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir'); Order = @('PASS check-log-append [7] ', 'PASS coverage-map ', 'CHECKS runs=', 'MAP covered=', 'GATE PASS') }
-        [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
-        [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
+        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS') + $pureStepNames; Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir', 'inventory\dotnet.jsonl', 'inventory\cases.jsonl'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test1","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"selftest","check":"check-netflix-pause","edition":"5.1"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-checks-module","edition":"5.1","case":"stub-skipped-case","result":"SKIP","reason":"-NoDesktop"' }); Order = @('PASS check-log-append [7] ', 'PASS coverage-map ', 'CHECKS runs=', 'MAP covered=', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
+        [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
         [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'GATE FAIL'); Not = @('GATE PASS') }
-        [pscustomobject]@{ Name = 'failed-test'; Stub = 'failed-test'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
+        [pscustomobject]@{ Name = 'failed-test'; Stub = 'failed-test'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Breaks","result":"FAIL","rows":2' }) }
         [pscustomobject]@{ Name = 'no-trx'; Stub = 'no-trx'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'DOTNET passed=n/a', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'no-list-line'; Stub = 'no-list-line'; Exit = 'nonzero'; Has = @('FAIL dotnet-list-desktop ', 'desktopExcluded=n/a', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'zero-desktop'; Stub = 'zero-desktop'; Exit = 'zero'; Has = @('PASS dotnet-list-desktop ', 'desktopExcluded=0', 'GATE PASS'); Not = @('FAIL ') }
@@ -682,7 +832,7 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'dw217'; Stub = 'dw217'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'DW-217:', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         [pscustomobject]@{ Name = 'no-pause-output'; Stub = 'no-pause-output'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'two-trx'; Stub = 'two-trx'; Exit = 'zero'; Has = @('DOTNET passed=4 failed=0 skipped=0 desktopExcluded=2', 'GATE PASS'); Not = @('FAIL ') }
-        [pscustomobject]@{ Name = 'pure-fail'; Stub = 'pure-fail'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7]', 'stub check-dpad-verdict [7] (pure-fail)', 'CHECKS runs=14 failed=1 desktopExcluded=30', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'pure-fail'; Stub = 'pure-fail'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7]', 'stub check-dpad-verdict [7] (pure-fail)', 'CHECKS runs=14 failed=1 desktopExcluded=30', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); FileHas = @(@{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"FAIL"' }) }
         [pscustomobject]@{ Name = 'no-nodesktop-line'; Stub = 'no-nodesktop-line'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [5.1]', 'no line "NODESKTOP excluded=<n>" in the log', 'CHECKS runs=14 failed=1 desktopExcluded=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         # Ticket 3.3 (AD-20, AD-22): the step coverage-map is the last step; its line `MAP covered=<n> live-only=<n> gap=<n>` is in the report before the verdict.
         # map-fail: the stub ends with code 1 and a gap, so the step is a FAIL and the report has the counts of the step. no-map-line: the stub ends with code 0 and prints no line, so the guard fails the step.
@@ -701,10 +851,14 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'trx-error'; Stub = 'trx-error'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'trx-timeout'; Stub = 'trx-timeout'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'trx-aborted'; Stub = 'trx-aborted'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
+        # Ticket 3.5 (AD-22, "Inventory of the gate"): the inventory of the run. trx-no-testmethod: a result whose testId has no TestMethod fails the step and no dotnet.jsonl is written.
+        # bad-case-line: a line that starts with "CASE " but is not a CASE line, and a case printed twice, fail the step of the pure check that printed them; the other steps still run.
+        [pscustomobject]@{ Name = 'trx-no-testmethod'; Stub = 'trx-no-testmethod'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'has no TestMethod', 'GATE FAIL'); Not = @('GATE PASS'); Present = @('inventory\cases.jsonl'); Absent = @('inventory\dotnet.jsonl') }
+        [pscustomobject]@{ Name = 'bad-case-line'; Stub = 'bad-case-line'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'not a CASE line of the form', 'FAIL check-dpad-login-step [5.1] ', 'printed twice', 'FAIL selftests ', 'CHECKS runs=14 failed=2', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         # Ticket 3.1 (DW-418): the gate owns the -LogDir folder. Seed = the state of the folder before the child runs; Present and Absent = paths under the folder after it (`.` = the folder itself);
         # KeepFile and KeepText = a file that must keep its text.
-        # logdir-stale: a folder of an earlier run (marker, old files, an old TRX file with a Failed result) is deleted, so no old file reaches the counts.
-        [pscustomobject]@{ Name = 'logdir-stale'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'DOTNET passed=3 failed=0 skipped=0', 'GATE PASS'); Not = @('FAIL '); Seed = 'stale'; Present = @('.gate-logdir', 'dotnet-test.log'); Absent = @('stale-old-run.txt', 'inventory\stale.json', 'trx\Old\net10.0_x64\old.trx') }
+        # logdir-stale: a folder of an earlier run (marker, old files, an old TRX file with a Failed result, an old inventory file with the test Old.Stale) is deleted, so no old file reaches the counts or the inventory (ticket 3.5, verify 4).
+        [pscustomobject]@{ Name = 'logdir-stale'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'DOTNET passed=3 failed=0 skipped=0', 'GATE PASS'); Not = @('FAIL '); Seed = 'stale'; Present = @('.gate-logdir', 'dotnet-test.log', 'inventory\dotnet.jsonl'); Absent = @('stale-old-run.txt', 'trx\Old\net10.0_x64\old.trx'); FileNot = @(@{ Path = 'inventory\dotnet.jsonl'; Text = 'Old.Stale' }) }
         # logdir-empty: an empty folder without the marker is allowed; the gate writes the marker.
         [pscustomobject]@{ Name = 'logdir-empty'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Seed = 'empty'; Present = @('.gate-logdir', 'dotnet-test.log') }
         # logdir-foreign: a folder that is not empty and has no marker is not touched: FAIL gate-logdir and no step runs.
@@ -716,7 +870,7 @@ function Invoke-SelfTest {
         # logdir-file: the -LogDir path is a file, so the folder cannot be made: FAIL gate-logdir and the file is not touched.
         [pscustomobject]@{ Name = 'logdir-file'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not make ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'file'; Present = @('.'); KeepFile = '.'; KeepText = 'this file is not a folder' }
         # logdir-mutex: a run that cannot take the mutex does not touch the folder of the run that holds it (the I/O matrix row "mutex busy").
-        [pscustomobject]@{ Name = 'logdir-mutex'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('FAIL gate-logdir', 'PASS dotnet-test', 'GATE PASS'); Holder = 'long'; WaitMinutes = '0.05'; Seed = 'stale'; Present = @('.gate-logdir', 'stale-old-run.txt', 'inventory\stale.json', 'trx\Old\net10.0_x64\old.trx'); Absent = @('dotnet-test.log') }
+        [pscustomobject]@{ Name = 'logdir-mutex'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('FAIL gate-logdir', 'PASS dotnet-test', 'GATE PASS'); Holder = 'long'; WaitMinutes = '0.05'; Seed = 'stale'; Present = @('.gate-logdir', 'stale-old-run.txt', 'inventory\dotnet.jsonl', 'trx\Old\net10.0_x64\old.trx'); Absent = @('dotnet-test.log') }
     )
     $base = Join-Path ([System.IO.Path]::GetTempPath()) ('run-gates-selftest-' + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $base -Force)
@@ -792,6 +946,12 @@ function Invoke-SelfTest {
                     if (-not (Test-Path -LiteralPath $keepPath -PathType Leaf)) { $problems.Add('the file ' + $case.KeepFile + ' is gone or is not a file') }
                     elseif ([System.IO.File]::ReadAllText($keepPath) -ne $case.KeepText) { $problems.Add('the text of ' + $case.KeepFile + ' changed') }
                 }
+                if ($case.PSObject.Properties['FileHas']) {
+                    foreach ($want in $case.FileHas) { $wantPath = Resolve-GatePath -Root $gateDir -Relative $want.Path; if (-not (Test-Path -LiteralPath $wantPath -PathType Leaf) -or -not (Read-LogText -Path $wantPath).Contains($want.Text)) { $problems.Add('missing in ' + $want.Path + ': ' + $want.Text) } }
+                }
+                if ($case.PSObject.Properties['FileNot']) {
+                    foreach ($unwanted in $case.FileNot) { $unwantedPath = Resolve-GatePath -Root $gateDir -Relative $unwanted.Path; if (-not (Test-Path -LiteralPath $unwantedPath -PathType Leaf)) { $problems.Add('no file to read: ' + $unwanted.Path) } elseif ((Read-LogText -Path $unwantedPath).Contains($unwanted.Text)) { $problems.Add('unexpected in ' + $unwanted.Path + ': ' + $unwanted.Text) } }
+                }
                 if ($case.PSObject.Properties['MinSeconds'] -and $run.Seconds -lt $case.MinSeconds) { $problems.Add(('ran {0} s, expected at least {1} s' -f (Format-Seconds $run.Seconds), $case.MinSeconds)) }
             }
             $lines = @($text -split "`r?`n" | Where-Object { $_.Trim() -ne '' })
@@ -821,6 +981,7 @@ if (-not [System.IO.Path]::IsPathRooted($LogDir)) { $LogDir = Join-Path (Get-Loc
 $LogDir = [System.IO.Path]::GetFullPath($LogDir)
 $trxDir = Join-Path $LogDir 'trx'
 $selftestsDir = Join-Path $LogDir 'selftests'
+$inventoryDir = Join-Path $LogDir 'inventory'
 $gateExit = 1
 $lock = $null
 $lockError = ''
@@ -845,7 +1006,7 @@ try {
         }
         else {
             $results = New-Object System.Collections.Generic.List[object]
-            foreach ($step in @(Get-GateSteps -TrxDir $trxDir -SelfTestsDir $selftestsDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
+            foreach ($step in @(Get-GateSteps -TrxDir $trxDir -SelfTestsDir $selftestsDir -InventoryDir $inventoryDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
             Invoke-EdgeStep
             $trxResult = @($results | Where-Object { $_.Name -eq 'dotnet-test' })[0].Trx
             $desktopResult = @($results | Where-Object { $_.Name -eq 'dotnet-list-desktop' })[0].Desktop
