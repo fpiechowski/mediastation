@@ -216,3 +216,40 @@ Status: built. Commity: `be90e9a1d34cb3937f9890c8bc9ca43c03422b26` (kod), `091cc
 **Follow-up review: `followup_review_recommended: true`.** Poprawki z przeglądu objęły 3 wpisy medium (dwa lub więcej) i nie miały drugiego przeglądu. Niezweryfikowane ryzyko: 25 tekstów `Text` w przypadkach self-testu wiąże się z brzmieniem komunikatów, a poprawność sprawdza tylko zielony self-test w obu edycjach (bez próby mutacji reguł).
 
 **Pozostałe ryzyko:** self-test przypadków „kopia” opiera się na pozycjach `check-release-package#1..#4` prawdziwej mapy (tak chce macierz); późniejszy ticket, który je zmieni, zobaczy czerwony self-test w kroku `dotnet-test`. Mapa czeka na inwentarz (3.5), bijekcję `desktop:` (3.20, 3.21) i check bez `$Steps` (3.22). Decyzja `(auto)` o liczeniu `$Steps` tylko na najwyższym poziomie skryptu jest w Implementation Notes.
+## Independent review
+
+Etap przeglądu (bmad-review, pełny: soczewki adversarial, edge-case-hunter, verification-gap; structure i prose nie dotyczą diffu kodu), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Diff `master...ticket/3.3-...` (commity `be90e9a`, `091cc57`, `c2cbd21`), plan jako `claims` dla soczewki edge-case. Baza `6bafb245` jest przodkiem HEAD.
+
+**Ryzyko z `also_consider` (teksty `Text`, bez mutacji):** sprawdzone mutacją. Przed poprawkami 15 reguł z przypadkiem `Text` łapało swoją mutację, ale reguły bez przypadku nie miały ochrony: 15 z 18 mutantów (edge-case) i wszystkie mutanty z listy verification-gap dały `SELFTEST PASS: 30 cases`. Po poprawkach 31 z 31 mutantów reguł (każda reguła schematu i AST, zamiana liczników w linii `MAP`, reguła pomijania checku ze złym `$Steps`) daje `SELFTEST FAIL` w pwsh 7, każdy w przypadku swojej reguły. Bieg mutantów na kopii w `%TEMP%` (nie w drzewie repo).
+
+### Triage
+
+- `[patch]` Wiele reguł bez przypadku self-testu (adversarial 2–8, edge 1–7, VG 1–5): mapa `null`, pole najwyższego poziomu, `schemaVersion` jako tekst, bool i tablica, `items` nie tablica, pozycja nie obiekt, zły `id`, `covered` bez pola `tests`, `tests` nie tablica, `reason` pusty i nie tekst, zły `owner`, `needsPerson` jako tekst i `true` (przypadek dodatni), `run` pusty, nie tekst i ze wspólnym prefiksem (`...ps1x`), `run` z parametrami (dodatni), brak folderu checków, `$Steps = @()`, `[string[]]$Steps`, `$script:Steps`, `$Steps` w wielu liniach, lokalne `$steps` w funkcji (dodatni), `$Steps` tylko w funkcji, krok różny tylko wielkością liter. Dodane 28 przypadków: self-test ma 58 przypadków, `MinimumCases = 58` w `CoverageMapTestScriptTests`.
+- `[patch]` adversarial 1: liczniki `covered` i `live-only` można zamienić w linii `MAP` bez czerwieni. Fikstura `counts` ma teraz 6 kroków i liczby 1, 2, 3 (`MAP covered=1 live-only=2 gap=3`); mutant zamiany ginie.
+- `[patch]` adversarial 7: `"schemaVersion": [1]` przechodził. Dwie przyczyny: `$version = if (...) { ... }` rozwija tablicę do liczby 1, a `-ne` filtruje tablicę. Teraz zwykłe przypisanie i wymagany typ liczby (`int`, `long`, `double`, `decimal`); przypadek `schema-version-array`.
+- `[patch]` adversarial 9, VG 6: przypadek ujemny przechodził przy dodatkowych liniach `FAIL` innego miejsca. Teraz każda linia `FAIL` przypadku ujemnego musi mieć miejsce z listy `Fail`; to pilnuje też reguły pomijania pozycji checku ze złym `$Steps` (mutant `skip-off` ginie w 6 przypadkach).
+- `[patch]` adversarial 12, edge 9 i 11: `$declared` był tablicą haszującą bez rozróżnienia wielkości liter (identyfikatory porządkowe), a `-clike` pomijał po cichu plik `Check-x.ps1`. Teraz `Dictionary` porządkowy i `FAIL <check>: the file name must be check-<lower-case letters, digits and ->.ps1` dla nazwy, która nie może mieć `id`; przypadek `bad-file-name`.
+- `[patch]` edge 12: deklaracja w bloku `begin` albo `process` i przedrostki `global:`, `local:` nie były widoczne. Teraz test czyta instrukcje wszystkich bloków najwyższego poziomu i trzy przedrostki zakresu.
+- `[patch]` edge (claim, schemat): schemat mówił o regułach, których test nie sprawdza. Teraz „not checked yet” przy: `id` nigdy nie używany ponownie, dwie formy `desktop:`, forma `<id>` dla każdego runnera; zdanie o nazwie pliku checku i o porównaniu z wielkością liter.
+- `[patch]` adversarial 10: w `map-fail` warunek `Has` dla linii `MAP` spełnia też ogon logu kroku; dowodem jest tylko `Order`. Komentarz w `run-gates.ps1` mówi, żeby zostawić `Order`.
+- `[defer]` edge 13: test xUnit sprawdza tylko dolną granicę liczby przypadków, nie nazwy z AC 2 → `DW-NEW-3.3-2`.
+- `[defer]` adversarial 11: wynik `ParseFile` zależy od edycji hosta bramki → `DW-NEW-3.3-3`.
+- `[reject]` edge 6 (gałąź `BareWord`): `@(abc)` to polecenie, nie stała tekstowa, więc reguła literału już daje `FAIL`; w trybie wyrażenia element `BareWord` w `@(...)` nie powstaje, gałąź zostaje jako straż.
+- `[reject]` edge (claim, `Text` tylko dla reguł macierzy) i edge (claim, `null` tylko ręcznie): pokryte poprawkami wyżej (przypadki `null-map` i reguły bez przypadku).
+
+**Decyzja (2026-12-04 (auto), Review 3.3, ran on ALDER):** AC 2 i `## Verification` mówią `SELFTEST PASS: 30 cases`. Po przeglądzie self-test ma 58 przypadków: 30 z macierzy (bez zmian nazw i reguł) i 28 z przeglądu. Powód: przegląd mutacją pokazał reguły bez ochrony, a powód odrzucenia z pierwszego przeglądu („zmienia liczbę 30”) blokował dowód reguł, które schemat opisuje jako sprawdzane. `DW-NEW-3.3-1` (kodowanie pliku mapy) zostaje otwarte; jego powód „zmienia liczbę 30” już nie obowiązuje.
+
+**Commit poprawek:** `28e1ffb` (`tools/test-coverage-map.ps1`, `tools/run-gates.ps1`, `tools/coverage-map.schema.md`, `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs`).
+
+### Weryfikacja (ran on ALDER, B760 Pro RS/D4; na commicie `28e1ffb`; logi w `%TEMP%\mediastation-briefs\`)
+
+- `pwsh -NoProfile -File tools/test-coverage-map.ps1` i to samo w 5.1 -- exit 0, `MAP covered=2 live-only=4 gap=0`, ostatnia linia `MAPTEST PASS`.
+- `tools/test-coverage-map.ps1 -SelfTest` w pwsh i w 5.1 -- exit 0, `SELFTEST PASS: 58 cases`; `git status --short tools/coverage-map.json` bez wyjścia.
+- Mutacja (pwsh 7, kopia w `%TEMP%`): 31 z 31 mutantów reguł daje `SELFTEST FAIL`.
+- `tools/run-gates.ps1 -SelfTest` w 5.1 -- exit 0, `SELFTEST PASS (32 cases)`, `PASS selftest all-pass`, `PASS selftest map-fail`, `PASS selftest no-map-line` (log `3.3-review-gates-selftest-51.log`); to samo w pwsh 7 (`3.3-review-gates-selftest-7.log`).
+- `node -e "..."` (pozycja `#6`) -- exit 0, `items=6 six=live-only`. `git grep -n Invoke-MapStep -- tools tests` -- exit 1.
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- exit 0, `total: 5990, failed: 0, skipped: 0`; log `3.3-review-test-1.log`. Testy Desktop nie biegły (live checks off).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.3-review *> %TEMP%\mediastation-briefs\3.3-review-gate.log` (świeży folder, raz, po ostatniej zmianie kodu) -- exit 0; `PASS coverage-map 0.7 s` po `PASS check-log-append [7]`; `DOTNET passed=5990 failed=0 skipped=0 desktopExcluded=110`; `CHECKS runs=14 failed=0 desktopExcluded=30`; `MAP covered=2 live-only=4 gap=0`; ostatnia linia `GATE PASS`.
+- Żywe pozycje: `not-applicable`, powód `live checks off` (`tools/check-release-package.ps1 -Version 0.0.0-test.1` i pozycje `live-only` mapy).
+
+**Status po przeglądzie:** done. Brak otwartych poprawek; zdeferowane `DW-NEW-3.3-2` i `DW-NEW-3.3-3` w `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (tam jest też `DW-NEW-3.3-1`; plik `initiative-headless-tests/deferred-work.md` nie istnieje).
