@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-browserhost-e2e i -adopt'
 type: feature
 ticket: 9
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: '58fb15cd79cda66e505aca28135e86f87f4319d8'
 route: full
 route_source: pinned
