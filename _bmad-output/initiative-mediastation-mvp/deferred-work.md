@@ -4686,7 +4686,7 @@ reason: AD-22 każe uruchomić w żywym biegu każdy check z pozycją `live-only
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
 status: open
 
-### DW-NEW-3.10-1: Problem z bloku finally w check-browserhost-action, -errors, -reload i -restart daje kod 1 przy samych liniach STEP PASS.
+### DW-433: Problem z bloku finally w check-browserhost-action, -errors, -reload i -restart daje kod 1 przy samych liniach STEP PASS.
 origin: 3.10 (kroki i mapa: check-native-tracer, -shell-long-title i -foreground-report), 2026-12-04 (auto), Plan 3.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-browserhost-action.ps1`, `tools/check-browserhost-errors.ps1`, `tools/check-browserhost-reload.ps1`, `tools/check-browserhost-restart.ps1` (`Write-StepResult` w `try`, `$problems.Add` w `finally`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-native-tracer-shell-long-title-i-foregrou-plan.md` (`## Design Notes`)
