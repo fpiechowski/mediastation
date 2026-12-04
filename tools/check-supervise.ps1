@@ -134,9 +134,19 @@
     Evidence goes to `%LOCALAPPDATA%\MediaStation\logs\supervise-evidence-<ts>` (`steps.jsonl`, the log of `<tmp>\data\logs` and the samples).
 
     -SelfTest needs no app, task or log: the scoring runs on `tools/fixtures/check-supervise.fixture.jsonl` and short mutations of it (one problem
-    each), the sampling and preflight on artificial lists, install.json and the user's log as in check-install. Every case prints PASS or FAIL.
+    each), the sampling and preflight on artificial lists, install.json and the user's log as in check-install. Every case prints one `CASE PASS <case>` or
+    `CASE FAIL <case>` line (`Write-CaseResult`, AD-20). Two more cases run this script as a child of the same edition on a `foreground.lock` that this process
+    holds, and check the verdict and the STEP lines.
 
     Exit code: 0 = PASS, 1 = FAIL, 2 = could not run (reason in the verdict).
+
+    Steps (AD-22): `$Steps` is the list 0 to 16 above, and a live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`,
+    after the cleanup of step 16, before the blank line, `Evidence:` and `VERDICT`). The result of a step is the one that `Save-StepResult` recorded right after its
+    `Complete-Step`: PASS without a problem, FAIL with one. Step 0 is PASS when the preflight passed. A step that does not apply is NOT-APPLICABLE: steps 10, 12 and 14
+    when their record says notApplicable (the reason is the code `busy`, `no-profile` or `limit` when the text says one, else none), and steps 12 and 14 without
+    -Netflix. Step 11 with no run scored is COULD-NOT-RUN. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin
+    is COULD-NOT-RUN. When the run stops before step 0 ends, every step is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (the instance mutex or
+    a MediaStation.exe), and steps 12 and 14 are NOT-APPLICABLE without -Netflix. tools/coverage-map.json has one item for each step (`check-supervise#<id>`).
 
 .PARAMETER SelfTest
     Runs the self-test and exits.
@@ -170,6 +180,15 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 Set-ChecksPSModulePath
 
+$Steps = @('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16')
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that ended (PASS, FAIL, NOT-APPLICABLE or COULD-NOT-RUN), the reason
+# code of a step that has one, the steps that began, and the steps that do not apply to this run (12 and 14 without -Netflix).
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepReasons = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepsNotApplicable = @(if ($Netflix) { @() } else { @('12', '14') })
+
 $MutexName = 'Local\MediaStation.SingleInstance'
 $DataFolders = @('config', 'data', 'profiles', 'logs')
 $NativeAppId = 'supervise-check-native'
@@ -195,7 +214,14 @@ if (-not ('SuperviseCheck.Native' -as [type])) {
 '@
 }
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow; exit 2 }
+function Stop-CouldNotRun {
+    # Every "could not run" before step 0 ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', 12 and 14 NOT-APPLICABLE without -Netflix),
+    # then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-RunSteps -NotApplicable $stepsNotApplicable -Reason $StepReason -Ledger $stepLedger
+    Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
+    exit 2
+}
 
 # --- Scoring: pure functions, shared by the live run and -SelfTest ---
 
@@ -1186,15 +1212,83 @@ function Test-WindowOfPid {
     }
 }
 
+function Save-StepResult {
+    # The result of a step that ended: FAIL with a problem in -Found, else PASS (the rule of Complete-Step). -Result gives another result (NOT-APPLICABLE or COULD-NOT-RUN)
+    # and -Reason its reason code ('' = none). It runs right after Complete-Step (or after the record of a step that is not applicable), before any throw.
+    param([string]$Id, [System.Collections.Generic.List[string]]$Found, [string]$Result = '', [string]$Reason = '')
+    if ($Result.Length -gt 0) { $stepResults[$Id] = $Result; $stepReasons[$Id] = $Reason }
+    else { $stepResults[$Id] = if ($Found.Count -gt 0) { 'FAIL' } else { 'PASS' } }
+}
+
+function Get-SuperviseStepReason {
+    # AD-22: the reason code of the texts of a step that is not applicable, by the start of each text; the code of the first text that has one, else '' (no reason).
+    # The texts are the ones of Get-SlowRunNotApplicableReasons, Get-NotApplicableReasons and the branches of steps 12 and 14, so a changed text there gives no reason here,
+    # never another one. The texts that no code owns (`Edge is not installed`, `the profile could not be copied: ...`, `no pageHello within 60 s ...`, `not requested (-Netflix)`,
+    # `step 12 did not run ...`) give none.
+    param([string[]]$Reasons = @())
+    foreach ($text in @($Reasons)) {
+        if ($text -cmatch '^port [0-9]+ is busy') { return 'busy' }
+        if ($text.StartsWith('no profiles\netflix in the data of the user', [StringComparison]::Ordinal)) { return 'no-profile' }
+        if ($text.StartsWith('Netflix shows its screen limit', [StringComparison]::Ordinal)) { return 'limit' }
+    }
+    return ''
+}
+
+function Write-RunSteps {
+    # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
+    # -Results: step -> PASS, FAIL, NOT-APPLICABLE or COULD-NOT-RUN of a step that ended. -Reasons: step -> reason code of such a step ('' = none); only NOT-APPLICABLE and
+    # COULD-NOT-RUN take one. -Begun: the steps that began. -NotApplicable: the steps that do not apply to this run (12 and 14 without -Netflix).
+    # A step in -Results has that result. A step in -Begun with no result is FAIL (the run stopped in it). A step in -NotApplicable is NOT-APPLICABLE, with no reason.
+    # Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    param(
+        [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
+        [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
+        [System.Collections.Generic.HashSet[string]]$Begun = $null,
+        [string[]]$NotApplicable = @(),
+        [string]$Reason = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($id in $Steps) {
+        $why[$id] = ''
+        if ($null -ne $Results -and $Results.ContainsKey($id)) {
+            $result[$id] = $Results[$id]
+            if (($result[$id] -ceq 'NOT-APPLICABLE' -or $result[$id] -ceq 'COULD-NOT-RUN') -and $null -ne $Reasons -and $Reasons.ContainsKey($id)) { $why[$id] = $Reasons[$id] }
+        }
+        elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
+        elseif ($NotApplicable -ccontains $id) { $result[$id] = 'NOT-APPLICABLE' }
+        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+    }
+    Write-StepResult -Id '0' -Result $result['0'] -Reason $why['0'] -Ledger $Ledger
+    Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
+    Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger
+    Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger
+    Write-StepResult -Id '4' -Result $result['4'] -Reason $why['4'] -Ledger $Ledger
+    Write-StepResult -Id '5' -Result $result['5'] -Reason $why['5'] -Ledger $Ledger
+    Write-StepResult -Id '6' -Result $result['6'] -Reason $why['6'] -Ledger $Ledger
+    Write-StepResult -Id '7' -Result $result['7'] -Reason $why['7'] -Ledger $Ledger
+    Write-StepResult -Id '8' -Result $result['8'] -Reason $why['8'] -Ledger $Ledger
+    Write-StepResult -Id '9' -Result $result['9'] -Reason $why['9'] -Ledger $Ledger
+    Write-StepResult -Id '10' -Result $result['10'] -Reason $why['10'] -Ledger $Ledger
+    Write-StepResult -Id '11' -Result $result['11'] -Reason $why['11'] -Ledger $Ledger
+    Write-StepResult -Id '12' -Result $result['12'] -Reason $why['12'] -Ledger $Ledger
+    Write-StepResult -Id '13' -Result $result['13'] -Reason $why['13'] -Ledger $Ledger
+    Write-StepResult -Id '14' -Result $result['14'] -Reason $why['14'] -Ledger $Ledger
+    Write-StepResult -Id '15' -Result $result['15'] -Reason $why['15'] -Ledger $Ledger
+    Write-StepResult -Id '16' -Result $result['16'] -Reason $why['16'] -Ledger $Ledger
+}
+
 # --- Self-test ---
 
 function Invoke-SelfTest {
     $failed = New-Object System.Collections.Generic.List[string]
     $script:caseNo = 0
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     function Assert-Case {
         param([string]$Name, [bool]$Ok, [string]$Detail = '')
         $script:caseNo++
-        if ($Ok) { Write-Host ("PASS {0}" -f $Name) } else { Write-Host ("FAIL {0} {1}" -f $Name, $Detail) -ForegroundColor Red; $failed.Add($Name) }
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger } else { Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger; $failed.Add($Name) }
     }
     function Assert-One {
         param([string]$Name, [object[]]$Problems, [string]$Needle)
@@ -1693,6 +1787,95 @@ function Invoke-SelfTest {
     # The check's ports and ids against the user's apps.json sample (a fixed list of what the user has): none is shared.
     Assert-Case 'isolation: the check shares no appId or port with the apps of the user' (@('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $NativeAppId -and @('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $NetflixAppId -and @(9223, 9224, 9236) -notcontains $NetflixPort -and @('netflix', 'chrome-test', 'moonlight-pc', 'plex') -cnotcontains $SlowAppId)
 
+    # AD-22: the STEP lines of Write-RunSteps for the facts of a run, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
+    # -Pass, -Fail, -Na and -CouldNot are the steps with that result (a result of a step that ended), -Why the reason code of a step by id.
+    function Get-RunStepLines {
+        param([string[]]$Pass = @(), [string[]]$Fail = @(), [string[]]$Na = @(), [string[]]$CouldNot = @(), [hashtable]$Why = @{}, [string[]]$Begun = @(), [string[]]$NotApplicable = @(), [string]$Reason = '')
+        $resultMap = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Pass) { $resultMap[$id] = 'PASS' }
+        foreach ($id in $Fail) { $resultMap[$id] = 'FAIL' }
+        foreach ($id in $Na) { $resultMap[$id] = 'NOT-APPLICABLE' }
+        foreach ($id in $CouldNot) { $resultMap[$id] = 'COULD-NOT-RUN' }
+        $reasonMap = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in @($Why.Keys)) { $reasonMap[[string]$id] = [string]$Why[$id] }
+        # Not `$begun`: a variable name has no case, so it would be the parameter $Begun.
+        $begunSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Begun) { [void]$begunSet.Add($id) }
+        $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        return @(& { Write-RunSteps -Results $resultMap -Reasons $reasonMap -Begun $begunSet -NotApplicable $NotApplicable -Reason $Reason -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+    }
+    function Assert-StepLines {
+        # -Default is the end of the line of each step (for example 'PASS'), -Tail the end of the line of the steps that differ, by step.
+        param([string]$Name, [string[]]$Lines, [string]$Default, [hashtable]$Tail = @{}, [bool]$InOrder = $true)
+        $expected = @($Steps | ForEach-Object { if ($Tail.ContainsKey($_)) { "STEP $_ $($Tail[$_])" } else { "STEP $_ $Default" } })
+        $problems = @(Get-StepLineProblems -Lines $Lines -Steps $Steps)
+        Assert-Case $Name (($Lines -join "`n") -ceq ($expected -join "`n") -and $problems.Count -eq 0 -and $InOrder) "STEP lines [$($Lines -join ' | ')], expected [$($expected -join ' | ')], problems [$($problems -join ' | ')], before the VERDICT line $InOrder"
+    }
+    $allIds = @($Steps)
+    $withoutNetflix = @($allIds | Where-Object { $_ -cne '12' -and $_ -cne '14' })
+    $naPair = @('12', '14')
+    Assert-StepLines 'steps: a full run with -Netflix' (Get-RunStepLines -Pass $allIds -Begun $allIds) 'PASS'
+    Assert-StepLines 'steps: a full run without -Netflix' (Get-RunStepLines -Pass $withoutNetflix -Na $naPair -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: run F not applicable (port busy)' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '10' }) -Na @('10', '12', '14') -Why @{ '10' = 'busy' } -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '10' = 'NOT-APPLICABLE busy'; '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: no run scored in step 11' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '11' }) -Na $naPair -CouldNot @('11') -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '11' = 'COULD-NOT-RUN'; '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: a limit screen in step 12' (Get-RunStepLines -Pass $withoutNetflix -Na $naPair -Why @{ '12' = 'limit' } -Begun $allIds) 'PASS' @{ '12' = 'NOT-APPLICABLE limit'; '14' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: a problem in step 7' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '7' }) -Fail @('7') -Na $naPair -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '7' = 'FAIL'; '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: no package' (Get-RunStepLines -Pass @('0', '16') -Fail @('1') -Begun @('1', '16') -NotApplicable $naPair) 'COULD-NOT-RUN' @{ '0' = 'PASS'; '1' = 'FAIL'; '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE'; '16' = 'PASS' }
+    Assert-StepLines 'steps: run aborted in step 5' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '16') -Begun @('1', '2', '3', '4', '5', '16') -NotApplicable $naPair) 'COULD-NOT-RUN' @{ '0' = 'PASS'; '1' = 'PASS'; '2' = 'PASS'; '3' = 'PASS'; '4' = 'PASS'; '5' = 'FAIL'; '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE'; '16' = 'PASS' }
+    Assert-StepLines 'steps: a cleanup problem' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '16' }) -Fail @('16') -Na $naPair -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE'; '16' = 'FAIL' }
+    Assert-StepLines 'steps: lock' (Get-RunStepLines -NotApplicable $naPair -Reason 'lock') 'COULD-NOT-RUN lock' @{ '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: busy' (Get-RunStepLines -NotApplicable $naPair -Reason 'busy') 'COULD-NOT-RUN busy' @{ '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
+
+    # AD-22: the reason code of the texts of a step that is not applicable.
+    foreach ($case in @(
+            @{ Name = 'a busy port'; Texts = @('port 9233 is busy'); Code = 'busy' },
+            @{ Name = 'no profile of the user'; Texts = @('no profiles\netflix in the data of the user (nothing to copy)'); Code = 'no-profile' },
+            @{ Name = 'the limit screen'; Texts = @('Netflix shows its screen limit; the check did not touch the page'); Code = 'limit' },
+            @{ Name = 'no Edge has no reason'; Texts = @('Edge is not installed'); Code = '' },
+            @{ Name = 'no pageHello has no reason'; Texts = @('no pageHello within 60 s of OK (login, a limit screen or the page did not load); nothing was done on the page'); Code = '' },
+            @{ Name = 'the first text that has a code'; Texts = @('Edge is not installed', 'port 9239 is busy'); Code = 'busy' })) {
+        $code = Get-SuperviseStepReason -Reasons $case.Texts
+        Assert-Case "step reason: $($case.Name)" ($code -ceq $case.Code) "[$($case.Texts -join ' | ')] gave '$code', expected '$($case.Code)'"
+    }
+
+    # AD-22: this script as a child of this edition on a foreground.lock that this process holds. The lock is the first step of the preflight and the run creates
+    # nothing before it, so the child ends at once: exit 2, one VERDICT line, no logs and no evidence folder. The preflight with a held mutex stays in-process
+    # (the child would reject a real start of MediaStation on this machine).
+    $lockWork = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) ('Temp\ms-check-supervise-selftest-lock-' + [guid]::NewGuid().ToString('N'))
+    try {
+        [void](New-Item -ItemType Directory -Path $lockWork -Force)
+        $lockFile = Join-Path $lockWork 'foreground.lock'
+        [System.IO.File]::WriteAllText($lockFile, (@{ pid = $PID; startedAt = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress))
+        $childOut = @()
+        $childCode = -1
+        $childNote = ''
+        if ((Get-ForegroundLockState -Path $lockFile -OwnerPid 0) -cne 'held') { $childNote = 'the lock file is not held; the child was not started' }
+        else {
+            $edition = (Get-Process -Id $PID).Path
+            $savedPreference = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            try {
+                $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -LockPath $lockFile -LockWaitMinutes 0 -LogsDir (Join-Path $lockWork 'logs') -EvidenceDir (Join-Path $lockWork 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+                $childCode = $LASTEXITCODE
+            }
+            finally { $ErrorActionPreference = $savedPreference }
+            $childNote = "exit $childCode, output [$($childOut -join ' | ')]"
+        }
+        $verdicts = @($childOut | Where-Object { $_.StartsWith('VERDICT ', [StringComparison]::Ordinal) })
+        $stepLines = @($childOut | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $seenVerdict = $false
+        $lateStep = $false
+        foreach ($childLine in $childOut) {
+            if ($childLine.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
+            elseif ($seenVerdict -and $childLine.StartsWith('STEP ', [StringComparison]::Ordinal)) { $lateStep = $true }
+        }
+        $noFolders = -not (Test-Path -LiteralPath (Join-Path $lockWork 'evidence')) -and -not (Test-Path -LiteralPath (Join-Path $lockWork 'logs'))
+        Assert-Case 'held foreground.lock' ($childCode -eq 2 -and $verdicts.Count -eq 1 -and $verdicts[0] -ceq 'VERDICT could not run: foreground.lock still held after 0 minutes' -and $noFolders) $(if ($childNote -like 'the lock file is not held*') { $childNote } else { "$childNote, evidence or logs folder left: $(-not $noFolders)" })
+        if ($childNote -like 'the lock file is not held*') { Assert-Case 'steps: held foreground.lock' $false $childNote }
+        else { Assert-StepLines 'steps: held foreground.lock' $stepLines 'COULD-NOT-RUN lock' @{ '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' } ($seenVerdict -and -not $lateStep) }
+    }
+    finally { if (Test-Path -LiteralPath $lockWork) { Remove-Item -LiteralPath $lockWork -Recurse -Force -ErrorAction SilentlyContinue } }
+
     Write-Host ''
     if ($failed.Count -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1} cases" -f $failed.Count, $script:caseNo) -ForegroundColor Red; return 1 }
     Write-Host ("SELFTEST PASS: {0} cases" -f $script:caseNo) -ForegroundColor Green
@@ -1862,14 +2045,14 @@ function Get-NotApplicableReasons {
 # --- Preflight (before anything is built) ---
 
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
 $mutexProbe = $null
 $mutexExists = [System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)
 if ($mutexExists) { $mutexProbe.Dispose() }
 $running = @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'")
 # $tmp does not exist yet, so any running MediaStation.exe (also a leftover of an earlier run of this check) stops the run.
 $preflight = Get-PreflightReason -MutexExists $mutexExists -Processes $running -TempRoot $tmp
-if ($preflight) { Stop-CouldNotRun $preflight }
+if ($preflight) { Stop-CouldNotRun $preflight -StepReason 'busy' }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $board = Get-CimInstance Win32_BaseBoard
@@ -1888,6 +2071,7 @@ $interceptorF = $null
 $trustBefore = Get-TrustSnapshot
 if ($Netflix) { $netflixReasons = @(Get-NotApplicableReasons) }
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '0 preflight'; status = 'pass'; computer = $env:COMPUTERNAME; board = $board.Product; model = $system.Model; version = $version; task = $taskName; tmp = $tmp; configHash = $configHashBefore; profilesManifest = $profilesManifestBefore.Hash; profilesFiles = $profilesManifestBefore.Files; programsFolderExisted = $installRootExisted; userFoldersAbsent = $userFoldersAbsent; netflixRequested = [bool]$Netflix; netflixNotApplicable = $netflixReasons })
+$stepResults['0'] = 'PASS'
 Note ("machine {0} / {1} / {2}; version {3}; task {4}" -f $env:COMPUTERNAME, $board.Product, $system.Model, $version, $taskName)
 $notBefore = [DateTimeOffset]::UtcNow.AddSeconds(-1)
 $mutex = $null
@@ -1913,6 +2097,7 @@ try {
     [void](New-Item -ItemType Directory -Path $tmp -Force)
 
     # --- 1. Package and the stand-in app ---
+    [void]$stepsBegun.Add('1')
     $found = New-Found
     $pkgDir = Join-Path $tmp 'pkg'
     $pkg = Invoke-ToolScript (Join-Path $PSScriptRoot 'package.ps1') @('-Version', $version, '-OutDir', $pkgDir)
@@ -1940,9 +2125,11 @@ try {
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'standin-build-output.txt'), [string[]]$build, $utf8)
     if ($buildExit -ne 0 -or -not (Test-Path -LiteralPath $standinExe)) { $found.Add("the stand-in app did not build (exit $buildExit)") }
     Complete-Step -Failures $failures -Name '1 package' -Found $found -Detail $zip
+    Save-StepResult -Id '1' -Found $found
     if ($found.Count -gt 0) { throw 'no package or no stand-in, the next steps cannot run' }
 
     # --- 2. Install into the data root of the check ---
+    [void]$stepsBegun.Add('2')
     $found = New-Found
     $install = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $installRoot, '-DataRoot', $dataRoot, '-TaskName', $taskName)
     [System.IO.File]::WriteAllLines((Join-Path $evidenceDir 'install-output.txt'), [string[]]$install.Output, $utf8)
@@ -1960,9 +2147,11 @@ try {
     Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = $NativeAppId; category = 'video'; title = 'Supervise check'; icon = 'supervise-check.png'; exe = $standinExe; args = @() })
     Set-CheckContext -LogsDir $checkLogsDir
     Complete-Step -Failures $failures -Name '2 install' -Found $found -Detail $versionDir
+    Save-StepResult -Id '2' -Found $found
     if ($found.Count -gt 0 -and -not $taskRegistered) { throw 'the task is not registered, the runs cannot start' }
 
     # --- 3. Run K: kill the child three times ---
+    [void]$stepsBegun.Add('3')
     $found = New-Found
     $markK = [DateTimeOffset]::UtcNow.AddSeconds(-1)
     Start-TestTask -TaskName $taskName
@@ -2021,9 +2210,11 @@ try {
         }
     }
     Complete-Step -Failures $failures -Name '3 run K (kill and restart)' -Found $found
+    Save-StepResult -Id '3' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 4. Run W: the shell cannot start ---
+    [void]$stepsBegun.Add('4')
     $found = New-Found
     $webView2 = Join-Path $dataRoot 'webview2'
     $dialogOwners = New-Object System.Collections.Generic.List[int]
@@ -2071,9 +2262,11 @@ try {
     }
     if (Test-Path -LiteralPath $webView2 -PathType Leaf) { Remove-Item -LiteralPath $webView2 -Force -ErrorAction SilentlyContinue }
     Complete-Step -Failures $failures -Name '4 run W (shell start fails, no dialog)' -Found $found -Detail $detailW
+    Save-StepResult -Id '4' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 5. Run U: the instance mutex is not available ---
+    [void]$stepsBegun.Add('5')
     $found = New-Found
     $instanceEvent = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, $MutexName)
     $markU = [DateTimeOffset]::UtcNow.AddSeconds(-1)
@@ -2095,9 +2288,11 @@ try {
     $instanceEvent.Dispose()
     $instanceEvent = $null
     Complete-Step -Failures $failures -Name '5 run U (instance mutex unavailable)' -Found $found
+    Save-StepResult -Id '5' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 6. Run I: install.json invalid ---
+    [void]$stepsBegun.Add('6')
     $found = New-Found
     $installJson = Join-Path $installRoot 'install.json'
     [System.IO.File]::WriteAllText($installJson, '{"schemaVersion":2}', $utf8)
@@ -2113,8 +2308,10 @@ try {
     if ($repair.ExitCode -ne 0) { $found.Add("the repairing install.ps1 exit $($repair.ExitCode)") }
     foreach ($problem in (Get-InstallJsonProblems -Path $installJson -DataRoot $dataRoot -TaskName $taskName)) { $found.Add("after the repair: $problem") }
     Complete-Step -Failures $failures -Name '6 run I (install.json invalid)' -Found $found
+    Save-StepResult -Id '6' -Found $found
 
     # --- 7. Run R: the WebView2 of the shell fails (renderer twice, then the browser process) ---
+    [void]$stepsBegun.Add('7')
     $found = New-Found
     Write-CheckConfig -DataRoot $dataRoot -Apps @([ordered]@{ type = 'native'; id = $NativeAppId; category = 'video'; title = 'Supervise check'; icon = 'supervise-check.png'; exe = $standinExe; args = @() })
     $markR = [DateTimeOffset]::UtcNow.AddSeconds(-1)
@@ -2184,9 +2381,11 @@ try {
         }
     }
     Complete-Step -Failures $failures -Name '7 run R (WebView2 of the shell fails)' -Found $found
+    Save-StepResult -Id '7' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 8. Run A: the process of the app dies in Foreground and in Background ---
+    [void]$stepsBegun.Add('8')
     $found = New-Found
     $markA = [DateTimeOffset]::UtcNow.AddSeconds(-1)
     Start-TestTask -TaskName $taskName
@@ -2248,9 +2447,11 @@ try {
         }
     }
     Complete-Step -Failures $failures -Name '8 run A (app process dies)' -Found $found
+    Save-StepResult -Id '8' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 9. Run L: the shell document does not load ---
+    [void]$stepsBegun.Add('9')
     $found = New-Found
     $shellIndex = Join-Path $versionDir 'shell\index.html'
     $shellOff = $shellIndex + '.check-off'
@@ -2300,15 +2501,18 @@ try {
     }
     if (Test-Path -LiteralPath $shellOff -PathType Leaf) { try { Move-Item -LiteralPath $shellOff -Destination $shellIndex -Force } catch { $found.Add("could not restore index.html: $($_.Exception.Message)") } }
     Complete-Step -Failures $failures -Name '9 run L (shell document missing, no dialog)' -Found $found -Detail $detailL
+    Save-StepResult -Id '9' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 10. Run F: the adoption window with a slow start page (ticket 11.5, AD-14 "Okno adopcji", AD-13 "Wlasne CDP kontroli") ---
+    [void]$stepsBegun.Add('10')
     $found = New-Found
     if ($slowReasons.Count -gt 0) {
         $reasonF = $slowReasons -join '; '
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '10 run F'; status = 'notApplicable'; reason = $reasonF })
         Note "10 run F: notApplicable ($reasonF)"
         $remarks.Add("Step 10 (run F) not applicable: $reasonF")
+        Save-StepResult -Id '10' -Found $found -Result 'NOT-APPLICABLE' -Reason (Get-SuperviseStepReason -Reasons $slowReasons)
     }
     else {
         try {
@@ -2378,10 +2582,12 @@ try {
         catch { $found.Add("run F aborted: $($_.Exception.Message)") }
         if ($null -ne $interceptorF) { Stop-FetchInterceptor -InterceptorPid $interceptorF.pid; $interceptorF = $null }
         Complete-Step -Failures $failures -Name '10 run F (adoption window, slow start page)' -Found $found
+        Save-StepResult -Id '10' -Found $found
         [void](Stop-AllOfCheck)
     }
 
     # --- 11. Warnings of the runs ---
+    [void]$stepsBegun.Add('11')
     $found = New-Found
     # Ticket 11.23 (P2): the step counts what it checked: the runs it scored, the warn/error entries it compared with the lists and the updateCheckFailed entries
     # (GitHub 403 or 429) it let through. A step that scored no run checked nothing, so it is `couldNotRun`, never `pass`.
@@ -2410,15 +2616,21 @@ try {
     if ((Get-CheckedStepStatus -Checked $levelRuns -Problems $found.Count) -ceq 'couldNotRun') {
         $couldNotRunSteps.Add('11 warnings')
         Complete-Step -Failures $failures -Name '11 warnings' -Found $found -Detail "no run was scored, so no entry was checked ($detail11)" -Status 'couldNotRun'
+        Save-StepResult -Id '11' -Found $found -Result 'COULD-NOT-RUN'
     }
-    else { Complete-Step -Failures $failures -Name '11 warnings' -Found $found -Detail $detail11 }
+    else {
+        Complete-Step -Failures $failures -Name '11 warnings' -Found $found -Detail $detail11
+        Save-StepResult -Id '11' -Found $found
+    }
 
     # --- 12. Netflix: the browser of a copied profile is adopted after a restart ---
+    [void]$stepsBegun.Add('12')
     $found = New-Found
     if (-not $Netflix) {
         $netflixSkip = 'not requested (-Netflix)'
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '12 netflix'; status = 'notApplicable'; reason = 'not requested (-Netflix)' })
         Note '12 netflix: notApplicable (not requested)'
+        Save-StepResult -Id '12' -Found $found -Result 'NOT-APPLICABLE' -Reason (Get-SuperviseStepReason -Reasons @('not requested (-Netflix)'))
     }
     elseif ($netflixReasons.Count -gt 0) {
         $reason = $netflixReasons -join '; '
@@ -2426,6 +2638,7 @@ try {
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '12 netflix'; status = 'notApplicable'; reason = $reason })
         Note "12 netflix: notApplicable ($reason)"
         $remarks.Add("Step 12 (Netflix) not applicable: $reason")
+        Save-StepResult -Id '12' -Found $found -Result 'NOT-APPLICABLE' -Reason (Get-SuperviseStepReason -Reasons $netflixReasons)
     }
     else {
         $naReason = ''
@@ -2480,14 +2693,17 @@ try {
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '12 netflix'; status = 'notApplicable'; reason = $naReason })
             Note "12 netflix: notApplicable ($naReason)"
             $remarks.Add("Step 12 (Netflix) not applicable: $naReason")
+            Save-StepResult -Id '12' -Found $found -Result 'NOT-APPLICABLE' -Reason (Get-SuperviseStepReason -Reasons @($naReason))
         }
         else {
             Complete-Step -Failures $failures -Name '12 netflix' -Found $found
+            Save-StepResult -Id '12' -Found $found
             if ($found.Count -gt 0) { $netflixSkip = 'step 12 failed' }
         }
     }
 
     # --- 13. Run H (ticket 11.11, AD-17): `--apply-version` over the running version N, the handoff of the supervisor to N+1 ---
+    [void]$stepsBegun.Add('13')
     $found = New-Found
     $handoffSamples = New-Object System.Collections.Generic.List[object]
     $sPidH = 0
@@ -2594,15 +2810,18 @@ try {
     }
     catch { $found.Add("run H aborted: $($_.Exception.Message)") }
     Complete-Step -Failures $failures -Name '13 run H (--apply-version, the handoff to the new version)' -Found $found
+    Save-StepResult -Id '13' -Found $found
     [void](Stop-AllOfCheck)
 
     # --- 14. Run H2 (only with -Netflix): the handoff back to N; the browser of the copied Netflix profile is adopted after it (best effort, nothing is done on the page) ---
+    [void]$stepsBegun.Add('14')
     $found = New-Found
     if (-not $Netflix -or $netflixSkip.Length -gt 0) {
         $stepH2Reason = if (-not $Netflix) { 'not requested (-Netflix)' } else { "step 12 did not run on the copy of the Netflix profile: $netflixSkip" }
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '14 run H2 (netflix after a handoff)'; status = 'notApplicable'; reason = $stepH2Reason })
         Note "14 run H2: notApplicable ($stepH2Reason)"
         if ($Netflix) { $remarks.Add("Step 14 (Netflix after a handoff) not applicable: $stepH2Reason") }
+        Save-StepResult -Id '14' -Found $found -Result 'NOT-APPLICABLE' -Reason (Get-SuperviseStepReason -Reasons @($stepH2Reason))
     }
     else {
         $naReasonH2 = ''
@@ -2667,14 +2886,19 @@ try {
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '14 run H2 (netflix after a handoff)'; status = 'notApplicable'; reason = $naReasonH2 })
             Note "14 run H2: notApplicable ($naReasonH2)"
             $remarks.Add("Step 14 (Netflix after a handoff) not applicable: $naReasonH2")
+            Save-StepResult -Id '14' -Found $found -Result 'NOT-APPLICABLE' -Reason (Get-SuperviseStepReason -Reasons @($naReasonH2))
         }
-        else { Complete-Step -Failures $failures -Name '14 run H2 (netflix after a handoff)' -Found $found }
+        else {
+            Complete-Step -Failures $failures -Name '14 run H2 (netflix after a handoff)' -Found $found
+            Save-StepResult -Id '14' -Found $found
+        }
         [void](Stop-AllOfCheck)
     }
     # --- 15. Run X (ticket 11.12, AD-17): N+2 never reports readiness and the supervisor rolls back to N+1; the older version folders go after a good start ---
     # S1 = the supervisor of N+1 (started by the check with a plain `Start-Process`, the only process that gets MEDIASTATION_DEBUG_CRASH=dispatcher:0.05@N+2, and so does everything it
     # starts: its child and, by the handoff, S2 and the children of N+2). N+2 is the package of N+1 under another folder name, so the switch crashes only the exe of that folder (before
     # readiness, 50 ms after the start), never N+1. S2 = the supervisor of N+2 (`--supervise --rollback-to N+1`), S3 = the supervisor of N+1 that the rollback starts (`--supervise`).
+    [void]$stepsBegun.Add('15')
     $found = New-Found
     $sS1 = 0
     $sS2 = 0
@@ -2791,6 +3015,7 @@ try {
     }
     catch { $found.Add("run X aborted: $($_.Exception.Message)") }
     Complete-Step -Failures $failures -Name '15 run X (rollback after three failed starts, cleanup of older versions)' -Found $found
+    Save-StepResult -Id '15' -Found $found
     [void](Stop-AllOfCheck)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = 'moonlight and windows restart'; status = 'notApplicable'; reason = "a real Moonlight after a restart and the restart of Windows go to the user's batch acceptance on UM760" })
     $remarks.Add("A real Moonlight after a restart and the restart of Windows: not applicable here; they go to the user's batch acceptance on UM760")
@@ -2800,6 +3025,7 @@ catch {
 }
 finally {
     # --- 16. Clean up: only what this run created ---
+    [void]$stepsBegun.Add('16')
     $stepFound = New-Found
     if ($null -ne $instanceEvent) { $instanceEvent.Dispose() }
     if ($null -ne $mutex) { try { $mutex.ReleaseMutex() } catch { } ; $mutex.Dispose() }
@@ -2852,8 +3078,10 @@ finally {
     catch { $stepFound.Add("the profiles folder could not be listed after the run: $($_.Exception.Message)") }
     if (-not $installRootExisted -and (Test-Path -LiteralPath (Join-Path $localApp 'Programs\MediaStation'))) { $stepFound.Add('Programs\MediaStation was created') }
     Complete-Step -Failures $failures -Name '16 cleanup' -Found $stepFound
+    Save-StepResult -Id '16' -Found $stepFound
 }
 
+Write-RunSteps -Results $stepResults -Reasons $stepReasons -Begun $stepsBegun -NotApplicable $stepsNotApplicable -Ledger $stepLedger
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 foreach ($remark in $remarks) { Write-Host ('REMARK: ' + $remark) -ForegroundColor Yellow }
