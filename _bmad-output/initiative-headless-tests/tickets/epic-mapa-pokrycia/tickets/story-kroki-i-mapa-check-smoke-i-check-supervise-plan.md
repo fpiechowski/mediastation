@@ -3,14 +3,14 @@ title: 'Kroki i mapa: check-smoke i check-supervise'
 type: feature
 ticket: 12
 created: '2026-12-04'
-status: ready-for-dev
+status: built
 baseline_revision: '3500ec7c62184896d29a5be4c08a80ad380846c2'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
@@ -139,9 +139,50 @@ Numery linii na `3500ec7`.
 
 ## Implementation Notes
 
+Etap dev (bmad-build-auto, `3.12 full`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `3500ec7c62184896d29a5be4c08a80ad380846c2`. Commity: `363ba33d2929ea4ceaedc21eee4df360d7e2dada` (kod i mapa), `5d7c54a539a074dd56c2354fd1223de32bd9f39b` (dwie poprawki z przeglądu, tylko komentarze).
+
+Pliki:
+- `tools/check-smoke.ps1`: `$Steps` (6 kroków), zmienne kroków, `Get-SmokeStepId`, `Get-SmokeStepReason`, `Add-SmokeStepRecord` (wołane z `Complete-SmokeStep` jako ostatnia instrukcja), `Write-RunSteps` z sześcioma jawnymi `Write-StepResult`, `Begun`/`Ended` na granicach kroków `1`–`5` i `user-data`, wynik `user-data` z licznika `$failures`, `Stop-CouldNotRun -StepReason` (`lock`, `busy`), `Assert-Case` na `Write-CaseResult`, `Select-Object -Unique` w pętli portów, 22 nowe przypadki (11 `steps:`, 2 `step of a record:`, 7 `step reason:`, 2 dziecka), `.DESCRIPTION` i `.PARAMETER SelfTest`.
+- `tools/check-supervise.ps1`: `$Steps` (17 kroków), zmienne kroków i `$stepsNotApplicable`, `Save-StepResult`, `Get-SuperviseStepReason`, `Write-RunSteps` z 17 jawnymi `Write-StepResult`, `Begun` kroków 1–16, 17 wywołań `Save-StepResult` po `Complete-Step` (w tym 6 gałęzi `NOT-APPLICABLE` kroków 10, 12, 14 i gałąź `COULD-NOT-RUN` kroku 11), krok `0` PASS po rekordzie preflightu, `Stop-CouldNotRun -StepReason`, `Assert-Case` na `Write-CaseResult`, 19 nowych przypadków (11 `steps:`, 6 `step reason:`, 2 dziecka), `.DESCRIPTION`.
+- `tools/coverage-map.json`: 23 pozycje z tabeli Design Notes (21 `live-only`, 2 `gap`), tekst `reason` i `owner` wzięte z tabeli programowo, bez ręcznego przepisywania.
+
+Decyzje dev (auto):
+- Krok 11 w `check-supervise`: gałąź `else { Complete-Step ... }` stała się blokiem z dwiema instrukcjami (`Complete-Step`, `Save-StepResult`); gałąź `couldNotRun` dostała `Save-StepResult -Result 'COULD-NOT-RUN'` po `Complete-Step`. To samo dla kroku 14 (`else { ... }` jako blok). Zachowanie kroków bez zmian.
+- Wywołania `Save-StepResult` w gałęziach `NOT-APPLICABLE` kroków 10, 12 i 14 stoją po linii `$remarks.Add(...)` albo `Note ...` gałęzi, przed `Complete-Step` kolejnych kroków. Krok 12 w gałęzi `-not $Netflix` używa tekstu `not requested (-Netflix)` (kod pusty), w gałęzi `$netflixReasons` listy tekstów, w gałęzi `$naReason` jednego tekstu.
+- Okablowanie żywego biegu (`Begun`, `Ended`, `Save-StepResult`, powody przy `Stop-CouldNotRun`, nazwy rekordów) sprawdza jednorazowy skrypt AST `%TEMP%\mediastation-briefs\3.12-wiring.ps1` (log `3.12-dev-wiring.log`, `WIRING PASS`). To nie jest test w repo (DW-431, 3.22). Bez nowego wpisu DW.
+- Bieg `dotnet test` z planu dał exit 8 przy 349 zielonych testach (zob. Verification): `MediaStation.App.Tests` nie ma testu pasującego do filtra, więc jego asembler zgłasza `Zero tests ran`. Powtórny bieg z `--project tests/MediaStation.Core.Tests` użytkownik odrzucił, więc go nie wykonałem. Decyzja jest w `Open` handoffu.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-04 — Review pass
+- verdicts: 24 findings — high 0, medium 0, low 17, false 7, maybe-false 0
+- findings:
+  - `[low]` `[reject]` (blind) Lista kroków powtórzona jako jawne wywołania `Write-StepResult` obok `$Steps` — jawne wywołania wymaga Boundaries (wzór 3.10, 3.11), a strażnik AST (`ASTSTEPS`) i przypadki `steps:` łapią brak albo nadmiar linii; zmiana na pętlę łamie regułę strażnika.
+  - `[low]` `[reject]` (blind) Rusztowanie self-testów (`Get-RunStepLines`, `Assert-StepLines`, przypadek dziecka) skopiowane między checkami — wspólne helpery należą do modułu, a Never zabrania zmiany `MediaStation.Checks.psm1`; kopie różnią się celowo (smoke ma własny `LOCALAPPDATA` i pusty exe).
+  - `[low]` `[reject]` (blind) Kody powodów zależą od początków tekstów, które testy biorą z kopii — decyzja planu (Design Notes): zmiana tekstu w kodzie daje kod pusty, nie inny; teksty producentów zostają bez zmiany (Never), a wspólne stałe zmieniłyby kod kroków.
+  - `[low]` `[reject]` (blind) Nazwy rekordów `Complete-SmokeStep` nie są sprawdzane względem skryptu w teście repo — sprawdza je jednorazowy skrypt AST z Verification (`WIRING PASS`); test w repo to 3.22 (DW-431).
+  - `[low]` `[reject]` (blind) Reguła „pierwszy powód” różni się w obu checkach — jest zapisana w Boundaries dokładnie tak (smoke: kod pierwszego rekordu `NOT-APPLICABLE`; supervise: pierwszy tekst z kodem); w `check-smoke` dwa rekordy `NOT-APPLICABLE` jednego kroku o różnych powodach nie zdarzają się (blokada 3 i 4 to jeden rekord, a pętla 5 kończy się na pierwszym).
+  - `[low]` `[reject]` (blind) Krok 14 gubi przyczynę kroku 12 — Design Notes mówią wprost: tekst `step 12 did not run ...` daje kod pusty.
+  - `[low]` `[reject]` (blind) Instrukcje przed `try` i bez ochrony w `finally` mogą rzucić bez linii `STEP` — opisane w Design Notes (ten sam kształt co 3.8–3.11); Never zabrania przenoszenia instrukcji do `try`.
+  - `[low]` `[reject]` (blind) Ścieżka `busy` w `Stop-CouldNotRun` nie ma przypadku dziecka — plan wybiera tylko ścieżkę `lock` (pozostałe: szew `-Io`, DW-431 zostaje otwarty); dziecko z procesem `MediaStation` na tej maszynie byłoby ryzykowne.
+  - `[low]` `[patch]` (blind) `Select-Object -Unique` w pętli portów bez komentarza — dodany komentarz nad pętlą w `check-smoke.ps1` (commit `5d7c54a`).
+  - `[low]` `[patch]` (blind) Nagłówki nie mówią, że mapa ma pozycję dla każdego kroku — dodane zdanie w akapitach „Steps (AD-22)” obu checków (commit `5d7c54a`).
+  - `[low]` `[reject]` (blind) Dwie luki mapy (`check-supervise#2`, `#6`) powtarzają prozę, a `#0` jest `live-only` mimo opisu self-testu — pozycje są z tabeli Design Notes (przegląd testów przez Explore); właściciel luk to `epic-luki-mapy`, status `live-only` znaczy, że żaden test bez pulpitu nie sprawdza obserwacji kroku.
+  - `[low]` `[reject]` (edge) Wyjątek przed `Begun('1')` (na przykład `Copy-Item`) daje wszystkie kroki `COULD-NOT-RUN` przy werdykcie `FAIL` — miejsce `Begun` jest w Boundaries i Code Map; krok niezaczęty to `COULD-NOT-RUN` wg reguły `Write-RunSteps`, a werdykt niesie `run aborted`.
+  - `[low]` `[reject]` (edge) Wyjątek w `Stop-AllOfCheck` po `Save-StepResult` zostawia krok `PASS` — Boundaries każe wołać `Save-StepResult` zaraz po `Complete-Step`; wyjątek kończy bieg w `catch` z `run aborted`, więc werdykt jest `FAIL`, a krok już ocenił swoje sprawdzenia.
+  - `[low]` `[reject]` (edge) Pierwszy rekord `NOT-APPLICABLE` bez kodu blokuje kod następnego — to samo co wiersz 5, reguła z Boundaries.
+  - `[low]` `[reject]` (verification-gap) `Stop-CouldNotRun` `busy` bez testu — to samo co wiersz 8.
+  - `[low]` `[reject]` (verification-gap) `Save-StepResult` nigdy nie biegnie w teście — dodanie przypadków zmieniłoby liczbę `CASE` (325) z AC 1 i macierzy, czyli plan; funkcja ma dwie linie, a jej wywołania sprawdza skrypt AST (`WIRING PASS`).
+  - `[low]` `[reject]` (verification-gap) Dopasowanie powodów sprawdzane na kopiach tekstów — to samo co wiersz 3.
+  - `[false]` `[reject]` (verification-gap, other) `Write-CaseResult` rzuca przy duplikacie nazwy, a self-test mógł mieć duplikaty — oba self-testy biegną w obu edycjach z 59 i 325 wierszami `CASE PASS` i 0 powtórzonych nazw (komenda `sort | uniq -d`).
+  - `[false]` `[reject]` (verification-gap, other) Okablowanie żywych ścieżek nie ma strażnika w bramce — fakt znany (nagłówek testu mapy, 3.22); to nie błąd tej zmiany, a okablowanie sprawdza jednorazowy skrypt AST.
+  - `[false]` `[reject]` (intent) „Komentarz nad tabelą wpisów 7–19” nie jest w diffie — to zakres z opisu ticketu (`tickets.toml`), nie plik kodu; ticket nie każe go zmieniać.
+  - `[false]` `[reject]` (intent) Nic w diffie nie sprawdza zgodności ID mapy z `$Steps` — robi to test mapy (`tools/test-coverage-map.ps1`, bijekcja): `MAP covered=2 live-only=110 gap=15`, `MAPTEST PASS` i trzy kopie z jednym błędem dają exit 1.
+  - `[false]` `[reject]` (intent) Wszystkie pozycje `check-smoke` są `live-only` — decyzja planu: żaden test bez pulpitu nie sprawdza całej obserwacji kroku (przegląd testów przez Explore).
+  - `[false]` `[reject]` (intent) Krok `user-data` jest dodatkiem diffu — nagłówek `check-smoke` opisuje te sprawdzenia („At the end the check proves...”); to nazwanie istniejącego sprawdzenia (Design Notes).
+  - `[false]` `[reject]` (intent) Protokół jest zebrany w jednym `Write-RunSteps` na końcu, nie rozproszony po krokach — to wzór 3.10 i 3.11 i opis w Boundaries (jedna lokalna, czysta funkcja z faktów biegu).
 
 ## Design Notes
 
@@ -218,8 +259,8 @@ Razem 21 `live-only` i 2 `gap`. Mapa po zmianie: 127 pozycji, `MAP covered=2 liv
 
 | Check | Kroki przed | Kroki po (plan) | Przypadki przed (5.1 i 7) | Przypadki po (plan) |
 |---|---|---|---|---|
-| `check-smoke` | 0 (bez `$Steps`; nagłówek 1–5 i sprawdzenia końca) | 6 (dev wpisuje wynik biegu) | 37 (`PASS <przypadek>`), 0 `CASE` | 59 (`CASE PASS`; dev wpisuje wynik biegu w 5.1 i w pwsh) |
-| `check-supervise` | 0 (bez `$Steps`; nagłówek 0–16) | 17 (dev wpisuje wynik biegu) | 306, 0 `CASE` | 325 (dev wpisuje wynik biegu) |
+| `check-smoke` | 0 (bez `$Steps`; nagłówek 1–5 i sprawdzenia końca) | 6 (dev: AST `steps=[1,2,3,4,5,user-data]`) | 37 (`PASS <przypadek>`), 0 `CASE` | 59 (`CASE PASS`; dev: 59 w 5.1 i 59 w pwsh, 0 `CASE FAIL`) |
+| `check-supervise` | 0 (bez `$Steps`; nagłówek 0–16) | 17 (dev: AST `steps=[0..16]`) | 306, 0 `CASE` | 325 (dev: 325 w 5.1 i 325 w pwsh, 0 `CASE FAIL`) |
 
 ## Verification
 
@@ -251,7 +292,45 @@ Razem 21 `live-only` i 2 `gap`. Mapa po zmianie: 127 pozycji, `MAP covered=2 liv
 
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest`. Liczby bazowe bramki pochodzą z `3.11-merge-gate.log` (`RUNNER selftest passed=954`, `MAP covered=2 live-only=89 gap=13`, `selftests` 493,6 s, `GATE PASS`). Przegląd testów pokrywających kroki zrobił subagent Explore (tylko odczyt); wynik jest w Design Notes (statusy i powody pozycji).
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home):**
+
+Kod i mapa: commit `363ba33d2929ea4ceaedc21eee4df360d7e2dada`; dwie poprawki z przeglądu (komentarze): commit `5d7c54a539a074dd56c2354fd1223de32bd9f39b`. Katalog logów: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`.
+
+| Polecenie (jak uruchomione) | Commit | Exit | Wynik |
+|---|---|---|---|
+| `git merge-base --is-ancestor 3500ec7c62184896d29a5be4c08a80ad380846c2 HEAD` | `d5ddfd9` | 0 | worktree na bazie |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop&(FullyQualifiedName~CoverageMapTestScriptTests\|...ConfigValidationTests\|...CheckInventoryTests\|...RunGatesScriptTests)"` (`3.12-dev-test-1.log`) | `363ba33` | **8** | `total: 349`, `failed: 0`, `succeeded: 349`, `skipped: 0`, 1 min 8 s; exit 8 bierze się z `MediaStation.App.Tests.dll ... Zero tests ran` (żaden test tego asemblera nie pasuje do filtra, MTP daje wtedy 8); czerwonych testów brak. AC 6 chce exit 0: powtórny bieg z `--project tests/MediaStation.Core.Tests` użytkownik odrzucił, więc go nie wykonałem. Ten bieg stoi na `363ba33`; `5d7c54a` zmienia w `check-smoke.ps1` tylko komentarze |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -SelfTest` (`3.12-dev-test-2.log`, po poprawkach `-6.log`) | `363ba33`, `5d7c54a` | 0 | 59 × `CASE PASS`, 0 `CASE FAIL`, 0 linii `PASS `/`FAIL `, 0 `STEP`, 0 powtórzonych nazw, `All self-test cases passed.`, 1,9 s i 1,7 s (plan: 0,8 s; wzrost ok. 1 s) |
+| `pwsh ... tools/check-smoke.ps1 -SelfTest` (`-3.log`, `-7.log`) | `363ba33`, `5d7c54a` | 0 | jw., 1,9 s i 1,7 s (plan: 1,0 s) |
+| `powershell ... tools/check-supervise.ps1 -SelfTest` (`-4.log`, `-8.log`) | `363ba33`, `5d7c54a` | 0 | 325 × `CASE PASS`, 0 `CASE FAIL`, 0 `PASS `/`FAIL `, 0 powtórzonych nazw, `SELFTEST PASS: 325 cases`, 14,0 s i 13,1 s (plan: 14,1 s) |
+| `pwsh ... tools/check-supervise.ps1 -SelfTest` (`-5.log`, `-9.log`) | `363ba33`, `5d7c54a` | 0 | jw., 12,8 s i 12,5 s (plan: 12,9 s) |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.11-ast-steps.ps1 -Files tools/check-smoke.ps1,tools/check-supervise.ps1` | `363ba33`, `5d7c54a` | 0 | `declarations=1`, `steps=[1,2,3,4,5,user-data]` i `[0..16]`, `missing=[]`, `ASTSTEPS PASS` |
+| to samo w `powershell -NoProfile -ExecutionPolicy Bypass` | `363ba33`, `5d7c54a` | 0 | jw. |
+| `pwsh ... 3.11-ast-steps.ps1 -Files tools/check-smoke.ps1 -Replace "Write-StepResult -Id 'user-data'" -With "Write-StepResult -Id 'x'"` | `363ba33`, `5d7c54a` | 1 | `missing=[user-data]`, `ASTSTEPS FAIL: 1 file(s)` |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.12-wiring.ps1` (`3.12-dev-wiring.log`) | `363ba33`, `5d7c54a` | 0 | `WIRING PASS`: 17 z 17 `Complete-Step` kroków 1–16 ma `Save-StepResult` z tym samym krokiem; kroki 10, 12, 14 mają 1, 3 i 2 gałęzie `NOT-APPLICABLE` z `-Reason`, krok 11 jedną `COULD-NOT-RUN`; `Begun` raz dla każdego kroku 1–16; w `check-smoke` 16 nazw rekordów ma krok, kroki 1–5 i `user-data` mają `Begun` i `Ended`, a `Stop-CouldNotRun` ma jedno `lock` i jedno `busy` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | `363ba33`, `5d7c54a` | 0 | `All module cases passed.`; `lock-callers`, `stop-functions`, `lock-required` i ich przypadki reguł `CASE PASS` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | `363ba33`, `5d7c54a` | 0 | jw. |
+| `powershell ... tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.11-merge-gate\inventory` | `363ba33`, `5d7c54a` | 0 | `MAP covered=2 live-only=110 gap=15`, `MAPTEST PASS` |
+| `pwsh ... tools/test-coverage-map.ps1 -InventoryDir ...` | `363ba33`, `5d7c54a` | 0 | jw. |
+| `powershell ... tools/test-coverage-map.ps1 -SelfTest` | `363ba33` | 0 | `SELFTEST PASS: 86 cases` |
+| `pwsh ... tools/test-coverage-map.ps1 -SelfTest` | `363ba33` | 0 | `SELFTEST PASS: 86 cases` |
+| polecenie z kopiami mapy (`a`, `b`, `d`, `c`; skrypt `dev312\mapneg.ps1`) | `363ba33` | `a`=1, `b`=1, `d`=1, `c`=0 | `FAIL check-supervise#9: the step has no item in the map`; `FAIL check-smoke#6: the item has no step in a $Steps declaration`; `FAIL check-supervise#6: a gap item needs an owner`; każda z trzech z `MAPTEST FAIL: 1 problems`; kopia bez zmian `MAPTEST PASS` |
+
+Czerwonych testów brak (`dotnet test` 0 z 349; self-testy 0 `CASE FAIL`). Wzrost czasu self-testów: `check-smoke` ok. +1 s, `check-supervise` bez wzrostu, więc poniżej progu 5 s z AC 7. Etap dev nie uruchomił pełnej bramki, żywego checku (bieg bez `-SelfTest`), aplikacji, Edge ani niczego na Netflix. Zmiany poza `tools/check-smoke.ps1`, `tools/check-supervise.ps1` i `tools/coverage-map.json` brak (poza tym planem), więc bramka nie jest wymagana w dev. Oczekiwane linie bramki scalającej (Design Notes): `RUNNER selftest passed=1722`, `MAP covered=2 live-only=110 gap=15`.
+
+**Live (not-applicable: live checks off):** oba pełne żywe biegi z listy wyżej: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
-Status: ready-for-dev. Etap planu (bmad-build-auto, `3.12 full. Halt after planning.`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `3500ec7c62184896d29a5be4c08a80ad380846c2`. Plan przeszedł bramkę READY FOR DEVELOPMENT po jednej poprawce (puste pola „dev:” w tabeli liczb zastąpione tekstem); route `full` (pinned), risk `medium` (z wpisu; przegląd nie pokazał więcej). Warnings: brak.
+Status: built. Etap dev (bmad-build-auto, `3.12 full`), 2026-12-04, ran on ALDER, baza `3500ec7c62184896d29a5be4c08a80ad380846c2`, commity `363ba33d2929ea4ceaedc21eee4df360d7e2dada` i `5d7c54a539a074dd56c2354fd1223de32bd9f39b`.
+
+Zmiana: `check-smoke` ma `$Steps` (1–5, `user-data`), a `check-supervise` `$Steps` (0–16); każdy drukuje linie `STEP` jedną funkcją `Write-RunSteps` po bloku `finally`; self-testy przeszły na `CASE` (59 i 325 linii, w 5.1 i w pwsh); `tools/coverage-map.json` ma 127 pozycji (23 nowe: 21 `live-only`, 2 `gap`). Pliki: `tools/check-smoke.ps1`, `tools/check-supervise.ps1`, `tools/coverage-map.json`, ten plan.
+
+Przegląd (4 lensy): 24 uwagi, high 0, medium 0, low 17, false 7; 2 poprawki `patch` (komentarz i zdanie w nagłówkach, `5d7c54a`), 0 `defer`, 22 odrzucone z powodami w Review Triage Log. `followup_review_recommended: false` (0 poprawek `high`, 0 `medium`).
+
+Weryfikacja: zob. „Record of the runs (dev stage)”. Wszystkie polecenia zielone poza jednym: `dotnet test` z filtrem dał exit 8 (349 testów zielonych, 0 czerwonych, 0 pominiętych; asembler `MediaStation.App.Tests` nie ma testu pasującego do filtra). AC 6 (exit 0) nie jest więc spełnione dosłownie; powtórny bieg z `--project` użytkownik odrzucił.
+
+Ryzyka resztkowe: okablowanie żywego biegu sprawdza tylko jednorazowy skrypt AST (nie ma testu w repo, DW-431, 3.22); ścieżka `busy` w `Stop-CouldNotRun` nie ma przypadku dziecka; `dotnet test` biegł na `363ba33`, a `5d7c54a` zmienia tylko komentarze w `check-smoke.ps1`.
+
+Poprzedni wpis (etap planu): Status: ready-for-dev. Etap planu (bmad-build-auto, `3.12 full. Halt after planning.`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `3500ec7c62184896d29a5be4c08a80ad380846c2`. Plan przeszedł bramkę READY FOR DEVELOPMENT po jednej poprawce (puste pola „dev:” w tabeli liczb zastąpione tekstem); route `full` (pinned), risk `medium` (z wpisu; przegląd nie pokazał więcej). Warnings: brak.
 
 Decyzje (auto), szczegóły w Design Notes: `check-smoke` ma kroki `1`–`5` i `user-data` (sprawdzenia danych użytkownika z nagłówka); wynik kroku z rekordów `Complete-SmokeStep` przez mapę nazwa → krok (FAIL > NOT-APPLICABLE > PASS) i granice `Begun`/`Ended`; `check-supervise` ma kroki `0`–`16` (wzór 3.11), `12` i `14` bez `-Netflix` to `NOT-APPLICABLE`, `11` bez ocenionego biegu to `COULD-NOT-RUN`; kody powodów (`lock`, `busy`, `no-profile`, `limit`, `no-session`) z początku dzisiejszych tekstów, inny tekst bez powodu; przypadek dziecka na zajętym `foreground.lock` w obu checkach (w `check-smoke` z pustym exe i `LOCALAPPDATA` w folderze tymczasowym); 23 pozycje mapy: 21 `live-only`, 2 `gap` (`check-supervise#2`, `#6`; owner `epic-luki-mapy`); `run`: `check-smoke.ps1 -Publish`, `check-supervise.ps1 -Netflix`. Bez nowego wpisu DW. Dev nie uruchamia pełnej bramki: self-testy, polecenie AST, `check-checks-module -NoDesktop`, test mapy na inwentarzu `3.11-merge-gate` i jeden zawężony `dotnet test --filter "Category!=Desktop&(...)"`. Etap planu nie uruchomił `dotnet test`, bramki ani żywego checku; pełne wyjście biegów planu: `%TEMP%\mediastation-briefs\3.12-plan-test-1..4.log` (czerwonych testów brak).
