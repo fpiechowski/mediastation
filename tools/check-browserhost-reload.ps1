@@ -36,6 +36,14 @@
     Evidence (`measurements.jsonl`, a screenshot after each step) goes to `logs\browserhost-reload-evidence-<ts>`.
     Exit code: 0 = PASS, 1 = FAIL, 2 = undecided or could not run.
 
+    Steps (AD-22): `$Steps` is `1` to `3` (the numbered items above) and `log` (the allowed warn/error entries of the whole run). The run prints
+    one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `Evidence:` line and the `VERDICT` line. Step `2` prints COULD-NOT-RUN
+    when no pass hit the window, and step `3` when step `2` had no hit or no pass of step `3` hit it (the verdict `undecided`), each with no
+    new problem. A run that ends early prints the lines it lacks: the step at work gets FAIL (after `run aborted`), each other step
+    COULD-NOT-RUN (with the reason `lock` while foreground.lock is held). A run that could not run prints COULD-NOT-RUN for each step before the
+    `VERDICT could not run` line. The check has no `-SelfTest` (it is on the LiveOnly list of CheckInventoryTests). tools/coverage-map.json has an
+    item for each step.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-reload.ps1
 #>
@@ -50,6 +58,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+# The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
+$Steps = @('1', '2', '3', 'log')
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
@@ -106,7 +117,27 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 # Guard: this script only ever touches its own throwaway profile.
 if ($AppId -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-check') { throw "Refusing to use profile $profileDir." }
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason"; exit 2 }
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+$currentStep = ''
+
+function Write-MissingSteps {
+    # A run that ends early still gives every declared step its line (AD-22): -InProgress (the step at work, '' for none) FAIL,
+    # each other step without a line COULD-NOT-RUN with -Reason ('' or 'lock'). After a full run it writes nothing.
+    param([string]$InProgress = '', [string]$Reason = '')
+    foreach ($step in $Steps) {
+        if ($stepLedger.Contains($step)) { continue }
+        if ($step -ceq $InProgress) { Write-StepResult -Id $step -Result 'FAIL' -Ledger $stepLedger }
+        else { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason -Ledger $stepLedger }
+    }
+}
+
+function Stop-CouldNotRun {
+    # Every "could not run" of this script ends here: the missing STEP lines, then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-MissingSteps -InProgress '' -Reason $StepReason
+    Write-Host "VERDICT could not run: $Reason"
+    exit 2
+}
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 
@@ -281,7 +312,7 @@ if (-not (Test-Path -LiteralPath $sampleManifest)) { Stop-CouldNotRun "no sample
 if (-not (Test-Path -LiteralPath $appsPath)) { Stop-CouldNotRun "$appsPath does not exist" }
 # The wait can be long, so the checks of what it may overwrite come after it.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
 if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
@@ -302,6 +333,8 @@ $app = $null
 $hit = $false
 $silentHit = $false
 try {
+    $currentStep = '1'
+    $problemsBefore = $problems.Count
     Note "install copy $installApp"
     [void](New-Item -ItemType Directory -Path $installRoot -Force)
     Copy-Item -LiteralPath $publishDir -Destination $installApp -Recurse -Force
@@ -358,8 +391,11 @@ try {
     if ($hellosAfter -ne $hellos) { Problem "pageHello count changed: $hellos -> $hellosAfter" }
     if ($lost -ne 0) { Problem "cdpLost x$lost on the same document" }
     Save-Evidence -Stage 'same-document' -Window $window -Extra @{ before = $before; after = $after; pageReloaded = $reloaded; cdpDocumentReplaced = $replaced; pageHello = $hellosAfter; cdpLost = $lost }
+    Write-StepResult -Id '1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
     # 2. Replaced document: the commit has to fall between the wake and the script registration on the new session.
+    $currentStep = '2'
+    $problemsBefore = $problems.Count
     for ($swap = 1; $swap -le $SwapAttempts -and -not $hit; $swap++) {
         Note ("=== 2. replaced document, pass {0} of {1} ===" -f $swap, $SwapAttempts)
         Wait-WakeGate
@@ -392,8 +428,11 @@ try {
         if ($stateBefore -notmatch '(?i)^background$') { Problem "the tile's state before the reload is $stateBefore, expected background" }
         Save-Evidence -Stage 'replaced-document' -Window $window -Extra @{ before = $before; after = $after; pass = $swap; pageReloaded = $reloaded; cdpLost = $lost; stateBeforeReload = $stateBefore; pageHello = $hello.data }
     }
+    Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } elseif (-not $hit) { 'COULD-NOT-RUN' } else { 'PASS' }) -Ledger $stepLedger
 
     # 3. Missing hello: the reload lands on a silent document, the tile fails at the deadline and J4 restores the app.
+    $currentStep = '3'
+    $problemsBefore = $problems.Count
     if ($hit) {
         # From here on one cdpLost is expected; steps 1 and 2 asserted a zero count themselves.
         $allowed += 'cdpLost'
@@ -438,11 +477,11 @@ try {
             Note 'injected OK (Uruchom ponownie)'
             Send-Key -Vk 0x0D
             if (-not (Wait-For -Seconds ($HelloSeconds + 20) -Condition { (Get-Count -App $app -Msg 'pageHello') -gt $hellosAtLoss })) { Problem "J4: no new pageHello within $($HelloSeconds + 20)s" }
-            $steps = @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesMark | Where-Object { $_.data.appId -eq $AppId } | ForEach-Object { ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() })
-            $stoppingAt = [array]::IndexOf($steps, 'failed>stopping')
-            $foregroundAt = [array]::LastIndexOf($steps, 'starting>foreground')
+            $j4Changes = @(Get-RunEntries -ProcessId $app.Id -Msg 'appStateChanged' | Select-Object -Skip $changesMark | Where-Object { $_.data.appId -eq $AppId } | ForEach-Object { ('{0}>{1}' -f $_.data.from, $_.data.to).ToLowerInvariant() })
+            $stoppingAt = [array]::IndexOf($j4Changes, 'failed>stopping')
+            $foregroundAt = [array]::LastIndexOf($j4Changes, 'starting>foreground')
             $restartHello = Get-RunEntries -ProcessId $app.Id -Msg 'pageHello' | Select-Object -Last 1
-            Note ("J4: appStateChanged [{0}], last pageHello {1}" -f ($steps -join ', '), ($restartHello.data | ConvertTo-Json -Compress))
+            Note ("J4: appStateChanged [{0}], last pageHello {1}" -f ($j4Changes -join ', '), ($restartHello.data | ConvertTo-Json -Compress))
             if ($stoppingAt -lt 0) { Problem 'J4: no appStateChanged failed>stopping' }
             if ($foregroundAt -le $stoppingAt) { Problem 'J4: no appStateChanged starting>foreground after failed>stopping' }
             $j4Entries = @(Get-RunEntries -ProcessId $app.Id | Select-Object -Skip $j4Mark)
@@ -463,13 +502,17 @@ try {
             if ($restartHello.data.webdriver -ne $false) { Problem 'J4: pageHello.webdriver is not false after the restart' }
             if ((Get-Count -App $app -Msg 'cdpLost') -ne 1) { Problem 'J4: another cdpLost after the restart' }
             $newWindow = Get-RunEntries -ProcessId $app.Id -Msg 'appWindowAttached' | Select-Object -Last 1
-            Save-Evidence -Stage 'j4-restored' -Window ([IntPtr]([int64]$newWindow.data.hwnd)) -Extra @{ steps = $steps; pageHello = $restartHello.data }
+            Save-Evidence -Stage 'j4-restored' -Window ([IntPtr]([int64]$newWindow.data.hwnd)) -Extra @{ steps = $j4Changes; pageHello = $restartHello.data }
         }
     }
+    Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } elseif (-not $silentHit) { 'COULD-NOT-RUN' } else { 'PASS' }) -Ledger $stepLedger
 
+    $currentStep = 'log'
+    $problemsBefore = $problems.Count
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     Assert-Levels -Entries $entries
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; replacedDocumentReached = $hit; missingHelloReached = $silentHit; problems = @($problems) })
+    Write-StepResult -Id 'log' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
@@ -491,6 +534,8 @@ finally {
     }
 }
 
+# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest COULD-NOT-RUN.
+Write-MissingSteps -InProgress $currentStep
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {
