@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-browserhost-tracer, -cdp-reset i -reconnect'
 type: feature
 ticket: 7
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: 'c8d68b2ccd7cb73403a6ed496677614ff53054c5'
 route: full
 route_source: pinned
