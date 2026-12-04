@@ -4638,3 +4638,12 @@ severity: low
 reason: Krok `coverage-map` biegnie w hoście bramki. Check ze składnią tylko z PowerShell 7 daje `FAIL <check>: the file has a syntax error` tylko w 5.1, więc ten sam commit ma inny werdykt bramki w pwsh i w 5.1. Dziś bramka biegnie w pwsh 7 (brief, merge checks), a checki biegną w obu edycjach. Zakres poprawki: zdanie w `.DESCRIPTION` i w schemacie, że werdykt kroku zależy od hosta bramki, albo bieg testu mapy w obu edycjach (dwa kroki, jak czyste checki).
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
+
+### DW-NEW-3.4-1: Nic nie sprawdza, że linie `CASE SKIP` zgadzają się z `NODESKTOP excluded=<n>` i z gałęziami bez Edge i bez pwsh.
+origin: 3.4 (`Write-CaseResult`), 2026-12-04 (auto), Review 3.4; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1` (pętla `CASE SKIP ...: -NoDesktop`, gałęzie `msedge.exe not found` i `port 9228 is busy`), `tools/check-run-entries.ps1` (gałąź `pwsh is not installed`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-write-caseresult-jedna-linia-case-w-self-testach-i-czystych-plan.md` (`## Review Triage Log`)
+severity: medium (przed zmianą też nic tego nie sprawdzało)
+reason: Bramka czyta z `check-checks-module -NoDesktop` tylko ostatnią linię `NODESKTOP excluded=<n>`. Gdy ktoś usunie pętlę linii `CASE SKIP` albo zmieni filtr `fetch-interceptor-*`, bieg zostaje zielony, a inwentarz 3.5 gubi pominięte przypadki. Gałęzie bez Edge i bez pwsh nie mają żadnej asercji (maszyna ALDER ma oba). Nowy przypadek w `check-checks-module` zmieniłby liczby „po” z planu 3.4, a `run-gates.ps1` jest w Never tego ticketu.
+owner: ticket 3.6 (liczenie pominięć): porównać liczbę linii `CASE SKIP` z `NODESKTOP excluded=<n>` i z `DEFERRED excluded=<n>`
+status: open
