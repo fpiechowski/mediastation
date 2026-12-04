@@ -3,14 +3,14 @@ title: 'Inwentarz Vitest i node --test oraz liczenie pominięć każdego runnera
 type: feature
 ticket: 6
 created: '2026-12-04'
-status: ready-for-dev
+status: built
 baseline_revision: 'dd464292a45ffd242a7fa25dc15389c4377c6995'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -107,9 +107,59 @@ Przypadek bez własnego inwentarza dostaje inwentarz wygenerowany z mapy przed z
 
 ## Implementation Notes
 
+Etap dev, 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), w worktree `liquid-gale`, baza `dd464292a45ffd242a7fa25dc15389c4377c6995`.
+
+**Pliki zmienione:**
+- `tools/run-all-check-selftests.ps1` -- `node --test` dostaje drugi reporter `junit` do `<OutputDir>\node-test.junit.xml` (konsola zostaje `spec`); opis.
+- `tools/run-gates.ps1` -- wiersz `npm-test` z `--reporter=default --reporter=json "--outputFile.json={vitestreport}"`; stałe `$allowedSkipReasons`, `$vitestStepRunners`, `$runnerOrder`; nowe funkcje `Get-PathBelow`, `Get-RunnerRecords`, `Get-ResultProblems`, `Get-VitestInventory`, `Get-NodeInventory`, `Get-InventoryCounts`, `Get-CountLine`, `Get-StubVitestReport`; `Get-CaseRecords` zwraca też `Skips`; `Get-GateSteps` dostaje `-LogDir` i podstawia `{vitestreport}`; `Invoke-GateStep`: gałąź Vitest, JUnit w `selftests`, reguła pominięć w `selftests` i w czystych checkach, porównania DW-428; linie `RUNNER` po `DOTNET`; zaślepki (raport JSON, JUnit, 15 linii `-NoDesktop`, przypadki macierzy); 9 nowych przypadków, `all-pass` rozszerzony; `.DESCRIPTION`.
+- `tools/test-coverage-map.ps1` -- pięć plików inwentarza (`dotnet`, `vitest`, `vitest-edge`, `node`, `cases`), `$pathNamePattern`, reguła nazw dla trzech runnerów, `RemoveFiles` w przypadkach, 3 zmienione i 10 nowych przypadków (86).
+- `tools/coverage-map.schema.md`, `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-428 done).
+
+**Decyzje dev (auto, 2026-12-04):**
+- Argument reportera to `"--outputFile.json={vitestreport}"` (cały argument w cudzysłowie), nie `--outputFile.json="{vitestreport}"` z Code Map: ta forma przeszła sondę planu (`3.6-plan-npmprobe.ps1`, ścieżka ze spacją w 5.1 i w pwsh). Test xUnit sprawdza tę formę.
+- Plik inwentarza Vitest i `node` powstaje, gdy raport da się odczytać, także przy problemach (np. plik testowy bez testu): mapa widzi wtedy „is not in the inventory”, nie „no inventory”. Brak raportu albo raport nie-JSON/nie-XML: brak pliku, `RUNNER ... n/a`.
+- Linie `RUNNER` liczone z plików inwentarza po wszystkich krokach (rekordy z linii pliku; `selftest` i `check` z filtrem `"runner"` w `cases.jsonl`).
+- `Get-CaseRecords` zwraca `Skips`; reguła pominięć stoi w `Invoke-GateStep` (blok `selftests` i blok `$Step.Pure`), liczniki `-NoDesktop` i `deferred DW-409` w tym samym bloku, po odczycie `NODESKTOP` z poprzedniej gałęzi.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-04 — Review pass
+- verdicts: 29 findings — high 0, medium 0, low 20, false 8, maybe-false 1
+- lenses: blind-hunter (12), edge-case-hunter (6), verification-gap (5 + 2 inne), intent-alignment (4 odchylenia opisowe)
+- findings:
+  - `[low]` `[patch]` blind-hunter: `<SHA>` w zamkniętym DW-428 — wpisano SHA `0876f09f6e32c3be2c81012b00b1f7bde9149201` (commit `8fc0fcc`).
+  - `[low]` `[reject]` blind-hunter: brak testu na prawdziwym wyjściu reporterów — prawdziwy bieg bramki (`RUNNER vitest passed=2452`, `RUNNER node passed=44`, GATE PASS) jest dowodem ścieżki zielonej; test automatyczny wpisany jako DW-NEW-3.6-2.
+  - `[low]` `[patch]` blind-hunter: zdanie „console lines do not change” w `run-all-check-selftests.ps1` za mocne — poprawione: bez zmiany zostają kod wyjścia i linia `PASS|FAIL node --test`.
+  - `[low]` `[reject]` blind-hunter: część strażników (status `failed`, plik poza `web/`, raport bez `testResults`, `<failure>`, powtórzona nazwa i inne) nie ma przypadku self-testu — macierz ticketu przypina 9 przypadków i liczby 43 i 86, dodanie przypadków zmienia kontrakt; zapisane jako DW-NEW-3.6-1.
+  - `[low]` `[reject]` blind-hunter: reguła pominięć w `check-checks-module` testowana tylko po stronie dozwolonej — jak wyżej, DW-NEW-3.6-1. Porażka bramki na maszynie bez Edge albo pwsh to zamierzony skutek DW-428.
+  - `[false]` `[reject]` blind-hunter: pomocnik mapy zawsze pisze `vitest-edge.jsonl`, bramka nie — Design Notes i plan każą generatorowi pisać pięć plików, a bramce nie pisać pliku bez kroku `npm-test-edge`; to dwie różne rzeczy.
+  - `[low]` `[patch]` blind-hunter: testy tekstu `RunGatesScriptTests` — wymaga ich opis ticketu; poprawiony tylko komunikat asercji o `npm-test-edge` (wskazuje epik, który dodaje krok).
+  - `[low]` `[reject]` blind-hunter: wzór ścieżki przepuszcza `../x`, `a//b` — bramka nie tworzy takich nazw, nazwa dałaby „is not in the inventory”; poprawka dodaje wzór i przypadki (liczba 86 przypięta).
+  - `[low]` `[reject]` blind-hunter: ` > ` w nazwie testu scala dwa testy — forma nazwy to AD-22, a scalenie w jeden rekord (`rows`) jest zasadą planu.
+  - `[false]` `[reject]` blind-hunter: linia `RUNNER` miesza jednostki — jednostka każdego runnera jest w Design Notes i w `.DESCRIPTION`; klucze rekordu piszą `[ordered]`, więc kolejność kluczy jest stała.
+  - `[low]` `[reject]` blind-hunter: test xUnit z `JsonNode` ciężki i tylko po stronie PASS — przypadki ujemne są w self-teście mapy (86 przypadków, `MinimumCases` pilnuje liczby); koszt testu to dwa biegi po kilka sekund.
+  - `[low]` `[reject]` blind-hunter: drobne niespójności dokumentacji (przykład z `...`, kolejność `RUNNER` w nagłówku) — kosmetyka, bez szkody.
+  - `[low]` `[patch]` edge-case-hunter: `<SHA>` w DW-428 — jak wyżej.
+  - `[low]` `[patch]` edge-case-hunter: kod nazywa tak samo zagnieżdżone `<testcase>` (podtest dostaje nazwę rodzica), a dokumentacja mówiła tylko o `<testsuite>` — poprawiono `.DESCRIPTION` i schemat.
+  - `[maybe-false]` `[reject]` edge-case-hunter: junction, dowiązanie albo nazwa 8.3 w `$repoRoot` — nie rozstrzygnięte; gdyby prawdziwe, to `low` (głośna porażka kroku z nazwą pliku); bieg bramki w worktree przeszedł.
+  - `[low]` `[reject]` edge-case-hunter: wzór ścieżki a `..` i puste segmenty — duplikat wiersza o wzorze ścieżki.
+  - `[low]` `[reject]` edge-case-hunter: brak statusu w raporcie Vitest daje ogólny komunikat „failed” — kosmetyka komunikatu.
+  - `[false]` `[reject]` edge-case-hunter: cytowanie `--test-reporter-destination="<ścieżka>"` psuje się przy końcowym `\` albo cudzysłowie — wartość to pełna ścieżka pliku `node-test.junit.xml`, bez końcowego `\`, a cudzysłów nie występuje w nazwie pliku Windows.
+  - `[low]` `[reject]` verification-gap: JUnit prawdziwego runnera sprawdza tylko zaślepka — DW-NEW-3.6-2; prawdziwy bieg bramki jest w Verification.
+  - `[low]` `[reject]` verification-gap: prawdziwy kształt raportu Vitest tylko w zaślepce — DW-NEW-3.6-2; ten sam dowód.
+  - `[low]` `[reject]` verification-gap: scalanie powtórzonej nazwy (`rows=2`) bez przypadku — DW-NEW-3.6-1; prawdziwy bieg ma jedną powtórzoną nazwę (2453 testy, 2452 rekordy).
+  - `[low]` `[reject]` verification-gap: strażnicy i mapowanie statusu bez przypadków — DW-NEW-3.6-1.
+  - `[low]` `[reject]` verification-gap: niedozwolone pominięcie w samym `check-checks-module` bez przypadku — DW-NEW-3.6-1.
+  - `[false]` `[reject]` verification-gap (inne): `check-checks-module` nie drukuje `DEFERRED excluded` ani `deferred DW-409` — zamierzone: brak linii znaczy 0, a przypadek `deferred-skip` sprawdza regułę na zaślepce.
+  - `[low]` `[patch]` verification-gap (inne): `<SHA>` w DW-428 — jak wyżej.
+  - `[false]` `[reject]` intent-alignment: osobne zaślepki zamiast jednej z trzema pominięciami — macierz planu przypina osobne przypadki, każdy daje `GATE FAIL`.
+  - `[false]` `[reject]` intent-alignment: zakres szerszy niż opis (DW-428, FAIL dla `failed`, forma nazw) — DW-428 to carry-over z briefu, a forma nazw i FAIL dla `failed` są w Boundaries planu.
+  - `[false]` `[reject]` intent-alignment: jednostki `RUNNER` a `DOTNET` — decyzja w Design Notes (linia `DOTNET` zostaje bez zmian).
+  - `[false]` `[reject]` intent-alignment: dowód na prawdziwym biegu — jest w `## Verification` (bramka, `npm test`, `node --test`, `dotnet test`).
+- patch: `[low]` ×4 (SHA, zdanie o konsoli, komunikat asercji, opis zagnieżdżonych testów), commit `8fc0fcc`; po poprawkach powtórzono self-testy bramki, `dotnet test` i bramkę (patrz `## Verification`).
+- defer: DW-NEW-3.6-1 i DW-NEW-3.6-2 w `deferred-work.md`.
 
 ## Design Notes
 
@@ -163,8 +213,50 @@ Vitest: `test` = ścieżka `testResults[].name` względem `<repo>/web/` (prefiks
 
 Etap planu nie uruchomił `dotnet test` ani bramki; czasy bazowe bramki pochodzą z `3.5-dev-2-gate.log` (commit `2fa88a0`, ten sam kod narzędzi co baza).
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; logi w `%TEMP%\mediastation-briefs\`):**
+
+Commit kodu funkcji: `0876f09f6e32c3be2c81012b00b1f7bde9149201`. Commit poprawek przeglądu (komentarze, dokumentacja, komunikat asercji, wpisy DW): `8fc0fcc2405ac2de4a2216db7fd573f5b8724629`. Pliki `tools/test-coverage-map.ps1`, `web/` i testy `node` nie zmieniły się między tymi commitami, więc biegi map-testu, `npm test` i `node --test` z `0876f09` dotyczą też `8fc0fcc`.
+
+| Polecenie (jak uruchomione) | Commit | Exit | Wynik |
+|---|---|---|---|
+| `git merge-base --is-ancestor dd464292a45ffd242a7fa25dc15389c4377c6995 HEAD` | `3028c6b` | 0 | worktree na bazie |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-coverage-map.ps1 -SelfTest` (`3.6-dev-map-51.log`) | `0876f09` | 0 | `SELFTEST PASS: 86 cases` |
+| `pwsh -NoProfile -File tools/test-coverage-map.ps1 -SelfTest` (`3.6-dev-map-7.log`) | `0876f09` | 0 | `SELFTEST PASS: 86 cases` |
+| `npm test` w `web/` (`3.6-dev-test-1.log`) | `0876f09` | 0 | 2453 passed, 0 failed, 0 skipped; czerwonych testów brak |
+| `node --test tools/netflix-probe-common.test.mjs tools/probe-slow-netflix.test.mjs` (`3.6-dev-test-2.log`) | `0876f09` | 0 | pass 44, fail 0, skipped 0, todo 0; czerwonych testów brak |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` (`3.6-dev-gst-51-b.log`) | `8fc0fcc` | 0 | `SELFTEST PASS (43 cases)` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` (`3.6-dev-gst-7-b.log`) | `8fc0fcc` | 0 | `SELFTEST PASS (43 cases)` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (pełne wyjście `3.6-dev-test-4.log`; wcześniejszy bieg na `0876f09`: `3.6-dev-test-3.log`, ten sam wynik) | `8fc0fcc` | 0 | total 6084, failed 0, skipped 0; czerwonych testów brak |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.6-dev-2` (`3.6-dev-gate-2.log`; wcześniejszy bieg `-Ref 3.6-dev` na `0876f09`: `3.6-dev-gate.log`, ten sam wynik) | `8fc0fcc` | 0 | `GATE PASS` |
+
+Wyniki biegu bramki (`3.6-dev-gate-2.log`): `DOTNET passed=6084 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3661 failed=0 skipped=0`, `RUNNER vitest passed=2452 failed=0 skipped=0`, `RUNNER node passed=44 failed=0 skipped=0`, `RUNNER selftest passed=54 failed=0 skipped=0`, `RUNNER check passed=1212 failed=0 skipped=30` (dokładnie pięć linii, bez `RUNNER vitest-edge`); `CHECKS runs=14 failed=0 desktopExcluded=30`; `MAP covered=2 live-only=4 gap=0`.
+
+Inwentarz tego biegu (`3.6-dev-2-gate\inventory`): pliki `cases.jsonl`, `dotnet.jsonl`, `node.jsonl`, `vitest.jsonl`; linie 1296 (`cases` = 54 + 1212 + 30), 3661, 44, 2452 (równe sumom `passed+failed+skipped` linii `RUNNER`); `vitest.jsonl` ma 282 rekordy `PASS` z `shell/src/` i jeden rekord z `rows` 2 (raport ma 2453 testy, 2452 różne nazwy); `node.jsonl` ma rekord `tools/netflix-probe-common.test.mjs#resumeFromModel: a movie and an episode ...` z `PASS`.
+
+Czas bramki (AC 3), `3.5-dev-2-gate.log` → `3.6-dev-gate-2.log`: suma kroków 1040,9 s → 1110,0 s (+69,1 s); `npm-test` 17,6 s → 18,2 s (+0,6 s); `selftests` 434,2 s → 437,2 s (+3,0 s); `coverage-map` 2,1 s → 3,3 s (+1,2 s); `dotnet-test` 202,0 s → 265,7 s (+63,7 s). Pierwszy bieg (`3.6-dev-gate.log`): suma 1105,7 s (+64,8 s), `dotnet-test` 263,6 s. Wzrost sumy leży w kroku `dotnet-test`: testy `RunGatesSelfTestTests` i `CoverageMapTestScriptTests` biegną teraz po 43 i 86 przypadków i dochodzi jeden test xUnit z dwoma hostami. Reportery (`npm-test`, `selftests`) kosztują poniżej 4 s. Sumy ponad ok. 60 s (AC 3: nie porażka ticketu): do decyzji Epic Leada.
+
+**Live (not-applicable: live checks off):** żaden punkt ticketu nie wymaga aplikacji, okna ani żywego checku; każdy punkt `not-applicable`, powód `live checks off`. Etap weryfikacji wyłączony.
+
 ## Auto Run Result
 
 Status: ready-for-dev. Etap planu (bmad-build-auto, `3.6 full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `dd464292a45ffd242a7fa25dc15389c4377c6995` (przodek HEAD, sprawdzone). Plan przeszedł bramkę READY FOR DEVELOPMENT po jednej poprawce (niejasny opis `Get-CaseRecords` w Code Map). Bez zmian kodu, bez `dotnet test`, bez bramki; biegi bazowe w tabeli „Record of the runs (plan stage)”: `npm test` (2453 passed) i `node --test` (44 pass), oba exit 0, czerwonych testów brak.
 
 **Decyzje (auto):** linia `RUNNER <runner> passed= failed= skipped=` dla `dotnet`, `vitest`, `node`, `selftest`, `check` (`vitest-edge` tylko z krokiem `npm-test-edge`), liczona z plików inwentarza, między `DOTNET` a `CHECKS`; `DOTNET` bez zmian. Pliki `vitest.jsonl` i `node.jsonl` w kształcie `dotnet.jsonl`; raport JSON Vitest argumentem `npm-test` (`{vitestreport}`), JUnit `node --test` z runnera self-testów. `SKIP` poza `-NoDesktop` i `deferred DW-409` w `check-checks-module` to FAIL kroku; `dotnet` bez zmian. DW-428: liczba linii `-NoDesktop` = `NODESKTOP excluded`, `deferred DW-409` = `DEFERRED excluded` (brak linii = 0); `WriteInventoryOfTheMap` zna trzy nowe runnery. Mapa bez zmian. Szczegóły: `## Design Notes`.
+
+---
+
+Status: built. Etap dev (bmad-build-auto, `3.6 full`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `dd464292a45ffd242a7fa25dc15389c4377c6995`.
+
+**Co zrobiono:** `npm-test` pisze raport JSON Vitest, a runner self-testów pisze raport JUnit `node --test`. Bramka zamienia je w `inventory\vitest.jsonl` i `inventory\node.jsonl`, liczy pominięcia każdego runnera (FAIL kroku poza `-NoDesktop` i `deferred DW-409` w `check-checks-module`), porównuje liczbę linii `CASE SKIP` z `NODESKTOP` i `DEFERRED` (DW-428) i drukuje pięć linii `RUNNER` między `DOTNET` a `CHECKS`. Test mapy czyta pięć plików inwentarza i sprawdza formę nazw `vitest`, `vitest-edge`, `node`. `vitest-edge`: tylko miejsce w `$vitestStepRunners`, bez kroku, pliku i linii.
+
+**Pliki (commity `0876f09`, `8fc0fcc`):** `tools/run-gates.ps1`, `tools/run-all-check-selftests.ps1`, `tools/test-coverage-map.ps1`, `tools/coverage-map.schema.md`, `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-428 `done`, DW-NEW-3.6-1 i DW-NEW-3.6-2), ten plan.
+
+**Przegląd (thorough, 4 lensy):** 29 findings — high 0, medium 0, low 20, false 8, maybe-false 1. Poprawki (patch): 4 × low (SHA w DW-428, zdanie o konsoli `node --test`, komunikat asercji `npm-test-edge`, opis nazw zagnieżdżonych testów `node`). Odrzucone (reject): 25, każdy z powodem w `## Review Triage Log`; dwa wpisy `deferred-work.md` zbierają brakujące przypadki self-testu (DW-NEW-3.6-1) i test prawdziwego wyjścia reporterów (DW-NEW-3.6-2). Odroczone w frontmatter planu: brak.
+
+**`followup_review_recommended: false`** (żaden `high`, żaden `medium` nie został poprawiony).
+
+**Weryfikacja:** tabela w `## Verification`: self-testy map-testu (86) i bramki (43) w 5.1 i w pwsh, `npm test` (2453 passed), `node --test` (44 pass), `dotnet test --filter "Category!=Desktop"` (6084 passed, 0 failed, 0 skipped), bramka `GATE PASS` na `8fc0fcc` z pięcioma liniami `RUNNER` zgodnymi z plikami inwentarza. Live: `not-applicable`, powód `live checks off`.
+
+**Do decyzji Epic Leada:** wzrost czasu bramki o ok. 69 s (AC 3: ok. 60 s) leży w `dotnet-test` (+63,7 s), nie w reporterach (+0,6 s `npm-test`, +3,0 s `selftests`); `coverage-map` 3,3 s. Bramka na maszynie bez Edge albo pwsh padnie na regule pominięć (zamierzony skutek DW-428). Argument reportera ma formę `"--outputFile.json={vitestreport}"` (cały argument w cudzysłowie), nie `--outputFile.json="{vitestreport}"` z Code Map.
+
+**Ryzyka resztkowe:** brak automatycznego testu prawdziwego wyjścia reporterów (DW-NEW-3.6-2) i części strażników (DW-NEW-3.6-1); pełny bieg bramki jest dowodem dla ścieżki zielonej.
