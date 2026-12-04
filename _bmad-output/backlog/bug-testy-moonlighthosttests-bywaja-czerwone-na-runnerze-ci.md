@@ -12,7 +12,7 @@ risk: medium
 severity: P1
 tracker_id: "MED-88"
 remote: "nimbalyst://MED-88"
-tracker_status: to-do
+tracker_status: backlog
 ---
 
 # Testy `MoonlightHostTests` bywają czerwone na runnerze CI: `Rig.AdvanceUntil` ma 10 s deadline zegarowy (DW-420)
