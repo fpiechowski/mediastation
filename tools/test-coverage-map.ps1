@@ -73,7 +73,7 @@ $stepIdPattern = '^[0-9A-Za-z][0-9A-Za-z-]*\z'
 $checkItemPattern = '^(check-[a-z0-9-]+)#([0-9A-Za-z][0-9A-Za-z-]*)\z'
 $desktopItemPattern = '^desktop:\S+\z'
 # Ticket 3.5 (AD-22, "Inventory of the gate"): the forms of the test ids that the map test checks, the results of an inventory record and the two editions of a self-test.
-$dotnetIdPattern = '^[^\s()]+\.[^\s()]+\.[^\s()]+\z'
+$dotnetIdPattern = '^[^\s()\[\]]+\.[^\s()\[\]]+\.[^\s()\[\]]+\z'
 $caseIdPattern = '^check-[a-z0-9-]+#\S(?:.*\S)?\z'
 $resultPattern = '^(PASS|FAIL|SKIP)\z'
 $editions = @('5.1', '7')
@@ -568,7 +568,7 @@ function Invoke-SelfTest {
         @{ Name = 'inventory-dotnet-skipped'; Text = 'did not pass'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Inventory = @{ dotnet = $dotnetA.Replace('PASS', 'SKIP'); cases = '' }; Code = 1; Fail = @('check-fake#1') }
         @{ Name = 'inventory-no-dotnet-file'; Text = 'no inventory for runner dotnet'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Inventory = @{ cases = '' }; Code = 1; Fail = @('check-fake#1') }
         @{ Name = 'inventory-name-case'; Text = 'is not in the inventory'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Inventory = @{ dotnet = $dotnetA.Replace('A.B.C', 'A.B.c'); cases = '' }; Code = 1; Fail = @('check-fake#1') }
-        @{ Name = 'inventory-bad-dotnet-name'; Text = 'is not dotnet:Namespace.Class.Method'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap.Replace('dotnet:A.B.C', 'dotnet:A.B.C(x: 1)'); Code = 1; Fail = @('check-fake#1') }
+        @{ Name = 'inventory-bad-dotnet-name'; Text = 'is not dotnet:Namespace.Class.Method'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap.Replace('"dotnet:A.B.C"', '"dotnet:A.B.C(x: 1)","dotnet:A.B.C[0]"'); Code = 1; Fail = @('check-fake#1'); Has = @('FAIL check-fake#1: the test name "dotnet:A.B.C(x: 1)" is not dotnet:', 'FAIL check-fake#1: the test name "dotnet:A.B.C[0]" is not dotnet:') }
         @{ Name = 'inventory-check-runner'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = '{"schemaVersion":1,"items":[{"id":"check-fake#1","status":"covered","tests":["check:check-dpad-verdict#case-a"]}]}'; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
         @{ Name = 'inventory-bad-line'; Text = 'cases.jsonl line 1'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = $oneItemMap; Inventory = @{ dotnet = $dotnetA; cases = ('not json' + "`n") }; Code = 1; Fail = @('inventory') }
         @{ Name = 'map-bom'; Text = 'the file has a BOM'; Kind = 'text'; MapText = $realMapText; Bom = $true; Code = 1; Fail = @('map') }

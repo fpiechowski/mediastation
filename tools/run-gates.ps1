@@ -426,7 +426,7 @@ function Get-StubScript {
         if ($Case -ne 'no-pause-output') {
             foreach ($edition in @('5.1', '7')) {
                 $line = if ($Case -eq 'dw217' -and $edition -eq '7') { $dw217Line } else { 'stub output of the pause self-test' }
-                $text += "; Set-Content -LiteralPath '" + (Join-Path $SelfTestsDir ($dw217Check + '-' + $edition + '.out.txt')).Replace("'", "''") + "' -Value @('" + $line + "', 'CASE PASS stub-selftest-case')"
+                $text += "; Set-Content -LiteralPath '" + (Join-Path $SelfTestsDir ($dw217Check + '-' + $edition + '.out.txt')).Replace("'", "''") + "' -Value @('" + $line + "', 'CASE PASS stub-selftest-case'" + $(if ($Case -eq 'bad-case-line' -and $edition -eq '7') { ", 'CASE OK stub-selftest-case'" } else { '' }) + ')'
             }
         }
     }
@@ -450,8 +450,11 @@ function Get-StubScript {
         if ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $code = 1 }
         # Ticket 3.5: every pure check prints a line CASE. The case bad-case-line prints a line that is not a CASE line in one step and the same case twice in another.
         if ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE OK stub-case'" }
+        elseif ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE FAIL stub-case'; Write-Output '    stub detail of the failure'" }
         elseif ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-login-step [5.1]') { $text += "; Write-Output 'CASE PASS stub-case'; Write-Output 'CASE PASS stub-case'" }
         else { $text += "; Write-Output 'CASE PASS stub-case'" }
+        # A case that the check leaves out with -NoDesktop is a line CASE SKIP with the reason (ticket 3.5: the record of it has the field reason).
+        if ($Step.StartsWith($noDesktopCheck + ' ')) { $text += "; Write-Output 'CASE SKIP stub-skipped-case: -NoDesktop'" }
         if ($Step.StartsWith($noDesktopCheck + ' ') -and -not ($Case -eq 'no-nodesktop-line' -and $Step -eq ($noDesktopCheck + ' [5.1]'))) { $text += "; Write-Output 'NODESKTOP excluded=15'" }
     }
     return $text + "; exit $code"
@@ -817,9 +820,9 @@ function Invoke-SelfTest {
     # The lines `PASS <check> [5.1|7] ` of the 14 steps of the pure checks (the case all-pass).
     $pureStepNames = @(foreach ($row in $pureCheckTable) { foreach ($edition in @('5.1', '7')) { 'PASS {0} [{1}] ' -f $row.Check, $edition } })
     $cases = @(
-        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS') + $pureStepNames; Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir', 'inventory\dotnet.jsonl', 'inventory\cases.jsonl'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test1","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"selftest","check":"check-netflix-pause","edition":"5.1"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"PASS"' }); Order = @('PASS check-log-append [7] ', 'PASS coverage-map ', 'CHECKS runs=', 'MAP covered=', 'GATE PASS') }
-        [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
-        [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test') }
+        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS') + $pureStepNames; Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir', 'inventory\dotnet.jsonl', 'inventory\cases.jsonl'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test1","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"selftest","check":"check-netflix-pause","edition":"5.1"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-checks-module","edition":"5.1","case":"stub-skipped-case","result":"SKIP","reason":"-NoDesktop"' }); Order = @('PASS check-log-append [7] ', 'PASS coverage-map ', 'CHECKS runs=', 'MAP covered=', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
+        [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
         [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'failed-test'; Stub = 'failed-test'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Breaks","result":"FAIL","rows":2' }) }
         [pscustomobject]@{ Name = 'no-trx'; Stub = 'no-trx'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'DOTNET passed=n/a', 'GATE FAIL'); Not = @('GATE PASS') }
@@ -829,7 +832,7 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'dw217'; Stub = 'dw217'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'DW-217:', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         [pscustomobject]@{ Name = 'no-pause-output'; Stub = 'no-pause-output'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'two-trx'; Stub = 'two-trx'; Exit = 'zero'; Has = @('DOTNET passed=4 failed=0 skipped=0 desktopExcluded=2', 'GATE PASS'); Not = @('FAIL ') }
-        [pscustomobject]@{ Name = 'pure-fail'; Stub = 'pure-fail'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7]', 'stub check-dpad-verdict [7] (pure-fail)', 'CHECKS runs=14 failed=1 desktopExcluded=30', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'pure-fail'; Stub = 'pure-fail'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7]', 'stub check-dpad-verdict [7] (pure-fail)', 'CHECKS runs=14 failed=1 desktopExcluded=30', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); FileHas = @(@{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"FAIL"' }) }
         [pscustomobject]@{ Name = 'no-nodesktop-line'; Stub = 'no-nodesktop-line'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [5.1]', 'no line "NODESKTOP excluded=<n>" in the log', 'CHECKS runs=14 failed=1 desktopExcluded=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         # Ticket 3.3 (AD-20, AD-22): the step coverage-map is the last step; its line `MAP covered=<n> live-only=<n> gap=<n>` is in the report before the verdict.
         # map-fail: the stub ends with code 1 and a gap, so the step is a FAIL and the report has the counts of the step. no-map-line: the stub ends with code 0 and prints no line, so the guard fails the step.
@@ -849,9 +852,9 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'trx-timeout'; Stub = 'trx-timeout'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'trx-aborted'; Stub = 'trx-aborted'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
         # Ticket 3.5 (AD-22, "Inventory of the gate"): the inventory of the run. trx-no-testmethod: a result whose testId has no TestMethod fails the step and no dotnet.jsonl is written.
-        # bad-case-line: a line that starts with CASE  but is not a CASE line, and a case printed twice, fail the step of the pure check that printed them; the other steps still run.
+        # bad-case-line: a line that starts with "CASE " but is not a CASE line, and a case printed twice, fail the step of the pure check that printed them; the other steps still run.
         [pscustomobject]@{ Name = 'trx-no-testmethod'; Stub = 'trx-no-testmethod'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'has no TestMethod', 'GATE FAIL'); Not = @('GATE PASS'); Present = @('inventory\cases.jsonl'); Absent = @('inventory\dotnet.jsonl') }
-        [pscustomobject]@{ Name = 'bad-case-line'; Stub = 'bad-case-line'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'not a CASE line of the form', 'FAIL check-dpad-login-step [5.1] ', 'printed twice', 'CHECKS runs=14 failed=2', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'bad-case-line'; Stub = 'bad-case-line'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'not a CASE line of the form', 'FAIL check-dpad-login-step [5.1] ', 'printed twice', 'FAIL selftests ', 'CHECKS runs=14 failed=2', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         # Ticket 3.1 (DW-418): the gate owns the -LogDir folder. Seed = the state of the folder before the child runs; Present and Absent = paths under the folder after it (`.` = the folder itself);
         # KeepFile and KeepText = a file that must keep its text.
         # logdir-stale: a folder of an earlier run (marker, old files, an old TRX file with a Failed result, an old inventory file with the test Old.Stale) is deleted, so no old file reaches the counts or the inventory (ticket 3.5, verify 4).
