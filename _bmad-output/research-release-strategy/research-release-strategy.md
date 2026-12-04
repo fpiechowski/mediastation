@@ -365,3 +365,18 @@ Wynik `recon_kit.py staleness` (okna w miesiącach: `api-behaviour` 1, `version-
 | [14], [17], [20] | `pattern` | **stale wg daty publikacji**; termin sprawdzenia minął: [14] 2010-12-01, [17] 2019-10-01, [20] 2024-07-01 | źródła kanoniczne; treść zweryfikowana na stronie 2026-12-04 ([14], [17] dosłownie) |
 
 Najwcześniejsza data ponownego sprawdzenia dla twierdzeń nie-stale: **2027-01-01**. `anchors` uruchomione później bez `--at` pokaże, które cytowane pliki zmieniły się od `0775b41`.
+
+## 10. Decyzje użytkownika (2026-12-05)
+
+- Rekomendacja a1 z §6 przyjęta. Użytkownik, 2026-12-05.
+  - Gałąź `release/x.y` powstaje z `master` w dniu wydania.
+  - Revert merge'y ticketów bez werdyktu `accepted`.
+  - `master` zostaje edge.
+- Reguła ścieżek P3 przyjęta. Użytkownik, 2026-12-05.
+- Kto używa wersji stabilnej (§7): przyszli użytkownicy, po upublicznieniu aplikacji. Użytkownik, 2026-12-05.
+  - Dziś jedyna instancja działa na kanale `release`.
+  - Kanał `prerelease` służy testom.
+- Wdrożenie. Program lead, auto, 2026-12-05.
+  - Tickety 1–5 i 7 szkicu §6.4 idą do Process Leada (skille i skrypty Leadów).
+  - Tickety 6 i 8 idą do backlogu (workflow `release.yml`, kontrola configu).
+  - Tickety 9 i 10 są pominięte do osobnej prośby użytkownika.
