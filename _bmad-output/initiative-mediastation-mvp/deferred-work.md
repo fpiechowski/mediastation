@@ -4705,7 +4705,7 @@ reason: te cztery checki (3.7–3.8) wypisują linie kroków w `try`, a ich `fin
 owner: epic-mapa-pokrycia (Epic Lead decyduje: osobny ticket albo 3.22)
 status: open
 
-### DW-NEW-3.13-1: `check-moonlight-host.ps1` rzuca wyjątek przy braku `MediaStation.exe`: kod 1 bez linii `VERDICT` i bez linii `STEP`.
+### DW-435: `check-moonlight-host.ps1` rzuca wyjątek przy braku `MediaStation.exe`: kod 1 bez linii `VERDICT` i bez linii `STEP`.
 origin: 3.13 (kroki i mapa: check-moonlight-host i check-moonlight-return), 2026-12-04 (auto), Plan 3.13; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-moonlight-host.ps1` (`throw "MediaStation.exe not found ..."` przed `Wait-ForegroundLock`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-moonlight-host-i-check-moonlight-return-plan.md` (`## Design Notes`)
