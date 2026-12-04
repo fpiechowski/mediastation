@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-native-tracer, -shell-long-title i -foreground-repor
 type: feature
 ticket: 10
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: '5da3c92cb7792c0ef5e740f74e82dc2b0c84e8db'
 route: full
 route_source: pinned
