@@ -3,19 +3,26 @@ title: 'Kroki i mapa: check-browserhost-e2e i -adopt'
 type: feature
 ticket: 9
 created: '2026-12-04'
-status: ready-for-dev
+status: built
 baseline_revision: '58fb15cd79cda66e505aca28135e86f87f4319d8'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      The live call of Write-SuiteSteps in check-browserhost-e2e.ps1 (arguments from the real run: preflight text, selected phases, phase records, rows, isolation) has no test.
+    evidence: |-
+      The self-test cases `steps: ...` call Write-SuiteSteps on hand-built facts, so a later edit that drops the call, moves it after `exit` or passes a wrong variable keeps every case green. A child run of the e2e script is not a cheap test: its preflight asks the public start page over https (up to 20 s) and reads ports and processes (plan, Design Notes). The same class as DW-431 (live path without an -Io seam); the Epic Lead decides with DW-431.
+    location: >-
+      tools/check-browserhost-e2e.ps1 (the call after Write-Jsonl of report.jsonl)
+    severity: low
 ---
 
 <intent-contract>
@@ -106,11 +113,11 @@ Numery linii na `58fb15c`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-browserhost-adopt.ps1` -- `$Steps`, ledger, `Write-StepResult` na granicach kroków 1–9 i po `finally` dla `10`, `Write-MissingSteps` z `-Except`, `Stop-CouldNotRun` z `-StepReason` dla 7 wyjść, self-test na `Write-CaseResult` z przypadkiem dziecka `no MediaStation.exe` i `steps: no MediaStation.exe`, `.DESCRIPTION` i `.PARAMETER SelfTest` -- protokół kroków i `CASE` (AD-22).
-- [ ] `tools/check-browserhost-e2e.ps1` -- `$Steps`, `Write-SuiteSteps` i jej wywołanie w biegu, `Write-NewOutput` przed self-testem z `-Flush` i wcięciem linii `STEP `, self-test na `Write-CaseResult` z 52 przypadkami z I/O Matrix, `.DESCRIPTION` -- protokół kroków, `CASE` i brak obcych linii `STEP` w wyjściu.
-- [ ] `tools/coverage-map.json` -- 17 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.9-1` (Design Notes) -- dwa biegi tych samych checków w żywym biegu idą do właściciela.
-- [ ] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
+- [x] `tools/check-browserhost-adopt.ps1` -- `$Steps`, ledger, `Write-StepResult` na granicach kroków 1–9 i po `finally` dla `10`, `Write-MissingSteps` z `-Except`, `Stop-CouldNotRun` z `-StepReason` dla 7 wyjść, self-test na `Write-CaseResult` z przypadkiem dziecka `no MediaStation.exe` i `steps: no MediaStation.exe`, `.DESCRIPTION` i `.PARAMETER SelfTest` -- protokół kroków i `CASE` (AD-22).
+- [x] `tools/check-browserhost-e2e.ps1` -- `$Steps`, `Write-SuiteSteps` i jej wywołanie w biegu, `Write-NewOutput` przed self-testem z `-Flush` i wcięciem linii `STEP `, self-test na `Write-CaseResult` z 52 przypadkami z I/O Matrix, `.DESCRIPTION` -- protokół kroków, `CASE` i brak obcych linii `STEP` w wyjściu.
+- [x] `tools/coverage-map.json` -- 17 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.9-1` (Design Notes) -- dwa biegi tych samych checków w żywym biegu idą do właściciela.
+- [x] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when self-test `adopt` biegnie w 5.1 i w pwsh, then exit 0, 84 linie `CASE PASS`, każda nazwa raz, żadnej linii, która zaczyna się od `PASS ` albo `FAIL `, a wśród nich `CASE PASS no MediaStation.exe` i `CASE PASS steps: no MediaStation.exe`.
@@ -125,10 +132,41 @@ Numery linii na `58fb15c`.
 
 ## Implementation Notes
 
+Dev 3.9, 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `58fb15cd79cda66e505aca28135e86f87f4319d8`; kod w commicie `2df29f2e07a0fdce859591594ebd27f4ba015e46`.
+
+- `tools/check-browserhost-adopt.ps1`: `$Steps` (1-10) po `Import-Module`; `$stepLedger`, `$currentStep`, `Write-MissingSteps` (z `-InProgress`, `-Reason`, `-Except`) i `Stop-CouldNotRun` z `-StepReason` (blok funkcji ma własne `exit 2`); zajęty lock idzie z `-StepReason 'lock'`, pozostałe 6 wyjść wołało `Stop-CouldNotRun` już wcześniej (pozycyjny `-Reason` zostaje pierwszy). Kroki 1-9: `$currentStep` i `$problemsBefore` na początku, jawne `Write-StepResult -Id '<k>'` na końcu (krok 9 po rekordzie `summary`). Krok `10`: `$problemsBeforeCleanup` jako pierwsza instrukcja `finally`; po `finally` `Write-MissingSteps -InProgress $currentStep -Except '10'`, potem linia kroku `10`. Self-test: `Assert-Case` na `Write-CaseResult` z jednym ledgerem; przypadek dziecka `no MediaStation.exe` i `steps: no MediaStation.exe` z jednego biegu dziecka (`LOCALAPPDATA` i `-EvidenceDir` w folderze tymczasowym). `.DESCRIPTION` (akapit „Steps (AD-22)”) i `.PARAMETER SelfTest` zaktualizowane.
+- `tools/check-browserhost-e2e.ps1`: `$Steps` (5 faz, `requirements`, `isolation`) i `$stepLedger` po `Import-Module`; czysta `Write-SuiteSteps` z 7 jawnymi `Write-StepResult -Id '<krok>'` i regułą wyniku z Boundaries, wołana raz po `Write-Jsonl` raportu; `Write-NewOutput` przeniesione przed self-test, z `-Flush`: bez niego pokazuje tylko pełne linie (do ostatniego bajtu LF), linie `STEP ` dostają dwie spacje z przodu; wywołanie po końcu dziecka ma `-Flush`. Self-test: `Add-Case` na `Write-CaseResult` z jednym ledgerem, 52 przypadki zgodnie z I/O Matrix (przypadki `steps:` wołają `Write-SuiteSteps` na sztucznych faktach, `6>&1`; przypadek `echo:` pisze plik tymczasowy, przypisuje pozycję wewnątrz przechwytywanego bloku). Lokalna `$steps` w `R-restart` bez zmian.
+- `tools/coverage-map.json`: 17 pozycji `live-only` (10 `adopt`, 7 `e2e`) z tekstem `reason` z Design Notes; 64 pozycje razem, ASCII, bez BOM, CRLF.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: wpis `DW-NEW-3.9-1` po DW-431.
+- Narzędzie edycji: pliki `.ps1` mają CRLF, więc edycje szły skryptem PowerShell (`3.9-edit-*.ps1` w `%TEMP%\mediastation-briefs\`, poza repo), który zachowuje CRLF i wymaga dokładnie jednego trafienia.
+- Odchylenia od planu: brak.
+
 ## Plan Change Log
 
 ## Review Triage Log
 
+### 2026-12-04 — Review pass
+- verdicts: 19 findings — high 0, medium 0, low 10, false 9, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind: komentarz `# Fixture lines` w e2e stracił spację przed grawisem, a usunięcie starego `Write-NewOutput` zostawiło dwie puste linie przed `Read-ChildOutput` — potwierdzone w pliku (linie 407 i 608-610); poprawione w commicie `33e3ec1857231306ece65227fe2acf2de5587fa9` (tylko komentarz i pusta linia), po poprawce self-test `e2e` w 5.1 i pwsh: 52 × `CASE PASS`, AST `PASS`.
+  - `[low]` `[reject]` Blind: faza z rekordem `fail` po wyjściu dziecka 2 (`could not run`, np. lock) daje `STEP <faza> FAIL`, nie `COULD-NOT-RUN` — reguła z Boundaries planu jest wprost taka (rekord `fail` daje `FAIL`), faza i werdykt `e2e` były `fail` już dziś; zmiana reguły to zmiana intencji.
+  - `[false]` `[reject]` Blind: różne kody wyjścia przy braku warunków wstępnych w `e2e` (1) i `adopt` (2) — intencja wprost zachowuje kody (`adopt` 0, 1, 2; `e2e` 0, 1) i opisuje to w Design Notes; `e2e` nigdy nie miał kodu 2.
+  - `[low]` `[reject]` Blind: `Write-MissingSteps` (`-InProgress`, `-Except`, `-Reason`) nie ma testu w procesie — liczba przypadków `adopt` (84) jest w intencji, a brak biegu na fałszywych faktach to DW-431 (otwarte, nie moje); przypadki ponad macierz zmieniłyby liczby AC 1, 6 i 7.
+  - `[low]` `[reject]` Blind: `$ErrorActionPreference = 'Continue'` w self-teście `adopt` nie jest przywracane — po bloku dziecka funkcja tylko liczy `$script:failed` i kończy `exit`, nic nie zależy od `Stop`; ten sam wzorzec ma self-test `restart` z 3.8.
+  - `[false]` `[reject]` Blind: self-test `e2e` nie drukuje już diagnostyki (lista wierszy mutacji, podzbiór, okno logu) — intencja zastępuje te linie liniami `CASE`; szczegół porażki idzie do `-Detail` (`$own.detail`, `failed [...]`).
+  - `[false]` `[reject]` Blind: ledger przypadków rzuci przy powtórzonej nazwie — nazwy są unikalne (biegi: 52 i 84 linie `CASE PASS` w 5.1 i pwsh, `cases.jsonl` bez powtórzeń); powtórzenie rzuciłoby głośno, nie po cichu, i to jest cel ledgera.
+  - `[false]` `[reject]` Blind: pozycje `e2e#tracer..restart` dublują checki, a `9a`-`9e` nie mają pozycji — AD-22 liczy kroki z `$Steps`; podkroki należą do kroku `9`, a podwójny bieg zapisuje `DW-NEW-3.9-1` (decyzja planu).
+  - `[false]` `[reject]` Blind: powody pozycji mapy nie są zweryfikowane — `Get-TrustProblems` jest w `tools/check-checks-module.ps1` (linie 1428, 1439), wszystkie nazwane klasy testów istnieją w `tests/` (grep), przegląd testów zrobił etap planu (Design Notes).
+  - `[low]` `[reject]` Edge: wyjątek między ostatnim wyjściem preflightu a `try` (`New-Item`, `Get-CimInstance`, `Get-TrustSnapshot`, `Get-FolderHash`) kończy bieg bez linii `STEP` — te instrukcje stały tam już przed zmianą i stoją tak samo w `check-browserhost-restart` z 3.8; przeniesienie ich do `try` zmieniłoby to, co krok robi (Never), a wyjątek daje głośny exit 1.
+  - `[low]` `[reject]` Edge: wyjątek w `finally` pomija `Write-MissingSteps` i linię kroku `10` — instrukcje `finally` w większości są w `try/catch` z `$problems.Add`, reszta ma `-ErrorAction SilentlyContinue`; ten sam kształt co `restart` (3.8); owijanie reszty zmieniałoby kroki.
+  - `[low]` `[reject]` Edge: faza z kodem 2 dziecka jest `FAIL` w liniach kroków `e2e` — ten sam finding co drugi wiersz tego logu, ta sama reguła z intencji.
+  - `[low]` `[reject]` Edge: po nieudanym preflightcie fazy niewybrane dają `COULD-NOT-RUN`, bez preflightu `NOT-APPLICABLE` — intencja wprost: „preflight nieudany: każdy krok `COULD-NOT-RUN`”, a self-test sprawdza tę regułę (`steps: preflight failed`).
+  - `[low]` `[reject]` Edge: gdy dziecko kończy się bez bloku `FAIL (`, zapasowe `failLines` biorą 5 ostatnich linii stdout, więc wypełniają je linie `STEP` dzieci — tak, gdy dziecko drukuje `STEP` przed `VERDICT`, ale ostatnia linia (`VERDICT could not run: ...`) zostaje; filtr zmieniłby `failLines` w `report.jsonl`, a intencja zachowuje raport (Never). Do uwagi Epic Leada.
+  - `[false]` `[reject]` Edge: echo stderr nie wcina linii `STEP` — dziecko pisze `STEP` przez `Write-Host` na stdout; stderr trzyma tylko wyjątki, a ścieżka echa stdout (`Write-NewOutput`) jest jedyna z wyjściem dziecka na bieżąco.
+  - `[false]` `[reject]` Edge: BOM lub UTF-16 w pliku stdout dziecka ukryje `^STEP ` — `Start-Process -RedirectStandardOutput` pisze bajty w kodowaniu konsoli bez BOM, a echo i `Read-ChildOutput` dekodują je tym samym `[Console]::OutputEncoding`; nie pokazano biegu, który tak pisze.
+  - `[low]` `[defer]` Gap: żywe wywołanie `Write-SuiteSteps` w `e2e` (argumenty z prawdziwego biegu) nie ma testu — prawda: self-test woła funkcję na ręcznych faktach, a bieg dziecka `e2e` pyta sieć i maszynę (plan, Design Notes); ta sama klasa co DW-431, wpis na liście `deferred` w nagłówku planu, do decyzji Epic Leada.
+  - `[false]` `[reject]` Intent-alignment: `$ErrorActionPreference = 'Continue'` w self-teście `adopt` nie jest w intencji — jest potrzebne, żeby stderr dziecka w Windows PowerShell 5.1 nie rzucał (wzór `restart` z 3.8) i nie zmienia żadnego kroku.
+  - `[false]` `[reject]` Intent-alignment: nie widać, że pozostałe 6 wyjść idzie przez `Stop-CouldNotRun` — wszystkie 7 wyjść wołało ją już wcześniej (`Stop-CouldNotRun "..."`); zmiana diffu dotyczy tylko `lock` (`-StepReason 'lock'`) i samej funkcji, a pozycyjny `-Reason` został pierwszy.
 ## Design Notes
 
 **Decyzje (2026-12-04 (auto), Plan 3.9, ran on ALDER):**
@@ -213,8 +251,41 @@ Razem 17 `live-only`. Mapa po zmianie: 64 pozycje, `MAP covered=2 live-only=55 g
 
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest`. Liczby bazowe bramki pochodzą z `3.8-dev-gate.log` (`RUNNER selftest passed=120`, `MAP covered=2 live-only=38 gap=7`, `selftests` 435,8 s, `GATE PASS`). Przegląd testów pokrywających kroki zrobił subagent Explore (tylko odczyt); wynik jest w Design Notes (statusy i powody pozycji).
 
-## Auto Run Result
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; kod na `2df29f2e07a0fdce859591594ebd27f4ba015e46`, poprawka przeglądu `33e3ec1857231306ece65227fe2acf2de5587fa9`; logi w `%TEMP%\mediastation-briefs\`):**
 
+| Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|
+| `git merge-base --is-ancestor 58fb15cd79cda66e505aca28135e86f87f4319d8 HEAD` | 0 | worktree na bazie |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1 -SelfTest` (`3.9-dev-test-1.log`) | 0 | 84 × `CASE PASS` (w tym `no MediaStation.exe` i `steps: no MediaStation.exe`), 0 `CASE FAIL`, 0 linii `PASS `/`FAIL `, 1,9 s; czerwonych brak |
+| `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1 -SelfTest` (`3.9-dev-test-2.log`) | 0 | jw., 2,1 s |
+| `powershell ... tools/check-browserhost-e2e.ps1 -SelfTest` (`3.9-dev-test-3.log`) | 0 | 52 × `CASE PASS` (11 `full fixture`, `every row has a removal mutation`, 25 `mutation`, `subset tracer,errors`, 5 `verdict`, `log window cut`, 7 `steps:`, `echo:`), 0 `CASE FAIL`, 0 linii `ok `/`FAIL mutation`, `SELF-TEST PASS`, 1,1 s |
+| `pwsh ... tools/check-browserhost-e2e.ps1 -SelfTest` (`3.9-dev-test-4.log`) | 0 | jw., 1,2 s |
+| `pwsh -NoProfile -File 3.9-ast-steps.ps1 -Files tools/check-browserhost-e2e.ps1,tools/check-browserhost-adopt.ps1` i to samo w `powershell` | 0, 0 | `e2e`: `declarations=1`, kroki `tracer..isolation`, `missing=[]`; `adopt`: `declarations=1`, kroki `1..10`, `missing=[]`; `ASTSTEPS PASS` |
+| to samo na `adopt` z `-Replace "Write-StepResult -Id '10'" -With "Write-StepResult -Id 'x10'"` | 1 | `missing=[10]`, `ASTSTEPS FAIL: 1 file(s)` |
+| `Select-String ... -Pattern '\$steps\s*='` | — | `adopt:156 $Steps`, `e2e:110 $Steps`, `e2e:285 $steps` (lokalna, `R-restart`) |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (`3.9-dev-checks-module-7.log`) i `powershell ...` (`...-51.log`) | 0, 0 | `All module cases passed.` (36,5 s, 39,5 s); `stop-functions`, `lock-callers`, `lock-required` zielone |
+| `powershell ... tools/test-coverage-map.ps1 -SelfTest` i `pwsh ...` (`3.9-dev-covmap-51.log`, `-7.log`) | 0, 0 | `SELFTEST PASS: 86 cases` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (`3.9-dev-test-5.log`, na `2df29f2`) | 0 | total 6084, succeeded 6084, failed 0, skipped 0, 274 s; czerwonych testów brak |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.9-dev *> 3.9-dev-gate.log` (na `2df29f2`, raz, świeży `-Ref`) | 0 | `GATE PASS`; `DOTNET passed=6084 failed=0 skipped=0 desktopExcluded=110`; `RUNNER selftest passed=392 failed=0 skipped=0` (120 + 2 × (84 + 52)); `MAP covered=2 live-only=55 gap=7`; pozostałe linie `DOTNET`/`RUNNER`/`CHECKS` bez zmian wobec `3.8-dev-gate.log` (`diff` bez linii czasów: tylko `selftest` i `MAP`); suma kroków 1107,1 s (baza ok. 1112 s), `selftests` 438,7 s (baza 435,8 s: +2,9 s) |
+| `Get-Content ...\3.9-dev-gate\inventory\cases.jsonl \| ConvertFrom-Json \| ... \| Group-Object check, edition, result` | 0 | `adopt` 84 `PASS` w `5.1` i 84 w `7`; `e2e` 52 `PASS` w `5.1` i 52 w `7`; 0 innych |
+| kopie mapy `a` (bez `check-browserhost-adopt#10`), `b` (z `check-browserhost-e2e#preflight`), `c` (bez zmian) z `-InventoryDir` tego biegu | 1, 1, 0 | `a`: `FAIL check-browserhost-adopt#10: the step has no item in the map`, `MAPTEST FAIL: 1 problems`; `b`: `FAIL check-browserhost-e2e#preflight: the item has no step in a $Steps declaration`, `MAPTEST FAIL: 1 problems`; `c`: `MAPTEST PASS` |
+| po poprawce przeglądu (`33e3ec1`): `e2e -SelfTest` w 5.1 i pwsh (`3.9-dev-test-6-powershell.log`, `-pwsh.log`) i skrypt AST | 0, 0, 0 | 52 × `CASE PASS` w obu edycjach, `ASTSTEPS PASS`; poprawka zmieniła tylko komentarz i pustą linię, więc bramki nie powtarzano |
+
+Żywe pozycje (`not-applicable`, powód `live checks off`): pełny żywy bieg `check-browserhost-adopt` i `check-browserhost-e2e`. Nie uruchomiono żadnego żywego checku, aplikacji ani Edge; `dotnet test` z filtrem `Category!=Desktop`.
+
+Liczby „po” (uzupełnienie tabeli z Design Notes): `adopt` 10 kroków, 84 przypadki (5.1 i 7); `e2e` 7 kroków, 52 przypadki (5.1 i 7); mapa 64 pozycje (`covered=2 live-only=55 gap=7`).
+
+## Auto Run Result
 Status: ready-for-dev. Etap planu (bmad-build-auto, `3.9 full. Halt after planning.`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `58fb15cd79cda66e505aca28135e86f87f4319d8`. Plan przeszedł bramkę READY FOR DEVELOPMENT za pierwszym razem; route `full` (pinned), risk `medium` (z wpisu, przegląd nie pokazał więcej). Warnings: brak.
 
 Decyzje (auto), szczegóły w Design Notes: kroki `adopt` 1–10 (podkroki 9a–9e w `9`, krok `10` = `finally`, jego linia po liniach 1–9); kroki `e2e` to 5 faz, `requirements` i `isolation`, z jednej czystej funkcji `Write-SuiteSteps`, którą self-test sprawdza w procesie na fałszywych faktach (bez sieci); echo wyjścia dzieci w `e2e` pokazuje tylko pełne linie i wcina linie `STEP `, bo inaczej wyjście `e2e` miałoby linie kroków, których `e2e` nie deklaruje; 17 pozycji mapy, wszystkie `live-only` (logika oceny samego checku nie daje `gap`; propozycje `gap` subagenta odrzucone z powodem); nowy wpis `DW-NEW-3.9-1` (podwójny bieg pięciu checków w żywym biegu; owner epic-zywy-bieg-raz-na-epike). Etap nie uruchomił `dotnet test`, bramki ani żywego checku.
+
+---
+
+Status: built. Etap dev (bmad-build-auto, `3.9 full`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `58fb15cd79cda66e505aca28135e86f87f4319d8`.
+
+- Zmiana: `check-browserhost-adopt` i `check-browserhost-e2e` mają `$Steps` i po jednej linii `STEP` na krok (`Write-StepResult`); ich self-testy drukują linie `CASE` (`Write-CaseResult`): `adopt` 84, `e2e` 52 na edycję; echo wyjścia dzieci w `e2e` wcina linie `STEP ` i pokazuje tylko pełne linie; mapa ma 17 nowych pozycji `live-only`.
+- Pliki: `tools/check-browserhost-adopt.ps1` (kroki 1-10, ledger, `Write-MissingSteps`, `Stop-CouldNotRun -StepReason`, self-test z przypadkiem dziecka), `tools/check-browserhost-e2e.ps1` (`$Steps`, `Write-SuiteSteps`, `Write-NewOutput -Flush` z wcięciem, self-test na `CASE`), `tools/coverage-map.json` (+17 pozycji, 64 razem), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (`DW-NEW-3.9-1`), ten plan. Commity: `2df29f2e07a0fdce859591594ebd27f4ba015e46` (kod, mapa, DW), `33e3ec1857231306ece65227fe2acf2de5587fa9` (poprawka przeglądu); plan w commicie z tym wpisem.
+- Przegląd (4 soczewki, 19 findingów): patche 1 (low, komentarz i pusta linia), odroczone 1 (low, żywe wywołanie `Write-SuiteSteps` bez testu; lista `deferred`), odrzucone 17 z zapisanym powodem w `## Review Triage Log`. `followup_review_recommended: false` (brak patcha `high`, mniej niż dwa `medium`).
+- Weryfikacja: tabela „Record of the runs (dev stage)” wyżej; wszystkie polecenia z `## Verification` zielone, bramka `GATE PASS`, `dotnet test` 6084/0/0. Audyt macierzy I/O: każdy wiersz ma przypadek, który biegł i przeszedł (84 i 52 linie `CASE PASS` w obu edycjach); wiersze żywe są `not-applicable` (`live checks off`).
+- Ryzyka resztkowe: ścieżki `PASS`/`FAIL`/`run aborted`/`lock` linii `STEP` w `adopt` oraz żywe wywołanie `Write-SuiteSteps` w `e2e` biegną tylko w żywym biegu (DW-431, `deferred`); gdy dziecko `e2e` kończy się bez bloku `FAIL (`, zapasowe `failLines` mogą zawierać linie `STEP` dziecka (finding Edge, odrzucony: zmieniłby raport); `DW-NEW-3.9-1` (podwójny bieg pięciu checków w żywym biegu) idzie do Epic Leada. Wszystkie nowe pozycje mapy są `live-only`; nie zmieniono `DW-NEW-3.9-1` ani DW-429/430/431.
