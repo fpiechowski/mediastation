@@ -89,6 +89,40 @@ public class RunGatesScriptTests
     }
 
     [Fact]
+    public void The_npm_test_step_writes_the_Vitest_JSON_report_beside_the_console_reporter()
+    {
+        // Ticket 3.6 (AD-22): the inventory of the runner vitest comes from a reporter, not from a second run of the tests.
+        var step = Assert.Single(StepLines(), line => line.Contains("Name = 'npm-test'", StringComparison.Ordinal));
+
+        Assert.Contains("--reporter=default", step, StringComparison.Ordinal);
+        Assert.Contains("--reporter=json", step, StringComparison.Ordinal);
+        Assert.Contains("\"--outputFile.json={vitestreport}\"", step, StringComparison.Ordinal);
+        Assert.Contains(".Replace('{vitestreport}'", ReadScript(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_RUNNER_report_line_is_in_the_script_after_the_DOTNET_line_and_before_the_CHECKS_line()
+    {
+        var script = ReadScript();
+
+        var dotnetLine = script.IndexOf("'DOTNET passed={0}", StringComparison.Ordinal);
+        var runnerLine = script.IndexOf("'RUNNER {0} passed={1} failed={2} skipped={3}'", StringComparison.Ordinal);
+        var checksLine = script.IndexOf("'CHECKS runs={0}", StringComparison.Ordinal);
+        Assert.True(dotnetLine >= 0 && dotnetLine < runnerLine && runnerLine < checksLine, "the RUNNER report line must be in the script after the DOTNET line and before the CHECKS line.");
+    }
+
+    [Fact]
+    public void The_allowed_skip_reasons_are_one_list_and_the_place_of_the_edge_runner_is_in_the_script()
+    {
+        var script = ReadScript();
+
+        Assert.Single(Regex.Matches(script, Regex.Escape("$allowedSkipReasons = @('-NoDesktop', 'deferred DW-409')")));
+        Assert.Contains("'npm-test-edge' = 'vitest-edge'", script, StringComparison.Ordinal);
+        // The step npm-test-edge is not in the table of the steps yet (a later epic adds it), so the gate writes no vitest-edge file and prints no RUNNER vitest-edge line.
+        Assert.DoesNotContain(StepLines(), line => line.Contains("Name = 'npm-test-edge'", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void The_script_is_plain_ASCII_because_Windows_PowerShell_reads_a_file_without_a_BOM_as_ANSI()
     {
         var bytes = File.ReadAllBytes(ScriptPath());

@@ -20,12 +20,13 @@
     checked anyway.
 
     The inventory (ticket 3.5, AD-22, "Inventory of the gate"): every name `<runner>:<id>` of the `tests` of a covered item must be in the inventory of a gate run as executed and passed. The inventory is
-    the folder -InventoryDir with two files that the gate writes in <LogDir>\inventory: dotnet.jsonl (one record for each test: the field `test` = Namespace.Class.Method and the field `result`) and
-    cases.jsonl (one record for each line `CASE` of a self-test or of a pure check: the fields `runner`, `check`, `edition` (5.1 or 7), `case` and `result`). A `dotnet:<id>` name passes when it has at
-    least one record and every record of it is PASS. A `selftest:<check>#<case>` or `check:<check>#<case>` name passes when its records (the same runner, check and case) are PASS in both editions and none
-    has another result. The forms are checked first: `dotnet:Namespace.Class.Method` (no white space and no bracket, at least two dots), and `selftest:` and `check:` with `<check>#<case>`. A name of a runner
-    without an inventory file is `no inventory for runner <runner>`: the runners vitest, vitest-edge and node have none until ticket 3.6, and a run without -InventoryDir has none for any runner. A line of an
-    inventory file that is not a record is `FAIL inventory: <file> line <n> ...`. All comparisons are ordinal.
+    the folder -InventoryDir with the files that the gate writes in <LogDir>\inventory: dotnet.jsonl, vitest.jsonl, vitest-edge.jsonl and node.jsonl (one record for each test: the fields `runner` (the runner
+    of the file), `test` and `result`) and cases.jsonl (one record for each line `CASE` of a self-test or of a pure check: the fields `runner`, `check`, `edition` (5.1 or 7), `case` and `result`). A
+    `<runner>:<id>` name of dotnet, vitest, vitest-edge and node passes when it has at least one record and every record of it is PASS. A `selftest:<check>#<case>` or `check:<check>#<case>` name passes when
+    its records (the same runner, check and case) are PASS in both editions and none has another result. The forms are checked first (ticket 3.6): `dotnet:Namespace.Class.Method` (no white space and no
+    bracket, at least two dots), `vitest:`, `vitest-edge:` and `node:` with `<path>#<name>` (the path has no drive letter, no leading `/` and no `\`; the name is not empty), and `selftest:` and `check:` with
+    `<check>#<case>`. A name of a runner without an inventory file is `no inventory for runner <runner>` (the gate writes vitest-edge.jsonl only when it has the step npm-test-edge), and a run without
+    -InventoryDir has none for any runner. A line of an inventory file that is not a record of its runner is `FAIL inventory: <file> line <n> ...`. All comparisons are ordinal.
 
     Not checked yet: the items `desktop:` against their source (3.20, 3.21), a call of Write-StepResult for each step and a check without `$Steps` (3.22). An item `desktop:` gets the schema check only.
 
@@ -46,7 +47,8 @@
     The inventory folder of a gate run, <LogDir>\inventory (ticket 3.5). Without it, every name of a covered item is `no inventory for runner <runner>`.
 
 .PARAMETER SelfTest
-    Run the cases of the matrix. Each case gets an inventory in a folder of its own: made from its map (every name passed) and changed by the case, or the files that the case gives.
+    Run the cases of the matrix. Each case gets an inventory in a folder of its own: made from its map (every name passed, the five files dotnet, cases, vitest, vitest-edge and node, also when
+    they are empty) and changed by the case, or the files that the case gives.
 
 .EXAMPLE
     pwsh -NoProfile -File tools/test-coverage-map.ps1 -InventoryDir $env:TEMP\mediastation-briefs\local-gate\inventory
@@ -74,6 +76,10 @@ $checkItemPattern = '^(check-[a-z0-9-]+)#([0-9A-Za-z][0-9A-Za-z-]*)\z'
 $desktopItemPattern = '^desktop:\S+\z'
 # Ticket 3.5 (AD-22, "Inventory of the gate"): the forms of the test ids that the map test checks, the results of an inventory record and the two editions of a self-test.
 $dotnetIdPattern = '^[^\s()\[\]]+\.[^\s()\[\]]+\.[^\s()\[\]]+\z'
+# Ticket 3.6: `<path>#<name>` of vitest, vitest-edge and node: a path below its base (no drive letter, no leading `/`, no `\`, no `#`), then `#` and a name that is not empty and has no white space at its ends.
+$pathNamePattern = '^(?![A-Za-z]:|/)[^\\#]+#\S(?:.*\S)?\z'
+# The runners that have an inventory file of their own, <runner>.jsonl, with records of the fields runner, test and result.
+$testRunners = @('dotnet', 'vitest', 'vitest-edge', 'node')
 $caseIdPattern = '^check-[a-z0-9-]+#\S(?:.*\S)?\z'
 $resultPattern = '^(PASS|FAIL|SKIP)\z'
 $editions = @('5.1', '7')
@@ -198,12 +204,13 @@ function Get-StepsDeclaration {
 }
 
 function Test-InventoryRecord {
-    # Whether one object of an inventory file has the fields of its kind (dotnet.jsonl or cases.jsonl); extra fields are allowed (reason, rows).
+    # Whether one object of an inventory file has the fields of its kind (the runner of the file: dotnet, vitest, vitest-edge or node; or cases for cases.jsonl); extra fields are allowed (reason, rows).
+    # Ticket 3.6: a file of a runner has only records of that runner (the field runner is the kind).
     param($Record, [string]$Kind)
     if ($Record -isnot [System.Management.Automation.PSCustomObject]) { return $false }
     $field = { param($n) $Record.PSObject.Properties[$n] -and $Record.PSObject.Properties[$n].Value -is [string] }
     if (-not ((& $field 'runner') -and (& $field 'result') -and $Record.result -cmatch $resultPattern)) { return $false }
-    if ($Kind -eq 'dotnet') { return ($Record.runner -ceq 'dotnet') -and (& $field 'test') -and $Record.test.Length -gt 0 }
+    if ($testRunners -ccontains $Kind) { return ($Record.runner -ceq $Kind) -and (& $field 'test') -and $Record.test.Length -gt 0 }
     return (@('selftest', 'check') -ccontains $Record.runner) -and (& $field 'check') -and (& $field 'edition') -and ($editions -ccontains $Record.edition) -and (& $field 'case') -and $Record.check.Length -gt 0 -and $Record.case.Length -gt 0
 }
 
@@ -260,20 +267,26 @@ function Read-InventoryFile {
 }
 
 function Get-Inventory {
-    # The inventory of one gate run (ticket 3.5, AD-22): dotnet.jsonl and cases.jsonl in a folder, read once and indexed. A file that is not there is `$null` in its index.
+    # The inventory of one gate run (ticket 3.5, AD-22; ticket 3.6): the files of the runners (dotnet, vitest, vitest-edge, node) and cases.jsonl in a folder, read once and indexed. Tests = the index of
+    # each runner file (the results of each name), `$null` for a file that is not there. Cases = the index of cases.jsonl, `$null` when it is not there.
     param([string]$Dir)
     $problems = New-Object System.Collections.Generic.List[string]
-    $dotnetFile = Read-InventoryFile -Dir $Dir -FileName 'dotnet.jsonl' -Kind 'dotnet'
-    $casesFile = Read-InventoryFile -Dir $Dir -FileName 'cases.jsonl' -Kind 'cases'
-    foreach ($problem in @($dotnetFile.Problems) + @($casesFile.Problems)) { $problems.Add($problem) }
-    $dotnet = $null
-    if ($dotnetFile.Exists) {
-        $dotnet = New-Object 'System.Collections.Generic.Dictionary[string,System.Collections.Generic.List[string]]' ([System.StringComparer]::Ordinal)
-        foreach ($record in $dotnetFile.Records) {
-            if (-not $dotnet.ContainsKey($record.test)) { $dotnet[$record.test] = New-Object System.Collections.Generic.List[string] }
-            $dotnet[$record.test].Add($record.result)
+    $tests = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    foreach ($runner in $testRunners) {
+        $file = Read-InventoryFile -Dir $Dir -FileName ($runner + '.jsonl') -Kind $runner
+        foreach ($problem in $file.Problems) { $problems.Add($problem) }
+        $index = $null
+        if ($file.Exists) {
+            $index = New-Object 'System.Collections.Generic.Dictionary[string,System.Collections.Generic.List[string]]' ([System.StringComparer]::Ordinal)
+            foreach ($record in $file.Records) {
+                if (-not $index.ContainsKey($record.test)) { $index[$record.test] = New-Object System.Collections.Generic.List[string] }
+                $index[$record.test].Add($record.result)
+            }
         }
+        $tests[$runner] = $index
     }
+    $casesFile = Read-InventoryFile -Dir $Dir -FileName 'cases.jsonl' -Kind 'cases'
+    foreach ($problem in $casesFile.Problems) { $problems.Add($problem) }
     $cases = $null
     if ($casesFile.Exists) {
         $cases = New-Object 'System.Collections.Generic.Dictionary[string,System.Collections.Generic.List[object]]' ([System.StringComparer]::Ordinal)
@@ -283,27 +296,28 @@ function Get-Inventory {
             $cases[$key].Add([pscustomobject]@{ Edition = $record.edition; Result = $record.result })
         }
     }
-    return [pscustomobject]@{ Dotnet = $dotnet; Cases = $cases; Problems = $problems.ToArray() }
+    return [pscustomobject]@{ Tests = $tests; Cases = $cases; Problems = $problems.ToArray() }
 }
 
 function Get-InventoryNameProblem {
     # The rule of the inventory for one name `<runner>:<id>` of a covered item (a name that passed the pattern of the runners): '' when the test is in the inventory as
-    # executed and passed, else the text of the problem. dotnet: every record of the name is PASS and there is one at least. selftest and check: the records of
-    # (runner, check, case) are PASS in both editions and no record has another result. A runner without a file in the inventory (also vitest, vitest-edge and node until
-    # ticket 3.6) gives `no inventory for runner <runner>`. All comparisons are ordinal.
+    # executed and passed, else the text of the problem. dotnet, vitest, vitest-edge and node: every record of the name is PASS and there is one at least. selftest and check: the records of
+    # (runner, check, case) are PASS in both editions and no record has another result. A runner without a file in the inventory gives `no inventory for runner <runner>`.
+    # Ticket 3.6: the form of a name is checked first for every runner (dotnet: Namespace.Class.Method; vitest, vitest-edge, node: <path>#<name>; selftest, check: <check>#<case>). All comparisons are ordinal.
     param($Inventory, [string]$Name)
     $colon = $Name.IndexOf(':')
     $runner = $Name.Substring(0, $colon)
     $id = $Name.Substring($colon + 1)
     if ($runner -ceq 'dotnet' -and $id -cnotmatch $dotnetIdPattern) { return ('the test name "{0}" is not dotnet:Namespace.Class.Method' -f $Name) }
+    if (@('vitest', 'vitest-edge', 'node') -ccontains $runner -and $id -cnotmatch $pathNamePattern) { return ('the test name "{0}" is not {1}:<path>#<name> (a path below its base, with no drive letter, no leading / and no backslash)' -f $Name, $runner) }
     if (@('selftest', 'check') -ccontains $runner -and $id -cnotmatch $caseIdPattern) { return ('the test name "{0}" is not {1}:<check>#<case>' -f $Name, $runner) }
-    if ($runner -ceq 'dotnet') {
-        if ($null -eq $Inventory.Dotnet) { return ('no inventory for runner dotnet: there is no dotnet.jsonl for the test "{0}" (run the map test with -InventoryDir of a gate run)' -f $Name) }
-        if (-not $Inventory.Dotnet.ContainsKey($id)) { return ('the test "{0}" is not in the inventory' -f $Name) }
-        if (@($Inventory.Dotnet[$id] | Where-Object { $_ -cne 'PASS' }).Count -gt 0) { return ('the test "{0}" did not pass in the inventory' -f $Name) }
+    if ($testRunners -ccontains $runner) {
+        $index = $Inventory.Tests[$runner]
+        if ($null -eq $index) { return ('no inventory for runner {0}: there is no {0}.jsonl for the test "{1}" (run the map test with -InventoryDir of a gate run)' -f $runner, $Name) }
+        if (-not $index.ContainsKey($id)) { return ('the test "{0}" is not in the inventory' -f $Name) }
+        if (@($index[$id] | Where-Object { $_ -cne 'PASS' }).Count -gt 0) { return ('the test "{0}" did not pass in the inventory' -f $Name) }
         return ''
     }
-    if (@('selftest', 'check') -cnotcontains $runner) { return ('no inventory for runner {0}: the test "{1}" has no inventory file yet (ticket 3.6)' -f $runner, $Name) }
     if ($null -eq $Inventory.Cases) { return ('no inventory for runner {0}: there is no cases.jsonl for the test "{1}" (run the map test with -InventoryDir of a gate run)' -f $runner, $Name) }
     $hash = $id.IndexOf('#')
     $key = $runner + "`t" + $id.Substring(0, $hash) + "`t" + $id.Substring($hash + 1)
@@ -446,11 +460,12 @@ function ConvertTo-MapFile {
 }
 
 function New-InventoryFromMap {
-    # Self-test helper (ticket 3.5): the inventory of a run in which every test name of every covered item of a map text passed: a record of dotnet.jsonl for each dotnet name,
-    # and for each selftest and check name one record of cases.jsonl in each of the editions 5.1 and 7. Dotnet and Cases are lists of [ordered] records in the order of the map;
-    # a map text that is not readable, or has no items, gives empty lists.
+    # Self-test helper (ticket 3.5): the inventory of a run in which every test name of every covered item of a map text passed: a record of the file of its runner for each name of dotnet,
+    # vitest, vitest-edge and node, and for each selftest and check name one record of cases.jsonl in each of the editions 5.1 and 7. Ticket 3.6: Dotnet, Vitest, VitestEdge, Node and Cases are
+    # lists of [ordered] records in the order of the map (the gate writes the five files, so the case does too, also when a list is empty); a map text that is not readable, or has no items,
+    # gives empty lists.
     param([string]$MapText)
-    $dotnet = New-Object System.Collections.Generic.List[object]
+    $byRunner = @{ 'dotnet' = (New-Object System.Collections.Generic.List[object]); 'vitest' = (New-Object System.Collections.Generic.List[object]); 'vitest-edge' = (New-Object System.Collections.Generic.List[object]); 'node' = (New-Object System.Collections.Generic.List[object]) }
     $cases = New-Object System.Collections.Generic.List[object]
     $map = $null
     try { $map = $MapText | ConvertFrom-Json } catch { $map = $null }
@@ -461,14 +476,14 @@ function New-InventoryFromMap {
                 if ($test -isnot [string] -or $test -cnotmatch $testNamePattern) { continue }
                 $runner = $test.Substring(0, $test.IndexOf(':'))
                 $id = $test.Substring($test.IndexOf(':') + 1)
-                if ($runner -ceq 'dotnet') { $dotnet.Add([ordered]@{ runner = 'dotnet'; test = $id; result = 'PASS'; rows = 1 }) }
+                if ($testRunners -ccontains $runner) { $byRunner[$runner].Add([ordered]@{ runner = $runner; test = $id; result = 'PASS'; rows = 1 }) }
                 elseif ((@('selftest', 'check') -ccontains $runner) -and $id.Contains('#')) {
                     foreach ($edition in $editions) { $cases.Add([ordered]@{ runner = $runner; check = $id.Substring(0, $id.IndexOf('#')); edition = $edition; case = $id.Substring($id.IndexOf('#') + 1); result = 'PASS' }) }
                 }
             }
         }
     }
-    return [pscustomobject]@{ Dotnet = $dotnet; Cases = $cases }
+    return [pscustomobject]@{ Dotnet = $byRunner['dotnet']; Vitest = $byRunner['vitest']; VitestEdge = $byRunner['vitest-edge']; Node = $byRunner['node']; Cases = $cases }
 }
 
 function Invoke-SelfTest {
@@ -492,6 +507,14 @@ function Invoke-SelfTest {
     # Ticket 3.5: the text of the map of the repository (for the cases of the encoding) and one record of dotnet.jsonl.
     $realMapText = [System.IO.File]::ReadAllText($realMap)
     $dotnetA = '{"runner":"dotnet","test":"A.B.C","result":"PASS","rows":1}' + "`n"
+    # Ticket 3.6: one name and one record of each of the runners vitest, vitest-edge and node, and a map of one covered item with the names that the case gives (a text that is put in the JSON as it is).
+    $vitestName = 'vitest:shell/src/a.test.ts#a > b'
+    $edgeName = 'vitest-edge:shell/src/a.test.ts#a > b'
+    $nodeName = 'node:tools/a.test.mjs#a'
+    $vitestA = '{"runner":"vitest","test":"shell/src/a.test.ts#a > b","result":"PASS","rows":1}' + "`n"
+    $edgeA = $vitestA.Replace('"runner":"vitest"', '"runner":"vitest-edge"')
+    $nodeA = '{"runner":"node","test":"tools/a.test.mjs#a","result":"PASS","rows":1}' + "`n"
+    $oneNameMap = { param($names) '{"schemaVersion":1,"items":[{"id":"check-fake#1","status":"covered","tests":["' + $names + '"]}]}' }
     # Kind 'copy': the map of the repository with a change, the real folder of the checks. Kind 'fixture': a map text and fake check files.
     $cases = @(
         @{ Name = 'repo-copy'; Kind = 'copy'; Change = { param($m) }; Code = 0; Has = @('MAP covered=', 'MAPTEST PASS'); NoFail = $true }
@@ -560,9 +583,10 @@ function Invoke-SelfTest {
         @{ Name = 'inventory-one-edition'; Text = 'did not pass'; Kind = 'copy'; Change = { param($m) }; InvChange = { param($s) $s.Cases = @($s.Cases | Where-Object { -not ($_['edition'] -ceq '7' -and $_['case'] -ceq 'entries: no page/runtime.js') }) }; Code = 1; Fail = @('check-release-package#3') }
         @{ Name = 'inventory-failed-edition'; Text = 'did not pass'; Kind = 'copy'; Change = { param($m) }; InvChange = { param($s) foreach ($r in $s.Cases) { if ($r['edition'] -ceq '5.1' -and $r['case'] -ceq 'entries: a backslash in a name') { $r['result'] = 'FAIL' } } }; Code = 1; Fail = @('check-release-package#3') }
         @{ Name = 'inventory-runner-mismatch'; Text = 'is not in the inventory'; Kind = 'copy'; Change = { param($m) }; InvChange = { param($s) foreach ($r in $s.Cases) { if ($r['case'] -ceq 'sha256: two lines') { $r['runner'] = 'check' } } }; Code = 1; Fail = @('check-release-package#2') }
-        @{ Name = 'no-inventory-vitest'; Text = 'no inventory for runner vitest'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#2'; $item.tests = @($item.tests) + @('vitest:src/a.test.ts#a > b') }; Code = 1; Fail = @('check-release-package#2') }
-        @{ Name = 'no-inventory-vitest-edge'; Text = 'no inventory for runner vitest-edge'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#2'; $item.tests = @($item.tests) + @('vitest-edge:src/a.test.ts#a > b') }; Code = 1; Fail = @('check-release-package#2') }
-        @{ Name = 'no-inventory-node'; Text = 'no inventory for runner node'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#2'; $item.tests = @($item.tests) + @('node:tools/a.test.mjs#a') }; Code = 1; Fail = @('check-release-package#2') }
+        # Ticket 3.6: the three runners have an inventory file now, so the case takes the file away (RemoveFiles); the name stays in the correct form.
+        @{ Name = 'no-inventory-vitest'; Text = 'no inventory for runner vitest'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#2'; $item.tests = @($item.tests) + @('vitest:shell/src/a.test.ts#a > b') }; RemoveFiles = @('vitest.jsonl'); Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'no-inventory-vitest-edge'; Text = 'no inventory for runner vitest-edge'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#2'; $item.tests = @($item.tests) + @('vitest-edge:shell/src/a.test.ts#a > b') }; RemoveFiles = @('vitest-edge.jsonl'); Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'no-inventory-node'; Text = 'no inventory for runner node'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#2'; $item.tests = @($item.tests) + @('node:tools/a.test.mjs#a') }; RemoveFiles = @('node.jsonl'); Code = 1; Fail = @('check-release-package#2') }
         @{ Name = 'inventory-bad-case-name'; Text = 'is not selftest:<check>#<case>'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#2'; $item.tests = @($item.tests) + @('selftest:check-release-package') }; Code = 1; Fail = @('check-release-package#2') }
         @{ Name = 'inventory-dotnet-pass'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Inventory = @{ dotnet = $dotnetA; cases = '' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
         @{ Name = 'inventory-dotnet-skipped'; Text = 'did not pass'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Inventory = @{ dotnet = $dotnetA.Replace('PASS', 'SKIP'); cases = '' }; Code = 1; Fail = @('check-fake#1') }
@@ -570,6 +594,17 @@ function Invoke-SelfTest {
         @{ Name = 'inventory-name-case'; Text = 'is not in the inventory'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Inventory = @{ dotnet = $dotnetA.Replace('A.B.C', 'A.B.c'); cases = '' }; Code = 1; Fail = @('check-fake#1') }
         @{ Name = 'inventory-bad-dotnet-name'; Text = 'is not dotnet:Namespace.Class.Method'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap.Replace('"dotnet:A.B.C"', '"dotnet:A.B.C(x: 1)","dotnet:A.B.C[0]"'); Code = 1; Fail = @('check-fake#1'); Has = @('FAIL check-fake#1: the test name "dotnet:A.B.C(x: 1)" is not dotnet:', 'FAIL check-fake#1: the test name "dotnet:A.B.C[0]" is not dotnet:') }
         @{ Name = 'inventory-check-runner'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = '{"schemaVersion":1,"items":[{"id":"check-fake#1","status":"covered","tests":["check:check-dpad-verdict#case-a"]}]}'; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        # Ticket 3.6 (AD-22, verify 4): the inventory files of vitest, vitest-edge and node. A fake check has one step and one name; the case gives the file of the runner (the other files are not there).
+        @{ Name = 'inventory-vitest-pass'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = (& $oneNameMap $vitestName); Inventory = @{ vitest = $vitestA }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'inventory-vitest-edge-pass'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = (& $oneNameMap $edgeName); Inventory = @{ 'vitest-edge' = $edgeA }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'inventory-node-pass'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = (& $oneNameMap $nodeName); Inventory = @{ node = $nodeA }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'inventory-vitest-missing'; Text = 'is not in the inventory'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = (& $oneNameMap $vitestName); Inventory = @{ vitest = $vitestA.Replace('#a > b', '#x > y') }; Code = 1; Fail = @('check-fake#1') }
+        @{ Name = 'inventory-node-missing'; Text = 'is not in the inventory'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = (& $oneNameMap $nodeName); Inventory = @{ node = $nodeA.Replace('#a"', '#x"') }; Code = 1; Fail = @('check-fake#1') }
+        @{ Name = 'inventory-vitest-skipped'; Text = 'did not pass'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = (& $oneNameMap $vitestName); Inventory = @{ vitest = $vitestA.Replace('PASS', 'SKIP') }; Code = 1; Fail = @('check-fake#1') }
+        @{ Name = 'inventory-node-skipped'; Text = 'did not pass'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = (& $oneNameMap $nodeName); Inventory = @{ node = $nodeA.Replace('PASS', 'SKIP') }; Code = 1; Fail = @('check-fake#1') }
+        @{ Name = 'inventory-bad-vitest-name'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = (& $oneNameMap 'vitest:C:/x/a.test.ts#a","vitest:a.test.ts'); Code = 1; Fail = @('check-fake#1'); Has = @('FAIL check-fake#1: the test name "vitest:C:/x/a.test.ts#a" is not vitest:<path>#<name>', 'FAIL check-fake#1: the test name "vitest:a.test.ts" is not vitest:<path>#<name>') }
+        @{ Name = 'inventory-bad-node-name'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = (& $oneNameMap 'node:/tools/a.test.mjs#a'); Code = 1; Fail = @('check-fake#1'); Has = @('FAIL check-fake#1: the test name "node:/tools/a.test.mjs#a" is not node:<path>#<name>') }
+        @{ Name = 'inventory-runner-file-mismatch'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = (& $oneNameMap $vitestName); Inventory = @{ vitest = $vitestA.Replace('"runner":"vitest"', '"runner":"node"') }; Code = 1; Fail = @('inventory', 'check-fake#1'); Has = @('FAIL inventory: vitest.jsonl line 1') }
         @{ Name = 'inventory-bad-line'; Text = 'cases.jsonl line 1'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = $oneItemMap; Inventory = @{ dotnet = $dotnetA; cases = ('not json' + "`n") }; Code = 1; Fail = @('inventory') }
         @{ Name = 'map-bom'; Text = 'the file has a BOM'; Kind = 'text'; MapText = $realMapText; Bom = $true; Code = 1; Fail = @('map') }
         @{ Name = 'map-non-ascii'; Text = 'the file is not ASCII'; Kind = 'text'; MapText = $realMapText.Replace('"reads ProductVersion', '"r' + [char]0x00E9 + 'ads ProductVersion'); Code = 1; Fail = @('map') }
@@ -605,17 +640,19 @@ function Invoke-SelfTest {
                 [void](New-Item -ItemType Directory -Path $inventoryDir -Force)
                 $utf8 = New-Object System.Text.UTF8Encoding($false)
                 if ($case.ContainsKey('Inventory')) {
-                    if ($case.Inventory.ContainsKey('dotnet')) { [System.IO.File]::WriteAllText((Join-Path $inventoryDir 'dotnet.jsonl'), $case.Inventory.dotnet, $utf8) }
-                    if ($case.Inventory.ContainsKey('cases')) { [System.IO.File]::WriteAllText((Join-Path $inventoryDir 'cases.jsonl'), $case.Inventory.cases, $utf8) }
+                    # Ticket 3.6: the key is the name of a file without .jsonl (dotnet, cases, vitest, vitest-edge, node); a key that is not there is a file that is not there.
+                    foreach ($key in $case.Inventory.Keys) { [System.IO.File]::WriteAllText((Join-Path $inventoryDir ($key + '.jsonl')), $case.Inventory[$key], $utf8) }
                 }
                 else {
                     $state = New-InventoryFromMap -MapText $inventoryText
                     if ($case.ContainsKey('InvChange')) { & $case.InvChange $state }
-                    foreach ($pair in @(@('dotnet.jsonl', $state.Dotnet), @('cases.jsonl', $state.Cases))) {
+                    foreach ($pair in @(@('dotnet.jsonl', $state.Dotnet), @('cases.jsonl', $state.Cases), @('vitest.jsonl', $state.Vitest), @('vitest-edge.jsonl', $state.VitestEdge), @('node.jsonl', $state.Node))) {
                         # No @() around the list: it throws "Argument types do not match" on a List[object] of ordered dictionaries.
                         $records = @(foreach ($record in $pair[1]) { ConvertTo-Json -InputObject $record -Compress })
                         [System.IO.File]::WriteAllText((Join-Path $inventoryDir $pair[0]), $(if ($records.Count -gt 0) { ($records -join "`n") + "`n" } else { '' }), $utf8)
                     }
+                    # RemoveFiles = the files of the inventory that the case takes away (the runner then has no inventory).
+                    if ($case.ContainsKey('RemoveFiles')) { foreach ($removed in $case.RemoveFiles) { Remove-Item -LiteralPath (Join-Path $inventoryDir $removed) -Force } }
                 }
                 $report = Get-CoverageMapReport -MapFile $mapFile -ChecksDir $checksDir -InventoryDir $inventoryDir
             }

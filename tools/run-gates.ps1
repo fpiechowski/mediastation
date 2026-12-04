@@ -13,9 +13,10 @@
       3. npm-ci               npm ci, in web/
       4. npm-contracts        npm run contracts, in web/
       5. npm-typecheck        npm run typecheck, in web/
-      6. npm-test             npm test, in web/
+      6. npm-test             npm test, in web/, with the Vitest reporters default and json (ticket 3.6: the JSON report is <LogDir>\npm-test.vitest.json)
       7. selftests            tools/run-all-check-selftests.ps1 -OutputDir <LogDir>\selftests (ticket 2.5): the -SelfTest of every live check in
-                              Windows PowerShell 5.1 and in pwsh 7, and node --test; the same PowerShell host as this script
+                              Windows PowerShell 5.1 and in pwsh 7, and node --test (ticket 3.6: with the JUnit report <LogDir>\selftests\node-test.junit.xml);
+                              the same PowerShell host as this script
 
       8. the pure checks (ticket 2.6): seven checks that start no window, no browser and no account, each one in Windows PowerShell 5.1 and in pwsh 7
                               (14 steps, named `<check> [5.1]` and `<check> [7]`, the log in <LogDir>\<check>-<5.1|7>.log): check-checks-module (with
@@ -53,7 +54,7 @@
     Ticket 3.5: it runs with -InventoryDir <LogDir>\inventory, so it also checks that every test named in the map was executed and passed in this run.
 
     The inventory of the gate (ticket 3.5, AD-22, "Inventory of the gate"): the steps that have result files write what ran into <LogDir>\inventory (new for each run: the folder of the
-    run is made new, see above). No step is added and no line of the report changes. Both files are UTF-8 without a BOM, one JSON object in each line, the keys in the order shown.
+    run is made new, see above). No step is added. All files are UTF-8 without a BOM, one JSON object in each line, the keys in the order shown.
       dotnet.jsonl   written by the step dotnet-test from the TRX files: one record for each name `className.name` of a TestMethod (the id of the UnitTest is the testId of the result), as
                      {"runner":"dotnet","test":"<Namespace.Class.Method>","result":"PASS|FAIL|SKIP","rows":<n>}. A theory has many rows with one name: PASS when every row is Passed; FAIL when a row
                      has an outcome other than Passed, NotExecuted and NotRunnable; else SKIP. A result whose testId has no TestMethod is a FAIL of the step (the reason has `has no TestMethod`)
@@ -62,11 +63,27 @@
                      {"runner":"selftest","check":"<check>","edition":"5.1|7","case":"<case>","result":"PASS|FAIL|SKIP"}; each pure check appends the lines `CASE` of its log, with "runner":"check".
                      A SKIP record has the field "reason" after "result". A line that starts with `CASE ` but is not a line of Write-CaseResult, and a case that a log prints twice, are a FAIL of the
                      step that read the log (the step goes on, so does the gate).
-    The step coverage-map reads these two files (tools/test-coverage-map.ps1 -InventoryDir). The runners vitest, vitest-edge and node have no file yet (ticket 3.6); the line `DOTNET ... skipped=<n>`
-    is unchanged, and so is each other line of the report.
+      vitest.jsonl   (ticket 3.6) written by the step npm-test from its Vitest JSON report: one record for each name `<path from web/>#<describe and it names joined with ' > '>`, as
+                     {"runner":"vitest","test":"<name>","result":"PASS|FAIL|SKIP","rows":<n>}. The status passed is PASS; failed (and any status not named here) is FAIL; skipped, pending and todo are SKIP.
+                     A name that a report has twice is one record (rows = 2): PASS when every row is PASS, FAIL when a row is FAIL, else SKIP. Names are compared ordinally.
+                     vitest-edge.jsonl has the same form with "runner":"vitest-edge"; its step, npm-test-edge, does not exist yet (the epic of the page contract adds it), so the file does not exist.
+      node.jsonl     (ticket 3.6) written by the step selftests from <LogDir>\selftests\node-test.junit.xml (the JUnit reporter of node --test): one record for each <testcase>, the name is
+                     `<file from the repository root>#<names of the <testsuite> elements above it and its own name, joined with ' > '>`; a child <skipped> (skip or todo) is SKIP, a <failure> or an
+                     <error> is FAIL, else PASS. Same form and same rule for a name that is reported twice.
+    The step coverage-map reads these files (tools/test-coverage-map.ps1 -InventoryDir). The guards that find nothing fail: no Vitest report, no node report, a report without a test, a Vitest
+    test file without a test (a load error: status failed) and a test file outside web/ are a FAIL of the step npm-test or selftests (reason `no Vitest JSON report`, `no node --test report`, ...).
+
+    Skips of every runner (ticket 3.6, AD-20): a skipped test is not a pass, whatever the runner. A skipped, pending or todo Vitest test is a FAIL of the step npm-test; a skip or a todo of node --test, and
+    any line `CASE SKIP` in the output of a self-test, are a FAIL of the step selftests. A line `CASE SKIP <case>: <reason>` of a pure check is a FAIL of its step, except in check-checks-module with
+    the reason `-NoDesktop` or `deferred DW-409` (the list $allowedSkipReasons). DW-428: in check-checks-module the number of lines `CASE SKIP ...: -NoDesktop` must be the number n of its line
+    `NODESKTOP excluded=<n>`, and the number of lines with `deferred DW-409` must be the number of its line `DEFERRED excluded=<n>` (no such line means 0); a different count is a FAIL of that step.
+    The skips of dotnet are as before: the line `DOTNET ... skipped=<n>` with n > 0 is `GATE FAIL` and the step dotnet-test is not a FAIL. The tests are not run again: only their reporters are on.
 
     Report: `PASS|FAIL <step> <s> s` after each step (for a FAIL the last 20 lines of its log, and for dotnet-test one `failed: <test>` line per
     failed test), then `DOTNET passed=<n> failed=<n> skipped=<n> desktopExcluded=<n>` (`n/a` for a value the script does not know), then
+    one line `RUNNER <runner> passed=<n> failed=<n> skipped=<n>` for each runner in the order dotnet, vitest, node, selftest, check (ticket 3.6; vitest-edge follows vitest only when the
+    step npm-test-edge is in the table): the numbers are the records of the inventory files of this run (the names of the tests, not the rows of the TRX files; selftest and check count the
+    cases in each edition), and all three are `n/a` when the file of the runner is not there, then
     `CHECKS runs=<n> failed=<n> desktopExcluded=<n>` (runs = the steps of the pure checks, failed = how many of them are a FAIL, desktopExcluded = the sum of the
     NODESKTOP counts of the two runs of check-checks-module, or `n/a` when one run has no count; it is not the number of the DOTNET line, which counts xUnit
     tests), then `MAP covered=<n> live-only=<n> gap=<n>` (the counts from the log of the step coverage-map, `n/a` for all three when the log has no such line; the
@@ -139,7 +156,7 @@ $stepTable = @(
     [pscustomobject]@{ Name = 'npm-ci'; Tool = 'npm'; Dir = 'web'; Args = 'ci' }
     [pscustomobject]@{ Name = 'npm-contracts'; Tool = 'npm'; Dir = 'web'; Args = 'run contracts' }
     [pscustomobject]@{ Name = 'npm-typecheck'; Tool = 'npm'; Dir = 'web'; Args = 'run typecheck' }
-    [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test' }
+    [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"' }
     [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"' }
     [pscustomobject]@{ Name = 'coverage-map'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\test-coverage-map.ps1" -InventoryDir "{inventory}"' }
 )
@@ -148,6 +165,15 @@ $stepTable = @(
 # the reason of a SKIP has no colon, so a SKIP line is split at its last ': '.
 $casePassFailPattern = '^CASE (PASS|FAIL) (\S(?:.*\S)?)\z'
 $caseSkipPattern = '^CASE SKIP (\S(?:.*\S)?): ([^:\s](?:[^:\r\n]*[^:\s])?)\z'
+
+# Ticket 3.6 (AD-20, "Skips of every runner"): the only skips that the gate allows are the CASE SKIP records of the pure check $noDesktopCheck with one of these reasons. Any other skip
+# of any runner is a FAIL of the step that read it. The first reason is the one of its NODESKTOP line, the second one is the one of its DEFERRED line (ticket 3.6, DW-428).
+$allowedSkipReasons = @('-NoDesktop', 'deferred DW-409')
+# Ticket 3.6 (AD-22): the steps that write a Vitest JSON report (<LogDir>\<step>.vitest.json) and the inventory runner of each. The step npm-test-edge does not exist yet: the epic of the
+# page contract adds it (L3, Edge with --headless=new on fixtures); until then `vitest-edge` has no step, no file and no RUNNER line.
+$vitestStepRunners = [ordered]@{ 'npm-test' = 'vitest'; 'npm-test-edge' = 'vitest-edge' }
+# The order of the RUNNER lines of the report. The runners selftest and check are the records of cases.jsonl with that runner.
+$runnerOrder = @('dotnet', 'vitest', 'vitest-edge', 'node', 'selftest', 'check')
 
 # Ticket 2.6: the pure checks (no window, no browser, no account), each one run in Windows PowerShell 5.1 and in pwsh 7 after the step selftests. Check is the name of
 # the script in tools without its extension; Args is what follows -File <script>. The script of the first row takes -NoDesktop: it leaves out its cases that need a desktop.
@@ -287,8 +313,10 @@ function Get-CaseRecords {
     # Ticket 3.5 (AD-22): the records of cases.jsonl from the text of one output: one for each line `CASE ...` (a line that starts with `CASE ` but has not the form of
     # Write-CaseResult is a problem, and so is a name that is printed twice). Lines with other text, and the detail lines under a FAIL (they start with spaces), are left out.
     param([string]$Text, [string]$Runner, [string]$Check, [string]$Edition, [string]$Where)
+    # Ticket 3.6: Skips = one object (Case, Reason) for each line `CASE SKIP` that was recorded, for the rule of the skips and the count of DW-428.
     $records = New-Object System.Collections.Generic.List[string]
     $problems = New-Object System.Collections.Generic.List[string]
+    $skips = New-Object System.Collections.Generic.List[object]
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $number = 0
     foreach ($raw in ($Text -split "`n")) {
@@ -305,10 +333,132 @@ function Get-CaseRecords {
         }
         if (-not $seen.Add($name)) { $problems.Add(('{0} line {1}: the case "{2}" is printed twice' -f $Where, $number, $name)); continue }
         $record = [ordered]@{ runner = $Runner; check = $Check; edition = $Edition; case = $name; result = $result }
-        if ($result -ceq 'SKIP') { $record['reason'] = $reason }
+        if ($result -ceq 'SKIP') { $record['reason'] = $reason; $skips.Add([pscustomobject]@{ Case = $name; Reason = $reason }) }
         $records.Add((ConvertTo-Json -InputObject $record -Compress))
     }
-    return [pscustomobject]@{ Records = $records.ToArray(); Problems = $problems.ToArray() }
+    return [pscustomobject]@{ Records = $records.ToArray(); Problems = $problems.ToArray(); Skips = $skips.ToArray() }
+}
+
+function Get-PathBelow {
+    # Ticket 3.6: the part of a path below a folder, with `/` as the separator, or '' when the path is not below it. The folder part is compared without case (Windows paths) and the rest is kept as it is.
+    param([string]$Path, [string]$Root)
+    $slashed = $Path.Replace('\', '/')
+    $prefix = $Root.Replace('\', '/').TrimEnd('/') + '/'
+    if ($slashed.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) -and $slashed.Length -gt $prefix.Length) { return $slashed.Substring($prefix.Length) }
+    return ''
+}
+
+function Get-RunnerRecords {
+    # Ticket 3.6 (AD-22): the records of one runner file from rows of (Test, Result). A name is one record (ordinal: /WATCH/1 and /watch/1 are two names); Rows = how many rows have it.
+    # PASS when every row is PASS; FAIL when a row is FAIL; else SKIP. Passed, Failed and Skipped count the names; SkippedNames and FailedNames list them in the order of the report.
+    param([string]$Runner, $Rows)
+    $order = New-Object System.Collections.Generic.List[string]
+    $byName = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    foreach ($row in $Rows) {
+        if (-not $byName.ContainsKey($row.Test)) { $byName[$row.Test] = [pscustomobject]@{ Rows = 0; Passed = 0; Bad = 0 }; $order.Add($row.Test) }
+        $entry = $byName[$row.Test]
+        $entry.Rows++
+        if ($row.Result -ceq 'PASS') { $entry.Passed++ } elseif ($row.Result -ceq 'FAIL') { $entry.Bad++ }
+    }
+    $records = New-Object System.Collections.Generic.List[string]
+    $skippedNames = New-Object System.Collections.Generic.List[string]
+    $failedNames = New-Object System.Collections.Generic.List[string]
+    foreach ($name in $order) {
+        $entry = $byName[$name]
+        $verdict = if ($entry.Bad -gt 0) { 'FAIL' } elseif ($entry.Passed -eq $entry.Rows) { 'PASS' } else { 'SKIP' }
+        if ($verdict -ceq 'SKIP') { $skippedNames.Add($name) } elseif ($verdict -ceq 'FAIL') { $failedNames.Add($name) }
+        $records.Add((ConvertTo-Json -InputObject ([ordered]@{ runner = $Runner; test = $name; result = $verdict; rows = $entry.Rows }) -Compress))
+    }
+    return [pscustomobject]@{ Records = $records.ToArray(); SkippedNames = $skippedNames.ToArray(); FailedNames = $failedNames.ToArray() }
+}
+
+function Get-ResultProblems {
+    # Ticket 3.6 (AD-20, "Skips of every runner"): the problems of the results of one runner: a skipped test (skipped, pending or todo) and a failed one are a FAIL of the step. A test name list is cut at 3.
+    param([string]$Label, $Grouped)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (@($Grouped.SkippedNames).Count -gt 0) { $problems.Add(('{0}: {1} test(s) skipped, pending or todo, and the gate allows no skip here: {2}' -f $Label, @($Grouped.SkippedNames).Count, ((@($Grouped.SkippedNames | Select-Object -First 3)) -join ' | '))) }
+    if (@($Grouped.FailedNames).Count -gt 0) { $problems.Add(('{0}: {1} test(s) failed: {2}' -f $Label, @($Grouped.FailedNames).Count, ((@($Grouped.FailedNames | Select-Object -First 3)) -join ' | '))) }
+    return $problems.ToArray()
+}
+
+function Get-VitestInventory {
+    # Ticket 3.6 (AD-22): the inventory of a Vitest JSON report (--reporter=json). Grouped is $null when there is no report or it is not readable JSON (no file is written then), else the rows (Test, Result) for Get-RunnerRecords, which makes the lines of
+    # <runner>.jsonl, one for each name `<path from web/>#<ancestorTitles and title joined with ' > '>`. Status passed = PASS; failed = FAIL; skipped, pending and todo = SKIP; any other status = FAIL.
+    # A guard that finds nothing fails: no report, a report without a test, a test file without a test (a load error has the status failed and a message) and a file outside web/ are problems.
+    param([string]$ReportPath, [string]$WebDir)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not (Test-Path -LiteralPath $ReportPath -PathType Leaf)) { return [pscustomobject]@{ Grouped = $null; Problems = @('no Vitest JSON report: ' + $ReportPath) } }
+    $report = $null
+    try { $report = [System.IO.File]::ReadAllText($ReportPath) | ConvertFrom-Json }
+    catch { return [pscustomobject]@{ Grouped = $null; Problems = @('the Vitest JSON report is not readable JSON: ' + ($_.Exception.Message -replace '\s+', ' ')) } }
+    if ($null -eq $report -or -not $report.PSObject.Properties['testResults']) { return [pscustomobject]@{ Grouped = $null; Problems = @('the Vitest JSON report has no testResults') } }
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($file in @($report.testResults)) {
+        $relative = Get-PathBelow -Path ([string]$file.name) -Root $WebDir
+        if ($relative -eq '') { $problems.Add(('the test file "{0}" is not below {1}' -f $file.name, $WebDir)); continue }
+        $assertions = @()
+        if ($file.PSObject.Properties['assertionResults']) { $assertions = @($file.assertionResults) }
+        if ($assertions.Count -eq 0) {
+            $message = if ($file.PSObject.Properties['message'] -and [string]$file.message -ne '') { ' (' + (([string]$file.message -split "`n")[0].Trim()) + ')' } else { '' }
+            $problems.Add(('{0}: the file has status {1} and no test{2}' -f $relative, $file.status, $message))
+            continue
+        }
+        foreach ($assertion in $assertions) {
+            $titles = New-Object System.Collections.Generic.List[string]
+            if ($assertion.PSObject.Properties['ancestorTitles']) { foreach ($title in @($assertion.ancestorTitles)) { if ($null -ne $title) { $titles.Add([string]$title) } } }
+            $titles.Add([string]$assertion.title)
+            $result = switch ([string]$assertion.status) { 'passed' { 'PASS' } { $_ -in @('skipped', 'pending', 'todo') } { 'SKIP' } default { 'FAIL' } }
+            $rows.Add([pscustomobject]@{ Test = ($relative + '#' + ($titles -join ' > ')); Result = $result })
+        }
+    }
+    if ($rows.Count -eq 0 -and $problems.Count -eq 0) { $problems.Add('the Vitest JSON report has no test') }
+    return [pscustomobject]@{ Grouped = $rows; Problems = $problems.ToArray() }
+}
+
+function Get-NodeInventory {
+    # Ticket 3.6 (AD-22): the inventory of the JUnit report of `node --test` (--test-reporter=junit). One row for each <testcase>: the name is `<file from the repository root>#<names of the
+    # <testsuite> and <testcase> elements above it and its own name, joined with ' > '>`. A child <skipped> (type skip or todo) = SKIP, a child <failure> or <error> = FAIL, else PASS.
+    # Same guards as Get-VitestInventory: no report, a report that is not XML, a report without a test and a testcase without a file below the repository root are problems.
+    param([string]$ReportPath, [string]$RepoDir)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not (Test-Path -LiteralPath $ReportPath -PathType Leaf)) { return [pscustomobject]@{ Grouped = $null; Problems = @('no node --test report: ' + $ReportPath) } }
+    $doc = New-Object System.Xml.XmlDocument
+    try { $doc.Load($ReportPath) }
+    catch { return [pscustomobject]@{ Grouped = $null; Problems = @('the node --test report is not readable XML: ' + ($_.Exception.Message -replace '\s+', ' ')) } }
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($case in @($doc.GetElementsByTagName('testcase'))) {
+        $file = $case.GetAttribute('file')
+        $relative = if ($file -ne '') { Get-PathBelow -Path $file -Root $RepoDir } else { '' }
+        if ($relative -eq '') { $problems.Add(('the test "{0}" has no file below {1} (file="{2}")' -f $case.GetAttribute('name'), $RepoDir, $file)); continue }
+        $names = New-Object System.Collections.Generic.List[string]
+        $names.Add($case.GetAttribute('name'))
+        for ($parent = $case.ParentNode; $null -ne $parent -and $parent.NodeType -eq [System.Xml.XmlNodeType]::Element -and $parent.LocalName -in @('testsuite', 'testcase'); $parent = $parent.ParentNode) { $names.Insert(0, $parent.GetAttribute('name')) }
+        $result = 'PASS'
+        foreach ($child in @($case.ChildNodes)) {
+            if ($child.NodeType -ne [System.Xml.XmlNodeType]::Element) { continue }
+            if ($child.LocalName -in @('failure', 'error')) { $result = 'FAIL'; break }
+            if ($child.LocalName -eq 'skipped') { $result = 'SKIP' }
+        }
+        $rows.Add([pscustomobject]@{ Test = ($relative + '#' + ($names -join ' > ')); Result = $result })
+    }
+    if ($rows.Count -eq 0 -and $problems.Count -eq 0) { $problems.Add('the node --test report has no test') }
+    return [pscustomobject]@{ Grouped = $rows; Problems = $problems.ToArray() }
+}
+
+function Get-InventoryCounts {
+    # Ticket 3.6: the counts of the results in one inventory file, for the line RUNNER. -Runner picks the records of that runner (cases.jsonl has two); an empty -Runner counts every line.
+    # $null when the file is not there (the line RUNNER has n/a then). A record is a line, so the counts are names (dotnet, vitest, node) or cases in one edition (selftest, check).
+    param([string]$Path, [string]$Runner)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    $counts = @{ PASS = 0; FAIL = 0; SKIP = 0 }
+    $start = if ($Runner -ne '') { '{"runner":"' + $Runner + '"' } else { '' }
+    foreach ($line in ([System.IO.File]::ReadAllText($Path) -split "`n")) {
+        if ($line.Length -eq 0) { continue }
+        if ($start -ne '' -and -not $line.StartsWith($start, [System.StringComparison]::Ordinal)) { continue }
+        $found = [regex]::Match($line, '"result":"(PASS|FAIL|SKIP)"[,}]')
+        if ($found.Success) { $counts[$found.Groups[1].Value]++ }
+    }
+    return [pscustomobject]@{ Passed = $counts['PASS']; Failed = $counts['FAIL']; Skipped = $counts['SKIP'] }
 }
 
 function Write-InventoryFile {
@@ -352,6 +502,14 @@ function Get-NoDesktopCount {
     return [int]$found[$found.Count - 1].Groups[1].Value
 }
 
+function Get-CountLine {
+    # Ticket 3.6 (DW-428): the count of the last line `<Name> excluded=<n>` of a log, or $null when there is none (NODESKTOP and DEFERRED have this form).
+    param([string]$Text, [string]$Name)
+    $found = @([regex]::Matches($Text, '(?m)^' + [regex]::Escape($Name) + ' excluded=(\d+)[ \t\r]*$'))
+    if ($found.Count -eq 0) { return $null }
+    return [int]$found[$found.Count - 1].Groups[1].Value
+}
+
 function Get-MapCounts {
     # Ticket 3.3: the counts of the last line `MAP covered=<n> live-only=<n> gap=<n>` of the log of the step coverage-map, or $null when there is none.
     param([string]$Text)
@@ -368,9 +526,24 @@ function ConvertTo-StubArguments {
     return '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ' + $encoded
 }
 
+function Get-StubVitestReport {
+    # Ticket 3.6: the text of the Vitest JSON report that the stub of npm-test writes, for a case of the self-test. The default is one test that passed. The files are below <repo>/web/ with `/`, as Vitest writes them.
+    param([string]$Case)
+    $webDir = (Join-Path $repoRoot 'web').Replace('\', '/')
+    $assertion = { param($status, $title) [ordered]@{ ancestorTitles = @('stub suite'); fullName = ('stub suite ' + $title); status = $status; title = $title } }
+    $files = switch ($Case) {
+        'vitest-skipped' { @(, [ordered]@{ name = ($webDir + '/shell/src/stub.test.ts'); status = 'passed'; assertionResults = @((& $assertion 'passed' 'passes'), (& $assertion 'skipped' 'is skipped')) }) }
+        'vitest-pending-todo' { @(, [ordered]@{ name = ($webDir + '/shell/src/stub.test.ts'); status = 'passed'; assertionResults = @((& $assertion 'pending' 'is pending'), (& $assertion 'todo' 'is todo')) }) }
+        # A test file that did not load: the status failed, a message and no test (the other file is good).
+        'vitest-file-error' { @([ordered]@{ name = ($webDir + '/shell/src/stub.test.ts'); status = 'passed'; assertionResults = @(, (& $assertion 'passed' 'passes')) }, [ordered]@{ name = ($webDir + '/shell/src/broken.test.ts'); status = 'failed'; message = 'Failed to load the stub file'; assertionResults = @() }) }
+        default { @(, [ordered]@{ name = ($webDir + '/shell/src/stub.test.ts'); status = 'passed'; assertionResults = @(, (& $assertion 'passed' 'passes')) }) }
+    }
+    return (ConvertTo-Json -InputObject ([ordered]@{ success = $true; testResults = @($files) }) -Depth 8 -Compress)
+}
+
 function Get-StubScript {
     # What a stub step does: writes the fixture of the case (TRX files, the list lines or the pause output files) and ends with the code of the case.
-    param([string]$Step, [string]$Case, [string]$TrxDir, [string]$SelfTestsDir)
+    param([string]$Step, [string]$Case, [string]$TrxDir, [string]$SelfTestsDir, [string]$VitestReport = '')
     $code = 0
     $text = "Write-Output 'stub $Step ($Case)'"
     if ($Step -eq 'dotnet-test') {
@@ -426,8 +599,18 @@ function Get-StubScript {
         if ($Case -ne 'no-pause-output') {
             foreach ($edition in @('5.1', '7')) {
                 $line = if ($Case -eq 'dw217' -and $edition -eq '7') { $dw217Line } else { 'stub output of the pause self-test' }
-                $text += "; Set-Content -LiteralPath '" + (Join-Path $SelfTestsDir ($dw217Check + '-' + $edition + '.out.txt')).Replace("'", "''") + "' -Value @('" + $line + "', 'CASE PASS stub-selftest-case'" + $(if ($Case -eq 'bad-case-line' -and $edition -eq '7') { ", 'CASE OK stub-selftest-case'" } else { '' }) + ')'
+                # Ticket 3.6: the case case-skip has a skipped case in the self-test of edition 7 (no skip is allowed in a self-test).
+                $extra = if ($Case -eq 'bad-case-line' -and $edition -eq '7') { ", 'CASE OK stub-selftest-case'" } elseif ($Case -eq 'case-skip' -and $edition -eq '7') { ", 'CASE SKIP stub-selftest-skip: why'" } else { '' }
+                $text += "; Set-Content -LiteralPath '" + (Join-Path $SelfTestsDir ($dw217Check + '-' + $edition + '.out.txt')).Replace("'", "''") + "' -Value @('" + $line + "', 'CASE PASS stub-selftest-case'" + $extra + ')'
             }
+        }
+        # Ticket 3.6: the JUnit report of node --test that the runner of the self-tests writes (none in the case no-node-report). The case node-todo has a test with a todo.
+        if ($Case -ne 'no-node-report') {
+            $nodeFile = [System.Security.SecurityElement]::Escape((Join-Path $repoRoot 'tools\stub.test.mjs'))
+            $nodeXml = '<?xml version="1.0" encoding="utf-8"?><testsuites><testcase name="stub node test" time="0.001" classname="test" file="' + $nodeFile + '"/>'
+            if ($Case -eq 'node-todo') { $nodeXml += '<testcase name="stub node todo" time="0" classname="test" file="' + $nodeFile + '"><skipped type="todo"/></testcase>' }
+            $nodeXml += '</testsuites>'
+            $text += "; [System.IO.File]::WriteAllText('" + (Join-Path $SelfTestsDir 'node-test.junit.xml').Replace("'", "''") + "', '" + $nodeXml.Replace("'", "''") + "', (New-Object System.Text.UTF8Encoding(`$false)))"
         }
     }
     elseif ($Step -eq 'coverage-map') {
@@ -435,8 +618,13 @@ function Get-StubScript {
         if ($Case -eq 'map-fail') { $code = 1; $text += "; Write-Output 'MAP covered=1 live-only=2 gap=1'" }
         elseif ($Case -ne 'no-map-line') { $text += "; Write-Output 'MAP covered=1 live-only=2 gap=0'" }
     }
-    elseif ($Step -eq 'npm-test' -and $Case -eq 'step-fail') {
-        $code = 1
+    elseif ($Step -eq 'npm-test' -and $Case -ne 'step-timeout') {
+        # Ticket 3.6: the step writes the Vitest JSON report (none in the case no-vitest-report) and ends with code 1 in the case step-fail.
+        if ($Case -eq 'step-fail') { $code = 1 }
+        if ($Case -ne 'no-vitest-report') {
+            $text += "; New-Item -ItemType Directory -Force -Path '" + (Split-Path -Parent $VitestReport).Replace("'", "''") + "' | Out-Null"
+            $text += "; [System.IO.File]::WriteAllText('" + $VitestReport.Replace("'", "''") + "', '" + (Get-StubVitestReport -Case $Case).Replace("'", "''") + "', (New-Object System.Text.UTF8Encoding(`$false)))"
+        }
     }
     elseif ($Step -eq 'npm-test' -and $Case -eq 'step-timeout') {
         # Ticket 2.14: the step starts a grandchild in the same console (it writes the pid of the grandchild to <LogDir>\stub-grandchild.pid) and sleeps past the time limit.
@@ -453,9 +641,18 @@ function Get-StubScript {
         elseif ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE FAIL stub-case'; Write-Output '    stub detail of the failure'" }
         elseif ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-login-step [5.1]') { $text += "; Write-Output 'CASE PASS stub-case'; Write-Output 'CASE PASS stub-case'" }
         else { $text += "; Write-Output 'CASE PASS stub-case'" }
-        # A case that the check leaves out with -NoDesktop is a line CASE SKIP with the reason (ticket 3.5: the record of it has the field reason).
-        if ($Step.StartsWith($noDesktopCheck + ' ')) { $text += "; Write-Output 'CASE SKIP stub-skipped-case: -NoDesktop'" }
+        # A case that the check leaves out with -NoDesktop is a line CASE SKIP with the reason (ticket 3.5: the record of it has the field reason). Ticket 3.6: 15 cases with
+        # their own names, as the real check, so that the count of the lines can be compared with the line NODESKTOP (DW-428); the case nodesktop-count-mismatch has 14 of them in edition 7.
+        if ($Step.StartsWith($noDesktopCheck + ' ')) {
+            $skipCount = if ($Case -eq 'nodesktop-count-mismatch' -and $Step -eq ($noDesktopCheck + ' [7]')) { 14 } else { 15 }
+            for ($k = 1; $k -le $skipCount; $k++) { $text += "; Write-Output 'CASE SKIP stub-skipped-case-" + $k + ": -NoDesktop'" }
+            # The case deferred-skip has a case of the reason deferred DW-409 in both editions, and the line DEFERRED in edition 5.1 only.
+            if ($Case -eq 'deferred-skip') { $text += "; Write-Output 'CASE SKIP stub-deferred: deferred DW-409'" }
+        }
         if ($Step.StartsWith($noDesktopCheck + ' ') -and -not ($Case -eq 'no-nodesktop-line' -and $Step -eq ($noDesktopCheck + ' [5.1]'))) { $text += "; Write-Output 'NODESKTOP excluded=15'" }
+        if ($Case -eq 'deferred-skip' -and $Step -eq ($noDesktopCheck + ' [5.1]')) { $text += "; Write-Output 'DEFERRED excluded=1'" }
+        # The case case-skip: a check other than the one of the allowed skips prints a skip (a tool that it needs is missing).
+        if ($Case -eq 'case-skip' -and $Step -eq 'check-dpad-verdict [5.1]') { $text += "; Write-Output 'CASE SKIP stub-skip: pwsh is not installed'" }
     }
     return $text + "; exit $code"
 }
@@ -499,15 +696,17 @@ function Get-PureCheckSteps {
 function Get-GateSteps {
     # The steps of this run: the table, with the program, the folder and the arguments filled in (stubs in a self-test child).
     # Ticket 3.3: the 14 steps of the pure checks follow the row selftests, so the last row of the table (coverage-map) is the last step.
-    param([string]$TrxDir, [string]$SelfTestsDir, [string]$InventoryDir)
+    param([string]$TrxDir, [string]$SelfTestsDir, [string]$InventoryDir, [string]$LogDir)
     $dotnet = Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $npm = Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     $steps = New-Object System.Collections.Generic.List[object]
     foreach ($row in $stepTable) {
         $dir = if ($row.Dir -eq 'web') { Join-Path $repoRoot 'web' } else { $repoRoot }
+        # Ticket 3.6: the Vitest JSON report of a step of $vitestStepRunners is <LogDir>\<step>.vitest.json (outside the folder inventory); Invoke-GateStep reads it from the same place.
+        $vitestReport = Join-Path $LogDir ($row.Name + '.vitest.json')
         if ($StubCase -ne '') {
             $filePath = Get-ShellPath
-            $arguments = ConvertTo-StubArguments -ScriptText (Get-StubScript -Step $row.Name -Case $StubCase -TrxDir $TrxDir -SelfTestsDir $SelfTestsDir)
+            $arguments = ConvertTo-StubArguments -ScriptText (Get-StubScript -Step $row.Name -Case $StubCase -TrxDir $TrxDir -SelfTestsDir $SelfTestsDir -VitestReport $vitestReport)
         }
         elseif ($row.Tool -eq 'shell') {
             $filePath = Get-ShellPath
@@ -516,7 +715,7 @@ function Get-GateSteps {
         else {
             $tool = if ($row.Tool -eq 'dotnet') { $dotnet } else { $npm }
             $filePath = if ($null -ne $tool) { $tool.Source } else { $row.Tool }
-            $arguments = $row.Args.Replace('{trx}', $TrxDir)
+            $arguments = $row.Args.Replace('{trx}', $TrxDir).Replace('{vitestreport}', $vitestReport)
         }
         $steps.Add([pscustomobject]@{ Name = $row.Name; LogName = $row.Name; FilePath = $filePath; Args = $arguments; Dir = $dir; Pure = $false; Check = ''; Edition = ''; HostError = '' })
         if ($row.Name -eq 'selftests') { foreach ($pureStep in @(Get-PureCheckSteps -TrxDir $TrxDir -SelfTestsDir $SelfTestsDir)) { $steps.Add($pureStep) } }
@@ -607,9 +806,35 @@ function Invoke-GateStep {
             if ($reason -eq '') { $reason = 'no total line "Discovered <n> tests in <m> assemblies." or "Discovered <n> tests." in the log' }
         }
     }
+    elseif ($vitestStepRunners.Contains($Step.Name)) {
+        # Ticket 3.6 (AD-22, AD-20): the inventory of the Vitest JSON report of this step (no new run of the tests: only the reporter). A skipped, pending or todo test is a FAIL of the step, and so is a
+        # report that is not there, a test file without a test and a test file outside web/. The inventory file is written when the report is JSON, so the other steps and the map test still go on.
+        $vitestRunner = $vitestStepRunners[$Step.Name]
+        $found = Get-VitestInventory -ReportPath (Join-Path $Folder ($Step.LogName + '.vitest.json')) -WebDir (Join-Path $repoRoot 'web')
+        $vitestProblems = New-Object System.Collections.Generic.List[string]
+        foreach ($problem in $found.Problems) { $vitestProblems.Add($problem) }
+        if ($null -ne $found.Grouped) {
+            $grouped = Get-RunnerRecords -Runner $vitestRunner -Rows $found.Grouped
+            foreach ($problem in (Get-ResultProblems -Label $vitestRunner -Grouped $grouped)) { $vitestProblems.Add($problem) }
+            $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir ($vitestRunner + '.jsonl')) -Lines $grouped.Records
+            if ($writeProblem -ne '') { $vitestProblems.Add($writeProblem) }
+        }
+        if ($vitestProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $vitestProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
+    }
     elseif ($Step.Name -eq 'selftests') {
         $problems = @(Get-PauseOutputProblems -Folder (Join-Path $Folder 'selftests'))
         if ($problems.Count -gt 0) { $ok = $false; $reason = (@($reason) + $problems | Where-Object { $_ -ne '' }) -join '; ' }
+        # Ticket 3.6 (AD-22, AD-20): the inventory of the runner node, from the JUnit report that the runner of the self-tests writes. A skip or a todo of node --test is a FAIL of this step.
+        $nodeFound = Get-NodeInventory -ReportPath (Join-Path (Join-Path $Folder 'selftests') 'node-test.junit.xml') -RepoDir $repoRoot
+        $nodeProblems = New-Object System.Collections.Generic.List[string]
+        foreach ($problem in $nodeFound.Problems) { $nodeProblems.Add($problem) }
+        if ($null -ne $nodeFound.Grouped) {
+            $nodeGrouped = Get-RunnerRecords -Runner 'node' -Rows $nodeFound.Grouped
+            foreach ($problem in (Get-ResultProblems -Label 'node' -Grouped $nodeGrouped)) { $nodeProblems.Add($problem) }
+            $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'node.jsonl') -Lines $nodeGrouped.Records
+            if ($writeProblem -ne '') { $nodeProblems.Add($writeProblem) }
+        }
+        if ($nodeProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $nodeProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
         # Ticket 3.5 (AD-22): cases.jsonl is made here, also when it stays empty (no file means the step did not run); the pure checks append to it. One record for each
         # line CASE of the file <check>-<edition>.out.txt of a self-test (the files of node --test do not have that name).
         $caseRecords = New-Object System.Collections.Generic.List[string]
@@ -621,6 +846,8 @@ function Invoke-GateStep {
                 $found = Get-CaseRecords -Text (Read-LogText -Path $outFile.FullName) -Runner 'selftest' -Check $selfCheck -Edition $selfEdition -Where $outFile.Name
                 foreach ($record in $found.Records) { $caseRecords.Add($record) }
                 foreach ($problem in $found.Problems) { $caseProblems.Add($problem) }
+                # Ticket 3.6 (AD-20, "Skips of every runner"): no skip is allowed in a self-test, whatever its reason.
+                foreach ($skip in $found.Skips) { $caseProblems.Add(('{0}: the case "{1}" is skipped ({2}), and the gate allows no skip in a self-test' -f $outFile.Name, $skip.Case, $skip.Reason)) }
             }
         }
         $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'cases.jsonl') -Lines $caseRecords.ToArray()
@@ -648,6 +875,20 @@ function Invoke-GateStep {
         $found = Get-CaseRecords -Text (Read-LogText -Path $logPath) -Runner 'check' -Check $Step.Check -Edition $Step.Edition -Where $Step.Name
         $caseProblems = New-Object System.Collections.Generic.List[string]
         foreach ($problem in $found.Problems) { $caseProblems.Add($problem) }
+        # Ticket 3.6 (AD-20, "Skips of every runner"): the only allowed skips are the cases that check-checks-module leaves out with a reason of $allowedSkipReasons. Any other skip is a FAIL of this step.
+        $reasonCounts = @{}
+        foreach ($skip in $found.Skips) {
+            if ($Step.Check -ceq $noDesktopCheck -and ($allowedSkipReasons -ccontains $skip.Reason)) { $reasonCounts[$skip.Reason] = 1 + [int]$reasonCounts[$skip.Reason] }
+            else { $caseProblems.Add(('{0}: the case "{1}" is skipped with the reason "{2}", which is not an allowed skip (the only ones are "{3}" in {4})' -f $Step.Name, $skip.Case, $skip.Reason, ($allowedSkipReasons -join '" and "'), $noDesktopCheck)) }
+        }
+        if ($Step.Check -ceq $noDesktopCheck) {
+            # DW-428: the number of the lines CASE SKIP with a reason must be the number that the check prints in its own line: -NoDesktop = NODESKTOP excluded=<n>, deferred DW-409 = DEFERRED excluded=<n>
+            # (no line DEFERRED means 0). A missing NODESKTOP line is already a FAIL above.
+            $deferredCount = Get-CountLine -Text (Read-LogText -Path $logPath) -Name 'DEFERRED'
+            $deferredLines = if ($null -eq $deferredCount) { 0 } else { $deferredCount }
+            if ($null -ne $excluded -and [int]$reasonCounts['-NoDesktop'] -ne $excluded) { $caseProblems.Add(('{0}: {1} lines "CASE SKIP <case>: -NoDesktop" but the line "NODESKTOP excluded={2}"' -f $Step.Name, [int]$reasonCounts['-NoDesktop'], $excluded)) }
+            if ([int]$reasonCounts['deferred DW-409'] -ne $deferredLines) { $caseProblems.Add(('{0}: {1} lines "CASE SKIP <case>: deferred DW-409" but {2}' -f $Step.Name, [int]$reasonCounts['deferred DW-409'], $(if ($null -eq $deferredCount) { 'no line "DEFERRED excluded=<n>" (it means 0)' } else { 'the line "DEFERRED excluded=' + $deferredCount + '"' }))) }
+        }
         $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'cases.jsonl') -Lines $found.Records -Append
         if ($writeProblem -ne '') { $caseProblems.Add($writeProblem) }
         if ($caseProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $caseProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
@@ -820,7 +1061,7 @@ function Invoke-SelfTest {
     # The lines `PASS <check> [5.1|7] ` of the 14 steps of the pure checks (the case all-pass).
     $pureStepNames = @(foreach ($row in $pureCheckTable) { foreach ($edition in @('5.1', '7')) { 'PASS {0} [{1}] ' -f $row.Check, $edition } })
     $cases = @(
-        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS') + $pureStepNames; Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir', 'inventory\dotnet.jsonl', 'inventory\cases.jsonl'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test1","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"selftest","check":"check-netflix-pause","edition":"5.1"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-checks-module","edition":"5.1","case":"stub-skipped-case","result":"SKIP","reason":"-NoDesktop"' }); Order = @('PASS check-log-append [7] ', 'PASS coverage-map ', 'CHECKS runs=', 'MAP covered=', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS', 'RUNNER dotnet passed=3 failed=0 skipped=0', 'RUNNER vitest passed=1 failed=0 skipped=0', 'RUNNER node passed=1 failed=0 skipped=0', 'RUNNER selftest passed=2 failed=0 skipped=0', 'RUNNER check passed=14 failed=0 skipped=30') + $pureStepNames; Not = @('FAIL ', 'RUNNER vitest-edge'); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir', 'inventory\dotnet.jsonl', 'inventory\cases.jsonl', 'inventory\vitest.jsonl', 'inventory\node.jsonl'); Absent = @('inventory\vitest-edge.jsonl'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test1","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"selftest","check":"check-netflix-pause","edition":"5.1"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-checks-module","edition":"5.1","case":"stub-skipped-case-1","result":"SKIP","reason":"-NoDesktop"' }); FileRecord = @(@{ Path = 'inventory\vitest.jsonl'; Match = @{ runner = 'vitest'; test = 'shell/src/stub.test.ts#stub suite > passes'; result = 'PASS'; rows = '1' } }, @{ Path = 'inventory\node.jsonl'; Match = @{ runner = 'node'; test = 'tools/stub.test.mjs#stub node test'; result = 'PASS'; rows = '1' } }); Order = @('PASS check-log-append [7] ', 'PASS coverage-map ', 'DOTNET passed=', 'RUNNER dotnet ', 'RUNNER vitest ', 'RUNNER node ', 'RUNNER selftest ', 'RUNNER check ', 'CHECKS runs=', 'MAP covered=', 'GATE PASS') }
         [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
         [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
         [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'GATE FAIL'); Not = @('GATE PASS') }
@@ -855,6 +1096,17 @@ function Invoke-SelfTest {
         # bad-case-line: a line that starts with "CASE " but is not a CASE line, and a case printed twice, fail the step of the pure check that printed them; the other steps still run.
         [pscustomobject]@{ Name = 'trx-no-testmethod'; Stub = 'trx-no-testmethod'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'has no TestMethod', 'GATE FAIL'); Not = @('GATE PASS'); Present = @('inventory\cases.jsonl'); Absent = @('inventory\dotnet.jsonl') }
         [pscustomobject]@{ Name = 'bad-case-line'; Stub = 'bad-case-line'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'not a CASE line of the form', 'FAIL check-dpad-login-step [5.1] ', 'printed twice', 'FAIL selftests ', 'CHECKS runs=14 failed=2', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
+        # Ticket 3.6 (AD-22, AD-20 "Skips of every runner", DW-428): the inventory of the runners vitest and node and the count of the skips. The stub of npm-test writes a Vitest JSON report and the stub of
+        # selftests writes node-test.junit.xml. A skipped, pending or todo test, a skipped case and a count of the lines CASE SKIP that is not the count of the line NODESKTOP or DEFERRED are a FAIL of the step that read them.
+        [pscustomobject]@{ Name = 'vitest-skipped'; Stub = 'vitest-skipped'; Exit = 'nonzero'; Has = @('FAIL npm-test ', '1 test(s) skipped, pending or todo', 'RUNNER vitest passed=1 failed=0 skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL selftests', 'GATE PASS'); FileRecord = @(@{ Path = 'inventory\vitest.jsonl'; Match = @{ runner = 'vitest'; test = 'shell/src/stub.test.ts#stub suite > is skipped'; result = 'SKIP'; rows = '1' } }) }
+        [pscustomobject]@{ Name = 'vitest-pending-todo'; Stub = 'vitest-pending-todo'; Exit = 'nonzero'; Has = @('FAIL npm-test ', '2 test(s) skipped, pending or todo', 'RUNNER vitest passed=0 failed=0 skipped=2', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'vitest-file-error'; Stub = 'vitest-file-error'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'shell/src/broken.test.ts: the file has status failed and no test (Failed to load the stub file)', 'RUNNER vitest passed=1 failed=0 skipped=0', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'no-vitest-report'; Stub = 'no-vitest-report'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'no Vitest JSON report', 'RUNNER vitest passed=n/a failed=n/a skipped=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); Absent = @('inventory\vitest.jsonl') }
+        [pscustomobject]@{ Name = 'node-todo'; Stub = 'node-todo'; Exit = 'nonzero'; Has = @('FAIL selftests ', '1 test(s) skipped, pending or todo', 'RUNNER node passed=1 failed=0 skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL npm-test', 'GATE PASS'); FileRecord = @(@{ Path = 'inventory\node.jsonl'; Match = @{ runner = 'node'; test = 'tools/stub.test.mjs#stub node todo'; result = 'SKIP'; rows = '1' } }) }
+        [pscustomobject]@{ Name = 'no-node-report'; Stub = 'no-node-report'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'no node --test report', 'RUNNER node passed=n/a failed=n/a skipped=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); Absent = @('inventory\node.jsonl') }
+        [pscustomobject]@{ Name = 'case-skip'; Stub = 'case-skip'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'the case "stub-selftest-skip" is skipped (why)', 'FAIL check-dpad-verdict [5.1]', 'is not an allowed skip', 'PASS check-checks-module [5.1]', 'PASS check-checks-module [7]', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'nodesktop-count-mismatch'; Stub = 'nodesktop-count-mismatch'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [7]', '14 lines "CASE SKIP <case>: -NoDesktop" but the line "NODESKTOP excluded=15"', 'PASS check-checks-module [5.1]', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module [5.1]', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'deferred-skip'; Stub = 'deferred-skip'; Exit = 'nonzero'; Has = @('PASS check-checks-module [5.1]', 'FAIL check-checks-module [7]', '1 lines "CASE SKIP <case>: deferred DW-409" but no line "DEFERRED excluded=<n>"', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module [5.1]', 'GATE PASS') }
         # Ticket 3.1 (DW-418): the gate owns the -LogDir folder. Seed = the state of the folder before the child runs; Present and Absent = paths under the folder after it (`.` = the folder itself);
         # KeepFile and KeepText = a file that must keep its text.
         # logdir-stale: a folder of an earlier run (marker, old files, an old TRX file with a Failed result, an old inventory file with the test Old.Stale) is deleted, so no old file reaches the counts or the inventory (ticket 3.5, verify 4).
@@ -949,6 +1201,25 @@ function Invoke-SelfTest {
                 if ($case.PSObject.Properties['FileHas']) {
                     foreach ($want in $case.FileHas) { $wantPath = Resolve-GatePath -Root $gateDir -Relative $want.Path; if (-not (Test-Path -LiteralPath $wantPath -PathType Leaf) -or -not (Read-LogText -Path $wantPath).Contains($want.Text)) { $problems.Add('missing in ' + $want.Path + ': ' + $want.Text) } }
                 }
+                if ($case.PSObject.Properties['FileRecord']) {
+                    # Ticket 3.6: a record of a JSONL file is found by its fields, not by its text, because Windows PowerShell 5.1 writes `>` as > and pwsh 7 does not. Every field of Match must be equal (ordinal).
+                    foreach ($want in $case.FileRecord) {
+                        $wantPath = Resolve-GatePath -Root $gateDir -Relative $want.Path
+                        $recordFound = $false
+                        if (Test-Path -LiteralPath $wantPath -PathType Leaf) {
+                            foreach ($recordLine in ((Read-LogText -Path $wantPath) -split "`n")) {
+                                if ($recordLine.Trim() -eq '') { continue }
+                                $record = $null
+                                try { $record = $recordLine | ConvertFrom-Json } catch { $record = $null }
+                                if ($null -eq $record) { continue }
+                                $allEqual = $true
+                                foreach ($key in $want.Match.Keys) { if (-not $record.PSObject.Properties[$key] -or -not ([string]$record.$key -ceq [string]$want.Match[$key])) { $allEqual = $false } }
+                                if ($allEqual) { $recordFound = $true; break }
+                            }
+                        }
+                        if (-not $recordFound) { $problems.Add('no record in ' + $want.Path + ' with ' + ((@($want.Match.Keys) | ForEach-Object { $_ + '=' + $want.Match[$_] }) -join ', ')) }
+                    }
+                }
                 if ($case.PSObject.Properties['FileNot']) {
                     foreach ($unwanted in $case.FileNot) { $unwantedPath = Resolve-GatePath -Root $gateDir -Relative $unwanted.Path; if (-not (Test-Path -LiteralPath $unwantedPath -PathType Leaf)) { $problems.Add('no file to read: ' + $unwanted.Path) } elseif ((Read-LogText -Path $unwantedPath).Contains($unwanted.Text)) { $problems.Add('unexpected in ' + $unwanted.Path + ': ' + $unwanted.Text) } }
                 }
@@ -1006,7 +1277,7 @@ try {
         }
         else {
             $results = New-Object System.Collections.Generic.List[object]
-            foreach ($step in @(Get-GateSteps -TrxDir $trxDir -SelfTestsDir $selftestsDir -InventoryDir $inventoryDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
+            foreach ($step in @(Get-GateSteps -TrxDir $trxDir -SelfTestsDir $selftestsDir -InventoryDir $inventoryDir -LogDir $LogDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
             Invoke-EdgeStep
             $trxResult = @($results | Where-Object { $_.Name -eq 'dotnet-test' })[0].Trx
             $desktopResult = @($results | Where-Object { $_.Name -eq 'dotnet-list-desktop' })[0].Desktop
@@ -1016,6 +1287,16 @@ try {
             $skippedText = if ($known) { [string]$trxResult.Skipped } else { 'n/a' }
             $desktopText = if ($null -ne $desktopResult) { [string]$desktopResult } else { 'n/a' }
             Write-Host ('DOTNET passed={0} failed={1} skipped={2} desktopExcluded={3}' -f $passedText, $failedText, $skippedText, $desktopText)
+            # Ticket 3.6 (AD-22): one line for each runner, counted from the inventory files that this run wrote (n/a for a runner whose file is not there). `vitest-edge` has a line only when the table
+            # of the steps has its step (npm-test-edge, a later epic). The line DOTNET above counts the rows of the TRX files, this one counts the names of the tests.
+            foreach ($runnerName in $runnerOrder) {
+                $stepOfRunner = @($vitestStepRunners.Keys | Where-Object { $vitestStepRunners[$_] -ceq $runnerName })
+                if ($stepOfRunner.Count -gt 0 -and @($stepTable | Where-Object { $_.Name -ceq $stepOfRunner[0] }).Count -eq 0) { continue }
+                $fileName = if ($runnerName -ceq 'selftest' -or $runnerName -ceq 'check') { 'cases.jsonl' } else { $runnerName + '.jsonl' }
+                $runnerCounts = Get-InventoryCounts -Path (Join-Path $inventoryDir $fileName) -Runner $(if ($fileName -ceq 'cases.jsonl') { $runnerName } else { '' })
+                if ($null -ne $runnerCounts) { Write-Host ('RUNNER {0} passed={1} failed={2} skipped={3}' -f $runnerName, $runnerCounts.Passed, $runnerCounts.Failed, $runnerCounts.Skipped) }
+                else { Write-Host ('RUNNER {0} passed=n/a failed=n/a skipped=n/a' -f $runnerName) }
+            }
             # Ticket 2.6: runs = the steps of the pure checks, failed = how many of them are a FAIL, desktopExcluded = the sum of the cases the two runs of the check left out (n/a when a run printed no count).
             $pureResults = @($results | Where-Object { $_.Pure })
             $noDesktopResults = @($pureResults | Where-Object { $_.Check -eq $noDesktopCheck })

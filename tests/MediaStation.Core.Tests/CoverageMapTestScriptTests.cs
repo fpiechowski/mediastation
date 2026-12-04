@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace MediaStation.Core.Tests;
@@ -15,9 +16,9 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class CoverageMapTestScriptTests
 {
-    // The self-test has 76 cases (ticket 3.3: 30, and 28 from its review, one for each rule that a mutation showed without a case; ticket 3.5: 18 for the inventory and the encoding
-    // of the map). A lower count means a case was dropped from the script.
-    private const int MinimumCases = 76;
+    // The self-test has 86 cases (ticket 3.3: 30, and 28 from its review, one for each rule that a mutation showed without a case; ticket 3.5: 18 for the inventory and the encoding
+    // of the map; ticket 3.6: 10 more for the inventory files of vitest, vitest-edge and node). A lower count means a case was dropped from the script.
+    private const int MinimumCases = 86;
 
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(5);
 
@@ -113,10 +114,51 @@ public class CoverageMapTestScriptTests
         Assert.True(firstNonAscii < 0, $"tools/test-coverage-map.ps1 must be ASCII only, but byte {firstNonAscii} is not.");
     }
 
-    // The test names of the covered items of tools/coverage-map.json.
-    private static List<string> MapTestNames()
+    [Theory]
+    [InlineData("pwsh", "PowerShell 7")]
+    [InlineData("powershell", "Windows PowerShell 5.1")]
+    public void A_map_with_a_name_of_vitest_vitest_edge_and_node_passes_when_the_inventory_of_each_runner_has_it(string host, string edition)
     {
-        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(FindRepoRoot(), "tools", "coverage-map.json")));
+        // Ticket 3.6 (DW-428 of the brief of ticket 3.4): WriteInventoryOfTheMap knows the three runners that the map of the repository does not name yet. The map here is a copy with one name of each
+        // runner at check-release-package#2, and the inventory has the five files of the gate (dotnet, cases, vitest, vitest-edge, node).
+        var folder = Path.Combine(Path.GetTempPath(), "coverage-map-runners-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var mapPath = Path.Combine(folder, "map.json");
+            var map = JsonNode.Parse(File.ReadAllText(Path.Combine(FindRepoRoot(), "tools", "coverage-map.json")))!;
+            var item = map["items"]!.AsArray().First(entry => entry!["id"]!.GetValue<string>() == "check-release-package#2")!;
+            var tests = item["tests"]!.AsArray();
+            foreach (var name in new[] { "vitest:shell/src/a.test.ts#a > b", "vitest-edge:shell/src/a.test.ts#a > b", "node:tools/a.test.mjs#a" })
+            {
+                tests.Add(name);
+            }
+
+            File.WriteAllText(mapPath, map.ToJsonString(), new UTF8Encoding(false));
+            var inventory = Path.Combine(folder, "inventory");
+            Directory.CreateDirectory(inventory);
+            WriteInventoryOfTheMap(inventory, mapPath);
+
+            var (exitCode, lines) = Run(host, edition, "-MapPath", mapPath, "-InventoryDir", inventory);
+
+            var last = lines.Where(line => line.Trim().Length > 0).LastOrDefault() ?? string.Empty;
+            Assert.True(
+                exitCode == 0 && last == "MAPTEST PASS" && !lines.Any(line => line.StartsWith("FAIL ", StringComparison.Ordinal)),
+                $"tools/test-coverage-map.ps1 in {edition} on a map with a name of vitest, vitest-edge and node must exit 0 and end with MAPTEST PASS, but it exited with {exitCode}.{Environment.NewLine}{string.Join(Environment.NewLine, lines.TakeLast(40))}");
+            Assert.True(
+                new[] { "dotnet", "cases", "vitest", "vitest-edge", "node" }.All(file => File.Exists(Path.Combine(inventory, file + ".jsonl"))),
+                "the inventory of the test must have the five files of the gate.");
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    // The test names of the covered items of a map (default: tools/coverage-map.json).
+    private static List<string> MapTestNames(string? mapPath = null)
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(mapPath ?? Path.Combine(FindRepoRoot(), "tools", "coverage-map.json")));
         var names = new List<string>();
         foreach (var item in document.RootElement.GetProperty("items").EnumerateArray())
         {
@@ -129,19 +171,20 @@ public class CoverageMapTestScriptTests
         return names;
     }
 
-    // Writes dotnet.jsonl and cases.jsonl with every test name of the map as passed (a selftest or check name in 5.1 and in 7), in the form that tools/run-gates.ps1 writes.
-    private static void WriteInventoryOfTheMap(string folder)
+    // Writes dotnet.jsonl, vitest.jsonl, vitest-edge.jsonl, node.jsonl and cases.jsonl (the five files of the gate, also when empty) with every test name of the map as passed (a selftest or check
+    // name in 5.1 and in 7), in the form that tools/run-gates.ps1 writes. Ticket 3.6: the three runners vitest, vitest-edge and node have a file of their own, as dotnet has.
+    private static void WriteInventoryOfTheMap(string folder, string? mapPath = null)
     {
-        var dotnet = new StringBuilder();
+        var byRunner = new[] { "dotnet", "vitest", "vitest-edge", "node" }.ToDictionary(runner => runner, _ => new StringBuilder());
         var cases = new StringBuilder();
-        foreach (var name in MapTestNames())
+        foreach (var name in MapTestNames(mapPath))
         {
             var colon = name.IndexOf(':', StringComparison.Ordinal);
             var runner = name[..colon];
             var id = name[(colon + 1)..];
-            if (runner == "dotnet")
+            if (byRunner.TryGetValue(runner, out var file))
             {
-                dotnet.Append(JsonSerializer.Serialize(new Dictionary<string, object> { ["runner"] = "dotnet", ["test"] = id, ["result"] = "PASS", ["rows"] = 1 })).Append('\n');
+                file.Append(JsonSerializer.Serialize(new Dictionary<string, object> { ["runner"] = runner, ["test"] = id, ["result"] = "PASS", ["rows"] = 1 })).Append('\n');
             }
             else if (runner is "selftest" or "check")
             {
@@ -153,7 +196,11 @@ public class CoverageMapTestScriptTests
             }
         }
 
-        File.WriteAllText(Path.Combine(folder, "dotnet.jsonl"), dotnet.ToString(), new UTF8Encoding(false));
+        foreach (var (runner, text) in byRunner)
+        {
+            File.WriteAllText(Path.Combine(folder, runner + ".jsonl"), text.ToString(), new UTF8Encoding(false));
+        }
+
         File.WriteAllText(Path.Combine(folder, "cases.jsonl"), cases.ToString(), new UTF8Encoding(false));
     }
 
