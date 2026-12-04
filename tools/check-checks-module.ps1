@@ -3,7 +3,7 @@
     Self-test of tools/MediaStation.Checks.psm1 (story 7.30), the one module with the helpers the tools/check-* scripts share.
 
 .DESCRIPTION
-    Prints PASS/FAIL per case. It starts only these processes: one `cmd.exe /c exit` that has exited before it is used
+    Prints one `CASE PASS|FAIL|SKIP <case>` line per case, through Write-CaseResult of the module (ticket 3.4); the detail of a FAIL is in the lines under it. It starts only these processes: one `cmd.exe /c exit` that has exited before it is used
     (the dead pid of the lock and Stop-Profile cases), one `ping.exe -n 600` as the live lock owner, and one
     `ping.exe -n 600` as the live root that Stop-Profile kills; each ping still running is killed in `finally`. It also
     shows one minimized WinForms window of its own for the Save-Evidence window case. No app, no browser, no real log and
@@ -81,7 +81,8 @@
         `trust-problems-*`, `trust-snapshot-shape` (a real snapshot has the roots of LocalMachine\Root, each with a thumbprint and a subject) and `fetch-interceptor-live-*`
         (`holds-its-origin`, `lets-another-origin-through`, `holds-file`, `stopped`, `body-file-answers` (ticket 11.9: `-BodyFile` answers the held page with tools/fixtures/hotfix-standin.html), `cleanup`): Edge `--headless=new` on port 9228 and a profile under a temp folder of its own, the
         interceptor holding the document of one origin for 1.5 s and letting any other through, then stopped by its pid. Without Edge or with port 9228 busy these cases print
-        one `SKIP fetch-interceptor-live: <reason>` line instead of failing.
+        one `CASE SKIP <case>: <reason>` line for each of its 7 cases (`fetch-interceptor-*`) instead of failing.
+      - `write-case-result-*` (ticket 3.4, AD-20): Write-CaseResult prints `CASE PASS <case>`, `CASE FAIL <case>` (the detail in the indented lines under it) and `CASE SKIP <case>: <reason>`; it throws and prints nothing for a SKIP without a reason, a reason with PASS or FAIL or with a colon, a bad name, a bad result, a detail with PASS or SKIP and a second line of one case (-Ledger).
       - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
         first returns the bare 'Notepad'), the last title when it never does, and '' for no window.
       - Test-PopupHostClass (ticket 11.7, E2E attempt 1, F6): true for the popup host class of a packaged Notepad (`Microsoft.UI.Content.PopupWindowSiteBridge`, with or
@@ -119,13 +120,13 @@
     -NoDesktop (ticket 2.6, for tools/run-gates.ps1 and a machine with no desktop): leaves out the 15 cases that need a desktop: the Save-Evidence cases with a screenshot and
     a window of their own (`save-evidence-record`, `-passthru`, `-physical-pixels`, `-on-problem`, `-window`, `-window-gone`), `window-class-own-window`, `window-class-zero`
     and the Edge cases (`fetch-interceptor-live-holds-its-origin`, `-lets-another-origin-through`, `-holds-file`, `-stopped`, `-body-file-answers`, `-cleanup` and
-    `fetch-interceptor-body-file-is-an-optional-parameter`). Each one prints `SKIP <case>: -NoDesktop`, no window shows, no screenshot is taken and no Edge starts. The last line
+    `fetch-interceptor-body-file-is-an-optional-parameter`). Each one prints `CASE SKIP <case>: -NoDesktop`, no window shows, no screenshot is taken and no Edge starts. The last line
     before the verdict is `NODESKTOP excluded=<n>` (n = the length of $desktopCases). Without the switch the script runs as before and prints neither line.
 
     Exit code 0 only when every case passes, else 1.
 
 .PARAMETER NoDesktop
-    Leave out the 15 cases that need a desktop (see the description) and print `SKIP <case>: -NoDesktop` for each and `NODESKTOP excluded=<n>` at the end.
+    Leave out the 15 cases that need a desktop (see the description) and print `CASE SKIP <case>: -NoDesktop` for each and `NODESKTOP excluded=<n>` at the end.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1
@@ -140,13 +141,17 @@ param([switch]$NoDesktop)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepLineProblems', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepLineProblems', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
 # Moved for the check-browserhost-* scripts only (ticket backlog-21). Not in $moved: the scripts of other epics define their own Get-ProfileProcesses, so the
 # rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
 $browserHostMoved = @('Get-ProfileProcesses')
 $failures = 0
+# Ticket 3.4: Report prints through Write-CaseResult, and Report runs before the case import loads the whole module (Import-Module -Force below),
+# so this one function is imported first. One ledger for the whole run: a second CASE line for the same case name throws.
+Import-Module $modulePath -Function Write-CaseResult -DisableNameChecking
+$caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 # Ticket 2.6: the cases that need a desktop (a WinForms window, a screenshot, an Edge of their own). With -NoDesktop none of them runs; each one gets a line
-# `SKIP <name>: -NoDesktop` here and the last line is `NODESKTOP excluded=<n>`. The case `nodesktop-cases-named` keeps each name in step with a Report call.
+# `CASE SKIP <name>: -NoDesktop` here and the last line is `NODESKTOP excluded=<n>`. The case `nodesktop-cases-named` keeps each name in step with a Report call.
 $desktopCases = @(
     'save-evidence-record', 'save-evidence-passthru', 'save-evidence-physical-pixels', 'save-evidence-on-problem', 'save-evidence-window',
     'window-class-own-window', 'window-class-zero', 'save-evidence-window-gone',
@@ -156,8 +161,8 @@ $desktopCases = @(
 
 function Report {
     param([string]$Name, [bool]$Ok, [string]$Detail = '')
-    if ($Ok) { Write-Host ('PASS {0}' -f $Name) }
-    else { $script:failures++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
+    if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger }
+    else { $script:failures++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
 }
 
 function Get-HostText {
@@ -167,7 +172,7 @@ function Get-HostText {
 }
 
 Write-Host ("edition: PowerShell {0} ({1})" -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition)
-if ($NoDesktop) { foreach ($desktopCase in $desktopCases) { Write-Host ('SKIP {0}: -NoDesktop' -f $desktopCase) } }
+if ($NoDesktop) { foreach ($desktopCase in $desktopCases) { Write-CaseResult -Name $desktopCase -Result SKIP -Reason '-NoDesktop' -Ledger $caseLedger } }
 
 # Ticket 2.6: each name of $desktopCases is reported by a Report call of this script (-Name '<name>'), so the list does not keep a name that nothing reports. Runs always.
 $ownScript = [System.IO.File]::ReadAllText($PSCommandPath)
@@ -1165,6 +1170,65 @@ try {
     try { $ledgerOutput = @(Write-StepResult -Id '1' -Result 'FAIL' -Ledger $stepLedger 6>&1) } catch { $ledgerThrew = $true }
     Report -Name 'write-step-result-ledger' -Ok ($ledgerFirst.Count -eq 1 -and $ledgerOther.Count -eq 1 -and $ledgerThrew -and $ledgerOutput.Count -eq 0 -and $stepLedger.Count -eq 2) -Detail "first $($ledgerFirst.Count), other $($ledgerOther.Count), second threw $ledgerThrew, printed $($ledgerOutput.Count), ledger $($stepLedger.Count)"
 
+    # Ticket 3.4 (AD-20, "Self-testy"): Write-CaseResult, the one home of the CASE line. -Splat is one call; a call that is refused throws with the prefix and prints nothing.
+    function Get-CaseAttempt {
+        param([hashtable]$Splat, [System.Collections.Generic.HashSet[string]]$Ledger = $null)
+        $attempt = [ordered]@{ Threw = $false; Message = ''; Lines = @() }
+        try {
+            if ($null -ne $Ledger) { $attempt.Lines = [string[]](Get-HostText -Output @(Write-CaseResult @Splat -Ledger $Ledger 6>&1)) }
+            else { $attempt.Lines = [string[]](Get-HostText -Output @(Write-CaseResult @Splat 6>&1)) }
+        }
+        catch { $attempt.Threw = $true; $attempt.Message = $_.Exception.Message }
+        return [pscustomobject]$attempt
+    }
+    function Get-CaseRefusals {
+        # The calls of -Calls that were not refused with the prefix of the function and no output.
+        param([hashtable[]]$Calls)
+        $notRefused = New-Object System.Collections.Generic.List[string]
+        foreach ($call in $Calls) {
+            $attempt = Get-CaseAttempt -Splat $call
+            if (-not $attempt.Threw -or $attempt.Lines.Count -gt 0 -or -not $attempt.Message.StartsWith('Write-CaseResult:', [StringComparison]::Ordinal)) {
+                $notRefused.Add((($call.GetEnumerator() | Sort-Object Name | ForEach-Object { '{0}={1}' -f $_.Name, ([string]$_.Value -replace "`r", '\r' -replace "`n", '\n') }) -join ',') + ": threw=$($attempt.Threw), printed $($attempt.Lines.Count), message '$($attempt.Message)'")
+            }
+        }
+        return , $notRefused.ToArray()
+    }
+
+    $caseFormLines = New-Object System.Collections.Generic.List[string]
+    foreach ($formCall in @(
+            @{ Name = 'a-case'; Result = 'PASS' },
+            @{ Name = 'a-case'; Result = 'FAIL' },
+            @{ Name = 'a-case'; Result = 'FAIL'; Detail = "one`ntwo" },
+            @{ Name = 'a-case'; Result = 'SKIP'; Reason = '-NoDesktop' },
+            @{ Name = 'a-case'; Result = 'SKIP'; Reason = 'deferred DW-409' },
+            @{ Name = 'sha256: a case with spaces'; Result = 'PASS' })) {
+        $formAttempt = Get-CaseAttempt -Splat $formCall
+        if ($formAttempt.Threw) { $caseFormLines.Add("THREW: $($formAttempt.Message)") } else { foreach ($formLine in $formAttempt.Lines) { $caseFormLines.Add($formLine) } }
+    }
+    $caseFormExpect = @('CASE PASS a-case', 'CASE FAIL a-case', 'CASE FAIL a-case', '    one', '    two', 'CASE SKIP a-case: -NoDesktop', 'CASE SKIP a-case: deferred DW-409', 'CASE PASS sha256: a case with spaces')
+    Report -Name 'write-case-result-forms' -Ok (($caseFormLines -join '|') -ceq ($caseFormExpect -join '|')) -Detail ("lines [$($caseFormLines -join ' | ')]")
+
+    $skipNoReason = Get-CaseRefusals -Calls @(@{ Name = 'a-case'; Result = 'SKIP' }, @{ Name = 'a-case'; Result = 'SKIP'; Reason = '' }, @{ Name = 'a-case'; Result = 'SKIP'; Reason = '  ' })
+    Report -Name 'write-case-result-skip-needs-reason' -Ok ($skipNoReason.Count -eq 0) -Detail ("not refused: [$($skipNoReason -join '; ')]")
+
+    $badCaseReasons = Get-CaseRefusals -Calls @(@{ Name = 'a-case'; Result = 'PASS'; Reason = 'limit' }, @{ Name = 'a-case'; Result = 'FAIL'; Reason = 'x' }, @{ Name = 'a-case'; Result = 'SKIP'; Reason = 'a: b' },
+        @{ Name = 'a-case'; Result = 'SKIP'; Reason = "x`n" }, @{ Name = 'a-case'; Result = 'SKIP'; Reason = ' x' })
+    Report -Name 'write-case-result-bad-reason' -Ok ($badCaseReasons.Count -eq 0) -Detail ("not refused: [$($badCaseReasons -join '; ')]")
+
+    $badCaseNames = Get-CaseRefusals -Calls @(@{ Name = ''; Result = 'PASS' }, @{ Name = ' x'; Result = 'PASS' }, @{ Name = 'x '; Result = 'PASS' }, @{ Name = "a`nb"; Result = 'PASS' }, @{ Name = "x`r"; Result = 'PASS' })
+    Report -Name 'write-case-result-bad-name' -Ok ($badCaseNames.Count -eq 0) -Detail ("not refused: [$($badCaseNames -join '; ')]")
+
+    $badCaseResults = Get-CaseRefusals -Calls @(@{ Name = 'a-case'; Result = 'pass' }, @{ Name = 'a-case'; Result = 'OK' }, @{ Name = 'a-case'; Result = 'SKIPPED' })
+    Report -Name 'write-case-result-bad-result' -Ok ($badCaseResults.Count -eq 0) -Detail ("not refused: [$($badCaseResults -join '; ')]")
+
+    $badCaseDetails = Get-CaseRefusals -Calls @(@{ Name = 'a-case'; Result = 'PASS'; Detail = 'x' }, @{ Name = 'a-case'; Result = 'SKIP'; Reason = '-NoDesktop'; Detail = 'x' })
+    Report -Name 'write-case-result-detail' -Ok ($badCaseDetails.Count -eq 0) -Detail ("not refused: [$($badCaseDetails -join '; ')]")
+
+    $caseLedgerOwn = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $caseLedgerLines = New-Object System.Collections.Generic.List[string]
+    foreach ($ledgerName in @('a', 'b', 'A')) { foreach ($ledgerLine in @((Get-CaseAttempt -Splat @{ Name = $ledgerName; Result = 'PASS' } -Ledger $caseLedgerOwn).Lines)) { $caseLedgerLines.Add($ledgerLine) } }
+    $caseLedgerSecond = Get-CaseAttempt -Splat @{ Name = 'a'; Result = 'PASS' } -Ledger $caseLedgerOwn
+    Report -Name 'write-case-result-ledger' -Ok (($caseLedgerLines -join '|') -ceq 'CASE PASS a|CASE PASS b|CASE PASS A' -and $caseLedgerSecond.Threw -and $caseLedgerSecond.Lines.Count -eq 0 -and $caseLedgerSecond.Message.StartsWith('Write-CaseResult:', [StringComparison]::Ordinal)) -Detail "lines [$($caseLedgerLines -join ' | ')], second threw $($caseLedgerSecond.Threw), printed $($caseLedgerSecond.Lines.Count), message '$($caseLedgerSecond.Message)'"
     $goodLines = @('some other line', 'STEP 1 PASS', 'PASS case', 'STEP 2 FAIL', 'STEP 3 NOT-APPLICABLE no-hardware:hdcp', 'STEP 4 COULD-NOT-RUN limit')
     $lineSteps = @('1', '2', '3', '4')
     $lineCases = [ordered]@{
@@ -1398,8 +1462,8 @@ try {
     $livePort = 9228
     $livePortBusy = @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $livePort }).Count -gt 0
     if ($NoDesktop) { <# -NoDesktop: no Edge starts; the SKIP lines of its cases are printed at the top. #> }
-    elseif ($null -eq $liveEdge) { Write-Host 'SKIP fetch-interceptor-live: msedge.exe not found' }
-    elseif ($livePortBusy) { Write-Host "SKIP fetch-interceptor-live: port $livePort is busy" }
+    elseif ($null -eq $liveEdge) { foreach ($edgeCase in @($desktopCases | Where-Object { $_ -clike 'fetch-interceptor-*' })) { Write-CaseResult -Name $edgeCase -Result SKIP -Reason 'msedge.exe not found' -Ledger $caseLedger } }
+    elseif ($livePortBusy) { foreach ($edgeCase in @($desktopCases | Where-Object { $_ -clike 'fetch-interceptor-*' })) { Write-CaseResult -Name $edgeCase -Result SKIP -Reason "port $livePort is busy" -Ledger $caseLedger } }
     else {
         # An ASCII folder of its own: the temp folder of this test has non-ASCII characters in its name on purpose.
         $liveDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-fetch-live-' + [Guid]::NewGuid().ToString('N'))

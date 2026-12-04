@@ -1636,6 +1636,46 @@ function Get-StepLineProblems {
     return $problems.ToArray()
 }
 
+# --- The CASE line (AD-20, "Self-testy"): one line per case of a self-test or of a pure check. The format has this one home. ---
+# `CASE PASS <case>`, `CASE FAIL <case>` or `CASE SKIP <case>: <reason>`, one space between the fields. A SKIP always has a reason;
+# a PASS or a FAIL has none. The reason has no colon, so a reader splits a SKIP line at its last ': ' even when the case has one.
+# The detail of a failure (-Detail, FAIL only) goes in the lines under the CASE line, each with 4 spaces in front; it never goes in the CASE line.
+
+function Get-CaseFieldProblems {
+    # The problems of the fields of one CASE line; an empty list when they are valid. Write-CaseResult throws on any of them.
+    param([string]$Name, [string]$Result, [string]$Reason, [string]$Detail)
+    $problems = New-Object System.Collections.Generic.List[string]
+    # \z, not $: a `$` anchor also matches before a final line feed, and a field with one would print two lines.
+    if ($Name -cnotmatch '^\S(?:[^\r\n]*\S)?\z') { $problems.Add("the case name '$($Name -replace "`r", '\r' -replace "`n", '\n')' is empty, has white space at its start or end, or has a line break") }
+    # Case-sensitive on purpose: a ValidateSet attribute is not, and it would also throw without the prefix of this function.
+    if (@('PASS', 'FAIL', 'SKIP') -cnotcontains $Result) { $problems.Add("the result '$Result' is not one of PASS, FAIL, SKIP") }
+    elseif ($Result -ceq 'SKIP') {
+        if ($Reason.Trim().Length -eq 0) { $problems.Add('the result SKIP needs a reason') }
+        elseif ($Reason -cnotmatch '^[^:\s](?:[^:\r\n]*[^:\s])?\z') { $problems.Add("the reason '$($Reason -replace "`r", '\r' -replace "`n", '\n')' has a colon, a line break, or white space at its start or end") }
+    }
+    elseif ($Reason.Length -gt 0) { $problems.Add("the result $Result takes no reason, got '$Reason'") }
+    if ($Detail.Length -gt 0 -and $Result -cne 'FAIL') { $problems.Add("the result '$Result' takes no detail (FAIL only)") }
+    return $problems.ToArray()
+}
+
+function Write-CaseResult {
+    # Prints one CASE line (and the detail lines of a FAIL). A field that is not valid throws and prints nothing.
+    # -Ledger (a HashSet[string] of the script, ordinal) makes a second line for the same -Name throw, so a script cannot print one case twice.
+    param(
+        [string]$Name = '',
+        [string]$Result = '',
+        [string]$Reason = '',
+        [string]$Detail = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $problems = @(Get-CaseFieldProblems -Name $Name -Result $Result -Reason $Reason -Detail $Detail)
+    if ($problems.Count -gt 0) { throw "Write-CaseResult: $($problems -join '; ')" }
+    if ($null -ne $Ledger -and -not $Ledger.Add($Name)) { throw "Write-CaseResult: the case '$Name' has a CASE line already" }
+    if ($Result -ceq 'SKIP') { Write-Host "CASE SKIP ${Name}: $Reason" } else { Write-Host "CASE $Result $Name" }
+    $detailText = $Detail.TrimEnd("`r", "`n")
+    if ($detailText.Length -gt 0) { foreach ($line in ($detailText -split "\r\n|\r|\n")) { Write-Host ('    ' + $line) } }
+}
+
 function Read-CheckLog {
     # Every entry of the check's own data root, in order (the files are shared for reading: the app keeps its log open). -Folder is its `logs` folder.
     # Moved from check-supervise.ps1 and check-hotfix-driver.ps1 (ticket 11.19).
@@ -1668,4 +1708,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Get-FreePort, Complete-Step, Write-StepResult, Get-StepLineProblems, Read-CheckLog, Save-RunLog, Start-TestTask
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Get-FreePort, Complete-Step, Write-StepResult, Get-StepLineProblems, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask

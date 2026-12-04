@@ -4,6 +4,7 @@
     the copy are cleared, without Netflix.
 
 .DESCRIPTION
+    Prints one `CASE PASS|FAIL <case>` line per case (Write-CaseResult of the module, ticket 3.4); the detail of a FAIL is in the lines under it.
     Takes `Wait-LoginTry` and `Invoke-LoginStep` from the AST of tools/check-netflix-dpad/steps-16-17-home-restart.ps1,
     `Assert-Ring` from tools/check-netflix-dpad/helpers.ps1 and `Stop-NotApplicable`, `Get-DpadVerdict`,
     `Find-StepExclusion` and `Test-StepCovered` from tools/check-netflix-dpad.ps1. `Wait-For` is the one of
@@ -50,6 +51,8 @@ param([string]$BreakCase = '')
 $ErrorActionPreference = 'Stop'
 # Wait-For comes from the module, as in the script; the stubs below replace the module's Note, Add-Jsonl and Save-Evidence.
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+# Ticket 3.4: every case prints one CASE line through Write-CaseResult; one ledger for the run, so a case name cannot be printed twice.
+$caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 $failures = 0
 $caseNames = New-Object System.Collections.Generic.List[string]
 
@@ -57,8 +60,8 @@ function Report {
     param([string]$Name, [bool]$Ok, [string]$Detail = '')
     $caseNames.Add($Name)
     if ($Name -ceq $BreakCase) { $Ok = -not $Ok; $Detail = "-BreakCase $BreakCase" }
-    if ($Ok) { Write-Host ('PASS {0}' -f $Name) }
-    else { $script:failures++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
+    if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger }
+    else { $script:failures++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
 }
 
 function Get-FunctionText {
