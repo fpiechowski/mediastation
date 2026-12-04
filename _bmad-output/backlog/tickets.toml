@@ -1,5 +1,5 @@
-# Backlog counter; standalone tickets here have no entries, except 25-31 (2026-12-01 to 2026-12-03, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 32
+# Backlog counter; standalone tickets here have no entries, except 25-32 (2026-12-01 to 2026-12-04, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
+next_id = 33
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -82,3 +82,14 @@ hitl = false
 refine = true
 risk = "medium"
 references = ["src/MediaStation.Core/Update/UpdateOffer.cs", "src/MediaStation.Core/Update/UpdateEndpoint.cs", "src/MediaStation.App/Update/Updater.cs", "src/MediaStation.Core/Config/Settings.cs", ".github/workflows/release.yml", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-17"]
+
+[[entry]]
+id = 32
+type = "bug"
+title = "Testy `MoonlightHostTests` bywają czerwone na runnerze CI: `Rig.AdvanceUntil` ma 10 s deadline zegarowy (DW-420)"
+description = "Pilne (2026-12-04): bramka `ci.yml` dla commitu 0775b41 jest czerwona (bieg 47373998021, job `gate`, `FAIL dotnet-test`, 6082 z 6084). Czerwone: `A_root_that_survives_the_kill_logs_a_warning_after_forty_seconds` i `A_stream_window_that_cannot_be_picked_is_classified_as_a_window_attach_failure`; oba `The condition did not hold` w `Rig.AdvanceUntil` (limit 10 s czasu zegarowego przy sztucznym zegarze). Lokalnie przechodzą. Ten sam kształt ma DW-420 (21 miejsc), DW-405, DW-414 i DW-415. Użytkownik chce opublikować `v0.3.0`, a wydanie czeka na zieloną bramkę. Zakres: tylko testy, wspólny pomocnik `Rig.AdvanceUntil` (i `AdvanceFor`), bez zmian w `src/`."
+verify = "Na bieżącej maszynie klasa `MoonlightHostTests` i `dotnet test --filter \"Category!=Desktop\"` (raz) przechodzą lokalnie i pod obciążeniem CPU (pętle PowerShell na wszystkich rdzeniach, bez aplikacji, Edge i żywych sprawdzeń); nowe lub zmienione testy padają przed poprawką na asercji (atrapa wymuszająca wolną ścieżkę, nie błąd kompilacji); `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` daje `GATE PASS`; wpis DW-420 zamknięty albo zawężony z powodem; brak zmian w `src/`. Żywe punkty: `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "medium"
+references = ["tests/MediaStation.Core.Tests/MoonlightHostTests.cs", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-420"]
