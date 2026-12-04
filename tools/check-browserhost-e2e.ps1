@@ -53,10 +53,21 @@
     records are written only when preflight passed; a preflight failure gives only the isolation and summary records.
     Exit code 0 only when every phase passes, every row passes and the isolation checks hold.
 
+    Steps (AD-22): `$Steps` is the five phases (`tracer`, `reconnect`, `errors`, `adopt`, `restart`), `requirements` (the requirement matrix) and
+    `isolation` (the isolation checks). The preflight is not a step. The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN|NOT-APPLICABLE` line for
+    each step (Write-SuiteSteps, from the facts of the run), after `report.jsonl` is written and before the empty line of the summary. A phase is
+    PASS when its record says `pass`, and FAIL when it says `fail` or when the run ended in it; a phase that -Phases did not select is
+    NOT-APPLICABLE. Each phase after the one where the run ended, and `requirements` after such a run, is COULD-NOT-RUN. A failed preflight
+    makes every step COULD-NOT-RUN (the exit code stays 1). `requirements` is FAIL when a row says `fail`; `isolation` is PASS when the isolation
+    checks hold. The console shows the output of a child check with two spaces in front of each of its `STEP` lines, so the output has only the
+    `STEP` lines of the steps above (`output.txt` of a phase is not changed). tools/coverage-map.json has an item for each step.
+
     -SelfTest scores the recorded fixture (`tools\fixtures\check-browserhost-e2e.fixture.jsonl`, -Fixture overrides)
     without any hardware, with the same matrix functions as the live run: every row must pass, then each mutation of
     the fixture (each row's markers removed in turn, plus a few targeted variants) must fail exactly its own row. It
-    also checks the subset rule (`partial`), the verdict rules and the log window cut.
+    also checks the subset rule (`partial`), the verdict rules and the log window cut. Each case prints one
+    `CASE PASS|FAIL <case>` line (Write-CaseResult). The cases `steps: <case>` run Write-SuiteSteps on artificial facts and check its `STEP`
+    lines (AD-22); the case `echo: ...` checks the indent of the `STEP` lines of a child in the console.
 
 .PARAMETER MediaStation
     The published MediaStation.exe whose folder is copied (default: the Release win-x64 publish folder).
@@ -94,6 +105,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+# The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
+$Steps = @('tracer', 'reconnect', 'errors', 'adopt', 'restart', 'requirements', 'isolation')
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
 
 $AllPhases = @('tracer', 'reconnect', 'errors', 'adopt', 'restart')
 $AppId = 'browserhost-check'
@@ -333,7 +348,63 @@ function Get-Verdict {
     return 'pass'
 }
 
-# Fixture lines `{ phase, source: log|measurement, record }` -> per phase { log, measurements }.
+function Write-SuiteSteps {
+    # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
+    # A failed preflight: every step COULD-NOT-RUN. A phase that -Phases did not select: NOT-APPLICABLE. A phase with a record: PASS for `pass`, else FAIL.
+    # The first selected phase without a record is where the run ended: FAIL; each selected phase after it: COULD-NOT-RUN. `requirements` is COULD-NOT-RUN when a
+    # selected phase has no record, else FAIL when a row says `fail`, else PASS. `isolation` is PASS when the isolation checks hold.
+    param([string]$PreflightError, [string[]]$SelectedPhases, [object[]]$PhaseRecords, [object[]]$Rows, [bool]$IsolationOk, [System.Collections.Generic.HashSet[string]]$Ledger)
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    if (-not [string]::IsNullOrEmpty($PreflightError)) {
+        foreach ($step in $Steps) { $result[$step] = 'COULD-NOT-RUN' }
+    }
+    else {
+        $ended = $false
+        foreach ($phase in $AllPhases) {
+            $record = @($PhaseRecords | Where-Object { $_.phase -ceq $phase })[0]
+            if ($SelectedPhases -cnotcontains $phase) { $result[$phase] = 'NOT-APPLICABLE' }
+            elseif ($null -ne $record) { $result[$phase] = $(if ($record.verdict -ceq 'pass') { 'PASS' } else { 'FAIL' }) }
+            elseif (-not $ended) { $result[$phase] = 'FAIL'; $ended = $true }
+            else { $result[$phase] = 'COULD-NOT-RUN' }
+        }
+        $result['requirements'] = $(if ($ended) { 'COULD-NOT-RUN' } elseif (@($Rows | Where-Object { $_.verdict -ceq 'fail' }).Count -gt 0) { 'FAIL' } else { 'PASS' })
+        $result['isolation'] = $(if ($IsolationOk) { 'PASS' } else { 'FAIL' })
+    }
+    Write-StepResult -Id 'tracer' -Result $result['tracer'] -Ledger $Ledger
+    Write-StepResult -Id 'reconnect' -Result $result['reconnect'] -Ledger $Ledger
+    Write-StepResult -Id 'errors' -Result $result['errors'] -Ledger $Ledger
+    Write-StepResult -Id 'adopt' -Result $result['adopt'] -Ledger $Ledger
+    Write-StepResult -Id 'restart' -Result $result['restart'] -Ledger $Ledger
+    Write-StepResult -Id 'requirements' -Result $result['requirements'] -Ledger $Ledger
+    Write-StepResult -Id 'isolation' -Result $result['isolation'] -Ledger $Ledger
+}
+
+# Echoes what the child wrote since the last call; returns the new position. Without -Flush it shows only whole lines (up to the last LF byte)
+# and returns the position after that LF, so a line that the child has not finished is shown whole at the next call. -Flush also shows the rest.
+# A line that starts with `STEP ` is a line of a step of the child, not of this suite: it is shown with two spaces in front (AD-22: the output has
+# the STEP lines of the declared steps only). Only the echo changes: output.txt and the FAIL lines are read from the file.
+function Write-NewOutput {
+    param([string]$Path, [long]$Position, [switch]$Flush)
+    if (-not (Test-Path -LiteralPath $Path)) { return $Position }
+    $stream = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
+    try {
+        if ($stream.Length -le $Position) { return $Position }
+        [void]$stream.Seek($Position, 'Begin')
+        $buffer = New-Object byte[] ($stream.Length - $Position)
+        $read = $stream.Read($buffer, 0, $buffer.Length)
+        $count = $read
+        if (-not $Flush) {
+            $count = 0
+            for ($i = $read - 1; $i -ge 0; $i--) { if ($buffer[$i] -eq 10) { $count = $i + 1; break } }
+        }
+        if ($count -eq 0) { return $Position }
+        $text = [Console]::OutputEncoding.GetString($buffer, 0, $count)
+        Write-Host -NoNewline ($text -replace '(?m)^STEP ', '  STEP ')
+        return $Position + $count
+    } finally { $stream.Dispose() }
+}
+
+# Fixture lines`{ phase, source: log|measurement, record }` -> per phase { log, measurements }.
 function ConvertTo-PhaseData {
     param([string[]]$Lines)
     $data = @{}
@@ -352,14 +423,18 @@ function ConvertTo-PhaseData {
 function Invoke-SelfTest {
     if (-not (Test-Path -LiteralPath $Fixture)) { throw "Fixture not found: $Fixture" }
     $lines = @([System.IO.File]::ReadAllLines($Fixture, $utf8) | Where-Object { $_.Trim().Length -gt 0 })
-    $failures = New-Object System.Collections.Generic.List[string]
+    # Each case prints one CASE line (Write-CaseResult, AD-20); one ledger for the run, so a case name cannot be printed twice.
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $script:failedCases = New-Object System.Collections.Generic.List[string]
+    function Add-Case {
+        param([string]$Name, [bool]$Ok, [string]$Detail = '')
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger }
+        else { $script:failedCases.Add($Name); Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
+    }
     Write-Host "Self-test on $Fixture ($($lines.Count) records, service $Service)"
 
     $rows = Get-Requirements -Data (ConvertTo-PhaseData -Lines $lines) -SelectedPhases $AllPhases
-    foreach ($row in $rows) {
-        Write-Host ('  {0,-18} {1}{2}' -f $row.id, $row.verdict, $(if ($row.detail) { ' - ' + $row.detail } else { '' }))
-        if ($row.verdict -ne 'pass') { $failures.Add("full fixture: $($row.id) is $($row.verdict): $($row.detail)") }
-    }
+    foreach ($row in $rows) { Add-Case "full fixture: $($row.id)" ($row.verdict -ceq 'pass') "verdict $($row.verdict): $($row.detail)" }
 
     $drop = { param([string]$Pattern) return { param([string[]]$L) @($L | Where-Object { $_ -notmatch $Pattern }) }.GetNewClosure() }
     $replace = { param([string]$LinePattern, [string]$From, [string]$To) return { param([string[]]$L) @($L | ForEach-Object { if ($_ -match $LinePattern) { $_.Replace($From, $To) } else { $_ } }) }.GetNewClosure() }
@@ -392,20 +467,17 @@ function Invoke-SelfTest {
         @{ row = 'R-start'; kind = 'variant'; name = 'appLaunch without --kiosk'; apply = (& $replace '"phase":"tracer".*"msg":"appLaunch"' '"--kiosk",' '') },
         @{ row = 'R-no-sw-hide'; kind = 'variant'; name = 'restart p6-home not iconic'; apply = (& $replace '"phase":"restart".*"stage":"p6-home"' '"iconic":true' '"iconic":false') }
     )
-    foreach ($id in @($Requirements | ForEach-Object { $_.id })) {
-        if (@($mutations | Where-Object { $_.row -eq $id -and $_.kind -eq 'removal' }).Count -eq 0) { $failures.Add("no removal mutation for $id") }
-    }
+    $noRemoval = @($Requirements | ForEach-Object { $_.id } | Where-Object { $id = $_; @($mutations | Where-Object { $_.row -eq $id -and $_.kind -eq 'removal' }).Count -eq 0 })
+    Add-Case 'every row has a removal mutation' ($noRemoval.Count -eq 0) "no removal mutation for [$($noRemoval -join ', ')]"
     foreach ($mutation in $mutations) {
         $mutated = @(& $mutation.apply $lines)
         $label = '{0} ({1}: {2})' -f $mutation.row, $mutation.kind, $mutation.name
-        if (($mutated -join "`n") -eq ($lines -join "`n")) { $failures.Add("mutation $label changed nothing in the fixture"); Write-Host "  FAIL mutation $label changed nothing" -ForegroundColor Red; continue }
+        if (($mutated -join "`n") -eq ($lines -join "`n")) { Add-Case "mutation $label" $false 'the mutation changed nothing in the fixture'; continue }
         $result = Get-Requirements -Data (ConvertTo-PhaseData -Lines $mutated) -SelectedPhases $AllPhases
         $failed = @($result | Where-Object { $_.verdict -ne 'pass' } | ForEach-Object { $_.id })
         $own = $result | Where-Object { $_.id -eq $mutation.row } | Select-Object -First 1
         $ok = $failed.Count -eq 1 -and $failed[0] -eq $mutation.row
-        $status = if ($ok) { 'ok  ' } else { 'FAIL' }
-        Write-Host ('  {0} mutation {1} -> failed [{2}]: {3}' -f $status, $label, ($failed -join ', '), $own.detail) -ForegroundColor $(if ($ok) { 'Gray' } else { 'Red' })
-        if (-not $ok) { $failures.Add("mutation $label failed [$($failed -join ', ')], expected exactly [$($mutation.row)]") }
+        Add-Case "mutation $label" $ok "failed [$($failed -join ', ')], expected exactly [$($mutation.row)]: $($own.detail)"
     }
 
     # Subset: unselected phases give skipped rows and a partial summary.
@@ -413,10 +485,11 @@ function Invoke-SelfTest {
     $skipped = @($subset | Where-Object { $_.verdict -eq 'skipped' } | ForEach-Object { $_.id }) -join ','
     $expectedSkipped = 'R-reconnect-limit,R-reconnect-renew,R-probe-existing,R-restart,R-no-sw-hide'
     $subsetVerdict = Get-Verdict -PhaseRecords @(@{ verdict = 'pass' }, @{ verdict = 'pass' }) -Rows $subset -IsolationOk $true -PreflightError ''
-    Write-Host ("  subset tracer,errors: skipped [{0}], other rows {1}, verdict {2}" -f $skipped, (@($subset | Where-Object { $_.verdict -ne 'skipped' } | ForEach-Object { $_.verdict } | Sort-Object -Unique) -join ','), $subsetVerdict)
-    if ($skipped -ne $expectedSkipped) { $failures.Add("subset: skipped [$skipped], expected [$expectedSkipped]") }
-    if (@($subset | Where-Object { $_.verdict -eq 'fail' }).Count -ne 0) { $failures.Add('subset: a selected row failed') }
-    if ($subsetVerdict -ne 'partial') { $failures.Add("subset: verdict $subsetVerdict, expected partial") }
+    $subsetProblems = @()
+    if ($skipped -ne $expectedSkipped) { $subsetProblems += "skipped [$skipped], expected [$expectedSkipped]" }
+    if (@($subset | Where-Object { $_.verdict -eq 'fail' }).Count -ne 0) { $subsetProblems += 'a selected row failed' }
+    if ($subsetVerdict -ne 'partial') { $subsetProblems += "verdict $subsetVerdict, expected partial" }
+    Add-Case 'subset tracer,errors' ($subsetProblems.Count -eq 0) ($subsetProblems -join '; ')
 
     # Verdict rules.
     $passPhase = @{ verdict = 'pass' }
@@ -429,20 +502,53 @@ function Invoke-SelfTest {
     )
     foreach ($case in $cases) {
         $got = Get-Verdict -PhaseRecords $case.phases -Rows $case.rows -IsolationOk $case.iso -PreflightError $case.pre
-        Write-Host ("  verdict '{0}': {1}" -f $case.name, $got)
-        if ($got -ne $case.expect) { $failures.Add("verdict '$($case.name)': $got, expected $($case.expect)") }
+        Add-Case "verdict: $($case.name)" ($got -eq $case.expect) "got $got, expected $($case.expect)"
     }
 
     # Log window cut: inclusive bounds, lines without ts and blank lines dropped.
     $window = Select-LogWindow -Lines @('{"ts":"2026-10-29T10:00:00.000Z","msg":"a"}', "{`"ts`":`"2026-10-29T10:00:05.000Z`",`"msg`":`"b`"}`r", '{"msg":"no-ts"}', '', '{"ts":"2026-10-29T10:00:10.000Z","msg":"c"}', '{"ts":"2026-10-29T10:00:10.001Z","msg":"d"}') -From ([DateTimeOffset]::Parse('2026-10-29T10:00:05Z')) -To ([DateTimeOffset]::Parse('2026-10-29T10:00:10Z'))
     $cut = @($window | ForEach-Object { ($_ | ConvertFrom-Json).msg }) -join ','
-    Write-Host "  log window [10:00:05, 10:00:10]: $cut"
-    if ($cut -ne 'b,c') { $failures.Add("log window: [$cut], expected [b,c]") }
+    Add-Case 'log window cut' ($cut -eq 'b,c') "got [$cut], expected [b,c]"
+
+    # AD-22: Write-SuiteSteps on artificial facts (no network, no machine): each case checks the exact STEP lines, in the order of $Steps, and Get-StepLineProblems.
+    $stepsCase = {
+        param([string]$Name, [string]$Expected, [hashtable]$Facts)
+        $expectedLines = @(for ($i = 0; $i -lt $Steps.Count; $i++) { 'STEP {0} {1}' -f $Steps[$i], ($Expected -split ' ')[$i] })
+        $printed = @(& { Write-SuiteSteps @Facts -Ledger (New-Object 'System.Collections.Generic.HashSet[string]') } 6>&1 | ForEach-Object { [string]$_ })
+        $found = @(Get-StepLineProblems -Lines $printed -Steps $Steps)
+        Add-Case "steps: $Name" ((($printed -join "`n") -ceq ($expectedLines -join "`n")) -and $found.Count -eq 0) "STEP lines [$($printed -join ' | ')], expected [$($expectedLines -join ' | ')], problems [$($found -join '; ')]"
+    }
+    $recordsOf = { param([string[]]$Phases, [string]$Failing = '') @($Phases | ForEach-Object { @{ phase = $_; verdict = $(if ($_ -ceq $Failing) { 'fail' } else { 'pass' }) } }) }
+    $failingRows = @(@{ id = 'R-start'; verdict = 'fail'; detail = 'x' }) + @($rows | Select-Object -Skip 1)
+    & $stepsCase 'every phase passes' 'PASS PASS PASS PASS PASS PASS PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $rows; IsolationOk = $true }
+    & $stepsCase 'preflight failed' 'COULD-NOT-RUN COULD-NOT-RUN COULD-NOT-RUN COULD-NOT-RUN COULD-NOT-RUN COULD-NOT-RUN COULD-NOT-RUN' @{ PreflightError = 'offline'; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    & $stepsCase 'a phase fails' 'PASS PASS FAIL PASS PASS PASS PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases 'errors'); Rows = $rows; IsolationOk = $true }
+    & $stepsCase 'phases not selected' 'PASS NOT-APPLICABLE PASS NOT-APPLICABLE NOT-APPLICABLE PASS PASS' @{ PreflightError = ''; SelectedPhases = @('tracer', 'errors'); PhaseRecords = (& $recordsOf @('tracer', 'errors')); Rows = $subset; IsolationOk = $true }
+    & $stepsCase 'run aborted in errors' 'PASS PASS FAIL COULD-NOT-RUN COULD-NOT-RUN COULD-NOT-RUN PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf @('tracer', 'reconnect')); Rows = $rows; IsolationOk = $true }
+    & $stepsCase 'a row fails' 'PASS PASS PASS PASS PASS FAIL PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $failingRows; IsolationOk = $true }
+    & $stepsCase 'isolation broken' 'PASS PASS PASS PASS PASS PASS FAIL' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $rows; IsolationOk = $false }
+
+    # AD-22: the echo of a child shows a STEP line of the child with two spaces in front, and whole lines only until -Flush. The position that Write-NewOutput
+    # returns goes to the output stream, so the block assigns it; the echo is what Write-Host writes (stream 6).
+    $echoFile = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-e2e-echo-' + [Guid]::NewGuid().ToString('N') + '.txt')
+    try {
+        [System.IO.File]::WriteAllText($echoFile, "x`nSTEP 1 PASS`nST", $utf8)
+        $echoed = @(& {
+            $position = Write-NewOutput -Path $echoFile -Position 0
+            [System.IO.File]::AppendAllText($echoFile, "EP 2 PASS`ny", $utf8)
+            $position = Write-NewOutput -Path $echoFile -Position $position
+            $position = Write-NewOutput -Path $echoFile -Position $position -Flush
+        } 6>&1 | ForEach-Object { [string]$_ })
+        $echo = $echoed -join ''
+        $echoLines = @($echo -split "`r?`n")
+        Add-Case 'echo: a STEP line of a child is indented' (($echoLines -join "`n") -ceq "x`n  STEP 1 PASS`n  STEP 2 PASS`ny" -and @($echoLines | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) }).Count -eq 0) "echo [$($echoLines -join ' | ')]"
+    }
+    finally { Remove-Item -LiteralPath $echoFile -Force -ErrorAction SilentlyContinue }
 
     Write-Host ''
-    if ($failures.Count -gt 0) {
-        Write-Host ('SELF-TEST FAIL ({0})' -f $failures.Count) -ForegroundColor Red
-        $failures | ForEach-Object { Write-Host ('  - ' + $_) }
+    if ($script:failedCases.Count -gt 0) {
+        Write-Host ('SELF-TEST FAIL ({0})' -f $script:failedCases.Count) -ForegroundColor Red
+        $script:failedCases | ForEach-Object { Write-Host ('  - ' + $_) }
         return 1
     }
     Write-Host ('SELF-TEST PASS: every row passes on the fixture and each of {0} mutations fails exactly its own row.' -f $mutations.Count) -ForegroundColor Green
@@ -501,20 +607,6 @@ function ConvertTo-Argument {
     return '"' + (($Value -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
 }
 
-# Echoes what the child wrote since the last call; returns the new position.
-function Write-NewOutput {
-    param([string]$Path, [long]$Position)
-    if (-not (Test-Path -LiteralPath $Path)) { return $Position }
-    $stream = [System.IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
-    try {
-        if ($stream.Length -le $Position) { return $Position }
-        [void]$stream.Seek($Position, 'Begin')
-        $buffer = New-Object byte[] ($stream.Length - $Position)
-        $read = $stream.Read($buffer, 0, $buffer.Length)
-        Write-Host -NoNewline ([Console]::OutputEncoding.GetString($buffer, 0, $read))
-        return $Position + $read
-    } finally { $stream.Dispose() }
-}
 
 function Read-ChildOutput {
     param([string]$Path)
@@ -553,7 +645,7 @@ function Invoke-Phase {
         Start-Sleep -Milliseconds 500
     }
     [void]$process.WaitForExit(15000)
-    $position = Write-NewOutput -Path $stdoutPath -Position $position
+    $position = Write-NewOutput -Path $stdoutPath -Position $position -Flush
     $end = [DateTimeOffset]::UtcNow
     $exitCode = if ($timedOut) { -1 } else { [int]$process.ExitCode }
 
@@ -729,6 +821,7 @@ $summary = [ordered]@{
     isolationOk = $isolationOk; startUtc = $startedUtc.ToString('o'); endUtc = $endedUtc.ToString('o'); reportDir = $Out; exitCode = $exitCode
 }
 Write-Jsonl -Path (Join-Path $Out 'report.jsonl') -Records (@($phaseRecords) + @($rows) + @($isolation) + @($summary))
+Write-SuiteSteps -PreflightError $preflightError -SelectedPhases $Selected -PhaseRecords $phaseRecords -Rows $rows -IsolationOk $isolationOk -Ledger $stepLedger
 
 Write-Host ''
 Write-Host ('Machine: {0} / {1} / {2}; Edge {3}' -f $machine.computer, $machine.board, $machine.model, $edgeVersion)
