@@ -3,14 +3,14 @@ title: 'Inwentarz bramki: dotnet i linie CASE oraz nazwy testów w teście mapy'
 type: feature
 ticket: 5
 created: '2026-12-04'
-status: ready-for-dev
+status: built
 baseline_revision: 'b2c3ecf8b5c2114d7c3d16a109db43c9679c245b'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -97,12 +97,12 @@ Każdy przypadek bez własnego inwentarza dostaje inwentarz wygenerowany z mapy 
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-release-package.ps1` -- `Assert-Case` przez `Write-CaseResult` z `-Ledger`; zdanie w `.DESCRIPTION` -- 16 nazw mapy pochodzi z linii `CASE` (Design Notes).
-- [ ] `tools/run-gates.ps1` -- rekordy `dotnet` w `Get-TrxCounts`; zapis `dotnet.jsonl` i `cases.jsonl` w `Invoke-GateStep`; walidacja linii `CASE` i powtórzeń; `{inventory}` i `-InventoryDir` w wierszu `coverage-map`; zaślepki i przypadki macierzy (`all-pass`, `failed-test`, `logdir-stale` rozszerzone; `trx-no-testmethod`, `bad-case-line` nowe); `.DESCRIPTION` -- AD-22, verify (1), (2), (4).
-- [ ] `tools/test-coverage-map.ps1` -- `-InventoryDir`; reguła inwentarza i formy nazw; DW-425; 18 nowych przypadków macierzy i generator inwentarza w self-teście; nagłówek -- verify (3), DW-425.
-- [ ] `tools/coverage-map.schema.md` -- kodowanie, „Tests”, „Inventory” -- spójność schematu z testem.
-- [ ] `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs` -- jak w Code Map -- testy tekstu bramki dopasowane (opis ticketu).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-425 zamknięty.
+- [x] `tools/check-release-package.ps1` -- `Assert-Case` przez `Write-CaseResult` z `-Ledger`; zdanie w `.DESCRIPTION` -- 16 nazw mapy pochodzi z linii `CASE` (Design Notes).
+- [x] `tools/run-gates.ps1` -- rekordy `dotnet` w `Get-TrxCounts`; zapis `dotnet.jsonl` i `cases.jsonl` w `Invoke-GateStep`; walidacja linii `CASE` i powtórzeń; `{inventory}` i `-InventoryDir` w wierszu `coverage-map`; zaślepki i przypadki macierzy (`all-pass`, `failed-test`, `logdir-stale` rozszerzone; `trx-no-testmethod`, `bad-case-line` nowe); `.DESCRIPTION` -- AD-22, verify (1), (2), (4).
+- [x] `tools/test-coverage-map.ps1` -- `-InventoryDir`; reguła inwentarza i formy nazw; DW-425; 18 nowych przypadków macierzy i generator inwentarza w self-teście; nagłówek -- verify (3), DW-425.
+- [x] `tools/coverage-map.schema.md` -- kodowanie, „Tests”, „Inventory” -- spójność schematu z testem.
+- [x] `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs` -- jak w Code Map -- testy tekstu bramki dopasowane (opis ticketu).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-425 zamknięty.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when bramka biegnie raz w pwsh ze świeżym `-Ref`, then exit 0, ostatnia linia `GATE PASS`, `DOTNET ... failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0 desktopExcluded=30`, `MAP covered=2 live-only=4 gap=0`; `<LogDir>\inventory\` ma tylko `dotnet.jsonl` i `cases.jsonl`; `dotnet.jsonl` ma tyle linii, ile jest różnych nazw `TestMethod` w TRX tego biegu, w tym linię z `"test":"MediaStation.Core.Tests.DesktopTraitGuardTests.` i `"result":"PASS"`; `cases.jsonl` ma 1296 linii (1242 `check` + 54 `selftest`), w tym rekord `selftest` / `check-release-package` / `sha256: a good file has no problems` z `PASS` w 5.1 i w 7.
@@ -114,9 +114,46 @@ Każdy przypadek bez własnego inwentarza dostaje inwentarz wygenerowany z mapy 
 
 ## Implementation Notes
 
+Dev 3.5, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `b2c3ecf8b5c2114d7c3d16a109db43c9679c245b` (przodek HEAD, sprawdzone). Commity kodu: `ac412ca37627a5454fc31e676f58eaf0640e1a0a` (zmiana) i `2fa88a003286f3e15305d17761219afefb01eacf` (poprawki z przeglądu).
+
+- `tools/check-release-package.ps1`: `Assert-Case` przechodzi na `Write-CaseResult` z jednym `-Ledger` (`HashSet[string]`, porządkowy); `.DESCRIPTION` ma zdanie o liniach `CASE`. Wynik: 27 linii `CASE PASS`, 0 linii `PASS ` i `FAIL `, `SELFTEST PASS: 27 cases` w 5.1 i w pwsh.
+- `tools/run-gates.ps1`: `Get-TrxCounts` zbiera rekordy `dotnet` (mapa `UnitTest.id` na `className` + `.` + `name`, potem wyniki po `testId`; teoria to jeden rekord, `rows` = liczba wierszy) i problemy `has no TestMethod`. Nowe funkcje: `Get-CaseRecords` (linie `CASE`, kształt jak w `Write-CaseResult`, powtórzenie to problem), `Write-InventoryFile` (UTF-8 bez BOM, LF), `Join-Problems`. `Invoke-GateStep` zapisuje `dotnet.jsonl` w kroku `dotnet-test`, `cases.jsonl` w kroku `selftests` (także pusty) i dopisuje do niego z logu każdego czystego checku (osobny `if`, także `check-checks-module`). `Get-PureCheckSteps` ma pole `Edition`. Wiersz `coverage-map` ma `-InventoryDir "{inventory}"`; `Get-GateSteps` zamienia `{inventory}`. Zaślepki mają `testId`, `TestDefinitions` i linie `CASE`. Nowe przypadki: `trx-no-testmethod`, `bad-case-line`; rozszerzone: `all-pass`, `failed-test`, `skipped`, `not-runnable`, `pure-fail`, `logdir-stale`, `logdir-mutex`; nowe sprawdzenia plików `FileHas` i `FileNot`.
+- `tools/test-coverage-map.ps1`: `-InventoryDir`; `Read-InventoryFile` (jeden odczyt, tablica JSON, numer złej linii), `Get-Inventory`, `Get-InventoryNameProblem` (reguła z Design Notes, porównania porządkowe), sprawdzenie bajtów mapy (DW-425), 18 nowych przypadków i generator `New-InventoryFromMap`. Ostrożność: `@($lista)` na `List[object]` z uporządkowanymi słownikami rzuca w PowerShell 7 „Argument types do not match”, więc pętla czyta listę bez `@()`.
+- `tools/coverage-map.schema.md`: kodowanie, „Tests”, nowa sekcja „Inventory”.
+- Testy xUnit: `CoverageMapTestScriptTests` (`MinimumCases` 76, test mapy z inwentarzem wygenerowanym w C#, nowy test bez `-InventoryDir`), `RunGatesScriptTests` (wiersz `coverage-map`), `RunGatesSelfTestTests` (`MinimumCases` 34).
+- Liczba nazw w TRX: bieg bazowy `3.4-dev-2-gate` odczytany nową funkcją daje 3656 rekordów z 6077 wyników, 0 problemów, w 0,86 s; logi czystych checków dają 1242 rekordy, 0 problemów, 30 `SKIP` (zgodne z planem).
+- Odchylenie od planu: brak. Verify (4) dowodzi przypadek `logdir-stale`, jak w decyzji (auto) planu.
+
 ## Plan Change Log
 
+Brak zmian planu (bez pętli ad_plan).
+
 ## Review Triage Log
+
+### 2026-12-04 — Review pass
+- verdicts: 21 findings — high 0, medium 1, low 13, false 6, maybe-false 1
+- findings:
+  - `[false]` `[reject]` Blind Hunter: żaden test nie używa prawdziwego pliku TRX (kształt `TestMethod`) — bieg bazowy `3.4-dev-2-gate` odczytany nową funkcją daje 3656 nazw z 6077 wyników i 0 problemów; prawdziwy bieg `3.5-dev-2-gate` ma 3657 linii `dotnet.jsonl` i tyle samo różnych nazw `TestMethod` w TRX.
+  - `[false]` `[reject]` Blind Hunter: `MapTestNames()` w C# nie filtruje po `status` — pole `tests` jest dozwolone tylko przy `covered`, więc dla poprawnej mapy zbiory są równe; zła mapa ma własną linię FAIL schematu.
+  - `[low]` `[reject]` Blind Hunter: test mapy z inwentarzem zależy od zawartości mapy (nazwy `vitest`, `vitest-edge`, `node` z biletu 3.6) — bramka też byłaby wtedy czerwona z „no inventory for runner”; 3.6 rozszerza `WriteInventoryOfTheMap` razem z plikami runnerów (w `Open` raportu).
+  - `[low]` `[patch]` Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment: wzór `$dotnetIdPattern` wyklucza tylko nawiasy okrągłe, a dokumentacja mówi „no bracket” — wzór wyklucza teraz też `[` i `]`; przypadek `inventory-bad-dotnet-name` ma drugą nazwę `dotnet:A.B.C[0]` i sprawdza obie linie (commit `2fa88a0`).
+  - `[low]` `[patch]` Blind Hunter: nowe ścieżki bramki bez self-testu — gałąź `CASE SKIP` (pole `reason`), gałąź `CASE FAIL`, zła linia w pliku `.out.txt` kroku `selftests` i werdykt `SKIP` rekordu `dotnet`: zaślepki drukują teraz `CASE SKIP ...: -NoDesktop` (check-checks-module), `CASE FAIL` (pure-fail) i złą linię w edycji 7 pliku self-testu (bad-case-line); przypadki `skipped` i `not-runnable` czytają `dotnet.jsonl`. Błąd zapisu pliku i częściowy zestaw TRX zostają bez przypadku (niski koszt, mało prawdopodobne; poprawka dodałaby przełącznik do zaślepek).
+  - `[false]` `[reject]` Blind Hunter: powód `SKIP` z dwukropkiem psuje krok — `Write-CaseResult` też odrzuca dwukropek w powodzie (moduł, `Get-CaseFieldProblems`), więc wzory są zgodne.
+  - `[low]` `[reject]` Blind Hunter: przypadki `inventory-*` są związane z nazwami prawdziwej mapy — po zmianie nazwy `InvChange` nic nie robi i przypadek pada głośno (exit 0 zamiast 1), więc zmiana jest widoczna.
+  - `[false]` `[reject]` Blind Hunter: `-Append` może utworzyć `cases.jsonl`, gdy krok `selftests` nie biegł — krok `selftests` biegnie zawsze przed czystymi checkami (tabela kroków) i zawsze tworzy plik w swojej gałęzi.
+  - `[low]` `[reject]` Blind Hunter: zły `-InventoryDir` daje ten sam komunikat co brak flagi — komunikat nazywa flagę i mówi, co zrobić; osobna linia dodałaby gałąź bez realnej szkody.
+  - `[low]` `[reject]` Blind Hunter: komunikat „is not in the inventory” bez wskazówki (test Desktop, `Write-CaseResult`) — schemat (sekcja „Inventory”) opisuje te przypadki; dłuższy komunikat nic nie naprawia.
+  - `[low]` `[reject]` Blind Hunter: `Test-InventoryRecord` nie sprawdza `rows` i `reason` — czytnik jest zamierzenie tolerancyjny na dodatkowe pola (komentarz w kodzie); piszący jest bramka, nie osoba.
+  - `[false]` `[reject]` Blind Hunter: brak DW-425, testu `check-release-package` i sprawdzenia innych odbiorców starych linii `PASS` — DW-425 zamyka ten bilet (wpis w `deferred-work.md`); inni odbiorcy (`run-all-check-selftests.ps1`) czytają tylko kody wyjścia i pliki `check-netflix-pause`; self-test `check-release-package` ma polecenie w `## Verification`.
+  - `[low]` `[patch]` Blind Hunter: drobne — podwójna spacja w komentarzu „starts with CASE  but” poprawiona; zdanie o plikach `node --test` w schemacie i nazwa testu xUnit zostają (opisy, bez szkody).
+  - `[low]` `[patch]` Edge Case Hunter: wzór `$dotnetIdPattern` bez nawiasów kwadratowych — ten sam korzeń co wiersz o wzorze wyżej, poprawione razem.
+  - `[low]` `[reject]` Edge Case Hunter: plik inwentarza z BOM jest czytany po cichu — pisze go tylko bramka, bez BOM; nie ma ścieżki, którą BOM mógłby tam trafić.
+  - `[low]` `[reject]` Edge Case Hunter: wynik bez `testId` i `UnitTest` bez `id` czytają się jako `''` i pasują do siebie — prawdziwe TRX zawsze mają oba atrybuty (0 problemów w 6077 wynikach); guard dodałby gałąź.
+  - `[medium]` `[patch]` Verification Gap: werdykt `SKIP` rekordu `dotnet` nie jest sprawdzony — mutacja „NotExecuted liczy się jako Passed” przechodziła; przypadki `skipped` i `not-runnable` mają `FileHas` na `"test":"Probe.Class.Test3","result":"SKIP","rows":1` (commit `2fa88a0`).
+  - `[low]` `[patch]` Verification Gap: gałąź `CASE SKIP <case>: <reason>` bez testu po stronie bramki — przypadek `all-pass` ma `FileHas` na rekord `SKIP` z `"reason":"-NoDesktop"` (zaślepka `check-checks-module`).
+  - `[low]` `[patch]` Verification Gap, inne: wzór `dotnet` a „no bracket” — ten sam korzeń co wiersz o wzorze wyżej.
+  - `[maybe-false]` `[reject]` Intent Alignment: powierzchnia prawdziwego biegu bramki nie jest sprawdzana przez testy w diffie — rozstrzyga ją prawdziwy bieg `3.5-dev-2` (AC 1: `GATE PASS`, 3657 i 1296 linii) i odczyt prawdziwego TRX; jeśli nie, byłoby `medium`, ale dowód istnieje (`## Verification`).
+  - `[false]` `[reject]` Intent Alignment: inwentarz self-testu mapy pochodzi z mapy, więc nie spotyka prawdziwego inwentarza bramki — tak każe intencja („inwentarz wygenerowany z niezmienionej mapy”); spotkanie dzieje się w prawdziwym biegu bramki, gdzie krok `coverage-map` czyta prawdziwe pliki.
 
 ## Design Notes
 
@@ -158,8 +195,52 @@ Test mapy sprawdza w inwentarzu tylko nazwy z `tests` pozycji `covered`, które 
 
 **Record of the runs (plan stage, ran on ALDER, B760 Pro RS/D4, na `b2c3ecf8b5c2114d7c3d16a109db43c9679c245b`):** tylko `tools/check-release-package.ps1 -SelfTest` w 5.1 i w pwsh (`<host> -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/check-release-package.ps1 -SelfTest`), oba exit 0, `SELFTEST PASS: 27 cases`. Etap planu nie uruchomił `dotnet test`, `npm test` ani bramki, więc brak plików `3.5-plan-test-<k>.log`; czasy bazowe bramki pochodzą z `3.4-dev-gate-2.log` (commit `2f6a16f`, ten sam kod narzędzi co baza).
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; baza `b2c3ecf8b5c2114d7c3d16a109db43c9679c245b`; commity kodu `ac412ca37627a5454fc31e676f58eaf0640e1a0a` i `2fa88a003286f3e15305d17761219afefb01eacf`):** logi w `%TEMP%\mediastation-briefs\`.
+
+| Polecenie (jak uruchomione) | Commit | Exit | Wynik |
+|---|---|---|---|
+| `powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/check-release-package.ps1 -SelfTest` i to samo w `pwsh` (`3.5-dev-final-crp-51.log`, `-crp-7.log`) | `2fa88a0` | 0, 0 | `SELFTEST PASS: 27 cases`, 27 linii `CASE PASS`, 0 linii `PASS ` i `FAIL ` (AC 4) |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-coverage-map.ps1 -SelfTest` i `pwsh -NoProfile -File ...` (`3.5-dev-final-tcm-st-51.log`, `-tcm-st-7.log`) | `2fa88a0` | 0, 0 | `SELFTEST PASS: 76 cases` (AC 5) |
+| `tools/test-coverage-map.ps1` bez `-InventoryDir` w 5.1 i w pwsh (`3.5-dev-final-tcm-noinv-51.log`, `-noinv-7.log`) | `2fa88a0` | 1, 1 | 16 linii `FAIL check-release-package#<2\|3>: no inventory for runner selftest ...`, `MAP covered=2 live-only=4 gap=0`, `MAPTEST FAIL: 16 problems` (AC 3) |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` i `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` (`3.5-dev-rg-selftest-51-b.log`, `-7-b.log`; wcześniejsze bieg `-a` na `ac412ca`, też 0) | `2fa88a0` | 0, 0 | `SELFTEST PASS (34 cases)` (AC 5) |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (`3.5-dev-test-1.log`) | `ac412ca` | 0 | total 6079, failed 0, skipped 0; czerwonych testów brak |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (`3.5-dev-test-2.log`, po poprawkach z przeglądu) | `2fa88a0` | 0 | total 6079, failed 0, skipped 0; czerwonych testów brak (AC 6) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.5-dev-2` (`3.5-dev-2-gate.log`; folder `3.5-dev-gate` istniał po biegu, który zatrzymałem w kroku `selftests` po poprawkach z przeglądu, więc nowy `-Ref`, DW-421) | `2fa88a0` | 0 | `GATE PASS`; `DOTNET passed=6079 failed=0 skipped=0 desktopExcluded=110`; `CHECKS runs=14 failed=0 desktopExcluded=30`; `MAP covered=2 live-only=4 gap=0` (AC 1) |
+
+Inwentarz biegu `3.5-dev-2-gate\inventory`: tylko `cases.jsonl` i `dotnet.jsonl`; `dotnet.jsonl` ma 3657 linii (3657 różnych nazw `TestMethod` w TRX), wszystkie `PASS`, a linia `MediaStation.Core.Tests.DesktopTraitGuardTests.Every_app_test_class_whose_file_uses_a_desktop_api_has_the_Desktop_trait` ma `"result":"PASS"`; `cases.jsonl` ma 1296 linii (1242 `check`, 54 `selftest`; 30 `SKIP` z powodem `-NoDesktop`, 0 `FAIL`), bez BOM, a przypadek `sha256: a good file has no problems` ma `PASS` w `"edition":"5.1"` i w `"edition":"7"`. Polecenie sprawdzające z `## Verification` ma błąd: `Select-String "<plik>" -SimpleMatch '<tekst>'` bierze plik za wzorzec, więc użyłem `-Path` i `-Pattern`.
+
+Czasy (AC 2, bieg bazowy `3.4-dev-gate-2.log`: suma 1023,7 s, `coverage-map` 0,7 s, `RunGatesSelfTestTests` 185,8 s): suma kroków 1040,9 s (+17,2 s), `coverage-map` 2,1 s, `RunGatesSelfTestTests` 198,8 s w TRX (+13,0 s). Granice (suma +60 s, `coverage-map` do 10 s) dotrzymane; nic dla Epic Leada.
+
+Matrix Test Audit: każdy wiersz macierzy bramki (`all-pass`, `failed-test`, `trx-no-testmethod`, `bad-case-line`, `logdir-stale`) i każdy wiersz macierzy testu mapy (`repo-copy` i 18 nowych) ma przypadek w `-SelfTest`, który biegł i przeszedł w obu edycjach (tabela wyżej); `RunGatesSelfTestTests` i `CoverageMapTestScriptTests` biegły w `dotnet test` i w kroku `dotnet-test` bramki.
+
+Pierwszy bieg bramki na `ac412ca` (`3.5-dev-gate.log`) zatrzymałem w kroku `selftests`, bo przegląd zmienił kod (`2fa88a0`); plan mówi o jednym biegu po ostatnim commicie kodu. Jego inwentarz miał już 3657 rekordów `dotnet`.
+
+**Live (not-applicable: live checks off):** bez zmian (żaden punkt ticketu nie wymaga aplikacji, okna ani żywego checku).
+
 ## Auto Run Result
 
 Status: ready-for-dev. Etap planu (bmad-build-auto, `3.5 full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `b2c3ecf8b5c2114d7c3d16a109db43c9679c245b` (przodek HEAD). Plan przeszedł bramkę READY FOR DEVELOPMENT za pierwszym razem (przed nią: poprawka liczby przypadków self-testu mapy z 75 na 76 i jawna reguła generatora inwentarza w self-teście). Bez zmian kodu, bez `dotnet test`, bez bramki; tylko 2 biegi bazowe `check-release-package -SelfTest` (oba exit 0, 27 przypadków).
 
 **Decyzje (auto):** inwentarz piszą kroki z plikami (`dotnet-test`, `selftests`, czyste checki), bez nowego kroku i bez nowej linii raportu; rekord `SKIP` ma pole `reason` (dla 3.6); zła albo powtórzona linia `CASE` i wynik TRX bez `TestMethod` to `FAIL` kroku; test mapy bez `-InventoryDir` daje FAIL dla każdej nazwy; self-test `check-release-package` przechodzi na `Write-CaseResult` w tym tickecie (żaden z 3.7–3.19 go nie ma, a bez tego bramka jest czerwona); DW-425 zamyka ten ticket; verify (4) dowodzi przypadek `logdir-stale`, nie dwa pełne biegi bramki. Szczegóły: `## Design Notes`.
+
+### Etap dev
+
+Status: built. Etap dev (bmad-build-auto, `3.5 full`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `b2c3ecf8b5c2114d7c3d16a109db43c9679c245b`. Commity kodu: `ac412ca37627a5454fc31e676f58eaf0640e1a0a` (zmiana), `2fa88a003286f3e15305d17761219afefb01eacf` (poprawki z przeglądu).
+
+**Zmiana:** bramka zapisuje inwentarz w `<LogDir>\inventory\` (`dotnet.jsonl` z TRX w kroku `dotnet-test`, `cases.jsonl` z linii `CASE` w kroku `selftests` i w krokach czystych checków), a test mapy z `-InventoryDir` sprawdza, że każda nazwa z `tests` pozycji `covered` jest w inwentarzu jako wykonana i zaliczona; DW-425 (BOM i znak spoza ASCII w mapie) zamknięty; self-test `check-release-package` używa `Write-CaseResult`.
+
+**Pliki:**
+- `tools/run-gates.ps1` — rekordy `dotnet` i `cases`, zapis plików inwentarza, `{inventory}` w wierszu `coverage-map`, zaślepki i przypadki (34).
+- `tools/test-coverage-map.ps1` — `-InventoryDir`, reguła inwentarza, kodowanie mapy, 18 nowych przypadków (76).
+- `tools/check-release-package.ps1` — `Assert-Case` przez `Write-CaseResult` z `-Ledger`.
+- `tools/coverage-map.schema.md` — kodowanie, „Tests”, sekcja „Inventory”.
+- `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs` — liczby przypadków (76 i 34), test mapy z inwentarzem, test bez `-InventoryDir`, wiersz `coverage-map`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — DW-425 `status: done`.
+
+**Przegląd (thorough, 4 soczewki, `## Review Triage Log`):** 21 wyników — high 0, medium 1, low 13, false 6, maybe-false 1. Poprawki (patch): wzór nazwy `dotnet` bez nawiasów kwadratowych (3 soczewki), werdykt `SKIP` rekordu `dotnet` w self-teście (medium), gałąź `CASE SKIP` z `reason`, gałąź `CASE FAIL`, zła linia w pliku self-testu, podwójna spacja w komentarzu. Odroczone (defer): brak. Odrzucone: 14 wyników (6 `false`, 1 `maybe-false` rozstrzygnięty prawdziwym biegiem bramki, 7 `low` z powodem w wierszu logu). Nowe wpisy `DW-NEW-3.5-<k>`: brak.
+
+**Zalecenie przeglądu uzupełniającego:** `followup_review_recommended: false` (jeden patch `medium`, bez `high`).
+
+**Weryfikacja:** tabela „Record of the runs (dev stage)” w `## Verification`: self-testy w 5.1 i pwsh, `dotnet test` (6079, 0 failed, 0 skipped), bramka `GATE PASS`, inwentarz 3657 i 1296 linii, czasy w granicach.
+
+**Ryzyka resztkowe:** (1) bilet 3.6 dodaje nazwy `vitest`, `vitest-edge`, `node` do mapy tylko razem z ich plikami inwentarza i z rozszerzeniem `WriteInventoryOfTheMap` w `CoverageMapTestScriptTests` (test mapy z inwentarzem) — inaczej test i bramka będą czerwone; (2) polecenie sprawdzające inwentarz w `## Verification` ma błąd składni `Select-String` (poprawka w rekordzie biegów); (3) nazwa przypadku z `: ` w linii `CASE SKIP` dzieli się na ostatnim `: `, więc powód nie może mieć dwukropka (tak samo w `Write-CaseResult`).

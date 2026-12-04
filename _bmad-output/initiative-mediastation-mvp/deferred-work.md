@@ -4619,7 +4619,8 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: low
 reason: `ReadAllText` zdejmuje BOM po cichu, więc mapa z BOM albo ze znakiem spoza ASCII przechodzi test mapy, a `JSON.parse` w Node (czytnik mapy z biletu 3.5) rzuci błąd na takim pliku. Dodanie sprawdzenia i przypadku do self-testu zmienia liczbę przypadków (plan i AC 3.3 mówią 30), więc zostaje na osobny bilet. Schemat ma przy tej regule zdanie „nie sprawdzane jeszcze”. Zakres poprawki: odczyt bajtów pliku, `FAIL map` dla BOM i dla bajtu powyżej 0x7F, dwa przypadki self-testu (BOM, znak spoza ASCII), zdanie w schemacie bez „nie sprawdzane jeszcze”.
 owner: epic-mapa-pokrycia (Epic Lead decyduje; naturalny kandydat: bilet 3.5, który czyta mapę w Node)
-status: open
+status: done
+Update 2026-12-04 (auto), Dev 3.5 (epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte w commicie `ac412ca37627a5454fc31e676f58eaf0640e1a0a` (poprawka wzoru nazwy w `2fa88a003286f3e15305d17761219afefb01eacf`). `Get-CoverageMapReport` czyta bajty pliku mapy przed `ReadAllText`: BOM to `FAIL map: the file has a BOM`, bajt powyżej 0x7F to `FAIL map: the file is not ASCII ...`, reszta mapy jest sprawdzana dalej; dwa przypadki self-testu (`map-bom`, `map-non-ascii`; razem 76 przypadków); zdanie w `tools/coverage-map.schema.md` bez „nie sprawdzane jeszcze”.
 
 ### DW-426: Test xUnit self-testu mapy sprawdza tylko dolną granicę liczby przypadków, nie nazwy przypadków.
 origin: 3.3 (test mapy jako ostatni krok bramki), 2026-12-04 (auto), Review 3.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
