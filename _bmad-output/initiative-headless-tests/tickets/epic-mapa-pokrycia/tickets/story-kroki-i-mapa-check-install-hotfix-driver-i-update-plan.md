@@ -3,19 +3,33 @@ title: 'Kroki i mapa: check-install, -hotfix-driver i -update'
 type: feature
 ticket: 11
 created: '2026-12-04'
-status: ready-for-dev
+status: built
 baseline_revision: '728c1aa618ecb101e3b435233f8c252de7aa773b'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      The wiring of the live run (Save-StepResult after each Complete-Step, stepsBegun.Add at the start of each step, the Stop-CouldNotRun -StepReason at each call site) is not pinned by a test that is in the repo.
+    evidence: |-
+      The in-process steps: cases feed Write-RunSteps by hand and the child case reaches only the lock exit. A wrong id or a missing stepsBegun.Add passes every committed test. The dev stage checked the wiring once with an AST script (3.11-wiring.ps1, log 3.11-dev-wiring.log: every Complete-Step is followed by its Save-StepResult, the begun marks match $Steps, each Stop-CouldNotRun call has the intended reason). The intent fixes the case counts (AC 1 and 5), so more cases here would break it. It is the carry-over of DW-431 (no -Io seam) and of the lint of 3.22.
+    location: >-
+      tools/check-install.ps1, tools/check-hotfix-driver.ps1, tools/check-update.ps1
+    severity: medium
+  - summary: >-
+      Statements between the preflight check and the step 0 record, and the unprotected statements of the finally block, can throw and end the run with no STEP lines.
+    evidence: |-
+      The same shape as 3.8 to 3.10. The Never list forbids moving instructions into the try block. A throw there gives a non-2 exit code and no STEP lines, so the gate sees no steps for that run.
+    location: >-
+      tools/check-install.ps1 (preflight tail, finally), same in the other two checks
+    severity: low
 ---
 
 <intent-contract>
@@ -123,11 +137,11 @@ Numery linii na `728c1aa`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-install.ps1` -- `$Steps` i zmienne kroków, `Save-StepResult`, `Write-RunSteps`, wpisy do `$stepsBegun` i `Save-StepResult` na granicach 8 kroków, wywołanie po `finally`, `Stop-CouldNotRun` z `-StepReason` (`lock`, `busy`), `Assert-Case` na `Write-CaseResult`, 9 nowych przypadków, `.DESCRIPTION` -- protokół kroków i `CASE` (AD-22).
-- [ ] `tools/check-hotfix-driver.ps1` -- to samo dla 9 kroków i 5 wyjść preflightu, nagłówek z numeracją kodu, 9 nowych przypadków -- jw.
-- [ ] `tools/check-update.ps1` -- to samo dla 12 kroków, `$stepsNotApplicable`, krok `S` w nagłówku, 10 nowych przypadków -- jw.
-- [ ] `tools/coverage-map.json` -- 29 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
-- [ ] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
+- [x] `tools/check-install.ps1` -- `$Steps` i zmienne kroków, `Save-StepResult`, `Write-RunSteps`, wpisy do `$stepsBegun` i `Save-StepResult` na granicach 8 kroków, wywołanie po `finally`, `Stop-CouldNotRun` z `-StepReason` (`lock`, `busy`), `Assert-Case` na `Write-CaseResult`, 9 nowych przypadków, `.DESCRIPTION` -- protokół kroków i `CASE` (AD-22).
+- [x] `tools/check-hotfix-driver.ps1` -- to samo dla 9 kroków i 5 wyjść preflightu, nagłówek z numeracją kodu, 9 nowych przypadków -- jw.
+- [x] `tools/check-update.ps1` -- to samo dla 12 kroków, `$stepsNotApplicable`, krok `S` w nagłówku, 10 nowych przypadków -- jw.
+- [x] `tools/coverage-map.json` -- 29 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
+- [x] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when self-test każdego z trzech checków biegnie w 5.1 i w pwsh, then exit 0, liczba linii `CASE PASS` 53, 50 i 94, każda nazwa raz, 0 `CASE FAIL`, żadnej linii, która zaczyna się od `PASS ` albo `FAIL `, a przypadki `steps:` i przypadki dzieci są `PASS`.
@@ -140,9 +154,48 @@ Numery linii na `728c1aa`.
 
 ## Implementation Notes
 
+Etap dev, 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `728c1aa618ecb101e3b435233f8c252de7aa773b`. Commit kodu: `3b2884b224c954d84f9ac60cae73c8c523cc0265`.
+
+- `tools/check-install.ps1`, `tools/check-hotfix-driver.ps1`, `tools/check-update.ps1`: `$Steps` (8, 9 i 12 kroków jak w Boundaries), `$stepLedger`, `$stepResults`, `$stepsBegun` (w `check-update` także `$stepsNotApplicable`), `Save-StepResult` po każdym `Complete-Step` (przed `throw`), `[void]$stepsBegun.Add('<krok>')` na początku bloku kroku, `$stepResults['0'] = 'PASS'` po rekordzie kroku 0, `Write-RunSteps` raz po `finally`, `Stop-CouldNotRun -StepReason` (`lock`, `busy`, w `check-hotfix-driver` port 9232 zajęty `busy`; brak Edge i port w `apps.json` użytkownika bez powodu), `Assert-Case` na `Write-CaseResult` z jednym ledgerem, `.DESCRIPTION` z akapitem „Steps (AD-22)” i zdaniem o liniach `CASE`. Nagłówek `check-hotfix-driver` ma numerację kodu (kroki 1 i 2 rozdzielone, krok 5 łączy fakty przed i hotfix); nagłówek `check-update` ma krok `S`.
+- Przypadki `steps:` w procesie: pomocnik `Get-RunStepLines` (fakty → linie przez `& { ... } 6>&1`) i `Assert-StepLines` (kolejność `$Steps`, `Get-StepLineProblems -Steps $Steps` bez problemów). Przypadek dziecka: `held foreground.lock` i `steps: held foreground.lock`, strażnik `Get-ForegroundLockState -OwnerPid 0` = `held`, folder `<LocalApplicationData>\Temp\ms-check-<install|hotfix|update>-selftest-lock-<guid>` usuwany w `finally`.
+- Pułapka (naprawiona w trakcie): nazwa zmiennej w PowerShellu nie rozróżnia wielkości liter, więc lokalne `$begun` przesłaniało parametr `$Begun` pomocnika; pomocnik używa `$begunSet`.
+- `tools/coverage-map.json`: 29 pozycji z tabeli Design Notes (24 `live-only`, 5 `gap` z `owner` `epic-luki-mapy`); `run` `check-update.ps1 -GitHub`. Skrypt wstawiający czytał tabelę z tego planu, więc tekst `reason` jest dokładnie ten z planu.
+- Bez zmian: `tools/run-gates.ps1`, moduł, schemat mapy, `check-checks-module.ps1`, `test-coverage-map.ps1`, `install.ps1`, `package.ps1`, `deferred-work.md`. Bez nowego wpisu DW. Żywy bieg, aplikacja i Edge nie uruchomione (live checks off).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-04 - Review pass
+- verdicts: 26 findings - high 0, medium 5, low 18, false 3, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind Hunter: the log paths in the run record of the plan were mangled (a control character in place of the backslash and the 3) - fixed in the evidence text of the plan; the paths now read `%TEMP%` + `\mediastation-briefs\3.11-dev-gate.log` and `3.11-dev-test-1.log`. This corrects the record, not the spec.
+  - `[low]` `[patch]` Blind Hunter: the plan file was stale (open checkboxes, Auto Run Result of the plan stage, status) - the checkboxes are ticked, Auto Run Result has the dev result, status is `built`. The "dev:" numbers in the table of Design Notes are the values that the plan asked the dev stage to fill.
+  - `[medium]` `[defer]` Blind Hunter: the wiring of the live run is checked by a script outside the repo - same root as the verification-gap finding 1; see `deferred` item 1 (the one-off AST check ran, log `3.11-dev-wiring.log`).
+  - `[low]` `[reject]` Blind Hunter: Save-StepResult copies the rule of Complete-Step - the plan prescribes the same rule ("ta sama regula") and the module stays unchanged (Never); a shared result would add a parameter to the module.
+  - `[medium]` `[defer]` Blind Hunter: the busy, no-reason and `-GitHub` lock paths of Stop-CouldNotRun are not run - same root as the verification-gap finding 2 (DW-431); see `deferred` item 1.
+  - `[low]` `[defer]` Blind Hunter: a throw between the preflight and the step 0 record ends the run with no STEP lines - the Never list forbids moving instructions; see `deferred` item 2.
+  - `[low]` `[reject]` Blind Hunter: Write-RunSteps after the finally block is not guarded - it throws only on a code error (a bad reason or a repeated id), which the self-test cases would show; a guard adds a branch.
+  - `[low]` `[reject]` Blind Hunter: the parameter name -Begun can shadow a local - the local was renamed with a comment; only the test helper is concerned and it works.
+  - `[low]` `[reject]` Blind Hunter: the detail of Assert-StepLines says "before the VERDICT line True" in in-process cases - cosmetic text of a failure that does not happen now.
+  - `[low]` `[reject]` Blind Hunter: about 60 lines are copied three times - the plan and the Never list keep the module and the gate files unchanged; the copies follow the pattern of 3.8 to 3.10.
+  - `[low]` `[reject]` Blind Hunter: the AC 7 time budget was missed - AC 7 says a larger value is written for the Epic Lead and is not a failure; the plan records +43.8 s and the likely causes.
+  - `[low]` `[reject]` Blind Hunter: package builds as `live-only` instead of `gap` - the table of Design Notes is the decision (dotnet publish for minutes, no test runs package.ps1); a change would edit the spec.
+  - `[false]` `[reject]` Blind Hunter: map reasons name test classes that were not shown to exist - all 18 named classes were found with `class <name>` in tests or src (check run in the review).
+  - `[low]` `[patch]` Blind Hunter: the code comment of step 1 of check-hotfix-driver still said "Package and install" - split into "1. Package" and "2. Install" comments; no executable change (commit a97e16a).
+  - `[low]` `[reject]` Blind Hunter: some new sentences are long for ASD-STE100 - cosmetic; the sentences name one rule each in a comment block.
+  - `[low]` `[reject]` Edge Case Hunter: a throw between the Save-StepResult of one step and the begun mark of the next leaves that step PASS and VERDICT FAIL - the statements between steps are Wait-For and Remove-Item with SilentlyContinue; a fix adds a state to the catch.
+  - `[low]` `[defer]` Edge Case Hunter: unprotected statements after the lock check and in finally can end the run with no STEP lines - same root as the Blind Hunter finding; `deferred` item 2.
+  - `[low]` `[reject]` Edge Case Hunter: the child has no time limit - the child stops at the lock (the held guard runs first) and the lock exit takes about 1 to 3 s; a time limit adds a branch.
+  - `[low]` `[reject]` Edge Case Hunter: -StepReason has no ValidateSet - Write-StepResult already rejects a reason that is not on the list of the module.
+  - `[low]` `[patch]` Edge Case Hunter: the detail of the case `held foreground.lock` differed from the plan text when the lock is not held - the case now uses `the lock file is not held; the child was not started` in that branch (commit a97e16a).
+  - `[low]` `[patch]` Edge Case Hunter: the plan log paths were wrong - same fix as the first Blind Hunter row.
+  - `[medium]` `[defer]` Verification Gap: the wiring of the live run is not pinned by a gate test - `deferred` item 1 (DW-431, 3.22; intent fixes the case counts).
+  - `[medium]` `[defer]` Verification Gap: the -StepReason mapping at the call sites is untested except `lock` - `deferred` item 1; the AST log shows the mapping is as designed.
+  - `[medium]` `[defer]` Intent Alignment: the live STEP output is not exercised by any run - live checks are off; the same root as the verification-gap findings; `deferred` item 1.
+  - `[false]` `[reject]` Intent Alignment: the header is not an independent source of the step list - the ticket asks for the list of the header and the names in `$Steps`; the table in Design Notes maps each header step to its code step, and the header was changed only where the plan says.
+  - `[false]` `[reject]` Intent Alignment: step 0 reasons are two of three (`no-session` is never emitted) - the plan decides that none of these checks uses a session, and the ticket text names `no-session` as one possible reason.
+
 
 ## Design Notes
 
@@ -222,9 +275,9 @@ Razem 24 `live-only` i 5 `gap`. Mapa po zmianie: 104 pozycje, `MAP covered=2 liv
 
 | Check | Kroki przed | Kroki po (plan) | Przypadki przed (5.1 i 7) | Przypadki po (plan) |
 |---|---|---|---|---|
-| `check-install` | 0 (bez `$Steps`; nagłówek 0–7) | 8 | 44 (`PASS <przypadek>`), 0 `CASE` | 53 (`CASE PASS`) |
-| `check-hotfix-driver` | 0 (bez `$Steps`; nagłówek 0–8, inna numeracja niż kod) | 9 | 41, 0 `CASE` | 50 |
-| `check-update` | 0 (bez `$Steps`; nagłówek 0–3, A–D, G, Z bez `S`) | 12 | 84, 0 `CASE` | 94 |
+| `check-install` | 0 (bez `$Steps`; nagłówek 0–7) | 8 (dev: 8) | 44 (`PASS <przypadek>`), 0 `CASE` | 53 (`CASE PASS`; dev: 53 w 5.1 i w pwsh) |
+| `check-hotfix-driver` | 0 (bez `$Steps`; nagłówek 0–8, inna numeracja niż kod) | 9 (dev: 9) | 41, 0 `CASE` | 50 (dev: 50 w obu) |
+| `check-update` | 0 (bez `$Steps`; nagłówek 0–3, A–D, G, Z bez `S`) | 12 (dev: 12) | 84, 0 `CASE` | 94 (dev: 94 w obu) |
 
 ## Verification
 
@@ -257,9 +310,40 @@ Razem 24 `live-only` i 5 `gap`. Mapa po zmianie: 104 pozycje, `MAP covered=2 liv
 | `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.11-ast-steps.ps1 -Files <trzy checki>` | 1 | `declarations=0` w każdym (stan przed zmianą), `ASTSTEPS FAIL: 3 file(s)` |
 | `powershell ... 3.11-lock-probe.ps1` i `pwsh ... 3.11-lock-probe.ps1` (moduł w procesie; lock z PID-em rodzica) | 0, 0 | `state=held`, `reason='foreground.lock still held after 0 minutes'`, 38 ms i 32 ms |
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; commit `3b2884b224c954d84f9ac60cae73c8c523cc0265` dla wszystkich poniżej; pierwsze biegi self-testów poszły na tym samym kodzie przed commitem, bo między biegiem a commitem nie zmieniono pliku):**
+
+| Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1 -SelfTest` (`3.11-dev-selftest-install-powershell.log`) | 0 | 53 × `CASE PASS`, 0 `CASE FAIL`, 0 linii `PASS `/`FAIL `, 0 `STEP`, 0 powtórzonych nazw; `SELFTEST PASS: 53 cases`. (Pierwszy bieg: 1 `CASE FAIL steps: run aborted in step 5` przez błąd pomocnika testu, patrz Implementation Notes; naprawiony przed commitem.) |
+| `pwsh ... tools/check-install.ps1 -SelfTest` (`3.11-dev-selftest-install-pwsh.log`) | 0 | jw., 53 |
+| `powershell ... tools/check-hotfix-driver.ps1 -SelfTest` i `pwsh ...` (`3.11-dev-selftest-hotfix-*.log`) | 0, 0 | 50 × `CASE PASS`, 0 `CASE FAIL`, 0 `PASS `/`FAIL `, `SELFTEST PASS: 50 cases` |
+| `powershell ... tools/check-update.ps1 -SelfTest` i `pwsh ...` (`3.11-dev-selftest-update-*.log`) | 0, 0 | 94 × `CASE PASS`, 0 `CASE FAIL`, 0 `PASS `/`FAIL `, `SELFTEST PASS: 94 cases` |
+| `pwsh -NoProfile -File 3.11-ast-steps.ps1 -Files <trzy checki>` i to samo w `powershell -NoProfile -ExecutionPolicy Bypass` | 0, 0 | `declarations=1`, kroki jak w Boundaries, `missing=[]`, `ASTSTEPS PASS` |
+| `pwsh ... 3.11-ast-steps.ps1 -Files tools/check-update.ps1 -Replace "Write-StepResult -Id 'Z'" -With "Write-StepResult -Id 'x'"` | 1 | `missing=[Z]`, `ASTSTEPS FAIL: 1 file(s)` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (`3.11-dev-module-pwsh.log`) i `powershell -NoProfile -ExecutionPolicy Bypass -File ...` (`3.11-dev-module-51.log`) | 0, 0 | `All module cases passed.`, `NODESKTOP excluded=15` |
+| `powershell ... tools/test-coverage-map.ps1 -SelfTest` i `pwsh ...` | 0, 0 | `SELFTEST PASS: 86 cases` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.11-dev *> %TEMP%\mediastation-briefs\3.11-dev-gate.log` (raz; start na `3b2884b`) | 0 | `GATE PASS`. `DOTNET passed=6084 failed=0 skipped=0 desktopExcluded=110` (`dotnet test --filter "Category!=Desktop"`, krok `dotnet-test` bramki; jej pełne wyjście: `%TEMP%\mediastation-briefs\3.11-dev-test-1.log`, kopia `3.11-dev-gate\dotnet-test.log`; czerwonych testów brak). `RUNNER dotnet passed=3661`, `vitest passed=2452`, `node passed=44`, `selftest passed=954 failed=0 skipped=0`, `check passed=1212 failed=0 skipped=30`, `CHECKS runs=14 failed=0 desktopExcluded=30`: jak w `3.10-merge-gate.log` poza `selftest` (560 → 954 = 560 + 2 × (53 + 50 + 94)). `MAP covered=2 live-only=89 gap=13`. |
+| polecenie z kopiami mapy (AC 6), pwsh, inwentarz `3.11-dev-gate\inventory` | `a` 1, `b` 1, `d` 1, `c` 0 | `a`: `FAIL check-install#6: the step has no item in the map`; `b`: `FAIL check-update#T: the item has no step in a $Steps declaration`; `d`: `FAIL check-hotfix-driver#2: a gap item needs an owner`; każdy `MAPTEST FAIL: 1 problems`; `c`: `MAPTEST PASS` |
+| `Get-Content ...\inventory\cases.jsonl | ... | Group-Object check, edition, result` | 0 | `check-install` 53 `PASS` w `5.1` i w `7`; `check-hotfix-driver` 50 i 50; `check-update` 94 i 94; 0 innych wyników, 0 innych checków tych trzech |
+
+**Czas bramki (AC 7):** `selftests` 534,6 s wobec 490,8 s w `3.10-merge-gate.log`: +43,8 s, więcej niż ok. 20 s z planu. Powód: trzy dzieci na edycję (każde importuje moduł i staje na locku, ok. 1–3 s) plus 2 × 197 przypadków więcej; część różnicy to szum maszyny (`dotnet-test` tego samego stanu: 434,0 s wobec 318,3 s w 3.10, a ten krok nie zmienił się). Do wiadomości Epic Leada, nie porażka ticketu (zgodnie z AC 7). Pozostałe kroki: `check-watch-keys-prompt` 120,9 s i 112,8 s, reszta bez zmian rzędu wielkości.
+
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest`. Liczby bazowe bramki pochodzą z `3.10-merge-gate.log` (`RUNNER selftest passed=560`, `MAP covered=2 live-only=65 gap=8`, `selftests` 490,8 s, `GATE PASS`). Przegląd testów pokrywających kroki zrobił subagent Explore (tylko odczyt); wynik jest w Design Notes (statusy i powody pozycji).
 
 ## Auto Run Result
+Status: built. Etap dev (bmad-build-auto, `3.11 full`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Baza `728c1aa618ecb101e3b435233f8c252de7aa773b`. Commity: `3b2884b224c954d84f9ac60cae73c8c523cc0265` (kod i mapa), `a97e16a11cb937d5505b7312ccf5955a206ec57b` (poprawki z przeglądu: komentarze i tekst szczegółu przypadku).
+
+Zmiana: trzy żywe checki (`check-install`, `check-hotfix-driver`, `check-update`) mają `$Steps` (8, 9, 12 kroków), `Write-RunSteps`, linie `STEP`, `Write-CaseResult` w self-testach, po 9, 9 i 10 nowych przypadków (53, 50, 94 linii `CASE PASS`) i 29 pozycji w `tools/coverage-map.json` (24 `live-only`, 5 `gap`).
+
+Przegląd (thorough, cztery soczewki): 26 uwag - high 0, medium 5, low 18, false 3. Naniesiono 5 poprawek (low): ścieżki logów w dowodach planu, stan pliku planu, komentarz numeracji kroków w `check-hotfix-driver`, tekst szczegółu przypadku `held foreground.lock` (kod: komentarze i tekst błędu, bez zmiany wykonywalnej ścieżki PASS). Odroczone: 2 pozycje w `deferred` (okablowanie biegu na żywo i powody `-StepReason` bez testu w repo - DW-431 i 3.22, w tym jedno sprawdzenie AST wykonane w dev: `3.11-dev-wiring.log`; wyjątki przed krokiem 0 i w `finally` - ten sam kształt co 3.8-3.10). Odrzucone: 16 z zapisanym powodem w Review Triage Log. `followup_review_recommended`: false (5 poprawek low, brak high, brak medium).
+
+Weryfikacja: self-testy trzech checków w 5.1 i w pwsh po kodzie (53, 50, 94, 0 `CASE FAIL`), po poprawkach z przeglądu uruchomione jeszcze raz w obu edycjach (te same liczby); polecenie AST i przypadek ujemny; `check-checks-module.ps1 -NoDesktop` w obu edycjach; `test-coverage-map.ps1 -SelfTest` w obu (86); bramka raz na `3b2884b`: `GATE PASS`, `DOTNET failed=0 skipped=0`, `RUNNER selftest passed=954`, `MAP covered=2 live-only=89 gap=13`; kopie mapy (AC 6) i `cases.jsonl` (53, 50, 94 w `5.1` i w `7`). Bramka nie biegła po commicie `a97e16a` (zmiana: dwa komentarze i tekst szczegółu przypadku; ścieżka PASS bez zmian); jej uruchomi Epic Lead przy scaleniu. Żywe pozycje: `not-applicable`, powód `live checks off`.
+
+Czas bramki (AC 7): `selftests` 534,6 s wobec 490,8 s w `3.10-merge-gate.log` (+43,8 s, więcej niż ok. 20 s): do wiadomości Epic Leada, nie porażka. Szum maszyny: `dotnet-test` tego stanu 434,0 s wobec 318,3 s.
+
+Ryzyka: patrz `deferred`. Pełne wyjście biegu testów: `%TEMP%` + `\mediastation-briefs\3.11-dev-test-1.log` (krok `dotnet-test` bramki; czerwonych brak).
+
+Poprzedni wpis (etap planu):
 Status: ready-for-dev. Etap planu (bmad-build-auto, `3.11 full. Halt after planning.`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `728c1aa618ecb101e3b435233f8c252de7aa773b`. Plan przeszedł bramkę READY FOR DEVELOPMENT za pierwszym razem; route `full` (pinned), risk `medium` (z wpisu; przegląd nie pokazał więcej). Warnings: brak.
 
 Decyzje (auto), szczegóły w Design Notes: kroki to wywołania `Complete-Step` kodu z krokiem `0` (preflight): `check-install` `0`–`7`, `check-hotfix-driver` `0`–`8` (nagłówek dostaje numerację kodu), `check-update` `0`–`3`, `A`, `B`, `C`, `R`, `S`, `D`, `G`, `Z` (nagłówek dostaje krok `S`); linie `STEP` drukuje na końcu biegu lokalna funkcja `Write-RunSteps` z wyników `Complete-Step` i kroków rozpoczętych; preflight: `lock` i `busy`, brak Edge i port w `apps.json` użytkownika bez powodu, `no-session` nie występuje; `G` bez `-GitHub` to `NOT-APPLICABLE`; przypadek dziecka na zajętym `foreground.lock` ze strażnikiem `held` (ścieżka `lock` z DW-431 dla tych checków, bez szwu `-Io`); 29 pozycji mapy: 24 `live-only`, 5 `gap` (owner `epic-luki-mapy`: dobra, powtórna i domyślna instalacja `install.ps1`, dziecko po zabitym supervisorze); `run` `check-update` z `-GitHub`. Bez nowego wpisu DW. Dev uruchamia bramkę raz (jej krok `dotnet-test` to jedyny bieg `dotnet test` tego stanu kodu). Etap nie uruchomił `dotnet test`, bramki ani żywego checku.
