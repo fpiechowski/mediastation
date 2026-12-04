@@ -150,7 +150,7 @@ function Get-StepsDeclaration {
         return [pscustomobject]@{ Problems = @('the file has a syntax error: ' + @($parseErrors)[0].Message); Declared = $false; Steps = @(); Skip = $true }
     }
     # Only an assignment that is a statement of the top level of the script is a declaration. A variable $steps inside a function or a script block
-    # (check-browserhost-e2e and check-browserhost-reload have such local variables) is a local variable, not a declaration.
+    # (check-browserhost-e2e has such a local variable) is a local variable, not a declaration.
     # The begin, process and end blocks of the script are all top level; a scope prefix (script:, global:, local:) names the same variable.
     $topStatements = @(foreach ($block in @($ast.BeginBlock, $ast.ProcessBlock, $ast.EndBlock)) { if ($null -ne $block) { @($block.Statements) } })
     $assignments = @(foreach ($statement in $topStatements) {

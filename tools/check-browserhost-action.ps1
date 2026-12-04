@@ -39,6 +39,13 @@
     Evidence (`measurements.jsonl`, screenshots after steps 2 and 3) goes to `logs\browserhost-action-evidence-<ts>`.
     Exit code: 0 = PASS, 1 = FAIL, 2 = undecided or could not run.
 
+    Steps (AD-22): `$Steps` is `1` to `4` (the numbered items above) and `log` (the allowed warn/error entries of the whole run). The run prints
+    one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `Evidence:` line and the `VERDICT` line. Step `3` prints
+    COULD-NOT-RUN when it found no minimized hit and no new problem (with no other problem in the run the verdict is `undecided`, exit 2). A run that ends early prints the lines it lacks:
+    the step at work gets FAIL (after `run aborted`), each other step COULD-NOT-RUN (with the reason `lock` while foreground.lock is held). A run
+    that could not run prints COULD-NOT-RUN for each step before the `VERDICT could not run` line. The check has no `-SelfTest` (it is on the
+    LiveOnly list of CheckInventoryTests). tools/coverage-map.json has an item for each step.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-action.ps1
 #>
@@ -53,6 +60,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+# The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
+$Steps = @('1', '2', '3', '4', 'log')
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
@@ -108,7 +118,27 @@ $utf8 = New-Object System.Text.UTF8Encoding $false
 # Guard: this script only ever touches its own throwaway profile.
 if ($AppId -eq 'netflix' -or (Split-Path -Leaf $profileDir) -ne 'browserhost-check') { throw "Refusing to use profile $profileDir." }
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT could not run: $Reason"; exit 2 }
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+$currentStep = ''
+
+function Write-MissingSteps {
+    # A run that ends early still gives every declared step its line (AD-22): -InProgress (the step at work, '' for none) FAIL,
+    # each other step without a line COULD-NOT-RUN with -Reason ('' or 'lock'). After a full run it writes nothing.
+    param([string]$InProgress = '', [string]$Reason = '')
+    foreach ($step in $Steps) {
+        if ($stepLedger.Contains($step)) { continue }
+        if ($step -ceq $InProgress) { Write-StepResult -Id $step -Result 'FAIL' -Ledger $stepLedger }
+        else { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason -Ledger $stepLedger }
+    }
+}
+
+function Stop-CouldNotRun {
+    # Every "could not run" of this script ends here: the missing STEP lines, then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-MissingSteps -InProgress '' -Reason $StepReason
+    Write-Host "VERDICT could not run: $Reason"
+    exit 2
+}
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 
@@ -296,7 +326,7 @@ if (-not (Test-Path -LiteralPath $appsPath)) { Stop-CouldNotRun "$appsPath does 
 if (-not (Test-Path -LiteralPath $inputPath)) { Stop-CouldNotRun "$inputPath does not exist" }
 # The wait can be long, so the checks of what it may overwrite come after it.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
 if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
@@ -328,6 +358,8 @@ $app = $null
 $minimizedHit = $false
 $minimizedReason = ''
 try {
+    $currentStep = '1'
+    $problemsBefore = $problems.Count
     Note "install copy $installApp"
     [void](New-Item -ItemType Directory -Path $installRoot -Force)
     Copy-Item -LiteralPath $publishDir -Destination $installApp -Recurse -Force
@@ -362,8 +394,11 @@ try {
     if ($facts.webdriver -ne $false) { Problem 'navigator.webdriver is not false' }
     if ($facts.deliverInWindow -ne $false) { Problem '__msDeliver is in window' }
     if ($facts.recorder -ne $true) { Problem 'the recorder is not on console.info' }
+    Write-StepResult -Id '1' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
     # 2. Visible.
+    $currentStep = '2'
+    $problemsBefore = $problems.Count
     Note '=== 2. visible ==='
     Set-Front -Handle $window
     if (-not (Wait-For -Seconds 5 -Condition { (Get-Foreground).hwnd -eq $window.ToInt64() })) { Problem "the app window is not in the foreground: $((Get-Foreground) | ConvertTo-Json -Compress)" }
@@ -401,8 +436,11 @@ try {
     if ($facts.keydown -ne 0) { Problem "the page saw keydown x$($facts.keydown)" }
     Assert-WebdriverFalse -Facts $facts -Step 'step 2'
     Save-Evidence -Stage 'visible' -Window $window -Extra @{ visibility = $facts.visibility; webdriver = $facts.webdriver; entries = @($facts.entries); keydown = $facts.keydown; repeats = $repeats }
+    Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
     # 3. Minimized.
+    $currentStep = '3'
+    $problemsBefore = $problems.Count
     Note '=== 3. minimized, SW_SHOWMINIMIZED ==='
     $firstPass = Invoke-Minimized -App $app -Window $window -Vk $vks['up'] -ShowCommand $SW_SHOWMINIMIZED -Variant 'SW_SHOWMINIMIZED'
     $minimizedHit = $firstPass.Hit
@@ -424,8 +462,11 @@ try {
     }
     Assert-WebdriverFalse -Facts (Get-PageFacts) -Step 'step 3'
     Restore-Foreground -App $app -Window $window
+    Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } elseif (-not $minimizedHit) { 'COULD-NOT-RUN' } else { 'PASS' }) -Ledger $stepLedger
 
     # 4. Back goes to the page and, without a driver, out to the shell. Then the keys that do not go to the page.
+    $currentStep = '4'
+    $problemsBefore = $problems.Count
     Note '=== 4. Back, Keyboard, Home ==='
     $facts = Get-PageFacts
     if ($facts.visibility -ne 'visible') { Problem "step 4: visibilityState is $($facts.visibility), expected visible" }
@@ -485,7 +526,10 @@ try {
     if ($finalFacts.keydown -ne 0) { Problem "the page saw keydown x$($finalFacts.keydown)" }
     Assert-WebdriverFalse -Facts $finalFacts -Step 'step 4'
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'silent-keys'; kinds = $actionKinds; entries = @($finalFacts.entries).Count; delivered = $delivered; keydown = $finalFacts.keydown })
+    Write-StepResult -Id '4' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
+    $currentStep = 'log'
+    $problemsBefore = $problems.Count
     $dropped = @(Get-RunEntries -ProcessId $app.Id -Msg 'pageActionDropped')
     if ($dropped.Count -gt 0 -and -not $minimizedHit) {
         # A press in a minimized state with the foreground elsewhere can be dropped on the way; the verdict names the state.
@@ -493,6 +537,7 @@ try {
     }
     Assert-Levels -Entries @(Get-RunEntries -ProcessId $app.Id)
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; minimizedReached = $minimizedHit; minimizedReason = $minimizedReason; problems = @($problems) })
+    Write-StepResult -Id 'log' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
@@ -523,6 +568,8 @@ finally {
     }
 }
 
+# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest COULD-NOT-RUN.
+Write-MissingSteps -InProgress $currentStep
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {

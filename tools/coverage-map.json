@@ -163,6 +163,149 @@
       "status": "live-only",
       "reason": "the list of allowed entries and the counts of pagePauseDropped, pauseResolved and processExited over a whole run",
       "run": "tools/check-browserhost-reconnect.ps1"
+    },
+    {
+      "id": "check-browserhost-restart#P1",
+      "status": "live-only",
+      "reason": "the published app with a really patched page\\runtime.js (ENVELOPE_VERSION = 2), a real Edge root, the shell foreground within 5 s and a real IsIconic; BrowserHostTests and OrchestratorLoopTests check the version rejection and the failed state on a fake transport",
+      "run": "tools/check-browserhost-restart.ps1"
+    },
+    {
+      "id": "check-browserhost-restart#P2",
+      "status": "live-only",
+      "reason": "the restart from Failed through the real AppMenu keys: a real new Edge root, the old root gone and the shell foreground; BrowserHostTests, OrchestratorLoopTests and web/shell focus.test.ts check the logic on fakes",
+      "run": "tools/check-browserhost-restart.ps1"
+    },
+    {
+      "id": "check-browserhost-restart#P3",
+      "status": "gap",
+      "reason": "no test closes a tile from Failed after a version rejection (CloseApp with a dropped prepareClose, reason version); the J4 close test on a fake transport can take this case; no profile process left needs a real Edge",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-browserhost-restart.ps1"
+    },
+    {
+      "id": "check-browserhost-restart#P4",
+      "status": "live-only",
+      "reason": "a second launch of the real published app from NotRunning that fails on the patched page; the host logic is the one of P1, checked on a fake transport",
+      "run": "tools/check-browserhost-restart.ps1"
+    },
+    {
+      "id": "check-browserhost-restart#P5",
+      "status": "live-only",
+      "reason": "the restart after the real runtime.js is restored: a new real root whose window is in the foreground and not iconic, and a real pageHello with webdriver false; BrowserHostTests checks the J4 restart and the hello on a fake transport",
+      "run": "tools/check-browserhost-restart.ps1"
+    },
+    {
+      "id": "check-browserhost-restart#P6",
+      "status": "live-only",
+      "reason": "injected Home and the real IsIconic and IsWindowVisible of the Edge window; OrchestratorHomeTests and WindowCommandExecutorTests check the commands on a fake window API",
+      "run": "tools/check-browserhost-restart.ps1"
+    },
+    {
+      "id": "check-browserhost-restart#P7",
+      "status": "gap",
+      "reason": "no test kills a real child process and sees its exit reported by the host process watcher (ProcessExited); BrowserHostTests uses a fake process exit and checks the restart with reason noSession on a fake transport",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-browserhost-restart.ps1"
+    },
+    {
+      "id": "check-browserhost-restart#log",
+      "status": "live-only",
+      "reason": "the warn and error entries of a whole run of the published app with a real Edge",
+      "run": "tools/check-browserhost-restart.ps1"
+    },
+    {
+      "id": "check-browserhost-errors#A",
+      "status": "gap",
+      "reason": "no test starts a child process with __COMPAT_LAYER set and checks that the browser launcher removes it; BrowserHostTests checks the version entries on a fake file and a fake product version; a real Edge alive under DetectorsAppHealth needs the live run",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-browserhost-errors.ps1"
+    },
+    {
+      "id": "check-browserhost-errors#A2",
+      "status": "live-only",
+      "reason": "a real Edge writes Last Version in run A and the rerun reads it; BrowserHostTests checks the same-version entries on a fake file",
+      "run": "tools/check-browserhost-errors.ps1"
+    },
+    {
+      "id": "check-browserhost-errors#B",
+      "status": "live-only",
+      "reason": "the real read of Last Version in the published app and a real Edge start; BrowserHostTests checks the unknown version on a fake file",
+      "run": "tools/check-browserhost-errors.ps1"
+    },
+    {
+      "id": "check-browserhost-errors#C",
+      "status": "live-only",
+      "reason": "the published composition with a really held port; BrowserHostTests checks PortInUse on a fake port test and BrowserPreflightTests the real loopback listener",
+      "run": "tools/check-browserhost-errors.ps1"
+    },
+    {
+      "id": "check-browserhost-errors#D",
+      "status": "live-only",
+      "reason": "a real Edge that holds the profile lockfile and the unchanged real profile processes; BrowserHostTests and BrowserPreflightTests check ProfileInUse and the lockfile rule",
+      "run": "tools/check-browserhost-errors.ps1"
+    },
+    {
+      "id": "check-browserhost-errors#E",
+      "status": "live-only",
+      "reason": "a real Edge that obeys remote_debugging.allowed=false, its real window state, the shell foreground and real audio sessions; BrowserHostTests checks the CdpUnavailable deadline on a fake clock",
+      "run": "tools/check-browserhost-errors.ps1"
+    },
+    {
+      "id": "check-browserhost-action#1",
+      "status": "live-only",
+      "reason": "the real navigator.webdriver of Edge with the AD-1 arguments in the published app; runtime.test.ts, bundle.test.ts and BrowserHostTests check hello and the bundle on fakes",
+      "run": "tools/check-browserhost-action.ps1"
+    },
+    {
+      "id": "check-browserhost-action#2",
+      "status": "gap",
+      "reason": "no test sends an action evaluate over the real WebSocket transport to a loopback server; BrowserHostTests checks the evaluate on a fake transport and InputPolicyTests the repeat; keys through the real hook need the live run",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-browserhost-action.ps1"
+    },
+    {
+      "id": "check-browserhost-action#3",
+      "status": "live-only",
+      "reason": "a minimized real Edge window with visibilityState hidden that still runs the evaluate; OrchestratorActionTests checks that the action is sent",
+      "run": "tools/check-browserhost-action.ps1"
+    },
+    {
+      "id": "check-browserhost-action#4",
+      "status": "live-only",
+      "reason": "the shell on top after Back, a real Alt+Tab, and the Keyboard and Home keys through the real hook; bundle.dom.test.ts, BrowserHostTests and the Orchestrator tests check the logic on fakes",
+      "run": "tools/check-browserhost-action.ps1"
+    },
+    {
+      "id": "check-browserhost-action#log",
+      "status": "live-only",
+      "reason": "the warn and error entries of a whole run of the published app with a real Edge",
+      "run": "tools/check-browserhost-action.ps1"
+    },
+    {
+      "id": "check-browserhost-reload#1",
+      "status": "live-only",
+      "reason": "the real timeOrigin and path of an Edge document after pushState and a synthetic wake; BrowserHostTests checks the same-document rule on a fake loaderId",
+      "run": "tools/check-browserhost-reload.ps1"
+    },
+    {
+      "id": "check-browserhost-reload#2",
+      "status": "live-only",
+      "reason": "a real document commit inside the outage window, the navigation type reload and the foreground; BrowserHostTests checks cdpDocumentReplaced and the one reload on a fake transport",
+      "run": "tools/check-browserhost-reload.ps1"
+    },
+    {
+      "id": "check-browserhost-reload#3",
+      "status": "gap",
+      "reason": "no test runs the J4 restart after a helloTimeout cdpLost with the real prepareClose path (closeResolved and pagePrepareCloseDropped with reason noChannel); BrowserHostTests checks the timeout on a fake clock and noChannel only on the adoption path",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-browserhost-reload.ps1"
+    },
+    {
+      "id": "check-browserhost-reload#log",
+      "status": "live-only",
+      "reason": "the warn and error entries of a whole run of the published app with a real Edge",
+      "run": "tools/check-browserhost-reload.ps1"
     }
   ]
 }

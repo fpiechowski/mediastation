@@ -27,6 +27,12 @@
           foreground and `audioRuleApplied {rootPid, muted: true}`; screenshot.
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\browserhost-errors-evidence-<ts>`. Exit code 0 = PASS, 1 = FAIL, 2 = could not run (MediaStation.exe, a publish asset or msedge.exe missing; foreground.lock still held, MediaStation already running, or the CDP port already listening; DW-185, DW-258).
 
+    Steps (AD-22): `$Steps` is `A`, `A2`, `B`, `C`, `D` and `E` (the scenarios above; each scenario checks its own log, so there is no `log` step).
+    The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `Evidence:` line and the `FAIL (<n> problems)` or
+    `PASS:` line. The problem "Edge did not write Last Version" belongs to `A2`. A run that ends early prints the lines it lacks: the step at
+    work gets FAIL (after `run aborted`), each other step COULD-NOT-RUN (with the reason `lock` while foreground.lock is held). A run that could
+    not run prints COULD-NOT-RUN for each step before the `VERDICT could not run` line. tools/coverage-map.json has an item for each step.
+
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
     exist. The e2e suite (`check-browserhost-e2e.ps1`) passes its test-only sample driver here.
@@ -44,8 +50,10 @@
 
 .PARAMETER SelfTest
     Runs this script as a child for each missing prerequisite (no MediaStation.exe, no page\runtime.js, no driver manifest,
-    no msedge.exe) in a temp folder and checks exit 2 and the `VERDICT could not run` line (DW-258). It starts no app and
-    no browser, and exits 0 when every case passes.
+    no msedge.exe) in a temp folder and checks exit 2 and the `VERDICT could not run` line (DW-258). For each of these runs a second case,
+    `steps: <the same name>`, checks that the output of the child has exactly one `STEP <id> COULD-NOT-RUN` line for each step, in the
+    order of `$Steps` and before the `VERDICT` line (AD-22). Each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult).
+    It starts no app and no browser, and exits 0 when every case passes.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-errors.ps1
@@ -66,6 +74,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+# The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
+$Steps = @('A', 'A2', 'B', 'C', 'D', 'E')
+
 Set-ChecksPSModulePath
 
 $AppId = 'browserhost-check'
@@ -338,11 +350,36 @@ function Invoke-HeldScenario {
 
 function Get-ProfilePids { return @(Get-ProfileProcesses -ProfileDir $profileDir | ForEach-Object { [int]$_.ProcessId } | Sort-Object) }
 
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+$currentStep = ''
+
+function Write-MissingSteps {
+    # A run that ends early still gives every declared step its line (AD-22): -InProgress (the step at work, '' for none) FAIL,
+    # each other step without a line COULD-NOT-RUN with -Reason ('' or 'lock'). After a full run it writes nothing.
+    param([string]$InProgress = '', [string]$Reason = '')
+    foreach ($step in $Steps) {
+        if ($stepLedger.Contains($step)) { continue }
+        if ($step -ceq $InProgress) { Write-StepResult -Id $step -Result 'FAIL' -Ledger $stepLedger }
+        else { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason -Ledger $stepLedger }
+    }
+}
+
+function Stop-CouldNotRun {
+    # Every "could not run" of this script ends here: the missing STEP lines, then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-MissingSteps -InProgress '' -Reason $StepReason
+    Write-Host "VERDICT could not run: $Reason"
+    exit 2
+}
+
 function Invoke-SelfTest {
     # DW-258: every missing prerequisite of this script is "could not run" (exit 2, a VERDICT line with the reason), never a throw
     # (exit 1 reads as FAIL). Each case runs this script as a child of this edition with LOCALAPPDATA, -LogsDir and -MediaStation
     # in a temp folder; the child stops before the lock wait, so no app, no browser and no config of the user is touched.
+    # AD-22: the same child run gives a second case, `steps: <case>`: one STEP COULD-NOT-RUN line for each step, in order, before the VERDICT line.
+    # Every case prints one CASE line (Write-CaseResult); one ledger for the run, so a case name cannot be printed twice.
     $ErrorActionPreference = 'Continue'
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-errors-selftest-' + [Guid]::NewGuid().ToString('N'))
     $pub = Join-Path $temp 'pub'
     $drivers = Join-Path $pub 'page\drivers\netflix'
@@ -355,9 +392,23 @@ function Invoke-SelfTest {
         $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $self -MediaStation $Media -LogsDir (Join-Path $temp 'logs') @More 2>&1 | ForEach-Object { [string]$_ })
         $code = $LASTEXITCODE
         $lines = @($out | Where-Object { $_ -like "VERDICT could not run: $Reason*" })
-        if ($code -eq 2 -and $lines.Count -eq 1) { Write-Host "PASS $Case"; return 0 }
-        Write-Host "FAIL ${Case}: exit $code, output [$($out -join ' | ')]"
-        return 1
+        $bad = 0
+        if ($code -eq 2 -and $lines.Count -eq 1) { Write-CaseResult -Name $Case -Result PASS -Ledger $caseLedger }
+        else { Write-CaseResult -Name $Case -Result FAIL -Detail "exit $code, output [$($out -join ' | ')]" -Ledger $caseLedger; $bad++ }
+        $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+        $seenVerdict = $false
+        $late = $false
+        foreach ($line in $out) {
+            if ($line.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
+            elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
+        }
+        if (($stepLines -join "`n") -ceq ($expected -join "`n") -and $seenVerdict -and -not $late) { Write-CaseResult -Name "steps: $Case" -Result PASS -Ledger $caseLedger }
+        else {
+            Write-CaseResult -Name "steps: $Case" -Result FAIL -Detail "STEP lines [$($stepLines -join ' | ')], expected [$($expected -join ' | ')], VERDICT seen $seenVerdict, a STEP line after it $late" -Ledger $caseLedger
+            $bad++
+        }
+        return $bad
     }
     $failed = 0
     try {
@@ -384,18 +435,18 @@ function Invoke-SelfTest {
 if ($SelfTest) { Invoke-SelfTest }
 
 # A missing prerequisite is "could not run" (exit 2), not a FAIL (DW-258); msedge.exe is looked for before the lock wait, as in check-browserhost-adopt.ps1.
-if (-not (Test-Path -LiteralPath $MediaStation)) { Write-Host "VERDICT could not run: MediaStation.exe not found: $MediaStation - publish Release first."; exit 2 }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun -Reason "MediaStation.exe not found: $MediaStation - publish Release first." }
 foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) {
-    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { Write-Host "VERDICT could not run: the publish has no $asset next to MediaStation.exe."; exit 2 }
+    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { Stop-CouldNotRun -Reason "the publish has no $asset next to MediaStation.exe." }
 }
 $edgeExe = @($EdgeRoots | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'Microsoft\Edge\Application\msedge.exe' }) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if ($null -eq $edgeExe) { Write-Host 'VERDICT could not run: msedge.exe not found.'; exit 2 }
+if ($null -eq $edgeExe) { Stop-CouldNotRun -Reason 'msedge.exe not found.' }
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation is already running; close it and retry.'; exit 2 }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host "VERDICT could not run: Port $CdpPort is already listening; free it and retry."; exit 2 }
+if ($lockReason) { Stop-CouldNotRun -Reason $lockReason -StepReason 'lock' }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun -Reason 'MediaStation is already running; close it and retry.' }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun -Reason "Port $CdpPort is already listening; free it and retry." }
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 
 $cdpConnectTimeout = 15
@@ -413,6 +464,8 @@ $tile = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'Brow
 $listener = $null
 $foreignEdge = $null
 try {
+    $currentStep = 'A'
+    $problemsBefore = $problems.Count
     Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force
     Set-Content -LiteralPath $appsPath -Value (@{ apps = @($tile) } | ConvertTo-Json -Depth 5) -Encoding UTF8
     Remove-Item Env:\MEDIASTATION_DEV_HARNESS -ErrorAction SilentlyContinue
@@ -421,18 +474,30 @@ try {
     Remove-TestProfile
 
     Invoke-VersionScenario -Scenario 'A' -LastVersion '155.0.4283.45' -ExpectPrevious '155.0.4283.45' -ExpectChanged $true -Screenshot $true
+    Write-StepResult -Id 'A' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    $currentStep = 'A2'
+    $problemsBefore = $problems.Count
     $written = if (Test-Path -LiteralPath (Join-Path $profileDir 'Last Version')) { (Get-Content -LiteralPath (Join-Path $profileDir 'Last Version') -Raw).Trim() } else { $null }
     Note "Last Version after A: $written"
     if ([string]::IsNullOrEmpty($written)) { Problem 'A2' 'Edge did not write Last Version in A' }
     Invoke-VersionScenario -Scenario 'A2' -LastVersion '' -ExpectPrevious $written -ExpectChanged $false -Screenshot $false
+    Write-StepResult -Id 'A2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
+    $currentStep = 'B'
+    $problemsBefore = $problems.Count
     Invoke-VersionScenario -Scenario 'B' -LastVersion 'garbage' -ExpectPrevious 'unknown' -ExpectChanged $false -Screenshot $false
+    Write-StepResult -Id 'B' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
+    $currentStep = 'C'
+    $problemsBefore = $problems.Count
     Note '=== C ==='
     $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $CdpPort)
     $listener.Start()
     Invoke-HeldScenario -Scenario 'C' -Reason 'portInUse' -ErrorCode 'portInUse' -ProcessSnapshot { Get-ProfilePids }
     $listener.Stop(); $listener = $null
+    Write-StepResult -Id 'C' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
+    $currentStep = 'D'
+    $problemsBefore = $problems.Count
     Note '=== D ==='
     $startForeignEdge = {
         $script:foreignEdge = Start-Process -FilePath $edgeExe -ArgumentList @("--user-data-dir=`"$profileDir`"", '--no-first-run', '--no-default-browser-check', 'about:blank') -PassThru
@@ -449,7 +514,10 @@ try {
     }
     Invoke-HeldScenario -Scenario 'D' -Reason 'profileInUse' -ErrorCode 'profileInUse' -ProcessSnapshot { Get-ProfilePids } -AfterProbe $startForeignEdge
     $foreignEdge = $null
+    Write-StepResult -Id 'D' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
+    $currentStep = 'E'
+    $problemsBefore = $problems.Count
     Note '=== E ==='
     Remove-TestProfile
     Write-TextFile -Path (Join-Path $profileDir 'Local State') -Text '{"devtools":{"remote_debugging":{"allowed":false}}}'
@@ -498,6 +566,7 @@ try {
         Assert-Levels -Scenario 'E' -Entries $entries -Allowed @('cdpUnavailable', 'commandFailed') -AllowFailedState
     }
     finally { Stop-Run -App $app }
+    Write-StepResult -Id 'E' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 }
 catch {
     $problems.Add('run aborted: ' + $_.Exception.Message)
@@ -509,6 +578,8 @@ finally {
     if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 }
 
+# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest COULD-NOT-RUN.
+Write-MissingSteps -InProgress $currentStep
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
 if ($problems.Count -gt 0) {
