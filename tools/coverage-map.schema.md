@@ -21,7 +21,7 @@ An item has no field other than the ones below.
 
 | Field | Type | Required | Rule |
 |---|---|---|---|
-| `id` | string | always | Unique. It never changes, and a removed `id` is never used again. Forms: `<check>#<step>` (for example `check-release-package#2`), `desktop:<full class name>`, `desktop:check-checks-module#<case>`. `<check>` is the file name of the check without `.ps1`. `<step>` is an element of the `$Steps` of that check, the same text as in its `STEP <id> ...` line. The map test checks that each step of a `$Steps` has one item and each item `<check>#<step>` has a step (a bijection); for `desktop:` items it checks only this schema (the bijection with their source: not checked yet, tickets 3.20 and 3.21). |
+| `id` | string | always | Unique. It never changes, and a removed `id` is never used again (not checked yet: the map test sees only the current file, not its history). Forms: `<check>#<step>` (for example `check-release-package#2`), `desktop:<full class name>`, `desktop:check-checks-module#<case>` (for `desktop:` the map test checks only `desktop:` and a text without white space; the two forms: not checked yet, tickets 3.20 and 3.21). The id comparisons are case-sensitive. `<check>` is the file name of the check without `.ps1`. `<step>` is an element of the `$Steps` of that check, the same text as in its `STEP <id> ...` line. The map test checks that each step of a `$Steps` has one item and each item `<check>#<step>` has a step (a bijection); for `desktop:` items it checks only this schema (the bijection with their source: not checked yet, tickets 3.20 and 3.21). |
 | `status` | string | always | `covered`, `live-only` or `gap`. |
 | `tests` | array of string | `covered` only | At least one name. It is absent for `live-only` and `gap`. Each name is `<runner>:<id>` (see "Tests"). |
 | `reason` | string | `live-only` and `gap` | Why a test does not cover the item. Optional for `covered`. |
@@ -32,7 +32,7 @@ An item has no field other than the ones below.
 
 ## Tests
 
-`<runner>:<id>`. The runner is one of this closed list.
+`<runner>:<id>`. The runner is one of this closed list. The map test checks the runner and a non-empty `<id>`; the form of `<id>` for each runner is not checked yet.
 
 | Runner | `<id>` |
 |---|---|
@@ -46,7 +46,7 @@ The map test accepts a name only when the gate inventory of the same run has it 
 
 ## The STEP line
 
-A live check declares its steps in one literal, `$Steps = @(...)`, a statement of the top level of the script with constant strings only, no double and one assignment (a local variable `$steps` inside a function is not a declaration). It prints one line for each step:
+A live check declares its steps in one literal, `$Steps = @(...)`, a statement of the top level of the script with constant strings only, no double and one assignment (a local variable `$steps` inside a function is not a declaration). The file name of a check is `check-<lower-case letters, digits and ->.ps1`, so that its items can have an id. It prints one line for each step:
 
 ```
 STEP <id> PASS|FAIL|NOT-APPLICABLE|COULD-NOT-RUN [<reason>]

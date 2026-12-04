@@ -13,8 +13,9 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class CoverageMapTestScriptTests
 {
-    // The self-test has 30 cases (ticket 3.3). A lower count means a case was dropped from the script.
-    private const int MinimumCases = 30;
+    // The self-test has 58 cases (ticket 3.3: 30, and 28 from its review, one for each rule that a mutation showed without a case). A lower count means a case was
+    // dropped from the script.
+    private const int MinimumCases = 58;
 
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(5);
 

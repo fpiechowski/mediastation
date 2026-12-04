@@ -12,8 +12,9 @@
     `<check>#<step>` or `desktop:<name>`; `status` is covered, live-only or gap; `tests` is a non-empty list of `<runner>:<id>` names, and only for covered;
     `reason` is not empty for live-only and gap; `owner` is required for gap and only there; `excluded` is `DW-<n>`; `needsPerson` is only true;
     `run` is not empty for live-only and gap, and for `<check>#<step>` it starts with tools/<check>.ps1.
-    Rules of the steps (AST, no run): each tools/check-*.ps1 that assigns `$Steps` does it once, at the top level, with a literal @('<id>', ...) of strings
-    without doubles. Each step of such a check has one item `<check>#<step>`, and each item `<check>#<step>` has a step in a declaration (bijection).
+    Rules of the steps (AST, no run): the name of each tools/check-*.ps1 is check-[a-z0-9-]+.ps1; each such file that assigns `$Steps` does it once, at the top
+    level, with a literal @('<id>', ...) of strings without doubles. Each step of such a check has one item `<check>#<step>`, and each item `<check>#<step>` has a
+    step in a declaration (bijection). All comparisons of ids and steps are ordinal (case-sensitive).
 
     Not checked yet: the encoding of the map file (ASCII only, no BOM: DW-NEW-3.3-1), the inventory of the tests (3.5), the items `desktop:` against their source (3.20, 3.21), a call of Write-StepResult for each step
     and a check without `$Steps` (3.22). An item `desktop:` gets the schema check only.
@@ -125,11 +126,13 @@ function Get-StepsDeclaration {
     }
     # Only an assignment that is a statement of the top level of the script is a declaration. A variable $steps inside a function or a script block
     # (check-browserhost-e2e and check-browserhost-reload have such local variables) is a local variable, not a declaration.
-    $assignments = @(foreach ($statement in @($ast.EndBlock.Statements)) {
+    # The begin, process and end blocks of the script are all top level; a scope prefix (script:, global:, local:) names the same variable.
+    $topStatements = @(foreach ($block in @($ast.BeginBlock, $ast.ProcessBlock, $ast.EndBlock)) { if ($null -ne $block) { @($block.Statements) } })
+    $assignments = @(foreach ($statement in $topStatements) {
             if ($statement -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { continue }
             $left = $statement.Left
             if ($left -is [System.Management.Automation.Language.ConvertExpressionAst]) { $left = $left.Child }
-            if (($left -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($left.VariablePath.UserPath -match '^(?i:script:)?(?i:steps)$')) { $statement }
+            if (($left -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($left.VariablePath.UserPath -match '^(?i:(?:script|global|local):)?(?i:steps)$')) { $statement }
         })
     if ($assignments.Count -eq 0) { return [pscustomobject]@{ Problems = @(); Declared = $false; Steps = @(); Skip = $false } }
     if ($assignments.Count -gt 1) {
@@ -189,8 +192,12 @@ function Get-CoverageMapReport {
     if ($null -ne $map) {
         $top = @($map.PSObject.Properties | ForEach-Object { $_.Name })
         foreach ($name in $top) { if (@('schemaVersion', 'items') -cnotcontains $name) { $problems.Add(('FAIL map: the top-level field "{0}" is not in the schema' -f $name)) } }
-        $version = if ($top -ccontains 'schemaVersion') { $map.schemaVersion } else { $null }
-        if ($null -eq $version -or $version -is [string] -or $version -is [bool] -or $version -ne 1) { $problems.Add('FAIL map: schemaVersion must be the number 1') }
+        # A plain assignment: the output of `if` would unroll an array [1] to the number 1.
+        $version = $null
+        if ($top -ccontains 'schemaVersion') { $version = $map.schemaVersion }
+        # Only a JSON number: ConvertFrom-Json gives Int32 (5.1), Int64 (7) or Double. A string, a bool or an array ([1]: `-ne` filters an array) is not one.
+        $isNumber = $version -is [int] -or $version -is [long] -or $version -is [double] -or $version -is [decimal]
+        if (-not $isNumber -or $version -ne 1) { $problems.Add('FAIL map: schemaVersion must be the number 1') }
         if ($top -ccontains 'items' -and $map.items -is [System.Array]) { $items = @($map.items); $itemsOk = $true }
         else { $problems.Add('FAIL map: items must be an array') }
     }
@@ -219,16 +226,23 @@ function Get-CoverageMapReport {
     }
     if ($itemsOk) { $mapLine = 'MAP covered={0} live-only={1} gap={2}' -f $counts['covered'], $counts['live-only'], $counts['gap'] }
     # The steps of the checks: the AST of each file, then the two directions of the bijection.
-    $declared = @{}
+    # Ordinal, as the ids: a hashtable @{} is not case-sensitive.
+    $declared = New-Object 'System.Collections.Generic.Dictionary[string,string[]]' ([System.StringComparer]::Ordinal)
     $withoutSteps = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $skipped = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $files = @()
     if (Test-Path -LiteralPath $ChecksDir -PathType Container) {
-        $files = @(Get-ChildItem -LiteralPath $ChecksDir -Filter 'check-*.ps1' -File | Where-Object { $_.Name -clike 'check-*.ps1' } | Sort-Object Name)
+        # -Filter is not case-sensitive on Windows. A name that is not check-[a-z0-9-]+.ps1 cannot have an item id, so it is a problem, not a silent skip.
+        $files = @(Get-ChildItem -LiteralPath $ChecksDir -Filter 'check-*.ps1' -File | Sort-Object Name)
     }
     else { $problems.Add(('FAIL map: the folder of the checks {0} does not exist' -f $ChecksDir)) }
     foreach ($file in $files) {
         $check = $file.Name.Substring(0, $file.Name.Length - 4)
+        if ($file.Name -cnotmatch '^check-[a-z0-9-]+\.ps1\z') {
+            $problems.Add(('FAIL {0}: the file name must be check-<lower-case letters, digits and ->.ps1' -f $check))
+            [void]$skipped.Add($check)
+            continue
+        }
         $result = Get-StepsDeclaration -Path $file.FullName
         foreach ($problem in $result.Problems) { $problems.Add(('FAIL {0}: {1}' -f $check, $problem)) }
         if ($result.Skip) { [void]$skipped.Add($check) }
@@ -282,10 +296,12 @@ function Invoke-SelfTest {
     $count = 0
     $itemOf = { param($map, $id) @($map.items | Where-Object { $_.id -ceq $id })[0] }
     $liveItem = { param($id, $check) [pscustomobject]@{ id = $id; status = 'live-only'; reason = 'needs the app'; run = ('tools/{0}.ps1' -f $check) } }
-    $fixtureItems = '{"id":"check-fake#1","status":"covered","tests":["dotnet:A.B.C"]},{"id":"check-fake#2","status":"live-only","reason":"needs the app","run":"tools/check-fake.ps1"},{"id":"check-fake#3","status":"gap","reason":"no test yet","owner":"epic-luki-mapy","run":"tools/check-fake.ps1"}'
+    # Six steps with three different counts (covered=1, live-only=2, gap=3), so a swap of two counts in the MAP line fails the case counts.
+    $fixtureItems = '{"id":"check-fake#1","status":"covered","tests":["dotnet:A.B.C"]},{"id":"check-fake#2","status":"live-only","reason":"needs the app","run":"tools/check-fake.ps1"},{"id":"check-fake#3","status":"gap","reason":"no test yet","owner":"epic-luki-mapy","run":"tools/check-fake.ps1"},{"id":"check-fake#4","status":"live-only","reason":"needs the app","run":"tools/check-fake.ps1"},{"id":"check-fake#5","status":"gap","reason":"no test yet","owner":"3.4","run":"tools/check-fake.ps1"},{"id":"check-fake#6","status":"gap","reason":"no test yet","owner":"backlog-1","run":"tools/check-fake.ps1"}'
     $fixtureMap = '{"schemaVersion":1,"items":[' + $fixtureItems + ']}'
     $oneItemMap = '{"schemaVersion":1,"items":[{"id":"check-fake#1","status":"covered","tests":["dotnet:A.B.C"]}]}'
-    $fake = '$Steps = @(''1'', ''2'', ''3'')' + "`r`n" + 'Write-Output ''fake check'''
+    $fakeSteps = '@(''1'', ''2'', ''3'', ''4'', ''5'', ''6'')'
+    $fake = '$Steps = ' + $fakeSteps + "`r`n" + 'Write-Output ''fake check'''
     $noSteps = 'param()' + "`r`n" + 'Write-Output ''a check without steps'''
     # Kind 'copy': the map of the repository with a change, the real folder of the checks. Kind 'fixture': a map text and fake check files.
     $cases = @(
@@ -309,7 +325,7 @@ function Invoke-SelfTest {
         @{ Name = 'run-of-another-check'; Text = 'run must start with tools/check-release-package.ps1'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = 'tools/check-log-append.ps1' }; Code = 1; Fail = @('check-release-package#4') }
         @{ Name = 'not-json'; Text = 'not readable JSON'; Kind = 'text'; MapText = 'this is not JSON {'; Code = 1; Fail = @('map'); NoMapLine = $true }
         @{ Name = 'wrong-schema-version'; Text = 'schemaVersion must be the number 1'; Kind = 'copy'; Change = { param($m) $m.schemaVersion = 2 }; Code = 1; Fail = @('map') }
-        @{ Name = 'counts'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 0; Has = @('MAP covered=1 live-only=1 gap=1', 'MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'counts'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 0; Has = @('MAP covered=1 live-only=2 gap=3', 'MAPTEST PASS'); NoFail = $true }
         @{ Name = 'check-without-steps-needs-no-item'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = $fixtureMap; Code = 0; NoFail = $true }
         @{ Name = 'item-of-check-without-steps'; Text = 'the item has no step in a $Steps declaration'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + ',{"id":"check-nosteps#1","status":"live-only","reason":"needs the app","run":"tools/check-nosteps.ps1"}]}'); Code = 1; Fail = @('check-nosteps#1') }
         @{ Name = 'item-of-missing-check'; Text = 'the item has no step in a $Steps declaration'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + ',{"id":"check-absent#1","status":"live-only","reason":"needs the app","run":"tools/check-absent.ps1"}]}'); Code = 1; Fail = @('check-absent#1') }
@@ -319,6 +335,35 @@ function Invoke-SelfTest {
         @{ Name = 'steps-bad-id'; Text = 'is not an id of the form'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''1 a'')' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
         @{ Name = 'check-parse-error'; Text = 'syntax error'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''1''' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
         @{ Name = 'desktop-item-schema-only'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'desktop:Fake.Class'; status = 'live-only'; reason = 'opens a window'; run = 'tools/check-fake.ps1' }) }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        # Review of 3.3: one case for each rule that had no case (a mutation of such a rule passed the self-test), and the positive forms of a declaration.
+        @{ Name = 'null-map'; Text = 'no top-level object'; Kind = 'text'; MapText = 'null'; Code = 1; Fail = @('map'); NoMapLine = $true }
+        @{ Name = 'top-level-field'; Text = 'the top-level field "extra" is not in the schema'; Kind = 'copy'; Change = { param($m) $m | Add-Member -NotePropertyName extra -NotePropertyValue 1 }; Code = 1; Fail = @('map') }
+        @{ Name = 'schema-version-string'; Text = 'schemaVersion must be the number 1'; Kind = 'copy'; Change = { param($m) $m.schemaVersion = '1' }; Code = 1; Fail = @('map') }
+        @{ Name = 'schema-version-bool'; Text = 'schemaVersion must be the number 1'; Kind = 'copy'; Change = { param($m) $m.schemaVersion = $true }; Code = 1; Fail = @('map') }
+        @{ Name = 'schema-version-array'; Text = 'schemaVersion must be the number 1'; Kind = 'fixture'; Checks = @{}; MapText = '{"schemaVersion":[1],"items":[]}'; Code = 1; Fail = @('map') }
+        @{ Name = 'items-not-array'; Text = 'items must be an array'; Kind = 'text'; MapText = '{"schemaVersion":1,"items":"x"}'; Code = 1; Fail = @('map'); NoMapLine = $true }
+        @{ Name = 'item-not-object'; Text = 'is not an object'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @(5) }; Code = 1; Fail = @('map') }
+        @{ Name = 'bad-id'; Text = 'has no id of the form'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'check-X#1'; status = 'covered'; tests = @('dotnet:A.B.C') }) }; Code = 1; Fail = @('map') }
+        @{ Name = 'covered-without-tests-field'; Text = 'a covered item needs tests'; Kind = 'copy'; Change = { param($m) [void](& $itemOf $m 'check-release-package#2').PSObject.Properties.Remove('tests') }; Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'tests-not-array'; Text = 'tests must be a list with at least one name'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2').tests = 'dotnet:A.B.C' }; Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'reason-blank'; Text = 'reason must not be empty'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').reason = '  ' }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'reason-not-string'; Text = 'reason must be a string'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').reason = 5 }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'bad-owner'; Text = 'owner must be epic-<slug>'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#4'; $item.status = 'gap'; $item | Add-Member -NotePropertyName owner -NotePropertyValue 'Epic X' }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'needs-person-string'; Text = 'needsPerson must be true'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4') | Add-Member -NotePropertyName needsPerson -NotePropertyValue 'true' }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'needs-person-true'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4') | Add-Member -NotePropertyName needsPerson -NotePropertyValue $true }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'run-blank'; Text = 'run must not be empty'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = '  ' }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'run-not-string'; Text = 'run must be a string'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = 5 }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'run-shared-prefix'; Text = 'run must start with tools/check-release-package.ps1'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = 'tools/check-release-package.ps1x' }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'run-with-parameters'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = 'tools/check-release-package.ps1 -Version 1.0.0' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'tools-folder-missing'; Text = 'does not exist'; Kind = 'fixture'; Checks = @{}; MissingTools = $true; MapText = '{"schemaVersion":1,"items":[]}'; Code = 1; Fail = @('map') }
+        @{ Name = 'steps-empty'; Text = '$Steps is empty'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @()' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'steps-typed'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('[string[]]$Steps = ' + $fakeSteps) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'steps-script-scope'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$script:Steps = ' + $fakeSteps) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'steps-multiline'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = @(' + "`r`n    '1'`r`n    '2', '3'`r`n    '4'`r`n    '5'`r`n    '6'`r`n)") }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'steps-local-in-function'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('function Get-X { $steps = @(1, 2) }' + "`r`n" + $fake) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'steps-only-in-function'; Text = 'the item has no step in a $Steps declaration'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = 'function Get-X { $Steps = @(''1'') }' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake#1') }
+        @{ Name = 'step-case-differs'; Text = 'has no '; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''a'')' }; MapText = '{"schemaVersion":1,"items":[{"id":"check-fake#A","status":"covered","tests":["dotnet:A.B.C"]}]}'; Code = 1; Fail = @('check-fake#a', 'check-fake#A') }
+        @{ Name = 'bad-file-name'; Text = 'the file name must be'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake; 'check-Odd_name.ps1' = '$Steps = @(''1'')' }; MapText = $fixtureMap; Code = 1; Fail = @('check-Odd_name') }
     )
     try {
         foreach ($case in $cases) {
@@ -341,6 +386,7 @@ function Invoke-SelfTest {
                         $checksDir = Join-Path $folder 'tools'
                         [void](New-Item -ItemType Directory -Path $checksDir -Force)
                         foreach ($name in $case.Checks.Keys) { [System.IO.File]::WriteAllText((Join-Path $checksDir $name), $case.Checks[$name], (New-Object System.Text.UTF8Encoding($false))) }
+                        if ($case.ContainsKey('MissingTools')) { $checksDir = Join-Path $folder 'missing' }
                     }
                 }
                 $report = Get-CoverageMapReport -MapFile $mapFile -ChecksDir $checksDir
@@ -353,6 +399,15 @@ function Invoke-SelfTest {
                 if ($code -eq 0 -and $last -cne 'MAPTEST PASS') { $problems.Add('the last line is not MAPTEST PASS') }
                 if ($code -ne 0 -and $last -cnotmatch '^MAPTEST FAIL: [0-9]+ problems$') { $problems.Add('the last line is not MAPTEST FAIL: <n> problems') }
                 if ($case.ContainsKey('Fail')) { foreach ($where in $case.Fail) { if (@($report.Lines | Where-Object { $_.StartsWith('FAIL ' + $where + ': ', [System.StringComparison]::Ordinal) -and (-not $case.ContainsKey('Text') -or $_.Contains($case.Text)) }).Count -eq 0) { $problems.Add(('missing a line "FAIL {0}: ...{1}"' -f $where, $(if ($case.ContainsKey('Text')) { $case.Text } else { '' }))) } } }
+                # Review of 3.3: a negative case has no FAIL line of another place, so a false problem (or the items of a skipped check) fails the case.
+                if ($case.ContainsKey('Fail')) {
+                    foreach ($line in @($report.Lines | Where-Object { $_.StartsWith('FAIL ', [System.StringComparison]::Ordinal) })) {
+                        $rest = $line.Substring(5)
+                        $cut = $rest.IndexOf(': ', [System.StringComparison]::Ordinal)
+                        $place = if ($cut -ge 0) { $rest.Substring(0, $cut) } else { $rest }
+                        if ($case.Fail -cnotcontains $place) { $problems.Add(('unexpected a line of another place: {0}' -f $line)) }
+                    }
+                }
                 if ($case.ContainsKey('Has')) { foreach ($want in $case.Has) { if (@($report.Lines | Where-Object { $_.StartsWith($want, [System.StringComparison]::Ordinal) }).Count -eq 0) { $problems.Add(('missing a line that starts with "{0}"' -f $want)) } } }
                 if ($case.ContainsKey('NoFail') -and @($report.Lines | Where-Object { $_.StartsWith('FAIL ', [System.StringComparison]::Ordinal) }).Count -gt 0) { $problems.Add('unexpected a line "FAIL "') }
                 if ($case.ContainsKey('NoMapLine') -and @($report.Lines | Where-Object { $_.StartsWith('MAP ', [System.StringComparison]::Ordinal) }).Count -gt 0) { $problems.Add('unexpected a line "MAP "') }
