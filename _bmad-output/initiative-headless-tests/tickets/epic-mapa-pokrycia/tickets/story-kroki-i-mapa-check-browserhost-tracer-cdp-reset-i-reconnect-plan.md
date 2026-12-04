@@ -3,14 +3,14 @@ title: 'Kroki i mapa: check-browserhost-tracer, -cdp-reset i -reconnect'
 type: feature
 ticket: 7
 created: '2026-12-04'
-status: ready-for-dev
+status: built
 baseline_revision: 'c8d68b2ccd7cb73403a6ed496677614ff53054c5'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
@@ -75,12 +75,12 @@ Self-testy (`-SelfTest`, w 5.1 i w pwsh, maszyna bez działającego MediaStation
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-browserhost-tracer.ps1` -- `$Steps`, ledger, `Write-StepResult` na granicach kroków, `Write-MissingSteps`, `Stop-CouldNotRun` dla 6 wyjść, self-test na `Write-CaseResult` z 3 przypadkami `steps:`, `.DESCRIPTION` -- protokół kroków i `CASE` (AD-22).
-- [ ] `tools/check-browserhost-reconnect.ps1` -- to samo dla 5 kroków -- jw.
-- [ ] `tools/check-browserhost-cdp-reset.ps1` -- `$Steps`, ledger, linie kroków 1–6, `Write-MissingSteps` w `Stop-CouldNotRun` i przed werdyktem, `trap` przez `Stop-CouldNotRun`, self-test na `Write-CaseResult` (także plik wyniku `-Elevate`), przypadek `steps: a run that could not start`, `.DESCRIPTION` -- jw.
-- [ ] `tools/coverage-map.json` -- 18 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.7-1` -- ślad decyzji o biegu na fałszywych faktach dla 3.8–3.19.
-- [ ] Ten plan -- tabela liczb kroków i przypadków „po” z faktycznych biegów -- dowód z `verify` wpisu.
+- [x] `tools/check-browserhost-tracer.ps1` -- `$Steps`, ledger, `Write-StepResult` na granicach kroków, `Write-MissingSteps`, `Stop-CouldNotRun` dla 6 wyjść, self-test na `Write-CaseResult` z 3 przypadkami `steps:`, `.DESCRIPTION` -- protokół kroków i `CASE` (AD-22).
+- [x] `tools/check-browserhost-reconnect.ps1` -- to samo dla 5 kroków -- jw.
+- [x] `tools/check-browserhost-cdp-reset.ps1` -- `$Steps`, ledger, linie kroków 1–6, `Write-MissingSteps` w `Stop-CouldNotRun` i przed werdyktem, `trap` przez `Stop-CouldNotRun`, self-test na `Write-CaseResult` (także plik wyniku `-Elevate`), przypadek `steps: a run that could not start`, `.DESCRIPTION` -- jw.
+- [x] `tools/coverage-map.json` -- 18 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.7-1` -- ślad decyzji o biegu na fałszywych faktach dla 3.8–3.19.
+- [x] Ten plan -- tabela liczb kroków i przypadków „po” z faktycznych biegów -- dowód z `verify` wpisu.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when self-test każdego z trzech checków biegnie w 5.1 i w pwsh, then exit 0, a każda linia przypadku ma formę `CASE PASS <przypadek>` (żadnej linii `PASS <przypadek>` ani `ok   <przypadek>`; inne linie, np. `VERDICT PASS` cdp-reset, zostają): tracer 6, reconnect 6, cdp-reset 7 linii `CASE`, każdy przypadek raz.
@@ -92,9 +92,43 @@ Self-testy (`-SelfTest`, w 5.1 i w pwsh, maszyna bez działającego MediaStation
 
 ## Implementation Notes
 
+2026-12-04, Dev 3.7, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `c8d68b2`, commit kodu `5eb6b0a`.
+
+- Pliki: `tools/check-browserhost-tracer.ps1`, `tools/check-browserhost-reconnect.ps1`, `tools/check-browserhost-cdp-reset.ps1`, `tools/coverage-map.json` (18 pozycji: 16 `live-only`, 2 `gap`, `needsPerson` przy `check-browserhost-cdp-reset#3`), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (`DW-NEW-3.7-1`).
+- Tracer i reconnect: `$Steps` zaraz po `Import-Module`; `$stepLedger`, `$currentStep`, `Write-MissingSteps` (`-InProgress`, `-Reason`) i `Stop-CouldNotRun` (`-Reason`, `-StepReason`) przed `Invoke-SelfTest`; 6 wyjść `could not run` przez `Stop-CouldNotRun` (blok końcowy z własnym `exit 2`); zajęty `foreground.lock` daje `-StepReason 'lock'`; `Write-StepResult` na końcu każdego kroku, `$currentStep` i `$problemsBefore` na początku; `Write-MissingSteps -InProgress $currentStep` po `finally`, przed `Write-Host ''`. Zmienna `$problemsBefore` (nie `$before`), bo reconnect ma już `$before` (wynik `Save-Evidence`).
+- Self-test tracer i reconnect: `Invoke-Case` drukuje przez `Write-CaseResult` (ledger `Ordinal`) dzisiejszy przypadek i `steps: <ten sam opis>` z tego samego biegu dziecka (linie `STEP` dokładnie `STEP <id> COULD-NOT-RUN` w kolejności `$Steps`, wszystkie przed linią `VERDICT`).
+- cdp-reset: `$Steps` 1-6; `$assert` przez `Write-CaseResult` z ledgerem i przechwyceniem `6>&1` (linie trafiają też do `$lines`, więc plik wyniku dziecka z `-Elevate` je zawiera); przypadek `steps: a run that could not start` (dziecko w trybie żywym na `Get-FreePort`); `$stepLedger`, `Write-MissingSteps` i `Stop-CouldNotRun` przed `trap`, `trap` woła `Stop-CouldNotRun`; kroki 4-6 pominięte po problemie dostają `COULD-NOT-RUN` z `Write-MissingSteps` przed werdyktem. Bez `$ExcludedSteps` w żadnym z trzech checków.
+- Decyzja wykonawcza: bez zmian zachowania kroków (te same działania, problemy, kody wyjścia i linie `VERDICT`, `FAIL (<n> problems)`, `PASS:`, `FAIL: <problem>`, `Evidence:`). Pliki skryptów mają CRLF i ASCII, mapa CRLF bez BOM.
+- Odchylenie od planu: brak.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-04 — Review pass
+- verdicts: 21 findings — high 0, medium 0, low 8, false 13, maybe-false 0
+- findings:
+  - `[false]` `[reject]` Blind: różny krok w toku po nieoczekiwanym błędzie (cdp-reset `trap` daje `COULD-NOT-RUN`, tracer i reconnect `FAIL`) — plan i kontrakt każą tak: `trap` i `Stop-CouldNotRun` w trakcie biegu dają `COULD-NOT-RUN` reszcie, `run aborted` daje `FAIL`; kod wyjścia 2 jak przed zmianą.
+  - `[low]` `[patch]` Blind: ścieżka `lock` (`-StepReason 'lock'`) bez przypadku self-testu — poprawka: wpis `DW-NEW-3.7-1` nazywa ją czwartą nietestowaną ścieżką z kosztem (60-75 s na check i edycję); przypadek przekroczyłby limit AC 5 (`selftests` +15 s). Ten sam korzeń co wiersz `[low]` `[patch]` soczewki Verification Gap.
+  - `[false]` `[reject]` Blind: `DW-NEW-3.7-1` to znacznik zastępczy, a twierdzenie o 3.8-3.19 bez źródła — znacznik narzuca brief; zakres 3.8-3.19 jest w Design Notes planu (decyzja 2026-12-04 (auto)).
+  - `[false]` `[reject]` Blind: brak testu wiążącego `$Steps` z mapą — `tools/test-coverage-map.ps1` (krok `coverage-map` bramki) sprawdza bijekcję; dowód: `FAIL check-browserhost-tracer#3: the step has no item in the map` i `FAIL check-browserhost-reconnect#5: the item has no step in a $Steps declaration` w poleceniu AC 4.
+  - `[low]` `[reject]` Blind: krok `runtime` poza `try` i bez `trap` — błąd w `Get-FileHash` lub `New-Item` kończy skrypt kodem 1 bez linii `STEP`; tak samo było przed zmianą (nieobsłużony wyjątek), plik istnieje (sprawdzony przed krokiem), poprawka zmieniłaby strukturę kroków (przeniesienie do `try`); mało prawdopodobne.
+  - `[false]` `[reject]` Blind: `finally` może dodać problemy po samych `PASS` — `finally` tylko zamyka aplikację i przywraca `apps.json`; werdykt i `$problems` bez zmian względem stanu sprzed zmiany; linia kroku opisuje jego własny zakres.
+  - `[false]` `[reject]` Blind: abort między krokami zostawia krok bez `FAIL` — między `Write-StepResult` kroku k a `$currentStep = 'k+1'` stoi tylko komentarz; dla `runtime` do `try` stoi tylko przypisanie `$tile`.
+  - `[low]` `[reject]` Blind: zdublowane `Write-MissingSteps`, `Stop-CouldNotRun` i blok sprawdzania kroków dziecka w trzech checkach — przeniesienie do `MediaStation.Checks.psm1` łamie `Never` kontraktu (bez zmiany modułu); duplikat jest wzorem `check-release-package`.
+  - `[false]` `[reject]` Blind: folder tymczasowy self-testu cdp-reset zostaje — `$childLogs` to tylko ścieżka `-LogsDir`; dziecko kończy się przed `New-Item`, więc folder nie powstaje (`ls $env:TEMP\check-browserhost-*-selftest-*`: brak).
+  - `[false]` `[reject]` Blind: self-test cdp-reset zależy od działającego MediaStation — z jednym procesem dziecko kończy z `expected one connection from MediaStation to 127.0.0.1:<port>, found 0.`, z zerem lub dwoma z `expected one MediaStation process`; oba zaczynają się od `expected one `, które asercja przyjmuje.
+  - `[false]` `[reject]` Blind: luki w powodach pozycji mapy (`cdp-reset#4` tylko transport, `needsPerson`, brak testu w `reconnect#2` i `tracer#log`) — `needsPerson` jest w schemacie (`tools/coverage-map.schema.md`); powody i statusy to decyzja planu po przeglądzie testów (Design Notes); schemat nie wymaga nazwy testu dla `live-only`.
+  - `[low]` `[reject]` Edge: błąd przed `try` (kroki `runtime`, `New-Item $evidenceDir`) bez linii `STEP` — ten sam korzeń co wiersz o kroku `runtime` soczewki Blind; reject z tym samym uzasadnieniem.
+  - `[low]` `[reject]` Edge: `New-Item $evidenceDir` poza `try` w tracer i reconnect — jak wyżej (zachowanie sprzed zmiany, mało prawdopodobne, poprawka zmienia strukturę).
+  - `[low]` `[reject]` Edge: cdp-reset, krok 6 biegnie po problemie kroku 5 i wyjątek w nim zmienia `FAIL` w exit 2 — to zachowanie sprzed zmiany (jeden `if` obu kroków); kontrakt zabrania zmiany tego, co krok robi.
+  - `[false]` `[reject]` Edge: wyjątek w `trap` przy `Write-MissingSteps` pomija `VERDICT` — `Write-MissingSteps` pomija kroki z linią (`Contains`), a pola `Write-StepResult` są stałe i poprawne; nic tu nie rzuca.
+  - `[low]` `[reject]` Edge: dziecko self-testu cdp-reset bez limitu czasu — dziecko kończy się na pierwszych poleceniach (`Get-Process`, `Get-NetTCPConnection`); self-testy tracer i reconnect mają ten sam wzór bez limitu (sprzed zmiany); limit to nowa złożoność.
+  - `[low]` `[patch]` Verification Gap: zajęty `foreground.lock` (`STEP <id> COULD-NOT-RUN lock`) bez przypadku — poprawka jak w wierszu Blind: `DW-NEW-3.7-1` rozszerzony o `lock` (kod 5eb6b0a + edycja wpisu); przypadek kosztowałby 60-75 s na check i edycję, więcej niż limit AC 5.
+  - `[false]` `[reject]` Verification Gap (inne): reguła `preconditions-could-not-run` nie widzi już `exit 2` w ciele `if` — reguła `stop-functions` i `lock-required` sprawdzają, że każda definicja `Stop-CouldNotRun` ma własne `exit 2` w bloku końcowym; `PASS check-checks-module [5.1]` i `[7]` w bramce.
+  - `[false]` `[reject]` Verification Gap (inne): ścieżki `PASS`, `FAIL` i `run aborted` bez testu — znana decyzja planu, zapisana jako `DW-NEW-3.7-1`; nowy fakt nie wnosi.
+  - `[false]` `[reject]` Intent Alignment: self-testy sprawdzają tylko bieg `could not run` — decyzja planu (AD-22, bieg na fałszywych faktach) i `DW-NEW-3.7-1`; opis, nie wada.
+  - `[false]` `[reject]` Intent Alignment: diff nie ma testu wiążącego mapę z `$Steps` — test jest w `tools/test-coverage-map.ps1` (bramka `coverage-map`, poza diffem; bijekcja sprawdzona poleceniem AC 4: exit 1, 1, 0 przy wyniku oczekiwanym). Liczby kroków i przypadków przed i po są w tabeli w Design Notes.
 
 ## Design Notes
 
@@ -141,7 +175,7 @@ Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $before) { 'FAIL' } e
 
 **`DW-NEW-3.7-1`** (`status: open`, ran on ALDER): żywa ścieżka checków bez szwu `-Io` (od 3.7: trzy checki browserhosta) nie ma biegu na fałszywych faktach dla linii `STEP` w ścieżkach `PASS`, `FAIL` i `run aborted`; self-test sprawdza tylko bieg `could not run`. Pilnują: ledger `Write-StepResult`, `Write-MissingSteps`, strażnik AST (3.22). Zamknięcie: szew w checku, gdy żywe checki wrócą, albo decyzja epiki, że to wystarcza.
 
-**Liczby kroków i przypadków** (przed: biegi planu na `c8d68b2`, logi `3.7-plan-test-1..6.log`; po: oczekiwane, dev wpisuje faktyczne):
+**Liczby kroków i przypadków** (przed: biegi planu na `c8d68b2`, logi `3.7-plan-test-1..6.log`; po: faktyczne biegi dev na `5eb6b0a`: kroki z `$Steps` i z linii `STEP` biegu dziecka, przypadki z `inventory\cases.jsonl` bramki `3.7-dev-gate` i z self-testów w 5.1 i w pwsh, wszystkie `PASS`; stan na 2026-12-04, ran on ALDER):
 
 | Check | Kroki przed | Kroki po | Przypadki przed (5.1 i 7) | Przypadki po (5.1 i 7) |
 |---|---|---|---|---|
@@ -176,10 +210,37 @@ Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $before) { 'FAIL' } e
 | `pwsh ... tools/check-browserhost-cdp-reset.ps1 -SelfTest` (`3.7-plan-test-6.log`) | 0 | jw., 4,4 s |
 | próba polecenia AC 4 na `check-release-package#3` i `#7`, inwentarz `3.6-dev-2-gate\inventory`, `pwsh tools/test-coverage-map.ps1 -MapPath <kopia> -InventoryDir <inv>` | 1, 1, 0 | `FAIL check-release-package#3: the step has no item in the map`; `FAIL check-release-package#7: the item has no step in a $Steps declaration`; kopia bez zmian `MAPTEST PASS` |
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; kod na `5eb6b0a`, potem tylko zmiany `deferred-work.md` i planu):**
+
+| Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|
+| `git merge-base --is-ancestor c8d68b2ccd7cb73403a6ed496677614ff53054c5 HEAD` | 0 | worktree na bazie |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-tracer.ps1 -SelfTest` i `pwsh -NoProfile -File ...` | 0, 0 | 6 × `CASE PASS` (3 przypadki i 3 `steps: ...`), `All self-test cases passed.`; czerwonych brak |
+| to samo dla `tools/check-browserhost-reconnect.ps1` | 0, 0 | 6 × `CASE PASS`; czerwonych brak |
+| to samo dla `tools/check-browserhost-cdp-reset.ps1` (bez `-Elevate`) | 0, 0 | 7 × `CASE PASS` (w tym `steps: a run that could not start`), `SetTcpEntry returned 317, elevated=False`, `socket after the call: alive`, `VERDICT PASS`; czerwonych brak |
+| `powershell ... tools/test-coverage-map.ps1 -SelfTest` i `pwsh ...` | 0, 0 | `SELFTEST PASS: 86 cases` (AC 2) |
+| `pwsh ... tools/check-checks-module.ps1 -NoDesktop` (`3.7-dev-checks-module-7.log`) i `powershell ...` (`3.7-dev-checks-module-51.log`) | 0, 0 | `All module cases passed.`, `NODESKTOP excluded=15`; reguły `stop-functions`, `lock-required`, `preconditions-could-not-run`, `missing-module` zielone |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (`%TEMP%\mediastation-briefs\3.7-dev-test-1.log`) | 0 | total 6084, succeeded 6084, failed 0, skipped 0, 4 min 25 s (AC 6); czerwonych testów brak |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.7-dev` (`3.7-dev-gate.log`, `3.7-dev-gate\`) | 0 | `GATE PASS`; `PASS check-checks-module [5.1]` i `[7]`; `RUNNER selftest passed=92 failed=0 skipped=0`; `MAP covered=2 live-only=20 gap=2`; `DOTNET`, `RUNNER dotnet\|vitest\|node\|check` i `CHECKS` jak w `3.6-dev-gate-2.log` (różni się tylko `RUNNER selftest` 54 na 92 i `MAP`); bez `FAIL gate-mutex` (AC 3) |
+| czasy bramki: suma kroków `3.7-dev-gate.log` 1099,1 s wobec 1110,0 s w `3.6-dev-gate-2.log`; `selftests` 434,7 s wobec 437,2 s | - | w limicie AC 5 (suma najwyżej +30 s, `selftests` najwyżej +15 s); wzrost 0, więc dla Epic Leada nic do dopisania |
+| `Get-Content ...\3.7-dev-gate\inventory\cases.jsonl \| ConvertFrom-Json \| Where-Object { $_.check -like 'check-browserhost-*' } \| Group-Object check, edition` | - | tracer 6 i 6, reconnect 6 i 6, cdp-reset 7 i 7 rekordów (5.1 i 7), 0 wyników innych niż `PASS`; rekordy `PASS` przypadku `steps: no MediaStation.exe` checków tracer i reconnect w `5.1` i w `7` (AC 3) |
+| polecenie AC 4 (kopia mapy bez `check-browserhost-tracer#3`, z dodatkowym `check-browserhost-reconnect#5`, kopia bez zmian; `-InventoryDir 3.7-dev-gate\inventory`) | 1, 1, 0 | `FAIL check-browserhost-tracer#3: the step has no item in the map`; `FAIL check-browserhost-reconnect#5: the item has no step in a $Steps declaration`; kopia bez zmian `MAPTEST PASS` (każda z dwóch pierwszych: `MAPTEST FAIL: 1 problems`) |
+| ręczny bieg dziecka: `pwsh ... check-browserhost-cdp-reset.ps1 -Port 9231 -LogsDir <tmp>` i `powershell ... check-browserhost-tracer.ps1 -MediaStation <brak exe>` | 2, 2 | `STEP 1..6 COULD-NOT-RUN` i `VERDICT could not run: expected one MediaStation process, found 0.`; `STEP runtime, 1..5, log COULD-NOT-RUN` i `VERDICT could not run: MediaStation.exe not found: ...` (wynik oglądany ręcznie) |
+
+Live (not-applicable: live checks off): pełny żywy bieg każdego z trzech checków i `check-browserhost-cdp-reset.ps1 -SelfTest -Elevate`: `not-applicable`, powód `live checks off`. Nie uruchomiono żadnego checku `tools/check-*` w trybie żywym, aplikacji ani Edge.
+
 Etap planu nie uruchomił `dotnet test` ani bramki; liczby bazowe bramki pochodzą z `3.6-dev-gate-2.log` (`RUNNER selftest passed=54`, `MAP covered=2 live-only=4 gap=0`, `selftests` 437,2 s, `GATE PASS`). Przegląd testów pokrywających kroki zrobił subagent Explore (tylko odczyt); jego wynik jest w Design Notes (statusy pozycji).
 
 ## Auto Run Result
 
-Status: ready-for-dev. Etap planu (bmad-build-auto, `3.7 full`, `Halt after planning.`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `c8d68b2ccd7cb73403a6ed496677614ff53054c5` (przodek HEAD, sprawdzone). Plan przeszedł bramkę READY FOR DEVELOPMENT po jednej poprawce (niejasne AC 1: „tylko linie `CASE`” przy liniach `VERDICT PASS` cdp-reset). Bez zmian kodu, bez `dotnet test`, bez bramki; biegi bazowe w „Record of the runs (plan stage)”: self-testy trzech checków w 5.1 i w pwsh (exit 0, czerwonych brak) i próba polecenia przypadku ujemnego mapy.
+Status: built. Etap dev (bmad-build-auto, `3.7 full`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `c8d68b2ccd7cb73403a6ed496677614ff53054c5`, commit kodu `5eb6b0a`.
 
-**Decyzje (auto):** kroki `runtime`, `1`–`5`, `log` (tracer), `1`–`6` (cdp-reset), `1`–`4`, `log` (reconnect); bieg na fałszywych faktach = bieg dziecka `could not run` (bez szwu `-Io`), ślad `DW-NEW-3.7-1`; przypadki `steps: <opis>` obok dzisiejszych nazw; 18 pozycji mapy: 16 `live-only`, 2 `gap` (owner `epic-luki-mapy`), 0 `covered`, `needsPerson` przy `check-browserhost-cdp-reset#3`; powód `lock` w `COULD-NOT-RUN` po zajętym `foreground.lock`; przypadek ujemny mapy jako zapisane polecenie, bez nowego testu xUnit (czas bramki). Szczegóły: `## Design Notes`.
+**Zmiana:** trzy checki browserhosta mają `$Steps` (tracer `runtime`, `1`-`5`, `log`; cdp-reset `1`-`6`; reconnect `1`-`4`, `log`), po jednej linii `STEP` na krok przed werdyktem i przed `Evidence:` (także gdy bieg kończy się wcześniej: `Write-MissingSteps`), jedno wyjście `could not run` przez `Stop-CouldNotRun`, self-testy na `Write-CaseResult` z przypadkami `steps: ...` i 18 pozycji w `tools/coverage-map.json`. Liczby przed i po: tracer 0 kroków i 3 przypadki na 7 kroków i 6 przypadków; reconnect 0 i 3 na 5 i 6; cdp-reset 0 i 6 na 6 i 7 (tabela w Design Notes).
+
+**Pliki:** `tools/check-browserhost-tracer.ps1`, `tools/check-browserhost-reconnect.ps1`, `tools/check-browserhost-cdp-reset.ps1` (protokół kroków i `CASE`), `tools/coverage-map.json` (18 pozycji: 16 `live-only`, 2 `gap` z ownerem `epic-luki-mapy`, 0 `covered`), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (wpis `DW-NEW-3.7-1`), ten plan.
+
+**Przegląd (thorough, 4 soczewki, 21 znalezisk):** high 0, medium 0, low 8, false 13. Poprawki: 1 (`patch`, low; ścieżka `lock` dopisana do `DW-NEW-3.7-1`, bez zmiany kodu). Odroczone: 0. Odrzucone: 20 z powodami w `## Review Triage Log` (m.in. błąd przed `try` bez linii `STEP`, zachowanie sprzed zmiany; duplikat funkcji w trzech checkach, bo moduł jest poza zakresem). `followup_review_recommended: false` (żadna poprawka `high`, mniej niż dwie `medium`).
+
+**Weryfikacja:** self-testy trzech checków i `test-coverage-map.ps1 -SelfTest` w 5.1 i w pwsh (exit 0; 6, 6, 7 linii `CASE PASS`; `SELFTEST PASS: 86 cases`); `check-checks-module -NoDesktop` w obu edycjach (exit 0); `dotnet test ... --filter "Category!=Desktop"` raz (6084 testów, 0 failed, 0 skipped); bramka raz ze świeżym `-Ref 3.7-dev` (`GATE PASS`, `RUNNER selftest passed=92`, `MAP covered=2 live-only=20 gap=2`; suma kroków 1099,1 s wobec 1110,0 s, `selftests` 434,7 s wobec 437,2 s); polecenie przypadku ujemnego mapy (exit 1, 1, 0). Polecenia, exit i wyniki w `## Verification`, "Record of the runs (dev stage)". Pełne wyjście testów: `%TEMP%\mediastation-briefs\3.7-dev-test-1.log`; czerwonych testów brak. Pozycje żywe: `not-applicable`, powód `live checks off`.
+
+**Ryzyka resztkowe:** ścieżki `PASS`, `FAIL`, `run aborted` i `lock` linii `STEP` nie biegną w żadnym teście (`DW-NEW-3.7-1`, `open`, owner `epic-mapa-pokrycia`): pilnują ich ledger `Write-StepResult`, `Write-MissingSteps` po `finally`, strażnik AST z 3.22 i przegląd. `DW-429` i `DW-430` (3.6) nietknięte. Decyzje (auto): kroki `runtime` i `log`; bieg na fałszywych faktach = bieg dziecka `could not run` bez szwu `-Io`; 0 pozycji `covered`; `needsPerson` przy `check-browserhost-cdp-reset#3`.
