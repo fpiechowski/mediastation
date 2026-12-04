@@ -4639,7 +4639,7 @@ reason: Krok `coverage-map` biegnie w hoście bramki. Check ze składnią tylko 
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
 
-### DW-NEW-3.4-1: Nic nie sprawdza, że linie `CASE SKIP` zgadzają się z `NODESKTOP excluded=<n>` i z gałęziami bez Edge i bez pwsh.
+### DW-428: Nic nie sprawdza, że linie `CASE SKIP` zgadzają się z `NODESKTOP excluded=<n>` i z gałęziami bez Edge i bez pwsh.
 origin: 3.4 (`Write-CaseResult`), 2026-12-04 (auto), Review 3.4; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-checks-module.ps1` (pętla `CASE SKIP ...: -NoDesktop`, gałęzie `msedge.exe not found` i `port 9228 is busy`), `tools/check-run-entries.ps1` (gałąź `pwsh is not installed`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-write-caseresult-jedna-linia-case-w-self-testach-i-czystych-plan.md` (`## Review Triage Log`)

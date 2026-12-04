@@ -17,7 +17,7 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      Nic nie sprawdza, ze linie CASE SKIP zgadzaja sie z NODESKTOP excluded=<n> i z gałęziami bez Edge i bez pwsh (DW-NEW-3.4-1).
+      Nic nie sprawdza, ze linie CASE SKIP zgadzaja sie z NODESKTOP excluded=<n> i z gałęziami bez Edge i bez pwsh (DW-428).
     evidence: |-
       Bramka czyta tylko ostatnia linie NODESKTOP; usuniecie petli CASE SKIP nie zmienia zadnego wyniku. Przed zmiana tez nic tego nie liczylo.
     location: >-
@@ -133,7 +133,7 @@ Pliki: `tools/MediaStation.Checks.psm1` (sekcja `CASE`: `Get-CaseFieldProblems` 
   - `[false]` `[reject]` (Edge) `catch` w `check-dpad-verdict` wywoła `Report` z tą samą nazwą po wyjątku z `Report` — wyjątek z `Write-CaseResult` kończy skrypt z czytelnym komunikatem, a nie z cichym wynikiem; przypadek wymaga błędu w samym skrypcie.
   - `[low]` `[reject]` (Edge) `check-log-append`: brak `try/catch` wokół `dotnet` i `$LASTEXITCODE` równe `$null` — zachowanie sprzed zmiany jest to samo (`exit $LASTEXITCODE` bez osłony); poprawka rozszerzyłaby zakres.
   - `[low]` `[reject]` (Edge) nazwa `fetch-interceptor-live` w `catch` leży poza `$desktopCases` — nazwa istniała przed zmianą (`FAIL fetch-interceptor-live`), zmienił się tylko format linii.
-  - `[medium]` `[defer]` (Verification-gap) brak asercji, że `-NoDesktop` drukuje tyle linii `CASE SKIP ...: -NoDesktop`, ile mówi `NODESKTOP excluded=<n>`; a także brak asercji na gałęzie `msedge.exe not found` i `pwsh is not installed` — pre-existing (przed zmianą też nic tego nie liczyło); nowy przypadek zmieniłby liczbę przypadków w tabeli planu, a `run-gates.ps1` jest w Never. Właściciel: 3.6 (liczenie pominięć) — zapisane jako `DW-NEW-3.4-1`.
+  - `[medium]` `[defer]` (Verification-gap) brak asercji, że `-NoDesktop` drukuje tyle linii `CASE SKIP ...: -NoDesktop`, ile mówi `NODESKTOP excluded=<n>`; a także brak asercji na gałęzie `msedge.exe not found` i `pwsh is not installed` — pre-existing (przed zmianą też nic tego nie liczyło); nowy przypadek zmieniłby liczbę przypadków w tabeli planu, a `run-gates.ps1` jest w Never. Właściciel: 3.6 (liczenie pominięć) — zapisane jako `DW-428`.
   - `[low]` `[reject]` (Blind) `run-gates.ps1` zmienione tylko w opisie, bramka czyta tylko `NODESKTOP excluded=<n>` — tak chce plan (Never: bez zmiany bramki).
   - `[low]` `[reject]` (Blind) nowe przypadki nie pokrywają `FAIL` z pustym szczegółem, CRLF w szczególe i `SKIP` z nazwą zawierającą `: ` — macierz planu to lista wierszy; `forms` pokrywa `sha256: a case with spaces` z `PASS`; reszta to dodatkowe przypadki, które zmieniłyby liczby „po”.
   - `[low]` `[reject]` (Blind) nagłówki innych skryptów nadal mówią „PASS/FAIL” i brak listy migracji — dotyczy self-testów żywych checków, które migrują tickety 3.7 do 3.19.
@@ -222,11 +222,11 @@ Status: built. Baza `072fc448eb4e2fb0c6b0e46e3348924334c64ef0`. Commity kodu: `f
 
 **Zmiana:** `Write-CaseResult` (jedno miejsce formatu `CASE PASS|FAIL|SKIP`, walidacja, `-Ledger`, szczegół `FAIL` w liniach z wcięciem) w `tools/MediaStation.Checks.psm1`; 7 czystych checków wypisuje każdy przypadek tylko przez nią; 7 nowych przypadków `write-case-result-*`; linie `SKIP` (`-NoDesktop`, brak Edge, port zajęty, brak pwsh) po jednej na przypadek; `run-check-selftests.ps1` czyta też `CASE`. Zmiana opisów w `run-all-check-selftests.ps1`, `run-gates.ps1`, `coverage-map.schema.md`.
 
-**Przegląd (4 soczewki, `review: thorough`):** 21 uwag. Poprawki (patch): 3 (szczegół `FAIL` w `run-check-selftests.ps1`, samotny `CR` w szczególe, `-Ledger` w `check-log-append`), wszystkie `low`. Odroczone: 1 (`DW-NEW-3.4-1`, `medium`, właściciel 3.6). Odrzucone: 17, każda z powodem w `## Review Triage Log`. `followup_review_recommended: false` (zero poprawek `high`, zero `medium`).
+**Przegląd (4 soczewki, `review: thorough`):** 21 uwag. Poprawki (patch): 3 (szczegół `FAIL` w `run-check-selftests.ps1`, samotny `CR` w szczególe, `-Ledger` w `check-log-append`), wszystkie `low`. Odroczone: 1 (`DW-428`, `medium`, właściciel 3.6). Odrzucone: 17, każda z powodem w `## Review Triage Log`. `followup_review_recommended: false` (zero poprawek `high`, zero `medium`).
 
 **Odstępstwa i zdarzenie:** `run-check-selftests.ps1` zmieniony poza listą planu (konieczne dla AC 3, patrz Implementation Notes); wariant `-Baseline` to `<rewizja>/<skrypt>`; bieg `check-checks-module` bez `-NoDesktop` w pwsh przez pomyłkę w moim skrypcie pętli (okno i zrzut ekranu, bez konta Netflix; wynik odrzucony, powtórzony z `-NoDesktop`).
 
-**Ryzyka:** brak asercji na liczbę linii `CASE SKIP` (`DW-NEW-3.4-1`); gałęzie bez Edge i bez pwsh nie biegły (ALDER ma oba), sprawdzone tylko przez inspekcję.
+**Ryzyka:** brak asercji na liczbę linii `CASE SKIP` (`DW-428`); gałęzie bez Edge i bez pwsh nie biegły (ALDER ma oba), sprawdzone tylko przez inspekcję.
 
 ## Verification record (dev, final run on `2f6a16f013e5e0e5c8f92e131242c7e3717a42f8`, ran on ALDER)
 
