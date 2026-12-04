@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-moonlight-host i check-moonlight-return'
 type: feature
 ticket: 13
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: '2ea741737ae94c928e70bc0277e2ca8a4835dda2'
 route: full
 route_source: pinned
