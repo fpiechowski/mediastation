@@ -1,4 +1,4 @@
-# MediaStation values for fp-lead-core, read by the five fp Leads (team override, tracked).
+# MediaStation values for fp-lead-core, read by the fp Leads (team override, tracked).
 # Renamed from fp-orchestrator.toml on 2026-11-28, when fp-orchestrator split into the Leads.
 
 [workflow]
@@ -72,6 +72,8 @@ initiative-lead = { model = "claude-code:sonnet", effort = "low" }
 epic-lead = { model = "claude-code:sonnet", effort = "low" }
 backlog-lead = { model = "claude-code:sonnet", effort = "low" }
 ticket-lead = { model = "claude-code:sonnet", effort = "low" }
+# The Process Lead (fp-process-lead, since 2026-12-04, the user's decision) relays and merges like the other Leads.
+process-lead = { model = "claude-code:sonnet", effort = "low" }
 build-plan = { model = "claude-code:opus", effort = "high" }
 build-dev = { model = "claude-code:sonnet", effort = "high" }
 build-verification = { model = "claude-code:sonnet", effort = "medium" }

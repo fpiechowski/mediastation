@@ -1,0 +1,20 @@
+[
+  {"query": "As Process Lead: process: the Epic Lead should pass retro items about tooling up as process requests (retro of epic-osk, A3).", "should_trigger": true},
+  {"query": "The Ticket Lead must write the test log path into every stage brief. Get it into the Lead skills and tell the running Leads.", "should_trigger": true},
+  {"query": "zmień proces: Leady mają czytać AGENTS.md z głównego checkoutu po każdej zmianie", "should_trigger": true},
+  {"query": "Start a process lead for the DW entries about the Lead tooling and work through them.", "should_trigger": true},
+  {"query": "Update BMad to the new version, merge it and tell the Leads that run now.", "should_trigger": true},
+  {"query": "Two retro action items change fp-lead-core and AGENTS.md; delegate them, merge them and let the Leads know.", "should_trigger": true},
+  {"query": "Change how the Leads open a retro, and make sure the ones running now pick it up.", "should_trigger": true},
+  {"query": "Wprowadź tę zmianę do skilli Leadów i powiadom działające Leady.", "should_trigger": true},
+  {"query": "Smithy, fix the description of fp-acceptance so it stops firing on retro requests.", "should_trigger": false},
+  {"query": "Override bmad-build-auto so its review is thorough by default.", "should_trigger": false},
+  {"query": "dodaj pułapkę do AGENTS.md: forma exclude w pathspec", "should_trigger": false},
+  {"query": "Update BMad to the latest version.", "should_trigger": false},
+  {"query": "In the retro, what should we change in the process?", "should_trigger": false},
+  {"query": "Review this skill: fp-ticket-lead.", "should_trigger": false},
+  {"query": "Run the program; the retro raised a process request.", "should_trigger": false},
+  {"query": "Use the fp-epic-lead skill as Epic Lead of epic-osk.", "should_trigger": false},
+  {"query": "Turn live checks back on in fp-lead-core.toml.", "should_trigger": false},
+  {"query": "What does the Orchestrator process in the app do on a ForegroundChanged event?", "should_trigger": false}
+]

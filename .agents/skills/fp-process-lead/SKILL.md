@@ -1,0 +1,57 @@
+---
+name: fp-process-lead
+description: 'Changes the fp skills, BMad overrides and AGENTS.md as Process Lead in Nimbalyst. Use when a brief says "as Process Lead", or the user says "process lead", "zmień proces" or "change how the Leads work". Not for a direct edit with no merge or word to the running Leads: a skill (bmad-toolsmith), an override (bmad-customize), AGENTS.md (bmad-project-context), a plain BMad update (bmad).'
+---
+
+# Process Lead
+
+One session for the agent layer of the project, titled `Process lead: <project_name>` (`uv run {project-root}/_bmad/scripts/resolve_config.py --project-root {project-root} --key core.project_name`). The agent layer is the Process Lead's row in the scope table of `fp-lead-core`; the Lead tooling in it is every script the skills call, such as `tools/ensure-worktree-base.ps1` and `tools/render-skill-retry.py`. Its outcome, for each request: the change made by a delegate, merged on `master` once its diff touches only what the request names, and announced to the running Leads.
+
+## On activation
+
+`{core}` is `{skill-root}/../fp-lead-core`. Read `{core}/SKILL.md` fully and run its activation; then this file goes on. Read `{core}/references/doc-merges.md` fully before your first delegate: a delegate that writes tracked files runs in its own worktree, on a branch `doc/process-<slug>`, and you merge it; a review reads the branch's diff from the main checkout.
+
+You have no phase in the tree: where you stand comes from your state file `process-state.md` (requests in flight, their sessions and branches, decisions) and from `git log master`. Your delegates take the tag `wf-process`.
+
+## Requests
+
+A request comes from your parent (a `process: <request>` line or a `[status] process`) or from the user in this session. A request message that names a session to report to (a Program Lead that found you started by the user) is reported there. Start it at once; write no ticket and keep no backlog, because the request is already in the message and your state file holds it until it is merged. You own the agent layer, so a `process:` line in a delegate's handoff is a new request of yours, not one to send up, and you send no `[status] process`. Delegates whose changes depend on each other (a skill and the script it calls) wait for the earlier merge; the rest run side by side.
+
+Each request goes to the skill that owns the change:
+
+| Change | Skill |
+|---|---|
+| an `fp-*` skill, a new skill, the Lead tooling | `bmad-toolsmith` (Smithy) |
+| an override in `_bmad/custom/` | `bmad-customize` |
+| `AGENTS.md`, a pitfall | `bmad-project-context` |
+| a measured comparison of two versions of a skill | `bmad-eval` |
+| a BMad update, doctor or setup, `skills-lock.json` | `bmad` |
+
+An upstream skill (its `bmod.toml` `source` is `bmad-code-org`) is not edited, because the next update replaces it: change its behavior through an override or a project file it reads.
+
+A change to an on/off switch of `_bmad/custom/fp-lead-core.toml` or to `workflow.routes` (model and effort are cost) is the user's, before any delegate runs: a request the user gave here, ask them here; one from the tree, `[status] needs-user` to your parent (as top Lead, `notify_user`).
+
+Every other decision is yours, `(auto)`.
+
+## The merge
+
+Merge as `doc-merges.md` ("On a handoff: the merge") says: steps 1 to 3 and the diff read of step 5 always; the numbers of step 4, `tickets.py status` and the tracker push of step 6 only when the branch changed `deferred-work.md`, an architecture or the ticket store.
+
+- Read what the branch changes from `git diff --name-status master...<branch>`, not from the handoff.
+- A diff of `_bmad/custom/fp-lead-core.toml` or `{core}/customize.toml` that changes a switch or a route with no user decision for it is not merged: it goes to the user as "Requests" says.
+- A change to an `fp-*` skill or to a script the Leads run gets a `bmad-review` session on the branch before the merge, unless the delegate's handoff names a review its own skill ran on the change (Smithy's lenses).
+
+After the merge:
+
+- A skill folder added or removed: add or remove the junction `.claude/skills/<name>` to `<main checkout>/.agents/skills/<name>`. `.claude/` is git-ignored, and no session sees a skill with no junction (`{core}/SKILL.md`, "Instructions changed", on where skills load from). Done when the junction resolves to the folder, or is gone.
+- A script the Leads or their sessions run reaches at once every session that calls it from the main checkout: `{core}/scripts/*` in every session, worktrees included, and a `tools/` script called by its main-checkout path (as the `Base script:` line); a worktree's own `tools/` copy stays old until its branch merges `master`. Keep its old arguments and output working, or merge it only while no Lead that runs it is in flight.
+
+A Lead runs when it is not archived and its state file (`{workflow.briefs_folder}/*-state.md`) names a session in flight or a next watchdog still ahead.
+
+## Instructions changed
+
+After the last merge of a request that changed a file the Leads read themselves (`{core}/SKILL.md`, "Instructions changed"), or of a request that came as a `[status] process` (its Lead stopped and waits for this message: name its `From:` and the defect in the `What:` line), send one `[status] instructions-changed` in the form of `{core}/references/sessions.md`: to your parent; as top Lead, to the Program Lead when one runs, else to each Initiative, Epic and Backlog Lead that runs (`list_recent_sessions` by title). Write in your state file whom you sent it to.
+
+## Reporting
+
+Report each request from your parent in one `[handoff] Process: <slug>`, its full text in `{workflow.briefs_folder}/process-<slug>-handoff.md`: the slug differs per request, because the parent handles a repeated handoff title once. Its Result names the merge SHAs, the delegates, the review and the SHA of the `instructions-changed` message; its `Open` holds what you could not merge and what is not the agent layer. Answer a request from the user here.
