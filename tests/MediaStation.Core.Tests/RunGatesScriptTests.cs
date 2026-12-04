@@ -61,6 +61,10 @@ public class RunGatesScriptTests
         var step = Assert.Single(StepLines(), line => line.Contains("Name = 'coverage-map'", StringComparison.Ordinal));
         Assert.Contains("Tool = 'shell'", step, StringComparison.Ordinal);
         Assert.Contains(@"{tools}\test-coverage-map.ps1", step, StringComparison.Ordinal);
+        // Ticket 3.5 (AD-22): the map test reads the inventory of this run, the folder inventory of the log folder; the gate replaces {inventory} and writes the files there.
+        Assert.Contains(@"-InventoryDir ""{inventory}""", step, StringComparison.Ordinal);
+        Assert.Contains("Join-Path $LogDir 'inventory'", script, StringComparison.Ordinal);
+        Assert.Contains(".Replace('{inventory}'", script, StringComparison.Ordinal);
         // The report literals, not the expected lines of -SelfTest. The pure checks run after the row selftests, so the map test is the last step that runs.
         var checksLine = script.IndexOf("'CHECKS runs={0}", StringComparison.Ordinal);
         var mapLine = script.IndexOf("'MAP covered={0} live-only={1} gap={2}'", StringComparison.Ordinal);

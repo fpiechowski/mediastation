@@ -2,7 +2,7 @@
 
 The coverage map says, for each step of a live check and each desktop test, what covers it. It is defined by AD-22 in `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`. The map test is `tools/test-coverage-map.ps1` (ticket 3.3); it is the last step of the gate, `coverage-map`, and it checks this schema. A rule here that the test does not check yet is marked "not checked yet".
 
-The file is JSON, ASCII only, with no BOM (the map test does not check the encoding yet: DW-425). Windows PowerShell 5.1 (`ConvertFrom-Json`), PowerShell 7 and Node (`JSON.parse`) all read it.
+The file is JSON, ASCII only, with no BOM (the map test checks it: `FAIL map: the file has a BOM`, `FAIL map: the file is not ASCII ...`; DW-425, ticket 3.5). Windows PowerShell 5.1 (`ConvertFrom-Json`), PowerShell 7 and Node (`JSON.parse`) all read it.
 
 ## File
 
@@ -32,17 +32,36 @@ An item has no field other than the ones below.
 
 ## Tests
 
-`<runner>:<id>`. The runner is one of this closed list. The map test checks the runner and a non-empty `<id>`; the form of `<id>` for each runner is not checked yet.
+`<runner>:<id>`. The runner is one of this closed list. The map test checks the runner, a non-empty `<id>` and, for `dotnet`, `selftest` and `check`, the form of `<id>` (below); the form for `vitest`, `vitest-edge` and `node` is not checked yet (ticket 3.6).
 
 | Runner | `<id>` |
 |---|---|
-| `dotnet` | `Namespace.Class.Method` |
+| `dotnet` | `Namespace.Class.Method`: no white space and no bracket, at least two dots (a theory is one name, without its arguments) |
 | `vitest`, `vitest-edge` | `<path from web/>#<describe and it names joined with ' > '>` |
 | `node` | `<path from the repository root>#<test name>` |
-| `selftest` | `<check>#<case>`: a case of the `-SelfTest` of the check, with the name of its `CASE <result> <case>` line (`Write-CaseResult`); for a self-test of a live check, until its ticket (3.7 to 3.19) moves it to `Write-CaseResult`, the name that the case prints after `PASS ` |
+| `selftest` | `<check>#<case>` (`<check>` is `check-[a-z0-9-]+`, `<case>` is not empty): a case of the `-SelfTest` of the check, with the name of its `CASE <result> <case>` line (`Write-CaseResult`); only a `CASE` line makes an inventory record, so a self-test of a live check needs `Write-CaseResult` before its cases can be named here (tickets 3.7 to 3.19 do it; `check-release-package` did it in ticket 3.5) |
 | `check` | `<check>#<case>`: a case of a pure check from the table of the gate |
 
-The map test accepts a name only when the gate inventory of the same run has it as executed and passed (not checked yet: the inventory comes with ticket 3.5).
+The map test accepts a name only when the gate inventory of the same run has it as executed and passed (see "Inventory").
+
+## Inventory
+
+The gate (`tools/run-gates.ps1`, ticket 3.5, AD-22) writes the inventory of a run in `<LogDir>\inventory\`, and the map test (`tools/test-coverage-map.ps1 -InventoryDir <LogDir>\inventory`) reads it. The files are UTF-8 without a BOM, one JSON object in each line, and they belong to the run: the folder of the run is made new before the first step, so no file of an earlier run is in it.
+
+| File | Written by | Record |
+|---|---|---|
+| `dotnet.jsonl` | the step `dotnet-test`, from its TRX files | `{"runner":"dotnet","test":"<Namespace.Class.Method>","result":"PASS\|FAIL\|SKIP","rows":<n>}`: one record for each name of a `TestMethod` (`className` + `.` + `name`); a theory has one record for all its rows. `PASS` when every row is `Passed`; `FAIL` when a row has an outcome other than `Passed`, `NotExecuted` and `NotRunnable`; else `SKIP`. |
+| `cases.jsonl` | the step `selftests` (the file is made there, also empty), and each step of a pure check (it appends) | `{"runner":"selftest\|check","check":"<check>","edition":"5.1\|7","case":"<case>","result":"PASS\|FAIL\|SKIP"[,"reason":"<reason>"]}`: one record for each line `CASE ...` of the output of a self-test (`selftest`) or of a pure check (`check`) in each edition; `reason` only for `SKIP`. |
+
+A line that starts with `CASE ` but is not a line of `Write-CaseResult`, and a case that one output prints twice, are a `FAIL` of the step that read it. A result of a TRX file that has no `TestMethod` is a `FAIL` of `dotnet-test` and no `dotnet.jsonl` is written.
+
+Rule of the map test, for each name `<runner>:<id>` of a covered item (all comparisons are ordinal):
+
+- `dotnet:<id>` passes when `dotnet.jsonl` has at least one record with `test` = `<id>` and every such record is `PASS`.
+- `selftest:<check>#<case>` and `check:<check>#<case>` (split at the first `#`) pass when the records of `cases.jsonl` with that `runner`, `check` and `case` are `PASS` in `5.1` and in `7` and none has another result.
+- A name that is not in the inventory is `FAIL <id>: ... is not in the inventory`; one that did not pass is `... did not pass in the inventory`.
+- A runner without an inventory file is `FAIL <id>: no inventory for runner <runner>`: `vitest`, `vitest-edge` and `node` have no file until ticket 3.6, and a run without `-InventoryDir` has none for any runner.
+- A line of an inventory file that is not a record is `FAIL inventory: <file> line <n> ...`.
 
 ## The STEP line
 
