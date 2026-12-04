@@ -22,7 +22,7 @@ deferred:
       Funkcje zyja po bloku `if ($SelfTest)`, a zywy bieg jest wylaczony (live checks off). Bez szwu `-Io` (DW-431) nie da sie ich uruchomic na falszywych faktach. Dev sprawdzil okablowanie raz skryptem AST (`3.14-wiring.ps1`, `3.14-dev-wiring.log`). To znany przeniesiony dlug (brief: DW-431 nie do naprawy w 3.14).
     location: >-
       tools/check-audio-tiles.ps1 (Start-PassPart, Complete-PassPart, Save-StepResult)
-    severity: medium (known: DW-431)
+    severity: medium
 ---
 
 <intent-contract>
