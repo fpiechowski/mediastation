@@ -3,7 +3,7 @@ title: 'Inwentarz bramki: dotnet i linie CASE oraz nazwy testów w teście mapy'
 type: feature
 ticket: 5
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: 'b2c3ecf8b5c2114d7c3d16a109db43c9679c245b'
 route: full
 route_source: pinned
