@@ -5,6 +5,7 @@
     the wait for a ring that comes back, the title assertions and the key breakdown of a stray keydown, without Netflix.
 
 .DESCRIPTION
+    Prints one `CASE PASS|FAIL <case>` line per case (Write-CaseResult of the module, ticket 3.4); the detail of a FAIL is in the lines under it.
     Takes `Wait-RingBack`, `Get-KeysBreakdown` and `Assert-PageSilent` from the AST of tools/check-netflix-dpad/helpers.ps1,
     `Assert-TitleStep` and `Assert-TitleWalk` from the AST of tools/check-netflix-dpad/steps-03-07-browse.ps1, `Get-OskSettleDecision` from
     steps-11-search.ps1, `Get-PageKeysProblem` from helpers.ps1 too, and the value
@@ -70,6 +71,9 @@
 param([string]$BreakCase = '')
 
 $ErrorActionPreference = 'Stop'
+# Ticket 3.4: Write-CaseResult is the one function taken from the module (the stubs of this self-test stay); every case prints one CASE line through it.
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Function Write-CaseResult -DisableNameChecking
+$caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 $failures = 0
 $names = New-Object System.Collections.Generic.List[string]
 
@@ -77,8 +81,8 @@ function Report {
     param([string]$Name, [bool]$Ok, [string]$Detail = '')
     $names.Add($Name)
     if ($Name -ceq $BreakCase) { $Ok = -not $Ok; $Detail = "-BreakCase $BreakCase" }
-    if ($Ok) { Write-Host ('PASS {0}' -f $Name) }
-    else { $script:failures++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
+    if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger }
+    else { $script:failures++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
 }
 
 function Get-FunctionText {
@@ -98,7 +102,7 @@ foreach ($pair in @(@($helpers, 'Wait-RingBack'), @($helpers, 'Get-PageKeysProbl
     . ([ScriptBlock]::Create((Get-FunctionText -Path $pair[0] -Name $pair[1])))
 }
 $gapMatch = [regex]::Match((Get-Content -Raw (Join-Path $PSScriptRoot 'check-netflix-dpad.ps1')), '(?m)^\$RingGapMs = (\d+)\s*$')
-if (-not $gapMatch.Success) { Write-Host 'FAIL setup: no $RingGapMs assignment in tools/check-netflix-dpad.ps1'; exit 1 }
+if (-not $gapMatch.Success) { Write-CaseResult -Name 'setup' -Result FAIL -Detail 'no $RingGapMs assignment in tools/check-netflix-dpad.ps1' -Ledger $caseLedger; exit 1 }
 $RingGapMs = [int]$gapMatch.Groups[1].Value
 
 # --- Stubs. ---

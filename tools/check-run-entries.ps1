@@ -3,7 +3,7 @@
     Self-test of the two-file Get-RunEntries (DW-92) of tools/MediaStation.Checks.psm1, which every check script imports.
 
 .DESCRIPTION
-    Imports the module, runs Get-RunEntries -LogsDir on synthetic logs in a temp directory and prints PASS/FAIL per case.
+    Imports the module, runs Get-RunEntries -LogsDir on synthetic logs in a temp directory and prints one `CASE PASS|FAIL|SKIP <case>` line per case (Write-CaseResult, ticket 3.4). The case of a cases table is `<variant>/<name>`.
     The cases cover one day, a run across UTC midnight (start in the older file), a start not logged yet, another process
     starting later (same file and next file), a single file, three files and pid reuse; then -ThroughOtherStarts (a
     rejected second instance inside the main run does not end it, the run's own `stop` does), -Path (files named by the
@@ -60,6 +60,8 @@ param([string]$Baseline = '')
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+# Ticket 3.4: every case prints one CASE line through Write-CaseResult; one ledger for the run, so a case name cannot be printed twice.
+$caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 $repoRoot = Split-Path -Parent $PSScriptRoot
 # The scripts that held the copies before story 7.30; only -Baseline reads them.
 $baselineScripts = 'check-netflix-dpad', 'check-browserhost-action', 'check-browserhost-reload', 'check-browserhost-restart',
@@ -97,8 +99,9 @@ $throughCases = @(
 $failures = 0
 
 function Report([string]$Variant, [string]$Name, [string]$Got, [string]$Expect) {
-    $verdict = if ($Got -eq $Expect) { 'PASS' } else { $script:failures++; 'FAIL' }
-    Write-Host ('{0} {1,-8} {2,-30} got=[{3}] expect=[{4}]' -f $verdict, $Variant, $Name, $Got, $Expect)
+    # The case is `<variant>/<name>`: the -Baseline mode runs the same names again with the revision as variant. got and expect are the detail of a FAIL only.
+    if ($Got -eq $Expect) { Write-CaseResult -Name "$Variant/$Name" -Result PASS -Ledger $caseLedger }
+    else { $script:failures++; Write-CaseResult -Name "$Variant/$Name" -Result FAIL -Detail ('got=[{0}] expect=[{1}]' -f $Got, $Expect) -Ledger $caseLedger }
 }
 
 function New-LogsDir([object[]]$Files) {
@@ -173,8 +176,8 @@ foreach ($file in Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1') {
     $found = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-RunEntries' }, $true))
     if ($found.Count -gt 0) { $definers.Add($file.Name) }
 }
-if ($definers.Count -gt 0) { Write-Host "FAIL single-source: Get-RunEntries is defined in $($definers -join ', ')"; $failures++ }
-else { Write-Host 'PASS single-source: no tools/*.ps1 defines Get-RunEntries other than the stubs listed in check-self-test-stubs.psd1; the module is the one definition' }
+if ($definers.Count -gt 0) { Write-CaseResult -Name 'single-source' -Result FAIL -Detail "Get-RunEntries is defined in $($definers -join ', ')" -Ledger $caseLedger; $failures++ }
+else { Write-CaseResult -Name 'single-source' -Result PASS -Ledger $caseLedger }   # no tools/*.ps1 defines Get-RunEntries other than the stubs of check-self-test-stubs.psd1; the module is the one definition
 
 # check-smoke (a rejected second instance inside its runs) and inject-power (attached to a shell that someone may have
 # started again meanwhile) must read through other pids' start...stop; without the switch their run ends at that start.
@@ -188,13 +191,13 @@ foreach ($name in @('check-smoke.ps1', 'inject-power.ps1')) {
         if ($switch.Count -eq 0) { $loose.Add(('{0}:{1}' -f $name, $call.Extent.StartLineNumber)) }
     }
 }
-if ($loose.Count -gt 0) { Write-Host "FAIL through-other-starts-callers: without -ThroughOtherStarts: $($loose -join ', ')"; $failures++ }
-else { Write-Host 'PASS through-other-starts-callers: every Get-RunEntries call in check-smoke.ps1 and inject-power.ps1 reads through other starts' }
+if ($loose.Count -gt 0) { Write-CaseResult -Name 'through-other-starts-callers' -Result FAIL -Detail "without -ThroughOtherStarts: $($loose -join ', ')" -Ledger $caseLedger; $failures++ }
+else { Write-CaseResult -Name 'through-other-starts-callers' -Result PASS -Ledger $caseLedger }   # every Get-RunEntries call in check-smoke.ps1 and inject-power.ps1 reads through other starts
 
 # Get-LastScreenTargets of check-smoke.ps1 (ticket 12.1), taken out of its AST: the OK targets of the last screen visit.
 $smokeAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'check-smoke.ps1'), [ref]$null, [ref]$null)
 $targetsFn = @($smokeAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-LastScreenTargets' }, $true))
-if ($targetsFn.Count -ne 1) { Write-Host "FAIL last-screen-targets: check-smoke.ps1 defines Get-LastScreenTargets $($targetsFn.Count) times, expected 1"; $failures++ }
+if ($targetsFn.Count -ne 1) { Write-CaseResult -Name 'last-screen-targets' -Result FAIL -Detail "check-smoke.ps1 defines Get-LastScreenTargets $($targetsFn.Count) times, expected 1" -Ledger $caseLedger; $failures++ }
 else {
     . ([scriptblock]::Create($targetsFn[0].Extent.Text))
     function S([string]$name, [bool]$root = $true) { [pscustomobject]@{ msg = 'pageScreen'; data = [pscustomobject]@{ appId = 'netflix'; name = $name; root = $root } } }
@@ -763,7 +766,8 @@ function Invoke-EntryWithMissingExe([string]$Shell, [string[]]$EntryArgs) {
 }
 
 $entryShells = @('powershell')
-if (Get-Command pwsh -ErrorAction SilentlyContinue) { $entryShells += 'pwsh' } else { Write-Host 'SKIP entry  pwsh is not installed: the entry of check-osk-netflix.ps1 is run in Windows PowerShell 5.1 only' }
+$pwshMissing = -not (Get-Command pwsh -ErrorAction SilentlyContinue)
+if (-not $pwshMissing) { $entryShells += 'pwsh' }
 $exeGate = 'exit=2 first-line=[VERDICT not applicable: MediaStation.exe not found: '
 $entryCases = @(
     @{ n = 'web'; a = @('-Target', 'web'); expect = $exeGate },
@@ -771,6 +775,8 @@ $entryCases = @(
     @{ n = 'foreground-moonlight'; a = @('-Target', 'foreground', '-ForegroundApp', 'moonlight'); expect = $exeGate },
     @{ n = 'web-foregroundapp-gate'; a = @('-Target', 'web', '-ForegroundApp', 'moonlight'); expect = 'exit=2 first-line=[VERDICT not applicable: -ForegroundApp applies to -Target foreground only]' }
 )
+# Without pwsh the entry of check-osk-netflix.ps1 is run in Windows PowerShell 5.1 only: one SKIP line for each case that pwsh would run.
+if ($pwshMissing) { foreach ($entry in $entryCases) { Write-CaseResult -Name ('entry/osk-entry-pwsh-' + $entry.n) -Result SKIP -Reason 'pwsh is not installed' -Ledger $caseLedger } }
 foreach ($shell in $entryShells) {
     foreach ($entry in $entryCases) {
         $got = Invoke-EntryWithMissingExe -Shell $shell -EntryArgs $entry.a
@@ -788,7 +794,7 @@ if ($Baseline.Length -gt 0) {
         $text = $fn[0].Extent.Text
         $before = $script:failures
         # The old copies read $LogsDir from their scope.
-        Invoke-Cases -Variant $Baseline -CaseList $cases -Read ([scriptblock]::Create("param(`$LogsDir, `$msg)`n$text`nGet-RunEntries -ProcessId 100 -Msg `$msg"))
+        Invoke-Cases -Variant "$Baseline/$s" -CaseList $cases -Read ([scriptblock]::Create("param(`$LogsDir, `$msg)`n$text`nGet-RunEntries -ProcessId 100 -Msg `$msg"))
         $script:failures = $before
     }
     Write-Host "Baseline $Baseline is informational; it does not change the exit code."

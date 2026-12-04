@@ -39,7 +39,7 @@ An item has no field other than the ones below.
 | `dotnet` | `Namespace.Class.Method` |
 | `vitest`, `vitest-edge` | `<path from web/>#<describe and it names joined with ' > '>` |
 | `node` | `<path from the repository root>#<test name>` |
-| `selftest` | `<check>#<case>`: a case of the `-SelfTest` of the check, with the name that the case prints after `PASS ` |
+| `selftest` | `<check>#<case>`: a case of the `-SelfTest` of the check, with the name of its `CASE <result> <case>` line (`Write-CaseResult`); for a self-test of a live check, until its ticket (3.7 to 3.19) moves it to `Write-CaseResult`, the name that the case prints after `PASS ` |
 | `check` | `<check>#<case>`: a case of a pure check from the table of the gate |
 
 The map test accepts a name only when the gate inventory of the same run has it as executed and passed (not checked yet: the inventory comes with ticket 3.5).

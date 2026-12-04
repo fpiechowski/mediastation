@@ -16,6 +16,9 @@
     `SELFTESTS PASS|FAIL: <n> checks x 2 editions[ + node --test (<k> files)], <total> s` and the three slowest runs. Exit code 0 = every run exited 0; 1 = a run failed, the list is
     empty or `pwsh.exe` is not found.
 
+    The runner reads only the exit code of each run, never its lines, so a self-test may print `CASE PASS|FAIL|SKIP <case>` lines (Write-CaseResult, ticket 3.4) or the old
+    formats (`PASS <case>`, `ok <case>`) alike. The self-tests of the live checks keep their format until the tickets 3.7 to 3.19 of their checks change it.
+
     DW-368 (ticket 13.12): after the checks, when the folder has `*.test.mjs` files (no subfolders), one run `node --test <the files>` goes through the
     same time limit and prints `PASS|FAIL node --test <s> s`. A FAIL of it (a red test, a time-out, or no `node.exe`) is a failed run, so exit code 1. The
     `-List` output stays the list of checks. The tests need no browser and no account: they run on stubs.

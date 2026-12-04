@@ -46,7 +46,7 @@
     report. The whole console of the runner (`PASS|FAIL <check> [5.1|7]`, `PASS|FAIL node --test`, `SELFTESTS ...`) is in <LogDir>\selftests.log.
 
     Step 8: check-checks-module with -NoDesktop leaves out 15 cases that need a desktop (the window, the screenshot and the Edge of fetch-interceptor-live)
-    and prints one line `SKIP <case>: -NoDesktop` for each and, last, `NODESKTOP excluded=<n>`. The script reads that last line from the log of each of the
+    and prints one line `CASE SKIP <case>: -NoDesktop` for each and, last, `NODESKTOP excluded=<n>`. The script reads that last line from the log of each of the
     two runs: a run without the line is a FAIL of its step (a guard that finds nothing fails).
 
     Step 9 (ticket 3.3): the step coverage-map has the same time limit, log (<LogDir>\coverage-map.log), `PASS|FAIL` line and share in `GATE` as the other steps.

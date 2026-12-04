@@ -4,6 +4,7 @@
     tools/check-netflix-dpad/steps-14-watch-keys.ps1 around the guard of the player's buttons, without Netflix.
 
 .DESCRIPTION
+    Prints one `CASE PASS|FAIL <case>` line per case (Write-CaseResult of the module, ticket 3.4); the detail of a FAIL is in the lines under it.
     Defines minimal stubs for everything step 14 calls (Enter-Step, Note, Problem, Add-Jsonl, Invoke-PageEvaluate,
     Get-WatchProbe, Get-Count, Get-RunEntries, the key injection, the navigation helpers, Wait-For, Test-TimeGrows,
     Test-Near) over a small simulated player, sets the expression variables to tokens the stub of Invoke-PageEvaluate
@@ -104,6 +105,9 @@
 param([string]$BreakCase = '')
 
 $ErrorActionPreference = 'Stop'
+# Ticket 3.4: Write-CaseResult is the one function taken from the module (the stubs of this self-test stay); every case prints one CASE line through it.
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Function Write-CaseResult -DisableNameChecking
+$caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 $stepPath = Join-Path $PSScriptRoot 'check-netflix-dpad\steps-14-watch-keys.ps1'
 # The functions of the bar and the panel ($stepPath calls them), dot-sourced first as the check does.
 $panelPath = Join-Path $PSScriptRoot 'check-netflix-dpad\steps-14-watch-panel.ps1'
@@ -114,8 +118,8 @@ $failures = 0
 function Report {
     param([string]$Name, [bool]$Ok, [string]$Detail = '')
     if ($Name -ceq $BreakCase) { $Ok = -not $Ok; $Detail = "-BreakCase $BreakCase" }
-    if ($Ok) { Write-Host ('PASS {0}' -f $Name) }
-    else { $script:failures++; Write-Host ('FAIL {0}: {1}' -f $Name, $Detail) }
+    if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger }
+    else { $script:failures++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
 }
 
 # --- The simulated page and app. ---
