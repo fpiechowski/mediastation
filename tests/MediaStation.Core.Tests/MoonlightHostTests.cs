@@ -59,6 +59,19 @@ public class MoonlightHostTests
         Assert.Equal(TimeSpan.FromSeconds(1), rig.Time.GetUtcNow() - start);
     }
 
+    /// <summary>The real-time waits of the rig take their limit from <see cref="Rig.WallClock"/>, so a test can run them on a fake slow or fast machine.</summary>
+    [Fact]
+    public async Task WaitLog_fails_when_the_wall_clock_of_the_rig_passes_its_limit()
+    {
+        var rig = new Rig();
+        var wall = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
+        rig.WallClock = () => wall = wall.AddSeconds(30);
+
+        var failure = await Assert.ThrowsAsync<Xunit.Sdk.FailException>(() => rig.WaitLog("never logged"));
+
+        Assert.Contains("No log entry never logged", failure.Message);
+    }
+
     [Fact]
     public async Task Start_runs_the_client_with_the_borderless_stream_arguments_in_its_folder()
     {
@@ -1534,6 +1547,8 @@ public class MoonlightHostTests
         await rig.StartAttached(1);
 
         rig.Port.Stop(new StopApp(2, AppId));
+        // Stop runs on the thread pool: wait until the host has started quit before the fake clock moves (DW-405, DW-420).
+        await rig.WaitLog("moonlightQuit");
         await rig.AdvanceFor(TimeSpan.FromSeconds(1.5));
         await Task.Delay(50, Ct);
         var quit = Assert.Single(rig.QuitProcesses);
