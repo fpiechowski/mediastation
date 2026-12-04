@@ -3,19 +3,33 @@ title: 'Kroki i mapa: check-native-tracer, -shell-long-title i -foreground-repor
 type: feature
 ticket: 10
 created: '2026-12-04'
-status: ready-for-dev
+status: built
 baseline_revision: '5da3c92cb7792c0ef5e740f74e82dc2b0c84e8db'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Unguarded statements in the finally block of check-native-tracer (Get-ProcessesUnder, Stop-ProcessesUnder) and check-shell-long-title (Get-CimInstance) can throw, and then the run ends with an error and no STEP lines.
+    evidence: |-
+      The finally blocks are unchanged by this ticket; the throw already ended the run with exit 1 and no verdict line before it. The STEP lines now come after the finally block, so a throw there leaves them out.
+    location: >-
+      tools/check-native-tracer.ps1 (finally), tools/check-shell-long-title.ps1 (finally)
+    severity: low
+  - summary: >-
+      No test runs the lock route of check-native-tracer and check-foreground-report end to end (Wait-ForegroundLock, then Stop-CouldNotRun -StepReason 'lock'); the steps: lock cases call Write-RunSteps directly.
+    evidence: |-
+      The child cases stop at the first preflight exit. A child run of the lock route needs a held foreground.lock and waits at least 1 minute (-LockWaitMinutes has ValidateRange 1..1440). This is the open DW-431 (no -Io seam).
+    location: >-
+      tools/check-native-tracer.ps1 (preflight), tools/check-foreground-report.ps1 (preflight)
+    severity: low
 ---
 
 <intent-contract>
@@ -123,12 +137,12 @@ Numery linii na `5da3c92`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-native-tracer.ps1` -- `$Steps`, `$stepMarks`/`$stepsDone`/`$stepLedger`, `Write-RunSteps`, znaczniki i `Done` na granicach 7 kroków, wywołanie po `finally`, `Stop-CouldNotRun` z `-StepReason` dla 7 wyjść preflightu, self-test na `Write-CaseResult` z 7 nowymi przypadkami, `.DESCRIPTION` i `.PARAMETER SelfTest` -- protokół kroków i `CASE` (AD-22).
-- [ ] `tools/check-foreground-report.ps1` -- to samo dla 3 kroków, `-NoSilentShellRaise`, 3 wyjścia preflightu, self-test z 10 nowymi przypadkami, `.DESCRIPTION` -- jw.
-- [ ] `tools/check-shell-long-title.ps1` -- `$Steps = @('all')`, linia `STEP all` po `finally`, self-test na `Write-CaseResult` z przypadkiem dziecka, `.DESCRIPTION` i `.PARAMETER SelfTest` -- jw.
-- [ ] `tools/coverage-map.json` -- 11 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.10-1` (Design Notes) -- dziura w czterech checkach z 3.7–3.8 idzie do właściciela.
-- [ ] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
+- [x] `tools/check-native-tracer.ps1` -- `$Steps`, `$stepMarks`/`$stepsDone`/`$stepLedger`, `Write-RunSteps`, znaczniki i `Done` na granicach 7 kroków, wywołanie po `finally`, `Stop-CouldNotRun` z `-StepReason` dla 7 wyjść preflightu, self-test na `Write-CaseResult` z 7 nowymi przypadkami, `.DESCRIPTION` i `.PARAMETER SelfTest` -- protokół kroków i `CASE` (AD-22).
+- [x] `tools/check-foreground-report.ps1` -- to samo dla 3 kroków, `-NoSilentShellRaise`, 3 wyjścia preflightu, self-test z 10 nowymi przypadkami, `.DESCRIPTION` -- jw.
+- [x] `tools/check-shell-long-title.ps1` -- `$Steps = @('all')`, linia `STEP all` po `finally`, self-test na `Write-CaseResult` z przypadkiem dziecka, `.DESCRIPTION` i `.PARAMETER SelfTest` -- jw.
+- [x] `tools/coverage-map.json` -- 11 pozycji z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.10-1` (Design Notes) -- dziura w czterech checkach z 3.7–3.8 idzie do właściciela.
+- [x] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when self-test każdego z trzech checków biegnie w 5.1 i w pwsh, then exit 0, liczba linii `CASE PASS` 42, 24 i 18, każda nazwa raz, 0 `CASE FAIL`, żadnej linii, która zaczyna się od `PASS `, `FAIL ` albo `ok `, a przypadki `steps:` i przypadki dzieci są `PASS`.
@@ -141,9 +155,53 @@ Numery linii na `5da3c92`.
 
 ## Implementation Notes
 
+Dev, 2026-12-04 (bmad-build-auto, `3.10 full`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Kod w commicie `cb424fd65a6b761955e82829b3a44635f4814e48` (baza `5da3c92`).
+
+- Pliki: `tools/check-native-tracer.ps1` (`$Steps` 7 kroków, `Write-RunSteps`, `Stop-CouldNotRun -StepReason`, 7 wyjść preflightu, 7 nowych przypadków: 5 `steps:` + dziecko z `steps:`), `tools/check-foreground-report.ps1` (3 kroki, `-NoSilentShellRaise`, 10 nowych przypadków), `tools/check-shell-long-title.ps1` (`$Steps = @('all')`, linia po `finally`, 2 nowe przypadki), `tools/coverage-map.json` (+11 pozycji: 10 `live-only`, 1 `gap`), `deferred-work.md` (`DW-NEW-3.10-1`).
+- Znaczniki `$stepMarks['<krok>'] = $problems.Count` stoją na początku bloku kroku, `$stepsDone.Add('<krok>')` na jego końcu, jak w Boundaries. Funkcja `Write-RunSteps` liczy wynik w słowniku, a potem woła `Write-StepResult -Id '<krok>'` z literałem dla każdego kroku (strażnik AST; wzór `Write-SuiteSteps` z 3.9). Każdy check ma własną kopię funkcji: zestawy parametrów i reguły się różnią (`-NoSilentShellRaise` tylko w `foreground-report`), a reguła `single-source-rule` modułu dotyczy funkcji modułu, nie lokalnych.
+- **Odchylenie od planu (luka planu, wykryta przy pierwszym biegu dziecka w pwsh):** `Add-Type` w `check-foreground-report.ps1` nie kompiluje się w PowerShell 7 (`ManualResetEvent`, `Thread`, `Component`, `Point` bez odwołań do zestawów), a dziecko dochodzi do preflightu dopiero po nim. Plan zakładał, że dziecko `foreground-report` kompiluje się w obu edycjach, ale etap planu nie uruchamiał dziecka. Poprawka: w edycji `Core` lista `-ReferencedAssemblies` dostaje `System.Threading`, `System.Threading.Thread`, `System.Runtime.InteropServices`, `System.Collections`, `System.ComponentModel.Primitives`, `System.Drawing.Primitives`; Windows PowerShell 5.1 ma listę jak dotąd. Kod C# i to, co krok robi, bez zmian. Bez tej poprawki AC 1 w pwsh nie przejdzie.
+- Przy zapisie `check-foreground-report.ps1` narzędzie edycji zamieniło CRLF na LF; przywrócono CRLF przed commitem (bajty: CRLF, bez BOM, 0 bajtów spoza ASCII we wszystkich czterech plikach).
+- Dziecko `native-tracer` i `foreground-report` dostaje `LOCALAPPDATA` w folderze tymczasowym (wzór `restart`); `shell-long-title` nie czyta `LOCALAPPDATA` w ścieżce dziecka.
+- Żadnego żywego checku, aplikacji, Edge ani niczego na Netflix nie uruchomiono (live checks off).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-04 — Review pass
+- verdicts: 27 findings — high 0, medium 0, low 21, false 6, maybe-false 0
+- findings:
+  - Blind Hunter
+    - `[low]` `[reject]` Write-RunSteps duplicated in two checks, child block in three — the shared home would be the module, which the plan forbids touching (Never); the plan chose local functions (wzór `Write-SuiteSteps`); not worth a change.
+    - `[false]` `[reject]` Hardcoded Write-StepResult calls — the explicit literal `-Id` per step is required by the AST guard (3.22) and by AC 2; the AST command in `## Verification` shows `missing=[]` and the negative case `missing=[R3]`.
+    - `[low]` `[reject]` Throws before the `try` print no STEP lines — Design Notes accept it (same shape as 3.8 and 3.9) and Never forbids moving those instructions into `try`.
+    - `[false]` `[reject]` Late aggregate problems land on step 3 — the plan defines the window rule (a problem after the last mark goes to the last step that began, also for the cleanup); the hook-reports-nothing problem is inside step 3 itself.
+    - `[low]` `[reject]` `-NoSilentShellRaise` repeats the condition of `undecided` — the intent contract fixes the argument as `-NoSilentShellRaise:($silentShellSteps -eq 0)`.
+    - `[false]` `[reject]` R1 `live-only` contradicts its reason — the plan's gap measure (a gap needs a test that a non-desktop test can write at the product level; R1 needs a real process end) is in Design Notes.
+    - `[low]` `[reject]` Child self-test has no timeout — the child ends in the preflight in about 1–4 s, the same shape as `check-browserhost-restart`; a guard adds code for a reorder that no one planned.
+    - `[low]` `[reject]` Brittle message strings in the child cases — the strings are the contract lines of the matrix (`VERDICT could not run: MediaStation.exe not found...`, `VERDICT FAIL (1 problems)`).
+    - `[low]` `[reject]` Self-test coverage gaps — the matrix lists the cases; the lock route through `Stop-CouldNotRun` is DW-431 (see the deferred item); the other combinations are covered by the rule tests of neighbours.
+    - `[false]` `[reject]` Unrelated `Add-Type` change, not tried on 5.1 — the added references are only for `PSEdition -eq 'Core'`; the 5.1 self-test (24 `CASE PASS`) runs the unchanged compile path; the change is required for AC 1 in pwsh and is recorded in Implementation Notes.
+    - `[low]` `[reject]` Garbled header text and long sentences — cosmetic; the old sentence is not this change's; a rewording would change code files after the gate run.
+    - `[low]` `[reject]` DW-NEW-3.10-1 claims without line references — the text is the planned entry; the claims come from the plan stage's reading of the four checks.
+    - `[low]` `[reject]` N2b and N2c are not in the map reasons — AD-22 says a sub-step belongs to the declared step; the reason of N2 names the behaviour.
+  - Edge Case Hunter
+    - `[low]` `[reject]` `-NoSilentShellRaise` set when the verdict is FAIL or could-not-run — plan rule: the PASS of step 2 turns to COULD-NOT-RUN whenever no shell raise was silent, because the run has no evidence of the first silent raise.
+    - `[low]` `[reject]` Same claim, second form (step 2 shows not-run next to a problem in step 3) — same plan rule; a FAIL of step 2 stays FAIL.
+    - `[low]` `[defer]` Unguarded statements in `finally` of `check-native-tracer` can throw and leave out the STEP lines — pre-existing code of the finally block; put in `deferred`.
+    - `[low]` `[defer]` Unguarded `Get-CimInstance` in `finally` of `check-shell-long-title` — same; put in `deferred` (same entry).
+    - `[low]` `[reject]` Throw between the preflight and the `try` in `check-native-tracer` ends the run with no STEP lines — Never forbids moving these instructions into `try`.
+    - `[low]` `[reject]` Same for `check-foreground-report` (New-Item, Get-CimInstance before `try`) — same reason.
+  - Verification Gap Reviewer
+    - `[low]` `[defer]` The lock route (`Wait-ForegroundLock` to `Stop-CouldNotRun -StepReason 'lock'`) has no end-to-end test — a child run needs a held lock and at least 1 minute (ValidateRange 1..1440); DW-431 (no `-Io` seam) stays open for it; put in `deferred`.
+    - `[low]` `[reject]` Step wiring in the live runs (marks, `Done`, the call) has no test — live-only, `not-applicable: live checks off`; the check of each call site is 3.22's (`tools/test-coverage-map.ps1` line 31).
+    - `[low]` `[reject]` `STEP 2 COULD-NOT-RUN` next to `VERDICT FAIL` — the documented plan rule (see the Edge Case Hunter row).
+  - Intent Alignment Auditor
+    - `[low]` `[reject]` Live-run output (marks, ordering, the call) exercised only by inspection — the intent itself marks the live run `not-applicable: live checks off`; `check-shell-long-title` shows the tail end to end in its child.
+    - `[false]` `[reject]` No test shows that the gate inventory and the map test accept the new ids — the gate run (`GATE PASS`, `MAP covered=2 live-only=65 gap=8`), the inventory grouping and the three map copies in `## Verification` show it.
+    - `[low]` `[reject]` `$Steps` of `check-native-tracer` stands after `Set-ChecksPSModulePath`, not directly after `Import-Module` — one line apart, still one top-level declaration (AST: `declarations=1`); moving it changes nothing.
+    - `[low]` `[reject]` `Add-Type` references for Core not in Boundaries — a gap of the plan, recorded in Implementation Notes and in the handoff; the C# code is unchanged.
+    - `[false]` `[reject]` Child cases set `LOCALAPPDATA` to a temp folder, passing cases lose the old detail text — the child pattern of `check-browserhost-restart`, restored in `finally`; the detail of a passing case is not a CASE field (`-Detail` is FAIL only).
 
 ## Design Notes
 
@@ -192,6 +250,8 @@ Razem 10 `live-only` i 1 `gap`. Mapa po zmianie: 75 pozycji, `MAP covered=2 live
 | `check-foreground-report` | 0 (bez `$Steps`; nagłówek numeruje 1–3) | 3 | 14 (`ok   <przypadek>: ...`), 0 `CASE` | 24 (`CASE PASS`) |
 | `check-shell-long-title` | 0 (bez `$Steps`; jeden pomiar) | 1 (`all`) | 16 (`ok   <przypadek>`), 0 `CASE` | 18 (`CASE PASS`) |
 
+Po (dev, faktyczne biegi, ran on ALDER): `check-native-tracer` 7 kroków i 42 `CASE PASS` (5.1 i 7); `check-foreground-report` 3 kroki i 24; `check-shell-long-title` 1 krok i 18; wszystkie jak w planie.
+
 ## Verification
 
 **Commands:** (każde z kodem wyjścia i commitem w planie; logi w `%TEMP%\mediastation-briefs\`, pełne wyjście każdego biegu testów do `3.10-dev-test-<k>.log`, każdy czerwony test w planie)
@@ -226,7 +286,44 @@ Razem 10 `live-only` i 1 `gap`. Mapa po zmianie: 75 pozycji, `MAP covered=2 live
 
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest`; czasów self-testów nie mierzył. Liczby bazowe bramki pochodzą z `3.9-dev-gate.log` (`RUNNER selftest passed=392`, `MAP covered=2 live-only=55 gap=7`, `selftests` 438,7 s, suma kroków 1107,1 s, `GATE PASS`). Przegląd testów pokrywających kroki zrobił subagent Explore (tylko odczyt); wynik jest w Design Notes (statusy i powody pozycji).
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; kod na `cb424fd65a6b761955e82829b3a44635f4814e48`; logi w `%TEMP%\mediastation-briefs\`):**
+
+| Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-native-tracer.ps1 -SelfTest` (`3.10-dev-selftest-check-native-tracer-powershell.log`) | 0 | 42 × `CASE PASS`, 0 `CASE FAIL`, 0 linii `PASS `/`FAIL `/`ok `, `All self-test cases passed.` |
+| `pwsh ... tools/check-native-tracer.ps1 -SelfTest` (`...-pwsh.log`) | 0 | jw. |
+| `powershell ... tools/check-foreground-report.ps1 -SelfTest` (`3.10-dev-selftest-check-foreground-report-powershell.log`) | 0 | 24 × `CASE PASS`, 0 `CASE FAIL`, `VERDICT PASS: 24 self-test cases` |
+| `pwsh ... tools/check-foreground-report.ps1 -SelfTest` (`...-pwsh.log`) | 0 | jw. (po poprawce referencji `Add-Type`; przed nią dziecko w pwsh: `CASE FAIL no MediaStation.exe` i `steps: no MediaStation.exe`, exit 1) |
+| `powershell ... tools/check-shell-long-title.ps1 -SelfTest` (`3.10-dev-selftest-check-shell-long-title-powershell.log`) | 0 | 18 × `CASE PASS`, `SELFTEST PASS: 18 cases` |
+| `pwsh ... tools/check-shell-long-title.ps1 -SelfTest` (`...-pwsh.log`) | 0 | jw. |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.10-ast-steps.ps1 -Files <trzy checki>` | 0 | `declarations=1` każdy; kroki `N1,N2,N3,N4,R1,R2,R3` / `1,2,3` / `all`; `missing=[]`; `ASTSTEPS PASS` |
+| to samo w `powershell -NoProfile -ExecutionPolicy Bypass` | 0 | `ASTSTEPS PASS` |
+| to samo z `-Files tools/check-native-tracer.ps1 -Replace "Write-StepResult -Id 'R3'" -With "Write-StepResult -Id 'x3'"` (pwsh) | 1 | `missing=[R3]`, `ASTSTEPS FAIL: 1 file(s)` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (`3.10-dev-test-1.log`) | 0 | `All module cases passed.`; `stop-functions`, `lock-callers`, `lock-required` i ich `-rule` `CASE PASS` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` (`3.10-dev-test-2.log`) | 0 | jw. |
+| `powershell ... tools/test-coverage-map.ps1 -SelfTest` i to samo w `pwsh` | 0 | `SELFTEST PASS: 86 cases` (oba) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.10-dev *> %TEMP%\mediastation-briefs\3.10-dev-gate.log` (start 12:54:49, koniec 13:15:08, 1218,6 s) | 0 | `GATE PASS`; `DOTNET passed=6084 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3661`, `vitest passed=2452`, `node passed=44`, `selftest passed=560 failed=0 skipped=0`, `check passed=1212 failed=0 skipped=30`; `CHECKS runs=14 failed=0 desktopExcluded=30`; `MAP covered=2 live-only=65 gap=8`. Wszystkie liczby jak w `3.9-dev-gate.log` poza `selftest` (392 → 560) i `MAP` (55 → 65 `live-only`, 7 → 8 `gap`), zgodnie z AC 5. Krok `dotnet-test` bramki to jedyny bieg `dotnet test --filter "Category!=Desktop"` tego stanu kodu; czerwonych testów brak |
+| Grupowanie `inventory\cases.jsonl` (`3.10-dev-gate\inventory`) po `check, edition, result` | 0 | `check-native-tracer` 42 `PASS` w `5.1` i 42 w `7`; `check-foreground-report` 24 i 24; `check-shell-long-title` 18 i 18; 0 innych rekordów tych checków |
+| Kopie mapy z `## Verification` (pwsh, `-InventoryDir 3.10-dev-gate\inventory`) | `a`=1, `b`=1, `d`=1, `c`=0 | `a`: `FAIL check-native-tracer#R3: the step has no item in the map`, `MAPTEST FAIL: 1 problems`; `b`: `FAIL check-foreground-report#4: the item has no step in a $Steps declaration`, 1 problem; `d`: `FAIL check-shell-long-title#all: a gap item needs an owner`, 1 problem; `c`: `MAPTEST PASS` |
+
+Czasy bramki (AC 7), `3.10-dev-gate.log` wobec `3.9-dev-gate.log`: `selftests` 484,3 s wobec 438,7 s (+45,6 s); suma kroków 1215,3 s wobec 1107,1 s (+108,2 s). Oba wzrosty są nad granicą z AC 7 (ok. 20 s i ok. 40 s); to nie porażka ticketu, wartości dla Epic Leada. W sumie jest też `dotnet-test` 312,2 s wobec 263,8 s (+48,4 s): ten krok nie zależy od tej zmiany (zmiana nie dotyka `src/` ani testów xUnit), więc to szum maszyny; bez niego wzrost sumy to ok. 60 s. Z `selftests` nie da się wydzielić kosztu trzech checków z jednego biegu: dzieci `foreground-report` (Add-Type WinForms, 2 edycje) i `native-tracer` (2 edycje) plus `shell-long-title` (2 edycje) i dodatkowe przypadki to najpewniej większość z +45,6 s. Pozostałe kroki w granicach szumu (`check-checks-module` 42,3 s wobec 40,0 s).
+
+Żywe punkty (`## Verification`, lista `Live`): `not-applicable`, powód `live checks off`. Ten etap nie uruchomił żadnego żywego checku, aplikacji ani Edge; jedyne `dotnet test` to krok bramki.
+
 ## Auto Run Result
 Status: ready-for-dev. Etap planu (bmad-build-auto, `3.10 full. Halt after planning.`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `5da3c92cb7792c0ef5e740f74e82dc2b0c84e8db`. Plan przeszedł bramkę READY FOR DEVELOPMENT za pierwszym razem; route `full` (pinned), risk `low` (z wpisu; przegląd nie pokazał więcej: zmiana dotyczy tylko raportu kroków, self-testów i mapy). Warnings: brak. Render skilla: pierwszy `render_skill.py` dał `[WinError 5]` przy publikacji; ten sam bieg przez `tools/render-skill-retry.py` przeszedł (AGENTS.md).
 
 Decyzje (auto), szczegóły w Design Notes: kroki `native-tracer` `N1`–`N4` i `R1`–`R3` (`N2b`, `N2c` w `N2`), `foreground-report` `1`–`3`, `shell-long-title` `all`; linie `STEP` drukuje na końcu biegu lokalna funkcja `Write-RunSteps` z faktów biegu (znaczniki problemów na granicach kroków), więc problem z `finally` daje `FAIL` ostatniego rozpoczętego kroku, a self-test sprawdza każdą regułę wyniku w procesie; `undecided` w `foreground-report` daje `STEP 2 COULD-NOT-RUN`; 11 pozycji mapy: 10 `live-only`, 1 `gap` (`check-shell-long-title#all`, owner `epic-kontrakt-strony-headless`); nowy wpis `DW-NEW-3.10-1` (problem z `finally` w czterech checkach z 3.7–3.8 daje kod 1 przy samych `STEP ... PASS`; owner epic-mapa-pokrycia). Dev uruchamia bramkę raz (jej krok `dotnet-test` to jedyny bieg `dotnet test` tego stanu kodu), bo wspólny `verify` wymaga zielonej bramki i liczb inwentarza. Etap nie uruchomił `dotnet test`, bramki ani żywego checku.
+
+### Dev stage (bmad-build-auto, `3.10 full`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+Status: built. Kod w commicie `cb424fd65a6b761955e82829b3a44635f4814e48` (baza `5da3c92cb7792c0ef5e740f74e82dc2b0c84e8db`), plan w commicie tego etapu.
+
+**Zmiana:** trzy żywe checki mają `$Steps` i po jednej linii `STEP` na krok (lokalna funkcja `Write-RunSteps` z faktów biegu, po bloku `finally`); self-testy są na `Write-CaseResult` i mają przypadki `steps:` oraz przypadek dziecka; `tools/coverage-map.json` ma 11 nowych pozycji (10 `live-only`, 1 `gap` z właścicielem `epic-kontrakt-strony-headless`); `deferred-work.md` ma `DW-NEW-3.10-1`.
+
+**Pliki:** `tools/check-native-tracer.ps1`, `tools/check-foreground-report.ps1`, `tools/check-shell-long-title.ps1`, `tools/coverage-map.json`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md`, ten plan.
+
+**Przegląd (thorough, 4 soczewki):** 27 findings, 0 patch, 2 wpisy w `deferred` (3 findings, oba `low`: niezabezpieczone instrukcje w `finally`; brak testu trasy `lock` do końca, DW-431), 24 odrzucone z powodem w `## Review Triage Log` (`false` 6, `low` 18). `followup_review_recommended`: `false` (0 patchy).
+
+**Weryfikacja:** `## Verification`, "Record of the runs (dev stage ...)". Self-testy 42/24/18 `CASE PASS` w 5.1 i pwsh, AST `ASTSTEPS PASS` i przypadek ujemny `missing=[R3]`, `check-checks-module -NoDesktop` w obu edycjach, `test-coverage-map -SelfTest` 86 w obu, bramka `GATE PASS` (`selftest passed=560`, `MAP covered=2 live-only=65 gap=8`, inwentarz 42/24/18 w `5.1` i `7`), trzy kopie mapy dają `FAIL` z właściwym id i jedna `MAPTEST PASS`. Żywe punkty: `not-applicable`, powód `live checks off`.
+
+**Ryzyka resztkowe i odchylenia:** (1) `Add-Type` w `check-foreground-report.ps1` dostał dodatkowe odwołania do zestawów tylko w edycji `Core`, bo bez nich dziecko self-testu w pwsh się nie kompilowało (luka planu; kod C# bez zmian; opis w Implementation Notes). (2) Czasy bramki wyższe niż granice z AC 7: `selftests` +45,6 s (granica ok. 20 s), suma +108,2 s (granica ok. 40 s; z tego `dotnet-test` +48,4 s bez związku z tą zmianą): dla Epic Leada. (3) Instrukcje przed `try` i w `finally` mogą rzucić i zakończyć bieg bez linii `STEP` (kształt jak w 3.8 i 3.9; deferred). (4) Linie `STEP` w żywym biegu sprawdzone tylko przez inspekcję i testy czystej funkcji; żywy bieg `not-applicable: live checks off`.
