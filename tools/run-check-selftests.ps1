@@ -6,7 +6,7 @@
 .DESCRIPTION
     Starts no app, no Edge and no Netflix, writes no `config\` and takes no foreground lock: the test scripts run on synthetic data only. The live checks
     call this script from a branch right after their `param` block, before they import anything. The output of each test script is shown as it is, with its
-    `PASS <case>` lines as `ok   <script>: <case>` (the form of the other `-SelfTest` of the tools), then a `SELFTEST PASS: <n> cases` or
+    `PASS <case>` lines (or `CASE PASS <case>` lines, ticket 3.4: the pure checks print them through Write-CaseResult) as `ok   <script>: <case>` (the form of the other `-SelfTest` of the tools), then a `SELFTEST PASS: <n> cases` or
     `SELFTEST FAIL` line. A test script that is missing, or exits with a code other than 0, fails the run.
 
 .PARAMETER Check
@@ -36,8 +36,9 @@ foreach ($name in $Scripts) {
     $passes = 0
     $fails = 0
     foreach ($line in $lines) {
-        if ($line -match '^PASS (.*)$') { $cases++; $passes++; Write-Host ('ok   {0}: {1}' -f $name, $Matches[1]) }
-        elseif ($line -match '^FAIL ') { $cases++; $fails++; Write-Host ('FAIL {0}: {1}' -f $name, $line.Substring(5)) -ForegroundColor Red }
+        # Ticket 3.4: CASE PASS|FAIL <case> (Write-CaseResult) or the old PASS|FAIL <case>; a CASE SKIP line is neither a pass nor a fail. The detail lines of a FAIL are indented and stay unread.
+        if ($line -match '^(?:CASE )?PASS (.*)$') { $cases++; $passes++; Write-Host ('ok   {0}: {1}' -f $name, $Matches[1]) }
+        elseif ($line -match '^(?:CASE )?FAIL (.*)$') { $cases++; $fails++; Write-Host ('FAIL {0}: {1}' -f $name, $Matches[1]) -ForegroundColor Red }
         elseif ($code -ne 0 -and $line.Trim().Length -gt 0) { Write-Host ('     {0}: {1}' -f $name, $line) }
     }
     # Independent review of 11.17: a FAIL case fails the script even when the script exits 0, and an exit code that is not set (a script that was not run) is a failure.
