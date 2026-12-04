@@ -4694,3 +4694,12 @@ severity: low
 reason: te cztery checki (3.7–3.8) wypisują linie kroków w `try`, a ich `finally` dodaje problemy (`cleanup: ...`, np. hash `page\runtime.js` w `restart`). Problem sprzątania daje tam kod 1 przy samych `STEP ... PASS`, a L7 czyta tylko linie `STEP`. `adopt` (3.9) ma na to krok `10`; `tracer`, `cdp-reset`, `reconnect` i `e2e` nie dodają problemów w `finally`. Zakres poprawki: problemy z `finally` dają `FAIL` ostatniego rozpoczętego kroku (wzór `Write-RunSteps` z 3.10, linie z faktów biegu po bloku `finally`) albo krok sprzątania z nagłówka (wzór kroku `10` z 3.9). Ticket 3.10 nie zmienia tych checków.
 owner: epic-mapa-pokrycia (Epic Lead decyduje: osobny ticket albo 3.22)
 status: open
+
+### DW-NEW-3.13-1: `check-moonlight-host.ps1` rzuca wyjątek przy braku `MediaStation.exe`: kod 1 bez linii `VERDICT` i bez linii `STEP`.
+origin: 3.13 (kroki i mapa: check-moonlight-host i check-moonlight-return), 2026-12-04 (auto), Plan 3.13; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-moonlight-host.ps1` (`throw "MediaStation.exe not found ..."` przed `Wait-ForegroundLock`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-moonlight-host-i-check-moonlight-return-plan.md` (`## Design Notes`)
+severity: low
+reason: DW-258 zmienił ten warunek na `VERDICT could not run` i kod 2 w `check-moonlight-return` i w checkach browserhosta, a `check-moonlight-host.ps1` nie jest na liście reguły `preconditions-could-not-run`. Brak publikacji czyta się tu jako FAIL, a żywy bieg (L7) nie dostaje żadnej linii `STEP` (`no-step-line`). Poprawka: `Stop-CouldNotRun` bez powodu, check na liście reguły, przypadek dziecka; zmienia kod wyjścia, więc nie w tickecie kroków.
+owner: epic-mapa-pokrycia (Epic Lead decyduje: osobny ticket albo 3.22)
+status: open

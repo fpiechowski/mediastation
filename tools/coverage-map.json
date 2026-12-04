@@ -794,6 +794,121 @@
       "status": "live-only",
       "reason": "the real task, processes and folders of this run, the certificate stores, the Edge policies and the user's config, profiles and log after it; the self-test checks Get-UserLogStartProblems on artificial data",
       "run": "tools/check-supervise.ps1 -Netflix"
+    },
+    {
+      "id": "check-moonlight-host#M1",
+      "status": "live-only",
+      "reason": "the real stream of the Moonlight host through the real client: the SDL_app window with no caption or sizing frame on top, the monitor mode unchanged and Zamknij through quit with the answer of the host; MoonlightHostTests, MoonlightCliTests, MoonlightQuitLoopTests and ProcessTreeStopTests check the arguments, the attach and the quit stop on fakes, and the self-test checks the verdict functions on artificial entries",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#M2",
+      "status": "live-only",
+      "reason": "the real client against a host that does not exist: the reason it gives, the real time to failed and MediaStation alive and publishing; MoonlightHostTests, MoonlightFailedStartLoopTests and MoonlightCliTests check windowTimeout, exitedBeforeWindow, the one warning and the deadline on fakes",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#M3",
+      "status": "gap",
+      "reason": "no test checks the moonlightHostEnabled entry with clientExe null when the configured client file is missing; MoonlightHostTests and MoonlightFailedStartLoopTests check clientNotFound, the failed state and the one warning on fakes, so a test of the composition root with a missing client file can cover the rest",
+      "owner": "epic-luki-mapy",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#M4",
+      "status": "live-only",
+      "reason": "the real stand-in process and its own record of the stop (quit with the host, quitReceived, no close) and no stand-in left; MoonlightHostTests and MoonlightQuitLoopTests check quit with the client and host of the session and the unmute before quit on fakes",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#M5",
+      "status": "live-only",
+      "reason": "a real stand-in that ignores quit and WM_CLOSE, killed 30 to 37 s after moonlightQuit on the wall clock; MoonlightHostTests and MoonlightQuitLoopTests check the kill after the limit on a fake clock",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#M6",
+      "status": "live-only",
+      "reason": "a real quit process of the stand-in that ends with exit code 3, and WM_CLOSE that closes the client after the limit; MoonlightHostTests check the one warning without text fields on fakes",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#M7",
+      "status": "live-only",
+      "reason": "the real Moonlight client running quit against a host that does not exist: its exit code, time, windows and leftover processes; MoonlightCliTests check only the quit arguments",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#M8",
+      "status": "live-only",
+      "reason": "a real kill and an ordinary close of MediaStation while the stand-in streams, the same window and pid adopted by the next real instances, the window minimized and the shell on top; MoonlightHostTests, OrchestratorMoonlightAdoptionTests, OrchestratorAdoptionPendingTests and OrchestratorLoopAdoptionWindowTests check the probe, the adoption and the return on fakes",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#M9",
+      "status": "live-only",
+      "reason": "a real stand-in window hidden with SW_HIDE after a kill of MediaStation, the probe that leaves it and a second real stream start; MoonlightHostTests check the probe of a hidden window and the new start on fakes",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#M10",
+      "status": "live-only",
+      "reason": "the real stream of the Moonlight host adopted by the next instance after a kill of MediaStation, the return and Zamknij through quit; the test classes of M1 and M8 check the parts on fakes",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#M11",
+      "status": "live-only",
+      "reason": "a real stand-in whose window is destroyed after quit while its process stays, killed at the quit stage in under 10 s; MoonlightHostTests and MoonlightQuitLoopTests check moonlightStreamWindowGone and the kill on fakes",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#M12",
+      "status": "live-only",
+      "reason": "a real quit process that writes the answer of the host to a log in the temp folder, and the stand-in that ends when quit ends; MoonlightHostTests, MoonlightQuitLoopTests and MoonlightCliTests check the answer in the quit log and the kill of quit on fakes",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-host#config",
+      "status": "live-only",
+      "reason": "the real apps.json and settings.json of the user, copied, changed and put back by the check; the self-test checks Get-ConfigRestoreProblems only on artificial digests",
+      "run": "tools/check-moonlight-host.ps1"
+    },
+    {
+      "id": "check-moonlight-return#start",
+      "status": "live-only",
+      "reason": "the real client that hides its Qt window after the handshake with the Moonlight host, and the real SDL_app stream window of the tested tile attached; MoonlightHostTests and MoonlightCliTests check that the window picker skips the Qt window on fakes",
+      "run": "tools/check-moonlight-return.ps1"
+    },
+    {
+      "id": "check-moonlight-return#home",
+      "status": "live-only",
+      "reason": "Home on a real stream window: IsIconic, the real shell on top, the foreground handed over by Windows (G2) and no key at the stand-in (G1); OrchestratorMoonlightReturnTests, WindowCommandExecutorTests, AudioRouterEngineTests and OrchestratorBackPolicyTests check the mute, the minimize with show=minimize and the handoff on fakes",
+      "run": "tools/check-moonlight-return.ps1"
+    },
+    {
+      "id": "check-moonlight-return#ok",
+      "status": "live-only",
+      "reason": "OK on the real Background tile: the same real window on top, not iconic, over the monitor of the shell, and whether Windows grants direct (G3); OrchestratorMoonlightReturnTests, WindowCommandExecutorTests, Win32MonitorLookupTests and PerMonitorDpiScopeTests check the return, the unlock order and the monitor lookup on fakes",
+      "run": "tools/check-moonlight-return.ps1"
+    },
+    {
+      "id": "check-moonlight-return#back",
+      "status": "live-only",
+      "reason": "a real Escape that reaches the stream window, which stays on top; OrchestratorMoonlightReturnTests, OrchestratorBackPolicyTests, BackPolicyTests, OrchestratorLoopTests and KeyInjectionPumpTests check the key policy and the injection on fakes",
+      "run": "tools/check-moonlight-return.ps1"
+    },
+    {
+      "id": "check-moonlight-return#log",
+      "status": "live-only",
+      "reason": "the log of a whole real run (one moonlightHostEnabled, one appLaunch from the host, one window, no processExited, no stray warning, the other tile untouched) and the record of the stand-in; HostSelectionTests, CompositionRootStartupOrderTests, MoonlightHostTests and OrchestratorMoonlightReturnTests check parts on fakes, and no test has two moonlight tiles of different hosts",
+      "run": "tools/check-moonlight-return.ps1"
+    },
+    {
+      "id": "check-moonlight-return#end",
+      "status": "live-only",
+      "reason": "the real log of the Moonlight client (one RTSP handshake, frames), the real audio sessions of the stream and the real apps.json and settings.json of the user after the run; AudioRouterEngineTests count sessions on a fake backend and the self-test checks the verdict functions on artificial data",
+      "run": "tools/check-moonlight-return.ps1"
     }
   ]
 }

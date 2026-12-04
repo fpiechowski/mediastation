@@ -49,6 +49,15 @@
     pid `appLaunch` gave (WM_CLOSE to the stream window, then Stop-Process of that pid); it never uses `taskkill`.
     Exit code 0 = PASS, 1 = FAIL, 2 = could not run (also a missing MediaStation.exe, DW-258).
 
+    Steps (AD-22): `$Steps` is `start` (OK on the tile and the one `appWindowAttached` of the stream window), `home`, `ok` and `back` (the three parts of the cycle,
+    each through all -Cycles cycles), `log` (the checks of the log of the whole run, in `try`) and `end` (the checks after the run: the configuration files, the Moonlight
+    client log and the audio sessions). A live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`, after the checks of `end`,
+    before the `FAIL:` and `OK:` lines). The result of a step comes from the list of problems: FAIL when the list grew while the step ran, else PASS. `home`, `ok` and `back` get
+    their result after the last cycle. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL, so a run that stops in a cycle gives FAIL to all three
+    steps of the cycle. A step that did not begin is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (MediaStation or Moonlight already running) when
+    the cause is one of them. When the host does not answer (`Sunshine not reachable`), every step is NOT-APPLICABLE with the reason `no-hardware:moonlight-host`; the exit
+    code stays 2. The coverage map has one item for each step.
+
 .PARAMETER MoonlightHost
     The host of the tested tile (default: `host` of the first `moonlight` entry of the real apps.json; none: exit 2).
 
@@ -58,6 +67,7 @@
 .PARAMETER SelfTest
     Runs the verdict functions on fabricated log entries, then this script as a child for each missing prerequisite (no
     MediaStation.exe with -StandIn, no Moonlight, no Sunshine; DW-258) in a temp folder, and exits; starts no app and no client.
+    Every case prints one `CASE PASS <case>` or `CASE FAIL <case>` line (`Write-CaseResult`, AD-20). The children also check the STEP lines of their output.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-moonlight-return.ps1 -MoonlightHost alder
@@ -80,6 +90,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+$Steps = @('start', 'home', 'ok', 'back', 'log', 'end')
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (PASS or FAIL), the steps that began, and the steps that had
+# at least one problem (a cycle step gets its result after the last cycle).
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepsBegun = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepsFailed = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 $StreamClass = 'SDL_app'
 $StandInHost = 'mediastation-standin.invalid'
@@ -288,14 +306,56 @@ function Get-RestoreProblems {
     return @()
 }
 
+function Write-RunSteps {
+    # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
+    # -Results: step -> PASS or FAIL. -Begun: the steps that began. A step in -Results has that result. A step in -Begun and not in -Results is FAIL (the run stopped in it).
+    # Any other step is NOT-APPLICABLE with -NotApplicableReason when that is not empty, else COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    param(
+        [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
+        [System.Collections.Generic.HashSet[string]]$Begun = $null,
+        [string]$Reason = '',
+        [string]$NotApplicableReason = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($id in $Steps) {
+        $why[$id] = ''
+        if ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id] }
+        elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
+        elseif ($NotApplicableReason.Length -gt 0) { $result[$id] = 'NOT-APPLICABLE'; $why[$id] = $NotApplicableReason }
+        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+    }
+    Write-StepResult -Id 'start' -Result $result['start'] -Reason $why['start'] -Ledger $Ledger
+    Write-StepResult -Id 'home' -Result $result['home'] -Reason $why['home'] -Ledger $Ledger
+    Write-StepResult -Id 'ok' -Result $result['ok'] -Reason $why['ok'] -Ledger $Ledger
+    Write-StepResult -Id 'back' -Result $result['back'] -Reason $why['back'] -Ledger $Ledger
+    Write-StepResult -Id 'log' -Result $result['log'] -Reason $why['log'] -Ledger $Ledger
+    Write-StepResult -Id 'end' -Result $result['end'] -Reason $why['end'] -Ledger $Ledger
+}
+
+function Stop-CouldNotRun {
+    # Every "could not run" before the run starts ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', or NOT-APPLICABLE with -NotApplicableReason),
+    # then the VERDICT line, then exit 2.
+    param([string]$Reason, [string]$StepReason = '', [string]$NotApplicableReason = '')
+    Write-RunSteps -Reason $StepReason -NotApplicableReason $NotApplicableReason -Ledger $stepLedger
+    Write-Host "VERDICT could not run: $Reason"
+    exit 2
+}
+
 if ($SelfTest) {
     $failures = 0
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    function Assert-Case {
+        param([string]$Name, [bool]$Ok, [string]$Detail = '')
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger } else { $script:failures++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
+    }
     function Expect {
         param([string]$Name, [object[]]$Got, [string]$Contains = '')
         $items = @(@($Got) | Where-Object { $null -ne $_ -and [string]$_ -ne '' })
         $text = ($items -join ' | ')
         $ok = if ($Contains.Length -eq 0) { $items.Count -eq 0 } else { $text.Contains($Contains) }
-        if ($ok) { Write-Host "PASS $Name" } else { $script:failures++; Write-Host "FAIL ${Name}: got [$text], expected $(if ($Contains) { "'$Contains'" } else { 'no problem' })" }
+        Assert-Case $Name $ok "got [$text], expected $(if ($Contains) { "'$Contains'" } else { 'no problem' })"
     }
     function E {
         param([string]$Msg, $Data = @{}, [string]$Level = 'info', [string]$Src = '')
@@ -428,16 +488,72 @@ if ($SelfTest) {
     Remove-Item -LiteralPath $tempFile -Force
     Expect 'args: the stream arguments' (@(if ((Join-Args (Get-ExpectedArgs -StreamHost 'h' -App 'Desktop')) -eq (Join-Args @('stream', 'h', 'Desktop', '--display-mode', 'borderless', '--mute-on-focus-loss'))) { '' } else { 'differ' }))
 
+    # AD-22: the STEP lines of Write-RunSteps for the facts of a run, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
+    # -Result is step -> result, -Started the steps that began, -Why the reason of the steps that did not, -NotApplicable the reason that makes them NOT-APPLICABLE.
+    function Get-RunStepLines {
+        param([hashtable]$Result = @{}, [string[]]$Started = @(), [string]$Why = '', [string]$NotApplicable = '')
+        $results = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        foreach ($key in $Result.Keys) { $results[[string]$key] = [string]$Result[$key] }
+        $begunSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Started) { [void]$begunSet.Add($id) }
+        $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        return @(& { Write-RunSteps -Results $results -Begun $begunSet -Reason $Why -NotApplicableReason $NotApplicable -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+    }
+    function Assert-StepLines {
+        # -Default is the end of the line of each step (for example 'PASS'), -Tail the end of the line of the steps that differ, by step.
+        param([string]$Name, [string[]]$Lines, [string]$Default, [hashtable]$Tail = @{})
+        $expected = @($Steps | ForEach-Object { if ($Tail.ContainsKey($_)) { "STEP $_ $($Tail[$_])" } else { "STEP $_ $Default" } })
+        $stepProblems = @(Get-StepLineProblems -Lines $Lines -Steps $Steps)
+        Assert-Case $Name (($Lines -join "`n") -ceq ($expected -join "`n") -and $stepProblems.Count -eq 0) "STEP lines [$($Lines -join ' | ')], expected [$($expected -join ' | ')], problems [$($stepProblems -join ' | ')]"
+    }
+    function Get-FullResult {
+        $all = @{}
+        foreach ($id in $Steps) { $all[$id] = 'PASS' }
+        return $all
+    }
+    Assert-StepLines 'steps: a full run' (Get-RunStepLines -Result (Get-FullResult) -Started $Steps) 'PASS'
+    $failBack = Get-FullResult
+    $failBack['back'] = 'FAIL'
+    Assert-StepLines 'steps: a problem in one Back' (Get-RunStepLines -Result $failBack -Started $Steps) 'PASS' @{ back = 'FAIL' }
+    Assert-StepLines 'steps: run aborted in a cycle' (Get-RunStepLines -Result @{ start = 'PASS'; end = 'PASS' } -Started @('start', 'home', 'ok', 'back', 'end')) 'FAIL' @{
+        start = 'PASS'; log = 'COULD-NOT-RUN'; end = 'PASS' }
+    Assert-StepLines 'steps: run aborted before the stream window' (Get-RunStepLines -Result @{ end = 'PASS' } -Started @('start', 'end')) 'COULD-NOT-RUN' @{
+        start = 'FAIL'; end = 'PASS' }
+    $failEnd = Get-FullResult
+    $failEnd['end'] = 'FAIL'
+    Assert-StepLines 'steps: a problem at the end' (Get-RunStepLines -Result $failEnd -Started $Steps) 'PASS' @{ end = 'FAIL' }
+    Assert-StepLines 'steps: lock' (Get-RunStepLines -Why 'lock') 'COULD-NOT-RUN lock'
+    Assert-StepLines 'steps: busy' (Get-RunStepLines -Why 'busy') 'COULD-NOT-RUN busy'
+    Assert-StepLines 'steps: the host does not answer' (Get-RunStepLines -NotApplicable 'no-hardware:moonlight-host') 'NOT-APPLICABLE no-hardware:moonlight-host'
+
     # DW-258: a missing prerequisite is "could not run" (exit 2, a VERDICT line with the reason), not a throw (exit 1 reads as FAIL). Each case
     # runs this script as a child of this edition with LOCALAPPDATA, -LogsDir and -ShotsDir in a temp folder; the child stops before the lock
     # wait, so no app, client or window starts and nothing of the user's config is read or written.
-    function Get-CouldNotRunProblems {
-        param([string[]]$Arguments, [string]$Reason)
+    function Invoke-PreconditionChild {
+        param([string[]]$Arguments)
         $ErrorActionPreference = 'Continue'
         $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @Arguments -LogsDir (Join-Path $preTemp 'logs') -ShotsDir (Join-Path $preTemp 'shots') 2>&1 | ForEach-Object { [string]$_ })
-        $code = $LASTEXITCODE
-        if ($code -eq 2 -and @($out | Where-Object { $_ -like "VERDICT could not run: $Reason*" }).Count -eq 1) { return @() }
-        return @("exit $code, output [$($out -join ' | ')]")
+        return [pscustomobject]@{ Code = $LASTEXITCODE; Output = $out }
+    }
+    function Get-CouldNotRunProblems {
+        param($Child, [string]$Reason)
+        if ($Child.Code -eq 2 -and @($Child.Output | Where-Object { $_ -like "VERDICT could not run: $Reason*" }).Count -eq 1) { return @() }
+        return @("exit $($Child.Code), output [$($Child.Output -join ' | ')]")
+    }
+    # AD-22: the STEP lines of the output of a child: one line for each step in the order of $Steps, each ending in -Tail, all before the VERDICT line.
+    function Get-ChildStepProblems {
+        param($Child, [string]$Tail)
+        $expected = @($Steps | ForEach-Object { "STEP $_ $Tail" })
+        $lines = @($Child.Output | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
+        $verdictAt = -1
+        $lateStep = $false
+        for ($i = 0; $i -lt $Child.Output.Count; $i++) {
+            if ($Child.Output[$i].StartsWith('VERDICT ', [StringComparison]::Ordinal)) { if ($verdictAt -lt 0) { $verdictAt = $i } }
+            elseif ($verdictAt -ge 0 -and $Child.Output[$i].StartsWith('STEP ', [StringComparison]::Ordinal)) { $lateStep = $true }
+        }
+        $stepProblems = @(Get-StepLineProblems -Lines $lines -Steps $Steps)
+        if (($lines -join "`n") -ceq ($expected -join "`n") -and $stepProblems.Count -eq 0 -and $verdictAt -ge 0 -and -not $lateStep) { return @() }
+        return @("exit $($Child.Code), STEP lines [$($lines -join ' | ')], expected [$($expected -join ' | ')], problems [$($stepProblems -join ' | ')], a STEP line after VERDICT $lateStep, output [$($Child.Output -join ' | ')]")
     }
     $preTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-moonlight-return-precondition-' + [Guid]::NewGuid().ToString('N'))
     $preConfig = Join-Path $preTemp 'MediaStation\config'
@@ -446,10 +562,14 @@ if ($SelfTest) {
         [void](New-Item -ItemType Directory -Path $preConfig -Force)
         $env:LOCALAPPDATA = $preTemp
         $missingExe = Join-Path $preTemp 'missing\MediaStation.exe'
-        Expect 'precondition: no MediaStation.exe (-StandIn)' (@(Get-CouldNotRunProblems -Arguments @('-StandIn', '-MediaStation', $missingExe) -Reason 'MediaStation.exe not found'))
+        $child = Invoke-PreconditionChild -Arguments @('-StandIn', '-MediaStation', $missingExe)
+        Expect 'precondition: no MediaStation.exe (-StandIn)' (@(Get-CouldNotRunProblems -Child $child -Reason 'MediaStation.exe not found'))
+        Expect 'steps: precondition: no MediaStation.exe (-StandIn)' (@(Get-ChildStepProblems -Child $child -Tail 'COULD-NOT-RUN'))
         $noClient = Join-Path $preTemp 'no-moonlight.exe'
         [System.IO.File]::WriteAllText((Join-Path $preConfig 'settings.json'), (@{ moonlightExe = $noClient } | ConvertTo-Json))
-        Expect 'precondition: no Moonlight' (@(Get-CouldNotRunProblems -Arguments @('-MoonlightHost', '127.0.0.1', '-MediaStation', $missingExe) -Reason 'Moonlight.exe not found'))
+        $child = Invoke-PreconditionChild -Arguments @('-MoonlightHost', '127.0.0.1', '-MediaStation', $missingExe)
+        Expect 'precondition: no Moonlight' (@(Get-CouldNotRunProblems -Child $child -Reason 'Moonlight.exe not found'))
+        Expect 'steps: precondition: no Moonlight' (@(Get-ChildStepProblems -Child $child -Tail 'COULD-NOT-RUN'))
         $client = Join-Path $preTemp 'moonlight.exe'
         [System.IO.File]::WriteAllText($client, '')
         [System.IO.File]::WriteAllText((Join-Path $preConfig 'settings.json'), (@{ moonlightExe = $client } | ConvertTo-Json))
@@ -458,7 +578,9 @@ if ($SelfTest) {
         try {
             $holder.Bind((New-Object System.Net.IPEndPoint([System.Net.IPAddress]::Loopback, 0)))
             $closedPort = ([System.Net.IPEndPoint]$holder.LocalEndPoint).Port
-            Expect 'precondition: no Sunshine' (@(Get-CouldNotRunProblems -Arguments @('-MoonlightHost', '127.0.0.1', '-SunshinePort', [string]$closedPort, '-MediaStation', $missingExe) -Reason 'Sunshine not reachable'))
+            $child = Invoke-PreconditionChild -Arguments @('-MoonlightHost', '127.0.0.1', '-SunshinePort', [string]$closedPort, '-MediaStation', $missingExe)
+            Expect 'precondition: no Sunshine' (@(Get-CouldNotRunProblems -Child $child -Reason 'Sunshine not reachable'))
+            Expect 'steps: precondition: no Sunshine' (@(Get-ChildStepProblems -Child $child -Tail 'NOT-APPLICABLE no-hardware:moonlight-host'))
         }
         finally {
             $holder.Close()
@@ -528,6 +650,17 @@ $problems = New-Object System.Collections.Generic.List[string]
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
 function Add-Problems { param([string[]]$Messages) foreach ($message in @($Messages)) { if (-not [string]::IsNullOrEmpty($message)) { Problem $message } } }
+
+# AD-22: a step fails when the list of problems grew since the step began (-Since is the count then). A cycle step runs in every cycle, so Update-StepFailure
+# marks it and Save-StepResult writes its result once, after the last cycle: FAIL when one cycle had a problem, else PASS.
+function Update-StepFailure {
+    param([string]$Id, [int]$Since)
+    if ($problems.Count -gt $Since) { [void]$stepsFailed.Add($Id) }
+}
+function Save-StepResult {
+    param([string]$Id)
+    $stepResults[$Id] = if ($stepsFailed.Contains($Id)) { 'FAIL' } else { 'PASS' }
+}
 
 function Send-KeyPress {
     param([int]$VirtualKey, [bool]$Extended = $false)
@@ -641,22 +774,22 @@ elseif ($hadApps -and ([string]::IsNullOrWhiteSpace($MoonlightHost) -or [string]
     }
 }
 if ([string]::IsNullOrWhiteSpace($MoonlightApp)) { $MoonlightApp = 'Desktop' }
-if ([string]::IsNullOrWhiteSpace($MoonlightHost)) { Write-Host 'VERDICT could not run: no moonlight entry in the real apps.json and no -MoonlightHost.'; exit 2 }
+if ([string]::IsNullOrWhiteSpace($MoonlightHost)) { Stop-CouldNotRun -Reason 'no moonlight entry in the real apps.json and no -MoonlightHost.' }
 
 if (-not $StandIn) {
     # The client is resolved as the product does (ticket 10.3); without it there is no stream to test.
     $MoonlightExe = Get-MoonlightClientPath -ConfigDir $configDir
-    if (-not (Test-Path -LiteralPath $MoonlightExe)) { Write-Host "VERDICT could not run: Moonlight.exe not found: $MoonlightExe"; exit 2 }
-    if (-not (Test-TcpPort -HostName $MoonlightHost -Port $SunshinePort)) { Write-Host "VERDICT could not run: Sunshine not reachable: ${MoonlightHost}:$SunshinePort"; exit 2 }
+    if (-not (Test-Path -LiteralPath $MoonlightExe)) { Stop-CouldNotRun -Reason "Moonlight.exe not found: $MoonlightExe" }
+    if (-not (Test-TcpPort -HostName $MoonlightHost -Port $SunshinePort)) { Stop-CouldNotRun -Reason "Sunshine not reachable: ${MoonlightHost}:$SunshinePort" -NotApplicableReason 'no-hardware:moonlight-host' }
 }
 
-if (-not (Test-Path -LiteralPath $MediaStation)) { Write-Host "VERDICT could not run: MediaStation.exe not found: $MediaStation - publish Release first."; exit 2 }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun -Reason "MediaStation.exe not found: $MediaStation - publish Release first." }
 
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Write-Host "VERDICT could not run: $lockReason"; exit 2 }
-if (@(Get-Process -Name 'MediaStation', 'Moonlight' -ErrorAction SilentlyContinue).Count -gt 0) { Write-Host 'VERDICT could not run: MediaStation or Moonlight is already running; close it and retry.'; exit 2 }
+if ($lockReason) { Stop-CouldNotRun -Reason $lockReason -StepReason 'lock' }
+if (@(Get-Process -Name 'MediaStation', 'Moonlight' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun -Reason 'MediaStation or Moonlight is already running; close it and retry.' -StepReason 'busy' }
 
 # Backups of an aborted earlier run are put back, so this run starts from, and the `$had*` flags describe, the real files.
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
@@ -677,8 +810,7 @@ if ($StandIn) {
     $standInExe = Join-Path $standInDir 'sdl-app-standin.exe'
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $standInExe)) {
         $buildOutput | Select-Object -Last 15 | ForEach-Object { Write-Host $_ }
-        Write-Host 'VERDICT could not run: the stand-in did not build.'
-        exit 2
+        Stop-CouldNotRun -Reason 'the stand-in did not build.'
     }
     $standInEventsPath = Join-Path $standInDir 'standin-events.jsonl'
     if (Test-Path -LiteralPath $standInEventsPath) { Remove-Item -LiteralPath $standInEventsPath -Force }
@@ -704,6 +836,8 @@ $launchPid = 0
 $entries = @()
 $logsBefore = @(Get-ChildItem -Path $env:TEMP -Filter 'Moonlight-*.log' | ForEach-Object Name)
 try {
+    [void]$stepsBegun.Add('start')
+    $startAt = $problems.Count
     if ($hadApps) { Copy-Item -LiteralPath $appsPath -Destination $backupPath -Force }
     [void](New-Item -ItemType Directory -Path $configDir -Force)
     Set-Content -LiteralPath $appsPath -Value (@{ apps = $tiles } | ConvertTo-Json -Depth 5) -Encoding UTF8
@@ -756,11 +890,15 @@ try {
     if ($oneMonitor) { Note 'info: several monitors not applicable: 1 monitor; TV is in the UM760 acceptance' }
     if ($StandIn) { Note 'info: audio sessions not applicable until the end of the run: the stand-in window has no audio' }
     else { Note 'info: key arrival in the Moonlight client not applicable: the client does not log keys' }
+    Update-StepFailure -Id 'start' -Since $startAt
+    Save-StepResult -Id 'start'
 
     for ($cycle = 1; $cycle -le $Cycles; $cycle++) {
         $label = "cycle $cycle"
 
         # Home.
+        [void]$stepsBegun.Add('home')
+        $homeAt = $problems.Count
         $mark = Get-Mark -App $app
         $homeKeysBefore = if ($StandIn) { @(Read-StandInEvents -Path $standInEventsPath | Where-Object { $_.event -eq 'key' }).Count } else { -1 }
         Send-KeyPress -VirtualKey 0x24 -Extended $true
@@ -783,8 +921,11 @@ try {
         Add-Problems (Get-HomeUnlockProblems -Entries $homeEntries -Hwnd $hwndValue -Label $label)
         if ($cycle -eq 1) { Note ('{0}: shell shot {1}' -f $label, (Save-Shot -Handle $shell -Name 'cycle1-home' -Full)) }
         Add-Problems (Get-HomeCycleProblems -Entries @(Get-Since -App $app -Mark $mark) -AppId $appId -RootPid $rootPid -Iconic $iconic -Visible $visible -ShellTop $shellTop -Label $label)
+        Update-StepFailure -Id 'home' -Since $homeAt
 
         # OK on the Background tile: back to the same session, not a new stream.
+        [void]$stepsBegun.Add('ok')
+        $okAt = $problems.Count
         [void](Set-FrontWindowIfNeeded -Handle $shell -Label $label)
         Start-Sleep -Milliseconds 800
         $mark = Get-Mark -App $app
@@ -813,8 +954,11 @@ try {
             $shotB = Save-Shot -Handle $streamWindow -Name ('cycle{0}-b' -f $cycle)
             Note ('{0}: stream shots {1} / {2} ({3})' -f $label, $shotA, $shotB, $(if ($shotA -ne $shotB) { 'differ' } else { 'same' }))
         }
+        Update-StepFailure -Id 'ok' -Since $okAt
 
         # Back: one Escape, no Set-FrontWindow, so it goes to the stream window that is on top.
+        [void]$stepsBegun.Add('back')
+        $backAt = $problems.Count
         $keysBefore = if ($StandIn) { @(Read-StandInEvents -Path $standInEventsPath | Where-Object { $_.event -eq 'key' }).Count } else { -1 }
         $mark = Get-Mark -App $app
         Send-KeyPress -VirtualKey $EscapeVk
@@ -833,10 +977,16 @@ try {
 
         Note ('{0}: Back -> logged={1} IsIconic={2} foreground=0x{3:X} standInKeys+{4}' -f $label, $backDone, $iconic, $foregroundHandle, $keyDelta)
         Add-Problems (Get-BackCycleProblems -Entries @(Get-Since -App $app -Mark $mark) -AppId $appId -Hwnd $hwndValue -ForegroundHwnd $foregroundHandle -Iconic $iconic -StandInKeyDelta $keyDelta -Label $label)
-
+        Update-StepFailure -Id 'back' -Since $backAt
     }
+    # A cycle step ends after the last cycle: a run that stopped in a cycle never gets here, so its three steps stay FAIL.
+    Save-StepResult -Id 'home'
+    Save-StepResult -Id 'ok'
+    Save-StepResult -Id 'back'
 
     # The whole run, from the log.
+    [void]$stepsBegun.Add('log')
+    $logAt = $problems.Count
     $entries = @(Get-RunEntries -ProcessId $app.Id)
     $attachedCount = @($entries | Where-Object { $_.msg -eq 'appWindowAttached' }).Count
     $exited = @($entries | Where-Object { $_.msg -eq 'processExited' }).Count
@@ -847,6 +997,8 @@ try {
     if ($StandIn) {
         Add-Problems (Get-StandInProblems -Events @(Read-StandInEvents -Path $standInEventsPath) -Cycles $Cycles -ExpectedArgs (Get-ExpectedArgs -StreamHost $MoonlightHost -App $MoonlightApp))
     }
+    Update-StepFailure -Id 'log' -Since $logAt
+    Save-StepResult -Id 'log'
 }
 catch {
     $problems.Add(('run aborted: {0}' -f $_.Exception.Message))
@@ -880,6 +1032,9 @@ finally {
     elseif ($StandIn -and -not $hadSettings -and (Test-Path -LiteralPath $settingsPath)) { Remove-Item -LiteralPath $settingsPath -Force }
 }
 
+# The step `end` begins after `finally`, so it has a result also when the run stopped before it.
+[void]$stepsBegun.Add('end')
+$endAt = $problems.Count
 Add-Problems (Get-RestoreProblems -Name 'apps.json' -Before $filesBefore.apps -After (Get-FileState -Path $appsPath))
 # settings.json is the product's own file in a real-client run, which the check never writes: only the stand-in run has to leave it as it was.
 if ($StandIn) { Add-Problems (Get-RestoreProblems -Name 'settings.json' -Before $filesBefore.settings -After (Get-FileState -Path $settingsPath)) }
@@ -913,7 +1068,10 @@ if ($rootPid -gt 0 -and $entries.Count -gt 0) {
     if ($audioReason.Length -gt 0) { Note "info: audio sessions not applicable: $audioReason" }
     else { Add-Problems (Get-AudioSessionProblems -Entries $entries -RootPid $rootPid) }
 }
+Update-StepFailure -Id 'end' -Since $endAt
+Save-StepResult -Id 'end'
 
+Write-RunSteps -Results $stepResults -Begun $stepsBegun -Ledger $stepLedger
 if ($problems.Count -gt 0) {
     $problems | ForEach-Object { Write-Host "FAIL: $_" }
     Note ('FAILED: {0} problem(s); shots in {1}' -f $problems.Count, $ShotsDir)
