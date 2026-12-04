@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-audio-tiles (bez $ExcludedSteps)'
 type: feature
 ticket: 14
 created: '2026-12-04'
-status: draft
+status: ready-for-dev
 baseline_revision: '88d4e630214396544884baf7de7d2d9bbacf3aff'
 route: full
 route_source: pinned
@@ -217,3 +217,8 @@ Razem 10 `live-only`. Mapa po zmianie: 156 pozycji, `MAP covered=2 live-only=138
 | `pwsh -NoProfile -File tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.13-merge-gate\inventory` | 0 | `MAP covered=2 live-only=128 gap=16`, `MAPTEST PASS`: inwentarz `3.13-merge-gate` wystarcza testowi mapy bez bramki (nowe pozycje nie mają `tests`) |
 
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest`. Liczby bazowe bramki pochodzą z `3.13-merge-gate.log` (`RUNNER selftest passed=2258`, `MAP covered=2 live-only=128 gap=16`, `selftests` 651,6 s, `GATE PASS`). Czasy self-testów zmierzył `Stopwatch` w tym samym biegu.
+
+## Auto Run Result
+Status: ready-for-dev. Etap planu (bmad-build-auto, `3.14 full. Halt after planning.`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `88d4e630214396544884baf7de7d2d9bbacf3aff`. Plan przeszedł bramkę READY FOR DEVELOPMENT bez poprawek; route `full` (pinned), risk `medium` (z wpisu; przegląd nie pokazał więcej). Warnings: brak.
+
+Decyzje (auto), szczegóły w Design Notes: 10 kroków z części nagłówka (`install`, `start`, `home`, `moonlight`, `web`, `end`, `K`, `D`, `T`, `isolation`); wynik części z licznika `$problems`, części przełączeń po wszystkich przejściach (`FAIL` przy problemie w dowolnym przejściu, `COULD-NOT-RUN` bez zakończenia); zastępstwo daje `NOT-APPLICABLE` z powodem `limit`, `no-session`, `no-profile` albo `no-hardware:moonlight-host` (czysta funkcja `Get-PassStepResult`); kroki drugiego trybu (`-CrashRecovery` albo przełączenia) `NOT-APPLICABLE` bez powodu; linie `STEP` przed każdym `VERDICT could not run` najwyższego poziomu przez `Write-RunSteps` w bloku (reguła `lock-required` nie przyjmuje rzucającego `Stop-CouldNotRun`); `$ExcludedSteps` znika, `Get-VerdictProblems` z pustą listą domyślną; 21 nowych przypadków (140 `CASE` na edycję); 10 pozycji mapy `live-only` (powód: dźwięk i prawdziwe aplikacje), `K`, `D`, `T` z `run` `-CrashRecovery`; nowy wpis `DW-NEW-3.14-1` (dwa wykluczające się tryby w żywym biegu; owner epic-zywy-bieg-raz-na-epike). Dev nie uruchamia pełnej bramki. Etap planu nie uruchomił `dotnet test`, bramki ani żywego checku; pełne wyjście biegów planu: `%TEMP%\mediastation-briefs\3.14-plan-test-1..2.log` (czerwonych testów brak).
