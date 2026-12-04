@@ -3,19 +3,41 @@ title: 'Kroki i mapa: check-browserhost-restart, -errors, -action i -reload'
 type: feature
 ticket: 8
 created: '2026-12-04'
-status: ready-for-dev
+status: built
 baseline_revision: '2e89491cdaafbd433eb7cafb98bb011fe0154159'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Lint, który flaguje przypisanie `$steps` (wielkość liter bez znaczenia, także w `try`, `if` albo `foreach` najwyższego poziomu) w checku z deklaracją `$Steps`.
+    evidence: |-
+      Nazwy zmiennych PowerShell nie rozróżniają wielkości liter, więc zagnieżdżone `$steps = ...` w zakresie skryptu nadpisuje `$Steps` (tak robiło `$steps` w reload, dziś `$j4Changes`).
+      Get-StepsDeclaration w tools/test-coverage-map.ps1 widzi tylko przypisania najwyższego poziomu; żaden fixture nie ma zagnieżdżonego. Nie jest to wina samego 3.8: ta sama luka jest w checkach z 3.3 i 3.7. Nowa reguła i fixture zmieniłyby też liczby, które ustalają AC 5 i AC 6 (86 przypadków, runner 120).
+    location: >-
+      tools/test-coverage-map.ps1 (Get-StepsDeclaration); właściciel: ticket 3.22 (strażnik AST bramki)
+    severity: low
+  - summary: >-
+      Ścieżka could-not-run checków action i reload (linie STEP, potem VERDICT, exit 2) nie ma stałego testu.
+    evidence: |-
+      Oba skrypty nie mają -SelfTest (lista LiveOnly, AD-20), a ticket 8 nie dodaje testu xUnit. Ścieżka przeszła raz ręcznie (AC 3, polecenie z ## Verification). DW-431 (brak szwu -Io) obejmuje checki 3.8 do 3.19.
+    location: >-
+      tools/check-browserhost-action.ps1, tools/check-browserhost-reload.ps1
+    severity: medium
+  - summary: >-
+      Żaden test nie uruchamia ścieżki wczesnego przerwania czterech checków (krok w toku FAIL, następne COULD-NOT-RUN, powód `lock`).
+    evidence: |-
+      Self-testy restart i errors uruchamiają tylko wyjścia na brak wymagań, przed czekaniem na lock. Ścieżka przerwania wymaga żywego biegu, a live checks są off. DW-431 obejmuje to dla 3.8 do 3.19.
+    location: >-
+      tools/check-browserhost-restart.ps1, -errors.ps1, -action.ps1, -reload.ps1 (Write-MissingSteps)
+    severity: medium
 ---
 
 <intent-contract>
@@ -85,13 +107,13 @@ Numery linii na `2e89491`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-browserhost-restart.ps1` -- `$Steps`, ledger, `Write-StepResult` na granicach kroków, `Write-MissingSteps`, nowy `Stop-CouldNotRun` dla 5 wyjść, self-test na `Write-CaseResult` z 3 przypadkami `steps:`, `.DESCRIPTION` i `.PARAMETER SelfTest` -- protokół kroków i `CASE` (AD-22).
-- [ ] `tools/check-browserhost-errors.ps1` -- to samo dla 6 kroków i 6 wyjść, 4 przypadki `steps:` -- jw.
-- [ ] `tools/check-browserhost-action.ps1` -- `$Steps`, ledger, linie kroków z regułą `COULD-NOT-RUN` dla kroku `3`, `Write-MissingSteps` w `Stop-CouldNotRun` i po `finally`, `.DESCRIPTION` -- protokół kroków checku `LiveOnly`.
-- [ ] `tools/check-browserhost-reload.ps1` -- to samo z regułą dla kroków `2` i `3`; `$steps` na `$j4Changes` -- jw. i bez nadpisania `$Steps`.
-- [ ] `tools/coverage-map.json` -- 23 pozycje z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
-- [ ] `tools/test-coverage-map.ps1` -- komentarz 152–153 -- komentarz zgodny z kodem po zmianie nazwy w `reload`.
-- [ ] Ten plan -- tabela liczb kroków i przypadków „po” z faktycznych biegów i zapis poleceń -- dowód.
+- [x] `tools/check-browserhost-restart.ps1` -- `$Steps`, ledger, `Write-StepResult` na granicach kroków, `Write-MissingSteps`, nowy `Stop-CouldNotRun` dla 5 wyjść, self-test na `Write-CaseResult` z 3 przypadkami `steps:`, `.DESCRIPTION` i `.PARAMETER SelfTest` -- protokół kroków i `CASE` (AD-22).
+- [x] `tools/check-browserhost-errors.ps1` -- to samo dla 6 kroków i 6 wyjść, 4 przypadki `steps:` -- jw.
+- [x] `tools/check-browserhost-action.ps1` -- `$Steps`, ledger, linie kroków z regułą `COULD-NOT-RUN` dla kroku `3`, `Write-MissingSteps` w `Stop-CouldNotRun` i po `finally`, `.DESCRIPTION` -- protokół kroków checku `LiveOnly`.
+- [x] `tools/check-browserhost-reload.ps1` -- to samo z regułą dla kroków `2` i `3`; `$steps` na `$j4Changes` -- jw. i bez nadpisania `$Steps`.
+- [x] `tools/coverage-map.json` -- 23 pozycje z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
+- [x] `tools/test-coverage-map.ps1` -- komentarz 152–153 -- komentarz zgodny z kodem po zmianie nazwy w `reload`.
+- [x] Ten plan -- tabela liczb kroków i przypadków „po” z faktycznych biegów i zapis poleceń -- dowód.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when self-test `restart` i `errors` biegnie w 5.1 i w pwsh, then exit 0, a każda linia przypadku ma formę `CASE PASS <przypadek>` (żadnej linii `PASS <przypadek>`): `restart` 6, `errors` 8 linii `CASE`, każdy przypadek raz.
@@ -106,9 +128,42 @@ Numery linii na `2e89491`.
 
 ## Implementation Notes
 
+Dev, 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), gałąź `ticket/3.8-kroki-i-mapa-check-browserhost-restart-errors`, baza `2e89491`. Implementacja w tej sesji (bez subagenta implementacji), zgodnie z planem i Design Notes.
+
+- **Pliki:** `tools/check-browserhost-restart.ps1`, `-errors.ps1`, `-action.ps1`, `-reload.ps1` (`$Steps` po `Import-Module`, `$stepLedger`/`$currentStep`/`Write-MissingSteps`, jedna `Stop-CouldNotRun` z `-Reason` i `-StepReason`, `Write-StepResult` na granicach kroków, `Write-MissingSteps -InProgress $currentStep` po `finally`, akapit „Steps (AD-22)” w `.DESCRIPTION`); `tools/coverage-map.json` (+23 pozycje); `tools/test-coverage-map.ps1` (tylko komentarz). Edycje zrobił skrypt Pythona `3.8-dev-edit.py` (CRLF i ASCII bez zmian, każdy znacznik unikalny); skrypt leży w `%TEMP%\mediastation-briefs\`, poza repo.
+- **restart, errors:** `Stop-CouldNotRun` jest nowa (5 wyjść w `restart`, 6 w `errors`: te same teksty `VERDICT could not run: ...`). `Invoke-SelfTest` przeszedł na `Write-CaseResult` i `$caseLedger`, wzorem tracera z 3.7: jeden bieg dziecka daje przypadek `<nazwa>` i przypadek `steps: <nazwa>`. Granice kroków `restart`: P1 od `Copy-Item` apps.json do `$roots.R1`, P2–P7 jak w Code Map, `log` od `$entries` do rekordu `summary`. `errors`: A od `Copy-Item` do scenariusza A, A2 od `$written` (problem „Edge did not write Last Version” należy do A2), B, C, D, E (po wewnętrznym `finally { Stop-Run }`).
+- **action, reload:** istniejąca `Stop-CouldNotRun` dostała `-StepReason` (argument pozycyjny `-Reason` zostaje pierwszy). `action` krok `3`: `FAIL` przy nowym problemie, inaczej `COULD-NOT-RUN` gdy `-not $minimizedHit`, inaczej `PASS`. `reload` krok `2`: `COULD-NOT-RUN` gdy `-not $hit`; krok `3`: `COULD-NOT-RUN` gdy `-not $silentHit` (także gdy `$hit` jest fałszem i blok kroku 3 się nie wykonał). `$steps` w J4 to teraz `$j4Changes` (5 miejsc); klucz `steps =` w `-Extra` dowodu został.
+- **Niespodzianki:** brak. Pierwszy bieg skryptu edycji zatrzymał się na jednym niedopasowanym znaczniku (opis `-SelfTest` w `errors` zaczyna się od `no msedge.exe)`); poprawiłem znacznik, cofnąłem zapisany plik `restart` i uruchomiłem skrypt od nowa.
+- **Decyzje (auto, 2026-12-04):** bieg `action`/`reload` na braku exe (AC 3) uznaję za nie-żywy check: kończy się na pierwszej linii warunku, przed `Wait-ForegroundLock`, bez aplikacji i Edge; dlatego AC 3 jest zielone, nie `not-applicable`. Commit kodu: `aecb2d7`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-04 — Review pass
+- verdicts: 21 findings — high 0, medium 2, low 18, false 1, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind: pomocnicze funkcje (`Write-MissingSteps`, `Stop-CouldNotRun`, ledger) skopiowane do czterech skryptów, jak w tracerze, reconnect i cdp-reset — to wzorzec 3.3/3.7 („wzorem 3.7”), a plan zakazuje zmiany `MediaStation.Checks.psm1`; przeniesienie do modułu to refaktor wielu checków, nie poprawka.
+  - `[low]` `[reject]` Blind: self-test sam liczy linie `STEP` zamiast `Get-StepLineProblems` — moduł nie sprawdza kolejności ani braku linii po `VERDICT`, a te dwa warunki są w AC; ta sama forma jest w tracerze.
+  - `[medium]` `[defer]` Blind: ścieżka wczesnego przerwania (krok w toku `FAIL`, powód `lock`) bez testu — wymaga żywego biegu albo szwu `-Io`; DW-431 to obejmuje (3.8–3.19). Wpis w `deferred`.
+  - `[low]` `[reject]` Blind: `action` i `reload` bez `-SelfTest` — intencja to wyklucza (opis ticketu: „Dwa ostatnie nie mają -SelfTest (lista LiveOnly, AD-20)”).
+  - `[low]` `[reject]` Blind: tylko powód `lock` — lista powodów AD-22 nie ma pasujących dla pozostałych wyjść, a plan nazywa tylko `lock`; zmiana AD-22 jest zakazana.
+  - `[low]` `[reject]` Blind: start aplikacji liczony w pierwszym kroku — decyzja planu (Design Notes: „Start aplikacji należy do pierwszego kroku (jak w 3.7)”).
+  - `[low]` `[reject]` Blind: wyniki kroków nie trafiają do `measurements.jsonl` — AD-22 każe drukować linie `STEP`; rekord `summary` zostaje bez zmian (zakaz zmiany tego, co krok robi i zapisuje).
+  - `[low]` `[reject]` Blind: pozycje `gap` bez źródła i z właścicielem — `epic-luki-mapy` jest w dzisiejszych pozycjach mapy (np. `check-browserhost-reconnect#4`), teksty `reason` to dokładnie tekst planu z przeglądu testów; kłopotliwe zdanie w P3 to styl, nie błąd.
+  - `[low]` `[reject]` Blind: krok `3` `COULD-NOT-RUN` obok `PASS` kroków `4` i `log` — zgodne z planem i z `undecided` (exit 2); zmiana opisu AD-22 jest zakazana.
+  - `[low]` `[defer]` Blind: nic nie chroni przed ponownym zderzeniem `$steps` i `$Steps` — to samo co wiersz luki weryfikacji; wpis w `deferred` (ticket 3.22).
+  - `[low]` `[reject]` Blind: kruche dopasowanie `StartsWith('STEP ')` w self-teście — to samo co w tracerze; bieg dziecka drukuje tylko linie `STEP` i `VERDICT`, a pierwszy przypadek sprawdza dokładną linię `VERDICT could not run: <powód>`.
+  - `[low]` `[reject]` Edge: problem z `finally` (`cleanup:`) po ostatnim kroku nie ma kroku — bieg kończy się `FAIL (<n> problems)` i exit 1 z nazwanym problemem; wynik kroku z planu to „problemy w czasie kroku”, a zmiana oznaczałaby nową semantykę.
+  - `[low]` `[patch]` Edge: opis `.DESCRIPTION` w `action` i `reload` wiąże `COULD-NOT-RUN` kroku z werdyktem `undecided`, a przy wcześniejszym problemie werdykt to `FAIL` (exit 1) — poprawka: opis dopowiada „gdy w biegu nie ma innego problemu” (komentarz, bez zmiany działania).
+  - `[false]` `[reject]` Edge: `$seenVerdict` jest prawdą dla każdej linii `VERDICT` — pierwszy przypadek tego samego biegu wymaga dokładnie jednej linii `VERDICT could not run: <powód>` i exit 2, więc inny werdykt daje `CASE FAIL`.
+  - `[low]` `[defer]` Gap: brak reguły na zagnieżdżone `$steps` w teście mapy — wpis w `deferred` (3.22); nowa reguła i fixture zmieniłyby liczby AC 5 i AC 6.
+  - `[medium]` `[defer]` Gap: ścieżka could-not-run `action` i `reload` bez stałego testu — `-SelfTest` wyklucza intencja, test xUnit wyklucza plan; AC 3 przeszło raz ręcznie; DW-431. Wpis w `deferred`.
+  - `[low]` `[reject]` Gap: powód `lock` bez asercji w żadnym skrypcie — ta sama luka jest w tracerze z 3.7; poprawka to nowa reguła w `check-checks-module.ps1`, której plan zakazuje zmieniać.
+  - `[low]` `[reject]` Intent: weryfikacja AST „zadeklarowana, nie wykonana” — polecenie AST z `## Verification` z przypadkiem ujemnym jest dowodem tego ticketu, stały strażnik to ticket 3.22 (Design Notes).
+  - `[low]` `[reject]` Intent: brak testu protokołu w `action` i `reload` — powtórka wiersza o `-SelfTest`.
+  - `[low]` `[reject]` Intent: wąski zakres `steps:` w self-testach `restart` i `errors` (tylko brak wymagań) — powtórka wiersza o wczesnym przerwaniu (DW-431).
+  - `[low]` `[reject]` Intent: pozycje mapy opisują żywą powierzchnię, nie `covered` — decyzja planu (Design Notes: „Bez pozycji covered”); lens naliczył 26 pozycji, a jest 23.
 
 ## Design Notes
 
@@ -158,6 +213,8 @@ Razem 23: 18 `live-only`, 5 `gap`. Mapa po zmianie: 47 pozycji, `MAP covered=2 l
 | `check-browserhost-errors` | 0 (bez `$Steps`; nagłówek nazywa A–E) | 6 | 4 (`PASS <przypadek>`) | 8 (`CASE PASS`) |
 | `check-browserhost-action` | 0 (bez `$Steps`; nagłówek numeruje 4) | 5 | brak `-SelfTest` | brak `-SelfTest` |
 | `check-browserhost-reload` | 0 (bez `$Steps`; nagłówek numeruje 3) | 4 | brak `-SelfTest` | brak `-SelfTest` |
+
+**Po (dev, 2026-12-04, z faktycznych biegów na ALDER):** kroki z polecenia AST (5.1 i pwsh): `restart` 8 (`P1`–`P7`, `log`), `errors` 6 (`A`, `A2`, `B`, `C`, `D`, `E`), `action` 5 (`1`–`4`, `log`), `reload` 4 (`1`–`3`, `log`), każdy `declarations=1`, `missing=[]`. Przypadki z self-testów (`3.8-dev-test-1..4.log`) i z `cases.jsonl` bramki: `restart` 6 `CASE PASS`, `errors` 8 `CASE PASS`, w obu edycjach, 0 innych. `action` i `reload`: bieg na braku exe daje 5 i 4 linie `STEP ... COULD-NOT-RUN`. Wartości zgadzają się z kolumnami „po (plan)”.
 
 ## Verification
 
@@ -221,8 +278,51 @@ exit 0
 
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest`. Liczby bazowe bramki pochodzą z `3.7-dev-gate.log` (`RUNNER selftest passed=92`, `MAP covered=2 live-only=20 gap=2`, `selftests` 434,7 s, `GATE PASS`). Przegląd testów pokrywających kroki zrobił subagent Explore (tylko odczyt); wynik jest w Design Notes (statusy pozycji).
 
+**Record of the runs (dev stage, 2026-12-04, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; baza `2e89491cdaafbd433eb7cafb98bb011fe0154159`):**
+
+Commity: kod `aecb2d7c3d4c53e8d258783c991a037cacdd24c5`, poprawka z przeglądu (komentarz w `.DESCRIPTION` `action` i `reload`) `577a939cdb3b0cc0b1e23f56890da1b03b02200c`. Biegi 1–8 poniżej poszły na drzewie roboczym o treści `aecb2d7` (przed commitem), `dotnet test` (9) na `aecb2d7`; bramka i biegi po niej na `577a939`. Poprawka `577a939` zmienia tylko komentarz pomocy w dwóch skryptach; po niej biegły ponownie polecenie AST (4 pliki, obie edycje, exit 0) i bieg na braku exe (4 biegi, exit 2), a bramka (z `dotnet test` w środku, 6084 zielone) biegła już na `577a939`. Logi pełnych biegów: `%TEMP%\mediastation-briefs\3.8-dev-test-<k>.log`; bramka: `3.8-dev-gate.log`, folder `3.8-dev-gate`. Żaden test nie był czerwony.
+
+| k | Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|---|
+| – | `git merge-base --is-ancestor 2e89491cdaafbd433eb7cafb98bb011fe0154159 HEAD` | 0 | worktree na bazie |
+| 1 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-restart.ps1 -SelfTest` | 0 | 6 × `CASE PASS` (3 przypadki + 3 `steps:`), 2 s |
+| 2 | `pwsh -NoProfile -File tools/check-browserhost-restart.ps1 -SelfTest` | 0 | jw., 2 s |
+| 3 | `powershell ... tools/check-browserhost-errors.ps1 -SelfTest` | 0 | 8 × `CASE PASS` (4 + 4 `steps:`), 2 s |
+| 4 | `pwsh ... tools/check-browserhost-errors.ps1 -SelfTest` | 0 | jw., 3 s |
+| – | `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.8-ast-steps.ps1 -Files <4 checki>` i to samo w `powershell` | 0, 0 | `declarations=1`, `missing=[]` w każdym, `ASTSTEPS PASS` (AC 2) |
+| – | to samo, `-Files tools/check-browserhost-action.ps1 -Replace "Write-StepResult -Id '3'" -With "Write-StepResult -Id 'x3'"` (pwsh) | 1 | `missing=[3]`, `ASTSTEPS FAIL: 1 file(s)` (AC 2) |
+| – | `Select-String ... -Pattern '\$steps\s*='` na 4 checkach | 0 | tylko 4 linie `$Steps = @(` (restart 80, errors 79, action 65, reload 63); brak `$steps` w `reload` |
+| – | bieg na braku exe, `action` i `reload` × `powershell` i `pwsh` (polecenie z `## Verification`) | 2 × 4 | `action` 5 linii `STEP 1`..`STEP log COULD-NOT-RUN`, `reload` 4 linie, potem jedna linia `VERDICT could not run: MediaStation.exe not found: ...` (AC 3); kończy się przed `Wait-ForegroundLock`, bez aplikacji i Edge |
+| 5 | `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `All module cases passed.`, `NODESKTOP excluded=15`, 36 s; `stop-functions`, `lock-required`, `psmodulepath-callers`, `preconditions-could-not-run` `CASE PASS` (AC 4) |
+| 6 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | 0 | jw., 40 s |
+| 7 | `powershell ... tools/test-coverage-map.ps1 -SelfTest` | 0 | `SELFTEST PASS: 86 cases`, 20 s (AC 5) |
+| 8 | `pwsh -NoProfile -File tools/test-coverage-map.ps1 -SelfTest` | 0 | jw., 19 s |
+| 9 | `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (na `aecb2d7`) | 0 | total 6084, failed 0, succeeded 6084, skipped 0, 4 min 24 s (AC 9) |
+| – | `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.8-dev *> 3.8-dev-gate.log` (na `577a939`) | 0 | `GATE PASS`; `DOTNET passed=6084 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet 3661`, `vitest 2452`, `node 44`, `selftest passed=120 failed=0 skipped=0`, `check passed=1212 failed=0 skipped=30`; `CHECKS runs=14 failed=0 desktopExcluded=30`; `MAP covered=2 live-only=38 gap=7` (AC 6); jeden bieg, bez `gate-mutex` |
+| – | czasy bramki wobec `3.7-dev-gate.log` | – | suma 1112 s wobec 1099,1 s (+13 s, limit ok. 30 s); `selftests` 435,8 s wobec 434,7 s (+1,1 s, limit ok. 15 s); `dotnet-test` 269,7 s wobec 260,6 s; AC 8 spełnione |
+| – | `cases.jsonl` po bramce: `Group-Object check, edition, result` | 0 | `check-browserhost-restart` 6 `PASS` w `5.1` i 6 w `7`; `check-browserhost-errors` 8 `PASS` w `5.1` i 8 w `7`; 0 innych (AC 6) |
+| – | test mapy na kopiach w folderze tymczasowym (polecenie z `## Verification`) | a=1, b=1, c=0 | a: `FAIL check-browserhost-errors#C: the step has no item in the map`, `MAPTEST FAIL: 1 problems`; b: `FAIL check-browserhost-action#5: the item has no step in a $Steps declaration`, `MAPTEST FAIL: 1 problems`; c: `MAPTEST PASS` (AC 7) |
+
+**Live (not-applicable: live checks off):** pełny żywy bieg `restart`, `errors`, `action` i `reload` (po jednej linii `STEP` na krok, `FAIL` i `COULD-NOT-RUN` po `run aborted`, `COULD-NOT-RUN` kroku przy `VERDICT undecided`, wynik `restart` i `errors` czytany przez `check-browserhost-e2e.ps1`): `not-applicable`, powód `live checks off`. Brak `-SelfTest`, brak `Category=Desktop`, żadnej aplikacji, Edge ani Netflix.
+
 ## Auto Run Result
 
-Status: ready-for-dev. Etap planu (bmad-build-auto, `3.8 full. Halt after planning.`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `2e89491cdaafbd433eb7cafb98bb011fe0154159`. Plan przeszedł bramkę READY FOR DEVELOPMENT za pierwszym razem; route `full` (pinned), risk `low` (z wpisu, przegląd nie pokazał więcej). Warnings: brak.
+Status: built. Dev (bmad-build-auto, `3.8 full`), 2026-12-04, ran on ALDER. Wynik etapu planu (poniżej) zostaje jako historia.
+
+**Co zrobiono.** `check-browserhost-restart`, `-errors`, `-action` i `-reload` deklarują `$Steps` i drukują po jednej linii `STEP` na krok przez `Write-StepResult` (także przy wcześniejszym końcu biegu i przy `could not run`); każde wyjście `could not run` idzie przez `Stop-CouldNotRun` z `-Reason` i `-StepReason`. Self-testy `restart` i `errors` drukują linie `CASE` i mają przypadki `steps: ...` (6 i 8 na edycję). `tools/coverage-map.json` ma 23 nowe pozycje (18 `live-only`, 5 `gap`, owner `epic-luki-mapy`). W `reload` zmienna `$steps` (J4) to `$j4Changes`.
+
+**Pliki.** `tools/check-browserhost-restart.ps1`, `-errors.ps1`, `-action.ps1`, `-reload.ps1` (protokół kroków, `.DESCRIPTION`); `tools/coverage-map.json` (+23 pozycje); `tools/test-coverage-map.ps1` (komentarz). Commity `aecb2d7` i `577a939`. Plan: ten plik (zapis, tabele, przegląd).
+
+**Przegląd (thorough, 4 soczewki).** 21 ustaleń: high 0, medium 2, low 18, false 1. Patche: 1 (low: komentarz `.DESCRIPTION` `action` i `reload` o werdykcie `undecided`). Odroczone (3 wpisy w `deferred`): lint na zagnieżdżone `$steps` (ticket 3.22), brak stałego testu ścieżki could-not-run `action` i `reload` (DW-431), brak testu wczesnego przerwania czterech checków (DW-431). Odrzucone: 16 (każde z powodem w `## Review Triage Log`: wzorzec 3.3/3.7, decyzje planu, zakazy planu, intencja wyklucza `-SelfTest`, jedno `false`).
+
+**Weryfikacja.** Wszystkie polecenia z `## Verification` przeszły (tabela wyżej): AC 1–9 spełnione, żaden test czerwony, bramka jeden bieg, `GATE PASS`. `followup_review_recommended: false` (0 patchy `high`, 0 patchy `medium`).
+
+**Ryzyka resztkowe.** Ścieżka wczesnego przerwania (krok w toku `FAIL`, powód `lock`) i `could not run` w `action` i `reload` nie mają stałego testu (DW-431); żywy bieg nie był uruchamiany (live checks off), więc wynik kroku z `$problems` w żywym biegu jest sprawdzony tylko czytaniem diffu i przeglądem. Żaden nowy wpis w `deferred-work.md` (brak `DW-NEW-3.8-<k>`).
+
+**Decyzje (auto, 2026-12-04):** bieg `action`/`reload` na braku exe uznany za nie-żywy check (AC 3 zielone); poprawka komentarza z przeglądu bez zmiany działania; trzy ustalenia odroczone zamiast naprawy, bo plan i intencja wykluczają ich zakres.
+
+---
+
+Poprzedni wpis, etap planu — Status: ready-for-dev. Etap planu (bmad-build-auto, `3.8 full. Halt after planning.`), 2026-12-04, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `2e89491cdaafbd433eb7cafb98bb011fe0154159`. Plan przeszedł bramkę READY FOR DEVELOPMENT za pierwszym razem; route `full` (pinned), risk `low` (z wpisu, przegląd nie pokazał więcej). Warnings: brak.
 
 Decyzje (auto), szczegóły w Design Notes: kroki `restart` P1–P7 i `log`, `errors` A, A2, B, C, D, E (bez `log`), `action` 1–4 i `log`, `reload` 1–3 i `log`; krok z dzisiejszym werdyktem `undecided` ma `COULD-NOT-RUN` bez powodu; strażnik AST w bramce zostaje ticketowi 3.22, a `verify` tego ticketu dla `action` i `reload` spełnia polecenie AST z przypadkiem ujemnym; `$steps` w `reload` dostaje nazwę `$j4Changes` (kolizja z `$Steps`); 23 pozycje mapy: 18 `live-only`, 5 `gap` (owner `epic-luki-mapy`), 0 `covered`, bez `needsPerson`.
