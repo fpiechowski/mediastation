@@ -22,6 +22,9 @@
     DW-368 (ticket 13.12): after the checks, when the folder has `*.test.mjs` files (no subfolders), one run `node --test <the files>` goes through the
     same time limit and prints `PASS|FAIL node --test <s> s`. A FAIL of it (a red test, a time-out, or no `node.exe`) is a failed run, so exit code 1. The
     `-List` output stays the list of checks. The tests need no browser and no account: they run on stubs.
+    Ticket 3.6 (AD-22): the same run also writes the JUnit report of `node --test` to `<OutputDir>\node-test.junit.xml` (reporter `junit`; the console keeps the `spec`
+    reporter, which is the console format of `node --test` on a terminal, set by name so that it does not depend on the Node version). The gate reads that file to make the inventory of the
+    runner `node`. The exit code and the line `PASS|FAIL node --test <s> s` do not change.
 
 .PARAMETER ToolsDir
     The folder searched for checks (default: the folder of this script).
@@ -33,7 +36,7 @@
     The time limit of one run (default 30; a fraction is allowed, so a self-test can run the runner on a check that hangs).
 
 .PARAMETER OutputDir
-    Ticket 2.5: a folder for the output files of the runs (`<check>-<edition>.out.txt` and `.err.txt`, and `node-test.out.txt` and `.err.txt`). The runner
+    Ticket 2.5: a folder for the output files of the runs (`<check>-<edition>.out.txt` and `.err.txt`, `node-test.out.txt` and `.err.txt`, and the JUnit report `node-test.junit.xml`). The runner
     creates it when it does not exist and does not delete it, so a caller can read the whole output of a run that passed (the console shows the output of a
     FAIL only). Without it the files go to a temporary folder that the runner deletes at the end.
 
@@ -187,7 +190,8 @@ try {
             $run = [pscustomobject]@{ Started = $false; Ok = $false; Seconds = 0.0; Code = $null; TimedOut = $false; StartError = 'node.exe not found'; Output = @() }
         }
         else {
-            $nodeArguments = '--test ' + ((@($nodeFiles | ForEach-Object { '"{0}"' -f $_.FullName })) -join ' ')
+            # Ticket 3.6 (AD-22): the console keeps the spec reporter; the junit reporter writes node-test.junit.xml, the source of the inventory of the runner `node`.
+            $nodeArguments = ('--test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination="{0}" ' -f (Join-Path $tempDir 'node-test.junit.xml')) + ((@($nodeFiles | ForEach-Object { '"{0}"' -f $_.FullName })) -join ' ')
             $run = Invoke-TimedChild -FilePath $nodeCommand.Source -ArgumentList $nodeArguments -OutPath (Join-Path $tempDir 'node-test.out.txt') -ErrPath (Join-Path $tempDir 'node-test.err.txt')
         }
         $results.Add([pscustomobject]@{ Check = 'node --test'; Edition = ''; Seconds = $run.Seconds; Ok = $run.Ok })
