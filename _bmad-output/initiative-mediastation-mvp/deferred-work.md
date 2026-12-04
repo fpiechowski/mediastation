@@ -4668,7 +4668,7 @@ reason: Zaślepki self-testu bramki piszą raporty ręcznie w kształcie, który
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
 
-### DW-NEW-3.7-1: Żywa ścieżka checku bez szwu `-Io` (od 3.7: trzy checki browserhosta) nie ma biegu na fałszywych faktach dla linii `STEP` w ścieżkach `PASS`, `FAIL`, `run aborted` i `lock`.
+### DW-431: Żywa ścieżka checku bez szwu `-Io` (od 3.7: trzy checki browserhosta) nie ma biegu na fałszywych faktach dla linii `STEP` w ścieżkach `PASS`, `FAIL`, `run aborted` i `lock`.
 origin: 3.7 (kroki i mapa: check-browserhost-tracer, -cdp-reset i -reconnect), 2026-12-04 (auto), Dev 3.7; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-browserhost-tracer.ps1`, `tools/check-browserhost-reconnect.ps1`, `tools/check-browserhost-cdp-reset.ps1` (część żywa: `Write-StepResult`, `Write-MissingSteps`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-browserhost-tracer-cdp-reset-i-reconnect-plan.md` (`## Design Notes`)
