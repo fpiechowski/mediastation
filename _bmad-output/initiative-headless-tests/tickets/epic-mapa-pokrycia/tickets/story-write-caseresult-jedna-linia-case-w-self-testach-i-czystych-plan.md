@@ -3,7 +3,7 @@ title: 'Write-CaseResult: jedna linia CASE w self-testach i czystych checkach'
 type: feature
 ticket: 4
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: '072fc448eb4e2fb0c6b0e46e3348924334c64ef0'
 route: full
 route_source: pinned
