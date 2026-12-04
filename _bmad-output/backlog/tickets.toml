@@ -1,5 +1,5 @@
-# Backlog counter; standalone tickets here have no entries, except 25-33 (2026-12-01 to 2026-12-05, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 34
+# Backlog counter; standalone tickets here have no entries, except 25-34 (2026-12-01 to 2026-12-05, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
+next_id = 35
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -105,3 +105,15 @@ verify = "Na bieżącej maszynie bramka (`pwsh -NoProfile -File tools/run-gates.
 hitl = false
 refine = true
 risk = "medium"
+references = [".github/workflows/release.yml", "tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs", "docs/release.md", "_bmad-output/research-release-strategy/research-release-strategy.md, §6"]
+
+[[entry]]
+id = 34
+type = "story"
+title = "Build `rc` sprawdza prawdziwy `config\` urządzenia bez uruchamiania aplikacji (`--check-config`)"
+description = "Decyzja użytkownika (2026-12-05), strategia wydań a1 i reguła P7. `--smoke` ani `ConfigValidation` same nie wystarczają: żaden tryb nie czyta configu z wybranego katalogu bez UI. Nowy tryb `MediaStation.exe --check-config [<katalog>]`: bez mutexu, logu i okna; kod 0 albo 6 (`ConfigInvalid`) i lista błędów na stdout. Krok opisany w `docs/release.md`."
+verify = "Na bieżącej maszynie bramka (`GATE PASS`) z testami parsera i trybu na fixturach `tools/samples/config/` i `invalid/`, które padają na asercji na bazie ze stubem (nie błędem kompilacji). Config prawdziwego urządzenia: `not-applicable`, powód `live checks off`; nie leży na tej maszynie."
+hitl = false
+refine = true
+risk = "medium"
+references = ["src/MediaStation.Core/Cli/CliArgs.cs", "src/MediaStation.Core/Cli/StartDecision.cs", "src/MediaStation.Core/Cli/ExitCode.cs", "src/MediaStation.Core/Config/ConfigPreflight.cs", "docs/release.md", "_bmad-output/research-release-strategy/research-release-strategy.md, §6"]
