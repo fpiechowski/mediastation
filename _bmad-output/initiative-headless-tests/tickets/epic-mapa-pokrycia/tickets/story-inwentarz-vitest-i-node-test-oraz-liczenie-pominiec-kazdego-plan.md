@@ -3,7 +3,7 @@ title: 'Inwentarz Vitest i node --test oraz liczenie pominięć każdego runnera
 type: feature
 ticket: 6
 created: '2026-12-04'
-status: built
+status: done
 baseline_revision: 'dd464292a45ffd242a7fa25dc15389c4377c6995'
 route: full
 route_source: pinned
