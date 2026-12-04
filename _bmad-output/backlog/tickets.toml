@@ -1,5 +1,5 @@
-# Backlog counter; standalone tickets here have no entries, except 25-32 (2026-12-01 to 2026-12-04, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 33
+# Backlog counter; standalone tickets here have no entries, except 25-33 (2026-12-01 to 2026-12-05, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
+next_id = 34
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -93,3 +93,15 @@ hitl = false
 refine = true
 risk = "medium"
 references = ["tests/MediaStation.Core.Tests/MoonlightHostTests.cs", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-420"]
+
+# Bilety ze strategii wydań (decyzja użytkownika, 2026-12-05): a1, reguły P3, P6, P7. Backlog, bez epiku, bez pierwszeństwa; przed następnym wydaniem.
+
+[[entry]]
+id = 33
+type = "story"
+title = "`release.yml`: tag spoza `master` i `release/*` zatrzymuje workflow, a wydanie stabilne jest jawnie „latest”"
+description = "Decyzja użytkownika (2026-12-05), strategia wydań a1 i reguła P6. Krok po odczycie wersji sprawdza, że commit tagu jest przodkiem `origin/master` albo `origin/release/*`; inaczej workflow staje przed bramką. Wydanie stabilne dostaje `--latest` (gh 2.88), wydanie z sufiksem zostaje `--prerelease`. Tagi z `master` działają jak dziś (`v0.3.0`)."
+verify = "Na bieżącej maszynie bramka (`pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>`, `GATE PASS`) z nowymi testami `ReleaseWorkflowTests` na tekście i fixturach `release.yml`, które padają na starym pliku asercją (nie błędem kompilacji): krok pochodzenia tagu, jego miejsce przed bramką, pełna historia checkoutu, `--latest` tylko bez sufiksu. Bieg workflow: `not-applicable`, powód `live checks off`; sprawdza go użytkownik przy następnym wydaniu."
+hitl = false
+refine = true
+risk = "medium"
