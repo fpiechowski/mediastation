@@ -108,6 +108,8 @@ On a wakeup, `list_spawned_sessions`, then for each session you launched that ha
 | idle otherwise, without a handoff | one `send_prompt` (`messageKind: "instruction"`): "finish the task and send the `[handoff]` from your brief"; the second time, your Lead's re-drive, or `Status: blocked` with the reason "stopped twice without a handoff" |
 | an error | `get_session_result` for what failed (on a stage session only: a Lead's result is too large to read); relaunch once with the same brief plus what failed; a second error is `blocked` |
 
+On a wakeup, also run `cleanup_worktree.py` again for each path on the `leftover folders:` line of your state file (`{core}/references/doc-merges.md`, "Removing a worktree"). A leftover alone is no reason to schedule a wakeup.
+
 Schedule the next wakeup only while a session you launched is still working; nothing to wait for but the user, nothing to schedule.
 
 Never poll: no loop of `get_session_status`, sleeps or `consume_session_inbox`. Between reports and wakeups, end your turn.

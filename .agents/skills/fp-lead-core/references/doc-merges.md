@@ -48,7 +48,15 @@ Merge only what you have checked. One merge at a time: when another Lead is merg
 5. Check the result, not only the text merge:
    - `uv run _bmad/method/scripts/tickets.py status` (through the project's wrapper, as `{core}/references/tickets.md` says) reports no error;
    - read the diff of each shared document the branch changed (the architecture, the initiative file, `deferred-work.md`): look for two statements that contradict each other, a number used twice, and a reference to something that was removed. A finding is not a reason to undo the merge; fix it with a follow-up session of the owner skill, or under `Open`.
-6. On a tracker store send the row of `push <tickets ref>` as `tickets.md` says, when the branch changed a ticket's state. Remove the worktree and its branch.
+6. On a tracker store send the row of `push <tickets ref>` as `tickets.md` says, when the branch changed a ticket's state. Remove the worktree and its branch as "Removing a worktree" below says.
+
+## Removing a worktree
+
+After a merge, in the main checkout: `uv run {core}/scripts/cleanup_worktree.py --worktree <worktree path> --branch <branch>`. An idle session whose working folder is the worktree can hold the folder until Windows releases it (backlog-35, 2026-12-05).
+
+- `leftover: true`: not a failure. Write the path and branch on a `leftover folders:` line of your state file. Run the script again for it at your next wakeup or merge. Remove the entry when the result says `removed: true`. Your last handoff names the folders still left, as a note.
+- `refused` (exit 2): the script changed nothing. Read the reason. Uncommitted work or another branch in the worktree: find out whose they are; do not remove them. Write it under `Open`.
+- `branch_state` `not-merged`, `checked-out` or `error`: the branch stays. Check that the merge landed, and write the branch under `Open`. Do not delete it with `-D`.
 
 A branch that cannot be merged after one return to its session: ask the session to rebase on `master` again with the new facts. A second failure goes under `Open` of your handoff.
 
