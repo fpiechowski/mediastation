@@ -43,6 +43,7 @@ Merge as `doc-merges.md` ("On a handoff: the merge") says: steps 1 to 3 and the 
 
 After the merge:
 
+- Remove the worktree and its branch as `doc-merges.md` ("Removing a worktree") says, also when you skip step 6.
 - A skill folder added or removed (`skills_added`, `skills_removed`): run `uv run {core}/scripts/sync_skill_junctions.py --root <main checkout> --apply`, because no session sees a skill with no junction in `.claude/skills`. Done when `errors` is empty. Name each `foreign` entry under `Open`; it is not yours to change.
 - A script the Leads or their sessions run reaches at once every session that calls it from the main checkout: `{core}/scripts/*` in every session, worktrees included, and a `tools/` script called by its main-checkout path (as the `Base script:` line); a worktree's own `tools/` copy stays old until its branch merges `master`. Keep its old arguments and output working, or merge it only while no Lead that runs it is in flight.
 

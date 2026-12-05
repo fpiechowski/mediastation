@@ -56,4 +56,5 @@ When the build is done and the acceptance is `clear` or waits for the user, send
 - the build metrics, as printed: `uv run {core}/scripts/build_metrics.py summary --metrics <backlog folder>/build-metrics.jsonl --limits-dir "{workflow.briefs_folder}"`;
 - the acceptance plan's path and state;
 - the `(auto)` decisions with the sessions that took them, and any `hitl` flag you dropped;
+- the worktree folders still left after one more `cleanup_worktree.py` run;
 - under `Open`, every change above your scope with its skill, and every `process:` line from your Ticket Leads' handoffs and your own findings (`{core}/SKILL.md`, "Process requests").
