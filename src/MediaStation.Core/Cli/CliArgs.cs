@@ -12,7 +12,7 @@ public abstract record CliMode
     {
     }
 
-    /// <summary>Nazwa trybu w logu: <c>run</c>, <c>smoke</c>, <c>calibrateInput</c>, <c>supervise</c>, <c>version</c> albo <c>applyVersion</c>.</summary>
+    /// <summary>Nazwa trybu w logu: <c>run</c>, <c>smoke</c>, <c>calibrateInput</c>, <c>supervise</c>, <c>version</c>, <c>applyVersion</c> albo <c>checkConfig</c>.</summary>
     public abstract string LogName { get; }
 
     /// <summary>Zwykły start: config, snapshot i okno shella.</summary>
@@ -63,6 +63,17 @@ public abstract record CliMode
     {
         public override string LogName => "version";
     }
+
+    /// <summary>
+    /// <c>--check-config [&lt;directory&gt;]</c> (backlog-34, rule P7 of the release strategy): read the three config files, validate them with
+    /// <c>ConfigValidation</c>, print the errors on stdout and exit with <see cref="ExitCode.Ok"/> or <see cref="ExitCode.ConfigInvalid"/>.
+    /// <paramref name="Directory"/> is the folder to read; null reads the <c>config\</c> of the installed app. It holds no instance mutex,
+    /// writes no log entry, writes nothing in the folder and opens no window.
+    /// </summary>
+    public sealed record CheckConfig(string? Directory) : CliMode
+    {
+        public override string LogName => "checkConfig";
+    }
 }
 
 /// <summary>Wynik <see cref="CliArgs.Parse"/>: rozpoznany tryb albo polski powód odrzucenia.</summary>
@@ -81,7 +92,7 @@ public abstract record CliParseResult
 /// Czysty parser argumentów CLI (AD-3: bez I/O). Rozpoznaje dokładnie te kształty, z rozróżnianiem wielkości liter:
 /// brak argumentów → <see cref="CliMode.Run"/>; <c>--calibrate-input</c> i <c>--calibrate-input --pick-keyboard</c> → <see cref="CliMode.CalibrateInput"/>
 /// (<c>--pick-keyboard</c> anywhere else is an unknown or an extra argument);
-/// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>; <c>--supervise</c> i <c>--supervise --rollback-to &lt;wersja&gt;</c> → <see cref="CliMode.Supervise"/>; <c>--apply-version &lt;ścieżka&gt;</c> → <see cref="CliMode.ApplyVersion"/>; <c>--version</c> → <see cref="CliMode.Version"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
+/// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>; <c>--supervise</c> i <c>--supervise --rollback-to &lt;wersja&gt;</c> → <see cref="CliMode.Supervise"/>; <c>--apply-version &lt;ścieżka&gt;</c> → <see cref="CliMode.ApplyVersion"/>; <c>--check-config</c> i <c>--check-config &lt;folder&gt;</c> → <see cref="CliMode.CheckConfig"/>; <c>--version</c> → <see cref="CliMode.Version"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
 /// z polskim powodem. <c>appId</c> musi spełniać <see cref="AppIdRule"/>, tak jak <c>id</c> w <c>apps.json</c>, więc
 /// <c>--smoke " "</c> nie jest trybem; to, czy taka aplikacja jest w <c>apps.json</c>, sprawdza dopiero tryb Smoke.
 /// </summary>
@@ -101,6 +112,8 @@ public static class CliArgs
     public const string RollbackToFlag = "--rollback-to";
 
     public const string ApplyVersionFlag = "--apply-version";
+
+    public const string CheckConfigFlag = "--check-config";
 
     private const string MissingAppIdReason = "brak appId po --smoke";
     private const string EmptyAppIdReason = "appId nie może być pusty";
@@ -171,7 +184,7 @@ public static class CliArgs
             }
 
             var path = args[1];
-            if (path is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag)
+            if (path is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag or CheckConfigFlag)
             {
                 return new CliParseResult.Invalid(DuplicateModeReason);
             }
@@ -183,6 +196,29 @@ public static class CliArgs
 
             return args.Count == 2
                 ? new CliParseResult.Parsed(new CliMode.ApplyVersion(path))
+                : new CliParseResult.Invalid(ExtraArgumentReason(args, 2));
+        }
+
+        if (args[0] == CheckConfigFlag)
+        {
+            if (args.Count == 1)
+            {
+                return new CliParseResult.Parsed(new CliMode.CheckConfig(null));
+            }
+
+            var folder = args[1];
+            if (folder is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag or CheckConfigFlag)
+            {
+                return new CliParseResult.Invalid(DuplicateModeReason);
+            }
+
+            if (string.IsNullOrWhiteSpace(folder) || folder[0] == '-')
+            {
+                return new CliParseResult.Invalid("--check-config needs a path to a config folder");
+            }
+
+            return args.Count == 2
+                ? new CliParseResult.Parsed(new CliMode.CheckConfig(folder))
                 : new CliParseResult.Invalid(ExtraArgumentReason(args, 2));
         }
 
@@ -201,7 +237,7 @@ public static class CliArgs
             }
 
             var appId = args[1];
-            if (appId is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag)
+            if (appId is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag or CheckConfigFlag)
             {
                 return new CliParseResult.Invalid(DuplicateModeReason);
             }
@@ -230,7 +266,7 @@ public static class CliArgs
     }
 
     private static string ExtraArgumentReason(IReadOnlyList<string> args, int index) =>
-        args[index] is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag or RollbackToFlag
+        args[index] is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag or CheckConfigFlag or RollbackToFlag
             ? DuplicateModeReason
             : $"nadmiarowy argument: {args[index]}";
 

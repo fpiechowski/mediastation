@@ -272,6 +272,73 @@ public class CliArgsTests
         Assert.Equal("tryb podano więcej niż raz", InvalidReason("--supervise", "--apply-version"));
         Assert.Equal("tryb podano więcej niż raz", InvalidReason("--version", "--apply-version"));
     }
+
+    // ── --check-config (backlog-34) ───────────────────────────────────────────
+
+    [Fact]
+    public void Check_config_without_a_folder_is_check_config_mode_with_no_directory()
+    {
+        var mode = ParsedMode("--check-config");
+
+        var check = Assert.IsType<CliMode.CheckConfig>(mode);
+        Assert.Null(check.Directory);
+        Assert.Equal("checkConfig", mode.LogName);
+    }
+
+    [Fact]
+    public void Check_config_with_a_folder_carries_the_folder()
+    {
+        var mode = ParsedMode("--check-config", @"C:\x\config");
+
+        var check = Assert.IsType<CliMode.CheckConfig>(mode);
+        Assert.Equal(@"C:\x\config", check.Directory);
+        Assert.Equal("checkConfig", mode.LogName);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    [InlineData("-x")]
+    public void Check_config_with_an_empty_folder_or_a_dash_is_invalid(string folder)
+    {
+        Assert.Equal("--check-config needs a path to a config folder", InvalidReason("--check-config", folder));
+    }
+
+    [Theory]
+    [InlineData("--version")]
+    [InlineData("--smoke")]
+    [InlineData("--supervise")]
+    [InlineData("--apply-version")]
+    [InlineData("--calibrate-input")]
+    [InlineData("--check-config")]
+    public void Check_config_followed_by_a_mode_is_a_repeated_mode(string flag)
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason("--check-config", flag));
+    }
+
+    [Fact]
+    public void Check_config_with_an_extra_argument_is_invalid()
+    {
+        Assert.Equal("nadmiarowy argument: y", InvalidReason("--check-config", @"C:\x", "y"));
+    }
+
+    [Theory]
+    [InlineData("--smoke", "netflix", "--check-config")]
+    [InlineData("--apply-version", @"C:\v", "--check-config")]
+    [InlineData("--version", "--check-config")]
+    [InlineData("--supervise", "--check-config")]
+    [InlineData("--calibrate-input", "--check-config")]
+    public void A_mode_followed_by_check_config_is_a_repeated_mode(params string[] args)
+    {
+        Assert.Equal("tryb podano więcej niż raz", InvalidReason(args));
+    }
+
+    [Fact]
+    public void Check_config_flag_is_case_sensitive()
+    {
+        Assert.Equal("nieznany argument: --Check-Config", InvalidReason("--Check-Config"));
+    }
+
     [Fact]
     public void Version_flag_is_case_sensitive()
     {

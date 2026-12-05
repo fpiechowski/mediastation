@@ -27,6 +27,9 @@
   -->
   <ItemGroup>
     <Compile Include="..\..\src\MediaStation.App\Config\AppIcons.cs" Link="App\AppIcons.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Config\CheckConfigMode.cs" Link="App\CheckConfigMode.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Config\ConfigFileReader.cs" Link="App\ConfigFileReader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\DataPaths.cs" Link="App\DataPaths.cs" />
     <Compile Include="..\..\src\MediaStation.App\Diagnostics\UiHang.cs" Link="App\UiHang.cs" />
     <Compile Include="..\..\src\MediaStation.App\Diagnostics\DebugCrashSchedule.cs" Link="App\DebugCrashSchedule.cs" />
     <Compile Include="..\..\src\MediaStation.App\TeardownSequence.cs" Link="App\TeardownSequence.cs" />
