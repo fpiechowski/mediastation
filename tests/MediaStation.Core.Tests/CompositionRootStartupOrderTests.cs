@@ -241,18 +241,24 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
+        // Backlog-34: the read and the resolution live in one helper, `ResolveDataRoot()`, which the regular start and `--check-config` both call, so
+        // there is one reader of install.json and one `SpecialFolder.LocalApplicationData`. The regular start calls it as `var resolution = ResolveDataRoot();`.
+        var helper = source.IndexOf("DataRootResolution ResolveDataRoot()", StringComparison.Ordinal);
         var read = source.IndexOf("InstallFileReader.Read(", StringComparison.Ordinal);
         var resolve = source.IndexOf("DataRootResolution.Resolve(", StringComparison.Ordinal);
+        var call = source.IndexOf("var resolution = ResolveDataRoot();", StringComparison.Ordinal);
         var invalid = source.IndexOf("ExitCode.InstallInvalid", StringComparison.Ordinal);
         var paths = source.IndexOf("_paths = new DataPaths(", StringComparison.Ordinal);
         var log = source.IndexOf("new JsonLinesLog(", StringComparison.Ordinal);
         var mutex = source.IndexOf("SingleInstance.TryAcquire(", StringComparison.Ordinal);
 
-        Assert.True(read >= 0 && resolve > read, "the file is read, then resolved");
-        Assert.True(invalid > resolve, "an invalid resolution ends the process");
+        Assert.True(helper >= 0 && read > helper && resolve > read, "the helper reads the file, then resolves it");
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"InstallFileReader\.Read\("));
+        Assert.True(call >= 0 && invalid > call, "the regular start takes the resolution from the helper, then checks it");
         Assert.True(paths > invalid, "the paths are set only for a valid resolution");
         Assert.True(log > paths, "the log is created after the data root is known");
         Assert.True(mutex > log, "the mutex comes after the log");
+        Assert.True(helper > mutex, "the helper stands after Start, so the order above is the order of the calls in Start");
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"SpecialFolder\.LocalApplicationData"));
         Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"new JsonLinesLog\("));
     }
@@ -348,10 +354,10 @@ public class CompositionRootStartupOrderTests
         var start = source.IndexOf("public static void Start(", StringComparison.Ordinal);
         Assert.True(start >= 0, "no Start method");
         var versionRequest = source.IndexOf("if (StartDecision.IsVersionRequest(", start, StringComparison.Ordinal);
-        var installRead = source.IndexOf("InstallFileReader.Read(", start, StringComparison.Ordinal);
+        var installRead = source.IndexOf("var resolution = ResolveDataRoot();", start, StringComparison.Ordinal);
 
         Assert.True(versionRequest >= 0, "no `if (StartDecision.IsVersionRequest(` in Start");
-        Assert.True(installRead >= 0, "no InstallFileReader.Read( in Start");
+        Assert.True(installRead >= 0, "no `var resolution = ResolveDataRoot();` in Start (the one reader of install.json)");
         Assert.True(versionRequest < installRead, "the version request must be answered before install.json is read");
 
         // The block must print, shut down and return, with no log, mutex or install.json inside it.
@@ -365,6 +371,65 @@ public class CompositionRootStartupOrderTests
         {
             Assert.DoesNotContain(forbidden, block, StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// Backlog-34: <c>--check-config</c> has no side effect. Its branch in <c>Start</c> stands before the regular start reads <c>install.json</c>,
+    /// creates the log and takes the mutex, so it works while MediaStation runs and writes no log entry. The folder form never touches
+    /// <c>install.json</c>; the form without a folder gets the data root only through the one <c>ResolveDataRoot</c> helper that the regular start
+    /// also uses (plan D1, D2), so there is still one place that reads <c>install.json</c> and asks for the local data folder.
+    /// </summary>
+    [Fact]
+    public void The_check_config_request_is_answered_before_the_regular_start_reads_install_json_opens_the_log_or_takes_the_mutex()
+    {
+        var source = ReadCompositionRoot();
+
+        var start = source.IndexOf("public static void Start(", StringComparison.Ordinal);
+        Assert.True(start >= 0, "no Start method");
+        var request = source.IndexOf("if (StartDecision.TryGetCheckConfig(", start, StringComparison.Ordinal);
+        Assert.True(request >= 0, "no `if (StartDecision.TryGetCheckConfig(` in Start");
+
+        var regularResolve = source.IndexOf("var resolution = ResolveDataRoot();", start, StringComparison.Ordinal);
+        var log = source.IndexOf("new JsonLinesLog(", start, StringComparison.Ordinal);
+        var mutex = source.IndexOf("SingleInstance.TryAcquire(", start, StringComparison.Ordinal);
+        Assert.True(regularResolve > request, "the check-config branch must come before the regular start resolves the data root");
+        Assert.True(log > request, "the check-config branch must come before the log is created");
+        Assert.True(mutex > request, "the check-config branch must come before the mutex");
+
+        // The block runs the mode, shuts down and returns, with no log, mutex, window or install.json read of its own inside it.
+        var run = source.IndexOf("CheckConfigMode.Run(", request, StringComparison.Ordinal);
+        var shutdown = source.IndexOf("app.Shutdown(", request, StringComparison.Ordinal);
+        var returns = source.IndexOf("return;", request, StringComparison.Ordinal);
+        Assert.True(run > request, "the check-config block does not call CheckConfigMode.Run(");
+
+        // The wiring that no process test reaches: the folder the parser took, stdout, and the code of the mode become the process exit code.
+        Assert.Contains("var checkCode = CheckConfigMode.Run(checkFolder, ResolveDataRoot, Console.Out);", source, StringComparison.Ordinal);
+        Assert.Contains("app.Shutdown((int)checkCode);", source, StringComparison.Ordinal);
+        Assert.Contains("if (StartDecision.TryGetCheckConfig(args, out var checkFolder))", source, StringComparison.Ordinal);
+        Assert.True(shutdown > run, "app.Shutdown( must follow CheckConfigMode.Run( in the check-config block");
+        Assert.True(returns > shutdown, "return; must follow app.Shutdown( in the check-config block");
+        Assert.True(returns < regularResolve, "the check-config block must end before the regular start");
+        Assert.True(
+            string.IsNullOrWhiteSpace(source.Substring(shutdown, returns - shutdown).Split(';', 2)[1]),
+            "nothing may run between app.Shutdown( and return;");
+        var block = source.Substring(request, returns - request);
+        foreach (var forbidden in new[]
+                 {
+                     "InstallFileReader", "DataRootResolution.Resolve", "SpecialFolder", "JsonLinesLog", "SingleInstance", "log.",
+                     "AttachStopLogging", "AttachLifecycleLogging", "ShellWindow", "InputHub",
+                 })
+        {
+            Assert.DoesNotContain(forbidden, block, StringComparison.Ordinal);
+        }
+
+        // The decision arm keeps the mode out of StartRun, and the helper is the only reader of install.json.
+        Assert.Contains("decision is StartDecision.CheckConfig", source, StringComparison.Ordinal);
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"InstallFileReader\.Read\("));
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"DataRootResolution\.Resolve\("));
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Count(source, @"SpecialFolder\.LocalApplicationData"));
+        var helper = source.IndexOf("DataRootResolution ResolveDataRoot()", StringComparison.Ordinal);
+        Assert.True(helper > returns, "no ResolveDataRoot() helper");
+        Assert.True(source.IndexOf("InstallFileReader.Read(", StringComparison.Ordinal) > helper, "install.json is read only inside the helper");
     }
 
     /// <summary>

@@ -1,7 +1,7 @@
 namespace MediaStation.Core.Cli;
 
 /// <summary>
-/// The exit codes of the <c>MediaStation.exe</c> process: one dictionary for the author modes, <c>--smoke</c>, <c>--supervise</c>
+/// The exit codes of the <c>MediaStation.exe</c> process: one dictionary for the author modes, <c>--smoke</c>, <c>--check-config</c>, <c>--supervise</c>
 /// and <c>--apply-version</c>.
 /// </summary>
 /// <remarks>
@@ -30,7 +30,8 @@ public enum ExitCode
 
     /// <summary>
     /// The config did not pass validation in a mode without an error screen (<c>--calibrate-input</c>, <c>--smoke</c>); the process
-    /// ends after the <c>configError</c> entries, with no further work of the mode.
+    /// ends after the <c>configError</c> entries, with no further work of the mode. <c>--check-config</c> also returns it, for a missing,
+    /// unreadable or invalid file of the checked folder; it writes no <c>configError</c> entries, one stdout line per error instead.
     /// </summary>
     ConfigInvalid = 6,
 
@@ -56,7 +57,8 @@ public enum ExitCode
     /// <summary>
     /// <c>..\install.json</c> exists but is unreadable or invalid (AD-17). The process writes no log entry at all (it has no
     /// data root to write it to) and the supervisor does not restart it: a restart cannot repair the file. The repair is
-    /// <c>install.ps1</c>, which rewrites it.
+    /// <c>install.ps1</c>, which rewrites it. <c>--check-config</c> without a folder returns it too, with one stdout line, when it cannot
+    /// resolve the data root; <c>--check-config &lt;folder&gt;</c> does not read <c>install.json</c>.
     /// </summary>
     InstallInvalid = 10,
 

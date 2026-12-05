@@ -88,11 +88,20 @@ public static class CompositionRoot
             return;
         }
 
+        // Backlog-34: `--check-config [<folder>]` reads the config files, prints the errors and exits with Ok or ConfigInvalid.
+        // Like `--version` it stands before the regular start: no mutex, no window, no entry in the application journal, nothing written
+        // in the folder. The form with no folder resolves the data root through the same helper as the regular start; a folder is read as it is.
+        if (StartDecision.TryGetCheckConfig(args, out var checkFolder))
+        {
+            var checkCode = CheckConfigMode.Run(checkFolder, ResolveDataRoot, Console.Out);
+            app.Shutdown((int)checkCode);
+            return;
+        }
+
         // AD-17: install.json beside the version folder is the only source of a data root other than the default. An invalid
         // file ends the process before any log entry or mutex (there is no data root to write to), and the supervisor does
         // not restart it. Supervisor and child both go through this path.
-        var installFile = InstallFileReader.Read(InstallFileReader.PathBesideVersionFolder(AppContext.BaseDirectory));
-        var resolution = DataRootResolution.Resolve(installFile, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+        var resolution = ResolveDataRoot();
         if (resolution is not DataRootResolution.Resolved resolved)
         {
             app.Shutdown((int)ExitCode.InstallInvalid);
@@ -126,6 +135,13 @@ public static class CompositionRoot
         {
             // Not reached in practice: IsVersionRequest ends `--version` at the top of Start. The arm keeps the mode out of StartRun.
             ReportVersion(app);
+            return;
+        }
+
+        if (decision is StartDecision.CheckConfig)
+        {
+            // Not reached in practice: TryGetCheckConfig ends `--check-config` before the data root is resolved. The arm keeps the mode out of StartRun.
+            app.Shutdown((int)ExitCode.InvalidArguments);
             return;
         }
 
@@ -779,6 +795,16 @@ public static class CompositionRoot
         var versionDir = baseDirectory.TrimEnd('\\', '/');
         var installRoot = Path.GetDirectoryName(versionDir);
         return installRoot is null ? null : new InstallContext(installRoot, Path.GetFileName(versionDir), info.TaskName);
+    }
+
+    /// <summary>
+    /// The data root of this process (AD-17): <c>install.json</c> beside the version folder, read once and resolved with the local data folder.
+    /// The regular start and `--check-config` without a folder both call it, so there is one place that reads <c>install.json</c>.
+    /// </summary>
+    private static DataRootResolution ResolveDataRoot()
+    {
+        var installFile = InstallFileReader.Read(InstallFileReader.PathBesideVersionFolder(AppContext.BaseDirectory));
+        return DataRootResolution.Resolve(installFile, Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
     }
 
     private static void ReportVersion(Application app)

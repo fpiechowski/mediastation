@@ -49,6 +49,12 @@ public abstract record StartDecision
     /// </summary>
     public sealed record ReportVersion : StartDecision;
 
+    /// <summary>
+    /// <c>--check-config [&lt;folder&gt;]</c> (backlog-34): read the config files, print the errors and exit. App runs it before <c>install.json</c>
+    /// of the regular start, the log and the mutex (see <see cref="TryGetCheckConfig"/>); this arm keeps the mode from falling through to <see cref="Run"/>.
+    /// </summary>
+    public sealed record CheckConfig(string? Directory) : StartDecision;
+
     /// <summary>Zakończenie procesu z wpisem logu <paramref name="Msg"/> i kodem <paramref name="Code"/>.</summary>
     public sealed record Exit(
         ExitCode Code,
@@ -59,7 +65,8 @@ public abstract record StartDecision
     /// <summary>
     /// Rozstrzyga start bez I/O: <paramref name="tryAcquireInstance"/> (mutex w App) jest wołane wyłącznie po
     /// poprawnym parse, więc złe argumenty nie blokują się na działającej instancji. Never called for
-    /// <see cref="CliMode.Supervise"/> (AD-2: the supervisor holds no mutex, so that its child can take it) and <see cref="CliMode.ApplyVersion"/> (the running child holds it).
+    /// <see cref="CliMode.Supervise"/> (AD-2: the supervisor holds no mutex, so that its child can take it), <see cref="CliMode.ApplyVersion"/> (the running child holds it),
+    /// <see cref="CliMode.Version"/> and <see cref="CliMode.CheckConfig"/> (both are read-only queries that work beside a running instance).
     /// </summary>
     public static StartDecision Decide(IReadOnlyList<string> args, Func<bool> tryAcquireInstance)
     {
@@ -92,6 +99,11 @@ public abstract record StartDecision
             return new ReportVersion();
         }
 
+        if (mode is CliMode.CheckConfig checkConfig)
+        {
+            return new CheckConfig(checkConfig.Directory);
+        }
+
         if (!tryAcquireInstance())
         {
             return new Exit(
@@ -112,6 +124,25 @@ public abstract record StartDecision
     }
 
     /// <summary>
+    /// True only for a valid <c>--check-config [&lt;folder&gt;]</c> argument list; <paramref name="directory"/> is then the folder, or null for the form
+    /// without one. App checks it in <c>Start</c> right after <c>--version</c>, before it reads <c>install.json</c>, so the check has no side effect
+    /// (no log entry, no mutex, no window) and runs while MediaStation runs. A wrong shape returns false and ends in <see cref="Exit"/> from <see cref="Decide"/>.
+    /// </summary>
+    public static bool TryGetCheckConfig(IReadOnlyList<string> args, out string? directory)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        if (CliArgs.Parse(args) is CliParseResult.Parsed { Mode: CliMode.CheckConfig check })
+        {
+            directory = check.Directory;
+            return true;
+        }
+
+        directory = null;
+        return false;
+    }
+
+    /// <summary>
     /// True only for the exact argument list <c>["--version"]</c>. App checks it first in <c>Start</c>, before it reads
     /// <c>install.json</c>, so the version query has no side effect (no log entry, no mutex, no window).
     /// </summary>
@@ -126,7 +157,7 @@ public abstract record StartDecision
     /// True only for the main mode (<see cref="CliMode.Run"/>: no arguments, the supervised child and a start without a supervisor).
     /// App then calls <c>DisableProcessWindowsGhosting</c> once, before the first window of the process (AD-8, AD-15; DW-31): a shell that does
     /// not answer for about 5 s then gets no <c>dwm</c> ghost window on top of it, so the low-level keyboard hook still sees Home. The other
-    /// modes (supervise, calibrate, smoke, apply-version, version) and invalid arguments never open the shell, so they leave the API alone.
+    /// modes (supervise, calibrate, smoke, apply-version, version, check-config) and invalid arguments never open the shell, so they leave the API alone.
     /// </summary>
     public static bool DisablesWindowGhosting(IReadOnlyList<string> args)
     {
