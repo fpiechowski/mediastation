@@ -4689,6 +4689,7 @@ severity: low
 reason: Bieg na fałszywych faktach (AD-22) to tu bieg checku jako dziecka, który kończy się przed jakimkolwiek działaniem na maszynie (brak exe, brak `page\runtime.js`, brak manifestu drivera, wolny port bez MediaStation). Self-test sprawdza więc tylko ścieżkę `could not run`: jedna linia `STEP <id> COULD-NOT-RUN` na krok, przed linią `VERDICT`. Ścieżki `PASS`, `FAIL` (krok przez `$problems`), `run aborted` (krok w toku `FAIL`, reszta `COULD-NOT-RUN`) i `lock` (zajęty `foreground.lock`: `STEP <id> COULD-NOT-RUN lock` w tracer i reconnect) biegną tylko w żywym biegu, który przy wyłączonych żywych checkach (`live_checks`) nie biegnie. Przypadek `lock` w self-teście kosztowałby 60-75 s na check i edycję (`Wait-ForegroundLock` czeka co 15 s do minimum `-LockWaitMinutes 1`), a ticket dopuszcza najwyżej ok. 15 s więcej dla kroku `selftests`. Szew `-Io` jak w `check-release-package` odrzucono: przebudowa żywej ścieżki z Win32, oknem i CDP to zmiana tego, co kroki robią, bez możliwości sprawdzenia. Pilnują: ledger `Write-StepResult` (druga linia kroku rzuca), `Write-MissingSteps` po `finally`, strażnik AST z 3.22 i przegląd. Dotyczy też checków 3.8-3.19 bez szwu. Zakres poprawki: szew w checku, gdy żywe checki wrócą, albo decyzja epiki, że to wystarcza.
 owner: epic-mapa-pokrycia (Epic Lead decyduje)
 status: open
+Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: test mapy (tryb ścisły) sprawdza na AST, że każdy krok z $Steps ma wywołanie Write-StepResult z literalnym id, że żywy check nie przypisuje $Steps drugi raz (także w funkcji) i nie używa Set-Variable, i że check z -SelfTest liczy linie STEP przez Get-StepLineProblems (sześć checków browserhosta dostało to w przypadku steps:; check-browserhost-e2e ma $transitions zamiast lokalnego $steps). Ścieżki PASS, FAIL, run aborted i lock żywej części nadal nie mają biegu na fałszywych faktach (koszt lock, brak szwu -Io). Commity 558c91aaa9714fd2e6a49f5c8d43f6427a081328 i 5f954db7a98c89d8f9bbfeab7f9df4c7a588937b.
 
 ### DW-432: Żywy bieg uruchomi pięć checków browserhosta dwa razy: osobno i jako fazy check-browserhost-e2e.
 origin: 3.9 (kroki i mapa: check-browserhost-e2e i -adopt), 2026-12-04 (auto), Plan 3.9; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4707,6 +4708,7 @@ severity: low
 reason: te cztery checki (3.7–3.8) wypisują linie kroków w `try`, a ich `finally` dodaje problemy (`cleanup: ...`, np. hash `page\runtime.js` w `restart`). Problem sprzątania daje tam kod 1 przy samych `STEP ... PASS`, a L7 czyta tylko linie `STEP`. `adopt` (3.9) ma na to krok `10`; `tracer`, `cdp-reset`, `reconnect` i `e2e` nie dodają problemów w `finally`. Zakres poprawki: problemy z `finally` dają `FAIL` ostatniego rozpoczętego kroku (wzór `Write-RunSteps` z 3.10, linie z faktów biegu po bloku `finally`) albo krok sprzątania z nagłówka (wzór kroku `10` z 3.9). Ticket 3.10 nie zmienia tych checków.
 owner: epic-mapa-pokrycia (Epic Lead decyduje: osobny ticket albo 3.22)
 status: open
+Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: bez testu i bez poprawki. Test ścieżki finally wymaga działającej aplikacji (action i reload nie mają -SelfTest, errors i restart mają tylko bieg could not run), a poprawka zmienia wynik kroku (problem z finally dałby FAIL kroku zamiast PASS): kryterium PASS, Boundaries epic-mapa-pokrycia. Decyzja o poprawce: Epic Lead.
 
 ### DW-435: `check-moonlight-host.ps1` rzuca wyjątek przy braku `MediaStation.exe`: kod 1 bez linii `VERDICT` i bez linii `STEP`.
 origin: 3.13 (kroki i mapa: check-moonlight-host i check-moonlight-return), 2026-12-04 (auto), Plan 3.13; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4716,6 +4718,7 @@ severity: low
 reason: DW-258 zmienił ten warunek na `VERDICT could not run` i kod 2 w `check-moonlight-return` i w checkach browserhosta, a `check-moonlight-host.ps1` nie jest na liście reguły `preconditions-could-not-run`. Brak publikacji czyta się tu jako FAIL, a żywy bieg (L7) nie dostaje żadnej linii `STEP` (`no-step-line`). Poprawka: `Stop-CouldNotRun` bez powodu, check na liście reguły, przypadek dziecka; zmienia kod wyjścia, więc nie w tickecie kroków.
 owner: epic-mapa-pokrycia (Epic Lead decyduje: osobny ticket albo 3.22)
 status: open
+Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: bez poprawki. Poprawka zmienia kod wyjścia (exit 1 na VERDICT could not run, exit 2): Boundaries epic-mapa-pokrycia. Żywy bieg czyta brak linii kroku jako could-not-run z powodem no-step-line (AD-22), więc werdykt kroku nie jest zły; kod wyjścia jest dla człowieka.
 
 ### DW-436: `check-audio-tiles.ps1` ma dwa wykluczające się tryby: żywy bieg uruchomi go dwa razy albo zostawi kroki `K`, `D`, `T` albo kroki przełączeń jako `NOT-APPLICABLE`.
 origin: 3.14 (kroki i mapa: check-audio-tiles), 2026-12-04 (auto), Plan 3.14; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4761,6 +4764,7 @@ severity: low
 reason: bramka stoi przed importem modułu (bez `Write-StepResult`), a przeniesienie importu zmienia kolejność instrukcji checku; brak pliku pomocnika to zepsuty checkout. Oba wyjścia nie są biegiem, ale AD-22 chce linii `STEP` w każdym wyjściu żywego checku. Ten sam kształt co wyjątki przed `try` (DW-431, DW-435).
 owner: epic-mapa-pokrycia (ticket 3.22, strażnik L0, razem z DW-431, DW-433, DW-435)
 status: open
+Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: bez poprawki, z tego samego powodu co DW-435 (zmiana kodu wyjścia albo wyjścia bramki -ForegroundApp, Boundaries epic-mapa-pokrycia). Kształt bramki -ForegroundApp (steps=[]) przypina już przypadek osk-entry-<powłoka>-web-foregroundapp-gate.
 
 ### DW-441: `check-home-s10.ps1` ma trzy wartości `run` w mapie: żywy bieg uruchomi go trzy razy albo zostawi kroki jako `NOT-APPLICABLE`.
 origin: 3.19 (kroki i mapa: check-home-s10), 2026-12-05 (auto), Plan 3.19; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4778,6 +4782,15 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: low
 reason: Czytnik ma kontrakt strażnika (DW-407): nie widzi cechy na klasie zagnieżdżonej, cechy z klasy bazowej w innym pliku, cechy przez stałą albo `nameof`, cechy na metodzie, cechy na poziomie zestawu, atrybutu w `#if` i cechy przed atrybutem z `{` albo `;` w argumencie (np. `new[] { 1 }`: nagłówek urywa się za klamrą); klasa generyczna ma w TRX nazwę z `` `n ``. Wtedy test mapy nie żąda pozycji klasy, która w L5 biegnie, albo żąda pozycji złej nazwy. Dziś żaden przypadek nie występuje: 10 klas czytnika = 10 klas `dotnet-list-desktop` (3.20). Tańsze domknięcie: test mapy porównuje listę czytnika z klasami z `<LogDir>\dotnet-list-desktop.log`, gdy log jest, albo skrypt żywego biegu daje FAIL klasie z TRX biegu `Category=Desktop` bez pozycji `desktop:`.
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu, L5)
+status: open
+
+### DW-NEW-3.22-1: Żaden test nie uruchamia prawdziwego -Restore check-home-s10 do końca (NoHost i koniec kroków przypięte tylko tekstem źródła i fałszywymi faktami).
+origin: 3.22 (strażnik L0), 2026-12-05 (auto), Plan 3.22; ran on ALDER (B760 Pro RS/D4, Windows 11 Home); zaległość z planu 3.19 (deferred, medium)
+location: `tools/check-home-s10.ps1` (`Invoke-RestoreRun`, sprawdzenie procesu `MediaStation` ok. linii 1869, wywołanie `Write-HomeSteps` ok. 1907)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-kazdy-zywy-check-ma-steps-mapa-ma-wszystkie-pozy-plan.md` (`## Design Notes`)
+severity: medium
+reason: przypadek dziecka `-Restore -Targets moonlight` z atrapą `-MediaStation` i `LOCALAPPDATA` w folderze tymczasowym dochodzi do `NoHost`, ale bieg przerywa się, gdy na maszynie działa proces `MediaStation` (UM760 w bramce); zmiana nazwy pola `Skipped` pokazałaby `restore-moonlight PASS` bez hosta Moonlight. Obejście wymaga szwu w checku (jak DW-431), a ten ticket nie zmienia `check-home-s10.ps1`.
+owner: epic-mapa-pokrycia (Epic Lead decyduje: szew w checku razem z DW-431 albo epic-zywy-bieg-raz-na-epike)
 status: open
 
 ### DW-443: Test `SuperviseStartInfoTests.Kill_ends_the_process_of_the_child_and_leaves_the_processes_under_it_alive` brał za wnuka pierwszy wiersz WMI, czyli `conhost.exe`, który kończy się razem z powłoką.

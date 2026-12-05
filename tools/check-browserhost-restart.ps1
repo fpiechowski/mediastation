@@ -394,15 +394,16 @@ function Invoke-SelfTest {
         else { Write-CaseResult -Name $Case -Result FAIL -Detail "exit $code, output [$($out -join ' | ')]" -Ledger $caseLedger; $bad++ }
         $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
         $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+        $lineProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
         $seenVerdict = $false
         $late = $false
         foreach ($line in $out) {
             if ($line.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
             elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
         }
-        if (($stepLines -join "`n") -ceq ($expected -join "`n") -and $seenVerdict -and -not $late) { Write-CaseResult -Name "steps: $Case" -Result PASS -Ledger $caseLedger }
+        if (($stepLines -join "`n") -ceq ($expected -join "`n") -and $seenVerdict -and -not $late -and $lineProblems.Count -eq 0) { Write-CaseResult -Name "steps: $Case" -Result PASS -Ledger $caseLedger }
         else {
-            Write-CaseResult -Name "steps: $Case" -Result FAIL -Detail "STEP lines [$($stepLines -join ' | ')], expected [$($expected -join ' | ')], VERDICT seen $seenVerdict, a STEP line after it $late" -Ledger $caseLedger
+            Write-CaseResult -Name "steps: $Case" -Result FAIL -Detail "STEP lines [$($stepLines -join ' | ')], expected [$($expected -join ' | ')], VERDICT seen $seenVerdict, a STEP line after it $late, STEP line problems [$($lineProblems -join '; ')]" -Ledger $caseLedger
             $bad++
         }
         return $bad

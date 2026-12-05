@@ -282,17 +282,17 @@ $Requirements = @(
     [ordered]@{ id = 'R-restart'; phases = @('restart'); test = {
             param([hashtable]$D)
             $changes = @(Get-Msg (Get-PhaseLog $D 'restart') 'appStateChanged' | Where-Object { $_.data.appId -eq $AppId })
-            $steps = @($changes | ForEach-Object { '{0}>{1}:{2}' -f $_.data.from, $_.data.to, $_.data.cause })
-            for ($i = 0; $i -lt $steps.Count; $i++) {
-                if ($steps[$i] -ne 'failed>stopping:RestartApp') { continue }
-                for ($j = $i + 1; $j -lt $steps.Count; $j++) {
-                    if (-not $steps[$j].StartsWith('stopping>starting:')) { continue }
-                    for ($k = $j + 1; $k -lt $steps.Count; $k++) {
-                        if ($steps[$k].StartsWith('starting>foreground:')) { return }
+            $transitions = @($changes | ForEach-Object { '{0}>{1}:{2}' -f $_.data.from, $_.data.to, $_.data.cause })
+            for ($i = 0; $i -lt $transitions.Count; $i++) {
+                if ($transitions[$i] -ne 'failed>stopping:RestartApp') { continue }
+                for ($j = $i + 1; $j -lt $transitions.Count; $j++) {
+                    if (-not $transitions[$j].StartsWith('stopping>starting:')) { continue }
+                    for ($k = $j + 1; $k -lt $transitions.Count; $k++) {
+                        if ($transitions[$k].StartsWith('starting>foreground:')) { return }
                     }
                 }
             }
-            return ("no appStateChanged failed>stopping:RestartApp followed by stopping>starting and starting>foreground (seen: $(if ($steps.Count) { $steps -join ', ' } else { 'none' }))")
+            return ("no appStateChanged failed>stopping:RestartApp followed by stopping>starting and starting>foreground (seen: $(if ($transitions.Count) { $transitions -join ', ' } else { 'none' }))")
         }
     },
     [ordered]@{ id = 'R-no-sw-hide'; phases = @('tracer', 'adopt', 'restart'); test = {

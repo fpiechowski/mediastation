@@ -111,10 +111,37 @@ A wrong `run` of such an item is `FAIL <id>: run must start with tools/<check>.p
 
 ## The STEP line
 
-A live check declares its steps in one literal, `$Steps = @(...)`, a statement of the top level of the script with constant strings only, no double and one assignment (a local variable `$steps` inside a function is not a declaration). The file name of a check is `check-<lower-case letters, digits and ->.ps1`, so that its items can have an id. It prints one line for each step:
+A live check declares its steps in one literal, `$Steps = @(...)`, a statement of the top level of the script with constant strings only, no double and one assignment. Another assignment of `$Steps` in a live check (a local variable `$steps` in a function, a script block or a statement block; a `+=`; a `Set-Variable`) is a problem, see "Live and pure checks (ticket 3.22)" below; a function parameter `$Steps` is not an assignment. The file name of a check is `check-<lower-case letters, digits and ->.ps1`, so that its items can have an id. It prints one line for each step:
 
 ```
 STEP <id> PASS|FAIL|NOT-APPLICABLE|COULD-NOT-RUN [<reason>]
 ```
 
-`Write-StepResult` in `tools/MediaStation.Checks.psm1` prints it (the map test does not check yet that a check calls it for each step, and it does not check yet a check that has no `$Steps`: ticket 3.22), and `Get-StepLineProblems` counts the lines of an output against `$Steps`. A reason is allowed only with `NOT-APPLICABLE` and `COULD-NOT-RUN`. It is `no-hardware:<kind>`, `limit`, `no-session`, `no-profile`, `lock`, `busy`, `locked`, `user-returned` or `needs-person`.
+`Write-StepResult` in `tools/MediaStation.Checks.psm1` prints it (the map test checks that a live check calls it for each step and that it has `$Steps`: ticket 3.22, below), and `Get-StepLineProblems` counts the lines of an output against `$Steps`. A reason is allowed only with `NOT-APPLICABLE` and `COULD-NOT-RUN`. It is `no-hardware:<kind>`, `limit`, `no-session`, `no-profile`, `lock`, `busy`, `locked`, `user-returned` or `needs-person`.
+
+## Live and pure checks (ticket 3.22)
+
+The map test is strict (AD-22, the guard L0). A pure check is a row of `$pureCheckTable` in `tools/run-gates.ps1`. Every other `tools/check-*.ps1` is a live check. The test reads the table with the AST (`<ToolsDir>\run-gates.ps1`, never run): one assignment `$pureCheckTable = @(...)` at the top level of rows `[pscustomobject]@{ Check = '<check>'; ... }` with a constant `Check`. The pure checks are the checks that have no steps.
+
+A problem with the gate script switches the rules of the live and the pure checks off for the run. The other rules run as before. The lines are:
+
+- `FAIL map: the gate script <path> does not exist; the pure checks are the rows of its $pureCheckTable`
+- `FAIL map: the gate script <path> has a syntax error: <message>`
+- `FAIL map: the gate script <path> has no literal $pureCheckTable at the top level (one assignment of @(...) of [pscustomobject]@{ Check = '<check>'; ... } rows with a constant Check)`
+- `FAIL <check>: the pure check is a row of $pureCheckTable but tools/<check>.ps1 does not exist`
+
+Rules of a live check. A file with a syntax error has only its line of the syntax error.
+
+- `FAIL <check>: a live check must assign $Steps at the top level (the pure checks are the rows of $pureCheckTable in tools/run-gates.ps1)`. A bad declaration (twice, not a literal, empty) has only its lines above.
+- `FAIL <check>: line <n> sets the variable Steps with <command>; a live check declares its steps only in the literal $Steps`. The command is Set-Variable or New-Variable (also `sv`, `set`, `nv`) with the name `Steps` in `-Name`, `-Name:` or the first positional argument.
+- `FAIL <check>: line <n> assigns $Steps again (in a function, a script block or a statement block); a live check assigns $Steps only in its declaration`. Any assignment of `Steps` (also `+=`, with a type, with a scope prefix, any case) that is not a statement of the top level counts. A function parameter `$Steps` and a `foreach` variable are not assignments.
+- `FAIL <check>#<step>: the step has no call Write-StepResult -Id '<step>' in tools/<check>.ps1`. A step of a good declaration needs a call with its id as a constant string (any quote, a bare word or a number) in `-Id`, `-Id:` or, with no `-Id`, the first positional argument. The comparison is ordinal. A call with the id in a variable does not count.
+- `FAIL <check>: the check has -SelfTest but no case counts its STEP lines (no call of Get-StepLineProblems with -Lines and -Steps in the check or in a script of its -Scripts list)`. A check with a script parameter `SelfTest` needs the call in its file or in a `check-*.ps1` file of the tools folder that a constant list `-Scripts @('<file>.ps1', ...)` of a command in the check names (the call of `run-check-selftests.ps1`). The test does not prove that the call counts the lines of this check.
+
+Rule of a pure check: `FAIL <check>: a pure check (a row of $pureCheckTable) must not assign $Steps at the top level`. The steps of such a file are not in the bijection. `Set-Variable` and an assignment in a function are allowed (`check-dpad-verdict.ps1`).
+
+Rule of every check, live or pure: `FAIL <check>: line <n> uses the variable $ExcludedSteps; the map is the only owner of an exclusion (the field excluded, AD-22)`. The variable `ExcludedSteps` (any scope prefix, any case) and a Set-Variable or New-Variable of that name count. A comment and the text of a single-quoted string do not. A variable inside a double-quoted string counts, because it is a variable.
+
+The lines of one check are in this order: the lines of the declaration of `$Steps` and `$desktopCases`, the old exclusion variable, Set-Variable, the second assignments, a live check without `$Steps` or a pure check with it, `-SelfTest`. The lines `<check>#<step>` without a call come after the bijection of the steps.
+
+A `gap` item has an `owner` and a `reason` (ticket 3.3). The `MAP` line counts the gaps. A `gap` greater than 0 is not a problem. The field `excluded` (`DW-<n>`) is in the schema and in the test since ticket 3.3.

@@ -212,6 +212,7 @@ if ($SelfTest) {
     finally { $ErrorActionPreference = $savedPreference }
     $childSteps = @($childOut | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
     $expectedSteps = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+    $childLineProblems = @(Get-StepLineProblems -Lines $childOut -Steps $Steps)
     $childVerdicts = @($childOut | Where-Object { $_ -like 'VERDICT could not run: expected one *' })
     $seenVerdict = $false
     $late = $false
@@ -219,7 +220,7 @@ if ($SelfTest) {
         if ($childLine.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
         elseif ($seenVerdict -and $childLine.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
     }
-    & $assert ($childCode -eq 2 -and $childVerdicts.Count -eq 1 -and ($childSteps -join "`n") -ceq ($expectedSteps -join "`n") -and $seenVerdict -and -not $late) 'steps: a run that could not start' "exit $childCode, output [$($childOut -join ' | ')]"
+    & $assert ($childCode -eq 2 -and $childVerdicts.Count -eq 1 -and ($childSteps -join "`n") -ceq ($expectedSteps -join "`n") -and $seenVerdict -and -not $late -and $childLineProblems.Count -eq 0) 'steps: a run that could not start' "exit $childCode, output [$($childOut -join ' | ')], STEP line problems [$($childLineProblems -join '; ')]"
 
     & $say ($(if ($failed -eq 0) { 'VERDICT PASS' } else { 'VERDICT FAIL' }))
     if ($ResultFile) { [System.IO.File]::WriteAllLines($ResultFile, $lines, $utf8) }

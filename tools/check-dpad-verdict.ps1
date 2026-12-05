@@ -181,8 +181,9 @@ $parsedFiles = @((Get-SplitFiles -MainPath $scriptPath -Dir $dpadDir).files | Wh
 $stepAssignments = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$Steps' })
 if ($stepAssignments.Count -ne 1) { Write-CaseResult -Name 'extract' -Result FAIL -Detail "$($stepAssignments.Count) top-level assignments of `$Steps in check-netflix-dpad.ps1, expected 1" -Ledger $caseLedger; exit 1 }
 $dpadStepList = @(& ([scriptblock]::Create($stepAssignments[0].Right.Extent.Text)))
-# Set-Variable, not an assignment: tools/test-coverage-map.ps1 reads every tools/check-*.ps1 for a top-level assignment of `$Steps` and wants a map item for each
-# step of it, and this self-test has no steps of its own. The functions taken from the script read `$Steps` from this scope.
+# Set-Variable, not an assignment: tools/test-coverage-map.ps1 (strict mode, ticket 3.22) lets a pure check (a row of $pureCheckTable in tools/run-gates.ps1) use Set-Variable
+# but not assign `$Steps` at the top level, because it wants a map item for each step of such an assignment, and this self-test has no steps of its own.
+# The functions taken from the script read `$Steps` from this scope.
 Set-Variable -Name 'Steps' -Scope Script -Value $dpadStepList
 $extractAsts = @(@($ast) + @($parsedFiles | ForEach-Object { $_.ast }))
 foreach ($name in 'Test-StepCovered', 'Find-StepExclusion', 'Get-DpadVerdict', 'Get-PassClaims', 'Get-MapExclusions', 'Get-DpadStepResults', 'Add-ProblemRecord', 'Problem', 'Enter-Step', 'Write-DpadSteps') {
