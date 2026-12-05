@@ -3,7 +3,7 @@ title: 'Bramka krótsza: RunGatesSelfTestTests w częściach równoległych'
 type: refactor
 ticket: 30
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: '4bf6d132ebe0372f3e5c27bfa732ae8c7241e202'
 route: full
 route_source: pinned
