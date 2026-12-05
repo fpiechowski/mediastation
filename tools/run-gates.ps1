@@ -1,7 +1,10 @@
 <#
 .SYNOPSIS
-    Tickets 2.4, 2.5 and 2.6 (AD-20): the one entry to the gate, levels L0-L2, the self-tests of the live checks and the pure checks. Runs the build and test steps, prints one report and exits 0 only when
-    every step passes and no test was skipped. ci.yml and release.yml call it (tickets 8 and 9).
+    Tickets 2.4, 2.5 and 2.6 (AD-20): the one entry to the gate. It runs the levels L0, L1, L2 and L4 of AD-18: L0 (the source guards) and L1 (the xUnit
+    tests without the trait Desktop) in step 1, L2 (the Vitest tests of web/) in step 7, L4 (the self-tests of the checks, node --test and the pure checks)
+    in steps 8 and 9, then the coverage map test (AD-22) in step 10. L3 (the page contract in Edge with --headless=new) has no step until
+    epic-kontrakt-strony-headless. Runs the build and test steps, prints one report and exits 0 only when every step passes and no test
+    was skipped. ci.yml and release.yml call it (tickets 8 and 9).
 
 .DESCRIPTION
     The script takes the mutex `Local\MediaStation.Gate` (it waits when another gate run holds it) and runs these steps in this order, each one as a
