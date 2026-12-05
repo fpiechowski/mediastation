@@ -893,13 +893,23 @@ foreach ($p in $oskParsed) {
 }
 Report -Variant 'osk-steps' -Name 'wiring: every part not applicable is recorded' -Got ('sites={0} ({1}) recorded={2}' -f $sites, ($perFile -join ' '), $recorded) -Expect 'sites=11 (web=6 foreground=4 moonlight=1) recorded=11'
 
-# Each scenario prints its STEP lines once, after its `try` and before its `Write-Host ''`, and the first statement of its `catch` keeps the step it stopped in.
-$places = New-Object System.Collections.Generic.List[string]; $afterTry = 0; $catchFirst = 0
+# Each scenario prints its STEP lines once, after its `try` and before its `Write-Host ''`, with the facts of the run (the same keys and expressions in the three), and the first statement of its `catch` keeps the step it stopped in.
+$places = New-Object System.Collections.Generic.List[string]; $afterTry = 0; $catchFirst = 0; $factsOk = 0
+$wantFacts = 'Scenario=$OskScenario; Problems=$problems.ToArray(); Entered=@($stepStarts | ForEach-Object { [string]$_.id }); StoppedIn=$script:stoppedIn; NotApplicable=$script:notApplicable; PartNotApplicable=@($stepsPartNotApplicable)'
 foreach ($p in $oskParsed) {
     foreach ($call in @($p.ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Write-OskSteps' }, $true))) {
         $place = Get-OskEnclosingFunction $call
         $places.Add($place)
         if ($place -ceq 'Stop-CouldNotRun') { continue }
+        # The facts of the call: each key with the expression that the run keeps for it.
+        $factPairs = @()
+        $callElements = @($call.CommandElements)
+        for ($e = 0; $e -lt $callElements.Count - 1; $e++) {
+            if ($callElements[$e] -is [System.Management.Automation.Language.CommandParameterAst] -and $callElements[$e].ParameterName -ceq 'Facts' -and $callElements[$e + 1] -is [System.Management.Automation.Language.HashtableAst]) {
+                $factPairs = @($callElements[$e + 1].KeyValuePairs | ForEach-Object { $_.Item1.Extent.Text + '=' + $_.Item2.Extent.Text })
+            }
+        }
+        if (($factPairs -join '; ') -ceq $wantFacts) { $factsOk++ }
         $slot = Find-OskStatementSlot $call
         $try = $null
         if ($null -ne $slot) { for ($k = $slot.index - 1; $k -ge 0; $k--) { if ($slot.list[$k] -is [System.Management.Automation.Language.TryStatementAst]) { $try = $slot.list[$k]; break } } }
@@ -908,7 +918,7 @@ foreach ($p in $oskParsed) {
     }
 }
 $sortedPlaces = [string[]]$places.ToArray(); [Array]::Sort($sortedPlaces, [System.StringComparer]::Ordinal)
-Report -Variant 'osk-steps' -Name 'wiring: each scenario writes its steps once' -Got ('calls={0} places={1} after-try-before-host={2} catch-first={3}' -f $places.Count, ($sortedPlaces -join ','), $afterTry, $catchFirst) -Expect 'calls=4 places=Invoke-ForegroundScenario,Invoke-MoonlightUiScenario,Stop-CouldNotRun,script after-try-before-host=3 catch-first=3'
+Report -Variant 'osk-steps' -Name 'wiring: each scenario writes its steps once' -Got ('calls={0} places={1} after-try-before-host={2} catch-first={3} facts={4}' -f $places.Count, ($sortedPlaces -join ','), $afterTry, $catchFirst, $factsOk) -Expect 'calls=4 places=Invoke-ForegroundScenario,Invoke-MoonlightUiScenario,Stop-CouldNotRun,script after-try-before-host=3 catch-first=3 facts=3'
 
 # The 28 calls of Stop-CouldNotRun: the reason of the STEP lines is `lock` (inside `if ($lockReason)`), `no-profile` or `busy`, or none; the function prints the lines first and ends with `exit 2`.
 $calls28 = 0; $lock = 0; $lockInIf = 0; $noProfile = 0; $busy = 0; $none = 0; $bodyFirst = $false; $bodyLast = $false

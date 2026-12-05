@@ -177,10 +177,6 @@
     (foreground lock, no second window) is not applicable with its reason in the evidence and does not fail the run, but a run that ends before F6 is not a pass.
     Evidence goes to `logs\osk-foreground-evidence-<ts>`.
 
-    Exit code: 0 = every step passed. 1 = FAIL: at least one problem. 2 = not applicable, with the reason (login, `limit`, the profile gate, a held
-    `foreground.lock`, no page state, a missing build, or a step 6b/6c not measured while the rest ran without a problem); then the measurements of the
-    Netflix field go to the epic's acceptance (DW-222).
-
     Steps (AD-22): `$Steps` holds the 38 steps of the three scenarios. `-Target web`: setup, 1, 1b, 2, 3, 4, 4b, 4c, 5, 5b, 6, 6b, 6c, 6d, 7, cleanup, end.
     `-Target foreground`: F-setup, F1, F2, F3, F3v, F3p, F4, F5, F6, F-end. `-Target foreground -ForegroundApp moonlight`: M-setup, M1, M2a, M2, M3, M4, M5, M6, M7,
     M-cleanup, M-end. `setup` is the copy of the install and of the profile before step 1, `end` of the web scenario is step 8 of the list above, and `cleanup` is the
@@ -188,9 +184,15 @@
     of the Moonlight scenario. The steps of a scenario that does not run are NOT-APPLICABLE.
     The run prints one line `STEP <id> <result> [<reason>]` for each step (Write-OskSteps, Get-OskStepResults), before `Evidence:` and before the
     `VERDICT not applicable` line of a run that stops in its preflight. A step with a problem is FAIL (a problem that belongs to no step fails every step of the scenario).
-    The step in which the run stopped as not applicable, and a part that did not run, are NOT-APPLICABLE. A step the run did not reach is COULD-NOT-RUN. Any other step is PASS.
+    The step in which the run stopped as not applicable is NOT-APPLICABLE, and so are the steps after it, and a part that did not run. A run that a problem
+    aborted leaves the steps after it COULD-NOT-RUN. `setup`, `cleanup` and `end` of the web scenario, `F-setup`, `M-setup` and `M-cleanup` are PASS when the run started and
+    has no problem of their own. Any other step is PASS.
     The reasons are `limit`, `no-session`, `lock`, `no-profile` and `busy`. The `-ForegroundApp` gate and a missing file of check-netflix-dpad end the run without STEP lines
     (DW-NEW-3.18-1). tools/coverage-map.json has an item for each step.
+
+    Exit code: 0 = every step passed. 1 = FAIL: at least one problem. 2 = not applicable, with the reason (login, `limit`, the profile gate, a held
+    `foreground.lock`, no page state, a missing build, or a step 6b/6c not measured while the rest ran without a problem); then the measurements of the
+    Netflix field go to the epic's acceptance (DW-222).
 
 .PARAMETER SelfTest
     Ticket 11.17: runs the test scripts of this check (tools/check-run-entries.ps1 and tools/check-dpad-title-steps.ps1) in child processes of the same host
@@ -365,7 +367,8 @@ function Get-OskStepResults {
     # -Scenario is web, foreground or moonlight: the steps of the other scenarios are NOT-APPLICABLE with no reason, whatever else holds. -Problems are the texts
     # `[<id>] <text>` of the check; -Entered are the ids of `Enter-Step`; -StoppedIn is the id in which the run stopped; -NotApplicable is the text of that stop;
     # -PartNotApplicable are the ids of the steps that added an entry to the list of parts that did not run.
-    # The id of `Enter-Step` is the step id, except in foreground (setup is F-setup, end is F-end) and in moonlight (setup is M-setup, cleanup is M-cleanup, end is M-end).
+    # The id that the run keeps for a step (in a problem, in -Entered, -StoppedIn and -PartNotApplicable) is the step id, except for these: F-setup and M-setup keep `setup`,
+    # F-end and M-end keep `end`, and M-cleanup keeps `cleanup`.
     # The steps setup, cleanup, end, F-setup, M-setup and M-cleanup run whenever the run starts; the others run only through `Enter-Step`.
     # For each step of the scenario, the first rule that fits:
     #   -CouldNotRun: COULD-NOT-RUN with -Reason ('', 'lock', 'no-profile' or 'busy');
