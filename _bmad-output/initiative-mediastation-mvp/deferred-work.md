@@ -4901,3 +4901,12 @@ severity: medium
 reason: Cztery odroczenia nie mają wpisu DW i nikt ich nie zbierze: 3.2 (brak przypadków FAIL kroków 4-6 `check-release-package`, `-Pids`, `-Since`), 3.8 (dwie ścieżki bez testu), 3.11 (żywe okablowanie sprawdzone tylko skryptem AST spoza repo), 3.14 (okablowanie bez testu). Epika luk mapy decyduje, które z nich dostają test.
 owner: epic-luki-mapy
 status: open
+
+### DW-NEW-3.30-1: Testy z wyczekiwaniem na zegarze ściany (`BrowserHostTests.Eventually` 10 s, `HostSessionRaceTests` 10 s i inne) wydłużają się 2-3 razy pod obciążeniem CPU z równoległych części self-testu bramki.
+origin: ticket 3.30 (epic-mapa-pokrycia), re-drive po czerwonej bramce scalającej `3.30-merge`, 2026-12-05 (auto), Dev 3.30 #2; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/BrowserHostTests.cs:165-177` (`Eventually`, limit `Wait` 10 s), `tests/MediaStation.Core.Tests/HostSessionRaceTests.cs:238-242` (limit 10 s w `WaitStopInProgress`), `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` (`MaxParallelParts`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-bramka-krotsza-rungatesselftesttests-w-czesciach-rownolegych-plan.md` (`## Plan Change Log`, re-drive 2026-12-05); DW-420, DW-434
+severity: medium (poprawka 3.30 obniża obciążenie, ale nie usuwa zegara ściany z tych testów)
+reason: W bramce scalającej `3.30-merge` jeden wiersz `BrowserHostTests.Bad_page_message_is_logged_as_rejected_and_the_session_continues` padł (`Warunek nie spełnił się w czasie.`, `BrowserHostTests.cs:172`, czekanie na 2 fakty po `Start`, 15,8 s). W bramkach scalających 3.27-3.29 (szeregowy self-test) najdłuższy zwykły test trwał około 6 s; w dwóch biegach z sześcioma częściami naraz: `HostSessionRaceTests.Start_during_the_stop...` 15-16 s (bez obciążenia 5,8 s), `MoonlightHostTests` do 19 s, `BrowserHostTests` do 15,8 s. Ten sam zestaw z trzema częściami naraz (`MaxParallelParts = 3`): `HostSessionRaceTests` 9-10 s, `MoonlightHostTests` 6,2 s (jak w 3.29), czerwieni brak. Test `BrowserHostTests` nadal czeka 10 s zegara ściany (`Eventually`); jego zachowanie pod innym obciążeniem (np. druga bramka biegnąca obok) zostało nieprzebadane. Zakres: zamienić zegar ściany w `BrowserHostTests.Eventually` i w `HostSessionRaceTests` na limit czasu testowego (jak `Rig.AdvanceUntil` w DW-420) albo podnieść limit; sprawdzić, które inne klasy używają `Eventually` z limitem krótszym niż 30 s (DW-434).
+owner: epic-luki-mapy (albo następna epika testów bramki)
+status: open
