@@ -16,9 +16,9 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class CoverageMapTestScriptTests
 {
-    // The self-test has 86 cases (ticket 3.3: 30, and 28 from its review, one for each rule that a mutation showed without a case; ticket 3.5: 18 for the inventory and the encoding
-    // of the map; ticket 3.6: 10 more for the inventory files of vitest, vitest-edge and node). A lower count means a case was dropped from the script.
-    private const int MinimumCases = 86;
+    // The self-test has 87 cases (ticket 3.3: 30, and 28 from its review, one for each rule that a mutation showed without a case; ticket 3.5: 18 for the inventory and the encoding
+    // of the map; ticket 3.6: 10 more for the inventory files of vitest, vitest-edge and node; ticket 3.19: 1 for needsPerson without status). A lower count means a case was dropped from the script.
+    private const int MinimumCases = 87;
 
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(5);
 

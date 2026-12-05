@@ -1597,6 +1597,63 @@
       "status": "live-only",
       "reason": "the log of a real run of the real app and the evidence: no address and no Polish letter, no activation, no queue timeout and no oskTextDropped; no test reads them",
       "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-home-s10#s10-shell-hung",
+      "status": "live-only",
+      "reason": "Home over the real shell window of the real app while its UI thread hangs (MEDIASTATION_DEBUG_HANG_UI): one action home in the log of a real run, no new browser window and the window in the foreground; the self-test scores the fixture log and fake windows only",
+      "run": "tools/check-home-s10.ps1 -InjectHome"
+    },
+    {
+      "id": "check-home-s10#s10-edge",
+      "status": "live-only",
+      "reason": "Home from the remote over a real Edge window while the shell hangs: one action home and no new browser window; a person presses it, because the AD-8 gate drops an injected keyboard Home over a foreign window (DW-75)",
+      "needsPerson": true,
+      "run": "tools/check-home-s10.ps1"
+    },
+    {
+      "id": "check-home-s10#s10-moonlight",
+      "status": "live-only",
+      "reason": "Home from the remote over the real Moonlight client that a person opened borderless, while the shell hangs: one action home and no new browser window; Moonlight, and a person presses it (DW-75)",
+      "needsPerson": true,
+      "run": "tools/check-home-s10.ps1"
+    },
+    {
+      "id": "check-home-s10#s10-desktop",
+      "status": "live-only",
+      "reason": "Home from the remote over the real desktop after MinimizeAll, while the shell hangs: one action home and no new browser window; a person presses it (DW-75)",
+      "needsPerson": true,
+      "run": "tools/check-home-s10.ps1"
+    },
+    {
+      "id": "check-home-s10#s10-shell-top",
+      "status": "live-only",
+      "reason": "Home over the real shell on top, not hung: one action home for each press, then the real app closes with stop exitCode 0; the self-test scores the fixture log only",
+      "run": "tools/check-home-s10.ps1 -InjectHome"
+    },
+    {
+      "id": "check-home-s10#restore-edge",
+      "status": "live-only",
+      "reason": "OK on a real web tile opens Edge through BrowserHost, then Home: the shell in the foreground, the real Edge window minimized and visible, no new browser window and the host entries in the log of a real run; the self-test checks the verdict and host rules on fake states only",
+      "run": "tools/check-home-s10.ps1 -Restore"
+    },
+    {
+      "id": "check-home-s10#restore-chrome",
+      "status": "live-only",
+      "reason": "OK on a real web tile opens Chrome through BrowserHost, then Home: the shell in the foreground, the real Chrome window minimized and visible, no new browser window and the host entries in the log of a real run; the self-test checks the verdict and host rules on fake states only",
+      "run": "tools/check-home-s10.ps1 -Restore"
+    },
+    {
+      "id": "check-home-s10#restore-moonlight",
+      "status": "live-only",
+      "reason": "OK on a real Moonlight tile starts the client through MoonlightHost to a reachable Sunshine host, then Home: the shell in the foreground and the client window minimized and visible; Moonlight, no test starts the client",
+      "run": "tools/check-home-s10.ps1 -Restore"
+    },
+    {
+      "id": "check-home-s10#restore-desktop",
+      "status": "live-only",
+      "reason": "the real app window and the desktop minimized after OK on a real web tile, then Home: the shell in the foreground and no new browser window; no test reads the real foreground",
+      "run": "tools/check-home-s10.ps1 -Restore"
     }
   ]
 }
