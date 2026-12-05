@@ -3,7 +3,7 @@ title: 'Pozycje desktop: dla klas Desktop i bijekcja w teście mapy'
 type: feature
 ticket: 20
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: '0b8796ad810c5c15d6f884526d99f102df3c9553'
 route: full
 route_source: pinned
