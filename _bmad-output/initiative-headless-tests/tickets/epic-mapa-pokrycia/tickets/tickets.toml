@@ -342,3 +342,29 @@ covers = []
 after = [24]
 hitl = false
 risk = "low"
+
+# ---- Remediacja retro (2026-12-05, (auto), Sofia): R1 i R2 z retro epic-mapa-pokrycia; łańcuch po 3.28 ----
+
+[[entry]]
+id = 29
+type = "story"
+title = "Bramka: FAIL kroku przy rekordzie CASE FAIL i nagłówek zgodny z raportem"
+description = """Retro R1 (D1, D6). Dziś linia `CASE FAIL` nie daje porażki kroku bramki; daje ją tylko kod wyjścia. Bloki `selftests` i czystych checków (`tools/run-gates.ps1`, ok. linii 896-911 i 936-956) dają FAIL tylko za złą linię, powtórzoną linię albo pominięcie, a werdykt pomija liczby `RUNNER`. Self-test, który zgubi licznik porażek i wyjdzie z kodem 0, daje więc `RUNNER selftest failed=1` i `GATE PASS`. Ticket: krok `selftests` i krok czystego checku dają FAIL, gdy plik `cases.jsonl` tego kroku ma rekord `FAIL`, także przy kodzie wyjścia 0 (jak Vitest i node, `run-gates.ps1` ok. linii 874 i 889). Self-test bramki dostaje przypadek: zaślepka drukuje `CASE FAIL x` i wychodzi z kodem 0, a krok ma wynik FAIL. Nagłówek `run-gates.ps1` (ok. linii 9 i 102) mówi dziś „exit 0 tylko, gdy żaden test nie był pominięty” i „`skipped=0`”; ma mówić o dozwolonych pominięciach (`-NoDesktop`, DW-409), bo zielony bieg drukuje `RUNNER check ... skipped=30`. Testy tekstu bramki (`RunGatesScriptTests`, `RunGatesSelfTestTests`) są dopasowane. Nie zmienia kodów wyjścia checków ani liczby przypadków self-testu poza nowym przypadkiem.
+Decision (2026-12-05 (auto), Sofia, retro R1): ticket idzie przed 3.30, bo oba zmieniają `tools/run-gates.ps1` albo jego testy i tworzą łańcuch `after`."""
+verify = """(1) Nowy przypadek self-testu bramki jest czerwony na kodzie sprzed zmiany (zaślepka z `CASE FAIL x` i kodem 0 daje dziś wynik PASS kroku; plan zapisuje nazwę przypadku i komunikat asercji) i zielony po zmianie. (2) `tools/run-gates.ps1 -SelfTest` w 5.1 i w pwsh zielone. (3) Nagłówek nie zawiera już zdania „żaden test nie był pominięty” ani `skipped=0` jako warunku i wymienia dozwolone pominięcia; test tekstu bramki pilnuje nowego brzmienia. (4) `dotnet test --filter "Category!=Desktop"` zielone; pełna bramka `GATE PASS`. Żywe pozycje: `not-applicable`, powód `live checks off`."""
+covers = []
+after = [28]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 30
+type = "story"
+title = "Bramka krótsza: RunGatesSelfTestTests w częściach równoległych"
+description = """Retro R2 (G1). Reguła czasu bramki (`fp-lead-core`, `references/ticket-builds.md`, „The gate's time”) jest przekroczona: suma kroków urosła z 17,6 do 19,8 min (+2,2 min). Prawie cały wzrost to jeden test xUnit, `RunGatesSelfTestTests.The_self_test_of_the_gate_exits_0_and_prints_SELFTEST_PASS`, który biegnie szeregowo i wyznacza czas kroku `dotnet-test` (167 s w 3.1, 301 s w 3.28). Ticket dzieli ten test na kilka przypadków xUnit (na przykład `[Theory]` po grupach przypadków, wybieranych przełącznikiem self-testu), które xUnit uruchamia równolegle. Liczba (48) i nazwy przypadków self-testu bramki zostają bez zmian; zmienia się tylko sposób ich uruchamiania w xUnit. Każda część sprawdza wyjście swojej grupy, a suma części obejmuje wszystkie przypadki dokładnie raz.
+Decision (2026-12-05 (auto), Sofia, retro R2): ticket idzie po 3.29, bo oba zmieniają `tools/run-gates.ps1` albo jego testy (`RunGatesSelfTestTests`, `RunGatesScriptTests`) i tworzą łańcuch `after`. Po scaleniu Epic Lead mierzy bramkę na `master` w głównym checkoucie i zapisuje wynik w Notes epiki (retro E1)."""
+verify = """(1) Suma przypadków self-testu bramki, które biegną w częściach, jest taka sama jak dziś (48), każdy przypadek biegnie raz; test pada, gdy grupa nie obejmuje któregoś przypadku albo go powtarza. (2) Krok `dotnet-test` w pełnej bramce na ALDER trwa najwyżej 200 s; gdy nie, plan podaje powód i czas zmierzony. (3) Suma kroków pełnej bramki jest najwyżej baza plus 2 min (baza 17 min, czyli najwyżej 19 min); czasy kroków z jednego biegu są w planie. (4) `dotnet test --filter "Category!=Desktop"` zielone, uruchomione raz; `tools/run-gates.ps1 -SelfTest` w 5.1 i w pwsh zielone; pełna bramka `GATE PASS`. Żywe pozycje: `not-applicable`, powód `live checks off`."""
+covers = []
+after = [29]
+hitl = false
+risk = "medium"
