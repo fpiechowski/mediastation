@@ -3,14 +3,14 @@ title: 'Pozycje desktop: dla klas Desktop i bijekcja w teście mapy'
 type: feature
 ticket: 20
 created: '2026-12-05'
-status: ready-for-dev
+status: built
 baseline_revision: '0b8796ad810c5c15d6f884526d99f102df3c9553'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
@@ -123,9 +123,61 @@ Numery linii na `0b8796a`. Maszyna planu: ALDER (B760 Pro RS/D4, Windows 11 Home
 
 ## Implementation Notes
 
+Etap dev, 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `0b8796ad810c5c15d6f884526d99f102df3c9553`, commit kodu `01871aa86b1fad1163e74a52bfcf0cf2a5241135`. Wszystko według planu; poniżej tylko to, co plan zostawił wykonawcy.
+
+- **Pliki** (kod i dokumentacja, jeden commit): `tools/test-coverage-map.ps1`, `tools/coverage-map.json`, `tools/coverage-map.schema.md`, `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Poza nimi tylko ten plan.
+- **Lekser.** Port klasy `Lexer` jako funkcje `Read-LexCode`, `Read-LexChar`, `Read-LexString`, `Read-LexStringBody`, `Clear-LexRange` i `ConvertTo-CSharpViews`. Stan (źródło, długość, pozycja, dwa widoki) leży w zmiennych `$script:lex*`; każde wywołanie `ConvertTo-CSharpViews` ustawia go od nowa. Pętla głównego kodu nie idzie znak po znaku: `String.IndexOfAny` skacze do następnego znaku specjalnego (`/ ' " $ @`, w dziurze interpolacji także `{ }`), więc czas czytnika to ok. 0,8 s (pwsh) i 1,2 s (5.1) na bieg. Plan podał ok. 1 s.
+- **Typy i przestrzenie nazw.** `Get-DesktopClassNames` używa tych samych wzorców co strażnik (`TypeDeclaration`, `DesktopTrait`); ciało typu i bloki `namespace` szuka `IndexOfAny` po klamrach (`Find-CSharpBlockEnd`). Pierwsza przestrzeń z `;` obejmuje plik; bloki `{...}` dochodzą od zewnętrznej.
+- **Pamięć podręczna.** `$desktopClassCache` (słownik bez wielkości liter, klucz = pełna ścieżka folderu) trzyma wynik `Get-DesktopClasses`; przypadki `copy` i `text` czytają `tests\` repo raz.
+- **`-TestsDir`.** Parametr skryptu ma domyślną wartość `<repo>\tests`; `Get-CoverageMapReport` i `Invoke-CoverageMapTest` biorą `-TestsDir` i przy pustej wartości czytają `$script:TestsDir`. Wywołanie w `run-gates.ps1` bez zmian (nie ruszałem go).
+- **Self-test.** Rodzaj `reader` (klucze `Source`, `Expect`), folder `<case>\tests` tworzony zawsze dla `fixture` (klucze `Sources`, `MissingTests`), 10 przypadków `reader-` i 9 przypadków mapy; `desktop-item-schema-only` zastąpiony przez `desktop-item-without-class`. Razem 105. Źródła C# przypadków `reader-` są składane z linii przez `$joinLines` (koniec linii `"\n"`, `reader-crlf` zamienia na `"\r\n"`).
+- **Mapa.** 10 pozycji `live-only` z Design Notes na końcu `items`, `run` = `dotnet test MediaStation.slnx --filter "Category=Desktop"` (w JSON `\"`). 277 pozycji, `MAP covered=2 live-only=244 gap=31`.
+- **Schemat.** Wiersz `id` i nowa sekcja „Desktop classes” (reguła czytnika, trzy teksty `FAIL`, `run` pozycji klasy, odesłanie do `DW-NEW-3.20-1`).
+- **`DW-NEW-3.20-1`** na końcu `deferred-work.md`, treść z Design Notes, bez numeru (zgodnie z briefem).
+- **Niespodzianki:** brak. Jednorazowy skrypt mutacji (`3.20-mutations.ps1`) miał w pierwszej wersji wzorzec regex z podwójnym `\` zepsuty przez powłokę; poprawiony przed biegiem, nie dotyczy repo.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-05 — Review pass
+- verdicts: 31 findings — high 0, medium 0, low 15, false 16, maybe-false 0 (patch: 7 wierszy w 4 poprawkach, commit `0f8af9d`; reject: 24; defer: 0)
+- findings:
+  - Blind Hunter (11 wierszy; diff 58 071 B, N = 8):
+    - `[low]` `[reject]` reguły czytnika bez przypadku w self-teście (rekord bez ciała, `where`/`new`, wiodący `@`, `struct`/`interface`/`enum`, klasa generyczna, filtr `"Desktop"`, kolejność ordinal) — rzeczywista luka siły self-testu, ale macierz I/O planu zamyka listę 10 przypadków `reader-` i liczbę 105 (AC 1, `MinimumCases`); poprawka dodałaby przypadki i zmieniła kontrakt; port jest linia w linię wzorem strażnika. Zostaje w `Open` uchwytu
+    - `[low]` `[patch]` linia `FAIL tests: <ścieżka> is not readable: ...` bez opisu w nagłówku skryptu i w schemacie (przypadku nie da się zbudować bez zablokowanego pliku) — opis dopisany w nagłówku i schemacie (`0f8af9d`)
+    - `[low]` `[reject]` self-test zależy od układu repo (`OskKeyShapeTests`, `MAP covered=1 live-only=3 gap=3`) — tak każe macierz planu (kopia mapy repo, I/O Matrix `desktop-class-without-item`); zmiana nazwy klasy ma dać czerwony self-test razem z mapą
+    - `[low]` `[patch]` cecha na metodzie i nazwane argumenty `Trait(...)` poza listą luk `DW-NEW-3.20-1` — w repo nie ma cechy `Desktop` na metodzie (10 klas, grep); do wpisu dopisano „cechy na metodzie” (`0f8af9d`); nazwane argumenty: wzorzec strażnika ich nie czyta, w repo ich nie ma; bez zmiany
+    - `[low]` `[reject]` ta sama logika w dwóch językach bez testu zgodności — decyzja planu (Design Notes, „Czytnik w teście mapy, nie w C#”); `DW-NEW-3.20-1` zapisuje lukę i tańsze domknięcie; 10 klas = 10 klas z `dotnet-list-desktop.log` bramki dev jest w zapisie biegów
+    - `[false]` `[reject]` test mapy nie sprawdza, że pozycja `desktop:` jest `live-only` z danym `run` — ticket dopuszcza `covered`, `live-only` i `gap` dla pozycji klasy; wymuszenie `live-only` byłoby sprzeczne z intencją
+    - `[low]` `[reject]` niespójności tekstu schematu (długa komórka `id`, „no gate run executes them”, brak uwagi o `AGENTS.md`, bijekcja pominięta przy złej mapie) — brzmienie `desktop:check-checks-module#<case>` było w schemacie wcześniej; `run` to polecenie żywego biegu L5; reszta kosmetyczna
+    - `[low]` `[patch]` plik `deferred-work.md` bez końcowego `\n` — potwierdzone (poprzedni koniec miał `\n`, wpis dopisany bez); następny wpis zlałby się z `status: open`; dodany `\n` (`0f8af9d`)
+    - `[false]` `[reject]` `DW-NEW-3.20-1` jako placeholder, `owner` bez ticketu — numer placeholdera zdecydował Ticket Lead; właściciel to epic skryptu żywego biegu (Open planu)
+    - `[low]` `[reject]` domyślny `-TestsDir` z `$PSScriptRoot` a nie z `-ToolsDir`/`-MapPath`, zapasowe `$script:TestsDir` — tak każe plan („Pusty = `Join-Path (Split-Path -Parent $PSScriptRoot) 'tests'`”)
+    - `[false]` `[reject]` wydajność leksera i nieodświeżana pamięć podręczna — zmierzone: +0,8 s (pwsh) i +1,2 s (5.1) na bieg mapy, poniżej progu 3 s; pamięć trwa tylko w jednym procesie, a przypadki self-testu mają własne foldery (klucz = pełna ścieżka)
+  - Edge Case Hunter (6 findings):
+    - `[low]` `[patch]` akapit `-SelfTest` w nagłówku bez przypadków `reader-` (plan: „akapit `-SelfTest` wspomina przypadki `reader-` na źródle w pamięci”) — potwierdzone, pominięcie wykonawcy; akapit dopisany (`0f8af9d`)
+    - `[low]` `[patch]` brak końcowego `\n` w `deferred-work.md` — ta sama przyczyna co wiersz Blind Hunter; naprawione razem
+    - `[low]` `[patch]` schemat nie wymienia linii `FAIL tests:` — ta sama przyczyna co wiersz Blind Hunter; naprawione razem
+    - `[low]` `[reject]` względny `-TestsDir` przy innym katalogu PowerShell niż katalog procesu (`Test-Path` kontra `GetFullPath`) — bramka podaje ścieżkę bezwzględną; ten sam wzorzec ma `-MapPath` (`ReadAllText`); poprawka to nowy strażnik, a przypadek nie zdarza się w pracy
+    - `[low]` `[patch]` cecha przed atrybutem z `{` albo `;` w argumencie (`[Foo(new[] { 1 })]`): nagłówek urywa się za klamrą i cecha ginie — potwierdzone, identyczne w `HeaderBefore` strażnika (kontrakt DW-407); do `DW-NEW-3.20-1` dopisano ten przypadek (`0f8af9d`)
+    - `[false]` `[reject]` zmienna `record` + słowo (`foreach (var record in items)`) daje typ `in` — wzorzec strażnika jest ten sam; fałszywy typ leży w ciele klasy, więc jest zagnieżdżony i pomijany; po `in` nawias `)` ustawia licznik na −1, więc `{` nie jest ciałem (`BodyStart` −1)
+  - Verification Gap (2 findings, wstępnie zweryfikowane):
+    - `[low]` `[reject]` brak przypadku `reader-` dla rekordu bez ciała, konstruktora podstawowego i `where T : class` — jak pierwszy wiersz Blind Hunter (kontrakt 10 przypadków i 105); zostaje w `Open` uchwytu
+    - `[low]` `[reject]` brak przypadku z klasą bez cechy po klasie z cechą (granica nagłówka przy `}`) — jak wyżej; `reader-two-top-level-classes` sprawdza odwrotną kolejność
+  - Intent Alignment (opis, 12 punktów rozbieżności):
+    - `[false]` `[reject]` czytanie B (test xUnit zamiast `test-coverage-map.ps1`) — plan wybrał czytanie A jawnie (Design Notes: odrzucone „test xUnit z bijekcją”); „test mapy” z AD-22 to `test-coverage-map.ps1`, krok `coverage-map` bramki
+    - `[false]` `[reject]` czytnik zduplikowany zamiast ponownego użycia strażnika (czytanie C) — jak wiersz „dwa języki” wyżej
+    - `[false]` `[reject]` bijekcja nie dostaje źródła w pamięci — to rodzaj `reader`; przypadki mapy mają kopię mapy i fixture z plikami zgodnie z macierzą I/O
+    - `[false]` `[reject]` liczba 10 nie jest asserowana — bijekcja jest ogólna; 10 klas = 10 z `dotnet-list-desktop.log` w zapisie biegów (AC 4)
+    - `[false]` `[reject]` wszystkie pozycje `live-only` — decyzja Design Notes („Status pozycji”)
+    - `[false]` `[reject]` wymaganie 3 poza diffem (bramka, `MAP`) — dowód to bieg bramki `3.20-dev-1`, `GATE PASS`, linia `MAP` (Verification)
+    - `[false]` `[reject]` `desktopExcluded` i `Notes` nietknięte — decyzja Epic Leada; ticket tego nie wymaga
+    - `[false]` `[reject]` `not-applicable` / `live checks off` nie ma w polach mapy — to słowa planu o żywych punktach; pole `status` mapy ma trzy wartości
+    - `[false]` `[reject]` brak asercji xUnit bijekcji poza `MinimumCases` — bijekcję asertuje krok `coverage-map` bramki, a `CoverageMapTestScriptTests` uruchamia skrypt (11 wyników `Passed`)
+    - `[false]` `[reject]` `status` pozycji: wybór trójwartościowy użyty tylko jako `live-only` — jak wyżej
+    - `[false]` `[reject]` „źródło w pamięci” częściowo — jak wyżej
+    - `[false]` `[reject]` `AD-20` link tylko przez czerwony skrypt — jak wyżej
 
 ## Design Notes
 
@@ -170,9 +222,9 @@ Razem 10 `live-only`. Mapa po zmianie: 277 pozycji, `MAP covered=2 live-only=244
 | Co | Przed | Po (plan) |
 |---|---|---|
 | mapa | 267 pozycji, 0 `desktop:`, `MAP covered=2 live-only=234 gap=31` | 277, 10 `desktop:`, `MAP covered=2 live-only=244 gap=31` |
-| test mapy na mapie repo | exit 0, 4,4 s (pwsh), 5,0 s (5.1) | exit 0, wzrost zapisany |
-| test mapy `-SelfTest` | `SELFTEST PASS: 87 cases`, 24,3 s (pwsh), 30,7 s (5.1) | `SELFTEST PASS: 105 cases`, czas zapisany |
-| bramka | `DOTNET passed=6162 ... desktopExcluded=110`, `RUNNER selftest passed=5120`, `RUNNER check passed=1346 skipped=30`, `coverage-map` 4,4 s (`3.19-merge-gate.log`) | te same liczby, `MAP ... live-only=244` |
+| test mapy na mapie repo | exit 0, 4,4 s (pwsh), 5,0 s (5.1) | exit 0, 5,2 s (pwsh, +0,8 s), 6,2 s (5.1, +1,2 s); próg 3 s na edycję: nie przekroczony |
+| test mapy `-SelfTest` | `SELFTEST PASS: 87 cases`, 24,3 s (pwsh), 30,7 s (5.1) | `SELFTEST PASS: 105 cases`, 28,0 s (pwsh, +3,7 s), 35,9 s (5.1, +5,2 s); próg 15 s: nie przekroczony |
+| bramka | `DOTNET passed=6162 ... desktopExcluded=110`, `RUNNER selftest passed=5120`, `RUNNER check passed=1346 skipped=30`, `coverage-map` 4,4 s (`3.19-merge-gate.log`) | te same liczby (`DOTNET passed=6162 failed=0 skipped=0 desktopExcluded=110`, `RUNNER selftest passed=5120`, `RUNNER check passed=1346 skipped=30`), `MAP covered=2 live-only=244 gap=31`, `coverage-map` 5,2 s |
 
 ## Verification
 
@@ -205,10 +257,66 @@ Verification stage: off (`verification stage off`). Live checks: off.
 
 Etap planu nie zmienił kodu i nie uruchomił `dotnet test`, bramki ani żadnego checku.
 
+**Record of the runs (dev stage, 2026-12-05, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; kod na commicie `01871aa86b1fad1163e74a52bfcf0cf2a5241135`, baza `0b8796ad810c5c15d6f884526d99f102df3c9553`):**
+
+Logi w `%TEMP%\mediastation-briefs\`. Żaden bieg nie miał testu czerwonego. Żaden bieg nie uruchomił testów `Desktop`, aplikacji, Edge z oknem ani żywego checku.
+
+| Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|
+| `git merge-base --is-ancestor 0b8796ad810c5c15d6f884526d99f102df3c9553 HEAD` (przed zmianą) | 0 | worktree na bazie |
+| `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/test-coverage-map.ps1 -SelfTest` (przed commitem, `3.20-dev-scratch-1.log`) | 0 | `SELFTEST PASS: 105 cases`, 26,8 s |
+| `powershell ... tools/test-coverage-map.ps1 -SelfTest` (`3.20-dev-scratch-2.log`) | 0 | `SELFTEST PASS: 105 cases`, 34,3 s |
+| `pwsh` i `powershell ... tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.19-merge-gate\inventory` (przed commitem) | 0, 0 | `MAP covered=2 live-only=244 gap=31`, `MAPTEST PASS`, 4,8 s i 5,9 s |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.20-map-neg.ps1 -Inventory ... -Exe pwsh` i `-Exe powershell` (`3.20-dev-map-neg.log`) | 0, 0 | `MAPNEG PASS`: kopia bez `desktop:...OskKeyShapeTests` exit 1 i jedna linia `FAIL` z tym id (tekst „the class has the Desktop trait (MediaStation.App.Tests/OskKeyShapeTests.cs) but no item in the map”); kopia z `desktop:...NoSuchTests` exit 1 i jedna linia `FAIL` z tym id; kopia bez zmian exit 0 (AC 2, obie edycje; folder kopii usunięty) |
+| `git commit` (kod, schemat, mapa, test, `deferred-work.md`) | 0 | `01871aa86b1fad1163e74a52bfcf0cf2a5241135` |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.20-mutations.ps1` (`3.20-dev-mutations.log`) | 0 | `MUTATIONS PASS`: kopia bez mutacji exit 0 `SELFTEST PASS: 105 cases` (dwa razy); bez reguły „klasa bez pozycji” exit 1, `FAIL desktop-class-without-item`, `FAIL desktop-new-class-without-item` (i `FAIL desktop-item-case-differs`); lekser bez zamiany tekstu literałów w `Code` exit 1, `FAIL reader-literals`; bez wykluczenia `bin`/`obj` exit 1, `FAIL desktop-class-in-bin-or-obj`; folder usunięty (AC 3) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.20-dev-1` (`3.20-dev-test-1.log`, folder `3.20-dev-1-gate`) | 0 | `GATE PASS`; `PASS dotnet-test 266.4 s`, `PASS coverage-map 5.2 s`, `DOTNET passed=6162 failed=0 skipped=0 desktopExcluded=110`, `RUNNER selftest passed=5120`, `RUNNER check passed=1346 skipped=30`, `MAP covered=2 live-only=244 gap=31`; TRX: 11 wyników `CoverageMapTestScriptTests`, wszystkie `Passed` (AC 6) |
+| porównanie id `desktop:` mapy z klasami `3.20-dev-1-gate\dotnet-list-desktop.log` | 0 | 10 klas, 10 pozycji, różnica 0; `Discovered 110 tests in 2 assemblies.`; wszystkie 10 pozycji `live-only` z `reason` i `run` (AC 4) |
+| `pwsh` i `powershell ... tools/test-coverage-map.ps1 -SelfTest` (na commicie kodu, `3.20-dev-selftest-*.log`) | 0, 0 | `SELFTEST PASS: 105 cases`; 28,0 s i 35,9 s (+3,7 s i +5,2 s wobec 24,3 s i 30,7 s); `PASS` dla każdego z 19 nowych przypadków, brak `PASS desktop-item-schema-only` (AC 1, AC 5) |
+| `pwsh` i `powershell ... tools/test-coverage-map.ps1 -InventoryDir ...` (na commicie kodu, `3.20-dev-maprun-*.log`) | 0, 0 | `MAP covered=2 live-only=244 gap=31`, `MAPTEST PASS`; 5,2 s i 6,2 s (+0,8 s i +1,2 s wobec 4,4 s i 5,0 s; próg 3 s) |
+| `uv run --no-project python %TEMP%\mediastation-briefs\3.18-bytes.py` na 5 zmienionych plikach | 0 | `.ps1`, `.cs`, mapa, schemat: bez BOM, CRLF (liczba `lf` = `crlf`), 0 bajtów powyżej 0x7F; `deferred-work.md`: bez BOM, `crlf` 0 (LF) |
+
+Po przeglądzie (poprawki `0f8af9de5b97d46b7b0aa700643a478e21fd515a`: komentarze nagłówka skryptu, schemat, `deferred-work.md`; bez zmiany kodu wykonywalnego):
+
+| Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|
+| `pwsh` i `powershell ... tools/test-coverage-map.ps1 -SelfTest` (przed commitem poprawek, `3.20-dev-selftest2-*.log`) | 0, 0 | `SELFTEST PASS: 105 cases`; 27,1 s i 35,8 s |
+| `pwsh` i `powershell ... tools/test-coverage-map.ps1 -InventoryDir ...` (`3.20-dev-maprun2-*.log`) | 0, 0 | `MAP covered=2 live-only=244 gap=31`, `MAPTEST PASS` |
+| `dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~CoverageMapTestScriptTests&Category!=Desktop"` (`3.20-dev-test-2.log`) | 0 | `total: 11`, `failed: 0`, `succeeded: 11`, `skipped: 0` |
+| `3.18-bytes.py` na `tools/test-coverage-map.ps1`, `tools/coverage-map.schema.md` | 0 | bez BOM, CRLF, 0 bajtów powyżej 0x7F |
+
+Bramki nie powtarzałem po poprawkach: zmieniły tylko komentarze skryptu, schemat i wpis `deferred-work.md`, a krok `dotnet-test` bramki (`CoverageMapTestScriptTests`) i `coverage-map` biegną na tych samych 11 wynikach i tej samej mapie.
+
+**Live (not-applicable: live checks off):**
+- Bieg L5 `dotnet test MediaStation.slnx --filter "Category=Desktop"`: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev. Etap planu (bmad-build-auto, `3.20 full. Halt after planning.`), 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `0b8796ad810c5c15d6f884526d99f102df3c9553`. Plan przeszedł bramkę READY FOR DEVELOPMENT; workflow zatrzymał się po planowaniu, jak każe wywołanie. Render skilla dał `[WinError 5]` przy zmianie nazwy; ponowiony przez `tools/render-skill-retry.py` (AGENTS.md).
+Etap planu, status wtedy `ready-for-dev` (bmad-build-auto, `3.20 full. Halt after planning.`), 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `0b8796ad810c5c15d6f884526d99f102df3c9553`. Plan przeszedł bramkę READY FOR DEVELOPMENT; workflow zatrzymał się po planowaniu, jak każe wywołanie. Render skilla dał `[WinError 5]` przy zmianie nazwy; ponowiony przez `tools/render-skill-retry.py` (AGENTS.md).
 
 Decyzje (auto), szczegóły w Design Notes: czytnik klas `Desktop` w `tools/test-coverage-map.ps1` jako port leksera i reguły nagłówka `DesktopTraitGuardTests` (czyste funkcje `ConvertTo-CSharpViews`, `Get-DesktopClassNames`; `Get-DesktopClasses` z pamięcią podręczną; cały `tests\` bez `bin`/`obj`; nowy parametr `-TestsDir`, bramka bez zmian); bijekcja `desktop:<pełna nazwa klasy>` w obie strony, pozycje `desktop:check-*#...` tylko ze schematem (3.21); 10 pozycji `live-only` z `run` = `dotnet test MediaStation.slnx --filter "Category=Desktop"`; self-test 105 przypadków (10 `reader-` na źródle w pamięci, 9 przypadków mapy, `desktop-item-schema-only` zastąpiony); `MinimumCases` 105; schemat mapy zaktualizowany; nowy wpis `DW-NEW-3.20-1` (luki czytnika wobec listy platformy testów, właściciel epic-zywy-bieg-raz-na-epike); dev uruchamia bramkę raz ze świeżym `-Ref`.
 
 Lista 10 klas potwierdzona z `dotnet-list-desktop.log` bramki scalającej 3.19 (110 testów; testy bez zmian do bazy), bez budowania rozwiązania w planie. Biegi planu: `%TEMP%\mediastation-briefs\3.20-plan-test-1..4.log` (wszystkie exit 0, czerwonych testów brak).
+
+### Etap dev (bmad-build-auto, `3.20 full`), 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+
+Status: built. Baza `0b8796ad810c5c15d6f884526d99f102df3c9553`, commity: kod `01871aa86b1fad1163e74a52bfcf0cf2a5241135`, poprawki po przeglądzie `0f8af9de5b97d46b7b0aa700643a478e21fd515a`, plan (ostatni commit etapu).
+
+**Zmiana.** Test mapy (`tools/test-coverage-map.ps1`) czyta klasy `Desktop` z kodu `tests\` (port leksera i reguł nagłówka `DesktopTraitGuardTests`) i sprawdza bijekcję `desktop:<pełna nazwa klasy>` w obie strony; mapa ma 10 pozycji `live-only`; self-test ma 105 przypadków (10 `reader-` na źródle w pamięci, 9 przypadków mapy).
+
+**Pliki:**
+- `tools/test-coverage-map.ps1` -- parametr `-TestsDir`, `ConvertTo-CSharpViews` (lekser), `Get-DesktopClassNames`, `Get-DesktopClasses` (pamięć podręczna), reguły bijekcji, rodzaj `reader` i folder `tests` w self-teście, nagłówek.
+- `tools/coverage-map.json` -- 10 pozycji `desktop:` (277 pozycji, `MAP covered=2 live-only=244 gap=31`).
+- `tools/coverage-map.schema.md` -- wiersz `id`, sekcja „Desktop classes”.
+- `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs` -- `MinimumCases` 105.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- `DW-NEW-3.20-1`.
+
+**Przegląd (thorough, 4 soczewki):** 31 wierszy: high 0, medium 0, low 15, false 16, maybe-false 0. Poprawki (patch): 7 wierszy w 4 poprawkach (akapit `-SelfTest` w nagłówku, linia `FAIL tests:` w nagłówku i schemacie, końcowy `\n` w `deferred-work.md`, dwie luki czytnika w `DW-NEW-3.20-1`). Odroczone: 0. Odrzucone: 24, każde z powodem w `## Review Triage Log`. Najważniejsze odrzucone: 3 przypadki `reader-` dla rekordu bez ciała / konstruktora podstawowego / `where T : class` i dla klasy bez cechy po klasie z cechą (luka siły self-testu; macierz I/O planu zamyka listę na 10 przypadków i 105), do decyzji Ticket Leada.
+
+`followup_review_recommended`: `false` (patch tylko `low`, żaden `high`, zero `medium`).
+
+**Weryfikacja:** pełny zapis poleceń z kodem wyjścia i commitem w `## Verification`. Bramka `-Ref 3.20-dev-1` (`%TEMP%\mediastation-briefs\3.20-dev-test-1.log`): `GATE PASS`, `DOTNET passed=6162 failed=0 skipped=0 desktopExcluded=110`, `RUNNER selftest passed=5120`, `RUNNER check passed=1346 skipped=30`, `MAP covered=2 live-only=244 gap=31`, `coverage-map` 5,2 s; `CoverageMapTestScriptTests` 11 z 11 `Passed`. Czerwonych testów: brak. Testy `Desktop`, aplikacja, Edge z oknem i żywe checki nie biegły (live checks off); punkt żywy: `not-applicable`, powód `live checks off`.
+
+**Czas** (wzrost w granicach progów planu): test mapy +0,8 s (pwsh) i +1,2 s (5.1) na bieg; `-SelfTest` +3,7 s (pwsh) i +5,2 s (5.1). Dla Epic Leada: żaden próg (3 s i 15 s na edycję) nie jest przekroczony.
+
+**Ryzyka szczątkowe:** (1) luki czytnika wobec listy platformy testów: `DW-NEW-3.20-1` (owner: epic-zywy-bieg-raz-na-epike); (2) reguły leksera bez własnego przypadku (rekord bez ciała, `where`, `@`, `struct`/`interface`/`enum`, nagłówek za klasą z cechą): zmiana tych linii nie da czerwonego self-testu; (3) AC 5 sprawdza zakres po ostatnim commicie planu (`git diff` bazy: pliki z Tasks i ten plan).
