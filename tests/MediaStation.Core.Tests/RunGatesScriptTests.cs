@@ -129,7 +129,8 @@ public class RunGatesScriptTests
     // The problem text, or null when the list and the table agree.
     private static string? DeferredListProblem(string[] stepLines, string checkText)
     {
-        var literal = Regex.Match(checkText, @"(?ms)^\$deferredEdgeCases = @\((.*?)^\)");
+        // The list in one line (@()) or in lines, the closing bracket at the end of the literal: no bracket is in a name.
+        var literal = Regex.Match(checkText, @"(?m)^\$deferredEdgeCases = @\(([^)]*)\)");
         if (!literal.Success)
         {
             return "the list $deferredEdgeCases is not in tools/check-checks-module.ps1";
@@ -159,6 +160,7 @@ public class RunGatesScriptTests
     [Theory]
     [InlineData("l3-and-names", true, "$deferredEdgeCases = @(\n    'fetch-interceptor-live-cleanup'\n)\n", true)]
     [InlineData("l3-and-empty-list", true, "$deferredEdgeCases = @(\n)\n", false)]
+    [InlineData("l3-and-empty-list-in-one-line", true, "$deferredEdgeCases = @()\n", false)]
     [InlineData("no-l3-and-names", false, "$deferredEdgeCases = @(\n    'fetch-interceptor-live-cleanup'\n)\n", false)]
     [InlineData("no-literal", true, "$desktopCases = @(\n    'save-evidence-record'\n)\n", true)]
     public void The_deferred_list_trip_wire_fails_for_an_Edge_step_with_names_and_for_no_list(string scenario, bool edgeStepInTable, string checkText, bool expectProblem)

@@ -228,7 +228,7 @@ function Get-ConstantStringList {
         $expression = $statement.PipelineElements[0].Expression
         $items = if ($expression -is [System.Management.Automation.Language.ArrayLiteralAst]) { @($expression.Elements) } else { @($expression) }
         foreach ($item in $items) {
-            if ($item -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { return $null }
+            if ($item -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or $item.StringConstantType -eq [System.Management.Automation.Language.StringConstantType]::BareWord) { return $null }
             $names.Add($item.Value)
         }
     }
@@ -239,13 +239,17 @@ function Get-NoDesktopBranchProblems {
     # The rule of ticket 3.21 (DW-419) on the AST of a script: the lists $desktopCases and $deferredEdgeCases and the Report calls of their cases. Returns the problems as text; an empty list is good.
     param([System.Management.Automation.Language.ScriptBlockAst]$Ast)
     $problems = New-Object System.Collections.Generic.List[string]
-    $topLevel = if ($null -ne $Ast.EndBlock) { @($Ast.EndBlock.Statements) } else { @() }
+    # The begin, process and end blocks are all top level (as in tools/test-coverage-map.ps1).
+    $topLevel = @(foreach ($block in @($Ast.BeginBlock, $Ast.ProcessBlock, $Ast.EndBlock)) { if ($null -ne $block) { @($block.Statements) } })
     $listNames = @('desktopCases', 'deferredEdgeCases')
     $lists = @{}
     foreach ($listName in $listNames) {
+        # The same declaration as tools/test-coverage-map.ps1 reads: a type before the variable is allowed, a scope prefix is script, global or local, the name has no case.
         $assignments = @($topLevel | Where-Object {
+                $left = if ($_ -is [System.Management.Automation.Language.AssignmentStatementAst]) { $_.Left } else { $null }
+                if ($left -is [System.Management.Automation.Language.ConvertExpressionAst]) { $left = $left.Child }
                 $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Operator -eq [System.Management.Automation.Language.TokenKind]::Equals -and
-                $_.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and (($_.Left.VariablePath.UserPath -replace '^(script|global|local|private):', '') -ieq $listName)
+                $left -is [System.Management.Automation.Language.VariableExpressionAst] -and (($left.VariablePath.UserPath -replace '^(script|global|local):', '') -ieq $listName)
             })
         if ($assignments.Count -ne 1) { $problems.Add(('the script assigns ${0} {1} times at the top level; it must do it once' -f $listName, $assignments.Count)); continue }
         $names = Get-ConstantStringList -Right $assignments[0].Right
@@ -311,25 +315,29 @@ $bInBranch = @('if ($NoDesktop) { } else {', $callB, '}')
 $branchProbes = @(
     @{ name = 'not-branch'; expect = 0; mention = ''; lines = $branchLists + $aInBranch + $bInBranch },
     @{ name = 'bang-and-elseif'; expect = 0; mention = ''; lines = $branchLists + @('if (!$NoDesktop) {', $callA, '}', 'if ($NoDesktop) { } elseif ($x) {', $callB, '}') },
-    @{ name = 'top-level-call'; expect = 1; mention = 'a'; lines = $branchLists + $aInBranch + $bInBranch + @($callA) },
-    @{ name = 'call-in-nodesktop-body'; expect = 1; mention = 'a'; lines = $branchLists + @('if ($NoDesktop) {', $callA, '}') + $bInBranch },
-    @{ name = 'else-of-not'; expect = 1; mention = 'a'; lines = $branchLists + @('if (-not $NoDesktop) { } else {', $callA, '}') + @('if (-not $NoDesktop) {', $callB, '}') },
-    @{ name = 'deferred-outside'; expect = 1; mention = 'b'; lines = $branchLists + $aInBranch + @($callB) },
-    @{ name = 'no-call'; expect = 1; mention = 'b'; lines = $branchLists + $aInBranch },
-    @{ name = 'name-in-both-lists'; expect = 1; mention = 'a'; lines = @("`$desktopCases = @('a')", "`$deferredEdgeCases = @('a')") + $aInBranch },
-    @{ name = 'double-in-list'; expect = 1; mention = 'a'; lines = @("`$desktopCases = @('a', 'a')", "`$deferredEdgeCases = @('b')") + $aInBranch + $bInBranch },
+    @{ name = 'top-level-call'; expect = 1; mention = '"a"'; lines = $branchLists + $aInBranch + $bInBranch + @($callA) },
+    @{ name = 'call-in-nodesktop-body'; expect = 1; mention = '"a"'; lines = $branchLists + @('if ($NoDesktop) {', $callA, '}') + $bInBranch },
+    @{ name = 'else-of-not'; expect = 1; mention = '"a"'; lines = $branchLists + @('if (-not $NoDesktop) { } else {', $callA, '}') + @('if (-not $NoDesktop) {', $callB, '}') },
+    @{ name = 'deferred-outside'; expect = 1; mention = '"b"'; lines = $branchLists + $aInBranch + @($callB) },
+    @{ name = 'no-call'; expect = 1; mention = '"b"'; lines = $branchLists + $aInBranch },
+    @{ name = 'name-in-both-lists'; expect = 1; mention = '"a"'; lines = @("`$desktopCases = @('a')", "`$deferredEdgeCases = @('a')") + $aInBranch },
+    @{ name = 'double-in-list'; expect = 1; mention = '"a"'; lines = @("`$desktopCases = @('a', 'a')", "`$deferredEdgeCases = @('b')") + $aInBranch + $bInBranch },
     @{ name = 'not-literal'; expect = 1; mention = '$desktopCases'; lines = @("`$desktopCases = @('a', `$x)", "`$deferredEdgeCases = @('b')") + $aInBranch + $bInBranch },
-    @{ name = 'missing-list'; expect = 1; mention = '$deferredEdgeCases'; lines = @("`$desktopCases = @('a')") + $aInBranch }
+    @{ name = 'missing-list'; expect = 1; mention = '$deferredEdgeCases'; lines = @("`$desktopCases = @('a')") + $aInBranch },
+    @{ name = 'empty-desktop-list'; expect = 1; mention = '$desktopCases is empty'; lines = @('$desktopCases = @()', "`$deferredEdgeCases = @('b')") + $bInBranch },
+    @{ name = 'typed-and-scoped'; expect = 0; mention = ''; lines = @("[string[]]`$script:desktopCases = @('a')", "`$deferredEdgeCases = @('b')") + $aInBranch + $bInBranch }
 )
 $branchWrong = New-Object System.Collections.Generic.List[string]
 foreach ($probe in $branchProbes) {
-    $probeAst = [System.Management.Automation.Language.Parser]::ParseInput(($probe.lines -join "`n"), [ref]$null, [ref]$null)
+    $probeErrors = $null
+    $probeAst = [System.Management.Automation.Language.Parser]::ParseInput(($probe.lines -join "`n"), [ref]$null, [ref]$probeErrors)
     $probeProblems = @(Get-NoDesktopBranchProblems -Ast $probeAst)
     $probeText = $probeProblems -join ' / '
-    $probeOk = if ($probe.expect -eq 0) { $probeProblems.Count -eq 0 } else { $probeProblems.Count -ge 1 -and $probeText.Contains($probe.mention) }
-    if (-not $probeOk) { $branchWrong.Add(('{0} (expected {1}, mention [{2}]): [{3}]' -f $probe.name, $(if ($probe.expect -eq 0) { '0 problems' } else { '1 or more' }), $probe.mention, $probeText)) }
+    # A source with a syntax error is a wrong source, not a probe of the rule.
+    $probeOk = $probeErrors.Count -eq 0 -and $(if ($probe.expect -eq 0) { $probeProblems.Count -eq 0 } else { $probeProblems.Count -ge 1 -and $probeText.Contains($probe.mention) })
+    if (-not $probeOk) { $branchWrong.Add(('{0} (expected {1}, mention [{2}], syntax errors {3}): [{4}]' -f $probe.name, $(if ($probe.expect -eq 0) { '0 problems' } else { '1 or more' }), $probe.mention, $probeErrors.Count, $probeText)) }
 }
-Report -Name 'nodesktop-branch-rule' -Ok ($branchWrong.Count -eq 0) -Detail ('misjudged sources:`n' + ($branchWrong -join "`n"))
+Report -Name 'nodesktop-branch-rule' -Ok ($branchWrong.Count -eq 0) -Detail ("misjudged sources:`n" + ($branchWrong -join "`n"))
 
 # --- Parse and single source. ---
 
