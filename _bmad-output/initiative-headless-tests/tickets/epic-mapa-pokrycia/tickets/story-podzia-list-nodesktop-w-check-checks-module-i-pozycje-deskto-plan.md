@@ -3,14 +3,14 @@ title: 'Podział list -NoDesktop w check-checks-module i pozycje desktop: przypa
 type: feature
 ticket: 21
 created: '2026-12-05'
-status: ready-for-dev
+status: built
 baseline_revision: '3f4a9c496554443c8ade87eb0e6f1d4a82add098'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md', '{project-root}/tools/adr-gate-nodesktop-skips-headless-edge-cases.md']
@@ -149,17 +149,17 @@ Numery linii na `3f4a9c4`. Maszyna planu: ALDER (B760 Pro RS/D4, Windows 11 Home
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-checks-module.ps1` -- dwie listy, linie `SKIP` i końcowe, filtr Edge, reguła gałęzi i dwa przypadki w miejscu `nodesktop-cases-named`, nagłówek -- AD-20, ADR, DW-419; verify (1) i (3).
-- [ ] `tools/run-gates.ps1` -- FAIL bez `DEFERRED`, pole `Deferred`, `deferred=` w `CHECKS`, zaślepki 8/7, przypadki self-testu, nagłówek -- verify (2), (3), (4).
-- [ ] `tools/test-coverage-map.ps1` -- jeden parse na plik, deklaracja `$desktopCases`, bijekcja przypadków, reguła `run`, 14 przypadków self-testu, nagłówek -- AD-22, verify (3).
-- [ ] `tools/coverage-map.json` -- 8 pozycji z Design Notes -- AD-22 (pozycje `desktop:` przypadków pulpitu).
-- [ ] `tools/coverage-map.schema.md` -- wiersz `id`, sekcja „Desktop cases of a check”, „Skips” -- schemat mówi, co test sprawdza.
-- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- literał `CHECKS`, potykacz (`[Fact]` i `[Theory]` 4 wiersze) -- ADR „Potykacz”.
-- [ ] `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- `MinimumCases` 44 -- nikt nie usunie przypadku bez czerwieni.
-- [ ] `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs` -- `MinimumCases` 118 -- jw.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-419 `done` z linią Update -- zamknięcie wpisu.
-- [ ] `tools/adr-gate-nodesktop-skips-headless-edge-cases.md` -- linia „Wykonanie” -- zamknięcie ADR w części tej epiki.
-- [ ] Ten plan -- liczby „po”, zapis poleceń z kodem wyjścia i commitem, bramka -- dowód.
+- [x] `tools/check-checks-module.ps1` -- dwie listy, linie `SKIP` i końcowe, filtr Edge, reguła gałęzi i dwa przypadki w miejscu `nodesktop-cases-named`, nagłówek -- AD-20, ADR, DW-419; verify (1) i (3).
+- [x] `tools/run-gates.ps1` -- FAIL bez `DEFERRED`, pole `Deferred`, `deferred=` w `CHECKS`, zaślepki 8/7, przypadki self-testu, nagłówek -- verify (2), (3), (4).
+- [x] `tools/test-coverage-map.ps1` -- jeden parse na plik, deklaracja `$desktopCases`, bijekcja przypadków, reguła `run`, 14 przypadków self-testu, nagłówek -- AD-22, verify (3).
+- [x] `tools/coverage-map.json` -- 8 pozycji z Design Notes -- AD-22 (pozycje `desktop:` przypadków pulpitu).
+- [x] `tools/coverage-map.schema.md` -- wiersz `id`, sekcja „Desktop cases of a check”, „Skips” -- schemat mówi, co test sprawdza.
+- [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- literał `CHECKS`, potykacz (`[Fact]` i `[Theory]` 4 wiersze) -- ADR „Potykacz”.
+- [x] `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- `MinimumCases` 44 -- nikt nie usunie przypadku bez czerwieni.
+- [x] `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs` -- `MinimumCases` 118 -- jw.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-419 `done` z linią Update -- zamknięcie wpisu.
+- [x] `tools/adr-gate-nodesktop-skips-headless-edge-cases.md` -- linia „Wykonanie” -- zamknięcie ADR w części tej epiki.
+- [x] Ten plan -- liczby „po”, zapis poleceń z kodem wyjścia i commitem, bramka -- dowód.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when `tools/check-checks-module.ps1 -NoDesktop` biegnie w 5.1 i w pwsh, then exit 0, `All module cases passed.`, dokładnie 8 linii `CASE SKIP <c>: -NoDesktop` z nazwami `$desktopCases` i 7 linii `CASE SKIP <c>: deferred DW-409` z nazwami `fetch-interceptor-*`, linie `NODESKTOP excluded=8` i `DEFERRED excluded=7` przed `All module cases passed.`, `CASE PASS nodesktop-cases-in-branch` i `CASE PASS nodesktop-branch-rule`, brak `nodesktop-cases-named`, 167 linii `CASE PASS` (166 przed).
@@ -173,9 +173,70 @@ Numery linii na `3f4a9c4`. Maszyna planu: ALDER (B760 Pro RS/D4, Windows 11 Home
 
 ## Implementation Notes
 
+Dev 3.21, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-05. Kod: commit `f81c794ad2e5eaaf6322b8c8dffc95f4e2998188` (zmiana) i `05108cbdb2f83be1e02b994c26c9553741326650` (poprawki z przeglądu). Dokumenty (DW-419, ADR, ten plan): osobny commit po nich.
+
+**Pliki:** `tools/check-checks-module.ps1`, `tools/run-gates.ps1`, `tools/test-coverage-map.ps1`, `tools/coverage-map.json`, `tools/coverage-map.schema.md`, `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`, `CoverageMapTestScriptTests.cs` (commit kodu); `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-419 `done`), `tools/adr-gate-nodesktop-skips-headless-edge-cases.md` (linia `Wykonanie`), ten plan.
+
+**Decyzje (auto), dev:**
+- Reguła AST w checku to funkcja `Get-NoDesktopBranchProblems -Ast` z trzema pomocnikami: `Get-NoDesktopCondition` (`plain` dla `$NoDesktop`, `not` dla `-not $NoDesktop` i `!$NoDesktop`), `Test-InNoDesktopBranch` (idzie po przodkach wywołania; ciało klauzuli `not`, klauzula `elseif` o indeksie 1 lub więcej albo `else` po pierwszej klauzuli `plain`) i `Get-ConstantStringList` (literał `@(...)` stałych łańcuchów, `$null` dla zmiennej albo wyrażenia). Wywołanie `Report -Name` czytane z AST (`-Name 'x'` i `-Name:'x'`), nazwa porównywana ordinalnie.
+- Przypadek `nodesktop-branch-rule` ma 13 źródeł: 11 z I/O Matrix (`not-branch` ... `missing-list`) i 2 z przeglądu (`empty-desktop-list`, `typed-and-scoped`). Każde ma oczekiwaną liczbę problemów (0 albo 1 i więcej) i cytowaną nazwę, którą problem ma pokazać (`"a"`, `"b"`); źródło ze błędem składni to zły wynik; detail FAIL nazywa źródło i jego problemy.
+- Test mapy: `Read-TopLevelList` (jedna logika deklaracji dla `$Steps` i `$desktopCases`: parametry nazwa zmiennej, słowo tekstu `step`/`case`, `-NotEmpty`) i `Get-CheckDeclarations` (jeden `ParseFile` na plik; zwraca wynik kroków i `Cases`). Teksty FAIL `$Steps` zostały bajt w bajt (szablony z `${0}`). Check ze złą deklaracją `$desktopCases` trafia do `$skippedCases`, osobno od `$skipped` kroków. Reguła `run` dla `desktop:check-<check>#<case>` używa `$desktopCasePattern` i tego samego tekstu co dla `<check>#<step>`.
+- `deferred` w linii `CHECKS`: suma `Deferred` obu biegów `$noDesktopCheck` albo `n/a`, gdy któryś bieg nie ma liczby (jak `desktopExcluded`); `deferred` większe od 0 nie jest FAIL. Brak linii `DEFERRED` to FAIL kroku z powodem `no line "DEFERRED excluded=<n>" in the log`; liczby się wtedy nie porównuje.
+- ADR zapisany w LF w całym pliku (kopia robocza miała CRLF z `core.autocrlf`; indeks ma LF; diff to dwie dodane linie).
+- Przypadek `desktop-case-item-not-judged` zastąpiło 14 przypadków z tabeli „mapa” (5 `copy`, 9 `fixture`), razem 105 - 1 + 14 = 118; self-test bramki: `deferred-skip` stał się `deferred-count-mismatch`, dochodzi `no-deferred-line` (44).
+- Bez `$Steps`, linii `STEP` i `$ExcludedSteps` w `check-checks-module.ps1` (AD-22; bez zmian). Linie `SKIP` szły już przez `Write-CaseResult` (3.4).
+
+- Poprawki z przeglądu (commit `05108cbdb2f83be1e02b994c26c9553741326650`): reguła AST czyta deklarację tak samo jak test mapy (bloki begin, process i end, zmienna z typem, przedrostek `script`, `global` albo `local`, bez słowa nagiego); sondy sprawdzają cytowaną nazwę, dwa nowe źródła i błąd składni; tekst detalu `nodesktop-branch-rule` ma prawdziwy podział linii; potykacz w `RunGatesScriptTests` czyta listę także w jednej linii (`@()`), co dodaje piąty wiersz `[Theory]` (`l3-and-empty-list-in-one-line`) i daje `DOTNET passed=6168` zamiast 6167 z planu.
+
+**Zdarzenie w trakcie (poprawione):** moje narzędzia do łatek uszkodziły `tools/check-checks-module.ps1` (`sed -i` zdjął znaki CR, a skrypt poprawki skleił trzy linie komentarza nagłówka znakami `` `n ``; w dwóch tekstach detalu został `` `\n ``). Wykryłem to przy czytaniu diffu (`3.21-dev-diff.patch`). Plik poprawiony, bajty sprawdzone (CRLF, ASCII), commit kodu zmieniony przez `--amend` (SHA z `00998ce5acd0` na `f81c794ad2e5eaaf6322b8c8dffc95f4e2998188`), pierwszy bieg bramki (`3.21-dev-test-11.log`, folder `3.21-dev-1-gate`) przerwałem ręcznie i uruchomiłem od nowa jako `3.21-dev-2`. Wyniki w „Record of the runs” dotyczą kodu po poprawce, poza biegami oznaczonymi „przed poprawką” (zmiana dotyczyła tylko komentarzy i detalu FAIL).
+
+**Liczby po zmianie (zmierzone na ALDER):**
+
+| Co | Przed | Po (zmierzone) |
+|---|---|---|
+| check `-NoDesktop` | 166 `CASE PASS`, 15 `SKIP`, `NODESKTOP excluded=15`; 35,9 s (pwsh), 39,6 s (5.1) | 167 `CASE PASS`, 8 `SKIP ...: -NoDesktop` + 7 `SKIP ...: deferred DW-409`, `NODESKTOP excluded=8`, `DEFERRED excluded=7`; 35,2 s (pwsh), 41,5 s (5.1): +1,9 s na 5.1, -0,7 s na pwsh |
+| mapa | 277 pozycji, `MAP covered=2 live-only=244 gap=31`; 5,1 s (pwsh) | 285 pozycji, `MAP covered=2 live-only=252 gap=31`; 5,2 s (pwsh), 6,2 s (5.1) |
+| `-SelfTest` mapy | `SELFTEST PASS: 105 cases`; 28,0 s (pwsh), 35,9 s (5.1) | `SELFTEST PASS: 118 cases`; 30,1 s (pwsh), 39,8 s (5.1): +2,1 s i +3,9 s |
+| `-SelfTest` bramki | `SELFTEST PASS (43 cases)`; 246,4 s (pwsh) | `SELFTEST PASS (44 cases)`; 264,2 s (pwsh, bieg sam, `3.21-dev-test-10.log`): **+17,8 s, ponad 15 s; dla Epic Leada, nie porażka ticketu** (jeden przypadek więcej i dłuższy stub: 8 + 7 linii `SKIP` w 14 krokach) |
+| bramka | `CHECKS ... desktopExcluded=30`, `RUNNER check passed=1346`, `DOTNET passed=6162`, `PASS check-checks-module [5.1] 39.7 s`, `[7] 35.8 s`, `coverage-map 4.8 s` | ostatni bieg (kod `05108cbdb2f83be1e02b994c26c9553741326650`): `GATE PASS`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14`, `RUNNER check passed=1348 failed=0 skipped=30`, `DOTNET passed=6168 failed=0 skipped=0 desktopExcluded=110` (6167 z planu + 1 wiersz `[Theory]` z przeglądu), `RUNNER selftest passed=5120`, `MAP covered=2 live-only=252 gap=31`; `check-checks-module [5.1] 93,3 s`, `[7] 65,9 s`, `coverage-map 11,4 s`. Ten bieg był wolniejszy niż poprzedni (`selftests 754 s` wobec `592 s`; poprzedni bieg: `[5.1] 43,2 s`, `[7] 38,6 s`), więc czasów kroków z niego nie porównuję z bazą |
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-05 — Review pass
+- verdicts: 30 findings — high 0, medium 1, low 20, false 9, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind Hunter: detail of `nodesktop-branch-rule` is a single-quoted string, so `` `n `` prints literally — jedna linia z `` `n `` zamiast listy; poprawione: łańcuch w cudzysłowie (`` "misjudged sources:`n" ``).
+  - `[low]` `[patch]` Blind Hunter: the rule in the check and `Read-TopLevelList` of the map test disagree on a typed variable, on the prefix `private` and on a bare word — realne (reguła czytała tylko `EndBlock`, bez `[string[]]$x`, z `private`, ze słowem nagim); poprawione: te same bloki, ten sam przedrostek, bez słowa nagiego; sonda `typed-and-scoped`.
+  - `[low]` `[patch]` Blind Hunter: probes miss `$desktopCases is empty`, `$script:` / typed assignment — poprawione: sondy `empty-desktop-list` i `typed-and-scoped`; `Report -Name $variable` i `elseif (-not $NoDesktop)` bez nowej sondy (nazwa nie-stała jest poza regułą z założenia, zob. Edge Case Hunter, trzeci wiersz).
+  - `[low]` `[patch]` Blind Hunter: the probe loop discards syntax errors (`ParseInput(..., [ref]$null, [ref]$null)`) — poprawione: błąd składni źródła to zły wynik sondy, liczba błędów w detalu.
+  - `[low]` `[patch]` Blind Hunter: regex of `DeferredListProblem` needs `)` at column 0, so `$deferredEdgeCases = @()` in one line reads as no list — poprawione: regex `(?m)^\$deferredEdgeCases = @\(([^)]*)\)`, piąty wiersz `[Theory]` `l3-and-empty-list-in-one-line`.
+  - `[false]` `[reject]` Blind Hunter: the trip wire runs in one direction only (step removed, list empty) — obalone: `The_allowed_skip_reasons_are_one_list_and_the_place_of_the_edge_runner_is_in_the_script` zapewnia, że kroku `npm-test-edge` jeszcze nie ma, i pada, gdy epic go doda (wtedy zmienia ten test i dodaje przypadki).
+  - `[low]` `[reject]` Blind Hunter: the 7 Edge cases have no map item and a run of the 8 desktop items without `-NoDesktop` also runs the red Edge cases — zamiar planu i ADR (przypadki Edge bez pozycji `desktop:`, czerwień zna tylko DW-409; seed `-DesktopOnly` to praca epic-zywy-bieg-raz-na-epike); intencja to wyklucza.
+  - `[low]` `[reject]` Blind Hunter: notation `desktop:<check>#<case>` and `desktop:check-<check>#<case>` mixed in the schema — kosmetyka; ta sama mieszanka jest w tym pliku od 3.20, a `<check>` w obu formach to ten sam plik `check-...`.
+  - `[low]` `[reject]` Blind Hunter: the schema allows an empty `$desktopCases` while the check's rule reports it as a problem; `$desktopCases` reader is a second copy — oba zachowania są w planie (test mapy: pusta lista dozwolona; check: lista pulpitu niepusta); logika `$Steps` i `$desktopCases` w teście mapy jest jedna (`Read-TopLevelList`), a reguła checku to osobny skrypt z założenia.
+  - `[false]` `[reject]` Blind Hunter: no check of other readers of the `CHECKS` line — obalone: `git grep` po `desktopExcluded` i `CHECKS runs=` poza `_bmad-output` trafia tylko w `tools/run-gates.ps1`, `RunGatesScriptTests.cs` i ADR (opis historyczny).
+  - `[false]` `[reject]` Blind Hunter: DW-419 and the ADR cite a commit that cannot contain its own hash — obalone: cytowane commity to commity kodu, a dokumenty są w późniejszym commicie.
+  - `[low]` `[patch]` Blind Hunter: the new DW-419 `Update` is one long paragraph against the STE standard — poprawione: krótkie zdania, jedno twierdzenie w zdaniu.
+  - `[low]` `[patch]` Edge Case Hunter: the regex of `DeferredListProblem` fails for `@()` in one line — ten sam korzeń co wiersz 5 Blind Huntera; poprawione tą samą zmianą.
+  - `[medium]` `[patch]` Edge Case Hunter: probe `mention` values `a` and `b` are checked with `Contains`, and any problem text contains those letters (`branch`) — realne, sonda nie odróżniała problemu nazwy `a` od `b`; poprawione: `mention` to `"a"` i `"b"` w cudzysłowach, jak w tekstach problemów.
+  - `[false]` `[reject]` Edge Case Hunter: a `Report` call with a non-constant name is skipped silently — obalone: plik ma celowo takie wywołania (`Report -Name "dpad-files-found (...)"`), więc problem dla każdego z nich dałby czerwień; listy mają tylko stałe nazwy z założenia.
+  - `[low]` `[patch]` Edge Case Hunter: lists in a `begin` or `process` block (the map test reads them, the check reads `EndBlock` only) — ten sam korzeń co wiersz 2 Blind Huntera; poprawione.
+  - `[low]` `[patch]` Edge Case Hunter: `$private:desktopCases` accepted by the check, not by the map test — ten sam korzeń co wiersz 2 Blind Huntera; poprawione.
+  - `[low]` `[patch]` Edge Case Hunter: a bare word item is a literal for the check and not for the map test — ten sam korzeń co wiersz 2 Blind Huntera; poprawione.
+  - `[false]` `[reject]` Edge Case Hunter: a check file with an invalid name skips the cases but its `desktop:` items get "no case" — obalone: id `desktop:<check>#<case>` ma `<check>` z wzorca `check-[a-z0-9-]+`, a plik o złej nazwie nie pasuje do takiego id, więc kaskady nie ma.
+  - `[low]` `[reject]` Edge Case Hunter: the evidence line of the ADR still shows `NODESKTOP excluded=15` and `desktopExcluded=30` — kosmetyka; to dowód z dnia decyzji (opis historyczny), a plan każe zostawić decyzję bez zmian i dopisać linię `Wykonanie`.
+  - `[low]` `[patch]` Edge Case Hunter (claim): detail of `nodesktop-branch-rule` prints `` `n `` literally — ten sam korzeń co wiersz 1 Blind Huntera; poprawione.
+  - `[low]` `[reject]` Verification Gap: the syntax-error path of the `$desktopCases` bijection has no case — skutek to szum w liniach FAIL, nie zły werdykt; nowy przypadek zmieniłby liczbę 118 z planu, a regresja jest mało prawdopodobna; bez zmian.
+  - `[false]` `[reject]` Intent Alignment: `desktopExcluded=16 deferred=14` is asserted in the self-test only from stub constants — obalone: bieg bramki (`3.21-dev-test-16.log`) wypisuje te liczby z prawdziwych list `check-checks-module.ps1`.
+  - `[low]` `[reject]` Intent Alignment: no test pins the 7 names of `$deferredEdgeCases` — liczbę 7 trzyma bieg `-NoDesktop` (`DEFERRED excluded=7`) i AC 1; test z liczbą 7 pękłby przy opróżnieniu listy, które ADR przewiduje.
+  - `[false]` `[reject]` Intent Alignment: the trip wire on the real tree only asserts that the list exists — obalone: tak ma być, bo kroku `npm-test-edge` jeszcze nie ma; czerwień pokazuje `[Theory]` (wiersz `l3-and-names`).
+  - `[low]` `[reject]` Intent Alignment: the negative cases of the AST rule run on probe sources, not on a mutated real file — AC 2 pokazuje mutację prawdziwego pliku (`3.21-dev-neg.log` i `3.21-dev-neg-2.log`: `window-class-zero` poza gałęzią daje `CASE FAIL nodesktop-cases-in-branch`).
+  - `[low]` `[reject]` Intent Alignment: the swap cases of the map test run on fixtures — AC 2 pokazuje przeniesienie `save-evidence-record` i `fetch-interceptor-live-cleanup` między listami prawdziwego pliku (jedna linia FAIL w każdym).
+  - `[low]` `[reject]` Intent Alignment: the old `Dowód` line of the ADR describes the state before the split — to samo co wiersz ADR Edge Case Huntera; opis historyczny.
+  - `[false]` `[reject]` Intent Alignment: the commit cited in DW-419 and the ADR cannot be confirmed from the diff — obalone: commity istnieją w gałęzi (`git log`), a dokumenty cytują commity kodu.
+  - `[false]` `[reject]` Intent Alignment: the behaviour in both editions (5.1 and pwsh) is not visible in the diff — obalone: biegi `-NoDesktop` w obu edycjach (`3.21-dev-test-14.log` pwsh, `3.21-dev-test-17.log` 5.1) i `-SelfTest` mapy w obu edycjach przechodzą.
 
 ## Design Notes
 
@@ -247,6 +308,33 @@ Verification stage: off (`verification stage off`). Live checks: off.
 | odczyt `%TEMP%\mediastation-briefs\3.20-merge-gate.log` (bramka scalająca 3.20, baza) | 0 | `GATE PASS`, `CHECKS runs=14 failed=0 desktopExcluded=30`, `RUNNER check passed=1346 failed=0 skipped=30`, `DOTNET passed=6162 failed=0 skipped=0 desktopExcluded=110`, `RUNNER selftest passed=5120`, `MAP covered=2 live-only=244 gap=31` |
 | `Select-String` `$desktopCases`, `$deferredEdgeCases`, `ExcludedSteps`, `$Steps` w `tools/*.ps1` | 0 | `$desktopCases` tylko w `check-checks-module.ps1` (10 trafień); `$deferredEdgeCases`, `ExcludedSteps`, `$Steps` w nim: 0 |
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; kod na `f81c794ad2e5eaaf6322b8c8dffc95f4e2998188`, o ile nie napisano inaczej; pełne wyjście w `%TEMP%\mediastation-briefs\3.21-dev-test-<k>.log`; czerwonych testów brak):**
+
+| Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|
+| `git merge-base --is-ancestor 3f4a9c496554443c8ade87eb0e6f1d4a82add098 HEAD` | 0 | worktree na bazie |
+| `pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` (`3.21-dev-chk-1.log`, przed poprawką komentarzy; po niej `3.21-dev-test-12.log`) | 0 | 167 `CASE PASS`, 0 `CASE FAIL`, 8 `SKIP ...: -NoDesktop`, 7 `SKIP ...: deferred DW-409`, `NODESKTOP excluded=8`, `DEFERRED excluded=7`, `CASE PASS nodesktop-cases-in-branch` i `nodesktop-branch-rule`, bez `nodesktop-cases-named`, 35,2 s |
+| to samo w `powershell` (`3.21-dev-test-6.log`, przed poprawką komentarzy) | 0 | jw., 41,5 s |
+| `pwsh ... tools/run-gates.ps1 -SelfTest` (`3.21-dev-test-2.log`, pod obciążeniem; `3.21-dev-test-10.log`, sam) | 0 | `SELFTEST PASS (44 cases)`, 44 linie `PASS selftest`, bez `deferred-skip`; 263,2 s i 264,2 s |
+| `pwsh ... tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.20-merge-gate\inventory` (`3.21-dev-test-3.log`) | 0 | `MAP covered=2 live-only=252 gap=31`, `MAPTEST PASS`, 5,2 s |
+| to samo w `powershell` (`3.21-dev-test-9.log`) | 0 | jw., 6,2 s |
+| `pwsh ... tools/test-coverage-map.ps1 -SelfTest` (`3.21-dev-test-4.log` pod obciążeniem, `3.21-dev-test-7.log`) | 0 | `SELFTEST PASS: 118 cases`, 14 linii `PASS desktop-case...`, bez `desktop-case-item-not-judged`; 30,1 s |
+| to samo w `powershell` (`3.21-dev-test-8.log`) | 0 | `SELFTEST PASS: 118 cases`, 39,8 s |
+| `dotnet test tests/MediaStation.Core.Tests --filter "(FullyQualifiedName~RunGatesScriptTests\|FullyQualifiedName~CoverageMapTestScriptTests)&Category!=Desktop"` (`3.21-dev-test-5.log`, przed poprawką komentarzy) | 0 | `total: 33, failed: 0, skipped: 0`, 94,2 s |
+| `pwsh ... %TEMP%\mediastation-briefs\3.21-neg.ps1 -Repo <worktree>` (`3.21-dev-neg.log`, przed poprawką komentarzy) | 0 | AC 2: `if ($false) { Report -Name 'window-class-zero' ... }` na najwyższym poziomie: exit 1, `CASE FAIL nodesktop-cases-in-branch` z `window-class-zero` w detalu; kopia bez linii: `CASE PASS nodesktop-cases-in-branch` i `nodesktop-branch-rule`; `save-evidence-record` na liście odroczonej: test mapy exit 1, jedyna linia FAIL `desktop:check-checks-module#save-evidence-record: the item has no case in a $desktopCases declaration`; `fetch-interceptor-live-cleanup` na liście pulpitu: exit 1, jedyna linia FAIL `desktop:check-checks-module#fetch-interceptor-live-cleanup: the case is in $desktopCases of check-checks-module but has no item in the map`; kopia bez zmian: exit 0, `MAPTEST PASS`; foldery usunięte |
+| `pwsh ... %TEMP%\mediastation-briefs\3.21-mutations.ps1 -Repo <worktree>` (`3.21-dev-mutations.log`, przed poprawką komentarzy) | 0 | AC 5: kopia bez reguły „przypadek bez pozycji”: exit 1, `SELFTEST FAIL: 3 of 118 cases`, `FAIL desktop-case-without-item`, `FAIL desktop-case-item-case-differs`, `FAIL desktop-case-moved-to-desktop`; kopia bez mutacji: exit 0, `SELFTEST PASS: 118 cases`; foldery usunięte |
+| `Grep` `Write-Host 'CASE`, `Write-Output 'CASE`, `nodesktop-cases-named` w `tools/check-checks-module.ps1` | 0 | brak trafień |
+| `uv run --no-project python %TEMP%\mediastation-briefs\3.18-bytes.py <8 plików kodu i dokumentów>` | 0 | `.ps1`, `.cs`, mapa i schemat: bez BOM, CRLF, 0 bajtów ASCII-poza; `deferred-work.md` i ADR: bez BOM, LF (ADR 17 linii LF, 0 CRLF), plik DW kończy się `\n` |
+| `git diff 3f4a9c496554443c8ade87eb0e6f1d4a82add098 --stat` | 0 | zmienione: 3 pliki `.cs`, 5 plików w `tools/` (check, bramka, test mapy, mapa, schemat), ADR, `deferred-work.md` i ten plan; nic więcej |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.21-dev-1` (`3.21-dev-test-11.log`) | przerwany | przerwany ręcznie po wykryciu uszkodzenia komentarzy (zob. Implementation Notes); folder `3.21-dev-1-gate` usunięty |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.21-dev-2` (`3.21-dev-test-13.log`, kod `f81c794ad2e5eaaf6322b8c8dffc95f4e2998188`, przed poprawkami z przeglądu) | 0 | `GATE PASS`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14`; `RUNNER check passed=1348 failed=0 skipped=30`; `RUNNER selftest passed=5120 failed=0 skipped=0`; `RUNNER dotnet passed=3695`, `vitest passed=2452`, `node passed=44`; `MAP covered=2 live-only=252 gap=31`; `DOTNET passed=6167 failed=0 skipped=0 desktopExcluded=110`; `PASS check-checks-module [5.1] 43.2 s` i `[7] 38.6 s`; w `dotnet.jsonl` wszystkie testy `RunGatesScriptTests` (19, w tym 2 nowe metody i 4 wiersze `[Theory]`), `RunGatesSelfTestTests` (1) i `CoverageMapTestScriptTests` (6) są `PASS` |
+| `pwsh ... tools/check-checks-module.ps1 -NoDesktop` po poprawkach z przeglądu (`3.21-dev-test-14.log`) i `powershell ...` (`3.21-dev-test-17.log`), kod `05108cbdb2f83be1e02b994c26c9553741326650` | 0 | 167 `CASE PASS`, 0 `CASE FAIL`, `NODESKTOP excluded=8`, `DEFERRED excluded=7`, `CASE PASS nodesktop-cases-in-branch` i `nodesktop-branch-rule` w obu edycjach |
+| `dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~RunGatesScriptTests&Category!=Desktop"` po poprawkach (`3.21-dev-test-15.log`) | 0 | `total: 23, failed: 0, skipped: 0` |
+| `pwsh ... %TEMP%\mediastation-briefs\3.21-neg.ps1 -Repo <worktree>` po poprawkach (`3.21-dev-neg-2.log`) | 0 | te same wyniki co przed poprawkami (AC 2): mutacja 1 exit 1 z `window-class-zero` w detalu, kopia bez zmian `CASE PASS`, mutacje 2 i 3 po jednej linii FAIL (`has no case`, `has no item`), kopia testu mapy exit 0, foldery usunięte |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.21-dev-3` (`3.21-dev-test-16.log`, kod `05108cbdb2f83be1e02b994c26c9553741326650`, ostatni commit kodu) | 0 | `GATE PASS`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14`; `RUNNER check passed=1348 failed=0 skipped=30`; `RUNNER selftest passed=5120 failed=0 skipped=0`; `MAP covered=2 live-only=252 gap=31`; `DOTNET passed=6168 failed=0 skipped=0 desktopExcluded=110`; `PASS check-checks-module [5.1] 93.3 s` i `[7] 65.9 s`; `PASS coverage-map 11.4 s`; w `dotnet.jsonl` wszystkie testy `RunGatesScriptTests` (19 nazw, wiersze `[Theory]` w polu `rows`), `RunGatesSelfTestTests` (1) i `CoverageMapTestScriptTests` (6) są `PASS` |
+
+**Live (not-applicable: verification stage off):** `tools/check-checks-module.ps1` bez `-NoDesktop` (8 przypadków pulpitu) i przypadki Edge headless `fetch-interceptor-live-*` poza bramką: `not-applicable`, powód `live checks off` (etap weryfikacji wyłączony, `verification stage off`). Nie uruchomiono aplikacji, Edge, testów `Desktop` ani `tools/check-*` na żywo.
+
 Etap planu nie zmienił kodu i nie uruchomił `dotnet test`, bramki, testów `Desktop` ani `check-checks-module.ps1` bez `-NoDesktop`.
 
 ## Auto Run Result
@@ -256,3 +344,27 @@ Etap planu, status `ready-for-dev` (bmad-build-auto, `3.21 full. Halt after plan
 Decyzje (auto), szczegóły w Design Notes: bez `$Steps` i linii `STEP` w `check-checks-module` (AD-22: czysty check, pozycje `desktop:` z linii `CASE`); linie `SKIP` już idą przez `Write-CaseResult` (3.4); dwie listy (`$desktopCases` 8, `$deferredEdgeCases` 7), linie `NODESKTOP excluded=8` i `DEFERRED excluded=7`; strażnik AST gałęzi `-NoDesktop` dla obu list w checku (zamyka DW-419) w miejscu `nodesktop-cases-named`; bramka: brak `DEFERRED` = FAIL kroku, `CHECKS ... deferred=<n>`, self-test 44 przypadki; test mapy: deklaracja `$desktopCases` z AST, bijekcja `desktop:<check>#<przypadek>`, reguła `run`, self-test 118 przypadków; mapa +8 pozycji `live-only` (`run` `tools/check-checks-module.ps1`); potykacz L3 w `RunGatesScriptTests` (`[Fact]` i `[Theory]`); DW-419 `done`, linia „Wykonanie” w ADR. Bez nowego kroku bramki.
 
 Biegi planu: `%TEMP%\mediastation-briefs\3.21-plan-test-1..4.log` (wszystkie exit 0, czerwonych testów brak).
+
+Etap dev, status `built` (bmad-build-auto, `3.21 full`), 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `3f4a9c496554443c8ade87eb0e6f1d4a82add098`.
+
+**Zmiana:** `tools/check-checks-module.ps1` ma dwie listy (`$desktopCases`: 8, `$deferredEdgeCases`: 7), linie `NODESKTOP excluded=8` i `DEFERRED excluded=7` i dwa przypadki (`nodesktop-cases-in-branch`, `nodesktop-branch-rule`) z regułą AST gałęzi `-NoDesktop` dla obu list w miejscu `nodesktop-cases-named` (zamyka DW-419). Bramka daje FAIL kroku bez linii `DEFERRED` i drukuje `deferred=<n>` w linii `CHECKS`. Test mapy czyta `$desktopCases` z AST (jeden parse na plik) i robi bijekcję z pozycjami `desktop:check-checks-module#<przypadek>`; mapa ma 8 nowych pozycji `live-only`. `RunGatesScriptTests` ma potykacz listy odroczonej.
+
+**Pliki:**
+- `tools/check-checks-module.ps1` — listy, linie `SKIP`, linie końcowe, reguła AST, dwa przypadki, nagłówek.
+- `tools/run-gates.ps1` — FAIL bez `DEFERRED`, pole `Deferred`, `deferred=` w `CHECKS`, zaślepki 8 i 7, przypadki self-testu (44), nagłówek.
+- `tools/test-coverage-map.ps1` — `Read-TopLevelList`, `Get-CheckDeclarations`, bijekcja przypadków, reguła `run`, 14 przypadków self-testu (118), nagłówek.
+- `tools/coverage-map.json` — 8 pozycji `desktop:check-checks-module#<przypadek>`.
+- `tools/coverage-map.schema.md` — wiersz `id`, sekcja „Desktop cases of a check”, akapit „Skips”.
+- `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`, `CoverageMapTestScriptTests.cs` — potykacz, `MinimumCases` 44 i 118.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — DW-419 `done` z linią `Update`.
+- `tools/adr-gate-nodesktop-skips-headless-edge-cases.md` — linia `Wykonanie`.
+
+**Przegląd (thorough, 4 soczewki):** 30 uwag — high 0, medium 1, low 20, false 9. Poprawione (patch): 1 medium (sonda `mention` bez cytowania) i 11 low w 5 korzeniach (reguła AST czytana jak w teście mapy; sondy i błędy składni; detal z `` `n ``; regex potykacza dla `@()`; styl wpisu DW-419). Odroczone: 0. Odrzucone z powodem: wszystkie pozostałe wiersze w `## Review Triage Log` (9 obalonych, 9 low bez poprawki: zamiar planu i ADR, kosmetyka, opis historyczny, szum bez wpływu na werdykt, dowód w AC 2).
+
+**Follow-up review recommended:** `false` (przeszedł jeden medium; jego korzeń to sonda testowa, bez ryzyka dla kodu produkcyjnego).
+
+**Weryfikacja:** polecenia i wyniki w „Record of the runs”. Ostatni bieg bramki (`-Ref 3.21-dev-3`, kod `05108cbdb2f83be1e02b994c26c9553741326650`): `GATE PASS`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14`, `RUNNER check passed=1348 failed=0 skipped=30`, `DOTNET passed=6168 failed=0 skipped=0 desktopExcluded=110`, `RUNNER selftest passed=5120`, `MAP covered=2 live-only=252 gap=31`. Różnica wobec planu: `DOTNET passed=6168` zamiast 6167, bo przegląd dodał piąty wiersz `[Theory]` (`l3-and-empty-list-in-one-line`). Przypadki ujemne (AC 2 i AC 5) przez kopie `tools\` w folderze tymczasowym, foldery usunięte. Wszystkie pozycje „Live” to `not-applicable`, powód `live checks off`.
+
+**Zapis dla Epic Leada (nie porażka ticketu):** `-SelfTest` bramki trwa 264,2 s (baza z planu 246,4 s): +17,8 s, ponad 15 s. Pozostałe wzrosty czasu mieszczą się w progach AC 6 (check +1,9 s na 5.1, -0,7 s na pwsh; test mapy +0,1 s; `-SelfTest` mapy +2,1 s i +3,9 s).
+
+**Ryzyka:** bieg `check-checks-module.ps1` bez `-NoDesktop` nie był uruchamiany (live checks off); 7 przypadków Edge headless jest czerwonych poza bramką do poprawki DW-409; reguła AST rozpoznaje tylko stałe nazwy w `Report -Name` (nazwa złożona w czasie biegu jest poza regułą z założenia). Do ręcznego sprawdzenia przez Epic Leada: bramka scalająca na zmergowanym drzewie (`-Ref` nowy, DW-421).
