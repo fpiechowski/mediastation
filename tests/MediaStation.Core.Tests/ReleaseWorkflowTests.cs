@@ -23,6 +23,29 @@ public class ReleaseWorkflowTests
     private const string GateStep =
         "      - name: Run the gate\n        run: |\n          ./tools/run-gates.ps1 -Ref release\n          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n";
 
+    // Ticket backlog-33: the one line of the publish step that sets the flags by the version, as it stands in release.yml.
+    private const string LatestLine = "if ($env:VERSION.Contains('-')) { $flags += '--prerelease' } else { $flags += '--latest' }";
+
+    // The step of the tag branch check as it stands in release.yml (with the comment above it): the anchor of the broken copies.
+    private static readonly string OriginStep = string.Join(
+        "\n",
+        "      # A tag on a commit that no origin/master or origin/release/* branch holds stops the run here, before the gate (backlog-33).",
+        "      # `fetch-depth: 0` of the checkout gives the history and every origin branch, so this step fetches nothing.",
+        "      - name: Check that the tag is on master or a release branch",
+        "        run: |",
+        "          $branches = @(git for-each-ref --format='%(refname)' refs/remotes/origin/master refs/remotes/origin/release/)",
+        "          if ($LASTEXITCODE -ne 0) { Write-Error \"git for-each-ref failed with exit code $LASTEXITCODE.\"; exit 1 }",
+        "          if ($branches -notcontains 'refs/remotes/origin/master') { Write-Error 'The checkout has no origin/master: this check needs the full history (fetch-depth: 0).'; exit 1 }",
+        "          foreach ($branch in $branches) {",
+        "            git merge-base --is-ancestor $env:GITHUB_REF $branch",
+        "            if ($LASTEXITCODE -eq 0) { Write-Host \"The tag $env:GITHUB_REF is on $branch.\"; exit 0 }",
+        "            if ($LASTEXITCODE -ne 1) { Write-Error \"git merge-base failed with exit code $LASTEXITCODE for $branch.\"; exit 1 }",
+        "          }",
+        "          Write-Error \"The tag $env:GITHUB_REF is not on origin/master or an origin/release/* branch. Push the branch first, then the tag.\"",
+        "          exit 1",
+        "",
+        "");
+
     private static readonly string[] AllowedActions = ["actions/checkout", "actions/setup-dotnet", "actions/setup-node"];
 
     // No step of release.yml has a list of tests of its own (AD-20): the gate is the only one, and it holds the Desktop filter.
@@ -34,6 +57,8 @@ public class ReleaseWorkflowTests
     {
         ["Gate"] = GateProblems,
         ["Order"] = (workflow, _) => OrderProblems(workflow),
+        ["Origin"] = (workflow, _) => OriginProblems(workflow),
+        ["Latest"] = (workflow, _) => LatestProblems(workflow),
     };
 
     [Fact]
@@ -87,7 +112,13 @@ public class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void The_steps_run_in_the_order_version_gate_package_check_publish() => AssertClean("Order");
+    public void The_steps_run_in_the_order_version_tag_branch_gate_package_check_publish() => AssertClean("Order");
+
+    [Fact]
+    public void The_tag_must_be_on_master_or_a_release_branch() => AssertClean("Origin");
+
+    [Fact]
+    public void A_stable_release_is_latest_and_a_prerelease_is_not() => AssertClean("Latest");
 
     [Fact]
     public void The_publish_step_has_both_assets_and_a_prerelease_switch()
@@ -112,7 +143,7 @@ public class ReleaseWorkflowTests
     public void The_rule_set_is_the_one_that_the_matrix_uses()
     {
         // A rule that is not in Rules is not checked by the facts above; keep the names in one place.
-        Assert.Equal(["Gate", "Order"], Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal(["Gate", "Latest", "Order", "Origin"], Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
     }
 
     [Theory]
@@ -143,6 +174,16 @@ public class ReleaseWorkflowTests
     [InlineData("gate-before-node")]
     [InlineData("publish-not-last")]
     [InlineData("script-without-desktop-filter")]
+    [InlineData("no-origin-step")]
+    [InlineData("origin-after-gate")]
+    [InlineData("origin-no-exit-1")]
+    [InlineData("origin-master-only")]
+    [InlineData("origin-continue-on-error")]
+    [InlineData("checkout-shallow")]
+    [InlineData("checkout-depth-1")]
+    [InlineData("stable-no-latest")]
+    [InlineData("latest-on-suffix")]
+    [InlineData("latest-false")]
     public void A_broken_copy_of_release_yml_is_reported_by_the_rule_for_it(string row)
     {
         var workflow = WorkflowText();
@@ -167,6 +208,192 @@ public class ReleaseWorkflowTests
         Assert.ThrowsAny<Exception>(() => Replace("abc", "missing anchor", "x"));
     }
 
+    // ---- Simulator of the tag branch check: the script of the real step runs in a git repository in the temp directory. ----
+
+    /// <summary>
+    /// Ticket backlog-33: the rules above read the text, so they do not prove that the script works. This test takes the <c>run</c> of the
+    /// tag branch check from the real <c>release.yml</c>, wraps it as GitHub does (<c>$ErrorActionPreference = 'stop'</c> before it and the exit-code
+    /// line after it), and runs it with <c>pwsh</c> in a repository with branches in <c>refs/remotes/origin</c>. The workflow itself cannot run here.
+    /// </summary>
+    [Theory]
+    [InlineData("master", true, "")]
+    [InlineData("release-1.2", true, "")]
+    [InlineData("release-nested", true, "")]
+    [InlineData("annotated", true, "")]
+    [InlineData("foreign", false, "origin/master or an origin/release/*")]
+    [InlineData("no-branch", false, "origin/master or an origin/release/*")]
+    [InlineData("releasefoo", false, "origin/master or an origin/release/*")]
+    [InlineData("shallow", false, "no origin/master")]
+    public void The_tag_branch_check_passes_a_tag_on_master_or_a_release_branch_and_stops_any_other(string scenario, bool passes, string expectedText)
+    {
+        var checks = StepsOf(WorkflowText()).Where(step => RunOf(step).Contains("merge-base --is-ancestor", StringComparison.Ordinal)).ToArray();
+        Assert.True(checks.Length == 1, $"release.yml must hold exactly one step with `git merge-base --is-ancestor` (the tag branch check), found {checks.Length}");
+
+        var directory = Path.Combine(Path.GetTempPath(), "mediastation-tagcheck-" + Guid.NewGuid().ToString("N"));
+        var repo = Path.Combine(directory, "repo");
+        Directory.CreateDirectory(repo);
+        try
+        {
+            // GitHub puts a line before the script and one after it; the file for -File has the same lines.
+            var scriptPath = Path.Combine(directory, "step.ps1");
+            File.WriteAllText(
+                scriptPath,
+                "$ErrorActionPreference = 'stop'\n" + RunOf(checks[0]) + "\nif ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }\n");
+
+            Git(repo, "init", "-q");
+            var main = Commit(repo, "main");
+            var tag = "v1.2.3";
+            switch (scenario)
+            {
+                case "master":
+                    UpdateRef(repo, "master", main);
+                    Git(repo, "tag", tag, main);
+                    break;
+                case "release-1.2":
+                    UpdateRef(repo, "master", main);
+                    UpdateRef(repo, "release/1.2", Commit(repo, "patch", from: main));
+                    Git(repo, "tag", tag, Git(repo, "rev-parse", "refs/remotes/origin/release/1.2").Trim());
+                    break;
+                case "release-nested":
+                    UpdateRef(repo, "master", main);
+                    UpdateRef(repo, "release/1/2", Commit(repo, "patch", from: main));
+                    Git(repo, "tag", tag, Git(repo, "rev-parse", "refs/remotes/origin/release/1/2").Trim());
+                    break;
+                case "annotated":
+                    UpdateRef(repo, "master", main);
+                    Git(repo, "tag", "-a", tag, "-m", "annotated", main);
+                    break;
+                case "foreign":
+                    UpdateRef(repo, "master", main);
+                    var foreign = Commit(repo, "feature", from: main);
+                    UpdateRef(repo, "feature", foreign);
+                    Git(repo, "tag", tag, foreign);
+                    break;
+                case "no-branch":
+                    UpdateRef(repo, "master", main);
+                    Git(repo, "tag", tag, Commit(repo, "loose", from: main));
+                    break;
+                case "releasefoo":
+                    UpdateRef(repo, "master", main);
+                    var lookalike = Commit(repo, "lookalike", from: main);
+                    UpdateRef(repo, "releasefoo", lookalike);
+                    Git(repo, "tag", tag, lookalike);
+                    break;
+                case "shallow":
+                    UpdateRef(repo, "feature", main);
+                    Git(repo, "tag", tag, main);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "unknown scenario");
+            }
+
+            var (exitCode, output) = RunProcess(
+                "pwsh",
+                ["-NoProfile", "-NonInteractive", "-File", scriptPath],
+                repo,
+                new Dictionary<string, string> { ["GITHUB_REF"] = "refs/tags/" + tag });
+
+            if (passes)
+            {
+                Assert.True(exitCode == 0, $"scenario {scenario}: the check must pass (exit 0), it exited {exitCode}: {output}");
+            }
+            else
+            {
+                Assert.True(exitCode != 0, $"scenario {scenario}: the check must stop the workflow (exit not 0), it exited 0: {output}");
+                // pwsh may wrap a long error message; the text is compared with the white space made single.
+                Assert.True(Regex.Replace(output, @"\s+", " ").Contains(expectedText, StringComparison.Ordinal), $"scenario {scenario}: the message must hold '{expectedText}'; the output was: {output}");
+            }
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    private static void UpdateRef(string repo, string branch, string sha) => Git(repo, "update-ref", "refs/remotes/origin/" + branch, sha);
+
+    // A commit with no content; `from` puts the HEAD on that commit first, so that each commit has the first one as its parent.
+    private static string Commit(string repo, string message, string? from = null)
+    {
+        if (from is not null)
+        {
+            Git(repo, "checkout", "-q", "--detach", from);
+        }
+
+        Git(repo, "commit", "-q", "--allow-empty", "-m", message);
+        return Git(repo, "rev-parse", "HEAD").Trim();
+    }
+
+    private static string Git(string repo, params string[] arguments)
+    {
+        string[] identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"];
+        var (exitCode, output) = RunProcess("git", [.. identity, .. arguments], repo, new Dictionary<string, string>());
+        Assert.True(exitCode == 0, $"git {string.Join(' ', arguments)} exited {exitCode}: {output}");
+        return output;
+    }
+
+    private static (int ExitCode, string Output) RunProcess(string file, string[] arguments, string workingDirectory, Dictionary<string, string> environment)
+    {
+        var info = new System.Diagnostics.ProcessStartInfo(file)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = workingDirectory,
+        };
+        foreach (var argument in arguments)
+        {
+            info.ArgumentList.Add(argument);
+        }
+
+        foreach (var (name, value) in environment)
+        {
+            info.Environment[name] = value;
+        }
+
+        System.Diagnostics.Process process;
+        try
+        {
+            process = System.Diagnostics.Process.Start(info) ?? throw new InvalidOperationException($"{file} did not start.");
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            throw new Xunit.Sdk.XunitException($"{file} is needed to run the tag branch check, and it did not start: {ex.Message}");
+        }
+
+        using (process)
+        {
+            var errorTask = process.StandardError.ReadToEndAsync();
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            if (!process.WaitForExit(60_000))
+            {
+                process.Kill(entireProcessTree: true);
+                throw new Xunit.Sdk.XunitException($"{file} did not end within 60 s; its process tree was stopped.");
+            }
+
+            // WaitForExit with a time limit does not wait for the end of the redirected streams.
+            process.WaitForExit();
+            return (process.ExitCode, outputTask.GetAwaiter().GetResult() + errorTask.GetAwaiter().GetResult());
+        }
+    }
+
+    private static void DeleteDirectory(string directory)
+    {
+        if (!Directory.Exists(directory))
+        {
+            return;
+        }
+
+        // Git marks the files of its objects read-only; a read-only file stops Directory.Delete on Windows.
+        foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+
+        Directory.Delete(directory, recursive: true);
+    }
+
     private static (string Workflow, string Script) Break(string row, string workflow, string script) => row switch
     {
         "no-gate" => (Replace(workflow, GateStep, string.Empty), script),
@@ -179,6 +406,16 @@ public class ReleaseWorkflowTests
         "gate-before-node" => (Replace(Replace(workflow, GateStep, string.Empty), "      - name: Set up Node\n", GateStep + "      - name: Set up Node\n"), script),
         "publish-not-last" => (workflow.TrimEnd() + "\n\n      - name: After the publish\n        run: Write-Host done\n", script),
         "script-without-desktop-filter" => (workflow, BreakDotnetTestFilter(script)),
+        "no-origin-step" => (Replace(workflow, OriginStep, string.Empty), script),
+        "origin-after-gate" => (Replace(Replace(workflow, OriginStep, string.Empty), "      - name: Package\n", OriginStep + "      - name: Package\n"), script),
+        "origin-no-exit-1" => (Replace(workflow, OriginStep, OriginStep.Replace("exit 1", "exit 0", StringComparison.Ordinal)), script),
+        "origin-master-only" => (Replace(workflow, OriginStep, OriginStep.Replace(" refs/remotes/origin/release/", string.Empty, StringComparison.Ordinal)), script),
+        "origin-continue-on-error" => (Replace(workflow, "      - name: Check that the tag is on master or a release branch\n", "      - name: Check that the tag is on master or a release branch\n        continue-on-error: true\n"), script),
+        "checkout-shallow" => (Replace(workflow, "        uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n", "        uses: actions/checkout@v7\n"), script),
+        "checkout-depth-1" => (Replace(workflow, "        with:\n          fetch-depth: 0\n", "        with:\n          fetch-depth: 1\n"), script),
+        "stable-no-latest" => (Replace(workflow, " else { $flags += '--latest' }", string.Empty), script),
+        "latest-on-suffix" => (Replace(workflow, "'--generate-notes')", "'--generate-notes', '--latest')"), script),
+        "latest-false" => (Replace(workflow, "$flags += '--latest' }", "$flags += '--latest=false' }"), script),
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 
@@ -202,6 +439,16 @@ public class ReleaseWorkflowTests
         "gate-before-node" => [("Order", "setup Node must come before the gate")],
         "publish-not-last" => [("Order", "publish must be the last step")],
         "script-without-desktop-filter" => [("Gate", "Category!=Desktop")],
+        "no-origin-step" => [("Origin", "merge-base --is-ancestor")],
+        "origin-after-gate" => [("Order", "tag branch check must come")],
+        "origin-no-exit-1" => [("Origin", "exit 1")],
+        "origin-master-only" => [("Origin", "refs/remotes/origin/release/")],
+        "origin-continue-on-error" => [("Origin", "continue-on-error")],
+        "checkout-shallow" => [("Origin", "fetch-depth: 0")],
+        "checkout-depth-1" => [("Origin", "fetch-depth: 0")],
+        "stable-no-latest" => [("Latest", "--latest")],
+        "latest-on-suffix" => [("Latest", "--latest")],
+        "latest-false" => [("Latest", "--latest")],
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 
@@ -277,6 +524,7 @@ public class ReleaseWorkflowTests
 
         var checkout = Find(step => IsAction(step, "actions/checkout"));
         var version = Find(step => ScalarOf(Child(step, "id")) == "version");
+        var origin = Find(step => Runs(step, "merge-base --is-ancestor"));
         var dotnet = Find(step => IsAction(step, "actions/setup-dotnet"));
         var node = Find(step => IsAction(step, "actions/setup-node"));
         var gate = Find(step => Runs(step, "run-gates.ps1"));
@@ -284,9 +532,9 @@ public class ReleaseWorkflowTests
         var check = Find(step => Runs(step, "tools/check-release-package.ps1"));
         var publishes = Enumerable.Range(0, steps.Length).Where(i => Runs(steps[i], "gh release")).ToArray();
 
-        if (new[] { checkout, version, dotnet, node, gate, package, check }.Any(i => i < 0) || publishes.Length != 1)
+        if (new[] { checkout, version, origin, dotnet, node, gate, package, check }.Any(i => i < 0) || publishes.Length != 1)
         {
-            problems.Add("the steps must hold checkout, the version, setup .NET, setup Node, the gate, the package, its check and one publish");
+            problems.Add("the steps must hold checkout, the version, the tag branch check, setup .NET, setup Node, the gate, the package, its check and one publish");
             return problems;
         }
 
@@ -294,6 +542,12 @@ public class ReleaseWorkflowTests
         if (!(checkout < version && version < dotnet && dotnet < node))
         {
             problems.Add("wrong order: expected checkout, the version, setup .NET and setup Node first");
+        }
+
+        // A tag on a foreign branch must not use the minutes of the runner: the check stands before the setup and the gate.
+        if (!(version < origin && origin < dotnet))
+        {
+            problems.Add("the tag branch check must come right after the version, before setup .NET");
         }
 
         // Setup .NET and Node stand before the gate: its dotnet-test step builds the App, and the BuildWeb target of the App calls npm.
@@ -333,6 +587,80 @@ public class ReleaseWorkflowTests
         if (selfTest < 0 || selfTest > checkRun.IndexOf("-Zip", StringComparison.Ordinal))
         {
             problems.Add("the check step must run check-release-package.ps1 -SelfTest before the real check with -Zip");
+        }
+
+        return problems;
+    }
+
+    // Ticket backlog-33: a tag on a commit that no origin/master or origin/release/* branch holds stops the workflow before the gate.
+    private static List<string> OriginProblems(string workflowText)
+    {
+        var problems = new List<string>();
+        var steps = StepsOf(workflowText);
+
+        var checks = steps.Where(step => RunOf(step).Contains("merge-base --is-ancestor", StringComparison.Ordinal)).ToArray();
+        if (checks.Length != 1)
+        {
+            problems.Add($"exactly one step must run `git merge-base --is-ancestor` (the tag branch check), found {checks.Length}");
+        }
+        else
+        {
+            var check = checks[0];
+            var run = RunOf(check);
+            foreach (var text in new[] { "refs/remotes/origin/master", "refs/remotes/origin/release/" }.Where(text => !run.Contains(text, StringComparison.Ordinal)))
+            {
+                problems.Add($"the tag branch check does not read '{text}': a tag on master or on a release branch must pass");
+            }
+
+            if (!run.Split('\n').Any(line => line.Trim() == "exit 1"))
+            {
+                problems.Add("the tag branch check has no line `exit 1`: a tag on another branch must stop the workflow");
+            }
+
+            // A key such as `if` or `continue-on-error` could skip the check or let it fail unseen.
+            foreach (var key in Keys(check).Where(k => !AllowedGateStepKeys.Contains(k)))
+            {
+                problems.Add($"the tag branch check has the key '{key}'; it may have only {string.Join(" and ", AllowedGateStepKeys)}");
+            }
+        }
+
+        // The check reads the branches of origin from the checkout, so a shallow checkout would fail it (or pass it wrongly).
+        var checkout = steps.FirstOrDefault(step => ScalarOf(Child(step, "uses")).StartsWith("actions/checkout@", StringComparison.Ordinal));
+        var depth = ScalarOf(Child(Child(checkout, "with") as YamlMappingNode, "fetch-depth"));
+        if (depth != "0")
+        {
+            problems.Add("the checkout needs `with: fetch-depth: 0`: the tag branch check reads the full history and the branches of origin");
+        }
+
+        return problems;
+    }
+
+    // Ticket backlog-33: a version without a suffix is the latest release (`--latest`); a version with a suffix is only a prerelease.
+    private static List<string> LatestProblems(string workflowText)
+    {
+        var problems = new List<string>();
+        var publishes = StepsOf(workflowText).Where(step => RunOf(step).Contains("gh release", StringComparison.Ordinal)).ToArray();
+        if (publishes.Length != 1)
+        {
+            problems.Add($"exactly one step must run `gh release` to set --latest, found {publishes.Length}");
+            return problems;
+        }
+
+        var run = RunOf(publishes[0]);
+        if (!run.Split('\n').Any(line => line.Trim() == LatestLine))
+        {
+            problems.Add($"the publish step needs the line `{LatestLine}`: a stable version gets --latest, a version with a suffix only --prerelease");
+        }
+
+        var count = Regex.Matches(run, "--latest").Count;
+        if (count != 1)
+        {
+            problems.Add($"--latest must stand once in the publish step, in the branch for a stable version; found {count}");
+        }
+
+        if (run.Contains("--latest=", StringComparison.Ordinal))
+        {
+            problems.Add("the publish step must not use --latest=<value>: a version with a suffix gets no --latest flag at all");
         }
 
         return problems;

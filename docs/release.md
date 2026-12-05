@@ -6,13 +6,16 @@ is a different workflow, `.github/workflows/ci.yml` (AD-20).
 
 ## How to make a release
 
-1. Make sure the commit to release is on the remote branch.
+1. Make sure the commit to release is on `master` or on a `release/*` branch, and that the branch is pushed to the remote
+   before the tag.
 2. Tag it with `v<major>.<minor>.<patch>`, or with a suffix for a prerelease, for example `v1.2.3` or `v1.2.3-rc.1`.
 3. Push the tag: `git push origin v1.2.3`.
 
-A tag that is not `v<major>.<minor>.<patch>[-<prerelease>]` stops the workflow in its first step.
+A tag that is not `v<major>.<minor>.<patch>[-<prerelease>]` stops the workflow in its first step. A tag on a commit that is not on
+`origin/master` or on an `origin/release/*` branch stops it in its second step. Push the branch first, then the tag.
 
-A tag with a suffix (`-...`) makes a **prerelease**. GitHub's `releases/latest` skips prereleases, so on the default `release`
+A tag without a suffix makes the **latest** release: the workflow sets it with `gh release create --latest`, so GitHub does not
+choose it by the date of the commit. A tag with a suffix (`-...`) makes a **prerelease**, and never the latest release. GitHub's `releases/latest` skips prereleases, so on the default `release`
 channel a test tag such as `v0.0.0-test.1` never reaches the Updater. An instance with `"update": { "channel": "prerelease" }` in
 `settings.json` does get it (see "Update channel" below).
 
@@ -21,14 +24,17 @@ channel a test tag such as `v0.0.0-test.1` never reaches the Updater. An instanc
 It runs on a Windows runner, in this order:
 
 1. Reads the version from the tag (`v1.2.3` gives `1.2.3`).
-2. Sets up .NET (from `global.json`) and Node 24.
-3. Runs the gate: `./tools/run-gates.ps1 -Ref release`. The gate is `tools/run-gates.ps1`, the same script that `ci.yml` calls, and the
+2. Checks that the commit of the tag is on `origin/master` or on an `origin/release/*` branch (`git merge-base --is-ancestor`). The
+   checkout has the full history for this (`fetch-depth: 0`). A tag on any other commit stops the workflow here, before the gate.
+3. Sets up .NET (from `global.json`) and Node 24.
+4. Runs the gate: `./tools/run-gates.ps1 -Ref release`. The gate is `tools/run-gates.ps1`, the same script that `ci.yml` calls, and the
    same command repeats this step on a PC. The tests with the trait `Desktop` need a real desktop, so the gate leaves them out.
-4. Builds the package with `tools/package.ps1 -Version <version> -OutDir artifacts`.
-5. Checks the package with `tools/check-release-package.ps1`.
-6. Publishes the release with `gh release create`, with two assets.
+5. Builds the package with `tools/package.ps1 -Version <version> -OutDir artifacts`.
+6. Checks the package with `tools/check-release-package.ps1`.
+7. Publishes the release with `gh release create`, with two assets. A version without a suffix gets `--latest`. A version with a
+   suffix gets `--prerelease` and no `--latest`.
 
-If the release for the tag exists already, step 6 fails and overwrites nothing. To repeat a release, delete the release and the
+If the release for the tag exists already, step 7 fails and overwrites nothing. To repeat a release, delete the release and the
 tag (see "Delete a test release"), then push the tag again.
 
 ## The assets

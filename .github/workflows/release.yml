@@ -1,6 +1,7 @@
 # Release workflow (ticket 11.10, AD-13): a tag `v<semver>` builds the install package and publishes it as a GitHub Release
 # with two assets, MediaStation-<version>-win-x64.zip and the same name with `.sha256`. It runs the gate before the package (AD-20).
 # The gate on every push and every pull request is a job of ci.yml, not of this file.
+# Only a tag on origin/master or on an origin/release/* branch publishes, and a stable version is set as the latest release explicitly (backlog-33).
 # How to release and how to repeat the steps on a PC: docs/release.md.
 name: release
 
@@ -21,6 +22,8 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       # The tag is the only source of the version. It goes to the later steps through `env:`, never through `${{ }}` inside a script.
       - name: Read the version from the tag
@@ -33,6 +36,21 @@ jobs:
             exit 1
           }
           "version=$($Matches[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      # A tag on a commit that no origin/master or origin/release/* branch holds stops the run here, before the gate (backlog-33).
+      # `fetch-depth: 0` of the checkout gives the history and every origin branch, so this step fetches nothing.
+      - name: Check that the tag is on master or a release branch
+        run: |
+          $branches = @(git for-each-ref --format='%(refname)' refs/remotes/origin/master refs/remotes/origin/release/)
+          if ($LASTEXITCODE -ne 0) { Write-Error "git for-each-ref failed with exit code $LASTEXITCODE."; exit 1 }
+          if ($branches -notcontains 'refs/remotes/origin/master') { Write-Error 'The checkout has no origin/master: this check needs the full history (fetch-depth: 0).'; exit 1 }
+          foreach ($branch in $branches) {
+            git merge-base --is-ancestor $env:GITHUB_REF $branch
+            if ($LASTEXITCODE -eq 0) { Write-Host "The tag $env:GITHUB_REF is on $branch."; exit 0 }
+            if ($LASTEXITCODE -ne 1) { Write-Error "git merge-base failed with exit code $LASTEXITCODE for $branch."; exit 1 }
+          }
+          Write-Error "The tag $env:GITHUB_REF is not on origin/master or an origin/release/* branch. Push the branch first, then the tag."
+          exit 1
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v6
@@ -75,6 +93,6 @@ jobs:
         run: |
           $assets = @("artifacts/MediaStation-$env:VERSION-win-x64.zip", "artifacts/MediaStation-$env:VERSION-win-x64.zip.sha256")
           $flags = @('--verify-tag', '--title', "MediaStation $env:VERSION", '--generate-notes')
-          if ($env:VERSION.Contains('-')) { $flags += '--prerelease' }
+          if ($env:VERSION.Contains('-')) { $flags += '--prerelease' } else { $flags += '--latest' }
           gh release create $env:GITHUB_REF_NAME @assets @flags
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
