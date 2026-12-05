@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-57"
 remote: "nimbalyst://MED-57"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kroki i mapa: check-moonlight-host i check-moonlight-return

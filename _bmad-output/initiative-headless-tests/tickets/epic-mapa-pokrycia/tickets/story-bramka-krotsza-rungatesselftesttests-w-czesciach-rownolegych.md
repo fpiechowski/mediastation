@@ -8,7 +8,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-93"
 remote: "nimbalyst://MED-93"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Bramka krótsza: RunGatesSelfTestTests w częściach równoległych

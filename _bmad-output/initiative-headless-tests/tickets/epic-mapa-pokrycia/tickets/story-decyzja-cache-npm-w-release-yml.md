@@ -8,7 +8,7 @@ hitl: false
 risk: low
 tracker_id: "MED-70"
 remote: "nimbalyst://MED-70"
-tracker_status: backlog
+tracker_status: dropped
 ---
 
 # Decyzja: cache npm w release.yml

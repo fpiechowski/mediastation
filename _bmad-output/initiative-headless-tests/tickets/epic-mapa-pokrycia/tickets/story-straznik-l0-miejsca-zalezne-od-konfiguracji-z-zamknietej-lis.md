@@ -8,7 +8,7 @@ hitl: false
 risk: low
 tracker_id: "MED-68"
 remote: "nimbalyst://MED-68"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Strażnik L0: miejsca zależne od konfiguracji z zamkniętej listy

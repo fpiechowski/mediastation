@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-61"
 remote: "nimbalyst://MED-61"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kroki i mapa: check-netflix-pause
