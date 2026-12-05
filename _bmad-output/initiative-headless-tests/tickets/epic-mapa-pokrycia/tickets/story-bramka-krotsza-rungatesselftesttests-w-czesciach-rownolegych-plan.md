@@ -23,6 +23,13 @@ deferred:
     location: >-
       tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs (RunGatesSelfTestPart1Tests..Part6Tests)
     severity: medium (unverified)
+  - summary: >-
+      Tests with a wall-clock wait (BrowserHostTests.Eventually 10 s, HostSessionRaceTests 10 s) still run 2-3 times longer under CPU load; 3.30 lowers the load (three parts at once), it does not remove the wall clock from these tests.
+    evidence: |-
+      Re-drive 2026-12-05: merge gate 3.30-merge red on BrowserHostTests (15,8 s); with three parts at once HostSessionRaceTests 9 s, MoonlightHostTests 6,3 s (as in 3.29). Written as DW-NEW-3.30-1 in deferred-work.md.
+    location: >-
+      tests/MediaStation.Core.Tests/BrowserHostTests.cs:165-177, tests/MediaStation.Core.Tests/HostSessionRaceTests.cs:238-242
+    severity: medium
 ---
 
 <intent-contract>
@@ -103,6 +110,15 @@ Numery linii na `4bf6d132ebe0372f3e5c27bfa732ae8c7241e202`. Maszyna planu: ALDER
 
 ## Plan Change Log
 
+### 2026-12-05 — Re-drive po czerwonej bramce scalającej (Dev 3.30 #2, ALDER, `(auto)`)
+
+- **Przyczyna czerwieni (z dowodem).** Bramka scalająca `3.30-merge` padła na jednym teście: `BrowserHostTests.Bad_page_message_is_logged_as_rejected_and_the_session_continues` (wiersz `payload`), `Warunek nie spełnił się w czasie.` w `BrowserHostTests.cs:172`. Stos wskazuje `BrowserHostTests.PageMessages.cs:384`, czyli `await h.WaitPosted(2)` zaraz po `Start`; `Eventually` czeka tam najwyżej `Wait` = 10 s zegara ściany. Test trwał 15,8 s, a zwykły test tej klasy trwa poniżej 2 s. To nie jest błąd logiki testu: warunek mija w czasie, gdy zegar ściany ucieka.
+- **Dowód, że winne jest obciążenie z sześciu części.** (1) `BrowserHostTests` same: 977 testów zielone (`3.30-dev-2-test-1.log`). (2) `BrowserHostTests` + części naraz, bez reszty testów: 985 zielone (`3.30-dev-2-test-2.log`). (3) Bramki scalające 3.27-3.29 (szeregowy self-test): najdłuższy zwykły test około 6 s (`MoonlightHostTests`). Bramki 3.30 z sześcioma częściami naraz: te same testy rosną 2-3 razy: `HostSessionRaceTests.Start_during_the_stop...` 15-16 s (w 3.29: 5,2 s; sam z częściami: 5,8 s), `MoonlightHostTests` do 18,8 s, `BrowserHostTests` do 15,8 s. Pełny bieg `Core.Tests` z sześcioma częściami (`3.30-dev-2-test-3.log`, z obniżonym priorytetem części) nadal dał 16 s w `HostSessionRaceTests`; samo obniżenie priorytetu nie wystarczyło. Wniosek: tylko pełny zestaw razem z sześcioma drzewami procesów `pwsh` obok daje obciążenie, które wydłuża zegarowe czekania; niezależny flaky test jest mniej prawdopodobny, bo to samo robią trzy inne klasy.
+- **Poprawka (najmniejsza, tylko `tests/`).** `RunGatesSelfTest.RunPart(part)` bierze slot z `SemaphoreSlim(MaxParallelParts = 3)`: najwyżej trzy części biegną naraz, pozostałe czekają na wolny slot. Stała `PartCount` zostaje 6 (przypadki w częściach bez zmian, test pokrycia bez zmian). Odrzucone: (a) obniżony priorytet procesów części (`BelowNormal`): mierzone, daje ten sam wynik co sam semafor (`3.30-dev-2-test-5.log` z priorytetem i semaforem, `-test-6.log` bez priorytetu: `HostSessionRaceTests` 9,8 s i 9,2 s, `MoonlightHostTests` 6,2 s w obu), więc zbędny; (b) zmiana `Eventually` w `BrowserHostTests` na limit czasu testowego: większy zakres (171 wywołań w 20 plikach, część czeka na prawdziwy upływ czasu) i zmienia zachowanie 977 testów; zapisane jako `DW-NEW-3.30-1`; (c) podniesienie limitu `Wait` do 30 s: ukryłoby objaw, nie zmniejszyłoby obciążenia.
+- **Wynik.** Pełny `Core.Tests` z trzema częściami naraz: 5937 zielonych, bez testu dłuższego niż 10 s poza częściami i `CoverageMapTestScriptTests`; `MoonlightHostTests` wrócił do 6,2 s (jak w 3.29). Bramka `3.30-dev-2`: `dotnet-test` 130,0 s (limit 200 s), suma kroków 1033,1 s (limit 1140 s); patrz „Pomiar bramki (re-drive)”.
+- **Odroczone (nie naprawiane tu):** testy z zegarem ściany dalej wydłużają się pod obciążeniem (`HostSessionRaceTests` 9 s przy limicie 10 s w `WaitStopInProgress`); wpis `DW-NEW-3.30-1` w `deferred-work.md` i drugi wpis `deferred` w front matter.
+- **Review:** zmiana to jedna stała, jeden semafor i jedno wywołanie w pliku testu; przegląd thorough z próby 1 objął ten plik, a ta zmiana nie dodaje nowej logiki do sprawdzenia. Przegląd tego dopisku nie biegł (jedno-rozdzielne wywołanie `RunPart`; `followup_review_recommended` zostaje `false`).
+
 ## Review Triage Log
 
 ### 2026-12-05 — Review pass
@@ -177,6 +193,21 @@ Numery linii na `4bf6d132ebe0372f3e5c27bfa732ae8c7241e202`. Maszyna planu: ALDER
 - Pozostałe kroki: `selftests` 489,8 s, `check-watch-keys-prompt` 115,6 s [5.1] i 111,6 s [7], `check-checks-module` 44,7 s i 38,9 s, `check-run-entries` 19,7 s i 17,9 s, `npm-test` 18,9 s, reszta poniżej 7 s.
 - Czasy z TRX (`MediaStation.Core.Tests`): część 1 1:19,98; część 2 1:21,09; część 3 1:27,94; część 4 1:14,80; część 5 1:24,44; część 6 1:18,51; `The_parts_of_the_self_test_run_every_case_of_the_gate_exactly_once` 9,8 s; `The_partition_check_finds_a_missing_a_repeated_and_an_unknown_case` 0,005 s. Najdłuższa część 88 s (w bramce biegnie obok reszty testów, stąd dłużej niż 55 s z szacunku). `PartCount` zostaje 6 (limit 200 s spełniony; brak powodu na 8).
 
+**Zapis biegów (Dev 3.30 #2, re-drive, ALDER, 2026-12-05; kod: commit `4a561fdbdaf75d7f71f4c416d9974a66cb962f67`).** Logi: `%TEMP%\mediastation-briefs\3.30-dev-2-test-<k>.log`. Żaden bieg nie miał czerwonego testu; czerwony test z bramki scalającej `3.30-merge` (`BrowserHostTests.Bad_page_message_is_logged_as_rejected_and_the_session_continues`, wiersz `payload`) opisany w „Plan Change Log”.
+- `-test-1`: `dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&FullyQualifiedName~BrowserHostTests"` (kod `4bf6d13`+`8fc1f54`+`5a55056`, sześć części naraz): kod 0, 977 zielonych, 1 min 22 s z kompilacją.
+- `-test-2`: ten sam projekt, `--filter "FullyQualifiedName~BrowserHostTests|FullyQualifiedName~RunGatesSelfTest"` z `--report-xunit-trx`: kod 0, 985 zielonych (obciążenie części obok `BrowserHostTests`).
+- `-test-3`: cały `Core.Tests` (`Category!=Desktop`), sześć części naraz z obniżonym priorytetem (próba, odrzucona): kod 0, 5937 zielonych, 2 min 1 s; `HostSessionRaceTests` 16,0 s.
+- `-test-4`: `HostSessionRaceTests` + części, bez reszty: kod 0; `HostSessionRaceTests.Start_during_the_stop...` 5,8 s.
+- `-test-5`: cały `Core.Tests`, trzy części naraz z obniżonym priorytetem (próba): kod 0, 5937 zielonych, 2 min 27 s; `HostSessionRaceTests` 9,8 s, `MoonlightHostTests` 6,2 s.
+- `-test-6`: cały `Core.Tests`, trzy części naraz, bez zmiany priorytetu (kod jak w commicie `4a561fd`, bez komentarza): kod 0, 5937 zielonych, 2 min 26 s; `HostSessionRaceTests` 9,2 s, `MoonlightHostTests` 6,2 s.
+- Bajty `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs`: ASCII, każde `\n` po `\r` (335 z 335), bez BOM. `deferred-work.md` ma końce linii LF (jak dotąd).
+
+**Pomiar bramki (re-drive, Dev 3.30 #2, ALDER, 2026-12-05).** Jeden bieg: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.30-dev-2` na commicie `4a561fdbdaf75d7f71f4c416d9974a66cb962f67`; całe wyjście: `%TEMP%\mediastation-briefs\3.30-dev-2-gate.log`, folder logów `%TEMP%\mediastation-briefs\3.30-dev-2-gate\`. Wynik: `GATE PASS`, kod 0; `DOTNET passed=6287 failed=0 skipped=0 desktopExcluded=110`.
+- Krok `dotnet-test`: **130,0 s** (limit 200 s: spełniony; poprzednia próba 137,7 s, bramka scalająca z sześcioma częściami 144,0 s, bramka 3.29 321,0 s).
+- Suma czasów kroków: **1033,1 s = 17,2 min** (limit 1140 s: spełniony; poprzednia próba 1064,9 s). `selftests` 479,2 s, `check-watch-keys-prompt` 114,9 s [5.1], reszta jak w próbie 1.
+- Czasy z TRX: części 4, 6, 2 (pierwsza fala, trzy naraz) 55,0 s, 58,4 s, 60,5 s; części 1, 5, 3 (druga fala, czekały na slot) 1:50, 1:55,7, 2:02 łącznie z czekaniem; test pokrycia 3,8 s; test sprawdzenia podziału 0,002 s. Najdłuższy zwykły test poza częściami i `CoverageMapTestScriptTests`: `HostSessionRaceTests.Start_during_the_stop...` 9,0 s, `MoonlightHostTests` 6,3 s.
+- Bramka biegła raz; nie powtarzana.
+
 **Live (not-applicable: live checks off):**
 - Brak pozycji: ticket nie ma kryterium, które wymaga aplikacji, okna, zrzutu ekranu, logu działającej aplikacji ani żywego checku `tools/check-*.ps1`.
 
@@ -199,3 +230,10 @@ Numery linii na `4bf6d132ebe0372f3e5c27bfa732ae8c7241e202`. Maszyna planu: ALDER
 - Weryfikacja: cała solucja `dotnet test --filter "Category!=Desktop"` 6287 zielonych, 0 pominiętych (commit `8fc1f54`); po patchu komentarza biegi `RunGatesScriptTests` + `RunGatesSelfTestTests` 30 zielonych (log `3.30-dev-test-3.log`); `-SelfTest` w 5.1 i `pwsh` 49 przypadków, kod 0; bramka `GATE PASS`, `dotnet-test` 137,7 s, suma kroków 1064,9 s (patrz „Pomiar bramki”; bieg bramki był na commicie `8fc1f54`, późniejszy commit zmienia tylko komentarz i tekst pomocy).
 - Macierz I/O: wszystkie wiersze mają test, który biegł i przeszedł: cały self-test (biegi 5.1 i `pwsh`), lista całości i części (`ListCases(0)`, `ListCases(1..6)`), bieg części (6 klas), część poza zakresem (`The_parts_of_the_self_test_run_every_case_of_the_gate_exactly_once`), `-SelfTestPart 0` (`ListCases(0)` z `-SelfTestParts 6`), części gubią albo powtarzają przypadek (`The_partition_check_finds_a_missing_a_repeated_and_an_unknown_case`).
 - Ryzyka: przypadki z limitem czasu na wolniejszej maszynie niż ALDER (odroczone w `deferred`); bieg bez części (część 0) nie ma testu xUnit, tylko biegi ręczne.
+
+**Re-drive Dev 3.30 #2 (2026-12-05, ALDER), status `built`.**
+
+- Przyczyna czerwieni bramki scalającej `3.30-merge` (`BrowserHostTests`, wyczekiwanie 10 s zegara ściany): obciążenie CPU z sześciu części self-testu naraz; dowody w „Plan Change Log”.
+- Poprawka: `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs`, `RunGatesSelfTest.RunPart` z semaforem `MaxParallelParts = 3` (commit `4a561fdbdaf75d7f71f4c416d9974a66cb962f67`). `tools/run-gates.ps1`, przypadki, `PartCount` = 6 i test pokrycia bez zmian. Nowy wpis `DW-NEW-3.30-1` w `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (ten plik jest drugim plikiem poza listą z AC 6; zmiana tylko dopisek).
+- Bramka `3.30-dev-2` (jeden bieg): `GATE PASS`, `dotnet-test` 130,0 s, suma kroków 1033,1 s (limity 200 s i 1140 s spełnione). Cały `Core.Tests` zielony w trzech próbach.
+- Ryzyko: testy z zegarem ściany (`BrowserHostTests.Eventually`, `HostSessionRaceTests`) zostają czułe na obciążenie (`DW-NEW-3.30-1`).
