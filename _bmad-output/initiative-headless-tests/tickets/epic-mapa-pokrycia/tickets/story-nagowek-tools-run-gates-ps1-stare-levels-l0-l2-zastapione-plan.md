@@ -3,7 +3,7 @@ title: 'Nagłówek tools/run-gates.ps1: stare „levels L0-L2” zastąpione'
 type: chore
 ticket: 27
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: 'dd9134d54af1a95f7faf57d4971d016ff8c15c14'
 route: full
 route_source: pinned
