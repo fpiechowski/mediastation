@@ -4803,7 +4803,7 @@ owner: backlog
 status: done 2026-12-05
 resolution: backlog-35
 
-### DW-NEW-3.24-1: Strażnik konfiguracji (C#) nie widzi miejsc zależnych od konfiguracji spoza swojego kontraktu.
+### DW-445: Strażnik konfiguracji (C#) nie widzi miejsc zależnych od konfiguracji spoza swojego kontraktu.
 origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
@@ -4812,7 +4812,7 @@ reason: Strażnik czyta tylko `src/**/*.cs` i symbole z czytanych plików projek
 owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
 status: open
 
-### DW-NEW-3.24-2: Strażnik konfiguracji (MSBuild) widzi tylko warunki i zbiór startowy pięciu właściwości.
+### DW-446: Strażnik konfiguracji (MSBuild) widzi tylko warunki i zbiór startowy pięciu właściwości.
 origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
@@ -4821,7 +4821,7 @@ reason: Inne właściwości SDK zależne od konfiguracji (np. `DebuggerSupport`,
 owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
 status: open
 
-### DW-NEW-3.24-3: Strażnik konfiguracji (web) nie widzi zależności od trybu Vite poza `import.meta.env` i `process.env.NODE_ENV`.
+### DW-447: Strażnik konfiguracji (web) nie widzi zależności od trybu Vite poza `import.meta.env` i `process.env.NODE_ENV`.
 origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`, `web/shell/vite.config.ts` (`devCsp`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
