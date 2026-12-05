@@ -1714,6 +1714,54 @@
       "status": "live-only",
       "reason": "the real Win32WindowManagerPort with a real SetTimer and message loop: WM_TIMER and the start report pass through the thread of the port; ForegroundReporterTests covers the decisions only",
       "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
+    },
+    {
+      "id": "desktop:check-checks-module#save-evidence-record",
+      "status": "live-only",
+      "reason": "Save-Evidence without a window takes a real screenshot of the desktop and writes the record with the PNG on disk; no test without the desktop does this",
+      "run": "tools/check-checks-module.ps1"
+    },
+    {
+      "id": "desktop:check-checks-module#save-evidence-passthru",
+      "status": "live-only",
+      "reason": "Save-Evidence with -PassThru takes a real screenshot and returns the record with the path of the PNG; no test without the desktop does this",
+      "run": "tools/check-checks-module.ps1"
+    },
+    {
+      "id": "desktop:check-checks-module#save-evidence-physical-pixels",
+      "status": "live-only",
+      "reason": "compares the size of a real screenshot with the display mode of the real video controller from WMI (physical pixels, DW-76, DW-120); no test without the desktop does this",
+      "run": "tools/check-checks-module.ps1"
+    },
+    {
+      "id": "desktop:check-checks-module#save-evidence-on-problem",
+      "status": "live-only",
+      "reason": "Save-Evidence takes a real screenshot into a folder that is not there and gives the failure to OnProblem; no test without the desktop does this",
+      "run": "tools/check-checks-module.ps1"
+    },
+    {
+      "id": "desktop:check-checks-module#save-evidence-window",
+      "status": "live-only",
+      "reason": "a real minimized WinForms window of the check: Save-Evidence reads alive, iconic, visible and the geometry of its handle; no test without the desktop does this",
+      "run": "tools/check-checks-module.ps1"
+    },
+    {
+      "id": "desktop:check-checks-module#window-class-own-window",
+      "status": "live-only",
+      "reason": "Get-WindowClass of the real WinForms window of the check (WindowsForms10.*); no test without the desktop does this",
+      "run": "tools/check-checks-module.ps1"
+    },
+    {
+      "id": "desktop:check-checks-module#window-class-zero",
+      "status": "live-only",
+      "reason": "Get-WindowClass of the zero handle and of the handle of the real WinForms window after it is gone; no test without the desktop does this",
+      "run": "tools/check-checks-module.ps1"
+    },
+    {
+      "id": "desktop:check-checks-module#save-evidence-window-gone",
+      "status": "live-only",
+      "reason": "Save-Evidence on the handle of the real WinForms window after it is gone: not alive, not iconic, not visible; no test without the desktop does this",
+      "run": "tools/check-checks-module.ps1"
     }
   ]
 }

@@ -81,7 +81,8 @@
         `trust-problems-*`, `trust-snapshot-shape` (a real snapshot has the roots of LocalMachine\Root, each with a thumbprint and a subject) and `fetch-interceptor-live-*`
         (`holds-its-origin`, `lets-another-origin-through`, `holds-file`, `stopped`, `body-file-answers` (ticket 11.9: `-BodyFile` answers the held page with tools/fixtures/hotfix-standin.html), `cleanup`): Edge `--headless=new` on port 9228 and a profile under a temp folder of its own, the
         interceptor holding the document of one origin for 1.5 s and letting any other through, then stopped by its pid. Without Edge or with port 9228 busy these cases print
-        one `CASE SKIP <case>: <reason>` line for each of its 7 cases (`fetch-interceptor-*`) instead of failing.
+        one `CASE SKIP <case>: <reason>` line for each of the 7 cases of $deferredEdgeCases instead of failing. These 7 cases are deferred (DW-409, ticket 3.21): with -NoDesktop
+        each one prints `CASE SKIP <case>: deferred DW-409` and none of them runs (tools/adr-gate-nodesktop-skips-headless-edge-cases.md).
       - `write-case-result-*` (ticket 3.4, AD-20): Write-CaseResult prints `CASE PASS <case>`, `CASE FAIL <case>` (the detail in the indented lines under it) and `CASE SKIP <case>: <reason>`; it throws and prints nothing for a SKIP without a reason, a reason with PASS or FAIL or with a colon, a bad name, a bad result, a detail with PASS or SKIP and a second line of one case (-Ledger).
       - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
         first returns the bare 'Notepad'), the last title when it never does, and '' for no window.
@@ -112,21 +113,27 @@
         `missing-module`: each of check-browserhost-tracer, -reconnect, -errors, -adopt and -restart, copied alone to a new folder in %TEMP% and started from %TEMP% with
         `-SelfTest` by this edition, ends with a code other than 0 and names the full path of the missing MediaStation.Checks.psm1 next to the copy.
 
-      - `nodesktop-cases-named` (ticket 2.6; always runs): each name of the list $desktopCases (the 15 cases below) is reported by a Report call of this script as
-        `-Name '<name>'`, so the list keeps no name that nothing reports.
+      - `nodesktop-cases-in-branch` and `nodesktop-branch-rule` (ticket 3.21, DW-419; both always run): the rule `Get-NoDesktopBranchProblems` reads the AST of a script. Each of
+        the lists $desktopCases and $deferredEdgeCases is assigned once at the top level, as a literal @(...) of constant strings. $desktopCases is not empty. No name is in a
+        list twice or in both lists. Each name has at least one `Report -Name '<name>'` call, and each such call is in a branch that -NoDesktop skips: the body of an if or
+        elseif clause with the condition `-not $NoDesktop` or `!$NoDesktop`, or the body of an elseif or else clause after a first clause with the condition `$NoDesktop`.
+        The first case runs the rule on this script. The second runs it on short sources and compares the number of problems with the expected one (0, or 1 or more).
       - `selftest-runner-output-dir` (ticket 2.6, the deferral of 2.5): the runner on the fixture of two passing checks with `-OutputDir <folder>` ends with 0, the
         folder stays, and it holds `check-a-5.1.out.txt`, `check-a-7.out.txt`, `check-e-5.1.out.txt` and `check-e-7.out.txt`, each with the text `PASS case`.
 
-    -NoDesktop (ticket 2.6, for tools/run-gates.ps1 and a machine with no desktop): leaves out the 15 cases that need a desktop: the Save-Evidence cases with a screenshot and
-    a window of their own (`save-evidence-record`, `-passthru`, `-physical-pixels`, `-on-problem`, `-window`, `-window-gone`), `window-class-own-window`, `window-class-zero`
-    and the Edge cases (`fetch-interceptor-live-holds-its-origin`, `-lets-another-origin-through`, `-holds-file`, `-stopped`, `-body-file-answers`, `-cleanup` and
-    `fetch-interceptor-body-file-is-an-optional-parameter`). Each one prints `CASE SKIP <case>: -NoDesktop`, no window shows, no screenshot is taken and no Edge starts. The last line
-    before the verdict is `NODESKTOP excluded=<n>` (n = the length of $desktopCases). Without the switch the script runs as before and prints neither line.
+    -NoDesktop (ticket 2.6, split in two lists by ticket 3.21; for tools/run-gates.ps1 and a machine with no desktop): leaves out two lists of cases. The list $desktopCases has the
+    8 cases that need a desktop: the Save-Evidence cases with a screenshot and a window of their own (`save-evidence-record`, `-passthru`, `-physical-pixels`, `-on-problem`,
+    `-window`, `-window-gone`), `window-class-own-window` and `window-class-zero`. Each one prints `CASE SKIP <case>: -NoDesktop`. The list $deferredEdgeCases has the 7 Edge cases of
+    DW-409 (`fetch-interceptor-live-holds-its-origin`, `-lets-another-origin-through`, `-holds-file`, `-stopped`, `-body-file-answers`, `-cleanup` and
+    `fetch-interceptor-body-file-is-an-optional-parameter`). Each one prints `CASE SKIP <case>: deferred DW-409`. No window shows, no screenshot is taken and no Edge starts. The last two
+    lines before the verdict are `NODESKTOP excluded=<n>` (n = the length of $desktopCases) and `DEFERRED excluded=<n>` (n = the length of $deferredEdgeCases). The gate fails the step
+    of a run with -NoDesktop that lacks one of them. Without the switch the script runs as before and prints neither line.
 
     Exit code 0 only when every case passes, else 1.
 
 .PARAMETER NoDesktop
-    Leave out the 15 cases that need a desktop (see the description) and print `CASE SKIP <case>: -NoDesktop` for each and `NODESKTOP excluded=<n>` at the end.
+    Leave out the 8 cases that need a desktop and the 7 deferred Edge cases (see the description). Print `CASE SKIP <case>: -NoDesktop` or `CASE SKIP <case>: deferred DW-409` for
+    each, then `NODESKTOP excluded=<n>` and `DEFERRED excluded=<n>` at the end.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1
@@ -150,11 +157,16 @@ $failures = 0
 # so this one function is imported first. One ledger for the whole run: a second CASE line for the same case name throws.
 Import-Module $modulePath -Function Write-CaseResult -DisableNameChecking
 $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-# Ticket 2.6: the cases that need a desktop (a WinForms window, a screenshot, an Edge of their own). With -NoDesktop none of them runs; each one gets a line
-# `CASE SKIP <name>: -NoDesktop` here and the last line is `NODESKTOP excluded=<n>`. The case `nodesktop-cases-named` keeps each name in step with a Report call.
+# Ticket 2.6, split by ticket 3.21 (DW-419, AD-20, tools/adr-gate-nodesktop-skips-headless-edge-cases.md): two lists of the cases that -NoDesktop leaves out.
+# $desktopCases: the cases that need a desktop (a WinForms window, a screenshot). Each one gets `CASE SKIP <name>: -NoDesktop` and the line `NODESKTOP excluded=<n>` counts them.
+# tools/test-coverage-map.ps1 reads this list from the AST and wants an item `desktop:check-checks-module#<name>` in the map for each name.
 $desktopCases = @(
     'save-evidence-record', 'save-evidence-passthru', 'save-evidence-physical-pixels', 'save-evidence-on-problem', 'save-evidence-window',
-    'window-class-own-window', 'window-class-zero', 'save-evidence-window-gone',
+    'window-class-own-window', 'window-class-zero', 'save-evidence-window-gone'
+)
+# $deferredEdgeCases: the Edge headless cases that wait for DW-409 (the page contract of the headless epic). Each one gets `CASE SKIP <name>: deferred DW-409` and the line
+# `DEFERRED excluded=<n>` counts them. This list is empty when the step npm-test-edge is in the table of the gate (the ADR; the test of the gate text fails otherwise).
+$deferredEdgeCases = @(
     'fetch-interceptor-live-holds-its-origin', 'fetch-interceptor-live-lets-another-origin-through', 'fetch-interceptor-live-holds-file', 'fetch-interceptor-live-stopped',
     'fetch-interceptor-live-body-file-answers', 'fetch-interceptor-body-file-is-an-optional-parameter', 'fetch-interceptor-live-cleanup'
 )
@@ -171,13 +183,153 @@ function Get-HostText {
     return , [string[]]@($Output | Where-Object { $_ -is [System.Management.Automation.InformationRecord] } | ForEach-Object { [string]$_.MessageData })
 }
 
-Write-Host ("edition: PowerShell {0} ({1})" -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition)
-if ($NoDesktop) { foreach ($desktopCase in $desktopCases) { Write-CaseResult -Name $desktopCase -Result SKIP -Reason '-NoDesktop' -Ledger $caseLedger } }
+function Get-NoDesktopCondition {
+    # The kind of the condition of an if clause: 'plain' for `$NoDesktop`, 'not' for `-not $NoDesktop` and `!$NoDesktop`, '' for any other (the variable name has no case, as in PowerShell).
+    param([System.Management.Automation.Language.Ast]$Condition)
+    if ($Condition -isnot [System.Management.Automation.Language.PipelineAst] -or $Condition.PipelineElements.Count -ne 1 -or $Condition.PipelineElements[0] -isnot [System.Management.Automation.Language.CommandExpressionAst]) { return '' }
+    $expression = $Condition.PipelineElements[0].Expression
+    if ($expression -is [System.Management.Automation.Language.VariableExpressionAst]) { if ($expression.VariablePath.UserPath -ieq 'NoDesktop') { return 'plain' } else { return '' } }
+    if ($expression -is [System.Management.Automation.Language.UnaryExpressionAst] -and ($expression.TokenKind -eq [System.Management.Automation.Language.TokenKind]::Not -or $expression.TokenKind -eq [System.Management.Automation.Language.TokenKind]::Exclaim) -and
+        $expression.Child -is [System.Management.Automation.Language.VariableExpressionAst] -and $expression.Child.VariablePath.UserPath -ieq 'NoDesktop') { return 'not' }
+    return ''
+}
 
-# Ticket 2.6: each name of $desktopCases is reported by a Report call of this script (-Name '<name>'), so the list does not keep a name that nothing reports. Runs always.
-$ownScript = [System.IO.File]::ReadAllText($PSCommandPath)
-$unnamedDesktopCases = @($desktopCases | Where-Object { -not $ownScript.Contains(("-Name '{0}'" -f $_)) })
-Report -Name 'nodesktop-cases-named' -Ok ($desktopCases.Count -gt 0 -and $unnamedDesktopCases.Count -eq 0 -and @($desktopCases | Select-Object -Unique).Count -eq $desktopCases.Count) -Detail ('names that no Report call uses, or doubles: [' + ($unnamedDesktopCases -join ',') + ']')
+function Test-InNoDesktopBranch {
+    # $true when a clause of an if above $Node is a branch that -NoDesktop skips: the body of a clause with the condition `-not $NoDesktop`, or the body of an elseif (index 1 or more)
+    # or the else of an if whose first clause has the condition `$NoDesktop`. One such ancestor is enough.
+    param([System.Management.Automation.Language.Ast]$Node)
+    $child = $Node
+    $parent = $Node.Parent
+    while ($null -ne $parent) {
+        if ($parent -is [System.Management.Automation.Language.IfStatementAst]) {
+            $first = Get-NoDesktopCondition -Condition $parent.Clauses[0].Item1
+            for ($i = 0; $i -lt $parent.Clauses.Count; $i++) {
+                if ([object]::ReferenceEquals($parent.Clauses[$i].Item2, $child)) {
+                    if ((Get-NoDesktopCondition -Condition $parent.Clauses[$i].Item1) -eq 'not') { return $true }
+                    if ($i -ge 1 -and $first -eq 'plain') { return $true }
+                }
+            }
+            if ($null -ne $parent.ElseClause -and [object]::ReferenceEquals($parent.ElseClause, $child) -and $first -eq 'plain') { return $true }
+        }
+        $child = $parent
+        $parent = $parent.Parent
+    }
+    return $false
+}
+
+function Get-ConstantStringList {
+    # The strings of the literal @('a', 'b') that $Right (the right side of an assignment) is, as a string array (empty for @()); $null when it is not such a literal (a variable or an expression inside, or no @(...)).
+    param($Right)
+    if ($Right -is [System.Management.Automation.Language.PipelineAst] -and $Right.PipelineElements.Count -eq 1) { $Right = $Right.PipelineElements[0] }
+    if ($Right -isnot [System.Management.Automation.Language.CommandExpressionAst] -or $Right.Expression -isnot [System.Management.Automation.Language.ArrayExpressionAst]) { return $null }
+    $names = New-Object System.Collections.Generic.List[string]
+    foreach ($statement in @($Right.Expression.SubExpression.Statements)) {
+        if ($statement -isnot [System.Management.Automation.Language.PipelineAst] -or $statement.PipelineElements.Count -ne 1 -or $statement.PipelineElements[0] -isnot [System.Management.Automation.Language.CommandExpressionAst]) { return $null }
+        $expression = $statement.PipelineElements[0].Expression
+        $items = if ($expression -is [System.Management.Automation.Language.ArrayLiteralAst]) { @($expression.Elements) } else { @($expression) }
+        foreach ($item in $items) {
+            if ($item -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { return $null }
+            $names.Add($item.Value)
+        }
+    }
+    return , $names.ToArray()
+}
+
+function Get-NoDesktopBranchProblems {
+    # The rule of ticket 3.21 (DW-419) on the AST of a script: the lists $desktopCases and $deferredEdgeCases and the Report calls of their cases. Returns the problems as text; an empty list is good.
+    param([System.Management.Automation.Language.ScriptBlockAst]$Ast)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $topLevel = if ($null -ne $Ast.EndBlock) { @($Ast.EndBlock.Statements) } else { @() }
+    $listNames = @('desktopCases', 'deferredEdgeCases')
+    $lists = @{}
+    foreach ($listName in $listNames) {
+        $assignments = @($topLevel | Where-Object {
+                $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Operator -eq [System.Management.Automation.Language.TokenKind]::Equals -and
+                $_.Left -is [System.Management.Automation.Language.VariableExpressionAst] -and (($_.Left.VariablePath.UserPath -replace '^(script|global|local|private):', '') -ieq $listName)
+            })
+        if ($assignments.Count -ne 1) { $problems.Add(('the script assigns ${0} {1} times at the top level; it must do it once' -f $listName, $assignments.Count)); continue }
+        $names = Get-ConstantStringList -Right $assignments[0].Right
+        if ($null -eq $names) { $problems.Add(('${0} must be a literal @(...) of strings (an array of constant strings, no variable and no expression)' -f $listName)); continue }
+        $lists[$listName] = $names
+    }
+    if ($lists.ContainsKey('desktopCases') -and $lists['desktopCases'].Count -eq 0) { $problems.Add('$desktopCases is empty') }
+    $listOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($listName in $listNames) {
+        if (-not $lists.ContainsKey($listName)) { continue }
+        foreach ($name in $lists[$listName]) {
+            if (-not $listOf.ContainsKey($name)) { $listOf[$name] = $listName }
+            elseif ($listOf[$name] -ceq $listName) { $problems.Add(('the case "{0}" is in ${1} twice' -f $name, $listName)) }
+            else { $problems.Add(('the case "{0}" is in ${1} and in ${2}' -f $name, $listOf[$name], $listName)) }
+        }
+    }
+    $calls = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    foreach ($command in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+        if ($command.GetCommandName() -ine 'Report') { continue }
+        $callName = $null
+        for ($i = 1; $i -lt $command.CommandElements.Count; $i++) {
+            $element = $command.CommandElements[$i]
+            if ($element -is [System.Management.Automation.Language.CommandParameterAst] -and $element.ParameterName -ieq 'Name') {
+                $value = if ($null -ne $element.Argument) { $element.Argument } elseif ($i + 1 -lt $command.CommandElements.Count) { $command.CommandElements[$i + 1] } else { $null }
+                if ($value -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $callName = $value.Value }
+                break
+            }
+        }
+        if ($null -eq $callName) { continue }
+        if (-not $calls.ContainsKey($callName)) { $calls[$callName] = New-Object System.Collections.Generic.List[object] }
+        $calls[$callName].Add($command)
+    }
+    foreach ($listName in $listNames) {
+        if (-not $lists.ContainsKey($listName)) { continue }
+        foreach ($name in @($lists[$listName] | Select-Object -Unique)) {
+            if (-not $calls.ContainsKey($name)) { $problems.Add(('the case "{0}" of ${1} has no Report -Name call' -f $name, $listName)); continue }
+            foreach ($call in $calls[$name]) {
+                if (-not (Test-InNoDesktopBranch -Node $call)) { $problems.Add(('the Report call of the case "{0}" of ${1} at line {2} is not in a branch that -NoDesktop skips' -f $name, $listName, $call.Extent.StartLineNumber)) }
+            }
+        }
+    }
+    return $problems.ToArray()
+}
+
+Write-Host ("edition: PowerShell {0} ({1})" -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition)
+if ($NoDesktop) {
+    foreach ($desktopCase in $desktopCases) { Write-CaseResult -Name $desktopCase -Result SKIP -Reason '-NoDesktop' -Ledger $caseLedger }
+    foreach ($deferredCase in $deferredEdgeCases) { Write-CaseResult -Name $deferredCase -Result SKIP -Reason 'deferred DW-409' -Ledger $caseLedger }
+}
+
+# Ticket 3.21 (DW-419): every name of the two lists has a Report call, and each call is in a branch that -NoDesktop skips (AST of this script). Runs always.
+$ownErrors = $null
+$ownAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$ownErrors)
+$ownBranchProblems = @(Get-NoDesktopBranchProblems -Ast $ownAst)
+Report -Name 'nodesktop-cases-in-branch' -Ok ($ownErrors.Count -eq 0 -and $ownBranchProblems.Count -eq 0) -Detail ("parse errors: $($ownErrors.Count); problems:`n" + ($ownBranchProblems -join "`n"))
+
+# The same rule on short sources (an expected count of problems: 0, or 1 or more with the name that the problem has to show).
+$branchLists = @("`$desktopCases = @('a')", "`$deferredEdgeCases = @('b')")
+$callA = "Report -Name 'a' -Ok `$true"
+$callB = "Report -Name 'b' -Ok `$true"
+$aInBranch = @('if (-not $NoDesktop) {', $callA, '}')
+$bInBranch = @('if ($NoDesktop) { } else {', $callB, '}')
+$branchProbes = @(
+    @{ name = 'not-branch'; expect = 0; mention = ''; lines = $branchLists + $aInBranch + $bInBranch },
+    @{ name = 'bang-and-elseif'; expect = 0; mention = ''; lines = $branchLists + @('if (!$NoDesktop) {', $callA, '}', 'if ($NoDesktop) { } elseif ($x) {', $callB, '}') },
+    @{ name = 'top-level-call'; expect = 1; mention = 'a'; lines = $branchLists + $aInBranch + $bInBranch + @($callA) },
+    @{ name = 'call-in-nodesktop-body'; expect = 1; mention = 'a'; lines = $branchLists + @('if ($NoDesktop) {', $callA, '}') + $bInBranch },
+    @{ name = 'else-of-not'; expect = 1; mention = 'a'; lines = $branchLists + @('if (-not $NoDesktop) { } else {', $callA, '}') + @('if (-not $NoDesktop) {', $callB, '}') },
+    @{ name = 'deferred-outside'; expect = 1; mention = 'b'; lines = $branchLists + $aInBranch + @($callB) },
+    @{ name = 'no-call'; expect = 1; mention = 'b'; lines = $branchLists + $aInBranch },
+    @{ name = 'name-in-both-lists'; expect = 1; mention = 'a'; lines = @("`$desktopCases = @('a')", "`$deferredEdgeCases = @('a')") + $aInBranch },
+    @{ name = 'double-in-list'; expect = 1; mention = 'a'; lines = @("`$desktopCases = @('a', 'a')", "`$deferredEdgeCases = @('b')") + $aInBranch + $bInBranch },
+    @{ name = 'not-literal'; expect = 1; mention = '$desktopCases'; lines = @("`$desktopCases = @('a', `$x)", "`$deferredEdgeCases = @('b')") + $aInBranch + $bInBranch },
+    @{ name = 'missing-list'; expect = 1; mention = '$deferredEdgeCases'; lines = @("`$desktopCases = @('a')") + $aInBranch }
+)
+$branchWrong = New-Object System.Collections.Generic.List[string]
+foreach ($probe in $branchProbes) {
+    $probeAst = [System.Management.Automation.Language.Parser]::ParseInput(($probe.lines -join "`n"), [ref]$null, [ref]$null)
+    $probeProblems = @(Get-NoDesktopBranchProblems -Ast $probeAst)
+    $probeText = $probeProblems -join ' / '
+    $probeOk = if ($probe.expect -eq 0) { $probeProblems.Count -eq 0 } else { $probeProblems.Count -ge 1 -and $probeText.Contains($probe.mention) }
+    if (-not $probeOk) { $branchWrong.Add(('{0} (expected {1}, mention [{2}]): [{3}]' -f $probe.name, $(if ($probe.expect -eq 0) { '0 problems' } else { '1 or more' }), $probe.mention, $probeText)) }
+}
+Report -Name 'nodesktop-branch-rule' -Ok ($branchWrong.Count -eq 0) -Detail ('misjudged sources:`n' + ($branchWrong -join "`n"))
 
 # --- Parse and single source. ---
 
@@ -1461,9 +1613,9 @@ try {
     ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     $livePort = 9228
     $livePortBusy = @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $livePort }).Count -gt 0
-    if ($NoDesktop) { <# -NoDesktop: no Edge starts; the SKIP lines of its cases are printed at the top. #> }
-    elseif ($null -eq $liveEdge) { foreach ($edgeCase in @($desktopCases | Where-Object { $_ -clike 'fetch-interceptor-*' })) { Write-CaseResult -Name $edgeCase -Result SKIP -Reason 'msedge.exe not found' -Ledger $caseLedger } }
-    elseif ($livePortBusy) { foreach ($edgeCase in @($desktopCases | Where-Object { $_ -clike 'fetch-interceptor-*' })) { Write-CaseResult -Name $edgeCase -Result SKIP -Reason "port $livePort is busy" -Ledger $caseLedger } }
+    if ($NoDesktop) { <# -NoDesktop: no Edge starts; the SKIP lines of its cases ($deferredEdgeCases) are printed at the top. #> }
+    elseif ($null -eq $liveEdge) { foreach ($edgeCase in $deferredEdgeCases) { Write-CaseResult -Name $edgeCase -Result SKIP -Reason 'msedge.exe not found' -Ledger $caseLedger } }
+    elseif ($livePortBusy) { foreach ($edgeCase in $deferredEdgeCases) { Write-CaseResult -Name $edgeCase -Result SKIP -Reason "port $livePort is busy" -Ledger $caseLedger } }
     else {
         # An ASCII folder of its own: the temp folder of this test has non-ASCII characters in its name on purpose.
         $liveDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-fetch-live-' + [Guid]::NewGuid().ToString('N'))
@@ -1775,8 +1927,11 @@ finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# Ticket 2.6: the run-gates.ps1 gate reads this line from the log of each run with -NoDesktop (a run without it is a FAIL there).
-if ($NoDesktop) { Write-Host ('NODESKTOP excluded={0}' -f $desktopCases.Count) }
+# Ticket 2.6, 3.21: the run-gates.ps1 gate reads these two lines from the log of each run with -NoDesktop (a run without one of them is a FAIL there).
+if ($NoDesktop) {
+    Write-Host ('NODESKTOP excluded={0}' -f $desktopCases.Count)
+    Write-Host ('DEFERRED excluded={0}' -f $deferredEdgeCases.Count)
+}
 if ($failures -gt 0) { Write-Host "FAILED: $failures problem(s)"; exit 1 }
 Write-Host 'All module cases passed.'
 exit 0

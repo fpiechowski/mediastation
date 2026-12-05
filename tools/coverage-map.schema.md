@@ -21,7 +21,7 @@ An item has no field other than the ones below.
 
 | Field | Type | Required | Rule |
 |---|---|---|---|
-| `id` | string | always | Unique. It never changes, and a removed `id` is never used again (not checked yet: the map test sees only the current file, not its history). Forms: `<check>#<step>` (for example `check-release-package#2`), `desktop:<full class name>`, `desktop:check-checks-module#<case>` (for `desktop:` the map test checks `desktop:` and a text without white space; `desktop:<full class name>` it also checks against the test sources, see "Desktop classes", ticket 3.20; `desktop:check-checks-module#<case>`: bijection not checked yet, ticket 3.21). The id comparisons are case-sensitive. `<check>` is the file name of the check without `.ps1`. `<step>` is an element of the `$Steps` of that check, the same text as in its `STEP <id> ...` line. The map test checks that each step of a `$Steps` has one item and each item `<check>#<step>` has a step (a bijection); for `desktop:<full class name>` items it also checks the bijection with the test classes that have the Desktop trait (see "Desktop classes"); for `desktop:check-<check>#<case>` items it checks only this schema (the bijection with their source: not checked yet, ticket 3.21). |
+| `id` | string | always | Unique. It never changes, and a removed `id` is never used again (not checked yet: the map test sees only the current file, not its history). Forms: `<check>#<step>` (for example `check-release-package#2`), `desktop:<full class name>`, `desktop:check-checks-module#<case>` (for `desktop:` the map test checks `desktop:` and a text without white space; `desktop:<full class name>` it also checks against the test sources, see "Desktop classes", ticket 3.20; `desktop:check-checks-module#<case>`: the bijection with `$desktopCases`, see "Desktop cases of a check", ticket 3.21). The id comparisons are case-sensitive. `<check>` is the file name of the check without `.ps1`. `<step>` is an element of the `$Steps` of that check, the same text as in its `STEP <id> ...` line. The map test checks that each step of a `$Steps` has one item and each item `<check>#<step>` has a step (a bijection); for `desktop:<full class name>` items it also checks the bijection with the test classes that have the Desktop trait (see "Desktop classes"); for `desktop:check-<check>#<case>` items it checks the bijection with the `$desktopCases` of the check (see "Desktop cases of a check", ticket 3.21). |
 | `status` | string | always | `covered`, `live-only` or `gap`. |
 | `tests` | array of string | `covered` only | At least one name. It is absent for `live-only` and `gap`. Each name is `<runner>:<id>` (see "Tests"). |
 | `reason` | string | `live-only` and `gap` | Why a test does not cover the item. Optional for `covered`. |
@@ -58,7 +58,7 @@ The gate (`tools/run-gates.ps1`, ticket 3.5, AD-22) writes the inventory of a ru
 
 A line that starts with `CASE ` but is not a line of `Write-CaseResult`, and a case that one output prints twice, are a `FAIL` of the step that read it. A result of a TRX file that has no `TestMethod` is a `FAIL` of `dotnet-test` and no `dotnet.jsonl` is written. A report that is not there (Vitest JSON or `node --test` JUnit), a report without a test, a Vitest test file without a test (a load error) and a test file outside `web/` are a `FAIL` of the step that reads the report (`npm-test`, `selftests`).
 
-Skips (ticket 3.6, AD-20, "Skips of every runner"): the gate counts the skips of every runner. A `SKIP` record in `vitest.jsonl` or `node.jsonl` (`skipped`, `pending` or `todo`), and any line `CASE SKIP` of a self-test, are a `FAIL` of the step that read them. A line `CASE SKIP <case>: <reason>` of a pure check is a `FAIL` of its step, except in `check-checks-module` with the reason `-NoDesktop` or `deferred DW-409`; there the number of such lines must be the number `n` of the line `NODESKTOP excluded=<n>` (for `-NoDesktop`) or of the line `DEFERRED excluded=<n>` (for `deferred DW-409`; no line means 0). The report of the gate has one line `RUNNER <runner> passed=<n> failed=<n> skipped=<n>` for each runner, counted from these files.
+Skips (ticket 3.6, AD-20, "Skips of every runner"): the gate counts the skips of every runner. A `SKIP` record in `vitest.jsonl` or `node.jsonl` (`skipped`, `pending` or `todo`), and any line `CASE SKIP` of a self-test, are a `FAIL` of the step that read them. A line `CASE SKIP <case>: <reason>` of a pure check is a `FAIL` of its step, except in `check-checks-module` with the reason `-NoDesktop` or `deferred DW-409`; there the number of such lines must be the number `n` of the line `NODESKTOP excluded=<n>` (for `-NoDesktop`) or of the line `DEFERRED excluded=<n>` (for `deferred DW-409`). A run of `check-checks-module` with `-NoDesktop` that lacks one of the two lines is a `FAIL` of its step: no line is not 0 (ticket 3.21). The report of the gate has one line `RUNNER <runner> passed=<n> failed=<n> skipped=<n>` for each runner, counted from these files.
 
 Rule of the map test, for each name `<runner>:<id>` of a covered item (all comparisons are ordinal):
 
@@ -87,6 +87,27 @@ The map test prints these lines for the Desktop classes (the first two are the t
 - `FAIL tests: <path> is not readable: <message>` (a file below the tests folder that cannot be read; `<where>` is `tests`)
 
 An item of a Desktop class is `live-only`: the observation needs a real desktop session. Its `reason` says what the class observes, and its `run` is `dotnet test MediaStation.slnx --filter "Category=Desktop"` (the live run of the Desktop tests, L5, one run for every class). The gaps of the reader (a nested class, a trait through a base class or a constant, a generic class) are in `DW-442`.
+
+## Desktop cases of a check
+
+Ticket 3.21 (AD-22, DW-419). `tools/check-checks-module.ps1` is a pure check without `$Steps`. Its cases need a real desktop (a screenshot, a WinForms window), so the gate runs it with `-NoDesktop` and no gate run executes them. The check lists them in `$desktopCases`, and the map has one item `desktop:<check>#<case>` for each (for example `desktop:check-checks-module#save-evidence-record`). Each item `desktop:check-<check>#<case>` has a case in the `$desktopCases` of its check (a bijection, case-sensitive, ordinal).
+
+- Source: the list `$desktopCases` of a file `tools/check-*.ps1`, read from the AST in the same parse as `$Steps` (the file is never run). The rules of the declaration are the rules of `$Steps` with these differences: the variable is `$desktopCases`, the word of the texts is `case`, and an empty list is allowed. One assignment at the top level (a scope prefix is allowed, the name has no case), a literal `@(...)` of constant strings, each case an id of the form `[0-9A-Za-z][0-9A-Za-z-]*`, no case twice. A local variable in a function is not a declaration.
+- Not read: the list `$deferredEdgeCases` of the same check. These are the Edge cases that wait for DW-409 (`tools/adr-gate-nodesktop-skips-headless-edge-cases.md`). They have no item `desktop:`: a case in the wrong list is a `FAIL` of the bijection in both directions.
+- A check with a syntax error or a bad declaration of `$desktopCases` has no bijection of cases. A bad `$desktopCases` does not change the bijection of the steps of that check, and a bad `$Steps` does not change the bijection of its cases.
+- `run` of such an item starts with `tools/<check>.ps1` (the rule of the items `<check>#<step>`). For `check-checks-module` it is `tools/check-checks-module.ps1`: a run without `-NoDesktop` executes the desktop cases (L5). The seed `-DesktopOnly` of AD-22 is the work of the epic `epic-zywy-bieg-raz-na-epike`; a change of `run` does not change the `id`.
+- An item of a desktop case is `live-only`: each case observes a real screenshot, a real WinForms window or the screen size from WMI.
+
+The map test prints these lines (the first four are the declaration, the last two the bijection):
+
+- `FAIL <check>: the file assigns $desktopCases <n> times at the top level; it must do it once`
+- `FAIL <check>: $desktopCases must be a literal @(...) of strings (an array of constant strings, no variable and no expression)`
+- `FAIL <check>: the case "<x>" is not an id of the form [0-9A-Za-z][0-9A-Za-z-]*`
+- `FAIL <check>: the case "<x>" is in $desktopCases twice`
+- `FAIL desktop:<check>#<case>: the case is in $desktopCases of <check> but has no item in the map`
+- `FAIL <id>: the item has no case in a $desktopCases declaration`
+
+A wrong `run` of such an item is `FAIL <id>: run must start with tools/<check>.ps1`.
 
 ## The STEP line
 

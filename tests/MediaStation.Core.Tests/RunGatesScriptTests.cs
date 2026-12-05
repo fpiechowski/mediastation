@@ -124,6 +124,54 @@ public class RunGatesScriptTests
             "the step npm-test-edge is added by epic-kontrakt-strony-headless: when it exists, change this test and add the self-test cases of its RUNNER vitest-edge line and its inventory file.");
     }
 
+    // Ticket 3.21 (tools/adr-gate-nodesktop-skips-headless-edge-cases.md, "Potykacz"): the list $deferredEdgeCases of tools/check-checks-module.ps1 holds the Edge cases that the gate does not run (DW-409).
+    // When the step npm-test-edge is in the table of the gate, the Edge cases run there (AD-19: each SKIP of an Edge case is a FAIL), so the list must be empty.
+    // The problem text, or null when the list and the table agree.
+    private static string? DeferredListProblem(string[] stepLines, string checkText)
+    {
+        var literal = Regex.Match(checkText, @"(?ms)^\$deferredEdgeCases = @\((.*?)^\)");
+        if (!literal.Success)
+        {
+            return "the list $deferredEdgeCases is not in tools/check-checks-module.ps1";
+        }
+
+        var names = Regex.Matches(literal.Groups[1].Value, "'([^']+)'").Select(match => match.Groups[1].Value).ToArray();
+        var edgeStepInTable = stepLines.Any(line => line.Contains("Name = 'npm-test-edge'", StringComparison.Ordinal));
+        if (edgeStepInTable && names.Length > 0)
+        {
+            return "the step npm-test-edge is in the table of the gate, but the list $deferredEdgeCases of tools/check-checks-module.ps1 still has "
+                + names.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " name(s) (" + string.Join(", ", names)
+                + "); AD-19: each SKIP of an Edge case is a FAIL, so empty the list (tools/adr-gate-nodesktop-skips-headless-edge-cases.md).";
+        }
+
+        return null;
+    }
+
+    [Fact]
+    public void The_deferred_list_of_check_checks_module_agrees_with_the_table_of_the_gate()
+    {
+        var checkPath = Path.Combine(FindRepoRoot(), "tools", "check-checks-module.ps1");
+        Assert.True(File.Exists(checkPath), "tools/check-checks-module.ps1 must exist.");
+
+        Assert.Null(DeferredListProblem(StepLines(), File.ReadAllText(checkPath)));
+    }
+
+    [Theory]
+    [InlineData("l3-and-names", true, "$deferredEdgeCases = @(\n    'fetch-interceptor-live-cleanup'\n)\n", true)]
+    [InlineData("l3-and-empty-list", true, "$deferredEdgeCases = @(\n)\n", false)]
+    [InlineData("no-l3-and-names", false, "$deferredEdgeCases = @(\n    'fetch-interceptor-live-cleanup'\n)\n", false)]
+    [InlineData("no-literal", true, "$desktopCases = @(\n    'save-evidence-record'\n)\n", true)]
+    public void The_deferred_list_trip_wire_fails_for_an_Edge_step_with_names_and_for_no_list(string scenario, bool edgeStepInTable, string checkText, bool expectProblem)
+    {
+        var stepLines = edgeStepInTable
+            ? new[] { "    [pscustomobject]@{ Name = 'npm-test-edge'; Tool = 'npm'; Args = 'run test:edge' }" }
+            : new[] { "    [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Args = 'test' }" };
+
+        var problem = DeferredListProblem(stepLines, checkText);
+
+        Assert.True((problem is not null) == expectProblem, scenario + ": expected " + (expectProblem ? "a problem" : "no problem") + ", got " + (problem ?? "none") + ".");
+    }
+
     [Fact]
     public void The_script_is_plain_ASCII_because_Windows_PowerShell_reads_a_file_without_a_BOM_as_ANSI()
     {
@@ -198,7 +246,7 @@ public class RunGatesScriptTests
         var script = ReadScript();
 
         var dotnetLine = script.IndexOf("'DOTNET passed={0}", StringComparison.Ordinal);
-        var checksLine = script.IndexOf("'CHECKS runs={0} failed={1} desktopExcluded={2}'", StringComparison.Ordinal);
+        var checksLine = script.IndexOf("'CHECKS runs={0} failed={1} desktopExcluded={2} deferred={3}'", StringComparison.Ordinal);
         Assert.True(dotnetLine >= 0 && checksLine > dotnetLine, "the CHECKS report line must be in the script after the DOTNET line.");
     }
 

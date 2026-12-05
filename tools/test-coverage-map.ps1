@@ -11,7 +11,7 @@
     Rules of an item: no field other than id, status, tests, reason, owner, excluded, needsPerson and run; `id` is unique and has the form
     `<check>#<step>` or `desktop:<name>`; `status` is covered, live-only or gap; `tests` is a non-empty list of `<runner>:<id>` names, and only for covered;
     `reason` is not empty for live-only and gap; `owner` is required for gap and only there; `excluded` is `DW-<n>`; `needsPerson` is only true;
-    `run` is not empty for live-only and gap, and for `<check>#<step>` it starts with tools/<check>.ps1.
+    `run` is not empty for live-only and gap, and for `<check>#<step>` and `desktop:<check>#<case>` (ticket 3.21) it starts with tools/<check>.ps1.
     Rules of the steps (AST, no run): the name of each tools/check-*.ps1 is check-[a-z0-9-]+.ps1; each such file that assigns `$Steps` does it once, at the top
     level, with a literal @('<id>', ...) of strings without doubles. Each step of such a check has one item `<check>#<step>`, and each item `<check>#<step>` has a
     step in a declaration (bijection). All comparisons of ids and steps are ordinal (case-sensitive).
@@ -28,14 +28,23 @@
     `<check>#<case>`. A name of a runner without an inventory file is `no inventory for runner <runner>` (the gate writes vitest-edge.jsonl only when it has the step npm-test-edge), and a run without
     -InventoryDir has none for any runner. A line of an inventory file that is not a record of its runner is `FAIL inventory: <file> line <n> ...`. All comparisons are ordinal.
 
-    Not checked yet: the items `desktop:check-<check>#<case>` against their source (3.21), a call of Write-StepResult for each step and a check without `$Steps` (3.22). Such an item gets the schema check only.
+    Not checked yet: a call of Write-StepResult for each step and a check without `$Steps` (ticket 3.22).
 
     Desktop classes (ticket 3.20, AD-22): the map has one item `desktop:<full class name>` for each test class with [Trait("Category", "Desktop")] in the tests folder (-TestsDir), and each other item
     `desktop:<x>` has such a class (bijection). The reader is a port of the reader of DesktopTraitGuardTests: it reads the *.cs files below -TestsDir (not the paths with a segment bin or obj), blanks the
     comments and the text of the literals with a lexer of C#, and takes each type of the top level whose header (the text before the declaration, after the last ; { or }) has the trait. The full name is
     the namespace (file-scoped or block) and the name of the type. Two lines are new: `FAIL desktop:<name>: the class has the Desktop trait (<path>) but no item in the map` and
     `FAIL desktop:<x>: the item has no class with the Desktop trait in the tests`. A folder of the tests that is not there is `FAIL map: the folder of the tests <dir> does not exist`. A file that
-    cannot be read is `FAIL tests: <path> is not readable: <message>` (here <where> is `tests`). The ids `desktop:check-<check>#<case>` are not judged here (ticket 3.21).
+    cannot be read is `FAIL tests: <path> is not readable: <message>` (here <where> is `tests`).
+
+    Desktop cases of a check (ticket 3.21, AD-22, DW-419): a check file that assigns `$desktopCases` has one item `desktop:<check>#<case>` for each case of the list, and each item `desktop:check-<check>#<case>`
+    has a case in the declaration of its check (bijection; the cases are the ones that check-checks-module leaves out with -NoDesktop). The list is read from the AST in the same file parse as `$Steps`: one assignment
+    at the top level (a scope prefix is allowed, the name has no case), a literal @('<case>', ...) of constant strings, each case an id of the form [0-9A-Za-z][0-9A-Za-z-]*, no case twice. An empty list is allowed.
+    The list `$deferredEdgeCases` (the Edge cases of DW-409) is not read: its cases have no item (the ADR). A check with a syntax error or a bad declaration of `$desktopCases` has no bijection of cases (as `$skipped`
+    for the steps); a bad `$desktopCases` does not change the bijection of the steps of that check, and a bad `$Steps` does not change the bijection of its cases. The run of such an item starts with tools/<check>.ps1
+    (the text of the steps). The declaration has four lines (`FAIL <check>: the file assigns $desktopCases <n> times at the top level; it must do it once`, `... $desktopCases must be a literal @(...) of strings ...`,
+    `... the case "<x>" is not an id of the form ...` and `... the case "<x>" is in $desktopCases twice`), the bijection has two:
+    `FAIL desktop:<check>#<case>: the case is in $desktopCases of <check> but has no item in the map` and `FAIL <id>: the item has no case in a $desktopCases declaration`. All comparisons are ordinal.
 
     Output: one line `FAIL <where>: <problem>` for each problem (<where> is the id of an item, the name of a check without .ps1, or `map`), then
     `MAP covered=<n> live-only=<n> gap=<n>` (when the map parses and `items` is an array), then `MAPTEST PASS` or `MAPTEST FAIL: <n> problems`.
@@ -87,8 +96,10 @@ $ownerPattern = '^(epic-[a-z0-9][a-z0-9-]*|[0-9]+\.[0-9]+|backlog-[0-9]+)\z'
 $stepIdPattern = '^[0-9A-Za-z][0-9A-Za-z-]*\z'
 $checkItemPattern = '^(check-[a-z0-9-]+)#([0-9A-Za-z][0-9A-Za-z-]*)\z'
 $desktopItemPattern = '^desktop:\S+\z'
-# Ticket 3.20: the ids of the cases of a check on the desktop (`desktop:check-<check>#<case>`) have the schema check only; ticket 3.21 gives them a bijection.
+# Ticket 3.20: the ids of the cases of a check on the desktop (`desktop:check-<check>#<case>`) are not classes: the bijection of the classes skips them. Ticket 3.21: they have a bijection of their own with
+# $desktopCases of the check ($desktopCasePattern: group 1 is the check, group 2 the case).
 $desktopCaseIdPattern = '^desktop:check-[a-z0-9-]+#'
+$desktopCasePattern = '^desktop:(check-[a-z0-9-]+)#(.+)\z'
 # Ticket 3.20: the patterns of the reader of the Desktop classes, the same as DesktopTraitGuardTests (TypeDeclaration, DesktopTrait).
 $typeDeclarationPattern = '\b(?:record\s+(?:class|struct)|record|class|struct|interface|enum)\s+(?<name>@?[A-Za-z_]\w*)'
 $desktopTraitPattern = '\bTrait(?:Attribute)?\s*\(\s*"Category"\s*,\s*"Desktop"\s*\)'
@@ -157,30 +168,26 @@ function Get-ItemProblems {
     return $problems.ToArray()
 }
 
-function Get-StepsDeclaration {
-    # What one check file declares in `$Steps`, from its AST (the file is parsed, never run).
-    # Returns Problems (texts), Declared ($true when the check assigns $Steps once and the literal is good) and Steps (the ids, in order).
-    param([string]$Path)
+function Read-TopLevelList {
+    # What the top level of a parsed check file declares in the variable $<VariableName> (`$Steps`, ticket 3.3; `$desktopCases`, ticket 3.21), from its AST (the file is never run).
+    # Returns Problems (texts), Declared ($true when the file assigns the variable once and the literal is good), Items (the strings, in order) and Skip ($true when the declaration has a problem).
+    # -ItemWord is the word of the texts ('step', 'case'); -NotEmpty makes an empty list a problem ($Steps; an empty $desktopCases is allowed).
+    param($Ast, [string]$VariableName, [string]$ItemWord, [bool]$NotEmpty)
     $problems = New-Object System.Collections.Generic.List[string]
-    $tokens = $null
-    $parseErrors = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$parseErrors)
-    if (@($parseErrors).Count -gt 0) {
-        return [pscustomobject]@{ Problems = @('the file has a syntax error: ' + @($parseErrors)[0].Message); Declared = $false; Steps = @(); Skip = $true }
-    }
     # Only an assignment that is a statement of the top level of the script is a declaration. A variable $steps inside a function or a script block
     # (check-browserhost-e2e has such a local variable) is a local variable, not a declaration.
     # The begin, process and end blocks of the script are all top level; a scope prefix (script:, global:, local:) names the same variable.
-    $topStatements = @(foreach ($block in @($ast.BeginBlock, $ast.ProcessBlock, $ast.EndBlock)) { if ($null -ne $block) { @($block.Statements) } })
+    $namePattern = '^(?i:(?:script|global|local):)?(?i:' + [regex]::Escape($VariableName) + ')$'
+    $topStatements = @(foreach ($block in @($Ast.BeginBlock, $Ast.ProcessBlock, $Ast.EndBlock)) { if ($null -ne $block) { @($block.Statements) } })
     $assignments = @(foreach ($statement in $topStatements) {
             if ($statement -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { continue }
             $left = $statement.Left
             if ($left -is [System.Management.Automation.Language.ConvertExpressionAst]) { $left = $left.Child }
-            if (($left -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($left.VariablePath.UserPath -match '^(?i:(?:script|global|local):)?(?i:steps)$')) { $statement }
+            if (($left -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($left.VariablePath.UserPath -match $namePattern)) { $statement }
         })
-    if ($assignments.Count -eq 0) { return [pscustomobject]@{ Problems = @(); Declared = $false; Steps = @(); Skip = $false } }
+    if ($assignments.Count -eq 0) { return [pscustomobject]@{ Problems = @(); Declared = $false; Items = @(); Skip = $false } }
     if ($assignments.Count -gt 1) {
-        return [pscustomobject]@{ Problems = @('the file assigns $Steps ' + $assignments.Count + ' times at the top level; it must do it once'); Declared = $false; Steps = @(); Skip = $true }
+        return [pscustomobject]@{ Problems = @(('the file assigns ${0} {1} times at the top level; it must do it once' -f $VariableName, $assignments.Count)); Declared = $false; Items = @(); Skip = $true }
     }
     $assignment = $assignments[0]
     $elements = New-Object System.Collections.Generic.List[object]
@@ -203,23 +210,39 @@ function Get-StepsDeclaration {
             else { $literal = $false }
         }
     }
-    $steps = New-Object System.Collections.Generic.List[string]
+    $items = New-Object System.Collections.Generic.List[string]
     if ($literal) {
         foreach ($element in $elements) {
-            if ($element -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $element.StringConstantType -ne [System.Management.Automation.Language.StringConstantType]::BareWord) { $steps.Add([string]$element.Value) }
+            if ($element -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $element.StringConstantType -ne [System.Management.Automation.Language.StringConstantType]::BareWord) { $items.Add([string]$element.Value) }
             else { $literal = $false }
         }
     }
-    if (-not $literal) { $problems.Add('$Steps must be a literal @(...) of strings (an array of constant strings, no variable and no expression)') }
-    elseif ($steps.Count -eq 0) { $problems.Add('$Steps is empty') }
+    if (-not $literal) { $problems.Add(('${0} must be a literal @(...) of strings (an array of constant strings, no variable and no expression)' -f $VariableName)) }
+    elseif ($NotEmpty -and $items.Count -eq 0) { $problems.Add(('${0} is empty' -f $VariableName)) }
     else {
         $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-        foreach ($step in $steps) {
-            if ($step -cnotmatch $stepIdPattern) { $problems.Add(('the step "{0}" is not an id of the form [0-9A-Za-z][0-9A-Za-z-]*' -f $step)) }
-            if (-not $seen.Add($step)) { $problems.Add(('the step "{0}" is in $Steps twice' -f $step)) }
+        foreach ($item in $items) {
+            if ($item -cnotmatch $stepIdPattern) { $problems.Add(('the {0} "{1}" is not an id of the form [0-9A-Za-z][0-9A-Za-z-]*' -f $ItemWord, $item)) }
+            if (-not $seen.Add($item)) { $problems.Add(('the {0} "{1}" is in ${2} twice' -f $ItemWord, $item, $VariableName)) }
         }
     }
-    return [pscustomobject]@{ Problems = $problems.ToArray(); Declared = ($problems.Count -eq 0); Steps = $steps.ToArray(); Skip = ($problems.Count -gt 0) }
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Declared = ($problems.Count -eq 0); Items = $items.ToArray(); Skip = ($problems.Count -gt 0) }
+}
+
+function Get-CheckDeclarations {
+    # What one check file declares in `$Steps` and in `$desktopCases`, from its AST (the file is parsed once, never run).
+    # Returns Problems, Declared, Steps and Skip for `$Steps` (ticket 3.3), and Cases (the object of Read-TopLevelList: Problems, Declared, Items, Skip) for `$desktopCases` (ticket 3.21).
+    # A syntax error is one problem of the steps and skips both bijections.
+    param([string]$Path)
+    $tokens = $null
+    $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$parseErrors)
+    if (@($parseErrors).Count -gt 0) {
+        return [pscustomobject]@{ Problems = @('the file has a syntax error: ' + @($parseErrors)[0].Message); Declared = $false; Steps = @(); Skip = $true; Cases = [pscustomobject]@{ Problems = @(); Declared = $false; Items = @(); Skip = $true } }
+    }
+    $stepsResult = Read-TopLevelList -Ast $ast -VariableName 'Steps' -ItemWord 'step' -NotEmpty $true
+    $casesResult = Read-TopLevelList -Ast $ast -VariableName 'desktopCases' -ItemWord 'case' -NotEmpty $false
+    return [pscustomobject]@{ Problems = $stepsResult.Problems; Declared = $stepsResult.Declared; Steps = $stepsResult.Items; Skip = $stepsResult.Skip; Cases = $casesResult }
 }
 
 function Test-InventoryRecord {
@@ -728,8 +751,12 @@ function Get-CoverageMapReport {
                 if ($inventoryProblem -ne '') { $problems.Add(('FAIL {0}: {1}' -f $where, $inventoryProblem)) }
             }
         }
-        if ($idOk -and $id -cmatch $checkItemPattern -and $item.PSObject.Properties['run'] -and $item.run -is [string] -and $item.run -ne '') {
-            $expected = 'tools/' + $Matches[1] + '.ps1'
+        # The run of an item <check>#<step> and of an item desktop:<check>#<case> (ticket 3.21) starts with tools/<check>.ps1.
+        $runCheck = $null
+        if ($idOk -and $id -cmatch $checkItemPattern) { $runCheck = $Matches[1] }
+        elseif ($idOk -and $id -cmatch $desktopCasePattern) { $runCheck = $Matches[1] }
+        if ($null -ne $runCheck -and $item.PSObject.Properties['run'] -and $item.run -is [string] -and $item.run -ne '') {
+            $expected = 'tools/' + $runCheck + '.ps1'
             if (-not ($item.run -ceq $expected -or $item.run.StartsWith($expected + ' ', [System.StringComparison]::Ordinal))) { $problems.Add(('FAIL {0}: run must start with {1}' -f $id, $expected)) }
         }
         $itemStatus = if ($item.PSObject.Properties['status']) { $item.status } else { $null }
@@ -741,6 +768,9 @@ function Get-CoverageMapReport {
     $declared = New-Object 'System.Collections.Generic.Dictionary[string,string[]]' ([System.StringComparer]::Ordinal)
     $withoutSteps = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $skipped = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    # Ticket 3.21: the same for the cases of $desktopCases (a check with a bad declaration is in $skippedCases and has no bijection of cases).
+    $declaredCases = New-Object 'System.Collections.Generic.Dictionary[string,string[]]' ([System.StringComparer]::Ordinal)
+    $skippedCases = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $files = @()
     if (Test-Path -LiteralPath $ChecksDir -PathType Container) {
         # -Filter is not case-sensitive on Windows. A name that is not check-[a-z0-9-]+.ps1 cannot have an item id, so it is a problem, not a silent skip.
@@ -754,11 +784,14 @@ function Get-CoverageMapReport {
             [void]$skipped.Add($check)
             continue
         }
-        $result = Get-StepsDeclaration -Path $file.FullName
+        $result = Get-CheckDeclarations -Path $file.FullName
         foreach ($problem in $result.Problems) { $problems.Add(('FAIL {0}: {1}' -f $check, $problem)) }
         if ($result.Skip) { [void]$skipped.Add($check) }
         elseif ($result.Declared) { $declared[$check] = $result.Steps }
         else { [void]$withoutSteps.Add($check) }
+        foreach ($problem in $result.Cases.Problems) { $problems.Add(('FAIL {0}: {1}' -f $check, $problem)) }
+        if ($result.Cases.Skip) { [void]$skippedCases.Add($check) }
+        elseif ($result.Cases.Declared) { $declaredCases[$check] = $result.Cases.Items }
     }
     if ($itemsOk) {
         foreach ($check in @($declared.Keys | Sort-Object)) {
@@ -775,7 +808,7 @@ function Get-CoverageMapReport {
             if (-not ($declared.ContainsKey($check) -and $declared[$check] -ccontains $step)) { $problems.Add(('FAIL {0}: the item has no step in a $Steps declaration' -f $id)) }
         }
     }
-    # Ticket 3.20 (AD-22, R1): the bijection of the items `desktop:<full class name>` and the classes with the Desktop trait in the tests folder. The ids `desktop:check-<check>#<case>` are for ticket 3.21.
+    # Ticket 3.20 (AD-22, R1): the bijection of the items `desktop:<full class name>` and the classes with the Desktop trait in the tests folder. The ids `desktop:check-<check>#<case>` have their own bijection below (ticket 3.21).
     if ($itemsOk) {
         if (-not (Test-Path -LiteralPath $TestsDir -PathType Container)) { $problems.Add(('FAIL map: the folder of the tests {0} does not exist' -f $TestsDir)) }
         else {
@@ -790,6 +823,22 @@ function Get-CoverageMapReport {
                 if (-not $id.StartsWith('desktop:', [System.StringComparison]::Ordinal) -or $id -cmatch $desktopCaseIdPattern) { continue }
                 if (-not $desktop.Classes.ContainsKey($id.Substring(8))) { $problems.Add(('FAIL {0}: the item has no class with the Desktop trait in the tests' -f $id)) }
             }
+        }
+    }
+    # Ticket 3.21 (AD-22, DW-419): the bijection of the cases of $desktopCases of each check and the items `desktop:<check>#<case>`: the cases of the checks in the order of the names of the checks and of the list, then the items.
+    if ($itemsOk) {
+        foreach ($check in @($declaredCases.Keys | Sort-Object { $_ } -CaseSensitive)) {
+            foreach ($case in $declaredCases[$check]) {
+                $caseId = 'desktop:{0}#{1}' -f $check, $case
+                if (-not $ids.Contains($caseId)) { $problems.Add(('FAIL {0}: the case is in $desktopCases of {1} but has no item in the map' -f $caseId, $check)) }
+            }
+        }
+        foreach ($id in $ids) {
+            if ($id -cnotmatch $desktopCasePattern) { continue }
+            $check = $Matches[1]
+            $case = $Matches[2]
+            if ($skippedCases.Contains($check)) { continue }
+            if (-not ($declaredCases.ContainsKey($check) -and $declaredCases[$check] -ccontains $case)) { $problems.Add(('FAIL {0}: the item has no case in a $desktopCases declaration' -f $id)) }
         }
     }
     $lines = New-Object System.Collections.Generic.List[string]
@@ -894,6 +943,10 @@ function Invoke-SelfTest {
     $srcObjClass = & $joinLines @('namespace Fake;', $trait, 'public class InObjTests { }')
     $desktopRun = 'dotnet test MediaStation.slnx --filter \"Category=Desktop\"'
     $desktopItem = { param($name) ',{"id":"desktop:' + $name + '","status":"live-only","reason":"opens a window","run":"' + $desktopRun + '"}' }
+    # Ticket 3.21: a fixture check with the lists $desktopCases and $deferredEdgeCases (the lines that the case gives, after $fake with its $Steps), and the map of the fixture with the items desktop:check-fake#<case>.
+    $withLists = { param([string[]]$lines) $fake + "`r`n" + ($lines -join "`r`n") }
+    $caseMap = { param([string[]]$names) '{"schemaVersion":1,"items":[' + $fixtureItems + (@($names | ForEach-Object { ',{"id":"desktop:check-fake#' + $_ + '","status":"live-only","reason":"opens a window","run":"tools/check-fake.ps1"}' }) -join '') + ']}' }
+    $copyCase = { param($m, $id) @($m.items | Where-Object { $_.id -ceq $id })[0] }
     # Kind 'copy': the map of the repository with a change, the real folder of the checks. Kind 'fixture': a map text and fake check files.
     $cases = @(
         @{ Name = 'repo-copy'; Kind = 'copy'; Change = { param($m) }; Code = 0; Has = @('MAP covered=', 'MAPTEST PASS'); NoFail = $true }
@@ -993,7 +1046,21 @@ function Invoke-SelfTest {
         # Ticket 3.20 (AD-22, R1): the bijection of the items desktop:<class> and the classes with the Desktop trait. The copy cases read the tests folder of the repository, the fixture cases their own.
         @{ Name = 'desktop-class-without-item'; Text = 'the class has the Desktop trait (MediaStation.App.Tests/OskKeyShapeTests.cs) but no item in the map'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items | Where-Object { $_.id -cne 'desktop:MediaStation.App.Tests.OskKeyShapeTests' }) }; Code = 1; Fail = @('desktop:MediaStation.App.Tests.OskKeyShapeTests') }
         @{ Name = 'desktop-item-case-differs'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'desktop:MediaStation.App.Tests.OskKeyShapeTests').id = 'desktop:MediaStation.App.Tests.oskKeyShapeTests' }; Code = 1; Fail = @('desktop:MediaStation.App.Tests.OskKeyShapeTests', 'desktop:MediaStation.App.Tests.oskKeyShapeTests') }
-        @{ Name = 'desktop-case-item-not-judged'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'desktop:check-checks-module#window-case'; status = 'live-only'; reason = 'opens a window'; run = 'tools/check-checks-module.ps1' }) }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        # Ticket 3.21 (AD-22, DW-419): the bijection of the cases of $desktopCases and the items desktop:<check>#<case>. The copy cases read the real check-checks-module.ps1, the fixture cases a fake check with the lists.
+        @{ Name = 'desktop-case-without-item'; Text = 'the case is in $desktopCases of check-checks-module but has no item in the map'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items | Where-Object { $_.id -cne 'desktop:check-checks-module#save-evidence-record' }) }; Code = 1; Fail = @('desktop:check-checks-module#save-evidence-record') }
+        @{ Name = 'desktop-case-item-without-case'; Text = 'the item has no case in a $desktopCases declaration'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'desktop:check-checks-module#window-case'; status = 'live-only'; reason = 'opens a window'; run = 'tools/check-checks-module.ps1' }) }; Code = 1; Fail = @('desktop:check-checks-module#window-case') }
+        @{ Name = 'desktop-case-item-of-deferred-case'; Text = 'the item has no case in a $desktopCases declaration'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'desktop:check-checks-module#fetch-interceptor-live-cleanup'; status = 'live-only'; reason = 'opens a window'; run = 'tools/check-checks-module.ps1' }) }; Code = 1; Fail = @('desktop:check-checks-module#fetch-interceptor-live-cleanup') }
+        @{ Name = 'desktop-case-item-case-differs'; Kind = 'copy'; Change = { param($m) (& $copyCase $m 'desktop:check-checks-module#save-evidence-record').id = 'desktop:check-checks-module#Save-evidence-record' }; Code = 1; Fail = @('desktop:check-checks-module#save-evidence-record', 'desktop:check-checks-module#Save-evidence-record') }
+        @{ Name = 'desktop-case-item-bad-run'; Text = 'run must start with tools/check-checks-module.ps1'; Kind = 'copy'; Change = { param($m) (& $copyCase $m 'desktop:check-checks-module#save-evidence-record').run = 'tools/check-other.ps1' }; Code = 1; Fail = @('desktop:check-checks-module#save-evidence-record') }
+        @{ Name = 'desktop-cases-fixture-pass'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = (& $withLists @('$desktopCases = @(''a'', ''b'')', '$deferredEdgeCases = @(''c'')')) }; MapText = (& $caseMap @('a', 'b')); Code = 0; Has = @('MAP covered=1 live-only=4 gap=3', 'MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'desktop-case-moved-to-deferred'; Text = 'the item has no case in a $desktopCases declaration'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = (& $withLists @('$desktopCases = @(''a'')', '$deferredEdgeCases = @(''b'')')) }; MapText = (& $caseMap @('a', 'b')); Code = 1; Fail = @('desktop:check-fake#b') }
+        @{ Name = 'desktop-case-moved-to-desktop'; Text = 'the case is in $desktopCases of check-fake but has no item in the map'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = (& $withLists @('$desktopCases = @(''a'', ''b'')', '$deferredEdgeCases = @()')) }; MapText = (& $caseMap @('a')); Code = 1; Fail = @('desktop:check-fake#b') }
+        @{ Name = 'desktop-cases-empty'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = (& $withLists @('$desktopCases = @()')) }; MapText = $fixtureMap; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'desktop-cases-not-literal'; Text = '$desktopCases must be a literal'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = (& $withLists @('$x = ''b''', '$desktopCases = @(''a'', $x)')) }; MapText = (& $caseMap @('a')); Code = 1; Fail = @('check-fake') }
+        @{ Name = 'desktop-cases-twice'; Text = 'times at the top level'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = (& $withLists @('$desktopCases = @(''a'')', '$desktopCases = @(''a'')')) }; MapText = (& $caseMap @('a')); Code = 1; Fail = @('check-fake') }
+        @{ Name = 'desktop-cases-duplicate'; Text = 'is in $desktopCases twice'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = (& $withLists @('$desktopCases = @(''a'', ''a'')')) }; MapText = (& $caseMap @('a')); Code = 1; Fail = @('check-fake') }
+        @{ Name = 'desktop-cases-only-in-function'; Text = 'the item has no case in a $desktopCases declaration'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = (& $withLists @('function Get-X { $desktopCases = @(''a'') }')) }; MapText = (& $caseMap @('a')); Code = 1; Fail = @('desktop:check-fake#a') }
+        @{ Name = 'desktop-case-item-of-missing-check'; Text = 'the item has no case in a $desktopCases declaration'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + ',{"id":"desktop:check-nosuch#a","status":"live-only","reason":"opens a window","run":"tools/check-nosuch.ps1"}]}'); Code = 1; Fail = @('desktop:check-nosuch#a') }
         @{ Name = 'desktop-new-class-without-item'; Text = 'the class has the Desktop trait (App/NewTests.cs) but no item in the map'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Sources = @{ 'App/NewTests.cs' = $srcNewClass }; Code = 1; Fail = @('desktop:Fake.NewTests') }
         @{ Name = 'desktop-new-class-with-item'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + (& $desktopItem 'Fake.NewTests') + ']}'); Sources = @{ 'App/NewTests.cs' = $srcNewClass }; Code = 0; Has = @('MAP covered=1 live-only=3 gap=3', 'MAPTEST PASS'); NoFail = $true }
         @{ Name = 'desktop-partial-class'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + (& $desktopItem 'Fake.PartTests') + ']}'); Sources = @{ 'App/PartTests.One.cs' = $srcPartial; 'App/PartTests.Two.cs' = $srcPartial }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
