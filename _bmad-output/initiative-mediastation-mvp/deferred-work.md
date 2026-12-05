@@ -3802,7 +3802,7 @@ severity: low (test środowiska: raz na pełny przebieg, osobno 3 z 3 zielone; B
 reason: Test uruchamia `cmd.exe /c ping -n 60 127.0.0.1 > nul` i bierze za „wnuka” pierwszy proces o `ParentProcessId` równym pidowi powłoki (`FindChildOf`). Przy obciążeniu (pełny przebieg obu projektów równolegle) to bywa `conhost.exe`, a nie `ping.exe`; `conhost.exe` kończy się razem z powłoką po `Kill`, więc `Process.GetProcessById` rzuca „Process with an Id of N is not running” i test pada, choć produkt działa jak ma. Poprawka (tylko test): wybierać potomka po nazwie obrazu (`ping.exe`), ponawiać wyszukiwanie do 10 s i sprawdzać, że wnuk żyje przed `Kill`.
 owner: initiative-headless-tests
 status: done 2026-12-05
-Update 2026-12-05 (auto), Dev backlog-35, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam błąd, domknięty w `DW-NEW-backlog-35-1` (ticket backlog-35): test wybiera `PING.EXE` po nazwie obrazu zamiast pierwszego wiersza WMI, sprawdza stan tego samego procesu przez trzymany uchwyt i sprząta swoje procesy.
+Update 2026-12-05 (auto), Dev backlog-35, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam błąd, domknięty w `DW-443` (ticket backlog-35): test wybiera `PING.EXE` po nazwie obrazu zamiast pierwszego wiersza WMI, sprawdza stan tego samego procesu przez trzymany uchwyt i sprząta swoje procesy.
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 
 ### DW-345: Reguła `preconditions-could-not-run` czyta tylko tekst warunku `if` najwyższego poziomu, więc warunek wstępny zapisany inaczej znowu kończy kontrolę kodem 1.
@@ -4780,7 +4780,7 @@ reason: Czytnik ma kontrakt strażnika (DW-407): nie widzi cechy na klasie zagni
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu, L5)
 status: open
 
-### DW-NEW-backlog-35-1: Test `SuperviseStartInfoTests.Kill_ends_the_process_of_the_child_and_leaves_the_processes_under_it_alive` brał za wnuka pierwszy wiersz WMI, czyli `conhost.exe`, który kończy się razem z powłoką.
+### DW-443: Test `SuperviseStartInfoTests.Kill_ends_the_process_of_the_child_and_leaves_the_processes_under_it_alive` brał za wnuka pierwszy wiersz WMI, czyli `conhost.exe`, który kończy się razem z powłoką.
 origin: ticket backlog-35, Dev, 2026-12-05 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.App.Tests/SuperviseStartInfoTests.cs` (`FindChildOf`, zastąpione przez `ChildrenOf` i `PickChildNamed`)
 source_spec: `_bmad-output/backlog/bug-test-kill-w-supervisestartinfotests-bywa-czerwony-na-runnerze-ci-plan.md` (Design Notes); epic-deploy-resilience, ticket 11.12 (AD-17); DW-344 (ten sam błąd, zapisany 2026-11-27)

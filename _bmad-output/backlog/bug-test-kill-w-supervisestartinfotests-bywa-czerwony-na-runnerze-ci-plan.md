@@ -3,7 +3,7 @@ title: 'Test Kill w SuperviseStartInfoTests wybiera wnuka po nazwie i sprawdza j
 type: bugfix
 ticket: '35'
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: 'fec80303b0dd6ad7917f867e80e69bc59b87d37a'
 route: full
 route_source: pinned
@@ -74,7 +74,7 @@ deferred: []
 - [x] `_bmad-output/backlog/bug-test-kill-w-supervisestartinfotests-bywa-czerwony-na-runnerze-ci-plan.md` (Implementation Notes; pomiar „przed”, bez zmian kodu) -- na bazie `fec8030` zbuduj raz i uruchom pętlę 20 biegów pod obciążeniem (polecenie 3 w `## Verification`); zapisz liczbę czerwonych biegów i ścieżkę logu w Implementation Notes -- stan „przed” jako dowód; 0 czerwonych nie blokuje, bo pomiar `race.ps1` (Design Notes) już pokazał 2 z 20.
 - [x] `tests/MediaStation.App.Tests/SuperviseStartInfoTests.cs` -- (a) zastąp `FindChildOf` metodą `ChildrenOf(int parentId)`, która zwraca listę `(int Id, string Name)` z `SELECT ProcessId, Name FROM Win32_Process WHERE ParentProcessId = {parentId}` (każdy `ManagementObject` w `using`), i czystą metodą `internal static int PickChildNamed(IEnumerable<(int Id, string Name)> rows, string image)` (porównanie `StringComparison.OrdinalIgnoreCase`, `0` gdy brak); (b) w teście: powłoka `cmd.exe /c ping -n 600 127.0.0.1 > nul`; pętla do 30 s (Stopwatch, `Task.Delay(100, TestContext.Current.CancellationToken)`) aż `PickChildNamed(ChildrenOf(shell.Id), "PING.EXE") != 0`; `Assert.NotEqual(0, …)` z komunikatem, który podaje ostatnio widziane wiersze; otwórz `Process.GetProcessById` wnuka przed `Kill` i trzymaj ten uchwyt; sprawdź `Assert.Equal("PING", grandchild.ProcessName, ignoreCase: true)` i `Assert.False(grandchild.HasExited)` przed `Kill`; `new SuperviseMode.ProcessChild(shell).Kill()`; `Assert.True(shell.WaitForExit(10_000))`; `grandchild.Refresh()`; `Assert.False(grandchild.HasExited)`; (c) `finally`: zabij wnuka przez trzymany uchwyt, gdy żyje; gdy powłoka nie skończyła się, `shell.Kill(entireProcessTree: true)`; złap `InvalidOperationException` i `ArgumentException` (proces już skończony); (d) dodaj `[Theory]` `The_grandchild_is_picked_by_its_image_name_whatever_the_order_of_the_rows` z przypadkami pięciu pierwszych wierszy macierzy I/O; (e) zaktualizuj komentarz `<summary>` testu: wybór po nazwie, bo pod powłoką żyje też `conhost.exe` (DW-344, backlog-35) -- poprawka przyczyny i dowód niezależny od kolejności wierszy.
 - [x] `tests/MediaStation.App.Tests/SuperviseStartInfoTests.cs` (zmiana tymczasowa, wynik w Implementation Notes planu; dowód „stara logika pada”) -- podmień ciało `PickChildNamed` na stary wybór pierwszego wiersza (`rows.Select(r => r.Id).FirstOrDefault()`), uruchom polecenie 4, zapisz nazwy czerwonych testów i komunikaty asercji, cofnij zmianę i sprawdź `git diff`, że ciało jest znów nowe -- kryterium 3 ticketu.
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- (a) na końcu pliku dodaj wpis `### DW-NEW-backlog-35-1: …` w formacie wpisów DW-440..DW-442 (`origin`, `location`, `source_spec`, `severity`, `reason`, `owner`, `status`, `resolution`): przyczyna (pierwszy wiersz WMI to `conhost.exe`; `Kill` przed startem `ping` kończy konsolę), dowód z CI (commit `dfeb442987e05f353208b00b47f2f64f1c64f8b4`, `ci.yml` 47514805056 zielony, `release` 47517111873 czerwony, `dotnet-test` 6161 z 6162), pomiar z ALDER (Design Notes), lista testów z tym samym wzorcem: „brak” z trzema testami z Code Map i powodem; `status: done 2026-12-05`, `resolution: backlog-35`; (b) do DW-344 dopisz linię `Update 2026-12-05 (auto), Dev backlog-35, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): …` (inna maszyna z polecenia w AGENTS.md, „Current machine”, zastępuje ALDER) z odnośnikiem do `DW-NEW-backlog-35-1` i zmień jego `status: open` na `status: done 2026-12-05` -- kryterium 6 ticketu i zamknięcie starego wpisu tego samego błędu.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- (a) na końcu pliku dodaj wpis `### DW-443: …` w formacie wpisów DW-440..DW-442 (`origin`, `location`, `source_spec`, `severity`, `reason`, `owner`, `status`, `resolution`): przyczyna (pierwszy wiersz WMI to `conhost.exe`; `Kill` przed startem `ping` kończy konsolę), dowód z CI (commit `dfeb442987e05f353208b00b47f2f64f1c64f8b4`, `ci.yml` 47514805056 zielony, `release` 47517111873 czerwony, `dotnet-test` 6161 z 6162), pomiar z ALDER (Design Notes), lista testów z tym samym wzorcem: „brak” z trzema testami z Code Map i powodem; `status: done 2026-12-05`, `resolution: backlog-35`; (b) do DW-344 dopisz linię `Update 2026-12-05 (auto), Dev backlog-35, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): …` (inna maszyna z polecenia w AGENTS.md, „Current machine”, zastępuje ALDER) z odnośnikiem do `DW-443` i zmień jego `status: open` na `status: done 2026-12-05` -- kryterium 6 ticketu i zamknięcie starego wpisu tego samego błędu.
 - [x] `_bmad-output/backlog/bug-test-kill-w-supervisestartinfotests-bywa-czerwony-na-runnerze-ci-plan.md` (Implementation Notes; pomiary „po”) -- uruchom polecenia 1-3 i 5-7 z `## Verification` po kolei; każde z poleceniem, kodem wyjścia, commitem i ścieżką logu w Implementation Notes -- kryteria 1, 4, 5 ticketu.
 
 **Acceptance Criteria:**
@@ -84,7 +84,7 @@ deferred: []
 - Given diff gałęzi względem `fec80303b0dd6ad7917f867e80e69bc59b87d37a`, when `git diff --stat fec80303b0dd6ad7917f867e80e69bc59b87d37a -- src/` biegnie, then wynik jest pusty, a `git diff --name-only` podaje tylko plik testu, `deferred-work.md` i pliki ticketu 35.
 - Given gałąź ticketu, when `dotnet test MediaStation.slnx --filter "Category!=Desktop"` biegnie raz, then kod wyjścia to 0, a w wyniku jest zielony `DesktopTraitGuardTests` (klasa `SuperviseStartInfoTests` nie potrzebuje cechy `Desktop`).
 - Given gałąź ticketu, when `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-35` biegnie raz, then ostatnia linia wyniku to `GATE PASS`.
-- Given `deferred-work.md`, when szukamy `DW-NEW-backlog-35-1`, then wpis podaje przyczynę, dowód z CI, pomiar z ALDER i listę „brak” z trzema testami z `ping`, a DW-344 ma `status: done 2026-12-05` i linię `Update` z odnośnikiem do niego.
+- Given `deferred-work.md`, when szukamy `DW-443`, then wpis podaje przyczynę, dowód z CI, pomiar z ALDER i listę „brak” z trzema testami z `ping`, a DW-344 ma `status: done 2026-12-05` i linię `Update` z odnośnikiem do niego.
 
 ## Implementation Notes
 
@@ -92,7 +92,7 @@ Dev backlog-35, 2026-12-05, ran on ALDER (`ALDER`, płyta `B760 Pro RS/D4`, Wind
 
 **Zmiany.**
 - `tests/MediaStation.App.Tests/SuperviseStartInfoTests.cs`: `FindChildOf` zastąpione przez `ChildrenOf` (wiersze `ProcessId, Name`) i czyste `PickChildNamed` (`OrdinalIgnoreCase`, `0` gdy brak). Test startuje `cmd.exe /c ping -n 600 127.0.0.1 > nul`, czeka do 30 s (Stopwatch, krok 100 ms) na `PING.EXE`, otwiera ten proces i przed `Kill` sprawdza nazwę `PING` i `HasExited == false`; po `Kill` i `shell.WaitForExit(10_000)` robi `Refresh()` i sprawdza `HasExited == false` na tym samym uchwycie. `finally` zabija `ping` (własny uchwyt) i drzewo powłoki (`KillIfAlive`, łapie `InvalidOperationException` i `ArgumentException`). Nowy `[Theory]` `The_grandchild_is_picked_by_its_image_name_whatever_the_order_of_the_rows` (5 przypadków macierzy). Komentarz `<summary>` zaktualizowany. Nazwa testu bez zmian. Bez cechy `Desktop`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: nowy wpis `DW-NEW-backlog-35-1` na końcu (`status: done 2026-12-05`, `resolution: backlog-35`); DW-344 ma `status: done 2026-12-05` i linię `Update` z odnośnikiem do niego (`ran on ALDER`, maszyna zidentyfikowana na początku sesji).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: nowy wpis `DW-443` na końcu (`status: done 2026-12-05`, `resolution: backlog-35`); DW-344 ma `status: done 2026-12-05` i linię `Update` z odnośnikiem do niego (`ran on ALDER`, maszyna zidentyfikowana na początku sesji).
 - `src/` bez zmian.
 
 **Decyzje (auto).**
@@ -129,7 +129,7 @@ Dev backlog-35, 2026-12-05, ran on ALDER (`ALDER`, płyta `B760 Pro RS/D4`, Wind
   - `[low]` `[reject]` Blind: plan nieaktualny (`[ ]`, `Auto Run Result`, Code Map z numerami linii) — `[x]` i `Auto Run Result` poprawione w Finalize; numery linii Code Map opisują bazę.
   - `[false]` `[reject]` Blind: kontrakt (`Assert.NotEqual`) i kod (`Assert.True(..., komunikat)`) się rozchodzą bez zapisu — zapis jest w Implementation Notes, „Decyzje (auto)”.
   - `[low]` `[reject]` Blind: dowody w `%TEMP%` poza repozytorium — ścieżki wskazuje brief etapu; klucz liczb jest w DW i w planie.
-  - `[false]` `[reject]` Blind: `DW-NEW-backlog-35-1` to znacznik zastępczy — tak każe brief i kryterium 6 (Backlog Lead nadaje numer przy merge).
+  - `[false]` `[reject]` Blind: `DW-443` to znacznik zastępczy — tak każe brief i kryterium 6 (Backlog Lead nadaje numer przy merge).
   - `[low]` `[reject]` Blind: słaby `[Theory]`, brak przypadków z dwoma `PING.EXE`/pustą nazwą, `internal` zamiast `private` — plan wprost wskazuje pięć przypadków macierzy i `internal`; przypadki dodatkowe to rozszerzenie.
   - `[low]` `[reject]` Blind: mieszany język artefaktów — Implementation Notes przepisane po polsku w Finalize; linia o `eol` poprawiona.
   - `[low]` `[reject]` Blind: DW-344 nadal opisuje inną poprawkę w `reason`, a linia `Update` leży nad starszą — wpis jest zamknięty z odnośnikiem; porządek linii jest kosmetyczny.
@@ -161,7 +161,7 @@ Wniosek: hipoteza Sofii jest prawdziwa w złożonej formie. Wybór pierwszego wi
 - Polecenie `dotnet test` dla jednego projektu ma `--project`, bo `global.json` ustawia runner `Microsoft.Testing.Platform`; `verify` ticketu podaje formę bez `--project` (2026-12-05 (auto)).
 - Obciążenie to 2 × liczba rdzeni logicznych, nie 1 ×: przy 2 × stara logika dała 2 z 20 czerwonych, więc ten poziom pokazuje wyścig; jest mocniejszy niż `verify` ticketu (2026-12-05 (auto)).
 - Dowód „stara logika pada” to czysty `[Theory]` wyboru po wierszach plus asercja nazwy `PING` w teście z procesami. Atrapa „wolnej ścieżki” (zabicie powłoki przed startem `ping`) nie jest deterministyczna, a podmiana wyboru na pierwszy wiersz daje deterministyczną czerwień na asercji: `conhost.exe` był pierwszym wierszem w 40 z 40 biegów (2026-12-05 (auto)).
-- DW-344 to ten sam błąd; dostaje `status: done 2026-12-05` i odnośnik do `DW-NEW-backlog-35-1`, a nowy wpis niesie przyczynę i dowód z CI, jak chce kryterium 6 (2026-12-05 (auto)).
+- DW-344 to ten sam błąd; dostaje `status: done 2026-12-05` i odnośnik do `DW-443`, a nowy wpis niesie przyczynę i dowód z CI, jak chce kryterium 6 (2026-12-05 (auto)).
 - `ping -n 600` zamiast `-n 60`: `ping` nie kończy się sam w czasie testu ani pod obciążeniem (2026-12-05 (auto)).
 - Test nie dostaje cechy `Desktop` (decyzja z Notes ticketu); potwierdza to zielony `DesktopTraitGuardTests` w pełnym biegu.
 
@@ -197,7 +197,7 @@ Status: built. Maszyna: ALDER. Dev backlog-35, 2026-12-05.
 
 **Pliki.**
 - `tests/MediaStation.App.Tests/SuperviseStartInfoTests.cs`: poprawka przyczyny i `[Theory]`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: `DW-NEW-backlog-35-1` (done) i zamknięcie DW-344 z odnośnikiem.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: `DW-443` (done) i zamknięcie DW-344 z odnośnikiem.
 - ten plan.
 
 **Przegląd (thorough, 4 soczewki).** 21 uwag: patche 0, odroczone 0, odrzucone 21 (16 low, 3 false, 2 maybe-false), każda z powodem w `## Review Triage Log`. Odrzucone uwagi o nieaktualnym planie i braku zapisu poleceń 5-7 zostały i tak załatwione w Finalize (zadania `[x]`, zapis poleceń, ten blok).
