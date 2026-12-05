@@ -3,7 +3,7 @@ title: 'Strażnik L0: miejsca zależne od konfiguracji z zamkniętej listy'
 type: feature
 ticket: 24
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: '1a9537cfb6d66745e855b42cf4491c1aee95607b'
 route: full
 route_source: pinned
