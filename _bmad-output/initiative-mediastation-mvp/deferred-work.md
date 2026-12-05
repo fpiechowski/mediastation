@@ -4811,9 +4811,10 @@ location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
 severity: low
 reason: Strażnik czyta tylko `src/**/*.cs` i symbole z czytanych plików projektów. Nie widzi symbolu z linii poleceń (`-p:DefineConstants=` w `tools/package.ps1` albo w workflowach), z `Directory.Build.*` nad repo ani z pakietów NuGet, kodu generowanego (`obj/`, generatory źródeł), odczytu konfiguracji w czasie biegu (`AssemblyConfigurationAttribute`, `DebuggableAttribute`) ani atrybutu pochodnego od `ConditionalAttribute` w innym pliku (pomocnik w innym pliku, jak DW-407). Dyrektywa w literale wieloliniowym albo komentarzu blokowym jest widziana poprawnie (lekser), ale `#if` w nietypowej formie, której regex dyrektywy nie zna (np. znak spoza `[ \t]` przed `#`), nie. Strażnik nie czyta też `#define` i `#undef` symboli zależnych od konfiguracji (to nie jest rodzaj z AD-20), kodu C# poza `src/` (`tests/`, `tools/`). Dziś żaden przypadek nie występuje.
-owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
+owner: epic-kontrakt-strony-headless (ticket 4.19, MED-105, dotyka tego samego pliku testowego; ticket DW-445 nie zamyka)
 status: open
 Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Konfiguracja”): lista rodzajów nie rośnie dla tych form; to luki kontraktu strażnika w rodzajach z listy. Miejsce takiej formy, gdy powstanie, idzie przez architekturę jak każde nowe miejsce. Status i właściciel bez zmian.
+Update 2026-12-06 (auto), Sofia: epic-mapa-pokrycia jest zbudowana, więc nowy właściciel to epic-kontrakt-strony-headless, bo jej ticket 4.19 (MED-105, DW-447) zmienia `ConfigurationPlaceGuardTests.cs`. Powód wyboru: ten sam plik, epika jeszcze niezbudowana; epic-luki-mapy nie dotyka strażnika. Osobnego ticketu nie ma; Epic Lead może domknąć mały przypadek przy 4.19 i zapisać to tutaj. Status bez zmian.
 
 ### DW-446: Strażnik konfiguracji (MSBuild) widzi tylko warunki i zbiór startowy pięciu właściwości.
 origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4821,9 +4822,10 @@ location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
 severity: low
 reason: Inne właściwości SDK zależne od konfiguracji (np. `DebuggerSupport`, domyślne `Publish*`) i warunki w plikach importowanych spoza `src/`, `tests/`, `tools/` i korzenia repo nie są widziane. Przekazanie `$(Configuration)` poza warunkiem (`Properties="Configuration=$(Configuration)"` i `-c $(Configuration)` w `BuildWeb`, `MediaStation.App.csproj` 88 i 91) z założenia nie jest miejscem. Inne pliki w stylu MSBuild (`.proj`, `.pubxml`, `.slnx`) nie są czytane, a wywód jest szeroki z założenia: bezwarunkowe `<DefineConstants>$(DefineConstants);X</DefineConstants>` robi z `X` symbol zależny od konfiguracji (kierunek bezpieczny, może dać hałas na liście). Dziś żaden przypadek nie występuje.
-owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
+owner: epic-kontrakt-strony-headless (ticket 4.19, MED-105, dotyka tego samego pliku testowego; ticket DW-446 nie zamyka)
 status: open
 Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Konfiguracja”): lista rodzajów nie rośnie dla tych form; to luki kontraktu strażnika (warunek MSBuild na właściwości zależnej od konfiguracji). Status i właściciel bez zmian.
+Update 2026-12-06 (auto), Sofia: nowy właściciel to epic-kontrakt-strony-headless z tego samego powodu co DW-445 (ticket 4.19, MED-105, zmienia `ConfigurationPlaceGuardTests.cs`). Osobnego ticketu nie ma. Status bez zmian.
 
 ### DW-447: Strażnik konfiguracji (web) nie widzi zależności od trybu Vite poza `import.meta.env` i `process.env.NODE_ENV`.
 origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4831,9 +4833,10 @@ location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`, `web/
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
 severity: low
 reason: Nie są widziane: `import.meta['env']`, `const { env } = import.meta`, `import.meta.hot` (tylko dev server), `apply: 'serve'|'build'` wtyczki Vite, `mode`/`command` w funkcji konfiguracji, `define` w Vite albo esbuild, podmiana `%MODE%`/`%DEV%` w HTML, `process.env['NODE_ENV']`, `const { NODE_ENV } = process.env`, inne klucze `process.env`; pliki `.html` nie są czytane (fikstury to zrzuty obcych stron). Dziś występuje jeden przypadek: wtyczka `devCsp` (`apply: 'serve'`) daje dev serverowi inny CSP niż bundle. To różnica „źródło shella” z AD-20, ale poza rodzajami z jego listy; czy rodzaje rosną, decyduje architektura (Winston).
-owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
+owner: epic-kontrakt-strony-headless (ticket 4.19, MED-105)
 status: open
 Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Konfiguracja”) rozstrzyga część architektury: lista rodzajów rośnie o siódmy, „tryb Vite w pliku konfiguracji Vite” (`apply: 'serve'|'build'`, `command` albo `mode` w funkcji konfiguracji, `import.meta.hot`), z jednym miejscem: wtyczka `devCsp` (`apply: 'serve'`, różnica „źródło shella”). Pozostałe formy z tego wpisu (`import.meta['env']`, destrukturyzacja, `process.env['NODE_ENV']`, `define`, `%MODE%` w HTML) to luki kontraktu strażnika w rodzajach z listy. Zostaje ticket: strażnik zna siódmy rodzaj i ma wpis `devCsp` na liście `ConfigurationPlaces`; status bez zmian, właściciel do decyzji Leada (epika z wpisu jest zbudowana).
+Update 2026-12-06 (auto), Sofia: nowy właściciel to epic-kontrakt-strony-headless; ticket 4.19 (MED-105) dodaje siódmy rodzaj i wpis `devCsp` (opis w Update Winstona wyżej). Powód wyboru: ticket zmienia `web/shell/vite.config.ts` w kontekście shella, a epika buduje harness L3 i bundle shella. Ticket nie zamyka luk spoza siódmego rodzaju; one zostają w tym wpisie. Status bez zmian aż do zbudowania 4.19.
 
 ### DW-448: Linia `DOTNET-SDK version=` w raporcie bramki nie ma testu limitu 1 min, odpowiedzi z jedną linią niebędącą wersją ani prawdziwej gałęzi bez zaślepki.
 origin: 3.28 (raport bramki: wersja dotnet), 2026-12-05 (auto), Epic Lead (wpis zapisany przy scaleniu; plan 3.28 tylko go proponował); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
