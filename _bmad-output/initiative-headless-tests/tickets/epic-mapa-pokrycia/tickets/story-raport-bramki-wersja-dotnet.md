@@ -8,7 +8,7 @@ hitl: false
 risk: low
 tracker_id: "MED-72"
 remote: "nimbalyst://MED-72"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Raport bramki: wersja dotnet

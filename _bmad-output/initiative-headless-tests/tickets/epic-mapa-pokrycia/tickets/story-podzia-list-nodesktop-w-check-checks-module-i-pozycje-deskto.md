@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-65"
 remote: "nimbalyst://MED-65"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Podział list -NoDesktop w check-checks-module i pozycje desktop: przypadków (DW-419)

@@ -27,5 +27,12 @@ When the plan holds a `## Verification checks` section (`## E2E checks` in a pla
 `followup_review_recommended` is set only by step-04's Finalize, from the count of findings that pass patched, as that step says. When planning, leave it as the template sets it (`false`). Never set it, or write that an independent review is needed, because of the ticket's `risk`, the path it touches, a brief, an entry's or epic's Notes or a retrospective lesson: the flag is the only trigger of the independent review (the user's decision, 2026-11-15).
 
 Leave `oversized` out of the plan's frontmatter `warnings`, whatever the plan's size (step-02, "Warning check"): this project's plans carry an I/O matrix and a command record, so every plan passed 1600 tokens (13 of 13 in epic-daily-use) and the warning no longer told anyone anything (retro of epic-daily-use, A4c; 2026-11-30 (auto)). `multiple-goals` stays.
+""",
+  """
+Deferred findings and finished tasks (retro of epic-mapa-pokrycia, P8; 2026-12-06). The Ticket Lead's plan check (fp-ticket-lead, "Finishing" step 1) checks the same three points:
+- In step-04, for each finding you route to `defer` with severity `medium` or `high` (an `(unverified)` grade counts), write the `deferred` item in the plan as the step says, and also add an entry to `deferred-work.md` (`_bmad-output/initiative-mediastation-mvp/deferred-work.md`) in the same pass. Number it with the placeholder `DW-NEW-<ref>-<k>` in its heading (`<k>` counts the entries your branch adds, from 1; fp-lead-core, `references/sessions.md`, the DW rule), never with a real `DW-<n>`. Give it the item's summary, evidence, location and severity. Put the same placeholder into the `deferred` item (for example at the start of its `summary`). A `low` finding needs no entry.
+- Keep the plan's `deferred` list equal to your new entries of `medium` or `high` severity: each such item has its entry, each of your entries has its item.
+- Before you report done, mark every finished task of `## Tasks & Acceptance` as `- [x]`. A task you did not finish stays `- [ ]`, and you report it as incomplete.
+Commit the `deferred-work.md` change with the rest of your work.
 """
 ]

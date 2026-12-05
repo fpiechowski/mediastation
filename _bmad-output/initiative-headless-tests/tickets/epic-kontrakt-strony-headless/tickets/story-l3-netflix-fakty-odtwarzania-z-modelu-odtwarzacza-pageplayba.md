@@ -7,6 +7,9 @@ covers: [R9]
 after: [11]
 hitl: false
 risk: medium
+tracker_id: "MED-103"
+remote: "nimbalyst://MED-103"
+tracker_status: backlog
 ---
 
 # L3 Netflix: fakty odtwarzania z modelu odtwarzacza (pagePlayback, film i odcinek)

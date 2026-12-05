@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-54"
 remote: "nimbalyst://MED-54"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kroki i mapa: check-native-tracer, -shell-long-title i -foreground-report

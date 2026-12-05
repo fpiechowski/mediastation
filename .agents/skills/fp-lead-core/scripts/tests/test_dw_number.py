@@ -1,4 +1,8 @@
+import contextlib
 import importlib.util
+import io
+import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -54,6 +58,105 @@ class DwNumberTest(unittest.TestCase):
         out = dw.number(self.deferred, [], dry_run=True)
         self.assertEqual(out["numbered"], {"DW-NEW-1.1-1": "DW-2"})
         self.assertIn("DW-NEW-1.1-1", self.deferred.read_text(encoding="utf-8"))
+
+    def test_old_mentions_in_the_base_are_not_numbered(self):
+        # epic-mapa-pokrycia 3.29: DW-449 says where it came from; only the branch's own entry is new.
+        before = "### DW-449: retro item (formerly DW-NEW-retro-1)\n"
+        self.write("deferred-work.md", before + "\n### DW-NEW-3.29-1: new\n")
+        plan = self.write("plan.md", "Deferred: DW-NEW-3.29-1.\n")
+        out = dw.number(self.deferred, [plan], base={self.deferred: before, plan: ""})
+        self.assertEqual(out["numbered"], {"DW-NEW-3.29-1": "DW-450"})
+        self.assertEqual(out["kept"], ["DW-NEW-retro-1"])
+        text = self.deferred.read_text(encoding="utf-8")
+        self.assertIn("(formerly DW-NEW-retro-1)", text)
+        self.assertIn("### DW-450: new", text)
+        self.assertEqual(plan.read_text(encoding="utf-8"), "Deferred: DW-450.\n")
+
+    def test_a_reused_placeholder_is_numbered_in_new_lines_only(self):
+        # A later retro branch starts its <k> at 1 again: the old mention stays, the new entry is numbered.
+        before = "### DW-449: x (formerly DW-NEW-retro-1)\r\n"
+        self.write("deferred-work.md", before + "\r\n### DW-NEW-retro-1: again\r\n")
+        out = dw.number(self.deferred, [], base={self.deferred: before})
+        self.assertEqual(out["numbered"], {"DW-NEW-retro-1": "DW-450"})
+        self.assertEqual(out["kept"], ["DW-NEW-retro-1"])
+        self.assertEqual(self.deferred.read_bytes().decode("utf-8"),
+                         before + "\r\n### DW-450: again\r\n")
+
+
+class DwNumberGitTest(unittest.TestCase):
+    """The command line on a real repository: the base is read from git (HEAD^1 of a merge)."""
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.dir), *args], check=True, capture_output=True)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.git("init", "-q", "-b", "master")
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+        self.git("config", "core.autocrlf", "false")
+        self.deferred = self.dir / "deferred-work.md"
+        self.deferred.write_bytes(b"### DW-449: retro item (formerly DW-NEW-retro-1)\n")
+        self.git("add", "deferred-work.md")
+        self.git("commit", "-q", "-m", "base")
+        self.git("checkout", "-q", "-b", "ticket")
+        self.deferred.write_bytes(self.deferred.read_bytes() + b"\n### DW-NEW-3.30-1: new\n")
+        (self.dir / "plan.md").write_bytes(b"Deferred: DW-NEW-3.30-1.\n")
+        self.git("add", "deferred-work.md", "plan.md")
+        self.git("commit", "-q", "-m", "ticket")
+        self.git("checkout", "-q", "master")
+        self.git("merge", "-q", "--no-ff", "-m", "merge", "ticket")
+
+    def run_cli(self, *extra):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            dw.main(["--deferred", str(self.deferred), *extra, str(self.dir / "plan.md")])
+        return json.loads(buf.getvalue())
+
+    def test_default_base_is_the_master_before_the_merge(self):
+        out = self.run_cli()
+        self.assertEqual(out["numbered"], {"DW-NEW-3.30-1": "DW-450"})
+        self.assertEqual(out["kept"], ["DW-NEW-retro-1"])
+        self.assertIn(b"(formerly DW-NEW-retro-1)", self.deferred.read_bytes())
+
+    def test_empty_base_numbers_every_placeholder(self):
+        out = self.run_cli("--base", "", "--dry-run")
+        self.assertEqual(out["numbered"], {"DW-NEW-retro-1": "DW-450", "DW-NEW-3.30-1": "DW-451"})
+
+    def test_no_base_flag_numbers_every_placeholder(self):
+        out = self.run_cli("--no-base", "--dry-run")
+        self.assertEqual(out["numbered"], {"DW-NEW-retro-1": "DW-450", "DW-NEW-3.30-1": "DW-451"})
+
+    def test_unreadable_base_stops(self):
+        with self.assertRaises(SystemExit):
+            self.run_cli("--base", "no-such-rev", "--dry-run")
+
+    def test_a_deleted_path_is_skipped(self):
+        out = self.run_cli("--dry-run", str(self.dir / "gone" / "old.md"))
+        self.assertEqual(out["numbered"], {"DW-NEW-3.30-1": "DW-450"})
+
+    def test_a_path_in_other_letter_case_still_finds_its_base(self):
+        if not (self.dir / "DEFERRED-WORK.md").exists():
+            self.skipTest("case-sensitive file system")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            dw.main(["--deferred", str(self.dir / "DEFERRED-WORK.md"), "--dry-run"])
+        self.assertEqual(json.loads(buf.getvalue())["kept"], ["DW-NEW-retro-1"])
+
+
+class DwNumberNoRepoTest(unittest.TestCase):
+    def test_a_file_outside_git_has_no_base(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            deferred = Path(tmp) / "deferred-work.md"
+            deferred.write_bytes(b"### DW-1: a\n\n### DW-NEW-1.1-1: b\n")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                dw.main(["--deferred", str(deferred), "--dry-run"])
+            out = json.loads(buf.getvalue())
+            self.assertEqual(out["numbered"], {"DW-NEW-1.1-1": "DW-2"})
+            self.assertEqual(out["no_base"], [str(deferred)])
 
 
 if __name__ == "__main__":

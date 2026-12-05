@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-63"
 remote: "nimbalyst://MED-63"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kroki i mapa: check-home-s10 (needsPerson)

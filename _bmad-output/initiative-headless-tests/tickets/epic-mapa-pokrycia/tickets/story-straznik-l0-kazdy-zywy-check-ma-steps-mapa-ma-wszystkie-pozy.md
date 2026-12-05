@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-66"
 remote: "nimbalyst://MED-66"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Strażnik L0: każdy żywy check ma $Steps, mapa ma wszystkie pozycje
