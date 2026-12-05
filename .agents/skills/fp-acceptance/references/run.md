@@ -50,7 +50,7 @@ When `next` returns null, or the user halts:
 
 - `A overlay stop`, and close the app if it still runs. Then check that no process of the app or of `{workflow.press_targets}` that the run started is left, and write that under the table: an orphan keeps its profile locked for the next session.
 - Propose a verdict against the plan's acceptance criterion: rows met, rows failed, observations, decisions the epic asked to settle. Put it by segment first: which features worked as shown, which did not, and what that means for the epic's promise and the epics that depend on it. Then the rows; name the features shown only with injected input, since their device path rests on the `user-hardware` rows. Ask the user for theirs.
-- Record it: `A meta <plan> --set verdict=<their word> --set status=executed` (a halted pass stays `in-progress`), and a "User verdict" line with the date under the table. Then run `{workflow.on_complete}` when it is set.
+- Record it: `A meta <plan> --set verdict=<their word> --set status=executed` (a halted pass stays `in-progress`), and a "User verdict" line with the date under the table. Then end the plan with `## Werdykty` (`{skill-root}/SKILL.md`, "Verdicts per ticket"), also on a halt. Then run `{workflow.on_complete}` when it is set.
 - Hand over and stop; none of these steps is yours to take:
   - "accepted": Sofia (`bmad-agent-po`) closes the epic; name the plan.
   - each failed row: `bmad-build`, with the row and its evidence;

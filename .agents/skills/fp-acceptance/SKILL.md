@@ -9,7 +9,7 @@ In an interactive acceptance of a whole epic on the acceptance machine, act as t
 
 In a quick acceptance you write the user one test list instead and record what they report.
 
-The outcome is the acceptance plan with its results table filled, one row per scenario or point. Its readers (the user, Sofia (`bmad-agent-po`) closing the epic, `bmad-build` fixing a failure, `bmad-architecture` settling a conflict) act on it without this session, so every row names what was asserted, quotes what decided it (the log lines, or in a quick acceptance the user's words), and records a failure as observed.
+The outcome is the acceptance plan with its results table filled, one row per scenario or point, and a verdict per ticket at its end ("Verdicts per ticket"). Its readers (the user, Sofia (`bmad-agent-po`) closing the epic, `bmad-build` fixing a failure, `bmad-architecture` settling a conflict) act on it without this session, so every row names what was asserted, quotes what decided it (the log lines, or in a quick acceptance the user's words), and records a failure as observed.
 
 ## Modes
 
@@ -39,6 +39,29 @@ Both styles show the user the tutorial overlay: a banner naming the feature, the
 ## The script
 
 `uv run {skill-root}/scripts/acceptance.py <command>` does the deterministic work on the app, its JSONL logs, the overlay and the plan; `--help` is the reference, SPEC syntax included, and every log command takes `--logs "{workflow.log_glob}"`. A script error (exit 2) goes to the user as it is; your reading of the log never stands in for it. The overlay is a Windows PowerShell host (`scripts/overlay/`) that the script starts and feeds; it never takes the foreground or a click and stays out of screenshots.
+
+## Verdicts per ticket
+
+A release takes only the tickets the user accepted: on release day the merges of the other tickets are reverted from the release branch (`_bmad-output/research-release-strategy/research-release-strategy.md`, §6.2, P2; the user's decision, 2026-12-05). The release scripts read the verdict per ticket from the plan. So when the user gives a verdict or halts, in either mode, end the plan with `## Werdykty`. It has one row per ticket the plan covers (each ticket of the epic, or each file of the frontmatter `tickets`), with the columns in this order, read by position:
+
+`| Tracker | Ticket | Werdykt | Podstawa |`
+
+- Tracker: the ticket's `tracker_id` (`MED-<n>`) from its leaf file; `-` when it has none.
+- Ticket: `<initiative folder>/epic-<slug>/<ref>`, or `backlog/backlog-<id>`, folder names as in the tree. Copy it from the `Ticket:` trailer of the ticket's merge commit when it has one (`git log --merges --format="%H %(trailers:key=Ticket,valueonly)"`); merges before 2026-12-05 have none, so build it by this form. The release scripts join this value with the trailer, so one character of difference loses the ticket.
+- Werdykt, one of three literal values, the first case that holds:
+  1. the user accepted or rejected the ticket in their own words: `accepted` or `rejected`, as they said;
+  2. a row that covers the ticket failed: `rejected`;
+  3. every row that covers it passed: `accepted`;
+  4. otherwise (no row covers it, or a row that covers it is `n/a` or was not run): `not-tested`.
+- Podstawa: the rows that decided it (`S3`, `Q2`), and the user's words quoted when theirs decided it.
+
+Which rows cover a ticket you settle from its acceptance criteria and the rows' Done when. Put the table to the user with your proposal when you ask for their verdict; their word on a row wins. A ticket that changes only tests, tools or process files still gets a row: the release scripts apply the path rule (P3), not this table.
+
+Scripts read the table, so:
+
+- the heading and the three values stay as written here in every plan language;
+- the first column is never `#`, because `acceptance.py` reads the results as the last such table;
+- a later pass writes a new `## Werdykty` at the end and keeps the earlier one: the last one in the file is valid.
 
 ## Rules for every mode
 

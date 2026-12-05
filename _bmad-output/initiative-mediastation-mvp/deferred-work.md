@@ -4722,3 +4722,12 @@ severity: low
 reason: AD-22 każe uruchomić każdy check najwyżej raz na bieg, ze wszystkimi krokami. Ten check ma dwa tryby: przełączenia Netflix–Moonlight (bez parametru) i trzy awarie K, D, T (`-CrashRecovery`), a każdy bieg daje kroki drugiego trybu `NOT-APPLICABLE` bez powodu. Pozycje mają więc dwie wartości `run`. Decyzja (dwa biegi tego checku, połączenie wyników albo jeden tryb na bieg) należy do skryptu żywego biegu, nie do epiki mapy; zmiana checku na jeden bieg z oboma trybami zmienia to, co check robi (Boundaries epiki).
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
 status: open
+
+### DW-437: `check-netflix-preflight.ps1` w żywym biegu: bez `-NonInteractive` czeka na `Read-Host`, a z nim krok `sound` jest `NOT-APPLICABLE needs-person`, kod wyjścia 1.
+origin: 3.15 (kroki i mapa: check-netflix-preflight, -screens i -playback), 2026-12-05 (auto), Plan 3.15; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-netflix-preflight.ps1` (`Invoke-Preflight`, `-NonInteractive`, `-PlaybackConfirmed`), `tools/coverage-map.json` (pozycja `check-netflix-preflight#sound`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-netflix-preflight-screens-i-playback-plan.md` (`## Design Notes`)
+severity: low
+reason: pozycja `run` to check, jak go uruchamia osoba (pyta o odtwarzanie). Skrypt żywego biegu nie ma osoby: musi dodać `-NonInteractive`, a wtedy krok `sound` daje `NOT-APPLICABLE needs-person` i check kończy się kodem 1 (powód „operator did not confirm” zostaje, bo zmiana kodu wyjścia zmienia to, co check sprawdza). AD-22 mówi, że skrypt czyta tylko linie `STEP`, a kod wyjścia jest dla człowieka; skrypt żywego biegu musi to uwzględnić.
+owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
+status: open
