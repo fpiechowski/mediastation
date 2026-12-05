@@ -21,7 +21,7 @@ An item has no field other than the ones below.
 
 | Field | Type | Required | Rule |
 |---|---|---|---|
-| `id` | string | always | Unique. It never changes, and a removed `id` is never used again (not checked yet: the map test sees only the current file, not its history). Forms: `<check>#<step>` (for example `check-release-package#2`), `desktop:<full class name>`, `desktop:check-checks-module#<case>` (for `desktop:` the map test checks only `desktop:` and a text without white space; the two forms: not checked yet, tickets 3.20 and 3.21). The id comparisons are case-sensitive. `<check>` is the file name of the check without `.ps1`. `<step>` is an element of the `$Steps` of that check, the same text as in its `STEP <id> ...` line. The map test checks that each step of a `$Steps` has one item and each item `<check>#<step>` has a step (a bijection); for `desktop:` items it checks only this schema (the bijection with their source: not checked yet, tickets 3.20 and 3.21). |
+| `id` | string | always | Unique. It never changes, and a removed `id` is never used again (not checked yet: the map test sees only the current file, not its history). Forms: `<check>#<step>` (for example `check-release-package#2`), `desktop:<full class name>`, `desktop:check-checks-module#<case>` (for `desktop:` the map test checks `desktop:` and a text without white space; `desktop:<full class name>` it also checks against the test sources, see "Desktop classes", ticket 3.20; `desktop:check-checks-module#<case>`: bijection not checked yet, ticket 3.21). The id comparisons are case-sensitive. `<check>` is the file name of the check without `.ps1`. `<step>` is an element of the `$Steps` of that check, the same text as in its `STEP <id> ...` line. The map test checks that each step of a `$Steps` has one item and each item `<check>#<step>` has a step (a bijection); for `desktop:<full class name>` items it also checks the bijection with the test classes that have the Desktop trait (see "Desktop classes"); for `desktop:check-<check>#<case>` items it checks only this schema (the bijection with their source: not checked yet, ticket 3.21). |
 | `status` | string | always | `covered`, `live-only` or `gap`. |
 | `tests` | array of string | `covered` only | At least one name. It is absent for `live-only` and `gap`. Each name is `<runner>:<id>` (see "Tests"). |
 | `reason` | string | `live-only` and `gap` | Why a test does not cover the item. Optional for `covered`. |
@@ -67,6 +67,25 @@ Rule of the map test, for each name `<runner>:<id>` of a covered item (all compa
 - A name that is not in the inventory is `FAIL <id>: ... is not in the inventory`; one that did not pass is `... did not pass in the inventory`.
 - A runner without an inventory file is `FAIL <id>: no inventory for runner <runner>`: `vitest-edge` has no file until its step exists, and a run without `-InventoryDir` has none for any runner.
 - A line of an inventory file that is not a record is `FAIL inventory: <file> line <n> ...`.
+
+## Desktop classes
+
+Ticket 3.20 (AD-20, AD-22, R1). The tests with the xUnit trait `[Trait("Category", "Desktop")]` open real windows or Notepad and take the foreground, so no gate run executes them. Each such test class has one item `desktop:<full class name>` in the map (for example `desktop:MediaStation.App.Tests.OskKeyShapeTests`), and each item `desktop:<x>` that is not `desktop:check-<check>#<case>` has such a class (a bijection, case-sensitive). A new class with the trait and no item makes the gate red.
+
+The map test reads the classes from the source in the tests folder (`-TestsDir`, default `tests\` of the repository), not from a list. The reader is a port of the reader in `DesktopTraitGuardTests`:
+
+- It reads each `*.cs` file below the folder, in the ordinal order of the relative path with `/`. A path with a segment `bin` or `obj` (any case) is not read. A file without the text `"Desktop"` (with the quotes) is skipped.
+- A lexer of C# makes two views of the text: `Code` (the comments and the text of the literals are blanks) and `Full` (only the comments are blanks). It knows `//` and `/* */` comments, char literals, plain, verbatim (`@"..."`), raw (`"""..."""`) and interpolated (`$`, `$@`, `@$`, `$$"""`) strings, with their holes and braces.
+- A type of the top level (`class`, `struct`, `interface`, `enum`, `record`; not inside the body of another type) is a Desktop class when its header has `Trait("Category", "Desktop")` (also `Trait(...)` with the `Attribute` suffix and with a namespace prefix). The header is the `Full` text from the last `;`, `{` or `}` of `Code` before the declaration. The class needs no test attribute.
+- The full name is the namespace (file-scoped or block, joined with `.`) and the name of the type, without a leading `@`. A class in more than one file (`partial`) is one class.
+
+The map test prints two lines for a bijection problem and one for the tests folder:
+
+- `FAIL desktop:<name>: the class has the Desktop trait (<path>) but no item in the map`
+- `FAIL desktop:<x>: the item has no class with the Desktop trait in the tests`
+- `FAIL map: the folder of the tests <dir> does not exist` (and no bijection)
+
+An item of a Desktop class is `live-only`: the observation needs a real desktop session. Its `reason` says what the class observes, and its `run` is `dotnet test MediaStation.slnx --filter "Category=Desktop"` (the live run of the Desktop tests, L5, one run for every class). The gaps of the reader (a nested class, a trait through a base class or a constant, a generic class) are in `DW-NEW-3.20-1`.
 
 ## The STEP line
 

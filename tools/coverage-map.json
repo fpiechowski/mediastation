@@ -1654,6 +1654,66 @@
       "status": "live-only",
       "reason": "the real app window and the desktop minimized after OK on a real web tile, then Home: the shell in the foreground and no new browser window; no test reads the real foreground",
       "run": "tools/check-home-s10.ps1 -Restore"
+    },
+    {
+      "id": "desktop:MediaStation.App.Tests.ForegroundTextSinkNotepadTests",
+      "status": "live-only",
+      "reason": "starts a real Notepad, takes the foreground and types through the real ForegroundTextSink with SendInput, then reads the text back; a low-level keyboard hook of the test process sees each key; no test without the desktop does this",
+      "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
+    },
+    {
+      "id": "desktop:MediaStation.App.Tests.InputHubPointerProbeTests",
+      "status": "live-only",
+      "reason": "the mouse hook path of the real InputHub with the real foreground probe of the pointer over a real window and the real cursor clip; no test without the desktop does this",
+      "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
+    },
+    {
+      "id": "desktop:MediaStation.App.Tests.OskKeyShapeTests",
+      "status": "live-only",
+      "reason": "renders each key of the real keyboard window (WPF, shown) and measures the covered pixels of its capsule shape; no test without the desktop does this",
+      "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
+    },
+    {
+      "id": "desktop:MediaStation.App.Tests.OskWindowCornerClickTests",
+      "status": "live-only",
+      "reason": "the click gate over the real keyboard window and its rounded region: a click at a corner outside the region is swallowed, a click inside passes; no test without the desktop does this",
+      "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
+    },
+    {
+      "id": "desktop:MediaStation.App.Tests.OskWindowCornerHoverTests",
+      "status": "live-only",
+      "reason": "the cursor clip of the real keyboard window, narrowed by the corner inset measured on its real region; no test without the desktop does this",
+      "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
+    },
+    {
+      "id": "desktop:MediaStation.App.Tests.OskWindowHarnessTests",
+      "status": "live-only",
+      "reason": "the Win32 side of the real keyboard window on a real WindowManager thread: extended style, WM_MOUSEACTIVATE, the rounded region, and show and hide with no change of the foreground; no test without the desktop does this",
+      "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
+    },
+    {
+      "id": "desktop:MediaStation.App.Tests.OskWindowHintTests",
+      "status": "live-only",
+      "reason": "the hint line of the keyboard without a field on the real keyboard window: the window grows by the hint row, and the hint never takes a key or the focus; no test without the desktop does this",
+      "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
+    },
+    {
+      "id": "desktop:MediaStation.App.Tests.OskWindowHitTestTests",
+      "status": "live-only",
+      "reason": "the hit test of the real keyboard window shown off every screen: the key under a point of the drawn layer or of the open variants row; no test without the desktop does this",
+      "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
+    },
+    {
+      "id": "desktop:MediaStation.App.Tests.OskWindowPlacementTests",
+      "status": "live-only",
+      "reason": "the real keyboard window on the monitor of the shell: the real window region and the real lookup of the monitor of a window (the monitors are fakes); no test without the desktop does this",
+      "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
+    },
+    {
+      "id": "desktop:MediaStation.App.Tests.WindowManagerProbeHarnessTests",
+      "status": "live-only",
+      "reason": "the real Win32WindowManagerPort with a real SetTimer and message loop: WM_TIMER and the start report pass through the thread of the port; ForegroundReporterTests covers the decisions only",
+      "run": "dotnet test MediaStation.slnx --filter \"Category=Desktop\""
     }
   ]
 }
