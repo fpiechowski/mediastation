@@ -181,13 +181,25 @@
     `foreground.lock`, no page state, a missing build, or a step 6b/6c not measured while the rest ran without a problem); then the measurements of the
     Netflix field go to the epic's acceptance (DW-222).
 
+    Steps (AD-22): `$Steps` holds the 38 steps of the three scenarios. `-Target web`: setup, 1, 1b, 2, 3, 4, 4b, 4c, 5, 5b, 6, 6b, 6c, 6d, 7, cleanup, end.
+    `-Target foreground`: F-setup, F1, F2, F3, F3v, F3p, F4, F5, F6, F-end. `-Target foreground -ForegroundApp moonlight`: M-setup, M1, M2a, M2, M3, M4, M5, M6, M7,
+    M-cleanup, M-end. `setup` is the copy of the install and of the profile before step 1, `end` of the web scenario is step 8 of the list above, and `cleanup` is the
+    `finally`. `F-setup` and `M-setup` are the preflight and the set-up of the scenario, `F-end` and `M-end` are its `end` step, and `M-cleanup` is the `finally`
+    of the Moonlight scenario. The steps of a scenario that does not run are NOT-APPLICABLE.
+    The run prints one line `STEP <id> <result> [<reason>]` for each step (Write-OskSteps, Get-OskStepResults), before `Evidence:` and before the
+    `VERDICT not applicable` line of a run that stops in its preflight. A step with a problem is FAIL (a problem that belongs to no step fails every step of the scenario).
+    The step in which the run stopped as not applicable, and a part that did not run, are NOT-APPLICABLE. A step the run did not reach is COULD-NOT-RUN. Any other step is PASS.
+    The reasons are `limit`, `no-session`, `lock`, `no-profile` and `busy`. The `-ForegroundApp` gate and a missing file of check-netflix-dpad end the run without STEP lines
+    (DW-NEW-3.18-1). tools/coverage-map.json has an item for each step.
+
 .PARAMETER SelfTest
     Ticket 11.17: runs the test scripts of this check (tools/check-run-entries.ps1 and tools/check-dpad-title-steps.ps1) in child processes of the same host
     through tools/run-check-selftests.ps1 and exits 0 only when both do. It starts no app, no Edge and no Netflix and writes no `config\`. The pure decisions of
     the steps, taken out of them in this ticket, have a green and a red case in check-run-entries.ps1: the cursor landing of 4 (DW-271), the inset band and
     the reopened window of 4.0 and `reopen-open-back` (DW-298), the corner click of 4.6 (DW-275), the keyboard keys of 4.7d, 4.7e and 4.7f (DW-280), the
     samples after the close and the preview control of 7 (DW-276), and the shell after a Back (DW-291, DW-293); the key breakdown of a stray keydown in
-    steps 1b and 3 (DW-302) has its cases in check-dpad-title-steps.ps1.
+    steps 1b and 3 (DW-302) has its cases in check-dpad-title-steps.ps1. The `osk-steps/` cases of check-run-entries.ps1 check the STEP lines (one for each
+    declared step) on fake facts and the wiring in the AST, and its `entry/` cases check the STEP lines of a real run that stops at its first preflight check.
 
 .PARAMETER StrictKnownRed
     Ticket 11.17: a finding that the product is known not to meet yet (a DW entry owns it) is a KNOWN RED line of the run, a `known-red` record and the `knownRed`
@@ -239,6 +251,13 @@ if ($ForegroundApp -ne 'notepad' -and $Target -ne 'foreground') {
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+# The steps (AD-22): one STEP line each, from the facts of the run (Write-OskSteps, Get-OskStepResults). The three scenarios share this one list (-Target web,
+# -Target foreground, and -Target foreground -ForegroundApp moonlight); the steps of the scenarios that do not run are NOT-APPLICABLE.
+# tools/coverage-map.json has an item for each step here (tools/test-coverage-map.ps1).
+$Steps = @('setup', '1', '1b', '2', '3', '4', '4b', '4c', '5', '5b', '6', '6b', '6c', '6d', '7', 'cleanup', 'end', 'F-setup', 'F1', 'F2', 'F3', 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end', 'M-setup', 'M1', 'M2a', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M-cleanup', 'M-end')
+$OskScenario = if ($Target -eq 'foreground') { if ($ForegroundApp -eq 'moonlight') { 'moonlight' } else { 'foreground' } } else { 'web' }
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 $AppId = 'netflix-osk-check'
 $Service = 'netflix'
@@ -316,6 +335,10 @@ $script:currentStep = 'setup'
 $script:notApplicable = ''
 # Steps that could not be measured while the run went on (6b, 6c): the verdict is then 2, unless a problem makes it 1.
 $stepsNotApplicable = New-Object System.Collections.Generic.List[string]
+# For the STEP lines (AD-22): the step in which the run stopped (the catch of the run sets it, because `finally` changes `currentStep`), and the steps that added an
+# entry to `$stepsNotApplicable` (the id of `Enter-Step`).
+$script:stoppedIn = ''
+$stepsPartNotApplicable = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 # Findings of the product that a DW entry owns (ticket 11.17): listed in the verdict by name, not hidden, and they do not fail the run unless -StrictKnownRed. None today (DW-339 is fixed, ticket 13.14).
 $knownRed = New-Object System.Collections.Generic.List[string]
 $script:app = $null
@@ -337,7 +360,121 @@ $installRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-osk-ch
 $installApp = Join-Path $installRoot 'app'
 $dpadDir = Join-Path $PSScriptRoot 'check-netflix-dpad'
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT not applicable: $Reason"; exit 2 }
+function Get-OskStepResults {
+    # Pure (AD-22): the result of each step of -Steps for its STEP line, from the facts of the run: step -> { result, reason }.
+    # -Scenario is web, foreground or moonlight: the steps of the other scenarios are NOT-APPLICABLE with no reason, whatever else holds. -Problems are the texts
+    # `[<id>] <text>` of the check; -Entered are the ids of `Enter-Step`; -StoppedIn is the id in which the run stopped; -NotApplicable is the text of that stop;
+    # -PartNotApplicable are the ids of the steps that added an entry to the list of parts that did not run.
+    # The id of `Enter-Step` is the step id, except in foreground (setup is F-setup, end is F-end) and in moonlight (setup is M-setup, cleanup is M-cleanup, end is M-end).
+    # The steps setup, cleanup, end, F-setup, M-setup and M-cleanup run whenever the run starts; the others run only through `Enter-Step`.
+    # For each step of the scenario, the first rule that fits:
+    #   -CouldNotRun: COULD-NOT-RUN with -Reason ('', 'lock', 'no-profile' or 'busy');
+    #   a problem of the step, or a problem that belongs to no step of the scenario (also one with no `[...]`): FAIL;
+    #   the step in which the run stopped, with a -NotApplicable text: NOT-APPLICABLE with its code (`limit`, `no-session`, else none);
+    #   a step of `Enter-Step` that was not entered: NOT-APPLICABLE with that code when there is a -NotApplicable text, else COULD-NOT-RUN;
+    #   a step in -PartNotApplicable: NOT-APPLICABLE;
+    #   else PASS.
+    param(
+        [string[]]$Steps = @(),
+        [string]$Scenario = 'web',
+        [string[]]$Problems = @(),
+        [string[]]$Entered = @(),
+        [string]$StoppedIn = '',
+        [string]$NotApplicable = '',
+        [string[]]$PartNotApplicable = @(),
+        [switch]$CouldNotRun,
+        [string]$Reason = ''
+    )
+    $results = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    $internal = @{ 'F-setup' = 'setup'; 'F-end' = 'end'; 'M-setup' = 'setup'; 'M-cleanup' = 'cleanup'; 'M-end' = 'end' }
+    $frame = @('setup', 'cleanup', 'end', 'F-setup', 'M-setup', 'M-cleanup')
+    $mine = New-Object System.Collections.Generic.List[string]
+    foreach ($step in $Steps) {
+        $own = switch ($Scenario) { 'foreground' { $step -cmatch '^F' } 'moonlight' { $step -cmatch '^M' } default { $step -cnotmatch '^[FM]' } }
+        if ($own) { $mine.Add($step) }
+    }
+    $ids = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::Ordinal)
+    foreach ($step in $mine) { [void]$ids.Add($(if ($internal.ContainsKey($step)) { $internal[$step] } else { $step })) }
+    $code = ''
+    if ($NotApplicable.StartsWith('the Netflix limit screen is showing', [StringComparison]::Ordinal)) { $code = 'limit' }
+    elseif ($NotApplicable.StartsWith('no Netflix session', [StringComparison]::Ordinal)) { $code = 'no-session' }
+    $problemSteps = New-Object System.Collections.Generic.HashSet[string] ([System.StringComparer]::Ordinal)
+    $orphan = $false
+    foreach ($problem in $Problems) {
+        $m = [regex]::Match([string]$problem, '^\[([^\]]*)\] ')
+        if ($m.Success -and $ids.Contains($m.Groups[1].Value)) { [void]$problemSteps.Add($m.Groups[1].Value) } else { $orphan = $true }
+    }
+    foreach ($step in $Steps) {
+        # A step of another scenario is NOT-APPLICABLE with no reason.
+        $result = 'NOT-APPLICABLE'; $why = ''
+        if ($mine.Contains($step)) {
+            $id = if ($internal.ContainsKey($step)) { $internal[$step] } else { $step }
+            if ($CouldNotRun) { $result = 'COULD-NOT-RUN'; $why = $Reason }
+            elseif ($orphan -or $problemSteps.Contains($id)) { $result = 'FAIL' }
+            elseif ($StoppedIn -ceq $id -and $NotApplicable.Length -gt 0) { $result = 'NOT-APPLICABLE'; $why = $code }
+            elseif ($frame -cnotcontains $step -and @($Entered) -cnotcontains $id) {
+                if ($NotApplicable.Length -gt 0) { $result = 'NOT-APPLICABLE'; $why = $code } else { $result = 'COULD-NOT-RUN' }
+            }
+            elseif (@($PartNotApplicable) -ccontains $id) { $result = 'NOT-APPLICABLE' }
+            else { $result = 'PASS' }
+        }
+        $results[$step] = [pscustomobject]@{ result = $result; reason = $why }
+    }
+    return , $results
+}
+
+function Write-OskSteps {
+    # AD-22: one STEP line for each step of $Steps, in its order, from the facts of the run (Get-OskStepResults); it prints nothing else.
+    # -Facts are the named parameters of Get-OskStepResults after -Steps.
+    param([hashtable]$Facts, [System.Collections.Generic.HashSet[string]]$Ledger = $null)
+    $r = Get-OskStepResults -Steps $Steps @Facts
+    Write-StepResult -Id 'setup' -Result $r['setup'].result -Reason $r['setup'].reason -Ledger $Ledger
+    Write-StepResult -Id '1' -Result $r['1'].result -Reason $r['1'].reason -Ledger $Ledger
+    Write-StepResult -Id '1b' -Result $r['1b'].result -Reason $r['1b'].reason -Ledger $Ledger
+    Write-StepResult -Id '2' -Result $r['2'].result -Reason $r['2'].reason -Ledger $Ledger
+    Write-StepResult -Id '3' -Result $r['3'].result -Reason $r['3'].reason -Ledger $Ledger
+    Write-StepResult -Id '4' -Result $r['4'].result -Reason $r['4'].reason -Ledger $Ledger
+    Write-StepResult -Id '4b' -Result $r['4b'].result -Reason $r['4b'].reason -Ledger $Ledger
+    Write-StepResult -Id '4c' -Result $r['4c'].result -Reason $r['4c'].reason -Ledger $Ledger
+    Write-StepResult -Id '5' -Result $r['5'].result -Reason $r['5'].reason -Ledger $Ledger
+    Write-StepResult -Id '5b' -Result $r['5b'].result -Reason $r['5b'].reason -Ledger $Ledger
+    Write-StepResult -Id '6' -Result $r['6'].result -Reason $r['6'].reason -Ledger $Ledger
+    Write-StepResult -Id '6b' -Result $r['6b'].result -Reason $r['6b'].reason -Ledger $Ledger
+    Write-StepResult -Id '6c' -Result $r['6c'].result -Reason $r['6c'].reason -Ledger $Ledger
+    Write-StepResult -Id '6d' -Result $r['6d'].result -Reason $r['6d'].reason -Ledger $Ledger
+    Write-StepResult -Id '7' -Result $r['7'].result -Reason $r['7'].reason -Ledger $Ledger
+    Write-StepResult -Id 'cleanup' -Result $r['cleanup'].result -Reason $r['cleanup'].reason -Ledger $Ledger
+    Write-StepResult -Id 'end' -Result $r['end'].result -Reason $r['end'].reason -Ledger $Ledger
+    Write-StepResult -Id 'F-setup' -Result $r['F-setup'].result -Reason $r['F-setup'].reason -Ledger $Ledger
+    Write-StepResult -Id 'F1' -Result $r['F1'].result -Reason $r['F1'].reason -Ledger $Ledger
+    Write-StepResult -Id 'F2' -Result $r['F2'].result -Reason $r['F2'].reason -Ledger $Ledger
+    Write-StepResult -Id 'F3' -Result $r['F3'].result -Reason $r['F3'].reason -Ledger $Ledger
+    Write-StepResult -Id 'F3v' -Result $r['F3v'].result -Reason $r['F3v'].reason -Ledger $Ledger
+    Write-StepResult -Id 'F3p' -Result $r['F3p'].result -Reason $r['F3p'].reason -Ledger $Ledger
+    Write-StepResult -Id 'F4' -Result $r['F4'].result -Reason $r['F4'].reason -Ledger $Ledger
+    Write-StepResult -Id 'F5' -Result $r['F5'].result -Reason $r['F5'].reason -Ledger $Ledger
+    Write-StepResult -Id 'F6' -Result $r['F6'].result -Reason $r['F6'].reason -Ledger $Ledger
+    Write-StepResult -Id 'F-end' -Result $r['F-end'].result -Reason $r['F-end'].reason -Ledger $Ledger
+    Write-StepResult -Id 'M-setup' -Result $r['M-setup'].result -Reason $r['M-setup'].reason -Ledger $Ledger
+    Write-StepResult -Id 'M1' -Result $r['M1'].result -Reason $r['M1'].reason -Ledger $Ledger
+    Write-StepResult -Id 'M2a' -Result $r['M2a'].result -Reason $r['M2a'].reason -Ledger $Ledger
+    Write-StepResult -Id 'M2' -Result $r['M2'].result -Reason $r['M2'].reason -Ledger $Ledger
+    Write-StepResult -Id 'M3' -Result $r['M3'].result -Reason $r['M3'].reason -Ledger $Ledger
+    Write-StepResult -Id 'M4' -Result $r['M4'].result -Reason $r['M4'].reason -Ledger $Ledger
+    Write-StepResult -Id 'M5' -Result $r['M5'].result -Reason $r['M5'].reason -Ledger $Ledger
+    Write-StepResult -Id 'M6' -Result $r['M6'].result -Reason $r['M6'].reason -Ledger $Ledger
+    Write-StepResult -Id 'M7' -Result $r['M7'].result -Reason $r['M7'].reason -Ledger $Ledger
+    Write-StepResult -Id 'M-cleanup' -Result $r['M-cleanup'].result -Reason $r['M-cleanup'].reason -Ledger $Ledger
+    Write-StepResult -Id 'M-end' -Result $r['M-end'].result -Reason $r['M-end'].reason -Ledger $Ledger
+}
+
+function Stop-CouldNotRun {
+    # Before the run starts anything: -StepReason ('lock', 'no-profile' or 'busy', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-OskSteps -Facts @{ Scenario = $OskScenario; CouldNotRun = $true; Reason = $StepReason } -Ledger $stepLedger
+    Write-Host "VERDICT not applicable: $Reason"
+    exit 2
+}
 
 function Stop-NotApplicable {
     # Inside the run: `finally` still has to clean up, so this leaves through the catch.
@@ -451,12 +588,12 @@ $FirstResultRingExpression = @'
 '@
 $FirstResultRingExpression = $FirstResultRingExpression.Replace('__RING__', $ringMatch.Groups[1].Value)
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
-if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" }
-if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
+if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" -StepReason 'no-profile' }
+if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" -StepReason 'busy' }
 if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' -StepReason 'busy' }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" -StepReason 'busy' }
 if ((Split-Path -Leaf $profileDir) -ne 'netflix-osk-check' -or $profileDir -ieq $sourceProfile) { throw "Refusing to use profile $profileDir." }
 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -2004,7 +2141,7 @@ try {
     # (`oskFieldGained`, no `oskClosed` between), the window shrinks by the hint row, a letter of the panel reaches `?q=`, and Back closes it like a keyboard with a field.
     Enter-Step -Id '5b' -Title 'a field that shows up after the keyboard opened without one (ticket 8.25)'
     $lateState = Get-OskPageState
-    if ($lateState.onSearch -ne $true) { $stepsNotApplicable.Add('5b: the page is not on /search after step 5, so a field that shows up after the keyboard opened without one was not measured; the order is covered by dotnet test') }
+    if ($lateState.onSearch -ne $true) { $stepsNotApplicable.Add('5b: the page is not on /search after step 5, so a field that shows up after the keyboard opened without one was not measured; the order is covered by dotnet test'); [void]$stepsPartNotApplicable.Add($script:currentStep) }
     else {
         $lateOpenedBefore = Get-Count -App $app -Msg 'oskOpened'
         $lateIgnoredBefore = Get-Count -App $app -Msg 'oskIgnored'
@@ -2131,7 +2268,7 @@ try {
         # The `false` of the old document got through before `pagehide` (AD-8, "Utrata pola"): a safe direction, not a failure, but the resend was not measured.
         Note "${label}: the keyboard closed with reason '$closeReason' on the new document (the check expects a second osk{active:true} instead when the reason is not textFocusLost)"
         if ($closeReason -cne 'textFocusLost') { Problem "${label}: the keyboard closed with reason '$closeReason' on a new document" }
-        else { $stepsNotApplicable.Add("6b: a false of the old document closed the keyboard with textFocusLost before the new one, so the second osk{active:true} was not measured") }
+        else { $stepsNotApplicable.Add("6b: a false of the old document closed the keyboard with textFocusLost before the new one, so the second osk{active:true} was not measured"); [void]$stepsPartNotApplicable.Add($script:currentStep) }
     }
     else {
         if ($activeAfter -le $activeBefore) { Problem "${label}: no second pageOskDelivered {active: true} within 15 s of the new document" }
@@ -2203,6 +2340,7 @@ try {
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'foreign-window'; foreignOnTop = $false })
         Note "${label}: the system refused to put a foreign window on top (foreground lock); step 6c is not applicable, the run goes on"
         $stepsNotApplicable.Add("6c: the system refused to put a foreign window on top (foreground lock), so a foreign window with the keyboard open was not measured")
+        [void]$stepsPartNotApplicable.Add($script:currentStep)
     }
     else {
         Start-Sleep -Milliseconds 2500
@@ -2326,6 +2464,7 @@ try {
             if ($round.mode -ceq 'foreign') {
                 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = $label; returned = $false })
                 $stepsNotApplicable.Add("6d ${label}: the app did not come back from Background by a switch from outside within 15 s, so that way back was not measured")
+                [void]$stepsPartNotApplicable.Add($script:currentStep)
                 Set-Front -Handle $shell
                 $changesBack = Get-Count -App $app -Msg 'appStateChanged'
                 Send-Key -Vk $vks['ok']
@@ -2413,7 +2552,7 @@ try {
         if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBefore) { Problem "${label}: the keyboard window reported an activation" }
     }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'home-field-summary'; roundsWithRememberedField = $rememberedRounds })
-    if ($rememberedRounds -eq 0) { $stepsNotApplicable.Add('6d: no round reached a field remembered outside Foreground (no textFocus fact came while the app was in Background), so the keyboard button after the return was not measured; the memory is covered by dotnet test') }
+    if ($rememberedRounds -eq 0) { $stepsNotApplicable.Add('6d: no round reached a field remembered outside Foreground (no textFocus fact came while the app was in Background), so the keyboard button after the return was not measured; the memory is covered by dotnet test'); [void]$stepsPartNotApplicable.Add($script:currentStep) }
 
     # 7. Results: "Gotowe" and Back close the keyboard with the ring on the results, and the cursor stays where the user left it (ticket 8.23, AD-8, "Kursor stoi tam,
     # gdzie go zostawiono", R14; before it the host moved the cursor to the corner of the monitor, ticket 8.15): the product never moves it. The page holds the cursor
@@ -2646,7 +2785,7 @@ try {
             [void](Assert-CursorStill -Stage 'reopen-open-back' -Before $reopenFrom -After $reopenAfterAt -Extra @{ engaged = $reopenEngagement.engaged; insetOneToMax = $reopenEngagement.inset1; previewOpen = $reopenPreview; cardHovered = $reopenHovered; pointerSheetOn = $reopenSheetOn; cursorInsideWindow = $reopenInsideWindow; window = @($reopenPanel.rect.Left, $reopenPanel.rect.Top, $reopenPanel.rect.Right, $reopenPanel.rect.Bottom) })
             $reopenVerdict = Get-ReopenClipVerdict -Label $label -CursorInside $reopenInsideWindow -Engaged $reopenEngagement.engaged -ClipText "$($reopenEngagement.clip.Left),$($reopenEngagement.clip.Top),$($reopenEngagement.clip.Right),$($reopenEngagement.clip.Bottom)"
             if ($reopenVerdict.problem.Length -gt 0) { Problem $reopenVerdict.problem }
-            if ($reopenVerdict.notApplicable.Length -gt 0) { $stepsNotApplicable.Add($reopenVerdict.notApplicable) }
+            if ($reopenVerdict.notApplicable.Length -gt 0) { $stepsNotApplicable.Add($reopenVerdict.notApplicable); [void]$stepsPartNotApplicable.Add($script:currentStep) }
             if ($reopenPreview -eq $true) { Problem "${label}: a hover preview opened with the keyboard open over a card" }
             if ($reopenHovered -eq $true) { Problem "${label}: the card under the cursor has the hover with the keyboard open" }
             if ($null -ne $calibration -and $null -ne $cursorTarget -and $reopenSheetOn -ne $true) { Problem "${label}: the page does not hold the sheet with pointer-events none with the keyboard open" }
@@ -2708,6 +2847,7 @@ try {
     if ((Get-Count -App $app -Msg 'oskWindowActivated') -ne $activatedBeforeCursorRounds) { Problem '7: the keyboard window reported an activation during the cursor rounds' }
 }
 catch {
+    $script:stoppedIn = $script:currentStep
     if ($script:notApplicable.Length -eq 0) { $problems.Add(('[{0}] run aborted: {1}' -f $script:currentStep, $_.Exception.Message)) }
 }
 finally {
@@ -2778,6 +2918,7 @@ if ($runIds.Count -gt 0) {
     }
 }
 Assert-NoProfileId -Text ([System.IO.File]::ReadAllText($evidenceJsonl)) -Where 'measurements.jsonl'
+Write-OskSteps -Facts @{ Scenario = $OskScenario; Problems = $problems.ToArray(); Entered = @($stepStarts | ForEach-Object { [string]$_.id }); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; PartNotApplicable = @($stepsPartNotApplicable) } -Ledger $stepLedger
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)

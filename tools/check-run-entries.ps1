@@ -42,6 +42,12 @@
     Test-ClipInsetOfWindow and Get-MaxClipInset of the module (ticket 8.22, DW-243) run on synthetic rectangles: a clip drawn in
     by 13 px, by 0 and by the largest inset of the window is on it, one over the largest inset, unequal insets, the whole screen
     (a foreign window on top) and a clip wider than the window are not; with -MinInset 1 a clip equal to the window is not either. Step 6c of tools/check-osk-netflix.ps1 relies on it.
+    Ticket 3.18 (AD-22): the STEP lines of tools/check-osk-netflix.ps1 (38 steps of three scenarios). The `osk-steps/` cases take Get-OskStepResults and Write-OskSteps
+    out of its AST and run them on fake facts: all 38 lines in the order of `$Steps`, the steps of the other scenarios NOT-APPLICABLE, and a problem, a part that did not run,
+    a run that stopped (aborted, limit screen, no session, no foreground, no field), a problem outside every step, and a run that could not start (lock, busy, no profile)
+    each with its own result. The cases `osk-steps/wiring:` read the three files of the check (AST): each part that did not run is recorded with its step, each scenario prints
+    its lines once after its `try`, and the 28 calls of Stop-CouldNotRun carry the reasons of the plan. The `entry/` cases check the STEP lines of a real run of each scenario
+    that leaves at its first preflight check.
     Nothing is started and no real log is read.
 
     Exit code 0 only when every case passes.
@@ -738,6 +744,203 @@ try {
 }
 finally { Remove-Item -LiteralPath $settleDir -Recurse -Force -ErrorAction SilentlyContinue }
 
+# Ticket 3.18 (AD-22): the STEP lines of tools/check-osk-netflix.ps1, which has three scenarios (-Target web, -Target foreground, and -Target foreground -ForegroundApp moonlight)
+# and one `$Steps` of 38 steps. Get-OskStepResults and Write-OskSteps come out of the AST of the check, with its top-level `$Steps` (the text of the assignment runs here).
+# The expected lists come from the arrays of this test, not from the check: a step that the check forgets or renames fails the case "the scenarios split $Steps".
+# Every case runs Write-OskSteps on fake facts and compares the STEP lines (all 38, in the order of `$Steps`) and the result of Get-StepLineProblems.
+# The wiring that fake facts cannot reach (what the real run puts into the facts) is read from the AST of the three files in the cases `wiring:`; DW-431 stays open.
+$webSteps = @('setup', '1', '1b', '2', '3', '4', '4b', '4c', '5', '5b', '6', '6b', '6c', '6d', '7', 'cleanup', 'end')
+$fgSteps = @('F-setup', 'F1', 'F2', 'F3', 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end')
+$mlSteps = @('M-setup', 'M1', 'M2a', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M-cleanup', 'M-end')
+$oskStepsReady = $true
+foreach ($name in 'Get-OskStepResults', 'Write-OskSteps') {
+    $found = @($oskAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))
+    if ($found.Count -ne 1) { Report -Variant 'osk-steps' -Name "step-function $name" -Got "$($found.Count) definitions" -Expect '1 definitions'; $oskStepsReady = $false; continue }
+    . ([ScriptBlock]::Create($found[0].Extent.Text))
+}
+$stepsAssignment = @($oskAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$Steps' })
+if ($stepsAssignment.Count -eq 1) { . ([ScriptBlock]::Create($stepsAssignment[0].Extent.Text)) }
+else { Report -Variant 'osk-steps' -Name 'step-function $Steps' -Got "$($stepsAssignment.Count) assignments" -Expect '1 assignments'; $oskStepsReady = $false }
+
+function Get-OskStepLines([hashtable]$Facts) {
+    # The lines that Write-OskSteps prints (Write-Host goes to the information stream) for the facts, with a fresh ledger of the check.
+    $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    return @(& { Write-OskSteps -Facts $Facts -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+}
+
+function Get-OskExpectedLines([string]$Scenario, [hashtable]$Expect) {
+    # Every step of the scenario is PASS unless $Expect says otherwise (step -> `RESULT` or `RESULT reason`); every step of the other scenarios is NOT-APPLICABLE with no reason.
+    $own = switch ($Scenario) { 'foreground' { $fgSteps } 'moonlight' { $mlSteps } default { $webSteps } }
+    $lines = New-Object System.Collections.Generic.List[string]
+    foreach ($step in ($webSteps + $fgSteps + $mlSteps)) {
+        $what = if ($own -ccontains $step) { if ($Expect.ContainsKey($step)) { [string]$Expect[$step] } else { 'PASS' } } else { 'NOT-APPLICABLE' }
+        $lines.Add("STEP $step $what")
+    }
+    return $lines.ToArray()
+}
+
+function Test-OskStepCase([string]$Name, [hashtable]$Facts, [hashtable]$Expect = @{}) {
+    if (-not $oskStepsReady) { Report -Variant 'osk-steps' -Name $Name -Got 'the functions of the check were not found' -Expect 'the STEP lines'; return }
+    $want = Get-OskExpectedLines -Scenario $Facts.Scenario -Expect $Expect
+    try {
+        $got = Get-OskStepLines -Facts $Facts
+        $lineProblems = @(Get-StepLineProblems -Lines $got -Steps $Steps)
+        $gotText = ($got -join '; ') + ' | line problems: ' + $lineProblems.Count + $(if ($lineProblems.Count -gt 0) { ' (' + ($lineProblems -join ' / ') + ')' } else { '' })
+    }
+    catch { $gotText = 'THROW: ' + $_.Exception.Message }
+    Report -Variant 'osk-steps' -Name $Name -Got $gotText -Expect (($want -join '; ') + ' | line problems: 0')
+}
+
+$webEntered = @('1', '1b', '2', '3', '4', '4b', '4c', '5', '5b', '6', '6b', '6c', '6d', '7')
+$fgEntered = @('F1', 'F2', 'F3', 'F3v', 'F3p', 'F4', 'F5', 'F6', 'end')
+$mlEntered = @('M1', 'M2a', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'end')
+$webAll = @{}; foreach ($k in $webEntered) { $webAll[$k] = $true }
+$limitText = 'the Netflix limit screen is showing: too many screens in use'
+$noSessionText = 'no Netflix session in profiles\netflix: the copy shows the login page'
+
+# The split: the three arrays of this test make the `$Steps` of the check, in this order.
+if ($oskStepsReady) { Report -Variant 'osk-steps' -Name 'the scenarios split $Steps' -Got ($Steps -join ',') -Expect (($webSteps + $fgSteps + $mlSteps) -join ',') }
+
+# Scenario web.
+$w = @{ Scenario = 'web'; Entered = $webEntered }
+Test-OskStepCase 'web: a full run' $w
+Test-OskStepCase 'web: the parts that did not run' ($w + @{ PartNotApplicable = @('5b', '6b', '6c', '6d', '7') }) @{ '5b' = 'NOT-APPLICABLE'; '6b' = 'NOT-APPLICABLE'; '6c' = 'NOT-APPLICABLE'; '6d' = 'NOT-APPLICABLE'; '7' = 'NOT-APPLICABLE' }
+Test-OskStepCase 'web: a problem in step 4' ($w + @{ Problems = @('[4] cursor: x') }) @{ '4' = 'FAIL' }
+Test-OskStepCase 'web: a problem wins over a part that did not run' ($w + @{ PartNotApplicable = @('6c'); Problems = @('[6c] x') }) @{ '6c' = 'FAIL' }
+$abortedIn3 = @{ '3' = 'FAIL' }; foreach ($k in '4', '4b', '4c', '5', '5b', '6', '6b', '6c', '6d', '7') { $abortedIn3[$k] = 'COULD-NOT-RUN' }
+Test-OskStepCase 'web: run aborted in step 3' @{ Scenario = 'web'; Entered = @('1', '1b', '2', '3'); Problems = @('[3] run aborted: x'); StoppedIn = '3' } $abortedIn3
+$abortedInSetup = @{ 'setup' = 'FAIL' }; foreach ($k in $webEntered) { $abortedInSetup[$k] = 'COULD-NOT-RUN' }
+Test-OskStepCase 'web: run aborted in setup' @{ Scenario = 'web'; Entered = @(); Problems = @('[setup] run aborted: x'); StoppedIn = 'setup' } $abortedInSetup
+$limitIn1 = @{}; foreach ($k in $webEntered) { $limitIn1[$k] = 'NOT-APPLICABLE limit' }
+Test-OskStepCase 'web: the limit screen in step 1' @{ Scenario = 'web'; Entered = @('1'); StoppedIn = '1'; NotApplicable = $limitText } $limitIn1
+$noSessionIn1 = @{}; foreach ($k in $webEntered) { $noSessionIn1[$k] = 'NOT-APPLICABLE no-session' }
+Test-OskStepCase 'web: no session in step 1' @{ Scenario = 'web'; Entered = @('1'); StoppedIn = '1'; NotApplicable = $noSessionText } $noSessionIn1
+Test-OskStepCase 'web: another not applicable stop' @{ Scenario = 'web'; Entered = @('1', '1b', '2', '3', '4', '4b', '4c', '5', '5b', '6', '6b'); StoppedIn = '6b'; NotApplicable = 'no results of /search within 20 s on x' } @{ '6b' = 'NOT-APPLICABLE'; '6c' = 'NOT-APPLICABLE'; '6d' = 'NOT-APPLICABLE'; '7' = 'NOT-APPLICABLE' }
+Test-OskStepCase 'web: a cleanup problem' ($w + @{ Problems = @('[cleanup] x') }) @{ 'cleanup' = 'FAIL' }
+Test-OskStepCase 'web: an end problem' ($w + @{ Problems = @('[end] the typed marker is in the app log') }) @{ 'end' = 'FAIL' }
+$allFail = @{}; foreach ($k in $webSteps) { $allFail[$k] = 'FAIL' }
+Test-OskStepCase 'web: a problem outside every step' ($w + @{ Problems = @('x') }) $allFail
+Test-OskStepCase 'web: a problem of a foreground step' ($w + @{ Problems = @('[F3] x') }) $allFail
+foreach ($pair in @(@('lock', 'lock'), @('busy', 'busy'), @('no profile', 'no-profile'), @('no reason', ''))) {
+    $cnr = @{}; foreach ($k in $webSteps) { $cnr[$k] = ('COULD-NOT-RUN ' + $pair[1]).TrimEnd() }
+    Test-OskStepCase ('web: ' + $pair[0]) @{ Scenario = 'web'; CouldNotRun = $true; Reason = $pair[1] } $cnr
+}
+
+# Scenario foreground (Notepad).
+$f = @{ Scenario = 'foreground'; Entered = $fgEntered }
+Test-OskStepCase 'foreground: a full run' $f
+Test-OskStepCase 'foreground: the parts that did not run' ($f + @{ PartNotApplicable = @('F4', 'F5') }) @{ 'F4' = 'NOT-APPLICABLE'; 'F5' = 'NOT-APPLICABLE' }
+$fgAborted = @{ 'F3' = 'FAIL' }; foreach ($k in 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end') { $fgAborted[$k] = 'COULD-NOT-RUN' }
+Test-OskStepCase 'foreground: run aborted in F3' @{ Scenario = 'foreground'; Entered = @('F1', 'F2', 'F3'); Problems = @('[F3] run aborted: x'); StoppedIn = 'F3' } $fgAborted
+$fgNoForeground = @{}; foreach ($k in 'F1', 'F2', 'F3', 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end') { $fgNoForeground[$k] = 'NOT-APPLICABLE' }
+Test-OskStepCase 'foreground: no foreground in F1' @{ Scenario = 'foreground'; Entered = @('F1'); StoppedIn = 'F1'; NotApplicable = 'F1: the system did not put the Notepad window in the foreground (foreground lock)' } $fgNoForeground
+Test-OskStepCase 'foreground: an end problem' ($f + @{ Problems = @('[end] x') }) @{ 'F-end' = 'FAIL' }
+$fgSetup = @{ 'F-setup' = 'FAIL' }; foreach ($k in $fgSteps) { if ($k -cne 'F-setup') { $fgSetup[$k] = 'COULD-NOT-RUN' } }
+Test-OskStepCase 'foreground: run aborted in setup' @{ Scenario = 'foreground'; Entered = @(); Problems = @('[setup] run aborted: x'); StoppedIn = 'setup' } $fgSetup
+$fgLock = @{}; foreach ($k in $fgSteps) { $fgLock[$k] = 'COULD-NOT-RUN lock' }
+Test-OskStepCase 'foreground: lock' @{ Scenario = 'foreground'; CouldNotRun = $true; Reason = 'lock' } $fgLock
+
+# Scenario moonlight.
+$m = @{ Scenario = 'moonlight'; Entered = $mlEntered }
+Test-OskStepCase 'moonlight: a full run' $m
+Test-OskStepCase 'moonlight: a part that did not run' ($m + @{ PartNotApplicable = @('M3') }) @{ 'M3' = 'NOT-APPLICABLE' }
+$mlNoField = @{}; foreach ($k in 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M-end') { $mlNoField[$k] = 'NOT-APPLICABLE' }
+Test-OskStepCase 'moonlight: no field in M2' @{ Scenario = 'moonlight'; Entered = @('M1', 'M2a', 'M2'); StoppedIn = 'M2'; NotApplicable = 'M2: Ctrl+N opened no empty field in the Add computer dialog' } $mlNoField
+Test-OskStepCase 'moonlight: a cleanup problem' ($m + @{ Problems = @('[cleanup] the host list of the client changed (host list changed); it is put back from the copy') }) @{ 'M-cleanup' = 'FAIL' }
+Test-OskStepCase 'moonlight: an end problem' ($m + @{ Problems = @('[end] x') }) @{ 'M-end' = 'FAIL' }
+$mlBusy = @{}; foreach ($k in $mlSteps) { $mlBusy[$k] = 'COULD-NOT-RUN busy' }
+Test-OskStepCase 'moonlight: busy' @{ Scenario = 'moonlight'; CouldNotRun = $true; Reason = 'busy' } $mlBusy
+
+# The wiring, from the AST of the three files: what the real run puts into the facts and where it prints the lines.
+$oskParsed = @(
+    @{ file = 'web'; ast = $oskAst },
+    @{ file = 'foreground'; ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'check-osk-netflix\foreground.ps1'), [ref]$null, [ref]$null) },
+    @{ file = 'moonlight'; ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'check-osk-netflix\moonlight-ui.ps1'), [ref]$null, [ref]$null) }
+)
+
+function Find-OskStatementSlot([System.Management.Automation.Language.Ast]$Node) {
+    # The statement that holds the node directly in a block, with all the statements of that block and its place in them.
+    $statement = $Node
+    while ($null -ne $statement.Parent) {
+        $parent = $statement.Parent
+        if ($parent -is [System.Management.Automation.Language.StatementBlockAst] -or $parent -is [System.Management.Automation.Language.NamedBlockAst]) {
+            $list = @($parent.Statements)
+            for ($k = 0; $k -lt $list.Count; $k++) { if ([object]::ReferenceEquals($list[$k], $statement)) { return [pscustomobject]@{ list = $list; index = $k } } }
+            return $null
+        }
+        $statement = $parent
+    }
+    return $null
+}
+
+function Get-OskEnclosingFunction([System.Management.Automation.Language.Ast]$Node) {
+    $up = $Node.Parent
+    while ($null -ne $up -and $up -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $up = $up.Parent }
+    if ($null -eq $up) { return 'script' }
+    return $up.Name
+}
+
+# Every `$stepsNotApplicable.Add(...)` is followed, in its own block, by the line that records its step.
+$sites = 0; $recorded = 0; $perFile = @()
+foreach ($p in $oskParsed) {
+    $calls = @($p.ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'Add' -and $n.Expression.Extent.Text -ceq '$stepsNotApplicable' }, $true))
+    $perFile += "$($p.file)=$($calls.Count)"
+    foreach ($call in $calls) {
+        $sites++
+        $slot = Find-OskStatementSlot $call
+        if ($null -ne $slot -and ($slot.index + 1) -lt $slot.list.Count -and $slot.list[$slot.index + 1].Extent.Text -ceq '[void]$stepsPartNotApplicable.Add($script:currentStep)') { $recorded++ }
+    }
+}
+Report -Variant 'osk-steps' -Name 'wiring: every part not applicable is recorded' -Got ('sites={0} ({1}) recorded={2}' -f $sites, ($perFile -join ' '), $recorded) -Expect 'sites=11 (web=6 foreground=4 moonlight=1) recorded=11'
+
+# Each scenario prints its STEP lines once, after its `try` and before its `Write-Host ''`, and the first statement of its `catch` keeps the step it stopped in.
+$places = New-Object System.Collections.Generic.List[string]; $afterTry = 0; $catchFirst = 0
+foreach ($p in $oskParsed) {
+    foreach ($call in @($p.ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Write-OskSteps' }, $true))) {
+        $place = Get-OskEnclosingFunction $call
+        $places.Add($place)
+        if ($place -ceq 'Stop-CouldNotRun') { continue }
+        $slot = Find-OskStatementSlot $call
+        $try = $null
+        if ($null -ne $slot) { for ($k = $slot.index - 1; $k -ge 0; $k--) { if ($slot.list[$k] -is [System.Management.Automation.Language.TryStatementAst]) { $try = $slot.list[$k]; break } } }
+        if ($null -ne $try -and ($slot.index + 1) -lt $slot.list.Count -and $slot.list[$slot.index + 1].Extent.Text -ceq "Write-Host ''") { $afterTry++ }
+        if ($null -ne $try -and $try.CatchClauses.Count -ge 1 -and $try.CatchClauses[0].Body.Statements.Count -ge 1 -and $try.CatchClauses[0].Body.Statements[0].Extent.Text -ceq '$script:stoppedIn = $script:currentStep') { $catchFirst++ }
+    }
+}
+$sortedPlaces = [string[]]$places.ToArray(); [Array]::Sort($sortedPlaces, [System.StringComparer]::Ordinal)
+Report -Variant 'osk-steps' -Name 'wiring: each scenario writes its steps once' -Got ('calls={0} places={1} after-try-before-host={2} catch-first={3}' -f $places.Count, ($sortedPlaces -join ','), $afterTry, $catchFirst) -Expect 'calls=4 places=Invoke-ForegroundScenario,Invoke-MoonlightUiScenario,Stop-CouldNotRun,script after-try-before-host=3 catch-first=3'
+
+# The 28 calls of Stop-CouldNotRun: the reason of the STEP lines is `lock` (inside `if ($lockReason)`), `no-profile` or `busy`, or none; the function prints the lines first and ends with `exit 2`.
+$calls28 = 0; $lock = 0; $lockInIf = 0; $noProfile = 0; $busy = 0; $none = 0; $bodyFirst = $false; $bodyLast = $false
+foreach ($p in $oskParsed) {
+    foreach ($call in @($p.ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Stop-CouldNotRun' }, $true))) {
+        $calls28++
+        $reason = ''
+        $elements = @($call.CommandElements)
+        for ($k = 0; $k -lt $elements.Count - 1; $k++) { if ($elements[$k] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$k].ParameterName -ceq 'StepReason') { $reason = [string]$elements[$k + 1].Value } }
+        switch ($reason) {
+            'lock' {
+                $lock++
+                $up = $call.Parent
+                while ($null -ne $up -and $up -isnot [System.Management.Automation.Language.IfStatementAst]) { $up = $up.Parent }
+                if ($null -ne $up -and $up.Clauses[0].Item1.Extent.Text -ceq '$lockReason') { $lockInIf++ }
+            }
+            'no-profile' { $noProfile++ }
+            'busy' { $busy++ }
+            '' { $none++ }
+        }
+    }
+}
+$stopFn = @($oskAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Stop-CouldNotRun' }, $true))
+if ($stopFn.Count -eq 1) {
+    $stopStatements = @($stopFn[0].Body.EndBlock.Statements)
+    if ($stopStatements.Count -gt 0) {
+        $bodyFirst = $stopStatements[0].Extent.Text.StartsWith('Write-OskSteps ', [StringComparison]::Ordinal)
+        $bodyLast = $stopStatements[$stopStatements.Count - 1].Extent.Text -ceq 'exit 2'
+    }
+}
+Report -Variant 'osk-steps' -Name 'wiring: the step reasons of Stop-CouldNotRun' -Got ('calls={0} lock={1} lock-in-if={2} no-profile={3} busy={4} none={5} prints-first={6} exits-last={7}' -f $calls28, $lock, $lockInIf, $noProfile, $busy, $none, $bodyFirst, $bodyLast) -Expect 'calls=28 lock=3 lock-in-if=3 no-profile=1 busy=7 none=17 prints-first=True exits-last=True'
+
 # Ticket 10.10 (E2E attempt 1): the entry of tools/check-osk-netflix.ps1 has to run, not only parse. A parameter named like a variable of the script ($App against
 # $app, PowerShell names ignore case) passes the AST parse and every case above, and stops the real run at its first assignment. With a MediaStation.exe path that does
 # not exist, each entry runs its setup and leaves at its first preflight check, "MediaStation.exe not found" (exit 2), before it waits for a lock, looks at a process,
@@ -745,6 +948,9 @@ finally { Remove-Item -LiteralPath $settleDir -Recurse -Force -ErrorAction Silen
 # (a ValidateSetFailure, a parse error, a thrown assignment) is the class of error this guards against. The `-Target web -ForegroundApp moonlight` case ends at the
 # gate of the script itself, which has to come before every other action. A child that outlives 120 s is killed and reported, so a gate moved behind Wait-ForegroundLock
 # (it waits up to 240 minutes) fails this merge check instead of hanging it. Run in Windows PowerShell 5.1 and in pwsh.
+# Ticket 3.18 (AD-22): the run also prints the STEP lines of its scenario before that VERDICT line (the steps of the scenario are COULD-NOT-RUN, the others NOT-APPLICABLE),
+# so each case compares the first line that is not a STEP line, the STEP lines (`<id>:<result>[:<reason>]`, in the order of the output) and whether every STEP line comes before
+# that first line. The gate of -ForegroundApp stands before the import of the module and prints no STEP line (DW-NEW-3.18-1).
 function Invoke-EntryWithMissingExe([string]$Shell, [string[]]$EntryArgs) {
     $missing = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-no-such-app-' + [guid]::NewGuid().ToString('N') + '\MediaStation.exe')
     $outFile = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-entry-' + [guid]::NewGuid().ToString('N') + '.out')
@@ -761,27 +967,41 @@ function Invoke-EntryWithMissingExe([string]$Shell, [string[]]$EntryArgs) {
         $out = ((Get-Content -LiteralPath $outFile -Raw -ErrorAction SilentlyContinue), (Get-Content -LiteralPath $errFile -Raw -ErrorAction SilentlyContinue)) -join "`n"
     }
     finally { Remove-Item -LiteralPath $outFile, $errFile -Force -ErrorAction SilentlyContinue }
-    $first = @($out -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 })[0]
-    return ('exit={0} first-line=[{1}]' -f $exit, $first)
+    $lines = @($out -split "`r?`n" | Where-Object { $_.Trim().Length -gt 0 })
+    $first = ''; $firstAt = -1
+    for ($k = 0; $k -lt $lines.Count; $k++) { if (-not $lines[$k].StartsWith('STEP ', [System.StringComparison]::Ordinal)) { $first = $lines[$k]; $firstAt = $k; break } }
+    # The path in the message is a temp path of this run: the line is cut after the text that comes before it.
+    $pathText = 'VERDICT not applicable: MediaStation.exe not found: '
+    if ($first.StartsWith($pathText, [System.StringComparison]::Ordinal)) { $first = $pathText }
+    $stepParts = New-Object System.Collections.Generic.List[string]
+    $stepsFirst = $true
+    for ($k = 0; $k -lt $lines.Count; $k++) {
+        if (-not $lines[$k].StartsWith('STEP ', [System.StringComparison]::Ordinal)) { continue }
+        $stepParts.Add((($lines[$k].Substring(5) -split ' ') -join ':'))
+        if ($firstAt -ge 0 -and $k -gt $firstAt) { $stepsFirst = $false }
+    }
+    return ('exit={0} first-line=[{1}] steps=[{2}] order={3}' -f $exit, $first, ($stepParts -join ' '), $stepsFirst)
 }
 
 $entryShells = @('powershell')
 $pwshMissing = -not (Get-Command pwsh -ErrorAction SilentlyContinue)
 if (-not $pwshMissing) { $entryShells += 'pwsh' }
-$exeGate = 'exit=2 first-line=[VERDICT not applicable: MediaStation.exe not found: '
+function Get-EntrySteps([string[]]$Own) {
+    # The steps of the scenario are COULD-NOT-RUN with no reason, the others NOT-APPLICABLE, in the order of `$Steps` (the arrays of this test).
+    return (($webSteps + $fgSteps + $mlSteps | ForEach-Object { $_ + ':' + $(if ($Own -ccontains $_) { 'COULD-NOT-RUN' } else { 'NOT-APPLICABLE' }) }) -join ' ')
+}
+$exeGate = 'exit=2 first-line=[VERDICT not applicable: MediaStation.exe not found: ] steps=['
 $entryCases = @(
-    @{ n = 'web'; a = @('-Target', 'web'); expect = $exeGate },
-    @{ n = 'foreground'; a = @('-Target', 'foreground'); expect = $exeGate },
-    @{ n = 'foreground-moonlight'; a = @('-Target', 'foreground', '-ForegroundApp', 'moonlight'); expect = $exeGate },
-    @{ n = 'web-foregroundapp-gate'; a = @('-Target', 'web', '-ForegroundApp', 'moonlight'); expect = 'exit=2 first-line=[VERDICT not applicable: -ForegroundApp applies to -Target foreground only]' }
+    @{ n = 'web'; a = @('-Target', 'web'); expect = ($exeGate + (Get-EntrySteps $webSteps) + '] order=True') },
+    @{ n = 'foreground'; a = @('-Target', 'foreground'); expect = ($exeGate + (Get-EntrySteps $fgSteps) + '] order=True') },
+    @{ n = 'foreground-moonlight'; a = @('-Target', 'foreground', '-ForegroundApp', 'moonlight'); expect = ($exeGate + (Get-EntrySteps $mlSteps) + '] order=True') },
+    @{ n = 'web-foregroundapp-gate'; a = @('-Target', 'web', '-ForegroundApp', 'moonlight'); expect = 'exit=2 first-line=[VERDICT not applicable: -ForegroundApp applies to -Target foreground only] steps=[] order=True' }
 )
 # Without pwsh the entry of check-osk-netflix.ps1 is run in Windows PowerShell 5.1 only: one SKIP line for each case that pwsh would run.
 if ($pwshMissing) { foreach ($entry in $entryCases) { Write-CaseResult -Name ('entry/osk-entry-pwsh-' + $entry.n) -Result SKIP -Reason 'pwsh is not installed' -Ledger $caseLedger } }
 foreach ($shell in $entryShells) {
     foreach ($entry in $entryCases) {
         $got = Invoke-EntryWithMissingExe -Shell $shell -EntryArgs $entry.a
-        # The path in the message is a temp path of this run; the case compares the text before it.
-        if ($entry.expect -eq $exeGate -and $got.StartsWith($exeGate, [System.StringComparison]::Ordinal)) { $got = $exeGate }
         Report -Variant 'entry' -Name ('osk-entry-' + $shell + '-' + $entry.n) -Got $got -Expect $entry.expect
     }
 }
