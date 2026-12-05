@@ -12,11 +12,12 @@ is a different workflow, `.github/workflows/ci.yml` (AD-20).
 3. Push the tag: `git push origin v1.2.3`.
 
 A tag that is not `v<major>.<minor>.<patch>[-<prerelease>]` stops the workflow in its first step. A tag on a commit that is not on
-`origin/master` or on an `origin/release/*` branch stops it in its second step. Push the branch first, then the tag.
+`origin/master` or on an `origin/release/*` branch stops it in its second step. Push the branch first, then the tag. This
+check stops mistakes only. It is not access control: a person who can push a `release/*` branch can pass it.
 
 If the tag was pushed before its branch, the workflow fails in step 2. Push the branch, then run the failed workflow again, or
-delete the tag (see "Delete a test release") and push it again. A branch and a tag can also go in one push:
-`git push origin master v1.2.3`.
+delete the tag (see "Delete a test release") and push it again. A branch and a tag can also go in one atomic push, which
+the remote accepts in full or not at all: `git push --atomic origin master v1.2.3`.
 
 A tag without a suffix makes the **latest** release. The workflow sets it with `gh release create --latest`, so the choice does
 not depend on the rule of GitHub. A tag with a suffix (`-...`) makes a **prerelease**, and never the latest release.

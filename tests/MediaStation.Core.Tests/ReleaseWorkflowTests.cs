@@ -224,8 +224,10 @@ public class ReleaseWorkflowTests
     [InlineData("unknown-tag", false, "git merge-base failed with exit code 128")]
     [InlineData("foreign", false, "origin/master or an origin/release/*")]
     [InlineData("no-branch", false, "origin/master or an origin/release/*")]
+    [InlineData("release-second", true, "")]
     [InlineData("releasefoo", false, "origin/master or an origin/release/*")]
-    [InlineData("shallow", false, "no origin/master")]
+    [InlineData("no-origin-master", false, "no origin/master")]
+    [InlineData("not-a-repo", false, "git for-each-ref failed with exit code")]
     public void The_tag_branch_check_passes_a_tag_on_master_or_a_release_branch_and_stops_any_other(string scenario, bool passes, string expectedText)
     {
         var checks = StepsOf(WorkflowText()).Where(step => RunOf(step).Contains("merge-base --is-ancestor", StringComparison.Ordinal)).ToArray();
@@ -282,25 +284,44 @@ public class ReleaseWorkflowTests
                     UpdateRef(repo, "master", main);
                     Git(repo, "tag", tag, Commit(repo, "loose", from: main));
                     break;
+                case "release-second":
+                    // Two release branches, and only the second one holds the tag: the loop must not stop after the first branch.
+                    UpdateRef(repo, "master", main);
+                    UpdateRef(repo, "release/1.1", Commit(repo, "old line", from: main));
+                    var second = Commit(repo, "new line", from: main);
+                    UpdateRef(repo, "release/1.2", second);
+                    Git(repo, "tag", tag, second);
+                    break;
                 case "releasefoo":
+                    // Catches a loose match such as the glob `release*`: origin/releasefoo is not a release branch.
                     UpdateRef(repo, "master", main);
                     var lookalike = Commit(repo, "lookalike", from: main);
                     UpdateRef(repo, "releasefoo", lookalike);
                     Git(repo, "tag", tag, lookalike);
                     break;
-                case "shallow":
+                case "no-origin-master":
+                    // A checkout without origin/master, as a checkout without `fetch-depth: 0` gives it.
                     UpdateRef(repo, "feature", main);
                     Git(repo, "tag", tag, main);
+                    break;
+                case "not-a-repo":
+                    // git for-each-ref fails (exit 128) outside a repository; the ceiling stops git before the parents of the directory.
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(scenario), scenario, "unknown scenario");
             }
 
-            var (exitCode, output) = RunProcess(
+            var notARepo = scenario == "not-a-repo";
+            var (exitCode, standardOutput, standardError) = RunProcess(
                 "pwsh",
                 RunnerArguments(scriptPath),
-                repo,
-                new Dictionary<string, string> { ["GITHUB_REF"] = gitRef });
+                notARepo ? directory : repo,
+                new Dictionary<string, string>
+                {
+                    ["GITHUB_REF"] = gitRef,
+                    ["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(directory)!,
+                });
+            var output = standardOutput + standardError;
 
             if (passes)
             {
@@ -309,8 +330,10 @@ public class ReleaseWorkflowTests
             else
             {
                 Assert.True(exitCode != 0, $"scenario {scenario}: the check must stop the workflow (exit not 0), it exited 0: {output}");
-                // pwsh may wrap a long error message; the text is compared with the white space made single.
-                Assert.True(Regex.Replace(output, @"\s+", " ").Contains(expectedText, StringComparison.Ordinal), $"scenario {scenario}: the message must hold '{expectedText}'; the output was: {output}");
+                // pwsh may wrap a long error message, also inside a word, and may color it: the text is compared without
+                // ANSI sequences and without white space.
+                var plain = Regex.Replace(Regex.Replace(output, @"\x1b\[[0-9;?]*[A-Za-z]", string.Empty), @"\s+", string.Empty);
+                Assert.True(plain.Contains(Regex.Replace(expectedText, @"\s+", string.Empty), StringComparison.Ordinal), $"scenario {scenario}: the message must hold '{expectedText}'; the output was: {output}");
             }
         }
         finally
@@ -337,10 +360,13 @@ public class ReleaseWorkflowTests
         try
         {
             var argumentsFile = Path.Combine(directory, "gh-arguments.txt");
-            File.WriteAllText(Path.Combine(directory, "gh.cmd"), "@echo off\r\necho %* > \"%GH_ARGUMENTS_FILE%\"\r\nexit /b 0\r\n");
+            // The stub writes each argument on its own line (without its quotes), so the test sees the boundaries of the arguments.
+            File.WriteAllText(
+                Path.Combine(directory, "gh.cmd"),
+                "@echo off\r\n:next\r\nif \"%~1\"==\"\" exit /b 0\r\n>>\"%GH_ARGUMENTS_FILE%\" echo(%~1\r\nshift\r\ngoto next\r\n");
             var scriptPath = WriteStepScript(directory, RunOf(publishes[0]));
 
-            var (exitCode, output) = RunProcess(
+            var (exitCode, standardOutput, standardError) = RunProcess(
                 "pwsh",
                 RunnerArguments(scriptPath),
                 directory,
@@ -350,22 +376,28 @@ public class ReleaseWorkflowTests
                     ["GH_ARGUMENTS_FILE"] = argumentsFile,
                     ["VERSION"] = version,
                     ["GITHUB_REF_NAME"] = "v" + version,
+
+                    // If the real gh ran in place of the stub, it must not reach a real repository with a real token.
+                    ["GH_HOST"] = "stub.invalid",
+                    ["GH_REPO"] = "stub.invalid/none/none",
+                    ["GH_TOKEN"] = "not-a-token",
+                    ["GITHUB_TOKEN"] = "not-a-token",
+                    ["GH_ENTERPRISE_TOKEN"] = "not-a-token",
                 });
+            var output = standardOutput + standardError;
 
             Assert.True(exitCode == 0, $"version {version}: the publish step exited {exitCode}: {output}");
             Assert.True(File.Exists(argumentsFile), $"version {version}: the stub gh was not called: {output}");
-            var arguments = File.ReadAllText(argumentsFile).Split([' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            var arguments = File.ReadAllLines(argumentsFile);
             string[] expected =
             [
                 "release", "create", "v" + version, $"artifacts/MediaStation-{version}-win-x64.zip", $"artifacts/MediaStation-{version}-win-x64.zip.sha256",
-                "--verify-tag", "--generate-notes", present,
+                "--verify-tag", "--title", $"MediaStation {version}", "--generate-notes", present,
             ];
-            foreach (var argument in expected)
-            {
-                Assert.True(arguments.Contains(argument), $"version {version}: gh did not receive '{argument}'; it received: {string.Join(' ', arguments)}");
-            }
-
-            Assert.False(arguments.Contains(absent), $"version {version}: gh received '{absent}'; it received: {string.Join(' ', arguments)}");
+            Assert.True(
+                expected.SequenceEqual(arguments),
+                $"version {version}: gh must receive [{string.Join(" | ", expected)}]; it received: [{string.Join(" | ", arguments)}]");
+            Assert.DoesNotContain(absent, arguments);
         }
         finally
         {
@@ -381,7 +413,9 @@ public class ReleaseWorkflowTests
         return path;
     }
 
-    private static string[] RunnerArguments(string scriptPath) => ["-NoProfile", "-NonInteractive", "-Command", $". '{scriptPath}'"];
+    // A single quote in the temp path (for example in the name of a user profile) is doubled, as PowerShell needs inside '...'.
+    private static string[] RunnerArguments(string scriptPath) =>
+        ["-NoProfile", "-NonInteractive", "-Command", $". '{scriptPath.Replace("'", "''", StringComparison.Ordinal)}'"];
 
     private static void UpdateRef(string repo, string branch, string sha) => Git(repo, "update-ref", "refs/remotes/origin/" + branch, sha);
 
@@ -399,13 +433,25 @@ public class ReleaseWorkflowTests
 
     private static string Git(string repo, params string[] arguments)
     {
-        string[] identity = ["-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"];
-        var (exitCode, output) = RunProcess("git", [.. identity, .. arguments], repo, new Dictionary<string, string>());
-        Assert.True(exitCode == 0, $"git {string.Join(' ', arguments)} exited {exitCode}: {output}");
-        return output;
+        // No hooks of the user's config run on the commits of the test (the folder `no-hooks` does not exist).
+        string[] identity =
+        [
+            "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
+            "-c", "core.hooksPath=no-hooks",
+        ];
+        var (exitCode, standardOutput, standardError) = RunProcess("git", [.. identity, .. arguments], repo, new Dictionary<string, string>());
+        Assert.True(exitCode == 0, $"git {string.Join(' ', arguments)} exited {exitCode}: {standardOutput}{standardError}");
+
+        // Only the standard output is the value (a SHA, for example); a warning on the standard error is not part of it.
+        return standardOutput;
     }
 
-    private static (int ExitCode, string Output) RunProcess(string file, string[] arguments, string workingDirectory, Dictionary<string, string> environment)
+    // Variables that point git at another repository (set, for example, when the tests run from a git hook): the test repository
+    // in the temp directory must be the only one that git sees.
+    private static readonly string[] GitLocationVariables =
+        ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE"];
+
+    private static (int ExitCode, string StandardOutput, string StandardError) RunProcess(string file, string[] arguments, string workingDirectory, Dictionary<string, string> environment)
     {
         var info = new System.Diagnostics.ProcessStartInfo(file)
         {
@@ -418,6 +464,11 @@ public class ReleaseWorkflowTests
         foreach (var argument in arguments)
         {
             info.ArgumentList.Add(argument);
+        }
+
+        foreach (var name in GitLocationVariables)
+        {
+            info.Environment.Remove(name);
         }
 
         foreach (var (name, value) in environment)
@@ -447,7 +498,7 @@ public class ReleaseWorkflowTests
 
             // WaitForExit with a time limit does not wait for the end of the redirected streams.
             process.WaitForExit();
-            return (process.ExitCode, outputTask.GetAwaiter().GetResult() + errorTask.GetAwaiter().GetResult());
+            return (process.ExitCode, outputTask.GetAwaiter().GetResult(), errorTask.GetAwaiter().GetResult());
         }
     }
 
@@ -618,7 +669,8 @@ public class ReleaseWorkflowTests
         }
 
         // A tag on a foreign branch must not use the minutes of the runner: the check stands before the setup and the gate.
-        if (!(version < origin && origin < dotnet))
+        // Right after it: a step between the two (a fetch, for example) could change the refs that the check reads.
+        if (origin != version + 1 || origin > dotnet)
         {
             problems.Add("the tag branch check must come right after the version, before setup .NET");
         }

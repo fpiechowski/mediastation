@@ -200,3 +200,51 @@ Status: built. Dev na ALDER, baza `c33c34ec061d48266ed0c987c041b283e54a0c22`; co
 - Założenie biletu: `actions/checkout` z `fetch-depth: 0` na biegu z tagiem daje `refs/remotes/origin/master` i `origin/release/*`. Symulator buduje te refy ręcznie. Sprawdza to dopiero następne wydanie użytkownika.
 - `actionlint` nie był uruchomiony (brak na ALDER).
 - Pierwszy `dotnet test --filter ...ReleaseWorkflowTests` bez `--project` nie był próbowany; runner przyjął `--project`.
+
+## Independent review
+
+Review na ALDER (`ALDER`, płyta `B760 Pro RS/D4`), 2026-12-05, sesja „Review backlog-33” (`bmad-review`, pełny przegląd). Diff gałęzi do bazy `c33c34ec061d48266ed0c987c041b283e54a0c22` (bez `_bmad-output`), commit kodu `0aa5e6d`. Soczewki: adversarial (14 wyników), edge-case-hunter (11 wyników, z tego 3 `claim`), verification-gap (0 wyników: każda nazwana regresja kroku i flag ma test, który ją łapie; 54/54 na `0aa5e6d`). Editorial (structure, prose) nie biegły: treść to diff kodu. Nie ufałem sekcji `## Review Triage Log` ani ryzykom z `## Auto Run Result`.
+
+### Triage
+
+Wyniki, które powtarzają się w kilku soczewkach, mają jeden wiersz (A = adversarial, E = edge-case-hunter).
+
+- `[patch]` (A2) atrapa `gh` dziedziczy `GH_TOKEN`, `GH_REPO`, `GH_HOST`: gdyby `pwsh` nie wybrał atrapy, prawdziwy `gh release create` mógł dojść do prawdziwego repo — test ustawia `GH_HOST=stub.invalid`, `GH_REPO=stub.invalid/none/none` i fałszywe tokeny (`GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`).
+- `[patch]` (A4, E5, E-claim 2) atrapa zapisywała `%*` w jednej linii, a test dzielił ją spacjami: granice argumentów, `--title` i kolejność nie były sprawdzane — atrapa zapisuje każdy argument w osobnej linii; test porównuje dokładną listę `release create v<wersja> <zip> <sha256> --verify-tag --title "MediaStation <wersja>" --generate-notes <flaga>` (`SequenceEqual`). Dowód mutacją: `--title` rozbity na dwa argumenty daje 2 czerwone wiersze (`backlog-33-review-test-2.log`).
+- `[patch]` (A6, E3) `git` i `pwsh` testu dziedziczą `GIT_DIR`, `GIT_WORK_TREE` itd. i hooki z globalnego configu: `update-ref` mógł nadpisać refy prawdziwego repo — `RunProcess` usuwa zmienne położenia gita (`GitLocationVariables`), `Git` dodaje `-c core.hooksPath=no-hooks`. (Zmiana zdania wobec odrzutu E4 w Review Triage Log: koszt to kilka linii, a szkoda — nadpisany `origin/master` dewelopera — jest konkretna.)
+- `[patch]` (E2) `Git` zwracał stdout ze stderr: ostrzeżenie gita weszłoby do SHA — `RunProcess` zwraca stdout i stderr osobno; `Git` zwraca tylko stdout.
+- `[patch]` (E4) apostrof w ścieżce `%TEMP%` (np. w nazwie profilu) psuł `-Command ". '<plik>'"` — `RunnerArguments` podwaja `'`.
+- `[patch]` (A8) porównanie komunikatu zależało od zawijania (także w środku słowa) i od kolorów `pwsh` — porównanie bez sekwencji ANSI i bez białych znaków.
+- `[patch]` (A13, E8) symulator nie miał wiersza z dwiema gałęziami `release/*`, gdzie tag jest tylko na drugiej (pętla przerwana po pierwszej gałęzi przechodziła) — wiersz `release-second`. Dowód mutacją: `break` w pętli daje czerwone `release-second`, `release-1.2`, `release-nested` (`backlog-33-review-test-3.log`). Komentarz przy `releasefoo` mówi, jaką mutację łapie (glob `release*`).
+- `[patch]` (E7) gałąź błędu `git for-each-ref` nie miała wiersza — wiersz `not-a-repo` (katalog bez repo, `GIT_CEILING_DIRECTORIES` zatrzymuje szukanie repo wyżej; komunikat `git for-each-ref failed with exit code`).
+- `[patch]` (A7, E-claim 3) wiersz `shallow` nie buduje płytkiego klonu, tylko checkout bez `origin/master` — nazwa zmieniona na `no-origin-master`, komentarz mówi, co wiersz pokazuje.
+- `[patch]` (A11, E-claim 1) reguła `Order` sprawdzała tylko `version < origin < dotnet`, a komunikat i plan mówią „zaraz po wersji” — reguła wymaga `origin == version + 1`.
+- `[patch]` (A10) dokument może sugerować, że sprawdzenie to kontrola dostępu — `docs/release.md`: zdanie, że sprawdzenie zatrzymuje tylko pomyłki; kto może wypchnąć `release/*`, ten je przejdzie.
+- `[patch]` (A14) rada `git push origin master v1.2.3` nie jest atomowa — `docs/release.md`: `git push --atomic origin master v1.2.3`.
+- `[defer]` (A9) krok sprawdza commit tagu z `$env:GITHUB_REF`, a pakiet powstaje z commitu checkoutu; tag przesunięty (`git push -f`) między pushem a checkoutem mógłby dać różne commity — `DW-NEW-backlog-33-1`. Zmiana na `HEAD` zmienia decyzję planu (Design Notes) i symulator; rzadki przypadek, poza intencją biletu.
+- `[reject]` (A1, E1) `--latest` dla każdej wersji stabilnej, też łatki starej linii z `release/*` — decyzja biletu i reguła P6 (jedna linia stabilna naraz, przyjęta przez użytkownika 2026-12-05); poprawka to nowa logika porównania wersji, poza intencją.
+- `[reject]` (A3) atrapa `gh.cmd` nie działa poza Windows — `ci.yml` i `release.yml` biegną na `windows-latest`, aplikacja i testy są tylko na Windows.
+- `[reject]` (A5, E6) atrapa zawsze daje 0, więc linia `if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` nie ma testu — linię dopisaną przez GitHub po skrypcie (`exit $LASTEXITCODE`) test też odtwarza, więc wiersz z kodem 7 przechodzi także bez tej linii; test nie dowodziłby niczego nowego.
+- `[reject]` (A12) reguły tekstu `Origin` dają się oszukać tekstem w komentarzu — to reguły tekstu z kryterium 6 biletu; zachowanie prawdziwego kroku sprawdza symulator (12 wierszy).
+- `[reject]` (A7, część o obciętej historii, np. `fetch-depth: 50`) — reguła `Origin` wymaga `fetch-depth: 0` (wiersze `checkout-shallow`, `checkout-depth-1`).
+- `[reject]` (E8, wiersz „tag na `master` i na `release/*`”) — wiersz `master` już przechodzi przez pierwszą gałąź listy; kolejność pętli pokrywa `release-second`.
+- `[reject]` (E-claim 3, część o układzie refów `actions/checkout` na runnerze) — to już ryzyko szczątkowe w `## Auto Run Result`; live checks off.
+
+### Deferred
+
+- `DW-NEW-backlog-33-1`: Krok `Check that the tag is on master or a release branch` sprawdza commit `$env:GITHUB_REF`, nie commit checkoutu (`HEAD`).
+  origin: ticket backlog-33, niezależny review, 2026-12-05 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+  location: `.github/workflows/release.yml`, krok `Check that the tag is on master or a release branch` (`git merge-base --is-ancestor $env:GITHUB_REF $branch`)
+  source_spec: `_bmad-output/backlog/story-release-yml-tag-spoza-master-i-release-zatrzymuje-workflow-plan.md` (Design Notes, `## Independent review`)
+  severity: low (wymaga przesunięcia tagu przez `git push -f` w czasie między pushem a checkoutem albo ponownego biegu po przesunięciu tagu)
+  reason: Pakiet powstaje z commitu checkoutu, a krok sprawdza commit, na który wskazuje tag w chwili kroku. Po przesunięciu tagu te commity mogą być różne. Możliwa poprawka: `git merge-base --is-ancestor HEAD $branch` albo asercja `(git rev-parse "$env:GITHUB_REF^{commit}") -eq (git rev-parse HEAD)`; symulator wtedy robi checkout commitu tagu. Plan wybrał `GITHUB_REF` świadomie (Design Notes), więc zmiana to nowa decyzja.
+  owner: backlog (Backlog Lead decyduje, czy robi ticket)
+
+### Weryfikacja review (ALDER, 2026-12-05; logi w `%TEMP%\mediastation-briefs\`)
+
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~ReleaseWorkflowTests"` po poprawkach — exit 0, 56/56, 0 pominiętych; `backlog-33-review-test-1.log`.
+- Mutacja 1 (tymczasowo w `release.yml`, przywrócona `git checkout`): `--title` rozbity na `'MediaStation', "$env:VERSION"` — exit 2, czerwone 2 wiersze `The_publish_step_passes_the_flags_for_the_version_to_gh`; `backlog-33-review-test-2.log`.
+- Mutacja 2: `break` na końcu pętli kroku — exit 2, czerwone `release-second`, `release-1.2`, `release-nested` symulatora (i 4 wiersze zepsutych kopii, bo kotwica `OriginStep` nie pasuje); `backlog-33-review-test-3.log`.
+- Bramka: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-33-review` na drzewie z poprawkami review — exit 0, ostatnia linia `GATE PASS`; `DOTNET passed=6113 failed=0 skipped=0 desktopExcluded=110`, vitest 2452, node 44, self-testy 2538, checks 1212 (`skipped=30` to te same 30 wykluczeń Desktop co `CHECKS desktopExcluded=30`, jak w biegu dev na `0aa5e6d`); `backlog-33-review-merge-gate.log`. Brak czerwonych kroków i testów.
+- Self-test bramki: nie uruchomiony (bez zmian w kodzie bramki).
+- Live (bieg `release` na GitHubie): `not-applicable`, powód `live checks off`.
