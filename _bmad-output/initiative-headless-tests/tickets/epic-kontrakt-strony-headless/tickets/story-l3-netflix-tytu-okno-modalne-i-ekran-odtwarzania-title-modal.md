@@ -17,6 +17,7 @@ tracker_status: backlog
 ## Description
 
 Kontrakt drivera Netflixa, część 2. Te same rodzaje przypadków co w tickecie 9, dla `title.html`, `modal.html` i `watch-audio-subtitle.html`: nazwa ekranu, ring na widocznym elemencie, kierunek ruchu, Back (dla `modal` zamknięcie okna; dla ekranu odtwarzania zachowanie paska i panelu audio i napisów z drivera). Fixture'y `watch` biegną bez strumienia wideo (AD-19, „Czego L3 nie sprawdza”: DRM, foreground, dźwięk). Ticket dokłada do `layout.css` reguły dla tych ekranów. Zasady jak w 9: zachowanie wspólne dla każdego oczyszczonego zrzutu, bez treści jednego zrzutu.
+Ticket zamyka te pozycje mapy: `check-netflix-screens#3` (modal), `#4` (title), część `modal` pozycji `#6` i `check-netflix-dpad#7` (OK otwiera modal, ring zostaje w modalu i wraca na kartę). Plan zapisuje, którą pozycję zamknął który przypadek. Mapę zmienia tylko ticket 14.
 Nie zmienia drivera ani fixture'ów HTML.
 
 ## Requirements
