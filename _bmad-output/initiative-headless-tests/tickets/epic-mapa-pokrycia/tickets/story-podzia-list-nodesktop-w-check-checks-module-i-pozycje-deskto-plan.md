@@ -3,7 +3,7 @@ title: 'Podział list -NoDesktop w check-checks-module i pozycje desktop: przypa
 type: feature
 ticket: 21
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: '3f4a9c496554443c8ade87eb0e6f1d4a82add098'
 route: full
 route_source: pinned
