@@ -3,7 +3,7 @@ title: 'Krok npm-build-shell w bramce (bundle shella)'
 type: feature
 ticket: 23
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: '0dc5700ac7059082d1fa0c258d86a91695e4eecb'
 route: full
 route_source: pinned
