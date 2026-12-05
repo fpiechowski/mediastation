@@ -29,8 +29,9 @@ its `state` (`setup`: no epics yet; `in-progress`; `waiting`: an `after` names o
 
 Backlog scope (--scope backlog): the standalone tickets of the backlog folder (`backlog` in `tickets.py
 status`), for the Backlog Lead. Which ticket to refine or build next comes from `tickets.py next backlog`;
-this reports what the acceptance needs. `delivered`: backlog tickets that are done, were merged from a
-`ticket/backlog-<id>-...` branch (a merge commit on HEAD names it), and are in no backlog acceptance plan
+this reports what the acceptance needs. `delivered`: backlog tickets that are done, were merged into HEAD
+(a merge commit's `Ticket: backlog/backlog-<id>` trailer names it; a merge with no `Ticket:` trailer, its
+subject: `ticket/backlog-<id>-...` or `ticket/backlog-<id>:`), and are in no backlog acceptance plan
 (`backlog-*-acceptance.md` in the backlog folder, its frontmatter `tickets` a list of ticket file names,
 inline or one `- item` per line; a plan without it is an error); each carries `merge`, the merge commit.
 `awaiting_acceptance`: those plans whose frontmatter `verdict` is empty (the user has not given it).
@@ -264,24 +265,37 @@ def read_program(out_dir: Path, active: str | None) -> dict:
     return {"initiative": current["slug"], "state": state, "evidence": evidence, **base}
 
 
-BACKLOG_BRANCH = re.compile(r"ticket/backlog-(\d+)-")
+# The branch in a merge subject: `Merge branch 'ticket/backlog-14-slug'` or `Merge ticket/backlog-32: title`.
+BACKLOG_BRANCH = re.compile(r"ticket/backlog-(\d+)(?=[-:'\s]|$)")
+# The `Ticket:` trailer of a backlog merge: `backlog/backlog-32` (ticket-builds.md, "The merge message").
+BACKLOG_TRAILER = re.compile(r"backlog/backlog-(\d+)")
 
 
 def merged_backlog_ids(root: Path) -> dict[int, str]:
-    """Id -> newest merge commit of each backlog ticket whose branch a merge on HEAD names
-    (`Merge branch 'ticket/backlog-14-...'`)."""
+    """Id -> newest merge commit on HEAD of each backlog ticket. A merge with a `Ticket:` trailer is
+    read from the trailer only (an epic ticket's trailer names no backlog ticket); a merge without
+    one from the branch its subject names."""
     if run(["git", "rev-parse", "--verify", "-q", "HEAD"], root).returncode != 0:
         if run(["git", "rev-parse", "--git-dir"], root).returncode != 0:
             raise ScriptError(f"{root} is not a git repository")
         return {}  # no commits yet: nothing merged
-    result = run(["git", "log", "--merges", "--format=%H %s", "HEAD"], root)
+    fmt = "--format=%H%x1f%s%x1f%(trailers:key=Ticket,valueonly,separator=%x1f)%x1e"
+    result = run(["git", "log", "--merges", fmt, "HEAD"], root)
     if result.returncode != 0:
         raise ScriptError(f"git log failed: {result.stderr.strip()}")
     merged: dict[int, str] = {}
-    for line in result.stdout.splitlines():
-        sha, _, subject = line.partition(" ")
-        for m in BACKLOG_BRANCH.finditer(subject):
-            merged.setdefault(int(m.group(1)), sha)  # git log lists the newest first
+    for record in result.stdout.split("\x1e"):
+        fields = record.strip("\r\n").split("\x1f")
+        if len(fields) < 2:
+            continue
+        sha, subject = fields[0], fields[1]
+        trailers = [t.strip() for t in fields[2:] if t.strip()]
+        if trailers:
+            ids = [m.group(1) for t in trailers if (m := BACKLOG_TRAILER.fullmatch(t))]
+        else:
+            ids = [m.group(1) for m in BACKLOG_BRANCH.finditer(subject)]
+        for n in ids:
+            merged.setdefault(int(n), sha)  # git log lists the newest first
     return merged
 
 

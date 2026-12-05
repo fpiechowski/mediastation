@@ -4,7 +4,180 @@ A tag `v<semver>` builds the install package and publishes it as a GitHub Releas
 `.github/workflows/release.yml` (ticket 11.10, AD-13). It publishes on a tag. The gate on every push and every pull request
 is a different workflow, `.github/workflows/ci.yml` (AD-20).
 
-## How to make a release
+A stable release contains only the features that the user accepted. `master` also holds features with no acceptance, so a
+release does not always come straight from `master`. On release day a release line `release/x.y` is cut from `master`, and the
+merges of tickets with no verdict `accepted` are reverted on it. The source of this method is
+`_bmad-output/research-release-strategy/research-release-strategy.md`, sections 6.1 to 6.4 (option a1, the user's decision of
+2026-12-05).
+
+Only the user decides a `v<semver>` tag, because the tag publishes a GitHub Release (`AGENTS.md`, "Decisions").
+
+## Versions and channels
+
+| Tag | Made from | GitHub Release | Who gets it |
+|-----|-----------|----------------|-------------|
+| `vX.Y.0-dev.N` | a commit of `master` (edge) | prerelease | instances on the `prerelease` channel |
+| `vX.Y.Z-rc.N` | the tip of `release/X.Y` (a candidate) | prerelease | instances on the `prerelease` channel |
+| `vX.Y.Z` | the tested `-rc.N` commit of `release/X.Y`, or a commit of `master` (the short path) | release | instances on both channels |
+
+- The order is SemVer 2.0: `0.4.0-dev.5` < `0.4.0-rc.1` < `0.4.0` < `0.5.0-dev.1` (`dev` sorts before `rc`). After the cut of
+  `release/0.4`, the next `-dev.N` tags on `master` are `0.5.0-dev.N`.
+- The Updater never goes back to a lower version (see "Update channel" below). An instance on `0.5.0-dev.2` does not get `0.4.1`.
+- `master` stays the edge: the Leads merge tickets there as before, and an acceptance does not block a merge.
+- `release/*` never merges into `master` (rule P5). A fix starts on `master` (see "Fix a release line").
+- Only one release line is open at a time (rule P6). A line is open until it has a stable tag `vX.Y.<n>`. A closed line still
+  takes patches.
+
+The channels today (the user's decision, 2026-12-05):
+
+- The user's only instance is on the `release` channel. It gets `v0.3.0`, the current "Latest" release (tagged on `master`
+  `61d8fc1`).
+- The `prerelease` channel is for tests (`-dev.N` and `-rc.N` tags).
+- The stable releases are for future users, after the app goes public.
+
+## The inputs of a release
+
+The release scripts read two records. Without them they can only guess.
+
+- **The merge trailers (rule P1).** Each ticket merge on `master` has the trailers `Ticket: <initiative folder>/<epic folder>/<ref>`
+  (`backlog/backlog-<n>` for a backlog ticket) and `Tracker: MED-<n>`. The Epic Lead and the Backlog Lead write them
+  (`.agents/skills/fp-lead-core/references/ticket-builds.md`, "The merge message"). A ticket that was never published has no
+  `Tracker:` line. Merges before 2026-12-05 have no trailers: the manifest then reads the ticket plans that the merge changes, or
+  the merge subject.
+- **The verdict table (rule P2).** Each acceptance plan ends with a `## Werdykty` table, one row per ticket:
+  `| Tracker | Ticket | Werdykt | Podstawa |`. The value of `Werdykt` is `accepted`, `rejected` or `not-tested`. `fp-acceptance`
+  writes it (`.agents/skills/fp-acceptance/SKILL.md`, "Verdicts per ticket"). The scripts read the columns by position and join
+  a row by MED-n, else by the `Ticket` value. Only the last `## Werdykty` of a file counts.
+- **The path rule (rule P3).** Only a merge that changes `src/**` or `web/**` outside tests is a `product` merge and needs a
+  verdict. Other merges (tests, `tools/`, `.github/`, `.agents/`, `_bmad*`) are `infrastructure`: they enter with no acceptance,
+  because the gate checks them.
+
+## Release day
+
+Work in a clean main checkout, on the current `master`. Run `git fetch origin` first, so that the remote checks see the current
+state of `origin`. The examples cut the line `0.4` after `v0.3.0`.
+
+1. **Build the manifest.**
+
+   ```powershell
+   pwsh -NoProfile -File tools/release-manifest.ps1 -To master
+   ```
+
+   `-From` is the last `v*` tag reachable from `-To` by default. The script changes nothing. It gives one row per merge on the
+   first-parent line of `master`: the class (`product` or `infrastructure`), the ticket, MED-n and the verdict. A product row
+   with no verdict is `not-tested`. A product commit made straight on `master` (not a merge) is a row of kind `direct`: look at it
+   before a release.
+
+   It also finds the dependencies of each row on an earlier product row (rule P4): `after` in the ticket tree, a `conflict` in a
+   trial revert (`git merge-tree`, nothing written), and a `shared-file`. Process files (`_bmad-output/`, `_bmad/`, `.agents/`,
+   `AGENTS.md`) do not count. Then each row gets one of three results:
+
+   - `enters`: an infrastructure row, or a product row with `accepted`, and each row it depends on also enters;
+   - `waits`: a product row with no `accepted`, or a row with a `conflict` dependency on a row that waits;
+   - `needs-decision`: an `after` or `shared-file` dependency on a row that does not enter. The script never decides it. The user
+     decides: the row waits, or the user accepts both.
+
+   The table ends with `RELEASE: <e> enter, <w> wait, <d> need a decision` and
+   `MANIFEST <from>..<to>: <n> merge(s), <p> product, <k> product not accepted`. Use `-Json` for one JSON object.
+   `-NoTicketLookup` skips `tickets.py` (ticket and MED-n then come only from the trailers and the subject).
+
+2. **Short path: every row enters.** When the manifest has no row that waits and no row that needs a decision, and no release
+   line is open, tag that commit of `master` with `vX.Y.0` (step 6). There is no release line.
+
+3. **Cut the release line.** Do a dry run first. It does all the work in a temporary worktree under `%TEMP%`, but it does not
+   create the branch:
+
+   ```powershell
+   pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.4 -At <sha of master> -DryRun
+   pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.4 -At <sha of master>
+   ```
+
+   The script reads the manifest of `-At` (`release-manifest.ps1 -Json`). You do not give a list of merges to exclude: the
+   verdicts decide. To keep a feature out, its verdict is not `accepted`. To let it in, the user records `accepted` in a
+   `## Werdykty` table.
+
+   In the temporary worktree the script:
+
+   1. starts at `-At`;
+   2. reverts each product merge that waits, newest first (`git revert -m 1 --no-commit`). It restores the process files
+      (`_bmad*/`, `.agents/`, `AGENTS.md`, `docs/`), so they stay as on `master`. It makes one commit per merge, with the trailers
+      `Release-Line: release/x.y`, `Release-At: <sha>` and `Reverts: <sha>`. It never reverts an infrastructure merge;
+   3. runs the gate. The default is `pwsh -NoProfile -File tools/run-gates.ps1 -Ref release-<x.y>` (about 16 minutes on ALDER).
+      `-GateCommand` sets another command. `-SkipGate` runs no gate: then run the gate yourself before the push;
+   4. creates the branch `release/x.y` on the result (not with `-DryRun`). The branch is only a ref: there is no checkout.
+
+   The script stops with exit code 1 and changes nothing when:
+
+   - `-At` is not on `-Master` (default `master`);
+   - the manifest has a `needs-decision` row, or a `direct` product commit that does not enter;
+   - a revert conflicts in a file that is not a process file;
+   - the gate is red;
+   - P5: `-Master` names a `release/*` branch, or `master` holds a commit with a `Release-Line:` trailer or a merge of a
+     `release/*` branch;
+   - P6: another release line is open (local, or on `-Remote` as of the last fetch);
+   - a stable tag `vX.Y.<n>` exists already;
+   - `release/x.y` exists on the remote but not locally, or it exists locally and this script did not cut it from `-At`.
+
+   A second run on a line that this script cut from the same `-At` does nothing and prints `CUT OK ... (exists)`. The last line
+   of the output is `CUT OK release/x.y <sha>`, `CUT DRY-RUN OK ...`, `CUT REFUSED: <reason>` or `CUT ERROR: <reason>`.
+
+4. **Push the line (rule P8).** The script never pushes. `gh release create --verify-tag` needs the tag on `origin`, and local
+   `master` is not pushed after each merge.
+
+   ```powershell
+   git push origin release/0.4
+   pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.4 -CheckRemote
+   ```
+
+   `ci.yml` runs the gate on the push. `-CheckRemote` changes nothing. Its last line is `REMOTE OK release/0.4`,
+   `REMOTE MISSING: <what>` or `REMOTE ERROR: <reason>`.
+
+5. **Tag the candidate.** This is a manual step.
+
+   ```powershell
+   git tag v0.4.0-rc.1 release/0.4
+   git push origin v0.4.0-rc.1
+   ```
+
+   The release workflow publishes it as a prerelease (see "What the workflow does"). Install it on a test instance on the
+   `prerelease` channel. Then do these two checks:
+
+   - **The configuration check (rule P7).** This is a manual step until its ticket exists (it is in the Program Lead's
+     backlog). Start the candidate with a copy of the real `config\` folder of the user's instance. It must start with no
+     configuration error. The configuration is strict: a field of a reverted feature is an unknown field, the Orchestrator does
+     not start, and the supervisor records the version as rejected. A revert of a feature that changed `settings.json`,
+     `apps.json` or `input.json` needs this check most.
+   - **The quick acceptance.** The user runs `fp-acceptance` in its quick mode on UM760 with the list of features in the
+     candidate. A revert can break an accepted feature in a way that the tests do not see; this check is the guard.
+
+   A failure gets a fix on `master` (see "Fix a release line") and a new candidate `-rc.2`.
+
+6. **Tag the stable release.** This is a manual step. Put the tag on the same commit as the tested candidate:
+
+   ```powershell
+   git tag v0.4.0 v0.4.0-rc.1
+   git push origin v0.4.0
+   pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.4 -CheckRemote
+   ```
+
+   The workflow does not set "Latest" yet (that ticket is in the backlog), so GitHub picks it from the date and the version.
+   Check it with `gh release list`. When the new stable release is not "Latest", run `gh release edit v0.4.0 --latest` (rule P6).
+
+7. **Keep the manifest.** Save the manifest of the release with it, for example as `_bmad-output/releases/0.4.0.md`.
+
+## Fix a release line
+
+The rule is "upstream first" (rule P5):
+
+1. Build the fix as a normal ticket and merge it into `master`, with the trailers.
+2. Copy the merge onto the line: `git switch release/0.4`, then `git cherry-pick -m 1 <merge sha>`.
+3. Run the gate (`tools/run-gates.ps1`), push the line, and tag `v0.4.1-rc.1`, then `v0.4.1`, as in steps 4 to 6.
+
+Never merge `release/*` into `master`; `cut-release.ps1` refuses the next cut when `master` holds such a merge. A feature that
+was reverted on a line and is accepted later enters the next line from `master` with no extra step. Only to put it into a patch
+of the old line, revert the revert commit on that line.
+
+## Tag a release by hand
 
 1. Make sure the commit to release is on the remote branch.
 2. Tag it with `v<major>.<minor>.<patch>`, or with a suffix for a prerelease, for example `v1.2.3` or `v1.2.3-rc.1`.
@@ -26,7 +199,10 @@ It runs on a Windows runner, in this order:
    same command repeats this step on a PC. The tests with the trait `Desktop` need a real desktop, so the gate leaves them out.
 4. Builds the package with `tools/package.ps1 -Version <version> -OutDir artifacts`.
 5. Checks the package with `tools/check-release-package.ps1`.
-6. Publishes the release with `gh release create`, with two assets.
+6. Publishes the release with `gh release create <tag> --verify-tag --title "MediaStation <version>" --generate-notes`, with two assets. A version with a `-`
+   also gets `--prerelease`. `--verify-tag` stops the step when the tag is not on the remote.
+
+The workflow does not check the branch of the tag, and it does not set `--latest`. A ticket in the backlog adds both.
 
 If the release for the tag exists already, step 6 fails and overwrites nothing. To repeat a release, delete the release and the
 tag (see "Delete a test release"), then push the tag again.
