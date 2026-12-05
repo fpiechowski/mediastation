@@ -9,7 +9,7 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class RunGatesScriptTests
 {
-    private static readonly string[] ExpectedSteps = ["dotnet-test", "dotnet-list-desktop", "npm-ci", "npm-contracts", "npm-typecheck", "npm-test", "selftests", "coverage-map"];
+    private static readonly string[] ExpectedSteps = ["dotnet-test", "dotnet-list-desktop", "npm-ci", "npm-contracts", "npm-build-shell", "npm-typecheck", "npm-test", "selftests", "coverage-map"];
     private static readonly string[] ExpectedPureChecks = ["check-checks-module", "check-run-entries", "check-dpad-verdict", "check-watch-keys-prompt", "check-dpad-title-steps", "check-dpad-login-step", "check-log-append"];
 
     [Fact]
@@ -26,7 +26,7 @@ public class RunGatesScriptTests
     }
 
     [Fact]
-    public void The_steps_are_the_eight_of_the_gate_in_their_order_and_coverage_map_is_the_last()
+    public void The_steps_are_the_nine_of_the_gate_in_their_order_and_coverage_map_is_the_last()
     {
         var names = StepLines()
             .Select(line => Regex.Match(line, "Name = '([^']+)'").Groups[1].Value)
@@ -289,6 +289,23 @@ public class RunGatesScriptTests
         var steps = main.IndexOf("Get-GateSteps -TrxDir", StringComparison.Ordinal);
         Assert.True(held >= 0 && held < call.Index && call.Index < steps, "Initialize-GateLogDir -Path $LogDir must be called after $held = (under the mutex) and before Get-GateSteps.");
         Assert.Contains("-Name 'gate-logdir'", main, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_shell_bundle_step_runs_npm_run_build_shell_in_web_after_npm_contracts_and_has_a_self_test_case()
+    {
+        // Ticket 3.23 (AD-20, "Bundle shella w bramce"): a Debug build only runs the typecheck, so the gate builds the bundle of the shell that a release publishes.
+        var lines = StepLines();
+        var row = Assert.Single(lines, line => line.Contains("Name = 'npm-build-shell'", StringComparison.Ordinal));
+        Assert.Contains("Tool = 'npm'", row, StringComparison.Ordinal);
+        Assert.Contains("Dir = 'web'", row, StringComparison.Ordinal);
+        Assert.Contains("Args = 'run build:shell'", row, StringComparison.Ordinal);
+
+        var contractsIndex = Array.FindIndex(lines, line => line.Contains("Name = 'npm-contracts'", StringComparison.Ordinal));
+        Assert.True(contractsIndex >= 0, "the step npm-contracts must be in the table.");
+        Assert.Equal(contractsIndex + 1, Array.IndexOf(lines, row));
+
+        Assert.Single(Regex.Matches(ReadScript(), Regex.Escape("Name = 'build-shell-fail'")));
     }
 
     [Fact]
