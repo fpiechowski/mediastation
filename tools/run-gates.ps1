@@ -97,7 +97,9 @@
     `CHECKS runs=<n> failed=<n> desktopExcluded=<n> deferred=<n>` (runs = the steps of the pure checks, failed = how many of them are a FAIL, desktopExcluded = the sum of the
     NODESKTOP counts of the two runs of check-checks-module, deferred = the sum of their DEFERRED counts (ticket 3.21; deferred above 0 is not a FAIL), each `n/a` when one run
     has no count; desktopExcluded is not the number of the DOTNET line, which counts xUnit tests), then `MAP covered=<n> live-only=<n> gap=<n>` (the counts from the log of the step coverage-map, `n/a` for all three when the log has no such line; the
-    step is a FAIL then), then `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS, failed=0 and skipped=0; 1 = anything else.
+    step is a FAIL then), then `DOTNET-SDK version=<x>` (ticket 3.28: the output of one `dotnet --version` in the repo folder, run after the steps; `n/a` when the call does not start, runs over 1 min,
+    ends with a code other than 0 or does not print exactly one line that is a version; its log is dotnet-version.log; it never changes the verdict or the exit code; a run that could not run has no such line),
+    then `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS, failed=0 and skipped=0; 1 = anything else.
 
     The script starts no app, no browser, no account and no live check (step 8 runs only the `-SelfTest` of the checks, through their runner; step 9 runs only the
     pure checks), and it never runs the tests of the Desktop trait. It always runs the whole
@@ -740,6 +742,42 @@ function Get-GateSteps {
     return $steps.ToArray()
 }
 
+function Get-DotnetSdkVersion {
+    # Ticket 3.28 (AD-20, "Report of the gate"): the SDK this run used, for the line `DOTNET-SDK version=<x>`. One call of `dotnet --version` in the repo folder (global.json is there).
+    # <x> is the one non-empty line of stdout when the process started, ended in time with code 0 and the line is a version; any other result is `n/a`. The whole output goes to dotnet-version.log.
+    # The result is for the report only: nothing in this function can fail the gate. In a self-test child ($StubCase) a stub replaces the program.
+    param([string]$Folder)
+    try {
+        $outPath = Join-Path $Folder 'dotnet-version.out.tmp'
+        $errPath = Join-Path $Folder 'dotnet-version.err.tmp'
+        $logPath = Join-Path $Folder 'dotnet-version.log'
+        if ($StubCase -ne '') {
+            $stubText = switch ($StubCase) {
+                'dotnet-version-error' { "[Console]::Error.WriteLine('stub: the SDK of global.json is not installed'); exit 1" }
+                'dotnet-version-garbage' { "Write-Output 'stub'; Write-Output 'not a version'" }
+                default { "Write-Output '10.0.999-stub'" }
+            }
+            # dotnet-version-missing: the program is not there, so the process does not start.
+            $filePath = if ($StubCase -eq 'dotnet-version-missing') { Join-Path $Folder 'no-such-dotnet.exe' } else { Get-ShellPath }
+            $arguments = ConvertTo-StubArguments -ScriptText $stubText
+        }
+        else {
+            $dotnet = Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            $filePath = if ($null -ne $dotnet) { $dotnet.Source } else { 'dotnet' }
+            $arguments = '--version'
+        }
+        $run = Invoke-TimedChild -FilePath $filePath -ArgumentList $arguments -WorkingDirectory $repoRoot -OutPath $outPath -ErrPath $errPath -LimitMinutes 1
+        $stdout = Read-LogText -Path $outPath
+        Merge-StepLog -OutPath $outPath -ErrPath $errPath -LogPath $logPath
+        if (-not $run.Started) { [System.IO.File]::AppendAllText($logPath, 'could not start ' + $filePath + ': ' + $run.StartError + "`n") }
+        if (-not $run.Ok) { return 'n/a' }
+        $lines = @($stdout -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
+        if ($lines.Count -ne 1 -or $lines[0] -notmatch '^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$') { return 'n/a' }
+        return $lines[0]
+    }
+    catch { return 'n/a' }
+}
+
 function Write-StepVerdict {
     # `PASS|FAIL <step> <s> s`; for a FAIL the reason and the last 20 lines of the log of the step.
     param([string]$Name, [double]$Seconds, [bool]$Ok, [string]$Reason, [string]$LogPath)
@@ -1084,10 +1122,10 @@ function Invoke-SelfTest {
     # The lines `PASS <check> [5.1|7] ` of the 14 steps of the pure checks (the case all-pass).
     $pureStepNames = @(foreach ($row in $pureCheckTable) { foreach ($edition in @('5.1', '7')) { 'PASS {0} [{1}] ' -f $row.Check, $edition } })
     $cases = @(
-        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-build-shell ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS', 'RUNNER dotnet passed=3 failed=0 skipped=0', 'RUNNER vitest passed=1 failed=0 skipped=0', 'RUNNER node passed=1 failed=0 skipped=0', 'RUNNER selftest passed=2 failed=0 skipped=0', 'RUNNER check passed=14 failed=0 skipped=30') + $pureStepNames; Not = @('FAIL ', 'RUNNER vitest-edge'); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir', 'inventory\dotnet.jsonl', 'inventory\cases.jsonl', 'inventory\vitest.jsonl', 'inventory\node.jsonl'); Absent = @('inventory\vitest-edge.jsonl'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test1","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"selftest","check":"check-netflix-pause","edition":"5.1"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-checks-module","edition":"5.1","case":"stub-skipped-case-1","result":"SKIP","reason":"-NoDesktop"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"case":"stub-deferred-case-1","result":"SKIP","reason":"deferred DW-409"' }); FileRecord = @(@{ Path = 'inventory\vitest.jsonl'; Match = @{ runner = 'vitest'; test = 'shell/src/stub.test.ts#stub suite > passes'; result = 'PASS'; rows = '1' } }, @{ Path = 'inventory\node.jsonl'; Match = @{ runner = 'node'; test = 'tools/stub.test.mjs#stub node test'; result = 'PASS'; rows = '1' } }); Order = @('PASS npm-contracts ', 'PASS npm-build-shell ', 'PASS npm-typecheck ', 'PASS check-log-append [7] ', 'PASS coverage-map ', 'DOTNET passed=', 'RUNNER dotnet ', 'RUNNER vitest ', 'RUNNER node ', 'RUNNER selftest ', 'RUNNER check ', 'CHECKS runs=', 'MAP covered=', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-build-shell ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS', 'RUNNER dotnet passed=3 failed=0 skipped=0', 'RUNNER vitest passed=1 failed=0 skipped=0', 'RUNNER node passed=1 failed=0 skipped=0', 'RUNNER selftest passed=2 failed=0 skipped=0', 'RUNNER check passed=14 failed=0 skipped=30', 'DOTNET-SDK version=10.0.999-stub') + $pureStepNames; Not = @('FAIL ', 'RUNNER vitest-edge'); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir', 'inventory\dotnet.jsonl', 'inventory\cases.jsonl', 'inventory\vitest.jsonl', 'inventory\node.jsonl', 'dotnet-version.log'); Absent = @('inventory\vitest-edge.jsonl'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test1","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"selftest","check":"check-netflix-pause","edition":"5.1"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-checks-module","edition":"5.1","case":"stub-skipped-case-1","result":"SKIP","reason":"-NoDesktop"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"case":"stub-deferred-case-1","result":"SKIP","reason":"deferred DW-409"' }); FileRecord = @(@{ Path = 'inventory\vitest.jsonl'; Match = @{ runner = 'vitest'; test = 'shell/src/stub.test.ts#stub suite > passes'; result = 'PASS'; rows = '1' } }, @{ Path = 'inventory\node.jsonl'; Match = @{ runner = 'node'; test = 'tools/stub.test.mjs#stub node test'; result = 'PASS'; rows = '1' } }); Order = @('PASS npm-contracts ', 'PASS npm-build-shell ', 'PASS npm-typecheck ', 'PASS check-log-append [7] ', 'PASS coverage-map ', 'DOTNET passed=', 'RUNNER dotnet ', 'RUNNER vitest ', 'RUNNER node ', 'RUNNER selftest ', 'RUNNER check ', 'CHECKS runs=', 'MAP covered=', 'DOTNET-SDK version=', 'GATE PASS') }
         [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
         [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
-        [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'GATE FAIL'); Not = @('GATE PASS') }
+        [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'DOTNET-SDK version=10.0.999-stub', 'GATE FAIL'); Not = @('GATE PASS'); Order = @('MAP covered=', 'DOTNET-SDK version=10.0.999-stub', 'GATE FAIL') }
         # Ticket 3.23 (AD-20, "Bundle shella w bramce"): the step npm-build-shell has the same time limit, log, line and share in GATE as the other steps. build-shell-fail: its stub prints an error line of Vite and ends
         # with code 1, so the step is a FAIL with the reason and the last log lines, the steps before and after it still run, and the order of the lines shows the place of the step.
         [pscustomobject]@{ Name = 'build-shell-fail'; Stub = 'build-shell-fail'; Exit = 'nonzero'; Has = @('FAIL npm-build-shell ', 'exit code 1', 'stub vite error: Could not resolve "./does-not-exist.css" from "shell/src/main.tsx"', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL npm-typecheck', 'FAIL npm-test', 'FAIL coverage-map', 'GATE PASS'); Order = @('PASS npm-contracts ', 'FAIL npm-build-shell ', 'PASS npm-typecheck ') }
@@ -1107,7 +1145,7 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'map-fail'; Stub = 'map-fail'; Exit = 'nonzero'; Has = @('FAIL coverage-map ', 'stub coverage-map (map-fail)', 'MAP covered=1 live-only=2 gap=1', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); Order = @('FAIL coverage-map ', 'CHECKS runs=', 'MAP covered=1 live-only=2 gap=1', 'GATE FAIL') }
         [pscustomobject]@{ Name = 'no-map-line'; Stub = 'no-map-line'; Exit = 'nonzero'; Has = @('FAIL coverage-map ', 'no line "MAP covered=<n> live-only=<n> gap=<n>" in the log', 'MAP covered=n/a live-only=n/a gap=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         [pscustomobject]@{ Name = 'mutex-wait'; Stub = 'all-pass'; Exit = 'zero'; Has = @('waiting for ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'release'; WaitMinutes = '1'; MinSeconds = 3 }
-        [pscustomobject]@{ Name = 'mutex-timeout'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('PASS dotnet-test'); Holder = 'long'; WaitMinutes = '0.05' }
+        [pscustomobject]@{ Name = 'mutex-timeout'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET-SDK version='); Holder = 'long'; WaitMinutes = '0.05' }
         [pscustomobject]@{ Name = 'mutex-abandoned'; Stub = 'all-pass'; Exit = 'zero'; Has = @('info: ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'abandon'; WaitMinutes = '1' }
         # Ticket 2.14 (retro D2): the limit of a step, a missing host, a TRX that is not XML and the TRX outcomes Error, Timeout and Aborted.
         # step-timeout: the limit is 15 s a step; the stub of npm-test starts a grandchild and sleeps, so the step times out and the tree must be stopped.
@@ -1142,15 +1180,21 @@ function Invoke-SelfTest {
         # logdir-empty: an empty folder without the marker is allowed; the gate writes the marker.
         [pscustomobject]@{ Name = 'logdir-empty'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Seed = 'empty'; Present = @('.gate-logdir', 'dotnet-test.log') }
         # logdir-foreign: a folder that is not empty and has no marker is not touched: FAIL gate-logdir and no step runs.
-        [pscustomobject]@{ Name = 'logdir-foreign'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'has no .gate-logdir file and is not empty', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'foreign'; Present = @('foreign.txt'); Absent = @('.gate-logdir', 'dotnet-test.log'); KeepFile = 'foreign.txt'; KeepText = 'foreign file' }
+        [pscustomobject]@{ Name = 'logdir-foreign'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'has no .gate-logdir file and is not empty', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'DOTNET-SDK version=', 'GATE PASS'); Seed = 'foreign'; Present = @('foreign.txt'); Absent = @('.gate-logdir', 'dotnet-test.log'); KeepFile = 'foreign.txt'; KeepText = 'foreign file' }
         # logdir-locked: a file that another process holds open cannot be deleted: FAIL gate-logdir after 3 tries, the marker stays and no step runs.
-        [pscustomobject]@{ Name = 'logdir-locked'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not delete ', ' after 3 tries: ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'locked'; Present = @('.gate-logdir', 'trx\Old\locked.trx'); Absent = @('dotnet-test.log'); MinSeconds = 1 }
+        [pscustomobject]@{ Name = 'logdir-locked'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not delete ', ' after 3 tries: ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'DOTNET-SDK version=', 'GATE PASS'); Seed = 'locked'; Present = @('.gate-logdir', 'trx\Old\locked.trx'); Absent = @('dotnet-test.log'); MinSeconds = 1 }
         # logdir-unreadable: a folder without the marker that cannot be listed is not an empty folder: FAIL gate-logdir, no marker is written and no step runs.
-        [pscustomobject]@{ Name = 'logdir-unreadable'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not read ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'unreadable'; Present = @('foreign.txt'); Absent = @('.gate-logdir', 'dotnet-test.log'); KeepFile = 'foreign.txt'; KeepText = 'foreign file' }
+        [pscustomobject]@{ Name = 'logdir-unreadable'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not read ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'DOTNET-SDK version=', 'GATE PASS'); Seed = 'unreadable'; Present = @('foreign.txt'); Absent = @('.gate-logdir', 'dotnet-test.log'); KeepFile = 'foreign.txt'; KeepText = 'foreign file' }
         # logdir-file: the -LogDir path is a file, so the folder cannot be made: FAIL gate-logdir and the file is not touched.
-        [pscustomobject]@{ Name = 'logdir-file'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not make ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'GATE PASS'); Seed = 'file'; Present = @('.'); KeepFile = '.'; KeepText = 'this file is not a folder' }
+        [pscustomobject]@{ Name = 'logdir-file'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not make ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'DOTNET-SDK version=', 'GATE PASS'); Seed = 'file'; Present = @('.'); KeepFile = '.'; KeepText = 'this file is not a folder' }
         # logdir-mutex: a run that cannot take the mutex does not touch the folder of the run that holds it (the I/O matrix row "mutex busy").
-        [pscustomobject]@{ Name = 'logdir-mutex'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('FAIL gate-logdir', 'PASS dotnet-test', 'GATE PASS'); Holder = 'long'; WaitMinutes = '0.05'; Seed = 'stale'; Present = @('.gate-logdir', 'stale-old-run.txt', 'inventory\dotnet.jsonl', 'trx\Old\net10.0_x64\old.trx'); Absent = @('dotnet-test.log') }
+        [pscustomobject]@{ Name = 'logdir-mutex'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('FAIL gate-logdir', 'PASS dotnet-test', 'DOTNET-SDK version=', 'GATE PASS'); Holder = 'long'; WaitMinutes = '0.05'; Seed = 'stale'; Present = @('.gate-logdir', 'stale-old-run.txt', 'inventory\dotnet.jsonl', 'trx\Old\net10.0_x64\old.trx'); Absent = @('dotnet-test.log') }
+        # Ticket 3.28 (AD-20, "Report of the gate"): the line `DOTNET-SDK version=<x>` stands after MAP and before the verdict; a read error is `n/a` and changes neither the verdict nor the exit code.
+        # dotnet-version-error: the stub of `dotnet --version` writes to stderr and ends with code 1 (the SDK of global.json is not installed); the text is only in dotnet-version.log.
+        # dotnet-version-missing: the program does not exist, so the process does not start. dotnet-version-garbage: code 0 but two lines, so no version.
+        [pscustomobject]@{ Name = 'dotnet-version-error'; Stub = 'dotnet-version-error'; Exit = 'zero'; Has = @('DOTNET-SDK version=n/a', 'GATE PASS'); Not = @('FAIL ', 'DOTNET-SDK version=10.0.999-stub', 'the SDK of global.json is not installed'); LogFile = 'dotnet-version.log'; LogHas = 'stub: the SDK of global.json is not installed'; Order = @('MAP covered=', 'DOTNET-SDK version=n/a', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'dotnet-version-missing'; Stub = 'dotnet-version-missing'; Exit = 'zero'; Has = @('DOTNET-SDK version=n/a', 'GATE PASS'); Not = @('FAIL ', 'DOTNET-SDK version=10.0.999-stub') }
+        [pscustomobject]@{ Name = 'dotnet-version-garbage'; Stub = 'dotnet-version-garbage'; Exit = 'zero'; Has = @('DOTNET-SDK version=n/a', 'GATE PASS'); Not = @('FAIL ', 'DOTNET-SDK version=10.0.999-stub') }
     )
     $base = Join-Path ([System.IO.Path]::GetTempPath()) ('run-gates-selftest-' + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $base -Force)
@@ -1336,6 +1380,9 @@ try {
             $mapResult = @($results | Where-Object { $_.Name -eq 'coverage-map' })[0].Map
             if ($null -ne $mapResult) { Write-Host ('MAP covered={0} live-only={1} gap={2}' -f $mapResult.Covered, $mapResult.LiveOnly, $mapResult.Gap) }
             else { Write-Host 'MAP covered=n/a live-only=n/a gap=n/a' }
+            # Ticket 3.28: the SDK of this run, one call after the steps; the value is for the line only and is not in the verdict or in $gateExit.
+            $sdkVersion = Get-DotnetSdkVersion -Folder $LogDir
+            Write-Host ('DOTNET-SDK version={0}' -f $sdkVersion)
             $allPass = @($results | Where-Object { -not $_.Ok }).Count -eq 0
             if ($allPass -and $known -and $trxResult.Failed -eq 0 -and $trxResult.Skipped -eq 0) { Write-Host 'GATE PASS'; $gateExit = 0 }
             else { Write-Host 'GATE FAIL' }

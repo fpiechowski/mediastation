@@ -76,6 +76,48 @@ public class RunGatesScriptTests
     }
 
     [Fact]
+    public void The_DOTNET_SDK_line_is_reported_once_after_MAP_and_before_GATE_and_cannot_change_the_verdict_or_the_exit_code()
+    {
+        var script = ReadScript();
+
+        // Ticket 3.28 (AD-20, "Report of the gate"): the report literal, not the expected lines of -SelfTest. The line stands after MAP and before the verdict.
+        Assert.Single(Regex.Matches(script, Regex.Escape("'DOTNET-SDK version={0}'")));
+        var mapLine = script.IndexOf("'MAP covered={0} live-only={1} gap={2}'", StringComparison.Ordinal);
+        var sdkLine = script.IndexOf("'DOTNET-SDK version={0}'", StringComparison.Ordinal);
+        var gatePass = script.IndexOf("Write-Host 'GATE PASS'", StringComparison.Ordinal);
+        Assert.True(mapLine >= 0 && mapLine < sdkLine && sdkLine < gatePass, "the DOTNET-SDK report line must be in the script after the MAP line and before 'GATE PASS'.");
+
+        // One call of dotnet --version for each run: one argument literal, and one call of the function in the main body (after the exit of -SelfTest).
+        Assert.Single(Regex.Matches(script, Regex.Escape("'--version'")));
+        var mainStart = script.IndexOf("if ($SelfTest) { exit (Invoke-SelfTest) }", StringComparison.Ordinal);
+        Assert.True(mainStart >= 0, "the main body must start after the exit of -SelfTest.");
+        var calls = Regex.Matches(script[mainStart..], Regex.Escape("Get-DotnetSdkVersion "));
+        Assert.Single(calls);
+        Assert.Contains("$sdkVersion = Get-DotnetSdkVersion ", script[mainStart..], StringComparison.Ordinal);
+
+        // The version is for the report line only: it is in no line of the verdict and not in the exit code.
+        var versionLines = script.Split('\n').Where(line => line.Contains("$sdkVersion", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(2, versionLines.Length);
+        Assert.DoesNotContain(versionLines, line => line.Contains("GATE PASS", StringComparison.Ordinal) || line.Contains("GATE FAIL", StringComparison.Ordinal) || line.Contains("$gateExit", StringComparison.Ordinal));
+
+        // The function turns every error into n/a: it has a catch, and no step row and no new step name for the call.
+        var body = FunctionBody(script, "Get-DotnetSdkVersion");
+        Assert.Contains("catch { return 'n/a' }", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("dotnet-version", string.Join("\n", StepLines()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_self_test_has_the_cases_of_the_DOTNET_SDK_line()
+    {
+        var script = ReadScript();
+
+        foreach (var name in new[] { "dotnet-version-error", "dotnet-version-missing", "dotnet-version-garbage" })
+        {
+            Assert.Single(Regex.Matches(script, Regex.Escape($"Name = '{name}'")));
+        }
+    }
+
+    [Fact]
     public void The_report_lines_and_the_default_mutex_name_are_in_the_script()
     {
         var script = ReadScript();
