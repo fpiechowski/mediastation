@@ -86,7 +86,7 @@ The map test prints these lines for the Desktop classes (the first two are the t
 - `FAIL map: the folder of the tests <dir> does not exist` (and no bijection)
 - `FAIL tests: <path> is not readable: <message>` (a file below the tests folder that cannot be read; `<where>` is `tests`)
 
-An item of a Desktop class is `live-only`: the observation needs a real desktop session. Its `reason` says what the class observes, and its `run` is `dotnet test MediaStation.slnx --filter "Category=Desktop"` (the live run of the Desktop tests, L5, one run for every class). The gaps of the reader (a nested class, a trait through a base class or a constant, a generic class) are in `DW-NEW-3.20-1`.
+An item of a Desktop class is `live-only`: the observation needs a real desktop session. Its `reason` says what the class observes, and its `run` is `dotnet test MediaStation.slnx --filter "Category=Desktop"` (the live run of the Desktop tests, L5, one run for every class). The gaps of the reader (a nested class, a trait through a base class or a constant, a generic class) are in `DW-442`.
 
 ## The STEP line
 

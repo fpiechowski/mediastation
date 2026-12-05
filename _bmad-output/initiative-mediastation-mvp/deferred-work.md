@@ -4769,7 +4769,7 @@ reason: AD-22 każe uruchomić każdy check najwyżej raz na bieg. Ten check ma 
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
 status: open
 
-### DW-NEW-3.20-1: Czytnik klas `Desktop` testu mapy czyta tylko nagłówek typu najwyższego poziomu: lista może różnić się od listy platformy testów.
+### DW-442: Czytnik klas `Desktop` testu mapy czyta tylko nagłówek typu najwyższego poziomu: lista może różnić się od listy platformy testów.
 origin: 3.20 (pozycje desktop: i bijekcja w teście mapy), 2026-12-05 (auto), Plan 3.20; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/test-coverage-map.ps1` (`Get-DesktopClassNames`, `Get-DesktopClasses`), `tools/coverage-map.json` (pozycje `desktop:`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-pozycje-desktop-dla-klas-desktop-i-bijekcja-w-tescie-mapy-plan.md` (`## Design Notes`)
