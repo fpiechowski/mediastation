@@ -3,19 +3,26 @@ title: 'Kroki i mapa: check-netflix-dpad (bez $ExcludedSteps i adaptacja check-d
 type: feature
 ticket: 16
 created: '2026-12-05'
-status: ready-for-dev
+status: built
 baseline_revision: '574bd7360d2a042b50c066293a2ec5ab76f8ac5b'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      `tools/run-check-selftests.ps1` nie ma testu w repo (macierz 6 wierszy sprawdził jednorazowy skrypt dev).
+    evidence: |-
+      Przed 3.16 runner też nie miał testu, a AC 4 planu każe jednorazowy skrypt. Macierz przeszła w 5.1 i w pwsh (`3.16-dev-runner.log`). Regres parsowania pokazałby się tylko jako zła linia `CASE` w `-SelfTest` checków dpad i osk, które uruchamiają same zielone skrypty dzieci.
+    location: >-
+      tools/run-check-selftests.ps1
+    severity: low
 ---
 
 <intent-contract>
@@ -152,14 +159,14 @@ Numery linii na `574bd73`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-netflix-dpad/verdict.ps1` -- nowy plik: strażnik, cztery funkcje przeniesione słowo w słowo, `Get-MapExclusions`, `Get-DpadStepResults` -- limit 600 linii, czyste reguły dla `check-dpad-verdict`.
-- [ ] `tools/check-netflix-dpad.ps1` -- `$Steps`, `$stepLedger`, `Write-DpadSteps`, `-StepReason`, `verdict.ps1` w `$dpadFiles` i dot-source, odczyt mapy, `$mapExcluded`, wywołanie na końcu, nagłówek; bez `$ExcludedSteps` -- protokół kroków i jeden właściciel wykluczenia (AD-22).
-- [ ] `tools/check-netflix-dpad/steps-14-watch-keys.ps1` -- linia komentarza 87 -- tekst bez starej listy.
-- [ ] `tools/check-dpad-verdict.ps1` -- wyciąganie z plików, `old-list-gone`, `map-list`, `map-exclusions:`, `steps:`, `record-steps*`, `stop-step-reasons`, `$mapExcluded` w nagraniu, nagłówek -- przypadki pola `excluded` w miejscu przypadków listy.
-- [ ] `tools/run-check-selftests.ps1` -- linie `CASE` przez `Write-CaseResult`, przypadek `<plik>: exit` -- `-SelfTest` na `Write-CaseResult` (AD-20).
-- [ ] `tools/coverage-map.json` -- 20 pozycji z Design Notes -- bijekcja kroków (R1).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- `Update` DW-127, wpis `DW-NEW-3.16-1` -- ślad decyzji.
-- [ ] Ten plan -- liczby „po”, zapis poleceń i bramki -- dowód.
+- [x] `tools/check-netflix-dpad/verdict.ps1` -- nowy plik: strażnik, cztery funkcje przeniesione słowo w słowo, `Get-MapExclusions`, `Get-DpadStepResults` -- limit 600 linii, czyste reguły dla `check-dpad-verdict`.
+- [x] `tools/check-netflix-dpad.ps1` -- `$Steps`, `$stepLedger`, `Write-DpadSteps`, `-StepReason`, `verdict.ps1` w `$dpadFiles` i dot-source, odczyt mapy, `$mapExcluded`, wywołanie na końcu, nagłówek; bez `$ExcludedSteps` -- protokół kroków i jeden właściciel wykluczenia (AD-22).
+- [x] `tools/check-netflix-dpad/steps-14-watch-keys.ps1` -- linia komentarza 87 -- tekst bez starej listy.
+- [x] `tools/check-dpad-verdict.ps1` -- wyciąganie z plików, `old-list-gone`, `map-list`, `map-exclusions:`, `steps:`, `record-steps*`, `stop-step-reasons`, `$mapExcluded` w nagraniu, nagłówek -- przypadki pola `excluded` w miejscu przypadków listy.
+- [x] `tools/run-check-selftests.ps1` -- linie `CASE` przez `Write-CaseResult`, przypadek `<plik>: exit` -- `-SelfTest` na `Write-CaseResult` (AD-20).
+- [x] `tools/coverage-map.json` -- 20 pozycji z Design Notes -- bijekcja kroków (R1).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- `Update` DW-127, wpis `DW-NEW-3.16-1` -- ślad decyzji.
+- [x] Ten plan -- liczby „po”, zapis poleceń i bramki -- dowód.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when `tools/check-dpad-verdict.ps1` biegnie w 5.1 i w pwsh, then exit 0, 107 linii `CASE PASS`, każda nazwa raz, 0 `CASE FAIL`, `All verdict cases passed.`; z `-BreakCase 'steps: a full run'` exit 1.
@@ -176,9 +183,54 @@ Numery linii na `574bd73`.
 
 ## Implementation Notes
 
+- 2026-12-05, Dev 3.16 (bmad-build-auto, `3.16 full`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Baza `574bd7360d2a042b50c066293a2ec5ab76f8ac5b`. Commity kodu: `749d687` (zmiana) i `a80d251` (poprawki po przeglądzie).
+- Pliki: `tools/check-netflix-dpad/verdict.ps1` (nowy, 190 linii: cztery funkcje przeniesione słowo w słowo, `Get-MapExclusions`, `Get-DpadStepResults`); `tools/check-netflix-dpad.ps1` (543 linie: `$Steps`, `$stepLedger`, `Write-DpadSteps`, `Stop-CouldNotRun -StepReason`, odczyt mapy, `$mapExcluded`, nagłówek; bez `$ExcludedSteps`); `tools/check-netflix-dpad/steps-14-watch-keys.ps1` (jedna linia komentarza); `tools/check-dpad-verdict.ps1` (107 przypadków); `tools/run-check-selftests.ps1` (linie `CASE` przez `Write-CaseResult`); `tools/coverage-map.json` (20 pozycji); `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (linia `Update` w DW-127, wpis `DW-NEW-3.16-1`); `tools/check-dpad-login-step.ps1` (patrz niżej).
+- Odstępstwa od planu i decyzje (2026-12-05 (auto)):
+  1. **`tools/check-dpad-login-step.ps1` (luka planu).** Ten skrypt wyciąga `Get-DpadVerdict`, `Find-StepExclusion` i `Test-StepCovered` z AST `tools/check-netflix-dpad.ps1`. Po przeniesieniu funkcji do `verdict.ps1` dostał zmienioną ścieżkę tych trzech wywołań (i dwie linie opisu). Bez tego `-SelfTest` checku dpad (AC 2) by nie przeszedł. Inne skrypty testowe checku (`check-watch-keys-prompt`, `check-dpad-title-steps`, `check-run-entries`) nie czytają przeniesionych funkcji (`git grep`; 472 przypadki dzieci zielone).
+  2. **`$Steps` w `check-dpad-verdict.ps1` przez `Set-Variable`.** Test mapy (`tools/test-coverage-map.ps1`) czyta każdy `tools/check-*.ps1` w poszukiwaniu przypisania `$Steps` na najwyższym poziomie i wymaga pozycji mapy na krok. Zwykłe przypisanie w tym self-teście dawało `FAIL check-dpad-verdict: $Steps must be a literal`. Self-test czyta literał z AST checku i ustawia `$Steps` przez `Set-Variable -Scope Script`, bo wyciągnięte funkcje czytają `$Steps` z tego zakresu.
+  3. **`Get-DpadStepResults`: krok „wszedł” i „stanął” przez `Test-StepCovered`.** Plan mówi „numerowany `s` spoza `-Entered`” i „`s` = `-StoppedIn`”. Kod liczy też podkrok (`13e` należy do `13`), tak jak reguła problemu kroku. Dla ids 1-17 wynik jest ten sam co w planie; nadzbiór jest bezpieczniejszy, gdy kiedyś `Enter-Step` dostanie podkrok.
+  4. **`$mapCheck` w `try`.** Po przeglądzie (ECH1) instrukcja odczytu mapy łapie wyjątek `ReadAllText` i daje problem `the map cannot be read: ...`, więc brakujący plik też kończy się linią `map: ...` i kodem 1. Plan podawał instrukcję bez `try`; reszta (jedno przypisanie `$mapExcluded`, `-Steps $Steps`) bez zmian.
+  5. **Nazwy zmiennych.** PowerShell nie rozróżnia wielkości liter: `$entered` w `Get-DpadStepResults` nadpisałby parametr `$Entered`, a `$steps` kolidowałoby z `$Steps`. Kod używa `$reached`, a self-test `$stepId` i `$dpadStepList`.
+  6. **Przypadki w `check-dpad-verdict.ps1`.** `record-steps` ma po przeglądzie trzy biegi: przerwany w kroku 6, po jednym fakcie luki naraz (2, 14, 15, 17) i zatrzymany w kroku 12 na limicie, więc zamiana nazw faktów w wywołaniu skryptu daje `CASE FAIL`. `map-exclusions: the verdict` uruchamia instrukcje startu skryptu na pliku mapy z `excluded`, na wadliwej mapie i na brakującym pliku. Próby mutacji (zamiana `NoGate` z `LoginGap`, brak `-Steps $Steps`) dały `CASE FAIL`; kopia w `%TEMP%` usunięta.
+  7. **Bramka.** Pierwszy bieg (`-Ref 3.16-dev-1`, commit `749d687`) przerwałem po przeglądzie, bo poprawki zmieniły kod; `3.16-dev-test-gate-interrupted.log` (bez czerwonych kroków do przerwania). Bieg do zapisu: `-Ref 3.16-dev-2`, commit `a80d251`. Bieg czekał na `Local\MediaStation.Gate`, bo bramka innej sesji trzymała mutex; po zwolnieniu przeszedł.
+- Zaskoczenia: `Write-CaseResult` w runnerze nie dopuszcza powtórzonej nazwy (ledger), więc runner łapie wyjątek i liczy go jako porażkę, a nie przerywa biegu; w biegach 0 powtórzeń. Skrypt Pythona i polecenia z `\` w powłoce traciły podwójny ukośnik (dotyczy tylko narzędzi dev w `%TEMP%`, nie repo).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+Lensy: `blind-hunter` (BH1-BH12), `edge-case-hunter` (ECH1-ECH4), `verification-gap` (VG1-VG2 i dwa w „Other findings”: VG3, VG4), `intent-alignment` (IA1-IA7: opis rozbieżności). Wykonane poprawki (6 wpisów `patch`, wszystkie `low`): BH5, BH6, BH8, ECH1 z ECH4, VG1, VG4; jeden `defer` (VG2). Commit poprawek: `a80d251`.
+
+### 2026-12-05 — Review pass
+- verdicts: 27 findings — high 0, medium 0, low 14, false 13, maybe-false 0
+- findings:
+  - `[false]` `[reject]` BH1: powody `limit` i `no-session` zależą od tekstu komunikatu (`StartsWith`) — komunikat w plikach kroków i test mają ten sam tekst; zmiana tekstu w kroku zmieniłaby też wynik `steps: the limit screen in step 12` dopiero po zmianie testu, więc to nie jest ukryta regresja; wzorzec z 3.15 (`Get-NetflixStepReason`). Test czytający teksty z plików kroków dodawałby przypadek i zmieniał liczby AC.
+  - `[false]` `[reject]` BH2: `Write-DpadSteps` ma 20 wywołań na sztywno — celowo (AST bijekcji w teście mapy i strażnik 3.22 czytają skrypt); dryf łapią `3.11-ast-steps.ps1`, test mapy i każdy przypadek `steps:` przez `Get-StepLineProblems -Steps $Steps`.
+  - `[low]` `[reject]` BH3: brak przypadku `no-profile` w `steps:` — powód `no-profile` pokrywa `stop-step-reasons` (mapowanie wywołań) i moduł go zna; nowy przypadek zmieniłby liczbę 107 z AC.
+  - `[low]` `[reject]` BH4: `Get-MapExclusions` przyjmuje JSON `null`, `{}` i mapę bez `items` bez problemu — skutek to brak wykluczeń, więc znany czerwony krok liczy się jako błąd (kod 1, nie ukryty); kształt mapy sprawdza test mapy w bramce. Strażnik dodałby gałąź bez realnego skutku.
+  - `[low]` `[patch]` BH5: nagłówek skryptu opisuje wykluczenie podkroku (`13` kryje `13e`, własny `Enter-Step`) obok reguły „cały numerowany krok” z mapy — poprawiony tekst: opis dotyczy czystej `Find-StepExclusion`, mapa ma tylko całe kroki (DW-NEW-3.16-1). Przypadki `Find-StepExclusion` zostają (plan: „pozostałe przypadki bez zmian”).
+  - `[low]` `[patch]` BH6: opis `-SelfTest` mówi `CASE <script>: <case>`, a wyjście ma `CASE PASS|FAIL|SKIP <script>: <case>` — tekst poprawiony. Druga część uwagi (`name` wpisu to `id` pozycji) to decyzja planu (linia werdyktu wskazuje pozycję mapy).
+  - `[false]` `[reject]` BH7: linia `STEP` pokazuje `FAIL` dla kroku wykluczonego, a `VERDICT` kod 0 — celowo: schemat mapy (linia 29) mówi, że linię `STEP` czyta skrypt żywego biegu i on stosuje `excluded`; rekord `summary` ma zostać bez zmian (plan, Never).
+  - `[low]` `[patch]` BH8: nagłówek mówi, że każdy bieg drukuje 20 linii, a `missing <plik>`, `parse errors`, `map: ...` i wyjątek poza `try` nie drukują żadnej — nagłówek dopisuje te wyjątki (DW-431).
+  - `[low]` `[reject]` BH9: powtórzona nazwa przypadku zwiększa `$failed` o 1 za przypadek, nie za skrypt, więc podsumowanie „N of M test scripts” może mieć N większe niż M — dziś żaden skrypt nie powtarza nazwy (0 powtórzeń w biegach), a poprawka to osobny licznik i gałąź; wynik i tak jest `SELFTEST FAIL`, kod 1.
+  - `[false]` `[reject]` BH10: `LastIndexOf(': ')` dzieli linię `CASE SKIP` — reguła modułu: powód nie ma dwukropka, więc ostatni `: ` dzieli dobrze także nazwę z dwukropkiem; liczenie `SKIP` do `n` i „brak PASS” wynikają z macierzy planu (0 `SKIP` w biegach).
+  - `[false]` `[reject]` BH11: runner nadpisuje `PSModulePath` i importuje moduł — plan każe tak jak checki (linia `PSModulePath` i `Import-Module -Force`); biegi w pwsh 7 i 5.1 przechodzą.
+  - `[low]` `[reject]` BH12: pozycje mapy (`reason` kroku `cleanup` taki sam jak w `check-netflix-playback`, właściciel `epic-kontrakt-strony-headless`) — teksty są z tabeli planu; powód kroku `cleanup` jest ten sam, bo robi to samo; epika istnieje w inicjatywie.
+  - `[low]` `[patch]` ECH1: brak lub blokada `coverage-map.json` rzuca w `ReadAllText` przed `Get-MapExclusions`, więc bez linii `map:` — instrukcja `$mapCheck` łapie wyjątek i daje problem `the map cannot be read: ...`; przypadek `map-exclusions: the verdict` uruchamia instrukcję startu na pliku, na wadliwej mapie i na brakującym pliku.
+  - `[low]` `[reject]` ECH2: mapa `null` albo bez `items` — jak BH4 (kod 1 przy znanym czerwonym kroku, test mapy w bramce).
+  - `[false]` `[reject]` ECH3: dwie pozycje z tym samym `id` i `excluded` dałyby dwa wpisy — test mapy (`the id is used twice`) odrzuca powtórzone `id` w bramce.
+  - `[low]` `[patch]` ECH4: nagłówek twierdzi, że nieczytelna mapa daje linię `map:` — ten sam korzeń co ECH1, naprawiony razem.
+  - `[low]` `[patch]` VG1: instrukcje startu (`$mapCheck`, `if ... exit 1`, `$mapExcluded =`) bez testu — przypadek `map-exclusions: the verdict` wyciąga je z AST skryptu i uruchamia na pliku mapy z `excluded`, na mapie z błędnym wpisem i na brakującym pliku, a `if` sprawdza statycznie (`'map: '` i `exit 1`); próba mutacji (bez `-Steps $Steps`) daje `CASE FAIL`.
+  - `[low]` `[defer]` VG2: `tools/run-check-selftests.ps1` nie ma testu w repo — to była luka przed zmianą (runner nigdy nie miał testu); plan (AC 4) każe jednorazowy skrypt dev, nie test w repo; zapisany w `deferred` planu. Macierz 6 wierszy przeszła w 5.1 i w pwsh (`3.16-dev-runner.log`).
+  - `[low]` `[reject]` VG3 (Other): miejsce wywołania `Write-DpadSteps` (przed `Evidence:`) nie jest sprawdzone przez test — kolejność w skrypcie jest widoczna w AST i w nagłówku; zmiana kolejności nie zmienia kodu wyjścia, a poprawka dodałaby test pozycji.
+  - `[low]` `[patch]` VG4 (Other): `record-steps` wchodzi tylko w kroki 1-6 i nie wykryłby zamienionych nazw faktów (`NoGate` z `LoginGap`) — przypadek ma teraz też bieg z jednym faktem naraz (2, 14, 15, 17) i bieg zatrzymany w kroku 12 na limicie; próba mutacji (zamiana `NoGate` i `LoginGap`) daje `CASE FAIL record-steps`.
+  - `[false]` `[reject]` IA1: `excluded` dla DW-96 nie ma w mapie — decyzja planu (Ticket Lead 2026-12-05 (auto)): DW-96 i DW-94 są zamknięte od 7.27, a wpis ukryłby regresję kroku 5 w żywym biegu; pole i jego przypadki są (`map-exclusions:`).
+  - `[false]` `[reject]` IA2: stare przypadki `Get-DpadVerdict` dalej mają listy ręczne z `problem` i podkrokiem — plan: „pozostałe przypadki bez zmian”; funkcje werdyktu zachowują te reguły (DW-NEW-3.16-1 opisuje brak źródła w mapie).
+  - `[false]` `[reject]` IA3: ticket mówi o krokach 1-14, kod ma 1-17 plus `setup`, `cleanup`, `end` — opis ticketu jest nieaktualny od 7.31 (Design Notes, „20 kroków”).
+  - `[false]` `[reject]` IA4: nowe wyjście 1 przy złej mapie i linie `STEP` — to wymagania planu i AD-22, a istniejące kody wyjścia i kryteria PASS nie zmieniły się (tabela „Kody wyjścia przed i po”).
+  - `[false]` `[reject]` IA5: zakres poza nazwanymi plikami (`verdict.ps1`, wspólny runner, `check-dpad-login-step.ps1`, `deferred-work.md`) — `verdict.ps1` i runner są w planie; `check-dpad-login-step.ps1` bierze trzy funkcje z pliku skryptu, więc po ich przeniesieniu musiał dostać nową ścieżkę (luka planu, zmiana tylko ścieżki; zapis w Implementation Notes); żaden inny test nie czyta przeniesionych funkcji (`git grep`, 472 przypadki zielone).
+  - `[false]` `[reject]` IA6: wynik `grep ExcludedSteps tools` nieweryfikowalny z diffu — `git grep -n ExcludedSteps -- tools` daje jedno trafienie, komentarz w `tools/check-dpad-verdict.ps1` (`3.16-dev-moved.log`).
+  - `[false]` `[reject]` IA7: strażnik `verdict.ps1` (`InvocationName -ne '.'`) nie jest uruchamiany przez test — przypadek `split-files` sprawdza, że pierwsza instrukcja pliku to strażnik o tym tekście (jak w 12 innych plikach); wykonanie strażnika to ten sam wzorzec bez zmian.
 
 ## Design Notes
 
@@ -250,6 +302,18 @@ Razem 15 `live-only` i 5 `gap`. Mapa po zmianie: 198 pozycji, `MAP covered=2 liv
 | pliki `tools/check-netflix-dpad/` | 12 | 13 |
 | mapa | 178 pozycji, `MAP covered=2 live-only=150 gap=26` | 198, `MAP covered=2 live-only=165 gap=31` |
 
+**Liczby po zmianie** (dev, ran on ALDER, na `a80d251`; „po (plan)” z tabeli wyżej sprawdzone w biegach):
+
+| Co | Po (plan) | Po (dev, z biegów) |
+|---|---|---|
+| kroki `check-netflix-dpad` | 20, bez `$ExcludedSteps` | 20; `git grep -n ExcludedSteps -- tools`: 1 trafienie, komentarz w `check-dpad-verdict.ps1` |
+| `check-dpad-verdict` (5.1 i 7) | 107 `CASE PASS` | 107 `CASE PASS`, 0 `CASE FAIL`, 0 powtórzeń |
+| `check-netflix-dpad -SelfTest` (5.1 i 7) | 477 `CASE PASS`, `472 cases in 5 test scripts` | 477, 0 `ok   `, 0 `FAIL `, `SELFTEST PASS: check-netflix-dpad: 472 cases in 5 test scripts` |
+| `check-osk-netflix -SelfTest` (5.1 i 7) | 282 `CASE PASS`, `280 cases in 2 test scripts` | 282, `SELFTEST PASS: check-osk-netflix: 280 cases in 2 test scripts` |
+| pliki `tools/check-netflix-dpad/` | 13 | 13 (`dpad-files-found (13 check-netflix-dpad/*.ps1)`) |
+| mapa | 198, `MAP covered=2 live-only=165 gap=31` | 198, `MAP covered=2 live-only=165 gap=31` |
+| bramka | `DOTNET passed=6087`, `RUNNER selftest passed=4144`, `RUNNER check passed=1278 skipped=30`, `CHECKS runs=14` | te same liczby, `GATE PASS` |
+
 ## Verification
 
 Verification stage: off (`verification stage off`). Live checks: off.
@@ -287,6 +351,31 @@ Verification stage: off (`verification stage off`). Live checks: off.
 | `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.11-ast-steps.ps1 -Files tools/check-netflix-dpad.ps1` | 1 | `declarations=0` (stan przed zmianą), `ASTSTEPS FAIL: 1 file(s)` |
 | `git grep -n ExcludedSteps -- tools tests web` | 0 | 17 trafień: `check-dpad-verdict.ps1` 10, 23, 175, 176, 177, 469, 551; `check-netflix-dpad.ps1` 64, 86, 104, 241, 315, 403, 557, 569, 591; `steps-14-watch-keys.ps1` 87 (komentarz 214 nie nazywa listy); `tests/` i `web/` 0 |
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home, na `a80d251dc8e2fd985e9d2c860ce27366acbcb8f8`; kod: `749d687` i `a80d251`; logi w `%TEMP%\mediastation-briefs\`; czasy z `Stopwatch`, baza z biegów planu):**
+
+| Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|
+| `git merge-base --is-ancestor 574bd7360d2a042b50c066293a2ec5ab76f8ac5b HEAD` | 0 | worktree na bazie |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-dpad-verdict.ps1` (`3.16-dev-test-1.log`) | 0 | 107 `CASE PASS`, 0 `CASE FAIL`, 0 powtórzeń, `All verdict cases passed.`, 6,20 s (baza 3,2 s); czerwonych brak |
+| `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check-dpad-verdict.ps1` (`3.16-dev-test-2.log`) | 0 | jw., 5,77 s |
+| `pwsh ... tools/check-dpad-verdict.ps1 -BreakCase 'steps: a full run'` (`3.16-dev-test-3.log`) | 1 | 106 `CASE PASS`, 1 `CASE FAIL` (`steps: a full run`), `FAILED: 1 case(s)` |
+| `powershell ... tools/check-netflix-dpad.ps1 -SelfTest` (`3.16-dev-test-4.log`) | 0 | 477 `CASE PASS` (472 przypadki dzieci i 5 `<plik>: exit`), 0 `CASE FAIL`, 0 `SKIP`, 0 linii `ok   ` i `FAIL `, 0 powtórzeń, `SELFTEST PASS: check-netflix-dpad: 472 cases in 5 test scripts`, 151,38 s (baza 146,4 s; +5,0 s) |
+| `pwsh ... tools/check-netflix-dpad.ps1 -SelfTest` (`3.16-dev-test-5.log`) | 0 | jw., 147,96 s (baza 144,7 s; +3,3 s) |
+| `powershell ... tools/check-osk-netflix.ps1 -SelfTest` (`3.16-dev-test-6.log`) | 0 | 282 `CASE PASS` (280 i 2 `exit`), 0 `CASE FAIL`, `SELFTEST PASS: check-osk-netflix: 280 cases in 2 test scripts`, 22,55 s (baza 23,3 s) |
+| `pwsh ... tools/check-osk-netflix.ps1 -SelfTest` (`3.16-dev-test-7.log`) | 0 | jw., 23,43 s (baza 22,6 s; +0,8 s) |
+| `%TEMP%\mediastation-briefs\3.16-runner.ps1` w `pwsh` i w `powershell` (`3.16-dev-runner.log`) | 0, 0 | 6 wierszy macierzy runnera (dziecko zielone, z FAIL, exit 0 z FAIL, exit 0 bez PASS, SKIP, brak pliku): każdy daje oczekiwane linie i kod, 0 linii `ok   ` i `FAIL `, `RUNNER PASS` |
+| `3.11-ast-steps.ps1 -Files tools/check-netflix-dpad.ps1` w `pwsh` i w `powershell`; z `-Replace "Write-StepResult -Id 'end'" -With "Write-StepResult -Id 'x'"` w `pwsh` (`3.16-dev-ast.log`) | 0, 0, 1 | `declarations=1`, 20 kroków, `missing=[]`, `ASTSTEPS PASS`; ujemny: `missing=[end]`, `ASTSTEPS FAIL: 1 file(s)` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (`3.16-dev-test-8.log`) | 0 | 166 `CASE PASS`, `dpad-files-found (13 check-netflix-dpad/*.ps1)`, `stop-functions`, `lock-callers`, `lock-required`, `module-calls-exported` zielone, `All module cases passed.` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` (`3.16-dev-test-9.log`) | 0 | jw. |
+| `tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.15-merge-gate\inventory` w 5.1 i w `pwsh`; `-SelfTest` w obu; kopie `a`, `b`, `c` (`3.16-map-neg.ps1`; `3.16-dev-map-neg.log`) | 0 (6 poleceń); kopie 1, 1, 0 | `MAP covered=2 live-only=165 gap=31`, `MAPTEST PASS`, `SELFTEST PASS: 86 cases`; kopia `a` (bez `check-netflix-dpad#end`): jedna linia `FAIL check-netflix-dpad#end: the step has no item in the map`; kopia `b` (`check-netflix-dpad#18`): jedna linia `FAIL check-netflix-dpad#18: ...`; kopia `c`: `MAPTEST PASS`; folder w `%TEMP%` usunięty |
+| `git grep -n ExcludedSteps -- tools`; `git diff 574bd73 --stat -- tools/check-netflix-dpad/`; `3.16-moved.ps1` (AST: tekst czterech funkcji z `574bd73` i z `verdict.ps1`); `3.16-bytes.ps1` (`3.16-dev-moved.log`) | 0 | jedno trafienie (komentarz w `tools/check-dpad-verdict.ps1`); zmienione: nowy `verdict.ps1` i linia komentarza 87 `steps-14-watch-keys.ps1`; różni się tylko linia komentarza o liście w `Get-DpadVerdict` (`MOVED PASS`); bajty: brak BOM, 0 znaków spoza ASCII, CRLF (`\n` = `\r\n`) w 7 plikach, `check-netflix-dpad.ps1` 543 linie, `verdict.ps1` 190 (`BYTES PASS`) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.16-dev-2` (`3.16-dev-test-10.log`; folder `3.16-dev-2-gate` nie istniał) | 0 | `GATE PASS`; `DOTNET passed=6087 failed=0 skipped=0 desktopExcluded=110`, `RUNNER selftest passed=4144 failed=0 skipped=0`, `RUNNER check passed=1278 failed=0 skipped=30`, `CHECKS runs=14 failed=0 desktopExcluded=30`, `MAP covered=2 live-only=165 gap=31`; `selftests` 455,7 s (baza 451,9 s), `dotnet-test` 270,3 s, `coverage-map` 4,3 s; czerwonych kroków brak. Bieg czekał na `Local\MediaStation.Gate` (bramka innej sesji) |
+| `pwsh ... tools/run-gates.ps1 -Ref 3.16-dev-1` (commit `749d687`; `3.16-dev-test-gate-interrupted.log`) | przerwany | zatrzymany przeze mnie po przeglądzie (poprawki zmieniły kod); do tej chwili wszystkie kroki `PASS` |
+
+AC 11 (czas): `check-dpad-verdict` +3,0 s (6,2 s), `-SelfTest` dpad +5,0 s i +3,3 s, osk -0,8 s i +0,8 s: każdy najwyżej o ok. 5 s. Osobnego `dotnet test` dev nie uruchamiał: krok `dotnet-test` bramki to `dotnet test --filter "Category!=Desktop"`, raz (`DOTNET passed=6087`).
+
+**Live (not-applicable: live checks off), wynik dev:** wszystkie cztery pozycje powyżej: `not-applicable`, powód `live checks off`. Żaden żywy check, aplikacja ani Edge z oknem nie biegły; użyto tylko `-SelfTest` i czystych checków.
+
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest` i czystymi checkami. Liczby bazowe bramki pochodzą z `3.15-merge-gate.log` (`RUNNER selftest passed=2626`, `RUNNER check passed=1212 skipped=30`, `DOTNET passed=6087`, `MAP covered=2 live-only=150 gap=26`, `selftests` 451,9 s, `GATE PASS`). Czasy zmierzył `Stopwatch` w tym samym biegu.
 
 ## Auto Run Result
@@ -296,3 +385,15 @@ Status: ready-for-dev. Etap planu (bmad-build-auto, `3.16 full. Halt after plann
 Decyzje (auto), szczegóły w Design Notes: mapa bez `excluded` (DW-96 i DW-94 są zamknięte, lista jest pusta; Ticket Lead może to odwrócić); check buduje listę wykluczeń z pola `excluded` mapy (`Get-MapExclusions`), a linia `STEP` jej nie zna; 20 kroków (`setup`, `1`–`17`, `cleanup`, `end`); cztery funkcje werdyktu przechodzą do nowego `tools/check-netflix-dpad/verdict.ps1` (limit 600 linii); wspólny runner `run-check-selftests.ps1` przechodzi na `Write-CaseResult` także dla `check-osk-netflix` (3.18); 15 pozycji `live-only` i 5 `gap`; linia `Update` w DW-127 i wpis `DW-NEW-3.16-1`; dev uruchamia bramkę raz ze świeżym `-Ref`, bo zmiana runnera zmienia inwentarz kroku `selftests`.
 
 Biegi planu: `%TEMP%\mediastation-briefs\3.16-plan-test-1..7.log` (wszystkie exit 0, czerwonych testów brak; tabela w `## Verification`). Etap planu nie zmienił kodu, nie uruchomił `dotnet test`, bramki ani żywego checku.
+
+### Dev (bmad-build-auto, `3.16 full`), 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+
+Status: built. Baza `574bd7360d2a042b50c066293a2ec5ab76f8ac5b`; commity kodu `749d687` i `a80d251`.
+
+- Zmiana: `check-netflix-dpad` ma `$Steps` (20 kroków) i drukuje linie `STEP` przez `Write-DpadSteps` (reguły w `Get-DpadStepResults`); `$ExcludedSteps` zniknął, wykluczenie czyta `Get-MapExclusions` z pola `excluded` mapy (dziś 0 wpisów); cztery funkcje werdyktu są w nowym `tools/check-netflix-dpad/verdict.ps1` słowo w słowo; `check-dpad-verdict` ma 107 przypadków (33 nowe); wspólny runner `-SelfTest` drukuje linie `CASE` (477 w dpad, 282 w osk); mapa ma 20 nowych pozycji (15 `live-only`, 5 `gap`).
+- Pliki: patrz `## Implementation Notes`. Odstępstwa: `tools/check-dpad-login-step.ps1` dostał nową ścieżkę trzech funkcji (luka planu); `$Steps` w self-teście przez `Set-Variable`; instrukcja odczytu mapy w `try`.
+- Przegląd (`thorough`, 4 lensy): 27 uwag — patch 7 uwag w 6 wpisach (wszystkie `low`), defer 1 (`low`), reject 19 (13 `false`, 6 `low` z powodem w logu); nic nie wróciło do planu (`review_loop_iteration` 0). Szczegóły w `## Review Triage Log`.
+- `followup_review_recommended`: `false`. Zapatchowane wpisy: 6, wszystkie `low`; 0 `high`, 0 `medium`.
+- Weryfikacja: biegi z `## Verification` (rekord w tabeli „dev stage”): wszystkie zielone; bramka `GATE PASS` ze świeżym `-Ref 3.16-dev-2` na `a80d251` i oczekiwanymi liczbami. Pozycje `Live`: `not-applicable`, powód `live checks off`.
+- Ryzyka szczątkowe: (1) żywy bieg `check-netflix-dpad` nie biegł (live checks off): linie `STEP`, odczyt mapy i `Stop-CouldNotRun` sprawdzają przypadki `record-*` i `map-exclusions:` na AST skryptu, nie prawdziwy bieg; (2) kształty bez linii `STEP` (DW-431): wyjątek przed `try`, brak pliku folderu, zła mapa, wyjątek w `end`; (3) `tools/run-check-selftests.ps1` nie ma testu w repo (`deferred`); (4) znak pola `excluded`: mapa wyklucza cały numerowany krok (DW-NEW-3.16-1).
+- Do Ticket Leada (decyzje w ramach (auto), możliwe do odwrócenia): mapa bez `excluded` dla DW-96 (zgodnie z planem); `check-dpad-login-step.ps1` zmieniony (nie był w planie).
