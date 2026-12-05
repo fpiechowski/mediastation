@@ -3,7 +3,7 @@ title: 'Strażnik L0: każdy żywy check ma $Steps, mapa ma wszystkie pozycje'
 type: feature
 ticket: 22
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: 'dfde13f5218e60b66c39b0c1b22f3165c5677026'
 route: full
 route_source: pinned
