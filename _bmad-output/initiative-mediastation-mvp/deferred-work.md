@@ -4741,3 +4741,12 @@ severity: low
 reason: do 3.16 wpis listy mógł mieć podkrok (`13e`) i pole `problem` (prefiks, 13.15). Mapa ma jedną pozycję na krok `$Steps` i `excluded` bez prefiksu, więc znany czerwony problem kroku 14 (np. DW-156) wykluczy cały krok 14 (poza `watch-keys-r5:` i `watch-keys-next-late:`, których `Find-StepExclusion` nigdy nie wyklucza). Funkcje werdyktu to obsługują, brakuje źródła; pole prefiksu to zmiana schematu (architektura)
 owner: epic-zywy-bieg-raz-na-epike (wynik `excluded` żywego biegu)
 status: open
+
+### DW-438: Krok `Check that the tag is on master or a release branch` sprawdza commit `$env:GITHUB_REF`, nie commit checkoutu (`HEAD`).
+origin: ticket backlog-33, niezależny review, 2026-12-05 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/release.yml`, krok `Check that the tag is on master or a release branch` (`git merge-base --is-ancestor $env:GITHUB_REF $branch`)
+source_spec: `_bmad-output/backlog/story-release-yml-tag-spoza-master-i-release-zatrzymuje-workflow-plan.md` (Design Notes, `## Independent review`)
+severity: low (wymaga przesunięcia tagu przez `git push -f` w czasie między pushem a checkoutem albo ponownego biegu po przesunięciu tagu)
+reason: Pakiet powstaje z commitu checkoutu, a krok sprawdza commit, na który wskazuje tag w chwili kroku. Po przesunięciu tagu te commity mogą być różne. Możliwa poprawka: `git merge-base --is-ancestor HEAD $branch` albo asercja `(git rev-parse "$env:GITHUB_REF^{commit}") -eq (git rev-parse HEAD)`; symulator wtedy robi checkout commitu tagu. Plan wybrał `GITHUB_REF` świadomie (Design Notes), więc zmiana to nowa decyzja.
+owner: backlog (Backlog Lead decyduje, czy robi ticket)
+status: open
