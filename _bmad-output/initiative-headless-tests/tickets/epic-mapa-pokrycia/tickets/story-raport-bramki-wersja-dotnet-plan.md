@@ -186,7 +186,7 @@ Dev 3.28, ALDER (płyta B760 Pro RS/D4), 2026-12-05. Commit kodu: `3320834208b2d
 - `followup_review_recommended: false` (0 poprawek `high`, 0 `medium`).
 - Weryfikacja: patrz `## Verification` (zapis biegu i zapis po poprawkach): self-test 5.1 i 7, testy celowane, pełna solucja 6278/0/0, jeden bieg bramki GATE PASS; wszystkie pozycje live `not-applicable` (`live checks off`).
 - Ryzyka resztkowe: brak testu limitu 1 min i jednej linii niebędącej wersją (decyzja planu, ścieżka daje tylko `n/a`); czas `-SelfTest` 282 s (5.1) i 298 s (7), czas przed zmianą nie zmierzony.
-- Otwarte dla góry: AD-20 „Raport bramki” nie wymienia linii `DOTNET-SDK version=`; zmiana architektury idzie do Initiative Leada (Winston), ten ticket jej nie robi. Propozycja wpisu długu `DW-NEW-3.28-1` (nie zapisana w `deferred-work.md`): testy limitu 1 min i jednej linii niebędącej wersją oraz test prawdziwej gałęzi z podstawionym programem (low).
+- Otwarte dla góry: AD-20 „Raport bramki” nie wymienia linii `DOTNET-SDK version=`; zmiana architektury idzie do Initiative Leada (Winston), ten ticket jej nie robi. Propozycja wpisu długu `DW-448` (nie zapisana w `deferred-work.md`): testy limitu 1 min i jednej linii niebędącej wersją oraz test prawdziwej gałęzi z podstawionym programem (low).
 
 (zapis planowania poniżej)
 

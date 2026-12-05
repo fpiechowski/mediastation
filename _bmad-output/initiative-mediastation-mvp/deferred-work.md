@@ -4829,3 +4829,12 @@ severity: low
 reason: Nie są widziane: `import.meta['env']`, `const { env } = import.meta`, `import.meta.hot` (tylko dev server), `apply: 'serve'|'build'` wtyczki Vite, `mode`/`command` w funkcji konfiguracji, `define` w Vite albo esbuild, podmiana `%MODE%`/`%DEV%` w HTML, `process.env['NODE_ENV']`, `const { NODE_ENV } = process.env`, inne klucze `process.env`; pliki `.html` nie są czytane (fikstury to zrzuty obcych stron). Dziś występuje jeden przypadek: wtyczka `devCsp` (`apply: 'serve'`) daje dev serverowi inny CSP niż bundle. To różnica „źródło shella” z AD-20, ale poza rodzajami z jego listy; czy rodzaje rosną, decyduje architektura (Winston).
 owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
 status: open
+
+### DW-448: Linia `DOTNET-SDK version=` w raporcie bramki nie ma testu limitu 1 min, odpowiedzi z jedną linią niebędącą wersją ani prawdziwej gałęzi bez zaślepki.
+origin: 3.28 (raport bramki: wersja dotnet), 2026-12-05 (auto), Epic Lead (wpis zapisany przy scaleniu; plan 3.28 tylko go proponował); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1` (odczyt `dotnet --version`), `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-raport-bramki-wersja-dotnet-plan.md` (`## Design Notes`)
+severity: low
+reason: self-test bramki pokrywa zaślepkę wersji i błąd odczytu (`n/a`), ale nie limit 1 min na wywołaniu `dotnet --version`, nie odpowiedź z jedną linią, która nie jest wersją, i nie prawdziwą gałąź z podstawionym programem. Linia nie wpływa na kod wyjścia, więc skutek błędu to mylący raport, nie czerwona bramka.
+owner: epic-zywy-bieg-raz-na-epike albo następna epika dotykająca `tools/run-gates.ps1` (Epic Lead nie buduje osobnego ticketu)
+status: open
