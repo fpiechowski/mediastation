@@ -84,7 +84,7 @@
             last key, and the step waits up to 8 s; with an open panel or a ring they would move the ring; then `returnSkipped` and
             `exitOffset`, and a problem beyond 10 s), a `watch-keys-stopped` record (`at`, `reason`, `t0`), `keydown` zeroed, /browse
             with cards, and g and h skipped. The run goes on to step 15, so a known red panel is excluded by the step id `14` in
-            `$ExcludedSteps` and not by `run aborted`; `14c` alone does not cover it, because 14c has no `Enter-Step` of its own.
+            the `excluded` field of the map and not by `run aborted`; `14c` alone does not cover it, because 14c has no `Enter-Step` of its own.
             Ticket 13.8 (D4, `Test-WatchVolume` and `Test-WatchTimeline` in steps-14-watch-levels.ps1) goes on after the side panels:
             (20) left, at most 4 times, to `control-volume-*`; (21) OK: `panelKind` `volume`, one inset ring on the slider (`scrubber`),
             0 outer rings, `pageActionResult {target: panel}`, `volume` and `muted` as before; (22) 3 s: `panelHeld` (false stops the step:

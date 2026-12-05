@@ -61,14 +61,16 @@
 
     Evidence (`measurements.jsonl`, screenshots) goes to `logs\netflix-dpad-evidence-<ts>`.
 
-    Known red steps (story 7.26, DW-96): `$ExcludedSteps` below is the one list of steps whose problems are known and tracked
-    elsewhere; empty since story 7.27, which fixed DW-94 (steps 5, 6 and 7 count again), and the comment above it says how to
-    add an entry (`step`, `name`, `dw`) for a newly known red step. Each step header is an
+    Known red steps (story 7.26, DW-96; AD-22 since ticket 3.16): the steps whose problems are known and tracked elsewhere are the
+    `excluded` fields of the items `check-netflix-dpad#<step>` of tools/coverage-map.json, the one owner of the list. The script reads them at
+    the start (`Get-MapExclusions` of check-netflix-dpad/verdict.ps1): an entry is a whole numbered step (never `setup`, `cleanup` or `end`)
+    with a `DW-<n>` entry, and the item's `id` is its name in the verdict. A wrong entry, or a map that cannot be read, prints a line
+    `map: ...` and ends the run with 1 before it starts. No item has the field today: DW-94 and DW-96 are done (story 7.27), so a run counts all
+    steps. To exclude a newly known red step, add `"excluded": "DW-<n>"` to its item and name the entry in the ticket's plan; remove it when the DW is done. Each step header is an
     `Enter-Step`, and every problem belongs to the step that was current when it was raised; problems before step 1 (setup),
-    in `finally` (cleanup) and after it (end, the final identifier search) belong to no step. An exclusion `13` also covers
-    `13e`; `1` does not cover `13`. Live, a problem belongs only to an id passed to `Enter-Step` (today 1-17), so a sub-step
-    exclusion needs its own `Enter-Step` at that sub-step and at the next one; otherwise it reports `did not run` and its
-    problems count. A problem of an excluded step still goes to the evidence and the verdict, as
+    in `finally` (cleanup) and after it (end, the final identifier search) belong to no step. The pure `Find-StepExclusion` lets an
+    exclusion `13` cover `13e` (`1` does not cover `13`), but the map holds whole numbered steps only (DW-NEW-3.16-1), and live a problem
+    belongs only to an id passed to `Enter-Step` (today 1-17). A problem of an excluded step still goes to the evidence and the verdict, as
     `excluded <step> <name> (DW-n): <problem>`, but not into the exit code. An excluded step that ran with no problem is
     `excluded-passed <step> <name> (DW-n)`, one that never started is `excluded <step> <name> (DW-n): did not run`, and one in
     which the run stopped is `excluded ... : the run stopped in this step`. A `run aborted` always counts, also inside an
@@ -83,10 +85,20 @@
     walk to the field (step 11), the probe of 11h, the arrows and the Back of 13c, Wait-OskSettled waits until `oskOpened` and `oskClosed` have not changed for 1 s,
     notes a keyboard that is open as `late autofocus` and closes it with Back (DW-238; the pure Get-OskSettleDecision has its cases in
     tools/check-dpad-title-steps.ps1). Every `Close-OskByBack` waits the budget of Get-ShellAfterBackBudgetMs of the module (1.5 s with the default
-    `foregroundSettleMs` of 300 ms, DW-293) and counts a `foregroundChanged owner=shell` of the show as a problem (DW-291). `$ExcludedSteps` is empty: DW-94 and
-    DW-96 are done since 7.27, so a run counts all steps 1-17.
+    `foregroundSettleMs` of 300 ms, DW-293) and counts a `foregroundChanged owner=shell` of the show as a problem (DW-291). The map has no `excluded` field
+    for this check: DW-94 and DW-96 are done since 7.27, so a run counts all steps 1-17.
     `summary` in `measurements.jsonl` has `problems` (the counted ones, `[<step>] <problem>`) and `excluded` (`step`,
     `name`, `dw`, `result` excluded|excluded-passed|not-run, `problems`).
+
+    Steps (AD-22): the run has 20 steps, `$Steps`: `setup` (before step 1), 1-17, `cleanup` (`finally`) and `end` (after it: the identifier search and a
+    `-BreakStep` that was never entered). It prints one line `STEP <id> <result> [<reason>]` for each of them (Write-DpadSteps), before `Evidence:`,
+    and before `VERDICT not applicable` of a run that could not start. A step is FAIL when it has a problem of its own (a sub-step such as `13e` is
+    of step 13; a problem that is of no step makes every step FAIL), NOT-APPLICABLE when the run stopped as not applicable in it or before it (the
+    reason `limit` or `no-session` when the text says so), or when it ran in part (2 without a gate, 14 without a progress card, 15 without
+    -EpisodePrompts or with a gap, 17 with the login gap), COULD-NOT-RUN when the run did not get to it (with the reason `lock`, `no-profile` or `busy`
+    when it could not start), else PASS. The line does not know `excluded`: it stays PASS or FAIL. tools/coverage-map.json has an item for each step.
+    A run that ends before it can print them has none: a file of check-netflix-dpad/ that is missing or does not parse, a map that is wrong (`map: ...`), and
+    an exception outside the `try` (DW-431).
 
     Exit code: 0 = every step that is not excluded passed, and nothing outside the steps (setup, cleanup, end) failed.
     1 = FAIL: at least one counted problem. 2 = not applicable, with
@@ -100,13 +112,14 @@
     Test only: when the run enters this step id (for example 8), it raises the problem
     `deliberately broken assertion (-BreakStep <id>)` there, to prove that the exit code still turns 1. An id the run never
     enters (an abort before it, or a sub-step without its own `Enter-Step`) is a counted problem at the end, unless the run
-    stopped as not applicable: then it is only a note and the run keeps its code 2. A step in
-    `$ExcludedSteps` keeps its deliberate problem out of the exit code like any other of its problems.
+    stopped as not applicable: then it is only a note and the run keeps its code 2. A step excluded in
+    the map keeps its deliberate problem out of the exit code like any other of its problems.
 
 .PARAMETER SelfTest
     Ticket 11.17: runs the test scripts of this check (tools/check-dpad-verdict.ps1, check-watch-keys-prompt.ps1, check-dpad-title-steps.ps1,
     check-dpad-login-step.ps1, check-run-entries.ps1) in child processes of the same host through tools/run-check-selftests.ps1 and exits 0 only when
-    all of them do. It starts no app, no Edge and no Netflix. The pure decisions of the check have a green and a red case there: the wait for the
+    all of them do. It prints one line `CASE PASS|FAIL|SKIP <script>: <case>` for each case of them, and one `CASE PASS|FAIL <script>: exit` for each script (ticket 3.16).
+    It starts no app, no Edge and no Netflix. The pure decisions of the check have a green and a red case there: the wait for the
     keyboard to settle (DW-238, `dw238-*`), the key breakdown of a stray keydown in steps 8, 14 and 16 (DW-272, `dw272-*`), the budget of the wait after
     a Back and the `foregroundChanged owner=shell` of the scan (DW-291, DW-293, `dw291-*`, `dw293-*`).
 
@@ -229,16 +242,11 @@ $SW_RESTORE = 9
 $MOUSEEVENTF_MOVE = 1
 $MOUSEEVENTF_LEFTDOWN = 2
 $MOUSEEVENTF_LEFTUP = 4
-# The one list of known red steps (DW-96): their problems go to the evidence and the verdict, not into the exit code.
-# Empty since story 7.27: steps 5-7 were excluded for DW-94 (`right-settled`, `left-1/4/7`, held arrow, `modal-closed` on a
-# short `progress-card` row), which 7.27 fixed in the focus engine, so every step counts again. To add an entry for a newly
-# known red step, name its DW entry in the ledger and in the ticket's plan, and write
-# `[ordered]@{ step = '<id of Enter-Step>'; name = '<short name>'; dw = 'DW-<n>' }` inside `@()`; remove it when the DW is done.
-# Optional `problem = '<prefix>:'` (`^[a-z0-9-]+:$`) excludes only the problems of the step that start with it (Ordinal); one entry per step.
-# A sub-step exclusion (`13e`) needs its own `Enter-Step` at that sub-step and at the next one; otherwise it reports
-# `did not run` and its problems count, because live only the ids of `Enter-Step` (today 1-17) get problems.
-# tools/check-dpad-verdict.ps1 reads this assignment from the AST and checks its shape.
-$ExcludedSteps = @()
+# The steps (AD-22): one STEP line each, from the facts of the run (Write-DpadSteps, Get-DpadStepResults of check-netflix-dpad/verdict.ps1).
+# A known red step is not in this script: it is the `excluded` field of the item `check-netflix-dpad#<step>` of tools/coverage-map.json,
+# read at the start (Get-MapExclusions). tools/coverage-map.json has an item for each step here (tools/test-coverage-map.ps1).
+$Steps = @('setup', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', 'cleanup', 'end')
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 # Records { step, message, abort }: the step is the one current when the problem was raised (`Enter-Step`).
 $problems = New-Object System.Collections.Generic.List[object]
 $enteredSteps = New-Object System.Collections.Generic.List[string]
@@ -280,116 +288,46 @@ $promptGaps = New-Object System.Collections.Generic.List[string]
 # Guard: this script only ever writes to its own copy of the profile.
 if ((Split-Path -Leaf $profileDir) -ne 'netflix-dpad-check' -or $profileDir -ieq $sourceProfile) { throw "Refusing to use profile $profileDir." }
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT not applicable: $Reason"; exit 2 }
+function Write-DpadSteps {
+    # AD-22: one STEP line for each step of $Steps, in its order, from the facts of the run (Get-DpadStepResults); it prints nothing else.
+    # -Facts are the named parameters of Get-DpadStepResults after -Steps.
+    param([hashtable]$Facts, [System.Collections.Generic.HashSet[string]]$Ledger = $null)
+    $r = Get-DpadStepResults -Steps $Steps @Facts
+    Write-StepResult -Id 'setup' -Result $r['setup'].result -Reason $r['setup'].reason -Ledger $Ledger
+    Write-StepResult -Id '1' -Result $r['1'].result -Reason $r['1'].reason -Ledger $Ledger
+    Write-StepResult -Id '2' -Result $r['2'].result -Reason $r['2'].reason -Ledger $Ledger
+    Write-StepResult -Id '3' -Result $r['3'].result -Reason $r['3'].reason -Ledger $Ledger
+    Write-StepResult -Id '4' -Result $r['4'].result -Reason $r['4'].reason -Ledger $Ledger
+    Write-StepResult -Id '5' -Result $r['5'].result -Reason $r['5'].reason -Ledger $Ledger
+    Write-StepResult -Id '6' -Result $r['6'].result -Reason $r['6'].reason -Ledger $Ledger
+    Write-StepResult -Id '7' -Result $r['7'].result -Reason $r['7'].reason -Ledger $Ledger
+    Write-StepResult -Id '8' -Result $r['8'].result -Reason $r['8'].reason -Ledger $Ledger
+    Write-StepResult -Id '9' -Result $r['9'].result -Reason $r['9'].reason -Ledger $Ledger
+    Write-StepResult -Id '10' -Result $r['10'].result -Reason $r['10'].reason -Ledger $Ledger
+    Write-StepResult -Id '11' -Result $r['11'].result -Reason $r['11'].reason -Ledger $Ledger
+    Write-StepResult -Id '12' -Result $r['12'].result -Reason $r['12'].reason -Ledger $Ledger
+    Write-StepResult -Id '13' -Result $r['13'].result -Reason $r['13'].reason -Ledger $Ledger
+    Write-StepResult -Id '14' -Result $r['14'].result -Reason $r['14'].reason -Ledger $Ledger
+    Write-StepResult -Id '15' -Result $r['15'].result -Reason $r['15'].reason -Ledger $Ledger
+    Write-StepResult -Id '16' -Result $r['16'].result -Reason $r['16'].reason -Ledger $Ledger
+    Write-StepResult -Id '17' -Result $r['17'].result -Reason $r['17'].reason -Ledger $Ledger
+    Write-StepResult -Id 'cleanup' -Result $r['cleanup'].result -Reason $r['cleanup'].reason -Ledger $Ledger
+    Write-StepResult -Id 'end' -Result $r['end'].result -Reason $r['end'].reason -Ledger $Ledger
+}
+
+function Stop-CouldNotRun {
+    # Before the run starts anything: -StepReason ('lock', 'no-profile' or 'busy', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-DpadSteps -Facts @{ CouldNotRun = $true; Reason = $StepReason } -Ledger $stepLedger
+    Write-Host "VERDICT not applicable: $Reason"
+    exit 2
+}
 
 function Stop-NotApplicable {
     # Inside the run: `finally` still has to clean up, so this leaves through the catch.
     param([string]$Reason)
     $script:notApplicable = $Reason
     throw "not applicable: $Reason"
-}
-
-function Test-StepCovered {
-    # Pure. Exclusion `e` covers step id `i` when they are equal, or `i` starts with `e` and either `e` ends with a letter or
-    # the next character of `i` is one: `13` covers `13e`, `11g` covers `11g2`, `1` does not cover `13`. Names such as
-    # setup, cleanup and end are no step and never covered.
-    param([string]$Id, [string]$Exclusion)
-    $pattern = '^\d+[a-z]?\d*$'
-    if ($Id -cnotmatch $pattern -or $Exclusion -cnotmatch $pattern) { return $false }
-    if ($Id -ceq $Exclusion) { return $true }
-    if (-not $Id.StartsWith($Exclusion, [StringComparison]::Ordinal)) { return $false }
-    return ($Exclusion -cmatch '[a-z]$') -or ([string]$Id[$Exclusion.Length] -cmatch '^[a-z]$')
-}
-
-function Find-StepExclusion {
-    # Pure: the first entry of `$Excluded` that covers `$Id` and starts `$Message` with its `problem` (none: the whole step), or $null.
-    # `watch-keys-r5:` and `watch-keys-next-late:` guard the account, so no entry covers them (DW-373).
-    param([string]$Id, [object[]]$Excluded = @(), [string]$Message = '')
-    if ($Message -cmatch '^watch-keys-(r5|next-late):') { return $null }
-    foreach ($entry in $Excluded) { if ((Test-StepCovered -Id $Id -Exclusion ([string]$entry.step)) -and $Message.StartsWith([string]$entry.problem, [StringComparison]::Ordinal)) { return $entry } }
-    return $null
-}
-
-function Get-DpadVerdict {
-    # Pure: everything comes in as parameters, so tools/check-dpad-verdict.ps1 runs it without Netflix. `$Problems` are
-    # records { step, message, abort }, `$Excluded` the entries of `$ExcludedSteps`, `$Entered` the ids of `Enter-Step`,
-    # `$StoppedIn` the step where the run left through its catch ('' when it got to its end).
-    param(
-        [object[]]$Problems = @(),
-        [object[]]$Excluded = @(),
-        [string[]]$Entered = @(),
-        [string]$StoppedIn = '',
-        [string]$NotApplicable = '',
-        [string]$NoGate = '',
-        [string[]]$PromptGaps = @(),
-        [string]$LoginGap = ''
-    )
-    $counted = New-Object System.Collections.Generic.List[string]
-    $stepProblems = @{}
-    $stepAborted = @{}
-    foreach ($entry in $Excluded) { $stepProblems[[string]$entry.step] = New-Object System.Collections.Generic.List[string]; $stepAborted[[string]$entry.step] = $false }
-    foreach ($problem in $Problems) {
-        $exclusion = Find-StepExclusion -Id ([string]$problem.step) -Excluded $Excluded -Message ([string]$problem.message)
-        if ($null -ne $exclusion) {
-            $stepProblems[[string]$exclusion.step].Add([string]$problem.message)
-            if ($problem.abort -eq $true) { $stepAborted[[string]$exclusion.step] = $true }
-        }
-        # A run aborted inside an excluded step still counts: the steps after it did not run.
-        if ($null -eq $exclusion -or $problem.abort -eq $true) { $counted.Add(('[{0}] {1}' -f $problem.step, $problem.message)) }
-    }
-
-    $lines = New-Object System.Collections.Generic.List[string]
-    $records = New-Object System.Collections.Generic.List[object]
-    $labels = New-Object System.Collections.Generic.List[string]
-    foreach ($entry in $Excluded) {
-        $id = [string]$entry.step
-        $label = '{0} {1} ({2})' -f $id, $entry.name, $entry.dw
-        $labels.Add($label)
-        $found = $stepProblems[$id]
-        if ($StoppedIn.Length -gt 0 -and (Test-StepCovered -Id $StoppedIn -Exclusion $id) -and -not $stepAborted[$id]) { $found.Add('the run stopped in this step') }
-        $ran = @($Entered | Where-Object { Test-StepCovered -Id $_ -Exclusion $id }).Count -gt 0
-        if ($found.Count -gt 0) {
-            $result = 'excluded'
-            foreach ($message in $found) { $lines.Add(('excluded {0}: {1}' -f $label, $message)) }
-        }
-        elseif ($ran) { $result = 'excluded-passed'; $lines.Add(('excluded-passed {0}' -f $label)) }
-        else { $result = 'not-run'; $lines.Add(('excluded {0}: did not run' -f $label)) }
-        $records.Add([ordered]@{ step = $id; name = [string]$entry.name; dw = [string]$entry.dw; result = $result; problems = @($found) })
-    }
-
-    $gaps = @(@($NoGate) + @($PromptGaps) + @($LoginGap) | Where-Object { $_.Length -gt 0 })
-    $others = if ($Excluded.Count -gt 0) { 'the other steps that are not excluded passed' } else { 'the other steps passed' }
-    if ($counted.Count -gt 0) { $code = 1; $status = 'FAIL'; $headline = 'VERDICT FAIL ({0} problems)' -f $counted.Count; $reasons = @(@($NotApplicable) + $gaps | Where-Object { $_.Length -gt 0 }) }
-    elseif ($NotApplicable.Length -gt 0) { $code = 2; $status = 'not applicable'; $headline = 'VERDICT not applicable: {0}' -f $NotApplicable; $reasons = @() }
-    elseif ($gaps.Count -gt 0) { $code = 2; $status = 'not applicable'; $headline = 'VERDICT not applicable: {0}' -f $others; $reasons = $gaps }
-    else { $code = 0; $status = 'PASS'; $headline = 'VERDICT PASS'; $reasons = @() }
-
-    # Through New-Object: Windows PowerShell 5.1 throws "argument types do not match" on `[pscustomobject]@{ x = @($list) }`.
-    return New-Object PSObject -Property ([ordered]@{
-        code = $code
-        status = $status
-        headline = $headline
-        counted = [string[]]$counted.ToArray()
-        reasons = [string[]]@($reasons)
-        excludedLines = [string[]]$lines.ToArray()
-        excluded = [object[]]$records.ToArray()
-        excludedNames = ($labels -join ', ')
-    })
-}
-
-function Get-PassClaims {
-    # Pure: the texts of the PASS claims { step, text } to keep. A claim goes when its step is excluded or holds an excluded
-    # sub-step, so no verdict line claims an excluded step passed.
-    param([object[]]$Claims = @(), [object[]]$Excluded = @())
-    $kept = New-Object System.Collections.Generic.List[string]
-    foreach ($claim in $Claims) {
-        $touched = $false
-        foreach ($entry in $Excluded) {
-            if ((Test-StepCovered -Id ([string]$claim.step) -Exclusion ([string]$entry.step)) -or (Test-StepCovered -Id ([string]$entry.step) -Exclusion ([string]$claim.step))) { $touched = $true }
-        }
-        if (-not $touched) { $kept.Add([string]$claim.text) }
-    }
-    return [string[]]$kept.ToArray()
 }
 
 function Add-ProblemRecord {
@@ -400,7 +338,7 @@ function Add-ProblemRecord {
 function Problem {
     param([string]$Message)
     Add-ProblemRecord -Message $Message
-    $exclusion = Find-StepExclusion -Id $script:currentStep -Excluded $ExcludedSteps -Message $Message
+    $exclusion = Find-StepExclusion -Id $script:currentStep -Excluded $mapExcluded -Message $Message
     if ($null -ne $exclusion) { Note ('  PROBLEM (excluded {0}, {1}): {2}' -f $exclusion.step, $exclusion.dw, $Message) }
     else { Note "  PROBLEM: $Message" }
 }
@@ -421,7 +359,7 @@ function Enter-Step {
 # Helpers, page expressions and steps: tools/check-netflix-dpad/, dot-sourced into this scope. A missing file, or one that
 # does not parse, stops the run here, before the lock wait, the profile copy or apps.json; tools/check-dpad-verdict.ps1 checks the list against the lines below.
 $dpadDir = Join-Path $PSScriptRoot 'check-netflix-dpad'
-$dpadFiles = @('helpers.ps1', 'page-expressions.ps1', 'steps-01-02-start-gate.ps1', 'steps-03-07-browse.ps1', 'steps-08-10-keys-cursor-mouse.ps1', 'steps-11-search.ps1', 'steps-12-13-errors-back.ps1', 'steps-14-watch-panel.ps1', 'steps-14-watch-levels.ps1', 'steps-14-watch-keys.ps1', 'steps-15-episode-prompts.ps1', 'steps-16-17-home-restart.ps1')
+$dpadFiles = @('helpers.ps1', 'page-expressions.ps1', 'verdict.ps1', 'steps-01-02-start-gate.ps1', 'steps-03-07-browse.ps1', 'steps-08-10-keys-cursor-mouse.ps1', 'steps-11-search.ps1', 'steps-12-13-errors-back.ps1', 'steps-14-watch-panel.ps1', 'steps-14-watch-levels.ps1', 'steps-14-watch-keys.ps1', 'steps-15-episode-prompts.ps1', 'steps-16-17-home-restart.ps1')
 foreach ($dpadFile in $dpadFiles) {
     $dpadPath = Join-Path $dpadDir $dpadFile
     if (-not (Test-Path -LiteralPath $dpadPath)) { Write-Host "missing $dpadPath"; exit 1 }
@@ -431,6 +369,11 @@ foreach ($dpadFile in $dpadFiles) {
 }
 . (Join-Path $dpadDir 'helpers.ps1')
 . (Join-Path $dpadDir 'page-expressions.ps1')
+. (Join-Path $dpadDir 'verdict.ps1')
+# The known red steps are the `excluded` fields of the map (AD-22); a map that cannot be read, or an entry that is wrong, stops the run before it starts.
+$mapCheck = try { Get-MapExclusions -MapText ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'coverage-map.json'))) -Steps $Steps } catch { New-Object PSObject -Property ([ordered]@{ entries = @(); problems = @('the map cannot be read: ' + $_.Exception.Message) }) }
+if (@($mapCheck.problems).Count -gt 0) { Write-Host ('map: ' + (@($mapCheck.problems) -join '; ')); exit 1 }
+$mapExcluded = @($mapCheck.entries)
 
 # --- Preflight. ---
 if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
@@ -464,12 +407,12 @@ $WatchPromptGuardExpression = $WatchPromptGuardTemplate
 $PromptWatchExpression = $PromptWatchTemplate.Replace('__RING__', $ringMatch.Groups[1].Value)
 # The wait can be long, so the checks of what it may overwrite come after it.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
-if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" }
-if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
+if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" -StepReason 'no-profile' }
+if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" -StepReason 'busy' }
 if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' -StepReason 'busy' }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" -StepReason 'busy' }
 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $vks = @{}
@@ -554,8 +497,9 @@ foreach ($runId in $runIds) { Assert-NoProfileId -Text (@(Get-RunEntries -Proces
 Assert-NoProfileId -Text ([System.IO.File]::ReadAllText($evidenceJsonl)) -Where 'measurements.jsonl'
 
 # ToArray: Windows PowerShell 5.1 throws "argument types do not match" on `@($list)` of a List[object] as an argument.
-$verdict = Get-DpadVerdict -Problems $problems.ToArray() -Excluded $ExcludedSteps -Entered $enteredSteps.ToArray() -StoppedIn $script:stoppedIn -NotApplicable $script:notApplicable -NoGate $script:noGate -PromptGaps $promptGaps.ToArray() -LoginGap $script:loginGap
+$verdict = Get-DpadVerdict -Problems $problems.ToArray() -Excluded $mapExcluded -Entered $enteredSteps.ToArray() -StoppedIn $script:stoppedIn -NotApplicable $script:notApplicable -NoGate $script:noGate -PromptGaps $promptGaps.ToArray() -LoginGap $script:loginGap
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; code = $verdict.code; notApplicable = $script:notApplicable; noGate = $script:noGate; loginGap = $script:loginGap; problems = @($verdict.counted); excluded = @($verdict.excluded); results = $summary })
+Write-DpadSteps -Facts @{ Problems = $problems.ToArray(); Entered = $enteredSteps.ToArray(); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; NoGate = $script:noGate; WatchKeysNotApplicable = [string]$watchKeysNotApplicable; EpisodePrompts = [bool]$EpisodePrompts; PromptGaps = $promptGaps.ToArray(); LoginGap = $script:loginGap } -Ledger $stepLedger
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
@@ -566,7 +510,7 @@ else {
     $restartWords = if ($startScreen -ceq 'gate') { 'a restart' } else { 'a restart that drew no gate of its own, so on /profiles of the probe' }
     $watchWords = if ($watchKeysRan) { 'on /watch OK paused and resumed, the side arrows skipped 10 s, a held arrow sent one key per action and skipped at least 3 times, up did nothing, down showed the control bar with the ring on play/pause, right walked the ring along the row, OK on the audio and subtitle button opened the panel with one inset ring on the subtitle selection, Back closed it and a second Back hid the bar, and the page got no key outside the list' } elseif ($null -ne $watchKeysStopped) { "the keys on /watch stopped at the panel ($watchKeysStopped)" } else { "the keys on /watch did not run ($watchKeysNotApplicable)" }
     $backWords = if ($backWatchRan) { 'the modal, the title, the search and the player' } else { 'the modal, the title and the search (no progress-card, so the player did not run)' }
-    if ($ExcludedSteps.Count -eq 0) {
+    if ($mapExcluded.Count -eq 0) {
         $passWords = "the ring stood on the remembered profile with no key and no click, through a new document, a synthetic wake and $restartWords, and on the main action of the error screens and the login page; the ring moved over rows and cards with the carousel, a held arrow matched its deliveries, OK opened the card, the ring stayed in the modal and came back to the clicked card, raw keys did nothing, the idle cursor hid, the mouse worked, the ring reached the header, the search field and the results with no focusin under the ring on the walks checked and one on each OK into the field, Back left $backWords and went out to the shell from the root screens and from a busy page, $watchWords, $promptWords, and the page saw no [MediaStation] entry and no keydown outside the player on any of its documents up to each navigation."
     }
     else {
@@ -588,7 +532,7 @@ else {
             @{ step = '16'; text = 'the page saw no [MediaStation] entry and no keydown outside the player on any of its documents up to each navigation' },
             @{ step = '17'; text = "the ring stood on the remembered profile after $restartWords and on the main action of the login page" }
         )
-        $kept = @(Get-PassClaims -Claims $claims -Excluded $ExcludedSteps)
+        $kept = @(Get-PassClaims -Claims $claims -Excluded $mapExcluded)
         $passWords = 'on the steps that are not excluded, {0}. Excluded, so not claimed here: {1}' -f ($kept -join '; '), $verdict.excludedNames
     }
     Write-Host ('{0}: {1}' -f $verdict.headline, $passWords) -ForegroundColor $color

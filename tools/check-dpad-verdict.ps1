@@ -4,24 +4,34 @@
     explicit list of known red steps.
 
 .DESCRIPTION
-    Takes `Test-StepCovered`, `Find-StepExclusion`, `Get-DpadVerdict`, `Get-PassClaims`, the recording path (`Note` from
-    `tools/MediaStation.Checks.psm1`, as the script imports it,
-    `Add-ProblemRecord`, `Problem`, `Enter-Step`, the body of the run's top-level catch, the end-of-run `-BreakStep` check,
-    the `$verdict =` call) and the `$ExcludedSteps` assignment out of the script's AST and runs synthetic cases, one per
-    row of the story's I/O matrix and a few more, printing one `CASE PASS|FAIL <case>` line per case (Write-CaseResult, ticket 3.4). It also checks that no `Note '=== ` step
+    Takes the pure rules `Test-StepCovered`, `Find-StepExclusion`, `Get-DpadVerdict`, `Get-PassClaims`, `Get-MapExclusions` and `Get-DpadStepResults`
+    (tools/check-netflix-dpad/verdict.ps1 since ticket 3.16), the recording path (`Note` from `tools/MediaStation.Checks.psm1`, as the script imports it,
+    `Add-ProblemRecord`, `Problem`, `Enter-Step`, `Write-DpadSteps`, the body of `Stop-CouldNotRun`, the body of the run's top-level catch, the end-of-run
+    `-BreakStep` check, the `$verdict =` call, the top-level `Write-DpadSteps` call) and the `$Steps` literal out of the AST of the script and its files, and runs
+    synthetic cases, one per row of the story's I/O matrix and a few more, printing one `CASE PASS|FAIL <case>` line per case (Write-CaseResult, ticket 3.4).
+    Each function has exactly one definition in the script and its files together. It also checks that no `Note '=== ` step
     header is left and that the `Enter-Step -Id` literals are unique, with the whole-step ids exactly 1 to 17 in order,
     so a header removed between two steps leaves a gap instead of handing its step's problems to the step before, and a
     removed last step leaves the list short.
-    It also checks the shape of the script's list: each entry has a `step` matching `^\d+[a-z]?\d*$`, a non-empty `name`
-    and a `dw` matching `^DW-\d+$`, with no step twice; an empty list is allowed. Nothing is started, no Netflix, no app,
+    The case `old-list-gone` checks that the script and its files have no variable of the old list of known red steps (ticket 3.16) and one top-level
+    assignment of `$mapExcluded` in the script; `map-list` reads the real tools/coverage-map.json with `Get-MapExclusions`: no problem, and entries with a
+    `step` matching `^\d+[a-z]?\d*$`, a non-empty `name` and a `dw` matching `^DW-\d+$`, with no step twice (an empty list is allowed). The `map-exclusions:`
+    cases run `Get-MapExclusions` on small maps: an entry, no `excluded` field, another check, a step that is not numbered, a step that is not in `$Steps`,
+    a `dw` that is not `DW-<n>`, a text that is not JSON, and the verdict that the entries give. Nothing is started, no Netflix, no app,
     no log. The case `record-step-starts` (ticket 8.19) checks that each `Enter-Step` adds its id and its time in ms UTC
     to `$stepStarts`, in order, which step 11 uses to name the step of a stray page key.
+
+    The `steps:` cases (ticket 3.16, AD-22) run `Write-DpadSteps` on artificial facts and read its output (`6>&1`): the lines are those of `$Steps` in order,
+    each of the shape that `Get-StepLineProblems` of the module accepts, with the result of the rules of `Get-DpadStepResults` (a problem of a step, of a
+    sub-step and of no step, a run that stopped as not applicable with the reason `limit` or `no-session`, a run that did not get to a step, a step that
+    ran in part, a run that could not start with the reason `lock`, `busy` or none). The case `record-steps` runs the recording path of the script and its
+    own top-level `Write-DpadSteps` call, `record-steps-could-not-run` the body of `Stop-CouldNotRun` (20 STEP lines, then the VERDICT line, and `exit 2` last),
+    and `stop-step-reasons` reads the 17 calls of `Stop-CouldNotRun` from the AST for their `-StepReason`.
 
     Since story 7.31 the script dot-sources its helpers and steps from tools/check-netflix-dpad/, one line per file,
     `. (Join-Path $dpadDir '<name>')`: the helper files at the top level, the step files inside the try, in step order.
     This self-test reads those lines from the script's AST, in order, and parses each file. The header and id checks
-    above run over the script and then the files in that order, and `$ExcludedSteps` must have exactly one assignment in
-    all of them together, at the top level of the script. The verdict functions, the catch, the end-of-run statements and
+    above run over the script and then the files in that order. The verdict rules (verdict.ps1), the catch, the end-of-run statements and
     the `$verdict =` call still come from the script itself. The case `split-files` checks that every listed file exists
     and parses; that every listed file and the script itself are ASCII without a BOM and have at most 600 lines; that every
     *.ps1 in the folder is listed exactly once; that `$dpadFiles` of the missing-file check names the same files in the
@@ -33,7 +43,7 @@
     step file must each be reported.
 
     The cases use their own exclusion lists (steps 5, 6 and 7 with DW-94, the list of story 7.26, and entries of step 14
-    with and without the optional `problem` prefix of DW-373), so they do not depend on what the script's list holds today.
+    with and without the optional `problem` prefix of DW-373), so they do not depend on what the map holds today.
     The `problem` cases check that only the problems that start with the prefix are excluded (Ordinal), that a problem
     of the same step with another start is counted, and that `watch-keys-r5:` and `watch-keys-next-late:`, which guard
     the account, are counted in every case. The `list-shape` cases check that `problem` matches `^[a-z0-9-]+:$`.
@@ -42,7 +52,8 @@
 
 .PARAMETER BreakCase
     Test only: the name of a case whose expectation is turned wrong, to prove that a failing case gives exit code 1.
-    `split-files` lowers its line limit to 0, so every file is too long.
+    `split-files` lowers its line limit to 0, so every file is too long. A name of a `steps:` case (for example `steps: a full run`) turns the first
+    line of its expected list wrong.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-dpad-verdict.ps1
@@ -64,12 +75,6 @@ $tokens = $null
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$tokens, [ref]$errors)
 if ($errors.Count -gt 0) { Write-CaseResult -Name 'parse' -Result FAIL -Detail "$($errors.Count) parse errors in check-netflix-dpad.ps1: $($errors[0].Message)" -Ledger $caseLedger; exit 1 }
-
-foreach ($name in 'Test-StepCovered', 'Find-StepExclusion', 'Get-DpadVerdict', 'Get-PassClaims', 'Add-ProblemRecord', 'Problem', 'Enter-Step') {
-    $fn = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true))
-    if ($fn.Count -ne 1) { Write-CaseResult -Name 'extract' -Result FAIL -Detail "$($fn.Count) definitions of $name" -Ledger $caseLedger; exit 1 }
-    . ([scriptblock]::Create($fn[0].Extent.Text))
-}
 
 # The split files (story 7.31): every `. (Join-Path $dpadDir '<name>')` of the script, in source order. A helper file is
 # dot-sourced at the top level, a step file inside the try; any other dot-source is a problem of `split-files`.
@@ -171,11 +176,24 @@ function Get-SplitProblems {
 
 $parsedFiles = @((Get-SplitFiles -MainPath $scriptPath -Dir $dpadDir).files | Where-Object { $null -ne $_.ast })
 
-# Only the top-level assignment of the script: the list must be one place in the script and its files.
-$assignments = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq '$ExcludedSteps' })
-$allAssignments = @(@($ast) + @($parsedFiles | ForEach-Object { $_.ast }) | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -match '^\$(script:)?ExcludedSteps$' }, $true) })
-if ($assignments.Count -ne 1 -or $allAssignments.Count -ne 1) { Write-CaseResult -Name 'list' -Result FAIL -Detail "$($allAssignments.Count) assignments of `$ExcludedSteps in the script and its files, expected exactly 1 at the top level of the script" -Ledger $caseLedger; exit 1 }
-$scriptList = @(& ([scriptblock]::Create($assignments[0].Right.Extent.Text)))
+# The pure rules and the recording path, from the script and its files (verdict.ps1 holds the rules): each has exactly one definition in them together.
+# `$Steps` comes from the literal at the top level of the script, as the module's Get-StepLineProblems wants it.
+$stepAssignments = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$Steps' })
+if ($stepAssignments.Count -ne 1) { Write-CaseResult -Name 'extract' -Result FAIL -Detail "$($stepAssignments.Count) top-level assignments of `$Steps in check-netflix-dpad.ps1, expected 1" -Ledger $caseLedger; exit 1 }
+$dpadStepList = @(& ([scriptblock]::Create($stepAssignments[0].Right.Extent.Text)))
+# Set-Variable, not an assignment: tools/test-coverage-map.ps1 reads every tools/check-*.ps1 for a top-level assignment of `$Steps` and wants a map item for each
+# step of it, and this self-test has no steps of its own. The functions taken from the script read `$Steps` from this scope.
+Set-Variable -Name 'Steps' -Scope Script -Value $dpadStepList
+$extractAsts = @(@($ast) + @($parsedFiles | ForEach-Object { $_.ast }))
+foreach ($name in 'Test-StepCovered', 'Find-StepExclusion', 'Get-DpadVerdict', 'Get-PassClaims', 'Get-MapExclusions', 'Get-DpadStepResults', 'Add-ProblemRecord', 'Problem', 'Enter-Step', 'Write-DpadSteps') {
+    $fn = @($extractAsts | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) })
+    if ($fn.Count -ne 1) { Write-CaseResult -Name 'extract' -Result FAIL -Detail "$($fn.Count) definitions of $name" -Ledger $caseLedger; exit 1 }
+    . ([scriptblock]::Create($fn[0].Extent.Text))
+}
+
+# The name of the old list of known red steps, `$ExcludedSteps` (the list of story 7.26, gone since ticket 3.16, AD-22), is built from two parts, so that
+# `git grep` finds only the comments that tell its history; this script reads the name as text, never as a variable.
+$oldListName = 'Excluded' + 'Steps'
 
 function Report {
     param([string]$Name, [bool]$Ok, [string]$Detail = '')
@@ -199,9 +217,17 @@ function Get-ListShapeProblems([object[]]$List) {
     return $found
 }
 
-# The script's list.
-$listDetail = Get-ListShapeProblems $scriptList
-Report -Name ('script-list ({0} entries: {1})' -f $scriptList.Count, ((@($scriptList | ForEach-Object { '{0} {1} {2}{3}' -f $_.step, $_.name, $_.dw, $(if ($null -ne $_.problem) { ' ' + $_.problem } else { '' }) })) -join ', ')) -Ok ($listDetail.Length -eq 0) -Detail $listDetail
+# The old list is gone from the script and its files, and the script has one top-level assignment of `$mapExcluded`, the list that it builds from the map.
+$oldVariables = @($extractAsts | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -match ('^(script:)?' + $oldListName + '\z') }, $true) })
+$mapAssignmentsTop = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$mapExcluded' })
+$mapAssignmentsFiles = @($parsedFiles | ForEach-Object { $_.ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -match '^\$(script:)?mapExcluded\z' }, $true) })
+Report -Name 'old-list-gone' -Ok ($oldVariables.Count -eq 0 -and $mapAssignmentsTop.Count -eq 1 -and $mapAssignmentsFiles.Count -eq 0) -Detail "$($oldVariables.Count) variables of the old list (expected 0), $($mapAssignmentsTop.Count) top-level assignments of `$mapExcluded in the script (expected 1), $($mapAssignmentsFiles.Count) in its files (expected 0)"
+
+# The real map (ticket 3.16): Get-MapExclusions reads it with no problem, and its entries have the shape of a list.
+$realMap = Get-MapExclusions -MapText ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'coverage-map.json'))) -Steps $Steps
+$mapEntries = @($realMap.entries)
+$listDetail = (@($realMap.problems) -join '; ') + (Get-ListShapeProblems $mapEntries)
+Report -Name ('map-list ({0} entries: {1})' -f $mapEntries.Count, ((@($mapEntries | ForEach-Object { '{0} {1} {2}' -f $_.step, $_.name, $_.dw })) -join ', ')) -Ok ($listDetail.Length -eq 0) -Detail $listDetail
 
 # The split files, on the real tree.
 $lineLimit = if ($BreakCase -ceq 'split-files') { 0 } else { 600 }
@@ -298,6 +324,129 @@ $list = @(
 $all = @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17')
 $prefixList = @([ordered]@{ step = '14'; name = 'paused left'; dw = 'DW-1'; problem = 'watch-keys-paused-left:' })
 $wholeStepList = @([ordered]@{ step = '14'; name = 'paused left'; dw = 'DW-1' })
+
+# Get-MapExclusions on the text of a small map (ticket 3.16): the entries `<step> <name> <dw>` and the start of each problem that it must give.
+function New-MapText { param([string[]]$Items) return '{"schemaVersion":1,"items":[' + ($Items -join ',') + ']}' }
+function New-MapItem { param([string]$Id, [string]$Excluded = '') $extra = if ($Excluded.Length -gt 0) { ',"excluded":"' + $Excluded + '"' } else { '' }; return '{"id":"' + $Id + '","status":"live-only","reason":"r","run":"tools/x.ps1"' + $extra + '}' }
+$excludedStepMap = New-MapText @((New-MapItem 'check-netflix-dpad#5' 'DW-94'), (New-MapItem 'check-netflix-dpad#6'))
+$mapCases = @(
+    @{ name = 'map-exclusions: an excluded step'; text = $excludedStepMap; entries = @('5 check-netflix-dpad#5 DW-94'); problems = @() },
+    @{ name = 'map-exclusions: no excluded field'; text = (New-MapText @((New-MapItem 'check-netflix-dpad#5'), (New-MapItem 'check-netflix-dpad#6'))); entries = @(); problems = @() },
+    @{ name = 'map-exclusions: another check'; text = (New-MapText @((New-MapItem 'check-netflix-screens#5' 'DW-1'))); entries = @(); problems = @() },
+    @{ name = 'map-exclusions: a step that is not numbered'; text = (New-MapText @((New-MapItem 'check-netflix-dpad#cleanup' 'DW-1'))); entries = @(); problems = @('check-netflix-dpad#cleanup: excluded needs a numbered step of $Steps') },
+    @{ name = 'map-exclusions: a step not in $Steps'; text = (New-MapText @((New-MapItem 'check-netflix-dpad#18' 'DW-1'))); entries = @(); problems = @('check-netflix-dpad#18: excluded needs a numbered step of $Steps') },
+    @{ name = 'map-exclusions: a dw that is not DW-n'; text = (New-MapText @((New-MapItem 'check-netflix-dpad#5' '94'))); entries = @(); problems = @('check-netflix-dpad#5: excluded must be DW-<n>') },
+    @{ name = 'map-exclusions: not JSON'; text = '{'; entries = @(); problems = @('the map is not JSON') }
+)
+foreach ($mc in $mapCases) {
+    $detail = New-Object System.Collections.Generic.List[string]
+    try {
+        $got = Get-MapExclusions -MapText $mc.text -Steps $Steps
+        $gotEntries = @($got.entries | ForEach-Object { '{0} {1} {2}' -f $_.step, $_.name, $_.dw })
+        if (($gotEntries -join ' | ') -cne (@($mc.entries) -join ' | ')) { $detail.Add("entries [$($gotEntries -join ' | ')], expected [$(@($mc.entries) -join ' | ')]") }
+        $gotProblems = @($got.problems)
+        if ($gotProblems.Count -ne @($mc.problems).Count) { $detail.Add("problems [$($gotProblems -join ' | ')], expected $(@($mc.problems).Count)") }
+        else { for ($k = 0; $k -lt $gotProblems.Count; $k++) { if (-not ([string]$gotProblems[$k]).StartsWith([string]$mc.problems[$k], [StringComparison]::Ordinal)) { $detail.Add("problem '$($gotProblems[$k])' does not start with '$($mc.problems[$k])'") } } }
+    }
+    catch { $detail.Add('THROW: ' + $_.Exception.Message) }
+    Report -Name $mc.name -Ok ($detail.Count -eq 0) -Detail ($detail -join '; ')
+}
+# The start statements of the script (ticket 3.16) read the map from a file, make `$mapExcluded` of its entries, and stop on a problem with a `map: ...` line and exit 1;
+# the entries of the first map drive the verdict: the line names the map item, and the problem of step 5 stays out of the exit code.
+$mapStart = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$mapCheck' })
+$mapStop = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and $_.Clauses[0].Item1.Extent.Text -match 'mapCheck' })
+$mapAssign = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$mapExcluded' })
+$mapDir = Join-Path $env:TEMP ('check-dpad-map-' + [Guid]::NewGuid().ToString('N'))
+try {
+    if ($mapStart.Count -ne 1 -or $mapStop.Count -ne 1 -or $mapAssign.Count -ne 1) { throw "$($mapStart.Count) `$mapCheck assignments, $($mapStop.Count) ifs on it and $($mapAssign.Count) `$mapExcluded assignments at the top level, expected 1 of each" }
+    [void](New-Item -ItemType Directory -Path $mapDir -Force)
+    $startText = $mapStart[0].Extent.Text
+    $pathExpression = "(Join-Path `$PSScriptRoot 'coverage-map.json')"
+    if (-not $startText.Contains($pathExpression) -or -not $startText.Contains('-Steps $Steps')) { throw 'the start statement no longer reads (Join-Path $PSScriptRoot ''coverage-map.json'') with -Steps $Steps' }
+    # The start statement, run on a map file of the test; it gives the object that the script's `if` and `$mapExcluded =` read.
+    $startOn = { param([string]$MapFile) . ([scriptblock]::Create($startText.Replace($pathExpression, "'" + $MapFile + "'"))); return $mapCheck }
+    $goodFile = Join-Path $mapDir 'good.json'
+    [IO.File]::WriteAllText($goodFile, $excludedStepMap, (New-Object System.Text.UTF8Encoding $false))
+    $badFile = Join-Path $mapDir 'bad.json'
+    [IO.File]::WriteAllText($badFile, (New-MapText @((New-MapItem 'check-netflix-dpad#5' '94'))), (New-Object System.Text.UTF8Encoding $false))
+    $good = & $startOn $goodFile
+    $bad = & $startOn $badFile
+    $missing = & $startOn (Join-Path $mapDir 'missing.json')
+    $mapCheck = $good
+    . ([scriptblock]::Create($mapAssign[0].Extent.Text))
+    $v = Get-DpadVerdict -Problems @((P '5' 'right-settled')) -Excluded $mapExcluded -Entered $all
+    $stopBody = $mapStop[0].Clauses[0].Item2.Extent.Text
+    $found = New-Object System.Collections.Generic.List[string]
+    if (@($good.problems).Count -ne 0 -or @($mapExcluded).Count -ne 1) { $found.Add("the good map gives $(@($good.problems).Count) problems and $(@($mapExcluded).Count) entries, expected 0 and 1") }
+    if (@($bad.problems).Count -ne 1 -or @($bad.entries).Count -ne 0) { $found.Add("the map with a wrong entry gives $(@($bad.problems).Count) problems and $(@($bad.entries).Count) entries, expected 1 and 0") }
+    if (@($missing.problems).Count -ne 1 -or -not ([string]@($missing.problems)[0]).StartsWith('the map cannot be read', [StringComparison]::Ordinal)) { $found.Add("the missing map gives [$(@($missing.problems) -join ' | ')], expected one problem 'the map cannot be read: ...'") }
+    if ($stopBody -cnotmatch "'map: '" -or $stopBody -cnotmatch '\bexit 1\b') { $found.Add("the stop of the script is not a 'map: ' line and exit 1: $stopBody") }
+    if ($v.code -ne 0 -or @($v.excludedLines) -cnotcontains 'excluded 5 check-netflix-dpad#5 (DW-94): right-settled') { $found.Add("verdict code $($v.code), lines [$(@($v.excludedLines) -join ' | ')]") }
+    Report -Name 'map-exclusions: the verdict' -Ok ($found.Count -eq 0) -Detail ($found -join '; ')
+}
+catch { Report -Name 'map-exclusions: the verdict' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
+finally { Remove-Item -LiteralPath $mapDir -Recurse -Force -ErrorAction SilentlyContinue }
+
+# The STEP lines (ticket 3.16, AD-22): Write-DpadSteps on artificial facts, read back from its output (`6>&1`), then counted by Get-StepLineProblems against $Steps.
+$allEntered = @(1..17 | ForEach-Object { [string]$_ })
+function Get-StepIdRange { param([int]$From, [int]$To) return @($From..$To | ForEach-Object { [string]$_ }) }
+function New-StepFacts {
+    # The facts of a run that went through all steps with every part of them; -Over replaces some of them.
+    param([hashtable]$Over = @{})
+    $facts = @{ Problems = @(); Entered = $allEntered; StoppedIn = ''; NotApplicable = ''; NoGate = ''; WatchKeysNotApplicable = ''; EpisodePrompts = $true; PromptGaps = @(); LoginGap = '' }
+    foreach ($key in $Over.Keys) { $facts[$key] = $Over[$key] }
+    return $facts
+}
+function New-StepTails {
+    # The same end of the STEP line for each step of -Ids, with -Over on top.
+    param([string[]]$Ids, [string]$Tail, [hashtable]$Over = @{})
+    $tails = @{}
+    foreach ($stepId in $Ids) { $tails[$stepId] = $Tail }
+    foreach ($key in $Over.Keys) { $tails[$key] = $Over[$key] }
+    return $tails
+}
+function Get-DpadStepLines {
+    param([hashtable]$Facts)
+    $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    return @(& { Write-DpadSteps -Facts $Facts -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+}
+$limitText = 'the Netflix limit screen is showing: too many screens in use'
+$stepCases = @(
+    @{ name = 'steps: a full run'; facts = @{}; tail = @{} },
+    @{ name = 'steps: a run without -EpisodePrompts'; facts = @{ EpisodePrompts = $false }; tail = @{ '15' = 'NOT-APPLICABLE' } },
+    @{ name = 'steps: no gate'; facts = @{ NoGate = 'the start gave no profile gate' }; tail = @{ '2' = 'NOT-APPLICABLE' } },
+    @{ name = 'steps: no progress-card for the watch keys'; facts = @{ WatchKeysNotApplicable = 'no progress-card' }; tail = @{ '14' = 'NOT-APPLICABLE' } },
+    @{ name = 'steps: a part of step 15 could not run'; facts = @{ PromptGaps = @('no intro button') }; tail = @{ '15' = 'NOT-APPLICABLE' } },
+    @{ name = 'steps: the login gap of step 17'; facts = @{ LoginGap = 'step 17: the profile gate twice' }; tail = @{ '17' = 'NOT-APPLICABLE' } },
+    @{ name = 'steps: a problem in step 5'; facts = @{ Problems = @((P '5' 'right-settled')) }; tail = @{ '5' = 'FAIL' } },
+    @{ name = 'steps: a problem of a sub-step'; facts = @{ Problems = @((P '13e' 'back home: shell not on top')) }; tail = @{ '13' = 'FAIL' } },
+    @{ name = 'steps: a problem wins over no gate'; facts = @{ NoGate = 'the start gave no profile gate'; Problems = @((P '2' 'gate: no ring')) }; tail = @{ '2' = 'FAIL' } },
+    @{ name = 'steps: run aborted in step 4'; facts = @{ Entered = (Get-StepIdRange 1 4); Problems = @((P '4' 'run aborted: no cards' -Abort)); StoppedIn = '4' }; tail = (New-StepTails (Get-StepIdRange 5 17) 'COULD-NOT-RUN' @{ '4' = 'FAIL' }) },
+    @{ name = 'steps: run aborted in setup'; facts = @{ Entered = @(); Problems = @((P 'setup' 'run aborted: robocopy exit code 8' -Abort)); StoppedIn = 'setup' }; tail = (New-StepTails (Get-StepIdRange 1 17) 'COULD-NOT-RUN' @{ 'setup' = 'FAIL' }) },
+    @{ name = 'steps: the limit screen in step 12'; facts = @{ Entered = (Get-StepIdRange 1 12); StoppedIn = '12'; NotApplicable = $limitText }; tail = (New-StepTails (Get-StepIdRange 12 17) 'NOT-APPLICABLE limit') },
+    @{ name = 'steps: no session in step 1'; facts = @{ Entered = @('1'); StoppedIn = '1'; NotApplicable = 'no Netflix session in profiles\netflix: the copy shows the login page' }; tail = (New-StepTails (Get-StepIdRange 1 17) 'NOT-APPLICABLE no-session') },
+    @{ name = 'steps: another not applicable stop'; facts = @{ Entered = (Get-StepIdRange 1 3); StoppedIn = '3'; NotApplicable = 'no card inside the screen within 60 s' }; tail = (New-StepTails (Get-StepIdRange 3 17) 'NOT-APPLICABLE') },
+    @{ name = 'steps: a problem before a limit in the same step'; facts = @{ Entered = (Get-StepIdRange 1 12); StoppedIn = '12'; NotApplicable = $limitText; Problems = @((P '12' 'error-screen: no ring')) }; tail = (New-StepTails (Get-StepIdRange 13 17) 'NOT-APPLICABLE limit' @{ '12' = 'FAIL' }) },
+    @{ name = 'steps: a cleanup problem'; facts = @{ Problems = @((P 'cleanup' 'cleanup: access denied')) }; tail = @{ 'cleanup' = 'FAIL' } },
+    @{ name = 'steps: an end problem'; facts = @{ Problems = @((P 'end' 'measurements.jsonl: a 26-character identifier')) }; tail = @{ 'end' = 'FAIL' } },
+    @{ name = 'steps: a problem outside every step'; facts = @{ Problems = @((P 'x' 'a problem of no step')) }; default = 'FAIL'; tail = @{} },
+    @{ name = 'steps: could not run, lock'; facts = @{ CouldNotRun = $true; Reason = 'lock' }; default = 'COULD-NOT-RUN lock'; tail = @{} },
+    @{ name = 'steps: could not run, busy'; facts = @{ CouldNotRun = $true; Reason = 'busy' }; default = 'COULD-NOT-RUN busy'; tail = @{} },
+    @{ name = 'steps: could not run, no reason'; facts = @{ CouldNotRun = $true; Reason = '' }; default = 'COULD-NOT-RUN'; tail = @{} }
+)
+foreach ($sc in $stepCases) {
+    $detail = ''
+    try {
+        $lines = @(Get-DpadStepLines -Facts (New-StepFacts -Over $sc.facts))
+        $defaultTail = if ($sc.ContainsKey('default')) { $sc.default } else { 'PASS' }
+        $want = @(foreach ($stepId in $Steps) { if ($sc.tail.ContainsKey($stepId)) { "STEP $stepId $($sc.tail[$stepId])" } else { "STEP $stepId $defaultTail" } })
+        if ($sc.name -ceq $BreakCase) { $want[0] = 'STEP setup BROKEN' }
+        $found = @(Get-StepLineProblems -Lines $lines -Steps $Steps)
+        if ($found.Count -gt 0 -or ($lines -join "`n") -cne ($want -join "`n")) { $detail = "STEP lines [$($lines -join ' | ')], expected [$($want -join ' | ')], problems [$($found -join ' | ')]" }
+    }
+    catch { $detail = 'THROW: ' + $_.Exception.Message }
+    Report -Name $sc.name -Ok ($detail.Length -eq 0) -Detail $detail
+}
 
 # Each case: the verdict's inputs and what must hold. `lines` must each be among the excluded lines; `noLines` must not
 # match any of them; `counted` must each be among the counted problems, `countedCount` is their number.
@@ -466,13 +615,17 @@ foreach ($pc in @(
 $tries = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.TryStatementAst] -and $_.CatchClauses.Count -eq 1 })
 $verdictCalls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$verdict' }, $true))
 function Reset-Recording {
-    $script:ExcludedSteps = $list
+    $script:mapExcluded = $list
     $script:problems = New-Object System.Collections.Generic.List[object]
     $script:enteredSteps = New-Object System.Collections.Generic.List[string]
     $script:stepStarts = New-Object System.Collections.Generic.List[object]
     $script:promptGaps = New-Object System.Collections.Generic.List[string]
     $script:currentStep = 'setup'; $script:stoppedIn = ''; $script:notApplicable = ''; $script:noGate = ''; $script:loginGap = ''; $script:breakStepEntered = $false
     $script:BreakStep = ''
+    # The facts that the top-level Write-DpadSteps call of the script reads.
+    $script:EpisodePrompts = $false
+    $script:watchKeysNotApplicable = $null
+    $script:stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 }
 try {
     if ($tries.Count -ne 1) { throw "$($tries.Count) top-level try with one catch" }
@@ -521,6 +674,86 @@ try {
 }
 catch { Report -Name 'record-step-starts' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
 
+# The STEP lines at the end of a run (ticket 3.16): the recording path of the script, then its own top-level Write-DpadSteps call.
+$writeCalls = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.PipelineAst] -and $_.PipelineElements.Count -eq 1 -and $_.PipelineElements[0] -is [System.Management.Automation.Language.CommandAst] -and $_.PipelineElements[0].GetCommandName() -eq 'Write-DpadSteps' })
+try {
+    if ($writeCalls.Count -ne 1) { throw "$($writeCalls.Count) top-level calls of Write-DpadSteps, expected 1" }
+    $callText = $writeCalls[0].Extent.Text
+    $callLines = { @(& { . ([scriptblock]::Create($callText)) } 6>&1 | ForEach-Object { [string]$_ }) }
+    $found = New-Object System.Collections.Generic.List[string]
+    # A run that aborted in step 6 after a problem: the first steps pass, step 6 fails, the others did not run.
+    Reset-Recording
+    foreach ($stepId in (Get-StepIdRange 1 6)) { Enter-Step -Id $stepId -Title 'a step' }
+    Problem 'x'
+    . $catchRun
+    $lines = @(& $callLines)
+    $want = @(foreach ($stepId in $Steps) { if ($stepId -cmatch '^\d+$' -and [int]$stepId -ge 7) { "STEP $stepId COULD-NOT-RUN" } elseif ($stepId -ceq '6') { "STEP $stepId FAIL" } else { "STEP $stepId PASS" } })
+    $problemsFound = @(Get-StepLineProblems -Lines $lines -Steps $Steps)
+    if ($problemsFound.Count -gt 0 -or ($lines -join "`n") -cne ($want -join "`n")) { $found.Add("aborted run: STEP lines [$($lines -join ' | ')], expected [$($want -join ' | ')], problems [$($problemsFound -join ' | ')]") }
+    # Each gap fact of the call reaches its own step, one fact at a time (a swapped name would show here): 2, 14, 15 and 17.
+    foreach ($gap in @(
+            @{ label = 'no gate'; set = { $script:noGate = 'the start gave no profile gate' }; step = '2' },
+            @{ label = 'no progress-card'; set = { $script:watchKeysNotApplicable = 'no progress-card' }; step = '14' },
+            @{ label = 'a gap of step 15'; set = { $script:promptGaps.Add('no intro button') }; step = '15' },
+            @{ label = 'the login gap'; set = { $script:loginGap = 'step 17: the profile gate twice' }; step = '17' })) {
+        Reset-Recording
+        foreach ($stepId in $allEntered) { Enter-Step -Id $stepId -Title 'a step' }
+        $script:EpisodePrompts = $true
+        & $gap.set
+        $lines = @(& $callLines)
+        $want = @(foreach ($stepId in $Steps) { if ($stepId -ceq $gap.step) { "STEP $stepId NOT-APPLICABLE" } else { "STEP $stepId PASS" } })
+        if (($lines -join "`n") -cne ($want -join "`n")) { $found.Add("$($gap.label): STEP lines [$($lines -join ' | ')], expected [$($want -join ' | ')]") }
+    }
+    # A run that stopped in step 12 on the limit screen: the stop and its text reach step 12 and the steps after it.
+    Reset-Recording
+    foreach ($stepId in (Get-StepIdRange 1 12)) { Enter-Step -Id $stepId -Title 'a step' }
+    $script:EpisodePrompts = $true
+    $script:stoppedIn = '12'
+    $script:notApplicable = $limitText
+    $lines = @(& $callLines)
+    $want = @(foreach ($stepId in $Steps) { if ($stepId -cmatch '^\d+$' -and [int]$stepId -ge 12) { "STEP $stepId NOT-APPLICABLE limit" } else { "STEP $stepId PASS" } })
+    if (($lines -join "`n") -cne ($want -join "`n")) { $found.Add("limit run: STEP lines [$($lines -join ' | ')], expected [$($want -join ' | ')]") }
+    Report -Name 'record-steps' -Ok ($found.Count -eq 0) -Detail ($found -join '; ')
+}
+catch { Report -Name 'record-steps' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
+# The body of Stop-CouldNotRun, without its last statement `exit 2`: 20 STEP lines with the reason, then the VERDICT line.
+$stopFunctions = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Stop-CouldNotRun' }, $true))
+try {
+    if ($stopFunctions.Count -ne 1) { throw "$($stopFunctions.Count) definitions of Stop-CouldNotRun, expected 1" }
+    $stopBody = @($stopFunctions[0].Body.EndBlock.Statements)
+    if ($stopBody.Count -lt 2 -or $stopBody[$stopBody.Count - 1].Extent.Text -cne 'exit 2') { throw "the last statement of Stop-CouldNotRun is not 'exit 2'" }
+    $stopText = (@($stopBody[0..($stopBody.Count - 2)] | ForEach-Object { $_.Extent.Text })) -join "`n"
+    Reset-Recording
+    $script:Reason = 'x'
+    $script:StepReason = 'lock'
+    $lines = @(& { . ([scriptblock]::Create($stopText)) } 6>&1 | ForEach-Object { [string]$_ })
+    $want = @(@(foreach ($stepId in $Steps) { "STEP $stepId COULD-NOT-RUN lock" }) + 'VERDICT not applicable: x')
+    $found = @(Get-StepLineProblems -Lines $lines -Steps $Steps)
+    Report -Name 'record-steps-could-not-run' -Ok ($found.Count -eq 0 -and ($lines -join "`n") -ceq ($want -join "`n")) -Detail "lines [$($lines -join ' | ')], expected [$($want -join ' | ')], problems [$($found -join ' | ')]"
+}
+catch { Report -Name 'record-steps-could-not-run' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
+# The 17 calls of Stop-CouldNotRun outside a function, each with the reason of its STEP lines (`-StepReason`): the lock, a missing profile, three busy stops, the others none.
+try {
+    $stopCalls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Stop-CouldNotRun' }, $true) | Where-Object {
+            $owner = $_.Parent
+            while ($null -ne $owner -and $owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $owner = $owner.Parent }
+            $null -eq $owner })
+    $wrong = New-Object System.Collections.Generic.List[string]
+    $counts = @{ 'lock' = 0; 'no-profile' = 0; 'busy' = 0; '' = 0 }
+    foreach ($call in $stopCalls) {
+        $elements = @($call.CommandElements)
+        $given = ''
+        for ($k = 0; $k -lt $elements.Count - 1; $k++) { if ($elements[$k] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$k].ParameterName -eq 'StepReason') { $given = [string]$elements[$k + 1].Value } }
+        $text = $call.Extent.Text
+        $wanted = if ($text.Contains('$lockReason')) { 'lock' } elseif ($text.Contains('no profile to copy')) { 'no-profile' } elseif ($text.Contains('is in use;') -or $text.Contains('MediaStation is already running') -or $text.Contains('is already listening')) { 'busy' } else { '' }
+        $counts[$given]++
+        if ($given -cne $wanted) { $wrong.Add("line $($call.Extent.StartLineNumber): '$given', expected '$wanted'") }
+    }
+    $summaryText = "$($stopCalls.Count) calls: lock $($counts['lock']), no-profile $($counts['no-profile']), busy $($counts['busy']), none $($counts['']); $($wrong -join '; ')"
+    Report -Name 'stop-step-reasons' -Ok ($stopCalls.Count -eq 17 -and $counts['lock'] -eq 1 -and $counts['no-profile'] -eq 1 -and $counts['busy'] -eq 3 -and $counts[''] -eq 12 -and $wrong.Count -eq 0) -Detail $summaryText
+}
+catch { Report -Name 'stop-step-reasons' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
+
 # The end of the run, as the script runs it after `finally`: the step is `end`, and a `-BreakStep` id the run never
 # entered is a counted problem, or only a note when the run stopped as not applicable.
 $endStatements = @($ast.EndBlock.Statements | Where-Object {
@@ -548,7 +781,7 @@ foreach ($ec in @(
 # The script's own call, on the List types the script fills: Windows PowerShell 5.1 rejects some ways of passing them.
 try {
     if ($verdictCalls.Count -ne 1) { throw "$($verdictCalls.Count) assignments of `$verdict" }
-    $ExcludedSteps = $list
+    $mapExcluded = $list
     $problems = New-Object System.Collections.Generic.List[object]
     $problems.Add((P '5' 'right-settled'))
     $problems.Add((P '8' 'deliberately broken assertion (-BreakStep 8)'))
@@ -583,7 +816,7 @@ try {
 }
 catch { Report -Name 'summary-json' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
 
-if ($BreakCase.Length -gt 0 -and $BreakCase -cne 'split-files' -and @($cases | Where-Object { $_.name -ceq $BreakCase }).Count -eq 0) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
+if ($BreakCase.Length -gt 0 -and $BreakCase -cne 'split-files' -and @($cases | Where-Object { $_.name -ceq $BreakCase }).Count -eq 0 -and @($stepCases | Where-Object { $_.name -ceq $BreakCase }).Count -eq 0) { Report -Name "break-case $BreakCase" -Ok $false -Detail 'no case of that name' }
 
 if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
 Write-Host 'All verdict cases passed.'

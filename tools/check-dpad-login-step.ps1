@@ -6,8 +6,8 @@
 .DESCRIPTION
     Prints one `CASE PASS|FAIL <case>` line per case (Write-CaseResult of the module, ticket 3.4); the detail of a FAIL is in the lines under it.
     Takes `Wait-LoginTry` and `Invoke-LoginStep` from the AST of tools/check-netflix-dpad/steps-16-17-home-restart.ps1,
-    `Assert-Ring` from tools/check-netflix-dpad/helpers.ps1 and `Stop-NotApplicable`, `Get-DpadVerdict`,
-    `Find-StepExclusion` and `Test-StepCovered` from tools/check-netflix-dpad.ps1. `Wait-For` is the one of
+    `Assert-Ring` from tools/check-netflix-dpad/helpers.ps1, `Stop-NotApplicable` from tools/check-netflix-dpad.ps1 and `Get-DpadVerdict`,
+    `Find-StepExclusion` and `Test-StepCovered` from tools/check-netflix-dpad/verdict.ps1 (they moved there in ticket 3.16). `Wait-For` is the one of
     tools/MediaStation.Checks.psm1; `Note`, `Add-Jsonl` and `Save-Evidence` of the module are stubs (listed in
     tools/check-self-test-stubs.psd1), and so are `Problem`, `Invoke-ProbeCommand`, `Open-Address`, `Get-Count`,
     `Get-ScreensSince`, `Confirm-Recorder`, `Get-State` and `Assert-PageSilent`. The run's `pageScreen` log is one list
@@ -77,7 +77,8 @@ function Get-FunctionText {
 $stepFile = Join-Path $PSScriptRoot 'check-netflix-dpad\steps-16-17-home-restart.ps1'
 $helpers = Join-Path $PSScriptRoot 'check-netflix-dpad\helpers.ps1'
 $scriptPath = Join-Path $PSScriptRoot 'check-netflix-dpad.ps1'
-foreach ($pair in @(@($stepFile, 'Wait-LoginTry'), @($stepFile, 'Invoke-LoginStep'), @($helpers, 'Assert-Ring'), @($scriptPath, 'Stop-NotApplicable'), @($scriptPath, 'Get-DpadVerdict'), @($scriptPath, 'Find-StepExclusion'), @($scriptPath, 'Test-StepCovered'))) {
+$verdictPath = Join-Path (Join-Path $PSScriptRoot 'check-netflix-dpad') 'verdict.ps1'
+foreach ($pair in @(@($stepFile, 'Wait-LoginTry'), @($stepFile, 'Invoke-LoginStep'), @($helpers, 'Assert-Ring'), @($scriptPath, 'Stop-NotApplicable'), @($verdictPath, 'Get-DpadVerdict'), @($verdictPath, 'Find-StepExclusion'), @($verdictPath, 'Test-StepCovered'))) {
     . ([ScriptBlock]::Create((Get-FunctionText -Path $pair[0] -Name $pair[1])))
 }
 

@@ -5,9 +5,14 @@
 
 .DESCRIPTION
     Starts no app, no Edge and no Netflix, writes no `config\` and takes no foreground lock: the test scripts run on synthetic data only. The live checks
-    call this script from a branch right after their `param` block, before they import anything. The output of each test script is shown as it is, with its
-    `PASS <case>` lines (or `CASE PASS <case>` lines, ticket 3.4: the pure checks print them through Write-CaseResult) as `ok   <script>: <case>` (the form of the other `-SelfTest` of the tools), then a `SELFTEST PASS: <n> cases` or
-    `SELFTEST FAIL` line. A test script that is missing, or exits with a code other than 0, fails the run.
+    call this script from a branch right after their `param` block, before they import anything. The output of each test script is read line by line:
+    its `PASS <case>`, `FAIL <case>` and `SKIP <case>: <reason>` lines (with or without the prefix `CASE `; ticket 3.4: the pure checks print them through
+    Write-CaseResult) are printed again through Write-CaseResult (ticket 3.16, AD-20) as `CASE <result> <script>: <case>`, one ledger for the whole run, so a case
+    name cannot be printed twice. The lines of a failure, 4 spaces in, go with it as its detail. The end of each test script is one more case,
+    `CASE <result> <script>: exit`: PASS when the script exits 0, has at least one PASS case and no FAIL case, else FAIL with the reason (the exit code and
+    the other lines of the script, or "exit 0 but <n> FAIL cases", or "exit 0 but no PASS case, so nothing was tested"). A test script that does not exist
+    is that case as a FAIL. Then a `SELFTEST PASS: <check>: <n> cases in <k> test scripts` line (n counts the cases of the scripts, not their `exit` cases)
+    or a `SELFTEST FAIL` line. The code is 1 when any script failed.
 
 .PARAMETER Check
     Name of the check, for the summary line.
@@ -25,29 +30,56 @@ param(
 
 # Windows PowerShell 5.1 turns a line a native child writes to stderr into a terminating error under 'Stop', which would end this run and hide the other scripts.
 $ErrorActionPreference = 'Continue'
+# Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP); the checks do the same before they import the module.
+$env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+$caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 $hostPath = (Get-Process -Id $PID).Path
 $cases = 0
 $failed = 0
+
+function Write-ChildCase {
+    # One case of a test script, printed under the name of the script. A name that the ledger knows already is a failure of the run, not a crash.
+    param([string]$Script, [string]$Case, [string]$Result, [string]$Reason = '', [string]$Detail = '')
+    try { Write-CaseResult -Name ('{0}: {1}' -f $Script, $Case) -Result $Result -Reason $Reason -Detail $Detail -Ledger $caseLedger }
+    catch { $script:failed++; Write-Host ('SELFTEST: {0}' -f $_.Exception.Message) -ForegroundColor Red }
+}
+
 foreach ($name in $Scripts) {
     $path = Join-Path $PSScriptRoot $name
-    if (-not (Test-Path -LiteralPath $path)) { Write-Host "FAIL ${name}: the test script does not exist"; $failed++; continue }
+    if (-not (Test-Path -LiteralPath $path)) { $failed++; Write-ChildCase -Script $name -Case 'exit' -Result FAIL -Detail 'the test script does not exist'; continue }
     $lines = @(& $hostPath -NoProfile -ExecutionPolicy Bypass -File $path 2>&1 | ForEach-Object { [string]$_ })
     $code = $LASTEXITCODE
     $passes = 0
     $fails = 0
-    $afterFail = $false
+    $other = New-Object System.Collections.Generic.List[string]
+    # A FAIL case waits for its detail lines (4 spaces in) before it is printed.
+    $pendingCase = $null
+    $pendingDetail = New-Object System.Collections.Generic.List[string]
     foreach ($line in $lines) {
-        # Ticket 3.4: CASE PASS|FAIL <case> (Write-CaseResult) or the old PASS|FAIL <case>; a CASE SKIP line is neither a pass nor a fail. The detail lines of a FAIL (indented by 4 spaces) are shown under it, also when the script exits 0.
-        if ($line -match '^(?:CASE )?PASS (.*)$') { $cases++; $passes++; $afterFail = $false; Write-Host ('ok   {0}: {1}' -f $name, $Matches[1]) }
-        elseif ($line -match '^(?:CASE )?FAIL (.*)$') { $cases++; $fails++; $afterFail = $true; Write-Host ('FAIL {0}: {1}' -f $name, $Matches[1]) -ForegroundColor Red }
-        elseif ($afterFail -and $line -match '^ {4}\S') { Write-Host ('     {0}: {1}' -f $name, $line.Substring(4)) -ForegroundColor Red }
-        elseif ($code -ne 0 -and $line.Trim().Length -gt 0) { Write-Host ('     {0}: {1}' -f $name, $line) }
+        if ($null -ne $pendingCase -and $line -match '^ {4}\S') { $pendingDetail.Add($line.Substring(4)); continue }
+        if ($null -ne $pendingCase) { Write-ChildCase -Script $name -Case $pendingCase -Result FAIL -Detail ($pendingDetail -join "`n"); $pendingCase = $null; $pendingDetail.Clear() }
+        # Ticket 3.4: CASE PASS|FAIL|SKIP <case> (Write-CaseResult) or the old PASS|FAIL <case>.
+        if ($line -match '^(?:CASE )?PASS (.*\S)\s*$') { $cases++; $passes++; Write-ChildCase -Script $name -Case $Matches[1] -Result PASS }
+        elseif ($line -match '^(?:CASE )?FAIL (.*\S)\s*$') { $cases++; $fails++; $pendingCase = $Matches[1] }
+        elseif ($line -match '^CASE SKIP (.*\S)\s*$') {
+            $cases++
+            $text = $Matches[1]
+            $cut = $text.LastIndexOf(': ', [StringComparison]::Ordinal)
+            if ($cut -gt 0) { Write-ChildCase -Script $name -Case $text.Substring(0, $cut) -Result SKIP -Reason $text.Substring($cut + 2) }
+            else { Write-ChildCase -Script $name -Case $text -Result SKIP -Reason 'skipped' }
+        }
+        elseif ($line.Trim().Length -gt 0) { $other.Add($line) }
     }
+    if ($null -ne $pendingCase) { Write-ChildCase -Script $name -Case $pendingCase -Result FAIL -Detail ($pendingDetail -join "`n") }
     # Independent review of 11.17: a FAIL case fails the script even when the script exits 0, and an exit code that is not set (a script that was not run) is a failure.
-    if ($null -eq $code -or $code -ne 0) { $failed++; Write-Host ('FAIL {0}: exit code {1}' -f $name, $code) -ForegroundColor Red }
-    elseif ($fails -gt 0) { $failed++; Write-Host ('FAIL {0}: exit 0 but {1} FAIL cases' -f $name, $fails) -ForegroundColor Red }
-    elseif ($passes -eq 0) { $failed++; Write-Host ('FAIL {0}: exit 0 but no PASS case, so nothing was tested' -f $name) -ForegroundColor Red }
-    else { Write-Host ('ok   {0}: exit 0' -f $name) }
+    if ($null -eq $code -or $code -ne 0) {
+        $failed++
+        Write-ChildCase -Script $name -Case 'exit' -Result FAIL -Detail ((@("exit code $code") + @($other)) -join "`n")
+    }
+    elseif ($fails -gt 0) { $failed++; Write-ChildCase -Script $name -Case 'exit' -Result FAIL -Detail "exit 0 but $fails FAIL cases" }
+    elseif ($passes -eq 0) { $failed++; Write-ChildCase -Script $name -Case 'exit' -Result FAIL -Detail 'exit 0 but no PASS case, so nothing was tested' }
+    else { Write-ChildCase -Script $name -Case 'exit' -Result PASS }
 }
 if ($failed -gt 0) { Write-Host ('SELFTEST FAIL: {0} ({1} of {2} test scripts failed, {3} cases shown)' -f $Check, $failed, @($Scripts).Count, $cases) -ForegroundColor Red; exit 1 }
 Write-Host ('SELFTEST PASS: {0}: {1} cases in {2} test scripts' -f $Check, $cases, @($Scripts).Count) -ForegroundColor Green

@@ -1307,6 +1307,7 @@ source_spec: `tickets/epic-netflix-dpad/tickets/story-kod-wyjscia-kontroli-d-pad
 severity: low
 reason: AGENTS.md:16, the "Acceptance and verification" bullet: "A live check (`tools/check-*`) with a known red step is excluded from its verdict explicitly: name the step and its DW entry in the plan (e.g. step 5 of `tools/check-netflix-dpad.ps1`, DW-96) ...". Since 7.26, tools/check-netflix-dpad.ps1 holds the one list `$ExcludedSteps` with steps 5, 6 and 7 under DW-94, and DW-96 has status done. An agent that follows the bullet cites a closed DW and step 5 only, and may name the exclusion only in its plan instead of in the list. No open DW entry covers this bullet; DW-122, DW-124 and DW-125 cover the foreground.lock bullet. Found by blind-hunter and intent-alignment in the follow-up review of 7.26 (2026-11-06). The fix edits an agent-context file, so it is deferred.
 Update 2026-11-09 (auto), Sofia, zamknięcie epic-netflix-dpad: bez zmian od retro.
+Update 2026-12-05 (auto), Plan 3.16, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): od 3.16 listy w skrypcie nie ma; znany czerwony krok to pole `excluded` pozycji `check-netflix-dpad#<krok>` w `tools/coverage-map.json` (AD-22), a check czyta je na starcie. Przykład w AGENTS.md (krok 5, DW-96) dalej cytuje zamknięty wpis; regułę zmienia epic-zywy-bieg-raz-na-epike (AD-22, Done when 7 epiki mapy).
 owner: `bmad-project-context` (retro epic-netflix-dpad A13)
 status: open
 
@@ -4730,6 +4731,15 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: low
 reason: pozycja `run` to check, jak go uruchamia osoba (pyta o odtwarzanie). Skrypt żywego biegu nie ma osoby: musi dodać `-NonInteractive`, a wtedy krok `sound` daje `NOT-APPLICABLE needs-person` i check kończy się kodem 1 (powód „operator did not confirm” zostaje, bo zmiana kodu wyjścia zmienia to, co check sprawdza). AD-22 mówi, że skrypt czyta tylko linie `STEP`, a kod wyjścia jest dla człowieka; skrypt żywego biegu musi to uwzględnić.
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
+status: open
+
+### DW-NEW-3.16-1: Pole `excluded` mapy wyklucza cały numerowany krok `check-netflix-dpad`; podkrok i prefiks problemu (DW-373) nie mają pola w mapie.
+origin: 3.16 (kroki i mapa: check-netflix-dpad), 2026-12-05 (auto), Plan 3.16; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/coverage-map.json`, `tools/coverage-map.schema.md` (pole `excluded`), `tools/check-netflix-dpad/verdict.ps1` (`Get-MapExclusions`, `Find-StepExclusion`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-netflix-dpad-bez-excludedsteps-i-adaptacj-plan.md` (`## Design Notes`)
+severity: low
+reason: do 3.16 wpis listy mógł mieć podkrok (`13e`) i pole `problem` (prefiks, 13.15). Mapa ma jedną pozycję na krok `$Steps` i `excluded` bez prefiksu, więc znany czerwony problem kroku 14 (np. DW-156) wykluczy cały krok 14 (poza `watch-keys-r5:` i `watch-keys-next-late:`, których `Find-StepExclusion` nigdy nie wyklucza). Funkcje werdyktu to obsługują, brakuje źródła; pole prefiksu to zmiana schematu (architektura)
+owner: epic-zywy-bieg-raz-na-epike (wynik `excluded` żywego biegu)
 status: open
 
 ### DW-438: Krok `Check that the tag is on master or a release branch` sprawdza commit `$env:GITHUB_REF`, nie commit checkoutu (`HEAD`).
