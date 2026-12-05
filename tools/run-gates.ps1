@@ -332,7 +332,7 @@ function Get-CaseRecords {
     $skips = New-Object System.Collections.Generic.List[object]
     # Ticket 3.29 (retro D1): Fails = the name of each case with the line `CASE FAIL`, in the order of the lines, for the rule that a failed case is a FAIL of the step (also with exit code 0).
     $fails = New-Object System.Collections.Generic.List[string]
-    $seen =New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $number = 0
     foreach ($raw in ($Text -split "`n")) {
         $number++
@@ -660,7 +660,7 @@ function Get-StubScript {
         if ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE OK stub-case'" }
         elseif ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE FAIL stub-case'; Write-Output '    stub detail of the failure'" }
         elseif ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-login-step [5.1]') { $text += "; Write-Output 'CASE PASS stub-case'; Write-Output 'CASE PASS stub-case'" }
-        # Ticket 3.29: the case case-fail-exit-zero prints a failed case and keeps the exit code 0 (the code stays 0 in this branch).
+        # Ticket 3.29: the case case-fail-exit-zero prints a failed case and keeps the exit code 0 (only the case pure-fail sets the code 1 in this branch).
         elseif ($Case -eq 'case-fail-exit-zero' -and $Step -eq 'check-dpad-verdict [5.1]') { $text += "; Write-Output 'CASE FAIL stub-case'" }
         else { $text += "; Write-Output 'CASE PASS stub-case'" }
         # A case that the check leaves out with -NoDesktop is a line CASE SKIP with the reason (ticket 3.5: the record of it has the field reason). Ticket 3.6, 3.21: 8 cases of
@@ -1185,7 +1185,7 @@ function Invoke-SelfTest {
         # Ticket 3.29 (retro D1): a line CASE FAIL is a FAIL of its step also when the exit code is 0 (like Vitest and node). The stub of the step selftests has a failed case in the pause self-test of edition 7,
         # and the stub of check-dpad-verdict [5.1] has a failed case; both end with code 0. The reason of the step has no text "exit code", and the other steps run on.
         [pscustomobject]@{ Name = 'case-fail-exit-zero'; Stub = 'case-fail-exit-zero'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'the case "stub-selftest-fail" failed', 'FAIL check-dpad-verdict [5.1] ', 'the case "stub-case" failed', 'PASS check-dpad-verdict [7] ', 'RUNNER selftest passed=2 failed=1 skipped=0', 'RUNNER check passed=13 failed=1 skipped=30', 'CHECKS runs=14 failed=1 desktopExcluded=16 deferred=14', 'GATE FAIL'); Not = @('exit code', 'FAIL dotnet-test', 'FAIL check-dpad-verdict [7]', 'GATE PASS'); FileHas = @(@{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"5.1","case":"stub-case","result":"FAIL"' }) }
-        # Ticket 3.1 (DW-418): the gate owns the -LogDir folder. Seed =the state of the folder before the child runs; Present and Absent = paths under the folder after it (`.` = the folder itself);
+        # Ticket 3.1 (DW-418): the gate owns the -LogDir folder. Seed = the state of the folder before the child runs; Present and Absent = paths under the folder after it (`.` = the folder itself);
         # KeepFile and KeepText = a file that must keep its text.
         # logdir-stale: a folder of an earlier run (marker, old files, an old TRX file with a Failed result, an old inventory file with the test Old.Stale) is deleted, so no old file reaches the counts or the inventory (ticket 3.5, verify 4).
         [pscustomobject]@{ Name = 'logdir-stale'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'DOTNET passed=3 failed=0 skipped=0', 'GATE PASS'); Not = @('FAIL '); Seed = 'stale'; Present = @('.gate-logdir', 'dotnet-test.log', 'inventory\dotnet.jsonl'); Absent = @('stale-old-run.txt', 'trx\Old\net10.0_x64\old.trx'); FileNot = @(@{ Path = 'inventory\dotnet.jsonl'; Text = 'Old.Stale' }) }
