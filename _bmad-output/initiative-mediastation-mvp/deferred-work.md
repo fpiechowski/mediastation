@@ -4784,7 +4784,7 @@ reason: Czytnik ma kontrakt strażnika (DW-407): nie widzi cechy na klasie zagni
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu, L5)
 status: open
 
-### DW-NEW-3.22-1: Żaden test nie uruchamia prawdziwego -Restore check-home-s10 do końca (NoHost i koniec kroków przypięte tylko tekstem źródła i fałszywymi faktami).
+### DW-444: Żaden test nie uruchamia prawdziwego -Restore check-home-s10 do końca (NoHost i koniec kroków przypięte tylko tekstem źródła i fałszywymi faktami).
 origin: 3.22 (strażnik L0), 2026-12-05 (auto), Plan 3.22; ran on ALDER (B760 Pro RS/D4, Windows 11 Home); zaległość z planu 3.19 (deferred, medium)
 location: `tools/check-home-s10.ps1` (`Invoke-RestoreRun`, sprawdzenie procesu `MediaStation` ok. linii 1869, wywołanie `Write-HomeSteps` ok. 1907)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-kazdy-zywy-check-ma-steps-mapa-ma-wszystkie-pozy-plan.md` (`## Design Notes`)
