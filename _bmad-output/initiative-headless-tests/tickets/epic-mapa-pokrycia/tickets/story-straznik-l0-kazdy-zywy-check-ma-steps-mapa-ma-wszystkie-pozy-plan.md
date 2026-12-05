@@ -3,14 +3,14 @@ title: 'Strażnik L0: każdy żywy check ma $Steps, mapa ma wszystkie pozycje'
 type: feature
 ticket: 22
 created: '2026-12-05'
-status: ready-for-dev
+status: built
 baseline_revision: 'dfde13f5218e60b66c39b0c1b22f3165c5677026'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
@@ -120,14 +120,14 @@ Numery linii na `dfde13f5218e60b66c39b0c1b22f3165c5677026`. Maszyna planu: ALDER
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/test-coverage-map.ps1` -- lista czystych checków z `$pureCheckTable`, reguły żywego, czystego i każdego checku, linie FAIL z Always, nagłówek; self-test: wywołania w fixture, klucze `Pure`/`GateText`/`NoGate`/`TextOf`, 4 zmienione i 23 nowe przypadki z I/O Matrix -- AD-22 (strażnik L0), ticket verify (1)–(3).
-- [ ] `tools/check-browserhost-adopt.ps1`, `-cdp-reset.ps1`, `-errors.ps1`, `-reconnect.ps1`, `-restart.ps1`, `-tracer.ps1` -- `Get-StepLineProblems` w przypadku `steps:` -- AD-22 („jedna linia `STEP` na krok”), reguła `-SelfTest`.
-- [ ] `tools/check-browserhost-e2e.ps1` -- `$steps` → `$transitions` w `R-restart` -- reguła przypisania `$Steps` (lint z 3.8, DW-431).
-- [ ] `tools/check-dpad-verdict.ps1` -- komentarz 184–185 -- tryb ścisły.
-- [ ] `tools/coverage-map.schema.md` -- sekcja „Live and pure checks (ticket 3.22)”, „The STEP line” -- schemat mówi, co test sprawdza.
-- [ ] `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs` -- `MinimumCases` 141 i komentarz -- nikt nie usunie przypadku bez czerwieni.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- 4 linie `Update`, wpis `DW-NEW-3.22-1` -- decyzje carry-over.
-- [ ] Ten plan -- liczby „po”, lista `gap` z właścicielami, zapis poleceń z kodem wyjścia i commitem, bramka -- dowód.
+- [x] `tools/test-coverage-map.ps1` -- lista czystych checków z `$pureCheckTable`, reguły żywego, czystego i każdego checku, linie FAIL z Always, nagłówek; self-test: wywołania w fixture, klucze `Pure`/`GateText`/`NoGate`/`TextOf`, 4 zmienione i 23 nowe przypadki z I/O Matrix -- AD-22 (strażnik L0), ticket verify (1)–(3).
+- [x] `tools/check-browserhost-adopt.ps1`, `-cdp-reset.ps1`, `-errors.ps1`, `-reconnect.ps1`, `-restart.ps1`, `-tracer.ps1` -- `Get-StepLineProblems` w przypadku `steps:` -- AD-22 („jedna linia `STEP` na krok”), reguła `-SelfTest`.
+- [x] `tools/check-browserhost-e2e.ps1` -- `$steps` → `$transitions` w `R-restart` -- reguła przypisania `$Steps` (lint z 3.8, DW-431).
+- [x] `tools/check-dpad-verdict.ps1` -- komentarz 184–185 -- tryb ścisły.
+- [x] `tools/coverage-map.schema.md` -- sekcja „Live and pure checks (ticket 3.22)”, „The STEP line” -- schemat mówi, co test sprawdza.
+- [x] `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs` -- `MinimumCases` 141 i komentarz -- nikt nie usunie przypadku bez czerwieni.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- 4 linie `Update`, wpis `DW-NEW-3.22-1` -- decyzje carry-over.
+- [x] Ten plan -- liczby „po”, lista `gap` z właścicielami, zapis poleceń z kodem wyjścia i commitem, bramka -- dowód.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when `tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.21-merge-gate\inventory` biegnie w pwsh i w 5.1, then exit 0, `MAP covered=2 live-only=252 gap=31`, `MAPTEST PASS`, zero linii FAIL (28 żywych checków i 7 czystych przechodzą w trybie ścisłym; brak pozycji bez statusu).
@@ -141,9 +141,57 @@ Numery linii na `dfde13f5218e60b66c39b0c1b22f3165c5677026`. Maszyna planu: ALDER
 
 ## Implementation Notes
 
+Dev 3.22, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-05 (auto), baza `dfde13f5218e60b66c39b0c1b22f3165c5677026`. Commity kodu: `558c91aaa9714fd2e6a49f5c8d43f6427a081328` (reguły, sześć checków, e2e, schemat, xUnit), `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b` (poprawki z przeglądu). Commity `deferred-work.md`: `ecd4768b8a19f0c3276aecb757e55e6c89dd21d0`, `e06dcdb1d5b59a7aa058440fde175e3630dc199f`.
+
+- `tools/test-coverage-map.ps1` (AD-22, strażnik L0, w teście mapy; nowe funkcje `Read-CheckFile`, `Read-PureChecks`, `Get-VariableCommandNames`, `Get-StepResultId`, `Get-ConstantId`, `Get-ParameterValueNode`, `Get-ConstantStrings`, `Test-NamePrefix`):
+  - Jeden `ParseFile` i jeden przegląd `FindAll` (zmienne, przypisania, polecenia) na plik; wynik analizy ma cache po ścieżce, długości i czasie pliku (`$checkAnalysisCache`), więc przypadki `copy` i `text` self-testu nie parsują `tools\` od nowa. Cache skraca `-SelfTest` o 17 s (pwsh) i 21 s (5.1), a bieg testu mapy na repo kosztuje +1,9 s (pomiary niżej).
+  - Lista czystych checków z `$pureCheckTable` w `run-gates.ps1` folderu checków (AST). Problem z tym plikiem to jedna linia `FAIL map: ...` i wyłączenie reguł żywego i czystego checku w tym biegu; reguła `ExcludedSteps` biegnie zawsze. Gdy folder checków nie istnieje, nie ma linii o skrypcie bramki (jest tylko dzisiejsza linia o folderze).
+  - Czysty check z przypisaniem `$Steps` na najwyższym poziomie trafia do `$skipped` i znika z `$declared` (jego kroki nie wchodzą do bijekcji).
+  - Nazwy parametrów w poleceniach (`-Name`, `-Id`, `-Lines`, `-Steps`) czytam jako prefiksy bez wielkości liter, jak PowerShell; `-Scripts` tylko dokładnie. Wartość parametru, który bierze wartość (np. `-Scope Script`), nie jest pierwszym argumentem pozycyjnym.
+  - Przypisanie `$Steps` po lewej stronie listy (`$a, $Steps = ...`) na najwyższym poziomie też jest „drugim przypisaniem” (deklaracja to tylko zwykła zmienna po lewej).
+- Self-test: `$calls`, `$fakeCalls`; fixture `$fake`, `$oneStep` i inne dobre deklaracje mają wywołania `Write-StepResult`; klucze `Pure`, `GateText`, `NoGate`, `TextOf`; 4 przypadki zmienione i 23 nowe z I/O Matrix (razem 141). Po przeglądzie wzmocniłem istniejące przypadki bez zmiany ich liczby (dodatkowe linie wejścia i `Has` z numerami linii): `step-call-forms` (id po parametrze z wartością, liczba jako id), `set-variable-steps-in-live-check` (`-Scope Script Steps`, `sv -Name:Steps`), `steps-assigned-in-statement-block` (`$global:`, `$a, $Steps =`), `excluded-steps-in-live-check` (zmienna w łańcuchu w cudzysłowie), `no-gate-script` i `no-pure-table` (check bez `$Steps` obok: bez kaskady linii). Trzy mutacje kodu (pominięcie wartości parametru, brak liczby jako id, pusty zbiór czystych checków po problemie bramki) czerwienią te przypadki.
+- Sześć checków browserhosta: `$lineProblems = @(Get-StepLineProblems -Lines <wyjście dziecka> -Steps $Steps)` w przypadku `steps:`; warunek PASS ma `-and $lineProblems.Count -eq 0`, detal FAIL listę problemów (`adopt` i `cdp-reset` w swojej formie `Assert-Case` / `& $assert`). Liczba przypadków bez zmian.
+- `check-browserhost-e2e.ps1`: `$steps` → `$transitions` w wierszu `R-restart` (285–295). Ten plik ma w drzewie roboczym zakończenia linii LF, tak samo jak na `dfde13f` (jedyny z 35 checków); nie zmieniałem ich, żeby diff został o 16 linii.
+- `check-dpad-verdict.ps1`: komentarz 184–186 opisuje tryb ścisły. `coverage-map.schema.md`: sekcja „Live and pure checks (ticket 3.22)” i poprawione zdania w „The STEP line”. `CoverageMapTestScriptTests.cs`: `MinimumCases` 141 i komentarz.
+- `deferred-work.md`: linie `Update` pod DW-431, DW-433, DW-435, DW-440 (status `open`) i wpis `DW-NEW-3.22-1` na końcu (format DW-432).
+- Zaskoczenia: (1) pierwszy bieg bramki (`-Ref 3.22-dev-1`) czekał na mutex, który trzymała bramka innej sesji; przerwałem go (`taskkill`), bo przegląd wymagał zmiany kodu, więc folder `3.22-dev-1-gate` jest z przerwanego biegu i bez wyniku. Bramka na końcowym kodzie: `-Ref 3.22-dev-2`. (2) Heredoc w tej powłoce zmniejszał podwójne ukośniki, więc zmiany plików z `\z` i `` `r`n `` robiłem narzędziem Edit.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-05 — Review pass
+- verdicts: 29 findings — high 0, medium 0, low 23, false 6, maybe-false 0
+- findings:
+  - `[low]` `[patch]` (Blind Hunter 1) id kroku jako liczba bez cudzysłowu (`-Id 3`, `3 PASS`) nie był liczony jako stały łańcuch i dawał fałszywy `has no call` (głośny, ale sprzeczny ze schematem „any quote or a bare word”) — poprawka: `Get-ConstantId` czyta też stałą liczbową (kultura niezmienna); przypadek `step-call-forms` ma `-Id 5`.
+  - `[false]` `[reject]` (Blind Hunter 2) reguła „drugie przypisanie `$Steps`” jest za szeroka dla lokalnego `$steps` w funkcji — kontrakt intencji nakazuje tę regułę (carry-over DW-431: zagnieżdżone `$steps`); uzasadnienie (zasłonięcie `$Steps` dla `Write-MissingSteps` i `Get-StepLineProblems`, zmiana zmiennej skryptu przez blok instrukcji) jest w Design Notes; na repo trafia jedna linia (`e2e:285`), a zmiana nazwy nie zmienia kroku.
+  - `[low]` `[patch]` (Blind Hunter 3) dwa użycia zmiennej na jednej linii dają dwie identyczne linie `FAIL` i zawyżają liczbę problemów — poprawka: `Sort-Object -Unique` dla `ExcludedLines` i `Reassigned`.
+  - `[low]` `[reject]` (Blind Hunter 4) lista parametrów z wartością jest zakodowana; `-ErrorAction Stop` przed nazwą daje złą nazwę pozycyjną — obejście wymaga celowego wymijania strażnika, żadne wywołanie w repo tak nie pisze, a poprawka dodaje listę parametrów wspólnych; pominięcie wartości parametru przypięte przypadkami (Verification Gap 1).
+  - `[low]` `[reject]` (Blind Hunter 5) obejścia strażnika (`-Name @(...)`, nazwa obliczana, splatting, `Set-Item Variable:Steps`, `$ExecutionContext`) — strażnik chroni przed przypadkowym dryfem deklaracji, nie przed celowym wymijaniem; każda poprawka dodaje gałąź dla formy, której żaden check nie używa; granice L0 zapisane w Design Notes.
+  - `[low]` `[reject]` (Blind Hunter 6) wywołania `Write-StepResult` szuka się tylko w pliku checku; wywołanie w pliku dołączanym kropką daje fałszywy `has no call` — głośny błąd z nazwą pliku; żaden żywy check nie dzieli plików (podział ma czysty `check-dpad-verdict`); intencja: „w pliku”.
+  - `[low]` `[reject]` (Blind Hunter 7) wywołanie `Get-StepLineProblems` bez dowodu, że liczy linie tego checku (martwy kod, splatting, `-Scripts` przy dowolnym poleceniu) — ograniczenie zapisane w schemacie i w Design Notes („Ograniczenie L0”); dowód wymaga analizy przepływu danych, a to robi przegląd.
+  - `[low]` `[patch]` (Blind Hunter 8) brak przypadków dla reguł ze schematu — poprawka części, która przypina rozgałęzienia kodu: aliasy `sv`, `-Name:`, `-Scope Script Steps`, `$global:Steps`, `$a, $Steps =`, zmienna w łańcuchu w cudzysłowie, check bez `$Steps` przy zepsutej bramce (w istniejących przypadkach; liczba 141 bez zmiany); reszta (kolejność linii jednego checku, żywy check z błędem składni, powtórzony wiersz tabeli, wiersz o innej wielkości liter) odrzucona: kolejność wynika z kodu, a reszta to formy, których bramka nie tworzy.
+  - `[low]` `[reject]` (Blind Hunter 9) sześć prawie jednakowych bloków w self-testach browserhosta — Boundaries: bez zmiany `MediaStation.Checks.psm1` i bez nowego pliku; plan każe dokładnie te zmiany w sześciu plikach; wspólna funkcja to inny ticket.
+  - `[low]` `[reject]` (Blind Hunter 10) uwagi do `deferred-work.md`: numer `DW-NEW-3.22-1` (brief nakazuje symbol zastępczy), numery linii w `location` (z planu), `owner` w DW-433, DW-435 i DW-440 nadal mówi „albo 3.22” (brief: owner bez zmian; decyzję zapisują linie `Update`, a Epic Lead dostaje to w `Open` uchwytu), „DW-433 bez aktualizacji” (fałsz: ma linię `Update`), hash commitu (zapisuję commity kodu, nie commit pliku) — bez poprawki.
+  - `[low]` `[reject]` (Blind Hunter 11) tabela `$pureCheckTable` nie ma komentarza, że test mapy ją czyta — Boundaries: bez zmiany `tools/run-gates.ps1`; kontrakt jest w schemacie i w nagłówku testu mapy, a zły kształt daje głośną linię `FAIL map: ... no literal $pureCheckTable`.
+  - `[low]` `[reject]` (Blind Hunter 12) długie zdania w schemacie i w komentarzach — kosmetyka; teksty zgodne ze stylem pliku; nie warto zmiany.
+  - `[low]` `[patch]` (Edge Case Hunter 1) ta sama przyczyna co Blind Hunter 1 (liczba jako id) — ta sama poprawka `Get-ConstantId`, także dla pierwszego argumentu pozycyjnego.
+  - `[low]` `[patch]` (Edge Case Hunter 2) zdanie schematu „the text of a string does not [count]” myli: zmienna w łańcuchu w cudzysłowie jest `VariableExpressionAst` i daje FAIL — poprawka: zdanie mówi o łańcuchu w apostrofach i o zmiennej w cudzysłowie; przypadek `excluded-steps-in-live-check` przypina linię.
+  - `[low]` `[reject]` (Edge Case Hunter 3) `Set-Variable -Name @(Steps)` (`ArrayExpressionAst`) nie jest widziane — forma, której żaden check nie używa; ta sama przyczyna co Blind Hunter 5.
+  - `[low]` `[reject]` (Edge Case Hunter 4) parametr wspólny z wartością przed nazwą — ta sama przyczyna co Blind Hunter 4.
+  - `[low]` `[reject]` (Edge Case Hunter 5) nazwa polecenia z modułem (`Microsoft.PowerShell.Utility\Set-Variable`, `MediaStation.Checks\Write-StepResult`) — żaden check tak nie pisze; ta sama przyczyna co Blind Hunter 5; błąd dla `Write-StepResult` jest głośny.
+  - `[low]` `[reject]` (Edge Case Hunter 6) `$Steps[0] = ...` (przypisanie do elementu) nie jest drugim przypisaniem — zmiana elementu zadeklarowanej listy w żywym checku nie występuje; poprawka dodaje gałąź dla `IndexExpressionAst`.
+  - `[low]` `[reject]` (Edge Case Hunter 7) `Get-Variable`/`Remove-Variable` starej zmiennej przez nazwę — nikt nie czyta jej tak; ta sama przyczyna co Blind Hunter 5.
+  - `[low]` `[patch]` (Edge Case Hunter 8) nazwa pliku z `-Scripts` szła do `Join-Path` przed sprawdzeniem wzorca; w 5.1 znak niedozwolony w ścieżce przerwałby raport — poprawka: wzorzec `check-*.ps1` najpierw, `continue` dla złej nazwy.
+  - `[low]` `[patch]` (Verification Gap 1) pominięcie wartości parametru w `Get-VariableCommandNames` i `Get-StepResultId` nie ma przypadku (`-Scope Script Steps`, `-Result PASS 4`, `-Name:`, aliasy) — poprawka: wzmocnione `step-call-forms` i `set-variable-steps-in-live-check`; mutacja „bez pominięcia wartości” czerwieni oba.
+  - `[low]` `[patch]` (Verification Gap 2) reguła „problem ze skryptem bramki wyłącza reguły żywego i czystego checku” nie ma przypadku z checkiem, który inaczej naruszyłby regułę — poprawka: `no-gate-script` i `no-pure-table` mają obok `check-nosteps`; mutacja „pusty zbiór czystych po problemie” czerwieni oba.
+  - `[low]` `[reject]` (Verification Gap 3 (Other findings)) martwe wywołanie `Get-StepLineProblems` spełnia regułę `-SelfTest` — ograniczenie opisane w schemacie; ta sama przyczyna co Blind Hunter 7.
+  - `[false]` `[reject]` (Intent Alignment 1) testy działają tylko na fixture, nie na repo — fałsz: przypadek `repo-copy` i kopie mapy repo czytają prawdziwy `tools\`, a test xUnit „A_run_on_the_repository_map_exits_0...” i krok `coverage-map` bramki biegną na repo (`MAP covered=2 live-only=252 gap=31`, `MAPTEST PASS`).
+  - `[false]` `[reject]` (Intent Alignment 2) „`gap` bez właściciela daje FAIL” nie ma przypadku w diffie — fałsz: reguła i przypadek `gap-without-owner` są od 3.3 i zostają (AC 2 wymienia go); ticket nic nie dodaje poza liczbami.
+  - `[false]` `[reject]` (Intent Alignment 3) `grep ExcludedSteps tools` trafia w schemat `.md` — AC 5 dopuszcza komentarze `.ps1` i pliki `.md`; w kodzie `.ps1` nazwa jest zbudowana z dwóch części.
+  - `[low]` `[reject]` (Intent Alignment 4) wywołanie kroku sprawdzane w pliku, bez dowodu ścieżki wykonania, bez plików dołączanych — projekt L0 z intencji („w checku”); ta sama przyczyna co Blind Hunter 6 i 7.
+  - `[false]` `[reject]` (Intent Alignment 5) gdy `run-gates.ps1` jest zepsuty, reguły „żywy bez `$Steps`” są wyłączone — tak każe kontrakt intencji (jedna linia `FAIL map: ...`, kod 1, bez kaskady 35 linii); przypadki `no-gate-script`, `no-pure-table`, `pure-table-not-literal`, `gate-script-syntax-error` to przypinają.
+  - `[false]` `[reject]` (Intent Alignment 6) opis diffu wymienia aktualizacje „DW-258” i „DW-436” — fałsz: diff ma linie `Update` pod DW-431, DW-433, DW-435, DW-440 i wpis `DW-NEW-3.22-1`.
 
 ## Design Notes
 
@@ -163,7 +211,7 @@ Numery linii na `dfde13f5218e60b66c39b0c1b22f3165c5677026`. Maszyna planu: ALDER
 - **Test prawdziwego `-Restore` `check-home-s10` (3.19):** nie mieści się. Bieg dziecka `-Restore -Targets moonlight` z atrapą `-MediaStation` i `LOCALAPPDATA` w folderze tymczasowym dochodzi do `NoHost` i `Write-HomeSteps` (pomija Moonlight przed plikami i procesami), ale `Invoke-RestoreRun` (1869) przerywa bieg, gdy na maszynie działa proces `MediaStation`. Bramka biegnie też na UM760, gdzie aplikacja zwykle działa, więc przypadek byłby czerwony zależnie od maszyny; obejście wymaga szwu w checku (jak DW-431). Wpis `DW-NEW-3.22-1`.
 - **Czas bramki:** bez nowego kroku. Przyrost: jeden parse `run-gates.ps1` i jeden przegląd AST każdego checku w kroku `coverage-map` (ułamek sekundy); `-SelfTest` mapy +23 przypadki fixture (szacunek +3–5 s na edycję w kroku `dotnet-test`); self-testy browserhosta: jedno wywołanie funkcji w istniejącym przypadku (bez nowego biegu dziecka).
 
-**Liczby** (przed: biegi planu na `dfde13f` i `3.21-merge-gate.log`; „po” wypełnia dev):
+**Liczby** (przed: biegi planu na `dfde13f` i `3.21-merge-gate.log`; „po” wypełnia dev, pomiary „po” dev niżej w tabeli „Po (dev)”):
 
 | Co | Przed | Po (plan) |
 |---|---|---|
@@ -230,6 +278,45 @@ Czasy planu mierzone przy obciążeniu maszyny (inne sesje); dev mierzy „przed
 
 Etap planu nie zmienił kodu i nie uruchomił `dotnet test`, bramki, testów `Desktop` ani żywego checku.
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; commit kodu `558c91aaa9714fd2e6a49f5c8d43f6427a081328`, po poprawkach z przeglądu `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b`; `e06dcdb1d5b59a7aa058440fde175e3630dc199f` ma ten sam kod; logi w `%TEMP%\mediastation-briefs\`):**
+
+| Polecenie (jak uruchomione) | Commit | Exit | Wynik |
+|---|---|---|---|
+| `git merge-base --is-ancestor dfde13f5218e60b66c39b0c1b22f3165c5677026 HEAD` | `f288add` | 0 | worktree na bazie |
+| `pwsh/powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File tools/check-browserhost-<x>.ps1 -SelfTest` dla `adopt`, `cdp-reset`, `errors`, `reconnect`, `restart`, `tracer`, `e2e` i `tools/check-dpad-verdict.ps1 -SelfTest` (`3.22-dev-base-*.log`, bieg „przed”) | `f288add` (kod = `dfde13f`) | 0 (16 biegów) | brak `CASE FAIL`; PASS: adopt 84, cdp-reset 7, e2e 52, errors 8, reconnect 6, restart 6, tracer 6, dpad-verdict 107 (w obu edycjach) |
+| to samo po zmianach (`3.22-dev-after-*.log`; pliki checków równe `558c91aaa9714fd2e6a49f5c8d43f6427a081328`, bez zmian w `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b`) | `558c91aaa9714fd2e6a49f5c8d43f6427a081328` | 0 (16 biegów) | brak `CASE FAIL`; te same nazwy linii `CASE PASS` co „przed” (porównanie `sort`, równe dla 16 par logów) |
+| `pwsh ... tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.21-merge-gate\inventory` (`3.22-dev-test-1.log`) | `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b` | 0 | `MAP covered=2 live-only=252 gap=31`, `MAPTEST PASS`, zero `FAIL` |
+| to samo w `powershell` (`3.22-dev-test-2.log`) | `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b` | 0 | jw. |
+| `pwsh ... tools/test-coverage-map.ps1 -SelfTest` (`3.22-dev-test-3.log`) | `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b` | 0 | `SELFTEST PASS: 141 cases`, zero `FAIL` |
+| to samo w `powershell` (`3.22-dev-test-4.log`) | `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b` | 0 | `SELFTEST PASS: 141 cases` |
+| `%TEMP%\mediastation-briefs\3.22-neg.ps1` w pwsh (`3.22-dev-neg.log`): kopia bez zmian i sześć mutacji (a)–(f) z AC 3 | `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b` | 0 | kopia: exit 0, `MAPTEST PASS`; (a) `check-browserhost-reload#2: the step has no call`; (b) `check-smoke: line 145 uses the variable $` + nazwa starej zmiennej; (c) `check-update: a live check must assign $Steps` i 12 linii `check-update#<krok>: the item has no step`; (d) `check-browserhost-tracer: ... no case counts its STEP lines`; (e) `check-browserhost-e2e: line 285 assigns $Steps again`; (f) `check-log-append: a live check must assign $Steps`; każda mutacja exit 1 i linie tylko tego checku; `NEG bad=0`; foldery tymczasowe usunięte |
+| `%TEMP%\mediastation-briefs\3.22-mut-selftest.ps1` (mutacje kodu testu mapy: pominięcie wartości parametru, liczba jako id, pusty zbiór czystych po problemie bramki) | `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b` | 1 (zamierzone) | czerwone przypadki: `step-call-forms`, `set-variable-steps-in-live-check`; `step-call-forms`; `no-gate-script`, `no-pure-table` |
+| `git grep -n ExcludedSteps -- tools` | `e06dcdb1d5b59a7aa058440fde175e3630dc199f` | 0 | `tools/check-dpad-verdict.ps1:195` (komentarz `.ps1`), `tools/coverage-map.schema.md:143` (plik `.md`); brak trafień w kodzie |
+| `uv run --no-project python %TEMP%\mediastation-briefs\3.18-bytes.py <11 plików kodu>` | `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b` | 0 | bez BOM, bez bajtów > 0x7F; CRLF w 10 plikach (`lf` = `crlf`); `check-browserhost-e2e.ps1` ma LF (jak na `dfde13f`, patrz Implementation Notes); `deferred-work.md`: bez BOM, LF, kończy się `\n` |
+| `git diff dfde13f5218e60b66c39b0c1b22f3165c5677026 HEAD --stat` | `e06dcdb1d5b59a7aa058440fde175e3630dc199f` | 0 | 11 plików kodu i dokumentów z Tasks + `deferred-work.md` + ten plan; nic więcej |
+| `dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~CoverageMapTestScriptTests&Category!=Desktop"` (`3.22-dev-test-5.log`) | `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b` | 0 | 11 testów, 0 czerwonych |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.22-dev-2` z PowerShell (`3.22-dev-test-6.log`; pierwszy bieg `3.22-dev-1` przerwany, patrz Implementation Notes) | `e06dcdb1d5b59a7aa058440fde175e3630dc199f` | 0 | `GATE PASS`; `PASS coverage-map 6.2 s`, `PASS dotnet-test 282.2 s`, `PASS selftests 486.2 s`; `MAP covered=2 live-only=252 gap=31`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14`; `RUNNER check passed=1348 failed=0 skipped=30`; `RUNNER selftest passed=5120 failed=0 skipped=0`; `DOTNET passed=6168 failed=0 skipped=0 desktopExcluded=110`; `CoverageMapTestScriptTests` PASS w `dotnet.jsonl` (6 testów), zero `FAIL` w plikach inventarza |
+
+Czerwone testy: brak w żadnym biegu końcowym. Wcześniejsze biegi robocze (`3.22-dev-selftest-try1.log`, `-try2.log`) były zielone; jedyne czerwone biegi to zamierzone mutacje wyżej.
+
+**Po (dev)** (czasy na ALDER, pod obciążeniem innych sesji; „baza” = kopia `dfde13f` biegnąca w tych samych warunkach):
+
+| Co | Baza (`dfde13f`) | Po (dev) | Zmiana |
+|---|---|---|---|
+| test mapy na repo, pwsh | 5,3 s | 7,2 s (dwa biegi) | +1,9 s (próg 3 s: bez przekroczenia) |
+| test mapy na repo, 5.1 | — | 9,1 s | — |
+| `-SelfTest` mapy, pwsh | 34,7 s | 17,6 s | −17,1 s (cache analizy pliku) |
+| `-SelfTest` mapy, 5.1 | 47,4 s | 26,8 s | −20,6 s |
+| bramka | `3.21-merge-gate.log`: `coverage-map 23.5 s`, `dotnet-test 497.9 s`, `selftests 673.0 s` | `coverage-map 6.2 s`, `dotnet-test 282.2 s`, `selftests 486.2 s` | liczby testów bez zmian; czasy zależą od obciążenia maszyny |
+
+Wzrost na biegu testu mapy (+1,9 s) i na `-SelfTest` (−17 s, −21 s) mieści się w progach AC 7: nic dla Epic Leada do zapisania. Bieg bramki czekał na mutex bramki innej sesji (`waiting for Local\MediaStation.Gate`), więc jego czas ścienny nie jest miarą kroków.
+
+**Końcowe `MAP covered=2 live-only=252 gap=31`** (bez zmian, `gap` > 0 dozwolone do epic-luki-mapy). Lista `gap` z właścicielami (mapa na `e06dcdb1d5b59a7aa058440fde175e3630dc199f`, 31 pozycji, każda ma `owner` i `reason`):
+- `epic-luki-mapy` (15): `check-browserhost-cdp-reset#4`, `check-browserhost-reconnect#4`, `check-browserhost-restart#P3`, `check-browserhost-restart#P7`, `check-browserhost-errors#A`, `check-browserhost-action#2`, `check-browserhost-reload#3`, `check-install#2`, `check-install#3`, `check-install#6`, `check-hotfix-driver#2`, `check-update#2`, `check-supervise#2`, `check-supervise#6`, `check-moonlight-host#M3`.
+- `epic-kontrakt-strony-headless` (16): `check-shell-long-title#all`, `check-netflix-screens#1`–`#8`, `check-netflix-playback#2`, `check-netflix-playback#5`, `check-netflix-dpad#3`, `#4`, `#5`, `#7`, `#12`.
+
+Żywe pozycje (biegi 28 checków, prawdziwy `-Restore` `check-home-s10`): `not-applicable`, powód `live checks off` (etap weryfikacji wyłączony: `verification stage off`). Dev nie uruchomił żywego checku, aplikacji, Edge z oknem ani testów `Desktop`.
+
 ## Auto Run Result
 
 Etap planu, status `ready-for-dev` (bmad-build-auto, `3.22 full. Halt after planning.`), 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `dfde13f5218e60b66c39b0c1b22f3165c5677026`. Plan przeszedł bramkę READY FOR DEVELOPMENT po jednej poprawce (spójna liczba nowych przypadków self-testu mapy: 23, `MinimumCases` 141; jedna tabela nowych przypadków; jednoznaczny przypadek `step-call-forms`; AC 4 z biegiem „przed” na bazie). Workflow zatrzymał się po planowaniu, jak każe wywołanie.
@@ -237,3 +324,21 @@ Etap planu, status `ready-for-dev` (bmad-build-auto, `3.22 full. Halt after plan
 Decyzje (auto), szczegóły w Design Notes: strażnik L0 w teście mapy (nie w xUnit); lista czystych checków z `$pureCheckTable` w `tools/run-gates.ps1` (AST); żywy check: `$Steps` wymagane, literalne `Write-StepResult -Id` dla każdego kroku, zakaz `Set-Variable`/`New-Variable` `Steps` i drugiego przypisania `$Steps`, check z `-SelfTest` ma `Get-StepLineProblems` (w pliku albo w skrypcie z `-Scripts`); czysty check: bez `$Steps` na najwyższym poziomie, `Set-Variable` dozwolone (`check-dpad-verdict`); `$ExcludedSteps` zakazane wszędzie; sześć checków browserhosta dostaje `Get-StepLineProblems` w przypadku `steps:`; `check-browserhost-e2e` `$steps` → `$transitions`; DW-431 częściowo (linia `Update`, `open`), DW-433, DW-435, DW-440 bez poprawki (zmiana kodu wyjścia albo wyniku kroku, Boundaries epiki; linie `Update`, `open`); test prawdziwego `-Restore` `check-home-s10` nie mieści się (proces `MediaStation` na maszynie przerywa bieg) → `DW-NEW-3.22-1`. Bez nowego kroku bramki.
 
 Biegi planu: `%TEMP%\mediastation-briefs\3.22-plan-test-1..5.log` (wszystkie exit 0, czerwonych testów brak).
+
+## Auto Run Result (dev)
+
+Status `built`, bmad-build-auto `3.22 full`, etap dev, 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `dfde13f5218e60b66c39b0c1b22f3165c5677026`, commity kodu `558c91aaa9714fd2e6a49f5c8d43f6427a081328` i `5f954db7a98c89d8f9bbfeab7f9df4c7a588937b`.
+
+**Zmiana:** strażnik L0 w teście mapy (tryb ścisły): żywy check (nie wiersz `$pureCheckTable` z `run-gates.ps1`) musi mieć jedno `$Steps` na najwyższym poziomie, nie ma drugiego przypisania `$Steps` ani `Set-Variable`/`New-Variable` tej nazwy, ma literalne `Write-StepResult -Id '<krok>'` dla każdego kroku, a z `-SelfTest` ma wywołanie `Get-StepLineProblems -Lines -Steps` (w pliku albo w skrypcie z `-Scripts`); czysty check nie przypisuje `$Steps` na najwyższym poziomie; żaden check nie używa starej zmiennej wykluczenia. 28 żywych i 7 czystych checków przechodzi; `MAP covered=2 live-only=252 gap=31`.
+
+**Pliki:** `tools/test-coverage-map.ps1` (reguły, cache analizy, self-test 141 przypadków), sześć `tools/check-browserhost-{adopt,cdp-reset,errors,reconnect,restart,tracer}.ps1` (`Get-StepLineProblems` w przypadku `steps:`), `tools/check-browserhost-e2e.ps1` (`$transitions`), `tools/check-dpad-verdict.ps1` (komentarz), `tools/coverage-map.schema.md` (sekcja „Live and pure checks (ticket 3.22)”), `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs` (`MinimumCases` 141), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (linie `Update` DW-431/433/435/440, wpis `DW-NEW-3.22-1`), ten plan.
+
+**Przegląd (thorough, cztery soczewki):** 29 znalezisk — high 0, medium 0, low 23, false 6, maybe-false 0. Poprawki (patch, wszystkie low, 6 wpisów): liczba jako id kroku, unikalne linie `FAIL`, zdanie schematu o zmiennej w łańcuchu, kolejność wzorca nazwy przed `Join-Path` w `-Scripts`, wzmocnione przypadki self-testu (wartość parametru, aliasy, `$global:`, `$a, $Steps =`, bramka zepsuta obok checku bez `$Steps`). Odrzucone: 21 wierszy (6 × false, 15 × low) z powodami w `## Review Triage Log` (obejścia celowe, granice L0, Boundaries, fałszywe odczyty diffu). Odroczone: brak (`deferred: []`).
+
+**Follow-up review recommended:** `false` (żaden wpis `high`, zero wpisów `medium`; załatane: 6 × low).
+
+**Weryfikacja:** tabela „Record of the runs (dev stage)” w `## Verification`: `GATE PASS` na `e06dcdb1d5b59a7aa058440fde175e3630dc199f` z `MAP covered=2 live-only=252 gap=31`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14`, `RUNNER check passed=1348 failed=0 skipped=30`, `RUNNER selftest passed=5120 failed=0 skipped=0`, `DOTNET passed=6168 failed=0 skipped=0 desktopExcluded=110`; test mapy i `-SelfTest` w pwsh i 5.1 exit 0; sześć mutacji AC 3 czerwone zgodnie z oczekiwaniem; `-SelfTest` ośmiu skryptów w obu edycjach: te same linie `CASE PASS` co na bazie. Żywe pozycje: `not-applicable`, powód `live checks off`.
+
+**Decyzje (auto) tego etapu:** strażnik w teście mapy (nie w xUnit); cache analizy po ścieżce, długości i czasie pliku (skraca self-test); poprawki z przeglądu bez zmiany liczby przypadków (141), przez wzmocnienie istniejących; `check-browserhost-e2e.ps1` zostaje z LF (jak na bazie).
+
+**Ryzyka i sprawy dla Epic Leada (`Open`):** (1) DW-433, DW-435, DW-440 zostają `open`; ich pola `owner` nadal mówią „Epic Lead decyduje: osobny ticket albo 3.22” — po tym tickecie to „osobny ticket albo epic-luki-mapy”. (2) `DW-NEW-3.22-1` czeka na numer (Epic Lead albo Sofia) i na decyzję: szew w `check-home-s10.ps1` razem z DW-431, albo epic-zywy-bieg-raz-na-epike. (3) `gap` = 31 > 0 z właścicielami (`epic-luki-mapy` 15, `epic-kontrakt-strony-headless` 16). (4) Strażnik L0 nie dowodzi, że wywołanie `Get-StepLineProblems` liczy linie tego checku, ani że wywołanie `Write-StepResult` wykonuje się dla kroku (przegląd); nie widzi wywołań w plikach dołączanych kropką ani obejść przez `Set-Item Variable:` i podobne. (5) Nowy czysty check dodany do `$pureCheckTable` bez pliku to `FAIL`; zmiana kształtu tabeli (nie `[pscustomobject]@{ Check = '...' }`) wyłącza reguły w danym biegu z jedną linią `FAIL map`. (6) Bramka czekała na mutex innej sesji; pierwszy bieg `3.22-dev-1` przerwany przeze mnie (folder `3.22-dev-1-gate` bez wyniku).
