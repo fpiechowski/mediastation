@@ -2,7 +2,7 @@
 # (Notepad as the stand-in for Plex), whose characters and "Usun" go to the window in the foreground through SendInput, one queue and one thread (`input-injection`).
 # Dot-sourced by check-osk-netflix.ps1 before its web preflight, so no Edge, no profile and no Netflix account are touched. It uses the variables and the
 # functions that script defines before the dot-source (`$MediaStation`, `$LogsDir`, `$evidenceDir`, `$problems`, `$native`, `$repoRoot`, `Stop-CouldNotRun`,
-# `Stop-NotApplicable`, `Problem`, `Enter-Step`) and the helpers of tools/MediaStation.Checks.psm1. Windows PowerShell 5.1 and PowerShell 7.
+# `Stop-NotApplicable`, `Problem`, `Enter-Step`, `Write-OskSteps`, `$OskScenario`, `$stepLedger`, `$stepsPartNotApplicable`) and the helpers of tools/MediaStation.Checks.psm1. Windows PowerShell 5.1 and PowerShell 7.
 #
 # The document of the check is its own empty temporary file; the typed marker is never printed or written to the evidence (only lengths and booleans), and the
 # end of the run looks for it in the app log and in the evidence. Notepad is never closed with `taskkill`: the product's own Zamknij closes it, a leftover window
@@ -346,11 +346,11 @@ function Invoke-ForegroundScenario {
     if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
     if (-not (Test-Path -LiteralPath $notepadExe)) { Stop-CouldNotRun "$notepadExe not found." }
     $lockReason = Wait-ForegroundLock
-    if ($lockReason) { Stop-CouldNotRun $lockReason }
+    if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
     if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
-    if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
+    if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' -StepReason 'busy' }
     # Notepad of Windows 11 restores the tabs of the last session: a Notepad that runs is a person's, so the check never types into it and never starts beside it.
-    if ((Get-NotepadProcessCount) -gt 0) { Stop-CouldNotRun 'Notepad is already running (its tabs are a person''s work); close it and retry' }
+    if ((Get-NotepadProcessCount) -gt 0) { Stop-CouldNotRun 'Notepad is already running (its tabs are a person''s work); close it and retry' -StepReason 'busy' }
     $sample = @((Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'samples\config\apps.json') -Raw -Encoding UTF8 | ConvertFrom-Json).apps | Where-Object { $_.type -eq 'native' })
     if ($sample.Count -lt 1) { throw 'tools/samples/config/apps.json has no native entry.' }
     $script:FgAppId = [string]$sample[0].id
@@ -557,6 +557,7 @@ function Invoke-ForegroundScenario {
             Note $reason
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f4-not-applicable'; reason = $reason })
             $stepsNotApplicable.Add($reason)
+            [void]$stepsPartNotApplicable.Add($script:currentStep)
         }
         else {
             Start-Sleep -Milliseconds 500
@@ -625,6 +626,7 @@ function Invoke-ForegroundScenario {
             Note $reason
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f5-not-applicable'; reason = $reason })
             $stepsNotApplicable.Add($reason)
+            [void]$stepsPartNotApplicable.Add($script:currentStep)
         }
         else {
             $dialog = $script:fgDialogHandle
@@ -638,6 +640,7 @@ function Invoke-ForegroundScenario {
                 Note $reason
                 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f5-not-applicable'; reason = $reason })
                 $stepsNotApplicable.Add($reason)
+                [void]$stepsPartNotApplicable.Add($script:currentStep)
             }
             elseif (-not (Open-FgOsk -Step 'F5')) {
                 # The cause (ticket 10.10, E2E 2026-11-25 on UM760): the second window of the app is not the window the host attached, so the foreground gate holds it
@@ -652,6 +655,7 @@ function Invoke-ForegroundScenario {
                 Note $reason
                 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f5-not-applicable'; reason = $reason })
                 $stepsNotApplicable.Add($reason)
+                [void]$stepsPartNotApplicable.Add($script:currentStep)
             }
             else {
                 $dialogEditsBefore = $fgWin::ReadAllEdits($dialog)
@@ -764,6 +768,7 @@ function Invoke-ForegroundScenario {
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = @($stepsNotApplicable); problems = @($problems) })
     }
     catch {
+        $script:stoppedIn = $script:currentStep
         # A step the system did not let the check take ends the run early (Stop-NotApplicable): that is exit 2, not a pass.
         if ($script:notApplicable) { $abortedNotApplicable = $script:notApplicable }
         else { $problems.Add(('[{0}] run aborted: {1}' -f $script:currentStep, $_.Exception.Message)) }
@@ -784,6 +789,7 @@ function Invoke-ForegroundScenario {
         Remove-Item -LiteralPath $foreignDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 
+    Write-OskSteps -Facts @{ Scenario = $OskScenario; Problems = $problems.ToArray(); Entered = @($stepStarts | ForEach-Object { [string]$_.id }); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; PartNotApplicable = @($stepsPartNotApplicable) } -Ledger $stepLedger
     Write-Host ''
     Write-Host ('Evidence: ' + $evidenceDir)
     if ($problems.Count -gt 0) {

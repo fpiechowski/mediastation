@@ -4750,3 +4750,12 @@ severity: low (wymaga przesunięcia tagu przez `git push -f` w czasie między pu
 reason: Pakiet powstaje z commitu checkoutu, a krok sprawdza commit, na który wskazuje tag w chwili kroku. Po przesunięciu tagu te commity mogą być różne. Możliwa poprawka: `git merge-base --is-ancestor HEAD $branch` albo asercja `(git rev-parse "$env:GITHUB_REF^{commit}") -eq (git rev-parse HEAD)`; symulator wtedy robi checkout commitu tagu. Plan wybrał `GITHUB_REF` świadomie (Design Notes), więc zmiana to nowa decyzja.
 owner: backlog (Backlog Lead decyduje, czy robi ticket)
 status: open
+
+### DW-NEW-3.18-1: Dwa wczesne wyjścia `check-osk-netflix.ps1` nie drukują linii `STEP`: bramka `-ForegroundApp` (kod 2) i brak pliku `check-netflix-dpad` (kod 1).
+origin: 3.18 (kroki i mapa: check-osk-netflix), 2026-12-05 (auto), Plan 3.18; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-osk-netflix.ps1` (bramka `-ForegroundApp` przed `Import-Module`; pętla dot-source `helpers.ps1`, `page-expressions.ps1`, `exit 1`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-osk-netflix-plan.md` (`## Design Notes`)
+severity: low
+reason: bramka stoi przed importem modułu (bez `Write-StepResult`), a przeniesienie importu zmienia kolejność instrukcji checku; brak pliku pomocnika to zepsuty checkout. Oba wyjścia nie są biegiem, ale AD-22 chce linii `STEP` w każdym wyjściu żywego checku. Ten sam kształt co wyjątki przed `try` (DW-431, DW-435).
+owner: epic-mapa-pokrycia (ticket 3.22, strażnik L0, razem z DW-431, DW-433, DW-435)
+status: open

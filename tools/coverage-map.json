@@ -1369,6 +1369,234 @@
       "status": "live-only",
       "reason": "the search for each title and id that the run read in measurements.jsonl of a real run; no test reads them",
       "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-osk-netflix#setup",
+      "status": "live-only",
+      "reason": "the install copy of the real publish, the robocopy of the real netflix profile without caches and the throwaway tile written over the real apps.json; no test reads them",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#1",
+      "status": "live-only",
+      "reason": "the start of the real app: oskWindowCreated, the hidden keyboard window with WS_EX_NOACTIVATE and WS_EX_TOOLWINDOW, OK on the tile, pageHello and cdpConnected in the log of a real run, and the gate and /browse of the real account; no test starts the app",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#1b",
+      "status": "live-only",
+      "reason": "F2 over the real /browse without a field: the real keyboard window shown 86 stage pixels higher with the hint, the injected D-pad keys, no keydown on the real page and the ring kept on the same card; check-run-entries checks Get-BareRingProblems on synthetic records only",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#2",
+      "status": "live-only",
+      "reason": "the way to the real search icon and OK: oskOpened, the window shown by the WindowManager and under the pointer at 5 points, the foreground and the page focus unchanged and the cursor not moved; no test reads the real windows",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#3",
+      "status": "live-only",
+      "reason": "a marker of 4 letters typed with the injected D-pad into the real search field of Netflix and read in /search?q= within 3 s; no test types into the real page",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#4",
+      "status": "live-only",
+      "reason": "the real cursor over the real keyboard window: the clip in the per-monitor DPI space, the pushes to the edges and corners, the clicks typed and swallowed, and the holds on a, Gotowe and Usun; check-run-entries checks the landing, band, corner and hold decisions on synthetic measurements only",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#4b",
+      "status": "live-only",
+      "reason": "a word with a digit, a space and a Polish letter typed through 123, Usun, Spacja and long OK into the real search field, and the letter nowhere in the log of a real run; check-run-entries checks Get-OskReplayText on synthetic walks only",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#4c",
+      "status": "live-only",
+      "reason": "OK held on Usun over the real field: as many deletions as oskActionApplied entries and nothing more lost after the key-up; no test holds a real key",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#5",
+      "status": "live-only",
+      "reason": "Back closes the real keyboard: oskClosed back, osk false delivered to the real page, the window hidden, the field blurred, no shell and the cursor not moved; check-run-entries checks Get-ShellAfterOskClose on synthetic entries only",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#5b",
+      "status": "live-only",
+      "reason": "F2 on the real results: the real Netflix page gives the search field the focus, oskFieldGained, the window height kept and a letter in ?q=; check-run-entries checks Get-SearchFieldGivenProblems on synthetic records only",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#6",
+      "status": "live-only",
+      "reason": "Home with the real keyboard open, again and again, and F2 over the real home screen: the shell on top, oskClosed exit, the window hidden, the cursor not moved and OK on the tile back to the real page; no test reads the real foreground",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#6b",
+      "status": "live-only",
+      "reason": "the same real address opened again with the keyboard open: a second osk true to the new document of the real page and the keyboard still open; no test loads a real document",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#6c",
+      "status": "live-only",
+      "reason": "the desktop window put in the real foreground with the keyboard open: no textFocus false from the real page and the clip released and back with the app; check-run-entries checks Test-ClipInsetOfWindow on synthetic rectangles only",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#6d",
+      "status": "live-only",
+      "reason": "Home and the way back by the tile and by a switch from outside with the focus recorder of the real page: a field fact in Background is remembered and F2 opens the keyboard; no test reads the real foreground",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#7",
+      "status": "live-only",
+      "reason": "Gotowe and Back on the real results: the ring on the first result, the real cursor not moved, hidden and with no hover or preview in the samples, the reopen and the click gate; check-run-entries checks the sample and preview control decisions on synthetic samples only",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app, the release of the cursor clip, the deletion of the copy of the netflix profile and of the install copy, and the real apps.json put back; no test reads them",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#end",
+      "status": "live-only",
+      "reason": "the log of a real run of the real app: no oskWindowActivated, no marker, no Polish letter and no panel key sequence inside a show, and the evidence without them; check-run-entries checks Get-OskShowLeaks on synthetic entries only",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#F-setup",
+      "status": "live-only",
+      "reason": "the preflight and set-up of -Target foreground: no Notepad of a person running, the throwaway native tile written over the real apps.json and the empty temporary file; no test reads them",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#F1",
+      "status": "live-only",
+      "reason": "OK on the native tile starts the real Notepad on its own file and its window is the foreground window; no test starts Notepad",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#F2",
+      "status": "live-only",
+      "reason": "the Keyboard key over the real Notepad: oskOpened with a field and oskPanelShown foreground in the log of a real run, and the foreground stays; no test reads the real foreground",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#F3",
+      "status": "live-only",
+      "reason": "the injected D-pad types a marker, a Polish variant and Usun into the real document of Notepad, read with WM_GETTEXT, with one foregroundTextSent per call; no test types into Notepad",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#F3v",
+      "status": "live-only",
+      "reason": "OK on a variant puts the focus back on the base key over the real Notepad, with the real mouse over q; no test reads the real panel",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#F3p",
+      "status": "live-only",
+      "reason": "the phrase of the fixture walk fg-phrase-walk typed into the real document of Notepad, one sink call per character, and nowhere in the log; check-run-entries checks the walk on the fixture only",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#F4",
+      "status": "live-only",
+      "reason": "a foreign window in the real foreground and a real mouse click on a key: oskTextDropped targetNotForeground, oskClosed targetLost and no character in the foreign window; no test takes the real foreground",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#F5",
+      "status": "live-only",
+      "reason": "Save As of the real Notepad on top: the keyboard opened over it and OK give targetNotForeground and targetLost, and nothing is typed; no test opens a real dialog",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#F6",
+      "status": "live-only",
+      "reason": "Ctrl+S saves the file of the check, and Home and Zamknij of the real AppMenu close the real Notepad through the product; no test starts Notepad",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#F-end",
+      "status": "live-only",
+      "reason": "the log of a real run of the real app and the evidence: no marker, phrase or Polish letter, no activation, no queue timeout, and oskTextDropped only as measured in F4 and F5; no test reads them",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#M-setup",
+      "status": "live-only",
+      "reason": "the preflight and set-up of -ForegroundApp moonlight: the real Moonlight client found, no client of a person running, the reg export of its host list and the throwaway native tile over the real apps.json; no test reads them",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#M1",
+      "status": "live-only",
+      "reason": "OK on the native tile starts the real Moonlight client UI and its window is the foreground window; Moonlight, no test starts the client",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#M2a",
+      "status": "live-only",
+      "reason": "one arrow up in the real client UI and the UI Automation focus on a toolbar button, information only; Moonlight, no test starts the client",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#M2",
+      "status": "live-only",
+      "reason": "Ctrl+N opens the Add computer dialog of the real client with an empty field that has the keyboard focus; Moonlight, no test starts the client",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#M3",
+      "status": "live-only",
+      "reason": "the real keyboard window over the full-screen client: the window under 5 of 5 points, the client above it and the foreground kept; Moonlight, no test reads real windows",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#M4",
+      "status": "live-only",
+      "reason": "the host address typed with the injected D-pad into the field of the real dialog and read with UI Automation; Moonlight, check-run-entries checks the walk on the fixture only",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#M5",
+      "status": "live-only",
+      "reason": "a Polish letter by long OK and Usun in the field of the real dialog; Moonlight, check-run-entries checks the walks on the fixture only",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#M6",
+      "status": "live-only",
+      "reason": "the Keyboard key closes the real keyboard and the field of the real dialog keeps the focus and the text; Moonlight, no test reads the real dialog",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#M7",
+      "status": "live-only",
+      "reason": "the dialog cancelled, Zamknij closes the real client through the product and the host list in the registry unchanged; Moonlight, no test starts the client",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#M-cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app and client, the real apps.json put back and the host list of the real client compared and put back from the copy; no test reads them",
+      "run": "tools/check-osk-netflix.ps1"
+    },
+    {
+      "id": "check-osk-netflix#M-end",
+      "status": "live-only",
+      "reason": "the log of a real run of the real app and the evidence: no address and no Polish letter, no activation, no queue timeout and no oskTextDropped; no test reads them",
+      "run": "tools/check-osk-netflix.ps1"
     }
   ]
 }

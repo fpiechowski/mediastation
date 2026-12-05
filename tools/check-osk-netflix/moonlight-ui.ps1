@@ -3,7 +3,7 @@
 # foreground through SendInput. The field is the one of the "Add computer" dialog of the client (Ctrl+N), read through UI Automation.
 # Dot-sourced by check-osk-netflix.ps1 after foreground.ps1, whose helpers it uses (`Get-FgCount`, `Press-FgKey`, `Invoke-FgWalk`, `Open-FgOsk`, `Close-FgOsk`,
 # `Send-FgChord`, `Invoke-FgPerMonitor`, `Get-FgOskRect`, `Wait-FgForeground`, `Get-FgFixtureWalk`, `Get-Foreground`), the variables and functions that
-# check-osk-netflix.ps1 defines before the dot-source and the helpers of tools/MediaStation.Checks.psm1. Windows PowerShell 5.1 and PowerShell 7.
+# check-osk-netflix.ps1 defines before the dot-source (`Write-OskSteps`, `$OskScenario`, `$stepLedger`, `$stepsPartNotApplicable` among them) and the helpers of tools/MediaStation.Checks.psm1. Windows PowerShell 5.1 and PowerShell 7.
 #
 # Nothing typed is printed or written: the address of an unreachable host (RFC 5737, TEST-NET-1) and the Polish letter are compared in memory, the evidence holds
 # lengths and booleans, and the end of the run looks for both in the app log and in the evidence. The dialog is cancelled, never confirmed, so no host is added;
@@ -181,11 +181,11 @@ function Invoke-MoonlightUiScenario {
     if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
     if (-not (Test-Path -LiteralPath $clientExe)) { Stop-CouldNotRun "the Moonlight client was not found: $clientExe" }
     $lockReason = Wait-ForegroundLock
-    if ($lockReason) { Stop-CouldNotRun $lockReason }
+    if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
     if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
-    if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
+    if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' -StepReason 'busy' }
     # A client that runs is a person's: the check never starts beside it and never closes it.
-    if (@(Get-Process -Name 'Moonlight' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'Moonlight is already running (its window is a person''s); close it and retry' }
+    if (@(Get-Process -Name 'Moonlight' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'Moonlight is already running (its window is a person''s); close it and retry' -StepReason 'busy' }
     $sample = @((Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'samples\config\apps.json') -Raw -Encoding UTF8 | ConvertFrom-Json).apps | Where-Object { $_.type -eq 'native' })
     if ($sample.Count -lt 1) { throw 'tools/samples/config/apps.json has no native entry.' }
     $script:FgAppId = $MlTileId
@@ -293,6 +293,7 @@ function Invoke-MoonlightUiScenario {
             Note $reason
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'm3-not-applicable'; reason = $reason })
             $stepsNotApplicable.Add($reason)
+            [void]$stepsPartNotApplicable.Add($script:currentStep)
         }
         Save-Evidence -Stage 'm3-osk-over-moonlight' -Window $fgWindow -Extra @{ hits = $overlay.hits; fullScreen = $geometry.fullScreen }
 
@@ -415,6 +416,7 @@ function Invoke-MoonlightUiScenario {
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = @($stepsNotApplicable); problems = @($problems) })
     }
     catch {
+        $script:stoppedIn = $script:currentStep
         # A step the system did not let the check take ends the run early (Stop-NotApplicable): that is exit 2, not a pass.
         if ($script:notApplicable) { $abortedNotApplicable = $script:notApplicable }
         else { $problems.Add(('[{0}] run aborted: {1}' -f $script:currentStep, $_.Exception.Message)) }
@@ -446,6 +448,7 @@ function Invoke-MoonlightUiScenario {
         Remove-Item -LiteralPath $hostsCopy -Force -ErrorAction SilentlyContinue
     }
 
+    Write-OskSteps -Facts @{ Scenario = $OskScenario; Problems = $problems.ToArray(); Entered = @($stepStarts | ForEach-Object { [string]$_.id }); StoppedIn = $script:stoppedIn; NotApplicable = $script:notApplicable; PartNotApplicable = @($stepsPartNotApplicable) } -Ledger $stepLedger
     Write-Host ''
     Write-Host ('Evidence: ' + $evidenceDir)
     if ($problems.Count -gt 0) {
