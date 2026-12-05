@@ -71,6 +71,27 @@ internal static class RunGatesSelfTest
         }
     }
 
+    // At most this many parts run at once (ticket 3.30, re-drive, DW-NEW-3.30-1). All six at once took so much CPU that ordinary tests with a wall-clock wait ran 2-3 times
+    // longer (HostSessionRaceTests 5 s -> 16 s, MoonlightHostTests 6 s -> 19 s) and one BrowserHostTests case passed its 10 s limit (red in the merge gate 3.30-merge).
+    // Three at once bring those tests back to their old times, and the step dotnet-test stays under its 200 s limit.
+    private const int MaxParallelParts = 3;
+
+    private static readonly SemaphoreSlim PartSlots = new(MaxParallelParts, MaxParallelParts);
+
+    /// <summary>Runs one part of the self-test (<c>-SelfTestPart</c>), after it has a slot: at most <see cref="MaxParallelParts"/> parts run at the same time.</summary>
+    public static RunResult RunPart(int part)
+    {
+        PartSlots.Wait();
+        try
+        {
+            return Run("-SelfTestPart", part.ToString(System.Globalization.CultureInfo.InvariantCulture), "-SelfTestParts", PartCount.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            PartSlots.Release();
+        }
+    }
+
     /// <summary>
     /// The case names that <c>-SelfTestList</c> prints for a part (the lines <c>SELFTEST-CASE &lt;case&gt;</c>), in the order of the script. Part 0 is all cases.
     /// The script ends the list with exit code 0 and the line <c>SELFTEST LIST (&lt;m&gt; cases...)</c>, and the count in that line must match the names.
@@ -201,7 +222,7 @@ public abstract class RunGatesSelfTestPartTests
     {
         var expectedCases = RunGatesSelfTest.ListCases(Part);
         var parts = RunGatesSelfTest.PartCount;
-        var run = RunGatesSelfTest.Run("-SelfTestPart", Part.ToString(System.Globalization.CultureInfo.InvariantCulture), "-SelfTestParts", parts.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var run = RunGatesSelfTest.RunPart(Part);
 
         var summary = run.Lines.Select(line => Regex.Match(line, $@"^SELFTEST PASS \((\d+) cases, part {Part} of {parts}\)$")).FirstOrDefault(match => match.Success);
         var summaryCount = summary is null ? -1 : int.Parse(summary.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
