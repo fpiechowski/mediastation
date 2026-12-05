@@ -28,7 +28,12 @@
     `<check>#<case>`. A name of a runner without an inventory file is `no inventory for runner <runner>` (the gate writes vitest-edge.jsonl only when it has the step npm-test-edge), and a run without
     -InventoryDir has none for any runner. A line of an inventory file that is not a record of its runner is `FAIL inventory: <file> line <n> ...`. All comparisons are ordinal.
 
-    Not checked yet: a call of Write-StepResult for each step and a check without `$Steps` (ticket 3.22).
+    Live and pure checks (ticket 3.22, AD-22, the guard L0; strict mode): the pure checks are the rows of `$pureCheckTable` in run-gates.ps1 of -ToolsDir (parsed with the AST, never run); every other
+    tools/check-*.ps1 is a live check. A live check assigns `$Steps` once at the top level; has no other assignment of `$Steps` (in a function, a script block or a statement block) and no Set-Variable or
+    New-Variable of the name Steps; has a call `Write-StepResult -Id '<step>'` with a constant string id for each step; and, with a script parameter SelfTest, has a call of Get-StepLineProblems with -Lines
+    and -Steps in the check or in a script of a constant list `-Scripts @('<file>.ps1', ...)` of a command in it. A pure check does not assign `$Steps` at the top level (Set-Variable and an assignment in a
+    function are allowed). No check, live or pure, uses the old exclusion variable: the map is the only owner of an exclusion (the field `excluded`). The texts of the lines are in tools/coverage-map.schema.md,
+    "Live and pure checks (ticket 3.22)". A problem with run-gates.ps1 is a line `FAIL map: ...` and switches the rules of the live and the pure checks off for the run.
 
     Desktop classes (ticket 3.20, AD-22): the map has one item `desktop:<full class name>` for each test class with [Trait("Category", "Desktop")] in the tests folder (-TestsDir), and each other item
     `desktop:<x>` has such a class (bijection). The reader is a port of the reader of DesktopTraitGuardTests: it reads the *.cs files below -TestsDir (not the paths with a segment bin or obj), blanks the
@@ -53,6 +58,7 @@
     -SelfTest runs the cases of the I/O matrix on a copy of the map and on fake checks in a temporary folder (never on the file of the repository, nor on a real inventory) and prints
     `PASS <case>` or `FAIL <case>` for each, then `SELFTEST PASS: <n> cases` or `SELFTEST FAIL: <k> of <n> cases`. The cases `reader-` (ticket 3.20) run the reader of the Desktop classes on a C# source
     in memory, with no map and no folder. A fixture case has a tests folder of its own (`<case>\tests`) with the C# files that the case gives; the other cases read the tests folder of the repository.
+    A fixture case has a gate script of its own, `<case>\tools\run-gates.ps1`, with the rows that the key Pure gives (default: none); the key GateText gives its whole text and NoGate leaves it out (ticket 3.22).
 
 .PARAMETER MapPath
     The map file (default: coverage-map.json beside this script).
@@ -113,6 +119,13 @@ $testRunners = @('dotnet', 'vitest', 'vitest-edge', 'node')
 $caseIdPattern = '^check-[a-z0-9-]+#\S(?:.*\S)?\z'
 $resultPattern = '^(PASS|FAIL|SKIP)\z'
 $editions = @('5.1', '7')
+# Ticket 3.22 (AD-22, the guard L0): the old exclusion variable is named in two parts, so that `git grep` finds only comments; the commands that set a variable by name; the name `Steps` with a scope prefix;
+# the cache of the analysis of a check file (key: path, length and time of the file).
+$excludedName = 'Excluded' + 'Steps'
+$excludedNamePattern = '^(?i:(?:[a-z]+:)?' + $excludedName + ')\z'
+$stepsNamePattern = '^(?i:(?:script|global|local|private):)?(?i:Steps)\z'
+$variableCommands = @('set-variable', 'sv', 'set', 'new-variable', 'nv')
+$checkAnalysisCache = @{}
 
 function Test-IsText {
     # A string with at least one character that is not white space.
@@ -170,7 +183,7 @@ function Get-ItemProblems {
 
 function Read-TopLevelList {
     # What the top level of a parsed check file declares in the variable $<VariableName> (`$Steps`, ticket 3.3; `$desktopCases`, ticket 3.21), from its AST (the file is never run).
-    # Returns Problems (texts), Declared ($true when the file assigns the variable once and the literal is good), Items (the strings, in order) and Skip ($true when the declaration has a problem).
+    # Returns Problems (texts), Declared ($true when the file assigns the variable once and the literal is good), Assigned (how many assignments the top level has), Items (the strings, in order) and Skip ($true when the declaration has a problem).
     # -ItemWord is the word of the texts ('step', 'case'); -NotEmpty makes an empty list a problem ($Steps; an empty $desktopCases is allowed).
     param($Ast, [string]$VariableName, [string]$ItemWord, [bool]$NotEmpty)
     $problems = New-Object System.Collections.Generic.List[string]
@@ -185,9 +198,9 @@ function Read-TopLevelList {
             if ($left -is [System.Management.Automation.Language.ConvertExpressionAst]) { $left = $left.Child }
             if (($left -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($left.VariablePath.UserPath -match $namePattern)) { $statement }
         })
-    if ($assignments.Count -eq 0) { return [pscustomobject]@{ Problems = @(); Declared = $false; Items = @(); Skip = $false } }
+    if ($assignments.Count -eq 0) { return [pscustomobject]@{ Problems = @(); Declared = $false; Assigned = 0; Items = @(); Skip = $false } }
     if ($assignments.Count -gt 1) {
-        return [pscustomobject]@{ Problems = @(('the file assigns ${0} {1} times at the top level; it must do it once' -f $VariableName, $assignments.Count)); Declared = $false; Items = @(); Skip = $true }
+        return [pscustomobject]@{ Problems = @(('the file assigns ${0} {1} times at the top level; it must do it once' -f $VariableName, $assignments.Count)); Declared = $false; Assigned = $assignments.Count; Items = @(); Skip = $true }
     }
     $assignment = $assignments[0]
     $elements = New-Object System.Collections.Generic.List[object]
@@ -226,23 +239,242 @@ function Read-TopLevelList {
             if (-not $seen.Add($item)) { $problems.Add(('the {0} "{1}" is in ${2} twice' -f $ItemWord, $item, $VariableName)) }
         }
     }
-    return [pscustomobject]@{ Problems = $problems.ToArray(); Declared = ($problems.Count -eq 0); Items = $items.ToArray(); Skip = ($problems.Count -gt 0) }
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Declared = ($problems.Count -eq 0); Assigned = 1; Items = $items.ToArray(); Skip = ($problems.Count -gt 0) }
 }
 
-function Get-CheckDeclarations {
-    # What one check file declares in `$Steps` and in `$desktopCases`, from its AST (the file is parsed once, never run).
-    # Returns Problems, Declared, Steps and Skip for `$Steps` (ticket 3.3), and Cases (the object of Read-TopLevelList: Problems, Declared, Items, Skip) for `$desktopCases` (ticket 3.21).
-    # A syntax error is one problem of the steps and skips both bijections.
+function Test-NamePrefix {
+    # Whether a parameter name written in a command is a prefix of the full parameter name, not case-sensitive: `-Id`, `-I` and `-id` all name the parameter Id.
+    param([string]$Written, [string]$Full)
+    return $Written.Length -gt 0 -and $Full.StartsWith($Written, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Get-ConstantStrings {
+    # The constant strings of one argument of a command: a string, or a list of strings. Anything else (a variable, an expression) gives nothing.
+    param($Node)
+    if ($Node -is [System.Management.Automation.Language.StringConstantExpressionAst]) { return @([string]$Node.Value) }
+    if ($Node -is [System.Management.Automation.Language.ArrayLiteralAst]) {
+        return @(foreach ($element in $Node.Elements) { if ($element -is [System.Management.Automation.Language.StringConstantExpressionAst]) { [string]$element.Value } })
+    }
+    return @()
+}
+
+function Get-ParameterValueNode {
+    # The node of the value of the parameter at an index of the elements of a command: the argument of `-Name:<value>`, or the element after `-Name <value>`. $null when there is none.
+    param($Elements, [int]$Index)
+    $parameter = $Elements[$Index]
+    if ($null -ne $parameter.Argument) { return $parameter.Argument }
+    if ($Index + 1 -lt $Elements.Count -and $Elements[$Index + 1] -isnot [System.Management.Automation.Language.CommandParameterAst]) { return $Elements[$Index + 1] }
+    return $null
+}
+
+function Get-VariableCommandNames {
+    # The names that a Set-Variable or New-Variable command gives to a variable (ticket 3.22): the value of -Name (or -Name:), else the first positional argument. Constant strings only.
+    param($Command)
+    $elements = @($Command.CommandElements)
+    $valueParameters = @('Value', 'Include', 'Exclude', 'Scope', 'Option', 'Description', 'Visibility')
+    for ($i = 1; $i -lt $elements.Count; $i++) {
+        $element = $elements[$i]
+        if ($element -is [System.Management.Automation.Language.CommandParameterAst]) {
+            if (Test-NamePrefix -Written $element.ParameterName -Full 'Name') { return @(Get-ConstantStrings (Get-ParameterValueNode $elements $i)) }
+            # A parameter that takes a value (not a switch) uses the next element as its value, so that element is not the first positional argument.
+            if ($null -eq $element.Argument) {
+                foreach ($full in $valueParameters) { if (Test-NamePrefix -Written $element.ParameterName -Full $full) { $i++; break } }
+            }
+            continue
+        }
+        return @(Get-ConstantStrings $element)
+    }
+    return @()
+}
+
+function Get-StepResultId {
+    # The step id of a call of Write-StepResult when it is a constant string (ticket 3.22): the value of -Id (or -Id:), else the first positional argument. $null for a variable or an expression.
+    param($Command)
+    $elements = @($Command.CommandElements)
+    $valueParameters = @('Result', 'Reason', 'Ledger')
+    $positional = $null
+    for ($i = 1; $i -lt $elements.Count; $i++) {
+        $element = $elements[$i]
+        if ($element -is [System.Management.Automation.Language.CommandParameterAst]) {
+            if (Test-NamePrefix -Written $element.ParameterName -Full 'Id') {
+                $value = Get-ParameterValueNode $elements $i
+                if ($value -is [System.Management.Automation.Language.StringConstantExpressionAst]) { return [string]$value.Value }
+                return $null
+            }
+            if ($null -eq $element.Argument) {
+                foreach ($full in $valueParameters) { if (Test-NamePrefix -Written $element.ParameterName -Full $full) { $i++; break } }
+            }
+            continue
+        }
+        if ($null -eq $positional) { $positional = $element }
+    }
+    if ($positional -is [System.Management.Automation.Language.StringConstantExpressionAst]) { return [string]$positional.Value }
+    return $null
+}
+
+function Read-CheckFile {
+    # What one check file declares in `$Steps` and in `$desktopCases`, from its AST (the file is parsed once, never run), and what the rules of the guard L0 read from it (ticket 3.22).
+    # Returns Parsed, Problems, Declared, Assigned (how many assignments of `$Steps` the top level has), Steps and Skip for `$Steps` (ticket 3.3), Cases (the object of Read-TopLevelList: Problems, Declared, Items, Skip)
+    # for `$desktopCases` (ticket 3.21), and, for the rules of the live and the pure checks (the caller knows which check is which): ExcludedLines (the lines that use the old exclusion variable or name it in
+    # Set-Variable or New-Variable), SetVariables (Line and Command of each Set-Variable or New-Variable of the name Steps), Reassigned (the lines of the assignments of `$Steps` that are not the declaration),
+    # StepCalls (the ids that a call of Write-StepResult gives as a constant string, ordinal), HasSelfTestParam, HasStepLineCall (a call of Get-StepLineProblems with -Lines and -Steps) and ScriptsListed
+    # (the constant strings of the parameter -Scripts of any command).
+    # A syntax error is one problem of the steps and skips both bijections; the other fields are empty.
     param([string]$Path)
     $tokens = $null
     $parseErrors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$parseErrors)
+    $stepCalls = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     if (@($parseErrors).Count -gt 0) {
-        return [pscustomobject]@{ Problems = @('the file has a syntax error: ' + @($parseErrors)[0].Message); Declared = $false; Steps = @(); Skip = $true; Cases = [pscustomobject]@{ Problems = @(); Declared = $false; Items = @(); Skip = $true } }
+        return [pscustomobject]@{
+            Parsed = $false; Problems = @('the file has a syntax error: ' + @($parseErrors)[0].Message); Declared = $false; Assigned = 0; Steps = @(); Skip = $true
+            Cases = [pscustomobject]@{ Problems = @(); Declared = $false; Items = @(); Skip = $true }
+            ExcludedLines = @(); SetVariables = @(); Reassigned = @(); StepCalls = $stepCalls; HasSelfTestParam = $false; HasStepLineCall = $false; ScriptsListed = @()
+        }
     }
     $stepsResult = Read-TopLevelList -Ast $ast -VariableName 'Steps' -ItemWord 'step' -NotEmpty $true
     $casesResult = Read-TopLevelList -Ast $ast -VariableName 'desktopCases' -ItemWord 'case' -NotEmpty $false
-    return [pscustomobject]@{ Problems = $stepsResult.Problems; Declared = $stepsResult.Declared; Steps = $stepsResult.Items; Skip = $stepsResult.Skip; Cases = $casesResult }
+    # The assignments that are statements of the top level of the script (the begin, process and end blocks) with a plain variable on the left: the declarations. Another assignment of `$Steps` is a second one.
+    $topStatements = @(foreach ($block in @($ast.BeginBlock, $ast.ProcessBlock, $ast.EndBlock)) { if ($null -ne $block) { @($block.Statements) } })
+    $topAssignments = New-Object 'System.Collections.Generic.HashSet[object]'
+    foreach ($statement in $topStatements) {
+        if ($statement -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { continue }
+        $left = $statement.Left
+        if ($left -is [System.Management.Automation.Language.ConvertExpressionAst]) { $left = $left.Child }
+        if ($left -is [System.Management.Automation.Language.VariableExpressionAst]) { [void]$topAssignments.Add($statement) }
+    }
+    $excludedLines = New-Object System.Collections.Generic.List[int]
+    $setVariables = New-Object System.Collections.Generic.List[object]
+    $reassigned = New-Object System.Collections.Generic.List[int]
+    $scriptsListed = New-Object System.Collections.Generic.List[string]
+    $hasStepLineCall = $false
+    # One walk of the whole tree (the nodes of functions and script blocks too): the variables, the assignments and the commands.
+    $nodes = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -or $n -is [System.Management.Automation.Language.CommandAst] -or $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true))
+    foreach ($node in $nodes) {
+        if ($node -is [System.Management.Automation.Language.VariableExpressionAst]) {
+            if ($node.VariablePath.UserPath -match $excludedNamePattern) { $excludedLines.Add($node.Extent.StartLineNumber) }
+        }
+        elseif ($node -is [System.Management.Automation.Language.AssignmentStatementAst]) {
+            if ($topAssignments.Contains($node)) { continue }
+            $targets = @($node.Left)
+            if ($node.Left -is [System.Management.Automation.Language.ArrayLiteralAst]) { $targets = @($node.Left.Elements) }
+            foreach ($target in $targets) {
+                if ($target -is [System.Management.Automation.Language.ConvertExpressionAst]) { $target = $target.Child }
+                if ($target -is [System.Management.Automation.Language.VariableExpressionAst] -and $target.VariablePath.UserPath -match $stepsNamePattern) { $reassigned.Add($node.Extent.StartLineNumber); break }
+            }
+        }
+        else {
+            $elements = @($node.CommandElements)
+            for ($i = 1; $i -lt $elements.Count; $i++) {
+                if ($elements[$i] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$i].ParameterName -ieq 'Scripts') {
+                    $value = Get-ParameterValueNode $elements $i
+                    if ($null -ne $value) {
+                        foreach ($string in @($value.FindAll({ param($s) $s -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true)) + @($value)) {
+                            if ($string -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $scriptsListed.Add([string]$string.Value) }
+                        }
+                    }
+                }
+            }
+            $commandName = $node.GetCommandName()
+            if ($null -eq $commandName) { continue }
+            $lower = $commandName.ToLowerInvariant()
+            if ($variableCommands -ccontains $lower) {
+                foreach ($name in @(Get-VariableCommandNames -Command $node)) {
+                    if ($name -match $excludedNamePattern) { $excludedLines.Add($node.Extent.StartLineNumber) }
+                    if ($name -match $stepsNamePattern) { $setVariables.Add([pscustomobject]@{ Line = $node.Extent.StartLineNumber; Command = $commandName }) }
+                }
+            }
+            elseif ($lower -ceq 'write-stepresult') {
+                $id = Get-StepResultId -Command $node
+                if ($null -ne $id) { [void]$stepCalls.Add($id) }
+            }
+            elseif ($lower -ceq 'get-steplineproblems') {
+                $named = @($elements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { $_.ParameterName })
+                $hasLines = @($named | Where-Object { Test-NamePrefix -Written $_ -Full 'Lines' }).Count -gt 0
+                $hasSteps = @($named | Where-Object { Test-NamePrefix -Written $_ -Full 'Steps' }).Count -gt 0
+                if ($hasLines -and $hasSteps) { $hasStepLineCall = $true }
+            }
+        }
+    }
+    $hasSelfTest = $false
+    if ($null -ne $ast.ParamBlock) {
+        foreach ($parameter in $ast.ParamBlock.Parameters) { if ($parameter.Name.VariablePath.UserPath -ieq 'SelfTest') { $hasSelfTest = $true } }
+    }
+    return [pscustomobject]@{
+        Parsed = $true; Problems = $stepsResult.Problems; Declared = $stepsResult.Declared; Assigned = $stepsResult.Assigned; Steps = $stepsResult.Items; Skip = $stepsResult.Skip; Cases = $casesResult
+        ExcludedLines = @($excludedLines | Sort-Object); SetVariables = $setVariables.ToArray(); Reassigned = @($reassigned | Sort-Object); StepCalls = $stepCalls
+        HasSelfTestParam = $hasSelfTest; HasStepLineCall = $hasStepLineCall; ScriptsListed = $scriptsListed.ToArray()
+    }
+}
+
+function Get-CheckDeclarations {
+    # What one check file declares and what the rules of the guard L0 read from it (Read-CheckFile). The result is cached for the path, the length and the time of the file: the self-test reads
+    # the real folder of the checks in many cases (ticket 3.22).
+    param([string]$Path)
+    $file = New-Object System.IO.FileInfo($Path)
+    $key = '{0}|{1}|{2}' -f $file.FullName, $file.Length, $file.LastWriteTimeUtc.Ticks
+    if ($script:checkAnalysisCache.ContainsKey($key)) { return $script:checkAnalysisCache[$key] }
+    $result = Read-CheckFile -Path $Path
+    $script:checkAnalysisCache[$key] = $result
+    return $result
+}
+
+function Read-PureChecks {
+    # Ticket 3.22 (AD-22): the pure checks of the gate are the rows of `$pureCheckTable` in <ChecksDir>\run-gates.ps1, which is parsed (AST) and never run. The one assignment at the top level
+    # is `$pureCheckTable = @(...)` of rows `[pscustomobject]@{ Check = '<check>'; ... }` with a constant Check. Returns Problems (the `FAIL map: ...` lines) and Checks (the names, in the order of the table;
+    # $null when there is a problem: the rules of the live and the pure checks are then off for the run).
+    param([string]$ChecksDir)
+    $path = Join-Path $ChecksDir 'run-gates.ps1'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        return [pscustomobject]@{ Problems = @(('FAIL map: the gate script {0} does not exist; the pure checks are the rows of its $pureCheckTable' -f $path)); Checks = $null }
+    }
+    $tokens = $null
+    $parseErrors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$parseErrors)
+    if (@($parseErrors).Count -gt 0) {
+        return [pscustomobject]@{ Problems = @(('FAIL map: the gate script {0} has a syntax error: {1}' -f $path, @($parseErrors)[0].Message)); Checks = $null }
+    }
+    $noTable = [pscustomobject]@{ Problems = @(('FAIL map: the gate script {0} has no literal $pureCheckTable at the top level (one assignment of @(...) of [pscustomobject]@{{ Check = ''<check>''; ... }} rows with a constant Check)' -f $path)); Checks = $null }
+    $namePattern = '^(?i:(?:script|global|local):)?(?i:pureCheckTable)\z'
+    $topStatements = @(foreach ($block in @($ast.BeginBlock, $ast.ProcessBlock, $ast.EndBlock)) { if ($null -ne $block) { @($block.Statements) } })
+    $assignments = @(foreach ($statement in $topStatements) {
+            if ($statement -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { continue }
+            $left = $statement.Left
+            if ($left -is [System.Management.Automation.Language.ConvertExpressionAst]) { $left = $left.Child }
+            if (($left -is [System.Management.Automation.Language.VariableExpressionAst]) -and ($left.VariablePath.UserPath -match $namePattern)) { $statement }
+        })
+    if ($assignments.Count -ne 1) { return $noTable }
+    $right = $assignments[0].Right
+    $expression = $null
+    if ($right -is [System.Management.Automation.Language.CommandExpressionAst]) { $expression = $right.Expression }
+    elseif ($right -is [System.Management.Automation.Language.PipelineAst] -and $right.PipelineElements.Count -eq 1 -and $right.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+        $expression = $right.PipelineElements[0].Expression
+    }
+    if ($expression -isnot [System.Management.Automation.Language.ArrayExpressionAst]) { return $noTable }
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($statement in @($expression.SubExpression.Statements)) {
+        $inner = $null
+        if ($statement -is [System.Management.Automation.Language.PipelineAst] -and $statement.PipelineElements.Count -eq 1 -and $statement.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) {
+            $inner = $statement.PipelineElements[0].Expression
+        }
+        if ($inner -is [System.Management.Automation.Language.ArrayLiteralAst]) { foreach ($element in $inner.Elements) { $rows.Add($element) } }
+        elseif ($null -ne $inner) { $rows.Add($inner) }
+        else { return $noTable }
+    }
+    $checks = New-Object System.Collections.Generic.List[string]
+    foreach ($row in $rows) {
+        if ($row -isnot [System.Management.Automation.Language.ConvertExpressionAst] -or $row.Type.TypeName.Name -ine 'pscustomobject' -or $row.Child -isnot [System.Management.Automation.Language.HashtableAst]) { return $noTable }
+        $name = $null
+        foreach ($pair in $row.Child.KeyValuePairs) {
+            if ($pair.Item1 -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or $pair.Item1.Value -ine 'Check') { continue }
+            $value = $pair.Item2
+            if ($value -is [System.Management.Automation.Language.PipelineAst] -and $value.PipelineElements.Count -eq 1 -and $value.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) { $value = $value.PipelineElements[0].Expression }
+            if ($value -is [System.Management.Automation.Language.StringConstantExpressionAst] -and ([string]$value.Value).Trim() -ne '') { $name = [string]$value.Value }
+        }
+        if ($null -eq $name) { return $noTable }
+        $checks.Add($name)
+    }
+    return [pscustomobject]@{ Problems = @(); Checks = $checks.ToArray() }
 }
 
 function Test-InventoryRecord {
@@ -772,6 +1004,19 @@ function Get-CoverageMapReport {
     $declaredCases = New-Object 'System.Collections.Generic.Dictionary[string,string[]]' ([System.StringComparer]::Ordinal)
     $skippedCases = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $files = @()
+    # Ticket 3.22 (AD-22): the pure checks are the rows of $pureCheckTable in the gate script of the folder of the checks. A problem there switches off the rules of the live and the pure checks for this run.
+    $pureChecks = $null
+    $pureRows = @()
+    if (Test-Path -LiteralPath $ChecksDir -PathType Container) {
+        $gate = Read-PureChecks -ChecksDir $ChecksDir
+        foreach ($problem in $gate.Problems) { $problems.Add($problem) }
+        if ($null -ne $gate.Checks) {
+            $pureRows = @($gate.Checks)
+            $pureChecks = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+            foreach ($row in $pureRows) { [void]$pureChecks.Add($row) }
+        }
+    }
+    $stepCallChecks = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
     if (Test-Path -LiteralPath $ChecksDir -PathType Container) {
         # -Filter is not case-sensitive on Windows. A name that is not check-[a-z0-9-]+.ps1 cannot have an item id, so it is a problem, not a silent skip.
         $files = @(Get-ChildItem -LiteralPath $ChecksDir -Filter 'check-*.ps1' -File | Sort-Object Name)
@@ -792,6 +1037,38 @@ function Get-CoverageMapReport {
         foreach ($problem in $result.Cases.Problems) { $problems.Add(('FAIL {0}: {1}' -f $check, $problem)) }
         if ($result.Cases.Skip) { [void]$skippedCases.Add($check) }
         elseif ($result.Cases.Declared) { $declaredCases[$check] = $result.Cases.Items }
+        # Ticket 3.22 (AD-22, the guard L0): a check is pure when it is a row of $pureCheckTable, live when it is not; without the table (a problem above) the check is neither.
+        # The order of the lines of one check: the old exclusion variable, Set-Variable, the second assignments, a live check without $Steps or a pure check with it, -SelfTest. A file with a syntax error has only its line above.
+        $isPure = $null -ne $pureChecks -and $pureChecks.Contains($check)
+        $isLive = $null -ne $pureChecks -and -not $isPure
+        if ($result.Parsed) {
+            foreach ($line in $result.ExcludedLines) { $problems.Add(('FAIL {0}: line {1} uses the variable ${2}; the map is the only owner of an exclusion (the field excluded, AD-22)' -f $check, $line, $excludedName)) }
+            if ($isLive) {
+                foreach ($call in $result.SetVariables) { $problems.Add(('FAIL {0}: line {1} sets the variable Steps with {2}; a live check declares its steps only in the literal $Steps' -f $check, $call.Line, $call.Command)) }
+                foreach ($line in $result.Reassigned) { $problems.Add(('FAIL {0}: line {1} assigns $Steps again (in a function, a script block or a statement block); a live check assigns $Steps only in its declaration' -f $check, $line)) }
+                if ($result.Assigned -eq 0) { $problems.Add(('FAIL {0}: a live check must assign $Steps at the top level (the pure checks are the rows of $pureCheckTable in tools/run-gates.ps1)' -f $check)) }
+                if ($result.Declared) { $stepCallChecks[$check] = $result }
+                if ($result.HasSelfTestParam) {
+                    $hasCase = $result.HasStepLineCall
+                    # A check that delegates its self-test names the scripts in a constant list `-Scripts @('<file>.ps1', ...)`; the case that counts the STEP lines may be in one of them.
+                    foreach ($name in $result.ScriptsListed) {
+                        if ($hasCase) { break }
+                        $helper = Join-Path $ChecksDir $name
+                        if ($name -cmatch '^check-[a-z0-9-]+\.ps1\z' -and (Test-Path -LiteralPath $helper -PathType Leaf)) { $hasCase = (Get-CheckDeclarations -Path $helper).HasStepLineCall }
+                    }
+                    if (-not $hasCase) { $problems.Add(('FAIL {0}: the check has -SelfTest but no case counts its STEP lines (no call of Get-StepLineProblems with -Lines and -Steps in the check or in a script of its -Scripts list)' -f $check)) }
+                }
+            }
+            elseif ($isPure -and $result.Assigned -gt 0) {
+                $problems.Add(('FAIL {0}: a pure check (a row of $pureCheckTable) must not assign $Steps at the top level' -f $check))
+                [void]$skipped.Add($check)
+                [void]$declared.Remove($check)
+            }
+        }
+    }
+    # A row of the table of the pure checks needs its file (a wrong name in the table would make the check a live one).
+    foreach ($row in $pureRows) {
+        if (-not (Test-Path -LiteralPath (Join-Path $ChecksDir ($row + '.ps1')) -PathType Leaf)) { $problems.Add(('FAIL {0}: the pure check is a row of $pureCheckTable but tools/{0}.ps1 does not exist' -f $row)) }
     }
     if ($itemsOk) {
         foreach ($check in @($declared.Keys | Sort-Object)) {
@@ -806,6 +1083,13 @@ function Get-CoverageMapReport {
             $step = $Matches[2]
             if ($skipped.Contains($check)) { continue }
             if (-not ($declared.ContainsKey($check) -and $declared[$check] -ccontains $step)) { $problems.Add(('FAIL {0}: the item has no step in a $Steps declaration' -f $id)) }
+        }
+    }
+    # Ticket 3.22 (AD-22): each step of the declaration of a live check has a call of Write-StepResult with its id as a constant string; the checks in the order of their names, the steps in the order of the declaration.
+    foreach ($check in @($stepCallChecks.Keys | Sort-Object)) {
+        $analysis = $stepCallChecks[$check]
+        foreach ($step in $analysis.Steps) {
+            if (-not $analysis.StepCalls.Contains($step)) { $problems.Add(('FAIL {0}#{1}: the step has no call Write-StepResult -Id ''{1}'' in tools/{0}.ps1' -f $check, $step)) }
         }
     }
     # Ticket 3.20 (AD-22, R1): the bijection of the items `desktop:<full class name>` and the classes with the Desktop trait in the tests folder. The ids `desktop:check-<check>#<case>` have their own bijection below (ticket 3.21).
@@ -907,9 +1191,14 @@ function Invoke-SelfTest {
     $fixtureMap = '{"schemaVersion":1,"items":[' + $fixtureItems + ']}'
     $oneItemMap = '{"schemaVersion":1,"items":[{"id":"check-fake#1","status":"covered","tests":["dotnet:A.B.C"]}]}'
     $fakeSteps = '@(''1'', ''2'', ''3'', ''4'', ''5'', ''6'')'
-    $fake = '$Steps = ' + $fakeSteps + "`r`n" + 'Write-Output ''fake check'''
+    # Ticket 3.22: a good declaration of $Steps has one call Write-StepResult -Id '<step>' for each step; $calls gives the lines of the calls for the ids that it gets.
+    $calls = { param([string[]]$ids) (@($ids | ForEach-Object { 'Write-StepResult -Id ''' + $_ + ''' -Result PASS' }) -join "`r`n") }
+    $fakeCalls = & $calls @('1', '2', '3', '4', '5', '6')
+    $fake = '$Steps = ' + $fakeSteps + "`r`n" + $fakeCalls + "`r`n" + 'Write-Output ''fake check'''
     $noSteps = 'param()' + "`r`n" + 'Write-Output ''a check without steps'''
-    $oneStep = '$Steps = @(''1'')'
+    $oneStep = '$Steps = @(''1'')' + "`r`n" + (& $calls @('1'))
+    $excl = $excludedName
+    $pureTable = '$pureCheckTable = @('
     # Ticket 3.5: the text of the map of the repository (for the cases of the encoding) and one record of dotnet.jsonl.
     $realMapText = [System.IO.File]::ReadAllText($realMap)
     $dotnetA = '{"runner":"dotnet","test":"A.B.C","result":"PASS","rows":1}' + "`n"
@@ -970,8 +1259,9 @@ function Invoke-SelfTest {
         @{ Name = 'not-json'; Text = 'not readable JSON'; Kind = 'text'; MapText = 'this is not JSON {'; Code = 1; Fail = @('map'); NoMapLine = $true }
         @{ Name = 'wrong-schema-version'; Text = 'schemaVersion must be the number 1'; Kind = 'copy'; Change = { param($m) $m.schemaVersion = 2 }; Code = 1; Fail = @('map') }
         @{ Name = 'counts'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 0; Has = @('MAP covered=1 live-only=2 gap=3', 'MAPTEST PASS'); NoFail = $true }
-        @{ Name = 'check-without-steps-needs-no-item'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = $fixtureMap; Code = 0; NoFail = $true }
-        @{ Name = 'item-of-check-without-steps'; Text = 'the item has no step in a $Steps declaration'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + ',{"id":"check-nosteps#1","status":"live-only","reason":"needs the app","run":"tools/check-nosteps.ps1"}]}'); Code = 1; Fail = @('check-nosteps#1') }
+        # Ticket 3.22 (strict mode): a check that is not a row of $pureCheckTable needs `$Steps`; a pure check (key Pure) needs no item.
+        @{ Name = 'live-check-without-steps'; Text = 'a live check must assign $Steps'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = $fixtureMap; Code = 1; Fail = @('check-nosteps') }
+        @{ Name = 'item-of-check-without-steps'; Text = 'the item has no step in a $Steps declaration'; Kind = 'fixture'; Pure = @('check-nosteps'); Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + ',{"id":"check-nosteps#1","status":"live-only","reason":"needs the app","run":"tools/check-nosteps.ps1"}]}'); Code = 1; Fail = @('check-nosteps#1') }
         @{ Name = 'item-of-missing-check'; Text = 'the item has no step in a $Steps declaration'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + ',{"id":"check-absent#1","status":"live-only","reason":"needs the app","run":"tools/check-absent.ps1"}]}'); Code = 1; Fail = @('check-absent#1') }
         @{ Name = 'steps-not-literal'; Text = 'must be a literal'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$x = ''2''' + "`r`n" + '$Steps = @(''1'', $x)') }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
         @{ Name = 'steps-twice'; Text = 'times at the top level'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = @(''1'')' + "`r`n" + '$Steps = @(''1'', ''2'')') }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
@@ -1004,12 +1294,12 @@ function Invoke-SelfTest {
         @{ Name = 'run-with-parameters'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = 'tools/check-release-package.ps1 -Version 1.0.0' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
         @{ Name = 'tools-folder-missing'; Text = 'does not exist'; Kind = 'fixture'; Checks = @{}; MissingTools = $true; MapText = '{"schemaVersion":1,"items":[]}'; Code = 1; Fail = @('map') }
         @{ Name = 'steps-empty'; Text = '$Steps is empty'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @()' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
-        @{ Name = 'steps-typed'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('[string[]]$Steps = ' + $fakeSteps) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
-        @{ Name = 'steps-script-scope'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$script:Steps = ' + $fakeSteps) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
-        @{ Name = 'steps-multiline'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = @(' + "`r`n    '1'`r`n    '2', '3'`r`n    '4'`r`n    '5'`r`n    '6'`r`n)") }; MapText = $fixtureMap; Code = 0; NoFail = $true }
-        @{ Name = 'steps-local-in-function'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('function Get-X { $steps = @(1, 2) }' + "`r`n" + $fake) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
-        @{ Name = 'steps-only-in-function'; Text = 'the item has no step in a $Steps declaration'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = 'function Get-X { $Steps = @(''1'') }' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake#1') }
-        @{ Name = 'step-case-differs'; Text = 'has no '; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''a'')' }; MapText = '{"schemaVersion":1,"items":[{"id":"check-fake#A","status":"covered","tests":["dotnet:A.B.C"]}]}'; Code = 1; Fail = @('check-fake#a', 'check-fake#A') }
+        @{ Name = 'steps-typed'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('[string[]]$Steps = ' + $fakeSteps + "`r`n" + $fakeCalls) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'steps-script-scope'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$script:Steps = ' + $fakeSteps + "`r`n" + $fakeCalls) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'steps-multiline'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = @(' + "`r`n    '1'`r`n    '2', '3'`r`n    '4'`r`n    '5'`r`n    '6'`r`n)" + "`r`n" + $fakeCalls) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'steps-assigned-in-function'; Text = 'assigns $Steps again'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('function Get-X { $steps = @(1, 2) }' + "`r`n" + $fake) }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'steps-only-in-function'; TextOf = @{ 'check-fake' = 'a live check must assign $Steps'; 'check-fake#1' = 'the item has no step in a $Steps declaration' }; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = 'function Get-X { $Steps = @(''1'') }' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake', 'check-fake#1') }
+        @{ Name = 'step-case-differs'; Text = 'has no '; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = @(''a'')' + "`r`n" + (& $calls @('a'))) }; MapText = '{"schemaVersion":1,"items":[{"id":"check-fake#A","status":"covered","tests":["dotnet:A.B.C"]}]}'; Code = 1; Fail = @('check-fake#a', 'check-fake#A') }
         @{ Name = 'bad-file-name'; Text = 'the file name must be'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake; 'check-Odd_name.ps1' = '$Steps = @(''1'')' }; MapText = $fixtureMap; Code = 1; Fail = @('check-Odd_name') }
         # Ticket 3.5 (AD-22, DW-425): the rule of the inventory and the encoding of the map. A case without Inventory or InvChange gets the inventory that the map before its change has
         # (New-InventoryFromMap: PASS for every name of a covered item, in 5.1 and in 7 for selftest and check); InvChange changes that inventory, Inventory is the text of the two files.
@@ -1066,6 +1356,31 @@ function Invoke-SelfTest {
         @{ Name = 'desktop-partial-class'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + (& $desktopItem 'Fake.PartTests') + ']}'); Sources = @{ 'App/PartTests.One.cs' = $srcPartial; 'App/PartTests.Two.cs' = $srcPartial }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
         @{ Name = 'desktop-class-in-bin-or-obj'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Sources = @{ 'App/bin/X.cs' = $srcBinClass; 'App/obj/Y.cs' = $srcObjClass }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
         @{ Name = 'tests-folder-missing'; Text = 'the folder of the tests'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; MissingTests = $true; Code = 1; Fail = @('map') }
+        # Ticket 3.22 (AD-22, the guard L0): the rules of the live and the pure checks. Key Pure: the rows of $pureCheckTable in the run-gates.ps1 of the case (default: none); GateText: the whole text of that file; NoGate: no such file;
+        # TextOf: the text that the line of one place has (Text is for all places).
+        @{ Name = 'pure-check-without-steps-needs-no-item'; Kind = 'fixture'; Pure = @('check-nosteps'); Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'pure-check-with-steps'; Text = 'must not assign $Steps'; Kind = 'fixture'; Pure = @('check-pure'); Checks = @{ 'check-fake.ps1' = $fake; 'check-pure.ps1' = $oneStep }; MapText = $fixtureMap; Code = 1; Fail = @('check-pure') }
+        @{ Name = 'pure-row-without-file'; Text = 'does not exist'; Kind = 'fixture'; Pure = @('check-gone'); Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 1; Fail = @('check-gone') }
+        @{ Name = 'no-gate-script'; Text = 'does not exist; the pure checks'; Kind = 'fixture'; NoGate = $true; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 1; Fail = @('map') }
+        @{ Name = 'no-pure-table'; Text = 'has no literal $pureCheckTable'; Kind = 'fixture'; GateText = '$otherTable = @()'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 1; Fail = @('map') }
+        @{ Name = 'pure-table-not-literal'; Text = 'has no literal $pureCheckTable'; Kind = 'fixture'; GateText = ('$x = ''check-a''' + "`r`n" + $pureTable + ' [pscustomobject]@{ Check = $x } )'); Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 1; Fail = @('map') }
+        @{ Name = 'gate-script-syntax-error'; Text = 'has a syntax error'; Kind = 'fixture'; GateText = $pureTable; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 1; Fail = @('map') }
+        @{ Name = 'step-without-call'; Text = 'has no call Write-StepResult -Id ''3'''; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = ' + $fakeSteps + "`r`n" + (& $calls @('1', '2', '4', '5', '6'))) }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake#3') }
+        @{ Name = 'step-call-with-variable-only'; Text = 'has no call Write-StepResult -Id ''3'''; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = ' + $fakeSteps + "`r`n" + (& $calls @('1', '2', '4', '5', '6')) + "`r`n" + 'foreach ($s in $Steps) { Write-StepResult -Id $s -Result PASS }') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake#3') }
+        @{ Name = 'step-call-forms'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = ' + $fakeSteps + "`r`n" + 'function W { Write-StepResult -Id:''1'' -Result PASS }' + "`r`n" + 'Write-StepResult ''2'' PASS' + "`r`n" + 'Write-StepResult -Result PASS -Id "3"' + "`r`n" + (& $calls @('4', '5', '6'))) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'step-call-case-differs'; Text = 'has no call'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = @(''a'')' + "`r`n" + 'Write-StepResult -Id ''A'' -Result PASS') }; MapText = '{"schemaVersion":1,"items":[{"id":"check-fake#a","status":"covered","tests":["dotnet:A.B.C"]}]}'; Code = 1; Fail = @('check-fake#a') }
+        @{ Name = 'excluded-steps-in-live-check'; Text = ('uses the variable $' + $excl); Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + '$' + $excl + ' = @()') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'excluded-steps-read-in-pure-check'; Text = ('uses the variable $' + $excl); Kind = 'fixture'; Pure = @('check-pure'); Checks = @{ 'check-fake.ps1' = $fake; 'check-pure.ps1' = ('if ($script:' + $excl + ') { }') }; MapText = $fixtureMap; Code = 1; Fail = @('check-pure') }
+        @{ Name = 'excluded-steps-in-comment-and-string'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + '# the old list $' + $excl + ' is gone' + "`r`n" + '$n = ''Excluded'' + ''Steps''' + "`r`n" + '$t = ''the old $' + $excl + ' list''') }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'set-variable-steps-in-live-check'; Text = 'sets the variable Steps with Set-Variable'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + 'Set-Variable -Name ''Steps'' -Scope Script -Value @(''1'')') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'new-variable-steps-positional'; Text = 'sets the variable Steps with New-Variable'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + 'New-Variable Steps @(''1'')') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'set-variable-steps-in-pure-check'; Kind = 'fixture'; Pure = @('check-pure'); Checks = @{ 'check-fake.ps1' = $fake; 'check-pure.ps1' = 'Set-Variable -Name ''Steps'' -Scope Script -Value @(''1'')' }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'steps-assigned-in-statement-block'; Text = 'assigns $Steps again'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + 'if ($true) { $script:steps += @(''7'') }') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'steps-parameter-in-function'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + 'function F([string[]]$Steps) { $Steps.Count }') }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'selftest-without-step-line-case'; Text = 'no case counts its STEP lines'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('param([switch]$SelfTest)' + "`r`n" + $fake) }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'selftest-with-step-line-case'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('param([switch]$SelfTest)' + "`r`n" + $fake + "`r`n" + 'if ($SelfTest) { $p = Get-StepLineProblems -Lines @() -Steps $Steps }') }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'selftest-delegated'; Kind = 'fixture'; Pure = @('check-helper'); Checks = @{ 'check-fake.ps1' = ('param([switch]$SelfTest)' + "`r`n" + $fake + "`r`n" + '& (Join-Path $PSScriptRoot ''run-check-selftests.ps1'') -Check ''check-fake'' -Scripts @(''check-helper.ps1'')'); 'check-helper.ps1' = '$null = Get-StepLineProblems -Lines @() -Steps @(''1'')' }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'selftest-delegated-without-case'; Text = 'no case counts its STEP lines'; Kind = 'fixture'; Pure = @('check-helper'); Checks = @{ 'check-fake.ps1' = ('param([switch]$SelfTest)' + "`r`n" + $fake + "`r`n" + '& (Join-Path $PSScriptRoot ''run-check-selftests.ps1'') -Check ''check-fake'' -Scripts @(''check-helper.ps1'')'); 'check-helper.ps1' = 'Write-Output ''helper''' }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
         # Ticket 3.20: the cases of the reader. Kind reader: Get-DesktopClassNames on the source in memory; Expect is the list of the full names, in order.
         @{ Name = 'reader-file-scoped-namespace'; Kind = 'reader'; Source = $srcFileScoped; Expect = @('A.B.FooTests') }
         @{ Name = 'reader-block-namespaces'; Kind = 'reader'; Source = $srcBlocks; Expect = @('A.B.X', 'C.Y') }
@@ -1110,6 +1425,12 @@ function Invoke-SelfTest {
                             $checksDir = Join-Path $folder 'tools'
                             [void](New-Item -ItemType Directory -Path $checksDir -Force)
                             foreach ($name in $case.Checks.Keys) { [System.IO.File]::WriteAllText((Join-Path $checksDir $name), $case.Checks[$name], (New-Object System.Text.UTF8Encoding($false))) }
+                            # Ticket 3.22: the gate script of the case: the table of the pure checks (key Pure; default none), the whole text (GateText) or no file (NoGate).
+                            if (-not $case.ContainsKey('NoGate')) {
+                                $gateRows = @(if ($case.ContainsKey('Pure')) { foreach ($pure in $case.Pure) { ('    [pscustomobject]@{{ Check = ''{0}''; Args = '''' }}' -f $pure) } })
+                                $gateText = if ($case.ContainsKey('GateText')) { $case.GateText } else { '$pureCheckTable = @(' + "`r`n" + (($gateRows) -join "`r`n") + "`r`n" + ')' }
+                                [System.IO.File]::WriteAllText((Join-Path $checksDir 'run-gates.ps1'), $gateText, (New-Object System.Text.UTF8Encoding($false)))
+                            }
                             if ($case.ContainsKey('MissingTools')) { $checksDir = Join-Path $folder 'missing' }
                             # Ticket 3.20: the tests folder of the case (always made); Sources = the C# files in it (path with `/` -> text); MissingTests = a folder that is not there.
                             $testsDir = Join-Path $folder 'tests'
@@ -1154,7 +1475,15 @@ function Invoke-SelfTest {
                 $last = $report.Lines[$report.Lines.Count - 1]
                 if ($code -eq 0 -and $last -cne 'MAPTEST PASS') { $problems.Add('the last line is not MAPTEST PASS') }
                 if ($code -ne 0 -and $last -cnotmatch '^MAPTEST FAIL: [0-9]+ problems$') { $problems.Add('the last line is not MAPTEST FAIL: <n> problems') }
-                if ($case.ContainsKey('Fail')) { foreach ($where in $case.Fail) { if (@($report.Lines | Where-Object { $_.StartsWith('FAIL ' + $where + ': ', [System.StringComparison]::Ordinal) -and (-not $case.ContainsKey('Text') -or $_.Contains($case.Text)) }).Count -eq 0) { $problems.Add(('missing a line "FAIL {0}: ...{1}"' -f $where, $(if ($case.ContainsKey('Text')) { $case.Text } else { '' }))) } } }
+                # Text is the text that each line of Fail has; TextOf (ticket 3.22) gives the text of the line of one place.
+                if ($case.ContainsKey('Fail')) {
+                    foreach ($where in $case.Fail) {
+                        $wantText = ''
+                        if ($case.ContainsKey('TextOf') -and $case.TextOf.ContainsKey($where)) { $wantText = $case.TextOf[$where] }
+                        elseif ($case.ContainsKey('Text')) { $wantText = $case.Text }
+                        if (@($report.Lines | Where-Object { $_.StartsWith('FAIL ' + $where + ': ', [System.StringComparison]::Ordinal) -and $_.Contains($wantText) }).Count -eq 0) { $problems.Add(('missing a line "FAIL {0}: ...{1}"' -f $where, $wantText)) }
+                    }
+                }
                 # Review of 3.3: a negative case has no FAIL line of another place, so a false problem (or the items of a skipped check) fails the case.
                 if ($case.ContainsKey('Fail')) {
                     foreach ($line in @($report.Lines | Where-Object { $_.StartsWith('FAIL ', [System.StringComparison]::Ordinal) })) {

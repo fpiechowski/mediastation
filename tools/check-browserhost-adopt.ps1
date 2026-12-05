@@ -983,13 +983,14 @@ function Invoke-SelfTest {
         Assert-Case 'no MediaStation.exe' ($code -eq 2 -and $verdicts.Count -eq 1) "exit $code, output [$($out -join ' | ')]"
         $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
         $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+        $lineProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
         $seenVerdict = $false
         $late = $false
         foreach ($line in $out) {
             if ($line.StartsWith('VERDICT ', [StringComparison]::Ordinal)) { $seenVerdict = $true }
             elseif ($seenVerdict -and $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { $late = $true }
         }
-        Assert-Case 'steps: no MediaStation.exe' (($stepLines -join "`n") -ceq ($expected -join "`n") -and $seenVerdict -and -not $late) "STEP lines [$($stepLines -join ' | ')], expected [$($expected -join ' | ')], VERDICT seen $seenVerdict, a STEP line after it $late"
+        Assert-Case 'steps: no MediaStation.exe' (($stepLines -join "`n") -ceq ($expected -join "`n") -and $seenVerdict -and -not $late -and $lineProblems.Count -eq 0) "STEP lines [$($stepLines -join ' | ')], expected [$($expected -join ' | ')], VERDICT seen $seenVerdict, a STEP line after it $late, STEP line problems [$($lineProblems -join '; ')]"
     }
     finally {
         $env:LOCALAPPDATA = $savedLocalAppData
