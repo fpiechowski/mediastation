@@ -287,6 +287,16 @@ function Get-VariableCommandNames {
     return @()
 }
 
+function Get-ConstantId {
+    # The text of a constant argument: a string (any quote, or a bare word), or a number that the command binds to a string parameter (`-Id 3` is the id "3"). $null for anything else.
+    param($Node)
+    if ($Node -is [System.Management.Automation.Language.StringConstantExpressionAst]) { return [string]$Node.Value }
+    if ($Node -is [System.Management.Automation.Language.ConstantExpressionAst] -and ($Node.Value -is [int] -or $Node.Value -is [long] -or $Node.Value -is [double] -or $Node.Value -is [decimal])) {
+        return [System.Convert]::ToString($Node.Value, [System.Globalization.CultureInfo]::InvariantCulture)
+    }
+    return $null
+}
+
 function Get-StepResultId {
     # The step id of a call of Write-StepResult when it is a constant string (ticket 3.22): the value of -Id (or -Id:), else the first positional argument. $null for a variable or an expression.
     param($Command)
@@ -298,8 +308,7 @@ function Get-StepResultId {
         if ($element -is [System.Management.Automation.Language.CommandParameterAst]) {
             if (Test-NamePrefix -Written $element.ParameterName -Full 'Id') {
                 $value = Get-ParameterValueNode $elements $i
-                if ($value -is [System.Management.Automation.Language.StringConstantExpressionAst]) { return [string]$value.Value }
-                return $null
+                return (Get-ConstantId $value)
             }
             if ($null -eq $element.Argument) {
                 foreach ($full in $valueParameters) { if (Test-NamePrefix -Written $element.ParameterName -Full $full) { $i++; break } }
@@ -308,8 +317,7 @@ function Get-StepResultId {
         }
         if ($null -eq $positional) { $positional = $element }
     }
-    if ($positional -is [System.Management.Automation.Language.StringConstantExpressionAst]) { return [string]$positional.Value }
-    return $null
+    return (Get-ConstantId $positional)
 }
 
 function Read-CheckFile {
@@ -402,7 +410,7 @@ function Read-CheckFile {
     }
     return [pscustomobject]@{
         Parsed = $true; Problems = $stepsResult.Problems; Declared = $stepsResult.Declared; Assigned = $stepsResult.Assigned; Steps = $stepsResult.Items; Skip = $stepsResult.Skip; Cases = $casesResult
-        ExcludedLines = @($excludedLines | Sort-Object); SetVariables = $setVariables.ToArray(); Reassigned = @($reassigned | Sort-Object); StepCalls = $stepCalls
+        ExcludedLines = @($excludedLines | Sort-Object -Unique); SetVariables = $setVariables.ToArray(); Reassigned = @($reassigned | Sort-Object -Unique); StepCalls = $stepCalls
         HasSelfTestParam = $hasSelfTest; HasStepLineCall = $hasStepLineCall; ScriptsListed = $scriptsListed.ToArray()
     }
 }
@@ -1053,8 +1061,9 @@ function Get-CoverageMapReport {
                     # A check that delegates its self-test names the scripts in a constant list `-Scripts @('<file>.ps1', ...)`; the case that counts the STEP lines may be in one of them.
                     foreach ($name in $result.ScriptsListed) {
                         if ($hasCase) { break }
+                        if ($name -cnotmatch '^check-[a-z0-9-]+\.ps1\z') { continue }
                         $helper = Join-Path $ChecksDir $name
-                        if ($name -cmatch '^check-[a-z0-9-]+\.ps1\z' -and (Test-Path -LiteralPath $helper -PathType Leaf)) { $hasCase = (Get-CheckDeclarations -Path $helper).HasStepLineCall }
+                        if (Test-Path -LiteralPath $helper -PathType Leaf) { $hasCase = (Get-CheckDeclarations -Path $helper).HasStepLineCall }
                     }
                     if (-not $hasCase) { $problems.Add(('FAIL {0}: the check has -SelfTest but no case counts its STEP lines (no call of Get-StepLineProblems with -Lines and -Steps in the check or in a script of its -Scripts list)' -f $check)) }
                 }
@@ -1361,21 +1370,21 @@ function Invoke-SelfTest {
         @{ Name = 'pure-check-without-steps-needs-no-item'; Kind = 'fixture'; Pure = @('check-nosteps'); Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = $fixtureMap; Code = 0; NoFail = $true }
         @{ Name = 'pure-check-with-steps'; Text = 'must not assign $Steps'; Kind = 'fixture'; Pure = @('check-pure'); Checks = @{ 'check-fake.ps1' = $fake; 'check-pure.ps1' = $oneStep }; MapText = $fixtureMap; Code = 1; Fail = @('check-pure') }
         @{ Name = 'pure-row-without-file'; Text = 'does not exist'; Kind = 'fixture'; Pure = @('check-gone'); Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 1; Fail = @('check-gone') }
-        @{ Name = 'no-gate-script'; Text = 'does not exist; the pure checks'; Kind = 'fixture'; NoGate = $true; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 1; Fail = @('map') }
-        @{ Name = 'no-pure-table'; Text = 'has no literal $pureCheckTable'; Kind = 'fixture'; GateText = '$otherTable = @()'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 1; Fail = @('map') }
+        @{ Name = 'no-gate-script'; Text = 'does not exist; the pure checks'; Kind = 'fixture'; NoGate = $true; Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = $fixtureMap; Code = 1; Fail = @('map') }
+        @{ Name = 'no-pure-table'; Text = 'has no literal $pureCheckTable'; Kind = 'fixture'; GateText = '$otherTable = @()'; Checks = @{ 'check-fake.ps1' = $fake; 'check-nosteps.ps1' = $noSteps }; MapText = $fixtureMap; Code = 1; Fail = @('map') }
         @{ Name = 'pure-table-not-literal'; Text = 'has no literal $pureCheckTable'; Kind = 'fixture'; GateText = ('$x = ''check-a''' + "`r`n" + $pureTable + ' [pscustomobject]@{ Check = $x } )'); Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 1; Fail = @('map') }
         @{ Name = 'gate-script-syntax-error'; Text = 'has a syntax error'; Kind = 'fixture'; GateText = $pureTable; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Code = 1; Fail = @('map') }
         @{ Name = 'step-without-call'; Text = 'has no call Write-StepResult -Id ''3'''; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = ' + $fakeSteps + "`r`n" + (& $calls @('1', '2', '4', '5', '6'))) }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake#3') }
         @{ Name = 'step-call-with-variable-only'; Text = 'has no call Write-StepResult -Id ''3'''; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = ' + $fakeSteps + "`r`n" + (& $calls @('1', '2', '4', '5', '6')) + "`r`n" + 'foreach ($s in $Steps) { Write-StepResult -Id $s -Result PASS }') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake#3') }
-        @{ Name = 'step-call-forms'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = ' + $fakeSteps + "`r`n" + 'function W { Write-StepResult -Id:''1'' -Result PASS }' + "`r`n" + 'Write-StepResult ''2'' PASS' + "`r`n" + 'Write-StepResult -Result PASS -Id "3"' + "`r`n" + (& $calls @('4', '5', '6'))) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
+        @{ Name = 'step-call-forms'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = ' + $fakeSteps + "`r`n" + 'function W { Write-StepResult -Id:''1'' -Result PASS }' + "`r`n" + 'Write-StepResult ''2'' PASS' + "`r`n" + 'Write-StepResult -Result PASS -Id "3"' + "`r`n" + 'Write-StepResult -Result PASS ''4''' + "`r`n" + 'Write-StepResult -Id 5 -Result PASS' + "`r`n" + (& $calls @('6'))) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
         @{ Name = 'step-call-case-differs'; Text = 'has no call'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = @(''a'')' + "`r`n" + 'Write-StepResult -Id ''A'' -Result PASS') }; MapText = '{"schemaVersion":1,"items":[{"id":"check-fake#a","status":"covered","tests":["dotnet:A.B.C"]}]}'; Code = 1; Fail = @('check-fake#a') }
-        @{ Name = 'excluded-steps-in-live-check'; Text = ('uses the variable $' + $excl); Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + '$' + $excl + ' = @()') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'excluded-steps-in-live-check'; Text = ('uses the variable $' + $excl); Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + '$' + $excl + ' = @()' + "`r`n" + '$m = "old $' + $excl + ' list"') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake'); Has = @('FAIL check-fake: line 9 uses the variable', 'FAIL check-fake: line 10 uses the variable') }
         @{ Name = 'excluded-steps-read-in-pure-check'; Text = ('uses the variable $' + $excl); Kind = 'fixture'; Pure = @('check-pure'); Checks = @{ 'check-fake.ps1' = $fake; 'check-pure.ps1' = ('if ($script:' + $excl + ') { }') }; MapText = $fixtureMap; Code = 1; Fail = @('check-pure') }
         @{ Name = 'excluded-steps-in-comment-and-string'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + '# the old list $' + $excl + ' is gone' + "`r`n" + '$n = ''Excluded'' + ''Steps''' + "`r`n" + '$t = ''the old $' + $excl + ' list''') }; MapText = $fixtureMap; Code = 0; NoFail = $true }
-        @{ Name = 'set-variable-steps-in-live-check'; Text = 'sets the variable Steps with Set-Variable'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + 'Set-Variable -Name ''Steps'' -Scope Script -Value @(''1'')') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'set-variable-steps-in-live-check'; Text = 'sets the variable Steps with '; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + 'Set-Variable -Name ''Steps'' -Scope Script -Value @(''1'')' + "`r`n" + 'Set-Variable -Scope Script Steps @(''1'')' + "`r`n" + 'sv -Name:Steps -Value @(''1'')') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake'); Has = @('FAIL check-fake: line 9 sets the variable Steps with Set-Variable', 'FAIL check-fake: line 10 sets the variable Steps with Set-Variable', 'FAIL check-fake: line 11 sets the variable Steps with sv') }
         @{ Name = 'new-variable-steps-positional'; Text = 'sets the variable Steps with New-Variable'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + 'New-Variable Steps @(''1'')') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
         @{ Name = 'set-variable-steps-in-pure-check'; Kind = 'fixture'; Pure = @('check-pure'); Checks = @{ 'check-fake.ps1' = $fake; 'check-pure.ps1' = 'Set-Variable -Name ''Steps'' -Scope Script -Value @(''1'')' }; MapText = $fixtureMap; Code = 0; NoFail = $true }
-        @{ Name = 'steps-assigned-in-statement-block'; Text = 'assigns $Steps again'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + 'if ($true) { $script:steps += @(''7'') }') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
+        @{ Name = 'steps-assigned-in-statement-block'; Text = 'assigns $Steps again'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + 'if ($true) { $script:steps += @(''7'') }' + "`r`n" + 'if ($true) { $global:Steps = @(''8'') }' + "`r`n" + '$a, $Steps = 1, 2') }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake'); Has = @('FAIL check-fake: line 9 assigns $Steps again', 'FAIL check-fake: line 10 assigns $Steps again', 'FAIL check-fake: line 11 assigns $Steps again') }
         @{ Name = 'steps-parameter-in-function'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ($fake + "`r`n" + 'function F([string[]]$Steps) { $Steps.Count }') }; MapText = $fixtureMap; Code = 0; NoFail = $true }
         @{ Name = 'selftest-without-step-line-case'; Text = 'no case counts its STEP lines'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('param([switch]$SelfTest)' + "`r`n" + $fake) }; MapText = $fixtureMap; Code = 1; Fail = @('check-fake') }
         @{ Name = 'selftest-with-step-line-case'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('param([switch]$SelfTest)' + "`r`n" + $fake + "`r`n" + 'if ($SelfTest) { $p = Get-StepLineProblems -Lines @() -Steps $Steps }') }; MapText = $fixtureMap; Code = 0; NoFail = $true }
