@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-netflix-preflight, -screens i -playback'
 type: feature
 ticket: 15
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: 'f6519037b003dce05d14b32e415a319f95172270'
 route: full
 route_source: pinned
