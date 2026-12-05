@@ -26,9 +26,11 @@ A file older than 10 minutes is stale: exit 3 again, so query again. A file with
 
 `mark` writes the plan on every store. On a tracker store its output has `push`: one row `{id, status}` per published ticket. Send each row with `tracker_update` (`id`, `status`), at once. The tracker status wins over the plan status in `state`, so a row not sent leaves the board on the old state.
 
-`push [<dir>] <ref> [<status>]` gives the same row and writes nothing. Use it when the plan status changes without `mark`:
+`push [<dir>] <ref> [<status>]` gives the same row and writes nothing. Use it when the plan status changes without `mark`.
 
-- **A ticket's build starts** (the Epic or Backlog Lead, before it launches the Ticket Lead): `push <ref> in-progress`. On a tracker store `next` reads the tracker, so a ticket whose tracker item stays `to-do` shows `ready_to_start` again.
-- **A ticket is merged** (the Epic or Backlog Lead, after `git merge` and before its `status` check): `push <ref>`, which maps the plan's `done`.
+After each row you sent, from `mark`, from `push` or from `tracker_sync.push`, run `push [<dir>] <ref> [<status>] --sent` with the row's ticket and status, and commit the leaf file by path when its `mirrored` list is not empty. A `tracker_sync.push` row names the tracker id: `find <tracker id>`, through the wrapper, gives its `ref`. It writes the row's state into the leaf's `tracker_status` (output `mirrored`). `phase.py` and every `tickets.py` call that does no sync read only the leaf, so without it they keep the old tracker state (epic-mapa-pokrycia: 22 done leaves said `backlog`, and `phase.py` showed phase 2). `unmatched` in its output: the tree holds no leaf with that tracker id; name it in your handoff. Never run `--sent` for a row you did not send.
+
+- **A ticket's build starts** (the Epic or Backlog Lead, before it launches the Ticket Lead, also on a re-drive): `push <ref> in-progress`, sent, then `--sent`. On a tracker store `next` reads the tracker, so a ticket whose tracker item stays `to-do` shows `ready_to_start` again. It is its own step of `{core}/references/ticket-builds.md` ("Launching a Ticket Lead", step 1).
+- **A ticket is merged** (the Epic or Backlog Lead, after `git merge` and the DW numbering): `push <ref>`, which maps the plan's `done`, sent, then `--sent` (`ticket-builds.md`, the merge routine, step 7).
 
 Done and dropped come only from the user or an orchestrator (the store's write verb, `board.md`). A Lead that merged a ticket is that orchestrator; any other session sends no `done`.

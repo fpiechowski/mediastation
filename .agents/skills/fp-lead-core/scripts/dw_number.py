@@ -8,14 +8,24 @@ that read the same file give the same next number (epic-bramka-i-ci, DW-406 twic
 writes `DW-NEW-<ref>-<k>` instead (`DW-NEW-2.13-1`), in the entry's heading and in every
 file that cites it. After the merge, the Lead runs this on master:
 
-  uv run dw_number.py --deferred <deferred-work.md> [--dry-run] <file> ...
+  uv run dw_number.py --deferred <deferred-work.md> [--base <rev> | --no-base] [--dry-run] <file> ...
 
 The files are the ones the merge changed (`git diff --name-only HEAD^1 HEAD`); the
-deferred-work file is always read. Each distinct placeholder gets the next number after
-the highest `DW-<n>` in those files, in order of first appearance in the deferred-work
-file, then in the other files. Every occurrence in every file is replaced; line endings
-and encoding stay as they are. Prints JSON: {"next_free", "numbered": {placeholder: "DW-<n>"},
-"changed": [files]}. Exit 0, also when there is nothing to number; 1 on a bad argument.
+deferred-work file is always read, and a file that does not exist is skipped. Only the
+lines the merge brought in are numbered: a line that the same file already held at
+`--base` (default `HEAD^1`, master before the merge) is old text, such as "formerly
+DW-NEW-retro-1" in an entry numbered earlier, and stays as it is (epic-mapa-pokrycia, 3.29
+and 3.30). So a placeholder the branch adds is numbered even when an old line names the
+same placeholder; that old line keeps it. `--no-base` (or `--base ""`) takes every line as
+new, as before 2026-12-06. A file outside a git repository has no base: all its lines are new.
+
+Each placeholder found in a new line gets the next number after the highest `DW-<n>` in
+those files, in order of first appearance in the deferred-work file, then in the other
+files; each of its occurrences in a new line is replaced. Line endings and encoding stay as
+they are. Prints JSON: {"next_free", "numbered": {placeholder: "DW-<n>"}, "changed": [files]},
+plus "kept": [placeholders left in old lines] and "no_base": [files outside git] when not
+empty. Exit 0, also when there is nothing to number; 1 on a bad argument or a base that git
+cannot read in a repository.
 """
 
 from __future__ import annotations
@@ -23,14 +33,52 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 PLACEHOLDER = re.compile(r"\bDW-NEW-[A-Za-z0-9][A-Za-z0-9.-]*-\d+\b")  # greedy: backlog-14 keeps its -14
 NUMBERED = re.compile(r"\bDW-(\d+)\b")
+NO_REPO = None  # base_text's value for a file outside a git repository
 
 
-def number(deferred: Path, others: list[Path], dry_run: bool = False) -> dict:
+def git(where: Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(where), "-c", "core.quotepath=off", *args], capture_output=True)
+
+
+def base_text(p: Path, rev: str) -> str | None:
+    """The file's text at `rev`: "" when `rev` does not hold it, NO_REPO outside git; exit 1 when git cannot read `rev`."""
+    where = p.resolve().parent
+    if git(where, "rev-parse", "--is-inside-work-tree").returncode != 0:
+        return NO_REPO
+    if git(where, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").returncode != 0:
+        raise SystemExit(f"error: git cannot read the base {rev!r} at {where}; give --base <rev>, or --no-base")
+    # The path as the index spells it (Windows paths are case-blind, `git show` is not).
+    listed = git(where, "ls-files", "--full-name", "--", f":(icase){p.name}").stdout.decode("utf-8").splitlines()
+    exact = [x for x in listed if x.rsplit("/", 1)[-1] == p.name]
+    path = (exact or listed or [None])[0] if len(exact) == 1 or len(listed) == 1 else None
+    shown = git(where, "show", f"{rev}:{path}") if path else None
+    return shown.stdout.decode("utf-8", errors="replace") if shown is not None and shown.returncode == 0 else ""
+
+
+def new_lines(text: str, base: str | None) -> list[bool]:
+    """Per line of `text` (ends kept): True when the base does not hold it (each base line answers once)."""
+    lines = text.splitlines(keepends=True)
+    if base is None:
+        return [True] * len(lines)
+    left = Counter(line.rstrip("\r\n") for line in base.splitlines())
+    out = []
+    for line in lines:
+        key = line.rstrip("\r\n")
+        out.append(left[key] <= 0)
+        left[key] -= 1
+    return out
+
+
+def number(deferred: Path, others: list[Path], dry_run: bool = False,
+           base: dict[Path, str | None] | None = None) -> dict:
+    """`base`: each file's text before the merge (None: no base); a line the base holds is not numbered."""
     files = [deferred, *[p for p in others if p.resolve() != deferred.resolve()]]
     texts = {}
     for p in files:
@@ -38,33 +86,56 @@ def number(deferred: Path, others: list[Path], dry_run: bool = False) -> dict:
             texts[p] = p.read_bytes().decode("utf-8")
     if deferred not in texts:
         raise SystemExit(f"error: deferred-work file not found: {deferred}")
+    base = base or {}
+    fresh = {p: new_lines(t, base.get(p)) for p, t in texts.items()}
     highest = max((int(m) for t in texts.values() for m in NUMBERED.findall(t)), default=0)
     order: list[str] = []
-    for t in texts.values():  # the deferred-work file first: its headings set the order
-        for m in PLACEHOLDER.findall(t):
-            if m not in order:
-                order.append(m)
+    old: list[str] = []
+    for p, t in texts.items():  # the deferred-work file first: its headings set the order
+        for line, is_new in zip(t.splitlines(keepends=True), fresh[p]):
+            for m in PLACEHOLDER.findall(line):
+                target = order if is_new else old
+                if m not in target:
+                    target.append(m)
     mapping = {ph: f"DW-{highest + i}" for i, ph in enumerate(order, start=1)}
     changed = []
     if mapping:
         # Longest first, so DW-NEW-2.1-1 never eats the head of DW-NEW-2.1-10.
         pattern = re.compile("|".join(re.escape(k) + r"\b" for k in sorted(mapping, key=len, reverse=True)))
         for p, t in texts.items():
-            new = pattern.sub(lambda m: mapping[m.group(0)], t)
+            lines = t.splitlines(keepends=True)
+            new = "".join(pattern.sub(lambda m: mapping[m.group(0)], line) if is_new else line
+                          for line, is_new in zip(lines, fresh[p]))
             if new != t:
                 changed.append(str(p))
                 if not dry_run:
                     p.write_bytes(new.encode("utf-8"))
-    return {"next_free": f"DW-{highest + len(mapping) + 1}", "numbered": mapping, "changed": changed}
+    out = {"next_free": f"DW-{highest + len(mapping) + 1}", "numbered": mapping, "changed": changed}
+    if old:
+        out["kept"] = old  # each still stands in an old line
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--deferred", required=True, type=Path, help="the initiative's deferred-work.md")
+    ap.add_argument("--base", default="HEAD^1", help="the revision before the merge (default HEAD^1)")
+    ap.add_argument("--no-base", action="store_true", help="take every line as new (as --base \"\")")
     ap.add_argument("--dry-run", action="store_true", help="print the numbers, write nothing")
     ap.add_argument("files", nargs="*", type=Path, help="the files the merge changed")
     a = ap.parse_args(argv)
-    print(json.dumps(number(a.deferred, a.files, a.dry_run), ensure_ascii=False))
+    files = [p for p in [a.deferred, *a.files] if p.is_file()]
+    base: dict[Path, str | None] = {}
+    no_base: list[str] = []
+    if a.base and not a.no_base:
+        for p in files:
+            base[p] = base_text(p, a.base)
+            if base[p] is NO_REPO:
+                no_base.append(str(p))
+    out = number(a.deferred, a.files, a.dry_run, base)
+    if no_base:
+        out["no_base"] = no_base
+    print(json.dumps(out, ensure_ascii=False))
     return 0
 
 
