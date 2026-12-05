@@ -68,10 +68,9 @@
     `map: ...` and ends the run with 1 before it starts. No item has the field today: DW-94 and DW-96 are done (story 7.27), so a run counts all
     steps. To exclude a newly known red step, add `"excluded": "DW-<n>"` to its item and name the entry in the ticket's plan; remove it when the DW is done. Each step header is an
     `Enter-Step`, and every problem belongs to the step that was current when it was raised; problems before step 1 (setup),
-    in `finally` (cleanup) and after it (end, the final identifier search) belong to no step. An exclusion `13` also covers
-    `13e`; `1` does not cover `13`. Live, a problem belongs only to an id passed to `Enter-Step` (today 1-17), so a sub-step
-    exclusion needs its own `Enter-Step` at that sub-step and at the next one; otherwise it reports `did not run` and its
-    problems count. A problem of an excluded step still goes to the evidence and the verdict, as
+    in `finally` (cleanup) and after it (end, the final identifier search) belong to no step. The pure `Find-StepExclusion` lets an
+    exclusion `13` cover `13e` (`1` does not cover `13`), but the map holds whole numbered steps only (DW-NEW-3.16-1), and live a problem
+    belongs only to an id passed to `Enter-Step` (today 1-17). A problem of an excluded step still goes to the evidence and the verdict, as
     `excluded <step> <name> (DW-n): <problem>`, but not into the exit code. An excluded step that ran with no problem is
     `excluded-passed <step> <name> (DW-n)`, one that never started is `excluded <step> <name> (DW-n): did not run`, and one in
     which the run stopped is `excluded ... : the run stopped in this step`. A `run aborted` always counts, also inside an
@@ -98,6 +97,8 @@
     reason `limit` or `no-session` when the text says so), or when it ran in part (2 without a gate, 14 without a progress card, 15 without
     -EpisodePrompts or with a gap, 17 with the login gap), COULD-NOT-RUN when the run did not get to it (with the reason `lock`, `no-profile` or `busy`
     when it could not start), else PASS. The line does not know `excluded`: it stays PASS or FAIL. tools/coverage-map.json has an item for each step.
+    A run that ends before it can print them has none: a file of check-netflix-dpad/ that is missing or does not parse, a map that is wrong (`map: ...`), and
+    an exception outside the `try` (DW-431).
 
     Exit code: 0 = every step that is not excluded passed, and nothing outside the steps (setup, cleanup, end) failed.
     1 = FAIL: at least one counted problem. 2 = not applicable, with
@@ -117,7 +118,7 @@
 .PARAMETER SelfTest
     Ticket 11.17: runs the test scripts of this check (tools/check-dpad-verdict.ps1, check-watch-keys-prompt.ps1, check-dpad-title-steps.ps1,
     check-dpad-login-step.ps1, check-run-entries.ps1) in child processes of the same host through tools/run-check-selftests.ps1 and exits 0 only when
-    all of them do. It prints one line `CASE <script>: <case>` for each case of them, and one `CASE <script>: exit` for each script (ticket 3.16).
+    all of them do. It prints one line `CASE PASS|FAIL|SKIP <script>: <case>` for each case of them, and one `CASE PASS|FAIL <script>: exit` for each script (ticket 3.16).
     It starts no app, no Edge and no Netflix. The pure decisions of the check have a green and a red case there: the wait for the
     keyboard to settle (DW-238, `dw238-*`), the key breakdown of a stray keydown in steps 8, 14 and 16 (DW-272, `dw272-*`), the budget of the wait after
     a Back and the `foregroundChanged owner=shell` of the scan (DW-291, DW-293, `dw291-*`, `dw293-*`).
@@ -370,7 +371,7 @@ foreach ($dpadFile in $dpadFiles) {
 . (Join-Path $dpadDir 'page-expressions.ps1')
 . (Join-Path $dpadDir 'verdict.ps1')
 # The known red steps are the `excluded` fields of the map (AD-22); a map that cannot be read, or an entry that is wrong, stops the run before it starts.
-$mapCheck = Get-MapExclusions -MapText ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'coverage-map.json'))) -Steps $Steps
+$mapCheck = try { Get-MapExclusions -MapText ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'coverage-map.json'))) -Steps $Steps } catch { New-Object PSObject -Property ([ordered]@{ entries = @(); problems = @('the map cannot be read: ' + $_.Exception.Message) }) }
 if (@($mapCheck.problems).Count -gt 0) { Write-Host ('map: ' + (@($mapCheck.problems) -join '; ')); exit 1 }
 $mapExcluded = @($mapCheck.entries)
 
