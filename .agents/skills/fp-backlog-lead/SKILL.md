@@ -18,6 +18,8 @@ Before the first Sofia, Ticket Lead or gap session, read `{core}/references/tick
 - `<container>`: the backlog folder;
 - `<ref>`: `backlog-<id>`, the `id` of the ticket's leaf file, as in `Ticket lead backlog-14: <title>`; so the branch is `ticket/backlog-<id>-<title slug>`. Keep that branch name exact: `phase.py --scope backlog` finds the delivered tickets by it in the merge commits;
 - `<tickets ref>`: the ticket's file name, the `ref` that `next backlog` prints;
+- `<merge subject>`: `Merge <branch>: <ticket title>`, with the whole branch name, because `phase.py` matches `ticket/backlog-<id>-` in it;
+- `<ticket trailer>`: `backlog/<ref>` (`backlog/backlog-32`). The backlog belongs to no initiative and has no epic, so `backlog` takes the place of both `<initiative>/<epic>`, and the trailer has two parts, not three;
 - the decision record: a backlog ticket has no entry, so a decision goes into its leaf file under `## Notes` (add the heading when it is missing);
 - your state file: `{workflow.briefs_folder}/backlog-state.md`; your route key: `backlog-lead`;
 - above your scope: the architecture (except as "A ticket that needs an architecture change first" says), the UX, every spec, and the tickets of every epic.

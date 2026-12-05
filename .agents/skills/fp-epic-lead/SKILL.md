@@ -21,7 +21,7 @@ Sofia (`bmad-agent-po`) slices the epic into tickets: entries and leaf files, ev
 
 ## Build (phase 2)
 
-Read `{core}/references/ticket-builds.md` fully before your first Ticket Lead and follow it, with these values: `<container>` is the epic folder; `<ref>` is `<epic id>.<entry id>`, as `tickets.py` prints it, and no `<tickets ref>`; the decision record is the entry's `description` in `tickets.toml` (the user's `hitl` decision may also sit in the epic's `Notes`); your state file is `epic-<slug>-state.md`; your route key is `epic-lead`; above your scope are the architecture, the UX, the spec and another epic.
+Read `{core}/references/ticket-builds.md` fully before your first Ticket Lead and follow it, with these values: `<container>` is the epic folder; `<ref>` is `<epic id>.<entry id>`, as `tickets.py` prints it, and no `<tickets ref>`; `<merge subject>` is `Merge ticket <ref>: <ticket title>`; `<ticket trailer>` is `<initiative folder>/epic-<slug>/<ref>`, folder names as in the tree (`initiative-headless-tests/epic-mapa-pokrycia/3.14`); the decision record is the entry's `description` in `tickets.toml` (the user's `hitl` decision may also sit in the epic's `Notes`); your state file is `epic-<slug>-state.md`; your route key is `epic-lead`; above your scope are the architecture, the UX, the spec and another epic.
 
 Take the tickets in `next <epic folder>` order, run through the wrapper (`{core}/references/tickets.md`), the first `ready_to_start` row; further rows at once as "How many at once" there allows. A `blocked` row waiting on a ticket of this epic waits its turn; one with a `blocked_reason` or `unknown` is a gap to decide, as "On a `blocked` handoff, or a re-drive" there says.
 
