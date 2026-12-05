@@ -34,15 +34,16 @@
     `desktop:<x>` has such a class (bijection). The reader is a port of the reader of DesktopTraitGuardTests: it reads the *.cs files below -TestsDir (not the paths with a segment bin or obj), blanks the
     comments and the text of the literals with a lexer of C#, and takes each type of the top level whose header (the text before the declaration, after the last ; { or }) has the trait. The full name is
     the namespace (file-scoped or block) and the name of the type. Two lines are new: `FAIL desktop:<name>: the class has the Desktop trait (<path>) but no item in the map` and
-    `FAIL desktop:<x>: the item has no class with the Desktop trait in the tests`. A folder of the tests that is not there is `FAIL map: the folder of the tests <dir> does not exist`. The ids
-    `desktop:check-<check>#<case>` are not judged here (ticket 3.21).
+    `FAIL desktop:<x>: the item has no class with the Desktop trait in the tests`. A folder of the tests that is not there is `FAIL map: the folder of the tests <dir> does not exist`. A file that
+    cannot be read is `FAIL tests: <path> is not readable: <message>` (here <where> is `tests`). The ids `desktop:check-<check>#<case>` are not judged here (ticket 3.21).
 
     Output: one line `FAIL <where>: <problem>` for each problem (<where> is the id of an item, the name of a check without .ps1, or `map`), then
     `MAP covered=<n> live-only=<n> gap=<n>` (when the map parses and `items` is an array), then `MAPTEST PASS` or `MAPTEST FAIL: <n> problems`.
     Exit code 0 only without a problem, else 1. A gap in the map (`gap` items) is not a problem.
 
     -SelfTest runs the cases of the I/O matrix on a copy of the map and on fake checks in a temporary folder (never on the file of the repository, nor on a real inventory) and prints
-    `PASS <case>` or `FAIL <case>` for each, then `SELFTEST PASS: <n> cases` or `SELFTEST FAIL: <k> of <n> cases`.
+    `PASS <case>` or `FAIL <case>` for each, then `SELFTEST PASS: <n> cases` or `SELFTEST FAIL: <k> of <n> cases`. The cases `reader-` (ticket 3.20) run the reader of the Desktop classes on a C# source
+    in memory, with no map and no folder. A fixture case has a tests folder of its own (`<case>\tests`) with the C# files that the case gives; the other cases read the tests folder of the repository.
 
 .PARAMETER MapPath
     The map file (default: coverage-map.json beside this script).

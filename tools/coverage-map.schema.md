@@ -79,11 +79,12 @@ The map test reads the classes from the source in the tests folder (`-TestsDir`,
 - A type of the top level (`class`, `struct`, `interface`, `enum`, `record`; not inside the body of another type) is a Desktop class when its header has `Trait("Category", "Desktop")` (also `Trait(...)` with the `Attribute` suffix and with a namespace prefix). The header is the `Full` text from the last `;`, `{` or `}` of `Code` before the declaration. The class needs no test attribute.
 - The full name is the namespace (file-scoped or block, joined with `.`) and the name of the type, without a leading `@`. A class in more than one file (`partial`) is one class.
 
-The map test prints two lines for a bijection problem and one for the tests folder:
+The map test prints these lines for the Desktop classes (the first two are the two directions of the bijection):
 
 - `FAIL desktop:<name>: the class has the Desktop trait (<path>) but no item in the map`
 - `FAIL desktop:<x>: the item has no class with the Desktop trait in the tests`
 - `FAIL map: the folder of the tests <dir> does not exist` (and no bijection)
+- `FAIL tests: <path> is not readable: <message>` (a file below the tests folder that cannot be read; `<where>` is `tests`)
 
 An item of a Desktop class is `live-only`: the observation needs a real desktop session. Its `reason` says what the class observes, and its `run` is `dotnet test MediaStation.slnx --filter "Category=Desktop"` (the live run of the Desktop tests, L5, one run for every class). The gaps of the reader (a nested class, a trait through a base class or a constant, a generic class) are in `DW-NEW-3.20-1`.
 
