@@ -4760,7 +4760,7 @@ reason: bramka stoi przed importem modułu (bez `Write-StepResult`), a przeniesi
 owner: epic-mapa-pokrycia (ticket 3.22, strażnik L0, razem z DW-431, DW-433, DW-435)
 status: open
 
-### DW-NEW-3.19-1: `check-home-s10.ps1` ma trzy wartości `run` w mapie: żywy bieg uruchomi go trzy razy albo zostawi kroki jako `NOT-APPLICABLE`.
+### DW-441: `check-home-s10.ps1` ma trzy wartości `run` w mapie: żywy bieg uruchomi go trzy razy albo zostawi kroki jako `NOT-APPLICABLE`.
 origin: 3.19 (kroki i mapa: check-home-s10), 2026-12-05 (auto), Plan 3.19; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-home-s10.ps1` (`-InjectHome`, `-Restore`), `tools/coverage-map.json` (pozycje `check-home-s10#*`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-home-s10-needsperson-plan.md` (`## Design Notes`)
