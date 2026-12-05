@@ -220,6 +220,8 @@ public class ReleaseWorkflowTests
     [InlineData("release-1.2", true, "")]
     [InlineData("release-nested", true, "")]
     [InlineData("annotated", true, "")]
+    [InlineData("master-old", true, "")]
+    [InlineData("unknown-tag", false, "git merge-base failed with exit code 128")]
     [InlineData("foreign", false, "origin/master or an origin/release/*")]
     [InlineData("no-branch", false, "origin/master or an origin/release/*")]
     [InlineData("releasefoo", false, "origin/master or an origin/release/*")]
@@ -234,20 +236,27 @@ public class ReleaseWorkflowTests
         Directory.CreateDirectory(repo);
         try
         {
-            // GitHub puts a line before the script and one after it; the file for -File has the same lines.
-            var scriptPath = Path.Combine(directory, "step.ps1");
-            File.WriteAllText(
-                scriptPath,
-                "$ErrorActionPreference = 'stop'\n" + RunOf(checks[0]) + "\nif ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }\n");
+            var scriptPath = WriteStepScript(directory, RunOf(checks[0]));
 
             Git(repo, "init", "-q");
             var main = Commit(repo, "main");
             var tag = "v1.2.3";
+            var gitRef = "refs/tags/" + tag;
             switch (scenario)
             {
                 case "master":
                     UpdateRef(repo, "master", main);
                     Git(repo, "tag", tag, main);
+                    break;
+                case "master-old":
+                    // The tag is on an older commit that master holds: the ancestor test must pass it, a test of the tip of master would not.
+                    UpdateRef(repo, "master", Commit(repo, "newer", from: main));
+                    Git(repo, "tag", tag, main);
+                    break;
+                case "unknown-tag":
+                    // git merge-base cannot resolve the ref (exit 128): neither "on the branch" nor "not on the branch".
+                    UpdateRef(repo, "master", main);
+                    gitRef = "refs/tags/v9.9.9";
                     break;
                 case "release-1.2":
                     UpdateRef(repo, "master", main);
@@ -289,9 +298,9 @@ public class ReleaseWorkflowTests
 
             var (exitCode, output) = RunProcess(
                 "pwsh",
-                ["-NoProfile", "-NonInteractive", "-File", scriptPath],
+                RunnerArguments(scriptPath),
                 repo,
-                new Dictionary<string, string> { ["GITHUB_REF"] = "refs/tags/" + tag });
+                new Dictionary<string, string> { ["GITHUB_REF"] = gitRef });
 
             if (passes)
             {
@@ -309,6 +318,70 @@ public class ReleaseWorkflowTests
             DeleteDirectory(directory);
         }
     }
+
+    /// <summary>
+    /// Ticket backlog-33: the text rule for the flags does not prove that they reach <c>gh</c>. This test runs the real publish step with a stub
+    /// <c>gh</c> in front of the real one on PATH, and reads the arguments that the stub received: a version without a suffix gets
+    /// <c>--latest</c> and no <c>--prerelease</c>, a version with a suffix the other way round.
+    /// </summary>
+    [Theory]
+    [InlineData("1.2.3", "--latest", "--prerelease")]
+    [InlineData("1.2.3-rc.1", "--prerelease", "--latest")]
+    public void The_publish_step_passes_the_flags_for_the_version_to_gh(string version, string present, string absent)
+    {
+        var publishes = StepsOf(WorkflowText()).Where(step => RunOf(step).Contains("gh release", StringComparison.Ordinal)).ToArray();
+        Assert.True(publishes.Length == 1, $"release.yml must hold exactly one step with `gh release`, found {publishes.Length}");
+
+        var directory = Path.Combine(Path.GetTempPath(), "mediastation-publish-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var argumentsFile = Path.Combine(directory, "gh-arguments.txt");
+            File.WriteAllText(Path.Combine(directory, "gh.cmd"), "@echo off\r\necho %* > \"%GH_ARGUMENTS_FILE%\"\r\nexit /b 0\r\n");
+            var scriptPath = WriteStepScript(directory, RunOf(publishes[0]));
+
+            var (exitCode, output) = RunProcess(
+                "pwsh",
+                RunnerArguments(scriptPath),
+                directory,
+                new Dictionary<string, string>
+                {
+                    ["PATH"] = directory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
+                    ["GH_ARGUMENTS_FILE"] = argumentsFile,
+                    ["VERSION"] = version,
+                    ["GITHUB_REF_NAME"] = "v" + version,
+                });
+
+            Assert.True(exitCode == 0, $"version {version}: the publish step exited {exitCode}: {output}");
+            Assert.True(File.Exists(argumentsFile), $"version {version}: the stub gh was not called: {output}");
+            var arguments = File.ReadAllText(argumentsFile).Split([' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            string[] expected =
+            [
+                "release", "create", "v" + version, $"artifacts/MediaStation-{version}-win-x64.zip", $"artifacts/MediaStation-{version}-win-x64.zip.sha256",
+                "--verify-tag", "--generate-notes", present,
+            ];
+            foreach (var argument in expected)
+            {
+                Assert.True(arguments.Contains(argument), $"version {version}: gh did not receive '{argument}'; it received: {string.Join(' ', arguments)}");
+            }
+
+            Assert.False(arguments.Contains(absent), $"version {version}: gh received '{absent}'; it received: {string.Join(' ', arguments)}");
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
+    // GitHub puts a line before the script and one after it, and runs the file as `pwsh -command ". '{0}'"`; the tests do the same.
+    private static string WriteStepScript(string directory, string run)
+    {
+        var path = Path.Combine(directory, "step.ps1");
+        File.WriteAllText(path, "$ErrorActionPreference = 'stop'\n" + run + "\nif ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }\n");
+        return path;
+    }
+
+    private static string[] RunnerArguments(string scriptPath) => ["-NoProfile", "-NonInteractive", "-Command", $". '{scriptPath}'"];
 
     private static void UpdateRef(string repo, string branch, string sha) => Git(repo, "update-ref", "refs/remotes/origin/" + branch, sha);
 

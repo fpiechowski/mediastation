@@ -14,10 +14,16 @@ is a different workflow, `.github/workflows/ci.yml` (AD-20).
 A tag that is not `v<major>.<minor>.<patch>[-<prerelease>]` stops the workflow in its first step. A tag on a commit that is not on
 `origin/master` or on an `origin/release/*` branch stops it in its second step. Push the branch first, then the tag.
 
-A tag without a suffix makes the **latest** release: the workflow sets it with `gh release create --latest`, so GitHub does not
-choose it by the date of the commit. A tag with a suffix (`-...`) makes a **prerelease**, and never the latest release. GitHub's `releases/latest` skips prereleases, so on the default `release`
-channel a test tag such as `v0.0.0-test.1` never reaches the Updater. An instance with `"update": { "channel": "prerelease" }` in
-`settings.json` does get it (see "Update channel" below).
+If the tag was pushed before its branch, the workflow fails in step 2. Push the branch, then run the failed workflow again, or
+delete the tag (see "Delete a test release") and push it again. A branch and a tag can also go in one push:
+`git push origin master v1.2.3`.
+
+A tag without a suffix makes the **latest** release. The workflow sets it with `gh release create --latest`, so the choice does
+not depend on the rule of GitHub. A tag with a suffix (`-...`) makes a **prerelease**, and never the latest release.
+
+GitHub's `releases/latest` skips prereleases, so on the default `release` channel a test tag such as `v0.0.0-test.1` never
+reaches the Updater. An instance with `"update": { "channel": "prerelease" }` in `settings.json` does get it (see "Update
+channel" below). A test tag must also be on `master` or on a `release/*` branch.
 
 ## What the workflow does
 
