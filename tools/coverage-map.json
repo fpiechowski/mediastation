@@ -1237,6 +1237,138 @@
       "status": "live-only",
       "reason": "the search for a 26-character profile identifier in measurements.jsonl and in the app log of a real run, and a -BreakStep step that the run never entered; no test reads them",
       "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-pause#setup",
+      "status": "live-only",
+      "reason": "the install copy of the real publish, the robocopy of the real netflix profile without caches and the throwaway tile written over the real apps.json; no test reads them",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#1",
+      "status": "live-only",
+      "reason": "the start of the real app on the copy of the profile with the Shell port in its environment, OK on the tile, appWindowAttached, pageHello and cdpConnected in the log of a real run, and the gate and the progress cards of the real /browse; no test starts the app",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#2",
+      "status": "live-only",
+      "reason": "a progress-card title of the real account that plays with DRM, with a growing time, room left and a start position for the way back; no test plays a real video",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#3",
+      "status": "live-only",
+      "reason": "Home over the real app: the shell on top, the real video paused, pauseResolved before mute and minimize in the log of a real run and the title on the tile line of the real Shell; BrowserHostTests.Pause and OrchestratorLeaveTests check the rules with fakes only",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#4",
+      "status": "live-only",
+      "reason": "the real video stands for 5 s after the return from the tile in the real foreground; no test plays a real video",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#5",
+      "status": "live-only",
+      "reason": "OK of the remote resumes the real video with video.play() and no trustedKeyDispatched, and the next two OKs stop the real player with one key and start it with none; no test plays a real video",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#5b",
+      "status": "live-only",
+      "reason": "down shows the control bar of the real player with the ring on play/pause, Home drops the bar and its ring, and OK resumes with no key; the watch-bar tests check the rules on fixtures in jsdom only, and no test plays a real video",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#6",
+      "status": "live-only",
+      "reason": "Home with the thread of the real page busy: the shell on top before the pause deadline, mute and minimize after it and one pauseResolved timeout in the log of a real run; OrchestratorLeaveTests checks the deadline with fakes only",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#7",
+      "status": "live-only",
+      "reason": "a silent reload of the real page around a synthetic wake, its entries in the log of a real run and nothing playing for the last 5 s; the commit window depends on the real Netflix server, and no test plays a real video",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#8",
+      "status": "live-only",
+      "reason": "Home while the real /watch loads a new document: pauseResolved paused and nothing playing for the last 5 s; no test loads a real /watch",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#8b",
+      "status": "live-only",
+      "reason": "Home and OK on the tile inside the wait of a busy real page: the window ends on top and not minimized and the tile does not leave again; no test reads the real foreground",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#8c",
+      "status": "live-only",
+      "reason": "the error view in the real player reloads the same /watch address with location.replace, with the window on top and the real video standing until OK; page-error.test.ts checks the error rule on error.html in jsdom only, and no test plays a real video",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#8d",
+      "status": "live-only",
+      "reason": "the same address again: one more error screen with no new pageHello in the log of a real run, the ring on the main action, and the real video that plays on after the view goes; page-error.test.ts checks the rules in jsdom only",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#8e",
+      "status": "live-only",
+      "reason": "the error view on the hidden real page: a reload with staleAnswer, the window still minimized and the real video standing after the return from the tile; no test plays a real video",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#9",
+      "status": "live-only",
+      "reason": "the seeks of the way back on the real player of the real account, with the landings on its key frames; the self-test checks Restore-Position on a simulated player only",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#9b",
+      "status": "live-only",
+      "reason": "Zamknij on the real /watch: prepareClose, the move to /browse, closeResolved under 3 s and no process of the profile left, in the log of a real run; OrchestratorCloseTests checks the rules with fakes only",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#9c",
+      "status": "live-only",
+      "reason": "Uruchom ponownie on the real /browse: closeReady from the same document and the stop and start of the real app in the log of a real run; OrchestratorCloseTests checks the rules with fakes only",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#9c2",
+      "status": "live-only",
+      "reason": "/watch, Back and Home in one document of the real page, and the tile line of the real Shell with and without the content title; no test routes a real /watch",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#9d",
+      "status": "live-only",
+      "reason": "Zamknij with the thread of the real page busy: closeResolved timeout at the deadline and no process of the profile left; OrchestratorCloseTests checks the deadline with fakes only",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#10",
+      "status": "live-only",
+      "reason": "the warnings, errors, keys and titles in the log of a real run of the real app; no test reads them",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app, the deletion of the copy of the netflix profile and of the install copy, and the real apps.json put back; no test reads them",
+      "run": "tools/check-netflix-pause.ps1"
+    },
+    {
+      "id": "check-netflix-pause#end",
+      "status": "live-only",
+      "reason": "the search for each title and id that the run read in measurements.jsonl of a real run; no test reads them",
+      "run": "tools/check-netflix-pause.ps1"
     }
   ]
 }
