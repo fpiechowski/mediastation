@@ -4731,3 +4731,12 @@ severity: low
 reason: pozycja `run` to check, jak go uruchamia osoba (pyta o odtwarzanie). Skrypt żywego biegu nie ma osoby: musi dodać `-NonInteractive`, a wtedy krok `sound` daje `NOT-APPLICABLE needs-person` i check kończy się kodem 1 (powód „operator did not confirm” zostaje, bo zmiana kodu wyjścia zmienia to, co check sprawdza). AD-22 mówi, że skrypt czyta tylko linie `STEP`, a kod wyjścia jest dla człowieka; skrypt żywego biegu musi to uwzględnić.
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
 status: open
+
+### DW-438: Krok `Check that the tag is on master or a release branch` sprawdza commit `$env:GITHUB_REF`, nie commit checkoutu (`HEAD`).
+origin: ticket backlog-33, niezależny review, 2026-12-05 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/release.yml`, krok `Check that the tag is on master or a release branch` (`git merge-base --is-ancestor $env:GITHUB_REF $branch`)
+source_spec: `_bmad-output/backlog/story-release-yml-tag-spoza-master-i-release-zatrzymuje-workflow-plan.md` (Design Notes, `## Independent review`)
+severity: low (wymaga przesunięcia tagu przez `git push -f` w czasie między pushem a checkoutem albo ponownego biegu po przesunięciu tagu)
+reason: Pakiet powstaje z commitu checkoutu, a krok sprawdza commit, na który wskazuje tag w chwili kroku. Po przesunięciu tagu te commity mogą być różne. Możliwa poprawka: `git merge-base --is-ancestor HEAD $branch` albo asercja `(git rev-parse "$env:GITHUB_REF^{commit}") -eq (git rev-parse HEAD)`; symulator wtedy robi checkout commitu tagu. Plan wybrał `GITHUB_REF` świadomie (Design Notes), więc zmiana to nowa decyzja.
+owner: backlog (Backlog Lead decyduje, czy robi ticket)
+status: open

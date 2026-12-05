@@ -3,7 +3,7 @@ title: '`release.yml`: tag spoza `master` i `release/*` zatrzymuje workflow, a w
 type: feature
 ticket: '33'
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: 'c33c34ec061d48266ed0c987c041b283e54a0c22'
 route: full
 route_source: pinned
@@ -221,7 +221,7 @@ Wyniki, które powtarzają się w kilku soczewkach, mają jeden wiersz (A = adve
 - `[patch]` (A11, E-claim 1) reguła `Order` sprawdzała tylko `version < origin < dotnet`, a komunikat i plan mówią „zaraz po wersji” — reguła wymaga `origin == version + 1`.
 - `[patch]` (A10) dokument może sugerować, że sprawdzenie to kontrola dostępu — `docs/release.md`: zdanie, że sprawdzenie zatrzymuje tylko pomyłki; kto może wypchnąć `release/*`, ten je przejdzie.
 - `[patch]` (A14) rada `git push origin master v1.2.3` nie jest atomowa — `docs/release.md`: `git push --atomic origin master v1.2.3`.
-- `[defer]` (A9) krok sprawdza commit tagu z `$env:GITHUB_REF`, a pakiet powstaje z commitu checkoutu; tag przesunięty (`git push -f`) między pushem a checkoutem mógłby dać różne commity — `DW-NEW-backlog-33-1`. Zmiana na `HEAD` zmienia decyzję planu (Design Notes) i symulator; rzadki przypadek, poza intencją biletu.
+- `[defer]` (A9) krok sprawdza commit tagu z `$env:GITHUB_REF`, a pakiet powstaje z commitu checkoutu; tag przesunięty (`git push -f`) między pushem a checkoutem mógłby dać różne commity — `DW-438`. Zmiana na `HEAD` zmienia decyzję planu (Design Notes) i symulator; rzadki przypadek, poza intencją biletu.
 - `[reject]` (A1, E1) `--latest` dla każdej wersji stabilnej, też łatki starej linii z `release/*` — decyzja biletu i reguła P6 (jedna linia stabilna naraz, przyjęta przez użytkownika 2026-12-05); poprawka to nowa logika porównania wersji, poza intencją.
 - `[reject]` (A3) atrapa `gh.cmd` nie działa poza Windows — `ci.yml` i `release.yml` biegną na `windows-latest`, aplikacja i testy są tylko na Windows.
 - `[reject]` (A5, E6) atrapa zawsze daje 0, więc linia `if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }` nie ma testu — linię dopisaną przez GitHub po skrypcie (`exit $LASTEXITCODE`) test też odtwarza, więc wiersz z kodem 7 przechodzi także bez tej linii; test nie dowodziłby niczego nowego.
@@ -232,7 +232,7 @@ Wyniki, które powtarzają się w kilku soczewkach, mają jeden wiersz (A = adve
 
 ### Deferred
 
-- `DW-NEW-backlog-33-1`: Krok `Check that the tag is on master or a release branch` sprawdza commit `$env:GITHUB_REF`, nie commit checkoutu (`HEAD`).
+- `DW-438`: Krok `Check that the tag is on master or a release branch` sprawdza commit `$env:GITHUB_REF`, nie commit checkoutu (`HEAD`).
   origin: ticket backlog-33, niezależny review, 2026-12-05 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
   location: `.github/workflows/release.yml`, krok `Check that the tag is on master or a release branch` (`git merge-base --is-ancestor $env:GITHUB_REF $branch`)
   source_spec: `_bmad-output/backlog/story-release-yml-tag-spoza-master-i-release-zatrzymuje-workflow-plan.md` (Design Notes, `## Independent review`)
