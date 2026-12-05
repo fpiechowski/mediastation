@@ -3,19 +3,33 @@ title: 'Kroki i mapa: check-netflix-preflight, -screens i -playback'
 type: feature
 ticket: 15
 created: '2026-12-05'
-status: ready-for-dev
+status: built
 baseline_revision: 'f6519037b003dce05d14b32e415a319f95172270'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: ['blind-hunter', 'edge-case-hunter', 'verification-gap', 'intent-alignment']
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Okablowanie linii STEP (Start-StepPart, Complete-StepPart, -StepReason, wyrażenie -Asked, wiersz cleanup w finally) w check-netflix-preflight, -screens i -playback nie ma testu w repo; sprawdza je tylko jednorazowy skrypt AST.
+    evidence: |-
+      Skrypty 3.15-wiring.ps1 i 3.15-playback-steps.ps1 leżą w %TEMP%, nie w repo, i nie biegną w bramce. Brak szwu -Io (DW-431) i Boundaries planu zakazują nowego testu w tym tickecie. Usunięcie jednego Complete-StepPart albo -StepReason zostawia wszystkie self-testy zielone, a żywy bieg drukuje zły wynik kroku.
+    location: >-
+      tools/check-netflix-screens.ps1, tools/check-netflix-playback.ps1, tools/check-netflix-preflight.ps1
+    severity: low
+  - summary: >-
+      Kopia Write-RunSteps i Get-NetflixStepReason w check-netflix-playback.ps1 nie ma testu w repo, bo check nie ma -SelfTest (lista LiveOnly).
+    evidence: |-
+      Kopia w screens ma 16 przypadków self-testu, kopia w playback tylko jednorazowy skrypt dev. Rozjazd kopii (reguła w jednej, nie w drugiej) nie zmienia żadnego testu na czerwono.
+    location: >-
+      tools/check-netflix-playback.ps1 (Write-RunSteps, Get-NetflixStepReason)
+    severity: low
 ---
 
 <intent-contract>
@@ -165,12 +179,12 @@ Numery linii na `f651903`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-netflix-preflight.ps1` -- import modułu, `$Steps`, `$stepLedger`, `Write-PreflightSteps`, wywołanie w `Invoke-Preflight`, self-test na `Write-CaseResult` z 10 przypadkami, nagłówek -- protokół kroków i `CASE` (AD-22).
-- [ ] `tools/check-netflix-screens.ps1` -- `$Steps` i zmienne kroków, `Get-NetflixStepReason`, `Write-RunSteps`, `Start-StepPart`, `Complete-StepPart`, `-StepReason` w `Stop-CouldNotRun` i w jego wywołaniach, okablowanie 10 kroków, pętla self-testu na `Write-CaseResult`, 16 nowych przypadków, nagłówek -- protokół kroków i `CASE` (AD-22).
-- [ ] `tools/check-netflix-playback.ps1` -- `$Steps` i zmienne kroków, te same funkcje, `-StepReason`, okablowanie 7 kroków, nagłówek -- protokół kroków (AD-22, `LiveOnly`).
-- [ ] `tools/coverage-map.json` -- 22 pozycje z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.15-1` -- bieg preflight w żywym biegu bez człowieka.
-- [ ] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
+- [x] `tools/check-netflix-preflight.ps1` -- import modułu, `$Steps`, `$stepLedger`, `Write-PreflightSteps`, wywołanie w `Invoke-Preflight`, self-test na `Write-CaseResult` z 10 przypadkami, nagłówek -- protokół kroków i `CASE` (AD-22).
+- [x] `tools/check-netflix-screens.ps1` -- `$Steps` i zmienne kroków, `Get-NetflixStepReason`, `Write-RunSteps`, `Start-StepPart`, `Complete-StepPart`, `-StepReason` w `Stop-CouldNotRun` i w jego wywołaniach, okablowanie 10 kroków, pętla self-testu na `Write-CaseResult`, 16 nowych przypadków, nagłówek -- protokół kroków i `CASE` (AD-22).
+- [x] `tools/check-netflix-playback.ps1` -- `$Steps` i zmienne kroków, te same funkcje, `-StepReason`, okablowanie 7 kroków, nagłówek -- protokół kroków (AD-22, `LiveOnly`).
+- [x] `tools/coverage-map.json` -- 22 pozycje z tabeli Design Notes -- bijekcja kroków w teście mapy (R1).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-3.15-1` -- bieg preflight w żywym biegu bez człowieka.
+- [x] Ten plan -- liczby „po” z faktycznych biegów i zapis poleceń -- dowód.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when self-test preflight biegnie w 5.1 i w pwsh, then exit 0, 10 linii `CASE PASS`, każda nazwa raz, 0 `CASE FAIL`, 0 linii `STEP`, żadnej linii, która zaczyna się od `PASS` albo `FAIL `, i linia `self-test OK`.
@@ -187,9 +201,57 @@ Numery linii na `f651903`.
 
 ## Implementation Notes
 
+Etap dev (bmad-build-auto, `3.15 full`), 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `f6519037b003dce05d14b32e415a319f95172270`. Kod i mapa w jednym commicie `2d91ff0765f9da3750ee700160d1e7b23d353024`.
+
+Pliki:
+- `tools/check-netflix-preflight.ps1`: import modułu (te same dwie linie co w screens), `$Steps` (5), `$stepLedger`, `Write-PreflightSteps` (czysta; reguła prefiksów z Boundaries, nieznany powód daje `FAIL` kroków bez `FAIL`), wywołanie w `Invoke-Preflight` po `ConvertTo-Json`, self-test na `Write-CaseResult` (3 przypadki `state:` i 7 `steps:`), akapit „Steps (AD-22)” w nagłówku. Linia z `należy` i bajty spoza ASCII bez zmiany; plik bez BOM, CRLF.
+- `tools/check-netflix-screens.ps1`: `$Steps` (10), zmienne kroków, `Get-NetflixStepReason`, `Write-RunSteps`, `Start-StepPart`, `Complete-StepPart`, `-StepReason` w `Stop-CouldNotRun` i w jego pięciu wywołaniach z powodem (`lock`, `no-profile`, trzy razy `busy`), okablowanie kroków `1`–`9` w `try`, pierwsza linia `catch`, `$cleanupAt` i wynik `cleanup` w zewnętrznym `finally`, jedno wywołanie `Write-RunSteps` po rekordzie `summary`; pętla self-testu na `Write-CaseResult`, 16 nowych przypadków (5 `reason:` i 11 `steps:`).
+- `tools/check-netflix-playback.ps1`: to samo dla `$Steps` (7); części `2`–`5` w pętli tytułów według Boundaries (jeden `Start-StepPart -Id '2'`, cztery `Complete-StepPart -Id '2'`); `$stoppedNotApplicable` w `catch`; blok `Test-Leak` dodaje krok `6` do `$stepsFailed`; bez `-SelfTest`.
+- `tools/coverage-map.json`: 22 pozycje na końcu `items` (12 `live-only`, w tym `check-netflix-preflight#sound` z `needsPerson`, i 10 `gap` z właścicielem `epic-kontrakt-strony-headless`); mapa ma 178 pozycji.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: wpis `DW-NEW-3.15-1` na końcu (bez numeru, brief).
+
+Decyzje i uwagi z dev:
+- Edycje plików `.ps1` i mapy przez skrypt, który zachowuje CRLF i brak BOM (jeden bajtowy odczyt, jedna zamiana, test liczby trafień równej 1); po edycji sprawdzone: bez BOM, `lf` = `crlf`, 0 bajtów spoza ASCII w screens, playback i mapie, 2 bajty (`ż`) w preflight jak przed zmianą.
+- Szkic `Write-RunSteps` jest w obu checkach identyczny poza listą ośmiu wywołań `Write-StepResult` (jawne stałe id, bo AST bijekcji czyta tylko literały); `Get-NetflixStepReason` jest identyczny.
+- Okablowanie sprawdza jednorazowy skrypt AST (`3.15-wiring.ps1`), funkcje playback jednorazowy skrypt (`3.15-playback-steps.ps1`); żaden nie jest testem w repo (DW-431). Pierwszy bieg okablowania dał jedną czerwoną linię: moje oczekiwanie kolejności `Start-StepPart` w skrypcie dev (`1,2,3,4,5,6`), a w tekście checku `Start-StepPart -Id '5'` stoi przed `'3'` (gałąź filmu jest pierwsza w pętli). Poprawiłem oczekiwanie w skrypcie dev (`1,2,5,3,4,6`) i kolejność wszystkich 15 wywołań części; kod checku bez zmiany. To zgodne z planem (`Complete-StepPart -Id '2'; Start-StepPart -Id '5'` przed `Test-Fact`).
+- Bez zmiany: `tools/MediaStation.Checks.psm1`, `tools/coverage-map.schema.md`, `tools/run-gates.ps1`, `tools/check-checks-module.ps1`, `tools/test-coverage-map.ps1`, `tests/`, inne checki, `AGENTS.md`, architektura. Bez nowego testu xUnit i bez kroku bramki.
+- Czas self-testów po zmianie (Stopwatch w jednym biegu): preflight 0,65 s w 5.1 i 1,39 s w pwsh (przed: 0,4 s i 0,6 s); screens 0,99 s i 1,65 s (przed: 0,7 s i 1,4 s). Wzrost najwyżej 0,8 s, w granicy 2 s z AC 11.
+- Liczby po zmianie: preflight 5 kroków, 10 `CASE PASS` (przed: 1 linia `PASS: ...`); screens 10 kroków, 34 `CASE PASS` (przed: 18 linii `ok   ...`); playback 7 kroków, bez `-SelfTest`. Liczby z planu zgadzają się z biegami.
+- Oczekiwane linie bramki scalającej bez zmiany względem planu: `RUNNER selftest passed=2626` i `MAP covered=2 live-only=150 gap=26`. Dev nie uruchomił bramki (plan i brief); `MAP covered=2 live-only=150 gap=26` potwierdził test mapy na inwentarzu `3.14-merge-gate`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-05 — Review pass
+- verdicts: 25 findings — high 0, medium 0, low 17, false 8, maybe-false 0
+- findings:
+  - `[low]` `[reject]` BH: Błąd w przerwie między częściami (playback: kod po pętli przed `Start-StepPart -Id '6'`) daje `FAIL` werdyktu bez kroku `FAIL` — w przerwach są tylko przypisania, które nie rzucają (`$missing`, `$stepResults[...]`, `Note`); naprawa dodaje gałąź do `catch` (więcej niż poprawka wprost), a plan zostawia `catch` poza dwiema liniami.
+  - `[low]` `[defer]` BH: Okablowanie nie ma testu w repo (tylko jednorazowe skrypty w `%TEMP%`) — to DW-431 i Boundaries planu (bez szwu `-Io`, bez nowego testu); zapisane w `deferred` planu.
+  - `[low]` `[reject]` BH: `Get-NetflixStepReason`, `Write-RunSteps`, `Start-StepPart`, `Complete-StepPart` skopiowane do screens i playback — decyzja planu („w każdym z dwóch checków jego własna kopia”): bijekcja AST czyta tylko literały, a `tools/MediaStation.Checks.psm1` jest w Never; przeniesienie to nowa powierzchnia.
+  - `[low]` `[reject]` BH: Prefiksy tekstów powodów to literały w trzech miejscach, przeróbka tekstu producenta zmienia wynik — preflight kończy wtedy `FAIL` wszystkich kroków (głośno, nie po cichu), a `Get-NetflixStepReason` wraca do pustego powodu; naprawa (wspólna stała) dodaje powierzchnię w funkcjach, których Never zakazuje zmieniać.
+  - `[low]` `[reject]` BH: Preflight: prefiksy `appWindowAttached rootPid ` i `attached window is not owned by the netflix profile` bez przypadku — jednorazowy skrypt `3.15-preflight-prefixes.ps1` (log `3.15-dev-preflight-prefixes.log`, 5.1 i pwsh) pokazał `attached FAIL` i `window FAIL` dla obu powodów; dodanie przypadków zmieniłoby liczbę 10 `CASE` z AC 1 i `RUNNER selftest passed=2626`.
+  - `[false]` `[reject]` BH: Linie `STEP` po JSON preflight psują konsumenta, który czyta całe wyjście jako JSON — `git grep` po `check-netflix-preflight` poza `_bmad-output` i mapą nie znajduje żadnego wywołującego; AD-22 wymaga linii `STEP` w wyjściu checku.
+  - `[low]` `[reject]` BH: `sound` `NOT-APPLICABLE needs-person` przy kodzie wyjścia 1, wpis DW z numerem `NEW`, pozycja mapy `run` bez parametrów czeka na `Read-Host` — to treść `DW-NEW-3.15-1` (owner `epic-zywy-bieg-raz-na-epike`); zmiana kodu wyjścia zmienia to, co check sprawdza (Never).
+  - `[false]` `[reject]` BH: Plan po etapie dev jest nieaktualny (`Auto Run Result`, pola wyboru, logi) — naprawa edytuje plan tego buildu; `Auto Run Result` i logi uzupełnia Finalize tego kroku.
+  - `[low]` `[reject]` BH: `dotnet test` węższy niż `dotnet test --filter "Category!=Desktop"` — AC 10 planu podaje to polecenie; dev uruchomił dodatkowo pełne `dotnet test --filter "Category!=Desktop"` raz (`3.15-dev-test-6.log`, wynik w `## Auto Run Result`), więc reguła z AGENTS.md jest spełniona bez zmiany kodu.
+  - `[low]` `[reject]` BH: `RUNNER selftest passed=2626` zależy od `node` (34 przypadki z `node`, 32 bez) — plan podaje obie liczby (Design Notes i AC 2); maszyna bramki ma `node`.
+  - `[false]` `[reject]` BH: Blok `Test-Leak` dodaje krok `6` do `$stepsFailed`, także gdy bieg stanął przed krokiem `6` — plan tak każe (wyciek to `FAIL` kroku `6`, bo skan dowodów to krok `6` z nagłówka), a wyciek zawsze daje `VERDICT FAIL`, więc `FAIL` kroku `6` zgadza się z werdyktem.
+  - `[low]` `[reject]` BH: `catch` playback liczy `StartsWith('not applicable:')` dwa razy — kosmetyka; plan: „reszta `catch` bez zmiany”.
+  - `[low]` `[reject]` BH: Nowe akapity nagłówków i komentarze nie trzymają ASD-STE100 (długie zdania) — ten sam styl ma scalony nagłówek `check-audio-tiles.ps1` z 3.14; brak nazwanej szkody, a przepisanie wymaga ponownego biegu całej weryfikacji.
+  - `[low]` `[reject]` EC: Wyjątek poza otwartą częścią daje werdykt `FAIL` bez kroku `FAIL` — to samo co pierwszy wiersz Blind Huntera (przerwy zawierają tylko przypisania bez rzucania).
+  - `[false]` `[reject]` EC: `Test-Leak` dodaje krok `6` przy stopie przed krokiem `6` — jak wiersz wyżej: plan tak każe, a wyciek daje `VERDICT FAIL`.
+  - `[false]` `[reject]` EC: Krok `2` jest `NOT-APPLICABLE`, choć tytuły filmów przeszły część `2` — reguła planu `-Results` przed `-Done` i „brak odcinka daje `2`, `3`, `4` `NOT-APPLICABLE`”; krok `2` to fakt odcinka, film to krok `5`.
+  - `[false]` `[reject]` EC: Nieznany powód z `-Asked` fałszywym zamienia `sound` z `NOT-APPLICABLE needs-person` na `FAIL` — reguła planu mówi, że nieznany powód daje `FAIL` każdemu krokowi, który nie jest `FAIL` (nieznany problem nie znika); przypadek `steps: an unknown reason`.
+  - `[low]` `[reject]` EC: `Read-Host` bez konsoli rzuca i nie ma linii `STEP` — „znany kształt” z Design Notes (wyjątek przed `try`); Never zakazuje nowych `try`.
+  - `[low]` `[reject]` VG: Brak przypadku dla prefiksów `rootPid` i „window is not owned” — jak wiersz Blind Huntera o prefiksach: bieg jednorazowy pokazał poprawne linie; nowe przypadki zmieniłyby liczby z AC.
+  - `[low]` `[reject]` VG: Tekst powodu `ProfileDir ...` z `Invoke-Preflight` jest literałem skopiowanym w przypadku — przypadek sprawdza regułę na tekście producenta; wspólna stała zmieniłaby `Invoke-Preflight` poza zakres (JSON i powody bez zmiany).
+  - `[low]` `[defer]` VG: Kopia `Write-RunSteps` i `Get-NetflixStepReason` w playback nie ma testu w repo (brak `-SelfTest`, `LiveOnly`) — Boundaries i AD-20; sprawdza ją jednorazowy skrypt, zapis w `deferred` planu (DW-431).
+  - `[low]` `[defer]` VG: Okablowanie (`Start-StepPart`, `-StepReason`, wyrażenie `-Asked`) bez testu w gate — to samo co drugi wiersz Blind Huntera (DW-431); zapisane w `deferred` planu.
+  - `[false]` `[reject]` IA: Brak pozycji `epic-luki-mapy` (czytanie D1) — reguła z 3.8–3.14: `gap` tylko gdy test bez pulpitu sprawdza całą obserwację; kroki spoza strony Netflixa obserwują prawdziwe procesy, okna, log i konto, więc są `live-only` (Design Notes).
+  - `[low]` `[defer]` IA: Powierzchnia testów to funkcje czyste, a okablowanie ścieżki żywej nie ma testu w repo — jak drugi wiersz Blind Huntera (DW-431); zapisane w `deferred` planu.
+  - `[false]` `[reject]` IA: Wspólny komentarz i `verify` ticketów 7–19 nie są w diffie — plan je spełnia: self-test w 5.1 i pwsh, test mapy i przypadek ujemny na kopii, `dotnet test --filter "Category!=Desktop"`, pozycje żywe `not-applicable` (`live checks off`); bramkę uruchamia Epic Lead.
+
 
 ## Design Notes
 
@@ -277,8 +339,48 @@ Verification stage: off (`verification stage off`). Live checks: off.
 
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest`. Liczby bazowe bramki pochodzą z `3.14-merge-gate.log` (`RUNNER selftest passed=2538`, `MAP covered=2 live-only=138 gap=16`, `selftests` 469,4 s, `GATE PASS`). Czasy self-testów zmierzył `Stopwatch` w tym samym biegu.
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; kod na `2d91ff0765f9da3750ee700160d1e7b23d353024`, baza `f6519037b003dce05d14b32e415a319f95172270`):**
+
+Logi w `%TEMP%\mediastation-briefs\` (`3.15-dev-test-<k>.log`: 1–4 self-testy, 5 `dotnet test`). Czerwonych testów brak.
+
+| Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|
+| `git merge-base --is-ancestor f6519037b003dce05d14b32e415a319f95172270 HEAD` | 0 | worktree na bazie |
+| `powershell -NoProfile -Command "$env:COMPUTERNAME; ..."` | 0 | `ALDER`, `B760 Pro RS/D4`, `B760 Pro RS/D4` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-preflight.ps1 -SelfTest` (`3.15-dev-test-1.log`) | 0 | 10 `CASE PASS`, 0 `CASE FAIL`, 0 `STEP`, 0 linii `PASS`/`FAIL ` na początku, `self-test OK`, każda nazwa raz; 0,65 s |
+| `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-preflight.ps1 -SelfTest` (`3.15-dev-test-2.log`) | 0 | jw., 1,39 s |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-screens.ps1 -SelfTest` (`3.15-dev-test-3.log`) | 0 | 34 `CASE PASS` (z 2 przypadkami `node`), 0 `CASE FAIL`, 0 `STEP`, 0 linii `ok `/`PASS `/`FAIL `, `SELFTEST PASS: 34 cases`, każda nazwa raz; 0,99 s |
+| `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-screens.ps1 -SelfTest` (`3.15-dev-test-4.log`) | 0 | jw., 1,65 s |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.11-ast-steps.ps1 -Files <trzy checki>` (`3.15-dev-ast-1.log`) i to samo w `powershell -NoProfile -ExecutionPolicy Bypass` (`3.15-dev-ast-2.log`) | 0, 0 | `declarations=1` w każdym pliku, kroki `[profile,attached,window,address,sound]`, `[1..9,cleanup]`, `[1..6,cleanup]`, `missing=[]`, `ASTSTEPS PASS` |
+| to samo z `-Replace "Write-StepResult -Id 'sound'" -With "Write-StepResult -Id 'x'"` (`3.15-dev-ast-3.log`) | 1 | preflight `missing=[sound]`, `ASTSTEPS FAIL: 1 file(s)` |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.15-playback-steps.ps1` i to samo w `powershell` (`3.15-dev-playback-steps*.log`) | 0, 0 | 21 `CASE PASS` (6 `reason:` i 15 `steps:`), `PLAYBACKSTEPS PASS` |
+| `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.15-wiring.ps1` i to samo w `powershell` (`3.15-dev-wiring*.log`) | 0, 0 | `WIRING PASS` (drugi bieg po poprawie oczekiwania kolejności w skrypcie dev; pierwszy dał 1 czerwoną linię, patrz Implementation Notes) |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (`3.15-dev-module-1.log`) i `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` (`3.15-dev-module-2.log`) | 0, 0 | `All module cases passed.`, 0 `CASE FAIL`; `stop-functions`, `lock-callers`, `lock-required`, `module-calls-exported` `CASE PASS` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.14-merge-gate\inventory` i to samo w `pwsh` (`3.15-dev-map-1.log`, `-2.log`) | 0, 0 | `MAP covered=2 live-only=150 gap=26`, `MAPTEST PASS` |
+| `tools/test-coverage-map.ps1 -SelfTest` w `powershell` i w `pwsh` (`3.15-dev-map-3.log`, `-4.log`) | 0, 0 | `SELFTEST PASS: 86 cases` |
+| skrypt z Verification (kopie mapy w folderze tymczasowym, `3.15-dev-map-neg.log`) | `a` 1, `b` 1, `c` 0 | `a` (bez `check-netflix-screens#4`): `FAIL check-netflix-screens#4: the step has no item in the map`, `MAPTEST FAIL: 1 problems`; `b` (dodatkowe `check-netflix-playback#7`): `FAIL check-netflix-playback#7: the item has no step in a $Steps declaration`, `MAPTEST FAIL: 1 problems`; `c` (bez zmian): `MAPTEST PASS` |
+| `git grep -n ExcludedSteps -- <trzy checki>` | 1 | brak trafień |
+| `git diff f6519037b003dce05d14b32e415a319f95172270 -- tools/check-netflix-preflight.ps1` (grep `nale`) i bajty plików | 1 (grep) | linia z `należy` nie jest w diffie; checki i mapa bez BOM (`EF BB BF`), CRLF w całym pliku |
+| `dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&(FullyQualifiedName~CoverageMapTestScriptTests\|FullyQualifiedName~CheckInventoryTests\|FullyQualifiedName~RunGatesScriptTests)"` (`3.15-dev-test-5.log`) | 0 | total 34, failed 0, succeeded 34, skipped 0; 65 s |
+
+| `dotnet test --filter "Category!=Desktop"` (całe rozwiązanie, `3.15-dev-test-6.log`; dodatkowy bieg z reguły AGENTS.md i wspólnego `verify` ticketów 7–19) | 0 | total 6087, failed 0, succeeded 6087, skipped 0; 275 s |
+
+Dev nie uruchomił pełnej bramki, żywego checku, aplikacji, Edge ani niczego na Netflix; nie zmienił niczego poza trzema checkami, `tools/coverage-map.json`, `deferred-work.md` i tym planem. Każda pozycja listy `Live (not-applicable: live checks off)` to `not-applicable`, powód `live checks off` / `verification stage off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev. Etap planu (bmad-build-auto, `3.15 full. Halt after planning.`), 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `f6519037b003dce05d14b32e415a319f95172270`. Plan przeszedł bramkę READY FOR DEVELOPMENT po jednej poprawce miejsc wstawienia (`Start-StepPart` przed komentarzem kroku, nie przed `Note`); route `full` (pinned), risk `medium` (z wpisu; przegląd nie pokazał więcej). Warnings: brak.
+Status: built. Etap dev (bmad-build-auto, `3.15 full`, przegląd `thorough`), 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `f6519037b003dce05d14b32e415a319f95172270`, kod na `2d91ff0765f9da3750ee700160d1e7b23d353024`.
 
-Decyzje (auto), szczegóły w Design Notes: preflight 5 kroków z warunków nagłówka (`profile`, `attached`, `window`, `address`, `sound`), wynik z tekstów powodów (nieznany powód daje `FAIL`), `sound` bez pytania to `NOT-APPLICABLE needs-person`; screens kroki `1`–`9` i `cleanup`, playback `1`–`6` i `cleanup` (sprzątanie z nagłówka, bo problem `cleanup:` daje dziś `VERDICT FAIL`); wynik części z licznika `$problems`; `Stop-NotApplicable` daje krokowi w pracy i następnym `NOT-APPLICABLE` z kodem `limit` albo `no-session`; `run aborted` daje `FAIL` i `COULD-NOT-RUN`; linie `STEP` w `Stop-CouldNotRun` (powody `lock`, `busy`, `no-profile`); self-testy preflight i screens na `Write-CaseResult` (10 i 34 przypadki na edycję); playback bez `-SelfTest` (`LiveOnly`), jego funkcje sprawdza jednorazowy skrypt dev; 22 pozycje mapy: 12 `live-only` (1 z `needsPerson`), 10 `gap` z właścicielem `epic-kontrakt-strony-headless` (ekrany i fakty strony Netflixa), 0 `epic-luki-mapy`; nowy wpis `DW-NEW-3.15-1` (preflight w żywym biegu bez osoby; owner epic-zywy-bieg-raz-na-epike). Dev nie uruchamia pełnej bramki; oczekiwane linie bramki scalającej: `RUNNER selftest passed=2626`, `MAP covered=2 live-only=150 gap=26`. Etap planu nie uruchomił `dotnet test`, bramki ani żywego checku; pełne wyjście biegów planu: `%TEMP%\mediastation-briefs\3.15-plan-test-1..4.log` (czerwonych testów brak).
+Zmiana: trzy checki Netflixa mają literał `$Steps` i jedną linię `STEP` na krok (preflight: `profile`, `attached`, `window`, `address`, `sound`; screens: `1`–`9`, `cleanup`; playback: `1`–`6`, `cleanup`). Self-testy preflight (10 przypadków) i screens (34 przypadki, 32 bez `node`) drukują linie `CASE` przez `Write-CaseResult`. Playback nie ma `-SelfTest` (lista `LiveOnly`). `tools/coverage-map.json` ma 22 nowe pozycje (12 `live-only`, w tym `check-netflix-preflight#sound` z `needsPerson`; 10 `gap` z właścicielem `epic-kontrakt-strony-headless`). `deferred-work.md` ma wpis `DW-NEW-3.15-1`.
+
+Pliki: `tools/check-netflix-preflight.ps1`, `tools/check-netflix-screens.ps1`, `tools/check-netflix-playback.ps1` (kroki, funkcje wyniku, okablowanie, self-testy), `tools/coverage-map.json` (22 pozycje), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (`DW-NEW-3.15-1`), ten plan.
+
+Przegląd: 25 ustaleń (high 0, medium 0, low 17, false 8, maybe-false 0). Poprawek (patch): 0. Odroczone (defer): 2 pozycje w `deferred` planu (okablowanie bez testu w repo i kopia `Write-RunSteps` w playback bez testu, DW-431); trzy wiersze triage trafiły do tych dwóch pozycji. Odrzucone: pozostałe wiersze z uzasadnieniem w `## Review Triage Log` (m.in. przerwy między częściami bez kodu rzucającego, prefiksy powodów sprawdzone jednorazowym skryptem, brak konsumenta JSON preflight, `RUNNER selftest` zależny od `node`, styl nagłówków jak w scalonym `check-audio-tiles.ps1`).
+
+Follow-up review recommended: `false` (0 poprawek).
+
+Weryfikacja: polecenia i wyniki w `## Verification` (rekord dev). Self-testy preflight 10 i screens 34 `CASE PASS` w 5.1 i pwsh; AST `ASTSTEPS PASS` i przypadek ujemny `FAIL`; okablowanie `WIRING PASS`; funkcje playback `PLAYBACKSTEPS PASS` (21 przypadków); `check-checks-module.ps1 -NoDesktop` w obu edycjach zielony; test mapy `MAP covered=2 live-only=150 gap=26`, `MAPTEST PASS`, `-SelfTest` 86 przypadków, przypadki ujemne na kopiach mapy dają jedną linię `FAIL`; `dotnet test` (34 testy wąskie i 6087 testów pełne) zielone. Wzrost czasu self-testów najwyżej 0,8 s. Pozycje żywe: `not-applicable`, powód `live checks off` / `verification stage off`.
+
+Ryzyka resztkowe: wynik kroku zależy od tekstów powodów (preflight) i od okablowania, których nie pilnuje test w repo (DW-431, `deferred`); bramka scalająca nie była uruchomiona w etapie dev (oczekiwane `RUNNER selftest passed=2626`, `MAP covered=2 live-only=150 gap=26`; Epic Lead mierzy ją przy scaleniu); preflight w żywym biegu bez osoby: `DW-NEW-3.15-1`.
+
+Plan stage (historia): ready-for-dev, 2026-12-05, `3.15 full. Halt after planning.` Plan przeszedł bramkę READY FOR DEVELOPMENT; decyzje (auto) w Design Notes; pełne wyjście biegów planu: `%TEMP%\mediastation-briefs\3.15-plan-test-1..4.log`.
