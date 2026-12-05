@@ -4759,3 +4759,12 @@ severity: low
 reason: bramka stoi przed importem modułu (bez `Write-StepResult`), a przeniesienie importu zmienia kolejność instrukcji checku; brak pliku pomocnika to zepsuty checkout. Oba wyjścia nie są biegiem, ale AD-22 chce linii `STEP` w każdym wyjściu żywego checku. Ten sam kształt co wyjątki przed `try` (DW-431, DW-435).
 owner: epic-mapa-pokrycia (ticket 3.22, strażnik L0, razem z DW-431, DW-433, DW-435)
 status: open
+
+### DW-NEW-3.19-1: `check-home-s10.ps1` ma trzy wartości `run` w mapie: żywy bieg uruchomi go trzy razy albo zostawi kroki jako `NOT-APPLICABLE`.
+origin: 3.19 (kroki i mapa: check-home-s10), 2026-12-05 (auto), Plan 3.19; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-home-s10.ps1` (`-InjectHome`, `-Restore`), `tools/coverage-map.json` (pozycje `check-home-s10#*`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-home-s10-needsperson-plan.md` (`## Design Notes`)
+severity: low
+reason: AD-22 każe uruchomić każdy check najwyżej raz na bieg. Ten check ma trzy biegi: `-InjectHome` (`s10-shell-hung`, `s10-shell-top` bez człowieka; obce cele `NOT-APPLICABLE needs-person`), bez parametru (człowiek naciska Home po każdym sygnale; bez człowieka każde naciśnięcie czeka `-PressTimeoutSeconds` i daje FAIL `no action`) i `-Restore` (4 kroki `restore-*`). Skrypt żywego biegu musi wybrać `-InjectHome` i `-Restore` i nie może uruchomić biegu bez parametru bez człowieka; bieg z człowiekiem należy do L8. Ten sam kształt co DW-436.
+owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
+status: open

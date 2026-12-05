@@ -45,6 +45,18 @@
     It also exercises the clean decision cases (window ids, new ids, foreground) with fake windows, so
     the rules that used to need a live desktop (DW-13, DW-14, the Edge window choice, the ghost and the target
     order of 3.13) are covered before Add-Type.
+    The self-test prints one line `CASE PASS <name>` (or `CASE FAIL <name>`) for each case (AD-20). It also covers the STEP lines (AD-22): the cases `steps:` run
+    Write-HomeSteps on fake facts, the cases `wiring:` read the AST of this file (where the run begins and ends each step, and the facts of each call that prints
+    the lines), and the cases `entry:` run this check as a child of the same edition without MediaStation.exe.
+
+    Steps (AD-22): the run prints one line `STEP <id> <result> [<reason>]` for each of the 9 steps of $Steps, in its order (Write-HomeSteps, Get-HomeStepResults). The
+    two modes share the list. A step of S10 is `s10-<target>`: all the presses of pass 1 over the target; `s10-shell-top` is the whole of pass 2. A step of -Restore is
+    `restore-<target>`: one call of Invoke-RestoreTarget. The steps of the mode that does not run, and the targets that -Targets does not name, are NOT-APPLICABLE. A target
+    that -InjectHome skips (DW-75) is NOT-APPLICABLE needs-person: Home over a foreign window needs a person at the remote. A step is FAIL when the run has a problem of its
+    target or stopped in it, and PASS when it ended; a step that the run did not reach is COULD-NOT-RUN (reason `lock` after the lock wait, else none). Moonlight with no
+    client, host or Sunshine port in -Restore is NOT-APPLICABLE no-hardware:moonlight-host. The lines come before the lines `FAIL:` and the final note, and before
+    `VERDICT could not run`. An `Add-Type` error or an exception outside the `try` ends the run with no STEP line (DW-431).
+    tools/coverage-map.json has an item for each step.
 
 .NOTES
     -InjectHome replaces the beep and the wait for a person with a `SendInput` `VK_HOME` (extended key, no
@@ -108,6 +120,15 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
+# The steps (AD-22): one STEP line each, from the facts of the run (Write-HomeSteps, Get-HomeStepResults). The two modes share this one list (S10: s10-<target>; -Restore:
+# restore-<target>); the steps of the mode that does not run are NOT-APPLICABLE.
+# tools/coverage-map.json has an item for each step here (tools/test-coverage-map.ps1).
+$Steps = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop', 's10-shell-top', 'restore-edge', 'restore-chrome', 'restore-moonlight', 'restore-desktop')
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+# The steps that began and the steps that ended (for the STEP lines): a step that began and did not end is the one in which the run stopped.
+$stepBegun = New-Object 'System.Collections.Generic.List[string]'
+$stepEnded = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+
 $script:TargetsBound = $PSBoundParameters.ContainsKey('Targets')
 
 if ([string]::IsNullOrWhiteSpace($Fixture)) {
@@ -129,7 +150,9 @@ Set-CheckContext -LogsDir $LogsDir -NoteFile $Out -LockPath $lockPath -LockWaitM
 
 function Stop-CouldNotRun {
     # The verdict goes to the run log too, so a refused or lock-blocked run is told from a crash there; the console line stays bare.
-    param([string]$Reason)
+    param([string]$Reason, [string]$StepReason = '')
+    # The STEP lines come first (AD-22): -StepReason is `lock` for the lock wait, else none.
+    Write-HomeSteps -Facts @{ Restore = [bool]$Restore; Targets = @($injectPlan.Targets); AllTargets = ($Restore -and -not $script:TargetsBound); NeedsPerson = @($injectPlan.Skipped); SkipShellTop = [bool]$SkipShellTopPass; CouldNotRun = $true; Reason = $StepReason } -Ledger $stepLedger
     $line = "VERDICT could not run: $Reason"
     if (Test-Path -LiteralPath $Out) { [System.IO.File]::AppendAllText($Out, $line + [Environment]::NewLine, (New-Object System.Text.UTF8Encoding $false)) }
     Write-Host $line
@@ -673,6 +696,94 @@ function Get-PassLine {
     return ('OK (shell-hung only; {0} not run: DW-75)' -f ($names -join ', '))
 }
 
+function Get-HomeStepResults {
+    # Pure (AD-22): the result of each step of -Steps for its STEP line, from the facts of the run: step -> { result, reason }.
+    # The mode of the run is `restore` with -Restore, else `s10`; a step `<mode>-<target>` belongs to the mode in its name. -Targets are the targets that the run measures;
+    # -AllTargets (the lock stop of -Restore, which does not know its default list) means every target of the mode; -NeedsPerson are the targets that -InjectHome skipped (DW-75);
+    # -SkipShellTop is -SkipShellTopPass; -Problems are the problems of the run; -Begun and -Ended are the steps that began and that ended; -NoHost are the targets that -Restore
+    # skipped for want of hardware (Moonlight); -CouldNotRun is a run that stopped before its first step, with -Reason.
+    # The owner of a problem is the text before its first space or colon, as a target: the step is `<mode>-<target>`. A problem that starts with `run aborted: ` belongs to each step
+    # of -Begun that is not in -Ended. A problem with no step of -Steps as its owner belongs to no step.
+    # For each step, the first rule that fits:
+    #   a step of the other mode: NOT-APPLICABLE;
+    #   `s10-shell-top` with -SkipShellTop: NOT-APPLICABLE;
+    #   any other step whose target is not in -Targets (and no -AllTargets): NOT-APPLICABLE with `needs-person` when the target is in -NeedsPerson, else with no reason;
+    #   -CouldNotRun: COULD-NOT-RUN with -Reason;
+    #   a target in -NoHost: NOT-APPLICABLE with `no-hardware:moonlight-host`;
+    #   a problem of the step, or a problem that belongs to no step: FAIL;
+    #   a step in -Begun and not in -Ended: FAIL;
+    #   a step in -Ended: PASS;
+    #   else COULD-NOT-RUN with no reason.
+    param(
+        [string[]]$Steps = @(),
+        [switch]$Restore,
+        [string[]]$Targets = @(),
+        [switch]$AllTargets,
+        [string[]]$NeedsPerson = @(),
+        [switch]$SkipShellTop,
+        [string[]]$Problems = @(),
+        [string[]]$Begun = @(),
+        [string[]]$Ended = @(),
+        [string[]]$NoHost = @(),
+        [switch]$CouldNotRun,
+        [string]$Reason = ''
+    )
+    $results = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    $mode = if ($Restore) { 'restore' } else { 's10' }
+    $problemSteps = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $orphan = $false
+    foreach ($problem in $Problems) {
+        $problemText = [string]$problem
+        if ($problemText.StartsWith('run aborted: ', [StringComparison]::Ordinal)) {
+            $owned = $false
+            foreach ($begunStep in $Begun) {
+                if (@($Steps) -ccontains $begunStep -and @($Ended) -cnotcontains $begunStep) { [void]$problemSteps.Add($begunStep); $owned = $true }
+            }
+            if (-not $owned) { $orphan = $true }
+            continue
+        }
+        $owner = [regex]::Match($problemText, '^[^ :]+').Value
+        if ($owner.Length -gt 0 -and @($Steps) -ccontains ($mode + '-' + $owner)) { [void]$problemSteps.Add($mode + '-' + $owner) }
+        else { $orphan = $true }
+    }
+    foreach ($step in $Steps) {
+        $result = 'NOT-APPLICABLE'; $why = ''
+        $dash = $step.IndexOf('-')
+        $stepMode = if ($dash -gt 0) { $step.Substring(0, $dash) } else { '' }
+        $target = if ($dash -gt 0) { $step.Substring($dash + 1) } else { $step }
+        if ($stepMode -cne $mode) { $result = 'NOT-APPLICABLE' }
+        elseif ($step -ceq 's10-shell-top' -and $SkipShellTop) { $result = 'NOT-APPLICABLE' }
+        elseif ($step -cne 's10-shell-top' -and -not $AllTargets -and @($Targets) -cnotcontains $target) {
+            $result = 'NOT-APPLICABLE'
+            if (@($NeedsPerson) -ccontains $target) { $why = 'needs-person' }
+        }
+        elseif ($CouldNotRun) { $result = 'COULD-NOT-RUN'; $why = $Reason }
+        elseif (@($NoHost) -ccontains $target) { $result = 'NOT-APPLICABLE'; $why = 'no-hardware:moonlight-host' }
+        elseif ($orphan -or $problemSteps.Contains($step)) { $result = 'FAIL' }
+        elseif (@($Begun) -ccontains $step -and @($Ended) -cnotcontains $step) { $result = 'FAIL' }
+        elseif (@($Ended) -ccontains $step) { $result = 'PASS' }
+        else { $result = 'COULD-NOT-RUN' }
+        $results[$step] = [pscustomobject]@{ result = $result; reason = $why }
+    }
+    return , $results
+}
+
+function Write-HomeSteps {
+    # AD-22: one STEP line for each step of $Steps, in its order, from the facts of the run (Get-HomeStepResults); it prints nothing else.
+    # -Facts are the named parameters of Get-HomeStepResults after -Steps.
+    param([hashtable]$Facts, [System.Collections.Generic.HashSet[string]]$Ledger = $null)
+    $r = Get-HomeStepResults -Steps $Steps @Facts
+    Write-StepResult -Id 's10-shell-hung' -Result $r['s10-shell-hung'].result -Reason $r['s10-shell-hung'].reason -Ledger $Ledger
+    Write-StepResult -Id 's10-edge' -Result $r['s10-edge'].result -Reason $r['s10-edge'].reason -Ledger $Ledger
+    Write-StepResult -Id 's10-moonlight' -Result $r['s10-moonlight'].result -Reason $r['s10-moonlight'].reason -Ledger $Ledger
+    Write-StepResult -Id 's10-desktop' -Result $r['s10-desktop'].result -Reason $r['s10-desktop'].reason -Ledger $Ledger
+    Write-StepResult -Id 's10-shell-top' -Result $r['s10-shell-top'].result -Reason $r['s10-shell-top'].reason -Ledger $Ledger
+    Write-StepResult -Id 'restore-edge' -Result $r['restore-edge'].result -Reason $r['restore-edge'].reason -Ledger $Ledger
+    Write-StepResult -Id 'restore-chrome' -Result $r['restore-chrome'].result -Reason $r['restore-chrome'].reason -Ledger $Ledger
+    Write-StepResult -Id 'restore-moonlight' -Result $r['restore-moonlight'].result -Reason $r['restore-moonlight'].reason -Ledger $Ledger
+    Write-StepResult -Id 'restore-desktop' -Result $r['restore-desktop'].result -Reason $r['restore-desktop'].reason -Ledger $Ledger
+}
+
 # ---------------------------------------------------------------------------
 # Self-test: score the fixture without hardware
 # ---------------------------------------------------------------------------
@@ -680,7 +791,14 @@ function Get-PassLine {
 function Invoke-SelfTest {
     param([string]$FixturePath)
 
-    $problems = New-Object System.Collections.Generic.List[string]
+    $failed = New-Object System.Collections.Generic.List[string]
+    # One CASE line for each case (AD-20); the name of a case is unique in the run (-Ledger).
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $report = {
+        param([string]$Name, [bool]$Ok, [string]$Detail = '')
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger }
+        else { $failed.Add($Name); Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
+    }
 
     # Absolute windows in the fixture timeline, asserted in this order: 0/1/2/1.
     # The fourth window has one Home inside and two Home presses outside it (one exactly at `To`).
@@ -692,7 +810,7 @@ function Invoke-SelfTest {
     )
 
     if (-not (Test-Path -LiteralPath $FixturePath)) {
-        Write-Host ("FAIL: fixture not found: {0}" -f $FixturePath)
+        & $report 'fixture' $false ("fixture not found: {0}" -f $FixturePath)
         Write-Host 'Self-test FAILED.'
         return 1
     }
@@ -701,19 +819,17 @@ function Invoke-SelfTest {
         $entries = @(Read-LogEntries -Path @($FixturePath))
     }
     catch {
-        Write-Host ("FAIL: fixture unreadable: {0}" -f $_.Exception.Message)
+        & $report 'fixture' $false ("fixture unreadable: {0}" -f $_.Exception.Message)
         Write-Host 'Self-test FAILED.'
         return 1
     }
 
     # The run of the module's Get-RunEntries, from the fixture file; it includes the start line.
     $run = @(Get-RunEntries -ProcessId 4242 -Path @($FixturePath))
-    if ($run.Count -eq 0) {
-        $problems.Add('fixture has no start entry for pid 4242, so no measurement window can be built')
-    }
 
     $homes = @(Get-HomeActions -Entries $run)
     Write-Host ("fixture: {0} lines, {1} run entries, {2} action home" -f $entries.Count, $run.Count, $homes.Count)
+    & $report 'fixture' ($run.Count -gt 0) 'fixture has no start entry for pid 4242, so no measurement window can be built'
 
     foreach ($window in $windows) {
         $result = Test-Press -Homes $homes -From (ConvertTo-Utc $window.From) -To (ConvertTo-Utc $window.To)
@@ -723,40 +839,27 @@ function Invoke-SelfTest {
             $verdict = 'fail'
         }
 
-        Write-Host ("SelfTest '{0}': count {1}, verdict {2} ({3}) - expected count {4}, {5}" -f
-            $window.Name, $result.Count, $verdict, $result.Reason, $window.Count, $window.Verdict)
-
+        $details = New-Object System.Collections.Generic.List[string]
         if ($result.Count -ne $window.Count) {
-            $problems.Add(("SelfTest '{0}': count {1} instead of {2}" -f $window.Name, $result.Count, $window.Count))
+            $details.Add(("SelfTest '{0}': count {1} instead of {2}" -f $window.Name, $result.Count, $window.Count))
         }
 
         if ($verdict -ne $window.Verdict) {
-            $problems.Add(("SelfTest '{0}': verdict {1} instead of {2}" -f $window.Name, $verdict, $window.Verdict))
+            $details.Add(("SelfTest '{0}': verdict {1} instead of {2}" -f $window.Name, $verdict, $window.Verdict))
         }
+
+        & $report $window.Name ($details.Count -eq 0) ($details -join "`n")
     }
 
     # A correct action count plus a new browser window is still a failure.
     $correct = $windows | Where-Object { $_.Name -eq 'correct' } | Select-Object -First 1
     $browser = Test-Press -Homes $homes -From (ConvertTo-Utc $correct.From) -To (ConvertTo-Utc $correct.To) -NewBrowserWindow @('4242:1111')
-    $browserVerdict = 'failed as expected'
-    if ($browser.Ok) {
-        $browserVerdict = 'unexpectedly passed'
-    }
-
-    Write-Host ("SelfTest 'browser window': count {0}, {1} ({2}) - expected failure reason 'browser window'" -f
-        $browser.Count, $browserVerdict, $browser.Reason)
-
-    if ($browser.Ok -or $browser.Reason -ne 'browser window') {
-        $problems.Add("SelfTest 'browser window': expected failure reason 'browser window', got '$($browser.Reason)'")
-    }
+    & $report 'browser window' (-not ($browser.Ok -or $browser.Reason -ne 'browser window')) "SelfTest 'browser window': expected failure reason 'browser window', got '$($browser.Reason)'"
 
     # Clean decision cases without Add-Type: window ids, new ids and the foreground rule (DW-13, DW-14).
     $expect = {
         param([string]$Name, $Actual, $Expected)
-        Write-Host ("SelfTest '{0}': {1} - expected {2}" -f $Name, $Actual, $Expected)
-        if ($Actual -ne $Expected) {
-            $problems.Add(("SelfTest '{0}': got '{1}' instead of '{2}'" -f $Name, $Actual, $Expected))
-        }
+        & $report $Name (-not ($Actual -ne $Expected)) ("got '{0}' instead of '{1}'" -f $Actual, $Expected)
     }
 
     $decisionWindows = @(
@@ -933,8 +1036,229 @@ function Invoke-SelfTest {
     $desktopJson = New-RestoreAppsJson -Target 'desktop' | ConvertFrom-Json
     & $expect 'generated desktop apps.json uses an edge tile' ('{0}/{1}/{2}' -f $desktopJson.apps[0].id, $desktopJson.apps[0].browser, $desktopJson.apps[0].cdpPort) 'restore-desktop/edge/9224'
 
-    if ($problems.Count -gt 0) {
-        $problems | ForEach-Object { Write-Host "FAIL: $_" }
+    # ---------------------------------------------------------------------------
+    # Ticket 3.19 (AD-22): the STEP lines of this check, with its two modes and one `$Steps` of 9 steps.
+    # steps: Write-HomeSteps on fake facts, the lines compared with the lists of this test (not with the list of the check) and with Get-StepLineProblems.
+    # wiring: what the real run puts into the facts, read from the AST of this file; fake facts cannot reach it (DW-431 stays open).
+    # entry: this check as a child of the same edition, without MediaStation.exe: it stops at its first check, after the real calls of Write-HomeSteps.
+    # ---------------------------------------------------------------------------
+    $s10Steps = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop', 's10-shell-top')
+    $restoreSteps = @('restore-edge', 'restore-chrome', 'restore-moonlight', 'restore-desktop')
+
+    $with = {
+        param([hashtable]$Base, [hashtable]$Extra)
+        $copy = $Base.Clone()
+        foreach ($key in $Extra.Keys) { $copy[$key] = $Extra[$key] }
+        return $copy
+    }
+
+    $stepCase = {
+        # -Expect: step -> `RESULT` or `RESULT reason`. A step that it does not name is PASS in the mode of the run and NOT-APPLICABLE in the other mode.
+        param([string]$Name, [hashtable]$Facts, [hashtable]$Expect = @{})
+        $own = if ($Facts.ContainsKey('Restore') -and $Facts['Restore']) { $restoreSteps } else { $s10Steps }
+        $wantLines = New-Object System.Collections.Generic.List[string]
+        foreach ($one in ($s10Steps + $restoreSteps)) {
+            $what = if ($Expect.ContainsKey($one)) { [string]$Expect[$one] } elseif ($own -ccontains $one) { 'PASS' } else { 'NOT-APPLICABLE' }
+            $wantLines.Add("STEP $one $what")
+        }
+        $want = ($wantLines -join '; ') + ' | line problems: 0'
+        try {
+            $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+            $lines = @(& { Write-HomeSteps -Facts $Facts -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+            $lineProblems = @(Get-StepLineProblems -Lines $lines -Steps $Steps)
+            $got = ($lines -join '; ') + ' | line problems: ' + $lineProblems.Count + $(if ($lineProblems.Count -gt 0) { ' (' + ($lineProblems -join ' / ') + ')' } else { '' })
+        }
+        catch { $got = 'THROW: ' + $_.Exception.Message }
+        & $report $Name ($got -ceq $want) ("got: {0}`nexpected: {1}" -f $got, $want)
+    }
+
+    $declared = ($s10Steps + $restoreSteps) -join ','
+    & $report 'steps: the declared steps' ($declared -ceq (@($Steps) -join ',')) ("`$Steps of the check: {0}`nexpected: {1}" -f (@($Steps) -join ','), $declared)
+
+    $sFull = @{ Targets = @('shell-hung', 'edge', 'moonlight', 'desktop'); Begun = $s10Steps; Ended = $s10Steps }
+    $rFull = @{ Restore = $true; Targets = @('edge', 'chrome', 'moonlight', 'desktop'); Begun = $restoreSteps; Ended = $restoreSteps }
+    $sInjected = @{ Targets = @('shell-hung'); NeedsPerson = @('edge', 'moonlight', 'desktop'); Begun = @('s10-shell-hung', 's10-shell-top'); Ended = @('s10-shell-hung', 's10-shell-top') }
+    $needsPerson = @{ 's10-edge' = 'NOT-APPLICABLE needs-person'; 's10-moonlight' = 'NOT-APPLICABLE needs-person'; 's10-desktop' = 'NOT-APPLICABLE needs-person' }
+
+    & $stepCase 'steps: a full S10 run' $sFull
+    & $stepCase 'steps: S10 presses that failed' (& $with $sFull @{ Problems = @('edge press 2: no action', 'shell-top press 1: browser window') }) @{ 's10-edge' = 'FAIL'; 's10-shell-top' = 'FAIL' }
+    & $stepCase 'steps: S10 stop of pass 2' (& $with $sFull @{ Problems = @('shell-top: no stop entry') }) @{ 's10-shell-top' = 'FAIL' }
+    & $stepCase 'steps: S10 injected over the default targets' $sInjected $needsPerson
+    & $stepCase 'steps: S10 explicit targets' @{ Targets = @('edge', 'desktop'); Begun = @('s10-edge', 's10-desktop', 's10-shell-top'); Ended = @('s10-edge', 's10-desktop', 's10-shell-top') } @{ 's10-shell-hung' = 'NOT-APPLICABLE'; 's10-moonlight' = 'NOT-APPLICABLE' }
+    & $stepCase 'steps: S10 without the shell-top pass' (& $with $sFull @{ SkipShellTop = $true; Begun = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop'); Ended = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop') }) @{ 's10-shell-top' = 'NOT-APPLICABLE' }
+    & $stepCase 'steps: S10 run aborted in edge' (& $with $sFull @{ Problems = @('run aborted: x'); Begun = @('s10-shell-hung', 's10-edge'); Ended = @('s10-shell-hung') }) @{ 's10-edge' = 'FAIL'; 's10-moonlight' = 'COULD-NOT-RUN'; 's10-desktop' = 'COULD-NOT-RUN'; 's10-shell-top' = 'COULD-NOT-RUN' }
+    & $stepCase 'steps: S10 run aborted in pass 2' (& $with $sFull @{ Problems = @('run aborted: MediaStation window did not appear within 30s in pass 2.'); Ended = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop') }) @{ 's10-shell-top' = 'FAIL' }
+    $allFail = @{}; foreach ($one in $s10Steps) { $allFail[$one] = 'FAIL' }
+    & $stepCase 'steps: S10 run aborted before the first press' (& $with $sFull @{ Problems = @('run aborted: MediaStation.exe not found: x'); Begun = @(); Ended = @() }) $allFail
+    & $stepCase 'steps: S10 a problem of an unknown target' @{ Targets = @('shell-hung', 'chrome'); Problems = @('chrome press 1: no target window'); Begun = @('s10-shell-hung', 's10-chrome', 's10-shell-top'); Ended = @('s10-shell-hung', 's10-chrome', 's10-shell-top') } @{ 's10-shell-hung' = 'FAIL'; 's10-shell-top' = 'FAIL'; 's10-edge' = 'NOT-APPLICABLE'; 's10-moonlight' = 'NOT-APPLICABLE'; 's10-desktop' = 'NOT-APPLICABLE' }
+    $allLock = @{}; foreach ($one in $s10Steps) { $allLock[$one] = 'COULD-NOT-RUN lock' }
+    & $stepCase 'steps: S10 lock' @{ Targets = @('shell-hung', 'edge', 'moonlight', 'desktop'); CouldNotRun = $true; Reason = 'lock' } $allLock
+    & $stepCase 'steps: S10 lock injected over the default targets' @{ Targets = @('shell-hung'); NeedsPerson = @('edge', 'moonlight', 'desktop'); CouldNotRun = $true; Reason = 'lock' } (& $with $needsPerson @{ 's10-shell-hung' = 'COULD-NOT-RUN lock'; 's10-shell-top' = 'COULD-NOT-RUN lock' })
+    & $stepCase 'steps: S10 refused' @{ Targets = @('edge'); CouldNotRun = $true; Reason = '' } @{ 's10-edge' = 'COULD-NOT-RUN'; 's10-shell-top' = 'COULD-NOT-RUN'; 's10-shell-hung' = 'NOT-APPLICABLE'; 's10-moonlight' = 'NOT-APPLICABLE'; 's10-desktop' = 'NOT-APPLICABLE' }
+
+    & $stepCase 'steps: a full restore run' $rFull
+    & $stepCase 'steps: restore without a Moonlight host' (& $with $rFull @{ NoHost = @('moonlight') }) @{ 'restore-moonlight' = 'NOT-APPLICABLE no-hardware:moonlight-host' }
+    & $stepCase 'steps: restore problems' (& $with $rFull @{ Problems = @('chrome press 2: target not minimized', 'edge host: no pageHello entry', 'desktop: 3/4') }) @{ 'restore-chrome' = 'FAIL'; 'restore-edge' = 'FAIL'; 'restore-desktop' = 'FAIL' }
+    & $stepCase 'steps: restore target aborted' (& $with $rFull @{ Problems = @('moonlight: run aborted: x') }) @{ 'restore-moonlight' = 'FAIL' }
+    $restoreFail = @{}; foreach ($one in $restoreSteps) { $restoreFail[$one] = 'FAIL' }
+    & $stepCase 'steps: restore run aborted before the first target' (& $with $rFull @{ Problems = @('run aborted: MediaStation.exe not found: x'); Begun = @(); Ended = @() }) $restoreFail
+    $restoreLock = @{}; foreach ($one in $restoreSteps) { $restoreLock[$one] = 'COULD-NOT-RUN lock' }
+    & $stepCase 'steps: restore lock with the default targets' @{ Restore = $true; AllTargets = $true; Targets = @(); CouldNotRun = $true; Reason = 'lock' } $restoreLock
+    & $stepCase 'steps: restore explicit targets' @{ Restore = $true; Targets = @('edge'); Begun = @('restore-edge'); Ended = @('restore-edge') } @{ 'restore-chrome' = 'NOT-APPLICABLE'; 'restore-moonlight' = 'NOT-APPLICABLE'; 'restore-desktop' = 'NOT-APPLICABLE' }
+
+    # --- wiring: the AST of this file ---
+    $selfAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
+
+    $placeOf = {
+        # The name of the function that holds the node, or `script`.
+        param($Node)
+        $up = $Node.Parent
+        while ($null -ne $up -and $up -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $up = $up.Parent }
+        if ($null -eq $up) { return 'script' }
+        return $up.Name
+    }
+
+    $slotOf = {
+        # The statement that holds the node directly in a block, with all the statements of that block and its place in them.
+        param($Node)
+        $statement = $Node
+        while ($null -ne $statement.Parent) {
+            $parent = $statement.Parent
+            if ($parent -is [System.Management.Automation.Language.StatementBlockAst] -or $parent -is [System.Management.Automation.Language.NamedBlockAst]) {
+                $list = @($parent.Statements)
+                for ($k = 0; $k -lt $list.Count; $k++) { if ([object]::ReferenceEquals($list[$k], $statement)) { return [pscustomobject]@{ list = $list; index = $k } } }
+                return $null
+            }
+            $statement = $parent
+        }
+        return $null
+    }
+
+    $callsOf = {
+        param([string]$CommandName)
+        return , @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq $CommandName }, $true))
+    }
+
+    $argOf = {
+        # The text of the argument of -Parameter in a command, or $null.
+        param($Call, [string]$Parameter)
+        $elements = @($Call.CommandElements)
+        for ($k = 0; $k -lt $elements.Count - 1; $k++) {
+            if ($elements[$k] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$k].ParameterName -ceq $Parameter) { return $elements[$k + 1].Extent.Text }
+        }
+        return $null
+    }
+
+    # Each step begins and ends in the places of the plan, and nowhere else.
+    $addCalls = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'Add' -and @('$stepBegun', '$stepEnded') -ccontains $n.Expression.Extent.Text }, $true))
+    $loops = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] -and $n.Variable.VariablePath.UserPath -ceq 'target' }, $true))
+    $pass1Ok = 0; $restoreOk = 0
+    foreach ($loop in $loops) {
+        $body = @($loop.Body.Statements)
+        $place = & $placeOf $loop
+        if ($place -ceq 'script' -and $loop.Condition.Extent.Text -ceq '$Targets') {
+            if ($body.Count -ge 3 -and $body[0].Extent.Text -ceq '[void]$stepBegun.Add("s10-$target")' -and $body[$body.Count - 2].Extent.Text -ceq "Note ('  {0}: done' -f `$target)" -and $body[$body.Count - 1].Extent.Text -ceq '[void]$stepEnded.Add("s10-$target")') { $pass1Ok++ }
+        }
+        elseif ($place -ceq 'Invoke-RestoreRun' -and $loop.Condition.Extent.Text -ceq '$restoreTargets') {
+            if ($body.Count -eq 3 -and $body[0].Extent.Text -ceq '[void]$stepBegun.Add("restore-$target")' -and $body[1].Extent.Text -ceq '$summary += Invoke-RestoreTarget -Target $target' -and $body[2].Extent.Text -ceq '[void]$stepEnded.Add("restore-$target")') { $restoreOk++ }
+        }
+    }
+    $topBegin = "[void]`$stepBegun.Add('s10-shell-top')"
+    $topEnd = "[void]`$stepEnded.Add('s10-shell-top')"
+    $topOk = 0
+    foreach ($ifAst in @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -ceq '-not $SkipShellTopPass' }, $true))) {
+        $body = @($ifAst.Clauses[0].Item2.Statements)
+        if ($body.Count -ge 3 -and $body[0].Extent.Text -ceq $topBegin -and $body[$body.Count - 2].Extent.Text -ceq '$app = $null' -and $body[$body.Count - 1].Extent.Text -ceq $topEnd) { $topOk++ }
+    }
+    & $expect 'wiring: each step begins and ends' ('adds={0} pass1={1} shell-top={2} restore={3}' -f $addCalls.Count, $pass1Ok, $topOk, $restoreOk) 'adds=6 pass1=1 shell-top=1 restore=1'
+
+    # The facts of each Write-HomeSteps: the three calls (Stop-CouldNotRun, the end of the S10 run and Invoke-RestoreRun) and the two calls of Stop-CouldNotRun.
+    $factsStop = '@{ Restore = [bool]$Restore; Targets = @($injectPlan.Targets); AllTargets = ($Restore -and -not $script:TargetsBound); NeedsPerson = @($injectPlan.Skipped); SkipShellTop = [bool]$SkipShellTopPass; CouldNotRun = $true; Reason = $StepReason }'
+    $factsRun = '@{ Targets = @($Targets); NeedsPerson = @($injectPlan.Skipped); SkipShellTop = [bool]$SkipShellTopPass; Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded) }'
+    $factsRestore = '@{ Restore = $true; Targets = @($restoreTargets); Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded); NoHost = @($summary | Where-Object { $_.Skipped } | ForEach-Object { [string]$_.Target }) }'
+    $homeParts = New-Object System.Collections.Generic.List[string]
+    $homeCalls = & $callsOf 'Write-HomeSteps'
+    foreach ($call in $homeCalls) {
+        $place = & $placeOf $call
+        # The cases `steps:` of this function call Write-HomeSteps on fake facts: they are not the calls of the run.
+        if ($place -ceq 'Invoke-SelfTest') { continue }
+        $facts = & $argOf $call 'Facts'
+        $slot = & $slotOf $call
+        $good = $false
+        if ((& $argOf $call 'Ledger') -ceq '$stepLedger' -and $null -ne $slot) {
+            $before = if ($slot.index -gt 0) { $slot.list[$slot.index - 1] } else { $null }
+            $after = if ($slot.index + 1 -lt $slot.list.Count) { $slot.list[$slot.index + 1] } else { $null }
+            if ($place -ceq 'Stop-CouldNotRun') { $good = ($slot.index -eq 0 -and $facts -ceq $factsStop) }
+            elseif ($place -ceq 'Invoke-RestoreRun') { $good = ($facts -ceq $factsRestore -and $before -is [System.Management.Automation.Language.ForEachStatementAst] -and $before.Condition.Extent.Text -ceq '$summary' -and $after -is [System.Management.Automation.Language.IfStatementAst] -and $after.Clauses[0].Item1.Extent.Text -ceq '$problems.Count -gt 0') }
+            elseif ($place -ceq 'script') { $good = ($facts -ceq $factsRun -and $before -is [System.Management.Automation.Language.TryStatementAst] -and $null -ne $after -and $after.Extent.Text -ceq "Note ''") }
+        }
+        $homeParts.Add(('{0}={1}' -f $place, $good))
+    }
+    $homeSorted = [string[]]$homeParts.ToArray(); [Array]::Sort($homeSorted, [System.StringComparer]::Ordinal)
+    $stopParts = New-Object System.Collections.Generic.List[string]
+    foreach ($call in (& $callsOf 'Stop-CouldNotRun')) {
+        $reasonText = & $argOf $call 'StepReason'
+        $up = $call.Parent
+        while ($null -ne $up -and $up -isnot [System.Management.Automation.Language.IfStatementAst]) { $up = $up.Parent }
+        $stopParts.Add(('{0}@{1}' -f $(if ($null -eq $reasonText) { 'none' } else { $reasonText }), $(if ($null -ne $up) { $up.Clauses[0].Item1.Extent.Text } else { '' })))
+    }
+    $stopSorted = [string[]]$stopParts.ToArray(); [Array]::Sort($stopSorted, [System.StringComparer]::Ordinal)
+    & $expect 'wiring: the facts of each Write-HomeSteps' ('write={0} | stop={1}' -f ($homeSorted -join ','), ($stopSorted -join ';')) ("write=Invoke-RestoreRun=True,Stop-CouldNotRun=True,script=True | stop='lock'@`$lockReason;none@`$null -ne `$injectPlan.Refusal")
+
+    # --- entry: a real run of this check, without MediaStation.exe ---
+    $runEntry = {
+        # A child of this edition with LOCALAPPDATA in a temporary folder, so nothing real is read or changed; the folder is deleted. The output does not go to the console.
+        param([string[]]$ChildArgs)
+        $dir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-home-s10-entry-' + [guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        $savedLocalAppData = $env:LOCALAPPDATA
+        try {
+            $env:LOCALAPPDATA = $dir
+            $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-home-s10.ps1') @ChildArgs -LogsDir $dir -Out (Join-Path $dir 'run.log') -MediaStation (Join-Path $dir 'missing\MediaStation.exe') 2>&1 | ForEach-Object { [string]$_ })
+            $code = $LASTEXITCODE
+        }
+        finally {
+            $env:LOCALAPPDATA = $savedLocalAppData
+            Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        return [pscustomobject]@{ Code = $code; Lines = $out }
+    }
+
+    $stepString = {
+        # `<id>:<result>[:<reason>]` of each step in the order of the two lists; a step that the map does not name is NOT-APPLICABLE.
+        param([hashtable]$Map)
+        return (@(foreach ($one in ($s10Steps + $restoreSteps)) { if ($Map.ContainsKey($one)) { $one + ':' + $Map[$one] } else { $one + ':NOT-APPLICABLE' } }) -join ' ')
+    }
+
+    $entryCase = {
+        # The exit code, the STEP lines (`steps=`), the first line `FAIL: ` or `VERDICT could not run: ` (`tail=`, cut after -Tail) and whether every STEP line is before it.
+        param([string]$Name, [string[]]$ChildArgs, [int]$Code, [hashtable]$Map, [string]$Tail)
+        $child = & $runEntry $ChildArgs
+        $lines = @($child.Lines)
+        $stepParts = New-Object System.Collections.Generic.List[string]
+        $lastStep = -1; $firstTail = -1
+        for ($k = 0; $k -lt $lines.Count; $k++) {
+            if ($lines[$k].StartsWith('STEP ', [System.StringComparison]::Ordinal)) { $stepParts.Add((($lines[$k].Substring(5) -split ' ') -join ':')); $lastStep = $k }
+            elseif ($firstTail -lt 0 -and ($lines[$k].StartsWith('FAIL: ', [System.StringComparison]::Ordinal) -or $lines[$k].StartsWith('VERDICT could not run: ', [System.StringComparison]::Ordinal))) { $firstTail = $k }
+        }
+        $tailText = ''
+        if ($firstTail -ge 0) { $tailText = $lines[$firstTail]; if ($tailText.StartsWith($Tail, [System.StringComparison]::Ordinal)) { $tailText = $Tail } }
+        $lineProblems = @(Get-StepLineProblems -Lines $lines -Steps $Steps)
+        $order = ($firstTail -ge 0 -and $lastStep -lt $firstTail)
+        $got = 'exit={0} steps=[{1}] tail=[{2}] order={3} line problems={4}' -f $child.Code, ($stepParts -join ' '), $tailText, $order, $lineProblems.Count
+        $want = 'exit={0} steps=[{1}] tail=[{2}] order=True line problems=0' -f $Code, (& $stepString $Map), $Tail
+        & $report $Name ($got -ceq $want) ("got: {0}`nexpected: {1}`noutput of the child:`n{2}" -f $got, $want, ($lines -join "`n"))
+    }
+
+    $exeTail = 'FAIL: run aborted: MediaStation.exe not found: '
+    $s10Fail = @{}; foreach ($one in $s10Steps) { $s10Fail[$one] = 'FAIL' }
+    $restoreFailMap = @{}; foreach ($one in $restoreSteps) { $restoreFailMap[$one] = 'FAIL' }
+    & $entryCase 'entry: S10 without MediaStation.exe' @() 1 $s10Fail $exeTail
+    & $entryCase 'entry: S10 injected over the default targets without MediaStation.exe' @('-InjectHome') 1 @{ 's10-shell-hung' = 'FAIL'; 's10-shell-top' = 'FAIL'; 's10-edge' = 'NOT-APPLICABLE:needs-person'; 's10-moonlight' = 'NOT-APPLICABLE:needs-person'; 's10-desktop' = 'NOT-APPLICABLE:needs-person' } $exeTail
+    & $entryCase 'entry: restore without MediaStation.exe' @('-Restore') 1 $restoreFailMap $exeTail
+    & $entryCase 'entry: injection over edge is refused' @('-InjectHome', '-Targets', 'edge') 2 @{ 's10-edge' = 'COULD-NOT-RUN'; 's10-shell-top' = 'COULD-NOT-RUN' } 'VERDICT could not run: -InjectHome over edge:'
+
+    if ($failed.Count -gt 0) {
         Write-Host 'Self-test FAILED.'
         return 1
     }
@@ -1551,7 +1875,9 @@ function Invoke-RestoreRun {
         }
 
         foreach ($target in $restoreTargets) {
+            [void]$stepBegun.Add("restore-$target")
             $summary += Invoke-RestoreTarget -Target $target
+            [void]$stepEnded.Add("restore-$target")
         }
     }
     catch {
@@ -1577,6 +1903,8 @@ function Invoke-RestoreRun {
             $problems.Add(('{0}: {1}/{2}' -f $item.Target, $item.Passed, $Presses))
         }
     }
+
+    Write-HomeSteps -Facts @{ Restore = $true; Targets = @($restoreTargets); Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded); NoHost = @($summary | Where-Object { $_.Skipped } | ForEach-Object { [string]$_.Target }) } -Ledger $stepLedger
 
     if ($problems.Count -gt 0) {
         $problems | ForEach-Object { Write-Host "FAIL: $_" }
@@ -1608,7 +1936,7 @@ $Targets = @($injectPlan.Targets)
 
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143).
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
 
 if (-not ('MediaStationHomeS10.Native' -as [type])) {
     Add-Type -Namespace MediaStationHomeS10 -Name Native -MemberDefinition @'
@@ -1695,6 +2023,7 @@ try {
     Note ('hang entry: {0}s, expires {1}' -f $hangSeconds, $hangExpires.ToString('HH:mm:ss.fff'))
     Note 'pass 1: every press must end before the hang expires, otherwise it fails with "hang expired"'
     foreach ($target in $Targets) {
+        [void]$stepBegun.Add("s10-$target")
         for ($index = 1; $index -le $Presses; $index++) {
             $handle = TargetWindow -Target $target -ProcessId $app.Id
             $result = Measure-Press -Target $target -Index $index -Handle $handle -HangExpires $hangExpires -RequiresHung $true
@@ -1708,6 +2037,7 @@ try {
         }
 
         Note ('  {0}: done' -f $target)
+        [void]$stepEnded.Add("s10-$target")
     }
 
     # A hung shell does not process WM_CLOSE, so the instance is force-stopped after the pass.
@@ -1718,6 +2048,7 @@ try {
 
     # ---- Pass 2: shell on top, not hung ---------------------------------------------------
     if (-not $SkipShellTopPass) {
+        [void]$stepBegun.Add('s10-shell-top')
         Remove-Item Env:\MEDIASTATION_DEBUG_HANG_UI -ErrorAction SilentlyContinue
         $app = Start-Process -FilePath $MediaStation -PassThru
         $script:AppProcessId = $app.Id
@@ -1767,6 +2098,7 @@ try {
         }
 
         $app = $null
+        [void]$stepEnded.Add('s10-shell-top')
     }
 }
 catch {
@@ -1779,6 +2111,8 @@ finally {
         $app = $null
     }
 }
+
+Write-HomeSteps -Facts @{ Targets = @($Targets); NeedsPerson = @($injectPlan.Skipped); SkipShellTop = [bool]$SkipShellTopPass; Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded) } -Ledger $stepLedger
 
 Note ''
 Note ('shell hung: {0}/{1}' -f $passed, $expectedTotal)
