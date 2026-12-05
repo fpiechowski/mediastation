@@ -118,6 +118,36 @@ public class RunGatesScriptTests
     }
 
     [Fact]
+    public void The_self_test_has_the_case_of_a_CASE_FAIL_line_with_exit_code_0()
+    {
+        var script = ReadScript();
+
+        // Ticket 3.29 (retro D1): one case with a failed case in a self-test and in a pure check, both with exit code 0.
+        Assert.Single(Regex.Matches(script, Regex.Escape("Name = 'case-fail-exit-zero'")));
+
+        // The reason is built in two places only: the step selftests and the block of the pure checks.
+        Assert.Equal(2, Regex.Matches(script, Regex.Escape("the case \"{1}\" failed")).Count);
+    }
+
+    [Fact]
+    public void The_header_names_the_allowed_skips_and_no_longer_asks_for_no_skip_at_all()
+    {
+        // Ticket 3.29 (retro D1, D6): the green gate prints RUNNER check ... skipped=30, so the header must not promise skipped=0.
+        var script = ReadScript();
+        var end = script.IndexOf("\n#>", StringComparison.Ordinal);
+        Assert.True(end > 0, "the script must have a help block that ends with a line #>.");
+
+        // The lines of the help block are joined, so a sentence may be broken over two lines.
+        var help = Regex.Replace(script[..end], @"\s*\r?\n\s*", " ");
+
+        Assert.DoesNotContain("no test was skipped", help, StringComparison.Ordinal);
+        Assert.DoesNotContain("skipped=0", help, StringComparison.Ordinal);
+
+        const string sentence = "Exit code 0 = every step PASS and the line DOTNET has no failed and no skipped test; the allowed skips of check-checks-module (the reasons -NoDesktop and deferred DW-409, counted in the line RUNNER check) do not change it; 1 = anything else.";
+        Assert.Contains(sentence, help, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_report_lines_and_the_default_mutex_name_are_in_the_script()
     {
         var script = ReadScript();
