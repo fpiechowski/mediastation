@@ -4728,6 +4728,7 @@ severity: low
 reason: AD-22 każe uruchomić każdy check najwyżej raz na bieg, ze wszystkimi krokami. Ten check ma dwa tryby: przełączenia Netflix–Moonlight (bez parametru) i trzy awarie K, D, T (`-CrashRecovery`), a każdy bieg daje kroki drugiego trybu `NOT-APPLICABLE` bez powodu. Pozycje mają więc dwie wartości `run`. Decyzja (dwa biegi tego checku, połączenie wyników albo jeden tryb na bieg) należy do skryptu żywego biegu, nie do epiki mapy; zmiana checku na jeden bieg z oboma trybami zmienia to, co check robi (Boundaries epiki).
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
 status: open
+Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-22 („Jeden bieg na wywołanie”) rozstrzyga regułę: to samo wywołanie `run` biegnie najwyżej raz na bieg, a check z kilkoma trybami biegnie raz na każdy tryb z mapy; skrypt ocenia pozycję tylko z linii `STEP` wywołań z jej `run`. Dwie wartości `run` tego checku są więc zgodne z AD-22. Zostaje praca skryptu żywego biegu; status i właściciel bez zmian.
 
 ### DW-437: `check-netflix-preflight.ps1` w żywym biegu: bez `-NonInteractive` czeka na `Read-Host`, a z nim krok `sound` jest `NOT-APPLICABLE needs-person`, kod wyjścia 1.
 origin: 3.15 (kroki i mapa: check-netflix-preflight, -screens i -playback), 2026-12-05 (auto), Plan 3.15; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4774,6 +4775,7 @@ severity: low
 reason: AD-22 każe uruchomić każdy check najwyżej raz na bieg. Ten check ma trzy biegi: `-InjectHome` (`s10-shell-hung`, `s10-shell-top` bez człowieka; obce cele `NOT-APPLICABLE needs-person`), bez parametru (człowiek naciska Home po każdym sygnale; bez człowieka każde naciśnięcie czeka `-PressTimeoutSeconds` i daje FAIL `no action`) i `-Restore` (4 kroki `restore-*`). Skrypt żywego biegu musi wybrać `-InjectHome` i `-Restore` i nie może uruchomić biegu bez parametru bez człowieka; bieg z człowiekiem należy do L8. Ten sam kształt co DW-436.
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
 status: open
+Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-22 („Jeden bieg na wywołanie”): skrypt uruchamia `-InjectHome` i `-Restore` raz każde; wywołania, którego wszystkie pozycje mają `needsPerson` (bieg bez parametru), nie uruchamia, bo należy do L8. Zostaje praca skryptu żywego biegu; status i właściciel bez zmian.
 
 ### DW-442: Czytnik klas `Desktop` testu mapy czyta tylko nagłówek typu najwyższego poziomu: lista może różnić się od listy platformy testów.
 origin: 3.20 (pozycje desktop: i bijekcja w teście mapy), 2026-12-05 (auto), Plan 3.20; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4811,6 +4813,7 @@ severity: low
 reason: Strażnik czyta tylko `src/**/*.cs` i symbole z czytanych plików projektów. Nie widzi symbolu z linii poleceń (`-p:DefineConstants=` w `tools/package.ps1` albo w workflowach), z `Directory.Build.*` nad repo ani z pakietów NuGet, kodu generowanego (`obj/`, generatory źródeł), odczytu konfiguracji w czasie biegu (`AssemblyConfigurationAttribute`, `DebuggableAttribute`) ani atrybutu pochodnego od `ConditionalAttribute` w innym pliku (pomocnik w innym pliku, jak DW-407). Dyrektywa w literale wieloliniowym albo komentarzu blokowym jest widziana poprawnie (lekser), ale `#if` w nietypowej formie, której regex dyrektywy nie zna (np. znak spoza `[ \t]` przed `#`), nie. Strażnik nie czyta też `#define` i `#undef` symboli zależnych od konfiguracji (to nie jest rodzaj z AD-20), kodu C# poza `src/` (`tests/`, `tools/`). Dziś żaden przypadek nie występuje.
 owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
 status: open
+Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Konfiguracja”): lista rodzajów nie rośnie dla tych form; to luki kontraktu strażnika w rodzajach z listy. Miejsce takiej formy, gdy powstanie, idzie przez architekturę jak każde nowe miejsce. Status i właściciel bez zmian.
 
 ### DW-446: Strażnik konfiguracji (MSBuild) widzi tylko warunki i zbiór startowy pięciu właściwości.
 origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4820,6 +4823,7 @@ severity: low
 reason: Inne właściwości SDK zależne od konfiguracji (np. `DebuggerSupport`, domyślne `Publish*`) i warunki w plikach importowanych spoza `src/`, `tests/`, `tools/` i korzenia repo nie są widziane. Przekazanie `$(Configuration)` poza warunkiem (`Properties="Configuration=$(Configuration)"` i `-c $(Configuration)` w `BuildWeb`, `MediaStation.App.csproj` 88 i 91) z założenia nie jest miejscem. Inne pliki w stylu MSBuild (`.proj`, `.pubxml`, `.slnx`) nie są czytane, a wywód jest szeroki z założenia: bezwarunkowe `<DefineConstants>$(DefineConstants);X</DefineConstants>` robi z `X` symbol zależny od konfiguracji (kierunek bezpieczny, może dać hałas na liście). Dziś żaden przypadek nie występuje.
 owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
 status: open
+Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Konfiguracja”): lista rodzajów nie rośnie dla tych form; to luki kontraktu strażnika (warunek MSBuild na właściwości zależnej od konfiguracji). Status i właściciel bez zmian.
 
 ### DW-447: Strażnik konfiguracji (web) nie widzi zależności od trybu Vite poza `import.meta.env` i `process.env.NODE_ENV`.
 origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4829,6 +4833,7 @@ severity: low
 reason: Nie są widziane: `import.meta['env']`, `const { env } = import.meta`, `import.meta.hot` (tylko dev server), `apply: 'serve'|'build'` wtyczki Vite, `mode`/`command` w funkcji konfiguracji, `define` w Vite albo esbuild, podmiana `%MODE%`/`%DEV%` w HTML, `process.env['NODE_ENV']`, `const { NODE_ENV } = process.env`, inne klucze `process.env`; pliki `.html` nie są czytane (fikstury to zrzuty obcych stron). Dziś występuje jeden przypadek: wtyczka `devCsp` (`apply: 'serve'`) daje dev serverowi inny CSP niż bundle. To różnica „źródło shella” z AD-20, ale poza rodzajami z jego listy; czy rodzaje rosną, decyduje architektura (Winston).
 owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
 status: open
+Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Konfiguracja”) rozstrzyga część architektury: lista rodzajów rośnie o siódmy, „tryb Vite w pliku konfiguracji Vite” (`apply: 'serve'|'build'`, `command` albo `mode` w funkcji konfiguracji, `import.meta.hot`), z jednym miejscem: wtyczka `devCsp` (`apply: 'serve'`, różnica „źródło shella”). Pozostałe formy z tego wpisu (`import.meta['env']`, destrukturyzacja, `process.env['NODE_ENV']`, `define`, `%MODE%` w HTML) to luki kontraktu strażnika w rodzajach z listy. Zostaje ticket: strażnik zna siódmy rodzaj i ma wpis `devCsp` na liście `ConfigurationPlaces`; status bez zmian, właściciel do decyzji Leada (epika z wpisu jest zbudowana).
 
 ### DW-448: Linia `DOTNET-SDK version=` w raporcie bramki nie ma testu limitu 1 min, odpowiedzi z jedną linią niebędącą wersją ani prawdziwej gałęzi bez zaślepki.
 origin: 3.28 (raport bramki: wersja dotnet), 2026-12-05 (auto), Epic Lead (wpis zapisany przy scaleniu; plan 3.28 tylko go proponował); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4847,6 +4852,7 @@ severity: medium
 reason: Check ma trzy scenariusze (`-Target web`, `-Target foreground`, `-Target foreground -ForegroundApp moonlight`), a wszystkie 38 pozycji mapy ma `run` bez parametrów. Żywy bieg z tej wartości nie dojdzie do scenariuszy `foreground` i `foreground -ForegroundApp moonlight`. Ten sam kształt co DW-436 i DW-441. Dotyka też AD-22 („każdy check biegnie najwyżej raz na bieg, ze wszystkimi krokami”).
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-22 („Jeden bieg na wywołanie”, pole `run`): każdy scenariusz `-Target` dostaje w mapie swoją wartość `run`; pozycja kroku wspólnego dla kilku scenariuszy dostaje listę wywołań (seed: tablica tekstów w `run`, zmiana schematu i testu mapy) i ma wynik najgorszy z nich. Zostaje zmiana mapy, schematu i skryptu żywego biegu; status i właściciel bez zmian.
 
 ### DW-450: Zatrzymanie z tekstem „not applicable” po porażce produktu daje kroki `NOT-APPLICABLE` bez powodu.
 origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-2`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4856,6 +4862,7 @@ severity: medium
 reason: Każdy zatrzymany bieg z tekstem „not applicable” (no pageHello, no cdpConnected, no cards within Ns) daje kroki `NOT-APPLICABLE` bez powodu, a moduł przyjmuje pusty powód. Regresja shella, która zatrzyma stronę przed `pageHello`, da w żywym biegu `NOT-APPLICABLE`, nie FAIL. Zachowanie jest wierne staremu kodowi wyjścia 2. Żywy bieg musi rozstrzygnąć, czy `NOT-APPLICABLE` bez powodu jest zielone; znaczenie rozstrzyga AD-22 (Winston).
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-22 („Powód obowiązkowy”) rozstrzyga znaczenie: `NOT-APPLICABLE` bez powodu nie jest zielone. Skrypt żywego biegu daje takiej pozycji `fail` (seed powodu `no-reason`); zatrzymanie po porażce produktu to `FAIL` kroku, a nie „nie dotyczy”. Zostaje praca w checkach i w module przed pierwszym biegiem z `live_run = true`; status i właściciel bez zmian.
 
 ### DW-451: Wczesne wyjścia bez linii `STEP` poza DW-435 i DW-440.
 origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-3`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4874,6 +4881,7 @@ severity: medium
 reason: Szew „wynik kroku” ma 6 wzorów (3.10-3.19), `Write-MissingSteps` i `Stop-CouldNotRun` są skopiowane do 8 checków, regułę „tekst zatrzymania na powód `STEP`” ma 7 kopii (tylko 3 znają „limit was seen”), przerwany krok ma dwie oceny (3.10 `COULD-NOT-RUN`, 3.11-3.14 FAIL), a porządek po biegu ma trzy wzory. AD-22 chce powodów z zamkniętej listy w module. Poprawka to wspólny wzór w module (lekcja: pierwszy ticket powtarzanego wzoru daje go w module).
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-22 („Powód obowiązkowy”): `Write-StepResult` odrzuca pusty powód przy `NOT-APPLICABLE` i `COULD-NOT-RUN`, a tekst zatrzymania mapuje na powód jedna funkcja modułu (seed: `Get-StopReason`) w miejsce 7 kopii. Zostaje praca budowy; status i właściciel bez zmian.
 
 ### DW-453: Dwa czytniki AST `$Steps` i dwie reguły `excluded` się różnią; `excluded` i `needsPerson` przechodzą przy każdym statusie.
 origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-5`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
