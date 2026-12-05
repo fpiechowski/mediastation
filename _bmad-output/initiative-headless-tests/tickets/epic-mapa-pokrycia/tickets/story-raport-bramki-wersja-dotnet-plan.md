@@ -3,7 +3,7 @@ title: 'Raport bramki: wersja dotnet'
 type: feature
 ticket: 28
 created: '2026-12-05'
-status: in-review
+status: built
 baseline_revision: '5a5e63a854be7143681d4b08b5f09f9498d38f1c'
 route: full
 route_source: pinned
@@ -106,6 +106,30 @@ Dev 3.28, ALDER (płyta B760 Pro RS/D4), 2026-12-05. Commit kodu: `3320834208b2d
 
 ## Review Triage Log
 
+### 2026-12-05 — Review pass
+- verdicts: 20 findings — high 0, medium 0, low 18, false 1, maybe-false 1
+- findings:
+  - `[false]` `[reject]` BH1: wynik `Merge-StepLog` zanieczyści zwrot funkcji — `Merge-StepLog` ma w ciele tylko przypisanie, `WriteAllText` (void) i `Remove-Item`; nic nie trafia do strumienia wyjścia. Bieg bramki dał `DOTNET-SDK version=10.0.402`, jedną wartość.
+  - `[low]` `[reject]` BH2: brak przypadku `timeout` i `empty` — I/O Matrix planu ustala trzy przypadki; limit 1 min nie jest parametrem, więc test czasu trwałby minutę. Poprawka dodaje przypadki i zmienia liczbę 48 z AC; to więcej niż bezpośrednia poprawka, a błąd na tej ścieżce daje tylko `n/a`.
+  - `[low]` `[reject]` BH3: prawdziwa gałąź `dotnet --version` nigdy nie biegnie w `-SelfTest` — z założenia (Boundaries: w `-SelfTest` wywołanie idzie do zaślepki). Prawdziwą gałąź dowodzi AC 3: bieg `-Ref 3.28-dev-1` dał `10.0.402`, równe `dotnet --version`. Poprawka wymaga nowego parametru nadpisującego program.
+  - `[low]` `[reject]` BH4: nierówne asercje logu i plików tymczasowych — `Merge-StepLog` usuwa `.out`/`.err` (kod `Merge-StepLog`); asercja tekstu logu w `-missing` i `-garbage` to tylko diagnostyka, bez wpływu na wynik.
+  - `[low]` `[reject]` BH5: kruchy test tekstu (`Assert.Equal(2, ...)`, `Assert.Contains` powtarza `Assert.Single`) — kształt testu wynika z planu (zmienna nie wchodzi do werdyktu); zmiana nazwy zmiennej wymusi zmianę testu i to jest zamierzone.
+  - `[low]` `[patch]` BH6: nagłówek mówi „prints anything but one version line”, a kod daje `n/a` też dla jednej linii, która nie jest wersją — poprawiony tekst nagłówka na „does not print exactly one line that is a version”. Druga część (świeże wywołanie po krokach, zmienne środowiska) to decyzja ticketu („po krokach”), bez zmiany.
+  - `[low]` `[reject]` BH7: `n/a` ukrywa przyczynę na konsoli — intent: „Błąd odczytu daje `n/a`”, przyczyna w `dotnet-version.log`; sufiks zmieniłby format linii z AD-20.
+  - `[low]` `[patch]` BH8: `step-fail` nie sprawdza kolejności przed `GATE FAIL` — dodano `Order = @('MAP covered=', 'DOTNET-SDK version=10.0.999-stub', 'GATE FAIL')`. Część o jednokrotności linii odrzucona: linię pisze jedno `Write-Host`, a test tekstu liczy literał.
+  - `[low]` `[reject]` ECH1: brak przypadku `timeout` — jak BH2.
+  - `[maybe-false]` `[reject]` ECH2: po limicie wnuk może trzymać `.out.tmp`, odczyt rzuca i wynik to `n/a`, a log nie powstaje — `dotnet --version` nie startuje wnuków, a `Invoke-TimedChild` zatrzymuje drzewo. Gdyby tak było, wynik `n/a` jest właściwy; strata to tylko log (low).
+  - `[low]` `[reject]` ECH3: brak przypadku z pustym stdout lub jedną linią tekstu — jak BH2.
+  - `[low]` `[reject]` ECH4: nieznana nazwa przypadku daje po cichu `10.0.999-stub` — to zapisana decyzja planu (Design Notes, zaślepka wersji: `default`), tak jak w zaślepkach kroków.
+  - `[low]` `[reject]` ECH5: test tekstu zależy od nazwy `$sdkVersion` — jak BH5.
+  - `[low]` `[reject]` VG1: prawdziwa gałąź nie jest uruchamiana przez żaden test — jak BH3.
+  - `[low]` `[reject]` VG2: `dotnet-version-garbage` (dwie linie) nie sprawdza wyrażenia regularnego — wiersz „zły tekst” I/O Matrix ustala dwie linie; przypadek z jedną linią to nowy przypadek (jak BH2).
+  - `[low]` `[reject]` VG-other1: `dotnet-version-missing` nie sprawdza linii `could not start` w logu — diagnostyka; wynik `n/a` i `GATE PASS` są sprawdzone.
+  - `[low]` `[patch]` VG-other2: tylko `mutex-timeout` i `logdir-foreign` mają `Not = 'DOTNET-SDK version='` — dodano ten tekst do `Not` w `logdir-locked`, `logdir-unreadable`, `logdir-file` i `logdir-mutex` (ta sama gałąź could-not-run).
+  - `[low]` `[reject]` IA1: oczekiwanie żyje w biegu prawdziwej bramki, a testy ćwiczą zaślepkę — jak BH3; dowód prawdziwej gałęzi to AC 3.
+  - `[low]` `[reject]` IA2: kolejność w tekście skryptu, nie w raporcie — kolejność w raporcie sprawdzają `Order` w `all-pass`, `dotnet-version-error` i (po poprawce) `step-fail`; test tekstu jest dodatkową siatką, jak w teście `MAP`.
+  - `[low]` `[reject]` IA3: limit 1 min i błąd `Merge-StepLog` bez przypadku; `logdir-mutex` bez `Not` — limit i `Merge-StepLog` jak BH2 i ECH2; `logdir-mutex` poprawione w VG-other2.
+
 ## Design Notes
 
 - **Decyzja (2026-12-05 (auto), Plan 3.28): linia tuż przed `GATE`, po `MAP`.** Ticket mówi „przed `GATE`”, AD-20 stawia `MAP` „przed werdyktem”; obie reguły trzymają się, gdy linia SDK stoi między nimi. Inne linie raportu bez zmian, więc ich testy kolejności zostają zielone.
@@ -143,10 +167,28 @@ Dev 3.28, ALDER (płyta B760 Pro RS/D4), 2026-12-05. Commit kodu: `3320834208b2d
 - Parser PowerShell na `tools/run-gates.ps1` -- `0` błędów.
 - Bajty: trzy pliki kodu: 0 bajtów > 0x7F, bez BOM, 0 gołych LF, 0 gołych CR. `git diff 5a5e63a854be7143681d4b08b5f09f9498d38f1c --stat`: `tools/run-gates.ps1`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs` i ten plan.
 
+**Po poprawkach przeglądu (commit `104945db75a29809dd81451c7ef8c2d7cacdc9ed`; zmiana: tekst nagłówka, `Order` w `step-fail`, `Not` w czterech przypadkach could-not-run):**
+- Parser: `0` błędów. Bajty: bez zmian (ASCII, bez BOM, CRLF).
+- `-SelfTest` w Windows PowerShell 5.1 i w `pwsh` 7: kod 0, `SELFTEST PASS (48 cases)`. Logi: `%TEMP%\mediastation-briefs\3.28-dev-selftest-51-2.log`, `%TEMP%\mediastation-briefs\3.28-dev-selftest-7-2.log`.
+- Testy celowane (te same filtry): kod 0, 27 testów, 0 czerwonych, 0 pominiętych. Log: `%TEMP%\mediastation-briefs\3.28-dev-test-4.log`.
+- Pełna solucja i bramka nie biegły drugi raz: brief dopuszcza jeden bieg bramki, a poprawki zmieniły tylko komentarz nagłówka i asercje przypadków `-SelfTest` (żaden kod ścieżki biegu bramki); wynik pierwszego biegu (commit `3320834208b2d2fbe74d72dfcdebdc46436851c7`) zostaje dowodem AC 3 i AC 4.
+
 **Live (not-applicable: live checks off):**
 - Brak pozycji: ticket nie ma kryterium, które wymaga aplikacji, okna, zrzutu ekranu, logu działającej aplikacji ani żywego checku `tools/check-*.ps1`.
 
 ## Auto Run Result
+
+**Build 3.28 (Dev 3.28, 2026-12-05, ALDER), status `built`.**
+
+- Zmiana: `tools/run-gates.ps1` wypisuje jedną linię `DOTNET-SDK version=<x>` po `MAP` i przed `GATE PASS|FAIL`; wartość z jednego `dotnet --version` w katalogu repo (`n/a` przy każdym błędzie, bez wpływu na werdykt i kod wyjścia); log `dotnet-version.log`. Prawdziwa bramka (`-Ref 3.28-dev-1`): `DOTNET-SDK version=10.0.402`, `GATE PASS`, kod 0.
+- Pliki: `tools/run-gates.ps1` (funkcja `Get-DotnetSdkVersion`, wywołanie, nagłówek, 3 nowe przypadki `-SelfTest` i asercje w 5 istniejących); `RunGatesScriptTests.cs` (2 nowe testy); `RunGatesSelfTestTests.cs` (`MinimumCases = 48`); ten plan.
+- Przegląd (4 soczewki: blind-hunter, edge-case-hunter, verification-gap, intent-alignment; diff kodu, plan jako claims_file): 20 wierszy — high 0, medium 0, low 18, false 1, maybe-false 1. Poprawki (patch): 3 (tekst nagłówka, `Order` w `step-fail`, `Not` w czterech przypadkach could-not-run). Odroczone: 0. Odrzucone: 17, każde z powodem w `## Review Triage Log` (głównie: przypadki timeout/empty/jedna linia tekstu i prawdziwa gałąź poza zaślepką to decyzje planu, a prawdziwą gałąź dowodzi bieg bramki).
+- `followup_review_recommended: false` (0 poprawek `high`, 0 `medium`).
+- Weryfikacja: patrz `## Verification` (zapis biegu i zapis po poprawkach): self-test 5.1 i 7, testy celowane, pełna solucja 6278/0/0, jeden bieg bramki GATE PASS; wszystkie pozycje live `not-applicable` (`live checks off`).
+- Ryzyka resztkowe: brak testu limitu 1 min i jednej linii niebędącej wersją (decyzja planu, ścieżka daje tylko `n/a`); czas `-SelfTest` 282 s (5.1) i 298 s (7), czas przed zmianą nie zmierzony.
+- Otwarte dla góry: AD-20 „Raport bramki” nie wymienia linii `DOTNET-SDK version=`; zmiana architektury idzie do Initiative Leada (Winston), ten ticket jej nie robi. Propozycja wpisu długu `DW-NEW-3.28-1` (nie zapisana w `deferred-work.md`): testy limitu 1 min i jednej linii niebędącej wersją oraz test prawdziwej gałęzi z podstawionym programem (low).
+
+(zapis planowania poniżej)
 
 **Plan 3.28 (2026-12-05, ALDER), status `ready-for-dev`** (halt po planowaniu, zgodnie z wywołaniem `3.28 full. Halt after planning.`).
 
