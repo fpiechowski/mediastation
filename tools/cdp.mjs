@@ -1,5 +1,6 @@
-// The one raw CDP client of the tools (AD-19, DW-213): a thin client over the built-in `WebSocket` of Node, with no npm dependency.
-// Its types are in `cdp.d.mts` beside it. Not product code.
+// The raw CDP client of the tools (AD-19, DW-213): a thin client over the built-in `WebSocket` of Node, with no npm dependency.
+// Its types are in `cdp.d.mts` beside it. Not product code. `osk-overlay-probe/run.mjs` still has a client of its own (DW-213, DW-225);
+// the PowerShell checks have theirs (DW-404). This module is the one for the Node probes and for the L3 harness.
 //
 // Every client has a mode and there is no default: a missing mode or one outside `CDP_MODES` is an error before the socket opens.
 // The mode is the rule of the client, so a probe cannot do by accident what its mode forbids. A refused command throws in `send`
@@ -10,14 +11,15 @@
 //                   no `Input.*`; every other command goes through.
 //   fixture         The page under test (L3, AD-19). The client takes only `Fetch.enable` until its own `Fetch.enable` has been answered
 //                   without an error. That call must have a pattern `{ urlPattern: '*' }` for every resource type and the request stage,
-//                   so no request of the page leaves before it (the rest goes to `failRequest`). It is sent without a `sessionId`
+//                   so no request of the page is free before it. What the harness does with each paused request (`fulfillRequest` or
+//                   `failRequest`) and which target it opens are its own work (ticket 3); the client only holds the gate and the keys. It is sent without a `sessionId`
 //                   (the target of the client is the page); one with a `sessionId` goes out, but it does not open the gate.
 //                   `Fetch.disable` is refused. After the gate, `Input.dispatchKeyEvent` goes through only with a `params.code` in
 //                   `options.trustedKeys` (the names of the keys of the page: `Space`, `ArrowLeft`, `ArrowRight`); other `Input.*` is refused.
 //
 // The mode `account-read` (the list of paths, `Page.frameNavigated`) comes with ticket 12 of epic-kontrakt-strony-headless; until then
 // it is outside the list and refused.
-export const CDP_MODES = ['fixture', 'account-manual'];
+export const CDP_MODES = Object.freeze(['fixture', 'account-manual']);
 
 // Checks the mode and the options before anything else. Returns the set of trusted keys (empty outside `fixture`).
 function checkModeAndOptions(mode, options) {
@@ -94,6 +96,8 @@ export class Cdp {
       if (method.startsWith('Input.')) throw new Error('AD-19: account-manual sends no Input.*');
       return false;
     }
+    // A mode added to `CDP_MODES` gets its own rule here, never the one of `fixture` by default.
+    if (this.mode !== 'fixture') throw new Error(`cdp: no rule for the mode ${this.mode}`);
     if (method === 'Fetch.disable') throw new Error('AD-19: fixture never sends Fetch.disable');
     if (method === 'Fetch.enable') {
       if (!Array.isArray(params?.patterns) || !params.patterns.some(isGatePattern)) throw new Error("AD-19: fixture sends Fetch.enable only with a pattern { urlPattern: '*' } for every resource type at the request stage");

@@ -140,6 +140,39 @@ test('fixture on a stub: nothing but a Fetch.enable with the pattern of the gate
   });
 });
 
+test('fixture on a stub: a Fetch.enable that times out, loses the socket or fails to send leaves the gate shut', async () => {
+  const slow = fakeSocket();
+  const timed = new Cdp(slow, 'fixture');
+  await assert.rejects(timed.send('Fetch.enable', GATE, { timeoutMs: 20 }), /cdp timeout: Fetch.enable/);
+  assert.equal(timed.gate, 'closed');
+  assert.throws(() => timed.send('Page.navigate', { url: 'https://x/' }), /AD-19/);
+
+  const dropped = fakeSocket();
+  const lost = new Cdp(dropped, 'fixture');
+  const pending = lost.send('Fetch.enable', GATE);
+  assert.equal(lost.gate, 'waiting');
+  dropped.shut();
+  await assert.rejects(pending, /cdp closed/);
+  assert.equal(lost.gate, 'closed');
+
+  const broken = fakeSocket();
+  broken.send = () => {
+    throw new Error('socket went away');
+  };
+  const unsent = new Cdp(broken, 'fixture');
+  await assert.rejects(unsent.send('Fetch.enable', GATE), /socket went away/);
+  assert.equal(unsent.gate, 'closed');
+});
+
+test('fixture on a stub: an empty requestStage is the request stage, and one pattern of the gate in a list is enough', () => {
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws, 'fixture');
+  cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: '' }] });
+  cdp.send('Fetch.enable', { patterns: [{ urlPattern: 'https://a.test/*' }, { urlPattern: '*' }] });
+  assert.equal(ws.sent.length, 2);
+  assert.throws(() => cdp.send('Fetch.enable', { patterns: [null, { urlPattern: '*', resourceType: 'Script' }] }), /AD-19/);
+});
+
 // ── The fake WebSocket server ───────────────────────────────────────────────
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
