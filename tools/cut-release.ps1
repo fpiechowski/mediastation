@@ -84,13 +84,13 @@
     Touches no project repository, runs no gate (stand-in commands) and runs the real `tools/release-manifest.ps1`.
 
 .EXAMPLE
-    pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.3 -At 61d8fc1 -DryRun
+    pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.4 -At 61d8fc1 -DryRun
 
 .EXAMPLE
-    pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.3 -At 61d8fc1
+    pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.4 -At 61d8fc1
 
 .EXAMPLE
-    pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.3 -CheckRemote
+    pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.4 -CheckRemote
 
 .EXAMPLE
     pwsh -NoProfile -File tools/cut-release.ps1 -SelfTest
