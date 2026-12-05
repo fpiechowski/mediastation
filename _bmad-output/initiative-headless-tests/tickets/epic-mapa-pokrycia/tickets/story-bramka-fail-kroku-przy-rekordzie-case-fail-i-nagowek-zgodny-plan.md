@@ -3,14 +3,14 @@ title: 'Bramka: FAIL kroku przy rekordzie CASE FAIL i nagłówek zgodny z raport
 type: bugfix
 ticket: 29
 created: '2026-12-05'
-status: ready-for-dev
+status: built
 baseline_revision: '392aa434290c2cce29a7b546e90932851fa90899'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -74,12 +74,12 @@ Numery linii na `392aa434290c2cce29a7b546e90932851fa90899`. Maszyna planu: ALDER
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/run-gates.ps1` (`Get-StubScript`, `Invoke-SelfTest`) -- NAJPIERW: zaślepki i przypadek `case-fail-exit-zero` wg I/O Matrix (`Exit = 'nonzero'`; `Has`: `FAIL selftests `, `the case "stub-selftest-fail" failed`, `FAIL check-dpad-verdict [5.1] `, `the case "stub-case" failed`, `PASS check-dpad-verdict [7] `, `RUNNER selftest passed=2 failed=1 skipped=0`, `RUNNER check passed=13 failed=1 skipped=30`, `CHECKS runs=14 failed=1 desktopExcluded=16 deferred=14`, `GATE FAIL`; `Not`: `exit code`, `FAIL dotnet-test`, `FAIL check-dpad-verdict [7]`, `GATE PASS`; `FileHas` rekordu `"runner":"check","check":"check-dpad-verdict","edition":"5.1","case":"stub-case","result":"FAIL"`), komentarz nad przypadkiem (ticket 3.29, retro D1). Potem jeden bieg `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` na tym stanie: oczekiwany `FAIL selftest case-fail-exit-zero` i `SELFTEST FAIL (49 cases)`, reszta `PASS`; zapisać w planie nazwę przypadku i komunikaty asercji -- verify (1), czerwień przed zmianą.
-- [ ] `tools/run-gates.ps1` (`Get-CaseRecords`, `Invoke-GateStep`) -- `Fails` w `Get-CaseRecords`; w bloku `selftests` i w bloku `Pure` każdy element `Fails` to problem `<miejsce>: the case "<przypadek>" failed` w `$caseProblems`; komentarze (ticket 3.29, retro D1, „like Vitest and node”) -- verify (1), zieleń po zmianie.
-- [ ] `tools/run-gates.ps1` (nagłówek) -- linia 9 i 102 wg Design Notes; w opisie `cases.jsonl` (71–75) jedno zdanie: rekord `FAIL` kroku to FAIL tego kroku, także przy kodzie 0 -- verify (3).
-- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- nowy test `The_header_names_the_allowed_skips_and_no_longer_asks_for_no_skip_at_all`: tekst bloku pomocy (od początku pliku do pierwszej linii `#>`) nie zawiera `no test was skipped` ani `skipped=0`; zawiera zdanie kodu wyjścia z Design Notes (literał od `Exit code 0 = every step PASS` do `1 = anything else.` jako jeden `Assert.Contains`, po złączeniu linii pomocy przez usunięcie `\r`, `\n` i wcięć: patrz Design Notes) oraz `-NoDesktop` i `deferred DW-409` w tym zdaniu. Nowy test `The_self_test_has_the_case_of_a_CASE_FAIL_line_with_exit_code_0`: `Assert.Single` na `Name = 'case-fail-exit-zero'` oraz literał `the case "{1}" failed` w skrypcie dokładnie 2 razy (blok `selftests` i blok `Pure`) -- verify (3).
-- [ ] `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- `MinimumCases = 49`, komentarz: „ticket 3.29: one new case (case-fail-exit-zero)” na początku historii -- dolna granica liczby przypadków.
-- [ ] Ten plan -- zapis poleceń, kodów wyjścia, commitów, liczby testów, czasu `-SelfTest` i ścieżek logów w `## Verification` -- verify (2), (4).
+- [x] `tools/run-gates.ps1` (`Get-StubScript`, `Invoke-SelfTest`) -- NAJPIERW: zaślepki i przypadek `case-fail-exit-zero` wg I/O Matrix (`Exit = 'nonzero'`; `Has`: `FAIL selftests `, `the case "stub-selftest-fail" failed`, `FAIL check-dpad-verdict [5.1] `, `the case "stub-case" failed`, `PASS check-dpad-verdict [7] `, `RUNNER selftest passed=2 failed=1 skipped=0`, `RUNNER check passed=13 failed=1 skipped=30`, `CHECKS runs=14 failed=1 desktopExcluded=16 deferred=14`, `GATE FAIL`; `Not`: `exit code`, `FAIL dotnet-test`, `FAIL check-dpad-verdict [7]`, `GATE PASS`; `FileHas` rekordu `"runner":"check","check":"check-dpad-verdict","edition":"5.1","case":"stub-case","result":"FAIL"`), komentarz nad przypadkiem (ticket 3.29, retro D1). Potem jeden bieg `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` na tym stanie: oczekiwany `FAIL selftest case-fail-exit-zero` i `SELFTEST FAIL (49 cases)`, reszta `PASS`; zapisać w planie nazwę przypadku i komunikaty asercji -- verify (1), czerwień przed zmianą.
+- [x] `tools/run-gates.ps1` (`Get-CaseRecords`, `Invoke-GateStep`) -- `Fails` w `Get-CaseRecords`; w bloku `selftests` i w bloku `Pure` każdy element `Fails` to problem `<miejsce>: the case "<przypadek>" failed` w `$caseProblems`; komentarze (ticket 3.29, retro D1, „like Vitest and node”) -- verify (1), zieleń po zmianie.
+- [x] `tools/run-gates.ps1` (nagłówek) -- linia 9 i 102 wg Design Notes; w opisie `cases.jsonl` (71–75) jedno zdanie: rekord `FAIL` kroku to FAIL tego kroku, także przy kodzie 0 -- verify (3).
+- [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- nowy test `The_header_names_the_allowed_skips_and_no_longer_asks_for_no_skip_at_all`: tekst bloku pomocy (od początku pliku do pierwszej linii `#>`) nie zawiera `no test was skipped` ani `skipped=0`; zawiera zdanie kodu wyjścia z Design Notes (literał od `Exit code 0 = every step PASS` do `1 = anything else.` jako jeden `Assert.Contains`, po złączeniu linii pomocy przez usunięcie `\r`, `\n` i wcięć: patrz Design Notes) oraz `-NoDesktop` i `deferred DW-409` w tym zdaniu. Nowy test `The_self_test_has_the_case_of_a_CASE_FAIL_line_with_exit_code_0`: `Assert.Single` na `Name = 'case-fail-exit-zero'` oraz literał `the case "{1}" failed` w skrypcie dokładnie 2 razy (blok `selftests` i blok `Pure`) -- verify (3).
+- [x] `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- `MinimumCases = 49`, komentarz: „ticket 3.29: one new case (case-fail-exit-zero)” na początku historii -- dolna granica liczby przypadków.
+- [x] Ten plan -- zapis poleceń, kodów wyjścia, commitów, liczby testów, czasu `-SelfTest` i ścieżek logów w `## Verification` -- verify (2), (4).
 
 **Acceptance Criteria:**
 - Given stan z przypadkiem `case-fail-exit-zero` i bez nowej reguły, when biegnie `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest`, then wyjście ma `FAIL selftest case-fail-exit-zero` i `SELFTEST FAIL (49 cases)`, a plan zapisuje nazwę przypadku i komunikaty asercji (co najmniej `expected an exit code other than 0` i `missing: FAIL selftests `).
@@ -91,9 +91,41 @@ Numery linii na `392aa434290c2cce29a7b546e90932851fa90899`. Maszyna planu: ALDER
 
 ## Implementation Notes
 
+Dev 3.29, 2026-12-05, maszyna ALDER (`ALDER`, płyta B760 Pro RS/D4, Windows 11 Home). Baza `392aa434290c2cce29a7b546e90932851fa90899`; `git merge-base --is-ancestor` kod 0.
+
+- Kolejność: czerwień najpierw. Dodano zaślepki (`Get-StubScript`: gałąź `selftests`, edycja `7`, `CASE FAIL stub-selftest-fail`; gałąź czystego checku, `check-dpad-verdict [5.1]`, `CASE FAIL stub-case`, kod 0) i przypadek `case-fail-exit-zero` bez reguły. Potem `Get-CaseRecords` zwraca `Fails`, a bloki `selftests` i `Pure` w `Invoke-GateStep` dodają problem `<miejsce>: the case "<przypadek>" failed` do `$caseProblems`.
+- Nagłówek: linia 9 i zdanie kodu wyjścia (dawna linia 102) wg Design Notes (dev użył dokładnie brzmienia z Design Notes, zdanie kodu wyjścia w jednej linii); w opisie `cases.jsonl` jedno nowe zdanie o rekordzie `FAIL`.
+- Testy C#: `The_self_test_has_the_case_of_a_CASE_FAIL_line_with_exit_code_0` i `The_header_names_the_allowed_skips_and_no_longer_asks_for_no_skip_at_all` w `RunGatesScriptTests.cs`; `MinimumCases = 49` i komentarz w `RunGatesSelfTestTests.cs`.
+- Niespodzianka (narzędzie): dwa razy `Edit` obciął końcową spację w tekście zamiennym (`$seen =New-Object`, `Seed =the state`). Przegląd (Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment) znalazł to; poprawione w commicie `e4d143d`. Sprawdzono bajty po poprawce: ASCII, CRLF, bez BOM.
+- Czerwień przed zmianą reguły: wyjście `RUNNER selftest passed=2 failed=1 skipped=0` było już w starym kodzie (rekord `FAIL` liczy się w `RUNNER`); brakowało tylko `FAIL <krok>` i `GATE FAIL`. To zgodne z retro D1 (`RUNNER selftest failed=1` i `GATE PASS`).
+- Pełna bramka (`run-gates.ps1` bez `-SelfTest`) nie biegła: brief etapu tego zakazuje, Epic Lead uruchamia bramkę scalania. Brak nowego wpisu `deferred-work.md` (żaden `DW-NEW-3.29-<k>`).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-05 — Review pass
+- verdicts: 19 findings — high 0, medium 0, low 15, false 4, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind Hunter: `$seen =New-Object` i `Seed =the state` — przypadkowa zmiana białych znaków w dwóch istniejących liniach — Edit obciął końcową spację; przywrócone w `e4d143d`.
+  - `[false]` `[reject]` Blind Hunter: powód „the case ... failed” pojawia się też przy kodzie różnym od 0 (`pure-fail`) — to jest wymaganie macierzy I/O (wiersz 3: „powód ma teraz też linię `the case "stub-case" failed`”); `pure-fail` biegnie i jest `PASS` w obu edycjach.
+  - `[low]` `[reject]` Blind Hunter: brak pokrycia edycji 5.1 samego self-testu i edycji 7 czystego checku w jednym przypadku — plan wybrał jeden przypadek na oba rodzaje kroków (Design Notes, `(auto)`); dodatkowe przypadki zmieniają liczbę przypadków poza granicę „jeden nowy”.
+  - `[low]` `[reject]` Blind Hunter: oczekiwane teksty z liczbami (`passed=13`, `skipped=30`) i testy tekstu skryptu są kruche — ten sam wzór mają sąsiednie przypadki (`no-deferred-line`); plan wprost każe użyć tych liczb.
+  - `[low]` `[reject]` Blind Hunter: nowa reguła nie jest w zdaniach kodu wyjścia nagłówka — jest w akapicie `cases.jsonl` (plan, zadanie 3); zdanie kodu wyjścia mówi „every step PASS”, a krok z `CASE FAIL` nie jest PASS.
+  - `[false]` `[reject]` Blind Hunter: test cytuje D6, a skrypt nie — D6 to poprawka brzmienia nagłówka; ta zmiana jest w liniach 9 i 102; `.github/` i `ci.yml` są poza zakresem (Never).
+  - `[false]` `[reject]` Blind Hunter: `Fails` bez testu spójności z rekordami — `Fails` i `Records` powstają w tej samej pętli po `$seen.Add`; powtórzona nazwa idzie do `continue` przed obiema.
+  - `[low]` `[patch]` Blind Hunter: niejasny komentarz „the code stays 0 in this branch” — zmieniony na „only the case pure-fail sets the code 1 in this branch” (`e4d143d`).
+  - `[low]` `[patch]` Edge Case Hunter: `$seen =New-Object` — jak pierwszy wiersz, ta sama przyczyna; poprawione.
+  - `[low]` `[patch]` Edge Case Hunter: `Seed =the state` — jak pierwszy wiersz, ta sama przyczyna; poprawione.
+  - `[low]` `[reject]` Edge Case Hunter: `Join-Problems` pokazuje 5 problemów, więc przy ≥5 wcześniejszych powód `CASE FAIL` może zniknąć za „and N more” — krok i tak ma FAIL; kolejność problemów zmienia się tylko przy przeładowaniu, a poprawka (zmiana kolejności) dodaje złożoność.
+  - `[low]` `[reject]` Edge Case Hunter: plik `*.out.txt` bez nazwy `<check>-<edition>.out.txt` jest pomijany bez komunikatu — stare zachowanie pętli (też dla pominięć i złych linii), nie ta zmiana; poprawka wymaga nowej reguły.
+  - `[low]` `[patch]` Verification Gap: `$seen =New-Object` (Other findings) — ta sama przyczyna co wiersz 1; poprawione.
+  - `[low]` `[patch]` Verification Gap: `Seed =the state` (Other findings) — ta sama przyczyna co wiersz 1; poprawione.
+  - `[false]` `[reject]` Intent Alignment: reguła czyta rekordy z pamięci (z parsowania logu kroku), a nie z pliku `cases.jsonl` — to decyzja `(auto)` planu (Design Notes): rekordy kroku to dokładnie te, które krok zapisuje; plik jest wspólny.
+  - `[low]` `[reject]` Intent Alignment: testy używają zaślepek, nie prawdziwych self-testów — plan wymaga testu bramki na zaślepkach (AC 1, 2); prawdziwe self-testy są w kroku `selftests` pełnej bramki (Epic Lead).
+  - `[low]` `[reject]` Intent Alignment: test tekstu sprawdza napisy, nie zachowanie — plan wprost zleca testy tekstu (zadanie 4); zachowanie sprawdza przypadek self-testu.
+  - `[low]` `[reject]` Intent Alignment: linia 9 nie ma twierdzenia przypiętego dodatnim testem, a oba zdania używają innych słów o dozwolonych pominięciach — plan przypina tylko zdanie kodu wyjścia; linia 9 ma te same słowa kluczowe (`-NoDesktop`, `deferred DW-409`); słowa różnią się tylko stylem.
+  - `[low]` `[patch]` Intent Alignment: dwie przypadkowe zmiany białych znaków poza zakresem — ta sama przyczyna co wiersz 1; poprawione.
 
 ## Design Notes
 
@@ -125,6 +157,16 @@ Numery linii na `392aa434290c2cce29a7b546e90932851fa90899`. Maszyna planu: ALDER
 - `pwsh -NoProfile -Command '$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path tools/run-gates.ps1), [ref]$null, [ref]$e); $e.Count'` -- expected: `0`.
 - Bajty: trzy zmienione pliki kodu bez bajtu > 0x7F, bez BOM, każde `\n` po `\r`; `git diff 392aa434290c2cce29a7b546e90932851fa90899 --stat` -- expected: tylko `tools/run-gates.ps1`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs` i ten plan.
 
+**Zapis biegów (Dev 3.29, ALDER, 2026-12-05).** Commity kodu: `c46e01fb07fd740478f5474dc6445cc6c136406c` (zmiana + testy) i `e4d143d830fb3a8c14666d26d3f0374f7f779b7c` (poprawka z przeglądu: dwie spacje i jeden komentarz). Logi w `%TEMP%\mediastation-briefs\`.
+- Czerwień przed zmianą reguły: `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` na `a9462a87b3723983f6af77a0604b77d71a13f362` z niezatwierdzonymi zaślepkami i przypadkiem (bez reguły). Kod 1, 308 s, log `3.29-dev-selftest-red.log`. Czerwony przypadek: `case-fail-exit-zero`. Linia: `FAIL selftest case-fail-exit-zero: exit 0, GATE PASS`. Komunikaty asercji: `expected an exit code other than 0`; `missing: FAIL selftests `; `missing: the case "stub-selftest-fail" failed`; `missing: FAIL check-dpad-verdict [5.1] `; `missing: the case "stub-case" failed`; `missing: CHECKS runs=14 failed=1 desktopExcluded=16 deferred=14`; `missing: GATE FAIL`; `unexpected: GATE PASS`; ostatnia linia `RUNNER selftest passed=2 failed=1 skipped=0`. Reszta `PASS`, ostatnia linia `SELFTEST FAIL (49 cases)`. (`RUNNER selftest ... failed=1` było już w starym kodzie: to ten sam objaw co w retro D1.)
+- Zieleń po zmianie, na `c46e01f`: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` kod 0, 301 s, `SELFTEST PASS (49 cases)` (`3.29-dev-selftest-51-1.log`); `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` kod 0, 308 s, `SELFTEST PASS (49 cases)` (`3.29-dev-selftest-7-1.log`). Linie `PASS selftest case-fail-exit-zero`, `pure-fail`, `case-skip`, `all-pass` są w obu logach.
+- `dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&FullyQualifiedName~RunGatesScriptTests"` na `c46e01f`: kod 0, total 28, failed 0, skipped 0 (`3.29-dev-test-1.log`). Dwa nowe testy osobno (`--no-build`, filtr po nazwach): kod 0, total 2, failed 0 (`3.29-dev-test-2.log`): `The_self_test_has_the_case_of_a_CASE_FAIL_line_with_exit_code_0`, `The_header_names_the_allowed_skips_and_no_longer_asks_for_no_skip_at_all`.
+- `dotnet test --filter "Category!=Desktop"` (cała solucja) na `c46e01f`: kod 0, 324 s, total 6280, failed 0, skipped 0; 0 czerwonych testów (`3.29-dev-test-3.log`).
+- Po poprawce z przeglądu, na `e4d143d`: `powershell ... -SelfTest` kod 0, 285 s, `SELFTEST PASS (49 cases)` (`3.29-dev-selftest-51-2.log`); `pwsh ... -SelfTest` kod 0, 305 s, `SELFTEST PASS (49 cases)` (`3.29-dev-selftest-7-2.log`); `dotnet test --filter "Category!=Desktop"` kod 0, 324 s, total 6280, failed 0, skipped 0 (`3.29-dev-test-4.log`). (Drugi pełny bieg tylko dlatego, że kod zmienił się po przeglądzie.)
+- Parser PowerShell na `e4d143d`: `pwsh -NoProfile -Command '...ParseFile...; $e.Count'` wypisał `0`.
+- Bajty na `e4d143d`: `tools/run-gates.ps1`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`: najwyższy bajt 125 (ASCII), bez BOM, 0 samotnych `\n`. `git diff 392aa434290c2cce29a7b546e90932851fa90899 --stat`: tylko te trzy pliki i ten plan.
+- Pełna bramka (`tools/run-gates.ps1 -Ref ...`): nie biegła, brief etapu tego zakazuje (bramkę scalania uruchamia Epic Lead). AC 5 zostaje dla niego; reguła nie czerwieni zielonej bramki 3.28 (`RUNNER selftest failed=0`, `RUNNER check failed=0`: brak rekordów `FAIL`), a przypadek `all-pass` jest zielony.
+
 **Live (not-applicable: live checks off):**
 - Brak pozycji: ticket nie ma kryterium, które wymaga aplikacji, okna, zrzutu ekranu, logu działającej aplikacji ani żywego checku `tools/check-*.ps1`.
 
@@ -137,3 +179,14 @@ Numery linii na `392aa434290c2cce29a7b546e90932851fa90899`. Maszyna planu: ALDER
 - Testy: w etapie planu nie biegły (brak zmiany kodu). Baza `392aa434290c2cce29a7b546e90932851fa90899`, drzewo czyste, maszyna ALDER.
 - Czas bramki: bez nowego kroku; `-SelfTest` +1 przypadek (szacunek 5–8 s na edycję).
 - Bez nowego wpisu `deferred-work.md`. Otwarte DW-429..DW-433 bez zmian (brief).
+
+**Dev 3.29 (2026-12-05, ALDER), status `built`.**
+
+- Zmiana: rekord `CASE FAIL` kroku `selftests` i kroku czystego checku jest FAIL tego kroku także przy kodzie 0 (`Get-CaseRecords` zwraca `Fails`; powód `<miejsce>: the case "<przypadek>" failed`). Nagłówek `tools/run-gates.ps1` opisuje warunek kodu 0 bez „no test was skipped” i bez `skipped=0` i wymienia dozwolone pominięcia (`-NoDesktop`, `deferred DW-409`).
+- Pliki: `tools/run-gates.ps1` (reguła, zaślepki, przypadek `case-fail-exit-zero`, nagłówek); `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` (dwa nowe testy); `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` (`MinimumCases = 49`). Commity: `c46e01fb07fd740478f5474dc6445cc6c136406c`, `e4d143d830fb3a8c14666d26d3f0374f7f779b7c`.
+- Przegląd (thorough, 4 soczewki): 19 wyników — low 15, false 4. Łatki: 6 wierszy o jednej przyczynie (dwie spacje obcięte przez narzędzie) i jeden komentarz zaślepki, w `e4d143d`. Odrzucone: 12, z powodami w `## Review Triage Log`. Odroczone: 0.
+- Audyt macierzy I/O: wiersz 1 pokrywa `all-pass` (zielony), wiersz 2 `case-fail-exit-zero`, wiersz 3 `pure-fail`, wiersz 4 zapis czerwieni wyżej; każdy przypadek biegł i przeszedł w obu edycjach.
+- Wniosek o niezależny przegląd (`followup_review_recommended`): `false`. Łatki: 0 `high`, 0 `medium`, 7 `low` (6 wierszy tej samej przyczyny i komentarz).
+- Weryfikacja: polecenia, kody wyjścia i commity w `## Verification`. Pozycje żywe: `not-applicable`, powód `live checks off` / `verification stage off`. Pełna bramka nie biegła (brief).
+- Ryzyka: AC 5 (`GATE PASS` pełnej bramki) czeka na bramkę scalania Epic Leada. Powód `CASE FAIL` może zniknąć za „and N more” przy 5 lub więcej problemach kroku (wiersz odrzucony, `low`).
+- Nie zmieniano: `deferred-work.md`, pól trackera, `AGENTS.md`, `_bmad/custom/`, `.github/`; DW-429..DW-433 otwarte.
