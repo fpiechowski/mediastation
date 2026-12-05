@@ -3,7 +3,7 @@ title: 'Build `rc` sprawdza prawdziwy `config\` urządzenia bez uruchamiania apl
 type: feature
 ticket: '34'
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: '8517fb852d0ab31c025cd17693cc3e0767bd4a40'
 route: full
 route_source: pinned
