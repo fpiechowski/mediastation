@@ -4802,3 +4802,30 @@ reason: Pod `cmd.exe` żyją zawsze dwa procesy: `conhost.exe` i `PING.EXE`. Pie
 owner: backlog
 status: done 2026-12-05
 resolution: backlog-35
+
+### DW-NEW-3.24-1: Strażnik konfiguracji (C#) nie widzi miejsc zależnych od konfiguracji spoza swojego kontraktu.
+origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
+severity: low
+reason: Strażnik czyta tylko `src/**/*.cs` i symbole z czytanych plików projektów. Nie widzi symbolu z linii poleceń (`-p:DefineConstants=` w `tools/package.ps1` albo w workflowach), z `Directory.Build.*` nad repo ani z pakietów NuGet, kodu generowanego (`obj/`, generatory źródeł), odczytu konfiguracji w czasie biegu (`AssemblyConfigurationAttribute`, `DebuggableAttribute`) ani atrybutu pochodnego od `ConditionalAttribute` w innym pliku (pomocnik w innym pliku, jak DW-407). Dyrektywa w literale wieloliniowym albo komentarzu blokowym jest widziana poprawnie (lekser), ale `#if` w nietypowej formie, której regex dyrektywy nie zna (np. znak spoza `[ \t]` przed `#`), nie. Dziś żaden przypadek nie występuje.
+owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
+status: open
+
+### DW-NEW-3.24-2: Strażnik konfiguracji (MSBuild) widzi tylko warunki i zbiór startowy pięciu właściwości.
+origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
+severity: low
+reason: Inne właściwości SDK zależne od konfiguracji (np. `DebuggerSupport`, domyślne `Publish*`) i warunki w plikach importowanych spoza `src/`, `tests/`, `tools/` i korzenia repo nie są widziane. Przekazanie `$(Configuration)` poza warunkiem (`Properties="Configuration=$(Configuration)"` i `-c $(Configuration)` w `BuildWeb`, `MediaStation.App.csproj` 88 i 91) z założenia nie jest miejscem. Dziś żaden przypadek nie występuje.
+owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
+status: open
+
+### DW-NEW-3.24-3: Strażnik konfiguracji (web) nie widzi zależności od trybu Vite poza `import.meta.env` i `process.env.NODE_ENV`.
+origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`, `web/shell/vite.config.ts` (`devCsp`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
+severity: low
+reason: Nie są widziane: `import.meta['env']`, `const { env } = import.meta`, `import.meta.hot` (tylko dev server), `apply: 'serve'|'build'` wtyczki Vite, `mode`/`command` w funkcji konfiguracji, `define` w Vite albo esbuild, podmiana `%MODE%`/`%DEV%` w HTML, inne klucze `process.env`; pliki `.html` nie są czytane (fikstury to zrzuty obcych stron). Dziś występuje jeden przypadek: wtyczka `devCsp` (`apply: 'serve'`) daje dev serverowi inny CSP niż bundle. To różnica „źródło shella” z AD-20, ale poza rodzajami z jego listy; czy rodzaje rosną, decyduje architektura (Winston).
+owner: epic-mapa-pokrycia (Epic Lead decyduje; zmiana listy rodzajów idzie przez architekturę, AD-20)
+status: open
