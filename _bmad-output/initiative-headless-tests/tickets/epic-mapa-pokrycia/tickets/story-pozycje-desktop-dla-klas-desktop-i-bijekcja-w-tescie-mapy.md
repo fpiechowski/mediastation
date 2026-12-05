@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-64"
 remote: "nimbalyst://MED-64"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Pozycje desktop: dla klas Desktop i bijekcja w teście mapy

@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-59"
 remote: "nimbalyst://MED-59"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kroki i mapa: check-netflix-preflight, -screens i -playback

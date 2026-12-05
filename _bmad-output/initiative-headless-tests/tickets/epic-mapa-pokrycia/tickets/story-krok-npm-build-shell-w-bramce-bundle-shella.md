@@ -8,7 +8,7 @@ hitl: false
 risk: low
 tracker_id: "MED-67"
 remote: "nimbalyst://MED-67"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Krok npm-build-shell w bramce (bundle shella)

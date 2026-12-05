@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-53"
 remote: "nimbalyst://MED-53"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kroki i mapa: check-browserhost-e2e i -adopt

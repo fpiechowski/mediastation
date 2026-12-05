@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-56"
 remote: "nimbalyst://MED-56"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kroki i mapa: check-smoke i check-supervise
