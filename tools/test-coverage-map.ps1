@@ -28,20 +28,31 @@
     `<check>#<case>`. A name of a runner without an inventory file is `no inventory for runner <runner>` (the gate writes vitest-edge.jsonl only when it has the step npm-test-edge), and a run without
     -InventoryDir has none for any runner. A line of an inventory file that is not a record of its runner is `FAIL inventory: <file> line <n> ...`. All comparisons are ordinal.
 
-    Not checked yet: the items `desktop:` against their source (3.20, 3.21), a call of Write-StepResult for each step and a check without `$Steps` (3.22). An item `desktop:` gets the schema check only.
+    Not checked yet: the items `desktop:check-<check>#<case>` against their source (3.21), a call of Write-StepResult for each step and a check without `$Steps` (3.22). Such an item gets the schema check only.
+
+    Desktop classes (ticket 3.20, AD-22): the map has one item `desktop:<full class name>` for each test class with [Trait("Category", "Desktop")] in the tests folder (-TestsDir), and each other item
+    `desktop:<x>` has such a class (bijection). The reader is a port of the reader of DesktopTraitGuardTests: it reads the *.cs files below -TestsDir (not the paths with a segment bin or obj), blanks the
+    comments and the text of the literals with a lexer of C#, and takes each type of the top level whose header (the text before the declaration, after the last ; { or }) has the trait. The full name is
+    the namespace (file-scoped or block) and the name of the type. Two lines are new: `FAIL desktop:<name>: the class has the Desktop trait (<path>) but no item in the map` and
+    `FAIL desktop:<x>: the item has no class with the Desktop trait in the tests`. A folder of the tests that is not there is `FAIL map: the folder of the tests <dir> does not exist`. A file that
+    cannot be read is `FAIL tests: <path> is not readable: <message>` (here <where> is `tests`). The ids `desktop:check-<check>#<case>` are not judged here (ticket 3.21).
 
     Output: one line `FAIL <where>: <problem>` for each problem (<where> is the id of an item, the name of a check without .ps1, or `map`), then
     `MAP covered=<n> live-only=<n> gap=<n>` (when the map parses and `items` is an array), then `MAPTEST PASS` or `MAPTEST FAIL: <n> problems`.
     Exit code 0 only without a problem, else 1. A gap in the map (`gap` items) is not a problem.
 
     -SelfTest runs the cases of the I/O matrix on a copy of the map and on fake checks in a temporary folder (never on the file of the repository, nor on a real inventory) and prints
-    `PASS <case>` or `FAIL <case>` for each, then `SELFTEST PASS: <n> cases` or `SELFTEST FAIL: <k> of <n> cases`.
+    `PASS <case>` or `FAIL <case>` for each, then `SELFTEST PASS: <n> cases` or `SELFTEST FAIL: <k> of <n> cases`. The cases `reader-` (ticket 3.20) run the reader of the Desktop classes on a C# source
+    in memory, with no map and no folder. A fixture case has a tests folder of its own (`<case>\tests`) with the C# files that the case gives; the other cases read the tests folder of the repository.
 
 .PARAMETER MapPath
     The map file (default: coverage-map.json beside this script).
 
 .PARAMETER ToolsDir
     The folder with the files check-*.ps1 (default: the folder of this script).
+
+.PARAMETER TestsDir
+    The folder with the test sources, *.cs below it (default: the folder `tests` beside the folder of this script, that is the `tests` folder of the repository). Ticket 3.20.
 
 .PARAMETER InventoryDir
     The inventory folder of a gate run, <LogDir>\inventory (ticket 3.5). Without it, every name of a covered item is `no inventory for runner <runner>`.
@@ -59,6 +70,7 @@
 param(
     [string]$MapPath = '',
     [string]$ToolsDir = '',
+    [string]$TestsDir = '',
     [string]$InventoryDir = '',
     [switch]$SelfTest
 )
@@ -66,6 +78,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($MapPath -eq '') { $MapPath = Join-Path $PSScriptRoot 'coverage-map.json' }
 if ($ToolsDir -eq '') { $ToolsDir = $PSScriptRoot }
+if ($TestsDir -eq '') { $TestsDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'tests' }
 
 $itemFields = @('id', 'status', 'tests', 'reason', 'owner', 'excluded', 'needsPerson', 'run')
 $statuses = @('covered', 'live-only', 'gap')
@@ -74,6 +87,12 @@ $ownerPattern = '^(epic-[a-z0-9][a-z0-9-]*|[0-9]+\.[0-9]+|backlog-[0-9]+)\z'
 $stepIdPattern = '^[0-9A-Za-z][0-9A-Za-z-]*\z'
 $checkItemPattern = '^(check-[a-z0-9-]+)#([0-9A-Za-z][0-9A-Za-z-]*)\z'
 $desktopItemPattern = '^desktop:\S+\z'
+# Ticket 3.20: the ids of the cases of a check on the desktop (`desktop:check-<check>#<case>`) have the schema check only; ticket 3.21 gives them a bijection.
+$desktopCaseIdPattern = '^desktop:check-[a-z0-9-]+#'
+# Ticket 3.20: the patterns of the reader of the Desktop classes, the same as DesktopTraitGuardTests (TypeDeclaration, DesktopTrait).
+$typeDeclarationPattern = '\b(?:record\s+(?:class|struct)|record|class|struct|interface|enum)\s+(?<name>@?[A-Za-z_]\w*)'
+$desktopTraitPattern = '\bTrait(?:Attribute)?\s*\(\s*"Category"\s*,\s*"Desktop"\s*\)'
+$namespacePattern = '\bnamespace\s+([A-Za-z_][\w.]*)\s*([;{])'
 # Ticket 3.5 (AD-22, "Inventory of the gate"): the forms of the test ids that the map test checks, the results of an inventory record and the two editions of a self-test.
 $dotnetIdPattern = '^[^\s()\[\]]+\.[^\s()\[\]]+\.[^\s()\[\]]+\z'
 # Ticket 3.6: `<path>#<name>` of vitest, vitest-edge and node: a path below its base (no drive letter, no leading `/`, no `\`, no `#`), then `#` and a name that is not empty and has no white space at its ends.
@@ -330,10 +349,329 @@ function Get-InventoryNameProblem {
     return ''
 }
 
+# Ticket 3.20 (AD-22, R1): the reader of the test classes with the Desktop trait. It is a port of the reader of DesktopTraitGuardTests.cs (Lexer, FindTypes, HeaderBefore and the top-level
+# rule of Analyze) to PowerShell: the map test has no parser of C# in Windows PowerShell 5.1, so the lexer is a loop over the characters. It works on text, so the self-test gives it a source in memory.
+# The state of the lexer is in the script variables lexSource, lexLength, lexPos, lexCode and lexFull; each call of ConvertTo-CSharpViews sets them again.
+$lexCodeStops = [char[]]@('/', "'", '"', '$', '@')
+$lexHoleStops = [char[]]@('/', "'", '"', '$', '@', '{', '}')
+$bracesStops = [char[]]@('{', '}')
+$typeBodyStops = [char[]]@('(', ')', ';', '{')
+$headerStops = [char[]]@(';', '{', '}')
+$desktopClassCache = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::OrdinalIgnoreCase)
+
+function Clear-LexRange {
+    # Blanks the characters of a view from `From` up to `To` (not the new lines), as Blank of the guard does.
+    param([char[]]$Target, [int]$From, [int]$To)
+    $stop = [Math]::Min($To, $Target.Length)
+    for ($k = [Math]::Max($From, 0); $k -lt $stop; $k++) {
+        $ch = $Target[$k]
+        if ($ch -ne "`n" -and $ch -ne "`r") { $Target[$k] = ' ' }
+    }
+}
+
+function Read-LexChar {
+    # A character literal ('x', '\n', '{'): the text between the quotes is blanked in Code. An unterminated one stops at the end of the line.
+    $s = $script:lexSource
+    $n = $script:lexLength
+    $start = $script:lexPos
+    $i = $start + 1
+    while ($i -lt $n -and $s[$i] -ne "'" -and $s[$i] -ne "`n") {
+        if ($s[$i] -eq '\') { $i += 2 } else { $i++ }
+    }
+    $i = [Math]::Min($i, $n)
+    Clear-LexRange -Target $script:lexCode -From ($start + 1) -To $i
+    if ($i -lt $n -and $s[$i] -eq "'") { $i++ }
+    $script:lexPos = $i
+}
+
+function Read-LexStringBody {
+    # The body of a string after its opening quotes: plain, verbatim (@""), raw ("""...""") and interpolated ($, with `Dollars` braces for a hole). The text of the string is blanked in Code,
+    # the holes are scanned as code. An unterminated plain string stops at the end of the line.
+    param([int]$Dollars, [bool]$Verbatim, [int]$RawQuotes)
+    $s = $script:lexSource
+    $n = $script:lexLength
+    $i = $script:lexPos
+    $segment = $i
+    while ($i -lt $n) {
+        $c = $s[$i]
+        if ($RawQuotes -gt 0) {
+            if ($c -eq '"') {
+                $run = 0
+                while ($i + $run -lt $n -and $s[$i + $run] -eq '"') { $run++ }
+                if ($run -ge $RawQuotes) {
+                    Clear-LexRange -Target $script:lexCode -From $segment -To $i
+                    $script:lexPos = $i + $run
+                    return
+                }
+                $i += $run
+                continue
+            }
+        }
+        elseif ($Verbatim) {
+            if ($c -eq '"') {
+                if ($i + 1 -lt $n -and $s[$i + 1] -eq '"') { $i += 2; continue }
+                Clear-LexRange -Target $script:lexCode -From $segment -To $i
+                $script:lexPos = $i + 1
+                return
+            }
+        }
+        else {
+            if ($c -eq '\') { $i += 2; continue }
+            if ($c -eq '"') {
+                Clear-LexRange -Target $script:lexCode -From $segment -To $i
+                $script:lexPos = $i + 1
+                return
+            }
+            if ($c -eq "`n") {
+                Clear-LexRange -Target $script:lexCode -From $segment -To $i
+                $script:lexPos = $i
+                return
+            }
+        }
+        if ($Dollars -gt 0 -and $c -eq '{') {
+            $run = 0
+            while ($i + $run -lt $n -and $s[$i + $run] -eq '{') { $run++ }
+            if ($Dollars -eq 1 -and $run -ge 2) { $i += 2; continue }
+            if ($run -lt $Dollars) { $i += $run; continue }
+            # The hole opens with the last `Dollars` braces of the run; the braces before them are text.
+            $open = $i + $run - $Dollars
+            Clear-LexRange -Target $script:lexCode -From $segment -To ($open + $Dollars)
+            $script:lexPos = $open + $Dollars
+            Read-LexCode -InHole $true
+            $i = $script:lexPos
+            $close = [Math]::Min($i + $Dollars, $n)
+            Clear-LexRange -Target $script:lexCode -From $i -To $close
+            $i = $close
+            $segment = $i
+            continue
+        }
+        if ($Dollars -eq 1 -and $c -eq '}' -and $i + 1 -lt $n -and $s[$i + 1] -eq '}') { $i += 2; continue }
+        $i++
+    }
+    Clear-LexRange -Target $script:lexCode -From $segment -To $n
+    $script:lexPos = $i
+}
+
+function Read-LexString {
+    # Tries to read a string at the position: the prefixes $ and @ (any number, any order), then the quotes. Returns $false (and moves nothing) when no string starts here.
+    $s = $script:lexSource
+    $n = $script:lexLength
+    $p = $script:lexPos
+    $dollars = 0
+    $verbatim = $false
+    while ($p -lt $n -and ($s[$p] -eq '$' -or $s[$p] -eq '@')) {
+        if ($s[$p] -eq '$') { $dollars++ } else { $verbatim = $true }
+        $p++
+    }
+    if ($p -ge $n -or $s[$p] -ne '"') { return $false }
+    $quotes = 0
+    while ($p + $quotes -lt $n -and $s[$p + $quotes] -eq '"') { $quotes++ }
+    $rawQuotes = 0
+    if (-not $verbatim -and $quotes -ge 3) { $rawQuotes = $quotes; $p += $quotes }
+    elseif (-not $verbatim -and $quotes -eq 2) { $script:lexPos = $p + 2; return $true }
+    else { $p++ }
+    $script:lexPos = $p
+    Read-LexStringBody -Dollars $dollars -Verbatim $verbatim -RawQuotes $rawQuotes
+    return $true
+}
+
+function Read-LexCode {
+    # Scans code from the position: blanks the comments in both views, and calls the readers of the char literals and of the strings. In an interpolation hole it stops at the closing brace
+    # and leaves the position on it.
+    param([bool]$InHole)
+    $s = $script:lexSource
+    $n = $script:lexLength
+    $stops = if ($InHole) { $lexHoleStops } else { $lexCodeStops }
+    $depth = 0
+    $i = $script:lexPos
+    while ($i -lt $n) {
+        $j = $s.IndexOfAny($stops, $i)
+        if ($j -lt 0) { $i = $n; break }
+        $i = $j
+        $c = $s[$i]
+        $next = if ($i + 1 -lt $n) { $s[$i + 1] } else { [char]0 }
+        if ($c -eq '/' -and $next -eq '/') {
+            $end = $s.IndexOf([char]10, $i)
+            if ($end -lt 0) { $end = $n }
+            Clear-LexRange -Target $script:lexCode -From $i -To $end
+            Clear-LexRange -Target $script:lexFull -From $i -To $end
+            $i = $end
+            continue
+        }
+        if ($c -eq '/' -and $next -eq '*') {
+            $close = $s.IndexOf('*/', $i + 2, [System.StringComparison]::Ordinal)
+            $end = if ($close -lt 0) { $n } else { $close + 2 }
+            Clear-LexRange -Target $script:lexCode -From $i -To $end
+            Clear-LexRange -Target $script:lexFull -From $i -To $end
+            $i = $end
+            continue
+        }
+        if ($c -eq "'") {
+            $script:lexPos = $i
+            Read-LexChar
+            $i = $script:lexPos
+            continue
+        }
+        if ($c -eq '"' -or $c -eq '$' -or $c -eq '@') {
+            $script:lexPos = $i
+            if (Read-LexString) { $i = $script:lexPos; continue }
+        }
+        if ($c -eq '{') { $depth++ }
+        elseif ($c -eq '}') {
+            if ($depth -eq 0 -and $InHole) { $script:lexPos = $i; return }
+            $depth = [Math]::Max($depth - 1, 0)
+        }
+        $i++
+    }
+    $script:lexPos = $i
+}
+
+function ConvertTo-CSharpViews {
+    # Two views of a C# source of the same length (the new lines stay, so the offsets agree). Code: the comments and the text of the literals replaced by spaces. Full: only the comments replaced.
+    # A pure function of the text.
+    param([string]$Source)
+    $script:lexSource = $Source
+    $script:lexLength = $Source.Length
+    $script:lexPos = 0
+    $script:lexCode = $Source.ToCharArray()
+    $script:lexFull = $Source.ToCharArray()
+    Read-LexCode -InHole $false
+    return [pscustomobject]@{ Code = (New-Object System.String -ArgumentList (, $script:lexCode)); Full = (New-Object System.String -ArgumentList (, $script:lexFull)) }
+}
+
+function Find-CSharpBlockEnd {
+    # The index of the brace that closes the block opened at `Open` in a view of Code (the last character when the block has no end).
+    param([string]$Code, [int]$Open)
+    $depth = 0
+    $i = $Open
+    while ($i -lt $Code.Length) {
+        $j = $Code.IndexOfAny($bracesStops, $i)
+        if ($j -lt 0) { break }
+        if ($Code[$j] -eq '{') { $depth++ }
+        else {
+            $depth--
+            if ($depth -eq 0) { return $j }
+        }
+        $i = $j + 1
+    }
+    return $Code.Length - 1
+}
+
+function Get-DesktopClassNames {
+    # The full names of the types of the top level of one C# source that have [Trait("Category", "Desktop")] in their header, in the order of the file, without a repeat. A pure function of the text.
+    # A type of the top level is a class, struct, interface, enum or record that is not in the body of another type. Its header is the text of the Full view from the last ; { or } of the Code view
+    # before it. The namespace is the file-scoped one and the blocks `namespace X { }` around the type; without one, the name is the name of the type. The class needs no test attribute.
+    param([string]$Source)
+    $names = New-Object System.Collections.Generic.List[string]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $views = ConvertTo-CSharpViews -Source $Source
+    $code = $views.Code
+    $full = $views.Full
+    $options = [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
+    $types = New-Object System.Collections.Generic.List[object]
+    foreach ($match in [regex]::Matches($code, $typeDeclarationPattern, $options)) {
+        $name = $match.Groups['name'].Value
+        if ($name -ceq 'where' -or $name -ceq 'new') { continue }
+        # The body starts at the first { outside the parentheses of a primary constructor; a ; before it means no body (`record Pair(int A);`).
+        $bodyStart = -1
+        $parentheses = 0
+        $i = $match.Index + $match.Length
+        while ($i -lt $code.Length) {
+            $j = $code.IndexOfAny($typeBodyStops, $i)
+            if ($j -lt 0) { break }
+            $c = $code[$j]
+            if ($c -eq '(') { $parentheses++ }
+            elseif ($c -eq ')') { $parentheses-- }
+            elseif ($parentheses -eq 0 -and $c -eq ';') { break }
+            elseif ($parentheses -eq 0 -and $c -eq '{') { $bodyStart = $j; break }
+            $i = $j + 1
+        }
+        $bodyEnd = -1
+        if ($bodyStart -ge 0) { $bodyEnd = Find-CSharpBlockEnd -Code $code -Open $bodyStart }
+        $types.Add([pscustomobject]@{ Name = $name; Start = $match.Index; BodyStart = $bodyStart; BodyEnd = $bodyEnd })
+    }
+    $fileScoped = $null
+    $blocks = New-Object System.Collections.Generic.List[object]
+    foreach ($match in [regex]::Matches($code, $namespacePattern, $options)) {
+        if ($match.Groups[2].Value -ceq ';') {
+            if ($null -eq $fileScoped) { $fileScoped = $match.Groups[1].Value }
+        }
+        else {
+            $open = $match.Groups[2].Index
+            $blocks.Add([pscustomobject]@{ Name = $match.Groups[1].Value; Start = $open; End = (Find-CSharpBlockEnd -Code $code -Open $open) })
+        }
+    }
+    foreach ($type in $types) {
+        $nested = $false
+        foreach ($other in $types) {
+            if ([object]::ReferenceEquals($other, $type)) { continue }
+            if ($other.BodyStart -ge 0 -and $other.BodyStart -lt $type.Start -and $type.Start -lt $other.BodyEnd) { $nested = $true; break }
+        }
+        if ($nested) { continue }
+        $boundary = if ($type.Start -eq 0) { -1 } else { $code.LastIndexOfAny($headerStops, $type.Start - 1) }
+        $header = $full.Substring($boundary + 1, $type.Start - $boundary - 1)
+        if (-not [regex]::IsMatch($header, $desktopTraitPattern, $options)) { continue }
+        $parts = New-Object System.Collections.Generic.List[string]
+        if ($null -ne $fileScoped) { $parts.Add($fileScoped) }
+        foreach ($block in $blocks) { if ($block.Start -lt $type.Start -and $type.Start -lt $block.End) { $parts.Add($block.Name) } }
+        $name = $type.Name
+        if ($name.StartsWith('@', [System.StringComparison]::Ordinal)) { $name = $name.Substring(1) }
+        $parts.Add($name)
+        $fullName = $parts -join '.'
+        if ($seen.Add($fullName)) { $names.Add($fullName) }
+    }
+    return $names.ToArray()
+}
+
+function Get-DesktopClasses {
+    # The classes with the Desktop trait in the *.cs files below `Dir`: Classes (a dictionary, ordinal, full name -> the relative path of the first file that has it, with `/`) and Problems (the lines
+    # `FAIL tests: ...` of the files that are not readable). A path with a segment bin or obj (any case) is not read. A file without the text "Desktop" (with the quotes) has no trait, so it is
+    # not lexed. The files are in the ordinal order of the relative path. The result is kept by the full path of the folder (any case), so the cases of the self-test read the tests once.
+    param([string]$Dir)
+    $root = [System.IO.Path]::GetFullPath($Dir).TrimEnd('\', '/')
+    if ($desktopClassCache.ContainsKey($root)) { return $desktopClassCache[$root] }
+    $classes = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $paths = @()
+    try { $paths = @([System.IO.Directory]::GetFiles($root, '*.cs', [System.IO.SearchOption]::AllDirectories)) }
+    catch { $problems.Add(('FAIL tests: {0} is not readable: {1}' -f $root, ($_.Exception.Message -replace '\s+', ' '))) }
+    $entries = New-Object System.Collections.Generic.List[object]
+    foreach ($path in $paths) {
+        # The filter of the file system may find more than *.cs (a long extension); the name must end with .cs.
+        if (-not $path.EndsWith('.cs', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        $relative = $path.Substring($root.Length).TrimStart('\', '/').Replace('\', '/')
+        $segments = $relative.Split('/')
+        $skip = $false
+        for ($k = 0; $k -lt $segments.Length - 1; $k++) {
+            if ($segments[$k] -ieq 'bin' -or $segments[$k] -ieq 'obj') { $skip = $true }
+        }
+        if (-not $skip) { $entries.Add([pscustomobject]@{ Relative = $relative; Path = $path }) }
+    }
+    $ordered = $entries.ToArray()
+    if ($ordered.Length -gt 1) {
+        $keys = [string[]]@($ordered | ForEach-Object { $_.Relative })
+        [System.Array]::Sort($keys, $ordered, [System.StringComparer]::Ordinal)
+    }
+    foreach ($entry in $ordered) {
+        $text = $null
+        try { $text = [System.IO.File]::ReadAllText($entry.Path) }
+        catch { $problems.Add(('FAIL tests: {0} is not readable: {1}' -f $entry.Relative, ($_.Exception.Message -replace '\s+', ' '))); continue }
+        if (-not $text.Contains('"Desktop"')) { continue }
+        foreach ($name in @(Get-DesktopClassNames -Source $text)) {
+            if (-not $classes.ContainsKey($name)) { $classes[$name] = $entry.Relative }
+        }
+    }
+    $result = [pscustomobject]@{ Classes = $classes; Problems = $problems.ToArray() }
+    $desktopClassCache[$root] = $result
+    return $result
+}
+
 function Get-CoverageMapReport {
     # The lines of the report and the number of problems for one map and one folder of checks. Writes nothing.
     # Ticket 3.5: -InventoryDir is the inventory folder of a gate run (dotnet.jsonl and cases.jsonl); without it every test name of a covered item has no inventory.
-    param([string]$MapFile, [string]$ChecksDir, [string]$InventoryDir = '')
+    # Ticket 3.20: -TestsDir is the folder of the test sources for the bijection of the items `desktop:<class>` (empty: the folder of the script parameter).
+    param([string]$MapFile, [string]$ChecksDir, [string]$InventoryDir = '', [string]$TestsDir = '')
+    if ($TestsDir -eq '') { $TestsDir = $script:TestsDir }
     $problems = New-Object System.Collections.Generic.List[string]
     $mapLine = $null
     $map = $null
@@ -437,6 +775,23 @@ function Get-CoverageMapReport {
             if (-not ($declared.ContainsKey($check) -and $declared[$check] -ccontains $step)) { $problems.Add(('FAIL {0}: the item has no step in a $Steps declaration' -f $id)) }
         }
     }
+    # Ticket 3.20 (AD-22, R1): the bijection of the items `desktop:<full class name>` and the classes with the Desktop trait in the tests folder. The ids `desktop:check-<check>#<case>` are for ticket 3.21.
+    if ($itemsOk) {
+        if (-not (Test-Path -LiteralPath $TestsDir -PathType Container)) { $problems.Add(('FAIL map: the folder of the tests {0} does not exist' -f $TestsDir)) }
+        else {
+            $desktop = Get-DesktopClasses -Dir $TestsDir
+            foreach ($problem in $desktop.Problems) { $problems.Add($problem) }
+            $classNames = [string[]]@($desktop.Classes.Keys)
+            [System.Array]::Sort($classNames, [System.StringComparer]::Ordinal)
+            foreach ($className in $classNames) {
+                if (-not $ids.Contains('desktop:' + $className)) { $problems.Add(('FAIL desktop:{0}: the class has the Desktop trait ({1}) but no item in the map' -f $className, $desktop.Classes[$className])) }
+            }
+            foreach ($id in $ids) {
+                if (-not $id.StartsWith('desktop:', [System.StringComparison]::Ordinal) -or $id -cmatch $desktopCaseIdPattern) { continue }
+                if (-not $desktop.Classes.ContainsKey($id.Substring(8))) { $problems.Add(('FAIL {0}: the item has no class with the Desktop trait in the tests' -f $id)) }
+            }
+        }
+    }
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($problem in $problems) { $lines.Add($problem) }
     if ($null -ne $mapLine) { $lines.Add($mapLine) }
@@ -446,8 +801,8 @@ function Get-CoverageMapReport {
 
 function Invoke-CoverageMapTest {
     # Prints the report with Write-Host and returns the exit code: 0 without a problem, else 1.
-    param([string]$MapFile, [string]$ChecksDir, [string]$InventoryDir = '')
-    $report = Get-CoverageMapReport -MapFile $MapFile -ChecksDir $ChecksDir -InventoryDir $InventoryDir
+    param([string]$MapFile, [string]$ChecksDir, [string]$InventoryDir = '', [string]$TestsDir = '')
+    $report = Get-CoverageMapReport -MapFile $MapFile -ChecksDir $ChecksDir -InventoryDir $InventoryDir -TestsDir $TestsDir
     foreach ($line in $report.Lines) { Write-Host $line }
     return $(if ($report.Problems -eq 0) { 0 } else { 1 })
 }
@@ -490,6 +845,8 @@ function Invoke-SelfTest {
     # The cases of the I/O matrix. Each one runs Get-CoverageMapReport on a map and a folder of checks in a temporary folder.
     $realMap = Join-Path $PSScriptRoot 'coverage-map.json'
     $realTools = $PSScriptRoot
+    # Ticket 3.20: the cases of the kinds copy and text read the tests folder of the repository (the cache of Get-DesktopClasses reads it once); a fixture case has a tests folder of its own.
+    $realTests = Join-Path (Split-Path -Parent $PSScriptRoot) 'tests'
     $base = Join-Path ([System.IO.Path]::GetTempPath()) ('test-coverage-map-selftest-' + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $base -Force)
     $failures = 0
@@ -515,6 +872,28 @@ function Invoke-SelfTest {
     $edgeA = $vitestA.Replace('"runner":"vitest"', '"runner":"vitest-edge"')
     $nodeA = '{"runner":"node","test":"tools/a.test.mjs#a","result":"PASS","rows":1}' + "`n"
     $oneNameMap = { param($names) '{"schemaVersion":1,"items":[{"id":"check-fake#1","status":"covered","tests":["' + $names + '"]}]}' }
+    # Ticket 3.20: C# sources for the cases of the reader of the Desktop classes (kind reader: the source is in memory, the new line is "\n" except in reader-crlf) and for the tests folders of
+    # the fixture cases (key Sources: the path below the tests folder, with `/`, and the text). Each item of a map for a Desktop class is live-only, as the items of the repository.
+    $joinLines = { param([string[]]$text) $text -join "`n" }
+    $trait = '[Trait("Category", "Desktop")]'
+    $srcFileScoped = & $joinLines @('namespace A.B;', '', '[Collection("X")]', $trait, 'public class FooTests { [Fact] public void T() { } }')
+    $srcBlocks = & $joinLines @(('namespace A { namespace B { ' + $trait + ' public class X { } } }'), ('namespace C { ' + $trait + ' class Y { } }'))
+    $srcNoNamespace = & $joinLines @($trait, 'public class FooTests { }')
+    $srcForms = & $joinLines @('namespace N;', '[Collection("X"), Trait("Category", "Desktop")]', 'public class P { }', '[Xunit.Trait("Category", "Desktop")]', 'public class Q { }', '[TraitAttribute( "Category" , "Desktop" )]', 'public class R { }')
+    $srcComments = & $joinLines @(('// ' + $trait), ('/* ' + $trait + ' */'), ('/// ' + $trait), 'public class C { }')
+    $srcOtherCategory = & $joinLines @('[Trait("Category", "Area")]', 'public class P', '{', '    [Fact, Trait("Category", "Desktop")]', '    public void M() { }', '}')
+    $srcLiterals = & $joinLines @(
+        'public class Literals', '{', '    char a = ''{'';', '    string b = "a}b";', '    string c = @"a}b";', '    string d = """{ // """;', '    string e = $"{(x > 0 ? "a}" : "b{")}";',
+        '    string f = $$"""{ {{x}} }""";', '    string g = "[Trait(\"Category\", \"Desktop\")] public class Z { }";', '    string h = """[Trait("Category", "Desktop")] public class Z { }""";', '}',
+        $trait, 'public class W { }')
+    $srcNested = & $joinLines @('public class Outer1', '{', ('    ' + $trait), '    public class Inner1 { }', '}', $trait, 'public class O', '{', '    public class Inner2 { }', '}')
+    $srcTwoClasses = & $joinLines @('public class A { }', $trait, 'public class B { }')
+    $srcNewClass = & $joinLines @('namespace Fake;', $trait, 'public class NewTests { }')
+    $srcPartial = & $joinLines @('namespace Fake;', $trait, 'public partial class PartTests { }')
+    $srcBinClass = & $joinLines @('namespace Fake;', $trait, 'public class InBinTests { }')
+    $srcObjClass = & $joinLines @('namespace Fake;', $trait, 'public class InObjTests { }')
+    $desktopRun = 'dotnet test MediaStation.slnx --filter \"Category=Desktop\"'
+    $desktopItem = { param($name) ',{"id":"desktop:' + $name + '","status":"live-only","reason":"opens a window","run":"' + $desktopRun + '"}' }
     # Kind 'copy': the map of the repository with a change, the real folder of the checks. Kind 'fixture': a map text and fake check files.
     $cases = @(
         @{ Name = 'repo-copy'; Kind = 'copy'; Change = { param($m) }; Code = 0; Has = @('MAP covered=', 'MAPTEST PASS'); NoFail = $true }
@@ -546,7 +925,8 @@ function Invoke-SelfTest {
         @{ Name = 'steps-duplicate'; Text = 'is in $Steps twice'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''1'', ''1'')' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
         @{ Name = 'steps-bad-id'; Text = 'is not an id of the form'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''1 a'')' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
         @{ Name = 'check-parse-error'; Text = 'syntax error'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @(''1''' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
-        @{ Name = 'desktop-item-schema-only'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'desktop:Fake.Class'; status = 'live-only'; reason = 'opens a window'; run = 'tools/check-fake.ps1' }) }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        # Ticket 3.20: an item desktop:<x> needs a class with the Desktop trait in the tests (the schema-only case of 3.3 is gone).
+        @{ Name = 'desktop-item-without-class'; Text = 'the item has no class with the Desktop trait'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'desktop:Fake.Class'; status = 'live-only'; reason = 'opens a window'; run = 'dotnet test MediaStation.slnx --filter "Category=Desktop"' }) }; Code = 1; Fail = @('desktop:Fake.Class') }
         # Review of 3.3: one case for each rule that had no case (a mutation of such a rule passed the self-test), and the positive forms of a declaration.
         @{ Name = 'null-map'; Text = 'no top-level object'; Kind = 'text'; MapText = 'null'; Code = 1; Fail = @('map'); NoMapLine = $true }
         @{ Name = 'top-level-field'; Text = 'the top-level field "extra" is not in the schema'; Kind = 'copy'; Change = { param($m) $m | Add-Member -NotePropertyName extra -NotePropertyValue 1 }; Code = 1; Fail = @('map') }
@@ -610,6 +990,26 @@ function Invoke-SelfTest {
         @{ Name = 'inventory-bad-line'; Text = 'cases.jsonl line 1'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $oneStep }; MapText = $oneItemMap; Inventory = @{ dotnet = $dotnetA; cases = ('not json' + "`n") }; Code = 1; Fail = @('inventory') }
         @{ Name = 'map-bom'; Text = 'the file has a BOM'; Kind = 'text'; MapText = $realMapText; Bom = $true; Code = 1; Fail = @('map') }
         @{ Name = 'map-non-ascii'; Text = 'the file is not ASCII'; Kind = 'text'; MapText = $realMapText.Replace('"reads ProductVersion', '"r' + [char]0x00E9 + 'ads ProductVersion'); Code = 1; Fail = @('map') }
+        # Ticket 3.20 (AD-22, R1): the bijection of the items desktop:<class> and the classes with the Desktop trait. The copy cases read the tests folder of the repository, the fixture cases their own.
+        @{ Name = 'desktop-class-without-item'; Text = 'the class has the Desktop trait (MediaStation.App.Tests/OskKeyShapeTests.cs) but no item in the map'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items | Where-Object { $_.id -cne 'desktop:MediaStation.App.Tests.OskKeyShapeTests' }) }; Code = 1; Fail = @('desktop:MediaStation.App.Tests.OskKeyShapeTests') }
+        @{ Name = 'desktop-item-case-differs'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'desktop:MediaStation.App.Tests.OskKeyShapeTests').id = 'desktop:MediaStation.App.Tests.oskKeyShapeTests' }; Code = 1; Fail = @('desktop:MediaStation.App.Tests.OskKeyShapeTests', 'desktop:MediaStation.App.Tests.oskKeyShapeTests') }
+        @{ Name = 'desktop-case-item-not-judged'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'desktop:check-checks-module#window-case'; status = 'live-only'; reason = 'opens a window'; run = 'tools/check-checks-module.ps1' }) }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'desktop-new-class-without-item'; Text = 'the class has the Desktop trait (App/NewTests.cs) but no item in the map'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Sources = @{ 'App/NewTests.cs' = $srcNewClass }; Code = 1; Fail = @('desktop:Fake.NewTests') }
+        @{ Name = 'desktop-new-class-with-item'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + (& $desktopItem 'Fake.NewTests') + ']}'); Sources = @{ 'App/NewTests.cs' = $srcNewClass }; Code = 0; Has = @('MAP covered=1 live-only=3 gap=3', 'MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'desktop-partial-class'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = ('{"schemaVersion":1,"items":[' + $fixtureItems + (& $desktopItem 'Fake.PartTests') + ']}'); Sources = @{ 'App/PartTests.One.cs' = $srcPartial; 'App/PartTests.Two.cs' = $srcPartial }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'desktop-class-in-bin-or-obj'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; Sources = @{ 'App/bin/X.cs' = $srcBinClass; 'App/obj/Y.cs' = $srcObjClass }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'tests-folder-missing'; Text = 'the folder of the tests'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = $fake }; MapText = $fixtureMap; MissingTests = $true; Code = 1; Fail = @('map') }
+        # Ticket 3.20: the cases of the reader. Kind reader: Get-DesktopClassNames on the source in memory; Expect is the list of the full names, in order.
+        @{ Name = 'reader-file-scoped-namespace'; Kind = 'reader'; Source = $srcFileScoped; Expect = @('A.B.FooTests') }
+        @{ Name = 'reader-block-namespaces'; Kind = 'reader'; Source = $srcBlocks; Expect = @('A.B.X', 'C.Y') }
+        @{ Name = 'reader-no-namespace'; Kind = 'reader'; Source = $srcNoNamespace; Expect = @('FooTests') }
+        @{ Name = 'reader-attribute-forms'; Kind = 'reader'; Source = $srcForms; Expect = @('N.P', 'N.Q', 'N.R') }
+        @{ Name = 'reader-comments'; Kind = 'reader'; Source = $srcComments; Expect = @() }
+        @{ Name = 'reader-other-category-or-method'; Kind = 'reader'; Source = $srcOtherCategory; Expect = @() }
+        @{ Name = 'reader-literals'; Kind = 'reader'; Source = $srcLiterals; Expect = @('W') }
+        @{ Name = 'reader-nested-types'; Kind = 'reader'; Source = $srcNested; Expect = @('O') }
+        @{ Name = 'reader-crlf'; Kind = 'reader'; Source = $srcFileScoped.Replace("`n", "`r`n"); Expect = @('A.B.FooTests') }
+        @{ Name = 'reader-two-top-level-classes'; Kind = 'reader'; Source = $srcTwoClasses; Expect = @('B') }
     )
     try {
         foreach ($case in $cases) {
@@ -619,44 +1019,66 @@ function Invoke-SelfTest {
             $problems = New-Object System.Collections.Generic.List[string]
             $report = $null
             try {
-                $mapFile = Join-Path $folder 'map.json'
-                $checksDir = $realTools
-                $inventoryText = if ($case.Kind -eq 'copy') { $realMapText } else { $case.MapText }
-                if ($case.Kind -eq 'copy') {
-                    $map = [System.IO.File]::ReadAllText($realMap) | ConvertFrom-Json
-                    & $case.Change $map
-                    [void](ConvertTo-MapFile -Map $map -Path $mapFile)
+                if ($case.Kind -eq 'reader') {
+                    # Ticket 3.20: the reader on a source in memory; the lists are compared in order, ordinal.
+                    $got = @(Get-DesktopClassNames -Source $case.Source)
+                    $want = @($case.Expect)
+                    $same = $got.Count -eq $want.Count
+                    for ($k = 0; $same -and $k -lt $want.Count; $k++) { if ($got[$k] -cne $want[$k]) { $same = $false } }
+                    if (-not $same) { $problems.Add(('expected [{0}], got [{1}]' -f ($want -join ', '), ($got -join ', '))) }
                 }
                 else {
-                    [System.IO.File]::WriteAllText($mapFile, $case.MapText, (New-Object System.Text.UTF8Encoding($case.ContainsKey('Bom'))))
-                    if ($case.Kind -eq 'fixture') {
-                        $checksDir = Join-Path $folder 'tools'
-                        [void](New-Item -ItemType Directory -Path $checksDir -Force)
-                        foreach ($name in $case.Checks.Keys) { [System.IO.File]::WriteAllText((Join-Path $checksDir $name), $case.Checks[$name], (New-Object System.Text.UTF8Encoding($false))) }
-                        if ($case.ContainsKey('MissingTools')) { $checksDir = Join-Path $folder 'missing' }
+                    $mapFile = Join-Path $folder 'map.json'
+                    $checksDir = $realTools
+                    $testsDir = $realTests
+                    $inventoryText = if ($case.Kind -eq 'copy') { $realMapText } else { $case.MapText }
+                    if ($case.Kind -eq 'copy') {
+                        $map = [System.IO.File]::ReadAllText($realMap) | ConvertFrom-Json
+                        & $case.Change $map
+                        [void](ConvertTo-MapFile -Map $map -Path $mapFile)
                     }
-                }
-                # Ticket 3.5: the inventory of the case: the text of the two files (Inventory; a key that is not there is a file that is not there), or the one that the map has
-                # (before Change), changed by InvChange.
-                $inventoryDir = Join-Path $folder 'inventory'
-                [void](New-Item -ItemType Directory -Path $inventoryDir -Force)
-                $utf8 = New-Object System.Text.UTF8Encoding($false)
-                if ($case.ContainsKey('Inventory')) {
-                    # Ticket 3.6: the key is the name of a file without .jsonl (dotnet, cases, vitest, vitest-edge, node); a key that is not there is a file that is not there.
-                    foreach ($key in $case.Inventory.Keys) { [System.IO.File]::WriteAllText((Join-Path $inventoryDir ($key + '.jsonl')), $case.Inventory[$key], $utf8) }
-                }
-                else {
-                    $state = New-InventoryFromMap -MapText $inventoryText
-                    if ($case.ContainsKey('InvChange')) { & $case.InvChange $state }
-                    foreach ($pair in @(@('dotnet.jsonl', $state.Dotnet), @('cases.jsonl', $state.Cases), @('vitest.jsonl', $state.Vitest), @('vitest-edge.jsonl', $state.VitestEdge), @('node.jsonl', $state.Node))) {
-                        # No @() around the list: it throws "Argument types do not match" on a List[object] of ordered dictionaries.
-                        $records = @(foreach ($record in $pair[1]) { ConvertTo-Json -InputObject $record -Compress })
-                        [System.IO.File]::WriteAllText((Join-Path $inventoryDir $pair[0]), $(if ($records.Count -gt 0) { ($records -join "`n") + "`n" } else { '' }), $utf8)
+                    else {
+                        [System.IO.File]::WriteAllText($mapFile, $case.MapText, (New-Object System.Text.UTF8Encoding($case.ContainsKey('Bom'))))
+                        if ($case.Kind -eq 'fixture') {
+                            $checksDir = Join-Path $folder 'tools'
+                            [void](New-Item -ItemType Directory -Path $checksDir -Force)
+                            foreach ($name in $case.Checks.Keys) { [System.IO.File]::WriteAllText((Join-Path $checksDir $name), $case.Checks[$name], (New-Object System.Text.UTF8Encoding($false))) }
+                            if ($case.ContainsKey('MissingTools')) { $checksDir = Join-Path $folder 'missing' }
+                            # Ticket 3.20: the tests folder of the case (always made); Sources = the C# files in it (path with `/` -> text); MissingTests = a folder that is not there.
+                            $testsDir = Join-Path $folder 'tests'
+                            [void](New-Item -ItemType Directory -Path $testsDir -Force)
+                            if ($case.ContainsKey('Sources')) {
+                                foreach ($relative in $case.Sources.Keys) {
+                                    $sourceFile = Join-Path $testsDir ($relative.Replace('/', [string][System.IO.Path]::DirectorySeparatorChar))
+                                    [void](New-Item -ItemType Directory -Path (Split-Path -Parent $sourceFile) -Force)
+                                    [System.IO.File]::WriteAllText($sourceFile, $case.Sources[$relative], (New-Object System.Text.UTF8Encoding($false)))
+                                }
+                            }
+                            if ($case.ContainsKey('MissingTests')) { $testsDir = Join-Path $folder 'missing-tests' }
+                        }
                     }
-                    # RemoveFiles = the files of the inventory that the case takes away (the runner then has no inventory).
-                    if ($case.ContainsKey('RemoveFiles')) { foreach ($removed in $case.RemoveFiles) { Remove-Item -LiteralPath (Join-Path $inventoryDir $removed) -Force } }
+                    # Ticket 3.5: the inventory of the case: the text of the two files (Inventory; a key that is not there is a file that is not there), or the one that the map has
+                    # (before Change), changed by InvChange.
+                    $inventoryDir = Join-Path $folder 'inventory'
+                    [void](New-Item -ItemType Directory -Path $inventoryDir -Force)
+                    $utf8 = New-Object System.Text.UTF8Encoding($false)
+                    if ($case.ContainsKey('Inventory')) {
+                        # Ticket 3.6: the key is the name of a file without .jsonl (dotnet, cases, vitest, vitest-edge, node); a key that is not there is a file that is not there.
+                        foreach ($key in $case.Inventory.Keys) { [System.IO.File]::WriteAllText((Join-Path $inventoryDir ($key + '.jsonl')), $case.Inventory[$key], $utf8) }
+                    }
+                    else {
+                        $state = New-InventoryFromMap -MapText $inventoryText
+                        if ($case.ContainsKey('InvChange')) { & $case.InvChange $state }
+                        foreach ($pair in @(@('dotnet.jsonl', $state.Dotnet), @('cases.jsonl', $state.Cases), @('vitest.jsonl', $state.Vitest), @('vitest-edge.jsonl', $state.VitestEdge), @('node.jsonl', $state.Node))) {
+                            # No @() around the list: it throws "Argument types do not match" on a List[object] of ordered dictionaries.
+                            $records = @(foreach ($record in $pair[1]) { ConvertTo-Json -InputObject $record -Compress })
+                            [System.IO.File]::WriteAllText((Join-Path $inventoryDir $pair[0]), $(if ($records.Count -gt 0) { ($records -join "`n") + "`n" } else { '' }), $utf8)
+                        }
+                        # RemoveFiles = the files of the inventory that the case takes away (the runner then has no inventory).
+                        if ($case.ContainsKey('RemoveFiles')) { foreach ($removed in $case.RemoveFiles) { Remove-Item -LiteralPath (Join-Path $inventoryDir $removed) -Force } }
+                    }
+                    $report = Get-CoverageMapReport -MapFile $mapFile -ChecksDir $checksDir -InventoryDir $inventoryDir -TestsDir $testsDir
                 }
-                $report = Get-CoverageMapReport -MapFile $mapFile -ChecksDir $checksDir -InventoryDir $inventoryDir
             }
             catch { $problems.Add('the case did not run: ' + $_.Exception.Message) }
             if ($null -ne $report) {
@@ -695,4 +1117,4 @@ function Invoke-SelfTest {
 }
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
-exit (Invoke-CoverageMapTest -MapFile $MapPath -ChecksDir $ToolsDir -InventoryDir $InventoryDir)
+exit (Invoke-CoverageMapTest -MapFile $MapPath -ChecksDir $ToolsDir -InventoryDir $InventoryDir -TestsDir $TestsDir)

@@ -4768,3 +4768,12 @@ severity: low
 reason: AD-22 każe uruchomić każdy check najwyżej raz na bieg. Ten check ma trzy biegi: `-InjectHome` (`s10-shell-hung`, `s10-shell-top` bez człowieka; obce cele `NOT-APPLICABLE needs-person`), bez parametru (człowiek naciska Home po każdym sygnale; bez człowieka każde naciśnięcie czeka `-PressTimeoutSeconds` i daje FAIL `no action`) i `-Restore` (4 kroki `restore-*`). Skrypt żywego biegu musi wybrać `-InjectHome` i `-Restore` i nie może uruchomić biegu bez parametru bez człowieka; bieg z człowiekiem należy do L8. Ten sam kształt co DW-436.
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
 status: open
+
+### DW-NEW-3.20-1: Czytnik klas `Desktop` testu mapy czyta tylko nagłówek typu najwyższego poziomu: lista może różnić się od listy platformy testów.
+origin: 3.20 (pozycje desktop: i bijekcja w teście mapy), 2026-12-05 (auto), Plan 3.20; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/test-coverage-map.ps1` (`Get-DesktopClassNames`, `Get-DesktopClasses`), `tools/coverage-map.json` (pozycje `desktop:`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-pozycje-desktop-dla-klas-desktop-i-bijekcja-w-tescie-mapy-plan.md` (`## Design Notes`)
+severity: low
+reason: Czytnik ma kontrakt strażnika (DW-407): nie widzi cechy na klasie zagnieżdżonej, cechy z klasy bazowej w innym pliku, cechy przez stałą albo `nameof`, cechy na metodzie, cechy na poziomie zestawu, atrybutu w `#if` i cechy przed atrybutem z `{` albo `;` w argumencie (np. `new[] { 1 }`: nagłówek urywa się za klamrą); klasa generyczna ma w TRX nazwę z `` `n ``. Wtedy test mapy nie żąda pozycji klasy, która w L5 biegnie, albo żąda pozycji złej nazwy. Dziś żaden przypadek nie występuje: 10 klas czytnika = 10 klas `dotnet-list-desktop` (3.20). Tańsze domknięcie: test mapy porównuje listę czytnika z klasami z `<LogDir>\dotnet-list-desktop.log`, gdy log jest, albo skrypt żywego biegu daje FAIL klasie z TRX biegu `Category=Desktop` bez pozycji `desktop:`.
+owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu, L5)
+status: open
