@@ -43,11 +43,21 @@
     Evidence goes to `logs\netflix-screens-evidence-<ts>\measurements.jsonl`. No jbv reaches it.
     Exit code: 0 = PASS, 1 = FAIL, 2 = not applicable, with the reason.
 
+    Steps (AD-22): the steps of the check are the nine numbered steps above and `cleanup` (the close of the app, the deletion of the profile copy and of the install copy,
+    and the real `apps.json` put back, in `finally`). A run prints one `STEP <id> <result> [<reason>]` line for each of them (`Write-RunSteps`, in the order of $Steps,
+    after the summary record and before the `Evidence:` and `VERDICT` lines; also before each `VERDICT not applicable` of a run that stops before it starts). A step is FAIL
+    when a problem came up while it ran, and PASS when it ran with no problem. Step 1 without a gate and step 6 without a progress-card are NOT-APPLICABLE, with no reason.
+    A run that ends in an exception is FAIL in the step it was in and COULD-NOT-RUN in the steps after it. A run that ends with code 2 inside a step (the limit screen, no Netflix
+    session, no card) makes that step and the steps after it NOT-APPLICABLE, with the reason `limit` or `no-session` when the text of the stop says so; a problem that came up in that
+    step before the stop keeps it FAIL. A run that stops before it starts is COULD-NOT-RUN in each step, with the reason `lock` (the foreground lock), `no-profile` or `busy` (the
+    profile, the app or the port is in use). `cleanup` has its own result in every run that reaches the `finally`. tools/coverage-map.json has an item for each step.
+
 .PARAMETER SelfTest
     Runs the pure parts on stubs and exits (0 = every case as expected, 1 = a case failed), before the preflight: no app, no Edge, no Netflix,
     no config. Cases: the close selector read from the real driver.ts and from texts with no line or two lines (and a wrong line in a copy,
     which must be caught), the expected sequence of step 4 for both routes and their swap, and the title close expression under node on a stub
-    of `document` (without node: an `info` line). The first live run of step 4 waits for the whole-epic acceptance (ticket 13.12).
+    of `document` (without node: an `info` line), and the reason codes and the STEP lines of Get-NetflixStepReason and Write-RunSteps on artificial facts. The first live run of step 4 waits
+    for the whole-epic acceptance (ticket 13.12). It prints one `CASE PASS <case>` or `CASE FAIL <case>` line for each case.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-screens.ps1
@@ -68,6 +78,8 @@ $ErrorActionPreference = 'Stop'
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+$Steps = @('1', '2', '3', '4', '5', '6', '7', '8', '9', 'cleanup')
 
 $AppId = 'netflix-screens-check'
 $Service = 'netflix'
@@ -99,6 +111,14 @@ $native = [NetflixScreens.Native]
 $SW_RESTORE = 9
 $problems = New-Object System.Collections.Generic.List[string]
 $notApplicableSteps = New-Object System.Collections.Generic.List[string]
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (NOT-APPLICABLE of a step 1 without a gate, a step 6 without a card, and `cleanup`),
+# the steps that had a problem or ended, and the open part with the place of its first problem.
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepsFailed = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepsDone = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$script:stepOpen = ''
+$script:partAt = 0
 $expected = New-Object System.Collections.Generic.List[object]
 $allowed = @('appIconMissing')
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
@@ -124,7 +144,13 @@ function Assert-OwnProfile {
 }
 Assert-OwnProfile
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT not applicable: $Reason"; exit 2 }
+function Stop-CouldNotRun {
+    # Before the run starts anything: -StepReason ('lock', 'no-profile' or 'busy', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-RunSteps -Reason $StepReason -Ledger $stepLedger
+    Write-Host "VERDICT not applicable: $Reason"
+    exit 2
+}
 
 function Stop-NotApplicable {
     # Inside the run: `finally` still has to clean up, so this leaves through the catch.
@@ -134,6 +160,19 @@ function Stop-NotApplicable {
 }
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
+
+# AD-22: a step is one range of the run. Start-StepPart opens it and Complete-StepPart closes it: a problem that came up inside it marks the step failed, and the step is done.
+function Start-StepPart {
+    param([string]$Id)
+    $script:stepOpen = $Id
+    $script:partAt = $problems.Count
+}
+function Complete-StepPart {
+    param([string]$Id)
+    if ($problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($Id) }
+    [void]$stepsDone.Add($Id)
+    $script:stepOpen = ''
+}
 
 function Test-ExtendedKey { param([int]$Vk) return @(0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) -contains $Vk }
 
@@ -432,6 +471,55 @@ function Get-TitleCloseSteps {
     return @([ordered]@{ step = 'title-closed'; name = 'browse'; root = $true })
 }
 
+function Get-NetflixStepReason {
+    # AD-22: the reason code of a STEP line for the text of a stop (Stop-NotApplicable): `limit`, `no-session`, else none ('').
+    param([string]$Text)
+    if ($Text.StartsWith('the Netflix limit screen is showing', [StringComparison]::Ordinal)) { return 'limit' }
+    if ($Text.StartsWith('limit was seen', [StringComparison]::Ordinal)) { return 'limit' }
+    if ($Text.StartsWith('no Netflix session', [StringComparison]::Ordinal)) { return 'no-session' }
+    return ''
+}
+
+function Write-RunSteps {
+    # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
+    # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own (no reason). -Done: the steps that ended. -Open: the step that was running when the run stopped.
+    # -StoppedNotApplicable: the run ended with Stop-NotApplicable, and -Reason is its code. For each step, the first rule that fits:
+    #   in -Failed: FAIL; in -Results: that result; the -Open step: NOT-APPLICABLE with -Reason after a stop, else FAIL (the run stopped in it); in -Done: PASS;
+    #   after a stop: NOT-APPLICABLE with -Reason; else COULD-NOT-RUN with -Reason ('', 'lock', 'no-profile' or 'busy').
+    param(
+        [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
+        [System.Collections.Generic.HashSet[string]]$Failed = $null,
+        [System.Collections.Generic.HashSet[string]]$Done = $null,
+        [string]$Open = '',
+        [bool]$StoppedNotApplicable = $false,
+        [string]$Reason = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($id in $Steps) {
+        $why[$id] = ''
+        if ($null -ne $Failed -and $Failed.Contains($id)) { $result[$id] = 'FAIL' }
+        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id] }
+        elseif ($id -ceq $Open) {
+            if ($StoppedNotApplicable) { $result[$id] = 'NOT-APPLICABLE'; $why[$id] = $Reason } else { $result[$id] = 'FAIL' }
+        }
+        elseif ($null -ne $Done -and $Done.Contains($id)) { $result[$id] = 'PASS' }
+        elseif ($StoppedNotApplicable) { $result[$id] = 'NOT-APPLICABLE'; $why[$id] = $Reason }
+        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+    }
+    Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
+    Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger
+    Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger
+    Write-StepResult -Id '4' -Result $result['4'] -Reason $why['4'] -Ledger $Ledger
+    Write-StepResult -Id '5' -Result $result['5'] -Reason $why['5'] -Ledger $Ledger
+    Write-StepResult -Id '6' -Result $result['6'] -Reason $why['6'] -Ledger $Ledger
+    Write-StepResult -Id '7' -Result $result['7'] -Reason $why['7'] -Ledger $Ledger
+    Write-StepResult -Id '8' -Result $result['8'] -Reason $why['8'] -Ledger $Ledger
+    Write-StepResult -Id '9' -Result $result['9'] -Reason $why['9'] -Ledger $Ledger
+    Write-StepResult -Id 'cleanup' -Result $result['cleanup'] -Reason $why['cleanup'] -Ledger $Ledger
+}
+
 function Invoke-SelfTest {
     $realText = if (Test-Path -LiteralPath $DriverPath) { Get-Content -LiteralPath $DriverPath -Raw -Encoding UTF8 } else { '' }
     $realSelector = Get-DriverCloseSelector -Text $realText
@@ -468,6 +556,36 @@ process.stdout.write(JSON.stringify({ route: route, clicks: log.clicks, assigned
         try { return ((& node -e 'eval(process.env.MS_SCRIPT)' | Out-String) | ConvertFrom-Json) }
         finally { foreach ($name in 'MS_CASE', 'MS_EXPR', 'MS_SCRIPT') { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue } }
     }
+    # AD-22: the STEP lines of Write-RunSteps for artificial facts, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
+    $nine = @('1', '2', '3', '4', '5', '6', '7', '8', '9')
+    $runStepLines = {
+        # -Done, -Failed and -Open are the facts of the run, -Results is step -> result, -Stopped is -StoppedNotApplicable, and -Why is the reason of the steps that did not run or did not apply.
+        param([string[]]$Done = @(), [string[]]$Failed = @(), [string]$Open = '', [hashtable]$Results = @{}, [bool]$Stopped = $false, [string]$Why = '')
+        $resultMap = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        foreach ($key in $Results.Keys) { $resultMap[[string]$key] = [string]$Results[$key] }
+        $doneSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Done) { [void]$doneSet.Add($id) }
+        $failedSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($id in $Failed) { [void]$failedSet.Add($id) }
+        $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        return @(& { Write-RunSteps -Results $resultMap -Failed $failedSet -Done $doneSet -Open $Open -StoppedNotApplicable $Stopped -Reason $Why -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+    }
+    $stepsMismatch = {
+        # -Default is the end of the line of each step (for example 'PASS'), -Tail the end of the line of the steps that differ, by step.
+        param([string[]]$Lines, [string]$Default, [hashtable]$Tail = @{})
+        $want = @(foreach ($id in $Steps) { if ($Tail.ContainsKey($id)) { "STEP $id $($Tail[$id])" } else { "STEP $id $Default" } })
+        $found = @(Get-StepLineProblems -Lines $Lines -Steps $Steps)
+        if ($found.Count -gt 0 -or ($Lines -join "`n") -cne ($want -join "`n")) { "STEP lines [$($Lines -join ' | ')], expected [$($want -join ' | ')], problems [$($found -join ' | ')]" }
+    }
+    $tails = {
+        # The same tail for each step of -Ids, with -Over on top.
+        param([string[]]$Ids, [string]$Tail, [hashtable]$Over = @{})
+        $map = @{}
+        foreach ($id in $Ids) { $map[$id] = $Tail }
+        foreach ($key in $Over.Keys) { $map[$key] = $Over[$key] }
+        return $map
+    }
+    $reasonMismatch = { param([string]$Text, [string]$Want) $got = Get-NetflixStepReason -Text $Text; if ($got -cne $Want) { "the code is '$got', expected '$Want'" } }
     $cases = @(
         @{ name = 'driver.ts: exactly one CLOSE line, and it reads as a selector'; expect = 0; run = { if ($null -eq $realSelector -or $realSelector.Length -lt 3) { "no CLOSE selector in $DriverPath" } } },
         @{ name = 'driver.ts: the selector is the text of its own line'; expect = 0; run = { if ($null -ne $realSelector -and -not $realText.Contains("const CLOSE = '$realSelector';")) { "the line for $realSelector is not in the text" } } },
@@ -484,7 +602,23 @@ process.stdout.write(JSON.stringify({ route: route, clicks: log.clicks, assigned
         @{ name = 'sequence: a navigate log does not pass for the click route'; expect = 1; run = { & $mismatch $navigateLog 'click' } },
         @{ name = 'sequence: a click log does not pass for the navigate route'; expect = 1; run = { & $mismatch $clickLog 'navigate' } },
         @{ name = 'steps: the click route has title-closing and title-closed, the navigate route only title-closed'; expect = 0; run = { $c = @(Get-TitleCloseSteps -Route 'click' | ForEach-Object { $_.step }) -join ','; $n = @(Get-TitleCloseSteps -Route 'navigate' | ForEach-Object { $_.step }) -join ','; if ($c -cne 'title-closing,title-closed' -or $n -cne 'title-closed') { "click [$c], navigate [$n]" } } },
-        @{ name = 'expression: the selector is put in as one JSON string, and no placeholder is left'; expect = 0; run = { $text = Get-TitleCloseExpression -Selector '[data-uia="x-close"]'; if ($text.Contains('__SELECTOR__') -or -not $text.Contains('querySelector("[data-uia=\"x-close\"]")')) { $text } } }
+        @{ name = 'expression: the selector is put in as one JSON string, and no placeholder is left'; expect = 0; run = { $text = Get-TitleCloseExpression -Selector '[data-uia="x-close"]'; if ($text.Contains('__SELECTOR__') -or -not $text.Contains('querySelector("[data-uia=\"x-close\"]")')) { $text } } },
+        @{ name = 'reason: the limit screen'; expect = 0; run = { & $reasonMismatch 'the Netflix limit screen is showing: too many screens in use' 'limit' } },
+        @{ name = 'reason: limit seen in a wait'; expect = 0; run = { & $reasonMismatch 'limit was seen while waiting for modal in step modal: too many screens in use' 'limit' } },
+        @{ name = 'reason: no Netflix session'; expect = 0; run = { & $reasonMismatch 'no Netflix session in profiles\netflix: the copy shows the login page' 'no-session' } },
+        @{ name = 'reason: the profile gate has no code'; expect = 0; run = { & $reasonMismatch 'the profile gate is still showing after 8 clicks' '' } },
+        @{ name = 'reason: no cards has no code'; expect = 0; run = { & $reasonMismatch 'no cards within 60s (last screen: other)' '' } },
+        @{ name = 'steps: a full run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ cleanup = 'PASS' }) 'PASS' } },
+        @{ name = 'steps: no gate and no progress card'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ '1' = 'NOT-APPLICABLE'; '6' = 'NOT-APPLICABLE'; cleanup = 'PASS' }) 'PASS' @{ '1' = 'NOT-APPLICABLE'; '6' = 'NOT-APPLICABLE' } } },
+        @{ name = 'steps: a problem in step 3'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Failed @('3') -Results @{ cleanup = 'PASS' }) 'PASS' @{ '3' = 'FAIL' } } },
+        @{ name = 'steps: run aborted in step 4'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1', '2', '3') -Open '4' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('5', '6', '7', '8', '9') 'COULD-NOT-RUN' @{ '4' = 'FAIL' }) } },
+        @{ name = 'steps: the limit screen in step 5'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1', '2', '3', '4') -Open '5' -Stopped $true -Why 'limit' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('5', '6', '7', '8', '9') 'NOT-APPLICABLE limit') } },
+        @{ name = 'steps: no session at the start'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Open '1' -Stopped $true -Why 'no-session' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails $nine 'NOT-APPLICABLE no-session') } },
+        @{ name = 'steps: a problem before a limit in the same step'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1') -Failed @('2') -Open '2' -Stopped $true -Why 'limit' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('3', '4', '5', '6', '7', '8', '9') 'NOT-APPLICABLE limit' @{ '2' = 'FAIL' }) } },
+        @{ name = 'steps: a cleanup problem'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ cleanup = 'FAIL' }) 'PASS' @{ cleanup = 'FAIL' } } },
+        @{ name = 'steps: lock'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Why 'lock') 'COULD-NOT-RUN lock' } },
+        @{ name = 'steps: busy'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Why 'busy') 'COULD-NOT-RUN busy' } },
+        @{ name = 'steps: a missing file'; expect = 0; run = { & $stepsMismatch (& $runStepLines) 'COULD-NOT-RUN' } }
     )
     if ($hasNode) {
         $cases += @(
@@ -495,11 +629,12 @@ process.stdout.write(JSON.stringify({ route: route, clicks: log.clicks, assigned
     else { Write-Host 'info: title close expression not run: node is not available' }
 
     $failed = 0
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     foreach ($case in $cases) {
         $problems = @(& $case.run)
         $ok = if ($case.expect -eq 0) { $problems.Count -eq 0 } else { $problems.Count -ge 1 }
-        if (-not $ok) { $failed++; Write-Host ("FAIL {0}: [{1}]" -f $case.name, ($problems -join '; ')) -ForegroundColor Red }
-        else { Write-Host ("ok   {0}" -f $case.name) }
+        if (-not $ok) { $failed++; Write-CaseResult -Name $case.name -Result 'FAIL' -Detail ("[{0}]" -f ($problems -join '; ')) -Ledger $caseLedger }
+        else { Write-CaseResult -Name $case.name -Result 'PASS' -Ledger $caseLedger }
     }
     if ($failed -gt 0) { Write-Host ("SELFTEST FAIL: {0} of {1}" -f $failed, $cases.Count) -ForegroundColor Red; return 1 }
     Write-Host ("SELFTEST PASS: {0} cases" -f $cases.Count) -ForegroundColor Green
@@ -520,12 +655,12 @@ $driverCloseSelector = Get-DriverCloseSelector -Text (Get-Content -LiteralPath $
 if ($null -eq $driverCloseSelector) { Stop-CouldNotRun 'driver.ts has no single const CLOSE line, so the close selector is unknown' }
 # The wait can be long, so the checks of what it may overwrite come after it.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
-if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" }
-if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
+if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" -StepReason 'no-profile' }
+if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" -StepReason 'busy' }
 if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' -StepReason 'busy' }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" -StepReason 'busy' }
 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $vks = @{}
@@ -543,6 +678,7 @@ $tile = [ordered]@{ type = 'web'; id = $AppId; category = 'video'; title = 'Netf
 $app = $null
 $summary = $null
 try {
+    Start-StepPart -Id '1'
     Note "install copy $installApp"
     [void](New-Item -ItemType Directory -Path $installRoot -Force)
     Copy-Item -LiteralPath $publishDir -Destination $installApp -Recurse -Force
@@ -596,7 +732,10 @@ try {
         $notApplicableSteps.Add('1: no profile gate at the start')
         Note 'step 1 gate: not applicable, no gate at the start'
     }
+    Complete-StepPart -Id '1'
+    if (-not $gate) { $stepResults['1'] = 'NOT-APPLICABLE' }
 
+    Start-StepPart -Id '2'
     # 2. The gate's clicks, to /browse with cards.
     Note '=== 2. browse ==='
     $mark = if ($gate) { 1 } else { 0 }
@@ -612,6 +751,8 @@ try {
     if ([string]::IsNullOrEmpty($cardJbv)) { Stop-NotApplicable 'no card with a jbv on /browse' }
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cards'; progressCard = $hasProgress })
 
+    Complete-StepPart -Id '2'
+    Start-StepPart -Id '3'
     # 3. Modal.
     Note '=== 3. modal ==='
     $cardSelector = if ($hasProgress) { 'a[data-uia="progress-card"]' } else { 'a[data-uia$="-card"]' }
@@ -628,6 +769,8 @@ try {
     [void](Invoke-PageEvaluate -Expression 'history.back()')
     Wait-Screen -App $app -Step 'modal-history-back' -Name 'browse' -Root $true -Mark $mark
 
+    Complete-StepPart -Id '3'
+    Start-StepPart -Id '4'
     # 4. Title, closed by its button.
     Note '=== 4. title ==='
     Go-AndWait -App $app -Step 'title' -Path "/title/$cardJbv" -Name 'title' -Root $false
@@ -651,6 +794,8 @@ try {
         }
     }
 
+    Complete-StepPart -Id '4'
+    Start-StepPart -Id '5'
     # 5. Search. Back and in again through the page's own controls, inside one document.
     Note '=== 5. search ==='
     $homeSelector = 'a[data-uia="nav-home"]'
@@ -670,6 +815,8 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'search-same-document'; sameDocument = $sameDocumentSearch })
     if (-not $sameDocumentSearch) { Problem 'search: the steps through the controls left the document, so they do not check a change inside one' }
 
+    Complete-StepPart -Id '5'
+    Start-StepPart -Id '6'
     # 6. Player: a progress-card only, so no new title reaches the account's history.
     Note '=== 6. watch ==='
     if ($hasProgress) {
@@ -704,7 +851,10 @@ try {
         $notApplicableSteps.Add('6: no progress-card, so no title starts')
         Note 'step 6: not applicable, no progress-card'
     }
+    Complete-StepPart -Id '6'
+    if (-not $hasProgress) { $stepResults['6'] = 'NOT-APPLICABLE' }
 
+    Start-StepPart -Id '7'
     # 7. Real error pages. /browse between them, so across documents only the reload of /watch/1 repeats an entry.
     Note '=== 7. error pages ==='
     $mark = @(Get-ScreenEntries -App $app).Count
@@ -718,6 +868,8 @@ try {
     Go-AndWait -App $app -Step 'unknown-path' -Path '/definitely-not-a-page' -Name 'error' -Root $true
     Go-AndWait -App $app -Step 'unknown-path-back' -Path '/browse' -Name 'browse' -Root $true
 
+    Complete-StepPart -Id '7'
+    Start-StepPart -Id '8'
     # 8. Logged out, on the copy only.
     Note '=== 8. logged out ==='
     Clear-CopyCookies
@@ -740,6 +892,8 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'signed-out-facts'; onLogin = $onLogin; errorAfterHelloMs = $loginErrorMs })
     if ($null -eq $loginErrorMs -or $loginErrorMs -lt 9000 -or $loginErrorMs -gt 13000) { Problem "signed-out: error came $loginErrorMs ms after pageHello, expected about 10000" }
 
+    Complete-StepPart -Id '8'
+    Start-StepPart -Id '9'
     # 9. Home and the verdict on the whole sequence.
     Note '=== 9. Home ==='
     $changesMark = Get-Count -App $app -Msg 'appStateChanged'
@@ -789,11 +943,14 @@ try {
     $summary = [ordered]@{ limit = 'not applicable: it cannot be triggered without supervision; the whole-epic acceptance checks it'; firstScreenAfterHelloMs = $firstScreenMs; loginErrorAfterHelloMs = $loginErrorMs; onLogin = $onLogin; sequence = $sequence; repeatsAcrossDocuments = $crossDocument; pageHello = $hellos.Count; rejected = $rejected; steps = @($notApplicableSteps) }
     Note ('sequence: ' + (($sequence | ForEach-Object { '{0}/{1}' -f $_.name, $_.root }) -join ' '))
     Note ("repeats across documents {0}, pageHello {1}" -f $crossDocument, $hellos.Count)
+    Complete-StepPart -Id '9'
 }
 catch {
+    if ($script:stepOpen.Length -gt 0 -and $problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($script:stepOpen) }
     if ($script:notApplicable.Length -eq 0) { $problems.Add('run aborted: ' + $_.Exception.Message) }
 }
 finally {
+    $cleanupAt = $problems.Count
     try {
         # Its own catch: after a failed close the loop below still stops the app, and the profile copy still goes.
         try {
@@ -817,9 +974,11 @@ finally {
         [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
         if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
     }
+    $stepResults['cleanup'] = if ($problems.Count -gt $cleanupAt) { 'FAIL' } else { 'PASS' }
 }
 
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = $script:notApplicable; problems = @($problems); results = $summary })
+Write-RunSteps -Results $stepResults -Failed $stepsFailed -Done $stepsDone -Open $script:stepOpen -StoppedNotApplicable ($script:notApplicable.Length -gt 0) -Reason (Get-NetflixStepReason -Text $script:notApplicable) -Ledger $stepLedger
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)

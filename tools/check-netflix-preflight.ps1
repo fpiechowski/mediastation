@@ -8,7 +8,15 @@
     title or launch URL identifies netflix.com, and the operator confirms audible playback.
     Non-Netflix pages never satisfy the gate.
 
-    Use -SelfTest for the regression matrix without touching the desktop.
+    Steps (AD-22): the five conditions above are the steps of the check: `profile` (the Edge process of the profile), `attached` (appWindowAttached in the log),
+    `window` (the attached window is visible), `address` (the title or the launch address names netflix.com) and `sound` (the operator confirms audible playback).
+    A run prints one `STEP <id> <result> [<reason>]` line for each of them (`Write-PreflightSteps`, in the order of $Steps, after the JSON and before the exit code).
+    The result comes from the reasons of `Test-NetFlixPreflightState`: a step with a reason of its own is FAIL, and the other steps are PASS. When the log has no
+    appWindowAttached entry, the window cannot be judged and `window` is COULD-NOT-RUN. When nobody was asked about the sound (-NonInteractive without
+    -PlaybackConfirmed), `sound` is NOT-APPLICABLE with the reason `needs-person`. A reason that no step knows makes each step that is not FAIL a FAIL.
+    tools/coverage-map.json has an item for each step.
+
+    Use -SelfTest for the regression matrix without touching the desktop. It prints one `CASE PASS <case>` or `CASE FAIL <case>` line for each case.
 #>
 param(
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
@@ -20,6 +28,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
+$env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
+Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+$Steps = @('profile', 'attached', 'window', 'address', 'sound')
+# The STEP lines that Write-PreflightSteps printed: a second line for the same step throws.
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 if (-not ('NetflixPreflight.Native' -as [type])) {
     Add-Type -Namespace NetflixPreflight -Name Native -MemberDefinition @'
@@ -105,6 +121,50 @@ function Test-NetFlixPreflightState {
     }
 }
 
+function Write-PreflightSteps {
+    # AD-22: one STEP line for each step of $Steps, from the reason texts of Test-NetFlixPreflightState; it prints nothing else and starts nothing, so -SelfTest runs it on artificial reasons.
+    # -Asked: a person was asked about the sound, or gave -PlaybackConfirmed. The texts are matched by prefix (ordinal) and only by their ASCII start:
+    # this file is UTF-8 without BOM, and Windows PowerShell 5.1 does not read its other characters as UTF-8.
+    param(
+        [string[]]$Reasons = @(),
+        [bool]$Asked = $true,
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $prefixes = @{
+        profile = @('brak procesu Edge z profilem ', 'ProfileDir ')
+        attached = @('brak appWindowAttached dla netflix', 'appWindowAttached rootPid ')
+        window = @('attached window is not owned by the netflix profile', 'okno Edge jest niewidoczne')
+        address = @('brak adresu lub tytulu wskazujacego netflix.com')
+        sound = @('operator did not confirm visible and audible playback')
+    }
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($id in $Steps) { $result[$id] = 'PASS'; $why[$id] = '' }
+    $unknown = $false
+    $noAttach = $false
+    foreach ($text in @($Reasons)) {
+        $known = $false
+        foreach ($id in $Steps) {
+            foreach ($prefix in $prefixes[$id]) {
+                if ($text.StartsWith($prefix, [StringComparison]::Ordinal)) { $known = $true; $result[$id] = 'FAIL' }
+            }
+        }
+        if ($text.StartsWith('brak appWindowAttached dla netflix', [StringComparison]::Ordinal)) { $noAttach = $true }
+        if (-not $known) { $unknown = $true }
+    }
+    # Without an appWindowAttached entry nothing names the window, so its visibility cannot be judged.
+    if ($noAttach -and $result['window'] -ceq 'PASS') { $result['window'] = 'COULD-NOT-RUN' }
+    # Nobody was asked: the sound needs a person (AD-22), and the reason keeps the exit code 1.
+    if ($result['sound'] -ceq 'FAIL' -and -not $Asked) { $result['sound'] = 'NOT-APPLICABLE'; $why['sound'] = 'needs-person' }
+    # A reason that no step knows must not vanish: each step that is not FAIL becomes FAIL.
+    if ($unknown) { foreach ($id in $Steps) { if ($result[$id] -cne 'FAIL') { $result[$id] = 'FAIL'; $why[$id] = '' } } }
+    Write-StepResult -Id 'profile' -Result $result['profile'] -Reason $why['profile'] -Ledger $Ledger
+    Write-StepResult -Id 'attached' -Result $result['attached'] -Reason $why['attached'] -Ledger $Ledger
+    Write-StepResult -Id 'window' -Result $result['window'] -Reason $why['window'] -Ledger $Ledger
+    Write-StepResult -Id 'address' -Result $result['address'] -Reason $why['address'] -Ledger $Ledger
+    Write-StepResult -Id 'sound' -Result $result['sound'] -Reason $why['sound'] -Ledger $Ledger
+}
+
 function Get-LatestLogPath {
     if (-not [string]::IsNullOrWhiteSpace($LogPath)) { return $LogPath }
     return (Get-ChildItem -LiteralPath $LogsDir -Filter 'mediastation-*.jsonl' -ErrorAction SilentlyContinue |
@@ -145,6 +205,7 @@ function Invoke-Preflight {
     }
     $result | Add-Member -NotePropertyName computer -NotePropertyValue $env:COMPUTERNAME
     $result | ConvertTo-Json -Depth 5
+    Write-PreflightSteps -Reasons @($result.reasons) -Asked ([bool]$PlaybackConfirmed -or -not $NonInteractive) -Ledger $stepLedger
     if ($result.ready) { exit 0 }
     exit 1
 }
@@ -156,15 +217,46 @@ if ($SelfTest) {
         [pscustomobject]@{ msg = 'audioRuleApplied'; data = [pscustomobject]@{ muted=$false; sessions=0 } }
     )
     $okProc = @([pscustomobject]@{ Name='msedge'; Id=7; ProfileDir='C:\profiles\netflix'; Hwnd=100; Visible=$true; Title='netflix.com - Edge' })
+    $failures = 0
+    $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    function Assert-Case {
+        param([string]$Name, [bool]$Ok, [string]$Detail = '')
+        if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger }
+        else { $script:failures++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
+    }
     $good = Test-NetFlixPreflightState -Entries $okEntries -Processes $okProc -ExpectedProfile 'C:\profiles\netflix' -Playback $true
-    if (-not $good.ready) { throw "SelfTest valid state failed: $($good.reasons -join '; ')" }
+    Assert-Case 'state: a ready state is ready' ([bool]$good.ready) "ready $($good.ready), reasons: $($good.reasons -join '; ')"
     $bad = Test-NetFlixPreflightState -Entries @($okEntries[2]) -Processes @() -ExpectedProfile 'C:\profiles\netflix' -Playback $false
-    if ($bad.ready -or $bad.reasons.Count -lt 2) { throw 'SelfTest invalid state was accepted.' }
+    Assert-Case 'state: no process, no attach and no confirmation is blocked' (-not $bad.ready -and $bad.reasons.Count -ge 2) "ready $($bad.ready), $($bad.reasons.Count) reason(s): $($bad.reasons -join '; ')"
     $wrongTitle = @([pscustomobject]@{ Name='msedge'; Id=7; ProfileDir='C:\profiles\netflix'; Hwnd=100; Visible=$true; Title='example.com - Edge' },
         [pscustomobject]@{ Name='msedge'; Id=8; ProfileDir='C:\profiles\netflix'; Hwnd=200; Visible=$true; Title='netflix.com - Edge' })
     $wrong = Test-NetFlixPreflightState -Entries $okEntries -Processes $wrongTitle -ExpectedProfile 'C:\profiles\netflix' -Playback $true
-    if ($wrong.ready) { throw 'SelfTest accepted Netflix evidence from a different window.' }
-    Write-Host 'PASS: Netflix preflight self-test distinguishes ready and blocked states.' -ForegroundColor Green
+    Assert-Case 'state: Netflix evidence from a different window is not accepted' (-not $wrong.ready) "ready $($wrong.ready), reasons: $($wrong.reasons -join '; ')"
+
+    # AD-22: the STEP lines of Write-PreflightSteps for the reasons of the artificial states, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
+    # -Tail is the end of the line of each step, in the order of $Steps (for example 'PASS').
+    function Assert-StepLines {
+        param([string]$Name, [string[]]$Reasons, [bool]$Asked, [string[]]$Tail)
+        $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        $lines = @(& { Write-PreflightSteps -Reasons $Reasons -Asked $Asked -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+        $expected = @(for ($i = 0; $i -lt $Steps.Count; $i++) { "STEP $($Steps[$i]) $($Tail[$i])" })
+        $stepProblems = @(Get-StepLineProblems -Lines $lines -Steps $Steps)
+        Assert-Case $Name ((($lines -join "`n") -ceq ($expected -join "`n")) -and $stepProblems.Count -eq 0) "STEP lines [$($lines -join ' | ')], expected [$($expected -join ' | ')], problems [$($stepProblems -join ' | ')]"
+    }
+    $notConfirmed = Test-NetFlixPreflightState -Entries $okEntries -Processes $okProc -ExpectedProfile 'C:\profiles\netflix' -Playback $false
+    $hiddenProc = @([pscustomobject]@{ Name='msedge'; Id=7; ProfileDir='C:\profiles\netflix'; Hwnd=100; Visible=$false; Title='netflix.com - Edge' })
+    $hidden = Test-NetFlixPreflightState -Entries $okEntries -Processes $hiddenProc -ExpectedProfile 'C:\profiles\netflix' -Playback $true
+    $wrongProfile = @($good.reasons) + 'ProfileDir musi wskazywac profiles\\netflix'
+    Assert-StepLines 'steps: a ready state' @($good.reasons) $true @('PASS', 'PASS', 'PASS', 'PASS', 'PASS')
+    Assert-StepLines 'steps: no process, no attach and nobody asked' @($bad.reasons) $false @('FAIL', 'FAIL', 'COULD-NOT-RUN', 'FAIL', 'NOT-APPLICABLE needs-person')
+    Assert-StepLines 'steps: the person did not confirm' @($notConfirmed.reasons) $true @('PASS', 'PASS', 'PASS', 'PASS', 'FAIL')
+    Assert-StepLines 'steps: Netflix evidence from a different window' @($wrong.reasons) $true @('PASS', 'PASS', 'PASS', 'FAIL', 'PASS')
+    Assert-StepLines 'steps: a hidden window' @($hidden.reasons) $true @('PASS', 'PASS', 'FAIL', 'PASS', 'PASS')
+    Assert-StepLines 'steps: a wrong ProfileDir' $wrongProfile $true @('FAIL', 'PASS', 'PASS', 'PASS', 'PASS')
+    Assert-StepLines 'steps: an unknown reason' @('x') $true @('FAIL', 'FAIL', 'FAIL', 'FAIL', 'FAIL')
+
+    if ($failures -gt 0) { Write-Host "$failures self-test case(s) failed"; exit 1 }
+    Write-Host 'self-test OK'
     exit 0
 }
 
