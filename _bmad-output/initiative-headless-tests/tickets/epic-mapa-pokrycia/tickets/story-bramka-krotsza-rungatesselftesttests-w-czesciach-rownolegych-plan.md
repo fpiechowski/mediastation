@@ -30,6 +30,13 @@ deferred:
     location: >-
       tests/MediaStation.Core.Tests/BrowserHostTests.cs:165-177, tests/MediaStation.Core.Tests/HostSessionRaceTests.cs:238-242
     severity: medium
+  - summary: >-
+      MaxParallelParts = 3 and the six part classes are tuned on ALDER (20 threads); a runner with few cores also loses xUnit worker threads to the parts that wait for a slot.
+    evidence: |-
+      Review pass of attempt 2 (Blind 3, maybe-false). On ALDER the step took 130.0 s and the tail tests were at their old times. What would settle it: a gate run on the CI runner or on UM760 with the same code.
+    location: >-
+      tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs (RunGatesSelfTest.MaxParallelParts, RunPart)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -117,7 +124,7 @@ Numery linii na `4bf6d132ebe0372f3e5c27bfa732ae8c7241e202`. Maszyna planu: ALDER
 - **Poprawka (najmniejsza, tylko `tests/`).** `RunGatesSelfTest.RunPart(part)` bierze slot z `SemaphoreSlim(MaxParallelParts = 3)`: najwyżej trzy części biegną naraz, pozostałe czekają na wolny slot. Stała `PartCount` zostaje 6 (przypadki w częściach bez zmian, test pokrycia bez zmian). Odrzucone: (a) obniżony priorytet procesów części (`BelowNormal`): mierzone, daje ten sam wynik co sam semafor (`3.30-dev-2-test-5.log` z priorytetem i semaforem, `-test-6.log` bez priorytetu: `HostSessionRaceTests` 9,8 s i 9,2 s, `MoonlightHostTests` 6,2 s w obu), więc zbędny; (b) zmiana `Eventually` w `BrowserHostTests` na limit czasu testowego: większy zakres (171 wywołań w 20 plikach, część czeka na prawdziwy upływ czasu) i zmienia zachowanie 977 testów; zapisane jako `DW-NEW-3.30-1`; (c) podniesienie limitu `Wait` do 30 s: ukryłoby objaw, nie zmniejszyłoby obciążenia.
 - **Wynik.** Pełny `Core.Tests` z trzema częściami naraz: 5937 zielonych, bez testu dłuższego niż 10 s poza częściami i `CoverageMapTestScriptTests`; `MoonlightHostTests` wrócił do 6,2 s (jak w 3.29). Bramka `3.30-dev-2`: `dotnet-test` 130,0 s (limit 200 s), suma kroków 1033,1 s (limit 1140 s); patrz „Pomiar bramki (re-drive)”.
 - **Odroczone (nie naprawiane tu):** testy z zegarem ściany dalej wydłużają się pod obciążeniem (`HostSessionRaceTests` 9 s przy limicie 10 s w `WaitStopInProgress`); wpis `DW-NEW-3.30-1` w `deferred-work.md` i drugi wpis `deferred` w front matter.
-- **Review:** zmiana to jedna stała, jeden semafor i jedno wywołanie w pliku testu; przegląd thorough z próby 1 objął ten plik, a ta zmiana nie dodaje nowej logiki do sprawdzenia. Przegląd tego dopisku nie biegł (jedno-rozdzielne wywołanie `RunPart`; `followup_review_recommended` zostaje `false`).
+- **Review:** po poprawce biegł krok 4 umiejętności (thorough, 4 lensy, diff od `4bf6d13`): 14 wierszy, 0 patchy, 1 odroczenie, 13 odrzuconych; patrz „Review Triage Log”, wpis „re-drive, attempt 2”. `followup_review_recommended` zostaje `false`.
 
 ## Review Triage Log
 
@@ -140,6 +147,25 @@ Numery linii na `4bf6d132ebe0372f3e5c27bfa732ae8c7241e202`. Maszyna planu: ALDER
   - `[low]` `[patch]` Verification-gap other 1: the comment of `RunGatesScriptTests.cs:8` names `RunGatesSelfTestTests` as the runner — patched (same commit as Blind 7).
   - `[low]` `[patch]` Verification-gap other 2: the help of `.PARAMETER SelfTest` names only `(<n> cases)` — patched with the form with the part (same commit).
 - intent-alignment (descriptive, no finding rows): the diff implements the reading "selector switch + stripes by modulo + one class per part + partition test on the real list". Noted: the default path with no part (part 0) has no xUnit test now; it is covered by the self-test runs of 5.1 and `pwsh` recorded under `## Verification` and by the unchanged `RunGatesScriptTests` text checks; a serial xUnit test for it would bring back the five minutes. Accepted (auto).
+
+### 2026-12-05 — Review pass (re-drive, attempt 2; diff since `4bf6d13`, 4 lenses)
+- verdicts: 14 findings — high 0, medium 0, low 11, false 2, maybe-false 1
+- findings:
+  - `[low]` `[reject]` Blind 1: the switches `-SelfTestList`/`-SelfTestPart` without `-SelfTest` start the real gate — carried from the pass of attempt 1 (Blind 1, Edge 1): the same holds for `-StubCase`; a guard adds a branch for a user error.
+  - `[low]` `[reject]` Blind 2: the placeholder `DW-NEW-3.30-1` and the run history in the comment of `MaxParallelParts` — the placeholder is ordered by the brief (a number is set at merge); the history says why the value is 3; the fix would be a plan-level rename, not a code defect.
+  - `[maybe-false]` `[defer]` Blind 3: `MaxParallelParts = 3` is one number measured on ALDER (20 threads); on a runner with few cores the waiting parts also hold xUnit worker threads — what would settle it: a gate run on the CI runner or UM760 (same root as the deferred item of attempt 1; written as a second item in `deferred`, medium (unverified)).
+  - `[false]` `[reject]` Blind 4: the modulo split is not balanced by case time — carried (Blind 4 of attempt 1): measured, parts 55-60 s in the first wave and 110-122 s with the wait in the second wave in the gate `3.30-dev-2`; `dotnet-test` 130.0 s.
+  - `[low]` `[reject]` Blind 5: the 15-minute `Limit` for a part that takes about a minute — carried (Blind 5): it only stops a hung child; a lower limit adds flakiness.
+  - `[low]` `[reject]` Blind 6: `ListCases` does not check `part k of n` of the list line — carried (Blind 3, Edge 3): `FindPartitionProblems` and the part test (summary `part k of 6`) catch a script that ignores the part.
+  - `[low]` `[reject]` Blind 7: no test for edge values of the new parameters (parts > cases, part 0 with n > 1, part > 64) — carried (Edge 2): values no one passes; the empty part is reported by `FindPartitionProblems`.
+  - `[low]` `[reject]` Blind 8: a trailing space in the text of the `Run` error with no extra arguments — carried (Blind 8): no caller passes empty arguments; cosmetic.
+  - `[false]` `[reject]` Blind 9: `Activator.CreateInstance` fails for a part class with a constructor — carried (Edge 5): the six classes are `sealed` in the same file with no constructor; a failure would be loud and name the type.
+  - `[low]` `[reject]` Edge 1: `ListCases` runs without a slot, so six list processes start beside the three parts — measured: the coverage test takes 3.8 s in the gate `3.30-dev-2`, and the tail tests are at their old times; the fix (a slot for list runs) adds a second use of the semaphore for a few seconds of load.
+  - `[low]` `[reject]` Edge 2: `PartSlots.Wait()` has no time limit, so hung parts can hold the slots in turn — each part is bounded by its own 15 min `Limit` (`Kill` of the process tree), so the worst wait is two limits; the old single test had the same 15 min; a guard adds a branch.
+  - `[low]` `[reject]` Edge 3: no xUnit test runs the full `-SelfTest` with no part — carried: accepted (auto) in the pass of attempt 1 (intent-alignment); covered by the runs of 5.1 and `pwsh` in `## Verification` and by the unchanged `RunGatesScriptTests` text checks.
+  - `[low]` `[reject]` Edge 4: `ListCases(0)` does not check that the list line has no part label — carried (Blind 3 of attempt 1).
+  - `[low]` `[reject]` Verification-gap other 1: the switches without `-SelfTest` run the real gate — carried (Blind 1 of attempt 1).
+- intent-alignment (descriptive, no finding rows): the diff implements "selector switch + stripes by modulo + one class per part + partition test on the real list" and, for the re-drive, "lower the degree of parallelism of the parts" (D1). Noted: the timing targets live at the gate report, not in a test; they are measured and recorded under `## Verification` ("Pomiar bramki (re-drive)"); the red test is not edited, the load is lowered and the rest is written as `DW-NEW-3.30-1` (this lens was given a diff without `_bmad-output`, so it did not see the entry). Accepted (auto).
 
 ## Design Notes
 
@@ -237,3 +263,5 @@ Numery linii na `4bf6d132ebe0372f3e5c27bfa732ae8c7241e202`. Maszyna planu: ALDER
 - Poprawka: `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs`, `RunGatesSelfTest.RunPart` z semaforem `MaxParallelParts = 3` (commit `4a561fdbdaf75d7f71f4c416d9974a66cb962f67`). `tools/run-gates.ps1`, przypadki, `PartCount` = 6 i test pokrycia bez zmian. Nowy wpis `DW-NEW-3.30-1` w `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (ten plik jest drugim plikiem poza listą z AC 6; zmiana tylko dopisek).
 - Bramka `3.30-dev-2` (jeden bieg): `GATE PASS`, `dotnet-test` 130,0 s, suma kroków 1033,1 s (limity 200 s i 1140 s spełnione). Cały `Core.Tests` zielony w trzech próbach.
 - Ryzyko: testy z zegarem ściany (`BrowserHostTests.Eventually`, `HostSessionRaceTests`) zostają czułe na obciążenie (`DW-NEW-3.30-1`).
+- Review (krok 4 `bmad-build-auto`, thorough, lensy: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 14 wierszy — high 0, medium 0, low 11, false 2, maybe-false 1. Patche: 0. Odroczone: 1 (`maybe-false`, `MaxParallelParts = 3` i wątki xUnit na runnerze z małą liczbą rdzeni; drugi wpis `deferred`). Odrzucone z powodami w `## Review Triage Log` (wpis „re-drive, attempt 2”): 13. `followup_review_recommended: false` (żaden patch).
+- Weryfikacja po review: bez zmian kodu po review, więc dowody z „Zapis biegów (Dev 3.30 #2)” i „Pomiar bramki (re-drive)” zostają (commit `4a561fdbdaf75d7f71f4c416d9974a66cb962f67`).
