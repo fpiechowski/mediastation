@@ -3,16 +3,16 @@ title: '`release.yml`: tag spoza `master` i `release/*` zatrzymuje workflow, a w
 type: feature
 ticket: '33'
 created: '2026-12-05'
-status: ready-for-dev
+status: built
 baseline_revision: 'c33c34ec061d48266ed0c987c041b283e54a0c22'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - '{project-root}/_bmad-output/backlog/story-release-yml-tag-spoza-master-i-release-zatrzymuje-workflow.md'
 warnings: []
@@ -72,17 +72,17 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Krok czerwony -- `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- najpierw same testy z dwóch punktów niżej, przy starym `release.yml`. Uruchomić `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~ReleaseWorkflowTests"`, pełny wynik do `%TEMP%\mediastation-briefs\backlog-33-dev-red.log`. Zapisać w Implementation Notes nazwy czerwonych testów i komunikaty asercji; żaden błąd kompilacji -- kryterium 6 biletu.
-- [ ] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- reguły tekstu:
+- [x] Krok czerwony -- `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- najpierw same testy z dwóch punktów niżej, przy starym `release.yml`. Uruchomić `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~ReleaseWorkflowTests"`, pełny wynik do `%TEMP%\mediastation-briefs\backlog-33-dev-red.log`. Zapisać w Implementation Notes nazwy czerwonych testów i komunikaty asercji; żaden błąd kompilacji -- kryterium 6 biletu.
+- [x] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- reguły tekstu:
   - `Rules` dostaje `["Origin"] = (workflow, _) => OriginProblems(workflow)` i `["Latest"] = (workflow, _) => LatestProblems(workflow)`; `The_rule_set_is_the_one_that_the_matrix_uses` oczekuje `["Gate", "Latest", "Order", "Origin"]`.
   - `OriginProblems`: dokładnie jeden krok z `git merge-base --is-ancestor` (inaczej problem z tekstem `merge-base --is-ancestor`); jego `run` ma `refs/remotes/origin/master` i `refs/remotes/origin/release/` (problem z tymi tekstami); ma linię, która po `Trim()` to `exit 1` (problem z tekstem `exit 1`); klucze kroku tylko `name` i `run` (problem z nazwą klucza, np. `continue-on-error`); checkout (`actions/checkout@…`) ma `with` → `fetch-depth` równe `0` (problem z tekstem `fetch-depth: 0`).
   - `OrderProblems`: krok `merge-base --is-ancestor` jest na liście wymaganych kroków; warunek `version < origin && origin < dotnet`, inaczej problem `the tag branch check must come right after the version, before setup .NET`. Test faktu zmienia nazwę na `The_steps_run_in_the_order_version_tag_branch_gate_package_check_publish`.
   - `LatestProblems`: dokładnie jeden krok z `gh release`; jego `run` ma linię (po `Trim()`) `if ($env:VERSION.Contains('-')) { $flags += '--prerelease' } else { $flags += '--latest' }`; tekst `--latest` występuje w `run` dokładnie raz; brak tekstu `--latest=`. Każdy problem zawiera `--latest`.
   - Nowe fakty: `The_tag_must_be_on_master_or_a_release_branch` → `AssertClean("Origin")`, `A_stable_release_is_latest_and_a_prerelease_is_not` → `AssertClean("Latest")`.
   - Nowe wiersze zepsutych kopii (`Break` i `Expect`, stała `OriginStep` z dokładnym tekstem nowego kroku jak `GateStep`): `no-origin-step` (Origin: `merge-base --is-ancestor`), `origin-after-gate` (krok przeniesiony przed `Package`; Order: `tag branch check must come`), `origin-no-exit-1` (każde `exit 1` w kroku na `exit 0`; Origin: `exit 1`), `origin-master-only` (bez `refs/remotes/origin/release/`; Origin: `refs/remotes/origin/release/`), `origin-continue-on-error` (Origin: `continue-on-error`), `checkout-shallow` (bez `with:`/`fetch-depth: 0`; Origin: `fetch-depth: 0`), `checkout-depth-1` (`fetch-depth: 1`; Origin: `fetch-depth: 0`), `stable-no-latest` (bez `else { … '--latest' }`; Latest: `--latest`), `latest-on-suffix` (`'--latest'` dodane do listy `$flags = @(…)`; Latest: `--latest`), `latest-false` (`'--latest'` → `'--latest=false'`; Latest: `--latest`).
-- [ ] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- symulator kroku: teoria `The_tag_branch_check_passes_a_tag_on_master_or_a_release_branch_and_stops_any_other` z wierszami macierzy I/O („Tag na `master`”, „Tag na `release/1.2`”, „Tag adnotowany”, „Tag z obcej gałęzi”, „Gałąź `releasefoo`”, „Płytki checkout”). Test bierze `run` kroku `merge-base --is-ancestor` z prawdziwego `release.yml` (brak kroku = asercja z komunikatem), zapisuje go do pliku `.ps1` w katalogu tymczasowym z prefiksem i sufiksem jak GitHub (`$ErrorActionPreference = 'stop'` … `if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }`), buduje repo `git` w `%TEMP%` (`git -c user.name=… -c user.email=… -c commit.gpgsign=false -c tag.gpgsign=false`; gałęzie zdalne przez `git update-ref refs/remotes/origin/<x> <sha>`), uruchamia `pwsh -NoProfile -NonInteractive -File <plik>` z `WorkingDirectory` = repo i `GITHUB_REF=refs/tags/v…` w środowisku procesu. Oczekuje kodu wyjścia 0 albo różnego od 0 i, przy błędzie, tekstu w stderr/stdout (`origin/master`). Katalog usuwa w `finally`. Bez `[Trait("Category", "Desktop")]`: bez okien i pierwszego planu.
-- [ ] `.github/workflows/release.yml` -- `fetch-depth: 0` w checkoucie; nowy krok (Design Notes); `else { $flags += '--latest' }` w publikacji; zdanie w nagłówku -- kryteria 1–5 biletu.
-- [ ] `docs/release.md` -- „How to make a release”: punkt 1 mówi, że commit musi leżeć na `master` albo na gałęzi `release/*` i że gałąź trzeba wypchnąć przed tagiem; zdanie, że tag na innym commicie zatrzymuje workflow w drugim kroku. „What the workflow does”: nowy punkt 2 (sprawdzenie gałęzi tagu, `git merge-base --is-ancestor`, pełna historia), numeracja dalej o jeden, „step 6 fails” → „step 7 fails”; zdanie, że wydanie stabilne (bez sufiksu) jest „Latest” (`--latest`), a z sufiksem prerelease i nigdy „Latest” -- kryterium 7 biletu.
+- [x] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- symulator kroku: teoria `The_tag_branch_check_passes_a_tag_on_master_or_a_release_branch_and_stops_any_other` z wierszami macierzy I/O („Tag na `master`”, „Tag na `release/1.2`”, „Tag adnotowany”, „Tag z obcej gałęzi”, „Gałąź `releasefoo`”, „Płytki checkout”). Test bierze `run` kroku `merge-base --is-ancestor` z prawdziwego `release.yml` (brak kroku = asercja z komunikatem), zapisuje go do pliku `.ps1` w katalogu tymczasowym z prefiksem i sufiksem jak GitHub (`$ErrorActionPreference = 'stop'` … `if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }`), buduje repo `git` w `%TEMP%` (`git -c user.name=… -c user.email=… -c commit.gpgsign=false -c tag.gpgsign=false`; gałęzie zdalne przez `git update-ref refs/remotes/origin/<x> <sha>`), uruchamia `pwsh -NoProfile -NonInteractive -File <plik>` z `WorkingDirectory` = repo i `GITHUB_REF=refs/tags/v…` w środowisku procesu. Oczekuje kodu wyjścia 0 albo różnego od 0 i, przy błędzie, tekstu w stderr/stdout (`origin/master`). Katalog usuwa w `finally`. Bez `[Trait("Category", "Desktop")]`: bez okien i pierwszego planu.
+- [x] `.github/workflows/release.yml` -- `fetch-depth: 0` w checkoucie; nowy krok (Design Notes); `else { $flags += '--latest' }` w publikacji; zdanie w nagłówku -- kryteria 1–5 biletu.
+- [x] `docs/release.md` -- „How to make a release”: punkt 1 mówi, że commit musi leżeć na `master` albo na gałęzi `release/*` i że gałąź trzeba wypchnąć przed tagiem; zdanie, że tag na innym commicie zatrzymuje workflow w drugim kroku. „What the workflow does”: nowy punkt 2 (sprawdzenie gałęzi tagu, `git merge-base --is-ancestor`, pełna historia), numeracja dalej o jeden, „step 6 fails” → „step 7 fails”; zdanie, że wydanie stabilne (bez sufiksu) jest „Latest” (`--latest`), a z sufiksem prerelease i nigdy „Latest” -- kryterium 7 biletu.
 
 **Acceptance Criteria:**
 - Given stary `release.yml` i nowe testy, when biegnie `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~ReleaseWorkflowTests"`, then nowe testy są czerwone przez asercję z komunikatem, a projekt się kompiluje.
@@ -93,9 +93,44 @@ deferred: []
 
 ## Implementation Notes
 
+Dev na ALDER, 2026-12-05, baza `c33c34ec061d48266ed0c987c041b283e54a0c22`.
+
+- Pliki: `.github/workflows/release.yml` (checkout `fetch-depth: 0`, nowy krok `Check that the tag is on master or a release branch` zaraz po `version`, `else { $flags += '--latest' }`, zdanie w nagłówku), `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs`, `docs/release.md`. Skrypt kroku jest dosłownie wzorem z Design Notes.
+- Czerwony bieg (krok czerwony, log `%TEMP%\mediastation-briefs\backlog-33-dev-red.log`, exit 2, 50 testów, 23 czerwone, 0 błędów kompilacji) na starym `release.yml`:
+  - nowe testy: `The_tag_must_be_on_master_or_a_release_branch` (`rule Origin: exactly one step must run git merge-base --is-ancestor …, found 0 | the checkout needs with: fetch-depth: 0 …`), `A_stable_release_is_latest_and_a_prerelease_is_not` (`rule Latest: the publish step needs the line … | --latest must stand once … found 0`), `The_steps_run_in_the_order_version_tag_branch_gate_package_check_publish` (`rule Order: the steps must hold checkout, the version, the tag branch check, …`), 8 wierszy simulatora (`release.yml must hold exactly one step with git merge-base --is-ancestor … found 0`), 10 nowych wierszy zepsutych kopii (komunikat `the anchor '…' is not in the text`: kotwica nowego kroku, `with: fetch-depth: 0` i `--latest` nie istnieje w starym pliku).
+  - odchylenie od planu: trzy istniejące wiersze (`gate-after-package`, `gate-before-node`, `publish-not-last`) też były czerwone, bo reguła `Order` wymaga teraz kroku sprawdzenia gałęzi (komunikat `rule Order did not report '…'; it reported: [the steps must hold … the tag branch check …]`). To skutek rozszerzenia reguły `Order` z planu, nie błąd; po zmianie `release.yml` są zielone.
+- Zielony bieg tego samego filtra po zmianie `release.yml`: exit 0, 50/50 (`backlog-33-dev-green.log`).
+- Decyzja (auto, 2026-12-05): symulator uruchamia skrypt przez `pwsh -NoProfile -NonInteractive -Command ". '<plik>'"`, jak runner GitHub (`pwsh -command ". '{0}'"`), nie przez `-File` z planu (wynik lektury review, blind-hunter). Zachowanie to samo, wierniejsze runnerowi.
+- Decyzja (auto, 2026-12-05): po review dodane do testów: wiersze symulatora `master-old` (tag na starszym commicie `master`: dowód, że to test przodka, nie czubka) i `unknown-tag` (`merge-base` zwraca 128, komunikat `git merge-base failed with exit code 128`) oraz test `The_publish_step_passes_the_flags_for_the_version_to_gh` (prawdziwy krok publikacji z atrapą `gh.cmd` przed prawdziwym `gh` na `PATH`; sprawdza, że `--latest` i `--prerelease` dochodzą do `gh` jako osobne argumenty).
+- `actionlint`: brak na ALDER (`which actionlint`: brak).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-05 — Review pass
+- verdicts: 20 findings — high 0, medium 2, low 14, false 4, maybe-false 0 (patch: 6 wierszy, w tym 2 medium; wszystkie zastosowane w commicie 0aa5e6d)
+- findings:
+  - `[low]` `[reject]` (blind-hunter 1, edge-case 1) `--latest` dla każdego stabilnego tagu, także z `release/*`, może oddać „latest” starszej linii — intencja i reguła P6 („jedna linia stabilna naraz”, Notes biletu) każą jawnie ustawić `--latest` dla wersji bez sufiksu; warunek (łatka starej linii po nowszym stabilnym) wyklucza P6; poprawka to nowa logika porównania wersji, poza intencją.
+  - `[low]` `[patch]` (blind-hunter 2, edge-case 3) `docs/release.md` nie mówi, że tag testowy też musi leżeć na `master`/`release/*` — dopisane zdanie.
+  - `[low]` `[patch]` (blind-hunter 3) dokument nie mówi, jak wyjść z błędu kroku 2 — dopisany akapit (wypchnij gałąź i uruchom bieg ponownie albo skasuj tag; gałąź i tag w jednym `git push`).
+  - `[low]` `[patch]` (blind-hunter 4, verification-gap other) zdanie o „dacie commita” i bardzo długa linia — przepisane, zawinięte; zdanie opisuje teraz tylko, że `--latest` nie zależy od reguły GitHuba.
+  - `[medium]` `[patch]` (blind-hunter 5, edge-case 5) symulator nie miał wiersza dla tagu na starszym commicie `master` ani dla kodu 128 z `merge-base` — dodane wiersze `master-old` i `unknown-tag`.
+  - `[false]` `[reject]` (blind-hunter 6) test wymaga `pwsh` i `git` w kategorii `Category!=Desktop` — ten sam wzór ma `RunGatesSelfTestTests`; brak `pwsh` daje czytelny `XunitException`; to decyzja planu (Design Notes).
+  - `[low]` `[patch]` (blind-hunter 7) test używał `-File`, runner GitHub `-command ". '{0}'"` — przełączone na `-Command` jak runner (`RunnerArguments`).
+  - `[low]` `[reject]` (blind-hunter 8) `OriginStep` powiela tekst kroku — ten sam wzór co `GateStep` z planu; rozjazd daje czerwony test z komunikatem kotwicy, nie cichy błąd.
+  - `[low]` `[reject]` (blind-hunter 9) `OriginProblems` sprawdza tylko jedną linię `exit 1` — zachowanie dowodzi symulator (8+ wierszy); wzmocnienie reguły tekstu to dodatkowa złożoność bez nazwanej szkody.
+  - `[false]` `[reject]` (blind-hunter 10) `OriginProblems` rzuca wyjątek przy braku `with:` — `Child` przyjmuje `null`; wiersze `checkout-shallow` i `A_strange_file_gives_problems_and_no_exception` przechodzą na zielono.
+  - `[low]` `[reject]` (edge-case 2) każda gałąź `release/*` przepuszcza tag — intencja ticketu mówi dokładnie „`origin/release/*`”; dopasowanie wersji do gałęzi to nowa reguła poza intencją.
+  - `[low]` `[reject]` (edge-case 4) zmienne `GIT_DIR` itd. w środowisku testu — nie ma takiego uruchomienia w tym repo; poprawka to dodatkowa logika bez pokazanego przypadku.
+  - `[medium]` `[patch]` (verification-gap 1) żaden test nie sprawdzał, że `@flags` trafia do `gh release create` — dodany test `The_publish_step_passes_the_flags_for_the_version_to_gh` z atrapą `gh`.
+  - `[false]` `[reject]` (intent-alignment: `GITHUB_REF` zamiast `github.sha`) — opis, nie błąd; decyzja planu (Design Notes): `merge-base` dochodzi do commitu także przez tag adnotowany, sprawdzone na ALDER.
+  - `[low]` `[reject]` (intent-alignment: symulator na syntetycznym repo, nie na klonie z `actions/checkout`) — że `fetch-depth: 0` na biegu z tagiem daje `refs/remotes/origin/*`, to założenie ticketu (Assumption), sprawdzane przez użytkownika przy następnym wydaniu (`live checks off`); zapisane jako ryzyko szczątkowe.
+  - `[low]` `[reject]` (intent-alignment: wymaga `fetch-depth: 0`, nie akceptuje jawnego fetcha) — plan wybrał jedną z dwóch dozwolonych dróg (Design Notes: bez `git fetch`).
+  - `[low]` `[reject]` (intent-alignment: krok 2 w dokumencie to dwa zdania) — mieści się w „krótko”; przesunięcie numeracji jest w planie.
+  - `[low]` `[reject]` (intent-alignment: test publikacji `Steps()[^1]` bez zmiany) — plan i Notes zakładały, że może się zmienić; nie wymagał zmiany, bo kroki po nim nie przybyły.
+  - `[false]` `[reject]` (intent-alignment: reguły przypinają dokładny tekst) — odpowiada kryterium 6 biletu (reguły pilnują tekstu); brak szkody.
+  - `[low]` `[reject]` (intent-alignment: wymóg `git` i `pwsh` na maszynie testowej) — jak wiersz blind-hunter 6.
 
 ## Design Notes
 
@@ -133,9 +168,35 @@ Maszyna planu: ALDER (`ALDER`, płyta `B760 Pro RS/D4`). Etap planu nie uruchami
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-33` -- expected: `GATE PASS` (bramka uruchamia `dotnet test MediaStation.slnx --filter "Category!=Desktop"`, testy web, self-testy i mapę pokrycia; to jest jeden pełny bieg testów).
 - `actionlint` -- nie ma go na ALDER (`which actionlint`: brak); dev zapisuje to w planie, chyba że go znajdzie.
 
+**Wyniki biegów (dev, ALDER, 2026-12-05; logi w `%TEMP%\mediastation-briefs\`):**
+- Czerwony: `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~ReleaseWorkflowTests"` na starym `release.yml`, commit `3c19967` plus nowe testy w drzewie roboczym -- exit 2, 50 testów, 23 czerwone (asercje, 0 błędów kompilacji); `backlog-33-dev-red.log`; nazwy w Implementation Notes.
+- Zielony: ten sam filtr po zmianie `release.yml`, drzewo robocze nad `3c19967` (kod w commicie `eb5b7fa`) -- exit 0, 50/50; `backlog-33-dev-green.log`.
+- `dotnet build -c Release` na drzewie nad `3c19967` (kod w `eb5b7fa`) -- exit 0, 0 błędów, 18 ostrzeżeń (żadne z `ReleaseWorkflowTests.cs`); `backlog-33-dev-build.log`.
+- Zielony po review: ten sam filtr, commit `0aa5e6d` -- exit 0, 54/54; `backlog-33-dev-green2.log`.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-33` na commicie `0aa5e6d` -- exit 0, `GATE PASS`; `dotnet-test` 6111 zielonych, 0 czerwonych, 110 wykluczonych (Desktop); vitest 2452, node 44, self-testy 2538, checks 1212; `backlog-33-dev-test-1.log` (pełny wynik; gdy pierwszy bieg bramki zatrzymałem po zmianie testów w jego trakcie, nie liczy się). Czerwonych testów: brak.
+- `actionlint`: brak na ALDER (`which actionlint`), nie uruchomiony.
+
 **Live (not-applicable: live checks off):**
 - Bieg `release` z tagiem z obcej gałęzi zatrzymuje się na nowym kroku; tag z `master` i z `release/*` przechodzi; wydanie stabilne ma znacznik „Latest”, a prerelease go nie ma -- `not-applicable`, powód `live checks off` (bez sieci; użytkownik sprawdza przy następnym wydaniu, `ci.yml` po pushu użytkownika sprawdza bramkę).
 
 ## Auto Run Result
 
-Status: ready-for-dev (HALT po planowaniu, zgodnie z poleceniem `backlog-33 full. Halt after planning.`). Etap planu na ALDER, baza `c33c34ec061d48266ed0c987c041b283e54a0c22`. Bez zmian w kodzie, bez biegów testów. Render skilla przez `tools/render-skill-retry.py` po `[WinError 5]` przy pierwszym renderze (znany problem z AGENTS.md).
+Status: built. Dev na ALDER, baza `c33c34ec061d48266ed0c987c041b283e54a0c22`; commity kodu `eb5b7fa` i `0aa5e6d`.
+
+**Zmiana:** `release.yml` sprawdza zaraz po kroku wersji, że commit tagu leży na `origin/master` albo `origin/release/*` (`git merge-base --is-ancestor`, checkout z `fetch-depth: 0`), a wydanie stabilne dostaje jawnie `--latest`, wydanie z sufiksem tylko `--prerelease`.
+
+**Pliki:**
+- `.github/workflows/release.yml` -- `fetch-depth: 0`, krok `Check that the tag is on master or a release branch`, `else { $flags += '--latest' }`, zdanie w nagłówku.
+- `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- reguły `Origin` i `Latest`, rozszerzona `Order`, 10 nowych wierszy zepsutych kopii, symulator kroku (10 wierszy, prawdziwe `pwsh` i `git` w `%TEMP%`), test przekazania flag do `gh` z atrapą.
+- `docs/release.md` -- warunek gałęzi tagu, wypchnięcie gałęzi przed tagiem, odzyskiwanie po błędzie kroku 2, nowy krok 2 na liście, reguła „latest”.
+
+**Review (thorough, 4 soczewki):** 20 wyników; 6 poprawek zastosowanych (2 medium: wiersze `master-old` i `unknown-tag` symulatora, test flag `gh`; 4 low: trzy zdania w dokumencie, `-Command` jak runner), 0 odroczonych, 14 odrzuconych z powodem w Review Triage Log. Wynik odrzucony warty uwagi dla użytkownika: `--latest` dla każdego stabilnego tagu, także z `release/*`, jest wprost decyzją biletu i reguły P6 (jedna linia stabilna naraz).
+
+**Weryfikacja:** patrz `## Verification`; `GATE PASS` na `0aa5e6d`, 54/54 `ReleaseWorkflowTests`. Punkty live: `not-applicable`, powód `live checks off`.
+
+**Zalecenie przeglądu następczego:** `true`. Dwie poprawki medium zastosowane w pierwszym przebiegu; niezweryfikowane niezależnie: nowy test z atrapą `gh.cmd` (`The_publish_step_passes_the_flags_for_the_version_to_gh`) i wiersze `master-old`, `unknown-tag` (przeszły w bramce, ale nikt ich nie przejrzał).
+
+**Ryzyka szczątkowe:**
+- Założenie biletu: `actions/checkout` z `fetch-depth: 0` na biegu z tagiem daje `refs/remotes/origin/master` i `origin/release/*`. Symulator buduje te refy ręcznie. Sprawdza to dopiero następne wydanie użytkownika.
+- `actionlint` nie był uruchomiony (brak na ALDER).
+- Pierwszy `dotnet test --filter ...ReleaseWorkflowTests` bez `--project` nie był próbowany; runner przyjął `--project`.
