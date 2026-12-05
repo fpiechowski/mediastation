@@ -11,9 +11,9 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class RunGatesSelfTestTests
 {
-    // The self-test has 43 cases (ticket 3.6: 34 before, with nine new ones for the inventory of vitest and node and the count of the skips; ticket 3.5: 32 before that, with two new ones for the inventory;
+    // The self-test has 44 cases (ticket 3.21: one new case (no-deferred-line); deferred-skip became deferred-count-mismatch; ticket 3.6: 34 before, with nine new ones for the inventory of vitest and node and the count of the skips; ticket 3.5: 32 before that, with two new ones for the inventory;
     // ticket 3.3: 30 before that; ticket 3.1: 23 before that; ticket 2.14: 17 before that). A lower count means a case was dropped from the script.
-    private const int MinimumCases = 43;
+    private const int MinimumCases = 44;
 
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(15);
 

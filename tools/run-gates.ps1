@@ -46,9 +46,10 @@
     of them (the reason starts with `DW-217:` and names the file). The reasons add up: the exit code of the runner and the DW-217 problem are both in the
     report. The whole console of the runner (`PASS|FAIL <check> [5.1|7]`, `PASS|FAIL node --test`, `SELFTESTS ...`) is in <LogDir>\selftests.log.
 
-    Step 8: check-checks-module with -NoDesktop leaves out 15 cases that need a desktop (the window, the screenshot and the Edge of fetch-interceptor-live)
-    and prints one line `CASE SKIP <case>: -NoDesktop` for each and, last, `NODESKTOP excluded=<n>`. The script reads that last line from the log of each of the
-    two runs: a run without the line is a FAIL of its step (a guard that finds nothing fails).
+    Step 8: check-checks-module with -NoDesktop leaves out two lists of cases (ticket 3.21): the 8 cases that need a desktop (the window, the screenshot), with one line
+    `CASE SKIP <case>: -NoDesktop` for each, and the 7 Edge cases of DW-409 (fetch-interceptor-live), with one line `CASE SKIP <case>: deferred DW-409` for each. It prints, last,
+    the two lines `NODESKTOP excluded=<n>` and `DEFERRED excluded=<n>`. The script reads both lines from the log of each of the two runs: a run without one of them is a FAIL
+    of its step (a guard that finds nothing fails; a missing DEFERRED line is not 0).
 
     Step 9 (ticket 3.3): the step coverage-map has the same time limit, log (<LogDir>\coverage-map.log), `PASS|FAIL` line and share in `GATE` as the other steps.
     Ticket 3.5: it runs with -InventoryDir <LogDir>\inventory, so it also checks that every test named in the map was executed and passed in this run.
@@ -77,7 +78,7 @@
     Skips of every runner (ticket 3.6, AD-20): a skipped test is not a pass, whatever the runner. A skipped, pending or todo Vitest test is a FAIL of the step npm-test; a skip or a todo of node --test, and
     any line `CASE SKIP` in the output of a self-test, are a FAIL of the step selftests. A line `CASE SKIP <case>: <reason>` of a pure check is a FAIL of its step, except in check-checks-module with
     the reason `-NoDesktop` or `deferred DW-409` (the list $allowedSkipReasons). DW-428: in check-checks-module the number of lines `CASE SKIP ...: -NoDesktop` must be the number n of its line
-    `NODESKTOP excluded=<n>`, and the number of lines with `deferred DW-409` must be the number of its line `DEFERRED excluded=<n>` (no such line means 0); a different count is a FAIL of that step.
+    `NODESKTOP excluded=<n>`, and the number of lines with `deferred DW-409` must be the number of its line `DEFERRED excluded=<n>`; a different count is a FAIL of that step.
     The skips of dotnet are as before: the line `DOTNET ... skipped=<n>` with n > 0 is `GATE FAIL` and the step dotnet-test is not a FAIL. The tests are not run again: only their reporters are on.
 
     Report: `PASS|FAIL <step> <s> s` after each step (for a FAIL the last 20 lines of its log, and for dotnet-test one `failed: <test>` line per
@@ -85,9 +86,9 @@
     one line `RUNNER <runner> passed=<n> failed=<n> skipped=<n>` for each runner in the order dotnet, vitest, node, selftest, check (ticket 3.6; vitest-edge follows vitest only when the
     step npm-test-edge is in the table): the numbers are the records of the inventory files of this run (the names of the tests, not the rows of the TRX files; selftest and check count the
     cases in each edition), and all three are `n/a` when the file of the runner is not there, then
-    `CHECKS runs=<n> failed=<n> desktopExcluded=<n>` (runs = the steps of the pure checks, failed = how many of them are a FAIL, desktopExcluded = the sum of the
-    NODESKTOP counts of the two runs of check-checks-module, or `n/a` when one run has no count; it is not the number of the DOTNET line, which counts xUnit
-    tests), then `MAP covered=<n> live-only=<n> gap=<n>` (the counts from the log of the step coverage-map, `n/a` for all three when the log has no such line; the
+    `CHECKS runs=<n> failed=<n> desktopExcluded=<n> deferred=<n>` (runs = the steps of the pure checks, failed = how many of them are a FAIL, desktopExcluded = the sum of the
+    NODESKTOP counts of the two runs of check-checks-module, deferred = the sum of their DEFERRED counts (ticket 3.21; deferred above 0 is not a FAIL), each `n/a` when one run
+    has no count; desktopExcluded is not the number of the DOTNET line, which counts xUnit tests), then `MAP covered=<n> live-only=<n> gap=<n>` (the counts from the log of the step coverage-map, `n/a` for all three when the log has no such line; the
     step is a FAIL then), then `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS, failed=0 and skipped=0; 1 = anything else.
 
     The script starts no app, no browser, no account and no live check (step 7 runs only the `-SelfTest` of the checks, through their runner; step 8 runs only the
@@ -187,7 +188,7 @@ $pureCheckTable = @(
     [pscustomobject]@{ Check = 'check-dpad-login-step'; Args = '' }
     [pscustomobject]@{ Check = 'check-log-append'; Args = '' }
 )
-# The check whose log the gate reads for the line `NODESKTOP excluded=<n>`.
+# The check whose log the gate reads for the lines `NODESKTOP excluded=<n>` and `DEFERRED excluded=<n>` (a missing line is a FAIL of the step).
 $noDesktopCheck = 'check-checks-module'
 
 function Format-Seconds { param([double]$Value) return $Value.ToString('0.0', $invariant) }
@@ -642,16 +643,18 @@ function Get-StubScript {
         elseif ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE FAIL stub-case'; Write-Output '    stub detail of the failure'" }
         elseif ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-login-step [5.1]') { $text += "; Write-Output 'CASE PASS stub-case'; Write-Output 'CASE PASS stub-case'" }
         else { $text += "; Write-Output 'CASE PASS stub-case'" }
-        # A case that the check leaves out with -NoDesktop is a line CASE SKIP with the reason (ticket 3.5: the record of it has the field reason). Ticket 3.6: 15 cases with
-        # their own names, as the real check, so that the count of the lines can be compared with the line NODESKTOP (DW-428); the case nodesktop-count-mismatch has 14 of them in edition 7.
+        # A case that the check leaves out with -NoDesktop is a line CASE SKIP with the reason (ticket 3.5: the record of it has the field reason). Ticket 3.6, 3.21: 8 cases of
+        # the reason -NoDesktop and 7 of the reason deferred DW-409, with their own names, as the real check, so that the count of the lines can be compared with the lines NODESKTOP
+        # and DEFERRED (DW-428). The case nodesktop-count-mismatch has 7 lines -NoDesktop in edition 7; the case deferred-count-mismatch has 6 lines deferred DW-409 in edition 7.
         if ($Step.StartsWith($noDesktopCheck + ' ')) {
-            $skipCount = if ($Case -eq 'nodesktop-count-mismatch' -and $Step -eq ($noDesktopCheck + ' [7]')) { 14 } else { 15 }
+            $skipCount = if ($Case -eq 'nodesktop-count-mismatch' -and $Step -eq ($noDesktopCheck + ' [7]')) { 7 } else { 8 }
             for ($k = 1; $k -le $skipCount; $k++) { $text += "; Write-Output 'CASE SKIP stub-skipped-case-" + $k + ": -NoDesktop'" }
-            # The case deferred-skip has a case of the reason deferred DW-409 in both editions, and the line DEFERRED in edition 5.1 only.
-            if ($Case -eq 'deferred-skip') { $text += "; Write-Output 'CASE SKIP stub-deferred: deferred DW-409'" }
+            $deferredCount = if ($Case -eq 'deferred-count-mismatch' -and $Step -eq ($noDesktopCheck + ' [7]')) { 6 } else { 7 }
+            for ($k = 1; $k -le $deferredCount; $k++) { $text += "; Write-Output 'CASE SKIP stub-deferred-case-" + $k + ": deferred DW-409'" }
         }
-        if ($Step.StartsWith($noDesktopCheck + ' ') -and -not ($Case -eq 'no-nodesktop-line' -and $Step -eq ($noDesktopCheck + ' [5.1]'))) { $text += "; Write-Output 'NODESKTOP excluded=15'" }
-        if ($Case -eq 'deferred-skip' -and $Step -eq ($noDesktopCheck + ' [5.1]')) { $text += "; Write-Output 'DEFERRED excluded=1'" }
+        # The last lines of the check. The case no-nodesktop-line leaves out the line NODESKTOP, and the case no-deferred-line the line DEFERRED, in edition 5.1.
+        if ($Step.StartsWith($noDesktopCheck + ' ') -and -not ($Case -eq 'no-nodesktop-line' -and $Step -eq ($noDesktopCheck + ' [5.1]'))) { $text += "; Write-Output 'NODESKTOP excluded=8'" }
+        if ($Step.StartsWith($noDesktopCheck + ' ') -and -not ($Case -eq 'no-deferred-line' -and $Step -eq ($noDesktopCheck + ' [5.1]'))) { $text += "; Write-Output 'DEFERRED excluded=7'" }
         # The case case-skip: a check other than the one of the allowed skips prints a skip (a tool that it needs is missing).
         if ($Case -eq 'case-skip' -and $Step -eq 'check-dpad-verdict [5.1]') { $text += "; Write-Output 'CASE SKIP stub-skip: pwsh is not installed'" }
     }
@@ -764,7 +767,7 @@ function Invoke-GateStep {
     if ($Step.HostError -ne '') {
         # The PowerShell host of a pure check is missing: a FAIL of the step with the reason, the gate goes on.
         Write-StepVerdict -Name $Step.Name -Seconds 0 -Ok $false -Reason $Step.HostError -LogPath ''
-        return [pscustomobject]@{ Name = $Step.Name; Ok = $false; Seconds = 0.0; Trx = $null; Desktop = $null; Pure = $Step.Pure; Check = $Step.Check; Excluded = $null; Map = $null }
+        return [pscustomobject]@{ Name = $Step.Name; Ok = $false; Seconds = 0.0; Trx = $null; Desktop = $null; Pure = $Step.Pure; Check = $Step.Check; Excluded = $null; Deferred = $null; Map = $null }
     }
     # DW-182: a Windows PowerShell child started from pwsh 7 inherits a PSModulePath without its own modules; the pure checks get the Machine and User values.
     $savedModulePath = $env:PSModulePath
@@ -777,6 +780,7 @@ function Invoke-GateStep {
     $trx = $null
     $desktop = $null
     $excluded = $null
+    $deferred = $null
     $map = $null
     if (-not $run.Started) { $reason = 'the process did not start: ' + $run.StartError }
     elseif ($run.TimedOut) { $reason = 'timed out after {0} min, the process tree was stopped' -f $StepTimeoutMinutes.ToString($invariant) }
@@ -864,11 +868,18 @@ function Invoke-GateStep {
         }
     }
     elseif ($Step.Check -eq $noDesktopCheck) {
-        # The last line `NODESKTOP excluded=<n>` of the log: how many desktop cases this run of the check left out. No line: the guard that finds nothing fails.
-        $excluded = Get-NoDesktopCount -Text (Read-LogText -Path $logPath)
+        # The last line `NODESKTOP excluded=<n>` of the log: how many desktop cases this run of the check left out; and the last line `DEFERRED excluded=<n>` (ticket 3.21): how many deferred
+        # Edge cases it left out. No line: the guard that finds nothing fails (a missing DEFERRED line is not 0).
+        $excludedText = Read-LogText -Path $logPath
+        $excluded = Get-NoDesktopCount -Text $excludedText
+        $deferred = Get-CountLine -Text $excludedText -Name 'DEFERRED'
         if ($null -eq $excluded) {
             $ok = $false
             $reason = (@($reason) + 'no line "NODESKTOP excluded=<n>" in the log' | Where-Object { $_ -ne '' }) -join '; '
+        }
+        if ($null -eq $deferred) {
+            $ok = $false
+            $reason = (@($reason) + 'no line "DEFERRED excluded=<n>" in the log' | Where-Object { $_ -ne '' }) -join '; '
         }
     }
     if ($Step.Pure) {
@@ -883,12 +894,10 @@ function Invoke-GateStep {
             else { $caseProblems.Add(('{0}: the case "{1}" is skipped with the reason "{2}", which is not an allowed skip (the only ones are "{3}" in {4})' -f $Step.Name, $skip.Case, $skip.Reason, ($allowedSkipReasons -join '" and "'), $noDesktopCheck)) }
         }
         if ($Step.Check -ceq $noDesktopCheck) {
-            # DW-428: the number of the lines CASE SKIP with a reason must be the number that the check prints in its own line: -NoDesktop = NODESKTOP excluded=<n>, deferred DW-409 = DEFERRED excluded=<n>
-            # (no line DEFERRED means 0). A missing NODESKTOP line is already a FAIL above.
-            $deferredCount = Get-CountLine -Text (Read-LogText -Path $logPath) -Name 'DEFERRED'
-            $deferredLines = if ($null -eq $deferredCount) { 0 } else { $deferredCount }
+            # DW-428: the number of the lines CASE SKIP with a reason must be the number that the check prints in its own line: -NoDesktop = NODESKTOP excluded=<n>, deferred DW-409 = DEFERRED excluded=<n>.
+            # A missing NODESKTOP or DEFERRED line is already a FAIL above, and its count is not compared.
             if ($null -ne $excluded -and [int]$reasonCounts['-NoDesktop'] -ne $excluded) { $caseProblems.Add(('{0}: {1} lines "CASE SKIP <case>: -NoDesktop" but the line "NODESKTOP excluded={2}"' -f $Step.Name, [int]$reasonCounts['-NoDesktop'], $excluded)) }
-            if ([int]$reasonCounts['deferred DW-409'] -ne $deferredLines) { $caseProblems.Add(('{0}: {1} lines "CASE SKIP <case>: deferred DW-409" but {2}' -f $Step.Name, [int]$reasonCounts['deferred DW-409'], $(if ($null -eq $deferredCount) { 'no line "DEFERRED excluded=<n>" (it means 0)' } else { 'the line "DEFERRED excluded=' + $deferredCount + '"' }))) }
+            if ($null -ne $deferred -and [int]$reasonCounts['deferred DW-409'] -ne $deferred) { $caseProblems.Add(('{0}: {1} lines "CASE SKIP <case>: deferred DW-409" but the line "DEFERRED excluded={2}"' -f $Step.Name, [int]$reasonCounts['deferred DW-409'], $deferred)) }
         }
         $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'cases.jsonl') -Lines $found.Records -Append
         if ($writeProblem -ne '') { $caseProblems.Add($writeProblem) }
@@ -898,7 +907,7 @@ function Invoke-GateStep {
     if ($null -ne $trx -and -not $ok) {
         foreach ($name in $trx.FailedNames) { Write-Host ('     failed: ' + $name) }
     }
-    return [pscustomobject]@{ Name = $Step.Name; Ok = $ok; Seconds = $run.Seconds; Trx = $trx; Desktop = $desktop; Pure = $Step.Pure; Check = $Step.Check; Excluded = $excluded; Map = $map }
+    return [pscustomobject]@{ Name = $Step.Name; Ok = $ok; Seconds = $run.Seconds; Trx = $trx; Desktop = $desktop; Pure = $Step.Pure; Check = $Step.Check; Excluded = $excluded; Deferred = $deferred; Map = $map }
 }
 
 function Invoke-EdgeStep {
@@ -1062,7 +1071,7 @@ function Invoke-SelfTest {
     # The lines `PASS <check> [5.1|7] ` of the 14 steps of the pure checks (the case all-pass).
     $pureStepNames = @(foreach ($row in $pureCheckTable) { foreach ($edition in @('5.1', '7')) { 'PASS {0} [{1}] ' -f $row.Check, $edition } })
     $cases = @(
-        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=30', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS', 'RUNNER dotnet passed=3 failed=0 skipped=0', 'RUNNER vitest passed=1 failed=0 skipped=0', 'RUNNER node passed=1 failed=0 skipped=0', 'RUNNER selftest passed=2 failed=0 skipped=0', 'RUNNER check passed=14 failed=0 skipped=30') + $pureStepNames; Not = @('FAIL ', 'RUNNER vitest-edge'); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir', 'inventory\dotnet.jsonl', 'inventory\cases.jsonl', 'inventory\vitest.jsonl', 'inventory\node.jsonl'); Absent = @('inventory\vitest-edge.jsonl'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test1","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"selftest","check":"check-netflix-pause","edition":"5.1"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-checks-module","edition":"5.1","case":"stub-skipped-case-1","result":"SKIP","reason":"-NoDesktop"' }); FileRecord = @(@{ Path = 'inventory\vitest.jsonl'; Match = @{ runner = 'vitest'; test = 'shell/src/stub.test.ts#stub suite > passes'; result = 'PASS'; rows = '1' } }, @{ Path = 'inventory\node.jsonl'; Match = @{ runner = 'node'; test = 'tools/stub.test.mjs#stub node test'; result = 'PASS'; rows = '1' } }); Order = @('PASS check-log-append [7] ', 'PASS coverage-map ', 'DOTNET passed=', 'RUNNER dotnet ', 'RUNNER vitest ', 'RUNNER node ', 'RUNNER selftest ', 'RUNNER check ', 'CHECKS runs=', 'MAP covered=', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS', 'RUNNER dotnet passed=3 failed=0 skipped=0', 'RUNNER vitest passed=1 failed=0 skipped=0', 'RUNNER node passed=1 failed=0 skipped=0', 'RUNNER selftest passed=2 failed=0 skipped=0', 'RUNNER check passed=14 failed=0 skipped=30') + $pureStepNames; Not = @('FAIL ', 'RUNNER vitest-edge'); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir', 'inventory\dotnet.jsonl', 'inventory\cases.jsonl', 'inventory\vitest.jsonl', 'inventory\node.jsonl'); Absent = @('inventory\vitest-edge.jsonl'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test1","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"selftest","check":"check-netflix-pause","edition":"5.1"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-checks-module","edition":"5.1","case":"stub-skipped-case-1","result":"SKIP","reason":"-NoDesktop"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"case":"stub-deferred-case-1","result":"SKIP","reason":"deferred DW-409"' }); FileRecord = @(@{ Path = 'inventory\vitest.jsonl'; Match = @{ runner = 'vitest'; test = 'shell/src/stub.test.ts#stub suite > passes'; result = 'PASS'; rows = '1' } }, @{ Path = 'inventory\node.jsonl'; Match = @{ runner = 'node'; test = 'tools/stub.test.mjs#stub node test'; result = 'PASS'; rows = '1' } }); Order = @('PASS check-log-append [7] ', 'PASS coverage-map ', 'DOTNET passed=', 'RUNNER dotnet ', 'RUNNER vitest ', 'RUNNER node ', 'RUNNER selftest ', 'RUNNER check ', 'CHECKS runs=', 'MAP covered=', 'GATE PASS') }
         [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
         [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
         [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'GATE FAIL'); Not = @('GATE PASS') }
@@ -1074,8 +1083,8 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'dw217'; Stub = 'dw217'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'DW-217:', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         [pscustomobject]@{ Name = 'no-pause-output'; Stub = 'no-pause-output'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'two-trx'; Stub = 'two-trx'; Exit = 'zero'; Has = @('DOTNET passed=4 failed=0 skipped=0 desktopExcluded=2', 'GATE PASS'); Not = @('FAIL ') }
-        [pscustomobject]@{ Name = 'pure-fail'; Stub = 'pure-fail'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7]', 'stub check-dpad-verdict [7] (pure-fail)', 'CHECKS runs=14 failed=1 desktopExcluded=30', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); FileHas = @(@{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"FAIL"' }) }
-        [pscustomobject]@{ Name = 'no-nodesktop-line'; Stub = 'no-nodesktop-line'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [5.1]', 'no line "NODESKTOP excluded=<n>" in the log', 'CHECKS runs=14 failed=1 desktopExcluded=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'pure-fail'; Stub = 'pure-fail'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7]', 'stub check-dpad-verdict [7] (pure-fail)', 'CHECKS runs=14 failed=1 desktopExcluded=16 deferred=14', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); FileHas = @(@{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"FAIL"' }) }
+        [pscustomobject]@{ Name = 'no-nodesktop-line'; Stub = 'no-nodesktop-line'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [5.1]', 'no line "NODESKTOP excluded=<n>" in the log', 'CHECKS runs=14 failed=1 desktopExcluded=n/a deferred=14', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         # Ticket 3.3 (AD-20, AD-22): the step coverage-map is the last step; its line `MAP covered=<n> live-only=<n> gap=<n>` is in the report before the verdict.
         # map-fail: the stub ends with code 1 and a gap, so the step is a FAIL and the report has the counts of the step. no-map-line: the stub ends with code 0 and prints no line, so the guard fails the step.
         # Keep Order in map-fail: the FAIL of the step prints the last 20 lines of its log, which also has the MAP line, so only the place after `CHECKS runs=` proves the report line.
@@ -1088,7 +1097,7 @@ function Invoke-SelfTest {
         # step-timeout: the limit is 15 s a step; the stub of npm-test starts a grandchild and sleeps, so the step times out and the tree must be stopped.
         [pscustomobject]@{ Name = 'step-timeout'; Stub = 'step-timeout'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'timed out after 0.25 min, the process tree was stopped', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); StepTimeoutMinutes = '0.25'; MinSeconds = 15; GoneFile = 'stub-grandchild.pid' }
         # no-host: the child runs with a PATH that has no folder with pwsh.exe, so the seven steps [7] are a FAIL with the reason and the steps [5.1] are not.
-        [pscustomobject]@{ Name = 'no-host'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'pwsh.exe (PowerShell 7) not found', 'CHECKS runs=14 failed=7 desktopExcluded=n/a', 'GATE FAIL'); Not = @('FAIL check-dpad-verdict [5.1]', 'FAIL dotnet-test', 'GATE PASS'); HidePwsh = $true }
+        [pscustomobject]@{ Name = 'no-host'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'pwsh.exe (PowerShell 7) not found', 'CHECKS runs=14 failed=7 desktopExcluded=n/a deferred=n/a', 'GATE FAIL'); Not = @('FAIL check-dpad-verdict [5.1]', 'FAIL dotnet-test', 'GATE PASS'); HidePwsh = $true }
         [pscustomobject]@{ Name = 'bad-trx'; Stub = 'bad-trx'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'DOTNET passed=n/a', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'trx-error'; Stub = 'trx-error'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'trx-timeout'; Stub = 'trx-timeout'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
@@ -1106,8 +1115,10 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'node-todo'; Stub = 'node-todo'; Exit = 'nonzero'; Has = @('FAIL selftests ', '1 test(s) skipped, pending or todo', 'RUNNER node passed=1 failed=0 skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL npm-test', 'GATE PASS'); FileRecord = @(@{ Path = 'inventory\node.jsonl'; Match = @{ runner = 'node'; test = 'tools/stub.test.mjs#stub node todo'; result = 'SKIP'; rows = '1' } }) }
         [pscustomobject]@{ Name = 'no-node-report'; Stub = 'no-node-report'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'no node --test report', 'RUNNER node passed=n/a failed=n/a skipped=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); Absent = @('inventory\node.jsonl') }
         [pscustomobject]@{ Name = 'case-skip'; Stub = 'case-skip'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'the case "stub-selftest-skip" is skipped (why)', 'FAIL check-dpad-verdict [5.1]', 'is not an allowed skip', 'PASS check-checks-module [5.1]', 'PASS check-checks-module [7]', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module', 'GATE PASS') }
-        [pscustomobject]@{ Name = 'nodesktop-count-mismatch'; Stub = 'nodesktop-count-mismatch'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [7]', '14 lines "CASE SKIP <case>: -NoDesktop" but the line "NODESKTOP excluded=15"', 'PASS check-checks-module [5.1]', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module [5.1]', 'GATE PASS') }
-        [pscustomobject]@{ Name = 'deferred-skip'; Stub = 'deferred-skip'; Exit = 'nonzero'; Has = @('PASS check-checks-module [5.1]', 'FAIL check-checks-module [7]', '1 lines "CASE SKIP <case>: deferred DW-409" but no line "DEFERRED excluded=<n>"', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module [5.1]', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'nodesktop-count-mismatch'; Stub = 'nodesktop-count-mismatch'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [7]', '7 lines "CASE SKIP <case>: -NoDesktop" but the line "NODESKTOP excluded=8"', 'PASS check-checks-module [5.1]', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module [5.1]', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'deferred-count-mismatch'; Stub = 'deferred-count-mismatch'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [7]', '6 lines "CASE SKIP <case>: deferred DW-409" but the line "DEFERRED excluded=7"', 'PASS check-checks-module [5.1]', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module [5.1]', 'GATE PASS') }
+        # Ticket 3.21: a run of the check without the line DEFERRED is a FAIL of its step (no line is not 0), and the sum of the CHECKS line is n/a.
+        [pscustomobject]@{ Name = 'no-deferred-line'; Stub = 'no-deferred-line'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [5.1]', 'no line "DEFERRED excluded=<n>" in the log', 'CHECKS runs=14 failed=1 desktopExcluded=16 deferred=n/a', 'PASS check-checks-module [7]', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module [7]', 'GATE PASS') }
         # Ticket 3.1 (DW-418): the gate owns the -LogDir folder. Seed = the state of the folder before the child runs; Present and Absent = paths under the folder after it (`.` = the folder itself);
         # KeepFile and KeepText = a file that must keep its text.
         # logdir-stale: a folder of an earlier run (marker, old files, an old TRX file with a Failed result, an old inventory file with the test Old.Stale) is deleted, so no old file reaches the counts or the inventory (ticket 3.5, verify 4).
@@ -1302,7 +1313,9 @@ try {
             $pureResults = @($results | Where-Object { $_.Pure })
             $noDesktopResults = @($pureResults | Where-Object { $_.Check -eq $noDesktopCheck })
             $excludedText = if ($noDesktopResults.Count -gt 0 -and @($noDesktopResults | Where-Object { $null -eq $_.Excluded }).Count -eq 0) { [string](@($noDesktopResults | ForEach-Object { $_.Excluded } | Measure-Object -Sum).Sum) } else { 'n/a' }
-            Write-Host ('CHECKS runs={0} failed={1} desktopExcluded={2}' -f $pureResults.Count, @($pureResults | Where-Object { -not $_.Ok }).Count, $excludedText)
+            # Ticket 3.21: deferred = the sum of the DEFERRED counts of the same two runs, with the same rule. deferred above 0 is not a FAIL here (the epic of the page contract decides that).
+            $deferredText = if ($noDesktopResults.Count -gt 0 -and @($noDesktopResults | Where-Object { $null -eq $_.Deferred }).Count -eq 0) { [string](@($noDesktopResults | ForEach-Object { $_.Deferred } | Measure-Object -Sum).Sum) } else { 'n/a' }
+            Write-Host ('CHECKS runs={0} failed={1} desktopExcluded={2} deferred={3}' -f $pureResults.Count, @($pureResults | Where-Object { -not $_.Ok }).Count, $excludedText, $deferredText)
             # Ticket 3.3 (AD-22): the counts of the map test, from the log of the step coverage-map; n/a when the step has no line (it is a FAIL then).
             $mapResult = @($results | Where-Object { $_.Name -eq 'coverage-map' })[0].Map
             if ($null -ne $mapResult) { Write-Host ('MAP covered={0} live-only={1} gap={2}' -f $mapResult.Covered, $mapResult.LiveOnly, $mapResult.Gap) }
