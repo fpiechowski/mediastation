@@ -3,19 +3,40 @@ title: 'Kroki i mapa: check-netflix-pause'
 type: feature
 ticket: 17
 created: '2026-12-05'
-status: ready-for-dev
+status: built
 baseline_revision: 'd558018ea47b1ac1b7fb156effe803bbffc513a7'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      The collection of the step facts in catch, finally and the end of check-netflix-pause.ps1, the arguments of its final Write-RunSteps call and the flag of each NOT-APPLICABLE result line have no test: the wiring cases read the try body, the order of the ranges and the keys only.
+    evidence: |-
+      Review pass 1 (blind-hunter, verification-gap, intent-alignment): a deleted stepResults['cleanup'] line, a dropped -Failed argument or a swapped flag (barHomeRan for 7) would pass all 24 new cases. The code is correct today (read in the diff). Same shape as DW-431: no -Io seam, so the real run is not run on fake facts, and live checks are off.
+    location: >-
+      tools/check-netflix-pause.ps1 (catch, finally, the lines after Add-Jsonl -Record $summaryRecord)
+    severity: low
+  - summary: >-
+      Get-NetflixStepReason reads the start of the Stop-NotApplicable texts, and no case ties the five real call sites to it.
+    evidence: |-
+      Review pass 1: the reason cases use copies of the strings. Rewording 'the Netflix limit screen is showing: ...' would give an empty reason with no failing case. There are five call sites; the design is the one of check-netflix-screens (3.15).
+    location: >-
+      tools/check-netflix-pause.ps1 Get-NetflixStepReason
+    severity: low
+  - summary: >-
+      An exception after the finally block (Add-Jsonl, Test-Leak) or before the try prints no STEP line.
+    evidence: |-
+      Review pass 1: Write-RunSteps runs after Add-Jsonl. This is the known shape of DW-431 (an exception before the try, in the inner finally and after the finally), kept open by the brief.
+    location: >-
+      tools/check-netflix-pause.ps1 end of the run
+    severity: low
 ---
 
 <intent-contract>
@@ -143,9 +164,41 @@ Numery linii na `d558018`. Maszyna planu: ALDER (B760 Pro RS/D4, Windows 11 Home
 
 ## Implementation Notes
 
+### Dev 3.17, 2026-12-05 (ran on ALDER, B760 Pro RS/D4, Windows 11 Home)
+
+- Kod wg Boundaries, bez odchyleń od kontraktu. Edycje `tools/check-netflix-pause.ps1` poszły jednorazowym skryptem `%TEMP%\mediastation-briefs\3.17-dev-edit.py`: każda kotwica musi pasować dokładnie raz, plik zostaje CRLF bez BOM, a 10 bajtów spoza ASCII (`$limitPattern`) bez zmiany. Mapa: `3.17-dev-map.py` (22 pozycje z tabeli Design Notes, tekst `reason` bez zmiany).
+- Commit kodu: `996f9f8` (`tools/check-netflix-pause.ps1`, `tools/coverage-map.json`).
+- `tools/check-netflix-pause.ps1`: `$Steps` (22); `Get-NetflixStepReason`; `Write-RunSteps` (22 jawne wywołania `Write-StepResult`); `Start-StepPart` i `Complete-StepPart`; `Stop-CouldNotRun -StepReason` (16 wywołań: 1 `lock`, 1 `no-profile`, 4 `busy`, 10 bez powodu); w `try` `Start-StepPart -Id 'setup'`, 18 granic zakresów i `Complete-StepPart -Id '9d'` na końcu; 5 linii wyniku kroków częściowych; `catch`, `finally` (`9`, `10`, `cleanup`) i koniec (`end`, wywołanie `Write-RunSteps`); nagłówek; pętla self-testu na `Write-CaseResult`; 24 nowe przypadki.
+- Przypadki `wiring:` czytają AST pliku (`$PSCommandPath`). Plik jest parsowany raz na bieg (`$wiringCache`). Predykaty `FindAll` nie używają zmiennych z zewnątrz, a filtr „poza funkcją” robi wywołujący (`$inFunction`).
+- Pomocnik `$range` (kroki od-do w kolejności `$Steps`) jest nowy: skraca zapis ogonów w przypadkach `steps:`. Nie zmienia kontraktu.
+- Stan bez zmiany: ciała 91 dzisiejszych funkcji poza `Invoke-SelfTest` i `Stop-CouldNotRun` (AC 8). Usunięte linie diffu to tylko: ostatni dzisiejszy przypadek (dostał przecinek), 2 linie pętli, stary `Stop-CouldNotRun` i 6 wywołań z powodem.
+- Niespodzianka (tylko w jednorazowym skrypcie `3.17-bodies.ps1`): pierwszy bieg pokazał `CHANGED Get-Screen`, bo konsola zdekodowała 10 bajtów spoza ASCII z `git show` w stronie OEM. Z `[Console]::OutputEncoding` UTF-8 wynik jest `BODIES PASS`. Repo bez zmiany.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-05 — Review pass
+- verdicts: 18 findings — high 0, medium 0, low 10, false 8, maybe-false 0
+- findings:
+  - `[low]` `[defer]` blind-hunter 2: the `finally` ledger (`9`, `10`, `cleanup`, `end`) has no wiring test — the wiring cases read the `try` body only; the code is correct in the diff, and the gap is the known no-seam shape of DW-431 (brief: carry-over, do not fix); item 1 of `deferred`.
+  - `[low]` `[reject]` blind-hunter 1: the step list is written 3 times — `Write-RunSteps` needs a constant `-Id` in each call (the map test and `3.11-ast-steps.ps1` read them as constants), and `$partIds` is a test fixture; the contract orders 22 explicit calls.
+  - `[low]` `[defer]` blind-hunter 3: `Get-NetflixStepReason` depends on message prefixes — the cases use copies of the texts; same design as `check-netflix-screens` (3.15); item 2 of `deferred`.
+  - `[low]` `[reject]` blind-hunter 4: hard-coded call counts in the wiring case — the I/O matrix of the contract sets these numbers (16; 1, 1, 4, 10) as the tripwire, and the case message names the counts.
+  - `[false]` `[reject]` blind-hunter 5: step 9 is not PASS after a successful way back in `finally` — the contract and Design Notes say that this way gives only `FAIL` on a problem; a passed repeat keeps the general rule.
+  - `[false]` `[reject]` blind-hunter 6: a skipped part has no reason — the contract says `NOT-APPLICABLE` with no reason, because the closed list has no code for it.
+  - `[false]` `[reject]` blind-hunter 7: the self-test format changed with no consumer check — `Write-CaseResult` is in `MediaStation.Checks.psm1` (3.11), the self-test shows 304 `CASE PASS`, and the gate run reads them (record in `## Verification`).
+  - `[false]` `[reject]` blind-hunter 8: map reasons do not name the self-test, and `#setup` says robocopy — the 22 texts are the ones of Design Notes (the contract orders them); `Copy-Profile` is a robocopy of `profiles\netflix` (header of the script, line 9).
+  - `[low]` `[defer]` blind-hunter 9: an exception after the `finally` block or before the `try` prints no STEP line — the known shape of DW-431 that the brief keeps open; item 3 of `deferred`.
+  - `[false]` `[reject]` blind-hunter 10: the open-step rule gives a misleading result — the rule is the one of `check-netflix-screens` and of the contract; the order against `-Results` is in the comment of `Write-RunSteps`.
+  - `[false]` `[reject]` edge-case-hunter 1: a throw between `Complete-StepPart` and the next `Start-StepPart` leaves no open step — only a result line of the form `if (-not $script:<flag>) { $stepResults[...] = ... }` stands between them, and it cannot throw.
+  - `[false]` `[reject]` edge-case-hunter 2: the final `Write-RunSteps` can throw — its ids are constants, the results are `PASS`, `FAIL` or `NOT-APPLICABLE`, the reason comes from `Get-NetflixStepReason`, and the ledger is new; the `steps:` cases run the same function.
+  - `[false]` `[reject]` edge-case-hunter 3: `Write-RunSteps` in `Stop-CouldNotRun` can throw — same evidence as edge-case-hunter 2, and the `steps:` cases for `lock`, `busy`, `no-profile` and a missing file run it.
+  - `[low]` `[reject]` edge-case-hunter 4: step 9 prints `NOT-APPLICABLE` after a good way back in `finally` — the contract orders it (see blind-hunter 5); the claim is marked low confidence by the lens.
+  - `[low]` `[defer]` verification-gap 1: the final `Write-RunSteps` call has no check of its arguments — a dropped `-Failed` would print `PASS` for a failed step; it is correct in the diff, and it is the DW-431 shape; item 1 of `deferred`.
+  - `[low]` `[defer]` verification-gap 2: the facts collected in `catch`, `finally` and the end have no test, and the `$script:*Ran` flag of each result line is not checked — same root cause as blind-hunter 2; item 1 of `deferred`.
+  - `[low]` `[defer]` verification-gap 3: the `reason:` cases use copies of the stop texts, not the real ones — same root cause as blind-hunter 3; item 2 of `deferred`.
+  - `[low]` `[defer]` intent-alignment: the expectations of the intent live in the output of a live run, and the tests exercise `Write-RunSteps` on injected facts and two AST shapes — the hooks of `catch`, `finally` and the end carry no wiring case; same root cause as blind-hunter 2 (DW-431, the intent lists exactly two `wiring:` cases); item 1 of `deferred`.
 
 ## Design Notes
 
@@ -196,10 +249,10 @@ Razem 22 `live-only`. Mapa po zmianie: 220 pozycji, `MAP covered=2 live-only=187
 
 | Co | Przed | Po (plan) |
 |---|---|---|
-| kroki `check-netflix-pause` | 0 (bez `$Steps`, bez `$ExcludedSteps`) | 22 |
-| `-SelfTest` (5.1 i 7) | 280 linii `ok   `, 0 `CASE`, 0 `info:`, `SELFTEST PASS: 280 cases` | 304 `CASE PASS`, 0 `ok   `, `SELFTEST PASS: 304 cases` |
-| mapa | 198 pozycji, `MAP covered=2 live-only=165 gap=31` | 220, `MAP covered=2 live-only=187 gap=31` |
-| bramka | `RUNNER selftest passed=4144` (`3.16-merge-gate.log`) | +608 przy tym samym zestawie innych checków |
+| kroki `check-netflix-pause` | 0 (bez `$Steps`, bez `$ExcludedSteps`) | 22 (dev: 22) |
+| `-SelfTest` (5.1 i 7) | 280 linii `ok   `, 0 `CASE`, 0 `info:`, `SELFTEST PASS: 280 cases` | 304 `CASE PASS`, 0 `ok   `, `SELFTEST PASS: 304 cases` (dev: tak, w 5.1 i w 7) |
+| mapa | 198 pozycji, `MAP covered=2 live-only=165 gap=31` | 220, `MAP covered=2 live-only=187 gap=31` (dev: tak) |
+| bramka | `RUNNER selftest passed=4144` (`3.16-merge-gate.log`) | +608 przy tym samym zestawie innych checków (dev: `RUNNER selftest passed=4752`, +608) |
 
 ## Verification
 
@@ -236,6 +289,30 @@ Verification stage: off (`verification stage off`). Live checks: off.
 | `node --version` | 0 | `v24.22.0` (przypadek DW-217 biegnie z `node`) |
 | w `pwsh`: `$env:PATH` bez folderów z `node.exe`, potem `3.17-plan-baseline.ps1 -Exe pwsh -Script tools/check-netflix-pause.ps1 -Extra -SelfTest` (`3.17-plan-test-5.log`) | 0 | 282 linie: 280 `ok   `, 1 linia `info: title id not applicable: node is not available`, `SELFTEST PASS: 280 cases`, 1,59 s |
 
+**Record of the runs (dev stage, ran on ALDER, B760 Pro RS/D4, Windows 11 Home; kod na commicie `996f9f8`, bez zmian od biegów; logi w `%TEMP%\mediastation-briefs\`):**
+
+| Polecenie (jak uruchomione) | Exit | Wynik |
+|---|---|---|
+| `3.17-plan-baseline.ps1 -Exe powershell -Script tools/check-netflix-pause.ps1 -Extra -SelfTest` (`3.17-dev-selftest-powershell.log`) | 0 | 305 linii: 304 `CASE PASS`, 0 `CASE FAIL`, 0 `CASE SKIP`, 0 `ok   `, 0 `FAIL `, 0 `STEP`, 0 `info:`, 0 powtórzeń, `SELFTEST PASS: 304 cases`, 3,12 s (plan: 2,05 s, +1,07 s) |
+| to samo z `-Exe pwsh` (`3.17-dev-selftest-pwsh.log`) | 0 | jw., 2,85 s (plan: 1,95 s, +0,9 s) |
+| w `pwsh`: `$env:PATH` bez folderów z `node.exe`, `3.17-plan-baseline.ps1 -Exe pwsh ... -SelfTest` (`3.17-dev-nonode.log`) | 0 | 306 linii: 304 `CASE PASS`, 1 linia `info: title id not applicable: node is not available`, jest `CASE PASS title id (12.13, review): ...`, `SELFTEST PASS: 304 cases`, 2,47 s |
+| `pwsh -NoProfile -File 3.17-wiring.ps1` (kopie w folderze tymczasowym `tools`, usunięty; `3.17-dev-wiring.log`) | 0 | kopia bez `Complete-StepPart -Id '8c'`: exit 1, jedna linia `CASE FAIL wiring: the parts of the run follow $Steps`; kopia z jednym `-StepReason 'busy'` zmienionym na `'lock'`: exit 1, jedna linia `CASE FAIL wiring: the step reasons of Stop-CouldNotRun`; `WIRING PASS` |
+| `3.11-ast-steps.ps1 -Files tools/check-netflix-pause.ps1` w `pwsh` i w `powershell -NoProfile -ExecutionPolicy Bypass` | 0 / 0 | `declarations=1`, 22 kroki jak w Boundaries, `missing=[]`, `ASTSTEPS PASS` |
+| to samo z `-Replace "Write-StepResult -Id '9c2'" -With "Write-StepResult -Id 'x'"` w obu edycjach | 1 / 1 | `missing=[9c2]`, `ASTSTEPS FAIL: 1 file(s)` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (`3.17-dev-module-7.log`) i `powershell -NoProfile -ExecutionPolicy Bypass -File ... -NoDesktop` z powłoki bash (`3.17-dev-module-51.log`) | 0 / 0 | `All module cases passed.`; `CASE PASS` dla `stop-functions`, `lock-callers`, `lock-required`, `module-calls-exported` w obu; `NODESKTOP excluded=15`; 35,6 s i 39,3 s |
+| `tools/test-coverage-map.ps1 -InventoryDir %TEMP%\mediastation-briefs\3.16-merge-gate\inventory` w 5.1 i w `pwsh` (`3.17-dev-map-51.log`, `3.17-dev-map-7.log`) | 0 / 0 | `MAP covered=2 live-only=187 gap=31`, `MAPTEST PASS` |
+| `pwsh -NoProfile -File 3.17-map-neg.ps1 -Inventory ...` (`3.17-dev-map-neg.log`) | 0 | kopia bez `check-netflix-pause#9c2`: exit 1, jedna linia `FAIL check-netflix-pause#9c2: the step has no item in the map`; kopia z `check-netflix-pause#11`: exit 1, jedna linia `FAIL check-netflix-pause#11: ...`; kopia bez zmian: exit 0; `MAPNEG PASS` |
+| bajty (`3.17-bytes.py`) | -- | check: bez BOM, 3337 `\n` = 3337 `\r\n`, 10 bajtów spoza ASCII, wszystkie w linii 1984 (`$limitPattern`, dawniej 1760); mapa: bez BOM, 1374 `\n` = 1374 `\r\n`, 0 bajtów spoza ASCII, 220 pozycji |
+| `git diff d558018ea47b1ac1b7fb156effe803bbffc513a7 --stat` (przed commitem planu) | 0 | tylko `tools/check-netflix-pause.ps1`, `tools/coverage-map.json` i ten plan; `src`, `tests`, `web` bez zmian |
+| `pwsh -NoProfile -File 3.17-bodies.ps1` (`3.17-dev-bodies.log`) | 0 | 93 funkcje przed, 97 po; 91 porównanych (bez `Invoke-SelfTest` i `Stop-CouldNotRun`), ciała te same; nowe: `Get-NetflixStepReason`, `Write-RunSteps`, `Start-StepPart`, `Complete-StepPart`; `BODIES PASS`; usunięte linie diffu `git diff -U0` tylko jak w Implementation Notes |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.17-dev-1 > %TEMP%\mediastation-briefs\3.17-dev-test-1.log 2>&1` (log: `3.17-dev-test-1.log`, folder `3.17-dev-1-gate`) | 0 | `GATE PASS`, 22 kroków `PASS`, w tym `selftests` 458,5 s (asercja DW-217 bez problemu), `RUNNER selftest passed=4752 failed=0 skipped=0` (baza 4144, +608), `RUNNER check passed=1278 skipped=30` (bez zmian), `RUNNER dotnet passed=3693`, `vitest 2452`, `node 44`, `MAP covered=2 live-only=187 gap=31`; `inventory/cases.jsonl` ma 608 wierszy `runner=selftest`, `check=check-netflix-pause`; czerwonych testów brak; `FAIL gate-mutex` nie wystąpił |
+
+Różnica `DOTNET passed=6162` wobec 6113 z `3.16-merge-gate.log`: ten ticket nie zmienia `src`, `tests` ani `web` (`git diff d558018 --stat -- tests src web` jest pusty), więc +49 pochodzi z testów, które weszły do `master` po biegu bramki 3.16 (backlog-33 i backlog-34 w `git log -- tests`). Liczby, które zależą od tego ticketu (selftest +608, check, mapa), zgadzają się z AC 9.
+
+Czas (AC 10): `-SelfTest` +1,07 s w 5.1 i +0,9 s w pwsh, poniżej 5 s. Nie ma nic dla Epic Leada.
+
+Dev nie uruchomił żywego checku, aplikacji, Edge z oknem ani niczego na koncie Netflix (live checks off). Żywe pozycje powyżej są `not-applicable`, powód `live checks off`. Dev nie uruchomił osobnego `dotnet test`: krok `dotnet-test` bramki zrobił to raz.
+
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest` i testem mapy. Liczby bazowe bramki pochodzą z `3.16-merge-gate.log` (`DOTNET passed=6113`, `RUNNER selftest passed=4144`, `RUNNER check passed=1278 skipped=30`, `MAP covered=2 live-only=165 gap=31`, `selftests` 455,2 s, `GATE PASS`).
 
 ## Auto Run Result
@@ -245,3 +322,17 @@ Status: ready-for-dev. Etap planu (bmad-build-auto, `3.17 full. Halt after plann
 Decyzje (auto), szczegóły w Design Notes: wzór `check-netflix-screens` (3.15: `Start-StepPart`/`Complete-StepPart`, `Write-RunSteps`, `Get-NetflixStepReason`); 22 kroki (`setup`, `1`–`9d` z nagłówka, `10`, `cleanup`, `end`); droga powrotu z `finally` liczy się do `9`, log do `10`; kroki częściowe `5b`, `7`, `8`, `8b`, `9c2` to `NOT-APPLICABLE` bez powodu przy fladze `false`; asercja DW-217 i linia `info:` bez zmian (odrzucone `CASE SKIP`); dwa tanie przypadki AST `wiring:` zamiast szwu `-Io` (DW-431 zostaje otwarty); 22 pozycje mapy, wszystkie `live-only`; bez wpisu DW; dev uruchamia bramkę raz ze świeżym `-Ref`.
 
 Biegi planu: `%TEMP%\mediastation-briefs\3.17-plan-test-1..5.log` (wszystkie exit 0, czerwonych testów brak; tabela w `## Verification`). Etap planu nie zmienił kodu, nie uruchomił `dotnet test`, bramki ani żywego checku.
+
+## Auto Run Result (dev, bmad-build-auto `3.17 full`, 2026-12-05, ran on ALDER)
+
+Status: built. Plan: `built`, `followup_review_recommended: false`.
+
+Zmiana: `tools/check-netflix-pause.ps1` ma protokół kroków AD-22 (`$Steps` z 22 krokami, `Write-RunSteps`, `Start-StepPart`/`Complete-StepPart`, `Stop-CouldNotRun -StepReason`, okablowanie `try`/`catch`/`finally`/końca, nagłówek) i self-test na `Write-CaseResult` z 24 nowymi przypadkami (5 `reason:`, 17 `steps:`, 2 `wiring:`). `tools/coverage-map.json` ma 22 nowe pozycje `live-only` (220 razem). Asercja DW-217 i linia `info:` bez zmian.
+
+Pliki: `tools/check-netflix-pause.ps1` (kod, self-test), `tools/coverage-map.json` (22 pozycje), ten plan. Commit kodu: `996f9f8`.
+
+Review (thorough, 4 soczewki, tabela w `## Review Triage Log`): 18 findings, 0 high, 0 medium, 10 low, 8 false. Łatki: 0. Odroczone: 3 pozycje w `deferred` (wszystkie low, kształt DW-431: zbieranie faktów w `catch`/`finally`/końcu i argumenty końcowego `Write-RunSteps` bez testu; zależność `Get-NetflixStepReason` od prefiksów tekstów stopu; wyjątek po `finally` lub przed `try` bez linii `STEP`). Odrzucone z powodem w tabeli: lista kroków w 3 miejscach, twarde liczby w przypadku `wiring:`, krok `9` bez `PASS` po udanej drodze powrotu w `finally`, brak powodu kroków częściowych (wszystko z kontraktu), format self-testu, teksty pozycji mapy, reguła kroku otwartego, 3 findings o wyjątkach w `Write-RunSteps` i między zakresami (nie mogą wystąpić).
+
+Weryfikacja: self-test `304 CASE PASS` w 5.1 i 7 (+1,07 s i +0,9 s); bez `node` jedna linia `info:` i `CASE PASS title id (12.13, review)`; dwie mutacje wiringu dają `CASE FAIL`; `3.11-ast-steps.ps1` PASS i FAIL (`missing=[9c2]`) w obu edycjach; `check-checks-module -NoDesktop` PASS w obu; test mapy PASS (`MAP covered=2 live-only=187 gap=31`) z negatywami; bajty i zakres; ciała 91 funkcji bez zmian; bramka raz (`-Ref 3.17-dev-1`): `GATE PASS`, selftest +608, 608 wierszy inwentarza. Szczegóły i polecenia w `## Verification`.
+
+Ryzyko resztkowe: żywy bieg `check-netflix-pause` nie był uruchomiony (live checks off). Okablowanie hooków `catch`/`finally`/końca jest sprawdzone czytaniem diffu, nie testem (DW-431). Dev nie uruchomił sesji własnych poza czterema soczewkami przeglądu (blind-hunter, edge-case-hunter, verification-gap, intent-alignment).
