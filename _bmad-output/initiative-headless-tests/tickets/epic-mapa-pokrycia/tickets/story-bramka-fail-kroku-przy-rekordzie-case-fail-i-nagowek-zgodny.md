@@ -8,7 +8,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-92"
 remote: "nimbalyst://MED-92"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Bramka: FAIL kroku przy rekordzie CASE FAIL i nagłówek zgodny z raportem

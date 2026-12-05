@@ -8,7 +8,7 @@ hitl: false
 risk: low
 tracker_id: "MED-71"
 remote: "nimbalyst://MED-71"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Nagłówek tools/run-gates.ps1: stare „levels L0-L2” zastąpione

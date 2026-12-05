@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-55"
 remote: "nimbalyst://MED-55"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kroki i mapa: check-install, -hotfix-driver i -update

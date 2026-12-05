@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-51"
 remote: "nimbalyst://MED-51"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kroki i mapa: check-browserhost-tracer, -cdp-reset i -reconnect
