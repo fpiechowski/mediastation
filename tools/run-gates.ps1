@@ -6,7 +6,7 @@
     L4 (the self-tests of the checks, node --test and the pure checks) runs in steps 8 and 9, selftests and the pure checks.
     The coverage map test (AD-22) is the last step, step 10, coverage-map.
     L3 (the page contract in Edge with --headless=new) has no step yet. epic-kontrakt-strony-headless adds it.
-    The script runs the build and test steps, prints one report and exits 0 only when every step passes and no test was skipped.
+    The script runs the build and test steps, prints one report and exits 0 only when every step passes and the dotnet tests have no failed and no skipped test. The only allowed skips are the cases that check-checks-module leaves out with -NoDesktop (the reasons -NoDesktop and deferred DW-409).
     ci.yml and release.yml call it (tickets 8 and 9).
 
 .DESCRIPTION
@@ -71,7 +71,7 @@
       cases.jsonl    made by the step selftests (also empty: a missing file means that the step did not run) with the lines `CASE` of <LogDir>\selftests\check-*-<5.1|7>.out.txt, as
                      {"runner":"selftest","check":"<check>","edition":"5.1|7","case":"<case>","result":"PASS|FAIL|SKIP"}; each pure check appends the lines `CASE` of its log, with "runner":"check".
                      A SKIP record has the field "reason" after "result". A line that starts with `CASE ` but is not a line of Write-CaseResult, and a case that a log prints twice, are a FAIL of the
-                     step that read the log (the step goes on, so does the gate).
+                     step that read the log (the step goes on, so does the gate). A record `FAIL` of a step is a FAIL of that step, also when its exit code is 0 (ticket 3.29, like Vitest and node).
       vitest.jsonl   (ticket 3.6) written by the step npm-test from its Vitest JSON report: one record for each name `<path from web/>#<describe and it names joined with ' > '>`, as
                      {"runner":"vitest","test":"<name>","result":"PASS|FAIL|SKIP","rows":<n>}. The status passed is PASS; failed (and any status not named here) is FAIL; skipped, pending and todo are SKIP.
                      A name that a report has twice is one record (rows = 2): PASS when every row is PASS, FAIL when a row is FAIL, else SKIP. Names are compared ordinally.
@@ -99,7 +99,7 @@
     has no count; desktopExcluded is not the number of the DOTNET line, which counts xUnit tests), then `MAP covered=<n> live-only=<n> gap=<n>` (the counts from the log of the step coverage-map, `n/a` for all three when the log has no such line; the
     step is a FAIL then), then `DOTNET-SDK version=<x>` (ticket 3.28: the output of one `dotnet --version` in the repo folder, run after the steps; `n/a` when the call does not start, runs over 1 min,
     ends with a code other than 0 or does not print exactly one line that is a version; its log is dotnet-version.log; it never changes the verdict or the exit code; a run that could not run has no such line),
-    then `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS, failed=0 and skipped=0; 1 = anything else.
+    then `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS and the line DOTNET has no failed and no skipped test; the allowed skips of check-checks-module (the reasons -NoDesktop and deferred DW-409, counted in the line RUNNER check) do not change it; 1 = anything else.
 
     The script starts no app, no browser, no account and no live check (step 8 runs only the `-SelfTest` of the checks, through their runner; step 9 runs only the
     pure checks), and it never runs the tests of the Desktop trait. It always runs the whole
@@ -330,7 +330,9 @@ function Get-CaseRecords {
     $records = New-Object System.Collections.Generic.List[string]
     $problems = New-Object System.Collections.Generic.List[string]
     $skips = New-Object System.Collections.Generic.List[object]
-    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    # Ticket 3.29 (retro D1): Fails = the name of each case with the line `CASE FAIL`, in the order of the lines, for the rule that a failed case is a FAIL of the step (also with exit code 0).
+    $fails = New-Object System.Collections.Generic.List[string]
+    $seen =New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
     $number = 0
     foreach ($raw in ($Text -split "`n")) {
         $number++
@@ -346,10 +348,11 @@ function Get-CaseRecords {
         }
         if (-not $seen.Add($name)) { $problems.Add(('{0} line {1}: the case "{2}" is printed twice' -f $Where, $number, $name)); continue }
         $record = [ordered]@{ runner = $Runner; check = $Check; edition = $Edition; case = $name; result = $result }
+        if ($result -ceq 'FAIL') { $fails.Add($name) }
         if ($result -ceq 'SKIP') { $record['reason'] = $reason; $skips.Add([pscustomobject]@{ Case = $name; Reason = $reason }) }
         $records.Add((ConvertTo-Json -InputObject $record -Compress))
     }
-    return [pscustomobject]@{ Records = $records.ToArray(); Problems = $problems.ToArray(); Skips = $skips.ToArray() }
+    return [pscustomobject]@{ Records = $records.ToArray(); Problems = $problems.ToArray(); Skips = $skips.ToArray(); Fails = $fails.ToArray() }
 }
 
 function Get-PathBelow {
@@ -613,7 +616,7 @@ function Get-StubScript {
             foreach ($edition in @('5.1', '7')) {
                 $line = if ($Case -eq 'dw217' -and $edition -eq '7') { $dw217Line } else { 'stub output of the pause self-test' }
                 # Ticket 3.6: the case case-skip has a skipped case in the self-test of edition 7 (no skip is allowed in a self-test).
-                $extra = if ($Case -eq 'bad-case-line' -and $edition -eq '7') { ", 'CASE OK stub-selftest-case'" } elseif ($Case -eq 'case-skip' -and $edition -eq '7') { ", 'CASE SKIP stub-selftest-skip: why'" } else { '' }
+                $extra = if ($Case -eq 'bad-case-line' -and $edition -eq '7') { ", 'CASE OK stub-selftest-case'" } elseif ($Case -eq 'case-skip' -and $edition -eq '7') { ", 'CASE SKIP stub-selftest-skip: why'" } elseif ($Case -eq 'case-fail-exit-zero' -and $edition -eq '7') { ", 'CASE FAIL stub-selftest-fail'" } else { '' }
                 $text += "; Set-Content -LiteralPath '" + (Join-Path $SelfTestsDir ($dw217Check + '-' + $edition + '.out.txt')).Replace("'", "''") + "' -Value @('" + $line + "', 'CASE PASS stub-selftest-case'" + $extra + ')'
             }
         }
@@ -657,6 +660,8 @@ function Get-StubScript {
         if ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE OK stub-case'" }
         elseif ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE FAIL stub-case'; Write-Output '    stub detail of the failure'" }
         elseif ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-login-step [5.1]') { $text += "; Write-Output 'CASE PASS stub-case'; Write-Output 'CASE PASS stub-case'" }
+        # Ticket 3.29: the case case-fail-exit-zero prints a failed case and keeps the exit code 0 (the code stays 0 in this branch).
+        elseif ($Case -eq 'case-fail-exit-zero' -and $Step -eq 'check-dpad-verdict [5.1]') { $text += "; Write-Output 'CASE FAIL stub-case'" }
         else { $text += "; Write-Output 'CASE PASS stub-case'" }
         # A case that the check leaves out with -NoDesktop is a line CASE SKIP with the reason (ticket 3.5: the record of it has the field reason). Ticket 3.6, 3.21: 8 cases of
         # the reason -NoDesktop and 7 of the reason deferred DW-409, with their own names, as the real check, so that the count of the lines can be compared with the lines NODESKTOP
@@ -904,6 +909,8 @@ function Invoke-GateStep {
                 foreach ($problem in $found.Problems) { $caseProblems.Add($problem) }
                 # Ticket 3.6 (AD-20, "Skips of every runner"): no skip is allowed in a self-test, whatever its reason.
                 foreach ($skip in $found.Skips) { $caseProblems.Add(('{0}: the case "{1}" is skipped ({2}), and the gate allows no skip in a self-test' -f $outFile.Name, $skip.Case, $skip.Reason)) }
+                # Ticket 3.29 (retro D1): a CASE FAIL record is a FAIL of this step, also when the exit code is 0 (like Vitest and node).
+                foreach ($failedCase in $found.Fails) { $caseProblems.Add(('{0}: the case "{1}" failed' -f $outFile.Name, $failedCase)) }
             }
         }
         $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'cases.jsonl') -Lines $caseRecords.ToArray()
@@ -944,6 +951,8 @@ function Invoke-GateStep {
             if ($Step.Check -ceq $noDesktopCheck -and ($allowedSkipReasons -ccontains $skip.Reason)) { $reasonCounts[$skip.Reason] = 1 + [int]$reasonCounts[$skip.Reason] }
             else { $caseProblems.Add(('{0}: the case "{1}" is skipped with the reason "{2}", which is not an allowed skip (the only ones are "{3}" in {4})' -f $Step.Name, $skip.Case, $skip.Reason, ($allowedSkipReasons -join '" and "'), $noDesktopCheck)) }
         }
+        # Ticket 3.29 (retro D1): a CASE FAIL record of this step is a FAIL of this step, also when the exit code is 0 (like Vitest and node).
+        foreach ($failedCase in $found.Fails) { $caseProblems.Add(('{0}: the case "{1}" failed' -f $Step.Name, $failedCase)) }
         if ($Step.Check -ceq $noDesktopCheck) {
             # DW-428: the number of the lines CASE SKIP with a reason must be the number that the check prints in its own line: -NoDesktop = NODESKTOP excluded=<n>, deferred DW-409 = DEFERRED excluded=<n>.
             # A missing NODESKTOP or DEFERRED line is already a FAIL above, and its count is not compared.
@@ -1173,7 +1182,10 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'deferred-count-mismatch'; Stub = 'deferred-count-mismatch'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [7]', '6 lines "CASE SKIP <case>: deferred DW-409" but the line "DEFERRED excluded=7"', 'PASS check-checks-module [5.1]', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module [5.1]', 'GATE PASS') }
         # Ticket 3.21: a run of the check without the line DEFERRED is a FAIL of its step (no line is not 0), and the sum of the CHECKS line is n/a.
         [pscustomobject]@{ Name = 'no-deferred-line'; Stub = 'no-deferred-line'; Exit = 'nonzero'; Has = @('FAIL check-checks-module [5.1]', 'no line "DEFERRED excluded=<n>" in the log', 'CHECKS runs=14 failed=1 desktopExcluded=16 deferred=n/a', 'PASS check-checks-module [7]', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module [7]', 'GATE PASS') }
-        # Ticket 3.1 (DW-418): the gate owns the -LogDir folder. Seed = the state of the folder before the child runs; Present and Absent = paths under the folder after it (`.` = the folder itself);
+        # Ticket 3.29 (retro D1): a line CASE FAIL is a FAIL of its step also when the exit code is 0 (like Vitest and node). The stub of the step selftests has a failed case in the pause self-test of edition 7,
+        # and the stub of check-dpad-verdict [5.1] has a failed case; both end with code 0. The reason of the step has no text "exit code", and the other steps run on.
+        [pscustomobject]@{ Name = 'case-fail-exit-zero'; Stub = 'case-fail-exit-zero'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'the case "stub-selftest-fail" failed', 'FAIL check-dpad-verdict [5.1] ', 'the case "stub-case" failed', 'PASS check-dpad-verdict [7] ', 'RUNNER selftest passed=2 failed=1 skipped=0', 'RUNNER check passed=13 failed=1 skipped=30', 'CHECKS runs=14 failed=1 desktopExcluded=16 deferred=14', 'GATE FAIL'); Not = @('exit code', 'FAIL dotnet-test', 'FAIL check-dpad-verdict [7]', 'GATE PASS'); FileHas = @(@{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"5.1","case":"stub-case","result":"FAIL"' }) }
+        # Ticket 3.1 (DW-418): the gate owns the -LogDir folder. Seed =the state of the folder before the child runs; Present and Absent = paths under the folder after it (`.` = the folder itself);
         # KeepFile and KeepText = a file that must keep its text.
         # logdir-stale: a folder of an earlier run (marker, old files, an old TRX file with a Failed result, an old inventory file with the test Old.Stale) is deleted, so no old file reaches the counts or the inventory (ticket 3.5, verify 4).
         [pscustomobject]@{ Name = 'logdir-stale'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'DOTNET passed=3 failed=0 skipped=0', 'GATE PASS'); Not = @('FAIL '); Seed = 'stale'; Present = @('.gate-logdir', 'dotnet-test.log', 'inventory\dotnet.jsonl'); Absent = @('stale-old-run.txt', 'trx\Old\net10.0_x64\old.trx'); FileNot = @(@{ Path = 'inventory\dotnet.jsonl'; Text = 'Old.Stale' }) }
