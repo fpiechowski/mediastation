@@ -1112,6 +1112,131 @@
       "status": "live-only",
       "reason": "the close of the real app, the deletion of the copy of the netflix profile and of the install copy, and the real apps.json put back; no test reads them",
       "run": "tools/check-netflix-playback.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#setup",
+      "status": "live-only",
+      "reason": "the install copy of the real publish, the robocopy of the real netflix profile without caches and the throwaway tile written over the real apps.json; no test reads them",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#1",
+      "status": "live-only",
+      "reason": "the start of the real app on the copy of the profile, and pageHello, cdpConnected and appWindowAttached in the log of a real run; no test starts the app",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#2",
+      "status": "live-only",
+      "reason": "the ring on the remembered profile of the real gate with no key and no click, through a new document and a synthetic wake of inject-power.ps1, and the OK of the remote through the real app in the foreground; focus-gate.test.ts checks the gate rule on profiles.html in jsdom only",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#3",
+      "status": "gap",
+      "reason": "the cards of the real /browse inside the screen, the recorder of the probe and a row with a right button; the focus tests read browse.html in jsdom only, and an L3 test in headless Edge on the recorded browse fixture can check the state that the page reports",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#4",
+      "status": "gap",
+      "reason": "the ring over the rows of the real /browse with the arrows of the remote, the nearest card of the next row within 150 px in x; the focus tests check the engine on browse.html in jsdom only, and an L3 test in headless Edge on the recorded browse fixture can send the same actions and check the ring",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#5",
+      "status": "gap",
+      "reason": "the ring over the cards with the real carousel and its transition, counted in titles, and the ring back on screen after each page turn (DW-94, DW-128); focus-progress-row.test.ts checks the travel on browse-progress-row.html in jsdom only, and an L3 test in headless Edge on the recorded fixture can check the ring with the real CSS transition",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#6",
+      "status": "live-only",
+      "reason": "an arrow key held on the real keyboard through the input of the app: the deliveries of its repeats, one key per action and the last delivery after the release; no test holds a real key",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#7",
+      "status": "gap",
+      "reason": "OK opens the detail modal of the card, the ring stays in the modal and comes back to the clicked card after the close; focus-modal.test.ts checks modal.html in jsdom only, and an L3 test in headless Edge on the recorded modal and browse fixtures can check it",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#8",
+      "status": "live-only",
+      "reason": "raw keys of Input.dispatchKeyEvent do nothing on the real page, and a stray keydown is named by its step, the owner of the real foreground and its class; check-dpad-title-steps checks the breakdown only on artificial facts",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#9",
+      "status": "live-only",
+      "reason": "the system cursor over the real app window hides after 4 s with no input (GetCursorInfo); no test reads the real cursor",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#10",
+      "status": "live-only",
+      "reason": "the physical mouse (SetCursorPos and mouse_event) still moves and clicks on the real page; no test moves the real mouse",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#11",
+      "status": "live-only",
+      "reason": "the ring on the header, the search field and the results of the real /search, the keyboard of the product that opens on the focus of the field and types the letter with the D-pad, and focusin under the ring; focus-header.test.ts and text-focus.test.ts check the rules in jsdom only, and the keyboard is a window of the real app",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#12",
+      "status": "gap",
+      "reason": "the ring on the main action of the real error screens (/watch/1 and an unknown address); page-error.test.ts checks error.html in jsdom only, and an L3 test in headless Edge on the recorded error fixture can check the ring",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#13",
+      "status": "live-only",
+      "reason": "Back of the remote leaves the modal, the title, the search and the player the way a TV remote does, and goes out to the real shell from the root screens and from a busy page; back.test.ts checks the page rule in jsdom only",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#14",
+      "status": "live-only",
+      "reason": "the keys of the remote on the real /watch with DRM playback: OK pauses and resumes, the side arrows skip 10 s, the control bar, the ring on its buttons and the audio and subtitle panel on the real account; the watch tests check the rules on fixtures in jsdom only, and no test plays a real video",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#15",
+      "status": "live-only",
+      "reason": "the skip and next-episode buttons of the real player, found by seeks on the real account; each run moves the position by about 22 s, so the step runs only with -EpisodePrompts and is NOT-APPLICABLE without it; check-watch-keys-prompt checks the rules on artificial facts only",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#16",
+      "status": "live-only",
+      "reason": "Home of the remote over the real app, and no [MediaStation] entry and no keydown outside the player on the documents of a real run; no test reads them",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#17",
+      "status": "live-only",
+      "reason": "a restart of the real app with the ring on the remembered profile, and the ring on the main action of the login page after the cookies of the copy are cleared; check-dpad-login-step checks the paths only on artificial facts",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app, the deletion of the copy of the netflix profile and of the install copy, and the real apps.json put back; no test reads them",
+      "run": "tools/check-netflix-dpad.ps1"
+    },
+    {
+      "id": "check-netflix-dpad#end",
+      "status": "live-only",
+      "reason": "the search for a 26-character profile identifier in measurements.jsonl and in the app log of a real run, and a -BreakStep step that the run never entered; no test reads them",
+      "run": "tools/check-netflix-dpad.ps1"
     }
   ]
 }
