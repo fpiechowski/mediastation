@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-netflix-pause'
 type: feature
 ticket: 17
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: 'd558018ea47b1ac1b7fb156effe803bbffc513a7'
 route: full
 route_source: pinned
