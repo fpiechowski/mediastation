@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-osk-netflix'
 type: feature
 ticket: 18
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: '44c93814a514e2117e3cace3293da9abf379d2ec'
 route: full
 route_source: pinned
