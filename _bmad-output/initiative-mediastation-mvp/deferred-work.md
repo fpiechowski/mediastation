@@ -4687,7 +4687,7 @@ location: `tools/check-browserhost-tracer.ps1`, `tools/check-browserhost-reconne
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-browserhost-tracer-cdp-reset-i-reconnect-plan.md` (`## Design Notes`)
 severity: low
 reason: Bieg na fałszywych faktach (AD-22) to tu bieg checku jako dziecka, który kończy się przed jakimkolwiek działaniem na maszynie (brak exe, brak `page\runtime.js`, brak manifestu drivera, wolny port bez MediaStation). Self-test sprawdza więc tylko ścieżkę `could not run`: jedna linia `STEP <id> COULD-NOT-RUN` na krok, przed linią `VERDICT`. Ścieżki `PASS`, `FAIL` (krok przez `$problems`), `run aborted` (krok w toku `FAIL`, reszta `COULD-NOT-RUN`) i `lock` (zajęty `foreground.lock`: `STEP <id> COULD-NOT-RUN lock` w tracer i reconnect) biegną tylko w żywym biegu, który przy wyłączonych żywych checkach (`live_checks`) nie biegnie. Przypadek `lock` w self-teście kosztowałby 60-75 s na check i edycję (`Wait-ForegroundLock` czeka co 15 s do minimum `-LockWaitMinutes 1`), a ticket dopuszcza najwyżej ok. 15 s więcej dla kroku `selftests`. Szew `-Io` jak w `check-release-package` odrzucono: przebudowa żywej ścieżki z Win32, oknem i CDP to zmiana tego, co kroki robią, bez możliwości sprawdzenia. Pilnują: ledger `Write-StepResult` (druga linia kroku rzuca), `Write-MissingSteps` po `finally`, strażnik AST z 3.22 i przegląd. Dotyczy też checków 3.8-3.19 bez szwu. Zakres poprawki: szew w checku, gdy żywe checki wrócą, albo decyzja epiki, że to wystarcza.
-owner: epic-mapa-pokrycia (Epic Lead decyduje)
+owner: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro epic-mapa-pokrycia E2: poza Boundaries tej epiki; bez ticketu tutaj)
 status: open
 Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: test mapy (tryb ścisły) sprawdza na AST, że każdy krok z $Steps ma wywołanie Write-StepResult z literalnym id, że żywy check nie przypisuje $Steps drugi raz (także w funkcji) i nie używa Set-Variable, i że check z -SelfTest liczy linie STEP przez Get-StepLineProblems (sześć checków browserhosta dostało to w przypadku steps:; check-browserhost-e2e ma $transitions zamiast lokalnego $steps). Ścieżki PASS, FAIL, run aborted i lock żywej części nadal nie mają biegu na fałszywych faktach (koszt lock, brak szwu -Io). Commity 558c91aaa9714fd2e6a49f5c8d43f6427a081328 i 5f954db7a98c89d8f9bbfeab7f9df4c7a588937b.
 
@@ -4706,7 +4706,7 @@ location: `tools/check-browserhost-action.ps1`, `tools/check-browserhost-errors.
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-native-tracer-shell-long-title-i-foregrou-plan.md` (`## Design Notes`)
 severity: low
 reason: te cztery checki (3.7–3.8) wypisują linie kroków w `try`, a ich `finally` dodaje problemy (`cleanup: ...`, np. hash `page\runtime.js` w `restart`). Problem sprzątania daje tam kod 1 przy samych `STEP ... PASS`, a L7 czyta tylko linie `STEP`. `adopt` (3.9) ma na to krok `10`; `tracer`, `cdp-reset`, `reconnect` i `e2e` nie dodają problemów w `finally`. Zakres poprawki: problemy z `finally` dają `FAIL` ostatniego rozpoczętego kroku (wzór `Write-RunSteps` z 3.10, linie z faktów biegu po bloku `finally`) albo krok sprzątania z nagłówka (wzór kroku `10` z 3.9). Ticket 3.10 nie zmienia tych checków.
-owner: epic-mapa-pokrycia (Epic Lead decyduje: osobny ticket albo 3.22)
+owner: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro epic-mapa-pokrycia E2: poza Boundaries tej epiki; bez ticketu tutaj)
 status: open
 Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: bez testu i bez poprawki. Test ścieżki finally wymaga działającej aplikacji (action i reload nie mają -SelfTest, errors i restart mają tylko bieg could not run), a poprawka zmienia wynik kroku (problem z finally dałby FAIL kroku zamiast PASS): kryterium PASS, Boundaries epic-mapa-pokrycia. Decyzja o poprawce: Epic Lead.
 
@@ -4716,7 +4716,7 @@ location: `tools/check-moonlight-host.ps1` (`throw "MediaStation.exe not found .
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-moonlight-host-i-check-moonlight-return-plan.md` (`## Design Notes`)
 severity: low
 reason: DW-258 zmienił ten warunek na `VERDICT could not run` i kod 2 w `check-moonlight-return` i w checkach browserhosta, a `check-moonlight-host.ps1` nie jest na liście reguły `preconditions-could-not-run`. Brak publikacji czyta się tu jako FAIL, a żywy bieg (L7) nie dostaje żadnej linii `STEP` (`no-step-line`). Poprawka: `Stop-CouldNotRun` bez powodu, check na liście reguły, przypadek dziecka; zmienia kod wyjścia, więc nie w tickecie kroków.
-owner: epic-mapa-pokrycia (Epic Lead decyduje: osobny ticket albo 3.22)
+owner: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro epic-mapa-pokrycia E2: poza Boundaries tej epiki; bez ticketu tutaj)
 status: open
 Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: bez poprawki. Poprawka zmienia kod wyjścia (exit 1 na VERDICT could not run, exit 2): Boundaries epic-mapa-pokrycia. Żywy bieg czyta brak linii kroku jako could-not-run z powodem no-step-line (AD-22), więc werdykt kroku nie jest zły; kod wyjścia jest dla człowieka.
 
@@ -4762,7 +4762,7 @@ location: `tools/check-osk-netflix.ps1` (bramka `-ForegroundApp` przed `Import-M
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-osk-netflix-plan.md` (`## Design Notes`)
 severity: low
 reason: bramka stoi przed importem modułu (bez `Write-StepResult`), a przeniesienie importu zmienia kolejność instrukcji checku; brak pliku pomocnika to zepsuty checkout. Oba wyjścia nie są biegiem, ale AD-22 chce linii `STEP` w każdym wyjściu żywego checku. Ten sam kształt co wyjątki przed `try` (DW-431, DW-435).
-owner: epic-mapa-pokrycia (ticket 3.22, strażnik L0, razem z DW-431, DW-433, DW-435)
+owner: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro epic-mapa-pokrycia E2: poza Boundaries tej epiki; bez ticketu tutaj)
 status: open
 Update 2026-12-05 (auto), Dev 3.22, ran on ALDER: bez poprawki, z tego samego powodu co DW-435 (zmiana kodu wyjścia albo wyjścia bramki -ForegroundApp, Boundaries epic-mapa-pokrycia). Kształt bramki -ForegroundApp (steps=[]) przypina już przypadek osk-entry-<powłoka>-web-foregroundapp-gate.
 
@@ -4790,7 +4790,7 @@ location: `tools/check-home-s10.ps1` (`Invoke-RestoreRun`, sprawdzenie procesu `
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-kazdy-zywy-check-ma-steps-mapa-ma-wszystkie-pozy-plan.md` (`## Design Notes`)
 severity: medium
 reason: przypadek dziecka `-Restore -Targets moonlight` z atrapą `-MediaStation` i `LOCALAPPDATA` w folderze tymczasowym dochodzi do `NoHost`, ale bieg przerywa się, gdy na maszynie działa proces `MediaStation` (UM760 w bramce); zmiana nazwy pola `Skipped` pokazałaby `restore-moonlight PASS` bez hosta Moonlight. Obejście wymaga szwu w checku (jak DW-431), a ten ticket nie zmienia `check-home-s10.ps1`.
-owner: epic-mapa-pokrycia (Epic Lead decyduje: szew w checku razem z DW-431 albo epic-zywy-bieg-raz-na-epike)
+owner: epic-zywy-bieg-raz-na-epike (decyzja Epic Leada 2026-12-05 (auto), retro epic-mapa-pokrycia E2: poza Boundaries tej epiki; bez ticketu tutaj)
 status: open
 
 ### DW-443: Test `SuperviseStartInfoTests.Kill_ends_the_process_of_the_child_and_leaves_the_processes_under_it_alive` brał za wnuka pierwszy wiersz WMI, czyli `conhost.exe`, który kończy się razem z powłoką.
