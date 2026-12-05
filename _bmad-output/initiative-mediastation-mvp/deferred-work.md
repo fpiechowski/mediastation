@@ -4733,7 +4733,7 @@ reason: pozycja `run` to check, jak go uruchamia osoba (pyta o odtwarzanie). Skr
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
 status: open
 
-### DW-NEW-3.16-1: Pole `excluded` mapy wyklucza cały numerowany krok `check-netflix-dpad`; podkrok i prefiks problemu (DW-373) nie mają pola w mapie.
+### DW-439: Pole `excluded` mapy wyklucza cały numerowany krok `check-netflix-dpad`; podkrok i prefiks problemu (DW-373) nie mają pola w mapie.
 origin: 3.16 (kroki i mapa: check-netflix-dpad), 2026-12-05 (auto), Plan 3.16; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/coverage-map.json`, `tools/coverage-map.schema.md` (pole `excluded`), `tools/check-netflix-dpad/verdict.ps1` (`Get-MapExclusions`, `Find-StepExclusion`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-netflix-dpad-bez-excludedsteps-i-adaptacj-plan.md` (`## Design Notes`)

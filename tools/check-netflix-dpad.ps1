@@ -69,7 +69,7 @@
     steps. To exclude a newly known red step, add `"excluded": "DW-<n>"` to its item and name the entry in the ticket's plan; remove it when the DW is done. Each step header is an
     `Enter-Step`, and every problem belongs to the step that was current when it was raised; problems before step 1 (setup),
     in `finally` (cleanup) and after it (end, the final identifier search) belong to no step. The pure `Find-StepExclusion` lets an
-    exclusion `13` cover `13e` (`1` does not cover `13`), but the map holds whole numbered steps only (DW-NEW-3.16-1), and live a problem
+    exclusion `13` cover `13e` (`1` does not cover `13`), but the map holds whole numbered steps only (DW-439), and live a problem
     belongs only to an id passed to `Enter-Step` (today 1-17). A problem of an excluded step still goes to the evidence and the verdict, as
     `excluded <step> <name> (DW-n): <problem>`, but not into the exit code. An excluded step that ran with no problem is
     `excluded-passed <step> <name> (DW-n)`, one that never started is `excluded <step> <name> (DW-n): did not run`, and one in
