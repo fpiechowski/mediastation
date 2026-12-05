@@ -3,14 +3,14 @@ title: 'Kroki i mapa: check-osk-netflix'
 type: feature
 ticket: 18
 created: '2026-12-05'
-status: ready-for-dev
+status: built
 baseline_revision: '44c93814a514e2117e3cace3293da9abf379d2ec'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/tools/coverage-map.schema.md']
@@ -169,9 +169,44 @@ Numery linii na `44c9381`. Maszyna planu: ALDER (B760 Pro RS/D4, Windows 11 Home
 
 ## Implementation Notes
 
+Dev 3.18, 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `44c93814a514e2117e3cace3293da9abf379d2ec`. Wszystkie zadania z `## Tasks & Acceptance` zrobione zgodnie z `<intent-contract>`; bez odchyleń od planu poza dwoma poprawkami po przeglądzie (niżej).
+
+- `tools/check-osk-netflix.ps1`: `$Steps` (38), `$OskScenario`, `$stepLedger` po `Import-Module`; `$script:stoppedIn`, `$stepsPartNotApplicable` po `$stepsNotApplicable`; `Get-OskStepResults` (czysta) i `Write-OskSteps` (38 jawnych `Write-StepResult`) przed `Stop-CouldNotRun`; `Stop-CouldNotRun -StepReason` (5 wywołań z powodem: `lock`, `no-profile`, `busy` x3); pierwsza instrukcja `catch` biegu web; 6 linii `[void]$stepsPartNotApplicable.Add(...)` (w blokach jednoliniowych przez `; `); wywołanie `Write-OskSteps` po `Assert-NoProfileId`; akapit „Steps (AD-22)" w `.DESCRIPTION` przed `Exit code:` i zdanie w `.PARAMETER SelfTest`.
+- `tools/check-osk-netflix/foreground.ps1`, `moonlight-ui.ps1`: `$script:stoppedIn` w `catch`, linie `$stepsPartNotApplicable` (4 + 1), `Write-OskSteps` po `finally`, `-StepReason` (fg: `lock`, `busy` x2; ml: `lock`, `busy` x2), komentarz na górze.
+- `tools/check-run-entries.ps1`: sekcja `osk-steps/` (34 przypadki: 1 podział, 30 `steps`, 3 `wiring:`; funkcje i `$Steps` z AST checku; lista oczekiwana z tablic `$webSteps`, `$fgSteps`, `$mlSteps` testu), nowe oczekiwania `entry/` (`exit= first-line= steps= order=`), nagłówek.
+- `tools/coverage-map.json`: 38 pozycji `live-only` (tekst `reason` z Design Notes, odczytany z planu skryptem, bez ręcznego przepisywania). `deferred-work.md`: `DW-NEW-3.18-1`.
+- Bez szwu `-Io` (DW-431), bez zmian w `Enter-Step`, `Problem`, `Add-KnownRed`, `Stop-NotApplicable`; ciała pozostałych funkcji bez zmian (skrypt AST, `3.18-dev-bodies.log`: `BODIES PASS`).
+- Komenda `git commit` w worktree, po ścieżkach (brief: Commit in the worktree only, by path); narzędzie propozycji commita nie było użyte, bo sesja nie ma użytkownika.
+- Błąd w moim pierwszym uruchomieniu bramki: `*>` w Bash to glob powłoki, nie przekierowanie; bramka nie ruszyła (błąd parametru `StepTimeoutMinutes`, nic nie zapisała). Bramka biegła potem z PowerShell. Wynik pierwszego biegu bramki (`3.18-dev-1`, commit `d14dead`) jest w tabeli niżej obok biegu po poprawkach (`3.18-dev-2`).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-05 — Review pass
+- verdicts: 21 findings — high 0, medium 1, low 9, false 11, maybe-false 0 (Blind 12, Edge 4, Verification-gap 2, Intent-alignment 3 wiersze opisu); patch 4 wiersze (3 poprawki), reject 17
+- findings:
+  - `[false]` `[reject]` Blind: `Write-OskSteps` ma 38 ręcznych linii zamiast pętli — plan i test mapy wymagają jawnych `Write-StepResult -Id '<krok>'` (AST `3.11-ast-steps.ps1` czyta stałe id); `Write-DpadSteps` (3.16) ma ten sam kształt.
+  - `[low]` `[reject]` Blind: błąd w `Write-OskSteps` w `Stop-CouldNotRun` ukryje `VERDICT` — `Write-StepResult` rzuca tylko na zły kształt pola, a test przechodzi przez wszystkie 38 kroków i listy `Get-StepLineProblems`; ten sam kształt co `Stop-CouldNotRun` w `check-netflix-dpad` (3.16). Osłona `try/catch` dodałaby gałąź bez pokazanego przypadku.
+  - `[false]` `[reject]` Blind: linie `STEP` po `Assert-NoProfileId` giną przy wycieku id profilu — `Assert-NoProfileId` (`check-netflix-dpad/helpers.ps1:539`) wywołuje `Problem`, nie rzuca; problem ma prefiks `[end]`, więc krok `end` jest `FAIL` i linie `STEP` się drukują. Miejsce wywołania podaje plan.
+  - `[low]` `[patch]` Blind: komentarz `Get-OskStepResults` odwraca id `Enter-Step` (fg `F-setup`, `F-end`) — komentarz miał mylące zdanie; naprawione: komentarz mówi, które kroki trzymają id `setup`, `end`, `cleanup` (commit po przeglądzie).
+  - `[low]` `[patch]` Blind: nagłówek mówi „krok, do którego bieg nie doszedł, to COULD-NOT-RUN", a kod daje `NOT-APPLICABLE` po stopie `NOT-APPLICABLE` i nie mówi, że `cleanup` i `end` web zostają `PASS` — naprawione: nagłówek opisuje oba przypadki i kroki ramy (wspólna poprawka z poprzednim wierszem).
+  - `[low]` `[reject]` Blind: prefiksy `the Netflix limit screen is showing`, `no Netflix session` nie są sprawdzane przez żaden test wobec komunikatów produkcyjnych — zmiana komunikatu zostawi powód pusty (nie błąd); `Get-DpadStepResults` ma ten sam kształt; poprawka to nowy przypadek AST, a kod wyjścia i werdykt się nie zmieniają.
+  - `[false]` `[reject]` Blind: przypadki `wiring:` liczą wywołania i nie wychwycą zamiany powodów — liczby są częścią planu (I/O Matrix); przypadek `lock` sprawdza warunek `if ($lockReason)`, a mutacja `busy`→`lock` z AC 3 jest wychwycona (`3.18-dev-wiring.log`). Brak powodu przy `an orphaned $backupPath` i `MediaStation.exe not found` to decyzja planu (lista powodów zamknięta).
+  - `[low]` `[reject]` Blind: brakuje przypadków (stop w `setup`/`cleanup`, problem razem ze stopem, `limit` poza web, nieznany `-Scenario`) — macierz planu jest zamknięta (34 przypadki); `-Scenario` ma `ValidateSet`-ową rolę tylko wewnętrznie (trzy wywołania ze stałych `$OskScenario`).
+  - `[false]` `[reject]` Blind: przypadki `entry/` tylko dla braku `MediaStation.exe` — decyzja planu i DW-431 (bez szwu `-Io`); żywe ścieżki `lock`, `busy` są poza zakresem przy wyłączonych live checks.
+  - `[false]` `[reject]` Blind: `DW-NEW-3.18-1` to numer tymczasowy — reguła briefu (nowy wpis bez numeru, `DW-NEW-<ref>-<k>`); numer nada Epic Lead przy scaleniu.
+  - `[low]` `[reject]` Blind: teksty `reason` pozycji mapy mają szczegóły, które zestarzeją się — tekst pochodzi z planu (Design Notes) i ma pasować do tego, co kroki obserwują; nie zmienia kodu ani testów.
+  - `[false]` `[reject]` Blind: kroki częściowe `6c`, `6d` oznaczają cały krok — decyzja planu (Design Notes, „Kroki częściowe"): dziś te kroki dają `VERDICT not applicable` (kod 2) przy reszcie zielonej; tekst pozycji zostaje w `$stepsNotApplicable` i w werdykcie.
+  - `[false]` `[reject]` Edge: linie `STEP` nie drukują się, gdy rzuci kod po `finally` (skan, `Assert-NoProfileId`) — `Assert-NoProfileId` nie rzuca (jw.); rzut w skanie to kształt DW-431 (wyjątek poza `try`), opisany w planie, nie zmiana tego ticketu.
+  - `[false]` `[reject]` Edge: `end` jest `PASS`, choć skan `end` nie biegł, gdy nie ruszyła aplikacja — reguła ramy to decyzja planu (I/O Matrix: kroki `setup`, `cleanup`, `end` „biegną zawsze, gdy bieg ruszył"; przypadki `limit` i `no-session` żądają `PASS` ramy).
+  - `[low]` `[reject]` Edge: `Write-OskSteps` rzucający w `Stop-CouldNotRun` zamienia could-not-run w błąd — jw. (drugi wiersz Blind).
+  - `[low]` `[patch]` Edge: akapit „Steps (AD-22)" stoi po akapicie `Exit code:`, plan mówi przed nim — naprawione: akapit przeniesiony przed `Exit code:`.
+  - `[medium]` `[patch]` Verification-gap: żaden test nie sprawdza faktów trzech końcowych wywołań `Write-OskSteps` (klucze i wyrażenia), więc usunięcie `Entered` albo `PartNotApplicable` z jednego pliku nie zmieniłoby żadnego przypadku, a żywy bieg dałby złe linie `STEP` — naprawione: przypadek `osk-steps/wiring: each scenario writes its steps once` czyta z AST tablicę `-Facts` trzech wywołań i porównuje klucze i wyrażenia (`facts=3`); liczba przypadków bez zmiany (269, 314).
+  - `[false]` `[reject]` Verification-gap, inne: problem w `finally` fg/ml dostaje stary `currentStep` — fg nie dodaje problemów w `finally`, a ml używa literału `[cleanup]` (`moonlight-ui.ps1`); przypadek `moonlight: a cleanup problem` i krok `M-cleanup` to odzwierciedlają (Design Notes planu).
+  - `[low]` `[reject]` Intent-alignment: dwa opisowe rozbieżności powierzchni (żywy bieg niewykonywany, brak testu łączącego literały `Enter-Step` z tablicami testu) — bez nazwanej szkody; żywy bieg jest `not-applicable` (live checks off), a literały `Enter-Step` pilnuje wiązanie `$Steps` (AST) i mapa; poprawka dodałaby nowy przypadek poza macierzą.
+  - `[false]` `[reject]` Intent-alignment: odczyt zgodny z planem w R-B, R-C, R-D, R-E — brak rozbieżności; wiersz opisowy.
+  - `[false]` `[reject]` Intent-alignment: powierzchnie bez linii `STEP` (bramka `-ForegroundApp`, brak pliku `check-netflix-dpad`) — zapisane w planie i w `DW-NEW-3.18-1`, przypadek `entry/` je przypina (`steps=[]`).
 
 ## Design Notes
 
@@ -289,6 +324,27 @@ Verification stage: off (`verification stage off`). Live checks: off.
 
 Etap planu nie uruchomił `dotnet test`, bramki ani żadnego checku poza `-SelfTest` (z przypadkami `entry/`, które stają na braku `MediaStation.exe`) i testem mapy.
 
+**Record of the dev runs (ran on ALDER, B760 Pro RS/D4, Windows 11 Home; commity: kod `d14dead9d1be41a18e2f81f5af2cc18376826240`, poprawki po przeglądzie `2b83a8b10d176c0bee3a1767b412853044d1c4cf`; logi w `%TEMP%\mediastation-briefs\`; czerwonych testów brak we wszystkich biegach):**
+
+| Polecenie (jak uruchomione) | Commit | Exit | Wynik |
+|---|---|---|---|
+| `3.17-plan-baseline.ps1 -Exe powershell -Script tools/check-osk-netflix.ps1 -Extra -SelfTest` (`3.18-dev-test-1.log`) | `d14dead` | 0 | 316 `CASE PASS` (314 przypadków + 2 `exit`), 0 `CASE FAIL`, 0 `CASE SKIP`, 0 `STEP`, 0 powtórzeń; 34 `osk-steps/` i 8 `entry/osk-entry-...` PASS; `SELFTEST PASS: check-osk-netflix: 314 cases in 2 test scripts`; 24,41 s (+1,8 s wobec 22,6 s) |
+| to samo z `-Exe pwsh` (`3.18-dev-test-2.log`) | `d14dead` | 0 | jw., 23,71 s (+1,1 s) |
+| `check-run-entries.ps1` w 5.1 (`3.18-dev-test-3.log`) i w pwsh (`3.18-dev-test-4.log`) | `d14dead` | 0 | 269 `CASE PASS`, `All Get-RunEntries cases passed.`; 17,95 s i 16,4 s |
+| `pwsh -File tools/run-gates.ps1 -Ref 3.18-dev-1` z PowerShell (`3.18-dev-test-5.log`) | `d14dead` | 0 | `GATE PASS`; `DOTNET passed=6162`, `RUNNER selftest passed=4888 failed=0 skipped=0` (+136), `RUNNER check passed=1346 skipped=30` (+68), `MAP covered=2 live-only=225 gap=31`; `selftests` 464,3 s, `coverage-map` 4,5 s; `cases.jsonl`: 68 wierszy `runner=selftest`, `check=check-osk-netflix`, `check-run-entries.ps1: osk-steps/...` |
+| `3.18-wiring.ps1` (mutacje w kopii `tools/` i dwóch plików `src`; `3.18-dev-wiring.log`) | `2b83a8b` | 0 | `WIRING PASS`: a (bez linii `$stepsPartNotApplicable` w `foreground.ps1`), b (bez `$script:stoppedIn` w `catch` `moonlight-ui.ps1`), c (`busy`→`lock`): każda exit 1 i dokładnie jeden `CASE FAIL osk-steps/wiring: ...` z właściwą nazwą; d (bez `Write-StepResult -Id 'F3v'`): exit 1, 30 `CASE FAIL osk-steps/...` i 6 `CASE FAIL entry/osk-entry-...` (3 scenariusze x 2 powłoki); e (bez mutacji): exit 0; folder usunięty |
+| `3.11-ast-steps.ps1 -Files tools/check-osk-netflix.ps1` w pwsh i w 5.1, oraz z `-Replace "Write-StepResult -Id 'F3v'" -With "Write-StepResult -Id 'x'"` (`3.18-dev-ast.log`) | `2b83a8b` (pierwszy bieg `d14dead`) | 0 / 1 | `declarations=1`, 38 kroków jak w Boundaries, `missing=[]`, `ASTSTEPS PASS`; z `-Replace`: `missing=[F3v]`, exit 1 (w obu edycjach) |
+| `tools/check-checks-module.ps1 -NoDesktop` w pwsh i w 5.1 (`3.18-dev-module.log`) | `d14dead` (po poprawkach: `tail` biegu w `3.18-dev-ast.log`) | 0 | `All module cases passed.`; `stop-functions`, `lock-callers`, `lock-required`, `module-calls-exported` PASS |
+| `tools/test-coverage-map.ps1 -InventoryDir ...\3.17-merge-gate\inventory` w pwsh i 5.1, plus `3.18-map-neg.ps1` (kopie mapy; `3.18-dev-map-neg.log`) | `d14dead` | 0 | `MAP covered=2 live-only=225 gap=31`, `MAPTEST PASS`; bez `check-osk-netflix#F3v`: exit 1 i jedna linia `FAIL check-osk-netflix#F3v`; z `check-osk-netflix#9`: exit 1 i jedna linia `FAIL check-osk-netflix#9`; kopia bez zmian: exit 0 |
+| `uv run --no-project python 3.18-bytes.py` na sześciu plikach | `2b83a8b` | 0 | check: bez BOM, 2952 `\n` = 2952 `\r\n`, 8 bajtów spoza ASCII w jednej linii („Przestrzeń", jak dziś); `foreground.ps1`, `moonlight-ui.ps1`, `check-run-entries.ps1`, mapa: bez BOM, CRLF, tylko ASCII; `deferred-work.md` LF |
+| `3.18-bodies.ps1` (AST funkcji trzech plików wobec `44c9381` i `git diff -U0`; `3.18-dev-bodies.log`) | `2b83a8b` | 0 | `BODIES PASS`: poza `Stop-CouldNotRun`, `Invoke-ForegroundScenario`, `Invoke-MoonlightUiScenario` ciała funkcji te same; w tych dwóch usunięte tylko linie z `Stop-CouldNotRun` i komentarz z listą nazw, dodane tylko linie z Boundaries; w głównym skrypcie usunięte: stary `Stop-CouldNotRun`, 5 wywołań z powodem, 4 linie jednoliniowych `$stepsNotApplicable.Add` (2007, 2134, 2416, 2649) i zmienione linie nagłówka |
+| `3.17-plan-baseline.ps1` `-SelfTest` w 5.1 i pwsh, `check-run-entries.ps1` w 5.1 i pwsh po poprawkach (`3.18-dev-test-6..9.log`) | `2b83a8b` | 0 | 316 `CASE PASS` i `SELFTEST PASS: ... 314 cases ...` (24,35 s, 23,29 s); 269 `CASE PASS` (17,99 s, 16,36 s) |
+| `pwsh -File tools/run-gates.ps1 -Ref 3.18-dev-2` z PowerShell (`3.18-dev-test-10.log`) | `2b83a8b` | 0 | `GATE PASS`; `DOTNET passed=6162`, `RUNNER selftest passed=4888` (+136 wobec `3.17-merge-gate.log`), `RUNNER check passed=1346 skipped=30` (+68), `MAP covered=2 live-only=225 gap=31`; `selftests` 464,9 s, `coverage-map` 4,4 s; 68 wierszy `osk-steps/` w `cases.jsonl` |
+
+Różnice wobec planu: brak. Czas `-SelfTest` rośnie o 1,1 do 1,8 s (limit planu 5 s). Pierwsze uruchomienie bramki w Bash (`*>` jako glob) nie ruszyło (błąd parametru, nic nie zapisane); bieg `3.18-dev-1` poszedł z PowerShell. Bramkę uruchomiono drugi raz (`3.18-dev-2`), bo po przeglądzie zmienił się kod (komentarze, nagłówek i jeden przypadek `wiring:`).
+
+**Live (not-applicable: live checks off):** bez zmian względem planu (żywe biegi `-Target web`, `-Target foreground`, `-Target foreground -ForegroundApp moonlight`, lock, limit, problem w kroku, przerwanie): `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
 Status: ready-for-dev. Etap planu (bmad-build-auto, `3.18 full. Halt after planning.`), 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `44c93814a514e2117e3cace3293da9abf379d2ec`. Plan przeszedł bramkę READY FOR DEVELOPMENT; workflow zatrzymał się po planowaniu, jak każe wywołanie.
@@ -296,3 +352,15 @@ Status: ready-for-dev. Etap planu (bmad-build-auto, `3.18 full. Halt after plann
 Decyzje (auto), szczegóły w Design Notes: jeden literał `$Steps` z 38 krokami trzech scenariuszy (web 17, foreground 10, moonlight 11; kroki scenariusza, który nie biegnie, to `NOT-APPLICABLE`, wzór `check-audio-tiles`); wynik z faktów, które check już ma (prefiks `[krok]` problemu, `$stepStarts`), plus dwa nowe fakty (`$script:stoppedIn`, `$stepsPartNotApplicable`); `Get-OskStepResults` i `Write-OskSteps` (wzór `Get-DpadStepResults`, `Write-DpadSteps` z 3.16); przypadki w istniejącym `tools/check-run-entries.ps1` (34 nowe `osk-steps/`), bez nowego `tools/check-*.ps1` i bez nowego wiersza bramki; przypadki `entry/` sprawdzają linie `STEP` prawdziwego biegu do pierwszego preflightu (tani szew ścieżki `COULD-NOT-RUN`; DW-431 zostaje otwarty); 38 pozycji mapy, wszystkie `live-only`; nowy wpis `DW-NEW-3.18-1` (bramka `-ForegroundApp` i brak pliku pomocnika kończą bieg bez linii `STEP`); dev uruchamia bramkę raz ze świeżym `-Ref`.
 
 Biegi planu: `%TEMP%\mediastation-briefs\3.18-plan-test-1..4.log` (wszystkie exit 0, czerwonych testów brak; tabela w `## Verification`). Etap planu nie zmienił kodu, nie uruchomił `dotnet test`, bramki ani żywego checku.
+
+### Etap dev (bmad-build-auto, `3.18 full`), 2026-12-05, ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+
+Status: built. Baza `44c93814a514e2117e3cace3293da9abf379d2ec`; commity: kod `d14dead9d1be41a18e2f81f5af2cc18376826240`, poprawki po przeglądzie `2b83a8b10d176c0bee3a1767b412853044d1c4cf`, plan w osobnym commicie (ostatni na gałęzi).
+
+- **Zmiana:** `tools/check-osk-netflix.ps1` ma `$Steps` (38 kroków trzech scenariuszy), `Get-OskStepResults` (czysta reguła z faktów biegu), `Write-OskSteps` (38 jawnych `Write-StepResult`) i `Stop-CouldNotRun -StepReason`; linie `STEP` idą przed `Evidence:` i przed `VERDICT not applicable` z `Stop-CouldNotRun`. Scenariusze `foreground.ps1` i `moonlight-ui.ps1` zapisują `$script:stoppedIn` i `$stepsPartNotApplicable` i drukują linie tak samo. Nie zmieniono tego, co kroki robią ani kodów wyjścia.
+- **Pliki:** `tools/check-osk-netflix.ps1`, `tools/check-osk-netflix/foreground.ps1`, `tools/check-osk-netflix/moonlight-ui.ps1` (kroki i okablowanie), `tools/check-run-entries.ps1` (34 przypadki `osk-steps/`, nowe oczekiwania 8 przypadków `entry/`), `tools/coverage-map.json` (38 pozycji `live-only`), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (`DW-NEW-3.18-1`), ten plan.
+- **Przegląd (thorough, 4 soczewki, 21 wierszy):** patch 4 wiersze (3 poprawki: komentarz `Get-OskStepResults`, nagłówek `.DESCRIPTION` przeniesiony przed `Exit code:` i poprawiony, sprawdzenie faktów trzech końcowych wywołań `Write-OskSteps` w przypadku `wiring:`); defer 0; reject 17 (każdy z powodem w `## Review Triage Log`); pętla `bad_plan` nie wystąpiła (`review_loop_iteration` 0).
+- **`followup_review_recommended`: false** (jedna poprawka `medium`, żadna `high`).
+- **Weryfikacja:** `-SelfTest` 316 `CASE PASS` i `SELFTEST PASS: check-osk-netflix: 314 cases in 2 test scripts` w 5.1 i w pwsh; `check-run-entries.ps1` 269 `CASE PASS`; mutacje a–e zgodnie z AC 3; AST kroków `ASTSTEPS PASS` (i `missing=[F3v]` dla negatywu); `check-checks-module.ps1 -NoDesktop` zielony; test mapy `MAP covered=2 live-only=225 gap=31` i kopie ujemne; bajty i zakres zgodne; bramka dwa razy (`3.18-dev-1` na `d14dead`, `3.18-dev-2` na `2b83a8b`) `GATE PASS`, `RUNNER selftest passed=4888` (+136), `RUNNER check passed=1346` (+68). Czerwonych testów brak. Szczegóły w `## Verification`. Wszystkie pozycje live: `not-applicable`, powód `live checks off`.
+- **Ryzyka resztkowe:** linie `STEP` żywego biegu (wynik z faktów prawdziwego biegu) nie są wykonane przez żaden test, bo live checks są wyłączone: ścieżki PASS, FAIL, aborted i limit biegną tylko na fałszywych faktach, a okablowanie (fakty, `catch`, linie `$stepsPartNotApplicable`, powody) sprawdza AST (DW-431 zostaje otwarty). Bramka `-ForegroundApp` i brak pliku `check-netflix-dpad` kończą bieg bez linii `STEP` (`DW-NEW-3.18-1`).
+- **Do Epic Leada:** `DW-NEW-3.18-1` czeka na numer w `deferred-work.md`; commit dev zrobiony `git commit` po ścieżkach w worktree (nie narzędziem propozycji commita).
