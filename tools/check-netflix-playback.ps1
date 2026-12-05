@@ -34,6 +34,17 @@
     Evidence goes to `logs\netflix-playback-evidence-<ts>\measurements.jsonl`.
     Exit code: 0 = PASS, 1 = FAIL, 2 = not applicable, with the reason: no card of a series or of a film, the limit screen, no session.
 
+    Steps (AD-22): the steps of the check are the six numbered steps above and `cleanup` (the close of the app, the deletion of the profile copy and of the install copy, and the real
+    `apps.json` put back, in `finally`). A run prints one `STEP <id> <result> [<reason>]` line for each of them (`Write-RunSteps`, in the order of $Steps, after the summary record and
+    before the `Evidence:` and `VERDICT` lines; also before each `VERDICT not applicable` of a run that stops before it starts). A step is FAIL when a problem came up while it ran, and PASS
+    when it ran with no problem. The loop of the titles runs the parts of steps 2 to 5 for each title: step 2 is the entry on a title and its first fact, step 3 the play, pause and resume of
+    the episode, step 4 the final fact (a measurement, so PASS when it ended) and step 5 the film. Without an episode steps 2, 3 and 4 are NOT-APPLICABLE, and without a film step 5 is,
+    with no reason. A leak of a title or an id into the evidence is a FAIL of step 6. A run that ends in an exception is FAIL in the step it was in and COULD-NOT-RUN in the steps after it.
+    A run that ends with code 2 inside a step (no progress-card) makes that step and the steps after it NOT-APPLICABLE, with the reason `limit` or `no-session` when the text of the stop says
+    so. A run that stops before it starts is COULD-NOT-RUN in each step, with the reason `lock` (the foreground lock), `no-profile` or `busy` (the profile, the app or the port is in use).
+    `cleanup` has its own result in every run that reaches the `finally`. tools/coverage-map.json has an item for each step.
+    The check has no -SelfTest (it is on the LiveOnly list of CheckInventoryTests).
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-playback.ps1
 #>
@@ -55,6 +66,8 @@ $ErrorActionPreference = 'Stop'
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
+
+$Steps = @('1', '2', '3', '4', '5', '6', 'cleanup')
 
 $AppId = 'netflix-playback-check'
 $Service = 'netflix'
@@ -90,6 +103,14 @@ if (-not ('NetflixPlayback.Native' -as [type])) {
 $native = [NetflixPlayback.Native]
 $SW_RESTORE = 9
 $problems = New-Object System.Collections.Generic.List[string]
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (NOT-APPLICABLE of the steps without an episode or a film, and `cleanup`),
+# the steps that had a problem or ended, and the open part with the place of its first problem.
+$stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+$stepsFailed = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$stepsDone = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+$script:stepOpen = ''
+$script:partAt = 0
 $secrets = New-Object System.Collections.Generic.HashSet[string]
 $allowed = @('appIconMissing')
 $profilesRoot = Join-Path $env:LOCALAPPDATA 'MediaStation\profiles'
@@ -115,7 +136,13 @@ function Assert-OwnProfile {
 }
 Assert-OwnProfile
 
-function Stop-CouldNotRun { param([string]$Reason) Write-Host "VERDICT not applicable: $Reason"; exit 2 }
+function Stop-CouldNotRun {
+    # Before the run starts anything: -StepReason ('lock', 'no-profile' or 'busy', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
+    param([string]$Reason, [string]$StepReason = '')
+    Write-RunSteps -Reason $StepReason -Ledger $stepLedger
+    Write-Host "VERDICT not applicable: $Reason"
+    exit 2
+}
 
 function Stop-NotApplicable {
     # Inside the run: `finally` still has to clean up, so this leaves through the catch.
@@ -125,6 +152,66 @@ function Stop-NotApplicable {
 }
 
 function Problem { param([string]$Message) $problems.Add($Message); Note "  PROBLEM: $Message" }
+
+# AD-22: a step is one range of the run. Start-StepPart opens it and Complete-StepPart closes it: a problem that came up inside it marks the step failed, and the step is done.
+# The loop of the titles runs the parts of steps 2 to 5 more than once, so a part can be opened and closed again.
+function Start-StepPart {
+    param([string]$Id)
+    $script:stepOpen = $Id
+    $script:partAt = $problems.Count
+}
+function Complete-StepPart {
+    param([string]$Id)
+    if ($problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($Id) }
+    [void]$stepsDone.Add($Id)
+    $script:stepOpen = ''
+}
+
+function Get-NetflixStepReason {
+    # AD-22: the reason code of a STEP line for the text of a stop (Stop-NotApplicable): `limit`, `no-session`, else none ('').
+    param([string]$Text)
+    if ($Text.StartsWith('the Netflix limit screen is showing', [StringComparison]::Ordinal)) { return 'limit' }
+    if ($Text.StartsWith('limit was seen', [StringComparison]::Ordinal)) { return 'limit' }
+    if ($Text.StartsWith('no Netflix session', [StringComparison]::Ordinal)) { return 'no-session' }
+    return ''
+}
+
+function Write-RunSteps {
+    # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing.
+    # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own (no reason). -Done: the steps that ended. -Open: the step that was running when the run stopped.
+    # -StoppedNotApplicable: the run ended with Stop-NotApplicable, and -Reason is its code. For each step, the first rule that fits:
+    #   in -Failed: FAIL; in -Results: that result; the -Open step: NOT-APPLICABLE with -Reason after a stop, else FAIL (the run stopped in it); in -Done: PASS;
+    #   after a stop: NOT-APPLICABLE with -Reason; else COULD-NOT-RUN with -Reason ('', 'lock', 'no-profile' or 'busy').
+    param(
+        [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
+        [System.Collections.Generic.HashSet[string]]$Failed = $null,
+        [System.Collections.Generic.HashSet[string]]$Done = $null,
+        [string]$Open = '',
+        [bool]$StoppedNotApplicable = $false,
+        [string]$Reason = '',
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+    )
+    $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($id in $Steps) {
+        $why[$id] = ''
+        if ($null -ne $Failed -and $Failed.Contains($id)) { $result[$id] = 'FAIL' }
+        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id] }
+        elseif ($id -ceq $Open) {
+            if ($StoppedNotApplicable) { $result[$id] = 'NOT-APPLICABLE'; $why[$id] = $Reason } else { $result[$id] = 'FAIL' }
+        }
+        elseif ($null -ne $Done -and $Done.Contains($id)) { $result[$id] = 'PASS' }
+        elseif ($StoppedNotApplicable) { $result[$id] = 'NOT-APPLICABLE'; $why[$id] = $Reason }
+        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+    }
+    Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
+    Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger
+    Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger
+    Write-StepResult -Id '4' -Result $result['4'] -Reason $why['4'] -Ledger $Ledger
+    Write-StepResult -Id '5' -Result $result['5'] -Reason $why['5'] -Ledger $Ledger
+    Write-StepResult -Id '6' -Result $result['6'] -Reason $why['6'] -Ledger $Ledger
+    Write-StepResult -Id 'cleanup' -Result $result['cleanup'] -Reason $why['cleanup'] -Ledger $Ledger
+}
 
 function Test-ExtendedKey { param([int]$Vk) return @(0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E) -contains $Vk }
 
@@ -568,12 +655,12 @@ if (-not (Test-Path -LiteralPath $appsPath)) { Stop-CouldNotRun "$appsPath does 
 if (-not (Test-Path -LiteralPath $inputPath)) { Stop-CouldNotRun "$inputPath does not exist" }
 # The wait can be long, so the checks of what it may overwrite come after it.
 $lockReason = Wait-ForegroundLock
-if ($lockReason) { Stop-CouldNotRun $lockReason }
-if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" }
-if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" }
+if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
+if (-not (Test-Path -LiteralPath $sourceProfile)) { Stop-CouldNotRun "no profile to copy: $sourceProfile" -StepReason 'no-profile' }
+if (@(Get-BrowserProcesses | Where-Object { Test-UsesProfile -CommandLine $_.CommandLine -Dir $sourceProfile }).Count -gt 0) { Stop-CouldNotRun "$sourceProfile is in use; close its browser and retry" -StepReason 'busy' }
 if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' -StepReason 'busy' }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" -StepReason 'busy' }
 
 $inputConfig = Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $vks = @{}
@@ -593,7 +680,9 @@ $summary = $null
 $episodeDone = $false
 $filmDone = $false
 $finalFound = $null
+$stoppedNotApplicable = $false
 try {
+    Start-StepPart -Id '1'
     Note "install copy $installApp"
     [void](New-Item -ItemType Directory -Path $installRoot -Force)
     Copy-Item -LiteralPath $publishDir -Destination $installApp -Recurse -Force
@@ -637,12 +726,14 @@ try {
     Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'cards'; progressCards = $cards.Count })
     if ($cards.Count -eq 0) { Stop-NotApplicable 'no progress-card on /browse, so no title starts' }
     [array]::Reverse($cards)
+    Complete-StepPart -Id '1'
 
     # 2-5. The titles, from the end of the list.
     $visited = 0
     foreach ($card in $cards) {
         if (($episodeDone -and $filmDone) -or $visited -ge $MaxTitles) { break }
         $visited++
+        Start-StepPart -Id '2'
         Note ("=== 2. title {0} ===" -f $visited)
         $mark = @(Get-Playback -App $app).Count
         Open-Path -Path "/watch/$card"
@@ -656,6 +747,7 @@ try {
             if ($wouldReport) { Problem "title ${visited}: no pagePlayback within ${FactSeconds}s while the video plays and the model is known" }
             [void](Invoke-Probe -Expression $PauseExpression -Step 'no-fact-pause')
             Go-Browse -App $app
+            Complete-StepPart -Id '2'
             continue
         }
         $kind = [string]$fact.first.data.kind
@@ -675,26 +767,32 @@ try {
             Note ("title {0}: skipped, already known {1}, too close to its end {2}, start position unknown {3}" -f $visited, $alreadyKnown, $tooLate, $unknownStart)
             [void](Invoke-Probe -Expression $PauseExpression -Step 'skip-pause')
             Go-Browse -App $app
+            Complete-StepPart -Id '2'
             continue
         }
 
+        if ($kind -ceq 'film') { Complete-StepPart -Id '2'; Start-StepPart -Id '5' }
         Test-Fact -Fact $fact.known -Kind $kind -Step "fact-$kind"
         if ($kind -ceq 'film') {
             $filmDone = $true
             [void](Invoke-Probe -Expression $PauseExpression -Step 'film-pause')
             Go-Browse -App $app
+            Complete-StepPart -Id '5'
             continue
         }
 
         # 3. Only the episode plays longer, and it goes back to where it started.
         $episodeDone = $true
+        Complete-StepPart -Id '2'; Start-StepPart -Id '3'
         Note '=== 3. play, pause, resume ==='
         $videoId = [string]$fact.known.data.videoId
         try { Test-Playing -App $app -Mark $mark -VideoId $videoId }
         finally { Restore-Position -Start $start }
+        Complete-StepPart -Id '3'; Start-StepPart -Id '4'
         Note '=== 4. final fact ==='
         $finalFound = Measure-FinalFact -App $app
         Go-Browse -App $app
+        Complete-StepPart -Id '4'
     }
 
     if (-not $episodeDone) { $script:notApplicable = 'no card of a series with room to play and a known start position among the progress cards, so the facts of an episode did not run' }
@@ -703,7 +801,10 @@ try {
         $script:notApplicable = if ($script:notApplicable.Length -gt 0) { $script:notApplicable + '; ' + $missing } else { $missing }
     }
     if ($script:notApplicable.Length -gt 0) { Note ("not applicable: {0}" -f $script:notApplicable) }
+    if (-not $episodeDone) { foreach ($id in '2', '3', '4') { $stepResults[$id] = 'NOT-APPLICABLE' } }
+    if (-not $filmDone) { $stepResults['5'] = 'NOT-APPLICABLE' }
 
+    Start-StepPart -Id '6'
     # 6. The verdict on the log and Home.
     Note '=== 6. log and Home ==='
     Assert-NoLimit -App $app
@@ -732,12 +833,16 @@ try {
     }
     Note ("pagePlayback {0}, pagePlaybackHandled {1}, pageMessageRejected {2}, states [{3}]" -f $facts.Count, $handled.Count, $rejected, (@($facts | ForEach-Object { $_.data.state }) -join ', '))
     $summary = [ordered]@{ visited = $visited; episode = $episodeDone; film = $filmDone; finalFact = $finalFound; pagePlayback = $facts.Count; pagePlaybackHandled = $handled.Count; rejected = $rejected; appStateChangedByFacts = $changes; states = @($facts | ForEach-Object { $_.data.state }) }
+    Complete-StepPart -Id '6'
 }
 catch {
+    if ($script:stepOpen.Length -gt 0 -and $problems.Count -gt $script:partAt) { [void]$stepsFailed.Add($script:stepOpen) }
+    $stoppedNotApplicable = $_.Exception.Message.StartsWith('not applicable:')
     # Stop-NotApplicable leaves through here with its reason; anything else is a failure, also after a part that did not apply.
     if (-not $_.Exception.Message.StartsWith('not applicable:')) { $problems.Add('run aborted: ' + $_.Exception.Message) }
 }
 finally {
+    $cleanupAt = $problems.Count
     try {
         # Its own catch: after a failed close the loop below still stops the app, and the profile copy still goes.
         try {
@@ -761,6 +866,7 @@ finally {
         [void](Wait-For -Seconds 15 -Condition { Remove-Item -LiteralPath $installRoot -Recurse -Force -ErrorAction SilentlyContinue; -not (Test-Path -LiteralPath $installRoot) })
         if (Test-Path -LiteralPath $installRoot) { Note "install copy left behind: $installRoot" }
     }
+    $stepResults['cleanup'] = if ($problems.Count -gt $cleanupAt) { 'FAIL' } else { 'PASS' }
 }
 
 # The scan names no value: the evidence is what must stay free of them, and so does the console.
@@ -776,11 +882,13 @@ function Test-Leak {
 $summaryRecord = [ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = $script:notApplicable; problems = @($problems); results = $summary }
 $written = if (Test-Path -LiteralPath $evidenceJsonl) { [System.IO.File]::ReadAllText($evidenceJsonl, $utf8) } else { '' }
 if (Test-Leak -Text ($written + ($summaryRecord | ConvertTo-Json -Compress -Depth 8))) {
+    [void]$stepsFailed.Add('6')
     $problems.Add('measurements.jsonl holds a title or an id that the run read')
     $summaryRecord.problems = @($problems)
     $summaryRecord.results = $null
 }
 Add-Jsonl -Record $summaryRecord
+Write-RunSteps -Results $stepResults -Failed $stepsFailed -Done $stepsDone -Open $script:stepOpen -StoppedNotApplicable $stoppedNotApplicable -Reason $(if ($stoppedNotApplicable) { Get-NetflixStepReason -Text $script:notApplicable } else { '' }) -Ledger $stepLedger
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)

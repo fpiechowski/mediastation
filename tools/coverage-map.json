@@ -969,6 +969,149 @@
       "status": "live-only",
       "reason": "the real config folder, log and data folders of the user, the test task and the temp folder of the check after the run; no test reads them, and the self-test does not check the cleanup",
       "run": "tools/check-audio-tiles.ps1"
+    },
+    {
+      "id": "check-netflix-preflight#profile",
+      "status": "live-only",
+      "reason": "the command lines of the real Edge processes that use the netflix profile of MediaStation, and the -ProfileDir parameter; the self-test checks Test-NetFlixPreflightState only on artificial processes",
+      "run": "tools/check-netflix-preflight.ps1"
+    },
+    {
+      "id": "check-netflix-preflight#attached",
+      "status": "live-only",
+      "reason": "appWindowAttached of the netflix tile in the newest log of a real run, and its rootPid among the real Edge processes of the profile; the self-test checks the rule only on artificial entries",
+      "run": "tools/check-netflix-preflight.ps1"
+    },
+    {
+      "id": "check-netflix-preflight#window",
+      "status": "live-only",
+      "reason": "IsWindowVisible of the real Edge window that appWindowAttached names, owned by the profile; the self-test checks the rule only on artificial windows",
+      "run": "tools/check-netflix-preflight.ps1"
+    },
+    {
+      "id": "check-netflix-preflight#address",
+      "status": "live-only",
+      "reason": "the title of the real Edge window on netflix.com, or the launch address in the log of a real run; the self-test checks the rule only on artificial titles and entries",
+      "run": "tools/check-netflix-preflight.ps1"
+    },
+    {
+      "id": "check-netflix-preflight#sound",
+      "status": "live-only",
+      "reason": "a person sees and hears real Netflix playback (sound, DRM) and answers the question or gives -PlaybackConfirmed; no test can hear it",
+      "needsPerson": true,
+      "run": "tools/check-netflix-preflight.ps1"
+    },
+    {
+      "id": "check-netflix-screens#1",
+      "status": "gap",
+      "reason": "the first pageScreen of the real page on a copy of the real profile: profiles, root true, on the profile gate; screens.test.ts checks recognizeScreen on profiles.html in jsdom only, and an L3 test in headless Edge on the recorded fixture can check the screen and root that the page reports",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-screens.ps1"
+    },
+    {
+      "id": "check-netflix-screens#2",
+      "status": "gap",
+      "reason": "browse, root true, after the clicks of the probe on the real profile gate; screens.test.ts checks browse.html in jsdom only, and an L3 test in headless Edge on the recorded gate and browse fixtures can check the change",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-screens.ps1"
+    },
+    {
+      "id": "check-netflix-screens#3",
+      "status": "gap",
+      "reason": "modal, root false, and browse again by the close button and by history.back inside one real document; screens.test.ts checks modal.html in jsdom only, and an L3 test in headless Edge on the recorded modal fixture can check the changes inside one document",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-screens.ps1"
+    },
+    {
+      "id": "check-netflix-screens#4",
+      "status": "gap",
+      "reason": "title, root false, on the real title page and its close by the CLOSE selector of driver.ts or by the address (DW-229); the self-test checks the selector, the close expression and the expected sequence on stubs, and screens.test.ts checks title.html in jsdom only; an L3 test in headless Edge on the recorded title fixture can check the close",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-screens.ps1"
+    },
+    {
+      "id": "check-netflix-screens#5",
+      "status": "gap",
+      "reason": "search, root false, by the address and by the search icon and a typed value inside one real document, and nav-home back to browse; screens.test.ts checks search.html in jsdom only, and an L3 test in headless Edge on the recorded search fixture can check it",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-screens.ps1"
+    },
+    {
+      "id": "check-netflix-screens#6",
+      "status": "gap",
+      "reason": "watch, root false, of a real progress-card title (visibilityState and the video element), and the play button of the modal and history.back inside one document; screens.test.ts checks watch.html in jsdom only, and an L3 test in headless Edge on the recorded watch and modal fixtures can check the screens, while the real playback stays live",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-screens.ps1"
+    },
+    {
+      "id": "check-netflix-screens#7",
+      "status": "gap",
+      "reason": "error, root true, on the real /watch/1 and its reload by the driver (story 7.18), and on an unknown path; screens.test.ts checks error.html in jsdom only, and an L3 test in headless Edge on the recorded error fixture can check the error and the reload",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-screens.ps1"
+    },
+    {
+      "id": "check-netflix-screens#8",
+      "status": "gap",
+      "reason": "error, root true, about 10 s after pageHello on the real login page after the cookies of the copy are cleared; screens.test.ts checks only that login.html is no screen in jsdom, and an L3 test in headless Edge on the recorded login fixture can check the fallback error of the runtime and its time",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-screens.ps1"
+    },
+    {
+      "id": "check-netflix-screens#9",
+      "status": "live-only",
+      "reason": "Home over the real app (appStateChanged foreground>background), and the whole pageScreen sequence, pageMessageRejected, webdriver and the warn and error entries in the log of a real run; the self-test checks Get-SequenceMismatch only on artificial logs",
+      "run": "tools/check-netflix-screens.ps1"
+    },
+    {
+      "id": "check-netflix-screens#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app, the deletion of the copy of the netflix profile and of the install copy, and the real apps.json put back; no test reads them",
+      "run": "tools/check-netflix-screens.ps1"
+    },
+    {
+      "id": "check-netflix-playback#1",
+      "status": "live-only",
+      "reason": "the start of the real app on a copy of the real Netflix profile, the tile -Tile of the real profile gate and the progress cards of the real account; no test reads the account",
+      "run": "tools/check-netflix-playback.ps1"
+    },
+    {
+      "id": "check-netflix-playback#2",
+      "status": "gap",
+      "reason": "the first pagePlayback of a real episode in the real player, with the AD-7 fields compared with the model of the watch player session (DW-170); playback.test.ts checks the facts of an episode on a fixture of the player model in jsdom only, and an L3 test in headless Edge on the recorded player model can check them, while the real DRM playback stays live",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-playback.ps1"
+    },
+    {
+      "id": "check-netflix-playback#3",
+      "status": "live-only",
+      "reason": "35 s of real DRM playback of an episode: two playing facts 25-35 s apart, one paused and one playing fact after pause and play, and the seek back to the start position on the real account; no test plays a real video",
+      "run": "tools/check-netflix-playback.ps1"
+    },
+    {
+      "id": "check-netflix-playback#4",
+      "status": "live-only",
+      "reason": "a measurement, not a verdict: the last fact on history.back of the real player, which the pagehide of a new document may not let through the binding in time; no test runs a real pagehide",
+      "run": "tools/check-netflix-playback.ps1"
+    },
+    {
+      "id": "check-netflix-playback#5",
+      "status": "gap",
+      "reason": "the first pagePlayback of a real film in the real player: kind film and four null fields, compared with the model of the watch player session; playback.test.ts checks a film on a fixture of the player model in jsdom only, and an L3 test in headless Edge on the recorded player model can check it, while the real DRM playback stays live",
+      "owner": "epic-kontrakt-strony-headless",
+      "run": "tools/check-netflix-playback.ps1"
+    },
+    {
+      "id": "check-netflix-playback#6",
+      "status": "live-only",
+      "reason": "pagePlaybackHandled equal to pagePlayback, pageMessageRejected 0, the warn and error entries and appStateChanged in the log of a real run, the app window in the real foreground, Home over the real app and the scan of the evidence for titles and ids of the real account; no test reads them",
+      "run": "tools/check-netflix-playback.ps1"
+    },
+    {
+      "id": "check-netflix-playback#cleanup",
+      "status": "live-only",
+      "reason": "the close of the real app, the deletion of the copy of the netflix profile and of the install copy, and the real apps.json put back; no test reads them",
+      "run": "tools/check-netflix-playback.ps1"
     }
   ]
 }
