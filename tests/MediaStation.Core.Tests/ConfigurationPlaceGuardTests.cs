@@ -80,18 +80,18 @@ public class ConfigurationPlaceGuardTests
 
     // An attribute list opens with `[` (with an optional target such as `method:`) or goes on after `,`; the name may carry the namespace.
     private static readonly Regex ConditionalAttribute = new(
-        @"(?<=\[[ \t\r\n]*(?:\w+[ \t\r\n]*:[ \t\r\n]*)?|,[ \t\r\n]*)(?:global::)?(?:System\s*\.\s*Diagnostics\s*\.\s*)?Conditional(?:Attribute)?\b",
+        @"(?<=\[[ \t\r\n]*(?:\w+[ \t\r\n]*:[ \t\r\n]*)?|,[ \t\r\n]*)(?:global::)?(?:(?:System\s*\.\s*)?Diagnostics\s*\.\s*)?Conditional(?:Attribute)?\b",
         RegexOptions.CultureInvariant);
 
-    // The full name in any place: an alias of `using`, a full attribute name.
+    // The full name in any place: an alias of `using`, a full attribute name. `System.` may be left out under `using System;`.
     private static readonly Regex ConditionalFullName = new(
-        @"\bSystem\s*\.\s*Diagnostics\s*\.\s*ConditionalAttribute\b", RegexOptions.CultureInvariant);
+        @"\b(?:System\s*\.\s*)?Diagnostics\s*\.\s*ConditionalAttribute\b", RegexOptions.CultureInvariant);
 
     // `Debug.Name` with no `.` or letter before `Debug`: `LogLevel.Debug` and `Debugger.IsAttached` do not match.
     private static readonly Regex DebugMember = new(@"(?<![\w.])Debug\s*\.\s*[A-Za-z_]", RegexOptions.CultureInvariant);
 
     // The full name as a whole word: the full call, `using static`, an alias.
-    private static readonly Regex DebugFullName = new(@"\bSystem\s*\.\s*Diagnostics\s*\.\s*Debug\b", RegexOptions.CultureInvariant);
+    private static readonly Regex DebugFullName = new(@"\b(?:System\s*\.\s*)?Diagnostics\s*\.\s*Debug\b", RegexOptions.CultureInvariant);
 
     private static readonly Regex ImportMetaEnv = new(@"\bimport\s*\.\s*meta\s*\.\s*env\b", RegexOptions.CultureInvariant);
 
@@ -289,6 +289,7 @@ public class ConfigurationPlaceGuardTests
     [InlineData("<Project><PropertyGroup><Q>$(Configuration)-x</Q></PropertyGroup><Target Name=\"T\"><Exec Condition=\"'$(Q)' == 'a'\" /></Target></Project>", "Exec Condition=")]
     [InlineData("<Project><PropertyGroup Condition=\"'$(Configuration)' == 'Release'\"><Baz>1</Baz></PropertyGroup><ItemGroup Condition=\"'$(Baz)' == '1'\" /></Project>", "ItemGroup Condition=")]
     [InlineData("<Project><Choose><When Condition=\"'$(Configuration)' == 'Release'\"><PropertyGroup><Baz>1</Baz></PropertyGroup></When></Choose><ItemGroup Condition=\"'$(Baz)' == '1'\" /></Project>", "ItemGroup Condition=")]
+    [InlineData("<Project><Choose><When Condition=\"'$(Configuration)' == 'Release'\"><PropertyGroup><A>1</A></PropertyGroup></When><Otherwise><PropertyGroup><Baz>1</Baz></PropertyGroup></Otherwise></Choose><ItemGroup Condition=\"'$(Baz)' == '1'\" /></Project>", "ItemGroup Condition=")]
     public void Each_kind_of_a_condition_that_depends_on_the_configuration_is_a_place(string project, string expected)
     {
         foreach (var path in new[] { "src/A/A.csproj", "Directory.Build.props", "tools/x/x.targets" })
@@ -399,6 +400,44 @@ public class ConfigurationPlaceGuardTests
 
         const string project = "<Project>\n<PropertyGroup>\n<Foo Condition=\"'$(Configuration)' == 'Debug'\">true</Foo>\n</PropertyGroup>\n</Project>\n";
         Assert.Equal(Check("src/A/A.csproj", project), Check("src/A/A.csproj", project.Replace("\n", "\r\n")));
+    }
+
+    [Theory]
+    [InlineData("public void M() { Diagnostics.Debug.Assert(x); }")]
+    [InlineData("[Diagnostics.Conditional(\"X\")]\n    public void M() { }")]
+    [InlineData("using C = Diagnostics.ConditionalAttribute;")]
+    public void A_partial_namespace_of_Debug_or_Conditional_under_using_System_is_a_place(string fragment)
+    {
+        Assert.Single(Check("src/Foo/F.cs", CSharpClass(fragment)));
+    }
+
+    // The guard relies on the lexer of DesktopTraitGuardTests: the views must keep the length of the source, so the lines agree.
+    [Theory]
+    [InlineData("public string S = $\"{Debug.Foo()}\";", 1)]
+    [InlineData("public string S = $\"#if DEBUG {x}\";", 0)]
+    [InlineData("public string S = \"\"\"\n    #if DEBUG\n    Debug.Assert(x);\n    \"\"\";", 0)]
+    [InlineData("public char Q = '\"'; public void M() { Debug.Assert(x); }", 1)]
+    [InlineData("public string S = $@\"{{#if DEBUG}} Debug.Assert\";", 0)]
+    public void The_lexer_views_keep_interpolation_holes_raw_strings_and_char_literals_right(string fragment, int expected)
+    {
+        var source = CSharpClass(fragment);
+        var views = DesktopTraitGuardTests.Lex(source);
+
+        Assert.Equal(source.Length, views.Code.Length);
+        Assert.Equal(source.Length, views.Full.Length);
+        Assert.Equal(expected, Check("src/Foo/F.cs", source).Count);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void An_entry_with_a_count_below_one_is_a_problem(int count)
+    {
+        var entry = Entry("src/Foo/New.cs", KindIf, "#if DEBUG") with { Count = count };
+
+        var problems = Check("src/Foo/New.cs", "#if DEBUG\n#endif\n", entry);
+
+        Assert.Contains(problems, p => p.Contains("at least 1"));
     }
 
     // -- The pure function of the path and the walk of the folders --
@@ -600,8 +639,11 @@ public class ConfigurationPlaceGuardTests
     private static bool IsPropertyElement(XElement element) =>
         element.Parent is { } parent && parent.Name.LocalName == "PropertyGroup";
 
+    // `Otherwise` has no condition of its own: it holds when the `When` elements of its `Choose` do not, so their conditions count.
     private static bool IsDependent(XElement element, HashSet<string> properties) =>
         element.AncestorsAndSelf().Any(a => ReferencesDependentProperty(a.Attribute("Condition")?.Value, properties))
+        || element.Ancestors().Any(a => a.Name.LocalName == "Otherwise" && a.Parent is { } choose
+            && choose.Elements().Any(w => w.Name.LocalName == "When" && ReferencesDependentProperty(w.Attribute("Condition")?.Value, properties)))
         || ReferencesDependentProperty(element.Value, properties);
 
     private static bool ReferencesDependentProperty(string? text, HashSet<string> properties) =>
@@ -700,7 +742,7 @@ public class ConfigurationPlaceGuardTests
 
             if (entry is null || lines.Count > entry.Count)
             {
-                var line = lines[entry?.Count ?? 0];
+                var line = lines[Math.Max(entry?.Count ?? 0, 0)];
                 var detail = entry is null ? string.Empty : $" The list allows {entry.Count} of this place, the source has {lines.Count}.";
                 problems.Add(
                     $"{group.Key.File}:{line}: {group.Key.Kind} '{group.Key.Text}' is a configuration-dependent place that is not on the closed list."
@@ -711,6 +753,11 @@ public class ConfigurationPlaceGuardTests
         foreach (var entry in closedList)
         {
             counts.TryGetValue((entry.File, entry.Kind, entry.Text), out var actual);
+            if (entry.Count < 1)
+            {
+                problems.Add($"{entry.File}: the count of {entry.Kind} '{entry.Text}' must be at least 1; remove an entry that has no place.");
+            }
+
             if (entry.Count > actual)
             {
                 problems.Add(
