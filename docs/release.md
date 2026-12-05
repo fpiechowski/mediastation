@@ -159,8 +159,8 @@ state of `origin`. The examples cut the line `0.4` after `v0.3.0`.
    pwsh -NoProfile -File tools/cut-release.ps1 -Version 0.4 -CheckRemote
    ```
 
-   The workflow does not set "Latest" yet (that ticket is in the backlog), so GitHub picks it from the date and the version.
-   Check it with `gh release list`. When the new stable release is not "Latest", run `gh release edit v0.4.0 --latest` (rule P6).
+   The workflow sets "Latest" for a tag without a suffix. Check it with `gh release list`. Run `gh release edit v0.4.0 --latest` only
+   when the workflow did not set it (rule P6).
 
 7. **Keep the manifest.** Save the manifest of the release with it, for example as `_bmad-output/releases/0.4.0.md`.
 
