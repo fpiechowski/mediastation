@@ -71,7 +71,7 @@ internal static class RunGatesSelfTest
         }
     }
 
-    // At most this many parts run at once (ticket 3.30, re-drive, DW-NEW-3.30-1). All six at once took so much CPU that ordinary tests with a wall-clock wait ran 2-3 times
+    // At most this many parts run at once (ticket 3.30, re-drive, DW-463). All six at once took so much CPU that ordinary tests with a wall-clock wait ran 2-3 times
     // longer (HostSessionRaceTests 5 s -> 16 s, MoonlightHostTests 6 s -> 19 s) and one BrowserHostTests case passed its 10 s limit (red in the merge gate 3.30-merge).
     // Three at once bring those tests back to their old times, and the step dotnet-test stays under its 200 s limit.
     private const int MaxParallelParts = 3;

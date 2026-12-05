@@ -4902,7 +4902,7 @@ reason: Cztery odroczenia nie mają wpisu DW i nikt ich nie zbierze: 3.2 (brak p
 owner: epic-luki-mapy
 status: open
 
-### DW-NEW-3.30-1: Testy z wyczekiwaniem na zegarze ściany (`BrowserHostTests.Eventually` 10 s, `HostSessionRaceTests` 10 s i inne) wydłużają się 2-3 razy pod obciążeniem CPU z równoległych części self-testu bramki.
+### DW-463: Testy z wyczekiwaniem na zegarze ściany (`BrowserHostTests.Eventually` 10 s, `HostSessionRaceTests` 10 s i inne) wydłużają się 2-3 razy pod obciążeniem CPU z równoległych części self-testu bramki.
 origin: ticket 3.30 (epic-mapa-pokrycia), re-drive po czerwonej bramce scalającej `3.30-merge`, 2026-12-05 (auto), Dev 3.30 #2; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/BrowserHostTests.cs:165-177` (`Eventually`, limit `Wait` 10 s), `tests/MediaStation.Core.Tests/HostSessionRaceTests.cs:238-242` (limit 10 s w `WaitStopInProgress`), `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` (`MaxParallelParts`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-bramka-krotsza-rungatesselftesttests-w-czesciach-rownolegych-plan.md` (`## Plan Change Log`, re-drive 2026-12-05); DW-420, DW-434
