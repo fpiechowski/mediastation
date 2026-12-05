@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-home-s10 (needsPerson)'
 type: feature
 ticket: 19
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: '7195b150025ec18effb0d1414c90fe44b1946272'
 route: full
 route_source: pinned
