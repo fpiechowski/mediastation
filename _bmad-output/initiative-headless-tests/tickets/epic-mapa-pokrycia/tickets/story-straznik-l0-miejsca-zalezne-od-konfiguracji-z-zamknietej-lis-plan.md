@@ -3,14 +3,18 @@ title: 'Strażnik L0: miejsca zależne od konfiguracji z zamkniętej listy'
 type: feature
 ticket: 24
 created: '2026-12-05'
-status: ready-for-dev
+status: built
 baseline_revision: '1a9537cfb6d66745e855b42cf4491c1aee95607b'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran:
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -96,10 +100,10 @@ Numery linii na `1a9537cfb6d66745e855b42cf4491c1aee95607b`. Maszyna planu: ALDER
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.Core.Tests/DesktopTraitGuardTests.cs` -- `SourceViews` i `Lex` na `internal` -- jeden lekser C# dla obu strażników.
-- [ ] `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs` -- nowa klasa: `ConfigurationPlaces` (8 pozycji), czysta funkcja `Analyze(files, closedList)` z wywodem MSBuild, filtr ścieżek, przejście po folderach, test repo (`Every_configuration_dependent_place_of_the_repo_is_on_the_closed_list_and_every_entry_has_its_place`) i testy w pamięci dla każdego wiersza macierzy -- verify (1), (2).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpisy `DW-NEW-3.24-1`, `DW-NEW-3.24-2`, `DW-NEW-3.24-3` na końcu (treść w Design Notes, format DW-442) -- decyzja Sofii z wpisu (luki kontraktu jako DW).
-- [ ] Ten plan -- zapis poleceń, nazwy testów strażnika, wynik bramki -- verify (2), (3).
+- [x] `tests/MediaStation.Core.Tests/DesktopTraitGuardTests.cs` -- `SourceViews` i `Lex` na `internal` -- jeden lekser C# dla obu strażników.
+- [x] `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs` -- nowa klasa: `ConfigurationPlaces` (8 pozycji), czysta funkcja `Analyze(files, closedList)` z wywodem MSBuild, filtr ścieżek, przejście po folderach, test repo (`Every_configuration_dependent_place_of_the_repo_is_on_the_closed_list_and_every_entry_has_its_place`) i testy w pamięci dla każdego wiersza macierzy -- verify (1), (2).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpisy `DW-NEW-3.24-1`, `DW-NEW-3.24-2`, `DW-NEW-3.24-3` na końcu (treść w Design Notes, format DW-442) -- decyzja Sofii z wpisu (luki kontraktu jako DW).
+- [x] Ten plan -- zapis poleceń, nazwy testów strażnika, wynik bramki -- verify (2), (3).
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when biegnie `dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&(FullyQualifiedName~ConfigurationPlaceGuardTests|FullyQualifiedName~DesktopTraitGuardTests)"`, then exit 0, każdy test obu klas `Passed`, a liczba testów `DesktopTraitGuardTests` jest taka sama jak na `1a9537c` (zapis w planie).
@@ -108,9 +112,39 @@ Numery linii na `1a9537cfb6d66745e855b42cf4491c1aee95607b`. Maszyna planu: ALDER
 
 ## Implementation Notes
 
+Dev 3.24, 2026-12-05, maszyna ALDER (B760 Pro RS/D4, Windows 11 Home). Baza `1a9537cfb6d66745e855b42cf4491c1aee95607b` (`git merge-base --is-ancestor` exit 0). Implementacja w tej sesji, bez podagenta.
+
+- `tests/MediaStation.Core.Tests/DesktopTraitGuardTests.cs`: tylko `SourceViews` i `Lex` na `internal` (diff: 2 linie dodane, 2 usunięte; CRLF zachowane).
+- `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs` (nowy, ASCII, bez BOM, CRLF): `ConfigurationPlaces` (8 pozycji), czysta funkcja `Analyze(files, closedList)`, `Derive` (wywód właściwości i symboli MSBuild do punktu stałego), `IsScanned`, `ReadScannedFiles` (przejście po folderach z pominięciem `bin`, `obj`, `node_modules`, `dist` i dwóch folderów `web/contracts`, bez zejścia z korzenia poza `src`, `tests`, `tools`, `web`), test repo i testy w pamięci.
+- `deferred-work.md`: wpisy `DW-NEW-3.24-1..3` na końcu (LF, bez BOM, kończy się `\n`).
+- Liczba pozycji listy sprawdzona ze źródłem: 8 pozycji = 3 wiersze `SHELL_DEV_SERVER` w C# (jako 2 pozycje: `ShellOrigin.cs` z `Count` 2 i `ShellWindow.xaml.cs`) + 6 warunków `.csproj`. Brief pytał o tę sumę: 3 linie `#if` to 2 pozycje, a 6 warunków `.csproj` to pozycje 3-8, więc razem 8, bez rozbieżności z planem. Test repo przeszedł od pierwszego biegu na dokładnych kluczach.
+- Rozszerzenia względem kontraktu (wszystkie w obrębie sześciu rodzajów AD-20, z przeglądu): `Diagnostics.Debug` i `Diagnostics.Conditional` bez `System.` (pod `using System;`); `Otherwise` elementu `Choose` liczy warunki jego `When`; pozycja listy z `Count` poniżej 1 jest problemem; pozycja dwa razy na liście jest problemem; cel atrybutu (`[method: Conditional]`).
+- Pokrycie macierzy I/O (każdy wiersz ma test, który biegł i przeszedł): nowy `#if DEBUG` -> `A_new_if_DEBUG_...`; to samo na liście -> `The_same_place_on_the_list_...`; `import.meta.env` -> `import_meta_env_is_a_problem`; `[Conditional]` -> `A_Conditional_attribute_is_a_problem`; inne formy -> `Each_other_form_of_a_place_in_C_sharp_is_a_problem`, `Each_form_of_a_place_in_JS_and_TS_is_a_problem`; nie-miejsca -> `A_similar_text_...`, `A_similar_name_or_a_file_...`, `A_condition_that_does_not_depend_...`; wywód -> `A_condition_on_Configuration_...` i `Each_kind_of_a_condition_...`; liczba -> `A_second_place_with_the_same_key_over_the_count_...`; pozycja bez miejsca -> `An_entry_with_no_place_or_with_fewer_places_...`; bez powodu -> `An_entry_with_no_date_and_auto_in_its_reason_...`; CRLF -> `The_same_file_with_CRLF_...`; filtr ścieżek -> `A_file_that_the_guard_reads`, `A_file_that_the_guard_does_not_read`, `The_walk_leaves_out_...`; repo -> `Every_configuration_dependent_place_of_the_repo_...`.
+- Nic poza Tasks nie zmieniono; zero zmian w `src/`, `web/`, plikach projektów, `run-gates.ps1`, AD i ADR.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-05 - Review pass
+- verdicts: 15 findings - high 0, medium 0, low 13, false 2, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind: komunikat wskazuje ostatnią linię grupy, gdy nowe miejsce stoi nad starymi - komunikat nazywa plik, rodzaj, tekst i liczby; poprawka dodaje gałąź komunikatu, a nikt nie zgubi miejsca.
+  - `[false]` `[reject]` Blind: klucz to cała linia, a `DistinctBy` ukrywa drugie miejsce w tej samej linii - drugie wywołanie w tej samej linii zmienia tekst linii, więc daje nowy klucz i czerwień; edycja listowanej linii ma być czerwona (klucz z kontraktu).
+  - `[low]` `[patch]` Blind: `#define`/`#undef` symboli nie są widziane - to nie jest rodzaj z AD-20; luka zapisana w `DW-NEW-3.24-1`.
+  - `[low]` `[reject]` Blind: wywód MSBuild jest szeroki (bezwarunkowe `$(DefineConstants);X`) - to brzmienie kontraktu, kierunek bezpieczny; zapisane w `DW-NEW-3.24-2`.
+  - `[low]` `[patch]` Blind: typy plików i folderów poza zakresem bez wpisu DW (`.proj`, `.pubxml`, `.slnx`, `process.env['NODE_ENV']`) - dopisane do `DW-NEW-3.24-1..3`.
+  - `[low]` `[reject]` Blind: `devCsp` ma ważność `low` mimo różnicy Debug/Release - ważność i właściciel to decyzja planu; zmiana listy rodzajów idzie przez architekturę (Open uchwytu).
+  - `[low]` `[patch]` Blind: za mało testów leksera (interpolacja, surowy ciąg, literał znaku) - dodany test `The_lexer_views_keep_interpolation_holes_raw_strings_and_char_literals_right` (5 wierszy; długość widoków równa źródłu); wszystkie przeszły.
+  - `[low]` `[reject]` Blind: test z liczbą 8, nazwa `import_meta_env_...` małymi literami, drugie wołanie `ParseProjects` w teście repo - test liczby pilnuje listy z kontraktu; reszta kosmetyka; `Count` bez walidacji naprawiony z wierszem Edge 4.
+  - `[low]` `[reject]` Blind: numery `DW-NEW-3.24-k` i numery linii `88 i 91` w DW - numery zastępcze każe brief; numery linii pochodzą z planu i opisują stan na bazie.
+  - `[low]` `[patch]` Edge: `Diagnostics.Debug` / `Diagnostics.Conditional` bez `System.` pod `using System;` - regexy pełnej nazwy przyjmują `System.` opcjonalnie; test `A_partial_namespace_of_Debug_or_Conditional_under_using_System_is_a_place` (3 wiersze).
+  - `[false]` `[reject]` Edge: `DistinctBy` gubi drugie miejsce w linii (`Count` 1) - jak wiersz 2: tekst klucza to cała linia, więc drugie wywołanie zmienia klucz.
+  - `[low]` `[patch]` Edge: właściwość tylko w `Otherwise` elementu `Choose` nie jest zależna - `IsDependent` liczy warunki `When` tego `Choose`; wiersz w teorii `Each_kind_of_a_condition_...`.
+  - `[low]` `[patch]` Edge: `Count` poniżej 1 daje cichy wpis albo wyjątek indeksu - problem „must be at least 1” i `Math.Max` przy indeksie; test `An_entry_with_a_count_below_one_is_a_problem` (0 i -1).
+  - `[low]` `[reject]` Edge: plik zablokowany albo pętla dowiązań rzuca `IOException` - test repo i tak jest czerwony z komunikatem wyjątku; dziś brak dowiązań w `src`, `tests`, `tools`, `web`.
+  - `[low]` `[reject]` Edge: foldery narzędzi w `web/` (`.vite`, `coverage`) czerwienią lokalny checkout - sprawdzone: `web/` ma tylko `contracts`, `page`, `scripts`, `shell`; cache Vite leży w `node_modules`, który jest pominięty.
+- verification-gap: `No verification gaps found.` (0 findings). intent-alignment: opis czytań bez prośby o pracę; czytanie R3 (kontrakt razem z otoczeniem) wdrożone, bez rozbieżności do poprawy; dodatkowe rzeczy poza kontraktem (klucz dwa razy na liście, test liczby 8) odnotowane w Implementation Notes.
 
 ## Design Notes
 
@@ -140,9 +174,27 @@ Numery linii na `1a9537cfb6d66745e855b42cf4491c1aee95607b`. Maszyna planu: ALDER
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.24-dev-<k>` raz, na ostatnim commicie kodu (całe wyjście do `%TEMP%\mediastation-briefs\3.24-dev-gate-<k>.log`; świeży `-Ref` przy każdym biegu, DW-421; `FAIL gate-mutex` = could-not-run, nowy `-Ref`) -- expected: `GATE PASS`, `DOTNET passed=<n> failed=0 skipped=0 desktopExcluded=110`, testy `ConfigurationPlaceGuardTests` `PASS` w `inventory\dotnet.jsonl`. Krok `dotnet-test` bramki to `dotnet test --filter "Category!=Desktop"` z verify (3); osobnego pełnego biegu `dotnet test` nie ma.
 - Bajty: nowy `.cs` bez bajtu > 0x7F, bez BOM, każde `\n` po `\r`; `DesktopTraitGuardTests.cs` (ma znaki spoza ASCII w komentarzach już na bazie) bez BOM, z CRLF, diff tylko dwie linie; `deferred-work.md` bez BOM, bez `\r`, kończy się `\n`; `git diff 1a9537cfb6d66745e855b42cf4491c1aee95607b --stat` -- expected: tylko pliki z Tasks.
 
+**Zapis poleceń (Dev 3.24, ALDER, 2026-12-05):**
+- `dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&(FullyQualifiedName~ConfigurationPlaceGuardTests|FullyQualifiedName~DesktopTraitGuardTests)"` bieg 1: exit 0, 155 testów (91 `ConfigurationPlaceGuardTests` + 64 `DesktopTraitGuardTests`), 0 czerwonych; na drzewie commitu `ce9441d`; log `%TEMP%\mediastation-briefs\3.24-dev-test-1.log`.
+- to samo polecenie, bieg 2 po poprawkach z przeglądu: exit 0, 166 testów (102 + 64), 0 czerwonych; na drzewie commitu `23d13637b44d8da3e287552e98ddbdbb60207ae1`; log `%TEMP%\mediastation-briefs\3.24-dev-test-2.log`. Liczba testów `DesktopTraitGuardTests` 64 jest taka sama jak na bazie `1a9537c`: diff tej klasy to dwa modyfikatory, bez zmiany atrybutów testów.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.24-dev-1`: zatrzymany przeze mnie w trakcie (po przeglądzie kod się zmienił); bez werdyktu; log `%TEMP%\mediastation-briefs\3.24-dev-gate-1.log`.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.24-dev-2` na commicie `23d13637b44d8da3e287552e98ddbdbb60207ae1` (ostatni commit kodu): exit 0, `GATE PASS`, `DOTNET passed=6276 failed=0 skipped=0 desktopExcluded=110`; log `%TEMP%\mediastation-briefs\3.24-dev-gate-2.log`, katalog `%TEMP%\mediastation-briefs\3.24-dev-2-gate`. W `inventory\dotnet.jsonl` wszystkie 26 metod `ConfigurationPlaceGuardTests` mają `PASS` (teorie jako jeden wiersz): A_Conditional_attribute_is_a_problem, A_comment_in_JS_is_read_as_text_so_the_guard_fails_closed, A_condition_on_Configuration_or_on_a_property_that_depends_on_it_is_a_place_and_the_chain_ends_in_a_symbol, A_condition_that_does_not_depend_on_the_configuration_a_comment_or_a_pass_of_the_configuration_is_not_a_place, A_file_that_the_guard_does_not_read, A_file_that_the_guard_reads, A_key_twice_on_the_list_is_a_problem, A_new_if_DEBUG_is_a_problem_with_the_file_the_line_the_text_and_the_architecture, A_partial_namespace_of_Debug_or_Conditional_under_using_System_is_a_place, A_project_file_that_the_XML_reader_cannot_read_is_a_problem_with_the_file_and_the_error, A_second_place_with_the_same_key_over_the_count_is_a_problem, A_similar_name_or_a_file_of_another_kind_in_JS_is_not_a_place, A_similar_text_a_comment_or_a_literal_in_C_sharp_is_not_a_place, An_entry_with_a_count_below_one_is_a_problem, An_entry_with_no_date_and_auto_in_its_reason_is_a_problem, An_entry_with_no_place_or_with_fewer_places_than_its_count_is_a_problem, Each_form_of_a_place_in_JS_and_TS_is_a_problem, Each_kind_of_a_condition_that_depends_on_the_configuration_is_a_place, Each_other_form_of_a_place_in_C_sharp_is_a_problem, Every_configuration_dependent_place_of_the_repo_is_on_the_closed_list_and_every_entry_has_its_place, The_closed_list_has_the_eight_entries_of_today_with_unique_keys, The_lexer_views_keep_interpolation_holes_raw_strings_and_char_literals_right, The_same_file_with_CRLF_gives_the_same_result, The_same_place_on_the_list_is_not_a_problem, The_walk_leaves_out_the_skipped_folders_and_the_folders_outside_the_four_roots, import_meta_env_is_a_problem. Różnica `DOTNET passed` względem 3.23 (6174): +102 = przypadki nowej klasy (102 przypadków z teorii i faktów).
+- Bajty (PowerShell, na commicie `23d1363`): `ConfigurationPlaceGuardTests.cs` 0 bajtów > 0x7F, bez BOM, 0 samotnych `\n` (CRLF); `DesktopTraitGuardTests.cs` bez BOM, 0 samotnych `\n`, diff 2 linie dodane i 2 usunięte; `deferred-work.md` bez BOM, 0 `\r`, kończy się `\n`; `git diff 1a9537cfb6d66745e855b42cf4491c1aee95607b --stat` (bez planu): `deferred-work.md`, `ConfigurationPlaceGuardTests.cs`, `DesktopTraitGuardTests.cs`, tylko pliki z Tasks.
+- Czerwone testy: brak.
 **Live (not-applicable: live checks off):**
 - Brak pozycji: ticket nie ma kryterium, które wymaga aplikacji, okna, zrzutu ekranu, logu działającej aplikacji ani żywego checku `tools/check-*.ps1`.
 
 ## Auto Run Result
 
 Plan 3.24, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-05, baza `1a9537cfb6d66745e855b42cf4491c1aee95607b` (sprawdzona: `git merge-base --is-ancestor` exit 0). Status: `ready-for-dev` (zatrzymanie po planie, zgodnie z poleceniem). Etap planu nie uruchamiał testów ani bramki. Decyzje `(auto)` (2026-12-05, Plan 3.24): klucz pozycji to (plik, rodzaj, tekst, liczba), bez numeru linii; wywód właściwości MSBuild zależnych od konfiguracji ze zbiorem startowym SDK; JS/TS czytane z komentarzami (fail-closed); lekser C# współdzielony przez `internal` w `DesktopTraitGuardTests` (dwa modyfikatory); trzy wpisy DW luk kontraktu (`DW-NEW-3.24-1..3`) zapisuje etap dev.
+
+### Dev 3.24, 2026-12-05 (ALDER)
+
+Status: `built`. Commity kodu: `ce9441d907711dc02ce39e34b39b207946e3cd37` (strażnik, `internal` leksera, DW), `23d13637b44d8da3e287552e98ddbdbb60207ae1` (poprawki z przeglądu); plan w trzecim commicie.
+
+- Zmiana: nowy strażnik L0 `ConfigurationPlaceGuardTests` (102 przypadki, 26 metod) z zamkniętą listą 8 miejsc; wspólny lekser C# z `DesktopTraitGuardTests` (2 modyfikatory); `DW-NEW-3.24-1..3`.
+- Pliki: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs` (nowy), `tests/MediaStation.Core.Tests/DesktopTraitGuardTests.cs` (2 linie), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (3 wpisy), ten plan.
+- Przegląd (thorough, 4 soczewki): 15 znalezisk; poprawki (`patch`): 6 wpisów, wszystkie `low` (DW-owe uzupełnienia, test leksera, `Diagnostics.` bez `System.`, `Otherwise`, `Count` < 1); odroczone: 0; odrzucone: 9 (2 `false`, 7 `low`, każde z powodem w Review Triage Log).
+- `followup_review_recommended`: `false` (zero poprawek `high`, zero `medium`).
+- Weryfikacja: patrz `## Verification` (testy obu klas exit 0, bramka `GATE PASS`, bajty). Pozycje na żywo: `not-applicable`, powód `live checks off`.
+- Ryzyka szczątkowe i sprawy dla Leada (Open uchwytu): (1) wtyczka `devCsp` w `web/shell/vite.config.ts` (`apply: 'serve'`) jest poza rodzajami AD-20 (`DW-NEW-3.24-3`); (2) po scaleniu AD-20 i ADR `tools/adr-release-tests-in-default-configuration.md` wymagają aktualizacji (strażnik, zamknięta lista 8 pozycji); żadnego pliku AD ani ADR nie zmieniono; (3) nowe miejsce zależne od konfiguracji albo zmiana listy w AD-20 to zmiana architektury; (4) luki kontraktu strażnika to `DW-NEW-3.24-1..3` (numery do nadania po scaleniu).
