@@ -107,6 +107,8 @@
 
     -SelfTest runs this script as a child process for each case of the I/O matrix, on stub steps (no dotnet, no npm, no runner of the self-tests), with a mutex name and a log
     folder of its own per case (the cases logdir-* first put files in that folder), and checks the exit code and the lines of the result. It does not take the gate mutex.
+    Ticket 3.30: -SelfTestPart k -SelfTestParts n runs only part k of n (the cases whose position, from 0, modulo n is k-1), so the xUnit tests can run the parts in parallel;
+    -SelfTestList only prints the chosen case names, with no child process.
 
 .PARAMETER Ref
     A label of the run: the ticket or the commit (default `local`). It names the default log folder.
@@ -131,11 +133,24 @@
 .PARAMETER StubCase
     For -SelfTest only: the name of the case whose fixtures the stub steps write. With it, the steps are short PowerShell processes, not dotnet and npm.
 
+.PARAMETER SelfTestPart
+    For -SelfTest only: the part k of the cases to run (1 to -SelfTestParts). The cases of the part are those whose position in the list, from 0, modulo -SelfTestParts is k-1.
+    The default 0 runs all cases. A part past -SelfTestParts is `SELFTEST FAIL (the part <k> is not in 1..<n>)` and no case runs.
+
+.PARAMETER SelfTestParts
+    For -SelfTest only: into how many parts the cases are split (default 1). It has no effect with -SelfTestPart 0.
+
+.PARAMETER SelfTestList
+    For -SelfTest only: print `SELFTEST-CASE <case>` for each chosen case and `SELFTEST LIST (<m> cases[, part <k> of <n>])`, start no child process and end with code 0.
+
 .EXAMPLE
     pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.4
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest
+
+.EXAMPLE
+    pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest -SelfTestPart 2 -SelfTestParts 6
 #>
 param(
     [string]$Ref = 'local',
@@ -144,7 +159,10 @@ param(
     [string]$MutexName = 'Local\MediaStation.Gate',
     [ValidateRange(0, 1440)][double]$MutexWaitMinutes = 120,
     [switch]$SelfTest,
-    [string]$StubCase = ''
+    [string]$StubCase = '',
+    [ValidateRange(0, 64)][int]$SelfTestPart = 0,
+    [ValidateRange(1, 64)][int]$SelfTestParts = 1,
+    [switch]$SelfTestList
 )
 
 # Windows PowerShell 5.1 turns a line a native child writes to stderr into a terminating error under 'Stop', which would end this run and hide the other steps.
@@ -1208,6 +1226,19 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'dotnet-version-missing'; Stub = 'dotnet-version-missing'; Exit = 'zero'; Has = @('DOTNET-SDK version=n/a', 'GATE PASS'); Not = @('FAIL ', 'DOTNET-SDK version=10.0.999-stub') }
         [pscustomobject]@{ Name = 'dotnet-version-garbage'; Stub = 'dotnet-version-garbage'; Exit = 'zero'; Has = @('DOTNET-SDK version=n/a', 'GATE PASS'); Not = @('FAIL ', 'DOTNET-SDK version=10.0.999-stub') }
     )
+    # Ticket 3.30 (retro R2): xUnit runs the self-test in parts, in parallel. Part k of n = the cases whose position (from 0) modulo n is k-1.
+    if ($SelfTestPart -gt $SelfTestParts) { Write-Host ('SELFTEST FAIL (the part {0} is not in 1..{1})' -f $SelfTestPart, $SelfTestParts); return 1 }
+    $partText = ''
+    if ($SelfTestPart -gt 0) {
+        $allCases = $cases
+        $cases = @(for ($i = 0; $i -lt $allCases.Count; $i++) { if ($i % $SelfTestParts -eq $SelfTestPart - 1) { $allCases[$i] } })
+        $partText = ', part {0} of {1}' -f $SelfTestPart, $SelfTestParts
+    }
+    if ($SelfTestList) {
+        foreach ($listed in $cases) { Write-Host ('SELFTEST-CASE ' + $listed.Name) }
+        Write-Host ('SELFTEST LIST ({0} cases{1})' -f $cases.Count, $partText)
+        return 0
+    }
     $base = Join-Path ([System.IO.Path]::GetTempPath()) ('run-gates-selftest-' + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $base -Force)
     $failures = 0
@@ -1324,7 +1355,7 @@ function Invoke-SelfTest {
     finally {
         Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
     }
-    Write-Host ('SELFTEST {0} ({1} cases)' -f $(if ($failures -eq 0) { 'PASS' } else { 'FAIL' }), $cases.Count)
+    Write-Host ('SELFTEST {0} ({1} cases{2})' -f $(if ($failures -eq 0) { 'PASS' } else { 'FAIL' }), $cases.Count, $partText)
     return $(if ($failures -eq 0) { 0 } else { 1 })
 }
 
