@@ -128,7 +128,7 @@
     How long to wait for the mutex (default 120; a fraction is allowed). Past it the run is `FAIL gate-mutex` and no step runs.
 
 .PARAMETER SelfTest
-    Run the cases of the I/O matrix on stub steps and print `PASS|FAIL selftest <case>` and `SELFTEST PASS|FAIL (<n> cases)`.
+    Run the cases of the I/O matrix on stub steps and print `PASS|FAIL selftest <case>` and `SELFTEST PASS|FAIL (<n> cases)` (with -SelfTestPart: `SELFTEST PASS|FAIL (<n> cases, part <k> of <n>)`).
 
 .PARAMETER StubCase
     For -SelfTest only: the name of the case whose fixtures the stub steps write. With it, the steps are short PowerShell processes, not dotnet and npm.
