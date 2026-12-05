@@ -3,19 +3,26 @@ title: 'Bramka krótsza: RunGatesSelfTestTests w częściach równoległych'
 type: refactor
 ticket: 30
 created: '2026-12-05'
-status: ready-for-dev
+status: built
 baseline_revision: '4bf6d132ebe0372f3e5c27bfa732ae8c7241e202'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Cases with a time limit (step-timeout, mutex-wait, mutex-timeout, logdir-locked) may fail on a slower or more loaded machine than ALDER when six parts run side by side.
+    evidence: |-
+      Edge Case Hunter: six pwsh process trees run beside the other test classes. On ALDER (20 threads) no case failed in the gate run 3.30-dev-1 (longest part 88 s) nor in two full self-tests run at once. What would settle it: a gate run on the CI runner or on UM760 with the same code.
+    location: >-
+      tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs (RunGatesSelfTestPart1Tests..Part6Tests)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -88,9 +95,35 @@ Numery linii na `4bf6d132ebe0372f3e5c27bfa732ae8c7241e202`. Maszyna planu: ALDER
 
 ## Implementation Notes
 
+**Dev 3.30 (2026-12-05, ALDER, `(auto)`).** Kod w commicie `8fc1f54e86881cd3b42cdb5fd93cc1971363ce96` (baza `4bf6d132ebe0372f3e5c27bfa732ae8c7241e202`).
+
+- `tools/run-gates.ps1`: trzy nowe parametry (`SelfTestPart`, `SelfTestParts`, `SelfTestList`), blok pomocy (akapit, trzy `.PARAMETER`, jeden `.EXAMPLE`), w `Invoke-SelfTest` po `$cases` sprawdzenie zakresu, filtr modulo i tryb listy; linia podsumowania ma `, part k of n` tylko przy części. Tablica `$cases`, pętla asercji i linia `if ($SelfTest) { exit (Invoke-SelfTest) }` bez zmian. Zgodnie ze szkicem planu; zmiana zmiennej pomocniczej: `$allCases` i `$listed` (nie `$all` i `$case`), żeby nie zasłaniać nazw używanych w funkcji.
+- `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs`: `internal static class RunGatesSelfTest` (stałe, `Run`, `ListCases`, `FindPartitionProblems`, `Describe`, `FindRepoRoot`), `public abstract class RunGatesSelfTestPartTests`, sześć klas `RunGatesSelfTestPart1Tests`..`Part6Tests`, `public class RunGatesSelfTestTests` z dwoma testami. `ListCases` sprawdza też kod 0 i zgodność liczby w linii `SELFTEST LIST` z liczbą nazw. `FindPartitionProblems` zgłasza też pustą część i przypadek dwa razy na całej liście.
+- Zaskoczeń brak. Przypadki z limitem czasu (`step-timeout`, `mutex-wait`, `mutex-timeout`, `logdir-locked`) nie padły w biegu równoległym (6 części obok reszty testów; 2 pełne self-testy obok siebie, 311 s i 330 s), więc bez wpisu `DW-NEW-3.30-<k>`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-05 — Review pass
+- verdicts: 15 findings — high 0, medium 0, low 11, false 3, maybe-false 1
+- findings:
+  - `[low]` `[reject]` Blind 1: `-SelfTestPart/-SelfTestParts/-SelfTestList` without `-SelfTest` start the real gate — the same holds for the existing `-StubCase`; the user error is plain from the help; a guard adds a branch to the script for a case no one meets in everyday use.
+  - `[false]` `[reject]` Blind 2: the format `PASS selftest <case>:` is not shown — the line is printed by the unchanged loop (`Write-Host ('{0} selftest {1}: exit {2}, {3}' ...)`, line 1317 of the base); the 49 names have no space or colon; the part test compared 49 lines to the list on a real run (8 of 8 green).
+  - `[low]` `[reject]` Blind 3: `ListCases` does not read the part from the summary — a script that ignored the part would list all cases in every part, and `FindPartitionProblems` reports that in the coverage test; the part test also requires `part <k> of 6` in the run summary.
+  - `[false]` `[reject]` Blind 4: balance and no measured gain — the plan measures it: `dotnet-test` 137,7 s (was 321,0 s), longest part 88 s, sum of steps 1064,9 s.
+  - `[low]` `[reject]` Blind 5: the 15-minute `Limit` per part under load — the longest part took 88 s in the gate; the limit only stops a hung child; a lower limit would add flakiness.
+  - `[false]` `[reject]` Blind 6: xUnit parallelism not verified — no `xunit.runner.json` and no `CollectionBehavior` in the project (checked by the verification-gap lens and in the plan), and the TRX shows six parts that overlap (1:14 to 1:28 each, step 137,7 s).
+  - `[low]` `[patch]` Blind 7: the name `RunGatesSelfTestTests` and the texts around it are stale — patched the comment of `RunGatesScriptTests.cs` (line 8) and the help of `.PARAMETER SelfTest` (commit `5a550566b6e7e50b3e25140190c87dfad1ad4983`); `ci.yml` has no test name (`CiWorkflowTests` pins only `-Ref ci`).
+  - `[low]` `[reject]` Blind 8: small gaps (trailing space in the command text, only part 7 tested for range, `PartCount` and the classes edited by hand, the "few seconds" claim) — cosmetic; the reflection test guards `PartCount` against the classes; the list test took 9,8 s in the gate (measured, the comment says only "a few seconds": acceptable).
+  - `[low]` `[reject]` Edge 1: the switches without `-SelfTest` are ignored — the same as Blind 1.
+  - `[low]` `[reject]` Edge 2: a part with 0 cases prints `SELFTEST PASS (0 cases ...)` when n > 49 — the C# coverage test reports an empty part (`FindPartitionProblems`); a script guard adds a branch for n > 49, a value no one passes.
+  - `[low]` `[reject]` Edge 3: the labels `part k of n` of the list summary are not checked in `ListCases` — the same as Blind 3.
+  - `[maybe-false]` `[defer]` Edge 4: the time-limit cases may fail on a slower machine with six parts in parallel — on ALDER they did not (gate run and two self-tests at once); would settle it: a gate run on the CI runner or UM760. Written in `deferred` (medium, unverified).
+  - `[false]` `[reject]` Edge 5: `Activator.CreateInstance` fails for a part class without a default constructor — the six classes are `sealed` in the same file with no constructor; a failure would be loud and name the type.
+  - `[low]` `[patch]` Verification-gap other 1: the comment of `RunGatesScriptTests.cs:8` names `RunGatesSelfTestTests` as the runner — patched (same commit as Blind 7).
+  - `[low]` `[patch]` Verification-gap other 2: the help of `.PARAMETER SelfTest` names only `(<n> cases)` — patched with the form with the part (same commit).
+- intent-alignment (descriptive, no finding rows): the diff implements the reading "selector switch + stripes by modulo + one class per part + partition test on the real list". Noted: the default path with no part (part 0) has no xUnit test now; it is covered by the self-test runs of 5.1 and `pwsh` recorded under `## Verification` and by the unchanged `RunGatesScriptTests` text checks; a serial xUnit test for it would bring back the five minutes. Accepted (auto).
 
 ## Design Notes
 
@@ -131,6 +164,19 @@ Numery linii na `4bf6d132ebe0372f3e5c27bfa732ae8c7241e202`. Maszyna planu: ALDER
 
 **Zapis biegów (Plan 3.30, ALDER, 2026-12-05).** Etap planu nie zmienia kodu, więc nie uruchamiał testów ani bramki (brak logów `3.30-plan-test-<k>.log`). Dane wejściowe z bramki scalającej 3.29 (`%TEMP%\mediastation-briefs\3.29-merge-gate.log`): `dotnet-test` 321,0 s, `selftests` 471,0 s, suma kroków ok. 1209,7 s; TRX `MediaStation.Core.Tests`: `RunGatesSelfTestTests...` 5:10,7, następny `CoverageMapTestScriptTests...(powershell)` 23,2 s.
 
+**Zapis biegów (Dev 3.30, ALDER, 2026-12-05; kod: commit `8fc1f54e86881cd3b42cdb5fd93cc1971363ce96`).**
+- Lista i zakres (`pwsh`, 5.1): `-SelfTest -SelfTestList` -> `SELFTEST LIST (49 cases)`, kod 0; `-SelfTestList -SelfTestPart 1 -SelfTestParts 6` -> pierwsza linia `SELFTEST-CASE all-pass`; `powershell ... -SelfTestList -SelfTestPart 6 -SelfTestParts 6` -> `SELFTEST LIST (8 cases, part 6 of 6)`, kod 0; `-SelfTest -SelfTestPart 7 -SelfTestParts 6` -> `SELFTEST FAIL (the part 7 is not in 1..6)`, kod 1. Liczba przypadków części 1: 9 jest sprawdzona w teście pokrycia (suma 49).
+- Self-test w całości: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` kod 0, `SELFTEST PASS (49 cases)`, 311 s (log `%TEMP%\mediastation-briefs.30-dev-selftest-51-1.log`); `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` kod 0, `SELFTEST PASS (49 cases)`, 330 s (log `....30-dev-selftest-7-1.log`); oba biegły naraz.
+- `dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&FullyQualifiedName~RunGatesSelfTest"`: kod 0, total 8, failed 0, skipped 0, 1 min 15 s z kompilacją (log `....30-dev-test-1.log`).
+- `dotnet test --filter "Category!=Desktop"` (cała solucja, raz): kod 0, total 6287, failed 0, succeeded 6287, skipped 0, 2 min 13 s (log `....30-dev-test-2.log`); czerwonych brak.
+- Parser PowerShell: 0 błędów. Bajty: `tools/run-gates.ps1` i `RunGatesSelfTestTests.cs`: ASCII, CRLF (`file`); brak BOM.
+
+**Pomiar bramki (Dev 3.30, ALDER, 2026-12-05).** Jeden bieg: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.30-dev-1` na commicie `8fc1f54e86881cd3b42cdb5fd93cc1971363ce96`; całe wyjście: `%TEMP%\mediastation-briefs.30-dev-gate-1.log`, folder logów `%TEMP%\mediastation-briefs.30-dev-1-gate\`. Wynik: `GATE PASS`, kod 0, czas biegu 1068 s; `DOTNET passed=6287 failed=0 skipped=0 desktopExcluded=110`.
+- Krok `dotnet-test`: **137,7 s** (limit 200 s: spełniony; w bramce 3.29 było 321,0 s).
+- Suma czasów kroków (polecenie z `## Verification`): **1064,9 s = 17,7 min** (limit 1140 s = 19 min: spełniony; w bramce 3.29 było ok. 1209,7 s).
+- Pozostałe kroki: `selftests` 489,8 s, `check-watch-keys-prompt` 115,6 s [5.1] i 111,6 s [7], `check-checks-module` 44,7 s i 38,9 s, `check-run-entries` 19,7 s i 17,9 s, `npm-test` 18,9 s, reszta poniżej 7 s.
+- Czasy z TRX (`MediaStation.Core.Tests`): część 1 1:19,98; część 2 1:21,09; część 3 1:27,94; część 4 1:14,80; część 5 1:24,44; część 6 1:18,51; `The_parts_of_the_self_test_run_every_case_of_the_gate_exactly_once` 9,8 s; `The_partition_check_finds_a_missing_a_repeated_and_an_unknown_case` 0,005 s. Najdłuższa część 88 s (w bramce biegnie obok reszty testów, stąd dłużej niż 55 s z szacunku). `PartCount` zostaje 6 (limit 200 s spełniony; brak powodu na 8).
+
 **Live (not-applicable: live checks off):**
 - Brak pozycji: ticket nie ma kryterium, które wymaga aplikacji, okna, zrzutu ekranu, logu działającej aplikacji ani żywego checku `tools/check-*.ps1`.
 
@@ -144,3 +190,12 @@ Numery linii na `4bf6d132ebe0372f3e5c27bfa732ae8c7241e202`. Maszyna planu: ALDER
 - Pomiar bramki: jeden bieg ze świeżym `-Ref 3.30-dev-<k>`; czasy kroków i suma w `## Verification`, podsekcja „Pomiar bramki”; gdy brief dev zabrania bramki, wypełnia ją bramka scalająca Epic Leada.
 - Testy: w etapie planu nie biegły (brak zmiany kodu). Baza `4bf6d132ebe0372f3e5c27bfa732ae8c7241e202`, drzewo czyste.
 - Bez nowego wpisu `deferred-work.md`; otwarte DW-429..DW-433 bez zmian.
+
+**Dev 3.30 (2026-12-05, ALDER), status `built`.**
+
+- Zmiana: `tools/run-gates.ps1` ma `-SelfTestPart`, `-SelfTestParts` i `-SelfTestList` (podział modulo po pozycji w `$cases`; 49 przypadków i pętla asercji bez zmian). `RunGatesSelfTestTests.cs`: pomocnik `RunGatesSelfTest`, abstrakcyjna klasa części, sześć klas części (równolegle) i klasa pokrycia z dwoma testami (część poza zakresem, brakujący i powtórzony przypadek).
+- Pliki: `tools/run-gates.ps1` (parametry, pomoc, wybór części), `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` (podział testu), `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` (jedno zdanie komentarza po review; to plik spoza listy z AC 6, zmiana tylko w komentarzu), ten plan. Commity kodu: `8fc1f54e86881cd3b42cdb5fd93cc1971363ce96`, `5a550566b6e7e50b3e25140190c87dfad1ad4983`.
+- Review (thorough, 4 lensy): 15 wierszy; 3 patche (komentarz i pomoc, wszystkie `low`), 1 odroczenie (`maybe-false`, medium bez weryfikacji: przypadki z limitem czasu na wolniejszej maszynie), 11 odrzuconych z powodami w `## Review Triage Log`. `followup_review_recommended: false` (żaden patch `high`, żaden `medium`).
+- Weryfikacja: cała solucja `dotnet test --filter "Category!=Desktop"` 6287 zielonych, 0 pominiętych (commit `8fc1f54`); po patchu komentarza biegi `RunGatesScriptTests` + `RunGatesSelfTestTests` 30 zielonych (log `3.30-dev-test-3.log`); `-SelfTest` w 5.1 i `pwsh` 49 przypadków, kod 0; bramka `GATE PASS`, `dotnet-test` 137,7 s, suma kroków 1064,9 s (patrz „Pomiar bramki”; bieg bramki był na commicie `8fc1f54`, późniejszy commit zmienia tylko komentarz i tekst pomocy).
+- Macierz I/O: wszystkie wiersze mają test, który biegł i przeszedł: cały self-test (biegi 5.1 i `pwsh`), lista całości i części (`ListCases(0)`, `ListCases(1..6)`), bieg części (6 klas), część poza zakresem (`The_parts_of_the_self_test_run_every_case_of_the_gate_exactly_once`), `-SelfTestPart 0` (`ListCases(0)` z `-SelfTestParts 6`), części gubią albo powtarzają przypadek (`The_partition_check_finds_a_missing_a_repeated_and_an_unknown_case`).
+- Ryzyka: przypadki z limitem czasu na wolniejszej maszynie niż ALDER (odroczone w `deferred`); bieg bez części (część 0) nie ma testu xUnit, tylko biegi ręczne.
