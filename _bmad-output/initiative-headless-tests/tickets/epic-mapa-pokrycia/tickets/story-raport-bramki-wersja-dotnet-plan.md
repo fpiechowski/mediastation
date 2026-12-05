@@ -1,0 +1,135 @@
+---
+title: 'Raport bramki: wersja dotnet'
+type: feature
+ticket: 28
+created: '2026-12-05'
+status: ready-for-dev
+baseline_revision: '5a5e63a854be7143681d4b08b5f09f9498d38f1c'
+route: full
+route_source: pinned
+risk: low
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context: []
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Problem:** Raport `tools/run-gates.ps1` nie mówi, na którym SDK .NET biegła bramka. Zielona bramka na innym SDK (np. inny `latestFeature` z `global.json`) jest dziś nie do odróżnienia od zielonej bramki na SDK z `global.json`.
+
+**Approach:** Skrypt woła `dotnet --version` raz, w katalogu repo, po krokach, i wypisuje jedną linię `DOTNET-SDK version=<x>` tuż przed linią `GATE PASS|FAIL` (wzór: linia `EDGE version=` w AD-20, „Raport bramki”). Błąd odczytu daje `n/a`. Linia nie zmienia werdyktu ani kodu wyjścia. Testy tekstu bramki i `-SelfTest` dostają przypadki.
+
+## Boundaries & Constraints
+
+**Always:**
+- Jedno wywołanie `dotnet --version` na bieg bramki, tylko w gałęzi, w której kroki biegły (pod mutexem, po `Initialize-GateLogDir` bez problemu). Katalog roboczy: `$repoRoot` (tam leży `global.json`). Limit czasu wywołania: 1 min (`Invoke-TimedChild -LimitMinutes 1`); całe wyjście do `<LogDir>\dotnet-version.log` (`Merge-StepLog`).
+- Wartość `<x>` = jedyna niepusta linia stdout (po `Trim()`), gdy proces wystartował, nie przekroczył limitu, wyszedł z kodem 0, stdout ma dokładnie jedną niepustą linię i pasuje ona do `^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]+)?$`. Każdy inny wynik to `n/a`. Wyjątek z wywołania nie przerywa bramki (też `n/a`).
+- Linia `DOTNET-SDK version=<x>` po linii `MAP covered=...` i przed `GATE PASS|FAIL`, także przy `GATE FAIL` po krokach. Zmienna z wersją nie wchodzi do warunku `GATE PASS` ani do `$gateExit`.
+- Ścieżki `FAIL gate-mutex` i `FAIL gate-logdir` (could-not-run) nie wołają `dotnet` i nie mają tej linii.
+- W `-SelfTest` (`$StubCase` niepusty) wywołanie idzie do zaślepki, nie do prawdziwego `dotnet`: zaślepka domyślna wypisuje `10.0.999-stub`; przypadki z I/O Matrix niżej dają błąd odczytu.
+- `tools/run-gates.ps1` zostaje ASCII, CRLF, bez BOM. Kod i komentarze po angielsku, ASD-STE100. Nagłówek `.DESCRIPTION` (akapit „Report:”) opisuje nową linię.
+
+**Never:**
+- Bez nowego kroku bramki i bez wiersza w `$stepTable` (brief). Bez zmiany innych linii raportu, werdyktu i kodu wyjścia.
+- Bez zmian w architekturze (AD-20), ADR, `AGENTS.md`, `_bmad/custom/` (`merge_checks`), `.github/` i `deferred-work.md`. Bez naprawy DW-429..DW-433.
+- Bez pól `tracker_id`/`remote`, bez narzędzi trackera; opis ticketu bez zmian; `hitl = false`.
+- Bez żywego checku, aplikacji, Edge z oknem i konta Netflix; testy .NET tylko z `--filter "Category!=Desktop"`.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| wersja odczytana | prawdziwa bramka, `dotnet --version` daje `10.0.402` (ALDER, `global.json` 10.0.402, `latestFeature`) | `DOTNET-SDK version=10.0.402` przed `GATE PASS`; kod 0 jak bez linii | — |
+| zaślepka (`all-pass`) | `-StubCase all-pass` | `DOTNET-SDK version=10.0.999-stub` po `MAP covered=` i przed `GATE PASS`; plik `dotnet-version.log` jest; kod 0 | — |
+| błąd wywołania (`dotnet-version-error`) | zaślepka pisze na stderr `stub: the SDK of global.json is not installed` i kończy się kodem 1; reszta kroków jak `all-pass` | `DOTNET-SDK version=n/a`, `GATE PASS`, kod 0, brak `FAIL `; tekst błędu w `dotnet-version.log` | błąd tylko w logu, bez wpływu na werdykt |
+| brak programu (`dotnet-version-missing`) | ścieżka programu nie istnieje, proces nie startuje | `DOTNET-SDK version=n/a`, `GATE PASS`, kod 0, brak `FAIL ` | wyjątek startu łapie `Invoke-TimedChild` |
+| zły tekst (`dotnet-version-garbage`) | zaślepka kończy się kodem 0 i pisze dwie linie: `stub` i `not a version` | `DOTNET-SDK version=n/a`, `GATE PASS`, kod 0, brak `FAIL ` | — |
+| bramka czerwona (`step-fail`) | krok `npm-test` FAIL | `DOTNET-SDK version=10.0.999-stub` i `GATE FAIL`; kod różny od 0 jak dziś | — |
+| could-not-run (`mutex-timeout`, `logdir-foreign`) | mutex zajęty / obcy folder | brak linii `DOTNET-SDK version=` | — |
+
+</intent-contract>
+
+## Code Map
+
+Numery linii na `5a5e63a854be7143681d4b08b5f09f9498d38f1c`. Maszyna planu: ALDER (`ALDER`, płyta B760 Pro RS/D4, model B760 Pro RS/D4, Windows 11 Home).
+
+- `tools/run-gates.ps1` (1349 linii, ASCII, CRLF, bez BOM):
+  - blok pomocy: akapit „Report:” 92–100 (dopisać linię między `MAP` a `GATE`), akapit `-SelfTest` 106–107 (bez zmian albo pół zdania o zaślepce wersji).
+  - `Get-ShellPath` 205, `Invoke-TimedChild` 230 (zwraca `Started`, `Ok`, `Code`, `TimedOut`, `StartError`; łapie wyjątek startu), `Read-LogText` 256, `Merge-StepLog` 262 (łączy `.out`/`.err` w log i usuwa pliki tymczasowe: odczytać stdout przed scaleniem), `ConvertTo-StubArguments` 533 (zaślepka jako `-EncodedCommand`): użyć ponownie.
+  - `Get-StubScript` 555: każda zaślepka kroku zaczyna się linią `stub <step> (<case>)`, więc NIE nadaje się na zaślepkę wersji (dwie linie = `n/a`). Zaślepka wersji to osobny tekst skryptu.
+  - `Get-GateSteps` 713: wzór wyboru programu (`Get-Command dotnet.exe -CommandType Application`, przy braku nazwa `dotnet`; w trybie zaślepki `Get-ShellPath` + `ConvertTo-StubArguments`).
+  - `Invoke-SelfTest` 1082, tablica `$cases` 1083–1154 (dziś 45 przypadków): `all-pass` 1087 (`Has`, `Order`, `Present`), `step-fail` 1090, `mutex-timeout` 1110, `logdir-foreign` 1145. Nieznana nazwa przypadku w zaślepkach kroków działa jak `default` (ścieżka `all-pass`), więc nowe przypadki `dotnet-version-*` nie zmieniają kroków.
+  - Ciało główne 1275–1349: raport 1317–1338 (`DOTNET`, `RUNNER`, `CHECKS`, `MAP`), werdykt 1339–1341. Nowa linia między 1338 a 1339.
+- `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` (355 linii, ASCII, CRLF): wzór testów kolejności literałów (`The_coverage_map_step_..._MAP_line_is_reported_after_CHECKS_and_before_GATE` 57–76, `IndexOf` literału formatu, a nie oczekiwanych linii `-SelfTest`), `The_self_test_has_the_cases_of_the_log_folder` 311–320 (wzór `Assert.Single` na `Name = '<case>'`), `FunctionBody` 323.
+- `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs`: `MinimumCases = 45` (linia 15) i komentarz nad nią z historią liczby przypadków.
+- Konsumenci raportu (tylko czytani, bez zmian): `_bmad/custom/fp-lead-core.toml` `merge_checks` (patrzy na ostatnią linię `GATE PASS` i kod 0: nowa linia stoi przed nią, więc bez wpływu), `tools/test-coverage-map.ps1`, `CoverageMapTestScriptTests.cs` (linia `MAP`).
+- `global.json`: SDK `10.0.402`, `rollForward: latestFeature` — powód ticketu (SDK może się różnić między maszynami).
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/run-gates.ps1` -- dodać funkcję `Get-DotnetSdkVersion` (parametr: folder logów; wybór programu jak w `Get-GateSteps`, w trybie zaślepki tekst wg Design Notes; `Invoke-TimedChild -LimitMinutes 1` w `$repoRoot`; odczyt stdout, potem `Merge-StepLog` do `dotnet-version.log`; reguła wartości z Boundaries; całość w `try/catch` → `n/a`) i jedno wywołanie w ciele głównym po linii `MAP` z `Write-Host ('DOTNET-SDK version={0}' -f ...)` przed werdyktem; dopisać linię w akapicie „Report:” nagłówka -- verify (1), (2).
+- [ ] `tools/run-gates.ps1` (`Invoke-SelfTest`) -- `all-pass`: do `Has` `DOTNET-SDK version=10.0.999-stub`, do `Order` `'MAP covered=', 'DOTNET-SDK version=', 'GATE PASS'` (zastąpić końcówkę `'MAP covered=', 'GATE PASS'`), do `Present` `dotnet-version.log`; `step-fail`: do `Has` `DOTNET-SDK version=10.0.999-stub`; `mutex-timeout` i `logdir-foreign`: do `Not` `DOTNET-SDK version=`; trzy nowe przypadki `dotnet-version-error`, `dotnet-version-missing`, `dotnet-version-garbage` wg I/O Matrix (`Exit = 'zero'`, `Has` `DOTNET-SDK version=n/a` i `GATE PASS`, `Not` `FAIL ` i `DOTNET-SDK version=10.0.999-stub`; dla `-error` `LogFile = 'dotnet-version.log'`, `LogHas` tekst błędu) -- verify (1).
+- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- nowy test: literał `'DOTNET-SDK version={0}'` jest raz; leży po literale `'MAP covered={0} live-only={1} gap={2}'` i przed `Write-Host 'GATE PASS'`; literał `'--version'` jest w skrypcie dokładnie raz; wywołanie `Get-DotnetSdkVersion ` w ciele głównym (po `if ($SelfTest) { exit (Invoke-SelfTest) }`) jest dokładnie raz; zmienna z wersją nie występuje w linii z `Write-Host 'GATE PASS'` ani w przypisaniu `$gateExit`; przypadki `dotnet-version-error`, `dotnet-version-missing`, `dotnet-version-garbage` są w skrypcie (wzór 311–320) -- verify (1), „bez wpływu na kod wyjścia”.
+- [ ] `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- `MinimumCases = 48`, komentarz: „ticket 3.28: three new cases (dotnet-version-error, -missing, -garbage)” -- dolna granica liczby przypadków.
+- [ ] Ten plan -- zapis poleceń, kodów wyjścia, commitów, liczby testów i ścieżek logów w `## Verification` -- verify (2), (3).
+
+**Acceptance Criteria:**
+- Given gałąź z tą zmianą, when biegnie `tools/run-gates.ps1 -SelfTest` w Windows PowerShell 5.1 i w `pwsh` 7, then każdy bieg kończy się kodem 0 i linią `SELFTEST PASS (48 cases)`, z liniami `PASS selftest all-pass`, `PASS selftest dotnet-version-error`, `PASS selftest dotnet-version-missing`, `PASS selftest dotnet-version-garbage`.
+- Given ta sama gałąź, when biegnie `dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&(FullyQualifiedName~RunGatesScriptTests|FullyQualifiedName~RunGatesSelfTestTests)"`, then kod 0, 0 czerwonych, a nowy test z `RunGatesScriptTests` jest wśród wykonanych (nazwa w planie).
+- Given ta sama gałąź na ostatnim commicie, when bramka biegnie raz ze świeżym `-Ref`, then przedostatnia linia wyjścia to `DOTNET-SDK version=<x>`, ostatnia to `GATE PASS`, kod 0, a `<x>` równa się wynikowi `dotnet --version` w katalogu repo.
+- Given ta sama gałąź, when biegnie `dotnet test --filter "Category!=Desktop"` (cała solucja, raz), then kod 0, 0 czerwonych, 0 pominiętych.
+- Given ta sama gałąź, when sprawdzić bajty i diff, then `tools/run-gates.ps1` i oba pliki testów tylko ASCII, bez BOM, CRLF; parser PowerShell bez błędów; `git diff 5a5e63a854be7143681d4b08b5f09f9498d38f1c --stat` pokazuje tylko `tools/run-gates.ps1`, dwa pliki testów i ten plan.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+- **Decyzja (2026-12-05 (auto), Plan 3.28): linia tuż przed `GATE`, po `MAP`.** Ticket mówi „przed `GATE`”, AD-20 stawia `MAP` „przed werdyktem”; obie reguły trzymają się, gdy linia SDK stoi między nimi. Inne linie raportu bez zmian, więc ich testy kolejności zostają zielone.
+- **Decyzja (2026-12-05 (auto)): wywołanie po krokach, tylko gdy kroki biegły.** Could-not-run (`gate-mutex`, `gate-logdir`) nie ma raportu kroków, więc nie ma też linii SDK i nie traci czasu na `dotnet`.
+- **Decyzja (2026-12-05 (auto)): ścisła reguła wartości.** `dotnet --version` daje jedną linię wersji. Każdy inny wynik (kod różny od 0, np. brak SDK z `global.json`; kilka linii; tekst bez wersji) to `n/a`, a nie surowy tekst w raporcie. Log `dotnet-version.log` trzyma pełne wyjście do diagnozy.
+- **Zaślepka wersji** (w `Get-DotnetSdkVersion`, gdy `$StubCase -ne ''`; program `Get-ShellPath`, argumenty `ConvertTo-StubArguments`):
+
+  ```powershell
+  switch ($StubCase) {
+      'dotnet-version-error'   { "[Console]::Error.WriteLine('stub: the SDK of global.json is not installed'); exit 1" }
+      'dotnet-version-garbage' { "Write-Output 'stub'; Write-Output 'not a version'" }
+      default                  { "Write-Output '10.0.999-stub'" }
+  }
+  # dotnet-version-missing: FilePath = Join-Path $Folder 'no-such-dotnet.exe' (the process does not start).
+  ```
+
+- **Czas:** prawdziwa bramka +1 proces `dotnet --version` (rząd 0,1–0,3 s; zatwierdzone w briefie). `-SelfTest` +1 krótki proces na każdy z 48 przypadków i 3 nowe przypadki (szacunek: kilka–kilkanaście sekund na edycję); plan zapisuje czas obu edycji przed i po zmianie, gdy go zna.
+
+## Verification
+
+**Commands:**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` i `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` -- expected: kod 0, `SELFTEST PASS (48 cases)` w każdej edycji; zapisać czas biegu.
+- `dotnet test --project tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj --filter "Category!=Desktop&(FullyQualifiedName~RunGatesScriptTests|FullyQualifiedName~RunGatesSelfTestTests)"` (całe wyjście do `%TEMP%\mediastation-briefs\3.28-dev-test-<k>.log`) -- expected: kod 0, 0 czerwonych; zapisać liczbę testów.
+- `dotnet test --filter "Category!=Desktop"` (cała solucja, raz; całe wyjście do `%TEMP%\mediastation-briefs\3.28-dev-test-<k>.log`) -- expected: kod 0, 0 czerwonych, 0 pominiętych; zapisać liczby i nazwy czerwonych, gdy są.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.28-dev-<k>` raz, na ostatnim commicie, gdy brief etapu na to pozwala (inaczej zostaje dla Epic Leada); całe wyjście do `%TEMP%\mediastation-briefs\3.28-dev-gate-<k>.log`; świeży `-Ref` przy każdym biegu (DW-421); `FAIL gate-mutex` = could-not-run, nowy `-Ref` -- expected: przedostatnia linia `DOTNET-SDK version=<x>`, ostatnia `GATE PASS`, kod 0; `<x>` = wynik `dotnet --version` w katalogu repo (na ALDER przy planie: `10.0.402`).
+- `pwsh -NoProfile -Command '$e=$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path tools/run-gates.ps1), [ref]$null, [ref]$e); $e.Count'` -- expected: `0`.
+- Bajty: trzy zmienione pliki kodu bez bajtu > 0x7F, bez BOM, każde `\n` po `\r`; `git diff 5a5e63a854be7143681d4b08b5f09f9498d38f1c --stat` -- expected: tylko `tools/run-gates.ps1`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs` i ten plan.
+
+**Live (not-applicable: live checks off):**
+- Brak pozycji: ticket nie ma kryterium, które wymaga aplikacji, okna, zrzutu ekranu, logu działającej aplikacji ani żywego checku `tools/check-*.ps1`.
+
+## Auto Run Result
+
+**Plan 3.28 (2026-12-05, ALDER), status `ready-for-dev`** (halt po planowaniu, zgodnie z wywołaniem `3.28 full. Halt after planning.`).
+
+- Trasa `full` (pinned), ryzyko `low` (jak w tickecie; zmiana tylko w raporcie, bez wpływu na werdykt).
+- Decyzje `(auto)` w Design Notes: linia `DOTNET-SDK version=<x>` między `MAP` a `GATE`; wywołanie tylko, gdy kroki biegły; ścisła reguła wartości (`n/a` przy każdym innym wyniku).
+- Testy: w etapie planu nie biegły (brak zmiany kodu). Baza `5a5e63a854be7143681d4b08b5f09f9498d38f1c`, drzewo czyste.
+- Otwarte: AD-20 „Raport bramki” nie wymienia linii `DOTNET-SDK version=`; zmiana architektury idzie w górę (Epic Lead → Initiative Lead, Winston), ten ticket jej nie robi.
