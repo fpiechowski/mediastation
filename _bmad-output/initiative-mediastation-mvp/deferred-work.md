@@ -4838,3 +4838,66 @@ severity: low
 reason: self-test bramki pokrywa zaślepkę wersji i błąd odczytu (`n/a`), ale nie limit 1 min na wywołaniu `dotnet --version`, nie odpowiedź z jedną linią, która nie jest wersją, i nie prawdziwą gałąź z podstawionym programem. Linia nie wpływa na kod wyjścia, więc skutek błędu to mylący raport, nie czerwona bramka.
 owner: epic-zywy-bieg-raz-na-epike albo następna epika dotykająca `tools/run-gates.ps1` (Epic Lead nie buduje osobnego ticketu)
 status: open
+
+### DW-449: `check-osk-netflix.ps1` ma trzy scenariusze (`-Target`), a pozycje mapy mają jedno `run` bez parametrów.
+origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-1`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-osk-netflix.ps1`, `tools/coverage-map.json` (38 pozycji `check-osk-netflix#*`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/epic-mapa-pokrycia-retrospective.md` (G5 (b); plan 3.18:51, :214)
+severity: medium
+reason: Check ma trzy scenariusze (`-Target web`, `-Target foreground`, `-Target foreground -ForegroundApp moonlight`), a wszystkie 38 pozycji mapy ma `run` bez parametrów. Żywy bieg z tej wartości nie dojdzie do scenariuszy `foreground` i `foreground -ForegroundApp moonlight`. Ten sam kształt co DW-436 i DW-441. Dotyka też AD-22 („każdy check biegnie najwyżej raz na bieg, ze wszystkimi krokami”).
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-450: Zatrzymanie z tekstem „not applicable” po porażce produktu daje kroki `NOT-APPLICABLE` bez powodu.
+origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-2`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-netflix-dpad/verdict.ps1:164-166`, `tools/check-netflix-dpad/steps-01-02-start-gate.ps1:59-60`, `check-netflix-playback.ps1:398`, `check-netflix-pause.ps1:2032`, `check-netflix-screens.ps1:367`, `check-osk-netflix.ps1:1498-1499`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/epic-mapa-pokrycia-retrospective.md` (D2; plan 3.2:183-184; AD-22 (`architecture-mediastation.md:1232`))
+severity: medium
+reason: Każdy zatrzymany bieg z tekstem „not applicable” (no pageHello, no cdpConnected, no cards within Ns) daje kroki `NOT-APPLICABLE` bez powodu, a moduł przyjmuje pusty powód. Regresja shella, która zatrzyma stronę przed `pageHello`, da w żywym biegu `NOT-APPLICABLE`, nie FAIL. Zachowanie jest wierne staremu kodowi wyjścia 2. Żywy bieg musi rozstrzygnąć, czy `NOT-APPLICABLE` bez powodu jest zielone; znaczenie rozstrzyga AD-22 (Winston).
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-451: Wczesne wyjścia bez linii `STEP` poza DW-435 i DW-440.
+origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-3`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-netflix-dpad.ps1:365`, `:368`, `:375`; `tools/check-browserhost-e2e.ps1:138-147`; `tools/check-native-tracer.ps1:455`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/epic-mapa-pokrycia-retrospective.md` (D4; AD-22 (`:1233`))
+severity: low
+reason: Brak lub błąd pliku podziału i zła mapa w `check-netflix-dpad` (`exit 1`), wyjątek przed krokiem w `check-browserhost-e2e` i wyjątek na najwyższym poziomie w `check-native-tracer` kończą bieg bez linii `STEP`. AD-22 ocenia to jako `could-not-run no-step-line`, więc Done when 4 nie jest złamane. Wpis zbiera te wyjścia razem z DW-433, DW-435 i DW-440.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-452: Szew wyniku kroku, mapowanie tekstu zatrzymania na powód i porządek po biegu żyją w checkach, nie w module.
+origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-4`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-*.ps1`, `tools/MediaStation.Checks.psm1`; kopie reguły: `check-audio-tiles.ps1:450-451`, `check-netflix-dpad/verdict.ps1:165-166`, `check-osk-netflix.ps1:402-403`, `check-netflix-pause.ps1:900-907`, `check-netflix-playback.ps1:170-177`, `check-netflix-screens.ps1:474-481`, `check-smoke.ps1:746-747`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/epic-mapa-pokrycia-retrospective.md` (D3, G3 (a)-(d))
+severity: medium
+reason: Szew „wynik kroku” ma 6 wzorów (3.10-3.19), `Write-MissingSteps` i `Stop-CouldNotRun` są skopiowane do 8 checków, regułę „tekst zatrzymania na powód `STEP`” ma 7 kopii (tylko 3 znają „limit was seen”), przerwany krok ma dwie oceny (3.10 `COULD-NOT-RUN`, 3.11-3.14 FAIL), a porządek po biegu ma trzy wzory. AD-22 chce powodów z zamkniętej listy w module. Poprawka to wspólny wzór w module (lekcja: pierwszy ticket powtarzanego wzoru daje go w module).
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-453: Dwa czytniki AST `$Steps` i dwie reguły `excluded` się różnią; `excluded` i `needsPerson` przechodzą przy każdym statusie.
+origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-5`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-dpad-verdict.ps1:181-183`, `tools/test-coverage-map.ps1:174-175`, `:193-199`, `tools/check-netflix-dpad/verdict.ps1:127`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/epic-mapa-pokrycia-retrospective.md` (D5)
+severity: low
+reason: `check-dpad-verdict` czyta tylko dokładny tekst `$Steps` w EndBlock, a test mapy czyta też `[string[]]$Steps`, `$script:Steps`, begin i process. `Get-MapExclusions` przyjmuje `excluded` tylko na numerowanym kroku, a schemat i test mapy na każdym. Pola `excluded` i `needsPerson` przechodzą przy każdym statusie (także `covered` i `desktop:`). Rozstrzyga ten sam wynik, który wprowadzi pierwsze `excluded` w mapie (DW-439).
+owner: epic-zywy-bieg-raz-na-epike (wynik `excluded`)
+status: open
+
+### DW-454: `run-gates.ps1`: zdublowane pomocniki, nieaktualny komentarz `Invoke-EdgeStep` i nazwy przypadków `check-dpad-verdict` z liczbami.
+origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-6`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1:305-321`, `:364-386`, `:510-524`, `:964-966`, `:1353`; `tools/check-dpad-verdict.ps1:231`, `:237`; `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs:41-53`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/epic-mapa-pokrycia-retrospective.md` (D7, D8, D9)
+severity: low
+reason: (a) `Get-NoDesktopCount` robi to samo co `Get-CountLine -Name NODESKTOP`, a grupowanie PASS/FAIL/SKIP w `Get-TrxCounts` powtarza `Get-RunnerRecords`. (b) `Invoke-EdgeStep` ma komentarz „L3 dodaje tu `npm run test:edge`”, a według epiki i AD-20 L3 to wiersz tabeli. (c) Nazwy przypadków `map-list (<n> entries: ...)` i `split-files (<n> files: ...)` zawierają liczbę i listę, a nazwa przypadku to id inwentarza, więc pierwsze `excluded` w mapie zmieni nazwę. L3 zmienia `run-gates.ps1`, więc to miejsce na sprzątanie.
+owner: epic-kontrakt-strony-headless (L3 zmienia `run-gates.ps1`)
+status: open
+
+### DW-455: Odroczenia `medium` tylko w front matter planów, bez wpisu DW.
+origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-7`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: plany 3.2, 3.8, 3.11, 3.14 (`tickets/story-*-plan.md`, front matter `deferred`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/epic-mapa-pokrycia-retrospective.md` (P8; plany 3.2:18-25, 3.8:18-40, 3.11:19-32, 3.14:18-25)
+severity: medium
+reason: Cztery odroczenia nie mają wpisu DW i nikt ich nie zbierze: 3.2 (brak przypadków FAIL kroków 4-6 `check-release-package`, `-Pids`, `-Since`), 3.8 (dwie ścieżki bez testu), 3.11 (żywe okablowanie sprawdzone tylko skryptem AST spoza repo), 3.14 (okablowanie bez testu). Epika luk mapy decyduje, które z nich dostają test.
+owner: epic-luki-mapy
+status: open
