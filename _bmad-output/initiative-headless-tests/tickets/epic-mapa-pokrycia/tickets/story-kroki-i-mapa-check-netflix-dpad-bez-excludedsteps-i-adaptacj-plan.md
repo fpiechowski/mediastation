@@ -3,7 +3,7 @@ title: 'Kroki i mapa: check-netflix-dpad (bez $ExcludedSteps i adaptacja check-d
 type: feature
 ticket: 16
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: '574bd7360d2a042b50c066293a2ec5ab76f8ac5b'
 route: full
 route_source: pinned
