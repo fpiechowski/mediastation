@@ -960,7 +960,7 @@ Report -Variant 'osk-steps' -Name 'wiring: the step reasons of Stop-CouldNotRun'
 # (it waits up to 240 minutes) fails this merge check instead of hanging it. Run in Windows PowerShell 5.1 and in pwsh.
 # Ticket 3.18 (AD-22): the run also prints the STEP lines of its scenario before that VERDICT line (the steps of the scenario are COULD-NOT-RUN, the others NOT-APPLICABLE),
 # so each case compares the first line that is not a STEP line, the STEP lines (`<id>:<result>[:<reason>]`, in the order of the output) and whether every STEP line comes before
-# that first line. The gate of -ForegroundApp stands before the import of the module and prints no STEP line (DW-NEW-3.18-1).
+# that first line. The gate of -ForegroundApp stands before the import of the module and prints no STEP line (DW-440).
 function Invoke-EntryWithMissingExe([string]$Shell, [string[]]$EntryArgs) {
     $missing = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-no-such-app-' + [guid]::NewGuid().ToString('N') + '\MediaStation.exe')
     $outFile = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-entry-' + [guid]::NewGuid().ToString('N') + '.out')

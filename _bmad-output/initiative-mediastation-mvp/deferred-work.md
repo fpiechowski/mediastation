@@ -4751,7 +4751,7 @@ reason: Pakiet powstaje z commitu checkoutu, a krok sprawdza commit, na który w
 owner: backlog (Backlog Lead decyduje, czy robi ticket)
 status: open
 
-### DW-NEW-3.18-1: Dwa wczesne wyjścia `check-osk-netflix.ps1` nie drukują linii `STEP`: bramka `-ForegroundApp` (kod 2) i brak pliku `check-netflix-dpad` (kod 1).
+### DW-440: Dwa wczesne wyjścia `check-osk-netflix.ps1` nie drukują linii `STEP`: bramka `-ForegroundApp` (kod 2) i brak pliku `check-netflix-dpad` (kod 1).
 origin: 3.18 (kroki i mapa: check-osk-netflix), 2026-12-05 (auto), Plan 3.18; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-osk-netflix.ps1` (bramka `-ForegroundApp` przed `Import-Module`; pętla dot-source `helpers.ps1`, `page-expressions.ps1`, `exit 1`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-kroki-i-mapa-check-osk-netflix-plan.md` (`## Design Notes`)

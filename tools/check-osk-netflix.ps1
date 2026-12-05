@@ -188,7 +188,7 @@
     aborted leaves the steps after it COULD-NOT-RUN. `setup`, `cleanup` and `end` of the web scenario, `F-setup`, `M-setup` and `M-cleanup` are PASS when the run started and
     has no problem of their own. Any other step is PASS.
     The reasons are `limit`, `no-session`, `lock`, `no-profile` and `busy`. The `-ForegroundApp` gate and a missing file of check-netflix-dpad end the run without STEP lines
-    (DW-NEW-3.18-1). tools/coverage-map.json has an item for each step.
+    (DW-440). tools/coverage-map.json has an item for each step.
 
     Exit code: 0 = every step passed. 1 = FAIL: at least one problem. 2 = not applicable, with the reason (login, `limit`, the profile gate, a held
     `foreground.lock`, no page state, a missing build, or a step 6b/6c not measured while the rest ran without a problem); then the measurements of the
