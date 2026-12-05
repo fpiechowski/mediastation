@@ -3,7 +3,7 @@ title: 'Bramka: FAIL kroku przy rekordzie CASE FAIL i nagłówek zgodny z raport
 type: bugfix
 ticket: 29
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: '392aa434290c2cce29a7b546e90932851fa90899'
 route: full
 route_source: pinned
