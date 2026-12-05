@@ -1,12 +1,13 @@
 // Shared parts of the live Netflix probes (`netflix-watch-panel-probe.mjs` from ticket 12.9, `netflix-watch-bar-probe.mjs` from
-// ticket 13.1): the raw CDP client, the refusals, the profile copy and the Edge start and stop, the page functions that spy on events and
+// ticket 13.1): the refusals, the profile copy and the Edge start and stop, the page functions that spy on events and
 // send untrusted ones, and the rule for the position to come back to (DW-180). Not product code. A probe never touches
-// `profiles\netflix`: it works on a copy without caches in a temp folder, on a port outside AD-11, over raw CDP without
-// `Runtime.enable` and without `Input.*` (the guard in `Cdp.send`, AD-1).
+// `profiles\netflix`: it works on a copy without caches in a temp folder, on a port outside AD-11, over the raw CDP client of `cdp.mjs` in the
+// mode `account-manual`: no `Runtime.enable` and no `Input.*` (the rule in `Cdp.send`, AD-1, AD-19).
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Cdp } from './cdp.mjs';
 
 export const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 export const BASE = 'https://www.netflix.com';
@@ -144,93 +145,6 @@ export const SNAPSHOT = `(()=>{const c=document.documentElement.cloneNode(true);
 export const call = (fn, arg) => `(${fn.toString()})(${arg === undefined ? '' : JSON.stringify(arg)})`;
 export const exists = (selector) => `!!document.querySelector(${JSON.stringify(selector)})`;
 
-// ── CDP ─────────────────────────────────────────────────────────────────────
-
-export class Cdp {
-  static open(url) {
-    return new Promise((done, fail) => {
-      const ws = new WebSocket(url);
-      const cdp = new Cdp(ws);
-      ws.addEventListener('open', () => done(cdp));
-      ws.addEventListener('error', () => fail(new Error('ws error')));
-    });
-  }
-
-  constructor(ws) {
-    this.ws = ws;
-    this.nextId = 0;
-    this.pending = new Map();
-    this.listeners = new Map();
-    ws.addEventListener('message', (event) => {
-      const message = JSON.parse(event.data);
-      if (message.id && this.pending.has(message.id)) {
-        const { done, fail } = this.pending.get(message.id);
-        this.pending.delete(message.id);
-        if (message.error) fail(new Error(message.error.message));
-        else done(message.result);
-      } else if (typeof message.method === 'string') {
-        // An event: with `flatten` the frame of a child target carries its `sessionId`.
-        for (const listener of this.listeners.get(message.method) ?? []) listener(message.params ?? {}, message.sessionId);
-      }
-    });
-    // Settles when the socket closes, so a long-running client can tell that the browser went away.
-    this.closed = new Promise((done) => {
-      ws.addEventListener('close', () => {
-        for (const { fail } of [...this.pending.values()]) fail(new Error('cdp closed'));
-        this.pending.clear();
-        done();
-      });
-    });
-  }
-
-  // `fn(params, sessionId)` runs for every event `method`; a throw in it is not the client's to handle.
-  on(method, fn) {
-    if (!this.listeners.has(method)) this.listeners.set(method, []);
-    this.listeners.get(method).push(fn);
-  }
-
-  // `sessionId` addresses a child target (DW-186: workers of the page); the guard of AD-1 is for every session. `timeoutMs` rejects a
-  // call whose answer never comes (a page that went away); without it the call waits for the answer or for the close.
-  send(method, params = {}, { sessionId, timeoutMs } = {}) {
-    if (method === 'Runtime.enable' || method.startsWith('Input.')) throw new Error('AD-1: the probe sends no input and never Runtime.enable');
-    // A send on a closed socket is dropped without an error, so its promise would never settle.
-    if (this.ws.readyState !== 1) return Promise.reject(new Error('cdp closed'));
-    const id = ++this.nextId;
-    return new Promise((done, fail) => {
-      let timer = null;
-      const settle = (run) => (value) => {
-        if (timer !== null) clearTimeout(timer);
-        run(value);
-      };
-      this.pending.set(id, { done: settle(done), fail: settle(fail) });
-      if (typeof timeoutMs === 'number') {
-        timer = setTimeout(() => {
-          if (this.pending.delete(id)) fail(new Error(`cdp timeout: ${method}`));
-        }, timeoutMs);
-      }
-      const frame = sessionId === undefined ? { id, method, params } : { id, method, params, sessionId };
-      try {
-        this.ws.send(JSON.stringify(frame));
-      } catch (error) {
-        // The socket closed between the check above and the send: no entry and no timer stay behind.
-        this.pending.delete(id);
-        if (timer !== null) clearTimeout(timer);
-        fail(error);
-      }
-    });
-  }
-
-  async evaluate(expression) {
-    const reply = await this.send('Runtime.evaluate', { expression, returnByValue: true });
-    if (reply.exceptionDetails) throw new Error(`page evaluate failed: ${reply.exceptionDetails.exception?.description?.slice(0, 200) ?? ''}`);
-    return reply.result.value;
-  }
-
-  close() {
-    this.ws.close();
-  }
-}
-
 // The probe cannot measure here for a reason that is not an error (exit code 2).
 export class NotApplicable extends Error {}
 
@@ -346,7 +260,7 @@ export async function startSession(port, prefix, session) {
   if (session.spawnError) throw new Error(`msedge.exe did not start: ${session.spawnError.code ?? session.spawnError.message}`);
   if (!target) throw new Error('no page target');
   session.product = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()).Browser;
-  session.cdp = await Cdp.open(target.webSocketDebuggerUrl);
+  session.cdp = await Cdp.open(target.webSocketDebuggerUrl, 'account-manual');
   return session.cdp;
 }
 
