@@ -792,13 +792,13 @@ public class DesktopTraitGuardTests
 
     // ── The reader of C# source ──────────────────────────────────────────────
 
-    private sealed record SourceViews(string Code, string Full);
+    internal sealed record SourceViews(string Code, string Full);
 
     /// <summary>
     /// Two views of a source of the same length (new lines stay, so offsets and line numbers agree). <c>Code</c>: comments and the text of
     /// literals replaced by spaces; <c>Full</c>: only comments replaced by spaces.
     /// </summary>
-    private static SourceViews Lex(string source)
+    internal static SourceViews Lex(string source)
     {
         var lexer = new Lexer(source);
         lexer.ScanCode(inHole: false);
