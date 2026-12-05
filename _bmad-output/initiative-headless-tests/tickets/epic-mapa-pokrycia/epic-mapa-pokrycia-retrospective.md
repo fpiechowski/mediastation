@@ -1,9 +1,11 @@
 ---
 epic: epic-mapa-pokrycia
 date: 2026-12-05
-verdict: rejected
+verdict: accepted-with-open-items
 criteria: declared
 headless: true
+updated: 2026-12-06
+tickets_commit: f53f309
 ---
 
 # Retrospektywa: epic-mapa-pokrycia
@@ -14,7 +16,7 @@ Bieg: `bmad-retrospective -H`, maszyna ALDER (brief Epic Leada: ALDER; worktree 
 
 Epika: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/` (MED-19), 28 wpisów w `tickets/tickets.toml`.
 
-`tickets.py status <folder>` (ten bieg):
+`tickets.py status <folder>` (stan na retro, zob. Domknięcie: dziś 30 wpisów, 28 `done`, 2 `dropped`, `pending_tickets` puste):
 
 - 26 ticketów ze `status` `done`: 3.1–3.24, 3.27, 3.28.
 - 3.26 ze `status` `dropped` (decyzja Epic Leada, plik epiki, Notes, linia 80).
@@ -75,7 +77,7 @@ Przegląd poszedł do jednego subagenta, nie do skilla `bmad-review`: diff epiki
 - Wzrost sumy kroków: **+2,2 min** (+13 %). Epic Lead podaje ok. +3 min (17 → 20 min) w czasie zegarowym z narzutem. Obie liczby są **powyżej 2 min**.
 - Dwa odstające biegi (3.13: 26,9 min, 3.21: 33,0 min) mają wolniejsze wszystkie kroki naraz, także czyste checki bez zmian w kodzie (np. `check-dpad-verdict` 47,6 s wobec 5,8 s). To obciążenie maszyny, nie kod.
 - **Przyczyna:** prawie cały wzrost to jeden test xUnit, `RunGatesSelfTestTests.The_self_test_of_the_gate_exits_0_and_prints_SELFTEST_PASS`. Biegnie szeregowo i wyznacza czas kroku `dotnet-test`: 167 s (3.1) → 200 s (3.5) → 278 s (3.6) → 301 s (3.28), czyli +134 s. Self-test bramki urósł z 23 do 48 przypadków (plany 3.1–3.28). Pozostałe: `selftests` +13 s, `coverage-map` +6 s, `npm-build-shell` +3 s, `CoverageMapTestScriptTests` ok. 23 s i 17 s (dwa hosty, równolegle). Źródło: TRX w `%TEMP%\mediastation-briefs\3.<n>-merge-gate\trx\MediaStation.Core.Tests\`.
-- **Werdykt:** reguła 2 min jest przekroczona, a decyzji w Notes jeszcze nie ma (Notes, linie 71, 72 i 78 odkładają ją „po ostatnim scaleniu”). Bramka jest daleko od progu ok. 30 min z AD-20 (`architecture-mediastation.md:1491`) i od limitu joba 60 min, ale wzrost leży w jednym teście, który łatwo podzielić. Retro proponuje ticket skracający R2 i decyzję „zostawić do R2” w Notes (akcja E1).
+- **Werdykt (stan na retro, zob. Domknięcie: po 3.30 reguła spełniona, 17,1 min):** reguła 2 min jest przekroczona, a decyzji w Notes jeszcze nie ma (Notes, linie 71, 72 i 78 odkładają ją „po ostatnim scaleniu”). Bramka jest daleko od progu ok. 30 min z AD-20 (`architecture-mediastation.md:1491`) i od limitu joba 60 min, ale wzrost leży w jednym teście, który łatwo podzielić. Retro proponuje ticket skracający R2 i decyzję „zostawić do R2” w Notes (akcja E1).
 
 **G2. Architecture delta.** Nowe zależności: `run-gates.ps1` → `test-coverage-map.ps1` → `coverage-map.json`, `coverage-map.schema.md`, AST wszystkich `tools/check-*.ps1`, `$pureCheckTable` w `run-gates.ps1` (AST) i inwentarz biegu. `check-netflix-dpad` czyta `coverage-map.json` w czasie biegu (3.16). Testy Core uruchamiają skrypty PowerShell (`RunGatesSelfTestTests`, `CoverageMapTestScriptTests`) i lekser C# (`ConfigurationPlaceGuardTests` dzieli lekser z `DesktopTraitGuardTests`, członkowie `internal`, plan 3.24:154). Cykli brak. Sprzężenie do obserwacji: reguły strażnika 3.22 zależą od kształtu AST tabeli czystych checków; zmiana kształtu wyłącza je jedną linią `FAIL map` (plan 3.22:200).
 
@@ -139,7 +141,53 @@ Ewidencja z biegów (ALDER):
 
 1. 26 bramek scalających (`%TEMP%\mediastation-briefs\3.<n>-merge-gate.log`): wszystkie `GATE PASS`. Ostatnia (3.28, drzewo równe `master` `56fb4df` w plikach kodu): wszystkie 23 kroki `PASS`, `DOTNET passed=6278 failed=0 skipped=0 desktopExcluded=110`, 5 linii `RUNNER` (dotnet 3725, vitest 2452, node 44, selftest 5120, check 1348 z `skipped=30`), `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14`, `MAP covered=2 live-only=252 gap=31`, `DOTNET-SDK version=10.0.402`.
 2. Przegląd uruchomił `pwsh -NoProfile -File tools/test-coverage-map.ps1 -InventoryDir <3.28-merge-gate>\inventory`: `MAP covered=2 live-only=252 gap=31`, `MAPTEST PASS`.
-3. Retro nie uruchomiło bramki: brief mówi, że nowa liczba nie jest potrzebna. Pomiar bramki na `master` w głównym checkoucie po ostatnim scaleniu robi Epic Lead (E1).
+3. Retro nie uruchomiło bramki: brief mówi, że nowa liczba nie jest potrzebna. Pomiar bramki na `master` w głównym checkoucie po ostatnim scaleniu robi Epic Lead (E1). Stan na retro, zob. Domknięcie: pomiar na `6af391c` jest zrobiony.
+
+## Domknięcie po 3.29 i 3.30
+
+Aktualizacja 2026-12-06, ALDER, `bmad-retrospective -H` (krótkie domknięcie). Źródła: `tickets.py status`, Notes epiki (linie 83–89), `deferred-work.md`, git. Bieg nie uruchomił testów ani bramki; liczby pochodzą z pomiaru Epic Leada.
+
+`tickets.py status`: 30 wpisów, 28 `done`, 2 `dropped` (3.25, 3.26), `pending_tickets` puste, żaden na `built`. Lustro trackera `f53f309`: `state` równe `status` we wszystkich wpisach (P1 dla tej epiki usunięte).
+
+**1. Tickety remediacji.**
+
+| Ref | Ticket (z retro) | Co zbudowano | Merge | Bramka scalająca |
+|---|---|---|---|---|
+| 3.29 | R1 (D1, D6) | Krok daje FAIL przy rekordzie `CASE FAIL` także przy kodzie wyjścia 0; nagłówek `run-gates.ps1` mówi o dozwolonych pominięciach. | `43977e5` | `GATE PASS` (21:35) |
+| 3.30 | R2 (G1) | `RunGatesSelfTestTests` w 6 częściach, najwyżej 3 naraz (`SemaphoreSlim(3)`). | `f50c2cb` | bieg 1 czerwony: `BrowserHostTests.Bad_page_message_is_logged_as_rejected_and_the_session_continues` pod obciążeniem 6 części równoległych; re-drive z `SemaphoreSlim(3)`; bieg 2 `GATE PASS`, 1034 s, `dotnet-test` 133 s |
+
+Nowy wpis z 3.30: DW-463 (testy z czekaniem na zegar ściany wydłużają się 2–3 razy pod obciążeniem CPU z równoległych części self-testu).
+
+**2. Bramka końcowa na `master`** (`6af391c`, Ref `3.30-master`, główny checkout, Epic Lead, Notes linia 89): **GATE PASS**, 1026 s (17,1 min), `dotnet-test` 133 s, `selftests` 469 s, `DOTNET passed=6287`, `MAP covered=2 live-only=252 gap=31`, `DOTNET-SDK version=10.0.402`.
+
+Reguła 2 min: **spełniona**. Baza 17 min, wynik 17,1 min. Decyzja z 2026-12-05 jest w Notes epiki (linie 84 i 89). G1 jest zamknięte.
+
+**3. Akcje retro.**
+
+| # | Stan | Dowód |
+|---|---|---|
+| R1 | zamknięte | 3.29, `43977e5` |
+| R2 | zamknięte | 3.30, `f50c2cb`; bramka 17,1 min |
+| E1 | zamknięte | pomiar i decyzja w Notes (linie 84, 89) |
+| E2 | zamknięte | decyzja w Notes (linia 83); właściciele DW przeniesieni |
+| E3 | zamknięte | Sofia zapisała `DW-NEW-retro-1..7` jako DW-449..DW-455 (`72b1f31`; Notes linia 88) |
+| E4 | zamknięte | 3.25 `dropped` w tej epice (MED-69 `wont-do`), przeniesiony do `epic-kontrakt-strony-headless` przez Initiative Leada (Notes linia 85) |
+
+**4. Werdykt końcowy: accepted-with-open-items.** Werdykt maszyny był `rejected` tylko z powodu 3.25. Teraz każdy ticket jest `done` albo `dropped`, a Done when 1–7 są spełnione (G6). Luka D1 jest zamknięta (3.29).
+
+Pozycje otwarte (mają właścicieli, nie blokują werdyktu maszyny):
+
+- wpisy DW z właścicielami: DW-421–DW-423, DW-426, DW-427, DW-429–DW-431, DW-433, DW-435, DW-440, DW-444–DW-447, DW-449–DW-455, DW-463;
+- linie `process:` X1–X9 (do Process Leada przez Program Leada);
+- zmiany architektury z „Above the epic” (AD-20, AD-22; Winston przez Initiative Leada) i trzy propozycje ADR.
+
+Lista odbioru dla użytkownika bez zmiany: U1–U3 z sekcji „(b) Do odbioru użytkownika”, przepisane niżej.
+
+1. **U1: mapa pokrycia.** Przeczytać `tools/coverage-map.json` i linię `MAP covered=2 live-only=252 gap=31`. Sprawdzić, czy podział jest wiarygodny: 252 pozycje `live-only` z powodem, 31 `gap` z właścicielem (16 epic-kontrakt-strony-headless, 15 epic-luki-mapy), 5 `needsPerson`, 0 `excluded`. Sygnał R1 inicjatywy to ta linia.
+2. **U2: bramka na UM760 (nie żywy check).** Jeden bieg `tools/run-gates.ps1` na UM760: `GATE PASS`, te same linie `MAP`, `RUNNER`, `CHECKS` i `DOTNET-SDK version=`; czas bramki zapisany wobec ok. 20 min na ALDER. Bramka pada bez Edge albo pwsh (3.6, DW-428), więc bieg sprawdza też tę zależność. Bieg na runnerze GitHub zostaje w U1 i U2 `epic-bramka-i-ci` (od tego zależy 3.25).
+3. **U3: decyzje `(auto)` do ewentualnego cofnięcia:** lista z sekcji „(b) Do odbioru użytkownika”, punkt 3, bez zmiany.
+
+Werdykt maszyny nie jest odbiorem użytkownika. Tylko jego „accepted” pozwala Sofii zamknąć epikę.
 
 Nie sprawdzono: żywe ścieżki checków (wyłączone), linie `STEP` w żywym biegu (należy do epic-zywy-bieg-raz-na-epike), bramka na UM760 i na runnerze GitHub (lista odbioru U2).
 
@@ -162,6 +210,8 @@ Poprzednie retro: `epic-bramka-i-ci/epic-bramka-i-ci-retrospective.md`, sekcje A
 | U1, U2: odbiór `ci.yml` na GitHubie (użytkownik) | nie (czeka) | 3.25 ma `unknown` z tego powodu (`tickets.toml:305`) |
 
 ## Action items
+
+Stan na retro, zob. Domknięcie: R1, R2 i E1–E4 są zamknięte.
 
 Wszystkie pozycje to propozycje. Retro nic nie stosuje: nowe tickety dopisuje Sofia przez Epic Leada, linie `process:` idą przez Program Leada do Process Leada, zmiany architektury idą do Initiative Leada (Winston).
 
@@ -251,6 +301,8 @@ Decyzje 3.1 (znacznik `.gate-logdir`), 3.6 (dozwolone pominięcia) i 3.21 (dwie 
 
 ## Acceptance verdict
 
+Aktualizacja 2026-12-06 (close-out): werdykt **accepted-with-open-items**, zob. Domknięcie, punkt 4. Tekst niżej to stan na retro.
+
 **rejected** (werdykt maszyny; kryteria zadeklarowane w pliku epiki, Done when 1–7).
 
 - Jedyny powód: `pending_tickets` = [3.25]. Ticket 3.25 nie ma `status` i ma `unknown` (odbiór U1 i U2 `epic-bramka-i-ci`). Reguła skilla: niedokończony ticket epiki daje `rejected`, także headless. Epic Lead zostawił go świadomie (Notes, linie 65, 81).
@@ -278,3 +330,4 @@ Decyzje 3.1 (znacznik `.gate-logdir`), 3.6 (dozwolone pominięcia) i 3.21 (dwie 
 - Czas bramki: sumy kroków z logów bramek scalających (worktree), nie pomiar na `master` w głównym checkoucie; tego pomiaru brak (E1). Długość testów z TRX tych biegów.
 - Brak transkryptów sesji: lekcje procesu z planów, pliku stanu Epic Leada, metryk, logów i gita.
 - Wszystkie pozycje R1, R2, E1–E4, `DW-NEW-retro-1` do `-7`, U1–U3, X1–X9, Above the epic i trzy ADR to propozycje; żadna nie jest zastosowana. Retro zmienia tylko ten plik.
+- Domknięcie 2026-12-06 (`bmad-retrospective -H`, ALDER, `master` `216307b`): brief Epic Leada zawęża bieg do jednej sekcji (3.29, 3.30, bramka końcowa, akcje, werdykt). Liczby bramek pochodzą z briefu i z Notes epiki (linia 89); bieg nie uruchomił bramki ani testów. Diff 3.29 i 3.30 nie dostał drugiego przeglądu w tym biegu. Werdykt `accepted-with-open-items` nie ma decyzji człowieka.
