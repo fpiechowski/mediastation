@@ -306,6 +306,84 @@ public class StartDecisionTests
         Assert.False(StartDecision.IsVersionRequest(["--version", "--supervise"]));
     }
 
+    // ── --check-config (backlog-34) ───────────────────────────────────────────
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(@"C:\x\config")]
+    public void Check_config_decision_never_touches_the_instance_mutex(string? folder)
+    {
+        var acquireCalls = 0;
+        string[] args = folder is null ? ["--check-config"] : ["--check-config", folder];
+
+        // A delegate that would report a busy instance: the check must not even ask (a running MediaStation is no obstacle).
+        var decision = StartDecision.Decide(args, () =>
+        {
+            acquireCalls++;
+            return false;
+        });
+
+        Assert.Equal(new StartDecision.CheckConfig(folder), decision);
+        Assert.Equal(0, acquireCalls);
+    }
+
+    [Theory]
+    [InlineData("--check-config", "")]
+    [InlineData("--check-config", " ")]
+    [InlineData("--check-config", "-x")]
+    [InlineData("--check-config", "--version")]
+    [InlineData("--check-config", @"C:\x", "y")]
+    [InlineData("--smoke", "netflix", "--check-config")]
+    [InlineData("--version", "--check-config")]
+    public void Check_config_with_a_wrong_shape_exits_invalid_arguments_without_the_mutex(params string[] args)
+    {
+        var acquireCalls = 0;
+
+        var decision = StartDecision.Decide(args, () =>
+        {
+            acquireCalls++;
+            return true;
+        });
+
+        var exit = Assert.IsType<StartDecision.Exit>(decision);
+        Assert.Equal(ExitCode.InvalidArguments, exit.Code);
+        Assert.Equal("invalidArguments", exit.Msg);
+        Assert.Equal(0, acquireCalls);
+    }
+
+    [Fact]
+    public void Check_config_request_gives_the_folder_only_for_the_valid_shapes()
+    {
+        Assert.True(StartDecision.TryGetCheckConfig(["--check-config"], out var none));
+        Assert.Null(none);
+
+        Assert.True(StartDecision.TryGetCheckConfig(["--check-config", @"C:\x\config"], out var folder));
+        Assert.Equal(@"C:\x\config", folder);
+
+        foreach (var args in new[]
+                 {
+                     Array.Empty<string>(),
+                     ["--Check-Config"],
+                     ["--check-config", ""],
+                     ["--check-config", "-x"],
+                     ["--check-config", @"C:\x", "y"],
+                     ["--check-config", "--version"],
+                     ["--version"],
+                     ["--smoke", "netflix", "--check-config"],
+                 })
+        {
+            Assert.False(StartDecision.TryGetCheckConfig(args, out var other), string.Join(' ', args));
+            Assert.Null(other);
+        }
+    }
+
+    [Fact]
+    public void Check_config_never_disables_window_ghosting()
+    {
+        Assert.False(StartDecision.DisablesWindowGhosting(["--check-config"]));
+        Assert.False(StartDecision.DisablesWindowGhosting(["--check-config", @"C:\x"]));
+    }
+
     [Fact]
     public void Calibration_exit_code_is_config_invalid_when_config_has_errors()
     {

@@ -142,11 +142,10 @@ state of `origin`. The examples cut the line `0.4` after `v0.3.0`.
    The release workflow publishes it as a prerelease (see "What the workflow does"). Install it on a test instance on the
    `prerelease` channel. Then do these two checks:
 
-   - **The configuration check (rule P7).** This is a manual step until its ticket exists (it is in the Program Lead's
-     backlog). Start the candidate with a copy of the real `config\` folder of the user's instance. It must start with no
-     configuration error. The configuration is strict: a field of a reverted feature is an unknown field, the Orchestrator does
-     not start, and the supervisor records the version as rejected. A revert of a feature that changed `settings.json`,
-     `apps.json` or `input.json` needs this check most.
+   - **The configuration check (rule P7).** Run `MediaStation.exe --check-config` of the candidate on the real `config\` folder
+     of the user's instance (see "Check the configuration of a candidate"). It must exit with code 0. The configuration is
+     strict: a field of a reverted feature is an unknown field, the Orchestrator does not start, and the supervisor records the
+     version as rejected. A revert of a feature that changed `settings.json`, `apps.json` or `input.json` needs this check most.
    - **The quick acceptance.** The user runs `fp-acceptance` in its quick mode on UM760 with the list of features in the
      candidate. A revert can break an accepted feature in a way that the tests do not see; this check is the guard.
 
@@ -267,6 +266,41 @@ Or read the file property, which holds the same text:
 ```
 
 `FileVersion` is a number of four parts, so for `0.0.0-test.1` it is `0.0.0.0`. The version of the tag is in `ProductVersion`.
+
+## Check the configuration of a candidate
+
+Do this check after the tag `v<x.y.z>-rc.N` and before the tag `v<x.y.z>` (step 5 of "Release day", rule P7). The app reads its
+configuration strictly. A field of a feature that the candidate does not have is an unknown field. The check tells you this before
+the stable tag exists, so the supervisor does not reject the version on the device.
+
+`MediaStation.exe --check-config [<folder>]` reads `apps.json`, `input.json` and `settings.json`, validates them with the same
+rules as the start of the app, and writes the result on stdout. It takes no instance mutex, writes no log entry, writes nothing
+in the folder and opens no window, so it works while MediaStation runs.
+
+The exe is a `WinExe`, so a console shows nothing when the output is not redirected. Redirect it, and read the exit code:
+
+```powershell
+# On the device: check the `config\` folder of the installed app (the data root that `install.json` gives).
+& "<install root>\<candidate version>\MediaStation.exe" --check-config | Out-String
+$LASTEXITCODE
+
+# On another PC: copy `config\` of the device to a folder outside the repository, and check the copy.
+& .\MediaStation.exe --check-config "D:\check\config" | Out-String
+$LASTEXITCODE
+```
+
+Run the exe of the candidate, not the exe of the version that runs now. Only the candidate knows which fields it rejects.
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | The three files are valid for the candidate. The output is one line: `config ok: <full path of the folder>`. |
+| `6` | At least one file is missing, unreadable or invalid. The output has one line for each error: `<file>: <JSON path>: <reason>`, or `<file>: <reason>` when the error has no path. The reasons are in Polish. The stable tag waits: fix the cause on `master` (see "Fix a release line") and tag a new `-rc.N`. |
+| `10` | Only without a folder: `install.json` is unreadable or invalid, so the data root is not known. The output is one line: `install.json: <reason>`. Repair it with `install.ps1`. |
+| `2` | The arguments are wrong. |
+
+The config of the device is not read on the development PC. The agents run the check only on fixtures
+(`tools/samples/config/` and `tools/samples/config/invalid/`). The user, or the agent of the acceptance, does the check on the
+device or on a copy of its `config\` folder.
 
 ## The Updater
 
