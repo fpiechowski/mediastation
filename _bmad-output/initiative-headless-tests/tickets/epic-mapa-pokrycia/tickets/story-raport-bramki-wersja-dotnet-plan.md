@@ -3,7 +3,7 @@ title: 'Raport bramki: wersja dotnet'
 type: feature
 ticket: 28
 created: '2026-12-05'
-status: built
+status: done
 baseline_revision: '5a5e63a854be7143681d4b08b5f09f9498d38f1c'
 route: full
 route_source: pinned
