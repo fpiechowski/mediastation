@@ -1,5 +1,5 @@
-# Backlog counter; standalone tickets here have no entries, except 25-34 (2026-12-01 to 2026-12-05, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 35
+# Backlog counter; standalone tickets here have no entries, except 25-35 (2026-12-01 to 2026-12-05, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
+next_id = 36
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -117,3 +117,14 @@ hitl = false
 refine = true
 risk = "medium"
 references = ["src/MediaStation.Core/Cli/CliArgs.cs", "src/MediaStation.Core/Cli/StartDecision.cs", "src/MediaStation.Core/Cli/ExitCode.cs", "src/MediaStation.Core/Config/ConfigPreflight.cs", "docs/release.md", "_bmad-output/research-release-strategy/research-release-strategy.md, §6"]
+
+[[entry]]
+id = 35
+type = "bug"
+title = "Test `SuperviseStartInfoTests.Kill_ends_the_process_of_the_child_and_leaves_the_processes_under_it_alive` bywa czerwony na runnerze CI"
+description = "Bramka `release` dla commitu dfeb442 (bieg 47517111873) jest czerwona na `SuperviseStartInfoTests.cs:46` (`GetProcessById`: `ping` wnuka zniknął po `Kill`), a `ci.yml` dla tego samego commitu (bieg 47514805056) jest zielona: wyścig w teście, nie zmiana kodu. Hipoteza: `FindChildOf` bierze pierwszy wiersz WMI pod `cmd.exe`, a bywa nim `conhost.exe`, który kończy się razem z `cmd.exe`. Zakres: tylko test, bez zmian w `src/` i w `Kill`."
+verify = "Na bieżącej maszynie 20 biegów samego testu (`dotnet test --no-build --filter` na jednym teście, bez aplikacji, Edge i żywych sprawdzeń) lokalnie i pod obciążeniem CPU (pętle PowerShell na wszystkich rdzeniach); zmieniony test pada przed poprawką na asercji (atrapa wyboru wnuka, nie błąd kompilacji); raz `dotnet test --filter \"Category!=Desktop\"` i `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` daje `GATE PASS`; wpis `DW-NEW-backlog-35-<k>` z przyczyną i listą podobnych testów; brak zmian w `src/`. Żywe punkty: `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "low"
+references = ["tests/MediaStation.App.Tests/SuperviseStartInfoTests.cs", "src/MediaStation.App/Supervise/SuperviseMode.cs", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-405, DW-414, DW-415, DW-420"]
