@@ -39,7 +39,8 @@
       conflicts in a file that the later row changed.
     - `shared-file`: the later row changes a file that the product row changed, and the trial revert does not conflict there.
       The coupling can be semantic; the script cannot tell.
-    Process files (`_bmad-output/`, `_bmad/`, `.agents/`, `AGENTS.md`) are not counted: the release revert restores them.
+    Process files (`_bmad*/`, `.agents/`, `AGENTS.md`, `docs/`) are not counted: the release revert restores them
+    (`tools/cut-release.ps1`). Like `tools/`, `docs/` is infrastructure under rule P3 and needs no verdict.
 
     Closure: each row gets `release`, `releaseReason` and `dependsOn` (sha, ticket, MED-n, kinds, files). A row can enter when
     it is infrastructure (rule P3) or a product row with verdict `accepted`; else it `waits`. A row that can enter `enters`
@@ -313,9 +314,10 @@ function Set-RowVerdict {
 }
 
 function Test-ProcessPath {
-    # Files the release revert restores (research 6.1): they make no dependency.
+    # Files the release revert restores (research 6.1): they make no dependency. Same set as Test-ProcessPath in
+    # tools/cut-release.ps1, which keeps them as on master.
     param([string]$Path)
-    return ($Path.Replace('\', '/') -match '^(_bmad-output|_bmad|\.agents)/|^AGENTS\.md$')
+    return ($Path.Replace('\', '/') -match '^(_bmad[^/]*|\.agents|docs)/|^AGENTS\.md$')
 }
 
 function Resolve-AfterTargets {
@@ -678,6 +680,7 @@ function Invoke-SelfTest {
         Check 'no reachable tag is an error' $bad
         Check 'release: accepted product enters, rejected waits, doc enters' ($a.release -eq 'enters' -and $c.release -eq 'waits' -and $d.release -eq 'waits' -and $x.release -eq 'enters') "$($a.release) $($c.release) $($d.release) $($x.release)"
         Check 'subject ref of a branch name drops the slug' ((Get-SubjectRef 'Merge ticket/backlog-32-moonlight-host: title') -eq 'backlog-32' -and (Get-SubjectRef 'Merge ticket/3.12-kroki-i-mapa') -eq '3.12' -and (Get-SubjectRef 'Merge ticket 3.10: x') -eq '3.10')
+        Check 'docs/ is a process path and not product, like cut-release' ((Test-ProcessPath 'docs/release.md') -and (Test-ProcessPath '_bmad-output/x.md') -and -not (Test-ProcessPath 'tools/x.ps1') -and -not (Test-ProcessPath 'src/docs/x.cs') -and -not (Test-ProductPath 'docs/release.md'))
         Check 'ticket path from a lookup hit has the trailer form' ($e.ticketPath -eq 'i/epic-y/3.5' -and $a.ticketPath -eq 'backlog/backlog-1') "$($e.ticketPath) $($a.ticketPath)"
 
         # Dependencies and closure (rule P4), in a second scratch repository.
@@ -686,11 +689,11 @@ function Invoke-SelfTest {
         $lines = { param([string]$P, [int]$N, [hashtable]$Set) (1..$N | ForEach-Object { if ($Set.ContainsKey($_)) { $Set[$_] } else { "$P$_" } }) -join "`n" }
         $null = Step @('init', '--quiet', '-b', 'master')
         Put 'src/Shared.cs' (& $lines 'L' 20 @{}); Put 'src/Big.cs' (& $lines 'B' 30 @{}); Put 'tests/SharedTests.cs' (& $lines 'T' 10 @{})
-        Put '_bmad-output/backlog/build-metrics.jsonl' 'm0'; Commit 'base'
+        Put '_bmad-output/backlog/build-metrics.jsonl' 'm0'; Put 'docs/notes.md' 'd0'; Commit 'base'
         $null = Step @('tag', 'v1.0.0')
-        # P1 (not accepted): Shared line 5, Big line 2, a test line, a process file.
+        # P1 (not accepted): Shared line 5, Big line 2, a test line, process files (one under docs/).
         Branch 'ticket/p1'; Put 'src/Shared.cs' (& $lines 'L' 20 @{ 5 = 'p1' }); Put 'src/Big.cs' (& $lines 'B' 30 @{ 2 = 'p1' })
-        Put 'tests/SharedTests.cs' (& $lines 'T' 10 @{ 3 = 'p1' }); Put '_bmad-output/backlog/build-metrics.jsonl' "m0`np1"; Commit 'p1'
+        Put 'tests/SharedTests.cs' (& $lines 'T' 10 @{ 3 = 'p1' }); Put '_bmad-output/backlog/build-metrics.jsonl' "m0`np1"; Put 'docs/notes.md' 'p1'; Commit 'p1'
         MergeIn 'ticket/p1' 'Merge ticket/backlog-11-p-one-slug: P1'
         # P2 (accepted): the same line of Shared (conflict with P1), and a new file.
         Branch 'ticket/p2'; Put 'src/Shared.cs' (& $lines 'L' 20 @{ 5 = 'p2' }); Put 'src/Two.cs' (& $lines 'W' 5 @{}); Commit 'p2'
@@ -698,8 +701,8 @@ function Invoke-SelfTest {
         # P3 (accepted): Big far from P1's line (shared file, the revert applies).
         Branch 'ticket/p3'; Put 'src/Big.cs' (& $lines 'B' 30 @{ 2 = 'p1'; 25 = 'p3' }); Commit 'p3'
         MergeIn 'ticket/p3' 'Merge ticket/backlog-13: P3'
-        # P4 (accepted): after 11 in the tree; shares only a process file with P1.
-        Branch 'ticket/p4'; Put 'src/Four.cs' 'four'; Put '_bmad-output/backlog/build-metrics.jsonl' "m0`np1`np4"; Commit 'p4'
+        # P4 (accepted): after 11 in the tree; shares only process files with P1 (its docs/ line conflicts).
+        Branch 'ticket/p4'; Put 'src/Four.cs' 'four'; Put '_bmad-output/backlog/build-metrics.jsonl' "m0`np1`np4"; Put 'docs/notes.md' 'p4'; Commit 'p4'
         MergeIn 'ticket/p4' 'Merge ticket/backlog-14: P4'
         # P5 (accepted): changes P2's new file (conflict with P2, which waits).
         Branch 'ticket/p5'; Put 'src/Two.cs' (& $lines 'W' 5 @{ 1 = 'p5' }); Commit 'p5'
@@ -741,7 +744,7 @@ function Invoke-SelfTest {
         Check 'deps: shared file with a clean revert' ($d3 -and @($d3.kinds) -join ',' -eq 'shared-file' -and $d3.files -contains 'src/Big.cs') ($d3 | ConvertTo-Json -Compress)
         Check 'deps: shared file on a waiting row needs a decision' ($p[3].release -eq 'needs-decision') "$($p[3].release) $($p[3].releaseReason)"
         $d4 = DepOn $p[4] $p[1]
-        Check 'deps: after from the tree, process files ignored' ($d4 -and @($d4.kinds) -join ',' -eq 'after' -and @($d4.files).Count -eq 0 -and @($p[4].dependsOn).Count -eq 1) ($p[4].dependsOn | ConvertTo-Json -Compress -Depth 4)
+        Check 'deps: after from the tree, process files (also docs/) ignored' ($d4 -and @($d4.kinds) -join ',' -eq 'after' -and @($d4.files).Count -eq 0 -and @($p[4].dependsOn).Count -eq 1) ($p[4].dependsOn | ConvertTo-Json -Compress -Depth 4)
         Check 'deps: after on a waiting row needs a decision' ($p[4].release -eq 'needs-decision' -and $p[4].releaseReason -like '*after backlog-11*') "$($p[4].release) $($p[4].releaseReason)"
         $d5 = DepOn $p[5] $p[2]
         Check 'deps: closure is transitive (P5 conflicts with P2, which waits on P1)' ($d5 -and $d5.kinds -contains 'conflict' -and $p[5].release -eq 'waits') "$($p[5].release) $($p[5].releaseReason)"

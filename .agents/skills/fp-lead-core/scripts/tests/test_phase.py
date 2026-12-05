@@ -172,12 +172,23 @@ class PhaseTest(unittest.TestCase):
             for n, state in tickets]}}
         return self.phase("--scope", "backlog")
 
-    def merge(self, branch: str) -> None:
+    def merge(self, branch: str, message: str | None = None) -> None:
         git(self.root, "checkout", "-q", "-b", branch)
         self.write(self.root / f"{branch.replace('/', '-')}.txt", "x")
         self.commit(f"build {branch}")
         git(self.root, "checkout", "-q", "-")
-        git(self.root, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", "--no-edit", branch)
+        how = ["-m", message] if message else ["--no-edit"]
+        git(self.root, "-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-ff", *how, branch)
+
+    def test_backlog_merge_is_read_from_trailer_then_both_subject_forms(self) -> None:
+        self.commit("base")
+        self.merge("ticket/backlog-7-fix-it")  # Merge branch 'ticket/backlog-7-fix-it'
+        self.merge("ticket/backlog-12-sharp", "Merge ticket/backlog-12: sharp at 300%")
+        self.merge("ticket/backlog-1-x", "Merge ticket/backlog-1: one\n\nTicket: backlog/backlog-13\nTracker: MED-9")
+        self.merge("ticket/backlog-2-y", "Merge ticket/backlog-2: epic trailer wins\n\nTicket: initiative-a/epic-e/3.14")
+        result = self.backlog([(n, "done") for n in (1, 2, 7, 12, 13)])
+        # 1 and 2: the trailer is read, not the subject; 13 comes from a trailer; 7 and 12 from the subject.
+        self.assertEqual(sorted(t["id"] for t in result["delivered"]), [7, 12, 13])
 
     def test_backlog_delivered_needs_a_plan_then_waits_for_the_verdict(self) -> None:
         self.commit("base")
