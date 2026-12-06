@@ -12,7 +12,8 @@
 //   fixture         The page under test (L3, AD-19). The client takes only `Fetch.enable` until its own `Fetch.enable` has been answered
 //                   without an error. That call must have a pattern `{ urlPattern: '*' }` for every resource type and the request stage,
 //                   so no request of the page is free before it. What the harness does with each paused request (`fulfillRequest` or
-//                   `failRequest`) and which target it opens are its own work (ticket 3); the client only holds the gate and the keys. It is sent without a `sessionId`
+//                   `failRequest`), which new targets it closes and the `Fetch` of the child targets are its own work
+//                   (`web/page/edge/harness.ts`); the client only holds the gate and the keys. It is sent without a `sessionId`
 //                   (the target of the client is the page); one with a `sessionId` goes out, but it does not open the gate.
 //                   `Fetch.disable` is refused. After the gate, `Input.dispatchKeyEvent` goes through only with a `params.code` in
 //                   `options.trustedKeys` (the names of the keys of the page: `Space`, `ArrowLeft`, `ArrowRight`); other `Input.*` is refused.
@@ -20,6 +21,19 @@
 // The mode `account-read` (the list of paths, `Page.frameNavigated`) comes with ticket 12 of epic-kontrakt-strony-headless; until then
 // it is outside the list and refused.
 export const CDP_MODES = Object.freeze(['fixture', 'account-manual']);
+
+// The choice of the page target (DW-409), the one rule for the tools. `targets` is the list of `/json/list` (or of `Target.getTargets`).
+// Only a target of `type: 'page'` counts. The target at `about:blank` wins. Without one, the first page whose URL is neither
+// `edge://` (such as `edge://sync-confirmation-dialog/` on a fresh profile of some Edge versions) nor `devtools://` wins. No such
+// page, or a `targets` that is no array, is an error: the caller must not guess a target. The PowerShell module of the checks
+// (`MediaStation.Checks.psm1`) gets the same rule in ticket 6 of epic-kontrakt-strony-headless; change both together.
+export function selectPageTarget(targets) {
+  if (!Array.isArray(targets)) throw new Error(`cdp: the list of targets must be an array (got ${typeof targets})`);
+  const pages = targets.filter((target) => target?.type === 'page');
+  const found = pages.find((target) => target.url === 'about:blank') ?? pages.find((target) => typeof target.url === 'string' && !target.url.startsWith('edge://') && !target.url.startsWith('devtools://'));
+  if (found === undefined) throw new Error(`cdp: no page target among ${targets.length} targets (${pages.length} of type page)`);
+  return found;
+}
 
 // Checks the mode and the options before anything else. Returns the set of trusted keys (empty outside `fixture`).
 function checkModeAndOptions(mode, options) {
