@@ -1,7 +1,7 @@
 /* Sheet of the L3 fixtures (AD-19). The fixtures are cleaned snapshots with no styles, so a card has no width. The harness serves this
    file through Fetch and adds the link. Only size and place. The guard (fixture-guard.test.ts) rejects a url function, an import,
    a double slash and the rules that hide an element. A row clips its track as the service does, so the ring stays in the window with no
-   sideways scroll of the document; the results lie in a grid and the suggestions in a line, as in the L2 tests. */
+   sideways scroll of the document; the results lie in a grid and the suggestions in a line, as in the L2 tests. The actions of a modal lie in one line and its content under them, one item to a line. */
 nav[data-uia="navigation"] { display: flex; align-items: center; height: 80px; }
 nav[data-uia="navigation"] div { display: flex; align-items: center; }
 a[data-uia^="nav-"] { display: inline-block; width: 100px; height: 40px; }
@@ -14,3 +14,5 @@ a[data-uia$="-card"] { display: block; flex: none; width: 240px; height: 135px; 
 [data-uia="gallery"] { display: flex; flex-wrap: wrap; }
 [data-uia="suggestion-list-section"] { display: flex; }
 a[data-uia="search-suggestion-item-link"] { display: block; flex: none; width: 160px; height: 32px; margin-right: 8px; }
+a[data-uia="play-button"] { display: inline-block; width: 120px; height: 40px; }
+[data-uia="titleCard--container"] { display: block; width: 240px; height: 60px; }
