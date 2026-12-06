@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-105"
 remote: "nimbalyst://MED-105"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Strażnik konfiguracji zna siódmy rodzaj: tryb Vite w pliku konfiguracji Vite (devCsp, DW-447)

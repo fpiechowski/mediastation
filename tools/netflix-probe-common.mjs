@@ -8,15 +8,14 @@ import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } fr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Cdp } from './cdp.mjs';
+import { EDGE, EXCLUDED_DIRS, copyServiceProfile, dataRoot, sourceProfile } from './service-profile.mjs';
 
-export const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+// The copy of the profile and its constants are in `service-profile.mjs` (AD-19, ticket 12); the probes still import them from here.
+export { EDGE, EXCLUDED_DIRS, dataRoot, sourceProfile };
 export const BASE = 'https://www.netflix.com';
 export const PAGE_WAIT_MS = 30_000;
 export const VIDEO_WAIT_MS = 60_000;
-export const dataRoot = join(process.env.LOCALAPPDATA ?? '.', 'MediaStation');
-export const sourceProfile = join(dataRoot, 'profiles', 'netflix');
 export const lockPath = join(dataRoot, 'pause-measure', 'foreground.lock');
-export const EXCLUDED_DIRS = ['Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache'];
 export const LIMIT_PATTERN = /too many (people|devices|screens)|more (devices|screens)|in use on (too many|another)|zbyt wiel\p{L}* (os|urządz|ekran)|zbyt dużo (os|urządz|ekran)|limit (ekran|urządze)/iu;
 export const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -241,8 +240,7 @@ export const stampNow = () => new Date().toISOString().replace(/[-:]/g, '').repl
 // temp folder. On a failure the caller still calls `stopSession` with what `startSession` left in `session`.
 export async function startSession(port, prefix, session) {
   session.copy = mkdtempSync(join(tmpdir(), prefix));
-  const robocopy = spawnSync('robocopy', [sourceProfile, session.copy, '/E', '/XJ', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', ...EXCLUDED_DIRS, '/XF', 'lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket'], { stdio: 'ignore', windowsHide: true });
-  if (robocopy.status === null || robocopy.status >= 8) throw new Error(`robocopy exit code ${robocopy.status}`);
+  copyServiceProfile(sourceProfile, session.copy);
   const args = [`--user-data-dir=${session.copy}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--disable-features=CalculateNativeWinOcclusion', '--kiosk', '--mute-audio', 'about:blank'];
   const env = { ...process.env };
   delete env.__COMPAT_LAYER;

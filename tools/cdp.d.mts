@@ -1,7 +1,7 @@
 // Types of `cdp.mjs` (AD-19). The name is `.d.mts` because TypeScript with `moduleResolution: bundler` does not read `cdp.d.ts` for
 // a `.mjs` module. No DOM types and no `@types/node`: the socket is the smallest interface the client uses.
 
-export type CdpMode = 'fixture' | 'account-manual';
+export type CdpMode = 'fixture' | 'account-read' | 'account-manual';
 
 export const CDP_MODES: readonly CdpMode[];
 
@@ -19,6 +19,22 @@ export function selectPageTarget(targets: readonly CdpTarget[]): CdpTarget;
 export interface CdpOptions {
   /** Only for the mode `fixture`: the key names (the `code` of `Input.dispatchKeyEvent`) that the client may send. */
   trustedKeys?: readonly string[];
+  /** Only for the mode `account-read` (required there): the origin of the list, `https://` and no path, such as `https://www.netflix.com`. */
+  origin?: string;
+  /** Only for the mode `account-read` (required there): the paths the page may be at, each from `/`; an entry that ends in `/*` takes the paths below it. */
+  allowedPaths?: readonly string[];
+}
+
+/** The rule of `account-read` for an address: `about:blank`, or the origin and a path of the list. Query and hash do not count. */
+export function accountReadAllows(url: string, list: { origin: string; allowedPaths: readonly string[] }): boolean;
+
+/** What `account-read` records when the page leaves its list (the first time only). */
+export interface CdpViolation {
+  result: 'error';
+  event: 'Page.frameNavigated' | 'Page.navigatedWithinDocument' | 'Page.windowOpen';
+  /** The address without its query and hash (the scheme only when it has no origin), at most 60 characters when it is no URL. */
+  url: string;
+  message: string;
 }
 
 export interface CdpSendOptions {
@@ -39,8 +55,52 @@ export class Cdp {
   constructor(ws: CdpSocket, mode: CdpMode, options?: CdpOptions);
   readonly mode: CdpMode;
   readonly closed: Promise<void>;
+  /** The violation of the mode `account-read`; always `null` in the other modes. */
+  readonly violation: CdpViolation | null;
   on(method: string, fn: (params: any, sessionId?: string) => void): void;
   send(method: string, params?: object, options?: CdpSendOptions): Promise<any>;
   evaluate(expression: string): Promise<any>;
   close(): void;
 }
+
+/** The flags of Edge on the service profile (AD-23). */
+export const SERVICE_EDGE_FLAGS: readonly string[];
+
+/** The arguments of Edge on the copy `dir`: its profile, port 0, the flags, `about:blank`. */
+export function serviceEdgeArguments(dir: string): string[];
+
+/** The part of a child process that `openServiceProfile` uses. */
+export interface ServiceProcess {
+  pid?: number;
+  on(event: 'exit' | 'error', listener: (value: any) => void): unknown;
+}
+
+export interface OpenServiceProfileArguments {
+  /** Only `account-read` and `account-manual`; `fixture` and any other value reject before a copy exists. */
+  mode: 'account-read' | 'account-manual';
+  options?: CdpOptions;
+  /** The profile to copy; default `profiles\netflix` of the data root. */
+  source?: string;
+  /** The Edge to start; default the one of `service-profile.mjs`. */
+  edgePath?: string;
+  /** The folder of the copy; default the temp folder. */
+  tempRoot?: string;
+  limits?: { portFileTimeoutMs?: number; targetTimeoutMs?: number };
+  /** For the tests only. */
+  launcher?: {
+    copy?: (source: string, destination: string) => void;
+    spawn?: (command: string, args: string[], options: object) => ServiceProcess;
+    killTree?: (pid: number | undefined) => void;
+  };
+}
+
+export interface ServiceProfile {
+  cdp: Cdp;
+  profileDir: string;
+  port: number;
+  /** Ends the client and the process tree and removes the copy; true when the copy is gone. */
+  close(): Promise<boolean>;
+}
+
+/** Starts Edge on a copy of the service profile (port 0, `DevToolsActivePort`) and gives a client of `account-read` or `account-manual`. */
+export function openServiceProfile(args: OpenServiceProfileArguments): Promise<ServiceProfile>;
