@@ -3,14 +3,14 @@ title: 'tools/cdp.mjs: tryb account-read i pomocnik profilu serwisu'
 type: feature
 ticket: '12'
 created: '2026-12-06'
-status: ready-for-dev
+status: built
 baseline_revision: '45de57947e947228c7076939f317aee83de94910'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -81,11 +81,11 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/service-profile.mjs` -- nowy moduł ze stałymi i robocopy, wartości przeniesione bez zmian -- jedno miejsce kopii profilu serwisu (ticket, AD-19).
-- [ ] `tools/netflix-probe-common.mjs`, `tools/netflix-dump-screens.mjs` -- import i eksport dalej z `service-profile.mjs`, robocopy przez `copyServiceProfile`; komentarze -- bez zmiany zachowania sond.
-- [ ] `tools/cdp.mjs` -- tryb `account-read` (opcje, bramka `Page.enable`, `#check`, strażnik, `violation`), `accountReadAllows`, `SERVICE_EDGE_FLAGS`, `serviceEdgeArguments`, `openServiceProfile`; komentarz nagłówka -- Done when 3, AD-19, AD-23.
-- [ ] `tools/cdp.d.mts` -- typy nowych eksportów i opcji -- `npm run typecheck` zielone.
-- [ ] `tools/cdp.test.mjs` -- rozszerzenie fałszywego serwera; przypadki każdego wiersza macierzy; tabela `accountReadAllows`; opcje `account-read` (brak, złe, w złym trybie) bez połączenia z serwerem; pomocnik w trybie `fixture` i nieznanym (`copy` i `spawn` nie wołane), droga dobra w `account-read` i `account-manual`, Edge wychodzi przed plikiem portu, brak źródła, `violation` zabija drzewo procesu; lista `SERVICE_EDGE_FLAGS` i `serviceEdgeArguments`; `robocopyArguments` równe dzisiejszej liście; `copyServiceProfile` na folderach tymczasowych (prawdziwy robocopy, bez przeglądarki): `Default\Preferences` skopiowany, `Default\Cache\x` i `lockfile` nie -- verify (1), (2).
+- [x] `tools/service-profile.mjs` -- nowy moduł ze stałymi i robocopy, wartości przeniesione bez zmian -- jedno miejsce kopii profilu serwisu (ticket, AD-19).
+- [x] `tools/netflix-probe-common.mjs`, `tools/netflix-dump-screens.mjs` -- import i eksport dalej z `service-profile.mjs`, robocopy przez `copyServiceProfile`; komentarze -- bez zmiany zachowania sond.
+- [x] `tools/cdp.mjs` -- tryb `account-read` (opcje, bramka `Page.enable`, `#check`, strażnik, `violation`), `accountReadAllows`, `SERVICE_EDGE_FLAGS`, `serviceEdgeArguments`, `openServiceProfile`; komentarz nagłówka -- Done when 3, AD-19, AD-23.
+- [x] `tools/cdp.d.mts` -- typy nowych eksportów i opcji -- `npm run typecheck` zielone.
+- [x] `tools/cdp.test.mjs` -- rozszerzenie fałszywego serwera; przypadki każdego wiersza macierzy; tabela `accountReadAllows`; opcje `account-read` (brak, złe, w złym trybie) bez połączenia z serwerem; pomocnik w trybie `fixture` i nieznanym (`copy` i `spawn` nie wołane), droga dobra w `account-read` i `account-manual`, Edge wychodzi przed plikiem portu, brak źródła, `violation` zabija drzewo procesu; lista `SERVICE_EDGE_FLAGS` i `serviceEdgeArguments`; `robocopyArguments` równe dzisiejszej liście; `copyServiceProfile` na folderach tymczasowych (prawdziwy robocopy, bez przeglądarki): `Default\Preferences` skopiowany, `Default\Cache\x` i `lockfile` nie -- verify (1), (2).
 
 **Acceptance Criteria:**
 - Given gałąź ze zmianą na ALDER, when biegnie `node --test tools/cdp.test.mjs`, then kod 0, `fail 0`, `skipped 0`, a raport ma przypadki trybu `account-read`: `Input.*` odrzucone, `Page.navigate` spoza listy odrzucony, `location.href` spoza listy zamyka klienta z wynikiem `error`, `Page.navigatedWithinDocument` spoza listy zamyka klienta, adres z listy przechodzi.
@@ -96,9 +96,55 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev (bmad-build-auto, route `full`, ALDER, 2026-12-06). Commit kodu: `226bf263f20eb86bfc1b4145f3ed09041e10b4b4`.
+
+- `tools/service-profile.mjs` (nowy): `EDGE`, `dataRoot`, `sourceProfile`, `EXCLUDED_DIRS` (wartości bez zmian), `EXCLUDED_FILES`, `robocopyArguments`, `copyServiceProfile`. `netflix-probe-common.mjs` importuje i eksportuje dalej cztery nazwy, a `startSession` woła `copyServiceProfile`; `netflix-dump-screens.mjs` ma `copyProfile` jako wywołanie `copyServiceProfile`. `lockPath` zostaje w `netflix-probe-common.mjs` (używa `dataRoot`).
+- `tools/cdp.mjs`: tryb `account-read` (`origin`, `allowedPaths`, bramka `Page.enable`, strażnik trzech zdarzeń, `violation`, `Browser.close` z pominięciem `#check` i zamknięcie gniazda po odpowiedzi albo po 2000 ms), `accountReadAllows`, `SERVICE_EDGE_FLAGS`, `serviceEdgeArguments`, `openServiceProfile`. `checkModeAndOptions` zwraca teraz `{ trustedKeys, allow }`.
+- Decyzje wykonawcze (2026-12-06 (auto), Dev 4.12): (1) Pomocnik usuwa `DevToolsActivePort` z kopii przed startem Edge: kopia robocopy zabrałaby plik źródła (aplikacja chodzi na stałym porcie) i stary port przeszedłby za port tego startu. Lista robocopy zostaje bez zmian. (2) Walidacja `allowedPaths` jest ostrzejsza niż tekst planu: wpis bez `/` na początku, z `?` lub `#`, albo z `*` poza końcowym `/*` to błąd opcji (inaczej `*` w środku byłby po cichu literalny). (3) `origin` musi być równy `new URL(origin).origin` (bez ścieżki i bez końcowego `/`). (4) Komunikat naruszenia ma origin i ścieżkę bez query (query może nosić identyfikator konta); `violation.url` ma adres w całości. (5) Zabicie drzewa procesu przy naruszeniu idzie po `cdp.closed` (zapas dla `Browser.close`), raz. (6) Adres strony błędu (`chrome-error://`) w głównej ramce to naruszenie (fail-closed).
+- Testy: `tools/cdp.test.mjs` z 26 do 55 przypadków (tabela `accountReadAllows`, opcje, bramka, `Input.*`, `Page.navigate`, strażnik na stubie i na fałszywym serwerze, timer 2000 ms na zegarze testowym, pomocnik: tryb `fixture` i nieznany, droga dobra w obu trybach, wyjście Edge, błąd startu, błąd kopii, limity czekań, gniazdo bez otwarcia, zabicie drzewa po naruszeniu; `robocopyArguments`, `copyServiceProfile` na prawdziwym robocopy). Fałszywy serwer ma `emit`, `onCommand`, `targets`, HTTP `/json/list` i `/json/version`.
+- Końce linii: pliki `.mjs`/`.d.mts` w CRLF jak w repo (edytowane jako LF, przywrócone do CRLF; `git diff --stat` pokazuje tylko własne linie).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-06 — Review pass
+- verdicts: 34 findings — high 0, medium 3, low 27, false 4, maybe-false 0
+- findings (Blind Hunter B, Edge Case Hunter E, Verification Gap G, Intent Alignment I):
+  - `[medium]` `[patch]` B1 `violation.url` keeps the query — real: `#violate` stored the raw address, the probes print no addresses; fix: `violation.url` is the origin and path only (`describeUrl`); test with `?token=secret#frag`, commit `8b044cca`.
+  - `[low]` `[patch]` B2 `describeUrl` of a `data:` address shows its body — real; fix: the scheme only for an address without an origin; test added.
+  - `[low]` `[patch]` B3 the guard detects and closes, it does not prevent — real gap in the header; comment added to `cdp.mjs`.
+  - `[low]` `[reject]` B4 the command filter is a deny-list — the contract of the ticket fixes the rule set (no `Input.*`, list for `Page.navigate`); `account-manual` is as open on the same account; an allow-list adds branches and a new design.
+  - `[low]` `[reject]` B5 popups and other targets not watched; a blank `window.open()` is a violation — the limit is in the header of the contract; the blank popup fails closed and is unlikely on the pages of the list.
+  - `[low]` `[patch]` B6 `Browser.close` on the page socket is not proven on a real Edge — real, and live checks are off; comment says a caller of `Cdp.open` alone must end the process itself; the helper has the spare kill (grouped with E3).
+  - `[low]` `[patch]` B7 `killTree` after the child exited may meet a reused pid — the kill after the exit also ends orphaned children, so it stays; the double kill (violation, then `close()`) is the real part: the tree is ended once (grouped with E4).
+  - `[low]` `[patch]` B8 a restored copy of the session may hold other pages — the copy rule is unchanged by the ticket; the selected page target is now refused when it stands outside the list (grouped with E1); other restored targets stay unwatched (limit of the mode).
+  - `[low]` `[patch]` B9 the flag list is still inline in `startSession` and the dump probe — real; the plan keeps the probes' start; the comments of `cdp.mjs` now say so, and the follow-up is under Open (grouped with E13, G1).
+  - `[low]` `[reject]` B10 a port file with an empty second line passes; `targetTimeoutMs` is used twice — the contract says "at least 2 lines" as `harness.ts:365-388`; the second limit belongs to the socket open, so each wait has its own limit.
+  - `[low]` `[reject]` B11 types: no `.d.mts` for `service-profile.mjs`, `args` required, flat options — only `.mjs` files import the module; `npm run typecheck` is green; the flat bag is the shape of the existing `CdpOptions`.
+  - `[low]` `[reject]` B12 userinfo in the address passes; `chrome-error://` is a violation — the origin rule is the contract; the error page fails closed (decision 6 in Implementation Notes).
+  - `[low]` `[patch]` B13 a Polish comment in `netflix-dump-screens.mjs`; `assert.deepEqual` on a number — real; the comment is English and the check is `assert.equal`. `spawnSync` is still used in both probes (no dead import); the `cdp.pending.size` check of the stub stays (it pins that the `Browser.close` call waits for its answer).
+  - `[low]` `[patch]` E1 a page that already stands outside the list when the guard starts is never checked — real; `openServiceProfile` refuses a page target outside the list for `account-read`; test with three addresses.
+  - `[false]` `[reject]` E2 the spare kill waits on `cdp.closed`, so a hung Edge is never killed — the client closes the socket itself after 2000 ms (`#violate` timer), so `closed` settles.
+  - `[low]` `[patch]` E3 `Browser.close` alone may leave the page running — see B6.
+  - `[low]` `[patch]` E4 double kill on a stale pid — see B7; one `kill` closure with a flag.
+  - `[low]` `[reject]` E5 `killTree` or `cdp.close` may throw in the cleanup — nothing in the default code throws there (`spawnSync`, `ws.close`); a try/catch adds branches for a case nobody showed.
+  - `[low]` `[reject]` E6 the copy stays when the caller never calls `close()` after a violation — `close()` is the contract of the result; the doc of `openServiceProfile` says so.
+  - `[false]` `[reject]` E7 Edge exits after `/json/list` and the open waits for `targetTimeoutMs` — a refused connection fails `Cdp.open` at once (`ws error`).
+  - `[medium]` `[patch]` E8 the raw query in `violation.url` — see B1.
+  - `[low]` `[reject]` E9 an `allowedPaths` entry with a space, non-ASCII or `..` never matches — a wrong list gives refusals, not a leak; the fix is more validation for a case that Netflix paths do not have.
+  - `[false]` `[reject]` E10 `Page.enable` with a `sessionId` or a second one goes out before the gate — the contract: only `Page.enable` goes out, and only its own, without `sessionId`, opens the gate (the same as the `Fetch.enable` of `fixture`; stub test pins it).
+  - `[low]` `[reject]` E11 a blank `Page.windowOpen` is a violation — see B5.
+  - `[low]` `[reject]` E12 the port file parse — see B10.
+  - `[low]` `[patch]` E13 the flag list of `startSession` — see B9.
+  - `[low]` `[patch]` G1 the flag list "in one place" is not true for the probes, no test ties them — see B9; the probes' start is a plan decision, so the comments say what is true and the follow-up goes under Open.
+  - `[low]` `[reject]` G2 (other) userinfo passes — see B12.
+  - `[medium]` `[patch]` G3 (other) the raw query in `violation.url` — see B1.
+  - `[low]` `[reject]` G4 (other) the title of the first test names only `account-manual` for `Input.*` — wording; the test asserts `Runtime.enable` for every mode.
+  - `[low]` `[reject]` I1 "closes Edge" is shown with a fake `killTree` and a fake server only — live checks are off; the live item stays `not-applicable`.
+  - `[low]` `[reject]` I2 the one rule of port 0 and the flags is defined, not yet used by the probes — plan decision (Design Notes); goes under Open.
+  - `[false]` `[reject]` I3 the `location.href` test scripts the event of the server — the ticket asks for it ("fałszywy serwer CDP"); a real page is a live check.
+  - `[low]` `[reject]` I4 additions beyond the text of the ticket (`origin`, `/*`, `Page.windowOpen`, the gate) — decisions of the plan (`(auto)` in Design Notes), not of this diff.
 
 ## Design Notes
 
@@ -137,6 +183,17 @@ deferred: []
 - `npm ci` i `npm run contracts` w `web/`: kod 0 i kod 0.
 - `node --test "tools/*.test.mjs"` po nich: kod 0, 16,3 s, `tests 81`, `pass 81`, `fail 0`, `skipped 0`. Log: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\4.12-plan-test-2.log`. Brak czerwonych testów.
 
+**Dev run record (Dev 4.12, ALDER, 2026-12-06):** kod w commitach `226bf263f20eb86bfc1b4145f3ed09041e10b4b4` (wdrożenie) i `8b044cca6c15184a963db6a9fa13795ef105b07e` (poprawki recenzji); poniższe biegi 4-6 na tym drugim.
+- `node --test tools/cdp.test.mjs` na `226bf263`: kod 0, `tests 55`, `pass 55`, `fail 0`, `skipped 0`. Log: `C:UserspiecAppDataLocalTempmediastation-briefs.12-dev-test-1.log`. Po poprawkach recenzji kod 0, `tests 57`, `pass 57` (dwa biegi pod rząd).
+- `node --test "tools/*.test.mjs"` na `226bf263`: kod 0, `tests 110`, `fail 0`, `skipped 0`, 16,2 s. Log: `C:UserspiecAppDataLocalTempmediastation-briefs.12-dev-test-2.log`.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.12` na `226bf263`: przerwany celowo po kroku 8 (`npm-test-edge`), wszystkie kroki do tego miejsca `PASS`; przerwany, bo recenzja kazała zmienić kod, więc bieg nie dałby dowodu dla końcowego kodu. Log: `C:UserspiecAppDataLocalTempmediastation-briefs.12-dev-test-3.log`. Brak czerwonych testów.
+- `node --test "tools/*.test.mjs"` na `8b044cca`: kod 0, `tests 112`, `pass 112`, `fail 0`, `skipped 0`, 16,2 s (baza 81). Log: `C:UserspiecAppDataLocalTempmediastation-briefs.12-dev-test-4.log`. `npm run contracts` kod 0, `npm run typecheck` w `web/` kod 0.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.12` na `8b044cca`: kod 0, `GATE PASS`, 1087 s (baza epiki 1026 s, ostatni pomiar 1093 s na 4.8). `dotnet-test` z `--filter "Category!=Desktop"`, `DOTNET passed=6299 failed=0 skipped=0 desktopExcluded=110`; `RUNNER node passed=112 failed=0 skipped=0`, `RUNNER vitest-edge passed=22 failed=0 skipped=0`, `RUNNER vitest passed=2476`, `RUNNER selftest passed=5120`. Log: `C:UserspiecAppDataLocalTempmediastation-briefs.12-dev-test-5.log`. Brak czerwonych testów.
+- `git grep -n -e "EXCLUDED_DIRS = " -e "sourceProfile = join" -- tools ':(exclude)tools/osk-overlay-probe'`: trafienia tylko w `tools/service-profile.mjs`.
+- `git diff --stat 45de57947e947228c7076939f317aee83de94910`: `tools/cdp.mjs`, `tools/cdp.d.mts`, `tools/cdp.test.mjs`, `tools/service-profile.mjs`, `tools/netflix-probe-common.mjs`, `tools/netflix-dump-screens.mjs` i ten plan.
+- Wiersze macierzy I/O: nawigacja z listy i spoza listy, `location.href`, `history.pushState`, ramka podrzędna i inna sesja, okno spoza listy, przed bramką, pomocnik w `fixture`, droga dobra, Edge wychodzi przed plikiem portu: każdy ma przypadek w `tools/cdp.test.mjs` i każdy przeszedł w biegach 4 i 6.
+- Live (not-applicable: live checks off): oba punkty `not-applicable`, powód `live checks off`, etap weryfikacji wyłączony.
+
 ## Auto Run Result
 
 ### Etap plan (bmad-build-auto, route `full`, „Halt after planning”), ALDER, 2026-12-06
@@ -146,3 +203,13 @@ deferred: []
 - Bieg bazowy: `node --test "tools/*.test.mjs"` kod 0, 81 testów (`4.12-plan-test-2.log`) po `npm ci` i `npm run contracts` w `web/`; pierwszy bieg czerwony z powodu środowiska (`4.12-plan-test-1.log`, szczegóły w `## Verification`). Kod produktu bez zmian.
 - `followup_review_recommended` zostaje `false` (reguła nadpisania skilla: ustawia go tylko Finalize etapu 4).
 - Decyzje `(auto)` w `## Design Notes`: `origin` i wpis `/*` listy `account-read`, bramka `Page.enable`, `Target.createTarget` i `Page.windowOpen`, pomocnik w `tools/cdp.mjs` (AD-23), sondy `netflix-*` bez zmiany startu.
+
+### Etap dev (bmad-build-auto, route `full`), ALDER, 2026-12-06
+
+- Status: `built`. `followup_review_recommended: false`: jedna poprawka `medium` (adres z query w `violation.url`), reszta `low`.
+- Zmiana: tryb `account-read` w `tools/cdp.mjs` (opcje, bramka `Page.enable`, strażnik, `violation`), `accountReadAllows`, `SERVICE_EDGE_FLAGS`, `serviceEdgeArguments`, `openServiceProfile`; nowy `tools/service-profile.mjs` z kopią profilu przeniesioną bez zmiany zachowania; sondy `netflix-*` i `netflix-dump-screens.mjs` używają `copyServiceProfile`; typy w `tools/cdp.d.mts`; `tools/cdp.test.mjs` z 26 do 57 przypadków.
+- Pliki: `tools/cdp.mjs` (klient, tryb, pomocnik), `tools/cdp.d.mts` (typy), `tools/cdp.test.mjs` (testy), `tools/service-profile.mjs` (kopia profilu), `tools/netflix-probe-common.mjs` i `tools/netflix-dump-screens.mjs` (import i `copyServiceProfile`).
+- Recenzja (4 soczewki, 34 wiersze): poprawki 8 (jedna `medium`: `violation.url` bez query; `low`: tylko schemat dla adresu bez originu, komentarze nagłówka o „wykrywa i zamyka” i o braku dowodu `Browser.close` na żywym Edge, jedno zabicie drzewa, odmowa strony poza listą przy starcie pomocnika, komentarze o liście flag sond, angielski komentarz i `assert.equal`), odroczone 0 (nowy wpis DW nie powstał), odrzucone 23 z powodami w `## Review Triage Log`, w tym 4 `false`.
+- Weryfikacja: biegi 1-6 w `## Verification`; bramka `GATE PASS` na `8b044cca`.
+- Ryzyka resztkowe: `Browser.close` na gnieździe strony i zabicie drzewa nie były sprawdzone na żywym Edge (live checks off); `allowedPaths` z kodowanymi znakami nie zadziała (odmowa, nie wyciek); restore sesji w kopii nie jest kontrolowany poza wybranym celem strony.
+- Open (dla Ticket Leada): (1) AD-19 nie mówi o originie ani o formie wpisu listy (`origin`, wpis `/*`, decyzja `(auto)` w Design Notes): trzeba uzupełnić zapis w AD-19. (2) Sondy `netflix-*` i `netflix-dump-screens.mjs` zostają przy stałych portach, własnym starcie Edge i własnej liście flag (te same flagi co `SERVICE_EDGE_FLAGS`): przeniesienie na pomocnik i port 0 to praca epic-nocna-sonda-dryfu. (3) Sesje: żadnej nie uruchomiono poza czterema soczewkami recenzji (blind-hunter, edge-case-hunter, verification-gap, intent-alignment).
