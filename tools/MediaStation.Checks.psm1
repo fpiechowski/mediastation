@@ -1122,6 +1122,25 @@ function Get-CdpJson {
     return $parsed
 }
 
+function Select-CdpPageTarget {
+    # The one choice of the page target of a CDP list (DW-409), the rule of selectPageTarget in tools/cdp.mjs: change both together. -Targets is the
+    # parsed `/json/list` (in both editions: an array, or its items). Only a target whose `type` is `page` counts (the case counts). The one whose `url` is
+    # `about:blank` wins. Without it the first whose `url` is a string and starts with neither `edge://` (the sync dialog of a fresh profile in Edge 158)
+    # nor `devtools://` wins. No such target, an empty list or $null is an error with the count of targets and of pages: the caller must not guess.
+    # Returns the target object as it is, with its webSocketDebuggerUrl.
+    param([object[]]$Targets)
+    # ForEach-Object { $_ } unrolls a list that Windows PowerShell 5.1 passes as one object.
+    $all = @($Targets | ForEach-Object { $_ } | Where-Object { $null -ne $_ })
+    $pages = @($all | Where-Object { [string]$_.type -ceq 'page' })
+    $found = $pages | Where-Object { $_.url -is [string] -and $_.url -ceq 'about:blank' } | Select-Object -First 1
+    if ($null -eq $found) {
+        $found = $pages | Where-Object {
+            $_.url -is [string] -and -not $_.url.StartsWith('edge://', [StringComparison]::Ordinal) -and -not $_.url.StartsWith('devtools://', [StringComparison]::Ordinal)
+        } | Select-Object -First 1
+    }
+    if ($null -eq $found) { throw "Select-CdpPageTarget: no page target among $($all.Count) targets ($($pages.Count) of type page)" }
+    return $found
+}
 function Start-CheckBrowser {
     # The check's own Edge (AD-13 "Bez wyscigu"): started with Get-CheckBrowserArguments on a profile under -CheckFolder and a port of the check's own, up
     # to one `page` target on `about:blank`. MediaStation, started afterwards, adopts it (ProbeExisting) like a browser that outlived a crash. Refuses (throws,
@@ -1178,7 +1197,7 @@ function Get-FetchPausedAction {
 
 function Start-FetchInterceptor {
     # A process of the check's own that holds the document request of -Origin (AD-13 "Czego kontrola nie robi"): the same edition of PowerShell as the caller,
-    # its script written into -ScriptDir (the check's temp folder), the module imported from -ModulePath. It connects to the one `page` target of -Port,
+    # its script written into -ScriptDir (the check's temp folder), the module imported from -ModulePath. It connects to the page target Select-CdpPageTarget picks on -Port,
     # sends Fetch.enable {patterns: [{urlPattern: '<Origin>/*', resourceType: 'Document', requestStage: 'Request'}]} and then writes its ready file. For each
     # Fetch.requestPaused it asks Get-FetchPausedAction: `hold` is answered after -DelayMs with Fetch.fulfillRequest (200, text/html, a small page),
     # `continue` at once with Fetch.continueRequest. It never blocks the receive while it holds (a pending ReceiveAsync, a loop of at most 100 ms) and ends
@@ -1205,15 +1224,15 @@ Import-Module -Name $ModulePath -Force -DisableNameChecking
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $none = [System.Threading.CancellationToken]::None
 $page = $null
+$why = ''
 $deadline = [DateTime]::UtcNow.AddSeconds(10)
 while ($null -eq $page -and [DateTime]::UtcNow -lt $deadline) {
     $client = New-Object System.Net.WebClient
     $client.Proxy = $null
     try { $targets = $client.DownloadString("http://127.0.0.1:$Port/json/list") | ConvertFrom-Json } catch { $targets = @() } finally { $client.Dispose() }
-    $pages = @($targets | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
-    if ($pages.Count -eq 1) { $page = $pages[0] } else { Start-Sleep -Milliseconds 200 }
+    try { $page = Select-CdpPageTarget -Targets $targets } catch { $why = $_.Exception.Message; Start-Sleep -Milliseconds 200 }
 }
-if ($null -eq $page) { throw "no single page target on port $Port" }
+if ($null -eq $page) { throw "no page target on port ${Port}: $why" }
 $socket = New-Object System.Net.WebSockets.ClientWebSocket
 $socket.Options.Proxy = $null
 [void]$socket.ConnectAsync([Uri][string]$page.webSocketDebuggerUrl, $none).GetAwaiter().GetResult()
@@ -1708,4 +1727,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Get-FreePort, Complete-Step, Write-StepResult, Get-StepLineProblems, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Get-FreePort, Complete-Step, Write-StepResult, Get-StepLineProblems, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask
