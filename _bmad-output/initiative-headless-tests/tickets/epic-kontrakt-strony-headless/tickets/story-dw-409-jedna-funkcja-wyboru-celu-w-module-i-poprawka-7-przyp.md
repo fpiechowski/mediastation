@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-78"
 remote: "nimbalyst://MED-78"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # DW-409: jedna funkcja wyboru celu w module i poprawka 7 przypadków Edge (port 0)

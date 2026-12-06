@@ -3,7 +3,7 @@ title: 'DW-409: jedna funkcja wyboru celu w module i poprawka 7 przypadków Edge
 type: bugfix
 ticket: '6'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: 'ba3f8fcdfdb3b0cd45fafc95cfdba836157676f7'
 route: full
 route_source: pinned
