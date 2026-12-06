@@ -40,7 +40,7 @@ You decide which ticket of the program starts next; the Epic and Backlog Leads s
 
 ## The Process Lead
 
-The agent layer (the `fp-*` skills, the overrides, `AGENTS.md`, BMad updates, the Lead tooling) belongs to the Process Lead (`fp-process-lead`), your child beside the Initiative and Backlog Leads. Route to it without judging:
+The agent layer (the `fp-*` skills, the overrides, `AGENTS.md`, BMad updates, the Lead tooling) belongs to the Process Lead (`fp-process-lead`), your child beside the Initiative and Backlog Leads. Route to it without judging, except a `[status] process` that quotes a `program_queue.py` error, which is yours (`references/program-queue.md`, "Opening the queue"):
 
 - each `process: <request>` line under `Open` of a handoff or a `[status]` that reaches you, and each `[status] process`, goes unchanged, with the `From:` of the message it came in, to the Process Lead with `send_prompt` (`messageKind: "instruction"`); requests of one handoff go in one message. A process change the user asks of you goes the same way.
 - The Process Lead is the session in `list_spawned_sessions` whose title starts with `Process lead:`. None there, but one the user started runs (`list_recent_sessions` with that query and `searchField: "title"`, not archived): send the requests there, with the line "Report this request to `<your sessionId>`". None at all: launch it, with the requests in its brief: brief opening with "Use the `fp-process-lead` skill for this task: invoke it before doing anything else, as Process Lead", this session as its parent, no `Mode:` line (its sessions are always `headless`); title `Process lead: <project_name>`, the `process-lead` route, no worktree.

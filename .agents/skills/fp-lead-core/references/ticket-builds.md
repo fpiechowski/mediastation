@@ -35,14 +35,14 @@ Before each ticket start, and after each merge:
 
 1. Run `next` with no folder, through the wrapper (`{core}/references/tickets.md`): it gives the active initiative's epics and, under `backlog`, the backlog. Write its JSON to `{workflow.briefs_folder}/<your state file's name without -state.md>-next.json`.
 2. Run `uv run {core}/scripts/program_queue.py --queue <path> --next <that file> --project-root {project-root} --output-folder <core.output_folder> --source <backlog, or epic-<slug> as the epic folder is named>`, with `--started <ref>` for each ticket you started earlier in this turn.
-3. Act on `for.verdict` for its `for.ticket`. "How many at once" holds against every build in `running`, also those of the other Lead; each entry carries its `five_hour`.
+3. Act on `for.verdict` for its `for.ticket`. "How many at once" holds against your own builds and each build in `running` whose `owner_running` is true, also those of the other Lead; each entry carries its `five_hour`. A `for.ticket` you cannot build now (a `hitl` ticket in a run with `build` headless, a backlog ticket that waits for an AD): add it to the line `queue skip: <ref>, ...` of your state file, so that no Lead waits for it, and run step 2 again.
 
 | Verdict | What you do |
 |---|---|
 | `start` | build it, as "How many at once" allows |
 | `beside` | tickets of another running Lead are ranked above it (`for.ahead`): build it only when it can run beside each of them and each build in `running`; else wait |
 | `wait` | serial mode: wait |
-| `error` | start nothing; write `errors` into your state file and wait; the same error at the next wakeup goes up as `[status] process` |
+| `error` | start nothing; write `errors` into your state file and wait; the same error at the next wakeup goes to your parent as `[status] process` with the error quoted |
 | `none` | you have no ready ticket: go on as your Lead's skill says for the other rows |
 
 To wait with a build of your own in flight, do nothing: its merge reads the queue again. With none, write `queue: waiting for <for.ahead>` into your state file, keep its `status: running` and set `next_watchdog` to the wakeup, `schedule_wakeup` after `{workflow.program_queue.wait_minutes}` minutes, and end your turn.

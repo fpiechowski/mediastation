@@ -199,6 +199,25 @@ class ProgramQueueTest(unittest.TestCase):
         self.assertEqual(out["for"]["verdict"], "error")
         self.assertIn("next: backlog: malformed leaf", out["errors"])
 
+    def test_backlog_error_is_only_a_warning_for_an_epic(self):
+        self.write_queue()
+        nj = next_json([erow(1)])
+        nj["backlog"] = {"folder": "backlog", "error": "malformed leaf"}
+        out = self.run_q(nj, source=EPIC)
+        self.assertEqual((out["for"]["verdict"], out["errors"]), ("start", []))
+        self.assertIn("next: backlog: malformed leaf", out["warnings"])
+
+    def test_skip_line_in_a_state_file_and_skip_argument(self):
+        (self.briefs / f"epic-{EPIC}-state.md").write_text(
+            "session: s\nstatus: running\n\nqueue skip: 4.9\n- queue skip: 4.1, `4.3`\n", encoding="utf-8")
+        self.write_queue(mode="serial", pins=["4.1"])
+        nj = next_json([erow(1), erow(2), erow(3)], [brow(7)])
+        out = self.run_q(nj, source=EPIC)
+        self.assertEqual((out["for"]["verdict"], out["for"]["ticket"]), ("start", "4.2"))
+        self.assertEqual(out["skipped"], ["4.1", "4.3"])
+        out = pq.build(self.queue, nj, self.root, "backlog", [], "_bmad-output", skip=["backlog-7"])
+        self.assertEqual(out["for"]["verdict"], "none")
+
     def test_bad_since_is_an_error_verdict(self):
         self.write_queue(since="0123456789abcdef0123456789abcdef01234567")
         out = self.run_q(next_json([erow(1)]), source=EPIC)

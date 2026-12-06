@@ -5,6 +5,7 @@
 
   uv run program_queue.py --queue <file> --next <file> [--project-root <dir>]
                           [--output-folder <dir>] [--source backlog|epic-<slug>] [--started <ref> ...]
+                          [--skip <ref> ...]
 
 The program queue (`fp-program-lead`, references/program-queue.md) is a Markdown file that the
 Program Lead writes in the brief folder. After an optional `# ` title, a header of `key: value`
@@ -23,7 +24,9 @@ name or a tracker key (`MED-12`).
 
 `--next` is the JSON of `next` with no folder, run through the tickets wrapper: the active
 initiative's epics and, under `backlog`, the backlog folder. The candidates are its
-`ready_to_start` rows. They are ranked, strongest first:
+`ready_to_start` rows, less each `--skip` ref and each ref on the last `queue skip: <ref>, ...`
+line of a running Lead's state file (a ticket that Lead cannot build now). They are ranked,
+strongest first:
 
   1. pins, in the file's order;
   2. urgent: the `## Urgent` lines in the file's order, then each bug whose leaf file has
@@ -51,8 +54,8 @@ With `--source`, `verdict` is for that Lead's first row in the order (`ticket`):
            when it can run beside each of them and each running build ("How many at once");
   wait     serial mode, and a build of a running Lead runs or a row of another running Lead is
            ranked above it;
-  error    `errors` is not empty (git log, the state files, or the backlog part of `next` could not
-           be read): start nothing.
+  error    `errors` is not empty (git log or the state files could not be read, a bad header value,
+           or, for `--source backlog`, the backlog part of `next`): start nothing.
 With no queue file, or `status: closed`, `active` is false and the verdict for a source with a
 ready row is `start`: the Lead works as with no queue.
 
@@ -73,6 +76,7 @@ from pathlib import Path
 
 URGENT_SEVERITIES = ("P0", "P1")
 KEY_LINE = re.compile(r"^([A-Za-z_][\w-]*):\s*(.*)$")
+SKIP_LINE = re.compile(r"^\s*(?:-\s*)?queue skip:\s*(.*)$", re.IGNORECASE | re.MULTILINE)
 SEVERITY = re.compile(r"^severity:\s*['\"]?([Pp]\d)\b", re.MULTILINE)
 
 
@@ -256,7 +260,7 @@ def verdict(source: str, order: list[dict], running: list[dict], mode: str, acti
 
 
 def build(queue_path: Path, next_json: dict, project_root: Path, source: str | None, started: list[str],
-          output_folder: str) -> dict:
+          output_folder: str, skip: list[str] | None = None) -> dict:
     queue = read_queue(queue_path)
     active = bool(queue) and first_word(queue.get("status")) != "closed"
     q = queue if active else {"pins": [], "urgent": []}
@@ -273,10 +277,29 @@ def build(queue_path: Path, next_json: dict, project_root: Path, source: str | N
         except ValueError:
             errors.append(f"backlog_every is not a number: {q.get('backlog_every')!r}")
     backlog_part = next_json.get("backlog") or {}
-    if backlog_part.get("error") and (active or source == "backlog"):
-        errors.append(f"next: backlog: {backlog_part['error']}")
+    if backlog_part.get("error"):
+        (errors if source == "backlog" else warnings).append(f"next: backlog: {backlog_part['error']}")
 
-    candidates = rows(next_json, "ready_to_start")
+    owners, skipped = set(), {s.lower() for s in (skip or [])}
+    if active:
+        try:
+            state = _lead_state().scan(queue_path.parent, [], _now(), False)
+            for e in state["leads"]:
+                if e.get("overdue"):  # its watchdog should have woken it: a Lead that stopped
+                    continue
+                if e["kind"] == "backlog":
+                    owners.add("backlog")
+                elif e["kind"] == "epic":  # epic-<slug>-state.md; the slug may keep its `epic-` prefix
+                    owners.add(e["scope"] if e["scope"].startswith("epic-") else f"epic-{e['scope']}")
+                else:
+                    continue
+                found = SKIP_LINE.findall(Path(e["file"]).read_bytes().decode("utf-8", "replace"))
+                if found:
+                    skipped |= {s.strip().strip("`").lower() for s in found[-1].split(",") if s.strip()}
+        except Exception as e:
+            errors.append(f"lead_state: {e}")
+
+    candidates = [r for r in rows(next_json, "ready_to_start") if not names(r) & skipped]
     extra = [r for r in candidates if any(s.lower() in names(r) for s in started)]
     for r in extra:
         candidates.remove(r)
@@ -298,19 +321,6 @@ def build(queue_path: Path, next_json: dict, project_root: Path, source: str | N
            for r in candidates}
     order = rank(candidates, q, counts, every, sev)
 
-    owners: set[str] = set()
-    if active:
-        try:
-            state = _lead_state().scan(queue_path.parent, [], _now(), False)
-            for e in state["leads"]:
-                if e.get("overdue"):  # its watchdog should have woken it: a Lead that stopped
-                    continue
-                if e["kind"] == "backlog":
-                    owners.add("backlog")
-                elif e["kind"] == "epic":  # epic-<slug>-state.md; the slug may keep its `epic-` prefix
-                    owners.add(e["scope"] if e["scope"].startswith("epic-") else f"epic-{e['scope']}")
-        except Exception as e:
-            errors.append(f"lead_state: {e}")
     for r in order:
         r["owner_running"] = r["source"] in owners
     # A build of a Lead that does not run (a stopped run) holds nobody back.
@@ -340,7 +350,7 @@ def build(queue_path: Path, next_json: dict, project_root: Path, source: str | N
                      "five_hour": five_hour(queue_path.parent, r["key"])} for r in running],
         "order": [{"ticket": r["key"], "source": r["source"], "title": r.get("title", ""), "why": r["why"],
                    "owner_running": r["owner_running"]} for r in order],
-        "pins_not_ready": pins, "warnings": warnings, "errors": errors,
+        "skipped": sorted(skipped), "pins_not_ready": pins, "warnings": warnings, "errors": errors,
     }
     if source:
         out["for"] = {"source": source, **verdict(source, order, live, mode, active, errors)}
@@ -359,6 +369,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--output-folder", default="_bmad-output", help="core.output_folder, relative to the root")
     ap.add_argument("--source", help="the asking Lead's source: backlog or epic-<slug>")
     ap.add_argument("--started", action="append", default=[], help="a ref started in this turn, not yet in `next`")
+    ap.add_argument("--skip", action="append", default=[], help="a ready ref you cannot build now")
     a = ap.parse_args(argv)
     try:
         next_json = json.loads(Path(os.path.expandvars(a.next)).read_bytes().decode("utf-8-sig"))
@@ -369,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
         print("error: --next is not a JSON object", file=sys.stderr)
         return 2
     out = build(Path(os.path.expandvars(a.queue)), next_json, Path(a.project_root), a.source, a.started,
-                a.output_folder)
+                a.output_folder, a.skip)
     print(json.dumps(out, ensure_ascii=False, indent=1))
     return 0
 
