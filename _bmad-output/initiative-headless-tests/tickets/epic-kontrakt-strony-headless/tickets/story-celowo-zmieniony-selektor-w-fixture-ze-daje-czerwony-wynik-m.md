@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-77"
 remote: "nimbalyst://MED-77"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Celowo zmieniony selektor w fixture'ze daje czerwony wynik (MS_FIXTURE_DIR)

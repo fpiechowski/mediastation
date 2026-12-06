@@ -4,12 +4,15 @@
 //
 // What the tracer asserts is the contract of the page and not the content of a fixture (AD-19, "what L3 does not check"): the screen that the
 // driver reports, the result of `deliver`, the ring on a visible card of a row. No title, no count of cards, no `navigator.webdriver`.
-import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+// Every suite and case that stands on fixture files is made by `fixtureSuite` and `fixtureCase` (ticket 4.5): a case names its files in the
+// report, and with `MS_FIXTURE_DIR` a suite or a case is made only for a folder that holds all of its files.
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { launchEdge, readHostLiterals, type EdgeRun } from './harness';
+import { fixtureCase, fixtureSuite } from './fixture-cases';
+import { fixtureSource, launchEdge, readHostLiterals, type EdgeRun } from './harness';
 
 const FIXTURES_DIR = fileURLToPath(new URL('../drivers/netflix/fixtures/', import.meta.url));
 const CARD = '[data-uia^="carousel-row-section"] a[data-uia$="-card"]';
@@ -86,8 +89,8 @@ function listedScreen(file: string): string {
   return entry.screen;
 }
 
-describe('L3 tracer: the bundle and the Netflix driver on browse.html', () => {
-  it('reports the screen browse, answers the action and puts the ring on a visible card', async () => {
+fixtureSuite(['browse.html'], 'L3 tracer: the bundle and the Netflix driver on browse.html', () => {
+  fixtureCase(['browse.html'], 'reports the screen browse, answers the action and puts the ring on a visible card', async () => {
     run = await launchEdge({ tempRoot: newRoot() });
     const seen = await observeBrowseRing(run);
 
@@ -107,10 +110,10 @@ describe('L3 tracer: the bundle and the Netflix driver on browse.html', () => {
     expect(run.errors).toEqual([]);
   });
 
-  it('is red without the sheet: the cards have no width, so the same rule finds no ring on a visible card', async () => {
+  fixtureCase(['browse.html'], 'is red without the sheet: the cards have no width, so the same rule finds no ring on a visible card', async () => {
     const root = newRoot();
     const withoutSheet = join(root, 'fixtures');
-    cpSync(FIXTURES_DIR, withoutSheet, { recursive: true, filter: (source) => basename(source) !== 'layout.css' });
+    cpSync(fixtureSource('netflix').dir, withoutSheet, { recursive: true, filter: (source) => basename(source) !== 'layout.css' });
     run = await launchEdge({ tempRoot: newRoot() });
     const seen = await observeBrowseRing(run, withoutSheet);
 
@@ -124,8 +127,8 @@ describe('L3 tracer: the bundle and the Netflix driver on browse.html', () => {
   });
 });
 
-describe('L3 tracer: a second fixture in one run', () => {
-  it('starts the runtime once in the second document: one handler answers, and the answer is `handled`', async () => {
+fixtureSuite(['browse.html', 'browse-progress-row.html'], 'L3 tracer: a second fixture in one run', () => {
+  fixtureCase(['browse.html', 'browse-progress-row.html'], 'starts the runtime once in the second document: one handler answers, and the answer is `handled`', async () => {
     run = await launchEdge({ tempRoot: newRoot() });
     await run.openFixture({ driver: 'netflix', file: 'browse.html' });
     await run.waitMessage((message) => message.type === 'hello');
@@ -143,8 +146,8 @@ describe('L3 tracer: a second fixture in one run', () => {
   });
 });
 
-describe('L3 tracer: the trusted keys of the page', () => {
-  it('sends input only for the keys of the host list', async () => {
+fixtureSuite(['browse.html'], 'L3 tracer: the trusted keys of the page', () => {
+  fixtureCase(['browse.html'], 'sends input only for the keys of the host list', async () => {
     const { trustedPageKeys } = readHostLiterals();
     run = await launchEdge({ tempRoot: newRoot() });
     await run.openFixture({ driver: 'netflix' });
@@ -184,5 +187,17 @@ describe('L3 tracer: the trusted keys of the page', () => {
     // The `keyUp` goes after the `keyDown` (settled above), so the page has both events of the pair.
     expect(await run.cdp.evaluate('window.__l3Ups')).toEqual(['Space']);
     expect(run.errors).toEqual([]);
+  });
+});
+
+// No Edge and no `meta`: it keeps the file from ending with no case at all when a fresh dump holds none of the files above (a file with no
+// case fails in Vitest), and it checks that the folder of the run is the one that the variable names.
+describe('L3 fixtures: the folder of the run', () => {
+  it('has a folder, and it is the folder of MS_FIXTURE_DIR when the variable is set', () => {
+    const source = fixtureSource('netflix');
+    const variable = (process.env['MS_FIXTURE_DIR'] ?? '').trim();
+    expect(existsSync(source.dir), source.dir).toBe(true);
+    expect(source.fromEnv).toBe(variable !== '');
+    expect(source.dir).toBe(variable === '' ? resolve(FIXTURES_DIR) : resolve(variable));
   });
 });
