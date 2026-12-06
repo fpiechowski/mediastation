@@ -3,7 +3,7 @@ title: 'Strażnik konfiguracji zna siódmy rodzaj: tryb Vite w pliku konfiguracj
 type: feature
 ticket: '19'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: 'd504595d759670def1206febd27540f91cf4e274'
 route: full
 route_source: pinned
