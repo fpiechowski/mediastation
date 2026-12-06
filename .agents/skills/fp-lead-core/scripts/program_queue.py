@@ -4,7 +4,7 @@
 """Say which ticket of the program is built next, from the program queue and `next`.
 
   uv run program_queue.py --queue <file> --next <file> [--project-root <dir>]
-                          [--source backlog|epic-<slug>] [--started <ref> ...]
+                          [--output-folder <dir>] [--source backlog|epic-<slug>] [--started <ref> ...]
 
 The program queue (`fp-program-lead`, references/program-queue.md) is a Markdown file that the
 Program Lead writes in the brief folder. After an optional `# ` title, a header of `key: value`
@@ -30,21 +30,29 @@ initiative's epics and, under `backlog`, the backlog folder. The candidates are 
      `severity: P0` or `P1` (P0 first), in `next` order;
   3. the rest, the two sources interleaved: the backlog is due when
      epic starts >= (backlog_every - 1) * (backlog starts + 1); within a source, `next` order.
-     `backlog_every: 0` puts every epic row before the backlog rows.
+     `backlog_every: 0` puts every epic row before the backlog rows, 1 every backlog row first,
+     2 alternates.
 
 A start is a ticket merged on `master` after `since` (the first segment of its `Ticket:` trailer
-says `backlog` or not), a row `in_progress` now, or a `--started` ref. Each ranked ticket counts as
-one more start of its source for the ones below it.
+says `backlog` or not), a row `in_progress` now, or a `--started` ref. The counts are clamped to
+one period of the proportion, so starts made while one source had no ready row do not come back
+as a burst of the other. Each ranked ticket counts as one more start for the ones below it.
 
 `owner_running` says whether the Lead that builds the row has a running state file in the
-queue's folder (`lead_state.py`: `epic-<slug>-state.md`, `backlog-state.md`).
+queue's folder that is not overdue (`lead_state.py`: `epic-<slug>-state.md`, `backlog-state.md`).
+Each `running` entry carries `five_hour`, the last 5-hour utilization in `<ticket>-limits.jsonl`
+of that folder (null when none).
 
 With `--source`, `verdict` is for that Lead's first row in the order (`ticket`):
   none     the source has no ready row;
-  start    no row of a running Lead is ranked above it (serial mode: and no build runs);
+  start    no row of a running Lead is ranked above it (serial mode: and no build of a running
+           Lead runs);
   beside   parallel mode, rows of other running Leads are ranked above it (`ahead`): start it only
            when it can run beside each of them and each running build ("How many at once");
-  wait     serial mode, and a build runs or a row of another running Lead is ranked above it.
+  wait     serial mode, and a build of a running Lead runs or a row of another running Lead is
+           ranked above it;
+  error    `errors` is not empty (git log, the state files, or the backlog part of `next` could not
+           be read): start nothing.
 With no queue file, or `status: closed`, `active` is false and the verdict for a source with a
 ready row is `start`: the Lead works as with no queue.
 
@@ -63,11 +71,9 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-DEFAULT_MODE = "parallel"
-DEFAULT_BACKLOG_EVERY = 3
 URGENT_SEVERITIES = ("P0", "P1")
 KEY_LINE = re.compile(r"^([A-Za-z_][\w-]*):\s*(.*)$")
-SEVERITY = re.compile(r"^severity:\s*\"?(P\d)\"?\s*$", re.MULTILINE)
+SEVERITY = re.compile(r"^severity:\s*['\"]?([Pp]\d)\b", re.MULTILINE)
 
 
 def _lead_state():
@@ -111,6 +117,10 @@ def read_queue(path: Path) -> dict | None:
     return q
 
 
+def first_word(value: str | None) -> str:
+    return (value or "").split()[0].lower() if (value or "").split() else ""
+
+
 def rows(next_json: dict, state: str) -> list[dict]:
     """The rows of one state, epic rows first, then backlog rows, each with `source` and `key`."""
     out = []
@@ -146,16 +156,19 @@ def severity(row: dict, project_root: Path, output_folder: str, initiative: str,
         m = SEVERITY.search(leaf.read_text(encoding="utf-8", errors="replace").split("\n---", 1)[0])
     except OSError:
         return ""
-    return m.group(1) if m else ""
+    return m.group(1).upper() if m else ""
 
 
 def merged_starts(project_root: Path, since: str) -> tuple[dict, str | None]:
     counts = {"epic": 0, "backlog": 0}
     if not since:
         return counts, None
-    p = subprocess.run(["git", "log", "--first-parent", "--merges", f"{since}..master",
-                        "--format=%(trailers:key=Ticket,valueonly,separator=)"],
-                       cwd=project_root, capture_output=True, text=True, encoding="utf-8")
+    try:
+        p = subprocess.run(["git", "log", "--first-parent", "--merges", f"{since}..master",
+                            "--format=%(trailers:key=Ticket,valueonly,separator=)"],
+                           cwd=project_root, capture_output=True, text=True, encoding="utf-8")
+    except OSError as e:
+        return counts, f"git log {since}..master failed: {e}"
     if p.returncode != 0:
         return counts, f"git log {since}..master failed: {p.stderr.strip()[:200]}"
     for line in p.stdout.splitlines():
@@ -163,6 +176,29 @@ def merged_starts(project_root: Path, since: str) -> tuple[dict, str | None]:
         if t:
             counts["backlog" if t.split("/")[0] == "backlog" else "epic"] += 1
     return counts, None
+
+
+def clamp(counts: dict, every: int) -> dict:
+    """Keep the counts within one period of the proportion: no burst of either source."""
+    if every < 2:
+        return dict(counts)
+    e = min(counts["epic"], (every - 1) * (counts["backlog"] + 1))
+    return {"epic": e, "backlog": min(counts["backlog"], e // (every - 1))}
+
+
+def five_hour(folder: Path, ticket: str) -> float | None:
+    try:
+        lines = (folder / f"{ticket}-limits.jsonl").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        try:
+            u = (json.loads(line).get("five_hour") or {}).get("utilization")
+        except (ValueError, AttributeError):
+            continue
+        if u is not None:
+            return u
+    return None
 
 
 def kind(source: str) -> str:
@@ -201,11 +237,14 @@ def rank(candidates: list[dict], queue: dict, counts: dict, backlog_every: int, 
     return order
 
 
-def verdict(source: str, order: list[dict], running: list[dict], mode: str, active: bool) -> dict:
+def verdict(source: str, order: list[dict], running: list[dict], mode: str, active: bool,
+            errors: list[str]) -> dict:
     mine_i = next((i for i, r in enumerate(order) if r["source"] == source), None)
-    if mine_i is None:
+    mine = order[mine_i]["key"] if mine_i is not None else None
+    if errors:
+        return {"verdict": "error", "ticket": mine, "ahead": []}
+    if mine is None:
         return {"verdict": "none", "ticket": None, "ahead": []}
-    mine = order[mine_i]["key"]
     if not active:
         return {"verdict": "start", "ticket": mine, "ahead": []}
     ahead = [r["key"] for r in order[:mine_i] if r["source"] != source and r.get("owner_running")]
@@ -219,47 +258,63 @@ def verdict(source: str, order: list[dict], running: list[dict], mode: str, acti
 def build(queue_path: Path, next_json: dict, project_root: Path, source: str | None, started: list[str],
           output_folder: str) -> dict:
     queue = read_queue(queue_path)
-    active = bool(queue) and queue.get("status", "open").split()[0].lower() != "closed"
+    active = bool(queue) and first_word(queue.get("status")) != "closed"
     q = queue if active else {"pins": [], "urgent": []}
-    mode = (q.get("mode") or DEFAULT_MODE).split()[0].lower()
-    try:
-        every = int((q.get("backlog_every") or str(DEFAULT_BACKLOG_EVERY)).split()[0])
-    except ValueError:
-        every = DEFAULT_BACKLOG_EVERY
-    warnings = []
+    warnings: list[str] = []
+    errors: list[str] = []
+    mode = first_word(q.get("mode")) or "parallel"
     if mode not in ("parallel", "serial"):
         warnings.append(f"unknown mode {mode!r}: read as parallel")
         mode = "parallel"
+    every = 0
+    if active:
+        try:
+            every = int(first_word(q.get("backlog_every")))
+        except ValueError:
+            errors.append(f"backlog_every is not a number: {q.get('backlog_every')!r}")
+    backlog_part = next_json.get("backlog") or {}
+    if backlog_part.get("error") and (active or source == "backlog"):
+        errors.append(f"next: backlog: {backlog_part['error']}")
+
     candidates = rows(next_json, "ready_to_start")
-    in_progress = rows(next_json, "in_progress")
     extra = [r for r in candidates if any(s.lower() in names(r) for s in started)]
     for r in extra:
         candidates.remove(r)
-    running = in_progress + extra
+    running = rows(next_json, "in_progress") + extra
 
-    counts, err = merged_starts(project_root, q.get("since", "")) if active else ({"epic": 0, "backlog": 0}, None)
-    if err:
-        warnings.append(err)
+    counts = {"epic": 0, "backlog": 0}
+    if active:
+        counts, err = merged_starts(project_root, q.get("since", ""))
+        if err:
+            errors.append(err)
+        if not q.get("since"):
+            warnings.append("no `since` in the queue header: only the tickets in progress are counted")
     for r in running:
         counts[kind(r["source"])] += 1
+    counts = clamp(counts, every)
 
     initiative = next_json.get("folder", "")
-    backlog_folder = (next_json.get("backlog") or {}).get("folder", "backlog")
-    sev = {r["key"]: severity(r, project_root, output_folder, initiative, backlog_folder) for r in candidates}
-    order = rank(candidates, q, counts, every if active else 0, sev)
+    sev = {r["key"]: severity(r, project_root, output_folder, initiative, backlog_part.get("folder", "backlog"))
+           for r in candidates}
+    order = rank(candidates, q, counts, every, sev)
 
     owners: set[str] = set()
-    try:
-        state = _lead_state().scan(queue_path.parent, [], _now(), False)
-        for e in state["leads"]:
-            if e["kind"] == "backlog":
-                owners.add("backlog")
-            elif e["kind"] == "epic":  # epic-<slug>-state.md; the slug may keep its `epic-` prefix
-                owners.add(e["scope"] if e["scope"].startswith("epic-") else f"epic-{e['scope']}")
-    except Exception as e:  # a state folder that cannot be read: nobody counts as running
-        warnings.append(f"lead_state: {e}")
+    if active:
+        try:
+            state = _lead_state().scan(queue_path.parent, [], _now(), False)
+            for e in state["leads"]:
+                if e.get("overdue"):  # its watchdog should have woken it: a Lead that stopped
+                    continue
+                if e["kind"] == "backlog":
+                    owners.add("backlog")
+                elif e["kind"] == "epic":  # epic-<slug>-state.md; the slug may keep its `epic-` prefix
+                    owners.add(e["scope"] if e["scope"].startswith("epic-") else f"epic-{e['scope']}")
+        except Exception as e:
+            errors.append(f"lead_state: {e}")
     for r in order:
         r["owner_running"] = r["source"] in owners
+    # A build of a Lead that does not run (a stopped run) holds nobody back.
+    live = [r for r in running if r["source"] in owners or r["source"] == source]
 
     pins = []
     for pin in q.get("pins", []):
@@ -279,14 +334,16 @@ def build(queue_path: Path, next_json: dict, project_root: Path, source: str | N
             pins.append({**pin, "state": "not found"})
 
     out = {
-        "queue": str(queue_path), "active": active, "mode": mode, "backlog_every": every if active else 0,
-        "counts": counts, "running": [{"ticket": r["key"], "source": r["source"]} for r in running],
+        "queue": str(queue_path), "active": active, "mode": mode, "backlog_every": every,
+        "counts": counts,
+        "running": [{"ticket": r["key"], "source": r["source"], "owner_running": r["source"] in owners,
+                     "five_hour": five_hour(queue_path.parent, r["key"])} for r in running],
         "order": [{"ticket": r["key"], "source": r["source"], "title": r.get("title", ""), "why": r["why"],
                    "owner_running": r["owner_running"]} for r in order],
-        "pins_not_ready": pins, "warnings": warnings,
+        "pins_not_ready": pins, "warnings": warnings, "errors": errors,
     }
     if source:
-        out["for"] = {"source": source, **verdict(source, order, running, mode, active)}
+        out["for"] = {"source": source, **verdict(source, order, live, mode, active, errors)}
     return out
 
 

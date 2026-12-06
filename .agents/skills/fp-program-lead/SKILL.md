@@ -26,23 +26,17 @@ Only one of your child Leads is an Initiative Lead (`{core}/SKILL.md`, "How many
 
 ## The backlog
 
-The standalone tickets of the backlog folder are built by the Backlog Lead (`fp-backlog-lead`), not by an initiative. On activation, each time an Initiative Lead hands off its initiative closed, and when the user pins a backlog ticket ("The program queue"), read `uv run {core}/scripts/phase.py --project-root {project-root} --scope backlog`. When its `open` list is not empty or its `state` is `needs-acceptance-plan`, and no Backlog Lead runs, launch it once at that point, beside the Initiative Lead: brief opening with "Use the `fp-backlog-lead` skill for this task: invoke it before doing anything else, as Backlog Lead", the run's `Mode:` line, the `Program queue:` line and this session as its parent; title `Backlog lead: backlog`, the `backlog-lead` route.
+The standalone tickets of the backlog folder are built by the Backlog Lead (`fp-backlog-lead`), not by an initiative. On activation, each time an Initiative Lead hands off its initiative closed, and when the user pins a backlog ticket, read `uv run {core}/scripts/phase.py --project-root {project-root} --scope backlog`. When its `open` list is not empty or its `state` is `needs-acceptance-plan`, and no Backlog Lead runs, launch it once at that point: brief opening with "Use the `fp-backlog-lead` skill for this task: invoke it before doing anything else, as Backlog Lead", the run's `Mode:` line, the `Program queue:` line when the queue is open, and this session as its parent; title `Backlog lead: backlog`, the `backlog-lead` route. With `{workflow.live_checks}` false it runs beside the Initiative Lead, under the program queue; with it true, launch it before the next Initiative Lead and wait for its handoff.
 
 The brief also says whether an Initiative Lead runs beside it, from `list_spawned_sessions` at the launch (on activation, one from an earlier invocation can still work), because the Backlog Lead changes the architecture only when none runs.
 
-On its handoff go on with the initiative, whatever it left open (blocked tickets, an acceptance that waits for the user): it runs once per point, so a backlog that cannot move does not hold the program.
+Its handoff does not hold the initiative, whatever it left open (blocked tickets, an acceptance that waits for the user): it runs once per point, so a backlog that cannot move does not hold the program.
+
+The Initiative Lead's brief opens with "Use the `fp-initiative-lead` skill for this task: invoke it before doing anything else, as Initiative Lead of `<initiative>`", carries the user's idea, the decisions already taken for it, the `Program queue:` line when the queue is open, and this session as its parent; title `Initiative lead: <initiative>`, the `initiative-lead` route.
 
 ## The program queue
 
-You decide which ticket of the program starts next; the Epic and Backlog Leads still launch, merge and close their tickets. Read `references/program-queue.md` fully before you open the queue or write a pin. In short:
-
-- **Open** the queue, `{workflow.briefs_folder}/program-queue.md`, when an Initiative Lead and a Backlog Lead run at the same time: write its header (`since` from `git rev-parse master` in the main checkout, `mode` and `backlog_every` from `{workflow.program_queue}`, `mode: serial` while `{workflow.live_checks}` is true), put `Program queue: <path>` in the brief of the Lead you launch, and send that line once to each child Lead already in flight. The file is the one thing you write yourself, outside the repository, as your state file.
-- **A pin.** The user's "build <ticket> next" goes under `## Pins`, dated and `(user)`; it applies to the next start, never to a ticket in build.
-- **Urgent.** A ticket that a handoff or the user names as blocking the gate or CI goes under `## Urgent`, dated, `(auto)` or `(user)`. A bug with `severity: P0` or `P1` is urgent with no line.
-- **What is next.** To answer the user, run `next` with no folder through the wrapper (`{core}/references/tickets.md`), then `uv run {core}/scripts/program_queue.py --queue <path> --next <its JSON file> --project-root {project-root}`; `pins_not_ready` names a pin that waits, and why.
-- **Close** it (`status: closed`) when the run ends: every initiative done, or the run stops for the user with no Lead in flight.
-
-The Initiative Lead's brief opens with "Use the `fp-initiative-lead` skill for this task: invoke it before doing anything else, as Initiative Lead of `<initiative>`", carries the user's idea, the decisions already taken for it, and this session as its parent; title `Initiative lead: <initiative>`, the `initiative-lead` route.
+You decide which ticket of the program starts next; the Epic and Backlog Leads still launch, merge and close their tickets. The queue is `{workflow.briefs_folder}/program-queue.md`, the one file you write yourself. Open it when an Initiative Lead and a Backlog Lead run at the same time, or on the user's first "build <ticket> next", which is a pin. A ticket that a handoff or the user names as blocking the gate or CI is urgent. Close it when the run ends. Read `references/program-queue.md` fully before you open the queue, write a pin or an urgent line, or answer "what is next".
 
 ## The Process Lead
 

@@ -171,13 +171,88 @@ class ProgramQueueTest(unittest.TestCase):
     def test_started_ref_counts_as_running(self):
         self.write_queue()
         out = self.run_q(next_json([erow(1), erow(2)], [brow(7)]), source=EPIC, started=["4.1"])
-        self.assertEqual(out["running"], [{"ticket": "4.1", "source": EPIC}])
+        self.assertEqual([(r["ticket"], r["source"]) for r in out["running"]], [("4.1", EPIC)])
         self.assertEqual(out["for"]["ticket"], "4.2")
 
     def test_none_when_the_source_has_no_ready_row(self):
         self.write_queue()
         out = self.run_q(next_json([erow(1)], []), source="backlog")
         self.assertEqual(out["for"]["verdict"], "none")
+
+    def test_queue_file_with_bom_and_crlf(self):
+        self.write_queue(pins=["backlog-7"])
+        text = self.queue.read_text(encoding="utf-8").replace("\n", "\r\n")
+        self.queue.write_bytes(b"\xef\xbb\xbf" + text.encode("utf-8"))
+        out = self.run_q(next_json([erow(1)], [brow(7)]))
+        self.assertTrue(out["active"])
+        self.assertEqual(self.order(out)[0], ("backlog-7", "pin 2026-12-06 (user)"))
+
+    def test_empty_status_line_reads_as_open(self):
+        self.write_queue(status="")
+        self.assertTrue(self.run_q(next_json([erow(1)]))["active"])
+
+    def test_backlog_error_in_next_is_an_error_verdict(self):
+        self.write_queue()
+        nj = next_json([erow(1)])
+        nj["backlog"] = {"folder": "backlog", "error": "malformed leaf"}
+        out = self.run_q(nj, source="backlog")
+        self.assertEqual(out["for"]["verdict"], "error")
+        self.assertIn("next: backlog: malformed leaf", out["errors"])
+
+    def test_bad_since_is_an_error_verdict(self):
+        self.write_queue(since="0123456789abcdef0123456789abcdef01234567")
+        out = self.run_q(next_json([erow(1)]), source=EPIC)
+        self.assertEqual(out["for"]["verdict"], "error")
+        self.assertTrue(out["errors"][0].startswith("git log"))
+
+    def test_missing_backlog_every_is_an_error(self):
+        self.write_queue(backlog_every="")
+        self.assertEqual(self.run_q(next_json([erow(1)]), source=EPIC)["for"]["verdict"], "error")
+
+    def test_epic_leaf_severity_and_p0_before_p1(self):
+        leaves = self.root / "_bmad-output" / "initiative-x" / "tickets" / EPIC / "tickets"
+        leaves.mkdir(parents=True)
+        (leaves / "bug-e.md").write_text("---\ntype: bug\nseverity: 'p1' # gate\n---\n", encoding="utf-8")
+        (self.root / "_bmad-output" / "backlog" / "bug-9.md").write_text("---\nseverity: P0\n---\n",
+                                                                         encoding="utf-8")
+        self.write_queue()
+        out = self.run_q(next_json([erow(1), erow(2, type="bug", file="bug-e.md")], [brow(9)]))
+        self.assertEqual(self.order(out)[:2], [("backlog-9", "urgent: bug P0"), ("4.2", "urgent: bug P1")])
+
+    def test_overdue_lead_is_not_running(self):
+        (self.briefs / f"epic-{EPIC}-state.md").write_text(
+            "session: s\nstatus: running\nnext_watchdog: 2020-01-01 10:00\n", encoding="utf-8")
+        self.write_queue(pins=["4.1"])
+        out = self.run_q(next_json([erow(1)], [brow(7)]), source="backlog")
+        self.assertEqual(out["for"]["verdict"], "start")
+
+    def test_burst_is_clamped_to_one_period(self):
+        self.write_queue()
+        for i in range(1, 7):
+            self.merge(f"initiative-x/epic-a/4.{i}")
+        out = self.run_q(next_json([erow(7), erow(8)], [brow(1), brow(2), brow(3)]))
+        self.assertEqual([o["ticket"] for o in out["order"]],
+                         ["backlog-1", "4.7", "4.8", "backlog-2", "backlog-3"])
+
+    def test_backlog_every_one_puts_backlog_first(self):
+        self.write_queue(backlog_every="1")
+        out = self.run_q(next_json([erow(1)], [brow(7), brow(8)]))
+        self.assertEqual([o["ticket"] for o in out["order"]], ["backlog-7", "backlog-8", "4.1"])
+
+    def test_serial_ignores_a_build_of_a_lead_that_does_not_run(self):
+        (self.briefs / "backlog-state.md").unlink()
+        self.write_queue(mode="serial")
+        out = self.run_q(next_json([erow(1)], backlog_in_progress=[brow(9)]), source=EPIC)
+        self.assertEqual(out["for"]["verdict"], "start")
+        self.assertFalse(out["running"][0]["owner_running"])
+
+    def test_running_entry_carries_last_five_hour(self):
+        (self.briefs / "4.1-limits.jsonl").write_text(
+            '{"event": "start", "five_hour": {"utilization": 30.0}}\n'
+            '{"event": "end", "five_hour": {"utilization": 61.0}}\n{"event": "x"}\n', encoding="utf-8")
+        self.write_queue()
+        out = self.run_q(next_json([erow(2)], in_progress=[erow(1)]))
+        self.assertEqual(out["running"][0]["five_hour"], 61.0)
 
     def test_cli_bad_next_file_exits_2_and_good_one_prints_json(self):
         bad = self.briefs / "next.json"
