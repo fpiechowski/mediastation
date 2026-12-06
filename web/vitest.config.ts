@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 
 // Testy logiki shella bez DOM i Reacta (focus.ts, tileView.ts), renderToStaticMarkup (Tile.tsx) i PageRuntime
 // (moduły TS z fałszywym window, a bundle.test.ts buduje IIFE esbuildem i wykonuje go jak host): środowisko node.
@@ -14,5 +14,7 @@ export default defineConfig({
     // Tile.test.tsx czyta reguły linii kafelka z tokens.css (`?raw`), a Vitest domyślnie podaje każdy CSS jako pusty.
     css: { include: [/tokens\.css/] },
     include: ['shell/src/**/*.test.{ts,tsx}', 'page/**/*.test.ts', 'contracts/*.test.ts'],
+    // L3 (AD-19) starts a headless Edge: its `*.edge.test.ts` files run only through `npm run test:edge` (vitest.edge.config.ts).
+    exclude: [...configDefaults.exclude, '**/*.edge.test.ts'],
   },
 });

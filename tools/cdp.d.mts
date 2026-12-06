@@ -5,6 +5,17 @@ export type CdpMode = 'fixture' | 'account-manual';
 
 export const CDP_MODES: readonly CdpMode[];
 
+/** One entry of the list of targets (`/json/list`). */
+export interface CdpTarget {
+  id: string;
+  type: string;
+  url: string;
+  webSocketDebuggerUrl?: string;
+}
+
+/** The page target by the rule of DW-409: `about:blank`, else the first page outside `edge://` and `devtools://`. Throws when there is none. */
+export function selectPageTarget(targets: readonly CdpTarget[]): CdpTarget;
+
 export interface CdpOptions {
   /** Only for the mode `fixture`: the key names (the `code` of `Input.dispatchKeyEvent`) that the client may send. */
   trustedKeys?: readonly string[];
@@ -23,7 +34,8 @@ export interface CdpSocket {
 }
 
 export class Cdp {
-  static open(url: string, mode: CdpMode, options?: CdpOptions): Promise<Cdp>;
+  /** `timeoutMs` rejects an open whose handshake does not end in time and asks its socket to close. */
+  static open(url: string, mode: CdpMode, options?: CdpOptions, limits?: { timeoutMs?: number }): Promise<Cdp>;
   constructor(ws: CdpSocket, mode: CdpMode, options?: CdpOptions);
   readonly mode: CdpMode;
   readonly closed: Promise<void>;

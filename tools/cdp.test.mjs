@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { CDP_MODES, Cdp } from './cdp.mjs';
+import { CDP_MODES, Cdp, selectPageTarget } from './cdp.mjs';
 
 const GATE = { patterns: [{ urlPattern: '*' }] };
 
@@ -310,6 +310,39 @@ test('Cdp.open: a missing mode and a mode outside the list reject before a socke
   });
 });
 
+// A server that takes the upgrade request and then either stays silent (`silent`) or drops the connection (`drop`).
+async function withStalledServer(behavior, run) {
+  const sockets = new Set();
+  const server = createServer();
+  server.on('upgrade', (_req, socket) => {
+    sockets.add(socket);
+    socket.on('error', () => {});
+    if (behavior === 'drop') socket.destroy();
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    await run(`ws://127.0.0.1:${server.address().port}/`);
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+  }
+}
+
+test('Cdp.open: timeoutMs rejects a handshake that never ends', async () => {
+  await withStalledServer('silent', async (url) => {
+    const started = Date.now();
+    await assert.rejects(Cdp.open(url, 'fixture', {}, { timeoutMs: 200 }), /did not open in 200 ms/);
+    assert.ok(Date.now() - started < 5_000);
+  });
+});
+
+test('Cdp.open: a connection that closes before the handshake ends rejects the open', async () => {
+  await withStalledServer('drop', async (url) => {
+    await assert.rejects(Cdp.open(url, 'fixture'), /ws (error|closed before open)/);
+  });
+});
+
 test('Cdp.open, account-manual: an ordinary command goes through and is answered; Runtime.enable and Input.* never reach the server', async () => {
   await withServer(async (server) => {
     server.answers.set('Page.navigate', { frameId: 'F1' });
@@ -477,4 +510,30 @@ test('Cdp.evaluate: the frames of both lengths cross the fake server, and an exc
     cdp.close();
     await cdp.closed;
   });
+});
+
+// ── The choice of the page target (DW-409) ─────────────────────────────────
+
+const page = (url, id = url) => ({ id, type: 'page', url });
+
+test('selectPageTarget: about:blank wins over edge://, devtools:// and https:// pages, in any order', () => {
+  const blank = page('about:blank');
+  const lists = [
+    [page('edge://sync-confirmation-dialog/'), blank, page('devtools://devtools/bundled/inspector.html'), { id: 'bg', type: 'background_page', url: 'chrome-extension://x/bg.html' }, { id: 'sw', type: 'service_worker', url: 'about:blank' }],
+    [page('https://www.netflix.com/browse'), blank],
+    [blank, page('https://www.netflix.com/browse')],
+  ];
+  for (const list of lists) assert.equal(selectPageTarget(list), blank);
+});
+
+test('selectPageTarget: without about:blank the first page outside edge:// and devtools:// wins', () => {
+  const wanted = page('https://example.test/a');
+  const list = [page('edge://sync-confirmation-dialog/'), page('devtools://devtools/x'), wanted, page('https://example.test/b')];
+  assert.equal(selectPageTarget(list), wanted);
+});
+
+test('selectPageTarget: no page target, or a list that is no array, is an error that names the count', () => {
+  const nonPages = [{ id: 'bg', type: 'background_page', url: 'about:blank' }, { id: 'sw', type: 'service_worker', url: 'https://x.test/' }];
+  for (const list of [[], nonPages, [page('edge://sync-confirmation-dialog/'), page('devtools://devtools/x')]]) assert.throws(() => selectPageTarget(list), new RegExp(`among ${list.length} targets`));
+  for (const list of [undefined, null, 'about:blank', { type: 'page', url: 'about:blank' }]) assert.throws(() => selectPageTarget(list), /must be an array/);
 });
