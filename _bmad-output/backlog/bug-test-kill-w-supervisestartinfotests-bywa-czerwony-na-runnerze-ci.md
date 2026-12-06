@@ -12,7 +12,7 @@ risk: low
 severity: P2
 tracker_id: "MED-91"
 remote: "nimbalyst://MED-91"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Test `SuperviseStartInfoTests.Kill_ends_the_process_of_the_child_and_leaves_the_processes_under_it_alive` bywa czerwony na runnerze CI

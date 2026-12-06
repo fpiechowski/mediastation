@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-90"
 remote: "nimbalyst://MED-90"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Build `rc` sprawdza prawdziwy `config\` urządzenia bez uruchamiania aplikacji (`--check-config`)

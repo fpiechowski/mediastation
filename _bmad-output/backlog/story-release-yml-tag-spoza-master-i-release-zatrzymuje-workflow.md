@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-89"
 remote: "nimbalyst://MED-89"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # `release.yml`: tag spoza `master` i `release/*` zatrzymuje workflow, a wydanie stabilne jest jawnie „latest”
