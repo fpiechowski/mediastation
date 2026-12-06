@@ -3,14 +3,14 @@ title: 'L3 Netflix: tytuł, okno modalne i ekran odtwarzania (title, modal, watc
 type: feature
 ticket: '10'
 created: '2026-12-06'
-status: ready-for-dev
+status: built
 baseline_revision: 'b1259439aa3fa9c2ace91ff57785c879644213e1'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -78,10 +78,10 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/page/drivers/netflix/fixtures/layout.css` -- dodać `a[data-uia="play-button"] { display: inline-block; width: 120px; height: 40px; }` i `[data-uia="titleCard--container"] { display: block; width: 240px; height: 60px; }`; jedno zdanie w komentarzu nagłówka: akcje modalu w linii, treść modalu pod nimi, po jednej w linii. -- bez reguły przycisku ring w modalu nie staje na `play-button` (sonda 1).
-- [ ] `web/page/edge/netflix-detail.edge.test.ts` -- nowy plik: przypadki z tabeli „Przypadki i pozycje mapy” (Design Notes), lokalne pomocniki w stylu 4.9 (`start(file, path?)`, `screenOf`, `expectRing`, `key`, `bodyOf`, sondy `RingProbe` modalu, karty i panelu), zastępniki z macierzy, przypadek bez Edge „screens.json gives each fixture of this file the screen that its cases expect”; komentarz nagłówka pliku jak w 4.9 (co sprawdza, czego nie). -- verify (1), (3).
-- [ ] `tools/l3-mutation.test.mjs` -- piąty test „removing the play button of the modal gives a red ring case”: `makeFolder` z `['modal.html']` i zmianą `modal.html` (usuwa każdy `<a data-uia="play-button" …></a>`, asercja: usunięto ≥ 1), `runTracer` z `-t` tytułu zestawu `modal.html` na `page/edge/netflix-detail.edge.test.ts`; asercje z macierzy (komunikat ringu dopasowany dokładnie, nie `/ring/i`); komentarz nagłówka pliku. -- verify (2).
-- [ ] Ten plan -- komendy, kody wyjścia, commit, czasy (krok `npm-test-edge` i przyrost bramki), liczby przypadków na plik, logi i czerwone testy w `## Verification`; przegląd verify (3) i zamknięcie pozycji mapy w Implementation Notes.
+- [x] `web/page/drivers/netflix/fixtures/layout.css` -- dodać `a[data-uia="play-button"] { display: inline-block; width: 120px; height: 40px; }` i `[data-uia="titleCard--container"] { display: block; width: 240px; height: 60px; }`; jedno zdanie w komentarzu nagłówka: akcje modalu w linii, treść modalu pod nimi, po jednej w linii. -- bez reguły przycisku ring w modalu nie staje na `play-button` (sonda 1).
+- [x] `web/page/edge/netflix-detail.edge.test.ts` -- nowy plik: przypadki z tabeli „Przypadki i pozycje mapy” (Design Notes), lokalne pomocniki w stylu 4.9 (`start(file, path?)`, `screenOf`, `expectRing`, `key`, `bodyOf`, sondy `RingProbe` modalu, karty i panelu), zastępniki z macierzy, przypadek bez Edge „screens.json gives each fixture of this file the screen that its cases expect”; komentarz nagłówka pliku jak w 4.9 (co sprawdza, czego nie). -- verify (1), (3).
+- [x] `tools/l3-mutation.test.mjs` -- piąty test „removing the play button of the modal gives a red ring case”: `makeFolder` z `['modal.html']` i zmianą `modal.html` (usuwa każdy `<a data-uia="play-button" …></a>`, asercja: usunięto ≥ 1), `runTracer` z `-t` tytułu zestawu `modal.html` na `page/edge/netflix-detail.edge.test.ts`; asercje z macierzy (komunikat ringu dopasowany dokładnie, nie `/ring/i`); komentarz nagłówka pliku. -- verify (2).
+- [x] Ten plan -- komendy, kody wyjścia, commit, czasy (krok `npm-test-edge` i przyrost bramki), liczby przypadków na plik, logi i czerwone testy w `## Verification`; przegląd verify (3) i zamknięcie pozycji mapy w Implementation Notes.
 
 **Acceptance Criteria:**
 - Given gałąź z całą zmianą na ALDER, when biegnie `npm run test:edge -- --reporter=default --reporter=json "--outputFile.json=<plik>"` w `web/`, then kod 0, każdy przypadek `netflix-detail.edge.test.ts` ma `passed`, a `node tools/l3-fixture-cases.mjs <plik>` daje `executed` ≥ 4 dla `modal.html`, `title.html` i `watch-audio-subtitle.html` i brak linii `L3 FIXTURE-UNKNOWN`.
@@ -91,9 +91,39 @@ deferred: []
 
 ## Implementation Notes
 
+Dev 4.10 (bmad-build-auto, route `full`, ALDER B760 Pro RS/D4, Windows 11 Home, 2026-12-06). Baza `b1259439aa3fa9c2ace91ff57785c879644213e1`; kod w commicie `acc0e193`, poprawka review w następnym commicie tej gałęzi.
+
+- `layout.css`: dwie reguły z planu (`a[data-uia="play-button"]` 120 × 40, `[data-uia="titleCard--container"]` block 240 × 60) i jedno zdanie w komentarzu nagłówka.
+- `netflix-detail.edge.test.ts`: 15 przypadków z Edge i 1 bez Edge, w układzie z Design Notes. Lokalne pomocniki (`start`, `screenOf`, `nextScreen`, `expectRing`, `key`, `bodyOf`, `textOf`, `countOf`, `clicksOn`, zastępniki `countClicks` i `closeRemovesModal`) są powtórzone z pliku 4.9, jak zdecydował plan (pozycja dla ticketu 15). Nowy pomocnik `ringWhenSet`: panel audio i napisów dostaje ring na ticku runtime, nie w chwili komunikatu `screen`, więc przypadek czeka w stronie na ring (stan z górnym limitem 10 s, bez stałego czasu, DW-463). Ring modalu stoi od razu po `screen` i nie potrzebuje go.
+- Odchylenia od planu (dwa, oba w granicach przypadku): (1) po `left` w panelu audio i napisów przypadek sprawdza kolumnę (`rowIndex`), nie położenie `left`: kolumny leżą jedna pod drugą w niestylowanym zrzucie (obie mają `left` 48), więc sprawdzenie `left` z planu było błędne; (2) przypadek `history.back` zamykający modal stoi w zestawie `modal.html` (jeden plik), nie w osobnym zestawie.
+- Wynik pozycji mapy (mapę zmienia tylko ticket 14): `check-netflix-screens#3` (modal): przypadki ekranu `modal`, Back z jednym klikiem `CLOSE` i `history.back`; `check-netflix-screens#4` (title): przypadki ekranu `title` i Back z `browse`; część `modal` pozycji `check-netflix-screens#6`: przypadek modal → `watch` → Back → modal; `check-netflix-dpad#7`: przypadek karta → OK → modal → strzałki w modalu → Back → ring na tej samej karcie (ten sam `id`). Część `watch` pozycji `#6` zostaje dla ticketu 16.
+- Przegląd verify (3), brak treści jednego zrzutu w asercjach: plik nie zawiera `aria-label`, `href`, tytułów, nazw ścieżek audio ani napisów ani stałych liczb elementów; liczby elementów idą z DOM (`countOf`, `rowSize`), literały to selektory drivera, adresy `/title/1` i `/watch/1` oraz nazwy ekranów z `screens.json`.
+- Błędu drivera nie znaleziono. Nowych wpisów DW: brak.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-06 — Review pass
+- verdicts: 17 findings — high 0, medium 0, low 12, false 5, maybe-false 0 (rows below; lens: Blind Hunter 10, Edge Case Hunter 6, Verification Gap 0, Intent Alignment 1 opis)
+- findings:
+  - `[low]` `[reject]` (BH) regex `play-button` wymaga pustego `<a>` z `data-uia` jako pierwszym atrybutem — zrzut jest stały w repo (dopasowanie sprawdzone); przy zmienionym zrzucie test pada głośno na asercji „musi mieć co najmniej jeden przycisk”; ten sam wzorzec ma test 4.9; poprawka to nowa logika dla przypadku, którego nikt nie pokazał.
+  - `[low]` `[reject]` (BH) test ujemny jest sprzężony z komunikatem `expectRing` — plan każe dopasować komunikat dokładnie, a nie `/ring/i`; sprzężenie jest zamierzone.
+  - `[false]` `[reject]` (BH) test ujemny pokrywa tylko jeden selektor — verify (2) ticketu żąda jednego przypadku ujemnego na `modal.html`; więcej mutacji wykracza poza intencję.
+  - `[low]` `[reject]` (BH) `nextScreen` zależy od tożsamości obiektów i liczników 1, 2 — działa (przypadki zielone w trzech biegach), `messages` zwraca te same obiekty; podwójna emisja `screen` to hipoteza bez dowodu.
+  - `[low]` `[reject]` (BH) `ringWhenSet`: rAF, cichy limit, lokalny pomocnik — limit kończy się komunikatem `ring.count 0` w `expectRing`, czytelnym; lokalność pomocników to decyzja planu (ticket 15).
+  - `[false]` `[reject]` (BH) komentarz arkusza obiecuje więcej niż reguły — pozostałe akcje i treść mają rozmiar z reguł `button, [role="button"]` (`span role=button`, `button`), co sprawdził też lens Verification Gap; długa linia komentarza to kosmetyka.
+  - `[low]` `[reject]` (BH) luki pokrycia (Back bez modalu, OK na pozycji panelu, panel bez zaznaczenia) — to zachowanie L2 albo poza planem (Design Notes „Wyprowadzenie z L2”); intencja nie wymaga ich w L3.
+  - `[false]` `[reject]` (BH) zbędny `describe` ze `screens.json` — przypadek bez Edge jest wymagany przez plan i zadanie 2 (jak w 4.9).
+  - `[false]` `[reject]` (BH) Back panelu zależy od miejsca zdarzeń wyjścia — przypadek zielony; zdarzenia wyjścia idą na panelu (plan, Design Notes), a test mierzy właśnie to.
+  - `[low]` `[reject]` (BH) `run` na poziomie modułu bez zamknięcia poprzedniego — żaden przypadek nie woła `start` dwa razy; wzorzec jak w 4.9.
+  - `[low]` `[reject]` (EC) ostatni element kolumny wybrany albo jedna kolumna — zależy od innego zrzutu niż ten w repo; poprawka dodaje gałęzie; zrzut `watch-audio-subtitle.html` jest stały.
+  - `[low]` `[patch]` (EC) ring przycisku panelu czytany raz po `back` bez czekania na tick — pod obciążeniem (DW-463) możliwy fałszywy czerwony; poprawka: `ringWhenSet(current, BAR_PROBE)` (jedna linia), zastosowana.
+  - `[low]` `[reject]` (EC) „brak ringu” czytany raz po `screen` — `onBack` zdejmuje ring synchronicznie, a `browse` bez klawisza go nie stawia; wynik deterministyczny.
+  - `[low]` `[reject]` (EC) `listedScreen` czyta `screens.json` z repo, nie z `MS_FIXTURE_DIR` — ta sama pomoc jest w 4.9; test mutacji też liczy według `screens.json` z repo.
+  - `[low]` `[reject]` (EC) regex `play-button` — jak pierwszy wiersz BH.
+  - `[false]` `[reject]` (EC) komunikat testu ujemnego byłby „not on one element” — sprawdzone w biegu: ring stoi na `add-to-my-list` (count 1), komunikat to „the ring is not on a play”.
+  - `[low]` `[reject]` (IA) opis, nie zalecenie: przejścia ekranów to zastępniki serwisu, driver mierzy się na własnej powierzchni — to decyzja planu (Design Notes, zastępniki jak w 4.9), a luka tekstu AD-19 jest w `Open`.
 
 ## Design Notes
 
@@ -156,6 +186,15 @@ Razem 15 przypadków z Edge i 1 bez Edge. Na plik (`executed`): `modal.html` 7, 
 - (1) `npm run test:edge -- --reporter=default --reporter=json "--outputFile.json=...\4.10-plan-edge.vitest.json"`: kod 0, 41 s, 3 pliki, 44 testy `passed`; `l3-fixture-cases.mjs`: `modal.html`, `title.html`, `watch-audio-subtitle.html` po 0 `executed`; `4.10-plan-test-1.log`. Brak czerwonych testów.
 - (2) `node --test tools/l3-mutation.test.mjs`: kod 0, 4 `pass`, 0 `fail`, 18,5 s; `4.10-plan-test-2.log`. Brak czerwonych testów.
 
+**Record dev (ALDER B760 Pro RS/D4, Windows 11 Home, 2026-12-06; logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):**
+- Bieg 1, commit `acc0e19370d2530951b96bbc4040be6a80f81d79`: `npm run test:edge` (JSON `4.10-dev-edge.vitest.json`) kod 0, 4 pliki, 60 testów `passed`, 56,0 s testów (log `4.10-dev-test-1.log`); `node tools/l3-fixture-cases.mjs` kod 0: `modal.html` 7, `title.html` 4, `watch-audio-subtitle.html` 5, `browse.html` 10 `executed`, brak `L3 FIXTURE-UNKNOWN`.
+- Bieg 2, ten sam commit: `node --test tools/l3-mutation.test.mjs` kod 0, 5 `pass`, 0 `fail`, 23,9 s (`4.10-dev-test-2.log`); nowy test ujemny: usunięto 1 przycisk, przypadek ringu `failed` z „the ring is not on a play”, przypadek ekranu `passed`, `modal.html` `executed` 5.
+- Bieg 3, ten sam commit: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.10` kod 0, `GATE PASS`, 1258 s ściany (z czekaniem na zamek `Local\MediaStation.Gate`: inny bieg bramki, ticket 4.13), suma kroków 1128,3 s (log `4.10-dev-test-3.log`); `npm-typecheck` 2,2 s, `npm-test` 17,4 s, `dotnet-test` 144,0 s (`--filter "Category!=Desktop"`), `npm-test-edge` 64,6 s, `selftests` 482,1 s; linie `DOTNET passed=6339 failed=0 skipped=0 desktopExcluded=110`, `RUNNER vitest-edge passed=60 failed=0 skipped=0`, `RUNNER node passed=114 failed=0 skipped=0`, `RUNNER vitest passed=2476`, `CHECKS runs=14 failed=0 deferred=0`, `EDGE version=158.0.4370.61`, `MAP covered=2 live-only=252 gap=31`. Procesy `msedge.exe` z `ms-l3-edge-*` po bramce: 0.
+- Poprawka z przeglądu (jedna linia w `netflix-detail.edge.test.ts`: `ringWhenSet` dla przycisku panelu) i ponowne biegi na commicie poprawki: `npm run test:edge` kod 0, 60 `passed`, 54,0 s (`4.10-dev-test-4.log`, JSON `4.10-dev-edge2.vitest.json`; liczby na plik te same); `node --test tools/l3-mutation.test.mjs` kod 0, 5 `pass` (`4.10-dev-test-5.log`). Bramki nie powtarzano: poprawka dotyczy jednej linii pliku `*.edge.test.ts`, który bramka biegnie w kroku `npm-test-edge` (powtórzony wyżej).
+- Czerwone testy: brak w żadnym biegu.
+- Przyrost czasu bramki (zatwierdzony w Notes epiki): `npm-test-edge` ok. +15 s (testy 41 s → 54–56 s w jednym biegu), `selftests` ok. +5,5 s (test mutacji 18,5 s → 23,9 s); razem ok. +20 s wobec bazy planu (szacunek planu +25 s). Suma kroków bramki 1128,3 s wobec 1156,4 s z 4.9: niższa, bo obciążenie maszyny różni się między biegami; przyrost czystego kroku widać tylko w pomiarach pojedynczych kroków.
+- `git diff --stat b1259439aa3fa9c2ace91ff57785c879644213e1`: `layout.css`, `netflix-detail.edge.test.ts`, `tools/l3-mutation.test.mjs` i ten plan.
+
 ## Auto Run Result
 
 Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `b1259439aa3fa9c2ace91ff57785c879644213e1`, 2026-12-06.
@@ -166,3 +205,15 @@ Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after pla
 - Czas bramki: szacunek ok. +25 s (`npm-test-edge` ok. +20 s, `selftests` ok. +5 s); pomiar robi dev.
 - Braki tekstu AD (do `Open`, bez zmiany AD): (1) AD-19 nie opisuje zastępników serwisu w stronie (usunięcie modalu i panelu, `pushState`/`popstate`, podmiana `body`) jako sposobu na przejście ekranów w jednym dokumencie; (2) AD-19 mówi „inne `Runtime.evaluate` harnessu służą tylko do asercji na DOM”, a przypadki L3 dają bodźce w stronie (jak w 4.9); (3) AD-19 „Układ fixture'ów” wymienia „stałe rozmiary”, a arkusz ma `display: block` treści modalu (miejsce, nie ukrycie).
 - `followup_review_recommended: false` (ustawia go tylko Finalize kroku 4). `warnings`: brak. `deferred`: brak; nowe wpisy DW: brak.
+
+### Dev (bmad-build-auto, route `full`, review `thorough`), 2026-12-06, ALDER
+
+Status: built.
+
+- Zmiana: nowy plik `web/page/edge/netflix-detail.edge.test.ts` (15 przypadków z Edge i 1 bez Edge: `modal` 5, trzy przypadki w jednym dokumencie, `title` 4, panel audio i napisów 4), dwie reguły `layout.css` i piąty test `tools/l3-mutation.test.mjs` (usunięcie `play-button` w kopii `modal.html` daje czerwony przypadek ringu przy zielonym przypadku ekranu).
+- Pliki: `web/page/drivers/netflix/fixtures/layout.css` (dwie reguły rozmiaru i zdanie w nagłówku), `web/page/edge/netflix-detail.edge.test.ts` (nowy), `tools/l3-mutation.test.mjs` (piąty test), ten plan.
+- Przegląd: 4 soczewki (Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment), 17 wierszy w dzienniku: zastosowana 1 poprawka (`patch`, `low`: ring przycisku panelu czeka na stan przez `ringWhenSet`), 0 odroczonych, 16 odrzuconych z powodem w dzienniku. `followup_review_recommended: false`: poprawek `high` 0, `medium` 0.
+- Weryfikacja: patrz „Record dev” w `## Verification`: `test:edge` 60 `passed`, test mutacji 5 `pass`, bramka `GATE PASS` (`vitest-edge passed=60 failed=0 skipped=0`). Pozycje żywe: `not-applicable`, powód `live checks off`.
+- Czas bramki: przyrost ok. +20 s (`npm-test-edge` +15 s, `selftests` +5,5 s). Nie ma wpisu DW-410.
+- Ryzyka: (1) przypadki panelu audio i napisów zależą od ringu stawianego na ticku runtime; `ringWhenSet` czeka na stan, ale pod dużym obciążeniem (DW-463) limit 10 s strony może się skończyć; (2) przejścia ekranów to zastępniki serwisu, więc L3 nie sprawdza prawdziwego zamknięcia modalu i zmiany adresu (DW-229): to zachowanie Netflixa.
+- Open (do Ticket Lead): braki tekstu AD-19, bez zmiany AD: (1) AD-19 nie opisuje zastępników serwisu w stronie jako sposobu na przejście ekranów w jednym dokumencie; (2) AD-19 mówi „inne `Runtime.evaluate` harnessu służą tylko do asercji na DOM”, a przypadki L3 dają bodźce w stronie (jak w 4.9); (3) AD-19 „Układ fixture'ów” wymienia „stałe rozmiary”, a arkusz ma `display: block` treści modalu. Powtórzone pomocniki z 4.9 (ok. 40 linii) to pozycja dla ticketu 15. `process:` brak. Sesje własne: brak (cztery subagenty przeglądu).

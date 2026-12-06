@@ -588,7 +588,7 @@ fixtureSuite(['watch-audio-subtitle.html'], 'L3 detail: watch-audio-subtitle.htm
       JSON.stringify(exits),
     ).toEqual([]);
     expect(await countOf(current, PANEL)).toBe(0);
-    const buttonRing = await ringState(current, BAR_PROBE);
+    const buttonRing = await ringWhenSet(current, BAR_PROBE);
     expectRing(buttonRing, 'panelButton');
 
     // The bar: right to the next button and left back to the panel button.
