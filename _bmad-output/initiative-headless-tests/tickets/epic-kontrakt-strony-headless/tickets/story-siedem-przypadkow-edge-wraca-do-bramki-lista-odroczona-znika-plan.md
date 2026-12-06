@@ -3,7 +3,7 @@ title: 'Siedem przypadków Edge wraca do bramki: lista odroczona znika, SKIP = F
 type: feature
 ticket: '7'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: 'b635c44149c3d7fc6878a8124ac880864b6415f7'
 route: full
 route_source: pinned

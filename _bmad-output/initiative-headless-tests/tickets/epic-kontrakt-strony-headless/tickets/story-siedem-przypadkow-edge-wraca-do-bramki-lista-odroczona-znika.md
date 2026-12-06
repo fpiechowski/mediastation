@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-79"
 remote: "nimbalyst://MED-79"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Siedem przypadków Edge wraca do bramki: lista odroczona znika, SKIP = FAIL (zamyka DW-409)
