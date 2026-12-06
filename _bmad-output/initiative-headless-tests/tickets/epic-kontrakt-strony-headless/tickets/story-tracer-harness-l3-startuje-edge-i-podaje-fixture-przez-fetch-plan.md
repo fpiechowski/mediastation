@@ -3,7 +3,7 @@ title: 'Tracer: harness L3 startuje Edge i podaje fixture przez Fetch'
 type: feature
 ticket: '3'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: 'd0bfa82292a5fdf8fdda16d33a416b7dad6f4f95'
 route: full
 route_source: pinned

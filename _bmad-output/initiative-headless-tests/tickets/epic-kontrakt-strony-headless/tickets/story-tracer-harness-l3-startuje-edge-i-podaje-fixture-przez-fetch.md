@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-75"
 remote: "nimbalyst://MED-75"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Tracer: harness L3 startuje Edge i podaje fixture przez Fetch
