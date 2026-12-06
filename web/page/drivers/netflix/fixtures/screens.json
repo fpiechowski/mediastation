@@ -1,0 +1,21 @@
+[
+  { "file": "browse-progress-row.html", "screen": "browse", "probe": false },
+  { "file": "browse.html", "screen": "browse", "probe": true },
+  { "file": "error.html", "screen": "error", "probe": false },
+  { "file": "limit.html", "screen": "limit", "probe": false },
+  { "file": "login.html", "screen": "error", "probe": false },
+  { "file": "modal.html", "screen": "modal", "probe": true },
+  { "file": "profiles.html", "screen": "profiles", "probe": true },
+  { "file": "search.html", "screen": "search", "probe": true },
+  { "file": "title.html", "screen": "title", "probe": true },
+  { "file": "watch-audio-subtitle.html", "screen": "watch", "probe": false },
+  { "file": "watch-bar.html", "screen": "watch", "probe": false },
+  { "file": "watch-episodes.html", "screen": "watch", "probe": false },
+  { "file": "watch-next-episode.html", "screen": "watch", "probe": false },
+  { "file": "watch-series-end.html", "screen": "watch", "probe": false },
+  { "file": "watch-skip-intro.html", "screen": "watch", "probe": false },
+  { "file": "watch-speed.html", "screen": "watch", "probe": false },
+  { "file": "watch-still-watching.html", "screen": "watch", "probe": false },
+  { "file": "watch-volume.html", "screen": "watch", "probe": false },
+  { "file": "watch.html", "screen": "watch", "probe": false }
+]

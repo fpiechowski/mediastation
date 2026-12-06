@@ -5,6 +5,13 @@
 // The file is outside `tsc` (tsconfig.json: exclude): it needs the API of Node and the project has no `@types/node`.
 // Vitest transpiles it. Only `*.edge.test.ts` files import it (run by `npm run test:edge`); `npm test` does not touch them.
 //
+// The injection and the transport are those of the host (AD-7, AD-19): `openFixture` registers the bundle `web/page/dist/runtime.js`
+// in the wrapper of `BrowserLaunch.BuildInitScript`, the binding `__msBridge` is added after the gate and again after every navigation
+// of the main frame (`BrowserHost.Cdp.cs`, `BrowserHost.PageMessages.cs`), `deliver` sends an envelope with `Runtime.evaluate`, and a
+// `trustedKey` message of the page gets a `keyDown` and a `keyUp` only for a key of the list of the host. The expression of `deliver` and the
+// parameters of the keys are not written here: they come from `web/contracts/host/host-literals.json` (made by `npm run contracts`).
+// The page gets the sheet `fixtures/layout.css` of the driver through `Fetch` at `<origin>/__ms-l3/layout.css`: only size and place.
+//
 // The harness waits for an event or for a state (the port file, `/json/list`, `Page.loadEventFired`, the `exit` of the process, the list
 // of the processes of the profile), each with an upper limit, never for a fixed time as the condition (DW-463).
 import { execFileSync, spawn } from 'node:child_process';
@@ -13,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Cdp, selectPageTarget } from '../../../tools/cdp.mjs';
+import type { DispatchKeyParams, HostLiterals } from '../../contracts/host-literals';
 
 export interface EdgeLaunchOptions {
   /** The path of `msedge.exe`. Without it, the first existing one of `edgeCandidates()`. */
@@ -35,6 +43,16 @@ export interface OpenFixtureOptions {
   url?: string;
   /** Changes the text of the fixture before it is served. */
   edit?: (html: string) => string;
+  /** The folder with the fixture files and `layout.css`. Default: `fixtures/` of the driver. */
+  fixturesDir?: string;
+}
+
+/** An envelope that the page sent through the binding, as the page wrote it (parsed). */
+export interface PageMessage {
+  v: number;
+  type: string;
+  id: string | null;
+  payload: any;
 }
 
 export interface RequestRecord {
@@ -76,7 +94,21 @@ export interface EdgeRun {
   children: ChildRecord[];
   /** Every error of a send in the handlers of the harness (a failed `Fetch` of a child target, a failed decision). */
   errors: string[];
+  /** Every message of the page (the binding), parsed, in order of arrival. A payload that is no JSON goes to `errors`. */
+  messages: PageMessage[];
+  /** The parameters of every `Input.dispatchKeyEvent` that the harness sent for a `trustedKey` message: a `keyDown`, then a `keyUp`. */
+  dispatchedKeys: DispatchKeyParams[];
+  /** The key of every `trustedKey` message that is not on the list of the host. No input is sent for it. */
+  rejectedKeys: string[];
   openFixture(options: OpenFixtureOptions): Promise<string>;
+  /** The first message (also one that came before the call) for which `predicate` is true. Wakes on a message; fails at the limit. */
+  waitMessage(predicate: (message: PageMessage) => boolean, timeoutMs?: number): Promise<PageMessage>;
+  /** Sends an envelope like the host: one `Runtime.evaluate`. Returns the value of the expression (the result of the page: `handled`, ...). */
+  deliver(envelope: unknown): Promise<unknown>;
+  /** Sends an `action` envelope (`{ key, repeat }`) with a new id. Returns the id and the result of `deliver`. */
+  sendAction(key: string, repeat?: boolean): Promise<{ id: string; result: unknown }>;
+  /** Waits until every call that the harness did not await has an answer (a decision of `Fetch`, a key, the binding). */
+  settle(): Promise<void>;
   /** Waits for `Target.targetDestroyed` of this target. */
   waitTargetClosed(targetId: string, timeoutMs?: number): Promise<void>;
   /** Idempotent. Closes Edge and removes the folder of the run; throws when a process or the folder stays. */
@@ -87,6 +119,17 @@ const DEFAULTS = { portFileTimeoutMs: 30_000, targetTimeoutMs: 15_000, loadTimeo
 const FIXTURE_PATTERNS = [{ urlPattern: '*' }];
 const AUTO_ATTACH = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 const DRIVERS_DIR = fileURLToPath(new URL('../drivers/', import.meta.url));
+const HOST_LITERALS_FILE = fileURLToPath(new URL('../../contracts/host/host-literals.json', import.meta.url));
+const RUNTIME_FILE = fileURLToPath(new URL('../dist/runtime.js', import.meta.url));
+
+/** `PageProtocol.BindingName` of the host (`PageMessages.cs`). A test of the sources checks that the two agree. */
+export const BINDING_NAME = '__msBridge';
+/** The event of the transport (AD-7): the host writes it in the suffix of `deliver` and in the config of the bundle. */
+export const DELIVER_EVENT = '__msDeliver';
+/** `BrowserLaunch.PageConfigParameter`: the name of the parameter of the wrapper that the bundle reads. */
+export const PAGE_CONFIG_PARAMETER = '__msPageConfig';
+/** The sheet of the fixtures: the page asks for it at this path under the origin of the fixture (AD-19). */
+export const LAYOUT_PATH = '/__ms-l3/layout.css';
 
 function pause(ms: number): Promise<void> {
   return new Promise((done) => setTimeout(done, ms));
@@ -141,6 +184,31 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** The literals of the host transport (AD-19). A missing file is an error that names the file and the command, never a skip. */
+export function readHostLiterals(path: string = HOST_LITERALS_FILE): HostLiterals {
+  if (!existsSync(path)) throw new Error(`host-literals.json not found: ${path}; run \`npm run contracts\` in web/`);
+  return JSON.parse(readFileSync(path, 'utf8')) as HostLiterals;
+}
+
+/** The bundle of the page, as `npm run build:page` writes it. A missing file is an error that names the file and the command. */
+export function readRuntimeSource(path: string = RUNTIME_FILE): string {
+  if (!existsSync(path)) throw new Error(`runtime.js not found: ${path}; run \`npm run build:page\` in web/`);
+  return readFileSync(path, 'utf8');
+}
+
+/** The script of `Page.addScriptToEvaluateOnNewDocument`: the same text as `BrowserLaunch.BuildInitScript`, with the pointer policy `blocked`. */
+export function buildInitScript(runtimeSource: string, { service, driverVersion }: { service: string; driverVersion: string | null }): string {
+  const config = JSON.stringify({ binding: BINDING_NAME, deliverEvent: DELIVER_EVENT, service, driverVersion, pointer: 'blocked' });
+  return `(function (${PAGE_CONFIG_PARAMETER}) {\n${runtimeSource}\n})(${config});`;
+}
+
+/** Adds the link to the sheet before the first `<body` (case does not matter), or at the start when the text has none. */
+export function withLayoutLink(html: string, sheetUrl: string): string {
+  const link = `<link rel="stylesheet" href="${sheetUrl}">`;
+  const at = html.search(/<body/i);
+  return at < 0 ? link + html : html.slice(0, at) + link + html.slice(at);
+}
+
 /** Starts headless Edge and returns the run. A failure of any step cleans up the process and the folder before it throws. */
 export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeRun> {
   const limits = { ...DEFAULTS, ...Object.fromEntries(Object.entries(options).filter(([key, value]) => key in DEFAULTS && value !== undefined)) } as typeof DEFAULTS;
@@ -151,6 +219,10 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   // The path is checked before the folder of the run exists, so a missing Edge leaves nothing behind.
   const edgePath = options.edgePath === undefined ? findEdge() : options.edgePath;
   if (!existsSync(edgePath)) throw new Error(`msedge.exe not found: ${edgePath}`);
+  // The files of the host and of the bundle are read before Edge starts: a missing one fails here, with nothing to clean up.
+  const { deliver: deliverLiterals, trustedPageKeys } = readHostLiterals();
+  const { prefix: deliverPrefix, suffix: deliverSuffix } = deliverLiterals;
+  const runtimeSource = readRuntimeSource();
 
   const runDir = mkdtempSync(join(options.tempRoot ?? tmpdir(), 'ms-l3-edge-'));
   const profileDir = join(runDir, 'profile');
@@ -161,11 +233,17 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   const closedTargets: string[] = [];
   const children: ChildRecord[] = [];
   const errors: string[] = [];
+  const messages: PageMessage[] = [];
+  const dispatchedKeys: DispatchKeyParams[] = [];
+  const rejectedKeys: string[] = [];
+  const messageWaiters = new Set<() => void>();
   const pendingCalls = new Set<Promise<unknown>>();
   const destroyed = new Set<string>();
   const destroyedWaiters = new Map<string, Array<() => void>>();
   const loadWaiters: Array<() => void> = [];
-  let fixture: { url: string; body: string } | null = null;
+  // `sheetUrl` and `css`: the sheet of the fixture; `css` is null when the folder has no `layout.css` (the request then fails).
+  let fixture: { url: string; body: string; sheetUrl: string; css: string | null } | null = null;
+  let initScriptId: string | null = null;
   let cdp: any = null;
   let gateOpen = false;
   let exitInfo: { code: number | null; signal: string | null; error?: unknown } | null = null;
@@ -318,25 +396,71 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     const startLimit = { timeoutMs: limits.targetTimeoutMs };
     const callLimit = { timeoutMs: limits.loadTimeoutMs };
     // The limit of the open asks its own socket to close, so no late client opens after the open lost to the limit.
-    cdp = await Cdp.open(selected.webSocketDebuggerUrl, 'fixture', {}, { timeoutMs: limits.targetTimeoutMs });
+    // The keys that the client lets through as input are the keys of the host (`trustedPageKeys`): the list is not written here.
+    cdp = await Cdp.open(selected.webSocketDebuggerUrl, 'fixture', { trustedKeys: Object.keys(trustedPageKeys) }, { timeoutMs: limits.targetTimeoutMs });
 
     // Listeners first, before the command that the events answer.
     cdp.on('Fetch.requestPaused', (params: any, sessionId?: string) => {
-      const fulfil = sessionId === undefined && params.resourceType === 'Document' && fixture !== null && params.request.url === fixture.url;
-      requests.push({ url: params.request.url, resourceType: params.resourceType, sessionId, decision: fulfil ? 'fulfill' : 'fail' });
-      const call = fulfil
-        ? cdp.send(
-            'Fetch.fulfillRequest',
-            {
-              requestId: params.requestId,
-              responseCode: 200,
-              responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }],
-              body: Buffer.from(fixture!.body, 'utf8').toString('base64'),
-            },
-            callLimit,
-          )
-        : cdp.send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'BlockedByClient' }, { sessionId, ...callLimit });
-      track(call, `${fulfil ? 'fulfill' : 'fail'} ${params.request.url}`);
+      // Two requests of the page get an answer: the document of the fixture and, when the folder has one, its sheet.
+      const served =
+        sessionId !== undefined || fixture === null
+          ? null
+          : params.resourceType === 'Document' && params.request.url === fixture.url
+            ? { type: 'text/html; charset=utf-8', text: fixture.body }
+            : params.resourceType === 'Stylesheet' && params.request.url === fixture.sheetUrl && fixture.css !== null
+              ? { type: 'text/css; charset=utf-8', text: fixture.css }
+              : null;
+      requests.push({ url: params.request.url, resourceType: params.resourceType, sessionId, decision: served !== null ? 'fulfill' : 'fail' });
+      const call =
+        served !== null
+          ? cdp.send(
+              'Fetch.fulfillRequest',
+              {
+                requestId: params.requestId,
+                responseCode: 200,
+                responseHeaders: [{ name: 'Content-Type', value: served.type }],
+                body: Buffer.from(served.text, 'utf8').toString('base64'),
+              },
+              callLimit,
+            )
+          : cdp.send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'BlockedByClient' }, { sessionId, ...callLimit });
+      track(call, `${served !== null ? 'fulfill' : 'fail'} ${params.request.url}`);
+    });
+    // The binding does not pass to a new document without `Runtime.enable` (AD-1): the host adds it again after every navigation of the
+    // main frame (a frame without a session and without `parentId`), and so does the harness. A failure goes to `errors`.
+    cdp.on('Page.frameNavigated', (params: any, sessionId?: string) => {
+      if (sessionId !== undefined || params.frame?.parentId !== undefined) return;
+      track(cdp.send('Runtime.addBinding', { name: BINDING_NAME }, callLimit), 'addBinding after navigation');
+    });
+    // A message of the page. The record of a `trustedKey` (the key sent or rejected) is made here, in the listener, before the keys
+    // are sent, so a test that waits for the message finds the record. A key of the list gets its `keyDown` and `keyUp` one after the other.
+    cdp.on('Runtime.bindingCalled', (params: any, sessionId?: string) => {
+      if (sessionId !== undefined || params.name !== BINDING_NAME) return;
+      let parsed: PageMessage;
+      try {
+        parsed = JSON.parse(params.payload) as PageMessage;
+      } catch (error) {
+        errors.push(`binding payload is no JSON: ${message(error)}`);
+        return;
+      }
+      // `null` or a number is JSON, but no envelope: it goes to the errors, so a wait on `message.type` never reads a hole.
+      if (parsed === null || typeof parsed !== 'object') {
+        errors.push(`binding payload is no envelope: ${String(params.payload).slice(0, 80)}`);
+        return;
+      }
+      messages.push(parsed);
+      if (parsed.type === 'trustedKey') {
+        const key = parsed.payload?.key;
+        if (typeof key === 'string' && Object.hasOwn(trustedPageKeys, key)) {
+          const { keyDown, keyUp } = trustedPageKeys[key]!;
+          dispatchedKeys.push(keyDown, keyUp);
+          track(cdp.send('Input.dispatchKeyEvent', keyDown, callLimit), `key down ${key}`);
+          track(cdp.send('Input.dispatchKeyEvent', keyUp, callLimit), `key up ${key}`);
+        } else {
+          rejectedKeys.push(String(key));
+        }
+      }
+      for (const wake of [...messageWaiters]) wake();
     });
     cdp.on('Target.targetCreated', (params: any) => {
       const info = params.targetInfo;
@@ -379,17 +503,32 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     gateOpen = true;
     await cdp.send('Target.setDiscoverTargets', { discover: true }, startLimit);
     await cdp.send('Target.setAutoAttach', AUTO_ATTACH, startLimit);
+    // The order of the host (`BrowserHost.Cdp.cs`): the binding, then `Page.enable`, then the script (in `openFixture`).
+    await cdp.send('Runtime.addBinding', { name: BINDING_NAME }, startLimit);
     await cdp.send('Page.enable', {}, startLimit);
     const product = (await cdp.send('Browser.getVersion', {}, startLimit)).product as string;
     const version = product.slice(product.lastIndexOf('/') + 1);
     console.log(`EDGE version=${version}`);
 
-    const openFixture = async ({ driver, file = 'browse.html', url, edit }: OpenFixtureOptions): Promise<string> => {
+    const openFixture = async ({ driver, file = 'browse.html', url, edit, fixturesDir }: OpenFixtureOptions): Promise<string> => {
       const driverDir = join(DRIVERS_DIR, driver);
-      const manifest = JSON.parse(readFileSync(join(driverDir, 'manifest.json'), 'utf8')) as { startUrl: string };
-      const original = readFileSync(join(driverDir, 'fixtures', file), 'utf8');
-      const body = edit === undefined ? original : edit(original);
-      fixture = { url: url ?? manifest.startUrl, body };
+      const manifest = JSON.parse(readFileSync(join(driverDir, 'manifest.json'), 'utf8')) as { service: string; startUrl: string; driverVersion: string };
+      const folder = fixturesDir ?? join(driverDir, 'fixtures');
+      const original = readFileSync(join(folder, file), 'utf8');
+      const fixtureUrl = url ?? manifest.startUrl;
+      const sheetUrl = new URL(LAYOUT_PATH, fixtureUrl).href;
+      const sheetFile = join(folder, 'layout.css');
+      const edited = edit === undefined ? original : edit(original);
+      const body = withLayoutLink(edited, sheetUrl);
+      fixture = { url: fixtureUrl, body, sheetUrl, css: existsSync(sheetFile) ? readFileSync(sheetFile, 'utf8') : null };
+      // The script of the page runs in every new document, as in the host; the one of an earlier open of this run goes first,
+      // so the runtime is never started twice in a document.
+      if (initScriptId !== null) {
+        await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: initScriptId }, callLimit);
+        initScriptId = null;
+      }
+      const source = buildInitScript(runtimeSource, { service: manifest.service, driverVersion: manifest.driverVersion });
+      initScriptId = (await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source }, callLimit)).identifier as string;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const wake = (): void => {
         clearTimeout(timer);
@@ -447,7 +586,48 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         });
       });
 
-    return { cdp, args, port, profileDir, runDir, version, pid: child.pid as number, requests, closedTargets, children, errors, openFixture, waitTargetClosed, close };
+    // Wakes on a message, not on a clock; the limit only ends a wait that no message answers (DW-463).
+    const waitMessage = (predicate: (message: PageMessage) => boolean, timeoutMs = limits.loadTimeoutMs): Promise<PageMessage> =>
+      new Promise((done, fail) => {
+        const check = (): boolean => {
+          const found = messages.find(predicate);
+          if (found === undefined) return false;
+          drop();
+          done(found);
+          return true;
+        };
+        const drop = (): void => {
+          clearTimeout(timer);
+          messageWaiters.delete(wake);
+        };
+        const wake = (): void => {
+          check();
+        };
+        const timer = setTimeout(() => {
+          drop();
+          fail(new Error(`no page message for the predicate in ${timeoutMs} ms; got: ${messages.map((m) => m.type).join(', ') || '(none)'}`));
+        }, timeoutMs);
+        if (check()) return;
+        messageWaiters.add(wake);
+        void cdp.closed.then(() => {
+          drop();
+          fail(new Error('the CDP socket closed before the page message'));
+        });
+      });
+
+    // The same call as the host: the prefix, the envelope as a JS string literal, the suffix. The value is the result of the page.
+    const deliver = async (envelope: unknown): Promise<unknown> => {
+      const reply = await cdp.send('Runtime.evaluate', { expression: deliverPrefix + JSON.stringify(JSON.stringify(envelope)) + deliverSuffix, returnByValue: true, silent: true }, callLimit);
+      if (reply.exceptionDetails) throw new Error(`deliver failed: ${reply.exceptionDetails.exception?.description?.slice(0, 200) ?? reply.exceptionDetails.text}`);
+      return reply.result.value;
+    };
+    let actionCount = 0;
+    const sendAction = async (key: string, repeat = false): Promise<{ id: string; result: unknown }> => {
+      const id = `l3-a${++actionCount}`;
+      return { id, result: await deliver({ v: 1, type: 'action', id, payload: { key, repeat } }) };
+    };
+
+    return { cdp, args, port, profileDir, runDir, version, pid: child.pid as number, requests, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, waitMessage, deliver, sendAction, settle, waitTargetClosed, close };
   } catch (error) {
     try {
       await close();

@@ -8,10 +8,34 @@ import { findForbidden } from './fixture-guard';
 
 const root = join(process.cwd(), 'page/drivers');
 
+// The two files of the L3 harness (AD-19, 4.4): the layout sheet and the list of the fixtures. Only these two names, only directly in `<driver>/fixtures/`.
+const HARNESS_FILES = ['layout.css', 'screens.json'];
+const isHarnessFile = (path: string): boolean => {
+  const parts = path.split(sep);
+  return parts.length === 3 && parts[1] === 'fixtures' && HARNESS_FILES.includes(parts[2]!);
+};
+
+// Every layout.css under drivers/: the sheet holds only size and place, so no address, no import and no `//`.
+const layoutSheets = readdirSync(root, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && entry.name === 'layout.css')
+  .map((entry) => relative(root, join(entry.parentPath, entry.name)));
+/** What a sheet must not hold: a load from the network and a way to hide an element (AD-19). */
+function findLayoutProblems(css: string): string[] {
+  const problems: string[] = [];
+  if (/url\(/i.test(css)) problems.push('url(');
+  if (/@import/i.test(css)) problems.push('@import');
+  if (css.includes('//')) problems.push('//');
+  if (/display\s*:\s*none/i.test(css)) problems.push('display: none');
+  if (/visibility/i.test(css)) problems.push('visibility');
+  return problems;
+}
+
 const fixtures = readdirSync(root, { recursive: true, withFileTypes: true })
   .filter((entry) => entry.isFile())
   .map((entry) => relative(root, join(entry.parentPath, entry.name)))
   // Każdy HTML pod drivers/ może być zrzutem strony, także poza fixtures/, a w fixtures/ liczy się każdy plik.
+  // Exception of AD-19: two files of the L3 harness lie directly in `fixtures/` (a closed list of names); any other file is still an error.
+  .filter((path) => !isHarnessFile(path))
   .filter((path) => {
     const lower = path.toLowerCase();
     return lower.endsWith('.html') || lower.split(sep).slice(0, -1).includes('fixtures');
@@ -47,6 +71,39 @@ describe('fixture-guard: każdy HTML pod drivers/ i każdy plik w fixtures/', ()
     const handMade = ['limit', 'error'].includes(screen) || handMadeFiles.includes(basename(path));
     const marker = handMade ? /^<!-- Odtworzone ręcznie ze struktury / : new RegExp(`^<!-- Zrzut oczyszczony: ${screen}, `);
     expect(readFileSync(join(root, path), 'utf8')).toMatch(marker);
+  });
+});
+
+describe('fixture-guard: the layout.css sheet and the screens.json list (AD-19, 4.4)', () => {
+  it('the list of the fixture files holds neither of the two harness files', () => {
+    expect(fixtures.filter((path) => HARNESS_FILES.includes(basename(path)))).toEqual([]);
+  });
+
+  it('the exception is exactly two names directly in <driver>/fixtures/', () => {
+    const at = (...parts: string[]) => parts.join(sep);
+    expect(isHarnessFile(at('netflix', 'fixtures', 'layout.css'))).toBe(true);
+    expect(isHarnessFile(at('netflix', 'fixtures', 'screens.json'))).toBe(true);
+    for (const other of [at('netflix', 'fixtures', 'notes.json'), at('netflix', 'fixtures', 'Layout.css'), at('netflix', 'fixtures', 'sub', 'layout.css'), at('netflix', 'layout.css'), at('netflix', 'fixtures', 'layout.css.bak')]) {
+      expect(isHarnessFile(other), other).toBe(false);
+    }
+  });
+
+  it('there is at least one layout.css sheet', () => {
+    expect(layoutSheets).not.toHaveLength(0);
+  });
+
+  it.each(layoutSheets)('%s holds only size and place', (path) => {
+    expect(findLayoutProblems(readFileSync(join(root, path), 'utf8'))).toEqual([]);
+  });
+
+  it.each([
+    ['url(', 'a { background: url(x.png); }'],
+    ['@import', '@import "x.css";'],
+    ['//', 'a { width: 1px; } // x'],
+    ['display: none', 'a { display: none; }'],
+    ['visibility', 'a { visibility: hidden; }'],
+  ])('a sheet with %s does not pass', (problem, css) => {
+    expect(findLayoutProblems(css)).toContain(problem);
   });
 });
 

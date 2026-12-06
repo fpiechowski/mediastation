@@ -1,10 +1,11 @@
 // L3 (AD-19): the harness on the fixture of the Netflix driver, in a real headless Edge. The file is outside `tsc` (see harness.ts).
 // Run by `npm run test:edge`. A missing `msedge.exe` fails these tests; none of them skips.
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { edgeProcessesOf, findEdge, launchEdge, type EdgeRun } from './harness';
+import { BINDING_NAME, buildInitScript, DELIVER_EVENT, edgeProcessesOf, findEdge, launchEdge, readHostLiterals, readRuntimeSource, withLayoutLink, type EdgeRun } from './harness';
 
 const SERVICE_IMAGE = 'https://www.netflix.com/l3-probe-image.png';
 const SERVICE_FRAME = 'https://www.netflix.com/l3-probe-frame';
@@ -46,8 +47,10 @@ describe('L3 harness: the fixture under the origin of the service', () => {
     expect(await run.cdp.evaluate("document.querySelectorAll('[data-uia]').length")).toBe(expectedCount);
 
     const fulfilled = run.requests.filter((request) => request.decision === 'fulfill');
-    expect(fulfilled).toHaveLength(1);
+    // The document of the fixture and its sheet (4.4); nothing else is fulfilled.
+    expect(fulfilled).toHaveLength(2);
     expect(fulfilled[0]).toMatchObject({ url: 'https://www.netflix.com/browse', resourceType: 'Document', sessionId: undefined });
+    expect(fulfilled[1]).toMatchObject({ url: 'https://www.netflix.com/__ms-l3/layout.css', resourceType: 'Stylesheet', sessionId: undefined });
     for (const url of [SERVICE_IMAGE, SERVICE_FRAME, FOREIGN_FRAME]) expect(run.requests.find((request) => request.url === url)?.decision, url).toBe('fail');
     expect(run.requests.find((request) => request.url === SERVICE_IMAGE)?.resourceType).toBe('Image');
     expect(run.errors).toEqual([]);
@@ -148,5 +151,66 @@ describe('L3 harness: a start that cannot work is a failure, and it cleans up', 
     const root = newRoot();
     await expect(launchEdge({ edgePath: process.execPath, tempRoot: root })).rejects.toThrow(/exited \(code \d+.*DevToolsActivePort/);
     expect(readdirSync(root)).toEqual([]);
+  });
+
+  it('rejects a missing host-literals.json or runtime.js with the file and the command, and does not skip', () => {
+    const root = newRoot();
+    const literals = join(root, 'no-such', 'host-literals.json');
+    expect(() => readHostLiterals(literals)).toThrow(literals);
+    expect(() => readHostLiterals(literals)).toThrow('npm run contracts');
+    const runtime = join(root, 'no-such', 'runtime.js');
+    expect(() => readRuntimeSource(runtime)).toThrow(runtime);
+    expect(() => readRuntimeSource(runtime)).toThrow('npm run build:page');
+  });
+});
+
+// The sources: no Edge. The harness has no copy of what the host owns (AD-19): the expression of `deliver` and the parameters of the keys are
+// read from the file `host-literals.json`. The wrapper of the script is the one thing that the file does not hold, so it is copied, and these
+// checks read the C# sources and the golden text of the host: a change on one side only fails here.
+describe('L3 harness: the sources agree with the host', () => {
+  const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
+  const read = (path: string): string => readFileSync(join(repoRoot, path), 'utf8');
+  const harness = read('web/page/edge/harness.ts');
+  const literals = readHostLiterals();
+
+  it('has no own copy of the expression of deliver or of the key parameters', () => {
+    // Written as pieces: this file must not hold the texts either.
+    for (const text of ['deliver.' + 'prefix', 'deliver.' + 'suffix', 'dispatch' + 'Event(', 'windowsVirtual' + 'KeyCode', 'nativeVirtual' + 'KeyCode', 'const d={' + 'json:']) {
+      expect(harness.includes(text), text).toBe(false);
+    }
+    for (const name of Object.keys(literals.trustedPageKeys)) {
+      for (const quote of ["'", '"', '`']) expect(harness.includes(`${quote}${name}${quote}`), `${quote}${name}${quote}`).toBe(false);
+    }
+  });
+
+  it('reads the transport from the file: the suffix has the event, the keys are the three of the page', () => {
+    expect(literals.deliver.suffix).toContain(`'${DELIVER_EVENT}'`);
+    expect(Object.keys(literals.trustedPageKeys).sort()).toEqual(['ArrowLeft', 'ArrowRight', 'Space']);
+  });
+
+  it('has the wrapper of BrowserLaunch.BuildInitScript and the binding name of the host', () => {
+    const launch = read('src/MediaStation.App/Hosts/Browser/BrowserLaunch.cs');
+    expect(launch).toContain('PageConfigParameter = "__msPageConfig"');
+    expect(launch).toContain('$"(function ({PageConfigParameter}) {{\\n{runtimeSource}\\n}})({config});"');
+    const keys = ['["binding"]', '["deliverEvent"]', '["service"]', '["driverVersion"]', '["pointer"]'].map((key) => launch.indexOf(key));
+    expect(keys.every((at) => at >= 0), 'every config key is in BrowserLaunch.cs').toBe(true);
+    expect([...keys].sort((a, b) => a - b)).toEqual(keys);
+    expect(read('src/MediaStation.Core/Contracts/PageMessages.cs')).toContain(`BindingName = "${BINDING_NAME}"`);
+    expect(BINDING_NAME).toBe('__msBridge');
+    expect(DELIVER_EVENT).toBe('__msDeliver');
+  });
+
+  it('builds the same script as the golden text of the host test', () => {
+    const golden = read('tests/MediaStation.Core.Tests/BrowserHostTests.Launch.cs');
+    expect(golden).toContain('"(function (__msPageConfig) {\\n// banner\\n(() => { go(__msPageConfig); })();\\n\\n})({\\"binding\\":\\"__msBridge\\",\\"deliverEvent\\":\\"__msDeliver\\",\\"service\\":\\"netflix\\",\\"driverVersion\\":\\"0.0.0\\",\\"pointer\\":\\"blocked\\"});"');
+    expect(buildInitScript('// banner\n(() => { go(__msPageConfig); })();\n', { service: 'netflix', driverVersion: '0.0.0' })).toBe(
+      '(function (__msPageConfig) {\n// banner\n(() => { go(__msPageConfig); })();\n\n})({"binding":"__msBridge","deliverEvent":"__msDeliver","service":"netflix","driverVersion":"0.0.0","pointer":"blocked"});',
+    );
+  });
+
+  it('puts the link of the sheet before the first body, in any case, or at the start', () => {
+    const link = '<link rel="stylesheet" href="https://x.test/__ms-l3/layout.css">';
+    expect(withLayoutLink('<html><BODY a>x</BODY>', 'https://x.test/__ms-l3/layout.css')).toBe(`<html>${link}<BODY a>x</BODY>`);
+    expect(withLayoutLink('<p>x</p>', 'https://x.test/__ms-l3/layout.css')).toBe(`${link}<p>x</p>`);
   });
 });

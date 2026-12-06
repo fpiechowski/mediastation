@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-76"
 remote: "nimbalyst://MED-76"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Tracer: wstrzyknięcie bundla, transport hosta i jedna asercja na fixture'ze Netflixa
