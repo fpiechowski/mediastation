@@ -35,6 +35,8 @@ const SUGGESTION = 'a[data-uia="search-suggestion-item-link"]';
 const SUGGESTIONS = '[data-uia="suggestion-list-section"]';
 const HOME_LINK = 'a[data-uia="nav-home"]';
 const CONTINUE = 'button[data-uia="continue-button"]';
+// A move between two rows keeps the column: the middle of the card moves less than this (px, the limit of the L2 tests and of the live check).
+const MAX_COLUMN_DRIFT_PX = 150;
 
 // The ring on a card of a row, with the right button of that row and a title card of that row.
 const ROW_PROBE: RingProbe = { selectors: { card: CARD, header: `${NAV} *` }, row: { container: ROW, item: CARD }, inRow: { right: RIGHT_BUTTON, progress: PROGRESS_CARD } };
@@ -96,13 +98,15 @@ function expectRing(ring: RingState, kind: string): void {
   expect(ring.count, `the ring is not on one element: ${describeRing(ring)}`).toBe(1);
   expect(ring.matches[kind], `the ring is not on a ${kind}: ${describeRing(ring)}`).toBe(true);
   expect(ringInWindow(ring), `the ring is not in the window: ${describeRing(ring)}`).toBe(true);
+  // The rows clip their track (layout.css), so putting the ring in view never scrolls the document sideways.
+  expect(ring.scrollX, `the document scrolled sideways: ${describeRing(ring)}`).toBe(0);
 }
 
 /** `expect` on a key: the page answers `handled` and reports the target. */
 async function key(current: EdgeRun, name: string, probe: RingProbe): Promise<{ target: string | undefined; ring: RingState }> {
-  const step = await act(current, name);
+  const step = await act(current, name, probe);
   expect(step.result, `deliver of ${name}`).toBe('handled');
-  return { target: step.target, ring: await ringState(current, probe) };
+  return { target: step.target, ring: step.ring };
 }
 
 /** The text between `<body` and `</body>` of a fixture of the source of the run: what the replacement of the gate puts in the page. */
@@ -252,6 +256,8 @@ fixtureSuite(['browse.html'], 'L3 browsing: browse.html', () => {
     await screenOf(current);
     const first = await key(current, 'right', ROW_PROBE);
     expect(first.target).toBe('ring');
+    // The first key enters the first row, so the last `up` below has no row above it.
+    expect(first.ring.rowIndex, describeRing(first.ring)).toBe(0);
     expectRing(first.ring, 'card');
     expect(first.ring.rowSize, describeRing(first.ring)).toBeGreaterThan(1);
 
@@ -267,13 +273,13 @@ fixtureSuite(['browse.html'], 'L3 browsing: browse.html', () => {
     expectRing(down.ring, 'card');
     expect(down.ring.rowIndex, describeRing(down.ring)).toBe(next.ring.rowIndex + 1);
     expect(down.ring.top, describeRing(down.ring)).toBeGreaterThan(next.ring.top);
-    expect(Math.abs(down.ring.centerX - next.ring.centerX), `${describeRing(next.ring)} -> ${describeRing(down.ring)}`).toBeLessThanOrEqual(150);
+    expect(Math.abs(down.ring.centerX - next.ring.centerX), `${describeRing(next.ring)} -> ${describeRing(down.ring)}`).toBeLessThanOrEqual(MAX_COLUMN_DRIFT_PX);
 
     const up = await key(current, 'up', ROW_PROBE);
     expect(up.target).toBe('ring');
     expectRing(up.ring, 'card');
     expect(up.ring.rowIndex, describeRing(up.ring)).toBe(first.ring.rowIndex);
-    expect(Math.abs(up.ring.centerX - down.ring.centerX), `${describeRing(down.ring)} -> ${describeRing(up.ring)}`).toBeLessThanOrEqual(150);
+    expect(Math.abs(up.ring.centerX - down.ring.centerX), `${describeRing(down.ring)} -> ${describeRing(up.ring)}`).toBeLessThanOrEqual(MAX_COLUMN_DRIFT_PX);
 
     // The first row has no row above it: the ring goes to the header.
     const header = await key(current, 'up', ROW_PROBE);

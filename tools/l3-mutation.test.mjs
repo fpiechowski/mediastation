@@ -172,7 +172,7 @@ test('removing the element that the driver rings gives a red ring case', { timeo
   assert.notEqual(run.code, 0, `the child must fail\n${run.output}`);
   assert.equal(ring.status, 'failed', run.output);
   // The red is the assertion on the ring, not a time limit or a crash of the harness.
-  assert.match(message, /ring/i, message);
+  assert.match(message, /the ring is not on one element/, message);
   // The same run shows that the harness works: the case of the screen is green on the copy.
   assert.equal(screen.status, 'passed', run.output);
   const row = result.rows.find((item) => item.file === 'profiles.html');

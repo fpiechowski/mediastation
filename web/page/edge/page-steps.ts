@@ -104,17 +104,27 @@ export async function ringState(run: EdgeRun, probe: RingProbe = {}): Promise<Ri
 export interface ActionStep {
   /** The result of `deliver`: `handled` for a key that the page took. */
   result: unknown;
-  /** The `target` of the `actionResult` with the id of the action. */
+  /** The `target` of the `actionResult` with the id of the action; undefined when the page did not take the key. */
   target: string | undefined;
   id: string;
+  /** The ring right after the answer (read with `probe`; an animation of the row may still run, see `waitAnimationsAtRest`). */
+  ring: RingState;
 }
 
-/** Sends the key like the host, waits for the `actionResult` with the same id and for the calls of the harness (the input of a key). */
-export async function act(run: EdgeRun, key: string): Promise<ActionStep> {
+/**
+ * Sends the key like the host, waits for the `actionResult` with the same id and for the calls of the harness (the input of a key), then
+ * reads the ring. A key that the page does not take (`deliver` is not `handled`) gets no `actionResult`, so the step returns at once and the
+ * case fails on `result` and not on a time limit.
+ */
+export async function act(run: EdgeRun, key: string, probe: RingProbe = {}): Promise<ActionStep> {
   const { id, result } = await run.sendAction(key);
-  const answer = await run.waitMessage((message) => message.type === 'actionResult' && message.id === id, ANSWER_LIMIT_MS);
+  let target: string | undefined;
+  if (result === 'handled') {
+    const answer = await run.waitMessage((message) => message.type === 'actionResult' && message.id === id, ANSWER_LIMIT_MS);
+    target = answer.payload?.target;
+  }
   await run.settle();
-  return { result, target: answer.payload?.target, id };
+  return { result, target, id, ring: await ringState(run, probe) };
 }
 
 let backCount = 0;
@@ -146,6 +156,8 @@ export async function pageClock(run: EdgeRun): Promise<number> {
 export async function advancePageClock(run: EdgeRun, untilMs: number): Promise<number> {
   const now = await pageClock(run);
   if (untilMs - now <= 0) throw new Error(`the page clock is at ${now} ms, past ${untilMs} ms`);
+  // Rounded up: a gap under 1 ms is still a budget of 1 ms, never 0.
+  const budget = Math.ceil(untilMs - now);
   let wake: (() => void) | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   // The listener goes before the command, so an event that comes at once is not lost. The client has no way to remove it: it ignores a late event.
@@ -158,7 +170,7 @@ export async function advancePageClock(run: EdgeRun, untilMs: number): Promise<n
   run.cdp.on('Emulation.virtualTimeBudgetExpired', (_params: unknown, sessionId?: string) => {
     if (sessionId === undefined) (wake as (() => void) | null)?.();
   });
-  await run.cdp.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget: Math.round(untilMs - now) });
+  await run.cdp.send('Emulation.setVirtualTimePolicy', { policy: 'advance', budget });
   try {
     await expired;
   } finally {
