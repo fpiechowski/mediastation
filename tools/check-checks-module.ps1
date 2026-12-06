@@ -3,11 +3,11 @@
     Self-test of tools/MediaStation.Checks.psm1 (story 7.30), the one module with the helpers the tools/check-* scripts share.
 
 .DESCRIPTION
-    Prints one `CASE PASS|FAIL|SKIP <case>` line per case, through Write-CaseResult of the module (ticket 3.4); the detail of a FAIL is in the lines under it. It starts only these processes: one `cmd.exe /c exit` that has exited before it is used
+    Prints one `CASE PASS|FAIL|SKIP <case>` line per case, through Write-CaseResult of the module (ticket 3.4); the detail of a FAIL is in the lines under it. It starts these processes: one `cmd.exe /c exit` that has exited before it is used
     (the dead pid of the lock and Stop-Profile cases), one `ping.exe -n 600` as the live lock owner, and one
     `ping.exe -n 600` as the live root that Stop-Profile kills; each ping still running is killed in `finally`. It also
-    shows one minimized WinForms window of its own for the Save-Evidence window case. No app, no browser, no real log and
-    no real foreground.lock.
+    shows one minimized WinForms window of its own for the Save-Evidence window case. The 7 Edge cases start a headless Edge (`--headless=new`, no window, no account) on a temp profile and one
+    interceptor process, and stop both in `finally` (AD-18, AD-19; ticket 4.7: also with -NoDesktop). No app, no real log and no real foreground.lock.
 
     Here tools/*.ps1 also means every *.ps1 in tools/check-netflix-dpad/, the files that tools/check-netflix-dpad.ps1
     dot-sources (story 7.31; tools/check-dpad-verdict.ps1 checks that it dot-sources each one); they are named
@@ -82,9 +82,9 @@
         (`holds-its-origin`, `lets-another-origin-through`, `holds-file`, `stopped`, `body-file-answers` (ticket 11.9: `-BodyFile` answers the held page with tools/fixtures/hotfix-standin.html), `cleanup`): Edge `--headless=new` on a port that Edge
         picks itself (`--remote-debugging-port=0`, the port is line 1 of the file DevToolsActivePort in the profile) and a profile under a temp folder of its own, the
         interceptor holding the document of one origin for 1.5 s and letting any other through, then stopped by its pid. Both the test and the interceptor choose the page
-        target with Select-CdpPageTarget of the module (DW-409, ticket 4.6). The 7 cases are the list $edgeHeadlessCases and run in the function Invoke-EdgeHeadlessCases. Without Edge
-        they print one `CASE SKIP <case>: msedge.exe not found` line each instead of failing (with -EdgeOnly: `CASE FAIL`). These 7 cases are still deferred in the gate (DW-409,
-        ticket 3.21; ticket 4.7 ends it): with -NoDesktop each one prints `CASE SKIP <case>: deferred DW-409` and none of them runs (tools/adr-gate-nodesktop-skips-headless-edge-cases.md).
+        target with Select-CdpPageTarget of the module (DW-409, ticket 4.6). The 7 cases are the list $edgeHeadlessCases and run in the function Invoke-EdgeHeadlessCases, in every run (with
+        -NoDesktop and with -EdgeOnly too, ticket 4.7). Without Edge each one prints `CASE FAIL <case>` with the detail `msedge.exe not found`, never a SKIP (AD-19). `edge-cases-never-skip`
+        (always runs): the function Invoke-EdgeHeadlessCases has no call of Write-CaseResult and no variable $NoDesktop (AST), and the same rule on short sources finds a call and a variable.
       - `select-cdp-page-target-*` (ticket 4.6, DW-409): Select-CdpPageTarget on lists like `/json/list`: `about:blank` wins over `edge://sync-confirmation-dialog/` and over a page of a site;
         without it the first page that is neither `edge://` nor `devtools://` wins; a target that is not of the type `page` and a `url` that is no string never win; the list as JSON text after
         ConvertFrom-Json gives the same target; a list with no such page, `@()` and $null throw with the number of targets. `edge-cases-list` (always runs): each case of $deferredEdgeCases is in
@@ -120,7 +120,7 @@
         `-SelfTest` by this edition, ends with a code other than 0 and names the full path of the missing MediaStation.Checks.psm1 next to the copy.
 
       - `nodesktop-cases-in-branch` and `nodesktop-branch-rule` (ticket 3.21, DW-419; both always run): the rule `Get-NoDesktopBranchProblems` reads the AST of a script. Each of
-        the lists $desktopCases and $deferredEdgeCases is assigned once at the top level, as a literal @(...) of constant strings. $desktopCases is not empty. No name is in a
+        the lists $desktopCases and $deferredEdgeCases is assigned once at the top level, as a literal @(...) of constant strings. $desktopCases is not empty; $deferredEdgeCases is the empty @() since ticket 4.7. No name is in a
         list twice or in both lists. Each name has at least one `Report -Name '<name>'` call, and each such call is in a branch that -NoDesktop skips: the body of an if or
         elseif clause with the condition `-not $NoDesktop` or `!$NoDesktop`, or the body of an elseif or else clause after a first clause with the condition `$NoDesktop`.
         The first case runs the rule on this script. The second runs it on short sources and compares the number of problems with the expected one (0, or 1 or more).
@@ -128,23 +128,25 @@
         folder stays, and it holds `check-a-5.1.out.txt`, `check-a-7.out.txt`, `check-e-5.1.out.txt` and `check-e-7.out.txt`, each with the text `PASS case`.
 
     -EdgeOnly (ticket 4.6, DW-409): prints the `edition` line, loads the whole module and runs only the 7 Edge headless cases of $edgeHeadlessCases (Invoke-EdgeHeadlessCases), then ends with the usual
-    verdict. No desktop case, no AST rule and no other case runs. Each of the 7 names gets exactly one `CASE` line (a name without a result gets `CASE FAIL` with the reason `no result`). With no
-    msedge.exe each of the 7 gets `CASE FAIL` with the reason `msedge.exe not found`, not a SKIP. -EdgeOnly with -NoDesktop is refused: one line with the reason, no `CASE` line, exit code 1.
+    verdict. No desktop case, no AST rule and no other case runs. Each of the 7 names gets exactly one `CASE` line (a name without a result gets `CASE FAIL` with the reason `no result`; since ticket
+    4.7 Invoke-EdgeHeadlessCases does this in every run). With no msedge.exe each of the 7 gets `CASE FAIL` with the reason `msedge.exe not found`, not a SKIP. -EdgeOnly with -NoDesktop is refused:
+    one line with the reason (-EdgeOnly has no desktop case, so -NoDesktop would change nothing), no `CASE` line, exit code 1.
     Headless Edge on a temp profile without an account is a test of layer L4 (AD-18, AD-19), not a live check.
 
-    -NoDesktop (ticket 2.6, split in two lists by ticket 3.21; for tools/run-gates.ps1 and a machine with no desktop): leaves out two lists of cases. The list $desktopCases has the
+    -NoDesktop (ticket 2.6, split in two lists by ticket 3.21, the second one emptied by ticket 4.7; for tools/run-gates.ps1 and a machine with no desktop): leaves out the list $desktopCases, the
     8 cases that need a desktop: the Save-Evidence cases with a screenshot and a window of their own (`save-evidence-record`, `-passthru`, `-physical-pixels`, `-on-problem`,
-    `-window`, `-window-gone`), `window-class-own-window` and `window-class-zero`. Each one prints `CASE SKIP <case>: -NoDesktop`. The list $deferredEdgeCases has the 7 Edge cases of
-    DW-409 (`fetch-interceptor-live-holds-its-origin`, `-lets-another-origin-through`, `-holds-file`, `-stopped`, `-body-file-answers`, `-cleanup` and
-    `fetch-interceptor-body-file-is-an-optional-parameter`). Each one prints `CASE SKIP <case>: deferred DW-409`. No window shows, no screenshot is taken and no Edge starts. The last two
-    lines before the verdict are `NODESKTOP excluded=<n>` (n = the length of $desktopCases) and `DEFERRED excluded=<n>` (n = the length of $deferredEdgeCases). The gate fails the step
-    of a run with -NoDesktop that lacks one of them. Without the switch the script runs as before and prints neither line.
+    `-window`, `-window-gone`), `window-class-own-window` and `window-class-zero`. Each one prints `CASE SKIP <case>: -NoDesktop`. No window shows and no screenshot is taken. The 7 Edge headless cases (DW-409,
+    `fetch-interceptor-live-holds-its-origin`, `-lets-another-origin-through`, `-holds-file`, `-stopped`, `-body-file-answers`, `-cleanup` and `fetch-interceptor-body-file-is-an-optional-parameter`)
+    run as the other cases do: none of them is skipped, and with no msedge.exe each is a `CASE FAIL` (tools/adr-gate-nodesktop-skips-headless-edge-cases.md). The list $deferredEdgeCases is the empty
+    literal @(); the AST rule still reads it. The last two lines before the verdict are `NODESKTOP excluded=<n>` (n = the length of $desktopCases) and `DEFERRED excluded=<n>` (n = the length of
+    $deferredEdgeCases, so 0). The gate fails the step of a run with -NoDesktop that lacks one of them, and one with `DEFERRED excluded` above 0. Without the switch the script runs as before and
+    prints neither line.
 
     Exit code 0 only when every case passes, else 1.
 
 .PARAMETER NoDesktop
-    Leave out the 8 cases that need a desktop and the 7 deferred Edge cases (see the description). Print `CASE SKIP <case>: -NoDesktop` or `CASE SKIP <case>: deferred DW-409` for
-    each, then `NODESKTOP excluded=<n>` and `DEFERRED excluded=<n>` at the end.
+    Leave out the 8 cases that need a desktop (see the description). Print `CASE SKIP <case>: -NoDesktop` for each, then `NODESKTOP excluded=<n>` and `DEFERRED excluded=0` at the end.
+    The 7 Edge headless cases still run.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1
@@ -181,14 +183,13 @@ $desktopCases = @(
     'save-evidence-record', 'save-evidence-passthru', 'save-evidence-physical-pixels', 'save-evidence-on-problem', 'save-evidence-window',
     'window-class-own-window', 'window-class-zero', 'save-evidence-window-gone'
 )
-# $deferredEdgeCases: the Edge headless cases that wait for DW-409 (the page contract of the headless epic). Each one gets `CASE SKIP <name>: deferred DW-409` and the line
-# `DEFERRED excluded=<n>` counts them. This list is empty when the step npm-test-edge is in the table of the gate (the ADR; the test of the gate text fails otherwise).
-$deferredEdgeCases = @(
-    'fetch-interceptor-live-holds-its-origin', 'fetch-interceptor-live-lets-another-origin-through', 'fetch-interceptor-live-holds-file', 'fetch-interceptor-live-stopped',
-    'fetch-interceptor-live-body-file-answers', 'fetch-interceptor-body-file-is-an-optional-parameter', 'fetch-interceptor-live-cleanup'
-)
-# $edgeHeadlessCases (ticket 4.6, DW-409): the 7 Edge headless cases that Invoke-EdgeHeadlessCases runs. -EdgeOnly runs them alone, and a run without msedge.exe prints a line for each of them.
-# It stays when ticket 4.7 empties $deferredEdgeCases. The case `edge-cases-list` checks that each name of $deferredEdgeCases is here and that each name here has a Report -Name call.
+# $deferredEdgeCases (ticket 3.21 gave it the 7 Edge names of DW-409; ticket 4.7 emptied it, DW-409 is closed): the cases that -NoDesktop would defer. It stays as the one literal @() on one line:
+# the AST rule (Get-NoDesktopBranchProblems) and the test of the gate text (RunGatesScriptTests) read this one assignment, and the line `DEFERRED excluded=<n>` counts it. The gate fails a
+# step with n above 0 and a `CASE SKIP <name>: deferred DW-409` line. Do not put a case back: the 7 Edge cases are in $edgeHeadlessCases and always run.
+$deferredEdgeCases = @()
+# $edgeHeadlessCases (ticket 4.6, DW-409): the 7 Edge headless cases that Invoke-EdgeHeadlessCases runs in every run, also with -NoDesktop (ticket 4.7). -EdgeOnly runs them alone, and a run
+# without msedge.exe prints a CASE FAIL for each of them. It is the only source of their names. The case `edge-cases-list` checks that each name of $deferredEdgeCases is here and that each
+# name here has a Report -Name call.
 $edgeHeadlessCases = @(
     'fetch-interceptor-live-holds-its-origin', 'fetch-interceptor-live-lets-another-origin-through', 'fetch-interceptor-live-holds-file', 'fetch-interceptor-live-stopped',
     'fetch-interceptor-live-body-file-answers', 'fetch-interceptor-body-file-is-an-optional-parameter', 'fetch-interceptor-live-cleanup'
@@ -346,16 +347,11 @@ function Wait-DevToolsActivePort {
 
 function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser (the 7 cases of $edgeHeadlessCases): Edge without a window on a port of its own choice (--remote-debugging-port=0, read from
     # DevToolsActivePort of the profile) and a profile under a temp folder, the page held for 1.5 s, any other origin let through. The target of the test and the one of the
-    # interceptor both come from Select-CdpPageTarget (DW-409). With -NoDesktop no Edge starts: the SKIP lines of the cases of $deferredEdgeCases are printed at the top.
-    # With no msedge.exe each case is a SKIP, or a FAIL with -MissingEdgeIsFailure (-EdgeOnly).
-    param([switch]$MissingEdgeIsFailure)
+    # interceptor both come from Select-CdpPageTarget (DW-409). It runs in every run, with -NoDesktop and -EdgeOnly too (ticket 4.7): no branch for -NoDesktop and no SKIP (the case
+    # `edge-cases-never-skip` reads this function in the AST). With no msedge.exe each case is a FAIL. At the end each name of $edgeHeadlessCases without a line in $caseLedger gets a FAIL.
     $liveEdge = Get-CheckEdgeExe
-    if ($NoDesktop) { <# -NoDesktop: no Edge starts; the SKIP lines of its cases ($deferredEdgeCases) are printed at the top. #> }
-    elseif ($liveEdge -eq '') {
-        foreach ($edgeCase in $edgeHeadlessCases) {
-            if ($MissingEdgeIsFailure) { Report -Name $edgeCase -Ok $false -Detail 'msedge.exe not found' }
-            else { Write-CaseResult -Name $edgeCase -Result SKIP -Reason 'msedge.exe not found' -Ledger $caseLedger }
-        }
+    if ($liveEdge -eq '') {
+        foreach ($edgeCase in $edgeHeadlessCases) { Report -Name $edgeCase -Ok $false -Detail 'msedge.exe not found' }
     }
     else {
         # An ASCII folder of its own: the temp folder of this test has non-ASCII characters in its name on purpose.
@@ -434,25 +430,24 @@ function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser 
         }
         Report -Name 'fetch-interceptor-live-cleanup' -Ok (@(Get-ProcessesUnder -Folder $liveDir).Count -eq 0) -Detail 'a process of the live case is still alive'
     }
+    # Each of the 7 names has exactly one CASE line: a name that the run did not reach (the Edge died in the middle) is a FAIL, not a silence.
+    foreach ($edgeCase in $edgeHeadlessCases) { if (-not $caseLedger.Contains($edgeCase)) { Report -Name $edgeCase -Ok $false -Detail 'no result' } }
 }
 Write-Host ("edition: PowerShell {0} ({1})" -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition)
-# Ticket 4.6 (DW-409): -EdgeOnly runs the 7 Edge headless cases alone. It cannot go with -NoDesktop, which leaves out the very same cases.
+# Ticket 4.6 (DW-409): -EdgeOnly runs the 7 Edge headless cases alone. Ticket 4.7: it cannot go with -NoDesktop, because -EdgeOnly has no desktop case, so -NoDesktop would change nothing.
 if ($EdgeOnly -and $NoDesktop) {
-    Write-Host 'FAILED: -EdgeOnly and -NoDesktop cannot be used together: -NoDesktop leaves out the Edge cases that -EdgeOnly runs.'
+    Write-Host 'FAILED: -EdgeOnly and -NoDesktop cannot be used together: -EdgeOnly runs no desktop case, so -NoDesktop would change nothing.'
     exit 1
 }
 if ($EdgeOnly) {
     Import-Module $modulePath -Force -DisableNameChecking
-    Invoke-EdgeHeadlessCases -MissingEdgeIsFailure
-    # Each of the 7 names has exactly one CASE line: a name that the run did not reach is a FAIL, not a silence.
-    foreach ($edgeCase in $edgeHeadlessCases) { if (-not $caseLedger.Contains($edgeCase)) { Report -Name $edgeCase -Ok $false -Detail 'no result' } }
+    Invoke-EdgeHeadlessCases
     if ($failures -gt 0) { Write-Host "FAILED: $failures problem(s)"; exit 1 }
     Write-Host 'All module cases passed.'
     exit 0
 }
 if ($NoDesktop) {
     foreach ($desktopCase in $desktopCases) { Write-CaseResult -Name $desktopCase -Result SKIP -Reason '-NoDesktop' -Ledger $caseLedger }
-    foreach ($deferredCase in $deferredEdgeCases) { Write-CaseResult -Name $deferredCase -Result SKIP -Reason 'deferred DW-409' -Ledger $caseLedger }
 }
 
 # Ticket 3.21 (DW-419): every name of the two lists has a Report call, and each call is in a branch that -NoDesktop skips (AST of this script). Runs always.
@@ -476,6 +471,38 @@ foreach ($edgeCase in $deferredEdgeCases) { if ($edgeHeadlessCases -cnotcontains
 foreach ($edgeCase in $edgeHeadlessCases) { if ($edgeReported -cnotcontains $edgeCase) { $edgeListProblems.Add("the case `"$edgeCase`" of `$edgeHeadlessCases has no Report -Name call") } }
 Report -Name 'edge-cases-list' -Ok ($edgeListProblems.Count -eq 0) -Detail ($edgeListProblems -join "`n")
 
+# Ticket 4.7 (DW-409, AD-19): the function Invoke-EdgeHeadlessCases has no SKIP and no branch for -NoDesktop: no call of Write-CaseResult and no variable $NoDesktop in its AST. Runs always.
+function Get-EdgeFunctionSkipProblems {
+    # The problems of the function Invoke-EdgeHeadlessCases in $Ast: a call of Write-CaseResult (the only way to print a SKIP) and a variable $NoDesktop (a branch for the switch), with the line of each.
+    param([System.Management.Automation.Language.ScriptBlockAst]$Ast)
+    $skipProblems = New-Object System.Collections.Generic.List[string]
+    $edgeFunction = $Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Invoke-EdgeHeadlessCases' }, $true)
+    if ($null -eq $edgeFunction) { $skipProblems.Add('the function Invoke-EdgeHeadlessCases is not in the script'); return $skipProblems.ToArray() }
+    foreach ($node in $edgeFunction.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -or $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+        if ($node -is [System.Management.Automation.Language.CommandAst] -and $node.GetCommandName() -ieq 'Write-CaseResult') { $skipProblems.Add(('Invoke-EdgeHeadlessCases calls Write-CaseResult at line {0}' -f $node.Extent.StartLineNumber)) }
+        if ($node -is [System.Management.Automation.Language.VariableExpressionAst] -and (($node.VariablePath.UserPath -replace '^(script|global|local):', '') -ieq 'NoDesktop')) { $skipProblems.Add(('Invoke-EdgeHeadlessCases reads $NoDesktop at line {0}' -f $node.Extent.StartLineNumber)) }
+    }
+    return $skipProblems.ToArray()
+}
+$neverSkipErrors = $null
+$neverSkipAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$neverSkipErrors)
+$neverSkipProblems = @(Get-EdgeFunctionSkipProblems -Ast $neverSkipAst)
+# The rule on short sources: a clean function, a SKIP, a branch for the switch and no function at all.
+$neverSkipProbes = @(
+    @{ name = 'clean'; expect = 0; source = 'function Invoke-EdgeHeadlessCases { Report -Name ''a'' -Ok $false }' },
+    @{ name = 'skip-call'; expect = 1; source = 'function Invoke-EdgeHeadlessCases { Write-CaseResult -Name ''a'' -Result SKIP -Reason ''x'' }' },
+    @{ name = 'nodesktop-branch'; expect = 1; source = 'function Invoke-EdgeHeadlessCases { if ($NoDesktop) { } else { Report -Name ''a'' -Ok $true } }' },
+    @{ name = 'no-function'; expect = 1; source = 'function Other { }' }
+)
+$neverSkipWrong = New-Object System.Collections.Generic.List[string]
+foreach ($neverSkipProbe in $neverSkipProbes) {
+    $probeAstErrors = $null
+    $probeAst = [System.Management.Automation.Language.Parser]::ParseInput($neverSkipProbe.source, [ref]$null, [ref]$probeAstErrors)
+    $probeCount = @(Get-EdgeFunctionSkipProblems -Ast $probeAst).Count
+    if ($probeAstErrors.Count -ne 0 -or $probeCount -ne $neverSkipProbe.expect) { $neverSkipWrong.Add(('{0}: {1} problem(s), expected {2}, syntax errors {3}' -f $neverSkipProbe.name, $probeCount, $neverSkipProbe.expect, $probeAstErrors.Count)) }
+}
+Report -Name 'edge-cases-never-skip' -Ok ($neverSkipErrors.Count -eq 0 -and $neverSkipProblems.Count -eq 0 -and $neverSkipWrong.Count -eq 0) -Detail ("parse errors: $($neverSkipErrors.Count); problems:`n" + ($neverSkipProblems -join "`n") + "`nmisjudged sources:`n" + ($neverSkipWrong -join "`n"))
+
 # The same rule on short sources (an expected count of problems: 0, or 1 or more with the name that the problem has to show).
 $branchLists = @("`$desktopCases = @('a')", "`$deferredEdgeCases = @('b')")
 $callA = "Report -Name 'a' -Ok `$true"
@@ -495,7 +522,8 @@ $branchProbes = @(
     @{ name = 'not-literal'; expect = 1; mention = '$desktopCases'; lines = @("`$desktopCases = @('a', `$x)", "`$deferredEdgeCases = @('b')") + $aInBranch + $bInBranch },
     @{ name = 'missing-list'; expect = 1; mention = '$deferredEdgeCases'; lines = @("`$desktopCases = @('a')") + $aInBranch },
     @{ name = 'empty-desktop-list'; expect = 1; mention = '$desktopCases is empty'; lines = @('$desktopCases = @()', "`$deferredEdgeCases = @('b')") + $bInBranch },
-    @{ name = 'typed-and-scoped'; expect = 0; mention = ''; lines = @("[string[]]`$script:desktopCases = @('a')", "`$deferredEdgeCases = @('b')") + $aInBranch + $bInBranch }
+    @{ name = 'typed-and-scoped'; expect = 0; mention = ''; lines = @("[string[]]`$script:desktopCases = @('a')", "`$deferredEdgeCases = @('b')") + $aInBranch + $bInBranch },
+    @{ name = 'empty-deferred-list'; expect = 0; mention = ''; lines = @("`$desktopCases = @('a')", '$deferredEdgeCases = @()') + $aInBranch }
 )
 $branchWrong = New-Object System.Collections.Generic.List[string]
 foreach ($probe in $branchProbes) {
@@ -1530,12 +1558,12 @@ try {
             @{ Name = 'a-case'; Result = 'FAIL' },
             @{ Name = 'a-case'; Result = 'FAIL'; Detail = "one`ntwo" },
             @{ Name = 'a-case'; Result = 'SKIP'; Reason = '-NoDesktop' },
-            @{ Name = 'a-case'; Result = 'SKIP'; Reason = 'deferred DW-409' },
+            @{ Name = 'a-case'; Result = 'SKIP'; Reason = 'some reason' },
             @{ Name = 'sha256: a case with spaces'; Result = 'PASS' })) {
         $formAttempt = Get-CaseAttempt -Splat $formCall
         if ($formAttempt.Threw) { $caseFormLines.Add("THREW: $($formAttempt.Message)") } else { foreach ($formLine in $formAttempt.Lines) { $caseFormLines.Add($formLine) } }
     }
-    $caseFormExpect = @('CASE PASS a-case', 'CASE FAIL a-case', 'CASE FAIL a-case', '    one', '    two', 'CASE SKIP a-case: -NoDesktop', 'CASE SKIP a-case: deferred DW-409', 'CASE PASS sha256: a case with spaces')
+    $caseFormExpect = @('CASE PASS a-case', 'CASE FAIL a-case', 'CASE FAIL a-case', '    one', '    two', 'CASE SKIP a-case: -NoDesktop', 'CASE SKIP a-case: some reason', 'CASE PASS sha256: a case with spaces')
     Report -Name 'write-case-result-forms' -Ok (($caseFormLines -join '|') -ceq ($caseFormExpect -join '|')) -Detail ("lines [$($caseFormLines -join ' | ')]")
 
     $skipNoReason = Get-CaseRefusals -Calls @(@{ Name = 'a-case'; Result = 'SKIP' }, @{ Name = 'a-case'; Result = 'SKIP'; Reason = '' }, @{ Name = 'a-case'; Result = 'SKIP'; Reason = '  ' })
@@ -1878,7 +1906,7 @@ try {
     try { [void](Start-FetchInterceptor -Port 9 -Origin 'https://x.mediastation.invalid' -ScriptDir $missingBodyDir -HoldsFile (Join-Path $missingBodyDir 'holds.jsonl') -BodyFile (Join-Path $missingBodyDir 'no-such-file.html')) } catch { $missingBodyMessage = $_.Exception.Message }
     Report -Name 'fetch-interceptor-missing-body-file-throws-at-once' -Ok ($missingBodyMessage -like '*does not exist*' -and -not (Test-Path -LiteralPath (Join-Path $missingBodyDir 'fetch-interceptor.ps1'))) -Detail "message '$missingBodyMessage'"
 
-    # The interceptor against a real browser: the 7 cases of $edgeHeadlessCases (Invoke-EdgeHeadlessCases, defined above; ticket 4.6). With -NoDesktop it starts nothing.
+    # The interceptor against a real browser: the 7 cases of $edgeHeadlessCases (Invoke-EdgeHeadlessCases, defined above; ticket 4.6). It runs in every run, with -NoDesktop too (ticket 4.7).
     Invoke-EdgeHeadlessCases
     Report -Name 'window-title-text-no-window' -Ok ((Get-WindowTitleText -Handle ([IntPtr]::Zero)) -ceq '') -Detail 'a zero handle has a title'
     $shellLines = @('{"msg":"start","pid":4243}', '{"msg":"managedShell","data":{"hwnd":1234}}')
@@ -2114,7 +2142,7 @@ finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# Ticket 2.6, 3.21: the run-gates.ps1 gate reads these two lines from the log of each run with -NoDesktop (a run without one of them is a FAIL there).
+# Ticket 2.6, 3.21, 4.7: the run-gates.ps1 gate reads these two lines from the log of each run with -NoDesktop (a run without one of them is a FAIL there, and so is DEFERRED above 0).
 if ($NoDesktop) {
     Write-Host ('NODESKTOP excluded={0}' -f $desktopCases.Count)
     Write-Host ('DEFERRED excluded={0}' -f $deferredEdgeCases.Count)

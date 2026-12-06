@@ -132,7 +132,7 @@ public class RunGatesScriptTests
     [Fact]
     public void The_header_names_the_allowed_skips_and_no_longer_asks_for_no_skip_at_all()
     {
-        // Ticket 3.29 (retro D1, D6): the green gate prints RUNNER check ... skipped=30, so the header must not promise skipped=0.
+        // Ticket 3.29 (retro D1, D6): the green gate prints RUNNER check ... skipped=16 (30 before ticket 4.7), so the header must not promise skipped=0.
         var script = ReadScript();
         var end = script.IndexOf("\n#>", StringComparison.Ordinal);
         Assert.True(end > 0, "the script must have a help block that ends with a line #>.");
@@ -143,7 +143,7 @@ public class RunGatesScriptTests
         Assert.DoesNotContain("no test was skipped", help, StringComparison.Ordinal);
         Assert.DoesNotContain("skipped=0", help, StringComparison.Ordinal);
 
-        const string sentence = "Exit code 0 = every step PASS and the line DOTNET has no failed and no skipped test; the allowed skips of check-checks-module (the reasons -NoDesktop and deferred DW-409, counted in the line RUNNER check) do not change it; 1 = anything else.";
+        const string sentence = "Exit code 0 = every step PASS and the line DOTNET has no failed and no skipped test; the allowed skips of check-checks-module (the reason -NoDesktop, counted in the line RUNNER check) do not change it; 1 = anything else.";
         Assert.Contains(sentence, help, StringComparison.Ordinal);
     }
 
@@ -188,7 +188,7 @@ public class RunGatesScriptTests
     {
         var script = ReadScript();
 
-        Assert.Single(Regex.Matches(script, Regex.Escape("$allowedSkipReasons = @('-NoDesktop', 'deferred DW-409')")));
+        Assert.Single(Regex.Matches(script, Regex.Escape("$allowedSkipReasons = @('-NoDesktop')")));
         Assert.Contains("'npm-test-edge' = 'vitest-edge'", script, StringComparison.Ordinal);
         // The step npm-test-edge is not in the table of the steps yet (a later epic adds it), so the gate writes no vitest-edge file and prints no RUNNER vitest-edge line.
         Assert.False(
@@ -197,6 +197,7 @@ public class RunGatesScriptTests
     }
 
     // Ticket 3.21 (tools/adr-gate-nodesktop-skips-headless-edge-cases.md, "Potykacz"): the list $deferredEdgeCases of tools/check-checks-module.ps1 holds the Edge cases that the gate does not run (DW-409).
+    // Ticket 4.7 emptied it (the literal @()); the trip wire below stays for the step npm-test-edge (ticket 8).
     // When the step npm-test-edge is in the table of the gate, the Edge cases run there (AD-19: each SKIP of an Edge case is a FAIL), so the list must be empty.
     // The problem text, or null when the list and the table agree.
     private static string? DeferredListProblem(string[] stepLines, string checkText)
