@@ -135,6 +135,7 @@ public class CiWorkflowTests
     [InlineData("defaults-working-directory")]
     [InlineData("edge-invoke-item")]
     [InlineData("edge-exit-in-string")]
+    [InlineData("edge-stale-comment")]
     public void A_broken_copy_is_reported_by_the_rule_for_it(string row)
     {
         var original = WorkflowText();
@@ -196,6 +197,7 @@ public class CiWorkflowTests
         "defaults-working-directory" => Replace(text, "        shell: pwsh\n", "        shell: pwsh\n        working-directory: web\n"),
         "edge-invoke-item" => Replace(text, "          Write-Host \"Edge version:", "          Invoke-Item $edge\n          Write-Host \"Edge version:"),
         "edge-exit-in-string" => Replace(text, "            exit 1\n", "            Write-Host 'exit 1'\n"),
+        "edge-stale-comment" => Replace(text, "      - name: Show the Edge version\n", "      # The gate has no Edge step yet.\n      - name: Show the Edge version\n"),
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 
@@ -234,6 +236,7 @@ public class CiWorkflowTests
         "defaults-working-directory" => [("Job", "defaults")],
         "edge-invoke-item" => [("Edge", "must not start Edge")],
         "edge-exit-in-string" => [("Edge", "exit 1")],
+        "edge-stale-comment" => [("Edge", "no Edge step")],
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 
@@ -503,13 +506,21 @@ public class CiWorkflowTests
 
     private static List<string> EdgeProblems(string text)
     {
+        var problems = new List<string>();
+
+        // Ticket 4.8: the gate has the step npm-test-edge, so a comment that says it has no Edge step is stale. A YAML comment is not in the YAML tree, so the text of the file is read.
+        if (text.Contains("no Edge step", StringComparison.Ordinal))
+        {
+            problems.Add("the file says `no Edge step`, but the gate has the step npm-test-edge since ticket 4.8");
+        }
+
         var edgeSteps = Steps(text).Select(Run).Where(run => run.Contains("msedge.exe", StringComparison.Ordinal)).ToArray();
         if (edgeSteps.Length != 1)
         {
-            return [$"exactly one step must read msedge.exe, found {edgeSteps.Length}"];
+            problems.Add($"exactly one step must read msedge.exe, found {edgeSteps.Length}");
+            return problems;
         }
 
-        var problems = new List<string>();
         var run = edgeSteps[0];
         if (!run.Contains("VersionInfo.ProductVersion", StringComparison.Ordinal))
         {

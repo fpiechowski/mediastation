@@ -9,7 +9,7 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class RunGatesScriptTests
 {
-    private static readonly string[] ExpectedSteps = ["dotnet-test", "dotnet-list-desktop", "npm-ci", "npm-contracts", "npm-build-shell", "npm-typecheck", "npm-test", "selftests", "coverage-map"];
+    private static readonly string[] ExpectedSteps = ["dotnet-test", "dotnet-list-desktop", "npm-ci", "npm-contracts", "npm-build-shell", "npm-typecheck", "npm-test", "npm-test-edge", "selftests", "coverage-map"];
     private static readonly string[] ExpectedPureChecks = ["check-checks-module", "check-run-entries", "check-dpad-verdict", "check-watch-keys-prompt", "check-dpad-title-steps", "check-dpad-login-step", "check-log-append"];
 
     [Fact]
@@ -26,7 +26,7 @@ public class RunGatesScriptTests
     }
 
     [Fact]
-    public void The_steps_are_the_nine_of_the_gate_in_their_order_and_coverage_map_is_the_last()
+    public void The_steps_are_the_ten_of_the_gate_in_their_order_and_coverage_map_is_the_last()
     {
         var names = StepLines()
             .Select(line => Regex.Match(line, "Name = '([^']+)'").Groups[1].Value)
@@ -36,21 +36,69 @@ public class RunGatesScriptTests
     }
 
     [Fact]
-    public void The_edge_step_is_defined_once_and_called_once_after_the_last_step_and_before_the_report_and_the_map_placeholder_is_gone()
+    public void The_L3_step_is_a_row_of_the_table_right_after_npm_test_and_the_placeholders_of_the_steps_are_gone()
     {
         var script = ReadScript();
 
-        Assert.Single(Regex.Matches(script, @"(?m)^function Invoke-EdgeStep\b"));
-        var edgeCall = Assert.Single(Regex.Matches(script, @"(?m)^[ \t]+Invoke-EdgeStep[ \t]*\r?$"));
-        // Ticket 3.3: the map test is the last row of the step table, so the placeholder function and its call are gone.
+        // Ticket 3.3: the map test is the last row of the step table, so its placeholder function and its call are gone. Ticket 4.8 (DW-454 (b)): the same for L3.
         Assert.DoesNotContain("Invoke-" + "MapStep", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("Invoke-" + "EdgeStep", script, StringComparison.Ordinal);
 
-        var lastStep = script.IndexOf("Name = 'coverage-map'", StringComparison.Ordinal);
-        // The report format literal, not the expected lines of -SelfTest, which also name "DOTNET passed=".
-        var dotnetLine = script.IndexOf("'DOTNET passed={0}", StringComparison.Ordinal);
-        Assert.True(lastStep >= 0 && dotnetLine >= 0, "the last step and the DOTNET report line must be in the script.");
-        Assert.True(lastStep < edgeCall.Index, "Invoke-EdgeStep must be called after the last step is declared.");
-        Assert.True(edgeCall.Index < dotnetLine, "Invoke-EdgeStep must be called before the DOTNET report line.");
+        var lines = StepLines();
+        var step = Assert.Single(lines, line => line.Contains("Name = 'npm-test-edge'", StringComparison.Ordinal));
+        Assert.Contains("Tool = 'npm'", step, StringComparison.Ordinal);
+        Assert.Contains("Dir = 'web'", step, StringComparison.Ordinal);
+        Assert.Contains("Args = 'run test:edge -- --reporter=default --reporter=json \"--outputFile.json={vitestreport}\"'", step, StringComparison.Ordinal);
+
+        var names = lines.Select(line => Regex.Match(line, "Name = '([^']+)'").Groups[1].Value).ToArray();
+        var at = Array.IndexOf(names, "npm-test-edge");
+        Assert.True(at > 0 && at < names.Length - 1, "the step npm-test-edge must be in the table, not first and not last.");
+        Assert.Equal("npm-test", names[at - 1]);
+        Assert.Equal("selftests", names[at + 1]);
+        Assert.Equal("coverage-map", names[^1]);
+    }
+
+    [Fact]
+    public void The_EDGE_report_line_is_reported_once_after_CHECKS_and_before_MAP_and_its_value_is_read_from_the_log_of_the_L3_step()
+    {
+        var script = ReadScript();
+
+        // Ticket 4.8 (AD-20): the report literal, not the expected lines of -SelfTest. The line stands after CHECKS and before MAP.
+        Assert.Single(Regex.Matches(script, Regex.Escape("'EDGE version={0}'")));
+        var checksLine = script.IndexOf("'CHECKS runs={0}", StringComparison.Ordinal);
+        var edgeLine = script.IndexOf("'EDGE version={0}'", StringComparison.Ordinal);
+        var mapLine = script.IndexOf("'MAP covered={0} live-only={1} gap={2}'", StringComparison.Ordinal);
+        Assert.True(checksLine >= 0 && checksLine < edgeLine && edgeLine < mapLine, "the EDGE report line must be in the script after the CHECKS line and before the MAP line.");
+
+        // The value is the last line of the log, read for the runner vitest-edge only; no line is a FAIL of the step.
+        Assert.Single(Regex.Matches(script, Regex.Escape(@"(?m)^EDGE version=(\S+)[ \t\r]*$")));
+        Assert.Contains("if ($vitestRunner -ceq 'vitest-edge')", script, StringComparison.Ordinal);
+        Assert.Contains("no line \"EDGE version=<x>\" in the log", script, StringComparison.Ordinal);
+
+        // The help no longer says that L3 or its inventory file is missing.
+        Assert.DoesNotContain("has no step yet", script, StringComparison.Ordinal);
+        Assert.DoesNotContain("does not exist yet", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_code_of_the_script_has_no_function_and_no_variable_with_the_word_edge()
+    {
+        var script = ReadScript();
+
+        // Ticket 4.8 (verify 3): the word Edge is in the help, in comments, in the texts of reasons and in three literals ('EDGE version={0}', 'npm-test-edge', 'vitest-edge'); the names of the code have none.
+        Assert.Empty(Regex.Matches(script, @"(?im)^[ \t]*function[ \t]+\S*edge"));
+        Assert.Empty(Regex.Matches(script, @"(?i)\$\w*edge"));
+    }
+
+    [Fact]
+    public void The_self_test_has_the_cases_of_the_L3_step()
+    {
+        var script = ReadScript();
+
+        foreach (var name in new[] { "edge-no-version-line", "edge-skipped" })
+        {
+            Assert.Single(Regex.Matches(script, Regex.Escape($"Name = '{name}'")));
+        }
     }
 
     [Fact]
@@ -184,20 +232,18 @@ public class RunGatesScriptTests
     }
 
     [Fact]
-    public void The_allowed_skip_reasons_are_one_list_and_the_place_of_the_edge_runner_is_in_the_script()
+    public void The_allowed_skip_reasons_are_one_list_and_the_edge_runner_has_its_step_in_the_table()
     {
         var script = ReadScript();
 
         Assert.Single(Regex.Matches(script, Regex.Escape("$allowedSkipReasons = @('-NoDesktop')")));
         Assert.Contains("'npm-test-edge' = 'vitest-edge'", script, StringComparison.Ordinal);
-        // The step npm-test-edge is not in the table of the steps yet (a later epic adds it), so the gate writes no vitest-edge file and prints no RUNNER vitest-edge line.
-        Assert.False(
-            StepLines().Any(line => line.Contains("Name = 'npm-test-edge'", StringComparison.Ordinal)),
-            "the step npm-test-edge is added by epic-kontrakt-strony-headless: when it exists, change this test and add the self-test cases of its RUNNER vitest-edge line and its inventory file.");
+        // Ticket 4.8: the step npm-test-edge is in the table of the steps, so the gate writes vitest-edge.jsonl and prints the RUNNER vitest-edge line (the self-test case all-pass proves both).
+        Assert.Single(StepLines(), line => line.Contains("Name = 'npm-test-edge'", StringComparison.Ordinal));
     }
 
     // Ticket 3.21 (tools/adr-gate-nodesktop-skips-headless-edge-cases.md, "Potykacz"): the list $deferredEdgeCases of tools/check-checks-module.ps1 holds the Edge cases that the gate does not run (DW-409).
-    // Ticket 4.7 emptied it (the literal @()); the trip wire below stays for the step npm-test-edge (ticket 8).
+    // Ticket 4.7 emptied it (the literal @()); the trip wire below guards the step npm-test-edge, which ticket 4.8 put into the table.
     // When the step npm-test-edge is in the table of the gate, the Edge cases run there (AD-19: each SKIP of an Edge case is a FAIL), so the list must be empty.
     // The problem text, or null when the list and the table agree.
     private static string? DeferredListProblem(string[] stepLines, string checkText)

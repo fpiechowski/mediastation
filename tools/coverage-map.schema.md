@@ -52,7 +52,7 @@ The gate (`tools/run-gates.ps1`, ticket 3.5, AD-22) writes the inventory of a ru
 |---|---|---|
 | `dotnet.jsonl` | the step `dotnet-test`, from its TRX files | `{"runner":"dotnet","test":"<Namespace.Class.Method>","result":"PASS\|FAIL\|SKIP","rows":<n>}`: one record for each name of a `TestMethod` (`className` + `.` + `name`); a theory has one record for all its rows. `PASS` when every row is `Passed`; `FAIL` when a row has an outcome other than `Passed`, `NotExecuted` and `NotRunnable`; else `SKIP`. |
 | `vitest.jsonl` | the step `npm-test`, from its Vitest JSON report (`<LogDir>\npm-test.vitest.json`; ticket 3.6) | `{"runner":"vitest","test":"<path from web/>#<names joined with ' > '>","result":"PASS\|FAIL\|SKIP","rows":<n>}`: one record for each name. `passed` is `PASS`; `failed` and any status not named here is `FAIL`; `skipped`, `pending` and `todo` are `SKIP`. A name that the report has twice is one record (`rows` = 2): `PASS` when every row is `PASS`, `FAIL` when a row is `FAIL`, else `SKIP`. |
-| `vitest-edge.jsonl` | the step `npm-test-edge` (L3; a later epic adds it, so the file does not exist before) | the same form as `vitest.jsonl` with `"runner":"vitest-edge"`. |
+| `vitest-edge.jsonl` | the step `npm-test-edge` (L3; since ticket 4.8) | the same form as `vitest.jsonl` with `"runner":"vitest-edge"`. |
 | `node.jsonl` | the step `selftests`, from the JUnit report of `node --test` (`<LogDir>\selftests\node-test.junit.xml`; ticket 3.6) | `{"runner":"node","test":"<file from the repository root>#<names of the `<testsuite>` and `<testcase>` elements above it and its own name, joined with ' > '>","result":"PASS\|FAIL\|SKIP","rows":<n>}`: one record for each `<testcase>`; a child `<skipped>` (`skip` or `todo`) is `SKIP`, a child `<failure>` or `<error>` is `FAIL`, else `PASS`. Same rule for a name that is reported twice. |
 | `cases.jsonl` | the step `selftests` (the file is made there, also empty), and each step of a pure check (it appends) | `{"runner":"selftest\|check","check":"<check>","edition":"5.1\|7","case":"<case>","result":"PASS\|FAIL\|SKIP"[,"reason":"<reason>"]}`: one record for each line `CASE ...` of the output of a self-test (`selftest`) or of a pure check (`check`) in each edition; `reason` only for `SKIP`. |
 
@@ -65,7 +65,7 @@ Rule of the map test, for each name `<runner>:<id>` of a covered item (all compa
 - `dotnet:<id>`, `vitest:<id>`, `vitest-edge:<id>` and `node:<id>` pass when the file of the runner has at least one record with `test` = `<id>` and every such record is `PASS`. A record whose `runner` is not the runner of its file is `FAIL inventory: <file> line <n> ...`.
 - `selftest:<check>#<case>` and `check:<check>#<case>` (split at the first `#`) pass when the records of `cases.jsonl` with that `runner`, `check` and `case` are `PASS` in `5.1` and in `7` and none has another result.
 - A name that is not in the inventory is `FAIL <id>: ... is not in the inventory`; one that did not pass is `... did not pass in the inventory`.
-- A runner without an inventory file is `FAIL <id>: no inventory for runner <runner>`: `vitest-edge` has no file until its step exists, and a run without `-InventoryDir` has none for any runner.
+- A runner without an inventory file is `FAIL <id>: no inventory for runner <runner>`: `vitest-edge` has no file when its step `npm-test-edge` did not run, and a run without `-InventoryDir` has none for any runner.
 - A line of an inventory file that is not a record is `FAIL inventory: <file> line <n> ...`.
 
 ## Desktop classes

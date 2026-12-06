@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
-    Tickets 2.4, 2.5 and 2.6 (AD-20): the one entry to the gate. It runs the levels L0, L1, L2 and L4 of AD-18.
+    Tickets 2.4, 2.5, 2.6 and 4.8 (AD-20): the one entry to the gate. It runs the levels L0, L1, L2, L3 and L4 of AD-18.
     L0 (the source guards) and L1 (the xUnit tests without the trait Desktop) run in step 1, dotnet-test.
     L2 (the Vitest tests of web/) runs in step 7, npm-test.
-    L4 (the self-tests of the checks, node --test and the pure checks) runs in steps 8 and 9, selftests and the pure checks.
-    The coverage map test (AD-22) is the last step, step 10, coverage-map.
-    L3 (the page contract in Edge with --headless=new) has no step yet. epic-kontrakt-strony-headless adds it.
+    L3 (the page contract in Edge with --headless=new, on fixtures) runs in step 8, npm-test-edge (ticket 4.8).
+    L4 (the self-tests of the checks, node --test and the pure checks) runs in steps 9 and 10, selftests and the pure checks.
+    The coverage map test (AD-22) is the last step, step 11, coverage-map.
     The script runs the build and test steps, prints one report and exits 0 only when every step passes and the dotnet tests have no failed and no skipped test. The only allowed skips are the cases that check-checks-module leaves out with -NoDesktop (the reason -NoDesktop).
     ci.yml and release.yml call it (tickets 8 and 9).
 
@@ -22,16 +22,18 @@
                               (git-ignored), the bundle that a release publishes; Debug builds only run the typecheck
       6. npm-typecheck        npm run typecheck, in web/
       7. npm-test             npm test, in web/, with the Vitest reporters default and json (ticket 3.6: the JSON report is <LogDir>\npm-test.vitest.json)
-      8. selftests            tools/run-all-check-selftests.ps1 -OutputDir <LogDir>\selftests (ticket 2.5): the -SelfTest of every live check in
+      8. npm-test-edge        npm run test:edge, in web/ (ticket 4.8, AD-19, AD-20): L3, the page contract in headless Edge (--headless=new) on fixtures, with the same Vitest reporters as step 7
+                              (the JSON report is <LogDir>\npm-test-edge.vitest.json). The harness of web/page/edge starts Edge, not this script; the step needs the line `EDGE version=<x>` in its log
+      9. selftests            tools/run-all-check-selftests.ps1 -OutputDir <LogDir>\selftests (ticket 2.5): the -SelfTest of every live check in
                               Windows PowerShell 5.1 and in pwsh 7, and node --test (ticket 3.6: with the JUnit report <LogDir>\selftests\node-test.junit.xml);
                               the same PowerShell host as this script
 
-      9. the pure checks (ticket 2.6): seven checks that start no window and no account (only check-checks-module starts a headless Edge on a temp profile, for its 7 Edge cases), each one in Windows PowerShell 5.1 and in pwsh 7
+     10. the pure checks (ticket 2.6): seven checks that start no window and no account (only check-checks-module starts a headless Edge on a temp profile, for its 7 Edge cases), each one in Windows PowerShell 5.1 and in pwsh 7
                               (14 steps, named `<check> [5.1]` and `<check> [7]`, the log in <LogDir>\<check>-<5.1|7>.log): check-checks-module (with
                               -NoDesktop), check-run-entries, check-dpad-verdict, check-watch-keys-prompt, check-dpad-title-steps, check-dpad-login-step and
                               check-log-append. The table is $pureCheckTable. The children get the Machine and User PSModulePath (DW-182). A missing PowerShell
                               host is a FAIL of the step with the reason, and the gate goes on.
-     10. coverage-map         tools/test-coverage-map.ps1 (ticket 3.3, AD-20, AD-22): the coverage map test, the last step of the gate. It reads
+     11. coverage-map         tools/test-coverage-map.ps1 (ticket 3.3, AD-20, AD-22): the coverage map test, the last step of the gate. It reads
                               tools/coverage-map.json and the `$Steps` of the checks (no run of a check) and prints `MAP covered=<n> live-only=<n> gap=<n>`
                               before its verdict. A map problem is a FAIL of the step; `gap` items alone are not.
 
@@ -48,18 +50,18 @@
     without the marker is allowed. A file that cannot be deleted (it is held open) gives the same `FAIL gate-logdir` after 3 tries, and so does a folder that cannot
     be read or made (for example, the path is a file). A run that cannot take the mutex does not touch the folder.
 
-    Step 8 (R10, DW-217): the runner prints the output of a self-test only for a FAIL, so the script makes <LogDir>\selftests new before step 1 (it is inside the
+    Step 9 (R10, DW-217): the runner prints the output of a self-test only for a FAIL, so the script makes <LogDir>\selftests new before step 1 (it is inside the
     folder that the script makes new) and the runner writes the output files of every run there. After the step the script reads `check-netflix-pause-5.1.out.txt` and `check-netflix-pause-7.out.txt`
     (and the `.err.txt` files): a missing `.out.txt` file fails the step, and so does the line `info: title id not applicable: node is not available` in any
     of them (the reason starts with `DW-217:` and names the file). The reasons add up: the exit code of the runner and the DW-217 problem are both in the
     report. The whole console of the runner (`PASS|FAIL <check> [5.1|7]`, `PASS|FAIL node --test`, `SELFTESTS ...`) is in <LogDir>\selftests.log.
 
-    Step 9: check-checks-module with -NoDesktop leaves out one list of cases (ticket 3.21, ticket 4.7): the 8 cases that need a desktop (the window, the screenshot), with one line
+    Step 10: check-checks-module with -NoDesktop leaves out one list of cases (ticket 3.21, ticket 4.7): the 8 cases that need a desktop (the window, the screenshot), with one line
     `CASE SKIP <case>: -NoDesktop` for each. The 7 Edge cases of DW-409 (fetch-interceptor-live) run in this step as the other cases do, and with no Edge each is a `CASE FAIL`. It prints, last,
     the two lines `NODESKTOP excluded=<n>` and `DEFERRED excluded=<n>`. The script reads both lines from the log of each of the two runs: a run without one of them is a FAIL
     of its step (a guard that finds nothing fails; a missing DEFERRED line is not 0), and so is a run with `DEFERRED excluded=<n>` for n above 0 (no Edge case may be deferred; DW-409 is closed).
 
-    Step 10 (ticket 3.3): the step coverage-map has the same time limit, log (<LogDir>\coverage-map.log), `PASS|FAIL` line and share in `GATE` as the other steps.
+    Step 11 (ticket 3.3): the step coverage-map has the same time limit, log (<LogDir>\coverage-map.log), `PASS|FAIL` line and share in `GATE` as the other steps.
     Ticket 3.5: it runs with -InventoryDir <LogDir>\inventory, so it also checks that every test named in the map was executed and passed in this run.
 
     The inventory of the gate (ticket 3.5, AD-22, "Inventory of the gate"): the steps that have result files write what ran into <LogDir>\inventory (new for each run: the folder of the
@@ -75,15 +77,15 @@
       vitest.jsonl   (ticket 3.6) written by the step npm-test from its Vitest JSON report: one record for each name `<path from web/>#<describe and it names joined with ' > '>`, as
                      {"runner":"vitest","test":"<name>","result":"PASS|FAIL|SKIP","rows":<n>}. The status passed is PASS; failed (and any status not named here) is FAIL; skipped, pending and todo are SKIP.
                      A name that a report has twice is one record (rows = 2): PASS when every row is PASS, FAIL when a row is FAIL, else SKIP. Names are compared ordinally.
-                     vitest-edge.jsonl has the same form with "runner":"vitest-edge"; its step, npm-test-edge, does not exist yet (the epic of the page contract adds it), so the file does not exist.
+                     vitest-edge.jsonl (ticket 4.8) has the same form with "runner":"vitest-edge"; it is written by the step npm-test-edge from <LogDir>\npm-test-edge.vitest.json (the same reporters and guards as npm-test).
       node.jsonl     (ticket 3.6) written by the step selftests from <LogDir>\selftests\node-test.junit.xml (the JUnit reporter of node --test): one record for each <testcase>, the name is
                      `<file from the repository root>#<names of the <testsuite> and <testcase> elements above it (a subtest has the name of its parent test first) and its own name, joined
                      with ' > '>`; a child <skipped> (skip or todo) is SKIP, a <failure> or an
                      <error> is FAIL, else PASS. Same form and same rule for a name that is reported twice.
     The step coverage-map reads these files (tools/test-coverage-map.ps1 -InventoryDir). The guards that find nothing fail: no Vitest report, no node report, a report without a test, a Vitest
-    test file without a test (a load error: status failed) and a test file outside web/ are a FAIL of the step npm-test or selftests (reason `no Vitest JSON report`, `no node --test report`, ...).
+    test file without a test (a load error: status failed) and a test file outside web/ are a FAIL of the step npm-test, npm-test-edge or selftests (reason `no Vitest JSON report`, `no node --test report`, ...).
 
-    Skips of every runner (ticket 3.6, AD-20): a skipped test is not a pass, whatever the runner. A skipped, pending or todo Vitest test is a FAIL of the step npm-test; a skip or a todo of node --test, and
+    Skips of every runner (ticket 3.6, AD-20): a skipped test is not a pass, whatever the runner. A skipped, pending or todo Vitest test is a FAIL of the step npm-test and of the step npm-test-edge; a skip or a todo of node --test, and
     any line `CASE SKIP` in the output of a self-test, are a FAIL of the step selftests. A line `CASE SKIP <case>: <reason>` of a pure check is a FAIL of its step, except in check-checks-module with
     the reason `-NoDesktop` (the list $allowedSkipReasons); a line with the reason `deferred DW-409` is a FAIL like any other reason (ticket 4.7). DW-428: in check-checks-module the number of lines
     `CASE SKIP ...: -NoDesktop` must be the number n of its line `NODESKTOP excluded=<n>`; a different count is a FAIL of that step.
@@ -91,18 +93,18 @@
 
     Report: `PASS|FAIL <step> <s> s` after each step (for a FAIL the last 20 lines of its log, and for dotnet-test one `failed: <test>` line per
     failed test), then `DOTNET passed=<n> failed=<n> skipped=<n> desktopExcluded=<n>` (`n/a` for a value the script does not know), then
-    one line `RUNNER <runner> passed=<n> failed=<n> skipped=<n>` for each runner in the order dotnet, vitest, node, selftest, check (ticket 3.6; vitest-edge follows vitest only when the
-    step npm-test-edge is in the table): the numbers are the records of the inventory files of this run (the names of the tests, not the rows of the TRX files; selftest and check count the
+    one line `RUNNER <runner> passed=<n> failed=<n> skipped=<n>` for each runner in the order dotnet, vitest, vitest-edge, node, selftest, check (ticket 3.6; ticket 4.8: vitest-edge follows vitest, from the
+    step npm-test-edge): the numbers are the records of the inventory files of this run (the names of the tests, not the rows of the TRX files; selftest and check count the
     cases in each edition), and all three are `n/a` when the file of the runner is not there, then
     `CHECKS runs=<n> failed=<n> desktopExcluded=<n> deferred=<n>` (runs = the steps of the pure checks, failed = how many of them are a FAIL, desktopExcluded = the sum of the
     NODESKTOP counts of the two runs of check-checks-module, deferred = the sum of their DEFERRED counts (ticket 3.21; deferred above 0 is a FAIL of the step since ticket 4.7), each `n/a` when one run
-    has no count; desktopExcluded is not the number of the DOTNET line, which counts xUnit tests), then `MAP covered=<n> live-only=<n> gap=<n>` (the counts from the log of the step coverage-map, `n/a` for all three when the log has no such line; the
+    has no count; desktopExcluded is not the number of the DOTNET line, which counts xUnit tests), then `EDGE version=<x>` (ticket 4.8: the last line `EDGE version=<x>` of <LogDir>\npm-test-edge.log, which the harness of web/page/edge prints at each start of Edge; `n/a` when the log has none, and the step npm-test-edge is a FAIL then; the line alone does not change the verdict), then `MAP covered=<n> live-only=<n> gap=<n>` (the counts from the log of the step coverage-map, `n/a` for all three when the log has no such line; the
     step is a FAIL then), then `DOTNET-SDK version=<x>` (ticket 3.28: the output of one `dotnet --version` in the repo folder, run after the steps; `n/a` when the call does not start, runs over 1 min,
     ends with a code other than 0 or does not print exactly one line that is a version; its log is dotnet-version.log; it never changes the verdict or the exit code; a run that could not run has no such line),
     then `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS and the line DOTNET has no failed and no skipped test; the allowed skips of check-checks-module (the reason -NoDesktop, counted in the line RUNNER check) do not change it; 1 = anything else.
 
-    The script starts no app, no account and no live check, and no browser except the headless Edge without a window on a temp profile that the 7 Edge cases of check-checks-module start in step 9
-    (AD-18, AD-19; step 8 runs only the `-SelfTest` of the checks, through their runner; step 9 runs only the pure checks), and it never runs the tests of the Desktop trait. It always runs the whole
+    The script starts no app, no account and no live check, and no browser itself. The only browser is the headless Edge without a window (--headless=new) on a temp profile: the harness of L3 starts it in step 8
+    (npm run test:edge) and the 7 Edge cases of check-checks-module start it in step 10 (AD-18, AD-19; step 9 runs only the `-SelfTest` of the checks, through their runner; step 10 runs only the pure checks), and it never runs the tests of the Desktop trait. It always runs the whole
     set; it does not choose steps by the changed paths.
 
     -SelfTest runs this script as a child process for each case of the I/O matrix, on stub steps (no dotnet, no npm, no runner of the self-tests), with a mutex name and a log
@@ -170,7 +172,7 @@ $ErrorActionPreference = 'Continue'
 $invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
-# Step 8 (DW-217): the line that check-netflix-pause prints when node is not in PATH, and the check whose output files the gate reads.
+# Step 9 (DW-217): the line that check-netflix-pause prints when node is not in PATH, and the check whose output files the gate reads.
 $dw217Line = 'info: title id not applicable: node is not available'
 $dw217Check = 'check-netflix-pause'
 
@@ -188,6 +190,7 @@ $stepTable = @(
     [pscustomobject]@{ Name = 'npm-build-shell'; Tool = 'npm'; Dir = 'web'; Args = 'run build:shell' }
     [pscustomobject]@{ Name = 'npm-typecheck'; Tool = 'npm'; Dir = 'web'; Args = 'run typecheck' }
     [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"' }
+    [pscustomobject]@{ Name = 'npm-test-edge'; Tool = 'npm'; Dir = 'web'; Args = 'run test:edge -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"' }
     [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"' }
     [pscustomobject]@{ Name = 'coverage-map'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\test-coverage-map.ps1" -InventoryDir "{inventory}"' }
 )
@@ -201,8 +204,8 @@ $caseSkipPattern = '^CASE SKIP (\S(?:.*\S)?): ([^:\s](?:[^:\r\n]*[^:\s])?)\z'
 # of any runner is a FAIL of the step that read it. The reason is the one of its NODESKTOP line (ticket 3.6, DW-428). The reason `deferred DW-409` was the second one until ticket 4.7: DW-409 is closed,
 # so a line with it is a FAIL, and so is a DEFERRED line with a count above 0.
 $allowedSkipReasons = @('-NoDesktop')
-# Ticket 3.6 (AD-22): the steps that write a Vitest JSON report (<LogDir>\<step>.vitest.json) and the inventory runner of each. The step npm-test-edge does not exist yet: the epic of the
-# page contract adds it (L3, Edge with --headless=new on fixtures); until then `vitest-edge` has no step, no file and no RUNNER line.
+# Ticket 3.6 (AD-22): the steps that write a Vitest JSON report (<LogDir>\<step>.vitest.json) and the inventory runner of each. Ticket 4.8: the step npm-test-edge is L3 (Edge with --headless=new on
+# fixtures, started by the harness of web/page/edge); its runner is `vitest-edge`, with its own inventory file and RUNNER line.
 $vitestStepRunners = [ordered]@{ 'npm-test' = 'vitest'; 'npm-test-edge' = 'vitest-edge' }
 # The order of the RUNNER lines of the report. The runners selftest and check are the records of cases.jsonl with that runner.
 $runnerOrder = @('dotnet', 'vitest', 'vitest-edge', 'node', 'selftest', 'check')
@@ -563,9 +566,17 @@ function ConvertTo-StubArguments {
 
 function Get-StubVitestReport {
     # Ticket 3.6: the text of the Vitest JSON report that the stub of npm-test writes, for a case of the self-test. The default is one test that passed. The files are below <repo>/web/ with `/`, as Vitest writes them.
-    param([string]$Case)
+    # Ticket 4.8: for the step npm-test-edge (L3) the one file is page/edge/stub.edge.test.ts with the suite `stub edge suite`; the case edge-skipped adds a skipped test.
+    param([string]$Case, [string]$Step = 'npm-test')
     $webDir = (Join-Path $repoRoot 'web').Replace('\', '/')
-    $assertion = { param($status, $title) [ordered]@{ ancestorTitles = @('stub suite'); fullName = ('stub suite ' + $title); status = $status; title = $title } }
+    $assertion = { param($status, $title, $suite = 'stub suite') [ordered]@{ ancestorTitles = @($suite); fullName = ($suite + ' ' + $title); status = $status; title = $title } }
+    if ($Step -ceq 'npm-test-edge') {
+        $pageTests = New-Object System.Collections.Generic.List[object]
+        $pageTests.Add((& $assertion 'passed' 'passes' 'stub edge suite'))
+        if ($Case -ceq 'edge-skipped') { $pageTests.Add((& $assertion 'skipped' 'is skipped' 'stub edge suite')) }
+        $pageFiles = @(, [ordered]@{ name = ($webDir + '/page/edge/stub.edge.test.ts'); status = 'passed'; assertionResults = $pageTests.ToArray() })
+        return (ConvertTo-Json -InputObject ([ordered]@{ success = $true; testResults = @($pageFiles) }) -Depth 8 -Compress)
+    }
     $files = switch ($Case) {
         'vitest-skipped' { @(, [ordered]@{ name = ($webDir + '/shell/src/stub.test.ts'); status = 'passed'; assertionResults = @((& $assertion 'passed' 'passes'), (& $assertion 'skipped' 'is skipped')) }) }
         'vitest-pending-todo' { @(, [ordered]@{ name = ($webDir + '/shell/src/stub.test.ts'); status = 'passed'; assertionResults = @((& $assertion 'pending' 'is pending'), (& $assertion 'todo' 'is todo')) }) }
@@ -656,6 +667,12 @@ function Get-StubScript {
         # Ticket 3.3: the map test prints the line `MAP covered=<n> live-only=<n> gap=<n>`; the case map-fail ends with code 1 and a gap, the case no-map-line prints no line.
         if ($Case -eq 'map-fail') { $code = 1; $text += "; Write-Output 'MAP covered=1 live-only=2 gap=1'" }
         elseif ($Case -ne 'no-map-line') { $text += "; Write-Output 'MAP covered=1 live-only=2 gap=0'" }
+    }
+    elseif ($Step -ceq 'npm-test-edge') {
+        # Ticket 4.8 (AD-20): the step of L3 writes the Vitest JSON report in every case and prints the line that the harness prints at each start of Edge (no line in the case edge-no-version-line).
+        $text += "; New-Item -ItemType Directory -Force -Path '" + (Split-Path -Parent $VitestReport).Replace("'", "''") + "' | Out-Null"
+        $text += "; [System.IO.File]::WriteAllText('" + $VitestReport.Replace("'", "''") + "', '" + (Get-StubVitestReport -Case $Case -Step $Step).Replace("'", "''") + "', (New-Object System.Text.UTF8Encoding(`$false)))"
+        if ($Case -ne 'edge-no-version-line') { $text += "; Write-Output 'EDGE version=158.0.0.0-stub'" }
     }
     elseif ($Step -eq 'npm-test' -and $Case -ne 'step-timeout') {
         # Ticket 3.6: the step writes the Vitest JSON report (none in the case no-vitest-report) and ends with code 1 in the case step-fail.
@@ -837,7 +854,7 @@ function Get-PauseOutputProblems {
 }
 
 function Invoke-GateStep {
-    # Runs one step. Returns Ok, Seconds and, for the two dotnet steps, their counts (Trx or Desktop). The step selftests also reads <Folder>\selftests.
+    # Runs one step. Returns Ok, Seconds and, for the two dotnet steps, their counts (Trx or Desktop). The step selftests also reads <Folder>\selftests. Ticket 4.8: Version is the value of the last line `EDGE version=<x>` of the log of the step npm-test-edge ($null for any other step, or when the log has none).
     param($Step, [string]$Folder, [string]$TrxDir)
     $logPath = Join-Path $Folder ($Step.LogName + '.log')
     $outPath = Join-Path $Folder ($Step.LogName + '.out.tmp')
@@ -846,7 +863,7 @@ function Invoke-GateStep {
     if ($Step.HostError -ne '') {
         # The PowerShell host of a pure check is missing: a FAIL of the step with the reason, the gate goes on.
         Write-StepVerdict -Name $Step.Name -Seconds 0 -Ok $false -Reason $Step.HostError -LogPath ''
-        return [pscustomobject]@{ Name = $Step.Name; Ok = $false; Seconds = 0.0; Trx = $null; Desktop = $null; Pure = $Step.Pure; Check = $Step.Check; Excluded = $null; Deferred = $null; Map = $null }
+        return [pscustomobject]@{ Name = $Step.Name; Ok = $false; Seconds = 0.0; Trx = $null; Desktop = $null; Pure = $Step.Pure; Check = $Step.Check; Excluded = $null; Deferred = $null; Map = $null; Version = $null }
     }
     # DW-182: a Windows PowerShell child started from pwsh 7 inherits a PSModulePath without its own modules; the pure checks get the Machine and User values.
     $savedModulePath = $env:PSModulePath
@@ -861,6 +878,7 @@ function Invoke-GateStep {
     $excluded = $null
     $deferred = $null
     $map = $null
+    $browserVersion = $null
     if (-not $run.Started) { $reason = 'the process did not start: ' + $run.StartError }
     elseif ($run.TimedOut) { $reason = 'timed out after {0} min, the process tree was stopped' -f $StepTimeoutMinutes.ToString($invariant) }
     elseif (-not $run.Ok) { $reason = 'exit code {0}' -f $run.Code }
@@ -902,6 +920,12 @@ function Invoke-GateStep {
             foreach ($problem in (Get-ResultProblems -Label $vitestRunner -Grouped $grouped)) { $vitestProblems.Add($problem) }
             $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir ($vitestRunner + '.jsonl')) -Lines $grouped.Records
             if ($writeProblem -ne '') { $vitestProblems.Add($writeProblem) }
+        }
+        if ($vitestRunner -ceq 'vitest-edge') {
+            # Ticket 4.8 (AD-20): the last line `EDGE version=<x>` of the log of the step is the version of the browser that the harness started; the report prints it. No line: the guard that finds nothing fails.
+            $versionMatches = @([regex]::Matches((Read-LogText -Path $logPath), '(?m)^EDGE version=(\S+)[ \t\r]*$'))
+            if ($versionMatches.Count -gt 0) { $browserVersion = $versionMatches[$versionMatches.Count - 1].Groups[1].Value }
+            else { $vitestProblems.Add('no line "EDGE version=<x>" in the log') }
         }
         if ($vitestProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $vitestProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
     }
@@ -993,11 +1017,7 @@ function Invoke-GateStep {
     if ($null -ne $trx -and -not $ok) {
         foreach ($name in $trx.FailedNames) { Write-Host ('     failed: ' + $name) }
     }
-    return [pscustomobject]@{ Name = $Step.Name; Ok = $ok; Seconds = $run.Seconds; Trx = $trx; Desktop = $desktop; Pure = $Step.Pure; Check = $Step.Check; Excluded = $excluded; Deferred = $deferred; Map = $map }
-}
-
-function Invoke-EdgeStep {
-    # Placeholder. epic-kontrakt-strony-headless adds `npm run test:edge` here (L3, Edge with --headless=new on fixtures). It prints nothing until then.
+    return [pscustomobject]@{ Name = $Step.Name; Ok = $ok; Seconds = $run.Seconds; Trx = $trx; Desktop = $desktop; Pure = $Step.Pure; Check = $Step.Check; Excluded = $excluded; Deferred = $deferred; Map = $map; Version = $browserVersion }
 }
 
 function Get-GateMutex {
@@ -1157,7 +1177,7 @@ function Invoke-SelfTest {
     # The lines `PASS <check> [5.1|7] ` of the 14 steps of the pure checks (the case all-pass).
     $pureStepNames = @(foreach ($row in $pureCheckTable) { foreach ($edition in @('5.1', '7')) { 'PASS {0} [{1}] ' -f $row.Check, $edition } })
     $cases = @(
-        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-build-shell ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS', 'RUNNER dotnet passed=3 failed=0 skipped=0', 'RUNNER vitest passed=1 failed=0 skipped=0', 'RUNNER node passed=1 failed=0 skipped=0', 'RUNNER selftest passed=2 failed=0 skipped=0', 'RUNNER check passed=14 failed=0 skipped=16', 'DOTNET-SDK version=10.0.999-stub') + $pureStepNames; Not = @('FAIL ', 'RUNNER vitest-edge'); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir', 'inventory\dotnet.jsonl', 'inventory\cases.jsonl', 'inventory\vitest.jsonl', 'inventory\node.jsonl', 'dotnet-version.log'); Absent = @('inventory\vitest-edge.jsonl'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test1","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"selftest","check":"check-netflix-pause","edition":"5.1"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-checks-module","edition":"5.1","case":"stub-skipped-case-1","result":"SKIP","reason":"-NoDesktop"' }); FileRecord = @(@{ Path = 'inventory\vitest.jsonl'; Match = @{ runner = 'vitest'; test = 'shell/src/stub.test.ts#stub suite > passes'; result = 'PASS'; rows = '1' } }, @{ Path = 'inventory\node.jsonl'; Match = @{ runner = 'node'; test = 'tools/stub.test.mjs#stub node test'; result = 'PASS'; rows = '1' } }); Order = @('PASS npm-contracts ', 'PASS npm-build-shell ', 'PASS npm-typecheck ', 'PASS check-log-append [7] ', 'PASS coverage-map ', 'DOTNET passed=', 'RUNNER dotnet ', 'RUNNER vitest ', 'RUNNER node ', 'RUNNER selftest ', 'RUNNER check ', 'CHECKS runs=', 'MAP covered=', 'DOTNET-SDK version=', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'all-pass'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'PASS dotnet-list-desktop ', 'PASS npm-ci ', 'PASS npm-contracts ', 'PASS npm-build-shell ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS npm-test-edge ', 'PASS selftests ', 'PASS coverage-map ', 'DOTNET passed=3 failed=0 skipped=0 desktopExcluded=2', 'CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0', 'MAP covered=1 live-only=2 gap=0', 'GATE PASS', 'RUNNER dotnet passed=3 failed=0 skipped=0', 'RUNNER vitest passed=1 failed=0 skipped=0', 'RUNNER vitest-edge passed=1 failed=0 skipped=0', 'EDGE version=158.0.0.0-stub', 'RUNNER node passed=1 failed=0 skipped=0', 'RUNNER selftest passed=2 failed=0 skipped=0', 'RUNNER check passed=14 failed=0 skipped=16', 'DOTNET-SDK version=10.0.999-stub') + $pureStepNames; Not = @('FAIL '); LogFile = 'selftests.log'; LogHas = 'stub selftests (all-pass)'; Present = @('.gate-logdir', 'inventory\dotnet.jsonl', 'inventory\cases.jsonl', 'inventory\vitest.jsonl', 'inventory\vitest-edge.jsonl', 'inventory\node.jsonl', 'dotnet-version.log'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test1","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"selftest","check":"check-netflix-pause","edition":"5.1"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-dpad-verdict","edition":"7","case":"stub-case","result":"PASS"' }, @{ Path = 'inventory\cases.jsonl'; Text = '"runner":"check","check":"check-checks-module","edition":"5.1","case":"stub-skipped-case-1","result":"SKIP","reason":"-NoDesktop"' }); FileRecord = @(@{ Path = 'inventory\vitest.jsonl'; Match = @{ runner = 'vitest'; test = 'shell/src/stub.test.ts#stub suite > passes'; result = 'PASS'; rows = '1' } }, @{ Path = 'inventory\vitest-edge.jsonl'; Match = @{ runner = 'vitest-edge'; test = 'page/edge/stub.edge.test.ts#stub edge suite > passes'; result = 'PASS'; rows = '1' } }, @{ Path = 'inventory\node.jsonl'; Match = @{ runner = 'node'; test = 'tools/stub.test.mjs#stub node test'; result = 'PASS'; rows = '1' } }); Order = @('PASS npm-contracts ', 'PASS npm-build-shell ', 'PASS npm-typecheck ', 'PASS npm-test ', 'PASS npm-test-edge ', 'PASS selftests ', 'PASS check-log-append [7] ', 'PASS coverage-map ', 'DOTNET passed=', 'RUNNER dotnet ', 'RUNNER vitest ', 'RUNNER vitest-edge ', 'RUNNER node ', 'RUNNER selftest ', 'RUNNER check ', 'CHECKS runs=', 'EDGE version=', 'MAP covered=', 'DOTNET-SDK version=', 'GATE PASS') }
         [pscustomobject]@{ Name = 'skipped'; Stub = 'skipped'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'DOTNET passed=2 failed=0 skipped=1 desktopExcluded=2', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
         [pscustomobject]@{ Name = 'not-runnable'; Stub = 'not-runnable'; Exit = 'nonzero'; Has = @('PASS dotnet-test ', 'skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test'); FileHas = @(@{ Path = 'inventory\dotnet.jsonl'; Text = '"test":"Probe.Class.Test3","result":"SKIP","rows":1' }) }
         [pscustomobject]@{ Name = 'step-fail'; Stub = 'step-fail'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'stub npm-test (step-fail)', 'DOTNET-SDK version=10.0.999-stub', 'GATE FAIL'); Not = @('GATE PASS'); Order = @('MAP covered=', 'DOTNET-SDK version=10.0.999-stub', 'GATE FAIL') }
@@ -1201,6 +1221,10 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'vitest-pending-todo'; Stub = 'vitest-pending-todo'; Exit = 'nonzero'; Has = @('FAIL npm-test ', '2 test(s) skipped, pending or todo', 'RUNNER vitest passed=0 failed=0 skipped=2', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         [pscustomobject]@{ Name = 'vitest-file-error'; Stub = 'vitest-file-error'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'shell/src/broken.test.ts: the file has status failed and no test (Failed to load the stub file)', 'RUNNER vitest passed=1 failed=0 skipped=0', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS') }
         [pscustomobject]@{ Name = 'no-vitest-report'; Stub = 'no-vitest-report'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'no Vitest JSON report', 'RUNNER vitest passed=n/a failed=n/a skipped=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); Absent = @('inventory\vitest.jsonl') }
+        # Ticket 4.8 (AD-19, AD-20): the step npm-test-edge (L3) has the guards of npm-test and one more, the line `EDGE version=<x>` of its log. edge-no-version-line: the report is green but the log has no such line, so the step
+        # is a FAIL, the line of the report is n/a and the inventory file is still written. edge-skipped: a skipped test of L3 is a FAIL like a skipped test of L2 (the record SKIP is in vitest-edge.jsonl).
+        [pscustomobject]@{ Name = 'edge-no-version-line'; Stub = 'edge-no-version-line'; Exit = 'nonzero'; Has = @('FAIL npm-test-edge ', 'no line "EDGE version=<x>" in the log', 'EDGE version=n/a', 'RUNNER vitest-edge passed=1 failed=0 skipped=0', 'PASS npm-test ', 'PASS dotnet-test ', 'GATE FAIL'); Not = @('FAIL npm-test ', 'FAIL dotnet-test', 'GATE PASS'); Present = @('inventory\vitest-edge.jsonl'); Order = @('FAIL npm-test-edge ', 'CHECKS runs=', 'EDGE version=n/a', 'MAP covered=', 'GATE FAIL') }
+        [pscustomobject]@{ Name = 'edge-skipped'; Stub = 'edge-skipped'; Exit = 'nonzero'; Has = @('FAIL npm-test-edge ', '1 test(s) skipped, pending or todo', 'RUNNER vitest-edge passed=1 failed=0 skipped=1', 'EDGE version=158.0.0.0-stub', 'PASS npm-test ', 'GATE FAIL'); Not = @('FAIL npm-test ', 'FAIL dotnet-test', 'GATE PASS'); FileRecord = @(@{ Path = 'inventory\vitest-edge.jsonl'; Match = @{ runner = 'vitest-edge'; test = 'page/edge/stub.edge.test.ts#stub edge suite > is skipped'; result = 'SKIP'; rows = '1' } }) }
         [pscustomobject]@{ Name = 'node-todo'; Stub = 'node-todo'; Exit = 'nonzero'; Has = @('FAIL selftests ', '1 test(s) skipped, pending or todo', 'RUNNER node passed=1 failed=0 skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL npm-test', 'GATE PASS'); FileRecord = @(@{ Path = 'inventory\node.jsonl'; Match = @{ runner = 'node'; test = 'tools/stub.test.mjs#stub node todo'; result = 'SKIP'; rows = '1' } }) }
         [pscustomobject]@{ Name = 'no-node-report'; Stub = 'no-node-report'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'no node --test report', 'RUNNER node passed=n/a failed=n/a skipped=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); Absent = @('inventory\node.jsonl') }
         [pscustomobject]@{ Name = 'case-skip'; Stub = 'case-skip'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'the case "stub-selftest-skip" is skipped (why)', 'FAIL check-dpad-verdict [5.1]', 'is not an allowed skip', 'PASS check-checks-module [5.1]', 'PASS check-checks-module [7]', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-checks-module', 'GATE PASS') }
@@ -1403,7 +1427,6 @@ try {
         else {
             $results = New-Object System.Collections.Generic.List[object]
             foreach ($step in @(Get-GateSteps -TrxDir $trxDir -SelfTestsDir $selftestsDir -InventoryDir $inventoryDir -LogDir $LogDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
-            Invoke-EdgeStep
             $trxResult = @($results | Where-Object { $_.Name -eq 'dotnet-test' })[0].Trx
             $desktopResult = @($results | Where-Object { $_.Name -eq 'dotnet-list-desktop' })[0].Desktop
             $known = $null -ne $trxResult -and $trxResult.Files -gt 0 -and $trxResult.Results -gt 0 -and $trxResult.Parsed
@@ -1412,8 +1435,8 @@ try {
             $skippedText = if ($known) { [string]$trxResult.Skipped } else { 'n/a' }
             $desktopText = if ($null -ne $desktopResult) { [string]$desktopResult } else { 'n/a' }
             Write-Host ('DOTNET passed={0} failed={1} skipped={2} desktopExcluded={3}' -f $passedText, $failedText, $skippedText, $desktopText)
-            # Ticket 3.6 (AD-22): one line for each runner, counted from the inventory files that this run wrote (n/a for a runner whose file is not there). `vitest-edge` has a line only when the table
-            # of the steps has its step (npm-test-edge, a later epic). The line DOTNET above counts the rows of the TRX files, this one counts the names of the tests.
+            # Ticket 3.6 (AD-22): one line for each runner, counted from the inventory files that this run wrote (n/a for a runner whose file is not there). A runner of $vitestStepRunners has a line only when the table
+            # of the steps has its step; ticket 4.8 put npm-test-edge into the table, so `vitest-edge` has its line after `vitest`. The line DOTNET above counts the rows of the TRX files, this one counts the names of the tests.
             foreach ($runnerName in $runnerOrder) {
                 $stepOfRunner = @($vitestStepRunners.Keys | Where-Object { $vitestStepRunners[$_] -ceq $runnerName })
                 if ($stepOfRunner.Count -gt 0 -and @($stepTable | Where-Object { $_.Name -ceq $stepOfRunner[0] }).Count -eq 0) { continue }
@@ -1429,6 +1452,11 @@ try {
             # Ticket 3.21: deferred = the sum of the DEFERRED counts of the same two runs, with the same rule. Ticket 4.7: deferred above 0 is a FAIL of its step, and the step is counted in failed.
             $deferredText = if ($noDesktopResults.Count -gt 0 -and @($noDesktopResults | Where-Object { $null -eq $_.Deferred }).Count -eq 0) { [string](@($noDesktopResults | ForEach-Object { $_.Deferred } | Measure-Object -Sum).Sum) } else { 'n/a' }
             Write-Host ('CHECKS runs={0} failed={1} desktopExcluded={2} deferred={3}' -f $pureResults.Count, @($pureResults | Where-Object { -not $_.Ok }).Count, $excludedText, $deferredText)
+            # Ticket 4.8 (AD-20): the version of the browser of L3 = the last line of the log of the step npm-test-edge that the harness prints at each start of Edge; n/a when the step gave none (the step is a FAIL then).
+            # The line alone does not change the verdict.
+            $versionResults = @($results | Where-Object { $_.Name -ceq 'npm-test-edge' -and $null -ne $_.Version })
+            $versionText = if ($versionResults.Count -gt 0) { [string]$versionResults[0].Version } else { 'n/a' }
+            Write-Host ('EDGE version={0}' -f $versionText)
             # Ticket 3.3 (AD-22): the counts of the map test, from the log of the step coverage-map; n/a when the step has no line (it is a FAIL then).
             $mapResult = @($results | Where-Object { $_.Name -eq 'coverage-map' })[0].Map
             if ($null -ne $mapResult) { Write-Host ('MAP covered={0} live-only={1} gap={2}' -f $mapResult.Covered, $mapResult.LiveOnly, $mapResult.Gap) }

@@ -14,7 +14,7 @@ permissions:
 jobs:
   gate:
     runs-on: windows-latest
-    # The gate takes about 15 minutes on the development PC. A runner is slower, so the limit is generous.
+    # The gate takes about 18 minutes on the development PC. A runner is slower, so the limit is generous.
     timeout-minutes: 60
     defaults:
       run:
@@ -36,7 +36,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
-      # The gate has no Edge step yet: epic-kontrakt-strony-headless adds the headless Edge tests, and they will use the Edge of the runner image.
+      # The step npm-test-edge of the gate starts the headless Edge of the runner image (the harness of web/page/edge, AD-19).
       # This step only prints the version of that Edge and does not start it. A missing msedge.exe fails the job (AD-19).
       - name: Show the Edge version
         run: |
