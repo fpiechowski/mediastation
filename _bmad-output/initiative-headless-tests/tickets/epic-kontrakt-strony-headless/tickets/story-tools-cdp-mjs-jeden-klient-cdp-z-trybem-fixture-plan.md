@@ -3,7 +3,7 @@ title: 'tools/cdp.mjs: jeden klient CDP z trybem fixture'
 type: refactor
 ticket: '2'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: 'c0290e9e05bb0130d8d603db42bde1f770b34b8e'
 route: full
 route_source: pinned
