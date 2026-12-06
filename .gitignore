@@ -4,6 +4,7 @@ node_modules/
 dist/
 web/contracts/generated/
 web/contracts/schema/
+web/contracts/host/
 .vs/
 *.user
 .idea/

@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-58"
 remote: "nimbalyst://MED-58"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kroki i mapa: check-audio-tiles (bez $ExcludedSteps)

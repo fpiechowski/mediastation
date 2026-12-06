@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-74"
 remote: "nimbalyst://MED-74"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # tools/cdp.mjs: jeden klient CDP z trybem fixture

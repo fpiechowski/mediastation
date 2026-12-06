@@ -7,6 +7,9 @@ covers: [R9]
 after: [10]
 hitl: false
 risk: medium
+tracker_id: "MED-102"
+remote: "nimbalyst://MED-102"
+tracker_status: backlog
 ---
 
 # L3 Netflix: ekran odtwarzania (watch, pasek, panele, podpowiedzi, głośność)

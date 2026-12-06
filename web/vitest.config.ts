@@ -6,12 +6,13 @@ import { defineConfig } from 'vitest/config';
 // własne okno jsdom. Shell zostaje bez DOM (AD-13).
 export default defineConfig({
   // focus.test.ts czyta token ringu z DESIGN.md (`?raw`), a check-watch-prompt.test.ts wyrażenia kontroli D-pada z page-expressions.ps1;
+  // host-literals.test.ts czyta wyrażenie hosta z tools/fixtures/page-deliver-expression.txt (`?raw`).
   // Vite domyślnie odmawia plików spoza `web/`.
-  server: { fs: { allow: ['.', '../_bmad-output/initiative-mediastation-mvp/ux-mediastation', '../tools/check-netflix-dpad'] } },
+  server: { fs: { allow: ['.', '../_bmad-output/initiative-mediastation-mvp/ux-mediastation', '../tools/check-netflix-dpad', '../tools/fixtures'] } },
   test: {
     environment: 'node',
     // Tile.test.tsx czyta reguły linii kafelka z tokens.css (`?raw`), a Vitest domyślnie podaje każdy CSS jako pusty.
     css: { include: [/tokens\.css/] },
-    include: ['shell/src/**/*.test.{ts,tsx}', 'page/**/*.test.ts'],
+    include: ['shell/src/**/*.test.{ts,tsx}', 'page/**/*.test.ts', 'contracts/*.test.ts'],
   },
 });

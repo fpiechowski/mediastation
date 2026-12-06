@@ -32,6 +32,10 @@ On a tracker store (`[tickets] store` in `_bmad/custom/ticketing-store-config.to
   a published ticket's tracker status match <status>, by default its plan's status. A Lead uses it when a
   plan status changes without `mark` (a build writes `ready-for-dev` through `built` itself) or before a
   plan exists (`push <ref> in-progress` when a ticket's build starts). On the repo store `push` is empty.
+  `push ... --sent`, run after the row was sent with tracker_update, also writes the row's state into the
+  leaf file's `tracker_status` (output `mirrored`, and `unmatched` when the tree holds no such leaf): the
+  tracker status wins over the plan status in `state`, and phase.py and a `tickets.py status` with no sync
+  read only the leaf. Commit that leaf by path.
 - `self-test` checks the sync's write rules on built-in cases, with no tracker and no tree: exit 0 on PASS.
 - Any other command (`find`, `pull`, `mirror`, `move`) passes through.
 
@@ -222,6 +226,9 @@ def self_test() -> int:
     cases.append(("done-catches-up", {"tracker_id": "MED-42", "tracker_status": "done"} in payload))
     cases.append(("not-in-tree-ignored", all(p["tracker_id"] != "MED-99" for p in payload)))
     cases.append(("counts", unchanged == 0 and len(payload) == 3 and len(held) == 2))
+    sent = sent_mirror([{"id": "MED-72", "status": "done", "state": "done", "was": "backlog"},
+                        {"id": "MED-73", "status": "in-progress", "state": "in-progress", "was": "in-progress"}])
+    cases.append(("sent-row-mirrored", sent == [{"tracker_id": "MED-72", "tracker_status": "done"}]))
     for name, ok in cases:
         print(f"{'PASS' if ok else 'FAIL'} {name}")
     failed = [n for n, ok in cases if not ok]
@@ -311,13 +318,25 @@ def mark(root: Path, table: dict, args: list[str]) -> dict:
     return out
 
 
+def sent_mirror(push_rows: list[dict]) -> list[dict]:
+    """The `mirror` payload that records sent push rows in the leaf files: tracker id and its new state."""
+    return [{"tracker_id": r["id"], "tracker_status": r["state"]} for r in push_rows if r.get("state") != r.get("was")]
+
+
 def push(root: Path, table: dict, args: list[str]) -> dict:
-    """The tracker write that makes a published ticket's tracker status match a plan status; writes nothing."""
+    """The tracker write that makes a published ticket's tracker status match a plan status.
+
+    Writes nothing, unless `--sent` says the row was already sent with tracker_update: then the leaf
+    file's `tracker_status` is written to the row's state, so readers that do not sync (phase.py,
+    tickets.py status) see the tracker's state (epic-mapa-pokrycia, retro P1: 22 done leaves said backlog).
+    """
+    sent = "--sent" in args
+    args = [x for x in args if x != "--sent"]
     statuses = tuple(STATE_OF)[1:]
     status = args[-1] if len(args) >= 2 and args[-1] in statuses else None
     where = args[:-1] if status else args
     if len(where) not in (1, 2):
-        raise SystemExit(passthrough(1, "", json.dumps({"error": "push takes [<dir>] <ref> [<status>]"}) + "\n"))
+        raise SystemExit(passthrough(1, "", json.dumps({"error": "push takes [<dir>] <ref> [<status>] [--sent]"}) + "\n"))
     row = tickets_json(root, ["find", *where])
     status = status if status is not None else row.get("status", "")
     state = STATE_OF.get(status, "")
@@ -325,6 +344,15 @@ def push(root: Path, table: dict, args: list[str]) -> dict:
     out = {"ref": row["ref"], "status": status, "tracker_id": row.get("tracker_id", ""), "push": []}
     if row.get("tracker_id") and tracker:
         out["push"] = [{"id": row["tracker_id"], "status": tracker, "state": state, "was": row.get("tracker_status", "")}]
+    if sent:
+        payload = sent_mirror(out["push"])
+        out["mirrored"] = []
+        if payload:
+            # The folder given, else the active initiative and its backlog: where `find` found the ticket.
+            res = tickets_json(root, ["mirror", *where[:-1]], stdin=json.dumps(payload))
+            out["mirrored"] = res.get("mirrored", [])
+            if res.get("unmatched"):
+                out["unmatched"] = res["unmatched"]
     return out
 
 

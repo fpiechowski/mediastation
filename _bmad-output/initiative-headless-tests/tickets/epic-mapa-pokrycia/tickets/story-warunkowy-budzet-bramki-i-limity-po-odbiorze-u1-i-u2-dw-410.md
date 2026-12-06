@@ -8,7 +8,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-69"
 remote: "nimbalyst://MED-69"
-tracker_status: backlog
+tracker_status: dropped
 ---
 
 # Warunkowy: budżet bramki i limity po odbiorze U1 i U2 (DW-410)

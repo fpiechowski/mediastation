@@ -151,7 +151,16 @@ internal sealed partial class BrowserHost
     /// (domyślny enkoder zapisuje cudzysłowy jako sekwencje ucieczki Unicode); obiekt zamiast stringu dałby <c>invalid</c> w <c>parseInbound</c>.
     /// </summary>
     internal static string DeliverExpression(string json) =>
-        "(()=>{const d={json:" + JsonSerializer.Serialize(json) + ",result:null};window.dispatchEvent(new CustomEvent('"
+        DeliverPrefix + JsonSerializer.Serialize(json) + DeliverSuffix;
+
+    /// <summary>
+    /// Text before the JSON string literal of the envelope in the transport expression (AD-7, AD-19). The only copy of this literal in <c>src</c>:
+    /// <see cref="DeliverExpression"/> and the export of <c>web/contracts/host/host-literals.json</c> (test category <c>SchemaExport</c>) both read it.
+    /// </summary>
+    internal const string DeliverPrefix = "(()=>{const d={json:";
+
+    /// <summary>Text after the JSON string literal of the envelope (AD-7, AD-19); same single source as <see cref="DeliverPrefix"/>.</summary>
+    internal const string DeliverSuffix = ",result:null};window.dispatchEvent(new CustomEvent('"
         + PageProtocol.DeliverEventName + "',{detail:d}));return d.result;})()";
 
     /// <summary>
