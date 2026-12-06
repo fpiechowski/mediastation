@@ -3,16 +3,16 @@ title: 'Tracer: harness L3 startuje Edge i podaje fixture przez Fetch'
 type: feature
 ticket: '3'
 created: '2026-12-06'
-status: ready-for-dev
+status: built
 baseline_revision: 'd0bfa82292a5fdf8fdda16d33a416b7dad6f4f95'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: []
 deferred: []
@@ -88,15 +88,15 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/cdp.mjs` -- eksport `selectPageTarget(targets)`: nie tablica → wyjątek; spośród `type === 'page'` pierwszy z `url === 'about:blank'`, inaczej pierwszy, którego `url` nie zaczyna się od `edge://` ani `devtools://`; brak takiego → wyjątek z liczbą celów. Komentarz nad funkcją zapisuje regułę DW-409 i to, że moduł PowerShell dostaje tę samą regułę w tickecie 6. Poprawić komentarz nagłówka (Code Map). -- verify (3), AD-19 „jedna funkcja w `tools/cdp.mjs`”.
-- [ ] `tools/cdp.d.mts` -- `CdpTarget` i deklaracja `selectPageTarget`. -- typy dla harnessu.
-- [ ] `tools/cdp.test.mjs` -- testy wyboru celu: wiersze „Wybór celu” I/O Matrix (lista z `edge://sync-confirmation-dialog/`, `about:blank`, `devtools://` → `about:blank`; `https://…` przed `about:blank` → `about:blank`; bez `about:blank` → pierwsza `page` spoza `edge://`/`devtools://`; `[]`, same cele nie-`page`, same `edge://`/`devtools://`, nie tablica → wyjątek). -- verify (3).
-- [ ] `web/page/edge/harness.ts` -- pomocnik L3 według Always: `findEdge(candidates?)`, `launchEdge({ edgePath?, tempRoot?, portFileTimeoutMs?, targetTimeoutMs? })` zwraca bieg z `cdp`, `args`, `port`, `profileDir`, `runDir`, `version`, `pid`, zapisem żądań (adres, typ zasobu, `sessionId`, decyzja), zapisem zamkniętych celów z czekaniem na zdarzenie (`waitTargetClosed(id)`), listą błędów, `openFixture({ driver, file, url?, edit? })` (zwraca podaną treść; czeka na `Page.loadEventFired`; błąd `Page.navigate` (`errorText`) to wyjątek) i `close()`; eksport `edgeProcessesOf(dir)` (`powershell.exe -NoProfile -NonInteractive`, `Get-CimInstance Win32_Process` dla `msedge.exe`, filtr linii poleceń po katalogu bez wielkości liter, `MainWindowHandle` z `Get-Process`, wynik JSON `[{ pid, window }]`; katalog przez zmienną środowiska procesu potomnego). Katalog biegu: `mkdtemp(join(tempRoot ?? tmpdir(), 'ms-l3-edge-'))`, profil w jego podkatalogu `profile`. Komentarz nagłówka: L3, AD-19, plik poza `tsc` (brak `@types/node`). Domyślne limity: plik portu 30 s, cel 15 s, ładowanie 15 s, wyjście procesu 10 s, procesy profilu 15 s. -- verify (1), (2), (4), (5), (6).
-- [ ] `web/page/edge/harness.edge.test.ts` -- przypadki I/O Matrix poza „Wybór celu”: (a) fixture `browse.html` z doklejonym `<img>` na origin serwisu i dwoma `<iframe>` (origin serwisu i obcy): adres, liczba `[data-uia]`, decyzje żądań, `img`, pusta lista błędów, wersja, bez okna; po `close()`: `edgeProcessesOf(runDir)` puste, katalog biegu nie istnieje; (b) nowa strona przez `Target.createTarget` zamknięta; (c) brak `msedge.exe` przez `edgePath` i przez `findEdge` z listą nieistniejących kandydatów; (d) port 0 w `args`; `portFileTimeoutMs: 1` odrzucony, potem brak procesów i pusty `tempRoot`; (e) `edgePath = process.execPath` odrzucony z kodem wyjścia. Każdy bieg Edge ma `close()` w `finally`/`afterEach`. -- verify (1), (2), (4), (5), (6).
-- [ ] `web/vitest.edge.config.ts` -- `defineConfig({ server: { fs: { allow: ['.', '../tools'] } }, test: { environment: 'node', include: ['**/*.edge.test.ts'], fileParallelism: false, testTimeout: 60_000, hookTimeout: 60_000 } })`; komentarz: L3 (AD-19), pliki po kolei, limity wyższe niż 5 s i 10 s. -- AD-19 „Uruchomienie”.
-- [ ] `web/vitest.config.ts` -- `exclude: [...configDefaults.exclude, '**/*.edge.test.ts']` z komentarzem (L3 tylko przez `npm run test:edge`). -- verify (7).
-- [ ] `web/package.json` -- `"test:edge": "npm run build:page && vitest run --config vitest.edge.config.ts"`. -- verify (1).
-- [ ] `web/tsconfig.json` -- `exclude` dostaje `page/edge` i `page/**/*.edge.test.ts`. -- verify (7) (`npm run typecheck`).
+- [x] `tools/cdp.mjs` -- eksport `selectPageTarget(targets)`: nie tablica → wyjątek; spośród `type === 'page'` pierwszy z `url === 'about:blank'`, inaczej pierwszy, którego `url` nie zaczyna się od `edge://` ani `devtools://`; brak takiego → wyjątek z liczbą celów. Komentarz nad funkcją zapisuje regułę DW-409 i to, że moduł PowerShell dostaje tę samą regułę w tickecie 6. Poprawić komentarz nagłówka (Code Map). -- verify (3), AD-19 „jedna funkcja w `tools/cdp.mjs`”.
+- [x] `tools/cdp.d.mts` -- `CdpTarget` i deklaracja `selectPageTarget`. -- typy dla harnessu.
+- [x] `tools/cdp.test.mjs` -- testy wyboru celu: wiersze „Wybór celu” I/O Matrix (lista z `edge://sync-confirmation-dialog/`, `about:blank`, `devtools://` → `about:blank`; `https://…` przed `about:blank` → `about:blank`; bez `about:blank` → pierwsza `page` spoza `edge://`/`devtools://`; `[]`, same cele nie-`page`, same `edge://`/`devtools://`, nie tablica → wyjątek). -- verify (3).
+- [x] `web/page/edge/harness.ts` -- pomocnik L3 według Always: `findEdge(candidates?)`, `launchEdge({ edgePath?, tempRoot?, portFileTimeoutMs?, targetTimeoutMs? })` zwraca bieg z `cdp`, `args`, `port`, `profileDir`, `runDir`, `version`, `pid`, zapisem żądań (adres, typ zasobu, `sessionId`, decyzja), zapisem zamkniętych celów z czekaniem na zdarzenie (`waitTargetClosed(id)`), listą błędów, `openFixture({ driver, file, url?, edit? })` (zwraca podaną treść; czeka na `Page.loadEventFired`; błąd `Page.navigate` (`errorText`) to wyjątek) i `close()`; eksport `edgeProcessesOf(dir)` (`powershell.exe -NoProfile -NonInteractive`, `Get-CimInstance Win32_Process` dla `msedge.exe`, filtr linii poleceń po katalogu bez wielkości liter, `MainWindowHandle` z `Get-Process`, wynik JSON `[{ pid, window }]`; katalog przez zmienną środowiska procesu potomnego). Katalog biegu: `mkdtemp(join(tempRoot ?? tmpdir(), 'ms-l3-edge-'))`, profil w jego podkatalogu `profile`. Komentarz nagłówka: L3, AD-19, plik poza `tsc` (brak `@types/node`). Domyślne limity: plik portu 30 s, cel 15 s, ładowanie 15 s, wyjście procesu 10 s, procesy profilu 15 s. -- verify (1), (2), (4), (5), (6).
+- [x] `web/page/edge/harness.edge.test.ts` -- przypadki I/O Matrix poza „Wybór celu”: (a) fixture `browse.html` z doklejonym `<img>` na origin serwisu i dwoma `<iframe>` (origin serwisu i obcy): adres, liczba `[data-uia]`, decyzje żądań, `img`, pusta lista błędów, wersja, bez okna; po `close()`: `edgeProcessesOf(runDir)` puste, katalog biegu nie istnieje; (b) nowa strona przez `Target.createTarget` zamknięta; (c) brak `msedge.exe` przez `edgePath` i przez `findEdge` z listą nieistniejących kandydatów; (d) port 0 w `args`; `portFileTimeoutMs: 1` odrzucony, potem brak procesów i pusty `tempRoot`; (e) `edgePath = process.execPath` odrzucony z kodem wyjścia. Każdy bieg Edge ma `close()` w `finally`/`afterEach`. -- verify (1), (2), (4), (5), (6).
+- [x] `web/vitest.edge.config.ts` -- `defineConfig({ server: { fs: { allow: ['.', '../tools'] } }, test: { environment: 'node', include: ['**/*.edge.test.ts'], fileParallelism: false, testTimeout: 60_000, hookTimeout: 60_000 } })`; komentarz: L3 (AD-19), pliki po kolei, limity wyższe niż 5 s i 10 s. -- AD-19 „Uruchomienie”.
+- [x] `web/vitest.config.ts` -- `exclude: [...configDefaults.exclude, '**/*.edge.test.ts']` z komentarzem (L3 tylko przez `npm run test:edge`). -- verify (7).
+- [x] `web/package.json` -- `"test:edge": "npm run build:page && vitest run --config vitest.edge.config.ts"`. -- verify (1).
+- [x] `web/tsconfig.json` -- `exclude` dostaje `page/edge` i `page/**/*.edge.test.ts`. -- verify (7) (`npm run typecheck`).
 
 **Acceptance Criteria:**
 - Given ALDER z Edge 158 i `web/node_modules` po `npm ci`, when w `web/` biegnie `npm run test:edge`, then kod 0, każdy test `passed`, 0 `skipped`/`todo`, a wyjście ma linię pasującą do `^EDGE version=\d+(\.\d+)+$` (na ALDER `EDGE version=158.0.4370.61`).
@@ -109,9 +109,53 @@ deferred: []
 
 ## Implementation Notes
 
+- Dev 4.3 (2026-12-06, ALDER B760 Pro RS/D4): zadania wykonane w kolejności planu; kod w commicie `08f114c71907363ef67a6cbe560c8cbf3a7ec45c`. Baza `d0bfa82292a5fdf8fdda16d33a416b7dad6f4f95` (jest przodkiem HEAD).
+- `tools/cdp.mjs`: `selectPageTarget` (komentarz zapisuje regułę DW-409 i odsyła do ticketu 6), poprawiony komentarz nagłówka. `tools/cdp.d.mts`: `CdpTarget`, `selectPageTarget`. `tools/cdp.test.mjs`: 3 testy L4 (wiersze „Wybór celu” macierzy), razem 24.
+- `web/page/edge/harness.ts` (poza `tsc`): `findEdge`, `edgeCandidates`, `edgeArguments`, `edgeProcessesOf`, `launchEdge` (bieg: `cdp`, `args`, `port`, `profileDir`, `runDir`, `version`, `pid`, `requests`, `closedTargets`, `children`, `errors`, `openFixture`, `waitTargetClosed`, `close`). Zgodnie z planem: `Fetch.enable` `*` pierwsze po otwarciu klienta, potem `Target.setDiscoverTargets`, `Target.setAutoAttach` (`waitForDebuggerOnStart`, `flatten`), `Page.enable`, `Browser.getVersion`; linia `EDGE version=<x>` przez `console.log`.
+- `web/page/edge/harness.edge.test.ts`: 7 przypadków (fixture z `<img>` i dwiema ramkami; port 0 i flagi; cel potomny, którego `Fetch.enable` zawodzi; nowa strona; brak `msedge.exe`; limit `DevToolsActivePort`; wyjście procesu przed plikiem).
+- `web/vitest.edge.config.ts`, `web/vitest.config.ts` (`exclude`), `web/package.json` (`test:edge`), `web/tsconfig.json` (`exclude`).
+- Odstępstwa od szkicu planu, wszystkie w obrębie jego decyzji: (1) `web/vitest.edge.config.ts` ma `reporters: ['verbose']`, bo domyślny reporter nie wypisuje stdout przechodzących testów, a linia `EDGE version=<x>` musi być w wyjściu (AC 1); (2) sprzątanie bez otwartej bramy (`Browser.close` nie poszło) nie czeka limitu wyjścia procesu, tylko od razu `taskkill /T /F` (test limitu `DevToolsActivePort` trwał 10,5 s, po zmianie 0,5 s); (3) `closedTargets` dostaje `targetId` przed odpowiedzią `Target.closeTarget`, bo `Target.targetDestroyed` może przyjść pierwszy.
+- Zaskoczenie (Edge 158, ALDER): sesja dedykowanego workera nie ma domeny `Fetch` (`'Fetch.enable' wasn't found`). Zgodnie z planem (cel bez `Fetch` nie jest wznawiany, błąd na liście) worker zostaje wstrzymany na zawsze, a jego żądania nie wychodzą. To pozwoliło pokryć wiersz „Cel potomny” z błędem prawdziwym testem (plan zakładał, że się nie da). Fixture'y nie mają dziś skryptów, więc nic nie tworzy workera; luka dla AD-19 idzie do `Open` uchwytu.
+- Przegląd (thorough, 4 soczewki) dał poprawki: limity czasu na każdym wywołaniu startu i na `Cdp.open`, `/json/list` i `edgeProcessesOf`; błąd listy procesów nie omija `rmSync`; test limitu `DevToolsActivePort` sprawdza brak procesów i brak `cleanup failed`; test sprawdza kolejność kroków w sesji ramki (`Fetch.enable`, `Target.setAutoAttach`, `Runtime.runIfWaitingForDebugger`); usunięta asercja, która zawsze przechodziła.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-06 — Review pass
+- verdicts: 31 findings — high 0, medium 3, low 16, false 12, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind 1: popup otwarty przez stronę nie ma `Fetch` przed zamknięciem — fixture'y nie mają skryptu (bundle to ticket 4), a zamykanie nowych stron to reguła AD-19; poprawka dodałaby nowy mechanizm.
+  - `[low]` `[reject]` Blind 2: WebSocket, DNS i ruch własny Edge omijają `Fetch` — poprawka to nowa flaga Edge albo proxy, a intencja zakazuje flag poza AD-1.
+  - `[low]` `[patch]` Blind 3: pętla „każde inne żądanie ma decyzję `fail`” zawsze przechodzi (`decision` ma dwie wartości) — usunięta; asercje na `fulfilled` (1) i na adresach `<img>` i ramek zostały. Reszta (`naturalWidth` także przy innym błędzie, żądania po `settle()`) odrzucona jako niska.
+  - `[low]` `[reject]` Blind 4: duży test, test wyjścia procesu opiera się na odrzuceniu flagi przez Node, test 1 ms zależy od tempa Edge — wiersze macierzy tego wymagają; Edge pisze plik po ok. 250 ms, więc 1 ms nie jest chwiejne.
+  - `[low]` `[patch]` Blind 5: `edgeProcessesOf` bez limitu czasu — dodany `timeout: 60_000` w `execFileSync` (razem z Edge 3).
+  - `[low]` `[reject]` Blind 6: padnięty bieg zostawia Edge i katalog; `mkdirSync` przed `try` — plan wymaga sprzątania po błędzie startu i testu, nie po przerwaniu procesu vitest; haki procesu to nowy mechanizm.
+  - `[false]` `[reject]` Blind 7: `any` i brak typów — decyzja planu (auto) „poza `tsc`”, udokumentowana w Design Notes; ticket wymaga `typecheck` zielonego i jest.
+  - `[false]` `[reject]` Blind 8: `test:edge` nie jest w bramce — krok bramki to ticket 8 (lista „Never”); `build:page` w skrypcie jest wymaganiem ticketu; Windows-only to założenie projektu.
+  - `[low]` `[reject]` Blind 9: `selectPageTarget` pomija `chrome://` i wielkość liter, brak testów dla wpisów bez `url` — reguła DW-409 jest podana w tickecie wprost (`edge://`, `devtools://`); niska szansa na spotkanie w użyciu.
+  - `[false]` `[reject]` Blind 10: reguła w JS i PowerShell może się rozjechać — moduł PowerShell to ticket 6 z osobnym zakresem; komentarz nad funkcją to zapisuje.
+  - `[low]` `[reject]` Blind 11: brak walidacji limitów, `console.log` w bibliotece, `server.fs.allow` zależne od katalogu — `console.log` to wymóg ticketu (linia `EDGE version`), `npm run test:edge` zawsze biegnie w `web/`.
+  - `[medium]` `[patch]` Edge 1: wywołania startu (`Cdp.open`, bramka `Fetch.enable`, `setDiscoverTargets`, `setAutoAttach`, `Page.enable`, `Browser.getVersion`) i `/json/list` bez limitu czasu — zatrzymany Edge wiesza start, a `catch` ze sprzątaniem nie wchodzi; dodane `timeoutMs`, `AbortSignal.timeout` i wyścig z czasomierzem dla `Cdp.open`.
+  - `[low]` `[reject]` Edge 2: `mkdtempSync`, `mkdirSync`, `spawn` rzucają przed `try` — katalog zostaje tylko przy błędzie systemu plików na `mkdirSync`; poprawka bez realnego przypadku.
+  - `[low]` `[patch]` Edge 3: błąd `edgeProcessesOf` w sprzątaniu omija `rmSync` — `try/catch`, błąd na liście problemów, katalog usuwany dalej.
+  - `[medium]` `[patch]` Edge 4: `settle()` i wywołania śledzone (`fulfillRequest`, `failRequest`, kroki celu potomnego) bez limitu — ta sama przyczyna co Edge 1; każde ma `timeoutMs` (limit ładowania).
+  - `[low]` `[reject]` Edge 5: adres fixture'u z fragmentem lub bez normalizacji nie pasuje do `request.url` — adresy idą z `manifest.json` (znormalizowane); adres podany przez test to jego odpowiedzialność.
+  - `[false]` `[reject]` Edge 6: ramka z adresem fixture'u dostałaby `fulfill` drugi raz — to reguła z planu (`Document` bez `sessionId` pod adresem fixture'u); test, który to zrobi, robi to świadomie.
+  - `[low]` `[patch]` Edge 7: `closedTargets` wypełniane po odpowiedzi `closeTarget`, a `Target.targetDestroyed` może przyjść pierwszy — `targetId` zapisywany przed wysłaniem.
+  - `[false]` `[reject]` Edge 8: cel potomny z błędem `Fetch.enable` wstrzymuje ładowanie do limitu — to zapisane zachowanie (cel nie jest wznawiany, błąd na liście); Edge i tak jest zamykany w sprzątaniu.
+  - `[low]` `[reject]` Edge 9: inne schematy (`chrome://`, `edge-extension://`) nie są wykluczone z wyboru celu — jak Blind 9, reguła DW-409 z ticketu.
+  - `[medium]` `[patch]` Gap 1: gałąź „cel potomny” (`Fetch.enable` przed `Runtime.runIfWaitingForDebugger`) nie ma testu — przypadek (a) sprawdza kolejność kroków w sesji ramek (`children`), osobny test na prawdziwym Edge (worker bez domeny `Fetch`) sprawdza gałąź błędu: cel niewznowiony, błąd na liście.
+  - `[low]` `[patch]` Gap 2: test limitu `DevToolsActivePort` nie sprawdza procesów — dodane `edgeProcessesOf(root)` puste i brak `cleanup failed` w komunikacie.
+  - `[low]` `[reject]` Gap other 1: decyzja zapisana przed wynikiem `failRequest` — błąd wysyłki trafia na `errors`, a przypadek (a) wymaga pustej listy.
+  - `[false]` `[reject]` Gap other 2: `run-gates.ps1` ma tylko miejsce na `test:edge` — krok bramki to ticket 8, poza intencją.
+  - `[false]` `[reject]` Gap other 3: inne miejsca wybierają cel własną regułą — moduł PowerShell i inne skrypty to ticket 6.
+  - `[low]` `[reject]` Intent 1: asercja `naturalWidth === 0` pasuje do każdego błędu ładowania — dowodem decyzji `fail` jest zapis `Fetch.requestPaused`; asercja obrazu to druga warstwa (jak Blind 3).
+  - `[false]` `[reject]` Intent 2: dodatki ponad jeden przypadek (cele potomne, zamykanie stron) — plan (decyzja (auto)) i Always intencji je wymagają.
+  - `[false]` `[reject]` Intent 3: typecheck zielony przez wyłączenie harnessu — decyzja planu (auto), jak `bundle.test.ts`.
+  - `[false]` `[reject]` Intent 4: AD-19 mówi też o arkuszu `layout.css` przez `fulfillRequest`, harness ma tylko dokument — `layout.css` jest na liście „Never” ticketu (ticket 4); luka tekstu AD idzie do Winstona.
+  - `[false]` `[reject]` Intent 5: linia wersji zależy od reportera verbose — `vitest.edge.config.ts` go ustawia (odstępstwo (1) w Implementation Notes).
+  - `[false]` `[reject]` Intent 6: brak okna sprawdzany na poziomie procesu, nie foregroundu — decyzja planu (auto): proces bez okna najwyższego poziomu nie ma foregroundu.
 
 ## Design Notes
 
@@ -150,12 +194,33 @@ deferred: []
 - `node --test tools/*.test.mjs`: kod 0; 60 testów, 60 pass, 0 fail, 0 skipped, 0 todo; całe wyjście `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\4.3-plan-test-1.log`. Brak czerwonych testów.
 - Sonda headless Edge (poza repo, nie test): wynik w Design Notes, log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\4.3-plan-probe\probe-1.log`.
 
+**Record (dev, ALDER B760 Pro RS/D4, 2026-12-06; logi w `%TEMP%\mediastation-briefs\`; commit kodu `08f114c71907363ef67a6cbe560c8cbf3a7ec45c`, o ile nie zapisano inaczej):**
+- `npm ci` w `web/`: kod 0 (log `4.3-dev-npmci.log`). `npm run contracts`: kod 0 (`4.3-dev-contracts.log`).
+- Przed poprawkami przeglądu (drzewo robocze nad `d0bfa82`): `node --test tools/*.test.mjs` kod 0, 63 testy, 0 fail, 0 skipped, 0 todo (`4.3-dev-node-test.log`); `npm test` kod 0, 63 pliki, 2457 testów, 0 plików `edge.test` (`4.3-dev-test-1.log`); `npm run typecheck` kod 0 (`4.3-dev-typecheck.log`); `npm run test:edge` kod 0, 6 testów (`4.3-dev-edge-1.log`, `4.3-dev-edge-2.log`); `tools/run-gates.ps1 -Ref 4.3` `GATE PASS` (`4.3-dev-gate-1.log`).
+- Po poprawkach przeglądu: `node --test tools/*.test.mjs` kod 0, 63/63, 0 fail, 0 skipped, 0 todo (`4.3-dev-node-test-2.log`); `npm test` kod 0, 63 pliki, 2457 testów, `grep -c "edge.test"` = 0 (`4.3-dev-test-2.log`); `npm run typecheck` kod 0 (`4.3-dev-typecheck-2.log`).
+- `npm run test:edge` po poprawkach: bieg `4.3-dev-edge-3.log` kod 1 (jeden czerwony test: „gives a child target its own Fetch gate before it runs, and fails the requests it makes”, bo worker nie ma domeny `Fetch`; test przepisany na gałąź błędu), potem `4.3-dev-edge-4.log`, `-5.log`, `-6.log` kod 0, 7 testów każdy, 0 skipped, czas 5,7–5,9 s (z 14,7 s przed skróceniem sprzątania bez bramy), linia `EDGE version=158.0.4370.61` w każdym.
+- `powershell … Get-CimInstance Win32_Process … -like '*ms-l3-edge-*'` po biegach: `0`. `grep -rnE "remote-debugging-port=[1-9]|\.skip\(|skipIf|todo\(|import\.meta\.env|NODE_ENV" web/page/edge web/vitest.edge.config.ts`: kod 1, brak trafień (`git grep` nie widzi plików nieśledzonych, dlatego `grep -r` przed commitem).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.3` na `08f114c`: `GATE PASS` kod 0 (`4.3-dev-gate-2.log`): `PASS dotnet-test` (6295 passed, 0 failed, 110 Desktop wykluczonych), `PASS npm-test` (2456), `PASS npm-typecheck`, `PASS selftests`, `RUNNER node passed=63`.
+- Czerwone testy w biegach końcowych: brak. Jedyny czerwony test całej pracy to ten z `4.3-dev-edge-3.log` (wyżej), naprawiony.
+
 **Live (not-applicable: live checks off):**
 - Brak pozycji żywych w tym tickecie: headless Edge na fixture'ach to L3, nie żywy check (AD-18, AD-19). Edge z oknem, konto Netflix i `tools/check-*`: `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
 
-Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ALDER (B760 Pro RS/D4, Windows 11 Home), baza `d0bfa82292a5fdf8fdda16d33a416b7dad6f4f95`, 2026-12-06.
+Status: built (etap dev, bmad-build-auto `4.3 full`, ALDER B760 Pro RS/D4, 2026-12-06). Poniżej najpierw wynik etapu dev, potem — bez zmian — wynik etapu plan.
+
+- Zmiana: `selectPageTarget` w `tools/cdp.mjs` (reguła DW-409) z typami i 3 testami L4; harness L3 `web/page/edge/harness.ts` (headless Edge z flagami AD-1 bez `--kiosk`, port 0 z `DevToolsActivePort`, klient `fixture`, `Fetch` na stronie i w celach potomnych, zamykanie nowych stron, linia `EDGE version=<x>`, sprzątanie także po błędzie); 7 przypadków L3 w `harness.edge.test.ts`; `npm run test:edge`; `npm test` i `tsc` omijają pliki L3.
+- Pliki: `tools/cdp.mjs`, `tools/cdp.d.mts`, `tools/cdp.test.mjs` (wybór celu); `web/page/edge/harness.ts`, `web/page/edge/harness.edge.test.ts`, `web/vitest.edge.config.ts` (nowe); `web/vitest.config.ts`, `web/package.json`, `web/tsconfig.json` (`exclude`, skrypt). Commit kodu `08f114c71907363ef67a6cbe560c8cbf3a7ec45c`.
+- Przegląd (thorough: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 31 uwag — high 0, medium 3, low 16, false 12. Poprawione (patch): 2 wpisy `medium` (limity czasu na wywołaniach startu i śledzonych; test gałęzi „cel potomny”) i 5 uwag `low` (tautologiczna asercja, limit `edgeProcessesOf`, błąd listy procesów w sprzątaniu, kolejność `closedTargets`, test limitu `DevToolsActivePort`). Odroczone (defer): brak, `deferred: []`, bez wpisu w `deferred-work.md`. Odrzucone: 16 `low`/`false` z powodami w Review Triage Log (m.in. brak popupów i ruchu poza `Fetch`: nowa flaga Edge byłaby wbrew AD-1; krok bramki, moduł PowerShell, `layout.css`: tickety 4, 6, 8).
+- `followup_review_recommended: true`: poprawki `medium` (2 wpisy) weszły po przeglądzie i nie miały drugiego przeglądu; ryzyko niezweryfikowane niezależnie: nowe limity czasu (`Cdp.open` w wyścigu z czasomierzem, `timeoutMs` na wywołaniach śledzonych) i obsługa błędu listy procesów w `shutdown`. Testy L3 przeszły 3 razy z rzędu (7/7), bramka `GATE PASS` na `08f114c`.
+- Weryfikacja: komendy, kody wyjścia, commity i ścieżki logów w `## Verification` (Record, dev). Pozycje żywe: `not-applicable`, powód `live checks off`.
+- Pozostałe ryzyko: dedykowany worker w stronie zostaje wstrzymany na zawsze (Edge 158 nie ma w jego sesji domeny `Fetch`); fixture'y nie mają skryptów, więc dziś nic go nie tworzy. Gdy bundle (ticket 4) zacznie tworzyć workery, harness nie poda im bramki. Sprzątanie nie obejmuje przerwania procesu vitest (Ctrl-C, crash): katalog `ms-l3-edge-*` i Edge mogą zostać.
+- Open dla Winstona (AD): (1) AD-19 nie mówi, jak harness obsługuje cele potomne (OOPIF, workery) i nowe strony; decyzja planu: auto-attach z `Fetch.enable` w sesji celu przed `Runtime.runIfWaitingForDebugger`, zamykanie nowych stron `page`. (2) AD-19/AD-20 nie definiują `<x>` w `EDGE version=<x>`; decyzja planu: liczba po ostatnim `/` w `product`. (3) Nowe: dedykowany worker nie ma `Fetch` w swojej sesji na Edge 158, więc AD-19 „każde żądanie wstrzymane” nie da się spełnić dla workerów tym mechanizmem; AD powinien wskazać obsługę (np. zakaz workerów w fixture'ach L3 albo ich odłączenie). (4) AD-19 wymienia arkusz `layout.css` obok dokumentu; harness podaje tylko dokument (ticket 4). (5) Tekst AD-19 `cdp.d.ts` zamiast `cdp.d.mts` (z 4.2).
+
+---
+
+Wynik etapu plan (bez zmian): Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ALDER (B760 Pro RS/D4, Windows 11 Home), baza `d0bfa82292a5fdf8fdda16d33a416b7dad6f4f95`, 2026-12-06.
 
 - Plan sprawdzony wobec standardu „Ready for Development” (zadania z plikami, kolejność według zależności, AC w Given/When/Then na `npm run test:edge`, `npm test`, `typecheck`, `node --test` i bramce, bez TBD).
 - Ticket sprawdzony wobec AD-19, AD-20 i AD-22 na master: zgodny. AD nie mówi, jak harness obsługuje cele potomne i nowe strony ani czym jest `<x>` w `EDGE version=<x>`; plan rozstrzyga oba punkty jako `(auto)` w Design Notes.
