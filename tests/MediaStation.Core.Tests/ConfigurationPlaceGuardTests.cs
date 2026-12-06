@@ -7,7 +7,7 @@ namespace MediaStation.Core.Tests;
 /// <summary>
 /// Ticket 3.24 (AD-20, layer L0, "Konfiguracja"): the gate builds and tests in Debug, and the release publishes <c>Release</c>
 /// (<c>tools/adr-release-tests-in-default-configuration.md</c>). A place that depends on the configuration changes the release
-/// with no test and with no architecture decision. This guard reads the sources and the project files, finds the places of the six
+/// with no test and with no architecture decision. This guard reads the sources and the project files, finds the places of the seven
 /// kinds of AD-20 and compares them with the closed list <see cref="ConfigurationPlaces"/>. A place outside the list is red: it
 /// goes through the architecture first. A list entry with no place in the source is red too.
 /// The guard has no <c>Desktop</c> trait: it runs in the <c>dotnet-test</c> step of the gate. The logic is a pure function of the
@@ -15,13 +15,14 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public class ConfigurationPlaceGuardTests
 {
-    // The six kinds of AD-20. The list of kinds is closed; a new kind is an architecture change.
+    // The seven kinds of AD-20. The list of kinds is closed; a new kind is an architecture change.
     private const string KindIf = "#if";
     private const string KindConditional = "[Conditional]";
     private const string KindDebug = "Debug.*";
     private const string KindMsBuild = "MSBuild condition";
     private const string KindImportMetaEnv = "import.meta.env";
     private const string KindNodeEnv = "process.env.NODE_ENV";
+    private const string KindViteMode = "Vite mode";
 
     /// <summary>The symbols of <c>#if</c> that depend on the configuration by name; project files add more (see <see cref="Derive"/>).</summary>
     private static readonly string[] ConstantSymbols = ["DEBUG", "RELEASE", "SHELL_DEV_SERVER"];
@@ -68,6 +69,8 @@ public class ConfigurationPlaceGuardTests
         new("src/MediaStation.App/MediaStation.App.csproj", KindMsBuild,
             MsBuild("Error", "'$(MediaStationShellFromDevServer)' != 'true' and !Exists('$(MediaStationShellDist)index.html')"), 1,
             "2026-12-05 (auto), a build with the bundle but with no index.html fails"),
+        new("web/shell/vite.config.ts", KindViteMode, "apply: 'serve',", 1,
+            "2026-12-06 (auto), the source of the shell: the devCsp plugin runs only in the Vite dev server (Debug) and gives it a CSP with ws: for HMR and the inline React preamble; the release CSP is in the meta tag of index.html, and the gate does not start the dev server (AD-20, DW-447, ticket 4.19)"),
     ];
 
     // The reason of an entry starts with a date and `(auto)`, as in DesktopTraitGuardTests.
@@ -97,6 +100,19 @@ public class ConfigurationPlaceGuardTests
 
     private static readonly Regex NodeEnv = new(@"\bprocess\s*\.\s*env\s*\.\s*NODE_ENV\b", RegexOptions.CultureInvariant);
 
+    // The seventh kind (AD-20, "tryb Vite w pliku konfiguracji Vite"), read only in the Vite config files (see IsViteConfig).
+    // `apply` as a key or a method (`apply: 'serve'`, `apply(config, env) {`); a call through a dot (`fn.apply(`, `Reflect.apply(`) is not a place.
+    private static readonly Regex ViteApply = new(@"(?<![\w$.])apply\s*[:(]", RegexOptions.CultureInvariant);
+
+    // The words `command` and `mode` of the config function. The regex does not know the scope of the function, so every such word in a
+    // config file counts: the safe direction, as the read of JS comments is.
+    private static readonly Regex ViteCommandOrMode = new(@"(?<![\w$])(?:command|mode)(?![\w$])", RegexOptions.CultureInvariant);
+
+    private static readonly Regex ViteHot = new(@"\bimport\s*\.\s*meta\s*\.\s*hot(?![\w$])", RegexOptions.CultureInvariant);
+
+    // The name of a Vite config file without its extension: `vite.config`, `vitest.config` or `vitest.<name>.config`.
+    private static readonly Regex ViteConfigName = new(@"^(?:vite|vitest)(?:\.[A-Za-z0-9_-]+)*\.config$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
     // `$(Name` with any text after the name: `$(Configuration)` and `$(Configuration.ToLower())` both match.
     private static readonly Regex PropertyReference = new(@"\$\(\s*(?<name>[A-Za-z_]\w*)", RegexOptions.CultureInvariant);
 
@@ -113,6 +129,7 @@ public class ConfigurationPlaceGuardTests
         Assert.True(files.Any(f => IsCSharp(f.RelativePath)), "the guard found no .cs file in src; the reader is broken");
         Assert.True(files.Any(f => IsScript(f.RelativePath)), "the guard found no JS or TS file in src or web; the reader is broken");
         Assert.True(files.Any(f => IsProjectFile(f.RelativePath)), "the guard found no project file (.csproj, .props, .targets); the reader is broken");
+        Assert.True(files.Any(f => IsViteConfig(f.RelativePath)), "the guard found no Vite config file in web; the reader is broken");
 
         var projects = ParseProjects(files, new List<string>());
         var derivation = Derive(projects.Select(p => p.Document));
@@ -131,10 +148,37 @@ public class ConfigurationPlaceGuardTests
     }
 
     [Fact]
-    public void The_closed_list_has_the_eight_entries_of_today_with_unique_keys()
+    public void The_closed_list_has_the_nine_entries_of_today_with_unique_keys()
     {
-        Assert.Equal(8, ConfigurationPlaces.Length);
-        Assert.Equal(8, ConfigurationPlaces.Select(p => (p.File, p.Kind, p.Text)).Distinct().Count());
+        Assert.Equal(9, ConfigurationPlaces.Length);
+        Assert.Equal(9, ConfigurationPlaces.Select(p => (p.File, p.Kind, p.Text)).Distinct().Count());
+    }
+
+    [Fact]
+    public void The_entry_of_the_devCsp_plugin_is_a_Vite_mode_entry_of_the_shell_with_a_dated_reason()
+    {
+        var entry = Assert.Single(ConfigurationPlaces, p => p.Kind == KindViteMode);
+
+        Assert.Equal("web/shell/vite.config.ts", entry.File);
+        Assert.Equal("apply: 'serve',", entry.Text);
+        Assert.StartsWith("2026-12-06 (auto)", entry.Reason);
+        Assert.Contains("source of the shell", entry.Reason);
+    }
+
+    [Fact]
+    public void Without_its_entry_the_devCsp_plugin_of_the_real_shell_config_is_a_problem()
+    {
+        // Verify (2) of ticket 4.19: the guard reads the real Vite config files and finds the place, so the list entry is what keeps it green.
+        var files = ReadScannedFiles(FindRepoRoot());
+        Assert.True(files.Any(f => IsViteConfig(f.RelativePath)), "the guard found no Vite config file in web; the reader is broken");
+
+        var withoutEntry = ConfigurationPlaces.Where(p => p.Kind != KindViteMode).ToList();
+        var message = Assert.Single(Analyze(files, withoutEntry));
+
+        Assert.Contains("web/shell/vite.config.ts:11:", message);
+        Assert.Contains("apply: 'serve',", message);
+        Assert.Contains(KindViteMode, message);
+        Assert.Contains("architecture", message);
     }
 
     // -- In memory: the matrix of the ticket --
@@ -246,6 +290,133 @@ public class ConfigurationPlaceGuardTests
     {
         // The reader dispatches by the extension, not by the folder: `.html` and `.md` are not read, and `import.meta.env` is the only form.
         Assert.Empty(Check(path, text));
+    }
+
+    // -- The seventh kind: the Vite mode in a Vite config file (ticket 4.19, DW-447) --
+
+    [Fact]
+    public void A_second_plugin_with_apply_build_in_the_shell_config_is_a_problem_with_the_file_the_line_the_form_and_the_architecture()
+    {
+        const string source = "export function other(): Plugin {\n  return {\n    name: 'other',\n    enforce: 'pre',\n    apply: 'build',\n  };\n}\n";
+
+        var message = Assert.Single(Check("web/shell/vite.config.ts", source));
+
+        Assert.Contains("web/shell/vite.config.ts:5:", message);
+        Assert.Contains("Vite mode 'apply: 'build','", message);
+        Assert.Contains("architecture", message);
+    }
+
+    [Fact]
+    public void import_meta_hot_in_a_Vite_config_file_is_a_problem_with_the_file_and_the_kind()
+    {
+        var message = Assert.Single(Check("web/vite.config.mts", "if (import.meta.hot) {}\n"));
+
+        Assert.Contains("web/vite.config.mts:1:", message);
+        Assert.Contains("Vite mode", message);
+    }
+
+    [Theory]
+    [InlineData("web/shell/vite.config.ts", "    apply(config, env) {")]
+    [InlineData("web/shell/vite.config.ts", "    apply : \"serve\",")]
+    [InlineData("web/vite.config.mts", "export default defineConfig(({ command, mode }) => ({}));")]
+    [InlineData("web/vite.config.mts", "  mode: 'development',")]
+    [InlineData("web/vite.config.mts", "if (import . meta . hot) { }")]
+    [InlineData("web/vitest.edge.config.ts", "  mode: 'test',")]
+    [InlineData("web/vitest.config.ts", "  apply: 'build',")]
+    [InlineData("web/vitest.config.ts", "  const isBuild = command === 'build';")]
+    public void Each_form_of_the_Vite_mode_in_a_Vite_config_file_is_one_problem_per_line(string path, string text)
+    {
+        var message = Assert.Single(Check(path, text + "\n"));
+
+        Assert.Contains(path + ":1:", message);
+        Assert.Contains("Vite mode", message);
+    }
+
+    [Fact]
+    public void The_Vite_mode_in_a_comment_of_a_Vite_config_file_is_read_as_text_so_the_guard_fails_closed()
+    {
+        Assert.Single(Check("web/vite.config.ts", "// the mode of the build\n"));
+    }
+
+    [Theory]
+    [InlineData("fn.apply(this, args);")]
+    [InlineData("Reflect.apply(f, t, a);")]
+    [InlineData("const modes = [];")]
+    [InlineData("const submode = 1;")]
+    [InlineData("const commandLine = '';")]
+    [InlineData("const strictMode = true;")]
+    [InlineData("const u = import.meta.url;")]
+    [InlineData("const k = import.meta.hotkeys;")]
+    public void A_similar_text_in_a_Vite_config_file_is_not_a_Vite_mode_place(string text)
+    {
+        Assert.Empty(Check("web/shell/vite.config.ts", text + "\n"));
+    }
+
+    [Theory]
+    [InlineData("web/shell/src/x.ts", "const a = { apply: 'serve' };\nconst mode = 1;\nif (import.meta.hot) {}\n")]
+    [InlineData("web/shell/src/config.ts", "const mode = 1;\n")]
+    [InlineData("web/viteconfig.ts", "const mode = 1;\n")]
+    [InlineData("web/my.vite.config.ts.bak", "const mode = 1;\n")]
+    [InlineData("web/vite.config.json", "{ \"mode\": 1 }\n")]
+    public void The_Vite_mode_outside_a_Vite_config_file_is_not_a_place_of_the_seventh_kind(string path, string text)
+    {
+        // import.meta.hot in the code of the app stays a gap of the contract (DW-447).
+        Assert.Empty(Check(path, text));
+    }
+
+    [Fact]
+    public void The_same_Vite_mode_place_on_the_list_is_not_a_problem()
+    {
+        var entry = Entry("web/shell/vite.config.ts", KindViteMode, "apply: 'serve',");
+
+        Assert.Empty(Check("web/shell/vite.config.ts", "export function p(): Plugin {\n  return {\n    apply: 'serve',\n  };\n}\n", entry));
+    }
+
+    [Fact]
+    public void A_Vite_mode_entry_with_no_place_in_the_config_file_is_a_problem()
+    {
+        var entry = Entry("web/shell/vite.config.ts", KindViteMode, "apply: 'serve',");
+
+        var message = Assert.Single(Check("web/shell/vite.config.ts", "export function p(): Plugin {\n  return { name: 'p' };\n}\n", entry));
+
+        Assert.Contains("web/shell/vite.config.ts", message);
+        Assert.Contains("apply: 'serve',", message);
+        Assert.Contains("correct or remove the entry", message);
+    }
+
+    [Fact]
+    public void The_Vite_mode_with_CRLF_gives_the_same_result()
+    {
+        var lines = "export function p(): Plugin {\n  return {\n    apply: 'build',\n    mode: 'x',\n  };\n}\n";
+
+        var lf = Check("web/shell/vite.config.ts", lines);
+        var crlf = Check("web/shell/vite.config.ts", lines.Replace("\n", "\r\n"));
+
+        Assert.Equal(2, lf.Count);
+        Assert.Equal(lf, crlf);
+    }
+
+    [Theory]
+    [InlineData("web/shell/vite.config.ts")]
+    [InlineData("web/vite.config.mts")]
+    [InlineData("web/vitest.config.ts")]
+    [InlineData("web/vitest.edge.config.ts")]
+    [InlineData("web\\vitest.edge.config.ts")]
+    [InlineData("web/VITE.CONFIG.TS")]
+    public void A_Vite_config_file_by_its_name(string path)
+    {
+        Assert.True(IsViteConfig(path), path);
+    }
+
+    [Theory]
+    [InlineData("web/shell/src/config.ts")]
+    [InlineData("web/viteconfig.ts")]
+    [InlineData("web/my.vite.config.ts.bak")]
+    [InlineData("web/vite.config.json")]
+    [InlineData("web/vite.config.ts/readme.md")]
+    public void A_file_that_is_not_a_Vite_config_file_by_its_name(string path)
+    {
+        Assert.False(IsViteConfig(path), path);
     }
 
     [Fact]
@@ -540,7 +711,7 @@ public class ConfigurationPlaceGuardTests
     private static string MsBuild(string element, string condition) => $"{element} Condition=\"{condition}\"";
 
     /// <summary>
-    /// Finds the places of the six kinds in the files and compares them with the closed list. Returns one text per problem, empty when the
+    /// Finds the places of the seven kinds in the files and compares them with the closed list. Returns one text per problem, empty when the
     /// places and the list agree. The files are given as they are: the filter of the paths is <see cref="IsScanned"/>.
     /// </summary>
     private static List<string> Analyze(IReadOnlyList<SourceFile> files, IReadOnlyList<ConfigurationPlace> closedList)
@@ -716,6 +887,15 @@ public class ConfigurationPlaceGuardTests
         {
             yield return At(KindNodeEnv, match.Index);
         }
+
+        // The seventh kind lives only in a Vite config file; `Compare` keeps one place per line.
+        if (IsViteConfig(file.RelativePath))
+        {
+            foreach (var match in ViteApply.Matches(file.Text).Concat(ViteCommandOrMode.Matches(file.Text)).Concat(ViteHot.Matches(file.Text)))
+            {
+                yield return At(KindViteMode, match.Index);
+            }
+        }
     }
 
     private static List<string> Compare(IReadOnlyList<FoundPlace> found, IReadOnlyList<ConfigurationPlace> closedList)
@@ -796,6 +976,10 @@ public class ConfigurationPlaceGuardTests
     private static bool IsProjectFile(string path) => ProjectExtensions.Contains(Extension(path));
 
     private static bool IsScript(string path) => ScriptExtensions.Contains(Extension(path));
+
+    /// <summary>A Vite config file: a script named <c>vite.config.*</c>, <c>vitest.config.*</c> or <c>vitest.&lt;name&gt;.config.*</c> (Vitest extends the Vite config).</summary>
+    private static bool IsViteConfig(string path) =>
+        IsScript(path) && ViteConfigName.IsMatch(Path.GetFileNameWithoutExtension(path.Replace('\\', '/').Split('/')[^1]));
 
     private static string Extension(string path) => Path.GetExtension(path).ToLowerInvariant();
 

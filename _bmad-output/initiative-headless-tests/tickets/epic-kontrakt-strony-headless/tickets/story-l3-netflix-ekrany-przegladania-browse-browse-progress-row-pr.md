@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-81"
 remote: "nimbalyst://MED-81"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # L3 Netflix: ekrany przeglądania (browse, browse-progress-row, profiles, login, search)

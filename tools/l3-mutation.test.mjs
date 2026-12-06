@@ -1,8 +1,10 @@
-// L4 mutation test of the L3 layer (AD-19, AD-20, ticket 4.5, Done when 2, R9): a changed selector in a fixture gives a red result.
+// L4 mutation test of the L3 layer (AD-19, AD-20, tickets 4.5 and 4.9, Done when 2, R9): a changed selector in a fixture gives a red result.
 // The test copies `browse.html` to a temp folder and renames the `data-uia` that the Netflix driver uses to pick the screen `browse`
 // (`MEMBER_PAGE = 'a[data-uia="nav-home"]'` in `web/page/drivers/netflix/driver.ts`). It runs the tracer case of 4.4 as a child process
 // with `MS_FIXTURE_DIR` on that folder: the copy with the renamed selector must be red, the same copy without the change must be green, and a
-// folder without a file with `probe: true` must give 0 executed cases for that file. It needs `npm ci` and `npm run contracts` in `web/`
+// folder without a file with `probe: true` must give 0 executed cases for that file. The test of 4.9 removes the elements that the driver
+// rings on `profiles.html` (the tiles of the gate) and runs the suite of that file in `netflix-browsing.edge.test.ts`: the case of the ring
+// must be red with a message about the ring, and the case of the screen must stay green. It needs `npm ci` and `npm run contracts` in `web/`
 // and Edge (headless, no window, no account: AD-18, AD-19). The copies and the reports are in its own temp folder; the only other write is
 // `web/page/dist/runtime.js`, which `build-page.mjs` makes (git-ignored).
 //   node --test tools/l3-mutation.test.mjs
@@ -20,6 +22,11 @@ const WEB = join(REPO, 'web');
 const FIXTURES = join(WEB, 'page', 'drivers', 'netflix', 'fixtures');
 const VITEST = join(WEB, 'node_modules', 'vitest', 'vitest.mjs');
 const TEST_FILE = 'page/edge/netflix.edge.test.ts';
+const BROWSING_FILE = 'page/edge/netflix-browsing.edge.test.ts';
+// The pattern of `-t` is a regular expression on the full name of a case: the suite of `profiles.html` of the file of 4.9.
+const BROWSING_PROFILES_SUITE = 'L3 browsing: profiles\\.html';
+const RING_CASE = 'puts the ring on the first visible tile with no key';
+const SCREEN_CASE = 'reports the screen profiles as a root screen';
 const TRACER = 'reports the screen browse, answers the action and puts the ring on a visible card';
 const SELECTOR = 'data-uia="nav-home"';
 const MUTATED = 'data-uia="nav-home-renamed"';
@@ -43,21 +50,21 @@ after(() => {
   if (work !== undefined) rmSync(work, { recursive: true, force: true });
 });
 
-/** A folder for a run with the files of the fixtures that the case names; `change` may edit the text of `browse.html`. */
-function makeFolder(name, files, change = (text) => text) {
+/** A folder for a run with the files of the fixtures that the case names; `change` may edit the text of the file `changed` (default `browse.html`). */
+function makeFolder(name, files, change = (text) => text, changed = 'browse.html') {
   const dir = join(work, name);
   mkdirSync(dir);
   for (const file of files) {
     const text = readFileSync(join(FIXTURES, file), 'utf8');
-    writeFileSync(join(dir, file), file === 'browse.html' ? change(text) : text);
+    writeFileSync(join(dir, file), file === changed ? change(text) : text);
   }
   return dir;
 }
 
-/** Runs the file of the L3 tracer in a child (no shell, a time limit), with `MS_FIXTURE_DIR` on `dir`; returns the exit code, the output and the report. */
-function runTracer(name, dir, pattern) {
+/** Runs a file of L3 cases (default: the tracer) in a child (no shell, a time limit), with `MS_FIXTURE_DIR` on `dir`; returns the exit code, the output and the report. */
+function runTracer(name, dir, pattern, testFile = TEST_FILE) {
   const report = join(work, `${name}.json`);
-  const args = [VITEST, 'run', '--config', 'vitest.edge.config.ts', TEST_FILE, ...(pattern === undefined ? [] : ['-t', pattern]), '--reporter=json', `--outputFile.json=${report}`];
+  const args = [VITEST, 'run', '--config', 'vitest.edge.config.ts', testFile, ...(pattern === undefined ? [] : ['-t', pattern]), '--reporter=json', `--outputFile.json=${report}`];
   const child = spawnSync(process.execPath, args, { cwd: WEB, env: { ...process.env, MS_FIXTURE_DIR: dir }, encoding: 'utf8', timeout: CHILD_LIMIT_MS, maxBuffer: 64 * 1024 * 1024 });
   const output = `exit ${child.status}${child.error ? ` (${child.error.message})` : ''}\n${child.stdout}\n${child.stderr}`;
   assert.ok(existsSync(report), `the child wrote no report\n${output}`);
@@ -135,4 +142,41 @@ test('a folder without a file with probe: true gives 0 executed cases on every p
   for (const row of result.rows) assert.equal(row.executed, 0, `${row.file} has ${row.executed} executed case(s)`);
   assert.deepEqual(result.unknown, []);
   assertRepoFixtureUnchanged();
+});
+
+test('removing the element that the driver rings gives a red ring case', { timeout: 300_000 }, (t) => {
+  // The tiles of the gate: the driver rings the first of them (`TILE` in `driver.ts`). The gate stays, so the screen is still `profiles`.
+  const tile = /<button data-uia="profile-selector\+tile-[^"]*"[^>]*><\/button>\s*/g;
+  const repoText = readFileSync(join(FIXTURES, 'profiles.html'), 'utf8');
+  const dir = makeFolder(
+    'no-tiles',
+    ['profiles.html'],
+    (text) => {
+      const removed = text.match(tile)?.length ?? 0;
+      assert.ok(removed >= 1, 'profiles.html must hold at least one tile of the gate');
+      t.diagnostic(`removed ${removed} tile(s) from profiles.html`);
+      return text.replace(tile, '');
+    },
+    'profiles.html',
+  );
+  assert.ok(readFileSync(join(dir, 'profiles.html'), 'utf8').includes('data-uia="profile-selector"'), 'the copy keeps the gate');
+  const run = runTracer('no-tiles', dir, BROWSING_PROFILES_SUITE, BROWSING_FILE);
+  const ring = assertion(run.report, RING_CASE, run.output);
+  const screen = assertion(run.report, SCREEN_CASE, run.output);
+  const message = (ring.failureMessages ?? []).join('\n');
+  const result = counts(run.report);
+  t.diagnostic(`tiles removed; child exit ${run.code}; ring case ${ring.status}; screen case ${screen.status}`);
+  t.diagnostic(`ring case message: ${message.split('\n')[0]}`);
+  for (const line of formatCounts(result)) if (/profiles\.html/.test(line)) t.diagnostic(line);
+
+  assert.notEqual(run.code, 0, `the child must fail\n${run.output}`);
+  assert.equal(ring.status, 'failed', run.output);
+  // The red is the assertion on the ring, not a time limit or a crash of the harness.
+  assert.match(message, /the ring is not on one element/, message);
+  // The same run shows that the harness works: the case of the screen is green on the copy.
+  assert.equal(screen.status, 'passed', run.output);
+  const row = result.rows.find((item) => item.file === 'profiles.html');
+  assert.ok(row !== undefined && row.executed > 0, `profiles.html has no executed case: ${JSON.stringify(row)}`);
+  assert.deepEqual(result.unknown, []);
+  assert.equal(readFileSync(join(FIXTURES, 'profiles.html'), 'utf8'), repoText, 'profiles.html of the repo changed during the test');
 });
