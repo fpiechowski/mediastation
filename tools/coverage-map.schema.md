@@ -65,7 +65,7 @@ Rule of the map test, for each name `<runner>:<id>` of a covered item (all compa
 - `dotnet:<id>`, `vitest:<id>`, `vitest-edge:<id>` and `node:<id>` pass when the file of the runner has at least one record with `test` = `<id>` and every such record is `PASS`. A record whose `runner` is not the runner of its file is `FAIL inventory: <file> line <n> ...`.
 - `selftest:<check>#<case>` and `check:<check>#<case>` (split at the first `#`) pass when the records of `cases.jsonl` with that `runner`, `check` and `case` are `PASS` in `5.1` and in `7` and none has another result.
 - A name that is not in the inventory is `FAIL <id>: ... is not in the inventory`; one that did not pass is `... did not pass in the inventory`.
-- A runner without an inventory file is `FAIL <id>: no inventory for runner <runner>`: `vitest-edge` has no file until its step exists, and a run without `-InventoryDir` has none for any runner.
+- A runner without an inventory file is `FAIL <id>: no inventory for runner <runner>`: `vitest-edge` has no file when its step `npm-test-edge` did not run, and a run without `-InventoryDir` has none for any runner.
 - A line of an inventory file that is not a record is `FAIL inventory: <file> line <n> ...`.
 
 ## Desktop classes

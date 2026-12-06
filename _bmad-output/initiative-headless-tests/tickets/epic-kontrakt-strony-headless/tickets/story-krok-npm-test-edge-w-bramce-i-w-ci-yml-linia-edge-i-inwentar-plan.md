@@ -3,14 +3,14 @@ title: 'Krok npm-test-edge w bramce i w ci.yml, linia EDGE i inwentarz vitest-ed
 type: feature
 ticket: '8'
 created: '2026-12-06'
-status: ready-for-dev
+status: built
 baseline_revision: '36c599927df9a881e5b7f43c895759da14d443b3'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -74,11 +74,11 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/run-gates.ps1` -- wiersz `npm-test-edge`; odczyt linii `EDGE` i FAIL bez niej w gałęzi Vitest; pole wersji w wyniku kroku; linia raportu `EDGE version=` między `CHECKS` a `MAP`; usunięcie `Invoke-EdgeStep` i wywołania; zaślepka kroku L3 i parametr kroku w `Get-StubVitestReport`; przypadki `all-pass` (zmiana), `edge-no-version-line`, `edge-skipped`; pomoc i komentarze. -- verify (1), (2), (3).
-- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- `ExpectedSteps`, test wiersza L3 w miejscu testu `Invoke-EdgeStep`, odwrócony test kroku L3, test literału `EDGE` i nazw bez `edge`, test nazw przypadków, `MinimumCases = 52`. -- verify (3), (6).
-- [ ] `.github/workflows/ci.yml`, `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- komentarze; problem `no Edge step` w regule `Edge` i wiersz `edge-stale-comment`. -- verify (4).
-- [ ] `tools/coverage-map.schema.md` -- linia 55. -- zgodność dokumentu z bramką.
-- [ ] Ten plan -- komendy, kody wyjścia, commity, czas kroku i bramki, logi i czerwone testy w `## Verification`. -- verify (1) i AD-20 „Czas bramki”.
+- [x] `tools/run-gates.ps1` -- wiersz `npm-test-edge`; odczyt linii `EDGE` i FAIL bez niej w gałęzi Vitest; pole wersji w wyniku kroku; linia raportu `EDGE version=` między `CHECKS` a `MAP`; usunięcie `Invoke-EdgeStep` i wywołania; zaślepka kroku L3 i parametr kroku w `Get-StubVitestReport`; przypadki `all-pass` (zmiana), `edge-no-version-line`, `edge-skipped`; pomoc i komentarze. -- verify (1), (2), (3).
+- [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- `ExpectedSteps`, test wiersza L3 w miejscu testu `Invoke-EdgeStep`, odwrócony test kroku L3, test literału `EDGE` i nazw bez `edge`, test nazw przypadków, `MinimumCases = 52`. -- verify (3), (6).
+- [x] `.github/workflows/ci.yml`, `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- komentarze; problem `no Edge step` w regule `Edge` i wiersz `edge-stale-comment`. -- verify (4).
+- [x] `tools/coverage-map.schema.md` -- linia 55. -- zgodność dokumentu z bramką.
+- [x] Ten plan -- komendy, kody wyjścia, commity, czas kroku i bramki, logi i czerwone testy w `## Verification`. -- verify (1) i AD-20 „Czas bramki”.
 
 **Acceptance Criteria:**
 - Given gałąź z całą zmianą na ALDER, when biegnie `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.8`, then kod 0 i ostatnia linia `GATE PASS`; jest `PASS npm-test-edge <s> s` między `PASS npm-test` a `PASS selftests`, `PASS coverage-map` jest ostatnią linią kroku, `RUNNER vitest-edge passed=<n> failed=0 skipped=0` stoi po `RUNNER vitest`, a `EDGE version=<x>` stoi między `CHECKS` a `MAP` i `<x>` jest wartością ostatniej linii `EDGE version=` w `<LogDir>\npm-test-edge.log`.
@@ -88,9 +88,37 @@ deferred: []
 
 ## Implementation Notes
 
+- Dev (bmad-build-auto, krok 3), ALDER, 2026-12-06. Zmiany w commicie `d11bfa409f0ef5f9a881bfab5e65422d0b012da0`; jedna linia dokumentu po przeglądzie (patrz Review Triage Log).
+- `tools/run-gates.ps1`: wiersz `npm-test-edge` po `npm-test`; w gałęzi Vitest `Invoke-GateStep` czyta ostatnią linię `EDGE version=<x>` (`$versionMatches`, `$browserVersion`), brak linii dopisuje powód `no line "EDGE version=<x>" in the log` i daje FAIL kroku; wynik kroku ma pole `Version`; raport pisze `EDGE version={0}` raz, po `CHECKS`, przed `MAP`. `Invoke-EdgeStep` i jego wywołanie usunięte (DW-454 (b)). Zaślepki: `Get-StubVitestReport` ma parametr `-Step` (plik `page/edge/stub.edge.test.ts`, zestaw `stub edge suite`), `Get-StubScript` ma gałąź `npm-test-edge`. Przypadki self-testu: `all-pass` zmieniony, nowe `edge-no-version-line` i `edge-skipped` (52 przypadki). Pomoc: kroki 8 do 11, linia `EDGE`, opis `vitest-edge.jsonl`.
+- Testy: `RunGatesScriptTests` (`ExpectedSteps`, test wiersza L3 w miejscu testu `Invoke-EdgeStep`, test literału `EDGE`, test nazw bez `edge`, test przypadków, odwrócony test kroku L3), `RunGatesSelfTestTests` (`MinimumCases = 52`), `CiWorkflowTests` (`no Edge step` w regule `Edge`, wiersz `edge-stale-comment`). `ci.yml`: dwa komentarze. `coverage-map.schema.md`: linia 55 i (po przeglądzie) linia 68.
+- Edycje przez skrypty poza repo (`4.8-dev-patch-gates.ps1`, `4.8-dev-patch-tests.ps1` w `mediastation-briefs`), z kontrolą, że każdy wzorzec trafia raz; CRLF zachowane, ASCII, bez BOM (sprawdzone), `git diff --stat` bez nieoczekiwanych plików.
+- Brak odchyleń od planu. Szkic odczytu z Design Notes użyty bez zmian.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-06 — Review pass
+- verdicts: 17 findings — high 0, medium 0, low 11, false 6, maybe-false 0
+- findings:
+  - `[low]` `[reject]` (Blind Hunter 1) Brak przypadków self-testu dla awarii kroku L3 (brak raportu, błąd ładowania, limit czasu) — ścieżki są wspólnym kodem z `npm-test` i mają przypadki `no-vitest-report`, `vitest-file-error`, `step-timeout`; plan (macierz, wiersz „Brak raportu JSON kroku L3”) wprost nie dodaje nowego przypadku; nowy przypadek to dodatkowa złożoność bez realnego ryzyka.
+  - `[low]` `[reject]` (Blind Hunter 2) Ostatnia z wielu linii `EDGE` wygrywa, brak przypadku z dwiema wersjami — tak mówi ticket i plan (jak `Get-CountLine`); harness drukuje jedną wartość (9 linii `158.0.4370.61`); przypadek dodałby kod bez realnego ryzyka.
+  - `[false]` `[reject]` (Blind Hunter 3) Format linii `EDGE` w prawdziwym logu nie jest sprawdzony — prawdziwy bieg bramki dał w `npm-test-edge.log` linię `EDGE version=158.0.4370.61` na początku linii, a raport miał tę samą wartość.
+  - `[low]` `[reject]` (Blind Hunter 4) Krok „Show the Edge version” w CI i wersja z bramki nie są porównywane — ticket tego nie żąda (krok CI zostaje bez zmian kodu); porównanie to nowa funkcja poza zakresem.
+  - `[low]` `[reject]` (Blind Hunter 5) Strażnik komentarza `no Edge step` jest wąski — plan wybiera dokładnie ten tekst, bo komentarz YAML nie jest w drzewie YAML; szerszy wzorzec dałby fałszywe alarmy.
+  - `[low]` `[reject]` (Blind Hunter 6) Testy zależą od tekstu skryptu — tak działa cały `RunGatesScriptTests`; zachowanie sprawdza `-SelfTest`, a ten tekst jest tylko tropem pomocniczym.
+  - `[false]` `[reject]` (Blind Hunter 7) Test „bez słowa edge w nazwach” jest sztuczny — to wymóg verify (3) ticketu; zdanie o literale `'vitest-edge'` nie łamie reguły, bo literał jest dozwolony wprost.
+  - `[false]` `[reject]` (Blind Hunter 8) Numery kroków zmienione ręcznie i mogą być stare gdzie indziej — `grep` po `tools/run-gates.ps1`, `run-all-check-selftests.ps1`, `test-coverage-map.ps1` nie znalazł starych numerów; `release.yml` woła bramkę tylko z `-Ref release`.
+  - `[false]` `[reject]` (Blind Hunter 9) Czas bramki i limit self-testu nie są zmierzone — zmierzono: krok `npm-test-edge` 12,7 s, bramka 1093 s (próg 1146 s), self-test 302 s i 342 s (limit xUnit 15 min).
+  - `[low]` `[reject]` (Blind Hunter 10) Linia `EDGE` bez opisu `n/a` we wszystkich ścieżkach i brak `Not` o `RUNNER vitest-edge` w `all-pass` — gdy bramka kończy się przed krokami, nie ma też linii `CHECKS` ani `MAP`; zdanie „Exit code 0” z planu zostaje bez zmian; `all-pass` ma teraz asercje dodatnie dla `RUNNER vitest-edge`; pętla `continue` była przed zmianą.
+  - `[low]` `[reject]` (Edge Case Hunter 1) Wzorzec `\$\w*edge` łapie np. `$knowledge` — taka nazwa nie istnieje w skrypcie; test pilnuje reguły ticketu; obejście (lista wyjątków) to dodatkowa złożoność bez realnego ryzyka teraz.
+  - `[low]` `[patch]` (Edge Case Hunter 2) `tools/coverage-map.schema.md:68` mówi, że `vitest-edge` nie ma pliku, dopóki jego krok nie istnieje — po zmianie to zdanie myli — poprawka: „has no file when its step `npm-test-edge` did not run”, jedna linia, bez nowego kodu. Zastosowane przez dev.
+  - `[low]` `[patch]` (Verification Gap 3, ta sama przyczyna co wiersz wyżej) ta sama linia `coverage-map.schema.md:68` — ta sama poprawka, jedna zmiana dla obu uwag.
+  - `[low]` `[reject]` (Verification Gap 2) Komentarz `web/vitest.edge.config.ts:15-16` mówi, że reporter `verbose` zachowuje linię `EDGE`, a bramka podaje `--reporter=default` — plik jest w `web/` (Never: zmiana `web/`), harness drukuje linię przy starcie Edge niezależnie od reportera (bieg planu i bramki); komentarz zostaje do `Open`.
+  - `[false]` `[reject]` (Verification Gap 1, brak luk) Zaślepka drukuje linię `EDGE` sama, więc self-test nie dowodzi prawdziwego logu — to dowodzi prawdziwy bieg bramki (`EDGE version=158.0.4370.61` zgodna z logiem); w razie błędu krok byłby FAIL z powodem.
+  - `[false]` `[reject]` (Intent Alignment C1) Wersja czytana tylko przy czystym wyjściu kroku — gałąź `$vitestStepRunners.Contains(...)` biegnie zawsze, także po kodzie wyjścia różnym od 0; w `edge-skipped` linia `EDGE` jest w raporcie.
+  - `[low]` `[reject]` (Intent Alignment: stub kontra prawdziwy harness, tylko `skipped` w L3) Różnica powierzchni jest opisem: prawdziwy bieg bramki na ALDER dał rekord tracera ticketu 4 i `EDGE version`; `pending` i `todo` to wspólny kod z `npm-test` (przypadek `vitest-pending-todo`).
+
 
 ## Design Notes
 
@@ -130,12 +158,38 @@ deferred: []
 - (1) `npm run test:edge -- --reporter=default --reporter=json "--outputFile.json=...\4.8-plan-edge.vitest.json"` w `web/`: kod 0, 12,2 s, 2 pliki, 22 testy `passed`, 0 `skipped`; 9 linii `EDGE version=158.0.4370.61`; raport JSON jest i ma przypadek tracera ticketu 4; po biegu 0 procesów `msedge.exe` z `ms-l3-edge-`; `4.8-plan-test-1.log`. Brak czerwonych testów.
 - (2) `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&(FullyQualifiedName~RunGatesScriptTests|FullyQualifiedName~CiWorkflowTests)"`: kod 0, 76 passed, 0 failed; `4.8-plan-test-2.log`. Brak czerwonych testów.
 
+**Record dev (plan ALDER B760 Pro RS/D4, Windows 11 Home, 2026-12-06; logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):**
+- Wszystkie biegi poniżej ruszyły na drzewie równym commitowi `d11bfa409f0ef5f9a881bfab5e65422d0b012da0` (kod commitowany przed bramką); `test-2` ma dodatkowo poprawkę jednej linii dokumentu po przeglądzie.
+- `npm ci` kod 0 (`4.8-dev-npmci.log`); `npm run contracts` kod 0 (`4.8-dev-contracts.log`).
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&(FullyQualifiedName~RunGatesScriptTests|FullyQualifiedName~CiWorkflowTests)"` kod 0, 80 passed, 0 failed (`4.8-dev-test-1.log`); po poprawce dokumentu znów kod 0, 80 passed (`4.8-dev-test-2.log`). Brak czerwonych testów.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` kod 0, 302 s, `SELFTEST PASS (52 cases)` (`4.8-dev-selftest-51.log`); `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` kod 0, 342 s, `SELFTEST PASS (52 cases)` (`4.8-dev-selftest-7.log`). W obu `PASS selftest all-pass`, `PASS selftest edge-no-version-line`, `PASS selftest edge-skipped`.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.8-dev` kod 0, `GATE PASS` (`4.8-dev-gate.log`; logi kroków w `4.8-dev-gate\`, w tym `dotnet-test.log`, `npm-test.log`, `npm-test-edge.log`). `PASS npm-test` 17,9 s, `PASS npm-test-edge` 12,7 s, potem `PASS selftests`; `PASS coverage-map` ostatni krok. Czas całej bramki 1093 s (suma kroków 1090,5 s); baza 1026 s, więc +67 s, poniżej progu +120 s (1146 s).
+- Linie raportu: `DOTNET passed=6299 failed=0 skipped=0 desktopExcluded=110`; `RUNNER vitest passed=2476 failed=0 skipped=0`; `RUNNER vitest-edge passed=22 failed=0 skipped=0`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`; `EDGE version=158.0.4370.61` (równa ostatniej linii `EDGE version=` w `npm-test-edge.log`; po `CHECKS`, przed `MAP`); `MAP covered=2 live-only=252 gap=31`; `DOTNET-SDK version=10.0.402`. Brak czerwonych testów.
+- `inventory\vitest-edge.jsonl`: 22 rekordy, wszystkie `"result":"PASS"`, w tym `page/edge/netflix.edge.test.ts#L3 tracer: the bundle and the Netflix driver on browse.html > reports the screen browse, answers the action and puts the ring on a visible card`.
+- Po bramce: procesy `msedge.exe` z `ms-l3-edge-`: 0.
+- `git grep -n -i -e "msedge" -e "Invoke-EdgeStep" -- tools/run-gates.ps1` kod 1; `git grep -n "no Edge step" -- .github` kod 1.
+- `git diff --stat 36c599927df9a881e5b7f43c895759da14d443b3`: tylko `tools/run-gates.ps1`, `RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`, `CiWorkflowTests.cs`, `ci.yml`, `tools/coverage-map.schema.md` i ten plan. `run-gates.ps1`: ASCII, CRLF, bez BOM.
+- Macierz I/O: zielona bramka (`all-pass`, bieg bramki), brak linii `EDGE` (`edge-no-version-line`), pominięty test L3 (`edge-skipped`), brak raportu L3 (istniejąca gałąź, bez nowego przypadku, tak jak plan), workflow (`CiWorkflowTests`: `edge-stale-comment`, `gate-extra-switch`). Każdy przypadek biegł i przeszedł.
+- Live (not-applicable: live checks off): bieg `ci.yml` na GitHubie; Edge z oknem, konto Netflix, `tools/check-*`, aplikacja: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `36c599927df9a881e5b7f43c895759da14d443b3`, 2026-12-06.
+Status: ready-for-dev (etap plan, poniżej). Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `36c599927df9a881e5b7f43c895759da14d443b3`, 2026-12-06.
 
 - Plan sprawdzony wobec standardu „Ready for Development”: zadania z plikiem i działaniem, kolejność według zależności (skrypt bramki, jego testy, workflow i jego test, dokument mapy, plan), AC w Given/When/Then na wyjściu bramki, self-testu bramki i `git grep`, bez TBD.
 - Ticket sprawdzony wobec AD-19, AD-20 i AD-22 na tej bazie: zgodny (krok L3 jako wiersz tabeli z tym samym limitem, logiem, linią i zaślepką; `Invoke-EdgeStep` znika; linia `EDGE` przepisana z logu kroku; pominięcia L3 to FAIL; inwentarz `vitest-edge` w `<LogDir>\inventory`). Braki tekstu AD (do `Open`): (1) AD-20 „Kolejność linii po krokach” nie wymienia linii `EDGE` (lista linii raportu stawia ją między `CHECKS` a `MAP`; plan bierze to miejsce (auto)); (2) AD-20 nie mówi, co raport pisze bez linii `EDGE` w logu (plan: `EDGE version=n/a` i FAIL kroku (auto)); (3) AD-20 opisuje stan przed L3: „L3 to jedyne puste, nazwane miejsce w skrypcie (`Invoke-EdgeStep`)”, „9 wierszy `$stepTable`”, `deferred=14`, powód `deferred DW-409`; po scaleniu 4.8 to historia.
 - W świeżym worktree brakowało ignorowanego `_bmad/custom/config.user.toml` (`tickets.py find 4.8`: „no active initiative”); `find` przeszedł z folderem epiki, a plik skopiowany z głównego checkoutu (poza gitem).
 - Testy bazowe: `npm run test:edge` z szablonem reportera kroku kod 0 (22 passed, 12,2 s), testy `RunGatesScriptTests` i `CiWorkflowTests` kod 0 (76 passed); logi `4.8-plan-test-1.log`, `4.8-plan-test-2.log`. Kod produktu bez zmian.
 - `followup_review_recommended: false` (ustawia go tylko Finalize kroku 4, nie `risk: medium` ticketu; reguła projektu z 2026-11-15 wygrywa z linią briefu). `warnings`: brak. `deferred`: brak; nowe wpisy DW: brak.
+
+### Etap dev i przegląd (bmad-build-auto, route `full`, review `thorough`), ALDER, 2026-12-06
+
+Status: built.
+
+- Zmiana: krok `npm-test-edge` w bramce, linia `EDGE version=<x>` (FAIL kroku bez niej), inwentarz `vitest-edge`, usunięty `Invoke-EdgeStep` (DW-454 (b)), zaślepki i dwa nowe przypadki self-testu, komentarze `ci.yml`, strażnik `no Edge step` w `CiWorkflowTests`, linie 55 i 68 `coverage-map.schema.md`.
+- Pliki: `tools/run-gates.ps1` (krok, odczyt `EDGE`, raport, zaślepki, przypadki, pomoc), `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs`, `CiWorkflowTests.cs`, `.github/workflows/ci.yml`, `tools/coverage-map.schema.md`, ten plan.
+- Przegląd: cztery soczewki (Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment), 17 uwag: patche 1 grupa (2 uwagi `low`, jedna linia dokumentu), odroczone 0, odrzucone 15 (6 `false`, 9 `low`, każda z powodem w Review Triage Log). Brak wpisów DW.
+- Weryfikacja: komendy i wyniki w `## Verification` (record dev); `GATE PASS` 1093 s (+67 s), `SELFTEST PASS (52 cases)` w obu edycjach.
+- `followup_review_recommended: false` (jeden patch `low`, żaden `high`, mniej niż dwa `medium`).
+- Ryzyka: brak. Bieg `ci.yml` na GitHubie `not-applicable` (live checks off).
+- Open dla Ticket Leada (bez działania dev): (1) tekst AD-20 do Winstona: linia `EDGE` w „Kolejność linii po krokach”, `EDGE version=n/a` bez linii, stan „przed L3” (`Invoke-EdgeStep`, 9 wierszy, `deferred=14`, `deferred DW-409`); (2) `process:` czas bramki w `_bmad/custom/fp-lead-core.toml` (`merge_checks` „about 16 min”) wynosi teraz ok. 18 min na ALDER (1093 s); (3) komentarz `web/vitest.edge.config.ts:15-16` mówi, że reporter `verbose` zachowuje linię `EDGE`, a bramka podaje `--reporter=default`; harness drukuje linię niezależnie od reportera (poza zakresem: `web/`); (4) `release.yml` i wersja Edge (z planu).
