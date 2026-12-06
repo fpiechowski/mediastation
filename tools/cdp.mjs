@@ -18,9 +18,29 @@
 //                   `Fetch.disable` is refused. After the gate, `Input.dispatchKeyEvent` goes through only with a `params.code` in
 //                   `options.trustedKeys` (the names of the keys of the page: `Space`, `ArrowLeft`, `ArrowRight`); other `Input.*` is refused.
 //
-// The mode `account-read` (the list of paths, `Page.frameNavigated`) comes with ticket 12 of epic-kontrakt-strony-headless; until then
-// it is outside the list and refused.
-export const CDP_MODES = Object.freeze(['fixture', 'account-manual']);
+//   account-read   The rule of the drift probe and of the measure of the screens on the real account (AD-19, Done when 3 of epic-kontrakt-
+//                   strony-headless). The options `origin` (`https://...`) and `allowedPaths` (paths from `/`; an entry that ends in `/*`
+//                   takes the paths below it) are required and are the list of the mode; `accountReadAllows` is its one rule for an
+//                   address. No `Input.*`; `Page.disable` and `Target.createTarget` are refused. The client takes only `Page.enable`
+//                   until its own `Page.enable` has been answered without an error (without it the browser sends no `Page.frameNavigated`
+//                   and the guard below would be blind). `Page.navigate` goes out only without a `sessionId` and only to an address of the
+//                   list. A guard, registered in the constructor before the listeners of the caller, watches the events without a
+//                   `sessionId`: `Page.frameNavigated` of the main frame, `Page.navigatedWithinDocument` of the main frame (or of any
+//                   frame while the main one is not known) and `Page.windowOpen`. An address outside the list (a click, `location.href`,
+//                   `history.pushState`, a window the page opened) sets `cdp.violation` (`result: 'error'`), rejects the calls in flight
+//                   and every later `send`, and sends `Browser.close` past the rule of the mode; the socket closes on the answer or
+//                   after 2000 ms. What happens in a window of the list that the page opened is outside the sight of the client (the
+//                   limit of the mode). Outside this mode `cdp.violation` is always `null`.
+//
+// `openServiceProfile` (below) starts Edge on a copy of the service profile on port 0 and gives a client of `account-read` or `account-manual`
+// only, never of `fixture` (AD-19, AD-23). The copy is `service-profile.mjs`.
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { EDGE, copyServiceProfile, sourceProfile } from './service-profile.mjs';
+
+export const CDP_MODES = Object.freeze(['fixture', 'account-read', 'account-manual']);
 
 // The choice of the page target (DW-409), the one rule for the tools. `targets` is the list of `/json/list` (or of `Target.getTargets`).
 // Only a target of `type: 'page'` counts. The target at `about:blank` wins. Without one, the first page whose URL is neither
@@ -35,15 +55,61 @@ export function selectPageTarget(targets) {
   return found;
 }
 
-// Checks the mode and the options before anything else. Returns the set of trusted keys (empty outside `fixture`).
+// The rule of `account-read` for an address (AD-19). `about:blank` always passes. Another address passes when its origin is `origin`
+// and its `pathname` is an entry of `allowedPaths`, or, for an entry that ends in `/*`, starts with the part before the `*` and has
+// at least one character after it. The query and the hash do not count. An address that `URL` cannot parse does not pass.
+export function accountReadAllows(url, { origin, allowedPaths }) {
+  if (url === 'about:blank') return true;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.origin !== origin) return false;
+  return allowedPaths.some((entry) => (entry.endsWith('/*') ? parsed.pathname.length > entry.length - 1 && parsed.pathname.startsWith(entry.slice(0, -1)) : parsed.pathname === entry));
+}
+
+function checkAccountReadOptions({ origin, allowedPaths }) {
+  let parsed = null;
+  try {
+    parsed = typeof origin === 'string' ? new URL(origin) : null;
+  } catch {
+    // Not a URL: reported below.
+  }
+  if (parsed === null || parsed.protocol !== 'https:' || parsed.origin !== origin) throw new Error(`cdp: origin of the mode account-read must be an https origin without a path, such as https://www.netflix.com (got ${JSON.stringify(origin)})`);
+  const valid = (entry) => typeof entry === 'string' && entry.startsWith('/') && !/[?#]/.test(entry) && !entry.slice(0, -1).includes('*') && (!entry.endsWith('*') || entry.endsWith('/*'));
+  if (!Array.isArray(allowedPaths) || allowedPaths.length === 0 || !allowedPaths.every(valid)) throw new Error('cdp: allowedPaths of the mode account-read must be a non-empty array of paths that start with / (an entry may end in /*)');
+}
+
+// Checks the mode and the options before anything else. Returns the trusted keys (empty outside `fixture`) and the list of `account-read`
+// (`null` in the other modes).
 function checkModeAndOptions(mode, options) {
   if (!CDP_MODES.includes(mode)) throw new Error(`cdp: mode is required and must be one of ${CDP_MODES.join(', ')} (got ${JSON.stringify(mode)})`);
   if (options === null || typeof options !== 'object') throw new Error('cdp: options must be an object');
-  const { trustedKeys } = options;
-  if (trustedKeys === undefined) return new Set();
-  if (mode !== 'fixture') throw new Error(`cdp: trustedKeys is an option of the mode fixture, not of ${mode}`);
-  if (!Array.isArray(trustedKeys) || trustedKeys.some((key) => typeof key !== 'string')) throw new Error('cdp: trustedKeys must be an array of key names');
-  return new Set(trustedKeys);
+  const { trustedKeys, origin, allowedPaths } = options;
+  let keys = new Set();
+  if (trustedKeys !== undefined) {
+    if (mode !== 'fixture') throw new Error(`cdp: trustedKeys is an option of the mode fixture, not of ${mode}`);
+    if (!Array.isArray(trustedKeys) || trustedKeys.some((key) => typeof key !== 'string')) throw new Error('cdp: trustedKeys must be an array of key names');
+    keys = new Set(trustedKeys);
+  }
+  if (mode !== 'account-read') {
+    if (origin !== undefined || allowedPaths !== undefined) throw new Error(`cdp: origin and allowedPaths are options of the mode account-read, not of ${mode}`);
+    return { trustedKeys: keys, allow: null };
+  }
+  checkAccountReadOptions(options);
+  return { trustedKeys: keys, allow: Object.freeze({ origin, allowedPaths: Object.freeze([...allowedPaths]) }) };
+}
+
+// The text of a violation: the origin and the path only, never the query (it may hold an identifier of the account).
+function describeUrl(url) {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.origin === 'null' ? parsed.protocol : parsed.origin}${parsed.pathname}`;
+  } catch {
+    return typeof url === 'string' ? `${url.slice(0, 60)}${url.length > 60 ? '...' : ''}` : String(url);
+  }
 }
 
 // The pattern of the gate (AD-19): every URL, every resource type, paused at the request stage.
@@ -82,10 +148,16 @@ export class Cdp {
   }
 
   constructor(ws, mode, options = {}) {
-    this.trustedKeys = checkModeAndOptions(mode, options);
+    const checked = checkModeAndOptions(mode, options);
+    this.trustedKeys = checked.trustedKeys;
     this.mode = mode;
-    // Only `fixture` has a gate: 'closed', then 'waiting' for the answer to its `Fetch.enable`, then 'open'.
-    this.gate = mode === 'fixture' ? 'closed' : 'open';
+    this.allow = checked.allow;
+    // `fixture` (its `Fetch.enable`) and `account-read` (its `Page.enable`) have a gate: 'closed', then 'waiting' for the answer to the
+    // call that opens it, then 'open'.
+    this.gate = mode === 'fixture' || mode === 'account-read' ? 'closed' : 'open';
+    // The first address that `account-read` refused (see `#violate`); always `null` in the other modes.
+    this.violation = null;
+    this.mainFrameId = undefined;
     this.ws = ws;
     this.nextId = 0;
     this.pending = new Map();
@@ -110,6 +182,8 @@ export class Cdp {
         done();
       });
     });
+    // The guard of `account-read` goes first, so it sees every event before the listeners of the caller do.
+    if (mode === 'account-read') this.#installGuard();
   }
 
   // `fn(params, sessionId)` runs for every event `method`; a throw in it is not the client's to handle.
@@ -118,11 +192,70 @@ export class Cdp {
     this.listeners.get(method).push(fn);
   }
 
+  // The events of the page that `account-read` watches: only those without a `sessionId` (the target of the client is the page). A frame
+  // below the main one and an event of a child target do nothing.
+  #installGuard() {
+    this.on('Page.frameNavigated', ({ frame }, sessionId) => {
+      if (sessionId !== undefined || frame === undefined || frame === null || frame.parentId !== undefined) return;
+      this.mainFrameId = frame.id;
+      this.#watch('Page.frameNavigated', frame.url);
+    });
+    this.on('Page.navigatedWithinDocument', ({ frameId, url }, sessionId) => {
+      if (sessionId !== undefined || (this.mainFrameId !== undefined && frameId !== this.mainFrameId)) return;
+      this.#watch('Page.navigatedWithinDocument', url);
+    });
+    this.on('Page.windowOpen', ({ url }, sessionId) => {
+      if (sessionId === undefined) this.#watch('Page.windowOpen', url);
+    });
+  }
+
+  #watch(event, url) {
+    if (!accountReadAllows(url, this.allow)) this.#violate(event, url);
+  }
+
+  // The page left the list: the first time only, `violation` is set, the calls in flight fail with its message, and `Browser.close` goes
+  // out past `#check` (the later `send` is refused). The socket closes on the answer, or after 2000 ms when no answer comes.
+  #violate(event, url) {
+    if (this.violation !== null) return;
+    const message = `AD-19: account-read left its allowed paths: ${event} ${describeUrl(url)}`;
+    this.violation = { result: 'error', event, url, message };
+    const calls = [...this.pending.values()];
+    this.pending.clear();
+    for (const { fail } of calls) fail(new Error(message));
+    const shut = () => {
+      if (this.ws.readyState === 1) this.ws.close();
+    };
+    if (this.ws.readyState !== 1) return;
+    const id = ++this.nextId;
+    this.pending.set(id, { done: shut, fail: shut });
+    try {
+      this.ws.send(JSON.stringify({ id, method: 'Browser.close', params: {} }));
+    } catch {
+      this.pending.delete(id);
+      shut();
+      return;
+    }
+    const timer = setTimeout(shut, 2000);
+    this.ws.addEventListener('close', () => clearTimeout(timer));
+  }
+
   // Throws for a command that the mode refuses; nothing was sent. Returns true when this command is the one that opens the gate.
   #check(method, params, sessionId) {
+    if (this.violation !== null) throw new Error(this.violation.message);
     if (method === 'Runtime.enable') throw new Error('AD-1: Runtime.enable is never sent');
     if (this.mode === 'account-manual') {
       if (method.startsWith('Input.')) throw new Error('AD-19: account-manual sends no Input.*');
+      return false;
+    }
+    if (this.mode === 'account-read') {
+      if (method.startsWith('Input.')) throw new Error('AD-19: account-read sends no Input.*');
+      if (method === 'Page.disable' || method === 'Target.createTarget') throw new Error(`AD-19: account-read never sends ${method}`);
+      if (method === 'Page.enable') return sessionId === undefined && this.gate === 'closed';
+      if (this.gate !== 'open') throw new Error(`AD-19: account-read sends nothing before its Page.enable is answered (${method})`);
+      if (method === 'Page.navigate') {
+        if (sessionId !== undefined) throw new Error('AD-19: account-read navigates only the page, not a child target');
+        if (!accountReadAllows(params?.url, this.allow)) throw new Error(`AD-19: account-read navigates only to its allowed paths (${describeUrl(params?.url)})`);
+      }
       return false;
     }
     // A mode added to `CDP_MODES` gets its own rule here, never the one of `fixture` by default.
@@ -191,5 +324,124 @@ export class Cdp {
 
   close() {
     this.ws.close();
+  }
+}
+
+// ── The service profile: Edge on a copy of it (AD-19, AD-23) ────────────────
+
+// The flags of the probe and of the measure on the real account, in one place under the guard of the L4 test (AD-23): AD-1 with `--kiosk`,
+// no sound, and no occlusion detection (a covered window would report `hidden` and the player would stay in its loading view).
+export const SERVICE_EDGE_FLAGS = Object.freeze(['--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--kiosk', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion']);
+
+// The arguments of Edge on the copy `dir`. Port 0: Edge picks a free one and writes it to `DevToolsActivePort` in `dir`.
+export function serviceEdgeArguments(dir) {
+  return [`--user-data-dir=${dir}`, '--remote-debugging-port=0', ...SERVICE_EDGE_FLAGS, 'about:blank'];
+}
+
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+function killProcessTree(pid) {
+  if (pid === undefined || pid === null) return;
+  spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+}
+
+// Starts Edge on a copy of the service profile and returns `{ cdp, profileDir, port, close }`. The client is of `account-read` or
+// `account-manual` only: any other mode, also `fixture`, and a bad option of the client are an error before the copy exists and before a
+// process starts. A missing `edgePath` or `source` is an error before the copy. Every wait has a limit (`limits.portFileTimeoutMs`,
+// `limits.targetTimeoutMs`, 30 000 ms each) and ends when the process exits; a failure after the start ends the process and removes the copy
+// before it throws. `close()` ends the client, kills the tree of the process, removes the copy and returns `true` when it is gone. When the
+// client has a violation, the helper kills the tree itself once the socket closes (a spare for `Browser.close`).
+// `launcher` (`{ copy, spawn, killTree }`) is for the tests; the defaults are `copyServiceProfile`, `spawn` and `taskkill`.
+export async function openServiceProfile({ mode, options = {}, source = sourceProfile, edgePath = EDGE, tempRoot, limits = {}, launcher = {} } = {}) {
+  if (mode !== 'account-read' && mode !== 'account-manual') throw new Error(`cdp: openServiceProfile gives a client of account-read or account-manual only (got ${JSON.stringify(mode)})`);
+  checkModeAndOptions(mode, options);
+  if (typeof edgePath !== 'string' || !existsSync(edgePath)) throw new Error(`cdp: the Edge to start does not exist: ${edgePath}`);
+  if (typeof source !== 'string' || !existsSync(source)) throw new Error(`cdp: the service profile to copy does not exist: ${source}`);
+  const { copy = copyServiceProfile, spawn: start = spawn, killTree = killProcessTree } = launcher;
+  const { portFileTimeoutMs = 30_000, targetTimeoutMs = 30_000 } = limits;
+
+  const profileDir = mkdtempSync(join(tempRoot ?? tmpdir(), 'ms-service-profile-'));
+  let child = null;
+  let cdp = null;
+  let exitInfo = null;
+  let closing = null;
+  const shutdown = async () => {
+    if (cdp !== null) cdp.close();
+    if (child !== null) killTree(child.pid);
+    try {
+      rmSync(profileDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    } catch {
+      // The check below tells the caller that the copy stays.
+    }
+    return !existsSync(profileDir);
+  };
+  const close = () => (closing ??= shutdown());
+
+  try {
+    copy(source, profileDir);
+    // A stale port file of the source would pass for the port of this start.
+    rmSync(join(profileDir, 'DevToolsActivePort'), { force: true });
+    const env = { ...process.env };
+    delete env.__COMPAT_LAYER;
+    child = start(edgePath, serviceEdgeArguments(profileDir), { env, stdio: 'ignore' });
+    child.on('exit', (code) => {
+      exitInfo ??= { code };
+    });
+    // Without a listener a failed start is an uncaught exception, and the cleanup below does not run.
+    child.on('error', (error) => {
+      exitInfo ??= { error };
+    });
+
+    // The port is only in the file of the profile (line 1; line 2 is the path of the browser socket). Wait for it, for the exit, or for the limit.
+    const portFile = join(profileDir, 'DevToolsActivePort');
+    const fileDeadline = Date.now() + portFileTimeoutMs;
+    let port = 0;
+    for (;;) {
+      if (exitInfo !== null) throw new Error(`Edge exited (${exitInfo.error === undefined ? `code ${exitInfo.code}` : exitInfo.error.message}) before DevToolsActivePort appeared: ${edgePath}`);
+      if (existsSync(portFile)) {
+        let text = '';
+        try {
+          text = readFileSync(portFile, 'utf8');
+        } catch {
+          // Edge may still hold the file while it writes it: read it again on the next pass.
+        }
+        const lines = text.split(/\r?\n/);
+        if (lines.length >= 2 && /^\d+$/.test(lines[0]) && Number(lines[0]) > 0) {
+          port = Number(lines[0]);
+          break;
+        }
+      }
+      if (Date.now() >= fileDeadline) throw new Error(`DevToolsActivePort did not appear in ${portFileTimeoutMs} ms: ${portFile}`);
+      await pause(Math.min(50, Math.max(1, fileDeadline - Date.now())));
+    }
+
+    // The page target by the rule of DW-409, waited for until `/json/list` has one.
+    const targetDeadline = Date.now() + targetTimeoutMs;
+    let target;
+    for (;;) {
+      if (exitInfo !== null) throw new Error(`Edge exited (code ${exitInfo.code ?? exitInfo.error?.message}) before a page target appeared in /json/list`);
+      try {
+        // One request may use only the time left, so the whole wait stays within its limit.
+        const signal = AbortSignal.timeout(Math.max(1, targetDeadline - Date.now()));
+        const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal })).json();
+        target = selectPageTarget(list);
+        if (typeof target.webSocketDebuggerUrl !== 'string') throw new Error('the page target has no webSocketDebuggerUrl');
+        break;
+      } catch (error) {
+        if (Date.now() >= targetDeadline) throw new Error(`no page target in ${targetTimeoutMs} ms: ${error instanceof Error ? error.message : String(error)}`);
+        await pause(100);
+      }
+    }
+
+    cdp = await Cdp.open(target.webSocketDebuggerUrl, mode, options, { timeoutMs: targetTimeoutMs });
+    const client = cdp;
+    const pid = child.pid;
+    void client.closed.then(() => {
+      if (client.violation !== null) killTree(pid);
+    });
+    return { cdp, profileDir, port, close };
+  } catch (error) {
+    await close();
+    throw error;
   }
 }

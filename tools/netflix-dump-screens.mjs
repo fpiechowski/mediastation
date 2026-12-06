@@ -16,8 +16,9 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // DW-213: the CDP client, the refusals, the lock rule and the profile checks are the ones of the other probes.
-import { BASE, EDGE, EXCLUDED_DIRS, LIMIT_PATTERN, NotApplicable, VIDEO_WAIT_MS, dataRoot, lockHolder, powershell, profileHeld, profileProcessIds, read, sleep, sourceProfile, waitFor } from './netflix-probe-common.mjs';
+import { BASE, EDGE, LIMIT_PATTERN, NotApplicable, VIDEO_WAIT_MS, dataRoot, lockHolder, powershell, profileHeld, profileProcessIds, read, sleep, sourceProfile, waitFor } from './netflix-probe-common.mjs';
 import { Cdp } from './cdp.mjs';
+import { copyServiceProfile } from './service-profile.mjs';
 
 const CDP_PORT = 9433;
 const LOCK_WAIT_MS = 240 * 60_000;
@@ -52,10 +53,8 @@ function refuse(reason) {
 }
 
 function copyProfile(destination) {
-  const args = [sourceProfile, destination, '/E', '/XJ', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', ...EXCLUDED_DIRS, '/XF', 'lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket'];
-  const copy = spawnSync('robocopy', args, { stdio: 'ignore', windowsHide: true });
-  // Kody robocopy poniżej 8 znaczą sukces.
-  if (copy.status === null || copy.status >= 8) throw new Error(`robocopy exit code ${copy.status}`);
+  // Kody robocopy poniżej 8 znaczą sukces; kopia jest w `service-profile.mjs` (AD-19, bilet 12).
+  copyServiceProfile(sourceProfile, destination);
 }
 
 async function pageTarget() {

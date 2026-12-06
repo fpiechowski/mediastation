@@ -5,11 +5,19 @@
 //   node --test tools/cdp.test.mjs
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { CDP_MODES, Cdp, selectPageTarget } from './cdp.mjs';
+import { CDP_MODES, Cdp, SERVICE_EDGE_FLAGS, accountReadAllows, openServiceProfile, selectPageTarget, serviceEdgeArguments } from './cdp.mjs';
+import { EXCLUDED_DIRS, EXCLUDED_FILES, copyServiceProfile, robocopyArguments } from './service-profile.mjs';
 
 const GATE = { patterns: [{ urlPattern: '*' }] };
+// The list of the mode `account-read` in the tests (the shape of the Netflix one; its real value is for epic-nocna-sonda-dryfu).
+const READ = { origin: 'https://www.netflix.com', allowedPaths: ['/browse', '/title/*'] };
+const optionsOf = (mode) => (mode === 'account-read' ? READ : {});
 
 // ── The stub socket ─────────────────────────────────────────────────────────
 
@@ -34,7 +42,7 @@ function fakeSocket() {
 test('Cdp.send: the guard of AD-1 stops Runtime.enable in every mode, with and without a session; account-manual also stops Input.*', () => {
   for (const mode of CDP_MODES) {
     const ws = fakeSocket();
-    const cdp = new Cdp(ws, mode);
+    const cdp = new Cdp(ws, mode, optionsOf(mode));
     for (const options of [undefined, { sessionId: 'S1' }]) assert.throws(() => cdp.send('Runtime.enable', {}, options), /AD-1/);
     assert.equal(ws.sent.length, 0, mode);
   }
@@ -107,12 +115,12 @@ test('Cdp: a refused command is refused before the socket state, so it throws ev
 
 // ── The mode and the options ────────────────────────────────────────────────
 
-test('new Cdp: a missing mode, a mode outside the list (also account-read) and bad options throw before anything else', () => {
-  for (const mode of [undefined, null, 'bogus', 'account-read', '', 'Fixture']) {
+test('new Cdp: a missing mode, a mode outside the list and bad options throw before anything else', () => {
+  for (const mode of [undefined, null, 'bogus', 'account_read', '', 'Fixture']) {
     const ws = fakeSocket();
-    assert.throws(() => new Cdp(ws, mode), /fixture, account-manual/, String(mode));
+    assert.throws(() => new Cdp(ws, mode), /fixture, account-read, account-manual/, String(mode));
   }
-  assert.deepEqual([...CDP_MODES], ['fixture', 'account-manual']);
+  assert.deepEqual([...CDP_MODES], ['fixture', 'account-read', 'account-manual']);
   assert.throws(() => new Cdp(fakeSocket(), 'account-manual', { trustedKeys: ['Space'] }), /trustedKeys/);
   assert.throws(() => new Cdp(fakeSocket(), 'fixture', { trustedKeys: 'Space' }), /array of key names/);
   assert.throws(() => new Cdp(fakeSocket(), 'fixture', { trustedKeys: [1] }), /array of key names/);
@@ -214,6 +222,9 @@ function textFrame(text) {
 // Starts the server. `received` holds every command in order; `connections` counts the TCP connections. By default it answers
 // `{ id, result: {} }`; `fail` (a Set of methods) answers `{ id, error }`, `answers` (method -> result) answers a given result, and
 // `hold(method)` keeps the answer until the returned `release()` runs. `flush(cdp)` returns when every frame sent before it has arrived.
+// `emit(message)` sends an event (a frame without an id) to the client; `onCommand(method, fn)` runs `fn(command)` after the answer to each
+// `method` (an event that follows a command, such as `Page.frameNavigated` after a `Runtime.evaluate`). `targets` is the answer of the
+// HTTP `/json/list` (one page at `about:blank` that points back to this server by default); `/json/version` answers too.
 async function startServer() {
   const received = [];
   const sockets = new Set();
@@ -221,13 +232,22 @@ async function startServer() {
   const answers = new Map();
   const held = new Map();
   const waiters = [];
+  const reactions = new Map();
+  const live = new Set();
   let connections = 0;
-  const server = createServer();
+  let url = '';
+  let targets = null;
+  const server = createServer((req, res) => {
+    const body = req.url === '/json/list' ? (targets ?? [{ id: 'T1', type: 'page', url: 'about:blank', webSocketDebuggerUrl: url }]) : req.url === '/json/version' ? { Browser: 'Fake/1.0' } : null;
+    res.writeHead(body === null ? 404 : 200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body));
+  });
   server.on('connection', () => {
     connections++;
   });
   server.on('upgrade', (req, socket) => {
     sockets.add(socket);
+    live.add(socket);
     const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + WS_GUID).digest('base64');
     socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
     const state = { buffer: Buffer.alloc(0) };
@@ -250,15 +270,37 @@ async function startServer() {
         const reply = () => socket.write(textFrame(JSON.stringify(fail.has(command.method) ? { id: command.id, error: { message: `refused ${command.method}` } } : { id: command.id, result: answers.get(command.method) ?? {} })));
         if (held.has(command.method)) held.get(command.method).push(reply);
         else reply();
+        for (const react of reactions.get(command.method) ?? []) react(command);
       }),
     );
     socket.on('error', () => {});
-    socket.on('close', () => sockets.delete(socket));
+    socket.on('close', () => {
+      sockets.delete(socket);
+      live.delete(socket);
+    });
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  url = `ws://127.0.0.1:${server.address().port}/`;
   return {
-    url: `ws://127.0.0.1:${server.address().port}/`,
+    url,
+    port: server.address().port,
+    get targets() {
+      return targets;
+    },
+    set targets(list) {
+      targets = list;
+    },
     received,
+    emit(message) {
+      for (const socket of live) socket.write(textFrame(JSON.stringify(message)));
+    },
+    onCommand(method, fn) {
+      if (!reactions.has(method)) reactions.set(method, []);
+      reactions.get(method).push(fn);
+    },
+    get open() {
+      return live.size;
+    },
     fail,
     answers,
     get connections() {
@@ -298,8 +340,8 @@ async function withServer(run) {
 
 test('Cdp.open: a missing mode and a mode outside the list reject before a socket is opened', async () => {
   await withServer(async (server) => {
-    await assert.rejects(Cdp.open(server.url), /fixture, account-manual/);
-    for (const mode of ['bogus', 'account-read', '']) await assert.rejects(Cdp.open(server.url, mode), /fixture, account-manual/, mode);
+    await assert.rejects(Cdp.open(server.url), /fixture, account-read, account-manual/);
+    for (const mode of ['bogus', 'account_read', '']) await assert.rejects(Cdp.open(server.url, mode), /fixture, account-read, account-manual/, mode);
     await assert.rejects(Cdp.open(server.url, 'account-manual', { trustedKeys: ['Space'] }), /trustedKeys/);
     await assert.rejects(Cdp.open(server.url, 'fixture', { trustedKeys: 'Space' }), /array of key names/);
     assert.equal(server.connections, 0);
@@ -536,4 +578,608 @@ test('selectPageTarget: no page target, or a list that is no array, is an error 
   const nonPages = [{ id: 'bg', type: 'background_page', url: 'about:blank' }, { id: 'sw', type: 'service_worker', url: 'https://x.test/' }];
   for (const list of [[], nonPages, [page('edge://sync-confirmation-dialog/'), page('devtools://devtools/x')]]) assert.throws(() => selectPageTarget(list), new RegExp(`among ${list.length} targets`));
   for (const list of [undefined, null, 'about:blank', { type: 'page', url: 'about:blank' }]) assert.throws(() => selectPageTarget(list), /must be an array/);
+});
+
+// ── The mode account-read (AD-19, ticket 12 of epic-kontrakt-strony-headless) ──
+
+const until = async (check, what, ms = 3000) => {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`timeout: ${what}`);
+    await new Promise((done) => setTimeout(done, 5));
+  }
+};
+
+// A client of `account-read` on the fake server, past its gate.
+async function openRead(server, options = READ) {
+  const cdp = await Cdp.open(server.url, 'account-read', options);
+  await cdp.send('Page.enable');
+  return cdp;
+}
+
+test('accountReadAllows: about:blank, the origin and the paths of the list; query and hash do not count; an address that does not parse does not pass', () => {
+  const rows = [
+    ['about:blank', true],
+    ['https://www.netflix.com/browse', true],
+    ['https://www.netflix.com/browse?jbv=1#top', true],
+    ['https://www.netflix.com/title/80100172', true],
+    ['https://www.netflix.com/title/80100172/extra', true],
+    ['https://WWW.NETFLIX.COM/browse', true],
+    ['https://www.netflix.com/browse/', false],
+    ['https://www.netflix.com/browser', false],
+    ['https://www.netflix.com/title/', false],
+    ['https://www.netflix.com/title', false],
+    ['https://www.netflix.com/watch/1', false],
+    ['https://www.netflix.com/', false],
+    ['https://evil.test/browse', false],
+    ['https://www.netflix.com.evil.test/browse', false],
+    ['http://www.netflix.com/browse', false],
+    ['https://www.netflix.com:8443/browse', false],
+    ['https://user@www.netflix.com/browse', true],
+    ['about:blank#x', false],
+    ['data:text/html,<p>x</p>', false],
+    ['chrome-error://chromewebdata/', false],
+    ['nie-url', false],
+    ['', false],
+    [undefined, false],
+    [null, false],
+    [42, false],
+  ];
+  for (const [url, allowed] of rows) assert.equal(accountReadAllows(url, READ), allowed, String(url));
+  assert.equal(accountReadAllows('https://www.netflix.com/anything', { origin: READ.origin, allowedPaths: ['/*'] }), true);
+  assert.equal(accountReadAllows('https://www.netflix.com/', { origin: READ.origin, allowedPaths: ['/*'] }), false);
+});
+
+test('account-read options: origin and allowedPaths are required, checked and allowed in no other mode; each error comes before a socket', async () => {
+  const bad = [
+    {},
+    { origin: READ.origin },
+    { allowedPaths: READ.allowedPaths },
+    { ...READ, origin: 'http://www.netflix.com' },
+    { ...READ, origin: 'https://www.netflix.com/' },
+    { ...READ, origin: 'https://www.netflix.com/browse' },
+    { ...READ, origin: 'netflix.com' },
+    { ...READ, origin: 7 },
+    { ...READ, allowedPaths: [] },
+    { ...READ, allowedPaths: '/browse' },
+    { ...READ, allowedPaths: ['browse'] },
+    { ...READ, allowedPaths: ['/browse', 3] },
+    { ...READ, allowedPaths: ['/browse?x=1'] },
+    { ...READ, allowedPaths: ['/br*wse'] },
+    { ...READ, allowedPaths: ['/title*'] },
+    { ...READ, trustedKeys: ['Space'] },
+  ];
+  for (const options of bad) assert.throws(() => new Cdp(fakeSocket(), 'account-read', options), /cdp: (origin|allowedPaths|trustedKeys)/, JSON.stringify(options));
+  assert.throws(() => new Cdp(fakeSocket(), 'account-read'), /origin/);
+  for (const mode of ['fixture', 'account-manual']) {
+    assert.throws(() => new Cdp(fakeSocket(), mode, { origin: READ.origin }), /account-read, not of/, mode);
+    assert.throws(() => new Cdp(fakeSocket(), mode, { allowedPaths: ['/browse'] }), /account-read, not of/, mode);
+  }
+  assert.doesNotThrow(() => new Cdp(fakeSocket(), 'account-read', READ));
+  await withServer(async (server) => {
+    for (const options of [undefined, {}, { origin: READ.origin }, { ...READ, allowedPaths: [] }]) await assert.rejects(Cdp.open(server.url, 'account-read', options), /cdp:/);
+    await assert.rejects(Cdp.open(server.url, 'fixture', { origin: READ.origin }), /account-read, not of/);
+    assert.equal(server.connections, 0);
+  });
+});
+
+test('account-read on a stub: nothing but Page.enable goes out before its answer; it is no Page.enable of a child target that opens the gate', async () => {
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws, 'account-read', READ);
+  for (const [method, params] of [
+    ['Page.navigate', { url: 'https://www.netflix.com/browse' }],
+    ['Runtime.evaluate', { expression: '1' }],
+    ['Network.enable', {}],
+    ['Page.getFrameTree', {}],
+  ]) assert.throws(() => cdp.send(method, params), /AD-19: account-read sends nothing before its Page.enable/, method);
+  assert.equal(ws.sent.length, 0);
+  const child = cdp.send('Page.enable', {}, { sessionId: 'S1' });
+  assert.equal(cdp.gate, 'closed');
+  assert.throws(() => cdp.send('Page.navigate', { url: 'about:blank' }), /AD-19/);
+  const gate = cdp.send('Page.enable');
+  assert.equal(cdp.gate, 'waiting');
+  assert.throws(() => cdp.send('Page.navigate', { url: 'about:blank' }), /AD-19/);
+  assert.equal(ws.sent.length, 2);
+  ws.emit({ id: ws.sent[0].id, sessionId: 'S1', result: {} });
+  await child;
+  assert.equal(cdp.gate, 'waiting');
+  ws.emit({ id: ws.sent[1].id, result: {} });
+  await gate;
+  assert.equal(cdp.gate, 'open');
+  cdp.send('Page.navigate', { url: 'about:blank' });
+  assert.equal(ws.sent.length, 3);
+});
+
+test('account-read on a stub: a Page.enable that fails, times out or loses the socket leaves the gate shut', async () => {
+  const failing = fakeSocket();
+  const refused = new Cdp(failing, 'account-read', READ);
+  const first = refused.send('Page.enable');
+  failing.emit({ id: failing.sent[0].id, error: { message: 'no such domain' } });
+  await assert.rejects(first, /no such domain/);
+  assert.equal(refused.gate, 'closed');
+  assert.throws(() => refused.send('Page.navigate', { url: 'about:blank' }), /AD-19/);
+  const second = refused.send('Page.enable');
+  failing.emit({ id: failing.sent[1].id, result: {} });
+  await second;
+  assert.equal(refused.gate, 'open');
+
+  const slow = new Cdp(fakeSocket(), 'account-read', READ);
+  await assert.rejects(slow.send('Page.enable', {}, { timeoutMs: 20 }), /cdp timeout: Page.enable/);
+  assert.equal(slow.gate, 'closed');
+
+  const dropped = fakeSocket();
+  const lost = new Cdp(dropped, 'account-read', READ);
+  const pending = lost.send('Page.enable');
+  dropped.shut();
+  await assert.rejects(pending, /cdp closed/);
+  assert.equal(lost.gate, 'closed');
+});
+
+test('account-read on a stub: Input.*, Page.disable, Target.createTarget and Runtime.enable are refused after the gate, with and without a session', async () => {
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws, 'account-read', READ);
+  const gate = cdp.send('Page.enable');
+  ws.emit({ id: ws.sent[0].id, result: {} });
+  await gate;
+  for (const options of [undefined, { sessionId: 'S1' }]) {
+    for (const [method, pattern] of [
+      ['Input.dispatchKeyEvent', /AD-19: account-read sends no Input/],
+      ['Input.dispatchMouseEvent', /AD-19: account-read sends no Input/],
+      ['Input.insertText', /AD-19: account-read sends no Input/],
+      ['Page.disable', /AD-19: account-read never sends Page.disable/],
+      ['Target.createTarget', /AD-19: account-read never sends Target.createTarget/],
+      ['Runtime.enable', /AD-1/],
+    ]) assert.throws(() => cdp.send(method, { code: 'Space', url: 'about:blank' }, options), pattern, method);
+  }
+  assert.throws(() => cdp.send('Page.disable'), /AD-19/);
+  assert.equal(ws.sent.length, 1);
+  assert.equal(cdp.violation, null);
+});
+
+test('account-read on a stub: Page.navigate goes out only without a sessionId and only to an address of the list', async () => {
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws, 'account-read', READ);
+  const gate = cdp.send('Page.enable');
+  ws.emit({ id: ws.sent[0].id, result: {} });
+  await gate;
+  for (const url of ['https://www.netflix.com/watch/1', 'https://www.netflix.com/title/', 'https://evil.test/browse', 'nie-url', undefined]) {
+    assert.throws(() => cdp.send('Page.navigate', { url }), /AD-19: account-read navigates only to its allowed paths/, String(url));
+  }
+  assert.throws(() => cdp.send('Page.navigate'), /AD-19/);
+  assert.throws(() => cdp.send('Page.navigate', { url: 'https://www.netflix.com/browse' }, { sessionId: 'S1' }), /child target/);
+  assert.equal(ws.sent.length, 1);
+  cdp.send('Page.navigate', { url: 'https://www.netflix.com/browse?jbv=1' });
+  cdp.send('Page.navigate', { url: 'about:blank' });
+  assert.equal(ws.sent.length, 3);
+  assert.equal(cdp.violation, null);
+});
+
+// A stub client of `account-read` past its gate.
+async function stubRead() {
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws, 'account-read', READ);
+  const gate = cdp.send('Page.enable');
+  ws.emit({ id: ws.sent[0].id, result: {} });
+  await gate;
+  ws.sent.length = 0;
+  return { ws, cdp };
+}
+
+const MAIN = { id: 'MAIN', url: 'https://www.netflix.com/browse' };
+const frameNavigated = (frame, sessionId) => ({ method: 'Page.frameNavigated', params: { frame }, ...(sessionId === undefined ? {} : { sessionId }) });
+
+test('account-read guard on a stub: events inside the list, below the main frame or of a child target leave the client open', async () => {
+  const { ws, cdp } = await stubRead();
+  ws.emit(frameNavigated(MAIN));
+  ws.emit(frameNavigated({ id: 'MAIN', url: 'https://www.netflix.com/title/80100172?x=1' }));
+  ws.emit(frameNavigated({ id: 'CHILD', parentId: 'MAIN', url: 'https://ads.evil.test/frame' }));
+  ws.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' }, 'S1'));
+  ws.emit({ method: 'Page.navigatedWithinDocument', params: { frameId: 'CHILD', url: 'https://evil.test/inner' } });
+  ws.emit({ method: 'Page.navigatedWithinDocument', params: { frameId: 'MAIN', url: 'https://evil.test/inner' }, sessionId: 'S1' });
+  ws.emit({ method: 'Page.navigatedWithinDocument', params: { frameId: 'MAIN', url: 'https://www.netflix.com/title/1#a' } });
+  ws.emit({ method: 'Page.windowOpen', params: { url: 'https://evil.test/' }, sessionId: 'S1' });
+  ws.emit({ method: 'Page.windowOpen', params: { url: 'https://www.netflix.com/browse' } });
+  ws.emit({ method: 'Page.frameNavigated', params: {} });
+  assert.equal(cdp.violation, null);
+  assert.equal(ws.sent.length, 0);
+  assert.equal(ws.readyState, 1);
+});
+
+test('account-read guard on a stub: each of the three events outside the list is a violation that sends Browser.close past the rule of the mode', async () => {
+  const cases = [
+    ['Page.frameNavigated', frameNavigated({ id: 'MAIN', url: 'https://evil.test/' }), 'https://evil.test/'],
+    ['Page.navigatedWithinDocument', { method: 'Page.navigatedWithinDocument', params: { frameId: 'MAIN', url: 'https://www.netflix.com/watch/1' } }, 'https://www.netflix.com/watch/1'],
+    ['Page.windowOpen', { method: 'Page.windowOpen', params: { url: 'https://www.netflix.com/watch/2?token=secret' } }, 'https://www.netflix.com/watch/2?token=secret'],
+  ];
+  for (const [event, message, url] of cases) {
+    const { ws, cdp } = await stubRead();
+    ws.emit(frameNavigated(MAIN));
+    ws.emit(message);
+    assert.deepEqual({ ...cdp.violation, message: undefined }, { result: 'error', event, url, message: undefined }, event);
+    assert.match(cdp.violation.message, /^AD-19: account-read left its allowed paths: /);
+    assert.ok(!cdp.violation.message.includes('secret'), 'the query stays out of the message');
+    assert.deepEqual(ws.sent.map((frame) => frame.method), ['Browser.close'], event);
+    for (const [method, params] of [['Page.navigate', { url: 'about:blank' }], ['Runtime.evaluate', { expression: '1' }], ['Page.enable', {}]]) assert.throws(() => cdp.send(method, params), /AD-19: account-read left its allowed paths/, `${event} ${method}`);
+    assert.equal(ws.sent.length, 1);
+    ws.emit({ id: ws.sent[0].id, result: {} });
+    await cdp.closed;
+    assert.equal(ws.readyState, 3);
+  }
+});
+
+test('account-read guard on a stub: a navigatedWithinDocument before the main frame is known counts; the first violation stays; the calls in flight fail with its message', async () => {
+  const { ws, cdp } = await stubRead();
+  const running = cdp.send('Runtime.evaluate', { expression: "location.href='https://evil.test/'" });
+  ws.emit({ method: 'Page.navigatedWithinDocument', params: { frameId: 'ANY', url: 'https://evil.test/a' } });
+  const first = cdp.violation;
+  assert.equal(first.event, 'Page.navigatedWithinDocument');
+  await assert.rejects(running, /AD-19: account-read left its allowed paths/);
+  ws.emit(frameNavigated({ id: 'MAIN', url: 'https://other.test/' }));
+  ws.emit({ method: 'Page.windowOpen', params: { url: 'https://third.test/' } });
+  assert.equal(cdp.violation, first);
+  assert.deepEqual(ws.sent.map((frame) => frame.method), ['Runtime.evaluate', 'Browser.close']);
+  assert.equal(cdp.pending.size, 1);
+});
+
+test('account-read guard on a stub: the guard runs before the listeners of the caller; the socket closes after 2000 ms when Browser.close is not answered', async (context) => {
+  context.mock.timers.enable({ apis: ['setTimeout'] });
+  const ws = fakeSocket();
+  const cdp = new Cdp(ws, 'account-read', READ);
+  const seen = [];
+  cdp.on('Page.frameNavigated', () => seen.push(cdp.violation === null ? 'open' : 'violated'));
+  const gate = cdp.send('Page.enable');
+  ws.emit({ id: ws.sent[0].id, result: {} });
+  await gate;
+  ws.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' }));
+  assert.deepEqual(seen, ['violated']);
+  context.mock.timers.tick(1999);
+  assert.equal(ws.readyState, 1);
+  context.mock.timers.tick(1);
+  assert.equal(ws.readyState, 3);
+  await cdp.closed;
+});
+
+test('account-read guard on a stub: a socket that is already shut, or that fails to send Browser.close, still ends in a closed client', async () => {
+  const { ws, cdp } = await stubRead();
+  ws.send = () => {
+    throw new Error('socket went away');
+  };
+  ws.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' }));
+  assert.ok(cdp.violation !== null);
+  await cdp.closed;
+  assert.equal(ws.readyState, 3);
+  assert.equal(cdp.pending.size, 0);
+});
+
+test('violation is always null outside account-read, whatever the page does', async () => {
+  for (const mode of ['fixture', 'account-manual']) {
+    const ws = fakeSocket();
+    const cdp = new Cdp(ws, mode);
+    assert.equal(cdp.violation, null);
+    ws.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' }));
+    ws.emit({ method: 'Page.windowOpen', params: { url: 'https://evil.test/' } });
+    assert.equal(cdp.violation, null);
+    assert.equal(ws.sent.length, 0);
+  }
+});
+
+test('Cdp.open, account-read: an address of the list goes through; nothing is sent before the gate; an address outside it never reaches the server', async () => {
+  await withServer(async (server) => {
+    const cdp = await Cdp.open(server.url, 'account-read', READ);
+    assert.throws(() => cdp.send('Page.navigate', { url: 'https://www.netflix.com/browse' }), /AD-19/);
+    await server.flush(cdp);
+    assert.deepEqual(server.methods(), []);
+    await cdp.send('Page.enable');
+    assert.deepEqual(await cdp.send('Page.navigate', { url: 'https://www.netflix.com/browse?jbv=1' }), {});
+    assert.deepEqual(await cdp.send('Page.navigate', { url: 'https://www.netflix.com/title/80100172' }), {});
+    for (const url of ['https://www.netflix.com/watch/1', 'https://www.netflix.com/title/', 'https://evil.test/browse', 'nie-url']) assert.throws(() => cdp.send('Page.navigate', { url }), /AD-19/, url);
+    assert.throws(() => cdp.send('Input.dispatchKeyEvent', { code: 'Space' }), /AD-19/);
+    assert.throws(() => cdp.send('Runtime.enable'), /AD-1/);
+    await server.flush(cdp);
+    assert.deepEqual(server.methods(), ['Page.enable', 'Page.navigate', 'Page.navigate']);
+    assert.equal(cdp.violation, null);
+    cdp.close();
+    await cdp.closed;
+  });
+});
+
+test('Cdp.open, account-read: location.href outside the list closes the browser; Browser.close reaches the server, the socket closes, send is refused', async () => {
+  await withServer(async (server) => {
+    server.onCommand('Runtime.evaluate', () => server.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' })));
+    const cdp = await openRead(server);
+    server.emit(frameNavigated(MAIN));
+    await cdp.send('Runtime.evaluate', { expression: "location.href='https://evil.test/'" });
+    await cdp.closed;
+    assert.equal(cdp.violation.result, 'error');
+    assert.equal(cdp.violation.event, 'Page.frameNavigated');
+    assert.equal(cdp.violation.url, 'https://evil.test/');
+    assert.deepEqual(server.methods(), ['Page.enable', 'Runtime.evaluate', 'Browser.close']);
+    assert.throws(() => cdp.send('Page.navigate', { url: 'about:blank' }), /AD-19: account-read left its allowed paths/);
+    await until(() => server.open === 0, 'the server sees the socket close');
+  });
+});
+
+test('Cdp.open, account-read: history.pushState outside the list (navigatedWithinDocument of the main frame) closes the browser', async () => {
+  await withServer(async (server) => {
+    server.onCommand('Runtime.evaluate', () => server.emit({ method: 'Page.navigatedWithinDocument', params: { frameId: 'MAIN', url: 'https://www.netflix.com/watch/1' } }));
+    const cdp = await openRead(server);
+    server.emit(frameNavigated(MAIN));
+    await cdp.send('Runtime.evaluate', { expression: "history.pushState({}, '', '/watch/1')" });
+    await cdp.closed;
+    assert.equal(cdp.violation.event, 'Page.navigatedWithinDocument');
+    assert.deepEqual(server.methods(), ['Page.enable', 'Runtime.evaluate', 'Browser.close']);
+  });
+});
+
+test('Cdp.open, account-read: a window outside the list closes the browser; a window of the list, a child frame and a child target do not', async () => {
+  await withServer(async (server) => {
+    const cdp = await openRead(server);
+    server.emit(frameNavigated(MAIN));
+    server.emit(frameNavigated({ id: 'CHILD', parentId: 'MAIN', url: 'https://ads.evil.test/' }));
+    server.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' }, 'S1'));
+    server.emit({ method: 'Page.windowOpen', params: { url: 'https://www.netflix.com/title/5' } });
+    await server.flush(cdp);
+    assert.equal(cdp.violation, null);
+    server.emit({ method: 'Page.windowOpen', params: { url: 'https://evil.test/pop' } });
+    await cdp.closed;
+    assert.equal(cdp.violation.event, 'Page.windowOpen');
+    assert.deepEqual(server.methods(), ['Page.enable', 'Browser.close']);
+  });
+});
+
+test('Cdp.open, account-read: a call in flight when the page leaves the list is rejected with the message of the violation', async () => {
+  await withServer(async (server) => {
+    const cdp = await openRead(server);
+    server.emit(frameNavigated(MAIN));
+    const release = server.hold('Runtime.evaluate');
+    const running = cdp.send('Runtime.evaluate', { expression: 'wait()' });
+    await server.flush(cdp);
+    server.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' }));
+    await assert.rejects(running, /AD-19: account-read left its allowed paths: Page.frameNavigated https:\/\/evil.test\//);
+    release();
+    await cdp.closed;
+  });
+});
+
+// ── The helper of the service profile ───────────────────────────────────────
+
+test('SERVICE_EDGE_FLAGS and serviceEdgeArguments: the list of AD-23, port 0, the copy as the profile, about:blank last', () => {
+  assert.deepEqual([...SERVICE_EDGE_FLAGS], ['--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--kiosk', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion']);
+  assert.ok(Object.isFrozen(SERVICE_EDGE_FLAGS));
+  assert.deepEqual(serviceEdgeArguments('C:\\Temp\\copy'), ['--user-data-dir=C:\\Temp\\copy', '--remote-debugging-port=0', ...SERVICE_EDGE_FLAGS, 'about:blank']);
+  assert.ok(!serviceEdgeArguments('x').some((argument) => argument.startsWith('--remote-debugging-port=') && argument !== '--remote-debugging-port=0'));
+});
+
+// A launcher for the tests: it copies nothing, starts nothing and records every call. `behavior(args, child, profile)` runs at the start.
+function fakeLauncher(behavior) {
+  const calls = { copy: [], spawn: [], killTree: [] };
+  return {
+    calls,
+    copy: (source, destination) => {
+      calls.copy.push([source, destination]);
+    },
+    spawn: (command, args, options) => {
+      const child = new EventEmitter();
+      child.pid = 4242;
+      calls.spawn.push({ command, args, options, child });
+      const profile = args.find((argument) => argument.startsWith('--user-data-dir=')).slice('--user-data-dir='.length);
+      behavior?.(args, child, profile);
+      return child;
+    },
+    killTree: (pid) => {
+      calls.killTree.push(pid);
+    },
+  };
+}
+
+const writePort = (profile, port) => writeFileSync(join(profile, 'DevToolsActivePort'), `${port}\n/devtools/browser/fake`);
+
+// A folder that stands for the source profile and one for the copies; both are removed at the end.
+async function withFolders(run) {
+  const root = mkdtempSync(join(tmpdir(), 'cdp-helper-test-'));
+  const source = join(root, 'source');
+  const tempRoot = join(root, 'copies');
+  mkdirSync(source);
+  mkdirSync(tempRoot);
+  try {
+    await run({ source, tempRoot });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+test('openServiceProfile: fixture, an unknown mode and bad client options reject before a copy exists and before a process starts', async () => {
+  await withFolders(async ({ source, tempRoot }) => {
+    const launcher = fakeLauncher();
+    const base = { source, edgePath: process.execPath, tempRoot, launcher };
+    await assert.rejects(openServiceProfile({ ...base, mode: 'fixture' }), /account-read or account-manual only/);
+    for (const mode of ['bogus', undefined, '', 'Account-Read']) await assert.rejects(openServiceProfile({ ...base, mode }), /account-read or account-manual only/, String(mode));
+    await assert.rejects(openServiceProfile({ ...base, mode: 'account-read' }), /origin/);
+    await assert.rejects(openServiceProfile({ ...base, mode: 'account-read', options: { ...READ, allowedPaths: [] } }), /allowedPaths/);
+    await assert.rejects(openServiceProfile({ ...base, mode: 'account-manual', options: READ }), /account-read, not of/);
+    await assert.rejects(openServiceProfile({ ...base, mode: 'account-manual', options: { trustedKeys: ['Space'] } }), /trustedKeys/);
+    await assert.rejects(openServiceProfile(), /account-read or account-manual only/);
+    assert.deepEqual(launcher.calls.copy, []);
+    assert.deepEqual(launcher.calls.spawn, []);
+    assert.deepEqual(readdirNames(tempRoot), []);
+  });
+});
+
+const readdirNames = (folder) => existsSync(folder) ? readdirSync(folder) : [];
+
+test('openServiceProfile: a missing Edge or a missing source is an error before the copy', async () => {
+  await withFolders(async ({ source, tempRoot }) => {
+    const launcher = fakeLauncher();
+    const options = { mode: 'account-manual', tempRoot, launcher };
+    await assert.rejects(openServiceProfile({ ...options, source, edgePath: join(tempRoot, 'no-edge.exe') }), /Edge to start does not exist/);
+    await assert.rejects(openServiceProfile({ ...options, source: join(tempRoot, 'no-source'), edgePath: process.execPath }), /service profile to copy does not exist/);
+    assert.deepEqual(launcher.calls.copy, []);
+    assert.deepEqual(launcher.calls.spawn, []);
+    assert.deepEqual(readdirNames(tempRoot), []);
+  });
+});
+
+test('openServiceProfile, the good path: a copy, Edge on serviceEdgeArguments, the port of the file, a client of the asked mode; close ends the tree and removes the copy', async () => {
+  await withFolders(async ({ source, tempRoot }) => {
+    for (const mode of ['account-read', 'account-manual']) {
+      await withServer(async (server) => {
+        let stale = null;
+        const launcher = fakeLauncher((args, _child, profile) => {
+          stale = existsSync(join(profile, 'DevToolsActivePort'));
+          writePort(profile, server.port);
+        });
+        const copy = launcher.copy;
+        launcher.copy = (from, to) => {
+          copy(from, to);
+          // The source had a port file of its own (the app runs with a fixed port): it must not pass for this start.
+          writeFileSync(join(to, 'DevToolsActivePort'), '1\n/devtools/browser/stale');
+        };
+        const result = await openServiceProfile({ mode, options: optionsOf(mode), source, edgePath: process.execPath, tempRoot, launcher });
+        assert.equal(stale, false, `${mode}: the stale port file is gone before the start`);
+        assert.equal(result.port, server.port);
+        assert.equal(result.cdp.mode, mode);
+        assert.ok(result.profileDir.startsWith(join(tempRoot, 'ms-service-profile-')), result.profileDir);
+        assert.deepEqual(launcher.calls.copy, [[source, result.profileDir]]);
+        assert.equal(launcher.calls.spawn.length, 1);
+        const started = launcher.calls.spawn[0];
+        assert.equal(started.command, process.execPath);
+        assert.deepEqual(started.args, serviceEdgeArguments(result.profileDir));
+        assert.equal(started.options.stdio, 'ignore');
+        assert.equal('__COMPAT_LAYER' in started.options.env, false);
+        assert.equal(existsSync(result.profileDir), true);
+        // The client is the one of the mode: account-read refuses a key, and takes its gate.
+        assert.throws(() => result.cdp.send('Input.dispatchKeyEvent', { code: 'Space' }), /AD-19/);
+        if (mode === 'account-read') await result.cdp.send('Page.enable');
+        const closing = result.close();
+        assert.equal(result.close(), closing, 'a second close is the first one');
+        assert.equal(await closing, true);
+        assert.deepEqual(launcher.calls.killTree, [4242]);
+        assert.equal(existsSync(result.profileDir), false);
+        await result.cdp.closed;
+      });
+    }
+  });
+});
+
+test('openServiceProfile: a violation of account-read kills the process tree of Edge once the socket is closed', async () => {
+  await withFolders(async ({ source, tempRoot }) => {
+    await withServer(async (server) => {
+      const launcher = fakeLauncher((_args, _child, profile) => writePort(profile, server.port));
+      const result = await openServiceProfile({ mode: 'account-read', options: READ, source, edgePath: process.execPath, tempRoot, launcher });
+      await result.cdp.send('Page.enable');
+      assert.deepEqual(launcher.calls.killTree, []);
+      server.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' }));
+      await result.cdp.closed;
+      await until(() => launcher.calls.killTree.length === 1, 'the spare kill');
+      assert.deepEqual(launcher.calls.killTree, [4242]);
+      assert.equal(result.cdp.violation.result, 'error');
+      assert.equal(await result.close(), true);
+      assert.equal(existsSync(result.profileDir), false);
+    });
+  });
+});
+
+test('openServiceProfile: Edge that exits before the port file rejects with "exited", ends the tree and leaves no copy', async () => {
+  await withFolders(async ({ source, tempRoot }) => {
+    const launcher = fakeLauncher((_args, child) => setTimeout(() => child.emit('exit', 7), 20));
+    await assert.rejects(openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher }), /Edge exited \(code 7\) before DevToolsActivePort appeared/);
+    assert.deepEqual(readdirNames(tempRoot), []);
+    assert.deepEqual(launcher.calls.killTree, [4242]);
+  });
+});
+
+test('openServiceProfile: a process that fails to start rejects with the reason and leaves no copy', async () => {
+  await withFolders(async ({ source, tempRoot }) => {
+    const launcher = fakeLauncher((_args, child) => setTimeout(() => child.emit('error', new Error('spawn EPERM')), 20));
+    await assert.rejects(openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher }), /Edge exited \(spawn EPERM\)/);
+    assert.deepEqual(readdirNames(tempRoot), []);
+  });
+});
+
+test('openServiceProfile: a copy that fails starts no process and leaves no folder', async () => {
+  await withFolders(async ({ source, tempRoot }) => {
+    const launcher = fakeLauncher();
+    launcher.copy = () => {
+      throw new Error('robocopy exit code 16');
+    };
+    await assert.rejects(openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher }), /robocopy exit code 16/);
+    assert.deepEqual(launcher.calls.spawn, []);
+    assert.deepEqual(readdirNames(tempRoot), []);
+  });
+});
+
+test('openServiceProfile: the waits have limits: no port file, a port file with one line, and no page target end in an error and a clean-up', async () => {
+  await withFolders(async ({ source, tempRoot }) => {
+    const none = fakeLauncher();
+    const started = Date.now();
+    await assert.rejects(openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher: none, limits: { portFileTimeoutMs: 150 } }), /DevToolsActivePort did not appear in 150 ms/);
+    assert.ok(Date.now() - started < 5000);
+    assert.deepEqual(none.calls.killTree, [4242]);
+
+    const half = fakeLauncher((_args, _child, profile) => writeFileSync(join(profile, 'DevToolsActivePort'), '9222'));
+    await assert.rejects(openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher: half, limits: { portFileTimeoutMs: 150 } }), /did not appear in 150 ms/);
+
+    for (const text of ['0\nx', 'abc\nx', '-5\nx']) {
+      const bad = fakeLauncher((_args, _child, profile) => writeFileSync(join(profile, 'DevToolsActivePort'), text));
+      await assert.rejects(openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher: bad, limits: { portFileTimeoutMs: 100 } }), /did not appear/, text);
+    }
+
+    await withServer(async (server) => {
+      server.targets = [{ id: 'bg', type: 'background_page', url: 'about:blank' }];
+      const noPage = fakeLauncher((_args, _child, profile) => writePort(profile, server.port));
+      await assert.rejects(openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher: noPage, limits: { targetTimeoutMs: 250 } }), /no page target in 250 ms/);
+      assert.deepEqual(noPage.calls.killTree, [4242]);
+      server.targets = [{ id: 'T1', type: 'page', url: 'about:blank' }];
+      const noSocket = fakeLauncher((_args, _child, profile) => writePort(profile, server.port));
+      await assert.rejects(openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher: noSocket, limits: { targetTimeoutMs: 250 } }), /no page target in 250 ms/);
+    });
+    assert.deepEqual(readdirNames(tempRoot), []);
+  });
+});
+
+test('openServiceProfile: a socket that does not open rejects, ends the tree and removes the copy', async () => {
+  await withFolders(async ({ source, tempRoot }) => {
+    await withStalledServer('silent', async (url) => {
+      const port = Number(new URL(url).port);
+      await withServer(async (server) => {
+        server.targets = [{ id: 'T1', type: 'page', url: 'about:blank', webSocketDebuggerUrl: url }];
+        const launcher = fakeLauncher((_args, _child, profile) => writePort(profile, server.port));
+        await assert.rejects(openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher, limits: { targetTimeoutMs: 200 } }), /did not open in 200 ms/);
+        assert.ok(port > 0);
+        assert.deepEqual(launcher.calls.killTree, [4242]);
+        assert.deepEqual(readdirNames(tempRoot), []);
+      });
+    });
+  });
+});
+
+// ── The copy of the service profile ─────────────────────────────────────────
+
+test('robocopyArguments: the list is the one that netflix-probe-common.mjs and netflix-dump-screens.mjs had before the move', () => {
+  assert.deepEqual(robocopyArguments('S', 'D'), [
+    'S', 'D', '/E', '/XJ', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD',
+    'Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache',
+    '/XF', 'lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket',
+  ]);
+  assert.deepEqual([...EXCLUDED_DIRS].length, 13);
+  assert.deepEqual([...EXCLUDED_FILES], ['lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket']);
+});
+
+test('copyServiceProfile: the settings are copied, the caches and the lock files are not (a real robocopy on temp folders, no browser)', { skip: process.platform !== 'win32' && 'robocopy is a Windows tool' }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'service-profile-test-'));
+  try {
+    const source = join(root, 'source');
+    const destination = join(root, 'destination');
+    for (const folder of ['Default', join('Default', 'Cache'), 'Cache', join('Default', 'Network')]) mkdirSync(join(source, folder), { recursive: true });
+    const files = ['Default/Preferences', 'Default/Network/Cookies', 'Local State', 'Default/Cache/x', 'Cache/y', 'lockfile', 'SingletonLock'];
+    for (const file of files) writeFileSync(join(source, ...file.split('/')), file);
+    copyServiceProfile(source, destination);
+    const has = (file) => existsSync(join(destination, ...file.split('/')));
+    for (const file of ['Default/Preferences', 'Default/Network/Cookies', 'Local State']) assert.equal(has(file), true, file);
+    for (const file of ['Default/Cache/x', 'Cache/y', 'lockfile', 'SingletonLock']) assert.equal(has(file), false, file);
+    assert.equal(readFileSync(join(destination, 'Default', 'Preferences'), 'utf8'), 'Default/Preferences');
+    assert.throws(() => copyServiceProfile(join(root, 'no-such-source'), join(root, 'other')), /robocopy exit code (8|1[0-9])/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
