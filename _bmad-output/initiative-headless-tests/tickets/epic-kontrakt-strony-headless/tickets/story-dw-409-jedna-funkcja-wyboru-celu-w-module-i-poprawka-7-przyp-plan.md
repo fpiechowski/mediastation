@@ -3,14 +3,14 @@ title: 'DW-409: jedna funkcja wyboru celu w module i poprawka 7 przypadków Edge
 type: bugfix
 ticket: '6'
 created: '2026-12-06'
-status: ready-for-dev
+status: built
 baseline_revision: 'ba3f8fcdfdb3b0cd45fafc95cfdba836157676f7'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -80,9 +80,9 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/MediaStation.Checks.psm1` -- dodać `Select-CdpPageTarget` według Always (komentarz: reguła DW-409, ta sama co `selectPageTarget` w `tools/cdp.mjs`, zmieniać razem); eksport w `Export-ModuleMember`; pętla celu przechwytywacza na nowej funkcji, komentarz `Start-FetchInterceptor` poprawiony. -- jedna funkcja wyboru celu (AD-19 „CDP w PowerShell”), przechwytywacz nie pada na dwóch stronach.
-- [ ] `tools/check-checks-module.ps1` -- `param([switch]$NoDesktop, [switch]$EdgeOnly)`; `Select-CdpPageTarget` w `$moved`; `$edgeHeadlessCases`; przypadki wyboru celu z I/O Matrix (wiersze „Wybór”, np. `select-cdp-page-target-*`) i `edge-cases-list`; blok Edge jako funkcja z portem 0, `DevToolsActivePort`, `Get-CheckEdgeExe` i `Select-CdpPageTarget`, bez `$livePortBusy`; wejście `-EdgeOnly` i odmowa `-EdgeOnly -NoDesktop`; nagłówek i komentarze zgodne z kodem. -- verify (1), (2), (3).
-- [ ] `_bmad-output/.../story-dw-409-…-plan.md` -- zapis komend, kodów wyjścia, commitu i logów w `## Verification`; czas biegu `-EdgeOnly` w obu edycjach (dane dla ticketu 7, AD-20 „Czas bramki”). -- dowód.
+- [x] `tools/MediaStation.Checks.psm1` -- dodać `Select-CdpPageTarget` według Always (komentarz: reguła DW-409, ta sama co `selectPageTarget` w `tools/cdp.mjs`, zmieniać razem); eksport w `Export-ModuleMember`; pętla celu przechwytywacza na nowej funkcji, komentarz `Start-FetchInterceptor` poprawiony. -- jedna funkcja wyboru celu (AD-19 „CDP w PowerShell”), przechwytywacz nie pada na dwóch stronach.
+- [x] `tools/check-checks-module.ps1` -- `param([switch]$NoDesktop, [switch]$EdgeOnly)`; `Select-CdpPageTarget` w `$moved`; `$edgeHeadlessCases`; przypadki wyboru celu z I/O Matrix (wiersze „Wybór”, np. `select-cdp-page-target-*`) i `edge-cases-list`; blok Edge jako funkcja z portem 0, `DevToolsActivePort`, `Get-CheckEdgeExe` i `Select-CdpPageTarget`, bez `$livePortBusy`; wejście `-EdgeOnly` i odmowa `-EdgeOnly -NoDesktop`; nagłówek i komentarze zgodne z kodem. -- verify (1), (2), (3).
+- [x] `_bmad-output/.../story-dw-409-…-plan.md` -- zapis komend, kodów wyjścia, commitu i logów w `## Verification`; czas biegu `-EdgeOnly` w obu edycjach (dane dla ticketu 7, AD-20 „Czas bramki”). -- dowód.
 
 **Acceptance Criteria:**
 - Given gałąź z całą zmianą na ALDER, when biegnie `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` i to samo w `pwsh`, then kod 0 w obu, każdy przypadek `select-cdp-page-target-*` i `edge-cases-list` ma `CASE PASS`, a linie `NODESKTOP excluded=8`, `DEFERRED excluded=7` i 7 linii `CASE SKIP <przypadek>: deferred DW-409` są jak w biegu bazowym.
@@ -95,9 +95,43 @@ deferred: []
 
 ## Implementation Notes
 
+- Maszyna: ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-06. Baza `ba3f8fcdfdb3b0cd45fafc95cfdba836157676f7`; plan na `8416f3a`. W świeżym worktree brakowało ignorowanego przez git `_bmad/custom/config.user.toml` (`tickets.py find` kończył się błędem „no active initiative”): skopiowany z głównego checkoutu (plik poza gitem).
+- `tools/MediaStation.Checks.psm1`: `Select-CdpPageTarget` (reguła `selectPageTarget` z `tools/cdp.mjs`; `ForEach-Object { $_ }` rozwija listę, którą 5.1 podaje jako jeden obiekt); eksport; skrypt przechwytywacza woła ją w pętli 10 s (po limicie wyjątek `no page target on port <port>: <komunikat funkcji>`); komentarz `Start-FetchInterceptor`. `Start-CheckBrowser` bez zmian (decyzja planu, AD-13).
+- `tools/check-checks-module.ps1`: `param([switch]$NoDesktop, [switch]$EdgeOnly)`; `Select-CdpPageTarget` w `$moved`; nowa lista `$edgeHeadlessCases` (7 nazw) i `$slowOrigin` na górze (jedna definicja); funkcje `Get-LiveEdgeTargets`, `Wait-DevToolsActivePort` (port z linii 1 pliku, w `Wait-For` 20 s; plik bez drugiej linii to „jeszcze nie”) i `Invoke-EdgeHeadlessCases` (`-MissingEdgeIsFailure`); wywołanie w zwykłym biegu w tym samym miejscu co dawny blok (gałąź `if ($NoDesktop) { } elseif … else`, więc `nodesktop-cases-in-branch` przechodzi). Wejście `-EdgeOnly` (po linii `edition`) i odmowa `-EdgeOnly -NoDesktop`. Nowe przypadki: `select-cdp-page-target-*` (8 wyborów, `-from-json`, 4 odmowy), `devtools-active-port-*` (7), `edge-cases-list`, `edge-only-refuses-nodesktop`, `edge-only-without-edge-fails`. Nagłówek (`.DESCRIPTION`, `.PARAMETER`, `.EXAMPLE`) zgodny z kodem; `9228` zostaje tylko w przypadkach parametrów przeglądarki kontroli.
+- Zmiana wobec szkicu planu: dodane `devtools-active-port-*` i dwa przypadki kontraktu `-EdgeOnly` (dziecko tej samej edycji), bo wiersze „Brak `DevToolsActivePort` w 20 s”, „`-EdgeOnly`, brak Edge” i „`-EdgeOnly -NoDesktop`” I/O Matrix musiały mieć test, a nie tylko ręczny bieg (Matrix Test Audit). Wiersz „`-EdgeOnly`, Edge jest” ma test tylko w komendzie planu (startuje Edge, więc nie wchodzi do bramki).
+- Zapis ASCII, CRLF, bez BOM sprawdzony po każdej edycji (bajty); edycje skryptem z pliku (`%TEMP%\mediastation-briefs\4.6-dev-edit-*.ps1`, poza repo).
+- Bramka (`run-gates.ps1 -Ref 4.6`) była dwa razy zatrzymana przeze mnie (taskkill procesów z `-Ref 4.6`), bo zmieniałem skrypt, który ona uruchamia; wynik liczy się z biegu 21 na końcowym drzewie. Bieg 21 czekał na `Local\MediaStation.Gate` (bramka biletu 4.4 w innym worktree).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-06 — Review pass
+- verdicts: 23 findings — high 0, medium 0, low 11, false 12, maybe-false 0
+- findings:
+  - `[false]` `[reject]` (Blind Hunter 1) `Get-CheckEdgeExe` może zwrócić `$null`, więc `$liveEdge -eq ''` nie złapie braku Edge — funkcja zwraca `''` (`MediaStation.Checks.psm1`, `Get-CheckEdgeExe`), a bieg bez Edge (log 20) daje 7 × `CASE FAIL … msedge.exe not found`.
+  - `[false]` `[reject]` (Blind Hunter 2) `Wait-DevToolsActivePort -Seconds 0.3` może zaokrąglić się do 0 — `Wait-For` ma `[double]$Seconds`; przypadki `devtools-active-port-file-with-two-lines` i `-crlf` przechodzą na 0,3 s.
+  - `[low]` `[reject]` (Blind Hunter 3) test i przechwytywacz wybierają cel osobno, drugi `about:blank` mógłby się pojawić między wyborami — headless Edge sam nie otwiera kart; wiele przebiegów (logi 3, 4, 10, 11, 17, 18) bez rozjazdu; poprawka to nowy parametr `Start-FetchInterceptor` (więcej niż prosta poprawka).
+  - `[low]` `[reject]` (Blind Hunter 4) brak sprawdzenia `webSocketDebuggerUrl` — reguła ma być ta sama co w `cdp.mjs`, a ticket każe zwrócić cel bez zmian; cel strony z `/json/list` ma pole; poprawka rozjechałaby obie reguły.
+  - `[low]` `[reject]` (Blind Hunter 5) nic nie pilnuje zgodności reguły z `cdp.mjs` — komentarze w obu plikach każą zmieniać razem; test zgodności wymaga Node w self-teście modułu i dotyka `cdp.mjs` (Never); poza zakresem ticketu.
+  - `[false]` `[reject]` (Blind Hunter 6) dwie listy z tymi samymi nazwami — to decyzja planu (Design Notes): ticket 4.7 opróżnia `$deferredEdgeCases`, a `-EdgeOnly` dalej potrzebuje nazw; zgodność pilnuje `edge-cases-list`.
+  - `[false]` `[reject]` (Blind Hunter 7) „jedna linia CASE na nazwę” a dodatkowy `fetch-interceptor-live` w `catch` — dodatkowy przypadek ma własną nazwę poza 7; każda z 7 nazw ma jedną linię (`-EdgeOnly` uzupełnia `no result`). Zwykły bieg bez uzupełnienia to zakres planu.
+  - `[low]` `[reject]` (Blind Hunter 8) `Wait-DevToolsActivePort` nie sprawdza `HasExited` procesu Edge — skutek to 20 s oczekiwania w rzadkim błędzie startu; poprawka to nowy parametr.
+  - `[false]` `[reject]` (Blind Hunter 9) odmowa `-EdgeOnly -NoDesktop` bez linii `CASE` i brak zmian w `run-gates.ps1` — to wymaganie planu (wiersz „`-EdgeOnly -NoDesktop`”); `run-gates.ps1` jest w Never.
+  - `[false]` `[reject]` (Blind Hunter 10) inne kopie wyboru celu i stary komunikat — `git grep "no single page target"` w `tools tests web src` nie trafia nigdzie; `Start-CheckBrowser` zostaje (decyzja planu, AD-13); migracja skryptów z listy DW-404 jest poza zakresem.
+  - `[low]` `[reject]` (Blind Hunter 11) cienkie przypadki wyboru (dwa `about:blank`, `Edge://`, `chrome-error://`) — reguła jest tak samo prosta jak w `cdp.mjs`; dodatkowe przypadki nie pilnują nowej gałęzi kodu.
+  - `[false]` `[reject]` (Blind Hunter 12) uwagi o formacie (brak pustej linii, pusta linia po `try {`) — przed `function Start-CheckBrowser` jest pusta linia, w `Invoke-EdgeHeadlessCases` nie ma pustej linii po `try {` (sprawdzone w pliku).
+  - `[low]` `[reject]` (Edge Case Hunter 1) wyścig wyboru celu między testem a przechwytywaczem — jak Blind Hunter 3.
+  - `[low]` `[reject]` (Edge Case Hunter 2) wyjątek poza `try` (np. `Get-CheckEdgeExe`) kończy skrypt przed uzupełnieniem `no result` — skutek to też kod wyjścia ≠ 0 z błędem na ekranie; funkcje nie rzucają w zwykłych warunkach.
+  - `[low]` `[reject]` (Edge Case Hunter 3) licznik w komunikacie wyjątku pomija wpisy `$null` — `/json/list` nie zwraca wpisów `$null`; różnica dotyczy tylko tekstu błędu.
+  - `[low]` `[patch]` (Verification Gap 1) kontrakt `-EdgeOnly` (odmowa z `-NoDesktop`, `CASE FAIL` bez Edge) bez testu — dodane `edge-only-refuses-nodesktop` i `edge-only-without-edge-fails` (dziecko tej samej edycji; bez Edge w dziecku przez puste `ProgramFiles`, `ProgramFiles(x86)` i `LOCALAPPDATA`); oba `CASE PASS` w 5.1 i 7 (logi 15, 16).
+  - `[low]` `[reject]` (Verification Gap 2) skrypt przechwytywacza (pętla wyboru) sprawdza tylko żywy Edge, a bramka go nie uruchamia — luka jest krótka: ticket 4.7 wprowadza 7 przypadków do bramki; do tego czasu pilnuje ich `-EdgeOnly` (logi 17, 18); test z zaślepką serwera `/json/list` to nowa infrastruktura i 10 s czekania w bramce.
+  - `[false]` `[reject]` (Verification Gap, inne 1) `Start-CheckBrowser` ma własną regułę „jedna strona na `about:blank`” — decyzja planu (Design Notes, AD-13: warunek przed adopcją przez host).
+  - `[false]` `[reject]` (Verification Gap, inne 2) ADR mówi, że brak `msedge.exe` ma być FAIL, a zwykły bieg daje `SKIP` — zgodne z planem do ticketu 4.7 (jego opis (b)); pod `-EdgeOnly` jest FAIL.
+  - `[false]` `[reject]` (Intent Alignment a) zmiana skryptu przechwytywacza wykracza poza wąskie czytanie — bez niej 7 przypadków nie przejdzie w Edge 158 (dwie strony: `edge://sync-confirmation-dialog/` i `about:blank`); to wymaganie Verify (2) i tytułu „jedna funkcja wyboru celu w module”.
+  - `[false]` `[reject]` (Intent Alignment b) bramka drukuje nowe linie `CASE PASS` (`select-cdp-page-target-*`, `edge-cases-list` i inne) — plan (I/O Matrix, wiersz `-NoDesktop`) wymaga ich; linie `SKIP … deferred DW-409`, `NODESKTOP excluded=8` i `DEFERRED excluded=7` bez zmian (logi 15, 16).
+  - `[low]` `[reject]` (Intent Alignment c) test i przechwytywacz wybierają cel osobno — jak Blind Hunter 3.
+  - `[false]` `[reject]` (Intent Alignment d) brak Edge to `SKIP` w zwykłym biegu i `FAIL` w `-EdgeOnly` — zgodne z planem (Design Notes, 2026-12-06 (auto)); ticket 4.7 zmienia zwykły bieg.
 
 ## Design Notes
 
@@ -137,6 +171,17 @@ deferred: []
 - `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`: kod 0, 36 s; te same liczby; `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\4.6-plan-test-2.log`. Brak czerwonych testów.
 - Sonda headless Edge (poza repo, nie test): wynik w Design Notes, log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\4.6-plan-probe\probe-2.log` (`probe-1.log`: ten sam bieg z błędem wypisu listy w sondzie).
 
+**Record (dev, ALDER B760 Pro RS/D4, Windows 11 Home, 2026-12-06, baza `ba3f8fcdfdb3b0cd45fafc95cfdba836157676f7`; końcowe drzewo = commit kodu `815b82a9961b53fa6030e4e4e0d6e90403bb214c`; logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop`: kod 0, 52 s; 190 `CASE PASS`, 15 `CASE SKIP` (8 `-NoDesktop`, 7 `deferred DW-409`), 0 `CASE FAIL`; `NODESKTOP excluded=8`, `DEFERRED excluded=7`; `4.6-dev-test-15.log`. Bazowo 167 PASS w 41 s; ostatni bieg szedł obok bramki biletu 4.4.
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`: kod 0, 46 s; te same liczby; `4.6-dev-test-16.log`.
+- `powershell … -File tools/check-checks-module.ps1 -EdgeOnly`: kod 0, 7 s; 7 `CASE PASS` z nazwami `$edgeHeadlessCases`, 0 `SKIP`, 0 `FAIL`, brak linii `SKIP fetch-interceptor-live` i brak nazw `$desktopCases`; `4.6-dev-test-17.log`. `pwsh … -EdgeOnly`: kod 0, 10 s; tak samo; `4.6-dev-test-18.log`. Czas dla ticketu 4.7 (AD-20, „Czas bramki”): 7–10 s na jeden bieg `-EdgeOnly`, jeden start Edge.
+- Po biegach `-EdgeOnly`: `@(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object CommandLine -like '*check-fetch-live-*').Count` = `0`.
+- `pwsh … -EdgeOnly -NoDesktop`: kod 1, 0 linii `CASE`, linia `FAILED: -EdgeOnly and -NoDesktop cannot be used together…`; `4.6-dev-test-19.log`.
+- `pwsh` z `ProgramFiles`, `ProgramFiles(x86)` i `LOCALAPPDATA` na pusty katalog, `-EdgeOnly`: kod 1, 7 × `CASE FAIL` z `msedge.exe not found`, 0 `CASE SKIP`; `4.6-dev-test-20.log`. To samo z pliku w przypadku `edge-only-without-edge-fails` (obie edycje).
+- `git grep -n "9228" -- tools/check-checks-module.ps1`: 4 trafienia, wszystkie w `check-browser-arguments-match-source` i `start-check-browser-refuses-*`. `git grep -nE "StartsWith\('devtools://'\)" -- tools/MediaStation.Checks.psm1 tools/check-checks-module.ps1`: jedno trafienie, `Start-CheckBrowser`.
+- `git diff --stat ba3f8fcdfdb3b0cd45fafc95cfdba836157676f7 -- tools`: tylko `tools/MediaStation.Checks.psm1` i `tools/check-checks-module.ps1`; oba CRLF, ASCII, bez BOM (bajty).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.6`: `GATE PASS`; `PASS dotnet-test` 127,0 s (filtr `Category!=Desktop`), `PASS check-checks-module [5.1]` 44,4 s i `[7]` 39,2 s, `PASS selftests` 484,8 s, linia `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14`; `4.6-dev-test-21.log`. Czerwonych testów nie było w żadnym biegu.
+- Logi pośrednie na wcześniejszych stanach drzewa: `4.6-dev-test-1` do `-6` (pierwsza wersja), `-8` do `-13` (po `Wait-DevToolsActivePort`), `-14` (bramka zatrzymana przeze mnie przed łatką po przeglądzie); `-7` pusty (bramka zatrzymana). Bez czerwonych testów w ukończonych biegach.
 **Live (not-applicable: live checks off):**
 - Żywe checki, które wołają `Start-FetchInterceptor` (`check-hotfix-driver`, `check-smoke`, `check-supervise`): `not-applicable`, powód `live checks off`. Przypadki pulpitu `check-checks-module.ps1` (bieg bez `-NoDesktop` i bez `-EdgeOnly`): `not-applicable`, powód `live checks off`. Headless Edge w `-EdgeOnly` to L4, nie żywy check.
 
@@ -149,3 +194,15 @@ Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after pla
 - Sonda headless Edge na ALDER odtworzyła DW-409 na Edge 158.0.4370.61: od ok. 1 s `/json/list` ma `page edge://sync-confirmation-dialog/` obok `about:blank` (Design Notes).
 - Testy bazowe: `check-checks-module.ps1 -NoDesktop` kod 0 w 5.1 (41 s) i w 7 (36 s), 0 `CASE FAIL`, logi `4.6-plan-test-1.log` i `4.6-plan-test-2.log`. Kod produktu bez zmian.
 - `followup_review_recommended: false` (ustawia go tylko Finalize kroku 4). `warnings`: brak.
+
+---
+
+Status: built. Etap dev (bmad-build-auto, route `full`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `ba3f8fcdfdb3b0cd45fafc95cfdba836157676f7`, 2026-12-06.
+
+- Zmiana: jedna funkcja `Select-CdpPageTarget` w module (reguła `selectPageTarget` z `tools/cdp.mjs`), użyta przez przechwytywacz; 7 przypadków Edge headless w funkcji `Invoke-EdgeHeadlessCases` na `--remote-debugging-port=0` i `DevToolsActivePort`, bez `$livePortBusy`; przełącznik `-EdgeOnly`; lista `$edgeHeadlessCases`; 23 nowe przypadki self-testu (wybór celu, port z pliku, lista, kontrakt `-EdgeOnly`).
+- Pliki: `tools/MediaStation.Checks.psm1` (funkcja wyboru celu, przechwytywacz, eksport); `tools/check-checks-module.ps1` (przełącznik, lista, funkcje, przypadki, nagłówek); ten plan.
+- Przegląd (4 soczewki, 23 uwagi): patche 1 (testy kontraktu `-EdgeOnly`, low); odroczone 0; odrzucone 22, każda z powodem w `## Review Triage Log`. `deferred` w planie puste; nowych wpisów DW brak.
+- `followup_review_recommended: false` (jedyny patch miał grade low).
+- Weryfikacja: komendy z `## Verification` na końcowym drzewie, wszystkie zielone (rekord „dev” wyżej). Pozycje żywe (`check-hotfix-driver`, `check-smoke`, `check-supervise`, przypadki pulpitu): `not-applicable`, powód `live checks off`.
+- Ryzyka resztkowe: (1) skrypt przechwytywacza sprawdza tylko żywy Edge (`-EdgeOnly`), bramka go nie uruchamia do ticketu 4.7. (2) Brak testu zgodności reguły z `tools/cdp.mjs` (komentarze każą zmieniać razem). (3) Test i przechwytywacz wybierają cel osobno; headless Edge nie otwiera dodatkowych kart, więc wyścig nie wystąpił w żadnym biegu.
+- Open dla Winstona (tekst AD): AD-20 i AD-22 nie nazywają przełącznika, który uruchamia same przypadki Edge (plan wybrał `-EdgeOnly`); AD-19 mówi, że moduł używa jednej funkcji wyboru celu, a `Start-CheckBrowser` zostaje przy warunku „jedna strona na `about:blank`” (AD-13).
