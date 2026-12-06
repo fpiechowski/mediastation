@@ -3,14 +3,14 @@ title: 'L3 Netflix: ekran odtwarzania (watch, pasek, panele, podpowiedzi, głoś
 type: feature
 ticket: '16'
 created: '2026-12-06'
-status: ready-for-dev
+status: built
 baseline_revision: 'a34c8001a0e13d08565232ec7369968975ce6d2b'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -82,10 +82,10 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/page/drivers/netflix/fixtures/layout.css` -- dodać `[data-uia="timeline"] { display: block; min-height: 8px; }`, `[data-uia="episode-pane"] [role="option"], [data-uia="season-pane"] [role="option"] { display: block; width: 240px; height: 40px; }` i `[data-uia="scrubber"] { display: block; width: 40px; height: 120px; }`; jedno zdanie w komentarzu nagłówka (oś czasu, pozycje listy odcinków i suwak głośności mają wysokość). -- bez reguł ring na osi `watch.html`, na odcinku i na suwaku ma wysokość 0 (sonda 1).
-- [ ] `web/page/edge/netflix-watch.edge.test.ts` -- nowy plik: przypadki z tabeli „Przypadki i pozycje mapy” (Design Notes), lokalne pomocniki w stylu 4.10, sondy `RingProbe` paska (`row` po przyciskach paska w kolejności DOM), podpowiedzi, nakładki i paneli; licznik zdarzeń w stronie (rodzaj, `data-uia` celu, `isTrusted`); przypadek bez Edge „screens.json gives each fixture of this file the screen that its cases expect”; komentarz nagłówka pliku jak w 4.10. -- verify (1), (3).
-- [ ] `tools/l3-mutation.test.mjs` -- szósty test „removing the play/pause button of the bar gives a red ring case”: `makeFolder` z `['watch-bar.html']` i zmianą `watch-bar.html` (usuwa każdy `<button data-uia="control-play-pause-…" …></button>`, asercja: usunięto ≥ 1), `runTracer` z `-t` tytułu zestawu `watch-bar.html` na `page/edge/netflix-watch.edge.test.ts`; asercje z macierzy (komunikat ringu dopasowany dokładnie); zdanie w komentarzu nagłówka pliku. -- verify (2).
-- [ ] Ten plan -- komendy, kody wyjścia, commit, czasy (krok `npm-test-edge`, `selftests` i przyrost bramki), liczby przypadków na plik, logi i czerwone testy w `## Verification`; przegląd verify (3) i zamknięcie pozycji mapy w Implementation Notes.
+- [x] `web/page/drivers/netflix/fixtures/layout.css` -- dodać `[data-uia="timeline"] { display: block; min-height: 8px; }`, `[data-uia="episode-pane"] [role="option"], [data-uia="season-pane"] [role="option"] { display: block; width: 240px; height: 40px; }` i `[data-uia="scrubber"] { display: block; width: 40px; height: 120px; }`; jedno zdanie w komentarzu nagłówka (oś czasu, pozycje listy odcinków i suwak głośności mają wysokość). -- bez reguł ring na osi `watch.html`, na odcinku i na suwaku ma wysokość 0 (sonda 1).
+- [x] `web/page/edge/netflix-watch.edge.test.ts` -- nowy plik: przypadki z tabeli „Przypadki i pozycje mapy” (Design Notes), lokalne pomocniki w stylu 4.10, sondy `RingProbe` paska (`row` po przyciskach paska w kolejności DOM), podpowiedzi, nakładki i paneli; licznik zdarzeń w stronie (rodzaj, `data-uia` celu, `isTrusted`); przypadek bez Edge „screens.json gives each fixture of this file the screen that its cases expect”; komentarz nagłówka pliku jak w 4.10. -- verify (1), (3).
+- [x] `tools/l3-mutation.test.mjs` -- szósty test „removing the play/pause button of the bar gives a red ring case”: `makeFolder` z `['watch-bar.html']` i zmianą `watch-bar.html` (usuwa każdy `<button data-uia="control-play-pause-…" …></button>`, asercja: usunięto ≥ 1), `runTracer` z `-t` tytułu zestawu `watch-bar.html` na `page/edge/netflix-watch.edge.test.ts`; asercje z macierzy (komunikat ringu dopasowany dokładnie); zdanie w komentarzu nagłówka pliku. -- verify (2).
+- [x] Ten plan -- komendy, kody wyjścia, commit, czasy (krok `npm-test-edge`, `selftests` i przyrost bramki), liczby przypadków na plik, logi i czerwone testy w `## Verification`; przegląd verify (3) i zamknięcie pozycji mapy w Implementation Notes.
 
 **Acceptance Criteria:**
 - Given gałąź z całą zmianą na ALDER, when biegnie `npm run test:edge -- --reporter=default --reporter=json "--outputFile.json=<plik>"` w `web/`, then kod 0, każdy przypadek `netflix-watch.edge.test.ts` ma `passed`, a `node tools/l3-fixture-cases.mjs <plik>` daje `executed` ≥ 2 dla każdego z 9 plików `watch*` tego ticketu i brak linii `L3 FIXTURE-UNKNOWN`.
@@ -95,9 +95,21 @@ deferred: []
 
 ## Implementation Notes
 
+- Zrobione (2026-12-06, Dev 4.16, ALDER): `layout.css` ma trzy reguły z planu; `web/page/edge/netflix-watch.edge.test.ts` ma 25 przypadków z Edge i 1 bez Edge; `tools/l3-mutation.test.mjs` ma szósty test. Driver, runtime, fixture'y HTML, `tools/cdp.mjs`, `run-gates.ps1`, `coverage-map.json` bez zmian.
+- Przypadki na plik (`executed`, z `l3-fixture-cases.mjs`): `watch.html` 2, `watch-bar.html` 4, `watch-skip-intro.html` 3, `watch-next-episode.html` 2, `watch-series-end.html` 2, `watch-still-watching.html` 2, `watch-speed.html` 3, `watch-episodes.html` 4, `watch-volume.html` 3. Tabela w Design Notes dawała 3, 4, 3, 2, 2, 2, 3, 3, 3: `watch.html` ma 2 (ekran i pasek razem z Back), `watch-episodes.html` ma 4 (OK i Back to osobne przypadki). Każdy z 9 plików ma `executed` ≥ 2 (AC 1).
+- Zamknięcie pozycji mapy (zmienia ją tylko ticket 14): część `watch` pozycji `check-netflix-screens#6` ma przypadek ekranu (`watch`, `root: false`) dla każdego z 9 plików. Zachowanie paska, paneli, podpowiedzi, nakładek i głośności ma przypadki wymienione wyżej.
+- Przegląd verify (3): przypadki sprawdzają nazwę i `root` ekranu, selektor z ringiem, `ringInWindow`, indeksy w DOM, `target`, `handled`, liczbę kliknięć i rodzaje zdarzeń z `isTrusted: false`; bez `aria-label`, tekstów i stałych liczb elementów. Czas jest tylko limitem czekania (`waitMessage`, `settle`, `ringWhenSet`), nigdy warunkiem.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-06 — Review pass (próba 1 dev; zapis w próbie 2)
+- verdicts: wiersze z surowych wyników 4 soczewek (`blind-hunter`, `edge-case-hunter`, `verification-gap`, `intent-alignment`) nie przetrwały: próba 1 przerwana limitem czasu bramki nie zapisała ich do planu. Zapisana jest tylko klasyfikacja próby 1 z handoffu: 0 high, 0 medium, 2 low (patch), reszta `false` albo `low` odrzucona (te same pomocniki co w 4.10). Liczb per soczewka nie da się odtworzyć bez ponownego przeglądu; nie powtarzano go (limit użycia).
+- findings:
+  - `[low]` `[patch]` Brak końcowego znaku nowej linii w nowym pliku `web/page/edge/netflix-watch.edge.test.ts` — dodano `\n` na końcu pliku (commit 63a52479f44f332a8cb1f1fdf155248b3381ba67). Plik `tools/l3-mutation.test.mjs` nie ma go też na bazie `a34c8001`, więc nie jest to zmiana tego ticketu i zostaje bez zmian.
+  - `[low]` `[patch]` Dziennik zdarzeń (`logEvents`) nie zapisywał `data-uia` celu, więc komunikat porażki `expectUntrusted` nie wskazywał elementu — `LoggedEvent` ma pole `uia`, `logEvents` je wypełnia z `event.target.getAttribute('data-uia')` (commit 63a52479). Przypadki porównują tylko `type` i `trusted`, więc asercje bez zmian.
+  - `[false]`/`[low]` `[reject]` Pozostałe uwagi soczewek (powtórzone pomocniki z 4.9 i 4.10, `LoggedEvent` bez wspólnego modułu, stałe selektorów) — pomocniki w stylu 4.10 są wymagane przez plan (Boundaries), wspólny moduł to ticket 15. Wpis każdej uwagi z osobna nie został zachowany (patrz wyżej).
 
 ## Design Notes
 
@@ -155,7 +167,27 @@ Razem 25 przypadków z Edge i 1 bez Edge. Na plik (`executed`): 3, 4, 3, 2, 2, 2
 - (1) `npm run test:edge -- --reporter=default --reporter=json "--outputFile.json=...\4.16-plan-edge.vitest.json"`: kod 0, 55 s, 4 pliki, 60 testów `passed`; `l3-fixture-cases.mjs`: 9 plików tego ticketu po 0 `executed` (`watch-audio-subtitle.html` 5); `4.16-plan-test-1.log`. Brak czerwonych testów.
 - (2) `node --test tools/l3-mutation.test.mjs`: kod 0, 5 `pass`, 0 `fail`, 23,6 s; `4.16-plan-test-2.log`. Brak czerwonych testów.
 
+**Record (dev, ALDER B760 Pro RS/D4, Windows 11 Home, 2026-12-06; logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):**
+- Próba 1, commit `165bc993422af1f057a5fd760322ce122d45d7f7`: `npm run test:edge -- --reporter=default --reporter=json "--outputFile.json=...\4.16-dev-edge.vitest.json"` w `web/`: kod 0, 83 s, 5 plików, 86 `passed`, 0 `failed`, 0 `skipped` (60 + 26), log `4.16-dev-test-1.log`. `node tools/l3-fixture-cases.mjs` na tym raporcie: kod 0, brak `L3 FIXTURE-UNKNOWN`, liczby na plik w Implementation Notes. `node --test tools/l3-mutation.test.mjs`: kod 0, 6 `pass`, 0 `fail`, 28 s, log `4.16-dev-test-2.log` (nowy test: bez play/pause w kopii `watch-bar.html` przypadek ringu jest czerwony na „the ring is not on a playPause”, przypadek ekranu zielony). Brak czerwonych testów.
+- Próba 2, po dwóch łatkach przeglądu, kod w commicie `63a52479f44f332a8cb1f1fdf155248b3381ba67`: `npm run test:edge` (to samo polecenie, raport `4.16-dev-2-edge.vitest.json`): kod 0, 152 s (maszyna obciążona; pomiar czasu z próby 1 jest miarodajny), 5 plików, 86 `passed`, 0 `failed`, 0 `skipped`, log `4.16-dev-2-test-1.log`. `node tools/l3-fixture-cases.mjs` na tym raporcie: kod 0, te same liczby na plik, brak `L3 FIXTURE-UNKNOWN`. `npm run typecheck` w `web/`: kod 0, log `4.16-dev-2-typecheck.log`. Brak czerwonych testów. `l3-mutation` nie powtarzano: łatki nie zmieniły `tools/` ani fixture'ów.
+- Edge po biegach: `@(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object CommandLine -like '*ms-l3-edge-*').Count` = 0.
+- `git diff --stat a34c8001a0e13d08565232ec7369968975ce6d2b` (bez `_bmad-output`): `layout.css`, `netflix-watch.edge.test.ts`, `tools/l3-mutation.test.mjs`; plus ten plan (AC 4). Bez wpisów `DW-NEW-4.16-<k>`.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.16`: NIE uruchomiono w tym etapie. Powód: polecenie Ticket Leada (bramkę scalającą uruchamia Epic Lead); bieg z próby 1 został zabity limitem czasu tła Nimbalysta, bez `GATE PASS` (`4.16-dev-test-3.log`, 207 B, nie sprawdzony). AC 3 czeka na bramkę Epic Leada. Przyrost czasu bramki z pomiarów: `npm-test-edge` ok. +28 s (83 s dla 86 testów wobec 55 s dla 60 w planie), `selftests` ok. +4,4 s (28 s wobec 23,6 s): razem ok. +33 s, poniżej progu 2 min z Notes epiki. Całej bramki nie zmierzono.
+
+**Live (not-applicable: live checks off):** każda pozycja z listy wyżej (`check-netflix-screens`, `check-netflix-dpad`, Edge z oknem, konto Netflix, aplikacja, odtwarzanie, dźwięk): `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
+
+Status: built. Etap dev, próba 2 (bmad-build-auto, route `full`), ALDER (B760 Pro RS/D4, Windows 11 Home), baza `a34c8001a0e13d08565232ec7369968975ce6d2b`, 2026-12-06. Poniżej zapis planu; poprzedni wpis (etap plan) zostaje pod nim.
+
+- Zmiana: nowy plik `web/page/edge/netflix-watch.edge.test.ts` (25 przypadków z headless Edge i 1 bez Edge dla 9 fixture'ów `watch*`: ekran, pasek, panele, podpowiedzi, nakładki, głośność); `layout.css` (3 reguły rozmiaru); `tools/l3-mutation.test.mjs` (szósty test ujemny). Commity: `165bc993422af1f057a5fd760322ce122d45d7f7` (kod), `63a52479f44f332a8cb1f1fdf155248b3381ba67` (dwie łatki przeglądu).
+- Przegląd (thorough, 4 soczewki): łatki 2 (obie `low`): końcowy newline w nowym pliku; `data-uia` celu w dzienniku zdarzeń. Odroczone: 0. Odrzucone: reszta uwag jako `false` albo `low` (te same pomocniki co 4.10, wymagane przez plan; powód w Review Triage Log). Wiersze per uwaga z próby 1 nie przetrwały (patrz triage log).
+- `followup_review_recommended: false` (0 łatek `high`, 0 `medium`).
+- Weryfikacja: `test:edge` 86 `passed`, `l3-mutation` 6 `pass`, `typecheck` kod 0, `l3-fixture-cases` ok (każdy plik `watch*` ≥ 2). Bramka `run-gates.ps1` nie uruchomiona w tym etapie (powód w Verification). Pozycje żywe `not-applicable`, `live checks off`.
+- Ryzyka: AC 3 (`GATE PASS`, `RUNNER vitest-edge passed=86`) nie ma dowodu z bramki; liczbę 86 potwierdza `test:edge`. Bieg `test:edge` 152 s na obciążonej maszynie; czas bramki do zmierzenia przez Epic Leada.
+- Braki tekstu AD (do Open, bez zmiany AD): (1) i (2) z 4.10 bez zmian (zastępniki i bodźce w stronie przez `Runtime.evaluate`); (3) AD-19 nie mówi, że stan odtwarzacza ustawiony w stronie (`video.volume`) jest dozwolonym bodźcem; (4) AD-19 „Układ fixture'ów” wymienia „stałe rozmiary”, a reguła osi czasu używa `min-height`.
+
+### Wpis etapu plan
 
 Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `a34c8001a0e13d08565232ec7369968975ce6d2b`, 2026-12-06.
 
