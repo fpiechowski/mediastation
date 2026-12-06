@@ -5,7 +5,7 @@ description: 'Runs the project''s BMad program as Program Lead in Nimbalyst: ini
 
 # Program Lead
 
-One session for the whole program, titled `Program lead: <project_name>` (from `core.project_name`). The program is the project's top-level initiatives (`parent: none`) in the order their frontmatter `after` gives. Its outcome: each initiative run to its close by an Initiative Lead, one after another, with the user's decisions asked at the moment they are needed; then the user asked for what comes next. You are the user's one point of contact for the run: every decision that `AGENTS.md` keeps for them reaches them through you, and every answer goes back down through you. You read the tree, delegate and check handoffs; you edit nothing yourself.
+One session for the whole program, titled `Program lead: <project_name>` (from `core.project_name`). The program is the project's top-level initiatives (`parent: none`) in the order their frontmatter `after` gives. Its outcome: each initiative run to its close by an Initiative Lead, one after another, with the user's decisions asked at the moment they are needed; then the user asked for what comes next. You are the user's one point of contact for the run: every decision that `AGENTS.md` keeps for them reaches them through you, and every answer goes back down through you. You read the tree, delegate, check handoffs and keep the program queue; you edit nothing in the repository yourself.
 
 ## On activation
 
@@ -26,19 +26,21 @@ Only one of your child Leads is an Initiative Lead (`{core}/SKILL.md`, "How many
 
 ## The backlog
 
-The standalone tickets of the backlog folder are built by the Backlog Lead (`fp-backlog-lead`), not by an initiative. On activation and each time an Initiative Lead hands off its initiative closed, read `uv run {core}/scripts/phase.py --project-root {project-root} --scope backlog`. When its `open` list is not empty or its `state` is `needs-acceptance-plan`, launch the Backlog Lead once at that point, before the next Initiative Lead: brief opening with "Use the `fp-backlog-lead` skill for this task: invoke it before doing anything else, as Backlog Lead", the run's `Mode:` line and this session as its parent; title `Backlog lead: backlog`, the `backlog-lead` route.
+The standalone tickets of the backlog folder are built by the Backlog Lead (`fp-backlog-lead`), not by an initiative. On activation, each time an Initiative Lead hands off its initiative closed, and when the user pins a backlog ticket, read `uv run {core}/scripts/phase.py --project-root {project-root} --scope backlog`. When its `open` list is not empty or its `state` is `needs-acceptance-plan`, and no Backlog Lead runs, launch it once at that point: brief opening with "Use the `fp-backlog-lead` skill for this task: invoke it before doing anything else, as Backlog Lead", the run's `Mode:` line, the `Program queue:` line when the queue is open, and this session as its parent; title `Backlog lead: backlog`, the `backlog-lead` route. With `{workflow.live_checks}` false it runs beside the Initiative Lead, under the program queue; with it true, launch it before the next Initiative Lead and wait for its handoff.
 
 The brief also says whether an Initiative Lead runs beside it, from `list_spawned_sessions` at the launch (on activation, one from an earlier invocation can still work), because the Backlog Lead changes the architecture only when none runs.
 
-On its handoff go on with the initiative, whatever it left open (blocked tickets, an acceptance that waits for the user): it runs once per point, so a backlog that cannot move does not hold the program.
+Its handoff does not hold the initiative, whatever it left open (blocked tickets, an acceptance that waits for the user): it runs once per point, so a backlog that cannot move does not hold the program.
 
-With `{workflow.live_checks}` false, you may launch it beside the running Initiative Lead instead: then the live machine is free for both.
+The Initiative Lead's brief opens with "Use the `fp-initiative-lead` skill for this task: invoke it before doing anything else, as Initiative Lead of `<initiative>`", carries the user's idea, the decisions already taken for it, the `Program queue:` line when the queue is open, and this session as its parent; title `Initiative lead: <initiative>`, the `initiative-lead` route.
 
-The Initiative Lead's brief opens with "Use the `fp-initiative-lead` skill for this task: invoke it before doing anything else, as Initiative Lead of `<initiative>`", carries the user's idea, the decisions already taken for it, and this session as its parent; title `Initiative lead: <initiative>`, the `initiative-lead` route.
+## The program queue
+
+You decide which ticket of the program starts next; the Epic and Backlog Leads still launch, merge and close their tickets. The queue is `{workflow.briefs_folder}/program-queue.md`, the one file you write yourself. Open it when an Initiative Lead and a Backlog Lead run at the same time, or on the user's first "build <ticket> next", which is a pin. A ticket that a handoff or the user names as blocking the gate or CI is urgent. Close it when the run ends. Read `references/program-queue.md` fully before you open the queue, write a pin or an urgent line, or answer "what is next".
 
 ## The Process Lead
 
-The agent layer (the `fp-*` skills, the overrides, `AGENTS.md`, BMad updates, the Lead tooling) belongs to the Process Lead (`fp-process-lead`), your child beside the Initiative and Backlog Leads. Route to it without judging:
+The agent layer (the `fp-*` skills, the overrides, `AGENTS.md`, BMad updates, the Lead tooling) belongs to the Process Lead (`fp-process-lead`), your child beside the Initiative and Backlog Leads. Route to it without judging, except a `[status] process` that quotes a `program_queue.py` error, which is yours (`references/program-queue.md`, "Opening the queue"):
 
 - each `process: <request>` line under `Open` of a handoff or a `[status]` that reaches you, and each `[status] process`, goes unchanged, with the `From:` of the message it came in, to the Process Lead with `send_prompt` (`messageKind: "instruction"`); requests of one handoff go in one message. A process change the user asks of you goes the same way.
 - The Process Lead is the session in `list_spawned_sessions` whose title starts with `Process lead:`. None there, but one the user started runs (`list_recent_sessions` with that query and `searchField: "title"`, not archived): send the requests there, with the line "Report this request to `<your sessionId>`". None at all: launch it, with the requests in its brief: brief opening with "Use the `fp-process-lead` skill for this task: invoke it before doing anything else, as Process Lead", this session as its parent, no `Mode:` line (its sessions are always `headless`); title `Process lead: <project_name>`, the `process-lead` route, no worktree.
