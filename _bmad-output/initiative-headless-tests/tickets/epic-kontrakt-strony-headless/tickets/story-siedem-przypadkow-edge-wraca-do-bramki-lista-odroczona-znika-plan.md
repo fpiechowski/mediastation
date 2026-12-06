@@ -3,14 +3,14 @@ title: 'Siedem przypadków Edge wraca do bramki: lista odroczona znika, SKIP = F
 type: feature
 ticket: '7'
 created: '2026-12-06'
-status: ready-for-dev
+status: built
 baseline_revision: 'b635c44149c3d7fc6878a8124ac880864b6415f7'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -78,11 +78,11 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-checks-module.ps1` -- `$deferredEdgeCases = @()` z nowym komentarzem; `Invoke-EdgeHeadlessCases` bez gałęzi `$NoDesktop` i bez `SKIP`, brak Edge = FAIL, uzupełnienie `no result` na końcu funkcji; `-EdgeOnly` bez `-MissingEdgeIsFailure`; nowy powód odmowy `-EdgeOnly -NoDesktop`; gałąź `-NoDesktop` tylko z liniami pulpitu; przypadki `edge-cases-never-skip` i próbka `empty-deferred-list`; neutralny powód w `write-case-result-form`; pomoc i komentarze. -- verify (1), (3), (4), (5).
-- [ ] `tools/run-gates.ps1` -- `$allowedSkipReasons = @('-NoDesktop')`; FAIL kroku przy `DEFERRED excluded` > 0; bez porównania DW-428 dla `deferred DW-409`; zaślepki z 0; przypadki `deferred-above-zero` i `deferred-skip-line`; oczekiwania `deferred=0` i `skipped=16`; pomoc i komentarze. -- verify (1), (2), (5).
-- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- literał, zdanie pomocy, `MinimumCases = 50`. -- verify (4), (6).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-409 `status: resolved` i linia `Update` z hashem commitu kodu (osobny commit po commicie kodu). -- verify (6).
-- [ ] Ten plan -- zapis komend, kodów, commitu, czasów kroków i logów w `## Verification`. -- dowód i czas bramki (AD-20).
+- [x] `tools/check-checks-module.ps1` -- `$deferredEdgeCases = @()` z nowym komentarzem; `Invoke-EdgeHeadlessCases` bez gałęzi `$NoDesktop` i bez `SKIP`, brak Edge = FAIL, uzupełnienie `no result` na końcu funkcji; `-EdgeOnly` bez `-MissingEdgeIsFailure`; nowy powód odmowy `-EdgeOnly -NoDesktop`; gałąź `-NoDesktop` tylko z liniami pulpitu; przypadki `edge-cases-never-skip` i próbka `empty-deferred-list`; neutralny powód w `write-case-result-form`; pomoc i komentarze. -- verify (1), (3), (4), (5).
+- [x] `tools/run-gates.ps1` -- `$allowedSkipReasons = @('-NoDesktop')`; FAIL kroku przy `DEFERRED excluded` > 0; bez porównania DW-428 dla `deferred DW-409`; zaślepki z 0; przypadki `deferred-above-zero` i `deferred-skip-line`; oczekiwania `deferred=0` i `skipped=16`; pomoc i komentarze. -- verify (1), (2), (5).
+- [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- literał, zdanie pomocy, `MinimumCases = 50`. -- verify (4), (6).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-409 `status: resolved` i linia `Update` z hashem commitu kodu (osobny commit po commicie kodu). -- verify (6).
+- [x] Ten plan -- zapis komend, kodów, commitu, czasów kroków i logów w `## Verification`. -- dowód i czas bramki (AD-20).
 
 **Acceptance Criteria:**
 - Given gałąź z całą zmianą na ALDER, when biegnie `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.7`, then `GATE PASS`, kod 0, linia `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`, linia `RUNNER check passed=… failed=0 skipped=16`, a logi `check-checks-module-5.1.log` i `check-checks-module-7.log` mają po 7 linii `CASE PASS` nazw `$edgeHeadlessCases` i 0 linii z `deferred DW-409` lub `SKIP fetch-interceptor-live`.
@@ -93,9 +93,40 @@ deferred: []
 
 ## Implementation Notes
 
+- Dev 4.7, 2026-12-06, ran on ALDER (płyta B760 Pro RS/D4, Windows 11 Home). Baza `b635c44149c3d7fc6878a8124ac880864b6415f7`; worktree na bazie (`git merge-base --is-ancestor`, kod 0).
+- Commity: `1758a0eb0456ce272a31fbe497dc7c4840ed1951` (kod: oba skrypty i oba pliki testów), `1c8ce8844ffd50af490624a704d8fc4ecad854a4` (DW-409 `resolved`, osobny commit po commicie kodu), `8441fc2a3917c263bc1b8b148686e6b4b365e3ff` (poprawka z przeglądu: pomoc i komentarze).
+- `tools/check-checks-module.ps1`: `$deferredEdgeCases = @()` (jedna linia, nowy komentarz). `Invoke-EdgeHeadlessCases` nie ma parametru `-MissingEdgeIsFailure`, gałęzi `$NoDesktop` ani wywołania `Write-CaseResult`; brak Edge to `Report … 'msedge.exe not found'` dla 7 nazw; uzupełnienie `no result` jest na końcu funkcji (zniknęło z gałęzi `-EdgeOnly`). Gałąź `-NoDesktop` drukuje tylko 8 linii pulpitu. Odmowa `-EdgeOnly -NoDesktop` ma nowy powód i ten sam początek linii (`FAILED: -EdgeOnly and -NoDesktop`). Nowy przypadek `edge-cases-never-skip` z funkcją `Get-EdgeFunctionSkipProblems` (AST funkcji: brak `Write-CaseResult` i brak `$NoDesktop`) i czterema próbkami na krótkich źródłach (czysta funkcja, wywołanie SKIP, gałąź `$NoDesktop`, brak funkcji). Nowa próbka `empty-deferred-list` w `$branchProbes`. `write-case-result-forms` bierze powód `some reason`. Pomoc i komentarze zgodne z kodem.
+- `tools/run-gates.ps1`: `$allowedSkipReasons = @('-NoDesktop')`. W `Invoke-GateStep` gałąź `elseif ($deferred -gt 0)` daje FAIL kroku z tekstem `the line "DEFERRED excluded=<n>": no Edge case may be deferred (DW-409 is closed)`. Porównanie DW-428 dla `deferred DW-409` usunięte. Zaślepka drukuje 8 linii `-NoDesktop` i `DEFERRED excluded=0`. Przypadek `deferred-above-zero` (`[7]` drukuje `DEFERRED excluded=1`) zastępuje `deferred-count-mismatch`; nowy `deferred-skip-line` (`[7]` drukuje jedną linię `CASE SKIP stub-deferred-case-1: deferred DW-409`). Oczekiwania `deferred=0` i `skipped=16` w `all-pass`, `pure-fail`, `no-nodesktop-line`, `case-fail-exit-zero`; `all-pass` bez `FileHas` dla `stub-deferred-case-1`.
+- Testy C#: `RunGatesScriptTests` (zdanie pomocy, literał `$allowedSkipReasons = @('-NoDesktop')`, komentarze), `RunGatesSelfTestTests` (`MinimumCases = 50`). Testy potykacza bez zmian.
+- Decyzja (2026-12-06 (auto), Dev 4.7): `edge-cases-never-skip` dostaje próbki ujemne na krótkich źródłach, żeby strażnik mógł paść (strażnik bez próbki ujemnej nie dowodzi niczego).
+- Edycje przez skrypty Pythona poza repo (`%TEMP%\mediastation-briefs\4.7-edit-*.py`); pliki `.ps1` zostały ASCII, CRLF, bez BOM, a `git diff --stat` pokazuje tylko zmienione linie.
+- Odchylenia od planu: brak. Poza listą planu zmieniłem dwa zdania w nagłówku `check-checks-module.ps1` i trzy miejsca w `run-gates.ps1`, które mówiły „no browser” (poprawka z przeglądu, patrz niżej).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-06 — Review pass
+- verdicts: 18 findings — high 0, medium 0, low 12, false 6, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind: pomoc `run-gates.ps1` (`start no window, no browser`, „The script starts no app, no browser”) i nagłówek `check-checks-module.ps1` („No app, no browser”) są nieprawdziwe, bo krok 9 uruchamia headless Edge także pod `-NoDesktop` — claim jest nieprawdziwy po zmianie; poprawione w commicie `8441fc2a3917c263bc1b8b148686e6b4b365e3ff` (tylko tekst pomocy i komentarze; test `The_script_starts_no_app_no_browser_and_no_live_check` szuka słowa `msedge`, którego tekst nie ma).
+  - `[low]` `[reject]` Blind: ADR `tools/adr-gate-nodesktop-skips-headless-edge-cases.md` i AD-20 opisują dalej listę odroczoną — rzecz prawdziwa, ale intencja zabrania zmiany ADR i architektury (Never); trafia do `Open` w handoffie (też `tools/coverage-map.schema.md:61` i komentarz `tools/test-coverage-map.ps1:48`).
+  - `[false]` `[reject]` Blind: zamknięcie DW-409 nie ma dowodu i hash może nie istnieć — commit `1758a0eb0456…` istnieje (`git cat-file -t`), a dowód biegu (7 × `CASE PASS`, wersja Edge) jest w `## Verification` tego planu (reguła: dowód w planie, nie w rejestrze).
+  - `[low]` `[reject]` Blind: potykacz w `RunGatesScriptTests` jest zbędny przy stałej liście `@()` — intencja każe go zachować i nie pisać drugiego (Never); gałąź pada też w kroku bramki przy `DEFERRED excluded` > 0.
+  - `[low]` `[reject]` Blind: `edge-cases-never-skip` nie widzi `Write-Host 'CASE SKIP…'`, `$PSBoundParameters['NoDesktop']`, wywołania przez `&` ani funkcji pomocniczej — drogi są sztuczne; każdy `SKIP` z innym powodem niż `-NoDesktop` pada w bramce, a poprawka dodaje gałęzie do strażnika.
+  - `[false]` `[reject]` Blind: powód odmowy `-EdgeOnly -NoDesktop` jest słaby — tekst powodu wyznacza intencja (ticket i Design Notes); test `edge-only-refuses-nodesktop` czyta początek linii `FAILED: -EdgeOnly and -NoDesktop*`, który zostaje.
+  - `[false]` `[reject]` Blind: czas bramki, DW-410 i wymóg Edge na maszynie — DW-410 jest poza biletem (brief), brak Edge to FAIL z woli AD-19, a czas kroku i bramki jest w `## Verification`.
+  - `[low]` `[reject]` Blind: cienkie pokrycie zaślepek (brak `DEFERRED` > 0 razem z linią SKIP, brak CASE FAIL Edge w bramce) — `pure-fail` pokrywa `CASE FAIL` w kroku bramki, a obie osie `deferred` mają własny przypadek; kombinacja nic nie dodaje.
+  - `[low]` `[reject]` Blind: drobne rozbieżności komentarzy (`DEFERRED excluded=0` wpisane na stałe, opis `edge-cases-list`, nazwy w tekście pomocy) — `0` to jedyna wartość przy liście `@()`, a opis `edge-cases-list` zgadza się z kodem.
+  - `[low]` `[reject]` Edge: nic nie sprawdza, że `Invoke-EdgeHeadlessCases` jest wywołana (usunięcie wywołania daje zielone 7 przypadków bez linii) — wymaga świadomej edycji, a poprawka dodaje nowy próg w bramce; ryzyko opisane w `## Auto Run Result`.
+  - `[low]` `[reject]` Edge: strażnik AST nie widzi `$PSBoundParameters`, wywołania modułowego i funkcji pomocniczych — jak wiersz 5 (carried).
+  - `[false]` `[reject]` Edge: wyjątek w bloku `finally` lub w raporcie `cleanup` pomija uzupełnienie `no result` — wyjątek wychodzi z funkcji i kończy skrypt z błędem i kodem innym niż 0, więc nie jest cichy; to ta sama struktura co przed 4.7.
+  - `[false]` `[reject]` Edge: `Get-CheckEdgeExe` może zwrócić `$null` zamiast `''` — przypadek `check-edge-exe` przypina `''` dla braku Edge, a moduł nie zwraca `$null`.
+  - `[low]` `[reject]` Edge: ADR linia 10 jest sprzeczna z kodem — carried (wiersz 2).
+  - `[low]` `[reject]` Verification-gap, `Other findings`: ADR, `tools/coverage-map.schema.md:96` i komentarz `tools/test-coverage-map.ps1:48` mówią o odroczeniu — carried (wiersz 2); pliki są na liście Never.
+  - `[false]` `[reject]` Intent: dowód biegu na prawdziwym Edge (reading A) nie leży w diffie — leży w `## Verification` (bramka dwa razy, 7 × `CASE PASS` w obu edycjach); diff nie ma go mieć.
+  - `[low]` `[reject]` Intent: brak testu ujemnego `-NoDesktop` bez Edge w samotestach — taki test uruchamiałby skrypt w sobie rekurencyjnie; ścieżkę pokrywa `edge-only-without-edge-fails` (ta sama funkcja), `edge-cases-never-skip` i komenda planu (kod 1, 7 × `CASE FAIL`).
+  - `[low]` `[reject]` Intent: ADR nie jest w zakresie — carried (wiersz 2).
 
 ## Design Notes
 
@@ -132,6 +163,20 @@ deferred: []
 - `powershell … -File tools/check-checks-module.ps1 -EdgeOnly`: kod 0, 6,6 s; 7 `CASE PASS`, 0 `SKIP`, 0 `FAIL`; `4.7-plan-test-3.log`. `pwsh … -EdgeOnly`: kod 0, 8,6 s; tak samo; `4.7-plan-test-4.log`. Szacunek czasu kroku po zmianie: `[5.1]` ok. 53 s, `[7]` ok. 50 s (bieg `-NoDesktop` plus bieg przypadków Edge), przyrost bramki ok. 15 s.
 - Po biegach z Edge: 0 procesów `msedge.exe` z `check-fetch-live-` w linii poleceń.
 
+**Record (dev, ALDER B760 Pro RS/D4, Windows 11 Home, 2026-12-06; Edge 158.0.4370.x; logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):**
+- Biegi 1–6 na commicie kodu `1758a0eb0456ce272a31fbe497dc7c4840ed1951`; bramka (8) na `1c8ce8844ffd50af490624a704d8fc4ecad854a4`, bramka (9) i samotesty (10, 11) na końcowym `8441fc2a3917c263bc1b8b148686e6b4b365e3ff` (po poprawce z przeglądu, tylko pomoc i komentarze).
+- (1) `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop`: kod 0, 51,5 s; 198 `CASE PASS`, 8 `CASE SKIP` (wszystkie `-NoDesktop`), 0 `CASE FAIL`; `NODESKTOP excluded=8`, `DEFERRED excluded=0`; 7 przypadków Edge, `edge-cases-never-skip`, `edge-cases-list`, `nodesktop-cases-in-branch`, `nodesktop-branch-rule`, `edge-only-refuses-nodesktop`, `edge-only-without-edge-fails` i `write-case-result-forms` mają `CASE PASS`; `4.7-dev-test-1.log`. Brak czerwonych testów.
+- (2) `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`: kod 0, 46,4 s; te same liczby; `4.7-dev-test-2.log`. Brak czerwonych testów.
+- (3) `-EdgeOnly`: 5.1 kod 0, 6,9 s; pwsh kod 0, 7,5 s; w obu 7 `CASE PASS`, 0 `SKIP`, 0 `FAIL`; `4.7-dev-test-3.log`, `4.7-dev-test-4.log`.
+- (4) pwsh z `ProgramFiles`, `ProgramFiles(x86)` i `LOCALAPPDATA` na pustym katalogu, `check-checks-module.ps1 -NoDesktop`: kod 1; 7 × `CASE FAIL <nazwa Edge>` z `msedge.exe not found` pod nimi; 0 `CASE SKIP` z powodem innym niż `-NoDesktop`; `NODESKTOP excluded=8`, `DEFERRED excluded=0`; `FAILED: 8 problem(s)`: 7 przypadków Edge i `start-test-task-missing` (efekt zmienionego `LOCALAPPDATA`, poza celem); `4.7-dev-test-5.log`; `git status` bez zmian pliku repo.
+- (5) Procesy `msedge.exe` z `check-fetch-live-` w linii poleceń po biegach 1–4 i po bramce: 0.
+- (6) `-SelfTest` bramki: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` kod 0, 279,1 s, `SELFTEST PASS (50 cases)`; `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` kod 0, 313,8 s, `SELFTEST PASS (50 cases)` (końcowy commit; `4.7-dev-test-10.log`, `4.7-dev-test-11.log`). W obu `PASS selftest deferred-above-zero`, `deferred-skip-line`, `no-deferred-line`, `no-nodesktop-line`. Wcześniejszy bieg obu edycji na commicie kodu też `SELFTEST PASS (50 cases)` (`4.7-dev-test-6.log`, `4.7-dev-test-7.log`).
+- (7) `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.7` (jedyny pełny bieg testów: krok `dotnet-test` biegnie `dotnet test MediaStation.slnx --filter "Category!=Desktop"` raz): bieg A na `1c8ce88`: kod 0, 1049,4 s (`4.7-dev-test-8.log`); bieg B na końcowym `8441fc2`: kod 0, 1044,0 s (`4.7-dev-test-9.log`), `GATE PASS`. Linie biegu B: `DOTNET passed=6295 failed=0 skipped=0 desktopExcluded=110`, `RUNNER check passed=1410 failed=0 skipped=16`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`, `MAP covered=2 live-only=252 gap=31`. Brak czerwonych testów. Logi kroków (`%TEMP%\mediastation-briefs\4.7-gate\check-checks-module-5.1.log` i `-7.log`): po 7 `CASE PASS` nazw `$edgeHeadlessCases`, 0 linii `deferred DW-409`, 0 `SKIP fetch-interceptor-live`, 0 `msedge.exe not found`; `NODESKTOP excluded=8`, `DEFERRED excluded=0`; w `cases.jsonl` 16 rekordów przypadków Edge, 0 innych niż `PASS`.
+- (8) Czas kroków (AD-20, „Czas bramki”): `check-checks-module [5.1]` 50,0 s i `[7]` 45,6 s (bieg A: 50,2 s i 45,4 s); plan 4.6 mierzył 44,4 s i 39,2 s, więc krok rośnie o 5,6 s i 6,4 s (szacunek planu: ok. 53 s i 50 s). Czas bramki 1044,0 s (bieg B) i 1049,4 s (bieg A) wobec bazy 1026 s z decyzji epiki (master `ef3c2d2`): +18 s i +23 s, poniżej progu 2 min. Inne kroki bez zmian: `dotnet-test` 130,8 s, `selftests` 473,3 s.
+- (9) `git grep -n "deferred DW-409" -- tools`: trafienia tylko w komentarze historyczne (`check-checks-module.ps1`, `run-gates.ps1`), w przypadek ujemny `deferred-skip-line` (`run-gates.ps1`) i w trzy pliki z listy Never (ADR `tools/adr-gate-nodesktop-skips-headless-edge-cases.md`, `tools/adr-gate-fails-on-any-skipped-test-including-explicit.md`, `tools/coverage-map.schema.md`: patrz `Open` w handoffie). `git grep -n "^\$deferredEdgeCases = @()" -- tools/check-checks-module.ps1`: jedno trafienie. `git grep -n "msedge" -- tools/run-gates.ps1`: brak trafień.
+- (10) `git diff --stat b635c44149c3d7fc6878a8124ac880864b6415f7 HEAD`: tylko `tools/check-checks-module.ps1`, `tools/run-gates.ps1`, oba pliki testów, `deferred-work.md` (3 linie: `status` i `Update`) i ten plan; oba pliki `.ps1`: `file` = ASCII, CRLF, pierwsze bajty `3c 23 0d` (bez BOM).
+- Audyt macierzy I/O: „Bramka, Edge jest”, „Bramka, zielona”, „Bramka, `deferred` > 0”, „Bramka, linia odroczenia”, „Bramka, brak linii” = biegi 1, 2, 6, 7 (zaślepki `all-pass`, `deferred-above-zero`, `deferred-skip-line`, `no-deferred-line`, `no-nodesktop-line` biegły i przeszły); „Bramka, brak Edge” = bieg 4 oraz przypadek `edge-only-without-edge-fails` (ta sama funkcja); „Edge pada w trakcie” = kod uzupełnienia `no result` w funkcji, pokryty przez `edge-only-without-edge-fails` (każda z 7 nazw ma jedną linię); „`-EdgeOnly -NoDesktop`” = `edge-only-refuses-nodesktop`; „Strażnik AST” = próbka `empty-deferred-list` i `missing-list`, oba w `nodesktop-branch-rule`.
+
 **Live (not-applicable: live checks off):**
 - Przypadki pulpitu `check-checks-module.ps1` (bieg bez `-NoDesktop` i bez `-EdgeOnly`): `not-applicable`, powód `live checks off`. Żywe checki z `Start-FetchInterceptor` (`check-hotfix-driver`, `check-smoke`, `check-supervise`): `not-applicable`, powód `live checks off`. Headless Edge w przypadkach Edge to L4 na profilu tymczasowym, nie żywy check (AD-18, AD-19).
 
@@ -144,3 +189,14 @@ Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after pla
 - Testy bazowe: `check-checks-module.ps1 -NoDesktop` kod 0 w 5.1 (46,2 s) i 7 (40,9 s), `-EdgeOnly` kod 0 w 5.1 (6,6 s) i 7 (8,6 s), 0 `CASE FAIL`; logi `4.7-plan-test-1.log` do `-4.log`. Kod produktu bez zmian.
 - W świeżym worktree brakowało ignorowanego `_bmad/custom/config.user.toml` (`tickets.py find 4.7`: „no active initiative”); `find` przeszedł z folderem i plikiem ticketu, a plik skopiowany z głównego checkoutu (poza gitem).
 - `followup_review_recommended: false` (ustawia go tylko Finalize kroku 4). `warnings`: brak. `deferred`: brak.
+
+### Etap dev (bmad-build-auto, route `full`, review `thorough`)
+
+Status: built. Dev 4.7, 2026-12-06, ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `b635c44149c3d7fc6878a8124ac880864b6415f7`.
+
+- Zmiana: 7 przypadków Edge headless biegnie w bramce pod `-NoDesktop`; `$deferredEdgeCases = @()`; brak `msedge.exe` to `CASE FAIL` w każdym biegu; powód `deferred DW-409` nie jest dozwolonym pominięciem, a `DEFERRED excluded` > 0 to FAIL kroku; zaślepki self-testu bramki mają 0; wpis DW-409 ma `status: resolved` i linię `Update`.
+- Pliki: `tools/check-checks-module.ps1` (lista, funkcja Edge, `-EdgeOnly`, `edge-cases-never-skip`, próbka `empty-deferred-list`, pomoc), `tools/run-gates.ps1` (`$allowedSkipReasons`, FAIL przy `DEFERRED` > 0, zaślepki, przypadki `deferred-above-zero` i `deferred-skip-line`, pomoc), `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` (zdanie pomocy, literał), `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` (`MinimumCases = 50`), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-409), ten plan.
+- Commity: `1758a0eb0456ce272a31fbe497dc7c4840ed1951` (kod), `1c8ce8844ffd50af490624a704d8fc4ecad854a4` (DW-409), `8441fc2a3917c263bc1b8b148686e6b4b365e3ff` (poprawka z przeglądu); commit planu: ostatni na gałęzi.
+- Przegląd (4 soczewki: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 18 ustaleń; patchy 1 (`low`: nieprawdziwe „no browser” w pomocy), odroczonych 0, odrzuconych 17 (6 `false`, 11 `low`; każde z powodem w `## Review Triage Log`).
+- Weryfikacja: biegi 1–10 w `## Verification` (Record dev); bramka `GATE PASS` na końcowym commicie, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`, `RUNNER check … skipped=16`; `-SelfTest` w 5.1 i pwsh `SELFTEST PASS (50 cases)`. Żywe pozycje: `not-applicable`, powód `live checks off`.
+- Ryzyka resztkowe: (1) nic nie sprawdza, że `Invoke-EdgeHeadlessCases` jest wywołana; usunięcie wywołania dałoby zieloną bramkę bez 7 linii (świadoma edycja; opcjonalny próg „7 × `CASE PASS`” w bramce byłby osobnym ticketem). (2) ADR `tools/adr-gate-nodesktop-skips-headless-edge-cases.md`, `tools/coverage-map.schema.md:61` i komentarz `tools/test-coverage-map.ps1:48` opisują dalej odroczenie; AD-20 też (patrz `Open` w handoffie). (3) Bramka nie ma już ścieżki bez Edge: maszyna bez `msedge.exe` daje `GATE FAIL` (AD-19).
