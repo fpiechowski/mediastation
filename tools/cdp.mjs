@@ -29,11 +29,17 @@
 //                   frame while the main one is not known) and `Page.windowOpen`. An address outside the list (a click, `location.href`,
 //                   `history.pushState`, a window the page opened) sets `cdp.violation` (`result: 'error'`), rejects the calls in flight
 //                   and every later `send`, and sends `Browser.close` past the rule of the mode; the socket closes on the answer or
-//                   after 2000 ms. What happens in a window of the list that the page opened is outside the sight of the client (the
-//                   limit of the mode). Outside this mode `cdp.violation` is always `null`.
+//                   after 2000 ms. The guard detects and closes; it does not prevent: an event comes after the navigation has started, and
+//                   `Browser.close` on the socket of the page is not proven against a real Edge (live checks are off), so a caller that
+//                   opens a client with `Cdp.open` alone must end the process itself when `violation` is set (`openServiceProfile` does).
+//                   What happens in a window of the list that the page opened is outside the sight of the client (the limit of the mode).
+//                   The command filter is a deny-list of the rule above, as in the other modes. Outside this mode `cdp.violation` is
+//                   always `null`.
 //
 // `openServiceProfile` (below) starts Edge on a copy of the service profile on port 0 and gives a client of `account-read` or `account-manual`
-// only, never of `fixture` (AD-19, AD-23). The copy is `service-profile.mjs`.
+// only, never of `fixture` (AD-19, AD-23). The copy is `service-profile.mjs`. The probes `netflix-*` and `netflix-dump-screens.mjs` still start
+// Edge themselves, on a fixed port, with a flag list of their own that holds the same flags as `SERVICE_EDGE_FLAGS`; they move to the helper
+// in the work of epic-nocna-sonda-dryfu.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -102,11 +108,12 @@ function checkModeAndOptions(mode, options) {
   return { trustedKeys: keys, allow: Object.freeze({ origin, allowedPaths: Object.freeze([...allowedPaths]) }) };
 }
 
-// The text of a violation: the origin and the path only, never the query (it may hold an identifier of the account).
+// The address as a violation records it: the origin and the path only, never the query or the hash (they may hold an identifier of the
+// account), and the scheme only for an address without an origin (`data:` carries its body in the path).
 function describeUrl(url) {
   try {
     const parsed = new URL(url);
-    return `${parsed.origin === 'null' ? parsed.protocol : parsed.origin}${parsed.pathname}`;
+    return parsed.origin === 'null' ? parsed.protocol : `${parsed.origin}${parsed.pathname}`;
   } catch {
     return typeof url === 'string' ? `${url.slice(0, 60)}${url.length > 60 ? '...' : ''}` : String(url);
   }
@@ -217,8 +224,9 @@ export class Cdp {
   // out past `#check` (the later `send` is refused). The socket closes on the answer, or after 2000 ms when no answer comes.
   #violate(event, url) {
     if (this.violation !== null) return;
-    const message = `AD-19: account-read left its allowed paths: ${event} ${describeUrl(url)}`;
-    this.violation = { result: 'error', event, url, message };
+    const shown = describeUrl(url);
+    const message = `AD-19: account-read left its allowed paths: ${event} ${shown}`;
+    this.violation = { result: 'error', event, url: shown, message };
     const calls = [...this.pending.values()];
     this.pending.clear();
     for (const { fail } of calls) fail(new Error(message));
@@ -329,8 +337,9 @@ export class Cdp {
 
 // ── The service profile: Edge on a copy of it (AD-19, AD-23) ────────────────
 
-// The flags of the probe and of the measure on the real account, in one place under the guard of the L4 test (AD-23): AD-1 with `--kiosk`,
-// no sound, and no occlusion detection (a covered window would report `hidden` and the player would stay in its loading view).
+// The flags of Edge on the service profile for the helper, under the guard of the L4 test (AD-23): AD-1 with `--kiosk`, no sound, and no
+// occlusion detection (a covered window would report `hidden` and the player would stay in its loading view). The probes that start Edge
+// themselves keep an inline copy of this list until they use the helper; change the copies together.
 export const SERVICE_EDGE_FLAGS = Object.freeze(['--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required', '--kiosk', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion']);
 
 // The arguments of Edge on the copy `dir`. Port 0: Edge picks a free one and writes it to `DevToolsActivePort` in `dir`.
@@ -365,9 +374,16 @@ export async function openServiceProfile({ mode, options = {}, source = sourcePr
   let cdp = null;
   let exitInfo = null;
   let closing = null;
+  let killed = false;
+  // The tree is ended once, whoever asks first (the violation or `close()`): a second `taskkill` could meet a reused pid.
+  const kill = () => {
+    if (child === null || killed) return;
+    killed = true;
+    killTree(child.pid);
+  };
   const shutdown = async () => {
     if (cdp !== null) cdp.close();
-    if (child !== null) killTree(child.pid);
+    kill();
     try {
       rmSync(profileDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
     } catch {
@@ -433,11 +449,12 @@ export async function openServiceProfile({ mode, options = {}, source = sourcePr
       }
     }
 
+    // The guard sees only what happens after it is set: a page that already stands outside the list (a restored one) is refused here.
+    if (mode === 'account-read' && !accountReadAllows(target.url, options)) throw new Error(`AD-19: the page target of account-read is outside its allowed paths (${describeUrl(target.url)})`);
     cdp = await Cdp.open(target.webSocketDebuggerUrl, mode, options, { timeoutMs: targetTimeoutMs });
     const client = cdp;
-    const pid = child.pid;
     void client.closed.then(() => {
-      if (client.violation !== null) killTree(pid);
+      if (client.violation !== null) kill();
     });
     return { cdp, profileDir, port, close };
   } catch (error) {

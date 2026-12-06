@@ -53,7 +53,7 @@ function refuse(reason) {
 }
 
 function copyProfile(destination) {
-  // Kody robocopy poniżej 8 znaczą sukces; kopia jest w `service-profile.mjs` (AD-19, bilet 12).
+  // The copy is in `service-profile.mjs` (AD-19, ticket 12): the codes of robocopy below 8 mean success.
   copyServiceProfile(sourceProfile, destination);
 }
 

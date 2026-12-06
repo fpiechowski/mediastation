@@ -789,7 +789,7 @@ test('account-read guard on a stub: each of the three events outside the list is
   const cases = [
     ['Page.frameNavigated', frameNavigated({ id: 'MAIN', url: 'https://evil.test/' }), 'https://evil.test/'],
     ['Page.navigatedWithinDocument', { method: 'Page.navigatedWithinDocument', params: { frameId: 'MAIN', url: 'https://www.netflix.com/watch/1' } }, 'https://www.netflix.com/watch/1'],
-    ['Page.windowOpen', { method: 'Page.windowOpen', params: { url: 'https://www.netflix.com/watch/2?token=secret' } }, 'https://www.netflix.com/watch/2?token=secret'],
+    ['Page.windowOpen', { method: 'Page.windowOpen', params: { url: 'https://www.netflix.com/watch/2?token=secret#frag' } }, 'https://www.netflix.com/watch/2'],
   ];
   for (const [event, message, url] of cases) {
     const { ws, cdp } = await stubRead();
@@ -797,13 +797,23 @@ test('account-read guard on a stub: each of the three events outside the list is
     ws.emit(message);
     assert.deepEqual({ ...cdp.violation, message: undefined }, { result: 'error', event, url, message: undefined }, event);
     assert.match(cdp.violation.message, /^AD-19: account-read left its allowed paths: /);
-    assert.ok(!cdp.violation.message.includes('secret'), 'the query stays out of the message');
+    assert.ok(!JSON.stringify(cdp.violation).includes('secret'), 'the query stays out of the record and the message');
+    assert.ok(!JSON.stringify(cdp.violation).includes('frag'), 'the hash stays out too');
     assert.deepEqual(ws.sent.map((frame) => frame.method), ['Browser.close'], event);
     for (const [method, params] of [['Page.navigate', { url: 'about:blank' }], ['Runtime.evaluate', { expression: '1' }], ['Page.enable', {}]]) assert.throws(() => cdp.send(method, params), /AD-19: account-read left its allowed paths/, `${event} ${method}`);
     assert.equal(ws.sent.length, 1);
     ws.emit({ id: ws.sent[0].id, result: {} });
     await cdp.closed;
     assert.equal(ws.readyState, 3);
+  }
+});
+
+test('account-read guard on a stub: the record of an address without an origin holds its scheme only, never the body', async () => {
+  for (const [url, shown] of [['data:text/html,<p>account secret</p>', 'data:'], ['nie-url', 'nie-url'], [undefined, 'undefined'], ['x'.repeat(100), `${'x'.repeat(60)}...`]]) {
+    const { ws, cdp } = await stubRead();
+    ws.emit({ method: 'Page.windowOpen', params: { url } });
+    assert.equal(cdp.violation.url, shown);
+    assert.ok(!cdp.violation.message.includes('secret'));
   }
 });
 
@@ -1075,6 +1085,29 @@ test('openServiceProfile: a violation of account-read kills the process tree of 
       assert.equal(result.cdp.violation.result, 'error');
       assert.equal(await result.close(), true);
       assert.equal(existsSync(result.profileDir), false);
+      assert.deepEqual(launcher.calls.killTree, [4242], 'the tree is ended once, by the violation or by close(), not twice');
+    });
+  });
+});
+
+test('openServiceProfile: a page target of account-read that already stands outside the list is refused, and the cleanup runs; account-manual has no list', async () => {
+  await withFolders(async ({ source, tempRoot }) => {
+    await withServer(async (server) => {
+      for (const url of ['https://www.netflix.com/watch/1', 'https://evil.test/browse', 'https://www.netflix.com/title/']) {
+        server.targets = [{ id: 'T1', type: 'page', url, webSocketDebuggerUrl: server.url }];
+        const launcher = fakeLauncher((_args, _child, profile) => writePort(profile, server.port));
+        await assert.rejects(openServiceProfile({ mode: 'account-read', options: READ, source, edgePath: process.execPath, tempRoot, launcher }), /page target of account-read is outside its allowed paths/, url);
+        assert.deepEqual(launcher.calls.killTree, [4242]);
+        assert.deepEqual(readdirNames(tempRoot), []);
+      }
+      server.targets = [{ id: 'T1', type: 'page', url: 'https://www.netflix.com/browse?jbv=1', webSocketDebuggerUrl: server.url }];
+      const inList = fakeLauncher((_args, _child, profile) => writePort(profile, server.port));
+      const open = await openServiceProfile({ mode: 'account-read', options: READ, source, edgePath: process.execPath, tempRoot, launcher: inList });
+      assert.equal(await open.close(), true);
+      server.targets = [{ id: 'T1', type: 'page', url: 'https://www.netflix.com/watch/1', webSocketDebuggerUrl: server.url }];
+      const manual = fakeLauncher((_args, _child, profile) => writePort(profile, server.port));
+      const result = await openServiceProfile({ mode: 'account-manual', source, edgePath: process.execPath, tempRoot, launcher: manual });
+      assert.equal(await result.close(), true);
     });
   });
 });
@@ -1161,7 +1194,7 @@ test('robocopyArguments: the list is the one that netflix-probe-common.mjs and n
     'Cache', 'Code Cache', 'GPUCache', 'CacheStorage', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GraphiteDawnCache', 'ShaderCache', 'GrShaderCache', 'GPUPersistentCache', 'component_crx_cache', 'extensions_crx_cache',
     '/XF', 'lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket',
   ]);
-  assert.deepEqual([...EXCLUDED_DIRS].length, 13);
+  assert.equal(EXCLUDED_DIRS.length, 13);
   assert.deepEqual([...EXCLUDED_FILES], ['lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket']);
 });
 

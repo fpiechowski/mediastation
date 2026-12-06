@@ -32,7 +32,8 @@ export function accountReadAllows(url: string, list: { origin: string; allowedPa
 export interface CdpViolation {
   result: 'error';
   event: 'Page.frameNavigated' | 'Page.navigatedWithinDocument' | 'Page.windowOpen';
-  url: string | undefined;
+  /** The address without its query and hash (the scheme only when it has no origin), at most 60 characters when it is no URL. */
+  url: string;
   message: string;
 }
 
