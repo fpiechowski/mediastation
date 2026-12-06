@@ -3,14 +3,14 @@ title: 'tools/cdp.mjs: jeden klient CDP z trybem fixture'
 type: refactor
 ticket: '2'
 created: '2026-12-06'
-status: ready-for-dev
+status: built
 baseline_revision: 'c0290e9e05bb0130d8d603db42bde1f770b34b8e'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -83,12 +83,12 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/cdp.mjs` -- nowy moduł: klasa `Cdp` przeniesiona z `netflix-probe-common.mjs` i eksport `CDP_MODES` (`['fixture', 'account-manual']`). Konstruktor `(ws, mode, options = {})` sprawdza tryb i opcje przed czymkolwiek; `static open(url, mode, options)` sprawdza je przed `new WebSocket` i wtedy zwraca odrzucony promise. `send` sprawdza regułę trybu przed `readyState` i przed nadaniem `id`; w `fixture` śledzi stan bramy (zamknięta / czeka na `id` odpowiedzi / otwarta). Komentarz nad klasą opisuje tryby, AD-19 i to, że `account-read` dochodzi w tickecie 12. -- jedno źródło klienta (AD-19, DW-213).
-- [ ] `tools/cdp.d.mts` -- deklaracje: `CdpMode = 'fixture' | 'account-manual'`, `CdpOptions { trustedKeys?: readonly string[] }`, `CdpSocket` (minimalny interfejs: `readyState`, `send`, `close`, `addEventListener`), klasa `Cdp` (`open`, konstruktor, `on`, `send` z `{ sessionId?, timeoutMs? }`, `evaluate`, `close`, `closed: Promise<void>`), `CDP_MODES`. Bez odwołań do typów DOM ani `@types/node`. -- typy dla `web/` (ticket 3); nazwa `.d.mts`, bo TS nie czyta `.d.ts` dla modułu `.mjs` (Design Notes).
-- [ ] `tools/netflix-probe-common.mjs` -- usunąć klasę i sekcję CDP; `import { Cdp } from './cdp.mjs'`; `startSession` z `'account-manual'`; poprawić komentarz nagłówka. -- verify (3).
-- [ ] `tools/netflix-dump-screens.mjs`, `tools/probe-slow-netflix.mjs` -- import `Cdp` z `./cdp.mjs`, `Cdp.open(..., 'account-manual')`, komentarz linii 3 `probe-slow-netflix.mjs` wskazuje `cdp.mjs`. -- sondy działają jak dziś.
-- [ ] `tools/netflix-probe-common.test.mjs` -- usunąć `Cdp` z importu i blok `:370-447`. -- testy klienta mają jeden dom.
-- [ ] `tools/cdp.test.mjs` -- (a) przeniesione 5 testów `fakeSocket` (z trybem `account-manual`; test strażnika rozszerzony na oba tryby); (b) fałszywy serwer WebSocket w pliku testu: `http.createServer` na `127.0.0.1:0`, obsługa `upgrade` (nagłówek `Sec-WebSocket-Accept` z SHA-1), odczyt maskowanych ramek tekstowych klienta (długość 7-bit i 16-bit), wysyłka niemaskowanych ramek tekstowych, zapis każdego odebranego polecenia, odpowiedź `{ id, result: {} }` albo `{ id, error }` dla metod wskazanych przez test, licznik połączeń; zamknięcie serwera w `after`/`finally`; (c) przypadki z I/O Matrix przez prawdziwe `Cdp.open` na tym serwerze: każdy z dwóch trybów łączy się i dostaje odpowiedź, każdy przypadek ujemny sprawdza wyjątek i brak ramki po stronie serwera (dla braku trybu: zero połączeń). -- verify (1).
+- [x] `tools/cdp.mjs` -- nowy moduł: klasa `Cdp` przeniesiona z `netflix-probe-common.mjs` i eksport `CDP_MODES` (`['fixture', 'account-manual']`). Konstruktor `(ws, mode, options = {})` sprawdza tryb i opcje przed czymkolwiek; `static open(url, mode, options)` sprawdza je przed `new WebSocket` i wtedy zwraca odrzucony promise. `send` sprawdza regułę trybu przed `readyState` i przed nadaniem `id`; w `fixture` śledzi stan bramy (zamknięta / czeka na `id` odpowiedzi / otwarta). Komentarz nad klasą opisuje tryby, AD-19 i to, że `account-read` dochodzi w tickecie 12. -- jedno źródło klienta (AD-19, DW-213).
+- [x] `tools/cdp.d.mts` -- deklaracje: `CdpMode = 'fixture' | 'account-manual'`, `CdpOptions { trustedKeys?: readonly string[] }`, `CdpSocket` (minimalny interfejs: `readyState`, `send`, `close`, `addEventListener`), klasa `Cdp` (`open`, konstruktor, `on`, `send` z `{ sessionId?, timeoutMs? }`, `evaluate`, `close`, `closed: Promise<void>`), `CDP_MODES`. Bez odwołań do typów DOM ani `@types/node`. -- typy dla `web/` (ticket 3); nazwa `.d.mts`, bo TS nie czyta `.d.ts` dla modułu `.mjs` (Design Notes).
+- [x] `tools/netflix-probe-common.mjs` -- usunąć klasę i sekcję CDP; `import { Cdp } from './cdp.mjs'`; `startSession` z `'account-manual'`; poprawić komentarz nagłówka. -- verify (3).
+- [x] `tools/netflix-dump-screens.mjs`, `tools/probe-slow-netflix.mjs` -- import `Cdp` z `./cdp.mjs`, `Cdp.open(..., 'account-manual')`, komentarz linii 3 `probe-slow-netflix.mjs` wskazuje `cdp.mjs`. -- sondy działają jak dziś.
+- [x] `tools/netflix-probe-common.test.mjs` -- usunąć `Cdp` z importu i blok `:370-447`. -- testy klienta mają jeden dom.
+- [x] `tools/cdp.test.mjs` -- (a) przeniesione 5 testów `fakeSocket` (z trybem `account-manual`; test strażnika rozszerzony na oba tryby); (b) fałszywy serwer WebSocket w pliku testu: `http.createServer` na `127.0.0.1:0`, obsługa `upgrade` (nagłówek `Sec-WebSocket-Accept` z SHA-1), odczyt maskowanych ramek tekstowych klienta (długość 7-bit i 16-bit), wysyłka niemaskowanych ramek tekstowych, zapis każdego odebranego polecenia, odpowiedź `{ id, result: {} }` albo `{ id, error }` dla metod wskazanych przez test, licznik połączeń; zamknięcie serwera w `after`/`finally`; (c) przypadki z I/O Matrix przez prawdziwe `Cdp.open` na tym serwerze: każdy z dwóch trybów łączy się i dostaje odpowiedź, każdy przypadek ujemny sprawdza wyjątek i brak ramki po stronie serwera (dla braku trybu: zero połączeń). -- verify (1).
 
 **Acceptance Criteria:**
 - Given `tools/cdp.test.mjs`, when biegnie `node --test tools/cdp.test.mjs`, then wynik jest zielony i raport zawiera przypadki: brak trybu, tryb spoza listy (`account-read`), `Runtime.enable` w obu trybach, `Input.dispatchKeyEvent` w `account-manual`, polecenie w `fixture` przed `Fetch.enable`, happy path każdego trybu przez fałszywy serwer.
@@ -102,9 +102,42 @@ deferred: []
 
 Stan bazowy (plan, ALDER, `c0290e9e05bb0130d8d603db42bde1f770b34b8e`): `node --test tools/*.test.mjs` → kod 0, 44 testy, 44 pass, 0 fail, 0 skip; całe wyjście: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\4.2-plan-test-1.log`. Brak czerwonych testów.
 
+Dev (2026-12-06, ALDER, baza `c0290e9e05bb0130d8d603db42bde1f770b34b8e`; commity `c5d47124b8b3e4ac459494b99b920b7be3edd999` i `73286d7ed2d5e87b0b2566e96659f183bfc62053`):
+- Pliki: nowe `tools/cdp.mjs`, `tools/cdp.d.mts`, `tools/cdp.test.mjs`; zmienione `tools/netflix-probe-common.mjs` (klasa i sekcja CDP usunięte, import z `./cdp.mjs`, `startSession` z `'account-manual'`, komentarz nagłówka), `tools/netflix-dump-screens.mjs`, `tools/probe-slow-netflix.mjs` (import i `'account-manual'`), `tools/netflix-probe-common.test.mjs` (5 testów `Cdp` i `fakeSocket` przeniesione). Niezmienione: `tools/osk-overlay-probe/run.mjs`, `tools/run-gates.ps1`, `tools/coverage-map.json`, kod C#.
+- Decyzja (2026-12-06 (auto), Dev 4.2): `Cdp` ma pole `gate` (`closed` / `waiting` / `open`) i `mode`; w trybie innym niż `fixture` brama jest `open`. Brama otwiera się w `then` zarejestrowanym przed handlerami wołającego, więc po `await send('Fetch.enable')` jest już otwarta. `Fetch.enable` z ważnym wzorcem wysłane w stanie `waiting` albo `open` przechodzi i nie zmienia stanu.
+- Decyzja (2026-12-06 (auto), Dev 4.2): komunikat odrzucenia `Input.*` w `account-manual` to `AD-19: account-manual sends no Input.*` (wcześniej `AD-1: …`); `Runtime.enable` zachowuje prefiks `AD-1`. W `tools/` nic nie dopasowuje starego tekstu.
+- Testy: `cdp.test.mjs` ma 21 testów (10 na atrapie gniazda, w tym 5 przeniesionych; 11 przez prawdziwy `Cdp.open` na fałszywym serwerze WebSocket z `node:http` i `node:crypto`). Wszystkie wiersze I/O Matrix mają test, który biegnie i przechodzi (audyt macierzy): brak trybu/tryb spoza listy/opcje (`new Cdp: a missing mode…`, `Cdp.open: a missing mode…`), `Runtime.enable` (`…guard of AD-1…`, `…Runtime.enable is refused also after the gate…`), `Input.*` w `account-manual` (`…account-manual: an ordinary command…`), zwykłe polecenie `account-manual`, `fixture` przed bramą, w czasie oczekiwania, happy path, błędny wzorzec, odpowiedź błędu, `sessionId`, `Fetch.disable`, klawisz zaufany i spoza listy.
+- Typy: `tsc` z `web/node_modules` (6.0.3, `--strict --moduleResolution bundler`) dla pliku poza repo: `Cdp.open(url, 'fixture', { trustedKeys: ['Space'] })` kod 0; `'bogus'` kod 2 (TS2345); bez trybu kod 2 (TS2554).
+- Gate: czas kroków ≈ 1037 s (gate na `73286d7`, log 4) wobec bazy 1026 s na master `ef3c2d2`; krok `selftests` 500,3 s w pierwszym biegu gate. Nowego kroku bramki nie ma; zatwierdzenie czasu nie dotyczy.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-06 — Review pass
+- verdicts: 20 findings — high 0, medium 0, low 10, false 10, maybe-false 0
+- findings:
+  - `[low]` `[patch]` (Blind) Brama `fixture` przepuszcza `Fetch.continueRequest`/`fulfillRequest`/`failRequest`; komentarz „reszta idzie do `failRequest`” sugeruje gwarancję, której kod nie ma — prawda co do komentarza; poprawiony: klient trzyma bramę i klawisze, obsługa wstrzymanych żądań i wybór celu to ticket 3 (commit `73286d7`)
+  - `[low]` `[reject]` (Blind) Brama chroni tylko cel klienta; `Target.createTarget`/`setAutoAttach` po bramie przechodzą — intencja wyklucza (Never: funkcja wyboru celu, ticket 3); ryzyko zapisane w Auto Run Result
+  - `[low]` `[reject]` (Blind) Klawisz filtrowany tylko po `params.code`, pola `text`/`key` nie — reguła z planu (Design Notes); test pisze własny kod i nie jest przeciwnikiem; poprawka dodaje ścieżki i parametry, a `cdp.d.mts` opisuje `code`
+  - `[false]` `[reject]` (Blind) `account-manual` ma tylko regułę „bez `Input.*`” i przepuszcza `Network.clearBrowserCookies` — intencja: „zachowuje dzisiejsze reguły”; `netflix-dump-screens.mjs` wysyła to polecenie dziś
+  - `[low]` `[patch]` (Blind) Brak testów stanu bramy: timeout, zamknięcie gniazda w `waiting`, wyjątek `ws.send`, `requestStage: ''`, lista mieszana — dodane dwa testy w `cdp.test.mjs` (commit `73286d7`); błąd gniazda `ws error` w `open` to zachowanie sprzed zmiany, bez testu
+  - `[low]` `[reject]` (Blind) Zmiana komunikatu `Input.*` z `AD-1` na `AD-19`, test czyta `cdp.gate`/`cdp.ws` — grep `tools/` nie znajduje nikogo, kto dopasowuje stary tekst; pola publiczne są potrzebne testom (jak dotąd `cdp.pending`); ukrycie dodaje złożoności
+  - `[low]` `[patch]` (Blind) Nagłówek „jedyny klient” przesadzony (`osk-overlay-probe/run.mjs`, pliki PowerShell); brak aktualizacji AD-19 — komentarz nagłówka poprawiony (commit `73286d7`); tekst AD-19 (`cdp.d.ts` → `cdp.d.mts`) to plik Winstona, idzie do Open; reszta zarzutów fałszywa: decyzja `.d.mts` jest w Design Notes, a import `Cdp` z `netflix-probe-common` sprawdził grep
+  - `[low]` `[reject]` (Edge) Klawisz tylko po `params.code` — jak wiersz 3
+  - `[low]` `[reject]` (Edge) Cele po bramie (`Target.*`) bez własnej bramy — jak wiersz 2
+  - `[low]` `[patch]` (Edge) `CDP_MODES` zmienna tablica, a `#check` traktuje każdy tryb inny niż `account-manual` jak `fixture` — `Object.freeze` i jawne `if (this.mode !== 'fixture') throw` (commit `73286d7`)
+  - `[low]` `[reject]` (Edge) Drugi `Fetch.enable` w locie; gdy pierwszy zawiedzie, brama wraca do `closed` mimo włączonego `Fetch` — kierunek bezpieczny (brama zamknięta); poprawka wymaga śledzenia id
+  - `[false]` `[reject]` (Edge, claim) Zmiana komunikatu `Input.*` łamie dopasowania `/AD-1/` — nie ma takiego wywołującego w `tools/`; przeniesiony test zmieniony świadomie
+  - `[false]` `[reject]` (Intent) Nazwa `cdp.d.mts` zamiast `cdp.d.ts` — decyzja Plan 4.2 w Design Notes, zmierzona na TypeScript 6.0.3
+  - `[false]` `[reject]` (Intent) Brama blokuje wszystkie polecenia, nie tylko nawigację — wiersze I/O Matrix („`Page.enable` jako pierwsze polecenie”) tego wymagają
+  - `[false]` `[reject]` (Intent) Drugi klient w `tools/osk-overlay-probe/run.mjs` — Never w kontrakcie (DW-213, DW-225)
+  - `[false]` `[reject]` (Intent) Inny komunikat `Input.*` w `account-manual` — reguła zachowana, tekst nie jest kontraktem
+  - `[false]` `[reject]` (Intent) Pole klawisza to `code` — decyzja planu, opis w `cdp.d.mts`
+  - `[false]` `[reject]` (Intent) Dodatkowa walidacja opcji (`trustedKeys` poza `fixture`) — wiersz 3 I/O Matrix tego wymaga
+  - `[false]` `[reject]` (Intent) Dwie warstwy testów (atrapa gniazda i fałszywy serwer) — zadanie (a) i (b) planu
+  - `[false]` `[reject]` (Intent) Stare testy mechaniki przeniesione do `cdp.test.mjs` — AC 2 liczy 39 testów w dwóch pozostałych plikach; zmierzone 39
+- Lens `verification-gap`: brak luk (0 findings).
 
 ## Design Notes
 
@@ -130,9 +163,30 @@ Stan bazowy (plan, ALDER, `c0290e9e05bb0130d8d603db42bde1f770b34b8e`): `node --t
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.2` -- expected: `GATE PASS`, kod 0; bramka sama biegnie `dotnet test MediaStation.slnx --filter "Category!=Desktop"` raz (krok `dotnet-test`), więc osobnego `dotnet test` nie ma. Zapisać czas biegu, linie `RUNNER node` i `DOTNET`.
 - Każdy pełny bieg testów: całe wyjście do pliku logu według reguły briefu etapu; ścieżkę i nazwę każdego czerwonego testu zapisać w planie, z kodem wyjścia i commitem.
 
+**Record (dev, ALDER B760 Pro RS/D4, 2026-12-06; brak czerwonych testów w żadnym biegu):**
+- `node --test tools/*.test.mjs` na `c5d4712` (przed poprawkami z przeglądu): kod 0; 58 testów, 58 pass, 0 fail, 0 skipped, 0 todo; log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\4.2-dev-test-1.log`.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.2` na `c5d4712`: kod 0, `GATE PASS`; `DOTNET passed=6287 failed=0 skipped=0 desktopExcluded=110`; `RUNNER node passed=58 failed=0 skipped=0`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14`; `DOTNET-SDK version=10.0.402`; `PASS dotnet-test 136.2 s`, `PASS selftests 500.3 s`; ≈ 1057 s; log `…\4.2-dev-test-2.log`.
+- `node --test tools/cdp.test.mjs` na `73286d7`: kod 0; 21 testów, 21 pass (przypadki z AC 1 wszystkie obecne).
+- `node --test tools/*.test.mjs` na `73286d7` (po poprawkach): kod 0; 60 testów, 60 pass, 0 fail, 0 skipped, 0 todo; log `…\4.2-dev-test-3.log`. `netflix-probe-common.test.mjs` + `probe-slow-netflix.test.mjs`: 39 testów, 39 pass (AC 2).
+- `grep -n "class Cdp" tools/netflix-probe-common.mjs`: kod 1, brak trafień; `grep -n "export class Cdp" tools/cdp.mjs`: jedno trafienie (linia 40). `grep -rn "Cdp.open(" tools/*.mjs` poza `cdp.mjs`/`cdp.test.mjs`: 3 wywołania, każde z `'account-manual'`; żaden import `Cdp` z `netflix-probe-common.mjs` (AC 3, 4).
+- `tsc` (AC 5) na `c5d4712` i `73286d7`: poprawne wywołanie kod 0; `'bogus'` kod 2; brak trybu kod 2. `npm ci` w `web/` wykonane (brak `node_modules`).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.2` na `73286d7` (po poprawkach): kod 0, `GATE PASS`; `DOTNET passed=6287 failed=0 skipped=0 desktopExcluded=110`; `RUNNER node passed=60 failed=0 skipped=0`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=14`; `DOTNET-SDK version=10.0.402`; ≈ 1037 s; log `…\4.2-dev-test-4.log`. Linii `EDGE` nie ma: krok L3 jeszcze nie istnieje (ticket 8).
+
 **Live (not-applicable: live checks off):**
 - Sondy `netflix-watch-bar-probe.mjs`, `netflix-watch-panel-probe.mjs`, `netflix-dump-screens.mjs` i `probe-slow-netflix.mjs` na koncie Netflix po zmianie importu: `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
 
-Status: ready-for-dev. Etap planu (bmad-build-auto, route `full`, „Halt after planning”), ran on ALDER (B760 Pro RS/D4), baza `c0290e9e05bb0130d8d603db42bde1f770b34b8e`. Kod nie zmieniony. Bieg bazowy `node --test tools/*.test.mjs`: kod 0, 44/44, log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\4.2-plan-test-1.log`.
+Status: built. Etap dev (bmad-build-auto, route `full`, review `thorough`), ALDER (B760 Pro RS/D4), baza `c0290e9e05bb0130d8d603db42bde1f770b34b8e`, commity kodu `c5d47124b8b3e4ac459494b99b920b7be3edd999` i `73286d7ed2d5e87b0b2566e96659f183bfc62053`.
+
+**Zmiana:** klient `Cdp` przeniesiony z `tools/netflix-probe-common.mjs` do `tools/cdp.mjs` z obowiązkowym trybem (`fixture`, `account-manual`; `CDP_MODES` zamrożone), typami w `tools/cdp.d.mts` i testem L4 `tools/cdp.test.mjs` (21 testów, w tym fałszywy serwer WebSocket). `Runtime.enable` odrzucone w każdym trybie; `account-manual` bez `Input.*`; `fixture` z bramą otwieraną odpowiedzią na własne `Fetch.enable` ze wzorcem `*`, `Fetch.disable` odrzucone, klawisze tylko z `options.trustedKeys`. Sondy importują nowy moduł z trybem `account-manual`.
+
+**Pliki:** `tools/cdp.mjs` (nowy klient), `tools/cdp.d.mts` (typy), `tools/cdp.test.mjs` (testy), `tools/netflix-probe-common.mjs` (bez klasy, import), `tools/netflix-dump-screens.mjs` i `tools/probe-slow-netflix.mjs` (import, tryb), `tools/netflix-probe-common.test.mjs` (bez testów `Cdp`).
+
+**Przegląd (4 soczewki: blind-hunter, edge-case-hunter, verification-gap, intent-alignment):** 20 znalezisk — high 0, medium 0, low 10, false 10. Zastosowane poprawki (4 znaleziska low, 3 zmiany, commit `73286d7`): komentarz o bramie i „jedynym kliencie”; `Object.freeze` na `CDP_MODES` i jawny wyjątek dla trybu bez reguły; dwa testy stanu bramy. Odroczone: 0. Odrzucone: 6 low (powody w Review Triage Log: cele po bramie, klawisz tylko po `code`, drugi `Fetch.enable` w locie, ukrycie pól, zmiana tekstu komunikatu) i 10 false. `followup_review_recommended: false` (0 poprawek high, 0 medium).
+
+**Weryfikacja:** rekord poleceń z kodami wyjścia i commitami w `## Verification` (Record). Bramka `GATE PASS` dwa razy (na `c5d4712` i na `73286d7`); brak czerwonych testów.
+
+**Pozycje żywe:** `not-applicable`, powód `live checks off` (sondy `netflix-watch-bar-probe.mjs`, `netflix-watch-panel-probe.mjs`, `netflix-dump-screens.mjs`, `probe-slow-netflix.mjs` na koncie).
+
+**Ryzyka resztkowe:** (1) `fixture` nie zamyka nowych celów (`Target.createTarget`, `setAutoAttach`) ani nie wymusza `failRequest`: to funkcja wyboru celu i obsługa `Fetch.requestPaused` w harnessie (ticket 3). (2) Klawisz sprawdzany po `params.code`; `text`/`key` nie. (3) Nikt jeszcze nie woła `fixture` na prawdziwym Edge, więc zgodność z Edge sprawdzi dopiero ticket 3.
