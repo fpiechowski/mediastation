@@ -11,7 +11,7 @@ One session per run over the backlog folder (`backlog` in `tickets.py status`), 
 
 `{core}` is `{skill-root}/../fp-lead-core`. Read `{core}/SKILL.md` fully and run its activation; then this file goes on.
 
-Your brief names your parent (or none), the run's `Mode:` line, whether an Initiative Lead runs beside you, and optionally a `Tickets:` line of backlog file names that limits the run to them. Where the backlog stands: `next backlog`, run through the wrapper (`{core}/references/tickets.md`), for what to refine and build; `uv run {core}/scripts/phase.py --project-root {project-root} --scope backlog` for what waits for acceptance.
+Your brief names your parent (or none), the run's `Mode:` line, whether an Initiative Lead runs beside you, and optionally a `Tickets:` line of backlog file names that limits the run to them and a `Program queue:` line. Where the backlog stands: `next backlog`, run through the wrapper (`{core}/references/tickets.md`), for what to refine and build; `uv run {core}/scripts/phase.py --project-root {project-root} --scope backlog` for what waits for acceptance.
 
 Before the first Sofia, Ticket Lead or gap session, read `{core}/references/ticket-builds.md` fully. The values it leaves open:
 
@@ -32,7 +32,7 @@ Take the rows of `next backlog` in its order, which is the backlog's build order
 
 - `in_progress`: its Ticket Lead is in `list_spawned_sessions` or your state file: wait for it. Otherwise its branch `ticket/backlog-<id>-...` is left from a stopped run: re-drive it.
 - `ready_to_refine` (its `refine` set and not refined; every bug is): one Sofia (`bmad-agent-po`) session, title `Sofia: refine backlog`, refines all of them one after another: acceptance criteria and `verify` written, `refined: true`, the `hitl` flag as "The hitl flag" in `ticket-builds.md` says, each leaf file committed by path. Then read `next` again: a refined ticket moves to `ready_to_start`.
-- `ready_to_start`: build it as `ticket-builds.md` says.
+- `ready_to_start`: build it as `ticket-builds.md` says. With a `Program queue:` line (your brief, an instruction of your parent, or your state file), the queue picks the ticket and says when it starts ("The program queue" there, `--source backlog`).
 - `blocked`: one waiting on a ticket of the backlog waits its turn. One waiting on a ticket outside the backlog (an epic's) is not yours to unblock: name it in your handoff. One with a `blocked_reason` or `unknown` is a gap: decide it as `ticket-builds.md` says.
 
 The build is done when no row in scope is `ready_to_refine`, `ready_to_start` or `in_progress`.

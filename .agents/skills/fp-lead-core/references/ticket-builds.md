@@ -27,6 +27,27 @@ No setting caps the Ticket Leads you run at once (`{core}/SKILL.md`, "How many a
 - the files they will change, as their entries, leaf files and plans name them, do not overlap: a shared file conflicts at the merge and costs a re-drive;
 - the last `five_hour` utilization in each running ticket's `<ref>-limits.jsonl` is below 50%, because two builds spend the 5-hour usage limit about twice as fast (epic-daily-use hit it at about 17:00; 2026-11-30 (auto)).
 
+These conditions hold for every running build of the program, also those of the other Lead (an Epic Lead and the Backlog Lead build side by side): read the other's running tickets from `in_progress` of `next` and from its state file.
+
+## The program queue
+
+The Program Lead decides which ticket of the program starts next (`fp-program-lead`, `references/program-queue.md`; the user's decision, 2026-12-06). This section holds only while you have a `Program queue: <path>` line, from your brief or from an instruction of your parent (record it in your state file), and that file exists without `status: closed`. Otherwise skip it: take your rows in `next` order, as your Lead's skill says.
+
+Before each ticket start, and after each merge:
+
+1. Run `next` with no folder, through the wrapper (`{core}/references/tickets.md`): it gives the active initiative's epics and, under `backlog`, the backlog. Write its JSON to `{workflow.briefs_folder}/<your state file's name without -state.md>-next.json`.
+2. Run `uv run {core}/scripts/program_queue.py --queue <path> --next <that file> --project-root {project-root} --source <backlog, or epic-<slug> as the epic folder is named>`, with `--started <ref>` for each ticket you started earlier in this turn.
+3. Act on `for.verdict` for its `for.ticket`:
+
+| Verdict | What you do |
+|---|---|
+| `start` | build it, as "How many at once" allows with the running builds |
+| `beside` | tickets of another running Lead are ranked above it (`for.ahead`): build it only when it can run beside each of them and each running build ("How many at once"); else wait |
+| `wait` | serial mode: wait |
+| `none` | you have no ready ticket: go on as your Lead's skill says for the other rows |
+
+To wait with a build of your own in flight: do nothing, its handoff and merge read the queue again. With none: write `queue: waiting for <for.ahead>` into your state file, `schedule_wakeup` after `{workflow.program_queue.wait_minutes}` minutes, and end your turn. After a start, run step 2 again with `--started` for a further ticket. The queue never stops a build that runs, and it changes nothing else in this file: the tracker pushes, the merge and the decisions stay yours.
+
 ## Launching a Ticket Lead
 
 1. **The tracker: `in-progress`.** Before the brief, also on a re-drive. On a tracker store: send the row of `push <tickets ref> in-progress` with `tracker_update`, then run `push <tickets ref> in-progress --sent`; when its `mirrored` list is not empty, commit the leaf file by path (`chore(tickets): mirror tracker status of <ref>`; `{core}/references/tickets.md`, "A `push` row: send it"). Write `in-progress sent: <tracker_id>` into your state file. On the repo store there is no row: write `in-progress sent: repo store`. Without this line in the state file, do not launch: a ticket whose tracker item stays `to-do` shows `ready_to_start` again (epic-mapa-pokrycia: missed for 3.1-3.28). This step comes first so that the leaf commit is in the `Base:` of step 2.

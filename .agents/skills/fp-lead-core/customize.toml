@@ -59,6 +59,19 @@ live_checks = true
 # "quick": no value switches the review off.
 doc_only_review = ""
 
+# The program queue (fp-program-lead, references/program-queue.md): the Program Lead's order of the
+# ticket starts of the active initiative and the backlog, read by the Epic and Backlog Leads only when
+# their brief names the queue. `mode`: "parallel" lets a ticket start beside a running one under the
+# conditions of references/ticket-builds.md ("How many at once"); "serial" starts one ticket at a time
+# across the program (with `live_checks` true the Program Lead writes "serial" whatever this says).
+# `backlog_every`: every N-th start goes to the backlog when both have a ready ticket; 0 puts the
+# initiative's tickets first. `wait_minutes`: the wakeup of a Lead that waits for its turn with no build
+# of its own in flight. Overrides merge key by key.
+[workflow.program_queue]
+mode = "parallel"
+backlog_every = 3
+wait_minutes = 60
+
 # Hours of the watchdog wakeup a Lead schedules after a launch: `lead` while it waits on a Lead or a
 # document session, `stage` while a Ticket Lead waits on a build stage. Overrides merge key by key.
 [workflow.watchdog_hours]
