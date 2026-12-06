@@ -79,10 +79,16 @@
         BrowserLaunch.BuildArguments in src/), `start-check-browser-refuses-*` (a profile outside the check's folder, a port of the user's apps.json, a listening port: it throws and
         starts nothing; a profile with a `..` segment out of the folder too), `fetch-paused-action-*` (what the interceptor holds and what it continues), `fetch-hold-problems-*`,
         `trust-problems-*`, `trust-snapshot-shape` (a real snapshot has the roots of LocalMachine\Root, each with a thumbprint and a subject) and `fetch-interceptor-live-*`
-        (`holds-its-origin`, `lets-another-origin-through`, `holds-file`, `stopped`, `body-file-answers` (ticket 11.9: `-BodyFile` answers the held page with tools/fixtures/hotfix-standin.html), `cleanup`): Edge `--headless=new` on port 9228 and a profile under a temp folder of its own, the
-        interceptor holding the document of one origin for 1.5 s and letting any other through, then stopped by its pid. Without Edge or with port 9228 busy these cases print
-        one `CASE SKIP <case>: <reason>` line for each of the 7 cases of $deferredEdgeCases instead of failing. These 7 cases are deferred (DW-409, ticket 3.21): with -NoDesktop
-        each one prints `CASE SKIP <case>: deferred DW-409` and none of them runs (tools/adr-gate-nodesktop-skips-headless-edge-cases.md).
+        (`holds-its-origin`, `lets-another-origin-through`, `holds-file`, `stopped`, `body-file-answers` (ticket 11.9: `-BodyFile` answers the held page with tools/fixtures/hotfix-standin.html), `cleanup`): Edge `--headless=new` on a port that Edge
+        picks itself (`--remote-debugging-port=0`, the port is line 1 of the file DevToolsActivePort in the profile) and a profile under a temp folder of its own, the
+        interceptor holding the document of one origin for 1.5 s and letting any other through, then stopped by its pid. Both the test and the interceptor choose the page
+        target with Select-CdpPageTarget of the module (DW-409, ticket 4.6). The 7 cases are the list $edgeHeadlessCases and run in the function Invoke-EdgeHeadlessCases. Without Edge
+        they print one `CASE SKIP <case>: msedge.exe not found` line each instead of failing (with -EdgeOnly: `CASE FAIL`). These 7 cases are still deferred in the gate (DW-409,
+        ticket 3.21; ticket 4.7 ends it): with -NoDesktop each one prints `CASE SKIP <case>: deferred DW-409` and none of them runs (tools/adr-gate-nodesktop-skips-headless-edge-cases.md).
+      - `select-cdp-page-target-*` (ticket 4.6, DW-409): Select-CdpPageTarget on lists like `/json/list`: `about:blank` wins over `edge://sync-confirmation-dialog/` and over a page of a site;
+        without it the first page that is neither `edge://` nor `devtools://` wins; a target that is not of the type `page` and a `url` that is no string never win; the list as JSON text after
+        ConvertFrom-Json gives the same target; a list with no such page, `@()` and $null throw with the number of targets. `edge-cases-list` (always runs): each case of $deferredEdgeCases is in
+        $edgeHeadlessCases, and each case of $edgeHeadlessCases has a `Report -Name '<case>'` call (AST).
       - `write-case-result-*` (ticket 3.4, AD-20): Write-CaseResult prints `CASE PASS <case>`, `CASE FAIL <case>` (the detail in the indented lines under it) and `CASE SKIP <case>: <reason>`; it throws and prints nothing for a SKIP without a reason, a reason with PASS or FAIL or with a colon, a bad name, a bad result, a detail with PASS or SKIP and a second line of one case (-Ledger).
       - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
         first returns the bare 'Notepad'), the last title when it never does, and '' for no window.
@@ -121,6 +127,11 @@
       - `selftest-runner-output-dir` (ticket 2.6, the deferral of 2.5): the runner on the fixture of two passing checks with `-OutputDir <folder>` ends with 0, the
         folder stays, and it holds `check-a-5.1.out.txt`, `check-a-7.out.txt`, `check-e-5.1.out.txt` and `check-e-7.out.txt`, each with the text `PASS case`.
 
+    -EdgeOnly (ticket 4.6, DW-409): prints the `edition` line, loads the whole module and runs only the 7 Edge headless cases of $edgeHeadlessCases (Invoke-EdgeHeadlessCases), then ends with the usual
+    verdict. No desktop case, no AST rule and no other case runs. Each of the 7 names gets exactly one `CASE` line (a name without a result gets `CASE FAIL` with the reason `no result`). With no
+    msedge.exe each of the 7 gets `CASE FAIL` with the reason `msedge.exe not found`, not a SKIP. -EdgeOnly with -NoDesktop is refused: one line with the reason, no `CASE` line, exit code 1.
+    Headless Edge on a temp profile without an account is a test of layer L4 (AD-18, AD-19), not a live check.
+
     -NoDesktop (ticket 2.6, split in two lists by ticket 3.21; for tools/run-gates.ps1 and a machine with no desktop): leaves out two lists of cases. The list $desktopCases has the
     8 cases that need a desktop: the Save-Evidence cases with a screenshot and a window of their own (`save-evidence-record`, `-passthru`, `-physical-pixels`, `-on-problem`,
     `-window`, `-window-gone`), `window-class-own-window` and `window-class-zero`. Each one prints `CASE SKIP <case>: -NoDesktop`. The list $deferredEdgeCases has the 7 Edge cases of
@@ -141,14 +152,20 @@
 .EXAMPLE
     pwsh -NoProfile -File tools/check-checks-module.ps1
 
+.PARAMETER EdgeOnly
+    Run only the 7 Edge headless cases (see the description). Cannot be used with -NoDesktop.
+
 .EXAMPLE
     pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop
+
+.EXAMPLE
+    pwsh -NoProfile -File tools/check-checks-module.ps1 -EdgeOnly
 #>
-param([switch]$NoDesktop)
+param([switch]$NoDesktop, [switch]$EdgeOnly)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepLineProblems', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepLineProblems', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
 # Moved for the check-browserhost-* scripts only (ticket backlog-21). Not in $moved: the scripts of other epics define their own Get-ProfileProcesses, so the
 # rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
 $browserHostMoved = @('Get-ProfileProcesses')
@@ -170,6 +187,14 @@ $deferredEdgeCases = @(
     'fetch-interceptor-live-holds-its-origin', 'fetch-interceptor-live-lets-another-origin-through', 'fetch-interceptor-live-holds-file', 'fetch-interceptor-live-stopped',
     'fetch-interceptor-live-body-file-answers', 'fetch-interceptor-body-file-is-an-optional-parameter', 'fetch-interceptor-live-cleanup'
 )
+# $edgeHeadlessCases (ticket 4.6, DW-409): the 7 Edge headless cases that Invoke-EdgeHeadlessCases runs. -EdgeOnly runs them alone, and a run without msedge.exe prints a line for each of them.
+# It stays when ticket 4.7 empties $deferredEdgeCases. The case `edge-cases-list` checks that each name of $deferredEdgeCases is here and that each name here has a Report -Name call.
+$edgeHeadlessCases = @(
+    'fetch-interceptor-live-holds-its-origin', 'fetch-interceptor-live-lets-another-origin-through', 'fetch-interceptor-live-holds-file', 'fetch-interceptor-live-stopped',
+    'fetch-interceptor-live-body-file-answers', 'fetch-interceptor-body-file-is-an-optional-parameter', 'fetch-interceptor-live-cleanup'
+)
+# The origin of the slow start page of the checks (the interceptor cases and the Edge cases use it).
+$slowOrigin = 'https://slow-check.mediastation.invalid'
 
 function Report {
     param([string]$Name, [bool]$Ok, [string]$Detail = '')
@@ -294,7 +319,137 @@ function Get-NoDesktopBranchProblems {
     return $problems.ToArray()
 }
 
+function Get-LiveEdgeTargets {
+    # The parsed `/json/list` of the headless Edge of the Edge cases on -Port (loopback, no proxy): a list in both editions (see Select-CdpPageTarget).
+    param([int]$Port)
+    $client = New-Object System.Net.WebClient
+    $client.Proxy = $null
+    try { return ($client.DownloadString("http://127.0.0.1:$Port/json/list") | ConvertFrom-Json) } finally { $client.Dispose() }
+}
+
+function Wait-DevToolsActivePort {
+    # The port that Edge picked for --remote-debugging-port=0: line 1 of the file DevToolsActivePort in the profile (line 2 is the browser path). A file that is still being
+    # written (no second line, no number, a port of 0) is not there yet. Returns the port, or 0 when the file does not give one within -Seconds.
+    param([string]$ProfileDir, [double]$Seconds = 20)
+    $portFile = Join-Path $ProfileDir 'DevToolsActivePort'
+    $found = @{ port = 0 }
+    [void](Wait-For -Seconds $Seconds -Condition {
+            try {
+                $portLines = @(Get-Content -LiteralPath $portFile -ErrorAction Stop)
+                $portNumber = 0
+                if ($portLines.Count -ge 2 -and [int]::TryParse(([string]$portLines[0]).Trim(), [ref]$portNumber) -and $portNumber -gt 0) { $found.port = $portNumber; $true } else { $false }
+            }
+            catch { $false }
+        })
+    return [int]$found.port
+}
+
+function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser (the 7 cases of $edgeHeadlessCases): Edge without a window on a port of its own choice (--remote-debugging-port=0, read from
+    # DevToolsActivePort of the profile) and a profile under a temp folder, the page held for 1.5 s, any other origin let through. The target of the test and the one of the
+    # interceptor both come from Select-CdpPageTarget (DW-409). With -NoDesktop no Edge starts: the SKIP lines of the cases of $deferredEdgeCases are printed at the top.
+    # With no msedge.exe each case is a SKIP, or a FAIL with -MissingEdgeIsFailure (-EdgeOnly).
+    param([switch]$MissingEdgeIsFailure)
+    $liveEdge = Get-CheckEdgeExe
+    if ($NoDesktop) { <# -NoDesktop: no Edge starts; the SKIP lines of its cases ($deferredEdgeCases) are printed at the top. #> }
+    elseif ($liveEdge -eq '') {
+        foreach ($edgeCase in $edgeHeadlessCases) {
+            if ($MissingEdgeIsFailure) { Report -Name $edgeCase -Ok $false -Detail 'msedge.exe not found' }
+            else { Write-CaseResult -Name $edgeCase -Result SKIP -Reason 'msedge.exe not found' -Ledger $caseLedger }
+        }
+    }
+    else {
+        # An ASCII folder of its own: the temp folder of this test has non-ASCII characters in its name on purpose.
+        $liveDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-fetch-live-' + [Guid]::NewGuid().ToString('N'))
+        $liveProfile = Join-Path $liveDir 'profile'
+        $liveEdgeProcess = $null
+        $liveInterceptor = $null
+        $liveSocket = $null
+        try {
+
+            [void](New-Item -ItemType Directory -Path $liveProfile -Force)
+            $liveArguments = @('--headless=new', '--remote-debugging-port=0', ('--user-data-dir=' + $liveProfile), '--no-first-run', '--no-default-browser-check', 'about:blank')
+            $liveEdgeProcess = Start-Process -FilePath $liveEdge -ArgumentList $liveArguments -PassThru -WindowStyle Hidden
+            $livePort = Wait-DevToolsActivePort -ProfileDir $liveProfile -Seconds 20
+            if ($livePort -le 0) { throw "the headless Edge of the test wrote no DevToolsActivePort within 20 s (profile $liveProfile)" }
+            $edgeUp = Wait-For -Seconds 20 -Condition { try { [void](Select-CdpPageTarget -Targets (Get-LiveEdgeTargets -Port $livePort)); $true } catch { $false } }
+            if (-not $edgeUp) { throw "the headless Edge of the test shows no page target within 20 s (port $livePort)" }
+            $holdsFile = Join-Path $liveDir 'holds.jsonl'
+            $liveInterceptor = Start-FetchInterceptor -Port $livePort -Origin $slowOrigin -DelayMs 1500 -ScriptDir (Join-Path $liveDir 'fetch') -HoldsFile $holdsFile -ModulePath $modulePath
+            $liveTarget = Select-CdpPageTarget -Targets (Get-LiveEdgeTargets -Port $livePort)
+            $liveSocket = New-Object System.Net.WebSockets.ClientWebSocket
+            $liveSocket.Options.Proxy = $null
+            $liveCts = New-Object System.Threading.CancellationTokenSource 30000
+            [void]$liveSocket.ConnectAsync([Uri][string]$liveTarget.webSocketDebuggerUrl, $liveCts.Token).GetAwaiter().GetResult()
+            $script:liveId = 0
+            function Invoke-LiveCdp {
+                # One command on the test's own connection and the reply to it (the test enables no domain, so no event comes in between).
+                param([string]$Method, [hashtable]$Params = @{})
+                $script:liveId++
+                $bytes = [System.Text.Encoding]::UTF8.GetBytes((@{ id = $script:liveId; method = $Method; params = $Params } | ConvertTo-Json -Compress -Depth 6))
+                [void]$liveSocket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $liveCts.Token).GetAwaiter().GetResult()
+                $buffer = New-Object byte[] 65536
+                while ($true) {
+                    $builder = New-Object System.Text.StringBuilder
+                    do {
+                        $received = $liveSocket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $liveCts.Token).GetAwaiter().GetResult()
+                        [void]$builder.Append([System.Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count))
+                    } while (-not $received.EndOfMessage)
+                    $reply = $builder.ToString() | ConvertFrom-Json
+                    if ($null -ne $reply.id -and [int]$reply.id -eq $script:liveId) { return $reply }
+                }
+            }
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $heldReply = Invoke-LiveCdp -Method 'Page.navigate' -Params @{ url = ($slowOrigin + '/x') }
+            $heldMs = $clock.ElapsedMilliseconds
+            $title = (Invoke-LiveCdp -Method 'Runtime.evaluate' -Params @{ expression = 'document.title'; returnByValue = $true }).result.result.value
+            Report -Name 'fetch-interceptor-live-holds-its-origin' -Ok ($heldMs -ge 1400 -and $null -eq $heldReply.result.errorText -and $title -ceq 'slow page') -Detail "answered after $heldMs ms, errorText '$($heldReply.result.errorText)', title '$title'"
+            $clock.Restart()
+            $otherReply = Invoke-LiveCdp -Method 'Page.navigate' -Params @{ url = 'https://other.mediastation.invalid/' }
+            $otherMs = $clock.ElapsedMilliseconds
+            Report -Name 'fetch-interceptor-live-lets-another-origin-through' -Ok ($otherMs -lt 1000 -and -not [string]::IsNullOrEmpty([string]$otherReply.result.errorText)) -Detail "answered after $otherMs ms, errorText '$($otherReply.result.errorText)'"
+            $liveHolds = @(Read-FetchHolds -HoldsFile $holdsFile)
+            $liveProblems = @(Get-FetchHoldProblems -Holds $liveHolds -Origin $slowOrigin -Expected 1 -MinHeldMs 1500)
+            Report -Name 'fetch-interceptor-live-holds-file' -Ok ($liveProblems.Count -eq 0) -Detail ("problems [" + ($liveProblems -join '; ') + "], lines " + ($liveHolds | ConvertTo-Json -Compress -Depth 3))
+            Stop-FetchInterceptor -InterceptorPid $liveInterceptor.pid
+            $interceptorGone = Wait-For -Seconds 5 -Condition { $null -eq (Get-Process -Id $liveInterceptor.pid -ErrorAction SilentlyContinue) }
+            Report -Name 'fetch-interceptor-live-stopped' -Ok $interceptorGone -Detail 'the interceptor process is still alive 5 s after Stop-FetchInterceptor'
+            # -BodyFile (ticket 11.9): a second interceptor on the same page answers with the file instead of the default `slow page`; the process of the first one is gone, so its Fetch patterns are gone too.
+            # The page is no longer on about:blank here (and the browser may show edge://sync-confirmation-dialog/ too): the second rule of Select-CdpPageTarget picks it.
+            $standInFile = Join-Path $PSScriptRoot 'fixtures\hotfix-standin.html'
+            $bodyHoldsFile = Join-Path $liveDir 'holds-body.jsonl'
+            $liveInterceptor = Start-FetchInterceptor -Port $livePort -Origin $slowOrigin -DelayMs 300 -ScriptDir (Join-Path $liveDir 'fetch-body') -HoldsFile $bodyHoldsFile -ModulePath $modulePath -BodyFile $standInFile
+            $bodyReply = Invoke-LiveCdp -Method 'Page.navigate' -Params @{ url = ($slowOrigin + '/y') }
+            $bodyTitle = (Invoke-LiveCdp -Method 'Runtime.evaluate' -Params @{ expression = 'document.title'; returnByValue = $true }).result.result.value
+            Report -Name 'fetch-interceptor-live-body-file-answers' -Ok ($null -eq $bodyReply.result.errorText -and $bodyTitle -ceq 'hotfix stand-in') -Detail "errorText '$($bodyReply.result.errorText)', title '$bodyTitle'"
+            $bodyScript = [System.IO.File]::ReadAllText((Join-Path $liveDir 'fetch-body\fetch-interceptor.ps1'))
+            Report -Name 'fetch-interceptor-body-file-is-an-optional-parameter' -Ok ($bodyScript -match '\[string\]\$BodyFile = ''''') -Detail 'the interceptor script has no optional $BodyFile parameter'
+        }
+        catch { Report -Name 'fetch-interceptor-live' -Ok $false -Detail $_.Exception.Message }
+        finally {
+            if ($null -ne $liveSocket) { $liveSocket.Abort(); $liveSocket.Dispose() }
+            if ($null -ne $liveInterceptor) { Stop-FetchInterceptor -InterceptorPid $liveInterceptor.pid }
+            # Only what runs on the profile under this test's folder.
+            [void](Stop-ProcessesUnder -Folder $liveDir)
+            Remove-Item -LiteralPath $liveDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        Report -Name 'fetch-interceptor-live-cleanup' -Ok (@(Get-ProcessesUnder -Folder $liveDir).Count -eq 0) -Detail 'a process of the live case is still alive'
+    }
+}
 Write-Host ("edition: PowerShell {0} ({1})" -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition)
+# Ticket 4.6 (DW-409): -EdgeOnly runs the 7 Edge headless cases alone. It cannot go with -NoDesktop, which leaves out the very same cases.
+if ($EdgeOnly -and $NoDesktop) {
+    Write-Host 'FAILED: -EdgeOnly and -NoDesktop cannot be used together: -NoDesktop leaves out the Edge cases that -EdgeOnly runs.'
+    exit 1
+}
+if ($EdgeOnly) {
+    Import-Module $modulePath -Force -DisableNameChecking
+    Invoke-EdgeHeadlessCases -MissingEdgeIsFailure
+    # Each of the 7 names has exactly one CASE line: a name that the run did not reach is a FAIL, not a silence.
+    foreach ($edgeCase in $edgeHeadlessCases) { if (-not $caseLedger.Contains($edgeCase)) { Report -Name $edgeCase -Ok $false -Detail 'no result' } }
+    if ($failures -gt 0) { Write-Host "FAILED: $failures problem(s)"; exit 1 }
+    Write-Host 'All module cases passed.'
+    exit 0
+}
 if ($NoDesktop) {
     foreach ($desktopCase in $desktopCases) { Write-CaseResult -Name $desktopCase -Result SKIP -Reason '-NoDesktop' -Ledger $caseLedger }
     foreach ($deferredCase in $deferredEdgeCases) { Write-CaseResult -Name $deferredCase -Result SKIP -Reason 'deferred DW-409' -Ledger $caseLedger }
@@ -305,6 +460,21 @@ $ownErrors = $null
 $ownAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$ownErrors)
 $ownBranchProblems = @(Get-NoDesktopBranchProblems -Ast $ownAst)
 Report -Name 'nodesktop-cases-in-branch' -Ok ($ownErrors.Count -eq 0 -and $ownBranchProblems.Count -eq 0) -Detail ("parse errors: $($ownErrors.Count); problems:`n" + ($ownBranchProblems -join "`n"))
+
+# Ticket 4.6 (DW-409): the list of the 7 Edge cases and the list of the deferred ones agree, and each case of $edgeHeadlessCases has a Report -Name call (AST of this script). Runs always.
+$edgeListProblems = New-Object System.Collections.Generic.List[string]
+$edgeReported = @($ownAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Report' }, $true) | ForEach-Object {
+        $edgeCommand = $_
+        for ($edgeIndex = 1; $edgeIndex -lt $edgeCommand.CommandElements.Count - 1; $edgeIndex++) {
+            $edgeElement = $edgeCommand.CommandElements[$edgeIndex]
+            $edgeValue = $edgeCommand.CommandElements[$edgeIndex + 1]
+            if ($edgeElement -is [System.Management.Automation.Language.CommandParameterAst] -and $edgeElement.ParameterName -ieq 'Name' -and $edgeValue -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $edgeValue.Value }
+        }
+    })
+if ($edgeHeadlessCases.Count -eq 0 -or @($edgeHeadlessCases | Select-Object -Unique).Count -ne $edgeHeadlessCases.Count) { $edgeListProblems.Add('$edgeHeadlessCases is empty or has a name twice') }
+foreach ($edgeCase in $deferredEdgeCases) { if ($edgeHeadlessCases -cnotcontains $edgeCase) { $edgeListProblems.Add("the deferred case `"$edgeCase`" is not in `$edgeHeadlessCases") } }
+foreach ($edgeCase in $edgeHeadlessCases) { if ($edgeReported -cnotcontains $edgeCase) { $edgeListProblems.Add("the case `"$edgeCase`" of `$edgeHeadlessCases has no Report -Name call") } }
+Report -Name 'edge-cases-list' -Ok ($edgeListProblems.Count -eq 0) -Detail ($edgeListProblems -join "`n")
 
 # The same rule on short sources (an expected count of problems: 0, or 1 or more with the name that the problem has to show).
 $branchLists = @("`$desktopCases = @('a')", "`$deferredEdgeCases = @('b')")
@@ -1547,7 +1717,6 @@ try {
     finally { $portListener.Stop() }
 
     # What the interceptor holds: a document of its origin on any path, in any case; everything else it lets through.
-    $slowOrigin = 'https://slow-check.mediastation.invalid'
     $pausedCases = [ordered]@{
         'hold-the-start-page' = @('https://slow-check.mediastation.invalid/', 'Document', 'hold')
         'hold-another-path' = @('https://slow-check.mediastation.invalid/a/b?c=1', 'Document', 'hold')
@@ -1564,6 +1733,102 @@ try {
         $action = Get-FetchPausedAction -Url $case[0] -ResourceType $case[1] -Origin $slowOrigin
         Report -Name "fetch-paused-action-$name" -Ok ($action -ceq $case[2]) -Detail "$($case[0]) as $($case[1]): $action, expected $($case[2])"
     }
+
+    # Ticket 4.6 (DW-409): the one choice of the page target (the rule of selectPageTarget in tools/cdp.mjs).
+    function New-CdpTarget { param([string]$Type = 'page', $Url = 'about:blank', [string]$Id = '') $t = [ordered]@{ id = $Id; type = $Type; title = ''; webSocketDebuggerUrl = "ws://127.0.0.1:1/devtools/page/$Id" }; if ($null -ne $Url) { $t.url = $Url }; return [pscustomobject]$t }
+    $syncTarget = New-CdpTarget -Url 'edge://sync-confirmation-dialog/' -Id 'sync'
+    $blankTarget = New-CdpTarget -Url 'about:blank' -Id 'blank'
+    $siteTarget = New-CdpTarget -Url 'https://a.example/' -Id 'site'
+    $pickCases = [ordered]@{
+        'sync-dialog-and-blank' = @{ targets = @($syncTarget, $blankTarget); expect = 'blank' }
+        'blank-wins-over-a-site' = @{ targets = @($siteTarget, $blankTarget); expect = 'blank' }
+        'no-blank-skips-devtools-and-edge' = @{ targets = @((New-CdpTarget -Url 'devtools://devtools/x' -Id 'devtools'), (New-CdpTarget -Url 'edge://newtab/' -Id 'newtab'), $siteTarget); expect = 'site' }
+        'other-types-do-not-count' = @{ targets = @((New-CdpTarget -Type 'background_page' -Url 'chrome-extension://abc/bg.html' -Id 'bg'), (New-CdpTarget -Type 'service_worker' -Url 'chrome-extension://abc/sw.js' -Id 'sw'), $blankTarget); expect = 'blank' }
+        'a-blank-of-another-type-does-not-win' = @{ targets = @((New-CdpTarget -Type 'iframe' -Url 'about:blank' -Id 'frame'), $siteTarget); expect = 'site' }
+        'the-type-has-a-case' = @{ targets = @((New-CdpTarget -Type 'Page' -Url 'about:blank' -Id 'upper'), $siteTarget); expect = 'site' }
+        'url-is-no-string' = @{ targets = @((New-CdpTarget -Url $null -Id 'nourl'), (New-CdpTarget -Url 'https://b.example/' -Id 'b')); expect = 'b' }
+        'the-test-page-after-navigations' = @{ targets = @($syncTarget, (New-CdpTarget -Url 'https://slow-check.mediastation.invalid/y' -Id 'test')); expect = 'test' }
+    }
+    foreach ($name in $pickCases.Keys) {
+        $case = $pickCases[$name]
+        $picked = $null
+        $pickError = ''
+        try { $picked = Select-CdpPageTarget -Targets $case.targets } catch { $pickError = $_.Exception.Message }
+        Report -Name "select-cdp-page-target-$name" -Ok ($null -ne $picked -and $picked.id -ceq $case.expect -and $picked.webSocketDebuggerUrl -ceq "ws://127.0.0.1:1/devtools/page/$($case.expect)") -Detail "picked '$($picked.id)', expected '$($case.expect)', error '$pickError'"
+    }
+    # The list as the text of /json/list, parsed in this edition: the same target as for the objects (Windows PowerShell 5.1 gives the array as one object).
+    $listText = '[{"id":"sync","type":"page","title":"","url":"edge://sync-confirmation-dialog/","webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/sync"},{"id":"bg","type":"background_page","title":"","url":"chrome-extension://abc/bg.html","webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/bg"},{"id":"blank","type":"page","title":"","url":"about:blank","webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/blank"}]'
+    $fromJson = $null
+    $fromJsonError = ''
+    try { $fromJson = Select-CdpPageTarget -Targets ($listText | ConvertFrom-Json) } catch { $fromJsonError = $_.Exception.Message }
+    Report -Name 'select-cdp-page-target-from-json' -Ok ($null -ne $fromJson -and $fromJson.id -ceq 'blank' -and $fromJson.webSocketDebuggerUrl -ceq 'ws://127.0.0.1:1/devtools/page/blank') -Detail "picked '$($fromJson.id)', error '$fromJsonError'"
+    $noPageCases = [ordered]@{
+        'empty-list' = @{ targets = @(); message = '*no page target among 0 targets (0 of type page)*' }
+        'null' = @{ targets = $null; message = '*no page target among 0 targets (0 of type page)*' }
+        'only-other-types' = @{ targets = @((New-CdpTarget -Type 'background_page' -Url 'chrome-extension://abc/bg.html' -Id 'bg'), (New-CdpTarget -Type 'service_worker' -Url 'chrome-extension://abc/sw.js' -Id 'sw')); message = '*no page target among 2 targets (0 of type page)*' }
+        'only-edge-and-devtools-pages' = @{ targets = @($syncTarget, (New-CdpTarget -Url 'devtools://devtools/x' -Id 'devtools')); message = '*no page target among 2 targets (2 of type page)*' }
+    }
+    foreach ($name in $noPageCases.Keys) {
+        $case = $noPageCases[$name]
+        $picked = $null
+        $pickError = ''
+        try { $picked = Select-CdpPageTarget -Targets $case.targets } catch { $pickError = $_.Exception.Message }
+        Report -Name "select-cdp-page-target-refuses-$name" -Ok ($null -eq $picked -and $pickError -like $case.message) -Detail "picked '$($picked.id)', error '$pickError'"
+    }
+
+    # Ticket 4.6 (DW-409): the port of --remote-debugging-port=0 is line 1 of DevToolsActivePort; a file that is absent or still being written gives no port.
+    $portProfile = Join-Path $temp 'devtools-port'
+    [void](New-Item -ItemType Directory -Path $portProfile -Force)
+    $portFileCases = [ordered]@{
+        'file-with-two-lines' = @{ content = "51234`n/devtools/browser/abc-123"; expect = 51234 }
+        'file-with-crlf-lines' = @{ content = "51235`r`n/devtools/browser/abc-123`r`n"; expect = 51235 }
+        'only-the-first-line' = @{ content = "51236"; expect = 0 }
+        'an-empty-file' = @{ content = ''; expect = 0 }
+        'no-number' = @{ content = "port`n/devtools/browser/abc-123"; expect = 0 }
+        'a-port-of-zero' = @{ content = "0`n/devtools/browser/abc-123"; expect = 0 }
+        'no-file' = @{ content = $null; expect = 0 }
+    }
+    foreach ($name in $portFileCases.Keys) {
+        $case = $portFileCases[$name]
+        $portFile = Join-Path $portProfile 'DevToolsActivePort'
+        Remove-Item -LiteralPath $portFile -Force -ErrorAction SilentlyContinue
+        if ($null -ne $case.content) { [System.IO.File]::WriteAllText($portFile, $case.content, (New-Object System.Text.UTF8Encoding $false)) }
+        $port = Wait-DevToolsActivePort -ProfileDir $portProfile -Seconds 0.3
+        Report -Name "devtools-active-port-$name" -Ok ($port -eq $case.expect) -Detail "port $port, expected $($case.expect)"
+    }
+
+    # Ticket 4.6 (DW-409): the contract of -EdgeOnly, run as a child of this edition (a child that refuses or finds no Edge starts nothing). -EdgeOnly with -NoDesktop is refused
+    # with a reason and no CASE line; with no msedge.exe each of the 7 cases is a CASE FAIL, never a SKIP. The run with an Edge is the command of the plan (it starts Edge, so it is
+    # not a case of the gate).
+    $edgeOnlyHost = (Get-Process -Id $PID).Path
+    $edgeOnlyBothOut = @(& {
+            $ErrorActionPreference = 'Continue'
+            & $edgeOnlyHost -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -EdgeOnly -NoDesktop 2>&1 | ForEach-Object { [string]$_ }
+        })
+    $edgeOnlyBothCode = $LASTEXITCODE
+    Report -Name 'edge-only-refuses-nodesktop' -Ok ($edgeOnlyBothCode -eq 1 -and @($edgeOnlyBothOut | Where-Object { $_ -like 'CASE *' }).Count -eq 0 -and @($edgeOnlyBothOut | Where-Object { $_ -like 'FAILED: -EdgeOnly and -NoDesktop*' }).Count -eq 1) -Detail "exit $edgeOnlyBothCode, output [$($edgeOnlyBothOut -join ' | ')]"
+    $noEdgeDir = Join-Path $temp 'no-edge'
+    [void](New-Item -ItemType Directory -Path $noEdgeDir -Force)
+    $savedProgramFiles = $env:ProgramFiles
+    $savedProgramFilesX86 = ${env:ProgramFiles(x86)}
+    $savedLocalAppDataEdgeOnly = $env:LOCALAPPDATA
+    try {
+        $env:ProgramFiles = $noEdgeDir
+        ${env:ProgramFiles(x86)} = $noEdgeDir
+        $env:LOCALAPPDATA = $noEdgeDir
+        $edgeOnlyNoEdgeOut = @(& {
+                $ErrorActionPreference = 'Continue'
+                & $edgeOnlyHost -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -EdgeOnly 2>&1 | ForEach-Object { [string]$_ }
+            })
+        $edgeOnlyNoEdgeCode = $LASTEXITCODE
+    }
+    finally {
+        $env:ProgramFiles = $savedProgramFiles
+        ${env:ProgramFiles(x86)} = $savedProgramFilesX86
+        $env:LOCALAPPDATA = $savedLocalAppDataEdgeOnly
+    }
+    $edgeOnlyMissing = @($edgeHeadlessCases | Where-Object { $edgeOnlyNoEdgeOut -cnotcontains "CASE FAIL $_" })
+    Report -Name 'edge-only-without-edge-fails' -Ok ($edgeOnlyNoEdgeCode -eq 1 -and $edgeOnlyMissing.Count -eq 0 -and @($edgeOnlyNoEdgeOut | Where-Object { $_ -like 'CASE *' }).Count -eq $edgeHeadlessCases.Count -and @($edgeOnlyNoEdgeOut | Where-Object { $_.Trim() -ceq 'msedge.exe not found' }).Count -eq $edgeHeadlessCases.Count) -Detail "exit $edgeOnlyNoEdgeCode, no FAIL line for [$($edgeOnlyMissing -join ', ')], output [$($edgeOnlyNoEdgeOut -join ' | ')]"
 
     function New-Hold { param([string]$Url = 'https://slow-check.mediastation.invalid/', [string]$Action = 'hold', [string]$Result = 'fulfilled', [int]$HeldMs = 8100) return [pscustomobject]@{ url = $Url; resourceType = 'Document'; action = $Action; result = $Result; heldMs = $HeldMs; error = '' } }
     $goodHolds = @((New-Hold), (New-Hold -HeldMs 8400))
@@ -1613,94 +1878,8 @@ try {
     try { [void](Start-FetchInterceptor -Port 9 -Origin 'https://x.mediastation.invalid' -ScriptDir $missingBodyDir -HoldsFile (Join-Path $missingBodyDir 'holds.jsonl') -BodyFile (Join-Path $missingBodyDir 'no-such-file.html')) } catch { $missingBodyMessage = $_.Exception.Message }
     Report -Name 'fetch-interceptor-missing-body-file-throws-at-once' -Ok ($missingBodyMessage -like '*does not exist*' -and -not (Test-Path -LiteralPath (Join-Path $missingBodyDir 'fetch-interceptor.ps1'))) -Detail "message '$missingBodyMessage'"
 
-    # The interceptor against a real browser: Edge without a window on its own port and profile, the page held for 1.5 s, any other origin let through.
-    $liveEdge = @(
-        (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'),
-        (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'),
-        (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\Application\msedge.exe')
-    ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-    $livePort = 9228
-    $livePortBusy = @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $livePort }).Count -gt 0
-    if ($NoDesktop) { <# -NoDesktop: no Edge starts; the SKIP lines of its cases ($deferredEdgeCases) are printed at the top. #> }
-    elseif ($null -eq $liveEdge) { foreach ($edgeCase in $deferredEdgeCases) { Write-CaseResult -Name $edgeCase -Result SKIP -Reason 'msedge.exe not found' -Ledger $caseLedger } }
-    elseif ($livePortBusy) { foreach ($edgeCase in $deferredEdgeCases) { Write-CaseResult -Name $edgeCase -Result SKIP -Reason "port $livePort is busy" -Ledger $caseLedger } }
-    else {
-        # An ASCII folder of its own: the temp folder of this test has non-ASCII characters in its name on purpose.
-        $liveDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-fetch-live-' + [Guid]::NewGuid().ToString('N'))
-        $liveEdgeProcess = $null
-        $liveInterceptor = $null
-        $liveSocket = $null
-        try {
-            [void](New-Item -ItemType Directory -Path (Join-Path $liveDir 'profile') -Force)
-            $liveArguments = @('--headless=new', "--remote-debugging-port=$livePort", ('--user-data-dir=' + (Join-Path $liveDir 'profile')), '--no-first-run', '--no-default-browser-check', 'about:blank')
-            $liveEdgeProcess = Start-Process -FilePath $liveEdge -ArgumentList $liveArguments -PassThru -WindowStyle Hidden
-            $livePages = {
-                $client = New-Object System.Net.WebClient
-                $client.Proxy = $null
-                try { $listed = $client.DownloadString("http://127.0.0.1:$livePort/json/list") | ConvertFrom-Json } finally { $client.Dispose() }
-                @($listed | Where-Object { $_.type -eq 'page' -and -not ([string]$_.url).StartsWith('devtools://') })
-            }
-            $edgeUp = Wait-For -Seconds 20 -Condition { try { @(& $livePages).Count -eq 1 } catch { $false } }
-            if (-not $edgeUp) { throw 'the headless Edge of the test shows no single page within 20 s' }
-            $holdsFile = Join-Path $liveDir 'holds.jsonl'
-            $liveInterceptor = Start-FetchInterceptor -Port $livePort -Origin $slowOrigin -DelayMs 1500 -ScriptDir (Join-Path $liveDir 'fetch') -HoldsFile $holdsFile -ModulePath $modulePath
-            $liveSocket = New-Object System.Net.WebSockets.ClientWebSocket
-            $liveSocket.Options.Proxy = $null
-            $liveCts = New-Object System.Threading.CancellationTokenSource 30000
-            [void]$liveSocket.ConnectAsync([Uri][string]@(& $livePages)[0].webSocketDebuggerUrl, $liveCts.Token).GetAwaiter().GetResult()
-            $script:liveId = 0
-            function Invoke-LiveCdp {
-                # One command on the test's own connection and the reply to it (the test enables no domain, so no event comes in between).
-                param([string]$Method, [hashtable]$Params = @{})
-                $script:liveId++
-                $bytes = [System.Text.Encoding]::UTF8.GetBytes((@{ id = $script:liveId; method = $Method; params = $Params } | ConvertTo-Json -Compress -Depth 6))
-                [void]$liveSocket.SendAsync([ArraySegment[byte]]::new($bytes), [System.Net.WebSockets.WebSocketMessageType]::Text, $true, $liveCts.Token).GetAwaiter().GetResult()
-                $buffer = New-Object byte[] 65536
-                while ($true) {
-                    $builder = New-Object System.Text.StringBuilder
-                    do {
-                        $received = $liveSocket.ReceiveAsync([ArraySegment[byte]]::new($buffer), $liveCts.Token).GetAwaiter().GetResult()
-                        [void]$builder.Append([System.Text.Encoding]::UTF8.GetString($buffer, 0, $received.Count))
-                    } while (-not $received.EndOfMessage)
-                    $reply = $builder.ToString() | ConvertFrom-Json
-                    if ($null -ne $reply.id -and [int]$reply.id -eq $script:liveId) { return $reply }
-                }
-            }
-            $clock = [Diagnostics.Stopwatch]::StartNew()
-            $heldReply = Invoke-LiveCdp -Method 'Page.navigate' -Params @{ url = ($slowOrigin + '/x') }
-            $heldMs = $clock.ElapsedMilliseconds
-            $title = (Invoke-LiveCdp -Method 'Runtime.evaluate' -Params @{ expression = 'document.title'; returnByValue = $true }).result.result.value
-            Report -Name 'fetch-interceptor-live-holds-its-origin' -Ok ($heldMs -ge 1400 -and $null -eq $heldReply.result.errorText -and $title -ceq 'slow page') -Detail "answered after $heldMs ms, errorText '$($heldReply.result.errorText)', title '$title'"
-            $clock.Restart()
-            $otherReply = Invoke-LiveCdp -Method 'Page.navigate' -Params @{ url = 'https://other.mediastation.invalid/' }
-            $otherMs = $clock.ElapsedMilliseconds
-            Report -Name 'fetch-interceptor-live-lets-another-origin-through' -Ok ($otherMs -lt 1000 -and -not [string]::IsNullOrEmpty([string]$otherReply.result.errorText)) -Detail "answered after $otherMs ms, errorText '$($otherReply.result.errorText)'"
-            $liveHolds = @(Read-FetchHolds -HoldsFile $holdsFile)
-            $liveProblems = @(Get-FetchHoldProblems -Holds $liveHolds -Origin $slowOrigin -Expected 1 -MinHeldMs 1500)
-            Report -Name 'fetch-interceptor-live-holds-file' -Ok ($liveProblems.Count -eq 0) -Detail ("problems [" + ($liveProblems -join '; ') + "], lines " + ($liveHolds | ConvertTo-Json -Compress -Depth 3))
-            Stop-FetchInterceptor -InterceptorPid $liveInterceptor.pid
-            $interceptorGone = Wait-For -Seconds 5 -Condition { $null -eq (Get-Process -Id $liveInterceptor.pid -ErrorAction SilentlyContinue) }
-            Report -Name 'fetch-interceptor-live-stopped' -Ok $interceptorGone -Detail 'the interceptor process is still alive 5 s after Stop-FetchInterceptor'
-            # -BodyFile (ticket 11.9): a second interceptor on the same page answers with the file instead of the default `slow page`; the process of the first one is gone, so its Fetch patterns are gone too.
-            $standInFile = Join-Path $PSScriptRoot 'fixtures\hotfix-standin.html'
-            $bodyHoldsFile = Join-Path $liveDir 'holds-body.jsonl'
-            $liveInterceptor = Start-FetchInterceptor -Port $livePort -Origin $slowOrigin -DelayMs 300 -ScriptDir (Join-Path $liveDir 'fetch-body') -HoldsFile $bodyHoldsFile -ModulePath $modulePath -BodyFile $standInFile
-            $bodyReply = Invoke-LiveCdp -Method 'Page.navigate' -Params @{ url = ($slowOrigin + '/y') }
-            $bodyTitle = (Invoke-LiveCdp -Method 'Runtime.evaluate' -Params @{ expression = 'document.title'; returnByValue = $true }).result.result.value
-            Report -Name 'fetch-interceptor-live-body-file-answers' -Ok ($null -eq $bodyReply.result.errorText -and $bodyTitle -ceq 'hotfix stand-in') -Detail "errorText '$($bodyReply.result.errorText)', title '$bodyTitle'"
-            $bodyScript = [System.IO.File]::ReadAllText((Join-Path $liveDir 'fetch-body\fetch-interceptor.ps1'))
-            Report -Name 'fetch-interceptor-body-file-is-an-optional-parameter' -Ok ($bodyScript -match '\[string\]\$BodyFile = ''''') -Detail 'the interceptor script has no optional $BodyFile parameter'
-        }
-        catch { Report -Name 'fetch-interceptor-live' -Ok $false -Detail $_.Exception.Message }
-        finally {
-            if ($null -ne $liveSocket) { $liveSocket.Abort(); $liveSocket.Dispose() }
-            if ($null -ne $liveInterceptor) { Stop-FetchInterceptor -InterceptorPid $liveInterceptor.pid }
-            # Only what runs on the profile under this test's folder.
-            [void](Stop-ProcessesUnder -Folder $liveDir)
-            Remove-Item -LiteralPath $liveDir -Recurse -Force -ErrorAction SilentlyContinue
-        }
-        Report -Name 'fetch-interceptor-live-cleanup' -Ok (@(Get-ProcessesUnder -Folder $liveDir).Count -eq 0) -Detail 'a process of the live case is still alive'
-    }
+    # The interceptor against a real browser: the 7 cases of $edgeHeadlessCases (Invoke-EdgeHeadlessCases, defined above; ticket 4.6). With -NoDesktop it starts nothing.
+    Invoke-EdgeHeadlessCases
     Report -Name 'window-title-text-no-window' -Ok ((Get-WindowTitleText -Handle ([IntPtr]::Zero)) -ceq '') -Detail 'a zero handle has a title'
     $shellLines = @('{"msg":"start","pid":4243}', '{"msg":"managedShell","data":{"hwnd":1234}}')
     [System.IO.File]::WriteAllText((Join-Path $sinceLog 'mediastation-20260102.jsonl'), ($shellLines -join "`n") + "`n", (New-Object System.Text.UTF8Encoding $false))
