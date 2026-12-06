@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-82"
 remote: "nimbalyst://MED-82"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # L3 Netflix: tytuł, okno modalne i ekran odtwarzania (title, modal, watch-audio-subtitle)

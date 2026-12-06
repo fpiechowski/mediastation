@@ -3,7 +3,7 @@ title: 'L3 Netflix: tytuł, okno modalne i ekran odtwarzania (title, modal, watc
 type: feature
 ticket: '10'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: 'b1259439aa3fa9c2ace91ff57785c879644213e1'
 route: full
 route_source: pinned
