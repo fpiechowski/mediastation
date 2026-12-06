@@ -3,7 +3,7 @@ title: 'Krok npm-test-edge w bramce i w ci.yml, linia EDGE i inwentarz vitest-ed
 type: feature
 ticket: '8'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: '36c599927df9a881e5b7f43c895759da14d443b3'
 route: full
 route_source: pinned

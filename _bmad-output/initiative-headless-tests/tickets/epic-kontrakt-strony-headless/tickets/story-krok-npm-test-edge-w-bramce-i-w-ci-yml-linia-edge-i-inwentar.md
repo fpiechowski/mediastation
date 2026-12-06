@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-80"
 remote: "nimbalyst://MED-80"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Krok npm-test-edge w bramce i w ci.yml, linia EDGE i inwentarz vitest-edge
