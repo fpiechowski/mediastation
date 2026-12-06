@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-73"
 remote: "nimbalyst://MED-73"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Literały transportu hosta w npm run contracts

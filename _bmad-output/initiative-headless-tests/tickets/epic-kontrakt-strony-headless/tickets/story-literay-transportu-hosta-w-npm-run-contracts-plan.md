@@ -3,7 +3,7 @@ title: 'Literały transportu hosta w npm run contracts'
 type: feature
 ticket: '1'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: 'c0290e9e05bb0130d8d603db42bde1f770b34b8e'
 route: full
 route_source: pinned
