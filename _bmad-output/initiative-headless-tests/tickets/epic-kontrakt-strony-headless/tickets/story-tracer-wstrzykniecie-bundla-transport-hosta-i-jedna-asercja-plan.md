@@ -3,14 +3,14 @@ title: "Tracer: wstrzyknięcie bundla, transport hosta i jedna asercja na fixtur
 type: feature
 ticket: '4'
 created: '2026-12-06'
-status: ready-for-dev
+status: built
 baseline_revision: 'ba3f8fcdfdb3b0cd45fafc95cfdba836157676f7'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -78,15 +78,15 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/page/drivers/netflix/fixtures/layout.css` -- nowy arkusz (komentarz bez `//`: AD-19, harness podaje go przez `Fetch`, tylko rozmiar i miejsce): stałe rozmiary i układ dla nagłówka (`nav[data-uia="navigation"]`, `a[data-uia^="nav-"]`, ikona i pole wyszukiwania), rzędów (`[data-uia^="carousel-row-section"]`, `[data-uia="carousel-scroller"]` jako `flex`), kart (`a[data-uia$="-card"]`, 240×135, `flex: none`), przycisków (`button`, `[role="button"]`, `[data-uia^="carousel-hawkins-"]`) i pól (`input`); pierwsza karta rzędu mieści się w oknie 756 px. Wzór w Design Notes. -- verify (1), (2).
-- [ ] `web/page/drivers/netflix/fixtures/screens.json` -- tablica 19 obiektów `{ "file", "screen", "probe" }` w porządku nazw plików, wartości z tabeli w Design Notes. -- verify (3).
-- [ ] `web/page/drivers/screens-list.ts` -- czysta funkcja `screensListProblems(list: unknown, htmlFiles: readonly string[], screenNames: readonly string[]): string[]` (reguły z wiersza `screens.json` macierzy), komentarz AD-19. -- verify (3).
-- [ ] `web/page/drivers/netflix/screens-json.test.ts` -- czyta `fixtures/screens.json`, listę `*.html` z `fixtures/` (`node:fs`) i enum z `contracts/schema/page-screen.schema.json`; asercje: lista problemów pusta, 19 wpisów = liczba plików HTML; przypadki ujemne z macierzy na kopiach listy. -- verify (3).
-- [ ] `web/page/drivers/netflix/fixture-guard.test.ts` -- pliki `layout.css` i `screens.json` leżące bezpośrednio w folderze `fixtures` wychodzą z listy plików HTML (zamknięta lista dwóch nazw, AD-19); nowy przypadek: każdy `layout.css` pod `drivers/*/fixtures/` nie ma `url(`, `@import` ani `//`. Pozostałe reguły bez zmian. -- strażnik zostaje zielony i dalej łapie inny plik w `fixtures/`.
-- [ ] `web/tsconfig.json` -- `exclude` dostaje `page/drivers/netflix/screens-json.test.ts`. -- `typecheck` bez `@types/node`.
-- [ ] `web/page/edge/harness.ts` -- zmiany z Always i Code Map: odczyt `host-literals.json` i `runtime.js` (ścieżki przez `new URL(..., import.meta.url)`), `trustedKeys` klienta, binding i jego ponowienie, `buildInitScript`, rejestr skryptu w `openFixture`, `fixturesDir`, `<link>` i `fulfill` arkusza, `messages`/`waitMessage`, `deliver`/`sendAction`, `trustedKey` z `dispatchedKeys`/`rejectedKeys`, `settle` w `EdgeRun`; komentarz nagłówka: wstrzyknięcie i transport jak w hoście (AD-7, AD-19), skąd literały. -- verify (1), (4).
-- [ ] `web/page/edge/harness.edge.test.ts` -- (a) przypadek fixture'u: dwa `fulfill` (dokument `Document` i arkusz `Stylesheet` `https://www.netflix.com/__ms-l3/layout.css`), reszta asercji bez zmian; (b) nowy `describe` źródeł (bez Edge): tekst `harness.ts` nie zawiera `deliver.prefix`, `deliver.suffix`, `dispatchEvent(`, `windowsVirtualKeyCode`, `nativeVirtualKeyCode` ani żadnej nazwy z `trustedPageKeys` w cudzysłowie `'`, `"` lub `` ` ``; `deliver.suffix` zawiera `'${DELIVER_EVENT}'`; `BrowserLaunch.cs` zawiera `PageConfigParameter = "__msPageConfig"`, linię szablonu `$"(function ({PageConfigParameter}) {{\n{runtimeSource}\n}})({config});"` i klucze configu w kolejności `["binding"]`, `["deliverEvent"]`, `["service"]`, `["driverVersion"]`, `["pointer"]`; `PageMessages.cs` ma `BindingName = "${BINDING_NAME}"`; `buildInitScript('// banner\n(() => { go(__msPageConfig); })();\n', { service: 'netflix', driverVersion: '0.0.0' })` równa się golden z `BrowserHostTests.Launch.cs:38`. -- verify (1).
-- [ ] `web/page/edge/netflix.edge.test.ts` -- nowy plik, `close()` w `afterEach`, katalog tymczasowy usuwany: wspólna funkcja `observeBrowseRing(run, fixturesDir?)` (otwiera `browse.html`, czeka `screen`, `sendAction('right')`, czeka `actionResult` z `id`, zwraca ekran, wynik `deliver`, `target`, opis elementu z ringiem i wynik predykatu); przypadki macierzy: tracer, bez arkusza (`cpSync` katalogu fixture'ów bez `layout.css`), `trustedKey` (bodziec: `run.cdp.evaluate` woła `window.__msBridge(...)` jak strona; nasłuch `keydown` w stronie zapisuje `code`; czekanie przez `waitMessage` i `settle`). -- verify (1), (2), (4).
+- [x] `web/page/drivers/netflix/fixtures/layout.css` -- nowy arkusz (komentarz bez `//`: AD-19, harness podaje go przez `Fetch`, tylko rozmiar i miejsce): stałe rozmiary i układ dla nagłówka (`nav[data-uia="navigation"]`, `a[data-uia^="nav-"]`, ikona i pole wyszukiwania), rzędów (`[data-uia^="carousel-row-section"]`, `[data-uia="carousel-scroller"]` jako `flex`), kart (`a[data-uia$="-card"]`, 240×135, `flex: none`), przycisków (`button`, `[role="button"]`, `[data-uia^="carousel-hawkins-"]`) i pól (`input`); pierwsza karta rzędu mieści się w oknie 756 px. Wzór w Design Notes. -- verify (1), (2).
+- [x] `web/page/drivers/netflix/fixtures/screens.json` -- tablica 19 obiektów `{ "file", "screen", "probe" }` w porządku nazw plików, wartości z tabeli w Design Notes. -- verify (3).
+- [x] `web/page/drivers/screens-list.ts` -- czysta funkcja `screensListProblems(list: unknown, htmlFiles: readonly string[], screenNames: readonly string[]): string[]` (reguły z wiersza `screens.json` macierzy), komentarz AD-19. -- verify (3).
+- [x] `web/page/drivers/netflix/screens-json.test.ts` -- czyta `fixtures/screens.json`, listę `*.html` z `fixtures/` (`node:fs`) i enum z `contracts/schema/page-screen.schema.json`; asercje: lista problemów pusta, 19 wpisów = liczba plików HTML; przypadki ujemne z macierzy na kopiach listy. -- verify (3).
+- [x] `web/page/drivers/netflix/fixture-guard.test.ts` -- pliki `layout.css` i `screens.json` leżące bezpośrednio w folderze `fixtures` wychodzą z listy plików HTML (zamknięta lista dwóch nazw, AD-19); nowy przypadek: każdy `layout.css` pod `drivers/*/fixtures/` nie ma `url(`, `@import` ani `//`. Pozostałe reguły bez zmian. -- strażnik zostaje zielony i dalej łapie inny plik w `fixtures/`.
+- [x] `web/tsconfig.json` -- `exclude` dostaje `page/drivers/netflix/screens-json.test.ts`. -- `typecheck` bez `@types/node`.
+- [x] `web/page/edge/harness.ts` -- zmiany z Always i Code Map: odczyt `host-literals.json` i `runtime.js` (ścieżki przez `new URL(..., import.meta.url)`), `trustedKeys` klienta, binding i jego ponowienie, `buildInitScript`, rejestr skryptu w `openFixture`, `fixturesDir`, `<link>` i `fulfill` arkusza, `messages`/`waitMessage`, `deliver`/`sendAction`, `trustedKey` z `dispatchedKeys`/`rejectedKeys`, `settle` w `EdgeRun`; komentarz nagłówka: wstrzyknięcie i transport jak w hoście (AD-7, AD-19), skąd literały. -- verify (1), (4).
+- [x] `web/page/edge/harness.edge.test.ts` -- (a) przypadek fixture'u: dwa `fulfill` (dokument `Document` i arkusz `Stylesheet` `https://www.netflix.com/__ms-l3/layout.css`), reszta asercji bez zmian; (b) nowy `describe` źródeł (bez Edge): tekst `harness.ts` nie zawiera `deliver.prefix`, `deliver.suffix`, `dispatchEvent(`, `windowsVirtualKeyCode`, `nativeVirtualKeyCode` ani żadnej nazwy z `trustedPageKeys` w cudzysłowie `'`, `"` lub `` ` ``; `deliver.suffix` zawiera `'${DELIVER_EVENT}'`; `BrowserLaunch.cs` zawiera `PageConfigParameter = "__msPageConfig"`, linię szablonu `$"(function ({PageConfigParameter}) {{\n{runtimeSource}\n}})({config});"` i klucze configu w kolejności `["binding"]`, `["deliverEvent"]`, `["service"]`, `["driverVersion"]`, `["pointer"]`; `PageMessages.cs` ma `BindingName = "${BINDING_NAME}"`; `buildInitScript('// banner\n(() => { go(__msPageConfig); })();\n', { service: 'netflix', driverVersion: '0.0.0' })` równa się golden z `BrowserHostTests.Launch.cs:38`. -- verify (1).
+- [x] `web/page/edge/netflix.edge.test.ts` -- nowy plik, `close()` w `afterEach`, katalog tymczasowy usuwany: wspólna funkcja `observeBrowseRing(run, fixturesDir?)` (otwiera `browse.html`, czeka `screen`, `sendAction('right')`, czeka `actionResult` z `id`, zwraca ekran, wynik `deliver`, `target`, opis elementu z ringiem i wynik predykatu); przypadki macierzy: tracer, bez arkusza (`cpSync` katalogu fixture'ów bez `layout.css`), `trustedKey` (bodziec: `run.cdp.evaluate` woła `window.__msBridge(...)` jak strona; nasłuch `keydown` w stronie zapisuje `code`; czekanie przez `waitMessage` i `settle`). -- verify (1), (2), (4).
 
 **Acceptance Criteria:**
 - Given ALDER z Edge 158, `npm ci`, `npm run contracts`, when w `web/` biegnie `npm run test:edge`, then kod 0, każdy test `passed`, 0 `skipped`/`todo`, wynik ma przypadek tracera na `browse` (ekran `browse`, ring na widocznej karcie), przypadek bez arkusza i przypadek `trustedKey`, a po biegu żaden `msedge.exe` z `ms-l3-edge-` w linii poleceń nie żyje.
@@ -97,9 +97,46 @@ deferred: []
 
 ## Implementation Notes
 
+- Dev (2026-12-06, ALDER, baza `ba3f8fc`, `bmad-build-auto` route `full`, implementacja w tej sesji). Pliki: `web/page/edge/harness.ts` (binding, wstrzyknięcie, transport `deliver`/`sendAction`, `trustedKey`, arkusz, `messages`/`waitMessage`/`settle`), `harness.edge.test.ts` (dwa `fulfill`, `describe` źródeł, brak plików), nowy `netflix.edge.test.ts` (tracer, bez arkusza, drugi fixture w biegu, `trustedKey`), `fixtures/layout.css`, `fixtures/screens.json` (19 wpisów), `drivers/screens-list.ts`, `netflix/screens-json.test.ts`, `fixture-guard.test.ts` (wyjątek dwóch nazw, strażnik arkusza), `tsconfig.json` (`exclude`).
+- Odkrycie (bodziec `trustedKey`): runtime połyka klawisze nawigacji na `body` (`page/runtime/raw-keys.ts`, `stopImmediatePropagation` w capture na `window`) i przepuszcza je nad polem tekstowym. Strona nie dostaje więc `keydown` ze `Space` na `body`. Test daje fokus polu szukania (`input`) i tam obserwuje `keydown` i `keyup` z `code === 'Space'`. Headless Edge dostarczył klawisz bez `Emulation.setFocusEmulationEnabled` (sprawdzone sondą, plik usunięty), więc harness tego nie wysyła. Wiersz macierzy „strona dostaje `keydown`” jest spełniony w tej postaci (decyzja 2026-12-06 (auto), dev).
+- `harness.ts` nie zawiera tekstów `deliver.prefix`/`deliver.suffix` (destrukturyzacja `prefix`/`suffix`), bo test źródeł szuka ich w pliku. `buildInitScript` bierze `service` i `driverVersion` z `manifest.json` drivera.
+- Różnica AD-19 i drzewa: AD-19 podaje `web/contracts/host/host-literals.json`; drzewo ma ten folder (`web/contracts/host/`, poza git, pisze go `npm run contracts`), więc ścieżka jest zgodna. Brak różnicy do zgłoszenia.
+- Nowe wpisy DW: brak.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-06 — Review pass
+- verdicts: 27 rows (findings of the four lenses with the same claim are one row) — high 0, medium 0, low 23, false 4, maybe-false 0
+- findings (lensy: blind-hunter BH, edge-case-hunter EC, verification-gap VG, intent-alignment IA); 7 patched, 20 rejected:
+  - `[low]` `[patch]` VG: `keyUp` nie jest obserwowany po stronie strony — dodany nasłuch `keyup` i asercja `['Space']` w `netflix.edge.test.ts`.
+  - `[low]` `[patch]` VG: drugi `openFixture` w biegu nietestowany — dodany przypadek: dwa fixture'y, `deliver` daje `handled` (podwójny runtime dałby `duplicate`), jedna `actionResult`.
+  - `[low]` `[patch]` EC: `null` jako payload bindingu trafia na `messages` — teraz idzie na `errors`, a `messages` zawiera tylko obiekty.
+  - `[low]` `[patch]` BH: nagłówek `layout.css` obiecuje więcej, niż sprawdza strażnik — komentarz opisuje to, co strażnik odrzuca.
+  - `[low]` `[patch]` BH, EC: tytuł testu „co najmniej jeden fixture z `probe`” przesadza — przemianowany na „marks `browse.html`”.
+  - `[low]` `[patch]` BH: dodatki w `fixture-guard.test.ts` po polsku, a kod i komentarze mają być po angielsku — przetłumaczone.
+  - `[low]` `[patch]` IA: `driverVersion: '0.0.0'` wpisany na sztywno w teście tracera — czytany z `manifest.json`.
+  - `[low]` `[reject]` VG: testy „źródła zgodne z hostem” i czyste funkcje biegną tylko w `npm run test:edge`, żadna bramka tego nie uruchamia — ticket mówi „nie dodaje kroku bramki (ticket 8)” i dopuszcza „test harnessu”; przeniesienie do `npm test` wymaga `server.fs.allow` w `vitest.config.ts` (poza zakresem planu). Krok `npm-test-edge` dodaje ticket 8.
+  - `[low]` `[reject]` BH, EC: `waitMessage` zwraca stare wiadomości po drugim `openFixture`, `messages` nie jest czyszczone — zachowanie opisane w komentarzu API („także z przed wywołania”); test drugiego fixture'u wybiera po `id` i liczy `hello`.
+  - `[low]` `[reject]` EC: zepsuty albo niepełny `host-literals.json` daje surowy `SyntaxError` — plik pisze `npm run contracts`, nikt go nie edytuje; brak pliku jest obsłużony.
+  - `[low]` `[reject]` EC, BH: `withLayoutLink` pod `<body` w komentarzu albo przy doctype bez `<body` — fixture'y są oczyszczone, każdy ma `<body`, a test na kopii bez arkusza nie zależy od tego; fix dodaje gałąź bez znanego wywołania.
+  - `[low]` `[reject]` EC: `keyUp` idzie mimo błędu `keyDown` — host wysyła parę tak samo (dwa `SendAsync` bez czekania, `BrowserHost.TrustedKeys.cs:70-72`), plan mówi „jeden po drugim”.
+  - `[low]` `[reject]` EC: `deliver(undefined)` i względny `url` w `openFixture` dają mało czytelny błąd — wywołują to tylko testy, błąd jest głośny.
+  - `[low]` `[reject]` BH, EC: strażnik arkusza nie łapie `opacity: 0`, `width: 0`, ucieczek CSS, a `//` i `visibility` mogą dawać fałszywe trafienia — lista reguł jest z planu i ticketu (AD-19), `layout.css` ma jeden autor, a fałszywe trafienia nie występują (komentarz bez `//`).
+  - `[low]` `[reject]` BH, IA: asercja „czerwono bez arkusza” to złożony predykat, nie sama szerokość 0 — przypadek sprawdza też, że żądanie arkusza dostało `fail`; plan mówi „predykat daje `false`” (macierz).
+  - `[low]` `[reject]` BH, VG, EC: `screen` z `screens.json` jest sprawdzany względem drivera tylko dla `browse.html` — wartości wzięte z `screens.test.ts:41-56` (9 plików bazowych); `login.html` → `error` jest rozstrzygnięte `(auto)` w Design Notes; tickety 9–11 sprawdzą ekrany w L3.
+  - `[low]` `[reject]` BH: stałe `BINDING_NAME`, `DELIVER_EVENT`, `PAGE_CONFIG_PARAMETER` i `pointer: 'blocked'` skopiowane, a testy pilnują ich tekstem z C# — wybór planu (Design Notes, „wrapper nie jest w `host-literals.json`”), dryf łapie test źródeł.
+  - `[false]` `[reject]` BH: wyścig bindingu przy pierwszym `hello` — most strony kolejkuje i ponawia co 50 ms (`bridge.ts` `RETRY_MS`), host działa tak samo; test `hello` przechodzi w każdym biegu.
+  - `[false]` `[reject]` BH, EC: brak spacji w `tsconfig.json` — wpis ma spację po przecinku, jak reszta.
+  - `[false]` `[reject]` BH: `dispatchedKeys` to zapis zamiaru, nie dostarczenia — plan żąda rejestru synchronicznie w słuchaczu; dostarczenie dowodzi `keydown`/`keyup` w stronie.
+  - `[false]` `[reject]` IA: ekran `screen` bywa zgłoszony przed `action` — macierz planu: `hello` i `screen`, potem `action`; intencja (ekran `browse` i ring) jest spełniona.
+  - `[low]` `[reject]` EC: wielkość liter nazw plików w `screens-list.ts` — `htmlFiles` z dysku porównywane dokładnie, a fixture-guard wymaga małych liter w praktyce.
+  - `[low]` `[reject]` BH: `toHaveLength(19)` zbędne obok `htmlFiles.length` — ticket (verify 3) żąda 19 wprost.
+  - `[low]` `[reject]` IA: `npm run test:edge` nie robi `npm run contracts` — skutek opisany w Design Notes, brak pliku daje czytelny błąd z poleceniem.
+  - `[low]` `[reject]` IA, BH: `probe` bez udokumentowanej podstawy i bez `$schema` w `screens.json` — podstawa jest w tabeli Design Notes planu; `$schema` zmieniłoby dozwolone pola (macierz: „bez innych pól”).
+  - `[low]` `[reject]` IA: widoczność sprawdza tylko poziome granice, krycie i `opacity` nie — reguła z planu (`isInView` drivera, `height > 0`, `visibility`).
+  - `[low]` `[reject]` IA: `fixture-guard` i `screens-list.ts` poza listą ticketu — plan listuje oba w zadaniach.
 
 ## Design Notes
 
@@ -162,7 +199,22 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home), sprawdzona 2026-12-06 w sesj
 
 ## Auto Run Result
 
-Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ALDER (B760 Pro RS/D4, Windows 11 Home), baza `ba3f8fcdfdb3b0cd45fafc95cfdba836157676f7`, 2026-12-06.
+Status: built. Etap dev (bmad-build-auto, route `full`, review `thorough`), ALDER (B760 Pro RS/D4, Windows 11 Home), baza `ba3f8fcdfdb3b0cd45fafc95cfdba836157676f7`, 2026-12-06.
+
+- Zmiana: harness L3 wstrzykuje bundle jak host (`Page.addScriptToEvaluateOnNewDocument` z wrapperem `BuildInitScript`, `Runtime.addBinding` po bramie i po każdej nawigacji głównej ramki), dostarcza koperty przez `deliver` z literałami z `host-literals.json`, odpowiada na `trustedKey` tylko klawiszami z `trustedPageKeys`, podaje `layout.css` przez `Fetch`. Nowy `screens.json` (19 wpisów) z testem i funkcją `screensListProblems`; tracer na `browse` (ekran `browse`, ring na widocznej karcie) i przypadek bez arkusza (czerwony predykat).
+- Pliki: `web/page/edge/harness.ts`, `web/page/edge/harness.edge.test.ts`, `web/page/edge/netflix.edge.test.ts` (nowy), `web/page/drivers/netflix/fixtures/layout.css` (nowy), `fixtures/screens.json` (nowy), `web/page/drivers/screens-list.ts` (nowy), `web/page/drivers/netflix/screens-json.test.ts` (nowy), `fixture-guard.test.ts`, `web/tsconfig.json`; plan.
+- Review: 4 lensy, 27 wierszy w Review Triage Log; 7 poprawek (patch, wszystkie low), 20 odrzuconych z powodem w logu; 0 odroczonych (`deferred: []`), brak wpisów DW, brak placeholderów `DW-NEW-4.4-<k>`. `followup_review_recommended: false` (0 poprawek `high`, 0 `medium`).
+- Weryfikacja (ALDER; logi w `%TEMP%\mediastation-briefs\`; bieg na `d14243c` + niezacommitowana zmiana, commit zmiany jest w handoffie; wszystkie pozycje żywe `not-applicable`, powód `live checks off`):
+  - `npm run test:edge` w `web/`: kod 0, 2 pliki, 17 testów passed, 0 skipped (`4.4-dev-test-1.log` czerwony `trustedKey`, patrz niżej; `4.4-dev-test-2.log` kod 0, 17 passed, 10 s, `EDGE version=158.0.4370.61`). Po poprawkach review: `4.4-dev-test-5.log` kod 0, 18 passed, i `4.4-dev-test-7.log` kod 0, 18 passed, 0 skipped. Procesy `msedge.exe` z `ms-l3-edge-` po biegu: 0.
+  - `4.4-dev-test-1.log`: 1 czerwony test, `L3 tracer: the trusted keys of the page > sends input only for the keys of the host list` (runtime połyka `Space` na `body`, patrz Implementation Notes); poprawiony w teście, bieg 2 zielony.
+  - `npm test` w `web/`: `4.4-dev-test-3.log` kod 0, 64 pliki, 2477 testów passed, 0 trafień `edge.test`. Po poprawkach: `4.4-dev-test-6.log` kod 1, czerwony `fixture-guard.test.ts > ... layout.css niesie tylko rozmiar i miejsce` (nowy komentarz w `layout.css` zawierał słowo `visibility`; poprawiony), `4.4-dev-test-8.log` kod 0, 64 pliki, 2477 passed, 0 trafień `edge.test`.
+  - `npm run typecheck` w `web/`: kod 0 (przed i po poprawkach).
+  - `git grep -nF -e "const d={json:" -e "dispatchEvent(" -e "windowsVirtualKeyCode" -- web/page/edge/harness.ts`: kod 1 (brak trafień). `grep` skip/todo/`import.meta.env`/`NODE_ENV` w `web/page/edge` i `web/page/drivers`: brak trafień.
+  - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.4`: `4.4-dev-test-4.log`, kod 0, 1217 s, `GATE PASS` (dotnet-test z `--filter "Category!=Desktop"` w kroku bramki; bieg przed poprawkami review, które zmieniły tylko pliki `web/page` i nie dotykają C#). Po poprawkach powtórzone kroki `npm test`, `typecheck`, `test:edge` osobno (wyżej).
+- Matrix Test Audit: tracer na `browse` i bez arkusza i `trustedKey` (spoza listy, z listy) w `netflix.edge.test.ts`; brak plików w `harness.edge.test.ts`; `screens.json` w `screens-json.test.ts` (z przypadkami ujemnymi) — każdy bieg zielony.
+- Ryzyka resztkowe: testy zgodności harnessu z hostem (źródła C#, golden) biegną tylko w `npm run test:edge`, a krok bramki `npm-test-edge` dodaje ticket 8; `screen` wpisów innych niż `browse.html` nie jest porównywany z driverem (tickety 9–11).
+
+Etap plan (poprzedni wpis): Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ALDER (B760 Pro RS/D4, Windows 11 Home), baza `ba3f8fcdfdb3b0cd45fafc95cfdba836157676f7`, 2026-12-06.
 
 - Plan sprawdzony wobec standardu „Ready for Development”: zadania z plikiem i działaniem, kolejność według zależności (pliki fixture'ów razem ze zmianą strażnika), AC w Given/When/Then na `npm run test:edge`, `npm test`, `typecheck`, `git grep` i bramce, bez TBD.
 - Ticket sprawdzony wobec AD-19, AD-20 i AD-22 na master: zgodny. AD-19 nie podaje adresu arkusza, wartości `screen` dla pliku, którego driver nie rozpoznaje (`login.html`), ani źródła wrappera `BuildInitScript` dla harnessu; plan rozstrzyga te punkty jako `(auto)` w Design Notes. Ścieżka `web/contracts/host/host-literals.json` z AD-19 jest zgodna z drzewem: eksport 4.1 pisze tam plik (`SchemaExportTests.cs:57-59`), folder jest poza git (`.gitignore:7`) i powstaje po `npm run contracts`.
