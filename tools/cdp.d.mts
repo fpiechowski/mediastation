@@ -34,7 +34,8 @@ export interface CdpSocket {
 }
 
 export class Cdp {
-  static open(url: string, mode: CdpMode, options?: CdpOptions): Promise<Cdp>;
+  /** `timeoutMs` rejects an open whose handshake does not end in time and asks its socket to close. */
+  static open(url: string, mode: CdpMode, options?: CdpOptions, limits?: { timeoutMs?: number }): Promise<Cdp>;
   constructor(ws: CdpSocket, mode: CdpMode, options?: CdpOptions);
   readonly mode: CdpMode;
   readonly closed: Promise<void>;

@@ -52,7 +52,9 @@ function isGatePattern(entry) {
 }
 
 export class Cdp {
-  static open(url, mode, options = {}) {
+  // `timeoutMs` rejects an open whose handshake does not end in time and asks the socket to close, so no late client opens.
+  // A socket that closes before `open` rejects too; without a limit the open waits for `open`, `error` or `close`.
+  static open(url, mode, options = {}, { timeoutMs } = {}) {
     try {
       checkModeAndOptions(mode, options);
     } catch (error) {
@@ -61,8 +63,21 @@ export class Cdp {
     return new Promise((done, fail) => {
       const ws = new WebSocket(url);
       const cdp = new Cdp(ws, mode, options);
-      ws.addEventListener('open', () => done(cdp));
-      ws.addEventListener('error', () => fail(new Error('ws error')));
+      let timer = null;
+      const settle = (run) => (value) => {
+        if (timer !== null) clearTimeout(timer);
+        run(value);
+      };
+      ws.addEventListener('open', () => settle(done)(cdp));
+      ws.addEventListener('error', () => settle(fail)(new Error('ws error')));
+      ws.addEventListener('close', () => settle(fail)(new Error('ws closed before open')));
+      if (typeof timeoutMs === 'number') {
+        timer = setTimeout(() => {
+          timer = null;
+          fail(new Error(`cdp: the socket did not open in ${timeoutMs} ms`));
+          ws.close();
+        }, timeoutMs);
+      }
     });
   }
 

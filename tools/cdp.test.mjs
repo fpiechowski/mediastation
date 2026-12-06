@@ -310,6 +310,39 @@ test('Cdp.open: a missing mode and a mode outside the list reject before a socke
   });
 });
 
+// A server that takes the upgrade request and then either stays silent (`silent`) or drops the connection (`drop`).
+async function withStalledServer(behavior, run) {
+  const sockets = new Set();
+  const server = createServer();
+  server.on('upgrade', (_req, socket) => {
+    sockets.add(socket);
+    socket.on('error', () => {});
+    if (behavior === 'drop') socket.destroy();
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    await run(`ws://127.0.0.1:${server.address().port}/`);
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+  }
+}
+
+test('Cdp.open: timeoutMs rejects a handshake that never ends', async () => {
+  await withStalledServer('silent', async (url) => {
+    const started = Date.now();
+    await assert.rejects(Cdp.open(url, 'fixture', {}, { timeoutMs: 200 }), /did not open in 200 ms/);
+    assert.ok(Date.now() - started < 5_000);
+  });
+});
+
+test('Cdp.open: a connection that closes before the handshake ends rejects the open', async () => {
+  await withStalledServer('drop', async (url) => {
+    await assert.rejects(Cdp.open(url, 'fixture'), /ws (error|closed before open)/);
+  });
+});
+
 test('Cdp.open, account-manual: an ordinary command goes through and is answered; Runtime.enable and Input.* never reach the server', async () => {
   await withServer(async (server) => {
     server.answers.set('Page.navigate', { frameId: 'F1' });

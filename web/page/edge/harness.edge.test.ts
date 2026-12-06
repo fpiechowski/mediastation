@@ -134,6 +134,16 @@ describe('L3 harness: a start that cannot work is a failure, and it cleans up', 
     expect(readdirSync(root)).toEqual([]);
   });
 
+  it('refuses a limit that is not a positive number, and a process list without a folder, before Edge starts', async () => {
+    const root = newRoot();
+    for (const bad of [Number.NaN, -1, 0, Number.POSITIVE_INFINITY]) {
+      await expect(launchEdge({ tempRoot: root, processesTimeoutMs: bad }), String(bad)).rejects.toThrow(/processesTimeoutMs must be a positive number/);
+    }
+    expect(readdirSync(root)).toEqual([]);
+    expect(() => edgeProcessesOf('')).toThrow(/folder is required/);
+    expect(() => edgeProcessesOf('  ')).toThrow(/folder is required/);
+  });
+
   it('rejects a process that exits before DevToolsActivePort, with its exit code', async () => {
     const root = newRoot();
     await expect(launchEdge({ edgePath: process.execPath, tempRoot: root })).rejects.toThrow(/exited \(code \d+.*DevToolsActivePort/);

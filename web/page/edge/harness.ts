@@ -113,9 +113,13 @@ export function edgeArguments(profileDir: string): string[] {
 
 /** The `msedge.exe` processes whose command line holds `dir` (case does not matter), each with its `MainWindowHandle`. */
 export function edgeProcessesOf(dir: string): EdgeProcess[] {
+  // An empty folder would match every msedge.exe of the machine, and the cleanup kills what this list gives.
+  if (dir.trim() === '') throw new Error('edgeProcessesOf: the folder is required');
   const script = [
+    // A failed query must fail the call: an empty list would read as "no process stays".
+    "$ErrorActionPreference = 'Stop'",
     '$d = $env:MS_L3_RUN_DIR',
-    "$found = @(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($d, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object {",
+    "$found = @(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" -ErrorAction Stop | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf($d, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | ForEach-Object {",
     '  $w = 0; $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; if ($p) { $w = [int64]$p.MainWindowHandle }',
     '  [pscustomobject]@{ pid = [int]$_.ProcessId; window = $w } })',
     'ConvertTo-Json -InputObject $found -Compress',
@@ -127,7 +131,7 @@ export function edgeProcessesOf(dir: string): EdgeProcess[] {
 
 function killTree(pid: number): void {
   try {
-    execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true, timeout: 10_000 });
   } catch {
     // The process is gone already, or taskkill could not reach it; the check of the process list after it decides.
   }
@@ -140,6 +144,10 @@ function message(error: unknown): string {
 /** Starts headless Edge and returns the run. A failure of any step cleans up the process and the folder before it throws. */
 export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeRun> {
   const limits = { ...DEFAULTS, ...Object.fromEntries(Object.entries(options).filter(([key, value]) => key in DEFAULTS && value !== undefined)) } as typeof DEFAULTS;
+  // A limit that is not a positive number would never expire (NaN) or skip a wait: refuse it before anything starts.
+  for (const [key, value] of Object.entries(limits)) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error(`launchEdge: ${key} must be a positive number (got ${String(value)})`);
+  }
   // The path is checked before the folder of the run exists, so a missing Edge leaves nothing behind.
   const edgePath = options.edgePath === undefined ? findEdge() : options.edgePath;
   if (!existsSync(edgePath)) throw new Error(`msedge.exe not found: ${edgePath}`);
@@ -192,8 +200,16 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     pendingCalls.add(tracked);
     void tracked.then(() => pendingCalls.delete(tracked));
   };
+  // Each call has its own limit, but a page that keeps sending requests adds new ones: the wait as a whole has a limit too.
   const settle = async (): Promise<void> => {
-    while (pendingCalls.size > 0) await Promise.allSettled([...pendingCalls]);
+    const until = Date.now() + limits.loadTimeoutMs;
+    while (pendingCalls.size > 0) {
+      const left = until - Date.now();
+      if (left <= 0) throw new Error(`${pendingCalls.size} calls of the harness still wait for an answer after ${limits.loadTimeoutMs} ms`);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.allSettled([...pendingCalls]), new Promise<void>((done) => (timer = setTimeout(done, left)))]);
+      clearTimeout(timer);
+    }
   };
 
   const shutdown = async (): Promise<void> => {
@@ -209,30 +225,39 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       }
     }
     if (!asked || !(await waitExit(limits.exitTimeoutMs))) {
-      if (exitInfo === null) killTree(child.pid as number);
+      // A spawn that failed has no pid and nothing to kill.
+      if (exitInfo === null && child.pid !== undefined) killTree(child.pid);
       if (!(await waitExit(limits.exitTimeoutMs))) problems.push(`the Edge process ${child.pid} did not exit`);
     }
     if (cdp !== null) cdp.close();
     // The child processes of Edge may outlive the main one for a moment: wait for the list of the processes of this profile.
-    let alive: EdgeProcess[] = [];
+    // From half of the limit on, every process still on the list is killed on each pass; at the deadline once more.
+    let alive: EdgeProcess[] | null = null;
+    let listError: unknown = null;
+    const halfway = Date.now() + limits.processesTimeoutMs / 2;
     const deadline = Date.now() + limits.processesTimeoutMs;
-    let killed = false;
     for (;;) {
       try {
         alive = edgeProcessesOf(runDir);
+        listError = null;
       } catch (error) {
-        // The list is unknown: say so, and still remove the folder below.
-        problems.push(`the list of Edge processes of ${runDir} failed: ${message(error)}`);
-        break;
+        // A failed list is unknown, not empty: try again until the deadline.
+        alive = null;
+        listError = error;
       }
-      if (alive.length === 0 || Date.now() >= deadline) break;
-      if (!killed && Date.now() >= deadline - limits.processesTimeoutMs / 2) {
-        for (const stray of alive) killTree(stray.pid);
-        killed = true;
-      }
+      if (alive !== null && alive.length === 0) break;
+      const late = Date.now() >= deadline;
+      if (alive !== null && (late || Date.now() >= halfway)) for (const stray of alive) killTree(stray.pid);
+      if (late) break;
       await pause(200);
     }
-    if (alive.length > 0) problems.push(`msedge.exe processes of ${runDir} stay: ${alive.map((stray) => stray.pid).join(', ')}`);
+    if (alive === null) {
+      problems.push(`the list of Edge processes of ${runDir} failed: ${message(listError)}`);
+      // The list never answered: kill the tree of the main process again before the folder is removed.
+      if (child.pid !== undefined) killTree(child.pid);
+    } else if (alive.length > 0) {
+      problems.push(`msedge.exe processes of ${runDir} stay: ${alive.map((stray) => stray.pid).join(', ')}`);
+    }
     rmSync(runDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     if (existsSync(runDir)) problems.push(`the folder of the run stays: ${runDir}`);
     if (problems.length > 0) throw new Error(`Edge cleanup failed: ${problems.join('; ')}`);
@@ -250,7 +275,13 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         throw new Error(`Edge exited (code ${info.code}${info.error === undefined ? '' : `, ${message(info.error)}`}) before DevToolsActivePort appeared: ${edgePath}`);
       }
       if (existsSync(portFile)) {
-        const lines = readFileSync(portFile, 'utf8').split(/\r?\n/);
+        let text = '';
+        try {
+          text = readFileSync(portFile, 'utf8');
+        } catch {
+          // Edge may still hold the file while it writes it: read it again on the next pass.
+        }
+        const lines = text.split(/\r?\n/);
         if (lines.length >= 2 && /^\d+$/.test(lines[0] ?? '') && Number(lines[0]) > 0) {
           port = Number(lines[0]);
           break;
@@ -265,8 +296,14 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     let selected: { id: string; type: string; url: string; webSocketDebuggerUrl?: string };
     let knownPages: string[];
     for (;;) {
+      if (exitInfo !== null) {
+        const info = exitInfo as NonNullable<typeof exitInfo>;
+        throw new Error(`Edge exited (code ${info.code}) before a page target appeared in /json/list`);
+      }
       try {
-        const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(limits.targetTimeoutMs) })).json()) as Array<{ id: string; type: string; url: string; webSocketDebuggerUrl?: string }>;
+        // One request may use only the time left, so the whole wait stays within its limit.
+        const signal = AbortSignal.timeout(Math.max(1, targetDeadline - Date.now()));
+        const list = (await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal })).json()) as Array<{ id: string; type: string; url: string; webSocketDebuggerUrl?: string }>;
         selected = selectPageTarget(list);
         knownPages = list.filter((target) => target.type === 'page').map((target) => target.id);
         if (selected.webSocketDebuggerUrl === undefined) throw new Error('the page target has no webSocketDebuggerUrl');
@@ -280,17 +317,8 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     // Every call has a time limit: a stalled Edge must reach the cleanup below, not hang the start.
     const startLimit = { timeoutMs: limits.targetTimeoutMs };
     const callLimit = { timeoutMs: limits.loadTimeoutMs };
-    let openTimer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      cdp = await Promise.race([
-        Cdp.open(selected.webSocketDebuggerUrl, 'fixture'),
-        new Promise<never>((_done, fail) => {
-          openTimer = setTimeout(() => fail(new Error(`the CDP socket did not open in ${limits.targetTimeoutMs} ms`)), limits.targetTimeoutMs);
-        }),
-      ]);
-    } finally {
-      clearTimeout(openTimer);
-    }
+    // The limit of the open asks its own socket to close, so no late client opens after the open lost to the limit.
+    cdp = await Cdp.open(selected.webSocketDebuggerUrl, 'fixture', {}, { timeoutMs: limits.targetTimeoutMs });
 
     // Listeners first, before the command that the events answer.
     cdp.on('Fetch.requestPaused', (params: any, sessionId?: string) => {
@@ -362,20 +390,32 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       const original = readFileSync(join(driverDir, 'fixtures', file), 'utf8');
       const body = edit === undefined ? original : edit(original);
       fixture = { url: url ?? manifest.startUrl, body };
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const wake = (): void => {
+        clearTimeout(timer);
+        doneLoad();
+      };
+      let doneLoad: () => void = () => {};
       const loaded = new Promise<void>((done, fail) => {
-        const timer = setTimeout(() => fail(new Error(`Page.loadEventFired did not come in ${limits.loadTimeoutMs} ms`)), limits.loadTimeoutMs);
-        loadWaiters.push(() => {
-          clearTimeout(timer);
-          done();
-        });
+        doneLoad = done;
+        timer = setTimeout(() => fail(new Error(`Page.loadEventFired did not come in ${limits.loadTimeoutMs} ms`)), limits.loadTimeoutMs);
+        loadWaiters.push(wake);
         void cdp.closed.then(() => {
           clearTimeout(timer);
           fail(new Error('the CDP socket closed before Page.loadEventFired'));
         });
       });
       loaded.catch(() => {});
-      const navigation = await cdp.send('Page.navigate', { url: fixture.url }, callLimit);
-      if (navigation.errorText) throw new Error(`Page.navigate failed: ${navigation.errorText}`);
+      try {
+        const navigation = await cdp.send('Page.navigate', { url: fixture.url }, callLimit);
+        if (navigation.errorText) throw new Error(`Page.navigate failed: ${navigation.errorText}`);
+      } catch (error) {
+        // No load comes for a failed navigation: drop the waiter and its timer, so a later load does not wake it.
+        clearTimeout(timer);
+        const at = loadWaiters.indexOf(wake);
+        if (at >= 0) loadWaiters.splice(at, 1);
+        throw error;
+      }
       await loaded;
       await settle();
       return body;
@@ -384,13 +424,27 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     const waitTargetClosed = (targetId: string, timeoutMs = limits.targetTimeoutMs): Promise<void> =>
       new Promise((done, fail) => {
         if (destroyed.has(targetId)) return done();
-        const timer = setTimeout(() => fail(new Error(`Target.targetDestroyed of ${targetId} did not come in ${timeoutMs} ms`)), timeoutMs);
         const waiters = destroyedWaiters.get(targetId) ?? [];
-        waiters.push(() => {
+        const drop = (): void => {
           clearTimeout(timer);
+          const at = waiters.indexOf(wake);
+          if (at >= 0) waiters.splice(at, 1);
+        };
+        const wake = (): void => {
+          drop();
           done();
-        });
+        };
+        const timer = setTimeout(() => {
+          drop();
+          fail(new Error(`Target.targetDestroyed of ${targetId} did not come in ${timeoutMs} ms`));
+        }, timeoutMs);
+        waiters.push(wake);
         destroyedWaiters.set(targetId, waiters);
+        // A browser that went away sends no event: fail at once, not at the limit.
+        void cdp.closed.then(() => {
+          drop();
+          fail(new Error(`the CDP socket closed before Target.targetDestroyed of ${targetId}`));
+        });
       });
 
     return { cdp, args, port, profileDir, runDir, version, pid: child.pid as number, requests, closedTargets, children, errors, openFixture, waitTargetClosed, close };
@@ -398,7 +452,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     try {
       await close();
     } catch (cleanupError) {
-      throw new Error(`${message(error)} (and ${message(cleanupError)})`);
+      throw new Error(`${message(error)} (and ${message(cleanupError)})`, { cause: error });
     }
     throw error;
   }

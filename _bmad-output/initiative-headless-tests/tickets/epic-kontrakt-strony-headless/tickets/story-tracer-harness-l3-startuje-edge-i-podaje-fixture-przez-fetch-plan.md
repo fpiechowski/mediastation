@@ -206,6 +206,47 @@ deferred: []
 **Live (not-applicable: live checks off):**
 - Brak pozycji żywych w tym tickecie: headless Edge na fixture'ach to L3, nie żywy check (AD-18, AD-19). Edge z oknem, konto Netflix i `tools/check-*`: `not-applicable`, powód `live checks off`.
 
+## Independent review
+
+Review 4.3 (bmad-review, pełny przegląd bez wskazanych soczewek: adversarial, edge-case-hunter, verification-gap), 2026-12-06, ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Diff `d0bfa82..80952c6` bez `_bmad-output`; plan jako claims tylko dla edge-case-hunter. Baza `d0bfa82` jest przodkiem HEAD (`git merge-base --is-ancestor`, kod 0). Soczewka edge-case-hunter padła raz na limicie użycia i biegła ponownie po resecie.
+
+**Triage (A = adversarial, E = edge-case-hunter, VG = verification-gap; uwagi o tym samym miejscu podane razem):**
+- `[patch]` A1, A2, E1, E13 (część): `Cdp.open` w wyścigu z czasomierzem zostawiał spóźniony klient; `Cdp.open` nie kończył się, gdy gniazdo zamknęło się przed `open`. `Cdp.open(url, mode, options, { timeoutMs })` w `tools/cdp.mjs` odrzuca po limicie i prosi gniazdo o zamknięcie; zdarzenie `close` przed `open` też odrzuca. Harness używa limitu zamiast wyścigu. Typ w `tools/cdp.d.mts`. Testy L4: cichy serwer → odrzucenie po 200 ms; zerwane połączenie → odrzucenie.
+- `[patch]` A3: błąd `Get-CimInstance` dawał `[]`, czyli „brak procesów”. Skrypt `edgeProcessesOf` ma `$ErrorActionPreference = 'Stop'` i `-ErrorAction Stop`.
+- `[patch]` A4, A5, A15, E6, E7: pętla listy procesów w `shutdown` kończyła się na pierwszym błędzie listy, zgłaszała nieaktualne pid i zabijała zbłąkane procesy tylko raz. Teraz błąd listy to stan nieznany i lista jest ponawiana do terminu; od połowy limitu każde przejście zabija procesy z listy, w terminie jeszcze raz; gdy lista nigdy nie odpowiedziała, `killTree` procesu głównego przed `rmSync`.
+- `[patch]` A6 (część): `taskkill` ma `timeout: 10_000`. Reszta (asynchroniczne `execFile`) w DW-NEW-4.3-1.
+- `[patch]` A9: `settle()` czekał bez górnego limitu; ma limit `loadTimeoutMs` i wyjątek z liczbą wywołań bez odpowiedzi.
+- `[patch]` A11, E3: jedno żądanie `/json/list` mogło zużyć cały limit; sygnał ma tylko czas do terminu.
+- `[patch]` E2: wyjście Edge w czasie czekania na `/json/list` teraz kończy start od razu z kodem wyjścia.
+- `[patch]` E4: błąd odczytu `DevToolsActivePort` w trakcie zapisu jest ponawiany, nie kończy startu.
+- `[patch]` A13, E11: nieudany `Page.navigate` zostawiał czekającego na `Page.loadEventFired` i jego czasomierz; teraz oba są usuwane.
+- `[patch]` A14: `waitTargetClosed` usuwa czekającego po limicie i kończy się błędem od razu, gdy gniazdo CDP się zamknie.
+- `[patch]` A16: błąd startu z błędem sprzątania ma `cause`.
+- `[patch]` A21, E5, E14: limity nie były sprawdzane (NaN nie wygasa). `launchEdge` odrzuca limit, który nie jest liczbą dodatnią, przed startem Edge; nowy test L3.
+- `[patch]` E9: `killTree` nie dostaje `undefined`, gdy `spawn` zawiódł.
+- `[patch]` E10: `edgeProcessesOf('')` pasowałby do każdego `msedge.exe` i sprzątanie by je zabiło; pusty katalog to wyjątek, test L3.
+- `[defer]` A6 (reszta), A7, E8 → DW-NEW-4.3-1: najgorszy przypadek sprzątania przekracza `hookTimeout` 60 s, a wywołania synchroniczne blokują pętlę zdarzeń. Na ALDER sprzątanie trwa poniżej 1 s.
+- `[defer]` VG2, VG3, VG4 → DW-NEW-4.3-2: ścieżki błędów (wywołanie bez odpowiedzi, błąd listy procesów, `Browser.close` bez wyjścia) nie mają testu; prawdziwy Edge w nie nie wchodzi, a test wymaga szwu w harnessie.
+- `[patch]` VG1: limit `Cdp.open` ma teraz test L4 (wyżej).
+- `[reject]` VG5: krok bramki `npm-test-edge` to ticket 8 (lista „Never”).
+- `[reject]` A8: `Browser.close` na sesji strony działa: pomiar Design Notes (wyjście 0 po 618 ms) i każdy bieg L3 poniżej 2 s.
+- `[reject]` A10: reguła DW-409 jest dana w tickecie wprost (`edge://`, `devtools://`); jak Blind 9 i Edge 9 w Review Triage Log.
+- `[reject]` A12: nowe flagi Edge są wbrew AD-1; jak Blind 2.
+- `[reject]` A17: intencja wymaga zapisu każdego błędu wysyłki; trzy biegi L3 bez błędów, ryzyko nie jest zaobserwowane.
+- `[reject]` A18: pętla sprawdzania stanu z krótką przerwą jest dozwolona (Always); zmiana zachowania Edge to czerwony test z jasnym komunikatem (`expect(worker).toBeDefined()`), luka workera już jest w `Open` dla Winstona.
+- `[reject]` A19: harness poza `tsc` to decyzja planu (auto); `@types/node` to nowa zależność.
+- `[reject]` A20: moduł PowerShell to ticket 6.
+- `[reject]` E12: adres fixture'u z `manifest.json`; adres podany przez test to jego odpowiedzialność (jak Edge 5).
+- `[reject]` E13 (reszta): `run.cdp.evaluate` wołają testy, ograniczone `testTimeout` vitest; komentarz o limicie dotyczy wywołań startu i śledzonych.
+
+**Weryfikacja (ALDER, 2026-12-06; logi w `%TEMP%\mediastation-briefs\`):**
+- `node --test tools/*.test.mjs`: kod 0, 65 testów, 65 pass, 0 fail, 0 skipped, 0 todo (`4.3-review-test-1.log`). Pierwsza wersja testu cichego serwera czekała na zamknięcie gniazda po stronie serwera i wisiała (undici nie zrywa TCP w stanie CONNECTING); bieg przerwany, asercja usunięta, komentarze mówią „prosi gniazdo o zamknięcie”.
+- `npm run test:edge` (headless Edge na fixture'ach, AD-18/AD-19): trzy biegi, kod 0, 8 testów `passed` każdy, 0 skipped, linia `EDGE version=158.0.4370.61` (`4.3-review-test-2.log`, `-3.log`, `-4.log`; 6,1 s, 11,9 s, 5,6 s). W biegu `-3` pierwszy test trwał 8,1 s: proces Edge żył do zabicia w połowie limitu listy (7,5 s); ten sam warunek był przed poprawką, sprzątanie przeszło (DW-NEW-4.3-1).
+- `Get-CimInstance … -like '*ms-l3-edge-*'` po biegach: `0`.
+- `npm run typecheck`: kod 0 (`4.3-review-typecheck.log`). `npm test`: kod 0, 63 pliki, 2457 testów, 0 trafień `edge.test` (`4.3-review-test-5.log`).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.3-review` na drzewie z poprawkami: kod 0, `GATE PASS` (`4.3-review-merge-gate.log`): `PASS dotnet-test` (3738 passed, 0 failed), `PASS npm-test` (2456), `PASS npm-typecheck`, `PASS selftests`, `RUNNER node passed=65`, czerwonych kroków i testów brak. `tools/run-gates.ps1` bez zmian, więc bez `-SelfTest` bramki.
+- Live: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
 Status: built (etap dev, bmad-build-auto `4.3 full`, ALDER B760 Pro RS/D4, 2026-12-06). Poniżej najpierw wynik etapu dev, potem — bez zmian — wynik etapu plan.
