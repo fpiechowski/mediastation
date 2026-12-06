@@ -3,7 +3,7 @@ title: 'tools/cdp.mjs: tryb account-read i pomocnik profilu serwisu'
 type: feature
 ticket: '12'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: '45de57947e947228c7076939f317aee83de94910'
 route: full
 route_source: pinned

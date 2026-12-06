@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-84"
 remote: "nimbalyst://MED-84"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # tools/cdp.mjs: tryb account-read i pomocnik profilu serwisu
