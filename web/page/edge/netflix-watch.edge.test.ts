@@ -185,6 +185,8 @@ async function clicksOn(current: EdgeRun, name: string): Promise<number> {
 interface LoggedEvent {
   type: string;
   trusted: boolean;
+  /** The `data-uia` of the target of the event, so that a failure message names the element. */
+  uia: string;
 }
 
 /** The events that the log `name` holds (`window.__l3Events[name]`), in the order they came. */
@@ -215,7 +217,7 @@ function logEvents(name: string, selector: string, types: readonly string[]): st
     for (const type of ${JSON.stringify(types)}) {
       document.addEventListener(type, (event) => {
         if (!(event.target instanceof Element) || event.target.closest(${JSON.stringify(selector)}) === null) return;
-        log[${JSON.stringify(name)}].push({ type: event.type, trusted: event.isTrusted });
+        log[${JSON.stringify(name)}].push({ type: event.type, trusted: event.isTrusted, uia: event.target.getAttribute('data-uia') || '' });
       }, true);
     }
     return true;
