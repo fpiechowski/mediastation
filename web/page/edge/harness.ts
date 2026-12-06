@@ -11,13 +11,15 @@
 // `trustedKey` message of the page gets a `keyDown` and a `keyUp` only for a key of the list of the host. The expression of `deliver` and the
 // parameters of the keys are not written here: they come from `web/contracts/host/host-literals.json` (made by `npm run contracts`).
 // The page gets the sheet `fixtures/layout.css` of the driver through `Fetch` at `<origin>/__ms-l3/layout.css`: only size and place.
+// The HTML files come from `fixtures/` of the driver, or from the folder in `MS_FIXTURE_DIR` when the variable is set (AD-19, "fresh dump", ticket 4.5);
+// the sheet stays the one of the repo, so one sheet works for the fixtures of the repo and for a fresh dump.
 //
 // The harness waits for an event or for a state (the port file, `/json/list`, `Page.loadEventFired`, the `exit` of the process, the list
 // of the processes of the profile), each with an upper limit, never for a fixed time as the condition (DW-463).
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Cdp, selectPageTarget } from '../../../tools/cdp.mjs';
 import type { DispatchKeyParams, HostLiterals } from '../../contracts/host-literals';
@@ -43,7 +45,7 @@ export interface OpenFixtureOptions {
   url?: string;
   /** Changes the text of the fixture before it is served. */
   edit?: (html: string) => string;
-  /** The folder with the fixture files and `layout.css`. Default: `fixtures/` of the driver. */
+  /** The folder with the fixture files and `layout.css`. Default: the HTML from `fixtureSource(driver)`, the sheet from `fixtures/` of the driver. */
   fixturesDir?: string;
 }
 
@@ -130,6 +132,22 @@ export const DELIVER_EVENT = '__msDeliver';
 export const PAGE_CONFIG_PARAMETER = '__msPageConfig';
 /** The sheet of the fixtures: the page asks for it at this path under the origin of the fixture (AD-19). */
 export const LAYOUT_PATH = '/__ms-l3/layout.css';
+
+/** The folder in `MS_FIXTURE_DIR`, resolved from the working folder; `null` when the variable is unset, empty or only spaces. Read at each call, never at import. */
+export function fixtureEnvDir(): string | null {
+  const value = process.env['MS_FIXTURE_DIR'];
+  if (value === undefined || value.trim() === '') return null;
+  const dir = resolve(value.trim());
+  // A variable that names no folder is a failure and not a way to run the repo fixtures: the run would say nothing about the fresh dump.
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) throw new Error(`MS_FIXTURE_DIR is not a folder: ${dir}`);
+  return dir;
+}
+
+/** The folder of the HTML fixtures of a run: `MS_FIXTURE_DIR` when it is set (`fromEnv`), else `fixtures/` of the driver. */
+export function fixtureSource(driver: string): { dir: string; fromEnv: boolean } {
+  const dir = fixtureEnvDir();
+  return dir === null ? { dir: join(DRIVERS_DIR, driver, 'fixtures'), fromEnv: false } : { dir, fromEnv: true };
+}
 
 function pause(ms: number): Promise<void> {
   return new Promise((done) => setTimeout(done, ms));
@@ -513,11 +531,13 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     const openFixture = async ({ driver, file = 'browse.html', url, edit, fixturesDir }: OpenFixtureOptions): Promise<string> => {
       const driverDir = join(DRIVERS_DIR, driver);
       const manifest = JSON.parse(readFileSync(join(driverDir, 'manifest.json'), 'utf8')) as { service: string; startUrl: string; driverVersion: string };
-      const folder = fixturesDir ?? join(driverDir, 'fixtures');
+      // The option `fixturesDir` takes the HTML and the sheet from one folder; else the HTML comes from the source of the run and the sheet from the repo.
+      const folder = fixturesDir ?? fixtureSource(driver).dir;
+      const sheetFolder = fixturesDir ?? join(driverDir, 'fixtures');
       const original = readFileSync(join(folder, file), 'utf8');
       const fixtureUrl = url ?? manifest.startUrl;
       const sheetUrl = new URL(LAYOUT_PATH, fixtureUrl).href;
-      const sheetFile = join(folder, 'layout.css');
+      const sheetFile = join(sheetFolder, 'layout.css');
       const edited = edit === undefined ? original : edit(original);
       const body = withLayoutLink(edited, sheetUrl);
       fixture = { url: fixtureUrl, body, sheetUrl, css: existsSync(sheetFile) ? readFileSync(sheetFile, 'utf8') : null };

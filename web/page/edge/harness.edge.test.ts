@@ -1,15 +1,17 @@
 // L3 (AD-19): the harness on the fixture of the Netflix driver, in a real headless Edge. The file is outside `tsc` (see harness.ts).
 // Run by `npm run test:edge`. A missing `msedge.exe` fails these tests; none of them skips.
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { BINDING_NAME, buildInitScript, DELIVER_EVENT, edgeProcessesOf, findEdge, launchEdge, readHostLiterals, readRuntimeSource, withLayoutLink, type EdgeRun } from './harness';
+import { BINDING_NAME, buildInitScript, DELIVER_EVENT, edgeProcessesOf, findEdge, fixtureEnvDir, fixtureSource, launchEdge, readHostLiterals, readRuntimeSource, withLayoutLink, type EdgeRun } from './harness';
 
 const SERVICE_IMAGE = 'https://www.netflix.com/l3-probe-image.png';
 const SERVICE_FRAME = 'https://www.netflix.com/l3-probe-frame';
 const FOREIGN_FRAME = 'https://other-origin.l3-probe.invalid/frame';
+// The tests of the harness are not the contract of the page: they take the fixtures of the repo, so a run on a fresh dump does not turn them red.
+const REPO_FIXTURES = fileURLToPath(new URL('../drivers/netflix/fixtures/', import.meta.url));
 
 let run: EdgeRun | null = null;
 const roots: string[] = [];
@@ -39,7 +41,7 @@ function withResources(html: string): string {
 describe('L3 harness: the fixture under the origin of the service', () => {
   it('shows the fixture at the address of the service and fails every other request', async () => {
     run = await launchEdge({ tempRoot: newRoot() });
-    const body = await run.openFixture({ driver: 'netflix', edit: withResources });
+    const body = await run.openFixture({ driver: 'netflix', edit: withResources, fixturesDir: REPO_FIXTURES });
 
     expect(await run.cdp.evaluate('location.href')).toBe('https://www.netflix.com/browse');
     const expectedCount = (body.match(/data-uia=/g) ?? []).length;
@@ -89,7 +91,7 @@ describe('L3 harness: the fixture under the origin of the service', () => {
 
   it('does not resume a child target whose Fetch.enable fails, and puts the error on the list', async () => {
     run = await launchEdge({ tempRoot: newRoot() });
-    await run.openFixture({ driver: 'netflix' });
+    await run.openFixture({ driver: 'netflix', fixturesDir: REPO_FIXTURES });
     // On Edge 158 a dedicated worker has no Fetch domain in its own session: the case that a fake could only imitate.
     await run.cdp.evaluate(`(() => { new Worker(URL.createObjectURL(new Blob(["postMessage('started');"], { type: 'text/javascript' }))); return true; })()`);
     const until = Date.now() + 15_000;
@@ -110,6 +112,84 @@ describe('L3 harness: the fixture under the origin of the service', () => {
     const list = (await (await fetch(`http://127.0.0.1:${run.port}/json/list`)).json()) as Array<{ id: string }>;
     expect(list.map((target) => target.id)).not.toContain(created.targetId);
     expect(run.errors).toEqual([]);
+  });
+});
+
+// The folder of the fixtures (AD-19, "fresh dump", ticket 4.5): `MS_FIXTURE_DIR` gives the HTML, the sheet stays the one of the repo.
+// The variable is set and restored inside each case; the other cases of this file give `fixturesDir` and never read it.
+describe('L3 harness: the folder of the fixtures (MS_FIXTURE_DIR)', () => {
+  async function withVariable<T>(value: string | undefined, body: () => Promise<T> | T): Promise<T> {
+    const before = process.env['MS_FIXTURE_DIR'];
+    if (value === undefined) delete process.env['MS_FIXTURE_DIR'];
+    else process.env['MS_FIXTURE_DIR'] = value;
+    try {
+      return await body();
+    } finally {
+      if (before === undefined) delete process.env['MS_FIXTURE_DIR'];
+      else process.env['MS_FIXTURE_DIR'] = before;
+    }
+  }
+
+  it('takes the folder of the driver without the variable, and with it a folder that exists, resolved from the working folder', async () => {
+    const root = newRoot();
+    const repo = join(REPO_FIXTURES);
+    await withVariable(undefined, () => {
+      const source = fixtureSource('netflix');
+      expect(source.fromEnv).toBe(false);
+      expect(resolve(source.dir)).toBe(resolve(repo));
+    });
+    // Empty and only spaces are no variable.
+    for (const blank of ['', '   ']) {
+      await withVariable(blank, () => {
+        expect(fixtureSource('netflix').fromEnv, JSON.stringify(blank)).toBe(false);
+        expect(fixtureEnvDir()).toBeNull();
+      });
+    }
+    await withVariable(root, () => {
+      expect(fixtureSource('netflix')).toEqual({ dir: resolve(root), fromEnv: true });
+    });
+    // A relative path is resolved from the working folder (`npm run test:edge` runs in `web/`). The folder is in the repo, as the working folder is:
+    // a folder on another drive would give an absolute path from `relative`, and the case would not test what it says.
+    const relativeRepo = relative(process.cwd(), REPO_FIXTURES);
+    expect(isAbsolute(relativeRepo), relativeRepo).toBe(false);
+    await withVariable(relativeRepo, () => {
+      expect(fixtureSource('netflix')).toEqual({ dir: resolve(REPO_FIXTURES), fromEnv: true });
+    });
+  });
+
+  it('fails for a variable that is not a folder, a path that does not exist or a file, and does not fall back to the repo', async () => {
+    const root = newRoot();
+    const missing = join(root, 'no-such-folder');
+    await withVariable(missing, () => {
+      expect(() => fixtureSource('netflix')).toThrow(`MS_FIXTURE_DIR is not a folder: ${resolve(missing)}`);
+      expect(() => fixtureEnvDir()).toThrow('MS_FIXTURE_DIR is not a folder');
+    });
+    const file = join(root, 'a-file.html');
+    writeFileSync(file, '<html></html>');
+    await withVariable(file, () => {
+      expect(() => fixtureSource('netflix')).toThrow(`MS_FIXTURE_DIR is not a folder: ${resolve(file)}`);
+    });
+  });
+
+  it('serves the HTML of the folder of the variable and the sheet of the repo, and the option fixturesDir goes before the variable', async () => {
+    const root = newRoot();
+    const dump = join(root, 'dump');
+    mkdirSync(dump);
+    const marker = '<!-- l3-dump-marker -->';
+    writeFileSync(join(dump, 'browse.html'), readFileSync(join(REPO_FIXTURES, 'browse.html'), 'utf8') + marker);
+    run = await launchEdge({ tempRoot: newRoot() });
+    const body = await withVariable(dump, () => run!.openFixture({ driver: 'netflix' }));
+    expect(body).toContain(marker);
+    // The folder of the variable has no layout.css: the page still gets the sheet of the repo.
+    const sheet = run.requests.filter((request) => request.url === 'https://www.netflix.com/__ms-l3/layout.css');
+    expect(sheet.map((request) => [request.resourceType, request.decision])).toEqual([['Stylesheet', 'fulfill']]);
+    expect(run.errors).toEqual([]);
+
+    // The option fixturesDir keeps the behaviour of 4.4: HTML and sheet from that folder, whatever the variable says.
+    const explicit = await withVariable(dump, () => run!.openFixture({ driver: 'netflix', fixturesDir: REPO_FIXTURES }));
+    expect(explicit).not.toContain(marker);
+    // A folder of the variable without the file asked for is an error with the path, not a fall back to the repo.
+    await expect(withVariable(dump, () => run!.openFixture({ driver: 'netflix', file: 'title.html' }))).rejects.toThrow('title.html');
   });
 });
 
