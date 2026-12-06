@@ -259,3 +259,7 @@ Status: built. Maszyna: ALDER (B760 Pro RS/D4, Windows 11 Home), baza `45de57947
 - Weryfikacja: `npm run test:edge` 44 `passed`; `node --test tools/l3-mutation.test.mjs` 4 `pass`; `GATE PASS` (`RUNNER vitest-edge passed=44 failed=0 skipped=0`, `DOTNET passed=6299 failed=0 skipped=0`); 0 procesów `msedge.exe` z `ms-l3-edge-` po bramce. Szczegóły i logi w `## Verification`, „Record (dev…)”. Pozycje live: `not-applicable`, powód `live checks off`.
 - Ryzyka resztkowe: (1) czas bramki: suma kroków 1156,4 s wobec progu 1146 s (wkład ticketu ok. +33 s, reszta to obciążenie maszyny); wariant „jeden Edge na zestaw” niewykonany, decyzja Ticket Leada. (2) Przypadek `login` zakłada termin runtime ok. 10,1 s licząc od startu dokumentu, z zapasem 0,9 s do 11 s; bardzo wolny start Edge mógłby go zmniejszyć. (3) Przypadek `search` zakłada zawinięcie wyników w drugą linię w oknie headless; mniej kart w świeżym zrzucie dałoby głośną awarię.
 - Open (AD, bez zmiany tekstu AD): AD-19 nie opisuje zegara wirtualnego strony (`Emulation.setVirtualTimePolicy`), bodźców w stronie w przypadkach L3 ani reguł `overflow`/`flex` w arkuszu.
+
+## Decyzje Ticket Leada
+
+- 2026-12-06 (auto): czas bramki 1156,4 s wobec progu 1146 s przyjęty. Wkład 4.9 to ok. +33 s zgodnie z planem (+31 s); reszta to obciążenie maszyny (selftests 470->510 s). Fallback „jeden Edge na zestaw” oszczędza ok. 14 s, więc nie został użyty. Budżet bramki (DW-410) należy do Epic Leada.
