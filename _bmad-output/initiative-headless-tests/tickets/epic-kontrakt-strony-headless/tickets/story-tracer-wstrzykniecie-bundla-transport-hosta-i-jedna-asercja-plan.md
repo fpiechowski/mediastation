@@ -3,7 +3,7 @@ title: "Tracer: wstrzyknięcie bundla, transport hosta i jedna asercja na fixtur
 type: feature
 ticket: '4'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: 'ba3f8fcdfdb3b0cd45fafc95cfdba836157676f7'
 route: full
 route_source: pinned
