@@ -1,6 +1,6 @@
 // Slow-Netflix probe (DW-164, AC 2 of ticket 12.1; attach rewritten for DW-186 in ticket 13.12): makes Netflix slow for a
 // `--smoke netflix` run, so a change of the driver or of the OK budget can be checked against a slow network from the repo and not
-// only on a fast one. A raw CDP client (`Cdp` of `netflix-probe-common.mjs`, DW-213) attaches to the BROWSER of the kiosk on `--port`
+// only on a fast one. A raw CDP client (`Cdp` of `cdp.mjs`, DW-213) attaches to the BROWSER of the kiosk on `--port`
 // (the `cdpPort` of the `netflix` tile, 9224) through `/json/version`, and sets `Target.setAutoAttach` with `flatten` and
 // `waitForDebuggerOnStart`. Every target it attaches to (pages, iframes, dedicated, service and shared workers) gets `Fetch.enable`
 // with the patterns BEFORE it runs (`Runtime.runIfWaitingForDebugger` comes after), so the first requests of a new page are held
@@ -40,7 +40,8 @@
 import { appendFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Cdp, dataRoot, lockHolder as readLockHolder, sleep, stampNow } from './netflix-probe-common.mjs';
+import { Cdp } from './cdp.mjs';
+import { dataRoot, lockHolder as readLockHolder, sleep, stampNow } from './netflix-probe-common.mjs';
 
 export const DEFAULT_PATTERN = '*://www.netflix.com/graphql*';
 // The targets that can send requests; the others (browser, tab strips, extensions) are left alone.
@@ -281,7 +282,7 @@ async function main() {
   });
   const deps = {
     fetchJson: (url) => fetch(url, { signal: AbortSignal.timeout(2000) }).then((reply) => reply.json(), () => null),
-    openCdp: (url) => Promise.race([Cdp.open(url), sleep(3000).then(() => Promise.reject(new Error('open timeout')))]),
+    openCdp: (url) => Promise.race([Cdp.open(url, 'account-manual'), sleep(3000).then(() => Promise.reject(new Error('open timeout')))]),
     lockHolder: () => readLockHolder(),
     log: (entry) => appendFileSync(options.out, JSON.stringify({ t: new Date().toISOString(), ...entry }) + '\n'),
     shouldStop: () => stopping,

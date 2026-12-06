@@ -16,7 +16,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // DW-213: the CDP client, the refusals, the lock rule and the profile checks are the ones of the other probes.
-import { BASE, EDGE, EXCLUDED_DIRS, LIMIT_PATTERN, Cdp, NotApplicable, VIDEO_WAIT_MS, dataRoot, lockHolder, powershell, profileHeld, profileProcessIds, read, sleep, sourceProfile, waitFor } from './netflix-probe-common.mjs';
+import { BASE, EDGE, EXCLUDED_DIRS, LIMIT_PATTERN, NotApplicable, VIDEO_WAIT_MS, dataRoot, lockHolder, powershell, profileHeld, profileProcessIds, read, sleep, sourceProfile, waitFor } from './netflix-probe-common.mjs';
+import { Cdp } from './cdp.mjs';
 
 const CDP_PORT = 9433;
 const LOCK_WAIT_MS = 240 * 60_000;
@@ -214,7 +215,7 @@ try {
   }
   if (!target) throw new Error('no page target');
   results.product = (await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json()).Browser;
-  cdp = await Cdp.open(target.webSocketDebuggerUrl);
+  cdp = await Cdp.open(target.webSocketDebuggerUrl, 'account-manual');
   cdp.profile = copy;
   await capture(cdp, outDir, results);
 } catch (error) {
