@@ -3,11 +3,11 @@
     Self-test of tools/MediaStation.Checks.psm1 (story 7.30), the one module with the helpers the tools/check-* scripts share.
 
 .DESCRIPTION
-    Prints one `CASE PASS|FAIL|SKIP <case>` line per case, through Write-CaseResult of the module (ticket 3.4); the detail of a FAIL is in the lines under it. It starts only these processes: one `cmd.exe /c exit` that has exited before it is used
+    Prints one `CASE PASS|FAIL|SKIP <case>` line per case, through Write-CaseResult of the module (ticket 3.4); the detail of a FAIL is in the lines under it. It starts these processes: one `cmd.exe /c exit` that has exited before it is used
     (the dead pid of the lock and Stop-Profile cases), one `ping.exe -n 600` as the live lock owner, and one
     `ping.exe -n 600` as the live root that Stop-Profile kills; each ping still running is killed in `finally`. It also
-    shows one minimized WinForms window of its own for the Save-Evidence window case. No app, no browser, no real log and
-    no real foreground.lock.
+    shows one minimized WinForms window of its own for the Save-Evidence window case. The 7 Edge cases start a headless Edge (`--headless=new`, no window, no account) on a temp profile and one
+    interceptor process, and stop both in `finally` (AD-18, AD-19; ticket 4.7: also with -NoDesktop). No app, no real log and no real foreground.lock.
 
     Here tools/*.ps1 also means every *.ps1 in tools/check-netflix-dpad/, the files that tools/check-netflix-dpad.ps1
     dot-sources (story 7.31; tools/check-dpad-verdict.ps1 checks that it dot-sources each one); they are named

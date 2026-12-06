@@ -26,7 +26,7 @@
                               Windows PowerShell 5.1 and in pwsh 7, and node --test (ticket 3.6: with the JUnit report <LogDir>\selftests\node-test.junit.xml);
                               the same PowerShell host as this script
 
-      9. the pure checks (ticket 2.6): seven checks that start no window, no browser and no account, each one in Windows PowerShell 5.1 and in pwsh 7
+      9. the pure checks (ticket 2.6): seven checks that start no window and no account (only check-checks-module starts a headless Edge on a temp profile, for its 7 Edge cases), each one in Windows PowerShell 5.1 and in pwsh 7
                               (14 steps, named `<check> [5.1]` and `<check> [7]`, the log in <LogDir>\<check>-<5.1|7>.log): check-checks-module (with
                               -NoDesktop), check-run-entries, check-dpad-verdict, check-watch-keys-prompt, check-dpad-title-steps, check-dpad-login-step and
                               check-log-append. The table is $pureCheckTable. The children get the Machine and User PSModulePath (DW-182). A missing PowerShell
@@ -101,8 +101,8 @@
     ends with a code other than 0 or does not print exactly one line that is a version; its log is dotnet-version.log; it never changes the verdict or the exit code; a run that could not run has no such line),
     then `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS and the line DOTNET has no failed and no skipped test; the allowed skips of check-checks-module (the reason -NoDesktop, counted in the line RUNNER check) do not change it; 1 = anything else.
 
-    The script starts no app, no browser, no account and no live check (step 8 runs only the `-SelfTest` of the checks, through their runner; step 9 runs only the
-    pure checks), and it never runs the tests of the Desktop trait. It always runs the whole
+    The script starts no app, no account and no live check, and no browser except the headless Edge without a window on a temp profile that the 7 Edge cases of check-checks-module start in step 9
+    (AD-18, AD-19; step 8 runs only the `-SelfTest` of the checks, through their runner; step 9 runs only the pure checks), and it never runs the tests of the Desktop trait. It always runs the whole
     set; it does not choose steps by the changed paths.
 
     -SelfTest runs this script as a child process for each case of the I/O matrix, on stub steps (no dotnet, no npm, no runner of the self-tests), with a mutex name and a log
@@ -207,7 +207,7 @@ $vitestStepRunners = [ordered]@{ 'npm-test' = 'vitest'; 'npm-test-edge' = 'vites
 # The order of the RUNNER lines of the report. The runners selftest and check are the records of cases.jsonl with that runner.
 $runnerOrder = @('dotnet', 'vitest', 'vitest-edge', 'node', 'selftest', 'check')
 
-# Ticket 2.6: the pure checks (no window, no browser, no account), each one run in Windows PowerShell 5.1 and in pwsh 7 after the step selftests. Check is the name of
+# Ticket 2.6: the pure checks (no window, no account; no browser except the headless Edge of the 7 Edge cases of check-checks-module), each one run in Windows PowerShell 5.1 and in pwsh 7 after the step selftests. Check is the name of
 # the script in tools without its extension; Args is what follows -File <script>. The script of the first row takes -NoDesktop: it leaves out its cases that need a desktop.
 $pureCheckTable = @(
     [pscustomobject]@{ Check = 'check-checks-module'; Args = '-NoDesktop' }
