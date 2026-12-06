@@ -1,0 +1,12 @@
+/* Sheet of the L3 fixtures (AD-19). The fixtures are cleaned snapshots with no styles, so a card has no width. The harness serves this
+   file through Fetch and adds the link. Only size and place. The guard (fixture-guard.test.ts) rejects a url function, an import,
+   a double slash and the rules that hide an element. */
+nav[data-uia="navigation"] { display: flex; align-items: center; height: 80px; }
+nav[data-uia="navigation"] div { display: flex; align-items: center; }
+a[data-uia^="nav-"] { display: inline-block; width: 100px; height: 40px; }
+button, [role="button"] { display: inline-block; width: 40px; height: 40px; }
+input { display: inline-block; width: 200px; height: 40px; }
+[data-uia^="carousel-row-section"] { display: block; height: 160px; }
+[data-uia="carousel-scroller"] { display: flex; }
+a[data-uia$="-card"] { display: block; flex: none; width: 240px; height: 135px; margin-right: 8px; }
+[data-uia^="carousel-hawkins-"] { flex: none; width: 40px; height: 135px; }
