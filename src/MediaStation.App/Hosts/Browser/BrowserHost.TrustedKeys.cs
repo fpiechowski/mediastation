@@ -92,8 +92,11 @@ internal sealed partial class BrowserHost
         }
     }
 
-    /// <summary>Znak idzie <c>keyDown</c> z tekstem, a klawisz bez znaku <c>rawKeyDown</c>. Bez <c>autoRepeat</c>, bo <c>action</c> nie ma fazy.</summary>
-    private static Dictionary<string, object?> KeyDownParameters(TrustedKeyDef key)
+    /// <summary>
+    /// Znak idzie <c>keyDown</c> z tekstem, a klawisz bez znaku <c>rawKeyDown</c>. Bez <c>autoRepeat</c>, bo <c>action</c> nie ma fazy.
+    /// Internal, bo czyta je też eksport <c>host-literals.json</c> (AD-19): parametry w pliku to te, które host wysyła.
+    /// </summary>
+    internal static Dictionary<string, object?> KeyDownParameters(TrustedKeyDef key)
     {
         var parameters = KeyParameters(key.Text is null ? "rawKeyDown" : "keyDown", key);
         if (key.Text is not null)
@@ -105,7 +108,8 @@ internal sealed partial class BrowserHost
         return parameters;
     }
 
-    private static Dictionary<string, object?> KeyUpParameters(TrustedKeyDef key) => KeyParameters("keyUp", key);
+    /// <summary>Internal for the same reason as <see cref="KeyDownParameters"/>.</summary>
+    internal static Dictionary<string, object?> KeyUpParameters(TrustedKeyDef key) => KeyParameters("keyUp", key);
 
     private static Dictionary<string, object?> KeyParameters(string type, TrustedKeyDef key) => new()
     {

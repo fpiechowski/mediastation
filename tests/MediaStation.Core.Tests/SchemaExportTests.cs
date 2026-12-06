@@ -1,4 +1,7 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MediaStation.App.Hosts.Browser;
 using MediaStation.Core.Contracts;
 
 namespace MediaStation.Core.Tests;
@@ -41,6 +44,81 @@ public class SchemaExportTests
         foreach (var fileName in schemas.Keys)
         {
             Assert.True(File.Exists(Path.Combine(outDir, fileName)), $"Brak schematu {fileName} w {outDir}.");
+        }
+    }
+
+    // Host literals for the L3 harness (AD-19): the deliver expression around the envelope and the page part of the trusted key list.
+    // The file is not in git (web/contracts/host/ is ignored, like the schemas); types for web/ are in web/contracts/host-literals.d.ts.
+    // It is not a schema, so it stays out of ContractJson.ExportSchemas() and the stale-schema loop above never touches it.
+    [Fact]
+    [Trait("Category", "SchemaExport")]
+    public void ExportHostLiterals_zapisuje_literaly_transportu_do_web_contracts_host()
+    {
+        var outDir = Path.Combine(FindRepoRoot(), "web", "contracts", "host");
+        Directory.CreateDirectory(outDir);
+        var path = Path.Combine(outDir, "host-literals.json");
+
+        // Keys in Ordinal order and the key parameters from the functions the host sends with, so the file cannot drift from the host.
+        var trusted = new JsonObject();
+        foreach (var name in BrowserHost.TrustedKeys.Keys.Order(StringComparer.Ordinal))
+        {
+            var key = BrowserHost.TrustedKeys[name];
+            trusted[name] = new JsonObject
+            {
+                ["keyDown"] = JsonSerializer.SerializeToNode(BrowserHost.KeyDownParameters(key)),
+                ["keyUp"] = JsonSerializer.SerializeToNode(BrowserHost.KeyUpParameters(key)),
+            };
+        }
+
+        var root = new JsonObject
+        {
+            ["deliver"] = new JsonObject
+            {
+                ["prefix"] = BrowserHost.DeliverPrefix,
+                ["suffix"] = BrowserHost.DeliverSuffix,
+            },
+            ["trustedPageKeys"] = trusted,
+        };
+
+        var content = root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
+
+        // Write only on a change, so the web build stays incremental (as for the schemas).
+        if (!File.Exists(path) || File.ReadAllText(path) != content)
+        {
+            File.WriteAllText(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        }
+
+        var bytes = File.ReadAllBytes(path);
+        Assert.False(bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF, "The file has a BOM.");
+        var onDisk = File.ReadAllText(path);
+        Assert.EndsWith("\n", onDisk, StringComparison.Ordinal);
+        Assert.DoesNotContain('\r', onDisk);
+
+        using var document = JsonDocument.Parse(onDisk);
+        var exported = document.RootElement;
+        Assert.Equal(["deliver", "trustedPageKeys"], exported.EnumerateObject().Select(p => p.Name));
+
+        var deliver = exported.GetProperty("deliver");
+        Assert.Equal(["prefix", "suffix"], deliver.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(BrowserHost.DeliverPrefix, deliver.GetProperty("prefix").GetString());
+        Assert.Equal(BrowserHost.DeliverSuffix, deliver.GetProperty("suffix").GetString());
+
+        var keys = exported.GetProperty("trustedPageKeys").EnumerateObject().Select(p => p.Name).ToArray();
+        Assert.Equal(BrowserHost.TrustedKeys.Keys.Order(StringComparer.Ordinal), keys);
+        Assert.Empty(keys.Intersect(BrowserHost.OskKeys.Keys, StringComparer.Ordinal));
+
+        // keyDown and keyUp are what the host sends in Input.dispatchKeyEvent.
+        foreach (var name in keys)
+        {
+            var entry = exported.GetProperty("trustedPageKeys").GetProperty(name);
+            var key = BrowserHost.TrustedKeys[name];
+            Assert.Equal(["keyDown", "keyUp"], entry.EnumerateObject().Select(p => p.Name));
+            Assert.True(
+                JsonNode.DeepEquals(JsonNode.Parse(entry.GetProperty("keyDown").GetRawText()), JsonSerializer.SerializeToNode(BrowserHost.KeyDownParameters(key))),
+                $"keyDown of {name} differs from the host parameters.");
+            Assert.True(
+                JsonNode.DeepEquals(JsonNode.Parse(entry.GetProperty("keyUp").GetRawText()), JsonSerializer.SerializeToNode(BrowserHost.KeyUpParameters(key))),
+                $"keyUp of {name} differs from the host parameters.");
         }
     }
 
