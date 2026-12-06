@@ -4922,19 +4922,19 @@ reason: W bramce scalającej `3.30-merge` jeden wiersz `BrowserHostTests.Bad_pag
 owner: epic-luki-mapy (albo następna epika testów bramki)
 status: open
 
-### DW-NEW-4.3-1: Sprzątanie harnessu L3 w najgorszym przypadku trwa dłużej niż `hookTimeout` 60 s, a lista procesów i `taskkill` blokują pętlę zdarzeń.
+### DW-464: Sprzątanie harnessu L3 w najgorszym przypadku trwa dłużej niż `hookTimeout` 60 s, a lista procesów i `taskkill` blokują pętlę zdarzeń.
 origin: niezależny przegląd ticketu 4.3 (epic-kontrakt-strony-headless), 2026-12-06 (auto), Review 4.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/page/edge/harness.ts` (`shutdown`, `edgeProcessesOf`, `killTree`), `web/vitest.edge.config.ts` (`testTimeout`, `hookTimeout`)
-source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-tracer-harness-l3-startuje-edge-i-podaje-fixture-przez-fetch-plan.md` (`## Independent review`, uwagi A6, A7, E8; DW-NEW-4.3-1)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-tracer-harness-l3-startuje-edge-i-podaje-fixture-przez-fetch-plan.md` (`## Independent review`, uwagi A6, A7, E8; DW-464)
 severity: low
 reason: Limity kroków sprzątania sumują się (`Browser.close` 10 s, wyjście 10 s, `taskkill` i wyjście 10 s, lista procesów 15 s, jedno wywołanie PowerShell do 60 s, `rmSync` z ponowieniami) do więcej niż 60 s haka `afterEach`. `edgeProcessesOf` i `killTree` to `execFileSync`, więc jedno zawieszone wywołanie zatrzymuje pętlę zdarzeń i opóźnia czasomierze. Na ALDER sprzątanie trwa poniżej 1 s, a zbłąkany proces dodaje do 7,5 s (zabicie w połowie limitu listy). Zakres: jeden budżet czasu dla `close()` poniżej `hookTimeout` i asynchroniczne `execFile` z limitem równym czasowi do terminu.
 owner: epic-kontrakt-strony-headless (ticket 8, krok bramki L3)
 status: open
 
-### DW-NEW-4.3-2: Ścieżki błędów harnessu L3 bez testu: wywołanie bez odpowiedzi, błąd listy procesów w sprzątaniu, `Browser.close` bez wyjścia procesu.
+### DW-465: Ścieżki błędów harnessu L3 bez testu: wywołanie bez odpowiedzi, błąd listy procesów w sprzątaniu, `Browser.close` bez wyjścia procesu.
 origin: niezależny przegląd ticketu 4.3 (epic-kontrakt-strony-headless), 2026-12-06 (auto), Review 4.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/page/edge/harness.ts` (`track`/`settle` z `callLimit`, pętla listy procesów w `shutdown`, gałąź `killTree` po `Browser.close`), `web/page/edge/harness.edge.test.ts`
-source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-tracer-harness-l3-startuje-edge-i-podaje-fixture-przez-fetch-plan.md` (`## Independent review`, uwagi VG2, VG3, VG4; DW-NEW-4.3-2)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-tracer-harness-l3-startuje-edge-i-podaje-fixture-przez-fetch-plan.md` (`## Independent review`, uwagi VG2, VG3, VG4; DW-465)
 severity: low
 reason: Prawdziwy Edge odpowiada na każde wywołanie, wychodzi po `Browser.close`, a `Get-CimInstance` działa, więc testy L3 nie wchodzą w te gałęzie. Usunięcie `callLimit` z wywołania śledzonego, `catch` wokół listy procesów albo awaryjnego `killTree` nie zmieni wyniku żadnego testu. Test potrzebuje szwu w harnessie (np. opcji `listProcesses` w `EdgeLaunchOptions` albo `track`/`settle` wydzielonych do testu L4 na atrapie `cdp`). Limit `Cdp.open` ma od przeglądu test L4 w `tools/cdp.test.mjs`.
 owner: epic-kontrakt-strony-headless (ticket 4 albo 8)
