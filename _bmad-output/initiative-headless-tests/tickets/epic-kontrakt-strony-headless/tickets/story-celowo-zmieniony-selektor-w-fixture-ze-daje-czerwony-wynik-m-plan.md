@@ -3,7 +3,7 @@ title: "Celowo zmieniony selektor w fixture'ze daje czerwony wynik (MS_FIXTURE_D
 type: feature
 ticket: '5'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: 'd0db03b945a26c744c0135181a181ca343f96ea9'
 route: full
 route_source: pinned
