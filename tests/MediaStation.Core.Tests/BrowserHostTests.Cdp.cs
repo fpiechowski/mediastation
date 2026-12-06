@@ -518,22 +518,6 @@ public partial class BrowserHostTests
 
     // ── Granice AD-1 w repo ───────────────────────────────────────────────────
 
-    [Fact]
-    public void No_playwright_package_in_any_project_or_web_package()
-    {
-        var root = RepoRoot();
-        var projects = new[] { "src", "tests", "tools" }
-            .SelectMany(dir => Directory.EnumerateFiles(Path.Combine(root, dir), "*.csproj", SearchOption.AllDirectories))
-            .Append(Path.Combine(root, "web", "package.json"))
-            .ToList();
-
-        Assert.Contains(projects, p => p.EndsWith("MediaStation.App.csproj", StringComparison.Ordinal));
-        foreach (var project in projects)
-        {
-            Assert.DoesNotContain("playwright", File.ReadAllText(project), StringComparison.OrdinalIgnoreCase);
-        }
-    }
-
     // `--remote-allow-origins` nie może wystąpić nigdzie (także w komentarzu); pozostałe zakazy AD-1 sprawdzamy jako
     // literał tekstowy w kodzie (z otwierającym cudzysłowem), bo komentarze je wymieniają.
     [Theory]

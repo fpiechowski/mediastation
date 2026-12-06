@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-85"
 remote: "nimbalyst://MED-85"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Strażnik L0: zakazane frameworki i lista 15 plików z ClientWebSocket (DW-404)
