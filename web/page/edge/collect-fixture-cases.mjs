@@ -39,7 +39,8 @@ async function main() {
   } finally {
     await vitest.close();
   }
-  process.stdout.write(`${JSON.stringify({ cases, errors })}\n`);
+  // The exit waits for the write: a pipe may still hold part of a long line when the process ends.
+  await new Promise((done) => process.stdout.write(`${JSON.stringify({ cases, errors })}\n`, () => done()));
   return errors.length === 0 ? 0 : 1;
 }
 

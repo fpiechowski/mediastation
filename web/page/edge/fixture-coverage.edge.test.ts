@@ -16,6 +16,8 @@ const COLLECTOR = join(WEB_DIR, 'page', 'edge', 'collect-fixture-cases.mjs');
 const SCREENS_FILE = join(WEB_DIR, 'page', 'drivers', 'netflix', 'fixtures', 'screens.json');
 // The collection imports about 20 test files: well under a second on ALDER; the limit is for a loaded machine.
 const COLLECT_LIMIT_MS = 120_000;
+// The cases wait for the child, so their limit is longer than the limit of the child (the 60 s of the config would end a wait that the child may still win).
+const CASE_TIMEOUT_MS = COLLECT_LIMIT_MS + 15_000;
 
 interface CollectedCase {
   module: string;
@@ -79,7 +81,7 @@ describe('L3 coverage: the fixture files stand in cases', () => {
     void collectOnce();
   });
 
-  it('every fixture file of screens.json stands in at least one L3 case', async () => {
+  it('every fixture file of screens.json stands in at least one L3 case', { timeout: CASE_TIMEOUT_MS }, async () => {
     const list = listedFiles();
     expect(list.length, 'screens.json lists no file').toBeGreaterThan(0);
     const cases = await casesOfRepo();
@@ -88,7 +90,7 @@ describe('L3 coverage: the fixture files stand in cases', () => {
     expectEveryFileHasCase(list, cases);
   });
 
-  it('removing the cases of any one fixture file gives a failure that names that file', async () => {
+  it('removing the cases of any one fixture file gives a failure that names that file', { timeout: CASE_TIMEOUT_MS }, async () => {
     const list = listedFiles();
     const cases = await casesOfRepo();
 

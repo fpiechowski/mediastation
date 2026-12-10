@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixtureCase, fixtureSuite } from './fixture-cases';
-import { launchEdge, type EdgeRun } from './harness';
+import { launchEdge, type EdgeRun, type PageMessage } from './harness';
 import { act, back, messagesOf, ringInWindow, ringState, type RingProbe, type RingState } from './page-steps';
 
 const FIXTURES_DIR = fileURLToPath(new URL('../drivers/netflix/fixtures/', import.meta.url));
@@ -95,15 +95,15 @@ async function start(file: string, url: string, options: StartOptions = {}): Pro
   return run;
 }
 
-/** The `screen` message that comes after the first `seen` ones: its payload. */
-async function nextScreen(current: EdgeRun, seen: number): Promise<{ name: string; root: boolean }> {
-  const message = await current.waitMessage((candidate) => candidate.type === 'screen' && messagesOf(current, 'screen').indexOf(candidate) >= seen);
-  return message.payload as { name: string; root: boolean };
+/** The `hello` message that comes after the first `seen` ones (a new document of the page). */
+async function nextHello(current: EdgeRun, seen: number): Promise<PageMessage> {
+  return current.waitMessage((candidate) => candidate.type === 'hello' && messagesOf(current, 'hello').indexOf(candidate) >= seen);
 }
 
-/** The `hello` message that comes after the first `seen` ones (a new document of the page). */
-async function nextHello(current: EdgeRun, seen: number): Promise<void> {
-  await current.waitMessage((candidate) => candidate.type === 'hello' && messagesOf(current, 'hello').indexOf(candidate) >= seen);
+/** The payload of the first `screen` message that the page sent after `hello`: the screen of the new document, never one of the old document. */
+async function screenAfter(current: EdgeRun, hello: PageMessage): Promise<{ name: string; root: boolean }> {
+  const message = await current.waitMessage((candidate) => candidate.type === 'screen' && current.messages.indexOf(candidate) > current.messages.indexOf(hello));
+  return message.payload as { name: string; root: boolean };
 }
 
 function describeRing(ring: RingState): string {
@@ -330,8 +330,7 @@ fixtureSuite(['error.html'], 'L3 errors: error.html', () => {
     expect(first).toEqual({ name: listedScreen('error.html'), root: true });
 
     // The reload is a new document of the same address: a second `hello` and a second `screen`.
-    await nextHello(current, 1);
-    const second = await nextScreen(current, 1);
+    const second = await screenAfter(current, await nextHello(current, 1));
     expect(second).toEqual({ name: listedScreen('error.html'), root: true });
     expect(await pausedMarkTaken(current)).toEqual({ path: WATCH_PATH, pending: false });
     await current.settle();
@@ -348,8 +347,7 @@ fixtureSuite(['error.html'], 'L3 errors: error.html', () => {
   fixtureCase(['error.html'], 'after the reload keeps the ring on the main action, takes OK as a click, does not take Back, and does not reload again', async () => {
     const url = pageUrl(WATCH_PATH);
     const current = await start('error.html', url);
-    await nextHello(current, 1);
-    expect(await nextScreen(current, 1)).toEqual({ name: listedScreen('error.html'), root: true });
+    expect(await screenAfter(current, await nextHello(current, 1))).toEqual({ name: listedScreen('error.html'), root: true });
     await pausedMarkTaken(current);
 
     await expectMainAction(current);
@@ -369,6 +367,7 @@ fixtureSuite(['error.html'], 'L3 errors: error.html', () => {
     expect(screen).toEqual({ name: listedScreen('error.html'), root: true });
 
     // The driver writes the mark before it reloads, so no mark after the screen means that no reload was asked.
+    await current.settle();
     expect(await pausedMark(current)).toBeNull();
     expect(documentRequests(current, url)).toHaveLength(1);
     expect(messagesOf(current, 'hello')).toHaveLength(1);
@@ -422,6 +421,7 @@ fixtureSuite(['limit.html'], 'L3 errors: limit.html', () => {
     expect(screen).toEqual({ name: listedScreen('limit.html'), root: true });
 
     // `limit` is not `error`: the driver asks for no reload, so there is no mark, one document and one `hello`.
+    await current.settle();
     expect(await pausedMark(current)).toBeNull();
     expect(documentRequests(current, url)).toHaveLength(1);
     expect(messagesOf(current, 'hello')).toHaveLength(1);
