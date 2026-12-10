@@ -3,7 +3,7 @@ title: 'L3 Netflix: ekrany error i limit, żądanie do originu serwisu'
 type: feature
 ticket: '11'
 created: '2026-12-10'
-status: built
+status: done
 baseline_revision: '49bf1289b17c29a2c403187199351a8c80baaf3c'
 route: full
 route_source: pinned

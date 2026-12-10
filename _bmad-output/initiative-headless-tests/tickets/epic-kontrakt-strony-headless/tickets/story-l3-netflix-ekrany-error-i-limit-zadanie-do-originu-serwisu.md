@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-83"
 remote: "nimbalyst://MED-83"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # L3 Netflix: ekrany error i limit, żądanie do originu serwisu
