@@ -1,11 +1,11 @@
-// L4 mutation test of the L3 layer (AD-19, AD-20, tickets 4.5, 4.9 and 4.10, Done when 2, R9): a changed selector in a fixture gives a red result.
+// L4 mutation test of the L3 layer (AD-19, AD-20, tickets 4.5, 4.9, 4.10 and 4.16, Done when 2, R9): a changed selector in a fixture gives a red result.
 // The test copies `browse.html` to a temp folder and renames the `data-uia` that the Netflix driver uses to pick the screen `browse`
 // (`MEMBER_PAGE = 'a[data-uia="nav-home"]'` in `web/page/drivers/netflix/driver.ts`). It runs the tracer case of 4.4 as a child process
 // with `MS_FIXTURE_DIR` on that folder: the copy with the renamed selector must be red, the same copy without the change must be green, and a
 // folder without a file with `probe: true` must give 0 executed cases for that file. The test of 4.9 removes the elements that the driver
 // rings on `profiles.html` (the tiles of the gate) and runs the suite of that file in `netflix-browsing.edge.test.ts`: the case of the ring
 // must be red with a message about the ring, and the case of the screen must stay green. The test of 4.10 does the same on `modal.html`: it removes the
-// play button that the driver rings in the modal (`PLAY` in `driver.ts`) and runs the suite of that file in `netflix-detail.edge.test.ts`. It needs `npm ci` and `npm run contracts` in `web/`
+// play button that the driver rings in the modal (`PLAY` in `driver.ts`) and runs the suite of that file in `netflix-detail.edge.test.ts`. The test of 4.16 removes the play/pause button of the control bar from a copy of `watch-bar.html` (`SLOTS` in `watch-bar-controller.ts`) and runs the suite of that file in `netflix-watch.edge.test.ts`. It needs `npm ci` and `npm run contracts` in `web/`
 // and Edge (headless, no window, no account: AD-18, AD-19). The copies and the reports are in its own temp folder; the only other write is
 // `web/page/dist/runtime.js`, which `build-page.mjs` makes (git-ignored).
 //   node --test tools/l3-mutation.test.mjs
@@ -32,6 +32,10 @@ const SCREEN_CASE = 'reports the screen profiles as a root screen';
 const DETAIL_MODAL_SUITE = 'L3 detail: modal\\.html';
 const DETAIL_RING_CASE = 'puts the ring on the play button in the modal with no key';
 const DETAIL_SCREEN_CASE = 'reports the screen modal as a screen that is not a root screen';
+const WATCH_FILE = 'page/edge/netflix-watch.edge.test.ts';
+const WATCH_BAR_SUITE = 'L3 watch: watch-bar\\.html';
+const WATCH_RING_CASE = 'puts the ring on the play/pause button of the bar on down';
+const WATCH_SCREEN_CASE = 'reports the screen watch under the watch address and not as a root screen';
 const TRACER = 'reports the screen browse, answers the action and puts the ring on a visible card';
 const SELECTOR = 'data-uia="nav-home"';
 const MUTATED = 'data-uia="nav-home-renamed"';
@@ -220,4 +224,40 @@ test('removing the play button of the modal gives a red ring case', { timeout: 3
   assert.ok(row !== undefined && row.executed > 0, `modal.html has no executed case: ${JSON.stringify(row)}`);
   assert.deepEqual(result.unknown, []);
   assert.equal(readFileSync(join(FIXTURES, 'modal.html'), 'utf8'), repoText, 'modal.html of the repo changed during the test');
+});
+test('removing the play/pause button of the bar gives a red ring case', { timeout: 300_000 }, (t) => {
+  // The driver rings the play/pause button first when the bar shows (`SLOTS` in `watch-bar-controller.ts`). The player stays, so the screen is still `watch`.
+  const button = /<button data-uia="control-play-pause-[^"]*"[^>]*><\/button>\s*/g;
+  const repoText = readFileSync(join(FIXTURES, 'watch-bar.html'), 'utf8');
+  const dir = makeFolder(
+    'no-play-pause',
+    ['watch-bar.html'],
+    (text) => {
+      const removed = text.match(button)?.length ?? 0;
+      assert.ok(removed >= 1, 'watch-bar.html must hold at least one play/pause button');
+      t.diagnostic(`removed ${removed} play/pause button(s) from watch-bar.html`);
+      return text.replace(button, '');
+    },
+    'watch-bar.html',
+  );
+  assert.ok(readFileSync(join(dir, 'watch-bar.html'), 'utf8').includes('data-uia="watch-video"'), 'the copy keeps the player');
+  const run = runTracer('no-play-pause', dir, WATCH_BAR_SUITE, WATCH_FILE);
+  const ring = assertion(run.report, WATCH_RING_CASE, run.output);
+  const screen = assertion(run.report, WATCH_SCREEN_CASE, run.output);
+  const message = (ring.failureMessages ?? []).join('\n');
+  const result = counts(run.report);
+  t.diagnostic(`play/pause button removed; child exit ${run.code}; ring case ${ring.status}; screen case ${screen.status}`);
+  t.diagnostic(`ring case message: ${message.split('\n')[0]}`);
+  for (const line of formatCounts(result)) if (/watch-bar\.html/.test(line)) t.diagnostic(line);
+
+  assert.notEqual(run.code, 0, `the child must fail\n${run.output}`);
+  assert.equal(ring.status, 'failed', run.output);
+  // The red is the assertion on the kind of the ringed element (the ring went to another button), not a time limit or a crash of the harness.
+  assert.match(message, /the ring is not on a playPause/, message);
+  // The same run shows that the harness works: the case of the screen is green on the copy.
+  assert.equal(screen.status, 'passed', run.output);
+  const row = result.rows.find((item) => item.file === 'watch-bar.html');
+  assert.ok(row !== undefined && row.executed > 0, `watch-bar.html has no executed case: ${JSON.stringify(row)}`);
+  assert.deepEqual(result.unknown, []);
+  assert.equal(readFileSync(join(FIXTURES, 'watch-bar.html'), 'utf8'), repoText, 'watch-bar.html of the repo changed during the test');
 });
