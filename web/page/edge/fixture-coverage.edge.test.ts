@@ -84,8 +84,8 @@ describe('L3 coverage: the fixture files stand in cases', () => {
     expect(list.length, 'screens.json lists no file').toBeGreaterThan(0);
     const cases = await casesOfRepo();
 
-    expect(missingFixtureFiles(list, cases)).toEqual([]);
-    expect(() => expectEveryFileHasCase(list, cases)).not.toThrow();
+    // Throws with the message that names the files that have no case.
+    expectEveryFileHasCase(list, cases);
   });
 
   it('removing the cases of any one fixture file gives a failure that names that file', async () => {
