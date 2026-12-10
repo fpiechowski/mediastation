@@ -3,7 +3,7 @@ title: 'L3 Netflix: ekran odtwarzania (watch, pasek, panele, podpowiedzi, głoś
 type: feature
 ticket: '16'
 created: '2026-12-06'
-status: built
+status: done
 baseline_revision: 'a34c8001a0e13d08565232ec7369968975ce6d2b'
 route: full
 route_source: pinned
