@@ -33,7 +33,7 @@ public partial class BrowserHostTests
     private const string ManifestJson =
         """{ "service": "netflix", "matches": ["https://www.netflix.com/*"], "startUrl": "https://www.netflix.com/browse", "driverVersion": "0.0.0" }""";
 
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = TestWait.HangGuard;
 
     /// <summary>Wersja Edge na UM760 w chwili story 6.4: <c>FileVersion</c> binarki i <c>product</c> z CDP.</summary>
     private const string CurrentVersion = "156.0.4314.50";
@@ -164,16 +164,7 @@ public partial class BrowserHostTests
 
     private static async Task Eventually(Func<bool> condition)
     {
-        var deadline = DateTime.UtcNow + Wait;
-        while (!condition())
-        {
-            if (DateTime.UtcNow > deadline)
-            {
-                Assert.Fail("Warunek nie spełnił się w czasie.");
-            }
-
-            await Task.Delay(10, Ct);
-        }
+        await TestWait.UntilAsync(condition, () => "Warunek nie spełnił się w czasie.", pollMs: 10, ct: Ct);
     }
 
     private static string RepoRoot()

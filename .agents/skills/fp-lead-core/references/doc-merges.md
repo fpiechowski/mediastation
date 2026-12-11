@@ -22,14 +22,13 @@ When in doubt, use a worktree, except for tracker work.
 
 1. Write the brief as `{core}/references/sessions.md` says. Add the lines `Base: <sha>` (`git rev-parse master` in the main checkout, just before the launch), `Base script: <main checkout>\tools\ensure-worktree-base.ps1` (an absolute path), `Branch: doc/<scope>-<slug>` and `Worktree: yes`. Add the rules of "In the worktree" below, written out: the session does not read this file.
 2. `spawn_session` with `useWorktree: true`, `reporting: "none"`, and the rest as in `sessions.md`. Nimbalyst makes the worktree from its own base setting, not from local `master`, and names the branch itself.
-3. Take the worktree path from the result, or from `list_worktrees`. Rename the branch: `git -C <worktree path> branch -m doc/<scope>-<slug>` (add `-2`, `-3` when the name exists). Then, in the main checkout, move the worktree to the base: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/ensure-worktree-base.ps1 -Worktree <worktree path> -Base <Base sha>`. Exit 0: go on. Exit 1 or 2: read the output and launch the session again.
+3. Take the worktree path from the result, or from `list_worktrees`. Rename the branch: `git -C <worktree path> branch -m doc/<scope>-<slug>` (add `-2`, `-3` when the name exists). Then, in the main checkout, move the worktree to the base: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/ensure-worktree-base.ps1 -Worktree <worktree path> -Base <Base sha>`. Exit 0: go on; the script also copied the git-ignored `_bmad/custom/config.user.toml` (without it `tickets.py` fails with "no active initiative"). Its `CONFIG WARN` line: copy that file from the main checkout into the worktree yourself, and do not commit it. Exit 1 or 2: read the output and launch the session again.
 4. Write the session id, the branch and the worktree path into your state file.
 
 ## In the worktree
 
 Write these into the brief:
 
-- Copy `_bmad/custom/config.user.toml` from the main checkout when the worktree has no such file (it is git-ignored; without it `tickets.py` fails with "no active initiative"). Do not commit it.
 - Run a BMad render command through `tools/render-skill-retry.py` when it stops with `[WinError 5]` (`AGENTS.md`, "Agent tooling").
 - Commit by path on the branch (`git add -- <paths>`, never `-A`) and leave nothing staged.
 - Do not call a `tracker_*` tool here, also where a skill says "on a tracker, publish": the tracker sees an empty store in a worktree. Write the files only, and name the tracker step under `Open` for a session in the main checkout.

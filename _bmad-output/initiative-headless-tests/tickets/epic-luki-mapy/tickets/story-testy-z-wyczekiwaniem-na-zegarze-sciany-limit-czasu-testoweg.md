@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-95"
 remote: "nimbalyst://MED-95"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Testy z wyczekiwaniem na zegarze ściany: limit czasu testowego (DW-463)

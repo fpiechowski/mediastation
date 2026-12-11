@@ -23,9 +23,35 @@ public class NativeAppHostTests
 
     private static readonly NativeApp Plex = new(AppId, AppCategory.Video, "Plex", "plex.png", Exe) { Args = ["--fullscreen", "--tv"] };
 
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = TestWait.HangGuard;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>A condition that never holds ends the loop with an assertion after the fake-time limit, not after a wall-clock limit (DW-434).</summary>
+    [Fact]
+    public async Task AdvanceUntil_fails_with_an_assertion_after_its_fake_time_limit()
+    {
+        var rig = new Rig();
+        var start = rig.Time.GetUtcNow();
+
+        var failure = await Assert.ThrowsAsync<Xunit.Sdk.FailException>(() => rig.AdvanceUntil(() => false, TimeSpan.FromSeconds(1)));
+
+        Assert.Contains("did not hold within", failure.Message);
+        Assert.Equal(TimeSpan.FromSeconds(1), rig.Time.GetUtcNow() - start);
+    }
+
+    /// <summary>The real-time waits of the rig take their limit from <see cref="Rig.WallClock"/>, so a test can run them on a fake slow machine (DW-463).</summary>
+    [Fact]
+    public async Task WaitPosted_fails_when_the_wall_clock_of_the_rig_passes_its_limit()
+    {
+        var rig = new Rig();
+        var wall = new DateTime(2026, 12, 11, 12, 0, 0, DateTimeKind.Utc);
+        rig.WallClock = () => wall = wall.Add(Wait + TimeSpan.FromSeconds(1));
+
+        var failure = await Assert.ThrowsAsync<Xunit.Sdk.FailException>(() => rig.WaitPosted(1));
+
+        Assert.Contains("Expected 1 facts", failure.Message);
+    }
 
     [Fact]
     public async Task Start_runs_the_exe_with_the_entry_args_in_its_folder_and_reports_the_window_of_the_root()
@@ -799,6 +825,15 @@ public class NativeAppHostTests
 
         public DateTimeOffset Started { get; }
 
+        /// <summary>The wall clock of the real-time waits of the rig; a test replaces it to run them on a fake slow machine.</summary>
+        public Func<DateTime> WallClock { get; set; } = () => DateTime.UtcNow;
+
+        /// <summary>
+        /// The fake-time limit of <see cref="AdvanceUntil"/>: three times the longest budget the native host gives a wait (the window timeout of 20 s at
+        /// most, <see cref="HostWindow.Timeout"/>), as the Moonlight rig takes three times its stop budget.
+        /// </summary>
+        public static readonly TimeSpan AdvanceLimit = TimeSpan.FromMinutes(1);
+
         public RecordingLog Log { get; } = new();
 
         public FakeWindows Windows { get; } = new();
@@ -916,61 +951,30 @@ public class NativeAppHostTests
 
         public async Task WaitLog(string msg)
         {
-            var deadline = DateTime.UtcNow + Wait;
-            while (!Log.Entries.Any(e => e.Msg == msg))
-            {
-                if (DateTime.UtcNow > deadline)
-                {
-                    Assert.Fail($"No log entry {msg}.");
-                }
-
-                await Task.Delay(5, Ct);
-            }
+            await TestWait.UntilAsync(() => Log.Entries.Any(e => e.Msg == msg), () => $"No log entry {msg}.", WallClock, ct: Ct);
         }
 
         public async Task WaitPosted(int count)
         {
-            var deadline = DateTime.UtcNow + Wait;
-            while (Posted.Count < count)
-            {
-                if (DateTime.UtcNow > deadline)
-                {
-                    Assert.Fail($"Expected {count} facts, got: {string.Join(", ", Posted)}.");
-                }
-
-                await Task.Delay(5, Ct);
-            }
+            await TestWait.UntilAsync(() => Posted.Count >= count, () => $"Expected {count} facts, got: {string.Join(", ", Posted)}.", WallClock, ct: Ct);
         }
 
-        /// <summary>Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds.</summary>
-        public async Task AdvanceUntil(Func<bool> done)
-        {
-            var deadline = DateTime.UtcNow + Wait;
-            while (!done())
-            {
-                if (DateTime.UtcNow > deadline)
-                {
-                    Assert.Fail($"The condition did not hold; facts: {string.Join(", ", Posted)}.");
-                }
-
-                Time.Advance(TimeSpan.FromMilliseconds(100));
-                await Task.Delay(2, Ct);
-            }
-        }
+        /// <summary>
+        /// Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds. The loop ends on fake time: it fails
+        /// when <paramref name="limit"/> (default <see cref="AdvanceLimit"/>) of fake time has passed, so how fast the machine runs the steps cannot
+        /// fail a test (DW-434; the pattern of <c>MoonlightHostTests.Rig.AdvanceUntil</c>).
+        /// </summary>
+        public Task AdvanceUntil(Func<bool> done, TimeSpan? limit = null) =>
+            TestWait.AdvanceUntilAsync(Time, done, limit ?? AdvanceLimit, () => $"facts: {string.Join(", ", Posted)}.", Ct);
 
         /// <summary>Waits until the host has posted the <see cref="CommandCompleted"/> of <paramref name="cmdId"/>.</summary>
         public async Task WaitCompleted(long cmdId)
         {
-            var deadline = DateTime.UtcNow + Wait;
-            while (!Posted.Any(m => m is CommandCompleted completed && completed.CmdId == cmdId))
-            {
-                if (DateTime.UtcNow > deadline)
-                {
-                    Assert.Fail($"No CommandCompleted {cmdId}; facts: {string.Join(", ", Posted)}.");
-                }
-
-                await Task.Delay(5, Ct);
-            }
+            await TestWait.UntilAsync(
+                () => Posted.Any(m => m is CommandCompleted completed && completed.CmdId == cmdId),
+                () => $"No CommandCompleted {cmdId}; facts: {string.Join(", ", Posted)}.",
+                WallClock,
+                ct: Ct);
         }
 
         /// <summary>Waits for <paramref name="count"/> facts and gives the background work time for an extra one.</summary>

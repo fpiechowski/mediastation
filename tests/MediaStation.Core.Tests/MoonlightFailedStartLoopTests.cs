@@ -157,16 +157,7 @@ public class MoonlightFailedStartLoopTests
 
         public void WaitFor(Func<bool> condition, string what)
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (!condition())
-            {
-                if (DateTime.UtcNow > deadline)
-                {
-                    throw new TimeoutException($"Timed out waiting for {what}; log: {string.Join(", ", Rig.Log.Messages())}.");
-                }
-
-                Thread.Sleep(5);
-            }
+            TestWait.Until(condition, () => $"Timed out waiting for {what}; log: {string.Join(", ", Rig.Log.Messages())}.");
         }
 
         /// <summary>
@@ -176,22 +167,7 @@ public class MoonlightFailedStartLoopTests
         /// </summary>
         public void AdvanceUntil(Func<bool> done, TimeSpan limit)
         {
-            var deadline = DateTime.UtcNow.AddSeconds(20);
-            var step = TimeSpan.FromMilliseconds(100);
-            while (!done())
-            {
-                if (DateTime.UtcNow > deadline)
-                {
-                    throw new TimeoutException($"The condition did not hold; log: {string.Join(", ", Rig.Log.Messages())}.");
-                }
-
-                if (Elapsed + step < limit)
-                {
-                    Rig.Time.Advance(step);
-                }
-
-                Thread.Sleep(5);
-            }
+            TestWait.AdvanceUntilLimit(Rig.Time, Rig.Started, done, limit, () => $"log: {string.Join(", ", Rig.Log.Messages())}.");
         }
 
         public IReadOnlyList<LogEntry> WarningsAndErrors() => Rig.Log.Entries.Where(e => e.Level >= LogLevel.Warn).ToArray();

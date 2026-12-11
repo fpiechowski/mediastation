@@ -41,7 +41,7 @@ Start the state file with this header after its `# ` title line: `key: value` li
 
 `running`: you wait on a session you launched; `waiting`: you wait only on the user or on a go from your parent; `done`: you sent your last handoff; `archived`: the session is archived. A state file without the header stays valid.
 
-A message stays under 1800 characters. The full `[handoff]` is first written to the session's handoff file, `{workflow.briefs_folder}/<brief name>-handoff.md` (the brief file's name without `.md`; a brief sent inline: a short name of the task), and its `Result:` starts with that path. A `send_prompt` result without `queuedPromptId`: send once more; a second failure goes into the state file, and the parent's watchdog still finds the handoff file.
+A message stays under 1800 characters. The full `[handoff]` is first written to the session's handoff file, `{workflow.briefs_folder}/<brief name>-handoff.md` (the brief file's name without `.md`; a brief sent inline: a short name of the task), and its `Result:` starts with that path. The file holds the facts themselves, never only a pointer such as "see message": the watchdog and a resumed Lead read the file, not the message (4.2, 4.13 and 4.16; retro of epic-kontrakt-strony-headless, P5). A `send_prompt` result without `queuedPromptId`: send once more; a second failure goes into the state file, and the parent's watchdog still finds the handoff file.
 
 ## Launching
 

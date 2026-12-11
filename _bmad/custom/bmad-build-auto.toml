@@ -34,5 +34,12 @@ Deferred findings and finished tasks (retro of epic-mapa-pokrycia, P8; 2026-12-0
 - Keep the plan's `deferred` list equal to your new entries of `medium` or `high` severity: each such item has its entry, each of your entries has its item.
 - Before you report done, mark every finished task of `## Tasks & Acceptance` as `- [x]`. A task you did not finish stays `- [ ]`, and you report it as incomplete.
 Commit the `deferred-work.md` change with the rest of your work.
+""",
+  """
+The plan record and the gate (retro of epic-kontrakt-strony-headless, P3 and P4; 2026-12-11 (auto)). In that epic, 7 plans kept the plan stage's `ready-for-dev` block beside the dev result, and the front matter of plan 4.3 did not agree with its body:
+- Commit the plan by path each time step-04 writes or updates its `## Review Triage Log` entry (after the classification, and again after the patch route records its fixes), before you run the `## Verification` commands or the gate. Plan 4.16 lost the rows of a review pass when its session stopped during a long command.
+- Run the full gate (`tools/run-gates.ps1`) in the background with a time limit of 45 min or more, and wait for its end in the same turn: watch its log until the last line is `GATE PASS` or `GATE FAIL`, or the process stops. Do not end the turn while it runs. The 600 s default limit stopped the gate in 4.14 and 4.16.
+- At Finalize, the result of this run replaces the plan stage's block under `## Auto Run Result` (the block that reports `ready-for-dev`). A block of an earlier dev attempt stays, under its own heading.
+- The front matter is the only place of the plan's `status`: the body gives no status of its own, because a later `done` changes only the front matter. Before the Finalize commit, read the plan again: the follow-up recommendation in the body has the same value as `followup_review_recommended` in the front matter, and the body does not say `deferred: []` or "no DW" while the front matter `deferred` list has items.
 """
 ]

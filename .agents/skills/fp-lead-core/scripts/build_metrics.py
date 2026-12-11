@@ -19,7 +19,13 @@ read), named in its first prompt.
 Commands:
   limit   --log FILE --ref REF --stage STAGE --event start|end
   report  --ref REF --worktree PATH [--limits FILE] [--title T] [--append FILE] [--json] [--allow-empty]
-  summary --metrics FILE [--json]
+  summary --metrics FILE [--limits-dir DIR] [--json]
+  usage   --epic SLUG | --from TS [--to TS] [--project PATH] [--limits-dir DIR] [--json]
+
+`usage` covers every session: the ticket stages, the Leads and the sessions beside them. It sums the API-equivalent USD of every local transcript in the window by kind of
+session, and turns USD into weekly-limit percentage points with a ratio fitted on the usage
+snapshots, because the limit source reports only the account's total. It also reads the
+limit now from that source (best effort: on failure it shows the last snapshot instead).
 """
 
 from __future__ import annotations
@@ -352,6 +358,29 @@ def markdown(report: dict) -> str:
     return "\n".join(lines)
 
 
+def fetch_windows() -> dict:
+    """The account's 5-hour and weekly usage windows now; raises on any failure."""
+    creds = json.loads((Path.home() / ".claude" / ".credentials.json").read_text(encoding="utf-8"))
+    token = creds["claudeAiOauth"]["accessToken"]
+    req = urllib.request.Request(
+        USAGE_URL,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "anthropic-beta": "oauth-2025-04-20",
+            "User-Agent": "fp-lead-core-build-metrics",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    out = {}
+    for window in ("five_hour", "seven_day"):
+        w = data.get(window) or {}
+        out[window] = {"utilization": w.get("utilization"), "resets_at": w.get("resets_at")}
+    if out["five_hour"]["utilization"] is None:
+        raise ValueError("response has no five_hour.utilization")
+    return out
+
+
 def cmd_limit(args) -> int:
     entry = {
         "ts": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
@@ -361,23 +390,7 @@ def cmd_limit(args) -> int:
         "event": args.event,
     }
     try:
-        creds = json.loads((Path.home() / ".claude" / ".credentials.json").read_text(encoding="utf-8"))
-        token = creds["claudeAiOauth"]["accessToken"]
-        req = urllib.request.Request(
-            USAGE_URL,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "anthropic-beta": "oauth-2025-04-20",
-                "User-Agent": "fp-lead-core-build-metrics",
-            },
-        )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        for window in ("five_hour", "seven_day"):
-            w = data.get(window) or {}
-            entry[window] = {"utilization": w.get("utilization"), "resets_at": w.get("resets_at")}
-        if entry["five_hour"]["utilization"] is None:
-            raise ValueError("response has no five_hour.utilization")
+        entry.update(fetch_windows())
     except Exception as exc:  # best effort by design: record why and carry on
         entry.pop("five_hour", None)
         entry.pop("seven_day", None)
@@ -504,6 +517,303 @@ def cmd_summary(args) -> int:
     return 0
 
 
+# --- usage: every session's share of the weekly limit, not only the ticket stages ---
+
+STAGE_BRIEF = re.compile(
+    rf"(?:^|[\\/\s`'\"])((?:backlog-)?\d+(?:\.\d+)*)-(?:{'|'.join(STAGES)})(?:-\d+)?\.md")
+LEAD_SKILL = re.compile(
+    r"(?:Use the `|^/|<command-name>/)fp-(program|initiative|epic|backlog|process|ticket)-lead\b", re.M)
+EPIC_LEAD = re.compile(r"as Epic Lead of epic `([^`]+)`")
+# The header Nimbalyst puts on a prompt one session sends another: the sender's title and id.
+LAUNCHER = re.compile(r"^\[[^\]\n]*?session: ([^\n]+?) \([0-9a-f]{6,}\)\]")
+FIT_MIN_PP = 4  # one stretch of the ratio fit: at least this many weekly pp, so whole percents matter less
+FIT_MIN_STRETCHES = 5
+FIT_DAYS = 14
+
+
+def in_project(folder: str, prefix: str) -> bool:
+    """A transcript folder of the main checkout or of one of its worktrees."""
+    folder, prefix = folder.casefold(), prefix.casefold()
+    return folder == prefix or folder.startswith((prefix + "-worktrees-", prefix + "--claude-worktrees-"))
+
+
+def ticket_group(ref: str) -> str:
+    return "ticket builds " + ("backlog" if ref.startswith("backlog") else ref.split(".")[0] + ".x")
+
+
+def epic_lead_slug(prompt: str) -> str | None:
+    """The epic of an Epic Lead session, from its brief or from `/fp-epic-lead <slug>`."""
+    m = LEAD_SKILL.search(prompt[:600])
+    if not m or m.group(1) != "epic":
+        return None
+    brief = EPIC_LEAD.search(prompt)
+    if brief:
+        return brief.group(1)
+    arg = re.search(r"\bepic-[a-z0-9-]*[a-z0-9]", prompt[m.end():m.end() + 300])
+    return arg.group(0) if arg else None
+
+
+def session_kind(project: str, prefix: str, prompt: str, epics: set[str] = frozenset()) -> str:
+    """Who a session worked for, from its project folder and the first prompt it was started with.
+
+    A session beside the builds goes to an epic when an Epic Lead launched it or its prompt names
+    exactly one of `epics`, else to the role of the session that launched it, else to the user.
+    """
+    if not in_project(project, prefix):
+        return "other projects"
+    lead = LEAD_SKILL.search(prompt[:600])
+    if lead and lead.group(1) != "ticket":
+        return "lead: " + ((epic_lead_slug(prompt) or "epic") if lead.group(1) == "epic" else lead.group(1))
+    m = STAGE_BRIEF.search(prompt)
+    if m:
+        return ticket_group(m.group(1))
+    launcher = LAUNCHER.search(prompt)
+    title = launcher.group(1) if launcher else ""
+    if title.startswith("Epic lead: "):
+        return "beside: " + title.removeprefix("Epic lead: ").strip()
+    ticket = re.match(r"Ticket lead ((?:backlog-)?\d+(?:\.\d+)*)", title)
+    if ticket:
+        return ticket_group(ticket.group(1))
+    named = [e for e in epics if re.search(rf"(?<![a-z0-9-]){re.escape(e)}(?![a-z0-9-])", prompt)]
+    if len(named) == 1:
+        return "beside: " + named[0]
+    return "beside: " + (title.split(":")[0].strip().lower() if title else "user")
+
+
+def first_prompt_of(path: Path) -> str:
+    for e in read_jsonl(path):
+        if e.get("type") == "user":
+            return prompt_text(e)
+    return ""
+
+
+def scan_events(start: dt.datetime, end: dt.datetime) -> tuple[list[dict], list[str]]:
+    """Every priced API response of every local session between start and end, deduplicated,
+    and the first prompt of every session written to since start."""
+    root = Path(os.path.expanduser("~")) / ".claude" / "projects"
+    seen: set[str] = set()
+    events, prompts = [], []
+    for main in sorted(root.glob("*/*.jsonl")):
+        files = [main, *sorted((main.parent / main.stem / "subagents").glob("*.jsonl"))]
+        files = [f for f in files if dt.datetime.fromtimestamp(f.stat().st_mtime, dt.timezone.utc) >= start]
+        if not files:
+            continue
+        prompt = first_prompt_of(main)
+        prompts.append(prompt)
+        for f in files:
+            for e in read_jsonl(f):
+                msg = e.get("message")
+                if e.get("type") != "assistant" or not isinstance(msg, dict) or not e.get("timestamp"):
+                    continue
+                usage, model = msg.get("usage"), msg.get("model")
+                if not usage or not model or model.startswith("<"):
+                    continue
+                ts = parse_ts(e["timestamp"])
+                if not start <= ts < end:
+                    continue
+                key = msg.get("id") or e.get("uuid")
+                if key in seen:
+                    continue
+                seen.add(key)
+                tokens = empty_tokens()
+                add_usage(tokens, usage)
+                events.append({"ts": ts, "usd": cost_of(model, tokens), "project": main.parent.name,
+                               "session": main.stem, "prompt": prompt})
+    events.sort(key=lambda e: e["ts"])
+    return events, prompts
+
+
+def epic_window(slug: str) -> tuple[dt.datetime, dt.datetime] | None:
+    """First to last transcript entry of the epic's Epic Lead sessions (a re-drive counts too)."""
+    root = Path(os.path.expanduser("~")) / ".claude" / "projects"
+    stamps = []
+    for main in root.glob("*/*.jsonl"):
+        if epic_lead_slug(first_prompt_of(main)) == slug:
+            stamps += [parse_ts(e["timestamp"]) for e in read_jsonl(main) if e.get("timestamp")]
+    return (min(stamps), max(stamps)) if stamps else None
+
+
+def load_all_snapshots(limits_dir: Path | None) -> list[dict]:
+    if not limits_dir or not limits_dir.is_dir():
+        return []
+    snaps = [s for f in limits_dir.glob("*-limits.jsonl") for s in read_jsonl(f)
+             if (s.get("seven_day") or {}).get("utilization") is not None]
+    return sorted(snaps, key=lambda s: s["ts"])
+
+
+def fit_ratio(snaps: list[dict], events: list[dict]) -> dict | None:
+    """USD (API-equiv.) of all local sessions per weekly pp, over stretches of >= FIT_MIN_PP pp.
+
+    The weekly window is the account's; usage this machine does not see (another machine,
+    claude.ai) lands in the same pp, so the ratio is an average that includes it.
+    """
+    stretches = []
+    a = snaps[0] if snaps else None
+    for b in snaps[1:]:
+        if not same_window(a["seven_day"].get("resets_at"), b["seven_day"].get("resets_at")):
+            a = b
+            continue
+        pp = b["seven_day"]["utilization"] - a["seven_day"]["utilization"]
+        if pp >= FIT_MIN_PP:
+            t0, t1 = parse_ts(a["ts"]), parse_ts(b["ts"])
+            usd = sum(e["usd"] or 0 for e in events if t0 <= e["ts"] < t1)
+            stretches.append((pp, usd))
+            a = b
+    if len(stretches) < FIT_MIN_STRETCHES:
+        return None
+    pp, usd = sum(s[0] for s in stretches), sum(s[1] for s in stretches)
+    per = [s[1] / s[0] for s in stretches]
+    return {"usd_per_pp": round(usd / pp, 2), "stretches": len(stretches), "pp": round(pp, 1),
+            "min": round(min(per), 2), "max": round(max(per), 2)}
+
+
+def weekly_now(now: dict | None, last: dict | None, at: dt.datetime) -> dict | None:
+    """The weekly window now: live when the source answered, else the last snapshot while its window lasts."""
+    if now and now["seven_day"]["utilization"] is not None:
+        w = {"source": "live", **now["seven_day"]}
+    elif last:
+        w = {"source": f"snapshot {last['ts']}", **last["seven_day"]}
+        reset = w.get("resets_at")
+        if reset and parse_ts(reset) <= at:
+            w = {"source": f"snapshot {last['ts']}, its window has reset since", "utilization": None,
+                 "resets_at": None}
+    else:
+        return None
+    w["pp_left"] = None if w["utilization"] is None else round(100 - w["utilization"], 1)
+    return w
+
+
+def build_usage(start: dt.datetime, end: dt.datetime, project: str, limits_dir: Path | None,
+                now: dict | None = None, epic: str | None = None) -> dict:
+    snaps = load_all_snapshots(limits_dir)
+    fit_from = min(start, end - dt.timedelta(days=FIT_DAYS))
+    events, prompts = scan_events(fit_from, end)
+    fit_snaps = [s for s in snaps if fit_from <= parse_ts(s["ts"]) <= end]
+    ratio = fit_ratio(fit_snaps, events)
+    prefix = project_dir_name(project)
+    epics = {s for s in map(epic_lead_slug, prompts) if s}
+    # A Ticket Lead's launcher is its Epic Lead: that ties a ticket group (4.x) to the epic. A set,
+    # because refs restart in each initiative, so another epic can have the same group.
+    epic_groups = set()
+    for prompt in prompts:
+        brief, launcher = STAGE_BRIEF.search(prompt), LAUNCHER.search(prompt)
+        if brief and launcher and launcher.group(1) == f"Epic lead: {epic}":
+            epic_groups.add(ticket_group(brief.group(1)))
+    kinds: dict[str, dict] = {}
+    unpriced = 0
+    for e in events:
+        if e["ts"] < start:
+            continue
+        kind = session_kind(e["project"], prefix, e["prompt"], epics)
+        k = kinds.setdefault(kind, {"sessions": set(), "usd": 0.0})
+        k["sessions"].add(e["session"])
+        if e["usd"] is None:
+            unpriced += 1
+        k["usd"] += e["usd"] or 0
+    total = sum(k["usd"] for k in kinds.values())
+    rows = []
+    for name, k in kinds.items():
+        rows.append({"kind": name, "sessions": len(k["sessions"]), "usd": round(k["usd"], 2),
+                     "weekly_pp": round(k["usd"] / ratio["usd_per_pp"], 1) if ratio else None,
+                     "share": round(100 * k["usd"] / total, 1) if total else 0.0})
+    group = {"ticket": 0, "lead": 1, "beside": 2, "other": 3}
+    rows.sort(key=lambda r: (group[r["kind"].split()[0].rstrip(":")], -r["usd"]))
+    window_snaps = [s for s in snaps if start <= parse_ts(s["ts"]) <= end]
+    w = weekly_now(now, snaps[-1] if snaps else None, dt.datetime.now(dt.timezone.utc))
+    share = None
+    if epic:
+        mine = [r for r in rows if r["kind"] in (f"lead: {epic}", f"beside: {epic}")
+                or r["kind"] in epic_groups]
+        usd = sum(r["usd"] for r in mine)
+        pp = round(usd / ratio["usd_per_pp"], 1) if ratio else None
+        share = {"slug": epic, "kinds": [r["kind"] for r in mine], "usd": round(usd, 2), "weekly_pp": pp,
+                 "fits_now": None if pp is None or not w or w["pp_left"] is None else pp <= w["pp_left"]}
+    return {
+        "from": start.isoformat(timespec="seconds"),
+        "to": end.isoformat(timespec="seconds"),
+        "kinds": rows,
+        "total": {"usd": round(total, 2),
+                  "weekly_pp": round(total / ratio["usd_per_pp"], 1) if ratio else None},
+        "epic": share,
+        "ratio": ratio,
+        "unpriced_responses": unpriced,
+        "measured_weekly": chain_delta(window_snaps, "seven_day"),
+        "weekly_now": w,
+    }
+
+
+def usage_markdown(u: dict) -> str:
+    lines = [
+        f"**Usage {u['from']} to {u['to']}** (every Claude Code session on this machine)",
+        "",
+        "| Kind | Sessions | API-equiv. USD | Weekly pp (est.) | Share |",
+        "|---|---|---|---|---|",
+    ]
+    for r in u["kinds"] + [{"kind": "**total**", "sessions": sum(r["sessions"] for r in u["kinds"]),
+                            "share": 100.0 if u["kinds"] else 0.0, **u["total"]}]:
+        pp = "n/a" if r["weekly_pp"] is None else f"{r['weekly_pp']:g}"
+        lines.append(f"| {r['kind']} | {r['sessions']} | {r['usd']:.2f} | {pp} | {r['share']:g}% |")
+    lines.append("")
+    f = u["ratio"]
+    if f:
+        lines.append(
+            f"Weekly pp (est.): USD / {f['usd_per_pp']:g} USD per weekly pp, fitted over {f['stretches']} stretches "
+            f"of at least {FIT_MIN_PP} pp ({f['pp']:g} pp, {f['min']:g} to {f['max']:g} USD per pp) from the "
+            f"usage snapshots of the last {FIT_DAYS} days. Usage this machine does not see (another machine, "
+            "claude.ai) is in the ratio as an average.")
+    else:
+        lines.append(f"Weekly pp (est.): n/a, fewer than {FIT_MIN_STRETCHES} snapshot stretches of "
+                     f"{FIT_MIN_PP} pp to fit the ratio; read the USD shares only.")
+    if u["unpriced_responses"]:
+        lines.append(f"{u['unpriced_responses']} responses of a model with no price are left out of USD.")
+    m = u["measured_weekly"]
+    if m:
+        mark = " (at least: the window reset in between)" if m["partial"] else ""
+        lines.append(f"Measured by the snapshots in the window, {m['from']} to {m['to']}: +{m['pp']:g} pp{mark}.")
+    w = u["weekly_now"]
+    if w and w["utilization"] is not None:
+        lines.append(f"Weekly limit now ({w['source']}): {w['utilization']:g}% used, {w['pp_left']:g} pp left "
+                     f"until {w['resets_at']}.")
+    elif w:
+        lines.append(f"Weekly limit now: unknown ({w['source']}).")
+    e = u.get("epic")
+    if e:
+        pp = "n/a" if e["weekly_pp"] is None else f"{e['weekly_pp']:g} pp"
+        verdict = {True: "fits in the pp left now", False: "does NOT fit in the pp left now",
+                   None: "fit unknown"}[e["fits_now"]]
+        lines.append(f"Epic {e['slug']} share ({', '.join(e['kinds']) or 'no rows'}): {e['usd']:.2f} USD, {pp}; "
+                     f"another epic of this size {verdict}. The Program and Initiative Leads come on top.")
+    return "\n".join(lines)
+
+
+def cmd_usage(args) -> int:
+    if args.epic:
+        window = epic_window(args.epic)
+        if not window:
+            raise SystemExit(f"error: no Epic Lead transcript for {args.epic}")
+        start, end = window[0], window[1] + dt.timedelta(seconds=1)  # the Lead's last response counts
+    else:
+        if not args.start:
+            raise SystemExit("error: give --epic or --from")
+        start = parse_ts(args.start)
+        end = None
+    if args.end:
+        end = parse_ts(args.end)
+    end = end or dt.datetime.now(dt.timezone.utc)
+    if start.tzinfo is None or end.tzinfo is None:
+        raise SystemExit("error: --from and --to need a UTC offset, e.g. 2026-12-05T23:00:00+00:00")
+    if start >= end:
+        raise SystemExit(f"error: the window is empty: {start.isoformat()} is not before {end.isoformat()}")
+    try:
+        now = fetch_windows()
+    except Exception:
+        now = None
+    limits_dir = Path(os.path.expandvars(args.limits_dir)) if args.limits_dir else None
+    u = build_usage(start, end, args.project, limits_dir, now, args.epic)
+    print(json.dumps(u, indent=2) if args.json else usage_markdown(u))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -526,8 +836,16 @@ def main(argv: list[str] | None = None) -> int:
     summ.add_argument("--metrics", required=True)
     summ.add_argument("--limits-dir", help="folder of <ref>-limits.jsonl, for metrics lines recorded without snapshots")
     summ.add_argument("--json", action="store_true")
+    use = sub.add_parser("usage", help="every local session's API-equiv. USD and weekly-limit share in a window")
+    use.add_argument("--epic", help="window: first to last entry of this epic's Epic Lead sessions")
+    use.add_argument("--from", dest="start", help="window start, ISO time with a UTC offset")
+    use.add_argument("--to", dest="end", help="window end (default: the epic window's end, else now)")
+    use.add_argument("--project", default=os.getcwd(),
+                     help="main checkout; sessions in it and in its worktrees are this project's (default: cwd)")
+    use.add_argument("--limits-dir", help="folder of <ref>-limits.jsonl, to fit USD per weekly pp")
+    use.add_argument("--json", action="store_true")
     args = p.parse_args(argv)
-    return {"limit": cmd_limit, "report": cmd_report, "summary": cmd_summary}[args.cmd](args)
+    return {"limit": cmd_limit, "report": cmd_report, "summary": cmd_summary, "usage": cmd_usage}[args.cmd](args)
 
 
 if __name__ == "__main__":
