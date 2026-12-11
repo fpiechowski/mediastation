@@ -85,6 +85,10 @@
         target with Select-CdpPageTarget of the module (DW-409, ticket 4.6). The 7 cases are the list $edgeHeadlessCases and run in the function Invoke-EdgeHeadlessCases, in every run (with
         -NoDesktop and with -EdgeOnly too, ticket 4.7). Without Edge each one prints `CASE FAIL <case>` with the detail `msedge.exe not found`, never a SKIP (AD-19). `edge-cases-never-skip`
         (always runs): the function Invoke-EdgeHeadlessCases has no call of Write-CaseResult and no variable $NoDesktop (AST), and the same rule on short sources finds a call and a variable.
+        `edge-cases-called` (ticket 4.20, always runs, not with -EdgeOnly): the script calls Invoke-EdgeHeadlessCases exactly once in the main block (at its top level or in the body of a try) and exactly
+        once in the body of the if ($EdgeOnly) branch, and nowhere else (AST, Get-EdgeCallProblems). The same rule on short sources and on two copies of this script in memory (the main call removed, the main call
+        in `if (-not $NoDesktop)`) finds the problems; a call in a catch, a finally, a function, a script block or a loop is one too. The rule reads where the calls stand, not the control flow: an exit, a return or a throw before the main call is not found. `edge-only-runs-the-seven-cases` (ticket 4.20): a child of this edition
+        with -EdgeOnly and the real headless Edge ends with 0, prints `CASE PASS <case>` for each of the 7 names (and no other CASE line) and the line `All module cases passed.`; with no msedge.exe it is a FAIL.
       - `select-cdp-page-target-*` (ticket 4.6, DW-409): Select-CdpPageTarget on lists like `/json/list`: `about:blank` wins over `edge://sync-confirmation-dialog/` and over a page of a site;
         without it the first page that is neither `edge://` nor `devtools://` wins; a target that is not of the type `page` and a `url` that is no string never win; the list as JSON text after
         ConvertFrom-Json gives the same target; a list with no such page, `@()` and $null throw with the number of targets. `edge-cases-list` (always runs): each case of $deferredEdgeCases is in
@@ -132,6 +136,8 @@
     4.7 Invoke-EdgeHeadlessCases does this in every run). With no msedge.exe each of the 7 gets `CASE FAIL` with the reason `msedge.exe not found`, not a SKIP. -EdgeOnly with -NoDesktop is refused:
     one line with the reason (-EdgeOnly has no desktop case, so -NoDesktop would change nothing), no `CASE` line, exit code 1.
     Headless Edge on a temp profile without an account is a test of layer L4 (AD-18, AD-19), not a live check.
+    Since ticket 4.20 the run of -EdgeOnly with the real Edge is a case of every other run too (`edge-only-runs-the-seven-cases`), and the case `edge-cases-called` checks that both the main block and this branch
+    call Invoke-EdgeHeadlessCases.
 
     -NoDesktop (ticket 2.6, split in two lists by ticket 3.21, the second one emptied by ticket 4.7; for tools/run-gates.ps1 and a machine with no desktop): leaves out the list $desktopCases, the
     8 cases that need a desktop: the Save-Evidence cases with a screenshot and a window of their own (`save-evidence-record`, `-passthru`, `-physical-pixels`, `-on-problem`,
@@ -502,6 +508,109 @@ foreach ($neverSkipProbe in $neverSkipProbes) {
     if ($probeAstErrors.Count -ne 0 -or $probeCount -ne $neverSkipProbe.expect) { $neverSkipWrong.Add(('{0}: {1} problem(s), expected {2}, syntax errors {3}' -f $neverSkipProbe.name, $probeCount, $neverSkipProbe.expect, $probeAstErrors.Count)) }
 }
 Report -Name 'edge-cases-never-skip' -Ok ($neverSkipErrors.Count -eq 0 -and $neverSkipProblems.Count -eq 0 -and $neverSkipWrong.Count -eq 0) -Detail ("parse errors: $($neverSkipErrors.Count); problems:`n" + ($neverSkipProblems -join "`n") + "`nmisjudged sources:`n" + ($neverSkipWrong -join "`n"))
+
+# Ticket 4.20 (DW-409, retro of epic-kontrakt-strony-headless R1, D1): Invoke-EdgeHeadlessCases is called exactly once in the main block and exactly once in the branch of -EdgeOnly, and nowhere else.
+# Runs always (not with -EdgeOnly: that branch ends before the AST rules). Without it a call that is removed, or wrapped in if (-not $NoDesktop), leaves the run with -NoDesktop green and with no line of the 7 cases.
+function Get-EdgeCallProblems {
+    # The problems of the calls of Invoke-EdgeHeadlessCases in $Ast, as texts with the line of the call (an empty list is good). A call is allowed in two places only:
+    #  - the main call: at the top level of the EndBlock, also in the body of a try (a body always runs; a catch runs only after an error and a finally after the clean-up), and exactly one;
+    #  - the call of -EdgeOnly: in the body of an if at the top level of the EndBlock, with one clause, no else and the plain condition $EdgeOnly, and exactly one.
+    # Any other call (in an if, a loop, a switch, a catch, a finally, a function or a script block) is a problem; when an if above it reads $NoDesktop, the text names $NoDesktop.
+    param([System.Management.Automation.Language.ScriptBlockAst]$Ast)
+    $callProblems = New-Object System.Collections.Generic.List[string]
+    $edgeCalls = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Invoke-EdgeHeadlessCases' }, $true))
+    $mainLines = New-Object System.Collections.Generic.List[int]
+    $edgeOnlyLines = New-Object System.Collections.Generic.List[int]
+    foreach ($edgeCall in $edgeCalls) {
+        $callLine = $edgeCall.Extent.StartLineNumber
+        $kind = 'main'
+        $why = ''
+        $walk = $edgeCall.Parent
+        while (-not [object]::ReferenceEquals($walk, $Ast.EndBlock)) {
+            if ($null -eq $walk) { $kind = 'other'; $why = 'it is not in the main block'; break }
+            if ($walk -is [System.Management.Automation.Language.PipelineAst] -or $walk -is [System.Management.Automation.Language.TryStatementAst]) { $walk = $walk.Parent; continue }
+            if ($walk -isnot [System.Management.Automation.Language.StatementBlockAst]) { $kind = 'other'; $why = ('it is in a {0}' -f $walk.GetType().Name); break }
+            $owner = $walk.Parent
+            if ($owner -is [System.Management.Automation.Language.TryStatementAst] -and [object]::ReferenceEquals($owner.Body, $walk)) { $walk = $owner; continue }
+            if ($owner -is [System.Management.Automation.Language.TryStatementAst]) { $kind = 'other'; $why = 'it is in a finally block'; break }
+            if ($owner -is [System.Management.Automation.Language.CatchClauseAst]) { $kind = 'other'; $why = 'it is in a catch block'; break }
+            $edgeOnlyCondition = $null
+            if ($owner -is [System.Management.Automation.Language.IfStatementAst] -and [object]::ReferenceEquals($owner.Parent, $Ast.EndBlock) -and $owner.Clauses.Count -eq 1 -and $null -eq $owner.ElseClause) { $edgeOnlyCondition = $owner.Clauses[0].Item1 }
+            if ($edgeOnlyCondition -is [System.Management.Automation.Language.PipelineAst] -and $edgeOnlyCondition.PipelineElements.Count -eq 1 -and $edgeOnlyCondition.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst] -and
+                $edgeOnlyCondition.PipelineElements[0].Expression -is [System.Management.Automation.Language.VariableExpressionAst] -and ($edgeOnlyCondition.PipelineElements[0].Expression.VariablePath.UserPath -replace '^(script|global|local):', '') -ieq 'EdgeOnly') { $kind = 'edgeonly'; break }
+            $kind = 'other'
+            $why = ('it is in the body of a {0}' -f $owner.GetType().Name)
+            break
+        }
+        if ($kind -eq 'main') { $mainLines.Add($callLine); continue }
+        if ($kind -eq 'edgeonly') { $edgeOnlyLines.Add($callLine); continue }
+        $readsNoDesktop = $false
+        for ($above = $edgeCall.Parent; $null -ne $above; $above = $above.Parent) {
+            if ($above -isnot [System.Management.Automation.Language.IfStatementAst]) { continue }
+            foreach ($clause in $above.Clauses) {
+                if (@($clause.Item1.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and (($n.VariablePath.UserPath -replace '^(script|global|local):', '') -ieq 'NoDesktop') }, $true)).Count -gt 0) { $readsNoDesktop = $true }
+            }
+        }
+        $callProblems.Add(('Invoke-EdgeHeadlessCases is called at line {0}, but {1}{2}' -f $callLine, $why, $(if ($readsNoDesktop) { ' and an if above it reads $NoDesktop' } else { '' })))
+    }
+    if ($mainLines.Count -ne 1) { $callProblems.Add(('the main block has {0} call(s) of Invoke-EdgeHeadlessCases{1}, expected 1 (at its top level or in the body of a try)' -f $mainLines.Count, $(if ($mainLines.Count -gt 0) { ' (lines ' + ($mainLines -join ', ') + ')' } else { '' }))) }
+    if ($edgeOnlyLines.Count -ne 1) { $callProblems.Add(('the branch if ($EdgeOnly) has {0} call(s) of Invoke-EdgeHeadlessCases{1}, expected 1' -f $edgeOnlyLines.Count, $(if ($edgeOnlyLines.Count -gt 0) { ' (lines ' + ($edgeOnlyLines -join ', ') + ')' } else { '' }))) }
+    return $callProblems.ToArray()
+}
+$edgeCallProblems = @(Get-EdgeCallProblems -Ast $ownAst)
+# The rule on short sources (an expected count of problems: 0, or 1 or more with the text that the problem has to show).
+$edgeCallBranch = 'if ($EdgeOnly) { Invoke-EdgeHeadlessCases; exit 0 }'
+$edgeCallTry = 'try { Invoke-EdgeHeadlessCases } finally { }'
+$edgeCallProbes = @(
+    @{ name = 'clean'; expect = 0; mention = ''; lines = @($edgeCallBranch, $edgeCallTry) },
+    @{ name = 'clean-bare-top-level'; expect = 0; mention = ''; lines = @($edgeCallBranch, 'Invoke-EdgeHeadlessCases') },
+    @{ name = 'clean-scoped-edge-only'; expect = 0; mention = ''; lines = @('if ($script:EdgeOnly) { Invoke-EdgeHeadlessCases; exit 0 }', $edgeCallTry) },
+    @{ name = 'clean-lower-case'; expect = 0; mention = ''; lines = @('if ($EdgeOnly) { invoke-edgeheadlesscases }', 'try { INVOKE-EDGEHEADLESSCASES } finally { }') },
+    @{ name = 'removed'; expect = 1; mention = 'the main block has 0 call(s)'; lines = @($edgeCallBranch, 'try { Write-Host a } finally { }') },
+    @{ name = 'in-not-nodesktop'; expect = 1; mention = '$NoDesktop'; lines = @($edgeCallBranch, 'try { if (-not $NoDesktop) { Invoke-EdgeHeadlessCases } } finally { }') },
+    @{ name = 'in-nodesktop-else'; expect = 1; mention = '$NoDesktop'; lines = @($edgeCallBranch, 'try { if ($NoDesktop) { } else { Invoke-EdgeHeadlessCases } } finally { }') },
+    @{ name = 'two-calls'; expect = 1; mention = 'the main block has 2 call(s)'; lines = @($edgeCallBranch, 'try { Invoke-EdgeHeadlessCases; Invoke-EdgeHeadlessCases } finally { }') },
+    @{ name = 'in-catch'; expect = 1; mention = 'catch'; lines = @($edgeCallBranch, 'try { Write-Host a } catch { Invoke-EdgeHeadlessCases }') },
+    @{ name = 'in-finally'; expect = 1; mention = 'finally'; lines = @($edgeCallBranch, 'try { Write-Host a } finally { Invoke-EdgeHeadlessCases }') },
+    @{ name = 'in-function'; expect = 1; mention = 'line 3'; lines = @($edgeCallBranch, $edgeCallTry, 'function Run { Invoke-EdgeHeadlessCases }') },
+    @{ name = 'in-script-block'; expect = 1; mention = 'line 3'; lines = @($edgeCallBranch, $edgeCallTry, '& { Invoke-EdgeHeadlessCases }') },
+    @{ name = 'in-loop'; expect = 1; mention = 'line 2'; lines = @($edgeCallBranch, 'foreach ($i in 1..2) { Invoke-EdgeHeadlessCases }') },
+    @{ name = 'in-switch'; expect = 1; mention = 'SwitchStatementAst'; lines = @($edgeCallBranch, 'switch ($x) { 1 { Invoke-EdgeHeadlessCases } }') },
+    @{ name = 'two-edge-only-calls'; expect = 1; mention = 'the branch if ($EdgeOnly) has 2 call(s)'; lines = @('if ($EdgeOnly) { Invoke-EdgeHeadlessCases; Invoke-EdgeHeadlessCases; exit 0 }', $edgeCallTry) },
+    @{ name = 'edge-only-negated'; expect = 1; mention = 'line 1'; lines = @('if (-not $EdgeOnly) { Invoke-EdgeHeadlessCases }', $edgeCallTry) },
+    @{ name = 'no-edge-only-call'; expect = 1; mention = 'the branch if ($EdgeOnly) has 0 call(s)'; lines = @($edgeCallTry) },
+    @{ name = 'edge-only-with-else'; expect = 1; mention = 'line 1'; lines = @('if ($EdgeOnly) { Invoke-EdgeHeadlessCases } else { Write-Host a }', $edgeCallTry) },
+    @{ name = 'edge-only-other-condition'; expect = 1; mention = 'line 1'; lines = @('if ($Other) { Invoke-EdgeHeadlessCases }', $edgeCallTry) }
+)
+$edgeCallWrong = New-Object System.Collections.Generic.List[string]
+foreach ($edgeCallProbe in $edgeCallProbes) {
+    $edgeCallProbeErrors = $null
+    $edgeCallProbeAst = [System.Management.Automation.Language.Parser]::ParseInput(($edgeCallProbe.lines -join "`n"), [ref]$null, [ref]$edgeCallProbeErrors)
+    $edgeCallProbeProblems = @(Get-EdgeCallProblems -Ast $edgeCallProbeAst)
+    $edgeCallProbeText = $edgeCallProbeProblems -join ' / '
+    $edgeCallProbeCount = $edgeCallProbeProblems.Count
+    $edgeCallProbeOk = $edgeCallProbeErrors.Count -eq 0 -and $(if ($edgeCallProbe.expect -eq 0) { $edgeCallProbeCount -eq 0 } else { $edgeCallProbeCount -ge 1 -and $edgeCallProbeText.Contains($edgeCallProbe.mention) })
+    if (-not $edgeCallProbeOk) { $edgeCallWrong.Add(('{0} (expected {1}, mention [{2}], syntax errors {3}): [{4}]' -f $edgeCallProbe.name, $(if ($edgeCallProbe.expect -eq 0) { '0 problems' } else { '1 or more' }), $edgeCallProbe.mention, $edgeCallProbeErrors.Count, $edgeCallProbeText)) }
+}
+# The rule on two copies of this script in memory: the main call (the last call of the text) removed, and wrapped in if (-not $NoDesktop). The file on disk does not change.
+$edgeCallOwnText = [System.IO.File]::ReadAllText($PSCommandPath)
+$edgeCallOwnCalls = @($ownAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Invoke-EdgeHeadlessCases' }, $true) | Sort-Object { $_.Extent.StartOffset })
+if ($edgeCallOwnCalls.Count -eq 0) { $edgeCallWrong.Add('own source: no call of Invoke-EdgeHeadlessCases to remove or wrap') }
+else {
+    $edgeCallMain = $edgeCallOwnCalls[$edgeCallOwnCalls.Count - 1]
+    $edgeCallStart = $edgeCallMain.Extent.StartOffset
+    $edgeCallLength = $edgeCallMain.Extent.EndOffset - $edgeCallStart
+    if ($edgeCallOwnText.Substring($edgeCallStart, $edgeCallLength) -cne $edgeCallMain.Extent.Text) { $edgeCallWrong.Add('own source: the offsets of the call do not match the text of the file') }
+    else {
+        foreach ($edgeCallCopy in @(@{ name = 'own-source-removed'; replacement = ''; mention = 'the main block has 0 call(s)' }, @{ name = 'own-source-in-nodesktop'; replacement = 'if (-not $NoDesktop) { Invoke-EdgeHeadlessCases }'; mention = '$NoDesktop' })) {
+            $edgeCallCopyErrors = $null
+            $edgeCallCopyAst = [System.Management.Automation.Language.Parser]::ParseInput($edgeCallOwnText.Substring(0, $edgeCallStart) + $edgeCallCopy.replacement + $edgeCallOwnText.Substring($edgeCallStart + $edgeCallLength), [ref]$null, [ref]$edgeCallCopyErrors)
+            $edgeCallCopyText = @(Get-EdgeCallProblems -Ast $edgeCallCopyAst) -join ' / '
+            if ($edgeCallCopyErrors.Count -ne 0 -or $edgeCallCopyText -eq '' -or -not $edgeCallCopyText.Contains($edgeCallCopy.mention)) { $edgeCallWrong.Add(('{0} (expected 1 or more problems with [{1}], syntax errors {2}): [{3}]' -f $edgeCallCopy.name, $edgeCallCopy.mention, $edgeCallCopyErrors.Count, $edgeCallCopyText)) }
+        }
+    }
+}
+Report -Name 'edge-cases-called' -Ok ($ownErrors.Count -eq 0 -and $edgeCallProblems.Count -eq 0 -and $edgeCallWrong.Count -eq 0) -Detail ("parse errors: $($ownErrors.Count); problems:`n" + ($edgeCallProblems -join "`n") + "`nmisjudged sources:`n" + ($edgeCallWrong -join "`n"))
 
 # The same rule on short sources (an expected count of problems: 0, or 1 or more with the name that the problem has to show).
 $branchLists = @("`$desktopCases = @('a')", "`$deferredEdgeCases = @('b')")
@@ -1826,8 +1935,8 @@ try {
     }
 
     # Ticket 4.6 (DW-409): the contract of -EdgeOnly, run as a child of this edition (a child that refuses or finds no Edge starts nothing). -EdgeOnly with -NoDesktop is refused
-    # with a reason and no CASE line; with no msedge.exe each of the 7 cases is a CASE FAIL, never a SKIP. The run with an Edge is the command of the plan (it starts Edge, so it is
-    # not a case of the gate).
+    # with a reason and no CASE line; with no msedge.exe each of the 7 cases is a CASE FAIL, never a SKIP. Ticket 4.20 (D15): the run with an Edge is a case of the gate too
+    # (`edge-only-runs-the-seven-cases`, below): it starts a headless Edge on a temp profile (layer L4, AD-18, AD-19), not a live check.
     $edgeOnlyHost = (Get-Process -Id $PID).Path
     $edgeOnlyBothOut = @(& {
             $ErrorActionPreference = 'Continue'
@@ -1857,6 +1966,15 @@ try {
     }
     $edgeOnlyMissing = @($edgeHeadlessCases | Where-Object { $edgeOnlyNoEdgeOut -cnotcontains "CASE FAIL $_" })
     Report -Name 'edge-only-without-edge-fails' -Ok ($edgeOnlyNoEdgeCode -eq 1 -and $edgeOnlyMissing.Count -eq 0 -and @($edgeOnlyNoEdgeOut | Where-Object { $_ -like 'CASE *' }).Count -eq $edgeHeadlessCases.Count -and @($edgeOnlyNoEdgeOut | Where-Object { $_.Trim() -ceq 'msedge.exe not found' }).Count -eq $edgeHeadlessCases.Count) -Detail "exit $edgeOnlyNoEdgeCode, no FAIL line for [$($edgeOnlyMissing -join ', ')], output [$($edgeOnlyNoEdgeOut -join ' | ')]"
+    # Ticket 4.20 (D15): the run of -EdgeOnly with the Edge of this machine, as a child of this edition. It has to end with 0, print one `CASE PASS <name>` for each name of $edgeHeadlessCases and no other CASE line,
+    # and print `All module cases passed.`. With no msedge.exe this case fails (AD-19), it is never a SKIP. The environment is the usual one here (the no-Edge environment above is restored).
+    $edgeOnlyRealOut = @(& {
+            $ErrorActionPreference = 'Continue'
+            & $edgeOnlyHost -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -EdgeOnly 2>&1 | ForEach-Object { [string]$_ }
+        })
+    $edgeOnlyRealCode = $LASTEXITCODE
+    $edgeOnlyRealMissing = @($edgeHeadlessCases | Where-Object { $edgeOnlyRealOut -cnotcontains "CASE PASS $_" })
+    Report -Name 'edge-only-runs-the-seven-cases' -Ok ($edgeOnlyRealCode -eq 0 -and $edgeOnlyRealMissing.Count -eq 0 -and @($edgeOnlyRealOut | Where-Object { $_ -like 'CASE *' }).Count -eq $edgeHeadlessCases.Count -and @($edgeOnlyRealOut | Where-Object { $_ -ceq 'All module cases passed.' }).Count -eq 1) -Detail "exit $edgeOnlyRealCode, no PASS line for [$($edgeOnlyRealMissing -join ', ')], output [$($edgeOnlyRealOut -join ' | ')]"
 
     function New-Hold { param([string]$Url = 'https://slow-check.mediastation.invalid/', [string]$Action = 'hold', [string]$Result = 'fulfilled', [int]$HeldMs = 8100) return [pscustomobject]@{ url = $Url; resourceType = 'Document'; action = $Action; result = $Result; heldMs = $HeldMs; error = '' } }
     $goodHolds = @((New-Hold), (New-Hold -HeldMs 8400))
