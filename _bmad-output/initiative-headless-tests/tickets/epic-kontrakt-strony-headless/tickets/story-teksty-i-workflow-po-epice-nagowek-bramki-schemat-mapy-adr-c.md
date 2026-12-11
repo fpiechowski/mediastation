@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-108"
 remote: "nimbalyst://MED-108"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Teksty i workflow po epice: nagłówek bramki, schemat mapy, ADR, czas bramki, krok Edge w release.yml

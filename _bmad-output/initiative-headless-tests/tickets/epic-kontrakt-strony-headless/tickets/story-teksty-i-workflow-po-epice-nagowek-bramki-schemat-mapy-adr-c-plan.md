@@ -3,7 +3,7 @@ title: 'Teksty i workflow po epice: nagłówek bramki, schemat mapy, ADR, czas b
 type: chore
 ticket: '24'
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: 'b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4'
 route: full
 route_source: pinned
