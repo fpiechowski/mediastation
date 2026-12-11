@@ -64,6 +64,22 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      # The step npm-test-edge of the gate starts the headless Edge of the runner image (the harness of web/page/edge, AD-19).
+      # This step only prints the version of that Edge and does not start it. A missing msedge.exe fails the job (AD-19).
+      - name: Show the Edge version
+        run: |
+          $edge = $null
+          foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {
+            if (-not $root) { continue }
+            $candidate = Join-Path $root 'Microsoft\Edge\Application\msedge.exe'
+            if (Test-Path -LiteralPath $candidate) { $edge = $candidate; break }
+          }
+          if (-not $edge) {
+            Write-Host 'msedge.exe was not found in Program Files (x86) or in Program Files.'
+            exit 1
+          }
+          Write-Host "Edge version: $((Get-Item -LiteralPath $edge).VersionInfo.ProductVersion)"
+
       # The same gate as in ci.yml and on the development PC, with no parameter besides -Ref (AD-20). This file has no list of tests of its own.
       # The tests with the trait Desktop stay out of the gate: they need a real desktop (Notepad, keyboard windows, hooks), which a runner does not promise.
       - name: Run the gate

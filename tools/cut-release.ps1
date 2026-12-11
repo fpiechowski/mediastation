@@ -59,7 +59,7 @@
 
 .PARAMETER GateCommand
     The gate, a PowerShell command run in the temporary worktree after the reverts; exit 0 is green. Default:
-    `pwsh -NoProfile -File tools/run-gates.ps1 -Ref release-<x.y>` (the gate of `workflow.merge_checks`, about 16 min on ALDER).
+    `pwsh -NoProfile -File tools/run-gates.ps1 -Ref release-<x.y>` (the gate of `workflow.merge_checks`, about 19 min on ALDER).
 
 .PARAMETER SkipGate
     Runs no gate. The output says so; run the gate before the push.
