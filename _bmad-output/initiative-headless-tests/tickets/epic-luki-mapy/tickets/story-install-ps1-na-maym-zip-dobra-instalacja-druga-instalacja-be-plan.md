@@ -15,7 +15,28 @@ review_loop_iteration: 0
 followup_review_recommended: true
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-5.5-1: Testy install.ps1 nie biegną na błędnych i uszkodzonych stanach instalacji.
+    evidence: |-
+      InstallScriptTests sprawdza tylko dobre biegi i jedną złą zawartość install.json; brak błędu zapisu, folderu bez exe, uciętego JSON, względnego -DataRoot.
+    location: >-
+      tests/MediaStation.Core.Tests/InstallScriptTests.cs, tools/install.ps1
+    severity: low
+  - summary: >-
+      DW-NEW-5.5-2: Dobry bieg install.ps1 w teście nie sprawdza strumienia błędów.
+    evidence: |-
+      Test łączy stdout i stderr i nie wykryje ostrzeżenia na stderr przy dobrym biegu.
+    location: >-
+      InstallScriptTests.cs (Scene.Install, AssertGoodInstall)
+    severity: low
+  - summary: >-
+      DW-NEW-5.5-3: Strażnik zaślepek w teście install.ps1 nie wykrywa wywołań z nazwą modułu.
+    evidence: |-
+      Wywołanie ScheduledTasks\Register-ScheduledTask ominęłoby zaślepkę i zarejestrowałoby prawdziwe zadanie; dziś install.ps1 tak nie woła.
+    location: >-
+      InstallScriptTests.cs (stała Driver, pętla STUB GUARD)
+    severity: low
 ---
 
 <intent-contract>
@@ -72,7 +93,7 @@ deferred: []
 **Execution:**
 - [x] `tests/MediaStation.Core.Tests/InstallScriptTests.cs` -- nowa klasa `MediaStation.Core.Tests.InstallScriptTests` z czterema teoriami (dwie edycje każda): `A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root` (a), `A_second_install_of_the_same_version_is_already_installed_and_keeps_the_exe` (b1), `An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root` (b2), `An_install_over_an_installed_version_repairs_a_bad_install_json` (c). Pomocniki: budowa zip (`ZipFile.Open(..., Create)`, jeden pusty wpis `MediaStation.exe`), zapis sterownika, bieg hosta z `Environment["LOCALAPPDATA"]`, odczyt rekordów zaślepek, migawka prawdziwego `%LOCALAPPDATA%\MediaStation`. Asercje według macierzy I/O; komunikat asercji ma edycję, kod wyjścia i wyjście procesu -- zamyka sześć luk jednym harnessem.
 - [x] `tools/coverage-map.json` -- sześć pozycji: `status` `covered`, `tests`, nowy `reason`, bez `owner` i `run` (treść w Design Notes) -- luki zamknięte w tym samym tickecie co test.
-- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-install-ps1-na-maym-zip-dobra-instalacja-druga-instalacja-be-plan.md` (`## Verification`) -- zapis każdej komendy (komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów).
+- [x] `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-install-ps1-na-maym-zip-dobra-instalacja-druga-instalacja-be-plan.md` (`## Verification`) -- zapis każdej komendy (komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów).
 
 **Acceptance Criteria:**
 - Given gałąź z nową klasą, when `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~InstallScriptTests"`, then kod 0 i 8 testów passed (4 teorie × 2 edycje), 0 skipped.
