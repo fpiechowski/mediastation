@@ -3,7 +3,7 @@ title: 'install.ps1 na małym zip: dobra instalacja, druga instalacja, bez -Data
 type: feature
 ticket: '5'
 created: '2026-12-11'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '6c65f3ddc27592d5beed25dca61764813fee5d10'
 route: full
 route_source: pinned
