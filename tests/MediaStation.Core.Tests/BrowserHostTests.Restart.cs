@@ -357,8 +357,10 @@ public partial class BrowserHostTests
         Volatile.Write(ref windowUp, true);
         for (var i = 0; i < 40 && h.Posted.Count == 0; i++)
         {
-            await Task.Delay(5, Ct);
-            h.Time.Advance(TimeSpan.FromMilliseconds(100));
+            // A step of fake time only counts when the host has registered its poll delay for it, so how fast the thread pool is cannot use up the 40 steps (DW-463).
+            var next = h.Time.GetUtcNow() + TestWait.FakeStep;
+            await Eventually(() => h.Posted.Count > 0 || h.Time.HasTimerDueAt(next));
+            h.Time.Advance(TestWait.FakeStep);
         }
 
         var attached = Assert.Single(await pump.Feed(1));

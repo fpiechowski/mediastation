@@ -235,12 +235,7 @@ public class HostSessionRaceTests
 
         public override async Task WaitStopInProgress()
         {
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-            while (_rig.PostedCloses.Count == 0)
-            {
-                Assert.True(DateTime.UtcNow < deadline, "The stop did not start to close the window.");
-                await Task.Delay(5, TestContext.Current.CancellationToken);
-            }
+            await TestWait.UntilAsync(() => _rig.PostedCloses.Count > 0, () => "The stop did not start to close the window.", _rig.WallClock, ct: TestContext.Current.CancellationToken);
         }
 
         private static RaceProcess Wrap(NativeAppHostTests.FakeProcess process) =>

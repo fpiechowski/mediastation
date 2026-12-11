@@ -28,7 +28,7 @@ public class MoonlightHostTests
 
     private static readonly MoonlightApp Pc = new(AppId, AppCategory.Game, "Moonlight", "moonlight.png", "alder", "Desktop");
 
-    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Wait = TestWait.HangGuard;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -65,7 +65,7 @@ public class MoonlightHostTests
     {
         var rig = new Rig();
         var wall = new DateTime(2026, 12, 4, 12, 0, 0, DateTimeKind.Utc);
-        rig.WallClock = () => wall = wall.AddSeconds(30);
+        rig.WallClock = () => wall = wall.Add(Wait + TimeSpan.FromSeconds(1));
 
         var failure = await Assert.ThrowsAsync<Xunit.Sdk.FailException>(() => rig.WaitLog("never logged"));
 
@@ -491,12 +491,7 @@ public class MoonlightHostTests
 
     private static void SpinUntil(Func<bool> condition, string what)
     {
-        var deadline = DateTime.UtcNow + Wait;
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, $"Timed out waiting for {what}.");
-            Thread.Sleep(2);
-        }
+        TestWait.Until(condition, () => $"Timed out waiting for {what}.", pollMs: 2);
     }
 
     [Fact]
@@ -1411,12 +1406,7 @@ public class MoonlightHostTests
         rig.Time.Advance(TimeSpan.FromMilliseconds(100));
 
         // The host must have read the hidden state at least once before the window comes back, or the test would prove nothing.
-        var deadline = DateTime.UtcNow + Wait;
-        while (rig.Windows.VisibleReads <= readsBefore)
-        {
-            Assert.True(DateTime.UtcNow < deadline, "the host never read the visibility of the hidden window");
-            await Task.Delay(2, Ct);
-        }
+        await TestWait.UntilAsync(() => rig.Windows.VisibleReads > readsBefore, () => "the host never read the visibility of the hidden window", pollMs: 2, ct: Ct);
 
         rig.Windows.Unhide(process.Id + 1);
         await rig.AdvanceFor(TimeSpan.FromSeconds(6));
@@ -1801,12 +1791,7 @@ public class MoonlightHostTests
     private static async Task ProbeAndSettle(Rig rig, int listings = 1)
     {
         rig.Port.Probe(ProbeCommand());
-        var deadline = DateTime.UtcNow + Wait;
-        while (rig.ProcessListings < listings)
-        {
-            Assert.True(DateTime.UtcNow < deadline, "The host did not list the processes.");
-            await Task.Delay(5, Ct);
-        }
+        await TestWait.UntilAsync(() => rig.ProcessListings >= listings, () => "The host did not list the processes.", ct: Ct);
 
         await Task.Delay(150, Ct);
     }
@@ -2510,30 +2495,12 @@ public class MoonlightHostTests
 
         public async Task WaitLog(string msg)
         {
-            var deadline = WallClock() + Wait;
-            while (!Log.Entries.Any(e => e.Msg == msg))
-            {
-                if (WallClock() > deadline)
-                {
-                    Assert.Fail($"No log entry {msg}.");
-                }
-
-                await Task.Delay(5, Ct);
-            }
+            await TestWait.UntilAsync(() => Log.Entries.Any(e => e.Msg == msg), () => $"No log entry {msg}.", WallClock, ct: Ct);
         }
 
         public async Task WaitPosted(int count)
         {
-            var deadline = WallClock() + Wait;
-            while (Posted.Count < count)
-            {
-                if (WallClock() > deadline)
-                {
-                    Assert.Fail($"Expected {count} facts, got: {string.Join(", ", Posted)}.");
-                }
-
-                await Task.Delay(5, Ct);
-            }
+            await TestWait.UntilAsync(() => Posted.Count >= count, () => $"Expected {count} facts, got: {string.Join(", ", Posted)}.", WallClock, ct: Ct);
         }
 
         /// <summary>
@@ -2542,27 +2509,25 @@ public class MoonlightHostTests
         /// </summary>
         public async Task WaitCompleted(long cmdId)
         {
-            var deadline = WallClock() + Wait;
-            while (true)
-            {
-                var facts = Posted.ToArray();
-                if (facts.Any(m => m is CommandCompleted completed && completed.CmdId == cmdId))
+            await TestWait.UntilAsync(
+                () =>
                 {
-                    return;
-                }
+                    var facts = Posted.ToArray();
+                    if (facts.Any(m => m is CommandCompleted completed && completed.CmdId == cmdId))
+                    {
+                        return true;
+                    }
 
-                if (facts.Any(m => m is CommandFailed failed && failed.CmdId == cmdId))
-                {
-                    Assert.Fail($"CommandFailed {cmdId}; facts: {string.Join(", ", facts.Select(m => m.ToString()))}.");
-                }
+                    if (facts.Any(m => m is CommandFailed failed && failed.CmdId == cmdId))
+                    {
+                        Assert.Fail($"CommandFailed {cmdId}; facts: {string.Join(", ", facts.Select(m => m.ToString()))}.");
+                    }
 
-                if (WallClock() > deadline)
-                {
-                    Assert.Fail($"No CommandCompleted {cmdId}; facts: {string.Join(", ", facts.Select(m => m.ToString()))}.");
-                }
-
-                await Task.Delay(5, Ct);
-            }
+                    return false;
+                },
+                () => $"No CommandCompleted {cmdId}; facts: {string.Join(", ", Posted.ToArray().Select(m => m.ToString()))}.",
+                WallClock,
+                ct: Ct);
         }
 
         /// <summary>
@@ -2572,18 +2537,7 @@ public class MoonlightHostTests
         /// </summary>
         public async Task AdvanceUntil(Func<bool> done, TimeSpan? limit = null)
         {
-            var span = limit ?? AdvanceLimit;
-            var deadline = Time.GetUtcNow() + span;
-            while (!done())
-            {
-                if (Time.GetUtcNow() >= deadline)
-                {
-                    Assert.Fail($"The condition did not hold within {span} of fake time; facts: {string.Join(", ", Posted)}.");
-                }
-
-                Time.Advance(TimeSpan.FromMilliseconds(100));
-                await Task.Delay(2, Ct);
-            }
+            await TestWait.AdvanceUntilAsync(Time, done, limit ?? AdvanceLimit, () => $"facts: {string.Join(", ", Posted)}.", Ct);
         }
 
         /// <summary>Moves the fake clock by <paramref name="span"/> in 100 ms steps; <paramref name="span"/> is also the fake-time limit of the loop.</summary>

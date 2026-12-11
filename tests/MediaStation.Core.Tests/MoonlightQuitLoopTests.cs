@@ -192,32 +192,13 @@ public class MoonlightQuitLoopTests
 
         public void WaitFor(Func<bool> condition, string what)
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (!condition())
-            {
-                if (DateTime.UtcNow > deadline)
-                {
-                    throw new TimeoutException($"Timed out waiting for {what}; log: {string.Join(", ", Rig.Log.Messages())}.");
-                }
-
-                Thread.Sleep(5);
-            }
+            TestWait.Until(condition, () => $"Timed out waiting for {what}; log: {string.Join(", ", Rig.Log.Messages())}.");
         }
 
         /// <summary>Moves the fake clock in 100 ms steps (the host's poll interval) until <paramref name="done"/> holds.</summary>
         public void AdvanceUntil(Func<bool> done)
         {
-            var deadline = DateTime.UtcNow.AddSeconds(20);
-            while (!done())
-            {
-                if (DateTime.UtcNow > deadline)
-                {
-                    throw new TimeoutException($"The condition did not hold; log: {string.Join(", ", Rig.Log.Messages())}.");
-                }
-
-                Rig.Time.Advance(TimeSpan.FromMilliseconds(100));
-                Thread.Sleep(5);
-            }
+            TestWait.AdvanceUntil(Rig.Time, done, MoonlightHostTests.Rig.AdvanceLimit, () => $"log: {string.Join(", ", Rig.Log.Messages())}.");
         }
 
         public LogEntry? Transition(string from, string to) => Rig.Log.Entries.FirstOrDefault(e =>
