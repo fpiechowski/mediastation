@@ -3,14 +3,14 @@ title: 'L3: długi tytuł kafla w zbudowanym Shellu (check-shell-long-title)'
 type: feature
 ticket: '18'
 created: '2026-12-11'
-status: ready-for-dev
+status: built
 baseline_revision: '14eb1a853f0be85a65fe5ef772f2d81dc7c21970'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -77,9 +77,9 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/page/edge/harness.ts` -- (a) stała `SHELL_ORIGIN = 'https://shell.l3.invalid'`, `SHELL_DIR` = `web/shell/dist` (z `import.meta.url`), import `STAGE_WIDTH`, `STAGE_HEIGHT` z `../../shell/src/stage`; (b) eksport `readShellIndex(dir = SHELL_DIR)` (błąd: `index.html of the built Shell not found: <path>; run \`npm run build:shell\` in web/`) i czysta `shellFileFor(url, dir)` (ścieżka pliku albo `null`, reguła z Boundaries) oraz `SHELL_TYPES`; (c) stan `shell: { dir } | null` obok `fixture`; w handlerze `Fetch.requestPaused` gałąź Shella (główna sesja, `shellFileFor` ≠ `null` → `fulfillRequest` z `Content-Type` z `SHELL_TYPES` i treścią pliku jako bajty base64; inaczej `failRequest`), gałąź fixture'u bez zmian; (d) `openShell({ dir?, bridge })` w `EdgeRun`: `readShellIndex` przed CDP, `fixture = null`, `shell = { dir }`, usunięcie skryptu bundla i poprzedniego skryptu mostu (`Page.removeScriptToEvaluateOnNewDocument`), `Emulation.setDeviceMetricsOverride` (`STAGE_WIDTH`×`STAGE_HEIGHT`, `deviceScaleFactor: 1`, `mobile: false`), `Page.addScriptToEvaluateOnNewDocument` z `bridge`, `Page.navigate` na `${SHELL_ORIGIN}/index.html`, czekanie na `Page.loadEventFired` i `settle` jak w `openFixture`; (e) `openFixture` ustawia `shell = null`; (f) nagłówek pliku: jedno zdanie o `openShell`. -- ticket: „harness podaje zbudowany Shell … przez `Fetch.fulfillRequest` pod adresem pomocniczym”.
-- [ ] `web/page/edge/shell-long-title.edge.test.ts` -- nowy plik: nagłówek (co mierzy, skąd pomiary, że Shell idzie przez `Fetch`, most fałszywy jak w skrypcie PS, czego nie sprawdza); `SNAPSHOT` i `bridgeScript()` (most przekazuje każdą wiadomość Shella do `window.__msBridge` jako JSON i na `ready` wysyła `snapshot`); `MEASURE` (wyrażenie `$measure` skryptu PS, wynik jako obiekt); `waitShellReady(run)` (jedno `Runtime.evaluate` z `awaitPromise`: dwa kafle przez `MutationObserver` albo od razu, `document.fonts.ready`, potem `Promise.all(document.getAnimations().map(a => a.finished))`; limit w stronie, błąd z opisem stanu); `layoutProblems(layout)` (port `Get-LayoutProblems`, te same teksty problemów); `copyShellWithoutEllipsis(root)` (najpierw `readShellIndex(SHELL_DIR)`, potem kopia `SHELL_DIR`, w jednym pliku `assets/*.css` blok `.tile__title{…}` bez `text-overflow:ellipsis`; dokładnie jedna zmiana, inaczej błąd); przypadki z tabeli Design Notes. -- verify (1), (2), (3).
-- [ ] Ten plan -- komendy, kody wyjścia, commit, czasy (krok `npm-test-edge`, przyrost bramki), liczby przypadków, logi i czerwone testy w `## Verification`; zamknięcie pozycji mapy i przegląd verify (1)–(4) w Implementation Notes.
+- [x] `web/page/edge/harness.ts` -- (a) stała `SHELL_ORIGIN = 'https://shell.l3.invalid'`, `SHELL_DIR` = `web/shell/dist` (z `import.meta.url`), import `STAGE_WIDTH`, `STAGE_HEIGHT` z `../../shell/src/stage`; (b) eksport `readShellIndex(dir = SHELL_DIR)` (błąd: `index.html of the built Shell not found: <path>; run \`npm run build:shell\` in web/`) i czysta `shellFileFor(url, dir)` (ścieżka pliku albo `null`, reguła z Boundaries) oraz `SHELL_TYPES`; (c) stan `shell: { dir } | null` obok `fixture`; w handlerze `Fetch.requestPaused` gałąź Shella (główna sesja, `shellFileFor` ≠ `null` → `fulfillRequest` z `Content-Type` z `SHELL_TYPES` i treścią pliku jako bajty base64; inaczej `failRequest`), gałąź fixture'u bez zmian; (d) `openShell({ dir?, bridge })` w `EdgeRun`: `readShellIndex` przed CDP, `fixture = null`, `shell = { dir }`, usunięcie skryptu bundla i poprzedniego skryptu mostu (`Page.removeScriptToEvaluateOnNewDocument`), `Emulation.setDeviceMetricsOverride` (`STAGE_WIDTH`×`STAGE_HEIGHT`, `deviceScaleFactor: 1`, `mobile: false`), `Page.addScriptToEvaluateOnNewDocument` z `bridge`, `Page.navigate` na `${SHELL_ORIGIN}/index.html`, czekanie na `Page.loadEventFired` i `settle` jak w `openFixture`; (e) `openFixture` ustawia `shell = null`; (f) nagłówek pliku: jedno zdanie o `openShell`. -- ticket: „harness podaje zbudowany Shell … przez `Fetch.fulfillRequest` pod adresem pomocniczym”.
+- [x] `web/page/edge/shell-long-title.edge.test.ts` -- nowy plik: nagłówek (co mierzy, skąd pomiary, że Shell idzie przez `Fetch`, most fałszywy jak w skrypcie PS, czego nie sprawdza); `SNAPSHOT` i `bridgeScript()` (most przekazuje każdą wiadomość Shella do `window.__msBridge` jako JSON i na `ready` wysyła `snapshot`); `MEASURE` (wyrażenie `$measure` skryptu PS, wynik jako obiekt); `waitShellReady(run)` (jedno `Runtime.evaluate` z `awaitPromise`: dwa kafle przez `MutationObserver` albo od razu, `document.fonts.ready`, potem `Promise.all(document.getAnimations().map(a => a.finished))`; limit w stronie, błąd z opisem stanu); `layoutProblems(layout)` (port `Get-LayoutProblems`, te same teksty problemów); `copyShellWithoutEllipsis(root)` (najpierw `readShellIndex(SHELL_DIR)`, potem kopia `SHELL_DIR`, w jednym pliku `assets/*.css` blok `.tile__title{…}` bez `text-overflow:ellipsis`; dokładnie jedna zmiana, inaczej błąd); przypadki z tabeli Design Notes. -- verify (1), (2), (3).
+- [x] Ten plan -- komendy, kody wyjścia, commit, czasy (krok `npm-test-edge`, przyrost bramki), liczby przypadków, logi i czerwone testy w `## Verification`; zamknięcie pozycji mapy i przegląd verify (1)–(4) w Implementation Notes.
 
 **Acceptance Criteria:**
 - Given gałąź z całą zmianą i `web/shell/dist` z `npm run build:shell` na ALDER, when biegnie `npm run test:edge -- --reporter=default --reporter=json "--outputFile.json=<plik>"` w `web/`, then kod 0, każdy z 5 przypadków `shell-long-title.edge.test.ts` ma `passed`, 0 `skipped`, łącznie 106 testów (101 + 5), a `node ../tools/l3-fixture-cases.mjs <plik>` daje te same liczby co baza dla 19 plików i brak `L3 FIXTURE-UNKNOWN`.
@@ -92,9 +92,45 @@ deferred: []
 
 ## Implementation Notes
 
+Dev, ALDER, 2026-12-11, baza `14eb1a853f0be85a65fe5ef772f2d81dc7c21970`. Plan wykonany bez odchyleń od Design Notes.
+
+- `web/page/edge/harness.ts`: stałe `SHELL_ORIGIN`, `SHELL_DIR`, `SHELL_TYPES`; `readShellIndex`, `shellFileFor`; stan `shell`; gałąź Shella w `Fetch.requestPaused` (tylko sesja główna; plik z folderu albo `failRequest`); `openShell({ dir?, bridge })`. Dwa pomocniki wyjęte z `openFixture` bez zmiany jego zachowania: `dropInitScript` (usuwa skrypt poprzedniego otwarcia) i `navigateAndLoad` (`Page.navigate`, `Page.loadEventFired`, `settle`). `openFixture` ustawia `shell = null`.
+- `web/page/edge/shell-long-title.edge.test.ts`: 5 przypadków z Design Notes (2 z Edge, 3 bez). Most, snapshot, `MEASURE` i `layoutProblems` jak w `check-shell-long-title.ps1`. Gotowość: koperta `ready` (`waitMessage`), potem jedno `Runtime.evaluate` z `awaitPromise` (dwa kafle, fonty `loaded`, animacje `finished`, limit 15 s w stronie).
+- Decyzja dev (2026-12-11 (auto)): przypadek 1 sprawdza też okno (`innerWidth`, `innerHeight`, `devicePixelRatio` = 1920, 1080, 1) i to, że żądania `Font` i `Image` nie są odrzucone (po przeglądzie). Przypadek 2 oczekuje dokładnie jednego problemu: `text-overflow of the title: clip`.
+- Weryfikacja AC 2, 3, 4 na commicie `e5cf133b7cbfb7dd769a075c855b4f137a4756f5` (mutacja, bieg czerwony, `git checkout --`, bieg zielony): w `## Verification`.
+- Przegląd verify (1)–(4) ticketu: (1) przypadek 1 zielony, ten sam zestaw pomiarów co skrypt PS; (2) przypadek 2 zielony, oczekuje czerwieni `text-overflow of the title: clip` (kopia zbudowanego arkusza w `ms-l3-shell-*`, nie `tokens.css` ze źródeł: Design Notes); (3) `readShellIndex` i `openShell` dają błąd z `npm run build:shell` i ścieżką (AC 4, przypadek 3); (4) `npm test` nie ma nowego pliku, `typecheck` zielony, `dotnet test --filter "Category!=Desktop"` zielony w bramce, `GATE PASS`, `vitest-edge` `skipped=0`. Żywy check `tools/check-shell-long-title.ps1`: `not-applicable`, powód `live checks off`.
+- Zamknięcie pozycji mapy (zapis w planie; mapę zmienia ticket 14): `check-shell-long-title#all` = `vitest-edge:page/edge/shell-long-title.edge.test.ts#L3 Shell: the long title of a tile in the built Shell > the long title stays in one line, cut by an ellipsis, as high as the tile with no title`.
+- Brak nowych wpisów DW. Brak tekstu AD-19 o L3 na zbudowanym Shellu: do `Open` (Winston), bez zmiany architektury.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-11 — Review pass
+- verdicts: 22 findings — high 0, medium 0, low 19, false 3, maybe-false 0
+- findings:
+  - `[low]` `[patch]` (Blind) nieudane żądanie fontu lub obrazu nie jest sprawdzane w przypadku 1; font odrzucony zostawia linię w foncie zapasowym — dodano `Font` i `Image` do listy typów, które nie mogą być odrzucone; bieg zielony.
+  - `[low]` `[patch]` (Blind) dwa kafle o innych nazwach dają `TypeError` w `layoutProblems` — dodano wynik `the tiles are not named Titled and Untitled`.
+  - `[low]` `[reject]` (Blind) `openShell` zostawia nadpisanie okna, nie czyści tablic, ustawia stan przed `await` — nikt nie miesza `openFixture` i `openShell` w jednym biegu; poprawka dotykałaby `openFixture` (Never: zmiana zachowania `openFixture`).
+  - `[low]` `[patch]` (Blind) komentarz tabeli przypadków mówi „0/1”, a pole jest typu bool — komentarz poprawiony; słabsze asercje i brakujące przypadki odrzucone (port 1:1 self-testu skryptu PS, ta sama pokrywa).
+  - `[low]` `[reject]` (Blind) czekanie na gotowość nie kończy się przy animacji nieskończonej — zawodzi głośno po 15 s z opisem stanu, a Shell nie ma dziś takiej animacji (sonda: 0); nie ma ukrytego przejścia.
+  - `[low]` `[reject]` (Blind) snapshot i most kopiowane ręcznie — zła zmiana kontraktu kończy się głośno (`tiles: 0` po limicie), nie zielonym biegiem.
+  - `[low]` `[reject]` (Blind) regex arkusza zależy od formatu budowy — zła liczba trafień to błąd z nazwą reguły (przypadek czerwony), nie ukryte przejście; plan to przewiduje (macierz, wiersz 2).
+  - `[low]` `[reject]` (Blind) tekst `wstrzymane` zakodowany na stałe — ten sam tekst co w skrypcie PS; zmiana tekstu Shella zawodzi głośno.
+  - `[low]` `[reject]` (Blind) `shellFileFor` składa wielkość liter na każdym OS i nie używa `realpath` — folder to lokalny wynik budowy na Windows; junction w `dist` nie jest realnym scenariuszem.
+  - `[low]` `[reject]` (Blind) komentarze łamią ASD-STE100 — kosmetyka; istniejące pliki mają ten sam styl, przepisywanie jest poza zakresem.
+  - `[low]` `[reject]` (Edge) nadpisanie okna wycieka do `openFixture` — jak wiersz 3.
+  - `[low]` `[patch]` (Edge) kafle o innych nazwach: `TypeError` — ta sama przyczyna co wiersz 2; naprawione razem.
+  - `[low]` `[reject]` (Edge) animacja nieskończona — jak wiersz 5.
+  - `[low]` `[reject]` (Edge) brak `assets/` daje surowy `ENOENT` — komunikat nazywa ścieżkę; brak `assets/` przy istniejącym `index.html` nie wynika z budowy Vite.
+  - `[low]` `[reject]` (Edge) stan `shell` ustawiony przed `await` — jak wiersz 3.
+  - `[low]` `[reject]` (Edge) junction w folderze Shella — jak wiersz 9.
+  - `[low]` `[patch]` (VG) brak przypadku folderu-sąsiada o wspólnym prefiksie (`shell-evil`) — dodano folder i dwa adresy do przypadku 4; mutacja (sprawdzenie samego prefiksu) daje czerwony przypadek (`4.18-dev-mut-prefix.log`).
+  - `[low]` `[reject]` (VG) `dropInitScript` po `openFixture` nie ma testu — ten sam kod już biegnie w teście dwóch `openFixture` w jednym biegu (`netflix.edge.test.ts`); nikt nie miesza obu otwarć.
+  - `[false]` (Intent) negatyw edytuje zbudowany arkusz, nie `tokens.css` — decyzja (auto) w Design Notes: Edge dostaje tylko wynik budowy, budowa w teście jest poza ticketem.
+  - `[false]` (Intent) brak zbudowanego Shella sprawdzony na folderze tymczasowym — ścieżka `openShell` i `copyShellWithoutEllipsis` też biegnie przez `readShellIndex(SHELL_DIR)`; AC 4 (bieg z przeniesionym `dist`) dał czerwone oba przypadki z Edge.
+  - `[low]` `[patch]` (Intent) font i obraz bez asercji — to samo co wiersz 1.
+  - `[false]` (Intent) `npm run test:edge` samo nie buduje Shella — projekt tak chce (bramka buduje w kroku `npm-build-shell`); brak buildu to FAIL z podpowiedzią.
 
 ## Design Notes
 
@@ -175,6 +211,23 @@ const bridgeScript = (snapshot: unknown): string => `(() => {
 - (1) Bieg bazowy: `npm run test:edge -- --reporter=default --reporter=json "--outputFile.json=...\4.18-plan-edge.vitest.json"` w `web/`: kod 0, 97,7 s, 8 plików, 101 testów `passed`, 0 czerwonych (`4.18-plan-test-1.log`). `node ../tools/l3-fixture-cases.mjs`: kod 0 (`4.18-plan-l3cases.log`); `browse-progress-row` 5, `browse` 10, `error` 5, `limit` 2, `login` 4, `modal` 7, `profiles` 5, `search` 4, `title` 4, `watch-audio-subtitle` 5, `watch-bar` 4, `watch-episodes` 4, `watch-next-episode` 2, `watch-series-end` 2, `watch-skip-intro` 3, `watch-speed` 3, `watch-still-watching` 2, `watch-volume` 3, `watch` 5; bez `L3 FIXTURE-UNKNOWN`. Procesy `msedge.exe` z `ms-l3-edge-*` po biegu: 0.
 - `npm test`, `npm run typecheck` (poza `build:shell`), `dotnet test` i bramka: nie uruchomione w etapie plan (bez zmian kodu); biegną w etapie dev.
 
+**Record, etap dev (ran on ALDER, B760 Pro RS/D4, Windows 11 Home, 2026-12-11; logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`, nazwy `4.18-dev-*`):**
+- Gałąź `ticket/4.18-l3-dugi-tytul-kafla-w-zbudowanym-shellu`. Commity: `e5cf133b7cbfb7dd769a075c855b4f137a4756f5` (harness, plik testu), `82716bd8fb49ac43939bc946918f0d5fb968fe9f` (poprawki po przeglądzie: font/obraz, nazwy kafli, folder-sąsiad). Kod bez zmian po `82716bd8…`.
+- `git merge-base --is-ancestor 14eb1a85… HEAD` kod 0. `_bmad/custom/config.user.toml` skopiowany do worktree (plik ignorowany przez git) dla `tickets.py find`.
+- `npm run contracts`, `npm run build:shell`, `npm run build:page` w `web/`: kod 0 (`…-contracts.log`, `…-build-shell.log`, `…-build-page.log`).
+- Nowy plik, `npx vitest run --config vitest.edge.config.ts page/edge/shell-long-title.edge.test.ts`: na `e5cf133b…` kod 0, 5 passed, 10,2 s (`4.18-dev-new-1.log`); na `82716bd8…` kod 0, 5 passed (`4.18-dev-new-2.log`).
+- AC 2 (na `e5cf133b…`): przypadek 1 z `copyShellWithoutEllipsis(newRoot())` zamiast `SHELL_DIR`: kod 1, komunikat zawiera `text-overflow of the title: clip` (`4.18-dev-ac2-red.log`); po `git checkout --` kod 0 (`4.18-dev-ac2-green.log`); `git status` czysty.
+- AC 3 (na `e5cf133b…`): `layoutProblems` bez sprawdzenia `overflow`: kod 1; czerwone przypadek kopii bez wielokropka i przypadek oceny układu (`4.18-dev-ac3-red.log`); po `git checkout --` kod 0 (`4.18-dev-ac3-green.log`).
+- AC 4 (na `e5cf133b…`): `web/shell/dist` przeniesiony, `-t "long title"`: kod 1, oba przypadki z Edge `failed` z `index.html of the built Shell not found: …\web\shell\dist\index.html; run \`npm run build:shell\` in web/`; 3 przypadki bez Edge pominięte przez filtr `-t` (`4.18-dev-ac4-red.log`); `dist` przywrócony.
+- Mutacja po przeglądzie (na `82716bd8…`): sprawdzenie samego prefiksu w `shellFileFor` (bez `+ sep`): kod 1 (`4.18-dev-mut-prefix.log`); `harness.ts` przywrócony, `git status` czysty.
+- Bieg 1: `npm run test:edge -- --reporter=default --reporter=json "--outputFile.json=…\4.18-dev-edge.vitest.json"` na `e5cf133b…`: kod 0, 9 plików, 106 passed, 0 czerwonych, 102 s (`4.18-dev-test-1.log`). `node ../tools/l3-fixture-cases.mjs`: kod 0, te same liczby co baza dla 19 plików, bez `L3 FIXTURE-UNKNOWN` (`4.18-dev-l3cases.log`).
+- Bieg 2: `npm test -- --reporter=json …` na `e5cf133b…`: kod 0, 2477 passed, 0 failed, 17 s, bez `shell-long-title.edge.test.ts` w raporcie (`4.18-dev-test-2.log`, `4.18-dev-npmtest.vitest.json`). `npm run typecheck`: kod 0 (`4.18-dev-typecheck.log`).
+- `tools/check-shell-long-title.ps1 -SelfTest`: `SELFTEST PASS: 18 cases`, kod 0 (`4.18-dev-selftest.log`).
+- Bieg 3: bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.18-dev` na `e5cf133b…`: kod 0, 1161 s, `GATE PASS`; `npm-build-shell` 2,7 s; `npm-test-edge` 103,8 s (4.17: 95,8 s, przyrost +8,0 s); `DOTNET passed=6367 failed=0 skipped=0 desktopExcluded=110`; `RUNNER vitest-edge passed=106 failed=0 skipped=0`; `MAP covered=2 live-only=252 gap=31`; `EDGE version=158.0.4370.61` (`4.18-dev-test-3.log`). Czerwonych testów: 0 (`MoonlightAppModeLoopTests` nie padł).
+- Bieg 4: bramka `… -Ref 4.18-dev-2` na `82716bd8…` (po poprawkach przeglądu, ostatni commit kodu): kod 0, 1163 s, `GATE PASS`; `npm-build-shell` 2,8 s; `npm-test-edge` 103,6 s (przyrost wobec 4.17: +7,8 s); te same linie `RUNNER` i `DOTNET`; 0 czerwonych (`4.18-dev-test-4.log`).
+- Po biegach: procesy `msedge.exe` z `ms-l3-edge-*`: 0; foldery `ms-l3-shell-*` w folderze tymczasowym: 0.
+- `git diff --stat 14eb1a85… HEAD`: `web/page/edge/harness.ts`, `web/page/edge/shell-long-title.edge.test.ts` i ten plan. Brak `deferred-work.md` (brak nowych DW).
+
 ## Auto Run Result
 
 Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `14eb1a853f0be85a65fe5ef772f2d81dc7c21970`, 2026-12-11.
@@ -186,3 +239,15 @@ Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after pla
 - Zamknięcie pozycji mapy (zapis w planie; mapę zmienia ticket 14): `check-shell-long-title#all` = przypadek 1 (Design Notes).
 - Brak tekstu AD (do `Open`, Winston, bez zmiany AD): AD-19 nie opisuje L3 na zbudowanym Shellu (Shell przez `Fetch` pod adresem pomocniczym, fałszywy `window.chrome.webview` przez `Page.addScriptToEvaluateOnNewDocument`, bez bundla strony, okno z `stage.ts`).
 - `followup_review_recommended: false` (ustawia go tylko Finalize kroku 4). `warnings`: brak. `deferred`: brak; nowe wpisy DW: brak.
+
+### Etap dev (bmad-build-auto, route `full`, review `thorough`), ran on ALDER, 2026-12-11
+
+Status: built.
+
+- Zmiana: `openShell` w harnessie L3 (Shell z `web/shell/dist` przez `Fetch.fulfillRequest` pod `https://shell.l3.invalid`, okno 1920×1080 skala 1, most testu, bez bundla strony) i nowy plik `shell-long-title.edge.test.ts` (5 przypadków: 2 z Edge, 3 bez) z pomiarami `check-shell-long-title.ps1`. Pozycja `check-shell-long-title#all` zamknięta przypadkiem 1 (zapis w planie; mapę zmienia ticket 14).
+- Pliki: `web/page/edge/harness.ts` (+ `SHELL_*`, `readShellIndex`, `shellFileFor`, `openShell`; `dropInitScript` i `navigateAndLoad` wyjęte z `openFixture` bez zmiany zachowania); `web/page/edge/shell-long-title.edge.test.ts` (nowy); ten plan.
+- Przegląd (4 soczewki: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 22 uwagi — high 0, medium 0, low 19, false 3. Poprawki (patch, 6 wierszy, 4 zmiany): `Font` i `Image` w liście nieodrzuconych żądań; guard na kafle o innych nazwach; komentarz tabeli przypadków; folder-sąsiad o wspólnym prefiksie w przypadku 4 (mutacja daje czerwień). Odrzucone `low` (13 wierszy) i `false` (3 wiersze) z powodami w `## Review Triage Log`. Odroczone: brak.
+- Weryfikacja: komendy, kody wyjścia i commity w `## Verification`. AC 1–7 spełnione: 106 testów edge (101 + 5), `skipped=0`; AC 2–4 mutacje czerwone i zielone po cofnięciu; `npm test` bez nowego pliku; `typecheck` kod 0; dwie bramki `GATE PASS` (1161 s i 1163 s).
+- Czas bramki dodany przez ticket: `npm-test-edge` 103,6 s wobec 95,8 s w 4.17: +7,8 s (dwa starty Edge); bez dodatkowego budowania (`npm-build-shell` 2,8 s już jest w bramce); cała bramka 1163 s.
+- Ryzyka resztkowe: pomiary zależą od fontu i wersji Edge (porównanie kafli między sobą, bez literałów); negatyw zależy od formatu zbudowanego arkusza (zła liczba trafień = czerwony przypadek z nazwą reguły); animacja nieskończona w Shellu kończyłaby gotowość błędem po 15 s (głośno, nie ukryte); nikt nie miesza `openFixture` i `openShell` w jednym biegu (nadpisanie okna zostaje po `openShell`).
+- Open (Winston): AD-19 nie opisuje L3 na zbudowanym Shellu (Shell przez `Fetch` pod adresem pomocniczym, fałszywy `window.chrome.webview`, bez bundla strony, okno z `stage.ts`); bez zmiany architektury.
