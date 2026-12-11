@@ -742,7 +742,7 @@
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.An_install_over_an_installed_version_repairs_a_bad_install_json",
         "dotnet:MediaStation.Core.Tests.DataRootResolutionTests.An_invalid_file_is_invalid_and_never_falls_back_to_the_default"
       ],
-      "reason": "the first test runs tools/install.ps1 again over an installed version and checks that it repairs an invalid install.json, and the second test checks the exit 10 on fakes; the task result 10 and the absence of a process of the folder need the real Task Scheduler and the app, and stay in the live check (AD-18)"
+      "reason": "the first test runs tools/install.ps1 again over an installed version and checks that it repairs an invalid install.json, and the second test checks on fakes that the reader of the app gives Invalid for such a file; the exit 10 before the log, the task result 10 and the absence of a process of the folder need the real Task Scheduler and the app, and stay in the live check (AD-18)"
     },
     {
       "id": "check-supervise#7",

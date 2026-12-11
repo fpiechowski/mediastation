@@ -45,6 +45,7 @@ public class InstallScriptTests
             $c = Get-Command $name
             if ($c.CommandType -ne 'Function' -or $c.ScriptBlock.File -ne $PSCommandPath) { [Console]::Error.WriteLine("STUB GUARD: $name resolves to $($c.CommandType) $($c.Source), not to a function of the driver"); exit 99 }
         }
+        Write-StubRecord 'PSHost' @{ Major = $PSVersionTable.PSVersion.Major }
         $a = @{ Package = $Package; InstallRoot = $InstallRoot; TaskName = $TaskName }
         if ($DataRoot -ne '') { $a.DataRoot = $DataRoot }
         & $InstallScript @a
@@ -276,7 +277,7 @@ public class InstallScriptTests
                 process.WaitForExit();
                 var output = outputTask.GetAwaiter().GetResult();
                 var error = errorTask.GetAwaiter().GetResult();
-                return new Run(process.ExitCode, (output + error).Split('\n').Select(line => line.TrimEnd('\r')).ToArray());
+                return new Run(process.ExitCode, (output + "\n" + error).Split('\n').Select(line => line.TrimEnd('\r')).ToArray());
             }
         }
 
@@ -297,7 +298,7 @@ public class InstallScriptTests
             {
                 var json = document.RootElement;
                 Assert.True(
-                    json.TryGetProperty("schemaVersion", out var schema) && schema.ValueKind == JsonValueKind.Number && schema.GetInt32() == 1,
+                    json.TryGetProperty("schemaVersion", out var schema) && schema.ValueKind == JsonValueKind.Number && schema.TryGetInt32(out var version) && version == 1,
                     Describe($"install.json must have schemaVersion 1: {text}", run));
                 Assert.True(
                     json.TryGetProperty("taskName", out var task) && task.ValueKind == JsonValueKind.String && task.GetString() == TaskName,
@@ -367,17 +368,19 @@ public class InstallScriptTests
             }
 
             // The values that install.ps1 hands to the cmdlets (the stubs keep them as text). What Task Scheduler stores from them stays in the live check.
+            // The child runs as the user of this test process, and install.ps1 must give that user to the principal and to the trigger.
+            var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
             var principals = records.Where(record => record.Command == "New-ScheduledTaskPrincipal").ToList();
             var triggers = records.Where(record => record.Command == "New-ScheduledTaskTrigger").ToList();
             Assert.True(
                 principals.All(record =>
                     record.Parameters.GetValueOrDefault("LogonType") == "Interactive"
                     && record.Parameters.GetValueOrDefault("RunLevel") == "Limited"
-                    && !string.IsNullOrWhiteSpace(record.Parameters.GetValueOrDefault("UserId")))
+                    && record.Parameters.GetValueOrDefault("UserId") == user)
                 && triggers.All(record =>
                     record.Parameters.GetValueOrDefault("AtLogOn") == "True"
-                    && principals.Any(principal => principal.Parameters.GetValueOrDefault("UserId") == record.Parameters.GetValueOrDefault("User"))),
-                Describe("each principal must be interactive and limited, and each trigger must be at logon of the same user", run));
+                    && record.Parameters.GetValueOrDefault("User") == user),
+                Describe($"each principal must be interactive and limited for {user}, and each trigger must be at logon of {user}", run));
             var settings = records.Where(record => record.Command == "New-ScheduledTaskSettingsSet").ToList();
             Assert.True(
                 settings.All(record =>
@@ -390,6 +393,21 @@ public class InstallScriptTests
             Assert.True(
                 registrations.All(record => record.Parameters.GetValueOrDefault("Force") == "True"),
                 Describe("each Register-ScheduledTask record must have -Force", run));
+            // Register-ScheduledTask must get the objects that the four other stubs return; a stub object as text is "@{stub=<kind>}".
+            Assert.True(
+                registrations.All(record =>
+                    record.Parameters.GetValueOrDefault("Action") == "@{stub=action}"
+                    && record.Parameters.GetValueOrDefault("Trigger") == "@{stub=trigger}"
+                    && record.Parameters.GetValueOrDefault("Principal") == "@{stub=principal}"
+                    && record.Parameters.GetValueOrDefault("Settings") == "@{stub=settings}"),
+                Describe("each Register-ScheduledTask record must get the action, the trigger, the principal and the settings of the other stubs", run));
+
+            // The host must be the edition that the theory row names: 7 or later for pwsh, 5 for powershell.
+            var hosts = records.Where(record => record.Command == "PSHost").ToList();
+            Assert.True(
+                hosts.Count == expectedRegistrations
+                && hosts.All(record => int.TryParse(record.Parameters.GetValueOrDefault("Major"), out var major) && (_host == "pwsh" ? major >= 7 : major == 5)),
+                Describe($"the driver must run in {_edition}, but the host records are: {string.Join(", ", hosts.Select(record => record.Parameters.GetValueOrDefault("Major")))}", run));
 
             var actions = records.Where(record => record.Command == "New-ScheduledTaskAction").ToList();
             Assert.True(
