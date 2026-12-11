@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-106"
 remote: "nimbalyst://MED-106"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Strażnik wywołania siedmiu przypadków Edge i test przełącznika -EdgeOnly

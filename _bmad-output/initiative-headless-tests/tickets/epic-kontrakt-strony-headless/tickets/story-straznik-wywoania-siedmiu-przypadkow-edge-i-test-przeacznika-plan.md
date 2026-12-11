@@ -3,7 +3,7 @@ title: 'Strażnik wywołania siedmiu przypadków Edge i test przełącznika -Edg
 type: feature
 ticket: '20'
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: 'b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4'
 route: full
 route_source: pinned
