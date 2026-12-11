@@ -110,6 +110,8 @@ public class InstallScriptTests
         using var scene = new Scene(host, edition);
         var before = scene.SnapshotRealDataRoot();
         scene.AssertGoodInstall(scene.Install(withDataRoot: true), withDataRoot: true, expectedRegistrations: 1);
+        var old = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(scene.ExePath, old);
         File.WriteAllText(scene.InstallJsonPath, "{\"schemaVersion\":2}", new UTF8Encoding(false));
         var broken = DataRootResolution.Resolve(new InstallFile.Text(File.ReadAllText(scene.InstallJsonPath)), scene.LocalAppData);
         Assert.True(broken is DataRootResolution.Invalid, $"the bad install.json must be Invalid before the repair, but the reader gave {broken}.");
@@ -120,6 +122,9 @@ public class InstallScriptTests
         Assert.True(
             run.Lines.Any(line => line.Contains("already installed", StringComparison.Ordinal)),
             scene.Describe("the repair run must say that the version is already installed", run));
+        Assert.True(
+            File.GetLastWriteTimeUtc(scene.ExePath) == old,
+            scene.Describe($"the repair run must keep the exe, but its write time is {File.GetLastWriteTimeUtc(scene.ExePath):O}", run));
         scene.AssertRealDataRootUnchanged(before);
     }
 
@@ -285,7 +290,9 @@ public class InstallScriptTests
             Assert.True(File.Exists(ExePath), Describe($"the version folder must hold {ExePath}", run));
 
             Assert.True(File.Exists(InstallJsonPath), Describe($"{InstallJsonPath} must exist", run));
-            var text = File.ReadAllText(InstallJsonPath);
+            var bytes = File.ReadAllBytes(InstallJsonPath);
+            Assert.True(!(bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF), Describe("install.json must have no UTF-8 BOM", run));
+            var text = Encoding.UTF8.GetString(bytes);
             using (var document = JsonDocument.Parse(text))
             {
                 var json = document.RootElement;
@@ -358,6 +365,31 @@ public class InstallScriptTests
             {
                 Assert.True(records.Count(record => record.Command == command) == expectedRegistrations, Describe($"the stub log must hold {expectedRegistrations} record(s) of {command}", run));
             }
+
+            // The values that install.ps1 hands to the cmdlets (the stubs keep them as text). What Task Scheduler stores from them stays in the live check.
+            var principals = records.Where(record => record.Command == "New-ScheduledTaskPrincipal").ToList();
+            var triggers = records.Where(record => record.Command == "New-ScheduledTaskTrigger").ToList();
+            Assert.True(
+                principals.All(record =>
+                    record.Parameters.GetValueOrDefault("LogonType") == "Interactive"
+                    && record.Parameters.GetValueOrDefault("RunLevel") == "Limited"
+                    && !string.IsNullOrWhiteSpace(record.Parameters.GetValueOrDefault("UserId")))
+                && triggers.All(record =>
+                    record.Parameters.GetValueOrDefault("AtLogOn") == "True"
+                    && principals.Any(principal => principal.Parameters.GetValueOrDefault("UserId") == record.Parameters.GetValueOrDefault("User"))),
+                Describe("each principal must be interactive and limited, and each trigger must be at logon of the same user", run));
+            var settings = records.Where(record => record.Command == "New-ScheduledTaskSettingsSet").ToList();
+            Assert.True(
+                settings.All(record =>
+                    record.Parameters.GetValueOrDefault("ExecutionTimeLimit") == "00:00:00"
+                    && record.Parameters.GetValueOrDefault("Priority") == "4"
+                    && record.Parameters.GetValueOrDefault("MultipleInstances") == "IgnoreNew"
+                    && record.Parameters.GetValueOrDefault("AllowStartIfOnBatteries") == "True"
+                    && record.Parameters.GetValueOrDefault("DontStopIfGoingOnBatteries") == "True"),
+                Describe("each settings set must have no time limit, priority 4, MultipleInstances IgnoreNew and the battery switches", run));
+            Assert.True(
+                registrations.All(record => record.Parameters.GetValueOrDefault("Force") == "True"),
+                Describe("each Register-ScheduledTask record must have -Force", run));
 
             var actions = records.Where(record => record.Command == "New-ScheduledTaskAction").ToList();
             Assert.True(

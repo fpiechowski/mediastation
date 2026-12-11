@@ -495,7 +495,7 @@
       "tests": [
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
       ],
-      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so the registered task (trigger, action, principal, time limit, priority) needs the real Task Scheduler and stays in the live check (AD-18)"
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18)"
     },
     {
       "id": "check-install#3",
@@ -549,7 +549,7 @@
       "tests": [
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
       ],
-      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so the registered task (trigger, action, principal, time limit, priority) needs the real Task Scheduler and stays in the live check (AD-18)"
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18)"
     },
     {
       "id": "check-hotfix-driver#3",
@@ -605,7 +605,7 @@
       "tests": [
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
       ],
-      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so the registered task (trigger, action, principal, time limit, priority) needs the real Task Scheduler and stays in the live check (AD-18)"
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18); the own config of the check stays in the live check"
     },
     {
       "id": "check-update#3",
@@ -715,7 +715,7 @@
       "tests": [
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
       ],
-      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so the registered task (trigger, action, principal, time limit, priority) needs the real Task Scheduler and stays in the live check (AD-18)"
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18); the own config of the check and the start of the supervisor stay in the live check"
     },
     {
       "id": "check-supervise#3",

@@ -3,16 +3,16 @@ title: 'install.ps1 na małym zip: dobra instalacja, druga instalacja, bez -Data
 type: feature
 ticket: '5'
 created: '2026-12-11'
-status: in-progress
+status: in-review
 baseline_revision: '6c65f3ddc27592d5beed25dca61764813fee5d10'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: []
 deferred: []
@@ -70,8 +70,8 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.Core.Tests/InstallScriptTests.cs` -- nowa klasa `MediaStation.Core.Tests.InstallScriptTests` z czterema teoriami (dwie edycje każda): `A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root` (a), `A_second_install_of_the_same_version_is_already_installed_and_keeps_the_exe` (b1), `An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root` (b2), `An_install_over_an_installed_version_repairs_a_bad_install_json` (c). Pomocniki: budowa zip (`ZipFile.Open(..., Create)`, jeden pusty wpis `MediaStation.exe`), zapis sterownika, bieg hosta z `Environment["LOCALAPPDATA"]`, odczyt rekordów zaślepek, migawka prawdziwego `%LOCALAPPDATA%\MediaStation`. Asercje według macierzy I/O; komunikat asercji ma edycję, kod wyjścia i wyjście procesu -- zamyka sześć luk jednym harnessem.
-- [ ] `tools/coverage-map.json` -- sześć pozycji: `status` `covered`, `tests`, nowy `reason`, bez `owner` i `run` (treść w Design Notes) -- luki zamknięte w tym samym tickecie co test.
+- [x] `tests/MediaStation.Core.Tests/InstallScriptTests.cs` -- nowa klasa `MediaStation.Core.Tests.InstallScriptTests` z czterema teoriami (dwie edycje każda): `A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root` (a), `A_second_install_of_the_same_version_is_already_installed_and_keeps_the_exe` (b1), `An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root` (b2), `An_install_over_an_installed_version_repairs_a_bad_install_json` (c). Pomocniki: budowa zip (`ZipFile.Open(..., Create)`, jeden pusty wpis `MediaStation.exe`), zapis sterownika, bieg hosta z `Environment["LOCALAPPDATA"]`, odczyt rekordów zaślepek, migawka prawdziwego `%LOCALAPPDATA%\MediaStation`. Asercje według macierzy I/O; komunikat asercji ma edycję, kod wyjścia i wyjście procesu -- zamyka sześć luk jednym harnessem.
+- [x] `tools/coverage-map.json` -- sześć pozycji: `status` `covered`, `tests`, nowy `reason`, bez `owner` i `run` (treść w Design Notes) -- luki zamknięte w tym samym tickecie co test.
 - [ ] `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-install-ps1-na-maym-zip-dobra-instalacja-druga-instalacja-be-plan.md` (`## Verification`) -- zapis każdej komendy (komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów).
 
 **Acceptance Criteria:**
@@ -83,9 +83,39 @@ deferred: []
 
 ## Implementation Notes
 
+- Dev 5.5, ALDER, 2026-12-11. Pliki: `tests/MediaStation.Core.Tests/InstallScriptTests.cs` (nowy: sterownik z zaślepkami, klasa `Scene`, cztery teorie po dwie edycje), `tools/coverage-map.json` (sześć pozycji `gap` -> `covered`, bez `owner` i `run`). `tools/install.ps1`, `src/`, `tools/check-*.ps1` bez zmian.
+- Błąd własny w pierwszym biegu: kolejność wpisów w folderze instalacji w asercji (porządkowo `0.0.0-test.1` stoi przed `install.json`); poprawiona w asercji, kod produkcyjny bez zmian.
+- Błąd własny w skrypcie edycji mapy: w PowerShell `@(@($a), $x + 'y')` łączy tablice zamiast tekstów, więc `reason` pozycji `check-update#2` i `check-supervise#2` nie dostały zdania o własnym `config` checku. Wykryte w przeglądzie (E9), poprawione.
+- Zaślepki zapisują wartości parametrów jako tekst; test sprawdza je po przeglądzie (patrz Review Triage Log).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-11 — Review pass
+- verdicts: 20 rows (a row groups findings of different lenses with one root; 4 lenses reported 8 + 10 + 1 + 6 items) — high 0, medium 2, low 16, false 2, maybe-false 0; patches 4, rejected 16
+- findings:
+  - `[medium]` `[patch]` (verification-gap, Blind 3, Edge 7) Parametry zadania (`ExecutionTimeLimit`, `Priority`, `MultipleInstances`, przełączniki baterii, `LogonType`, `RunLevel`, `AtLogOn`, `UserId`/`User`, `-Force`) są w rekordach zaślepek, ale żadna asercja ich nie czyta; zmiana w `install.ps1` przeszłaby na zielono, a żywy check jest wyłączony — poprawka: `AssertStubs` sprawdza te wartości; `reason` w mapie mówi, że żywy check zostaje dla tego, co zapisuje Task Scheduler.
+  - `[medium]` `[patch]` (Edge 9) `reason` pozycji `check-update#2` i `check-supervise#2` jest identyczny z `check-install#2`, bez zdania o własnym `config` i starcie nadzorcy, które przewidywały Design Notes — poprawka: dopisane oba zdania (przyczyna: błąd mojego skryptu edycji, patrz Implementation Notes).
+  - `[low]` `[patch]` (Edge 1, Edge 8, Blind 5 część) Test (c) nie sprawdza, że exe po naprawie jest zachowany, choć macierz mówi „exe zachowany” — poprawka: czas zapisu exe ustawiony na 2001-01-01 przed naprawą i sprawdzony po niej.
+  - `[low]` `[patch]` (Blind 2) Odczyt `install.json` przez `File.ReadAllText` ukrywa BOM — poprawka: asercja na surowych bajtach, bez BOM.
+  - `[low]` `[reject]` (Blind 1, Edge 2, Intent) Migawka prawdziwego korzenia danych sprawdza tylko istnienie czterech folderów — to wymaga macierz planu i AC 2; dowód dodatni (dane i zaślepki w `<tmp>`, brak `<tmp>\localappdata\MediaStation` z `-DataRoot`) jest w każdym teście; część o `GetFolderPath` jest fałszywa: `install.ps1` czyta `$env:LOCALAPPDATA` (`tools/install.ps1` sekcja 3), a wyścig z innym testem (Edge 2) nie istnieje: jedyny test, który wymienia `LocalApplicationData`, czyta tekst źródła (`CompositionRootStartupOrderTests.cs:262`).
+  - `[false]` `[reject]` (Blind 6 część) Usunięcie `owner` i `run` w pozycjach `covered` — tak wygląda 18 istniejących pozycji `covered` i tak każe schemat; `DataRootResolutionTests.An_invalid_file_is_invalid_and_never_falls_back_to_the_default` istnieje (`tests/MediaStation.Core.Tests/DataRootResolutionTests.cs`), nazwę sprawdza też krok `coverage-map` bramki.
+  - `[false]` `[reject]` (Blind 6 część) „Test (c) powinien być pod `check-install#3`” — krok 3 checku to druga instalacja, nie naprawa; naprawa należy do `check-supervise#6` (Design Notes).
+  - `[low]` `[reject]` (Blind 4) Strażnik pilnuje tylko pięciu poleceń; inne `*-ScheduledTask*` trafiłyby do prawdziwego Task Scheduler — `install.ps1` ich nie woła, a zmiana skryptu przejdzie przez ten test i jego przegląd; guard dla poleceń, których nikt nie woła, to dodatkowa złożoność.
+  - `[low]` `[reject]` (Blind 5, Intent) Wąski zestaw uszkodzeń `install.json` (tylko `schemaVersion` 2), brak wersji bez exe i drugiej wersji — macierz planu wymienia dokładnie ten przypadek; reszta to inne bilety.
+  - `[low]` `[reject]` (Blind 6 część) Ten sam `reason` w kilku pozycjach może się rozjechać — pozycje mają jedno `id` każda i schemat nie ma odwołań; mała szansa i koszt większy niż zysk.
+  - `[low]` `[reject]` (Blind 7, Edge 3, Edge 4, Edge 5, Edge 6) Brak strażnika platformy, `Kill` bez try/catch, wyciek folderu przy wyjątku w konstruktorze, brak ponowienia kasowania, kolejność stdout/stderr — tak samo robi `CoverageMapTestScriptTests`; bramka działa tylko na Windows; ryzyko małe, poprawki dodają gałęzie.
+  - `[low]` `[reject]` (Blind 8) Powtórzone dane teorii — ten sam wzór co `CoverageMapTestScriptTests`; `MemberData` nie daje nic poza kosmetyką.
+  - `[low]` `[reject]` (Edge 10) `reason` `check-supervise#6` nie wymienia `CompositionRootStartupOrderTests` — ten test czyta tekst źródła i dowodzi kolejności startu, nie wyniku 10; wynik 10 zostaje w żywym checku z powodem AD-18; zmiana nie zmienia tego, co mapa mówi.
+  - `[low]` `[reject]` (Intent) Opis rozbieżności: pozycje `check-update#2` i `check-supervise#2` są oparte na powierzchni pliku skryptu, nie na konsumentach (Updater, nadzorca) — decyzja planu z 2026-12-11 (auto) i opis ticketu; `reason` mówi, co zostaje w żywym checku.
+  - `[low]` `[reject]` (Intent) Dwie edycje PowerShell i czytnik `DataRootResolution` to rozszerzenie względem opisu — plan tak każe (Always); poprawia dowód.
+  - `[low]` `[reject]` (Intent) Punkt Verify (3) „wspólny verify ticketów 1 i 3-6” nie jest w diffie — to komendy bramki, zapisane w `## Verification`.
+  - `[low]` `[reject]` (Intent) Odwołanie do rejestru zadań jest pośrednie (strażnik zaślepek) — plan tak każe i sonda planu pokazała 0 prawdziwych zadań.
+  - `[low]` `[reject]` (Blind 5 część) „Exe zachowany” sprawdzane czasem zapisu, nie treścią — exe jest pusty z założenia planu; czas wstecz ustawiony na 2001 wykrywa nadpisanie.
+  - `[low]` `[reject]` (Blind 8 część, Edge) Dwie wartości `Limit` i kod 2 min w teście — pasuje do macierzy planu.
+  - `[low]` `[reject]` (Blind 7 część) Koszt czasu ośmiu zimnych startów PowerShell — test trwa 6 s (`5.5-dev-test-3.log`), to nie problem.
+  - `[low]` `[reject]` (Blind 7 część) Zgubione wyjście po timeoucie — wyjątek mówi, że drzewo procesów zatrzymano; przy zawieszeniu i tak nie ma pełnych strumieni.
 
 ## Design Notes
 
