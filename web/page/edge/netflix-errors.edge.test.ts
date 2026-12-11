@@ -16,17 +16,14 @@
 // only in the memory of the case (a wrapper of `run.cdp.send` of that one run): it sends the `failRequest` of a request under the origin as a
 // `continueRequest` to `l3-probe.invalid`, so nothing reaches the service, and the check has to fail and to name `Fetch.continueRequest`.
 // Every case stands on its fixture file by `fixtureSuite` and `fixtureCase`, starts its own Edge, and ends with `expect(run.errors).toEqual([])`.
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixtureCase, fixtureSuite } from './fixture-cases';
 import { launchEdge, type EdgeRun, type PageMessage } from './harness';
+import { listedScreen, startUrl, pageUrl, describeRing, clicksOn } from './netflix-cases';
 import { act, back, messagesOf, ringInWindow, ringState, type RingProbe, type RingState } from './page-steps';
-
-const FIXTURES_DIR = fileURLToPath(new URL('../drivers/netflix/fixtures/', import.meta.url));
-const MANIFEST_FILE = join(FIXTURES_DIR, '..', 'manifest.json');
 
 // The selector of the driver that a case stands on (`web/page/drivers/netflix/driver.ts`): the main action of the error view.
 const ERROR_ACTION = '.error-page--content--buttons button';
@@ -62,23 +59,6 @@ afterEach(async () => {
   }
 });
 
-// The screen that the list `fixtures/screens.json` gives for the file: the driver has to report the same.
-function listedScreen(file: string): string {
-  const list = JSON.parse(readFileSync(join(FIXTURES_DIR, 'screens.json'), 'utf8')) as Array<{ file: string; screen: string }>;
-  const entry = list.find((item) => item.file === file);
-  if (entry === undefined) throw new Error(`no entry for ${file} in screens.json`);
-  return entry.screen;
-}
-
-function startUrl(): string {
-  return (JSON.parse(readFileSync(MANIFEST_FILE, 'utf8')) as { startUrl: string }).startUrl;
-}
-
-/** The address of a page of the service under the origin of the fixtures. */
-function pageUrl(path: string): string {
-  return new URL(path, startUrl()).href;
-}
-
 interface StartOptions {
   /** Changes the text of the fixture before it is served. */
   edit?: (html: string) => string;
@@ -104,10 +84,6 @@ async function nextHello(current: EdgeRun, seen: number): Promise<PageMessage> {
 async function screenAfter(current: EdgeRun, hello: PageMessage): Promise<{ name: string; root: boolean }> {
   const message = await current.waitMessage((candidate) => candidate.type === 'screen' && current.messages.indexOf(candidate) > current.messages.indexOf(hello));
   return message.payload as { name: string; root: boolean };
-}
-
-function describeRing(ring: RingState): string {
-  return JSON.stringify(ring);
 }
 
 /** The rule of every case: one ring, on the main action, in the window, with no sideways scroll. */
@@ -189,11 +165,6 @@ async function pausedMarkTaken(current: EdgeRun): Promise<{ path: string; pendin
 /** The `Document` requests of the page for the address, with the decision of the harness. */
 function documentRequests(current: EdgeRun, url: string): Array<{ url: string; decision: string }> {
   return current.requests.filter((request) => request.resourceType === 'Document' && request.sessionId === undefined && request.url === url).map((request) => ({ url: request.url, decision: request.decision }));
-}
-
-/** The count of the clicks on the target of the stand-in (`window.__l3Clicks[name]`). */
-async function clicksOn(current: EdgeRun, name: string): Promise<number> {
-  return (await current.cdp.evaluate(`(window.__l3Clicks || {})[${JSON.stringify(name)}] || 0`)) as number;
 }
 
 /**

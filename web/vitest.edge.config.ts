@@ -12,7 +12,7 @@ export default defineConfig({
     fileParallelism: false,
     testTimeout: 60_000,
     hookTimeout: 60_000,
-    // The verbose reporter prints the console output of passing tests too: the line `EDGE version=<x>` of the harness must be in the log.
+    // `verbose` is the reporter of a plain `npm run test:edge`; the gate passes its own reporters (`--reporter=default --reporter=json`). The line `EDGE version=<x>` of the harness is in the log with each of them.
     reporters: ['verbose'],
   },
 });

@@ -15,17 +15,13 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixtureCase, fixtureSuite } from './fixture-cases';
 import { fixtureSource, launchEdge, type EdgeRun } from './harness';
-import { act, back, messagesOf, ringInWindow, ringState, type RingProbe, type RingState } from './page-steps';
-
-const FIXTURES_DIR = fileURLToPath(new URL('../drivers/netflix/fixtures/', import.meta.url));
-const MANIFEST_FILE = join(FIXTURES_DIR, '..', 'manifest.json');
+import { CARD, listedScreen, pageUrl, screenOf, describeRing, expectRing, key, ringWhenSet, countOf, clicksOn } from './netflix-cases';
+import { act, back, messagesOf, ringInWindow, ringState, type RingProbe } from './page-steps';
 
 // The selectors of the driver that a case stands on (`web/page/drivers/netflix/driver.ts`, `watch-dom.ts`).
-const CARD = 'a[data-uia$="-card"]';
 const MODAL = '[data-uia="modal-motion-container-DETAIL_MODAL"]';
 const CLOSE = '[data-uia="previewModal-closebtn"]';
 const PLAY = '[data-uia="play-button"]';
@@ -37,8 +33,6 @@ const PANEL = '[data-uia="selector-audio-subtitle"]';
 const SUBTITLE_SELECTED = '[data-uia^="subtitle-item-selected"]';
 const AUDIO_SELECTED = '[data-uia^="audio-item-selected"]';
 const PANEL_BUTTON = '[data-uia="control-audio-subtitle"]';
-// The limit of the wait for a ring that the runtime sets on a tick (ms of the page).
-const RING_LIMIT_MS = 10_000;
 const BAR = '[data-uia="controls-standard"]';
 
 // The ring in a modal: the index counts the actions first, then the content, in the order of the DOM.
@@ -72,23 +66,6 @@ afterEach(async () => {
   }
 });
 
-// The screen that the list `fixtures/screens.json` gives for the file: the driver has to report the same.
-function listedScreen(file: string): string {
-  const list = JSON.parse(readFileSync(join(FIXTURES_DIR, 'screens.json'), 'utf8')) as Array<{ file: string; screen: string }>;
-  const entry = list.find((item) => item.file === file);
-  if (entry === undefined) throw new Error(`no entry for ${file} in screens.json`);
-  return entry.screen;
-}
-
-function startUrl(): string {
-  return (JSON.parse(readFileSync(MANIFEST_FILE, 'utf8')) as { startUrl: string }).startUrl;
-}
-
-/** The address of a page of the service under the origin of the fixtures. */
-function pageUrl(path: string): string {
-  return new URL(path, startUrl()).href;
-}
-
 /** Starts Edge, opens the fixture and waits for the `hello` of the page. */
 async function start(file: string, url?: string): Promise<EdgeRun> {
   run = await launchEdge({ tempRoot: newRoot() });
@@ -97,61 +74,12 @@ async function start(file: string, url?: string): Promise<EdgeRun> {
   return run;
 }
 
-/** The first `screen` message of the document: its payload. */
-async function screenOf(current: EdgeRun): Promise<{ name: string; root: boolean }> {
-  return (await current.waitMessage((message) => message.type === 'screen')).payload as { name: string; root: boolean };
-}
-
 /** The `screen` message that comes after the first `seen` ones: its payload. */
 async function nextScreen(current: EdgeRun, seen: number): Promise<{ name: string; root: boolean }> {
   const message = await current.waitMessage((candidate) => candidate.type === 'screen' && messagesOf(current, 'screen').indexOf(candidate) >= seen);
   return message.payload as { name: string; root: boolean };
 }
 
-function describeRing(ring: RingState): string {
-  return JSON.stringify(ring);
-}
-
-/** The rule of every case: one ring, on the kind of element the case names, in the window, with no sideways scroll. */
-function expectRing(ring: RingState, kind: string): void {
-  expect(ring.count, `the ring is not on one element: ${describeRing(ring)}`).toBe(1);
-  expect(ring.matches[kind], `the ring is not on a ${kind}: ${describeRing(ring)}`).toBe(true);
-  expect(ringInWindow(ring), `the ring is not in the window: ${describeRing(ring)}`).toBe(true);
-  expect(ring.scrollX, `the document scrolled sideways: ${describeRing(ring)}`).toBe(0);
-}
-
-/** `expect` on a key: the page answers `handled` and reports the target. */
-async function key(current: EdgeRun, name: string, probe: RingProbe): Promise<{ target: string | undefined; ring: RingState }> {
-  const step = await act(current, name, probe);
-  expect(step.result, `deliver of ${name}`).toBe('handled');
-  return { target: step.target, ring: step.ring };
-}
-
-/**
- * The ring of the panel appears on a tick of the runtime after the screen, not at the `screen` message: waits in the page until an element has the
- * inline ring or the limit of the page is over, then reads it. The wait is for a state, never for a fixed time (DW-463).
- */
-async function ringWhenSet(current: EdgeRun, probe: RingProbe): Promise<RingState> {
-  const reply = await current.cdp.send(
-    'Runtime.evaluate',
-    {
-      expression: `new Promise((done) => {
-        const limit = performance.now() + ${RING_LIMIT_MS};
-        const look = () => {
-          const rings = [...document.querySelectorAll('*')].filter((element) => element.style.getPropertyValue('box-shadow') !== '');
-          if (rings.length > 0 || performance.now() > limit) done(rings.length);
-          else requestAnimationFrame(look);
-        };
-        look();
-      })`,
-      awaitPromise: true,
-      returnByValue: true,
-    },
-    { timeoutMs: RING_LIMIT_MS + 5_000 },
-  );
-  if (reply.exceptionDetails) throw new Error(`the wait for the ring failed: ${reply.exceptionDetails.exception?.description?.slice(0, 200) ?? reply.exceptionDetails.text}`);
-  return ringState(current, probe);
-}
 /** The text of a fixture of the source of the run. */
 function textOf(file: string): string {
   return readFileSync(join(fixtureSource('netflix').dir, file), 'utf8');
@@ -162,16 +90,6 @@ function bodyOf(file: string): string {
   const found = /<body[^>]*>([\s\S]*)<\/body>/i.exec(textOf(file));
   if (found === null) throw new Error(`${file} has no body`);
   return found[1]!;
-}
-
-/** The number of the elements of the document that match `selector`: the upper limit of a walk. */
-async function countOf(current: EdgeRun, selector: string): Promise<number> {
-  return (await current.cdp.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`)) as number;
-}
-
-/** The count of the clicks on the target of the stand-in (`window.__l3Clicks[name]`). */
-async function clicksOn(current: EdgeRun, name: string): Promise<number> {
-  return (await current.cdp.evaluate(`(window.__l3Clicks || {})[${JSON.stringify(name)}] || 0`)) as number;
 }
 
 // Stand-ins of the service (the page runs them before the key; capture phase on the document, so they come before the handler of the driver).

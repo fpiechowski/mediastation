@@ -6,6 +6,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BINDING_NAME, buildInitScript, DELIVER_EVENT, edgeProcessesOf, findEdge, fixtureEnvDir, fixtureSource, launchEdge, readHostLiterals, readRuntimeSource, withLayoutLink, type EdgeRun } from './harness';
+import { layoutUrl } from './netflix-cases';
 
 const SERVICE_IMAGE = 'https://www.netflix.com/l3-probe-image.png';
 const SERVICE_FRAME = 'https://www.netflix.com/l3-probe-frame';
@@ -52,7 +53,7 @@ describe('L3 harness: the fixture under the origin of the service', () => {
     // The document of the fixture and its sheet (4.4); nothing else is fulfilled.
     expect(fulfilled).toHaveLength(2);
     expect(fulfilled[0]).toMatchObject({ url: 'https://www.netflix.com/browse', resourceType: 'Document', sessionId: undefined });
-    expect(fulfilled[1]).toMatchObject({ url: 'https://www.netflix.com/__ms-l3/layout.css', resourceType: 'Stylesheet', sessionId: undefined });
+    expect(fulfilled[1]).toMatchObject({ url: layoutUrl(), resourceType: 'Stylesheet', sessionId: undefined });
     for (const url of [SERVICE_IMAGE, SERVICE_FRAME, FOREIGN_FRAME]) expect(run.requests.find((request) => request.url === url)?.decision, url).toBe('fail');
     expect(run.requests.find((request) => request.url === SERVICE_IMAGE)?.resourceType).toBe('Image');
     expect(run.errors).toEqual([]);
@@ -181,7 +182,7 @@ describe('L3 harness: the folder of the fixtures (MS_FIXTURE_DIR)', () => {
     const body = await withVariable(dump, () => run!.openFixture({ driver: 'netflix' }));
     expect(body).toContain(marker);
     // The folder of the variable has no layout.css: the page still gets the sheet of the repo.
-    const sheet = run.requests.filter((request) => request.url === 'https://www.netflix.com/__ms-l3/layout.css');
+    const sheet = run.requests.filter((request) => request.url === layoutUrl());
     expect(sheet.map((request) => [request.resourceType, request.decision])).toEqual([['Stylesheet', 'fulfill']]);
     expect(run.errors).toEqual([]);
 

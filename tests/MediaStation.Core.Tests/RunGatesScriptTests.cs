@@ -242,7 +242,7 @@ public class RunGatesScriptTests
         Assert.Single(StepLines(), line => line.Contains("Name = 'npm-test-edge'", StringComparison.Ordinal));
     }
 
-    // Ticket 3.21 (tools/adr-gate-nodesktop-skips-headless-edge-cases.md, "Potykacz"): the list $deferredEdgeCases of tools/check-checks-module.ps1 holds the Edge cases that the gate does not run (DW-409).
+    // Ticket 3.21 (tools/adr-gate-nodesktop-skips-headless-edge-cases.md, "Potykacz"): the list $deferredEdgeCases of tools/check-checks-module.ps1 held the Edge cases that the gate did not run (DW-409) until ticket 4.7; it is an empty literal now.
     // Ticket 4.7 emptied it (the literal @()); the trip wire below guards the step npm-test-edge, which ticket 4.8 put into the table.
     // When the step npm-test-edge is in the table of the gate, the Edge cases run there (AD-19: each SKIP of an Edge case is a FAIL), so the list must be empty.
     // The problem text, or null when the list and the table agree.

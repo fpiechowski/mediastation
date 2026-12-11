@@ -9,12 +9,11 @@
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixtureCase, fixtureSuite } from './fixture-cases';
 import { fixtureSource, launchEdge, readHostLiterals, type EdgeRun } from './harness';
+import { FIXTURES_DIR, layoutUrl, listedScreen } from './netflix-cases';
 
-const FIXTURES_DIR = fileURLToPath(new URL('../drivers/netflix/fixtures/', import.meta.url));
 const CARD = '[data-uia^="carousel-row-section"] a[data-uia$="-card"]';
 
 let run: EdgeRun | null = null;
@@ -81,14 +80,6 @@ async function observeBrowseRing(current: EdgeRun, fixturesDir?: string) {
   return { hello, screen: screen.payload, deliverResult: result, actionId: id, answerId: answer.id, target: answer.payload?.target, ring, visible: ringIsOnVisibleCard(ring) };
 }
 
-// The screen that the list `fixtures/screens.json` gives for `browse.html`: the driver has to report the same.
-function listedScreen(file: string): string {
-  const list = JSON.parse(readFileSync(join(FIXTURES_DIR, 'screens.json'), 'utf8')) as Array<{ file: string; screen: string }>;
-  const entry = list.find((item) => item.file === file);
-  if (entry === undefined) throw new Error(`no entry for ${file} in screens.json`);
-  return entry.screen;
-}
-
 fixtureSuite(['browse.html'], 'L3 tracer: the bundle and the Netflix driver on browse.html', () => {
   fixtureCase(['browse.html'], 'reports the screen browse, answers the action and puts the ring on a visible card', async () => {
     run = await launchEdge({ tempRoot: newRoot() });
@@ -105,7 +96,7 @@ fixtureSuite(['browse.html'], 'L3 tracer: the bundle and the Netflix driver on b
     expect(seen.visible, JSON.stringify(seen.ring)).toBe(true);
 
     // The sheet came through `Fetch` from the folder of the fixtures, and nothing went wrong in the handlers of the harness.
-    const sheet = run.requests.filter((request) => request.url === 'https://www.netflix.com/__ms-l3/layout.css');
+    const sheet = run.requests.filter((request) => request.url === layoutUrl());
     expect(sheet.map((request) => [request.resourceType, request.decision])).toEqual([['Stylesheet', 'fulfill']]);
     expect(run.errors).toEqual([]);
   });
@@ -121,7 +112,7 @@ fixtureSuite(['browse.html'], 'L3 tracer: the bundle and the Netflix driver on b
     expect(seen.screen).toMatchObject({ name: 'browse' });
     expect(seen.deliverResult).toBe('handled');
     expect(seen.visible, JSON.stringify(seen.ring)).toBe(false);
-    const sheet = run.requests.filter((request) => request.url === 'https://www.netflix.com/__ms-l3/layout.css');
+    const sheet = run.requests.filter((request) => request.url === layoutUrl());
     expect(sheet.map((request) => [request.resourceType, request.decision])).toEqual([['Stylesheet', 'fail']]);
     expect(run.errors).toEqual([]);
   });
