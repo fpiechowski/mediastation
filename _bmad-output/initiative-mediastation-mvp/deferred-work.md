@@ -5020,3 +5020,12 @@ severity: medium (unverified)
 reason: Runtime uznaje element o szerokości 0 za niewidoczny, więc pierścień wchodzi na następną akcję i nie wraca na „Odtwórz”, gdy układ dojdzie bez zmiany DOM. W L3 dawał to arkusz fixture'u, który przychodził późno (usunięte w 4.26 w harnessie). Na serwisie OK dodałby wtedy tytuł do listy zamiast go włączyć. Rozstrzygnie obserwacja na żywym koncie (odbiór na UM760): otwarty modal i `/title/`, także na wolnym łączu, pierścień bez klawisza stoi na „Odtwórz”. Żywe checki są teraz wyłączone.
 owner: Epic Lead (do przypisania)
 status: open
+
+### DW-NEW-4.23-1: Test `A_closed_port_is_a_network_error` pada, gdy inny proces zajmie port przed konstruktorem testu.
+origin: budowa 4.23, 2026-12-11 (auto), Ticket Lead; ran on ALDER (B760 Pro RS/D4)
+location: `MediaStation.App.Tests.HttpUpdateTransportTests`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-harness-l3-pokrycie-z-plikow-otwartych-i-zdjecie-metryk-po-o-plan.md` (Wynik dev)
+severity: low
+reason: Jeden czerwony wynik (`HttpListenerException` w konstruktorze, port zajęty) w `4.23-dev-test-4.log`; ten sam commit w bramce: 6377 passed. Test niestabilny.
+owner: backlog
+status: open
