@@ -1,7 +1,7 @@
 // The helpers that the L3 cases of the Netflix driver share (AD-19, ticket 4.15): the folder of the fixtures, the list of their screens, the
 // address of a page and of the sheet, the checks of the ring, one key and the wait for the ring. Each helper has the same body in every
 // case file that took it; a helper that differs in one file (a stand-in of the service, a start with other options) stays in that file.
-// The file is not a test file (`vitest.edge.config.ts` takes `**/*.edge.test.ts`) and is outside `tsc`, like the whole folder (see harness.ts).
+// The file is not a test file (`vitest.edge.config.ts` takes `**/*.edge.test.ts`) and is checked by `tsc -p tsconfig.edge.json`, like the whole folder (see harness.ts).
 // It holds no state of a run: the run, its roots and the `afterEach` stay in each case file.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1,5 +1,5 @@
 // L3 tracer (AD-19, ticket 4.4): the bundle of the page and the Netflix driver in a real headless Edge, on a cleaned fixture, through the
-// transport of the host. The file is outside `tsc` (see harness.ts). Run by `npm run test:edge`. A missing `msedge.exe`, `runtime.js` or
+// transport of the host. The file is checked by `tsc -p tsconfig.edge.json` (see harness.ts). Run by `npm run test:edge`. A missing `msedge.exe`, `runtime.js` or
 // `host-literals.json` fails these tests; none of them skips.
 //
 // What the tracer asserts is the contract of the page and not the content of a fixture (AD-19, "what L3 does not check"): the screen that the

@@ -1,4 +1,4 @@
-// L3 (AD-19, ticket 4.5): the one way to make a test case that stands on files of the fixture folder. The file is outside `tsc` (see harness.ts).
+// L3 (AD-19, ticket 4.5): the one way to make a test case that stands on files of the fixture folder. The file is checked by `tsc -p tsconfig.edge.json` (see harness.ts).
 // The case declares its files in `meta.fixtures` when it is declared (the `meta` option of `it`), so the JSON report of Vitest says which file
 // each executed case stood on (`tools/l3-fixture-cases.mjs` counts them), and the collector (`collect-fixture-cases.mjs`) knows them for a case
 // that did not run. Without `MS_FIXTURE_DIR` the case is always made: a file missing in the repo is red
@@ -8,6 +8,13 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import { fixtureEnvDir } from './harness';
+
+// The `fixtures` field of `meta` is ours: `tools/l3-fixture-cases.mjs` and `collect-fixture-cases.mjs` read it from the report of Vitest.
+declare module 'vitest' {
+  interface TaskMeta {
+    fixtures?: string[];
+  }
+}
 
 /** Whether a run makes a case or a suite that stands on `files`: always without the variable; with it, only when the folder holds every file. */
 function hasFiles(files: readonly string[]): boolean {
