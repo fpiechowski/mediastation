@@ -3,14 +3,14 @@ title: 'L3 Netflix: fakty odtwarzania z modelu odtwarzacza (pagePlayback, film i
 type: feature
 ticket: '17'
 created: '2026-12-11'
-status: ready-for-dev
+status: built
 baseline_revision: 'f37c99967b988ec9ba9fc2b28f2c335b1a8a717b'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -74,8 +74,8 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/page/edge/netflix-playback.edge.test.ts` -- nowy plik: komentarz nagłówka (co sprawdza, skąd model, bodziec bez strumienia, czego L2 nie powtarza); `modelScript(key, video, movieId?)` (esbuild `build` z `bundle: true`, `format: 'iife'`, `globalName`, `platform: 'browser'`, `target: 'es2022'`, `write: false`; wynik w funkcji strzałkowej z `window.netflix = <global>.playingModel(<JSON>)`; build raz na plik, wynik w pamięci); `start(path, key, video)` (`launchEdge`, skrypt modelu, `openFixture` `watch.html`, `hello`); `stimulate` (bodziec z Boundaries); `expectedEpisode(video, id)` i `expectedFilm(video, id)` (oczekiwane pola z modelu); `factMismatches`/`expectFactOfModel` (komunikat z nazwami pól); 3 przypadki z Edge i 2 bez Edge z tabeli Design Notes; przypadek bez Edge „screens.json gives watch.html the screen that its cases expect” nie jest potrzebny (przypadki z Edge porównują `screen` z `screens.json`). -- verify (1), (2), (3).
-- [ ] Ten plan -- komendy, kody wyjścia, commit, czasy (krok `npm-test-edge`, przyrost bramki), liczby przypadków na plik, logi i czerwone testy w `## Verification`; zamknięcie pozycji mapy i przegląd verify (1)–(4) w Implementation Notes.
+- [x] `web/page/edge/netflix-playback.edge.test.ts` -- nowy plik: komentarz nagłówka (co sprawdza, skąd model, bodziec bez strumienia, czego L2 nie powtarza); `modelScript(key, video, movieId?)` (esbuild `build` z `bundle: true`, `format: 'iife'`, `globalName`, `platform: 'browser'`, `target: 'es2022'`, `write: false`; wynik w funkcji strzałkowej z `window.netflix = <global>.playingModel(<JSON>)`; build raz na plik, wynik w pamięci); `start(path, key, video)` (`launchEdge`, skrypt modelu, `openFixture` `watch.html`, `hello`); `stimulate` (bodziec z Boundaries); `expectedEpisode(video, id)` i `expectedFilm(video, id)` (oczekiwane pola z modelu); `factMismatches`/`expectFactOfModel` (komunikat z nazwami pól); 3 przypadki z Edge i 2 bez Edge z tabeli Design Notes; przypadek bez Edge „screens.json gives watch.html the screen that its cases expect” nie jest potrzebny (przypadki z Edge porównują `screen` z `screens.json`). -- verify (1), (2), (3).
+- [x] Ten plan -- komendy, kody wyjścia, commit, czasy (krok `npm-test-edge`, przyrost bramki), liczby przypadków na plik, logi i czerwone testy w `## Verification`; zamknięcie pozycji mapy i przegląd verify (1)–(4) w Implementation Notes.
 
 **Acceptance Criteria:**
 - Given gałąź z całą zmianą na ALDER, when biegnie `npm run test:edge -- --reporter=default --reporter=json "--outputFile.json=<plik>"` w `web/`, then kod 0, każdy z 5 przypadków `netflix-playback.edge.test.ts` ma `passed`, 0 `skipped`, a `node ../tools/l3-fixture-cases.mjs <plik>` daje `watch.html` 5 (baza 2), te same liczby co na bazie dla 18 pozostałych plików i brak `L3 FIXTURE-UNKNOWN`.
@@ -86,9 +86,37 @@ deferred: []
 
 ## Implementation Notes
 
+- 2026-12-11, Dev 4.17 (bmad-build-auto, route full), ALDER (B760 Pro RS/D4, Windows 11 Home). Kod: jeden nowy plik `web/page/edge/netflix-playback.edge.test.ts` (commit 8519da9abf0079f37931469e2cd873277355288f). Driver, runtime, harness, `tools/cdp.mjs`, `run-gates.ps1`, mapa i testy C# bez zmian.
+- Kształt jak w szkicu planu: `modelScript(key, video)` (esbuild raz na plik, IIFE w funkcji strzałkowej, `window.netflix = playerModel.playingModel(JSON, JSON)`); `start` rejestruje skrypt przez `Page.addScriptToEvaluateOnNewDocument` przed `openFixture`; `firstFact` sprawdza `screen` z `screens.json`, 0 faktów przed bodźcem (po `settle`), daje bodziec (własności `<video>` + zdarzenie `playing`), czeka na `playback` z bindingu i sprawdza dokładnie 1 kopertę; `expectedEpisode`/`expectedFilm` liczą pola z modelu; `factMismatches`/`expectFactOfModel` rzucają błąd, którego wiersze zaczynają się nazwą pola (też brakującego i nadmiarowego). Różnica wobec szkicu: `modelScript` nie ma trzeciego parametru `movieId` (`playingModel` domyślnie bierze `key`, a żaden przypadek nie potrzebuje innego).
+- Przypadek 3 (verify 2): kopia w pamięci `{ ...show, currentEpisode: other.id }`, `other` = pierwszy odcinek `show.seasons` różny od `EPISODE_ID`; ta sama funkcja `expectFactOfModel` rzuca z `videoId:` i `episode:` w komunikacie.
+- Skan (przypadki 4 i 5): `web/` i `tools/` bez `node_modules` i `dist`; ścieżki od korzenia repo (`web/page/edge/netflix-playback.edge.test.ts`); plik testu nie zawiera wartości `EPISODE_ID` (używa importu).
+- Zamknięcie pozycji mapy (zapis; mapę zmienia ticket 14): `check-netflix-playback#2` = przypadek 1 (`vitest-edge:page/edge/netflix-playback.edge.test.ts#watch.html: the first pagePlayback from the injected player model > an episode at the address of the series: the AD-7 fields of the entry of the watch session`); `#5` = przypadek 2 (`... > a film: kind film and four null fields`).
+- Przegląd verify: (1) przypadki odcinka i filmu zielone, porównanie z modelem; (2) przypadek 3 zielony, a mutacja AC 3 daje czerwień z `kind:` i `videoId:`; (3) przypadek 4 zielony, mutacja AC 2 czerwona z ścieżką pliku; (4) `npm test`, `npm run typecheck`, `dotnet test --filter "Category!=Desktop"` i bramka: `GATE PASS` w drugim biegu (patrz Verification).
+- Decision (2026-12-11 (auto), Dev 4.17): AD-19 nie ma tekstu o modelu odtwarzacza wstrzykniętym przez przypadek L3 ani o stanie `<video>` ustawionym w stronie bez strumienia: moja decyzja to ta z Design Notes (skrypt esbuild przez `Page.addScriptToEvaluateOnNewDocument`, bodziec przez `Runtime.evaluate` w stronie); brakujący tekst AD idzie do `Open` handoffu, bez zmiany AD.
+- Czas bramki: krok `npm-test-edge` 99,4 s w biegu 1 i 95,8 s w biegu 2 (101 przypadków) wobec 92,4 s w 4.11 (96 przypadków): przyrost ok. +3 do +7 s; cała bramka 1165 s (bieg 1, FAIL) i 1147 s (bieg 2, PASS) wobec ok. 1165 s bazy z briefu; poniżej progu 2 min z Notes epiki.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-11 — Review pass
+- verdicts: 18 findings — high 0, medium 0, low 3, false 0, maybe-false 0, rejected-as-negligible 15 (rows below; the intent auditor gave no findings, only readings, and the verification-gap lens gave none)
+- findings:
+  - `[low]` `patch` (blind 1) case 3 checks its own helper and not that the page took the id from the session — the page has the same address in both cases; fixed: `expect(fact.payload.videoId).toBe(String(other.id))` added (commit ed9375a).
+  - `[low]` `patch` (blind 2, edge 4) the checks of case 3 are loose (`toContain` anywhere; an envelope failure would pass as a missing field) — fixed: the set of bad fields must equal `['videoId', 'episode']`, the message must start with the header of the field mismatch and have lines that start with `videoId: ` and `episode: ` (commit ed9375a).
+  - `[low]` `reject` (blind 3) the oracle repeats the driver and covers one point (season 1, episode 2) — the ticket asks for the episode of the model of the L2 test and the film; more seasons and `lastInSeason: true` are model variants that L2 checks (Design Notes, "Wyprowadzenie z L2"); extra cases change the count of 101 in AC 4.
+  - `[low]` `reject` (blind 4, edge 1, edge 2) the scan looks only for `EPISODE_ID`, only in `web/` and `tools/`, in some file types, and may meet generated folders or an 8-digit run in a hash — verify (3) of the ticket names the value `82000102` and these two folders; the run over the real tree and both gates are green; a digit run of the exact value in a lock file hash is not plausible, and a guard adds branches.
+  - `[low]` `reject` (blind 5) case 5 does not show that the allowed files are not reported, and the tree is read twice — case 4 shows that: the value is in `player-model.fixture.ts` and `playback.test.ts` and the result is empty; the second read takes about 20 ms.
+  - `[low]` `reject` (blind 6) no guard for a missing `<video>` — `cdp.evaluate` fails loudly with the exception of the page; a fixture of `watch.html` without a video is a red case, as it should be.
+  - `[low]` `reject` (blind 7) "exactly one envelope" depends on the time of `settle` — the same absence check that 4.11 and 4.16 use (state after `settle`, not a wait); the first fact comes from an event and a stable element, and the runtime has no other source of a fact before its 30 s heartbeat.
+  - `[low]` `reject` (blind 8) the plan is inconsistent (the Auto Run Result of the plan stage, empty logs, a task that says a case is not needed) — a fix edits this build's plan; the Auto Run Result is rewritten in Finalize anyway.
+  - `[low]` `reject` (blind 9) the flaky C# test has no DW entry — the shape (a wall-clock limit next to a fake clock under gate load) is DW-434 (open, names `MoonlightAppModeLoopTests.cs`) and DW-463; the test passed alone and in the second gate; the old entries are not edited here; goes to `Open`.
+  - `[low]` `reject` (blind 10) the gap of the AD-19 text has no durable place — the brief says it goes under `Open` of the handoff, no AD change.
+  - `[low]` `reject` (blind 11) absolute paths of the machine in the record — the same record style as the earlier plans; the logs are outside the repo by the rule of the brief.
+  - `[low]` `reject` (edge 3) no guard for a payload that is not an object — the payload comes from the runtime of the repo and a bad one makes the test red with a `TypeError`; no named harm.
+  - `[low]` `reject` (edge 5) the other episode has the same `seq` as the case's episode if the model changes — the model is the one of the L2 tests and today the two differ (1 and 2); a red case is the right answer to a changed model.
+  - `[low]` `reject` (edge 6, claim) the task text names `movieId` and `stimulate`, the code has no such parameter and function — a fix edits this build's plan; the difference is recorded in Implementation Notes.
+  - `[low]` `reject` (edge 7, claim) "jedyny pełny bieg dotnet test" — the plan's line says the one full `dotnet test` of a gate run; two gate runs are recorded as they ran (the limit of the brief); a fix edits this build's plan.
 
 ## Design Notes
 
@@ -157,6 +185,17 @@ await run.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: await mode
 - Grep `82000102` na bazie (bez `node_modules`): `player-model.fixture.ts`, `playback.test.ts` i dwa pliki ticketu w `_bmad-output/`.
 - `dotnet test` i `npm test`: nie uruchomione w etapie plan (bez zmian kodu); biegną w bramce etapu dev.
 
+**Record of the dev stage (ran on ALDER, B760 Pro RS/D4, Windows 11 Home, 2026-12-11; logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):**
+- Baza: `git merge-base --is-ancestor f37c99967b988ec9ba9fc2b28f2c335b1a8a717b HEAD` kod 0. Kod commitowany jako `8519da9abf0079f37931469e2cd873277355288f` (gałąź `ticket/4.17-l3-netflix-fakty-odtwarzania-z-modelu-odtwarzacza`). Plik `_bmad/custom/config.user.toml` skopiowany z głównego checkoutu (git-ignored, bez niego `tickets.py find` nie ma aktywnej inicjatywy).
+- `npx vitest run --config vitest.edge.config.ts page/edge/netflix-playback.edge.test.ts` na commicie przed zmianą: kod 0, 5 przypadków `passed`, 4,1 s (`4.17-dev-test-1.log`).
+- AC 1: `npm run test:edge -- --reporter=default --reporter=json "--outputFile.json=...\4.17-dev-edge.vitest.json"` na `8519da9`: kod 0, 97 s, 8 plików, 101 testów `passed`, 0 `skipped`, 0 czerwonych (`4.17-dev-test-2.log`). `node ../tools/l3-fixture-cases.mjs`: kod 0, `watch.html` executed=5, pozostałe 18 plików bez zmian (`browse-progress-row` 5, `browse` 10, `error` 5, `limit` 2, `login` 4, `modal` 7, `profiles` 5, `search` 4, `title` 4, `watch-audio-subtitle` 5, `watch-bar` 4, `watch-episodes` 4, `watch-next-episode` 2, `watch-series-end` 2, `watch-skip-intro` 3, `watch-speed` 3, `watch-still-watching` 2, `watch-volume` 3), bez `L3 FIXTURE-UNKNOWN` (`4.17-dev-l3cases.log`).
+- AC 2 (mutacja: literał `EPISODE_ID` w komentarzu pliku, po commicie): `-t "no second copy"` kod 1, komunikat `a second copy of the episode id is in: web/page/edge/netflix-playback.edge.test.ts` (`4.17-dev-mut-ac2-red.log`); po `git checkout --` kod 0 (`4.17-dev-mut-ac2-green.log`); `git status` czysty (poza planem).
+- AC 3 (mutacja: `start` odcinka z `FILM_ID, movie`): kod 1, przypadek odcinka czerwony, komunikat `kind: expected "episode", got "film"` i `videoId: expected "82000102", got "81000001"` (`4.17-dev-mut-ac3-red.log`); po `git checkout --` kod 0, 5 `passed` (`4.17-dev-mut-ac3-green.log`).
+- AC 4, bieg 1: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.17` na `8519da9`: `GATE FAIL`, kod 1, 1165 s (`4.17-dev-test-3.log`). Czerwony test: `MediaStation.Core.Tests.MoonlightAppModeLoopTests.A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden` (`TimeoutException: Timed out waiting for the second window fact`; test C# bez związku ze zmianą, bieg pod obciążeniem bramki, DW-463). Ta sama klasa osobno: `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~MoonlightAppModeLoopTests&Category!=Desktop"` kod 0, 3 `passed` (`4.17-dev-test-4.log`). Pozostałe kroki biegu 1 zielone, `RUNNER vitest-edge passed=101 failed=0 skipped=0`.
+- AC 4, bieg 2: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.17-2` na `8519da9`: `GATE PASS`, kod 0, 1147 s (`4.17-dev-test-5.log`): `DOTNET passed=6367 failed=0 skipped=0 desktopExcluded=110`, `RUNNER dotnet passed=3775 failed=0`, `RUNNER vitest passed=2476 failed=0`, `RUNNER vitest-edge passed=101 failed=0 skipped=0`, `RUNNER node passed=115 failed=0`, `RUNNER selftest passed=5120 failed=0`, `RUNNER check passed=1410 failed=0 skipped=16`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`, `EDGE version=158.0.4370.61`, `MAP covered=2 live-only=252 gap=31`; `npm-typecheck` 2,2 s, `npm-test` 17,1 s, `dotnet-test` 135,0 s (`--filter "Category!=Desktop"`), `npm-test-edge` 95,8 s. Dwa pełne biegi bramki, limit z briefu.
+- Edge po biegach: procesy `msedge.exe` z `ms-l3-edge-*` = 0.
+- Live (not-applicable: live checks off): `tools/check-netflix-playback.ps1` kroki 2 i 5, DRM, żywy odtwarzacz, Edge z oknem, konto Netflix, aplikacja: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
 Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `f37c99967b988ec9ba9fc2b28f2c335b1a8a717b`, 2026-12-11.
@@ -168,3 +207,15 @@ Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after pla
 - Zamknięcie pozycji mapy (zapis w planie; mapę zmienia ticket 14): `check-netflix-playback#2` przypadek 1, `#5` przypadek 2 (Design Notes).
 - Brak tekstu AD (do `Open`, bez zmiany AD): AD-19 nie mówi o modelu odtwarzacza wstrzykniętym przez przypadek L3 (skrypt testu przez `Page.addScriptToEvaluateOnNewDocument` przed bundlem, zbudowany z modułu testowego L2) ani o stanie `<video>` ustawionym w stronie bez strumienia; „inne `Runtime.evaluate` harnessu służą tylko do asercji” (znana luka bodźców w stronie z 4.9–4.16).
 - `followup_review_recommended: false` (ustawia go tylko Finalize kroku 4). `warnings`: brak. `deferred`: brak; nowe wpisy DW: brak.
+
+### Dev stage (bmad-build-auto, route full, review thorough), 2026-12-11, ALDER (B760 Pro RS/D4, Windows 11 Home)
+
+Status: built.
+
+- Summary: nowy plik `web/page/edge/netflix-playback.edge.test.ts` daje stronie `watch.html` model odtwarzacza z `player-model.fixture.ts` (skrypt esbuild przez `Page.addScriptToEvaluateOnNewDocument` przed bundlem) i sprawdza pierwszy fakt `playback` z bindingu: odcinek pod adresem serialu (`check-netflix-playback#2`), film (`#5`), kopię modelu z innym id odcinka (verify 2) i skan braku drugiej kopii wartości `EPISODE_ID` (verify 3, dwa przypadki bez Edge). Driver, runtime, model, harness, `tools/cdp.mjs`, `run-gates.ps1` i mapa bez zmian.
+- Files: `web/page/edge/netflix-playback.edge.test.ts` (nowy, 5 przypadków; commity 8519da9abf0079f37931469e2cd873277355288f i ed9375aff15f3aa21561a02b5eb4eada8cf1321d), ten plan.
+- Review: 4 soczewki (blind-hunter 11 uwag, edge-case-hunter 7, verification-gap 0, intent-alignment bez uwag, tylko odczyty). Patche: 2 (oba `low`: asercja `videoId` z sesji w przypadku 3; ostrzejsze sprawdzenie nazw pól). Odroczone: 0. Odrzucone: 15 powodów w Review Triage Log (głównie `low` bez realnej szkody albo poprawka edytowałaby plan).
+- `followup_review_recommended: false`: patche to dwa `low`, żaden `high`, mniej niż dwa `medium`.
+- Verification: patrz zapis etapu dev w `## Verification`: `test:edge` 101 `passed` 0 `skipped` (przed i po patchach, 97 s i 94 s), mutacje AC 2 i AC 3 czerwone i po cofnięciu zielone, `GATE PASS` w drugim biegu (1147 s; pierwszy bieg `FAIL` na teście C# `MoonlightAppModeLoopTests.A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden`, timeout; zielony osobno i w drugim biegu). Po patchach bramki nie powtórzono (limit dwóch pełnych biegów; patch dotyka tylko przypadku 3 tego pliku, a `test:edge` jest zielony na commicie ed9375a). Wszystkie pozycje żywe: `not-applicable`, powód `live checks off`.
+- Przyrost czasu bramki: `npm-test-edge` 99,4 s i 95,8 s wobec 92,4 s w 4.11: +3 do +7 s; `selftests` bez zmian. Cała bramka 1165 s i 1147 s.
+- Residual risks: przypadki 1–3 zakładają, że `<video>` bez strumienia przyjmie własności i zdarzenie `playing` (potwierdzone w headless Edge 158.0.4370.61); niestabilny pod obciążeniem test C# `MoonlightAppModeLoopTests` (kształt DW-434 i DW-463) może zaczerwienić bramkę scalenia. Brak tekstu AD-19 o modelu odtwarzacza wstrzykniętym przez przypadek L3 i o stanie `<video>` ustawionym w stronie: do `Open`, bez zmiany AD.
