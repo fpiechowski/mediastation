@@ -3,7 +3,7 @@ title: 'Kontrola typów kodu L3 (web/page/edge) i typ Cdp w harnessie'
 type: chore
 ticket: '22'
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: 'b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4'
 route: full
 route_source: pinned

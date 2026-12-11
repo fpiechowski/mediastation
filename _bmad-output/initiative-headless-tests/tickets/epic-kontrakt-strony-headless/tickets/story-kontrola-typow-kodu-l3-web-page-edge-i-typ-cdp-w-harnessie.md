@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-107"
 remote: "nimbalyst://MED-107"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Kontrola typów kodu L3 (web/page/edge) i typ Cdp w harnessie
