@@ -38,11 +38,21 @@ const SHEET_AT_BODY_PROBE = `(() => {
   new MutationObserver((_records, observer) => {
     if (document.body === null || !document.body.hasChildNodes()) return;
     observer.disconnect();
-    const link = document.querySelector('link[rel="stylesheet"]');
+    const link = document.querySelector('link[href$="/__ms-l3/layout.css"]');
     const play = document.querySelector('[data-uia="play-button"]');
     window.__l3SheetAtBody = { sheet: link !== null && link.sheet !== null, playWidth: play === null ? null : play.getBoundingClientRect().width };
   }).observe(document, { childList: true, subtree: true });
 })()`;
+
+// Holds back the answer for the sheet, so the sheet always comes after the HTML. It adds latency; the test does not wait on this time.
+function delaySheet(cdp: EdgeRun['cdp'], delayMs: number): void {
+  const send = cdp.send.bind(cdp);
+  cdp.send = async (method, params, options) => {
+    const headers = (params as { responseHeaders?: Array<{ value: string }> } | undefined)?.responseHeaders;
+    if (method === 'Fetch.fulfillRequest' && headers?.[0]?.value.startsWith('text/css')) await new Promise((done) => setTimeout(done, delayMs));
+    return send(method, params, options);
+  };
+}
 
 // The fixture with one image and two frames added: one on the origin of the service, one on another origin.
 function withResources(html: string): string {
@@ -95,10 +105,14 @@ describe('L3 harness: the fixture under the origin of the service', () => {
   // 4.26: the sheet comes through `Fetch`, later than the HTML. A body without the layout gives the runtime a play button of width 0.
   it('parses the body of the fixture only after its sheet applies', async () => {
     run = await launchEdge({ tempRoot: newRoot() });
+    delaySheet(run.cdp, 500);
     await run.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: SHEET_AT_BODY_PROBE });
     await run.openFixture({ driver: 'netflix', file: 'modal.html', fixturesDir: REPO_FIXTURES });
 
-    expect(await run.cdp.evaluate('window.__l3SheetAtBody')).toMatchObject({ sheet: true });
+    const atBody = await run.cdp.evaluate('window.__l3SheetAtBody');
+    expect(atBody).toMatchObject({ sheet: true });
+    // `null`: the parser did not reach the button yet. Else the sheet already gives it its width.
+    expect([null, 120]).toContain(atBody.playWidth);
     expect(run.errors).toEqual([]);
   });
 

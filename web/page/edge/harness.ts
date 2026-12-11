@@ -11,7 +11,7 @@
 // `trustedKey` message of the page gets a `keyDown` and a `keyUp` only for a key of the list of the host. The expression of `deliver` and the
 // parameters of the keys are not written here: they come from `web/contracts/host/host-literals.json` (made by `npm run contracts`).
 // The page gets the sheet `fixtures/layout.css` of the driver through `Fetch` at `<origin>/__ms-l3/layout.css`: only size and place.
-// A script after the link makes the parser wait for that sheet, so the runtime never sees a `body` without its layout (4.26).
+// A script after the link makes the parser wait for that sheet, so a sheet that loads applies before the `body` is there (4.26).
 // The HTML files come from `fixtures/` of the driver, or from the folder in `MS_FIXTURE_DIR` when the variable is set (AD-19, "fresh dump", ticket 4.5);
 // the sheet stays the one of the repo, so one sheet works for the fixtures of the repo and for a fresh dump.
 // `openShell` (ticket 4.18) gives the page the BUILT Shell (`web/shell/dist`) through the same `Fetch` gate, under the helper origin
@@ -295,7 +295,8 @@ export function buildInitScript(runtimeSource: string, { service, driverVersion 
 /**
  * Adds the link to the sheet and a script before the first `<body` (case does not matter), or at the start when the text has none.
  * The sheet comes late (through `Fetch`) and the parser does not wait for a link. It does wait before it runs an inline script, so the
- * `body` of the fixture comes into the document only with its layout (4.26). The script must have text: an empty one does not block.
+ * `body` of the fixture comes into the document only after the sheet (4.26). The script must have text: an empty one does not block.
+ * A sheet that fails releases the parser too: the page loads with no layout.
  */
 export function withLayoutLink(html: string, sheetUrl: string): string {
   const head = `<link rel="stylesheet" href="${sheetUrl}"><script>/* L3: the parser waits here for the sheet */</script>`;
