@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-112"
 remote: "nimbalyst://MED-112"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Dwa przypadki L3 netflix-detail są czerwone na ALDER po restarcie
