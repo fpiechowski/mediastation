@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-98"
 remote: "nimbalyst://MED-98"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # install.ps1 na małym zip: dobra instalacja, druga instalacja, bez -DataRoot, naprawa install.json
