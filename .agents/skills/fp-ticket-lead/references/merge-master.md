@@ -1,6 +1,6 @@
 # Merge of master, and an untrusted workspace
 
-`{core}` is `{skill-root}/../fp-lead-core`. The Epic Lead sent a `built` or `done` ticket back to you because `master` does not merge into the branch without conflicts.
+`{core}` is `{skill-root}/../fp-lead-core`. The Epic Lead or the Backlog Lead sent a `built` or `done` ticket back to you because `master` does not merge into the branch without conflicts.
 
 ## The merge attempt
 
