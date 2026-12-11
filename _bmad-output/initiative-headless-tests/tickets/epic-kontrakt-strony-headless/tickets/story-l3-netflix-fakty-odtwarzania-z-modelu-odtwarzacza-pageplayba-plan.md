@@ -3,7 +3,7 @@ title: 'L3 Netflix: fakty odtwarzania z modelu odtwarzacza (pagePlayback, film i
 type: feature
 ticket: '17'
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: 'f37c99967b988ec9ba9fc2b28f2c335b1a8a717b'
 route: full
 route_source: pinned

@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-103"
 remote: "nimbalyst://MED-103"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # L3 Netflix: fakty odtwarzania z modelu odtwarzacza (pagePlayback, film i odcinek)
