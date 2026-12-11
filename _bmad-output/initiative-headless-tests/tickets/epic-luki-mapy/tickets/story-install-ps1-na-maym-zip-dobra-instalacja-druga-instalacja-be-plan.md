@@ -3,7 +3,7 @@ title: 'install.ps1 na małym zip: dobra instalacja, druga instalacja, bez -Data
 type: feature
 ticket: '5'
 created: '2026-12-11'
-status: in-review
+status: built
 baseline_revision: '6c65f3ddc27592d5beed25dca61764813fee5d10'
 route: full
 route_source: pinned
@@ -160,6 +160,15 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home), sprawdzona 2026-12-11 w sesj
 **Record (plan, ALDER B760 Pro RS/D4, 2026-12-11, baza `6c65f3ddc27592d5beed25dca61764813fee5d10`):**
 - Sonda wykonalności (nie test, poza repo): `pwsh -NoProfile -ExecutionPolicy Bypass -File %TEMP%\mediastation-briefs\5.5-plan-probe\run-probe.ps1 -Repo <worktree>`, kod 0, 3,8 s, log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\5.5-plan-probe\probe-1.log`. W PowerShell 7.7.1 i 5.1.26100: osłona zaślepek `ok`; (a), (b1), (c), (b2) kod 0 z oczekiwanymi plikami i `install.json`; czas exe zachowany; 20 rekordów zaślepek, żadnego prawdziwego zadania; prawdziwy `%LOCALAPPDATA%\MediaStation` przed i po: `config=True data=False profiles=False logs=True`. Zmiana `tools/install.ps1` nie jest potrzebna.
 - Pełnych biegów testów w planie nie było.
+
+**Record (dev, ALDER B760 Pro RS/D4, 2026-12-11/12):**
+- `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~InstallScriptTests"`: bieg 1 (commit `f4ce245b`, przed poprawką asercji kolejności wpisów) kod 2, 8 czerwonych (`InstallScriptTests`, wszystkie 8 wierszy teorii), log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\5.5-dev-test-1.log`; bieg 2 (po poprawce) kod 0, 8 passed, 0 skipped, 7,9 s, log `5.5-dev-test-2.log`; bieg 3 (commit `1b78bced`, po przeglądzie) kod 0, 8 passed, 0 skipped, 6,3 s, log `5.5-dev-test-3.log`.
+- Bramka 1 (`pwsh -NoProfile -File tools/run-gates.ps1 -Ref 5.5`, commit `1b78bced`, 19:07): `GATE FAIL`; jedyny czerwony krok `npm-test-edge` (12 testów L3 w `netflix-browsing.edge.test.ts` i `netflix-detail.edge.test.ts`, "Edge cleanup failed"), więc `coverage-map` też FAIL (brak rekordów vitest-edge). Przyczyna: bilet 5.2 uruchamiał w tym samym czasie testy obciążeniowe na tej maszynie (decyzja Epic Leada 2026-12-11 (auto)); nie kod tego biletu. Log `5.5-dev-gate-console.log`.
+- Bramka 2 (tak samo, po końcu bramki 5.2, bez `__COMPAT_LAYER`, commit `1b78bced`, start 23:54, koniec 00:14): `GATE PASS`, kod 0. `DOTNET passed=6385 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3782`, `vitest passed=2476`, `vitest-edge passed=111`, `node passed=131`, `selftest passed=5120`, `check passed=1430 skipped=16` (wszystkie `failed=0`); `MAP covered=24 live-only=252 gap=9`. Log `5.5-dev-gate-2-console.log`.
+- `dotnet.jsonl` bramki 2: cztery rekordy `InstallScriptTests` `PASS`, `rows` 2.
+- Przypadek ujemny mapy (kopia z jedną nazwą zmienioną na `InstallScriptTests.No_such_test`, `-InventoryDir` bramki 2): kod 1, `FAIL check-supervise#6: the test "dotnet:MediaStation.Core.Tests.InstallScriptTests.No_such_test" is not in the inventory`, `MAPTEST FAIL: 1 problems`.
+- `git diff --stat 6c65f3dd -- tools/install.ps1 tools/check-*.ps1 src`: pusto.
+- Żywe pozycje (`check-install` kroki 2 i 3, `check-hotfix-driver` krok 2, `check-update -GitHub` krok 2, `check-supervise -Netflix` kroki 2 i 6): `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
 
