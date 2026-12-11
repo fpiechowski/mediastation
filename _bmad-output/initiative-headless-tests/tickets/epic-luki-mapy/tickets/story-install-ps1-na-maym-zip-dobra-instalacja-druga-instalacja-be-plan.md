@@ -173,3 +173,30 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home), sprawdzona 2026-12-11 w sesj
 ## Auto Run Result
 
 Status: ready-for-dev (halt po planowaniu, zgodnie z wywołaniem `5.5 full. Halt after planning.`). Maszyna: ALDER. Plan przeszedł bramkę READY FOR DEVELOPMENT po jednej poprawce (usunięte AC, które wskazywało na kod zamiast na wynik). Brak warunku blokującego.
+
+## Independent review
+
+Przegląd niezależny (`bmad-review`, pełny: soczewki adversarial, edge-case-hunter, verification-gap; editorial pominięte, bo treść to diff kodu), sesja „Review 5.5”, ALDER (`B760 Pro RS/D4`, Windows 11 Home), 2026-12-12. Diff `6c65f3dd..1b78bced` bez planu; `claims` = ten plan, tylko dla edge-case-hunter. Soczewki zgłosiły 13 + 5 + 2 pozycje. Wiersz łączy pozycje o tej samej przyczynie. Decyzje: (auto).
+
+**Triage:**
+- `[patch]` (adversarial 6, edge 1, verification-gap 1) `reason` pozycji `check-supervise#6` mówił, że `DataRootResolutionTests.An_invalid_file_is_invalid_and_never_falls_back_to_the_default` sprawdza wyjście 10. Ten test sprawdza tylko wynik `Invalid` czytnika. Poprawka: `reason` mówi, że test sprawdza `Invalid` na atrapach, a wyjście 10 przed logiem, wynik zadania 10 i brak procesu zostają w żywym checku (AD-18).
+- `[patch]` (adversarial 4, verification-gap 2) `UserId` principal sprawdzany tylko jako niepusty, a `User` wyzwalacza tylko względem jakiegoś principal. Poprawka: oba równe `WindowsIdentity.GetCurrent().Name` procesu testu (ten sam użytkownik co proces potomny, `install.ps1:155`).
+- `[patch]` (adversarial 3) Nic nie sprawdzało, że `Register-ScheduledTask` dostaje obiekty czterech innych zaślepek. Poprawka: `Action`, `Trigger`, `Principal`, `Settings` równe `@{stub=action}`, `@{stub=trigger}`, `@{stub=principal}`, `@{stub=settings}`.
+- `[patch]` (adversarial 9) Edycja hosta nie była sprawdzana; inny `pwsh` na PATH dawałby fałszywe „5.1 i 7” w mapie. Poprawka: sterownik pisze rekord `PSHost` z `$PSVersionTable.PSVersion.Major`; test: `pwsh` ≥ 7, `powershell` = 5, jeden rekord na bieg.
+- `[patch]` (edge 4) Ostatnia linia stdout zlewała się z pierwszą linią stderr. Poprawka: `output + "\n" + error`.
+- `[patch]` (edge 5) `GetInt32` rzuca wyjątek dla liczby spoza Int32 zamiast dać asercję z wyjściem. Poprawka: `TryGetInt32`.
+- `[defer]` (adversarial 7, 8, 13) Brak przypadków błędnych i uszkodzonych: błąd zapisu `install.json` przed zadaniem, folder wersji bez exe, pozostały `.tmp`, ucięty JSON, ścieżki względne, ze spacją i z polską literą. Poza macierzą planu → DW-NEW-5.5-1.
+- `[defer]` (adversarial 12) Dobry bieg nie sprawdza stderr; asercja „stderr pusty” wymaga najpierw sprawdzenia rekordów CLIXML w 5.1 → DW-NEW-5.5-2.
+- `[defer]` (adversarial 2) Strażnik nie wykrywa wywołań z nazwą modułu (`ScheduledTasks\Register-ScheduledTask`); `install.ps1` dziś tak nie woła → DW-NEW-5.5-3.
+- `[reject]` (adversarial 1, edge 2) Migawka prawdziwego korzenia danych sprawdza tylko istnienie folderów. Izolację dowodzi wynik dodatni: (b2) robi cztery foldery w `<tmp>\localappdata\MediaStation`, więc `LOCALAPPDATA` potomka jest w `<tmp>`; przypadki z `-DataRoot` podają bezwzględne `-InstallRoot` i `-DataRoot`, a brak `<tmp>\localappdata\MediaStation` jest sprawdzany. Migawka to wymóg AC 2, nie jedyny dowód.
+- `[reject]` (adversarial 5) Podział kroku na `covered` i `live-only` — krok checku ma jedno `id`; decyzja planu 2026-12-11 (auto) w Design Notes i odświeżenie epiki pozwalają `covered` z `reason` o części żywej.
+- `[reject]` (edge 3) `$StubLog` przez zakres dynamiczny — `install.ps1` nie ma tej zmiennej; `$script:` w funkcji wołanej z `install.ps1` wskazałby zakres `install.ps1`, więc poprawka nie jest pewniejsza.
+- `[reject]` (adversarial 10) Ciche `Dispose` — ten sam wzór co `CoverageMapTestScriptTests`; poprzedni przegląd odrzucił to samo (Edge 5).
+- `[reject]` (adversarial 11) Czas i limit 2 min — klasa trwa około 5 s (`5.5-review-test-1.log`); bramka 20 min jak bramka 2 planu.
+
+**Weryfikacja (ALDER, 2026-12-12):**
+- `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~InstallScriptTests"` po poprawkach: kod 0, 8 passed, 0 failed, 0 skipped, 5,1 s; log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\5.5-review-test-1.log`.
+- Bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 5.5` (w tle, bez `__COMPAT_LAYER`, 00:19–00:39, drzewo = commit `b915e2f9`; bramka 5.2 nie biegła): `GATE PASS`, kod 0. `DOTNET passed=6385 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3782`, `vitest passed=2476`, `vitest-edge passed=111`, `node passed=131`, `selftest passed=5120`, `check passed=1430 skipped=16` (wszystkie `failed=0`); `PASS coverage-map`, `MAP covered=24 live-only=252 gap=9`. Log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\5.5-review-gate.log`.
+- `dotnet.jsonl` tej bramki: cztery rekordy `InstallScriptTests` `PASS`, `rows` 2.
+- `git diff --stat 6c65f3dd -- tools/install.ps1 tools/check-*.ps1 src tools/run-gates.ps1`: pusto; self-testy bramki niepotrzebne.
+- Żywe pozycje: `not-applicable`, powód `live checks off`.

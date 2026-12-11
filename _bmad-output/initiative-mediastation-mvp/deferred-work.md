@@ -5080,3 +5080,30 @@ severity: low
 reason: Niezależny przegląd 4.25 znalazł, że `ProcessStartInfo` przekazywał potok `-EdgeOnly`; poprawka przeszła na `Start-Process` i usuwa zmienną tylko na czas startu. Tę poprawkę sprawdzają bramka `4.25-review-b` i self-testy 5.1 i 7, ale nie drugi przegląd. Do sprawdzenia przy następnej zmianie tego launchera albo przy DW-475 i DW-476 (ta sama reguła `__COMPAT_LAYER`).
 owner: backlog
 status: open
+
+### DW-NEW-5.5-1: Testy `install.ps1` nie biegną na błędnych i uszkodzonych stanach instalacji.
+origin: niezależny przegląd ticketu 5.5 (bmad-review), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/InstallScriptTests.cs`, `tools/install.ps1` (kroki 1, 2 i 4)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-install-ps1-na-maym-zip-dobra-instalacja-druga-instalacja-be-plan.md`
+severity: low
+reason: `InstallScriptTests` sprawdza tylko dobre biegi i jedną złą zawartość `install.json` (`{"schemaVersion":2}`). Nie ma przypadku: błędu zapisu `install.json` (kod 1 i brak rekordu `Register-ScheduledTask`, reguła „przed zadaniem”), folderu wersji bez exe (kod 1), pozostałego `install.json.tmp`, uciętego JSON, względnego `-DataRoot` ani ścieżki ze spacją lub polską literą. Macierz planu 5.5 ich nie wymienia; ten sam harness może je sprawdzić (przegląd 5.5, adversarial 7, 8, 13).
+owner: backlog
+status: open
+
+### DW-NEW-5.5-2: Dobry bieg `install.ps1` w teście nie sprawdza strumienia błędów.
+origin: niezależny przegląd ticketu 5.5 (bmad-review), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/InstallScriptTests.cs` (`Scene.Install`, `AssertGoodInstall`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-install-ps1-na-maym-zip-dobra-instalacja-druga-instalacja-be-plan.md`
+severity: low
+reason: Test łączy stdout i stderr w jedną listę linii i nie sprawdza, że dobry bieg nie pisze linii `install:` na stderr. Ostrzeżenie albo błąd nieprzerywający przejdzie na zielono. Asercja „stderr pusty” wymaga sprawdzenia, czy Windows PowerShell 5.1 nie pisze tam rekordów CLIXML postępu przy przekierowaniu (przegląd 5.5, adversarial 12).
+owner: backlog
+status: open
+
+### DW-NEW-5.5-3: Strażnik zaślepek w teście `install.ps1` nie wykrywa wywołań z nazwą modułu.
+origin: niezależny przegląd ticketu 5.5 (bmad-review), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/InstallScriptTests.cs` (stała `Driver`, pętla `STUB GUARD`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-install-ps1-na-maym-zip-dobra-instalacja-druga-instalacja-be-plan.md`
+severity: low
+reason: Strażnik sprawdza pięć nazw przed biegiem `install.ps1`. Gdy skrypt zacznie wołać `ScheduledTasks\Register-ScheduledTask` albo inne polecenie zadania, zaślepka nie zadziała i test zarejestruje prawdziwe zadanie `MediaStation-InstallTest-<guid>`. Dziś `install.ps1` tak nie woła. Możliwa poprawka: po biegu sterownik kończy kodem 99, gdy moduł `ScheduledTasks` jest załadowany (najpierw sprawdzić, że `Get-Command` go nie ładuje) (przegląd 5.5, adversarial 2).
+owner: backlog
+status: open
