@@ -199,16 +199,21 @@ fixtureSuite(['watch.html'], 'watch.html: the first pagePlayback from the inject
     const copy = { ...show, currentEpisode: other.id };
     const { current, fact } = await firstFact(`/watch/${SERIES_ID}`, String(other.id), copy);
 
-    // The same check as the episode case: it is red for the other id, and its message names the fields.
+    // The page took the id from the session of the injected model, not from the address (the address names the series in both cases).
+    expect((fact.payload as Fields).videoId).toBe(String(other.id));
+
+    // The same check as the episode case: it is red for the other id, and its message names exactly the fields that differ.
+    const expected = expectedEpisode(show, EPISODE_ID);
+    expect(factMismatches(fact.payload as Fields, expected).map((line) => line.split(':')[0])).toEqual(['videoId', 'episode']);
     let failure = '';
     try {
-      expectFactOfModel(fact, expectedEpisode(show, EPISODE_ID));
+      expectFactOfModel(fact, expected);
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);
     }
-    expect(failure, 'the check of the episode case passed for a model of another episode').not.toBe('');
-    expect(failure).toContain('videoId:');
-    expect(failure).toContain('episode:');
+    expect(failure, 'the check of the episode case passed for a model of another episode').toMatch(/^the playback fact differs from the model in 2 field\(s\):/);
+    expect(failure).toMatch(/^videoId: /m);
+    expect(failure).toMatch(/^episode: /m);
     expect(current.errors).toEqual([]);
   });
 });
