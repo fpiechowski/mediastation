@@ -54,7 +54,7 @@ Dyspozycja: **fix now** (ticket remediacji tej epiki albo akcja Epic Leada), **d
 
 | # | Ustalenie | Źródło | Dyspozycja |
 |---|---|---|---|
-| T1 | Bramka urosła z ok. 1025 s do ok. 1150–1165 s (suma kroków), czyli o ok. 125–140 s. To więcej niż reguła „wzrost ponad 2 min wymaga osobnej decyzji” (Notes, linie 58 i 61). Notes nie mają tej decyzji. Główny powód: krok `npm-test-edge` (12 s przy 22 testach w 4.8, 95–107 s przy 101–106 testach), bo każdy przypadek startuje własny Edge (decyzja `(auto)` 4.9). Siedem przypadków Edge dodało ok. 9 s na edycję PowerShella (`check-checks-module` 41 → 50 s i 36 → 45 s). Plan 4.9 podaje wariant „jeden Edge na suitę”, ok. −14 s (plan 4.9:234). Bramka 4.16 (1784 s) biegła pod obciążeniem i nie jest miarą. | sumy kroków z `4.1-merge-gate.log` (1024,9 s), `4.8` (1075,2 s), `4.9` (1106,9 s), `4.11` (1150,4 s), `4.17` (1146,7 s); plany 4.14:177 (1157 s), 4.18:226-227 (1161/1163 s) | fix now: E1 (decyzja Epic Leada po pomiarze końcowym) |
+| T1 | Bramka urosła z ok. 1025 s do ok. 1150–1165 s (suma kroków), czyli o ok. 125–140 s. Pomiar końcowy na `master` `8731720` w głównym checkoucie: 1155,6 s, +129,6 s wobec 1026 s. To więcej niż reguła „wzrost ponad 2 min wymaga osobnej decyzji” (Notes, linie 58 i 61). Notes nie mają tej decyzji. Główny powód: krok `npm-test-edge` (12 s przy 22 testach w 4.8, 95–107 s przy 101–106 testach), bo każdy przypadek startuje własny Edge (decyzja `(auto)` 4.9). Siedem przypadków Edge dodało ok. 9 s na edycję PowerShella (`check-checks-module` 41 → 50 s i 36 → 45 s). Plan 4.9 podaje wariant „jeden Edge na suitę”, ok. −14 s (plan 4.9:234). Bramka 4.16 (1784 s) biegła pod obciążeniem i nie jest miarą. | sumy kroków z `4.1-merge-gate.log` (1024,9 s), `4.8` (1075,2 s), `4.9` (1106,9 s), `4.11` (1150,4 s), `4.17` (1146,7 s); plany 4.14:177 (1157 s), 4.18:226-227 (1161/1163 s) | fix now: E1 (decyzja Epic Leada po pomiarze końcowym) |
 | T2 | Teksty o czasie bramki są nieaktualne: „ok. 16 min” w `_bmad/custom/fp-lead-core.toml:52` i `tools/cut-release.ps1:62`; „about 18 minutes” w `.github/workflows/ci.yml:17`; AD-20 `:1157` „ok. 17,1 min”. Dziś ok. 19–19,5 min. | jw. | fix now: R5 (kod), X2 (proces), W2 (AD-20) |
 
 ### Przegląd diffu (D; soczewki adversarial, edge-case, verification-gap)
@@ -110,7 +110,7 @@ Retro nie uruchomiło niczego z runtime: brief zabrania bramki, a żywe checki s
 - 15 bramek scalających `GATE PASS` (`4.1`–`4.11`, `4.13`, `4.16`, `4.17`, `4.19`, z czego `4.3` jako `4.3-review`), z liniami `RUNNER vitest-edge`, `CHECKS ... deferred=`, `EDGE version=158.0.4370.61` (od 4.8) i `MAP` (`%TEMP%\mediastation-briefs\4.<n>-merge-gate.log`).
 - Bramki Ticket Leadów dla 4.12 (1087 s), 4.14 (1157 s), 4.15 (PASS na `6dd7632`) i 4.18 (1161 s i 1163 s) zgodnie z regułą P3 AD-20.
 - Jedna czerwień bramki: 4.17 bieg 1 na teście `MoonlightAppModeLoopTests.A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden` (timeout pod obciążeniem, osobno zielony); wpis DW-466 (`f105807`).
-- Bramka końcowa na `master` (`8731720`, główny checkout, Epic Lead, `epic-kontrakt-final-gate.log`): w czasie retro przeszła kroki do `npm-test-edge` (99,2 s), wszystkie `PASS`; wynik całości i czas idą do E1.
+- Bramka końcowa na `master` (`8731720`, główny checkout, Epic Lead, `%TEMP%\mediastation-briefs\epic-kontrakt-final-gate.log`): **`GATE PASS`**, suma kroków 1155,6 s (19,3 min), `npm-test-edge` 99,2 s; `DOTNET passed=6367 failed=0 skipped=0`, `RUNNER vitest-edge passed=106 failed=0 skipped=0`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`, `EDGE version=158.0.4370.61`, `MAP covered=18 live-only=252 gap=15`. Wzrost wobec bazy 1026 s: +129,6 s (T1, E1).
 
 Nie sprawdzono: żywe ścieżki checków (D2), tryb `account-read` na prawdziwym Edge (plan 4.12: tylko atrapy), bieg `ci.yml` na runnerze GitHub (U4), bramka na UM760 (U1).
 
@@ -155,7 +155,7 @@ Sofia (`bmad-agent-po`) dopisuje je do `tickets/tickets.toml` jako 4.20–4.24, 
 
 | # | Akcja | Źródło |
 |---|---|---|
-| E1 | Po pomiarze końcowym na `master` zapisać w Notes decyzję `(auto)` o czasie bramki: wzrost ok. +125–140 s ponad bazę 1026 s, ponad regułę 2 min. Powód: `npm-test-edge` z jednym Edge na przypadek (106 testów). Wariant do rozważenia: jeden Edge na suitę (ok. −14 s przy 44 testach, plan 4.9:234). | T1 |
+| E1 | Zapisać w Notes decyzję `(auto)` o czasie bramki: pomiar końcowy 1155,6 s, +129,6 s ponad bazę 1026 s, ponad regułę 2 min. Powód: `npm-test-edge` z jednym Edge na przypadek (106 testów). Wariant do rozważenia: jeden Edge na suitę (ok. −14 s przy 44 testach, plan 4.9:234). | T1 |
 | E2 | Przez Sofię: zamknąć DW-454 (Update: (a), (c) 4.15; (b) 4.8); zmienić właściciela DW-464 i DW-465 (niezrobione) oraz DW-445, DW-446 i DW-447 (epika zbudowana; DW-447 częściowo przez 4.19) na `epic-luki-mapy` albo zapisać inną decyzję; dopisać wpisy `DW-NEW-retro-kontrakt-1` do `-6` (niżej) i nadać numery przy merge'u tego retro. | P9, D2–D12 |
 | E3 | Zapisać w Notes jedną linię: Done when 6 spełnione (16 pozycji `covered`, 0 `live-only`; 4.14, `ae7ec5e`). | G6; handoff 4.14 |
 | E4 | Przez Sofię dopisać R1–R5 jako 4.20–4.24. | (a) |
@@ -232,7 +232,8 @@ Inne decyzje `(auto)` z planów (bodźce w stronie, `layout.css`, `edge/` poza `
 - `pending_tickets` jest puste: 19 z 19 `done`.
 - Done when 1–6 są spełnione w ewidencji (G1–G6). Zastrzeżenia: G1 bez dowodu z runnera GitHub (U4); G3 z lukami zakresu skanu (D11); G4 bez strażnika wywołania przypadków (D1, R1).
 - Bramka: 15 bramek scalających `GATE PASS`; 4 tickety scalone na bramce Ticket Leada (P3 AD-20). Jedna czerwień przez test niestabilny spoza epiki (DW-466).
-- Reguła czasu bramki: przekroczona (ok. +2,1–2,3 min), decyzja w Notes czeka na pomiar końcowy (T1, E1). To decyzja Epic Leada, nie kryterium Done when.
+- Bramka końcowa na `master` `8731720`: `GATE PASS`, 1155,6 s, `vitest-edge` 106, `deferred=0`, `EDGE version=158.0.4370.61`.
+- Reguła czasu bramki: przekroczona (+129,6 s wobec 1026 s); decyzja w Notes należy do Epic Leada (T1, E1). To decyzja Epic Leada, nie kryterium Done when.
 - Pozycje otwarte z właścicielami: R1–R5 (proponowane tickety 4.20–4.24), E1–E4, `DW-NEW-retro-kontrakt-1` do `-6`, DW-445–447, DW-454, DW-464, DW-465 (E2), X1–X8, W1–W5.
 - Żaden finding nie blokuje kryteriów: D1–D15 to luki weryfikacji, utajone błędy albo tekst.
 - Werdykt maszyny nie jest odbiorem użytkownika. Tylko jego „accepted” pozwala Sofii zamknąć epikę.
@@ -251,6 +252,6 @@ Inne decyzje `(auto)` z planów (bodźce w stronie, `layout.css`, `edge/` poza `
 - Zakresy: diff każdego merge'a `Merge ticket 4.<n>` wobec pierwszego rodzica dla przypisania do ticketu; cały zakres `c0290e9..8731720` bez `_bmad-output/`, `.agents/`, `_bmad/` dla widoków zbiorczych i przeglądu; `git_evidence.py` raz na całym zakresie (27 z 40 merge'y zmierzonych na osi pierwszego rodzica; reszta to merge'e `master` do gałęzi ticketów). Nie liczono zakresów „baseline do baseline”, bo zawierają cudze merge'e.
 - Plany, handoffy i metryki czytały subagenty (cztery grupy planów plus zestawienie) z odnośnikami do linii. Retro sprawdziło w źródle: D1 (`:444`, `:1910`), D2 (`psm1:1228-1236` i stan w `c0290e9`), D4 (`web/tsconfig.json:20`), D6 (`:399-405`), D7 (`cdp.mjs:53-56`), D8 (`fixture-cases.ts:24-29`), D9 (`harness.ts:678`), D13 (`run-gates.ps1:104-108`, ADR `:8-14`), P9 (wpisy DW w `deferred-work.md`), T1 (sumy kroków z logów bramek), T2 (`fp-lead-core.toml:52`, `cut-release.ps1:62`).
 - Przegląd diffu: jeden subagent ze skillem `bmad-review`, trzy soczewki po kolei w jednej sesji, bez biegów testów. Nie sprawdził: biegów `npm run test:edge` i bramki, zachowania `windows-latest`, wpływu D2 na żywe checki.
-- Czas bramki: sumy kroków z logów bramek scalających i z planów (worktree), nie pomiar na `master` w głównym checkoucie; pomiar końcowy był w toku w czasie retro.
+- Czas bramki: sumy kroków z logów bramek scalających i z planów (worktree) oraz z logu pomiaru końcowego Epic Leada na `master` w głównym checkoucie (suma linii `PASS` kroków, 1155,6 s). Retro nie uruchomiło bramki.
 - Brak transkryptów sesji: lekcje procesu z planów, handoffów, pliku stanu Epic Leada, metryk, logów i gita.
 - Wszystkie pozycje R1–R5, E1–E4, `DW-NEW-retro-kontrakt-1` do `-6`, U1–U5, X1–X8, W1–W5 i trzy ADR to propozycje; żadna nie jest zastosowana. Retro zmienia tylko ten plik.
