@@ -191,6 +191,20 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home), sprawdzona 2026-12-11 w sesj
 - `git diff --stat 6c65f3dd -- tools/install.ps1 tools/check-*.ps1 src`: pusto.
 - Żywe pozycje (`check-install` kroki 2 i 3, `check-hotfix-driver` krok 2, `check-update -GitHub` krok 2, `check-supervise -Netflix` kroki 2 i 6): `not-applicable`, powód `live checks off`.
 
+### Merge of master 2026-12-12
+
+Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Sesja `Dev 5.5 #2`, bez skilla. Powód: Epic Lead nie mógł zmergować gałęzi, bo `master` poszedł do przodu (bilet 5.2, merge `9f137a22`).
+
+- Baza `6c65f3dd` jest przodkiem HEAD (`git merge-base --is-ancestor`, kod 0). Gałąź przed merge: `3d673c19`, czysta.
+- `git merge --no-edit master`: konflikt. Commit merge: `a9854782cea8508aa1277a16f0eb24da13f3a4f1`.
+- Plik konfliktów (`C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\5.5-dev-2-conflicts.txt`) ma jeden plik:
+  - `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dopisały na końcu pliku. Rozwiązanie: wpis `DW-479` z `master` bez zmian, po nim puste wiersze i trzy wpisy gałęzi `DW-NEW-5.5-1`..`3` bez zmian i bez numeracji. `git diff master` pokazuje tylko dodane wpisy 5.5 i znak końca wiersza po `DW-479`.
+  - `build-metrics.jsonl` (epic-luki-mapy) scalił się sam.
+- Koniec merge: `git diff --name-only --diff-filter=U` nic nie wypisuje; `git grep -n -E "^(<<<<<<<|>>>>>>>)( |$)"` nie znajduje znacznika.
+- Bez przeglądu: konflikty tylko w `_bmad-output/`.
+- `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~InstallScriptTests"` (na commicie merge `a9854782`): kod 0, 8 passed, 0 failed, 0 skipped, 5,0 s, log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\5.5-dev-2-test-1.log`.
+- Pełna bramka nie biegła (zgodnie z zadaniem: biegnie ją Epic Lead na scalonym drzewie).
+
 ## Auto Run Result
 
 Status: ready-for-dev (halt po planowaniu, zgodnie z wywołaniem `5.5 full. Halt after planning.`). Maszyna: ALDER. Plan przeszedł bramkę READY FOR DEVELOPMENT po jednej poprawce (usunięte AC, które wskazywało na kod zamiast na wynik). Brak warunku blokującego.
