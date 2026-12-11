@@ -29,7 +29,7 @@ export function fixtureSuite(files: readonly string[], title: string, body: () =
   if (hasFiles(files)) describe(title, body);
 }
 
-/** Runs the body of a case and fails when the harness did not serve the document of a file of `files`. An error of the body stays as it is. */
+/** Runs the body of a case and fails when the harness did not serve the document of a file of `files` (compared by file name). An error of the body stays as it is. */
 export async function runFixtureCase<Context>(files: readonly string[], fn: (context: Context) => Promise<void> | void, context: Context): Promise<void> {
   // What an earlier case of the process served does not count.
   takeServedFixtures();

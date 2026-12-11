@@ -6,7 +6,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STAGE_HEIGHT, STAGE_WIDTH } from '../../shell/src/stage';
-import { fixtureCase, runFixtureCase } from './fixture-cases';
+import { runFixtureCase } from './fixture-cases';
 import { BINDING_NAME, buildInitScript, DELIVER_EVENT, edgeProcessesOf, findEdge, fixtureEnvDir, fixtureSource, launchEdge, readHostLiterals, readRuntimeSource, takeServedFixtures, withLayoutLink, type EdgeRun } from './harness';
 import { layoutUrl } from './netflix-cases';
 
@@ -34,6 +34,19 @@ afterEach(async () => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   }
 });
+
+/** Runs `body` with `MS_FIXTURE_DIR` set to `value` (unset for `undefined`) and restores the variable. */
+async function withVariable<T>(value: string | undefined, body: () => Promise<T> | T): Promise<T> {
+  const before = process.env['MS_FIXTURE_DIR'];
+  if (value === undefined) delete process.env['MS_FIXTURE_DIR'];
+  else process.env['MS_FIXTURE_DIR'] = value;
+  try {
+    return await body();
+  } finally {
+    if (before === undefined) delete process.env['MS_FIXTURE_DIR'];
+    else process.env['MS_FIXTURE_DIR'] = before;
+  }
+}
 
 // The fixture with one image and two frames added: one on the origin of the service, one on another origin.
 function withResources(html: string): string {
@@ -121,18 +134,6 @@ describe('L3 harness: the fixture under the origin of the service', () => {
 // The folder of the fixtures (AD-19, "fresh dump", ticket 4.5): `MS_FIXTURE_DIR` gives the HTML, the sheet stays the one of the repo.
 // The variable is set and restored inside each case; the other cases of this file give `fixturesDir` and never read it.
 describe('L3 harness: the folder of the fixtures (MS_FIXTURE_DIR)', () => {
-  async function withVariable<T>(value: string | undefined, body: () => Promise<T> | T): Promise<T> {
-    const before = process.env['MS_FIXTURE_DIR'];
-    if (value === undefined) delete process.env['MS_FIXTURE_DIR'];
-    else process.env['MS_FIXTURE_DIR'] = value;
-    try {
-      return await body();
-    } finally {
-      if (before === undefined) delete process.env['MS_FIXTURE_DIR'];
-      else process.env['MS_FIXTURE_DIR'] = before;
-    }
-  }
-
   it('takes the folder of the driver without the variable, and with it a folder that exists, resolved from the working folder', async () => {
     const root = newRoot();
     const repo = join(REPO_FIXTURES);
@@ -280,21 +281,35 @@ describe('L3 harness: the served fixtures and the window of a fixture', () => {
         undefined,
       ),
     ).rejects.toThrow(/^the body failed$/);
+    // A file that was served before the case does not count for it.
+    await openWatch();
+    await expect(runFixtureCase(['watch.html'], () => {}, undefined)).rejects.toThrow('the harness did not serve: watch.html (served: none)');
     expect(current.errors).toEqual([]);
 
-    // With `MS_FIXTURE_DIR` a case is not made when the folder lacks a file of `reads`. `fixtureCase` then returns before `it`;
-    // a case that it makes here is an error of Vitest (`it` inside a test), as the second call shows.
-    const dir = newRoot();
-    writeFileSync(join(dir, 'modal.html'), '<html></html>');
-    const before = process.env['MS_FIXTURE_DIR'];
-    process.env['MS_FIXTURE_DIR'] = dir;
+    // `fixtureCase` itself, with a stand-in for `it` of Vitest that records what a call registers.
+    const registered: Array<{ fixtures: string[]; body: (context: unknown) => Promise<void> }> = [];
+    vi.doMock('vitest', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('vitest')>()),
+      it: (_title: string, options: { meta: { fixtures: string[] } }, body: (context: unknown) => Promise<void>) => registered.push({ fixtures: options.meta.fixtures, body }),
+    }));
+    vi.resetModules();
     try {
-      const make = (reads: string[]) => (): void => fixtureCase(['modal.html'], 'never made', () => {}, { reads });
-      expect(make(['watch-audio-subtitle.html'])).not.toThrow();
-      expect(make([])).toThrow();
+      const { fixtureCase } = await import('./fixture-cases');
+      // A file of `reads` is not in `meta.fixtures`, and the registered body is checked: one that opens nothing is red.
+      await withVariable(undefined, () => fixtureCase(['watch.html'], 'made', () => {}, { reads: ['browse.html'] }));
+      expect(registered.map((made) => made.fixtures)).toEqual([['watch.html']]);
+      await expect(registered[0]!.body(undefined)).rejects.toThrow('the harness did not serve: watch.html (served: none)');
+
+      // With `MS_FIXTURE_DIR` a case is not made when the folder lacks a file of `reads`.
+      const dir = newRoot();
+      writeFileSync(join(dir, 'modal.html'), '<html></html>');
+      await withVariable(dir, () => fixtureCase(['modal.html'], 'not made', () => {}, { reads: ['watch-audio-subtitle.html'] }));
+      expect(registered).toHaveLength(1);
+      await withVariable(dir, () => fixtureCase(['modal.html'], 'made', () => {}));
+      expect(registered).toHaveLength(2);
     } finally {
-      if (before === undefined) delete process.env['MS_FIXTURE_DIR'];
-      else process.env['MS_FIXTURE_DIR'] = before;
+      vi.doUnmock('vitest');
+      vi.resetModules();
     }
   });
 
@@ -320,6 +335,8 @@ describe('L3 harness: the served fixtures and the window of a fixture', () => {
     expect(clears()).toBe(1);
     await open();
     expect(clears()).toBe(1);
+    // The Shell is no fixture: only the three opens of the fixture are in the record.
+    expect(current.servedFixtures).toEqual(['browse.html', 'browse.html', 'browse.html']);
     expect(current.errors).toEqual([]);
   });
 });

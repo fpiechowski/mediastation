@@ -15,7 +15,7 @@
 // the sheet stays the one of the repo, so one sheet works for the fixtures of the repo and for a fresh dump.
 // `openShell` (ticket 4.18) gives the page the BUILT Shell (`web/shell/dist`) through the same `Fetch` gate, under the helper origin
 // `https://shell.l3.invalid`, at 1920x1080 and scale 1; the test brings its own bridge script and no page bundle runs in that document.
-// `openFixture` drops what an earlier open of the run left: the script and, after an `openShell`, the override of the window (ticket 4.23).
+// `openFixture` drops the script of an earlier open of the run and, after an `openShell`, the override of the window (ticket 4.23).
 // The harness records the file of every fixture whose document it fulfilled (`servedFixtures`, `takeServedFixtures`); `fixtureCase`
 // compares that record with the files that a case declares (ticket 4.23).
 //
