@@ -471,10 +471,11 @@
     },
     {
       "id": "check-shell-long-title#all",
-      "status": "gap",
-      "reason": "no test measures the layout of the built Shell in a browser (one line, the ellipsis, the tile height, the lead and tail inside the line); Tile.test.tsx reads only the rules in tokens.css, and an L3 test in headless Edge on the built Shell can measure it",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-shell-long-title.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/shell-long-title.edge.test.ts#L3 Shell: the long title of a tile in the built Shell > the long title stays in one line, cut by an ellipsis, as high as the tile with no title"
+      ],
+      "reason": "the L3 test measures the built Shell in headless Edge (1920x1080, scale 1, a snapshot of two tiles) with the rules of the check; the Shell in the WebView2 of the published app with the apps.json of the user stays in the live check"
     },
     {
       "id": "check-install#0",
@@ -1003,59 +1004,75 @@
     },
     {
       "id": "check-netflix-screens#1",
-      "status": "gap",
-      "reason": "the first pageScreen of the real page on a copy of the real profile: profiles, root true, on the profile gate; screens.test.ts checks recognizeScreen on profiles.html in jsdom only, and an L3 test in headless Edge on the recorded fixture can check the screen and root that the page reports",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-screens.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-browsing.edge.test.ts#L3 browsing: profiles.html > reports the screen profiles as a root screen",
+        "vitest-edge:page/edge/netflix-browsing.edge.test.ts#L3 browsing: profiles.html > puts the ring on the first visible tile with no key"
+      ],
+      "reason": "the L3 tests check profiles, root true and the ring on the recorded profiles fixture in headless Edge; the real page on a copy of the real profile stays in the live check"
     },
     {
       "id": "check-netflix-screens#2",
-      "status": "gap",
-      "reason": "browse, root true, after the clicks of the probe on the real profile gate; screens.test.ts checks browse.html in jsdom only, and an L3 test in headless Edge on the recorded gate and browse fixtures can check the change",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-screens.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-browsing.edge.test.ts#L3 browsing: the gate and browse in one document > reports browse in the same document after OK on a tile and puts the ring on a card",
+        "vitest-edge:page/edge/netflix-browsing.edge.test.ts#L3 browsing: browse.html > reports the screen browse as a root screen"
+      ],
+      "reason": "the L3 tests check browse, root true, also after OK on a tile of the gate in one document, on the recorded fixtures in headless Edge; the clicks of the probe on the real gate stay in the live check"
     },
     {
       "id": "check-netflix-screens#3",
-      "status": "gap",
-      "reason": "modal, root false, and browse again by the close button and by history.back inside one real document; screens.test.ts checks modal.html in jsdom only, and an L3 test in headless Edge on the recorded modal fixture can check the changes inside one document",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-screens.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-detail.edge.test.ts#L3 detail: modal.html > reports the screen modal as a screen that is not a root screen",
+        "vitest-edge:page/edge/netflix-detail.edge.test.ts#L3 detail: modal.html > handles Back on the modal with one click on the close button and no ring, and the page behind it is browse",
+        "vitest-edge:page/edge/netflix-detail.edge.test.ts#L3 detail: modal.html > goes back to browse in the same document when the history goes back and the stand-in of the service closes the modal"
+      ],
+      "reason": "the L3 tests check modal, root false, and browse again by the close button and by history.back in one document on the recorded fixture in headless Edge; the real modal of the service stays in the live check"
     },
     {
       "id": "check-netflix-screens#4",
-      "status": "gap",
-      "reason": "title, root false, on the real title page and its close by the CLOSE selector of driver.ts or by the address (DW-229); the self-test checks the selector, the close expression and the expected sequence on stubs, and screens.test.ts checks title.html in jsdom only; an L3 test in headless Edge on the recorded title fixture can check the close",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-screens.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-detail.edge.test.ts#L3 detail: title.html > reports the screen title under the title address and not as a root screen",
+        "vitest-edge:page/edge/netflix-detail.edge.test.ts#L3 detail: title.html > handles Back on the title with one click on the close button and no ring, and then reports browse"
+      ],
+      "reason": "the L3 tests check title, root false, and its close by the CLOSE selector on the recorded fixture in headless Edge; the real title page and its close by the address (DW-229) stay in the live check"
     },
     {
       "id": "check-netflix-screens#5",
-      "status": "gap",
-      "reason": "search, root false, by the address and by the search icon and a typed value inside one real document, and nav-home back to browse; screens.test.ts checks search.html in jsdom only, and an L3 test in headless Edge on the recorded search fixture can check it",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-screens.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-browsing.edge.test.ts#L3 browsing: search.html > reports the screen search under the search address and not as a root screen",
+        "vitest-edge:page/edge/netflix-browsing.edge.test.ts#L3 browsing: search.html > handles Back on search with one click on the home link and no ring"
+      ],
+      "reason": "the L3 tests check search, root false, under the search address and nav-home on Back on the recorded fixture in headless Edge; the search icon and the typed value are the script of the service and stay in the live check"
     },
     {
       "id": "check-netflix-screens#6",
-      "status": "gap",
-      "reason": "watch, root false, of a real progress-card title (visibilityState and the video element), and the play button of the modal and history.back inside one document; screens.test.ts checks watch.html in jsdom only, and an L3 test in headless Edge on the recorded watch and modal fixtures can check the screens, while the real playback stays live",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-screens.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-detail.edge.test.ts#L3 detail: the modal and watch in one document > opens watch on OK on the play button and returns to the modal with the ring on the play button on Back",
+        "vitest-edge:page/edge/netflix-watch.edge.test.ts#L3 watch: watch.html > reports the screen watch under the watch address and not as a root screen"
+      ],
+      "reason": "the L3 tests check watch, root false, and the play button of the modal and history.back in one document on the recorded fixtures in headless Edge, with no video stream; the real playback (DRM, visibilityState of a real video) stays in the live check"
     },
     {
       "id": "check-netflix-screens#7",
-      "status": "gap",
-      "reason": "error, root true, on the real /watch/1 and its reload by the driver (story 7.18), and on an unknown path; screens.test.ts checks error.html in jsdom only, and an L3 test in headless Edge on the recorded error fixture can check the error and the reload",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-screens.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-errors.edge.test.ts#L3 errors: error.html > reloads once on a page of a title: a new document with the same screen, the mark taken, the address unchanged",
+        "vitest-edge:page/edge/netflix-errors.edge.test.ts#L3 errors: error.html > does not reload on an address that is no page of a title, and keeps the ring on the main action"
+      ],
+      "reason": "the L3 tests check error, root true, the one reload on a page of a title and no reload on an unknown address on the recorded fixture in headless Edge; the real /watch/1 of the service stays in the live check"
     },
     {
       "id": "check-netflix-screens#8",
-      "status": "gap",
-      "reason": "error, root true, about 10 s after pageHello on the real login page after the cookies of the copy are cleared; screens.test.ts checks only that login.html is no screen in jsdom, and an L3 test in headless Edge on the recorded login fixture can check the fallback error of the runtime and its time",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-screens.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-browsing.edge.test.ts#L3 browsing: login.html > reports the screen error as a root screen only after the term of 10 s of the page clock"
+      ],
+      "reason": "the L3 test checks the fallback error of the runtime after the term of 10 s on the virtual page clock on the recorded login fixture in headless Edge; the real login page after the cookies of the copy are cleared stays in the live check"
     },
     {
       "id": "check-netflix-screens#9",
@@ -1077,10 +1094,11 @@
     },
     {
       "id": "check-netflix-playback#2",
-      "status": "gap",
-      "reason": "the first pagePlayback of a real episode in the real player, with the AD-7 fields compared with the model of the watch player session (DW-170); playback.test.ts checks the facts of an episode on a fixture of the player model in jsdom only, and an L3 test in headless Edge on the recorded player model can check them, while the real DRM playback stays live",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-playback.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-playback.edge.test.ts#watch.html: the first pagePlayback from the injected player model > an episode at the address of the series: the AD-7 fields of the entry of the watch session"
+      ],
+      "reason": "the L3 test checks the AD-7 fields of the first pagePlayback of an episode from the player model of player-model.fixture.ts in headless Edge, with no video stream; the real DRM playback of the service stays in the live check"
     },
     {
       "id": "check-netflix-playback#3",
@@ -1096,10 +1114,11 @@
     },
     {
       "id": "check-netflix-playback#5",
-      "status": "gap",
-      "reason": "the first pagePlayback of a real film in the real player: kind film and four null fields, compared with the model of the watch player session; playback.test.ts checks a film on a fixture of the player model in jsdom only, and an L3 test in headless Edge on the recorded player model can check it, while the real DRM playback stays live",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-playback.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-playback.edge.test.ts#watch.html: the first pagePlayback from the injected player model > a film: kind film and four null fields"
+      ],
+      "reason": "the L3 test checks kind film and the four null fields of the first pagePlayback from the player model of player-model.fixture.ts in headless Edge, with no video stream; the real DRM playback of the service stays in the live check"
     },
     {
       "id": "check-netflix-playback#6",
@@ -1133,24 +1152,27 @@
     },
     {
       "id": "check-netflix-dpad#3",
-      "status": "gap",
-      "reason": "the cards of the real /browse inside the screen, the recorder of the probe and a row with a right button; the focus tests read browse.html in jsdom only, and an L3 test in headless Edge on the recorded browse fixture can check the state that the page reports",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-dpad.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-browsing.edge.test.ts#L3 browsing: browse.html > puts the ring on a visible card of a row with a paging button on the first key"
+      ],
+      "reason": "the L3 test checks the ring on a visible card of a row with a right button on the recorded browse fixture in headless Edge; the cards of the real /browse stay in the live check"
     },
     {
       "id": "check-netflix-dpad#4",
-      "status": "gap",
-      "reason": "the ring over the rows of the real /browse with the arrows of the remote, the nearest card of the next row within 150 px in x; the focus tests check the engine on browse.html in jsdom only, and an L3 test in headless Edge on the recorded browse fixture can send the same actions and check the ring",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-dpad.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-browsing.edge.test.ts#L3 browsing: browse.html > moves the ring along a row, to the next row, back and from the first row to the header"
+      ],
+      "reason": "the L3 test moves the ring over the rows of the recorded browse fixture in headless Edge with the actions of the host; the keys of the remote on the real /browse stay in the live check"
     },
     {
       "id": "check-netflix-dpad#5",
-      "status": "gap",
-      "reason": "the ring over the cards with the real carousel and its transition, counted in titles, and the ring back on screen after each page turn (DW-94, DW-128); focus-progress-row.test.ts checks the travel on browse-progress-row.html in jsdom only, and an L3 test in headless Edge on the recorded fixture can check the ring with the real CSS transition",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-dpad.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-browsing.edge.test.ts#L3 browsing: browse-progress-row.html > moves the ring one title at a time over a progress row with a real CSS transition and keeps it in the window at rest"
+      ],
+      "reason": "the L3 test moves the ring one title at a time with a real CSS transition of a stand-in of the carousel on the recorded fixture in headless Edge; the carousel script of the service stays in the live check"
     },
     {
       "id": "check-netflix-dpad#6",
@@ -1160,10 +1182,11 @@
     },
     {
       "id": "check-netflix-dpad#7",
-      "status": "gap",
-      "reason": "OK opens the detail modal of the card, the ring stays in the modal and comes back to the clicked card after the close; focus-modal.test.ts checks modal.html in jsdom only, and an L3 test in headless Edge on the recorded modal and browse fixtures can check it",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-dpad.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-detail.edge.test.ts#L3 detail: the card and its modal in one document > opens the modal on OK on a card, keeps the ring in it and puts the ring back on the same card on Back"
+      ],
+      "reason": "the L3 test opens the modal by OK on a card, keeps the ring in it and puts it back on the same card after Back on the recorded fixtures in headless Edge; the real detail modal of the service stays in the live check"
     },
     {
       "id": "check-netflix-dpad#8",
@@ -1191,10 +1214,12 @@
     },
     {
       "id": "check-netflix-dpad#12",
-      "status": "gap",
-      "reason": "the ring on the main action of the real error screens (/watch/1 and an unknown address); page-error.test.ts checks error.html in jsdom only, and an L3 test in headless Edge on the recorded error fixture can check the ring",
-      "owner": "epic-kontrakt-strony-headless",
-      "run": "tools/check-netflix-dpad.ps1"
+      "status": "covered",
+      "tests": [
+        "vitest-edge:page/edge/netflix-errors.edge.test.ts#L3 errors: error.html > after the reload keeps the ring on the main action, takes OK as a click, does not take Back, and does not reload again",
+        "vitest-edge:page/edge/netflix-errors.edge.test.ts#L3 errors: error.html > does not reload on an address that is no page of a title, and keeps the ring on the main action"
+      ],
+      "reason": "the L3 tests check the ring on the main action of error after the reload on a page of a title and on an unknown address on the recorded fixture in headless Edge; the real error screens of the service stay in the live check"
     },
     {
       "id": "check-netflix-dpad#13",
