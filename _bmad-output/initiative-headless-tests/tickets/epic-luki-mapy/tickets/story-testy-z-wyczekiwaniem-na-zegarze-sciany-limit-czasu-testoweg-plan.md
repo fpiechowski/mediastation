@@ -3,7 +3,7 @@ title: 'Testy z wyczekiwaniem na zegarze ściany: limit czasu testowego (DW-463)
 type: chore
 ticket: '2'
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: '8041c296a50c8eb8866b9042018e8f1015d47fab'
 route: full
 route_source: pinned
