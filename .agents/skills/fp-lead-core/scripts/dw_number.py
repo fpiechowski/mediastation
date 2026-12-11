@@ -8,7 +8,8 @@ that read the same file give the same next number (epic-bramka-i-ci, DW-406 twic
 writes `DW-NEW-<ref>-<k>` instead (`DW-NEW-2.13-1`), in the entry's heading and in every
 file that cites it. After the merge, the Lead runs this on master:
 
-  uv run dw_number.py --deferred <deferred-work.md> [--base <rev> | --no-base] [--dry-run] <file> ...
+  uv run dw_number.py --deferred <deferred-work.md> [--base <rev> | --no-base] [--dry-run]
+                     [--commit "<message>"] <file> ...
 
 The files are the ones the merge changed (`git diff --name-only HEAD^1 HEAD`); the
 deferred-work file is always read, and a file that does not exist is skipped. Only the
@@ -26,6 +27,15 @@ they are. Prints JSON: {"next_free", "numbered": {placeholder: "DW-<n>"}, "chang
 plus "kept": [placeholders left in old lines] and "no_base": [files outside git] when not
 empty. Exit 0, also when there is nothing to number; 1 on a bad argument or a base that git
 cannot read in a repository.
+
+`--commit "<message>"` commits exactly the files in `changed`, by path, in the repository of
+the deferred-work file: nothing else, so other staged, modified or untracked files stay as
+they are (dd21502e also took an untracked `.template.md`, because its file list came from
+`git status` of a folder). No commit when `changed` is empty. The JSON then holds "commit":
+the new commit's SHA, or null when there was nothing to commit. When the commit fails, the
+files stay numbered, the JSON holds "commit": null and "commit_error", and the exit code is 2.
+`--commit` with `--dry-run`, with an empty message, or with a deferred-work file outside git
+is a bad argument.
 """
 
 from __future__ import annotations
@@ -116,14 +126,35 @@ def number(deferred: Path, others: list[Path], dry_run: bool = False,
     return out
 
 
+def commit(deferred: Path, changed: list[str], message: str) -> tuple[str | None, str | None]:
+    """Commit only `changed`, by path: (sha, None), or (None, error) when git fails."""
+    where = deferred.resolve().parent
+    paths = [str(Path(c).resolve()) for c in changed]
+    # --only: the commit takes these paths and nothing else the index holds.
+    for args in (("add", "--", *paths), ("commit", "--only", "-m", message, "--", *paths)):
+        r = git(where, *args)
+        if r.returncode != 0:
+            text = (r.stderr or r.stdout).decode("utf-8", errors="replace").strip()
+            return None, f"git {args[0]} failed: {text}"
+    return git(where, "rev-parse", "HEAD").stdout.decode("ascii").strip(), None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--deferred", required=True, type=Path, help="the initiative's deferred-work.md")
     ap.add_argument("--base", default="HEAD^1", help="the revision before the merge (default HEAD^1)")
     ap.add_argument("--no-base", action="store_true", help="take every line as new (as --base \"\")")
     ap.add_argument("--dry-run", action="store_true", help="print the numbers, write nothing")
+    ap.add_argument("--commit", metavar="MESSAGE", help="commit the changed files by path, nothing else")
     ap.add_argument("files", nargs="*", type=Path, help="the files the merge changed")
     a = ap.parse_args(argv)
+    if a.commit is not None:
+        if a.dry_run:
+            raise SystemExit("error: --commit cannot go with --dry-run")
+        if not a.commit.strip():
+            raise SystemExit("error: --commit needs a message")
+        if a.deferred.is_file() and base_text(a.deferred, "HEAD") is NO_REPO:
+            raise SystemExit(f"error: --commit needs the deferred-work file in a git repository: {a.deferred}")
     files = [p for p in [a.deferred, *a.files] if p.is_file()]
     base: dict[Path, str | None] = {}
     no_base: list[str] = []
@@ -135,8 +166,16 @@ def main(argv: list[str] | None = None) -> int:
     out = number(a.deferred, a.files, a.dry_run, base)
     if no_base:
         out["no_base"] = no_base
+    code = 0
+    if a.commit is not None:
+        out["commit"] = None
+        if out["changed"]:
+            out["commit"], error = commit(a.deferred, out["changed"], a.commit)
+            if error:
+                out["commit_error"] = error
+                code = 2
     print(json.dumps(out, ensure_ascii=False))
-    return 0
+    return code
 
 
 if __name__ == "__main__":
