@@ -17,7 +17,7 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-4.26-1: nie wiadomo, czy na prawdziwym serwisie pierścień może wejść na `add-to-my-list`, gdy `play-button` w modalu nie ma jeszcze szerokości.
+      DW-473: nie wiadomo, czy na prawdziwym serwisie pierścień może wejść na `add-to-my-list`, gdy `play-button` w modalu nie ma jeszcze szerokości.
     evidence: |-
       Runtime uznaje element o szerokości 0 za niewidoczny i po wejściu pierścienia nie wraca na „Odtwórz”, gdy układ dojdzie bez zmiany DOM (w L3 tak było przy późnym arkuszu). Rozstrzygnie obserwacja na żywym koncie: otwarty modal i `/title/`, także na wolnym łączu, pierścień bez klawisza stoi na „Odtwórz”.
     location: >-
@@ -99,7 +99,7 @@ Pliki:
 ## Implementation Notes
 
 - 2026-12-11 (auto), dev na ALDER (`ALDER`, `B760 Pro RS/D4`, Windows 10.0.26300.10251).
-- Pliki: `web/page/edge/harness.ts` (`withLayoutLink`, JSDoc, komentarz nagłówka), `web/page/edge/harness.edge.test.ts` (test tekstu, nowy przypadek z sondą), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-NEW-4.26-1). Commity: `92c30f66` (poprawka), `3820fe60` (poprawki po przeglądzie).
+- Pliki: `web/page/edge/harness.ts` (`withLayoutLink`, JSDoc, komentarz nagłówka), `web/page/edge/harness.edge.test.ts` (test tekstu, nowy przypadek z sondą), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-473). Commity: `92c30f66` (poprawka), `3820fe60` (poprawki po przeglądzie).
 - Odchylenie od zadania 3 (po przeglądzie): przypadek strażniczy opóźnia odpowiedź na arkusz o 500 ms (`delaySheet` opakowuje `run.cdp.send`). To dodane opóźnienie, nie warunek oczekiwania (DW-463): test dalej czeka na `Page.loadEventFired`. Bez tego przypadek był czerwony bez poprawki tylko w części biegów.
 - Odchylenie od kryterium 4: diff od bazy ma też `deferred-work.md`, bo reguła projektu (P8) wymaga wpisu dla odłożonego znaleziska `medium`.
 - Diff dla soczewek przeglądu nie zawierał `_bmad-output/`: plan jest osobnym `claims_file`.
@@ -128,7 +128,7 @@ Pliki:
   - `[medium]` `[patch]` (intent) strażnik zależy od naturalnego czasu — opóźnienie arkusza.
   - `[low]` `[patch]` (intent) `playWidth` niesprawdzany — asercja.
   - `[false]` `[reject]` (intent) ticket nazywa inne przypadki niż te, które były czerwone w biegu planu — oba nazwane przypadki są w `netflix-detail.edge.test.ts`, który ma 16/16 w pięciu biegach; objaw i przyczyna są wspólne (Code Map, pkt 1-2).
-  - `[maybe-false]` `[defer]` (intent) zachowanie drivera na serwisie przy `play-button` bez szerokości jest niezmierzone — DW-NEW-4.26-1; rozstrzygnie obserwacja na żywym koncie.
+  - `[maybe-false]` `[defer]` (intent) zachowanie drivera na serwisie przy `play-button` bez szerokości jest niezmierzone — DW-473; rozstrzygnie obserwacja na żywym koncie.
 
 ## Design Notes
 
@@ -191,9 +191,9 @@ Live (not-applicable: live checks off): żadna pozycja tego ticketu nie potrzebu
 - Pliki:
   - `web/page/edge/harness.ts` — `withLayoutLink` ze skryptem i opis, po co jest.
   - `web/page/edge/harness.edge.test.ts` — test tekstu funkcji i przypadek strażniczy z opóźnionym arkuszem.
-  - `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — DW-NEW-4.26-1.
-- Przegląd (thorough, 4 soczewki, 18 znalezisk): naprawione 4 wpisy (medium 1: strażnik opóźnia arkusz; low 3: asercja szerokości, selektor arkusza, komentarze). Odłożony 1 (DW-NEW-4.26-1). Odrzucone: `meta` CSP (żaden fixture ani wynik sanitizera jej nie ma, ochrona to nowy kod); `<body` w komentarzu lub skrypcie, 2 wiersze (każdy fixture ma jedno `<body`, logika sprzed zmiany); brak dowodu usunięcia `__COMPAT_LAYER` (fałsz); brak wyników w planie (poprawką jest plan); inne nazwy przypadków w tickecie (fałsz).
+  - `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — DW-473.
+- Przegląd (thorough, 4 soczewki, 18 znalezisk): naprawione 4 wpisy (medium 1: strażnik opóźnia arkusz; low 3: asercja szerokości, selektor arkusza, komentarze). Odłożony 1 (DW-473). Odrzucone: `meta` CSP (żaden fixture ani wynik sanitizera jej nie ma, ochrona to nowy kod); `<body` w komentarzu lub skrypcie, 2 wiersze (każdy fixture ma jedno `<body`, logika sprzed zmiany); brak dowodu usunięcia `__COMPAT_LAYER` (fałsz); brak wyników w planie (poprawką jest plan); inne nazwy przypadków w tickecie (fałsz).
 - `followup_review_recommended: false` (naprawione wpisy: high 0, medium 1, low 3).
 - Weryfikacja: tabela pod `## Verification`. `test:edge` 107 passed, 0 failed, 0 skipped trzy razy z rzędu; `GATE PASS`. Pozycje żywe: `not-applicable`, `live checks off`.
-- Ryzyka: przypadek strażniczy opóźnia arkusz przez opakowanie `run.cdp.send`; gdy harness przestanie odpowiadać na arkusz tą metodą, opóźnienie zniknie bez czerwieni (test tekstu `withLayoutLink` dalej pilnuje skryptu). Zachowanie na prawdziwym serwisie jest niezmierzone (DW-NEW-4.26-1).
+- Ryzyka: przypadek strażniczy opóźnia arkusz przez opakowanie `run.cdp.send`; gdy harness przestanie odpowiadać na arkusz tą metodą, opóźnienie zniknie bez czerwieni (test tekstu `withLayoutLink` dalej pilnuje skryptu). Zachowanie na prawdziwym serwisie jest niezmierzone (DW-473).
 - Open: (1) AD-19 (`architecture-mediastation.md:1083`) nie mówi, że arkusz fixture'u działa, zanim strona zobaczy `body`; zdanie dla architekta. (2) Konflikt plików z 4.23 (`harness.ts`, `harness.edge.test.ts`): inne fragmenty, kolejność scalania wybiera Lead. (3) Czas bramki w tych dwóch biegach: ok. 1447 s i ok. 1850 s wobec 1155,6 s na `87317203` (Notes epiki). Ticket dodaje jeden przypadek L3, a `test:edge` trwa tyle co przed zmianą (145–178 s wobec 174 s). Możliwa przyczyna to praca równoległa na ALDER; nie badałem tego.

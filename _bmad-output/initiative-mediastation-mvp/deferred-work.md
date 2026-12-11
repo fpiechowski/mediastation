@@ -5012,7 +5012,7 @@ reason: Duplikaty: `countClicks` 3 razy, `expectRing`, `key` i `ringWhenSet` w `
 owner: epic-luki-mapy (dodaje następne testy L3)
 status: open
 
-### DW-NEW-4.26-1: Nie wiadomo, czy na prawdziwym serwisie pierścień może wejść na `add-to-my-list`, gdy `play-button` w modalu nie ma jeszcze szerokości.
+### DW-473: Nie wiadomo, czy na prawdziwym serwisie pierścień może wejść na `add-to-my-list`, gdy `play-button` w modalu nie ma jeszcze szerokości.
 origin: ticket 4.26, przegląd (step-04, intent-alignment), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/page/runtime/focus.ts` (`isInView`, wejście pierścienia), `web/page/runtime/screen.ts:87-99`, `web/page/drivers/netflix/driver.ts:39` (`ACTIONS`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-dwa-przypadki-l3-netflix-detail-sa-czerwone-na-alder-po-rest-plan.md`
