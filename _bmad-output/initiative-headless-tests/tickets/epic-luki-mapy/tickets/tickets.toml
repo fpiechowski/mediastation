@@ -1,55 +1,22 @@
 # Wpisy epiki epic-luki-mapy. Kolejność tabel = kolejność budowy.
-# Cięcie: 2026-12-06 (auto), Sofia; maszyna ALDER. Tracer bullet: ticket 1 (jedna powierzchnia, prawdziwy transport CDP na gnieździe loopback, jedna luka z każdego z trzech checków, zmiana mapy w tym samym tickecie).
-# Wszystkie tickety zmieniają `tools/coverage-map.json`, a większość też `tests/MediaStation.Core.Tests/BrowserHostTests.cs` albo `tools/run-gates.ps1`, więc tworzą jeden łańcuch `after` w epice; żaden nie biegnie równolegle z innym.
-# Wspólny zakres ticketów 1-6 (nie powtarzany w opisach):
-#  - Każda luka z listy ticketu dostaje test bez pulpitu (L1, L2 albo L3) i w tym samym tickecie zmianę pozycji w `tools/coverage-map.json`: `covered` z `tests` (zamknięta lista runnerów AD-22, nazwa w inwentarzu bramki jako wykonana i zaliczona) albo `live-only` z `reason` zgodnym z AD-18 (zasób, którego CI i headless nie mają), nigdy po cichu. Pole `owner` pozycji `covered` znika albo zostaje zgodnie ze schematem `tools/coverage-map.schema.md`.
-#  - Testy nie używają pulpitu, okna, Edge z oknem ani konta Netflix; testy xUnit bez cechy `Desktop` biegną w bramce (`dotnet test --filter "Category!=Desktop"`). Nowy test nie dodaje drugiego runnera: bramka i `ci.yml` już je biegną.
-#  - Nie zmienia kroków ani działania checków (to zakończyła epic-mapa-pokrycia).
-# Wspólny `verify` ticketów 1-6: `dotnet test --filter "Category!=Desktop"` zielone; test mapy w bramce zielony (każda zmieniona pozycja ma wykonany i zaliczony test z inwentarza); przypadek ujemny na kopii mapy (usunięta nazwa testu albo nazwa spoza inwentarza = FAIL); jedna bramka na gałęzi zielona, `GATE PASS`; pozycje żywe `not-applicable`, powód `live checks off`.
-
-[[entry]]
-id = 1
-type = "story"
-title = "Prawdziwy transport CDP na gnieździe loopback: reset TCP, akcja evaluate, port bez celu"
-description = """Tracer epiki. Zamyka luki `check-browserhost-cdp-reset#4`, `check-browserhost-action#2` i `check-browserhost-reconnect#4` testami xUnit na prawdziwym transporcie WebSocket CDP hosta i serwerze na gnieździe loopback (bez podniesienia uprawnień, bez Edge): (a) reset TCP serwera jest zgłoszony jako zamknięcie transportu; (b) akcja `evaluate` wysłana prawdziwym WebSocketem dociera do serwera i jej odpowiedź wraca do hosta; (c) port, który nasłuchuje, ale nie ma celu: `cdpLost` bez `cdpReconnected` (czas `cdpLost` i stan `Failed` sprawdzają już `BrowserHostTests` i `OrchestratorLoopTests`: test pokazuje tylko brak celu na prawdziwym gnieździe). Pomocnik serwera loopback (`TcpListener`, ręczny handshake WebSocket albo `HttpListener` na porcie 0) idzie do pliku w `tests/MediaStation.Core.Tests/` i służy ticketom 2 i 3.
-Decision (2026-12-06 (auto), Sofia): ticket jest pierwszy, bo dotyka najgłębszej warstwy (prawdziwy transport) i buduje pomocnika, którego potrzebują inne; trzy luki to jeden plik testów i jeden pomocnik. Klawisze przez prawdziwy hak (część `action#2`) zostają `live-only` (AD-18: wejście natywne): zmiana pozycji dzieli ją na część `covered` (evaluate) i opis `reason` części żywej; jeśli schemat mapy nie dopuszcza pozycji z dwiema częściami, pozycja dostaje `covered` z `reason` o części żywej, a wpis DW-NEW opisuje resztę."""
-verify = """(1) Trzy nowe testy xUnit (nazwy w planie) zielone w `dotnet test --filter "Category!=Desktop"` i w inwentarzu bramki. (2) Test reset TCP czerwony, gdy serwer zamyka gniazdo grzecznie zamiast resetu (przypadek ujemny w teście albo w planie: czerwona asercja na starej logice). (3) Wspólny `verify` ticketów 1-6. Pozycje żywe: `not-applicable`, powód `live checks off`."""
-covers = ["R2"]
-after = []
-hitl = false
-risk = "medium"
+# Cięcie: 2026-12-06 (auto), Sofia. Odświeżenie: 2026-12-11 (auto), Sofia; maszyna ALDER; master `dd45020c` (mapa: covered=18 live-only=252 gap=15; wszystkie 15 luk ma ta epika).
+# Kolejność: 2 i 5 (nie mają wspólnego pliku, mogą biec obok siebie), potem łańcuch 1, 3, 4, 6, 7, 8 (każdy zmienia `tools/coverage-map.json` albo pliki poprzedniego). Tracer bullet luk: ticket 1.
+# Wspólny zakres ticketów 1 i 3-6 (nie powtarzany w opisach):
+#  - Każda luka z listy ticketu dostaje test bez pulpitu (L1, L2 albo L3) i w tym samym tickecie zmianę pozycji w `tools/coverage-map.json`: `covered` z `tests` (zamknięta lista runnerów AD-22, nazwa w inwentarzu bramki jako wykonana i zaliczona; pole `owner` znika, bo schemat dopuszcza je tylko dla `gap`; `reason` może zostać i opisać część żywą) albo `live-only` z `reason` zgodnym z AD-18 (zasób, którego CI i headless nie mają), nigdy po cichu. Plik mapy zostaje ASCII bez BOM.
+#  - Testy nie używają pulpitu, okna, Edge z oknem ani konta Netflix; proces potomny startuje bez okna i kończy się w `finally`. Testy xUnit bez cechy `Desktop` biegną w bramce (`dotnet test --filter "Category!=Desktop"`). Projekty testów nie mają `ProjectReference` do `MediaStation.App`: plik źródłowy aplikacji, którego test potrzebuje, jest linkowany (`<Compile Include=... Link=...>` w `.csproj` testów).
+#  - Nie zmienia kroków ani działania checków (to zakończyła epic-mapa-pokrycia). Nie zmienia nazw testów, które mapa już wskazuje.
+# Wspólny `verify` ticketów 1 i 3-6: `dotnet test --filter "Category!=Desktop"` zielone; test mapy w bramce zielony (każda zmieniona pozycja ma wykonany i zaliczony test z inwentarza, a `gap` w linii `MAP` maleje o liczbę zamkniętych luk); przypadek ujemny na kopii mapy (usunięta nazwa testu albo nazwa spoza inwentarza = FAIL); jedna bramka na gałęzi zielona, `GATE PASS`; pozycje żywe `not-applicable`, powód `live checks off`.
 
 [[entry]]
 id = 2
 type = "story"
 title = "Testy z wyczekiwaniem na zegarze ściany: limit czasu testowego (DW-463)"
-description = """Zamyka DW-463 (właściciel: ta epika). Zamienia zegar ściany w `BrowserHostTests.Eventually` (limit 10 s, `BrowserHostTests.cs`) i w `HostSessionRaceTests` (`WaitStopInProgress`, limit 10 s) na limit czasu testowego (jak `Rig.AdvanceUntil` w DW-420) albo, gdzie to niemożliwe, na limit nie krótszy niż 30 s; przegląda inne klasy z `Eventually` albo wyczekiwaniem krótszym niż 30 s (DW-434) i wpisuje wynik do planu (zmienione, zostawione z powodem). Test nie mierzy zegara ściany, więc nie wydłuża się pod obciążeniem CPU z równoległych części self-testu bramki (`MaxParallelParts`).
-Decision (2026-12-06 (auto), Sofia): ticket stoi zaraz po tracerze i przed ticketami 3-4, bo te dodają testy do `BrowserHostTests.cs` i mają używać już poprawionego `Eventually`; jeden plik, więc łańcuch."""
-verify = """(1) Test `BrowserHostTests` i `HostSessionRaceTests` zielone; żaden z nich nie czeka na zegar ściany dłużej niż jego limit testowy (grep w planie: `Eventually` i `WaitStopInProgress` bez `TimeSpan.FromSeconds(10)`). (2) Dowód pod obciążeniem: test biegnie zielony razem z drugim `dotnet test` tej samej klasy (albo z obciążeniem CPU) w jednym biegu, czas z planu. (3) `dotnet test --filter "Category!=Desktop"` zielone, bramka zielona. DW-463 i DW-434 dostają `status` i wpis wyniku w `deferred-work.md`."""
+description = """Zamyka DW-463, DW-466, DW-470 i DW-434: testy, które pod obciążeniem bramki dają przypadkową czerwień i zatrzymują scalenie niezwiązanego ticketu. (a) `Eventually` w `tests/MediaStation.Core.Tests/BrowserHostTests.cs` (limit `Wait` 10 s; helper używany w plikach `BrowserHostTests.*.cs`) i `WaitStopInProgress` w `HostSessionRaceTests.cs` (10 s). (b) `WaitFor` (10 s) i `AdvanceUntil` (20 s) w `MoonlightAppModeLoopTests.cs`, gdzie raz padł test „second window fact” (DW-466); te same pomocniki w `MoonlightFailedStartLoopTests.cs`, `MoonlightQuitLoopTests.cs`, `NativeAppLoopTests.cs` i innych klasach z DW-434. Zamiana: limit w czasie testowym (jak `Rig.AdvanceUntil` z DW-420) albo, gdzie to niemożliwe, limit zegara ściany nie krótszy niż 30 s, który działa tylko jako strażnik zawieszenia. (c) DW-470: przypadek `fetch-interceptor-live-lets-another-origin-through` w `tools/check-checks-module.ps1` ma granicę `otherMs -lt 1000`; ma porównywać z opóźnieniem interceptora albo czekać na zdarzenie tak, żeby wolny NXDOMAIN nie dawał czerwieni, a żądanie wstrzymane nadal ją dawało. Plan ma listę przejrzanych miejsc (zmienione, zostawione z powodem). Nazwy testów i przypadków się nie zmieniają (mapa je wskazuje). Bez zmiany kodu produktu. Nie zamyka luki mapy i nie zmienia `tools/coverage-map.json`.
+Pliki: `tests/MediaStation.Core.Tests/BrowserHostTests.cs`, `HostSessionRaceTests.cs`, `Moonlight*Tests.cs`, `NativeApp*Tests.cs`, inne klasy z DW-434, `tools/check-checks-module.ps1`, `deferred-work.md`.
+Decision (2026-12-11 (auto), Sofia): ticket idzie pierwszy (przed tracerem), bo jedna czerwień bramki scalającej zatrzymuje cudzy ticket, a ta epika scala osiem razy po około 23 min. Zastępuje decyzję z 2026-12-06 o miejscu po tickecie 1."""
+verify = """(1) Zmienione klasy testów zielone; w zmienionych miejscach nie ma limitu zegara ściany krótszego niż 30 s (grep w planie). (2) Czerwień nadal działa: dla każdego zmienionego pomocnika warunek, który nigdy się nie spełni, kończy test błędem w skończonym czasie (przypadek ujemny w teście albo w planie). (3) Dowód pod obciążeniem: zmienione klasy zielone w co najmniej 5 biegach z obciążeniem CPU (np. 2 × liczba rdzeni logicznych), wynik i czasy w planie. (4) DW-470: `tools/check-checks-module.ps1 -NoDesktop` zielone w obu edycjach PowerShella; przypadek jest czerwony, gdy żądanie innego originu zostaje wstrzymane. (5) `dotnet test --filter "Category!=Desktop"` zielone, bramka zielona, `GATE PASS`. DW-463, DW-466, DW-470 i DW-434 dostają `status` i wpis wyniku w `deferred-work.md`. Pozycje żywe: `not-applicable`, powód `live checks off`."""
 covers = ["R2"]
-after = [1]
-hitl = false
-risk = "medium"
-
-[[entry]]
-id = 3
-type = "story"
-title = "Zamknięcie kafla po odrzuceniu wersji i restart J4 po helloTimeout (bez Edge)"
-description = """Zamyka luki `check-browserhost-restart#P3` i `check-browserhost-reload#3` testami `BrowserHostTests` na transporcie fałszywym albo loopback z ticketu 1: (a) `CloseApp` kafla w stanie `Failed` po odrzuceniu wersji (porzucone `prepareClose`, powód `version`); (b) restart J4 po `cdpLost` z `helloTimeout` ze ścieżką `prepareClose` (`closeResolved` i `pagePrepareCloseDropped` z powodem `noChannel`). Brak procesu profilu po zamknięciu wymaga prawdziwego Edge: ta część jest `live-only` z powodem AD-18 (zasób, którego CI i headless nie mają), jeśli pozycja ją obejmuje; reszta jest `covered`."""
-verify = """(1) Dwa nowe testy zielone, każdy czerwony na starej logice (zmiana ręczna w planie albo przypadek ujemny asercji). (2) Wspólny `verify` ticketów 1-6."""
-covers = ["R2"]
-after = [2]
-hitl = false
-risk = "medium"
-
-[[entry]]
-id = 4
-type = "story"
-title = "Prawdziwy proces potomny: ProcessExited i usunięcie __COMPAT_LAYER"
-description = """Zamyka luki `check-browserhost-restart#P7` i `check-browserhost-errors#A` testami z prawdziwym procesem potomnym bez okna (np. `cmd.exe /c` albo mały pomocnik testowy .NET): (a) host widzi zakończenie zabitego dziecka przez obserwatora procesu (`ProcessExited`), a nie przez fałszywe zakończenie; (b) proces potomny uruchomiony ze zmienną `__COMPAT_LAYER` nie dostaje jej od uruchamiacza przeglądarki (test czyta środowisko dziecka). Żywy Edge pod `DetectorsAppHealth` zostaje `live-only` z powodem AD-18, jeśli pozycja go obejmuje."""
-verify = """(1) Dwa nowe testy zielone; test (b) czerwony, gdy uruchamiacz nie usuwa zmiennej (przypadek ujemny). (2) Test bez okna: `dotnet test --filter "Category!=Desktop"` nie otwiera okna ani procesu poza dzieckiem testu, które test kończy w `finally`. (3) Wspólny `verify` ticketów 1-6."""
-covers = ["R2"]
-after = [3]
+after = []
 hitl = false
 risk = "medium"
 
@@ -57,11 +24,50 @@ risk = "medium"
 id = 5
 type = "story"
 title = "install.ps1 na małym zip: dobra instalacja, druga instalacja, bez -DataRoot, naprawa install.json"
-description = """Zamyka luki `check-install#2`, `check-install#3`, `check-hotfix-driver#2`, `check-update#2`, `check-supervise#2` i `check-supervise#6` jednym testem harnessu `tools/install.ps1` (xUnit uruchamia skrypt na małym zip z pustym `MediaStation.exe`-zaślepką i z zaślepką rejestracji zadania, bez Task Scheduler): (a) dobra instalacja z `-DataRoot`: folder wersji, `install.json` z `dataRoot`, cztery foldery danych w korzeniu danych i żaden w folderze wersji; (b) druga instalacja tej samej wersji (już zainstalowana, exe zachowany) i instalacja bez `-DataRoot` (`install.json` bez `dataRoot`, foldery w domyślnym korzeniu danych); (c) instalacja nad zainstalowaną wersją naprawia zły `install.json`. Kształt zadania (zadanie, wynik 10) wymaga prawdziwego Task Scheduler i zostaje `live-only` z powodem AD-18, jeśli pozycja go obejmuje. Zaślepka rejestracji zadania: parametr albo funkcja, którą test podmienia; jeśli skrypt jej nie ma, ticket dodaje najmniejszy szew bez zmiany działania instalacji.
-Decision (2026-12-06 (auto), Sofia): jeden ticket, bo sześć luk to jeden harness i jedna zaślepka; jeśli plan nie mieści go w jednej sesji, Epic Lead dzieli go po trzech przypadkach (a), (b), (c) i dopisuje wpis (następny `next_id`). Korzeń danych testu to folder tymczasowy, nie prawdziwy `%LOCALAPPDATA%`."""
-verify = """(1) Testy (a), (b), (c) zielone, każdy z asercją na pliki i foldery (nie tylko na kod wyjścia). (2) Test nie zmienia prawdziwego `%LOCALAPPDATA%\\MediaStation` ani rejestru zadań (asercja: korzeń danych i zaślepka w folderze tymczasowym). (3) Wspólny `verify` ticketów 1-6."""
+description = """Zamyka luki `check-install#2`, `check-install#3`, `check-hotfix-driver#2`, `check-update#2`, `check-supervise#2` i `check-supervise#6` jednym testem harnessu `tools/install.ps1` (xUnit uruchamia skrypt na małym zip z pustym `MediaStation.exe`-zaślepką i z zaślepką rejestracji zadania, bez Task Scheduler): (a) dobra instalacja z `-DataRoot`: folder wersji, `install.json` z `dataRoot`, cztery foldery danych w korzeniu danych i żaden w folderze wersji; (b) druga instalacja tej samej wersji (już zainstalowana, exe zachowany) i instalacja bez `-DataRoot` (`install.json` bez `dataRoot`, foldery w domyślnym korzeniu danych); (c) instalacja nad zainstalowaną wersją naprawia zły `install.json`. Kształt zadania (zadanie, wynik 10) wymaga prawdziwego Task Scheduler i zostaje `live-only` z powodem AD-18, jeśli pozycja go obejmuje. Zaślepka rejestracji zadania: `install.ps1` woła wprost `New-ScheduledTask*` i `Register-ScheduledTask`, więc skrypt testu definiuje funkcje o tych nazwach (mają pierwszeństwo przed cmdletami) i potem woła `install.ps1` przez `&`; zmiana skryptu nie jest potrzebna. Gdyby jednak była, to najmniejszy szew bez zmiany działania instalacji. Bez `-DataRoot` skrypt pisze do `%LOCALAPPDATA%\\MediaStation`, więc test uruchamia go z `LOCALAPPDATA` procesu potomnego ustawionym na folder tymczasowy i podaje `-InstallRoot` w tym folderze.
+Pliki: nowy plik testów w `tests/MediaStation.Core.Tests/`, `tools/coverage-map.json`, w razie potrzeby `tools/install.ps1`.
+Decision (2026-12-06 (auto), Sofia): jeden ticket, bo sześć luk to jeden harness i jedna zaślepka; jeśli plan nie mieści go w jednej sesji, Epic Lead dzieli go po trzech przypadkach (a), (b), (c) i dopisuje wpis (następny `next_id`). Korzeń danych testu to folder tymczasowy, nie prawdziwy `%LOCALAPPDATA%`.
+Decision (2026-12-11 (auto), Sofia): ticket nie ma wspólnego pliku z ticketem 2 i nie potrzebuje pomocnika z ticketu 1, więc biegnie obok ticketu 2, przed tracerem."""
+verify = """(1) Testy (a), (b), (c) zielone, każdy z asercją na pliki i foldery (nie tylko na kod wyjścia). (2) Test nie zmienia prawdziwego `%LOCALAPPDATA%\\MediaStation` ani rejestru zadań (asercja: korzeń danych i zaślepka w folderze tymczasowym). (3) Wspólny `verify` ticketów 1 i 3-6."""
 covers = ["R2"]
-after = [4]
+after = []
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 1
+type = "story"
+title = "Prawdziwy transport CDP na gnieździe loopback: reset TCP, akcja evaluate, port bez celu"
+description = """Tracer epiki. Zamyka luki `check-browserhost-cdp-reset#4`, `check-browserhost-action#2` i `check-browserhost-reconnect#4` testami xUnit na prawdziwym transporcie WebSocket CDP hosta i serwerze na gnieździe loopback (bez podniesienia uprawnień, bez Edge): (a) reset TCP serwera jest zgłoszony jako zamknięcie transportu; (b) akcja `evaluate` wysłana prawdziwym WebSocketem dociera do serwera i jej odpowiedź wraca do hosta; (c) port, który nasłuchuje, ale nie ma celu: `cdpLost` bez `cdpReconnected` (czas `cdpLost` i stan `Failed` sprawdzają już `BrowserHostTests` i `OrchestratorLoopTests`: test pokazuje tylko brak celu na prawdziwym gnieździe). Pomocnik serwera loopback (`TcpListener` na porcie 0 z ręcznym handshake WebSocket; reset TCP przez `LingerState` 0) idzie do pliku w `tests/MediaStation.Core.Tests/` i może służyć ticketowi 3. Prawdziwy transport to `WebSocketCdpTransport` w `src/MediaStation.App/Hosts/Browser/CdpSession.cs` (już linkowany w testach Core).
+Pliki: nowe pliki testów i pomocnika w `tests/MediaStation.Core.Tests/`, `tools/coverage-map.json`.
+Decision (2026-12-06 (auto), Sofia): ticket jest pierwszy z ticketów luk, bo dotyka najgłębszej warstwy (prawdziwy transport) i buduje pomocnika, którego potrzebują inne; trzy luki to jeden plik testów i jeden pomocnik. Klawisze przez prawdziwy hak (część `action#2`) wymagają żywego biegu (wejście natywne, AD-18): pozycja dostaje `covered` z testem evaluate i `reason`, który nazywa część żywą (schemat na to pozwala)."""
+verify = """(1) Trzy nowe testy xUnit (nazwy w planie) zielone w `dotnet test --filter "Category!=Desktop"` i w inwentarzu bramki. (2) Test reset TCP czerwony, gdy serwer zamyka gniazdo grzecznie zamiast resetu (przypadek ujemny w teście albo w planie: czerwona asercja na starej logice). (3) Wspólny `verify` ticketów 1 i 3-6. Pozycje żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R2"]
+after = [2, 5]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Zamknięcie kafla po odrzuceniu wersji i restart J4 po helloTimeout (bez Edge)"
+description = """Zamyka luki `check-browserhost-restart#P3` i `check-browserhost-reload#3` testami `BrowserHostTests` na transporcie fałszywym albo loopback z ticketu 1: (a) `CloseApp` kafla w stanie `Failed` po odrzuceniu wersji (porzucone `prepareClose`, powód `version`); (b) restart J4 po `cdpLost` z `helloTimeout` ze ścieżką `prepareClose` (`closeResolved` i `pagePrepareCloseDropped` z powodem `noChannel`). Brak procesu profilu po zamknięciu wymaga prawdziwego Edge: ta część jest `live-only` z powodem AD-18 (zasób, którego CI i headless nie mają), jeśli pozycja ją obejmuje; reszta jest `covered`.
+Pliki: `tests/MediaStation.Core.Tests/BrowserHostTests.Restart.cs` i `.DocumentReload.cs` (albo nowy plik częściowy), `tools/coverage-map.json`."""
+verify = """(1) Dwa nowe testy zielone, każdy czerwony na starej logice (zmiana ręczna w planie albo przypadek ujemny asercji). (2) Wspólny `verify` ticketów 1 i 3-6."""
+covers = ["R2"]
+after = [1]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Prawdziwy proces potomny: ProcessExited i usunięcie __COMPAT_LAYER"
+description = """Zamyka luki `check-browserhost-restart#P7` i `check-browserhost-errors#A` testami z prawdziwym procesem potomnym bez okna (np. `cmd.exe /c` albo mały pomocnik testowy .NET): (a) host widzi zakończenie zabitego dziecka przez obserwatora procesu (`ProcessExited`), a nie przez fałszywe zakończenie; (b) proces potomny uruchomiony ze zmienną `__COMPAT_LAYER` nie dostaje jej od uruchamiacza przeglądarki (test czyta środowisko dziecka). Żywy Edge pod `DetectorsAppHealth` zostaje `live-only` z powodem AD-18, jeśli pozycja go obejmuje. Uruchamiacz to `ProcessBrowserLauncher` w `src/MediaStation.App/Hosts/Browser/BrowserProcess.cs`; ten plik nie jest dziś linkowany w testach. Test, który ustawia zmienną środowiska własnego procesu, nie może biec równolegle z testami, które ją czytają (albo przywraca ją w `finally` w osobnej kolekcji xUnit).
+Pliki: nowy plik testów, `.csproj` projektu testów (link do źródła), `tools/coverage-map.json`."""
+verify = """(1) Dwa nowe testy zielone; test (b) czerwony, gdy uruchamiacz nie usuwa zmiennej (przypadek ujemny). (2) Test bez okna: `dotnet test --filter "Category!=Desktop"` nie otwiera okna ani procesu poza dzieckiem testu, które test kończy w `finally`. (3) Wspólny `verify` ticketów 1 i 3-6."""
+covers = ["R2"]
+after = [3]
 hitl = false
 risk = "medium"
 
@@ -69,10 +75,11 @@ risk = "medium"
 id = 6
 type = "story"
 title = "Nadzorca zabity, dziecko żyje dalej (install#6) i klient Moonlight bez pliku (M3)"
-description = """Zamyka luki `check-install#6` i `check-moonlight-host#M3`. (a) Test z prawdziwymi procesami bez okna: zabicie nadzorcy nie zabija dziecka i nie powoduje restartu (`SuperviseStartInfoTests` sprawdza dziś tylko, że `Kill` kończy dziecko); (b) test korzenia kompozycji z brakującym plikiem klienta Moonlight: wpis `moonlightHostEnabled` z `clientExe` null (`MoonlightHostTests` i `MoonlightFailedStartLoopTests` sprawdzają `clientNotFound`, stan `Failed` i jedno ostrzeżenie na fałszywych)."""
-verify = """(1) Dwa nowe testy zielone; test (a) kończy oba procesy w `finally`. (2) Wspólny `verify` ticketów 1-6."""
+description = """Zamyka luki `check-install#6` i `check-moonlight-host#M3`. (a) Test z prawdziwymi procesami bez okna: zabicie nadzorcy nie zabija dziecka i nie powoduje restartu (`SuperviseStartInfoTests` sprawdza dziś tylko, że `Kill` kończy dziecko); (b) test korzenia kompozycji z brakującym plikiem klienta Moonlight: wpis `moonlightHostEnabled` z `clientExe` null (`MoonlightHostTests` i `MoonlightFailedStartLoopTests` sprawdzają `clientNotFound`, stan `Failed` i jedno ostrzeżenie na fałszywych). Wpis `moonlightHostEnabled` powstaje w `src/MediaStation.App/CompositionRoot.cs` (`clientExe` z `MoonlightCli.ResolveExecutable`), a `CompositionRoot` nie jest linkowany w testach: ticket może wydzielić pola wpisu do małej funkcji w linkowanym pliku, bez zmiany działania, i testować ją z brakującym plikiem.
+Pliki: nowe testy w `tests/`, `.csproj` testów w razie linku, w razie potrzeby `CompositionRoot.cs` i plik funkcji, `tools/coverage-map.json`."""
+verify = """(1) Dwa nowe testy zielone; test (a) kończy oba procesy w `finally`. (2) Wspólny `verify` ticketów 1 i 3-6."""
 covers = ["R2"]
-after = [5]
+after = [4]
 hitl = false
 risk = "medium"
 
@@ -81,8 +88,9 @@ id = 7
 type = "story"
 title = "Odroczenia medium z planów 3.2, 3.8, 3.11 i 3.14: test albo wpis DW (DW-455)"
 description = """Zamyka DW-455. Dla każdego z czterech odroczeń `medium` z planów epic-mapa-pokrycia (3.2: brak przypadków FAIL kroków 4-6 `check-release-package`, `-Pids`, `-Since`; 3.8: dwie ścieżki bez testu; 3.11: żywe okablowanie sprawdzone tylko skryptem AST spoza repo; 3.14: okablowanie bez testu) ticket decyduje: test bez pulpitu (i pozycja mapy, gdy jej dotyczy) albo wpis DW z powodem i właścicielem. Odrzucenie testu ma powód w planie i w `deferred-work.md`; samo odroczenie bez wpisu jest błędem (to było źródło DW-455). Front matter `deferred` planów 3.2, 3.8, 3.11, 3.14 nie jest zmieniany (plany ukończonych ticketów).
+Pliki: self-testy i checki z czterech planów, testy w `tests/`, `tools/coverage-map.json`, `deferred-work.md`.
 Decision (2026-12-06 (auto), Sofia): ticket po ticketach 1-6, bo część odroczeń (3.8) dotyczy checków browserhosta, których nowe testy mogą już je pokryć; ticket najpierw to sprawdza."""
-verify = """(1) Plan ma tabelę: odroczenie, decyzja (test: nazwa albo DW: numer), powód. (2) Każdy nowy test zielony w bramce; każdy nowy wpis DW ma numer (następny po najwyższym `DW-<n>` na HEAD), `origin`, `location`, `severity`, `owner`. (3) DW-455 dostaje `status: closed` z odnośnikiem do wyniku. (4) Wspólny `verify` ticketów 1-6 dla zmienionych pozycji mapy."""
+verify = """(1) Plan ma tabelę: odroczenie, decyzja (test: nazwa albo DW: numer), powód. (2) Każdy nowy test zielony w bramce; każdy nowy wpis DW ma numer (następny po najwyższym `DW-<n>` na HEAD), `origin`, `location`, `severity`, `owner`. (3) DW-455 dostaje `status: closed` z odnośnikiem do wyniku. (4) Wspólny `verify` ticketów 1 i 3-6 dla zmienionych pozycji mapy."""
 covers = ["R2"]
 after = [6]
 hitl = false
@@ -92,9 +100,10 @@ risk = "low"
 id = 8
 type = "story"
 title = "Zamknięcie epiki: mapa bez luk tej epiki, nowe testy w bramce i w ci.yml"
-description = """Dowód warunku „Done when” epiki, bez nowego harnessu. Sprawdza i dopisuje, co brakuje: (a) w `tools/coverage-map.json` nie ma pozycji `status: gap` z `owner: epic-luki-mapy` (pozostałe 21 luk ma właściciela `epic-kontrakt-strony-headless`; ticket ich nie rusza); (b) każda pozycja `live-only` zmieniona w tej epice ma `reason` zgodny z AD-18; (c) każdy nowy test z tej epiki jest w inwentarzu bramki jako wykonany i zaliczony i biegnie w `ci.yml` (przez bramkę; brak drugiego runnera); (d) test mapy jest zielony; (e) `deferred-work.md` ma DW-455 i DW-463 zamknięte. Jeśli jakaś luka ma właściciela epiki, której nie ma w mapie (`gap` z `owner` pustym albo innym niż w mapie), ticket wpisuje ją do planu jako wynik, nie zmienia właściciela po cichu. Ticket pełni też rolę przeglądu porządkowego epiki (bez osobnego „Refactor sweep”): sprząta tylko to, co plany ticketów 1-7 odroczyły jako `deferred` w tej epice.
+description = """Dowód warunku „Done when” epiki, bez nowego harnessu. Sprawdza i dopisuje, co brakuje: (a) w `tools/coverage-map.json` nie ma żadnej pozycji `status: gap` (na starcie epiki było 15 luk, wszystkie jej); (b) każda pozycja `live-only` zmieniona w tej epice ma `reason` zgodny z AD-18; (c) każdy nowy test z tej epiki jest w inwentarzu bramki jako wykonany i zaliczony i biegnie w `ci.yml` (przez bramkę; brak drugiego runnera); (d) test mapy jest zielony; (e) `deferred-work.md` ma DW-434, DW-455, DW-463, DW-466 i DW-470 zamknięte; (f) plan zapisuje czas bramki (suma i kroki z raportu `GATE PASS`) i porównuje go z 1357 s z `597990ad` (Notes epiki, „czas bramki”). Jeśli w mapie jest nowa luka z innym właścicielem (dodana po 2026-12-11), ticket wpisuje ją do planu jako wynik i nie zmienia jej po cichu. Ticket pełni też rolę przeglądu porządkowego epiki (bez osobnego „Refactor sweep”): sprząta tylko to, co plany ticketów 1-7 odroczyły jako `deferred` w tej epice.
+Pliki: `tools/coverage-map.json` i pliki z odroczeń ticketów 1-7.
 Decision (2026-12-06 (auto), Sofia): propozycja osobnego „Refactor sweep” odrzucona, bo epika to testy bez zmiany kodu produkcyjnego i nic do sprzątania poza odroczeniami; ten ticket je zbiera."""
-verify = """(1) Skrypt albo test mapy: liczba pozycji `gap` z `owner: epic-luki-mapy` równa 0; wynik w planie z poleceniem. (2) Lista nowych testów epiki (nazwy z planów 1-7) znaleziona w inwentarzu bramki z `passed`, `skipped` równe 0. (3) `dotnet test --filter "Category!=Desktop"` i bramka zielone; `GATE PASS` w planie. (4) Pozycje żywe: `not-applicable`, powód `live checks off`."""
+verify = """(1) Skrypt albo test mapy: liczba pozycji `gap` równa 0 (linia `MAP ... gap=0`); wynik w planie z poleceniem. (2) Lista nowych testów epiki (nazwy z planów 1-7) znaleziona w inwentarzu bramki z `passed`, `skipped` równe 0. (3) `dotnet test --filter "Category!=Desktop"` i bramka zielone; `GATE PASS` i czas bramki w planie. (4) Pozycje żywe: `not-applicable`, powód `live checks off`."""
 covers = ["R2"]
 after = [7]
 hitl = false

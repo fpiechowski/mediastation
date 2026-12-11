@@ -4588,8 +4588,9 @@ location: `tests/MediaStation.Core.Tests`: `MoonlightQuitLoopTests.cs` (`Fixture
 source_spec: `_bmad-output/backlog/bug-testy-moonlighthosttests-bywaja-czerwone-na-runnerze-ci-plan.md` (Design Notes, komenda `rg`)
 severity: low (żaden z tych testów nie był czerwony na CI; ten sam kształt co przyczyna DW-420, więc zapas czasu zależy od szybkości maszyny)
 reason: Komenda: `rg -l -U 'deadline[^\n]*\n(?:[^\n]*\n){0,8}?[^\n]*Time\.Advance\(' tests/MediaStation.Core.Tests tests/MediaStation.App.Tests`. Każdy z tych plików ma własną pętlę z limitem `DateTime.UtcNow + <czas>` obok `Time.Advance(...)`. Ticket backlog-32 zmienia tylko wspólny `Rig` z `MoonlightHostTests` (AC4: bez zmian w innych klasach). Możliwa poprawka: limit czasu testowego (jak w `Rig.AdvanceUntil`) w każdej pętli albo jeden wspólny pomocnik zegara testowego.
-owner: backlog (Backlog Lead decyduje, czy robi ticket)
+owner: epic-luki-mapy
 status: open
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): w zakresie ticketu 5.2 (MED-95), pierwszego w kolejności budowy. Status bez zmian aż do zbudowania.
 
 ### DW-421: Wytyczne Leadów nie znają `FAIL gate-logdir`: `fp-lead-core.toml` i `ticket-builds.md` nazywają `FAIL gate-mutex` jako could-not-run, a `FAIL gate-logdir` nie.
 origin: ticket 3.1 (epic-mapa-pokrycia), niezależny przegląd, soczewka adversarial (2), 2026-12-03 (auto), Review 3.1; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4813,11 +4814,12 @@ location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
 severity: low
 reason: Strażnik czyta tylko `src/**/*.cs` i symbole z czytanych plików projektów. Nie widzi symbolu z linii poleceń (`-p:DefineConstants=` w `tools/package.ps1` albo w workflowach), z `Directory.Build.*` nad repo ani z pakietów NuGet, kodu generowanego (`obj/`, generatory źródeł), odczytu konfiguracji w czasie biegu (`AssemblyConfigurationAttribute`, `DebuggableAttribute`) ani atrybutu pochodnego od `ConditionalAttribute` w innym pliku (pomocnik w innym pliku, jak DW-407). Dyrektywa w literale wieloliniowym albo komentarzu blokowym jest widziana poprawnie (lekser), ale `#if` w nietypowej formie, której regex dyrektywy nie zna (np. znak spoza `[ \t]` przed `#`), nie. Strażnik nie czyta też `#define` i `#undef` symboli zależnych od konfiguracji (to nie jest rodzaj z AD-20), kodu C# poza `src/` (`tests/`, `tools/`). Dziś żaden przypadek nie występuje.
-owner: epic-luki-mapy
+owner: backlog
 status: open
 Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Konfiguracja”): lista rodzajów nie rośnie dla tych form; to luki kontraktu strażnika w rodzajach z listy. Miejsce takiej formy, gdy powstanie, idzie przez architekturę jak każde nowe miejsce. Status i właściciel bez zmian.
 Update 2026-12-06 (auto), Sofia: epic-mapa-pokrycia jest zbudowana, więc nowy właściciel to epic-kontrakt-strony-headless, bo jej ticket 4.19 (MED-105, DW-447) zmienia `ConfigurationPlaceGuardTests.cs`. Powód wyboru: ten sam plik, epika jeszcze niezbudowana; epic-luki-mapy nie dotyka strażnika. Osobnego ticketu nie ma; Epic Lead może domknąć mały przypadek przy 4.19 i zapisać to tutaj. Status bez zmian.
 Update 2026-12-11 (auto), Sofia (retro epic-kontrakt-strony-headless, E2), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): epika epic-kontrakt-strony-headless jest zbudowana, a ticket 4.19 nie zamknął tego wpisu (zgodnie z jego opisem). Nowy właściciel to epic-luki-mapy (testy L0 i luki strażników). Status bez zmian.
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): luka kontraktu strażnika L0, dziś bez przypadku; to nie jest test luki mapy (Boundaries epic-luki-mapy). Właściciel → `backlog`. Status bez zmian.
 
 ### DW-446: Strażnik konfiguracji (MSBuild) widzi tylko warunki i zbiór startowy pięciu właściwości.
 origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4825,11 +4827,12 @@ location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
 severity: low
 reason: Inne właściwości SDK zależne od konfiguracji (np. `DebuggerSupport`, domyślne `Publish*`) i warunki w plikach importowanych spoza `src/`, `tests/`, `tools/` i korzenia repo nie są widziane. Przekazanie `$(Configuration)` poza warunkiem (`Properties="Configuration=$(Configuration)"` i `-c $(Configuration)` w `BuildWeb`, `MediaStation.App.csproj` 88 i 91) z założenia nie jest miejscem. Inne pliki w stylu MSBuild (`.proj`, `.pubxml`, `.slnx`) nie są czytane, a wywód jest szeroki z założenia: bezwarunkowe `<DefineConstants>$(DefineConstants);X</DefineConstants>` robi z `X` symbol zależny od konfiguracji (kierunek bezpieczny, może dać hałas na liście). Dziś żaden przypadek nie występuje.
-owner: epic-luki-mapy
+owner: backlog
 status: open
 Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Konfiguracja”): lista rodzajów nie rośnie dla tych form; to luki kontraktu strażnika (warunek MSBuild na właściwości zależnej od konfiguracji). Status i właściciel bez zmian.
 Update 2026-12-06 (auto), Sofia: nowy właściciel to epic-kontrakt-strony-headless z tego samego powodu co DW-445 (ticket 4.19, MED-105, zmienia `ConfigurationPlaceGuardTests.cs`). Osobnego ticketu nie ma. Status bez zmian.
 Update 2026-12-11 (auto), Sofia (retro epic-kontrakt-strony-headless, E2), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): epika epic-kontrakt-strony-headless jest zbudowana, a ticket 4.19 nie zamknął tego wpisu. Nowy właściciel to epic-luki-mapy. Status bez zmian.
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): luka kontraktu strażnika L0, dziś bez przypadku; to nie jest test luki mapy (Boundaries epic-luki-mapy). Właściciel → `backlog`. Status bez zmian.
 
 ### DW-447: Strażnik konfiguracji (web) nie widzi zależności od trybu Vite poza `import.meta.env` i `process.env.NODE_ENV`.
 origin: 3.24 (strażnik L0 konfiguracji), 2026-12-05 (auto), Plan 3.24; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4837,12 +4840,13 @@ location: `tests/MediaStation.Core.Tests/ConfigurationPlaceGuardTests.cs`, `web/
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-straznik-l0-miejsca-zalezne-od-konfiguracji-z-zamknietej-lis-plan.md` (`## Design Notes`)
 severity: low
 reason: Nie są widziane: `import.meta['env']`, `const { env } = import.meta`, `import.meta.hot` (tylko dev server), `apply: 'serve'|'build'` wtyczki Vite, `mode`/`command` w funkcji konfiguracji, `define` w Vite albo esbuild, podmiana `%MODE%`/`%DEV%` w HTML, `process.env['NODE_ENV']`, `const { NODE_ENV } = process.env`, inne klucze `process.env`; pliki `.html` nie są czytane (fikstury to zrzuty obcych stron). Dziś występuje jeden przypadek: wtyczka `devCsp` (`apply: 'serve'`) daje dev serverowi inny CSP niż bundle. To różnica „źródło shella” z AD-20, ale poza rodzajami z jego listy; czy rodzaje rosną, decyduje architektura (Winston).
-owner: epic-luki-mapy
+owner: backlog
 status: open
 Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Konfiguracja”) rozstrzyga część architektury: lista rodzajów rośnie o siódmy, „tryb Vite w pliku konfiguracji Vite” (`apply: 'serve'|'build'`, `command` albo `mode` w funkcji konfiguracji, `import.meta.hot`), z jednym miejscem: wtyczka `devCsp` (`apply: 'serve'`, różnica „źródło shella”). Pozostałe formy z tego wpisu (`import.meta['env']`, destrukturyzacja, `process.env['NODE_ENV']`, `define`, `%MODE%` w HTML) to luki kontraktu strażnika w rodzajach z listy. Zostaje ticket: strażnik zna siódmy rodzaj i ma wpis `devCsp` na liście `ConfigurationPlaces`; status bez zmian, właściciel do decyzji Leada (epika z wpisu jest zbudowana).
 Update 2026-12-06 (auto), Sofia: nowy właściciel to epic-kontrakt-strony-headless; ticket 4.19 (MED-105) dodaje siódmy rodzaj i wpis `devCsp` (opis w Update Winstona wyżej). Powód wyboru: ticket zmienia `web/shell/vite.config.ts` w kontekście shella, a epika buduje harness L3 i bundle shella. Ticket nie zamyka luk spoza siódmego rodzaju; one zostają w tym wpisie. Status bez zmian aż do zbudowania 4.19.
 Update 2026-12-06 (auto), ticket 4.19, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): strażnik zna siódmy rodzaj „tryb Vite” w plikach konfiguracji Vite (lista `ConfigurationPlaces` ma wpis `devCsp`, 9 wpisów; plan `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-straznik-konfiguracji-zna-siodmy-rodzaj-tryb-vite-w-pliku-ko-plan.md`). Zostają luki kontraktu: `import.meta['env']`, destrukturyzacja `import.meta`, `process.env['NODE_ENV']` i inne klucze, `define`, `%MODE%` w HTML, `import.meta.hot` poza plikiem konfiguracji Vite, `isPreview`/`isSsrBuild` z `ConfigEnv`, plik konfiguracji o innej nazwie (`--config`; także `vite.config.<nazwa>.ts`, bo nazwa pliku musi kończyć się na `.config`), wtyczka z `apply` albo `mode` w osobnym module, który importuje plik konfiguracji, oraz formy zapisu `apply`/`hot`, których regexy nie znają: klucz w cudzysłowie (`'apply': 'serve'`), skrót `{ apply }`, przypisanie `plugin.apply = 'build'`, `import.meta?.hot` i `import.meta['hot']`. Status bez zmian.
 Update 2026-12-11 (auto), Sofia (retro epic-kontrakt-strony-headless, E2), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ticket 4.19 zrobił część (siódmy rodzaj „tryb Vite” i wpis `devCsp`); luki kontraktu strażnika z jego Update zostają. Epika epic-kontrakt-strony-headless jest zbudowana, więc nowy właściciel pozostałej części to epic-luki-mapy. Status bez zmian.
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): luka kontraktu strażnika L0, dziś bez przypadku; to nie jest test luki mapy (Boundaries epic-luki-mapy). Właściciel → `backlog`. Status bez zmian.
 
 ### DW-448: Linia `DOTNET-SDK version=` w raporcie bramki nie ma testu limitu 1 min, odpowiedzi z jedną linią niebędącą wersją ani prawdziwej gałęzi bez zaślepki.
 origin: 3.28 (raport bramki: wersja dotnet), 2026-12-05 (auto), Epic Lead (wpis zapisany przy scaleniu; plan 3.28 tylko go proponował); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4919,6 +4923,7 @@ severity: medium
 reason: Cztery odroczenia nie mają wpisu DW i nikt ich nie zbierze: 3.2 (brak przypadków FAIL kroków 4-6 `check-release-package`, `-Pids`, `-Since`), 3.8 (dwie ścieżki bez testu), 3.11 (żywe okablowanie sprawdzone tylko skryptem AST spoza repo), 3.14 (okablowanie bez testu). Epika luk mapy decyduje, które z nich dostają test.
 owner: epic-luki-mapy
 status: open
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): w zakresie ticketu 5.7 (MED-100). Status bez zmian aż do zbudowania.
 
 ### DW-463: Testy z wyczekiwaniem na zegarze ściany (`BrowserHostTests.Eventually` 10 s, `HostSessionRaceTests` 10 s i inne) wydłużają się 2-3 razy pod obciążeniem CPU z równoległych części self-testu bramki.
 origin: ticket 3.30 (epic-mapa-pokrycia), re-drive po czerwonej bramce scalającej `3.30-merge`, 2026-12-05 (auto), Dev 3.30 #2; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4926,8 +4931,9 @@ location: `tests/MediaStation.Core.Tests/BrowserHostTests.cs:165-177` (`Eventual
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/tickets/story-bramka-krotsza-rungatesselftesttests-w-czesciach-rownolegych-plan.md` (`## Plan Change Log`, re-drive 2026-12-05); DW-420, DW-434
 severity: medium (poprawka 3.30 obniża obciążenie, ale nie usuwa zegara ściany z tych testów)
 reason: W bramce scalającej `3.30-merge` jeden wiersz `BrowserHostTests.Bad_page_message_is_logged_as_rejected_and_the_session_continues` padł (`Warunek nie spełnił się w czasie.`, `BrowserHostTests.cs:172`, czekanie na 2 fakty po `Start`, 15,8 s). W bramkach scalających 3.27-3.29 (szeregowy self-test) najdłuższy zwykły test trwał około 6 s; w dwóch biegach z sześcioma częściami naraz: `HostSessionRaceTests.Start_during_the_stop...` 15-16 s (bez obciążenia 5,8 s), `MoonlightHostTests` do 19 s, `BrowserHostTests` do 15,8 s. Ten sam zestaw z trzema częściami naraz (`MaxParallelParts = 3`): `HostSessionRaceTests` 9-10 s, `MoonlightHostTests` 6,2 s (jak w 3.29), czerwieni brak. Test `BrowserHostTests` nadal czeka 10 s zegara ściany (`Eventually`); jego zachowanie pod innym obciążeniem (np. druga bramka biegnąca obok) zostało nieprzebadane. Zakres: zamienić zegar ściany w `BrowserHostTests.Eventually` i w `HostSessionRaceTests` na limit czasu testowego (jak `Rig.AdvanceUntil` w DW-420) albo podnieść limit; sprawdzić, które inne klasy używają `Eventually` z limitem krótszym niż 30 s (DW-434).
-owner: epic-luki-mapy (albo następna epika testów bramki)
+owner: epic-luki-mapy
 status: open
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): w zakresie ticketu 5.2 (MED-95), pierwszego w kolejności budowy. Status bez zmian aż do zbudowania.
 
 ### DW-464: Sprzątanie harnessu L3 w najgorszym przypadku trwa dłużej niż `hookTimeout` 60 s, a lista procesów i `taskkill` blokują pętlę zdarzeń.
 origin: niezależny przegląd ticketu 4.3 (epic-kontrakt-strony-headless), 2026-12-06 (auto), Review 4.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4935,9 +4941,10 @@ location: `web/page/edge/harness.ts` (`shutdown`, `edgeProcessesOf`, `killTree`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-tracer-harness-l3-startuje-edge-i-podaje-fixture-przez-fetch-plan.md` (`## Independent review`, uwagi A6, A7, E8; DW-464)
 severity: low
 reason: Limity kroków sprzątania sumują się (`Browser.close` 10 s, wyjście 10 s, `taskkill` i wyjście 10 s, lista procesów 15 s, jedno wywołanie PowerShell do 60 s, `rmSync` z ponowieniami) do więcej niż 60 s haka `afterEach`. `edgeProcessesOf` i `killTree` to `execFileSync`, więc jedno zawieszone wywołanie zatrzymuje pętlę zdarzeń i opóźnia czasomierze. Na ALDER sprzątanie trwa poniżej 1 s, a zbłąkany proces dodaje do 7,5 s (zabicie w połowie limitu listy). Zakres: jeden budżet czasu dla `close()` poniżej `hookTimeout` i asynchroniczne `execFile` z limitem równym czasowi do terminu.
-owner: epic-luki-mapy
+owner: backlog
 status: open
 Update 2026-12-11 (auto), Sofia (retro epic-kontrakt-strony-headless, E2), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): żaden ticket epiki tego nie zrobił (`harness.ts` nadal używa `execFileSync` w `edgeProcessesOf` i `killTree`). Epika jest zbudowana; nowy właściciel to epic-luki-mapy (dodaje następne testy L3). Status bez zmian.
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): to praca w harnessie L3, nie test luki mapy (Boundaries epic-luki-mapy), a epika nie dodaje testów L3. Właściciel → `backlog`. Status bez zmian.
 
 ### DW-465: Ścieżki błędów harnessu L3 bez testu: wywołanie bez odpowiedzi, błąd listy procesów w sprzątaniu, `Browser.close` bez wyjścia procesu.
 origin: niezależny przegląd ticketu 4.3 (epic-kontrakt-strony-headless), 2026-12-06 (auto), Review 4.3; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4945,9 +4952,10 @@ location: `web/page/edge/harness.ts` (`track`/`settle` z `callLimit`, pętla lis
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-tracer-harness-l3-startuje-edge-i-podaje-fixture-przez-fetch-plan.md` (`## Independent review`, uwagi VG2, VG3, VG4; DW-465)
 severity: low
 reason: Prawdziwy Edge odpowiada na każde wywołanie, wychodzi po `Browser.close`, a `Get-CimInstance` działa, więc testy L3 nie wchodzą w te gałęzie. Usunięcie `callLimit` z wywołania śledzonego, `catch` wokół listy procesów albo awaryjnego `killTree` nie zmieni wyniku żadnego testu. Test potrzebuje szwu w harnessie (np. opcji `listProcesses` w `EdgeLaunchOptions` albo `track`/`settle` wydzielonych do testu L4 na atrapie `cdp`). Limit `Cdp.open` ma od przeglądu test L4 w `tools/cdp.test.mjs`.
-owner: epic-luki-mapy
+owner: backlog
 status: open
 Update 2026-12-11 (auto), Sofia (retro epic-kontrakt-strony-headless, E2), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): żaden ticket epiki tego nie zrobił (szew w harnessie nie powstał). Epika jest zbudowana; nowy właściciel to epic-luki-mapy. Status bez zmian.
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): to praca w harnessie L3, nie test luki mapy (Boundaries epic-luki-mapy), a epika nie dodaje testów L3. Właściciel → `backlog`. Status bez zmian.
 
 ### DW-466: `MoonlightAppModeLoopTests.A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden` padł raz w bramce pod obciążeniem (`TimeoutException: Timed out waiting for the second window fact`), a osobno przechodzi.
 origin: ticket 4.15 (epic-kontrakt-strony-headless), 2026-12-11 (auto), Dev 4.15; ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Błąd zobaczył Dev 4.17 w bramce dev (bieg 1: `GATE FAIL`, 1165 s, na `8519da9`).
@@ -4955,8 +4963,9 @@ location: `tests/MediaStation.Core.Tests/MoonlightAppModeLoopTests.cs:62` (test)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-l3-netflix-fakty-odtwarzania-z-modelu-odtwarzacza-pageplayba-plan.md` (`## Verification`, AC 4, bieg 1; `## Review Triage Log`, uwaga blind 9); DW-434, DW-463
 severity: medium (jedna czerwień bramki scalającej zatrzymuje scalenie ticketu, który nie ma związku z tym testem; test sam jest poprawny)
 reason: W bramce dev 4.17 test padł raz na `Timed out waiting for the second window fact`; ten sam kod i ta sama klasa osobno (`dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~MoonlightAppModeLoopTests&Category!=Desktop"`) dały kod 0 i 3 `passed`, a drugi bieg bramki był zielony. Test czeka na zdarzenia hosta na zegarze ściany (`WaitFor` 10 s), a `AdvanceUntil` przesuwa sztuczny zegar i czeka na zegarze ściany (20 s); pod obciążeniem bramki (równoległe części self-testu i kroki Node) czas ściany rośnie 2-3 razy (DW-463), więc zapas znika. To ten sam kształt co DW-434 (osobne pomocniki przesuwania zegara w `MoonlightAppModeLoopTests.cs` i innych klasach) i DW-463. Zakres poprawki: limit w czasie testowym (jak `Rig.AdvanceUntil` z DW-420) albo wyższy limit zegara ściany; bez zmiany kodu produktu. Ten wpis nie zmienia żadnego kodu.
-owner: epic-luki-mapy (albo następna epika testów bramki)
+owner: epic-luki-mapy
 status: open
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): w zakresie ticketu 5.2 (MED-95), pierwszego w kolejności budowy. Status bez zmian aż do zbudowania.
 
 ### DW-467: `Start-FetchInterceptor` wybiera cel przez `Select-CdpPageTarget` (`about:blank` pierwsze), a nie „dokładnie jedna strona albo błąd”.
 origin: retro epic-kontrakt-strony-headless, 2026-12-11 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-kontrakt-1`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4993,6 +5002,7 @@ severity: low
 reason: Logika jest sprzed epiki, ale ticket 4.7 wstawił ją do każdego biegu bramki, w obu edycjach PowerShella, także na runnerze GitHub. Wolny NXDOMAIN albo obciążenie da przypadkową czerwień (rodzina DW-463). Zakres: czekanie na zdarzenie albo szerszy limit.
 owner: epic-luki-mapy
 status: open
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): w zakresie ticketu 5.2 (MED-95), pierwszego w kolejności budowy. Status bez zmian aż do zbudowania.
 
 ### DW-471: Luki skanu strażnika L0 (`BrowserAutomationGuardTests`): nie widzi części plików, poleceń i nowego klienta WebSocket po stronie Node.
 origin: retro epic-kontrakt-strony-headless, 2026-12-11 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-kontrakt-5`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5000,8 +5010,9 @@ location: `tests/MediaStation.Core.Tests/BrowserAutomationGuardTests.cs:437-444`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/epic-kontrakt-strony-headless-retrospective.md` (D11)
 severity: low
 reason: Skan importów obejmuje tylko `tools/**/*.mjs` i `web/**/*.ts` (oraz `*.csproj`, `package.json`). Nie widzi `.tsx`, `.js`, `.cjs`, `.mts`, `web/**/*.mjs`, poleceń instalacji w `.ps1`, folderów z kropką w korzeniu (`.github/workflows`) ani importu w szablonie tekstowym. Brak reguły na nowy klient WebSocket w Node (`tools/osk-overlay-probe/run.mjs` ma własny).
-owner: epic-luki-mapy
+owner: backlog
 status: open
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): luka kontraktu strażnika L0, dziś bez przypadku; to nie jest test luki mapy (Boundaries epic-luki-mapy). Właściciel → `backlog`. Status bez zmian.
 
 ### DW-472: Kod L3 po sweepie 4.15: duplikaty pomocników, jedno domknięcie `launchEdge` na ok. 466 linii, czas wirtualny wstrzymany po `advancePageClock`, suity bez prefiksu `L3 <obszar>:`.
 origin: retro epic-kontrakt-strony-headless, 2026-12-11 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-kontrakt-6`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5009,8 +5020,9 @@ location: `web/page/edge/harness.ts:295-761`, `web/page/edge/page-steps.ts:150-2
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/epic-kontrakt-strony-headless-retrospective.md` (D10, D12, A2-A4)
 severity: low
 reason: Duplikaty: `countClicks` 3 razy, `expectRing`, `key` i `ringWhenSet` w `netflix-errors.edge.test.ts` obok wersji w `netflix-cases.ts` (inna semantyka limitu), `newRoot` 8 razy, `start` 5 razy; odczyt `DevToolsActivePort` 3 razy, szukanie `msedge.exe` 4 razy, `screens.json` w 3 miejscach. `launchEdge` to jedno domknięcie (start procesu, plik portu, CDP, bramka `Fetch`, dzieci, binding, klawisze, fixture'y, Shell, sprzątanie). Po wyczerpaniu budżetu `advancePageClock` czas wirtualny zostaje wstrzymany, więc oczekiwania strony skończyłyby się tylko limitem CDP z mylącym komunikatem (dziś `login.html` ich nie woła). Suity odtwarzania nie mają prefiksu `L3 <obszar>:`, a jedna skanuje tekst repo.
-owner: epic-luki-mapy (dodaje następne testy L3)
+owner: backlog
 status: open
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): to praca w harnessie L3, nie test luki mapy (Boundaries epic-luki-mapy), a epika nie dodaje testów L3. Właściciel → `backlog`. Status bez zmian.
 
 ### DW-473: Nie wiadomo, czy na prawdziwym serwisie pierścień może wejść na `add-to-my-list`, gdy `play-button` w modalu nie ma jeszcze szerokości.
 origin: ticket 4.26, przegląd (step-04, intent-alignment), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5018,9 +5030,10 @@ location: `web/page/runtime/focus.ts` (`isInView`, wejście pierścienia), `web/
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-dwa-przypadki-l3-netflix-detail-sa-czerwone-na-alder-po-rest-plan.md`
 severity: medium (unverified)
 reason: Runtime uznaje element o szerokości 0 za niewidoczny, więc pierścień wchodzi na następną akcję i nie wraca na „Odtwórz”, gdy układ dojdzie bez zmiany DOM. W L3 dawał to arkusz fixture'u, który przychodził późno (usunięte w 4.26 w harnessie). Na serwisie OK dodałby wtedy tytuł do listy zamiast go włączyć. Rozstrzygnie obserwacja na żywym koncie (odbiór na UM760): otwarty modal i `/title/`, także na wolnym łączu, pierścień bez klawisza stoi na „Odtwórz”. Żywe checki są teraz wyłączone.
-owner: epic-luki-mapy
+owner: odbiór użytkownika na UM760 (U6 retro epic-kontrakt-strony-headless)
 status: open
 Update 2026-12-11 (auto), Retro (domknięcie epic-kontrakt-strony-headless, C2), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel „Epic Lead (do przypisania)” → `epic-luki-mapy`. Obserwacja na żywym koncie należy do odbioru użytkownika na UM760 (U6 retro), dopóki żywe checki są wyłączone.
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): obserwacja wymaga żywego konta, więc żaden ticket epic-luki-mapy jej nie zbuduje. Status bez zmian.
 
 ### DW-474: Test `A_closed_port_is_a_network_error` pada, gdy inny proces zajmie port przed konstruktorem testu.
 origin: budowa 4.23, 2026-12-11 (auto), Ticket Lead; ran on ALDER (B760 Pro RS/D4)
@@ -5055,8 +5068,9 @@ location: `web/page/edge/harness.edge.test.ts` (merge `93a592a4`, merge `master`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/epic-kontrakt-strony-headless-retrospective.md`
 severity: low
 reason: Ticket Lead 4.23 pominął przejście review po scaleniu `master` z 4.26 (`(auto)`, `followup_review_recommended: false`). Rozwiązanie konfliktu sprawdzają tylko testy i bramka (`test:edge` 110/0/0, `GATE PASS` `4.23-m`). Plan na `master` nie notuje pominiętego review. Następny ticket, który zmienia `harness.edge.test.ts`, przegląda też tę część (strażnik opóźnionego arkusza 4.26 obok przypadków pokrycia plików 4.23).
-owner: epic-luki-mapy
+owner: backlog
 status: open
+Update 2026-12-11 (auto), Sofia (odświeżenie epic-luki-mapy), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): to praca w harnessie L3, nie test luki mapy (Boundaries epic-luki-mapy), a epika nie dodaje testów L3. Właściciel → `backlog`. Status bez zmian. Przegląd robi następny ticket, który zmienia `harness.edge.test.ts`.
 
 ### DW-478: Ostatnia poprawka 4.25 (`Start-Process` w przypadkach Edge modułu) nie miała drugiego niezależnego przeglądu.
 origin: retro epic-kontrakt-strony-headless, domknięcie (C4), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
