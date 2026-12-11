@@ -33,6 +33,27 @@ afterEach(async () => {
   }
 });
 
+// Notes the state of the sheet at the first node that the parser puts into the body, and the width of the play button when it is there.
+const SHEET_AT_BODY_PROBE = `(() => {
+  new MutationObserver((_records, observer) => {
+    if (document.body === null || !document.body.hasChildNodes()) return;
+    observer.disconnect();
+    const link = document.querySelector('link[href$="/__ms-l3/layout.css"]');
+    const play = document.querySelector('[data-uia="play-button"]');
+    window.__l3SheetAtBody = { sheet: link !== null && link.sheet !== null, playWidth: play === null ? null : play.getBoundingClientRect().width };
+  }).observe(document, { childList: true, subtree: true });
+})()`;
+
+// Holds back the answer for the sheet, so the sheet always comes after the HTML. It adds latency; the test does not wait on this time.
+function delaySheet(cdp: EdgeRun['cdp'], delayMs: number): void {
+  const send = cdp.send.bind(cdp);
+  cdp.send = async (method, params, options) => {
+    const headers = (params as { responseHeaders?: Array<{ value: string }> } | undefined)?.responseHeaders;
+    if (method === 'Fetch.fulfillRequest' && headers?.[0]?.value.startsWith('text/css')) await new Promise((done) => setTimeout(done, delayMs));
+    return send(method, params, options);
+  };
+}
+
 // The fixture with one image and two frames added: one on the origin of the service, one on another origin.
 function withResources(html: string): string {
   const extra = `<img id="probe-image" src="${SERVICE_IMAGE}"><iframe id="probe-frame-a" src="${SERVICE_FRAME}"></iframe><iframe id="probe-frame-b" src="${FOREIGN_FRAME}"></iframe>`;
@@ -79,6 +100,20 @@ describe('L3 harness: the fixture under the origin of the service', () => {
     await run.close();
     expect(edgeProcessesOf(runDir)).toEqual([]);
     expect(existsSync(runDir)).toBe(false);
+  });
+
+  // 4.26: the sheet comes through `Fetch`, later than the HTML. A body without the layout gives the runtime a play button of width 0.
+  it('parses the body of the fixture only after its sheet applies', async () => {
+    run = await launchEdge({ tempRoot: newRoot() });
+    delaySheet(run.cdp, 500);
+    await run.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: SHEET_AT_BODY_PROBE });
+    await run.openFixture({ driver: 'netflix', file: 'modal.html', fixturesDir: REPO_FIXTURES });
+
+    const atBody = await run.cdp.evaluate('window.__l3SheetAtBody');
+    expect(atBody).toMatchObject({ sheet: true });
+    // `null`: the parser did not reach the button yet. Else the sheet already gives it its width.
+    expect([null, 120]).toContain(atBody.playWidth);
+    expect(run.errors).toEqual([]);
   });
 
   it('starts every Edge with port 0 and the flags of AD-1 without a kiosk', async () => {
@@ -289,9 +324,9 @@ describe('L3 harness: the sources agree with the host', () => {
     );
   });
 
-  it('puts the link of the sheet before the first body, in any case, or at the start', () => {
-    const link = '<link rel="stylesheet" href="https://x.test/__ms-l3/layout.css">';
-    expect(withLayoutLink('<html><BODY a>x</BODY>', 'https://x.test/__ms-l3/layout.css')).toBe(`<html>${link}<BODY a>x</BODY>`);
-    expect(withLayoutLink('<p>x</p>', 'https://x.test/__ms-l3/layout.css')).toBe(`${link}<p>x</p>`);
+  it('puts the link of the sheet and the script that waits for it before the first body, in any case, or at the start', () => {
+    const head = '<link rel="stylesheet" href="https://x.test/__ms-l3/layout.css"><script>/* L3: the parser waits here for the sheet */</script>';
+    expect(withLayoutLink('<html><BODY a>x</BODY>', 'https://x.test/__ms-l3/layout.css')).toBe(`<html>${head}<BODY a>x</BODY>`);
+    expect(withLayoutLink('<p>x</p>', 'https://x.test/__ms-l3/layout.css')).toBe(`${head}<p>x</p>`);
   });
 });
