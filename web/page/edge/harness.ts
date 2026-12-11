@@ -13,16 +13,19 @@
 // The page gets the sheet `fixtures/layout.css` of the driver through `Fetch` at `<origin>/__ms-l3/layout.css`: only size and place.
 // The HTML files come from `fixtures/` of the driver, or from the folder in `MS_FIXTURE_DIR` when the variable is set (AD-19, "fresh dump", ticket 4.5);
 // the sheet stays the one of the repo, so one sheet works for the fixtures of the repo and for a fresh dump.
+// `openShell` (ticket 4.18) gives the page the BUILT Shell (`web/shell/dist`) through the same `Fetch` gate, under the helper origin
+// `https://shell.l3.invalid`, at 1920x1080 and scale 1; the test brings its own bridge script and no page bundle runs in that document.
 //
 // The harness waits for an event or for a state (the port file, `/json/list`, `Page.loadEventFired`, the `exit` of the process, the list
 // of the processes of the profile), each with an upper limit, never for a fixed time as the condition (DW-463).
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Cdp, selectPageTarget } from '../../../tools/cdp.mjs';
 import type { DispatchKeyParams, HostLiterals } from '../../contracts/host-literals';
+import { STAGE_HEIGHT, STAGE_WIDTH } from '../../shell/src/stage';
 
 export interface EdgeLaunchOptions {
   /** The path of `msedge.exe`. Without it, the first existing one of `edgeCandidates()`. */
@@ -47,6 +50,13 @@ export interface OpenFixtureOptions {
   edit?: (html: string) => string;
   /** The folder with the fixture files and `layout.css`. Default: the HTML from `fixtureSource(driver)`, the sheet from `fixtures/` of the driver. */
   fixturesDir?: string;
+}
+
+export interface OpenShellOptions {
+  /** The folder of the built Shell. Default: `web/shell/dist` (`npm run build:shell`). */
+  dir?: string;
+  /** The script that runs in the document before the Shell: it gives the Shell its `window.chrome.webview` (the transport of the host is not part of L3). */
+  bridge: string;
 }
 
 /** An envelope that the page sent through the binding, as the page wrote it (parsed). */
@@ -103,6 +113,12 @@ export interface EdgeRun {
   /** The key of every `trustedKey` message that is not on the list of the host. No input is sent for it. */
   rejectedKeys: string[];
   openFixture(options: OpenFixtureOptions): Promise<string>;
+  /**
+   * Opens the built Shell: its files come through `Fetch.fulfillRequest` under `SHELL_ORIGIN` (any other request fails), the window is
+   * `STAGE_WIDTH` x `STAGE_HEIGHT` at scale 1, `bridge` runs before the Shell, and the page bundle is not registered. A folder with no
+   * `index.html` is an error before any CDP command. Returns the address of the document.
+   */
+  openShell(options: OpenShellOptions): Promise<string>;
   /** The first message (also one that came before the call) for which `predicate` is true. Wakes on a message; fails at the limit. */
   waitMessage(predicate: (message: PageMessage) => boolean, timeoutMs?: number): Promise<PageMessage>;
   /** Sends an envelope like the host: one `Runtime.evaluate`. Returns the value of the expression (the result of the page: `handled`, ...). */
@@ -132,6 +148,19 @@ export const DELIVER_EVENT = '__msDeliver';
 export const PAGE_CONFIG_PARAMETER = '__msPageConfig';
 /** The sheet of the fixtures: the page asks for it at this path under the origin of the fixture (AD-19). */
 export const LAYOUT_PATH = '/__ms-l3/layout.css';
+/** The helper origin of the built Shell (`.invalid`, RFC 6761: it never resolves, so a request that skipped `Fetch` would reach no network). */
+export const SHELL_ORIGIN = 'https://shell.l3.invalid';
+/** The folder of the built Shell, as `npm run build:shell` writes it. */
+export const SHELL_DIR = fileURLToPath(new URL('../../shell/dist/', import.meta.url));
+/** The files of the built Shell that are served, by extension, with their types (the list of `tools/check-shell-long-title.ps1`). */
+export const SHELL_TYPES: Readonly<Record<string, string>> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.svg': 'image/svg+xml',
+};
 
 /** The folder in `MS_FIXTURE_DIR`, resolved from the working folder; `null` when the variable is unset, empty or only spaces. Read at each call, never at import. */
 export function fixtureEnvDir(): string | null {
@@ -214,6 +243,41 @@ export function readRuntimeSource(path: string = RUNTIME_FILE): string {
   return readFileSync(path, 'utf8');
 }
 
+/** `index.html` of the built Shell. A missing file is an error that names the file and the command, never a skip. */
+export function readShellIndex(dir: string = SHELL_DIR): string {
+  const path = join(dir, 'index.html');
+  if (!existsSync(path)) throw new Error(`index.html of the built Shell not found: ${path}; run \`npm run build:shell\` in web/`);
+  return readFileSync(path, 'utf8');
+}
+
+/**
+ * The file of the folder that answers a request of the main session, or `null` (the request then fails). Only the origin `SHELL_ORIGIN`
+ * is served; `/` is `index.html`; the file must lie in the folder, exist and have an extension of `SHELL_TYPES`.
+ */
+export function shellFileFor(url: string, dir: string = SHELL_DIR): string | null {
+  let parsed: URL;
+  let relative: string;
+  try {
+    parsed = new URL(url);
+    relative = decodeURIComponent(parsed.pathname);
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== SHELL_ORIGIN) return null;
+  relative = relative.replace(/^\/+/, '');
+  if (relative === '') relative = 'index.html';
+  const root = resolve(dir);
+  const file = resolve(root, relative);
+  // Windows paths do not care about case; a file outside the folder (`..`, a backslash, a drive) never matches.
+  if (!file.toLowerCase().startsWith(root.toLowerCase() + (root.endsWith(sep) ? '' : sep))) return null;
+  if (!Object.hasOwn(SHELL_TYPES, extname(file).toLowerCase())) return null;
+  try {
+    return statSync(file).isFile() ? file : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The script of `Page.addScriptToEvaluateOnNewDocument`: the same text as `BrowserLaunch.BuildInitScript`, with the pointer policy `blocked`. */
 export function buildInitScript(runtimeSource: string, { service, driverVersion }: { service: string; driverVersion: string | null }): string {
   const config = JSON.stringify({ binding: BINDING_NAME, deliverEvent: DELIVER_EVENT, service, driverVersion, pointer: 'blocked' });
@@ -261,6 +325,8 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   const loadWaiters: Array<() => void> = [];
   // `sheetUrl` and `css`: the sheet of the fixture; `css` is null when the folder has no `layout.css` (the request then fails).
   let fixture: { url: string; body: string; sheetUrl: string; css: string | null } | null = null;
+  // The built Shell of `openShell`: its folder; `fixture` and `shell` are never both set.
+  let shell: { dir: string } | null = null;
   let initScriptId: string | null = null;
   let cdp: any = null;
   let gateOpen = false;
@@ -420,7 +486,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     // Listeners first, before the command that the events answer.
     cdp.on('Fetch.requestPaused', (params: any, sessionId?: string) => {
       // Two requests of the page get an answer: the document of the fixture and, when the folder has one, its sheet.
-      const served =
+      let served: { type: string; text: string } | { type: string; bytes: Buffer } | null =
         sessionId !== undefined || fixture === null
           ? null
           : params.resourceType === 'Document' && params.request.url === fixture.url
@@ -428,6 +494,17 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
             : params.resourceType === 'Stylesheet' && params.request.url === fixture.sheetUrl && fixture.css !== null
               ? { type: 'text/css; charset=utf-8', text: fixture.css }
               : null;
+      // The built Shell: a file of its folder under the helper origin, for the main session only; any other request fails.
+      if (sessionId === undefined && shell !== null) {
+        const file = shellFileFor(params.request.url, shell.dir);
+        if (file !== null) {
+          try {
+            served = { type: SHELL_TYPES[extname(file).toLowerCase()]!, bytes: readFileSync(file) };
+          } catch (error) {
+            errors.push(`read ${file}: ${message(error)}`);
+          }
+        }
+      }
       requests.push({ url: params.request.url, resourceType: params.resourceType, sessionId, decision: served !== null ? 'fulfill' : 'fail' });
       const call =
         served !== null
@@ -437,7 +514,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
                 requestId: params.requestId,
                 responseCode: 200,
                 responseHeaders: [{ name: 'Content-Type', value: served.type }],
-                body: Buffer.from(served.text, 'utf8').toString('base64'),
+                body: ('bytes' in served ? served.bytes : Buffer.from(served.text, 'utf8')).toString('base64'),
               },
               callLimit,
             )
@@ -541,14 +618,25 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       const edited = edit === undefined ? original : edit(original);
       const body = withLayoutLink(edited, sheetUrl);
       fixture = { url: fixtureUrl, body, sheetUrl, css: existsSync(sheetFile) ? readFileSync(sheetFile, 'utf8') : null };
+      shell = null;
       // The script of the page runs in every new document, as in the host; the one of an earlier open of this run goes first,
       // so the runtime is never started twice in a document.
-      if (initScriptId !== null) {
-        await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: initScriptId }, callLimit);
-        initScriptId = null;
-      }
+      await dropInitScript();
       const source = buildInitScript(runtimeSource, { service: manifest.service, driverVersion: manifest.driverVersion });
       initScriptId = (await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source }, callLimit)).identifier as string;
+      await navigateAndLoad(fixture.url);
+      return body;
+    };
+
+    // The script of an earlier open (the bundle of a fixture or the bridge of a Shell) goes first, so no document gets two of them.
+    const dropInitScript = async (): Promise<void> => {
+      if (initScriptId === null) return;
+      await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: initScriptId }, callLimit);
+      initScriptId = null;
+    };
+
+    // `Page.navigate`, then the wait for `Page.loadEventFired` of the main frame (an event, with a limit) and for the calls of the harness.
+    const navigateAndLoad = async (url: string): Promise<void> => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const wake = (): void => {
         clearTimeout(timer);
@@ -566,7 +654,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       });
       loaded.catch(() => {});
       try {
-        const navigation = await cdp.send('Page.navigate', { url: fixture.url }, callLimit);
+        const navigation = await cdp.send('Page.navigate', { url }, callLimit);
         if (navigation.errorText) throw new Error(`Page.navigate failed: ${navigation.errorText}`);
       } catch (error) {
         // No load comes for a failed navigation: drop the waiter and its timer, so a later load does not wake it.
@@ -577,7 +665,21 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       }
       await loaded;
       await settle();
-      return body;
+    };
+
+    const openShell = async ({ dir = SHELL_DIR, bridge }: OpenShellOptions): Promise<string> => {
+      // The folder is checked before any CDP command: a missing build is a failure that names the command, never a skip.
+      readShellIndex(dir);
+      fixture = null;
+      shell = { dir };
+      // The bundle of an earlier `openFixture` (or the bridge of an earlier `openShell`) is dropped: the Shell has no page bundle in the product.
+      await dropInitScript();
+      // The stage of the Shell at scale 1, so `.stage` does not scale what the test measures.
+      await cdp.send('Emulation.setDeviceMetricsOverride', { width: STAGE_WIDTH, height: STAGE_HEIGHT, deviceScaleFactor: 1, mobile: false }, callLimit);
+      initScriptId = (await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: bridge }, callLimit)).identifier as string;
+      const url = `${SHELL_ORIGIN}/index.html`;
+      await navigateAndLoad(url);
+      return url;
     };
 
     const waitTargetClosed = (targetId: string, timeoutMs = limits.targetTimeoutMs): Promise<void> =>
@@ -647,7 +749,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       return { id, result: await deliver({ v: 1, type: 'action', id, payload: { key, repeat } }) };
     };
 
-    return { cdp, args, port, profileDir, runDir, version, pid: child.pid as number, requests, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, waitMessage, deliver, sendAction, settle, waitTargetClosed, close };
+    return { cdp, args, port, profileDir, runDir, version, pid: child.pid as number, requests, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, openShell, waitMessage, deliver, sendAction, settle, waitTargetClosed, close };
   } catch (error) {
     try {
       await close();
