@@ -3,14 +3,14 @@ title: 'Strażnik wywołania siedmiu przypadków Edge i test przełącznika -Edg
 type: feature
 ticket: '20'
 created: '2026-12-11'
-status: in-review
+status: built
 baseline_revision: 'b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -107,6 +107,29 @@ Dev 4.20, ALDER, 2026-12-11. Kod: commit `e8a1f1ff` (tylko `tools/check-checks-m
 
 ## Review Triage Log
 
+### 2026-12-11 — Review pass
+- verdicts: 20 findings — high 0, medium 0, low 13, false 7, maybe-false 0
+- findings:
+  - `[low]` `[reject]` (blind-hunter 1) Reachability not checked: an `exit`, `return` or `throw` before the main call keeps the call "present" but it never runs — prawdziwe, ale mało prawdopodobne; poprawka to analiza przepływu sterowania (więcej niż bezpośrednia poprawka), a decyzja planu (Design Notes) to reguła ścisła bez analizy przepływu. Ograniczenie opisane w pomocy (patrz wiersz o pomocy).
+  - `[low]` `[patch]` (blind-hunter 2) `$EdgeOnly` condition match ignores `script:`/`global:`/`local:` prefixes, unlike the `$NoDesktop` match — fałszywa czerwień dla `$script:EdgeOnly`; poprawka: ten sam `-replace '^(script|global|local):'` i próba `clean-scoped-edge-only` (commit `ad4404b1`).
+  - `[low]` `[patch]` (blind-hunter 3a) Probes `removed`, `two-calls`, `own-source-removed` match on the rule name, which every problem text has — poprawka: dopasowanie `the main block has 0 call(s)` / `has 2 call(s)`; to samo w `no-edge-only-call` (`the branch if ($EdgeOnly) has 0 call(s)`) (commit `ad4404b1`).
+  - `[low]` `[patch]` (blind-hunter 3b) `Get-EdgeCallProblems` is called twice per probe — poprawka: jeden wynik użyty do tekstu i liczby (commit `ad4404b1`).
+  - `[low]` `[patch]` (blind-hunter 4) Probe coverage incomplete (switch, two calls in the `-EdgeOnly` branch, negated condition) — dodane próby `in-switch`, `two-edge-only-calls`, `edge-only-negated`, `clean-scoped-edge-only`; pętla `while` i `elseif` nie dodane (ta sama gałąź kodu co `in-loop` i `edge-only-with-else`) (commit `ad4404b1`).
+  - `[low]` `[patch]` (blind-hunter 5) The own-source mutation assumes the main call is the last call in the text — poprawka: mutacja `own-source-removed` wymaga tekstu `the main block has 0 call(s)`, więc usunięcie wywołania `-EdgeOnly` zamiast głównego dałoby czerwień (commit `ad4404b1`).
+  - `[low]` `[reject]` (blind-hunter 6) The child run of `-EdgeOnly` has no timeout of its own, and Edge now runs twice per run — brak limitu to wzór wszystkich dzieci tego pliku; zawieszenie ogranicza limit kroku bramki (`-StepTimeoutMinutes`); koszt drugiego biegu Edge jest decyzją `(auto)` w Design Notes (ok. +8 s).
+  - `[false]` `[reject]` (blind-hunter 7) `All module cases passed.` compared without `Trim()` — bieg 5.1 i 7 daje linię dokładnie bez białych znaków (zielone biegi 2, 3, 8); `Trim()` w sąsiednim przypadku dotyczy wciętej linii `msedge.exe not found`.
+  - `[false]` `[reject]` (blind-hunter 8) The no-Edge environment may not be restored before the real-Edge child — blok `finally` przywraca `ProgramFiles`, `ProgramFiles(x86)` i `LOCALAPPDATA` przed nowym przypadkiem; dowód: zielony `edge-only-runs-the-seven-cases` z prawdziwym Edge.
+  - `[low]` `[patch]` (blind-hunter 9) Header docs incomplete: no statement of what the rule cannot find — dopisane zdanie: reguła czyta położenie wywołań, nie przepływ sterowania; `exit`, `return` i `throw` przed wywołaniem głównym nie są wykrywane (commit `ad4404b1`). Reszta uwagi (akapit `-NoDesktop`) bez zmian: akapit już mówi, że 7 przypadków Edge biegnie jak inne, a nowy przypadek ma własny opis.
+  - `[low]` `[reject]` (edge-case-hunter 1) `exit`/`return`/`throw` before the main call — duplikat wiersza blind-hunter 1, ta sama decyzja.
+  - `[low]` `[reject]` (edge-case-hunter 2) A second function named `Invoke-EdgeHeadlessCases` could shadow the real one — mało prawdopodobne; wymaga celowego dodania drugiej definicji, a poprawka to nowa reguła o definicjach (więcej niż bezpośrednia poprawka).
+  - `[low]` `[reject]` (edge-case-hunter 3) The `-EdgeOnly` child has no timeout — duplikat wiersza blind-hunter 6.
+  - `[low]` `[patch]` (edge-case-hunter 4) `$script:EdgeOnly` classified as other — duplikat wiersza blind-hunter 2, ta sama poprawka.
+  - `[false]` `[reject]` (intent-alignment a) "Top level of the main block" is widened to the body of a `try` — to decyzja `(auto)` planu (Design Notes) i prawdziwe wywołanie stoi w ciele `try`; ścisłe odczytanie odrzuciłoby plik w obecnym kształcie.
+  - `[false]` `[reject]` (intent-alignment b) The guard checks the AST, not what the run prints — zakres ticketu mówi "nowy przypadek AST"; mutacja na dysku (AC 2) pokazuje czerwień na poziomie linii `CASE` i kodu wyjścia.
+  - `[false]` `[reject]` (intent-alignment c) The `-EdgeOnly` test needs a real Edge and Edge runs twice per run — decyzja `(auto)` w Design Notes (AD-18, AD-19, koszt ok. +8 s); brak Edge to `CASE FAIL`, nie SKIP, zgodnie z AD-19.
+  - `[false]` `[reject]` (intent-alignment d) The rule for the `-EdgeOnly` branch is stricter than the scope text — to ten sam wybór ścisłej reguły (Design Notes); poluzowanie daje drogę do ukrycia wywołania.
+  - `[false]` `[reject]` (intent-alignment e) Verify (3) and (4) concern the whole gate, outside this one file — granica `Never` zakazuje zmian `run-gates.ps1` i map; bramka nie zna nazw przypadków; dowód: gate exit 0 i logi kroków (Verification).
+  - `[low]` `[patch]` (intent-alignment f) The main call is the last call by offset, a layout assumption — ta sama poprawka co blind-hunter 5 (commit `ad4404b1`).
 ## Design Notes
 
 - Decision (2026-12-11 (auto), Plan 4.20): „najwyższy poziom bloku głównego” to `EndBlock` skryptu albo ciało `try` na tym poziomie (także zagnieżdżone ciała `try`). Powód: dzisiejsze wywołanie `:1910` stoi w ciele `try` z `:1097`, a ciało `try` biegnie zawsze. `catch` i `finally` się nie liczą: `catch` biegnie tylko po błędzie, a w `finally` wywołanie biegłoby po sprzątaniu.
@@ -160,7 +183,7 @@ Dev 4.20, ALDER, 2026-12-11. Kod: commit `e8a1f1ff` (tylko `tools/check-checks-m
 
 ## Auto Run Result
 
-status: in-review. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4`, 2026-12-11.
+Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4`, 2026-12-11.
 
 - Plan sprawdzony wobec standardu „Ready for Development”: każde zadanie ma plik i akcję; kolejność: reguła, przypadek `-EdgeOnly`, pomoc, zapis; AC w Given/When/Then na liniach `CASE`, kodach wyjścia i wyjściu bramki; bez TBD. Jedna naprawa: zadanie zapisu dostało ścieżkę pliku planu.
 - Źródło sprawdzone wobec retro (R1, D1, D15): jedyne wywołanie w zwykłym biegu `:1910` w ciele `try` `:1097`; wywołanie `-EdgeOnly` `:444`; `edge-cases-never-skip` czyta tylko ciało funkcji (`:474-504`); bieg `-EdgeOnly` z Edge nie jest przypadkiem (komentarz `:1828-1830`).
