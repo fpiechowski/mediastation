@@ -3,7 +3,7 @@ title: 'Harness L3: pokrycie z plików otwartych i zdjęcie metryk po openShell'
 type: bugfix
 ticket: '23'
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: '7b9e4541783504b8d974ad69c2a148cf2bc4c5df'
 route: full
 route_source: pinned

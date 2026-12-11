@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-110"
 remote: "nimbalyst://MED-110"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Harness L3: pokrycie z plików otwartych i zdjęcie metryk po openShell
