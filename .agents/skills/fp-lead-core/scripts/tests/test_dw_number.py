@@ -145,6 +145,64 @@ class DwNumberGitTest(unittest.TestCase):
             dw.main(["--deferred", str(self.dir / "DEFERRED-WORK.md"), "--dry-run"])
         self.assertEqual(json.loads(buf.getvalue())["kept"], ["DW-NEW-retro-1"])
 
+    def out(self, *args):
+        return subprocess.run(["git", "-C", str(self.dir), *args], check=True, capture_output=True).stdout.decode()
+
+    def run_commit(self, message, *extra):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = dw.main(["--deferred", str(self.deferred), "--commit", message, *extra, str(self.dir / "plan.md")])
+        return code, json.loads(buf.getvalue())
+
+    def test_commit_takes_only_the_changed_files(self):
+        # dd21502e: an untracked file next to a changed one went into the DW commit.
+        (self.dir / ".template.md").write_bytes(b"untracked\n")
+        (self.dir / "staged.md").write_bytes(b"staged\n")
+        self.git("add", "staged.md")
+        merge = self.out("rev-parse", "HEAD").strip()
+        code, out = self.run_commit("chore(dw): number the DW entries of 3.30")
+        self.assertEqual(code, 0)
+        self.assertEqual(out["commit"], self.out("rev-parse", "HEAD").strip())
+        self.assertEqual(self.out("rev-parse", "HEAD^1").strip(), merge)
+        self.assertEqual(sorted(self.out("show", "--name-only", "--format=", "HEAD").split()),
+                         ["deferred-work.md", "plan.md"])
+        self.assertEqual(self.out("log", "-1", "--format=%s"), "chore(dw): number the DW entries of 3.30\n")
+        status = self.out("status", "--porcelain").splitlines()
+        self.assertIn("?? .template.md", status)
+        self.assertIn("A  staged.md", status)
+        self.assertNotIn(" M deferred-work.md", status)
+
+    def test_commit_with_nothing_changed_makes_no_commit(self):
+        self.run_commit("first")
+        head = self.out("rev-parse", "HEAD").strip()
+        code, out = self.run_commit("second")
+        self.assertEqual((code, out["changed"], out["commit"]), (0, [], None))
+        self.assertEqual(self.out("rev-parse", "HEAD").strip(), head)
+
+    def test_a_failed_commit_exits_non_zero_and_says_why(self):
+        hook = self.dir / ".git" / "hooks" / "pre-commit"
+        hook.write_bytes(b"#!/bin/sh\necho refused >&2\nexit 1\n")
+        hook.chmod(0o755)
+        self.git("config", "core.hooksPath", str(hook.parent))
+        code, out = self.run_commit("chore(dw): x")
+        self.assertEqual(code, 2)
+        self.assertIsNone(out["commit"])
+        self.assertIn("refused", out["commit_error"])
+        self.assertEqual(out["numbered"], {"DW-NEW-3.30-1": "DW-450"})
+
+    def test_commit_refuses_dry_run_and_an_empty_message(self):
+        with self.assertRaises(SystemExit):
+            self.run_commit("x", "--dry-run")
+        with self.assertRaises(SystemExit):
+            self.run_commit("  ")
+        self.assertIn(b"DW-NEW-3.30-1", self.deferred.read_bytes())
+
+    def test_without_commit_nothing_is_committed_and_no_commit_key(self):
+        head = self.out("rev-parse", "HEAD").strip()
+        out = self.run_cli()
+        self.assertNotIn("commit", out)
+        self.assertEqual(self.out("rev-parse", "HEAD").strip(), head)
+
 
 class DwNumberNoRepoTest(unittest.TestCase):
     def test_a_file_outside_git_has_no_base(self):
@@ -157,6 +215,14 @@ class DwNumberNoRepoTest(unittest.TestCase):
             out = json.loads(buf.getvalue())
             self.assertEqual(out["numbered"], {"DW-NEW-1.1-1": "DW-2"})
             self.assertEqual(out["no_base"], [str(deferred)])
+
+    def test_commit_outside_git_is_refused_before_any_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            deferred = Path(tmp) / "deferred-work.md"
+            deferred.write_bytes(b"### DW-1: a\n\n### DW-NEW-1.1-1: b\n")
+            with self.assertRaises(SystemExit):
+                dw.main(["--deferred", str(deferred), "--commit", "x"])
+            self.assertIn(b"DW-NEW-1.1-1", deferred.read_bytes())
 
 
 if __name__ == "__main__":
