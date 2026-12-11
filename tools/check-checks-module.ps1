@@ -89,9 +89,11 @@
         once in the body of the if ($EdgeOnly) branch, and nowhere else (AST, Get-EdgeCallProblems). The same rule on short sources and on two copies of this script in memory (the main call removed, the main call
         in `if (-not $NoDesktop)`) finds the problems; a call in a catch, a finally, a function, a script block or a loop is one too. The rule reads where the calls stand, not the control flow: an exit, a return or a throw before the main call is not found. `edge-only-runs-the-seven-cases` (ticket 4.20): a child of this edition
         with -EdgeOnly and the real headless Edge ends with 0, prints `CASE PASS <case>` for each of the 7 names (and no other CASE line) and the line `All module cases passed.`; with no msedge.exe it is a FAIL.
-      - `select-cdp-page-target-*` (ticket 4.6, DW-409): Select-CdpPageTarget on lists like `/json/list`: `about:blank` wins over `edge://sync-confirmation-dialog/` and over a page of a site;
-        without it the first page that is neither `edge://` nor `devtools://` wins; a target that is not of the type `page` and a `url` that is no string never win; the list as JSON text after
-        ConvertFrom-Json gives the same target; a list with no such page, `@()` and $null throw with the number of targets. `edge-cases-list` (always runs): each case of $deferredEdgeCases is in
+      - `select-cdp-page-target-*` (ticket 4.6, DW-409; the table since ticket 4.21): Select-CdpPageTarget on each row of tools/fixtures/cdp-targets.json, the table that tools/cdp.test.mjs
+        runs on selectPageTarget. `select-cdp-page-target-<name of the row>`: a row with `expect` gives the target of that id, with its webSocketDebuggerUrl; a row with `error` gives no
+        target and an error whose message holds that text. `select-cdp-page-target-table`: the file reads, it has a row, the names are unique and match ^[a-z0-9-]+$, each row has `targets`
+        (null or a list) and exactly one of `expect` (the id of one target of the row) and `error`, and one row has `targets` null; no file or bad JSON is a FAIL of this case and the script
+        runs on. `select-cdp-page-target-from-json`: a list as JSON text after ConvertFrom-Json gives the same target. `edge-cases-list` (always runs): each case of $deferredEdgeCases is in
         $edgeHeadlessCases, and each case of $edgeHeadlessCases has a `Report -Name '<case>'` call (AST).
       - `write-case-result-*` (ticket 3.4, AD-20): Write-CaseResult prints `CASE PASS <case>`, `CASE FAIL <case>` (the detail in the indented lines under it) and `CASE SKIP <case>: <reason>`; it throws and prints nothing for a SKIP without a reason, a reason with PASS or FAIL or with a colon, a bad name, a bad result, a detail with PASS or SKIP and a second line of one case (-Ledger).
       - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
@@ -1871,27 +1873,50 @@ try {
         Report -Name "fetch-paused-action-$name" -Ok ($action -ceq $case[2]) -Detail "$($case[0]) as $($case[1]): $action, expected $($case[2])"
     }
 
-    # Ticket 4.6 (DW-409): the one choice of the page target (the rule of selectPageTarget in tools/cdp.mjs).
-    function New-CdpTarget { param([string]$Type = 'page', $Url = 'about:blank', [string]$Id = '') $t = [ordered]@{ id = $Id; type = $Type; title = ''; webSocketDebuggerUrl = "ws://127.0.0.1:1/devtools/page/$Id" }; if ($null -ne $Url) { $t.url = $Url }; return [pscustomobject]$t }
-    $syncTarget = New-CdpTarget -Url 'edge://sync-confirmation-dialog/' -Id 'sync'
-    $blankTarget = New-CdpTarget -Url 'about:blank' -Id 'blank'
-    $siteTarget = New-CdpTarget -Url 'https://a.example/' -Id 'site'
-    $pickCases = [ordered]@{
-        'sync-dialog-and-blank' = @{ targets = @($syncTarget, $blankTarget); expect = 'blank' }
-        'blank-wins-over-a-site' = @{ targets = @($siteTarget, $blankTarget); expect = 'blank' }
-        'no-blank-skips-devtools-and-edge' = @{ targets = @((New-CdpTarget -Url 'devtools://devtools/x' -Id 'devtools'), (New-CdpTarget -Url 'edge://newtab/' -Id 'newtab'), $siteTarget); expect = 'site' }
-        'other-types-do-not-count' = @{ targets = @((New-CdpTarget -Type 'background_page' -Url 'chrome-extension://abc/bg.html' -Id 'bg'), (New-CdpTarget -Type 'service_worker' -Url 'chrome-extension://abc/sw.js' -Id 'sw'), $blankTarget); expect = 'blank' }
-        'a-blank-of-another-type-does-not-win' = @{ targets = @((New-CdpTarget -Type 'iframe' -Url 'about:blank' -Id 'frame'), $siteTarget); expect = 'site' }
-        'the-type-has-a-case' = @{ targets = @((New-CdpTarget -Type 'Page' -Url 'about:blank' -Id 'upper'), $siteTarget); expect = 'site' }
-        'url-is-no-string' = @{ targets = @((New-CdpTarget -Url $null -Id 'nourl'), (New-CdpTarget -Url 'https://b.example/' -Id 'b')); expect = 'b' }
-        'the-test-page-after-navigations' = @{ targets = @($syncTarget, (New-CdpTarget -Url 'https://slow-check.mediastation.invalid/y' -Id 'test')); expect = 'test' }
+    # Ticket 4.6 (DW-409), ticket 4.21: the one choice of the page target. The cases are the table tools/fixtures/cdp-targets.json, the same one that
+    # tools/cdp.test.mjs runs on selectPageTarget of tools/cdp.mjs. ConvertFrom-Json gives $null for "targets": null and an empty array for [] in both editions.
+    $targetRows = @()
+    $tableProblems = @()
+    try {
+        $table = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\cdp-targets.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $targetRows = @($table.cases | Where-Object { $null -ne $_ })
     }
-    foreach ($name in $pickCases.Keys) {
-        $case = $pickCases[$name]
+    catch { $tableProblems += "the table cannot be read: $($_.Exception.Message)" }
+    if ($targetRows.Count -eq 0) { $tableProblems += 'the table has no case' }
+    $seenNames = @{}
+    $nullRows = 0
+    $runRows = @()
+    foreach ($row in $targetRows) {
+        $name = [string]$row.name
+        $fields = @($row.PSObject.Properties.Name)
+        if ($name -cnotmatch '^[a-z0-9-]+$') { $tableProblems += "bad name '$name'"; continue }
+        if ($seenNames.ContainsKey($name)) { $tableProblems += "the name '$name' is twice"; continue }
+        $seenNames[$name] = $true
+        $runRows += $row
+        if ($fields -cnotcontains 'targets' -or ($null -ne $row.targets -and $row.targets -isnot [array])) { $tableProblems += "${name}: 'targets' is neither null nor a list" }
+        elseif ($null -eq $row.targets) { $nullRows++ }
+        if (($fields -ccontains 'expect') -eq ($fields -ccontains 'error')) { $tableProblems += "${name}: not exactly one of 'expect' and 'error'" }
+        elseif ($fields -ccontains 'expect') {
+            if (@($row.targets | Where-Object { $null -ne $_ -and $_.id -ceq $row.expect }).Count -ne 1) { $tableProblems += "${name}: 'expect' is not the id of one target" }
+        }
+        elseif ($row.error -isnot [string] -or $row.error -eq '') { $tableProblems += "${name}: 'error' is no text" }
+    }
+    if ($targetRows.Count -gt 0 -and $nullRows -eq 0) { $tableProblems += "no row with 'targets': null" }
+    Report -Name 'select-cdp-page-target-table' -Ok ($tableProblems.Count -eq 0) -Detail ($tableProblems -join '; ')
+    foreach ($row in $runRows) {
         $picked = $null
         $pickError = ''
-        try { $picked = Select-CdpPageTarget -Targets $case.targets } catch { $pickError = $_.Exception.Message }
-        Report -Name "select-cdp-page-target-$name" -Ok ($null -ne $picked -and $picked.id -ceq $case.expect -and $picked.webSocketDebuggerUrl -ceq "ws://127.0.0.1:1/devtools/page/$($case.expect)") -Detail "picked '$($picked.id)', expected '$($case.expect)', error '$pickError'"
+        try { $picked = Select-CdpPageTarget -Targets $row.targets } catch { $pickError = $_.Exception.Message }
+        if (@($row.PSObject.Properties.Name) -ccontains 'expect') {
+            $wanted = @($row.targets | Where-Object { $null -ne $_ -and $_.id -ceq $row.expect })
+            $ok = $null -ne $picked -and $wanted.Count -eq 1 -and $picked.id -ceq $row.expect -and $picked.webSocketDebuggerUrl -ceq $wanted[0].webSocketDebuggerUrl
+            $detail = "picked '$($picked.id)', expected '$($row.expect)', error '$pickError'"
+        }
+        else {
+            $ok = $null -eq $picked -and $row.error -is [string] -and $row.error -ne '' -and $pickError.Contains($row.error)
+            $detail = "picked '$($picked.id)', error '$pickError', expected an error with '$($row.error)'"
+        }
+        Report -Name "select-cdp-page-target-$($row.name)" -Ok $ok -Detail $detail
     }
     # The list as the text of /json/list, parsed in this edition: the same target as for the objects (Windows PowerShell 5.1 gives the array as one object).
     $listText = '[{"id":"sync","type":"page","title":"","url":"edge://sync-confirmation-dialog/","webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/sync"},{"id":"bg","type":"background_page","title":"","url":"chrome-extension://abc/bg.html","webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/bg"},{"id":"blank","type":"page","title":"","url":"about:blank","webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/blank"}]'
@@ -1899,19 +1924,6 @@ try {
     $fromJsonError = ''
     try { $fromJson = Select-CdpPageTarget -Targets ($listText | ConvertFrom-Json) } catch { $fromJsonError = $_.Exception.Message }
     Report -Name 'select-cdp-page-target-from-json' -Ok ($null -ne $fromJson -and $fromJson.id -ceq 'blank' -and $fromJson.webSocketDebuggerUrl -ceq 'ws://127.0.0.1:1/devtools/page/blank') -Detail "picked '$($fromJson.id)', error '$fromJsonError'"
-    $noPageCases = [ordered]@{
-        'empty-list' = @{ targets = @(); message = '*no page target among 0 targets (0 of type page)*' }
-        'null' = @{ targets = $null; message = '*no page target among 0 targets (0 of type page)*' }
-        'only-other-types' = @{ targets = @((New-CdpTarget -Type 'background_page' -Url 'chrome-extension://abc/bg.html' -Id 'bg'), (New-CdpTarget -Type 'service_worker' -Url 'chrome-extension://abc/sw.js' -Id 'sw')); message = '*no page target among 2 targets (0 of type page)*' }
-        'only-edge-and-devtools-pages' = @{ targets = @($syncTarget, (New-CdpTarget -Url 'devtools://devtools/x' -Id 'devtools')); message = '*no page target among 2 targets (2 of type page)*' }
-    }
-    foreach ($name in $noPageCases.Keys) {
-        $case = $noPageCases[$name]
-        $picked = $null
-        $pickError = ''
-        try { $picked = Select-CdpPageTarget -Targets $case.targets } catch { $pickError = $_.Exception.Message }
-        Report -Name "select-cdp-page-target-refuses-$name" -Ok ($null -eq $picked -and $pickError -like $case.message) -Detail "picked '$($picked.id)', error '$pickError'"
-    }
 
     # Ticket 4.6 (DW-409): the port of --remote-debugging-port=0 is line 1 of DevToolsActivePort; a file that is absent or still being written gives no port.
     $portProfile = Join-Path $temp 'devtools-port'

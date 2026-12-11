@@ -50,14 +50,18 @@ export const CDP_MODES = Object.freeze(['fixture', 'account-read', 'account-manu
 
 // The choice of the page target (DW-409), the one rule for the tools. `targets` is the list of `/json/list` (or of `Target.getTargets`).
 // Only a target of `type: 'page'` counts. The target at `about:blank` wins. Without one, the first page whose URL is neither
-// `edge://` (such as `edge://sync-confirmation-dialog/` on a fresh profile of some Edge versions) nor `devtools://` wins. No such
-// page, or a `targets` that is no array, is an error: the caller must not guess a target. The PowerShell module of the checks
-// (`MediaStation.Checks.psm1`) gets the same rule in ticket 6 of epic-kontrakt-strony-headless; change both together.
+// `edge://` (such as `edge://sync-confirmation-dialog/` on a fresh profile of some Edge versions) nor `devtools://` wins. A `targets`
+// of null (or undefined) is an empty list, and a null item is no target and does not count. No such page, or another `targets` that is
+// no array, is an error: the caller must not guess a target. `Select-CdpPageTarget` of the PowerShell module of the checks
+// (`MediaStation.Checks.psm1`) has the same rule since ticket 4.6. The cases of both functions are one table,
+// `tools/fixtures/cdp-targets.json`: change the table and both functions together.
 export function selectPageTarget(targets) {
-  if (!Array.isArray(targets)) throw new Error(`cdp: the list of targets must be an array (got ${typeof targets})`);
-  const pages = targets.filter((target) => target?.type === 'page');
+  const list = targets ?? [];
+  if (!Array.isArray(list)) throw new Error(`cdp: the list of targets must be an array (got ${typeof list})`);
+  const all = list.filter((target) => target !== null && target !== undefined);
+  const pages = all.filter((target) => target.type === 'page');
   const found = pages.find((target) => target.url === 'about:blank') ?? pages.find((target) => typeof target.url === 'string' && !target.url.startsWith('edge://') && !target.url.startsWith('devtools://'));
-  if (found === undefined) throw new Error(`cdp: no page target among ${targets.length} targets (${pages.length} of type page)`);
+  if (found === undefined) throw new Error(`cdp: no page target among ${all.length} targets (${pages.length} of type page)`);
   return found;
 }
 

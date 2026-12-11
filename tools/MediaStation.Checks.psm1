@@ -1123,10 +1123,11 @@ function Get-CdpJson {
 }
 
 function Select-CdpPageTarget {
-    # The one choice of the page target of a CDP list (DW-409), the rule of selectPageTarget in tools/cdp.mjs: change both together. -Targets is the
-    # parsed `/json/list` (in both editions: an array, or its items). Only a target whose `type` is `page` counts (the case counts). The one whose `url` is
-    # `about:blank` wins. Without it the first whose `url` is a string and starts with neither `edge://` (the sync dialog of a fresh profile in Edge 158)
-    # nor `devtools://` wins. No such target, an empty list or $null is an error with the count of targets and of pages: the caller must not guess.
+    # The one choice of the page target of a CDP list (DW-409), the rule of selectPageTarget in tools/cdp.mjs. The cases of both functions are one table,
+    # tools/fixtures/cdp-targets.json: change the table and both functions together. -Targets is the parsed `/json/list` (in both editions: an array, or
+    # its items). Only a target whose `type` is `page` counts (the case counts). The one whose `url` is `about:blank` wins. Without it the first whose
+    # `url` is a string and starts with neither `edge://` (the sync dialog of a fresh profile in Edge 158) nor `devtools://` wins. $null is an empty list,
+    # and a $null item is no target and does not count. No such target is an error with the count of targets and of pages: the caller must not guess.
     # Returns the target object as it is, with its webSocketDebuggerUrl.
     param([object[]]$Targets)
     # ForEach-Object { $_ } unrolls a list that Windows PowerShell 5.1 passes as one object.

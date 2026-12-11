@@ -1,0 +1,139 @@
+{
+  "comment": "The cases of the choice of the page target (DW-409), the one table for both sides. Readers: tools/cdp.test.mjs (selectPageTarget of tools/cdp.mjs) and tools/check-checks-module.ps1 (Select-CdpPageTarget of tools/MediaStation.Checks.psm1). Rule of a change: a row states the wanted answer of both functions, so change the rule in both functions in the same commit. A row has 'name', 'targets' (null, or a list of targets and nulls) and one of 'expect' (the id of the chosen target) or 'error' (a text that the message of the error holds).",
+  "cases": [
+    {
+      "name": "sync-dialog-and-blank",
+      "targets": [
+        { "id": "sync", "type": "page", "url": "edge://sync-confirmation-dialog/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/sync" },
+        { "id": "blank", "type": "page", "url": "about:blank", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/blank" }
+      ],
+      "expect": "blank"
+    },
+    {
+      "name": "blank-wins-over-a-site",
+      "targets": [
+        { "id": "site", "type": "page", "url": "https://a.example/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/site" },
+        { "id": "blank", "type": "page", "url": "about:blank", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/blank" }
+      ],
+      "expect": "blank"
+    },
+    {
+      "name": "blank-first-then-a-site",
+      "targets": [
+        { "id": "blank", "type": "page", "url": "about:blank", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/blank" },
+        { "id": "site", "type": "page", "url": "https://www.netflix.com/browse", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/site" }
+      ],
+      "expect": "blank"
+    },
+    {
+      "name": "blank-wins-in-a-mixed-list",
+      "targets": [
+        { "id": "sync", "type": "page", "url": "edge://sync-confirmation-dialog/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/sync" },
+        { "id": "blank", "type": "page", "url": "about:blank", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/blank" },
+        { "id": "devtools", "type": "page", "url": "devtools://devtools/bundled/inspector.html", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/devtools" },
+        { "id": "bg", "type": "background_page", "url": "chrome-extension://x/bg.html", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/bg" },
+        { "id": "sw", "type": "service_worker", "url": "about:blank", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/sw" }
+      ],
+      "expect": "blank"
+    },
+    {
+      "name": "no-blank-skips-devtools-and-edge",
+      "targets": [
+        { "id": "devtools", "type": "page", "url": "devtools://devtools/x", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/devtools" },
+        { "id": "newtab", "type": "page", "url": "edge://newtab/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/newtab" },
+        { "id": "site", "type": "page", "url": "https://a.example/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/site" }
+      ],
+      "expect": "site"
+    },
+    {
+      "name": "the-first-site-wins",
+      "targets": [
+        { "id": "sync", "type": "page", "url": "edge://sync-confirmation-dialog/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/sync" },
+        { "id": "devtools", "type": "page", "url": "devtools://devtools/x", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/devtools" },
+        { "id": "a", "type": "page", "url": "https://example.test/a", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/a" },
+        { "id": "b", "type": "page", "url": "https://example.test/b", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/b" }
+      ],
+      "expect": "a"
+    },
+    {
+      "name": "other-types-do-not-count",
+      "targets": [
+        { "id": "bg", "type": "background_page", "url": "chrome-extension://abc/bg.html", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/bg" },
+        { "id": "sw", "type": "service_worker", "url": "chrome-extension://abc/sw.js", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/sw" },
+        { "id": "blank", "type": "page", "url": "about:blank", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/blank" }
+      ],
+      "expect": "blank"
+    },
+    {
+      "name": "a-blank-of-another-type-does-not-win",
+      "targets": [
+        { "id": "frame", "type": "iframe", "url": "about:blank", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/frame" },
+        { "id": "site", "type": "page", "url": "https://a.example/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/site" }
+      ],
+      "expect": "site"
+    },
+    {
+      "name": "the-type-has-a-case",
+      "targets": [
+        { "id": "upper", "type": "Page", "url": "about:blank", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/upper" },
+        { "id": "site", "type": "page", "url": "https://a.example/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/site" }
+      ],
+      "expect": "site"
+    },
+    {
+      "name": "url-is-no-string",
+      "targets": [
+        { "id": "nourl", "type": "page", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/nourl" },
+        { "id": "b", "type": "page", "url": "https://b.example/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/b" }
+      ],
+      "expect": "b"
+    },
+    {
+      "name": "the-test-page-after-navigations",
+      "targets": [
+        { "id": "sync", "type": "page", "url": "edge://sync-confirmation-dialog/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/sync" },
+        { "id": "test", "type": "page", "url": "https://slow-check.mediastation.invalid/y", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/test" }
+      ],
+      "expect": "test"
+    },
+    {
+      "name": "a-null-item-is-no-target",
+      "targets": [
+        null,
+        { "id": "blank", "type": "page", "url": "about:blank", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/blank" }
+      ],
+      "expect": "blank"
+    },
+    {
+      "name": "refuses-empty-list",
+      "targets": [],
+      "error": "no page target among 0 targets (0 of type page)"
+    },
+    {
+      "name": "refuses-null",
+      "targets": null,
+      "error": "no page target among 0 targets (0 of type page)"
+    },
+    {
+      "name": "refuses-only-other-types",
+      "targets": [
+        { "id": "bg", "type": "background_page", "url": "about:blank", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/bg" },
+        { "id": "sw", "type": "service_worker", "url": "https://x.test/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/sw" }
+      ],
+      "error": "no page target among 2 targets (0 of type page)"
+    },
+    {
+      "name": "refuses-only-edge-and-devtools-pages",
+      "targets": [
+        { "id": "sync", "type": "page", "url": "edge://sync-confirmation-dialog/", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/sync" },
+        { "id": "devtools", "type": "page", "url": "devtools://devtools/x", "webSocketDebuggerUrl": "ws://127.0.0.1:1/devtools/page/devtools" }
+      ],
+      "error": "no page target among 2 targets (2 of type page)"
+    },
+    {
+      "name": "refuses-only-null-items",
+      "targets": [null, null],
+      "error": "no page target among 0 targets (0 of type page)"
+    }
+  ]
+}

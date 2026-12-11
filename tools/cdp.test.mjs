@@ -556,28 +556,45 @@ test('Cdp.evaluate: the frames of both lengths cross the fake server, and an exc
 
 // ── The choice of the page target (DW-409) ─────────────────────────────────
 
-const page = (url, id = url) => ({ id, type: 'page', url });
+// The cases are the table `fixtures/cdp-targets.json`, the same one that `check-checks-module.ps1` runs on `Select-CdpPageTarget`.
+// The table is read inside the tests: a file that is absent or no JSON makes `the shape` red, not the whole file of tests.
+const TARGET_TABLE = new URL('./fixtures/cdp-targets.json', import.meta.url);
+const readTargetCases = () => JSON.parse(readFileSync(TARGET_TABLE, 'utf8')).cases;
+const targetCases = (() => {
+  try {
+    return readTargetCases();
+  } catch {
+    return [];
+  }
+})();
 
-test('selectPageTarget: about:blank wins over edge://, devtools:// and https:// pages, in any order', () => {
-  const blank = page('about:blank');
-  const lists = [
-    [page('edge://sync-confirmation-dialog/'), blank, page('devtools://devtools/bundled/inspector.html'), { id: 'bg', type: 'background_page', url: 'chrome-extension://x/bg.html' }, { id: 'sw', type: 'service_worker', url: 'about:blank' }],
-    [page('https://www.netflix.com/browse'), blank],
-    [blank, page('https://www.netflix.com/browse')],
-  ];
-  for (const list of lists) assert.equal(selectPageTarget(list), blank);
+test('selectPageTarget table: the shape', () => {
+  const cases = readTargetCases();
+  assert.ok(Array.isArray(cases) && cases.length >= 1, 'the table has no case');
+  const names = cases.map((row) => row.name);
+  assert.equal(new Set(names).size, names.length, 'a name is twice in the table');
+  for (const row of cases) {
+    assert.match(String(row.name), /^[a-z0-9-]+$/);
+    assert.ok(row.targets === null || Array.isArray(row.targets), `${row.name}: 'targets' is neither null nor a list`);
+    assert.equal(Number('expect' in row) + Number('error' in row), 1, `${row.name}: exactly one of 'expect' and 'error'`);
+    if ('expect' in row) assert.equal((row.targets ?? []).filter((target) => target?.id === row.expect).length, 1, `${row.name}: 'expect' is not the id of one target`);
+    else assert.ok(typeof row.error === 'string' && row.error !== '', `${row.name}: 'error' is no text`);
+  }
+  assert.ok(cases.some((row) => row.targets === null), "no row with 'targets': null");
 });
 
-test('selectPageTarget: without about:blank the first page outside edge:// and devtools:// wins', () => {
-  const wanted = page('https://example.test/a');
-  const list = [page('edge://sync-confirmation-dialog/'), page('devtools://devtools/x'), wanted, page('https://example.test/b')];
-  assert.equal(selectPageTarget(list), wanted);
-});
+for (const row of targetCases) {
+  test(`selectPageTarget table: ${row.name}`, () => {
+    if ('expect' in row) assert.equal(selectPageTarget(row.targets), row.targets.find((target) => target?.id === row.expect));
+    else assert.throws(() => selectPageTarget(row.targets), (error) => error.message.includes(row.error));
+  });
+}
 
-test('selectPageTarget: no page target, or a list that is no array, is an error that names the count', () => {
-  const nonPages = [{ id: 'bg', type: 'background_page', url: 'about:blank' }, { id: 'sw', type: 'service_worker', url: 'https://x.test/' }];
-  for (const list of [[], nonPages, [page('edge://sync-confirmation-dialog/'), page('devtools://devtools/x')]]) assert.throws(() => selectPageTarget(list), new RegExp(`among ${list.length} targets`));
-  for (const list of [undefined, null, 'about:blank', { type: 'page', url: 'about:blank' }]) assert.throws(() => selectPageTarget(list), /must be an array/);
+// Only here, not in the table: PowerShell cannot say these inputs. It has no `undefined`, and its `[object[]]` parameter makes a list of
+// one item of a string, a number or one object.
+test('selectPageTarget: undefined is an empty list, and another value that is no array is an error', () => {
+  assert.throws(() => selectPageTarget(undefined), /no page target among 0 targets \(0 of type page\)/);
+  for (const list of ['about:blank', { type: 'page', url: 'about:blank' }, 1]) assert.throws(() => selectPageTarget(list), /must be an array/);
 });
 
 // ── The mode account-read (AD-19, ticket 12 of epic-kontrakt-strony-headless) ──
