@@ -89,6 +89,12 @@
         once in the body of the if ($EdgeOnly) branch, and nowhere else (AST, Get-EdgeCallProblems). The same rule on short sources and on two copies of this script in memory (the main call removed, the main call
         in `if (-not $NoDesktop)`) finds the problems; a call in a catch, a finally, a function, a script block or a loop is one too. The rule reads where the calls stand, not the control flow: an exit, a return or a throw before the main call is not found. `edge-only-runs-the-seven-cases` (ticket 4.20): a child of this edition
         with -EdgeOnly and the real headless Edge ends with 0, prints `CASE PASS <case>` for each of the 7 names (and no other CASE line) and the line `All module cases passed.`; with no msedge.exe it is a FAIL.
+        `edge-start-drops-compat-layer` (ticket 4.25, not with -EdgeOnly): the Edge cases start their Edge with the function Start-HeadlessEdgeProcess, which gives the child the environment of this process without
+        __COMPAT_LAYER (with it msedge.exe starts itself again and the first process ends with code 0) and does not change the environment of this process. The case sets __COMPAT_LAYER and MS_COMPAT_PROBE,
+        starts a script of this edition in place of Edge through that function, and passes when the script sees no __COMPAT_LAYER and sees MS_COMPAT_PROBE, this process still has the value, and Invoke-EdgeHeadlessCases starts
+        its Edge with that function and has no other start of a process (AST). No Edge starts. `edge-only-runs-the-seven-cases` fails on a `DevTools listening on` line.
+        `edge-start-holds-no-caller-pipe` (ticket 4.25, review, not with -EdgeOnly): a child of this edition with its output in a pipe starts PING.EXE (30 s) through Start-HeadlessEdgeProcess and ends; the pipe
+        must close within 20 s while PING still runs. A start that gives the child the handles of the caller (ProcessStartInfo with UseShellExecute = $false) holds the pipe and fails the case.
       - `select-cdp-page-target-*` (ticket 4.6, DW-409; the table since ticket 4.21): Select-CdpPageTarget on each row of tools/fixtures/cdp-targets.json, the table that tools/cdp.test.mjs
         runs on selectPageTarget. `select-cdp-page-target-<name of the row>`: a row with `expect` gives the target of that id, with its webSocketDebuggerUrl; a row with `error` gives no
         target and an error whose message holds that text. `select-cdp-page-target-table`: the file reads, it has a row, the names are unique and match ^[a-z0-9-]+$, each row has `targets`
@@ -353,6 +359,26 @@ function Wait-DevToolsActivePort {
     return [int]$found.port
 }
 
+function Start-HeadlessEdgeProcess {
+    # Starts the headless Edge of the Edge cases and returns its process. The child gets the environment of this process without __COMPAT_LAYER (ticket 4.25): with that variable
+    # msedge.exe starts itself again and the first process ends with code 0. The variable is removed from this process only for the start and is put back in finally, so after the
+    # call the environment of this process is as before (the script has one thread: no other start sees the gap).
+    # Start-Process and not ProcessStartInfo with UseShellExecute = $false (review of 4.25): that start gives the child every handle of this process that can be inherited, so an Edge
+    # that survives the cleanup holds open the pipe that the caller of this script reads (the -EdgeOnly child, the log of the gate), and the read waits. Start-Process gives the
+    # child none of them, and so no output of Edge reaches the output of this script. Case `edge-start-holds-no-caller-pipe`.
+    param([string]$FilePath, [string[]]$ArgumentList)
+    $saved = [Environment]::GetEnvironmentVariable('__COMPAT_LAYER')
+    try {
+        # Names of variables have no case in Windows: this removes the variable in any case of its name. Not [Environment]::SetEnvironmentVariable with $null: PowerShell passes
+        # $null to a string parameter as an empty string, and in pwsh 7 (.NET) that sets the variable to an empty value and does not remove it.
+        Remove-Item -LiteralPath 'Env:\__COMPAT_LAYER' -ErrorAction SilentlyContinue
+        return Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru -WindowStyle Hidden
+    }
+    finally {
+        if ($null -ne $saved) { [Environment]::SetEnvironmentVariable('__COMPAT_LAYER', $saved) }
+    }
+}
+
 function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser (the 7 cases of $edgeHeadlessCases): Edge without a window on a port of its own choice (--remote-debugging-port=0, read from
     # DevToolsActivePort of the profile) and a profile under a temp folder, the page held for 1.5 s, any other origin let through. The target of the test and the one of the
     # interceptor both come from Select-CdpPageTarget (DW-409). It runs in every run, with -NoDesktop and -EdgeOnly too (ticket 4.7): no branch for -NoDesktop and no SKIP (the case
@@ -372,7 +398,7 @@ function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser 
 
             [void](New-Item -ItemType Directory -Path $liveProfile -Force)
             $liveArguments = @('--headless=new', '--remote-debugging-port=0', ('--user-data-dir=' + $liveProfile), '--no-first-run', '--no-default-browser-check', 'about:blank')
-            $liveEdgeProcess = Start-Process -FilePath $liveEdge -ArgumentList $liveArguments -PassThru -WindowStyle Hidden
+            $liveEdgeProcess = Start-HeadlessEdgeProcess -FilePath $liveEdge -ArgumentList $liveArguments
             $livePort = Wait-DevToolsActivePort -ProfileDir $liveProfile -Seconds 20
             if ($livePort -le 0) { throw "the headless Edge of the test wrote no DevToolsActivePort within 20 s (profile $liveProfile)" }
             $edgeUp = Wait-For -Seconds 20 -Condition { try { [void](Select-CdpPageTarget -Targets (Get-LiveEdgeTargets -Port $livePort)); $true } catch { $false } }
@@ -1980,13 +2006,96 @@ try {
     Report -Name 'edge-only-without-edge-fails' -Ok ($edgeOnlyNoEdgeCode -eq 1 -and $edgeOnlyMissing.Count -eq 0 -and @($edgeOnlyNoEdgeOut | Where-Object { $_ -like 'CASE *' }).Count -eq $edgeHeadlessCases.Count -and @($edgeOnlyNoEdgeOut | Where-Object { $_.Trim() -ceq 'msedge.exe not found' }).Count -eq $edgeHeadlessCases.Count) -Detail "exit $edgeOnlyNoEdgeCode, no FAIL line for [$($edgeOnlyMissing -join ', ')], output [$($edgeOnlyNoEdgeOut -join ' | ')]"
     # Ticket 4.20 (D15): the run of -EdgeOnly with the Edge of this machine, as a child of this edition. It has to end with 0, print one `CASE PASS <name>` for each name of $edgeHeadlessCases and no other CASE line,
     # and print `All module cases passed.`. With no msedge.exe this case fails (AD-19), it is never a SKIP. The environment is the usual one here (the no-Edge environment above is restored).
+    # Ticket 4.25: no line of the Edge itself (`DevTools listening on ...`) is in the output, see Start-HeadlessEdgeProcess.
     $edgeOnlyRealOut = @(& {
             $ErrorActionPreference = 'Continue'
             & $edgeOnlyHost -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -EdgeOnly 2>&1 | ForEach-Object { [string]$_ }
         })
     $edgeOnlyRealCode = $LASTEXITCODE
     $edgeOnlyRealMissing = @($edgeHeadlessCases | Where-Object { $edgeOnlyRealOut -cnotcontains "CASE PASS $_" })
-    Report -Name 'edge-only-runs-the-seven-cases' -Ok ($edgeOnlyRealCode -eq 0 -and $edgeOnlyRealMissing.Count -eq 0 -and @($edgeOnlyRealOut | Where-Object { $_ -like 'CASE *' }).Count -eq $edgeHeadlessCases.Count -and @($edgeOnlyRealOut | Where-Object { $_ -ceq 'All module cases passed.' }).Count -eq 1) -Detail "exit $edgeOnlyRealCode, no PASS line for [$($edgeOnlyRealMissing -join ', ')], output [$($edgeOnlyRealOut -join ' | ')]"
+    Report -Name 'edge-only-runs-the-seven-cases' -Ok ($edgeOnlyRealCode -eq 0 -and $edgeOnlyRealMissing.Count -eq 0 -and @($edgeOnlyRealOut | Where-Object { $_ -like 'CASE *' }).Count -eq $edgeHeadlessCases.Count -and @($edgeOnlyRealOut | Where-Object { $_ -ceq 'All module cases passed.' }).Count -eq 1 -and @($edgeOnlyRealOut | Where-Object { $_ -like 'DevTools listening on *' }).Count -eq 0) -Detail "exit $edgeOnlyRealCode, no PASS line for [$($edgeOnlyRealMissing -join ', ')], output [$($edgeOnlyRealOut -join ' | ')]"
+
+    # Ticket 4.25: with __COMPAT_LAYER in its environment msedge.exe starts itself again and the first process ends with code 0, so Start-HeadlessEdgeProcess must give its child the
+    # environment of this process without that variable, and must not change the environment of this process. A script of this edition stands in for Edge and writes what it sees.
+    # The case also reads the AST: Invoke-EdgeHeadlessCases starts its Edge with that function, with no Start-Process (or its aliases) and with no call of a method Start. No Edge starts. Not with -EdgeOnly.
+    $compatDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-compat-' + [Guid]::NewGuid().ToString('N'))
+    $compatProcess = $null
+    $compatSaved = $env:__COMPAT_LAYER
+    $compatProbeSaved = $env:MS_COMPAT_PROBE
+    try {
+        [void](New-Item -ItemType Directory -Path $compatDir -Force)
+        $compatScript = Join-Path $compatDir 'stand-in.ps1'
+        $compatResult = Join-Path $compatDir 'seen.txt'
+        [System.IO.File]::WriteAllText($compatScript, @'
+param([string]$ResultFile)
+$seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Environment]::GetEnvironmentVariable($name); if ($null -eq $value) { "$name <absent>" } else { "$name=$value" } }
+[System.IO.File]::WriteAllLines($ResultFile, [string[]]$seen)
+'@, (New-Object System.Text.UTF8Encoding $false))
+        # A name in mixed case: names of variables have no case in Windows.
+        $env:__COMPAT_LAYER = $null
+        $env:__Compat_Layer = 'DetectorsAppHealth'
+        $env:MS_COMPAT_PROBE = 'reached'
+        $compatProcess = Start-HeadlessEdgeProcess -FilePath $edgeOnlyHost -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $compatScript + '"'), ('"' + $compatResult + '"'))
+        $compatCallerAfter = $env:__COMPAT_LAYER
+        $compatExited = $compatProcess.WaitForExit(30000)
+        $compatSeen = if (Test-Path -LiteralPath $compatResult) { @([System.IO.File]::ReadAllLines($compatResult)) } else { @() }
+        if (-not $compatExited) { Stop-Process -Id $compatProcess.Id -Force -ErrorAction SilentlyContinue }
+        $compatEdgeFunction = $ownAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Invoke-EdgeHeadlessCases' }, $true)
+        $compatStarts = @($compatEdgeFunction.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ -in 'Start-HeadlessEdgeProcess', 'Start-Process', 'saps', 'start' })
+        $compatStarts += @($compatEdgeFunction.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ieq 'Start' }, $true) | ForEach-Object { $_.Extent.Text })
+        Report -Name 'edge-start-drops-compat-layer' -Ok ($compatSeen -ccontains '__COMPAT_LAYER <absent>' -and $compatSeen -ccontains 'MS_COMPAT_PROBE=reached' -and $compatCallerAfter -ceq 'DetectorsAppHealth' -and ($compatStarts -join ',') -ieq 'Start-HeadlessEdgeProcess') -Detail "the child saw [$($compatSeen -join '; ')] (exited within 30 s: $compatExited), the caller has __COMPAT_LAYER=$compatCallerAfter after the call, Invoke-EdgeHeadlessCases starts with [$($compatStarts -join ', ')]"
+    }
+    catch { Report -Name 'edge-start-drops-compat-layer' -Ok $false -Detail $_.Exception.Message }
+    finally {
+        if ($null -ne $compatProcess) { $compatProcess.Dispose() }
+        # $null removes the variable, and with it the mixed-case name.
+        $env:__COMPAT_LAYER = $null
+        $env:__COMPAT_LAYER = $compatSaved
+        $env:MS_COMPAT_PROBE = $compatProbeSaved
+        Remove-Item -LiteralPath $compatDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    # Review of 4.25: the child that Start-HeadlessEdgeProcess starts must not hold the pipe that reads the output of this script. A child of this edition, its output in a pipe of this
+    # process, defines Start-HeadlessEdgeProcess (its text from the AST of this script), starts PING.EXE for about 30 s through it, writes the pid of PING and ends. The pipe must close
+    # within 20 s while PING still runs. No Edge starts. Not with -EdgeOnly.
+    $pipeDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-pipe-' + [Guid]::NewGuid().ToString('N'))
+    $pipeOuter = $null
+    $pipeStandIn = 0
+    try {
+        [void](New-Item -ItemType Directory -Path $pipeDir -Force)
+        $pipeScript = Join-Path $pipeDir 'starter.ps1'
+        $pipePidFile = Join-Path $pipeDir 'pid.txt'
+        $pipeFunction = $ownAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Start-HeadlessEdgeProcess' }, $true).Extent.Text
+        $pipeBody = (@('param([string]$PidFile)', $pipeFunction,
+                '$standIn = Start-HeadlessEdgeProcess -FilePath (Join-Path $env:SystemRoot ''System32\PING.EXE'') -ArgumentList @(''-n'', ''31'', ''127.0.0.1'')',
+                '[System.IO.File]::WriteAllText($PidFile, [string]$standIn.Id)',
+                '''starter done''') -join "`r`n")
+        [System.IO.File]::WriteAllText($pipeScript, $pipeBody, (New-Object System.Text.UTF8Encoding $false))
+        $pipeInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $pipeInfo.FileName = $edgeOnlyHost
+        $pipeInfo.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $pipeScript + '" "' + $pipePidFile + '"'
+        $pipeInfo.UseShellExecute = $false
+        $pipeInfo.CreateNoWindow = $true
+        $pipeInfo.RedirectStandardOutput = $true
+        $pipeInfo.RedirectStandardError = $true
+        $pipeOuter = [System.Diagnostics.Process]::Start($pipeInfo)
+        $pipeOut = $pipeOuter.StandardOutput.ReadToEndAsync()
+        $pipeErr = $pipeOuter.StandardError.ReadToEndAsync()
+        $pipeClosed = [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($pipeOut, $pipeErr), 20000)
+        if (Test-Path -LiteralPath $pipePidFile) { $pipeStandIn = [int]([System.IO.File]::ReadAllText($pipePidFile).Trim()) }
+        $pipeStandInAlive = $pipeStandIn -gt 0 -and $null -ne (Get-Process -Id $pipeStandIn -ErrorAction SilentlyContinue)
+        $pipeText = if ($pipeClosed) { $pipeOut.Result.Trim() } else { '<pipe still open>' }
+        Report -Name 'edge-start-holds-no-caller-pipe' -Ok ($pipeClosed -and $pipeStandInAlive -and $pipeText -ceq 'starter done') -Detail "the pipe closed within 20 s: $pipeClosed, the stand-in (PING pid $pipeStandIn) still ran: $pipeStandInAlive, output [$pipeText]"
+    }
+    catch { Report -Name 'edge-start-holds-no-caller-pipe' -Ok $false -Detail $_.Exception.Message }
+    finally {
+        if ($pipeStandIn -gt 0) { Stop-Process -Id $pipeStandIn -Force -ErrorAction SilentlyContinue }
+        if ($null -ne $pipeOuter) {
+            if (-not $pipeOuter.HasExited) { Stop-Process -Id $pipeOuter.Id -Force -ErrorAction SilentlyContinue }
+            $pipeOuter.Dispose()
+        }
+        Remove-Item -LiteralPath $pipeDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
 
     function New-Hold { param([string]$Url = 'https://slow-check.mediastation.invalid/', [string]$Action = 'hold', [string]$Result = 'fulfilled', [int]$HeldMs = 8100) return [pscustomobject]@{ url = $Url; resourceType = 'Document'; action = $Action; result = $Result; heldMs = $HeldMs; error = '' } }
     $goodHolds = @((New-Hold), (New-Hold -HeldMs 8400))
