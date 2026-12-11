@@ -3,7 +3,7 @@ title: 'Strażnik wywołania siedmiu przypadków Edge i test przełącznika -Edg
 type: feature
 ticket: '20'
 created: '2026-12-11'
-status: in-progress
+status: in-review
 baseline_revision: 'b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4'
 route: full
 route_source: pinned
@@ -84,7 +84,7 @@ deferred: []
 - [x] `tools/check-checks-module.ps1` -- funkcja reguły wywołań (np. `Get-EdgeCallProblems`) i przypadek `edge-cases-called` po `:504`: reguła na `$ownAst`, próby na krótkich źródłach, dwie próby na własnym źródle w pamięci (usunięte, owinięte w `if (-not $NoDesktop)`) -- D1, verify (1).
 - [x] `tools/check-checks-module.ps1` -- przypadek `edge-only-runs-the-seven-cases` po `:1859` (dziecko `-EdgeOnly` z Edge, 7 × `CASE PASS`, kod 0) i nowy komentarz `:1828-1830` -- D15, verify (2).
 - [x] `tools/check-checks-module.ps1` -- pomoc `.DESCRIPTION` (`:82-91`, `:130-134`) opisuje oba przypadki; `git diff --stat` tylko ten plik i plan -- spójność tekstu z kodem.
-- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-straznik-wywoania-siedmiu-przypadkow-edge-i-test-przeacznika-plan.md` (ten plan) -- zapis komend, kodów, commitu, czasów, logów i biegu mutacji w `## Verification` -- dowód (AD-20, „Czas bramki”).
+- [x] `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-straznik-wywoania-siedmiu-przypadkow-edge-i-test-przeacznika-plan.md` (ten plan) -- zapis komend, kodów, commitu, czasów, logów i biegu mutacji w `## Verification` -- dowód (AD-20, „Czas bramki”).
 
 **Acceptance Criteria:**
 - Given gałąź z całą zmianą na ALDER, when biegnie `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` i to samo w `pwsh`, then w obu kod 0, `CASE PASS edge-cases-called`, `CASE PASS edge-only-runs-the-seven-cases`, 7 × `CASE PASS` nazw `$edgeHeadlessCases`, 8 × `CASE SKIP …: -NoDesktop` i żadnego innego `SKIP`, `NODESKTOP excluded=8`, `DEFERRED excluded=0`, a liczba `CASE PASS` jest co najmniej 200 (baza 198).
@@ -143,16 +143,30 @@ Dev 4.20, ALDER, 2026-12-11. Kod: commit `e8a1f1ff` (tylko `tools/check-checks-m
 - AST pliku bazowego: 0 błędów parsowania; dwa wywołania `Invoke-EdgeHeadlessCases`: `:444` (ciało `if ($EdgeOnly)` w `EndBlock`) i `:1910` (ciało `try` `:1097-2143` w `EndBlock`). Reguła z tego planu daje więc 0 problemów na pliku bazowym.
 - `dotnet test` i bramka: nie uruchomione w etapie plan (kod bez zmian; pełny bieg należy do dev).
 
+**Record (dev, ALDER: `COMPUTERNAME` ALDER; 2026-12-11; logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):**
+- Kod: commit `e8a1f1ff` (`tools/check-checks-module.ps1`, +115/-2; ASCII, CRLF, bez BOM, pierwsze bajty `3c 23 0d`). `git diff --stat b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4`: tylko ten plik i ten plan.
+- Bieg 1: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` (5.1), przed poprawką prób: kod 1, 76,3 s, `CASE FAIL edge-cases-called` (próby `in-not-nodesktop` i `in-nodesktop-else` z błędem składni: `try` bez `finally`); `4.20-dev-test-1.log`. Czerwony test: `edge-cases-called` (naprawiony przed commitem).
+- Bieg 2 (5.1, po poprawce): kod 0, 77,9 s; 200 `CASE PASS`, 8 `CASE SKIP` (wszystkie `-NoDesktop`), 0 `CASE FAIL`; `CASE PASS edge-cases-called`, `CASE PASS edge-only-runs-the-seven-cases`, 7 × `CASE PASS` nazw Edge, `NODESKTOP excluded=8`, `DEFERRED excluded=0`; `4.20-dev-test-2.log`.
+- Bieg 3 (`pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`, 7.7.1; commit `e8a1f1ff`): kod 0, 71,6 s; te same liczby (200/8/0); `4.20-dev-test-3.log`.
+- `-EdgeOnly`: 5.1 kod 0, 9,9 s; pwsh kod 0, 12,8 s; w obu 7 `CASE PASS`, 0 `SKIP`, 0 `FAIL`, `All module cases passed.`; `4.20-dev-test-4.log`, `4.20-dev-test-5.log`.
+- Po biegach z Edge: 0 procesów `msedge.exe` z `check-fetch-live-` w linii poleceń.
+- Mutacja na dysku (AC 2; `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop`, po commicie `e8a1f1ff`, plik przywrócony przez `git restore`): (a) `:2023` owinięte w `if (-not $NoDesktop) { ... }`: kod 1, `CASE FAIL edge-cases-called` ze szczegółem `Invoke-EdgeHeadlessCases is called at line 2023, but it is in the body of a IfStatementAst and an if above it reads $NoDesktop`, `FAILED: 1 problem(s)`, 0 linii 7 nazw Edge (`4.20-dev-mutation-wrap.log`); (b) wywołanie usunięte: kod 1, `CASE FAIL edge-cases-called` (`the main block has 0 call(s) of Invoke-EdgeHeadlessCases, expected 1`), `FAILED: 1 problem(s)`, 0 linii 7 nazw Edge (`4.20-dev-mutation-remove.log`). Po obu: `git status` czysty dla `tools/`.
+- Bieg bez Edge (AC 4; `ProgramFiles`, `ProgramFiles(x86)`, `LOCALAPPDATA` na pustym katalogu, `pwsh`, `-NoDesktop`): kod 1; 7 × `CASE FAIL <nazwa Edge>` z `msedge.exe not found`, `CASE FAIL edge-only-runs-the-seven-cases`, 0 `CASE SKIP` z powodem innym niż `-NoDesktop`. Inny `CASE FAIL` przez zmienione `LOCALAPPDATA`: `start-test-task-missing` (jak w 4.7, nie cel). `4.20-dev-noedge.log`.
+- `dotnet test --filter "Category!=Desktop"`: bieg bramki (krok `dotnet-test`, raz): 6367 testów, 0 nieudanych, 0 pominiętych, 2 min 14 s (`4.20-gate\dotnet-test.log`). Czerwone testy: brak.
+- Bramka: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.20` na commicie `48ff6172` (kod z `e8a1f1ff`), jeden pełny bieg: kod wyjścia 0 (= każdy krok PASS i brak nieudanych i pominiętych testów, wg opisu `run-gates.ps1`); ok. 20 min od startu kroków do końca (06:08 do 06:28). Przekierowanie wyjścia bramki do `4.20-dev-test-6.log` dało plik pusty (0 bajtów), więc linii `GATE PASS`, `CHECKS ...` i `DOTNET ...` nie widziałem w wyjściu; dowód zastępczy to kod 0 i logi kroków w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\4.20-gate\`: `selftests.log` (`SELFTESTS PASS: 25 checks x 2 editions + node --test (5 files)`), `coverage-map.log` (`MAPTEST PASS`), `check-checks-module-5.1.log` i `-7.log` (po 200 `CASE PASS`, 8 `CASE SKIP`, 0 `CASE FAIL`, `CASE PASS edge-cases-called`, `CASE PASS edge-only-runs-the-seven-cases`, `NODESKTOP excluded=8`, `DEFERRED excluded=0`); czas kroków `check-checks-module` ok. 57 s [5.1] i 51 s [7] (baza ok. 50 s i 45 s). Brak czerwonych kroków i testów. Epic Lead uruchamia bramkę scalającą i ma własne wyjście.
 **Live (not-applicable: live checks off):**
 - Przypadki pulpitu `check-checks-module.ps1` (bieg bez `-NoDesktop` i bez `-EdgeOnly`): `not-applicable`, powód `live checks off`. Headless Edge w przypadkach Edge i w dziecku `-EdgeOnly` to L4 na profilu tymczasowym, nie żywy check (AD-18, AD-19).
 - Bramka na UM760: `not-applicable`, powód `live checks off` (odbiór epiki użytkownika).
 
 ## Auto Run Result
 
-status: in-progress. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4`, 2026-12-11.
+status: in-review. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4`, 2026-12-11.
 
 - Plan sprawdzony wobec standardu „Ready for Development”: każde zadanie ma plik i akcję; kolejność: reguła, przypadek `-EdgeOnly`, pomoc, zapis; AC w Given/When/Then na liniach `CASE`, kodach wyjścia i wyjściu bramki; bez TBD. Jedna naprawa: zadanie zapisu dostało ścieżkę pliku planu.
 - Źródło sprawdzone wobec retro (R1, D1, D15): jedyne wywołanie w zwykłym biegu `:1910` w ciele `try` `:1097`; wywołanie `-EdgeOnly` `:444`; `edge-cases-never-skip` czyta tylko ciało funkcji (`:474-504`); bieg `-EdgeOnly` z Edge nie jest przypadkiem (komentarz `:1828-1830`).
 - Testy bazowe: `check-checks-module.ps1 -NoDesktop` kod 0 w 5.1 (50,6 s) i 7 (45,7 s), 198 `CASE PASS`, 8 `SKIP` `-NoDesktop`; `-EdgeOnly` kod 0 w 5.1 i 7 (7,4 s), 7 `CASE PASS`; logi `4.20-plan-test-1.log` do `-4.log`. Kod produktu bez zmian.
 - `tickets.py find` przeszedł z folderem epiki (bez kopii `config.user.toml`). Render skilla: `[WinError 5]`, potem `tools/render-skill-retry.py` przeszedł.
 - `followup_review_recommended: false` (ustawia go tylko Finalize kroku 4). `warnings`: brak. `deferred`: brak. Nowych wpisów DW: brak.
+### Dev 4.20 (bmad-build-auto, krok 3)
+
+Dev na ALDER, 2026-12-11: kod `e8a1f1ff`, zapis `## Verification` powyżej. Zadania 1-3 odhaczone; zadanie zapisu dowodu zrobione w tym zapisie.
