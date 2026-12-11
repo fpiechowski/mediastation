@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-109"
 remote: "nimbalyst://MED-109"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Jedna tabela przypadków wyboru celu strony dla cdp.mjs i modułu PowerShella
