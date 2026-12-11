@@ -30,7 +30,7 @@ deferred: []
 
 **Always:**
 - Maszyna: ALDER (sprawdzone 2026-12-11: `ALDER`, `B760 Pro RS/D4`). Live checks off, verification stage off.
-- Liczby `passed` po zmianie nie są mniejsze od bazy z 2026-12-11 (commit `7b9e4541783504b8d974ad69c2a148cf2bc4c5df`, `## Verification`); `npm run test:edge` ma 0 `failed` i 0 `skipped`.
+- Liczby `passed` po zmianie nie są mniejsze od bazy z 2026-12-11 (commit `7b9e4541783504b8d974ad69c2a148cf2bc4c5df`, `## Verification`); `npm run test:edge` ma 0 `skipped`, a `failed` tylko w przypadkach czerwonych już w bazie (2 przypadki `modal.html`, `## Verification`).
 - Kod L3 przechodzi `npm run typecheck` (projekt `web/tsconfig.edge.json` z 4.22): nowe pola i funkcje mają typy, bez `any` w nowych sygnaturach.
 - Jeden Edge na przypadek, jak dziś. Nowe testy startują po jednym Edge.
 - Pliki są CRLF. Edytuj narzędziem PowerShell albo skryptem w pliku; po każdej edycji `git diff --stat` i sprawdzenie, że zmieniły się tylko twoje linie (AGENTS.md, „Known pitfalls”).
@@ -78,11 +78,11 @@ deferred: []
 - [ ] ten plan -- komendy, kody wyjścia, commit, liczby `passed` i czas kroku `npm-test-edge` w `## Implementation Notes` i `## Verification`; logi pełnych biegów w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/4.23-dev-test-<k>.log` z nazwami czerwonych testów
 
 **Acceptance Criteria:**
-- Given drzewo po zmianie, when biegnie `npm run test:edge`, then 0 failed, 0 skipped, a `passed` = 106 (liczba odniesienia z `## Verification`) + 3 nowe przypadki D8 i D9 z `harness.edge.test.ts` = 109.
+- Given drzewo po zmianie, when biegnie `npm run test:edge`, then 0 skipped, 3 nowe przypadki D8 i D9 z `harness.edge.test.ts` są zielone, a czerwone są najwyżej 2 przypadki `modal.html` z bazy (`## Verification`): `passed` ≥ 104 + 3 = 107 (109, gdy te 2 są zielone jak w 4.22).
 - Given kopia przypadku w pamięci z deklaracją `['watch-volume.html']`, która otwiera `watch.html`, when biegnie `runFixtureCase`, then wynik jest czerwony, a komunikat ma `watch-volume.html`.
 - Given jeden bieg Edge z `openShell`, potem `openFixture`, when test mierzy okno, then wymiary są wymiarami fixture'u sprzed `openShell`, a nie 1920×1080.
 - Given `npm run typecheck`, `npm test` i `dotnet test MediaStation.slnx --filter "Category!=Desktop"`, when biegną po zmianie, then kod 0, 0 failed, `passed` nie mniejsze od bazy.
-- Given gałąź z całą zmianą na ALDER, when biegnie `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.23`, then `GATE PASS`, `CHECKS … deferred=0`, a czas `npm-test-edge` jest w planie.
+- Given gałąź z całą zmianą na ALDER, when biegnie `Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue; pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.23`, then `GATE PASS`, `CHECKS … deferred=0`, a czas `npm-test-edge` jest w planie; gdy bramka pada tylko na 2 przypadkach `modal.html` czerwonych w bazie, plan zapisuje to z logiem jako stan środowiska, a Ticket Lead decyduje.
 
 ## Implementation Notes
 
@@ -108,23 +108,30 @@ Baza (2026-12-11, ALDER, commit `7b9e4541783504b8d974ad69c2a148cf2bc4c5df`, prze
 | `npm run typecheck` | 0 | `tsc -p tsconfig.json && tsc -p tsconfig.edge.json` | `4.23-plan-typecheck.log` |
 | `npm test` | 0 | 64 pliki, 2477 passed, 0 failed | `4.23-plan-test-1.log` |
 | `npm run build:shell` | 0 | — | `4.23-plan-build-shell.log` |
-| `npm run test:edge` | 1 | 9 plików, 106 testów: 24 passed, 82 failed, 866 s; brak linii `EDGE version=` | `4.23-plan-test-2.log` |
+| `npm run test:edge` (z `__COMPAT_LAYER`, bieg nieważny) | 1 | 9 plików, 106 testów: 24 passed, 82 failed, 866 s; brak linii `EDGE version=` | `4.23-plan-test-2.log` |
+| `Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue; npm run test:edge` (baza ważna) | 1 | 9 plików, 106 testów: 104 passed, 2 failed, 0 skipped, 192 s; `EDGE version=158.0.4370.61` | `4.23-plan-test-4.log` |
 | `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (w korzeniu) | 0 | 6377 succeeded, 0 failed, 0 skipped | `4.23-plan-test-3.log` |
 
-Czerwone testy w bazie: tylko w `npm run test:edge` (`4.23-plan-test-2.log`): 82 przypadki, które startują Edge, każdy z tym samym błędem `Edge exited (code 0) before DevToolsActivePort appeared: C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe` (pliki: `netflix-watch`, `netflix-browsing`, `netflix-detail`, `netflix-errors`, `netflix-playback`, `netflix`, `shell-long-title`, `harness` `.edge.test.ts`). Zielone są tylko 24 przypadki bez Edge. Kod jest ten sam co w 4.22 (106 passed, `EDGE version=158.0.4370.61`, ten sam dzień rano), więc to stan środowiska ALDER w chwili biegu (Edge `158.0.4370.61`), nie kod. Plan nie bada tego dalej (brief: decyduje Ticket Lead). Liczba odniesienia dla `test:edge` to 106 passed (4.22, ta sama lista testów: 9 plików, 106 testów w tym biegu).
+Środowisko ALDER (fakt od Epic Leada przez Ticket Leada, 2026-12-11): od restartu o 07:30 powłoki agentów mają `__COMPAT_LAYER=DetectorsAppHealth`. Z nią `msedge.exe` uruchamia się ponownie, a proces startu kończy się kodem 0, więc każdy start Edge daje `Edge exited (code 0) before DevToolsActivePort appeared`. To nie jest kod tego ticketu: poprawka w kodzie to ticket 4.25. W 4.23 nie zmieniaj kodu z tego powodu i nie pisz wpisu DW. Pierwszy bieg `test:edge` (`4.23-plan-test-2.log`, 82 failed) miał tę zmienną, więc nie jest bazą.
 
-Próba planu dla D9 (rozmiar okna headless Edge przed `openShell` i po nim) nie biegła z tego samego powodu. Test D9 z Tasks ma więc w sobie warunek, że pierwszy pomiar nie jest 1920×1080; bez niego test nic nie dowodzi.
+Czerwone testy w ważnej bazie (`4.23-plan-test-4.log`), oba w `netflix-detail.edge.test.ts`:
+- `L3 detail: modal.html > puts the ring on the play button in the modal with no key`
+- `L3 detail: modal.html > moves the ring over the actions, down over the content and back up, and keeps it in the modal`
+
+Oba: `the ring is not on a play` (pierścień na `add-to-my-list`), okno `innerWidth 746`, `innerHeight 483`. W 4.22 (rano, przed restartem) te przypadki były zielone (106 passed). Ten ticket ich nie zmienia; plan tego nie bada. Dev zapisuje, czy są czerwone także u niego, i porównuje z tą bazą.
+
+Próba planu D9 (`4.23-plan-probe-d9.log`; tymczasowy plik `web/page/edge/zz-probe-423.edge.test.ts`, usunięty po biegu, bez `__COMPAT_LAYER`): jeden bieg Edge, `[innerWidth, innerHeight, devicePixelRatio]`: `openFixture` → `[746, 483, 1]`; `openShell` → `[1920, 1080, 1]`; `openFixture` → `[1920, 1080, 1]`. D9 jest odtworzony; po poprawce trzeci pomiar ma być `[746, 483, 1]` (równy pierwszemu). Warunek testu D9 „pierwszy pomiar nie jest 1920×1080” na ALDER jest spełniony.
 
 **Commands:**
 - `npm ci`, `npm run contracts`, potem `npm run typecheck` (w `web/`) -- expected: kod 0, dwa `tsc`
 - `npm test` (w `web/`) -- expected: kod 0, `passed` równe bazie
-- `npm run build:shell`, potem `npm run test:edge` (w `web/`) -- expected: kod 0, 0 failed, 0 skipped, 109 passed, linia `EDGE version=`. Gdy start Edge daje dalej `Edge exited (code 0) before DevToolsActivePort appeared` (jak w bazie), to stan środowiska: zapisz go z logiem, nie obchodź go w kodzie
+- `npm run build:shell`, potem `npm run test:edge` (w `web/`) -- w tej samej komendzie najpierw `Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue;` (PowerShell) albo `unset __COMPAT_LAYER;` (Bash); expected: 0 skipped, linia `EDGE version=`, `passed` ≥ 107, czerwone tylko 2 przypadki `modal.html` z bazy (109 passed i kod 0, gdy są zielone)
 - `dotnet test` i `npm test`: odniesienie 6377 i 2477 passed (baza wyżej)
 - `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (w korzeniu) -- expected: kod 0, 0 failed, `succeeded` równe bazie
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.23` -- expected: kod 0, `GATE PASS`, `CHECKS … deferred=0`. Bramka trwa ok. 1160 s: uruchom ją w tle i daj jej co najmniej 45 min; najwyżej dwa pełne biegi w całej budowie. `FAIL gate-mutex` albo `gate-logdir` to could-not-run: uruchom później z nowym `-Ref` (np. `4.23-b`), bez wpisu DW.
 - `git diff --stat 7b9e4541783504b8d974ad69c2a148cf2bc4c5df` -- expected: tylko pliki z Tasks; bez zmian końców linii w całych plikach
 
-Uwagi do środowiska: świeży worktree potrzebuje `npm ci` i `npm run contracts` przed `typecheck`, `npm test` i `test:edge`, i `npm run build:shell` przed `test:edge`. `tickets.py find` nie działa w nowym worktree: użyj `tools/tickets-sync.py` z folderem epiki.
+Uwagi do środowiska: na ALDER od 2026-12-11 07:30 usuń `__COMPAT_LAYER` w tej samej komendzie przed `npm run test:edge`, `node --test` i `tools/run-gates.ps1` (PowerShell `Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue; ...`, Bash `unset __COMPAT_LAYER; ...`); bez tego każdy start Edge jest czerwony. Bez zmiany kodu i bez wpisu DW z tego powodu (ticket 4.25). Świeży worktree potrzebuje `npm ci` i `npm run contracts` przed `typecheck`, `npm test` i `test:edge`, i `npm run build:shell` przed `test:edge`. `tickets.py find` nie działa w nowym worktree: użyj `tools/tickets-sync.py` z folderem epiki.
 
 Live (not-applicable: live checks off): żadna pozycja tego ticketu nie potrzebuje aplikacji, okna, Edge z oknem, konta Netflix ani żywego checku `tools/check-*`. Headless Edge na fixture'ach w `npm run test:edge` to nie żywy check (AD-18, AD-19).
 
@@ -133,5 +140,5 @@ Live (not-applicable: live checks off): żadna pozycja tego ticketu nie potrzebu
 - Status: `ready-for-dev` (HALT po planowaniu, zgodnie z wywołaniem `4.23 full. Halt after planning.`). Ran on ALDER (`ALDER`, `B760 Pro RS/D4`), worktree `dancing-tower`, gałąź `ticket/4.23-harness-l3-pokrycie-z-plikow-otwartych`, baza `7b9e4541783504b8d974ad69c2a148cf2bc4c5df` (`git merge-base --is-ancestor` kod 0).
 - Route `full` (pinned), risk `medium` (z ticketu; badanie go nie podnosi: zmiana harnessu L3 i 3 deklaracji przypadków, bez zmian produktu). `warnings: [multiple-goals]`: D8 i D9 to dwie niezależne poprawki w jednym tickecie (ticket je łączy; bez podziału).
 - Decyzje `(auto)` w Design Notes: (1) 3 przypadki z dwoma plikami deklarują tylko plik otwarty, drugi plik w nowej opcji `reads` (bez nowej ścieżki `Fetch`, bez zmiany AD-19); (2) D9 naprawia `openFixture`, nadpisanie zostaje kontraktem `openShell`.
-- Baza: `typecheck` 0, `npm test` 2477 passed, `dotnet test` 6377 succeeded; `npm run test:edge` czerwony: 82 z 106 testów (każdy start Edge: `Edge exited (code 0) before DevToolsActivePort appeared`), 24 passed. To stan środowiska ALDER w chwili biegu; plan go nie bada (decyduje Ticket Lead). Próba D9 nie biegła z tego powodu.
+- Baza: `typecheck` 0, `npm test` 2477 passed, `dotnet test` 6377 succeeded; pierwszy `npm run test:edge` (82 failed) miał `__COMPAT_LAYER` i nie jest bazą; bieg bez tej zmiennej: 104 passed, 2 failed (`netflix-detail` `modal.html`, okno 746×483). Próba D9 odtworzyła błąd (po `openShell` fixture ma `[1920, 1080, 1]` zamiast `[746, 483, 1]`).
 - `followup_review_recommended: false` (ustawia go tylko step-04). Nowych wpisów DW brak. Brak brakującego zapisu AD: wybrany wariant D8 mieści się w AD-19 (`architecture-mediastation.md:1077`).
