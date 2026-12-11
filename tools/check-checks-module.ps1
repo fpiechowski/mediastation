@@ -353,6 +353,12 @@ function Wait-DevToolsActivePort {
     return [int]$found.port
 }
 
+function Start-HeadlessEdgeProcess {
+    # Starts the headless Edge of the Edge cases and returns its process.
+    param([string]$FilePath, [string[]]$ArgumentList)
+    return (Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru -WindowStyle Hidden)
+}
+
 function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser (the 7 cases of $edgeHeadlessCases): Edge without a window on a port of its own choice (--remote-debugging-port=0, read from
     # DevToolsActivePort of the profile) and a profile under a temp folder, the page held for 1.5 s, any other origin let through. The target of the test and the one of the
     # interceptor both come from Select-CdpPageTarget (DW-409). It runs in every run, with -NoDesktop and -EdgeOnly too (ticket 4.7): no branch for -NoDesktop and no SKIP (the case
@@ -372,7 +378,7 @@ function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser 
 
             [void](New-Item -ItemType Directory -Path $liveProfile -Force)
             $liveArguments = @('--headless=new', '--remote-debugging-port=0', ('--user-data-dir=' + $liveProfile), '--no-first-run', '--no-default-browser-check', 'about:blank')
-            $liveEdgeProcess = Start-Process -FilePath $liveEdge -ArgumentList $liveArguments -PassThru -WindowStyle Hidden
+            $liveEdgeProcess = Start-HeadlessEdgeProcess -FilePath $liveEdge -ArgumentList $liveArguments
             $livePort = Wait-DevToolsActivePort -ProfileDir $liveProfile -Seconds 20
             if ($livePort -le 0) { throw "the headless Edge of the test wrote no DevToolsActivePort within 20 s (profile $liveProfile)" }
             $edgeUp = Wait-For -Seconds 20 -Condition { try { [void](Select-CdpPageTarget -Targets (Get-LiveEdgeTargets -Port $livePort)); $true } catch { $false } }
@@ -1987,6 +1993,38 @@ try {
     $edgeOnlyRealCode = $LASTEXITCODE
     $edgeOnlyRealMissing = @($edgeHeadlessCases | Where-Object { $edgeOnlyRealOut -cnotcontains "CASE PASS $_" })
     Report -Name 'edge-only-runs-the-seven-cases' -Ok ($edgeOnlyRealCode -eq 0 -and $edgeOnlyRealMissing.Count -eq 0 -and @($edgeOnlyRealOut | Where-Object { $_ -like 'CASE *' }).Count -eq $edgeHeadlessCases.Count -and @($edgeOnlyRealOut | Where-Object { $_ -ceq 'All module cases passed.' }).Count -eq 1) -Detail "exit $edgeOnlyRealCode, no PASS line for [$($edgeOnlyRealMissing -join ', ')], output [$($edgeOnlyRealOut -join ' | ')]"
+
+    # Ticket 4.25: with __COMPAT_LAYER in its environment msedge.exe starts itself again and the first process ends with code 0, so Start-HeadlessEdgeProcess must give its child the
+    # environment of this process without that variable, and must not change the environment of this process. A script of this edition stands in for Edge and writes what it sees.
+    # No Edge starts, so the case runs in every run.
+    $compatDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-compat-' + [Guid]::NewGuid().ToString('N'))
+    $compatSaved = $env:__COMPAT_LAYER
+    $compatProbeSaved = $env:MS_COMPAT_PROBE
+    try {
+        [void](New-Item -ItemType Directory -Path $compatDir -Force)
+        $compatScript = Join-Path $compatDir 'stand-in.ps1'
+        $compatResult = Join-Path $compatDir 'seen.txt'
+        [System.IO.File]::WriteAllText($compatScript, @'
+param([string]$ResultFile)
+$seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Environment]::GetEnvironmentVariable($name); if ($null -eq $value) { "$name <absent>" } else { "$name=$value" } }
+[System.IO.File]::WriteAllLines($ResultFile, [string[]]$seen)
+'@, (New-Object System.Text.UTF8Encoding $false))
+        $env:__COMPAT_LAYER = 'DetectorsAppHealth'
+        $env:MS_COMPAT_PROBE = 'reached'
+        $compatProcess = Start-HeadlessEdgeProcess -FilePath $edgeOnlyHost -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $compatScript + '"'), ('"' + $compatResult + '"'))
+        $compatCallerAfter = $env:__COMPAT_LAYER
+        $compatExited = $compatProcess.WaitForExit(30000)
+        $compatSeen = if (Test-Path -LiteralPath $compatResult) { @([System.IO.File]::ReadAllLines($compatResult)) } else { @() }
+        if (-not $compatExited) { Stop-Process -Id $compatProcess.Id -Force -ErrorAction SilentlyContinue }
+        Report -Name 'edge-start-drops-compat-layer' -Ok ($compatSeen -ccontains '__COMPAT_LAYER <absent>' -and $compatSeen -ccontains 'MS_COMPAT_PROBE=reached' -and $compatCallerAfter -ceq 'DetectorsAppHealth') -Detail "the child saw [$($compatSeen -join '; ')] (exited within 30 s: $compatExited), the caller has __COMPAT_LAYER=$compatCallerAfter after the call"
+    }
+    catch { Report -Name 'edge-start-drops-compat-layer' -Ok $false -Detail $_.Exception.Message }
+    finally {
+        # $null removes the variable.
+        $env:__COMPAT_LAYER = $compatSaved
+        $env:MS_COMPAT_PROBE = $compatProbeSaved
+        Remove-Item -LiteralPath $compatDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
 
     function New-Hold { param([string]$Url = 'https://slow-check.mediastation.invalid/', [string]$Action = 'hold', [string]$Result = 'fulfilled', [int]$HeldMs = 8100) return [pscustomobject]@{ url = $Url; resourceType = 'Document'; action = $Action; result = $Result; heldMs = $HeldMs; error = '' } }
     $goodHolds = @((New-Hold), (New-Hold -HeldMs 8400))

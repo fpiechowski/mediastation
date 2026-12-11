@@ -1,8 +1,9 @@
 // L3 (AD-19): the harness on the fixture of the Netflix driver, in a real headless Edge. The file is checked by `tsc -p tsconfig.edge.json` (see harness.ts).
 // Run by `npm run test:edge`. A missing `msedge.exe` fails these tests; none of them skips.
+import type { SpawnOptions } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { STAGE_HEIGHT, STAGE_WIDTH } from '../../shell/src/stage';
@@ -280,6 +281,68 @@ describe('L3 harness: a start that cannot work is a failure, and it cleans up', 
     const runtime = join(root, 'no-such', 'runtime.js');
     expect(() => readRuntimeSource(runtime)).toThrow(runtime);
     expect(() => readRuntimeSource(runtime)).toThrow('npm run build:page');
+  });
+});
+
+// Ticket 4.25: with `__COMPAT_LAYER` in its environment `msedge.exe` starts itself again and the first process ends with code 0, so the
+// harness gives Edge the environment of the caller without that variable. The case records what `spawn` gets and then calls the real one.
+describe('L3 harness: the environment of Edge (ticket 4.25)', () => {
+  it('starts Edge without __COMPAT_LAYER, with every other variable, and leaves the environment of the caller as it was', async () => {
+    const isCompat = (name: string): boolean => name.toUpperCase() === '__COMPAT_LAYER';
+    // The environments are compared as a whole and only the result is asserted: a diff would print every variable of the machine.
+    const asText = (env: NodeJS.ProcessEnv): string => JSON.stringify(Object.entries(env).sort(([a], [b]) => (a < b ? -1 : 1)));
+    const before = process.env['__COMPAT_LAYER'];
+    // `env` is what the child gets: `options.env`, or the environment of the caller at the time of the call when there is none.
+    const spawned: Array<{ command: string; env: NodeJS.ProcessEnv }> = [];
+    vi.doMock('node:child_process', async (importOriginal) => {
+      const original = await importOriginal<typeof import('node:child_process')>();
+      return {
+        ...original,
+        spawn: (command: string, args: readonly string[], options: SpawnOptions) => {
+          spawned.push({ command, env: { ...(options.env ?? process.env) } });
+          return original.spawn(command, args, options);
+        },
+      };
+    });
+    vi.resetModules();
+    try {
+      // A name in mixed case: names of variables have no case in Windows, and a copy of the environment keeps the case of the name.
+      delete process.env['__COMPAT_LAYER'];
+      process.env['__Compat_Layer'] = 'DetectorsAppHealth';
+      const { launchEdge: launch } = await import('./harness');
+      // The handlers are on the promise at once, so a start that fails (without the fix Edge exits with code 0) is no unhandled rejection.
+      // The case waits for the end of the start before it asserts, so a red assertion leaves no start behind.
+      const failure = await launch({ tempRoot: newRoot() }).then(
+        (started) => {
+          run = started;
+          return null;
+        },
+        (error: Error) => error,
+      );
+
+      expect(spawned).toHaveLength(1);
+      expect(basename(spawned[0]!.command).toLowerCase()).toBe('msedge.exe');
+      expect(Object.keys(spawned[0]!.env).filter(isCompat), 'the variables of Edge named __COMPAT_LAYER').toEqual([]);
+      expect(process.env['__COMPAT_LAYER']).toBe('DetectorsAppHealth');
+      const others = Object.fromEntries(Object.entries(process.env).filter(([name]) => !isCompat(name)));
+      expect(asText(spawned[0]!.env) === asText(others), 'Edge gets every other variable of the caller').toBe(true);
+
+      expect(failure).toBeNull();
+      await run!.openFixture({ driver: 'netflix', file: 'browse.html', fixturesDir: REPO_FIXTURES });
+      expect(run!.errors).toEqual([]);
+
+      // With no such variable the child gets the environment of the caller. Node stands in for Edge: it refuses the flags and ends.
+      delete process.env['__COMPAT_LAYER'];
+      spawned.length = 0;
+      await expect(launch({ edgePath: process.execPath, tempRoot: newRoot() })).rejects.toThrow(/exited \(code \d+.*DevToolsActivePort/);
+      expect(spawned).toHaveLength(1);
+      expect(asText(spawned[0]!.env) === asText(process.env), 'the child gets the environment of the caller').toBe(true);
+    } finally {
+      delete process.env['__COMPAT_LAYER'];
+      if (before !== undefined) process.env['__COMPAT_LAYER'] = before;
+      vi.doUnmock('node:child_process');
+      vi.resetModules();
+    }
   });
 });
 
