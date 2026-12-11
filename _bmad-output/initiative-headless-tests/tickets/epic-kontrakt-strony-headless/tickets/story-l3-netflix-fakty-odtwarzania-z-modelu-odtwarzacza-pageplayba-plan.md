@@ -100,7 +100,7 @@ deferred: []
 ## Review Triage Log
 
 ### 2026-12-11 — Review pass
-- verdicts: 18 findings — high 0, medium 0, low 3, false 0, maybe-false 0, rejected-as-negligible 15 (rows below; the intent auditor gave no findings, only readings, and the verification-gap lens gave none)
+- verdicts: 18 findings (11 of blind-hunter, 7 of edge-case-hunter; verification-gap 0; intent-alignment gave readings only) in 15 rows, the members of a shared root cause in one row — high 0, medium 0, low 18, false 0, maybe-false 0; routes: patch 2 rows, reject 13 rows
 - findings:
   - `[low]` `patch` (blind 1) case 3 checks its own helper and not that the page took the id from the session — the page has the same address in both cases; fixed: `expect(fact.payload.videoId).toBe(String(other.id))` added (commit ed9375a).
   - `[low]` `patch` (blind 2, edge 4) the checks of case 3 are loose (`toContain` anywhere; an envelope failure would pass as a missing field) — fixed: the set of bad fields must equal `['videoId', 'episode']`, the message must start with the header of the field mismatch and have lines that start with `videoId: ` and `episode: ` (commit ed9375a).
@@ -214,7 +214,7 @@ Status: built.
 
 - Summary: nowy plik `web/page/edge/netflix-playback.edge.test.ts` daje stronie `watch.html` model odtwarzacza z `player-model.fixture.ts` (skrypt esbuild przez `Page.addScriptToEvaluateOnNewDocument` przed bundlem) i sprawdza pierwszy fakt `playback` z bindingu: odcinek pod adresem serialu (`check-netflix-playback#2`), film (`#5`), kopię modelu z innym id odcinka (verify 2) i skan braku drugiej kopii wartości `EPISODE_ID` (verify 3, dwa przypadki bez Edge). Driver, runtime, model, harness, `tools/cdp.mjs`, `run-gates.ps1` i mapa bez zmian.
 - Files: `web/page/edge/netflix-playback.edge.test.ts` (nowy, 5 przypadków; commity 8519da9abf0079f37931469e2cd873277355288f i ed9375aff15f3aa21561a02b5eb4eada8cf1321d), ten plan.
-- Review: 4 soczewki (blind-hunter 11 uwag, edge-case-hunter 7, verification-gap 0, intent-alignment bez uwag, tylko odczyty). Patche: 2 (oba `low`: asercja `videoId` z sesji w przypadku 3; ostrzejsze sprawdzenie nazw pól). Odroczone: 0. Odrzucone: 15 powodów w Review Triage Log (głównie `low` bez realnej szkody albo poprawka edytowałaby plan).
+- Review: 4 soczewki (blind-hunter 11 uwag, edge-case-hunter 7, verification-gap 0, intent-alignment bez uwag, tylko odczyty). Patche: 2 (oba `low`: asercja `videoId` z sesji w przypadku 3; ostrzejsze sprawdzenie nazw pól). Odroczone: 0. Odrzucone: 13 wierszy w Review Triage Log (głównie `low` bez realnej szkody albo poprawka edytowałaby plan).
 - `followup_review_recommended: false`: patche to dwa `low`, żaden `high`, mniej niż dwa `medium`.
 - Verification: patrz zapis etapu dev w `## Verification`: `test:edge` 101 `passed` 0 `skipped` (przed i po patchach, 97 s i 94 s), mutacje AC 2 i AC 3 czerwone i po cofnięciu zielone, `GATE PASS` w drugim biegu (1147 s; pierwszy bieg `FAIL` na teście C# `MoonlightAppModeLoopTests.A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden`, timeout; zielony osobno i w drugim biegu). Po patchach bramki nie powtórzono (limit dwóch pełnych biegów; patch dotyka tylko przypadku 3 tego pliku, a `test:edge` jest zielony na commicie ed9375a). Wszystkie pozycje żywe: `not-applicable`, powód `live checks off`.
 - Przyrost czasu bramki: `npm-test-edge` 99,4 s i 95,8 s wobec 92,4 s w 4.11: +3 do +7 s; `selftests` bez zmian. Cała bramka 1165 s i 1147 s.
