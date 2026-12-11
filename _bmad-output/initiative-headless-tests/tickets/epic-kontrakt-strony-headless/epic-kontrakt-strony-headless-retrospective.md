@@ -4,11 +4,43 @@ date: 2026-12-11
 verdict: accepted-with-open-items
 criteria: declared
 headless: true
+closeout: 2026-12-11
 ---
 
 # Retrospektywa: epic-kontrakt-strony-headless
 
 Bieg: `bmad-retrospective -H`, maszyna ALDER (`B760 Pro RS/D4`), 2026-12-11. Worktree `warm-beaver`, gałąź `doc/epic-kontrakt-strony-headless-retro`, baza `master` `8731720`. Żywe checki są wyłączone. Retro czyta pliki, git, logi bramek i metryki. Retro nie uruchamia aplikacji, Edge z oknem, żadnego `tools/check-*` w trybie żywym ani niczego na koncie Netflix. Retro nie uruchamia bramki: pomiar końcowy robi Epic Lead (brief).
+
+Domknięcie: drugi bieg `bmad-retrospective -H`, ALDER (`B760 Pro RS/D4`), 2026-12-11. Worktree `dusty-obsidian`, gałąź `doc/epic-kontrakt-strony-headless-retro-closeout`, baza `master` `e8a2c2d0`. Ten bieg dopisuje sekcję „Domknięcie po remediacji” i zmienia Action items, werdykt, listę odbioru i Assumptions. Reszta dokumentu to stan z pierwszego biegu (19 ticketów, `master` `8731720`).
+
+## Domknięcie po remediacji (4.20–4.26)
+
+`tickets.py status <folder>`: 26 wpisów, 26 `done`; `pending_tickets` jest puste. Remediacja to 4.20–4.24 (R1–R5) i dwa tickety dodane w czasie remediacji: 4.25 i 4.26. Merge'e (`git log --grep "Ticket: initiative-headless-tests/epic-kontrakt-strony-headless/4.2"`): `6dadc659` (4.24), `839be040` (4.22), `7c962ca3` (4.26), `974a163c` (4.20), `93a592a4` (4.23), `b23b66fa` (4.21), `031efe47` (4.25). Ostatni wpis ticketu: `e8a2c2d0` (4.25 done).
+
+### Pozycje R1–R5
+
+| # | Ticket | Wylądowała? | Dowód | Zastrzeżenie |
+|---|---|---|---|---|
+| R1 | 4.20 | tak | merge `974a163c`; przypadki `edge-cases-called` (wywołanie usunięte albo owinięte w `if (-not $NoDesktop)` daje `CASE FAIL`) i `edge-only-runs-the-seven-cases` (7 `CASE PASS`); bramka 3 `GATE PASS`, `vitest-edge` 107 (`4.20-merge-gate-3.log`; handoff dev 4.20) | reguła czyta pozycję wywołania, nie przepływ sterowania (zapis w pomocy skryptu, handoff dev 4.20) |
+| R2 | 4.21 | tak | merge `b23b66fa`; `tools/fixtures/cdp-targets.json` (17 wierszy) czytają `cdp.test.mjs` i przypadki PowerShella; próby ujemne czerwone po właściwej stronie; `null` = pusta lista w obu językach (`(auto)`, plan 4.21) | – |
+| R3 | 4.22 | tak | merge `839be040`; `web/tsconfig.edge.json`, `npm run typecheck` biegnie dwa `tsc`; `EdgeRun.cdp` ma typ `Cdp`; próby ujemne `TS2322` i `TS2551` (handoff dev 4.22) | zmiana samego `tools/cdp.mjs` bez `cdp.d.mts` nie jest błędem typu; inne pliki Node (`page/runtime/bundle*.test.ts`, `page/drivers/**`) dalej poza `tsc` (handoff 4.22, Open) |
+| R4 | 4.23 | tak | merge `93a592a4`; bramka `4.23-m` `GATE PASS` na `876ec9bf`, `test:edge` 110/0/0 (handoff 4.23) | rozwiązanie konfliktu z 4.26 bez przeglądu (C3) |
+| R5 | 4.24 | tak | merge `6dadc659`; zmienione `run-gates.ps1`, `coverage-map.schema.md`, ADR `adr-gate-nodesktop-skips-headless-edge-cases.md`, `cut-release.ps1`, `ci.yml`, `release.yml` (krok wersji Edge), `docs/release.md`; `git grep` starych tekstów bez trafień (handoff 4.24) | `_bmad/custom/fp-lead-core.toml:52` („ok. 16 min”) to linia procesu X2, nie R5 |
+
+### Ustalenia domknięcia (C)
+
+| # | Ustalenie | Źródło | Dyspozycja |
+|---|---|---|---|
+| C1 | Restart ALDER 2026-12-11 ok. 07:30 dał sesjom agentów zmienną `__COMPAT_LAYER=DetectorsAppHealth`. Headless `msedge` startował wtedy sam siebie ponownie i kończył z kodem 0, a harness L3 padał z `Edge exited (code 0) before DevToolsActivePort appeared`. Bramka scalająca 4.20 bieg 1: `RUNNER vitest-edge passed=24 failed=82`, `RUNNER node failed=5`. To środowisko, nie gałąź. Obejście w `AGENTS.md` (Known pitfalls, `ee34a4e`), poprawka w 4.25: harness L3 i przypadki Edge modułu startują Edge bez zmiennej; `test:edge` 111/111 ze zmienną ustawioną; bramka `4.25-review-b` `GATE PASS`. | `%TEMP%\mediastation-briefs\4.20-merge-gate.log`; plik stanu Epic Leada, linie 95, 97; handoff 4.25; merge `031efe47` | accept (naprawione przez 4.25); reszta: DW-476 (żywe checki), DW-475, X9 |
+| C2 | Ten sam restart odsłonił utajony wyścig w harnessie L3: arkusz `layout.css` czasem dochodził po sparsowaniu `body`. Pusty `play-button` miał szerokość 0 i pierścień wchodził na `add-to-my-list`. Bramka 4.20 bieg 2: `npm-test-edge` 104/106 (dwa przypadki `netflix-detail`), tak samo na czystym `master` `7b9e454`; `master` był czerwony od restartu. 4.26 dodał `withLayoutLink` (parser czeka na arkusz) i strażnika z opóźnionym arkuszem (bez poprawki czerwony 10/10, z nią zielony 10/10). Asercje bez zmian. Czy runtime ma ten sam problem na prawdziwym serwisie: DW-473. | plik stanu, linie 101, 103, 109; handoff 4.26; merge `7c962ca3`; `deferred-work.md` DW-473 | accept (naprawione przez 4.26); AD-19: W6; DW-473 |
+| C3 | 4.23: przejście review po scaleniu `master` (z 4.26) pominięte (`(auto)`, `followup_review_recommended: false`). Rozwiązania konfliktu w `harness.edge.test.ts` nikt nie przejrzał osobno; sprawdzają je tylko testy i bramka. Korekta Ticket Leada „nie scalać” przyszła po merge'u `93a592a4`; merge nie został cofnięty. Plan na `master` nie notuje pominiętego review. | handoff 4.23 (final); plik stanu, linie 111, 117, 119 | defer: `DW-NEW-retro-closeout-1` (epic-luki-mapy) |
+| C4 | 4.25: ostatnia poprawka `dab7b796` (przypadki modułu startują Edge przez `Start-Process`, bo `ProcessStartInfo` przekazywał potok `-EdgeOnly`) nie miała drugiego niezależnego przeglądu. | handoff 4.25, Open; `git show dab7b796` | defer: `DW-NEW-retro-closeout-2` (backlog) |
+| C5 | Błąd Leada: commit `dd21502e` („number the DW entries of 4.26”) dodał nieśledzony plik użytkownika `brief-headless-tests/.template.md` (lista plików z `git status` folderu). `646372df` usunął go ze śledzenia; plik na dysku bez zmian, nic nie wypchnięte. Blob zostaje w lokalnej historii. Narzędzie `dw_number.py --commit` commituje teraz tylko pliki, które zmieniło (`41019a98`, `a871647e`). | `git show --stat dd21502e`, `646372df`; plik stanu, linia 113 | accept (naprawione); użytkownik zna nazwę commitu z handoffu |
+| C6 | `dw_number` przepisał wzmiankę historyczną (`DW-NEW-retro-kontrakt-2` → `DW-475`) w planie 4.21 (`bac79810`). Epic Lead cofnął (`9d38bbe7`); Process Lead poprawił narzędzie: numeruje tylko zaślepki, których nagłówek wpisu dodał merge (`a4a93783`, `ca885571`). | plik stanu, linia 123; `git log` | accept (naprawione) |
+| C7 | Etapy 4.23 pracowały po swoim handoffie (Plan obok Dev; Dev #2). `fp-ticket-lead` nie ma etapu „merge master” dla planu `built`, więc `bmad-build-auto` wymaga wtedy review, a brief tego nie mówi. Dev #2 dostał „Workspace is not trusted” po odtworzeniu worktree. | handoff 4.23 (final), Open; plik stanu, linie 107, 119 | fix now: X10, X11 |
+| C8 | Czas bramki w remediacji: sumy kroków 1179 s (4.20), 1260 s (4.24), 1363–1368 s (4.21), 1447 s i 1850 s (4.26), wszystkie pod pracą równoległą na ALDER; nikt nie zbadał. Pomiar końcowy na `master` (ze zmienną `__COMPAT_LAYER`, dowód 4.25) robi Epic Lead (`epic-kontrakt-final2-gate.log`; w czasie retro jeszcze pusty). | handoffy 4.20, 4.21, 4.24, 4.26; plik stanu, linie 86, 121, 125 | fix now: E5 (Epic Lead, reguła +2 min) |
+
+**Koszt** (`build_metrics.py summary`, 26 ticketów): ticket 18,23 USD, plan 111,57, dev 94,35, review 12,48 (dwa: 4.3, 4.25); suma 236,63 USD, z czego remediacja 4.20–4.26 ok. 68,24 USD. Limit tygodniowy w czasie budów: +54 pp (było +34 pp po 19 ticketach).
 
 ## Epic summary
 
@@ -143,6 +175,8 @@ Wszystkie pozycje to propozycje. Retro nic nie stosuje: nowe tickety dopisuje So
 
 Sofia (`bmad-agent-po`) dopisuje je do `tickets/tickets.toml` jako 4.20–4.24, `hitl = false`, `after` 4.15. Żaden nie wymaga żywego biegu ani konta. Headless Edge na fixture'ach jest dozwolony.
 
+Domknięcie: R1–R5 wylądowały jako 4.20–4.24 (tabela „Pozycje R1–R5”). Domknięcie nie dodaje nowych ticketów; otwarte ustalenia idą do `deferred-work.md`.
+
 | # | Ticket | Zakres i verify | Źródło |
 |---|---|---|---|
 | **R1** | **Strażnik wywołania 7 przypadków Edge i test przełącznika `-EdgeOnly`** | Nowy przypadek AST w `check-checks-module.ps1`: plik ma dokładnie jedno wywołanie `Invoke-EdgeHeadlessCases` na najwyższym poziomie bloku głównego, poza gałęzią z `$NoDesktop` (plus wywołanie w gałęzi `-EdgeOnly`). Próby ujemne: wywołanie usunięte i wywołanie w `if (-not $NoDesktop)` dają FAIL. Przebieg `-EdgeOnly` (7 `CASE PASS`) jest w teście albo w self-teście. Verify: próby ujemne czerwone, bieg `-NoDesktop` w 5.1 i 7 zielony, bramka `GATE PASS`, `deferred=0`. | D1, D15 |
@@ -159,6 +193,10 @@ Sofia (`bmad-agent-po`) dopisuje je do `tickets/tickets.toml` jako 4.20–4.24, 
 | E2 | Przez Sofię: zamknąć DW-454 (Update: (a), (c) 4.15; (b) 4.8); zmienić właściciela DW-464 i DW-465 (niezrobione) oraz DW-445, DW-446 i DW-447 (epika zbudowana; DW-447 częściowo przez 4.19) na `epic-luki-mapy` albo zapisać inną decyzję; dopisać wpisy `DW-NEW-retro-kontrakt-1` do `-6` (niżej) i nadać numery przy merge'u tego retro. | P9, D2–D12 |
 | E3 | Zapisać w Notes jedną linię: Done when 6 spełnione (16 pozycji `covered`, 0 `live-only`; 4.14, `ae7ec5e`). | G6; handoff 4.14 |
 | E4 | Przez Sofię dopisać R1–R5 jako 4.20–4.24. | (a) |
+| E5 | Domknięcie: po pomiarze końcowym na `master` (`epic-kontrakt-final2-gate.log`) zastosować regułę „+2 min wymaga decyzji” wobec 1155,6 s i zapisać wynik w Notes. | C8 |
+| E6 | Domknięcie: w Notes zapisać zmianę decyzji 4.3 „`edge/` poza `tsc`” na `web/tsconfig.edge.json` (4.22, 2026-12-11 `(auto)`), o ile jej jeszcze nie ma. | handoff 4.22, Open |
+
+Stan E1–E4 przy domknięciu: E1 i E3 zapisane w Notes (`51b4c13`); E2 i E4 zrobiła Sofia (DW-467–472, DW-454 zamknięty, właściciele DW-445–447, DW-464, DW-465 → `epic-luki-mapy`; 4.20–4.24; commity `93027392`, `b8f12691`; plik stanu, linie 82, 84).
 
 ### Nowe wpisy `deferred-work.md` (proponowane; numer nadaje Epic Lead)
 
@@ -171,11 +209,21 @@ Sofia (`bmad-agent-po`) dopisuje je do `tickets/tickets.toml` jako 4.20–4.24, 
 | `DW-NEW-retro-kontrakt-5` | Luki skanu strażnika L0: `.tsx`, `.js`, `.cjs`, `.mts`, `web/**/*.mjs`, polecenia w `.ps1`, foldery z kropką (`.github`), import w szablonie tekstowym; brak reguły na nowy klient WebSocket w Node. | epic-luki-mapy | low | D11 |
 | `DW-NEW-retro-kontrakt-6` | Kod L3 po sweepie: duplikaty pomocników (`countClicks`, `expectRing`/`key`/`ringWhenSet` z inną semantyką limitu, `newRoot`, `start`, odczyt `DevToolsActivePort`, szukanie `msedge.exe`, `screens.json`); `launchEdge` ok. 466 linii w jednym domknięciu; czas wirtualny wstrzymany po `advancePageClock`; suity odtwarzania bez prefiksu `L3 <obszar>:` i skan repo w suicie L3. | epic-luki-mapy (dodaje następne testy L3) | low | D10, D12, A2–A4 |
 
+Numery przy pierwszym merge'u: `DW-NEW-retro-kontrakt-1` do `-6` → DW-467 do DW-472.
+
+Domknięcie (wpisy w `deferred-work.md` z tej gałęzi; numer nadaje Epic Lead przy merge'u):
+
+| Wpis | Treść | Właściciel | Severity | Źródło |
+|---|---|---|---|---|
+| `DW-NEW-retro-closeout-1` | Rozwiązanie konfliktu 4.23 z 4.26 w `web/page/edge/harness.edge.test.ts` nie miało przeglądu; review po scaleniu pominięte `(auto)`. | epic-luki-mapy | low | C3 |
+| `DW-NEW-retro-closeout-2` | Ostatnia poprawka 4.25 (`dab7b796`, `Start-Process` w przypadkach Edge modułu) bez drugiego niezależnego przeglądu. | backlog | low | C4 |
+| DW-473 (zmiana) | Właściciel „Epic Lead (do przypisania)” → `epic-luki-mapy`, linia Update 2026-12-11 `(auto)`. | epic-luki-mapy | medium (unverified) | C2 |
+
 ### (b) Do odbioru użytkownika (lista odbioru)
 
 Epika dotyczy testów na fixture'ach w headless Edge. Odbiór jest krótki. Plan odbioru pisze Initiative Lead (`fp-acceptance`). Żaden punkt nie wymaga konta Netflix ani foregroundu.
 
-1. **U1: bramka na UM760.** `pwsh -NoProfile -File tools/run-gates.ps1 -Ref um760-kontrakt`. Oczekiwane: `GATE PASS`; `RUNNER vitest-edge passed=106 failed=0 skipped=0` (albo więcej po R1–R5); `EDGE version=<x>`; `CHECKS ... deferred=0`; `MAP covered=18 live-only=252 gap=15`. Zapisać czas bramki wobec ok. 19 min na ALDER. W czasie biegu nie pokazuje się żadne okno Edge.
+1. **U1: bramka na UM760.** `pwsh -NoProfile -File tools/run-gates.ps1 -Ref um760-kontrakt`. Oczekiwane: `GATE PASS`; `RUNNER vitest-edge passed=111 failed=0 skipped=0` (stan po 4.25; więcej, jeśli doszły testy); `EDGE version=<x>`; `CHECKS ... deferred=0`; `MAP covered=18 live-only=252 gap=15`. Zapisać czas bramki wobec pomiaru końcowego na ALDER (E5). W czasie biegu nie pokazuje się żadne okno Edge. Bramka ma przejść także wtedy, gdy powłoka ma `__COMPAT_LAYER` (4.25).
 2. **U2: `npm run test:edge` na UM760.** W `web/`: `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run test:edge`. Oczekiwane: wszystkie testy `passed`, 0 `skipped`, brak okna, brak logowania do Netflix.
 3. **U3: czerwień przy zmienionym selektorze.** `node --test tools/l3-mutation.test.mjs` jest zielony (test sam sprawdza czerwień na kopii z innym `data-uia`). Ręcznie, opcjonalnie: skopiować `web/page/drivers/netflix/fixtures/` do folderu tymczasowego, zmienić `data-uia="nav-home"` w `browse.html`, ustawić `$env:MS_FIXTURE_DIR` na ten folder i uruchomić `npm run test:edge`: wynik czerwony z nazwą `browse`.
 4. **U4: `ci.yml` na runnerze GitHub.** Bieg workflow na gałęzi: zielony, krok „Show the Edge version” drukuje wersję. Ten punkt łączy się z U1 i U2 `epic-bramka-i-ci`.
@@ -188,7 +236,14 @@ Epika dotyczy testów na fixture'ach w headless Edge. Odbiór jest krótki. Plan
    - brak `msedge.exe` to FAIL w każdym biegu, także poza bramką (plan 4.7:133);
    - DW-409 ze statusem `resolved` (plan 4.7:136);
    - Shell mierzony bez hosta, wyjście `live-only` nieużyte (plan 4.18:180);
-   - `account-read` jako lista zakazów z wykryciem i zamknięciem (plan 4.12:103, :114, :117).
+   - `account-read` jako lista zakazów z wykryciem i zamknięciem (plan 4.12:103, :114, :117);
+   - domknięcie: strażnik 4.20 czyta pozycję wywołania, nie przepływ sterowania (handoff dev 4.20);
+   - domknięcie: `null` = pusta lista w obu językach wyboru celu (plan 4.21);
+   - domknięcie: kod L3 w `tsc` przez `web/tsconfig.edge.json` (plan 4.22; zmienia decyzję 4.3);
+   - domknięcie: review po scaleniu 4.23 pominięte, konflikt z 4.26 bez przeglądu (C3);
+   - domknięcie: `Start-CheckBrowser` bez zmiany w 4.25, przypadki modułu przez `Start-Process` (plan 4.25; C4, DW-476);
+   - domknięcie: poprawka 4.26 w harnessie (skrypt za linkiem arkusza), bez zmiany drivera i asercji (plan 4.26).
+6. **U6 (opcjonalnie, dotyczy DW-473):** w czasie odbioru na UM760, jeśli użytkownik i tak otwiera Netflix: otwarty modal i `/title/`, także na wolnym łączu; pierścień bez klawisza stoi na „Odtwórz”, nie na „Moja lista”. To obserwacja na koncie, więc tylko w odbiorze użytkownika.
 
 ### (c) Proces (linie `process:`; dowód to id pozycji retro)
 
@@ -202,6 +257,9 @@ Epika dotyczy testów na fixture'ach w headless Edge. Odbiór jest krótki. Plan
 | X6 | `process: override bmad-build-auto Finalize — blok Auto Run Result etapu planu (ready-for-dev) zastępuje blok dev, front matter i ciało mają ten sam status i flagę followup_review, a wpisy DW z review są w polu deferred; sesja Dev zapisuje log review przed bramką, żeby zatrzymana sesja go nie gubiła (retro epic-kontrakt-strony-headless P4)` |
 | X7 | `process: fp-ticket-lead Finishing — plik handoffu Ticket Leada ma fakty (status, bramka, liczby, Open), nie tylko „see message”; 4.2, 4.13, 4.16 (retro epic-kontrakt-strony-headless P5)` |
 | X8 | `process: fp-lead-core build_metrics — mierzyć też zużycie limitu sesji Leadów i sesji obok budów, żeby Program Lead mógł ocenić, czy epika zmieści się w limicie tygodniowym; epika 4 stała 4 dni na limicie (retro epic-kontrakt-strony-headless P7)` |
+| X9 | `process: AGENTS.md Known pitfalls — wpisu o __COMPAT_LAYER nie usuwać po 4.25, tylko zmienić: testy i bramka startują już Edge bez zmiennej (4.25), ale żywe checki (Start-CheckBrowser, check-shell-long-title.ps1) nadal ją przekazują, więc po włączeniu live_checks na ALDER padną z Edge exited (code 0) (DW-476; retro epic-kontrakt-strony-headless C1)` |
+| X10 | `process: fp-ticket-lead — sesja etapu (Plan, Dev) po wysłaniu handoffu nie pracuje dalej w worktree; w 4.23 Plan pracował obok Dev, a Dev #2 po handoffie (retro epic-kontrakt-strony-headless C7)` |
+| X11 | `process: fp-ticket-lead — brak etapu „merge master” dla planu built: bmad-build-auto wymaga wtedy review, a brief tego nie mówi; opisać etap (merge, konflikty, bramka, review rozwiązania konfliktu tak/nie); po odtworzeniu worktree Dev dostał „Workspace is not trusted” (4.23; retro epic-kontrakt-strony-headless C3, C7)` |
 
 ### (d) Dla właściciela architektury (Winston, przez Initiative Leada; retro nie edytuje)
 
@@ -212,6 +270,7 @@ Epika dotyczy testów na fixture'ach w headless Edge. Odbiór jest krótki. Plan
 | W3 | AD-22 | czy pozycja `covered` może trzymać żywą resztę w `reason`; `-EdgeOnly` | 4.6, 4.14 |
 | W4 | AD-19 / AD-23 | `account-read`: lista dozwolonych poleceń czy lista zakazów z wykryciem po fakcie (D5) | retro |
 | W5 | AD-18 (`:1038`) | „przed tą epiką bramka nie uruchamia Edge headless”: czas przeszły | retro |
+| W6 | AD-19 (`architecture-mediastation.md:1083`) | AD-19 nie mówi, że arkusz fixture'u (`layout.css`) działa, zanim strona zobaczy `body` (harness 4.26: `withLayoutLink`) | 4.26, retro C2 |
 
 ## Decision records
 
@@ -227,7 +286,17 @@ Inne decyzje `(auto)` z planów (bodźce w stronie, `layout.css`, `edge/` poza `
 
 ## Acceptance verdict
 
-**accepted-with-open-items** (werdykt maszyny; kryteria zadeklarowane w pliku epiki, Done when 1–6; brak decyzji człowieka).
+**accepted-with-open-items** (werdykt maszyny; kryteria zadeklarowane w pliku epiki, Done when 1–6; brak decyzji człowieka). Domknięcie 2026-12-11 potwierdza werdykt.
+
+Domknięcie:
+
+- `pending_tickets` jest puste: 26 z 26 `done` (19 plus remediacja 4.20–4.26).
+- R1–R5 wylądowały (4.20–4.24). Zastrzeżenia z G3 i G4 są mniejsze: G4 ma strażnika wywołania (4.20); kod L3 jest w `tsc` (4.22). D11 (DW-471) zostaje.
+- `master` był czerwony od restartu 07:30 do merge'u 4.26 (`7c962ca3`): C1 i C2, oba naprawione bez osłabienia asercji. Bramki scalające remediacji: `GATE PASS` (4.20 bieg 3, 4.21, 4.22, 4.23-m, 4.26; 4.24 i 4.25 na bramce Ticket Leada).
+- Pomiar końcowy po 4.25 robi Epic Lead (E5); retro go nie ma.
+- Pozycje otwarte z właścicielami: E5, E6, X1–X11, W1–W6, DW-467–476 według rejestru, `DW-NEW-retro-closeout-1` (epic-luki-mapy), `DW-NEW-retro-closeout-2` (backlog), U1–U6.
+
+Stan pierwszego biegu:
 
 - `pending_tickets` jest puste: 19 z 19 `done`.
 - Done when 1–6 są spełnione w ewidencji (G1–G6). Zastrzeżenia: G1 bez dowodu z runnera GitHub (U4); G3 z lukami zakresu skanu (D11); G4 bez strażnika wywołania przypadków (D1, R1).
@@ -244,6 +313,8 @@ Inne decyzje `(auto)` z planów (bodźce w stronie, `layout.css`, `edge/` poza `
 2. Czy `account-read` ma być listą dozwolonych poleceń przed pierwszym użyciem w sondzie (D5, W4)? Decyduje Winston.
 3. Czy `Start-FetchInterceptor` wybiera dobrą kartę w żywych checkach (D2)? Odpowie pierwszy żywy bieg (epic-zywy-bieg-raz-na-epike).
 4. Ile trwa bramka na UM760 i na runnerze GitHub (U1, U4)?
+5. Domknięcie: czy pomiar końcowy po 4.25 mieści się w regule +2 min wobec 1155,6 s (E5, C8)?
+6. Domknięcie: czy runtime na prawdziwym serwisie stawia pierścień na `add-to-my-list`, gdy `play-button` nie ma jeszcze szerokości (DW-473, U6)?
 
 ## Assumptions
 
@@ -254,4 +325,7 @@ Inne decyzje `(auto)` z planów (bodźce w stronie, `layout.css`, `edge/` poza `
 - Przegląd diffu: jeden subagent ze skillem `bmad-review`, trzy soczewki po kolei w jednej sesji, bez biegów testów. Nie sprawdził: biegów `npm run test:edge` i bramki, zachowania `windows-latest`, wpływu D2 na żywe checki.
 - Czas bramki: sumy kroków z logów bramek scalających i z planów (worktree) oraz z logu pomiaru końcowego Epic Leada na `master` w głównym checkoucie (suma linii `PASS` kroków, 1155,6 s). Retro nie uruchomiło bramki.
 - Brak transkryptów sesji: lekcje procesu z planów, handoffów, pliku stanu Epic Leada, metryk, logów i gita.
+- Domknięcie (brief Epic Leada): bieg headless, tylko aktualizacja; źródła to `git log` merge'y 4.20–4.26, handoffy Ticket Leadów i Dev (`%TEMP%\mediastation-briefs\4.2<n>-*-handoff.md`), logi `4.20-merge-gate*.log`, plik stanu Epic Leada, `deferred-work.md` (DW-473–476) i `build_metrics.py summary`. Bez nowego przeglądu diffu remediacji: jego przeglądy są w planach (4.25 z niezależnym review; reszta z przeglądem etapu dev). Bez biegu bramki i testów.
+- Domknięcie zmienia też `deferred-work.md` (brief): dwa wpisy `DW-NEW-retro-closeout-1/2` i właściciela DW-473 (linia Update). To odstępstwo od reguły „dokument to jedyny zapis” z polecenia Epic Leada.
+- Werdykt domknięcia `accepted-with-open-items` bez decyzji człowieka.
 - Wszystkie pozycje R1–R5, E1–E4, `DW-NEW-retro-kontrakt-1` do `-6`, U1–U5, X1–X8, W1–W5 i trzy ADR to propozycje; żadna nie jest zastosowana. Retro zmienia tylko ten plik.
