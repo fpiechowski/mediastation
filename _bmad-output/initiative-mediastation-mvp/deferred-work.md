@@ -4943,7 +4943,7 @@ reason: Prawdziwy Edge odpowiada na każde wywołanie, wychodzi po `Browser.clos
 owner: epic-kontrakt-strony-headless (ticket 4 albo 8)
 status: open
 
-### DW-NEW-4.15-1: `MoonlightAppModeLoopTests.A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden` padł raz w bramce pod obciążeniem (`TimeoutException: Timed out waiting for the second window fact`), a osobno przechodzi.
+### DW-466: `MoonlightAppModeLoopTests.A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden` padł raz w bramce pod obciążeniem (`TimeoutException: Timed out waiting for the second window fact`), a osobno przechodzi.
 origin: ticket 4.15 (epic-kontrakt-strony-headless), 2026-12-11 (auto), Dev 4.15; ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Błąd zobaczył Dev 4.17 w bramce dev (bieg 1: `GATE FAIL`, 1165 s, na `8519da9`).
 location: `tests/MediaStation.Core.Tests/MoonlightAppModeLoopTests.cs:62` (test), `:134-146` (`WaitFor`, limit zegara ściany 10 s), `:149-162` (`AdvanceUntil`, limit zegara ściany 20 s, krok sztucznego zegara 100 ms i `Thread.Sleep(5)`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-l3-netflix-fakty-odtwarzania-z-modelu-odtwarzacza-pageplayba-plan.md` (`## Verification`, AC 4, bieg 1; `## Review Triage Log`, uwaga blind 9); DW-434, DW-463
