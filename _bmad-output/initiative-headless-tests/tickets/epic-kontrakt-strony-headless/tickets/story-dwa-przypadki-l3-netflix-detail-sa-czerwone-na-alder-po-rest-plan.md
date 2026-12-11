@@ -3,7 +3,7 @@ title: 'Dwa przypadki L3 netflix-detail są czerwone na ALDER po restarcie'
 type: bugfix
 ticket: '26'
 created: '2026-12-11'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '28d321968334fe5e7c448d3008c786e5c9359b8d'
 route: full
 route_source: pinned
