@@ -34,5 +34,11 @@ Deferred findings and finished tasks (retro of epic-mapa-pokrycia, P8; 2026-12-0
 - Keep the plan's `deferred` list equal to your new entries of `medium` or `high` severity: each such item has its entry, each of your entries has its item.
 - Before you report done, mark every finished task of `## Tasks & Acceptance` as `- [x]`. A task you did not finish stays `- [ ]`, and you report it as incomplete.
 Commit the `deferred-work.md` change with the rest of your work.
+""",
+  """
+The plan record of the dev stage (retro of epic-kontrakt-strony-headless, P4; 2026-12-11 (auto)). In 7 plans of that epic the plan stage's result block (`ready-for-dev`) stayed beside the dev result, plan 4.3 had `followup_review_recommended: true` in front matter and `false` in the body, and plan 4.16 lost the rows of a review pass when its session stopped:
+- After each review pass of step-04, write its `## Review Triage Log` entry into the plan and commit the plan by path at once, before you run the full gate or another long command.
+- At Finalize, the result of this run replaces the plan stage's block under `## Auto Run Result` (the one that reports `ready-for-dev`); delete that block. A block of an earlier dev attempt stays, under its own heading.
+- Before the Finalize commit, read the plan again: the `status` and `followup_review_recommended` in the front matter have the same values as the status and the follow-up recommendation in the body, and each finding that the triage log routes to `defer` with severity `medium` or `high` is an item of the front matter `deferred`, with its `DW-NEW-<ref>-<k>` entry. The body never says `deferred: []` or "no DW" while that list has items.
 """
 ]
