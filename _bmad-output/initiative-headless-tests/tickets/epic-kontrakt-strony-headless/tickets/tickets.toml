@@ -254,3 +254,68 @@ covers = ["R9"]
 after = [12]
 hitl = false
 risk = "low"
+
+# Remediacja po retro (2026-12-11 (auto), Sofia; maszyna ALDER): tickety 20–24 z akcji R1–R5 retro. Wszystkie czekają na 15. Wspólne pliki: 20 i 21 (check-checks-module.ps1), 22 i 23 (harness L3); 20, 22 i 24 mogą biec obok siebie.
+[[entry]]
+id = 20
+type = "story"
+title = "Strażnik wywołania siedmiu przypadków Edge i test przełącznika -EdgeOnly"
+description = """Źródło: retro epic-kontrakt-strony-headless, R1; ustalenia D1 i D15. Nic nie sprawdza, że siedem przypadków Edge naprawdę biegnie: jedyne wywołanie `Invoke-EdgeHeadlessCases` w normalnym biegu to `tools/check-checks-module.ps1:1910`, a reguła `edge-cases-never-skip` czyta tylko ciało funkcji. Gdy ktoś owinie wywołanie w `if (-not $NoDesktop)` albo je usunie, bramka z `-NoDesktop` nie drukuje żadnej linii tych przypadków i zostaje zielona. Przełącznik `-EdgeOnly` (`:438-448`) nie biegnie w żadnym teście ani kroku bramki.
+Zakres: nowy przypadek AST w `check-checks-module.ps1`: plik ma dokładnie jedno wywołanie `Invoke-EdgeHeadlessCases` na najwyższym poziomie bloku głównego, poza gałęzią z `$NoDesktop` (plus wywołanie w gałęzi `-EdgeOnly`). Przebieg `-EdgeOnly` (7 linii `CASE PASS`) jest w teście albo w self-teście.
+Nie zmienia treści siedmiu przypadków ani reguły wyboru celu (to robi 4.21). Nie zmienia architektury."""
+verify = """(1) Próby ujemne na źródle w pamięci: wywołanie usunięte i wywołanie w `if (-not $NoDesktop)` dają czerwony przypadek z nazwą reguły. (2) Przebieg `-EdgeOnly` daje 7 linii `CASE PASS` i jest pokryty testem albo self-testem (nazwa w planie). (3) Bieg `-NoDesktop` zielony w Windows PowerShell 5.1 i w PowerShell 7; liczba przypadków nie spada. (4) `dotnet test --filter "Category!=Desktop"` i bramka `GATE PASS`, linia `CHECKS ... deferred=0`. Żywe pozycje: `not-applicable`, powód `live checks off`."""
+covers = ["R9"]
+after = [15]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 21
+type = "story"
+title = "Jedna tabela przypadków wyboru celu strony dla cdp.mjs i modułu PowerShella"
+description = """Źródło: retro epic-kontrakt-strony-headless, R2; ustalenia D7 i D13 (komentarz `cdp.mjs`). Brak testu zgodności `selectPageTarget` (JS, `tools/cdp.mjs:53-56`) i `Select-CdpPageTarget` (PS, `tools/MediaStation.Checks.psm1`): dwie tabele przypadków pisane ręcznie (`tools/cdp.test.mjs:561-581`, `tools/check-checks-module.ps1:1765-1810`) już się różnią dla `null`. Jedyna ochrona to komentarz „change both together”, a komentarz `cdp.mjs:53-55` mówi jeszcze o „tickecie 6” w czasie przyszłym.
+Zakres: plik danych z przypadkami wejścia i wyniku (np. `tools/fixtures/cdp-targets.json`); `cdp.test.mjs` i przypadki `check-checks-module.ps1` czytają tę samą tabelę; rozbieżność dla `null` dostaje jedną odpowiedź (plan wybiera ją i zapisuje decyzję `(auto)`); komentarz `cdp.mjs:53-55` opisuje stan po 4.6.
+Nie zmienia `Start-CheckBrowser` ani starego filtru DW-409 w żywych narzędziach (DW-NEW-retro-kontrakt-2). Plik `check-checks-module.ps1` dotyka też 4.20, więc ten ticket idzie po nim."""
+verify = """(1) Oba testy (`node --test tools/cdp.test.mjs` i przypadki PowerShella) zielone na tej samej tabeli. (2) Zmiana jednego wiersza tabeli bez zmiany kodu jednej strony daje czerwień tej strony (próba ujemna dla JS i dla PS). (3) Wiersz `null` ma jedną odpowiedź w obu językach. (4) Komentarz `cdp.mjs` zgodny z kodem. (5) Bieg `-NoDesktop` w 5.1 i 7, `dotnet test --filter "Category!=Desktop"` i bramka `GATE PASS`. Żywe pozycje: `not-applicable`, powód `live checks off`."""
+covers = ["R9"]
+after = [15, 20]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 22
+type = "story"
+title = "Kontrola typów kodu L3 (web/page/edge) i typ Cdp w harnessie"
+description = """Źródło: retro epic-kontrakt-strony-headless, R3; ustalenie D4. Kod L3 (`web/page/edge/**`, ok. 4600 linii) nie przechodzi kontroli typów: `web/tsconfig.json:20` wyklucza `page/edge` i `*.edge.test.ts` (decyzja `(auto)` 4.3, plan 4.3:165: brak typów Node). `tools/cdp.d.mts` ma jednego odbiorcę (`harness.ts`) i nikt go nie sprawdza; `EdgeRun.cdp` to `any` (`harness.ts:93`). Zmiana nazwy pola albo dryf `.d.mts` wobec `cdp.mjs` przechodzi `npm run typecheck`.
+Zakres: osobny `tsconfig` dla `web/page/edge/**` i `*.edge.test.ts` z typami Node; `tools/cdp.d.mts` sprawdzany przez `harness.ts`; `EdgeRun.cdp` dostaje typ `Cdp` zamiast `any`; krok `npm-typecheck` (albo `npm run typecheck`) sprawdza też ten projekt. Decyzja `(auto)` 4.3 „`edge/` poza tsc” się zmienia; plan zapisuje to datą.
+Nie zmienia zachowania harnessu. Zmiany poprawek typów w plikach `*.edge.test.ts` mają być minimalne. Harness dotyka też 4.23, więc 4.23 idzie po tym tickecie."""
+verify = """(1) Celowy błąd typu w `harness.ts` daje czerwony `npm run typecheck` (próba ujemna, wynik w planie); to samo dla dryfu `cdp.d.mts` względem `cdp.mjs` (zmieniona nazwa pola). (2) `EdgeRun.cdp` ma typ `Cdp`; w `web/page/edge/**` nie zostaje `any` na tym polu. (3) `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` i `npm run test:edge` zielone; liczba `passed` w `vitest-edge` nie spada. (4) `dotnet test --filter "Category!=Desktop"` i bramka `GATE PASS`. Żywe pozycje: `not-applicable`, powód `live checks off`."""
+covers = ["R9"]
+after = [15]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 23
+type = "story"
+title = "Harness L3: pokrycie z plików otwartych i zdjęcie metryk po openShell"
+description = """Źródło: retro epic-kontrakt-strony-headless, R4; ustalenia D8 i D9. D8: test pokrycia plików ufa plikom zadeklarowanym, nie otwartym: `fixtureCase` zapisuje `meta.fixtures` z argumentu `files` (`web/page/edge/fixture-cases.ts:24-29`), a ciało przypadku otwiera to, co poda `start('<plik>')`; przypadek z deklaracją `['watch-volume.html']`, który otwiera `watch.html`, liczy się jako pokrycie `watch-volume.html`. D9: `openShell` ustawia `Emulation.setDeviceMetricsOverride` (1920×1080, `harness.ts:678`), a `openFixture` go nie zdejmuje, choć komentarz mówi, że zdejmuje stan poprzedniego otwarcia (`:608-628`); dziś każdy przypadek ma własny Edge, więc nic tego nie wyzwala.
+Zakres: harness zapisuje pliki fixture'ów, które podał przez `Fetch`; `fixtureCase` daje FAIL, gdy zadeklarowany plik nie był podany; `openFixture` zdejmuje `setDeviceMetricsOverride` po `openShell` (albo `openShell` przywraca stan).
+Nie zmienia liczby Edge na przypadek ani nie przenosi L3 na jeden Edge na suitę. Harness dotyka też 4.22, więc ten ticket idzie po nim."""
+verify = """(1) Przypadek z deklaracją innego pliku niż otwarty jest czerwony (próba ujemna na kopii przypadku w pamięci albo w folderze tymczasowym); wynik z nazwą pliku. (2) `openShell`, potem `openFixture` na jednym biegu Edge mierzy fixture w rozmiarze strony, nie 1920×1080 (test w `harness.edge.test.ts`). (3) `npm run test:edge` zielone; liczba `passed` nie spada, `skipped=0`. (4) `npm run typecheck`, `npm test`, `dotnet test --filter "Category!=Desktop"` i bramka `GATE PASS`. Żywe pozycje: `not-applicable`, powód `live checks off`."""
+covers = ["R9"]
+after = [15, 22]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 24
+type = "story"
+title = "Teksty i workflow po epice: nagłówek bramki, schemat mapy, ADR, czas bramki, krok Edge w release.yml"
+description = """Źródło: retro epic-kontrakt-strony-headless, R5; ustalenia D13, D14 i T2. Zakres: `tools/run-gates.ps1:106-107` (nagłówek mówi, że krok 9 uruchamia tylko `-SelfTest`; od 4.5 krok 9 startuje headless Edge przez `l3-mutation.test.mjs`); `tools/coverage-map.schema.md:59` (nie zna kroku `npm-test-edge`); ADR `tools/adr-gate-nodesktop-skips-headless-edge-cases.md` dostaje linię „Wykonanie” dla 4.6 i 4.7 i stan „warunek końcowy spełniony” (dziś `:10-17` opisuje listę odroczoną jako niepustą); `tools/cut-release.ps1:62` i `.github/workflows/ci.yml:17` podają ok. 19 min zamiast ok. 16 i 18 min; `.github/workflows/release.yml` dostaje krok „Show the Edge version” jak `ci.yml:39-53`.
+Nie zmienia `_bmad/custom/fp-lead-core.toml` (to X2, Process Lead) ani AD-19 i AD-20 (W1, W2, Winston). Nie dotyka `check-checks-module.ps1`, więc biegnie obok 4.20 i 4.21; komentarz `cdp.mjs` robi 4.21."""
+verify = """(1) Teksty zgodne z kodem: `grep` na starych sformułowaniach („only -SelfTest”, „about 18 minutes”, „ok. 16 min” w `cut-release.ps1`) bez trafień w tych plikach. (2) `release.yml` ma krok „Show the Edge version” z tą samą treścią co `ci.yml` i pada bez `msedge.exe`; testy `CiWorkflowTests` i testy tekstu bramki zielone (nazwy w planie). (3) ADR ma linie „Wykonanie” 4.6 i 4.7. (4) `dotnet test --filter "Category!=Desktop"` i bramka `GATE PASS`. Żywe pozycje, w tym bieg `release.yml` na runnerze GitHub: `not-applicable`, powód `live checks off`."""
+covers = ["R9"]
+after = [15]
+hitl = false
+risk = "low"
