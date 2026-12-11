@@ -3,7 +3,7 @@ title: 'Kontrola typów kodu L3 (web/page/edge) i typ Cdp w harnessie'
 type: chore
 ticket: '22'
 created: '2026-12-11'
-status: ready-for-dev
+status: in-progress
 baseline_revision: 'b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4'
 route: full
 route_source: pinned
@@ -92,6 +92,19 @@ deferred: []
 - Given gałąź z całą zmianą na ALDER, when biegnie `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.22`, then `GATE PASS` (w tym `PASS npm-build-shell`, `PASS npm-typecheck`, `PASS npm-test-edge`), a czas kroków `npm-build-shell` i `npm-typecheck` jest w planie.
 
 ## Implementation Notes
+
+Dev 4.22, 2026-12-11, ALDER (`ALDER`, `B760 Pro RS/D4`), worktree `constant-aspen`, baza `b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4` (`git merge-base --is-ancestor` kod 0).
+
+- `web/package.json`, `web/package-lock.json`: `@types/node` `24.19.5` (`--save-exact`), skrypt `typecheck` = `tsc -p tsconfig.json && tsc -p tsconfig.edge.json`. Lockfile: tylko wpis `@types/node` i jego zależność `undici-types` (18 nowych linii).
+- `web/tsconfig.edge.json` (nowy, CRLF): `extends ./tsconfig.json`, `types: ["node"]`, `include: ["page/edge", "page/**/*.edge.test.ts"]`, `exclude: []`.
+- `src/MediaStation.App/MediaStation.App.csproj`: warunek `npm ci` dostał trzeci człon `!Exists(...node_modules\@types\node\package.json)`; komentarz (po polsku, jak reszta tego komentarza) mówi o tickecie 4.22. Test `ConfigurationPlaceGuardTests` zielony (w pełnym `dotnet test`).
+- `web/page/edge/harness.ts`: `EdgeRun.cdp: Cdp`; `let cdp: Cdp | null` tylko dla sprzątania; `const client = await Cdp.open(...)`, `cdp = client`, handlery i funkcje biegu używają `client`; obiekt biegu `cdp: client`. Nazwany `interface ExitInfo`; `exitState()` zwraca `ExitInfo | null`, dwie pętle czytają `const info = exitState()` zamiast `exitInfo as NonNullable<typeof exitInfo>` (typ `never`). Komentarz nagłówka (l.5) zaktualizowany. Zachowanie bez zmian: te same wywołania w tej samej kolejności.
+- `web/page/edge/fixture-cases.ts`: `declare module 'vitest' { interface TaskMeta { fixtures?: string[] } }` z komentarzem; nagłówek.
+- `web/page/edge/netflix-watch.edge.test.ts`: usunięte `EPISODE_ROOT` i `VOLUME_ROOT` (nieużywane, TS6133).
+- Nagłówki 11 plików `page/edge`: fraza „outside `tsc`” → „checked by `tsc -p tsconfig.edge.json`”.
+- Pierwszy `npm run typecheck` po zadaniach infrastrukturalnych pokazał dokładnie te 7 błędów, które przewidziała próba planu (fixture-cases.ts:27 ×1, harness.ts:437/463 ×4, netflix-watch.edge.test.ts:51/55 ×2). Po poprawkach kod 0.
+- Uwaga: plik `netflix-errors.edge.test.ts` ma w bazie (HEAD) jeden znak sterujący w treści; nie moja zmiana, nie ruszony.
+- Uwaga: w PowerShell `R` jest aliasem `Invoke-History`; pomocnik edycji nazwany `Swap-Text`. Pierwszy skrypt zamiany w `fixture-cases.ts` zepsuł komentarz sekwencjami `` `f ``/`` `t ``; poprawione przed commitem, `git diff` sprawdzony.
 
 ## Plan Change Log
 
