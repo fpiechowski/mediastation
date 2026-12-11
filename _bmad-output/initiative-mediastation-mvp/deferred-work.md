@@ -5011,3 +5011,12 @@ severity: low
 reason: Duplikaty: `countClicks` 3 razy, `expectRing`, `key` i `ringWhenSet` w `netflix-errors.edge.test.ts` obok wersji w `netflix-cases.ts` (inna semantyka limitu), `newRoot` 8 razy, `start` 5 razy; odczyt `DevToolsActivePort` 3 razy, szukanie `msedge.exe` 4 razy, `screens.json` w 3 miejscach. `launchEdge` to jedno domknięcie (start procesu, plik portu, CDP, bramka `Fetch`, dzieci, binding, klawisze, fixture'y, Shell, sprzątanie). Po wyczerpaniu budżetu `advancePageClock` czas wirtualny zostaje wstrzymany, więc oczekiwania strony skończyłyby się tylko limitem CDP z mylącym komunikatem (dziś `login.html` ich nie woła). Suity odtwarzania nie mają prefiksu `L3 <obszar>:`, a jedna skanuje tekst repo.
 owner: epic-luki-mapy (dodaje następne testy L3)
 status: open
+
+### DW-NEW-4.23-1: Test `A_closed_port_is_a_network_error` pada, gdy inny proces zajmie port przed konstruktorem testu.
+origin: budowa 4.23, 2026-12-11 (auto), Ticket Lead; ran on ALDER (B760 Pro RS/D4)
+location: `MediaStation.App.Tests.HttpUpdateTransportTests`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-harness-l3-pokrycie-z-plikow-otwartych-i-zdjecie-metryk-po-o-plan.md` (Wynik dev)
+severity: low
+reason: Jeden czerwony wynik (`HttpListenerException` w konstruktorze, port zajęty) w `4.23-dev-test-4.log`; ten sam commit w bramce: 6377 passed. Test niestabilny.
+owner: backlog
+status: open

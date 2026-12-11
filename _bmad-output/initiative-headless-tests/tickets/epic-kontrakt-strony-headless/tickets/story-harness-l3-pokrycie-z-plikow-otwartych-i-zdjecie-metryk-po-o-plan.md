@@ -15,7 +15,12 @@ review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: [multiple-goals]
-deferred: []
+deferred:
+  - id: DW-NEW-4.23-1
+    summary: 'Niestabilny test A_closed_port_is_a_network_error (zajęty port)'
+    evidence: '4.23-dev-test-4.log'
+    location: 'MediaStation.App.Tests.HttpUpdateTransportTests'
+    severity: low
 ---
 
 <intent-contract>
@@ -201,6 +206,8 @@ Każdy czerwony przypadek L3 ma tę samą asercję `the ring is not on a play` i
 Czas `npm-test-edge`: 165,0 s w bramce. Przed restartem 97,5 s (`4.22-merge-gate.log`), po restarcie bez tej zmiany 177,2 s (`4.20-merge-gate-2.log`). Trzy nowe przypadki trwają razem ok. 5 s.
 
 Kryteria: 2 i 3 spełnione (3 nowe przypadki zielone w każdym biegu). 1: 0 skipped, `passed` ≥ 107, ale czerwone przypadki nie zawsze są tymi z bazy. 4: `typecheck` i `npm test` spełnione; `dotnet test` 6377 w bramce, 1 czerwony w osobnym biegu. 5: nie spełnione (`GATE FAIL` na jednym przypadku czerwonym w bazie); decyduje Ticket Lead.
+
+- Decyzja Ticket Leada, 2026-12-11 (auto): kryteria 1 i 5 zostają niespełnione co do litery. Czerwone przypadki `netflix-detail` są w bazie, a ich właścicielem jest ticket 4.26. Bramki nie powtarzamy. Niestabilny test .NET: DW-NEW-4.23-1.
 
 ## Auto Run Result
 
