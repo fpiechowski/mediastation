@@ -5018,8 +5018,9 @@ location: `web/page/runtime/focus.ts` (`isInView`, wejście pierścienia), `web/
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-dwa-przypadki-l3-netflix-detail-sa-czerwone-na-alder-po-rest-plan.md`
 severity: medium (unverified)
 reason: Runtime uznaje element o szerokości 0 za niewidoczny, więc pierścień wchodzi na następną akcję i nie wraca na „Odtwórz”, gdy układ dojdzie bez zmiany DOM. W L3 dawał to arkusz fixture'u, który przychodził późno (usunięte w 4.26 w harnessie). Na serwisie OK dodałby wtedy tytuł do listy zamiast go włączyć. Rozstrzygnie obserwacja na żywym koncie (odbiór na UM760): otwarty modal i `/title/`, także na wolnym łączu, pierścień bez klawisza stoi na „Odtwórz”. Żywe checki są teraz wyłączone.
-owner: Epic Lead (do przypisania)
+owner: epic-luki-mapy
 status: open
+Update 2026-12-11 (auto), Retro (domknięcie epic-kontrakt-strony-headless, C2), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel „Epic Lead (do przypisania)” → `epic-luki-mapy`. Obserwacja na żywym koncie należy do odbioru użytkownika na UM760 (U6 retro), dopóki żywe checki są wyłączone.
 
 ### DW-474: Test `A_closed_port_is_a_network_error` pada, gdy inny proces zajmie port przed konstruktorem testu.
 origin: budowa 4.23, 2026-12-11 (auto), Ticket Lead; ran on ALDER (B760 Pro RS/D4)
@@ -5045,5 +5046,23 @@ location: `tools/MediaStation.Checks.psm1` (`Start-CheckBrowser`, ok. l.1158; u�
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-headless-edge-w-testach-startuje-bez-compat-layer-plan.md`
 severity: medium
 reason: Ticket 4.25 poprawił tylko launchery testów i bramki. Żywe checki (i `check-shell-long-title.ps1`, headless `Start-Process`) dalej przekazują zmienną, więc po włączeniu `live_checks` na ALDER z `__COMPAT_LAYER=DetectorsAppHealth` w powłoce padną z `Edge exited (code 0)`. Wpis „Known pitfalls” w `AGENTS.md` każe się usunąć po scaleniu 4.25; po jego usunięciu nic nie ostrzega przed tym przypadkiem (prośba `process:` w handoffie przeglądu 4.25).
+owner: backlog
+status: open
+
+### DW-NEW-retro-closeout-1: Rozwiązanie konfliktu 4.23 z 4.26 w `harness.edge.test.ts` nie miało przeglądu.
+origin: retro epic-kontrakt-strony-headless, domknięcie (C3), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/edge/harness.edge.test.ts` (merge `93a592a4`, merge `master` w gałąź `876ec9bf`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/epic-kontrakt-strony-headless-retrospective.md`
+severity: low
+reason: Ticket Lead 4.23 pominął przejście review po scaleniu `master` z 4.26 (`(auto)`, `followup_review_recommended: false`). Rozwiązanie konfliktu sprawdzają tylko testy i bramka (`test:edge` 110/0/0, `GATE PASS` `4.23-m`). Plan na `master` nie notuje pominiętego review. Następny ticket, który zmienia `harness.edge.test.ts`, przegląda też tę część (strażnik opóźnionego arkusza 4.26 obok przypadków pokrycia plików 4.23).
+owner: epic-luki-mapy
+status: open
+
+### DW-NEW-retro-closeout-2: Ostatnia poprawka 4.25 (`Start-Process` w przypadkach Edge modułu) nie miała drugiego niezależnego przeglądu.
+origin: retro epic-kontrakt-strony-headless, domknięcie (C4), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1` (`Start-HeadlessEdgeProcess`, commit `dab7b796`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-headless-edge-w-testach-startuje-bez-compat-layer-plan.md`
+severity: low
+reason: Niezależny przegląd 4.25 znalazł, że `ProcessStartInfo` przekazywał potok `-EdgeOnly`; poprawka przeszła na `Start-Process` i usuwa zmienną tylko na czas startu. Tę poprawkę sprawdzają bramka `4.25-review-b` i self-testy 5.1 i 7, ale nie drugi przegląd. Do sprawdzenia przy następnej zmianie tego launchera albo przy DW-475 i DW-476 (ta sama reguła `__COMPAT_LAYER`).
 owner: backlog
 status: open
