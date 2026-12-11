@@ -26,7 +26,7 @@
                               (the JSON report is <LogDir>\npm-test-edge.vitest.json). The harness of web/page/edge starts Edge, not this script; the step needs the line `EDGE version=<x>` in its log
       9. selftests            tools/run-all-check-selftests.ps1 -OutputDir <LogDir>\selftests (ticket 2.5): the -SelfTest of every live check in
                               Windows PowerShell 5.1 and in pwsh 7, and node --test (ticket 3.6: with the JUnit report <LogDir>\selftests\node-test.junit.xml);
-                              the same PowerShell host as this script
+                              the same PowerShell host as this script. node --test runs the tools/*.test.mjs files; tools/l3-mutation.test.mjs (ticket 4.5) starts the Vitest of web/ with the headless Edge of L3 on fixtures
 
      10. the pure checks (ticket 2.6): seven checks that start no window and no account (only check-checks-module starts a headless Edge on a temp profile, for its 7 Edge cases), each one in Windows PowerShell 5.1 and in pwsh 7
                               (14 steps, named `<check> [5.1]` and `<check> [7]`, the log in <LogDir>\<check>-<5.1|7>.log): check-checks-module (with
@@ -104,7 +104,7 @@
     then `GATE PASS` or `GATE FAIL` as the last line. Exit code 0 = every step PASS and the line DOTNET has no failed and no skipped test; the allowed skips of check-checks-module (the reason -NoDesktop, counted in the line RUNNER check) do not change it; 1 = anything else.
 
     The script starts no app, no account and no live check, and no browser itself. The only browser is the headless Edge without a window (--headless=new) on a temp profile: the harness of L3 starts it in step 8
-    (npm run test:edge) and the 7 Edge cases of check-checks-module start it in step 10 (AD-18, AD-19; step 9 runs only the `-SelfTest` of the checks, through their runner; step 10 runs only the pure checks), and it never runs the tests of the Desktop trait. It always runs the whole
+    (npm run test:edge), the node --test of step 9 starts it through tools/l3-mutation.test.mjs (ticket 4.5), and the 7 Edge cases of check-checks-module start it in step 10 (AD-18, AD-19; step 9 also runs the `-SelfTest` of the checks, through their runner; step 10 runs only the pure checks), and it never runs the tests of the Desktop trait. It always runs the whole
     set; it does not choose steps by the changed paths.
 
     -SelfTest runs this script as a child process for each case of the I/O matrix, on stub steps (no dotnet, no npm, no runner of the self-tests), with a mutex name and a log

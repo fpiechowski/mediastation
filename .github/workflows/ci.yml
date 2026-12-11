@@ -14,7 +14,7 @@ permissions:
 jobs:
   gate:
     runs-on: windows-latest
-    # The gate takes about 18 minutes on the development PC. A runner is slower, so the limit is generous.
+    # The gate takes about 19 minutes on the development PC (ALDER, 1155.6 s at the end of epic-kontrakt-strony-headless). A runner is slower, so the limit is generous.
     timeout-minutes: 60
     defaults:
       run:

@@ -1,4 +1,4 @@
-// L3 (AD-19): the harness on the fixture of the Netflix driver, in a real headless Edge. The file is outside `tsc` (see harness.ts).
+// L3 (AD-19): the harness on the fixture of the Netflix driver, in a real headless Edge. The file is checked by `tsc -p tsconfig.edge.json` (see harness.ts).
 // Run by `npm run test:edge`. A missing `msedge.exe` fails these tests; none of them skips.
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

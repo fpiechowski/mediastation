@@ -196,6 +196,22 @@ public class RunGatesScriptTests
     }
 
     [Fact]
+    public void The_header_says_that_the_node_tests_of_step_9_start_the_headless_Edge_of_l3_mutation()
+    {
+        // Ticket 4.24 (retro D13): since ticket 4.5 the node --test of step 9 starts the headless Edge through tools/l3-mutation.test.mjs, so the header must not say
+        // that step 9 only runs the self-tests of the checks.
+        var script = ReadScript();
+        var end = script.IndexOf("\n#>", StringComparison.Ordinal);
+        Assert.True(end > 0, "the script must have a help block that ends with a line #>.");
+
+        // The lines of the help block are joined, so a sentence may be broken over two lines.
+        var help = Regex.Replace(script[..end], @"\s*\r?\n\s*", " ");
+
+        Assert.Contains("l3-mutation.test.mjs", help, StringComparison.Ordinal);
+        Assert.DoesNotContain("step 9 runs only", help, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_report_lines_and_the_default_mutex_name_are_in_the_script()
     {
         var script = ReadScript();

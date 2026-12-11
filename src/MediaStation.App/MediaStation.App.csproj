@@ -90,8 +90,8 @@
     <!-- Zero pasujących testów albo zablokowany host testów = niezerowy kod (MTP: 8) = błąd buildu, bez fallbacku na stare typy. -->
     <Exec Command="dotnet test --project &quot;$(MediaStationCoreTestsProject)&quot; --no-build --no-restore -c $(Configuration) --filter Category=SchemaExport" />
 
-    <!-- npm ci także przy node_modules sprzed esbuild (story 6.6): bez niego build:page nie znajdzie pakietu. -->
-    <Exec Command="npm ci" WorkingDirectory="$(MediaStationWebDir)" Condition="!Exists('$(MediaStationWebDir)node_modules') or !Exists('$(MediaStationWebDir)node_modules\esbuild\package.json')" />
+    <!-- npm ci także przy node_modules sprzed esbuild (story 6.6): bez niego build:page nie znajdzie pakietu; to samo dla @types/node (ticket 4.22): bez niego typecheck kodu L3 nie znajdzie typów Node. -->
+    <Exec Command="npm ci" WorkingDirectory="$(MediaStationWebDir)" Condition="!Exists('$(MediaStationWebDir)node_modules') or !Exists('$(MediaStationWebDir)node_modules\esbuild\package.json') or !Exists('$(MediaStationWebDir)node_modules\@types\node\package.json')" />
 
     <Exec Command="npm run contracts:generate" WorkingDirectory="$(MediaStationWebDir)" />
 

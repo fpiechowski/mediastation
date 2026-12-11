@@ -102,7 +102,7 @@ state of `origin`. The examples cut the line `0.4` after `v0.3.0`.
    2. reverts each product merge that waits, newest first (`git revert -m 1 --no-commit`). It restores the process files
       (`_bmad*/`, `.agents/`, `AGENTS.md`, `docs/`), so they stay as on `master`. It makes one commit per merge, with the trailers
       `Release-Line: release/x.y`, `Release-At: <sha>` and `Reverts: <sha>`. It never reverts an infrastructure merge;
-   3. runs the gate. The default is `pwsh -NoProfile -File tools/run-gates.ps1 -Ref release-<x.y>` (about 16 minutes on ALDER).
+   3. runs the gate. The default is `pwsh -NoProfile -File tools/run-gates.ps1 -Ref release-<x.y>` (about 19 minutes on ALDER).
       `-GateCommand` sets another command. `-SkipGate` runs no gate: then run the gate yourself before the push;
    4. creates the branch `release/x.y` on the result (not with `-DryRun`). The branch is only a ref: there is no checkout.
 

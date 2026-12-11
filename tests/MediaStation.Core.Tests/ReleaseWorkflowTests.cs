@@ -46,6 +46,27 @@ public class ReleaseWorkflowTests
         "",
         "");
 
+    // Ticket 4.24 (retro D14): the Edge version step as it stands in release.yml (with the comment above it): the anchor of the broken copies.
+    private static readonly string EdgeStep = string.Join(
+        "\n",
+        "      # The step npm-test-edge of the gate starts the headless Edge of the runner image (the harness of web/page/edge, AD-19).",
+        "      # This step only prints the version of that Edge and does not start it. A missing msedge.exe fails the job (AD-19).",
+        "      - name: Show the Edge version",
+        "        run: |",
+        "          $edge = $null",
+        "          foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles)) {",
+        "            if (-not $root) { continue }",
+        "            $candidate = Join-Path $root 'Microsoft\\Edge\\Application\\msedge.exe'",
+        "            if (Test-Path -LiteralPath $candidate) { $edge = $candidate; break }",
+        "          }",
+        "          if (-not $edge) {",
+        "            Write-Host 'msedge.exe was not found in Program Files (x86) or in Program Files.'",
+        "            exit 1",
+        "          }",
+        "          Write-Host \"Edge version: $((Get-Item -LiteralPath $edge).VersionInfo.ProductVersion)\"",
+        "",
+        "");
+
     private static readonly string[] AllowedActions = ["actions/checkout", "actions/setup-dotnet", "actions/setup-node"];
 
     // No step of release.yml has a list of tests of its own (AD-20): the gate is the only one, and it holds the Desktop filter.
@@ -55,6 +76,7 @@ public class ReleaseWorkflowTests
 
     private static readonly Dictionary<string, Func<string, string, List<string>>> Rules = new(StringComparer.Ordinal)
     {
+        ["Edge"] = (workflow, _) => EdgeProblems(workflow, CiWorkflowText()),
         ["Gate"] = GateProblems,
         ["Order"] = (workflow, _) => OrderProblems(workflow),
         ["Origin"] = (workflow, _) => OriginProblems(workflow),
@@ -118,6 +140,9 @@ public class ReleaseWorkflowTests
     public void The_tag_must_be_on_master_or_a_release_branch() => AssertClean("Origin");
 
     [Fact]
+    public void The_edge_step_is_the_step_of_ci_yml_after_setup_Node_and_before_the_gate() => AssertClean("Edge");
+
+    [Fact]
     public void A_stable_release_is_latest_and_a_prerelease_is_not() => AssertClean("Latest");
 
     [Fact]
@@ -143,7 +168,7 @@ public class ReleaseWorkflowTests
     public void The_rule_set_is_the_one_that_the_matrix_uses()
     {
         // A rule that is not in Rules is not checked by the facts above; keep the names in one place.
-        Assert.Equal(["Gate", "Latest", "Order", "Origin"], Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal(["Edge", "Gate", "Latest", "Order", "Origin"], Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
     }
 
     [Theory]
@@ -184,6 +209,11 @@ public class ReleaseWorkflowTests
     [InlineData("stable-no-latest")]
     [InlineData("latest-on-suffix")]
     [InlineData("latest-false")]
+    [InlineData("edge-missing")]
+    [InlineData("edge-differs")]
+    [InlineData("edge-after-gate")]
+    [InlineData("edge-before-node")]
+    [InlineData("edge-if")]
     public void A_broken_copy_of_release_yml_is_reported_by_the_rule_for_it(string row)
     {
         var workflow = WorkflowText();
@@ -405,6 +435,72 @@ public class ReleaseWorkflowTests
         }
     }
 
+    /// <summary>
+    /// Ticket 4.24 (retro D14): the rule above compares the text of the Edge step with ci.yml, so it does not prove what the step does. This test takes
+    /// the <c>run</c> of the step from the real <c>release.yml</c>, wraps it as GitHub does, and runs it with <c>pwsh</c> on empty folders in place of
+    /// <c>ProgramFiles</c> and <c>ProgramFiles(x86)</c>. The <c>msedge.exe</c> of the test is a copy of <c>whoami.exe</c>, a real PE file with a
+    /// <c>ProductVersion</c>. The step only reads the file; nothing starts.
+    /// </summary>
+    [Theory]
+    [InlineData("no-edge", false)]
+    [InlineData("x86", true)]
+    [InlineData("native-only", true)]
+    public void The_edge_step_fails_without_msedge_and_prints_the_version_with_it(string scenario, bool passes)
+    {
+        var steps = StepsOf(WorkflowText()).Where(step => RunOf(step).Contains("msedge.exe", StringComparison.Ordinal)).ToArray();
+        Assert.True(steps.Length == 1, $"release.yml must hold exactly one step that reads msedge.exe (the Edge version step), found {steps.Length}");
+
+        var directory = Path.Combine(Path.GetTempPath(), "mediastation-edgestep-" + Guid.NewGuid().ToString("N"));
+        var programFiles = Path.Combine(directory, "pf");
+        var programFilesX86 = Path.Combine(directory, "x86");
+        Directory.CreateDirectory(programFiles);
+        Directory.CreateDirectory(programFilesX86);
+        try
+        {
+            string? expectedVersion = null;
+            if (passes)
+            {
+                var root = scenario == "x86" ? programFilesX86 : programFiles;
+                var application = Path.Combine(root, "Microsoft", "Edge", "Application");
+                Directory.CreateDirectory(application);
+                var edge = Path.Combine(application, "msedge.exe");
+                File.Copy(Path.Combine(Environment.SystemDirectory, "whoami.exe"), edge);
+                expectedVersion = System.Diagnostics.FileVersionInfo.GetVersionInfo(edge).ProductVersion;
+                Assert.False(string.IsNullOrEmpty(expectedVersion), "the copy of whoami.exe has no ProductVersion: the test cannot prove the version line");
+            }
+
+            var scriptPath = WriteStepScript(directory, RunOf(steps[0]));
+            var (exitCode, standardOutput, standardError) = RunProcess(
+                "pwsh",
+                RunnerArguments(scriptPath),
+                directory,
+                new Dictionary<string, string>
+                {
+                    ["ProgramFiles"] = programFiles,
+
+                    // pwsh 7 sets ProgramFiles from ProgramW6432 at start, so both must point at the test folder.
+                    ["ProgramW6432"] = programFiles,
+                    ["ProgramFiles(x86)"] = programFilesX86,
+                });
+            var output = standardOutput + standardError;
+
+            if (passes)
+            {
+                Assert.True(exitCode == 0, $"scenario {scenario}: the step must pass (exit 0), it exited {exitCode}: {output}");
+                Assert.Contains("Edge version: " + expectedVersion, output, StringComparison.Ordinal);
+            }
+            else
+            {
+                Assert.True(exitCode == 1, $"scenario {scenario}: the step must stop with exit 1, it exited {exitCode}: {output}");
+                Assert.Contains("msedge.exe was not found", output, StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            DeleteDirectory(directory);
+        }
+    }
+
     // GitHub puts a line before the script and one after it, and runs the file as `pwsh -command ". '{0}'"`; the tests do the same.
     private static string WriteStepScript(string directory, string run)
     {
@@ -540,6 +636,11 @@ public class ReleaseWorkflowTests
         "stable-no-latest" => (Replace(workflow, " else { $flags += '--latest' }", string.Empty), script),
         "latest-on-suffix" => (Replace(workflow, "'--generate-notes')", "'--generate-notes', '--latest')"), script),
         "latest-false" => (Replace(workflow, "$flags += '--latest' }", "$flags += '--latest=false' }"), script),
+        "edge-missing" => (Replace(workflow, EdgeStep, string.Empty), script),
+        "edge-differs" => (Replace(workflow, "            exit 1\n          }\n          Write-Host \"Edge version:", "            exit 0\n          }\n          Write-Host \"Edge version:"), script),
+        "edge-after-gate" => (Replace(Replace(workflow, EdgeStep, string.Empty), "      - name: Package\n", EdgeStep + "      - name: Package\n"), script),
+        "edge-before-node" => (Replace(Replace(workflow, EdgeStep, string.Empty), "      - name: Set up Node\n", EdgeStep + "      - name: Set up Node\n"), script),
+        "edge-if" => (Replace(workflow, "      - name: Show the Edge version\n", "      - name: Show the Edge version\n        if: false\n"), script),
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 
@@ -573,6 +674,11 @@ public class ReleaseWorkflowTests
         "stable-no-latest" => [("Latest", "--latest")],
         "latest-on-suffix" => [("Latest", "--latest")],
         "latest-false" => [("Latest", "--latest")],
+        "edge-missing" => [("Edge", "exactly one step must read msedge.exe")],
+        "edge-differs" => [("Edge", "differs from the Edge step of ci.yml")],
+        "edge-after-gate" => [("Edge", "after setup Node and before the gate")],
+        "edge-before-node" => [("Edge", "after setup Node and before the gate")],
+        "edge-if" => [("Edge", "the Edge step has the key 'if'")],
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 
@@ -712,6 +818,48 @@ public class ReleaseWorkflowTests
         if (selfTest < 0 || selfTest > checkRun.IndexOf("-Zip", StringComparison.Ordinal))
         {
             problems.Add("the check step must run check-release-package.ps1 -SelfTest before the real check with -Zip");
+        }
+
+        return problems;
+    }
+
+    // Ticket 4.24 (retro D14): release.yml runs the same gate as ci.yml, so it shows the Edge version before the gate as ci.yml does. The step is
+    // the step of ci.yml (the rules of its text are in CiWorkflowTests), after setup Node and before the gate, with the keys name and run only.
+    private static List<string> EdgeProblems(string workflowText, string ciText)
+    {
+        var problems = new List<string>();
+        var steps = StepsOf(workflowText);
+
+        var edges = steps.Where(step => RunOf(step).Contains("msedge.exe", StringComparison.Ordinal)).ToArray();
+        if (edges.Length != 1)
+        {
+            problems.Add($"exactly one step must read msedge.exe (the Edge version step), found {edges.Length}");
+            return problems;
+        }
+
+        var edge = edges[0];
+        var ciEdges = StepsOf(ciText).Where(step => RunOf(step).Contains("msedge.exe", StringComparison.Ordinal)).ToArray();
+        if (ciEdges.Length != 1)
+        {
+            problems.Add($"ci.yml must hold exactly one step that reads msedge.exe: it is the model of the Edge step, found {ciEdges.Length}");
+        }
+        else if (RunOf(edge) != RunOf(ciEdges[0]))
+        {
+            problems.Add("the run of the Edge step differs from the Edge step of ci.yml");
+        }
+
+        var index = Array.IndexOf(steps, edge);
+        var node = Array.FindIndex(steps, step => ScalarOf(Child(step, "uses")).StartsWith("actions/setup-node@", StringComparison.Ordinal));
+        var gate = Array.FindIndex(steps, step => RunOf(step).Contains("run-gates.ps1", StringComparison.Ordinal));
+        if (node < 0 || gate < 0 || !(node < index && index < gate))
+        {
+            problems.Add("the Edge step must come after setup Node and before the gate");
+        }
+
+        // A key such as `if` or `continue-on-error` could skip the step or let it fail unseen.
+        foreach (var key in Keys(edge).Where(k => !AllowedGateStepKeys.Contains(k)))
+        {
+            problems.Add($"the Edge step has the key '{key}'; it may have only {string.Join(" and ", AllowedGateStepKeys)}");
         }
 
         return problems;
@@ -1002,6 +1150,13 @@ public class ReleaseWorkflowTests
 
     // The checkout may hold CRLF line ends; the anchors of the broken copies hold LF.
     private static string WorkflowText() => File.ReadAllText(WorkflowPath()).Replace("\r\n", "\n", StringComparison.Ordinal);
+
+    private static string CiWorkflowText()
+    {
+        var path = Path.Combine(FindRepoRoot(), ".github", "workflows", "ci.yml");
+        Assert.True(File.Exists(path), $"no {path}");
+        return File.ReadAllText(path).Replace("\r\n", "\n", StringComparison.Ordinal);
+    }
 
     private static string GateScriptText()
     {

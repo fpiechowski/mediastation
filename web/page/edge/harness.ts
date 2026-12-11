@@ -2,7 +2,7 @@
 // AD-1 (no `--kiosk`, plus `--headless=new`) on a profile in a temp folder and with `--remote-debugging-port=0`, reads the port from
 // `DevToolsActivePort`, connects the CDP client of the tools in the mode `fixture` and holds every request of the page: only the
 // document of the fixture is fulfilled (under the origin of the service), everything else fails with `BlockedByClient`.
-// The file is outside `tsc` (tsconfig.json: exclude): it needs the API of Node and the project has no `@types/node`.
+// The file is checked by `tsc -p tsconfig.edge.json` (part of `npm run typecheck`): it needs the API of Node, so it has its own project with `@types/node`; `tsconfig.json` excludes it. The client is typed by `tools/cdp.d.mts`.
 // Vitest transpiles it. Only `*.edge.test.ts` files import it (run by `npm run test:edge`); `npm test` does not touch them.
 //
 // The injection and the transport are those of the host (AD-7, AD-19): `openFixture` registers the bundle `web/page/dist/runtime.js`
@@ -89,8 +89,15 @@ export interface EdgeProcess {
   window: number;
 }
 
+// How the process of Edge ended: `exit` gives `code` and `signal`, `error` (a failed spawn) gives `error`.
+interface ExitInfo {
+  code: number | null;
+  signal: string | null;
+  error?: unknown;
+}
+
 export interface EdgeRun {
-  cdp: any;
+  cdp: Cdp;
   args: string[];
   port: number;
   profileDir: string;
@@ -328,9 +335,11 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   // The built Shell of `openShell`: its folder; `fixture` and `shell` are never both set.
   let shell: { dir: string } | null = null;
   let initScriptId: string | null = null;
-  let cdp: any = null;
+  let cdp: Cdp | null = null;
   let gateOpen = false;
-  let exitInfo: { code: number | null; signal: string | null; error?: unknown } | null = null;
+  let exitInfo: ExitInfo | null = null;
+  // `exitInfo` is set only in the callbacks of the child. `tsc` does not see that and narrows it to `null` after the first read, so the loops read it through this function.
+  const exitState = (): ExitInfo | null => exitInfo;
   let closing: Promise<void> | null = null;
 
   const child = spawn(edgePath, args, { stdio: 'ignore', windowsHide: true });
@@ -432,8 +441,8 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     const fileDeadline = Date.now() + limits.portFileTimeoutMs;
     let port = 0;
     for (;;) {
-      if (exitInfo !== null) {
-        const info = exitInfo as NonNullable<typeof exitInfo>;
+      const info = exitState();
+      if (info !== null) {
         throw new Error(`Edge exited (code ${info.code}${info.error === undefined ? '' : `, ${message(info.error)}`}) before DevToolsActivePort appeared: ${edgePath}`);
       }
       if (existsSync(portFile)) {
@@ -458,8 +467,8 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     let selected: { id: string; type: string; url: string; webSocketDebuggerUrl?: string };
     let knownPages: string[];
     for (;;) {
-      if (exitInfo !== null) {
-        const info = exitInfo as NonNullable<typeof exitInfo>;
+      const info = exitState();
+      if (info !== null) {
         throw new Error(`Edge exited (code ${info.code}) before a page target appeared in /json/list`);
       }
       try {
@@ -481,10 +490,11 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     const callLimit = { timeoutMs: limits.loadTimeoutMs };
     // The limit of the open asks its own socket to close, so no late client opens after the open lost to the limit.
     // The keys that the client lets through as input are the keys of the host (`trustedPageKeys`): the list is not written here.
-    cdp = await Cdp.open(selected.webSocketDebuggerUrl, 'fixture', { trustedKeys: Object.keys(trustedPageKeys) }, { timeoutMs: limits.targetTimeoutMs });
+    const client = await Cdp.open(selected.webSocketDebuggerUrl, 'fixture', { trustedKeys: Object.keys(trustedPageKeys) }, { timeoutMs: limits.targetTimeoutMs });
+    cdp = client;
 
     // Listeners first, before the command that the events answer.
-    cdp.on('Fetch.requestPaused', (params: any, sessionId?: string) => {
+    client.on('Fetch.requestPaused', (params: any, sessionId?: string) => {
       // Two requests of the page get an answer: the document of the fixture and, when the folder has one, its sheet.
       let served: { type: string; text: string } | { type: string; bytes: Buffer } | null =
         sessionId !== undefined || fixture === null
@@ -508,7 +518,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       requests.push({ url: params.request.url, resourceType: params.resourceType, sessionId, decision: served !== null ? 'fulfill' : 'fail' });
       const call =
         served !== null
-          ? cdp.send(
+          ? client.send(
               'Fetch.fulfillRequest',
               {
                 requestId: params.requestId,
@@ -518,18 +528,18 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
               },
               callLimit,
             )
-          : cdp.send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'BlockedByClient' }, { sessionId, ...callLimit });
+          : client.send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'BlockedByClient' }, { sessionId, ...callLimit });
       track(call, `${served !== null ? 'fulfill' : 'fail'} ${params.request.url}`);
     });
     // The binding does not pass to a new document without `Runtime.enable` (AD-1): the host adds it again after every navigation of the
     // main frame (a frame without a session and without `parentId`), and so does the harness. A failure goes to `errors`.
-    cdp.on('Page.frameNavigated', (params: any, sessionId?: string) => {
+    client.on('Page.frameNavigated', (params: any, sessionId?: string) => {
       if (sessionId !== undefined || params.frame?.parentId !== undefined) return;
-      track(cdp.send('Runtime.addBinding', { name: BINDING_NAME }, callLimit), 'addBinding after navigation');
+      track(client.send('Runtime.addBinding', { name: BINDING_NAME }, callLimit), 'addBinding after navigation');
     });
     // A message of the page. The record of a `trustedKey` (the key sent or rejected) is made here, in the listener, before the keys
     // are sent, so a test that waits for the message finds the record. A key of the list gets its `keyDown` and `keyUp` one after the other.
-    cdp.on('Runtime.bindingCalled', (params: any, sessionId?: string) => {
+    client.on('Runtime.bindingCalled', (params: any, sessionId?: string) => {
       if (sessionId !== undefined || params.name !== BINDING_NAME) return;
       let parsed: PageMessage;
       try {
@@ -549,34 +559,34 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         if (typeof key === 'string' && Object.hasOwn(trustedPageKeys, key)) {
           const { keyDown, keyUp } = trustedPageKeys[key]!;
           dispatchedKeys.push(keyDown, keyUp);
-          track(cdp.send('Input.dispatchKeyEvent', keyDown, callLimit), `key down ${key}`);
-          track(cdp.send('Input.dispatchKeyEvent', keyUp, callLimit), `key up ${key}`);
+          track(client.send('Input.dispatchKeyEvent', keyDown, callLimit), `key down ${key}`);
+          track(client.send('Input.dispatchKeyEvent', keyUp, callLimit), `key up ${key}`);
         } else {
           rejectedKeys.push(String(key));
         }
       }
       for (const wake of [...messageWaiters]) wake();
     });
-    cdp.on('Target.targetCreated', (params: any) => {
+    client.on('Target.targetCreated', (params: any) => {
       const info = params.targetInfo;
       // A page that was not in the list when the page target was chosen, and is not that target, is closed (AD-19).
       if (info.type !== 'page' || knownPages.includes(info.targetId) || info.targetId === selected.id) return;
       // Recorded before the answer: `Target.targetDestroyed` may come first, and a test that waited for it reads this list.
       closedTargets.push(info.targetId);
-      track(cdp.send('Target.closeTarget', { targetId: info.targetId }, callLimit), `closeTarget ${info.targetId}`);
+      track(client.send('Target.closeTarget', { targetId: info.targetId }, callLimit), `closeTarget ${info.targetId}`);
     });
-    cdp.on('Target.targetDestroyed', (params: any) => {
+    client.on('Target.targetDestroyed', (params: any) => {
       destroyed.add(params.targetId);
       for (const wake of destroyedWaiters.get(params.targetId) ?? []) wake();
     });
     // A child target (a frame of another origin, a worker) waits for the debugger. It gets `Fetch` and auto-attach in its own
     // session first, then it runs. When that fails, it is not resumed and the error is on the list of the harness.
-    cdp.on('Target.attachedToTarget', (params: any) => {
+    client.on('Target.attachedToTarget', (params: any) => {
       const childSession = params.sessionId as string;
       const record: ChildRecord = { type: params.targetInfo?.type ?? '', url: params.targetInfo?.url ?? '', waitingForDebugger: params.waitingForDebugger === true, steps: [] };
       children.push(record);
       const step = async (method: string, stepParams: object): Promise<void> => {
-        await cdp.send(method, stepParams, { sessionId: childSession, ...callLimit });
+        await client.send(method, stepParams, { sessionId: childSession, ...callLimit });
         record.steps.push(method);
       };
       track(
@@ -588,20 +598,20 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         `child target ${params.targetInfo?.url ?? childSession}`,
       );
     });
-    cdp.on('Page.loadEventFired', (_params: unknown, sessionId?: string) => {
+    client.on('Page.loadEventFired', (_params: unknown, sessionId?: string) => {
       if (sessionId !== undefined) return;
       for (const wake of loadWaiters.splice(0)) wake();
     });
 
     // The gate: `Fetch.enable` with the pattern `*` is the first command and it goes before any navigation.
-    await cdp.send('Fetch.enable', { patterns: FIXTURE_PATTERNS }, startLimit);
+    await client.send('Fetch.enable', { patterns: FIXTURE_PATTERNS }, startLimit);
     gateOpen = true;
-    await cdp.send('Target.setDiscoverTargets', { discover: true }, startLimit);
-    await cdp.send('Target.setAutoAttach', AUTO_ATTACH, startLimit);
+    await client.send('Target.setDiscoverTargets', { discover: true }, startLimit);
+    await client.send('Target.setAutoAttach', AUTO_ATTACH, startLimit);
     // The order of the host (`BrowserHost.Cdp.cs`): the binding, then `Page.enable`, then the script (in `openFixture`).
-    await cdp.send('Runtime.addBinding', { name: BINDING_NAME }, startLimit);
-    await cdp.send('Page.enable', {}, startLimit);
-    const product = (await cdp.send('Browser.getVersion', {}, startLimit)).product as string;
+    await client.send('Runtime.addBinding', { name: BINDING_NAME }, startLimit);
+    await client.send('Page.enable', {}, startLimit);
+    const product = (await client.send('Browser.getVersion', {}, startLimit)).product as string;
     const version = product.slice(product.lastIndexOf('/') + 1);
     console.log(`EDGE version=${version}`);
 
@@ -623,7 +633,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       // so the runtime is never started twice in a document.
       await dropInitScript();
       const source = buildInitScript(runtimeSource, { service: manifest.service, driverVersion: manifest.driverVersion });
-      initScriptId = (await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source }, callLimit)).identifier as string;
+      initScriptId = (await client.send('Page.addScriptToEvaluateOnNewDocument', { source }, callLimit)).identifier as string;
       await navigateAndLoad(fixture.url);
       return body;
     };
@@ -631,7 +641,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
     // The script of an earlier open (the bundle of a fixture or the bridge of a Shell) goes first, so no document gets two of them.
     const dropInitScript = async (): Promise<void> => {
       if (initScriptId === null) return;
-      await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: initScriptId }, callLimit);
+      await client.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: initScriptId }, callLimit);
       initScriptId = null;
     };
 
@@ -647,14 +657,14 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         doneLoad = done;
         timer = setTimeout(() => fail(new Error(`Page.loadEventFired did not come in ${limits.loadTimeoutMs} ms`)), limits.loadTimeoutMs);
         loadWaiters.push(wake);
-        void cdp.closed.then(() => {
+        void client.closed.then(() => {
           clearTimeout(timer);
           fail(new Error('the CDP socket closed before Page.loadEventFired'));
         });
       });
       loaded.catch(() => {});
       try {
-        const navigation = await cdp.send('Page.navigate', { url }, callLimit);
+        const navigation = await client.send('Page.navigate', { url }, callLimit);
         if (navigation.errorText) throw new Error(`Page.navigate failed: ${navigation.errorText}`);
       } catch (error) {
         // No load comes for a failed navigation: drop the waiter and its timer, so a later load does not wake it.
@@ -675,8 +685,8 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       // The bundle of an earlier `openFixture` (or the bridge of an earlier `openShell`) is dropped: the Shell has no page bundle in the product.
       await dropInitScript();
       // The stage of the Shell at scale 1, so `.stage` does not scale what the test measures.
-      await cdp.send('Emulation.setDeviceMetricsOverride', { width: STAGE_WIDTH, height: STAGE_HEIGHT, deviceScaleFactor: 1, mobile: false }, callLimit);
-      initScriptId = (await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: bridge }, callLimit)).identifier as string;
+      await client.send('Emulation.setDeviceMetricsOverride', { width: STAGE_WIDTH, height: STAGE_HEIGHT, deviceScaleFactor: 1, mobile: false }, callLimit);
+      initScriptId = (await client.send('Page.addScriptToEvaluateOnNewDocument', { source: bridge }, callLimit)).identifier as string;
       const url = `${SHELL_ORIGIN}/index.html`;
       await navigateAndLoad(url);
       return url;
@@ -702,7 +712,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         waiters.push(wake);
         destroyedWaiters.set(targetId, waiters);
         // A browser that went away sends no event: fail at once, not at the limit.
-        void cdp.closed.then(() => {
+        void client.closed.then(() => {
           drop();
           fail(new Error(`the CDP socket closed before Target.targetDestroyed of ${targetId}`));
         });
@@ -731,7 +741,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         }, timeoutMs);
         if (check()) return;
         messageWaiters.add(wake);
-        void cdp.closed.then(() => {
+        void client.closed.then(() => {
           drop();
           fail(new Error('the CDP socket closed before the page message'));
         });
@@ -739,7 +749,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
 
     // The same call as the host: the prefix, the envelope as a JS string literal, the suffix. The value is the result of the page.
     const deliver = async (envelope: unknown): Promise<unknown> => {
-      const reply = await cdp.send('Runtime.evaluate', { expression: deliverPrefix + JSON.stringify(JSON.stringify(envelope)) + deliverSuffix, returnByValue: true, silent: true }, callLimit);
+      const reply = await client.send('Runtime.evaluate', { expression: deliverPrefix + JSON.stringify(JSON.stringify(envelope)) + deliverSuffix, returnByValue: true, silent: true }, callLimit);
       if (reply.exceptionDetails) throw new Error(`deliver failed: ${reply.exceptionDetails.exception?.description?.slice(0, 200) ?? reply.exceptionDetails.text}`);
       return reply.result.value;
     };
@@ -749,7 +759,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       return { id, result: await deliver({ v: 1, type: 'action', id, payload: { key, repeat } }) };
     };
 
-    return { cdp, args, port, profileDir, runDir, version, pid: child.pid as number, requests, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, openShell, waitMessage, deliver, sendAction, settle, waitTargetClosed, close };
+    return { cdp: client, args, port, profileDir, runDir, version, pid: child.pid as number, requests, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, openShell, waitMessage, deliver, sendAction, settle, waitTargetClosed, close };
   } catch (error) {
     try {
       await close();
