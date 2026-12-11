@@ -39,7 +39,7 @@ deferred: []
 - Pliki `.ps1`/`.psm1`/`.mjs` zostają ASCII, bez BOM, w repo LF (`i/lf`), w worktree CRLF. Edycje przez narzędzie PowerShell albo skrypt w pliku poza repo (`%TEMP%\mediastation-briefs\4.21-edit-*`); po każdej edycji `git diff --stat` i sprawdzenie, że zmieniły się tylko moje linie (AGENTS.md, „Known pitfalls”).
 
 **Never:**
-- `Start-CheckBrowser` i stary filtr DW-409 w żywych narzędziach (DW-475); `web/page/**` (4.23 scala równolegle); `tools/run-gates.ps1`, `tools/coverage-map.json`, ADR-y, `ci.yml`, `release.yml` (4.24); typy `tools/cdp.d.mts`; architektura; wpis DW-410; tekst starszych wpisów DW; inne tickety.
+- `Start-CheckBrowser` i stary filtr DW-409 w żywych narzędziach (DW-NEW-retro-kontrakt-2); `web/page/**` (4.23 scala równolegle); `tools/run-gates.ps1`, `tools/coverage-map.json`, ADR-y, `ci.yml`, `release.yml` (4.24); typy `tools/cdp.d.mts`; architektura; wpis DW-410; tekst starszych wpisów DW; inne tickety.
 - Kod `Select-CdpPageTarget`, 7 przypadków Edge, reguły AST z 4.20 (`edge-cases-called`, `edge-only-runs-the-seven-cases`) i ich próby.
 - Edge z oknem, konto Netflix, żywy check `tools/check-*`, aplikacja MediaStation, bieg `check-checks-module.ps1` bez `-NoDesktop` i bez `-EdgeOnly`, testy `Category=Desktop`.
 
@@ -120,7 +120,7 @@ deferred: []
   - `[low]` `[reject]` (intent-alignment) Test tylko JS dla `undefined` ma własny tekst błędu zamiast tekstu z wiersza `refuses-null` — zmiana tekstu daje czerwień, nie cichy błąd.
   - `[false]` `[reject]` (intent-alignment) Odporność na element `null` kończy się na selektorze (`web/page/edge/harness.ts:485` czyta `target.type`) — `/json/list` Edge nie daje elementów `null`, a linia jest w pętli z `catch`.
   - `[low]` `[reject]` (intent-alignment) `cdp.d.mts` nadal typuje `readonly CdpTarget[]` — jak wyżej.
-  - `[low]` `[reject]` (intent-alignment) Tabela nie obejmuje starego filtru DW-409 w `Start-CheckBrowser` i narzędziach — intent wyłącza to wprost; wpis istnieje (DW-468, dawniej `DW-475`).
+  - `[low]` `[reject]` (intent-alignment) Tabela nie obejmuje starego filtru DW-409 w `Start-CheckBrowser` i narzędziach — intent wyłącza to wprost; wpis istnieje (DW-468, dawniej `DW-NEW-retro-kontrakt-2`).
 
 ## Design Notes
 
