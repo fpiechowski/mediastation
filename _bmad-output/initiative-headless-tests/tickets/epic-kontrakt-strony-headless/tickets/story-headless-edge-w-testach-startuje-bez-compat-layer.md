@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-111"
 remote: "nimbalyst://MED-111"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Headless Edge w testach startuje bez __COMPAT_LAYER

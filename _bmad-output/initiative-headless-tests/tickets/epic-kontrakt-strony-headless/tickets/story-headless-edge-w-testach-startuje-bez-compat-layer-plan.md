@@ -3,7 +3,7 @@ title: 'Headless Edge w testach startuje bez __COMPAT_LAYER'
 type: bugfix
 ticket: '25'
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: '9d38bbe76600976c0047cab1a92844dc524d87e7'
 route: full
 route_source: pinned
