@@ -61,12 +61,12 @@ public class TestWaitTests
         var watch = Stopwatch.StartNew();
 
         var failure = await Assert.ThrowsAsync<Xunit.Sdk.FailException>(
-            () => TestWait.AdvanceUntilAsync(time, () => false, TimeSpan.FromSeconds(2), () => "never held condition", TestContext.Current.CancellationToken));
+            () => TestWait.AdvanceUntilAsync(time, () => false, TimeSpan.FromSeconds(1), () => "never held condition", TestContext.Current.CancellationToken));
 
         Assert.Contains("did not hold within", failure.Message);
         Assert.Contains("never held condition", failure.Message);
-        Assert.Equal(TimeSpan.FromSeconds(2), time.GetUtcNow() - start);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
+        Assert.Equal(TimeSpan.FromSeconds(1), time.GetUtcNow() - start);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}");
     }
 
     [Fact]
@@ -76,12 +76,12 @@ public class TestWaitTests
         var start = time.GetUtcNow();
         var watch = Stopwatch.StartNew();
 
-        var failure = Assert.Throws<Xunit.Sdk.FailException>(() => TestWait.AdvanceUntil(time, () => false, TimeSpan.FromSeconds(2), () => "never held condition"));
+        var failure = Assert.Throws<Xunit.Sdk.FailException>(() => TestWait.AdvanceUntil(time, () => false, TimeSpan.FromSeconds(1), () => "never held condition"));
 
         Assert.Contains("did not hold within", failure.Message);
         Assert.Contains("never held condition", failure.Message);
-        Assert.Equal(TimeSpan.FromSeconds(2), time.GetUtcNow() - start);
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
+        Assert.Equal(TimeSpan.FromSeconds(1), time.GetUtcNow() - start);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}");
     }
 
     [Fact]

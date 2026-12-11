@@ -224,9 +224,10 @@ function Get-OtherOriginProblems {
     param([object]$Reply, [object[]]$Holds, [string]$Origin)
     $problems = New-Object System.Collections.Generic.List[string]
     if ($null -eq $Reply) { $problems.Add("no answer to the navigation to $Origin") }
+    elseif ($null -ne $Reply.PSObject.Properties['error']) { $problems.Add("the navigation to $Origin was answered with a CDP error: $($Reply.error.message)") }
     elseif ([string]::IsNullOrEmpty([string]$Reply.result.errorText)) { $problems.Add("the navigation to $Origin ended with no error: the request was answered, not let through to a missing host") }
     $wanted = $null
-    [void][Uri]::TryCreate($Origin, [UriKind]::Absolute, [ref]$wanted)
+    if (-not [Uri]::TryCreate($Origin, [UriKind]::Absolute, [ref]$wanted)) { $problems.Add("the origin $Origin is not an absolute URL, so no record can be compared with it") }
     foreach ($hold in @($Holds | Where-Object { $null -ne $_ })) {
         $uri = $null
         if ($null -ne $wanted -and [Uri]::TryCreate([string]$hold.url, [UriKind]::Absolute, [ref]$uri) -and $uri.Scheme -ieq $wanted.Scheme -and $uri.Host -ieq $wanted.Host -and $uri.Port -eq $wanted.Port) {
@@ -2139,12 +2140,13 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
     $otherOrigin = 'https://other.mediastation.invalid/'
     $otherLetThrough = [pscustomobject]@{ result = [pscustomobject]@{ frameId = 'F1'; errorText = 'net::ERR_NAME_NOT_RESOLVED' } }
     $otherAnsweredPage = [pscustomobject]@{ result = [pscustomobject]@{ frameId = 'F1' } }
-    Report -Name 'other-origin-rule-accepts-a-slow-name-lookup' -Ok (@(Get-OtherOriginProblems -Reply $otherLetThrough -Holds @((New-Hold)) -Origin $otherOrigin).Count -eq 0) -Detail ((Get-OtherOriginProblems -Reply $otherLetThrough -Holds @((New-Hold)) -Origin $otherOrigin) -join '; ')
+    Report -Name 'other-origin-rule-accepts-an-error-reply-and-no-record-of-the-origin' -Ok (@(Get-OtherOriginProblems -Reply $otherLetThrough -Holds @((New-Hold)) -Origin $otherOrigin).Count -eq 0) -Detail ((Get-OtherOriginProblems -Reply $otherLetThrough -Holds @((New-Hold)) -Origin $otherOrigin) -join '; ')
     $badOther = [ordered]@{
         'a-held-request' = @{ reply = $otherLetThrough; holds = @((New-Hold -Url $otherOrigin)) }
         'a-continued-request' = @{ reply = $otherLetThrough; holds = @((New-Hold -Url $otherOrigin -Action 'continue' -Result 'continued' -HeldMs 3)) }
         'an-empty-error-text' = @{ reply = $otherAnsweredPage; holds = @() }
         'no-answer' = @{ reply = $null; holds = @() }
+        'a-cdp-error' = @{ reply = [pscustomobject]@{ error = [pscustomobject]@{ message = 'Cannot navigate' } }; holds = @() }
     }
     foreach ($name in $badOther.Keys) {
         $found = @(Get-OtherOriginProblems -Reply $badOther[$name].reply -Holds $badOther[$name].holds -Origin $otherOrigin)

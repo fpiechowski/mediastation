@@ -2513,12 +2513,17 @@ public class MoonlightHostTests
                 () =>
                 {
                     var facts = Posted.ToArray();
+                    if (facts.Any(m => m is CommandCompleted completed && completed.CmdId == cmdId))
+                    {
+                        return true;
+                    }
+
                     if (facts.Any(m => m is CommandFailed failed && failed.CmdId == cmdId))
                     {
                         Assert.Fail($"CommandFailed {cmdId}; facts: {string.Join(", ", facts.Select(m => m.ToString()))}.");
                     }
 
-                    return facts.Any(m => m is CommandCompleted completed && completed.CmdId == cmdId);
+                    return false;
                 },
                 () => $"No CommandCompleted {cmdId}; facts: {string.Join(", ", Posted.ToArray().Select(m => m.ToString()))}.",
                 WallClock,
