@@ -96,6 +96,7 @@ deferred:
 - `fixtureCase` testuje drugi przypadek D8 przez zastępczy `it` (`vi.doMock('vitest')`, `vi.resetModules`): bez tego cofnięcie wywołania `runFixtureCase` w `fixtureCase` nie dawało czerwieni. Ta sama kontrola sprawdza wiersz macierzy o `MS_FIXTURE_DIR` i `reads`. Bez nowej opcji w API.
 - Niespodzianka: czerwone przypadki `netflix-detail` zmieniają się z biegu na bieg (`## Verification`, „Wynik dev”). Zawsze ta sama asercja i te same liczby (pierścień na `add-to-my-list`, `top 571`, okno 746×483), także przed zmianą kodu i w bramce merge'a 4.20 na `master` o 09:18 (`4.20-merge-gate-2.log`). Ten ticket ich nie naprawia.
 - Sesja Plan pracowała w tym worktree jeszcze po starcie dev (commit `a083e9af`, baza bez `__COMPAT_LAYER`); jej bieg `test:edge` i mój bieg bazy (`4.23-dev-test-1.log`) szły równolegle. Zostawiła w korzeniu pusty plik `moves` (09:20:08, przekierowanie z nazwy testu); usunąłem go.
+- Dev próba 2 (2026-12-11, ALDER), polecenie Epic Leada: `git merge master` (`c237ae5a`, z 4.20 i 4.26) do gałęzi, commit scalenia `876ec9bf9fa1de10b6de18c67440103ef82b0951`. Dwa konflikty: `harness.edge.test.ts` (nasz `withVariable` i pomocniki 4.26 `SHEET_AT_BODY_PROBE`, `delaySheet` w tym samym miejscu; zostały oba) i `deferred-work.md` (DW-473 z `master` bez zmian, po nim DW-NEW-4.23-1). Poprawka 4.26 (skrypt po linku arkusza) i zmiany D8/D9 są w `harness.ts`; diff `harness.ts` i `harness.edge.test.ts` wobec `master` ma te same linie co przed scaleniem. Brak markerów konfliktu. Skrypt: `4.23-dev-2-resolve.mjs` w `mediastation-briefs\`. Nowego przejścia review nie uruchamiałem: scalenie nie zmienia kodu ticketu.
 
 ## Plan Change Log
 
@@ -208,6 +209,29 @@ Czas `npm-test-edge`: 165,0 s w bramce. Przed restartem 97,5 s (`4.22-merge-gate
 Kryteria: 2 i 3 spełnione (3 nowe przypadki zielone w każdym biegu). 1: 0 skipped, `passed` ≥ 107, ale czerwone przypadki nie zawsze są tymi z bazy. 4: `typecheck` i `npm test` spełnione; `dotnet test` 6377 w bramce, 1 czerwony w osobnym biegu. 5: nie spełnione (`GATE FAIL` na jednym przypadku czerwonym w bazie); decyduje Ticket Lead.
 
 - Decyzja Ticket Leada, 2026-12-11 (auto): kryteria 1 i 5 zostają niespełnione co do litery. Czerwone przypadki `netflix-detail` są w bazie, a ich właścicielem jest ticket 4.26. Bramki nie powtarzamy. Niestabilny test .NET: DW-NEW-4.23-1.
+- Nowy wynik (2026-12-11, po scaleniu 4.26): kryteria 1 i 5 są spełnione co do litery („Wynik po scaleniu `master`” niżej). Dwa wpisy wyżej opisują stan przed scaleniem.
+
+### Wynik po scaleniu `master` (2026-12-11, ALDER, dev próba 2)
+
+Logi w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/`. Komendy z Edge biegły w tej samej powłoce po `Remove-Item Env:\__COMPAT_LAYER -ErrorAction SilentlyContinue`.
+
+| Komenda (w `web/` dla npm) | Commit | Kod | Wynik | Log |
+|---|---|---|---|---|
+| `git merge-base --is-ancestor 7b9e4541783504b8d974ad69c2a148cf2bc4c5df HEAD` | `b8030517` | 0 | — | — |
+| `git merge master` (`c237ae5a`), potem `git commit --no-edit` | `876ec9bf` | 1, potem 0 | 2 konflikty rozwiązane (`## Implementation Notes`) | — |
+| `npm run contracts` | `876ec9bf` | 0 | — | `4.23-dev-2-contracts.log` |
+| `npm run build:shell` | `876ec9bf` | 0 | — | `4.23-dev-2-build-shell.log` |
+| `npm run typecheck` | `876ec9bf` | 0 | dwa `tsc` | `4.23-dev-2-typecheck.log` |
+| `npm test` | `876ec9bf` | 0 | 64 pliki, 2477 passed, 0 failed | `4.23-dev-2-test-1.log` |
+| `npm run test:edge` | `876ec9bf` | 0 | 9 plików, 110 passed, 0 failed, 0 skipped, 147 s; `EDGE version=158.0.4370.61` | `4.23-dev-2-test-2.log` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.23-m` (jeden bieg) | `876ec9bf` | 0 | `GATE PASS`; `npm-test-edge` 165,8 s | `4.23-dev-2-test-3-gate.log`, `4.23-m-gate/` |
+| `git diff --stat c237ae5a HEAD -- . ':(exclude)_bmad-output'` | `876ec9bf` | 0 | 5 plików z Tasks | — |
+
+Czerwonych testów w tych biegach brak.
+
+Bramka: `DOTNET passed=6377 failed=0 skipped=0 desktopExcluded=110`, `RUNNER dotnet passed=3778`, `vitest passed=2476`, `vitest-edge passed=110`, `node passed=115`, `selftest passed=5120`, `check passed=1414 skipped=16`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`, `MAP covered=18 live-only=252 gap=15`. Liczby są równe bramce merge'a 4.20 na `master` (`4.20-merge-gate-3.log`, 11:46), poza `vitest-edge`: 107 tam, 110 tu (3 nowe przypadki D8 i D9). 110 to 106 z bazy, 3 z tego ticketu i 1 z 4.26.
+
+Kryteria: 1 spełnione (kod 0, 110 passed, 0 failed, 0 skipped). 2 i 3 spełnione. 4 spełnione (`typecheck` i `npm test` kod 0, 2477; testy .NET w kroku `dotnet-test` bramki: 6377, 0 failed). 5 spełnione (`GATE PASS`, `deferred=0`; `-Ref` to `4.23-m`).
 
 ## Auto Run Result
 
@@ -222,3 +246,4 @@ Kryteria: 2 i 3 spełnione (3 nowe przypadki zielone w każdym biegu). 1: 0 skip
 - Follow-up review: `false` (poprawiony 1 wpis medium, 0 high).
 - Weryfikacja: tabela w `## Verification`, „Wynik dev”. `typecheck` 0; `npm test` 2477 passed; `test:edge` 108 passed, 1 failed; bramka: `GATE FAIL` tylko `npm-test-edge`, `CHECKS … deferred=0`. Żywe pozycje: `not-applicable`, powód `live checks off`.
 - Ryzyka i otwarte: (1) przypadki `netflix-detail` „ring not on a play” (okno 746×483) są czerwone po restarcie ALDER, także bez tej zmiany; który przypadek pada, zmienia się z biegu na bieg; blokuje to `GATE PASS` przy merge'u. (2) `HttpUpdateTransportTests.A_closed_port_is_a_network_error` raz padł na zajętym porcie; w bramce zielony. (3) Nowych wpisów DW brak; brak brakującego zapisu AD.
+- Nowy wynik, próba 2 (2026-12-11, ALDER): status zostaje `built`. `master` `c237ae5a` scalony do gałęzi (`876ec9bf`). `typecheck` 0; `npm test` 2477 passed; `test:edge` 110 passed, 0 failed, 0 skipped; bramka `-Ref 4.23-m`: `GATE PASS`. Ryzyko (1) wyżej usunął 4.26. Ryzyko (2) ma wpis DW-NEW-4.23-1 (dodał go Ticket Lead po zdaniu (3)). Szczegóły: `## Verification`, „Wynik po scaleniu `master`”. Żywe pozycje: `not-applicable`, powód `live checks off`.
