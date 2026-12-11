@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-87"
 remote: "nimbalyst://MED-87"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Refactor sweep
