@@ -295,14 +295,14 @@ function Get-TrxCounts {
     # The counts of all *.trx files under a folder (recursive). Files = how many files, Results = how many results, Parsed = false when a file is not readable XML.
     # Ticket 3.5 (AD-22): Records = the lines of dotnet.jsonl, one for each name `className.name` of a TestMethod (a theory has one name for all its rows) and
     # Problems = the results whose testId has no TestMethod (a guard that finds nothing fails). Both come from the files that parse.
+    # The rows go to Get-RunnerRecords (Test = the name, Result = PASS for Passed, SKIP for NotExecuted and NotRunnable, else FAIL), the one place that groups rows into records.
     param([string]$TrxDir)
     $files = @()
     if (Test-Path -LiteralPath $TrxDir) { $files = @(Get-ChildItem -LiteralPath $TrxDir -Filter '*.trx' -File -Recurse) }
     $passed = 0; $failed = 0; $skipped = 0; $parsed = $true
     $failedNames = New-Object System.Collections.Generic.List[string]
     $problems = New-Object System.Collections.Generic.List[string]
-    $order = New-Object System.Collections.Generic.List[string]
-    $byName = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    $rows = New-Object System.Collections.Generic.List[object]
     foreach ($file in $files) {
         try {
             $doc = New-Object System.Xml.XmlDocument
@@ -316,32 +316,25 @@ function Get-TrxCounts {
             }
             foreach ($result in @($doc.GetElementsByTagName('UnitTestResult'))) {
                 $outcome = $result.GetAttribute('outcome')
+                $verdict = 'FAIL'
                 switch ($outcome) {
-                    'Passed' { $passed++ }
-                    { $_ -in @('NotExecuted', 'NotRunnable') } { $skipped++ }
+                    'Passed' { $passed++; $verdict = 'PASS' }
+                    { $_ -in @('NotExecuted', 'NotRunnable') } { $skipped++; $verdict = 'SKIP' }
                     default { $failed++; $failedNames.Add($result.GetAttribute('testName')) }
                 }
                 $testId = $result.GetAttribute('testId')
                 $name = ''
                 if (-not $methods.TryGetValue($testId, [ref]$name)) { $problems.Add(('{0}: the result "{1}" (testId {2}) has no TestMethod in TestDefinitions' -f $file.Name, $result.GetAttribute('testName'), $testId)); continue }
-                if (-not $byName.ContainsKey($name)) { $byName[$name] = [pscustomobject]@{ Rows = 0; Passed = 0; Bad = 0 }; $order.Add($name) }
-                $entry = $byName[$name]
-                $entry.Rows++
-                if ($outcome -eq 'Passed') { $entry.Passed++ } elseif ($outcome -notin @('NotExecuted', 'NotRunnable')) { $entry.Bad++ }
+                $rows.Add([pscustomobject]@{ Test = $name; Result = $verdict })
             }
         }
         catch {
             $parsed = $false
         }
     }
-    # PASS = every row is Passed; FAIL = a row has an outcome other than Passed, NotExecuted and NotRunnable; else SKIP.
-    $records = New-Object System.Collections.Generic.List[string]
-    foreach ($name in $order) {
-        $entry = $byName[$name]
-        $verdict = if ($entry.Bad -gt 0) { 'FAIL' } elseif ($entry.Passed -eq $entry.Rows) { 'PASS' } else { 'SKIP' }
-        $records.Add((ConvertTo-Json -InputObject ([ordered]@{ runner = 'dotnet'; test = $name; result = $verdict; rows = $entry.Rows }) -Compress))
-    }
-    return [pscustomobject]@{ Files = $files.Count; Results = ($passed + $failed + $skipped); Passed = $passed; Failed = $failed; Skipped = $skipped; FailedNames = $failedNames.ToArray(); Parsed = $parsed; Records = $records.ToArray(); Problems = $problems.ToArray() }
+    # PASS = every row is Passed; FAIL = a row has an outcome other than Passed, NotExecuted and NotRunnable; else SKIP (the rule of Get-RunnerRecords).
+    $grouped = Get-RunnerRecords -Runner 'dotnet' -Rows $rows
+    return [pscustomobject]@{ Files = $files.Count; Results = ($passed + $failed + $skipped); Passed = $passed; Failed = $failed; Skipped = $skipped; FailedNames = $failedNames.ToArray(); Parsed = $parsed; Records = $grouped.Records; Problems = $problems.ToArray() }
 }
 
 function Get-CaseRecords {
@@ -528,14 +521,6 @@ function Get-DiscoveredCount {
     # `Discovered <n> tests in assembly - <path> ...` is the line of one assembly, not a total.
     param([string]$Text)
     $found = @([regex]::Matches($Text, 'Discovered\s+(\d+)\s+tests?(?:\s+in\s+\d+\s+assembl(?:y|ies))?\.'))
-    if ($found.Count -eq 0) { return $null }
-    return [int]$found[$found.Count - 1].Groups[1].Value
-}
-
-function Get-NoDesktopCount {
-    # The count of the last line `NODESKTOP excluded=<n>` of a log, or $null when there is none.
-    param([string]$Text)
-    $found = @([regex]::Matches($Text, '(?m)^NODESKTOP excluded=(\d+)[ \t\r]*$'))
     if ($found.Count -eq 0) { return $null }
     return [int]$found[$found.Count - 1].Groups[1].Value
 }
@@ -976,7 +961,7 @@ function Invoke-GateStep {
         # The last line `NODESKTOP excluded=<n>` of the log: how many desktop cases this run of the check left out; and the last line `DEFERRED excluded=<n>` (ticket 3.21): how many deferred
         # Edge cases it left out. No line: the guard that finds nothing fails (a missing DEFERRED line is not 0). Ticket 4.7: n above 0 is a FAIL too, because no Edge case may be deferred.
         $excludedText = Read-LogText -Path $logPath
-        $excluded = Get-NoDesktopCount -Text $excludedText
+        $excluded = Get-CountLine -Text $excludedText -Name 'NODESKTOP'
         $deferred = Get-CountLine -Text $excludedText -Name 'DEFERRED'
         if ($null -eq $excluded) {
             $ok = $false

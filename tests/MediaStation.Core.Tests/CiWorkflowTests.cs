@@ -197,7 +197,7 @@ public class CiWorkflowTests
         "defaults-working-directory" => Replace(text, "        shell: pwsh\n", "        shell: pwsh\n        working-directory: web\n"),
         "edge-invoke-item" => Replace(text, "          Write-Host \"Edge version:", "          Invoke-Item $edge\n          Write-Host \"Edge version:"),
         "edge-exit-in-string" => Replace(text, "            exit 1\n", "            Write-Host 'exit 1'\n"),
-        "edge-stale-comment" => Replace(text, "      - name: Show the Edge version\n", "      # The gate has no Edge step yet.\n      - name: Show the Edge version\n"),
+        "edge-stale-comment" => Replace(text, "      - name: Show the Edge version\n", "      # The gate runs no Edge step.\n      - name: Show the Edge version\n"),
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 

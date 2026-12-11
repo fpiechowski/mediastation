@@ -228,13 +228,15 @@ Report -Name 'old-list-gone' -Ok ($oldVariables.Count -eq 0 -and $mapAssignments
 $realMap = Get-MapExclusions -MapText ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'coverage-map.json'))) -Steps $Steps
 $mapEntries = @($realMap.entries)
 $listDetail = (@($realMap.problems) -join '; ') + (Get-ListShapeProblems $mapEntries)
-Report -Name ('map-list ({0} entries: {1})' -f $mapEntries.Count, ((@($mapEntries | ForEach-Object { '{0} {1} {2}' -f $_.step, $_.name, $_.dw })) -join ', ')) -Ok ($listDetail.Length -eq 0) -Detail $listDetail
+# The name of a case is its id in the inventory and in the map, so it has no count and no list; a FAIL shows them in its detail.
+$mapListed = '{0} entries: {1}' -f $mapEntries.Count, ((@($mapEntries | ForEach-Object { '{0} {1} {2}' -f $_.step, $_.name, $_.dw })) -join ', ')
+Report -Name 'map-list' -Ok ($listDetail.Length -eq 0) -Detail ($mapListed + ': ' + $listDetail)
 
 # The split files, on the real tree.
 $lineLimit = if ($BreakCase -ceq 'split-files') { 0 } else { 600 }
 $listed = @((Get-SplitFiles -MainPath $scriptPath -Dir $dpadDir).files | ForEach-Object { $_.name })
 $splitProblems = @(Get-SplitProblems -MainPath $scriptPath -Dir $dpadDir -LineLimit $lineLimit)
-Report -Name ('split-files ({0} files: {1})' -f $listed.Count, ($listed -join ' ')) -Ok ($splitProblems.Count -eq 0) -Detail ($splitProblems -join '; ')
+Report -Name 'split-files' -Ok ($splitProblems.Count -eq 0) -Detail (('{0} files: {1}: ' -f $listed.Count, ($listed -join ' ')) + ($splitProblems -join '; '))
 
 # The same check on a temp copy of the script and its folder, each case with one change that it must report. Nothing runs.
 $copyRoot = Join-Path $env:TEMP ('check-dpad-verdict-' + [Guid]::NewGuid().ToString('N'))

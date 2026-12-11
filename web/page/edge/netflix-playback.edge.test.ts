@@ -21,10 +21,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { EPISODE_ID, FILM_ID, SERIES_ID, movie, show } from '../drivers/netflix/player-model.fixture';
 import { fixtureCase, fixtureSuite } from './fixture-cases';
 import { launchEdge, type EdgeRun, type PageMessage } from './harness';
+import { listedScreen, startUrl } from './netflix-cases';
 import { messagesOf } from './page-steps';
 
-const FIXTURES_DIR = fileURLToPath(new URL('../drivers/netflix/fixtures/', import.meta.url));
-const MANIFEST_FILE = join(FIXTURES_DIR, '..', 'manifest.json');
 const MODEL_FILE = fileURLToPath(new URL('../drivers/netflix/player-model.fixture.ts', import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -50,18 +49,6 @@ afterEach(async () => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   }
 });
-
-/** The screen that the list `fixtures/screens.json` gives for the file: the driver has to report the same. */
-function listedScreen(file: string): string {
-  const list = JSON.parse(readFileSync(join(FIXTURES_DIR, 'screens.json'), 'utf8')) as Array<{ file: string; screen: string }>;
-  const entry = list.find((item) => item.file === file);
-  if (entry === undefined) throw new Error(`no entry for ${file} in screens.json`);
-  return entry.screen;
-}
-
-function startUrl(): string {
-  return (JSON.parse(readFileSync(MANIFEST_FILE, 'utf8')) as { startUrl: string }).startUrl;
-}
 
 // --- the model of the page ------------------------------------------------------------------------------------------------------------------
 

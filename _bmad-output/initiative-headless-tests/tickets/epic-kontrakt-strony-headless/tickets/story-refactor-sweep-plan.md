@@ -3,19 +3,26 @@ title: 'Refactor sweep'
 type: refactor
 ticket: '15'
 created: '2026-12-11'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: 'cbc26437c88d11ade9c0a7817143ae837402028f'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-4.15-1: niestabilny pod obciążeniem test C# MoonlightAppModeLoopTests.A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden (limit zegara ściany w WaitFor 10 s i AdvanceUntil 20 s).
+    evidence: |-
+      Padł raz w bramce dev 4.17 (TimeoutException: Timed out waiting for the second window fact), osobno przechodzi (3 passed), drugi bieg bramki zielony; ten sam kształt co DW-434 i DW-463. Wpis w deferred-work.md, bez zmiany kodu.
+    location: >-
+      tests/MediaStation.Core.Tests/MoonlightAppModeLoopTests.cs:62, :134-162
+    severity: medium
 ---
 
 <intent-contract>
@@ -101,19 +108,19 @@ Pliki:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/run-gates.ps1` -- usuń `Get-NoDesktopCount`; w `:979` wywołaj `Get-CountLine -Text $excludedText -Name 'NODESKTOP'`; w `Get-TrxCounts` zbuduj wiersze `(Test = className.name, Result)` z mapą `Passed`→PASS, `NotExecuted`/`NotRunnable`→SKIP, inne→FAIL i weź `Records` z `Get-RunnerRecords -Runner 'dotnet'`; liczniki na poziomie wyniku zostają; popraw komentarze, które nazywają usuniętą funkcję -- DW-454 (a), jeden pomocnik i jedno grupowanie
-- [ ] `tools/check-dpad-verdict.ps1` -- nazwy `map-list` i `split-files`; liczba i lista przechodzą na początek szczegółu przypadku (widać je przy FAIL) -- DW-454 (c), nazwa przypadku to id w inwentarzu
-- [ ] `tools/test-coverage-map.ps1` -- `no-inventory-vitest` i `no-inventory-node` jako `Kind='fixture'` jak `:1323` (`$vitestName`, `$nodeName`, `Fail=@('check-fake#1')`), komentarz przy nich; komentarz `:48`: lista jest pusta od 4.7 -- S5, S7
-- [ ] `web/page/edge/netflix-cases.ts` (nowy) -- pomocniki z S3 o takim samym ciele, przeniesione z `netflix-detail.edge.test.ts`; nagłówek: po co moduł, że nie jest plikiem testu i że jest poza `tsc` jak cały folder; eksport adresu arkusza `new URL(LAYOUT_PATH, startUrl()).href` (funkcja, nie wartość liczona przy imporcie) -- S3, S4
-- [ ] `web/page/edge/netflix-browsing.edge.test.ts`, `netflix-detail.edge.test.ts`, `netflix-watch.edge.test.ts`, `netflix-errors.edge.test.ts`, `netflix-playback.edge.test.ts`, `netflix.edge.test.ts` -- import pomocników z `./netflix-cases`, usuń lokalne kopie, warianty zostają; zbędne importy usuń -- S3
-- [ ] `web/page/edge/harness.edge.test.ts`, `netflix.edge.test.ts` -- adres arkusza z `LAYOUT_PATH` zamiast literału (`:55`, `:184`, `:108`, `:124`) -- S4
-- [ ] `web/page/drivers/netflix/fixtures/layout.css` -- komentarz: wyniki zawijają się w linie (`flex-wrap`), nie „grid” -- S4
-- [ ] `web/vitest.edge.config.ts` -- komentarz `:15` zgodny z kodem (jedna linia w miejsce jednej): `verbose` dla zwykłego `npm run test:edge`, bramka podaje swoje reportery, a linia `EDGE version=<x>` jest w logu z każdym z nich -- S6
-- [ ] `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- wejście `edge-stale-comment` (`:200`) z tekstem, który ma „no Edge step”, ale nie „no Edge step yet” (np. `# The gate runs no Edge step.`); oczekiwanie wiersza bez zmian -- Verify (2)
-- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- komentarz `:245`: lista trzymała przypadki Edge do 4.7, teraz jest pustym literałem -- S7
-- [ ] `tools/coverage-map.schema.md` -- `:61`: jedyny dozwolony powód to `-NoDesktop`; linia `deferred DW-409` to FAIL; linia `DEFERRED excluded=<n>` musi być i `n` = 0 (sprawdź w `run-gates.ps1:975-1010`); `:96`: lista jest pusta od 4.7 -- S7
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `### DW-NEW-4.15-1:` o niestabilnym `MoonlightAppModeLoopTests.A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden` (origin: bramka dev 4.17, data i maszyna z planu 4.17 l.194; location `MoonlightAppModeLoopTests.cs:62`, `:134-162`; source_spec: plan 4.17; severity medium; reason: limit zegara ściany pod obciążeniem bramki, sam test zielony; powiązane DW-434, DW-463; owner: epic-luki-mapy; status open) -- S8, bez zmian kodu
-- [ ] ten plan -- komendy, kody wyjścia, commit i liczby `passed` po zmianie pod `## Implementation Notes`; logi pełnych biegów w `%TEMP%\mediastation-briefs\4.15-dev-test-<k>.log` z czerwonymi testami
+- [x] `tools/run-gates.ps1` -- usuń `Get-NoDesktopCount`; w `:979` wywołaj `Get-CountLine -Text $excludedText -Name 'NODESKTOP'`; w `Get-TrxCounts` zbuduj wiersze `(Test = className.name, Result)` z mapą `Passed`→PASS, `NotExecuted`/`NotRunnable`→SKIP, inne→FAIL i weź `Records` z `Get-RunnerRecords -Runner 'dotnet'`; liczniki na poziomie wyniku zostają; popraw komentarze, które nazywają usuniętą funkcję -- DW-454 (a), jeden pomocnik i jedno grupowanie
+- [x] `tools/check-dpad-verdict.ps1` -- nazwy `map-list` i `split-files`; liczba i lista przechodzą na początek szczegółu przypadku (widać je przy FAIL) -- DW-454 (c), nazwa przypadku to id w inwentarzu
+- [x] `tools/test-coverage-map.ps1` -- `no-inventory-vitest` i `no-inventory-node` jako `Kind='fixture'` jak `:1323` (`$vitestName`, `$nodeName`, `Fail=@('check-fake#1')`), komentarz przy nich; komentarz `:48`: lista jest pusta od 4.7 -- S5, S7
+- [x] `web/page/edge/netflix-cases.ts` (nowy) -- pomocniki z S3 o takim samym ciele, przeniesione z `netflix-detail.edge.test.ts`; nagłówek: po co moduł, że nie jest plikiem testu i że jest poza `tsc` jak cały folder; eksport adresu arkusza `new URL(LAYOUT_PATH, startUrl()).href` (funkcja, nie wartość liczona przy imporcie) -- S3, S4
+- [x] `web/page/edge/netflix-browsing.edge.test.ts`, `netflix-detail.edge.test.ts`, `netflix-watch.edge.test.ts`, `netflix-errors.edge.test.ts`, `netflix-playback.edge.test.ts`, `netflix.edge.test.ts` -- import pomocników z `./netflix-cases`, usuń lokalne kopie, warianty zostają; zbędne importy usuń -- S3
+- [x] `web/page/edge/harness.edge.test.ts`, `netflix.edge.test.ts` -- adres arkusza z `LAYOUT_PATH` zamiast literału (`:55`, `:184`, `:108`, `:124`) -- S4
+- [x] `web/page/drivers/netflix/fixtures/layout.css` -- komentarz: wyniki zawijają się w linie (`flex-wrap`), nie „grid” -- S4
+- [x] `web/vitest.edge.config.ts` -- komentarz `:15` zgodny z kodem (jedna linia w miejsce jednej): `verbose` dla zwykłego `npm run test:edge`, bramka podaje swoje reportery, a linia `EDGE version=<x>` jest w logu z każdym z nich -- S6
+- [x] `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- wejście `edge-stale-comment` (`:200`) z tekstem, który ma „no Edge step”, ale nie „no Edge step yet” (np. `# The gate runs no Edge step.`); oczekiwanie wiersza bez zmian -- Verify (2)
+- [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- komentarz `:245`: lista trzymała przypadki Edge do 4.7, teraz jest pustym literałem -- S7
+- [x] `tools/coverage-map.schema.md` -- `:61`: jedyny dozwolony powód to `-NoDesktop`; linia `deferred DW-409` to FAIL; linia `DEFERRED excluded=<n>` musi być i `n` = 0 (sprawdź w `run-gates.ps1:975-1010`); `:96`: lista jest pusta od 4.7 -- S7
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `### DW-NEW-4.15-1:` o niestabilnym `MoonlightAppModeLoopTests.A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden` (origin: bramka dev 4.17, data i maszyna z planu 4.17 l.194; location `MoonlightAppModeLoopTests.cs:62`, `:134-162`; source_spec: plan 4.17; severity medium; reason: limit zegara ściany pod obciążeniem bramki, sam test zielony; powiązane DW-434, DW-463; owner: epic-luki-mapy; status open) -- S8, bez zmian kodu
+- [x] ten plan -- komendy, kody wyjścia, commit i liczby `passed` po zmianie pod `## Implementation Notes`; logi pełnych biegów w `%TEMP%\mediastation-briefs\4.15-dev-test-<k>.log` z czerwonymi testami
 
 **Acceptance Criteria:**
 - Given drzewo po sweepie, when `grep -rn -e "no Edge step yet" -e "Invoke-EdgeStep" tools .github tests`, then brak trafień (kod 1), a `$deferredEdgeCases = @()` stoi w `check-checks-module.ps1` i jego strażnik AST przechodzi.
@@ -124,9 +131,46 @@ Pliki:
 
 ## Implementation Notes
 
+Maszyna: ALDER (`ALDER`, `B760 Pro RS/D4`), 2026-12-11; baza `8854a9b8e50e4a6ea4ffbee8369d8bb6c69a9a46` jest przodkiem HEAD (`git merge-base --is-ancestor`, kod 0); `baseline_revision` = `cbc26437c88d11ade9c0a7817143ae837402028f` (HEAD przed zmianą, commit planu). Live checks off, verification stage off.
+
+Zrobione (numery z Code Map):
+- S1 `tools/run-gates.ps1`: usunięta `Get-NoDesktopCount` (wywołanie: `Get-CountLine -Name 'NODESKTOP'`); `Get-TrxCounts` buduje wiersze `(Test, Result)` i bierze `Records` z `Get-RunnerRecords -Runner 'dotnet'`. Dowód równoważności: stara i nowa `Get-TrxCounts` (stara z `git show HEAD:`) uruchomione na 20+ prawdziwych katalogach TRX z bramek tej epiki (6287–6367 wyników każdy): `Records`, `Problems`, `Passed`, `Failed`, `Skipped`, `FailedNames` identyczne we wszystkich.
+- S2 `tools/check-dpad-verdict.ps1`: przypadki `map-list` i `split-files` bez liczb; liczba i lista idą na początek `Detail` (widać je przy FAIL, `-BreakCase split-files` → `CASE FAIL split-files` z `13 files: ...`). Odwołań do starych nazw w `coverage-map.json`, `tests/` i plikach repo nie było (grep), więc nic do poprawy.
+- S5 `tools/test-coverage-map.ps1`: `no-inventory-vitest` i `no-inventory-node` jako `Kind='fixture'` z mapą jednej pozycji; komentarze `:48` i przy przypadkach.
+- S3/S4 nowy `web/page/edge/netflix-cases.ts` (pomocniki o takim samym ciele: `listedScreen`, `startUrl`, `pageUrl`, `layoutUrl`, `screenOf`, `describeRing`, `expectRing`, `key`, `ringWhenSet`, `countOf`, `clicksOn`, `FIXTURES_DIR`, `CARD`); 6 plików `netflix*.edge.test.ts` je importuje (−263 linie lokalnych kopii); `harness.edge.test.ts` i `netflix.edge.test.ts` biorą adres arkusza z `layoutUrl()` (z `LAYOUT_PATH`), nie z literału. Warianty zostały lokalne: `netflix-errors` (`expectRing` bez `kind`, `key`, `ringWhenSet` na `waitInPage`), `start` w każdym pliku, `countClicks` (różne sygnatury), `bodyOf` (różne ciała), `CARD` w `netflix.edge.test.ts` (inny selektor). Teksty asercji `expectRing` bez zmian.
+- S4 `layout.css`: komentarz „grid” → „wrap into lines (flex-wrap)”. S6 `vitest.edge.config.ts`: komentarz reportera.
+- S7: `CiWorkflowTests.cs` (wejście mutacji `edge-stale-comment`: `# The gate runs no Edge step.`), `RunGatesScriptTests.cs:245`, `coverage-map.schema.md` `:61` i `:96`. Komentarze w `check-checks-module.ps1`, `run-gates.ps1` i `ci.yml` były już zgodne po 4.7 (grep).
+- S8 `deferred-work.md`: wpis `DW-NEW-4.15-1` (bez zmiany kodu).
+
+Nie wzięte (N1–N10) i powody: w Code Map. Dodatkowo zauważone, nie ruszone: `EPISODE_ROOT` i `VOLUME_ROOT` w `netflix-watch.edge.test.ts` są nieużywane (przedtem też; `tsc --noUnusedLocals`), poza listą zakresu.
+
+Liczby `passed` (równe bazie): `npm test` 2477 / `npm run test:edge` 106 / `node --test` 115 / `dotnet test --filter "Category!=Desktop"` 6367. Bramka: `RUNNER vitest passed=2476` (bramka liczy nazwy, nie wiersze; zmiana nazw testów nie była robiona, a `npm test` daje 2477 jak w bazie).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-11 — Review pass
+- verdicts: 18 findings — high 0, medium 0, low 5, false 13, maybe-false 0 (w tym 3 opisowe rozbieżności lensu intencji, każda `reject`)
+- findings:
+  - `[low]` `[patch]` (blind 8) `deferred-work.md` kończy się bez nowej linii — brak `\n` po `status: open`; dopisany `\n`.
+  - `[low]` `[patch]` (blind 4) JSDoc `ringWhenSet` w module węższy niż w `netflix-watch` („panel” zamiast „prompt, overlay or panel”) — komentarz przywrócony.
+  - `[low]` `[patch]` (blind 10) `RING_LIMIT_MS` i `MANIFEST_FILE` wyeksportowane bez użytkownika — `export` zdjęty.
+  - `[false]` `[reject]` (blind 1) przypadki `check-dpad-verdict` tracą liczbę i listę na PASS — to treść ticketu (nazwa bez liczb, `Report` drukuje szczegół tylko przy FAIL); wiszące `: ` nie wystąpi, bo FAIL ma zawsze niepuste problemy.
+  - `[false]` `[reject]` (blind 2; edge 2) `layoutUrl()` kołowe względem harnessu — `harness.edge.test.ts:46` sprawdza literał `https://www.netflix.com/browse`, więc origin jest sprawdzany osobno; żaden wołający nie otwiera fixture'a pod innym adresem.
+  - `[false]` `[reject]` (blind 3) lokalny `CARD` w `netflix.edge.test.ts` i `expectRing` w `netflix-errors` — przed zmianą też lokalne, inne ciała; plan i Code Map opisują je jako warianty.
+  - `[false]` `[reject]` (blind 5) brak strażnika modułu — `npm run test:edge` ładuje moduł (106 passed), ad hoc `tsc --strict --noUnusedLocals` na 7 plikach bez błędów nazw i importów.
+  - `[false]` `[reject]` (blind 6) brak testu regresji `Get-TrxCounts` — self-testy `trx-*`, `two-trx` i `all-pass` zielone, a stara i nowa funkcja dają te same rekordy na 20+ zestawach TRX (Implementation Notes).
+  - `[false]` `[reject]` (blind 7) komentarz `vitest.edge.config.ts` bez strażnika i poza tematem — to pozycja S6 zakresu; bramka podaje `--reporter=default --reporter=json` (`run-gates.ps1:193`) i ma linię `EDGE`.
+  - `[false]` `[reject]` (blind 9) przypadek mutacji i komentarze — `CiWorkflowTests` zielony z nowym tekstem (reguła szuka „no Edge step”), komentarz `RunGatesScriptTests:245` jest jednym zdaniem, nie dubluje.
+  - `[false]` `[reject]` (blind) uwagi o wpisie DW (placeholder, właściciel, format severity) — placeholder wymagany przez regułę DW, pola jak DW-463.
+  - `[false]` `[reject]` (blind 10) pomocniki „o takim samym ciele” — porównane skryptem na ciałach (JSDoc pominięty); różnice zostały lokalne.
+  - `[low]` `[patch]` (edge 1) jak blind 8 (brak nowej linii na końcu `deferred-work.md`) — jedna poprawka.
+  - `[low]` `[reject]` (edge 3) `netflix-cases` importuje wartość `LAYOUT_PATH` z `harness` — moduł używają tylko pliki `*.edge.test.ts`, które i tak ładują harness; przeniesienie stałej to zmiana harnessu (poza zakresem).
+  - `[false]` `[reject]` (intent: rozbieżność 1) „wspólne stałe `layout.css`” bez stałych w CSS — plan (Design Notes) ustalił, że żaden test nie powtarza wartości z arkusza; powtarzał się tylko adres.
+  - `[false]` `[reject]` (intent: rozbieżność 2) odwołania w `coverage-map.json` i `RunGatesScriptTests` do nowych id — grep nie znalazł starych nazw w żadnym z nich; zmieniają się tylko id w inwentarzu biegu.
+  - `[false]` `[reject]` (intent: rozbieżność 3) przypadki `no-inventory-*` jako fixture i `Detail` przy PASS — oba są w zakresie (S5 i S2; plan 4.14, ticket 15 pkt 3 briefu); liczby testów bez zmian.
+  - `[false]` `[reject]` (verification-gap) brak luk — lens zgłosił zero.
 
 ## Design Notes
 
@@ -168,7 +212,24 @@ Bazą `test:edge` jest 106 (bieg po `build:shell`). Czerwień bez `build:shell` 
 **Manual checks (if no CLI):**
 - `deferred-work.md`: jeden nowy wpis `DW-NEW-4.15-1` na końcu, starsze wpisy bez zmian (`git diff` pokazuje tylko dodane linie).
 
-Live (not-applicable: live checks off): żadna pozycja tego ticketu nie potrzebuje aplikacji, okna ani żywego checku; verification stage off.
+Rekord biegów dev (ALDER, 2026-12-11; logi w `%TEMP%\mediastation-briefs\`; commit, na którym biegły: `cbc26437c88d11ade9c0a7817143ae837402028f` + zmiany robocze, patrz commit ticketu):
+
+| Komenda | Kod | Wynik | Log |
+|---|---|---|---|
+| `git grep -n -e "no Edge step yet" -e "Invoke-EdgeStep" -- tools .github tests` | 1 | brak trafień | — |
+| `npm run contracts`, `npm run typecheck` (`web/`) | 0, 0 | — | `4.15-dev-contracts.log`, `4.15-dev-typecheck.log` |
+| `tools/check-dpad-verdict.ps1` | 0 | `CASE PASS map-list`, `CASE PASS split-files` | — |
+| `tools/check-dpad-verdict.ps1 -BreakCase split-files` | 1 | `CASE FAIL split-files`, szczegół `13 files: ...` | — |
+| `tools/test-coverage-map.ps1 -SelfTest` | 0 | `SELFTEST PASS: 142 cases` | — |
+| bieg 1 po zmianie: `npm test` | 0 | 64 plików, 2477 passed | `4.15-dev-test-1-npm.log` |
+| `npm run build:shell`, `npm run test:edge` | 0, 0 | 9 plików, 106 passed, `EDGE version=158.0.4370.61` | `4.15-dev-test-1-edge.log` |
+| `node --test tools/*.test.mjs` | 0 | 115 pass, 0 fail | `4.15-dev-test-1-node.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0 | 6367 succeeded, 0 failed, 0 skipped | `4.15-dev-test-1-dotnet.log` |
+| `pwsh tools/run-gates.ps1 -Ref 4.15` (pełna bramka, raz) | 0 | `GATE PASS`, `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`, `RUNNER vitest passed=2476`, `vitest-edge 106`, `node 115`, `dotnet 3775`, `selftest 5120`, `check 1410 skipped=16`; `DOTNET passed=6367` | `4.15-dev-test-2-gate.log` |
+| bieg 3 po łatkach przeglądu: te same cztery komendy | 0 | 2477 / 106 / 115 / 6367, 0 failed | `4.15-dev-test-3-npm.log`, `-edge.log`, `-node.log`, `-dotnet.log` |
+
+Czerwone testy: brak w żadnym biegu. Liczby `passed` przed (baza) i po są równe: 2477 / 106 / 115 / 6367.
+Live (not-applicable: live checks off, verification stage off): żadna pozycja tego ticketu nie potrzebuje aplikacji, okna ani żywego checku.
 
 ## Auto Run Result
 
@@ -177,3 +238,14 @@ Live (not-applicable: live checks off): żadna pozycja tego ticketu nie potrzebu
 - Zakres: S1–S8 wzięte, N1–N10 niewzięte z powodem (Code Map). Liczby bazy w `## Verification`.
 - `followup_review_recommended: false` (ustawia go tylko step-04).
 - Uwaga dla dev: w świeżym worktree `npm run test:edge` potrzebuje wcześniej `npm ci`, `npm run contracts` i `npm run build:shell`; `_bmad/custom/config.user.toml` skopiowany z głównego checkoutu (git-ignored), bo `tickets.py find` go wymaga.
+
+## Auto Run Result (dev, 2026-12-11)
+
+- Status: `built`. Ran on ALDER. Route `full`, review `thorough` (4 lensy: blind-hunter, edge-case-hunter, verification-gap, intent-alignment).
+- Zmiana: sprzątanie bez zmiany zachowania: jeden pomocnik linii `<Name> excluded=<n>` i jedno grupowanie TRX/inwentarza w `run-gates.ps1` (DW-454 a); nazwy przypadków `check-dpad-verdict` bez liczb (DW-454 c); dwa przypadki testu mapy niezależne od mapy repo; wspólny moduł `web/page/edge/netflix-cases.ts` zamiast kopii w 6 plikach testów L3; adres arkusza z `LAYOUT_PATH`; poprawione komentarze i nagłówki; wpis `DW-NEW-4.15-1`.
+- Pliki: `tools/run-gates.ps1`, `tools/check-dpad-verdict.ps1`, `tools/test-coverage-map.ps1`, `tools/coverage-map.schema.md`, `tests/MediaStation.Core.Tests/CiWorkflowTests.cs`, `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `web/page/edge/netflix-cases.ts` (nowy), `web/page/edge/{harness,netflix,netflix-browsing,netflix-detail,netflix-errors,netflix-playback,netflix-watch}.edge.test.ts`, `web/page/drivers/netflix/fixtures/layout.css`, `web/vitest.edge.config.ts`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md`, ten plan.
+- Przegląd: 18 uwag; 4 `patch` (3 po zgrupowaniu: brak nowej linii w `deferred-work.md`, JSDoc `ringWhenSet`, zbędne `export`), 1 `reject` low, 13 `false`; zero `defer` z przeglądu. Odroczony wpis `DW-NEW-4.15-1` pochodzi z zakresu (S8), nie z przeglądu.
+- `followup_review_recommended: false`: żaden patch `high`, żaden `medium` (4 łatki `low`).
+- Nie wzięte i powody: Code Map (N1–N10), m.in. N1 `openShell` (to kontrakt harnessu), N2 test zgodności `Select-CdpPageTarget`/`selectPageTarget` (nowy test zmienia liczby, a reguły różnią się na `null`), N3 strażnik `Invoke-EdgeHeadlessCases` (nowy sprawdzian).
+- Ryzyka resztkowe: bramka liczy `vitest passed=2476` a `npm test` 2477 (liczenie po nazwie testu; to samo przed zmianą, nazw nie ruszałem); pliki `web/page/edge/*.ts` poza `tsc`, więc błąd modułu wyjdzie dopiero w `test:edge` (zielony).
+- Open (dla Ticket Lead / wyżej): (1) `process:` AGENTS.md „Web tests”: `npm test` też potrzebuje `npm run contracts` (N6); (2) ADR `tools/adr-gate-nodesktop-skips-headless-edge-cases.md` nadal opisuje listę odroczoną jako niepustą (N7, dokument architektury); (3) `EPISODE_ROOT` i `VOLUME_ROOT` w `netflix-watch.edge.test.ts` nieużywane; (4) wpis DW `DW-NEW-4.15-1` do numeracji przy scaleniu.
