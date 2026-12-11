@@ -574,7 +574,7 @@ test('selectPageTarget table: the shape', () => {
   const names = cases.map((row) => row.name);
   assert.equal(new Set(names).size, names.length, 'a name is twice in the table');
   for (const row of cases) {
-    assert.match(String(row.name), /^[a-z0-9-]+$/);
+    assert.match(row.name, /^[a-z0-9-]+$/);
     assert.ok(row.targets === null || Array.isArray(row.targets), `${row.name}: 'targets' is neither null nor a list`);
     assert.equal(Number('expect' in row) + Number('error' in row), 1, `${row.name}: exactly one of 'expect' and 'error'`);
     if ('expect' in row) assert.equal((row.targets ?? []).filter((target) => target?.id === row.expect).length, 1, `${row.name}: 'expect' is not the id of one target`);

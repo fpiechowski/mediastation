@@ -1879,7 +1879,7 @@ try {
     $tableProblems = @()
     try {
         $table = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'fixtures\cdp-targets.json') -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-        $targetRows = @($table.cases | Where-Object { $null -ne $_ })
+        if ($null -ne $table.cases) { $targetRows = @($table.cases) }
     }
     catch { $tableProblems += "the table cannot be read: $($_.Exception.Message)" }
     if ($targetRows.Count -eq 0) { $tableProblems += 'the table has no case' }

@@ -3,14 +3,14 @@ title: 'Jedna tabela przypadków wyboru celu strony dla cdp.mjs i modułu PowerS
 type: refactor
 ticket: '21'
 created: '2026-12-11'
-status: in-progress
+status: in-review
 baseline_revision: 'c237ae5a1013cd2d00c411cbe61059e4e50373bd'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
