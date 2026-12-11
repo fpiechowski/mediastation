@@ -1,0 +1,285 @@
+# Wpisy epiki epic-zywy-bieg-raz-na-epike. Kolejność tabel = kolejność budowy.
+# Cięcie: 2026-12-11 (auto), Sofia; maszyna ALDER; master `6ce7fd2e`; epic-luki-mapy buduje się równolegle (5.1-5.8, MAP covered=18 live-only=252 gap=15 na `dd45020c`).
+# Kolejność: najpierw cztery prace z Notes z 2026-12-06 (wpisy 1-8: powód obowiązkowy, `run` jako lista, jeden bieg na wywołanie, `excluded`), potem sprawdzenie bezczynności, lock, L5 i skrypt (9-17), na końcu przełącznik `live_run` i opisy flow (18-21). Tracer bullet: wpis 1 (najgłębsza warstwa: reguła powodu w module, której czytają wszystkie checki i skrypt biegu).
+# Wpisy, które zmieniają ten sam plik, tworzą jeden łańcuch `after`: `tools/MediaStation.Checks.psm1` i `tools/check-checks-module.ps1` (1, 3, 9, 10, 12, 13, 14), `tools/coverage-map.schema.md` i `tools/test-coverage-map.ps1` (4, 7), `tools/live-run.ps1` (6, 7, 8, 11, 15, 16, 17), `AGENTS.md` (18, 20).
+# Wspólny zakres (nie powtarzany w opisach):
+#  - Epic 5 (`epic-luki-mapy`, 8 ticketów) buduje się na `master` i zmienia `tools/coverage-map.json`, `tools/run-gates.ps1`, `tools/check-checks-module.ps1` (ticket 5.2, DW-470) i testy. Wpisy tej epiki nie zależą od numerów linii, liczby pozycji mapy ani czasu bramki. Przed budową builder czyta aktualny `master` i sprawdza w swoim planie: liczbę pozycji i status w `tools/coverage-map.json` (linia `MAP`), listę przypadków `check-checks-module.ps1` i kroki bramki. Numery linii w opisach to wskazówki z 2026-12-11, nie kontrakt.
+#  - `live_run` jest zbudowany jako WYŁĄCZONY. Włączenie go, ustawienia nocy na ALDER i profil Netflixa na ALDER to decyzje użytkownika (Notes epiki). Żaden wpis ich nie podejmuje i żaden nie włącza `live_run`.
+#  - Żaden wpis nie uruchamia żywego checku, aplikacji ani Edge z oknem i nic nie robi na koncie Netflix. Nowe testy biegną w bramce bez pulpitu (`dotnet test --filter "Category!=Desktop"`, `check-checks-module.ps1 -NoDesktop`, self-testy, testy Node); przypadki pulpitu z `-DesktopOnly` są zbudowane, ale w buildzie ich się nie uruchamia.
+#  - Skrypt biegu (AD-21, AD-22) ma szwy na fałszywe fakty: fałszywe pomiary bezczynności, fałszywy check, który drukuje linie `STEP`, fałszywe polecenia budowy i fałszywe pliki TRX. Test żadnej z gałęzi nie czeka na prawdziwe wejście użytkownika ani na prawdziwy `foreground.lock`.
+#  - Nowe `tools/*.ps1` z `[switch]$SelfTest` muszą trafić do kroku `selftests` bramki (`run-all-check-selftests.ps1`). Builder sprawdza, czy skrypt jest wykryty; jeśli nie, dodaje go przez najmniejszą zmianę. Jeśli ta zmiana dotyka `tools/run-gates.ps1`, wpis zamyka przy okazji DW-448 (test linii `DOTNET-SDK version=`).
+# Wspólny `verify` (każdy wpis, osobno nie powtarzany): `dotnet test --filter "Category!=Desktop"` zielone; `tools/check-checks-module.ps1 -NoDesktop` zielone w PowerShell 5.1 i 7, gdy wpis go zmienia; jedna bramka na gałęzi zielona (`GATE PASS`, `MAP ... gap=<n>` bez wzrostu `gap`); każdy nowy przypadek ma przypadek ujemny (zmiana wejścia daje czerwień po właściwej stronie); pozycje żywe `not-applicable`, powód `live checks off`.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Moduł checków: powód obowiązkowy przy NOT-APPLICABLE i COULD-NOT-RUN oraz wspólny Get-StopReason"
+description = """Tracer epiki. Praca (1) z Notes z 2026-12-06; AD-22 („Powód obowiązkowy”). Zamyka część modułową DW-450 i DW-452. W `tools/MediaStation.Checks.psm1`: (a) `Write-StepResult` odrzuca pusty powód przy `NOT-APPLICABLE` i `COULD-NOT-RUN` (dziś odrzuca powód spoza zamkniętej listy `$script:StepReasons`, ale przyjmuje pusty); pusty powód to błąd wywołującego (wyjątek), nie wynik, więc `Get-StepLineProblems` i self-testy go też wykrywają. (b) Nowa funkcja `Get-StopReason` zamienia tekst zatrzymania na parę (wynik, powód z listy): tekst „nie dotyczy” dotyczący maszyny albo człowieka (`no-hardware:<rodzaj>`, `needs-person`) daje `NOT-APPLICABLE`; tekst o zasobie, którego zabrakło (`limit`, `no-session`, `no-profile`, `lock`, `busy`, `locked`) daje `COULD-NOT-RUN`; tekst o produkcie, który nie dał tego, na co czekał (brak `pageHello`, brak `cdpConnected`, brak kart w czasie), daje `FAIL`, nie „nie dotyczy”. Builder wyprowadza tabelę z siedmiu istniejących kopii reguły (`check-audio-tiles.ps1`, `check-netflix-dpad/verdict.ps1`, `check-osk-netflix.ps1`, `check-netflix-pause.ps1`, `check-netflix-playback.ps1`, `check-netflix-screens.ps1`, `check-smoke.ps1`; lista z DW-452, numery linii mogły się przesunąć) i zapisuje w planie tabelę „tekst → wynik i powód”. Tekst spoza tabeli nie ma domyślnego powodu: daje `FAIL` z komunikatem, nie `NOT-APPLICABLE`. (c) Wspólna funkcja zapisu brakujących kroków po przerwanym biegu (dziś `Write-MissingSteps` w kopiach): krok w toku, który nie dostał tego, na co czekał, dostaje `FAIL`; kroki po nim dostają `COULD-NOT-RUN` z powodem z listy. To ujednolica dwie dawne oceny (3.10: `COULD-NOT-RUN`; 3.11-3.14: `FAIL`) według AD-22. Ten wpis nie zmienia żadnego checku: robią to wpisy 2 i 3. Nie zmienia zamkniętej listy powodów (nowy powód to zmiana AD-22).
+Pliki: `tools/MediaStation.Checks.psm1`, `tools/check-checks-module.ps1` (przypadki bramki). Opis reguły powodu w `tools/coverage-map.schema.md` dopisuje wpis 4 (ten sam plik).
+Decision (2026-12-11 (auto), Sofia): DW-452 zamyka się tu i we wpisach 2-3 tylko w części „tekst zatrzymania → powód” i „zapis brakujących kroków”. Szew wyniku kroku (6 wzorów) i porządek po biegu (3 wzory) zostają w DW-452 z linią Update, bo AD-22 chce w module tylko mapowania powodu; builder wpisu 3 pisze ten Update.
+Recheck przy epic 5: `check-checks-module.ps1` zmienia też ticket 5.2 (DW-470); dopisz przypadki obok jego zmian, nie zmieniaj jego nazw."""
+verify = """(1) Przypadki bramki: `Write-StepResult` z pustym powodem przy `NOT-APPLICABLE` i `COULD-NOT-RUN` rzuca błąd; z powodem spoza listy rzuca błąd; z powodem z listy drukuje linię, którą `Get-StepLineProblems` przyjmuje. (2) Tabela `Get-StopReason` ma przypadek na każdą parę z planu, w tym ujemny: tekst o produkcie („no pageHello”) daje `FAIL`, nie `NOT-APPLICABLE`; nieznany tekst daje `FAIL`. (3) Wspólna funkcja brakujących kroków: krok w toku `FAIL`, kroki po nim `COULD-NOT-RUN` z powodem z listy. (4) Wspólny `verify` epiki."""
+covers = ["R5"]
+after = []
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Checki dpad, audio-tiles i smoke: tekst zatrzymania na powód przez Get-StopReason (DW-450, DW-452)"
+description = """Praca (1), część checków. Zamienia kopie reguły „tekst zatrzymania → powód STEP” i zapisu brakujących kroków w `tools/check-netflix-dpad/verdict.ps1` (z `steps-01-02-start-gate.ps1`, DW-450), `tools/check-audio-tiles.ps1` i `tools/check-smoke.ps1` na `Get-StopReason` i wspólną funkcję brakujących kroków z wpisu 1. Zatrzymanie po porażce produktu daje `FAIL` kroku, nie `NOT-APPLICABLE` bez powodu (DW-450). Kod wyjścia i tekst `VERDICT` checku zostają, bo AD-22 zostawia kod wyjścia człowiekowi; builder zmienia je tylko tam, gdzie bez tego krok miałby pusty powód, i zapisuje to w planie. Self-test każdego z trzech checków dostaje przypadek: tekst zatrzymania, który dawał `NOT-APPLICABLE` bez powodu, daje teraz `FAIL` (albo `COULD-NOT-RUN` z powodem z listy, gdy to zasób). Check nie zmienia kroków ani tego, co sprawdza.
+Pliki: `tools/check-netflix-dpad/verdict.ps1`, `tools/check-netflix-dpad/steps-01-02-start-gate.ps1`, `tools/check-audio-tiles.ps1`, `tools/check-smoke.ps1`, `tools/check-dpad-verdict.ps1` (jeśli testuje kopię), `tools/coverage-map.json` tylko jeśli nazwa przypadku `selftest:` w mapie się zmienia (nie zmieniaj nazw przypadków, które mapa wskazuje).
+Recheck przy epic 5: epic 5 zmienia pozycje mapy i `check-checks-module.ps1`; czytaj mapę na swoim `master`."""
+verify = """(1) Self-testy trzech checków zielone w obu edycjach; nowy przypadek na każdy check: stary tekst zatrzymania nie daje już `NOT-APPLICABLE` bez powodu (przypadek czerwony na starej logice: asercja na linii `STEP`). (2) `grep` w planie: w trzech checkach nie ma własnej kopii reguły tekst → powód (lista zmienionych miejsc). (3) Wspólny `verify` epiki."""
+covers = ["R5"]
+after = [1]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Checki playback, pause, screens i osk-netflix: tekst zatrzymania na powód przez Get-StopReason (DW-450, DW-452)"
+description = """Praca (1), reszta checków. Tak samo jak wpis 2, dla `tools/check-netflix-playback.ps1`, `tools/check-netflix-pause.ps1`, `tools/check-netflix-screens.ps1` i `tools/check-osk-netflix.ps1` (DW-450 podaje wyjścia: playback ok. :398, pause ok. :2032, screens ok. :367, osk ok. :1498; DW-452: kopie reguły w pause, playback, screens i osk). Po tym wpisie żaden check nie ma własnej kopii reguły: dodaj do `check-checks-module.ps1` regułę AST, która tego pilnuje (np. brak funkcji lokalnej o znanych nazwach kopii i brak ręcznego `NOT-APPLICABLE` z pustym powodem w `Write-StepResult`), z przypadkiem ujemnym. Zapisz linię Update w DW-452 z tym, co zostaje (szew wyniku kroku, porządek po biegu), i zamknij DW-450 (po wpisach 2 i 3).
+Pliki: cztery checki, `tools/check-checks-module.ps1`, `deferred-work.md` (Update w DW-450 i DW-452).
+Recheck przy epic 5: ticket 5.2 zmienia `check-checks-module.ps1`; wpis 5 tej epiki zmienia mapę pozycji `check-osk-netflix`, nie skrypt."""
+verify = """(1) Self-testy czterech checków zielone w obu edycjach, każdy z przypadkiem „stary tekst zatrzymania daje `FAIL` albo `COULD-NOT-RUN` z powodem, nie `NOT-APPLICABLE` bez powodu”. (2) Reguła AST w `check-checks-module.ps1` czerwona na kopii z dawną kopią reguły (przypadek ujemny) i zielona na `master` po wpisie. (3) DW-450 `status` zamknięty z wynikiem; DW-452 ma Update. (4) Wspólny `verify` epiki."""
+covers = ["R5"]
+after = [2]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 4
+type = "story"
+title = "Mapa pokrycia: pole run jako lista wywołań (schemat i test mapy)"
+description = """Praca (2), część schematu; AD-22 („Pole `run`”, „Jeden bieg na wywołanie”); DW-449. Pole `run` pozycji mapy może być tekstem (dziś) albo niepustą listą tekstów (pozycja kroku wspólnego dla kilku wywołań; wynik pozycji to najgorszy z nich). W `tools/coverage-map.schema.md` i w teście mapy (`tools/test-coverage-map.ps1`): lista nie jest pusta, elementy są tekstami bez duplikatów, każdy element ma tę samą postać co dziś pojedyncze `run` (zaczyna się od `tools/<check>.ps1` dla pozycji `<check>#<krok>`, potem koniec tekstu albo spacja). `run` zostaje wymagane przy `live-only` i `gap`. Schemat podnosi wersję tylko jeśli stary czytnik nie czyta nowej postaci; builder rozstrzyga, czy `schemaVersion` rośnie, i zapisuje powód (czytelnicy: PowerShell 5.1, Node i C#). Wszyscy czytelnicy `run` w repo (grep w planie) przyjmują oba kształty. Ten wpis nie zmienia pozycji mapy: robi to wpis 5.
+Pliki: `tools/coverage-map.schema.md`, `tools/test-coverage-map.ps1`, czytelnicy `run` (grep), testy mapy.
+Recheck przy epic 5: epic 5 zmienia pozycje w `tools/coverage-map.json` (nie schemat); nie dotykaj pozycji poza kopią testową."""
+verify = """(1) Przypadki testu mapy na kopii mapy: `run` jako lista z dwoma poprawnymi wywołaniami przechodzi; lista pusta, lista z duplikatem, element nie-tekst i element z innego checku niż pozycja dają `FAIL`. (2) Dotychczasowa mapa przechodzi bez zmian (`MAP` bez zmiany liczb). (3) Wspólny `verify` epiki."""
+covers = ["R5"]
+after = []
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 5
+type = "story"
+title = "Mapa pokrycia: check-osk-netflix ma osobne wywołanie run na każdy scenariusz -Target (DW-449)"
+description = """Praca (2), część danych; AD-22 („Jeden bieg na wywołanie”). Wszystkie pozycje `check-osk-netflix#*` w mapie mają jedno `run` bez parametrów, więc żywy bieg dochodzi tylko do scenariusza `-Target web`. Builder ustala z `Get-OskStepResults` i nagłówka checku, które kroki z `$Steps` należą do którego z trzech scenariuszy (`-Target web`; `-Target foreground`; `-Target foreground -ForegroundApp moonlight`), i ustawia w mapie `run` każdej pozycji: wywołanie jej scenariusza; pozycja kroku wspólnego dla kilku scenariuszy dostaje listę (schemat z wpisu 4). Kroki innych scenariuszy, które check drukuje jako `NOT-APPLICABLE`, nie wpływają na pozycję, bo skrypt ocenia ją tylko z linii wywołań z jej `run` (wpis 6). Ten wpis nie zmienia `check-osk-netflix.ps1`. Sprawdza też, że `check-audio-tiles` (DW-436) i `check-home-s10` (DW-441) mają w mapie osobne wartości `run` na tryb, i zapisuje to w planie; ich ocena (jedno wywołanie raz, wywołanie `needsPerson` bez biegu) to wpis 6.
+Pliki: `tools/coverage-map.json` (pozycje `check-osk-netflix#*`), w razie potrzeby test mapy.
+Recheck przy epic 5: epic 5 zmienia inne pozycje w tym pliku; zmieniaj tylko pozycje osk i scal `master` przed bramką. Liczba pozycji osk (38 na 2026-12-11) jest wskazówką, nie kontraktem."""
+verify = """(1) Test mapy zielony; w planie lista: pozycja osk → jej `run` (trzy różne wartości, każda użyta). (2) Przypadek ujemny na kopii mapy: pozycja kroku `F1` z `run` scenariusza `web` jest czerwona w teście, który sprawdza zgodność kroku ze scenariuszem (albo, gdy test mapy tego nie umie, test w wpisie 6 na fałszywych liniach). (3) Wspólny `verify` epiki; `MAP covered/live-only/gap` bez zmiany."""
+covers = ["R5"]
+after = [4]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 6
+type = "story"
+title = "Skrypt biegu: plan wywołań run i ocena pozycji z linii STEP (jedno wywołanie raz, powód obowiązkowy)"
+description = """Praca (3); AD-22 („Jeden bieg na wywołanie”, „Powód obowiązkowy”, L7); DW-436, DW-441, DW-449, DW-432, DW-437. Tworzy `tools/live-run.ps1` jako szkielet z `-SelfTest` i czystymi funkcjami (w skrypcie albo w pliku obok, jak `tools/check-netflix-dpad/verdict.ps1`), na fałszywych faktach: (a) plan: z mapy powstaje lista wywołań `run` (każde najwyżej raz na bieg), w kolejności mapy; do planu trafia wywołanie, którego co najmniej jedna pozycja jest `live-only` albo `gap` (a pozycje `covered` tego wywołania ocenia się tak samo, bez względu na status: FAIL `covered` to FAIL biegu); wywołanie, którego wszystkie pozycje mają `needsPerson`, nie biegnie, a jego pozycje dostają `not-applicable` z powodem `needs-person` (DW-441: `check-home-s10` bez parametru); (b) ocena pozycji tylko z linii `STEP` wywołań z jej `run`, lista daje wynik najgorszy (`fail`, potem `could-not-run`, potem `not-applicable`, potem `pass`); (c) brak linii kroku daje `could-not-run` z powodem `no-step-line`; (d) linia `NOT-APPLICABLE` albo `COULD-NOT-RUN` bez powodu daje `fail` z powodem `no-reason` i nie jest ponawiana (to błąd checku); (e) pole `excluded` w tym wpisie jeszcze nie działa (wpis 7). Decyzje (auto): DW-432 (pięć checków browserhosta biegnie raz osobno i raz jako fazy `check-browserhost-e2e`): skrypt traktuje je jako osobne wywołania (reguła AD-22), duplikat jest przyjęty na pierwsze biegi, a czas zmierzy pierwszy bieg; DW-432 dostaje Update z tą decyzją. DW-437 (`check-netflix-preflight` pyta o odtwarzanie): tabela dodatkowych argumentów skryptu (np. w `tools/live-run.config.json`; nazwa i miejsce do wyboru buildera) dopisuje `-NonInteractive`; krok `sound` jest wtedy `NOT-APPLICABLE needs-person` i skrypt czyta tylko linie `STEP` (kod wyjścia 1 checku nie wpływa na wynik pozycji). Nie wykonuje żadnego checku w teście: fałszywy check to mały skrypt, który drukuje zadane linie `STEP`.
+Pliki: nowe `tools/live-run.ps1` (+ plik funkcji obok), w razie potrzeby `tools/live-run.config.json`, `deferred-work.md` (Update w DW-432, DW-436, DW-437, DW-441).
+Recheck przy epic 5: pozycje i wartości `run` w mapie na swoim `master`; testy czytają fałszywą kopię mapy, nie żywy plik."""
+verify = """(1) `tools/live-run.ps1 -SelfTest` zielony w obu edycjach i wykryty przez krok `selftests` bramki. (2) Przypadki na fałszywych liniach: wywołanie biegnie raz mimo kilku pozycji; lista `run` z wynikiem najgorszym z dwóch wywołań; wywołanie `needsPerson` nie biegnie (`not-applicable needs-person`); `NOT-APPLICABLE` bez powodu daje `fail no-reason` i nie jest ponawiane; brak linii `STEP` daje `could-not-run no-step-line`; linie kroku z wywołania spoza `run` pozycji są pominięte; `-NonInteractive` dopisany do `check-netflix-preflight`. (3) Przypadki ujemne: usunięcie reguły `no-reason` albo reguły „najgorszy z listy” daje czerwień. (4) DW-436, DW-441, DW-449 i DW-432 mają Update z wynikiem; DW-436, DW-441 i DW-449 zamknięte po wpisach 5 i 6. (5) Wspólny `verify` epiki."""
+covers = ["R4", "R5"]
+after = [1, 3, 4, 5]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 7
+type = "story"
+title = "Pole excluded mapy zastępuje ręczne wykluczenie znanego czerwonego kroku (DW-439, DW-453)"
+description = """Done when 4; AD-22 („mapa jest jedynym właścicielem wykluczenia”). (a) Skrypt biegu: pozycja z polem `excluded` (wpis `DW-<n>`) ma wynik `excluded`, nie `fail`, gdy jej krok ma `FAIL`; check nadal drukuje `PASS` albo `FAIL` w linii `STEP`. (b) Jeden czytnik reguł dla skryptu, `tools/check-netflix-dpad/verdict.ps1` (`Get-MapExclusions`, `Find-StepExclusion`) i `tools/check-dpad-verdict.ps1`: dwa czytniki AST `$Steps` (`check-dpad-verdict` czyta tylko dokładny tekst `$Steps` w EndBlock, test mapy czyta też `[string[]]$Steps`, `$script:Steps`, begin i process) mają jedną regułę, a test jednego i drugiego biegnie na tej samej tabeli przypadków (jak 4.21). (c) Pola `excluded` i `needsPerson` przechodzą dziś przy każdym statusie (DW-453). Decyzja (auto): schemat i test mapy dopuszczają `excluded` i `needsPerson` tylko przy `live-only` i `gap` (nie przy `covered` ani `desktop:`), bo `excluded` przy `covered` ukryłby regresję, którą ma pokazać żywy bieg (AD-22: FAIL `covered` to FAIL biegu). AD-22 tego nie mówi wprost (patrz Open w handoffie). (d) DW-439: wykluczenie obejmuje cały krok; pole podkroku albo prefiksu problemu (DW-373) nie powstaje, bo mapa nie ma dziś żadnego `excluded`, a pole to zmiana schematu (architektura). DW-439 zostaje `open` z Update, który to mówi. Reguła w `AGENTS.md` („A live check with a known red step...”) zmienia się we wpisie 20.
+Pliki: `tools/live-run.ps1` (i plik funkcji), `tools/check-netflix-dpad/verdict.ps1`, `tools/check-dpad-verdict.ps1`, `tools/test-coverage-map.ps1`, `tools/coverage-map.schema.md`, `deferred-work.md` (DW-439, DW-453).
+Recheck przy epic 5: mapa nie ma `excluded` na 2026-12-11; jeśli epic 5 doda, zachowaj je i dopisz przypadek."""
+verify = """(1) Przypadki na fałszywej mapie i fałszywych liniach: krok `FAIL` z `excluded` daje wynik `excluded`; ten sam krok bez `excluded` daje `fail`; `excluded` przy `covered` jest `FAIL` testu mapy; `needsPerson` przy `desktop:` jest `FAIL`. (2) Test jednej tabeli przypadków czerwony, gdy jeden z dwóch czytników AST zmieni regułę. (3) DW-453 zamknięty, DW-439 ma Update. (4) Wspólny `verify` epiki."""
+covers = ["R5"]
+after = [2, 6]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 8
+type = "story"
+title = "Skrypt biegu: raport run.jsonl i report.json, linia LIVE-RUN, kody wyjścia i retencja"
+description = """AD-22 („Raport”). `run.jsonl` (JSON Lines, UTC) i `report.json` w `%LOCALAPPDATA%\\MediaStation\\live-runs\\<runId>\\` z polami z AD-22: `schemaVersion`, `runId`, `trigger` (`epic`, `backlog`, `probe`, `measure`), `scope` (`epic-<slug>`, `backlog` albo `null`), `machine` (`COMPUTERNAME`, płyta, model), `sha`, `startedAt`, `endedAt`, `verdict` (`green`, `red`, `could-not-run`), `items[]` (`id`, `mapStatus`, `result`, `reason`, `evidence`). Ostatnia linia wyjścia to `LIVE-RUN <verdict> <ścieżka report.json>`. Kody wyjścia: 0 zielony, 1 czerwony, 2 `could-not-run`. Bieg jest zielony, gdy żadna pozycja nie ma `fail` ani `could-not-run` (`not-applicable` i `excluded` nie blokują). Retencja: katalogi biegów starsze niż 90 dni skrypt usuwa na starcie. Folder raportu w teście to folder tymczasowy (parametr).
+Pliki: `tools/live-run.ps1` (i plik funkcji), testy skryptu.
+Recheck przy epic 5: brak zależności od liczby pozycji."""
+verify = """(1) Przypadki na fałszywych wynikach pozycji: zielony (0), jeden `fail` (1), jeden `could-not-run` (2), same `not-applicable` i `excluded` (0). (2) `report.json` ma wszystkie pola AD-22 i czyta go `ConvertFrom-Json` w obu edycjach; ostatnia linia wyjścia to `LIVE-RUN <verdict> <ścieżka>`. (3) Retencja: katalog starszy niż 90 dni znika, młodszy zostaje (fałszywy zegar albo daty plików). (4) Wspólny `verify` epiki."""
+covers = ["R4", "R5"]
+after = [7]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 9
+type = "story"
+title = "Żywe checki startują Edge bez __COMPAT_LAYER, a Start-FetchInterceptor wymaga jednej strony (DW-476, DW-467)"
+description = """Dwie poprawki modułu, obie przed pierwszym biegiem z `live_run = true`. (a) DW-476: `Start-CheckBrowser` w `tools/MediaStation.Checks.psm1` (używają go `check-hotfix-driver.ps1` i `check-supervise.ps1`) i `tools/check-shell-long-title.ps1` (headless `Start-Process`) startują Edge bez zmiennej `__COMPAT_LAYER`, tak jak robi to od 4.25 harness L3 i `Start-HeadlessEdgeProcess` w `check-checks-module.ps1` (wzór: `Start-Process`, zmienna usunięta tylko na czas startu, bez przekazywania potoku wywołującego; zob. DW-478, DW-475). Test bez Edge: funkcja budująca środowisko dziecka (czysta, na fałszywym środowisku, także w innej wielkości liter nazwy) i przypadek, że `Start-CheckBrowser` używa jej; żaden test nie startuje prawdziwego żywego checku. (b) DW-467: `Start-FetchInterceptor` wybiera cel przez `Select-CdpPageTarget` (`about:blank` pierwsze), a przed 4.6 rzucał błąd „no single page target”. Przywróć regułę „dokładnie jedna strona (poza `edge://` i `devtools://`) albo błąd” lokalnie w `Start-FetchInterceptor`, bez zmiany `Select-CdpPageTarget` i wspólnej tabeli `tools/fixtures/cdp-targets.json` (4.21). Przypadek: lista celów z `about:blank` i stroną serwisu daje błąd, nie wybór. (c) Pułapka w `AGENTS.md` o `__COMPAT_LAYER` („Known pitfalls”, „Remove this entry when DW-476 is done”) znika we wpisie 20, nie tu (ten sam plik co wpis 18). AD-19 mówi dziś, że żywe checki przekazują zmienną; poprawka AD-19 to sprawa architektury (Open w handoffie), nie tego wpisu. Nie zamyka DW-468 (stary filtr DW-409 w `Start-CheckBrowser` i siedmiu narzędziach należy do migracji DW-404 i epic-nocna-sonda-dryfu); jeśli builder zmienia linię `type=page` w `Start-CheckBrowser`, zapisuje to w DW-468.
+Pliki: `tools/MediaStation.Checks.psm1`, `tools/check-shell-long-title.ps1`, `tools/check-checks-module.ps1` (przypadki), `deferred-work.md` (DW-476, DW-467, DW-478).
+Recheck przy epic 5: ticket 5.2 zmienia `check-checks-module.ps1` (DW-470, przypadek `fetch-interceptor-live-lets-another-origin-through`); nie zmieniaj jego nazwy ani logiki."""
+verify = """(1) Przypadki bramki (bez Edge): środowisko dziecka nie ma `__COMPAT_LAYER` w żadnej wielkości liter, a reszta zmiennych jest zachowana; `Start-CheckBrowser` i `check-shell-long-title.ps1` używają tej funkcji (AST); ujemny: wywołanie bez niej daje czerwień. (2) `Start-FetchInterceptor` na fałszywej liście celów: jedna strona wybrana, `about:blank` plus strona serwisu to błąd, zero stron to błąd. (3) DW-476 i DW-467 zamknięte z wynikiem. (4) Wspólny `verify` epiki."""
+covers = ["R5"]
+after = [1, 3]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 10
+type = "story"
+title = "Get-IdleVerdict: sprawdzenie bezczynności z sześciu sygnałów i konfig maszyny"
+description = """Done when 2; AD-21 („Sprawdzenie bezczynności”, „Config maszyny”); R4. Jedna funkcja w `tools/MediaStation.Checks.psm1`: `Get-IdleVerdict` jako czysta decyzja na faktach, a cienki odczyt Win32 obok (`GetLastInputInfo`, `SHQueryUserNotificationState`, `XInputGetState` w oknie 60 s, `CallNtPowerInformation` z `ES_DISPLAY_REQUIRED`, lista procesów, `Get-ForegroundLockState`). Maszyna jest bezczynna tylko, gdy potwierdzają to wszystkie sygnały: `input` (brak wejścia od progu; domyślnie 30 min), `notification` (wartości 5 i 6 są bezczynne; 2, 3, 4 i 7 to `busy`; 1 to `could-not-run` z powodem `locked` dla L5 i L7), `xinput` (zmiana `dwPacketNumber` w slotach 0-3 to `busy`), `display-required`, `process` (proces z listy maszyny; host streamu gier liczy się tylko przy aktywnej sesji klienta), `lock` (`free` albo `dead`; między pozycjami pomijany). Sygnał, którego nie da się odczytać, daje `busy`. Wynik ma pola wpisu `idleVerdict`: `idle`, `reasons`, `inputIdleS`, `notificationState`, `xinput`, `displayRequired`, `processes`. Config maszyny (seed: `tools/live-run.config.json`, w repo, sekcja na `COMPUTERNAME`): próg `input`, lista procesów, sposób wykrycia sesji streamu; sekcja ALDER jest wypełniona, UM760 ma `process` = `busy` (MediaStation w autostarcie). Ustawienia nocy na ALDER (sen, wygaszacz, blokada) to decyzja użytkownika, nie tego wpisu (Notes epiki). Builder mierzy na ALDER, czy odczyt `display-required` działa bez uprawnień administratora, tylko przez odczyt `CallNtPowerInformation` (nie jest to żywy check); wynik pomiaru idzie do planu. Przypadki w `check-checks-module.ps1` w tabeli bramki (nie pulpit), więc test bezczynności jest w bramce.
+Pliki: `tools/MediaStation.Checks.psm1`, `tools/check-checks-module.ps1`, nowe `tools/live-run.config.json`, w razie potrzeby `tools/coverage-map.schema.md` (nie).
+Recheck przy epic 5: przypadki dopisuj obok istniejących; nie zmieniaj liczb `CASE` innych przypadków."""
+verify = """(1) Tabela przypadków (obie edycje): każdy sygnał osobno `busy` przy złej wartości i `idle` przy dobrej; wszystkie sygnały dobre daje `idle`; `QUNS_NOT_PRESENT` daje `could-not-run locked`; sygnał nieczytelny daje `busy`; host streamu bez aktywnej sesji nie daje `busy`; `lock` pomijany między pozycjami. (2) Wynik ma wszystkie pola `idleVerdict`. (3) Przypadek ujemny: usunięcie jednego sygnału z decyzji daje czerwień właściwego przypadku. (4) Wspólny `verify` epiki."""
+covers = ["R4"]
+after = [9]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 11
+type = "story"
+title = "Skrypt biegu: bezczynność przed pozycjami i między nimi, hak wejścia LL (user-returned), wpis idleVerdict"
+description = """Done when 2; AD-21 („Między pozycjami i w trakcie pozycji”); R4. W `tools/live-run.ps1`: (a) przed pierwszą pozycją wynik `busy` kończy bieg bez locka (`could-not-run`, powód `busy`, kod 2, linia `LIVE-RUN could-not-run ...`); `could-not-run locked` tak samo; (b) między pozycjami sygnał `input` znaczy „brak wejścia od końca poprzedniej pozycji”, bo pozycje same wstrzykują wejście; `busy` między pozycjami kończy bieg, zwalnia lock, a reszta pozycji dostaje `could-not-run`; (c) w trakcie pozycji hak LL słucha wejścia i odróżnia wstrzyknięte (`LLKHF_INJECTED`, `LLMHF_INJECTED`) od realnego: realne wejście kończy pozycję jako `could-not-run` z powodem `user-returned`, nie `fail`. Decyzja o realnym wejściu to czysta funkcja na zdarzeniach z flagą (test bez pulpitu); sam hak Win32 to cienka warstwa, jej prawdziwy bieg należy do przypadku pulpitu, którego build nie uruchamia (`-DesktopOnly` dopiero we wpisie 14, więc ten wpis tylko deklaruje, że hak nie ma testu bez pulpitu, i zapisuje to w planie). (d) Każda decyzja to wpis `idleVerdict` w `run.jsonl` (dowód R4). Wynik z linią `user-returned` jest powodem z listy `$script:StepReasons`; jeśli go nie ma, builder dodaje go razem z AD-22 (Open w handoffie) albo używa `busy`; decyzja w planie.
+Pliki: `tools/live-run.ps1` (i plik funkcji), `tools/MediaStation.Checks.psm1` (lista powodów, jeśli trzeba).
+Recheck przy epic 5: brak."""
+verify = """(1) Fałszywe fakty: `busy` przed pierwszą pozycją, żadna pozycja nie biegnie, nie powstaje lock, kod 2; `busy` między pozycjami zwalnia lock i daje reszcie `could-not-run`; zdarzenie realne w trakcie pozycji daje `could-not-run user-returned`, wstrzyknięte nie. (2) `run.jsonl` ma wpis `idleVerdict` z polami AD-21 przy każdej decyzji. (3) Przypadek ujemny: odwrócenie flagi `injected` daje czerwień. (4) Wspólny `verify` epiki."""
+covers = ["R4"]
+after = [8, 10]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 12
+type = "story"
+title = "foreground.lock pisze tylko skrypt biegu; MS_FOREGROUND_LOCK_OWNER dla procesów potomnych"
+description = """Done when 3; AD-21 („`foreground.lock`”). (a) `Get-ForegroundLockState` w `tools/MediaStation.Checks.psm1` i `lockHolder` w `tools/netflix-probe-common.mjs` traktują lock z `pid` równym zmiennej `MS_FOREGROUND_LOCK_OWNER` jak wolny dla dziecka; żadne dziecko nie pisze ani nie usuwa locka. Format rekordu bez zmian; reguła Node dla nieczytelnego pliku zostaje ostrzejsza (zawsze zajęty), a reguła PowerShella zostaje przy 5 s. (b) Jedna tabela przypadków (brak pliku, plik bez JSON młodszy i starszy niż 5 s, `pid` żywy, martwy, użyty ponownie, `pid` ze zmiennej) biegnie w L4 dla obu języków (jak 4.21: ten sam plik danych czytają `check-checks-module.ps1` i test Node). (c) Skrypt biegu (`tools/live-run.ps1`) bierze lock na cały bieg, zapisuje swój `pid`, przekazuje go dzieciom w `MS_FOREGROUND_LOCK_OWNER` i zwalnia w `finally`; dziecko, które nie ma zmiennej, widzi lock jako zajęty. (d) Dziś lock pisze `tools/pause-measure.ps1` (Get-ForegroundLockState i zapis w `pause-measure.ps1`). Decyzja (auto): po tym wpisie `pause-measure.ps1` locka nie pisze; po powrocie biegnie jako pozycja skryptu (AD-21), a samo zadanie `MediaStation-PauseMeasure` nie jest zarejestrowane od 2026-11-05. Zmiana pause-measure to minimalne usunięcie zapisu i usunięcie jego testów zapisu; pomiar ekranów i przepisanie przepływu pause-measure należą do epic-nocna-sonda-dryfu (Boundaries). Builder czyta `pause-measure.ps1` i zapisuje w planie, co zostało. Opis locka w `AGENTS.md` (ostatni punkt „Acceptance and verification”) zmienia wpis 20. Wpis z DW (lock w checkach: `check-smoke`, `check-supervise` itd. czytają stan przez `Get-ForegroundLockState -OwnerPid 0`) nie wymaga zmian checków: builder sprawdza, czy z `-OwnerPid 0` zmienna działa, i zapisuje to w planie.
+Pliki: `tools/MediaStation.Checks.psm1`, `tools/netflix-probe-common.mjs` (+ test Node), `tools/live-run.ps1`, `tools/pause-measure.ps1`, plik danych tabeli przypadków (np. `tools/fixtures/foreground-lock-cases.json`), `tools/check-checks-module.ps1`.
+Recheck przy epic 5: brak zależności; sprawdź `tools/run-all-check-selftests.ps1` pod kątem wykrycia testu Node."""
+verify = """(1) Jedna tabela przypadków daje ten sam wynik w PowerShellu (obie edycje) i w Node; przypadek ujemny: zmiana jednego wiersza bez zmiany kodu jednej strony daje czerwień tej strony. (2) Przypadek: skrypt na fałszywym kroku dziecka ustawia `MS_FOREGROUND_LOCK_OWNER`, dziecko bez zmiennej widzi lock jako zajęty; po `finally` pliku nie ma (także po wyjątku). (3) `grep` w planie: poza `live-run.ps1` żaden skrypt w `tools/` nie tworzy ani nie usuwa `foreground.lock` (pause-measure po zmianie); self-test pause-measure zielony. (4) Wspólny `verify` epiki."""
+covers = ["R4"]
+after = [10, 11]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 13
+type = "story"
+title = "Żywy check i sonda Node odmawiają bez skryptu biegu: could-not-run not-under-runner (AD-21)"
+description = """AD-21 („Tylko przez skrypt”): check w trybie żywym (bez `-SelfTest`) bez zmiennej `MS_FOREGROUND_LOCK_OWNER` kończy się `could-not-run` z powodem `not-under-runner`; wyjątek to jawny przełącznik dla człowieka (seed: `-Manual`), którego agent nie używa. Sondy Node na koncie odmawiają tak samo. Rozwiązanie centralne, bez zmiany każdego z 28 checków: odmowa w funkcji modułu, którą każdy żywy check woła przed pierwszym działaniem (`Wait-ForegroundLock` albo wspólny punkt wejścia, którego builder szuka w `tools/check-*.ps1`), z przełącznikiem `-Manual` przekazywanym przez środowisko albo parametr; dla sond Node odpowiednik w `tools/netflix-probe-common.mjs`. Nowy powód `not-under-runner` jest w liście `$script:StepReasons`, jeśli go nie ma (zmiana listy to zmiana AD-22: Open w handoffie); linie `STEP` kroków dostają `COULD-NOT-RUN not-under-runner`. Reguła w `tools/check-checks-module.ps1` pilnuje, że każdy żywy check ma tę odmowę (AST na wspólny punkt wejścia) z przypadkiem ujemnym. Decyzja (auto): wpis wykonuje AD-21 dosłownie; skutek uboczny: odbiór użytkownika (`fp-acceptance`) uruchamia checki z `-Manual`, i ten przełącznik jest opisany w pomocy checków. To zmienia, jak człowiek odpala checki (Open w handoffie).
+Pliki: `tools/MediaStation.Checks.psm1`, `tools/netflix-probe-common.mjs` (+ test), `tools/check-checks-module.ps1`, ewentualnie pomoc checków, `.agents/skills/fp-acceptance/SKILL.md` (jedno zdanie o `-Manual`).
+Recheck przy epic 5: brak; przypadki dopisz obok istniejących."""
+verify = """(1) Przypadki bramki: bez `MS_FOREGROUND_LOCK_OWNER` i bez `-Manual` wspólny punkt wejścia zwraca `could-not-run not-under-runner`; ze zmienną działa; z `-Manual` działa; `-SelfTest` nie jest odmawiany. (2) Test Node sondy: to samo. (3) Reguła AST: check bez wywołania punktu wejścia jest czerwony (przypadek ujemny). (4) Wspólny `verify` epiki."""
+covers = ["R4"]
+after = [12]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 14
+type = "story"
+title = "check-checks-module.ps1 -DesktopOnly: bieg samych przypadków pulpitu (źródło wyniku L5)"
+description = """AD-22 („Żywy bieg epiki”, wynik L5); Notes epiki 2026-12-03. Przełącznik `-DesktopOnly` w `tools/check-checks-module.ps1` jest odwrotnością `-NoDesktop` (z epic-mapa-pokrycia): biegnie tylko lista `$desktopCases` (okno WinForms, zrzut ekranu), drukuje linie `CASE` (`Write-CaseResult`) i liczniki; nie biegną przypadki Edge headless (te są w każdym biegu) ani przypadki nie-pulpitowe. `-DesktopOnly` razem z `-NoDesktop` albo `-EdgeOnly` jest odmówione jedną linią z powodem, kod 1, bez linii `CASE` (jak odmowa `-EdgeOnly -NoDesktop`). Reguła AST rozszerza `Get-NoDesktopBranchProblems`: każdy przypadek z `$desktopCases` biegnie w gałęzi, którą `-DesktopOnly` wybiera, a żaden inny nie. Pomoc skryptu i `coverage-map.schema.md` („Desktop cases of a check”) opisują `-DesktopOnly`. Przypadki pulpitu NIE biegną w buildzie ani w bramce (okno i zrzut): test sprawdza przełącznik na fałszywych źródłach (AST) i odmowy w dziecku, które kończy się przed pierwszym oknem. `check-checks-module.ps1` nadal nie deklaruje `$Steps`.
+Pliki: `tools/check-checks-module.ps1`, `tools/coverage-map.schema.md`.
+Recheck przy epic 5: ticket 5.2 zmienia przypadek `fetch-interceptor-live-lets-another-origin-through` w tym pliku; nie dotykaj go. Liczba `$desktopCases` i `NODESKTOP excluded=<n>` zmieniają się z `master`; nie wpisuj liczb do testu."""
+verify = """(1) Przypadki bramki: `-DesktopOnly -NoDesktop` i `-DesktopOnly -EdgeOnly` są odmówione (kod 1, powód, brak `CASE`); reguła AST na krótkich źródłach znajduje przypadek `$desktopCases` poza gałęzią `-DesktopOnly` i przypadek spoza listy w niej. (2) `-NoDesktop` nadal zielony w obu edycjach, `NODESKTOP excluded=<n>` bez zmiany semantyki. (3) Wspólny `verify` epiki; w planie zapis: przypadki pulpitu z `-DesktopOnly` nie biegną w buildzie."""
+covers = ["R4"]
+after = [13]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 15
+type = "story"
+title = "Skrypt biegu: wynik L5 z TRX (Category=Desktop) i z linii CASE; brak testu daje could-not-run"
+description = """Done when 5; AD-22 („Żywy bieg epiki”); DW-442. W `tools/live-run.ps1`: (a) pozycję `desktop:<klasa>` skrypt ocenia z TRX biegu `dotnet test --filter "Category=Desktop"` (nazwa z elementu `TestMethod`: `className` + `.` + `name`, nie z `testName`; każdy test klasy i każdy wiersz teorii ma `Passed`); (b) pozycję `desktop:check-checks-module#<przypadek>` z linii `CASE` biegu `check-checks-module.ps1 -DesktopOnly` (wynik `PASS` w tej edycji; edycja 5.1 i 7 zgodnie z regułą bramki: builder wybiera jedną edycję biegu i zapisuje powód); (c) żaden z nich nie czeka na linię `STEP`; (d) brak testu klasy w TRX albo brak przypadku w liniach `CASE` daje `could-not-run` z powodem `no-test` (albo innym z listy; builder dodaje powód razem z AD-22 albo użyje `no-step-line`, decyzja w planie), nigdy `pass`; (e) DW-442: klasa z TRX biegu `Category=Desktop`, która nie ma pozycji `desktop:` w mapie, daje `fail` tej klasie (tańsze domknięcie z DW-442; czytnik klas testu mapy zostaje bez zmian). Uruchomienie `dotnet test` i `-DesktopOnly` to szew (polecenie podstawiane w teście); w teście nie biegnie żadne prawdziwe polecenie ani okno.
+Pliki: `tools/live-run.ps1` (i plik funkcji), `deferred-work.md` (DW-442).
+Recheck przy epic 5: lista pozycji `desktop:` w mapie na swoim `master`; test czyta fałszywy TRX i fałszywą mapę."""
+verify = """(1) Przypadki na fałszywych TRX (obie postaci: zwykły test, teoria z wierszami) i fałszywych liniach `CASE`: wszystko `Passed` daje `pass`; jeden wiersz teorii `Failed` daje `fail`; brak klasy w TRX daje `could-not-run`, nie `pass`; brak przypadku w `CASE` daje `could-not-run`; klasa w TRX bez pozycji w mapie daje `fail` (DW-442). (2) Przypadek ujemny: skrypt, który przy braku testu daje `pass`, jest czerwony w teście. (3) DW-442 zamknięty z wynikiem. (4) Wspólny `verify` epiki."""
+covers = ["R5"]
+after = [8, 14]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 16
+type = "story"
+title = "Skrypt biegu: mutex Local\\MediaStation.Gate na czas pozycji L5"
+description = """Done when 6; AD-21 (krok 5, aktualizacja 2026-12-03). Na czas pozycji L5 (`desktop:`) skrypt biegu bierze mutex bramki `Local\\MediaStation.Gate` (nazwa jak w `tools/run-gates.ps1`; builder czyta ją stamtąd, `-MutexName` w teście), bo testy `Desktop` i przypadki pulpitu używają tych samych plików co bramka. Gdy bramka Leada trzyma mutex, L5 czeka do limitu (parametr), a po limicie wynik pozycji to `could-not-run` z powodem `gate-mutex` albo `busy` (builder wybiera powód z listy AD-22 i zapisuje decyzję), nigdy `fail`. Mutex zwalnia `finally`. Sama bramka (AD-20) nie czyta żadnego przełącznika i tego wpisu nie dotyczy. Test na drugim procesie: proces potomny trzyma mutex o nazwie testowej; skrypt (z krótkim limitem) daje `could-not-run`; po zwolnieniu przez drugi proces ten sam skrypt bierze mutex i biegnie.
+Pliki: `tools/live-run.ps1` (i plik funkcji), testy skryptu.
+Recheck przy epic 5: ticket(y) epiki 5 zmieniają `tools/run-gates.ps1`; sprawdź na swoim `master`, że nazwa mutexu i jego reguła czekania się nie zmieniły. Wpis nie zmienia `run-gates.ps1`."""
+verify = """(1) Test na drugim procesie: mutex zajęty, limit krótki: pozycja L5 `could-not-run`, reszta biegu (pozycje nie-L5) biegnie; mutex wolny: pozycja biegnie i po niej mutex jest wolny (też po wyjątku). (2) Przypadek ujemny: skrypt bez mutexu jest czerwony w teście (drugi proces wchodzi w tym samym czasie). (3) Wspólny `verify` epiki."""
+covers = ["R4"]
+after = [15]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 17
+type = "story"
+title = "Skrypt biegu: start (odmowa przy live_run=false i z linked worktree), własny worktree na master, pętla pozycji"
+description = """AD-21 (kroki 1, 3, 4, 5, 6, 7 skryptu). W `tools/live-run.ps1`: (1) odmowa przy `live_run = false` w `_bmad/custom/fp-lead-core.toml` (`could-not-run`, powód `live-run-off`; brak klucza = `false`; skrypt czyta tylko ten klucz, nie czyta `live_checks`) i przy starcie z linked worktree (`could-not-run`, powód `worktree`); (2) po sprawdzeniu bezczynności (wpis 11): `foreground.lock` (wpis 12); (3) własny odłączony worktree na `master` (seed: `%LOCALAPPDATA%\\MediaStation\\live-runs\\tree`): `npm ci`, `npm run contracts`, `npm run build:page`, `dotnet publish`; skrypt nigdy nie używa `node_modules` ani buildów głównego checkoutu i zapisuje SHA; polecenia budowy to szew (w teście fałszywe, które drukują wynik zadany w teście); (4) pozycje biegu po kolei (plan z wpisu 6), z mutexem bramki dla L5 (wpis 16), checki jako dzieci z `MS_FOREGROUND_LOCK_OWNER`; (5) zwolnienie mutexu i locka w `finally`; raport (wpis 8). Parametr `-Trigger` (`epic`, `backlog`, `probe`, `measure`) i `-Scope` trafiają do raportu. Test całości na fałszywych checkach: dwa fałszywe checki (zielony i z `FAIL` kroku) i fałszywe polecenia budowy dają raport z oczekiwanym werdyktem i kodem wyjścia. Nie startuje żadnego prawdziwego checku. DW-432 i DW-437 są rozstrzygnięte we wpisie 6.
+Pliki: `tools/live-run.ps1` (i pliki funkcji), testy skryptu; `_bmad/custom/fp-lead-core.toml` czytany tylko (klucz `live_run` powstaje we wpisie 18).
+Recheck przy epic 5: wpis nie zależy od mapy ani bramki; uruchomienie `dotnet publish` i `npm run build:page` sprawdź w `web/package.json` i `tools/` na swoim `master`."""
+verify = """(1) Przypadki: `live_run` nieobecny albo `false` daje `could-not-run live-run-off` (kod 2, linia `LIVE-RUN`), nic nie jest wykonane i nie powstaje lock; start z linked worktree daje `could-not-run worktree`; z `live_run = true` na fałszywych poleceniach i fałszywych checkach: raport zgodny, SHA zapisane, worktree skryptu użyty (nie checkout głównego), lock i mutex zwolnione po biegu i po wyjątku. (2) Przypadek ujemny: skrypt czytający `live_checks` jest czerwony w teście (klucz `live_checks = true` przy `live_run = false` nadal odmawia). (3) Wspólny `verify` epiki."""
+covers = ["R3", "R4"]
+after = [11, 12, 16]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 18
+type = "story"
+title = "Przełącznik live_run (wyłączony): lista miejsc z regułą o żywych checkach i zniknięcie starego znaczenia live_checks"
+description = """Done when 1 i 3; AD-21 („Przełączniki”); A4 z retro epic-granica-zywego-checku i Notes epiki z 2026-12-02. Jeden commit, który dodaje `live_run = false` do `_bmad/custom/fp-lead-core.toml` (i do domyślnych w `.agents/skills/fp-lead-core/customize.toml`) i usuwa stare znaczenie `live_checks` (żywe pozycje i testy `Desktop` w buildzie ticketu, pełny `dotnet test` w `merge_checks`). Od tego commitu `merge_checks` to tylko skrypt bramki, a żywe pozycje planu ticketu są `not-applicable` z powodem `live checks off` zawsze (żaden build ticketu nie ma żywego checku; Ticket Lead nie uruchamia żadnego). Każdy plik, z którego Lead albo etap pisze brief i który mówi regułę, zmienia się w tym wpisie. Lista z dnia 2026-12-11 (grep `live_checks|live checks|live-check|live run` w `.agents/skills`, `_bmad/custom`, `AGENTS.md`; builder sprawdza ją na swoim `master` i dopisuje to, co znajdzie; pliki z listy z Notes z 2026-12-02 są wśród nich): `AGENTS.md` (reguły o przełączniku: akapit „Since 2026-11-29 live checks are off”, „Still the user's”), `_bmad/custom/fp-lead-core.toml` (komentarze `live_checks`, `merge_checks`, linia o `Category=Desktop`), `.agents/skills/fp-lead-core/customize.toml`, `.agents/skills/fp-lead-core/SKILL.md`, `.agents/skills/fp-lead-core/references/sessions.md` (linia `Live checks: off` w briefach), `references/ticket-builds.md`, `references/review.md`, `.agents/skills/fp-lead-core/scripts/tests/test_classify_merge.py` (przełączniki w teście klasyfikacji), `.agents/skills/fp-ticket-lead/SKILL.md` i `references/coached-build.md`, `.agents/skills/fp-verification/SKILL.md`, `_bmad/custom/fp-verification.toml`, `.agents/skills/fp-program-lead/SKILL.md` i `references/program-queue.md` (kolejka: biegi obok siebie, gdy `live_checks` false), `.agents/skills/fp-acceptance/SKILL.md`, `.agents/skills/bmod-fp/help/help.md`, `.agents/skills/fp-process-lead/evals/triggers.json` (jeśli ma frazę), `_bmad/custom/bmad-build.toml`, `_bmad/custom/bmad-build-auto.toml`, a opis flow (`fp-epic-lead`, rozdział `fp-lead-core`) to wpis 19. Zasada zmiany: linia `Live checks: on|off` w briefach znika albo zostaje jako stała reguła „build ticketu nie ma żywych checków” (builder wybiera prostszą i spójną, a plan wymienia każde miejsce); `{workflow.live_checks}` nie występuje nigdzie po wpisie (grep w planie). Decyzje: kolejność buildów ticketów obok siebie i kolejka programu zachowują się jak dziś przy `live_checks = false` (to jest ich stan bazowy od 2026-11-29). Ticket najpierw sprawdza cudze niezacommitowane zmiany `AGENTS.md` i `_bmad/custom/fp-lead-core.toml` w głównym checkoucie (Notes z 2026-12-02): na 2026-12-11 `_bmad/custom/fp-lead-core.toml` ma tam niezacommitowaną zmianę użytkownika `live_checks = true`. To nie jest decyzja; builder w worktree jej nie widzi i nie dotyka, a Lead scala w czystym checkoucie po tym, jak użytkownik rozstrzygnie plik (Open w handoffie). Zmiana przełącznika jest decyzją użytkownika (AGENTS.md „Still the user's”); ten wpis usuwa stare znaczenie i dodaje `live_run = false` według AD-21 i Notes epiki, a włączenie `live_run` zostaje użytkownikowi.
+Pliki: jak wyżej.
+Recheck przy epic 5: brak zależności; `merge_checks` zmienia się też przez epic 5 (czas bramki w komentarzu): scal `master` przed edycją."""
+verify = """(1) `grep` w planie: `live_checks` i `{workflow.live_checks}` nie występują w `.agents/skills`, `_bmad/custom`, `AGENTS.md` poza liniami historii (data i powód); `live_run = false` jest w `_bmad/custom/fp-lead-core.toml` i w `customize.toml`; `resolve_customization.py` rozwiązuje `workflow.live_run` na `false`. (2) Test klasyfikacji scalenia (`test_classify_merge.py`) zaktualizowany i zielony (`uv run` testów skilla `fp-lead-core`). (3) Skrypt `tools/live-run.ps1 -SelfTest` zielony i odmawia przy `live_run = false` (wpis 17). (4) Lista miejsc w planie: plik i jedno zdanie, co się zmieniło. (5) Wspólny `verify` epiki."""
+covers = ["R3", "R12"]
+after = [17]
+hitl = false
+risk = "high"
+
+[[entry]]
+id = 19
+type = "story"
+title = "Flow w fp-epic-lead i fp-lead-core: żywy bieg raz na epikę, ticket naprawczy, ponowienie, sygnał stopu C5, odbiór po zielonym biegu"
+description = """Done when 1; R3, R5, R12; AD-21 („Kto woła skrypt”, „`could-not-run` i ponowienie”), AD-22 („Regresja i sygnał stopu”). Opis w `.agents/skills/fp-epic-lead/SKILL.md` (i jego `references`, jeśli są) oraz `.agents/skills/fp-lead-core` (SKILL i `references`): (a) Epic Lead woła `tools/live-run.ps1` raz na epikę, po ostatnim scaleniu ticketu, przed retrospektywą, z głównego checkoutu (AD-21: tylko przez skrypt, nigdy `tools/check-*` ręcznie); Backlog Lead raz na partię backlogu, przed planem `fp-acceptance`, a regresje idą do backlogu; (b) każda porażka daje ticket naprawczy w tej samej epice, który cytuje `id` pozycji; build naprawczy dodaje test L0-L4 i zmienia pozycję na `covered` albo zostawia ją `live-only` z powodem (wpis „tylko żywy check”); (c) `could-not-run` z powodem `busy`, `locked`, `limit`, `no-session` albo `no-profile` Lead ponawia w następnym oknie bezczynności (`schedule_wakeup`), najwyżej 3 próby, potem `[status] needs-user` z listą `id` i powodów; `not-applicable` (brak sprzętu) nie blokuje; `fail` z powodem `no-reason` jest błędem checku i nie jest ponawiany; (d) Epic Lead zapisuje każdy bieg w `Notes` epiki: data, `runId`, `sha`, `verdict`, `id` porażek, `(auto)`; sygnał stopu C5 liczy z tych wpisów: powroty tego samego `id` po naprawie (bez względu na status pozycji) i liczbę buildów naprawczych epiki po żywym biegu (więcej niż 3: stop); Initiative Lead liczy powroty `id` także między epikami i wtedy pyta użytkownika, czy żywe checki mają biec częściej (C5); (e) epika idzie do odbioru dopiero po zielonym biegu na SHA, który zawiera ostatnie scalenie epiki; retrospektywa i handoff odbioru cytują `runId`; ta reguła wiąże od `live_run = true`, a wcześniej Epic Lead zapisuje bieg jako `not-applicable` z powodem `live run off`. Granice epiki wymieniają dwa skille; Backlog Lead i Initiative Lead (zdanie o liczeniu C5) wymagają jednej linii w `fp-backlog-lead` i `fp-initiative-lead`: builder dopisuje tylko wskaźnik do tekstu w `fp-lead-core` (jedno zdanie na skill) albo zgłasza `process:` w handoffie, jeśli plik jest poza jego zakresem (Open w handoffie).
+Pliki: `.agents/skills/fp-epic-lead/**`, `.agents/skills/fp-lead-core/**`, ewentualnie jedno zdanie w `fp-backlog-lead` i `fp-initiative-lead`.
+Recheck przy epic 5: brak; sprawdź na swoim `master`, czy Process Lead nie zmienił tych plików (scal `master`)."""
+verify = """(1) Test treści w repo (np. test skilla albo `grep` w planie z listą): `fp-epic-lead` i `fp-lead-core` zawierają wywołanie `tools/live-run.ps1` raz na epikę po ostatnim scaleniu i przed retro, ticket naprawczy z testem albo wpisem live-only, 3 próby ponowienia i `[status] needs-user`, zapis biegu w `Notes`, sygnał C5 i regułę odbioru po zielonym biegu na SHA ostatniego scalenia. (2) Żaden brief etapu ticketu nie ma żywego checku (spójne z wpisem 18). (3) Wspólny `verify` epiki (testy skilli `fp-lead-core`: `uv run` ich testów zielone)."""
+covers = ["R3", "R5", "R12"]
+after = [18]
+hitl = false
+risk = "medium"
+
+[[entry]]
+id = 20
+type = "story"
+title = "AGENTS.md: reguła o foreground.lock z MS_FOREGROUND_LOCK_OWNER, o przełączniku live_run i o znanym czerwonym kroku z pola excluded"
+description = """Done when 3 i 4. W `AGENTS.md`: (a) akapit o `foreground.lock` (ostatni punkt „Acceptance and verification”): lock pisze tylko skrypt biegu `tools/live-run.ps1`, dziecko dostaje `MS_FOREGROUND_LOCK_OWNER`, a lock z `pid` tej zmiennej jest dla niego wolny; `pause-measure.ps1` locka nie pisze (wpis 12); `Get-ForegroundLockState` i `Wait-ForegroundLock` zachowują reguły stanu (plik nieobecny, `pid` martwy, `pid` użyty ponownie, nieczytelny plik starszy niż 5 s); (b) reguła o znanym czerwonym kroku („A live check (`tools/check-*`) with a known red step is excluded from its verdict explicitly...”) zmienia się na „pole `excluded` mapy (`tools/coverage-map.json`, wpis `DW-<n>`) wyklucza krok; skrypt biegu ocenia go jako `excluded`; nie wykluczaj kroków ręcznie w planie” (wpis 7); (c) wpis „Known pitfalls” o `__COMPAT_LAYER` (zdanie „Remove this entry when DW-476 is done”) znika, bo DW-476 jest zamknięty (wpis 9); jeśli wpis 9 nie zamknął DW-476, ten wpis go zostawia i zapisuje powód w planie; (d) reguły o przełączniku `live_run` (włączenie to decyzja użytkownika; skrypt czyta tylko ten klucz) w „Still the user's”, spójnie z wpisem 18. Ticket najpierw sprawdza cudze niezacommitowane zmiany `AGENTS.md` (Notes z 2026-12-02) i zachowuje reguły CRLF/LF pliku (znana pułapka ALDER: edycje przez PowerShell, po każdej edycji `git diff --stat`).
+Pliki: `AGENTS.md`.
+Recheck przy epic 5: `AGENTS.md` zmienia także Process Lead; scal `master` i zachowaj cudze zdania."""
+verify = """(1) `grep` w planie: `MS_FOREGROUND_LOCK_OWNER` i `excluded` występują w `AGENTS.md`; „known red step” z ręcznym wykluczeniem w planie nie występuje; pułapka `__COMPAT_LAYER` usunięta, gdy DW-476 jest zamknięty. (2) `git diff --stat`: zmieniono tylko zamierzone linie, bez zmiany końców linii reszty pliku. (3) Wspólny `verify` epiki."""
+covers = ["R3", "R4", "R5"]
+after = [7, 9, 12, 18]
+hitl = false
+risk = "low"
+
+[[entry]]
+id = 21
+type = "story"
+title = "Zamknięcie epiki: stan wpisów DW, decyzja o trzech ADR, czas bramki i zebranie odroczeń"
+description = """Dowód warunku „Done when” epiki, bez nowego harnessu; wzór: ostatni ticket epic-luki-mapy. (a) Stan DW z właścicielem tej epiki: zamknięte lub z Update (wskazanie wpisu i wyniku): DW-432 (decyzja: duplikat przyjęty), DW-436, DW-441, DW-449, DW-450, DW-452 (część; Update z resztą), DW-453, DW-437, DW-439 (część; Update: prefiks podkroku nie powstał), DW-442, DW-467, DW-476; DW-448 tylko jeśli któryś wpis zmienił `run-gates.ps1`. Wpisy zostają `open` z linią Update 2026-12-11 `(auto)` (decyzja Epic Leada z 2026-12-05, retro epic-mapa-pokrycia E2: poza Boundaries, bez ticketu): DW-431, DW-433, DW-435, DW-440, DW-444 i DW-451. Uzasadnienie: AD-22 ocenia wyjścia bez linii `STEP` jako `could-not-run no-step-line`, a każda z tych poprawek zmienia kod wyjścia albo to, co check sprawdza; pierwszy żywy bieg pokaże, czy któryś z nich trzeba podnieść do ticketu naprawczego. (b) Trzy ADR z retro epic-mapa-pokrycia nie są zapisane w repo: decyzja (auto) z tego cięcia: AD-22 niesie już „strażnika kroków w teście mapy” (akapit „Protokół kroków”, punkt o strażniku L0) i „check czyta mapę w czasie biegu” (punkt o polu `excluded` i `check-netflix-dpad`), więc ADR `tools/adr-steps-guard-lives-in-the-map-test.md` i `tools/adr-check-reads-the-coverage-map-at-run-time.md` nie powstają. AD-22 nie niesie decyzji „żywe checki nie mają szwu `-Io`” (`tools/adr-live-checks-have-no-io-seam.md`); jej brak to Open dla Winstona (przez Initiative Leada), a ten wpis nie edytuje architektury i nie pisze ADR. Ticket zapisuje tę decyzję w Notes epiki. (c) Czas bramki: suma kroków z raportu `GATE PASS` zapisana w planie i porównana z 1357 s (Notes epic-kontrakt-strony-headless); przyrost ponad 2 min od tej wartości wymaga osobnej decyzji Epic Leada (AD-20). (d) `live_run` jest `false`, a `grep` nie znajduje `live_checks` (wpis 18). (e) Ticket zbiera tylko to, co plany wpisów 1-20 odroczyły jako `deferred` w tej epice (rola przeglądu porządkowego). Nowe pozycje mapy z innym właścicielem (dodane po 2026-12-11) wpisuje do planu jako wynik, nie zmienia ich.
+Decision (2026-12-11 (auto), Sofia): osobny „Refactor sweep” odrzucony, jak w epic-luki-mapy: epika zmienia narzędzia i opisy flow, a ten wpis zbiera odroczenia.
+Pliki: `deferred-work.md`, plan i Notes epiki; pliki z odroczeń wpisów 1-20."""
+verify = """(1) Tabela w planie: każdy z wpisów DW z listy (a) z wynikiem (zamknięty, Update albo „bez ticketu” z powodem); `deferred-work.md` zgodny z tabelą. (2) `tools/live-run.ps1 -SelfTest` i test mapy w bramce zielone; `GATE PASS`, `MAP ... gap` bez wzrostu. (3) Czas bramki w planie z poleceniem i porównaniem z 1357 s. (4) Pozycje żywe: `not-applicable`, powód `live checks off`."""
+covers = ["R3", "R4", "R5", "R12"]
+after = [19, 20]
+hitl = false
+risk = "low"
