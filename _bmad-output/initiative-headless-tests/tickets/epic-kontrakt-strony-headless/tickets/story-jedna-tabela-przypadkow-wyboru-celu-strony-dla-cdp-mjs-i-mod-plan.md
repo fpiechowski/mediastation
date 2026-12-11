@@ -3,7 +3,7 @@ title: 'Jedna tabela przypadków wyboru celu strony dla cdp.mjs i modułu PowerS
 type: refactor
 ticket: '21'
 created: '2026-12-11'
-status: in-review
+status: built
 baseline_revision: 'c237ae5a1013cd2d00c411cbe61059e4e50373bd'
 route: full
 route_source: pinned
@@ -70,12 +70,12 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/fixtures/cdp-targets.json` -- nowy plik: 17 wierszy jak w Always, pole `comment` -- jedna tabela (verify 1, 3).
-- [ ] `tools/cdp.mjs` -- `null`/`undefined` jako pusta lista, elementy `null` poza liczbą; komentarz `:51-55` -- jedna odpowiedź dla `null`, D13 (verify 3, 4).
-- [ ] `tools/cdp.test.mjs` -- testy `:557-581` zastąpione testami z tabeli, test `the shape`, test tylko JS -- verify 1.
-- [ ] `tools/check-checks-module.ps1` -- przypadki `:1874-1914` z tabeli, przypadek `select-cdp-page-target-table`, `-from-json` zostaje; pomoc `:92-94` i komentarz -- verify 1.
-- [ ] `tools/MediaStation.Checks.psm1` -- komentarz `:1126-1130` nazywa tabelę -- verify 4.
-- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-jedna-tabela-przypadkow-wyboru-celu-strony-dla-cdp-mjs-i-mod-plan.md` (ten plan) -- zapis komend, kodów wyjścia, commitu, czasów, logów, biegów mutacji i bramki w `## Verification` -- verify 2, 5.
+- [x] `tools/fixtures/cdp-targets.json` -- nowy plik: 17 wierszy jak w Always, pole `comment` -- jedna tabela (verify 1, 3).
+- [x] `tools/cdp.mjs` -- `null`/`undefined` jako pusta lista, elementy `null` poza liczbą; komentarz `:51-55` -- jedna odpowiedź dla `null`, D13 (verify 3, 4).
+- [x] `tools/cdp.test.mjs` -- testy `:557-581` zastąpione testami z tabeli, test `the shape`, test tylko JS -- verify 1.
+- [x] `tools/check-checks-module.ps1` -- przypadki `:1874-1914` z tabeli, przypadek `select-cdp-page-target-table`, `-from-json` zostaje; pomoc `:92-94` i komentarz -- verify 1.
+- [x] `tools/MediaStation.Checks.psm1` -- komentarz `:1126-1130` nazywa tabelę -- verify 4.
+- [x] `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-jedna-tabela-przypadkow-wyboru-celu-strony-dla-cdp-mjs-i-mod-plan.md` (ten plan) -- zapis komend, kodów wyjścia, commitu, czasów, logów, biegów mutacji i bramki w `## Verification` -- verify 2, 5.
 
 **Acceptance Criteria:**
 - Given gałąź z całą zmianą na ALDER, when biegnie `node --test tools/cdp.test.mjs`, then kod 0, 0 nieudanych, a wyjście ma test `selectPageTarget table: <name>` dla każdego z 17 wierszy i test `selectPageTarget table: the shape`.
@@ -87,9 +87,40 @@ deferred: []
 
 ## Implementation Notes
 
+- Etap dev, 2026-12-11, ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Implementacja w tej sesji, bez subagenta.
+- Pliki: `tools/fixtures/cdp-targets.json` (nowy, 17 wierszy), `tools/cdp.mjs`, `tools/cdp.test.mjs`, `tools/check-checks-module.ps1`, `tools/MediaStation.Checks.psm1` (tylko komentarz). Commit `e2a59c3a`; poprawki z przeglądu `b7245c1b`.
+- Decyzja (2026-12-11 (auto), Dev 4.21): `cdp.test.mjs` czyta tabelę przy rejestracji testów w `try`, a test `the shape` czyta ją drugi raz bez `try`. Dzięki temu brak pliku albo zły JSON daje czerwony test `the shape`, nie błąd całego pliku testów.
+- Decyzja (2026-12-11 (auto), Dev 4.21): przypadek PS `select-cdp-page-target-table` biegnie przed wierszami; wiersz o złej albo powtórzonej nazwie nie biegnie (druga linia `CASE` tej samej nazwy rzuca).
+- Edycje plików CRLF: skrypt poza repo `%TEMP%\mediastation-briefs\4.21-edit-code.py`; biegi ujemne: `4.21-edit-mutations.ps1`.
+- Niespodzianki: render skilla dał `[WinError 5]`, przeszedł przez `tools/render-skill-retry.py`. `powershell` (5.1) uruchomiony z `pwsh` dziedziczy `PSModulePath` i check pada na `Import-PowerShellDataFile` (log pierwszej próby biegu (d) nadpisany powtórką z Bash); to otoczenie harnessu, nie zmiana tego ticketu. Skopiowany ignorowany `_bmad/custom/config.user.toml` do worktree.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-11 — Review pass
+- verdicts: 20 findings — high 0, medium 0, low 19, false 1, maybe-false 0
+- findings:
+  - `[low]` `[reject]` (blind-hunter) Tabela z poprawnym JSON bez `cases` albo z wierszem `null` psuje cały plik `cdp.test.mjs`, nie tylko `the shape` — prawda (bieg (f)), ale wynik jest nadal czerwony; taka tabela jest mało prawdopodobna, a poprawka dodaje strażnika.
+  - `[low]` `[patch]` (blind-hunter) Test `the shape` w JS przyjmuje wiersz bez `name`, bo `String(undefined)` pasuje do wzoru — poprawione: `assert.match(row.name, …)` (`b7245c1b`, bieg (e) czerwony).
+  - `[low]` `[reject]` (blind-hunter) Wiersz o nazwie `table` albo `from-json` daje drugą linię `CASE` i przerywa skrypt PS — wynik jest czerwony i głośny; nikt nie nazwie tak wiersza z własnej potrzeby; poprawka dodaje strażnika.
+  - `[low]` `[patch]` (blind-hunter) Warunki kształtu różnią się: PS po cichu pomija wiersz `null` i przyjmuje `cases` jako jeden obiekt — wiersz `null` poprawiony (`b7245c1b`, bieg (f): `CASE FAIL …-table`); obiekt zamiast listy odrzucony: strona JS i tak jest czerwona.
+  - `[low]` `[reject]` (blind-hunter) Brak walidacji obiektów celu (brak `webSocketDebuggerUrl` daje `$null -ceq $null`), prefiksu `refuses-` i unikalności `id` — intent-contract każe porównać z wartością celu z wiersza, wszystkie wiersze mają te pola; walidacja to nowa złożoność.
+  - `[low]` `[reject]` (blind-hunter) Tabela nie ma wierszy na wielkość liter URL, na `about:blank#x` ani na dwie strony `about:blank` — prawda; żadna z dawnych tabel ich nie miała, Edge podaje `about:blank` małymi literami, a intent-contract ustala zbiór 17 wierszy.
+  - `[low]` `[reject]` (blind-hunter) Funkcje nadal różnią się dla `type` jako tablicy i dla listy zagnieżdżonej — `/json/list` nie daje takich wejść; dziedzina tabeli to `null` albo tablica obiektów i `null` (Design Notes).
+  - `[low]` `[reject]` (blind-hunter) `tools/cdp.d.mts` nie opisuje `null` — prawda; żaden typowany wywołujący nie podaje `null`, a intent-contract wyłącza typy ze zmian.
+  - `[low]` `[reject]` (edge-case-hunter) Brak `cases` albo wiersz `null` psuje cały plik testów JS — jak pierwszy wiersz.
+  - `[low]` `[reject]` (edge-case-hunter) Wiersz `table` albo `from-json` przerywa skrypt PS — jak wiersz o tych nazwach wyżej.
+  - `[low]` `[patch]` (edge-case-hunter) Wiersz bez `name` przechodzi w JS — poprawione jak wyżej.
+  - `[low]` `[patch]` (edge-case-hunter) PS pomija wiersz `null` albo opakowuje pojedynczy obiekt — wiersz `null` poprawiony; obiekt odrzucony jak wyżej.
+  - `[low]` `[patch]` (edge-case-hunter) Obietnica „te same warunki kształtu” nie jest dokładna (brak `name`, wiersze `null`, liczbowy `expect`) — brak `name` i wiersze `null` poprawione; liczbowy `expect` przy tekstowym `id` odrzucony: test JS jest wtedy czerwony.
+  - `[low]` `[reject]` (intent-alignment) Zgodność jest przypięta tylko tam, gdzie jest wiersz — prawda, to granica tabeli przypadków; verify (2) mówi o zmianie wiersza i jest spełnione.
+  - `[low]` `[patch]` (intent-alignment) Warunki kształtu różnią się na źle zbudowanych tabelach — wiersz `null` poprawiony; reszta odrzucona jak wyżej.
+  - `[low]` `[reject]` (intent-alignment) Brak kontroli prefiksu, formy `webSocketDebuggerUrl`, unikalności `id` i liczby 17 wierszy — lista kształtu w intent-contract ich nie wymaga; dane je spełniają.
+  - `[low]` `[reject]` (intent-alignment) Test tylko JS dla `undefined` ma własny tekst błędu zamiast tekstu z wiersza `refuses-null` — zmiana tekstu daje czerwień, nie cichy błąd.
+  - `[false]` `[reject]` (intent-alignment) Odporność na element `null` kończy się na selektorze (`web/page/edge/harness.ts:485` czyta `target.type`) — `/json/list` Edge nie daje elementów `null`, a linia jest w pętli z `catch`.
+  - `[low]` `[reject]` (intent-alignment) `cdp.d.mts` nadal typuje `readonly CdpTarget[]` — jak wyżej.
+  - `[low]` `[reject]` (intent-alignment) Tabela nie obejmuje starego filtru DW-409 w `Start-CheckBrowser` i narzędziach — intent wyłącza to wprost; wpis istnieje (DW-468, dawniej `DW-NEW-retro-kontrakt-2`).
 
 ## Design Notes
 
@@ -132,6 +163,26 @@ deferred: []
 - `dotnet test` i bramka: nie uruchomione w etapie plan (kod bez zmian; pełny bieg należy do dev).
 - Oczekiwane po zmianie: `node --test` 57 − 3 + 19 = 73 testy; `CASE PASS` w biegu `-NoDesktop` 200 − 13 + 19 = 206.
 
+**Record (dev, ALDER, 2026-12-11; `__COMPAT_LAYER` zdjęte w tej samej komendzie; logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):**
+- Commit `e2a59c3a8f102bd88bde263bade4de09b5bcfbfa` (biegi tuż przed commitem, na tej samej treści):
+  - `node --test tools/cdp.test.mjs`: kod 0; 73 testy, 73 pass; `4.21-dev-pre-node.log`.
+  - `check-checks-module.ps1 -NoDesktop` w 5.1: kod 0, 78 s; 206 `CASE PASS` (19 `select-cdp-page-target-*`), 8 `SKIP`, 0 `FAIL`; `4.21-dev-pre-powershell.log`. W 7: kod 0, 68 s; te same liczby; `4.21-dev-pre-pwsh.log`.
+  - Biegi ujemne (a)–(d) i bramka 1: te same wyniki co niżej dla (a)–(c); (d) zły JSON w 5.1: kod 1, `CASE FAIL select-cdp-page-target-table`, 188 `PASS`, skrypt doszedł do końca (`4.21-dev-mut-d-ps.log`).
+  - Bramka 1: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.21` przez `cmd /c`, kod 0, `GATE PASS`, `4.21-dev-test-1.log`; 2001 s z czekaniem na `Local\MediaStation.Gate` (inny bieg), suma kroków ok. 1368 s.
+- Commit `b7245c1b5b28bb05662eac443868832432e15afd` (po poprawkach z przeglądu; dowód ostateczny):
+  - `node --test tools/cdp.test.mjs`: kod 0; 73/73, w tym 17 testów wierszy, `the shape` i test tylko JS; `4.21-dev-patch-node.log` (bieg tuż przed commitem, ta sama treść).
+  - `powershell … -File tools/check-checks-module.ps1 -NoDesktop`: kod 0, 70 s; 206 `CASE PASS`, 8 `SKIP` (wszystkie `-NoDesktop`), 0 `FAIL`; `NODESKTOP excluded=8`, `DEFERRED excluded=0`; `4.21-dev-patch-powershell.log`. `pwsh …`: kod 0, 63 s; te same liczby; `4.21-dev-patch-pwsh.log`.
+  - Po biegach z Edge: 0 procesów `msedge.exe` z `check-fetch-live-`.
+  - Biegi ujemne (logi `4.21-dev-mut-<x>-node.log` i `-ps.log`; po każdym `git status --short` pusty):
+    - (a) tabela + JS: node kod 0 (73/73); `pwsh` kod 1, `CASE FAIL select-cdp-page-target-the-type-has-a-case`.
+    - (b) tabela + PS: `pwsh` kod 0 (206 `PASS`); node kod 1, czerwony `selectPageTarget table: the-type-has-a-case`.
+    - (c) tabela usunięta: node kod 1, czerwony `selectPageTarget table: the shape`; `pwsh` kod 1, `CASE FAIL select-cdp-page-target-table`, skrypt doszedł do końca.
+    - (e) wiersz bez `name`: node kod 1 (`the shape`); `pwsh` kod 1 (`…-table`).
+    - (f) wiersz `null`: node kod 1 (błąd całego pliku `tools\cdp.test.mjs`); `pwsh` kod 1 (`…-table`).
+  - Bramka 2: ta sama komenda, kod 0, 1368 s, `GATE PASS`; `DOTNET passed=6377 failed=0 skipped=0 desktopExcluded=110`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`; `EDGE version=158.0.4370.61`; `MAP covered=18 live-only=252 gap=15`; `4.21-dev-test-2.log`. Kroki: `selftests` 524,2 s, `check-checks-module` 72,9 s [5.1] i 61,5 s [7] (po 206 `PASS`, 0 `FAIL`), `dotnet-test` 191,3 s, `npm-test-edge` 149,4 s; suma kroków ok. 1363 s (baza 4.20: ok. 1179 s).
+  - Pełne wyjścia testów z bramki 2: `dotnet test` `4.21-dev-test-3.log` (6377, 0 failed), `npm test` `4.21-dev-test-4.log` (2477 passed), `npm run test:edge` `4.21-dev-test-5.log` (107 passed). Czerwonych testów i kroków w obu bramkach brak (logi kroków bramki 1 nadpisała bramka 2).
+  - Zakres i bajty: `git diff --stat c237ae5a` ma 5 plików z Tasks i ten plan; wszystkie `i/lf`, bez BOM, w dodanych liniach tylko ASCII.
+
 **Live (not-applicable: live checks off):**
 - Przypadki pulpitu `check-checks-module.ps1` (bieg bez `-NoDesktop`): `not-applicable`, powód `live checks off`. Headless Edge w 7 przypadkach Edge to L4 na profilu tymczasowym, nie żywy check (AD-18, AD-19).
 - Żywy wybór celu w `Start-CheckBrowser` i w checkach `tools/check-*` (Edge z oknem): `not-applicable`, powód `live checks off`; ticket ich nie zmienia.
@@ -147,3 +198,19 @@ Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after pla
 - Testy bazowe: `node --test tools/cdp.test.mjs` kod 0 (57/57); `check-checks-module.ps1 -NoDesktop` kod 0 w 5.1 (78,0 s) i 7 (72,7 s), 200 `CASE PASS`, 8 `SKIP` `-NoDesktop`, 0 `FAIL`; logi `4.21-plan-test-1.log` do `-3.log`. Kod produktu bez zmian.
 - `tickets.py find`: przez `tools/tickets-sync.py` z folderem epiki. Render skilla przeszedł za pierwszym razem.
 - `followup_review_recommended: false`. `warnings`: brak. `deferred`: brak. Nowych wpisów DW: brak.
+
+### Etap dev (2026-12-11, ALDER)
+
+Status: built.
+
+- Zmiana: reguła wyboru celu strony ma jedną tabelę przypadków dla `selectPageTarget` i `Select-CdpPageTarget`. `null` i `undefined` to w JS pusta lista, a element `null` nie jest celem. Kod PowerShella bez zmian.
+- Pliki:
+  - `tools/fixtures/cdp-targets.json` — nowa tabela, 17 wierszy.
+  - `tools/cdp.mjs` — odpowiedź dla `null` i nowy komentarz.
+  - `tools/cdp.test.mjs` — testy z tabeli, `the shape`, test tylko JS.
+  - `tools/check-checks-module.ps1` — przypadki z tabeli, `select-cdp-page-target-table`, pomoc.
+  - `tools/MediaStation.Checks.psm1` — komentarz.
+- Przegląd (`thorough`: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 20 ustaleń, 19 `low`, 1 `false`. Poprawione 2 wpisy `low` (wiersz bez `name` w JS; wiersz `null` w PS). Odroczone: 0. Odrzucone ustalenia z powodem: `## Review Triage Log`.
+- Dodatkowy przegląd: `false`. Poprawione wpisy wg werdyktu: high 0, medium 0, low 2.
+- Weryfikacja: AC 1–6 spełnione na `b7245c1b`; komendy, kody i logi w `## Verification`. Pozycje żywe: `not-applicable`, powód `live checks off`.
+- Ryzyka resztkowe: zgodność obu funkcji jest sprawdzana tylko na wierszach tabeli (brak np. wielkości liter w URL i dwóch stron `about:blank`). Tabela bez `cases` albo z wierszem `null` daje w JS błąd całego pliku testów. Suma kroków bramki wzrosła z ok. 1179 s (4.20) do 1363–1368 s; wzrost jest w wielu krokach (`dotnet-test`, `selftests`, `npm-test-edge`, `check-checks-module`), a biegi `check-checks-module` poza bramką nie są wolniejsze niż baza z etapu plan. Prawdopodobnie obciążenie maszyny; nie zbadane.
