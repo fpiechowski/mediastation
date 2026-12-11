@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-104"
 remote: "nimbalyst://MED-104"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # L3: długi tytuł kafla w zbudowanym Shellu (check-shell-long-title)

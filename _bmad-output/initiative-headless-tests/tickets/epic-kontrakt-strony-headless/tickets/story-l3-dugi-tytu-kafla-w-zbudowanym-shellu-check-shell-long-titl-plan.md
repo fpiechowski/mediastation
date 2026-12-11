@@ -3,7 +3,7 @@ title: 'L3: długi tytuł kafla w zbudowanym Shellu (check-shell-long-title)'
 type: feature
 ticket: '18'
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: '14eb1a853f0be85a65fe5ef772f2d81dc7c21970'
 route: full
 route_source: pinned
