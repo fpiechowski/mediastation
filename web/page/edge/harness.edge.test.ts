@@ -292,15 +292,16 @@ describe('L3 harness: the environment of Edge (ticket 4.25)', () => {
     // The environments are compared as a whole and only the result is asserted: a diff would print every variable of the machine.
     const asText = (env: NodeJS.ProcessEnv): string => JSON.stringify(Object.entries(env).sort(([a], [b]) => (a < b ? -1 : 1)));
     const before = process.env['__COMPAT_LAYER'];
-    // `env` is what the child gets: `options.env`, or the environment of the caller at the time of the call when there is none.
-    const spawned: Array<{ command: string; env: NodeJS.ProcessEnv }> = [];
+    // `env` is what the child gets: `options.env`, or the environment of the caller at the time of the call when there is none. `caller` is the
+    // environment of the caller at the time of the call, so a change of `process.env` after the call does not change the comparison.
+    const spawned: Array<{ command: string; env: NodeJS.ProcessEnv; caller: NodeJS.ProcessEnv }> = [];
     vi.doMock('node:child_process', async (importOriginal) => {
       const original = await importOriginal<typeof import('node:child_process')>();
       return {
         ...original,
-        spawn: (command: string, args: readonly string[], options: SpawnOptions) => {
-          spawned.push({ command, env: { ...(options.env ?? process.env) } });
-          return original.spawn(command, args, options);
+        spawn: (command: string, args: readonly string[], options?: SpawnOptions) => {
+          spawned.push({ command, env: { ...(options?.env ?? process.env) }, caller: { ...process.env } });
+          return original.spawn(command, args, options ?? {});
         },
       };
     });
@@ -324,7 +325,7 @@ describe('L3 harness: the environment of Edge (ticket 4.25)', () => {
       expect(basename(spawned[0]!.command).toLowerCase()).toBe('msedge.exe');
       expect(Object.keys(spawned[0]!.env).filter(isCompat), 'the variables of Edge named __COMPAT_LAYER').toEqual([]);
       expect(process.env['__COMPAT_LAYER']).toBe('DetectorsAppHealth');
-      const others = Object.fromEntries(Object.entries(process.env).filter(([name]) => !isCompat(name)));
+      const others = Object.fromEntries(Object.entries(spawned[0]!.caller).filter(([name]) => !isCompat(name)));
       expect(asText(spawned[0]!.env) === asText(others), 'Edge gets every other variable of the caller').toBe(true);
 
       expect(failure).toBeNull();
@@ -336,7 +337,7 @@ describe('L3 harness: the environment of Edge (ticket 4.25)', () => {
       spawned.length = 0;
       await expect(launch({ edgePath: process.execPath, tempRoot: newRoot() })).rejects.toThrow(/exited \(code \d+.*DevToolsActivePort/);
       expect(spawned).toHaveLength(1);
-      expect(asText(spawned[0]!.env) === asText(process.env), 'the child gets the environment of the caller').toBe(true);
+      expect(asText(spawned[0]!.env) === asText(spawned[0]!.caller), 'the child gets the environment of the caller').toBe(true);
     } finally {
       delete process.env['__COMPAT_LAYER'];
       if (before !== undefined) process.env['__COMPAT_LAYER'] = before;

@@ -23,6 +23,13 @@ deferred:
     location: >-
       tools/cdp.mjs:404
     severity: low
+  - summary: >-
+      DW-NEW-4.25-2: `Start-CheckBrowser` (żywe checki `check-hotfix-driver`, `check-supervise`) i `tools/check-shell-long-title.ps1` startują Edge z `__COMPAT_LAYER`.
+    evidence: |-
+      Niezależny przegląd 2026-12-11 (soczewka adversarial). Ticket poprawił tylko launchery testów i bramki; po włączeniu `live_checks` na ALDER te launchery padną z `Edge exited (code 0)`.
+    location: >-
+      tools/MediaStation.Checks.psm1 (Start-CheckBrowser), tools/check-shell-long-title.ps1:277
+    severity: medium
 ---
 
 <intent-contract>
@@ -224,3 +231,46 @@ Live (not-applicable: live checks off): żadna pozycja tego ticketu nie potrzebu
 - Follow-up review: `true` (załatane dwa wpisy `medium`). Niesprawdzone ryzyko: z `UseShellExecute = $false` proces Edge przypadków modułu dziedziczy uchwyty wywołującego; żaden test nie dowodzi, że potok dziecka `-EdgeOnly` zamyka się, gdy proces Edge przeżyje sprzątanie (wtedy krok bramki by czekał). Łatka z przekierowaniem strumieni nie miała niezależnego przeglądu.
 - Weryfikacja: `## Verification` (obie bramki `GATE PASS` ze zmienną). Live: `not-applicable`, powód `live checks off`.
 - Ryzyka pozostałe: `tools/check-hotfix-driver.ps1` i `tools/check-supervise.ps1` (żywe checki) startują Edge przez `Start-CheckBrowser` bez usunięcia zmiennej; poza zakresem ticketu.
+
+## Independent review
+
+Sesja „Review 4.25” (`bmad-review`, pełny przegląd), 2026-12-11 (auto). Maszyna: ALDER (`ALDER`, `B760 Pro RS/D4`). Baza `7f366839` jest przodkiem `HEAD` (sprawdzone). Soczewki: adversarial, edge-case-hunter, verification-gap (diff to kod; structure i prose dotyczą dokumentów, nie biegły). Sekcja przeglądu z budowy nie była brana pod uwagę.
+
+### Główne ustalenie (potwierdzone pomiarem)
+
+Wszystkie trzy soczewki: `Start-HeadlessEdgeProcess` startował Edge przez `ProcessStartInfo` z `UseShellExecute = $false`, więc Edge dziedziczył każdy dziedziczony uchwyt wywołującego, w tym koniec zapisu potoku, który czyta rodzic dziecka `-EdgeOnly` (i log kroku bramki). Edge, który przeżyje sprzątanie, trzymałby potok, a krok bramki czekałby do `StepTimeoutMinutes` (60 min); bieg ręczny bez limitu. Pomiar (dziecko startuje `PING -n 15` i kończy się; czas do EOF potoku rodzica): `ProcessStartInfo` 14 s, `Start-Process -WindowStyle Hidden` 0 s, w 5.1 i w 7. Regresja wprowadzona przez ten ticket.
+
+Łatka: `Start-HeadlessEdgeProcess` wraca do `Start-Process -PassThru -WindowStyle Hidden`; `__COMPAT_LAYER` jest usuwana z procesu (`Remove-Item Env:\__COMPAT_LAYER`) tylko na czas startu i przywracana w `finally`. Nowy przypadek `edge-start-holds-no-caller-pipe`: dziecko tej edycji z wyjściem w potoku startuje przez tę funkcję `PING` (ok. 30 s) i kończy się; potok musi się zamknąć w 20 s, gdy `PING` jeszcze działa. Dowód czerwieni (kod przypadku na funkcji z `HEAD` `7e5624f3`, skrypt `%TEMP%\mediastation-briefs\4.25-review-redproof.ps1`): 5.1 i 7 `CASE FAIL edge-start-holds-no-caller-pipe -- the pipe closed within 20 s: False, the stand-in (PING pid …) still ran: True, output [<pipe still open>]`; na nowej funkcji `CASE PASS` w obu edycjach (0 s).
+
+Druga rzecz wykryta przez bramkę po pierwszej wersji łatki: w pwsh 7 `[Environment]::SetEnvironmentVariable('__COMPAT_LAYER', $null)` ustawia pustą wartość zamiast usunąć zmienną (PowerShell podaje `$null` do parametru typu string jako pusty napis). Bramka `4.25-review`: `FAIL check-checks-module [7]`, `CASE FAIL edge-start-drops-compat-layer` („the child saw [__COMPAT_LAYER=; MS_COMPAT_PROBE=reached]”). Poprawione na `Remove-Item Env:\…`; przypadek `edge-start-drops-compat-layer` złapał to sam.
+
+### Triage
+
+| # | Soczewka | Ustalenie | Decyzja |
+|---|---|---|---|
+| 1 | adv 1, 3, 4; ech 1, 2, claim 1-2; vg 1, 2 | Edge dziedziczy uchwyty wywołującego; brak testu, że potok `-EdgeOnly` się zamyka | patch (opis wyżej) |
+| 2 | ech 3 | `ProcessStartInfo.EnvironmentVariables` rzuca przy dwóch nazwach różniących się wielkością liter (np. `TMP`/`tmp`) | patch: znika razem z `ProcessStartInfo` |
+| 3 | adv 5 | Wyjście Edge zrzucane bez diagnostyki | patch: znika; Edge nie dostaje strumieni wywołującego (jak przed 4.25) |
+| 4 | ech claim 3 | Komentarz o zgodności z `Start-Process` | patch: komentarz przepisany |
+| 5 | ech 5; adv 7 | Strażnik AST nie widzi aliasów `saps`/`start` ani `[Process]::Start` | patch: aliasy i wywołanie metody `Start` liczone jako start; `& $exe` pominięte (taki start blokowałby przypadek, widać to od razu) |
+| 6 | ech 4; adv 13 | `$compatProcess` bez `Dispose` | patch: `Dispose` w `finally`; reject części o zapisie nazwy przy przywracaniu (nazwy w Windows bez wielkości liter) |
+| 7 | ech 9 | Atrapa `spawn` pada bez `options` | patch: `options?`, `options ?? {}` |
+| 8 | ech 10; adv 10 | Porównanie środowisk z `process.env` po `await` | patch: zdjęcie `process.env` w chwili `spawn` (`caller`); reject wypisywania różnic (asercja i tak pokazuje wynik bez wartości maszyny, celowo) |
+| 9 | ech 6, 7; adv 6 | Strażnik wycieku zna tylko linię `DevTools listening on`; bieg główny bez asercji | reject: po łatce dziecko nie dostaje żadnego uchwytu wywołującego, a `edge-start-holds-no-caller-pipe` dowodzi tego wprost; obie ścieżki używają tej samej funkcji |
+| 10 | ech 1 (część), adv 2 | Wynik `Stop-ProcessesUnder` pomijany | reject: stan sprzed ticketu; `fetch-interceptor-live-cleanup` raportuje ocalały proces, a bez dziedziczonego potoku FAIL dociera do rodzica |
+| 11 | ech 2 (część) | Brak limitu czasu odczytu dziecka `-EdgeOnly` | reject: przyczyna (dziedziczony potok) usunięta; zawieszone dziecko kończy limit kroku bramki |
+| 12 | ech 8; adv 8 | Test zależy od Windows i puli `forks` | reject: L3 działa tylko na Windows (`msedge.exe`); `vitest.edge.config.ts` nie ustawia puli, domyślna to `forks`; zmiana dałaby czerwień, nie fałszywą zieleń |
+| 13 | adv 9 | Node jako zaślepka Edge w drugiej części testu | reject: odmowa nieznanej flagi przez Node jest stabilna; test przechodzi |
+| 14 | adv 14 | `Arguments` łączone spacją, bez cudzysłowów | reject: tak samo przed 4.25 (`Start-Process` łączy tak samo); po łatce znów `Start-Process` |
+| 15 | adv 11 | Trzy kopie reguły; `cdp.mjs` z wielkością liter | defer: `DW-NEW-4.25-1` (low) |
+| 16 | adv 12 | `Start-CheckBrowser`, `check-shell-long-title.ps1:277` dalej przekazują zmienną; wpis pitfall w `AGENTS.md` ma zniknąć po scaleniu | defer: `DW-NEW-4.25-2` (medium, w `deferred`); prośba `process:` w handoffie (przeformułować wpis, nie usuwać) |
+
+### Weryfikacja (ALDER, `__COMPAT_LAYER=DetectorsAppHealth` w powłoce wywołującej)
+
+- `npm run contracts`, `npm run build:shell` (z `typecheck`): exit 0 (`%TEMP%\mediastation-briefs\4.25-review-contracts.log`, `4.25-review-buildshell.log`).
+- `npm run test:edge`: exit 0, `Test Files 9 passed (9)`, `Tests 111 passed (111)`, bez pominiętych; przypadek „starts Edge without __COMPAT_LAYER…” zielony. Log: `%TEMP%\mediastation-briefs\4.25-review-test-1.log`. Czerwone: brak.
+- `tools/check-checks-module.ps1 -NoDesktop`: pwsh 7 exit 0 (`4.25-review-test-2.log`), 5.1 exit 0 (`4.25-review-test-3.log`), `All module cases passed.`, w tym `edge-only-runs-the-seven-cases`, `edge-start-drops-compat-layer`, `edge-start-holds-no-caller-pipe`. Czerwone: brak.
+- Bramka 1 (`-Ref 4.25-review`, przed poprawką `Remove-Item`): `GATE FAIL`, jedyny czerwony krok `FAIL check-checks-module [7]` (`CASE FAIL edge-start-drops-compat-layer`, opis wyżej); `DOTNET passed=6377 failed=0 skipped=0 desktopExcluded=110`. Log: `%TEMP%\mediastation-briefs\4.25-review-gate.log`.
+- Bramka 2 (`pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.25-review-b`, po poprawce, kod jak w commicie przeglądu): exit 0, ostatnia linia `GATE PASS`. Wszystkie kroki `PASS`, w tym `npm-typecheck`, `npm-test`, `npm-test-edge` (149.3 s), `selftests` (z `node --test tools/*.test.mjs` i `l3-mutation`, 534.4 s), `check-checks-module [5.1]` 70.6 s, `[7]` 61.3 s; `DOTNET passed=6377 failed=0 skipped=0 desktopExcluded=110` (`dotnet test --filter "Category!=Desktop"`). Log: `%TEMP%\mediastation-briefs\4.25-review-b-gate.log`. Czerwone: brak.
+- `tools/run-gates.ps1 -SelfTest`: Windows PowerShell 5.1 exit 0, `SELFTEST PASS (52 cases)` (`4.25-review-selftest-51.log`); pwsh 7 exit 0, `SELFTEST PASS (52 cases)` (`4.25-review-selftest-7.log`).
+- Żywe pozycje `verify`: `not-applicable`, powód `live checks off`.
