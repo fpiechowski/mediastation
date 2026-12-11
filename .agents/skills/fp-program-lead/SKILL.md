@@ -47,6 +47,10 @@ The agent layer (the `fp-*` skills, the overrides, `AGENTS.md`, BMad updates, th
 - Its `[handoff] Process: <slug>`, one per request: record it in your state file; its `Open` goes on as any `Open` does, without its `process:` lines, which it owns.
 - Its `[status] instructions-changed`: act on it and send it on to your other child Leads, as `{core}/SKILL.md` ("Instructions changed") says; not back to the Process Lead.
 
+## The weekly limit
+
+All sessions of the run use one weekly usage limit of the account, the Leads too. One epic stood 4 days on it. At the start of each of your turns, look in `{workflow.briefs_folder}` for an Epic Lead state file with `status: done` that your state file does not record. The epic is the file name without the first `epic-` and the `-state.md`: `epic-epic-osk-state.md` is `epic-osk`. For each, run `uv run {core}/scripts/build_metrics.py usage --epic <epic> --project {project-root} --limits-dir "{workflow.briefs_folder}"`. Record its "Epic ... share" line and its "Weekly limit now" line in your state file. When the share line says "does NOT fit", send one `notify_user` at once with the two lines: the next epic will probably stop on the limit. This message is a notice, and nothing waits for the reply. When the share is `n/a` or the fit is unknown, record the line and send nothing.
+
 ## Relaying
 
 As top Lead, relay as `{core}/SKILL.md` ("The user") says: one `notify_user` with the decision, the options, the recommendation and the session to open, then end your turn. Send the user's reply to the child Lead you relayed the question from (the Initiative, Backlog or Process Lead) with `send_prompt` (`messageKind: "instruction"`), quoted and dated.
