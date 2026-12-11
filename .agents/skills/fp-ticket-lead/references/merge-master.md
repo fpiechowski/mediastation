@@ -1,16 +1,28 @@
-# Merge of master
+# Merge of master, and an untrusted workspace
 
-Read by the Ticket Lead (`fp-ticket-lead`) when the Epic Lead sends a `built` or `done` ticket back because `master` does not merge into the branch without conflicts (`{core}/references/ticket-builds.md`, the merge, step 2). `{core}` is `{skill-root}/../fp-lead-core`. The switches, "Launching a stage" and "Finishing" stay as `SKILL.md` says.
+`{core}` is `{skill-root}/../fp-lead-core`. The Epic Lead sent a `built` or `done` ticket back to you because `master` does not merge into the branch without conflicts.
 
-Do not run `bmad-build-auto` for it: on a `built` plan it starts a follow-up review pass, which no brief asks for (4.23 Dev #2 halted on it). Launch a dev attempt (`Dev <ref> #<n>: <title>`, brief `<ref>-dev-<n>.md`, the `build-dev` route), so the build metrics count it as dev, with no skill on its activation line. Its brief gives this task in place of the skill, with the other brief items of "Launching a stage":
+## The merge attempt
 
-1. `git merge --no-edit master` in the worktree. Resolve each conflict so both sides stay: the branch's change and what `master` brought. In `deferred-work.md`, keep `master`'s entries unchanged and the branch's own entries as `DW-NEW-<ref>-<k>`. Then `git diff --name-only --diff-filter=U` prints nothing, and `git grep -n -E "^(<<<<<<<|>>>>>>>)( |$)"` finds no marker.
-2. When a file outside `_bmad-output/` had a conflict, review the resolution: `git show --remerge-diff <merge commit>` is the input of `bmad-review` with the adversarial and edge-case lenses, and the session triages and fixes each finding as step 4 of `bmad-build-auto` does. With conflicts in `_bmad-output/` only, no review runs. No independent review session runs for the merge, because `followup_review_recommended` is its only trigger (`{core}/references/review.md`). Before this rule, nobody reviewed the 4.23 resolution against 4.26 (2026-12-11 (auto); retro of epic-kontrakt-strony-headless, C3).
-3. The ticket's tests and every entry of `{workflow.merge_checks}`, each once, with the gate rule.
-4. In the plan, a `### Merge of master <date>` part under `## Verification`: the merge commit, each conflicted file and how it was resolved, the review result or why none ran, and each command with its exit code and commit. Commit by path. The status stays as it was.
+Launch a dev attempt with no skill: title `Dev <ref> #<n>: <title>`, brief `<ref>-dev-<n>.md`, the `build-dev` route, so the build metrics count it as dev. Do not use `bmad-build-auto` here: on a `built` plan it starts a follow-up review pass, which nobody asked for (4.23 Dev #2 halted on it). The brief has the items of "Launching a stage" in `SKILL.md`, with this task in place of the activation line, and without the gate line. Its tags have no `skill-` tag, or `skill-bmad-review` when step 2 runs. Its prompt:
 
-On its `[handoff]`, run "Finishing" again from step 1: the new metrics line replaces the ticket's earlier one.
+```text
+/goal master is merged into <branch>, the merge is recorded in the plan, and this session has sent its [handoff] to the Ticket Lead with send_prompt
+Brief: <brief file path>. Read it fully before anything else.
+```
+
+The task:
+
+1. Run `git merge --no-edit master` in the worktree. At once, write the output of `git diff --name-only --diff-filter=U` to `{workflow.briefs_folder}/<ref>-dev-<n>-conflicts.txt`. Resolve each conflict so that both sides stay: the branch's change and the change from `master`. In `deferred-work.md`, keep the entries of `master` unchanged and the branch's own entries as `DW-NEW-<ref>-<k>`. At the end, `git diff --name-only --diff-filter=U` prints nothing, and `git grep -n -E "^(<<<<<<<|>>>>>>>)( |$)"` finds no marker.
+2. When the conflicts file names a file outside `_bmad-output/`, review the resolution: run `bmad-review` with the adversarial and edge-case lenses on `git show --remerge-diff <merge commit>`. Give each finding one of three routes: patch (apply it), defer (a `DW-NEW-<ref>-<k>` entry, as the DW rule of the brief says) or reject (with a reason). This review is part of the attempt. It is not the independent review, so it does not read or set `followup_review_recommended` (`{core}/references/review.md`; 4.23 against 4.26, retro of epic-kontrakt-strony-headless, C3; 2026-12-11 (auto)).
+3. Run the ticket's own test commands of the plan's `## Verification` once, with the test log rule. Do not run the full gate: the Epic Lead runs it on the merged tree before its merge (`{core}/references/ticket-builds.md`, the merge, step 3), and a second run costs a gate slot for no new evidence (2026-12-11 (auto)).
+4. In the plan, under `## Verification`, add a part `### Merge of master <date>`: the merge commit, each file of the conflicts file and how it was resolved, the routes of the review findings or why no review ran, and each command with its exit code and commit. Commit by path. The plan status does not change.
+
+On its `[handoff]`, run "Finishing" of `SKILL.md` again from step 1. The report appends a new line, and the epic summary counts it in place of the earlier line of the ticket.
 
 ## Workspace is not trusted
 
-A stage session that gets `Workspace is not trusted` on its tool calls works in a folder that was not a git worktree for a time. Nimbalyst reads the trust of a worktree from the project that the worktree's `.git` file points to. When the Epic Lead removes the worktree, the folder has no `.git`, so Nimbalyst sees an untrusted workspace of its own (4.23 Dev #2, 2026-12-11, after the merge removed `dancing-tower`). The cure is the worktree, not the trust setting. Run `git worktree list`: when the worktree is there again, launch the stage again as a new attempt; when it is not, hand off `blocked` with the reason `worktree removed`, and the Epic Lead decides.
+A stage that gets `Workspace is not trusted` on its tool calls lost its worktree for a time. Nimbalyst reads the trust of a worktree through the worktree's `.git` file, and the Epic Lead's merge removes the worktree (4.23 Dev #2, 2026-12-11). Keep the trust setting as it is: the worktree is the problem. Run `git -C <main checkout> worktree list` (the main checkout is the folder above `tools\` in the `Base script:` line of your brief, because a git command in a removed worktree fails), and look for the branch from your state file:
+
+- The worktree is there: launch the stage again as a new attempt.
+- It is not there: hand off `blocked` with the reason `worktree removed`.
