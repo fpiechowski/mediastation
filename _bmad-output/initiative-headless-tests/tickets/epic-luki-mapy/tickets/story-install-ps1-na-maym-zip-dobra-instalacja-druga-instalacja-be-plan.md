@@ -1,0 +1,136 @@
+---
+title: 'install.ps1 na małym zip: dobra instalacja, druga instalacja, bez -DataRoot, naprawa install.json'
+type: feature
+ticket: '5'
+created: '2026-12-11'
+status: ready-for-dev
+baseline_revision: '6c65f3ddc27592d5beed25dca61764813fee5d10'
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context: []
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Problem:** Sześć pozycji mapy pokrycia ma status `gap`: `check-install#2`, `check-install#3`, `check-hotfix-driver#2`, `check-update#2`, `check-supervise#2` i `check-supervise#6`. Żaden test bramki nie uruchamia dobrego `tools/install.ps1`: dziś self-test `check-install` uruchamia go tylko na złych paczkach, a `DataRootResolutionTests` i `InstallFileReaderTests` czytają `install.json` z atrap.
+
+**Approach:** Nowa klasa xUnit `InstallScriptTests` w `tests/MediaStation.Core.Tests/` uruchamia prawdziwy `tools/install.ps1` w PowerShell 7 i w Windows PowerShell 5.1. Każdy bieg idzie na małym zip z pustym `MediaStation.exe`, przez skrypt-sterownik z funkcjami-zaślepkami pięciu poleceń zadania, z `LOCALAPPDATA` procesu potomnego w folderze tymczasowym. Cztery testy sprawdzają pliki i foldery dla przypadków (a), (b), (c). Sześć pozycji mapy dostaje `covered` z nazwami tych testów i `reason` o części żywej (kształt zadania w Task Scheduler, AD-18). `tools/install.ps1` zostaje bez zmian.
+
+## Boundaries & Constraints
+
+**Always:**
+- Każdy bieg `install.ps1` idzie przez sterownik z zaślepkami: `New-ScheduledTaskAction`, `New-ScheduledTaskTrigger`, `New-ScheduledTaskPrincipal`, `New-ScheduledTaskSettingsSet`, `Register-ScheduledTask`. Sterownik przed wywołaniem `install.ps1` sprawdza, że każda z pięciu nazw wskazuje funkcję z jego własnego pliku (`(Get-Command <n>).CommandType -eq 'Function'` i `.ScriptBlock.File -eq $PSCommandPath`). W przeciwnym razie kończy kodem 99 i nie woła `install.ps1`.
+- Proces potomny dostaje `LOCALAPPDATA` = `<tmp>\localappdata` w każdym przypadku, nie tylko bez `-DataRoot`. Test zawsze podaje `-InstallRoot <tmp>\...` i nazwę zadania `MediaStation-InstallTest-<guid>`.
+- Każdy test sprawdza pliki i foldery, nie tylko kod wyjścia. Każdy test sprawdza też, że prawdziwy `%LOCALAPPDATA%\MediaStation` (z procesu testu) się nie zmienił: istnienie folderów `config`, `data`, `profiles`, `logs` przed biegiem i po nim jest takie samo.
+- Plik `install.json` sprawdza też czytnik aplikacji: `DataRootResolution.Resolve(new InstallFile.Text(<tekst>), <tmp>\localappdata)` z `MediaStation.Core.Install`.
+- Teoria w dwóch edycjach, jak `CoverageMapTestScriptTests`: `[InlineData("pwsh", "PowerShell 7")]` i `[InlineData("powershell", "Windows PowerShell 5.1")]`. Limit czasu procesu 2 min, potem `Kill(entireProcessTree: true)` i błąd testu.
+- Folder `<tmp>` = `Path.GetTempPath()` + `install-script-<guid>`; usuwany w `finally`. Sterownik zapisany do `<tmp>` jako ASCII, UTF-8 bez BOM.
+- Mapa: plik zostaje ASCII bez BOM, wcięcie 2 spacje, kolejność pól `id`, `status`, `tests`, `reason`. Pozycja `covered` nie ma `owner` ani `run` (jak 18 dzisiejszych pozycji `covered`).
+
+**Never:**
+- Nie uruchamiać `tools/install.ps1` bez sterownika z zaślepkami (także ręcznie w czasie dev). Nie dotykać prawdziwego Task Scheduler (także odczytu `Get-ScheduledTask`) ani prawdziwych folderów instalacji i danych.
+- Nie zmieniać `tools/install.ps1`, checków `tools/check-*.ps1`, `src/`, architektury ani niczego dla DW-410. Nie zmieniać plików ticketu 2 (`BrowserHostTests*.cs`, `HostSessionRaceTests.cs`, `Moonlight*Tests.cs`, `NativeApp*Tests.cs`, `tools/check-checks-module.ps1`).
+- Nie zmieniać nazw testów, które mapa już wskazuje. Nie dawać klasie cechy `Desktop`.
+- Nie uruchamiać żywych checków, aplikacji ani Edge.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| (a) dobra instalacja z `-DataRoot` | pusty `<tmp>`; `-Package <tmp>\MediaStation-0.0.0-test.1-win-x64.zip -InstallRoot <tmp>\install -DataRoot <tmp>\data -TaskName <n>` | kod 0; `<tmp>\install\0.0.0-test.1\MediaStation.exe`; `install.json` = `schemaVersion` 1, `dataRoot` = `<tmp>\data`, `taskName` = `<n>`; `Resolve` = `Resolved(<tmp>\data, InstallInfo(<n>))`; cztery foldery w `<tmp>\data`; żaden z czterech w folderze wersji ani w `<tmp>\install`; brak `<tmp>\localappdata\MediaStation`; brak `.0.0.0-test.1.partial-*` i `install.json.tmp`; zaślepki: jeden `Register-ScheduledTask` z `TaskName` = `<n>`, `New-ScheduledTaskAction` z `Execute` = exe w folderze wersji, `Argument` = `--supervise`, `WorkingDirectory` = folder wersji | wyjście procesu w komunikacie asercji |
+| (b1) druga instalacja tej samej wersji | stan po (a); `LastWriteTimeUtc` exe = 2001-01-01; te same argumenty | kod 0; linia wyjścia zawiera `already installed`; czas exe bez zmian; `install.json` i `Resolve` jak w (a); druga rejestracja w zaślepce | jak wyżej |
+| (b2) bez `-DataRoot` | pusty `<tmp>`; bez `-DataRoot` | kod 0; `install.json` bez pola `dataRoot`, z `taskName`; `Resolve` = `Resolved(<tmp>\localappdata\MediaStation, InstallInfo(<n>))`; cztery foldery w `<tmp>\localappdata\MediaStation` | jak wyżej |
+| (c) naprawa złego `install.json` | stan po (a); `install.json` = `{"schemaVersion":2}` (`Resolve` = `Invalid`, sprawdzone przed naprawą); te same argumenty | kod 0; `already installed`; `install.json` i `Resolve` jak w (a); exe zachowany | jak wyżej |
+| zaślepka nie działa | polecenie zadania nie wskazuje funkcji sterownika | sterownik: kod 99, linia `STUB GUARD: ...` na stderr; `install.ps1` nie biegnie | test czerwony z tym komunikatem |
+
+</intent-contract>
+
+## Code Map
+
+- `tools/install.ps1` -- tylko do odczytu. Parametry 47-52 (`-InstallRoot` domyślnie z `$env:LOCALAPPDATA`); nazwa paczki i wersja 74-78 (regex `^MediaStation-(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)-win-x64\.zip$`); exe w korzeniu zip 82-91; „already installed” 101-103; folder `.partial-<guid>` 106-117; korzeń danych 122 (`$env:LOCALAPPDATA\MediaStation` bez `-DataRoot`); `install.json` przez `.tmp` 136-150; zadanie 154-164 (pięć poleceń wprost). Błąd: `Stop-Install` pisze `install: <powód>` na stderr i `exit 1`. `exit` w skrypcie wywołanym przez `&` kończy tylko ten skrypt i ustawia `$LASTEXITCODE`.
+- `tests/MediaStation.Core.Tests/CoverageMapTestScriptTests.cs:209-251` -- wzór uruchomienia hosta PowerShell (`ProcessStartInfo`, `ArgumentList`, `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`, odczyt strumieni po `WaitForExit`, `Kill(entireProcessTree: true)`); `FindRepoRoot` 281-292 (szuka `MediaStation.slnx`). Skopiować do nowej klasy jako prywatne metody; tego pliku nie zmieniać.
+- `src/MediaStation.Core/Install/DataRootResolution.cs` -- `DataRootResolution.Resolve(InstallFile, string)`, rekordy `Resolved(string DataRoot, InstallInfo? Install)`, `InstallInfo(string? TaskName)`, `Invalid`. Core.Tests ma `ProjectReference` do Core; linkowanie nie jest potrzebne.
+- `tests/MediaStation.Core.Tests/DataRootResolutionTests.cs` -- istniejąca teoria `An_invalid_file_is_invalid_and_never_falls_back_to_the_default` (exit 10 na złym pliku, na atrapach); jej nazwa idzie do `check-supervise#6`.
+- `tools/coverage-map.json` -- sześć pozycji `gap` z `owner: epic-luki-mapy`. Dziś `MAP covered=18 live-only=252 gap=15`; po zmianie `covered=24 live-only=252 gap=9`. `check-install#6` i luki innych ticketów zostają.
+- `tools/coverage-map.schema.md` -- reguły (tylko do odczytu): `dotnet:Namespace.Class.Method`, teoria = jedna nazwa; nazwa musi być w inwentarzu bramki jako PASS.
+- `tools/test-coverage-map.ps1` -- parametry `-MapPath`, `-InventoryDir`; do przypadku ujemnego na kopii mapy.
+- `tools/run-gates.ps1` -- bramka; `-Ref`, `LogDir` domyślnie `%TEMP%\mediastation-briefs\<Ref>-gate`, inwentarz w `<LogDir>\inventory\dotnet.jsonl` (format: `{"runner":"dotnet","test":"MediaStation.Core.Tests.<Klasa>.<Metoda>","result":"PASS","rows":<n>}`, sprawdzony w `kontrakt-final2-gate`).
+- `tools/check-install.ps1:15-23`, `tools/check-supervise.ps1:15,30-31`, `tools/check-update.ps1:19-20`, `tools/check-hotfix-driver.ps1:14` -- treść kroków (tylko do odczytu), źródło `reason`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tests/MediaStation.Core.Tests/InstallScriptTests.cs` -- nowa klasa `MediaStation.Core.Tests.InstallScriptTests` z czterema teoriami (dwie edycje każda): `A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root` (a), `A_second_install_of_the_same_version_is_already_installed_and_keeps_the_exe` (b1), `An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root` (b2), `An_install_over_an_installed_version_repairs_a_bad_install_json` (c). Pomocniki: budowa zip (`ZipFile.Open(..., Create)`, jeden pusty wpis `MediaStation.exe`), zapis sterownika, bieg hosta z `Environment["LOCALAPPDATA"]`, odczyt rekordów zaślepek, migawka prawdziwego `%LOCALAPPDATA%\MediaStation`. Asercje według macierzy I/O; komunikat asercji ma edycję, kod wyjścia i wyjście procesu -- zamyka sześć luk jednym harnessem.
+- [ ] `tools/coverage-map.json` -- sześć pozycji: `status` `covered`, `tests`, nowy `reason`, bez `owner` i `run` (treść w Design Notes) -- luki zamknięte w tym samym tickecie co test.
+- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-install-ps1-na-maym-zip-dobra-instalacja-druga-instalacja-be-plan.md` (`## Verification`) -- zapis każdej komendy (komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów).
+
+**Acceptance Criteria:**
+- Given gałąź z nową klasą, when `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~InstallScriptTests"`, then kod 0 i 8 testów passed (4 teorie × 2 edycje), 0 skipped.
+- Given bieg testów, when testy się skończą, then istnienie `config`, `data`, `profiles`, `logs` w prawdziwym `%LOCALAPPDATA%\MediaStation` jest takie jak przed biegiem, a każda rejestracja zadania jest rekordem zaślepki w `<tmp>` z nazwą `MediaStation-InstallTest-<guid>` i exe w `<tmp>`.
+- Given gałąź, when `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 5.5` biegnie w tle (limit ≥ 45 min), then `GATE PASS`, kod 0, krok `coverage-map` ma linię `MAP covered=24 live-only=252 gap=9` i `MAPTEST PASS`, a `dotnet.jsonl` ma rekord `PASS` z `rows` 2 dla każdej z czterech nowych nazw.
+- Given kopia mapy w `%TEMP%`, w której jedna nowa nazwa `dotnet:` jest zmieniona na `dotnet:MediaStation.Core.Tests.InstallScriptTests.No_such_test`, when `tools/test-coverage-map.ps1 -MapPath <kopia> -InventoryDir <LogDir bramki>\inventory`, then kod 1 i linia `FAIL <id>: ... is not in the inventory` dla tej pozycji.
+- Given gałąź, when `git diff --stat 6c65f3ddc27592d5beed25dca61764813fee5d10 -- tools/install.ps1 tools/check-*.ps1 src`, then wynik pusty.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Decyzja (2026-12-11 (auto), plan 5.5): pozycja, która obejmuje kształt zadania, dostaje `covered` z `reason` o części żywej, nie `live-only`. Podstawa: odświeżenie epiki z 2026-12-11 („pozycja `covered` może mieć `reason` o części żywej”) i cel epiki `gap=0`. Krok checku ma jedno `id`, więc nie da się go podzielić na część plikową i część zadania.
+
+Decyzja (2026-12-11 (auto), plan 5.5): `LOCALAPPDATA` procesu potomnego jest w `<tmp>` w każdym przypadku. Przypadki z `-DataRoot` dowodzą wtedy także, że nic nie trafia do domyślnego korzenia (`<tmp>\localappdata\MediaStation` nie istnieje).
+
+Nowe `tests` i `reason` w mapie (prefiks nazw: `dotnet:MediaStation.Core.Tests.InstallScriptTests.`):
+- `check-install#2`, `check-hotfix-driver#2`, `check-update#2`, `check-supervise#2`: test (a). `reason`: test uruchamia `tools/install.ps1` z `-DataRoot` na małym zip w PowerShell 5.1 i 7 i sprawdza folder wersji, `install.json` (także czytnikiem `DataRootResolution`) i cztery foldery danych; rejestrację zadania zastępuje zaślepka, więc zarejestrowane zadanie (wyzwalacz, akcja, principal, limit, priorytet) wymaga prawdziwego Task Scheduler i zostaje w żywym checku (AD-18). Dla `check-supervise#2` dodać, że własny `config` checku i start nadzorcy zostają w żywym checku; dla `check-update#2`, że własny `config` checku zostaje w żywym checku.
+- `check-install#3`: testy (b1) i (b2). `reason`: zaślepka zadania jak wyżej (AD-18).
+- `check-supervise#6`: test (c) i `dotnet:MediaStation.Core.Tests.DataRootResolutionTests.An_invalid_file_is_invalid_and_never_falls_back_to_the_default`. `reason`: wynik zadania 10 i brak procesu folderu wymagają prawdziwego Task Scheduler i aplikacji (AD-18).
+- Teksty `reason` po angielsku, ASCII (jak reszta mapy).
+
+Sterownik (wzór, sprawdzony sondą planu w obu edycjach):
+
+```powershell
+param([string]$InstallScript, [string]$StubLog, [string]$Package, [string]$InstallRoot, [string]$DataRoot = '', [string]$TaskName)
+function Register-ScheduledTask { param($TaskName, $Action, $Trigger, $Principal, $Settings, [switch]$Force) Write-StubRecord 'Register-ScheduledTask' $PSBoundParameters; [pscustomobject]@{ stub = 'task' } }
+# ... cztery New-ScheduledTask* tak samo; Write-StubRecord dopisuje JSON z wartościami jako tekst do $StubLog
+foreach ($n in <pięć nazw>) { $c = Get-Command $n; if ($c.CommandType -ne 'Function' -or $c.ScriptBlock.File -ne $PSCommandPath) { [Console]::Error.WriteLine("STUB GUARD: $n ..."); exit 99 } }
+$a = @{ Package = $Package; InstallRoot = $InstallRoot; TaskName = $TaskName }; if ($DataRoot -ne '') { $a.DataRoot = $DataRoot }
+& $InstallScript @a
+exit $LASTEXITCODE
+```
+
+Splat tablicą haszującą, nie tablicą tekstów: tekst `-Package` w tablicy idzie jako wartość pozycyjna. Ścieżki w asercjach porównywać porządkowo z tekstem, który test podał (bez normalizacji 8.3).
+
+## Verification
+
+Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home), sprawdzona 2026-12-11 w sesji planu. Każdy pełny bieg testów: całe wyjście do `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\5.5-<etap>-test-<k>.log`; w planie ścieżka, kod wyjścia, commit i nazwa każdego czerwonego testu.
+
+**Commands:**
+- `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~InstallScriptTests"` -- expected: kod 0, 8 passed, 0 skipped; zapisać czas.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 5.5` w tle, limit ≥ 45 min (około 23 min) -- expected: `GATE PASS`, kod 0; `MAP covered=24 live-only=252 gap=9`; `dotnet test --filter "Category!=Desktop"` biegnie w kroku `dotnet-test`, więc osobnego pełnego `dotnet test` nie ma. `FAIL gate-mutex` = could-not-run, nie czerwień.
+- Przypadek ujemny mapy (AC 4) na inwentarzu tej bramki -- expected: kod 1, `FAIL <id>: ... is not in the inventory`.
+- `Select-String` na `<LogDir>\inventory\dotnet.jsonl` dla `InstallScriptTests` -- expected: 4 rekordy `PASS`, `rows` 2.
+- `git diff --stat 6c65f3ddc27592d5beed25dca61764813fee5d10 -- tools/install.ps1 tools/check-*.ps1 src` -- expected: pusto.
+
+**Live (not-applicable: live checks off):**
+- `tools/check-install.ps1` kroki 2 i 3, `tools/check-hotfix-driver.ps1` krok 2, `tools/check-update.ps1 -GitHub` krok 2, `tools/check-supervise.ps1 -Netflix` kroki 2 i 6 (prawdziwy Task Scheduler, wynik zadania 10): `not-applicable`, powód `live checks off`.
+
+**Record (plan, ALDER B760 Pro RS/D4, 2026-12-11, baza `6c65f3ddc27592d5beed25dca61764813fee5d10`):**
+- Sonda wykonalności (nie test, poza repo): `pwsh -NoProfile -ExecutionPolicy Bypass -File %TEMP%\mediastation-briefs\5.5-plan-probe\run-probe.ps1 -Repo <worktree>`, kod 0, 3,8 s, log `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\5.5-plan-probe\probe-1.log`. W PowerShell 7.7.1 i 5.1.26100: osłona zaślepek `ok`; (a), (b1), (c), (b2) kod 0 z oczekiwanymi plikami i `install.json`; czas exe zachowany; 20 rekordów zaślepek, żadnego prawdziwego zadania; prawdziwy `%LOCALAPPDATA%\MediaStation` przed i po: `config=True data=False profiles=False logs=True`. Zmiana `tools/install.ps1` nie jest potrzebna.
+- Pełnych biegów testów w planie nie było.
+
+## Auto Run Result
+
+Status: ready-for-dev (halt po planowaniu, zgodnie z wywołaniem `5.5 full. Halt after planning.`). Maszyna: ALDER. Plan przeszedł bramkę READY FOR DEVELOPMENT po jednej poprawce (usunięte AC, które wskazywało na kod zamiast na wynik). Brak warunku blokującego.
