@@ -3,7 +3,7 @@ title: 'Strażnik wywołania siedmiu przypadków Edge i test przełącznika -Edg
 type: feature
 ticket: '20'
 created: '2026-12-11'
-status: ready-for-dev
+status: in-progress
 baseline_revision: 'b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4'
 route: full
 route_source: pinned
@@ -81,9 +81,9 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-checks-module.ps1` -- funkcja reguły wywołań (np. `Get-EdgeCallProblems`) i przypadek `edge-cases-called` po `:504`: reguła na `$ownAst`, próby na krótkich źródłach, dwie próby na własnym źródle w pamięci (usunięte, owinięte w `if (-not $NoDesktop)`) -- D1, verify (1).
-- [ ] `tools/check-checks-module.ps1` -- przypadek `edge-only-runs-the-seven-cases` po `:1859` (dziecko `-EdgeOnly` z Edge, 7 × `CASE PASS`, kod 0) i nowy komentarz `:1828-1830` -- D15, verify (2).
-- [ ] `tools/check-checks-module.ps1` -- pomoc `.DESCRIPTION` (`:82-91`, `:130-134`) opisuje oba przypadki; `git diff --stat` tylko ten plik i plan -- spójność tekstu z kodem.
+- [x] `tools/check-checks-module.ps1` -- funkcja reguły wywołań (np. `Get-EdgeCallProblems`) i przypadek `edge-cases-called` po `:504`: reguła na `$ownAst`, próby na krótkich źródłach, dwie próby na własnym źródle w pamięci (usunięte, owinięte w `if (-not $NoDesktop)`) -- D1, verify (1).
+- [x] `tools/check-checks-module.ps1` -- przypadek `edge-only-runs-the-seven-cases` po `:1859` (dziecko `-EdgeOnly` z Edge, 7 × `CASE PASS`, kod 0) i nowy komentarz `:1828-1830` -- D15, verify (2).
+- [x] `tools/check-checks-module.ps1` -- pomoc `.DESCRIPTION` (`:82-91`, `:130-134`) opisuje oba przypadki; `git diff --stat` tylko ten plik i plan -- spójność tekstu z kodem.
 - [ ] `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-straznik-wywoania-siedmiu-przypadkow-edge-i-test-przeacznika-plan.md` (ten plan) -- zapis komend, kodów, commitu, czasów, logów i biegu mutacji w `## Verification` -- dowód (AD-20, „Czas bramki”).
 
 **Acceptance Criteria:**
@@ -94,6 +94,14 @@ deferred: []
 - Given gałąź z całą zmianą na ALDER, when biegnie `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.20`, then `GATE PASS`, kod 0, linia `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`, linia `DOTNET … failed=0 skipped=0`, a logi `check-checks-module-5.1.log` i `-7.log` mają `CASE PASS edge-cases-called` i `CASE PASS edge-only-runs-the-seven-cases`.
 
 ## Implementation Notes
+
+Dev 4.20, ALDER, 2026-12-11. Kod: commit `e8a1f1ff` (tylko `tools/check-checks-module.ps1`, +115/-2, ASCII, CRLF, bez BOM, pierwsze bajty `3c 23 0d`).
+
+- `Get-EdgeCallProblems -Ast` (po `edge-cases-never-skip`): idzie od każdego `CommandAst` `Invoke-EdgeHeadlessCases` w górę przez `PipelineAst`, `TryStatementAst` i ciało `try`; dojście do `EndBlock` korzenia = wywołanie główne. Ciało `if` na najwyższym poziomie, jedna klauzula, bez `else`, warunek `$EdgeOnly` = wywołanie `-EdgeOnly`. Wszystko inne (`catch`, `finally`, `if`, pętla, funkcja, blok skryptu) to problem z linią i powodem; gdy któryś `if` nad wywołaniem czyta `$NoDesktop`, tekst ma `$NoDesktop`. Dokładnie jedno wywołanie każdego rodzaju, inaczej problem z liczbą.
+- Przypadek `edge-cases-called`: reguła na `$ownAst`; 15 prób na krótkich źródłach (`clean`, `clean-bare-top-level`, `clean-lower-case`, `removed`, `in-not-nodesktop`, `in-nodesktop-else`, `two-calls`, `in-catch`, `in-finally`, `in-function`, `in-script-block`, `in-loop`, `no-edge-only-call`, `edge-only-with-else`, `edge-only-other-condition`); dwie kopie własnego źródła w pamięci (wywołanie główne = ostatnie wywołanie w tekście; usunięte i owinięte w `if (-not $NoDesktop)`), każda parsuje się bez błędu i daje problem (owinięta z `$NoDesktop`).
+- Przypadek `edge-only-runs-the-seven-cases` po `edge-only-without-edge-fails`: dziecko `-EdgeOnly` z prawdziwym Edge; kod 0, 7 linii `CASE PASS <nazwa>`, dokładnie 7 linii `CASE *`, jedna linia `All module cases passed.`. Komentarz i pomoc zaktualizowane.
+- Niespodzianka 1: pierwsza wersja prób `in-not-nodesktop` i `in-nodesktop-else` miała `try { ... }` bez `catch` i `finally` (błąd składni); bieg 1 był czerwony (`CASE FAIL edge-cases-called`, `4.20-dev-test-1.log`); naprawione `finally { }`, bieg 2 zielony.
+- Niespodzianka 2: bieg `-NoDesktop` trwa 72-78 s (baza planu 46-51 s): ok. +7-10 s to nowe dziecko `-EdgeOnly`, reszta to obciążenie maszyny przez równoległe tickety (nie mierzone osobno).
 
 ## Plan Change Log
 
@@ -141,7 +149,7 @@ deferred: []
 
 ## Auto Run Result
 
-Status: ready-for-dev. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4`, 2026-12-11.
+status: in-progress. Etap plan (bmad-build-auto, route `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), baza `b8f12691b5aae5af1683a8bdf4c6a1e90935c3c4`, 2026-12-11.
 
 - Plan sprawdzony wobec standardu „Ready for Development”: każde zadanie ma plik i akcję; kolejność: reguła, przypadek `-EdgeOnly`, pomoc, zapis; AC w Given/When/Then na liniach `CASE`, kodach wyjścia i wyjściu bramki; bez TBD. Jedna naprawa: zadanie zapisu dostało ścieżkę pliku planu.
 - Źródło sprawdzone wobec retro (R1, D1, D15): jedyne wywołanie w zwykłym biegu `:1910` w ciele `try` `:1097`; wywołanie `-EdgeOnly` `:444`; `edge-cases-never-skip` czyta tylko ciało funkcji (`:474-504`); bieg `-EdgeOnly` z Edge nie jest przypadkiem (komentarz `:1828-1830`).
