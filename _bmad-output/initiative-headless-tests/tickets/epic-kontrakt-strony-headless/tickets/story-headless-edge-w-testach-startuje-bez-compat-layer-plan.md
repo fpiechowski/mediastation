@@ -24,7 +24,7 @@ deferred:
       tools/cdp.mjs:404
     severity: low
   - summary: >-
-      DW-NEW-4.25-2: `Start-CheckBrowser` (żywe checki `check-hotfix-driver`, `check-supervise`) i `tools/check-shell-long-title.ps1` startują Edge z `__COMPAT_LAYER`.
+      DW-476: `Start-CheckBrowser` (żywe checki `check-hotfix-driver`, `check-supervise`) i `tools/check-shell-long-title.ps1` startują Edge z `__COMPAT_LAYER`.
     evidence: |-
       Niezależny przegląd 2026-12-11 (soczewka adversarial). Ticket poprawił tylko launchery testów i bramki; po włączeniu `live_checks` na ALDER te launchery padną z `Edge exited (code 0)`.
     location: >-
@@ -262,8 +262,8 @@ Druga rzecz wykryta przez bramkę po pierwszej wersji łatki: w pwsh 7 `[Environ
 | 12 | ech 8; adv 8 | Test zależy od Windows i puli `forks` | reject: L3 działa tylko na Windows (`msedge.exe`); `vitest.edge.config.ts` nie ustawia puli, domyślna to `forks`; zmiana dałaby czerwień, nie fałszywą zieleń |
 | 13 | adv 9 | Node jako zaślepka Edge w drugiej części testu | reject: odmowa nieznanej flagi przez Node jest stabilna; test przechodzi |
 | 14 | adv 14 | `Arguments` łączone spacją, bez cudzysłowów | reject: tak samo przed 4.25 (`Start-Process` łączy tak samo); po łatce znów `Start-Process` |
-| 15 | adv 11 | Trzy kopie reguły; `cdp.mjs` z wielkością liter | defer: `DW-NEW-4.25-1` (low) |
-| 16 | adv 12 | `Start-CheckBrowser`, `check-shell-long-title.ps1:277` dalej przekazują zmienną; wpis pitfall w `AGENTS.md` ma zniknąć po scaleniu | defer: `DW-NEW-4.25-2` (medium, w `deferred`); prośba `process:` w handoffie (przeformułować wpis, nie usuwać) |
+| 15 | adv 11 | Trzy kopie reguły; `cdp.mjs` z wielkością liter | defer: `DW-475` (low) |
+| 16 | adv 12 | `Start-CheckBrowser`, `check-shell-long-title.ps1:277` dalej przekazują zmienną; wpis pitfall w `AGENTS.md` ma zniknąć po scaleniu | defer: `DW-476` (medium, w `deferred`); prośba `process:` w handoffie (przeformułować wpis, nie usuwać) |
 
 ### Weryfikacja (ALDER, `__COMPAT_LAYER=DetectorsAppHealth` w powłoce wywołującej)
 

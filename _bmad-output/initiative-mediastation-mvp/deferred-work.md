@@ -5030,7 +5030,7 @@ reason: Jeden czerwony wynik (`HttpListenerException` w konstruktorze, port zaj�
 owner: backlog
 status: open
 
-### DW-NEW-4.25-1: `openServiceProfile` w `tools/cdp.mjs` usuwa `__COMPAT_LAYER` z rozróżnieniem wielkości liter; reguła jest w trzech kopiach.
+### DW-475: `openServiceProfile` w `tools/cdp.mjs` usuwa `__COMPAT_LAYER` z rozróżnieniem wielkości liter; reguła jest w trzech kopiach.
 origin: ticket 4.25, niezależny przegląd (bmad-review: edge-case-hunter, adversarial), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/cdp.mjs:404-405`, `web/page/edge/harness.ts:373`, `tools/check-checks-module.ps1` (`Start-HeadlessEdgeProcess`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-headless-edge-w-testach-startuje-bez-compat-layer-plan.md`
@@ -5039,7 +5039,7 @@ reason: `const env = { ...process.env }; delete env.__COMPAT_LAYER` nie usuwa na
 owner: backlog
 status: open
 
-### DW-NEW-4.25-2: `Start-CheckBrowser` i `tools/check-shell-long-title.ps1` startują Edge z `__COMPAT_LAYER`.
+### DW-476: `Start-CheckBrowser` i `tools/check-shell-long-title.ps1` startują Edge z `__COMPAT_LAYER`.
 origin: ticket 4.25, niezależny przegląd (bmad-review: adversarial), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Start-CheckBrowser`, ok. l.1158; używają go `tools/check-hotfix-driver.ps1` i `tools/check-supervise.ps1`), `tools/check-shell-long-title.ps1:277`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-headless-edge-w-testach-startuje-bez-compat-layer-plan.md`
