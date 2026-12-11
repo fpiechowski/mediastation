@@ -3,19 +3,26 @@ title: 'Headless Edge w testach startuje bez __COMPAT_LAYER'
 type: bugfix
 ticket: '25'
 created: '2026-12-11'
-status: in-progress
+status: built
 baseline_revision: '9d38bbe76600976c0047cab1a92844dc524d87e7'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      `openServiceProfile` w `tools/cdp.mjs` usuwa `__COMPAT_LAYER` z kopii środowiska z rozróżnieniem wielkości liter, więc zmienna o nazwie w innej wielkości liter dotarłaby do Edge.
+    evidence: |-
+      `tools/cdp.mjs` l.404-405: `const env = { ...process.env }; delete env.__COMPAT_LAYER`. Nazwy zmiennych w Windows nie rozróżniają wielkości liter, a kopia zachowuje zapis nazwy. Stan sprzed tego ticketu; intencja wyłącza ten plik ze zmian. Windows ustawia nazwę wielkimi literami.
+    location: >-
+      tools/cdp.mjs:404
+    severity: low
 ---
 
 <intent-contract>
@@ -72,12 +79,12 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/page/edge/harness.edge.test.ts` -- nowy `describe('L3 harness: the environment of Edge (ticket 4.25)')` z jednym przypadkiem: zapis poprzedniej wartości `process.env.__COMPAT_LAYER`, ustawienie `DetectorsAppHealth`; `vi.doMock('node:child_process', …)` z `spawn`, który zapisuje `(command, args, options)` i woła prawdziwy `spawn`; `vi.resetModules()`, dynamiczny `import('./harness')`; `const starting = launchEdge({ tempRoot: newRoot() })` i od razu `starting.then(…, …)` (brak nieobsłużonego odrzucenia); asercje w tej kolejności: jedno wywołanie, polecenie to `msedge.exe`, klucze efektywnego środowiska (`options.env ?? process.env`) równe `__COMPAT_LAYER` bez względu na wielkość liter to `[]`, `process.env.__COMPAT_LAYER` to `DetectorsAppHealth`; potem `run = await starting`, `openFixture` (`browse.html`, `REPO_FIXTURES`), `run.errors` puste; `finally`: przywrócenie zmiennej, `vi.doUnmock('node:child_process')`, `vi.resetModules()` -- Verify 1 dla harnessu
-- [ ] `tools/check-checks-module.ps1` -- przed `Invoke-EdgeHeadlessCases` funkcja skryptu `Start-HeadlessEdgeProcess` (`-FilePath`, `-ArgumentList [string[]]`), która zwraca proces; w tym kroku jej ciało to dzisiejsze wywołanie (`Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru -WindowStyle Hidden`), a l.375 woła tę funkcję. Po `edge-only-runs-the-seven-cases` (l.1989), w tym samym bloku, przypadek `edge-start-drops-compat-layer`: folder ASCII `check-compat-<guid>` w `GetTempPath()`; zapis `$env:__COMPAT_LAYER` i `$env:MS_COMPAT_PROBE`, ustawienie `DetectorsAppHealth` i `reached`; zaślepka: host tej edycji (`(Get-Process -Id $PID).Path`) z `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File <skrypt w folderze> <plik wyniku>`, skrypt zapisuje obie zmienne środowiska swojego procesu do pliku; czekanie na wyjście najwyżej 30 s; PASS, gdy zaślepka widzi brak `__COMPAT_LAYER` i `reached`, a `$env:__COMPAT_LAYER` po wywołaniu to `DetectorsAppHealth`; szczegół z trzema wartościami; `finally`: przywrócenie obu zmiennych (albo ich braku), usunięcie folderu; przypadek biegnie zawsze (bez gałęzi `-NoDesktop`, bez `SKIP`) -- szew dla Verify 1 w PowerShellu (Design Notes)
-- [ ] (dowód czerwieni) -- commit obu testów na starej logice; biegi: `npx vitest run --config vitest.edge.config.ts page/edge/harness.edge.test.ts -t "environment of Edge"` (w `web/`, zmienna ustawiona) i `tools/check-checks-module.ps1 -NoDesktop` w pwsh 7 (zmienna usunięta w tej samej komendzie: przypadek ustawia ją sam); oba czerwone jako asercja; nazwy testów, komunikaty asercji, SHA commitu i logi w `## Verification` -- Verify 1, przypadek ujemny
-- [ ] `web/page/edge/harness.ts` -- przed `spawn` (l.371) kopia `process.env` bez każdego klucza, którego `toUpperCase()` to `__COMPAT_LAYER`; `spawn(edgePath, args, { env, stdio: 'ignore', windowsHide: true })`; `process.env` bez zmian; jedno zdanie w nagłówku (l.1-24): proces Edge dostaje środowisko wywołującego bez `__COMPAT_LAYER`, bo z nią Edge uruchamia się ponownie, a pierwszy proces kończy się kodem 0 (4.25) -- poprawka harnessu
-- [ ] `tools/check-checks-module.ps1` -- ciało `Start-HeadlessEdgeProcess`: `ProcessStartInfo` z `FileName`, `Arguments` = `$ArgumentList -join ' '` (jak dziś `Start-Process`; argumenty bez spacji), `UseShellExecute = $false`, `CreateNoWindow = $true`, `EnvironmentVariables.Remove('__COMPAT_LAYER')` gdy klucz jest (słownik bez względu na wielkość liter), `[System.Diagnostics.Process]::Start`; komentarz jak w `Start-TrialEdge`; w `.DESCRIPTION` (l.80-91) opis `Start-HeadlessEdgeProcess` i przypadku `edge-start-drops-compat-layer` -- poprawka launchera PowerShell
-- [ ] ten plan -- komendy, kody wyjścia, commit i liczby w `## Implementation Notes` i `## Verification`; logi pełnych biegów w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/4.25-dev-test-<k>.log` z nazwami czerwonych testów
+- [x] `web/page/edge/harness.edge.test.ts` -- nowy `describe('L3 harness: the environment of Edge (ticket 4.25)')` z jednym przypadkiem: zapis poprzedniej wartości `process.env.__COMPAT_LAYER`, ustawienie `DetectorsAppHealth`; `vi.doMock('node:child_process', …)` z `spawn`, który zapisuje `(command, args, options)` i woła prawdziwy `spawn`; `vi.resetModules()`, dynamiczny `import('./harness')`; `const starting = launchEdge({ tempRoot: newRoot() })` i od razu `starting.then(…, …)` (brak nieobsłużonego odrzucenia); asercje w tej kolejności: jedno wywołanie, polecenie to `msedge.exe`, klucze efektywnego środowiska (`options.env ?? process.env`) równe `__COMPAT_LAYER` bez względu na wielkość liter to `[]`, `process.env.__COMPAT_LAYER` to `DetectorsAppHealth`; potem `run = await starting`, `openFixture` (`browse.html`, `REPO_FIXTURES`), `run.errors` puste; `finally`: przywrócenie zmiennej, `vi.doUnmock('node:child_process')`, `vi.resetModules()` -- Verify 1 dla harnessu
+- [x] `tools/check-checks-module.ps1` -- przed `Invoke-EdgeHeadlessCases` funkcja skryptu `Start-HeadlessEdgeProcess` (`-FilePath`, `-ArgumentList [string[]]`), która zwraca proces; w tym kroku jej ciało to dzisiejsze wywołanie (`Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru -WindowStyle Hidden`), a l.375 woła tę funkcję. Po `edge-only-runs-the-seven-cases` (l.1989), w tym samym bloku, przypadek `edge-start-drops-compat-layer`: folder ASCII `check-compat-<guid>` w `GetTempPath()`; zapis `$env:__COMPAT_LAYER` i `$env:MS_COMPAT_PROBE`, ustawienie `DetectorsAppHealth` i `reached`; zaślepka: host tej edycji (`(Get-Process -Id $PID).Path`) z `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File <skrypt w folderze> <plik wyniku>`, skrypt zapisuje obie zmienne środowiska swojego procesu do pliku; czekanie na wyjście najwyżej 30 s; PASS, gdy zaślepka widzi brak `__COMPAT_LAYER` i `reached`, a `$env:__COMPAT_LAYER` po wywołaniu to `DetectorsAppHealth`; szczegół z trzema wartościami; `finally`: przywrócenie obu zmiennych (albo ich braku), usunięcie folderu; przypadek biegnie zawsze (bez gałęzi `-NoDesktop`, bez `SKIP`) -- szew dla Verify 1 w PowerShellu (Design Notes)
+- [x] (dowód czerwieni) -- commit obu testów na starej logice; biegi: `npx vitest run --config vitest.edge.config.ts page/edge/harness.edge.test.ts -t "environment of Edge"` (w `web/`, zmienna ustawiona) i `tools/check-checks-module.ps1 -NoDesktop` w pwsh 7 (zmienna usunięta w tej samej komendzie: przypadek ustawia ją sam); oba czerwone jako asercja; nazwy testów, komunikaty asercji, SHA commitu i logi w `## Verification` -- Verify 1, przypadek ujemny
+- [x] `web/page/edge/harness.ts` -- przed `spawn` (l.371) kopia `process.env` bez każdego klucza, którego `toUpperCase()` to `__COMPAT_LAYER`; `spawn(edgePath, args, { env, stdio: 'ignore', windowsHide: true })`; `process.env` bez zmian; jedno zdanie w nagłówku (l.1-24): proces Edge dostaje środowisko wywołującego bez `__COMPAT_LAYER`, bo z nią Edge uruchamia się ponownie, a pierwszy proces kończy się kodem 0 (4.25) -- poprawka harnessu
+- [x] `tools/check-checks-module.ps1` -- ciało `Start-HeadlessEdgeProcess`: `ProcessStartInfo` z `FileName`, `Arguments` = `$ArgumentList -join ' '` (jak dziś `Start-Process`; argumenty bez spacji), `UseShellExecute = $false`, `CreateNoWindow = $true`, `EnvironmentVariables.Remove('__COMPAT_LAYER')` gdy klucz jest (słownik bez względu na wielkość liter), `[System.Diagnostics.Process]::Start`; komentarz jak w `Start-TrialEdge`; w `.DESCRIPTION` (l.80-91) opis `Start-HeadlessEdgeProcess` i przypadku `edge-start-drops-compat-layer` -- poprawka launchera PowerShell
+- [x] ten plan -- komendy, kody wyjścia, commit i liczby w `## Implementation Notes` i `## Verification`; logi pełnych biegów w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/4.25-dev-test-<k>.log` z nazwami czerwonych testów
 
 **Acceptance Criteria:**
 - Given drzewo na `baseline_revision` z samymi nowymi testami, when biegną oba testy (harness ze zmienną, `check-checks-module.ps1 -NoDesktop`), then oba są czerwone jako asercja, a plan ma ich nazwy i komunikaty.
@@ -88,9 +95,43 @@ deferred: []
 
 ## Implementation Notes
 
+- 2026-12-11, ALDER (`ALDER`, `B760 Pro RS/D4`), Dev 4.25. Commity: `ea45fdde` (testy i szew `Start-HeadlessEdgeProcess` z dzisiejszym `Start-Process`; czerwone), `131ac6e9` (poprawka obu launcherów).
+- Pliki: `web/page/edge/harness.ts` (kopia `process.env` bez `__COMPAT_LAYER`, jedno zdanie w nagłówku), `web/page/edge/harness.edge.test.ts` (nowy `describe`), `tools/check-checks-module.ps1` (`Start-HeadlessEdgeProcess`, przypadek `edge-start-drops-compat-layer`, `.DESCRIPTION`).
+- `vi.doMock('node:child_process')` obejmuje import harnessu, więc wariant zapasowy z Design Notes (pole `spawn`) nie jest potrzebny.
+- Decision (2026-12-11 (auto), Dev 4.25): test harnessu ustawia nazwę w mieszanej wielkości liter (`__Compat_Layer`), bo tylko wtedy dowodzi reguły „bez względu na wielkość liter”.
+- Decision (2026-12-11 (auto), Dev 4.25): test harnessu czeka na koniec `launchEdge` przed asercjami (środowisko potomka jest zapisane w chwili `spawn`), więc czerwony bieg nie zostawia startu w toku. Ten sam przypadek sprawdza też wiersz macierzy „zmiennej brak” (Node zamiast Edge), więc liczba testów rośnie o 1.
+- Decision (2026-12-11 (auto), Dev 4.25): środowiska porównywane jako całość, a asercja dostaje tylko wynik prawda/fałsz, żeby czerwony test nie wypisał zmiennych maszyny do logu.
+- Ryzyko z Design Notes (dziedziczone uchwyty przy `UseShellExecute = $false`): nie wystąpiło; `edge-only-runs-the-seven-cases` kończy się, a czas kroku się nie zmienił.
+- Commity robione `git commit` po ścieżkach: etap działa bez człowieka.
+- Po przeglądzie (`dac23400`): `Start-HeadlessEdgeProcess` czyta i odrzuca stdout i stderr dziecka (pierwsza bramka miała 7 linii stderr Edge w logu `check-checks-module` w pwsh 7; bramka 4.23 miała 0); `edge-only-runs-the-seven-cases` odrzuca linię `DevTools listening on`; `edge-start-drops-compat-layer` używa nazwy w mieszanej wielkości liter i sprawdza w AST, że `Invoke-EdgeHeadlessCases` startuje Edge tą funkcją, bez `Start-Process`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-11 — Review pass
+- verdicts: 20 findings — high 0, medium 5, low 8, false 6, maybe-false 1
+- findings:
+  - `[medium]` `[patch]` Blind Hunter: stderr Edge trafia do wyjścia skryptu (`UseShellExecute = $false` bez przekierowania) — potwierdzone: 7 linii w `4.25-gate/check-checks-module-7.log`, 0 w `4.23-m-gate/`; łatka: przekierowanie i odrzucanie obu strumieni, asercja w `edge-only-runs-the-seven-cases`.
+  - `[medium]` `[patch]` Blind Hunter: żaden test nie pilnuje miejsca wywołania w PowerShellu — potwierdzone: przywrócony `Start-Process` zostawiał bramkę zieloną; łatka: reguła AST w `edge-start-drops-compat-layer`.
+  - `[low]` `[patch]` Blind Hunter: przypadek PowerShell nie sprawdza nazwy w innej wielkości liter — przypadek ustawia teraz `__Compat_Layer`.
+  - `[low]` `[patch]` Blind Hunter: komentarz „runs in every run” przeczy `.DESCRIPTION` („not with -EdgeOnly”) — komentarz poprawiony.
+  - `[low]` `[reject]` Blind Hunter: argumenty bez cudzysłowów (ścieżka temp ze spacją) — stan sprzed zmiany (`Start-Process` łączył tak samo); na znanych maszynach temp nie ma spacji, a poprawka dodaje logikę cytowania.
+  - `[low]` `[patch]` Blind Hunter: `$liveEdgeProcess` nie jest czytany, a komentarz uzasadnia zwracanie procesu — usunięta ta część komentarza; zmienna istniała przed zmianą.
+  - `[low]` `[reject]` Blind Hunter: czerwone porównanie środowisk nie mówi, co się różni — rzadkie przy debugowaniu; poprawka dodaje kod porównujący nazwy.
+  - `[low]` `[reject]` Blind Hunter: jeden `it` dla dwóch scenariuszy — kryterium 2 liczy bazę + 1; rozdzielenie to przebudowa bez szkody do usunięcia.
+  - `[low]` `[defer]` Blind Hunter: `tools/cdp.mjs` usuwa zmienną z rozróżnieniem wielkości liter — stan sprzed zmiany, plik wyłączony intencją; wpis na liście `deferred` (low, bez DW).
+  - `[false]` `[reject]` Blind Hunter: brak zapisu o usunięciu pułapki z `AGENTS.md` — prośba `process:` idzie w handoffie tego etapu i była w handoffie planu; sam wpis w `AGENTS.md` mówi, kiedy go usunąć.
+  - `[maybe-false]` `[patch]` Edge Case Hunter: proces Edge, który przeżyje `Stop-ProcessesUnder`, trzymałby odziedziczony potok i blokował rodzica — nie pokazano takiego procesu (`fetch-interceptor-live-cleanup` przechodzi); rozstrzygnąłby to proces Edge pozostawiony po sprzątaniu. Wspólna przyczyna z wyciekiem stderr, więc ma jego trasę; łatka usuwa wyciek, a nie dziedziczenie uchwytów (ryzyko w `## Auto Run Result`).
+  - `[low]` `[reject]` Edge Case Hunter: spacja w ścieżce temp dzieli `--user-data-dir` — jak wiersz 5 (stan sprzed zmiany).
+  - `[medium]` `[patch]` Verification Gap: przypadki Edge nie są przypięte do `Start-HeadlessEdgeProcess` — ta sama łatka AST.
+  - `[false]` `[reject]` Verification Gap: `tools/check-shell-long-title.ps1:277` startuje headless Edge przez `Start-Process` — to żywy check (bramka biegnie tylko jego `-SelfTest`, bez Edge), a intencja wyłącza żywe checki; czeka na port, nie na proces, więc zmienna go nie psuje.
+  - `[medium]` `[patch]` Intent Alignment: test PowerShell obejmuje funkcję, nie miejsce startu przypadków Edge — ta sama łatka AST.
+  - `[false]` `[reject]` Intent Alignment: harness jest pokryty pełniej niż PowerShell — opis bez złego skutku ponad wiersz wyżej.
+  - `[false]` `[reject]` Intent Alignment: `Start-CheckBrowser` bez zmian — intencja zostawia to planowi („gdy plan go poprawia”) i wyłącza żywe checki.
+  - `[false]` `[reject]` Intent Alignment: `check-shell-long-title.ps1` poza listą launcherów — jak wiersz 14.
+  - `[medium]` `[patch]` Intent Alignment: zmiana PowerShella robi więcej niż zmianę środowiska (dziedziczone uchwyty) — ta sama łatka co wyciek stderr; ukryte okno nie ma znaczenia przy `--headless=new`.
+  - `[false]` `[reject]` Intent Alignment: diff sam nie dowodzi punktów (2) i (3) `verify` — dowody są w `## Verification` z komendami i logami.
 
 ## Design Notes
 
@@ -132,10 +173,54 @@ Próba planu (2026-12-11, ALDER, `9d38bbe76600976c0047cab1a92844dc524d87e7`, bez
 
 Uwagi do środowiska: `tickets.py find` nie działa w nowym worktree: użyj `uv run tools/tickets-sync.py --project-root . find _bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless 4.25`.
 
+Biegi dev (2026-12-11, ALDER; logi w `C:/Users/fpiec/AppData/Local/Temp/mediastation-briefs/`; „zmienna” = `__COMPAT_LAYER=DetectorsAppHealth` w powłoce wywołującej):
+
+| Komenda | Commit | Zmienna | Kod | Wynik | Log |
+|---|---|---|---|---|---|
+| `npm run contracts`, `build:shell`, `build:page` (w `web/`) | `1a91ac06` | usunięta | 0 | — | `4.25-dev-baseline-setup.log` |
+| baza: `npm run test:edge` (w `web/`) | `1a91ac06` | usunięta | 0 | 110 passed, 9 plików | `4.25-dev-test-1.log` |
+| `npx tsc -p tsconfig.edge.json --noEmit` (w `web/`, nowe testy, stara logika) | `1a91ac06` + testy | ustawiona | 0 | testy się kompilują | — |
+| czerwień: `npx vitest run --config vitest.edge.config.ts page/edge/harness.edge.test.ts -t "environment of Edge"` | `ea45fdde` | ustawiona | 1 | 1 failed (niżej) | `4.25-dev-red-harness.log` |
+| czerwień: `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | `ea45fdde` | usunięta | 1 | 206 PASS, 1 FAIL (niżej), 8 SKIP | `4.25-dev-red-module.log` |
+| to samo `npx vitest run … -t "environment of Edge"` | `131ac6e9` | ustawiona | 0 | 1 passed | `4.25-dev-green-harness.log` |
+| `powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` (5.1) | `131ac6e9` | ustawiona | 0 | 207 PASS, 0 FAIL, 8 SKIP (desktop) | `4.25-dev-green-module-51.log` |
+| `npm run typecheck` (w `web/`) | `131ac6e9` | ustawiona | 0 | — | `4.25-dev-typecheck.log` |
+| `npm test` (w `web/`) | `131ac6e9` | ustawiona | 0 | 2477 passed (baza 4.23: 2477) | `4.25-dev-test-2.log` |
+| `node --test tools/*.test.mjs` | `131ac6e9` | ustawiona | 0 | 131 pass, 0 fail, 0 skipped | `4.25-dev-node-test.log` |
+| `npm run test:edge` (w `web/`) | `131ac6e9` | ustawiona | 0 | 111 passed (baza + 1), 0 skipped, `EDGE version=158.0.4370.61` | `4.25-dev-test-3.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | `131ac6e9` | ustawiona | 0 | 6377 passed, 0 failed | `4.25-dev-test-4.log` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.25` | `131ac6e9` | ustawiona | 0 | `GATE PASS`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`; `RUNNER vitest-edge passed=111`, `node passed=131` | `4.25-dev-test-5-gate.log`, `4.25-gate/` |
+| `git diff --stat 9d38bbe7 -- . ':(exclude)_bmad-output'` | `131ac6e9` | — | 0 | tylko 3 pliki z planu, 0 samotnych LF | — |
+
+Czerwone testy na starej logice (oba jako asercja):
+- `L3 harness: the environment of Edge (ticket 4.25) > starts Edge without __COMPAT_LAYER, with every other variable, and leaves the environment of the caller as it was`: `AssertionError: the variables of Edge named __COMPAT_LAYER: expected [ '__Compat_Layer' ] to deeply equal []`.
+- `edge-start-drops-compat-layer`: `CASE FAIL edge-start-drops-compat-layer` — `the child saw [__COMPAT_LAYER=DetectorsAppHealth; MS_COMPAT_PROBE=reached] (exited within 30 s: True), the caller has __COMPAT_LAYER=DetectorsAppHealth after the call`.
+
+Bramka: `l3-mutation` PASS (5 testów w `4.25-gate/inventory`); w obu edycjach `check-checks-module` 7 przypadków Edge i `edge-start-drops-compat-layer` to `CASE PASS`; czas kroku 71,2 s (5.1) i 62,3 s (7) wobec 69,5 s i 61,9 s w `4.23-m-gate/` (limit +10 s). Po bramce 0 procesów Edge z testów i 0 folderów `check-compat-*`.
+
+Po łatkach z przeglądu (2026-12-11, ALDER; zmienna ustawiona; zmienił się tylko `tools/check-checks-module.ps1`):
+
+| Komenda | Commit | Kod | Wynik | Log |
+|---|---|---|---|---|
+| czerwień nowej asercji: `check-checks-module.ps1 -EdgeOnly` jako dziecko z `2>&1` (zmienna usunięta) | `131ac6e9` | 0 | pwsh 7: 1 linia `DevTools listening on` w wyjściu (nowy warunek byłby czerwony); 5.1: 0 | — |
+| reguła AST na kopii w pamięci z `Start-Process` w l. startu Edge | `131ac6e9` + łatki | — | kopia: odrzucona; drzewo: przyjęte | — |
+| `pwsh … tools/check-checks-module.ps1 -NoDesktop` | `dac23400` | 0 | 207 PASS, 0 FAIL, 8 SKIP, 0 linii od Edge | `4.25-dev-patched-module-7.log` |
+| `powershell.exe … tools/check-checks-module.ps1 -NoDesktop` | `dac23400` | 0 | 207 PASS, 0 FAIL, 8 SKIP, 0 linii od Edge | `4.25-dev-patched-module-51.log` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 4.25-b` (drugi i ostatni bieg) | `dac23400` | 0 | `GATE PASS`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`; `vitest-edge passed=111 skipped=0`, `node passed=131`, `DOTNET passed=6377`; `check-checks-module` 70,4 s (5.1) i 60,2 s (7); w obu logach 7 przypadków Edge i `edge-start-drops-compat-layer` PASS, 0 linii od Edge | `4.25-dev-test-6-gate.log`, `4.25-b-gate/` |
+
+Czerwonych testów w pełnych biegach po poprawce nie było. Komendy `npm run typecheck`, `npm test`, `npm run test:edge` i `dotnet test` po łatkach biegły jako kroki tej bramki.
+
 Live (not-applicable: live checks off): żadna pozycja tego ticketu nie potrzebuje aplikacji, okna, Edge z oknem, konta Netflix ani żywego checku `tools/check-*`. Headless Edge na fixture'ach w `npm run test:edge` i w przypadkach Edge `tools/check-checks-module.ps1` to nie żywy check (AD-18, AD-19). `Start-CheckBrowser` (żywe checki) się nie zmienia.
 
 ## Auto Run Result
 
-- Status: `ready-for-dev` (halt after planning). Ran on ALDER (`ALDER`, `B760 Pro RS/D4`), worktree `gliding-fern`, branch `ticket/4.25-headless-edge-w-testach-startuje-bez-compat-layer`, `baseline_revision` `9d38bbe76600976c0047cab1a92844dc524d87e7` (base `7f3668392d1796ed947e538bbac04b631bcba80b` is an ancestor: `git merge-base --is-ancestor` exit 0).
-- Próba planu: zmienna psuje harness L3; przypadki Edge w PowerShellu są z nią zielone w 5.1 i 7 (Design Notes). Plan poprawia oba launchery; `Start-CheckBrowser` bez zmian.
-- Live: `not-applicable`, powód `live checks off`.
+- Status: `built`. Maszyna ALDER (`ALDER`, `B760 Pro RS/D4`), worktree `gliding-fern`, gałąź `ticket/4.25-headless-edge-w-testach-startuje-bez-compat-layer`, `baseline_revision` `9d38bbe76600976c0047cab1a92844dc524d87e7`. Commity: `ea45fdde` (testy czerwone), `131ac6e9` (poprawka), `dac23400` (łatki z przeglądu).
+- Zmiana: harness L3 i przypadki Edge w `check-checks-module.ps1` dają procesowi Edge środowisko bez `__COMPAT_LAYER`; środowisko wywołującego się nie zmienia. Ze zmienną `DetectorsAppHealth` w powłoce `npm run test:edge` i bramka są zielone.
+- Pliki:
+  - `web/page/edge/harness.ts` -- `spawn` dostaje kopię `process.env` bez `__COMPAT_LAYER`.
+  - `web/page/edge/harness.edge.test.ts` -- przypadek na środowisko procesu Edge.
+  - `tools/check-checks-module.ps1` -- `Start-HeadlessEdgeProcess`, przypadek `edge-start-drops-compat-layer`, warunek w `edge-only-runs-the-seven-cases`, `.DESCRIPTION`.
+- Przegląd (`thorough`, 4 soczewki, 20 pozycji): załatane 5 wpisów (medium 2: wyciek stderr z dziedziczonymi uchwytami, brak strażnika miejsca wywołania; low 3: wielkość liter w teście, dwa komentarze); odroczona 1 pozycja `low` (`tools/cdp.mjs`, bez wpisu DW); odrzucone z powodami w `## Review Triage Log`.
+- Follow-up review: `true` (załatane dwa wpisy `medium`). Niesprawdzone ryzyko: z `UseShellExecute = $false` proces Edge przypadków modułu dziedziczy uchwyty wywołującego; żaden test nie dowodzi, że potok dziecka `-EdgeOnly` zamyka się, gdy proces Edge przeżyje sprzątanie (wtedy krok bramki by czekał). Łatka z przekierowaniem strumieni nie miała niezależnego przeglądu.
+- Weryfikacja: `## Verification` (obie bramki `GATE PASS` ze zmienną). Live: `not-applicable`, powód `live checks off`.
+- Ryzyka pozostałe: `tools/check-hotfix-driver.ps1` i `tools/check-supervise.ps1` (żywe checki) startują Edge przez `Start-CheckBrowser` bez usunięcia zmiennej; poza zakresem ticketu.
