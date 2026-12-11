@@ -253,7 +253,7 @@ fixtureSuite(['modal.html'], 'L3 detail: modal.html', () => {
 // The modal and the player in one document (`check-netflix-screens#6`, the part of the modal): OK on the play button opens `watch`, and Back
 // of the driver goes back in the history to the modal. The stand-in of the service swaps the body and keeps the address with `pushState`.
 fixtureSuite(['modal.html', 'watch-audio-subtitle.html'], 'L3 detail: the modal and watch in one document', () => {
-  fixtureCase(['modal.html', 'watch-audio-subtitle.html'], 'opens watch on OK on the play button and returns to the modal with the ring on the play button on Back', async () => {
+  fixtureCase(['modal.html'], 'opens watch on OK on the play button and returns to the modal with the ring on the play button on Back', async () => {
     const current = await start('modal.html');
     expect(await screenOf(current)).toEqual({ name: 'modal', root: false });
     // The panel of the dump is open, so the stand-in drops it: the player the service shows after a click has no panel.
@@ -284,13 +284,13 @@ fixtureSuite(['modal.html', 'watch-audio-subtitle.html'], 'L3 detail: the modal 
     expectRing(await ringState(current, MODAL_PROBE), 'play');
     expect(messagesOf(current, 'hello')).toHaveLength(1);
     expect(current.errors).toEqual([]);
-  });
+  }, { reads: ['watch-audio-subtitle.html'] });
 });
 
 // The card and its modal in one document (`check-netflix-dpad#7`): OK on a card opens the modal, the ring stays in the modal while the keys
 // move it, and Back puts the ring back on the card that opened the modal.
 fixtureSuite(['browse.html', 'modal.html'], 'L3 detail: the card and its modal in one document', () => {
-  fixtureCase(['browse.html', 'modal.html'], 'opens the modal on OK on a card, keeps the ring in it and puts the ring back on the same card on Back', async () => {
+  fixtureCase(['browse.html'], 'opens the modal on OK on a card, keeps the ring in it and puts the ring back on the same card on Back', async () => {
     const current = await start('browse.html');
     expect(await screenOf(current)).toEqual({ name: 'browse', root: true });
     await current.cdp.evaluate(countClicks('card', CARD, true));
@@ -339,7 +339,7 @@ fixtureSuite(['browse.html', 'modal.html'], 'L3 detail: the card and its modal i
     expect(returned.id, describeRing(returned)).toBe(cardId);
     expect(messagesOf(current, 'hello')).toHaveLength(1);
     expect(current.errors).toEqual([]);
-  });
+  }, { reads: ['modal.html'] });
 });
 
 // --- title ---------------------------------------------------------------------------------------------------------------------------------

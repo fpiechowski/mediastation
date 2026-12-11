@@ -15,6 +15,9 @@
 // the sheet stays the one of the repo, so one sheet works for the fixtures of the repo and for a fresh dump.
 // `openShell` (ticket 4.18) gives the page the BUILT Shell (`web/shell/dist`) through the same `Fetch` gate, under the helper origin
 // `https://shell.l3.invalid`, at 1920x1080 and scale 1; the test brings its own bridge script and no page bundle runs in that document.
+// `openFixture` drops what an earlier open of the run left: the script and, after an `openShell`, the override of the window (ticket 4.23).
+// The harness records the file of every fixture whose document it fulfilled (`servedFixtures`, `takeServedFixtures`); `fixtureCase`
+// compares that record with the files that a case declares (ticket 4.23).
 //
 // The harness waits for an event or for a state (the port file, `/json/list`, `Page.loadEventFired`, the `exit` of the process, the list
 // of the processes of the profile), each with an upper limit, never for a fixed time as the condition (DW-463).
@@ -107,6 +110,8 @@ export interface EdgeRun {
   pid: number;
   /** Every paused request with the decision of the harness. */
   requests: RequestRecord[];
+  /** The `file` of every fixture whose document the harness fulfilled, in order; a reload adds the name again. */
+  servedFixtures: string[];
   /** The `targetId` of every target that the harness closed. */
   closedTargets: string[];
   /** Every child target that was attached, with the steps that the harness did in its session. */
@@ -119,6 +124,10 @@ export interface EdgeRun {
   dispatchedKeys: DispatchKeyParams[];
   /** The key of every `trustedKey` message that is not on the list of the host. No input is sent for it. */
   rejectedKeys: string[];
+  /**
+   * Opens a fixture of a driver under the address of the service, with the page bundle. The script and the override of the window of an
+   * earlier `openShell` of the run are dropped first. Returns the text of the served document.
+   */
   openFixture(options: OpenFixtureOptions): Promise<string>;
   /**
    * Opens the built Shell: its files come through `Fetch.fulfillRequest` under `SHELL_ORIGIN` (any other request fails), the window is
@@ -183,6 +192,14 @@ export function fixtureEnvDir(): string | null {
 export function fixtureSource(driver: string): { dir: string; fromEnv: boolean } {
   const dir = fixtureEnvDir();
   return dir === null ? { dir: join(DRIVERS_DIR, driver, 'fixtures'), fromEnv: false } : { dir, fromEnv: true };
+}
+
+// The record of every run of this module. `fixtureCase` has no run (the body of a case starts it), so it reads the record here.
+const servedLog: string[] = [];
+
+/** The files of the fixtures whose documents the runs served since the last call, in order. The call empties the record. */
+export function takeServedFixtures(): string[] {
+  return servedLog.splice(0);
 }
 
 function pause(ms: number): Promise<void> {
@@ -319,6 +336,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   const args = edgeArguments(profileDir);
 
   const requests: RequestRecord[] = [];
+  const servedFixtures: string[] = [];
   const closedTargets: string[] = [];
   const children: ChildRecord[] = [];
   const errors: string[] = [];
@@ -331,10 +349,12 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   const destroyedWaiters = new Map<string, Array<() => void>>();
   const loadWaiters: Array<() => void> = [];
   // `sheetUrl` and `css`: the sheet of the fixture; `css` is null when the folder has no `layout.css` (the request then fails).
-  let fixture: { url: string; body: string; sheetUrl: string; css: string | null } | null = null;
+  let fixture: { file: string; url: string; body: string; sheetUrl: string; css: string | null } | null = null;
   // The built Shell of `openShell`: its folder; `fixture` and `shell` are never both set.
   let shell: { dir: string } | null = null;
   let initScriptId: string | null = null;
+  // Whether `openShell` set the override of the window and no `openFixture` cleared it since.
+  let metricsOverride = false;
   let cdp: Cdp | null = null;
   let gateOpen = false;
   let exitInfo: ExitInfo | null = null;
@@ -516,6 +536,11 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         }
       }
       requests.push({ url: params.request.url, resourceType: params.resourceType, sessionId, decision: served !== null ? 'fulfill' : 'fail' });
+      // Only the document of a fixture counts as its file, not the sheet (a Shell has no fixture: `fixture` is null then).
+      if (served !== null && fixture !== null && params.resourceType === 'Document') {
+        servedFixtures.push(fixture.file);
+        servedLog.push(fixture.file);
+      }
       const call =
         served !== null
           ? client.send(
@@ -627,11 +652,16 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       const sheetFile = join(sheetFolder, 'layout.css');
       const edited = edit === undefined ? original : edit(original);
       const body = withLayoutLink(edited, sheetUrl);
-      fixture = { url: fixtureUrl, body, sheetUrl, css: existsSync(sheetFile) ? readFileSync(sheetFile, 'utf8') : null };
+      fixture = { file, url: fixtureUrl, body, sheetUrl, css: existsSync(sheetFile) ? readFileSync(sheetFile, 'utf8') : null };
       shell = null;
       // The script of the page runs in every new document, as in the host; the one of an earlier open of this run goes first,
       // so the runtime is never started twice in a document.
       await dropInitScript();
+      // The override of an earlier `openShell` goes too: the fixture has the window of the browser, not the stage of the Shell.
+      if (metricsOverride) {
+        await client.send('Emulation.clearDeviceMetricsOverride', {}, callLimit);
+        metricsOverride = false;
+      }
       const source = buildInitScript(runtimeSource, { service: manifest.service, driverVersion: manifest.driverVersion });
       initScriptId = (await client.send('Page.addScriptToEvaluateOnNewDocument', { source }, callLimit)).identifier as string;
       await navigateAndLoad(fixture.url);
@@ -686,6 +716,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       await dropInitScript();
       // The stage of the Shell at scale 1, so `.stage` does not scale what the test measures.
       await client.send('Emulation.setDeviceMetricsOverride', { width: STAGE_WIDTH, height: STAGE_HEIGHT, deviceScaleFactor: 1, mobile: false }, callLimit);
+      metricsOverride = true;
       initScriptId = (await client.send('Page.addScriptToEvaluateOnNewDocument', { source: bridge }, callLimit)).identifier as string;
       const url = `${SHELL_ORIGIN}/index.html`;
       await navigateAndLoad(url);
@@ -759,7 +790,7 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
       return { id, result: await deliver({ v: 1, type: 'action', id, payload: { key, repeat } }) };
     };
 
-    return { cdp: client, args, port, profileDir, runDir, version, pid: child.pid as number, requests, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, openShell, waitMessage, deliver, sendAction, settle, waitTargetClosed, close };
+    return { cdp: client, args, port, profileDir, runDir, version, pid: child.pid as number, requests, servedFixtures, closedTargets, children, errors, messages, dispatchedKeys, rejectedKeys, openFixture, openShell, waitMessage, deliver, sendAction, settle, waitTargetClosed, close };
   } catch (error) {
     try {
       await close();

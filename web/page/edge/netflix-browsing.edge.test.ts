@@ -152,7 +152,7 @@ fixtureSuite(['profiles.html'], 'L3 browsing: profiles.html', () => {
 // The gate and the page after it in one document (`check-netflix-screens#2`): a click on a tile makes the stand-in of the service put the
 // body of `browse.html` in the same document. The runtime is not started again: one `hello`, a second `screen`.
 fixtureSuite(['profiles.html', 'browse.html'], 'L3 browsing: the gate and browse in one document', () => {
-  fixtureCase(['profiles.html', 'browse.html'], 'reports browse in the same document after OK on a tile and puts the ring on a card', async () => {
+  fixtureCase(['profiles.html'], 'reports browse in the same document after OK on a tile and puts the ring on a card', async () => {
     const current = await start('profiles.html');
     expect(await screenOf(current)).toEqual({ name: 'profiles', root: true });
     // The stand-in of the stimulus runs in the page before the key (capture phase on the window: before the handler of the driver). It swaps the
@@ -178,7 +178,7 @@ fixtureSuite(['profiles.html', 'browse.html'], 'L3 browsing: the gate and browse
     expect(moved.target).toBe('ring');
     expectRing(moved.ring, 'card');
     expect(current.errors).toEqual([]);
-  });
+  }, { reads: ['browse.html'] });
 });
 
 // --- browse --------------------------------------------------------------------------------------------------------------------------------
