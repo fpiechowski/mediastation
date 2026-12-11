@@ -4,8 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
-import { BINDING_NAME, buildInitScript, DELIVER_EVENT, edgeProcessesOf, findEdge, fixtureEnvDir, fixtureSource, launchEdge, readHostLiterals, readRuntimeSource, withLayoutLink, type EdgeRun } from './harness';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { STAGE_HEIGHT, STAGE_WIDTH } from '../../shell/src/stage';
+import { runFixtureCase } from './fixture-cases';
+import { BINDING_NAME, buildInitScript, DELIVER_EVENT, edgeProcessesOf, findEdge, fixtureEnvDir, fixtureSource, launchEdge, readHostLiterals, readRuntimeSource, takeServedFixtures, withLayoutLink, type EdgeRun } from './harness';
 import { layoutUrl } from './netflix-cases';
 
 const SERVICE_IMAGE = 'https://www.netflix.com/l3-probe-image.png';
@@ -32,6 +34,19 @@ afterEach(async () => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   }
 });
+
+/** Runs `body` with `MS_FIXTURE_DIR` set to `value` (unset for `undefined`) and restores the variable. */
+async function withVariable<T>(value: string | undefined, body: () => Promise<T> | T): Promise<T> {
+  const before = process.env['MS_FIXTURE_DIR'];
+  if (value === undefined) delete process.env['MS_FIXTURE_DIR'];
+  else process.env['MS_FIXTURE_DIR'] = value;
+  try {
+    return await body();
+  } finally {
+    if (before === undefined) delete process.env['MS_FIXTURE_DIR'];
+    else process.env['MS_FIXTURE_DIR'] = before;
+  }
+}
 
 // Notes the state of the sheet at the first node that the parser puts into the body, and the width of the play button when it is there.
 const SHEET_AT_BODY_PROBE = `(() => {
@@ -154,18 +169,6 @@ describe('L3 harness: the fixture under the origin of the service', () => {
 // The folder of the fixtures (AD-19, "fresh dump", ticket 4.5): `MS_FIXTURE_DIR` gives the HTML, the sheet stays the one of the repo.
 // The variable is set and restored inside each case; the other cases of this file give `fixturesDir` and never read it.
 describe('L3 harness: the folder of the fixtures (MS_FIXTURE_DIR)', () => {
-  async function withVariable<T>(value: string | undefined, body: () => Promise<T> | T): Promise<T> {
-    const before = process.env['MS_FIXTURE_DIR'];
-    if (value === undefined) delete process.env['MS_FIXTURE_DIR'];
-    else process.env['MS_FIXTURE_DIR'] = value;
-    try {
-      return await body();
-    } finally {
-      if (before === undefined) delete process.env['MS_FIXTURE_DIR'];
-      else process.env['MS_FIXTURE_DIR'] = before;
-    }
-  }
-
   it('takes the folder of the driver without the variable, and with it a folder that exists, resolved from the working folder', async () => {
     const root = newRoot();
     const repo = join(REPO_FIXTURES);
@@ -277,6 +280,99 @@ describe('L3 harness: a start that cannot work is a failure, and it cleans up', 
     const runtime = join(root, 'no-such', 'runtime.js');
     expect(() => readRuntimeSource(runtime)).toThrow(runtime);
     expect(() => readRuntimeSource(runtime)).toThrow('npm run build:page');
+  });
+});
+
+// Ticket 4.23: the record of the served fixtures, which `fixtureCase` reads (D8), and the window of a fixture after `openShell` (D9).
+describe('L3 harness: the served fixtures and the window of a fixture', () => {
+  it('records the file of every fixture document that it served, in order, until the record is taken', async () => {
+    run = await launchEdge({ tempRoot: newRoot() });
+    // The cases before this one in the file served fixtures too.
+    takeServedFixtures();
+    for (const file of ['browse.html', 'modal.html']) await run.openFixture({ driver: 'netflix', file, fixturesDir: REPO_FIXTURES });
+
+    expect(run.servedFixtures).toEqual(['browse.html', 'modal.html']);
+    expect(takeServedFixtures()).toEqual(['browse.html', 'modal.html']);
+    expect(takeServedFixtures()).toEqual([]);
+    expect(run.errors).toEqual([]);
+  });
+
+  it('fails a fixture case that declares a file which its body does not open, with the name of the file', async () => {
+    const current = (run = await launchEdge({ tempRoot: newRoot() }));
+    const openWatch = async (): Promise<void> => {
+      await current.openFixture({ driver: 'netflix', file: 'watch.html', fixturesDir: REPO_FIXTURES });
+    };
+
+    // A copy of a case in memory: it declares `watch-volume.html` and opens `watch.html`.
+    await expect(runFixtureCase(['watch-volume.html'], openWatch, undefined)).rejects.toThrow('the harness did not serve: watch-volume.html (served: watch.html)');
+    await runFixtureCase(['watch.html'], openWatch, undefined);
+    // The error of a body stays the result, also when the body served nothing.
+    await expect(
+      runFixtureCase(
+        ['watch.html'],
+        () => {
+          throw new Error('the body failed');
+        },
+        undefined,
+      ),
+    ).rejects.toThrow(/^the body failed$/);
+    // A file that was served before the case does not count for it.
+    await openWatch();
+    await expect(runFixtureCase(['watch.html'], () => {}, undefined)).rejects.toThrow('the harness did not serve: watch.html (served: none)');
+    expect(current.errors).toEqual([]);
+
+    // `fixtureCase` itself, with a stand-in for `it` of Vitest that records what a call registers.
+    const registered: Array<{ fixtures: string[]; body: (context: unknown) => Promise<void> }> = [];
+    vi.doMock('vitest', async (importOriginal) => ({
+      ...(await importOriginal<typeof import('vitest')>()),
+      it: (_title: string, options: { meta: { fixtures: string[] } }, body: (context: unknown) => Promise<void>) => registered.push({ fixtures: options.meta.fixtures, body }),
+    }));
+    vi.resetModules();
+    try {
+      const { fixtureCase } = await import('./fixture-cases');
+      // A file of `reads` is not in `meta.fixtures`, and the registered body is checked: one that opens nothing is red.
+      await withVariable(undefined, () => fixtureCase(['watch.html'], 'made', () => {}, { reads: ['browse.html'] }));
+      expect(registered.map((made) => made.fixtures)).toEqual([['watch.html']]);
+      await expect(registered[0]!.body(undefined)).rejects.toThrow('the harness did not serve: watch.html (served: none)');
+
+      // With `MS_FIXTURE_DIR` a case is not made when the folder lacks a file of `reads`.
+      const dir = newRoot();
+      writeFileSync(join(dir, 'modal.html'), '<html></html>');
+      await withVariable(dir, () => fixtureCase(['modal.html'], 'not made', () => {}, { reads: ['watch-audio-subtitle.html'] }));
+      expect(registered).toHaveLength(1);
+      await withVariable(dir, () => fixtureCase(['modal.html'], 'made', () => {}));
+      expect(registered).toHaveLength(2);
+    } finally {
+      vi.doUnmock('vitest');
+      vi.resetModules();
+    }
+  });
+
+  it('gives a fixture its own window after openShell, and clears the override of the window only then', async () => {
+    const current = (run = await launchEdge({ tempRoot: newRoot() }));
+    const send = vi.spyOn(current.cdp, 'send');
+    const clears = (): number => send.mock.calls.filter(([method]) => method === 'Emulation.clearDeviceMetricsOverride').length;
+    const open = (): Promise<string> => current.openFixture({ driver: 'netflix', fixturesDir: REPO_FIXTURES });
+    const size = async (): Promise<number[]> => (await current.cdp.evaluate('[innerWidth, innerHeight, devicePixelRatio]')) as number[];
+
+    await open();
+    const first = await size();
+    // A fixture window of the size of the stage would make the measure after `openShell` say nothing.
+    expect(first.slice(0, 2)).not.toEqual([STAGE_WIDTH, STAGE_HEIGHT]);
+    expect(clears()).toBe(0);
+
+    // A Shell with a transport that says nothing: only its window counts here.
+    await current.openShell({ bridge: 'window.chrome = { webview: { addEventListener() {}, removeEventListener() {}, postMessage() {} } };' });
+    expect(await size()).toEqual([STAGE_WIDTH, STAGE_HEIGHT, 1]);
+
+    await open();
+    expect(await size()).toEqual(first);
+    expect(clears()).toBe(1);
+    await open();
+    expect(clears()).toBe(1);
+    // The Shell is no fixture: only the three opens of the fixture are in the record.
+    expect(current.servedFixtures).toEqual(['browse.html', 'browse.html', 'browse.html']);
+    expect(current.errors).toEqual([]);
   });
 });
 
