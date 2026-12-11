@@ -2,6 +2,7 @@
 // AD-1 (no `--kiosk`, plus `--headless=new`) on a profile in a temp folder and with `--remote-debugging-port=0`, reads the port from
 // `DevToolsActivePort`, connects the CDP client of the tools in the mode `fixture` and holds every request of the page: only the
 // document of the fixture is fulfilled (under the origin of the service), everything else fails with `BlockedByClient`.
+// Edge gets the environment of the caller without `__COMPAT_LAYER`: with it Edge starts itself again and the first process ends with code 0 (4.25).
 // The file is checked by `tsc -p tsconfig.edge.json` (part of `npm run typecheck`): it needs the API of Node, so it has its own project with `@types/node`; `tsconfig.json` excludes it. The client is typed by `tools/cdp.d.mts`.
 // Vitest transpiles it. Only `*.edge.test.ts` files import it (run by `npm run test:edge`); `npm test` does not touch them.
 //
@@ -368,7 +369,9 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
   const exitState = (): ExitInfo | null => exitInfo;
   let closing: Promise<void> | null = null;
 
-  const child = spawn(edgePath, args, { stdio: 'ignore', windowsHide: true });
+  // A copy without `__COMPAT_LAYER` (see the head of the file). Names of variables have no case in Windows, and the copy keeps the case of each name.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== '__COMPAT_LAYER'));
+  const child = spawn(edgePath, args, { env, stdio: 'ignore', windowsHide: true });
   const exited = new Promise<void>((done) => {
     child.once('exit', (code, signal) => {
       exitInfo = { code, signal };

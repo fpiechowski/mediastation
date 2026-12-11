@@ -89,6 +89,9 @@
         once in the body of the if ($EdgeOnly) branch, and nowhere else (AST, Get-EdgeCallProblems). The same rule on short sources and on two copies of this script in memory (the main call removed, the main call
         in `if (-not $NoDesktop)`) finds the problems; a call in a catch, a finally, a function, a script block or a loop is one too. The rule reads where the calls stand, not the control flow: an exit, a return or a throw before the main call is not found. `edge-only-runs-the-seven-cases` (ticket 4.20): a child of this edition
         with -EdgeOnly and the real headless Edge ends with 0, prints `CASE PASS <case>` for each of the 7 names (and no other CASE line) and the line `All module cases passed.`; with no msedge.exe it is a FAIL.
+        `edge-start-drops-compat-layer` (ticket 4.25, not with -EdgeOnly): the Edge cases start their Edge with the function Start-HeadlessEdgeProcess, which gives the child the environment of this process without
+        __COMPAT_LAYER (with it msedge.exe starts itself again and the first process ends with code 0) and does not change the environment of this process. The case sets __COMPAT_LAYER and MS_COMPAT_PROBE,
+        starts a script of this edition in place of Edge through that function, and passes when the script sees no __COMPAT_LAYER and sees MS_COMPAT_PROBE, and this process still has the value. No Edge starts.
       - `select-cdp-page-target-*` (ticket 4.6, DW-409; the table since ticket 4.21): Select-CdpPageTarget on each row of tools/fixtures/cdp-targets.json, the table that tools/cdp.test.mjs
         runs on selectPageTarget. `select-cdp-page-target-<name of the row>`: a row with `expect` gives the target of that id, with its webSocketDebuggerUrl; a row with `error` gives no
         target and an error whose message holds that text. `select-cdp-page-target-table`: the file reads, it has a row, the names are unique and match ^[a-z0-9-]+$, each row has `targets`
@@ -354,9 +357,18 @@ function Wait-DevToolsActivePort {
 }
 
 function Start-HeadlessEdgeProcess {
-    # Starts the headless Edge of the Edge cases and returns its process.
+    # Starts the headless Edge of the Edge cases and returns its process. The child gets the environment of this process without __COMPAT_LAYER (ticket 4.25): with that variable
+    # msedge.exe starts itself again and the first process ends with code 0, so the process returned here would not be the browser. The environment of this process does not change.
+    # ProcessStartInfo, because Start-Process of Windows PowerShell 5.1 has no parameter for the environment. The arguments are joined with a space, as Start-Process joins them.
     param([string]$FilePath, [string[]]$ArgumentList)
-    return (Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -PassThru -WindowStyle Hidden)
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $FilePath
+    $startInfo.Arguments = $ArgumentList -join ' '
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    # The dictionary has no case in its names, and Remove of a name that is not there does nothing.
+    $startInfo.EnvironmentVariables.Remove('__COMPAT_LAYER')
+    return [System.Diagnostics.Process]::Start($startInfo)
 }
 
 function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser (the 7 cases of $edgeHeadlessCases): Edge without a window on a port of its own choice (--remote-debugging-port=0, read from
