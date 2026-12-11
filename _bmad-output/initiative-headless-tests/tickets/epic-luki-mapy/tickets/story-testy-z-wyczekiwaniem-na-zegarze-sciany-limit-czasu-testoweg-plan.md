@@ -3,8 +3,8 @@ title: 'Testy z wyczekiwaniem na zegarze ściany: limit czasu testowego (DW-463)
 type: chore
 ticket: '2'
 created: '2026-12-11'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '8041c296a50c8eb8866b9042018e8f1015d47fab'
 route: full
 route_source: pinned
 risk: medium
@@ -80,20 +80,20 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] Zapisz `baseline_revision` (pełny SHA z `git rev-parse HEAD`) przed pierwszą zmianą kodu.
-- [ ] `tests/MediaStation.Core.Tests/TestWait.cs` (nowy, nazwa do wyboru Deva) -- jedna stała strażnika zawieszenia (30 s) i wspólne pętle: czekanie na zegarze ściany z szwem `Func<DateTime>` (wersja sync i async) oraz przesuwanie sztucznego zegara do limitu czasu sztucznego -- jedno miejsce limitu i jeden test ujemny na pętlę zamiast kopii w każdej klasie.
-- [ ] `tests/MediaStation.Core.Tests/TestWaitTests.cs` (nowy) -- testy ujemne wspólnych pętli: warunek `() => false` kończy pętlę ściany błędem przy szwie, który skacze ponad strażnika (test trwa < 1 s); pętla sztucznego zegara kończy się po `limit` czasu sztucznego i zegar przesunął się dokładnie o `limit`; pętla sztucznego zegara przesuwa cały odcinek na „wolnej maszynie” (szew skacze o 1 s na odczyt) -- wymaganie (2) ticketu.
-- [ ] `MoonlightHostTests.cs` -- `Wait` → strażnik 30 s (ze wspólnej stałej); `Rig.WaitLog`/`WaitPosted`/`WaitCompleted` i pętle `:492`, `:1414`, `:1804` przez wspólne pętle albo na stałej; `WaitLog_fails_when_the_wall_clock_of_the_rig_passes_its_limit`: skok szwu większy niż strażnik (nazwa testu bez zmian) -- DW-463 (do 19 s pod obciążeniem).
-- [ ] `BrowserHostTests.cs` -- `Wait` → strażnik 30 s; `Eventually` przez wspólną pętlę ściany -- DW-463; obejmuje wszystkie pomocniki rodziny, `WaitAsync(Wait)` i `.Stop.cs:170/175`.
-- [ ] `BrowserHostTests.Cdp.cs:339-343`, `BrowserHostTests.Restart.cs:358-362` -- pętla 40 kroków: przed każdym krokiem czekaj (strażnik ściany) na zarejestrowaną sondę hosta (`h.Time.HasTimerDueAt(now + 100 ms)`) albo na fakt, potem przesuń 100 ms; limit 4 s czasu sztucznego zostaje -- koniec pętli nie zależy od szybkości puli wątków.
-- [ ] `MoonlightAppModeLoopTests.cs`, `MoonlightQuitLoopTests.cs` -- `WaitFor` → wspólna pętla ściany (strażnik 30 s); `AdvanceUntil` → limit czasu sztucznego (domyślnie `MoonlightHostTests.Rig.AdvanceLimit`) -- DW-466, DW-434.
-- [ ] `MoonlightFailedStartLoopTests.cs`, `NativeAppLoopTests.cs` -- `WaitFor` → wspólna pętla ściany; w `AdvanceUntil(done, limit)` część po zamrożeniu zegara → strażnik 30 s; `NativeAppLoopTests.cs:37` → strażnik -- DW-434.
-- [ ] `NativeAppHostTests.cs` -- `Rig`: szew `WallClock`, `Wait` → strażnik 30 s dla `WaitLog`/`WaitPosted`/`WaitCompleted`/`ImagePathsEntered`; `AdvanceUntil(done, limit?)` z limitem czasu sztucznego (`AdvanceLimit` z najdłuższego budżetu hosta natywnego, zapisany w Implementation Notes); `ReleaseImagePaths.Wait` wg Code Map; nowy test ujemny `AdvanceUntil_fails_with_an_assertion_after_its_fake_time_limit` (nowa nazwa w tej klasie) -- DW-434.
-- [ ] `HostSessionRaceTests.cs` -- `NativeWorld.WaitStopInProgress` przez wspólną pętlę ściany -- DW-463.
-- [ ] `tools/check-checks-module.ps1` -- reguła czysta (funkcja w skrypcie) dla przypadku DW-470: dostaje odpowiedź nawigacji, rekordy holds i origin; zwraca problemy dla: braku odpowiedzi, pustego `errorText`, rekordu `hold` (albo dowolnego rekordu) o URL innego originu. Przypadek `fetch-interceptor-live-lets-another-origin-through` używa reguły zamiast `$otherMs -lt 1000` (`otherMs` zostaje tylko w szczegółach). Nowe przypadki czyste (nowe nazwy, np. `other-origin-rule-*`) dowodzą czerwieni: rekord `hold` innego originu, pusty `errorText`, brak odpowiedzi; jeden przypadek zielony: wolny NXDOMAIN bez rekordu -- DW-470, wymaganie (4).
-- [ ] Biegi pod obciążeniem (komenda w Verification), 5 biegów, wynik i czasy w Implementation Notes; gdy pozostawiona granica (macierz, ostatni wiersz) jest czerwona, popraw ją wg macierzy i powtórz 5 biegów.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-463, DW-466, DW-470, DW-434: `status: done` z datą dnia zmiany (format `YYYY-MM-DD`, jak `done 2026-12-04` w DW-420) i linia `Update` z tą datą, `(auto), Dev 5.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ...` z commitem i wynikiem; nowy wpis `### DW-NEW-5.2-1: ...` (severity low, owner `backlog`) z listą miejsc poza zakresem z Code Map -- zamyka część „sprawdzić inne klasy” z DW-463.
-- [ ] W Implementation Notes: lista przejrzanych miejsc (zmienione / zostawione z powodem / delegacja do pomocnika z testem ujemnym) i wynik grepu z Verification.
+- [x] Zapisz `baseline_revision` (pełny SHA z `git rev-parse HEAD`) przed pierwszą zmianą kodu.
+- [x] `tests/MediaStation.Core.Tests/TestWait.cs` (nowy, nazwa do wyboru Deva) -- jedna stała strażnika zawieszenia (30 s) i wspólne pętle: czekanie na zegarze ściany z szwem `Func<DateTime>` (wersja sync i async) oraz przesuwanie sztucznego zegara do limitu czasu sztucznego -- jedno miejsce limitu i jeden test ujemny na pętlę zamiast kopii w każdej klasie.
+- [x] `tests/MediaStation.Core.Tests/TestWaitTests.cs` (nowy) -- testy ujemne wspólnych pętli: warunek `() => false` kończy pętlę ściany błędem przy szwie, który skacze ponad strażnika (test trwa < 1 s); pętla sztucznego zegara kończy się po `limit` czasu sztucznego i zegar przesunął się dokładnie o `limit`; pętla sztucznego zegara przesuwa cały odcinek na „wolnej maszynie” (szew skacze o 1 s na odczyt) -- wymaganie (2) ticketu.
+- [x] `MoonlightHostTests.cs` -- `Wait` → strażnik 30 s (ze wspólnej stałej); `Rig.WaitLog`/`WaitPosted`/`WaitCompleted` i pętle `:492`, `:1414`, `:1804` przez wspólne pętle albo na stałej; `WaitLog_fails_when_the_wall_clock_of_the_rig_passes_its_limit`: skok szwu większy niż strażnik (nazwa testu bez zmian) -- DW-463 (do 19 s pod obciążeniem).
+- [x] `BrowserHostTests.cs` -- `Wait` → strażnik 30 s; `Eventually` przez wspólną pętlę ściany -- DW-463; obejmuje wszystkie pomocniki rodziny, `WaitAsync(Wait)` i `.Stop.cs:170/175`.
+- [x] `BrowserHostTests.Cdp.cs:339-343`, `BrowserHostTests.Restart.cs:358-362` -- pętla 40 kroków: przed każdym krokiem czekaj (strażnik ściany) na zarejestrowaną sondę hosta (`h.Time.HasTimerDueAt(now + 100 ms)`) albo na fakt, potem przesuń 100 ms; limit 4 s czasu sztucznego zostaje -- koniec pętli nie zależy od szybkości puli wątków.
+- [x] `MoonlightAppModeLoopTests.cs`, `MoonlightQuitLoopTests.cs` -- `WaitFor` → wspólna pętla ściany (strażnik 30 s); `AdvanceUntil` → limit czasu sztucznego (domyślnie `MoonlightHostTests.Rig.AdvanceLimit`) -- DW-466, DW-434.
+- [x] `MoonlightFailedStartLoopTests.cs`, `NativeAppLoopTests.cs` -- `WaitFor` → wspólna pętla ściany; w `AdvanceUntil(done, limit)` część po zamrożeniu zegara → strażnik 30 s; `NativeAppLoopTests.cs:37` → strażnik -- DW-434.
+- [x] `NativeAppHostTests.cs` -- `Rig`: szew `WallClock`, `Wait` → strażnik 30 s dla `WaitLog`/`WaitPosted`/`WaitCompleted`/`ImagePathsEntered`; `AdvanceUntil(done, limit?)` z limitem czasu sztucznego (`AdvanceLimit` z najdłuższego budżetu hosta natywnego, zapisany w Implementation Notes); `ReleaseImagePaths.Wait` wg Code Map; nowy test ujemny `AdvanceUntil_fails_with_an_assertion_after_its_fake_time_limit` (nowa nazwa w tej klasie) -- DW-434.
+- [x] `HostSessionRaceTests.cs` -- `NativeWorld.WaitStopInProgress` przez wspólną pętlę ściany -- DW-463.
+- [x] `tools/check-checks-module.ps1` -- reguła czysta (funkcja w skrypcie) dla przypadku DW-470: dostaje odpowiedź nawigacji, rekordy holds i origin; zwraca problemy dla: braku odpowiedzi, pustego `errorText`, rekordu `hold` (albo dowolnego rekordu) o URL innego originu. Przypadek `fetch-interceptor-live-lets-another-origin-through` używa reguły zamiast `$otherMs -lt 1000` (`otherMs` zostaje tylko w szczegółach). Nowe przypadki czyste (nowe nazwy, np. `other-origin-rule-*`) dowodzą czerwieni: rekord `hold` innego originu, pusty `errorText`, brak odpowiedzi; jeden przypadek zielony: wolny NXDOMAIN bez rekordu -- DW-470, wymaganie (4).
+- [x] Biegi pod obciążeniem (komenda w Verification), 5 biegów, wynik i czasy w Implementation Notes; gdy pozostawiona granica (macierz, ostatni wiersz) jest czerwona, popraw ją wg macierzy i powtórz 5 biegów.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-463, DW-466, DW-470, DW-434: `status: done` z datą dnia zmiany (format `YYYY-MM-DD`, jak `done 2026-12-04` w DW-420) i linia `Update` z tą datą, `(auto), Dev 5.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ...` z commitem i wynikiem; nowy wpis `### DW-NEW-5.2-1: ...` (severity low, owner `backlog`) z listą miejsc poza zakresem z Code Map -- zamyka część „sprawdzić inne klasy” z DW-463.
+- [x] W Implementation Notes: lista przejrzanych miejsc (zmienione / zostawione z powodem / delegacja do pomocnika z testem ujemnym) i wynik grepu z Verification.
 
 **Acceptance Criteria:**
 - Given gałąź po zmianie, when `rg` z Verification przeszukuje zmienione pliki, then w zmienionych miejscach nie ma limitu zegara ściany krótszego niż 30 s, a każde trafienie to wspólna stała strażnika albo miejsce z listy „zostawione z powodem”.
@@ -104,6 +104,47 @@ deferred: []
 - Given `deferred-work.md`, when Dev kończy, then DW-463, DW-466, DW-470 i DW-434 mają `status: done` i linię `Update` z wynikiem, a `DW-NEW-5.2-1` istnieje.
 
 ## Implementation Notes
+
+Dev 5.2, 2026-12-11 (auto), ran on ALDER (B760 Pro RS/D4, Windows 11 Home, 20 rdzeni logicznych). Commit kodu: `4dbdaca5bd71701854297f4817edde5983b8d1d6` (baza `8041c296a50c8eb8866b9042018e8f1015d47fab`).
+
+**Co powstało.** `tests/MediaStation.Core.Tests/TestWait.cs`: stała `HangGuard` (30 s, jedno miejsce limitu zegara ściany), `FakeStep` (100 ms) i pięć pętli: `UntilAsync` i `Until` (czekanie na pracę wątków, szew `Func<DateTime>`), `AdvanceUntilAsync` i `AdvanceUntil` (limit czasu sztucznego, wzór `Rig.AdvanceUntil` z DW-420), `AdvanceUntilLimit` (zegar staje przed limitem, potem tylko strażnik ściany; dla klas, które muszą zatrzymać zegar przed terminem `Starting`). `TestWaitTests.cs`: 8 testów ujemnych (nowe nazwy).
+
+**Decyzje (auto).**
+- Pętle klas `*LoopTests` kończą się teraz `Assert.Fail` (`FailException`) zamiast `TimeoutException`; żaden test nie łapie `TimeoutException` (grep).
+- `NativeAppHostTests.Rig.AdvanceLimit` = 1 min czasu sztucznego: 3 × najdłuższy budżet hosta natywnego (okno 20 s, `HostWindow.Timeout` obcina do 20 s; zatrzymanie 5 s + 5 s). Moonlight zostaje przy 2 min (`Rig.AdvanceLimit`).
+- `NativeAppHostTests.Rig` dostał szew `WallClock` (jak Moonlight) i `AdvanceUntil(done, limit?)`; `HostSessionRaceTests.NativeWorld.WaitStopInProgress` używa tego szwu.
+- `ReleaseImagePaths.Wait(Wait)` w szwie i `ReleaseProcessListing.Wait(Wait)`: każdy test, który blokuje szew, zwalnia go jawnie (`NativeAppHostTests` `:694`, `:716`; `NativeAppLoopTests` `:41` i `Dispose`; `MoonlightHostTests` `:2196`), więc strażnik 30 s działa tylko przy awarii testu.
+- Pętle 40 kroków (`BrowserHostTests.Cdp.cs`, `.Restart.cs`): przed każdym krokiem 100 ms test czeka (`Eventually`, strażnik 30 s) na timer hosta na `now + 100 ms` (`HasTimerDueAt`) albo na fakt; limit 40 kroków = 4 s czasu sztucznego zostaje.
+- `WaitLog_fails_when_the_wall_clock_of_the_rig_passes_its_limit`: skok szwu = `Wait + 1 s` (nie stałe 30 s), więc test zależy od strażnika, nie od liczby.
+
+**Lista przejrzanych miejsc.**
+- Zmienione, limit ściany ≥ 30 s z jednej stałej: `BrowserHostTests.Wait` i `Eventually` (z nimi `Harness.WaitPosted/WaitSessionReady/WaitLog`, `J4Pump.Feed`, `Drop`, `Adopt`, `StepToAttempt`, pomocniki `.DocumentReload`, `.Transport`, `.Osk`, `.Pause`, `.Smoke`, `.AdoptionProbe`, `.ForeignDocument`, `.Renew`, `.TrustedKeys`, `.Restart`), `WaitAsync(Wait, Ct)` (`.Cdp.cs:99`, `.Reconnect.cs:566-567`, `.Smoke.cs` 11 miejsc) i `Wait(Wait, Ct)` (`.Stop.cs:170`, `:175`); `MoonlightHostTests` (`Wait`, `Rig.WaitLog/WaitPosted/WaitCompleted`, `SpinUntil`, odczyt widoczności, `ProbeAndSettle`, `ProcessListingEntered/ReleaseProcessListing`); `NativeAppHostTests` (`Rig.WaitLog/WaitPosted/WaitCompleted`, `ImagePathsEntered`, `ReleaseImagePaths`); `HostSessionRaceTests.NativeWorld.WaitStopInProgress`; `MoonlightAppModeLoopTests`, `MoonlightQuitLoopTests`, `MoonlightFailedStartLoopTests`, `NativeAppLoopTests` (`WaitFor`, `AdvanceUntil`, `ImagePathsEntered.Wait`).
+- Zmienione na limit czasu sztucznego: `MoonlightHostTests.Rig.AdvanceUntil` (deleguje do `TestWait`), `NativeAppHostTests.Rig.AdvanceUntil`, `Fixture.AdvanceUntil` w `MoonlightAppModeLoopTests` i `MoonlightQuitLoopTests`; `AdvanceUntilLimit` w `MoonlightFailedStartLoopTests` i `NativeAppLoopTests` (część ściany = strażnik 30 s).
+- Zostawione z powodem: `BrowserHostTests.Reconnect.cs:527-532` (`< 1 s`, dowód odrzucenia bez łączenia: zachowanie produktu, zielone w 5 biegach pod obciążeniem); `BrowserHostTests.Cdp.cs:221-227` (`CancelAfter(1 s)` i `< 8 s`, dowód, że łączenie respektuje anulowanie; zielone pod obciążeniem); `BrowserHostTests.Reconnect.cs:543` (`CancelAfter(5 s)` przerywa tylko próbę połączenia z zamkniętym portem; wynik `null` jest taki sam z anulowaniem i bez); stałe `Task.Delay(20-300)` po `Settled` i w `Thread.Sleep(200)` to czas ustalania, nie limity; `Task.Delay(Timeout.InfiniteTimeSpan, token)` to wstrzymanie fałszywego łącznika; asercje na czasie sztucznym (`Elapsed < X` po `Time.GetUtcNow()`) bez zmian (zachowanie produktu).
+- Poza zakresem (lista w `DW-NEW-5.2-1`, severity low): `MediaStation.App.Tests` (7 plików) i `OrchestratorLoopTests.cs:2188`, `OrchestratorLoopAdoptionWindowTests.cs:21`, `SupervisorRunTests.cs:522`.
+
+**Wynik grepu z Verification** (`rg` na zmienionych plikach, wzór `UtcNow\s*\+|UtcNow\.Add(Seconds|Milliseconds)|FromSeconds\((1?\d|2\d)\)`): każde trafienie to albo wartość czasu sztucznego (`Time.Advance`, `AdvanceFor`, konstruktor `Rig`, asercje `Elapsed`), albo miejsce „zostawione z powodem” powyżej, albo `TimeSpan.FromSeconds(1)` jako skok szwu lub limit testu ujemnego w `TestWaitTests`/`MoonlightHostTests`/`NativeAppHostTests`. Limit zegara ściany wspólnych pętli to `now() + HangGuard` w `TestWait.cs` (30 s). Żaden limit zegara ściany w zmienionych miejscach nie jest krótszy niż 30 s. Dodatkowy grep zegara ściany (`DateTime.UtcNow|CancelAfter|.Wait(|WaitAsync(|Thread.Sleep|Task.Delay(`) potwierdza listę wyżej.
+
+**Mapa wymagań macierzy I/O na testy.**
+- Wolna maszyna, warunek się spełnia: 5 biegów pod obciążeniem (niżej).
+- Pomocnik sztucznego zegara, warunek nigdy: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `AdvanceUntil_fails_...`, `MoonlightHostTests.AdvanceUntil_fails_with_an_assertion_after_its_fake_time_limit`, `NativeAppHostTests.AdvanceUntil_fails_with_an_assertion_after_its_fake_time_limit`; `AdvanceUntilLimit_stops_the_clock_before_its_limit_and_fails_on_the_wall_clock_when_the_condition_never_holds` (klasy `FailedStart` i `NativeAppLoop`); `AdvanceUntil_moves_the_whole_span_on_a_slow_machine`.
+- Pomocnik zegara ściany, warunek nigdy: `TestWaitTests.UntilAsync_fails_with_the_name_of_the_condition_when_the_wall_clock_passes_the_guard`, `Until_fails_...`, `MoonlightHostTests.WaitLog_fails_when_the_wall_clock_of_the_rig_passes_its_limit`, `NativeAppHostTests.WaitPosted_fails_when_the_wall_clock_of_the_rig_passes_its_limit`; wszystkie pomocniki rodziny delegują do `TestWait.UntilAsync`/`Until`.
+- DW-470: `other-origin-rule-accepts-a-slow-name-lookup` (zielony), `other-origin-rule-refuses-a-held-request`, `-a-continued-request`, `-an-empty-error-text`, `-no-answer` (czerwień dla wstrzymanego żądania, odpowiedzi bez błędu i braku odpowiedzi).
+- Górne granice produktu (`Reconnect.cs:532`, `Cdp.cs:227`): zielone w 5 biegach pod obciążeniem, bez zmian.
+
+**Biegi pod obciążeniem** (40 procesów `pwsh` z pustą pętlą, komenda z Verification, commit `4dbdaca5`, filtr klas z ticketu; logi `%TEMP%\mediastation-briefs\5.2-dev-load-<k>.log`):
+
+| Bieg | Kod | Czas | Testy | Czerwone |
+|------|-----|------|-------|----------|
+| 1 | 0 | 105 s | 1191 | 0 |
+| 2 | 0 | 108 s | 1191 | 0 |
+| 3 | 0 | 104 s | 1191 | 0 |
+| 4 | 0 | 105 s | 1191 | 0 |
+| 5 | 0 | 104 s | 1191 | 0 |
+
+Bez obciążenia ten sam filtr: kod 0, 102 s, 1191 testów (`5.2-dev-test-1.log`). Pełny `dotnet test --filter "Category!=Desktop"`: kod 0, 191 s, `5.2-dev-test-2.log` (6387 testów w ostatnim podsumowaniu, 0 czerwonych). Czerwone testy: brak.
+
+**Zaskoczenia.** (1) Pierwsza próba konwersji nowych plików na CRLF zapisała puste pliki `TestWait.cs` i `TestWaitTests.cs` w korzeniu worktree (zła ścieżka robocza .NET); usunięte przed commitem, commit ich nie zawiera. (2) `tools/check-checks-module.ps1` nie wymaga zmiany listy przypadków: nowe przypadki reguły mają nowe nazwy poza `$edgeHeadlessCases`.
 
 ## Plan Change Log
 
