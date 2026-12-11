@@ -16,8 +16,14 @@
     The Epic Lead and the Ticket Lead both run it; a second run is a no-op. A run that meets a concurrent one (a git lock) reads
     the state again, up to 3 times.
 
-    Output: `HEAD before: <sha> <subject>`, `HEAD now: <sha> <subject>`, and a last line `BASE OK <sha>` or `BASE REFUSED: <reason>`
-    or `BASE ERROR: <reason>`.
+    When the worktree is on the base, the script also copies the git-ignored `_bmad/custom/config.user.toml` (the active
+    initiative of BMad) from the main checkout when the worktree has none. Without it `tickets.py find` in the worktree stops with
+    "no active initiative" (retro of epic-kontrakt-strony-headless, P2). It never replaces a file that is there, and it copies
+    nothing on a refusal or an error. A failed copy gives a `CONFIG WARN` line and does not change the exit code.
+
+    Output: `HEAD before: <sha> <subject>`, `HEAD now: <sha> <subject>`, on exit 0 one `CONFIG ...` line (`CONFIG copied`,
+    `CONFIG present`, `CONFIG none in the main checkout` or `CONFIG WARN: <reason>`), and a last line `BASE OK <sha>` or
+    `BASE REFUSED: <reason>` or `BASE ERROR: <reason>`.
     Exit codes: 0 = the worktree is on the base; 1 = refused, nothing changed; 2 = usage error (no such worktree or base, git failed).
     Windows PowerShell 5.1 and PowerShell 7.
 
@@ -60,6 +66,23 @@ function Get-CommitLine {
     return ($r.Out -join ' ')
 }
 
+function Sync-UserConfig {
+    # Copies _bmad/custom/config.user.toml from the main checkout into the worktree when the worktree has none. Prints one CONFIG line.
+    param([string]$Path, [string]$CommonDir)
+    $rel = '_bmad\custom\config.user.toml'
+    $target = Join-Path $Path $rel
+    if (Test-Path -LiteralPath $target -PathType Leaf) { Write-Host "CONFIG present $target"; return }
+    if ((Split-Path -Leaf $CommonDir) -ne '.git') { Write-Host "CONFIG WARN: no main checkout for git dir '$CommonDir'"; return }
+    $source = Join-Path (Split-Path -Parent $CommonDir) $rel
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { Write-Host "CONFIG none in the main checkout ($source)"; return }
+    try {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $target) -ErrorAction Stop | Out-Null
+        Copy-Item -LiteralPath $source -Destination $target -ErrorAction Stop
+        Write-Host "CONFIG copied $target from $source"
+    }
+    catch { Write-Host "CONFIG WARN: could not copy $source to ${target}: $_" }
+}
+
 function Invoke-EnsureWorktreeBase {
     # The script's work; returns the exit code. Prints its lines with Write-Host.
     param([string]$Path, [string]$BaseRef)
@@ -77,6 +100,7 @@ function Invoke-EnsureWorktreeBase {
         Write-Host "BASE REFUSED: '$Path' is the main checkout, not a linked worktree"
         return 1
     }
+    $commonDir = $top.Out[1].Trim()
     $baseRes = Invoke-Git $Path @('rev-parse', '--verify', '--quiet', "$BaseRef^{commit}")
     if ($baseRes.Code -ne 0 -or $baseRes.Out.Count -lt 1) {
         Write-Host "BASE ERROR: base '$BaseRef' is not a commit"
@@ -99,6 +123,7 @@ function Invoke-EnsureWorktreeBase {
 
         if ($head -eq $baseSha) {
             Write-Host "HEAD now: $(Get-CommitLine $Path $head)"
+            Sync-UserConfig $Path $commonDir
             Write-Host "BASE OK $baseSha"
             return 0
         }
@@ -106,6 +131,7 @@ function Invoke-EnsureWorktreeBase {
         if ($baseInHead -eq 0) {
             $own = (Invoke-Git $Path @('rev-list', '--count', "$baseSha..$head")).Out -join ''
             Write-Host "HEAD now: $(Get-CommitLine $Path $head)"
+            Sync-UserConfig $Path $commonDir
             Write-Host "BASE OK $baseSha (the branch has $own own commit(s) on the base; not moved)"
             return 0
         }
@@ -131,6 +157,7 @@ function Invoke-EnsureWorktreeBase {
             $now = (Invoke-Git $Path @('rev-parse', 'HEAD')).Out -join ''
             if ($now.Trim() -eq $baseSha) {
                 Write-Host "HEAD now: $(Get-CommitLine $Path $baseSha)"
+                Sync-UserConfig $Path $commonDir
                 Write-Host "BASE OK $baseSha (moved from $before)"
                 return 0
             }
@@ -212,6 +239,24 @@ function Invoke-SelfTest {
 
         $code = Invoke-EnsureWorktreeBase (Join-Path $root 'missing') 'master'
         Check 'missing worktree is an error' 2 $code $true
+
+        # The git-ignored config.user.toml of the main checkout (retro of epic-kontrakt-strony-headless, P2).
+        $cfgRel = '_bmad\custom\config.user.toml'
+        Check 'no config in the main checkout copies nothing' 0 0 (-not (Test-Path -LiteralPath (Join-Path $old $cfgRel)))
+        Add-Content -LiteralPath (Join-Path $repo '.git\info\exclude') -Value '_bmad/custom/config.user.toml' -Encoding ASCII
+        New-Item -ItemType Directory -Force -Path (Join-Path $repo '_bmad\custom') | Out-Null
+        Set-Content -LiteralPath (Join-Path $repo $cfgRel) -Value 'main config' -Encoding ASCII
+        $cfg = New-Wt 'cfg' $c1
+        $code = Invoke-EnsureWorktreeBase $cfg 'master'
+        $copied = Join-Path $cfg $cfgRel
+        Check 'missing config is copied from the main checkout' 0 $code (((Head-Of $cfg) -eq $c2) -and (Test-Path -LiteralPath $copied) -and ((Get-Content -LiteralPath $copied -Raw).Trim() -eq 'main config'))
+        Set-Content -LiteralPath $copied -Value 'own config' -Encoding ASCII
+        $code = Invoke-EnsureWorktreeBase $cfg 'master'
+        Check 'config of the worktree is kept' 0 $code ((Get-Content -LiteralPath $copied -Raw).Trim() -eq 'own config')
+        $cfgDirty = New-Wt 'cfgdirty' $c1
+        Set-Content -LiteralPath (Join-Path $cfgDirty 'new.txt') -Value 'x' -Encoding ASCII
+        $code = Invoke-EnsureWorktreeBase $cfgDirty 'master'
+        Check 'refused worktree gets no config' 1 $code (-not (Test-Path -LiteralPath (Join-Path $cfgDirty $cfgRel)))
     }
     catch {
         Write-Host "FAIL setup: $_"
