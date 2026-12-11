@@ -5021,7 +5021,7 @@ reason: Runtime uznaje element o szerokości 0 za niewidoczny, więc pierścień
 owner: Epic Lead (do przypisania)
 status: open
 
-### DW-NEW-4.23-1: Test `A_closed_port_is_a_network_error` pada, gdy inny proces zajmie port przed konstruktorem testu.
+### DW-474: Test `A_closed_port_is_a_network_error` pada, gdy inny proces zajmie port przed konstruktorem testu.
 origin: budowa 4.23, 2026-12-11 (auto), Ticket Lead; ran on ALDER (B760 Pro RS/D4)
 location: `MediaStation.App.Tests.HttpUpdateTransportTests`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-harness-l3-pokrycie-z-plikow-otwartych-i-zdjecie-metryk-po-o-plan.md` (Wynik dev)

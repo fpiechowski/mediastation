@@ -16,7 +16,7 @@ followup_review_recommended: false
 context: []
 warnings: [multiple-goals]
 deferred:
-  - id: DW-NEW-4.23-1
+  - id: DW-474
     summary: 'Niestabilny test A_closed_port_is_a_network_error (zajęty port)'
     evidence: '4.23-dev-test-4.log'
     location: 'MediaStation.App.Tests.HttpUpdateTransportTests'
@@ -96,7 +96,7 @@ deferred:
 - `fixtureCase` testuje drugi przypadek D8 przez zastępczy `it` (`vi.doMock('vitest')`, `vi.resetModules`): bez tego cofnięcie wywołania `runFixtureCase` w `fixtureCase` nie dawało czerwieni. Ta sama kontrola sprawdza wiersz macierzy o `MS_FIXTURE_DIR` i `reads`. Bez nowej opcji w API.
 - Niespodzianka: czerwone przypadki `netflix-detail` zmieniają się z biegu na bieg (`## Verification`, „Wynik dev”). Zawsze ta sama asercja i te same liczby (pierścień na `add-to-my-list`, `top 571`, okno 746×483), także przed zmianą kodu i w bramce merge'a 4.20 na `master` o 09:18 (`4.20-merge-gate-2.log`). Ten ticket ich nie naprawia.
 - Sesja Plan pracowała w tym worktree jeszcze po starcie dev (commit `a083e9af`, baza bez `__COMPAT_LAYER`); jej bieg `test:edge` i mój bieg bazy (`4.23-dev-test-1.log`) szły równolegle. Zostawiła w korzeniu pusty plik `moves` (09:20:08, przekierowanie z nazwy testu); usunąłem go.
-- Dev próba 2 (2026-12-11, ALDER), polecenie Epic Leada: `git merge master` (`c237ae5a`, z 4.20 i 4.26) do gałęzi, commit scalenia `876ec9bf9fa1de10b6de18c67440103ef82b0951`. Dwa konflikty: `harness.edge.test.ts` (nasz `withVariable` i pomocniki 4.26 `SHEET_AT_BODY_PROBE`, `delaySheet` w tym samym miejscu; zostały oba) i `deferred-work.md` (DW-473 z `master` bez zmian, po nim DW-NEW-4.23-1). Poprawka 4.26 (skrypt po linku arkusza) i zmiany D8/D9 są w `harness.ts`; diff `harness.ts` i `harness.edge.test.ts` wobec `master` ma te same linie co przed scaleniem. Brak markerów konfliktu. Skrypt: `4.23-dev-2-resolve.mjs` w `mediastation-briefs\`. Nowego przejścia review nie uruchamiałem: scalenie nie zmienia kodu ticketu.
+- Dev próba 2 (2026-12-11, ALDER), polecenie Epic Leada: `git merge master` (`c237ae5a`, z 4.20 i 4.26) do gałęzi, commit scalenia `876ec9bf9fa1de10b6de18c67440103ef82b0951`. Dwa konflikty: `harness.edge.test.ts` (nasz `withVariable` i pomocniki 4.26 `SHEET_AT_BODY_PROBE`, `delaySheet` w tym samym miejscu; zostały oba) i `deferred-work.md` (DW-473 z `master` bez zmian, po nim DW-474). Poprawka 4.26 (skrypt po linku arkusza) i zmiany D8/D9 są w `harness.ts`; diff `harness.ts` i `harness.edge.test.ts` wobec `master` ma te same linie co przed scaleniem. Brak markerów konfliktu. Skrypt: `4.23-dev-2-resolve.mjs` w `mediastation-briefs\`. Nowego przejścia review nie uruchamiałem: scalenie nie zmienia kodu ticketu.
 
 ## Plan Change Log
 
@@ -208,7 +208,7 @@ Czas `npm-test-edge`: 165,0 s w bramce. Przed restartem 97,5 s (`4.22-merge-gate
 
 Kryteria: 2 i 3 spełnione (3 nowe przypadki zielone w każdym biegu). 1: 0 skipped, `passed` ≥ 107, ale czerwone przypadki nie zawsze są tymi z bazy. 4: `typecheck` i `npm test` spełnione; `dotnet test` 6377 w bramce, 1 czerwony w osobnym biegu. 5: nie spełnione (`GATE FAIL` na jednym przypadku czerwonym w bazie); decyduje Ticket Lead.
 
-- Decyzja Ticket Leada, 2026-12-11 (auto): kryteria 1 i 5 zostają niespełnione co do litery. Czerwone przypadki `netflix-detail` są w bazie, a ich właścicielem jest ticket 4.26. Bramki nie powtarzamy. Niestabilny test .NET: DW-NEW-4.23-1.
+- Decyzja Ticket Leada, 2026-12-11 (auto): kryteria 1 i 5 zostają niespełnione co do litery. Czerwone przypadki `netflix-detail` są w bazie, a ich właścicielem jest ticket 4.26. Bramki nie powtarzamy. Niestabilny test .NET: DW-474.
 - Nowy wynik (2026-12-11, po scaleniu 4.26): kryteria 1 i 5 są spełnione co do litery („Wynik po scaleniu `master`” niżej). Dwa wpisy wyżej opisują stan przed scaleniem.
 
 ### Wynik po scaleniu `master` (2026-12-11, ALDER, dev próba 2)
@@ -246,4 +246,4 @@ Kryteria: 1 spełnione (kod 0, 110 passed, 0 failed, 0 skipped). 2 i 3 spełnion
 - Follow-up review: `false` (poprawiony 1 wpis medium, 0 high).
 - Weryfikacja: tabela w `## Verification`, „Wynik dev”. `typecheck` 0; `npm test` 2477 passed; `test:edge` 108 passed, 1 failed; bramka: `GATE FAIL` tylko `npm-test-edge`, `CHECKS … deferred=0`. Żywe pozycje: `not-applicable`, powód `live checks off`.
 - Ryzyka i otwarte: (1) przypadki `netflix-detail` „ring not on a play” (okno 746×483) są czerwone po restarcie ALDER, także bez tej zmiany; który przypadek pada, zmienia się z biegu na bieg; blokuje to `GATE PASS` przy merge'u. (2) `HttpUpdateTransportTests.A_closed_port_is_a_network_error` raz padł na zajętym porcie; w bramce zielony. (3) Nowych wpisów DW brak; brak brakującego zapisu AD.
-- Nowy wynik, próba 2 (2026-12-11, ALDER): status zostaje `built`. `master` `c237ae5a` scalony do gałęzi (`876ec9bf`). `typecheck` 0; `npm test` 2477 passed; `test:edge` 110 passed, 0 failed, 0 skipped; bramka `-Ref 4.23-m`: `GATE PASS`. Ryzyko (1) wyżej usunął 4.26. Ryzyko (2) ma wpis DW-NEW-4.23-1 (dodał go Ticket Lead po zdaniu (3)). Szczegóły: `## Verification`, „Wynik po scaleniu `master`”. Żywe pozycje: `not-applicable`, powód `live checks off`.
+- Nowy wynik, próba 2 (2026-12-11, ALDER): status zostaje `built`. `master` `c237ae5a` scalony do gałęzi (`876ec9bf`). `typecheck` 0; `npm test` 2477 passed; `test:edge` 110 passed, 0 failed, 0 skipped; bramka `-Ref 4.23-m`: `GATE PASS`. Ryzyko (1) wyżej usunął 4.26. Ryzyko (2) ma wpis DW-474 (dodał go Ticket Lead po zdaniu (3)). Szczegóły: `## Verification`, „Wynik po scaleniu `master`”. Żywe pozycje: `not-applicable`, powód `live checks off`.
