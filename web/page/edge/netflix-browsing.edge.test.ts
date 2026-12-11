@@ -1,5 +1,5 @@
 // L3 cases of the browsing screens of the Netflix driver (AD-19, ticket 4.9): `profiles`, `browse`, `browse-progress-row`, `search` and `login`
-// on the cleaned fixtures, in a real headless Edge, through the transport of the host. The file is outside `tsc` (see harness.ts). Run by
+// on the cleaned fixtures, in a real headless Edge, through the transport of the host. The file is checked by `tsc -p tsconfig.edge.json` (see harness.ts). Run by
 // `npm run test:edge`; none of the cases skips.
 //
 // Every case asserts the behaviour that holds on every cleaned dump of its screen (AD-19, "an L3 case does not depend on the content of a

@@ -12,7 +12,7 @@
 // The measures are the ones of `Get-LayoutProblems` (the same texts, the same tolerance of 0.5 px). They compare the two tiles with each other
 // and do not hold a pixel value: a number depends on the font and on the version of Edge. What the case does not check: the real transport,
 // DRM, the focus of the Windows window, the Shell at another size of the window (all live checks, not run here).
-// The file is outside `tsc` (see harness.ts). Run by `npm run test:edge`; the cases do not skip: a missing build fails with its command.
+// The file is checked by `tsc -p tsconfig.edge.json` (see harness.ts). Run by `npm run test:edge`; the cases do not skip: a missing build fails with its command.
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -2,7 +2,7 @@
 // through the transport of the host. The model is the one of the L2 tests (`player-model.fixture.ts`): the test builds that module with esbuild into a
 // script and registers it with `Page.addScriptToEvaluateOnNewDocument` before `openFixture`, so it runs before the bundle and sets `window.netflix`.
 // Only the code comes from that script; the data of the call (`show`, `movie` and the ids) come from the import of the same module in this file, so
-// no second copy of a value exists. The file is outside `tsc` (see harness.ts). Run by `npm run test:edge`; none of the cases skips.
+// no second copy of a value exists. The file is checked by `tsc -p tsconfig.edge.json` (see harness.ts). Run by `npm run test:edge`; none of the cases skips.
 //
 // The page has no video stream (AD-19: the fixtures of `watch` run with no stream, and DRM stays a live check). The `<video>` of the fixture reports
 // `paused`, `readyState 0` and `NaN` as the duration, so the runtime sends no fact. The stimulus is the state of the element and the `playing` event,

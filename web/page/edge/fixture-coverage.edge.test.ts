@@ -1,4 +1,4 @@
-// L3 (AD-19, ticket 4.11): every file of `fixtures/screens.json` stands in at least one L3 case. No Edge starts here. The file is outside `tsc`
+// L3 (AD-19, ticket 4.11): every file of `fixtures/screens.json` stands in at least one L3 case. No Edge starts here. The file is checked by `tsc -p tsconfig.edge.json`
 // (see harness.ts). Run by `npm run test:edge`.
 //
 // The cases of the Edge test files are collected, not run: `collect-fixture-cases.mjs` (a child of Node in `web/`) lists them with the files in

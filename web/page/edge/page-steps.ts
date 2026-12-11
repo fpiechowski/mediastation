@@ -1,5 +1,5 @@
 // Steps of the L3 cases that are not the business of one screen (AD-19, ticket 4.9): the state of the ring, an `action` and a `back` like the
-// host sends them, the clock of the page and the rest of its animations. The file is outside `tsc` (see harness.ts). Every step waits for an
+// host sends them, the clock of the page and the rest of its animations. The file is checked by `tsc -p tsconfig.edge.json` (see harness.ts). Every step waits for an
 // event or for a state with an upper limit, never for a fixed time as the condition (DW-463).
 import type { EdgeRun, PageMessage } from './harness';
 

@@ -1,6 +1,6 @@
 // L3 cases of the player screen of the Netflix driver (AD-19, ticket 4.16): `watch` on the nine cleaned fixtures of the player (the bar, the panels of
 // the speed, the episodes and the volume, the prompts and the overlays), in a real headless Edge, through the transport of the host. The panel of audio
-// and subtitles has its cases in `netflix-detail.edge.test.ts` (ticket 10). The file is outside `tsc` (see harness.ts). Run by `npm run test:edge`;
+// and subtitles has its cases in `netflix-detail.edge.test.ts` (ticket 10). The file is checked by `tsc -p tsconfig.edge.json` (see harness.ts). Run by `npm run test:edge`;
 // none of the cases skips.
 //
 // Every case asserts the behaviour that holds on every cleaned dump of its screen (AD-19, "an L3 case does not depend on the content of a dump"):
@@ -48,11 +48,9 @@ const SPEED_ROOT = '[data-uia="watch-video-speed-controls"]';
 const SPEED_ITEM = '[data-uia^="playback-speed-item"]';
 const SPEED_ACTIVE = '[data-uia="playback-speed-item-active"]';
 const EPISODE_LIST = '[data-uia="episode-pane"]';
-const EPISODE_ROOT = '[data-uia="selector-episode"]';
 const EPISODE_ITEM = '[data-uia="episode-pane-item"]';
 const EPISODE_BACK = '[data-uia="episode-pane-back"]';
 const EPISODE_NOW = `${EPISODE_ITEM}:has([data-uia="episode-pane-item-now-playing"])`;
-const VOLUME_ROOT = '[data-uia="watch-video-volume-content"]';
 const SCRUBBER = '[data-uia="scrubber"]';
 
 // What each probe tells about the ringed element; the key of `matches` is the name of the case, the value is a selector of the driver.

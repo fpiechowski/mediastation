@@ -1,6 +1,6 @@
 // L3 cases of the screens `error` and `limit` of the Netflix driver and of the rule of the harness for a request under the origin of the service
 // (AD-19, ticket 4.11): the cleaned fixtures `error.html` and `limit.html` in a real headless Edge, through the transport of the host. The file is
-// outside `tsc` (see harness.ts). Run by `npm run test:edge`; none of the cases skips.
+// checked by `tsc -p tsconfig.edge.json` (see harness.ts). Run by `npm run test:edge`; none of the cases skips.
 //
 // Every case asserts the behaviour that holds on every cleaned dump of its screen (AD-19, "an L3 case does not depend on the content of a
 // dump"): the name and the `root` of the screen (the entry of `screens.json`), the driver selector that the ring stands on, the place of the ring
