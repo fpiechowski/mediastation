@@ -5011,3 +5011,12 @@ severity: low
 reason: Duplikaty: `countClicks` 3 razy, `expectRing`, `key` i `ringWhenSet` w `netflix-errors.edge.test.ts` obok wersji w `netflix-cases.ts` (inna semantyka limitu), `newRoot` 8 razy, `start` 5 razy; odczyt `DevToolsActivePort` 3 razy, szukanie `msedge.exe` 4 razy, `screens.json` w 3 miejscach. `launchEdge` to jedno domknięcie (start procesu, plik portu, CDP, bramka `Fetch`, dzieci, binding, klawisze, fixture'y, Shell, sprzątanie). Po wyczerpaniu budżetu `advancePageClock` czas wirtualny zostaje wstrzymany, więc oczekiwania strony skończyłyby się tylko limitem CDP z mylącym komunikatem (dziś `login.html` ich nie woła). Suity odtwarzania nie mają prefiksu `L3 <obszar>:`, a jedna skanuje tekst repo.
 owner: epic-luki-mapy (dodaje następne testy L3)
 status: open
+
+### DW-473: Nie wiadomo, czy na prawdziwym serwisie pierścień może wejść na `add-to-my-list`, gdy `play-button` w modalu nie ma jeszcze szerokości.
+origin: ticket 4.26, przegląd (step-04, intent-alignment), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/runtime/focus.ts` (`isInView`, wejście pierścienia), `web/page/runtime/screen.ts:87-99`, `web/page/drivers/netflix/driver.ts:39` (`ACTIONS`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-dwa-przypadki-l3-netflix-detail-sa-czerwone-na-alder-po-rest-plan.md`
+severity: medium (unverified)
+reason: Runtime uznaje element o szerokości 0 za niewidoczny, więc pierścień wchodzi na następną akcję i nie wraca na „Odtwórz”, gdy układ dojdzie bez zmiany DOM. W L3 dawał to arkusz fixture'u, który przychodził późno (usunięte w 4.26 w harnessie). Na serwisie OK dodałby wtedy tytuł do listy zamiast go włączyć. Rozstrzygnie obserwacja na żywym koncie (odbiór na UM760): otwarty modal i `/title/`, także na wolnym łączu, pierścień bez klawisza stoi na „Odtwórz”. Żywe checki są teraz wyłączone.
+owner: Epic Lead (do przypisania)
+status: open
