@@ -34,7 +34,7 @@ public class NativeAppLoopTests
         var rig = new NativeAppHostTests.Rig { BlockFirstImagePaths = true };
         rig.Adoptable(700);
         using var fixture = new Fixture(rig, startingTimeout: 30);
-        Assert.True(rig.ImagePathsEntered.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "the startup probe did not reach its snapshot");
+        Assert.True(rig.ImagePathsEntered.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken), "the startup probe did not reach its snapshot");
 
         fixture.Loop.Post(new LaunchApp(AppId));
         fixture.WaitForState(AppLifecycleState.Foreground);
@@ -124,16 +124,7 @@ public class NativeAppLoopTests
 
         public void WaitFor(Func<bool> condition, string what)
         {
-            var deadline = DateTime.UtcNow.AddSeconds(10);
-            while (!condition())
-            {
-                if (DateTime.UtcNow > deadline)
-                {
-                    throw new TimeoutException($"Timed out waiting for {what}; log: {string.Join(", ", _rig.Log.Messages())}.");
-                }
-
-                Thread.Sleep(5);
-            }
+            TestWait.Until(condition, () => $"Timed out waiting for {what}; log: {string.Join(", ", _rig.Log.Messages())}.");
         }
 
         /// <summary>
@@ -143,22 +134,7 @@ public class NativeAppLoopTests
         /// </summary>
         public void AdvanceUntil(Func<bool> done, TimeSpan limit)
         {
-            var deadline = DateTime.UtcNow.AddSeconds(20);
-            var step = TimeSpan.FromMilliseconds(100);
-            while (!done())
-            {
-                if (DateTime.UtcNow > deadline)
-                {
-                    throw new TimeoutException($"The condition did not hold; log: {string.Join(", ", _rig.Log.Messages())}.");
-                }
-
-                if (Elapsed + step < limit)
-                {
-                    _rig.Time.Advance(step);
-                }
-
-                Thread.Sleep(5);
-            }
+            TestWait.AdvanceUntilLimit(_rig.Time, _rig.Started, done, limit, () => $"log: {string.Join(", ", _rig.Log.Messages())}.");
         }
 
         public IReadOnlyList<LogEntry> WarningsAndErrors() => _rig.Log.Entries.Where(e => e.Level >= LogLevel.Warn).ToArray();

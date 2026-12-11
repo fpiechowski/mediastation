@@ -77,7 +77,7 @@
         service `slow-check` has the keys and values of tools/fixtures/slow-page-driver.manifest.json, which the unit test Check_slow_page_driver_fixture_parses reads with the real
         DriverManifest.Parse; compared after parsing, not byte for byte), `check-browser-arguments-match-source` (Get-CheckBrowserArguments equals the list evaluated from
         BrowserLaunch.BuildArguments in src/), `start-check-browser-refuses-*` (a profile outside the check's folder, a port of the user's apps.json, a listening port: it throws and
-        starts nothing; a profile with a `..` segment out of the folder too), `fetch-paused-action-*` (what the interceptor holds and what it continues), `fetch-hold-problems-*`,
+        starts nothing; a profile with a `..` segment out of the folder too), `fetch-paused-action-*` (what the interceptor holds and what it continues), `fetch-hold-problems-*`, `other-origin-rule-*` (the rule of the case `lets-another-origin-through`: events, no wall-clock bound; DW-470),
         `trust-problems-*`, `trust-snapshot-shape` (a real snapshot has the roots of LocalMachine\Root, each with a thumbprint and a subject) and `fetch-interceptor-live-*`
         (`holds-its-origin`, `lets-another-origin-through`, `holds-file`, `stopped`, `body-file-answers` (ticket 11.9: `-BodyFile` answers the held page with tools/fixtures/hotfix-standin.html), `cleanup`): Edge `--headless=new` on a port that Edge
         picks itself (`--remote-debugging-port=0`, the port is line 1 of the file DevToolsActivePort in the profile) and a profile under a temp folder of its own, the
@@ -215,6 +215,25 @@ function Report {
     param([string]$Name, [bool]$Ok, [string]$Detail = '')
     if ($Ok) { Write-CaseResult -Name $Name -Result PASS -Ledger $caseLedger }
     else { $script:failures++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
+}
+
+function Get-OtherOriginProblems {
+    # The rule of the case `fetch-interceptor-live-lets-another-origin-through` (DW-470): a navigation to an origin the interceptor does not watch ends with an answer of the browser that carries an
+    # error (the host does not exist), and the interceptor holds nothing of that origin (no line of -Holds with its url). It looks at events, never at the wall clock: a slow name lookup (NXDOMAIN)
+    # is no problem, a request that the interceptor held is (it ends with no error or with no answer at all). Pure: -Reply is the reply to Page.navigate (or $null), -Holds the lines of the holds file.
+    param([object]$Reply, [object[]]$Holds, [string]$Origin)
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($null -eq $Reply) { $problems.Add("no answer to the navigation to $Origin") }
+    elseif ([string]::IsNullOrEmpty([string]$Reply.result.errorText)) { $problems.Add("the navigation to $Origin ended with no error: the request was answered, not let through to a missing host") }
+    $wanted = $null
+    [void][Uri]::TryCreate($Origin, [UriKind]::Absolute, [ref]$wanted)
+    foreach ($hold in @($Holds | Where-Object { $null -ne $_ })) {
+        $uri = $null
+        if ($null -ne $wanted -and [Uri]::TryCreate([string]$hold.url, [UriKind]::Absolute, [ref]$uri) -and $uri.Scheme -ieq $wanted.Scheme -and $uri.Host -ieq $wanted.Host -and $uri.Port -eq $wanted.Port) {
+            $problems.Add(("the interceptor recorded {0} {1} ({2}) for {3}" -f $hold.action, $hold.url, $hold.result, $Origin))
+        }
+    }
+    return $problems.ToArray()
 }
 
 function Get-HostText {
@@ -433,10 +452,12 @@ function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser 
             $heldMs = $clock.ElapsedMilliseconds
             $title = (Invoke-LiveCdp -Method 'Runtime.evaluate' -Params @{ expression = 'document.title'; returnByValue = $true }).result.result.value
             Report -Name 'fetch-interceptor-live-holds-its-origin' -Ok ($heldMs -ge 1400 -and $null -eq $heldReply.result.errorText -and $title -ceq 'slow page') -Detail "answered after $heldMs ms, errorText '$($heldReply.result.errorText)', title '$title'"
+            # DW-470: the other origin is judged by what happened (an answer with an error, no hold record), not by how long a name lookup that fails takes on a loaded machine.
             $clock.Restart()
             $otherReply = Invoke-LiveCdp -Method 'Page.navigate' -Params @{ url = 'https://other.mediastation.invalid/' }
             $otherMs = $clock.ElapsedMilliseconds
-            Report -Name 'fetch-interceptor-live-lets-another-origin-through' -Ok ($otherMs -lt 1000 -and -not [string]::IsNullOrEmpty([string]$otherReply.result.errorText)) -Detail "answered after $otherMs ms, errorText '$($otherReply.result.errorText)'"
+            $otherProblems = @(Get-OtherOriginProblems -Reply $otherReply -Holds @(Read-FetchHolds -HoldsFile $holdsFile) -Origin 'https://other.mediastation.invalid/')
+            Report -Name 'fetch-interceptor-live-lets-another-origin-through' -Ok ($otherProblems.Count -eq 0) -Detail ("problems [" + ($otherProblems -join '; ') + "], answered after $otherMs ms, errorText '$($otherReply.result.errorText)'")
             $liveHolds = @(Read-FetchHolds -HoldsFile $holdsFile)
             $liveProblems = @(Get-FetchHoldProblems -Holds $liveHolds -Origin $slowOrigin -Expected 1 -MinHeldMs 1500)
             Report -Name 'fetch-interceptor-live-holds-file' -Ok ($liveProblems.Count -eq 0) -Detail ("problems [" + ($liveProblems -join '; ') + "], lines " + ($liveHolds | ConvertTo-Json -Compress -Depth 3))
@@ -2112,6 +2133,22 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
     foreach ($name in $badHolds.Keys) {
         $found = @(Get-FetchHoldProblems -Holds $badHolds[$name].holds -Origin $slowOrigin -Expected $badHolds[$name].expected -MinHeldMs 8000)
         Report -Name "fetch-hold-problems-refuses-$name" -Ok ($found.Count -ge 1) -Detail 'the rule let the holds through'
+    }
+
+    # DW-470: the rule of the live case `fetch-interceptor-live-lets-another-origin-through` has no wall-clock bound; a held request, an answer with no error and no answer at all still give a problem.
+    $otherOrigin = 'https://other.mediastation.invalid/'
+    $otherLetThrough = [pscustomobject]@{ result = [pscustomobject]@{ frameId = 'F1'; errorText = 'net::ERR_NAME_NOT_RESOLVED' } }
+    $otherAnsweredPage = [pscustomobject]@{ result = [pscustomobject]@{ frameId = 'F1' } }
+    Report -Name 'other-origin-rule-accepts-a-slow-name-lookup' -Ok (@(Get-OtherOriginProblems -Reply $otherLetThrough -Holds @((New-Hold)) -Origin $otherOrigin).Count -eq 0) -Detail ((Get-OtherOriginProblems -Reply $otherLetThrough -Holds @((New-Hold)) -Origin $otherOrigin) -join '; ')
+    $badOther = [ordered]@{
+        'a-held-request' = @{ reply = $otherLetThrough; holds = @((New-Hold -Url $otherOrigin)) }
+        'a-continued-request' = @{ reply = $otherLetThrough; holds = @((New-Hold -Url $otherOrigin -Action 'continue' -Result 'continued' -HeldMs 3)) }
+        'an-empty-error-text' = @{ reply = $otherAnsweredPage; holds = @() }
+        'no-answer' = @{ reply = $null; holds = @() }
+    }
+    foreach ($name in $badOther.Keys) {
+        $found = @(Get-OtherOriginProblems -Reply $badOther[$name].reply -Holds $badOther[$name].holds -Origin $otherOrigin)
+        Report -Name "other-origin-rule-refuses-$name" -Ok ($found.Count -ge 1) -Detail 'the rule let the other origin through'
     }
 
     # The proof of "no certificate, no policy".
