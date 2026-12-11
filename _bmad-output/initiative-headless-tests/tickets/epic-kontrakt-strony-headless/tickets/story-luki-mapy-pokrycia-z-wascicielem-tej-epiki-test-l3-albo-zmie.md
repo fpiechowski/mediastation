@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-86"
 remote: "nimbalyst://MED-86"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Luki mapy pokrycia z właścicielem tej epiki: test L3 albo zmieniony status

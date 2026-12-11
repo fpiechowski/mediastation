@@ -3,7 +3,7 @@ title: 'Luki mapy pokrycia z właścicielem tej epiki: test L3 albo zmieniony st
 type: chore
 ticket: '14'
 created: '2026-12-11'
-status: built
+status: done
 baseline_revision: 'ae78ce77cb2a37d64323c607c9e6bfe340ecd365'
 route: full
 route_source: pinned
