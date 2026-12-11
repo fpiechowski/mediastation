@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""Give real numbers to the DW-NEW placeholders a merged ticket branch brought in.
+"""Give real numbers to the DW-NEW placeholders a merged ticket branch declared.
 
 A session in a ticket's worktree never numbers a new deferred-work entry: two worktrees
 that read the same file give the same next number (epic-bramka-i-ci, DW-406 twice). It
@@ -12,21 +12,29 @@ file that cites it. After the merge, the Lead runs this on master:
                      [--commit "<message>"] <file> ...
 
 The files are the ones the merge changed (`git diff --name-only HEAD^1 HEAD`); the
-deferred-work file is always read, and a file that does not exist is skipped. Only the
-lines the merge brought in are numbered: a line that the same file already held at
-`--base` (default `HEAD^1`, master before the merge) is old text, such as "formerly
-DW-NEW-retro-1" in an entry numbered earlier, and stays as it is (epic-mapa-pokrycia, 3.29
-and 3.30). So a placeholder the branch adds is numbered even when an old line names the
-same placeholder; that old line keeps it. `--no-base` (or `--base ""`) takes every line as
-new, as before 2026-12-06. A file outside a git repository has no base: all its lines are new.
+deferred-work file is always read, and a file that does not exist is skipped. A given file
+named `deferred-work.md` (another initiative's) is a deferred-work file too.
 
-Each placeholder found in a new line gets the next number after the highest `DW-<n>` in
-those files, in order of first appearance in the deferred-work file, then in the other
-files; each of its occurrences in a new line is replaced. Line endings and encoding stay as
+A placeholder gets a number only when the merge declared it: a heading line that starts
+with it (`### DW-NEW-4.21-1: ...`, up to 3 spaces before the `#`) is in a deferred-work file and is not in that file at
+`--base` (default `HEAD^1`, master before the merge). Each occurrence of a declared
+placeholder in a line the merge brought in is replaced, in every file. Every other
+placeholder is a mention and keeps its text: an old line, such as "formerly DW-NEW-retro-1"
+in an entry numbered earlier (epic-mapa-pokrycia, 3.29 and 3.30), and also a new line that
+quotes an old placeholder, such as a new plan file that names `DW-NEW-retro-kontrakt-2`
+(4.21, bac7981 numbered it as DW-475, a number with no entry). So a placeholder the branch
+declares is numbered even when an old line names it; that old line keeps it. `--no-base`
+(or `--base ""`) takes every line as new: each placeholder heading in a deferred-work file
+is declared. A file outside a git repository has no base: all its lines are new.
+
+Declared placeholders get the next numbers after the highest `DW-<n>` in those files, in
+order of their headings (the `--deferred` file first). Line endings and encoding stay as
 they are. Prints JSON: {"next_free", "numbered": {placeholder: "DW-<n>"}, "changed": [files]},
-plus "kept": [placeholders left in old lines] and "no_base": [files outside git] when not
-empty. Exit 0, also when there is nothing to number; 1 on a bad argument or a base that git
-cannot read in a repository.
+plus, when not empty, "kept": [placeholders that keep their text in some line],
+"undeclared": [those of "kept" that no file held before the merge and no heading declares:
+a missing or misspelt entry heading, for the Lead to fix by hand] and "no_base": [files
+outside git]. Exit 0, also when there is nothing to number; 1 on a bad argument or a
+base that git cannot read in a repository.
 
 `--commit "<message>"` commits exactly the files in `changed`, by path, in the repository of
 the deferred-work file: nothing else, so other staged, modified or untracked files stay as
@@ -50,6 +58,9 @@ from pathlib import Path
 
 PLACEHOLDER = re.compile(r"\bDW-NEW-[A-Za-z0-9][A-Za-z0-9.-]*-\d+\b")  # greedy: backlog-14 keeps its -14
 NUMBERED = re.compile(r"\bDW-(\d+)\b")
+# The entry's own heading opens with its placeholder: `### DW-NEW-3.30-1: title`, or `### DW-NEW-3.7-1`.
+DECLARATION = re.compile(r"﻿?[ ]{0,3}#{1,6}[ \t]+`?(" + PLACEHOLDER.pattern + ")")
+DEFERRED_NAME = "deferred-work.md"
 NO_REPO = None  # base_text's value for a file outside a git repository
 
 
@@ -88,7 +99,7 @@ def new_lines(text: str, base: str | None) -> list[bool]:
 
 def number(deferred: Path, others: list[Path], dry_run: bool = False,
            base: dict[Path, str | None] | None = None) -> dict:
-    """`base`: each file's text before the merge (None: no base); a line the base holds is not numbered."""
+    """`base`: each file's text before the merge (None: no base); a line the base holds is old text."""
     files = [deferred, *[p for p in others if p.resolve() != deferred.resolve()]]
     texts = {}
     for p in files:
@@ -99,14 +110,22 @@ def number(deferred: Path, others: list[Path], dry_run: bool = False,
     base = base or {}
     fresh = {p: new_lines(t, base.get(p)) for p, t in texts.items()}
     highest = max((int(m) for t in texts.values() for m in NUMBERED.findall(t)), default=0)
-    order: list[str] = []
-    old: list[str] = []
-    for p, t in texts.items():  # the deferred-work file first: its headings set the order
-        for line, is_new in zip(t.splitlines(keepends=True), fresh[p]):
+    order: list[str] = []  # declared: a new heading line of a deferred-work file
+    for p, t in texts.items():  # the --deferred file first: its headings set the order
+        if p == deferred or p.name.lower() == DEFERRED_NAME:
+            for line, is_new in zip(t.splitlines(), fresh[p]):
+                m = DECLARATION.match(line)
+                if is_new and m and m.group(1) not in order:
+                    order.append(m.group(1))
+    kept: list[str] = []  # each stays in some line: an old one, or a mention never declared
+    for p, t in texts.items():
+        for line, is_new in zip(t.splitlines(), fresh[p]):
             for m in PLACEHOLDER.findall(line):
-                target = order if is_new else old
-                if m not in target:
-                    target.append(m)
+                if (not is_new or m not in order) and m not in kept:
+                    kept.append(m)
+    # Cited by the merge, declared nowhere, in no text before it: an entry heading is missing or misspelt.
+    before = {m for b in base.values() if b for m in PLACEHOLDER.findall(b)}
+    undeclared = [m for m in kept if m not in order and m not in before]
     mapping = {ph: f"DW-{highest + i}" for i, ph in enumerate(order, start=1)}
     changed = []
     if mapping:
@@ -121,8 +140,10 @@ def number(deferred: Path, others: list[Path], dry_run: bool = False,
                 if not dry_run:
                     p.write_bytes(new.encode("utf-8"))
     out = {"next_free": f"DW-{highest + len(mapping) + 1}", "numbered": mapping, "changed": changed}
-    if old:
-        out["kept"] = old  # each still stands in an old line
+    if kept:
+        out["kept"] = kept
+    if undeclared:
+        out["undeclared"] = undeclared
     return out
 
 

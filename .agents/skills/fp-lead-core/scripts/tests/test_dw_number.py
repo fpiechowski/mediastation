@@ -82,6 +82,61 @@ class DwNumberTest(unittest.TestCase):
         self.assertEqual(self.deferred.read_bytes().decode("utf-8"),
                          before + "\r\n### DW-450: again\r\n")
 
+    def test_a_new_file_that_quotes_an_old_placeholder_keeps_it(self):
+        # 4.21 (bac7981): a new plan file quoted DW-NEW-retro-kontrakt-2, numbered as DW-468 earlier;
+        # every line of a new file is new, so the old rule made it DW-475, a number with no entry.
+        before = ("### DW-468: stary filtr\n\n"
+                  "origin: retro (dawniej `DW-NEW-retro-kontrakt-2`)\n")
+        self.write("deferred-work.md", before)
+        plan = self.write("plan.md", "- filtr DW-409 (DW-NEW-retro-kontrakt-2)\n"
+                                     "- wpis istnieje (DW-468, dawniej `DW-NEW-retro-kontrakt-2`).\n")
+        out = dw.number(self.deferred, [plan], base={self.deferred: before, plan: ""})
+        self.assertEqual(out, {"next_free": "DW-469", "numbered": {}, "changed": [],
+                               "kept": ["DW-NEW-retro-kontrakt-2"]})
+        self.assertIn("(DW-NEW-retro-kontrakt-2)", plan.read_text(encoding="utf-8"))
+
+    def test_only_a_heading_declares_a_placeholder(self):
+        # A placeholder in an entry's body or in another file's heading is a mention, not a declaration.
+        self.write("deferred-work.md", "### DW-7: a\n\n### DW-NEW-4.21-1\n\nSee DW-NEW-4.20-1.\n")
+        plan = self.write("plan.md", "## DW-NEW-4.19-1: not an entry\n\nDeferred: DW-NEW-4.21-1.\n")
+        out = dw.number(self.deferred, [plan], base={self.deferred: "### DW-7: a\n", plan: ""})
+        self.assertEqual(out["numbered"], {"DW-NEW-4.21-1": "DW-8"})
+        self.assertEqual(out["kept"], ["DW-NEW-4.20-1", "DW-NEW-4.19-1"])
+        self.assertEqual(plan.read_text(encoding="utf-8"), "## DW-NEW-4.19-1: not an entry\n\nDeferred: DW-8.\n")
+
+    def test_an_old_placeholder_heading_is_not_declared_by_this_merge(self):
+        # Left unnumbered on master before: this merge only cites it, so it stays for its own merge to fix.
+        before = "### DW-7: a\n\n### DW-NEW-4.1-1: left over\n"
+        self.write("deferred-work.md", before + "\n### DW-NEW-4.2-1: new, after DW-NEW-4.1-1\n")
+        out = dw.number(self.deferred, [], base={self.deferred: before})
+        self.assertEqual(out["numbered"], {"DW-NEW-4.2-1": "DW-8"})
+        self.assertEqual(out["kept"], ["DW-NEW-4.1-1"])
+
+    def test_a_new_citation_with_no_heading_is_reported_undeclared(self):
+        # A misspelt heading (l for 1): nothing is numbered, and the Lead sees it apart from old mentions.
+        before = "### DW-7: a (formerly DW-NEW-retro-1)\n"
+        self.write("deferred-work.md", before + "\n### DW-NEW-4.23-l: typo\n")
+        plan = self.write("plan.md", "Deferred: DW-NEW-4.23-1; see DW-NEW-retro-1.\n")
+        out = dw.number(self.deferred, [plan], base={self.deferred: before, plan: ""})
+        self.assertEqual(out["numbered"], {})
+        self.assertEqual(out["kept"], ["DW-NEW-retro-1", "DW-NEW-4.23-1"])
+        self.assertEqual(out["undeclared"], ["DW-NEW-4.23-1"])
+
+    def test_a_heading_after_a_bom_or_indent_declares(self):
+        self.write("deferred-work.md", "﻿### DW-NEW-1.1-1: a\n\n  ### `DW-NEW-1.1-2`: b\n")
+        out = dw.number(self.deferred, [], base={self.deferred: ""})
+        self.assertEqual(out["numbered"], {"DW-NEW-1.1-1": "DW-1", "DW-NEW-1.1-2": "DW-2"})
+        self.assertNotIn("undeclared", out)
+
+    def test_a_second_deferred_work_file_declares_too(self):
+        other = self.dir / "other"
+        other.mkdir()
+        self.write("deferred-work.md", "### DW-20: a\n\n### DW-NEW-1.1-1: here\n")
+        second = self.write("other/deferred-work.md", "### DW-NEW-2.1-1: there, after DW-NEW-1.1-1\n")
+        out = dw.number(self.deferred, [second], base={self.deferred: "### DW-20: a\n", second: ""})
+        self.assertEqual(out["numbered"], {"DW-NEW-1.1-1": "DW-21", "DW-NEW-2.1-1": "DW-22"})
+        self.assertEqual(second.read_text(encoding="utf-8"), "### DW-22: there, after DW-21\n")
+
 
 class DwNumberGitTest(unittest.TestCase):
     """The command line on a real repository: the base is read from git (HEAD^1 of a merge)."""
@@ -121,13 +176,31 @@ class DwNumberGitTest(unittest.TestCase):
         self.assertEqual(out["kept"], ["DW-NEW-retro-1"])
         self.assertIn(b"(formerly DW-NEW-retro-1)", self.deferred.read_bytes())
 
-    def test_empty_base_numbers_every_placeholder(self):
+    def test_empty_base_numbers_every_placeholder_heading(self):
+        # Every line is new, but "(formerly DW-NEW-retro-1)" is not a heading of its own: it stays a mention.
         out = self.run_cli("--base", "", "--dry-run")
-        self.assertEqual(out["numbered"], {"DW-NEW-retro-1": "DW-450", "DW-NEW-3.30-1": "DW-451"})
+        self.assertEqual(out["numbered"], {"DW-NEW-3.30-1": "DW-450"})
+        self.assertEqual(out["kept"], ["DW-NEW-retro-1"])
 
-    def test_no_base_flag_numbers_every_placeholder(self):
+    def test_no_base_flag_numbers_every_placeholder_heading(self):
         out = self.run_cli("--no-base", "--dry-run")
-        self.assertEqual(out["numbered"], {"DW-NEW-retro-1": "DW-450", "DW-NEW-3.30-1": "DW-451"})
+        self.assertEqual(out["numbered"], {"DW-NEW-3.30-1": "DW-450"})
+
+    def test_a_new_plan_quoting_an_old_placeholder_is_not_numbered(self):
+        # 4.21 on git: the merge adds a plan file that quotes a placeholder numbered long ago.
+        self.git("checkout", "-q", "-b", "t421")
+        (self.dir / "plan-421.md").write_bytes(b"Entry exists (DW-449, formerly `DW-NEW-retro-1`).\n")
+        self.git("add", "plan-421.md")
+        self.git("commit", "-q", "-m", "4.21")
+        self.git("checkout", "-q", "master")
+        self.git("merge", "-q", "--no-ff", "-m", "merge 4.21", "t421")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            dw.main(["--deferred", str(self.deferred), "--commit", "chore(dw): 4.21", str(self.dir / "plan-421.md")])
+        out = json.loads(buf.getvalue())
+        self.assertEqual((out["numbered"], out["changed"], out["commit"]), ({}, [], None))
+        # DW-NEW-3.30-1 came with the merge before, which nobody numbered: old text now, kept too.
+        self.assertEqual(out["kept"], ["DW-NEW-retro-1", "DW-NEW-3.30-1"])
 
     def test_unreadable_base_stops(self):
         with self.assertRaises(SystemExit):

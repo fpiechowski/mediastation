@@ -33,7 +33,7 @@ Write these into the brief:
 - Run a BMad render command through `tools/render-skill-retry.py` when it stops with `[WinError 5]` (`AGENTS.md`, "Agent tooling").
 - Commit by path on the branch (`git add -- <paths>`, never `-A`) and leave nothing staged.
 - Do not call a `tracker_*` tool here, also where a skill says "on a tracker, publish": the tracker sees an empty store in a worktree. Write the files only, and name the tracker step under `Open` for a session in the main checkout.
-- A new `deferred-work.md` entry gets the placeholder `DW-NEW-<slug>-<k>`, and a new AD gets the placeholder `AD-NEW-<slug>-<k>` (`<k>` counts the entries this branch adds, from 1). Use it in the heading and wherever the text cites it. Two worktrees that read the same file give the same next number; the Lead gives the real number at the merge.
+- A new `deferred-work.md` entry gets the placeholder `DW-NEW-<slug>-<k>`, and a new AD gets the placeholder `AD-NEW-<slug>-<k>` (`<k>` counts the entries this branch adds, from 1). Use it at the start of the heading (`### DW-NEW-<slug>-<k>: <title>`; only that heading lets `dw_number.py` number it) and wherever the text cites it. Two worktrees that read the same file give the same next number; the Lead gives the real number at the merge.
 - Before the handoff: `git merge master` into the branch, and settle every conflict yourself. You know what your change means; the Lead does not. When two changes contradict each other (not only overlap as text), keep the earlier one in `master` and change yours to fit it, unless the earlier one is wrong: then say so under `Open` and stop.
 - Report as in `sessions.md`: the handoff names the branch, its head commit and the files it changed.
 
