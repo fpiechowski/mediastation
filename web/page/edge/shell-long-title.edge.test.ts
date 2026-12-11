@@ -173,6 +173,8 @@ interface Layout {
 function layoutProblems(layout: Layout): string[] {
   const found: string[] = [];
   if (layout.tiles !== 2) return [`tiles: ${layout.tiles}, expected 2`];
+  // Two tiles with other names: `MEASURE` gives no read of them, and the text says so instead of a TypeError.
+  if (layout.titled === undefined || layout.untitled === undefined) return ['the tiles are not named Titled and Untitled'];
   const titled = layout.titled as TileRead;
   const plain = layout.untitled as TileRead;
   if (Math.abs(titled.metaHeight - plain.metaHeight) > TOLERANCE) found.push(`tile__meta height: ${titled.metaHeight} with the title, ${plain.metaHeight} without`);
@@ -262,8 +264,8 @@ describe('L3 Shell: the long title of a tile in the built Shell', () => {
     expect(fulfilled.some((request) => request.resourceType === 'Document' && request.url === `${SHELL_ORIGIN}/index.html`)).toBe(true);
     expect(fulfilled.some((request) => request.resourceType === 'Script' && request.url.endsWith('.js'))).toBe(true);
     expect(fulfilled.some((request) => request.resourceType === 'Stylesheet' && request.url.endsWith('.css'))).toBe(true);
-    // A part of the Shell that failed would be a hole in the page: nothing of these types is refused.
-    expect(current.requests.filter((request) => request.decision === 'fail' && ['Document', 'Script', 'Stylesheet'].includes(request.resourceType))).toEqual([]);
+    // A part of the Shell that failed would be a hole in the page, and a refused font would leave the line in the fallback font: nothing of these types is refused.
+    expect(current.requests.filter((request) => request.decision === 'fail' && ['Document', 'Script', 'Stylesheet', 'Font', 'Image'].includes(request.resourceType))).toEqual([]);
     expect(current.errors).toEqual([]);
   });
 
@@ -293,6 +295,9 @@ describe('L3 Shell: the rules without Edge', () => {
     for (const file of ['index.html', 'assets/app.js', 'assets/app.css', 'assets/font.woff2', 'assets/font.woff', 'assets/icon.svg', 'assets/data.bin']) writeFileSync(join(dir, file), 'x');
     // A file next to the folder, with a known type: no address may reach it.
     writeFileSync(join(root, 'outside.js'), 'x');
+    // A folder next to it whose name starts with the name of the folder: a check of the prefix alone would serve it.
+    mkdirSync(join(root, 'shell-evil'));
+    writeFileSync(join(root, 'shell-evil', 'x.js'), 'x');
     const at = (path: string): string | null => shellFileFor(`${SHELL_ORIGIN}${path}`, dir);
 
     expect(at('/')).toBe(join(dir, 'index.html'));
@@ -310,7 +315,7 @@ describe('L3 Shell: the rules without Edge', () => {
     expect(shellFileFor('http://shell.l3.invalid/index.html', dir)).toBeNull();
     expect(shellFileFor('https://shell.l3.invalid:8443/index.html', dir)).toBeNull();
     expect(shellFileFor('not a url', dir)).toBeNull();
-    for (const path of ['/../outside.js', '/%2e%2e/outside.js', '/..%5coutside.js', '/assets/..%5c..%5coutside.js', '/assets/%2e%2e%2f%2e%2e%2foutside.js', '/C:/outside.js']) expect(at(path)).toBeNull();
+    for (const path of ['/../outside.js', '/%2e%2e/outside.js', '/..%5coutside.js', '/assets/..%5c..%5coutside.js', '/assets/%2e%2e%2f%2e%2e%2foutside.js', '/C:/outside.js', '/..%5cshell-evil%5cx.js', '/../shell-evil/x.js']) expect(at(path)).toBeNull();
     expect(at('/assets/missing.js')).toBeNull();
     expect(at('/favicon.ico')).toBeNull();
     expect(at('/assets/data.bin')).toBeNull();
@@ -325,7 +330,7 @@ describe('L3 Shell: the rules without Edge', () => {
       change(layout);
       return layoutProblems(layout);
     };
-    // The cases of `Invoke-SelfTest`: [name, expected number of problems (0: at least none, 1: at least one), change].
+    // The cases of `Invoke-SelfTest`: [name, whether the change must give at least one problem (false: none), change].
     const cases: Array<[string, boolean, (layout: Layout & { titled: TileRead; untitled: TileRead }) => void]> = [
       ['rounding in the height', false, (l) => void (l.titled.metaHeight = 74.4)],
       ['a second line', true, (l) => void (l.titled.metaHeight = 108)],
