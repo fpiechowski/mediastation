@@ -5049,7 +5049,7 @@ reason: Ticket 4.25 poprawił tylko launchery testów i bramki. Żywe checki (i 
 owner: backlog
 status: open
 
-### DW-NEW-retro-closeout-1: Rozwiązanie konfliktu 4.23 z 4.26 w `harness.edge.test.ts` nie miało przeglądu.
+### DW-477: Rozwiązanie konfliktu 4.23 z 4.26 w `harness.edge.test.ts` nie miało przeglądu.
 origin: retro epic-kontrakt-strony-headless, domknięcie (C3), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/page/edge/harness.edge.test.ts` (merge `93a592a4`, merge `master` w gałąź `876ec9bf`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/epic-kontrakt-strony-headless-retrospective.md`
@@ -5058,7 +5058,7 @@ reason: Ticket Lead 4.23 pominął przejście review po scaleniu `master` z 4.26
 owner: epic-luki-mapy
 status: open
 
-### DW-NEW-retro-closeout-2: Ostatnia poprawka 4.25 (`Start-Process` w przypadkach Edge modułu) nie miała drugiego niezależnego przeglądu.
+### DW-478: Ostatnia poprawka 4.25 (`Start-Process` w przypadkach Edge modułu) nie miała drugiego niezależnego przeglądu.
 origin: retro epic-kontrakt-strony-headless, domknięcie (C4), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-checks-module.ps1` (`Start-HeadlessEdgeProcess`, commit `dab7b796`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-headless-edge-w-testach-startuje-bez-compat-layer-plan.md`

@@ -33,8 +33,8 @@ Domknięcie: drugi bieg `bmad-retrospective -H`, ALDER (`B760 Pro RS/D4`), 2026-
 |---|---|---|---|
 | C1 | Restart ALDER 2026-12-11 ok. 07:30 dał sesjom agentów zmienną `__COMPAT_LAYER=DetectorsAppHealth`. Headless `msedge` startował wtedy sam siebie ponownie i kończył z kodem 0, a harness L3 padał z `Edge exited (code 0) before DevToolsActivePort appeared`. Bramka scalająca 4.20 bieg 1: `RUNNER vitest-edge passed=24 failed=82`, `RUNNER node failed=5`. To środowisko, nie gałąź. Obejście w `AGENTS.md` (Known pitfalls, `ee34a4e`), poprawka w 4.25: harness L3 i przypadki Edge modułu startują Edge bez zmiennej; `test:edge` 111/111 ze zmienną ustawioną; bramka `4.25-review-b` `GATE PASS`. | `%TEMP%\mediastation-briefs\4.20-merge-gate.log`; plik stanu Epic Leada, linie 95, 97; handoff 4.25; merge `031efe47` | accept (naprawione przez 4.25); reszta: DW-476 (żywe checki), DW-475, X9 |
 | C2 | Ten sam restart odsłonił utajony wyścig w harnessie L3: arkusz `layout.css` czasem dochodził po sparsowaniu `body`. Pusty `play-button` miał szerokość 0 i pierścień wchodził na `add-to-my-list`. Bramka 4.20 bieg 2: `npm-test-edge` 104/106 (dwa przypadki `netflix-detail`), tak samo na czystym `master` `7b9e454`; `master` był czerwony od restartu. 4.26 dodał `withLayoutLink` (parser czeka na arkusz) i strażnika z opóźnionym arkuszem (bez poprawki czerwony 10/10, z nią zielony 10/10). Asercje bez zmian. Czy runtime ma ten sam problem na prawdziwym serwisie: DW-473. | plik stanu, linie 101, 103, 109; handoff 4.26; merge `7c962ca3`; `deferred-work.md` DW-473 | accept (naprawione przez 4.26); AD-19: W6; DW-473 |
-| C3 | 4.23: przejście review po scaleniu `master` (z 4.26) pominięte (`(auto)`, `followup_review_recommended: false`). Rozwiązania konfliktu w `harness.edge.test.ts` nikt nie przejrzał osobno; sprawdzają je tylko testy i bramka. Korekta Ticket Leada „nie scalać” przyszła po merge'u `93a592a4`; merge nie został cofnięty. Plan na `master` nie notuje pominiętego review. | handoff 4.23 (final); plik stanu, linie 111, 117, 119 | defer: `DW-NEW-retro-closeout-1` (epic-luki-mapy) |
-| C4 | 4.25: ostatnia poprawka `dab7b796` (przypadki modułu startują Edge przez `Start-Process`, bo `ProcessStartInfo` przekazywał potok `-EdgeOnly`) nie miała drugiego niezależnego przeglądu. | handoff 4.25, Open; `git show dab7b796` | defer: `DW-NEW-retro-closeout-2` (backlog) |
+| C3 | 4.23: przejście review po scaleniu `master` (z 4.26) pominięte (`(auto)`, `followup_review_recommended: false`). Rozwiązania konfliktu w `harness.edge.test.ts` nikt nie przejrzał osobno; sprawdzają je tylko testy i bramka. Korekta Ticket Leada „nie scalać” przyszła po merge'u `93a592a4`; merge nie został cofnięty. Plan na `master` nie notuje pominiętego review. | handoff 4.23 (final); plik stanu, linie 111, 117, 119 | defer: `DW-477` (epic-luki-mapy) |
+| C4 | 4.25: ostatnia poprawka `dab7b796` (przypadki modułu startują Edge przez `Start-Process`, bo `ProcessStartInfo` przekazywał potok `-EdgeOnly`) nie miała drugiego niezależnego przeglądu. | handoff 4.25, Open; `git show dab7b796` | defer: `DW-478` (backlog) |
 | C5 | Błąd Leada: commit `dd21502e` („number the DW entries of 4.26”) dodał nieśledzony plik użytkownika `brief-headless-tests/.template.md` (lista plików z `git status` folderu). `646372df` usunął go ze śledzenia; plik na dysku bez zmian, nic nie wypchnięte. Blob zostaje w lokalnej historii. Narzędzie `dw_number.py --commit` commituje teraz tylko pliki, które zmieniło (`41019a98`, `a871647e`). | `git show --stat dd21502e`, `646372df`; plik stanu, linia 113 | accept (naprawione); użytkownik zna nazwę commitu z handoffu |
 | C6 | `dw_number` przepisał wzmiankę historyczną (`DW-NEW-retro-kontrakt-2` → `DW-475`) w planie 4.21 (`bac79810`). Epic Lead cofnął (`9d38bbe7`); Process Lead poprawił narzędzie: numeruje tylko zaślepki, których nagłówek wpisu dodał merge (`a4a93783`, `ca885571`). | plik stanu, linia 123; `git log` | accept (naprawione) |
 | C7 | Etapy 4.23 pracowały po swoim handoffie (Plan obok Dev; Dev #2). `fp-ticket-lead` nie ma etapu „merge master” dla planu `built`, więc `bmad-build-auto` wymaga wtedy review, a brief tego nie mówi. Dev #2 dostał „Workspace is not trusted” po odtworzeniu worktree. | handoff 4.23 (final), Open; plik stanu, linie 107, 119 | fix now: X10, X11 |
@@ -215,8 +215,8 @@ Domknięcie (wpisy w `deferred-work.md` z tej gałęzi; numer nadaje Epic Lead p
 
 | Wpis | Treść | Właściciel | Severity | Źródło |
 |---|---|---|---|---|
-| `DW-NEW-retro-closeout-1` | Rozwiązanie konfliktu 4.23 z 4.26 w `web/page/edge/harness.edge.test.ts` nie miało przeglądu; review po scaleniu pominięte `(auto)`. | epic-luki-mapy | low | C3 |
-| `DW-NEW-retro-closeout-2` | Ostatnia poprawka 4.25 (`dab7b796`, `Start-Process` w przypadkach Edge modułu) bez drugiego niezależnego przeglądu. | backlog | low | C4 |
+| `DW-477` | Rozwiązanie konfliktu 4.23 z 4.26 w `web/page/edge/harness.edge.test.ts` nie miało przeglądu; review po scaleniu pominięte `(auto)`. | epic-luki-mapy | low | C3 |
+| `DW-478` | Ostatnia poprawka 4.25 (`dab7b796`, `Start-Process` w przypadkach Edge modułu) bez drugiego niezależnego przeglądu. | backlog | low | C4 |
 | DW-473 (zmiana) | Właściciel „Epic Lead (do przypisania)” → `epic-luki-mapy`, linia Update 2026-12-11 `(auto)`. | epic-luki-mapy | medium (unverified) | C2 |
 
 ### (b) Do odbioru użytkownika (lista odbioru)
@@ -294,7 +294,7 @@ Domknięcie:
 - R1–R5 wylądowały (4.20–4.24). Zastrzeżenia z G3 i G4 są mniejsze: G4 ma strażnika wywołania (4.20); kod L3 jest w `tsc` (4.22). D11 (DW-471) zostaje.
 - `master` był czerwony od restartu 07:30 do merge'u 4.26 (`7c962ca3`): C1 i C2, oba naprawione bez osłabienia asercji. Bramki scalające remediacji: `GATE PASS` (4.20 bieg 3, 4.21, 4.22, 4.23-m, 4.26; 4.24 i 4.25 na bramce Ticket Leada).
 - Pomiar końcowy po 4.25 robi Epic Lead (E5); retro go nie ma.
-- Pozycje otwarte z właścicielami: E5, E6, X1–X11, W1–W6, DW-467–476 według rejestru, `DW-NEW-retro-closeout-1` (epic-luki-mapy), `DW-NEW-retro-closeout-2` (backlog), U1–U6.
+- Pozycje otwarte z właścicielami: E5, E6, X1–X11, W1–W6, DW-467–476 według rejestru, `DW-477` (epic-luki-mapy), `DW-478` (backlog), U1–U6.
 
 Stan pierwszego biegu:
 
@@ -326,6 +326,6 @@ Stan pierwszego biegu:
 - Czas bramki: sumy kroków z logów bramek scalających i z planów (worktree) oraz z logu pomiaru końcowego Epic Leada na `master` w głównym checkoucie (suma linii `PASS` kroków, 1155,6 s). Retro nie uruchomiło bramki.
 - Brak transkryptów sesji: lekcje procesu z planów, handoffów, pliku stanu Epic Leada, metryk, logów i gita.
 - Domknięcie (brief Epic Leada): bieg headless, tylko aktualizacja; źródła to `git log` merge'y 4.20–4.26, handoffy Ticket Leadów i Dev (`%TEMP%\mediastation-briefs\4.2<n>-*-handoff.md`), logi `4.20-merge-gate*.log`, plik stanu Epic Leada, `deferred-work.md` (DW-473–476) i `build_metrics.py summary`. Bez nowego przeglądu diffu remediacji: jego przeglądy są w planach (4.25 z niezależnym review; reszta z przeglądem etapu dev). Bez biegu bramki i testów.
-- Domknięcie zmienia też `deferred-work.md` (brief): dwa wpisy `DW-NEW-retro-closeout-1/2` i właściciela DW-473 (linia Update). To odstępstwo od reguły „dokument to jedyny zapis” z polecenia Epic Leada.
+- Domknięcie zmienia też `deferred-work.md` (brief): dwa wpisy `DW-477/2` i właściciela DW-473 (linia Update). To odstępstwo od reguły „dokument to jedyny zapis” z polecenia Epic Leada.
 - Werdykt domknięcia `accepted-with-open-items` bez decyzji człowieka.
 - Wszystkie pozycje R1–R5, E1–E4, `DW-NEW-retro-kontrakt-1` do `-6`, U1–U5, X1–X8, W1–W5 i trzy ADR to propozycje; żadna nie jest zastosowana. Retro zmienia tylko ten plik.
