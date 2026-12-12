@@ -1,5 +1,5 @@
-# Backlog counter; standalone tickets here have no entries, except 25-36 (2026-12-01 to 2026-12-12, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 37
+# Backlog counter; standalone tickets here have no entries, except 25-37 (2026-12-01 to 2026-12-12, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
+next_id = 38
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -141,3 +141,16 @@ hitl = false
 refine = true
 risk = "medium"
 references = ["web/page/edge/netflix-browsing.edge.test.ts", "web/page/edge/netflix-watch.edge.test.ts", "web/page/edge/harness.ts", "web/page/edge/page-steps.ts", "tools/cdp.mjs", "web/page/drivers/netflix/fixtures/login.html", ".github/workflows/ci.yml", ".github/workflows/release.yml", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-18, AD-19"]
+
+# Bilet z drugiego S wydania v0.4.0-dev.3 (2026-12-12): po backlog-36 bramka CI jest czerwona tylko na strażniku `EDGE version`, a próba 1 przekroczyła limit 60 min bez logu. Priorytet wysoki (polecenie Program Lead).
+
+[[entry]]
+id = 37
+type = "bug"
+title = "Bramka CI pada na strażniku `EDGE version` i nie zostawia logu po limicie 60 min"
+description = "Priorytet wysoki (2026-12-12). Bieg 48989339342 na S = 4b4a6a85 (master po backlog-36), Edge 158.0.4370.61. Próba 2: 112/112 testów `vitest-edge` i każdy inny krok zielone, ale `FAIL npm-test-edge` z `no line \"EDGE version=<x>\" in the log`: w surowym logu runnera linię poprzedzają kody ANSI `ESC[22m ESC[39m` reportera Vitest, a wzorzec strażnika w `tools/run-gates.ps1` wymaga tekstu od początku linii. Próba 1: anulowana na `timeout-minutes: 60` w kroku „Run the gate”, bez logu kroku (BlobNotFound). Dwie przyczyny w jednym tickecie: strażnik znajduje linię w postaci runnera i dalej pada bez niej; CI wysyła logi bramki jako artefakt według AD-20 (DW-416, folder pod `RUNNER_TEMP`) także po błędzie, anulowaniu i limicie (warunek `failure() || cancelled()`, jedno odejście od AD-20 do aktualizacji przez Winstona), a krok ponad swój limit (reguła AD-20: najwyżej `timeout-minutes` minus 30) jest zgłoszony jako `FAIL` ze swoją nazwą przed limitem joba. Bez budżetu bramki i bez zmiany `timeout-minutes` (DW-410, decyzja Program Lead). Ticket jest gotowy przy merge; dowód na runnerze to bieg CI po pushu Program Lead, z tym ticketem i backlog-36 na S."
+verify = "Na bieżącej maszynie self-testy bramki w PowerShell 5.1 i 7 z nowymi przypadkami (log w postaci runnera z kodami ANSI przed `EDGE version=`, log bez linii, krok ponad limit); przypadek runnera pada przed poprawką na asercji (nie błąd kompilacji ani składni); gdy diff dotyka `web/`, `npm run test:edge` raz, także z wymuszonymi kolorami; krok artefaktu sprawdzony na tekście `ci.yml` i `release.yml` przez `CiWorkflowTests` i `ReleaseWorkflowTests`, z `dotnet test --filter \"Category!=Desktop\"` raz; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz daje `GATE PASS` z prawdziwą `EDGE version=<x>`; strażnik nie przyjmuje dowolnego tekstu, `timeout-minutes` bez zmian. Bieg CI po merge: Program Lead, poza ticketem. Żywe punkty: `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "medium"
+references = ["tools/run-gates.ps1", "web/page/edge/harness.ts", "web/vitest.edge.config.ts", ".github/workflows/ci.yml", ".github/workflows/release.yml", "tests/MediaStation.Core.Tests/CiWorkflowTests.cs", "tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-19, AD-20", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-410, DW-416, DW-492"]
