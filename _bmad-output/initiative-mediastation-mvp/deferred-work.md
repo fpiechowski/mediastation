@@ -5133,3 +5133,39 @@ severity: low (bramka `-Ref 5.8` padła tylko w tym kroku; bramka `-Ref 5.8b` na
 reason: Dwa biegi bramki na `95ac5f8f` i `bad9a29a`, bez `__COMPAT_LAYER`. Bieg `-Ref 5.8` (log `%TEMP%\mediastation-briefs\5.8-gate\check-run-entries-7.log`, konsola `5.8-gate-console.log`): `check-run-entries [7]` czerwony po 8,8 s, wyjątek `Start-Process` w `tools/check-run-entries.ps1:970`: „This command cannot be run due to the error: A device attached to the system is not functioning.”, po ostatnim przypadku `CASE PASS osk-steps/wiring`; edycja 5.1 tego checka przeszła. Bieg `-Ref 5.8b` (log `%TEMP%\mediastation-briefs\5.8b-gate\check-run-entries-7.log`, konsola `5.8b-gate-console.log`): `check-run-entries [7]` zielony (16,3 s), `GATE PASS`. Decyzja Ticket Leada (2026-12-12 (auto)): błąd środowiska przy starcie procesu potomnego, nie regresja kodu; checku nie zmieniono. Możliwa poprawka: powtórzyć `Start-Process` jeden raz przy tym błędzie albo uruchamiać proces potomny przez `System.Diagnostics.Process`.
 owner: backlog
 status: open
+
+### DW-484: Harness L3 pod obciążeniem CPU: sprzątanie Edge pada („the Edge process did not exit”).
+origin: retro epic-luki-mapy (bmad-retrospective), 2026-12-12 (auto), P2; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/edge/harness.ts:461-463`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/epic-luki-mapy-retrospective.md`
+severity: low
+reason: W bramce dev 5.5 padło 12 z 111 testów `vitest-edge` z komunikatem „Edge cleanup failed: the Edge process ... did not exit”, gdy dev 5.2 uruchamiał biegi obciążeniowe (40 procesów pętli CPU); krok `npm-test-edge` trwał 659,9 s. Ponowny bieg na tym samym kodzie był zielony. Ten sam kształt może się pokazać na `windows-latest`. Dowód: `5.5-dev-gate-console.log` w `%TEMP%/mediastation-briefs`.
+owner: backlog
+status: open
+
+### DW-485: `TestWait.AdvanceUntil/AdvanceUntilAsync` przesuwają sztuczny zegar bez bariery terminu hosta; czekanie ujemne bez bariery dodatniej.
+origin: retro epic-luki-mapy (bmad-retrospective), 2026-12-12 (auto), D4, A4; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/TestWait.cs:11-12, 57-58`, `TestWaitTests.cs:36, 47, 69, 84`, `BrowserHostTests.Support.cs:22-31`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/epic-luki-mapy-retrospective.md`
+severity: low
+reason: Dokumentacja pomocnika mówi, że szybkość maszyny nie może dać czerwieni, a pomocnik przesuwa zegar o `FakeStep` (100 ms) co 2-5 ms także gdy host nie zarejestrował następnego terminu (bariera `HasTimerDueAt` jest tylko w `BrowserHostTests.Cdp.cs` i `.Restart.cs`). `HasTimerDueAt` nie zapomina starych terminów. `TestWaitTests` ma granice `watch.Elapsed < 2 s` i nie sprawdza, że strażnik czeka pełne `HangGuard`. Czekanie ujemne (100 ms, 150 ms, 5 s) w 5.1, 5.3 i 5.6 nie ma bariery dodatniej.
+owner: backlog
+status: open
+
+### DW-486: Lint 5.7 w `check-checks-module.ps1` ma krawędzie bez pokrycia.
+origin: retro epic-luki-mapy (bmad-retrospective), 2026-12-12 (auto), D6; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1:2432, 2445-2467, 2475, 2589`, `tools/check-release-package.ps1:200, 446-453`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/epic-luki-mapy-retrospective.md`
+severity: low
+reason: `Invoke-NoExeChild` bez limitu czasu i zależny od kolejności linii checku; `@(Get-StepsLiteral ...)` daje 1 dla `$null`, więc strażnik „brak `$Steps`” nie działa; `Get-CommandArgText` nie czyta `-Id:'3'`; `Get-AudioTilesWiringProblems` ma stałe liczby i wzorce tekstu; self-test kroku 6 `check-release-package.ps1` ma ukryty limit 5 s i nie przypina marginesu `-5`.
+owner: backlog
+status: open
+
+### DW-487: Pomocniki procesów w testach: trzy osobne sprzątania, dzieci żyją do 10 min po awarii, wyjątki poza filtrem.
+origin: retro epic-luki-mapy (bmad-retrospective), 2026-12-12 (auto), A2, D5, D7; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `BrowserHostTests.RealProcess.cs:128-156`, `SupervisorKillTests.cs:37, 130-154, 193`, `BrowserProcessLauncherTests.cs:52, 57-70`, `SupervisorStandIn.cs:35`, `LoopbackCdpServer.cs:107`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/epic-luki-mapy-retrospective.md`
+severity: low
+reason: Trzy osobne pomocniki zabijania i sprzątania (`KillAllAsync` bez `HangGuard` i bez `Dispose`, `EndAsync`, sprzątanie w `BrowserProcessLauncherTests`); dzieci (`ping -n 600`) żyją do 10 min po awarii hosta testów; wyjątki poza filtrem `catch` w `LoopbackCdpServer.cs:107` i `SupervisorKillTests.cs:193`; `cmd.exe` bez `CreateNoWindow` w teście bez cechy `Desktop`; drugi równoległy bieg testów psuje zbiór procesów. Część `EndAsync` i launchera bierze ticket 5.9.
+owner: backlog
+status: open
