@@ -2478,7 +2478,7 @@ function Get-NoExeProblems {
     $got = @($Run.Lines | Where-Object { $_.StartsWith('STEP ') })
     if (($got -join ' | ') -cne ($want -join ' | ')) { $problems.Add("STEP lines [$($got -join ' | ')], expected [$($want -join ' | ')]") }
     foreach ($counted in @(Get-StepLineProblems -Lines $Run.Lines -Steps $ids)) { $problems.Add("STEP line count: $counted") }
-    $verdictAt = @(0..($Run.Lines.Count - 1) | Where-Object { $Run.Lines[$_].StartsWith('VERDICT could not run: MediaStation.exe not found:') })
+    $verdictAt = @(for ($k = 0; $k -lt $Run.Lines.Count; $k++) { if ($Run.Lines[$k].StartsWith('VERDICT could not run: MediaStation.exe not found:')) { $k } })
     $lastStepAt = [array]::FindLastIndex([string[]]$Run.Lines, [Predicate[string]]{ param($l) $l.StartsWith('STEP ') })
     if ($verdictAt.Count -ne 1) { $problems.Add("$($verdictAt.Count) lines 'VERDICT could not run: MediaStation.exe not found:', expected 1") }
     elseif ($verdictAt[0] -lt $lastStepAt) { $problems.Add('the VERDICT line comes before the last STEP line') }
