@@ -3,7 +3,7 @@ title: 'Checki dpad, audio-tiles i smoke: tekst zatrzymania na powód przez Get-
 type: refactor
 ticket: 2
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: 'a6053c69e25fc021004246e98533aa6ea62dbe94'
 route: full
 route_source: pinned
@@ -83,15 +83,15 @@ Stan bramki na `master` (z handoffu 6.1, `d0eae84f`; ten etap jej nie uruchomił
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-netflix-dpad/verdict.ps1` -- `Get-DpadStepResults` z `Get-StopReason` i bez wyniku dla kroków niedokończonych, jak w Code Map -- kopia reguły znika (DW-452), porażka produktu daje `FAIL` (DW-450).
-- [ ] `tools/check-netflix-dpad.ps1` -- `Write-DpadSteps`: 20 linii z `Write-UnfinishedSteps` dla kroku bez wyniku; komentarz `Stop-CouldNotRun` -- wspólny zapis kroków bez wyniku.
-- [ ] `tools/check-dpad-verdict.ps1` -- oczekiwania `steps:` i `record-steps` z Design Notes, nowy przypadek `steps: no pageHello in step 1`, opis skryptu -- verify (1).
-- [ ] `tools/check-audio-tiles.ps1` -- usuń `Get-AudioStepReason`; `Get-PassStepResult` i `Write-RunSteps` jak w Code Map; wywołanie `:1724` z przełącznikami żądania -- kopia reguły znika.
-- [ ] `tools/check-audio-tiles.ps1` (self-test) -- oczekiwania i nowe przypadki z Design Notes -- verify (1).
-- [ ] `tools/check-smoke.ps1` -- usuń `Get-SmokeStepReason`; `Add-SmokeStepRecord` i `Write-RunSteps` jak w Code Map -- kopia reguły znika.
-- [ ] `tools/check-smoke.ps1` (self-test) -- oczekiwania i nowe przypadki z Design Notes -- verify (1).
-- [ ] Mutacje z Manual checks przed commitem; cofnięte -- nowe przypadki są czerwone na starej logice.
-- [ ] Plan -- `## Implementation Notes`: każda komenda z `## Verification` z kodem wyjścia, commitem i ścieżką logu; nazwa każdego czerwonego testu; wynik `git grep` z verify (2) -- dowód builda.
+- [x] `tools/check-netflix-dpad/verdict.ps1` -- `Get-DpadStepResults` z `Get-StopReason` i bez wyniku dla kroków niedokończonych, jak w Code Map -- kopia reguły znika (DW-452), porażka produktu daje `FAIL` (DW-450).
+- [x] `tools/check-netflix-dpad.ps1` -- `Write-DpadSteps`: 20 linii z `Write-UnfinishedSteps` dla kroku bez wyniku; komentarz `Stop-CouldNotRun` -- wspólny zapis kroków bez wyniku.
+- [x] `tools/check-dpad-verdict.ps1` -- oczekiwania `steps:` i `record-steps` z Design Notes, nowy przypadek `steps: no pageHello in step 1`, opis skryptu -- verify (1).
+- [x] `tools/check-audio-tiles.ps1` -- usuń `Get-AudioStepReason`; `Get-PassStepResult` i `Write-RunSteps` jak w Code Map; wywołanie `:1724` z przełącznikami żądania -- kopia reguły znika.
+- [x] `tools/check-audio-tiles.ps1` (self-test) -- oczekiwania i nowe przypadki z Design Notes -- verify (1).
+- [x] `tools/check-smoke.ps1` -- usuń `Get-SmokeStepReason`; `Add-SmokeStepRecord` i `Write-RunSteps` jak w Code Map -- kopia reguły znika.
+- [x] `tools/check-smoke.ps1` (self-test) -- oczekiwania i nowe przypadki z Design Notes -- verify (1).
+- [x] Mutacje z Manual checks przed commitem; cofnięte -- nowe przypadki są czerwone na starej logice.
+- [x] Plan -- `## Implementation Notes`: każda komenda z `## Verification` z kodem wyjścia, commitem i ścieżką logu; nazwa każdego czerwonego testu; wynik `git grep` z verify (2) -- dowód builda.
 
 **Acceptance Criteria:**
 - Given gałąź, when biegną `tools/check-dpad-verdict.ps1`, `tools/check-audio-tiles.ps1 -SelfTest` i `tools/check-smoke.ps1 -SelfTest` w PowerShell 5.1 i 7, then każdy kończy się kodem 0, każdy przypadek z Design Notes ma `CASE PASS`, a lista nazw `CASE` bazy (`a6053c69`) jest podzbiorem listy gałęzi.
@@ -101,6 +101,30 @@ Stan bramki na `master` (z handoffu 6.1, `d0eae84f`; ten etap jej nie uruchomił
 - Given `git diff --stat a6053c69 -- tools`, then zmienione są tylko `check-netflix-dpad/verdict.ps1`, `check-netflix-dpad.ps1`, `check-dpad-verdict.ps1`, `check-audio-tiles.ps1`, `check-smoke.ps1`.
 
 ## Implementation Notes
+
+Etap dev, ALDER (`COMPUTERNAME` ALDER), 2026-12-12. Baza `a6053c69` (`git merge-base --is-ancestor` exit 0). Commity: `a86ea4fe` (kod i self-testy), `f144cf4d` (poprawki po przeglądzie i wpis Review Triage Log). Logi w `%TEMP%\mediastation-briefs\` (nazwy `6.2-dev-*`).
+
+**Zmiany:**
+- `tools/check-netflix-dpad/verdict.ps1` -- `Get-DpadStepResults`: kopia reguły `:164-166` usunięta; krok zatrzymania bierze `Result`/`Reason` z `Get-StopReason`; krok bez wyniku (`-CouldNotRun`, numerowany bez wejścia) nie ma klucza w słowniku.
+- `tools/check-netflix-dpad.ps1` -- `Write-DpadSteps`: 20 linii `if ($r.ContainsKey) { Write-StepResult } else { Write-UnfinishedSteps }`; powód = `Facts.Reason` (z `-CouldNotRun`) albo `(Get-StopReason -Text NotApplicable).Reason`; lokalny `HashSet`, gdy `-Ledger` jest `$null`; opis nagłówka i komentarz `Stop-CouldNotRun` zaktualizowane.
+- `tools/check-audio-tiles.ps1` -- `Get-AudioStepReason` usunięta; `Get-PassStepResult` z `-NetflixRequested`/`-MoonlightRequested`, wynik najgorszy stron przez `Get-StopReason`, `$null` bez `-Done`; `Write-RunSteps` bez gałęzi `else`, 10 linii z `Write-UnfinishedSteps`; wywołanie w biegu z przełącznikami żądania, wynik zapisany tylko gdy nie `$null`.
+- `tools/check-smoke.ps1` -- `Get-SmokeStepReason` usunięta; `Add-SmokeStepRecord` (ranga FAIL > COULD-NOT-RUN > NOT-APPLICABLE > PASS, powód pierwszego rekordu o danej randze); `Write-RunSteps` jak w audio, 6 linii.
+- `tools/check-dpad-verdict.ps1`, audio `-SelfTest`, smoke `-SelfTest` -- nowe oczekiwania z Design Notes i nowe przypadki: `steps: no pageHello in step 1`; `pass step: no pageHello on the Netflix side`, `no Moonlight client`, `a requested stand-in beside the host text`, `a stand-in text that the call did not request`, `the run passes the stand-in switches of the call` (AST, z przeglądu), `steps: could not run, no reason` (audio, smoke); `steps: a stop text with no row` (smoke). Nazwy `CASE` bazy są podzbiorem nazw gałęzi (dpad 107 -> 108, audio 140 -> 146, smoke 59 -> 61).
+- Plik moduł, `check-checks-module.ps1`, `run-gates.ps1`, mapa, `steps-01-02-start-gate.ps1`, wywołania `Stop-CouldNotRun` -- bez zmian. `git diff --stat a6053c69 -- tools`: tylko pięć plików z kryterium 5.
+
+**Decyzje (2026-12-12 (auto)):** kolejność etapu: kod, komendy `## Verification` (poza bramką), przegląd, poprawki, bramka raz na końcu (na `f144cf4d`), żeby nie biegła dwa razy. `dotnet test --filter "Category!=Desktop"` biegnie w bramce (`DOTNET passed=6417 failed=0`), osobnego biegu nie było; kod .NET nie zmienił się. Czerwonych testów nie było. Żadnego wpisu DW-NEW (brak `deferred` medium/high). Żywe checki: `not-applicable`, powód `live checks off` / `verification stage off`.
+
+**Komendy i wyniki (kod wyjścia, commit):**
+- dpad-verdict, PowerShell 7: exit 0, `a86ea4fe`, log `6.2-dev-dpad-pwsh.log` (108 `CASE PASS`). PowerShell 5.1: exit 0, `a86ea4fe`, `6.2-dev-dpad-ps51.log`.
+- `check-audio-tiles.ps1 -SelfTest`, 7: exit 0, `self-test OK`, `a86ea4fe`, `6.2-dev-audio-pwsh.log`; po poprawkach (`f144cf4d`) 7 i 5.1: exit 0, `6.2-dev-audio-pwsh2.log`, `6.2-dev-audio-ps51-2.log`. 5.1 na `a86ea4fe`: exit 0, `6.2-dev-audio-ps51.log`.
+- `check-smoke.ps1 -SelfTest`, 7 i 5.1: exit 0, `All self-test cases passed.`, `a86ea4fe`, `6.2-dev-smoke-pwsh.log`, `6.2-dev-smoke-ps51.log` (kod smoke nie zmienił się po `a86ea4fe`).
+- Baza `a6053c69` w `git worktree` w `%TEMP%` (usunięty): trzy biegi 7, exit 0 (`6.2-dev-base-dpad.log`, `-audio.log`, `-smoke.log`); porównanie nazw `CASE`: brakujących 0.
+- `check-checks-module.ps1 -NoDesktop`, 7 i 5.1: exit 0, 227 `CASE PASS` w każdym, `audio-tiles-wiring` i `audio-tiles-wiring-rule` `CASE PASS` (`6.2-dev-ccm-pwsh.log`, `6.2-dev-ccm-ps51.log`, `a86ea4fe`).
+- `git grep` z kryterium 2: pusty wynik (exit 1) na `a86ea4fe`; zmienione miejsca: `Get-AudioStepReason`, `Get-SmokeStepReason`, blok `$code` w `verdict.ps1` -- wszystkie usunięte.
+- Mutacje (log `6.2-dev-mutations.log`, po każdej `git checkout --` i `git status --short -- tools` pusty): (1) krok zatrzymania znów `NOT-APPLICABLE` w `Get-DpadStepResults` -> `CASE FAIL steps: no pageHello in step 1` (i cztery inne); (2) strona z tekstem znów `NOT-APPLICABLE` w `Get-PassStepResult` -> `CASE FAIL pass step: no pageHello on the Netflix side`; (3) rekord `notApplicable` znów `NOT-APPLICABLE` -> `CASE FAIL steps: a stop text with no row`; (4) krok bez wyniku z powodem `busy` zamiast `FAIL` -> `CASE FAIL steps: could not run, no reason`; (5, z przeglądu) usunięty `-NetflixRequested:$NetflixStandIn` -> `CASE FAIL pass step: the run passes the stand-in switches of the call`; cofnięta ręcznie (diff `+16/-0`).
+- `tools/run-gates.ps1 -Ref 6.2` (tło, limit 60 min), commit `f144cf4d`, log `6.2-dev-gate-1.log`, exit 0: `GATE PASS`; `DOTNET passed=6417 failed=0 skipped=0 desktopExcluded=110`; `RUNNER selftest passed=5156 failed=0`, `check passed=1470 failed=0 skipped=16`; `MAP covered=33 live-only=252 gap=0`; `CHECKS runs=14 failed=0`.
+
+**Matrix Test Audit:** każdy wiersz matrycy I/O ma przypadek, który biegł i przeszedł: dpad (`no pageHello in step 1`, `the limit screen in step 12`, `no session in step 1`, `another not applicable stop`, `run aborted in step 4`, `could not run, lock` i `no reason`); audio (`pass step: ...`, `steps: could not run, no reason`, `run aborted in K`); smoke (`one error code not applicable`, `the limit screen in the second live run`, `steps: could not run, no reason`).
 
 ## Plan Change Log
 
@@ -193,4 +217,16 @@ Stan bramki na `master` (z handoffu 6.1, `d0eae84f`; ten etap jej nie uruchomił
 
 ## Auto Run Result
 
-Etap planu `bmad-build-auto` (`6.2 full. Halt after planning.`), maszyna ALDER, 2026-12-12. Status `ready-for-dev`. Baza `a6053c69` jest przodkiem HEAD. Ten etap nie zmienił kodu i nie uruchomił testów (brak logów `6.2-plan-test-<k>.log`). Decyzje (auto) etapu: Design Notes, punkty 1-5. Linie bez powodu, które zostają dla 6.22: Design Notes, ostatni akapit.
+Etap dev `bmad-build-auto` (`6.2 full`), maszyna ALDER, 2026-12-12. Status `built`. Baza `a6053c69`; commity `a86ea4fe` (kod i self-testy) i `f144cf4d` (poprawki po przeglądzie), plus commit zamykający z planem.
+
+**Co zrobiono:** trzy checki (dpad, audio-tiles, smoke) biorą wynik i powód tekstu zatrzymania z `Get-StopReason`, a krok bez wyniku drukują przez `Write-UnfinishedSteps`; trzy kopie reguły (`Get-AudioStepReason`, `Get-SmokeStepReason`, `:164-166` w `verdict.ps1`) usunięte (DW-452). Zatrzymanie po porażce produktu (brak `pageHello`, `cdpConnected`, kart) daje `FAIL`, nie `NOT-APPLICABLE` bez powodu (DW-450). Kod wyjścia i `VERDICT` bez zmian. Wynik kilku źródeł jednego kroku to wynik najgorszy.
+
+**Pliki:** `tools/check-netflix-dpad/verdict.ps1`, `tools/check-netflix-dpad.ps1`, `tools/check-dpad-verdict.ps1`, `tools/check-audio-tiles.ps1`, `tools/check-smoke.ps1` (dokładnie pięć; szczegóły w `## Implementation Notes`).
+
+**Przegląd (thorough: blind-hunter, edge-case-hunter, verification-gap, intent-alignment):** 23 uwagi -- high 0, medium 2, low 15, false 6. Poprawki: 2 wpisy (medium: przypadek AST `pass step: the run passes the stand-in switches of the call`, gdy wywołanie biegu audio traci przełączniki żądania; low: opis nagłówka `check-netflix-dpad.ps1`). Odroczone: brak (`deferred: []`, żadnego `DW-NEW-6.2-<k>`). Odrzucone z powodem w `## Review Triage Log`: m.in. `STEP FAIL` obok `VERDICT not applicable` (Design Notes 4-5), 10/6/20 stałych linii `Write-StepResult` (strażnik L0), brak powodów dla tekstów bez wiersza (praca 6.22).
+
+**Zalecenie przeglądu kontynuacyjnego:** `false` (poprawiono jeden wpis `medium` i jeden `low`, żadnego `high`).
+
+**Weryfikacja:** `GATE PASS` na `f144cf4d` (`DOTNET passed=6417 failed=0`, `MAP covered=33 live-only=252 gap=0`, log `%TEMP%\mediastation-briefs\6.2-dev-gate-1.log`); self-testy trzech checków w 7 i 5.1, `check-checks-module.ps1 -NoDesktop` w 7 i 5.1, porównanie z bazą, pięć mutacji, `git grep` -- wszystko w `## Implementation Notes`. Żywe checki: `not-applicable`, powód `live checks off`.
+
+**Ryzyka resztkowe i praca 6.22 (Open):** (1) Linia `STEP` może mówić `FAIL`, gdy `VERDICT` mówi „not applicable” (Design Notes 5). (2) Teksty faktów o maszynie bez wiersza (`Moonlight.exe not found`, `no moonlight entry ...`, `msedge.exe not found`, `the gate has N tile`) dają `FAIL`; propozycje powodów dla 6.22: `no-hardware:moonlight-client`, `no-hardware:edge`, `no-profile`. (3) Linie bez powodu zostają dla 6.22: kroki częściowe dpad 2/14/15/17, kroki trybu, który nie biegnie, zastępnik na żądanie w audio, `install` `COULD-NOT-RUN` z `Stop-CouldNotRun` bez `-StepReason`; `-RequireReason` włączone przez 6.22 rzuci na nich. (4) Zamknięcie DW-450 i update DW-452 zostają przy 6.3.
