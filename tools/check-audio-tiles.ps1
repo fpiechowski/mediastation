@@ -68,9 +68,11 @@
     (the parts of the switches), `K`, `D` and `T` (the three crashes of -CrashRecovery) and `isolation` (the cleanup and the data of the user after the run). A live run prints one
     `STEP <id> <result> [<reason>]` line for each of them (`Write-RunSteps`, in the order of $Steps, before the `FAIL:` lines and the `VERDICT` line; also before each `VERDICT could not run`
     that ends the run before it starts). A step is FAIL when a problem came up while it ran (in any pass, a stand-in pass too), and PASS when it ran with no problem. A step of the switches that
-    judged a side that ran on a stand-in is NOT-APPLICABLE, with the reason `limit`, `no-session`, `no-profile` or `no-hardware:moonlight-host` when the text of the stand-in says so. The two modes
-    exclude each other: without -CrashRecovery K, D and T are NOT-APPLICABLE, with -CrashRecovery the steps of the switches are. A step that did not run is COULD-NOT-RUN (with the reason `lock` or
-    `busy` when the run stopped before it started). The coverage map has one item for each step.
+    judged a side that ran on a stand-in takes the result of the text of that side from `Get-StopReason` of the module (ticket 6.2): COULD-NOT-RUN with the reason `limit`, `no-session` or `no-profile`,
+    NOT-APPLICABLE with `no-hardware:moonlight-host`, FAIL for the text of a product that did not do its part or of a text with no row (the worst of the two sides). A side that the call asked to run on
+    a stand-in (-NetflixStandIn, -MoonlightStandIn) is NOT-APPLICABLE with no reason. The two modes
+    exclude each other: without -CrashRecovery K, D and T are NOT-APPLICABLE, with -CrashRecovery the steps of the switches are. A step that did not run is COULD-NOT-RUN with the reason `lock` or
+    `busy` when the run stopped before it started, and FAIL when it has no reason (`Write-UnfinishedSteps` of the module). The coverage map has one item for each step.
 
 .PARAMETER Cycles
     Rounds of the four switches (default 3, 2-20).
@@ -443,39 +445,34 @@ function Copy-ProbeCompanions {
     }
 }
 
-# AD-22: the reason code of the text of a stand-in (the first that matches, the Netflix text before the Moonlight text), or '' when the text names none.
-function Get-AudioStepReason {
-    param([string]$Netflix = '', [string]$Moonlight = '')
-    $codes = @(
-        @{ Text = 'the Netflix limit screen is showing'; Code = 'limit' },
-        @{ Text = 'no Netflix session in profiles\netflix'; Code = 'no-session' },
-        @{ Text = 'no profiles\netflix to copy'; Code = 'no-profile' },
-        @{ Text = 'the stream host does not answer on port'; Code = 'no-hardware:moonlight-host' }
-    )
-    foreach ($text in @($Netflix, $Moonlight)) {
-        foreach ($entry in $codes) { if ($text.StartsWith($entry.Text, [StringComparison]::Ordinal)) { return $entry.Code } }
-    }
-    return ''
-}
-
-# AD-22: the result of a part of the switches, after all the passes. FAIL when a pass had a problem in it; COULD-NOT-RUN when it never ended; NOT-APPLICABLE when a side it judges
-# ran on a stand-in (-Netflix and -Moonlight are the texts of the stand-ins; the start judges the web side only, so it takes -WebOnly); else PASS.
+# AD-22: the result of a part of the switches, after all the passes (ticket 6.2). FAIL when a pass had a problem in it; no result ($null) when it never ended: Write-RunSteps
+# prints it (FAIL when it began, else Write-UnfinishedSteps of the module). Else the worst result of the sides it judges (-Netflix and -Moonlight are the texts of the sides that ran on
+# a stand-in; the start judges the web side only, so it takes -WebOnly): a side that the call asked to run on a stand-in (-NetflixRequested, -MoonlightRequested) is NOT-APPLICABLE with
+# no reason; the text of any other side gets its result and reason from Get-StopReason of the module (the worst: FAIL, COULD-NOT-RUN, NOT-APPLICABLE; the reason is the first one
+# in that order, the Netflix side first); no text on a side that is judged: PASS.
 function Get-PassStepResult {
-    param([switch]$Failed, [switch]$Done, [string]$Netflix = '', [string]$Moonlight = '', [switch]$WebOnly)
+    param([switch]$Failed, [switch]$Done, [string]$Netflix = '', [string]$Moonlight = '', [switch]$WebOnly, [switch]$NetflixRequested, [switch]$MoonlightRequested)
     if ($Failed) { return [pscustomobject]@{ Result = 'FAIL'; Reason = '' } }
-    if (-not $Done) { return [pscustomobject]@{ Result = 'COULD-NOT-RUN'; Reason = '' } }
-    $judgedMoonlight = if ($WebOnly) { '' } else { $Moonlight }
-    if ($Netflix.Length -gt 0 -or $judgedMoonlight.Length -gt 0) {
-        return [pscustomobject]@{ Result = 'NOT-APPLICABLE'; Reason = (Get-AudioStepReason -Netflix $Netflix -Moonlight $judgedMoonlight) }
+    if (-not $Done) { return $null }
+    $sides = New-Object System.Collections.Generic.List[object]
+    if ($Netflix.Length -gt 0) { $sides.Add(@{ Text = $Netflix; Requested = [bool]$NetflixRequested }) }
+    if (-not $WebOnly -and $Moonlight.Length -gt 0) { $sides.Add(@{ Text = $Moonlight; Requested = [bool]$MoonlightRequested }) }
+    $rank = @{ 'FAIL' = 3; 'COULD-NOT-RUN' = 2; 'NOT-APPLICABLE' = 1 }
+    $worst = $null
+    foreach ($side in $sides) {
+        $one = if ($side.Requested) { [pscustomobject]@{ Result = 'NOT-APPLICABLE'; Reason = '' } } else { Get-StopReason -Text $side.Text }
+        if ($null -eq $worst -or $rank[$one.Result] -gt $rank[$worst.Result]) { $worst = [pscustomobject]@{ Result = $one.Result; Reason = $one.Reason } }
+        elseif ($rank[$one.Result] -eq $rank[$worst.Result] -and $worst.Reason.Length -eq 0) { $worst.Reason = $one.Reason }
     }
-    return [pscustomobject]@{ Result = 'PASS'; Reason = '' }
+    if ($null -eq $worst) { return [pscustomobject]@{ Result = 'PASS'; Reason = '' } }
+    return $worst
 }
 
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> result (the reason of a NOT-APPLICABLE or COULD-NOT-RUN result is in -Reasons). -Begun: the steps that began. A step in -Results has that result.
     # A step in -Begun and not in -Results is FAIL (the run stopped in it). A step in -NotApplicable is NOT-APPLICABLE without a reason (the mode that is not run).
-    # Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    # Any other step has no result: Write-UnfinishedSteps of the module prints it, COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL with no -Reason (ticket 6.2).
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
@@ -484,6 +481,7 @@ function Write-RunSteps {
         [string]$Reason = '',
         [System.Collections.Generic.HashSet[string]]$Ledger = $null
     )
+    if ($null -eq $Ledger) { $Ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal) }
     $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     foreach ($id in $Steps) {
@@ -494,18 +492,17 @@ function Write-RunSteps {
         }
         elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
         elseif (@($NotApplicable) -ccontains $id) { $result[$id] = 'NOT-APPLICABLE' }
-        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
     }
-    Write-StepResult -Id 'install' -Result $result['install'] -Reason $why['install'] -Ledger $Ledger
-    Write-StepResult -Id 'start' -Result $result['start'] -Reason $why['start'] -Ledger $Ledger
-    Write-StepResult -Id 'home' -Result $result['home'] -Reason $why['home'] -Ledger $Ledger
-    Write-StepResult -Id 'moonlight' -Result $result['moonlight'] -Reason $why['moonlight'] -Ledger $Ledger
-    Write-StepResult -Id 'web' -Result $result['web'] -Reason $why['web'] -Ledger $Ledger
-    Write-StepResult -Id 'end' -Result $result['end'] -Reason $why['end'] -Ledger $Ledger
-    Write-StepResult -Id 'K' -Result $result['K'] -Reason $why['K'] -Ledger $Ledger
-    Write-StepResult -Id 'D' -Result $result['D'] -Reason $why['D'] -Ledger $Ledger
-    Write-StepResult -Id 'T' -Result $result['T'] -Reason $why['T'] -Ledger $Ledger
-    Write-StepResult -Id 'isolation' -Result $result['isolation'] -Reason $why['isolation'] -Ledger $Ledger
+    if ($result.ContainsKey('install')) { Write-StepResult -Id 'install' -Result $result['install'] -Reason $why['install'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('install') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('start')) { Write-StepResult -Id 'start' -Result $result['start'] -Reason $why['start'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('start') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('home')) { Write-StepResult -Id 'home' -Result $result['home'] -Reason $why['home'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('home') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('moonlight')) { Write-StepResult -Id 'moonlight' -Result $result['moonlight'] -Reason $why['moonlight'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('moonlight') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('web')) { Write-StepResult -Id 'web' -Result $result['web'] -Reason $why['web'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('web') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('end')) { Write-StepResult -Id 'end' -Result $result['end'] -Reason $why['end'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('end') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('K')) { Write-StepResult -Id 'K' -Result $result['K'] -Reason $why['K'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('K') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('D')) { Write-StepResult -Id 'D' -Result $result['D'] -Reason $why['D'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('D') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('T')) { Write-StepResult -Id 'T' -Result $result['T'] -Reason $why['T'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('T') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('isolation')) { Write-StepResult -Id 'isolation' -Result $result['isolation'] -Reason $why['isolation'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('isolation') -Ledger $Ledger -Reason $Reason }
 }
 
 if ($SelfTest) {
@@ -733,15 +730,19 @@ if ($SelfTest) {
     $hostText = 'the stream host does not answer on port 47989'
     Assert-PassStep 'pass step: a problem' (Get-PassStepResult -Failed -Done -Netflix $limitText) 'FAIL'
     Assert-PassStep 'pass step: both sides real' (Get-PassStepResult -Done) 'PASS'
-    Assert-PassStep 'pass step: the Netflix limit screen' (Get-PassStepResult -Done -Netflix $limitText) 'NOT-APPLICABLE' 'limit'
-    Assert-PassStep 'pass step: no Netflix session' (Get-PassStepResult -Done -Netflix 'no Netflix session in profiles\netflix: the copy shows the login page') 'NOT-APPLICABLE' 'no-session'
-    Assert-PassStep 'pass step: no Netflix profile' (Get-PassStepResult -Done -Netflix 'no profiles\netflix to copy') 'NOT-APPLICABLE' 'no-profile'
+    Assert-PassStep 'pass step: the Netflix limit screen' (Get-PassStepResult -Done -Netflix $limitText) 'COULD-NOT-RUN' 'limit'
+    Assert-PassStep 'pass step: no Netflix session' (Get-PassStepResult -Done -Netflix 'no Netflix session in profiles\netflix: the copy shows the login page') 'COULD-NOT-RUN' 'no-session'
+    Assert-PassStep 'pass step: no Netflix profile' (Get-PassStepResult -Done -Netflix 'no profiles\netflix to copy') 'COULD-NOT-RUN' 'no-profile'
     Assert-PassStep 'pass step: no Moonlight host' (Get-PassStepResult -Done -Moonlight $hostText) 'NOT-APPLICABLE' 'no-hardware:moonlight-host'
-    Assert-PassStep 'pass step: stand-ins requested' (Get-PassStepResult -Done -Netflix 'stand-in requested' -Moonlight 'stand-in requested') 'NOT-APPLICABLE'
+    Assert-PassStep 'pass step: stand-ins requested' (Get-PassStepResult -Done -Netflix 'stand-in requested' -NetflixRequested -Moonlight 'stand-in requested' -MoonlightRequested) 'NOT-APPLICABLE'
     Assert-PassStep 'pass step: the start judges the web side only' (Get-PassStepResult -Done -WebOnly -Moonlight $hostText) 'PASS'
-    Assert-PassStep 'pass step: a Netflix reason without a code' (Get-PassStepResult -Done -Netflix 'the video does not play within 30 s' -Moonlight $hostText) 'NOT-APPLICABLE' 'no-hardware:moonlight-host'
-    Assert-PassStep 'pass step: the Netflix code comes first' (Get-PassStepResult -Done -Netflix $limitText -Moonlight $hostText) 'NOT-APPLICABLE' 'limit'
-    Assert-PassStep 'pass step: never completed' (Get-PassStepResult) 'COULD-NOT-RUN'
+    Assert-PassStep 'pass step: a Netflix reason without a code' (Get-PassStepResult -Done -Netflix 'the video does not play within 30 s' -Moonlight $hostText) 'FAIL'
+    Assert-PassStep 'pass step: the Netflix code comes first' (Get-PassStepResult -Done -Netflix $limitText -Moonlight $hostText) 'COULD-NOT-RUN' 'limit'
+    Assert-PassStep 'pass step: never completed' (Get-PassStepResult) ''
+    Assert-PassStep 'pass step: no pageHello on the Netflix side' (Get-PassStepResult -Done -Netflix 'no pageHello within 30s: the page state is unreadable' -Moonlight $hostText) 'FAIL'
+    Assert-PassStep 'pass step: no Moonlight client' (Get-PassStepResult -Done -Moonlight 'Moonlight.exe not found') 'FAIL'
+    Assert-PassStep 'pass step: a requested stand-in beside the host text' (Get-PassStepResult -Done -Netflix 'stand-in requested' -NetflixRequested -Moonlight $hostText) 'NOT-APPLICABLE' 'no-hardware:moonlight-host'
+    Assert-PassStep 'pass step: a stand-in text that the call did not request' (Get-PassStepResult -Done -Netflix 'stand-in requested') 'FAIL'
 
     # AD-22: the STEP lines of Write-RunSteps for the facts of a run, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
     # -Result is step -> result, -Reasons step -> reason, -Started the steps that began, -NotApplicable the steps of the mode that is not run, -Why the reason of the steps that did not run.
@@ -796,17 +797,18 @@ if ($SelfTest) {
     $failMoonlight['moonlight'] = 'FAIL'
     Assert-StepLines 'steps: a problem in moonlight' (Get-RunStepLines -Result $failMoonlight -Started $fullBegun -NotApplicable $crashSteps) 'PASS' (Get-Tails -Ids $crashSteps -Tail 'NOT-APPLICABLE' -Over @{ moonlight = 'FAIL' })
     Assert-StepLines 'steps: run aborted in K' (Get-RunStepLines -Result @{ install = 'PASS'; isolation = 'PASS' } -Started @('install', 'K', 'isolation') -NotApplicable $passSteps) 'PASS' (Get-Tails -Ids $passSteps -Tail 'NOT-APPLICABLE' -Over @{
-        K = 'FAIL'; D = 'COULD-NOT-RUN'; T = 'COULD-NOT-RUN' })
+        K = 'FAIL'; D = 'FAIL'; T = 'FAIL' })
     Assert-StepLines 'steps: run aborted after the passes' (Get-RunStepLines -Result @{ install = 'PASS'; isolation = 'PASS' } -Started $fullBegun -NotApplicable $crashSteps) 'PASS' (Get-Tails -Ids ($passSteps + $crashSteps) -Tail 'FAIL' -Over @{
         K = 'NOT-APPLICABLE'; D = 'NOT-APPLICABLE'; T = 'NOT-APPLICABLE' })
     $installCouldNotRun = @{ install = 'COULD-NOT-RUN'; isolation = 'PASS' }
     $installBegun = @('install', 'isolation')
-    Assert-StepLines 'steps: the install could not run' (Get-RunStepLines -Result $installCouldNotRun -Started $installBegun -NotApplicable $crashSteps) 'PASS' (Get-Tails -Ids ($passSteps + $crashSteps + @('install')) -Tail 'COULD-NOT-RUN' -Over @{
-        K = 'NOT-APPLICABLE'; D = 'NOT-APPLICABLE'; T = 'NOT-APPLICABLE' })
+    Assert-StepLines 'steps: the install could not run' (Get-RunStepLines -Result $installCouldNotRun -Started $installBegun -NotApplicable $crashSteps) 'PASS' (Get-Tails -Ids $passSteps -Tail 'FAIL' -Over @{
+        install = 'COULD-NOT-RUN'; K = 'NOT-APPLICABLE'; D = 'NOT-APPLICABLE'; T = 'NOT-APPLICABLE' })
     Assert-StepLines 'steps: the Netflix profile is in use' (Get-RunStepLines -Result $installCouldNotRun -Reasons @{ install = 'busy' } -Started $installBegun -NotApplicable $crashSteps -Why 'busy') 'PASS' (Get-Tails -Ids ($passSteps + $crashSteps + @('install')) -Tail 'COULD-NOT-RUN busy' -Over @{
         K = 'NOT-APPLICABLE'; D = 'NOT-APPLICABLE'; T = 'NOT-APPLICABLE' })
     Assert-StepLines 'steps: lock' (Get-RunStepLines -NotApplicable $crashSteps -Why 'lock') 'COULD-NOT-RUN lock' (Get-Tails -Ids $crashSteps -Tail 'NOT-APPLICABLE')
     Assert-StepLines 'steps: busy' (Get-RunStepLines -NotApplicable $crashSteps -Why 'busy') 'COULD-NOT-RUN busy' (Get-Tails -Ids $crashSteps -Tail 'NOT-APPLICABLE')
+    Assert-StepLines 'steps: could not run, no reason' (Get-RunStepLines -NotApplicable $crashSteps -Why '') 'FAIL' (Get-Tails -Ids $crashSteps -Tail 'NOT-APPLICABLE')
 
     if ($failures -gt 0) { Write-Host "$failures self-test case(s) failed"; exit 1 }
     Write-Host 'self-test OK'
@@ -1719,11 +1721,14 @@ try {
         }
         if ($useMoonlightStandIn) { Add-Problems (Get-StandInToneProblems -Events @(Read-StandInEvents -Path $standInEvents)) }
         Complete-PassPart -Id 'end'
-        # The result of each part of the switches, from all the passes: a problem in any pass is FAIL, a side on a stand-in is NOT-APPLICABLE.
+        # The result of each part of the switches, from all the passes: a problem in any pass is FAIL, a side on a stand-in the call asked for is NOT-APPLICABLE, the text of
+        # another side goes through Get-StopReason (ticket 6.2). A part that never ended has no result: Write-RunSteps prints it.
         foreach ($id in @('start', 'home', 'moonlight', 'web', 'end')) {
-            $partResult = Get-PassStepResult -Failed:($stepsFailed.Contains($id)) -Done:($stepsDone.Contains($id)) -Netflix $netflixNotApplicable -Moonlight $moonlightReason -WebOnly:($id -ceq 'start')
-            $stepResults[$id] = $partResult.Result
-            $stepReasons[$id] = $partResult.Reason
+            $partResult = Get-PassStepResult -Failed:($stepsFailed.Contains($id)) -Done:($stepsDone.Contains($id)) -Netflix $netflixNotApplicable -Moonlight $moonlightReason -WebOnly:($id -ceq 'start') -NetflixRequested:$NetflixStandIn -MoonlightRequested:$MoonlightStandIn
+            if ($null -ne $partResult) {
+                $stepResults[$id] = $partResult.Result
+                $stepReasons[$id] = $partResult.Reason
+            }
         }
     }
 }

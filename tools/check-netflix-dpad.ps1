@@ -290,33 +290,37 @@ if ((Split-Path -Leaf $profileDir) -ne 'netflix-dpad-check' -or $profileDir -ieq
 
 function Write-DpadSteps {
     # AD-22: one STEP line for each step of $Steps, in its order, from the facts of the run (Get-DpadStepResults); it prints nothing else.
-    # -Facts are the named parameters of Get-DpadStepResults after -Steps.
+    # -Facts are the named parameters of Get-DpadStepResults after -Steps. A step with no result in the table is printed by Write-UnfinishedSteps of the
+    # module (ticket 6.2): COULD-NOT-RUN with the reason of the stop text (with -CouldNotRun, of Facts.Reason), FAIL when there is none.
     param([hashtable]$Facts, [System.Collections.Generic.HashSet[string]]$Ledger = $null)
+    if ($null -eq $Ledger) { $Ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal) }
     $r = Get-DpadStepResults -Steps $Steps @Facts
-    Write-StepResult -Id 'setup' -Result $r['setup'].result -Reason $r['setup'].reason -Ledger $Ledger
-    Write-StepResult -Id '1' -Result $r['1'].result -Reason $r['1'].reason -Ledger $Ledger
-    Write-StepResult -Id '2' -Result $r['2'].result -Reason $r['2'].reason -Ledger $Ledger
-    Write-StepResult -Id '3' -Result $r['3'].result -Reason $r['3'].reason -Ledger $Ledger
-    Write-StepResult -Id '4' -Result $r['4'].result -Reason $r['4'].reason -Ledger $Ledger
-    Write-StepResult -Id '5' -Result $r['5'].result -Reason $r['5'].reason -Ledger $Ledger
-    Write-StepResult -Id '6' -Result $r['6'].result -Reason $r['6'].reason -Ledger $Ledger
-    Write-StepResult -Id '7' -Result $r['7'].result -Reason $r['7'].reason -Ledger $Ledger
-    Write-StepResult -Id '8' -Result $r['8'].result -Reason $r['8'].reason -Ledger $Ledger
-    Write-StepResult -Id '9' -Result $r['9'].result -Reason $r['9'].reason -Ledger $Ledger
-    Write-StepResult -Id '10' -Result $r['10'].result -Reason $r['10'].reason -Ledger $Ledger
-    Write-StepResult -Id '11' -Result $r['11'].result -Reason $r['11'].reason -Ledger $Ledger
-    Write-StepResult -Id '12' -Result $r['12'].result -Reason $r['12'].reason -Ledger $Ledger
-    Write-StepResult -Id '13' -Result $r['13'].result -Reason $r['13'].reason -Ledger $Ledger
-    Write-StepResult -Id '14' -Result $r['14'].result -Reason $r['14'].reason -Ledger $Ledger
-    Write-StepResult -Id '15' -Result $r['15'].result -Reason $r['15'].reason -Ledger $Ledger
-    Write-StepResult -Id '16' -Result $r['16'].result -Reason $r['16'].reason -Ledger $Ledger
-    Write-StepResult -Id '17' -Result $r['17'].result -Reason $r['17'].reason -Ledger $Ledger
-    Write-StepResult -Id 'cleanup' -Result $r['cleanup'].result -Reason $r['cleanup'].reason -Ledger $Ledger
-    Write-StepResult -Id 'end' -Result $r['end'].result -Reason $r['end'].reason -Ledger $Ledger
+    $unfinishedReason = if ($Facts.ContainsKey('CouldNotRun') -and $Facts['CouldNotRun']) { [string]$Facts['Reason'] } else { (Get-StopReason -Text ([string]$Facts['NotApplicable'])).Reason }
+    if ($r.ContainsKey('setup')) { Write-StepResult -Id 'setup' -Result $r['setup'].result -Reason $r['setup'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('setup') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('1')) { Write-StepResult -Id '1' -Result $r['1'].result -Reason $r['1'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('1') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('2')) { Write-StepResult -Id '2' -Result $r['2'].result -Reason $r['2'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('2') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('3')) { Write-StepResult -Id '3' -Result $r['3'].result -Reason $r['3'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('3') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('4')) { Write-StepResult -Id '4' -Result $r['4'].result -Reason $r['4'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('4') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('5')) { Write-StepResult -Id '5' -Result $r['5'].result -Reason $r['5'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('5') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('6')) { Write-StepResult -Id '6' -Result $r['6'].result -Reason $r['6'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('6') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('7')) { Write-StepResult -Id '7' -Result $r['7'].result -Reason $r['7'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('7') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('8')) { Write-StepResult -Id '8' -Result $r['8'].result -Reason $r['8'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('8') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('9')) { Write-StepResult -Id '9' -Result $r['9'].result -Reason $r['9'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('9') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('10')) { Write-StepResult -Id '10' -Result $r['10'].result -Reason $r['10'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('10') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('11')) { Write-StepResult -Id '11' -Result $r['11'].result -Reason $r['11'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('11') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('12')) { Write-StepResult -Id '12' -Result $r['12'].result -Reason $r['12'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('12') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('13')) { Write-StepResult -Id '13' -Result $r['13'].result -Reason $r['13'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('13') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('14')) { Write-StepResult -Id '14' -Result $r['14'].result -Reason $r['14'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('14') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('15')) { Write-StepResult -Id '15' -Result $r['15'].result -Reason $r['15'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('15') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('16')) { Write-StepResult -Id '16' -Result $r['16'].result -Reason $r['16'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('16') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('17')) { Write-StepResult -Id '17' -Result $r['17'].result -Reason $r['17'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('17') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('cleanup')) { Write-StepResult -Id 'cleanup' -Result $r['cleanup'].result -Reason $r['cleanup'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('cleanup') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($r.ContainsKey('end')) { Write-StepResult -Id 'end' -Result $r['end'].result -Reason $r['end'].reason -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('end') -Ledger $Ledger -Reason $unfinishedReason }
 }
 
 function Stop-CouldNotRun {
-    # Before the run starts anything: -StepReason ('lock', 'no-profile' or 'busy', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
+    # Before the run starts anything: -StepReason ('lock', 'no-profile' or 'busy') is the reason of the STEP lines (AD-22), which come before the VERDICT line;
+    # with none they are FAIL lines (Write-UnfinishedSteps, ticket 6.2).
     param([string]$Reason, [string]$StepReason = '')
     Write-DpadSteps -Facts @{ CouldNotRun = $true; Reason = $StepReason } -Ledger $stepLedger
     Write-Host "VERDICT not applicable: $Reason"
