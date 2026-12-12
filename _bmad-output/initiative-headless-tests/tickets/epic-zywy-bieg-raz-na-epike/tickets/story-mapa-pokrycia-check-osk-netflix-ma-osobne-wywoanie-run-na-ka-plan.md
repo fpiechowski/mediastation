@@ -3,7 +3,7 @@ title: 'Mapa pokrycia: check-osk-netflix ma osobne wywołanie run na każdy scen
 type: chore
 ticket: '5'
 created: '2026-12-12'
-status: ready-for-dev
+status: in-progress
 baseline_revision: 'a6053c69e25fc021004246e98533aa6ea62dbe94'
 route: full
 route_source: pinned
