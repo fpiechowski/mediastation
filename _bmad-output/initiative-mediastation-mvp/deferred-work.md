@@ -5124,3 +5124,12 @@ severity: low
 reason: Strażnik sprawdza pięć nazw przed biegiem `install.ps1`. Gdy skrypt zacznie wołać `ScheduledTasks\Register-ScheduledTask` albo inne polecenie zadania, zaślepka nie zadziała i test zarejestruje prawdziwe zadanie `MediaStation-InstallTest-<guid>`. Dziś `install.ps1` tak nie woła. Możliwa poprawka: po biegu sterownik kończy kodem 99, gdy moduł `ScheduledTasks` jest załadowany (najpierw sprawdzić, że `Get-Command` go nie ładuje) (przegląd 5.5, adversarial 2).
 owner: backlog
 status: open
+
+### DW-NEW-5.8-1: `check-run-entries` w edycji 7 padł jednorazowo w bramce na `Start-Process` ("A device attached to the system is not functioning").
+origin: ticket 5.8 (epic-luki-mapy), 2026-12-12 (auto), Dev 5.8 #2; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-run-entries.ps1:970` (`Start-Process -FilePath $Shell ... -PassThru -NoNewWindow -RedirectStandardOutput ... -RedirectStandardError ...`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-zamkniecie-epiki-mapa-bez-luk-tej-epiki-nowe-testy-w-bramce-plan.md` (Implementation Notes)
+severity: low (bramka `-Ref 5.8` padła tylko w tym kroku; bramka `-Ref 5.8b` na tym samym kodzie, bez zmiany, przeszła)
+reason: Dwa biegi bramki na `95ac5f8f` i `bad9a29a`, bez `__COMPAT_LAYER`. Bieg `-Ref 5.8` (log `%TEMP%\mediastation-briefs\5.8-gate\check-run-entries-7.log`, konsola `5.8-gate-console.log`): `check-run-entries [7]` czerwony po 8,8 s, wyjątek `Start-Process` w `tools/check-run-entries.ps1:970`: „This command cannot be run due to the error: A device attached to the system is not functioning.”, po ostatnim przypadku `CASE PASS osk-steps/wiring`; edycja 5.1 tego checka przeszła. Bieg `-Ref 5.8b` (log `%TEMP%\mediastation-briefs\5.8b-gate\check-run-entries-7.log`, konsola `5.8b-gate-console.log`): `check-run-entries [7]` zielony (16,3 s), `GATE PASS`. Decyzja Ticket Leada (2026-12-12 (auto)): błąd środowiska przy starcie procesu potomnego, nie regresja kodu; checku nie zmieniono. Możliwa poprawka: powtórzyć `Start-Process` jeden raz przy tym błędzie albo uruchamiać proces potomny przez `System.Diagnostics.Process`.
+owner: backlog
+status: open
