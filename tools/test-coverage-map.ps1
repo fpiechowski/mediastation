@@ -13,6 +13,7 @@
     `reason` is not empty for live-only and gap; `owner` is required for gap and only there; `excluded` is `DW-<n>`; `needsPerson` is only true;
     `run` is not empty for live-only and gap, and for `<check>#<step>` and `desktop:<check>#<case>` (ticket 3.21) it starts with tools/<check>.ps1.
     `run` is a string or a non-empty list of strings (ticket 6.4, AD-22): each element is a string that is not empty, with no duplicate, and has the form of a single `run` (the prefix rule holds for each element).
+    The run of an item `check-osk-netflix#<step>` (ticket 6.5, AD-22, DW-449) must select the scenario of its step: each call (the text, or each element of a list) is equal (ordinal, not a prefix) to the call of that scenario (the table at the top of this script).
     Rules of the steps (AST, no run): the name of each tools/check-*.ps1 is check-[a-z0-9-]+.ps1; each such file that assigns `$Steps` does it once, at the top
     level, with a literal @('<id>', ...) of strings without doubles. Each step of such a check has one item `<check>#<step>`, and each item `<check>#<step>` has a
     step in a declaration (bijection). All comparisons of ids and steps are ordinal (case-sensitive).
@@ -102,6 +103,12 @@ $testNamePattern = '^(dotnet|vitest|vitest-edge|node|selftest|check):.+\z'
 $ownerPattern = '^(epic-[a-z0-9][a-z0-9-]*|[0-9]+\.[0-9]+|backlog-[0-9]+)\z'
 $stepIdPattern = '^[0-9A-Za-z][0-9A-Za-z-]*\z'
 $checkItemPattern = '^(check-[a-z0-9-]+)#([0-9A-Za-z][0-9A-Za-z-]*)\z'
+# Ticket 6.5 (AD-22, DW-449): the run of an item check-osk-netflix#<step> is the call of the scenario of the step. This table repeats the rule `$own` of Get-OskStepResults in tools/check-osk-netflix.ps1
+# (ordinal, case-sensitive): a step that starts with F is the scenario foreground, a step that starts with M is moonlight, every other step is web. When that rule changes, change this table and the map in one commit.
+$oskCheckName = 'check-osk-netflix'
+$oskWebCall = 'tools/check-osk-netflix.ps1 -Target web'
+$oskForegroundCall = 'tools/check-osk-netflix.ps1 -Target foreground'
+$oskMoonlightCall = 'tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight'
 $desktopItemPattern = '^desktop:\S+\z'
 # Ticket 3.20: the ids of the cases of a check on the desktop (`desktop:check-<check>#<case>`) are not classes: the bijection of the classes skips them. Ticket 3.21: they have a bijection of their own with
 # $desktopCases of the check ($desktopCasePattern: group 1 is the check, group 2 the case).
@@ -132,6 +139,14 @@ function Test-IsText {
     # A string with at least one character that is not white space.
     param($Value)
     return ($Value -is [string]) -and $Value.Trim() -ne ''
+}
+
+function Get-OskScenarioCall {
+    # Ticket 6.5: the call of the scenario of a step of check-osk-netflix (the table at the top of the script).
+    param([string]$Step)
+    if ($Step -cmatch '^F') { return $oskForegroundCall }
+    if ($Step -cmatch '^M') { return $oskMoonlightCall }
+    return $oskWebCall
 }
 
 function Get-ItemProblems {
@@ -1010,11 +1025,18 @@ function Get-CoverageMapReport {
         }
         # The run of an item <check>#<step> and of an item desktop:<check>#<case> (ticket 3.21) starts with tools/<check>.ps1.
         $runCheck = $null
-        if ($idOk -and $id -cmatch $checkItemPattern) { $runCheck = $Matches[1] }
+        $oskCall = ''
+        if ($idOk -and $id -cmatch $checkItemPattern) {
+            $runCheck = $Matches[1]
+            # Ticket 6.5: keep the call of the scenario before the next -cmatch (it overwrites $Matches).
+            if ($runCheck -ceq $oskCheckName) { $oskCall = Get-OskScenarioCall -Step $Matches[2] }
+        }
         elseif ($idOk -and $id -cmatch $desktopCasePattern) { $runCheck = $Matches[1] }
         if ($null -ne $runCheck -and $item.PSObject.Properties['run'] -and $item.run -is [string] -and $item.run -ne '') {
             $expected = 'tools/' + $runCheck + '.ps1'
             if (-not ($item.run -ceq $expected -or $item.run.StartsWith($expected + ' ', [System.StringComparison]::Ordinal))) { $problems.Add(('FAIL {0}: run must start with {1}' -f $id, $expected)) }
+            # Ticket 6.5: one cause, one line: the scenario rule only for a call that has passed the rule of the prefix.
+            elseif ($oskCall -ne '' -and $item.run -cne $oskCall) { $problems.Add(('FAIL {0}: run must select the scenario of the step: {1}' -f $id, $oskCall)) }
         }
         elseif ($null -ne $runCheck -and $item.PSObject.Properties['run'] -and $item.run -is [System.Array]) {
             # Ticket 6.4: the same rule for each element that is a string that is not empty (the other elements have their line from Get-ItemProblems). The number counts from 1.
@@ -1024,6 +1046,8 @@ function Get-CoverageMapReport {
                 $callPosition++
                 if (-not (Test-IsText $call)) { continue }
                 if (-not ($call -ceq $expected -or $call.StartsWith($expected + ' ', [System.StringComparison]::Ordinal))) { $problems.Add(('FAIL {0}: run element {1} must start with {2}' -f $id, $callPosition, $expected)) }
+                # Ticket 6.5: the same scenario rule for each element that has passed the rule of the prefix.
+                elseif ($oskCall -ne '' -and $call -cne $oskCall) { $problems.Add(('FAIL {0}: run element {1} must select the scenario of the step: {2}' -f $id, $callPosition, $oskCall)) }
             }
         }
         $itemStatus = if ($item.PSObject.Properties['status']) { $item.status } else { $null }
@@ -1343,6 +1367,16 @@ function Invoke-SelfTest {
         @{ Name = 'run-object'; Text = 'run must be a string or a list of strings'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = [pscustomobject]@{ a = 1 } }; Code = 1; Fail = @('check-release-package#4') }
         # The numbers of the items count on: a list run (two elements) does not change the number of the next item.
         @{ Name = 'run-list-keeps-item-numbers'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#4'; $item.run = @('tools/check-release-package.ps1', 'tools/check-release-package.ps1 -Version 1.0.0'); $m.items = @($item) + @(5) + @($m.items | Where-Object { $_.id -cne 'check-release-package#4' }) }; Code = 1; Has = @('FAIL map: item 2 is not an object') }
+        # Ticket 6.5 (AD-22, DW-449): the run of an item check-osk-netflix#<step> selects the scenario of its step (F... foreground, M... moonlight, any other web). The calls are written in full on purpose: they do not use the table.
+        @{ Name = 'osk-run-web-on-foreground-step'; Text = 'run must select the scenario of the step: tools/check-osk-netflix.ps1 -Target foreground'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#F1').run = 'tools/check-osk-netflix.ps1 -Target web' }; Code = 1; Fail = @('check-osk-netflix#F1'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'osk-run-without-target'; Text = 'run must select the scenario of the step: tools/check-osk-netflix.ps1 -Target web'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#1').run = 'tools/check-osk-netflix.ps1' }; Code = 1; Fail = @('check-osk-netflix#1'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'osk-run-foreground-on-moonlight-step'; Text = 'run must select the scenario of the step: tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#M1').run = 'tools/check-osk-netflix.ps1 -Target foreground' }; Code = 1; Fail = @('check-osk-netflix#M1'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'osk-run-moonlight-on-web-frame-step'; Text = 'run must select the scenario of the step: tools/check-osk-netflix.ps1 -Target web'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#cleanup').run = 'tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight' }; Code = 1; Fail = @('check-osk-netflix#cleanup'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'osk-run-extra-parameter'; Text = 'run must select the scenario of the step: tools/check-osk-netflix.ps1 -Target web'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#1').run = 'tools/check-osk-netflix.ps1 -Target web -StrictKnownRed' }; Code = 1; Fail = @('check-osk-netflix#1'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'osk-run-list-own-call'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#F1').run = @('tools/check-osk-netflix.ps1 -Target foreground') }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'osk-run-list-two-scenarios'; Text = 'run element 2 must select the scenario of the step: tools/check-osk-netflix.ps1 -Target foreground'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#F1').run = @('tools/check-osk-netflix.ps1 -Target foreground', 'tools/check-osk-netflix.ps1 -Target web') }; Code = 1; Fail = @('check-osk-netflix#F1'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'osk-run-list-other-check'; Text = 'run element 2 must start with tools/check-osk-netflix.ps1'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#F1').run = @('tools/check-osk-netflix.ps1 -Target foreground', 'tools/check-log-append.ps1') }; Code = 1; Fail = @('check-osk-netflix#F1'); Has = @('MAPTEST FAIL: 1 problems') }
+        @{ Name = 'osk-run-other-check'; Text = 'run must start with tools/check-osk-netflix.ps1'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-osk-netflix#F1').run = 'tools/check-log-append.ps1' }; Code = 1; Fail = @('check-osk-netflix#F1'); Has = @('MAPTEST FAIL: 1 problems') }
         @{ Name = 'tools-folder-missing'; Text = 'does not exist'; Kind = 'fixture'; Checks = @{}; MissingTools = $true; MapText = '{"schemaVersion":1,"items":[]}'; Code = 1; Fail = @('map') }
         @{ Name = 'steps-empty'; Text = '$Steps is empty'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @()' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
         @{ Name = 'steps-typed'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('[string[]]$Steps = ' + $fakeSteps + "`r`n" + $fakeCalls) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
