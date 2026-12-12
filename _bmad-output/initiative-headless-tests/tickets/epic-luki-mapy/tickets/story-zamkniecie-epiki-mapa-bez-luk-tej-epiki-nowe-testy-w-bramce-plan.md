@@ -3,14 +3,14 @@ title: 'Zamknięcie epiki: mapa bez luk tej epiki, nowe testy w bramce i w ci.ym
 type: chore
 ticket: '8'
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: 'b5706a1dd9945a2fc2b080d54b4cebda217d38cd'
 route: full
 route_source: pinned
 risk: low
 review: thorough
 review_source: pinned
-lenses_ran: []
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -269,6 +269,19 @@ Wszystkie polecenia w narzędziu PowerShell (nie Bash: `*>` w Bash to glob, AGEN
 
 ## Auto Run Result
 
+Etap dev, próba 2 (bmad-build-auto, route `full`), 2026-12-12, ran on ALDER (płyta `B760 Pro RS/D4`), baza `b5706a1dd9945a2fc2b080d54b4cebda217d38cd`. Status końcowy: `built`.
+
+**Zmiana:** ticket nie zmienia kodu. Bramka `tools/run-gates.ps1 -Ref 5.8b` na `bad9a29a` (bez `__COMPAT_LAYER`) dała `GATE PASS`: czas ścienny 1208 s, suma kroków 1204,7 s (−152,3 s wobec 1357 s, nie jak do jak; −6,3 s wobec 1211 s z 5.7; próg 1477 s nie przekroczony). `MAP covered=33 live-only=252 gap=0`, `MAPTEST PASS`, 15 zmian `gap -> covered` z AD-18 od `dd45020c`, `EPICTESTS total=46 failed=0`, `ci.yml` wywołuje `./tools/run-gates.ps1 -Ref ci`, 12 testów `CiWorkflowTests` z `PASS`, DW-434/455/463/466/470 zamknięte.
+
+**Pliki:** plan (Implementation Notes, Review Triage Log, ten blok); `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: nowy wpis `DW-NEW-5.8-1` (low, owner backlog; jednorazowy błąd `Start-Process` w `tools/check-run-entries.ps1:970` w edycji 7 z próby 1, opis obu biegów i logów). `tools/coverage-map.json`, `src/`, testy, checki, `run-gates.ps1`, `ci.yml`: bez zmian.
+
+**Przegląd (thorough, 4 soczewki, 27 ustaleń):** patche: 1 (low: pusta linia przed `## Plan Change Log`); odroczone: 0; odrzucone: 26 (5 `false`, 21 `low` z powodem w Review Triage Log). Zalecenie przeglądu niezależnego: `false` (patchowano tylko 1 `low`).
+
+**Weryfikacja:** polecenia 1-6 z `## Verification` (z `5.8b` w miejsce `5.8`), każde z kodem wyjścia i commitem w Implementation Notes; log testów .NET: `%TEMP%\mediastation-briefs\5.8-dev-2-test-1.log` (kopia `dotnet-test.log`, `DOTNET passed=6406 failed=0 skipped=0`), czerwonych testów: brak. Pozycje żywe: `not-applicable`, powód `live checks off`. Po patchu (pusta linia w planie) nie biegły ponownie żadne polecenie: patch nie dotyka kodu ani wyników.
+
+**Ryzyka:** `check-run-entries [7]` może znów paść jednorazowo (DW-NEW-5.8-1); to samo wywołanie bramki w CI na `windows-latest` nie było częścią ticketu.
+
+### Etap dev, próba 1 (blocked)
 Etap dev (bmad-build-auto, route `full`), 2026-12-12, ran on ALDER (płyta `B760 Pro RS/D4`), baza `b5706a1dd9945a2fc2b080d54b4cebda217d38cd`, bieg na `95ac5f8f`. Status końcowy: `blocked`.
 
 Warunek: bramka `-Ref 5.8` skończyła się `GATE FAIL` (exit 1, 1196 s ścienne, suma kroków 1192,9 s). Jedyny czerwony krok to `check-run-entries [7]`: wyjątek `Start-Process` w `tools/check-run-entries.ps1:970` („A device attached to the system is not functioning”). Nie ma wpisu DW tego błędu, więc macierz planu nie dopuszcza powtórnego biegu; decyzja należy do Ticket Leada. Szczegóły, raport bramki i czasy kroków: Implementation Notes.
