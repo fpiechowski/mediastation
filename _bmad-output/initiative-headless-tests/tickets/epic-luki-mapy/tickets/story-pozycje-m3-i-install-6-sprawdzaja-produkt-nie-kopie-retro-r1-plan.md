@@ -17,7 +17,7 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-5.9-1: test check-install#6 uruchamia ProcessChildLauncher, ale nie przypina jego użycia w SuperviseMode.Start.
+      DW-488: test check-install#6 uruchamia ProcessChildLauncher, ale nie przypina jego użycia w SuperviseMode.Start.
     evidence: |-
       SupervisorStandIn buduje własne SupervisorPorts i woła new SuperviseMode.ProcessChildLauncher(supervisorPid); SuperviseMode.Start nie biegnie w teście. Zmiana w Start (opakowanie launchera, inny pid) zostawia test zielony; SuperviseModeSourceTests nie sprawdza pierwszego portu.
     location: >-
@@ -141,7 +141,7 @@ Etap dev (2026-12-12, ALDER `B760 Pro RS/D4`, baza `7afac182c7b2de5dbbbe77b5f06a
   - `[low]` `[patch]` edge (claim): `reason` install#6 mówi „every 250 ms” — poprawione jak wyżej (ten sam pierwiastek co trzeci wiersz).
   - `[low]` `[patch]` edge (claim): `reason` M3 mówi „no other source file logs that entry” — poprawione jak wyżej.
   - `[low]` `[patch]` edge (claim): brak pustych linii przed `DeleteFolder` i `Time0` — poprawione (`70d16630`).
-  - `[medium]` `[defer]` verification-gap: nic nie przypina użycia `ProcessChildLauncher` w `SuperviseMode.Start`; test biegnie przez stand-in z własnymi portami — luka istniała przed ticketem (test nigdy nie wołał `Start`), intencja żąda launchera produktu w stand-inie (spełnione), a mutacja M2 wewnątrz launchera jest czerwona; wpis `DW-NEW-5.9-1` i pozycja `deferred`.
+  - `[medium]` `[defer]` verification-gap: nic nie przypina użycia `ProcessChildLauncher` w `SuperviseMode.Start`; test biegnie przez stand-in z własnymi portami — luka istniała przed ticketem (test nigdy nie wołał `Start`), intencja żąda launchera produktu w stand-inie (spełnione), a mutacja M2 wewnątrz launchera jest czerwona; wpis `DW-488` i pozycja `deferred`.
   - `[low]` `[reject]` verification-gap (inne): `OpenOwnProcess` zwraca `null` dla prawdziwego dziecka, więc zostaje żywe — jak drugi wiersz blind.
   - `[low]` `[patch]` verification-gap (inne): brak pustej linii przed `DeleteFolder` — poprawione.
   - `[low]` `[reject]` intent-alignment: M3 testuje tekst `CompositionRoot.cs`, nie zachowanie — druga z dwóch dróg, które intencja wymienia („albo regułę źródłową”); decyzja `(auto)` planu.
@@ -226,16 +226,16 @@ Etap dev (2026-12-12, ALDER `B760 Pro RS/D4`, route `full` pinned, risk `medium`
 - `tests/MediaStation.App.Tests/SupervisorKillTests.cs` — pętla odczytów, `OpenOwnProcess`, `EndAllAsync`, dwa nowe testy pomocnicze.
 - `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` — reguła źródłowa M3.
 - `tools/coverage-map.json` — `reason` pozycji `check-install#6` i `check-moonlight-host#M3`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — wpis `DW-NEW-5.9-1`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — wpis `DW-488`.
 
-**Commity:** `683e12d9` (kod), `70d16630` (poprawki przeglądu i `DW-NEW-5.9-1`), plus commit planu.
+**Commity:** `683e12d9` (kod), `70d16630` (poprawki przeglądu i `DW-488`), plus commit planu.
 
-**Przegląd (4 soczewki, 31 ustaleń):** high 0, medium 1, low 29, false 1. Patche: 0 high, 0 medium, 7 wierszy low (4 pierwiastki: puste linie w dwóch plikach, `reason` pętli odczytów, `reason` M3). Odroczone: 1 (`DW-NEW-5.9-1`, medium: użycie launchera w `SuperviseMode.Start` bez testu). Odrzucone: 22 low i 1 false, każde z powodem w `## Review Triage Log`.
+**Przegląd (4 soczewki, 31 ustaleń):** high 0, medium 1, low 29, false 1. Patche: 0 high, 0 medium, 7 wierszy low (4 pierwiastki: puste linie w dwóch plikach, `reason` pętli odczytów, `reason` M3). Odroczone: 1 (`DW-488`, medium: użycie launchera w `SuperviseMode.Start` bez testu). Odrzucone: 22 low i 1 false, każde z powodem w `## Review Triage Log`.
 
 **Weryfikacja:** budowa, filtry AC 1, mutacje M1–M3 (czerwone z komunikatami), bramka `GATE PASS` w 1197 s (baza 1208 s, −11 s), `MAP covered=33 live-only=252 gap=0`, `MAPTEST PASS`; pozycje żywe `not-applicable`, powód `live checks off`. Szczegóły w `## Verification`.
 
 **Rekomendacja przeglądu następczego:** `false` (patche: 0 high, 0 medium).
 
-**Ryzyka resztkowe:** reguła źródłowa M3 przypina tekst wywołania, nie przepływ (wywołanie pod `if` albo w komentarzu blokowym przeszłoby); `SuperviseMode.Start` bez testu użycia launchera (`DW-NEW-5.9-1`); pełna bramka nie biegła po patchach przeglądu (tylko puste linie i tekst `reason`; test mapy i oba filtry zielone po nich).
+**Ryzyka resztkowe:** reguła źródłowa M3 przypina tekst wywołania, nie przepływ (wywołanie pod `if` albo w komentarzu blokowym przeszłoby); `SuperviseMode.Start` bez testu użycia launchera (`DW-488`); pełna bramka nie biegła po patchach przeglądu (tylko puste linie i tekst `reason`; test mapy i oba filtry zielone po nich).
 
 **Open:** brak. Żadne wyrażenie AD nie wymaga zmiany.

@@ -5170,7 +5170,7 @@ reason: Trzy osobne pomocniki zabijania i sprzątania (`KillAllAsync` bez `HangG
 owner: backlog
 status: open
 
-### DW-NEW-5.9-1: Test check-install#6 uruchamia `ProcessChildLauncher`, ale nie przypina jego użycia w `SuperviseMode.Start`.
+### DW-488: Test check-install#6 uruchamia `ProcessChildLauncher`, ale nie przypina jego użycia w `SuperviseMode.Start`.
 origin: ticket 5.9 (bmad-build-auto, przegląd Verification Gap), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Supervise/SuperviseMode.cs:38-39`, `tests/MediaStation.App.Tests/SupervisorStandIn.cs:57-60`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-pozycje-m3-i-install-6-sprawdzaja-produkt-nie-kopie-retro-r1-plan.md`
