@@ -3,7 +3,7 @@ title: 'Checki playback, pause, screens i osk-netflix: tekst zatrzymania na pow√
 type: refactor
 ticket: 3
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: '31131898f3b3bcd3f22e728289bbdc08613240ec'
 route: full
 route_source: pinned
