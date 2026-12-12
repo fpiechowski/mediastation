@@ -491,17 +491,20 @@
     },
     {
       "id": "check-install#2",
-      "status": "gap",
-      "reason": "no test runs a good tools/install.ps1 (the version folder, install.json with dataRoot, the four data folders in the data root and none in the version folder); InstallFileReaderTests and DataRootResolutionTests read install.json on fakes and the self-test runs install.ps1 only on bad packages; a test with a small zip and a stand-in for the task registration can check the files, the shape of the task needs the real Task Scheduler",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-install.ps1"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
+      ],
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18)"
     },
     {
       "id": "check-install#3",
-      "status": "gap",
-      "reason": "no test runs tools/install.ps1 twice on one version (already installed, the exe kept) or without -DataRoot (install.json without dataRoot, the folders in the default data root); a test with a small zip and a stand-in for the task registration can check it",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-install.ps1"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_second_install_of_the_same_version_is_already_installed_and_keeps_the_exe",
+        "dotnet:MediaStation.Core.Tests.InstallScriptTests.An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root"
+      ],
+      "reason": "the tests run tools/install.ps1 twice on one version (already installed, the exe kept) and without -DataRoot (install.json without dataRoot, the folders in the default data root) in Windows PowerShell 5.1 and 7; a stub function replaces the task registration, so the registered task needs the real Task Scheduler and stays in the live check (AD-18)"
     },
     {
       "id": "check-install#4",
@@ -542,10 +545,11 @@
     },
     {
       "id": "check-hotfix-driver#2",
-      "status": "gap",
-      "reason": "the same tools/install.ps1 run with -DataRoot as check-install#2: no test runs a good install (the version folder, install.json, the data folders); the shape of the task needs the real Task Scheduler",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-hotfix-driver.ps1"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
+      ],
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18)"
     },
     {
       "id": "check-hotfix-driver#3",
@@ -597,10 +601,11 @@
     },
     {
       "id": "check-update#2",
-      "status": "gap",
-      "reason": "the same tools/install.ps1 run with -DataRoot as check-install#2: no test runs a good install, and the Updater needs the install.json that it writes",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-update.ps1 -GitHub"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
+      ],
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18); the own config of the check stays in the live check"
     },
     {
       "id": "check-update#3",
@@ -706,10 +711,11 @@
     },
     {
       "id": "check-supervise#2",
-      "status": "gap",
-      "reason": "the same tools/install.ps1 run with -DataRoot as check-install#2: no test runs a good install (the version folder, install.json, the data folders), and the supervisor needs the install.json and the task that it writes; the shape of the task needs the real Task Scheduler",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-supervise.ps1 -Netflix"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
+      ],
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18); the own config of the check and the start of the supervisor stay in the live check"
     },
     {
       "id": "check-supervise#3",
@@ -731,10 +737,12 @@
     },
     {
       "id": "check-supervise#6",
-      "status": "gap",
-      "reason": "no test runs tools/install.ps1 again over an installed version to repair an invalid install.json (the case of check-install#3); DataRootResolutionTests, InstallFileReaderTests and CompositionRootStartupOrderTests check the exit 10 before the log on fakes and in the source, the task result 10 needs the real Task Scheduler; a test with a small zip and a stand-in for the task registration can check the repair",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-supervise.ps1 -Netflix"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.InstallScriptTests.An_install_over_an_installed_version_repairs_a_bad_install_json",
+        "dotnet:MediaStation.Core.Tests.DataRootResolutionTests.An_invalid_file_is_invalid_and_never_falls_back_to_the_default"
+      ],
+      "reason": "the first test runs tools/install.ps1 again over an installed version and checks that it repairs an invalid install.json, and the second test checks on fakes that the reader of the app gives Invalid for such a file; the exit 10 before the log, the task result 10 and the absence of a process of the folder need the real Task Scheduler and the app, and stay in the live check (AD-18)"
     },
     {
       "id": "check-supervise#7",
