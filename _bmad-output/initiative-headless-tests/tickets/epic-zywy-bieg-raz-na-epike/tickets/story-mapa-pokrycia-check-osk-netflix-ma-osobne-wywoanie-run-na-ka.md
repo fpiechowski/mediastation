@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-116"
 remote: "nimbalyst://MED-116"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Mapa pokrycia: check-osk-netflix ma osobne wywołanie run na każdy scenariusz -Target (DW-449)
