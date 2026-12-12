@@ -76,7 +76,8 @@ public static class SuperviseMode
         return info;
     }
 
-    private sealed class ProcessChildLauncher(int supervisorPid) : IChildLauncher
+    /// <summary>Starts the child. <c>internal</c> for the test of check-install#6 (ticket 5.9), which runs the product's launcher, not a copy.</summary>
+    internal sealed class ProcessChildLauncher(int supervisorPid) : IChildLauncher
     {
         public IChildProcess Start(string exePath, string workingDirectory)
         {

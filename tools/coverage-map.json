@@ -531,7 +531,7 @@
       "tests": [
         "dotnet:MediaStation.App.Tests.SupervisorKillTests.Killing_the_supervisor_leaves_its_child_running_and_starts_nothing_new"
       ],
-      "reason": "the test starts a real windowless supervisor (a stand-in exe of the test project that runs the real SupervisorRun with the child start info and the child adapter of SuperviseMode) and its real child, waits for superviseChildStarted and superviseChildReady, kills the supervisor without its tree (like Stop-Process) and sees the same child alive and no other process of the exe for 5 s; the real MediaStation child with its home screen and the scheduled task with its job stay in the live check (AD-18)"
+      "reason": "the test starts a real windowless supervisor (a stand-in exe of the test project that runs the real SupervisorRun with the product child launcher of SuperviseMode, linked from its source, so a change of how the product starts the child, such as a kill-on-close job, fails the test) and its child (the same exe, which signals readiness like the real child and then sleeps), waits for superviseChildStarted and superviseChildReady, kills the supervisor without its tree (like Stop-Process) and reads the processes for 5 s, about every 250 ms (the wait plus the time of one read; at least two reads): each read sees the same child alive, no other process of the exe and one superviseChildStarted; the real MediaStation child with its home screen and the scheduled task with its job stay in the live check (AD-18)"
     },
     {
       "id": "check-install#7",
@@ -830,7 +830,7 @@
       "tests": [
         "dotnet:MediaStation.Core.Tests.MoonlightHostTests.A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path"
       ],
-      "reason": "the test builds the moonlightHostEnabled fields with the function the composition root uses and a real missing file (clientExe null, written as null in the JSON line; an existing file gives its path), and the real MoonlightHost with the same missing file fails the start with clientNotFound and that path and starts nothing; the real settings.json, the installed client and the failed tile on screen stay in the live check (AD-18)"
+      "reason": "the test reads src/MediaStation.App/CompositionRoot.cs and requires that CreateMoonlightHost logs moonlightHostEnabled once, as MoonlightCli.HostEnabledFields(apps.Count, config.Settings.MoonlightExe, programFiles, File.Exists), with the same exe getter, programFiles and File.Exists that it gives MoonlightHost, and that the quoted name moonlightHostEnabled is in no other source file of the app; it then builds those fields with a real missing file (clientExe null, written as null in the JSON line; an existing file gives its path), and the real MoonlightHost with the same missing file fails the start with clientNotFound and that path and starts nothing; the composition root does not run in the test, and the real settings.json, the installed client and the failed tile on screen stay in the live check (AD-18)"
     },
     {
       "id": "check-moonlight-host#M4",

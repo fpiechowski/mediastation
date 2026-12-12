@@ -5169,3 +5169,12 @@ severity: low
 reason: Trzy osobne pomocniki zabijania i sprzątania (`KillAllAsync` bez `HangGuard` i bez `Dispose`, `EndAsync`, sprzątanie w `BrowserProcessLauncherTests`); dzieci (`ping -n 600`) żyją do 10 min po awarii hosta testów; wyjątki poza filtrem `catch` w `LoopbackCdpServer.cs:107` i `SupervisorKillTests.cs:193`; `cmd.exe` bez `CreateNoWindow` w teście bez cechy `Desktop`; drugi równoległy bieg testów psuje zbiór procesów. Część `EndAsync` i launchera bierze ticket 5.9.
 owner: backlog
 status: open
+
+### DW-NEW-5.9-1: Test check-install#6 uruchamia `ProcessChildLauncher`, ale nie przypina jego użycia w `SuperviseMode.Start`.
+origin: ticket 5.9 (bmad-build-auto, przegląd Verification Gap), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Supervise/SuperviseMode.cs:38-39`, `tests/MediaStation.App.Tests/SupervisorStandIn.cs:57-60`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-pozycje-m3-i-install-6-sprawdzaja-produkt-nie-kopie-retro-r1-plan.md`
+severity: medium
+reason: `SupervisorStandIn` buduje własne `SupervisorPorts` i woła `new SuperviseMode.ProcessChildLauncher(supervisorPid)`; `SuperviseMode.Start` nie biegnie w teście. Zmiana w `Start` (opakowanie launchera, np. kill-on-close job, albo inny pid) zostawia test zielony; tylko zmiana wewnątrz `ProcessChildLauncher` albo `CreateStartInfo` go czerwieni (mutacja M2 tego ticketu). `SuperviseModeSourceTests` czyta `SuperviseMode.cs` jako tekst, ale nie sprawdza pierwszego portu. Naprawa: test źródłowy, że wywołanie `new SupervisorPorts(` zaczyna się od `new ProcessChildLauncher(supervisorPid),` i że jest `var supervisorPid = Environment.ProcessId;`.
+owner: backlog
+status: open
