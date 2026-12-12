@@ -1596,12 +1596,13 @@ function Complete-Step {
 # --- The STEP line (AD-22): one line per declared step of a live check. The format has this one home. ---
 # `STEP <id> <result>` or `STEP <id> <result> <reason>`, one space between the fields. <id> is an element of the `$Steps` of the check
 # (not the `id` of the coverage map, which is `<check>#<id>`). The reason is allowed with NOT-APPLICABLE and COULD-NOT-RUN only.
-# An empty reason with these two results is accepted only while the mode "reason required" is off (the default; ticket 6.1, AD-22). The mode is on
-# with -RequireReason or with $script:StepReasonRequired. Ticket 22 of epic-zywy-bieg-raz-na-epike turns it on by default and removes the last empty reasons.
+# An empty reason with these two results is an error: the mode "reason required" is on by default (ticket 6.22 of epic-zywy-bieg-raz-na-epike, AD-22;
+# ticket 6.1 added the mode, off by default). A check that has no reason that fits writes FAIL. -RequireReason forces the mode for one call;
+# $script:StepReasonRequired = $false (only a test does this, and restores $true) turns it off.
 
 $script:StepResults = @('PASS', 'FAIL', 'NOT-APPLICABLE', 'COULD-NOT-RUN')
 $script:StepReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person', 'not-selected')
-$script:StepReasonRequired = $false
+$script:StepReasonRequired = $true
 
 function Get-StepFieldProblems {
     # The problems of the three fields of one STEP line; an empty list when they are valid. Shared by Write-StepResult and Get-StepLineProblems.

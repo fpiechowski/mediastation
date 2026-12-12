@@ -1636,9 +1636,9 @@ try {
     $stepRecords = @(Get-Content -LiteralPath $stepJsonl -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
     Report -Name 'complete-step' -Ok ($stepRecords.Count -eq 3 -and $stepRecords[0].step -ceq 'a pass' -and $stepRecords[0].status -ceq 'pass' -and $stepRecords[0].detail -ceq 'd1' -and @($stepRecords[0].problems).Count -eq 0 -and $stepRecords[1].status -ceq 'fail' -and @($stepRecords[1].problems)[0] -ceq 'boom' -and $stepRecords[2].status -ceq 'skipped' -and $stepFailures.Count -eq 1 -and $stepFailures[0] -ceq 'a fail: boom' -and $passText.Count -eq 1 -and $passText[0] -like '* a pass: pass' -and $failText.Count -eq 2 -and $failText[0] -like '* a fail: fail' -and $failText[1] -like '*  PROBLEM: boom' -and $forcedText[0] -like '* forced: skipped') -Detail "records $($stepRecords.Count), failures [$($stepFailures -join '; ')], pass [$($passText -join ' | ')], fail [$($failText -join ' | ')]"
 
-    # Ticket 6.1 (AD-22): the default of the mode "reason required" is off. This case runs before the cases of the STEP line on purpose: with the mode on, those throw and stop the script.
+    # Ticket 6.22 (AD-22): the default of the mode "reason required" is on (ticket 6.1 added it, off). This case runs before the cases of the STEP line on purpose.
     $reasonModeDefault = & (Get-Module MediaStation.Checks) { $script:StepReasonRequired }
-    Report -Name 'step-reason-mode-default' -Ok ($reasonModeDefault -is [bool] -and $reasonModeDefault -eq $false) -Detail "the default of StepReasonRequired is '$reasonModeDefault' ($(if ($null -eq $reasonModeDefault) { 'null' } else { $reasonModeDefault.GetType().Name })), expected the bool False"
+    Report -Name 'step-reason-mode-default' -Ok ($reasonModeDefault -is [bool] -and $reasonModeDefault -eq $true) -Detail "the default of StepReasonRequired is '$reasonModeDefault' ($(if ($null -eq $reasonModeDefault) { 'null' } else { $reasonModeDefault.GetType().Name })), expected the bool True"
 
     # Ticket 3.2 (AD-22): Write-StepResult and Get-StepLineProblems, the one home of the STEP line.
     $stepForms = Get-HostText -Output @(
@@ -1646,9 +1646,9 @@ try {
         Write-StepResult -Id '2' -Result 'FAIL' 6>&1
         Write-StepResult -Id '3' -Result 'NOT-APPLICABLE' -Reason 'no-hardware:hdcp' 6>&1
         Write-StepResult -Id '4b' -Result 'NOT-APPLICABLE' -Reason 'needs-person' 6>&1
-        Write-StepResult -Id '5' -Result 'COULD-NOT-RUN' 6>&1)
+        Write-StepResult -Id '5' -Result 'COULD-NOT-RUN' -Reason 'limit' 6>&1)
     # Every reason of the closed list is printed with NOT-APPLICABLE and COULD-NOT-RUN, and is refused with PASS and FAIL.
-    $listedReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person', 'no-hardware:hdcp')
+    $listedReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person', 'not-selected', 'no-hardware:hdcp')
     $reasonWrong = New-Object System.Collections.Generic.List[string]
     foreach ($listedReason in $listedReasons) {
         foreach ($withReason in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
@@ -1661,7 +1661,7 @@ try {
             if (-not $noReasonThrew) { $reasonWrong.Add("$noReason $listedReason did not throw") }
         }
     }
-    Report -Name 'write-step-result-forms' -Ok ($reasonWrong.Count -eq 0 -and $stepForms.Count -eq 5 -and $stepForms[0] -ceq 'STEP 1 PASS' -and $stepForms[1] -ceq 'STEP 2 FAIL' -and $stepForms[2] -ceq 'STEP 3 NOT-APPLICABLE no-hardware:hdcp' -and $stepForms[3] -ceq 'STEP 4b NOT-APPLICABLE needs-person' -and $stepForms[4] -ceq 'STEP 5 COULD-NOT-RUN') -Detail ("lines [$($stepForms -join ' | ')], reasons [$($reasonWrong -join '; ')]")
+    Report -Name 'write-step-result-forms' -Ok ($reasonWrong.Count -eq 0 -and $stepForms.Count -eq 5 -and $stepForms[0] -ceq 'STEP 1 PASS' -and $stepForms[1] -ceq 'STEP 2 FAIL' -and $stepForms[2] -ceq 'STEP 3 NOT-APPLICABLE no-hardware:hdcp' -and $stepForms[3] -ceq 'STEP 4b NOT-APPLICABLE needs-person' -and $stepForms[4] -ceq 'STEP 5 COULD-NOT-RUN limit') -Detail ("lines [$($stepForms -join ' | ')], reasons [$($reasonWrong -join '; ')]")
 
     $badReasons = New-Object System.Collections.Generic.List[string]
     foreach ($badReason in @(@('NOT-APPLICABLE', 'dark'), @('NOT-APPLICABLE', 'no-hardware:'), @('COULD-NOT-RUN', 'No-Hardware:hdcp'), @('NOT-APPLICABLE', "no-hardware:hdcp`n"), @('PASS', 'limit'), @('FAIL', 'lock'))) {
@@ -1785,12 +1785,30 @@ try {
         & (Get-Module MediaStation.Checks) { param($v) $script:StepReasonRequired = $v } $Value
     }
 
-    $optionalNa = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' }
-    $optionalCnr = Get-StepAttempt { Write-StepResult -Id '2' -Result 'COULD-NOT-RUN' }
-    $optionalLines = @($optionalNa.Lines) + @($optionalCnr.Lines)
-    $optionalProblems = @(Get-StepLineProblems -Lines $optionalLines -Steps @('1', '2'))
-    $optionalRequired = @(Get-StepLineProblems -Lines $optionalLines -Steps @('1', '2') -RequireReason)
-    Report -Name 'write-step-result-reason-optional' -Ok (-not $optionalNa.Threw -and -not $optionalCnr.Threw -and ($optionalLines -join '|') -ceq 'STEP 1 NOT-APPLICABLE|STEP 2 COULD-NOT-RUN' -and $optionalProblems.Count -eq 0 -and $optionalRequired.Count -eq 2) -Detail "lines [$($optionalLines -join ' | ')], threw $($optionalNa.Threw)/$($optionalCnr.Threw), problems of the default mode $($optionalProblems.Count) (expected 0), with -RequireReason $($optionalRequired.Count) (expected 2)"
+    # With the mode off (a test only; the finally block puts the default back) a line with no reason is accepted, as in ticket 6.1.
+    try {
+        Set-StepReasonRequired -Value $false
+        $optionalNa = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' }
+        $optionalCnr = Get-StepAttempt { Write-StepResult -Id '2' -Result 'COULD-NOT-RUN' }
+        $optionalLines = @($optionalNa.Lines) + @($optionalCnr.Lines)
+        $optionalProblems = @(Get-StepLineProblems -Lines $optionalLines -Steps @('1', '2'))
+        $optionalRequired = @(Get-StepLineProblems -Lines $optionalLines -Steps @('1', '2') -RequireReason)
+    }
+    finally { Set-StepReasonRequired -Value $true }
+    Report -Name 'write-step-result-reason-optional' -Ok (-not $optionalNa.Threw -and -not $optionalCnr.Threw -and ($optionalLines -join '|') -ceq 'STEP 1 NOT-APPLICABLE|STEP 2 COULD-NOT-RUN' -and $optionalProblems.Count -eq 0 -and $optionalRequired.Count -eq 2) -Detail "lines [$($optionalLines -join ' | ')], threw $($optionalNa.Threw)/$($optionalCnr.Threw), problems with the mode off $($optionalProblems.Count) (expected 0), with -RequireReason $($optionalRequired.Count) (expected 2)"
+
+    # Ticket 6.22: with the default mode (on) a NOT-APPLICABLE or COULD-NOT-RUN with no reason throws and prints nothing, and the same line is a problem of Get-StepLineProblems.
+    $defaultWrong = New-Object System.Collections.Generic.List[string]
+    foreach ($defaultResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
+        $defaultCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $defaultResult }
+        if (-not $defaultCall.Threw -or $defaultCall.Lines.Count -gt 0 -or -not $defaultCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal)) { $defaultWrong.Add("$defaultResult with no reason: threw=$($defaultCall.Threw), printed $($defaultCall.Lines.Count), message '$($defaultCall.Message)'") }
+        $defaultFound = @(Get-StepLineProblems -Lines @("STEP 1 $defaultResult") -Steps @('1'))
+        if ($defaultFound.Count -ne 1) { $defaultWrong.Add("line 'STEP 1 $defaultResult': $($defaultFound.Count) problems, expected 1") }
+    }
+    Report -Name 'write-step-result-reason-default-on' -Ok ($defaultWrong.Count -eq 0) -Detail ($defaultWrong -join '; ')
+    $defaultGood = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' -Reason 'not-selected' }
+    $defaultGoodFound = @(Get-StepLineProblems -Lines @('STEP 1 NOT-APPLICABLE not-selected', 'STEP 2 FAIL') -Steps @('1', '2'))
+    Report -Name 'step-line-problems-reason-default-on' -Ok (-not $defaultGood.Threw -and ($defaultGood.Lines -join '|') -ceq 'STEP 1 NOT-APPLICABLE not-selected' -and $defaultGoodFound.Count -eq 0) -Detail "threw $($defaultGood.Threw), lines [$($defaultGood.Lines -join ' | ')], problems [$($defaultGoodFound -join '; ')]"
 
     $requireWrong = New-Object System.Collections.Generic.List[string]
     foreach ($requireResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
@@ -1812,20 +1830,20 @@ try {
 
     $settingWrong = New-Object System.Collections.Generic.List[string]
     try {
-        Set-StepReasonRequired -Value $true
+        Set-StepReasonRequired -Value $false
         foreach ($settingResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
             $settingCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $settingResult }
-            if (-not $settingCall.Threw -or $settingCall.Lines.Count -gt 0 -or -not $settingCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal)) { $settingWrong.Add("setting on, $settingResult with no reason: threw=$($settingCall.Threw), printed $($settingCall.Lines.Count)") }
+            if ($settingCall.Threw -or ($settingCall.Lines -join '|') -cne "STEP 1 $settingResult") { $settingWrong.Add("setting off, $settingResult with no reason: threw=$($settingCall.Threw), lines [$($settingCall.Lines -join ' | ')]") }
             $settingProblems = @(Get-StepLineProblems -Lines @("STEP 1 $settingResult") -Steps @('1'))
-            if ($settingProblems.Count -ne 1) { $settingWrong.Add("setting on, line 'STEP 1 $settingResult': $($settingProblems.Count) problems, expected 1") }
+            if ($settingProblems.Count -ne 0) { $settingWrong.Add("setting off, line 'STEP 1 $settingResult': $($settingProblems.Count) problems, expected 0") }
         }
         $settingGood = Get-StepAttempt { Write-StepResult -Id '1' -Result 'COULD-NOT-RUN' -Reason 'limit' }
-        if ($settingGood.Threw -or ($settingGood.Lines -join '|') -cne 'STEP 1 COULD-NOT-RUN limit') { $settingWrong.Add("setting on, a reason from the list: threw=$($settingGood.Threw), lines [$($settingGood.Lines -join ' | ')]") }
+        if ($settingGood.Threw -or ($settingGood.Lines -join '|') -cne 'STEP 1 COULD-NOT-RUN limit') { $settingWrong.Add("setting off, a reason from the list: threw=$($settingGood.Threw), lines [$($settingGood.Lines -join ' | ')]") }
     }
-    finally { Set-StepReasonRequired -Value $false }
+    finally { Set-StepReasonRequired -Value $true }
     $settingAfter = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' }
-    if ($settingAfter.Threw -or ($settingAfter.Lines -join '|') -cne 'STEP 1 NOT-APPLICABLE') { $settingWrong.Add("after the finally: threw=$($settingAfter.Threw), lines [$($settingAfter.Lines -join ' | ')]") }
-    if (@(Get-StepLineProblems -Lines @('STEP 1 NOT-APPLICABLE') -Steps @('1')).Count -ne 0) { $settingWrong.Add('after the finally: Get-StepLineProblems still reports a line with no reason') }
+    if (-not $settingAfter.Threw -or $settingAfter.Lines.Count -gt 0) { $settingWrong.Add("after the finally: threw=$($settingAfter.Threw), lines [$($settingAfter.Lines -join ' | ')] (the mode must be on again)") }
+    if (@(Get-StepLineProblems -Lines @('STEP 1 NOT-APPLICABLE') -Steps @('1')).Count -ne 1) { $settingWrong.Add('after the finally: Get-StepLineProblems does not report a line with no reason') }
     Report -Name 'write-step-result-require-reason-setting' -Ok ($settingWrong.Count -eq 0) -Detail ($settingWrong -join '; ')
 
     $badRequired = New-Object System.Collections.Generic.List[string]
@@ -1933,7 +1951,7 @@ try {
     }
 
     try {
-        Set-StepReasonRequired -Value $true
+        Set-StepReasonRequired -Value $true # the default; stated here so that this block reads as a case with the mode on
         $unfinishedLedger = New-Object 'System.Collections.Generic.HashSet[string]'
         $unfinishedFirst = Get-StepAttempt { Write-StepResult -Id 'a' -Result 'PASS' -Ledger $unfinishedLedger }
         $unfinishedCall = Get-StepAttempt { Write-UnfinishedSteps -Steps @('a', 'b', 'c', 'd') -Ledger $unfinishedLedger -InProgress 'b' -Reason 'limit' }
@@ -1942,7 +1960,7 @@ try {
         $unfinishedCall = Get-StepAttempt { Write-UnfinishedSteps -Steps @('a', 'b') -Ledger $unfinishedLedger -InProgress 'a' -Reason '' }
         if ($unfinishedCall.Threw -or ($unfinishedCall.Lines -join '|') -cne 'STEP a FAIL|STEP b FAIL') { $unfinishedWrong.Add("setting on, no reason: threw=$($unfinishedCall.Threw) '$($unfinishedCall.Message)', lines [$($unfinishedCall.Lines -join ' | ')]") }
     }
-    finally { Set-StepReasonRequired -Value $false }
+    finally { Set-StepReasonRequired -Value $true }
     Report -Name 'write-unfinished-steps' -Ok ($unfinishedWrong.Count -eq 0) -Detail ($unfinishedWrong -join '; ')
     $checkLogFolder = Join-Path $temp 'check-log'
     [void](New-Item -ItemType Directory -Path $checkLogFolder)
