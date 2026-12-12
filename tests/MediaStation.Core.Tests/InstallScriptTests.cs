@@ -138,9 +138,11 @@ public class InstallScriptTests
     [InlineData("pwsh", "PowerShell 7", "Start-ScheduledTask -TaskName $TaskName")]
     [InlineData("pwsh", "PowerShell 7", "Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false")]
     [InlineData("pwsh", "PowerShell 7", "schtasks /Run /TN $TaskName")]
+    [InlineData("pwsh", "PowerShell 7", "schtasks.exe /Run /TN $TaskName")]
     [InlineData("powershell", "Windows PowerShell 5.1", "Start-ScheduledTask -TaskName $TaskName")]
     [InlineData("powershell", "Windows PowerShell 5.1", "Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false")]
     [InlineData("powershell", "Windows PowerShell 5.1", "schtasks /Run /TN $TaskName")]
+    [InlineData("powershell", "Windows PowerShell 5.1", "schtasks.exe /Run /TN $TaskName")]
     public void A_task_command_outside_the_five_stubs_stops_the_install_with_the_guard_code(string host, string edition, string line)
     {
         using var scene = new Scene(host, edition);
