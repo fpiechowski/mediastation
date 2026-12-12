@@ -1,0 +1,19 @@
+# Nadzorca w teście L1 to exe projektu testów, które startuje rolę nadzorcy z hooka startowego `DOTNET_STARTUP_HOOKS`
+
+Status: przyjęta 2026-12-12 (auto), Winston, po epic-luki-mapy (retro, „Decision records”; decyzja ticketu 5.6, launcher produktu od ticketu 5.9); ran on ALDER. Wiąże AD-18 („Zasób „żaden” w L1”) i AD-22 (pozycja `check-install#6`) w `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`.
+
+Krok 6 `tools/check-install.ps1` (pozycja mapy `check-install#6`) sprawdza, że po zabiciu nadzorcy (`MediaStation.exe --supervise`) dziecko żyje dalej, a nic nowego nie startuje. Przy wyłączonych żywych checkach test nie może uruchomić aplikacji z oknem shella. Ticket 5.6 potrzebował więc prawdziwego kodu nadzorcy (`SupervisorRun.RunAsync` z portami `SuperviseMode`) w procesie bez okna, który test może zabić. Plan 5.6 chciał włączyć rolę nadzorcy inicjalizatorem modułu. To nie działa: inicjalizator modułu trzyma blokadę do swojego końca, a wątki puli nadzorcy używają typów tego samego modułu (`FileSink`, `ProcessChild`, `NamedReadinessEvent`) i czekają na tę blokadę. Test wisiał 30 s, a dziecko zostawało sierotą (plan 5.6, Implementation Notes; mały eksperyment potwierdził blokadę).
+
+Decyzja:
+
+- Nadzorca testu to exe projektu `MediaStation.App.Tests`. Test (`SupervisorKillTests`) ustawia dwie zmienne tylko w `ProcessStartInfo.Environment` nadzorcy: `DOTNET_STARTUP_HOOKS` z pełną ścieżką `MediaStation.App.Tests.dll` i `MEDIASTATION_TEST_SUPERVISOR_STANDIN` z folderem testu. Proces startuje z `CreateNoWindow = true`.
+- Hook startowy środowiska (`StartupHook.Initialize` w `tests/MediaStation.App.Tests/StartupHook.cs`) biegnie przed punktem wejścia i bez blokady modułu. Woła `SupervisorStandIn.Start`. Bez zmiennej folderu nic nie robi. Ze zmienną proces gra rolę i kończy się przez `Environment.Exit`, więc runner testów w nim nie startuje.
+- Rola nadzorcy (bez zmiennej dziecka `SupervisedChild.EnvironmentVariable`) uruchamia `SupervisorRun.RunAsync` z portami `SuperviseMode` i z launcherem produktu `SuperviseMode.ProcessChildLauncher` (od ticketu 5.9, bez kopii jego ciała). Dziecko dziedziczy obie zmienne i gra rolę dziecka: sygnalizuje gotowość jak prawdziwe dziecko i śpi.
+- Każdy proces roli kończy się sam po 10 min (`SupervisorStandIn.Guard`), więc awaria testu nie zostawia procesu na zawsze.
+- Dwie różnice od `SuperviseMode.Start` zostają: koniec sesji to `SessionEndLatch`, którego nic nie ustawia (prawdziwe źródło robi ukryte okno `SystemEvents`), i nie ma WPF `Application`.
+
+Odrzucone: inicjalizator modułu (blokada, test wisi); prawdziwy `MediaStation.exe --supervise` (dziecko to aplikacja z oknem shella, a przy wyłączonych żywych checkach aplikacja nie startuje); sam `cmd.exe` i `ping.exe` (sprawdza Windows, a nie kod nadzorcy); nowy projekt pomocniczy (nowy projekt w rozwiązaniu i w bramce, poza granicami epiki); zmiana punktu wejścia xUnit (zmiana harnessu testów).
+
+Kompromis: test nie uruchamia `SuperviseMode.Start`. Zmiana tam (np. launcher w job object z kill-on-close albo inny pid) zostawia test zielony; czerwony daje tylko zmiana w `ProcessChildLauncher` albo `CreateStartInfo` (DW-488, medium). Dzieci roli żyją do 10 min po awarii hosta testów, a sprzątanie testu ma znane luki (DW-487). Zmienna `DOTNET_STARTUP_HOOKS` przechodzi z nadzorcy do jego dzieci; dziś to tylko dzieci roli. Zmiana launchera (ticket 5.9 i następne) nie zmienia tej decyzji: dotyczy tylko sposobu, w jaki rola startuje.
+
+Dowód: `StartupHook.cs`, `SupervisorStandIn.cs` i `SupervisorKillTests.cs` na `master` `0384cdfd`; commity `fe39bf3e` i `a0369874` (merge `72302135`) oraz ticket 5.9 (merge `228f54f1`); pozycja mapy `check-install#6` ma `covered`; bramki końcowe epic-luki-mapy z `GATE PASS` (`-Ref 5.8b`, `-Ref 5.10`).
