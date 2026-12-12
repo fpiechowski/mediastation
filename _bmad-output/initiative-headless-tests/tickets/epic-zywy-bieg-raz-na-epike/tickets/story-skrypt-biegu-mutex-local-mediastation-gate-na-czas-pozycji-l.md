@@ -18,7 +18,7 @@ tracker_status: backlog
 
 Done when 6; AD-21 (krok 5, aktualizacja 2026-12-03). Na czas pozycji L5 (`desktop:`) skrypt biegu bierze mutex bramki `Local\MediaStation.Gate` (nazwa jak w `tools/run-gates.ps1`; builder czyta ją stamtąd, `-MutexName` w teście), bo testy `Desktop` i przypadki pulpitu używają tych samych plików co bramka. Gdy bramka Leada trzyma mutex, L5 czeka do limitu (parametr), a po limicie wynik pozycji to `could-not-run` z powodem `gate-mutex` albo `busy` (builder wybiera powód z listy AD-22 i zapisuje decyzję), nigdy `fail`. Mutex zwalnia `finally`. Sama bramka (AD-20) nie czyta żadnego przełącznika i tego wpisu nie dotyczy. Test na drugim procesie: proces potomny trzyma mutex o nazwie testowej; skrypt (z krótkim limitem) daje `could-not-run`; po zwolnieniu przez drugi proces ten sam skrypt bierze mutex i biegnie.
 Pliki: `tools/live-run.ps1` (i plik funkcji), testy skryptu.
-Recheck przy epic 5: ticket(y) epiki 5 zmieniają `tools/run-gates.ps1`; sprawdź na swoim `master`, że nazwa mutexu i jego reguła czekania się nie zmieniły. Wpis nie zmienia `run-gates.ps1`.
+Recheck (epic 5 scalona): `tools/run-gates.ps1` nie zmienił się od cięcia (diff `6ce7fd2e` do `0384cdfd`); nazwa to `Local\MediaStation.Gate` (nagłówek skryptu, parametr `-MutexName`). Sprawdź na swoim `master`, że nazwa i reguła czekania się nie zmieniły. Wpis nie zmienia `run-gates.ps1`.
 
 ## Requirements
 

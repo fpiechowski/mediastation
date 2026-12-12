@@ -18,7 +18,7 @@ tracker_status: backlog
 
 Done when 5; AD-22 („Żywy bieg epiki”); DW-442. W `tools/live-run.ps1`: (a) pozycję `desktop:<klasa>` skrypt ocenia z TRX biegu `dotnet test --filter "Category=Desktop"` (nazwa z elementu `TestMethod`: `className` + `.` + `name`, nie z `testName`; każdy test klasy i każdy wiersz teorii ma `Passed`); (b) pozycję `desktop:check-checks-module#<przypadek>` z linii `CASE` biegu `check-checks-module.ps1 -DesktopOnly` (wynik `PASS` w tej edycji; edycja 5.1 i 7 zgodnie z regułą bramki: builder wybiera jedną edycję biegu i zapisuje powód); (c) żaden z nich nie czeka na linię `STEP`; (d) brak testu klasy w TRX albo brak przypadku w liniach `CASE` daje `could-not-run` z powodem `no-test` (albo innym z listy; builder dodaje powód razem z AD-22 albo użyje `no-step-line`, decyzja w planie), nigdy `pass`; (e) DW-442: klasa z TRX biegu `Category=Desktop`, która nie ma pozycji `desktop:` w mapie, daje `fail` tej klasie (tańsze domknięcie z DW-442; czytnik klas testu mapy zostaje bez zmian). Uruchomienie `dotnet test` i `-DesktopOnly` to szew (polecenie podstawiane w teście); w teście nie biegnie żadne prawdziwe polecenie ani okno.
 Pliki: `tools/live-run.ps1` (i plik funkcji), `deferred-work.md` (DW-442).
-Recheck przy epic 5: lista pozycji `desktop:` w mapie na swoim `master`; test czyta fałszywy TRX i fałszywą mapę.
+Recheck (epic 5 scalona): lista pozycji `desktop:` w mapie na swoim `master` (18 na 2026-12-12); test czyta fałszywy TRX i fałszywą mapę.
 
 ## Requirements
 
