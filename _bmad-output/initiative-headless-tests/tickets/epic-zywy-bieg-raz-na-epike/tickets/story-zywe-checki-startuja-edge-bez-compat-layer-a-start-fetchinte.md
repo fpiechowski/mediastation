@@ -4,7 +4,7 @@ type: story
 title: "Żywe checki startują Edge bez __COMPAT_LAYER, a Start-FetchInterceptor wymaga jednej strony (DW-476, DW-467)"
 parent: epic-zywy-bieg-raz-na-epike
 covers: [R5]
-after: ["MED-113", "MED-117"]
+after: ["MED-113", "MED-117", "MED-147"]
 hitl: false
 risk: medium
 tracker_id: "MED-121"
