@@ -1596,13 +1596,17 @@ function Complete-Step {
 # --- The STEP line (AD-22): one line per declared step of a live check. The format has this one home. ---
 # `STEP <id> <result>` or `STEP <id> <result> <reason>`, one space between the fields. <id> is an element of the `$Steps` of the check
 # (not the `id` of the coverage map, which is `<check>#<id>`). The reason is allowed with NOT-APPLICABLE and COULD-NOT-RUN only.
+# An empty reason with these two results is accepted only while the mode "reason required" is off (the default; ticket 6.1, AD-22). The mode is on
+# with -RequireReason or with $script:StepReasonRequired. Ticket 22 of epic-zywy-bieg-raz-na-epike turns it on by default and removes the last empty reasons.
 
 $script:StepResults = @('PASS', 'FAIL', 'NOT-APPLICABLE', 'COULD-NOT-RUN')
 $script:StepReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person')
+$script:StepReasonRequired = $false
 
 function Get-StepFieldProblems {
     # The problems of the three fields of one STEP line; an empty list when they are valid. Shared by Write-StepResult and Get-StepLineProblems.
-    param([string]$Id, [string]$Result, [string]$Reason)
+    # -RequireReason makes an empty reason a problem with NOT-APPLICABLE and COULD-NOT-RUN. This function does not read the setting: the caller passes it.
+    param([string]$Id, [string]$Result, [string]$Reason, [switch]$RequireReason)
     $problems = New-Object System.Collections.Generic.List[string]
     # \z, not $: a `$` anchor also matches before a final line feed, and an id or a reason with one would print two lines.
     if ($Id -cnotmatch '^[0-9A-Za-z][0-9A-Za-z-]*\z') { $problems.Add("the step id '$Id' is not a step id (^[0-9A-Za-z][0-9A-Za-z-]*$)") }
@@ -1613,19 +1617,24 @@ function Get-StepFieldProblems {
             $problems.Add("the reason '$Reason' is not on the list (no-hardware:<kind>, $($script:StepReasons -join ', '))")
         }
     }
+    elseif ($RequireReason -and ($Result -ceq 'NOT-APPLICABLE' -or $Result -ceq 'COULD-NOT-RUN')) {
+        $problems.Add("the result $Result needs a reason (no-hardware:<kind>, $($script:StepReasons -join ', '))")
+    }
     return $problems.ToArray()
 }
 
 function Write-StepResult {
     # Prints one STEP line of a live check. A field that is not valid throws and prints nothing.
     # -Ledger (a HashSet of the check) makes a second line for the same -Id throw, so a check cannot print one step twice.
+    # -RequireReason, or $script:StepReasonRequired, makes an empty reason with NOT-APPLICABLE and COULD-NOT-RUN throw (ticket 6.1).
     param(
         [string]$Id = '',
         [ValidateSet('PASS', 'FAIL', 'NOT-APPLICABLE', 'COULD-NOT-RUN')][string]$Result,
         [string]$Reason = '',
-        [System.Collections.Generic.HashSet[string]]$Ledger = $null
+        [System.Collections.Generic.HashSet[string]]$Ledger = $null,
+        [switch]$RequireReason
     )
-    $problems = @(Get-StepFieldProblems -Id $Id -Result $Result -Reason $Reason)
+    $problems = @(Get-StepFieldProblems -Id $Id -Result $Result -Reason $Reason -RequireReason:($RequireReason.IsPresent -or $script:StepReasonRequired))
     if ($problems.Count -gt 0) { throw "Write-StepResult: $($problems -join '; ')" }
     if ($null -ne $Ledger -and -not $Ledger.Add($Id)) { throw "Write-StepResult: the step '$Id' has a STEP line already" }
     if ($Reason.Length -gt 0) { Write-Host "STEP $Id $Result $Reason" } else { Write-Host "STEP $Id $Result" }
@@ -1634,7 +1643,9 @@ function Write-StepResult {
 function Get-StepLineProblems {
     # Counts the STEP lines of the output of a check against its declared steps: one line for each, none for a step that is not declared,
     # and every line of a valid shape. -Lines is the output (a line without the prefix `STEP ` is not read); -Steps is the `$Steps` of the check.
-    param([string[]]$Lines = @(), [string[]]$Steps = @())
+    # -RequireReason, or $script:StepReasonRequired, makes a NOT-APPLICABLE or COULD-NOT-RUN line with no reason a problem (ticket 6.1).
+    param([string[]]$Lines = @(), [string[]]$Steps = @(), [switch]$RequireReason)
+    $reasonRequired = $RequireReason.IsPresent -or $script:StepReasonRequired
     $problems = New-Object System.Collections.Generic.List[string]
     # Ordinal keys: a hashtable ignores case, and `STEP 1B` must not count as the declared step `1b`.
     $count = New-Object 'System.Collections.Generic.Dictionary[string,int]' ([System.StringComparer]::Ordinal)
@@ -1644,7 +1655,7 @@ function Get-StepLineProblems {
         $match = [regex]::Match($line, '^STEP ([^ ]*) ([^ ]*)(?: ([^ ]+))?$')
         if (-not $match.Success) { $problems.Add("the line '$line' is not 'STEP <id> <result> [<reason>]'"); continue }
         $id = $match.Groups[1].Value
-        $found = @(Get-StepFieldProblems -Id $id -Result $match.Groups[2].Value -Reason $match.Groups[3].Value)
+        $found = @(Get-StepFieldProblems -Id $id -Result $match.Groups[2].Value -Reason $match.Groups[3].Value -RequireReason:$reasonRequired)
         foreach ($found1 in $found) { $problems.Add("the line '$line': $found1") }
         if ($count.ContainsKey($id)) { $count[$id]++ }
         elseif ($found.Count -eq 0) { $problems.Add("the line '$line' is of a step that is not declared") }
@@ -1654,6 +1665,63 @@ function Get-StepLineProblems {
         elseif ($count[$step] -gt 1) { $problems.Add("step '$step' has $($count[$step]) STEP lines, expected 1") }
     }
     return $problems.ToArray()
+}
+
+function Get-StopReason {
+    # The rule "stop text -> result and reason" of the live checks, in one place (ticket 6.1, AD-22; moved from the seven copies listed in DW-452:
+    # check-audio-tiles, check-netflix-dpad/verdict, check-osk-netflix, check-netflix-pause, check-netflix-playback, check-netflix-screens and check-smoke).
+    # Returns [pscustomobject]@{ Result; Reason; Message }. A resource that is missing gives COULD-NOT-RUN with its reason (the Lead tries again); a text about
+    # a machine that cannot do it gives NOT-APPLICABLE with no-hardware:<kind>; a product that did not give what the check waited for gives FAIL, with no reason.
+    # A text that is not in the table gives FAIL, with no reason and a Message: no text gets a default reason. The first row that fits wins; the match is
+    # ordinal and case-sensitive. NOT-APPLICABLE and COULD-NOT-RUN never come without a reason from this function.
+    param([string]$Text = '')
+    $rows = @(
+        @{ Prefix = 'the Netflix limit screen is showing'; Result = 'COULD-NOT-RUN'; Reason = 'limit' },
+        @{ Prefix = 'limit was seen'; Result = 'COULD-NOT-RUN'; Reason = 'limit' },
+        @{ Prefix = 'no Netflix session'; Result = 'COULD-NOT-RUN'; Reason = 'no-session' },
+        @{ Prefix = 'no profiles\netflix to copy'; Result = 'COULD-NOT-RUN'; Reason = 'no-profile' },
+        @{ Prefix = 'there is no Netflix profile to copy'; Result = 'COULD-NOT-RUN'; Reason = 'no-profile' },
+        @{ Prefix = 'foreground.lock still held'; Result = 'COULD-NOT-RUN'; Reason = 'lock' },
+        @{ Pattern = '^port [0-9]+ is already listening'; Result = 'COULD-NOT-RUN'; Reason = 'busy' },
+        @{ Prefix = 'a browser already holds '; Result = 'COULD-NOT-RUN'; Reason = 'busy' },
+        @{ Prefix = 'the stream host does not answer on port'; Result = 'NOT-APPLICABLE'; Reason = 'no-hardware:moonlight-host' },
+        @{ Prefix = 'no pageHello within'; Result = 'FAIL'; Reason = '' },
+        @{ Prefix = 'restart: no pageHello within'; Result = 'FAIL'; Reason = '' },
+        @{ Prefix = 'no cdpConnected within'; Result = 'FAIL'; Reason = '' },
+        @{ Prefix = 'restart: no cdpConnected within'; Result = 'FAIL'; Reason = '' },
+        @{ Prefix = 'no cards within'; Result = 'FAIL'; Reason = '' },
+        @{ Prefix = 'no gate and no cards within'; Result = 'FAIL'; Reason = '' }
+    )
+    foreach ($row in $rows) {
+        $fits = if ($row.ContainsKey('Pattern')) { [regex]::IsMatch($Text, $row.Pattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant) } else { $Text.StartsWith($row.Prefix, [StringComparison]::Ordinal) }
+        if ($fits) { return [pscustomobject]@{ Result = $row.Result; Reason = $row.Reason; Message = '' } }
+    }
+    return [pscustomobject]@{ Result = 'FAIL'; Reason = ''; Message = "the stop text is not in the table of Get-StopReason: '$Text'" }
+}
+
+function Write-UnfinishedSteps {
+    # Prints the STEP line of every step of -Steps that has none in -Ledger, after a run that stopped (ticket 6.1, AD-22; moved from the copies of
+    # Write-MissingSteps, DW-452). The step -InProgress did not get what it waited for: FAIL. The other steps with no line get COULD-NOT-RUN with -Reason;
+    # with no -Reason they get FAIL, so this function never prints COULD-NOT-RUN with no reason. -InProgress '' names no step (a resource that is missing).
+    # It checks everything first: a step that is not valid, an -InProgress that is not in -Steps or a -Reason that is not on the list throws with the
+    # prefix and prints nothing. The module reads no variable of the caller: -Steps and -Ledger are parameters. A NOT-APPLICABLE step the caller prints itself.
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Steps,
+        [Parameter(Mandatory)][AllowEmptyCollection()][System.Collections.Generic.HashSet[string]]$Ledger,
+        [string]$InProgress = '',
+        [string]$Reason = ''
+    )
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($InProgress.Length -gt 0 -and $Steps -cnotcontains $InProgress) { $problems.Add("the step in progress '$InProgress' is not one of the steps ($($Steps -join ', '))") }
+    foreach ($step in $Steps) {
+        foreach ($found in @(Get-StepFieldProblems -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason)) { if (-not $problems.Contains($found)) { $problems.Add($found) } }
+    }
+    if ($problems.Count -gt 0) { throw "Write-UnfinishedSteps: $($problems -join '; ')" }
+    foreach ($step in $Steps) {
+        if ($Ledger.Contains($step)) { continue }
+        if ($step -ceq $InProgress -or $Reason.Length -eq 0) { Write-StepResult -Id $step -Result 'FAIL' -Ledger $Ledger }
+        else { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason -Ledger $Ledger }
+    }
 }
 
 # --- The CASE line (AD-20, "Self-testy"): one line per case of a self-test or of a pure check. The format has this one home. ---
@@ -1728,4 +1796,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Get-FreePort, Complete-Step, Write-StepResult, Get-StepLineProblems, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Get-FreePort, Complete-Step, Write-StepResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask

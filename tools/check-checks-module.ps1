@@ -181,7 +181,7 @@ param([switch]$NoDesktop, [switch]$EdgeOnly)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepLineProblems', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
 # Moved for the check-browserhost-* scripts only (ticket backlog-21). Not in $moved: the scripts of other epics define their own Get-ProfileProcesses, so the
 # rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
 $browserHostMoved = @('Get-ProfileProcesses')
@@ -1636,6 +1636,10 @@ try {
     $stepRecords = @(Get-Content -LiteralPath $stepJsonl -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
     Report -Name 'complete-step' -Ok ($stepRecords.Count -eq 3 -and $stepRecords[0].step -ceq 'a pass' -and $stepRecords[0].status -ceq 'pass' -and $stepRecords[0].detail -ceq 'd1' -and @($stepRecords[0].problems).Count -eq 0 -and $stepRecords[1].status -ceq 'fail' -and @($stepRecords[1].problems)[0] -ceq 'boom' -and $stepRecords[2].status -ceq 'skipped' -and $stepFailures.Count -eq 1 -and $stepFailures[0] -ceq 'a fail: boom' -and $passText.Count -eq 1 -and $passText[0] -like '* a pass: pass' -and $failText.Count -eq 2 -and $failText[0] -like '* a fail: fail' -and $failText[1] -like '*  PROBLEM: boom' -and $forcedText[0] -like '* forced: skipped') -Detail "records $($stepRecords.Count), failures [$($stepFailures -join '; ')], pass [$($passText -join ' | ')], fail [$($failText -join ' | ')]"
 
+    # Ticket 6.1 (AD-22): the default of the mode "reason required" is off. This case runs before the cases of the STEP line on purpose: with the mode on, those throw and stop the script.
+    $reasonModeDefault = & (Get-Module MediaStation.Checks) { $script:StepReasonRequired }
+    Report -Name 'step-reason-mode-default' -Ok ($reasonModeDefault -is [bool] -and $reasonModeDefault -eq $false) -Detail "the default of StepReasonRequired is '$reasonModeDefault' ($(if ($null -eq $reasonModeDefault) { 'null' } else { $reasonModeDefault.GetType().Name })), expected the bool False"
+
     # Ticket 3.2 (AD-22): Write-StepResult and Get-StepLineProblems, the one home of the STEP line.
     $stepForms = Get-HostText -Output @(
         Write-StepResult -Id '1' -Result 'PASS' 6>&1
@@ -1765,6 +1769,151 @@ try {
     if ($caseProblems.Count -ne 2) { $lineWrong.Add("a wrong-cased id: $($caseProblems.Count) problems [$($caseProblems -join ' | ')]") }
     Report -Name 'step-line-problems' -Ok ($lineWrong.Count -eq 0) -Detail ($lineWrong -join '; ')
 
+    # Ticket 6.1 (AD-22): the mode "reason required" of the STEP line, Get-StopReason and Write-UnfinishedSteps. The mode is off by default (ticket 22 turns it on);
+    # a case that turns the setting on turns it off again in a finally, because the module is imported once for all cases.
+    function Get-StepAttempt {
+        # One call: whether it threw, the message, and the lines it wrote with Write-Host (also the lines written before a throw).
+        param([scriptblock]$Call)
+        $collected = New-Object System.Collections.Generic.List[object]
+        $attempt = [ordered]@{ Threw = $false; Message = ''; Lines = [string[]]@() }
+        try { & $Call 6>&1 | ForEach-Object { $collected.Add($_) } } catch { $attempt.Threw = $true; $attempt.Message = $_.Exception.Message }
+        $attempt.Lines = [string[]](Get-HostText -Output $collected.ToArray())
+        return [pscustomobject]$attempt
+    }
+    function Set-StepReasonRequired {
+        param([bool]$Value)
+        & (Get-Module MediaStation.Checks) { param($v) $script:StepReasonRequired = $v } $Value
+    }
+
+    $optionalNa = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' }
+    $optionalCnr = Get-StepAttempt { Write-StepResult -Id '2' -Result 'COULD-NOT-RUN' }
+    $optionalLines = @($optionalNa.Lines) + @($optionalCnr.Lines)
+    $optionalProblems = @(Get-StepLineProblems -Lines $optionalLines -Steps @('1', '2'))
+    $optionalRequired = @(Get-StepLineProblems -Lines $optionalLines -Steps @('1', '2') -RequireReason)
+    Report -Name 'write-step-result-reason-optional' -Ok (-not $optionalNa.Threw -and -not $optionalCnr.Threw -and ($optionalLines -join '|') -ceq 'STEP 1 NOT-APPLICABLE|STEP 2 COULD-NOT-RUN' -and $optionalProblems.Count -eq 0 -and $optionalRequired.Count -eq 2) -Detail "lines [$($optionalLines -join ' | ')], threw $($optionalNa.Threw)/$($optionalCnr.Threw), problems of the default mode $($optionalProblems.Count) (expected 0), with -RequireReason $($optionalRequired.Count) (expected 2)"
+
+    $requireWrong = New-Object System.Collections.Generic.List[string]
+    foreach ($requireResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
+        foreach ($requireBad in @($null, 'dark')) {
+            $requireCall = if ($null -eq $requireBad) { Get-StepAttempt { Write-StepResult -Id '1' -Result $requireResult -RequireReason } } else { Get-StepAttempt { Write-StepResult -Id '1' -Result $requireResult -Reason $requireBad -RequireReason } }
+            if (-not $requireCall.Threw -or $requireCall.Lines.Count -gt 0 -or -not $requireCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal)) { $requireWrong.Add("$requireResult reason '$requireBad': threw=$($requireCall.Threw), printed $($requireCall.Lines.Count), message '$($requireCall.Message)'") }
+        }
+        foreach ($requireGood in @('limit', 'no-hardware:hdcp')) {
+            $requireCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $requireResult -Reason $requireGood -RequireReason }
+            $requireProblems = @(Get-StepLineProblems -Lines $requireCall.Lines -Steps @('1') -RequireReason)
+            if ($requireCall.Threw -or ($requireCall.Lines -join '|') -cne "STEP 1 $requireResult $requireGood" -or $requireProblems.Count -ne 0) { $requireWrong.Add("$requireResult $requireGood : threw=$($requireCall.Threw), lines [$($requireCall.Lines -join ' | ')], problems $($requireProblems.Count)") }
+        }
+    }
+    foreach ($noReasonResult in @('PASS', 'FAIL')) {
+        $requireCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $noReasonResult -RequireReason }
+        if ($requireCall.Threw -or ($requireCall.Lines -join '|') -cne "STEP 1 $noReasonResult") { $requireWrong.Add("$noReasonResult with -RequireReason: threw=$($requireCall.Threw), lines [$($requireCall.Lines -join ' | ')]") }
+    }
+    Report -Name 'write-step-result-require-reason' -Ok ($requireWrong.Count -eq 0) -Detail ($requireWrong -join '; ')
+
+    $settingWrong = New-Object System.Collections.Generic.List[string]
+    try {
+        Set-StepReasonRequired -Value $true
+        foreach ($settingResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
+            $settingCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $settingResult }
+            if (-not $settingCall.Threw -or $settingCall.Lines.Count -gt 0 -or -not $settingCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal)) { $settingWrong.Add("setting on, $settingResult with no reason: threw=$($settingCall.Threw), printed $($settingCall.Lines.Count)") }
+            $settingProblems = @(Get-StepLineProblems -Lines @("STEP 1 $settingResult") -Steps @('1'))
+            if ($settingProblems.Count -ne 1) { $settingWrong.Add("setting on, line 'STEP 1 $settingResult': $($settingProblems.Count) problems, expected 1") }
+        }
+        $settingGood = Get-StepAttempt { Write-StepResult -Id '1' -Result 'COULD-NOT-RUN' -Reason 'limit' }
+        if ($settingGood.Threw -or ($settingGood.Lines -join '|') -cne 'STEP 1 COULD-NOT-RUN limit') { $settingWrong.Add("setting on, a reason from the list: threw=$($settingGood.Threw), lines [$($settingGood.Lines -join ' | ')]") }
+    }
+    finally { Set-StepReasonRequired -Value $false }
+    $settingAfter = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' }
+    if ($settingAfter.Threw -or ($settingAfter.Lines -join '|') -cne 'STEP 1 NOT-APPLICABLE') { $settingWrong.Add("after the finally: threw=$($settingAfter.Threw), lines [$($settingAfter.Lines -join ' | ')]") }
+    if (@(Get-StepLineProblems -Lines @('STEP 1 NOT-APPLICABLE') -Steps @('1')).Count -ne 0) { $settingWrong.Add('after the finally: Get-StepLineProblems still reports a line with no reason') }
+    Report -Name 'write-step-result-require-reason-setting' -Ok ($settingWrong.Count -eq 0) -Detail ($settingWrong -join '; ')
+
+    $badRequired = New-Object System.Collections.Generic.List[string]
+    foreach ($badRequiredReason in @('dark', 'no-hardware:', 'No-Hardware:hdcp')) {
+        foreach ($badRequiredMode in @($true, $false)) {
+            $badRequiredCall = if ($badRequiredMode) { Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' -Reason $badRequiredReason -RequireReason } } else { Get-StepAttempt { Write-StepResult -Id '1' -Result 'COULD-NOT-RUN' -Reason $badRequiredReason } }
+            if (-not $badRequiredCall.Threw -or $badRequiredCall.Lines.Count -gt 0) { $badRequired.Add("'$badRequiredReason' with -RequireReason=${badRequiredMode}: threw=$($badRequiredCall.Threw), printed $($badRequiredCall.Lines.Count)") }
+        }
+    }
+    Report -Name 'write-step-result-bad-reason-required' -Ok ($badRequired.Count -eq 0) -Detail ("not rejected: [$($badRequired -join '; ')]")
+
+    # Get-StopReason: one real text for each of the 15 rows of the table, then the texts that have no row.
+    $stopRows = @(
+        , @('the Netflix limit screen is showing: too many screens in use', 'COULD-NOT-RUN', 'limit')
+        , @('limit was seen at the start: too many screens in use', 'COULD-NOT-RUN', 'limit')
+        , @('no Netflix session in profiles\netflix: the copy shows the login page', 'COULD-NOT-RUN', 'no-session')
+        , @('no profiles\netflix to copy: the folder is missing', 'COULD-NOT-RUN', 'no-profile')
+        , @('there is no Netflix profile to copy: the folder is missing', 'COULD-NOT-RUN', 'no-profile')
+        , @('foreground.lock still held after 30 minutes', 'COULD-NOT-RUN', 'lock')
+        , @('port 9222 is already listening; free it and retry', 'COULD-NOT-RUN', 'busy')
+        , @('a browser already holds the profile folder', 'COULD-NOT-RUN', 'busy')
+        , @('the stream host does not answer on port 47989', 'NOT-APPLICABLE', 'no-hardware:moonlight-host')
+        , @('no pageHello within 30s: the page state is unreadable', 'FAIL', '')
+        , @('restart: no pageHello within 30s: the page state is unreadable', 'FAIL', '')
+        , @('no cdpConnected within 30s: the page did not connect', 'FAIL', '')
+        , @('restart: no cdpConnected within 30s: the page did not connect', 'FAIL', '')
+        , @('no cards within 20s (last screen: gate)', 'FAIL', '')
+        , @('no gate and no cards within 20s (last screen: gate)', 'FAIL', '')
+    )
+    $stopWrong = New-Object System.Collections.Generic.List[string]
+    foreach ($stopRow in $stopRows) {
+        $stopGot = Get-StopReason -Text $stopRow[0]
+        if ($stopGot.Result -cne $stopRow[1] -or $stopGot.Reason -cne $stopRow[2] -or $stopGot.Message -cne '') { $stopWrong.Add("'$($stopRow[0])' -> $($stopGot.Result) '$($stopGot.Reason)' message '$($stopGot.Message)', expected $($stopRow[1]) '$($stopRow[2])' and no message") }
+        if ($stopRow[1] -cne 'FAIL') {
+            $stopPrint = Get-StepAttempt { Write-StepResult -Id '1' -Result $stopGot.Result -Reason $stopGot.Reason -RequireReason }
+            if ($stopPrint.Threw -or $stopPrint.Lines.Count -ne 1) { $stopWrong.Add("'$($stopRow[0])': Write-StepResult -RequireReason refused the pair: $($stopPrint.Message)") }
+        }
+    }
+    if ($stopRows.Count -ne 15) { $stopWrong.Add("the case has $($stopRows.Count) rows, expected 15") }
+    foreach ($stopUnknown in @('stand-in requested', '', $null, 'The Netflix limit screen is showing', 'Port 9222 is already listening')) {
+        $stopGot = Get-StopReason -Text $stopUnknown
+        if ($stopGot.Result -cne 'FAIL' -or $stopGot.Reason -cne '' -or $stopGot.Message.Length -eq 0 -or -not $stopGot.Message.Contains("'$stopUnknown'")) { $stopWrong.Add("'$stopUnknown' (no row) -> $($stopGot.Result) '$($stopGot.Reason)' message '$($stopGot.Message)'") }
+    }
+    Report -Name 'get-stop-reason-table' -Ok ($stopWrong.Count -eq 0) -Detail ($stopWrong -join '; ')
+
+    # Write-UnfinishedSteps: the lines it prints, the ledger, and the refusals (a refusal prints nothing and leaves the ledger as it was).
+    $unfinishedWrong = New-Object System.Collections.Generic.List[string]
+    $unfinishedLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+    $unfinishedFirst = Get-StepAttempt { Write-StepResult -Id 'a' -Result 'PASS' -Ledger $unfinishedLedger }
+    $unfinishedCall = Get-StepAttempt { Write-UnfinishedSteps -Steps @('a', 'b', 'c', 'd') -Ledger $unfinishedLedger -InProgress 'b' -Reason 'limit' }
+    $unfinishedProblems = @(Get-StepLineProblems -Lines (@($unfinishedFirst.Lines) + @($unfinishedCall.Lines)) -Steps @('a', 'b', 'c', 'd') -RequireReason)
+    if ($unfinishedCall.Threw -or ($unfinishedCall.Lines -join '|') -cne 'STEP b FAIL|STEP c COULD-NOT-RUN limit|STEP d COULD-NOT-RUN limit' -or $unfinishedLedger.Count -ne 4 -or $unfinishedProblems.Count -ne 0) { $unfinishedWrong.Add("a step in progress and a reason: threw=$($unfinishedCall.Threw), lines [$($unfinishedCall.Lines -join ' | ')], ledger $($unfinishedLedger.Count), problems $($unfinishedProblems.Count)") }
+    $unfinishedAgain = Get-StepAttempt { Write-UnfinishedSteps -Steps @('a', 'b', 'c', 'd') -Ledger $unfinishedLedger -InProgress 'b' -Reason 'limit' }
+    if ($unfinishedAgain.Threw -or $unfinishedAgain.Lines.Count -ne 0) { $unfinishedWrong.Add("a second call with a full ledger: threw=$($unfinishedAgain.Threw), printed $($unfinishedAgain.Lines.Count)") }
+
+    $unfinishedLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+    $unfinishedCall = Get-StepAttempt { Write-UnfinishedSteps -Steps @('a', 'b') -Ledger $unfinishedLedger -InProgress '' -Reason 'busy' }
+    if ($unfinishedCall.Threw -or ($unfinishedCall.Lines -join '|') -cne 'STEP a COULD-NOT-RUN busy|STEP b COULD-NOT-RUN busy' -or $unfinishedLedger.Count -ne 2) { $unfinishedWrong.Add("no step in progress: threw=$($unfinishedCall.Threw), lines [$($unfinishedCall.Lines -join ' | ')], ledger $($unfinishedLedger.Count)") }
+
+    foreach ($noReasonCall in @(@('b', ''), @('', ''))) {
+        $unfinishedLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+        $unfinishedCall = Get-StepAttempt { Write-UnfinishedSteps -Steps @('a', 'b', 'c') -Ledger $unfinishedLedger -InProgress $noReasonCall[0] -Reason $noReasonCall[1] }
+        if ($unfinishedCall.Threw -or ($unfinishedCall.Lines -join '|') -cne 'STEP a FAIL|STEP b FAIL|STEP c FAIL' -or $unfinishedLedger.Count -ne 3) { $unfinishedWrong.Add("no reason, in progress '$($noReasonCall[0])': threw=$($unfinishedCall.Threw), lines [$($unfinishedCall.Lines -join ' | ')] (never COULD-NOT-RUN with no reason)") }
+    }
+
+    $unfinishedRefusals = [ordered]@{
+        'a reason that is not on the list' = { Write-UnfinishedSteps -Steps @('a', 'b') -Ledger $unfinishedLedger -InProgress 'a' -Reason 'dark' }
+        'a step in progress that is not a step' = { Write-UnfinishedSteps -Steps @('a', 'b') -Ledger $unfinishedLedger -InProgress 'z' -Reason 'limit' }
+        'a step that is not a step id' = { Write-UnfinishedSteps -Steps @('a', 'b c') -Ledger $unfinishedLedger -InProgress 'a' -Reason 'limit' }
+    }
+    foreach ($refusalName in $unfinishedRefusals.Keys) {
+        $unfinishedLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+        $unfinishedCall = Get-StepAttempt $unfinishedRefusals[$refusalName]
+        if (-not $unfinishedCall.Threw -or $unfinishedCall.Lines.Count -gt 0 -or $unfinishedLedger.Count -ne 0 -or -not $unfinishedCall.Message.StartsWith('Write-UnfinishedSteps:', [StringComparison]::Ordinal)) { $unfinishedWrong.Add("${refusalName}: threw=$($unfinishedCall.Threw), printed $($unfinishedCall.Lines.Count), ledger $($unfinishedLedger.Count), message '$($unfinishedCall.Message)'") }
+    }
+
+    try {
+        Set-StepReasonRequired -Value $true
+        $unfinishedLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+        $unfinishedFirst = Get-StepAttempt { Write-StepResult -Id 'a' -Result 'PASS' -Ledger $unfinishedLedger }
+        $unfinishedCall = Get-StepAttempt { Write-UnfinishedSteps -Steps @('a', 'b', 'c', 'd') -Ledger $unfinishedLedger -InProgress 'b' -Reason 'limit' }
+        if ($unfinishedCall.Threw -or ($unfinishedCall.Lines -join '|') -cne 'STEP b FAIL|STEP c COULD-NOT-RUN limit|STEP d COULD-NOT-RUN limit') { $unfinishedWrong.Add("setting on: threw=$($unfinishedCall.Threw) '$($unfinishedCall.Message)', lines [$($unfinishedCall.Lines -join ' | ')]") }
+        $unfinishedLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+        $unfinishedCall = Get-StepAttempt { Write-UnfinishedSteps -Steps @('a', 'b') -Ledger $unfinishedLedger -InProgress 'a' -Reason '' }
+        if ($unfinishedCall.Threw -or ($unfinishedCall.Lines -join '|') -cne 'STEP a FAIL|STEP b FAIL') { $unfinishedWrong.Add("setting on, no reason: threw=$($unfinishedCall.Threw) '$($unfinishedCall.Message)', lines [$($unfinishedCall.Lines -join ' | ')]") }
+    }
+    finally { Set-StepReasonRequired -Value $false }
+    Report -Name 'write-unfinished-steps' -Ok ($unfinishedWrong.Count -eq 0) -Detail ($unfinishedWrong -join '; ')
     $checkLogFolder = Join-Path $temp 'check-log'
     [void](New-Item -ItemType Directory -Path $checkLogFolder)
     $checkLogUtf8 = New-Object System.Text.UTF8Encoding $false
