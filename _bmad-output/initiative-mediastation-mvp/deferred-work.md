@@ -5186,3 +5186,12 @@ severity: low
 reason: Bramka 2 miała te dwa czerwone testy, niezwiązane ze zmianą (5.10 zmienia tylko `InstallScriptTests.cs` i powody w `coverage-map.json`). Oba były zielone osobno i w bramce 3 (GATE PASS). To chwiejność pod obciążeniem bramki, nie regres. Nie powtarzać bramki, żeby ją ukryć; zbadać przy następnym czerwonym.
 owner: backlog
 status: open
+
+### DW-490: Sondy Node, które same startują Edge, trzymają własną kopię listy flag zamiast `SERVICE_EDGE_FLAGS`.
+origin: cięcie epic-nocna-sonda-dryfu, 2026-12-12 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/netflix-dump-screens.mjs` (stały port 9433 i własne flagi), `tools/netflix-watch-bar-probe.mjs`, `tools/netflix-watch-panel-probe.mjs`, `tools/netflix-probe-common.mjs`; wzór: `tools/cdp.mjs` (`SERVICE_EDGE_FLAGS`, `openServiceProfile`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/tickets.toml` (wpisy 3 i 5)
+severity: low
+reason: `tools/cdp.mjs` mówi, że sondy, które same startują Edge, mają jeszcze własną kopię listy flag i „zmieniają ją razem”. Nocna sonda (wpis 5) używa tylko `openServiceProfile`, więc nie ma kopii. Ręczne sondy (zrzut ekranów do odświeżenia fixture'ów, sondy paska i panelu `/watch`) zostają przy swoich flagach, bo ta epika nie zmienia narzędzi, które otwierają `/watch` albo klikają. Zmiana flagi w `SERVICE_EDGE_FLAGS` (np. nowa flaga AD-1) nie dojdzie do nich sama. Naprawa: ręczne sondy biorą flagi z `SERVICE_EDGE_FLAGS` albo `openServiceProfile` w trybie `account-manual`; test L4 `cdp.test.mjs` pilnuje, że żadna sonda nie ma własnej listy.
+owner: backlog
+status: open
