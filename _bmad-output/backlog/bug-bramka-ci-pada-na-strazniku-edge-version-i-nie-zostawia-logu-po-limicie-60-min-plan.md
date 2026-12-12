@@ -3,7 +3,7 @@ title: 'Bramka CI pada na strażniku `EDGE version` i nie zostawia logu po limic
 type: bugfix
 ticket: '37'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: '8b959e9a2bc9418862b3f58bf07d4c0e26d1eb32'
 route: full
 route_source: pinned
