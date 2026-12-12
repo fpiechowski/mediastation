@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using MediaStation.App.Hosts.Browser;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
+using CloseOutcome = MediaStation.Core.Orchestrator.CloseOutcome;
+using CloseResolved = MediaStation.Core.Orchestrator.CloseResolved;
 
 namespace MediaStation.Core.Tests;
 
@@ -854,6 +856,66 @@ public partial class BrowserHostTests
         Assert.True(h.Process.HasExited);
         Assert.False(h.Launcher.Processes[1].HasExited);
         Assert.Equal(StartSetup, transports.Last().Methods());
+        await pump.AssertQuiet();
+        next.Dispose();
+    }
+
+    /// <summary>
+    /// Step 3 of <c>check-browserhost-reload</c> without the live browser: a reload that brings no <c>hello</c> fails the tile
+    /// (<c>cdpLost</c> with reason <c>helloTimeout</c>, the channel is closed), and a J4 restart then goes through the real
+    /// <c>prepareClose</c>: no channel is left, so the host drops it with reason <c>noChannel</c> on <c>info</c> (AD-14), the
+    /// Orchestrator resolves the close as <c>dropped</c> and the new root says <c>hello</c>.
+    /// </summary>
+    [Fact]
+    public async Task Document_reload_without_hello_then_j4_restart_drops_prepare_close_with_no_channel_as_info()
+    {
+        var transports = new ConcurrentQueue<FakeTransport>();
+        using var h = new Harness(connect: FreshTransports(transports));
+        var next = new FakeTransport { FrameLoaderId = "L2" };
+        h.Reconnects.Enqueue(next);
+        var pump = new J4Pump(h) { RealPrepareClose = true };
+        await pump.Launch();
+        var first = transports.Last();
+        await NavigateAndSettle(first, "L1");
+
+        var reloadAt = await ReconnectAndReload(h, first, next);
+        Assert.Equal(1, Reloads(next));
+        h.Time.Advance(reloadAt.AddSeconds(30) - h.Time.GetUtcNow());
+        await pump.Feed(3);
+        Assert.Equal(new CdpLost(AppId), h.Posted[2]);
+        Assert.Equal(AppLifecycleState.Failed, pump.State);
+        var lost = await h.WaitLog("cdpLost");
+        Assert.Equal(LogLevel.Warn, lost.Level);
+        Assert.Equal("helloTimeout", lost.Data!["reason"]);
+        await Eventually(() => next.Disposed);
+        var failedAt = pump.Fed;
+
+        pump.Handle(new RestartApp(AppId));
+        var prepare = Assert.Single(pump.Prepares);
+        Assert.True(prepare.AppFailed);
+        var dropped = await WaitPrepareCloseDropped(h, prepare.CmdId);
+        await FeedUntil(h, pump, AppLifecycleState.Foreground);
+        transports.Last().PushBinding("__msBridge", HelloPayload);
+        var hello = await h.WaitLog("pageHello");
+
+        Assert.Equal("noChannel", DropReason(dropped));
+        Assert.Equal(LogLevel.Info, dropped.Level);
+        Assert.Equal(new PagePrepareCloseDropped(AppId, prepare.CmdId, "noChannel"), h.Posted[failedAt]);
+        Assert.Equal(new CloseResolved(AppId, prepare.CmdId, CloseOutcome.Dropped, "noChannel", AppFailed: true), Assert.Single(pump.Closes));
+        Assert.DoesNotContain("Runtime.evaluate", next.Methods());
+        Assert.Equal(
+            [
+                AppLifecycleState.Starting, AppLifecycleState.Foreground, AppLifecycleState.Failed,
+                AppLifecycleState.Stopping, AppLifecycleState.Starting, AppLifecycleState.Foreground,
+            ],
+            pump.States);
+        Assert.True(h.Process.HasExited);
+        Assert.Equal(1, h.Process.KillCalls);
+        Assert.False(h.Launcher.Processes[1].HasExited);
+        Assert.Equal(2, h.Launcher.Starts.Count);
+        Assert.Equal(false, hello.Data!["webdriver"]);
+        Assert.Single(h.Log.Entries, e => e.Msg == "pageHello");
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pagePrepareCloseDropped" && e.Level != LogLevel.Info);
         await pump.AssertQuiet();
         next.Dispose();
     }
