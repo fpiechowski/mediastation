@@ -149,6 +149,16 @@ export async function pageClock(run: EdgeRun): Promise<number> {
 }
 
 /**
+ * Stops the clock of the page and returns its value. From now on the clock stands until the next `advancePageClock`: a timer that the page
+ * set before stands at its own term. A case that moves the clock by a target relative to this value does not depend on how late the page
+ * started its timers on a slow machine.
+ */
+export async function holdPageClock(run: EdgeRun): Promise<number> {
+  await run.cdp.send('Emulation.setVirtualTimePolicy', { policy: 'pause' });
+  return pageClock(run);
+}
+
+/**
  * Moves the clock of the page to `untilMs` (a value of `performance.now()`) without waiting for the clock of the wall: the virtual time policy
  * `advance` with a budget, and the wait for `Emulation.virtualTimeBudgetExpired`. The timers of the page then run as if the time had passed;
  * after the budget the time of the page stands. A clock that is at `untilMs` or past it is an error: the case would assert on a moment that is gone.

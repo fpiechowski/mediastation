@@ -3,7 +3,7 @@ title: 'Testy L3 login.html przesuwają zegar strony względem chwili zatrzymani
 type: bugfix
 ticket: '36'
 created: '2026-12-12'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '35b4ee526fd77659590cdd5a2db1308db819dc57'
 route: full
 route_source: pinned
@@ -15,7 +15,14 @@ review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/AGENTS.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-36-1: Przyczyna `cdp timeout: Page.navigate` w L3 na runnerze CI nie jest widoczna w logu bramki; ticket 36 jej nie naprawia.
+    evidence: |-
+      Próba 2 biegu CI 48968758560: `netflix-watch.edge.test.ts > L3 watch: watch-skip-intro.html` padł na `cdp timeout: Page.navigate` (`tools/cdp.mjs:302`). Log bramki ma tylko podsumowanie, CI nie zapisuje logu vitest-edge jako artefaktu, na ALDER nie da się tego odtworzyć.
+    location: >-
+      web/page/edge/harness.ts:706, tools/cdp.mjs:302, .github/workflows/ci.yml
+    severity: medium
 ---
 
 <intent-contract>
@@ -66,10 +73,10 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `web/page/edge/netflix-browsing.edge.test.ts` -- NAJPIERW, na starym kodzie: `start` dostaje parametr `edit?: (html: string) => string` i przekazuje go do `openFixture`. Dodaj w suicie login piąty przypadek `fixtureCase(['login.html'], 'reports the screen error after the term also when the first screen check of the runtime comes late', ...)`: `edit` wstawia przed `<body>` skrypt `<script>{const t=performance.now();while(performance.now()-t<1500){}}</script>` (stała `LATE_START_MS = 1_500`; rzuć błąd, gdy w fixture nie ma `<body>`), potem te same kroki co przypadek 1 ze starym celem `AFTER_TERM_MS`. Uruchom go (komenda V2) i zapisz czerwony wynik i log -- dowód kryterium 3 „przed”.
-- [ ] `web/page/edge/page-steps.ts` -- dodaj `export async function holdPageClock(run: EdgeRun): Promise<number>`: `Emulation.setVirtualTimePolicy` z `{ policy: 'pause' }`, potem zwraca `pageClock(run)`. Komentarz (angielski, STE): od tej chwili zegar strony stoi do następnego `advancePageClock`; timer, który strona postawiła wcześniej, stoi przy swoim terminie. -- zatrzymany zegar daje górną granicę startu terminu.
-- [ ] `web/page/edge/netflix-browsing.edge.test.ts` -- import `SCREEN_CHECK_MS`, `UNRECOGNIZED_AFTER_MS` z `'../runtime/screen'` i `holdPageClock`. Helper suity login `startLogin(edit?)`: `start('login.html', loginUrl(), edit)`, `held = await holdPageClock(current)`, zwraca `{ current, held, afterTermMs: Math.ceil(held) + SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS + TERM_MARGIN_MS }`, `TERM_MARGIN_MS = 1_000` (ten sam zapas co dotąd: 11 000 − 10 000). Usuń `AFTER_TERM_MS`. `BEFORE_TERM_MS = 9_500` zostaje bezwzględne. 4 przypadki i nowy przypadek używają `startLogin` i `afterTermMs`; nowy przypadek dodatkowo `expect(held).toBeGreaterThanOrEqual(LATE_START_MS)`. Nowy komentarz zamiast linii 484–486: skąd granice (Design Notes). -- usuwa założenie „termin startuje przed 1 000 ms”.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `### DW-NEW-backlog-36-1: Przyczyna „cdp timeout: Page.navigate” w L3 na runnerze CI nie jest widoczna w logu bramki` (severity medium): podsumowanie przyczyny 2 z Design Notes, dowód (cytat z próby 2), miejsce (`web/page/edge/harness.ts:706`, `tools/cdp.mjs:302`, `.github/workflows/ci.yml`), propozycja: log vitest-edge jako artefakt CI i komunikat limitu `Page.navigate`, który nazywa etap (czy przyszło `Fetch.requestPaused` dokumentu, czy `Fetch.fulfillRequest` dostał odpowiedź). Ten sam placeholder w `deferred` frontmattera.
+- [x] `web/page/edge/netflix-browsing.edge.test.ts` -- NAJPIERW, na starym kodzie: `start` dostaje parametr `edit?: (html: string) => string` i przekazuje go do `openFixture`. Dodaj w suicie login piąty przypadek `fixtureCase(['login.html'], 'reports the screen error after the term also when the first screen check of the runtime comes late', ...)`: `edit` wstawia przed `<body>` skrypt `<script>{const t=performance.now();while(performance.now()-t<1500){}}</script>` (stała `LATE_START_MS = 1_500`; rzuć błąd, gdy w fixture nie ma `<body>`), potem te same kroki co przypadek 1 ze starym celem `AFTER_TERM_MS`. Uruchom go (komenda V2) i zapisz czerwony wynik i log -- dowód kryterium 3 „przed”.
+- [x] `web/page/edge/page-steps.ts` -- dodaj `export async function holdPageClock(run: EdgeRun): Promise<number>`: `Emulation.setVirtualTimePolicy` z `{ policy: 'pause' }`, potem zwraca `pageClock(run)`. Komentarz (angielski, STE): od tej chwili zegar strony stoi do następnego `advancePageClock`; timer, który strona postawiła wcześniej, stoi przy swoim terminie. -- zatrzymany zegar daje górną granicę startu terminu.
+- [x] `web/page/edge/netflix-browsing.edge.test.ts` -- import `SCREEN_CHECK_MS`, `UNRECOGNIZED_AFTER_MS` z `'../runtime/screen'` i `holdPageClock`. Helper suity login `startLogin(edit?)`: `start('login.html', loginUrl(), edit)`, `held = await holdPageClock(current)`, zwraca `{ current, held, afterTermMs: Math.ceil(held) + SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS + TERM_MARGIN_MS }`, `TERM_MARGIN_MS = 1_000` (ten sam zapas co dotąd: 11 000 − 10 000). Usuń `AFTER_TERM_MS`. `BEFORE_TERM_MS = 9_500` zostaje bezwzględne. 4 przypadki i nowy przypadek używają `startLogin` i `afterTermMs`; nowy przypadek dodatkowo `expect(held).toBeGreaterThanOrEqual(LATE_START_MS)`. Nowy komentarz zamiast linii 484–486: skąd granice (Design Notes). -- usuwa założenie „termin startuje przed 1 000 ms”.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `### DW-NEW-backlog-36-1: Przyczyna „cdp timeout: Page.navigate” w L3 na runnerze CI nie jest widoczna w logu bramki` (severity medium): podsumowanie przyczyny 2 z Design Notes, dowód (cytat z próby 2), miejsce (`web/page/edge/harness.ts:706`, `tools/cdp.mjs:302`, `.github/workflows/ci.yml`), propozycja: log vitest-edge jako artefakt CI i komunikat limitu `Page.navigate`, który nazywa etap (czy przyszło `Fetch.requestPaused` dokumentu, czy `Fetch.fulfillRequest` dostał odpowiedź). Ten sam placeholder w `deferred` frontmattera.
 
 **Acceptance Criteria:**
 - Given stary kod (cel 11 000 ms) i nowy przypadek z blokadą 1 500 ms, when V2 biegnie na ALDER, then przypadek jest czerwony na `no page message for the predicate in 15000 ms; got: hello` (asercja, nie kompilacja); given poprawka, when ta sama komenda, then jest zielony.

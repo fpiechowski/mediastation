@@ -5195,3 +5195,12 @@ severity: low
 reason: `tools/cdp.mjs` mówi, że sondy, które same startują Edge, mają jeszcze własną kopię listy flag i „zmieniają ją razem”. Nocna sonda (wpis 5) używa tylko `openServiceProfile`, więc nie ma kopii. Ręczne sondy (zrzut ekranów do odświeżenia fixture'ów, sondy paska i panelu `/watch`) zostają przy swoich flagach, bo ta epika nie zmienia narzędzi, które otwierają `/watch` albo klikają. Zmiana flagi w `SERVICE_EDGE_FLAGS` (np. nowa flaga AD-1) nie dojdzie do nich sama. Naprawa: ręczne sondy biorą flagi z `SERVICE_EDGE_FLAGS` albo `openServiceProfile` w trybie `account-manual`; test L4 `cdp.test.mjs` pilnuje, że żadna sonda nie ma własnej listy.
 owner: backlog
 status: open
+
+### DW-NEW-backlog-36-1: Przyczyna „cdp timeout: Page.navigate” w L3 na runnerze CI nie jest widoczna w logu bramki
+origin: ticket backlog-36 (build, dev stage), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/edge/harness.ts:706` (`navigateAndLoad`, `Page.navigate` z `callLimit` = 15 000 ms), `tools/cdp.mjs:302` (limit odpowiedzi CDP), `.github/workflows/ci.yml` (bramka nie zapisuje logu vitest-edge)
+source_spec: `_bmad-output/backlog/bug-testy-l3-edge-login-html-sa-czerwone-na-runnerze-ci-plan.md` (Design Notes, „Przyczyna 2”)
+severity: medium
+reason: W próbie 2 biegu CI 48968758560 (commit `b6d169c7`, Edge 158.0.4370.61) padł `page/edge/netflix-watch.edge.test.ts > L3 watch: watch-skip-intro.html > puts the ring on the prompt with no key, says none on up and clicks the prompt once on OK` z `Error: cdp timeout: Page.navigate` (`tools/cdp.mjs:302:45`). Edge nowego procesu nie odpowiedział na pierwsze `Page.navigate` w 15 000 ms zegara ściany; na ALDER cały `openFixture` trwa 46–81 ms. To 1 z ok. 222 nawigacji w dwóch próbach i nie powtórzyło się w próbie 1. Log bramki ma tylko podsumowanie, a CI nie zapisuje logu vitest-edge jako artefaktu (`gh api .../runs/48968758560/artifacts`: pusto), więc nie widać etapu (brak `Fetch.requestPaused` dokumentu, późny `Fetch.fulfillRequest`, późny commit nawigacji). Na ALDER nie da się go odtworzyć, więc ticket 36 go nie naprawia: dłuższy limit byłby dłuższym czekaniem bez przyczyny, a ponawianie jest zabronione. Naprawa: log vitest-edge jako artefakt CI (`.github/workflows/ci.yml`, `release.yml`) i komunikat limitu `Page.navigate`, który nazywa etap. Dopiero po tym da się wybrać poprawkę (limit, rozgrzanie Edge, osobna przyczyna).
+owner: backlog
+status: open
