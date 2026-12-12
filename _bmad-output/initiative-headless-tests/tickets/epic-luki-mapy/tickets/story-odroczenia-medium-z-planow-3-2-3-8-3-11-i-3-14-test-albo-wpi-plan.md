@@ -3,7 +3,7 @@ title: 'Odroczenia medium z planów 3.2, 3.8, 3.11 i 3.14: test albo wpis DW (DW
 type: chore
 ticket: '7'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: '12e118bcb00c8b368c7322b6740139b10d3dfa09'
 route: full
 route_source: pinned

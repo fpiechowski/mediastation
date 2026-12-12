@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-100"
 remote: "nimbalyst://MED-100"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Odroczenia medium z planów 3.2, 3.8, 3.11 i 3.14: test albo wpis DW (DW-455)
