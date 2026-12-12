@@ -3,7 +3,7 @@ title: 'Prawdziwy proces potomny: ProcessExited i usunięcie __COMPAT_LAYER'
 type: feature
 ticket: '4'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: 'd0cf79d99a80c3ef82dcbd3a26b3872ac0181502'
 route: full
 route_source: pinned
