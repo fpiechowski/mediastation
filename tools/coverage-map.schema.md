@@ -12,7 +12,7 @@ The file is JSON, ASCII only, with no BOM (the map test checks it: `FAIL map: th
 
 | Field | Type | Rule |
 |---|---|---|
-| `schemaVersion` | number | Required. It is `1`. A change of this schema raises it. |
+| `schemaVersion` | number | Required. It is `1`. A change that a reader of this file in the repository cannot read raises it. A change that every reader reads (for example `run` as a list, ticket 6.4, or a new sentence in a rule) does not. |
 | `items` | array | Required. One object for each item, in any order. |
 
 ## Item
@@ -24,11 +24,11 @@ An item has no field other than the ones below.
 | `id` | string | always | Unique. It never changes, and a removed `id` is never used again (not checked yet: the map test sees only the current file, not its history). Forms: `<check>#<step>` (for example `check-release-package#2`), `desktop:<full class name>`, `desktop:check-checks-module#<case>` (for `desktop:` the map test checks `desktop:` and a text without white space; `desktop:<full class name>` it also checks against the test sources, see "Desktop classes", ticket 3.20; `desktop:check-checks-module#<case>`: the bijection with `$desktopCases`, see "Desktop cases of a check", ticket 3.21). The id comparisons are case-sensitive. `<check>` is the file name of the check without `.ps1`. `<step>` is an element of the `$Steps` of that check, the same text as in its `STEP <id> ...` line. The map test checks that each step of a `$Steps` has one item and each item `<check>#<step>` has a step (a bijection); for `desktop:<full class name>` items it also checks the bijection with the test classes that have the Desktop trait (see "Desktop classes"); for `desktop:check-<check>#<case>` items it checks the bijection with the `$desktopCases` of the check (see "Desktop cases of a check", ticket 3.21). |
 | `status` | string | always | `covered`, `live-only` or `gap`. |
 | `tests` | array of string | `covered` only | At least one name. It is absent for `live-only` and `gap`. Each name is `<runner>:<id>` (see "Tests"). |
-| `reason` | string | `live-only` and `gap` | Why a test does not cover the item. Optional for `covered`. |
+| `reason` | string | `live-only` and `gap` | Why a test does not cover the item. Optional for `covered`; there it names the live rest, the part that no L0-L4 test sees, and a `covered` item with such a reason meets R2 (gap=0). |
 | `owner` | string | `gap` only | The epic (`epic-<slug>`) or the ticket ref that closes the gap. The form is `epic-<slug>`, `<n>.<m>` (a ticket of an epic) or `backlog-<n>`. |
 | `excluded` | string | no | A `DW-<n>` entry. It marks a step that is a known red step. The live run script scores that step `excluded`, not FAIL. The check itself still prints `PASS` or `FAIL` in its STEP line: `excluded` is not a result of the STEP line. |
 | `needsPerson` | boolean | no | Only `true`. The step waits for a person, so the item belongs to the acceptance (L8). |
-| `run` | string | `live-only` and `gap` | The live check as a person starts it: the file from the root of the repository and its parameters, without a step. For an item `<check>#<step>` it starts with `tools/<check>.ps1`, followed by the end of the text or a space. |
+| `run` | string or list of strings | `live-only` and `gap` | The live check as a person starts it: the file from the root of the repository and its parameters, without a step. For an item `<check>#<step>` it starts with `tools/<check>.ps1`, followed by the end of the text or a space. A list names each call of a step that runs in more than one mode (AD-22): it is not empty, each element is a string that is not empty and has the form of a single `run` (the rule of the prefix holds for each element), and no call is in it twice. The result of the item is the worst result of its calls: `fail`, then `could-not-run`, then `not-applicable`, then `pass`. |
 
 ## Tests
 

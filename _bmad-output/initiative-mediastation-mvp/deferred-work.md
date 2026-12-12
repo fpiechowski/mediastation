@@ -5196,6 +5196,7 @@ reason: `tools/cdp.mjs` mówi, że sondy, które same startują Edge, mają jesz
 owner: backlog
 status: open
 
+<<<<<<< HEAD
 ### DW-NEW-backlog-36-1: Przyczyna „cdp timeout: Page.navigate” w L3 na runnerze CI nie jest widoczna w logu bramki
 origin: ticket backlog-36 (build, dev stage), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/page/edge/harness.ts:706` (`navigateAndLoad`, `Page.navigate` z `callLimit` = 15 000 ms), `tools/cdp.mjs:302` (limit odpowiedzi CDP), `.github/workflows/ci.yml` (bramka nie zapisuje logu vitest-edge)
@@ -5204,3 +5205,15 @@ severity: medium
 reason: W próbie 2 biegu CI 48968758560 (commit `b6d169c7`, Edge 158.0.4370.61) padł `page/edge/netflix-watch.edge.test.ts > L3 watch: watch-skip-intro.html > puts the ring on the prompt with no key, says none on up and clicks the prompt once on OK` z `Error: cdp timeout: Page.navigate` (`tools/cdp.mjs:302:45`). Edge nowego procesu nie odpowiedział na pierwsze `Page.navigate` w 15 000 ms zegara ściany; na ALDER cały `openFixture` trwa 46–81 ms. To 1 z ok. 222 nawigacji w dwóch próbach i nie powtórzyło się w próbie 1. Log bramki ma tylko podsumowanie, a CI nie zapisuje logu vitest-edge jako artefaktu (`gh api .../runs/48968758560/artifacts`: pusto), więc nie widać etapu (brak `Fetch.requestPaused` dokumentu, późny `Fetch.fulfillRequest`, późny commit nawigacji). Na ALDER nie da się go odtworzyć, więc ticket 36 go nie naprawia: dłuższy limit byłby dłuższym czekaniem bez przyczyny, a ponawianie jest zabronione. Naprawa: log vitest-edge jako artefakt CI (`.github/workflows/ci.yml`, `release.yml`) i komunikat limitu `Page.navigate`, który nazywa etap. Dopiero po tym da się wybrać poprawkę (limit, rozgrzanie Edge, osobna przyczyna).
 owner: backlog
 status: open
+||||||| 920d7d5c
+status: open
+=======
+### DW-491: Samotest bramki `step-timeout` czyta plik wyjścia, który trzyma jeszcze proces kroku (`RunGatesSelfTestPart3Tests`).
+origin: ticket 6.4 (Dev, bieg 2 `dotnet test`), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1:283` (`ReadAllText` pliku `npm-test.out.tmp`); test `MediaStation.Core.Tests.RunGatesSelfTestPart3Tests.The_part_of_the_self_test_of_the_gate_exits_0_and_runs_each_of_its_cases_once`, przypadek `step-timeout`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-mapa-pokrycia-pole-run-jako-lista-wywoan-schemat-i-test-mapy.md`
+severity: low
+reason: Log `6.4-dev-test-2.log`: `FAIL selftest step-timeout: exit 1 ... 'run-gates-selftest-...\step-timeout\gate\npm-test.out.tmp' because it is being used by another process`. Po przekroczeniu czasu bramka zatrzymuje drzewo procesów i od razu czyta plik wyjścia; proces może go jeszcze trzymać. Ticket 6.4 nie zmienia `tools/run-gates.ps1` ani tego testu (zmienia tylko `tools/test-coverage-map.ps1` i `tools/coverage-map.schema.md`), więc to nie jego regres. Chwiejność pod obciążeniem. Naprawa: czytać plik z ponowieniem albo po `WaitForExit` procesów drzewa.
+owner: backlog
+status: open
+>>>>>>> master
