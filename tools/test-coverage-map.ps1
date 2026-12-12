@@ -12,6 +12,7 @@
     `<check>#<step>` or `desktop:<name>`; `status` is covered, live-only or gap; `tests` is a non-empty list of `<runner>:<id>` names, and only for covered;
     `reason` is not empty for live-only and gap; `owner` is required for gap and only there; `excluded` is `DW-<n>`; `needsPerson` is only true;
     `run` is not empty for live-only and gap, and for `<check>#<step>` and `desktop:<check>#<case>` (ticket 3.21) it starts with tools/<check>.ps1.
+    `run` is a string or a non-empty list of strings (ticket 6.4, AD-22): each element is a string that is not empty, with no duplicate, and has the form of a single `run` (the prefix rule holds for each element).
     Rules of the steps (AST, no run): the name of each tools/check-*.ps1 is check-[a-z0-9-]+.ps1; each such file that assigns `$Steps` does it once, at the top
     level, with a literal @('<id>', ...) of strings without doubles. Each step of such a check has one item `<check>#<step>`, and each item `<check>#<step>` has a
     step in a declaration (bijection). All comparisons of ids and steps are ordinal (case-sensitive).
@@ -174,8 +175,24 @@ function Get-ItemProblems {
     if ((& $has 'excluded') -and ($Item.excluded -isnot [string] -or $Item.excluded -cnotmatch '^DW-[0-9]+\z')) { $problems.Add('excluded must be DW-<n>') }
     if ((& $has 'needsPerson') -and ($Item.needsPerson -isnot [bool] -or $Item.needsPerson -ne $true)) { $problems.Add('needsPerson must be true when it is present') }
     if (& $has 'run') {
-        if ($Item.run -isnot [string]) { $problems.Add('run must be a string') }
-        elseif ($needsReason -and -not (Test-IsText $Item.run)) { $problems.Add('run must not be empty') }
+        $run = $Item.run
+        if ($run -is [string]) {
+            if ($needsReason -and -not (Test-IsText $run)) { $problems.Add('run must not be empty') }
+        }
+        elseif ($run -is [System.Array]) {
+            # Ticket 6.4 (AD-22): a list of calls. Ordinal duplicates, as the rest of the map.
+            if ($run.Count -eq 0) { $problems.Add('run must not be an empty list') }
+            else {
+                $calls = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+                $position = 0
+                foreach ($call in $run) {
+                    $position++
+                    if (-not (Test-IsText $call)) { $problems.Add(('run element {0} must be a string that is not empty' -f $position)) }
+                    elseif (-not $calls.Add($call)) { $problems.Add(('run has the call "{0}" twice' -f $call)) }
+                }
+            }
+        }
+        else { $problems.Add('run must be a string or a list of strings') }
     }
     elseif ($needsReason) { $problems.Add('a live-only or gap item needs run') }
     return $problems.ToArray()
@@ -999,6 +1016,16 @@ function Get-CoverageMapReport {
             $expected = 'tools/' + $runCheck + '.ps1'
             if (-not ($item.run -ceq $expected -or $item.run.StartsWith($expected + ' ', [System.StringComparison]::Ordinal))) { $problems.Add(('FAIL {0}: run must start with {1}' -f $id, $expected)) }
         }
+        elseif ($null -ne $runCheck -and $item.PSObject.Properties['run'] -and $item.run -is [System.Array]) {
+            # Ticket 6.4: the same rule for each element that is a string that is not empty (the other elements have their line from Get-ItemProblems). The number counts from 1.
+            $expected = 'tools/' + $runCheck + '.ps1'
+            $callPosition = 0
+            foreach ($call in $item.run) {
+                $callPosition++
+                if (-not (Test-IsText $call)) { continue }
+                if (-not ($call -ceq $expected -or $call.StartsWith($expected + ' ', [System.StringComparison]::Ordinal))) { $problems.Add(('FAIL {0}: run element {1} must start with {2}' -f $id, $callPosition, $expected)) }
+            }
+        }
         $itemStatus = if ($item.PSObject.Properties['status']) { $item.status } else { $null }
         if ($itemStatus -is [string] -and $counts.ContainsKey($itemStatus) -and $itemStatus -cin $statuses) { $counts[$itemStatus]++ }
     }
@@ -1301,6 +1328,21 @@ function Invoke-SelfTest {
         @{ Name = 'run-not-string'; Text = 'run must be a string'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = 5 }; Code = 1; Fail = @('check-release-package#4') }
         @{ Name = 'run-shared-prefix'; Text = 'run must start with tools/check-release-package.ps1'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = 'tools/check-release-package.ps1x' }; Code = 1; Fail = @('check-release-package#4') }
         @{ Name = 'run-with-parameters'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = 'tools/check-release-package.ps1 -Version 1.0.0' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        # Ticket 6.4 (AD-22): run as a list of calls.
+        @{ Name = 'run-list-two-calls'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = @('tools/check-release-package.ps1', 'tools/check-release-package.ps1 -Version 1.0.0') }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'run-list-one-call'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = @('tools/check-release-package.ps1 -Version 1.0.0') }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'run-list-empty'; Text = 'run must not be an empty list'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = @() }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'run-list-duplicate'; Text = 'run has the call "tools/check-release-package.ps1" twice'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = @('tools/check-release-package.ps1', 'tools/check-release-package.ps1') }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'run-list-not-string'; Text = 'run element 2 must be a string that is not empty'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = @('tools/check-release-package.ps1', 5) }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'run-list-blank-element'; Text = 'run element 2 must be a string that is not empty'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = @('tools/check-release-package.ps1', '  ') }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'run-list-null-element'; Text = 'run element 2 must be a string that is not empty'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = @('tools/check-release-package.ps1', $null) }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'run-list-other-check'; Text = 'run element 2 must start with tools/check-release-package.ps1'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = @('tools/check-release-package.ps1', 'tools/check-log-append.ps1') }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'run-list-shared-prefix'; Text = 'run element 1 must start with tools/check-release-package.ps1'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = @('tools/check-release-package.ps1x') }; Code = 1; Fail = @('check-release-package#4') }
+        @{ Name = 'run-list-desktop-case-other-check'; Text = 'run element 2 must start with tools/check-checks-module.ps1'; Kind = 'copy'; Change = { param($m) (& $copyCase $m 'desktop:check-checks-module#save-evidence-record').run = @('tools/check-checks-module.ps1', 'tools/check-other.ps1') }; Code = 1; Fail = @('desktop:check-checks-module#save-evidence-record') }
+        @{ Name = 'run-list-desktop-class'; Kind = 'copy'; Change = { param($m) $class = @($m.items | Where-Object { $_.id -cmatch '^desktop:' -and $_.id -cnotmatch '^desktop:check-' })[0]; $class.run = @('dotnet test MediaStation.slnx --filter "Category=Desktop"', 'dotnet test MediaStation.slnx --filter "Category=Desktop" --no-build') }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'run-object'; Text = 'run must be a string or a list of strings'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4').run = [pscustomobject]@{ a = 1 } }; Code = 1; Fail = @('check-release-package#4') }
+        # The numbers of the items count on: a list run (two elements) does not change the number of the next item.
+        @{ Name = 'run-list-keeps-item-numbers'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#4'; $item.run = @('tools/check-release-package.ps1', 'tools/check-release-package.ps1 -Version 1.0.0'); $m.items = @($item) + @(5) + @($m.items | Where-Object { $_.id -cne 'check-release-package#4' }) }; Code = 1; Has = @('FAIL map: item 2 is not an object') }
         @{ Name = 'tools-folder-missing'; Text = 'does not exist'; Kind = 'fixture'; Checks = @{}; MissingTools = $true; MapText = '{"schemaVersion":1,"items":[]}'; Code = 1; Fail = @('map') }
         @{ Name = 'steps-empty'; Text = '$Steps is empty'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = '$Steps = @()' }; MapText = $oneItemMap; Code = 1; Fail = @('check-fake') }
         @{ Name = 'steps-typed'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('[string[]]$Steps = ' + $fakeSteps + "`r`n" + $fakeCalls) }; MapText = $fixtureMap; Code = 0; NoFail = $true }
