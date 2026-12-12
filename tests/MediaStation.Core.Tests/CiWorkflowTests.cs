@@ -12,12 +12,12 @@ public class CiWorkflowTests
 {
     private const string GateCall = "./tools/run-gates.ps1 -Ref ci";
 
-    private static readonly string[] AllowedActions = ["actions/checkout", "actions/setup-dotnet", "actions/setup-node"];
+    private static readonly string[] AllowedActions = ["actions/checkout", "actions/setup-dotnet", "actions/setup-node", "actions/upload-artifact"];
 
-    // Text that must never appear anywhere in the file, comments included: the gate has no timer, no secret, no artifact,
-    // no manual trigger, no queue and no own runner (AD-20).
+    // Text that must never appear anywhere in the file, comments included: the gate has no timer, no secret,
+    // no manual trigger, no queue and no own runner (AD-20). Backlog-37: the one artifact, the gate logs, is allowed (the rule Artifact).
     private static readonly string[] ForbiddenText =
-        ["schedule", "secrets.", "secrets[", "github.token", "upload-artifact", "workflow_dispatch", "concurrency", "self-hosted"];
+        ["schedule", "secrets.", "secrets[", "github.token", "workflow_dispatch", "concurrency", "self-hosted"];
 
     private static readonly string[] AllowedWorkflowKeys = ["name", "on", "permissions", "jobs"];
 
@@ -26,6 +26,12 @@ public class CiWorkflowTests
     // A step has no `if`, no `continue-on-error`, no `env` and no `working-directory`: they could skip the gate or let it fail unseen.
     private static readonly string[] AllowedStepKeys = ["name", "uses", "with", "run", "shell"];
 
+    // Backlog-37 (AD-20, DW-416): the one step that has an `if` is the upload of the gate logs, and its condition is this text. The folder is the default -LogDir of the gate on a runner.
+    private const string ArtifactAction = "actions/upload-artifact";
+    private const string ArtifactCondition = "failure() || cancelled()";
+    private static readonly string[] ArtifactStepKeys = ["if", "name", "uses", "with"];
+    private static readonly string[] ArtifactWithKeys = ["if-no-files-found", "name", "path", "retention-days"];
+
     private static readonly Dictionary<string, Func<string, List<string>>> Rules = new(StringComparer.Ordinal)
     {
         ["Triggers"] = TriggerProblems,
@@ -33,6 +39,7 @@ public class CiWorkflowTests
         ["Permissions"] = PermissionProblems,
         ["ForbiddenText"] = ForbiddenTextProblems,
         ["Actions"] = text => ActionProblems(text, ReleaseText()),
+        ["Artifact"] = text => ArtifactProblems(text, "ci"),
         ["Steps"] = StepProblems,
         ["Edge"] = EdgeProblems,
         ["Expressions"] = ExpressionProblems,
@@ -44,6 +51,7 @@ public class CiWorkflowTests
         ["actions/checkout"] = [],
         ["actions/setup-dotnet"] = ["global-json-file"],
         ["actions/setup-node"] = ["cache", "cache-dependency-path", "node-version"],
+        [ArtifactAction] = ArtifactWithKeys,
     };
 
     // ---- The real file: each rule has zero problems. ----
@@ -58,26 +66,29 @@ public class CiWorkflowTests
     public void Only_the_contents_permission_is_granted_and_it_is_read() => AssertClean("Permissions");
 
     [Fact]
-    public void The_file_has_no_schedule_no_secret_and_no_artifact() => AssertClean("ForbiddenText");
+    public void The_file_has_no_schedule_and_no_secret() => AssertClean("ForbiddenText");
 
     [Fact]
-    public void Only_the_three_first_party_actions_are_used_in_the_versions_of_release_yml() => AssertClean("Actions");
+    public void The_gate_logs_are_uploaded_by_one_step_after_the_gate_when_the_job_fails_or_is_cancelled() => AssertClean("Artifact");
 
     [Fact]
-    public void The_steps_run_checkout_dotnet_node_edge_and_then_the_gate_last() => AssertClean("Steps");
+    public void Only_the_four_first_party_actions_are_used_in_the_versions_of_release_yml() => AssertClean("Actions");
+
+    [Fact]
+    public void The_steps_run_checkout_dotnet_node_edge_the_gate_and_the_upload_of_its_logs() => AssertClean("Steps");
 
     [Fact]
     public void The_edge_step_reads_the_version_of_msedge_and_fails_when_it_is_missing() => AssertClean("Edge");
 
     [Fact]
-    public void The_file_holds_no_expression() => AssertClean("Expressions");
+    public void The_file_holds_no_expression_except_the_two_of_the_upload_step() => AssertClean("Expressions");
 
     [Fact]
     public void The_rule_set_is_the_one_that_the_matrix_uses()
     {
         // A rule that is not in Rules is not checked by the facts above; keep the names in one place.
         Assert.Equal(
-            ["Actions", "Edge", "Expressions", "ForbiddenText", "Job", "Permissions", "Steps", "Triggers"],
+            ["Actions", "Artifact", "Edge", "Expressions", "ForbiddenText", "Job", "Permissions", "Steps", "Triggers"],
             Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
     }
 
@@ -92,7 +103,7 @@ public class CiWorkflowTests
         foreach (var rule in Rules.Keys)
         {
             var problems = Rules[rule](text);
-            if (rule is "Triggers" or "Job" or "Permissions" or "Steps" or "Edge")
+            if (rule is "Triggers" or "Job" or "Permissions" or "Steps" or "Edge" or "Artifact")
             {
                 Assert.True(problems.Count > 0, $"rule {rule} found no problem in '{text}'");
             }
@@ -136,6 +147,15 @@ public class CiWorkflowTests
     [InlineData("edge-invoke-item")]
     [InlineData("edge-exit-in-string")]
     [InlineData("edge-stale-comment")]
+    [InlineData("artifact-always")]
+    [InlineData("artifact-failure-only")]
+    [InlineData("artifact-other-path")]
+    [InlineData("artifact-retention-30")]
+    [InlineData("artifact-warn")]
+    [InlineData("artifact-before-gate")]
+    [InlineData("artifact-missing")]
+    [InlineData("artifact-extra-key")]
+    [InlineData("artifact-expression-in-run")]
     public void A_broken_copy_is_reported_by_the_rule_for_it(string row)
     {
         var original = WorkflowText();
@@ -168,6 +188,15 @@ public class CiWorkflowTests
         "tags-in-push" => Replace(text, "    branches: ['**']", "    branches: ['**']\n    tags: ['v*']"),
         "write-permission" => Replace(text, "contents: read", "contents: write"),
         "artifact" => text.TrimEnd() + "\n\n      - uses: actions/upload-artifact@v4\n",
+        "artifact-always" => Replace(text, "if: failure() || cancelled()", "if: always()"),
+        "artifact-failure-only" => Replace(text, "if: failure() || cancelled()", "if: failure()"),
+        "artifact-other-path" => Replace(text, "mediastation-gate/ci", "mediastation-gate/other"),
+        "artifact-retention-30" => Replace(text, "retention-days: 7", "retention-days: 30"),
+        "artifact-warn" => Replace(text, "if-no-files-found: error", "if-no-files-found: warn"),
+        "artifact-before-gate" => MoveArtifactBeforeGate(text),
+        "artifact-missing" => text[..IndexOfAnchor(text, "      - name: Upload the gate logs")].TrimEnd() + "\n",
+        "artifact-extra-key" => Replace(text, "        if: failure() || cancelled()\n", "        if: failure() || cancelled()\n        continue-on-error: true\n"),
+        "artifact-expression-in-run" => Replace(text, "Write-Host \"Edge version:", "Write-Host \"${{ runner.temp }} Edge version:"),
         "other-runner" => Replace(text, "windows-latest", "ubuntu-latest"),
         "no-gate" => text[..IndexOfAnchor(text, "      - name: Run the gate")].TrimEnd() + "\n",
         "edge-without-exit" => Replace(text, "exit 1", "exit 0"),
@@ -209,7 +238,16 @@ public class CiWorkflowTests
         "other-action-version" => [("Actions", "release.yml")],
         "tags-in-push" => [("Triggers", "tags")],
         "write-permission" => [("Permissions", "write")],
-        "artifact" => [("Actions", "upload-artifact"), ("ForbiddenText", "upload-artifact")],
+        "artifact" => [("Artifact", "exactly one step must use actions/upload-artifact"), ("Actions", "differs from release.yml")],
+        "artifact-always" => [("Artifact", "if: failure() || cancelled()")],
+        "artifact-failure-only" => [("Artifact", "if: failure() || cancelled()")],
+        "artifact-other-path" => [("Artifact", "path")],
+        "artifact-retention-30" => [("Artifact", "retention-days")],
+        "artifact-warn" => [("Artifact", "if-no-files-found")],
+        "artifact-before-gate" => [("Artifact", "right after the gate"), ("Steps", "second last step")],
+        "artifact-missing" => [("Artifact", "exactly one step must use actions/upload-artifact"), ("Steps", "exactly six steps")],
+        "artifact-extra-key" => [("Artifact", "the upload step has the keys [continue-on-error")],
+        "artifact-expression-in-run" => [("Expressions", "${{")],
         "other-runner" => [("Job", "ubuntu-latest")],
         "no-gate" => [("Steps", "run-gates.ps1")],
         "edge-without-exit" => [("Edge", "exit 1")],
@@ -227,9 +265,9 @@ public class CiWorkflowTests
         "gate-continue-on-error" => [("Steps", "continue-on-error")],
         "edge-if" => [("Steps", "'if'")],
         "extra-permission" => [("Permissions", "expected only contents")],
-        "step-after-gate" => [("Steps", "last step"), ("Steps", "exactly five steps")],
-        "extra-step" => [("Steps", "exactly five steps")],
-        "duplicate-node" => [("Steps", "exactly five steps")],
+        "step-after-gate" => [("Steps", "second last step"), ("Steps", "exactly six steps")],
+        "extra-step" => [("Steps", "exactly six steps")],
+        "duplicate-node" => [("Steps", "exactly six steps")],
         "checkout-with" => [("Steps", "actions/checkout")],
         "expression-in-with" => [("Expressions", "${{"), ("Steps", "actions/checkout")],
         "dotnet-extra-input" => [("Steps", "actions/setup-dotnet")],
@@ -414,9 +452,11 @@ public class CiWorkflowTests
 
         foreach (var (step, i) in steps.Select((s, i) => (s, i)))
         {
-            foreach (var key in Keys(step).Where(k => !AllowedStepKeys.Contains(k)))
+            // Backlog-37: only the upload of the gate logs has an `if`.
+            var allowedKeys = ScalarOf(Get(step, "uses")).StartsWith(ArtifactAction + "@", StringComparison.Ordinal) ? ArtifactStepKeys : AllowedStepKeys;
+            foreach (var key in Keys(step).Where(k => !allowedKeys.Contains(k)))
             {
-                problems.Add($"step {i + 1} has the key '{key}': a step may have only {string.Join(", ", AllowedStepKeys)}");
+                problems.Add($"step {i + 1} has the key '{key}': a step may have only {string.Join(", ", allowedKeys)}");
             }
         }
 
@@ -426,9 +466,9 @@ public class CiWorkflowTests
         }
 
         // No other step: an extra one could change PATH, GITHUB_ENV or the toolchain before the gate.
-        if (steps.Length != 5)
+        if (steps.Length != 6)
         {
-            problems.Add($"the job must have exactly five steps (checkout, setup-dotnet, setup-node, Edge version, gate), found {steps.Length}");
+            problems.Add($"the job must have exactly six steps (checkout, setup-dotnet, setup-node, Edge version, gate, upload of the gate logs), found {steps.Length}");
         }
 
         foreach (var step in steps)
@@ -467,9 +507,9 @@ public class CiWorkflowTests
                 problems.Add($"the gate step must be exactly `{GateCall}` and then `if ($LASTEXITCODE -ne 0) {{ exit $LASTEXITCODE }}`");
             }
 
-            if (gate != steps.Length - 1)
+            if (gate != steps.Length - 2)
             {
-                problems.Add("the gate must be the last step");
+                problems.Add("the gate must be the second last step, right before the upload of the gate logs");
             }
 
             var shell = ScalarOf(Get(steps[gate], "shell"));
@@ -560,9 +600,83 @@ public class CiWorkflowTests
     }
 
     // No expression anywhere in the file, comments included (as ForbiddenText): no `with`, `name` or `run` value can read
-    // secrets, a token or event data of a pull request.
-    private static List<string> ExpressionProblems(string text) =>
-        text.Contains("${{", StringComparison.Ordinal) ? ["the file holds `${{`: the workflow uses no expression"] : [];
+    // secrets, a token or event data of a pull request. Backlog-37: the two lines of the upload step of the gate logs are the only exception
+    // (the number of the attempt in the name, and the folder under runner.temp); they are taken out as whole lines, so the same text in another place is a problem.
+    private static List<string> ExpressionProblems(string text)
+    {
+        var rest = System.Text.RegularExpressions.Regex.Replace(
+            text,
+            @"^ {10}(name: gate-logs-ci-\$\{\{ github\.run_attempt \}\}|path: \$\{\{ runner\.temp \}\}/mediastation-gate/ci)$",
+            string.Empty,
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+        return rest.Contains("${{", StringComparison.Ordinal) ? ["the file holds `${{`: the workflow uses no expression, except the two lines of the upload of the gate logs"] : [];
+    }
+
+    // Backlog-37 (AD-20, DW-416): the gate logs are the one artifact. The step is right after the gate and runs when the job fails or is cancelled (a job that reaches its time limit is cancelled),
+    // it uploads the folder that the gate writes on a runner (runner.temp/mediastation-gate/<ref>) and fails when the folder is empty or missing, and it keeps the files for 7 days at most.
+    // release.yml uses the same rule with its own ref.
+    internal static List<string> ArtifactProblems(string text, string gateRef)
+    {
+        var problems = new List<string>();
+        var steps = Steps(text);
+        var gates = Enumerable.Range(0, steps.Length).Where(i => Run(steps[i]).Contains("run-gates.ps1", StringComparison.Ordinal)).ToArray();
+        var uploads = Enumerable.Range(0, steps.Length)
+            .Where(i => ScalarOf(Get(steps[i], "uses")).StartsWith(ArtifactAction + "@", StringComparison.Ordinal))
+            .ToArray();
+        if (uploads.Length != 1)
+        {
+            problems.Add($"exactly one step must use {ArtifactAction} (the upload of the gate logs), found {uploads.Length}");
+            return problems;
+        }
+
+        var upload = steps[uploads[0]];
+        if (gates.Length != 1 || uploads[0] != gates[0] + 1)
+        {
+            problems.Add("the upload of the gate logs must be the step right after the gate");
+        }
+
+        var keys = Keys(upload).Order(StringComparer.Ordinal).ToArray();
+        if (!keys.SequenceEqual(ArtifactStepKeys))
+        {
+            problems.Add($"the upload step has the keys [{string.Join(", ", keys)}], expected exactly [{string.Join(", ", ArtifactStepKeys)}] (no continue-on-error, no env, no id)");
+        }
+
+        if (ScalarOf(Get(upload, "if")) != ArtifactCondition)
+        {
+            problems.Add($"the upload step must have `if: {ArtifactCondition}`: a job that fails, is cancelled or reaches its time limit keeps its logs, and a green job needs none");
+        }
+
+        var with = Map(upload, "with");
+        var withKeys = with is null ? [] : Keys(with).Order(StringComparer.Ordinal).ToArray();
+        if (!withKeys.SequenceEqual(ArtifactWithKeys))
+        {
+            problems.Add($"the upload step has the inputs [{string.Join(", ", withKeys)}], expected exactly [{string.Join(", ", ArtifactWithKeys)}]");
+        }
+
+        var expectedPath = "${{ runner.temp }}/mediastation-gate/" + gateRef;
+        if (ScalarOf(Get(with, "path")) != expectedPath)
+        {
+            problems.Add($"the path of the upload step must be `{expectedPath}`, the default folder of logs of the gate with -Ref {gateRef} on a runner");
+        }
+
+        var expectedName = "gate-logs-" + gateRef + "-${{ github.run_attempt }}";
+        if (ScalarOf(Get(with, "name")) != expectedName)
+        {
+            problems.Add($"the name of the upload step must be `{expectedName}`: a second attempt of a run needs its own name");
+        }
+
+        if (ScalarOf(Get(with, "if-no-files-found")) != "error")
+        {
+            problems.Add("if-no-files-found of the upload step must be `error`: a missing folder of logs is a problem, not a quiet pass");
+        }
+
+        if (!int.TryParse(ScalarOf(Get(with, "retention-days")), out var days) || days is < 1 or > 7)
+        {
+            problems.Add("retention-days of the upload step must be a number from 1 to 7");
+        }
+
+        return problems;
+    }
 
     // ---- Helpers. ----
 
@@ -592,6 +706,15 @@ public class CiWorkflowTests
         var gateStep = text[gate..].TrimEnd() + "\n";
         var rest = text[..gate].TrimEnd() + "\n";
         return rest[..node] + gateStep + "\n" + rest[node..];
+    }
+
+    private static string MoveArtifactBeforeGate(string text)
+    {
+        var start = IndexOfAnchor(text, "      - name: Upload the gate logs");
+        var artifact = text[start..].TrimEnd() + "\n";
+        var rest = text[..start].TrimEnd() + "\n";
+        var gate = IndexOfAnchor(rest, "      # The same set of steps as on the development PC");
+        return rest[..gate] + artifact + "\n" + rest[gate..];
     }
 
     private static string[] Uses(string text) =>

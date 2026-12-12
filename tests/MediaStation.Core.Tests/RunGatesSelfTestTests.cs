@@ -15,9 +15,9 @@ internal static class RunGatesSelfTest
     // The number of parts of the self-test: the classes RunGatesSelfTestPart1Tests .. RunGatesSelfTestPart<PartCount>Tests, one for each part.
     public const int PartCount = 6;
 
-    // The self-test has 52 cases (ticket 4.8: two new cases (edge-no-version-line, edge-skipped); ticket 4.7: one new case (deferred-skip-line); deferred-count-mismatch became deferred-above-zero; ticket 3.29: one new case (case-fail-exit-zero); ticket 3.28: three new cases (dotnet-version-error, -missing, -garbage); ticket 3.23: one new case (build-shell-fail); ticket 3.21: one new case (no-deferred-line); deferred-skip became deferred-count-mismatch; ticket 3.6: 34 before, with nine new ones for the inventory of vitest and node and the count of the skips; ticket 3.5: 32 before that, with two new ones for the inventory;
+    // The self-test has 55 cases (backlog-37: three new cases (edge-ansi-version-line, edge-version-not-at-line-start, logdir-runner-temp); ticket 4.8: two new cases (edge-no-version-line, edge-skipped); ticket 4.7: one new case (deferred-skip-line); deferred-count-mismatch became deferred-above-zero; ticket 3.29: one new case (case-fail-exit-zero); ticket 3.28: three new cases (dotnet-version-error, -missing, -garbage); ticket 3.23: one new case (build-shell-fail); ticket 3.21: one new case (no-deferred-line); deferred-skip became deferred-count-mismatch; ticket 3.6: 34 before, with nine new ones for the inventory of vitest and node and the count of the skips; ticket 3.5: 32 before that, with two new ones for the inventory;
     // ticket 3.3: 30 before that; ticket 3.1: 23 before that; ticket 2.14: 17 before that). A lower count means a case was dropped from the script.
-    public const int MinimumCases = 52;
+    public const int MinimumCases = 55;
 
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(15);
 

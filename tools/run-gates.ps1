@@ -11,8 +11,9 @@
 
 .DESCRIPTION
     The script takes the mutex `Local\MediaStation.Gate` (it waits when another gate run holds it) and runs these steps in this order, each one as a
-    child process with its whole output in `<LogDir>\<step>.log` and a time limit (-StepTimeoutMinutes; past it the script stops the process tree of
-    its own child and the step is a FAIL). Every step runs, whatever the verdict of the steps before it, so one run gives the whole picture:
+    child process with its whole output in `<LogDir>\<step>.log` and a time limit (the column LimitMinutes of the tables, 5 to 25 min, and never more than -StepTimeoutMinutes; past it the script stops the process tree of
+    its own child and the step is a FAIL with its name and the reason). The output of a step is written to <LogDir>\<step>.out.tmp and <step>.err.tmp while the step runs, and joined into the log when it ends (also past the limit),
+    so a job that is cancelled in the middle of a step leaves the partial output. Every step runs, whatever the verdict of the steps before it, so one run gives the whole picture:
 
       1. dotnet-test          dotnet test MediaStation.slnx --filter "Category!=Desktop" with xUnit TRX files in <LogDir>\trx (once)
       2. dotnet-list-desktop  the list of the tests that step 1 left out (the xUnit trait Desktop), from the test platform, never run
@@ -23,7 +24,7 @@
       6. npm-typecheck        npm run typecheck, in web/
       7. npm-test             npm test, in web/, with the Vitest reporters default and json (ticket 3.6: the JSON report is <LogDir>\npm-test.vitest.json)
       8. npm-test-edge        npm run test:edge, in web/ (ticket 4.8, AD-19, AD-20): L3, the page contract in headless Edge (--headless=new) on fixtures, with the same Vitest reporters as step 7
-                              (the JSON report is <LogDir>\npm-test-edge.vitest.json). The harness of web/page/edge starts Edge, not this script; the step needs the line `EDGE version=<x>` in its log
+                              (the JSON report is <LogDir>\npm-test-edge.vitest.json). The harness of web/page/edge starts Edge, not this script; the step needs the line `EDGE version=<x>` in its log (the color codes of the Vitest reporter, SGR, before the line are ignored)
       9. selftests            tools/run-all-check-selftests.ps1 -OutputDir <LogDir>\selftests (ticket 2.5): the -SelfTest of every live check in
                               Windows PowerShell 5.1 and in pwsh 7, and node --test (ticket 3.6: with the JUnit report <LogDir>\selftests\node-test.junit.xml);
                               the same PowerShell host as this script. node --test runs the tools/*.test.mjs files; tools/l3-mutation.test.mjs (ticket 4.5) starts the Vitest of web/ with the headless Edge of L3 on fixtures
@@ -116,12 +117,14 @@
     A label of the run: the ticket or the commit (default `local`). It names the default log folder.
 
 .PARAMETER LogDir
-    The folder of the logs, the TRX files and the output files of the self-tests (default `%TEMP%\mediastation-briefs\<Ref>-gate\`). The script owns it: it deletes
+    The folder of the logs, the TRX files and the output files of the self-tests (default `%TEMP%\mediastation-briefs\<Ref>-gate\`; when the variable RUNNER_TEMP is set, as on a runner of GitHub Actions,
+    `<RUNNER_TEMP>\mediastation-gate\<Ref>\`, the folder that ci.yml and release.yml upload as an artifact). The script owns it: it deletes
     all contents of the folder at the start when the folder has the file `.gate-logdir`, and it makes the folder and that file again. It does not touch a folder that has no
     such file and is not empty (`FAIL gate-logdir`).
 
 .PARAMETER StepTimeoutMinutes
-    The time limit of one step (default 60; a fraction is allowed).
+    The upper bound of the time limit of one step, in minutes (default 30, the rule of AD-20: the `timeout-minutes` of the job minus 30; a fraction is allowed). The limit of a step is the smaller of this value and the
+    LimitMinutes of its row in the tables.
 
 .PARAMETER MutexName
     The name of the gate mutex (default `Local\MediaStation.Gate`).
@@ -157,7 +160,7 @@
 param(
     [string]$Ref = 'local',
     [string]$LogDir = '',
-    [ValidateRange(0.01, 600)][double]$StepTimeoutMinutes = 60,
+    [ValidateRange(0.01, 600)][double]$StepTimeoutMinutes = 30,
     [string]$MutexName = 'Local\MediaStation.Gate',
     [ValidateRange(0, 1440)][double]$MutexWaitMinutes = 120,
     [switch]$SelfTest,
@@ -182,17 +185,20 @@ $logDirMarker = '.gate-logdir'
 # The steps, in this order. Tool is the program ('dotnet', 'npm', 'shell' = the PowerShell host of this script, or a stub), Dir is 'repo' or 'web',
 # {trx} is the TRX folder, {tools} is <repo>\tools and {selftests} is the folder of the output files of the self-tests. The pure checks ($pureCheckTable) run after the row selftests,
 # so the last row, coverage-map (ticket 3.3), is the last step of the gate.
+# Backlog-37 (AD-20, "Czas bramki"): LimitMinutes is the time limit of the step: about 2 times its time on the runner of the CI run 48989339342 (attempt 2: dotnet-test 558 s, npm-test-edge 302 s,
+# selftests 707 s, each other step under 125 s), at least 5 min and at most 30 min. The parameter -StepTimeoutMinutes (default 30) is the upper bound. One step that hangs then ends the gate in about 51 min on that runner, before
+# the 60 min of the job (DW-410). The same column is in $pureCheckTable.
 $stepTable = @(
-    [pscustomobject]@{ Name = 'dotnet-test'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --filter "Category!=Desktop" --report-xunit-trx --results-directory "{trx}" --results-directory-layout per-module' }
-    [pscustomobject]@{ Name = 'dotnet-list-desktop'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --no-build --list-tests --filter "Category=Desktop" --ignore-exit-code 8' }
-    [pscustomobject]@{ Name = 'npm-ci'; Tool = 'npm'; Dir = 'web'; Args = 'ci' }
-    [pscustomobject]@{ Name = 'npm-contracts'; Tool = 'npm'; Dir = 'web'; Args = 'run contracts' }
-    [pscustomobject]@{ Name = 'npm-build-shell'; Tool = 'npm'; Dir = 'web'; Args = 'run build:shell' }
-    [pscustomobject]@{ Name = 'npm-typecheck'; Tool = 'npm'; Dir = 'web'; Args = 'run typecheck' }
-    [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"' }
-    [pscustomobject]@{ Name = 'npm-test-edge'; Tool = 'npm'; Dir = 'web'; Args = 'run test:edge -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"' }
-    [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"' }
-    [pscustomobject]@{ Name = 'coverage-map'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\test-coverage-map.ps1" -InventoryDir "{inventory}"' }
+    [pscustomobject]@{ Name = 'dotnet-test'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --filter "Category!=Desktop" --report-xunit-trx --results-directory "{trx}" --results-directory-layout per-module'; LimitMinutes = 20 }
+    [pscustomobject]@{ Name = 'dotnet-list-desktop'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --no-build --list-tests --filter "Category=Desktop" --ignore-exit-code 8'; LimitMinutes = 5 }
+    [pscustomobject]@{ Name = 'npm-ci'; Tool = 'npm'; Dir = 'web'; Args = 'ci'; LimitMinutes = 5 }
+    [pscustomobject]@{ Name = 'npm-contracts'; Tool = 'npm'; Dir = 'web'; Args = 'run contracts'; LimitMinutes = 5 }
+    [pscustomobject]@{ Name = 'npm-build-shell'; Tool = 'npm'; Dir = 'web'; Args = 'run build:shell'; LimitMinutes = 5 }
+    [pscustomobject]@{ Name = 'npm-typecheck'; Tool = 'npm'; Dir = 'web'; Args = 'run typecheck'; LimitMinutes = 5 }
+    [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"'; LimitMinutes = 5 }
+    [pscustomobject]@{ Name = 'npm-test-edge'; Tool = 'npm'; Dir = 'web'; Args = 'run test:edge -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"'; LimitMinutes = 12 }
+    [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"'; LimitMinutes = 25 }
+    [pscustomobject]@{ Name = 'coverage-map'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\test-coverage-map.ps1" -InventoryDir "{inventory}"'; LimitMinutes = 5 }
 )
 
 # Ticket 3.5 (AD-22, "Inventory of the gate"): the forms of a CASE line. The same forms as Write-CaseResult of the module (ticket 3.4). The name of a case may have ': ',
@@ -213,13 +219,13 @@ $runnerOrder = @('dotnet', 'vitest', 'vitest-edge', 'node', 'selftest', 'check')
 # Ticket 2.6: the pure checks (no window, no account; no browser except the headless Edge of the 7 Edge cases of check-checks-module), each one run in Windows PowerShell 5.1 and in pwsh 7 after the step selftests. Check is the name of
 # the script in tools without its extension; Args is what follows -File <script>. The script of the first row takes -NoDesktop: it leaves out its cases that need a desktop.
 $pureCheckTable = @(
-    [pscustomobject]@{ Check = 'check-checks-module'; Args = '-NoDesktop' }
-    [pscustomobject]@{ Check = 'check-run-entries'; Args = '' }
-    [pscustomobject]@{ Check = 'check-dpad-verdict'; Args = '' }
-    [pscustomobject]@{ Check = 'check-watch-keys-prompt'; Args = '' }
-    [pscustomobject]@{ Check = 'check-dpad-title-steps'; Args = '' }
-    [pscustomobject]@{ Check = 'check-dpad-login-step'; Args = '' }
-    [pscustomobject]@{ Check = 'check-log-append'; Args = '' }
+    [pscustomobject]@{ Check = 'check-checks-module'; Args = '-NoDesktop'; LimitMinutes = 5 }
+    [pscustomobject]@{ Check = 'check-run-entries'; Args = ''; LimitMinutes = 5 }
+    [pscustomobject]@{ Check = 'check-dpad-verdict'; Args = ''; LimitMinutes = 5 }
+    [pscustomobject]@{ Check = 'check-watch-keys-prompt'; Args = ''; LimitMinutes = 5 }
+    [pscustomobject]@{ Check = 'check-dpad-title-steps'; Args = ''; LimitMinutes = 5 }
+    [pscustomobject]@{ Check = 'check-dpad-login-step'; Args = ''; LimitMinutes = 5 }
+    [pscustomobject]@{ Check = 'check-log-append'; Args = ''; LimitMinutes = 5 }
 )
 # The check whose log the gate reads for the lines `NODESKTOP excluded=<n>` and `DEFERRED excluded=<n>` (a missing line is a FAIL of the step).
 $noDesktopCheck = 'check-checks-module'
@@ -657,7 +663,12 @@ function Get-StubScript {
         # Ticket 4.8 (AD-20): the step of L3 writes the Vitest JSON report in every case and prints the line that the harness prints at each start of Edge (no line in the case edge-no-version-line).
         $text += "; New-Item -ItemType Directory -Force -Path '" + (Split-Path -Parent $VitestReport).Replace("'", "''") + "' | Out-Null"
         $text += "; [System.IO.File]::WriteAllText('" + $VitestReport.Replace("'", "''") + "', '" + (Get-StubVitestReport -Case $Case -Step $Step).Replace("'", "''") + "', (New-Object System.Text.UTF8Encoding(`$false)))"
-        if ($Case -ne 'edge-no-version-line') { $text += "; Write-Output 'EDGE version=158.0.0.0-stub'" }
+        # Backlog-37: edge-ansi-version-line prints the line as the Vitest reporter leaves it on a runner (the reset codes of the header `stdout | <file> > <test>` before it, a reset code after it);
+        # edge-version-not-at-line-start prints text that is not a color code before it.
+        # The line goes through [Console]::Out: pwsh 7 takes the escape characters out of the text of Write-Output when its output is redirected to a file.
+        if ($Case -eq 'edge-ansi-version-line') { $text += "; [Console]::Out.WriteLine([string][char]27 + '[22m' + [char]27 + '[39mEDGE version=158.0.4370.61' + [char]27 + '[0m')" }
+        elseif ($Case -eq 'edge-version-not-at-line-start') { $text += "; Write-Output 'xEDGE version=158.0.4370.61'" }
+        elseif ($Case -ne 'edge-no-version-line') { $text += "; Write-Output 'EDGE version=158.0.0.0-stub'" }
     }
     elseif ($Step -eq 'npm-test' -and $Case -ne 'step-timeout') {
         # Ticket 3.6: the step writes the Vitest JSON report (none in the case no-vitest-report) and ends with code 1 in the case step-fail.
@@ -672,7 +683,8 @@ function Get-StubScript {
         # The self-test then checks that the limit stopped the whole process tree: the grandchild must be gone.
         $pidPath = Join-Path (Split-Path -Parent $TrxDir) 'stub-grandchild.pid'
         $text += "; `$g = Start-Process -FilePath (Get-Process -Id `$PID).Path -ArgumentList '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 120' -NoNewWindow -PassThru"
-        $text += "; Set-Content -LiteralPath '" + $pidPath.Replace("'", "''") + "' -Value `$g.Id; Start-Sleep -Seconds 120"
+        # Backlog-37: the step prints a line before it sleeps; the log must keep it after the time limit (the log is written while the step runs).
+        $text += "; Write-Output 'stub npm-test partial log line before the sleep'; Set-Content -LiteralPath '" + $pidPath.Replace("'", "''") + "' -Value `$g.Id; Start-Sleep -Seconds 120"
     }
     elseif ($Step -match '^check-[a-z0-9-]+ \[(5\.1|7)\]$') {
         # A pure check: exit 0 unless the case says otherwise; the check of the NODESKTOP line prints it, except in the case that leaves it out of one edition.
@@ -736,7 +748,7 @@ function Get-PureCheckSteps {
                 $filePath = $hostPath
                 $arguments = ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" {1}' -f (Join-Path (Join-Path $repoRoot 'tools') ($row.Check + '.ps1')), $row.Args).TrimEnd()
             }
-            $steps.Add([pscustomobject]@{ Name = $name; LogName = ('{0}-{1}' -f $row.Check, $edition); FilePath = $filePath; Args = $arguments; Dir = $repoRoot; Pure = $true; Check = $row.Check; Edition = $edition; HostError = $hostError })
+            $steps.Add([pscustomobject]@{ Name = $name; LogName = ('{0}-{1}' -f $row.Check, $edition); FilePath = $filePath; Args = $arguments; Dir = $repoRoot; Pure = $true; Check = $row.Check; Edition = $edition; HostError = $hostError; LimitMinutes = $row.LimitMinutes })
         }
     }
     return $steps.ToArray()
@@ -766,7 +778,7 @@ function Get-GateSteps {
             $filePath = if ($null -ne $tool) { $tool.Source } else { $row.Tool }
             $arguments = $row.Args.Replace('{trx}', $TrxDir).Replace('{vitestreport}', $vitestReport)
         }
-        $steps.Add([pscustomobject]@{ Name = $row.Name; LogName = $row.Name; FilePath = $filePath; Args = $arguments; Dir = $dir; Pure = $false; Check = ''; Edition = ''; HostError = '' })
+        $steps.Add([pscustomobject]@{ Name = $row.Name; LogName = $row.Name; FilePath = $filePath; Args = $arguments; Dir = $dir; Pure = $false; Check = ''; Edition = ''; HostError = ''; LimitMinutes = $row.LimitMinutes })
         if ($row.Name -eq 'selftests') { foreach ($pureStep in @(Get-PureCheckSteps -TrxDir $TrxDir -SelfTestsDir $SelfTestsDir)) { $steps.Add($pureStep) } }
     }
     return $steps.ToArray()
@@ -853,7 +865,10 @@ function Invoke-GateStep {
     # DW-182: a Windows PowerShell child started from pwsh 7 inherits a PSModulePath without its own modules; the pure checks get the Machine and User values.
     $savedModulePath = $env:PSModulePath
     if ($Step.Pure) { $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';' }
-    try { $run = Invoke-TimedChild -FilePath $Step.FilePath -ArgumentList $Step.Args -WorkingDirectory $Step.Dir -OutPath $outPath -ErrPath $errPath -LimitMinutes $StepTimeoutMinutes }
+    # Backlog-37 (AD-20, "Czas bramki"): each step has a time limit of its own (the column LimitMinutes of the tables); -StepTimeoutMinutes is the upper bound. The step logs are written while the step runs (<step>.out.tmp and
+    # <step>.err.tmp), so a job that is cancelled in the middle of a step leaves the partial log of it.
+    $limitMinutes = [Math]::Min([double]$Step.LimitMinutes, $StepTimeoutMinutes)
+    try { $run = Invoke-TimedChild -FilePath $Step.FilePath -ArgumentList $Step.Args -WorkingDirectory $Step.Dir -OutPath $outPath -ErrPath $errPath -LimitMinutes $limitMinutes }
     finally { $env:PSModulePath = $savedModulePath }
     Merge-StepLog -OutPath $outPath -ErrPath $errPath -LogPath $logPath
     $ok = $run.Ok
@@ -865,7 +880,7 @@ function Invoke-GateStep {
     $map = $null
     $browserVersion = $null
     if (-not $run.Started) { $reason = 'the process did not start: ' + $run.StartError }
-    elseif ($run.TimedOut) { $reason = 'timed out after {0} min, the process tree was stopped' -f $StepTimeoutMinutes.ToString($invariant) }
+    elseif ($run.TimedOut) { $reason = 'timed out after {0} min, the process tree was stopped' -f $limitMinutes.ToString($invariant) }
     elseif (-not $run.Ok) { $reason = 'exit code {0}' -f $run.Code }
     if ($Step.Name -eq 'dotnet-test') {
         $trx = Get-TrxCounts -TrxDir $TrxDir
@@ -908,7 +923,9 @@ function Invoke-GateStep {
         }
         if ($vitestRunner -ceq 'vitest-edge') {
             # Ticket 4.8 (AD-20): the last line `EDGE version=<x>` of the log of the step is the version of the browser that the harness started; the report prints it. No line: the guard that finds nothing fails.
-            $versionMatches = @([regex]::Matches((Read-LogText -Path $logPath), '(?m)^EDGE version=(\S+)[ \t\r]*$'))
+            # Backlog-37: on a runner the Vitest reporter writes color codes (SGR, `ESC[<n>m`), and the codes that close the color of its header `stdout | <file> > <test>` come before the line of the harness.
+            # The guard takes the SGR codes out of the text first, then needs the same line from its start: other text before the line, or an empty version, is still a FAIL.
+            $versionMatches = @([regex]::Matches(([regex]::Replace((Read-LogText -Path $logPath), '\x1B\[[0-9;]*m', '')), '(?m)^EDGE version=(\S+)[ \t\r]*$'))
             if ($versionMatches.Count -gt 0) { $browserVersion = $versionMatches[$versionMatches.Count - 1].Groups[1].Value }
             else { $vitestProblems.Add('no line "EDGE version=<x>" in the log') }
         }
@@ -1189,7 +1206,7 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'mutex-abandoned'; Stub = 'all-pass'; Exit = 'zero'; Has = @('info: ', 'PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); Holder = 'abandon'; WaitMinutes = '1' }
         # Ticket 2.14 (retro D2): the limit of a step, a missing host, a TRX that is not XML and the TRX outcomes Error, Timeout and Aborted.
         # step-timeout: the limit is 15 s a step; the stub of npm-test starts a grandchild and sleeps, so the step times out and the tree must be stopped.
-        [pscustomobject]@{ Name = 'step-timeout'; Stub = 'step-timeout'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'timed out after 0.25 min, the process tree was stopped', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); StepTimeoutMinutes = '0.25'; MinSeconds = 15; GoneFile = 'stub-grandchild.pid' }
+        [pscustomobject]@{ Name = 'step-timeout'; Stub = 'step-timeout'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'timed out after 0.25 min, the process tree was stopped', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); StepTimeoutMinutes = '0.25'; MinSeconds = 15; GoneFile = 'stub-grandchild.pid'; LogFile = 'npm-test.log'; LogHas = 'stub npm-test partial log line before the sleep'; Present = @('npm-test.log') }
         # no-host: the child runs with a PATH that has no folder with pwsh.exe, so the seven steps [7] are a FAIL with the reason and the steps [5.1] are not.
         [pscustomobject]@{ Name = 'no-host'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'pwsh.exe (PowerShell 7) not found', 'CHECKS runs=14 failed=7 desktopExcluded=n/a deferred=n/a', 'GATE FAIL'); Not = @('FAIL check-dpad-verdict [5.1]', 'FAIL dotnet-test', 'GATE PASS'); HidePwsh = $true }
         [pscustomobject]@{ Name = 'bad-trx'; Stub = 'bad-trx'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'DOTNET passed=n/a', 'GATE FAIL'); Not = @('GATE PASS') }
@@ -1209,6 +1226,10 @@ function Invoke-SelfTest {
         # Ticket 4.8 (AD-19, AD-20): the step npm-test-edge (L3) has the guards of npm-test and one more, the line `EDGE version=<x>` of its log. edge-no-version-line: the report is green but the log has no such line, so the step
         # is a FAIL, the line of the report is n/a and the inventory file is still written. edge-skipped: a skipped test of L3 is a FAIL like a skipped test of L2 (the record SKIP is in vitest-edge.jsonl).
         [pscustomobject]@{ Name = 'edge-no-version-line'; Stub = 'edge-no-version-line'; Exit = 'nonzero'; Has = @('FAIL npm-test-edge ', 'no line "EDGE version=<x>" in the log', 'EDGE version=n/a', 'RUNNER vitest-edge passed=1 failed=0 skipped=0', 'PASS npm-test ', 'PASS dotnet-test ', 'GATE FAIL'); Not = @('FAIL npm-test ', 'FAIL dotnet-test', 'GATE PASS'); Present = @('inventory\vitest-edge.jsonl'); Order = @('FAIL npm-test-edge ', 'CHECKS runs=', 'EDGE version=n/a', 'MAP covered=', 'GATE FAIL') }
+        # Backlog-37: on a runner the Vitest reporter writes color codes, and the codes that close the color of its header come before the line of the harness. The guard drops the SGR codes and then needs the
+        # same line from its start. edge-ansi-version-line: the step is a PASS and the report has the real version, with no code. edge-version-not-at-line-start: other text before the line is still a FAIL.
+        [pscustomobject]@{ Name = 'edge-ansi-version-line'; Stub = 'edge-ansi-version-line'; Exit = 'zero'; Has = @('PASS npm-test-edge ', 'RUNNER vitest-edge passed=1 failed=0 skipped=0', 'EDGE version=158.0.4370.61', 'PASS npm-test ', 'GATE PASS'); Not = @('FAIL ', 'no line "EDGE version=<x>"', 'EDGE version=n/a', [string][char]27); Order = @('PASS npm-test-edge ', 'CHECKS runs=', 'EDGE version=158.0.4370.61', 'MAP covered=', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'edge-version-not-at-line-start'; Stub = 'edge-version-not-at-line-start'; Exit = 'nonzero'; Has = @('FAIL npm-test-edge ', 'no line "EDGE version=<x>" in the log', 'EDGE version=n/a', 'RUNNER vitest-edge passed=1 failed=0 skipped=0', 'GATE FAIL'); Not = @('FAIL npm-test ', 'FAIL dotnet-test', 'GATE PASS'); Present = @('inventory\vitest-edge.jsonl') }
         [pscustomobject]@{ Name = 'edge-skipped'; Stub = 'edge-skipped'; Exit = 'nonzero'; Has = @('FAIL npm-test-edge ', '1 test(s) skipped, pending or todo', 'RUNNER vitest-edge passed=1 failed=0 skipped=1', 'EDGE version=158.0.0.0-stub', 'PASS npm-test ', 'GATE FAIL'); Not = @('FAIL npm-test ', 'FAIL dotnet-test', 'GATE PASS'); FileRecord = @(@{ Path = 'inventory\vitest-edge.jsonl'; Match = @{ runner = 'vitest-edge'; test = 'page/edge/stub.edge.test.ts#stub edge suite > is skipped'; result = 'SKIP'; rows = '1' } }) }
         [pscustomobject]@{ Name = 'node-todo'; Stub = 'node-todo'; Exit = 'nonzero'; Has = @('FAIL selftests ', '1 test(s) skipped, pending or todo', 'RUNNER node passed=1 failed=0 skipped=1', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL npm-test', 'GATE PASS'); FileRecord = @(@{ Path = 'inventory\node.jsonl'; Match = @{ runner = 'node'; test = 'tools/stub.test.mjs#stub node todo'; result = 'SKIP'; rows = '1' } }) }
         [pscustomobject]@{ Name = 'no-node-report'; Stub = 'no-node-report'; Exit = 'nonzero'; Has = @('FAIL selftests ', 'no node --test report', 'RUNNER node passed=n/a failed=n/a skipped=n/a', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); Absent = @('inventory\node.jsonl') }
@@ -1238,6 +1259,8 @@ function Invoke-SelfTest {
         [pscustomobject]@{ Name = 'logdir-file'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL gate-logdir ', 'could not make ', 'GATE FAIL'); Not = @('PASS dotnet-test', 'DOTNET passed=', 'DOTNET-SDK version=', 'GATE PASS'); Seed = 'file'; Present = @('.'); KeepFile = '.'; KeepText = 'this file is not a folder' }
         # logdir-mutex: a run that cannot take the mutex does not touch the folder of the run that holds it (the I/O matrix row "mutex busy").
         [pscustomobject]@{ Name = 'logdir-mutex'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('waiting for ', 'FAIL gate-mutex ', 'GATE FAIL'); Not = @('FAIL gate-logdir', 'PASS dotnet-test', 'DOTNET-SDK version=', 'GATE PASS'); Holder = 'long'; WaitMinutes = '0.05'; Seed = 'stale'; Present = @('.gate-logdir', 'stale-old-run.txt', 'inventory\dotnet.jsonl', 'trx\Old\net10.0_x64\old.trx'); Absent = @('dotnet-test.log') }
+        # Backlog-37 (AD-20, DW-416): with RUNNER_TEMP set and no -LogDir, the logs go to <RUNNER_TEMP>\mediastation-gate\<Ref>, the folder that ci.yml and release.yml upload; the step logs are there.
+        [pscustomobject]@{ Name = 'logdir-runner-temp'; Stub = 'all-pass'; Exit = 'zero'; Has = @('PASS dotnet-test ', 'GATE PASS'); Not = @('FAIL '); RunnerTemp = $true; Present = @('.gate-logdir', 'dotnet-test.log', 'npm-test-edge.log', 'inventory\dotnet.jsonl') }
         # Ticket 3.28 (AD-20, "Report of the gate"): the line `DOTNET-SDK version=<x>` stands after MAP and before the verdict; a read error is `n/a` and changes neither the verdict nor the exit code.
         # dotnet-version-error: the stub of `dotnet --version` writes to stderr and ends with code 1 (the SDK of global.json is not installed); the text is only in dotnet-version.log.
         # dotnet-version-missing: the program does not exist, so the process does not start. dotnet-version-garbage: code 0 but two lines, so no version.
@@ -1265,6 +1288,9 @@ function Invoke-SelfTest {
         foreach ($case in $cases) {
             $folder = Join-Path $base $case.Name
             [void](New-Item -ItemType Directory -Path $folder -Force)
+            # Backlog-37: a case with RunnerTemp starts the child with no -LogDir and RUNNER_TEMP set, so the folder of the logs is the default one under RUNNER_TEMP.
+            $runnerTemp = if ($case.PSObject.Properties['RunnerTemp']) { Join-Path $folder 'runner-temp' } else { '' }
+            $gateDir = if ($runnerTemp -ne '') { Join-Path $runnerTemp ('mediastation-gate\selftest-' + $case.Name) } else { Join-Path $folder 'gate' }
             $name = 'Local\MediaStation.Gate.SelfTest.' + [Guid]::NewGuid().ToString('N')
             $holder = $null
             $problems = New-Object System.Collections.Generic.List[string]
@@ -1273,20 +1299,22 @@ function Invoke-SelfTest {
             $goneProblem = ''
             $seedStream = $null
             try {
-                if ($case.PSObject.Properties['Seed']) { $seedStream = New-LogDirSeed -Seed $case.Seed -GateDir (Join-Path $folder 'gate') }
+                if ($case.PSObject.Properties['Seed']) { $seedStream = New-LogDirSeed -Seed $case.Seed -GateDir $gateDir }
                 if ($case.PSObject.Properties['Holder']) {
                     $hold = switch ($case.Holder) { 'release' { 4 } 'long' { 60 } default { 6 } }
                     $holder = Start-MutexHolder -Name $name -HoldSeconds $hold -Release ($case.Holder -eq 'release') -SignalPath (Join-Path $folder 'holder.signal') -Folder $folder
                     if (-not (Test-Path -LiteralPath (Join-Path $folder 'holder.signal'))) { $problems.Add('the holder did not take the mutex') }
                 }
                 $waitMinutes = if ($case.PSObject.Properties['WaitMinutes']) { $case.WaitMinutes } else { '1' }
-                $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Ref selftest-{1} -LogDir "{2}" -MutexName "{3}" -MutexWaitMinutes {4} -StubCase {5}' -f $PSCommandPath, $case.Name, (Join-Path $folder 'gate'), $name, $waitMinutes, $case.Stub
+                $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Ref selftest-{1}{2} -MutexName "{3}" -MutexWaitMinutes {4} -StubCase {5}' -f $PSCommandPath, $case.Name, $(if ($runnerTemp -ne '') { '' } else { ' -LogDir "' + $gateDir + '"' }), $name, $waitMinutes, $case.Stub
                 if ($case.PSObject.Properties['StepTimeoutMinutes']) { $arguments += ' -StepTimeoutMinutes ' + $case.StepTimeoutMinutes }
                 $outPath = Join-Path $folder 'child.out.txt'
                 $errPath = Join-Path $folder 'child.err.txt'
                 $savedPath = $env:PATH
+                $savedRunnerTemp = $env:RUNNER_TEMP
                 $childHost = Get-ShellPath
                 try {
+                    if ($runnerTemp -ne '') { $env:RUNNER_TEMP = $runnerTemp }
                     if ($case.PSObject.Properties['HidePwsh']) {
                         # A pwsh child puts its own folders into PATH when it starts, so this child is Windows PowerShell 5.1, which does not.
                         $childHost = (Get-PureCheckHosts).WindowsPowerShell
@@ -1294,7 +1322,7 @@ function Invoke-SelfTest {
                     }
                     $run = Invoke-TimedChild -FilePath $childHost -ArgumentList $arguments -WorkingDirectory $repoRoot -OutPath $outPath -ErrPath $errPath -LimitMinutes 5
                 }
-                finally { $env:PATH = $savedPath }
+                finally { $env:PATH = $savedPath; $env:RUNNER_TEMP = $savedRunnerTemp }
                 $text = (Read-LogText -Path $outPath) + (Read-LogText -Path $errPath)
             }
             finally {
@@ -1304,7 +1332,7 @@ function Invoke-SelfTest {
                 if ($case.PSObject.Properties['Seed'] -and $case.Seed -eq 'unreadable') { Set-LogDirListDenied -Path (Join-Path $folder 'gate') -Denied $false }
                 if ($null -ne $holder) { Stop-OwnTree -RootPid $holder.Id }
                 # The grandchild of the case step-timeout is stopped in any case; a grandchild that the time limit left alive is a problem of the case.
-                if ($case.PSObject.Properties['GoneFile']) { $goneProblem = Stop-LeftoverGrandchild -PidPath (Join-Path (Join-Path $folder 'gate') $case.GoneFile) }
+                if ($case.PSObject.Properties['GoneFile']) { $goneProblem = Stop-LeftoverGrandchild -PidPath (Join-Path $gateDir $case.GoneFile) }
             }
             if ($goneProblem -ne '') { $problems.Add($goneProblem) }
             if ($null -ne $run) {
@@ -1323,8 +1351,7 @@ function Invoke-SelfTest {
                         $at = $found + $next.Length
                     }
                 }
-                if ($case.PSObject.Properties['LogFile'] -and -not (Read-LogText -Path (Join-Path (Join-Path $folder 'gate') $case.LogFile)).Contains($case.LogHas)) { $problems.Add('missing in ' + $case.LogFile + ': ' + $case.LogHas) }
-                $gateDir = Join-Path $folder 'gate'
+                if ($case.PSObject.Properties['LogFile'] -and -not (Read-LogText -Path (Join-Path $gateDir $case.LogFile)).Contains($case.LogHas)) { $problems.Add('missing in ' + $case.LogFile + ': ' + $case.LogHas) }
                 if ($case.PSObject.Properties['Present']) { foreach ($relative in $case.Present) { if (-not (Test-Path -LiteralPath (Resolve-GatePath -Root $gateDir -Relative $relative))) { $problems.Add('missing path after the run: ' + $relative) } } }
                 if ($case.PSObject.Properties['Absent']) { foreach ($relative in $case.Absent) { if (Test-Path -LiteralPath (Resolve-GatePath -Root $gateDir -Relative $relative)) { $problems.Add('unexpected path after the run: ' + $relative) } } }
                 if ($case.PSObject.Properties['KeepFile']) {
@@ -1380,7 +1407,11 @@ function Invoke-SelfTest {
 
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
-if ($LogDir -eq '') { $LogDir = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-briefs\' + $Ref + '-gate') }
+# Backlog-37 (AD-20, DW-416): on a runner of GitHub Actions (RUNNER_TEMP is set) the default folder is <RUNNER_TEMP>\mediastation-gate\<Ref>, the folder that ci.yml and release.yml upload as an artifact.
+if ($LogDir -eq '') {
+    if ($env:RUNNER_TEMP) { $LogDir = Join-Path $env:RUNNER_TEMP ('mediastation-gate\' + $Ref) }
+    else { $LogDir = Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-briefs\' + $Ref + '-gate') }
+}
 # The children run in the repo folder, so a relative folder would mean two places: make it a full path first.
 if (-not [System.IO.Path]::IsPathRooted($LogDir)) { $LogDir = Join-Path (Get-Location).ProviderPath $LogDir }
 $LogDir = [System.IO.Path]::GetFullPath($LogDir)
