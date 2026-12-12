@@ -3,7 +3,7 @@ title: 'Mapa pokrycia: pole run jako lista wywołań (schemat i test mapy)'
 type: feature
 ticket: '4'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: 'd7b68e479a5b88827adfb165ebfd7495264a61f5'
 route: full
 route_source: pinned
