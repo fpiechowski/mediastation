@@ -1785,6 +1785,23 @@ try {
         & (Get-Module MediaStation.Checks) { param($v) $script:StepReasonRequired = $v } $Value
     }
 
+    # Ticket 6.22: with the default mode (on; no call of Set-StepReasonRequired has run yet, so these two cases read the real default) a NOT-APPLICABLE or COULD-NOT-RUN with no reason throws and prints nothing,
+    # and the same line is a problem of Get-StepLineProblems. A line with a reason is no problem.
+    $defaultWrong = New-Object System.Collections.Generic.List[string]
+    $defaultLineWrong = New-Object System.Collections.Generic.List[string]
+    foreach ($defaultResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
+        $defaultCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $defaultResult }
+        if (-not $defaultCall.Threw -or $defaultCall.Lines.Count -gt 0 -or -not $defaultCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal)) { $defaultWrong.Add("$defaultResult with no reason: threw=$($defaultCall.Threw), printed $($defaultCall.Lines.Count), message '$($defaultCall.Message)'") }
+        $defaultFound = @(Get-StepLineProblems -Lines @("STEP 1 $defaultResult") -Steps @('1'))
+        if ($defaultFound.Count -ne 1 -or $defaultFound[0] -notlike '*needs a reason*') { $defaultLineWrong.Add("line 'STEP 1 $defaultResult': $($defaultFound.Count) problems [$($defaultFound -join ' | ')], expected 1 that says 'needs a reason'") }
+    }
+    $defaultGood = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' -Reason 'not-selected' }
+    if ($defaultGood.Threw -or ($defaultGood.Lines -join '|') -cne 'STEP 1 NOT-APPLICABLE not-selected') { $defaultWrong.Add("a reason from the list: threw=$($defaultGood.Threw), lines [$($defaultGood.Lines -join ' | ')]") }
+    $defaultGoodFound = @(Get-StepLineProblems -Lines @('STEP 1 NOT-APPLICABLE not-selected', 'STEP 2 FAIL') -Steps @('1', '2'))
+    if ($defaultGoodFound.Count -ne 0) { $defaultLineWrong.Add("lines with a reason or without one: problems [$($defaultGoodFound -join '; ')], expected none") }
+    Report -Name 'write-step-result-reason-default-on' -Ok ($defaultWrong.Count -eq 0) -Detail ($defaultWrong -join '; ')
+    Report -Name 'step-line-problems-reason-default-on' -Ok ($defaultLineWrong.Count -eq 0) -Detail ($defaultLineWrong -join '; ')
+
     # With the mode off (a test only; the finally block puts the default back) a line with no reason is accepted, as in ticket 6.1.
     try {
         Set-StepReasonRequired -Value $false
@@ -1796,19 +1813,6 @@ try {
     }
     finally { Set-StepReasonRequired -Value $true }
     Report -Name 'write-step-result-reason-optional' -Ok (-not $optionalNa.Threw -and -not $optionalCnr.Threw -and ($optionalLines -join '|') -ceq 'STEP 1 NOT-APPLICABLE|STEP 2 COULD-NOT-RUN' -and $optionalProblems.Count -eq 0 -and $optionalRequired.Count -eq 2) -Detail "lines [$($optionalLines -join ' | ')], threw $($optionalNa.Threw)/$($optionalCnr.Threw), problems with the mode off $($optionalProblems.Count) (expected 0), with -RequireReason $($optionalRequired.Count) (expected 2)"
-
-    # Ticket 6.22: with the default mode (on) a NOT-APPLICABLE or COULD-NOT-RUN with no reason throws and prints nothing, and the same line is a problem of Get-StepLineProblems.
-    $defaultWrong = New-Object System.Collections.Generic.List[string]
-    foreach ($defaultResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
-        $defaultCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $defaultResult }
-        if (-not $defaultCall.Threw -or $defaultCall.Lines.Count -gt 0 -or -not $defaultCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal)) { $defaultWrong.Add("$defaultResult with no reason: threw=$($defaultCall.Threw), printed $($defaultCall.Lines.Count), message '$($defaultCall.Message)'") }
-        $defaultFound = @(Get-StepLineProblems -Lines @("STEP 1 $defaultResult") -Steps @('1'))
-        if ($defaultFound.Count -ne 1) { $defaultWrong.Add("line 'STEP 1 $defaultResult': $($defaultFound.Count) problems, expected 1") }
-    }
-    Report -Name 'write-step-result-reason-default-on' -Ok ($defaultWrong.Count -eq 0) -Detail ($defaultWrong -join '; ')
-    $defaultGood = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' -Reason 'not-selected' }
-    $defaultGoodFound = @(Get-StepLineProblems -Lines @('STEP 1 NOT-APPLICABLE not-selected', 'STEP 2 FAIL') -Steps @('1', '2'))
-    Report -Name 'step-line-problems-reason-default-on' -Ok (-not $defaultGood.Threw -and ($defaultGood.Lines -join '|') -ceq 'STEP 1 NOT-APPLICABLE not-selected' -and $defaultGoodFound.Count -eq 0) -Detail "threw $($defaultGood.Threw), lines [$($defaultGood.Lines -join ' | ')], problems [$($defaultGoodFound -join '; ')]"
 
     $requireWrong = New-Object System.Collections.Generic.List[string]
     foreach ($requireResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
