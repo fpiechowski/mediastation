@@ -765,9 +765,9 @@ public class MoonlightHostTests
             {
                 Directory.Delete(folder, recursive: true);
             }
-            catch (DirectoryNotFoundException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // Nothing was made.
+                // The folder of a test in the temp folder; a handle that a scanner holds is no failure of the test.
             }
         }
     }

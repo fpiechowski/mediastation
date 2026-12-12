@@ -18,7 +18,7 @@ public class SupervisorKillTests
     /// The time the test looks at the processes after the kill: it observes that nothing happens, so it is not a limit of a wait. It is five times the first
     /// backoff of the supervisor (<see cref="SupervisorBackoff.InitialDelay"/>, 1 s); the live check looks for 10 s.
     /// </summary>
-    private static readonly TimeSpan QuietWindow = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan QuietWindow = 5 * SupervisorBackoff.InitialDelay;
 
     [Fact]
     public async Task Killing_the_supervisor_leaves_its_child_running_and_starts_nothing_new()
@@ -33,6 +33,8 @@ public class SupervisorKillTests
         Process? child = null;
         try
         {
+            // Processes of this exe that were there before the test (another run from the same output folder): they are not part of the sets below.
+            var foreign = ImageProcesses(exe, new HashSet<int>()).Select(p => p.Id).ToHashSet();
             var info = new ProcessStartInfo(exe)
             {
                 WorkingDirectory = AppContext.BaseDirectory,
@@ -58,7 +60,7 @@ public class SupervisorKillTests
             Assert.Contains(ReadLog(logPath), e => e.Msg == "superviseChildReady" && e.Pid == childPid);
             child = Process.GetProcessById(childPid);
 
-            var before = ImageProcesses(exe);
+            var before = ImageProcesses(exe, foreign);
             Assert.Equal(new[] { supervisor.Id, childPid }.Order(), before.Select(p => p.Id).Order());
             Assert.Equal(supervisor.Id, before.Single(p => p.Id == childPid).ParentId);
 
@@ -68,37 +70,60 @@ public class SupervisorKillTests
 
             child.Refresh();
             Assert.False(child.HasExited, "The child of the killed supervisor ended.");
-            Assert.Equal([childPid], ImageProcesses(exe).Select(p => p.Id).ToList());
+            Assert.Equal([childPid], ImageProcesses(exe, foreign).Select(p => p.Id).ToList());
             Assert.Single(ReadLog(logPath), e => e.Msg == "superviseChildStarted");
         }
         finally
         {
-            // The supervisor first, so it cannot start the child again; then the child, also when the test failed before it had the process.
-            await EndAsync(supervisor);
-            if (child is null)
-            {
-                foreach (var entry in ReadLog(logPath).Where(e => e.Msg == "superviseChildStarted" && e.Pid is not null))
-                {
-                    try
-                    {
-                        child = Process.GetProcessById(entry.Pid!.Value);
-                    }
-                    catch (ArgumentException)
-                    {
-                        // The child has ended already.
-                    }
-                }
-            }
-
-            await EndAsync(child);
+            // The supervisor first, so it cannot start the child again; then every child it logged; then the folder. Each step runs when the one before it throws.
             try
             {
-                Directory.Delete(folder, recursive: true);
+                await EndAsync(supervisor);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            finally
             {
-                // The folder of a test in the temp folder; a handle that a scanner holds is no failure of the test.
+                try
+                {
+                    await EndChildrenAsync(child, logPath);
+                }
+                finally
+                {
+                    DeleteFolder(folder);
+                }
             }
+        }
+    }
+
+    /// <summary>Ends <paramref name="known"/> and every other child that the supervisor logged as started, so a supervisor that started a second child leaves none behind.</summary>
+    private static async Task EndChildrenAsync(Process? known, string logPath)
+    {
+        var knownId = known?.Id;
+        await EndAsync(known);
+        foreach (var pid in ReadLog(logPath).Where(e => e.Msg == "superviseChildStarted" && e.Pid is not null).Select(e => e.Pid!.Value).Distinct().Where(pid => pid != knownId))
+        {
+            Process other;
+            try
+            {
+                other = Process.GetProcessById(pid);
+            }
+            catch (ArgumentException)
+            {
+                continue; // The child has ended already.
+            }
+
+            await EndAsync(other);
+        }
+    }
+
+    private static void DeleteFolder(string folder)
+    {
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The folder of a test in the temp folder; a handle that a scanner holds is no failure of the test.
         }
     }
 
@@ -128,8 +153,8 @@ public class SupervisorKillTests
         }
     }
 
-    /// <summary>The processes whose image is <paramref name="exe"/> (the full path, case-insensitive), without the process of the test.</summary>
-    private static List<(int Id, int ParentId)> ImageProcesses(string exe)
+    /// <summary>The processes whose image is <paramref name="exe"/> (the full path, case-insensitive), without the process of the test and the pids in <paramref name="ignore"/>.</summary>
+    private static List<(int Id, int ParentId)> ImageProcesses(string exe, ISet<int> ignore)
     {
         var result = new List<(int Id, int ParentId)>();
         var name = Path.GetFileName(exe).Replace("'", "''", StringComparison.Ordinal);
@@ -140,7 +165,7 @@ public class SupervisorKillTests
             using (row)
             {
                 var id = (int)(uint)row["ProcessId"];
-                if (id != Environment.ProcessId && string.Equals((string?)row["ExecutablePath"], exe, StringComparison.OrdinalIgnoreCase))
+                if (id != Environment.ProcessId && !ignore.Contains(id) && string.Equals((string?)row["ExecutablePath"], exe, StringComparison.OrdinalIgnoreCase))
                 {
                     result.Add((id, (int)(uint)row["ParentProcessId"]));
                 }

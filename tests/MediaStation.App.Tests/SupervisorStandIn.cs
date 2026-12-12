@@ -113,7 +113,7 @@ internal static class SupervisorStandIn
                 using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 writer.WriteLine(line);
             }
-            catch (IOException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // The port does not throw on a failed write.
             }
