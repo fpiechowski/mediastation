@@ -3,7 +3,7 @@ title: 'Mapa pokrycia: check-osk-netflix ma osobne wywołanie run na każdy scen
 type: chore
 ticket: '5'
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: 'a6053c69e25fc021004246e98533aa6ea62dbe94'
 route: full
 route_source: pinned
@@ -78,10 +78,10 @@ Przypadki self-testu `tools/test-coverage-map.ps1 -SelfTest`, `Kind = 'copy'` (k
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/coverage-map.json` -- zamień linię `"run"` każdej z 38 pozycji `check-osk-netflix#*` na wywołanie scenariusza jej kroku (reguła `$own`; trzy wywołania z Boundaries). Tylko te linie. -- DW-449, AD-22.
-- [ ] `tools/test-coverage-map.ps1` -- reguła scenariusza osk po regule prefiksu (tekst i każdy element listy, numer elementu od 1), tabela scenariuszy na górze, zdanie w pomocy; przypadki self-testu z I/O Matrix (9 nowych, każdy przypadek ujemny z `Has = @('MAPTEST FAIL: 1 problems')`). Sprawdź mutacją, że `osk-run-web-on-foreground-step` jest czerwony bez reguły (wyłącz regułę w kopii roboczej, uruchom self-test, przywróć) i zapisz wynik w Implementation Notes. -- verify (2): zgodność kroku ze scenariuszem w bramce, bez czekania na żywy bieg.
-- [ ] `tools/coverage-map.schema.md` -- wiersz `run`: reguła scenariusza `check-osk-netflix` i teksty linii `FAIL`. ASCII bez BOM. -- teksty linii testu mapy są w schemacie.
-- [ ] Plan (ten plik), `## Implementation Notes` -- lista pozycja osk → `run` (38 wierszy, z liczbą pozycji na każde wywołanie), stan `check-audio-tiles` i `check-home-s10` (Code Map), grep czytelników `run`, linia `MAP`, wynik bramki z czasem. -- verify (1) i (3).
+- [x] `tools/coverage-map.json` -- zamień linię `"run"` każdej z 38 pozycji `check-osk-netflix#*` na wywołanie scenariusza jej kroku (reguła `$own`; trzy wywołania z Boundaries). Tylko te linie. -- DW-449, AD-22.
+- [x] `tools/test-coverage-map.ps1` -- reguła scenariusza osk po regule prefiksu (tekst i każdy element listy, numer elementu od 1), tabela scenariuszy na górze, zdanie w pomocy; przypadki self-testu z I/O Matrix (9 nowych, każdy przypadek ujemny z `Has = @('MAPTEST FAIL: 1 problems')`). Sprawdź mutacją, że `osk-run-web-on-foreground-step` jest czerwony bez reguły (wyłącz regułę w kopii roboczej, uruchom self-test, przywróć) i zapisz wynik w Implementation Notes. -- verify (2): zgodność kroku ze scenariuszem w bramce, bez czekania na żywy bieg.
+- [x] `tools/coverage-map.schema.md` -- wiersz `run`: reguła scenariusza `check-osk-netflix` i teksty linii `FAIL`. ASCII bez BOM. -- teksty linii testu mapy są w schemacie.
+- [x] Plan (ten plik), `## Implementation Notes` -- lista pozycja osk → `run` (38 wierszy, z liczbą pozycji na każde wywołanie), stan `check-audio-tiles` i `check-home-s10` (Code Map), grep czytelników `run`, linia `MAP`, wynik bramki z czasem. -- verify (1) i (3).
 
 **Acceptance Criteria:**
 - Given gałąź po zmianie, when czytasz mapę (`ConvertFrom-Json`), then każda z 38 pozycji osk ma `run` równe wywołaniu scenariusza swojego kroku, a zbiór wartości `run` pozycji osk ma dokładnie trzy elementy, każdy użyty (17 `web`, 10 `foreground`, 11 `moonlight`).
@@ -90,6 +90,26 @@ Przypadki self-testu `tools/test-coverage-map.ps1 -SelfTest`, `Kind = 'copy'` (k
 - Given `git diff --numstat a6053c69e25fc021004246e98533aa6ea62dbe94 -- tools/coverage-map.json` przed scaleniem `master`, when biegnie, then wynik to `38 38`.
 
 ## Implementation Notes
+
+Dev, bmad-build-auto, route `full`, machine ALDER (board `B760 Pro RS/D4`), 2026-12-12, baseline `a6053c69e25fc021004246e98533aa6ea62dbe94`. Code commit `f876645c`. `master` had not moved (`git merge master`: Already up to date), so the gate ran on the branch as it is.
+
+**Map: pozycja osk → `run`** (rule `$own`; 38 rows, 3 calls, each used; the map edit was a text edit of the 38 `"run"` lines, CRLF and ASCII kept, `git diff --numstat a6053c69... -- tools/coverage-map.json` = `38 38`):
+
+| Count | `run` | Steps |
+|---|---|---|
+| 17 | `tools/check-osk-netflix.ps1 -Target web` | setup, 1, 1b, 2, 3, 4, 4b, 4c, 5, 5b, 6, 6b, 6c, 6d, 7, cleanup, end |
+| 10 | `tools/check-osk-netflix.ps1 -Target foreground` | F-setup, F1, F2, F3, F3v, F3p, F4, F5, F6, F-end |
+| 11 | `tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight` | M-setup, M1, M2a, M2, M3, M4, M5, M6, M7, M-cleanup, M-end |
+
+No item has a list `run`: no step belongs to more than one scenario (`$own` splits by `^F`, `^M`, other).
+
+**Test of the map** (`tools/test-coverage-map.ps1`): the table of the three calls and `Get-OskScenarioCall` are at the top of the script (after the patterns); the rule is after the rule of the prefix, for a text and for each element of a list; `$Matches` is read before the next `-cmatch`. 9 new cases `osk-run-*` (the I/O Matrix), each negative case has `Has = @('MAPTEST FAIL: 1 problems')`. The help and the `run` row of `tools/coverage-map.schema.md` have one sentence (rule and line texts). `schemaVersion` is unchanged. `CoverageMapTestScriptTests.MinimumCases` (142) is not changed (see the triage log, deferred low row).
+
+**Mutation (verify (2))**: in a working copy of `tools/test-coverage-map.ps1` the text rule was switched off (`elseif ($false -and ...)`); `pwsh ... -SelfTest` gave `SELFTEST FAIL: 5 of 164 cases` with `FAIL osk-run-web-on-foreground-step`, `osk-run-without-target`, `osk-run-foreground-on-moonlight-step`, `osk-run-moonlight-on-web-frame-step` and `osk-run-extra-parameter` red; the file was restored from a copy (same hash) and the self-test is `PASS` again.
+
+**Stan `check-audio-tiles` i `check-home-s10` w mapie (HEAD `f876645c`, `master` = baza)**: `check-audio-tiles` has two `run` values: `tools/check-audio-tiles.ps1` (install, start, home, moonlight, web, end, isolation: 7) and `tools/check-audio-tiles.ps1 -CrashRecovery` (K, D, T: 3). The ticket says "trzy"; it names two and the map has two (no list, no third mode). `check-home-s10` has three: `tools/check-home-s10.ps1` (s10-edge, s10-moonlight, s10-desktop, each `needsPerson: true`: 3), `tools/check-home-s10.ps1 -InjectHome` (s10-shell-hung, s10-shell-top: 2) and `tools/check-home-s10.ps1 -Restore` (restore-edge, restore-chrome, restore-moonlight, restore-desktop: 4). No scenario rule was added for them (entry 6).
+
+**Readers of `run`**: `git grep -nE '\.run\b' -- tools tests web/page web/shell web/contracts` on `f876645c` finds the field only in `tools/test-coverage-map.ps1` (`Get-ItemProblems` and the rule of the prefix and of the scenario). The other hits are `$case.run` of self-test tables (`check-netflix-pause`, `check-netflix-screens`, `check-shell-long-title`), the CI `defaults.run.shell` and `osk-overlay-probe` `errors.run`: not the map.
 
 ## Plan Change Log
 
@@ -141,15 +161,28 @@ Przykład pozycji po zmianie:
 - `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- expected: zielone, w tym `CoverageMapTestScriptTests`; cały wynik w `%TEMP%\mediastation-briefs\6.5-dev-test-<k>.log`, ścieżka i nazwy czerwonych testów w `## Implementation Notes`.
 - `tools/run-gates.ps1` (w tle, limit co najmniej 45 min; ok. 1200 s na ALDER plus czekanie na mutex bramki; po scaleniu `master`) -- expected: ostatnia linia `GATE PASS`, linia `MAP covered=33 live-only=252 gap=0`.
 
+**Record (dev, ALDER, 2026-12-12; code commit `f876645c`, tools unchanged after it):**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-coverage-map.ps1 -SelfTest` (5.1) -- exit 0, `SELFTEST PASS: 164 cases`, commit `f876645c`.
+- `pwsh -NoProfile -File tools/test-coverage-map.ps1 -SelfTest` (7) -- exit 0, `SELFTEST PASS: 164 cases`, commit `f876645c`.
+- `Group-Object run` of the 38 osk items -- three rows, `17 ... -Target web`, `10 ... -Target foreground`, `11 ... -Target foreground -ForegroundApp moonlight`, commit `f876645c`.
+- BOM and bytes above 0x7F of the three files -- `bom=False nonascii=0` for each (also CRLF only: map 1809, schema 147, script 1604 lines), commit `f876645c`.
+- `git diff --numstat a6053c69e25fc021004246e98533aa6ea62dbe94 -- tools/coverage-map.json` (before the merge of `master`, which was a no-op) -- `38 38`.
+- Mutation of the text rule (see Implementation Notes) -- `pwsh ... -SelfTest` exit 1, `SELFTEST FAIL: 5 of 164 cases`, the working copy restored (same hash).
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1` (with `__COMPAT_LAYER` removed; background, limit 90 min; `dotnet test MediaStation.slnx --filter "Category!=Desktop"` is its step 1, once) -- exit 0, last line `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `DOTNET passed=6417 failed=0 skipped=0 desktopExcluded=110`, 1223 s, commit `f876645c` (HEAD `b6c5674a`, plan only). Full output: `%TEMP%\mediastation-briefs\6.5-dev-test-1.log`. Red tests: none. No DW entry.
+- Matrix Test Audit: the 9 rows of the I/O Matrix have the 9 cases `osk-run-*` (names as in the matrix), and the row "mapa repo" has the gate step `coverage-map` (`MAP ...`, no `FAIL` line) and the case `repo-copy`; all ran in the self-test (5.1 and 7) and in the gate (`CoverageMapTestScriptTests` ran in step 1).
+
 **Live (not-applicable: live checks off):**
 - Żywy bieg trzech wywołań `check-osk-netflix` (`-Target web`, `-Target foreground`, `-Target foreground -ForegroundApp moonlight`) i sprawdzenie, że żadna pozycja osk nie dostaje linii `not-selected` z wywołania swojego `run`: `not-applicable`, powód `live checks off`. Ten bieg należy do skryptu biegu (wpis 6) i do żywego biegu epiki.
 
 ## Auto Run Result
 
-Etap plan (bmad-build-auto, route `full`, pinned), maszyna ALDER (2026-12-12), baza `a6053c69e25fc021004246e98533aa6ea62dbe94`. Wynik: `ready-for-dev` (zatrzymanie po planie, zgodnie z briefem).
+Etap dev (bmad-build-auto, route `full`, pinned), maszyna ALDER (2026-12-12), baza `a6053c69e25fc021004246e98533aa6ea62dbe94`, commit kodu `f876645c`. Wynik: `built`.
 
-- Ryzyko `low` (z ticketu; badanie go nie podnosi).
-- Decyzje (auto) w Design Notes: reguła scenariusza osk w teście mapy (verify (2) w bramce), wywołanie równe zamiast prefiksu, `-Target web` jawnie.
-- Fakt z bazy: scenariusze osk są rozłączne (17/10/11), więc żadna pozycja nie dostaje listy `run`.
-- Rozbieżność ticketu: `check-audio-tiles` ma w mapie dwie wartości `run`, nie trzy (ticket wymienia dwie).
-- Brak zmian kodu w tym etapie; brak wpisów DW.
+- Zmiana: `run` każdej z 38 pozycji `check-osk-netflix#*` w `tools/coverage-map.json` to wywołanie scenariusza jej kroku (17 `-Target web`, 10 `-Target foreground`, 11 `-Target foreground -ForegroundApp moonlight`); test mapy ma regułę zgodności `run` ze scenariuszem kroku (tekst i element listy, wywołanie równe, jedna linia na przyczynę) i 9 nowych przypadków `osk-run-*`; schemat opisuje regułę i teksty linii.
+- Pliki: `tools/coverage-map.json` (38 linii `run`, `38 38`), `tools/test-coverage-map.ps1` (tabela, `Get-OskScenarioCall`, reguła, pomoc, 9 przypadków), `tools/coverage-map.schema.md` (wiersz `run`); plan.
+- Przegląd (thorough, 4 soczewki): 16 ustaleń, 0 `patch`, 1 `defer` (low, bez wpisu DW: `MinimumCases = 142` poniżej 164 przypadków, istniejące od bazy), reszta odrzucona z powodem w `## Review Triage Log`.
+- Weryfikacja: self-test 5.1 i 7 `SELFTEST PASS: 164 cases`; mutacja reguły: 5 z 164 przypadków czerwonych; bramka `GATE PASS` (exit 0, 1223 s), `MAP covered=33 live-only=252 gap=0`, `DOTNET passed=6417 failed=0 skipped=0`; log `%TEMP%\mediastation-briefs\6.5-dev-test-1.log`. Pozycja żywa (bieg trzech wywołań): `not-applicable`, powód `live checks off`.
+- Follow-up review: `false` (0 poprawek).
+- Ryzyka resztkowe: tabela scenariuszy w teście mapy powtarza regułę `$own` z `check-osk-netflix.ps1` (jedno miejsce, komentarz nazywa źródło; zmiana podziału kroków wymaga zmiany mapy i tabeli w jednym commicie); żywy bieg (wpis 6) nie był uruchamiany.
+- Rozbieżność ticketu: `check-audio-tiles` ma w mapie dwie wartości `run`, nie trzy (ticket wymienia dwie); `check-home-s10` trzy.
+- Brak wpisów DW.
