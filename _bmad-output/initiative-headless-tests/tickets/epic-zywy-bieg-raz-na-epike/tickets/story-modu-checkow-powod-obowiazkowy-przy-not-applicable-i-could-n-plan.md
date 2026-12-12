@@ -3,7 +3,7 @@ title: 'Moduł checków: powód obowiązkowy przy NOT-APPLICABLE i COULD-NOT-RUN
 type: feature
 ticket: 1
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: '463cdf1780ad7b6e15fa824f058fa2ffedb70789'
 route: full
 route_source: pinned
@@ -91,13 +91,13 @@ Maszyna planu: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/MediaStation.Checks.psm1` -- dodaj `$script:StepReasonRequired = $false` i przełącznik `-RequireReason` w `Get-StepFieldProblems`, `Write-StepResult`, `Get-StepLineProblems`, jak w Code Map -- praca (a), tryb do włączenia, bramka zostaje zielona.
-- [ ] `tools/MediaStation.Checks.psm1` -- dodaj `Get-StopReason` z tabelą z Design Notes (kolejność wierszy jak w tabeli, dopasowanie porządkowe z rozróżnieniem wielkości liter) -- praca (b).
-- [ ] `tools/MediaStation.Checks.psm1` -- dodaj `Write-UnfinishedSteps` (Design Notes) i dopisz obie funkcje do `Export-ModuleMember` -- praca (c).
-- [ ] `tools/check-checks-module.ps1` -- dopisz obie nazwy do `$moved` (`:184`) -- przypadek `import` zostaje zielony.
-- [ ] `tools/check-checks-module.ps1` -- po `:1766` dopisz przypadki z sekcji „Przypadki bramki” w Design Notes; każdy ma przypadek ujemny w sobie; ustawienie modułu przywracane w `finally` -- verify (1)-(3).
-- [ ] `tools/check-checks-module.ps1` -- dowód mutacji (Manual checks) przed commitem; mutacje cofnięte -- przypadki łapią błąd po właściwej stronie.
-- [ ] Plan -- zapisz w `## Implementation Notes` każdą komendę z `## Verification` z kodem wyjścia, commitem i ścieżką logu; czerwone testy z nazwą -- zapis dowodu builda.
+- [x] `tools/MediaStation.Checks.psm1` -- dodaj `$script:StepReasonRequired = $false` i przełącznik `-RequireReason` w `Get-StepFieldProblems`, `Write-StepResult`, `Get-StepLineProblems`, jak w Code Map -- praca (a), tryb do włączenia, bramka zostaje zielona.
+- [x] `tools/MediaStation.Checks.psm1` -- dodaj `Get-StopReason` z tabelą z Design Notes (kolejność wierszy jak w tabeli, dopasowanie porządkowe z rozróżnieniem wielkości liter) -- praca (b).
+- [x] `tools/MediaStation.Checks.psm1` -- dodaj `Write-UnfinishedSteps` (Design Notes) i dopisz obie funkcje do `Export-ModuleMember` -- praca (c).
+- [x] `tools/check-checks-module.ps1` -- dopisz obie nazwy do `$moved` (`:184`) -- przypadek `import` zostaje zielony.
+- [x] `tools/check-checks-module.ps1` -- po `:1766` dopisz przypadki z sekcji „Przypadki bramki” w Design Notes; każdy ma przypadek ujemny w sobie; ustawienie modułu przywracane w `finally` -- verify (1)-(3).
+- [x] `tools/check-checks-module.ps1` -- dowód mutacji (Manual checks) przed commitem; mutacje cofnięte -- przypadki łapią błąd po właściwej stronie.
+- [x] Plan -- zapisz w `## Implementation Notes` każdą komendę z `## Verification` z kodem wyjścia, commitem i ścieżką logu; czerwone testy z nazwą -- zapis dowodu builda.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when biegnie `tools/check-checks-module.ps1 -NoDesktop` w PowerShell 5.1 i w 7, then oba biegi kończą się kodem 0, każdy nowy przypadek z Design Notes ma linię `CASE PASS <nazwa>`, a każdy istniejący przypadek ma tę samą nazwę i wynik co na bazie (porównanie listy linii `CASE` z biegiem na `463cdf17`).
@@ -107,6 +107,40 @@ Maszyna planu: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760
 
 ## Implementation Notes
 
+Machine: ALDER (`COMPUTERNAME` ALDER). Dev stage of the re-drive, 2026-12-12. Base `211cf37f` is an ancestor of HEAD (`git merge-base --is-ancestor`: exit 0). Live checks off, verification stage off: no live check, no app, no Edge with a window.
+
+**Files touched**
+- `tools/MediaStation.Checks.psm1`: `$script:StepReasonRequired = $false`; `-RequireReason` on `Get-StepFieldProblems`, `Write-StepResult`, `Get-StepLineProblems` (the two callers pass `-RequireReason:($RequireReason.IsPresent -or $script:StepReasonRequired)`; `Get-StepFieldProblems` does not read the setting); new `Get-StopReason` (15 rows of the Design Notes, ordinal prefix match, row 7 as regex) and `Write-UnfinishedSteps`; both in `Export-ModuleMember`.
+- `tools/check-checks-module.ps1`: both names in `$moved`; seven new cases after `step-line-problems`, with two helpers `Get-StepAttempt` and `Set-StepReasonRequired`.
+
+**Decisions and surprises**
+- `Write-UnfinishedSteps`: `-Ledger` needs `[AllowEmptyCollection()]` beside `Mandatory`. Without it an empty `HashSet` is refused ("empty collection"); the case `write-unfinished-steps` found it on its first run (log 1) and the fix is in commit `fcfee88e`.
+- `step-reason-mode-default` runs before the STEP cases of ticket 3.2 (not after `step-line-problems`, as the plan said). Reason: with mutation 1 (mode on by default) the existing case `write-step-result-forms` throws outside a `try` and stops the script, so a case after it never runs; acceptance criterion 4 asks for `CASE FAIL step-reason-mode-default`. Commit `ebe36a3d`. The other six cases are where the plan put them.
+- No `deferred` entry: no finding of the review routed to `defer` (see the Review Triage Log).
+
+**Verification record** (every full run to a log in `%TEMP%\mediastation-briefs\`; `<L>` is that folder)
+| # | Command | Exit | Commit | Log | Red tests |
+|---|---|---|---|---|---|
+| 1 | `pwsh ... tools/check-checks-module.ps1 -NoDesktop` | 1 | working tree before `fcfee88e` | `<L>\6.1-dev-test-1.log` | `write-unfinished-steps` (the `Ledger` bug above) |
+| 2 | same, PowerShell 7, after the fix | 0 | working tree before `fcfee88e` | `<L>\6.1-dev-test-2.log` | none |
+| 3 | `powershell.exe ... tools/check-checks-module.ps1 -NoDesktop` (5.1) | 0 | working tree before `fcfee88e` | `<L>\6.1-dev-test-3.log` | none |
+| 4 | same as 2 on `463cdf17` in a temporary worktree (removed) | 0 | `463cdf17` | `<L>\6.1-dev-test-4.log` | none |
+| 5 | `dotnet test --filter "Category!=Desktop"` | 0 | `ebe36a3d` | `<L>\6.1-dev-test-5.log` | none (6417 passed, 0 failed, 0 skipped) |
+| 6 | `pwsh ... tools/run-gates.ps1` (background; waited ~20 min for the gate mutex of another session, then ~21 min) | 0 | `70ee3e3b` (the code is that of `ebe36a3d`; later commits changed the plan only) | `<L>\6.1-dev-gate-1.log` | none |
+| 7 | `git diff --stat 463cdf17 -- tools` | 0 | `ebe36a3d` | - | two files: `MediaStation.Checks.psm1`, `check-checks-module.ps1` |
+
+Case lists: base 228 `CASE` lines (test-4), branch 235 in both PowerShell 5.1 and 7 (test-2, test-3). Nothing of the base is missing; the 7 new lines are `CASE PASS` of `step-reason-mode-default`, `write-step-result-reason-optional`, `write-step-result-require-reason`, `write-step-result-require-reason-setting`, `write-step-result-bad-reason-required`, `get-stop-reason-table`, `write-unfinished-steps`. `import` and `single-source` pass.
+
+Gate last lines: `DOTNET passed=6417 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0`, `MAP covered=33 live-only=252 gap=0`, `GATE PASS`. Both `check-checks-module` steps ([5.1], [7]) are `PASS`.
+
+**Mutations** (PowerShell 7, each reverted with `git checkout -- tools/MediaStation.Checks.psm1`; `git status` of `tools/` clean after each; logs `<L>\6.1-dev-mut-*.log`)
+1. Default `$script:StepReasonRequired = $true`: exit 1; `CASE FAIL step-reason-mode-default` (also `home-s10-inject-refusal`; the first run, `mut-1`, aborted at `write-step-result-forms` before the case ran, which led to the move above; the second, `mut-1b`, shows the `CASE FAIL`). Reverted.
+2. Row 1 of the table with `NOT-APPLICABLE`: exit 1; `CASE FAIL get-stop-reason-table`. Reverted.
+3. `Write-UnfinishedSteps` prints `COULD-NOT-RUN` with no reason (`-or $Reason.Length -eq 0` removed): exit 1; `CASE FAIL write-unfinished-steps`. Reverted.
+
+**Matrix audit.** Every row of the I/O matrix has a covering case that ran and passed: default empty reason (`write-step-result-reason-optional`), `-RequireReason` (`...-require-reason`), the setting (`...-require-reason-setting`), a reason from the list and PASS/FAIL (`...-require-reason`), a bad reason in both modes (`...-bad-reason-required` and the existing `write-step-result-bad-reason`), the default value (`step-reason-mode-default`), `Get-StopReason` rows, product text and unknown text (`get-stop-reason-table`), and the six rows of `Write-UnfinishedSteps` plus the mode-on row (`write-unfinished-steps`).
+
+**Live (not-applicable: live checks off):** none; this entry changes no check and no live step.
 ## Plan Change Log
 
 ## Review Triage Log
@@ -200,10 +234,20 @@ Maszyna planu: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760
 
 ## Auto Run Result
 
-Etap planu `bmad-build-auto` (`6.1 full. Halt after planning.`), ponowne podejście (re-drive), maszyna ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`), 2026-12-12. Baza `211cf37fd5f587bb8d29effd720d075797fa8acf` (`git merge-base --is-ancestor 211cf37f HEAD`: exit 0), HEAD `463cdf1780ad7b6e15fa824f058fa2ffedb70789`, drzewo czyste.
+Dev stage of `bmad-build-auto` (`6.1 full`), re-drive, machine ALDER, 2026-12-12. Final status `built`. Base `211cf37f` is an ancestor of HEAD.
 
-- Status: `ready-for-dev`. Skill zatrzymał się po planie na polecenie (`Halt after planning.`).
-- Plan pierwszej próby (`a97743ec`, `blocked`) nie jest użyty; z niego i z handoffu pierwszej próby wzięte tylko fakty plik:linia.
-- Kod bez zmian; testy i bramka nie biegły w tym etapie (brak logu `6.1-plan-test-<k>.log`).
-- Render skilla: `[WinError 5]`, ponowiony z `tools/render-skill-retry.py` (AGENTS.md).
-- Decyzje (auto) etapu planu: nazwy `$script:StepReasonRequired`, `-RequireReason`, `Get-StopReason`, `Write-UnfinishedSteps`; tabela 15 wierszy (Design Notes); `Write-UnfinishedSteps` przy pustym `-Reason` daje `FAIL` zamiast `COULD-NOT-RUN` bez powodu (AD-22 "albo FAIL").
+**Summary.** The checks module has the mode "reason required" (off by default: `$script:StepReasonRequired = $false` and `-RequireReason`), `Get-StopReason` (the 15-row table "stop text → result and reason") and `Write-UnfinishedSteps` (the shared write of the steps with no line after a stopped run). No check changed.
+
+**Files changed**
+- `tools/MediaStation.Checks.psm1`: the setting, the switch on three functions, the two new functions and their export.
+- `tools/check-checks-module.ps1`: the two names in `$moved`; seven new cases and two test helpers.
+- This plan.
+Commits: `fcfee88e` (module and first cases), `ebe36a3d` (case `step-reason-mode-default` moved before the STEP cases), `70ee3e3b` and `7222f5be` (plan: review state and triage log), and the Finalize commit of this plan.
+
+**Review (thorough, four lenses: blind-hunter, edge-case-hunter, verification-gap, intent-alignment).** 21 findings: high 0, medium 0, low 12, false 9, maybe-false 0. Patches applied: 0. Deferred: 0 (no DW entry). Rejected: all 21, each with its reason in the Review Triage Log (the `low` ones are cosmetic or are the plan's own decisions: no public setter, FAIL with no reason, ordinal prefixes as in the copies; the `false` ones are refuted there).
+
+**Follow-up review recommendation:** `false` (no patched entry).
+
+**Verification.** `tools/run-gates.ps1`: `GATE PASS`; `DOTNET passed=6417 failed=0 skipped=0`; `MAP covered=33 live-only=252 gap=0`. `check-checks-module.ps1 -NoDesktop` exit 0 in PowerShell 5.1 and 7; 235 `CASE` lines against 228 on `463cdf17`, none lost, 7 new `CASE PASS`. `dotnet test --filter "Category!=Desktop"` exit 0. Three mutations each turned the intended case red and were reverted. Commands, exit codes, commits and log paths are in the Implementation Notes. Live items: `not-applicable`, reason `live checks off` (and `verification stage off`).
+
+**Residual risks.** (1) The 15 rows of `Get-StopReason` come from the seven copies and the ticket's text, and no check calls the function yet: entries 2, 3 and 22 move the callers, and a text without a row gives `FAIL` there, not today's `NOT-APPLICABLE` (the note is in Design Notes). (2) The mode is off by default; entry 22 turns it on. (3) The gate run waited about 20 min for the gate mutex of another session; this is not a failure of the change.
