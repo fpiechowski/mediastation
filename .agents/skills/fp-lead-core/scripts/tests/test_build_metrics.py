@@ -190,6 +190,44 @@ class BuildMetricsTest(unittest.TestCase):
             bm.cmd_summary(bm.argparse.Namespace(metrics=str(path), limits_dir=None, json=True))
         self.assertEqual(json.loads(out.call_args[0][0])["stages"]["dev"]["tokens"]["output"], 9)
 
+    def test_gap_without_entries_is_not_active(self):
+        # Dev 5.2 and 5.5 (epic-luki-mapy, P4): a turn stood 4 h with no entry and counted as active.
+        model = "claude-sonnet-5-5"
+        self.write(self.root / "a.jsonl", [
+            user("2026-12-11T19:00:00Z", "Brief: C:\\b\\5.2-dev.md. Read it"),
+            assistant("2026-12-11T19:10:00Z", "m1", model, 10),
+            assistant("2026-12-11T19:50:00Z", "m2", model, 10),  # 40 min gate wait: still active
+            assistant("2026-12-11T23:40:00Z", "m3", model, 10),  # 3 h 50 min with no entry: not active
+            assistant("2026-12-11T23:45:00Z", "m4", model, 10),
+        ])
+        dev = bm.build_report("5.2", WORKTREE, None, None)["stages"][0]
+        self.assertEqual(dev["wall_min"], 285.0)
+        self.assertEqual(dev["active_min"], 55.0)  # 10 + 40 + 5
+
+    def test_summary_counts_overlapping_tickets_once(self):
+        def rep(ref, points):
+            snaps = [{"ts": ts, "stage": "ticket", "attempt": 1, "event": "start",
+                      "five_hour": {"utilization": 0, "resets_at": "r"},
+                      "seven_day": {"utilization": pct, "resets_at": "w"}} for ts, pct in points]
+            first, last = points[0][1], points[-1][1]
+            return {"ref": ref, "total": {"cost_usd": 1.0, "limit_pp": {"seven_day": last - first}},
+                    "stages": [], "limit_snapshots": snaps}
+        # 5.2 and 5.5 ran together: the account grew 50 -> 65; summed alone they gave 7 + 15 = 22.
+        a = rep("5.2", [("2026-12-11T16:41:00+00:00", 50), ("2026-12-11T23:00:00+00:00", 57)])
+        b = rep("5.5", [("2026-12-11T16:42:00+00:00", 50), ("2026-12-12T00:40:00+00:00", 65)])
+        c = rep("5.6", [("2026-12-12T01:00:00+00:00", 65), ("2026-12-12T02:00:00+00:00", 67)])
+        w = bm.summarize([c, a, b])["weekly"]
+        self.assertEqual(w["builds_pp"], 17)  # 15 for 5.2 and 5.5 together, 2 for 5.6
+        self.assertEqual(sorted(w["builds_tickets"]), ["5.2", "5.5", "5.6"])
+        self.assertEqual(w["builds_overlaps"], [["5.2", "5.5"]])
+        self.assertEqual(w["builds_usd"], 3.0)
+        path = self.home / "m.jsonl"
+        path.write_text("\n".join(json.dumps(r) for r in [a, b, c]), encoding="utf-8")
+        with mock.patch("builtins.print") as out:
+            bm.cmd_summary(bm.argparse.Namespace(metrics=str(path), limits_dir=None, json=False))
+        self.assertIn("+17 pp over 3 tickets", out.call_args[0][0])
+        self.assertIn("counted once while they ran at the same time: 5.2 and 5.5.", out.call_args[0][0])
+
     def test_session_kind(self):
         pre = bm.project_dir_name(r"C:\Users\x\mediastation")
         wt = bm.project_dir_name(r"C:\Users\x\mediastation_worktrees\quiet-fox")

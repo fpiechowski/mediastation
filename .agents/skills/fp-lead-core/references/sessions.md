@@ -41,6 +41,8 @@ Start the state file with this header after its `# ` title line: `key: value` li
 
 `running`: you wait on a session you launched; `waiting`: you wait only on the user or on a go from your parent; `done`: you sent your last handoff; `archived`: the session is archived. A state file without the header stays valid.
 
+At each of those writes, set `updated` to now (`Get-Date -Format "yyyy-MM-dd HH:mm"`) and `next_watchdog` to the time of the wakeup you just scheduled (`(Get-Date).AddHours(<its hours>).ToString("yyyy-MM-dd HH:mm")`; `none` when you scheduled none). Take both from the clock, never estimate them (a header of 2026-12-12 said `updated: 13:35` at 13:21); set `status: done` before your last handoff. Free-form entries go below the older ones, in time order. Your parent reads `next_watchdog` to find a wakeup that did not come ("On a report or a wakeup"). In epic-luki-mapy the header said `next_watchdog: 18:50` for the whole run while the wakeup of 18:58 did not come until 23:33, and two ended Ticket Leads still said `running` (retro of epic-luki-mapy, P3).
+
 A message stays under 1800 characters. The full `[handoff]` is first written to the session's handoff file, `{workflow.briefs_folder}/<brief name>-handoff.md` (the brief file's name without `.md`; a brief sent inline: a short name of the task), and its `Result:` starts with that path. The file holds the facts themselves, never only a pointer such as "see message": the watchdog and a resumed Lead read the file, not the message (4.2, 4.13 and 4.16; retro of epic-kontrakt-strony-headless, P5). A `send_prompt` result without `queuedPromptId`: send once more; a second failure goes into the state file, and the parent's watchdog still finds the handoff file.
 
 ## Launching
@@ -94,7 +96,7 @@ On the first report or wakeup that concerns a session, check its tags: `list_rec
 
 After every launch and every report handled, update your state file and schedule the watchdog.
 
-On a wakeup, `list_spawned_sessions`, then for each session you launched that has not handed off (`get_session_status` for its state and last response):
+On a wakeup, and on a turn the user starts, `list_spawned_sessions`, then for each session you launched that has not handed off (`get_session_status` for its state and last response):
 
 | What you find | What to do |
 |---|---|
@@ -103,10 +105,14 @@ On a wakeup, `list_spawned_sessions`, then for each session you launched that ha
 | waiting for a permission or a question | `respond_to_prompt`, the recommended option (auto mode), unless `AGENTS.md` keeps that decision for the user: then `[status] needs-user` (as top Lead, `notify_user`) |
 | the usage-limit message or menu (`Enter to confirm · Esc to cancel`) | `schedule_wakeup` just after the reset it names, then `send_prompt` it to continue |
 | idle, its handoff file newer than the last report you handled from it | handle the file as its `[handoff]`: the message was lost |
-| an idle Lead whose state file names a next watchdog still ahead | nothing: it waits on its own sessions |
+| an idle Lead whose state file says `status: running` and a `next_watchdog` ahead, or less than 15 min ago | nothing: it waits on its own sessions |
+| an idle Lead whose state file has no header and a watchdog line still ahead (`lead_state.py` gives the hint `running`) | nothing: it waits on its own sessions |
+| an idle Lead whose state file says `status: running` and a `next_watchdog` 15 min ago or more (`uv run {core}/scripts/lead_state.py --folder "{workflow.briefs_folder}"` lists it under `running` with its `next_watchdog`; compare that with the `now` it prints) | its wakeup did not come: one `send_prompt` (`messageKind: "instruction"`): "Your wakeup of <next_watchdog> did not come: do your wakeup now (`fp-lead-core`, `references/sessions.md`, "On a report or a wakeup")." Write it into your state file. The same Lead overdue again at your next wakeup, with no new `updated`: send it once more, and put `process: wakeup of <its title> lost twice (<both next_watchdog times>)` under `Open` of your next message up |
 | an idle Epic Lead after its handoff "inception done, waiting for the build go" | nothing: it waits for your build go, which you send to this same session |
 | idle otherwise, without a handoff | one `send_prompt` (`messageKind: "instruction"`): "finish the task and send the `[handoff]` from your brief"; the second time, your Lead's re-drive, or `Status: blocked` with the reason "stopped twice without a handoff" |
 | an error | `get_session_result` for what failed (on a stage session only: a Lead's result is too large to read); relaunch once with the same brief plus what failed; a second error is `blocked` |
+
+A restart of the machine or of Nimbalyst loses the pending wakeups, and no session starts again by itself: on 2026-12-12 ALDER restarted at 09:14 and stopped at 11:34 (Kernel-Power 41), and no Lead woke for about 3.5 h. Then the user's turn starts the top Lead, which wakes the Leads below it by the rows above, and each of them does the same.
 
 On a wakeup, also run `cleanup_worktree.py` again for each path on the `leftover folders:` line of your state file (`{core}/references/doc-merges.md`, "Removing a worktree"). A leftover alone is no reason to schedule a wakeup.
 
