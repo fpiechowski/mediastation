@@ -52,7 +52,8 @@ public partial class BrowserHostTests
             Func<int, WindowInfo?>? findWindow = null,
             Func<int, CancellationToken, Task<ICdpTransport?>>? connect = null,
             Func<Uri, CancellationToken, Task<ICdpTransport?>>? reconnect = null,
-            WebApp? app = null)
+            WebApp? app = null,
+            IBrowserProcessLauncher? launcher = null)
         {
             Files[RuntimePath] = "(config) => {}";
             Files[ManifestPath] = ManifestJson;
@@ -74,7 +75,7 @@ public partial class BrowserHostTests
                 // Jak domyślne `cdpReconnectTimeout` z Settings.
                 TimeSpan.FromSeconds(30),
                 resolve ?? (_ => Exe),
-                Launcher,
+                launcher ?? Launcher,
                 // Każdy uruchomiony (i osierocony z oknem) proces ma własne okno: 4242 → 0x1234, 4243 → 0x1235…
                 findWindow ?? (pid => HasWindow(pid) ? Window with { Hwnd = Window.Hwnd + pid - Process.Id, Pid = pid } : null),
                 (port, token) =>

@@ -93,6 +93,9 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\CdpTargets.cs" Link="App\CdpTargets.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserVersion.cs" Link="App\BrowserVersion.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserPreflight.cs" Link="App\BrowserPreflight.cs" />
+    <!-- Ticket 5.4: the real ProcessBrowserLauncher and SystemHostProcess run in tests; Win32ProcessSnapshotDouble.cs stands in for the CsWin32 snapshot that BrowserProcess.cs calls. -->
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Browser\BrowserProcess.cs" Link="App\BrowserProcess.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\SystemHostProcess.cs" Link="App\SystemHostProcess.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\HostSelection.cs" Link="App\HostSelection.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\HostProcess.cs" Link="App\HostProcess.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\ProcessTreeStop.cs" Link="App\ProcessTreeStop.cs" />

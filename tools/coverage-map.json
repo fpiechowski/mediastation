@@ -206,10 +206,11 @@
     },
     {
       "id": "check-browserhost-restart#P7",
-      "status": "gap",
-      "reason": "no test kills a real child process and sees its exit reported by the host process watcher (ProcessExited); BrowserHostTests uses a fake process exit and checks the restart with reason noSession on a fake transport",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-browserhost-restart.ps1"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.BrowserHostTests.The_exit_watcher_reports_a_killed_real_child_and_j4_restarts_the_tile_with_prepare_close_dropped_no_session"
+      ],
+      "reason": "the test kills a real windowless child process started for the tile from outside the host (like Stop-Process); the exit watcher of the host on SystemHostProcess logs processExited with the real exit code and sends ProcessExited, the tile goes to Failed, and RestartApp drops prepareClose with reason noSession on info and brings a new real child to the foreground; the real Edge root, its profile and its foreground window stay in the live check (AD-18)"
     },
     {
       "id": "check-browserhost-restart#log",
@@ -219,10 +220,11 @@
     },
     {
       "id": "check-browserhost-errors#A",
-      "status": "gap",
-      "reason": "no test starts a child process with __COMPAT_LAYER set and checks that the browser launcher removes it; BrowserHostTests checks the version entries on a fake file and a fake product version; a real Edge alive under DetectorsAppHealth needs the live run",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-browserhost-errors.ps1"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.BrowserProcessLauncherTests.The_launched_child_does_not_inherit_the_compat_layer_of_the_host_process"
+      ],
+      "reason": "the test sets __COMPAT_LAYER=DetectorsAppHealth in its own process and starts a child through the real ProcessBrowserLauncher: the child does not get the variable, and a control child started without the launcher does; the version entries are in BrowserHostTests on a fake file; a real Edge that stays alive under DetectorsAppHealth (no relaunch, no processExited) stays in the live check (AD-18)"
     },
     {
       "id": "check-browserhost-errors#A2",
