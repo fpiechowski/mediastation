@@ -73,11 +73,12 @@
     Steps (AD-22): `$Steps` is the list 1 to 5 above and `user-data` (the three checks of the user's data at the end), and a live run prints one
     `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`, after the checks of the user's data and the record of the profile
     gate, before the blank line, `Evidence:` and `VERDICT`). The result of a step comes from its records (`Complete-SmokeStep` calls `Add-SmokeStepRecord`):
-    FAIL when one record failed, else NOT-APPLICABLE when one record is notApplicable or skipped, else PASS. The reason of a NOT-APPLICABLE step is the code of the text
-    of its first such record (`Get-SmokeStepReason`): `lock`, `busy`, `no-profile`, `limit` or `no-session`; any other text gives no reason. `user-data` is FAIL when one
-    of the three checks added a problem, else PASS. A step that began and did not end (the run stopped in it, `run aborted`) is FAIL. A step that did not begin is
-    COULD-NOT-RUN. When the run stops before step 1, every step is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (MediaStation is already running)
-    when the cause is one of them. tools/coverage-map.json has one item for each step (`check-smoke#<id>`).
+    FAIL when one record failed, else the worst result of the notApplicable and skipped records, else PASS. The result and the reason of such a record come from the text of
+    its reason through `Get-StopReason` of the module (ticket 6.2): COULD-NOT-RUN with `lock`, `busy`, `no-profile`, `limit` or `no-session`, NOT-APPLICABLE with
+    `no-hardware:<kind>`, and FAIL for any text with no row (for example `msedge.exe not found`). `user-data` is FAIL when one
+    of the three checks added a problem, else PASS. A step that began and did not end (the run stopped in it, `run aborted`) is FAIL. A step that did not begin has no result:
+    `Write-UnfinishedSteps` of the module prints it as COULD-NOT-RUN with the reason `lock` (foreground.lock held) or `busy` (MediaStation is already running) when the run stops
+    before step 1 for one of them, and as FAIL when there is no reason. tools/coverage-map.json has one item for each step (`check-smoke#<id>`).
 
 .PARAMETER Publish
     Runs `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained` first.
@@ -142,8 +143,8 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 Set-ChecksPSModulePath
 
 $Steps = @('1', '2', '3', '4', '5', 'user-data')
-# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step from its records (PASS, FAIL or NOT-APPLICABLE), the reason code of a
-# NOT-APPLICABLE step, and the steps that began and that ended.
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step from its records (PASS, FAIL, COULD-NOT-RUN or NOT-APPLICABLE), the reason code of a
+# COULD-NOT-RUN or NOT-APPLICABLE step, and the steps that began and that ended.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 $stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
 $stepReasons = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
@@ -188,7 +189,7 @@ $liveGateShown = New-Object System.Collections.Generic.List[string]
 $liveGateSkipped = New-Object System.Collections.Generic.List[string]
 
 function Stop-CouldNotRun {
-    # Every "could not run" before step 1 ends here: the STEP COULD-NOT-RUN lines (with -StepReason 'lock' or 'busy'), then the VERDICT line, then exit 2.
+    # Every "could not run" before step 1 ends here: the STEP COULD-NOT-RUN lines (with -StepReason 'lock' or 'busy'; with none they are FAIL, ticket 6.2), then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
@@ -736,21 +737,11 @@ function Get-SmokeStepId {
     throw "Get-SmokeStepId: the record '$Name' has no step"
 }
 
-function Get-SmokeStepReason {
-    # AD-22: the reason code of the text of a notApplicable record, by the start of the text; any other text gives '' (no reason).
-    # The texts are the ones of Get-CheckBlocker, Get-LiveBlocker and Test-LiveRun, so a changed text there gives no reason here, never another one.
-    param([string]$Reason)
-    if ($Reason.StartsWith('foreground.lock still held', [StringComparison]::Ordinal)) { return 'lock' }
-    if ($Reason -cmatch '^port [0-9]+ is already listening' -or $Reason.StartsWith('a browser already holds ', [StringComparison]::Ordinal)) { return 'busy' }
-    if ($Reason.StartsWith('there is no Netflix profile to copy', [StringComparison]::Ordinal)) { return 'no-profile' }
-    if ($Reason.StartsWith('the Netflix limit screen is showing', [StringComparison]::Ordinal)) { return 'limit' }
-    if ($Reason.StartsWith('no Netflix session', [StringComparison]::Ordinal)) { return 'no-session' }
-    return ''
-}
-
 function Add-SmokeStepRecord {
-    # AD-22: joins one record of Complete-SmokeStep into the result of its step. FAIL beats NOT-APPLICABLE (notApplicable and skipped), and that beats PASS.
-    # The reason code of the step is the one of the text of its first NOT-APPLICABLE record. It prints nothing and starts nothing.
+    # AD-22: joins one record of Complete-SmokeStep into the result of its step (ticket 6.2). A fail record is FAIL; a notApplicable or skipped record takes the result and
+    # the reason of its text from Get-StopReason of the module (COULD-NOT-RUN with a reason of a resource, NOT-APPLICABLE with no-hardware:<kind>, FAIL for a text with no row);
+    # a pass record is PASS. The worst result of the records wins: FAIL, then COULD-NOT-RUN, then NOT-APPLICABLE, then PASS; with an equal rank the first record keeps its
+    # reason. It prints nothing and starts nothing.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results,
         [System.Collections.Generic.Dictionary[string,string]]$Reasons,
@@ -759,22 +750,20 @@ function Add-SmokeStepRecord {
         [string]$Reason = ''
     )
     $id = Get-SmokeStepId -Name $Name
+    $why = ''
     if ($Status -ceq 'fail') { $new = 'FAIL' }
-    elseif ($Status -ceq 'notApplicable' -or $Status -ceq 'skipped') { $new = 'NOT-APPLICABLE' }
+    elseif ($Status -ceq 'notApplicable' -or $Status -ceq 'skipped') { $stop = Get-StopReason -Text $Reason; $new = $stop.Result; $why = $stop.Reason }
     elseif ($Status -ceq 'pass') { $new = 'PASS' }
     else { throw "Add-SmokeStepRecord: the status '$Status' of the record '$Name' is not one of pass, fail, notApplicable, skipped" }
-    $old = if ($Results.ContainsKey($id)) { $Results[$id] } else { '' }
-    if ($new -ceq 'NOT-APPLICABLE' -and -not $Reasons.ContainsKey($id)) { $Reasons[$id] = Get-SmokeStepReason -Reason $Reason }
-    if ($old -ceq 'FAIL' -or $new -ceq 'FAIL') { $Results[$id] = 'FAIL' }
-    elseif ($old -ceq 'NOT-APPLICABLE' -or $new -ceq 'NOT-APPLICABLE') { $Results[$id] = 'NOT-APPLICABLE' }
-    else { $Results[$id] = 'PASS' }
+    $rank = @{ 'PASS' = 0; 'NOT-APPLICABLE' = 1; 'COULD-NOT-RUN' = 2; 'FAIL' = 3 }
+    if (-not $Results.ContainsKey($id) -or $rank[$new] -gt $rank[$Results[$id]]) { $Results[$id] = $new; $Reasons[$id] = $why }
 }
 
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
-    # -Results: step -> PASS, FAIL or NOT-APPLICABLE from its records (and 'user-data'). -Reasons: step -> reason code of a NOT-APPLICABLE step ('' = no reason).
+    # -Results: step -> PASS, FAIL, COULD-NOT-RUN or NOT-APPLICABLE from its records (and 'user-data'). -Reasons: step -> reason code of a COULD-NOT-RUN or NOT-APPLICABLE step ('' = no reason).
     # -Begun and -Ended: the steps that began and that ended. A step in -Begun and not in -Ended is FAIL (the run stopped in it). A step in -Results has that result.
-    # Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    # Any other step has no result: Write-UnfinishedSteps of the module prints it, COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL with no -Reason (ticket 6.2).
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
@@ -783,6 +772,7 @@ function Write-RunSteps {
         [string]$Reason = '',
         [System.Collections.Generic.HashSet[string]]$Ledger = $null
     )
+    if ($null -eq $Ledger) { $Ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal) }
     $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     foreach ($id in $Steps) {
@@ -790,16 +780,15 @@ function Write-RunSteps {
         if ($null -ne $Begun -and $Begun.Contains($id) -and ($null -eq $Ended -or -not $Ended.Contains($id))) { $result[$id] = 'FAIL' }
         elseif ($null -ne $Results -and $Results.ContainsKey($id)) {
             $result[$id] = $Results[$id]
-            if ($result[$id] -ceq 'NOT-APPLICABLE' -and $null -ne $Reasons -and $Reasons.ContainsKey($id)) { $why[$id] = $Reasons[$id] }
+            if (($result[$id] -ceq 'NOT-APPLICABLE' -or $result[$id] -ceq 'COULD-NOT-RUN') -and $null -ne $Reasons -and $Reasons.ContainsKey($id)) { $why[$id] = $Reasons[$id] }
         }
-        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
     }
-    Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
-    Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger
-    Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger
-    Write-StepResult -Id '4' -Result $result['4'] -Reason $why['4'] -Ledger $Ledger
-    Write-StepResult -Id '5' -Result $result['5'] -Reason $why['5'] -Ledger $Ledger
-    Write-StepResult -Id 'user-data' -Result $result['user-data'] -Reason $why['user-data'] -Ledger $Ledger
+    if ($result.ContainsKey('1')) { Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('1') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('2')) { Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('2') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('3')) { Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('3') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('4')) { Write-StepResult -Id '4' -Result $result['4'] -Reason $why['4'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('4') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('5')) { Write-StepResult -Id '5' -Result $result['5'] -Reason $why['5'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('5') -Ledger $Ledger -Reason $Reason }
+    if ($result.ContainsKey('user-data')) { Write-StepResult -Id 'user-data' -Result $result['user-data'] -Reason $why['user-data'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('user-data') -Ledger $Ledger -Reason $Reason }
 }
 
 function Invoke-SelfTest {
@@ -930,19 +919,22 @@ function Invoke-SelfTest {
     $failTwo = @($full | ForEach-Object { if ($_ -ceq 'not web:pass') { 'not web:fail' } else { $_ } })
     Assert-StepLines 'steps: a problem in one app of step 2' (Get-RunStepLines -Record $failTwo -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '2' = 'FAIL' }
     $oneCode = @($full | ForEach-Object { if ($_ -ceq 'error code 14 (profileInUse):pass') { 'error code 14 (profileInUse):notApplicable:msedge.exe not found, so there is no browser to hold the profile' } else { $_ } })
-    Assert-StepLines 'steps: one error code not applicable' (Get-RunStepLines -Record $oneCode -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '3' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: one error code not applicable' (Get-RunStepLines -Record $oneCode -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '3' = 'FAIL' }
     $busyPort = @($full | Where-Object { $codes3 -cnotcontains ($_ -replace ':pass\z', '') }) + @('error codes:notApplicable:port 9233 is already listening')
-    Assert-StepLines 'steps: the error codes blocked by a busy port' (Get-RunStepLines -Record $busyPort -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '3' = 'NOT-APPLICABLE busy' }
+    Assert-StepLines 'steps: the error codes blocked by a busy port' (Get-RunStepLines -Record $busyPort -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '3' = 'COULD-NOT-RUN busy' }
     $noLive = @($full | Where-Object { -not $_.StartsWith('live ', [StringComparison]::Ordinal) }) + @("live instance:notApplicable:$noProfile", "live run:notApplicable:$noProfile")
-    Assert-StepLines 'steps: the live steps blocked (no Netflix profile)' (Get-RunStepLines -Record $noLive -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '4' = 'NOT-APPLICABLE no-profile'; '5' = 'NOT-APPLICABLE no-profile' }
+    Assert-StepLines 'steps: the live steps blocked (no Netflix profile)' (Get-RunStepLines -Record $noLive -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '4' = 'COULD-NOT-RUN no-profile'; '5' = 'COULD-NOT-RUN no-profile' }
     $limitTwo = @($full | ForEach-Object { if ($_ -ceq 'live run 2:pass') { "live run 2:notApplicable:$limit" } else { $_ } })
-    Assert-StepLines 'steps: the limit screen in the second live run' (Get-RunStepLines -Record $limitTwo -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '5' = 'NOT-APPLICABLE limit' }
+    Assert-StepLines 'steps: the limit screen in the second live run' (Get-RunStepLines -Record $limitTwo -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '5' = 'COULD-NOT-RUN limit' }
     $failThenLimit = @($full | ForEach-Object { if ($_ -ceq 'live run 1:pass') { 'live run 1:fail' } elseif ($_ -ceq 'live run 2:pass') { "live run 2:notApplicable:$limit" } else { $_ } })
     Assert-StepLines 'steps: a failed live run before a not applicable one' (Get-RunStepLines -Record $failThenLimit -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '5' = 'FAIL' }
-    Assert-StepLines 'steps: run aborted in step 4' (Get-RunStepLines -Record @($full | Select-Object -First 6) -Begun @('1', '2', '3', '4', 'user-data') -Ended @('1', '2', '3', 'user-data') -UserData 'PASS') 'PASS' @{ '4' = 'FAIL'; '5' = 'COULD-NOT-RUN' }
+    Assert-StepLines 'steps: run aborted in step 4' (Get-RunStepLines -Record @($full | Select-Object -First 6) -Begun @('1', '2', '3', '4', 'user-data') -Ended @('1', '2', '3', 'user-data') -UserData 'PASS') 'PASS' @{ '4' = 'FAIL'; '5' = 'FAIL' }
     Assert-StepLines 'steps: a problem with the user data' (Get-RunStepLines -Record $full -Begun $allSteps -Ended $allSteps -UserData 'FAIL') 'PASS' @{ 'user-data' = 'FAIL' }
     Assert-StepLines 'steps: lock' (Get-RunStepLines -Reason 'lock') 'COULD-NOT-RUN lock'
     Assert-StepLines 'steps: busy' (Get-RunStepLines -Reason 'busy') 'COULD-NOT-RUN busy'
+    Assert-StepLines 'steps: could not run, no reason' (Get-RunStepLines -Reason '') 'FAIL'
+    $noRow = @($full | ForEach-Object { if ($_ -ceq 'error code 14 (profileInUse):pass') { 'error code 14 (profileInUse):notApplicable:the browser of the check did not start: x' } else { $_ } })
+    Assert-StepLines 'steps: a stop text with no row' (Get-RunStepLines -Record $noRow -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '3' = 'FAIL' }
 
     # AD-22: the step of each record name, and the reason code of each kind of text.
     $badNames = @()
@@ -958,15 +950,15 @@ function Invoke-SelfTest {
     try { [void](Get-SmokeStepId -Name 'no such record') } catch { $threw = $true }
     Assert-Case 'step of a record: an unknown name throws' $threw 'Get-SmokeStepId gave a step for a name that no record has'
     foreach ($case in @(
-            @{ Name = 'foreground.lock still held'; Text = 'foreground.lock still held after 30 minutes'; Code = 'lock' },
-            @{ Name = 'a busy port'; Text = 'port 9233 is already listening'; Code = 'busy' },
-            @{ Name = 'a browser on the profile'; Text = 'a browser already holds C:\x\profiles\netflix (pids 1,2)'; Code = 'busy' },
-            @{ Name = 'no Netflix profile'; Text = $noProfile; Code = 'no-profile' },
-            @{ Name = 'the limit screen'; Text = $limit; Code = 'limit' },
-            @{ Name = 'no Netflix session'; Text = 'no Netflix session (error screen before the profile gate): code 9'; Code = 'no-session' },
-            @{ Name = 'no browser has no reason'; Text = 'msedge.exe not found, so there is no browser to hold the profile'; Code = '' })) {
-        $code = Get-SmokeStepReason -Reason $case.Text
-        Assert-Case "step reason: $($case.Name)" ($code -ceq $case.Code) "'$($case.Text)' gave '$code', expected '$($case.Code)'"
+            @{ Name = 'foreground.lock still held'; Text = 'foreground.lock still held after 30 minutes'; Result = 'COULD-NOT-RUN'; Code = 'lock' },
+            @{ Name = 'a busy port'; Text = 'port 9233 is already listening'; Result = 'COULD-NOT-RUN'; Code = 'busy' },
+            @{ Name = 'a browser on the profile'; Text = 'a browser already holds C:\x\profiles\netflix (pids 1,2)'; Result = 'COULD-NOT-RUN'; Code = 'busy' },
+            @{ Name = 'no Netflix profile'; Text = $noProfile; Result = 'COULD-NOT-RUN'; Code = 'no-profile' },
+            @{ Name = 'the limit screen'; Text = $limit; Result = 'COULD-NOT-RUN'; Code = 'limit' },
+            @{ Name = 'no Netflix session'; Text = 'no Netflix session (error screen before the profile gate): code 9'; Result = 'COULD-NOT-RUN'; Code = 'no-session' },
+            @{ Name = 'no browser has no reason'; Text = 'msedge.exe not found, so there is no browser to hold the profile'; Result = 'FAIL'; Code = '' })) {
+        $stop = Get-StopReason -Text $case.Text
+        Assert-Case "step reason: $($case.Name)" ($stop.Result -ceq $case.Result -and $stop.Reason -ceq $case.Code) "'$($case.Text)' gave '$($stop.Result) $($stop.Reason)', expected '$($case.Result) $($case.Code)'"
     }
 
     # AD-22: this script as a child of this edition on a foreground.lock that this process holds. The lock comes before anything that the run creates, so the child

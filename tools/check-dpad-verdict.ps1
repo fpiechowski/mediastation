@@ -23,8 +23,9 @@
 
     The `steps:` cases (ticket 3.16, AD-22) run `Write-DpadSteps` on artificial facts and read its output (`6>&1`): the lines are those of `$Steps` in order,
     each of the shape that `Get-StepLineProblems` of the module accepts, with the result of the rules of `Get-DpadStepResults` (a problem of a step, of a
-    sub-step and of no step, a run that stopped as not applicable with the reason `limit` or `no-session`, a run that did not get to a step, a step that
-    ran in part, a run that could not start with the reason `lock`, `busy` or none). The case `record-steps` runs the recording path of the script and its
+    sub-step and of no step, a run that stopped with a text of `Get-StopReason`: `COULD-NOT-RUN` with the reason `limit` or `no-session`, `FAIL` for a text
+    of the product or with no row, a run that did not get to a step, a step that ran in part, a run that could not start with the reason `lock`, `busy` or
+    none, which is `FAIL`; ticket 6.2). The case `record-steps` runs the recording path of the script and its
     own top-level `Write-DpadSteps` call, `record-steps-could-not-run` the body of `Stop-CouldNotRun` (20 STEP lines, then the VERDICT line, and `exit 2` last),
     and `stop-step-reasons` reads the 17 calls of `Stop-CouldNotRun` from the AST for their `-StepReason`.
 
@@ -424,18 +425,19 @@ $stepCases = @(
     @{ name = 'steps: a problem in step 5'; facts = @{ Problems = @((P '5' 'right-settled')) }; tail = @{ '5' = 'FAIL' } },
     @{ name = 'steps: a problem of a sub-step'; facts = @{ Problems = @((P '13e' 'back home: shell not on top')) }; tail = @{ '13' = 'FAIL' } },
     @{ name = 'steps: a problem wins over no gate'; facts = @{ NoGate = 'the start gave no profile gate'; Problems = @((P '2' 'gate: no ring')) }; tail = @{ '2' = 'FAIL' } },
-    @{ name = 'steps: run aborted in step 4'; facts = @{ Entered = (Get-StepIdRange 1 4); Problems = @((P '4' 'run aborted: no cards' -Abort)); StoppedIn = '4' }; tail = (New-StepTails (Get-StepIdRange 5 17) 'COULD-NOT-RUN' @{ '4' = 'FAIL' }) },
-    @{ name = 'steps: run aborted in setup'; facts = @{ Entered = @(); Problems = @((P 'setup' 'run aborted: robocopy exit code 8' -Abort)); StoppedIn = 'setup' }; tail = (New-StepTails (Get-StepIdRange 1 17) 'COULD-NOT-RUN' @{ 'setup' = 'FAIL' }) },
-    @{ name = 'steps: the limit screen in step 12'; facts = @{ Entered = (Get-StepIdRange 1 12); StoppedIn = '12'; NotApplicable = $limitText }; tail = (New-StepTails (Get-StepIdRange 12 17) 'NOT-APPLICABLE limit') },
-    @{ name = 'steps: no session in step 1'; facts = @{ Entered = @('1'); StoppedIn = '1'; NotApplicable = 'no Netflix session in profiles\netflix: the copy shows the login page' }; tail = (New-StepTails (Get-StepIdRange 1 17) 'NOT-APPLICABLE no-session') },
-    @{ name = 'steps: another not applicable stop'; facts = @{ Entered = (Get-StepIdRange 1 3); StoppedIn = '3'; NotApplicable = 'no card inside the screen within 60 s' }; tail = (New-StepTails (Get-StepIdRange 3 17) 'NOT-APPLICABLE') },
-    @{ name = 'steps: a problem before a limit in the same step'; facts = @{ Entered = (Get-StepIdRange 1 12); StoppedIn = '12'; NotApplicable = $limitText; Problems = @((P '12' 'error-screen: no ring')) }; tail = (New-StepTails (Get-StepIdRange 13 17) 'NOT-APPLICABLE limit' @{ '12' = 'FAIL' }) },
+    @{ name = 'steps: run aborted in step 4'; facts = @{ Entered = (Get-StepIdRange 1 4); Problems = @((P '4' 'run aborted: no cards' -Abort)); StoppedIn = '4' }; tail = (New-StepTails (Get-StepIdRange 5 17) 'FAIL' @{ '4' = 'FAIL' }) },
+    @{ name = 'steps: run aborted in setup'; facts = @{ Entered = @(); Problems = @((P 'setup' 'run aborted: robocopy exit code 8' -Abort)); StoppedIn = 'setup' }; tail = (New-StepTails (Get-StepIdRange 1 17) 'FAIL' @{ 'setup' = 'FAIL' }) },
+    @{ name = 'steps: the limit screen in step 12'; facts = @{ Entered = (Get-StepIdRange 1 12); StoppedIn = '12'; NotApplicable = $limitText }; tail = (New-StepTails (Get-StepIdRange 12 17) 'COULD-NOT-RUN limit') },
+    @{ name = 'steps: no session in step 1'; facts = @{ Entered = @('1'); StoppedIn = '1'; NotApplicable = 'no Netflix session in profiles\netflix: the copy shows the login page' }; tail = (New-StepTails (Get-StepIdRange 1 17) 'COULD-NOT-RUN no-session') },
+    @{ name = 'steps: another not applicable stop'; facts = @{ Entered = (Get-StepIdRange 1 3); StoppedIn = '3'; NotApplicable = 'no card inside the screen within 60 s' }; tail = (New-StepTails (Get-StepIdRange 3 17) 'FAIL') },
+    @{ name = 'steps: no pageHello in step 1'; facts = @{ Entered = @('1'); StoppedIn = '1'; NotApplicable = 'no pageHello within 30s: the page state is unreadable' }; tail = (New-StepTails (Get-StepIdRange 1 17) 'FAIL') },
+    @{ name = 'steps: a problem before a limit in the same step'; facts = @{ Entered = (Get-StepIdRange 1 12); StoppedIn = '12'; NotApplicable = $limitText; Problems = @((P '12' 'error-screen: no ring')) }; tail = (New-StepTails (Get-StepIdRange 13 17) 'COULD-NOT-RUN limit' @{ '12' = 'FAIL' }) },
     @{ name = 'steps: a cleanup problem'; facts = @{ Problems = @((P 'cleanup' 'cleanup: access denied')) }; tail = @{ 'cleanup' = 'FAIL' } },
     @{ name = 'steps: an end problem'; facts = @{ Problems = @((P 'end' 'measurements.jsonl: a 26-character identifier')) }; tail = @{ 'end' = 'FAIL' } },
     @{ name = 'steps: a problem outside every step'; facts = @{ Problems = @((P 'x' 'a problem of no step')) }; default = 'FAIL'; tail = @{} },
     @{ name = 'steps: could not run, lock'; facts = @{ CouldNotRun = $true; Reason = 'lock' }; default = 'COULD-NOT-RUN lock'; tail = @{} },
     @{ name = 'steps: could not run, busy'; facts = @{ CouldNotRun = $true; Reason = 'busy' }; default = 'COULD-NOT-RUN busy'; tail = @{} },
-    @{ name = 'steps: could not run, no reason'; facts = @{ CouldNotRun = $true; Reason = '' }; default = 'COULD-NOT-RUN'; tail = @{} }
+    @{ name = 'steps: could not run, no reason'; facts = @{ CouldNotRun = $true; Reason = '' }; default = 'FAIL'; tail = @{} }
 )
 foreach ($sc in $stepCases) {
     $detail = ''
@@ -684,13 +686,13 @@ try {
     $callText = $writeCalls[0].Extent.Text
     $callLines = { @(& { . ([scriptblock]::Create($callText)) } 6>&1 | ForEach-Object { [string]$_ }) }
     $found = New-Object System.Collections.Generic.List[string]
-    # A run that aborted in step 6 after a problem: the first steps pass, step 6 fails, the others did not run.
+    # A run that aborted in step 6 after a problem: the first steps pass, step 6 fails, the others did not run and fail with it (no stop text, no reason).
     Reset-Recording
     foreach ($stepId in (Get-StepIdRange 1 6)) { Enter-Step -Id $stepId -Title 'a step' }
     Problem 'x'
     . $catchRun
     $lines = @(& $callLines)
-    $want = @(foreach ($stepId in $Steps) { if ($stepId -cmatch '^\d+$' -and [int]$stepId -ge 7) { "STEP $stepId COULD-NOT-RUN" } elseif ($stepId -ceq '6') { "STEP $stepId FAIL" } else { "STEP $stepId PASS" } })
+    $want = @(foreach ($stepId in $Steps) { if ($stepId -cmatch '^\d+$' -and [int]$stepId -ge 7) { "STEP $stepId FAIL" } elseif ($stepId -ceq '6') { "STEP $stepId FAIL" } else { "STEP $stepId PASS" } })
     $problemsFound = @(Get-StepLineProblems -Lines $lines -Steps $Steps)
     if ($problemsFound.Count -gt 0 -or ($lines -join "`n") -cne ($want -join "`n")) { $found.Add("aborted run: STEP lines [$($lines -join ' | ')], expected [$($want -join ' | ')], problems [$($problemsFound -join ' | ')]") }
     # Each gap fact of the call reaches its own step, one fact at a time (a swapped name would show here): 2, 14, 15 and 17.
@@ -714,7 +716,7 @@ try {
     $script:stoppedIn = '12'
     $script:notApplicable = $limitText
     $lines = @(& $callLines)
-    $want = @(foreach ($stepId in $Steps) { if ($stepId -cmatch '^\d+$' -and [int]$stepId -ge 12) { "STEP $stepId NOT-APPLICABLE limit" } else { "STEP $stepId PASS" } })
+    $want = @(foreach ($stepId in $Steps) { if ($stepId -cmatch '^\d+$' -and [int]$stepId -ge 12) { "STEP $stepId COULD-NOT-RUN limit" } else { "STEP $stepId PASS" } })
     if (($lines -join "`n") -cne ($want -join "`n")) { $found.Add("limit run: STEP lines [$($lines -join ' | ')], expected [$($want -join ' | ')]") }
     Report -Name 'record-steps' -Ok ($found.Count -eq 0) -Detail ($found -join '; ')
 }
