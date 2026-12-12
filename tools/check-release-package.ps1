@@ -31,7 +31,7 @@
     `SELFTEST PASS: <n> cases`. The sixteen cases of the steps 2 and 3 of the map are named in `tools/coverage-map.json` by these lines.
 
     -SelfTest needs no package and no app: the `.sha256` format (good, upper-case hex, a wrong name, two lines, a BOM, CRLF, empty, a
-    wrong hash) and the list of zip entries (complete, no page/runtime.js, a '\' in a name) run on synthetic data. The nine cases
+    wrong hash) and the list of zip entries (complete, no page/runtime.js, a '\' in a name) run on synthetic data. The eighteen cases
     `steps: ...` run the whole live run (Invoke-ReleaseCheck) on fake facts (the -Io seam, no file, no process): they check the exit
     code and exactly one STEP line for each step and no other, and that the counter (Get-StepLineProblems) finds a missing, a double,
     an undeclared and a bad STEP line.
@@ -378,7 +378,8 @@ function Invoke-SelfTest {
         if ((@($fake.Keys | Sort-Object) -join ',') -cne $realKeys) { throw "New-FakeIo members [$(@($fake.Keys | Sort-Object) -join ',')] differ from New-ReleaseCheckIo [$realKeys]" }
         foreach ($key in $Override.Keys) { if (-not $fake.ContainsKey($key)) { throw "New-FakeIo: -Override has the unknown member '$key'" } }
         foreach ($key in $Override.Keys) { $fake[$key] = $Override[$key] }
-        foreach ($key in @($fake.Keys)) { $fake[$key] = $fake[$key].GetNewClosure() }
+        # A block of -Override is closed by its caller (it holds the caller's variables); closing it again here would drop them.
+        foreach ($key in @($fake.Keys)) { if (-not $Override.ContainsKey($key)) { $fake[$key] = $fake[$key].GetNewClosure() } }
         return $fake
     }
     function Invoke-FakeRun {
@@ -393,14 +394,17 @@ function Invoke-SelfTest {
     }
     function Assert-Steps {
         # The result of each step, the exit code, the VERDICT line (its start), and the counter finds nothing wrong. The STEP lines come before VERDICT.
-        param([string]$Name, [object]$Run, [int]$Code, [string[]]$Results, [string]$Verdict, [string]$Stopped = '')
+        param([string]$Name, [object]$Run, [int]$Code, [string[]]$Results, [string]$Verdict, [string]$Stopped = '', [string[]]$Problem = @(), [bool]$Extra = $true, [string]$ExtraDetail = '')
         $want = @(for ($i = 0; $i -lt $Steps.Count; $i++) { 'STEP {0} {1}' -f $Steps[$i], $Results[$i] })
         $got = @($Run.Lines | Where-Object { $_.StartsWith('STEP ') })
         $verdictAt = [array]::FindIndex([string[]]$Run.Lines, [Predicate[string]]{ param($l) $l.StartsWith('VERDICT') })
         $lastStepAt = [array]::FindLastIndex([string[]]$Run.Lines, [Predicate[string]]{ param($l) $l.StartsWith('STEP ') })
         $counter = @(Get-StepLineProblems -Lines $Run.Lines -Steps $Steps)
         $stoppedOk = ($Stopped.Length -eq 0) -or (@($Run.Lines | Where-Object { $_.StartsWith($Stopped) }).Count -eq 1)
-        Assert-Case $Name ($Run.Code -eq $Code -and ($got -join ' | ') -ceq ($want -join ' | ') -and $verdictAt -ge 0 -and $lastStepAt -lt $verdictAt -and $Run.Lines[$verdictAt].StartsWith($Verdict) -and $counter.Count -eq 0 -and $stoppedOk) "code $($Run.Code), steps [$($got -join ' | ')], counter [$($counter -join ' | ')], lines [$($Run.Lines -join ' / ')]"
+        # -Problem: one fragment for each line `  PROBLEM:`, in order; no fragment means that the lines are not looked at. -Extra is one more fact that the case needs.
+        $problemLines = @($Run.Lines | Where-Object { $_.StartsWith('  PROBLEM:') })
+        $problemOk = ($Problem.Count -eq 0) -or ($problemLines.Count -eq $Problem.Count -and @(0..($Problem.Count - 1) | Where-Object { -not $problemLines[$_].Contains($Problem[$_]) }).Count -eq 0)
+        Assert-Case $Name ($Run.Code -eq $Code -and ($got -join ' | ') -ceq ($want -join ' | ') -and $verdictAt -ge 0 -and $lastStepAt -lt $verdictAt -and $Run.Lines[$verdictAt].StartsWith($Verdict) -and $counter.Count -eq 0 -and $stoppedOk -and $problemOk -and $Extra) "code $($Run.Code), steps [$($got -join ' | ')], counter [$($counter -join ' | ')], problems [$($problemLines -join ' | ')], $ExtraDetail, lines [$($Run.Lines -join ' / ')]"
     }
     $allPass = @('PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS')
     $noRun = @('COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN')
@@ -415,6 +419,38 @@ function Invoke-SelfTest {
     Assert-Steps 'steps: no dotnet' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ HasDotnet = { $false } }) 2 $noRun 'VERDICT could not run: '
     Assert-Steps 'steps: no zip at -Zip' (Invoke-FakeRun -RunVersion '1.2.3' -RunZip 'C:\fake\none.zip' -Override @{ FileExists = { param($Path) $false } }) 2 $noRun 'VERDICT could not run: '
     Assert-Steps 'steps: bad version' (Invoke-FakeRun -RunVersion 'v1.2') 2 $noRun 'VERDICT could not run: '
+    # Ticket 5.7 (DW-455, D1 of plan 3.2): steps 4-6 fail on the facts that break them, and step 6 gets the pid and the start of the run.
+    # -Problem names a fragment for each `  PROBLEM:` line, so a case fails when the wrong problem is reported or an extra one appears.
+    $step4Fails = @('PASS', 'PASS', 'PASS', 'FAIL', 'PASS', 'PASS')
+    Assert-Steps 'steps: step 4 fails on a wrong ProductVersion' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ GetVersionInfo = { param($Exe) [pscustomobject]@{ ProductVersion = '1.2.4'; FileVersion = '1.2.3.0' } } }) 1 $step4Fails 'VERDICT FAIL' -Problem @("ProductVersion '1.2.4', expected '1.2.3'")
+    Assert-Steps 'steps: step 4 fails on a FileVersion that is not a number' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ GetVersionInfo = { param($Exe) [pscustomobject]@{ ProductVersion = '1.2.3'; FileVersion = 'abc' } } }) 1 $step4Fails 'VERDICT FAIL' -Problem @("FileVersion 'abc' is not a version number")
+    Assert-Steps 'steps: step 4 fails on a FileVersion of another version' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ GetVersionInfo = { param($Exe) [pscustomobject]@{ ProductVersion = '1.2.3'; FileVersion = '1.3.3.0' } } }) 1 $step4Fails 'VERDICT FAIL' -Problem @("FileVersion '1.3.3.0' does not start with 1.2.3")
+
+    # No exe after unpacking: steps 4 and 5 fail with one problem each, and step 6 has no pid, so the log is not read.
+    $logCalls = New-Object System.Collections.Generic.List[object]
+    $noExeRun = Invoke-FakeRun -RunVersion '1.2.3' -Override @{
+        FileExists     = { param($Path) -not ([string]$Path).EndsWith('MediaStation.exe') }
+        GetLogProblems = { param($LogsDir, $Since, $Pids) $logCalls.Add($Pids); @() }.GetNewClosure()
+    }
+    Assert-Steps 'steps: no exe after unpacking fails steps 4 and 5' $noExeRun 1 @('PASS', 'PASS', 'PASS', 'FAIL', 'FAIL', 'PASS') 'VERDICT FAIL' -Problem @('no MediaStation.exe after unpacking', 'no MediaStation.exe to run') -Extra ($logCalls.Count -eq 0) -ExtraDetail "GetLogProblems was called $($logCalls.Count) times"
+
+    $step5Fails = @('PASS', 'PASS', 'PASS', 'PASS', 'FAIL', 'PASS')
+    Assert-Steps 'steps: step 5 fails on a --version timeout' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ RunVersion = { param($Exe, $WorkDir) [pscustomobject]@{ Pid = 4242; TimedOut = $true; ExitCode = $null; Stdout = ''; Stderr = '' } } }) 1 $step5Fails 'VERDICT FAIL' -Problem @('--version did not end within 30 s')
+    Assert-Steps 'steps: step 5 fails on a --version exit code' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ RunVersion = { param($Exe, $WorkDir) [pscustomobject]@{ Pid = 4242; TimedOut = $false; ExitCode = 3; Stdout = "1.2.3`r`n"; Stderr = 'boom' } } }) 1 $step5Fails 'VERDICT FAIL' -Problem @('--version exit code 3, expected 0')
+    Assert-Steps 'steps: step 5 fails on a wrong --version output' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ RunVersion = { param($Exe, $WorkDir) [pscustomobject]@{ Pid = 4242; TimedOut = $false; ExitCode = 0; Stdout = "1.2.4`r`n"; Stderr = '' } } }) 1 $step5Fails 'VERDICT FAIL' -Problem @("--version printed '1.2.4', expected '1.2.3'")
+
+    Assert-Steps 'steps: step 6 fails on a log problem' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ GetLogProblems = { param($LogsDir, $Since, $Pids) @('a start entry of pid 4242') } }) 1 @('PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'FAIL') 'VERDICT FAIL' -Problem @('a start entry of pid 4242')
+
+    # Step 6 reads the log once, for the pid that --version had, from five seconds before the run began.
+    $logArgs = New-Object System.Collections.Generic.List[object]
+    $beforeRun = [DateTimeOffset]::UtcNow
+    $pidRun = Invoke-FakeRun -RunVersion '1.2.3' -Override @{
+        RunVersion     = { param($Exe, $WorkDir) [pscustomobject]@{ Pid = 5151; TimedOut = $false; ExitCode = 0; Stdout = "1.2.3`r`n"; Stderr = '' } }
+        GetLogProblems = { param($LogsDir, $Since, $Pids) $logArgs.Add([pscustomobject]@{ LogsDir = $LogsDir; Since = $Since; Pids = @($Pids) }); @() }.GetNewClosure()
+    }
+    $sinceOk = $false
+    if ($logArgs.Count -eq 1) { $sinceOk = ($logArgs[0].Since -is [DateTimeOffset]) -and $logArgs[0].Since -ge $beforeRun.AddSeconds(-6) -and $logArgs[0].Since -le $beforeRun }
+    Assert-Steps 'steps: step 6 reads the log for the pid of --version since the run began' $pidRun 0 $allPass 'VERDICT PASS' -Extra ($logArgs.Count -eq 1 -and $logArgs[0].Pids.Count -eq 1 -and $logArgs[0].Pids[0] -eq 5151 -and $logArgs[0].LogsDir -ceq 'C:\fake\logs' -and $sinceOk) -ExtraDetail "calls $($logArgs.Count), pids [$(if ($logArgs.Count -gt 0) { $logArgs[0].Pids -join ',' })], since $(if ($logArgs.Count -gt 0) { $logArgs[0].Since })"
 
     # The counter must see each way a run can go wrong: a missing line, a double line, a line of a step that is not declared, a bad line.
     $badRuns = @{
