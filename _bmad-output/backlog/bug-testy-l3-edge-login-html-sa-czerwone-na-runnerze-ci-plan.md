@@ -3,7 +3,7 @@ title: 'Testy L3 login.html przesuwają zegar strony względem chwili zatrzymani
 type: bugfix
 ticket: '36'
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: '35b4ee526fd77659590cdd5a2db1308db819dc57'
 route: full
 route_source: pinned
@@ -157,4 +157,37 @@ Maszyna: ALDER. Każdy pełny bieg testów: cały wynik do `%TEMP%\mediastation-
 
 ## Auto Run Result
 
-Plan stage (2026-12-12, ALDER, Edge 159.0.4402.55): plan napisany, bez zmian kodu. Biegi testów (sonda na `35b4ee52`): `%TEMP%\mediastation-briefs\backlog-36-plan-test-1.log` (`npx vitest run --config vitest.edge.config.ts page/edge/zz-probe-b36.edge.test.ts`, exit 0, 5 zielonych, 0 czerwonych: pomiar), `%TEMP%\mediastation-briefs\backlog-36-plan-test-2.log` (ta sama komenda z `-t forced`, exit 0, 2 zielone, 0 czerwonych; przypadek starego celu łapie i loguje błąd z CI, przypadek nowego celu dostaje `error`). Sonda: `%TEMP%\mediastation-briefs\backlog-36-probe.edge.test.ts` (poza repo, nie commitowana). Logi CI: `%TEMP%\mediastation-briefs\backlog-36-ci\attempt-1.log`, `attempt-2.log`.
+Dev stage (2026-12-12, ALDER, board `B760 Pro RS/D4`, Edge 159.0.4402.55). Final status `built`; `followup_review_recommended: false` (0 patched entries of `high`, 0 of `medium`; 3 patched `low`, all in the DW file).
+
+**Zmiana.** Przyczyna 1 (`login.html`): test przesuwał zegar strony do stałych 11 000 ms, a termin 10 s startuje przy pierwszym sprawdzeniu ekranu, które na wolnej maszynie przychodzi po 1 000 ms zegara strony. Teraz `holdPageClock` zatrzymuje zegar po `hello`, a cel to `held + SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS + 1 000`. Przyczyna 2 (`cdp timeout: Page.navigate`) nie ma dowodu w logu i nie da się jej odtworzyć: wpis DW-NEW-backlog-36-1, bez zmiany kodu.
+
+**Pliki.**
+- `web/page/edge/page-steps.ts` — nowa `holdPageClock`.
+- `web/page/edge/netflix-browsing.edge.test.ts` — `start` z `edit`, `startLogin`, cel względem `held`, nowy przypadek „comes late” (strona blokuje wątek 1,5 s), usunięte `AFTER_TERM_MS`; 4 nazwy i asercje o produkcie bez zmian.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — DW-NEW-backlog-36-1.
+- Ten plan.
+
+**Commity.** `feca4da1` (kod i DW-1), `4c9b4ea6` (notatki planu), `4d78bc9e` (triage review, usunięty zdublowany wpis).
+
+**Review (thorough, 4 soczewki).** 14 ustaleń; 3 patche `low` (wpis DW powtarzający DW-484 usunięty, format pliku DW), reszta odrzucona z uzasadnieniem w Review Triage Log. Odroczone: DW-NEW-backlog-36-1 (medium).
+
+**Residual risks.**
+- Pod obciążeniem 20 procesów CPU 2 z 10 biegów V3/V4 padły na `Edge cleanup failed: the Edge process <pid> did not exit` (w `afterEach`, ciało przypadku zielone); to istniejący DW-484, nie przyczyna 1 ani 2. Kryterium 2 „zielone w każdym biegu pod obciążeniem” nie jest więc w pełni spełnione; decyzja do Ticket Lead.
+- Przyczyna 2 (`Page.navigate`) zostaje nienaprawiona i niewidoczna w logu CI (DW-NEW-backlog-36-1).
+- Dowód na runnerze: bieg CI po merge (Program Lead).
+
+## Verification record (dev stage, ALDER)
+
+Wszystkie punkty żywe: `not-applicable`, powód `live checks off`.
+
+| Komenda | Commit | Exit | Wynik |
+|---|---|---|---|
+| V1 `npm run contracts`, `build:page`, `build:shell` (`backlog-36-dev-v1.log`) | `35b4ee52` + zmiana testu | 0, 0, 0 | zielone |
+| V2 przed poprawką: `npx vitest run --config vitest.edge.config.ts page/edge/netflix-browsing.edge.test.ts -t "comes late"` (`backlog-36-dev-test-1.log`) | pracujące drzewo na starym celu | 1 | 1 czerwony: `L3 browsing: login.html > reports the screen error after the term also when the first screen check of the runtime comes late`, `no page message for the predicate in 15000 ms; got: hello` |
+| V2 po poprawce, ta sama komenda (`backlog-36-dev-test-2.log`); `npx tsc -p tsconfig.edge.json --noEmit` | pracujące drzewo, potem `feca4da1` | 0; 0 | 1 zielony; tsc czysty |
+| V3 i V4 bez obciążenia, 5 razy każdy (`backlog-36-dev-test-3.log`) | `feca4da1` | 0 ×10 | login 5 zielonych, watch 3 zielone, w każdym biegu |
+| V3 i V4 pod obciążeniem 20 procesów, mutex `Local\MediaStation.Gate` (`backlog-36-dev-test-4.log`) | `feca4da1` | 0 ×8, 1 ×2 | czerwone: login bieg 3 (2 przypadki: „puts the ring on the continue button after the term…”, „answers none to the arrows…”) i watch bieg 3 („moves the ring to the bar on down and back to the same prompt on Back”), wszystkie `Edge cleanup failed … did not exit` = DW-484 |
+| V5 `npm run test:edge` | `4d78bc9e` | 0 | jako krok `npm-test-edge` bramki (144,0 s), 0 czerwonych |
+| V6 `git diff 35b4ee52 --stat -- .github tools web/page/runtime web/page/drivers` | `4d78bc9e` | 0 | pusty |
+| V7 `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-36` (`backlog-36-dev-gate.log`) | `4d78bc9e` | 0 | `GATE PASS`; `npm-test-edge` PASS, `coverage-map` PASS (`MAP covered=33 live-only=252 gap=0`), `dotnet-test` PASS |
+| `dotnet test --filter "Category!=Desktop"` | — | — | w bramce (`dotnet-test` PASS); diff nie dotyka .NET |
