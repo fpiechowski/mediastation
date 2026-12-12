@@ -832,6 +832,7 @@ public class MoonlightHostTests
 
         throw new FileNotFoundException("MediaStation.slnx not found above the test binaries");
     }
+
     private static readonly DateTimeOffset Time0 = new(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]

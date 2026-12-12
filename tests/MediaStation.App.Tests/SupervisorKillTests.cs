@@ -263,6 +263,7 @@ public class SupervisorKillTests
         Assert.Null(OpenOwnProcess(pid, exe, DateTimeOffset.UtcNow.AddHours(1)));
         Assert.Null(OpenOwnProcess(-1, exe, DateTimeOffset.UtcNow.AddDays(-1)));
     }
+
     private static void DeleteFolder(string folder)
     {
         try
