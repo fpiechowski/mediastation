@@ -15,8 +15,9 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fixtureCase, fixtureSuite } from './fixture-cases';
 import { fixtureSource, launchEdge, type EdgeRun } from './harness';
+import { SCREEN_CHECK_MS, UNRECOGNIZED_AFTER_MS } from '../runtime/screen';
 import { CARD, listedScreen, startUrl, screenOf, describeRing, expectRing, key, countOf } from './netflix-cases';
-import { act, advancePageClock, back, messagesOf, ringInWindow, ringState, waitAnimationsAtRest, type RingProbe } from './page-steps';
+import { act, advancePageClock, back, holdPageClock, messagesOf, ringInWindow, ringState, waitAnimationsAtRest, type RingProbe } from './page-steps';
 
 // The selectors of the driver that a case stands on (`web/page/drivers/netflix/driver.ts`).
 const NAV = '[data-uia="navigation"]';
@@ -60,10 +61,13 @@ afterEach(async () => {
   }
 });
 
-/** Starts Edge, opens the fixture and waits for the `hello` of the page. The screen is not awaited: `login` has none until its term. */
-async function start(file: string, url?: string): Promise<EdgeRun> {
+/**
+ * Starts Edge, opens the fixture and waits for the `hello` of the page. The screen is not awaited: `login` has none until its term.
+ * `edit` changes the text of the fixture before it is served.
+ */
+async function start(file: string, url?: string, edit?: (html: string) => string): Promise<EdgeRun> {
   run = await launchEdge({ tempRoot: newRoot() });
-  await run.openFixture({ driver: 'netflix', file, url });
+  await run.openFixture({ driver: 'netflix', file, url, edit });
   await run.waitMessage((message) => message.type === 'hello');
   return run;
 }
@@ -481,21 +485,32 @@ fixtureSuite(['search.html'], 'L3 browsing: search.html', () => {
 
 // --- login ---------------------------------------------------------------------------------------------------------------------------------
 
-// The page that no driver selector recognises reports `error` 10 s after the start of its runtime (`UNRECOGNIZED_AFTER_MS`, DW-463). The cases
-// do not wait 10 s of the wall: they move the clock of the page by the virtual time policy, to 9.5 s (nothing reported) and to 11 s (reported).
+// The page that no driver selector recognises reports `error` 10 s after its first screen check that finds no screen (`UNRECOGNIZED_AFTER_MS`,
+// DW-463). That check comes `SCREEN_CHECK_MS` after the start of the runtime, and on a slow machine the start comes late on the clock of the
+// page. The cases do not wait 10 s of the wall: they stop the clock of the page after `hello` (`held`) and move it by the virtual time policy.
+// The runtime sent `hello` before `held`, so the term starts at `held + SCREEN_CHECK_MS` at the latest. The target after the term is that
+// moment, `UNRECOGNIZED_AFTER_MS` and a margin of 1 s; it does not depend on the speed of the machine. The term does not start before 100 ms
+// (the first check), so nothing is reported before 10.1 s and the target before the term stays at 9.5 s.
 // The clock stays in the Edge of the case, so each `login` case has its own Edge.
 const BEFORE_TERM_MS = 9_500;
-const AFTER_TERM_MS = 11_000;
+const TERM_MARGIN_MS = 1_000;
+const LATE_START_MS = 1_500;
 
 fixtureSuite(['login.html'], 'L3 browsing: login.html', () => {
   const loginUrl = (): string => new URL('/login', startUrl()).href;
+  // Opens the fixture, stops the clock of the page and gives the target of the clock that is past the term, from the value that it stopped at.
+  const startLogin = async (edit?: (html: string) => string): Promise<{ current: EdgeRun; held: number; afterTermMs: number }> => {
+    const current = await start('login.html', loginUrl(), edit);
+    const held = await holdPageClock(current);
+    return { current, held, afterTermMs: Math.ceil(held) + SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS + TERM_MARGIN_MS };
+  };
 
   fixtureCase(['login.html'], 'reports the screen error as a root screen only after the term of 10 s of the page clock', async () => {
-    const current = await start('login.html', loginUrl());
+    const { current, afterTermMs } = await startLogin();
     await advancePageClock(current, BEFORE_TERM_MS);
     expect(messagesOf(current, 'screen'), 'no screen before the term').toEqual([]);
 
-    await advancePageClock(current, AFTER_TERM_MS);
+    await advancePageClock(current, afterTermMs);
     const screen = await screenOf(current);
     expect(screen.name).toBe(listedScreen('login.html'));
     expect(screen).toEqual({ name: 'error', root: true });
@@ -503,12 +518,12 @@ fixtureSuite(['login.html'], 'L3 browsing: login.html', () => {
   });
 
   fixtureCase(['login.html'], 'puts the ring on the continue button after the term with no key and has none before it', async () => {
-    const current = await start('login.html', loginUrl());
+    const { current, afterTermMs } = await startLogin();
     await advancePageClock(current, BEFORE_TERM_MS);
     const before = await ringState(current, { selectors: { action: CONTINUE } });
     expect(before.count, describeRing(before)).toBe(0);
 
-    await advancePageClock(current, AFTER_TERM_MS);
+    await advancePageClock(current, afterTermMs);
     await screenOf(current);
     const after = await ringState(current, { selectors: { action: CONTINUE } });
     expectRing(after, 'action');
@@ -517,7 +532,7 @@ fixtureSuite(['login.html'], 'L3 browsing: login.html', () => {
 
   fixtureCase(['login.html'], 'answers none to the arrows before the term and after it, and keeps the ring after it', async () => {
     const probe: RingProbe = { selectors: { action: CONTINUE } };
-    const current = await start('login.html', loginUrl());
+    const { current, afterTermMs } = await startLogin();
     await advancePageClock(current, BEFORE_TERM_MS);
     for (const name of ['up', 'down', 'left', 'right']) {
       const stood = await key(current, name, probe);
@@ -525,7 +540,7 @@ fixtureSuite(['login.html'], 'L3 browsing: login.html', () => {
       expect(stood.ring.count, `${name}: ${describeRing(stood.ring)}`).toBe(0);
     }
 
-    await advancePageClock(current, AFTER_TERM_MS);
+    await advancePageClock(current, afterTermMs);
     await screenOf(current);
     const ringed = await ringState(current, probe);
     expectRing(ringed, 'action');
@@ -538,13 +553,30 @@ fixtureSuite(['login.html'], 'L3 browsing: login.html', () => {
   });
 
   fixtureCase(['login.html'], 'does not handle Back before the term and after it', async () => {
-    const current = await start('login.html', loginUrl());
+    const { current, afterTermMs } = await startLogin();
     await advancePageClock(current, BEFORE_TERM_MS);
     expect((await back(current)).handled).toBe(false);
 
-    await advancePageClock(current, AFTER_TERM_MS);
+    await advancePageClock(current, afterTermMs);
     await screenOf(current);
     expect((await back(current)).handled).toBe(false);
+    expect(current.errors).toEqual([]);
+  });
+
+  // The fixture blocks the thread of the page for 1.5 s before its body, so the first screen check of the runtime, and the term that it
+  // starts, come late on the clock of the page. A target of a fixed 11 s misses that term; the case fails on it with no page message.
+  fixtureCase(['login.html'], 'reports the screen error after the term also when the first screen check of the runtime comes late', async () => {
+    const { current, held, afterTermMs } = await startLogin((html) => {
+      if (!/<body/i.test(html)) throw new Error('login.html has no body');
+      return html.replace(/<body/i, `<script>{const t=performance.now();while(performance.now()-t<${LATE_START_MS}){}}</script><body`);
+    });
+    expect(held, 'the page started late').toBeGreaterThanOrEqual(LATE_START_MS);
+    await advancePageClock(current, BEFORE_TERM_MS);
+    expect(messagesOf(current, 'screen'), 'no screen before the term').toEqual([]);
+
+    await advancePageClock(current, afterTermMs);
+    const screen = await screenOf(current);
+    expect(screen).toEqual({ name: 'error', root: true });
     expect(current.errors).toEqual([]);
   });
 });
