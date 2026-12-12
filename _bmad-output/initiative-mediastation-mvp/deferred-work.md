@@ -5178,7 +5178,7 @@ severity: medium
 reason: `SupervisorStandIn` buduje własne `SupervisorPorts` i woła `new SuperviseMode.ProcessChildLauncher(supervisorPid)`; `SuperviseMode.Start` nie biegnie w teście. Zmiana w `Start` (opakowanie launchera, np. kill-on-close job, albo inny pid) zostawia test zielony; tylko zmiana wewnątrz `ProcessChildLauncher` albo `CreateStartInfo` go czerwieni (mutacja M2 tego ticketu). `SuperviseModeSourceTests` czyta `SuperviseMode.cs` jako tekst, ale nie sprawdza pierwszego portu. Naprawa: test źródłowy, że wywołanie `new SupervisorPorts(` zaczyna się od `new ProcessChildLauncher(supervisorPid),` i że jest `var supervisorPid = Environment.ProcessId;`.
 owner: backlog
 status: open
-### DW-NEW-5.10-1: Dwa niestabilne czerwone testy w jednej bramce (ticket 5.10, bramka 2), zielone przy powtórzeniu.
+### DW-489: Dwa niestabilne czerwone testy w jednej bramce (ticket 5.10, bramka 2), zielone przy powtórzeniu.
 origin: ticket 5.10 (Ticket Lead, z handoffu Dev), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit...`; `tools/check-checks-module.ps1` przypadek `[7] fetch-interceptor-live-body-file-answers`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-installscripttests-nie-dotyka-prawdziwych-danych-ani-zadan-r-plan.md`
