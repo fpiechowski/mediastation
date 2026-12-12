@@ -3,14 +3,14 @@ title: 'Prawdziwy proces potomny: ProcessExited i usunięcie __COMPAT_LAYER'
 type: feature
 ticket: '4'
 created: '2026-12-12'
-status: ready-for-dev
+status: in-review
 baseline_revision: 'd0cf79d99a80c3ef82dcbd3a26b3872ac0181502'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -73,13 +73,13 @@ Maszyna planu: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`), baza `d0cf79d99a80
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.Core.Tests/Win32ProcessSnapshotDouble.cs` -- dubler `Win32ProcessSnapshot` (ta sama przestrzeń nazw i sygnatura), `ParentMap()` rzuca `NotSupportedException`; `<summary>` po angielsku: tylko po to, żeby `BrowserProcess.cs` kompilował się bez CsWin32; testy nie chodzą po drzewie procesów.
-- [ ] `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` -- linki `BrowserProcess.cs` i `SystemHostProcess.cs` (Code Map).
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs` -- parametr opcjonalny `launcher` w `Harness` (Code Map).
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.RealProcess.cs` -- `[Fact] The_exit_watcher_reports_a_killed_real_child_and_j4_restarts_the_tile_with_prepare_close_dropped_no_session` (wiersz (a)) i prywatny uruchamiacz testowy (zapisuje każdy `Process`, zabija wszystkie w `finally`); `<summary>` po angielsku (krok P7, AD-14) -- zamyka `restart#P7`.
-- [ ] `tests/MediaStation.Core.Tests/BrowserProcessLauncherTests.cs` -- kolekcja bez równoległości i `[Fact] The_launched_child_does_not_inherit_the_compat_layer_of_the_host_process` (wiersz (b), z kontrolą) -- zamyka `errors#A`.
-- [ ] `tools/coverage-map.json` -- dwie pozycje: `covered`, `tests` z jedną nazwą `dotnet:MediaStation.Core.Tests.<klasa>.<metoda>`, `reason` z Design Notes, bez `owner` i `run`.
-- [ ] `src/MediaStation.App/Hosts/Browser/BrowserProcess.cs` (M1) i `src/MediaStation.App/Hosts/Browser/BrowserHost.Launch.cs` (M2) -- mutacje tylko w kopii roboczej: po każdej bieg filtra z AC 1, zapis w `## Verification`; potem `git restore -- src` i `git diff --stat -- src` pusty.
+- [x] `tests/MediaStation.Core.Tests/Win32ProcessSnapshotDouble.cs` -- dubler `Win32ProcessSnapshot` (ta sama przestrzeń nazw i sygnatura), `ParentMap()` rzuca `NotSupportedException`; `<summary>` po angielsku: tylko po to, żeby `BrowserProcess.cs` kompilował się bez CsWin32; testy nie chodzą po drzewie procesów.
+- [x] `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` -- linki `BrowserProcess.cs` i `SystemHostProcess.cs` (Code Map).
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs` -- parametr opcjonalny `launcher` w `Harness` (Code Map).
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.RealProcess.cs` -- `[Fact] The_exit_watcher_reports_a_killed_real_child_and_j4_restarts_the_tile_with_prepare_close_dropped_no_session` (wiersz (a)) i prywatny uruchamiacz testowy (zapisuje każdy `Process`, zabija wszystkie w `finally`); `<summary>` po angielsku (krok P7, AD-14) -- zamyka `restart#P7`.
+- [x] `tests/MediaStation.Core.Tests/BrowserProcessLauncherTests.cs` -- kolekcja bez równoległości i `[Fact] The_launched_child_does_not_inherit_the_compat_layer_of_the_host_process` (wiersz (b), z kontrolą) -- zamyka `errors#A`.
+- [x] `tools/coverage-map.json` -- dwie pozycje: `covered`, `tests` z jedną nazwą `dotnet:MediaStation.Core.Tests.<klasa>.<metoda>`, `reason` z Design Notes, bez `owner` i `run`.
+- [x] `src/MediaStation.App/Hosts/Browser/BrowserProcess.cs` (M1) i `src/MediaStation.App/Hosts/Browser/BrowserHost.Launch.cs` (M2) -- mutacje tylko w kopii roboczej: po każdej bieg filtra z AC 1, zapis w `## Verification`; potem `git restore -- src` i `git diff --stat -- src` pusty.
 - [ ] ten plan, `## Verification` -- zapis każdej komendy: komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
 
 **Acceptance Criteria:**
@@ -92,9 +92,40 @@ Maszyna planu: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`), baza `d0cf79d99a80
 
 ## Implementation Notes
 
+Dev, 2026-12-12, ALDER (`B760 Pro RS/D4`), baza `d0cf79d99a80c3ef82dcbd3a26b3872ac0181502`. Kod zrobiony zgodnie z planem, bez zmian w `src/`.
+
+- `tests/MediaStation.Core.Tests/Win32ProcessSnapshotDouble.cs` (nowy): dubler `Win32ProcessSnapshot.ParentMap()` rzuca `NotSupportedException`.
+- `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj`: linki `BrowserProcess.cs` i `SystemHostProcess.cs` z komentarzem (ticket 5.4).
+- `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs`: parametr opcjonalny `IBrowserProcessLauncher? launcher = null` w `Harness`; host dostaje `launcher ?? Launcher`.
+- `tests/MediaStation.Core.Tests/BrowserHostTests.RealProcess.cs` (nowy): test (a) i prywatny `RealChildLauncher` (`ping.exe -n 600 127.0.0.1`, `CreateNoWindow`, wyjście przekierowane i opróżniane; zapisuje każdy `Process`; `KillAllAsync` w `finally`). Kafel dostaje okno dla każdego PID przez `findWindow`.
+- `tests/MediaStation.Core.Tests/BrowserProcessLauncherTests.cs` (nowy): kolekcja `CompatLayerEnvironment` z `DisableParallelization = true` i test (b) z kontrolą (`cmd.exe` przez zwykły `ProcessStartInfo` kończy się kodem 3; dziecko `ProcessBrowserLauncher` kodem 0); zmienna procesu wraca w `finally`.
+- `tools/coverage-map.json`: `restart#P7` i `errors#A` na `covered` z jedną nazwą testu i `reason` z Design Notes; bez `owner` i `run`.
+- Brak odroczeń `medium`/`high`: `deferred-work.md` bez zmian.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-12 — Review pass
+- verdicts: 16 findings — high 0, medium 0, low 12, false 4, maybe-false 0
+- findings:
+  - `[false]` `[reject]` Blind: `launched.KillTree()` w `finally` rzuca `NotSupportedException` przez dubler `ParentMap` — `SystemHostProcess.KillTree` woła tylko `Process.Kill(entireProcessTree: true)`, nie `ParentMap`.
+  - `[low]` `[reject]` Blind: uchwyty bez `Dispose`, ping zostaje po awarii testhostu — `SystemHostProcess` nigdy nie woła `Dispose`, więc `ObjectDisposedException` nie wystąpi; wyciek po zabiciu testhostu to `ping -n 600` (około 10 min); poprawka dodałaby straż bez częstego przypadku.
+  - `[low]` `[reject]` Blind: test (b) nie sprawdza reszty środowiska ani cytowania argumentów, `CreateNoWindow` — plan wymaga tylko braku `__COMPAT_LAYER` (AD-18); produkt bez `CreateNoWindow` jest decyzją planu (konsola procesu testu).
+  - `[low]` `[reject]` Blind: dubler `Win32ProcessSnapshot` może się rozjechać z prawdziwym typem — rozjazd sygnatury albo drugi typ w projekcie daje głośny błąd kompilacji.
+  - `[false]` `[reject]` Blind: `covered` bez `owner` i `run` ukrywa żywy check — `tools/coverage-map.schema.md` zakazuje `owner` i `run` przy `covered`; część żywą nazywa `reason` (AD-18).
+  - `[low]` `[reject]` Blind: kruche indeksy `h.Posted[2]` i dokładna lista stanów — ten sam wzór ma istniejąca teoria J4; lista stanów jest w macierzy I/O planu.
+  - `[low]` `[patch]` Edge: `KillAllAsync` łapie tylko `InvalidOperationException`, a anulowane czekanie zostawia późniejsze dzieci — poprawka: łapie też `Win32Exception`, a zabija wszystkie dzieci przed czekaniem.
+  - `[low]` `[patch]` Edge: kod wyjścia porównany z `first.ExitCode` z tego samego `Process` — poprawka: `Assert.NotEqual(0, first.ExitCode)` (zabite dziecko nie kończy się kodem 0).
+  - `[low]` `[reject]` Edge: wyjątek po `Process.Start` przed zapisem dziecka zostawia ping — `BeginOutputReadLine` po udanym starcie nie rzuca w tym teście; ping kończy się sam po około 10 min.
+  - `[low]` `[reject]` Edge: `finally` testu (b) nie czeka na zabite dzieci — sonda `cmd.exe` kończy się od razu; zabicie to tylko ścieżka awarii.
+  - `[low]` `[reject]` Edge: `Kill` w `finally` testu (b) może rzucić `Win32Exception` — dziecko jest już zakończone (`HasExited`), więc gałąź jest martwa w praktyce.
+  - `[low]` `[reject]` Edge: wątek tła wcześniejszego testu może wystartować dziecko, gdy zmienna jest ustawiona — kolekcja bez równoległości biegnie sama; teoretyczne.
+  - `[low]` `[reject]` Intent: test (a) startuje dziecko przez `RealChildLauncher`, nie przez `ProcessBrowserLauncher` — decyzja planu (Design Notes, 2026-12-12 (auto)); ścieżka obserwatora jest produkcyjna, a `ProcessBrowserLauncher` pokrywa test (b).
+  - `[low]` `[reject]` Intent: test (b) woła uruchamiacz bezpośrednio, nie przez `BrowserHost` — powierzchnia, na której produkt usuwa zmienną, jest właśnie `ProcessBrowserLauncher.Start`.
+  - `[false]` `[reject]` Intent: przypadek ujemny (b) tylko z inspekcji — mutacja M1 uruchomiona: test (b) czerwony, kod 2 (log `5.4-dev-test-2-M1.log`).
+  - `[false]` `[reject]` Intent: zmiany poza listą plików ticketu (`Support.cs`, dubler, link `SystemHostProcess.cs`) — wszystkie są w sekcji Boundaries planu.
+- Patch pass: dwie poprawki (Edge 1 i 2) w `BrowserHostTests.RealProcess.cs`; testy z AC 1 zielone po poprawce (log `5.4-dev-test-5.log`, kod 0, 2 passed).
 
 ## Design Notes
 

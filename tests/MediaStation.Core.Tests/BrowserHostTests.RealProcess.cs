@@ -43,6 +43,7 @@ public partial class BrowserHostTests
             var exited = Assert.Single(h.Log.Entries, e => e.Msg == "processExited");
             Assert.Equal(AppId, exited.Data!["appId"]);
             await first.WaitForExitAsync(Ct);
+            Assert.NotEqual(0, first.ExitCode);
             Assert.Equal(first.ExitCode, Assert.IsType<int>(exited.Data["exitCode"]));
             Assert.Equal(AppLifecycleState.Failed, pump.State);
 
@@ -132,6 +133,7 @@ public partial class BrowserHostTests
                 processes = _processes.ToArray();
             }
 
+            // Every child is killed first, so a cancelled wait cannot leave a later child alive.
             foreach (var process in processes)
             {
                 try
@@ -141,11 +143,14 @@ public partial class BrowserHostTests
                         process.Kill(entireProcessTree: true);
                     }
                 }
-                catch (InvalidOperationException)
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
                 {
-                    // The child has already exited.
+                    // The child has already exited or is exiting.
                 }
+            }
 
+            foreach (var process in processes)
+            {
                 await process.WaitForExitAsync(ct);
             }
         }
