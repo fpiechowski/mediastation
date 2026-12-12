@@ -1600,7 +1600,7 @@ function Complete-Step {
 # with -RequireReason or with $script:StepReasonRequired. Ticket 22 of epic-zywy-bieg-raz-na-epike turns it on by default and removes the last empty reasons.
 
 $script:StepResults = @('PASS', 'FAIL', 'NOT-APPLICABLE', 'COULD-NOT-RUN')
-$script:StepReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person')
+$script:StepReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person', 'not-selected')
 $script:StepReasonRequired = $false
 
 function Get-StepFieldProblems {
@@ -1674,6 +1674,8 @@ function Get-StopReason {
     # a machine that cannot do it gives NOT-APPLICABLE with no-hardware:<kind>; a product that did not give what the check waited for gives FAIL, with no reason.
     # A text that is not in the table gives FAIL, with no reason and a Message: no text gets a default reason. The first row that fits wins; the match is
     # ordinal and case-sensitive. NOT-APPLICABLE and COULD-NOT-RUN never come without a reason from this function.
+    # The last four rows are from ticket 6.22: a gate with too few tiles (no-profile), two texts of a content or time state the check does not choose (busy)
+    # and a foreground lock text of the Moonlight and keyboard checks (lock). The reason not-selected is never in this table: it comes from the parameters of the call.
     param([string]$Text = '')
     $rows = @(
         @{ Prefix = 'the Netflix limit screen is showing'; Result = 'COULD-NOT-RUN'; Reason = 'limit' },
@@ -1690,7 +1692,11 @@ function Get-StopReason {
         @{ Prefix = 'no cdpConnected within'; Result = 'FAIL'; Reason = '' },
         @{ Prefix = 'restart: no cdpConnected within'; Result = 'FAIL'; Reason = '' },
         @{ Prefix = 'no cards within'; Result = 'FAIL'; Reason = '' },
-        @{ Prefix = 'no gate and no cards within'; Result = 'FAIL'; Reason = '' }
+        @{ Prefix = 'no gate and no cards within'; Result = 'FAIL'; Reason = '' },
+        @{ Pattern = '^the gate has [0-9]+ tiles?, so '; Result = 'NOT-APPLICABLE'; Reason = 'no-profile' },
+        @{ Prefix = 'a skip or next-episode button is showing'; Result = 'NOT-APPLICABLE'; Reason = 'busy' },
+        @{ Pattern = '^no title with [0-9]+ s left '; Result = 'NOT-APPLICABLE'; Reason = 'busy' },
+        @{ Pattern = '^(F1|F4|F5|M1): .*\(foreground lock\)'; Result = 'COULD-NOT-RUN'; Reason = 'lock' }
     )
     foreach ($row in $rows) {
         $fits = if ($row.ContainsKey('Pattern')) { [regex]::IsMatch($Text, $row.Pattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant) } else { $Text.StartsWith($row.Prefix, [StringComparison]::Ordinal) }

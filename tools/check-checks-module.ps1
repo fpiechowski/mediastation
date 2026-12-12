@@ -1837,7 +1837,28 @@ try {
     }
     Report -Name 'write-step-result-bad-reason-required' -Ok ($badRequired.Count -eq 0) -Detail ("not rejected: [$($badRequired -join '; ')]")
 
-    # Get-StopReason: one real text for each of the 15 rows of the table, then the texts that have no row.
+    # Ticket 6.22 (AD-22): not-selected is on the list. It comes from the parameters of the call, so it is a valid reason with NOT-APPLICABLE and with COULD-NOT-RUN,
+    # with and without -RequireReason. It is refused with PASS and FAIL, and a spelling that is not exact is refused.
+    $selectedWrong = New-Object System.Collections.Generic.List[string]
+    foreach ($selectedResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
+        $selectedPlain = Get-StepAttempt { Write-StepResult -Id '1' -Result $selectedResult -Reason 'not-selected' }
+        $selectedStrict = Get-StepAttempt { Write-StepResult -Id '1' -Result $selectedResult -Reason 'not-selected' -RequireReason }
+        foreach ($selectedCall in @($selectedPlain, $selectedStrict)) {
+            $selectedProblems = @(Get-StepLineProblems -Lines $selectedCall.Lines -Steps @('1') -RequireReason)
+            if ($selectedCall.Threw -or ($selectedCall.Lines -join '|') -cne "STEP 1 $selectedResult not-selected" -or $selectedProblems.Count -ne 0) { $selectedWrong.Add("$selectedResult not-selected : threw=$($selectedCall.Threw), lines [$($selectedCall.Lines -join ' | ')], problems $($selectedProblems.Count)") }
+        }
+        foreach ($selectedBad in @('Not-Selected', 'not-selected ', 'not selected', 'notselected')) {
+            $selectedBadCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $selectedResult -Reason $selectedBad }
+            if (-not $selectedBadCall.Threw -or $selectedBadCall.Lines.Count -gt 0) { $selectedWrong.Add("$selectedResult '$selectedBad': threw=$($selectedBadCall.Threw), printed $($selectedBadCall.Lines.Count)") }
+        }
+    }
+    foreach ($selectedNoReasonResult in @('PASS', 'FAIL')) {
+        $selectedBadCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $selectedNoReasonResult -Reason 'not-selected' }
+        if (-not $selectedBadCall.Threw -or $selectedBadCall.Lines.Count -gt 0) { $selectedWrong.Add("$selectedNoReasonResult not-selected: threw=$($selectedBadCall.Threw), printed $($selectedBadCall.Lines.Count)") }
+    }
+    Report -Name 'write-step-result-not-selected' -Ok ($selectedWrong.Count -eq 0) -Detail ($selectedWrong -join '; ')
+
+    # Get-StopReason: real texts for the 19 rows of the table (23 texts: the gate row and the foreground lock row have more than one), then the texts that have no row.
     $stopRows = @(
         , @('the Netflix limit screen is showing: too many screens in use', 'COULD-NOT-RUN', 'limit')
         , @('limit was seen at the start: too many screens in use', 'COULD-NOT-RUN', 'limit')
@@ -1854,6 +1875,14 @@ try {
         , @('restart: no cdpConnected within 30s: the page did not connect', 'FAIL', '')
         , @('no cards within 20s (last screen: gate)', 'FAIL', '')
         , @('no gate and no cards within 20s (last screen: gate)', 'FAIL', '')
+        , @('the gate has 2 tiles, so no tile 3', 'NOT-APPLICABLE', 'no-profile')
+        , @('the gate has 1 tile, so no tile 2', 'NOT-APPLICABLE', 'no-profile')
+        , @('a skip or next-episode button is showing at 12 s: the page cannot be read', 'NOT-APPLICABLE', 'busy')
+        , @('no title with 30 s left in the first 10 titles', 'NOT-APPLICABLE', 'busy')
+        , @('F1: the window did not come to the front (foreground lock)', 'COULD-NOT-RUN', 'lock')
+        , @('F4: the keyboard did not open (foreground lock)', 'COULD-NOT-RUN', 'lock')
+        , @('F5: the second window did not come to the front (foreground lock)', 'COULD-NOT-RUN', 'lock')
+        , @('M1: Moonlight did not come to the front (foreground lock)', 'COULD-NOT-RUN', 'lock')
     )
     $stopWrong = New-Object System.Collections.Generic.List[string]
     foreach ($stopRow in $stopRows) {
@@ -1864,8 +1893,9 @@ try {
             if ($stopPrint.Threw -or $stopPrint.Lines.Count -ne 1) { $stopWrong.Add("'$($stopRow[0])': Write-StepResult -RequireReason refused the pair: $($stopPrint.Message)") }
         }
     }
-    if ($stopRows.Count -ne 15) { $stopWrong.Add("the case has $($stopRows.Count) rows, expected 15") }
-    foreach ($stopUnknown in @('stand-in requested', '', $null, 'The Netflix limit screen is showing', 'Port 9222 is already listening')) {
+    if ($stopRows.Count -ne 23) { $stopWrong.Add("the case has $($stopRows.Count) texts, expected 23") }
+    # Each row of the table has a text that does not fit it: no tile count, a foreground lock text of a step that is not F1, F4, F5 or M1, a count that is not a number.
+    foreach ($stopUnknown in @('stand-in requested', '', $null, 'The Netflix limit screen is showing', 'Port 9222 is already listening', 'the gate has many tiles, so no tile 3', 'F2: x (foreground lock)', 'M1: x (foreground lock held)', 'no title with room', 'A skip or next-episode button is showing')) {
         $stopGot = Get-StopReason -Text $stopUnknown
         if ($stopGot.Result -cne 'FAIL' -or $stopGot.Reason -cne '' -or $stopGot.Message.Length -eq 0 -or -not $stopGot.Message.Contains("'$stopUnknown'")) { $stopWrong.Add("'$stopUnknown' (no row) -> $($stopGot.Result) '$($stopGot.Reason)' message '$($stopGot.Message)'") }
     }
