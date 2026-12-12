@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
+using CloseOutcome = MediaStation.Core.Orchestrator.CloseOutcome;
+using CloseResolved = MediaStation.Core.Orchestrator.CloseResolved;
 using OrchestratorResult = MediaStation.Core.Orchestrator.OrchestratorResult;
 
 namespace MediaStation.Core.Tests;
@@ -456,6 +458,56 @@ public partial class BrowserHostTests
         Assert.Equal(target, pump.State);
         Assert.Equal(restart ? 2 : 1, h.Launcher.Starts.Count);
         Assert.Single(pump.Stops);
+        Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pagePrepareCloseDropped" && e.Level != LogLevel.Info);
+        await pump.AssertQuiet();
+    }
+
+    /// <summary>
+    /// Step P3 of <c>check-browserhost-restart</c> without the live browser: the restarted page is rejected again (a foreign major
+    /// version), and <c>CloseApp</c> from <c>Failed</c> gives failed>stopping>notRunning. The real host drops <c>prepareClose</c> with
+    /// reason <c>version</c> on <c>info</c> (AD-14), the Orchestrator resolves the close as <c>dropped</c> with that reason, the
+    /// tree is killed and nothing starts again.
+    /// </summary>
+    [Fact]
+    public async Task J4_close_after_a_failed_restart_on_a_rejected_version_drops_prepare_close_with_reason_version_as_info()
+    {
+        const string VersionAnswer = """{"result":{"type":"string","value":"version"}}""";
+        var transports = new ConcurrentQueue<FakeTransport>();
+        using var h = new Harness(connect: FreshTransports(transports));
+        var pump = new J4Pump(h) { RealPrepareClose = true };
+        await pump.Launch();
+        await FailLive(h, pump, transports.Last(), "pageVersionRejected");
+        transports.Last().EvaluateResult = VersionAnswer;
+
+        pump.Handle(new RestartApp(AppId));
+        await WaitPrepareCloseDropped(h, Assert.Single(pump.Prepares).CmdId);
+        await FeedUntil(h, pump, AppLifecycleState.Foreground);
+        await FailLive(h, pump, transports.Last(), "pageVersionRejected");
+        transports.Last().EvaluateResult = VersionAnswer;
+        var failedAt = pump.Fed;
+
+        pump.Handle(new CloseApp(AppId));
+        Assert.Equal(2, pump.Prepares.Count);
+        var prepare = pump.Prepares[^1];
+        Assert.True(prepare.AppFailed);
+        var dropped = await WaitPrepareCloseDropped(h, prepare.CmdId);
+        await FeedUntil(h, pump, AppLifecycleState.NotRunning);
+
+        Assert.Equal("version", DropReason(dropped));
+        Assert.Equal(LogLevel.Info, dropped.Level);
+        Assert.Equal(new PagePrepareCloseDropped(AppId, prepare.CmdId, "version"), h.Posted[failedAt]);
+        Assert.Equal(new CloseResolved(AppId, prepare.CmdId, CloseOutcome.Dropped, "version", AppFailed: true), pump.Closes[^1]);
+        Assert.Equal(
+            [
+                AppLifecycleState.Starting, AppLifecycleState.Foreground, AppLifecycleState.Failed,
+                AppLifecycleState.Stopping, AppLifecycleState.Starting, AppLifecycleState.Foreground,
+                AppLifecycleState.Failed, AppLifecycleState.Stopping, AppLifecycleState.NotRunning,
+            ],
+            pump.States);
+        Assert.True(h.Process.HasExited);
+        Assert.True(h.Launcher.Processes[1].HasExited);
+        Assert.Equal(1, h.Launcher.Processes[1].KillCalls);
+        Assert.Equal(2, h.Launcher.Starts.Count);
         Assert.DoesNotContain(h.Log.Entries, e => e.Msg == "pagePrepareCloseDropped" && e.Level != LogLevel.Info);
         await pump.AssertQuiet();
     }

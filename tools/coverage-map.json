@@ -180,10 +180,11 @@
     },
     {
       "id": "check-browserhost-restart#P3",
-      "status": "gap",
-      "reason": "no test closes a tile from Failed after a version rejection (CloseApp with a dropped prepareClose, reason version); the J4 close test on a fake transport can take this case; no profile process left needs a real Edge",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-browserhost-restart.ps1"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.BrowserHostTests.J4_close_after_a_failed_restart_on_a_rejected_version_drops_prepare_close_with_reason_version_as_info"
+      ],
+      "reason": "the test closes the tile from Failed after a failed restart on a rejected page version (real BrowserHost and Orchestrator, a fake transport whose page answers version): CloseApp gives failed>stopping>notRunning, pagePrepareCloseDropped on info with reason version, CloseResolved dropped with reason version from Failed, the tree killed and no new start (the info level of closeResolved is in OrchestratorLoopTests); the real AppMenu keys and no browser process of a real Edge profile left stay in the live check (AD-18)"
     },
     {
       "id": "check-browserhost-restart#P4",
@@ -299,10 +300,11 @@
     },
     {
       "id": "check-browserhost-reload#3",
-      "status": "gap",
-      "reason": "no test runs the J4 restart after a helloTimeout cdpLost with the real prepareClose path (closeResolved and pagePrepareCloseDropped with reason noChannel); BrowserHostTests checks the timeout on a fake clock and noChannel only on the adoption path",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-browserhost-reload.ps1"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.BrowserHostTests.Document_reload_without_hello_then_j4_restart_drops_prepare_close_with_no_channel_as_info"
+      ],
+      "reason": "the test lets the reload of a replaced document go without hello (cdpLost with reason helloTimeout at the deadline from the reload), then restarts the Failed tile through J4 with the real prepareClose: pagePrepareCloseDropped on info with reason noChannel, CloseResolved dropped with reason noChannel from Failed, starting>foreground and a new pageHello with webdriver false (the info level of closeResolved is in OrchestratorLoopTests); a real document commit in the outage window, the silent page and the AppMenu keys of a real Edge stay in the live check (AD-18)"
     },
     {
       "id": "check-browserhost-reload#log",
