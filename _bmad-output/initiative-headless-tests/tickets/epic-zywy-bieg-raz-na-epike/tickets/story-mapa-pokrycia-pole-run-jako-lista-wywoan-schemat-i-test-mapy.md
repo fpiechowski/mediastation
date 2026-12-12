@@ -18,7 +18,7 @@ tracker_status: backlog
 
 Praca (2), część schematu; AD-22 („Pole `run`”, „Jeden bieg na wywołanie”); DW-449. Pole `run` pozycji mapy może być tekstem (dziś) albo niepustą listą tekstów (pozycja kroku wspólnego dla kilku wywołań; wynik pozycji to najgorszy z nich). W `tools/coverage-map.schema.md` i w teście mapy (`tools/test-coverage-map.ps1`): lista nie jest pusta, elementy są tekstami bez duplikatów, każdy element ma tę samą postać co dziś pojedyncze `run` (zaczyna się od `tools/<check>.ps1` dla pozycji `<check>#<krok>`, potem koniec tekstu albo spacja). `run` zostaje wymagane przy `live-only` i `gap`. Schemat podnosi wersję tylko jeśli stary czytnik nie czyta nowej postaci; builder rozstrzyga, czy `schemaVersion` rośnie, i zapisuje powód (czytelnicy: PowerShell 5.1, Node i C#). Wszyscy czytelnicy `run` w repo (grep w planie) przyjmują oba kształty. Ten wpis nie zmienia pozycji mapy: robi to wpis 5.
 Pliki: `tools/coverage-map.schema.md`, `tools/test-coverage-map.ps1`, czytelnicy `run` (grep), testy mapy.
-Recheck przy epic 5: epic 5 zmienia pozycje w `tools/coverage-map.json` (nie schemat); nie dotykaj pozycji poza kopią testową.
+Recheck (epic 5 scalona): `schemaVersion` mapy to 1, a `run` jest dziś tekstem w każdej pozycji (żadna nie ma listy). `reason` przy `covered` jest opcjonalne, a 31 z 33 pozycji `covered` je ma (W2 dla Winstona, `coverage-map.schema.md:27`): zmień w schemacie tylko opis `run`, nie opis `reason`. Nie dotykaj pozycji poza kopią testową.
 
 ## Requirements
 

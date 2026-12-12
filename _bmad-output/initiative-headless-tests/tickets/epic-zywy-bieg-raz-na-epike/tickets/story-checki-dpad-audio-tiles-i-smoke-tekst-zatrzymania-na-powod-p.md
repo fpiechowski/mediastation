@@ -18,7 +18,7 @@ tracker_status: backlog
 
 Praca (1), część checków. Zamienia kopie reguły „tekst zatrzymania → powód STEP” i zapisu brakujących kroków w `tools/check-netflix-dpad/verdict.ps1` (z `steps-01-02-start-gate.ps1`, DW-450), `tools/check-audio-tiles.ps1` i `tools/check-smoke.ps1` na `Get-StopReason` i wspólną funkcję brakujących kroków z wpisu 1. Zatrzymanie po porażce produktu daje `FAIL` kroku, nie `NOT-APPLICABLE` bez powodu (DW-450). Kod wyjścia i tekst `VERDICT` checku zostają, bo AD-22 zostawia kod wyjścia człowiekowi; builder zmienia je tylko tam, gdzie bez tego krok miałby pusty powód, i zapisuje to w planie. Self-test każdego z trzech checków dostaje przypadek: tekst zatrzymania, który dawał `NOT-APPLICABLE` bez powodu, daje teraz `FAIL` (albo `COULD-NOT-RUN` z powodem z listy, gdy to zasób). Check nie zmienia kroków ani tego, co sprawdza.
 Pliki: `tools/check-netflix-dpad/verdict.ps1`, `tools/check-netflix-dpad/steps-01-02-start-gate.ps1`, `tools/check-audio-tiles.ps1`, `tools/check-smoke.ps1`, `tools/check-dpad-verdict.ps1` (jeśli testuje kopię), `tools/coverage-map.json` tylko jeśli nazwa przypadku `selftest:` w mapie się zmienia (nie zmieniaj nazw przypadków, które mapa wskazuje).
-Recheck przy epic 5: epic 5 zmienia pozycje mapy i `check-checks-module.ps1`; czytaj mapę na swoim `master`.
+Recheck (epic 5 scalona): diff od `6ce7fd2e` do `0384cdfd` nie dotyka żadnego z tych checków; czytaj mapę i listę przypadków `selftest:` na swoim `master`.
 
 ## Requirements
 
