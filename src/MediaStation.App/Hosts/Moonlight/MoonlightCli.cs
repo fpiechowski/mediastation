@@ -64,6 +64,17 @@ internal static partial class MoonlightCli
     }
 
     /// <summary>
+    /// The fields of the <c>moonlightHostEnabled</c> entry (ticket 5.6): the number of Moonlight entries and the client that <see cref="ResolveExecutable"/> finds.
+    /// The <c>clientExe</c> key is always there; its value is <c>null</c> when the client file does not exist.
+    /// </summary>
+    public static IReadOnlyDictionary<string, object?> HostEnabledFields(int apps, string? configured, string programFiles, Func<string, bool> exists) =>
+        new Dictionary<string, object?>
+        {
+            ["apps"] = apps,
+            ["clientExe"] = ResolveExecutable(configured, programFiles, exists),
+        };
+
+    /// <summary>
     /// Classifies a timeout: <c>windowAttach</c> when the process tree has any window of the expected class whose pick failed or that
     /// appeared after the timeout; otherwise <c>handshake</c> (for example only the Qt connection window, a wrong host).
     /// </summary>

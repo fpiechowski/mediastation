@@ -35,6 +35,7 @@
   -->
   <ItemGroup>
     <Compile Include="..\MediaStation.Core.Tests\RecordingLog.cs" Link="RecordingLog.cs" />
+    <Compile Include="..\MediaStation.Core.Tests\TestWait.cs" Link="TestWait.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\DisplayStateNotification.cs" Link="App\DisplayStateNotification.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\PowerNotifications.cs" Link="App\PowerNotifications.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\PowerSignalReporter.cs" Link="App\PowerSignalReporter.cs" />
