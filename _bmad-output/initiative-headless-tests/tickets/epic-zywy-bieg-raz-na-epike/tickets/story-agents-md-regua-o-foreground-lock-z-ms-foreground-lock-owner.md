@@ -22,7 +22,7 @@ Recheck przy epic 5: `AGENTS.md` zmienia także Process Lead; scal `master` i za
 
 ## Requirements
 
-Verify: (1) `grep` w planie: `MS_FOREGROUND_LOCK_OWNER` i `excluded` występują w `AGENTS.md`; „known red step” z ręcznym wykluczeniem w planie nie występuje; pułapka `__COMPAT_LAYER` usunięta, gdy DW-476 jest zamknięty. (2) `git diff --stat`: zmieniono tylko zamierzone linie, bez zmiany końców linii reszty pliku. (3) Wspólny `verify` epiki.
+Verify: (1) `grep` w planie: `MS_FOREGROUND_LOCK_OWNER` i `excluded` występują w `AGENTS.md`; „known red step” z ręcznym wykluczeniem w planie nie występuje; pułapka `__COMPAT_LAYER` usunięta, gdy DW-476 jest zamknięty. (2) `git diff --stat`: zmieniono tylko zamierzone linie, bez zmiany końców linii reszty pliku. (3) Bramka raz: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` daje `GATE PASS`. (4) Wpis jest samodzielny: tekst, `verify` i ścieżki wystarczą, by wysłać go jako `process:` (zob. Notes epiki, Open question z 2026-12-12).
 
 ## References
 

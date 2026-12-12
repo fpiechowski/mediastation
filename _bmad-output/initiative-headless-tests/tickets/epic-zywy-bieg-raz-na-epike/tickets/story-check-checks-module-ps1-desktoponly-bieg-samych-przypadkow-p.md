@@ -18,7 +18,7 @@ tracker_status: backlog
 
 AD-22 („Żywy bieg epiki”, wynik L5); Notes epiki 2026-12-03. Przełącznik `-DesktopOnly` w `tools/check-checks-module.ps1` jest odwrotnością `-NoDesktop` (z epic-mapa-pokrycia): biegnie tylko lista `$desktopCases` (okno WinForms, zrzut ekranu), drukuje linie `CASE` (`Write-CaseResult`) i liczniki; nie biegną przypadki Edge headless (te są w każdym biegu) ani przypadki nie-pulpitowe. `-DesktopOnly` razem z `-NoDesktop` albo `-EdgeOnly` jest odmówione jedną linią z powodem, kod 1, bez linii `CASE` (jak odmowa `-EdgeOnly -NoDesktop`). Reguła AST rozszerza `Get-NoDesktopBranchProblems`: każdy przypadek z `$desktopCases` biegnie w gałęzi, którą `-DesktopOnly` wybiera, a żaden inny nie. Pomoc skryptu i `coverage-map.schema.md` („Desktop cases of a check”) opisują `-DesktopOnly`. Przypadki pulpitu NIE biegną w buildzie ani w bramce (okno i zrzut): test sprawdza przełącznik na fałszywych źródłach (AST) i odmowy w dziecku, które kończy się przed pierwszym oknem. `check-checks-module.ps1` nadal nie deklaruje `$Steps`.
 Pliki: `tools/check-checks-module.ps1`, `tools/coverage-map.schema.md`.
-Recheck przy epic 5: ticket 5.2 zmienia przypadek `fetch-interceptor-live-lets-another-origin-through` w tym pliku; nie dotykaj go. Liczba `$desktopCases` i `NODESKTOP excluded=<n>` zmieniają się z `master`; nie wpisuj liczb do testu.
+Recheck (epic 5 scalona): `check-checks-module.ps1` zmieniły 5.2, 5.5, 5.7 i 5.10; nie dotykaj ich przypadków, w tym `fetch-interceptor-live-lets-another-origin-through`. `param` skryptu ma dziś `$NoDesktop` i `$EdgeOnly`; liczba `$desktopCases` i `NODESKTOP excluded=<n>` zmieniają się z `master`, nie wpisuj liczb do testu.
 
 ## Requirements
 
