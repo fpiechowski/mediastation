@@ -98,7 +98,7 @@ Przypadki self-testu (`Kind = 'copy'`, pozycja `check-release-package#4`, chyba 
 ## Review Triage Log
 
 ### 2026-12-12 — Review pass
-- verdicts: 12 findings — high 0, medium 1, low 4, false 7, maybe-false 0 (blind-hunter 6 shares the row of edge-case-hunter 2, blind-hunter 8 the row of edge-case-hunter 4, so there are 10 rows; blind-hunter 6 and 8 are `low`, blind-hunter 1, 2, 3, 4, 5 and 7 are `false`)
+- verdicts: 12 findings — high 0, medium 1, low 5, false 6, maybe-false 0 (blind-hunter 6 shares the row of edge-case-hunter 2, blind-hunter 8 the row of edge-case-hunter 4, so there are 10 rows; blind-hunter 6 and 8 are `low`, blind-hunter 1, 2, 3, 4, 5 and 7 are `false`)
 - lenses: blind-hunter (8 findings), edge-case-hunter (4), verification-gap (0), intent-alignment (descriptive report, 0 findings: it names no defect; its divergences are the points that the ticket gives to entry 5 and 6)
 - findings:
   - `[medium]` `[patch]` edge-case-hunter 1: `$position` of the new prefix branch (test-coverage-map.ps1, `Get-CoverageMapReport`) reuses the counter of the item loop, so the item numbers in `map: item N` lines after a list `run` are wrong — verified in the code (the loop sets `$position` at the item loop start and the new branch reset it to 0). Fix: variable renamed to `$callPosition`; new case `run-list-keeps-item-numbers` (red with the old name, green with the new one; 5.1 and 7).
