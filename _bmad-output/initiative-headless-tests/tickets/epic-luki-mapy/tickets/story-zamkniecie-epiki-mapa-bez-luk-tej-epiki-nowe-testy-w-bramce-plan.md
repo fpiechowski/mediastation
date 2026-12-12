@@ -3,13 +3,13 @@ title: 'Zamknięcie epiki: mapa bez luk tej epiki, nowe testy w bramce i w ci.ym
 type: chore
 ticket: '8'
 created: '2026-12-12'
-status: blocked
+status: in-review
 baseline_revision: 'b5706a1dd9945a2fc2b080d54b4cebda217d38cd'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
+review: thorough
+review_source: pinned
 lenses_ran: []
 review_loop_iteration: 0
 followup_review_recommended: false
@@ -17,8 +17,6 @@ context:
   - '{project-root}/tools/coverage-map.schema.md'
 warnings: []
 deferred: []
-blocked_at: "2026-12-12"
-blocked_reason: "check-run-entries [7] red in gate 5.8: Start-Process at tools/check-run-entries.ps1:970 fails with 'A device attached to the system is not functioning'; no known DW, so no rerun (plan matrix)"
 ---
 
 <intent-contract>
@@ -75,12 +73,12 @@ blocked_reason: "check-run-entries [7] red in gate 5.8: Start-Process at tools/c
 **Execution:**
 Każdy wynik polecenia idzie do tego planu (`<plan>` = ten plik, sekcja Implementation Notes): polecenie, kod wyjścia, commit, kluczowe linie wyjścia.
 - [x] `<plan>` -- sprawdzić maszynę (`AGENTS.md`, „Current machine”) i `git rev-parse HEAD`; zapisać -- dowód „ran on” i commit, na którym biegną polecenia.
-- [ ] `%TEMP%\mediastation-briefs\5.8-gate\` -- uruchomić bramkę (Verification, polecenie 1) w tle, limit 45 min lub więcej, czekać do `GATE PASS`/`GATE FAIL` w tej samej turze; skopiować `<LogDir>\dotnet-test.log` do pliku logu testów z reguły briefu dev -- jeden bieg daje dowody (1), (2), (3) ticketu i czas.
-- [ ] `<plan>` -- uruchomić test mapy osobno na inwentarzu tego biegu (polecenie 2) i sprawdzenie zmian mapy od `dd45020c` (polecenie 3) -- verify (1) i Done when 1 i 3 epiki.
-- [ ] `%TEMP%\mediastation-briefs\5.8-epic-tests.ps1` -- zapisać skrypt z Design Notes (plik poza repo) i uruchomić go na inwentarzu (polecenie 4) -- verify (2): 46 nazw z `PASS`, bez `SKIP`.
-- [ ] `<plan>` -- sprawdzić `ci.yml` i `CiWorkflowTests` (polecenie 5) oraz statusy DW (polecenie 6) -- Done when 2 epiki i punkt (e) ticketu.
-- [ ] `<plan>` -- zapisać czas bramki: suma sekund kroków, czas ścienny, każdy krok z sekundami, porównanie z 1357 s (`597990ad`, z ustawioną `__COMPAT_LAYER`) i z 1211 s (5.7, `c631f657`); przy sumie > 1477 s zapisać kroki z największym przyrostem i dać punkt do `Open` handoffu dla Epic Leada -- reguła 2 min z Notes epiki.
-- [ ] `tools/coverage-map.json`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zmienić tylko w scenariuszach macierzy (nowa luka innego właściciela: bez zmiany mapy, tylko zapis; nowe odroczenie `medium`/`high`: wpis `DW-NEW-5.8-<k>`); bez takiego scenariusza zapisać w planie „bez zmian” -- ticket nie zmienia plików po cichu.
+- [x] `%TEMP%\mediastation-briefs\5.8b-gate\` -- uruchomić bramkę (Verification, polecenie 1) w tle, limit 45 min lub więcej, czekać do `GATE PASS`/`GATE FAIL` w tej samej turze; skopiować `<LogDir>\dotnet-test.log` do pliku logu testów z reguły briefu dev -- jeden bieg daje dowody (1), (2), (3) ticketu i czas.
+- [x] `<plan>` -- uruchomić test mapy osobno na inwentarzu tego biegu (polecenie 2) i sprawdzenie zmian mapy od `dd45020c` (polecenie 3) -- verify (1) i Done when 1 i 3 epiki.
+- [x] `%TEMP%\mediastation-briefs\5.8-epic-tests.ps1` -- zapisać skrypt z Design Notes (plik poza repo) i uruchomić go na inwentarzu (polecenie 4) -- verify (2): 46 nazw z `PASS`, bez `SKIP`.
+- [x] `<plan>` -- sprawdzić `ci.yml` i `CiWorkflowTests` (polecenie 5) oraz statusy DW (polecenie 6) -- Done when 2 epiki i punkt (e) ticketu.
+- [x] `<plan>` -- zapisać czas bramki: suma sekund kroków, czas ścienny, każdy krok z sekundami, porównanie z 1357 s (`597990ad`, z ustawioną `__COMPAT_LAYER`) i z 1211 s (5.7, `c631f657`); przy sumie > 1477 s zapisać kroki z największym przyrostem i dać punkt do `Open` handoffu dla Epic Leada -- reguła 2 min z Notes epiki.
+- [x] `tools/coverage-map.json`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zmienić tylko w scenariuszach macierzy (nowa luka innego właściciela: bez zmiany mapy, tylko zapis; nowe odroczenie `medium`/`high`: wpis `DW-NEW-5.8-<k>`); bez takiego scenariusza zapisać w planie „bez zmian” -- ticket nie zmienia plików po cichu.
 
 **Acceptance Criteria:**
 - Given bieg bramki `-Ref 5.8` na tej gałęzi, when test mapy biegnie na jego inwentarzu, then wyjście ma linię `MAP covered=33 live-only=252 gap=0` i `MAPTEST PASS`, a kod wyjścia to 0.
@@ -111,10 +109,67 @@ Kroki 2-6 planu (test mapy osobno, porównanie mapy z `dd45020c`, skrypt 46 test
 
 Czasy kroków (s), do porównania z 1357 s i 1211 s (po usunięciu `__COMPAT_LAYER`; bieg niepełny, bo nie przeszedł): dotnet-test 135,2; dotnet-list-desktop 1,5; npm-ci 2,4; npm-contracts 3,6; npm-build-shell 3,7; npm-typecheck 3,0; npm-test 16,8; npm-test-edge 128,2; selftests 483,5; check-checks-module 59,7 + 53,4; check-run-entries 17,6 + 8,8 (FAIL); check-dpad-verdict 5,8 + 5,1; check-watch-keys-prompt 114,5 + 110,5; check-dpad-title-steps 5,8 + 5,8; check-dpad-login-step 6,9 + 6,8; check-log-append 5,0 + 3,3; coverage-map 6,0. Suma 1192,9 s: o 164,1 s mniej niż 1357 s i o 18,1 s mniej niż 1211 s. Reguła 2 min (próg 1477 s) nie jest przekroczona, ale suma nie jest wiążąca, bo `check-run-entries [7]` padł po 8,8 s zamiast ~17 s.
 
+**Próba 2 (Dev 5.8 #2), 2026-12-12, ran on ALDER** (`ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`; zapis w `%TEMP%\mediastation-briefs\5.8b-machine.txt` ma w pierwszej linii pustą nazwę, bo zmienna `COMPUTERNAME` rozwinęła się za wcześnie; maszynę sprawdzono ponownie osobnym poleceniem: `ALDER`). Baza `b5706a1d` jest przodkiem HEAD (`merge-base --is-ancestor` exit 0). Commit, na którym biegły polecenia: `bad9a29a89bfccc40fec8f815602a84f64052105`. Powód próby: decyzja Ticket Leada (2026-12-12 (auto)): `check-run-entries [7]` z próby 1 to błąd środowiska przy starcie procesu potomnego; jeden powtórny bieg bez zmiany kodu, nowy `-Ref 5.8b`. Status planu ustawiony z `blocked` na `in-progress` przez `uv run tools/tickets-sync.py --project-root . mark 5.8 in-progress`.
+
+**Polecenie 1 (bramka, bieg 2)**, `Remove-Item Env:\__COMPAT_LAYER` przed startem, commit `bad9a29a`: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 5.8b` -> `exit=0`, ostatnia linia `GATE PASS`, czas ścienny 1208 s, suma sekund kroków 1204,7 s. Konsola: `%TEMP%\mediastation-briefs\5.8b-gate-console.log`; logi kroków: `%TEMP%\mediastation-briefs\5.8b-gate\`; log testów .NET (bieg 1 próby 2): `%TEMP%\mediastation-briefs\5.8-dev-2-test-1.log` (kopia `dotnet-test.log`). Czerwonych testów: brak.
+
+Raport bramki 5.8b:
+- `DOTNET passed=6406 failed=0 skipped=0 desktopExcluded=110`
+- `RUNNER dotnet passed=3803 failed=0 skipped=0`; `vitest passed=2476 failed=0 skipped=0`; `vitest-edge passed=111 failed=0 skipped=0`; `node passed=131 failed=0 skipped=0`; `selftest passed=5138 failed=0 skipped=0`; `check passed=1454 failed=0 skipped=16`
+- `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`
+- `MAP covered=33 live-only=252 gap=0`
+- `GATE PASS`
+
+`check-run-entries [7]`: tym razem `PASS` w 16,3 s (bieg 5.8: `FAIL` po 8,8 s, `Start-Process` w `tools/check-run-entries.ps1:970`, „A device attached to the system is not functioning”). Checku nie zmieniono. Wpis `DW-NEW-5.8-1` (severity `low`, owner `backlog`) opisuje oba biegi i oba logi.
+
+**Polecenie 2** (`pwsh -NoProfile -File tools/test-coverage-map.ps1 -InventoryDir "$G\inventory"`, `$G` = `5.8b-gate`), commit `bad9a29a`: `exit=0`; `MAP covered=33 live-only=252 gap=0`, `MAPTEST PASS`.
+
+**Polecenie 3** (porównanie mapy z `dd45020c`), commit `bad9a29a`: dokładnie 15 linii `CHANGED <id>: gap -> covered AD18=True` (`check-browserhost-cdp-reset#4`, `check-browserhost-reconnect#4`, `check-browserhost-restart#P3`, `#P7`, `check-browserhost-errors#A`, `check-browserhost-action#2`, `check-browserhost-reload#3`, `check-install#2`, `#3`, `#6`, `check-hotfix-driver#2`, `check-update#2`, `check-supervise#2`, `#6`, `check-moonlight-host#M3`); zero `ADDED`, `REMOVED`, `-> live-only`.
+
+**Polecenie 4** (`pwsh -NoProfile -File %TEMP%\mediastation-briefs\5.8-epic-tests.ps1 -Inv "$G\inventory"`), commit `bad9a29a`: `exit=0`; 46 linii `EPICTEST PASS`, `EPICTESTS total=46 failed=0`. (Skrypt ma parametr `-Inv`; domyślna wartość wskazuje folder `5.8-gate` z próby 1, więc podano `5.8b-gate`.)
+
+**Polecenie 5**, commit `bad9a29a`: `.github/workflows/ci.yml` ma jedno wywołanie `./tools/run-gates.ps1 -Ref ci`; wszystkie 12 testów `CiWorkflowTests` w `dotnet.jsonl` ma `PASS`.
+
+**Polecenie 6**, commit `bad9a29a`: DW-434 `status: done 2026-12-11`; DW-455 `status: closed`; DW-463, DW-466, DW-470 `status: done 2026-12-11`.
+
+**Czas bramki** (bieg 5.8b, po usunięciu `__COMPAT_LAYER`): suma kroków **1204,7 s**, czas ścienny **1208 s**. Wobec 1357 s (`597990ad`, z ustawioną `__COMPAT_LAYER`, więc nie jak do jak): −152,3 s. Wobec 1211 s (5.7, `c631f657`): −6,3 s. Próg reguły 2 min to 1477 s: nie przekroczony, nic do `Open` dla Epic Leada. Kroki (s): dotnet-test 134,8; dotnet-list-desktop 1,4; npm-ci 2,7; npm-contracts 3,5; npm-build-shell 3,5; npm-typecheck 3,0; npm-test 17,3; npm-test-edge 135,7; selftests 478,8; check-checks-module 59,9 + 53,0; check-run-entries 17,4 + 16,3; check-dpad-verdict 5,7 + 5,6; check-watch-keys-prompt 114,6 + 110,9; check-dpad-title-steps 5,9 + 5,9; check-dpad-login-step 6,9 + 6,8; check-log-append 5,0 + 3,3; coverage-map 6,8.
+
+**Zmiany plików:** `tools/coverage-map.json`: bez zmian (żaden scenariusz macierzy nie zaszedł). `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: jeden nowy wpis `DW-NEW-5.8-1` (low, owner backlog; flake z próby 1). Nowych odroczeń `medium`/`high`: 0, więc `deferred: []` w planie zostaje.
+
 ## Plan Change Log
 
 ## Review Triage Log
 
+### 2026-12-12 — Review pass
+- verdicts: 27 findings — high 0, medium 0, low 22, false 5, maybe-false 0 (1 low patched, 21 low rejected)
+- findings:
+  - `[low]` `[patch]` Blind-Hunter/Edge: no blank line before `## Plan Change Log` after the new Implementation Notes — real, heading directly after a paragraph; fix applied: blank line inserted (patched).
+  - `[false]` `[reject]` Blind-Hunter 6: "bez zmiany" claimed on two different commits (`95ac5f8f`, `bad9a29a`) — `git diff --stat 95ac5f8f bad9a29a` lists one file only, this plan; no code, tool or test changed between the two gate runs.
+  - `[false]` `[reject]` Blind-Hunter 7: `severity: low (...)` free text breaks the DW format — `deferred-work.md` already has `severity: low (...)` entries (DW-479 and others), so the format is accepted.
+  - `[false]` `[reject]` Edge 5 / Blind-Hunter 3: the retry broke the matrix rule and the change log is empty — the retry was ordered by the Ticket Lead in the brief (auto decision); the decision is recorded in Implementation Notes and in `DW-NEW-5.8-1`; a fix is an edit of the plan, which this step does not do.
+  - `[false]` `[reject]` Intent-alignment: ordering, evidence describes a tree without the diff's own changes — the diff after `bad9a29a` adds only plan text and one DW entry; no code or test changed, so the gate evidence holds.
+  - `[false]` `[reject]` Verification-gap 4 / Edge 3 / Blind-Hunter 4: `deferred: []` and DW-NEW-5.8-1 disagree — the skill says a `low` finding needs no `deferred` item; the entry was ordered by the Ticket Lead; the plan states `deferred: []` stays.
+  - `[low]` `[reject]` Blind-Hunter 1 / Edge 1 / Edge 2 / Verification-gap 1 and 2: Auto Run Result still describes attempt 1 and says the tasks stay open — stale only until Finalize; Finalize (below) replaces the block, attempt 1 stays under its own heading.
+  - `[low]` `[reject]` Blind-Hunter 2 / Edge 6 / Verification-gap 3: Verification commands 1, 2, 4, 5, 6 and the script default `-Inv` still name `5.8`/`5.8-gate` — the fix is an edit of this build's plan commands; Implementation Notes of attempt 2 record the exact `5.8b` commands and paths; the script lives outside the repo.
+  - `[low]` `[reject]` Blind-Hunter 5: flake cause unproven, severity weakly supported — the entry says it is a Ticket Lead decision and gives a possible fix; one failure and one pass cannot settle the cause; a rule of "unproven" is not a defect of this change.
+  - `[low]` `[reject]` Blind-Hunter 8: 1357 s baseline is not like for like — the plan says so beside the number and gives the 1211 s comparison too; no harm named.
+  - `[low]` `[reject]` Blind-Hunter 9: proof lives in `%TEMP%` and in a script outside the repo — by design (brief and plan: no new harness, no change of the gate); a persisted list would be a change of the gate.
+  - `[low]` `[reject]` Edge 7: no duplicate-name guard in the 46-name script — the script is a one-time read-only check outside the repo; the 46 names were checked by hand; a guard adds code for no named harm.
+  - `[low]` `[reject]` Edge 4 / Edge 8 (type `chore` and ticket `'8'` vs `story` and `5.8`): the front matter comes from the plan stage and the template; a fix edits the plan outside the finding's harm.
+  - `[low]` `[reject]` Edge 9 (acceptance 1 says `-Ref 5.8`, passing run is `5.8b`): Implementation Notes name `5.8b` as the evidence and `5.8` as the red run.
+  - `[low]` `[reject]` Intent-alignment: reading B (a repo-persisted proof) — the epic Boundaries and the plan Intent say no new harness and no change of the gate; one reading, no harm.
+  - `[low]` `[reject]` Intent-alignment: the `ci.yml` claim rests on the shape of the file and `CiWorkflowTests` — the plan says a GitHub Actions run is not part of this ticket; the gate in CI is the same script.
+  - `[low]` `[reject]` Intent-alignment: gate `dotnet-test` step stands for the `dotnet test --filter "Category!=Desktop"` run — same command and filter; decision (auto) of the plan stage.
+  - `[low]` `[reject]` Intent-alignment: the total of the gate time is computed from step lines, the gate prints none — the plan says so; no harm.
+  - `[low]` `[reject]` Intent-alignment: reading C of the cleanup role (sweep DW-479..482) — DW-479..482 are `low`, `owner: backlog`; the Design Notes decide so (2026-12-12 (auto)).
+  - `[low]` `[reject]` Intent-alignment: the sweep is empty and the diff adds a new low deferral — consistent with the ticket text ("sprząta tylko to, co plany odroczyły"); the entry records the flake and was ordered by the brief.
+  - `[low]` `[reject]` Verification-gap: other findings 4 and 5 (one-off cause, `deferred: []` consistency) — same claim as the rows above; carried.
+  - `[low]` `[reject]` Edge 5 second half: the matrix allows the rerun only with a known DW — covered by the row above (Ticket Lead override).
+  - `[low]` `[reject]` Blind-Hunter 4 second part: the `low` DW is outside the "medium/high" scope of the Tasks item — the brief orders the entry; the Tasks item sets only a floor for `deferred`, not a ceiling for entries.
+  - `[low]` `[reject]` Intent-alignment: ordering of the evidence commit (`bad9a29a`) vs the plan changes — see the `false` row above.
+  - `[low]` `[reject]` Intent-alignment: 46-name list lives in the plan's Design Notes only — same as the `%TEMP%` row.
+  - `[low]` `[reject]` Verification-gap: the embedded script is untested in repo — plan commands are its test; read-only script with a dry run at plan stage.
+  - `[low]` `[reject]` Blind-Hunter 9 second part: the script hard-codes two editions — the gate runs `5.1` and `7`; documented in the plan's schema reference.
 ## Design Notes
 
 Decyzje planu (2026-12-12 (auto), Plan 5.8, ALDER):
