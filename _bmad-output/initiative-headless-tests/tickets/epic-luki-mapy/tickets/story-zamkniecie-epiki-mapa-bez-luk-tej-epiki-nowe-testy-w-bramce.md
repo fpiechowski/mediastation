@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-101"
 remote: "nimbalyst://MED-101"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Zamknięcie epiki: mapa bez luk tej epiki, nowe testy w bramce i w ci.yml
