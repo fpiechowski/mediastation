@@ -3,7 +3,7 @@ title: 'Odroczenia medium z planów 3.2, 3.8, 3.11 i 3.14: test albo wpis DW (DW
 type: chore
 ticket: '7'
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: '12e118bcb00c8b368c7322b6740139b10d3dfa09'
 route: full
 route_source: pinned
@@ -76,13 +76,13 @@ Maszyna planu: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`), baza `12e118bcb00c
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-release-package.ps1` -- 9 przypadków D1 z Boundaries i matrycy, w `Invoke-SelfTest`; `.DESCRIPTION` z nową liczbą -- zamyka D1.
-- [ ] `tools/check-checks-module.ps1` -- przypadki `browserhost-action-could-not-run` i `browserhost-reload-could-not-run` (wiersz D2) -- zamyka D2.
-- [ ] `tools/check-checks-module.ps1` -- funkcja `Get-StepWiringProblems -Ast -Label` (reguły R1-R5), przypadki `step-wiring` (trzy checki) i `step-wiring-rule` (W1-W5) -- zamyka D4.
-- [ ] `tools/check-checks-module.ps1` -- funkcja `Get-AudioTilesWiringProblems -Ast` (port `3.14-wiring.ps1`), przypadki `audio-tiles-wiring` i `audio-tiles-wiring-rule` (A1-A4) -- zamyka D5.
-- [ ] Mutacje M1-M4 (Verification) tylko w kopii roboczej; po każdej bieg i zapis; potem `git restore` i `git diff --stat` bez mutacji.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-431: linia `Update 2026-12-12 (auto), Dev 5.7, ran on <maszyna>:` (zakres obejmuje odroczenie D3 planu 3.8, ocenione tam `medium`; ścieżka could-not-run `action`/`reload` ma od 5.7 przypadki D2; status i severity bez zmian). DW-455: `status: closed` i linia `Update` z tabelą decyzji w skrócie, odnośnikiem do tego planu i SHA commitu.
-- [ ] ten plan -- `## Verification`: każda komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
+- [x] `tools/check-release-package.ps1` -- 9 przypadków D1 z Boundaries i matrycy, w `Invoke-SelfTest`; `.DESCRIPTION` z nową liczbą -- zamyka D1.
+- [x] `tools/check-checks-module.ps1` -- przypadki `browserhost-action-could-not-run` i `browserhost-reload-could-not-run` (wiersz D2) -- zamyka D2.
+- [x] `tools/check-checks-module.ps1` -- funkcja `Get-StepWiringProblems -Ast -Label` (reguły R1-R5), przypadki `step-wiring` (trzy checki) i `step-wiring-rule` (W1-W5) -- zamyka D4.
+- [x] `tools/check-checks-module.ps1` -- funkcja `Get-AudioTilesWiringProblems -Ast` (port `3.14-wiring.ps1`), przypadki `audio-tiles-wiring` i `audio-tiles-wiring-rule` (A1-A4) -- zamyka D5.
+- [x] Mutacje M1-M4 (Verification) tylko w kopii roboczej; po każdej bieg i zapis; potem `git restore` i `git diff --stat` bez mutacji.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-431: linia `Update 2026-12-12 (auto), Dev 5.7, ran on <maszyna>:` (zakres obejmuje odroczenie D3 planu 3.8, ocenione tam `medium`; ścieżka could-not-run `action`/`reload` ma od 5.7 przypadki D2; status i severity bez zmian). DW-455: `status: closed` i linia `Update` z tabelą decyzji w skrócie, odnośnikiem do tego planu i SHA commitu.
+- [x] ten plan -- `## Verification`: każda komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
 
 **Acceptance Criteria:**
 - Given gałąź, when `pwsh -NoProfile -File tools/check-release-package.ps1 -SelfTest` i `powershell -NoProfile -File tools/check-release-package.ps1 -SelfTest`, then oba kody 0, `SELFTEST PASS: 36 cases`, linia `CASE PASS` dla każdej z 9 nowych nazw.
@@ -175,13 +175,24 @@ Każdy pełny bieg testów: całe wyjście do `C:\Users\fpiec\AppData\Local\Temp
 **Live (not-applicable: live checks off):**
 - Żywy bieg `tools/check-release-package.ps1 -Version ...` (prawdziwy publish, kroki 4-6) i żywe biegi `check-browserhost-restart`, `-errors`, `-action`, `-reload` (ścieżki `run aborted` i `lock`), `check-install`, `check-hotfix-driver`, `check-update`, `check-audio-tiles` (okablowanie w biegu): `not-applicable`, powód `live checks off`; etap weryfikacji też jest wyłączony (`Verification stage: off`).
 
-**Record (plan, ALDER `B760 Pro RS/D4`, 2026-12-12, baza `12e118bcb00c8b368c7322b6740139b10d3dfa09`):**
-- Maszyna: `ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`.
-- `git merge-base --is-ancestor 12e118bcb00c8b368c7322b6740139b10d3dfa09 HEAD`: kod 0; gałąź `ticket/5.7-odroczenia-medium-z-planow-3-2-3-8-3-11-i-3-14-test`; drzewo czyste (`git add --refresh -- .`, `git status --short` pusty).
-- `pwsh -NoProfile -File %TEMP%\mediastation-briefs\3.14-wiring.ps1 -File tools/check-audio-tiles.ps1`: `WIRING PASS`, kod 0 (bez commitu, na bazie).
-- `3.11-wiring.ps1 -Files @('tools/check-install.ps1','tools/check-hotfix-driver.ps1','tools/check-update.ps1')`: trzy pliki `missBegun=[] extraBegun=[] dupBegun=0`, `wiring problems: 0`.
-- Pełnych biegów testów w planie nie było (brak logów `5.7-plan-test-<k>.log`).
-
+**Record (dev, ALDER `B760 Pro RS/D4`, 2026-12-12, baza `12e118bcb00c8b368c7322b6740139b10d3dfa09`; polecenia po przeglądzie na `17a7fdf0711f8106c62e51faf11c152cd21d6b76`, bramka na `c631f657242306b17e6de7e7f2e6ae6d2d6d0871`, drzewo czyste):**
+- Maszyna: `ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`. `git merge-base --is-ancestor 12e118bc… HEAD`: kod 0.
+- `pwsh -NoProfile -File tools/check-release-package.ps1 -SelfTest` i `powershell -NoProfile -File ...`: kod 0 i 0, `SELFTEST PASS: 36 cases`, 9 linii `CASE PASS` dla nowych nazw w obu edycjach (log: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\5.7-dev-verify-after-review.log`).
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` i `powershell -NoProfile -File ...`: kod 0 i 0, `All module cases passed.`, `CASE PASS` dla 6 nowych nazw w obu edycjach, `CASE FAIL` 0 (ten sam log).
+- Mutacje M1-M4 (kopia robocza, po commicie testów `514e42980e750d7f968570e95b43c81f6c10144c`, każda cofnięta `git restore`; log `...\5.7-dev-mutations.log`): M1 kod 1, `CASE FAIL steps: step 6 reads the log for the pid of --version since the run began`; M2 (`exit 2` → `exit 1` w `Stop-CouldNotRun` `check-browserhost-reload.ps1`) kod 1, `CASE FAIL browserhost-reload-could-not-run` (także `lock-required`, które czyta ten sam `exit 2`); M3 kod 1, `CASE FAIL step-wiring`; M4 (bieg wcześniejszy) kod 1, `CASE FAIL audio-tiles-wiring` i `audio-tiles-wiring-rule` (reguła czyta ten sam plik). Po `git restore` drzewo bez mutacji (`git status` czyste); kod 0 potwierdza bieg po przeglądzie.
+- Bramka: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 5.7 -LogDir ...\5.7-gate` w tle, bez `__COMPAT_LAYER`, kod 0, 1211 s. Ostatnia linia `GATE PASS`. `DOTNET passed=6406 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3803 failed=0`, `vitest passed=2476 failed=0`, `vitest-edge passed=111 failed=0`, `node passed=131 failed=0`, `selftest passed=5138 failed=0`, `check passed=1454 failed=0 skipped=16`; `MAP covered=33 live-only=252 gap=0`; `MAPTEST PASS`. Wyjście: `...\5.7-dev-gate-output.log`; bramka biegnie `dotnet test --filter "Category!=Desktop"`, osobnego pełnego biegu testów nie było (brak logów `5.7-dev-test-<k>.log`). Czerwonych testów: 0.
+- `inventory\cases.jsonl` bramki: 30 rekordów `PASS` dla 15 nowych nazw: 9 × `selftest` `check-release-package` i 6 × `check` `check-checks-module`, każde w edycjach `5.1` i `7`.
+- AC 5: `git diff --stat 12e118bc… -- src tests tools/coverage-map.json tools/run-gates.ps1 tools/test-coverage-map.ps1 tools/check-browserhost-*.ps1 tools/check-install.ps1 tools/check-hotfix-driver.ps1 tools/check-update.ps1 tools/check-audio-tiles.ps1`: pusty. `check-release-package.ps1`: zmiany tylko w `Invoke-SelfTest` i `.DESCRIPTION`.
+- `deferred-work.md`: DW-455 `status: closed` z odnośnikiem do planu; DW-431 ma nową linię `Update` z D3. Nowych wpisów DW brak (`deferred: []`).
+- Live (not-applicable: live checks off): żywe biegi z sekcji powyżej `not-applicable`, powód `live checks off`; etap weryfikacji wyłączony.
 ## Auto Run Result
 
-Etap planu (2026-12-12, ALDER `B760 Pro RS/D4`, route `full` pinned, risk `low`): plan gotowy do dev. Zatrzymanie po planowaniu (brief).
+Dev 5.7, 2026-12-12, ALDER (`B760 Pro RS/D4`), route `full`, risk `low`. Status: `built`.
+
+- Podsumowanie: cztery odroczenia `medium` dostały testy bez pulpitu, piąte (D3) idzie do DW-431. D1: 9 przypadków `steps: ...` w self-teście `check-release-package` (36 razem). D2: `browserhost-action-could-not-run` i `browserhost-reload-could-not-run` (dziecko bez exe). D4: `step-wiring` i `step-wiring-rule` (reguły R1-R5, mutacje W1-W5). D5: `audio-tiles-wiring` i `audio-tiles-wiring-rule` (port `3.14-wiring.ps1`, mutacje A1-A4). DW-455 zamknięte, DW-431 z linią `Update` o D3.
+- Pliki: `tools/check-release-package.ps1` (przypadki w `Invoke-SelfTest`, trzy parametry opcjonalne `Assert-Steps`, `New-FakeIo` bez ponownego zamykania bloków `-Override`, `.DESCRIPTION`); `tools/check-checks-module.ps1` (6 przypadków i funkcje pomocnicze); `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-455, DW-431); ten plan. Commity: `514e42980e750d7f968570e95b43c81f6c10144c` (testy), `17a7fdf0711f8106c62e51faf11c152cd21d6b76` (poprawka po przeglądzie, DW), `c631f657242306b17e6de7e7f2e6ae6d2d6d0871` (log przeglądu); końcowy commit planu w handoffie.
+- Przegląd (thorough, 4 soczewki, 29 znalezisk): high 0, medium 0, low 20, false 9. Poprawki (patch): 3 wiersze o jednym błędzie `0..-1` w `Get-NoExeProblems` (pętla `for`) i 1 uzupełnienie linii DW-431 (powód severity `low`, właściciel). Odroczone: 0. Odrzucone: pozostałe, każde z powodem w `## Review Triage Log`.
+- Zalecenie przeglądu uzupełniającego: `followup_review_recommended: false` (poprawionych: 4 wiersze low, 0 high, 0 medium).
+- Weryfikacja: patrz `## Verification` (obie edycje PowerShell, mutacje M1-M4 czerwone, bramka `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `MAPTEST PASS`). Czerwonych testów: 0.
+- Ryzyka resztkowe: raz w pierwszym biegu M3 czerwony `edge-only-runs-the-seven-cases` (`fetch-interceptor-live-cleanup`, „a process of the live case is still alive”), niepowtórzony w bramce i drugim biegu; poza zakresem tego ticketu. D3 zostaje w DW-431 (`low`), więc ścieżki `run aborted` i `lock` czterech checków browserhosta nadal nie mają testu. Plan zmienił `New-FakeIo` (bloki `-Override` zamyka wołający), co jest umową opisaną komentarzem w kodzie.
+- Otwarte: brak.
