@@ -116,10 +116,11 @@
     },
     {
       "id": "check-browserhost-cdp-reset#4",
-      "status": "gap",
-      "reason": "no test shows that the real CDP WebSocket transport reports a TCP reset as a close (BrowserHostTests close a fake transport); a test on a loopback socket without elevation can show it",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.BrowserHostTests.A_tcp_reset_of_the_real_cdp_socket_is_reported_as_cdp_closed_and_the_host_reconnects_to_the_same_target"
+      ],
+      "reason": "the test resets the real CDP WebSocket of the host on a loopback socket (linger 0, no row of the connection left in the TCP table) and sees cdpClosed, then cdpReconnected with trigger cdpClosed on the same target; the elevated SetTcpEntry reset of the connection of a live Edge stays in the live check (AD-18)"
     },
     {
       "id": "check-browserhost-cdp-reset#5",
@@ -153,10 +154,11 @@
     },
     {
       "id": "check-browserhost-reconnect#4",
-      "status": "gap",
-      "reason": "no test reconnects to a port that listens but has no target (cdpLost, no cdpReconnected); the time of cdpLost and the failed state are checked by BrowserHostTests and OrchestratorLoopTests, and the foreground stays live",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-browserhost-reconnect.ps1"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.BrowserHostTests.A_port_that_listens_without_the_target_gives_cdp_lost_and_no_cdp_reconnected"
+      ],
+      "reason": "the test closes the CDP WebSocket of the host on a loopback port that still listens but has no target (each reconnect gets status 500) and sees cdpLost at cdpReconnectTimeout and no cdpReconnected; Home to the shell, the live Edge root and the close of a real target stay in the live check (AD-18)"
     },
     {
       "id": "check-browserhost-reconnect#log",
@@ -259,10 +261,11 @@
     },
     {
       "id": "check-browserhost-action#2",
-      "status": "gap",
-      "reason": "no test sends an action evaluate over the real WebSocket transport to a loopback server; BrowserHostTests checks the evaluate on a fake transport and InputPolicyTests the repeat; keys through the real hook need the live run",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-browserhost-action.ps1"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.BrowserHostTests.An_action_evaluate_goes_over_the_real_websocket_to_the_loopback_server_and_its_handled_reply_comes_back"
+      ],
+      "reason": "the test sends the actions up, down, left, right, ok and a repeat over the real CDP WebSocket to a loopback server, which gets each Runtime.evaluate and answers handled (pageActionDelivered); keys through the real hook and the page entries of a real Edge stay in the live check (native input, AD-18)"
     },
     {
       "id": "check-browserhost-action#3",
