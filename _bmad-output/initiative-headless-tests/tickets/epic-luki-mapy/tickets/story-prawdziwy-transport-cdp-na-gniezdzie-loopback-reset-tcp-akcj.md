@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-94"
 remote: "nimbalyst://MED-94"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Prawdziwy transport CDP na gnieździe loopback: reset TCP, akcja evaluate, port bez celu
