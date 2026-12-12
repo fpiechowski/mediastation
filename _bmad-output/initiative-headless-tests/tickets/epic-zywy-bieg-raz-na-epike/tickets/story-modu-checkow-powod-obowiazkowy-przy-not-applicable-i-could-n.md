@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-113"
 remote: "nimbalyst://MED-113"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Moduł checków: powód obowiązkowy przy NOT-APPLICABLE i COULD-NOT-RUN oraz wspólny Get-StopReason
