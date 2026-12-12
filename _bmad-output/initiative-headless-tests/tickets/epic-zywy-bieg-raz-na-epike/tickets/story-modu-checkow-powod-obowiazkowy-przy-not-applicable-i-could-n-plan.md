@@ -177,4 +177,4 @@ Etap planu `bmad-build-auto` (`6.1 full. Halt after planning.`), ponowne podejś
 - Plan pierwszej próby (`a97743ec`, `blocked`) nie jest użyty; z niego i z handoffu pierwszej próby wzięte tylko fakty plik:linia.
 - Kod bez zmian; testy i bramka nie biegły w tym etapie (brak logu `6.1-plan-test-<k>.log`).
 - Render skilla: `[WinError 5]`, ponowiony z `tools/render-skill-retry.py` (AGENTS.md).
-- Decyzje (auto) etapu planu: nazwy `\`, `-RequireReason`, `Get-StopReason`, `Write-UnfinishedSteps`; tabela 15 wierszy (Design Notes); `Write-UnfinishedSteps` przy pustym `-Reason` daje `FAIL` zamiast `COULD-NOT-RUN` bez powodu (AD-22 "albo FAIL").
+- Decyzje (auto) etapu planu: nazwy `$script:StepReasonRequired`, `-RequireReason`, `Get-StopReason`, `Write-UnfinishedSteps`; tabela 15 wierszy (Design Notes); `Write-UnfinishedSteps` przy pustym `-Reason` daje `FAIL` zamiast `COULD-NOT-RUN` bez powodu (AD-22 "albo FAIL").
