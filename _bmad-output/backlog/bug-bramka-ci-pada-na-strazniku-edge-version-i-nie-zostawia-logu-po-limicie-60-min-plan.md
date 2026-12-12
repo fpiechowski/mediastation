@@ -3,7 +3,7 @@ title: 'Bramka CI pada na strażniku `EDGE version` i nie zostawia logu po limic
 type: bugfix
 ticket: '37'
 created: '2026-12-12'
-status: in-progress
+status: built
 baseline_revision: '8b959e9a2bc9418862b3f58bf07d4c0e26d1eb32'
 route: full
 route_source: pinned
@@ -15,7 +15,21 @@ review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-37-1: dwa zawieszone kroki bramki (selftests i dotnet-test) kończą bramkę po ok. 62,1 min na runnerze GitHub, po limicie joba 60 min; bez budżetu całej bramki nie ma wtedy raportu ani GATE FAIL.
+    evidence: |-
+      Czasy kroków próby 2 biegu 48989339342: przed bramką 54 s, bramka 2206 s; zawieszony selftests dodaje 793 s, dotnet-test 642 s, plus ok. 15 s na zatrzymanie drzewa każdy: 3068 s (51,1 min) dla jednego kroku, 3725 s (62,1 min) dla dwóch. Test A_gate_with_one_hung_step_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342 pilnuje przypadku jednego kroku.
+    location: >-
+      tools/run-gates.ps1 (LimitMinutes, -StepTimeoutMinutes), .github/workflows/ci.yml i release.yml (timeout-minutes: 60)
+    severity: medium
+  - summary: >-
+      DW-NEW-backlog-37-2: TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit jest czerwony przy obciążonej maszynie, bo asercja ogranicza czas ścienny do 2 s.
+    evidence: |-
+      Bieg 1 bramki: took 00:00:02.3490946, 6438 z 6439 testów zielonych; bieg 2 na tym samym kodzie: 6439 z 6439. Ticket nie dotyka TestWait*. Zob. też DW-485 (low).
+    location: >-
+      tests/MediaStation.Core.Tests/TestWaitTests.cs:69 (i linie 36, 47, 84)
+    severity: medium
 ---
 
 Maszyna planu: ALDER (brief Ticket Leada, 2026-12-12). Dev zapisuje swoją maszynę według AGENTS.md („Current machine”).
@@ -86,15 +100,15 @@ Maszyna planu: ALDER (brief Ticket Leada, 2026-12-12). Dev zapisuje swoją maszy
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/run-gates.ps1` -- dodać przypadki self-testu `edge-ansi-version-line` i `edge-version-not-at-line-start` (stub `npm-test-edge` z `[char]27` w PowerShell 5.1) PRZED poprawką strażnika; uruchomić `-SelfTest` w pwsh i zapisać czerwoną asercję `edge-ansi-version-line` (nazwa i komunikat) w Implementation Notes -- dowód AC2 „pada na asercji na kodzie sprzed poprawki”.
-- [ ] `tools/run-gates.ps1` -- poprawka strażnika (usuwanie SGR przed wzorcem), komentarze i pomoc -- przyczyna 1.
-- [ ] `tools/run-gates.ps1` -- limity kroków w tabelach, min z `-StepTimeoutMinutes` (domyślnie 30), tekst powodu, pomoc; stub i przypadek `step-timeout` z linią przed snem i `LogFile = 'npm-test.log'` -- przyczyna 2, AC4.
-- [ ] `tools/run-gates.ps1` -- domyślny `-LogDir` pod `RUNNER_TEMP`, przypadek `logdir-runner-temp`, pomoc -- AC3 (ścieżka artefaktu).
-- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs` -- fakt strażnika, fakt limitów, `MinimumCases` -- AC4, AC6.
-- [ ] `.github/workflows/ci.yml`, `.github/workflows/release.yml` -- krok artefaktu, komentarze -- AC3.
-- [ ] `tests/MediaStation.Core.Tests/CiWorkflowTests.cs`, `ReleaseWorkflowTests.cs` -- reguły i wiersze macierzy z Design Notes -- AC3, AC6.
-- [ ] `docs/release.md` -- zdanie o artefakcie.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-416 zamknięty, DW-410 zawężony.
+- [x] `tools/run-gates.ps1` -- dodać przypadki self-testu `edge-ansi-version-line` i `edge-version-not-at-line-start` (stub `npm-test-edge` z `[char]27` w PowerShell 5.1) PRZED poprawką strażnika; uruchomić `-SelfTest` w pwsh i zapisać czerwoną asercję `edge-ansi-version-line` (nazwa i komunikat) w Implementation Notes -- dowód AC2 „pada na asercji na kodzie sprzed poprawki”.
+- [x] `tools/run-gates.ps1` -- poprawka strażnika (usuwanie SGR przed wzorcem), komentarze i pomoc -- przyczyna 1.
+- [x] `tools/run-gates.ps1` -- limity kroków w tabelach, min z `-StepTimeoutMinutes` (domyślnie 30), tekst powodu, pomoc; stub i przypadek `step-timeout` z linią przed snem i `LogFile = 'npm-test.log'` -- przyczyna 2, AC4.
+- [x] `tools/run-gates.ps1` -- domyślny `-LogDir` pod `RUNNER_TEMP`, przypadek `logdir-runner-temp`, pomoc -- AC3 (ścieżka artefaktu).
+- [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs`, `RunGatesSelfTestTests.cs` -- fakt strażnika, fakt limitów, `MinimumCases` -- AC4, AC6.
+- [x] `.github/workflows/ci.yml`, `.github/workflows/release.yml` -- krok artefaktu, komentarze -- AC3.
+- [x] `tests/MediaStation.Core.Tests/CiWorkflowTests.cs`, `ReleaseWorkflowTests.cs` -- reguły i wiersze macierzy z Design Notes -- AC3, AC6.
+- [x] `docs/release.md` -- zdanie o artefakcie.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-416 zamknięty, DW-410 zawężony.
 
 **Acceptance Criteria:**
 - Given plan, when czytelnik szuka przyczyny strażnika, then Design Notes cytują surowy log runnera (znaki 27 `[22m` 27 `[39m` przed `EDGE version=158.0.4370.61`) i mechanizm z kodu Vitest 5.0.5 (AC1 ticketu).
@@ -106,6 +120,25 @@ Maszyna planu: ALDER (brief Ticket Leada, 2026-12-12). Dev zapisuje swoją maszy
 
 ## Implementation Notes
 
+Maszyna dev: ALDER (płyta B760 Pro RS/D4, Windows 11 Home), 2026-12-12. Kod w commicie `b60f31dc485476502989b17d04e0e7190e2593a6` (baza `8b959e9a2bc9418862b3f58bf07d4c0e26d1eb32`). Pliki: `tools/run-gates.ps1`, `tests/MediaStation.Core.Tests/{CiWorkflowTests,ReleaseWorkflowTests,RunGatesScriptTests,RunGatesSelfTestTests}.cs`, `.github/workflows/{ci,release}.yml`, `docs/release.md`, `deferred-work.md`, ten plan.
+
+**Czerwona asercja przed poprawką (AC2).** Przypadki `edge-ansi-version-line`, `edge-version-not-at-line-start` i stub dodane przed zmianą strażnika. `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest -SelfTestPart 34 -SelfTestParts 55` (log `%TEMP%\mediastation-briefs\backlog-37-dev-selftest-red-ansi.log`) na starym strażniku: `FAIL selftest edge-ansi-version-line: exit 1, GATE FAIL`, `expected exit 0`, `missing: PASS npm-test-edge `, `missing: GATE PASS`, `unexpected: FAIL `, `unexpected: no line "EDGE version=<x>"`, `unexpected: EDGE version=n/a`. To jest asercja, nie błąd składni. Pierwszy bieg całego self-testu przed tą poprawką stubu dał czerwień innego rodzaju: pwsh 7 wycina znak ESC z `Write-Output` przy przekierowaniu do pliku, więc stub pisze linię przez `[Console]::Out.WriteLine` (log `backlog-37-dev-selftest-red-pwsh.log`, także czerwony `logdir-runner-temp` z powodu pierwszej wersji kodu przypadku, naprawiony).
+
+**Self-testy po poprawce.** pwsh 7: `SELFTEST PASS (55 cases)`, 354 s (`backlog-37-dev-selftest-green-pwsh.log`). Windows PowerShell 5.1: `SELFTEST PASS (55 cases)`, 315 s (`backlog-37-dev-selftest-green-ps51.log`, z czystym `PSModulePath` Machine+User; wcześniejsze dwa biegi 5.1 w tej powłoce agenta miały brak modułu `Microsoft.PowerShell.Security` (`Get-Acl`) i 48 z 55 `PASS`, co jest cechą środowiska powłoki, nie kodu; przypadek `logdir-runner-temp` osobno w 5.1: PASS, `backlog-37-dev-selftest-ps51-runner-temp.log`).
+
+**Testy xUnit (szybka pętla).** `dotnet test ... --filter "Category!=Desktop&(FullyQualifiedName~CiWorkflowTests|FullyQualifiedName~ReleaseWorkflowTests|FullyQualifiedName~RunGatesScriptTests)"` na kodzie z commitu: 168 testów, 0 czerwonych, exit 0 (`backlog-37-dev-test-1.log`). Pierwszy bieg miał jedną czerwień własnego oczekiwania (`artifact-extra-key`, tekst komunikatu), poprawioną w teście przed commitem. Pełny `dotnet test --filter "Category!=Desktop"` to krok `dotnet-test` bramki (poniżej; logi `backlog-37-dev-test-1-gate-run1.log` i `backlog-37-gate\dotnet-test.log`).
+
+**Bramka, bieg 1** (`pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-37`, log `backlog-37-dev-gate.log`, kod roboczy ten sam co w `b60f31dc` poza plikiem `deferred-work.md` i tym planem): `FAIL dotnet-test 152.9 s`, jedyna czerwień: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:02.3490946` (asercja czasu ściennego `< 2 s`, `TestWaitTests.cs:69`); `DOTNET passed=6438 failed=1`, wszystkie inne kroki PASS, `GATE FAIL`. Przyczyna poza kodem ticketu (ticket nie dotyka `TestWait*`; test przechodzi w szybkiej pętli i w biegu 2). Zgodnie z zasadą bramki: najpierw wpis `DW-NEW-backlog-37-2` (medium), commit po ścieżkach (`b60f31dc`), potem drugi bieg na tym samym kodzie.
+
+**Bramka, bieg 2** (te same polecenie i kod, log `backlog-37-dev-gate-2.log`): `GATE PASS`, exit 0. `DOTNET passed=6439 failed=0 skipped=0 desktopExcluded=110`, `RUNNER dotnet passed=3812`, `vitest passed=2476`, `vitest-edge passed=112 failed=0`, `node passed=131`, `selftest passed=5138`, `check passed=1468 failed=0 skipped=16`, `CHECKS runs=14 failed=0`, `EDGE version=159.0.4402.55`, `MAP covered=33 live-only=252 gap=0`, `DOTNET-SDK version=10.0.402`. Czasy: `dotnet-test` 153 s, `npm-test-edge` 121,7 s, `selftests` 475 s; każdy czysty check do 120,2 s (`check-watch-keys-prompt [5.1]`), wszystko pod limitami kroków.
+
+**Strażnik na logu z kolorami (AC1, AC5).** Przyczyna z Design Notes potwierdzona w kodzie; ALDER ma `NO_COLOR` i `CLAUDECODE`, więc log `npm-test-edge` z bramki ma 0 znaków ESC i bramka tego nie ćwiczy. Dowodem poprawki jest przypadek self-testu `edge-ansi-version-line` (kody `ESC[22m ESC[39m` przed linią i `ESC[0m` po niej): `PASS npm-test-edge`, `EDGE version=158.0.4370.61` bez kodów w raporcie. Osobnego biegu `npm run test:edge` z `FORCE_COLOR=1` (punkt `verify` ticketu) nie robiłem: diff nie dotyka `web/`, a to dotyczyło tylko diffu z `web/`.
+
+**Ścieżka artefaktu (AC3).** `ci.yml`: `actions/upload-artifact@v7`, `name: gate-logs-ci-${{ github.run_attempt }}`, `path: ${{ runner.temp }}/mediastation-gate/ci`; `release.yml`: to samo z `release`; oba `if: failure() || cancelled()`, `if-no-files-found: error`, `retention-days: 7`, zaraz po kroku bramki. Domyślny `-LogDir` przy `RUNNER_TEMP` to `<RUNNER_TEMP>\mediastation-gate\<Ref>` (przypadek `logdir-runner-temp`). Reguła `Artifact` (`CiWorkflowTests.ArtifactProblems`, użyta też w `ReleaseWorkflowTests`) ma 9 wierszy macierzy w `ci.yml` i 8 w `release.yml` (mutacje: `always()`, samo `failure()`, inna ścieżka, `retention-days: 30`, `warn`, krok przed bramką lub po pakiecie, brak kroku, dodatkowy klucz).
+
+**Limity (AC4).** Tabele `$stepTable` i `$pureCheckTable` mają kolumnę `LimitMinutes` (5 do 25 min), `-StepTimeoutMinutes` domyślnie 30 jako górna granica. Przypadek `step-timeout` (`-StepTimeoutMinutes 0.25`): `FAIL npm-test `, `timed out after 0.25 min, the process tree was stopped`, wnuk zatrzymany, linia sprzed snu w `npm-test.log`. Fakty `RunGatesScriptTests`: limity w (0, 30], granica domyślna ≤ `timeout-minutes` minus 30 w obu workflowach, najgorszy jeden zawieszony krok na runnerze próby 2 = 3068 s < 3600 s.
+
+**Nie zrobiono.** Prawdziwy bieg CI i `release.yml` (poza ticketem: Program Lead po merge; release to sprawdzenie użytkownika przy następnym wydaniu). Żywe punkty: `not-applicable`, powód `live checks off`. `timeout-minutes` bez zmiany.
 ## Plan Change Log
 
 ## Review Triage Log
@@ -153,8 +186,11 @@ W `release.yml` to samo z `release` w `name` i `path`, zaraz po bramce. `name` z
 
 ## Auto Run Result
 
-Plan stage (bmad-build-auto `37 full. Halt after planning.`), ALDER, 2026-12-12, baseline `8b959e9a2bc9418862b3f58bf07d4c0e26d1eb32`.
+Dev stage (bmad-build-auto `37 full. Halt after planning.` continued at step 3 on the `ready-for-dev` plan), ALDER, 2026-12-12. Status: built. Code commit `b60f31dc485476502989b17d04e0e7190e2593a6`, baseline `8b959e9a2bc9418862b3f58bf07d4c0e26d1eb32`.
 
-- Halt: after planning, as the invocation says. No code changed and no test ran in this stage (test log `backlog-37-plan-test-<k>.log`: none).
-- Evidence read: CI job 150704529165 (raw log and step times through `gh api`), Vitest 5.0.5 color code in `web/node_modules` of the main checkout, ALDER gate logs `6.1-merge-gate.log` and `6.2-gate`.
-- Decisions (auto): per-step limits (max 30 min) with `-StepTimeoutMinutes` 30 as a cap; artifact step right after the gate in both workflows; artifact name with `github.run_attempt`; `actions/upload-artifact@v7`.
+- Gate run 1: FAIL, only `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (wall-clock `< 2 s`, took 2.35 s), not caused by this ticket: `DW-NEW-backlog-37-2` written and committed first. Log `backlog-37-dev-gate.log`.
+- Gate run 2, same code: `GATE PASS`, `DOTNET passed=6439 failed=0 skipped=0`, `RUNNER vitest-edge passed=112 failed=0`, `EDGE version=159.0.4402.55`. Log `backlog-37-dev-gate-2.log`.
+- Self-tests 55 cases PASS in pwsh 7 and Windows PowerShell 5.1; red assertion of `edge-ansi-version-line` on the old guard recorded in Implementation Notes.
+- Deferred (medium): `DW-NEW-backlog-37-1` (two hung steps = 62.1 min on the runner, above the 60 min job limit; DW-410 stays open), `DW-NEW-backlog-37-2` (the flaky wall-clock test). DW-416 closed, DW-410 narrowed in `deferred-work.md`.
+- Open for others: AD-20 update (the `failure() || cancelled()` deviation) is Winston's. Real CI and release runs are Program Lead and user checks.
+- Decisions (auto): per-step limits 5 to 25 min with `-StepTimeoutMinutes` 30 as the upper bound; artifact step right after the gate in both workflows, name with `github.run_attempt`, `actions/upload-artifact@v7`; stub writes ESC through `[Console]::Out`; no separate `FORCE_COLOR` Edge run (diff does not touch `web/`); `timeout-minutes` unchanged (DW-410).
