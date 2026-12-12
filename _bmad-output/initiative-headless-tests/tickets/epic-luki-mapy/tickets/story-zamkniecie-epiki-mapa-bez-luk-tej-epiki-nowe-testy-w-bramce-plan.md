@@ -3,7 +3,7 @@ title: 'Zamknięcie epiki: mapa bez luk tej epiki, nowe testy w bramce i w ci.ym
 type: chore
 ticket: '8'
 created: '2026-12-12'
-status: ready-for-dev
+status: blocked
 baseline_revision: 'b5706a1dd9945a2fc2b080d54b4cebda217d38cd'
 route: full
 route_source: pinned
@@ -17,6 +17,8 @@ context:
   - '{project-root}/tools/coverage-map.schema.md'
 warnings: []
 deferred: []
+blocked_at: "2026-12-12"
+blocked_reason: "check-run-entries [7] red in gate 5.8: Start-Process at tools/check-run-entries.ps1:970 fails with 'A device attached to the system is not functioning'; no known DW, so no rerun (plan matrix)"
 ---
 
 <intent-contract>
@@ -72,7 +74,7 @@ deferred: []
 
 **Execution:**
 Każdy wynik polecenia idzie do tego planu (`<plan>` = ten plik, sekcja Implementation Notes): polecenie, kod wyjścia, commit, kluczowe linie wyjścia.
-- [ ] `<plan>` -- sprawdzić maszynę (`AGENTS.md`, „Current machine”) i `git rev-parse HEAD`; zapisać -- dowód „ran on” i commit, na którym biegną polecenia.
+- [x] `<plan>` -- sprawdzić maszynę (`AGENTS.md`, „Current machine”) i `git rev-parse HEAD`; zapisać -- dowód „ran on” i commit, na którym biegną polecenia.
 - [ ] `%TEMP%\mediastation-briefs\5.8-gate\` -- uruchomić bramkę (Verification, polecenie 1) w tle, limit 45 min lub więcej, czekać do `GATE PASS`/`GATE FAIL` w tej samej turze; skopiować `<LogDir>\dotnet-test.log` do pliku logu testów z reguły briefu dev -- jeden bieg daje dowody (1), (2), (3) ticketu i czas.
 - [ ] `<plan>` -- uruchomić test mapy osobno na inwentarzu tego biegu (polecenie 2) i sprawdzenie zmian mapy od `dd45020c` (polecenie 3) -- verify (1) i Done when 1 i 3 epiki.
 - [ ] `%TEMP%\mediastation-briefs\5.8-epic-tests.ps1` -- zapisać skrypt z Design Notes (plik poza repo) i uruchomić go na inwentarzu (polecenie 4) -- verify (2): 46 nazw z `PASS`, bez `SKIP`.
@@ -89,6 +91,25 @@ Każdy wynik polecenia idzie do tego planu (`<plan>` = ten plik, sekcja Implemen
 - Given plan po etapie dev, when czytelnik szuka czasu bramki, then plan podaje sumę kroków w sekundach, czas ścienny, różnicę wobec 1357 s i wobec 1211 s oraz werdykt reguły 2 min.
 
 ## Implementation Notes
+
+Etap dev, 2026-12-12, ran on ALDER (`ALDER`, płyta `B760 Pro RS/D4`, `git rev-parse HEAD` = `95ac5f8f380d3b952df2ce9ce5cb85cef5f9cf84`; baza `b5706a1d` jest przodkiem HEAD, `merge-base --is-ancestor` exit 0). Zmiana plików poza planem: brak (ticket nie zmienia kodu).
+
+**Polecenie 1 (bramka)**, `Remove-Item Env:\__COMPAT_LAYER` przed startem, commit `95ac5f8f`: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 5.8` -> `exit=1`, ostatnia linia `GATE FAIL`, czas ścienny 1196 s, suma sekund kroków 1192,9 s. Konsola: `%TEMP%\mediastation-briefs\5.8-gate-console.log`; logi kroków: `%TEMP%\mediastation-briefs\5.8-gate\`; log testów .NET (bieg 1): `%TEMP%\mediastation-briefs\5.8-dev-test-1.log` (kopia `dotnet-test.log`).
+
+Raport bramki:
+- `DOTNET passed=6406 failed=0 skipped=0 desktopExcluded=110`
+- `RUNNER dotnet passed=3803 failed=0 skipped=0`; `vitest passed=2476 failed=0 skipped=0`; `vitest-edge passed=111 failed=0 skipped=0`; `node passed=131 failed=0 skipped=0`; `selftest passed=5138 failed=0 skipped=0`; `check passed=1446 failed=0 skipped=16`
+- `CHECKS runs=14 failed=1 desktopExcluded=16 deferred=0`
+- `MAP covered=33 live-only=252 gap=0`
+- `GATE FAIL`
+
+Czerwony krok (jedyny): **`check-run-entries [7]`** (8,8 s). Wszystkie przypadki `CASE` przed końcem biegu zielone (ostatni `osk-steps/wiring: the step reasons of Stop-CouldNotRun`), potem wyjątek w `tools/check-run-entries.ps1:970` na `Start-Process -FilePath $Shell ...`: „This command cannot be run due to the error: A device attached to the system is not functioning.” Ten sam check w edycji `5.1` przeszedł (17,6 s). Czerwonych testów .NET, vitest, selftest: brak. W `_bmad-output/` nie ma wpisu DW z tym błędem ani z flake tego checka.
+
+Decyzja (auto): macierz planu („Czerwony test w bramce”) dopuszcza jeden powtórny bieg tylko przy flake ze znanym wpisem DW; inny czerwony krok = HALT `blocked` z nazwą. Wpisu nie ma, więc HALT `blocked`: `check-run-entries [7]` czerwony w bramce 5.8 (`Start-Process` w `tools/check-run-entries.ps1:970`: „A device attached to the system is not functioning”). Brief: warunek `blocked` rozstrzyga Ticket Lead, więc bez drugiego biegu i bez obejścia.
+
+Kroki 2-6 planu (test mapy osobno, porównanie mapy z `dd45020c`, skrypt 46 testów epiki, `ci.yml`, statusy DW) nie biegły: bramka nie jest zielona, więc dowód nie jest kompletny. Skrypt `%TEMP%\mediastation-briefs\5.8-epic-tests.ps1` zapisany, nieuruchomiony. Bez zmian w `tools/coverage-map.json` i `deferred-work.md`. Nowych wpisów `DW-NEW-5.8-<k>`: 0.
+
+Czasy kroków (s), do porównania z 1357 s i 1211 s (po usunięciu `__COMPAT_LAYER`; bieg niepełny, bo nie przeszedł): dotnet-test 135,2; dotnet-list-desktop 1,5; npm-ci 2,4; npm-contracts 3,6; npm-build-shell 3,7; npm-typecheck 3,0; npm-test 16,8; npm-test-edge 128,2; selftests 483,5; check-checks-module 59,7 + 53,4; check-run-entries 17,6 + 8,8 (FAIL); check-dpad-verdict 5,8 + 5,1; check-watch-keys-prompt 114,5 + 110,5; check-dpad-title-steps 5,8 + 5,8; check-dpad-login-step 6,9 + 6,8; check-log-append 5,0 + 3,3; coverage-map 6,0. Suma 1192,9 s: o 164,1 s mniej niż 1357 s i o 18,1 s mniej niż 1211 s. Reguła 2 min (próg 1477 s) nie jest przekroczona, ale suma nie jest wiążąca, bo `check-run-entries [7]` padł po 8,8 s zamiast ~17 s.
 
 ## Plan Change Log
 
@@ -193,4 +214,10 @@ Wszystkie polecenia w narzędziu PowerShell (nie Bash: `*>` w Bash to glob, AGEN
 
 ## Auto Run Result
 
-Etap planu (bmad-build-auto, route `full`, `Halt after planning.`), 2026-12-12, ran on ALDER (płyta `B760 Pro RS/D4`), baza `b5706a1dd9945a2fc2b080d54b4cebda217d38cd`. Plan napisany; etap planu nie uruchomił testów ani bramki (tylko polecenia do odczytu mapy, planów i `deferred-work.md` oraz próbny bieg skryptu testów epiki na sztucznym inwentarzu w `%TEMP%`). Ryzyko `low` jak w tickecie.
+Etap dev (bmad-build-auto, route `full`), 2026-12-12, ran on ALDER (płyta `B760 Pro RS/D4`), baza `b5706a1dd9945a2fc2b080d54b4cebda217d38cd`, bieg na `95ac5f8f`. Status końcowy: `blocked`.
+
+Warunek: bramka `-Ref 5.8` skończyła się `GATE FAIL` (exit 1, 1196 s ścienne, suma kroków 1192,9 s). Jedyny czerwony krok to `check-run-entries [7]`: wyjątek `Start-Process` w `tools/check-run-entries.ps1:970` („A device attached to the system is not functioning”). Nie ma wpisu DW tego błędu, więc macierz planu nie dopuszcza powtórnego biegu; decyzja należy do Ticket Leada. Szczegóły, raport bramki i czasy kroków: Implementation Notes.
+
+Nie zrobione: polecenia 2-6 planu (test mapy osobno, porównanie mapy z `dd45020c`, skrypt 46 testów epiki, `ci.yml`, statusy DW) i zapis końcowego porównania czasu; zadania w `## Tasks & Acceptance` zostają `- [ ]`, poza pierwszym (maszyna i commit). Zadanie z bramką zostaje `- [ ]`: bramka biegła, ale nie przeszła. Zmiany w repo: tylko ten plan.
+
+(Wcześniejszy blok etapu planu, `ready-for-dev`: zastąpiony tym blokiem.)
