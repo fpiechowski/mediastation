@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-115"
 remote: "nimbalyst://MED-115"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Checki dpad, audio-tiles i smoke: tekst zatrzymania na powód przez Get-StopReason (DW-450, DW-452)
