@@ -1636,6 +1636,10 @@ try {
     $stepRecords = @(Get-Content -LiteralPath $stepJsonl -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
     Report -Name 'complete-step' -Ok ($stepRecords.Count -eq 3 -and $stepRecords[0].step -ceq 'a pass' -and $stepRecords[0].status -ceq 'pass' -and $stepRecords[0].detail -ceq 'd1' -and @($stepRecords[0].problems).Count -eq 0 -and $stepRecords[1].status -ceq 'fail' -and @($stepRecords[1].problems)[0] -ceq 'boom' -and $stepRecords[2].status -ceq 'skipped' -and $stepFailures.Count -eq 1 -and $stepFailures[0] -ceq 'a fail: boom' -and $passText.Count -eq 1 -and $passText[0] -like '* a pass: pass' -and $failText.Count -eq 2 -and $failText[0] -like '* a fail: fail' -and $failText[1] -like '*  PROBLEM: boom' -and $forcedText[0] -like '* forced: skipped') -Detail "records $($stepRecords.Count), failures [$($stepFailures -join '; ')], pass [$($passText -join ' | ')], fail [$($failText -join ' | ')]"
 
+    # Ticket 6.1 (AD-22): the default of the mode "reason required" is off. This case runs before the cases of the STEP line on purpose: with the mode on, those throw and stop the script.
+    $reasonModeDefault = & (Get-Module MediaStation.Checks) { $script:StepReasonRequired }
+    Report -Name 'step-reason-mode-default' -Ok ($reasonModeDefault -is [bool] -and $reasonModeDefault -eq $false) -Detail "the default of StepReasonRequired is '$reasonModeDefault' ($(if ($null -eq $reasonModeDefault) { 'null' } else { $reasonModeDefault.GetType().Name })), expected the bool False"
+
     # Ticket 3.2 (AD-22): Write-StepResult and Get-StepLineProblems, the one home of the STEP line.
     $stepForms = Get-HostText -Output @(
         Write-StepResult -Id '1' -Result 'PASS' 6>&1
@@ -1780,9 +1784,6 @@ try {
         param([bool]$Value)
         & (Get-Module MediaStation.Checks) { param($v) $script:StepReasonRequired = $v } $Value
     }
-
-    $reasonModeDefault = & (Get-Module MediaStation.Checks) { $script:StepReasonRequired }
-    Report -Name 'step-reason-mode-default' -Ok ($reasonModeDefault -is [bool] -and $reasonModeDefault -eq $false) -Detail "the default of StepReasonRequired is '$reasonModeDefault' ($(if ($null -eq $reasonModeDefault) { 'null' } else { $reasonModeDefault.GetType().Name })), expected the bool False"
 
     $optionalNa = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' }
     $optionalCnr = Get-StepAttempt { Write-StepResult -Id '2' -Result 'COULD-NOT-RUN' }
