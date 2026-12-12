@@ -6,9 +6,9 @@ tracker_status: backlog
 title: "Nocna sonda dryfu UI Netflixa"
 parent: initiative-headless-tests
 covers: [R6, R4, R11]
-after: [epic-kontrakt-strony-headless, epic-zywy-bieg-raz-na-epike]
+after: [epic-kontrakt-strony-headless]
 assignee: ""
-refined: false
+refined: true
 risk: high
 ---
 
@@ -45,3 +45,13 @@ Zadanie planisty, skrypt sondy, ocena offline, raport i powiadomienie; pomiar ek
 - Open question (użytkownik, właściciel: planowanie): zalogowany profil Netflixa na ALDER; bez niego pomiar i sonda nie ruszą. Przed pierwszym żywym biegiem.
 - Open question (użytkownik): włączenie `live_run`; sonda i pomiar biegną przez skrypt żywego biegu (epic-zywy-bieg-raz-na-epike).
 - Decision (2026-12-02 (auto), Sofia): tracer to pomiar ekranów: jest jednorazowy, tylko do odczytu i daje okno godzinowe, którego sonda potrzebuje.
+- Decision (2026-12-12 (auto), Sofia, cięcie; maszyna ALDER; master `0384cdfd`): 10 wpisów w `tickets/tickets.toml`, `refined: true`. Kolejność: ocena offline (7.1, tracer), lista dozwolonych poleceń `account-read` (7.2, DW-469), reguła celu strony w sondach (7.3, DW-468), plan ekranów i klasyfikacja strony (7.4), przechwytywanie (7.5), podsumowanie nocy i powiadomienie (7.6), pozycja skryptu biegu (7.7), skrypt zadania planisty (7.8), pomiar ekranów (7.9), zamknięcie (7.10). Wpisy 7.1-7.6 nie zależą od epiki 6; 7.7-7.10 zależą. Osobny „Refactor sweep” odrzucony: 7.10 zbiera odroczenia, jak w epikach 5 i 6.
+- Decision (2026-12-12 (auto), Sofia, tracer): zmienia decyzję z 2026-12-02. Tracer to ocena offline (7.1: zrzut → sanitizer → L3 na świeżym zrzucie → `KEPT_UIA` → `pass`/`drift`/`error`), nie pomiar ekranów. Powód: pomiar potrzebuje `live_run`, profilu Netflixa na ALDER i skryptu biegu z epiki 6, a to decyzje użytkownika i niezbudowana epika; ocena offline daje sygnał R6 na fixture'ach, bez konta. Pomiar (7.9) zostaje wpisem po skrypcie biegu i jest krokiem użytkownika po zbudowaniu.
+- Decision (2026-12-12 (auto), Sofia, bramka epiki 6): epika nie czeka na całą epikę 6. Z pliku epiki zdjęto `after: epic-zywy-bieg-raz-na-epike` (bramka całej epiki); wpisy 7.7, 7.8, 7.9 i 7.10 czekają na wpisy epiki 6, których potrzebują: 6.6 (plan wywołań i ocena pozycji z linii `STEP`), 6.8 (`run.jsonl`, `report.json`, `LIVE-RUN`, kody wyjścia 0/1/2), 6.10 (`Get-IdleVerdict`, config maszyny), 6.11 (bezczynność między pozycjami, `user-returned`), 6.12 (`foreground.lock`, `MS_FOREGROUND_LOCK_OWNER`), 6.13 (odmowa `not-under-runner`, `-Manual`), 6.17 (start skryptu, odmowa przy `live_run = false`, worktree biegu, pętla pozycji, `-Trigger`, `-Scope`). Sprawdzone 2026-12-12: `tools/live-run.ps1` i `Get-IdleVerdict` nie istnieją; tickety epiki 6 to 6.1-6.21 z `tickets.toml` tej epiki. Wpisy 7.1-7.6 są wolne od tej bramki, więc zbudowanie ich nie czeka na epikę 6 (to jej styl: epika 6 też kładzie zależności na wpisy).
+- Decision (2026-12-12 (auto), Sofia, przechwytywanie bez `Input.*`): `account-read` nie wysyła `Input.*` i (po 7.2) nie wysyła `Runtime.evaluate`. Sonda dochodzi do ekranów adresem (`/browse`, `/browse?jbv=<id>`, `/title/<id>`, `/search` z parametrem, brama profili) i czyta stronę przez `DOM.getOuterHTML`. Ekran, do którego nie da się dojść samym adresem, wypada z planu sondy (7.4 zapisuje, który i dlaczego). To zmniejsza listę ekranów AD-23 („listę ustala epika sondy”), a nie zmienia AD.
+- Decision (2026-12-12 (auto), Sofia, wyniki sondy w raporcie): AD-22 ma `result` ∈ {`pass`, `fail`, `not-applicable`, `could-not-run`, `excluded`}, a AD-23 mówi `pass`, `drift`, `could-not-run`, `error`. 7.7 mapuje `drift` i `error` na `fail` z powodem `drift` albo `error` i zapisuje słowo AD-23 w `evidence`; werdykt raportu to `red`. Powód „drugi bieg w jednej nocy” nie ma miejsca na liście powodów; 7.7 używa `busy` i zapisuje wybór. Zob. Open dla Winstona w handoffie.
+- Decision (2026-12-12 (auto), Sofia, powiadomienie): kanał lokalny to plik `last-alert.txt` obok `summary.json` i toast Windows z PowerShell bez nowej biblioteki; nic nie idzie do usługi zewnętrznej (7.6; AD-23).
+- Decision (2026-12-12 (auto), Sofia, czytelnik raportu): Program Lead i Backlog Lead czytają raporty sondy i zlecają Sofii ticket backlogu przy `drift` i `error`. To zmiana skilli `fp-*`, nie wpis tej epiki; idzie jako `process:` w handoffie (Process Lead).
+- Open question (użytkownik, przed 7.9): włączenie `live_run`, ustawienia nocy na ALDER (sen, wygaszacz, blokada), zalogowany profil Netflixa na ALDER. Bez nich pomiar i sonda nie ruszają (skrypt biegu odmawia: `live-run-off`, `no-profile`). Wynik pomiaru i okno godzin zapisuje użytkownik po pierwszym biegu (7.9); Winston wpisuje je do AD-23 przez Initiative Leada.
+- Open question (użytkownik, po 7.8): rejestracja zadania `MediaStation-DriftProbe` na ALDER (`tools/register-drift-probe-task.ps1 -Register`) po oknie z pomiaru i decyzji o nocy. Agent nie rejestruje zadania.
+- Open question (użytkownik, po pomiarze): `allowLocked = true` w `tools/drift-probe.config.json`, jeśli pomiar pokaże, że zrzut działa przy zablokowanej sesji i wyłączonym monitorze (AD-23, AD-21).
