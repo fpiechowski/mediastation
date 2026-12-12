@@ -15,7 +15,10 @@ review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - id: DW-NEW-6.4-1
+    severity: low
+    summary: 'Samotest bramki step-timeout czyta plik wyjscia, ktory trzyma jeszcze proces kroku (tools/run-gates.ps1:283)'
 ---
 
 <intent-contract>

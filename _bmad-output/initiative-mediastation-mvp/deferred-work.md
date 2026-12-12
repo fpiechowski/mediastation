@@ -5195,6 +5195,7 @@ severity: low
 reason: `tools/cdp.mjs` mówi, że sondy, które same startują Edge, mają jeszcze własną kopię listy flag i „zmieniają ją razem”. Nocna sonda (wpis 5) używa tylko `openServiceProfile`, więc nie ma kopii. Ręczne sondy (zrzut ekranów do odświeżenia fixture'ów, sondy paska i panelu `/watch`) zostają przy swoich flagach, bo ta epika nie zmienia narzędzi, które otwierają `/watch` albo klikają. Zmiana flagi w `SERVICE_EDGE_FLAGS` (np. nowa flaga AD-1) nie dojdzie do nich sama. Naprawa: ręczne sondy biorą flagi z `SERVICE_EDGE_FLAGS` albo `openServiceProfile` w trybie `account-manual`; test L4 `cdp.test.mjs` pilnuje, że żadna sonda nie ma własnej listy.
 owner: backlog
 status: open
+
 ### DW-NEW-6.4-1: Samotest bramki `step-timeout` czyta plik wyjścia, który trzyma jeszcze proces kroku (`RunGatesSelfTestPart3Tests`).
 origin: ticket 6.4 (Dev, bieg 2 `dotnet test`), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1:283` (`ReadAllText` pliku `npm-test.out.tmp`); test `MediaStation.Core.Tests.RunGatesSelfTestPart3Tests.The_part_of_the_self_test_of_the_gate_exits_0_and_runs_each_of_its_cases_once`, przypadek `step-timeout`
