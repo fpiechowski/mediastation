@@ -3,14 +3,14 @@ title: 'Nadzorca zabity, dziecko żyje dalej (install#6) i klient Moonlight bez 
 type: feature
 ticket: '6'
 created: '2026-12-12'
-status: ready-for-dev
+status: in-review
 baseline_revision: '3e8f78b6a9ded09d34a3628590cc7814c5f8884f'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -92,9 +92,54 @@ Maszyna planu: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`), baza `3e8f78b6a9de
 
 ## Implementation Notes
 
+Etap dev, 2026-12-12 (ALDER, `B760 Pro RS/D4`), baza `3e8f78b6a9ded09d34a3628590cc7814c5f8884f`.
+
+**Zmiana planu (auto), 2026-12-12: startup hook zamiast inicjalizatora modułu.** Plan każe włączać rolę zastępczą inicjalizatorem modułu. To nie działa: inicjalizator modułu trzyma blokadę do końca, a wątki puli nadzorcy używają typów tego samego modułu (`FileSink`, `ProcessChild`, `NamedReadinessEvent`) i czekają na tę blokadę. Test wisiał 30 s, a dziecko zostawało sierotą (pierwszy bieg, log `5.6-dev-test-1.log`). Mały eksperyment w `%TEMP%\modinit-exp` potwierdził: zadanie z puli, które dotyka typu modułu, nie kończy się w 5 s. Zamiast tego rola startuje z hooka startowego środowiska (`DOTNET_STARTUP_HOOKS` = `MediaStation.App.Tests.dll`, klasa `StartupHook` w nowym pliku `tests/MediaStation.App.Tests/StartupHook.cs`), przed punktem wejścia i bez blokady modułu. Test ustawia `DOTNET_STARTUP_HOOKS` i `MEDIASTATION_TEST_SUPERVISOR_STANDIN` tylko w `ProcessStartInfo.Environment` nadzorcy; dziecko dziedziczy obie zmienne, więc gra rolę dziecka (jest też `MEDIASTATION_SUPERVISOR_PID`). Bez zmiennej folderu hook nic nie robi. Cel planu (prawdziwy `SupervisorRun`, bez okna, bez zmiany punktu wejścia) bez zmian; zmienił się tylko sposób włączenia roli, a pliki `SupervisorStandIn.cs` i nowy `StartupHook.cs` są w `tests/MediaStation.App.Tests`. Poza listą plików z Boundaries jest tylko ten jeden plik.
+
+**Pliki:**
+- `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs`: `HostEnabledFields`.
+- `src/MediaStation.App/CompositionRoot.cs`: wywołanie `HostEnabledFields` (tylko `CreateMoonlightHost`).
+- `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj`: link `TestWait.cs`.
+- `tests/MediaStation.App.Tests/SupervisorStandIn.cs`, `StartupHook.cs`, `SupervisorKillTests.cs`: test (a).
+- `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`: parametr `fileExists` w `Rig` i test (b).
+- `tools/coverage-map.json`: dwie pozycje `covered` (`covered=33 live-only=252 gap=0`).
+
+**Zaskoczenia:** `System.IO` nie jest niejawnym `using` w projekcie WPF (dodany jawnie). Pierwszy bieg zostawił proces-sierotę, który trzymał potok `dotnet test`; `finally` testu kończy teraz każde dziecko z logu nadzorcy.
 ## Plan Change Log
 
+Bez zmian planu przez pętlę przeglądu (`review_loop_iteration: 0`). Zmiana sposobu włączenia roli zastępczej: zob. Implementation Notes.
+
 ## Review Triage Log
+
+### 2026-12-12 — Review pass
+- verdicts: 26 findings — high 0, medium 2, low 19, false 5, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Blind: sieroty po wielu dzieciach w `finally` (pętla nadpisuje `child`) — `finally` kończy teraz wszystkie dzieci z logu (`EndChildrenAsync`).
+  - `[low]` `[reject]` Blind: ponowne użycie pid w sprzątaniu — pid z logu sprzed sekund; ponowne użycie w tym czasie jest nieprawdopodobne, a poprawka (ścieżka obrazu, czas startu) dodaje złożoność.
+  - `[low]` `[patch]` Blind: zbiory procesów kruche, gdy działa inny proces tego exe — test bierze bazę procesów obcych przed startem i ją pomija (`ImageProcesses(exe, foreign)`).
+  - `[false]` `[reject]` Blind: `VersionFolderStore(null)` nie jest hermetyczny — to samo robi produkt bez `install.json` (`install?.InstallRoot`); z `null` nic się nie usuwa i nic nie czyta z instalacji.
+  - `[false]` `[reject]` Blind: test dowodzi mniej niż mówi `reason` — `reason` nazywa część żywą (dziecko MediaStation, zadanie) i tak jest w planie (AD-18).
+  - `[low]` `[reject]` Blind: test (b) nie pokrywa wywołania w `CompositionRoot` — ticket wprost dopuszcza test funkcji w linkowanym pliku; ryzyko resztkowe opisane niżej.
+  - `[low]` `[reject]` Blind: kruche asercje i jeden test z trzema sprawami — kolejność `Dictionary` bez usuwania jest stała, `"app"` to stała `Src` prywatna w `CompositionRoot`; rozdzielenie testu zmienia plan.
+  - `[low]` `[patch]` Blind: sprzątanie testu (b) łapie tylko `DirectoryNotFoundException` — łapie teraz `IOException` i `UnauthorizedAccessException` jak test (a).
+  - `[false]` `[reject]` Blind: `ReadLog` bez `TryGetProperty` i przerwa na pustej linii — `JsonLinesLog` zawsze pisze `msg`, ucięta linia nie jest poprawnym JSON (łapany `JsonException`), puste linie nie powstają.
+  - `[low]` `[patch]` Blind: `QuietWindow` nie jest związany ze stałą — `5 * SupervisorBackoff.InitialDelay`; brak nowej linii na końcu `StartupHook.cs` dopisany.
+  - `[medium]` `[patch]` Edge: `EndAsync(supervisor)` może rzucić i pominąć kończenie dziecka i usunięcie folderu — zagnieżdżone `try/finally`.
+  - `[low]` `[reject]` Edge: ponowne użycie pid z logu — jak wyżej.
+  - `[low]` `[patch]` Edge: inny proces tego exe daje fałszywą czerwień — jak wyżej (baza procesów obcych).
+  - `[low]` `[reject]` Edge: przejściowy błąd WMI — spekulacja; `SuperviseStartInfoTests` ma to samo zapytanie bez ponowień.
+  - `[low]` `[patch]` Edge: `FileSink` łapie tylko `IOException` — łapie też `UnauthorizedAccessException`.
+  - `[low]` `[patch]` Edge: sprzątanie testu (b) — jak wyżej.
+  - `[low]` `[reject]` Edge: plan mówi inicjalizator modułu, kod ma hook i dodatkowy plik — odstępstwo opisane w Implementation Notes z powodem i dowodem.
+  - `[false]` `[reject]` Edge: zmienna hooka dziedziczona przez dziecko — zamierzone: dziecko gra rolę dziecka dzięki obu zmiennym; opisane w Implementation Notes.
+  - `[medium]` `[patch]` Edge: przerwane `finally` przy wolnym końcu nadzorcy łamie AC 3 — ta sama przyczyna i poprawka co wyżej (zagnieżdżone `try/finally`).
+  - `[low]` `[reject]` Gap: wpis `moonlightHostEnabled` w `CompositionRoot` nie jest przypięty testem — ticket dopuszcza test funkcji; błąd kolejności dwóch argumentów typu `string` skompilowałby się, ale wywołanie to jedna linia, zmieniana tylko świadomie. Ryzyko resztkowe.
+  - `[low]` `[reject]` Gap: test używa kopii prywatnego uruchamiacza i dziecka-uśpienia — plan zabrania zmian w `SuperviseMode.cs`; `CreateStartInfo` i `ProcessChild` są prawdziwe; `reason` nazywa część żywą.
+  - `[low]` `[patch]` Gap (inne): inny proces tego exe — jak wyżej.
+  - `[false]` `[reject]` Gap (inne): okno ciszy 5 s — to czas obserwacji braku zdarzenia, nie czekanie na warunek (plan, Design Notes).
+  - `[low]` `[reject]` Intent: rzeczywisty `MediaStation.exe` i zadanie z jobem poza testem — czytanie A2; plan i `reason` zostawiają to w żywym checku (AD-18).
+  - `[low]` `[reject]` Intent: test (b) nie uruchamia `CompositionRoot` — jak Gap 1.
+  - `[low]` `[reject]` Intent: ścieżka handoffu i joba (`NewSupervisorProcess`) poza testem — poza zakresem tego ticketu (kill bez restartu).
 
 ## Design Notes
 
