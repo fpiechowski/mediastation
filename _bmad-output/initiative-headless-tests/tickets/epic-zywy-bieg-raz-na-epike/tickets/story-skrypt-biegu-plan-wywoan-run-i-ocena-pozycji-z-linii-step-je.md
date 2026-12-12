@@ -4,7 +4,7 @@ type: story
 title: "Skrypt biegu: plan wywołań run i ocena pozycji z linii STEP (jedno wywołanie raz, powód obowiązkowy)"
 parent: epic-zywy-bieg-raz-na-epike
 covers: [R4, R5]
-after: ["MED-113", "MED-117", "MED-114", "MED-116"]
+after: ["MED-113", "MED-117", "MED-114", "MED-116", "MED-147"]
 hitl: false
 risk: high
 tracker_id: "MED-118"
