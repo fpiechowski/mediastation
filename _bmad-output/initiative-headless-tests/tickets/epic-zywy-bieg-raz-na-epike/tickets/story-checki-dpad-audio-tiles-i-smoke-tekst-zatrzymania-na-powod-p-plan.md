@@ -3,7 +3,7 @@ title: 'Checki dpad, audio-tiles i smoke: tekst zatrzymania na powód przez Get-
 type: refactor
 ticket: 2
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: 'a6053c69e25fc021004246e98533aa6ea62dbe94'
 route: full
 route_source: pinned
