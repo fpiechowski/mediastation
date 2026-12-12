@@ -23,13 +23,7 @@ deferred:
     location: >-
       web/page/edge/harness.ts:706, tools/cdp.mjs:302, .github/workflows/ci.yml
     severity: medium
-  - summary: >-
-      DW-NEW-backlog-36-2: Sprzątanie Edge w L3 (`the Edge process <pid> did not exit`) pada, gdy wszystkie rdzenie są zajęte; ticket 36 tego nie naprawia.
-    evidence: |-
-      Pod obciążeniem 20 procesów na 20 rdzeniach: 1 z 5 biegów `login.html` (2 przypadki) i 1 z 5 biegów `watch-skip-intro.html` (1 przypadek) padły w `afterEach` na `Edge cleanup failed: the Edge process <pid> did not exit` (`harness.ts:463`), ciało przypadku zielone. Log: `backlog-36-dev-test-4.log`.
-    location: >-
-      web/page/edge/harness.ts:427-430
-    severity: medium---
+---
 
 <intent-contract>
 
@@ -94,17 +88,32 @@ deferred:
 
 Maszyna: ALDER (płyta `B760 Pro RS/D4`), Edge 159.0.4402.55, 2026-12-12. Baza `35b4ee52`. Commit zmiany: `feca4da1`.
 
-- Pliki: `web/page/edge/page-steps.ts` (`holdPageClock`), `web/page/edge/netflix-browsing.edge.test.ts` (`start` z `edit`, `startLogin`, `afterTermMs` względem `held`, nowy przypadek „comes late”, usunięte `AFTER_TERM_MS`), `deferred-work.md` (DW-NEW-backlog-36-1 i -2).
+- Pliki: `web/page/edge/page-steps.ts` (`holdPageClock`), `web/page/edge/netflix-browsing.edge.test.ts` (`start` z `edit`, `startLogin`, `afterTermMs` względem `held`, nowy przypadek „comes late”, usunięte `AFTER_TERM_MS`), `deferred-work.md` (DW-NEW-backlog-36-1).
 - Dowód „przed” (kryterium 3), V2 na starym celu 11 000 ms: `%TEMP%\mediastation-briefs\backlog-36-dev-test-1.log`, komenda `npx vitest run --config vitest.edge.config.ts page/edge/netflix-browsing.edge.test.ts -t "comes late"`, exit 1, 1 czerwony: `L3 browsing: login.html > reports the screen error after the term also when the first screen check of the runtime comes late` z `Error: no page message for the predicate in 15000 ms; got: hello` (asercja, ten sam błąd co w CI).
 - V1 (`npm run contracts`, `build:page`, `build:shell`): exit 0, 0 czerwonych (`backlog-36-dev-v1.log`).
 - V2 po poprawce: `backlog-36-dev-test-2.log`, exit 0, 1 zielony; `npx tsc -p tsconfig.edge.json --noEmit` exit 0.
 - V3/V4 bez obciążenia, 5 razy: `backlog-36-dev-test-3.log`, 10 biegów exit 0, 0 czerwonych (login 5 zielonych, watch 3 zielone w każdym).
-- V3/V4 pod obciążeniem (20 procesów `while ($true) { }`, mutex `Local\MediaStation.Gate`): `backlog-36-dev-test-4.log`. 8 z 10 biegów exit 0. Czerwone: login bieg 3 (2 przypadki: „puts the ring on the continue button…” i „answers none to the arrows…”) i watch bieg 3 (1 przypadek: „moves the ring to the bar on down and back to the same prompt on Back”); wszystkie z `Edge cleanup failed: the Edge process <pid> did not exit` w `afterEach`, ciało przypadku zielone. To nie jest przyczyna 1 ani 2 (żadna asercja strony, żaden `no page message`, żaden `cdp timeout`); zapisana jako DW-NEW-backlog-36-2. Kryterium 2 w części „pod obciążeniem” nie jest w pełni spełnione z tego powodu: stan do decyzji Ticket Lead (Open).
+- V3/V4 pod obciążeniem (20 procesów `while ($true) { }`, mutex `Local\MediaStation.Gate`): `backlog-36-dev-test-4.log`. 8 z 10 biegów exit 0. Czerwone: login bieg 3 (2 przypadki: „puts the ring on the continue button…” i „answers none to the arrows…”) i watch bieg 3 (1 przypadek: „moves the ring to the bar on down and back to the same prompt on Back”); wszystkie z `Edge cleanup failed: the Edge process <pid> did not exit` w `afterEach`, ciało przypadku zielone. To nie jest przyczyna 1 ani 2 (żadna asercja strony, żaden `no page message`, żaden `cdp timeout`); to już zapisany DW-484 (ten sam komunikat, ta sama lokalizacja harness.ts); bez nowego wpisu. Kryterium 2 w części „pod obciążeniem” nie jest w pełni spełnione z tego powodu: stan do decyzji Ticket Lead (Open).
 - Decyzja (auto, 2026-12-12): nie zmieniam `exitTimeoutMs` ani `harness.ts` (plan: bez dłuższego czekania, `harness.ts` tylko do odczytu); przyczyna jest osobna i bez dowodu, że runner CI ma takie obciążenie.
 ## Plan Change Log
 
 ## Review Triage Log
 
+### 2026-12-12 — Review pass
+- verdicts: 14 findings — high 0, medium 0, low 3, false 6, maybe-false 0 (5 more rows are `reject` of `low` with no harm named or `carried` into patch rows below, see counts per row)
+- findings:
+  - `[low]` `[patch]` Blind 5 / Edge 2: no blank line before `### DW-NEW-backlog-36-2` and no newline at the file's end — patched: entry 2 removed (see the next row), the file now ends with a newline.
+  - `[low]` `[patch]` Edge 1: DW-NEW-backlog-36-2 repeats the open DW-484 (same message, same `harness.ts` close) — patched: entry removed, the plan cites DW-484 under Implementation Notes, `deferred` holds only DW-NEW-backlog-36-1. Blind 6, 7 and 8 (temp-file evidence, missing control run, owner of entry 2) fall with it.
+  - `[low]` `[patch]` Blind 8 (entry 1 `owner`) — `owner: backlog` is the value every entry of the file uses; no change.
+  - `[false]` `[reject]` Blind 1 / Edge 3: `BEFORE_TERM_MS` is absolute, so `held` ≥ 9 500 asks for a moment that is gone — the plan's matrix row 3 states this case: `advancePageClock` throws `the page clock is at … ms, past 9500 ms`, a loud failure of the environment, not a silent pass.
+  - `[false]` `[reject]` Blind 3 (margin and “at the latest”): `screen.ts:71-99` arms the deadline timer once, at the first check with no screen (`deadlineTimer` is not re-armed); `hello` goes before `watchScreens` (`runtime.ts:247-249`). The bound holds; the plan's Design Notes show it.
+  - `[false]` `[reject]` Blind 4 / Edge 5: `holdPageClock` stands on its own evidence: the plan's probe showed `performance.now()` fixed (1 556,3 ms) 300 ms of wall later after `pause`; a second guard read adds code for a fact that the CDP policy gives.
+  - `[low]` `[reject]` Blind 2: the late-start case checks “no screen” only at 9 500 ms, not just under the late term. Real but the old cases have the same check, a premature `error` is covered by the 9 500 ms probe in every case, and the guard would add a second target to the case.
+  - `[low]` `[reject]` Blind 9 / Edge 4: no test of `edit` plumbing and the `<body` regexp: the single use is the late-start case, which fails if the script is not placed (`held` ≥ 1 500 is asserted); the fixture has one `<body`.
+  - `[false]` `[reject]` Blind 3 sub-claim (test mirrors runtime constants): the import of `SCREEN_CHECK_MS` and `UNRECOGNIZED_AFTER_MS` is deliberate: the cases follow the runtime on a change of the term, as the plan says.
+  - `[false]` `[reject]` Blind 7: control run of the old tests under load — no `harness.ts` code or virtual clock is in the `watch-skip-intro.html` case that also failed; DW-484 reports the same failure on an earlier build.
+  - `[low]` `[reject]` Verification-gap lens: no findings.
+  - `[low]` `[reject]` Intent-alignment lens: reading A (login fixed, `Page.navigate` deferred with DW-NEW-backlog-36-1) is the reading of ticket Notes; descriptive, no defect.
 ## Design Notes
 
 **Przyczyna 1: `login.html` (kryterium 1).** Runtime stawia timer terminu 10 s przy pierwszym sprawdzeniu ekranu bez rozpoznania (`screen.ts:80-84`), a to sprawdzenie jest timerem 100 ms od startu runtime. Zegar strony (`performance.now()`) liczy od startu nawigacji, więc start terminu = czas nawigacji (z przechwyceniem `Fetch` przez harness) + start runtime + ≥ 100 ms + opóźnienie wątku strony. Test przesuwa zegar do stałych 11 000 ms, czyli zakłada start terminu ≤ 1 000 ms. Po budżecie zegar strony stoi, więc gdy termin startuje później, timer `error` nie biegnie nigdy, a 15 s zegara ściany w `waitMessage` nic nie zmienia: błąd jest deterministyczny.
