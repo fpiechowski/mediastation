@@ -3,7 +3,7 @@ title: 'Zamknięcie epiki: mapa bez luk tej epiki, nowe testy w bramce i w ci.ym
 type: chore
 ticket: '8'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: 'b5706a1dd9945a2fc2b080d54b4cebda217d38cd'
 route: full
 route_source: pinned
