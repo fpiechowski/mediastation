@@ -3,7 +3,7 @@ title: 'InstallScriptTests nie dotyka prawdziwych danych ani zadań (retro R2)'
 type: chore
 ticket: '10'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: 'b6d169c7f55849a7e506fd1a9a5ff86c690c5a77'
 route: full
 route_source: pinned

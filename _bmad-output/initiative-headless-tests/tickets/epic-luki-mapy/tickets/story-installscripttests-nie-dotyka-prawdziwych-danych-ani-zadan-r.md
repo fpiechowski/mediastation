@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-135"
 remote: "nimbalyst://MED-135"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # InstallScriptTests nie dotyka prawdziwych danych ani zadań (retro R2)
