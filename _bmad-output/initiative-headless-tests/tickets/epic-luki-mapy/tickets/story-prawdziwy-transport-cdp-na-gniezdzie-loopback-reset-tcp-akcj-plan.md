@@ -3,14 +3,14 @@ title: 'Prawdziwy transport CDP na gnieździe loopback: reset TCP, akcja evaluat
 type: feature
 ticket: '1'
 created: '2026-12-12'
-status: ready-for-dev
+status: in-review
 baseline_revision: '1fd894e07ce6fff4533a58ff02a00b6450831c69'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -92,10 +92,42 @@ Maszyna inwentarza: ALDER (`B760 Pro RS/D4`), baza `1fd894e07ce6fff4533a58ff02a0
 
 ## Implementation Notes
 
+Maszyna: ALDER (`B760 Pro RS/D4`). Dev 2026-12-12, baza `1fd894e07ce6fff4533a58ff02a00b6450831c69`.
+
+- `LoopbackCdpServer.cs` (nowy): serwer na `127.0.0.1:0`, ręczny handshake RFC 6455, `WebSocket.CreateFromStream(isServer: true)` zamiast ręcznych ramek (jak `ServeOneWebSocketEchoAsync`). Fabryka `peers` jest opcjonalna: bez niej serwer tylko zapisuje ramki (testy świadka). `LoopbackCdpConnection`: `Reset()` (`LingerState(true, 0)` + `Close`), `CloseGracefully()`, `CloseWithFrameAsync()`, `Abort()`.
+- Powierzchnia: pomocnik jest `internal`, bo `ICdpTransport` jest `internal` (plik linkowany z `src/`).
+- Odkrycie: samo `Socket.Close()` bez `LingerState`, gdy po stronie serwera czeka odbiór, daje w praktyce reset (brak wiersza w tabeli TCP). Przypadek ujemny z planu w brzmieniu "`Close()` bez `LingerState`" jest więc zielony (log `5.1-dev-test-3-negative-plain-close.log`). Dlatego `CloseGracefully()` robi `Shutdown(Both)` przed `Close()`: wtedy wiersz zostaje (`TimeWait`) i test (a) jest czerwony. Przypadek ujemny wykonano z tym wariantem (zob. Verification).
+- Test (a) czeka na zniknięcie wiersza przez `TestWait.UntilAsync` z własnym komunikatem (bez niego `Eventually` daje ogólny komunikat).
+- `tools/coverage-map.json`: trzy pozycje `covered`, pola `id`, `status`, `tests`, `reason`, bez `owner` i `run`; teksty `reason` z Design Notes bez zmian.
+- Nie zmieniono: `src/`, checków, `run-gates.ps1`, `test-coverage-map.ps1`, architektury. Brak wpisów DW.
+
 ## Plan Change Log
 
 ## Review Triage Log
 
+### 2026-12-12 — Review pass
+- verdicts: 20 findings — high 0, medium 0, low 14, false 6, maybe-false 0
+- findings:
+  - `[false]` `[reject]` (blind) Plan nie ma wyników biegów, przypadku ujemnego i bramki — wyniki trafiają do planu w Finalize, po przeglądzie; poprawka to edycja planu.
+  - `[false]` `[reject]` (blind) `ticket: '1'` w planie i ucięta nazwa pliku — `ticket` ma być `id` wpisu (1), nie `ref` (krok 1, Ticket resolution); nazwę pliku nadaje `tickets.py`.
+  - `[low]` `[reject]` (blind) `CloseWithFrameAsync` zamyka gniazdo zaraz po ramce, więc RST mógłby ją zgubić — RST wymaga nieodczytanych danych po stronie serwera, a klient po handshake nic nie wysyła; obie gałęzie `ReceiveAsync` dają ten sam `cdpClosed` i ten sam dalszy przebieg testu (c); poprawka dodaje kod bez wykazanego skutku.
+  - `[low]` `[reject]` (blind) Żadna gałąź prawdziwego transportu nie jest obserwowana wprost — plan (Design Notes) ustala, że host widzi obie tak samo; świadek tabeli TCP rozróżnia reset od grzecznego zamknięcia.
+  - `[low]` `[patch]` (blind) `DisposeAsync`: połączenie po pętli `Abort()` nie jest zamykane i czeka 30 s — grupa z dwoma następnymi wierszami; łatka: token połączenia jest powiązany z tokenem serwera, a po dodaniu do listy połączenie jest zamykane, gdy serwer już stoi (`LoopbackCdpServer.cs`). Test 5/5 po łatce.
+  - `[low]` `[reject]` (blind) `Task.Delay(100)` i liczba 17 w teście (c) — ten sam wzór ma `Drop_without_recovery_posts_cdp_lost_exactly_at_the_reconnect_timeout`; 17 to wartość z planu i z tamtego testu.
+  - `[low]` `[reject]` (blind) Brak testów treści 500, `[]` po `RemoveTarget`, 404 i złego żądania — tylko pomocnik testów; plan żąda dwóch testów świadka, a żaden test hosta nie wysyła takich żądań.
+  - `[low]` `[reject]` (blind) Test (b) tylko `handled` i kruche parsowanie — zakres planu to droga `handled` (macierz (b)); ramki serwera to zawsze żądania CDP z `method`.
+  - `[false]` `[reject]` (blind) Mapa przecenia `covered` — decyzja Sofii z 2026-12-06 i schemat (`reason` nazywa część żywą) dopuszczają `covered` z `reason`.
+  - `[low]` `[reject]` (blind) `TcpTableHasConnection` kruchy (IPv6, koszt, `TimeWait`) — sprawdza oba adresy loopback i parę portów; koszt jest pomijalny; `TimeWait` wiersza testu grzecznego zamknięcia jest krótkotrwały.
+  - `[low]` `[reject]` (blind) Połykanie wyjątków w pomocniku — wąskie listy typów z komentarzem; błąd serwera widać jako timeout z komunikatem testu.
+  - `[low]` `[reject]` (blind) Styl: nazwa `WaitCdpClosed` i kolejność dwóch asercji — jak `Drop` i `StepToAttempt`; różnica nieistotna.
+  - `[low]` `[patch]` (edge) `DisposeAsync` z późnym połączeniem — ta sama przyczyna co wiersz wyżej; ta sama łatka.
+  - `[low]` `[reject]` (edge) Wyjątek poza filtrem `HandleAsync` (zły wiersz żądania, fabryka `peers`) — tylko złe żądanie klienta; klienci testów (`HttpClient`, `ClientWebSocket`) wysyłają poprawne.
+  - `[low]` `[reject]` (edge) `CloseWithFrameAsync` bez gwarancji ramki — jak wiersz 3.
+  - `[low]` `[reject]` (edge) `Reset()` po końcu połączenia daje `ObjectDisposedException` — połączenie kończy się tylko po zamknięciu przez host, a testy wołają `Reset()` zaraz po `Started`.
+  - `[low]` `[patch]` (verification-gap, Other findings) `DisposeAsync` z późnym połączeniem — ta sama przyczyna; ta sama łatka.
+  - `[false]` `[reject]` (intent-alignment) Test (c) sprawdza czas `cdpLost`, choć ticket mówi, że to robią inne testy — wiersz (c) macierzy planu żąda tych asercji; intencja ich nie wyklucza, a koszt jest zerowy.
+  - `[false]` `[reject]` (intent-alignment) Asercja czerwona przy grzecznym zamknięciu leży w pomocniku, nie w produkcie — wymaganie (2) pozwala na przypadek ujemny w teście; host widzi reset i zamknięcie tak samo.
+  - `[false]` `[reject]` (intent-alignment) Plan nie ma wyników biegów — jak wiersz 1.
 ## Design Notes
 
 Decyzja (2026-12-12 (auto), plan 5.1): testy biegną na poziomie hosta (log i fakty `BrowserHost`), nie tylko transportu, bo kroki checków mówią o `cdpClosed`/`cdpReconnected`, `pageActionDelivered` i `cdpLost`. Odpowiedzi CDP daje `FakeTransport` przez przekaźnik serwera: ten sam skrypt odpowiedzi co w innych testach `BrowserHostTests`, a bajty idą przez prawdziwe gniazdo.

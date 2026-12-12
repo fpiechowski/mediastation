@@ -122,9 +122,16 @@ internal sealed class LoopbackCdpServer : IAsyncDisposable
             var accept = Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
             await WriteAsync(stream, $"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").ConfigureAwait(false);
             var socket = WebSocket.CreateFromStream(stream, isServer: true, subProtocol: null, keepAliveInterval: Timeout.InfiniteTimeSpan);
-            var connection = new LoopbackCdpConnection(client, socket, _peers?.Invoke());
+            var connection = new LoopbackCdpConnection(client, socket, _peers?.Invoke(), _stop.Token);
             kept = true;
             _connections.Enqueue(connection);
+
+            // The server may have been disposed after its loop over the connections: this one is not in that loop.
+            if (_stop.IsCancellationRequested)
+            {
+                connection.Abort();
+            }
+
             await connection.RunAsync().ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException or SocketException or InvalidOperationException)
@@ -185,13 +192,14 @@ internal sealed class LoopbackCdpConnection
     private readonly ICdpTransport? _peer;
     private readonly SemaphoreSlim _sendGate = new(1, 1);
     private readonly ConcurrentQueue<string> _received = new();
-    private readonly CancellationTokenSource _stop = new();
+    private readonly CancellationTokenSource _stop;
 
-    internal LoopbackCdpConnection(TcpClient client, WebSocket socket, ICdpTransport? peer)
+    internal LoopbackCdpConnection(TcpClient client, WebSocket socket, ICdpTransport? peer, CancellationToken serverStop)
     {
         _client = client;
         _socket = socket;
         _peer = peer;
+        _stop = CancellationTokenSource.CreateLinkedTokenSource(serverStop);
         ServerPort = ((IPEndPoint)client.Client.LocalEndPoint!).Port;
         ClientPort = ((IPEndPoint)client.Client.RemoteEndPoint!).Port;
     }
