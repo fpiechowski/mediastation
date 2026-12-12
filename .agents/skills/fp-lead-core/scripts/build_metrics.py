@@ -54,6 +54,11 @@ PRICES = {
 # Transcript entries that are part of a turn's work. `queue-operation` and the like are stamped
 # when the next prompt arrives, so counting them would stretch a turn over the wait before it.
 TURN_ENTRY_TYPES = ("user", "assistant", "attachment")
+# A gap this long between two entries of one turn is not active time. A gate that waits for its
+# mutex (up to 120 min, run-gates.ps1 -MutexWaitMinutes) or a subagent's run (its entries are not
+# read here) can pass it and is then cut out too. Plans and devs 5.2 and 5.5 counted a 2-4 h stop
+# as active (retro of epic-luki-mapy, P4).
+IDLE_GAP_SECONDS = 60 * 60
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 
 
@@ -133,6 +138,13 @@ def read_jsonl(path: Path):
                 continue
 
 
+def turn_active_seconds(stamps: list[dt.datetime]) -> float:
+    """A turn's time from its prompt to its last entry, without the gaps of IDLE_GAP_SECONDS or more."""
+    stamps = sorted(stamps)
+    gaps = ((b - a).total_seconds() for a, b in zip(stamps, stamps[1:]))
+    return sum(g for g in gaps if g < IDLE_GAP_SECONDS)
+
+
 def scan_session(main: Path, seen: set[str]) -> dict:
     """One Claude Code session: its own transcript plus its subagents'."""
     files = [main, *sorted((main.parent / main.stem / "subagents").glob("*.jsonl"))]
@@ -163,7 +175,7 @@ def scan_session(main: Path, seen: set[str]) -> dict:
             seen.add(key)
             add_usage(by_model[model], usage)
     stamps.sort()
-    active = sum((max(turn) - min(turn)).total_seconds() for turn in turns if turn)
+    active = sum(turn_active_seconds(turn) for turn in turns)
     return {
         "session": main.stem,
         "first_prompt": first_prompt,
@@ -349,7 +361,7 @@ def markdown(report: dict) -> str:
     lines.append(row("**total**", "", report["total"]))
     lines += [
         "",
-        "Wall: first to last transcript entry. Active: the sum of its turns, prompt to last entry, so time spent waiting for a child session is left out. "
+        "Wall: first to last transcript entry. Active: the sum of its turns, prompt to last entry, so time spent waiting for a child session is left out, and so is a gap of 60 min or more with no entry. "
         "USD: API list prices, for comparison only. 5h pp and Weekly pp: percentage points the plan's "
         "5-hour and weekly usage windows grew between the stage's start and end snapshots; other "
         "sessions running at the same time count too, and the source reports whole percents, so a "
@@ -415,6 +427,27 @@ def cmd_report(args) -> int:
     return 0
 
 
+def overlap_groups(reports: list[dict]) -> list[list[dict]]:
+    """Reports in groups whose snapshot spans overlap, in time order; a report with no snapshots is alone."""
+    spans, alone = [], []
+    for rep in reports:
+        ts = sorted(s["ts"] for s in rep.get("limit_snapshots", []) if s.get("ts") and s.get("seven_day"))
+        if ts:
+            spans.append((ts[0], ts[-1], rep))
+        else:
+            alone.append([rep])
+    groups: list[list[dict]] = []
+    end = None
+    for start, stop, rep in sorted(spans, key=lambda x: x[0]):
+        if groups and start <= end:
+            groups[-1].append(rep)
+            end = max(end, stop)
+        else:
+            groups.append([rep])
+            end = stop
+    return groups + alone
+
+
 def summarize(reports: list[dict]) -> dict:
     per_stage: dict[str, dict] = {}
     for rep in reports:
@@ -438,12 +471,28 @@ def summarize(reports: list[dict]) -> dict:
         tickets.append({"ref": rep["ref"], "cost_usd": total.get("cost_usd"),
                         "seven_day_pp": (total.get("limit_pp") or {}).get("seven_day")})
     snaps = [s for rep in reports for s in rep.get("limit_snapshots", [])]
-    measured = [t for t in tickets if t["seven_day_pp"] is not None]
+    pp, measured, overlaps = 0.0, [], []
+    for group in overlap_groups(reports):
+        if len(group) == 1:
+            value = (group[0].get("total", {}).get("limit_pp") or {}).get("seven_day")
+        else:
+            # Tickets that ran at the same time spent the one account limit together: chain their
+            # snapshots once, not each ticket's growth (5.2 +7 and 5.5 +8 when the window grew +15).
+            d = chain_delta([s for rep in group for s in rep.get("limit_snapshots", [])], "seven_day")
+            value = None if d is None or d["partial"] else d["pp"]
+        if value is None:
+            continue
+        pp += value
+        measured += [rep["ref"] for rep in group]
+        if len(group) > 1:
+            overlaps.append([rep["ref"] for rep in group])
+    cost = {t["ref"]: t["cost_usd"] or 0 for t in tickets}
     weekly = {
-        # During the builds: each ticket's own weekly growth, summed.
-        "builds_pp": round(sum(t["seven_day_pp"] for t in measured), 1),
-        "builds_tickets": [t["ref"] for t in measured],
-        "builds_usd": round(sum(t["cost_usd"] or 0 for t in measured), 2),
+        # During the builds: the weekly growth while tickets ran, tickets that overlapped counted once.
+        "builds_pp": round(pp, 1),
+        "builds_tickets": measured,
+        "builds_usd": round(sum(cost[ref] for ref in measured), 2),
+        "builds_overlaps": overlaps,
         # Whole span: first to last snapshot of the epic, gaps between tickets included.
         "span": chain_delta(snaps, "seven_day"),
     }
@@ -499,9 +548,11 @@ def cmd_summary(args) -> int:
     lines.append("")
     if w["builds_tickets"]:
         per_pp = f", {w['builds_usd'] / w['builds_pp']:.2f} USD API-equiv. per pp" if w["builds_pp"] else ""
+        once = "; ".join(" and ".join(g) for g in w["builds_overlaps"])
+        once = f"; counted once while they ran at the same time: {once}" if once else ""
         lines.append(
             f"Weekly limit during the builds: +{w['builds_pp']:g} pp over {len(w['builds_tickets'])} "
-            f"tickets ({', '.join(w['builds_tickets'])}){per_pp}."
+            f"tickets ({', '.join(w['builds_tickets'])}){per_pp}{once}."
         )
     else:
         lines.append("Weekly limit during the builds: no ticket has usage snapshots.")
