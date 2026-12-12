@@ -3,7 +3,7 @@ title: 'Prawdziwy proces potomny: ProcessExited i usunięcie __COMPAT_LAYER'
 type: feature
 ticket: '4'
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: 'd0cf79d99a80c3ef82dcbd3a26b3872ac0181502'
 route: full
 route_source: pinned
@@ -80,7 +80,7 @@ Maszyna planu: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`), baza `d0cf79d99a80
 - [x] `tests/MediaStation.Core.Tests/BrowserProcessLauncherTests.cs` -- kolekcja bez równoległości i `[Fact] The_launched_child_does_not_inherit_the_compat_layer_of_the_host_process` (wiersz (b), z kontrolą) -- zamyka `errors#A`.
 - [x] `tools/coverage-map.json` -- dwie pozycje: `covered`, `tests` z jedną nazwą `dotnet:MediaStation.Core.Tests.<klasa>.<metoda>`, `reason` z Design Notes, bez `owner` i `run`.
 - [x] `src/MediaStation.App/Hosts/Browser/BrowserProcess.cs` (M1) i `src/MediaStation.App/Hosts/Browser/BrowserHost.Launch.cs` (M2) -- mutacje tylko w kopii roboczej: po każdej bieg filtra z AC 1, zapis w `## Verification`; potem `git restore -- src` i `git diff --stat -- src` pusty.
-- [ ] ten plan, `## Verification` -- zapis każdej komendy: komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
+- [x] ten plan, `## Verification` -- zapis każdej komendy: komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
 
 **Acceptance Criteria:**
 - Given gałąź z nowymi testami, when biegnie `dotnet test --project tests/MediaStation.Core.Tests --filter "(FullyQualifiedName~BrowserHostTests.The_exit_watcher_reports_a_killed_real_child|FullyQualifiedName~BrowserProcessLauncherTests)&Category!=Desktop"`, then kod 0, 2 passed, 0 skipped.
@@ -162,12 +162,41 @@ Każdy pełny bieg testów: całe wyjście do `C:\Users\fpiec\AppData\Local\Temp
 - `tools/coverage-map.json` na bazie (`ConvertFrom-Json`, liczba według `status`): `covered=29 gap=4 live-only=252`; luki: `check-browserhost-restart#P7`, `check-browserhost-errors#A`, `check-install#6`, `check-moonlight-host#M3`.
 - Pełnych biegów testów w planie nie było (brak logów `5.4-plan-test-<k>.log`).
 
+**Dev record (ALDER `B760 Pro RS/D4`, 2026-12-12, baza `d0cf79d99a80c3ef82dcbd3a26b3872ac0181502`; wszystkie logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):**
+- `dotnet build tests/MediaStation.Core.Tests` (w `dotnet test`): kod 0, 7 ostrzeżeń, żadne w zmienionych plikach (stare: `OrchestratorLoopTests.cs`, `InstallScriptTests.cs`).
+- Filtr z AC 1 na kodzie sprzed commita `c84e9f15`: kod 0, 2 passed, 0 skipped; log `5.4-dev-test-1.log`. Liczba `ping.exe` i `cmd.exe` przed i po: 1 i 1 (AC 3).
+- M1 (usunięte `info.Environment.Remove("__COMPAT_LAYER");`), ten sam filtr: kod 2, czerwony tylko `BrowserProcessLauncherTests.The_launched_child_does_not_inherit_the_compat_layer_of_the_host_process`; log `5.4-dev-test-2-M1.log`; po `git restore -- src` pusto. Procesy `ping.exe` i `cmd.exe` przed i po: 1 i 1.
+- M2 (usunięte `WatchExit(session, process);`), ten sam filtr: kod 2 po 34,6 s całości (test (a) czerwony po `HangGuard` 30 s, poniżej 60 s); czerwony tylko `BrowserHostTests.The_exit_watcher_reports_a_killed_real_child_and_j4_restarts_the_tile_with_prepare_close_dropped_no_session`; log `5.4-dev-test-3-M2.log`; po `git restore -- src` pusto. Procesy przed i po: 1 i 1.
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~BrowserHostTests&Category!=Desktop"` na commicie `c84e9f15`: kod 0, 989 passed, 0 failed; log `5.4-dev-test-4.log`.
+- Filtr z AC 1 po poprawce przeglądu (commit `23a7e5f7`): kod 0, 2 passed, 0 skipped; log `5.4-dev-test-5.log`; procesy przed i po: 1 i 1.
+- Czerwone testy: tylko w mutacjach M1 i M2 (nazwy wyżej); w biegach bez mutacji brak.
+- `tools/run-gates.ps1 -Ref 5.4 -LogDir %TEMP%\mediastation-briefs\5.4-gate` w tle (start 03:33:53, koniec 03:53:52, około 20 min), commit `23a7e5f77799c0d7bdb05a23a1d87038918b327d`, konsola `5.4-gate-console.log`: `GATE PASS` (ostatnia linia; kod wyjścia procesu nie został odczytany osobno), `MAP covered=31 live-only=252 gap=2`, `coverage-map.log` = `MAPTEST PASS`, `DOTNET passed=6404 failed=0 skipped=0 desktopExcluded=110`, `CHECKS runs=14 failed=0`. Brak linii `FAIL`. `__COMPAT_LAYER` usunięte przed bramką (`Remove-Item Env:\__COMPAT_LAYER`).
+- `dotnet.jsonl`: 2 rekordy `PASS` dla `...BrowserHostTests.The_exit_watcher_reports_a_killed_real_child_and_j4_restarts_the_tile_with_prepare_close_dropped_no_session` i `...BrowserProcessLauncherTests.The_launched_child_does_not_inherit_the_compat_layer_of_the_host_process`.
+- Przypadek ujemny mapy (AC 5): kopia mapy `5.4-map-negative.json` z nazwą `...BrowserProcessLauncherTests.No_such_test`, `tools/test-coverage-map.ps1 -MapPath <kopia> -InventoryDir <LogDir>\inventory`: kod 1, linia `FAIL check-browserhost-errors#A: the test "dotnet:MediaStation.Core.Tests.BrowserProcessLauncherTests.No_such_test" is not in the inventory`, `MAPTEST FAIL: 1 problems`.
+- `git diff --stat d0cf79d99a80c3ef82dcbd3a26b3872ac0181502 -- src tools/check-*.ps1 tools/run-gates.ps1 tools/test-coverage-map.ps1`: pusto.
+- Pełne biegi testów (`dotnet test` bez filtra nazwy) w tym zadaniu: brak poza bramką; krok `dotnet-test` bramki biegnie `--filter "Category!=Desktop"`.
+
 ## Auto Run Result
 
-Etap planu (2026-12-12, ALDER `B760 Pro RS/D4`, route `full` pinned, risk `medium`). Brief: `5.4 full. Halt after planning.`; plan przeszedł bramkę READY FOR DEVELOPMENT (jedna naprawa: ścieżki plików w dwóch zadaniach) i skrypt zatrzymał się po planowaniu. Status jest w front matter.
+Etap dev (2026-12-12, ALDER `B760 Pro RS/D4`, route `full` pinned, risk `medium`, review `thorough`). Status jest we front matter (`built`). Blok etapu planu (`ready-for-dev`) zastąpiony tym wynikiem.
 
-**Zakres:** dwa testy bez okna (prawdziwe dziecko zabite przez obserwatora `ProcessExited` z restartem J4; `ProcessBrowserLauncher` usuwa `__COMPAT_LAYER`), link `BrowserProcess.cs` i `SystemHostProcess.cs` z dublerem `Win32ProcessSnapshot`, parametr `launcher` w `Harness`, dwie pozycje mapy na `covered` (`gap` 4 -> 2).
+**Zmiana:** dwa testy bez okna i bez cechy `Desktop` zamykają luki mapy `check-browserhost-restart#P7` i `check-browserhost-errors#A`. (a) prawdziwe dziecko (`ping.exe`) zabite z zewnątrz: prawdziwy obserwator wyjścia hosta (`SystemHostProcess`) loguje `processExited` z prawdziwym kodem wyjścia i wysyła `ProcessExited`, kafel idzie do `Failed`, `RestartApp` zrzuca `prepareClose` z powodem `noSession` na `info` i startuje nowe dziecko na pierwszym planie. (b) prawdziwy `ProcessBrowserLauncher` nie przekazuje dziecku `__COMPAT_LAYER` (kontrola przez zwykły `ProcessStartInfo` dostaje zmienną), w kolekcji xUnit bez równoległości. Kod produktu bez zmian.
 
-**Decyzje (auto):** trzy w `## Design Notes` (dubler zamiast CsWin32 albo zmiany `src`; droga P7 z kaflem na pierwszym planie i uruchamiaczem testowym; sonda kodem wyjścia `cmd.exe` z kontrolą).
+**Pliki:**
+- `tests/MediaStation.Core.Tests/BrowserHostTests.RealProcess.cs` (nowy): test (a) i `RealChildLauncher`.
+- `tests/MediaStation.Core.Tests/BrowserProcessLauncherTests.cs` (nowy): kolekcja `CompatLayerEnvironment` i test (b).
+- `tests/MediaStation.Core.Tests/Win32ProcessSnapshotDouble.cs` (nowy): dubler `Win32ProcessSnapshot`.
+- `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj`: linki `BrowserProcess.cs` i `SystemHostProcess.cs`.
+- `tests/MediaStation.Core.Tests/BrowserHostTests.Support.cs`: parametr `launcher` w `Harness`.
+- `tools/coverage-map.json`: dwie pozycje `covered` (`covered=31 live-only=252 gap=2`).
+- Plan (ten plik).
 
-**Testy w planie:** brak pełnych biegów. **Open:** brak.
+**Przegląd (thorough, 4 soczewki):** 16 uwag — high 0, medium 0, low 12, false 4. Poprawki (patch): 2 (`low`): `KillAllAsync` zabija wszystkie dzieci przed czekaniem i łapie też `Win32Exception`; `Assert.NotEqual(0, first.ExitCode)`. Odroczone: 0. Odrzucone: 14, z powodami w `## Review Triage Log`. Commity: `c84e9f1500bd65b74a22af881e1de5399bd95c88` (testy i mapa), `23a7e5f77799c0d7bdb05a23a1d87038918b327d` (poprawka i dziennik przeglądu).
+
+**Rekomendacja przeglądu niezależnego:** `followup_review_recommended: false` (zero poprawek `high`, zero `medium`).
+
+**Weryfikacja:** zapis w `## Verification` (Dev record): AC 1 (2 passed), AC 2 (M1 czerwony tylko test (b); M2 czerwony tylko test (a), 34,6 s), AC 3 (procesy 1 i 1), AC 4 (`GATE PASS`, `MAP covered=31 live-only=252 gap=2`, `MAPTEST PASS`, 2 rekordy `PASS`), AC 5 (kod 1 z linią `FAIL check-browserhost-errors#A`), AC 6 (diff `src` i skryptów pusty). Elementy żywe: `not-applicable`, powód `live checks off`.
+
+**Ryzyka resztkowe:** `ping -n 600` zostaje do 10 minut, gdy testhost zginie przed `finally`; test (b) zależy od konsoli procesu testu (dziecko bez `CreateNoWindow` dzieli ją); żywy Edge pod `DetectorsAppHealth` i prawdziwy korzeń Edge zostają w żywym checku (AD-18).
+
+**Open:** brak.
