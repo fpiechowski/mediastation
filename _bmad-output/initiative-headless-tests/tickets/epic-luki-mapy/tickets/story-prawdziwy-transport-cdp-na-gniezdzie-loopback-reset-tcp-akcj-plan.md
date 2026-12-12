@@ -3,7 +3,7 @@ title: 'Prawdziwy transport CDP na gnieździe loopback: reset TCP, akcja evaluat
 type: feature
 ticket: '1'
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: '1fd894e07ce6fff4533a58ff02a00b6450831c69'
 route: full
 route_source: pinned
@@ -76,12 +76,12 @@ Maszyna inwentarza: ALDER (`B760 Pro RS/D4`), baza `1fd894e07ce6fff4533a58ff02a0
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.Core.Tests/LoopbackCdpServer.cs` (nowy) -- `internal sealed class LoopbackCdpServer : IAsyncDisposable` (forma w Design Notes): listener `127.0.0.1:0`, `Port`, `TargetId`, `PageEndpoint`, przełącznik celu (`RemoveTarget()`), pętla akceptacji; dla `GET /json/list` lista z jednym celem `page` (albo `[]` bez celu) i `Connection: close`; dla upgrade na ścieżkę celu handshake 101 i `LoopbackCdpConnection`; dla upgrade bez celu odpowiedź `HTTP/1.1 500` z treścią `No such target id: <id>`; licznik i ścieżki odrzuconych upgrade. `LoopbackCdpConnection`: `ClientPort`, `ServerPort`, lista odebranych ramek tekstowych, przekaźnik do `ICdpTransport` z fabryki serwera, `Reset()`, `CloseWithFrameAsync()`, `CloseGracefully()` (FIN bez ramki, dla testu pomocnika). Statyczny świadek `TcpTableHasConnection(int serverPort, int clientPort)` (`IPGlobalProperties.GetActiveTcpConnections()`, oba kierunki, każdy stan) -- pomocnik, który ticket 3 może użyć.
-- [ ] `tests/MediaStation.Core.Tests/LoopbackCdpServerTests.cs` (nowy) -- dwa testy świadka na surowym `ClientWebSocket` i serwerze: `A_reset_of_a_loopback_connection_leaves_no_row_of_it_in_the_tcp_table` i `A_graceful_close_of_a_loopback_connection_leaves_a_row_of_it_in_the_tcp_table` -- przypadek ujemny z wymagania (2): świadek z testu (a) rozróżnia reset od grzecznego zamknięcia.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.LoopbackTransport.cs` (nowy, `public partial class BrowserHostTests`) -- trzy testy z macierzy I/O: (a) `A_tcp_reset_of_the_real_cdp_socket_is_reported_as_cdp_closed_and_the_host_reconnects_to_the_same_target`, (b) `An_action_evaluate_goes_over_the_real_websocket_to_the_loopback_server_and_its_handled_reply_comes_back`, (c) `A_port_that_listens_without_the_target_gives_cdp_lost_and_no_cdp_reconnected`; prywatny pomocnik startu na serwerze (Harness z prawdziwym łączeniem, `Started`, czekanie na połączenie serwera) i pomocnik czekania na `cdpClosed` bez `FakeTransport.Close` -- zamyka trzy luki.
-- [ ] `tools/coverage-map.json` -- trzy pozycje: `status` `covered`, `tests` z jedną nazwą `dotnet:MediaStation.Core.Tests.BrowserHostTests.<metoda>` (a, b, c), nowy `reason` (Design Notes), bez `owner` i `run`.
-- [ ] Przypadek ujemny na starej logice (wymaganie (2)): w kopii roboczej zamień w `LoopbackCdpConnection.Reset()` reset na grzeczne zamknięcie (`Close()` bez `LingerState`), uruchom test (a): czerwony na asercji tabeli TCP; przywróć, test zielony. Wynik (komenda, kod, komunikat asercji) w `## Verification`; zmiana nie trafia do commitu (`git diff --stat` pusty dla pomocnika po przywróceniu).
-- [ ] `## Verification` tego planu -- zapis każdej komendy: komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
+- [x] `tests/MediaStation.Core.Tests/LoopbackCdpServer.cs` (nowy) -- `internal sealed class LoopbackCdpServer : IAsyncDisposable` (forma w Design Notes): listener `127.0.0.1:0`, `Port`, `TargetId`, `PageEndpoint`, przełącznik celu (`RemoveTarget()`), pętla akceptacji; dla `GET /json/list` lista z jednym celem `page` (albo `[]` bez celu) i `Connection: close`; dla upgrade na ścieżkę celu handshake 101 i `LoopbackCdpConnection`; dla upgrade bez celu odpowiedź `HTTP/1.1 500` z treścią `No such target id: <id>`; licznik i ścieżki odrzuconych upgrade. `LoopbackCdpConnection`: `ClientPort`, `ServerPort`, lista odebranych ramek tekstowych, przekaźnik do `ICdpTransport` z fabryki serwera, `Reset()`, `CloseWithFrameAsync()`, `CloseGracefully()` (FIN bez ramki, dla testu pomocnika). Statyczny świadek `TcpTableHasConnection(int serverPort, int clientPort)` (`IPGlobalProperties.GetActiveTcpConnections()`, oba kierunki, każdy stan) -- pomocnik, który ticket 3 może użyć.
+- [x] `tests/MediaStation.Core.Tests/LoopbackCdpServerTests.cs` (nowy) -- dwa testy świadka na surowym `ClientWebSocket` i serwerze: `A_reset_of_a_loopback_connection_leaves_no_row_of_it_in_the_tcp_table` i `A_graceful_close_of_a_loopback_connection_leaves_a_row_of_it_in_the_tcp_table` -- przypadek ujemny z wymagania (2): świadek z testu (a) rozróżnia reset od grzecznego zamknięcia.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.LoopbackTransport.cs` (nowy, `public partial class BrowserHostTests`) -- trzy testy z macierzy I/O: (a) `A_tcp_reset_of_the_real_cdp_socket_is_reported_as_cdp_closed_and_the_host_reconnects_to_the_same_target`, (b) `An_action_evaluate_goes_over_the_real_websocket_to_the_loopback_server_and_its_handled_reply_comes_back`, (c) `A_port_that_listens_without_the_target_gives_cdp_lost_and_no_cdp_reconnected`; prywatny pomocnik startu na serwerze (Harness z prawdziwym łączeniem, `Started`, czekanie na połączenie serwera) i pomocnik czekania na `cdpClosed` bez `FakeTransport.Close` -- zamyka trzy luki.
+- [x] `tools/coverage-map.json` -- trzy pozycje: `status` `covered`, `tests` z jedną nazwą `dotnet:MediaStation.Core.Tests.BrowserHostTests.<metoda>` (a, b, c), nowy `reason` (Design Notes), bez `owner` i `run`.
+- [x] Przypadek ujemny na starej logice (wymaganie (2)): w kopii roboczej zamień w `LoopbackCdpConnection.Reset()` reset na grzeczne zamknięcie (`Close()` bez `LingerState`), uruchom test (a): czerwony na asercji tabeli TCP; przywróć, test zielony. Wynik (komenda, kod, komunikat asercji) w `## Verification`; zmiana nie trafia do commitu (`git diff --stat` pusty dla pomocnika po przywróceniu).
+- [x] `## Verification` tego planu -- zapis każdej komendy: komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
 
 **Acceptance Criteria:**
 - Given gałąź z nowymi testami, when biegnie `dotnet test --project tests/MediaStation.Core.Tests --filter "(FullyQualifiedName~BrowserHostTests.A_tcp_reset_of_the_real_cdp_socket|FullyQualifiedName~BrowserHostTests.An_action_evaluate_goes_over_the_real_websocket|FullyQualifiedName~BrowserHostTests.A_port_that_listens_without_the_target|FullyQualifiedName~LoopbackCdpServerTests)&Category!=Desktop"`, then kod 0, 5 passed, 0 skipped.
@@ -184,6 +184,39 @@ Maszyna: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), 
 - `tools/coverage-map.json` na bazie: `covered=24 gap=9 live-only=252`; dziewięć luk: `check-browserhost-cdp-reset#4`, `-reconnect#4`, `-restart#P3`, `-restart#P7`, `-errors#A`, `-action#2`, `-reload#3`, `check-install#6`, `check-moonlight-host#M3`.
 - Pełnych biegów testów w planie nie było.
 
+**Record (dev, ALDER B760 Pro RS/D4, 2026-12-12, baza `1fd894e07ce6fff4533a58ff02a00b6450831c69`; logi w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`):**
+- `git merge-base --is-ancestor 1fd894e0… HEAD`: kod 0.
+- `dotnet build MediaStation.slnx` (na `a1531e32`): kod 0, 0 błędów; 16 ostrzeżeń, żadne w nowych plikach.
+- Pięć nowych testów, filtr z AC 1: `5.1-dev-test-1.log`, kod 2, czerwony `LoopbackCdpServerTests.A_graceful_close_of_a_loopback_connection_leaves_a_row_of_it_in_the_tcp_table` (zwykłe `Close()` z odbiorem w toku dało reset, brak wiersza); poprawka `Shutdown(Both)` przed `Close()` w `CloseGracefully()`. `5.1-dev-test-2.log`: kod 0, 5 passed, 0 skipped, 2,4 s. Powtórzone 5 razy (`--no-build`): 5 × kod 0. `5.1-dev-test-6.log` (po przywróceniu `Reset()`): kod 0, 5 passed. `5.1-dev-test-8.log` (na `46f0765a`, po łatce przeglądu): kod 0, 5 passed.
+- Przypadek ujemny resetu (test (a), ten sam filtr tylko dla (a)): `Reset()` zamienione na samo `Close()` bez `LingerState` (brzmienie z Tasks): `5.1-dev-test-3-negative-plain-close.log`, kod 0, zielony (gniazdo z odbiorem w toku kończy się resetem). `Reset()` zamienione na `Shutdown(Both)` + `Close()`: `5.1-dev-test-4-negative-shutdown-close.log` i `5.1-dev-test-5-negative-shutdown-close.log`, kod 2, test (a) czerwony po 30 s z komunikatem `A row of the CDP connection (server port 60383, client port 60385) is still in the TCP table: the server closed it, but did not reset it.`. Po przywróceniu: `5.1-dev-test-6.log`, kod 0. `Reset()` w drzewie jest z `LingerState(true, 0)`; `git diff --stat` pomocnika pusty względem commitu.
+- `dotnet test --filter "FullyQualifiedName~BrowserHostTests&Category!=Desktop"` (na `a1531e32`): `5.1-dev-test-7.log`, kod 0, 986 passed, 0 failed, 0 skipped, 1 min 26 s.
+- Bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 5.1`, w tle: (1) na `a1531e32`: `5.1-dev-gate-1.log`, kod 0, `GATE PASS`, `DOTNET passed=6400 failed=0`, `MAP covered=27 live-only=252 gap=6`; (2) na `46f0765a` (po łatce przeglądu, ostateczny kod): `5.1-dev-gate-2.log`, kod 0, `GATE PASS`, te same liczby. Katalog bramki: `5.1-gate\` (inwentarz `5.1-gate\inventory\dotnet.jsonl`).
+- Inwentarz: pięć rekordów `PASS` (trzy `BrowserHostTests`, dwa `LoopbackCdpServerTests`). `tools/test-coverage-map.ps1 -InventoryDir <inwentarz>`: `MAP covered=27 live-only=252 gap=6`, `MAPTEST PASS`, kod 0.
+- Przypadek ujemny mapy (AC 4): kopia mapy z nazwą testu (a) `BrowserHostTests.No_such_test`: kod 1, `FAIL check-browserhost-cdp-reset#4: the test "dotnet:MediaStation.Core.Tests.BrowserHostTests.No_such_test" is not in the inventory`, `MAPTEST FAIL: 1 problems`.
+- `git diff --stat 1fd894e0… -- src tools/check-*.ps1 tools/run-gates.ps1 tools/test-coverage-map.ps1`: pusto.
+- Czerwone testy w pełnych biegach: żaden (czerwony był tylko `A_graceful_close…` w biegu 1 i przypadki ujemne wyżej).
+- Pozycje żywe: `not-applicable`, powód `live checks off`.
 ## Auto Run Result
 
-Halt po planowaniu, zgodnie z wywołaniem `5.1 full. Halt after planning.` Maszyna: ALDER (`B760 Pro RS/D4`). Plan przeszedł bramkę READY FOR DEVELOPMENT za pierwszym razem. Brak warunku blokującego. Decyzje planu `(auto)`: testy na poziomie hosta z przekaźnikiem do `FakeTransport`; świadek resetu w tabeli TCP (sonda planu); upgrade bez celu = 500.
+Status: built. Maszyna: ALDER (`B760 Pro RS/D4`). Dev 2026-12-12. Route `full`, review `thorough` (4 lenses). Commity: `a1531e32` (testy i mapa), `46f0765a` (łatka przeglądu i plan).
+
+**Zmiana.** Trzy luki mapy (`check-browserhost-cdp-reset#4`, `check-browserhost-action#2`, `check-browserhost-reconnect#4`) zamknięte testami na prawdziwym `WebSocketCdpTransport` i `CdpConnector` pod prawdziwym `BrowserHost`, na gnieździe loopback. Kod produktu bez zmian.
+
+**Pliki.**
+- `tests/MediaStation.Core.Tests/LoopbackCdpServer.cs` (nowy): serwer CDP na `127.0.0.1:0` (`/json/list`, handshake RFC 6455, 500 bez celu, przekaźnik do `ICdpTransport`, `Reset`, `CloseGracefully`, `CloseWithFrameAsync`, świadek `TcpTableHasConnection`).
+- `tests/MediaStation.Core.Tests/LoopbackCdpServerTests.cs` (nowy): dwa testy świadka (reset bez wiersza w tabeli TCP, grzeczne zamknięcie z wierszem).
+- `tests/MediaStation.Core.Tests/BrowserHostTests.LoopbackTransport.cs` (nowy): testy (a) reset, (b) akcja evaluate, (c) port bez celu.
+- `tools/coverage-map.json`: trzy pozycje `covered`; `MAP covered=27 live-only=252 gap=6`.
+- Ten plan.
+
+**Przegląd.** 20 zgłoszeń z czterech lup: high 0, medium 0, low 14, false 6, maybe-false 0. Łatki: 1 grupa (3 zgłoszenia, `low`): późne połączenie nie było zamykane przy `DisposeAsync` (możliwe 30 s oczekiwania); token połączenia powiązany z tokenem serwera, połączenie zamykane, gdy serwer już stoi. Odroczone: 0 (brak wpisów DW). Odrzucone z powodami: w `## Review Triage Log`.
+
+**Zalecenie przeglądu dodatkowego.** `followup_review_recommended: false`: spatchowano tylko jeden wpis `low`; brak `high` i brak dwóch `medium`.
+
+**Weryfikacja.** Rekord w `## Verification` (Record, dev): pięć testów 5/5 (także 5 powtórzeń), rodzina `BrowserHostTests` 986/986, dwie bramki `GATE PASS` (druga na ostatecznym kodzie), `MAPTEST PASS`, przypadek ujemny resetu czerwony, przypadek ujemny mapy kod 1, `git diff --stat` produktu pusty. Pozycje żywe: `not-applicable`, powód `live checks off`.
+
+**Ryzyka i uwagi.**
+- Zwykłe `Socket.Close()` bez `LingerState`, gdy odbiór jest w toku, daje w praktyce reset. Przypadek ujemny z planu w tym brzmieniu jest zielony; ujemny z `Shutdown(Both)` + `Close()` jest czerwony. Świadek (tabela TCP) działa na Windows i na gnieździe z odbiorem w toku; zmiana tych warunków wymaga ponownego sprawdzenia testu świadka.
+- Test (a) przy zmutowanym serwerze czeka 30 s (`TestWait.HangGuard`) do czerwieni.
+- Pomocnik jest `internal`, bo `ICdpTransport` jest `internal`; ticket 3 może go użyć w tym samym zespole testów.
+- Treść AD dla Open: test z gniazdem loopback w `dotnet test` (poziom testu wg AD-18/AD-19): `covered` z `reason` o części żywej wystarcza (zob. handoff).
