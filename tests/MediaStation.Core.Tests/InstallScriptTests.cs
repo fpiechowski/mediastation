@@ -10,7 +10,10 @@ namespace MediaStation.Core.Tests;
 /// <summary>
 /// Ticket 5.5 (AD-17, AD-18): runs the real <c>tools/install.ps1</c> in PowerShell 7 and in Windows PowerShell 5.1 on a small zip with an empty
 /// <c>MediaStation.exe</c>. Each run goes through a driver script that replaces the five task commands with its own functions and gives the child process a
-/// <c>LOCALAPPDATA</c> in a temporary folder, so no run touches the real Task Scheduler, the real install folders or the real data root. The tests check the
+/// <c>LOCALAPPDATA</c> in a temporary folder, so no run touches the real Task Scheduler, the real install folders or the real data root. The driver also
+/// replaces every other command of the <c>ScheduledTasks</c> module, <c>schtasks</c> and <c>schtasks.exe</c> with a stub that stops the process with exit code 99.
+/// After each run the tests compare the whole tree (entries, sizes, write times) of the real data root and of the default install root under the real
+/// <c>LOCALAPPDATA</c> with the tree from before the run, so a leak fails the test and names the entry. The tests check the
 /// files and folders of the install and read <c>install.json</c> with the reader of the app (<see cref="DataRootResolution"/>). What a stub cannot show, the shape of
 /// the registered task, stays in the live checks. These tests start no check, no app, no browser and no window.
 /// </summary>
@@ -25,11 +28,16 @@ public class InstallScriptTests
 
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(2);
 
-    // The driver puts the five task commands in its own scope as functions and refuses to call install.ps1 when one of them resolves to anything else (exit 99).
+    // The driver puts the five task commands in its own scope as functions. Every other command of the ScheduledTasks module, schtasks and schtasks.exe
+    // become one deny function that ends the process with exit code 99 ([Environment]::Exit, because install.ps1 catches exceptions of step 5 and turns them
+    // into exit code 1). The driver refuses to call install.ps1 when one of these names resolves to anything else (exit 99).
     // It takes the arguments as a hashtable splat: a text array would pass -Package as a positional value.
     private const string Driver = """
         param([string]$InstallScript, [string]$StubLog, [string]$Package, [string]$InstallRoot, [string]$DataRoot = '', [string]$TaskName)
         $ErrorActionPreference = 'Stop'
+        $five = 'New-ScheduledTaskAction', 'New-ScheduledTaskTrigger', 'New-ScheduledTaskPrincipal', 'New-ScheduledTaskSettingsSet', 'Register-ScheduledTask'
+        $module = @(Get-Command -Module ScheduledTasks -ErrorAction SilentlyContinue | ForEach-Object Name)
+        foreach ($n in $five) { if ($module -notcontains $n) { [Console]::Error.WriteLine("STUB GUARD: the ScheduledTasks module has no $n"); exit 99 } }
         function Write-StubRecord { param([string]$Command, $Bound)
             $p = [ordered]@{}
             foreach ($k in $Bound.Keys) { $p[$k] = [string]$Bound[$k] }
@@ -41,8 +49,11 @@ public class InstallScriptTests
         function New-ScheduledTaskPrincipal { param($UserId, $LogonType, $RunLevel) Write-StubRecord 'New-ScheduledTaskPrincipal' $PSBoundParameters; [pscustomobject]@{ stub = 'principal' } }
         function New-ScheduledTaskSettingsSet { param($ExecutionTimeLimit, $Priority, [switch]$AllowStartIfOnBatteries, [switch]$DontStopIfGoingOnBatteries, $MultipleInstances) Write-StubRecord 'New-ScheduledTaskSettingsSet' $PSBoundParameters; [pscustomobject]@{ stub = 'settings' } }
         function Register-ScheduledTask { param($TaskName, $Action, $Trigger, $Principal, $Settings, [switch]$Force) Write-StubRecord 'Register-ScheduledTask' $PSBoundParameters; [pscustomobject]@{ stub = 'task' } }
-        foreach ($name in 'New-ScheduledTaskAction', 'New-ScheduledTaskTrigger', 'New-ScheduledTaskPrincipal', 'New-ScheduledTaskSettingsSet', 'Register-ScheduledTask') {
-            $c = Get-Command $name
+        $deny = { [Console]::Error.WriteLine("STUB GUARD: install.ps1 called $($MyInvocation.MyCommand.Name), which the test does not allow"); [Environment]::Exit(99) }
+        $denied = @($module | Where-Object { $five -notcontains $_ }) + @('schtasks', 'schtasks.exe')
+        foreach ($n in $denied) { Set-Item -LiteralPath "function:script:$n" -Value $deny }
+        foreach ($name in @($module) + @('schtasks', 'schtasks.exe')) {
+            $c = Get-Command $name | Select-Object -First 1
             if ($c.CommandType -ne 'Function' -or $c.ScriptBlock.File -ne $PSCommandPath) { [Console]::Error.WriteLine("STUB GUARD: $name resolves to $($c.CommandType) $($c.Source), not to a function of the driver"); exit 99 }
         }
         Write-StubRecord 'PSHost' @{ Major = $PSVersionTable.PSVersion.Major }
@@ -58,12 +69,10 @@ public class InstallScriptTests
     public void A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root(string host, string edition)
     {
         using var scene = new Scene(host, edition);
-        var before = scene.SnapshotRealDataRoot();
 
         var run = scene.Install(withDataRoot: true);
 
         scene.AssertGoodInstall(run, withDataRoot: true, expectedRegistrations: 1);
-        scene.AssertRealDataRootUnchanged(before);
     }
 
     [Theory]
@@ -72,7 +81,6 @@ public class InstallScriptTests
     public void A_second_install_of_the_same_version_is_already_installed_and_keeps_the_exe(string host, string edition)
     {
         using var scene = new Scene(host, edition);
-        var before = scene.SnapshotRealDataRoot();
         scene.AssertGoodInstall(scene.Install(withDataRoot: true), withDataRoot: true, expectedRegistrations: 1);
         var old = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(scene.ExePath, old);
@@ -86,7 +94,6 @@ public class InstallScriptTests
         Assert.True(
             File.GetLastWriteTimeUtc(scene.ExePath) == old,
             scene.Describe($"the second run must keep the exe, but its write time is {File.GetLastWriteTimeUtc(scene.ExePath):O}", run));
-        scene.AssertRealDataRootUnchanged(before);
     }
 
     [Theory]
@@ -95,12 +102,10 @@ public class InstallScriptTests
     public void An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root(string host, string edition)
     {
         using var scene = new Scene(host, edition);
-        var before = scene.SnapshotRealDataRoot();
 
         var run = scene.Install(withDataRoot: false);
 
         scene.AssertGoodInstall(run, withDataRoot: false, expectedRegistrations: 1);
-        scene.AssertRealDataRootUnchanged(before);
     }
 
     [Theory]
@@ -109,7 +114,6 @@ public class InstallScriptTests
     public void An_install_over_an_installed_version_repairs_a_bad_install_json(string host, string edition)
     {
         using var scene = new Scene(host, edition);
-        var before = scene.SnapshotRealDataRoot();
         scene.AssertGoodInstall(scene.Install(withDataRoot: true), withDataRoot: true, expectedRegistrations: 1);
         var old = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(scene.ExePath, old);
@@ -126,7 +130,139 @@ public class InstallScriptTests
         Assert.True(
             File.GetLastWriteTimeUtc(scene.ExePath) == old,
             scene.Describe($"the repair run must keep the exe, but its write time is {File.GetLastWriteTimeUtc(scene.ExePath):O}", run));
-        scene.AssertRealDataRootUnchanged(before);
+    }
+
+    // A command outside the five stubs (ticket 5.10): the copy of install.ps1 calls it after the registration, and the driver must end the process with exit code 99.
+    // The copy lives in the scene folder, so the file in the repo does not change. The check of the real roots in Install runs on this run too.
+    [Theory]
+    [InlineData("pwsh", "PowerShell 7", "Start-ScheduledTask -TaskName $TaskName")]
+    [InlineData("pwsh", "PowerShell 7", "Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false")]
+    [InlineData("pwsh", "PowerShell 7", "schtasks /Run /TN $TaskName")]
+    [InlineData("pwsh", "PowerShell 7", "schtasks.exe /Run /TN $TaskName")]
+    [InlineData("powershell", "Windows PowerShell 5.1", "Start-ScheduledTask -TaskName $TaskName")]
+    [InlineData("powershell", "Windows PowerShell 5.1", "Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false")]
+    [InlineData("powershell", "Windows PowerShell 5.1", "schtasks /Run /TN $TaskName")]
+    [InlineData("powershell", "Windows PowerShell 5.1", "schtasks.exe /Run /TN $TaskName")]
+    public void A_task_command_outside_the_five_stubs_stops_the_install_with_the_guard_code(string host, string edition, string line)
+    {
+        using var scene = new Scene(host, edition);
+        var copy = scene.WriteInstallScriptCopyWithLineAfterRegistration(line);
+        var name = line.Split(' ')[0];
+
+        var run = scene.Install(withDataRoot: true, installScript: copy);
+
+        Assert.True(run.ExitCode == 99, scene.Describe($"a call of {name} must end the process with the guard code 99", run));
+        Assert.True(
+            run.Lines.Any(text => text.Contains($"STUB GUARD: install.ps1 called {name},", StringComparison.Ordinal)),
+            scene.Describe($"the output must hold the line 'STUB GUARD: install.ps1 called {name},'", run));
+    }
+
+    [Fact]
+    public void The_tree_snapshot_sees_added_removed_and_changed_entries()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "install-script-snapshot-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var absent = SnapshotTree(root);
+            Assert.True(absent.Count == 0, "a root that does not exist must give an empty snapshot.");
+
+            Directory.CreateDirectory(root);
+            Assert.Equal(new[] { "added ." }, CompareTrees(absent, SnapshotTree(root)));
+
+            var old = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            Directory.CreateDirectory(Path.Combine(root, "kept"));
+            File.WriteAllText(Path.Combine(root, "a.txt"), "aaa");
+            File.WriteAllText(Path.Combine(root, "b.txt"), "bbb");
+            File.WriteAllText(Path.Combine(root, "kept", "c.txt"), "ccc");
+            foreach (var path in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+            {
+                File.SetLastWriteTimeUtc(path, old);
+            }
+
+            var start = SnapshotTree(root);
+            Assert.Equal(new[] { ".", "a.txt", "b.txt", "kept", "kept/c.txt" }, start.Keys);
+            Assert.Empty(CompareTrees(start, SnapshotTree(root)));
+
+            File.SetLastWriteTimeUtc(Path.Combine(root, "a.txt"), old.AddDays(1));
+            Assert.Equal(new[] { "changed a.txt" }, CompareTrees(start, SnapshotTree(root)));
+            File.SetLastWriteTimeUtc(Path.Combine(root, "a.txt"), old);
+            Assert.Empty(CompareTrees(start, SnapshotTree(root)));
+
+            File.WriteAllText(Path.Combine(root, "b.txt"), "bbbbbb");
+            File.SetLastWriteTimeUtc(Path.Combine(root, "b.txt"), old);
+            Assert.Equal(new[] { "changed b.txt" }, CompareTrees(start, SnapshotTree(root)));
+            File.WriteAllText(Path.Combine(root, "b.txt"), "bbb");
+            File.SetLastWriteTimeUtc(Path.Combine(root, "b.txt"), old);
+
+            File.WriteAllText(Path.Combine(root, "new.txt"), "n");
+            Directory.CreateDirectory(Path.Combine(root, "newdir"));
+            File.Delete(Path.Combine(root, "kept", "c.txt"));
+            var diffs = CompareTrees(start, SnapshotTree(root));
+            Assert.Contains("added new.txt", diffs);
+            Assert.Contains("added newdir", diffs);
+            Assert.Contains("removed kept/c.txt", diffs);
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
+    // The tree of a root as one entry per line: the path relative to the root ('.' is the root, '/' separates), then 'dir|<write ticks>' or 'file|<size>|<write ticks>'.
+    // A root that does not exist gives an empty snapshot, so its creation is 'added .'. Hidden and system entries count, and an unreadable entry fails the run.
+    internal static SortedDictionary<string, string> SnapshotTree(string root)
+    {
+        var snapshot = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        if (!Directory.Exists(root))
+        {
+            return snapshot;
+        }
+
+        var top = new DirectoryInfo(root);
+        snapshot["."] = $"dir|{top.LastWriteTimeUtc.Ticks}";
+        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false };
+        foreach (var entry in top.EnumerateFileSystemInfos("*", options))
+        {
+            var key = Path.GetRelativePath(root, entry.FullName).Replace('\\', '/');
+            snapshot[key] = entry is FileInfo file ? $"file|{file.Length}|{file.LastWriteTimeUtc.Ticks}" : $"dir|{entry.LastWriteTimeUtc.Ticks}";
+        }
+
+        return snapshot;
+    }
+
+    // The differences between two snapshots, in ordinal order of the path: 'added <path>', 'removed <path>', 'changed <path>'. No differences give an empty list.
+    internal static List<string> CompareTrees(SortedDictionary<string, string> before, SortedDictionary<string, string> after)
+    {
+        var differences = new List<string>();
+        foreach (var key in before.Keys.Union(after.Keys).Order(StringComparer.Ordinal))
+        {
+            var inBefore = before.TryGetValue(key, out var was);
+            var inAfter = after.TryGetValue(key, out var now);
+            if (inBefore && !inAfter)
+            {
+                differences.Add($"removed {key}");
+            }
+            else if (!inBefore && inAfter)
+            {
+                differences.Add($"added {key}");
+            }
+            else if (was != now)
+            {
+                differences.Add($"changed {key}");
+            }
+        }
+
+        return differences;
+    }
+
+    // The roots that a run of install.ps1 must not change: the real data root and the default install root, under the real LOCALAPPDATA of this process.
+    private static string[] RealRoots()
+    {
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        return [Path.Combine(local, DataRootResolution.DefaultFolderName), Path.Combine(local, "Programs", "MediaStation")];
     }
 
     private static string FindRepoRoot()
@@ -205,26 +341,45 @@ public class InstallScriptTests
             }
         }
 
-        // The folders of the real data root of this process, as they exist before a run: the run must not change them.
-        public Dictionary<string, bool> SnapshotRealDataRoot()
+        // A copy of tools/install.ps1 in the scene folder, under the same file name, with one more line after the only line that registers the task.
+        // The bytes of the file keep their BOM and their line endings. The file in the repo does not change.
+        public string WriteInstallScriptCopyWithLineAfterRegistration(string extraLine)
         {
-            var real = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), DataRootResolution.DefaultFolderName);
-            return DataFolders.ToDictionary(name => name, name => Directory.Exists(Path.Combine(real, name)));
+            const string anchor = "Register-ScheduledTask -TaskName $TaskName";
+            var original = File.ReadAllBytes(Path.Combine(FindRepoRoot(), "tools", "install.ps1"));
+            var hasBom = original.Length >= 3 && original[0] == 0xEF && original[1] == 0xBB && original[2] == 0xBF;
+            var lines = new UTF8Encoding(false).GetString(original, hasBom ? 3 : 0, original.Length - (hasBom ? 3 : 0)).Split('\n').ToList();
+            var anchors = Enumerable.Range(0, lines.Count).Where(index => lines[index].Contains(anchor, StringComparison.Ordinal)).ToList();
+            Assert.True(anchors.Count == 1, $"tools/install.ps1 must hold exactly one line with '{anchor}', but it holds {anchors.Count}.");
+            lines.Insert(anchors[0] + 1, extraLine + (lines[anchors[0]].EndsWith('\r') ? "\r" : string.Empty));
+            var copyBytes = (hasBom ? new byte[] { 0xEF, 0xBB, 0xBF } : Array.Empty<byte>()).Concat(new UTF8Encoding(false).GetBytes(string.Join('\n', lines))).ToArray();
+            Assert.True(!copyBytes.SequenceEqual(original), "the copy of install.ps1 must differ from the original.");
+            var folder = Path.Combine(_root, "install-script-copy");
+            Directory.CreateDirectory(folder);
+            var copy = Path.Combine(folder, "install.ps1");
+            File.WriteAllBytes(copy, copyBytes);
+            return copy;
         }
 
-        public void AssertRealDataRootUnchanged(Dictionary<string, bool> before)
-        {
-            var after = SnapshotRealDataRoot();
-            foreach (var name in DataFolders)
-            {
-                Assert.True(before[name] == after[name], $"{_edition}: the real %LOCALAPPDATA%\\{DataRootResolution.DefaultFolderName}\\{name} existed={before[name]} before the run and existed={after[name]} after it.");
-            }
-        }
-
-        // Runs tools/install.ps1 through the driver; LOCALAPPDATA of the child is <tmp>\localappdata in every case.
-        public Run Install(bool withDataRoot)
+        // Runs tools/install.ps1 (or the copy that the caller names) through the driver; LOCALAPPDATA of the child is <tmp>\localappdata in every case.
+        // The real data root and the default install root under the real LOCALAPPDATA must be the same after the run as before it, whatever the exit code is;
+        // this check comes before any other assertion of the run, so a leak gives its own message with the entries.
+        public Run Install(bool withDataRoot, string? installScript = null)
         {
             var root = FindRepoRoot();
+            var realBefore = RealRoots().ToDictionary(real => real, SnapshotTree);
+            var run = Start(root, withDataRoot, installScript ?? Path.Combine(root, "tools", "install.ps1"));
+            foreach (var (real, before) in realBefore)
+            {
+                var differences = CompareTrees(before, SnapshotTree(real));
+                Assert.True(differences.Count == 0, $"{_edition}: the run changed the real {real}: {string.Join(", ", differences)}");
+            }
+
+            return run;
+        }
+
+        private Run Start(string root, bool withDataRoot, string installScript)
+        {
             var info = new ProcessStartInfo(_host)
             {
                 RedirectStandardOutput = true,
@@ -237,7 +392,7 @@ public class InstallScriptTests
             var arguments = new List<string>
             {
                 "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", _driver,
-                "-InstallScript", Path.Combine(root, "tools", "install.ps1"),
+                "-InstallScript", installScript,
                 "-StubLog", StubLog,
                 "-Package", _package,
                 "-InstallRoot", InstallRoot,

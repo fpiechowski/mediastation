@@ -502,7 +502,7 @@
       "tests": [
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
       ],
-      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18)"
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18); each run also fails when it changes the real data root or the default install root under LOCALAPPDATA (the file list, sizes and write times before and after the run) or calls any other command of the ScheduledTasks module or schtasks (the driver stops it with exit code 99)"
     },
     {
       "id": "check-install#3",
@@ -511,7 +511,7 @@
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_second_install_of_the_same_version_is_already_installed_and_keeps_the_exe",
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root"
       ],
-      "reason": "the tests run tools/install.ps1 twice on one version (already installed, the exe kept) and without -DataRoot (install.json without dataRoot, the folders in the default data root) in Windows PowerShell 5.1 and 7; a stub function replaces the task registration, so the registered task needs the real Task Scheduler and stays in the live check (AD-18)"
+      "reason": "the tests run tools/install.ps1 twice on one version (already installed, the exe kept) and without -DataRoot (install.json without dataRoot, the folders in the default data root) in Windows PowerShell 5.1 and 7; a stub function replaces the task registration, so the registered task needs the real Task Scheduler and stays in the live check (AD-18); each run also fails when it changes the real data root or the default install root under LOCALAPPDATA (the file list, sizes and write times before and after the run) or calls any other command of the ScheduledTasks module or schtasks (the driver stops it with exit code 99)"
     },
     {
       "id": "check-install#4",
@@ -557,7 +557,7 @@
       "tests": [
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
       ],
-      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18)"
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18); each run also fails when it changes the real data root or the default install root under LOCALAPPDATA (the file list, sizes and write times before and after the run) or calls any other command of the ScheduledTasks module or schtasks (the driver stops it with exit code 99)"
     },
     {
       "id": "check-hotfix-driver#3",
@@ -613,7 +613,7 @@
       "tests": [
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
       ],
-      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18); the own config of the check stays in the live check"
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18); the own config of the check stays in the live check; each run also fails when it changes the real data root or the default install root under LOCALAPPDATA (the file list, sizes and write times before and after the run) or calls any other command of the ScheduledTasks module or schtasks (the driver stops it with exit code 99)"
     },
     {
       "id": "check-update#3",
@@ -723,7 +723,7 @@
       "tests": [
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.A_good_install_with_DataRoot_makes_the_version_folder_install_json_and_the_data_folders_only_in_the_data_root"
       ],
-      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18); the own config of the check and the start of the supervisor stay in the live check"
+      "reason": "the test runs tools/install.ps1 with -DataRoot on a small zip in Windows PowerShell 5.1 and 7 and checks the version folder, install.json (also with the reader of DataRootResolution) and the four data folders; a stub function replaces the task registration, so what Task Scheduler stores from the task parameters (the test checks the parameters that the script passes) needs the real Task Scheduler and stays in the live check (AD-18); the own config of the check and the start of the supervisor stay in the live check; each run also fails when it changes the real data root or the default install root under LOCALAPPDATA (the file list, sizes and write times before and after the run) or calls any other command of the ScheduledTasks module or schtasks (the driver stops it with exit code 99)"
     },
     {
       "id": "check-supervise#3",
@@ -750,7 +750,7 @@
         "dotnet:MediaStation.Core.Tests.InstallScriptTests.An_install_over_an_installed_version_repairs_a_bad_install_json",
         "dotnet:MediaStation.Core.Tests.DataRootResolutionTests.An_invalid_file_is_invalid_and_never_falls_back_to_the_default"
       ],
-      "reason": "the first test runs tools/install.ps1 again over an installed version and checks that it repairs an invalid install.json, and the second test checks on fakes that the reader of the app gives Invalid for such a file; the exit 10 before the log, the task result 10 and the absence of a process of the folder need the real Task Scheduler and the app, and stay in the live check (AD-18)"
+      "reason": "the first test runs tools/install.ps1 again over an installed version and checks that it repairs an invalid install.json, and the second test checks on fakes that the reader of the app gives Invalid for such a file; the exit 10 before the log, the task result 10 and the absence of a process of the folder need the real Task Scheduler and the app, and stay in the live check (AD-18); each run also fails when it changes the real data root or the default install root under LOCALAPPDATA (the file list, sizes and write times before and after the run) or calls any other command of the ScheduledTasks module or schtasks (the driver stops it with exit code 99)"
     },
     {
       "id": "check-supervise#7",
