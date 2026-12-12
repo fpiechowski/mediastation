@@ -3,7 +3,7 @@ title: 'Nadzorca zabity, dziecko żyje dalej (install#6) i klient Moonlight bez 
 type: feature
 ticket: '6'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: '3e8f78b6a9ded09d34a3628590cc7814c5f8884f'
 route: full
 route_source: pinned

@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-99"
 remote: "nimbalyst://MED-99"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Nadzorca zabity, dziecko żyje dalej (install#6) i klient Moonlight bez pliku (M3)
