@@ -2420,6 +2420,247 @@ finally {
     Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# --- Ticket 5.7 (DW-455; the deferrals D2, D4 and D5 of plans 3.8, 3.11 and 3.14): the could-not-run exit of two live checks and the wiring of the STEP lines of four others. ---
+# No window, no app, no Edge and no Netflix: a child of this edition that stops at "no MediaStation.exe", and rules that read the real scripts (AST) and their own mutations.
+$quoteChars = [char[]]@([char]39, [char]34)
+
+function Get-CommandArgText {
+    # The text of the argument after -<Param> in a command (quotes removed), or $null when the command has no such parameter.
+    param([System.Management.Automation.Language.CommandAst]$Command, [string]$Param)
+    $elements = @($Command.CommandElements)
+    for ($i = 0; $i -lt $elements.Count - 1; $i++) {
+        if ($elements[$i] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$i].ParameterName -ceq $Param) { return $elements[$i + 1].Extent.Text.Trim($quoteChars) }
+    }
+    return $null
+}
+
+function Get-StepsLiteral {
+    # The ids of the `$Steps = @(...)` literal of a script, in order (the string constants of the one assignment at its top level), or $null when there is not exactly one such assignment.
+    param([System.Management.Automation.Language.Ast]$Ast)
+    $assignments = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$Steps' }, $false))
+    if ($assignments.Count -ne 1) { return $null }
+    return @($assignments[0].Right.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object { [string]$_.Value })
+}
+
+function Invoke-NoExeChild {
+    # A live check as a child of this edition with no MediaStation.exe: LOCALAPPDATA is a temp folder (restored at the end), -MediaStation is a file that is not there and -LogsDir is a folder of the temp
+    # folder. The check stops at its first preflight line, before the foreground lock, so no app, no Edge and no file is made. Returns the exit code, the output lines and the files that were made.
+    param([string]$Script)
+    $childTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-noexe-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $childTemp -Force)
+    $savedAppData = $env:LOCALAPPDATA
+    $savedErrorPreference = $ErrorActionPreference
+    try {
+        $env:LOCALAPPDATA = $childTemp
+        # Windows PowerShell turns native stderr into a terminating error under 'Stop'; the text of the child is what is read here.
+        $ErrorActionPreference = 'Continue'
+        $childOut = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $Script) -MediaStation (Join-Path $childTemp 'missing.exe') -LogsDir (Join-Path $childTemp 'logs') 2>&1 | ForEach-Object { [string]$_ })
+        $childCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $savedErrorPreference
+        $env:LOCALAPPDATA = $savedAppData
+    }
+    $made = @(Get-ChildItem -LiteralPath $childTemp -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($childTemp.Length) })
+    Remove-Item -LiteralPath $childTemp -Recurse -Force -ErrorAction SilentlyContinue
+    return [pscustomobject]@{ Code = $childCode; Lines = $childOut; Made = $made }
+}
+
+function Get-NoExeProblems {
+    # What the case must find in a run with no exe: exit 2, one `STEP <id> COULD-NOT-RUN` for each id of $Steps of the script (in its order, no other STEP line), a clean count (Get-StepLineProblems),
+    # exactly one `VERDICT could not run: MediaStation.exe not found:` line after the last STEP line, and no file made.
+    param([string]$Script, [object]$Run)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $ids = @(Get-StepsLiteral -Ast ([System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $Script), [ref]$null, [ref]$null)))
+    if ($ids.Count -eq 0) { $problems.Add("${Script}: no `$Steps literal"); return $problems.ToArray() }
+    if ($Run.Code -ne 2) { $problems.Add("exit code $($Run.Code), expected 2") }
+    $want = @($ids | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+    $got = @($Run.Lines | Where-Object { $_.StartsWith('STEP ') })
+    if (($got -join ' | ') -cne ($want -join ' | ')) { $problems.Add("STEP lines [$($got -join ' | ')], expected [$($want -join ' | ')]") }
+    foreach ($counted in @(Get-StepLineProblems -Lines $Run.Lines -Steps $ids)) { $problems.Add("STEP line count: $counted") }
+    $verdictAt = @(for ($k = 0; $k -lt $Run.Lines.Count; $k++) { if ($Run.Lines[$k].StartsWith('VERDICT could not run: MediaStation.exe not found:')) { $k } })
+    $lastStepAt = [array]::FindLastIndex([string[]]$Run.Lines, [Predicate[string]]{ param($l) $l.StartsWith('STEP ') })
+    if ($verdictAt.Count -ne 1) { $problems.Add("$($verdictAt.Count) lines 'VERDICT could not run: MediaStation.exe not found:', expected 1") }
+    elseif ($verdictAt[0] -lt $lastStepAt) { $problems.Add('the VERDICT line comes before the last STEP line') }
+    if ($Run.Made.Count -gt 0) { $problems.Add("files made in LOCALAPPDATA: $($Run.Made -join ', ')") }
+    return $problems.ToArray()
+}
+
+foreach ($noExeScript in @('check-browserhost-action.ps1', 'check-browserhost-reload.ps1')) {
+    $noExeRun = Invoke-NoExeChild -Script $noExeScript
+    $noExeProblems = @(Get-NoExeProblems -Script $noExeScript -Run $noExeRun)
+    Report -Name ($noExeScript -replace '^check-', '' -replace '\.ps1$', '-could-not-run') -Ok ($noExeProblems.Count -eq 0) -Detail ("$($noExeProblems -join '; '); output [$($noExeRun.Lines -join ' | ')]")
+}
+
+# D4 (plan 3.11): the wiring of the steps of check-install, check-hotfix-driver and check-update. A step 1.. of `$Steps` has one `$stepsBegun.Add('<id>')`, one `Complete-Step` named '<id> ...' and one
+# `Save-StepResult -Id '<id>'` right after it with the same -Found; the reason of a could-not-run line is on the list of the module, and the lock and the preflight give 'lock' and 'busy'. Step 0 has none of them.
+$stepReasonList = @(& (Get-Module MediaStation.Checks) { $script:StepReasons })
+function Get-StepWiringProblems {
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label, [string[]]$Reasons)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $steps = Get-StepsLiteral -Ast $Ast
+    if ($null -eq $steps) { $problems.Add("${Label}: there is not exactly one `$Steps literal"); return $problems.ToArray() }
+    $commands = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
+    $begun = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Expression.Extent.Text -ceq '$stepsBegun' -and $n.Member.Extent.Text -ceq 'Add' -and $n.Arguments.Count -gt 0 }, $true) | ForEach-Object { $_.Arguments[0].Extent.Text.Trim($quoteChars) })
+    $saves = @($commands | Where-Object { $_.GetCommandName() -ceq 'Save-StepResult' })
+    $completes = @($commands | Where-Object { $_.GetCommandName() -ceq 'Complete-Step' })
+    $saveIds = @($saves | ForEach-Object { [string](Get-CommandArgText -Command $_ -Param 'Id') })
+    $completeIds = @($completes | ForEach-Object { ([string](Get-CommandArgText -Command $_ -Param 'Name') -split ' ')[0] })
+    # R1: every step but 0 has exactly one of the three.
+    foreach ($id in @($steps | Where-Object { $_ -cne '0' })) {
+        $counts = @{ "stepsBegun.Add('$id')" = @($begun | Where-Object { $_ -ceq $id }).Count; "Save-StepResult -Id '$id'" = @($saveIds | Where-Object { $_ -ceq $id }).Count; "Complete-Step -Name '$id ...'" = @($completeIds | Where-Object { $_ -ceq $id }).Count }
+        foreach ($what in @($counts.Keys | Sort-Object)) { if ($counts[$what] -ne 1) { $problems.Add("${Label}: $what found $($counts[$what]) times, expected 1") } }
+    }
+    # R2: no id outside $Steps, and none for step 0.
+    foreach ($pair in @(@('stepsBegun.Add', $begun), @('Save-StepResult', $saveIds), @('Complete-Step', $completeIds))) {
+        foreach ($id in @($pair[1] | Where-Object { $steps -cnotcontains $_ -or $_ -ceq '0' })) { $problems.Add("${Label}: $($pair[0]) has the id '$id', which is not a step of `$Steps or is step 0") }
+    }
+    # R3: the statement right after a Complete-Step is its own Save-StepResult (same id, same -Found).
+    foreach ($complete in $completes) {
+        $statement = $complete.Parent
+        while ($null -ne $statement -and $statement -isnot [System.Management.Automation.Language.PipelineAst]) { $statement = $statement.Parent }
+        $id = ([string](Get-CommandArgText -Command $complete -Param 'Name') -split ' ')[0]
+        $line = $complete.Extent.StartLineNumber
+        if ($null -eq $statement -or $null -eq $statement.Parent -or $null -eq $statement.Parent.Statements) { $problems.Add("${Label}:${line}: Complete-Step of '$id' is not a statement of a block"); continue }
+        $list = @($statement.Parent.Statements)
+        $at = [array]::IndexOf($list, $statement)
+        $next = if ($at + 1 -lt $list.Count) { $list[$at + 1] } else { $null }
+        $nextCommand = if ($next -is [System.Management.Automation.Language.PipelineAst] -and $next.PipelineElements.Count -eq 1) { $next.PipelineElements[0] } else { $null }
+        if ($nextCommand -isnot [System.Management.Automation.Language.CommandAst] -or $nextCommand.GetCommandName() -cne 'Save-StepResult') { $problems.Add("${Label}:${line}: the statement after Complete-Step of '$id' is not Save-StepResult"); continue }
+        if ((Get-CommandArgText -Command $nextCommand -Param 'Id') -cne $id) { $problems.Add("${Label}:${line}: the Save-StepResult after Complete-Step of '$id' has -Id '$(Get-CommandArgText -Command $nextCommand -Param 'Id')'") }
+        if ((Get-CommandArgText -Command $nextCommand -Param 'Found') -cne (Get-CommandArgText -Command $complete -Param 'Found')) { $problems.Add("${Label}:${line}: the Save-StepResult after Complete-Step of '$id' has another -Found") }
+    }
+    # R4 and R5: the -StepReason of Stop-CouldNotRun is a literal of the list of the module; the lock gives 'lock' and the preflight 'busy'.
+    foreach ($stop in @($commands | Where-Object { $_.GetCommandName() -ceq 'Stop-CouldNotRun' })) {
+        $line = $stop.Extent.StartLineNumber
+        $elements = @($stop.CommandElements)
+        $reasonAt = -1
+        for ($i = 1; $i -lt $elements.Count - 1; $i++) { if ($elements[$i] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$i].ParameterName -ceq 'StepReason') { $reasonAt = $i + 1 } }
+        $reason = $null
+        if ($reasonAt -ge 0) {
+            if ($elements[$reasonAt] -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { $problems.Add("${Label}:${line}: -StepReason is not a literal") }
+            else {
+                $reason = $elements[$reasonAt].Value
+                if ($Reasons -cnotcontains $reason) { $problems.Add("${Label}:${line}: -StepReason '$reason' is not on the list of the module") }
+            }
+        }
+        $first = if ($elements.Count -gt 1 -and $elements[1] -isnot [System.Management.Automation.Language.CommandParameterAst]) { $elements[1].Extent.Text } else { '' }
+        if ($first -ceq '$lockReason' -and $reason -cne 'lock') { $problems.Add("${Label}:${line}: the stop for `$lockReason has -StepReason '$reason', expected 'lock'") }
+        if ($first -ceq '$preflight' -and $reason -cne 'busy') { $problems.Add("${Label}:${line}: the stop for `$preflight has -StepReason '$reason', expected 'busy'") }
+    }
+    return $problems.ToArray()
+}
+
+# D5 (plan 3.14): the wiring of check-audio-tiles (the rules of the one-off script of the plan, now a case): the begin and end marks of its steps and parts, and a `Write-RunSteps` before each VERDICT.
+function Get-AudioTilesWiringProblems {
+    param([System.Management.Automation.Language.Ast]$Ast)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $commands = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))
+    $countCalls = { param([string]$Name, [string]$Id) @($commands | Where-Object { $_.GetCommandName() -ceq $Name -and (Get-CommandArgText -Command $_ -Param 'Id') -ceq $Id }).Count }
+    $expectCount = { param([string]$What, [int]$Got, [int]$Want) if ($Got -ne $Want) { $problems.Add("${What}: got $Got, expected $Want") } }
+    # Begun: one $stepsBegun.Add('<step>') for install, K, D, T and isolation; Save-StepResult: install twice, the others once.
+    $adds = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'Add' -and $n.Expression.Extent.Text -ceq '$stepsBegun' -and $n.Arguments.Count -gt 0 }, $true))
+    foreach ($id in 'install', 'K', 'D', 'T', 'isolation') { & $expectCount "stepsBegun.Add('$id')" @($adds | Where-Object { $_.Arguments[0].Extent.Text.Trim($quoteChars) -ceq $id }).Count 1 }
+    & $expectCount "Save-StepResult install" (& $countCalls 'Save-StepResult' 'install') 2
+    foreach ($id in 'K', 'D', 'T', 'isolation') { & $expectCount "Save-StepResult $id" (& $countCalls 'Save-StepResult' $id) 1 }
+    # The parts: Start-PassPart and Complete-PassPart of start, home, moonlight, web and end.
+    $partWant = [ordered]@{ start = @(1, 1); home = @(2, 2); moonlight = @(1, 1); web = @(1, 1); end = @(3, 2) }
+    foreach ($id in $partWant.Keys) {
+        & $expectCount "Start-PassPart $id" (& $countCalls 'Start-PassPart' $id) $partWant[$id][0]
+        & $expectCount "Complete-PassPart $id" (& $countCalls 'Complete-PassPart' $id) $partWant[$id][1]
+    }
+    foreach ($endCall in @($commands | Where-Object { $_.GetCommandName() -ceq 'Complete-PassPart' -and (Get-CommandArgText -Command $_ -Param 'Id') -ceq 'end' })) {
+        $up = $endCall.Parent
+        while ($null -ne $up -and $up -isnot [System.Management.Automation.Language.TryStatementAst]) { $up = $up.Parent }
+        if ($null -eq $up) { $problems.Add("Complete-PassPart end at line $($endCall.Extent.StartLineNumber) is outside every try") }
+    }
+    # Each top-level `VERDICT could not run` of a precondition has one Write-RunSteps before it in its block, with the reason of the table, and its own exit 2.
+    $verdicts = @($commands | Where-Object { $_.GetCommandName() -ceq 'Write-Host' -and $_.Extent.Text -like '*VERDICT could not run*' })
+    $wantReasons = [ordered]@{ 'missing' = ''; 'does not exist' = ''; 'lockReason' = 'lock'; 'preflight' = 'busy'; 'Moonlight is already running' = 'busy'; 'port 9230' = 'busy' }
+    $seen = 0
+    foreach ($verdict in $verdicts) {
+        $block = $verdict.Parent
+        while ($null -ne $block -and $block -isnot [System.Management.Automation.Language.StatementBlockAst] -and $block -isnot [System.Management.Automation.Language.NamedBlockAst]) { $block = $block.Parent }
+        if ($null -eq $block -or $block -is [System.Management.Automation.Language.NamedBlockAst]) { continue }
+        $inFunction = $false
+        for ($x = $block.Parent; $null -ne $x; $x = $x.Parent) { if ($x -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $inFunction = $true } }
+        if ($inFunction) { continue }
+        $text = $verdict.Extent.Text
+        if ($text -like '*couldNotRun)*' -or $text -like '*tone page pass*') { continue }
+        $seen++
+        $runSteps = @($block.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Write-RunSteps' }, $false))
+        if ($runSteps.Count -ne 1) { $problems.Add("the block of '$text' has $($runSteps.Count) Write-RunSteps, expected 1"); continue }
+        if ($runSteps[0].Extent.StartOffset -gt $verdict.Extent.StartOffset) { $problems.Add("Write-RunSteps comes after the VERDICT line in the block of '$text'") }
+        $reason = Get-CommandArgText -Command $runSteps[0] -Param 'Reason'
+        $key = @($wantReasons.Keys | Where-Object { $text -like "*$_*" } | Select-Object -First 1)[0]
+        if ($null -eq $key) { if ($text -like '*$preflight*') { $key = 'preflight' } elseif ($text -like '*$lockReason*') { $key = 'lockReason' } }
+        if ($null -eq $key) { $problems.Add("no expected reason for '$text'") }
+        elseif ($reason -cne $wantReasons[$key]) { $problems.Add("reason '$reason' for '$text', expected '$($wantReasons[$key])'") }
+        if (-not ($block.Statements[$block.Statements.Count - 1].Extent.Text -like 'exit 2*')) { $problems.Add("the block of '$text' does not end with its own exit 2") }
+    }
+    & $expectCount 'top-level VERDICT could not run blocks' $seen 6
+    # The final Write-RunSteps: at the top level, before the first final VERDICT line.
+    $final = @($commands | Where-Object { $_.GetCommandName() -ceq 'Write-RunSteps' -and (Get-CommandArgText -Command $_ -Param 'Results') -ceq '$stepResults' })
+    & $expectCount 'final Write-RunSteps' $final.Count 1
+    if ($final.Count -eq 1) {
+        $firstFinal = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Extent.Text -like 'if ($script:couldNotRun.Length -gt 0*' }, $true))[0]
+        if ($null -eq $firstFinal) { $problems.Add('no final VERDICT could not run line (if ($script:couldNotRun.Length -gt 0 ...))') }
+        elseif ($final[0].Extent.StartOffset -gt $firstFinal.Extent.StartOffset) { $problems.Add('the final Write-RunSteps is after the first final VERDICT line') }
+        if ($final[0].Parent.Parent -isnot [System.Management.Automation.Language.NamedBlockAst]) { $problems.Add('the final Write-RunSteps is not at the top level') }
+    }
+    return $problems.ToArray()
+}
+
+function Get-WiringRuleProblems {
+    # The rule case of a wiring lint: the text of the real check gives no problem, and each mutation (the text -Old replaced by -New, its first place, found -Count times) gives at least one.
+    # A mutation that finds its text another number of times, or leaves the text as it was, is a problem of the case and names the mutation.
+    param([string]$Script, [scriptblock]$Rule, [object[]]$Mutations)
+    $wrong = New-Object System.Collections.Generic.List[string]
+    $text = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot $Script))
+    $parse = { param([string]$Source) [System.Management.Automation.Language.Parser]::ParseInput($Source, [ref]$null, [ref]$null) }
+    $clean = @(& $Rule (& $parse $text)).Count
+    if ($clean -ne 0) { $wrong.Add("the text of $Script as it is has $clean problems") }
+    foreach ($mutation in $Mutations) {
+        $found = [regex]::Matches($text, [regex]::Escape($mutation.Old)).Count
+        if ($found -ne $mutation.Count) { $wrong.Add("$($mutation.Name): '$($mutation.Old)' found $found times, expected $($mutation.Count)"); continue }
+        $at = $text.IndexOf($mutation.Old, [System.StringComparison]::Ordinal)
+        $mutated = $text.Substring(0, $at) + $mutation.New + $text.Substring($at + $mutation.Old.Length)
+        if ($mutated -ceq $text) { $wrong.Add("$($mutation.Name): the text did not change"); continue }
+        if (@(& $Rule (& $parse $mutated)).Count -lt 1) { $wrong.Add("$($mutation.Name): no problem found") }
+    }
+    return $wrong.ToArray()
+}
+
+$wiringFiles = @('check-install.ps1', 'check-hotfix-driver.ps1', 'check-update.ps1')
+$wiringProblems = @(foreach ($wiringFile in $wiringFiles) {
+        $wiringPath = Join-Path $PSScriptRoot $wiringFile
+        if (-not (Test-Path -LiteralPath $wiringPath)) { "${wiringFile}: missing" }
+        else { Get-StepWiringProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($wiringPath, [ref]$null, [ref]$null)) -Label $wiringFile -Reasons $stepReasonList }
+    })
+Report -Name 'step-wiring' -Ok ($wiringProblems.Count -eq 0) -Detail ($wiringProblems -join '; ')
+$wiringMutations = @(
+    @{ Name = 'W1 a begin mark removed'; Old = "[void]`$stepsBegun.Add('3')"; New = ''; Count = 1 },
+    @{ Name = 'W2 a Save-StepResult with another id'; Old = "Save-StepResult -Id '4' -Found `$found"; New = "Save-StepResult -Id '5' -Found `$found"; Count = 1 },
+    @{ Name = 'W3 a statement between Complete-Step and Save-StepResult'; Old = "Save-StepResult -Id '2' -Found `$found"; New = "`$null = 0; Save-StepResult -Id '2' -Found `$found"; Count = 1 },
+    @{ Name = 'W4 a reason that is not on the list'; Old = "`$preflight -StepReason 'busy'"; New = "`$preflight -StepReason 'busier'"; Count = 1 },
+    @{ Name = 'W5 the lock with the reason of the preflight'; Old = "`$lockReason -StepReason 'lock'"; New = "`$lockReason -StepReason 'busy'"; Count = 1 }
+)
+$wrong = @(Get-WiringRuleProblems -Script 'check-install.ps1' -Mutations $wiringMutations -Rule { param($Ast) Get-StepWiringProblems -Ast $Ast -Label 'check-install.ps1' -Reasons $stepReasonList })
+Report -Name 'step-wiring-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+$audioPath = Join-Path $PSScriptRoot 'check-audio-tiles.ps1'
+$audioProblems = @(if (-not (Test-Path -LiteralPath $audioPath)) { 'check-audio-tiles.ps1: missing' } else { Get-AudioTilesWiringProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($audioPath, [ref]$null, [ref]$null)) })
+Report -Name 'audio-tiles-wiring' -Ok ($audioProblems.Count -eq 0) -Detail ($audioProblems -join '; ')
+$audioWriteRunSteps = "Write-RunSteps -Results `$stepResults -Reasons `$stepReasons -Begun `$stepsBegun -NotApplicable `$stepsNotApplicable -Reason `$script:couldNotRunStep -Ledger `$stepLedger"
+$audioMutations = @(
+    @{ Name = 'A1 Save-StepResult of K removed'; Old = "Save-StepResult -Id 'K' -Since `$crashAtK"; New = ''; Count = 1 },
+    @{ Name = 'A2 one Complete-PassPart of home removed'; Old = "Complete-PassPart -Id 'home'"; New = ''; Count = 2 },
+    @{ Name = 'A3 the lock without its reason'; Old = "-Reason 'lock' -Ledger"; New = "-Reason '' -Ledger"; Count = 1 },
+    @{ Name = 'A4 the final Write-RunSteps removed'; Old = $audioWriteRunSteps; New = ''; Count = 1 }
+)
+$wrong = @(Get-WiringRuleProblems -Script 'check-audio-tiles.ps1' -Mutations $audioMutations -Rule { param($Ast) Get-AudioTilesWiringProblems -Ast $Ast })
+Report -Name 'audio-tiles-wiring-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
 # Ticket 2.6, 3.21, 4.7: the run-gates.ps1 gate reads these two lines from the log of each run with -NoDesktop (a run without one of them is a FAIL there, and so is DEFERRED above 0).
 if ($NoDesktop) {
     Write-Host ('NODESKTOP excluded={0}' -f $desktopCases.Count)
