@@ -3,14 +3,18 @@ title: 'Checki playback, pause, screens i osk-netflix: tekst zatrzymania na pow�
 type: refactor
 ticket: 3
 created: '2026-12-12'
-status: ready-for-dev
+status: in-review
 baseline_revision: '31131898f3b3bcd3f22e728289bbdc08613240ec'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran:
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -76,16 +80,16 @@ Stan bramki na `master` (z handoffu 6.2/6.5; ten etap jej nie uruchomił): `GATE
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-netflix-pause.ps1` -- usuń `Get-NetflixStepReason`; `Write-RunSteps` z `-StopText` i `Write-UnfinishedSteps`; wywołanie końcowe; nagłówek -- kopia reguły znika (DW-452), porażka produktu daje `FAIL` (DW-450).
-- [ ] `tools/check-netflix-pause.ps1` (self-test) -- oczekiwania i nowe przypadki z Design Notes -- verify (1).
-- [ ] `tools/check-netflix-screens.ps1` -- to samo i self-test -- verify (1).
-- [ ] `tools/check-netflix-playback.ps1` -- to samo bez self-testu (przypadki w `check-checks-module.ps1`).
-- [ ] `tools/check-osk-netflix.ps1` -- `Get-OskStepResults` z `Get-StopReason`, `Write-OskSteps` z `Write-UnfinishedSteps`, komentarze i nagłówek.
-- [ ] `tools/check-run-entries.ps1` -- oczekiwania `osk-steps/` i `entry/`, nowy przypadek, opisy -- verify (1) dla osk.
-- [ ] `tools/check-checks-module.ps1` -- `Get-StopRuleCopies`, przypadki `stop-reason-copies`, `stop-reason-copies-rule`, `playback-steps: ...` (Design Notes) -- verify (1) dla playback i verify (2).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-450 `status: done 2026-12-12` z linią Update; DW-452 linia Update (Design Notes) -- verify (3).
-- [ ] Mutacje z Manual checks przed commitem; cofnięte -- nowe przypadki są czerwone na starej logice.
-- [ ] Plan -- `## Implementation Notes`: każda komenda z `## Verification` z kodem wyjścia, commitem i ścieżką logu; nazwa każdego czerwonego testu; wynik `git grep` -- dowód builda.
+- [x] `tools/check-netflix-pause.ps1` -- usuń `Get-NetflixStepReason`; `Write-RunSteps` z `-StopText` i `Write-UnfinishedSteps`; wywołanie końcowe; nagłówek -- kopia reguły znika (DW-452), porażka produktu daje `FAIL` (DW-450).
+- [x] `tools/check-netflix-pause.ps1` (self-test) -- oczekiwania i nowe przypadki z Design Notes -- verify (1).
+- [x] `tools/check-netflix-screens.ps1` -- to samo i self-test -- verify (1).
+- [x] `tools/check-netflix-playback.ps1` -- to samo bez self-testu (przypadki w `check-checks-module.ps1`).
+- [x] `tools/check-osk-netflix.ps1` -- `Get-OskStepResults` z `Get-StopReason`, `Write-OskSteps` z `Write-UnfinishedSteps`, komentarze i nagłówek.
+- [x] `tools/check-run-entries.ps1` -- oczekiwania `osk-steps/` i `entry/`, nowy przypadek, opisy -- verify (1) dla osk.
+- [x] `tools/check-checks-module.ps1` -- `Get-StopRuleCopies`, przypadki `stop-reason-copies`, `stop-reason-copies-rule`, `playback-steps: ...` (Design Notes) -- verify (1) dla playback i verify (2).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-450 `status: done 2026-12-12` z linią Update; DW-452 linia Update (Design Notes) -- verify (3).
+- [x] Mutacje z Manual checks przed commitem; cofnięte -- nowe przypadki są czerwone na starej logice.
+- [x] Plan -- `## Implementation Notes`: każda komenda z `## Verification` z kodem wyjścia, commitem i ścieżką logu; nazwa każdego czerwonego testu; wynik `git grep` -- dowód builda.
 
 **Acceptance Criteria:**
 - Given gałąź, when biegną `tools/check-netflix-pause.ps1 -SelfTest`, `tools/check-netflix-screens.ps1 -SelfTest`, `tools/check-run-entries.ps1` i `tools/check-checks-module.ps1 -NoDesktop` w PowerShell 5.1 i 7, then każdy kończy się kodem 0, każdy przypadek z Design Notes ma `CASE PASS` (w `check-run-entries`: brak linii `FAIL` przypadku), a lista nazw przypadków bazy (`31131898`) jest podzbiorem listy gałęzi.
@@ -97,9 +101,56 @@ Stan bramki na `master` (z handoffu 6.2/6.5; ten etap jej nie uruchomił): `GATE
 
 ## Implementation Notes
 
+Dev #1 (stopped when the machine slept, no handoff) wrote the code in `624233bb` and `7e0d2697`. Dev #2 (2026-12-12, ALDER, board `B760 Pro RS/D4`) reviewed the diff against `31131898`, ran the baseline and the mutations, and wrote this record. No code changed in dev #2.
+
+- **Files touched (code):** `tools/check-netflix-pause.ps1`, `tools/check-netflix-screens.ps1`, `tools/check-netflix-playback.ps1`, `tools/check-osk-netflix.ps1`, `tools/check-run-entries.ps1`, `tools/check-checks-module.ps1`; `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-450 `done`, Update lines on DW-450 and DW-452). `git diff --stat 31131898f3b3bcd3f22e728289bbdc08613240ec HEAD -- tools` lists only these six files.
+- **Design as planned:** `Get-NetflixStepReason` is removed from pause, screens and playback; their `Write-RunSteps` take `-StopText` and print a step with no result through `Write-UnfinishedSteps`. `Get-OskStepResults` takes the result and reason from `Get-StopReason`; `Write-OskSteps` prints steps with no result through `Write-UnfinishedSteps`. `Get-StopRuleCopies` and the cases `stop-reason-copies`, `stop-reason-copies-rule` and `playback-steps: ...` are new in `check-checks-module.ps1`. Exit codes, `VERDICT` lines and `Stop-CouldNotRun` calls did not change. `tools/MediaStation.Checks.psm1` and the other files of "Never" are untouched.
+- **Texts with no row in `Get-StopReason` (kept as they are, now `FAIL`; for 6.22):** pause: `the gate has N tiles ...`, `the profile gate is still showing ...`, `a skip or next-episode button ...`, `no progress-card on /browse ...`, `no title with N s left ...`; screens: `the profile gate is still showing ...`, `no card with a jbv on /browse`; playback: `the gate has N tiles ...`, `the profile gate ...`, `no progress-card on /browse ...`; osk: `no results of /search within 20 s ...`, `F1/F4/F5/M1: ... (foreground lock)`, `M2: Ctrl+N opened no empty field ...`. Also for 6.22: `Stop-CouldNotRun` with no `-StepReason` is now `FAIL` (pause 10, screens 9, playback 7, osk 17 calls; they need a resource reason such as `no-hardware:moonlight-client`, `no-hardware:edge` or `no-profile`, as 6.2 proposed); the parts that did not run stay `NOT-APPLICABLE` with no reason; `Get-SuperviseStepReason` (`tools/check-supervise.ps1`) has its own texts outside the table and is not in the rule `stop-reason-copies`.
+- **Case names:** base `31131898` vs branch (PowerShell 7): pause 304 -> 306, screens 34 -> 36, run-entries 269 -> 270, checks-module 227 -> 238; no base case is missing in the branch; no `CASE FAIL` line on either side. New cases are only those of Design Notes (pause and screens `steps: no cards within the wait` and `wiring: the run passes its stop text to Write-RunSteps`; `osk-steps/web: no pageHello in setup`; 9 `playback-steps:` cases, `stop-reason-copies`, `stop-reason-copies-rule`).
+- **Mutations (all done on the working tree, then `git checkout --` of the file; `git status --short -- tools` empty after each):**
+  1. screens `Write-RunSteps`, the `-Open` step after a stop text `NOT-APPLICABLE` with no reason -> `CASE FAIL steps: no cards within the wait` (and `the limit screen in step 5`, `no session at the start`), exit 1, `SELFTEST FAIL: 3 of 36`. Log `6.3-dev-2-mut-m1.log`.
+  2. osk `Get-OskStepResults`, the `StoppedIn` step `NOT-APPLICABLE` with no reason -> `CASE FAIL osk-steps/web: no pageHello in setup` (and the limit, session and `another not applicable stop` cases), exit 1. Log `6.3-dev-2-mut-m2.log`.
+  3. `Get-StopRuleCopies`, the check of function names off (`if ($false)`) -> `CASE FAIL stop-reason-copies-rule`. Run together with 4, exit 1, `FAILED: 2 problem(s)`. Log `6.3-dev-2-mut-m3m4.log`.
+  4. playback final call without `-StopText` -> `CASE FAIL playback-steps: wiring: the run passes its stop text to Write-RunSteps` (same run as 3).
+  5. pause `$unfinishedReason` of a run with no stop text made `'lock'` (the module does not give a `COULD-NOT-RUN` with no reason, so a fixed reason stands for the old behaviour) -> `CASE FAIL steps: run aborted in step 6` and `steps: run aborted in setup` (and the others with no stop text), exit 1. Log `6.3-dev-2-mut-m5.log`.
+- **Gate:** the gate run of dev #1 (`6.3-dev-test-9.log`, 2026-12-12 20:03) ran on `7e0d2697`. No code changed after it (the working tree differs only in this plan), so the gate was not run again.
+- **Deferred:** none. No finding of medium or high severity; the plan's `deferred` list is `[]` and dev #2 added no entry to `deferred-work.md`. The follow-ups for 6.22 are under `Open` of the handoff and in the Update lines of DW-450 and DW-452.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-12 — Review pass
+- verdicts: 28 findings — high 0, medium 0, low 17, false 11, maybe-false 0
+- findings (blind-hunter 1-13, edge-case-hunter 14-20, verification-gap 21-24, intent-alignment 25-28):
+  - `[false]` `[reject]` 1. `Write-OskSteps` calls `Get-StopReason` on empty text — `Get-StopReason` has `-Text` default `''` and returns `FAIL` with reason `''` for it (module line 1699); no throw, and `Get-OskStepResults` guards the same call.
+  - `[false]` `[reject]` 2. A `NOT-APPLICABLE` row would give the open step `NOT-APPLICABLE` and the later steps `COULD-NOT-RUN` — the only such row (`the stream host does not answer on port`) is produced by `check-audio-tiles.ps1` only (git grep); none of the four checks can print it.
+  - `[false]` `[reject]` 3. Real not-applicable stops (foreground lock, `no title with N s left`) now print `FAIL` while `VERDICT` says not applicable — this is Design Notes decision 5 and the intent's I/O matrix (rows "tekst bez wiersza"); the texts are named for 6.22 in DW-450/DW-452 Update and in the handoff.
+  - `[false]` `[reject]` 4. Aborted and no-reason runs now print `FAIL` where they printed `COULD-NOT-RUN` — the intent's matrix rows "przerwany bieg" and "przed biegiem, bez powodu" ask for exactly this; the gate (`GATE PASS`, `MAP gap=0`) read the STEP lines of all checks.
+  - `[low]` `[reject]` 5. DW-450 is `done` while the Update lists work for 6.22 — Design Notes set `status: done 2026-12-12` for the text part and name the rest in the Update; a fix would change the plan's decision.
+  - `[low]` `[reject]` 6. The comment of `stop-reason-copies` says "no check keeps a copy" while `Get-SuperviseStepReason` is outside the rule — the gap is named in the DW-452 Update and in the handoff; wording only.
+  - `[low]` `[reject]` 7. The copy detector sees only `.StartsWith('<const>')`, not `-like`, `-match`, `.Contains` — all seven removed copies used `StartsWith`; the three shapes are the ones the intent names (R1-R3); adding branches is more than a direct correction.
+  - `[low]` `[reject]` 8. Prefix extraction takes `[0]` of the string constants and the floors 10/20 are fixed numbers — a non-constant prefix would make the rule fail, not pass, and the floors are there to fail loudly when the scope shrinks.
+  - `[low]` `[reject]` 9. The playback wiring case compares the source text of `-StopText` — Design Notes ask for exactly that text; a change of the call must change the case.
+  - `[false]` `[reject]` 10. `Write-RunSteps` and `Write-OskSteps` make a local ledger when `-Ledger` is empty — the plan's "Always" asks for it (pattern of 6.2); the self-tests call `Write-RunSteps` with a ledger, and the module's guard of one line per step still runs in `check-checks-module`.
+  - `[low]` `[reject]` 11. `-Reason` of `Get-OskStepResults` is not read any more — "Never" forbids changing the facts of `Write-OskSteps` and the parameter list; harmless.
+  - `[low]` `[reject]` 12. Test gaps (empty `-Open` with a stop text, `no cdpConnected within`, repeated limit literal) — `no cdpConnected within` has the same table row type as the tested `no pageHello within`; not a defect of the change.
+  - `[false]` `[reject]` 13. Per-step `if ContainsKey ... else Write-UnfinishedSteps` is repeated — the L0 guard (`tools/test-coverage-map.ps1`) needs one constant `Write-StepResult -Id '<step>'` per step and the plan's "Always" gives the pattern.
+  - `[low]` `[reject]` 14. Same root as 7 (other operators and `StartsWith($variable)` escape the rule) — see 7.
+  - `[low]` `[reject]` 15. `Write-StepResult -Result:'NOT-APPLICABLE'` (colon form) or positional arguments escape the rule — no check writes them so; the style of the repo is the named form.
+  - `[low]` `[reject]` 16. A check with no top-level `$Steps` is not scanned — the L0 guard reads the same top-level `$Steps`; a check without it prints no STEP lines.
+  - `[false]` `[reject]` 17. Same root as 2 (NOT-APPLICABLE row, later steps COULD-NOT-RUN) — see 2.
+  - `[low]` `[reject]` 18. The `Message` of `Get-StopReason` for an unknown text is dropped — the text of the stop is printed in `VERDICT` and `Evidence`; a new note line adds output for no reader.
+  - `[false]` `[reject]` 19. Same root as 3 (STEP `FAIL` while the exit code is 2) — see 3.
+  - `[low]` `[reject]` 20. Claim of the rule is wider than its scope — same root as 6.
+  - `[low]` `[reject]` 21. The rule misses `-like`, `-match`, `.Contains` and the `Pattern` row — same root as 7.
+  - `[false]` `[reject]` 22. Early stops with no text now print `FAIL` and not `COULD-NOT-RUN` — the intended change (matrix); see 4.
+  - `[low]` `[reject]` 23. A `-Reason` passed with a stop text that has no row is ignored — the four real calls never pass both; no reader of the output sees it.
+  - `[low]` `[reject]` 24. `Get-SuperviseStepReason` is outside the rule — Design Notes decision 4; named in the DW-452 Update and in the handoff for 6.22.
+  - `[low]` `[reject]` 25. The wiring cases check the text of the call, not that `$script:notApplicable` holds the stop text — verified: pause sets `''` at start and `$Reason` in `Stop-NotApplicable` (`check-netflix-pause.ps1:1758`, `:1787`); osk call sites are unchanged.
+  - `[false]` `[reject]` 26. The tests run the step-writing functions on fake facts, not a live run — live checks are off; the plan's evidence is the self-tests, the AST wiring cases and the `entry/` runs of `check-run-entries.ps1`.
+  - `[false]` `[reject]` 27. STEP and `VERDICT` can disagree — same root as 3.
+  - `[low]` `[reject]` 28. Some case names carry old wording (`another not applicable stop`) — "Never" forbids renaming existing cases.
 
 ## Design Notes
 
@@ -157,6 +208,27 @@ Stan bramki na `master` (z handoffu 6.2/6.5; ten etap jej nie uruchomił): `GATE
 **Live (not-applicable: live checks off):**
 - Żywy bieg `tools/check-netflix-playback.ps1`, `tools/check-netflix-pause.ps1`, `tools/check-netflix-screens.ps1` i `tools/check-osk-netflix.ps1` (trzy scenariusze `-Target`) z liniami `STEP` z tabeli: `not-applicable`, powód `live checks off` (także `verification stage off`).
 
+**Record of commands (dev #2, ALDER; logs in `%TEMP%\mediastation-briefs\`; all on commit `7e0d2697edf6d4d5dcefc8cc2f431702c3f2145b`, the code of the branch; the index of dev #1 is `6.3-dev-test-index.txt`):**
+
+| # | Command | Exit | Log |
+|---|---------|------|-----|
+| 1 | `pwsh ... -File tools/check-netflix-pause.ps1 -SelfTest` | 0 | `6.3-dev-test-1.log` |
+| 2 | `powershell.exe ... -File tools/check-netflix-pause.ps1 -SelfTest` (5.1) | 0 | `6.3-dev-test-2.log` |
+| 3 | `pwsh ... -File tools/check-netflix-screens.ps1 -SelfTest` | 0 | `6.3-dev-test-3.log` |
+| 4 | `powershell.exe ... -File tools/check-netflix-screens.ps1 -SelfTest` (5.1) | 0 | `6.3-dev-test-4.log` |
+| 5 | `pwsh ... -File tools/check-run-entries.ps1` | 0 | `6.3-dev-test-5.log` |
+| 6 | `powershell.exe ... -File tools/check-run-entries.ps1` (5.1) | 0 | `6.3-dev-test-6.log` |
+| 7 | `pwsh ... -File tools/check-checks-module.ps1 -NoDesktop` | 0 | `6.3-dev-test-7.log` |
+| 8 | `powershell.exe ... -File tools/check-checks-module.ps1 -NoDesktop` (5.1) | 0 | `6.3-dev-test-8.log` |
+| 9 | the same four checks (PowerShell 7) on `31131898` in a `git worktree add` in `%TEMP%` (removed after) | 0, 0, 0, 0 | `6.3-dev-2-base-1.log`, `-base-3.log`, `-base-5.log`, `-base-7.log` (index `6.3-dev-2-base-index.txt`) |
+| 10 | `git grep -nE "Get-(Netflix\|Audio\|Smoke)StepReason\|StartsWith\('(the Netflix limit screen is showing\|limit was seen\|no Netflix session)" -- 'tools/check-*.ps1' tools/check-netflix-dpad tools/check-osk-netflix` | 1 (empty output) | none |
+| 11 | `tools/run-gates.ps1` (background, 45 min or more; run by dev #1, 2026-12-12 20:03) | `GATE PASS` | `6.3-dev-test-9.log` |
+| 12 | `git diff --stat 31131898f3b3bcd3f22e728289bbdc08613240ec HEAD -- tools` | 0 | six files: the checks of pause, playback, screens, osk-netflix, run-entries and checks-module |
+| 13 | Mutations 1-5 (see Implementation Notes) | 1 each (red as expected) | `6.3-dev-2-mut-m1.log`, `-m2.log`, `-m5.log`, `-m3m4.log` |
+
+- Gate: `DOTNET passed=6417 failed=0 skipped=0 desktopExcluded=110` (the `dotnet test --filter "Category!=Desktop"` of the gate, so it was not run alone), `MAP covered=33 live-only=252 gap=0`, `CHECKS runs=14 failed=0`. No red test in any run. The case-name check (9) found no case of the base missing in the branch.
+- Live (not-applicable: live checks off): the live runs of `tools/check-netflix-playback.ps1`, `tools/check-netflix-pause.ps1`, `tools/check-netflix-screens.ps1` and `tools/check-osk-netflix.ps1` (three `-Target` scenarios) with the `STEP` lines of the table: `not-applicable`, reason `live checks off`.
+
 ## Auto Run Result
 
-Etap planu `bmad-build-auto` (`epic-zywy-bieg-raz-na-epike/6.3 full`, „Halt after planning”), maszyna ALDER, 2026-12-12. Baza `31131898f3b3bcd3f22e728289bbdc08613240ec` (`git merge-base --is-ancestor` exit 0), drzewo czyste. Plan spełnia standard „Ready for Development”; etap zatrzymany po planie. Bez kodu i bez biegu testów w tym etapie. Decyzje (auto) w `## Design Notes` (1-5).
+Etap dev #2 `bmad-build-auto` (`epic-zywy-bieg-raz-na-epike/6.3 full`), maszyna ALDER, 2026-12-12. Status: `built`. Kod z dev #1 (`624233bb`, `7e0d2697`) sprawdzony w diffie względem `31131898`, bez zmian w kodzie. Wszystkie komendy z `## Verification` mają kod 0 (`check-*` w 7 i 5.1, `git grep` pusty), bieg bazy `31131898` potwierdza, że żaden przypadek bazy nie zniknął, pięć mutacji jest czerwonych i cofniętych, `GATE PASS` (`DOTNET passed=6417 failed=0`, `MAP covered=33 live-only=252 gap=0`). Pozycje żywe: `not-applicable`, powód `live checks off`. Zadania zaznaczone, `deferred: []`. Rekord w `## Implementation Notes` i `## Verification`; lista tekstów bez wiersza dla 6.22 w Implementation Notes.
