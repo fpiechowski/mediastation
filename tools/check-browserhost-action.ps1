@@ -40,10 +40,11 @@
     Exit code: 0 = PASS, 1 = FAIL, 2 = undecided or could not run.
 
     Steps (AD-22): `$Steps` is `1` to `4` (the numbered items above) and `log` (the allowed warn/error entries of the whole run). The run prints
-    one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `Evidence:` line and the `VERDICT` line. Step `3` prints
-    COULD-NOT-RUN when it found no minimized hit and no new problem (with no other problem in the run the verdict is `undecided`, exit 2). A run that ends early prints the lines it lacks:
-    the step at work gets FAIL (after `run aborted`), each other step COULD-NOT-RUN (with the reason `lock` while foreground.lock is held). A run
-    that could not run prints COULD-NOT-RUN for each step before the `VERDICT could not run` line. The check has no `-SelfTest` (it is on the
+    one `STEP <id> PASS|FAIL|COULD-NOT-RUN <reason>` line for each step, before the `Evidence:` line and the `VERDICT` line. Step `3` prints
+    COULD-NOT-RUN with the reason `busy` when it found no minimized hit and no new problem (with no other problem in the run the verdict is `undecided`, exit 2). A run that ends early prints the lines it lacks
+    (Write-UnfinishedSteps of the module): the step at work gets FAIL (after `run aborted`), and so does each other step. A run
+    that could not run prints a line for each step before the `VERDICT could not run` line: COULD-NOT-RUN with the reason `lock` while foreground.lock is held, or `busy` when MediaStation or the port is in use,
+    and FAIL for a missing file or program (exit 2, as before). The check has no `-SelfTest` (it is on the
     LiveOnly list of CheckInventoryTests). tools/coverage-map.json has an item for each step.
 
 .EXAMPLE
@@ -122,14 +123,10 @@ $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
 $currentStep = ''
 
 function Write-MissingSteps {
-    # A run that ends early still gives every declared step its line (AD-22): -InProgress (the step at work, '' for none) FAIL,
-    # each other step without a line COULD-NOT-RUN with -Reason ('' or 'lock'). After a full run it writes nothing.
+    # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
+    # '' for none) FAIL, each other step without a line COULD-NOT-RUN with -Reason ('lock' or 'busy'), or FAIL when there is no -Reason. After a full run it writes nothing.
     param([string]$InProgress = '', [string]$Reason = '')
-    foreach ($step in $Steps) {
-        if ($stepLedger.Contains($step)) { continue }
-        if ($step -ceq $InProgress) { Write-StepResult -Id $step -Result 'FAIL' -Ledger $stepLedger }
-        else { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason -Ledger $stepLedger }
-    }
+    Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger -InProgress $InProgress -Reason $Reason
 }
 
 function Stop-CouldNotRun {
@@ -328,8 +325,8 @@ if (-not (Test-Path -LiteralPath $inputPath)) { Stop-CouldNotRun "$inputPath doe
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
 if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' -StepReason 'busy' }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" -StepReason 'busy' }
 try {
     if ([Net.ServicePointManager]::SecurityProtocol -ne [Net.SecurityProtocolType]::SystemDefault) { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 }
     [void](Invoke-WebRequest -Uri $StartUrl -UseBasicParsing -TimeoutSec 20)
@@ -462,7 +459,10 @@ try {
     }
     Assert-WebdriverFalse -Facts (Get-PageFacts) -Step 'step 3'
     Restore-Foreground -App $app -Window $window
-    Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } elseif (-not $minimizedHit) { 'COULD-NOT-RUN' } else { 'PASS' }) -Ledger $stepLedger
+    # No hit of the minimized window in this run is a state of the machine, not a failure of the product: COULD-NOT-RUN with the reason busy (ticket 6.22).
+    if ($problems.Count -gt $problemsBefore) { Write-StepResult -Id '3' -Result 'FAIL' -Ledger $stepLedger }
+    elseif (-not $minimizedHit) { Write-StepResult -Id '3' -Result 'COULD-NOT-RUN' -Reason 'busy' -Ledger $stepLedger }
+    else { Write-StepResult -Id '3' -Result 'PASS' -Ledger $stepLedger }
 
     # 4. Back goes to the page and, without a driver, out to the shell. Then the keys that do not go to the page.
     $currentStep = '4'
@@ -568,7 +568,7 @@ finally {
     }
 }
 
-# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest COULD-NOT-RUN.
+# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known).
 Write-MissingSteps -InProgress $currentStep
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)

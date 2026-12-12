@@ -37,11 +37,8 @@
     Exit code: 0 = PASS, 1 = FAIL, 2 = undecided or could not run.
 
     Steps (AD-22): `$Steps` is `1` to `3` (the numbered items above) and `log` (the allowed warn/error entries of the whole run). The run prints
-    one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `Evidence:` line and the `VERDICT` line. Step `2` prints COULD-NOT-RUN
-    when no pass hit the window, and step `3` when step `2` had no hit or no pass of step `3` hit it (the verdict `undecided`), each with no
-    new problem (with no other problem in the run the verdict is `undecided`, exit 2). A run that ends early prints the lines it lacks: the step at work gets FAIL (after `run aborted`), each other step
-    COULD-NOT-RUN (with the reason `lock` while foreground.lock is held). A run that could not run prints COULD-NOT-RUN for each step before the
-    `VERDICT could not run` line. The check has no `-SelfTest` (it is on the LiveOnly list of CheckInventoryTests). tools/coverage-map.json has an
+    one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `Evidence:` line and the `VERDICT` line. Step `2` prints COULD-NOT-RUN with the reason `busy` when no pass hit the window, and step `3` when step `2` had no hit or no pass of step `3` hit it (the verdict `undecided`), each with no
+    new problem (with no other problem in the run the verdict is `undecided`, exit 2). A run that ends early prints the lines it lacks: the step at work gets FAIL (after `run aborted`), and so does each other step (no reason is known). A run that could not run prints a line for each step before the `VERDICT could not run` line (COULD-NOT-RUN with the reason `lock` while foreground.lock is held, `busy` when MediaStation or a port is in use, else FAIL). The check has no `-SelfTest` (it is on the LiveOnly list of CheckInventoryTests). tools/coverage-map.json has an
     item for each step.
 
 .EXAMPLE
@@ -121,14 +118,10 @@ $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
 $currentStep = ''
 
 function Write-MissingSteps {
-    # A run that ends early still gives every declared step its line (AD-22): -InProgress (the step at work, '' for none) FAIL,
-    # each other step without a line COULD-NOT-RUN with -Reason ('' or 'lock'). After a full run it writes nothing.
+    # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
+    # '' for none) FAIL, each other step without a line COULD-NOT-RUN with -Reason ('lock' or 'busy'), or FAIL when there is no -Reason. After a full run it writes nothing.
     param([string]$InProgress = '', [string]$Reason = '')
-    foreach ($step in $Steps) {
-        if ($stepLedger.Contains($step)) { continue }
-        if ($step -ceq $InProgress) { Write-StepResult -Id $step -Result 'FAIL' -Ledger $stepLedger }
-        else { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason -Ledger $stepLedger }
-    }
+    Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger -InProgress $InProgress -Reason $Reason
 }
 
 function Stop-CouldNotRun {
@@ -314,8 +307,8 @@ if (-not (Test-Path -LiteralPath $appsPath)) { Stop-CouldNotRun "$appsPath does 
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
 if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' -StepReason 'busy' }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" -StepReason 'busy' }
 
 $cdpReconnectTimeout = 30
 try {
@@ -428,7 +421,10 @@ try {
         if ($stateBefore -notmatch '(?i)^background$') { Problem "the tile's state before the reload is $stateBefore, expected background" }
         Save-Evidence -Stage 'replaced-document' -Window $window -Extra @{ before = $before; after = $after; pass = $swap; pageReloaded = $reloaded; cdpLost = $lost; stateBeforeReload = $stateBefore; pageHello = $hello.data }
     }
-    Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } elseif (-not $hit) { 'COULD-NOT-RUN' } else { 'PASS' }) -Ledger $stepLedger
+    # No pass hit the window: a state of the machine, not a failure of the product (COULD-NOT-RUN, reason busy; ticket 6.22).
+    if ($problems.Count -gt $problemsBefore) { Write-StepResult -Id '2' -Result 'FAIL' -Ledger $stepLedger }
+    elseif (-not $hit) { Write-StepResult -Id '2' -Result 'COULD-NOT-RUN' -Reason 'busy' -Ledger $stepLedger }
+    else { Write-StepResult -Id '2' -Result 'PASS' -Ledger $stepLedger }
 
     # 3. Missing hello: the reload lands on a silent document, the tile fails at the deadline and J4 restores the app.
     $currentStep = '3'
@@ -505,7 +501,9 @@ try {
             Save-Evidence -Stage 'j4-restored' -Window ([IntPtr]([int64]$newWindow.data.hwnd)) -Extra @{ steps = $j4Changes; pageHello = $restartHello.data }
         }
     }
-    Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } elseif (-not $silentHit) { 'COULD-NOT-RUN' } else { 'PASS' }) -Ledger $stepLedger
+    if ($problems.Count -gt $problemsBefore) { Write-StepResult -Id '3' -Result 'FAIL' -Ledger $stepLedger }
+    elseif (-not $silentHit) { Write-StepResult -Id '3' -Result 'COULD-NOT-RUN' -Reason 'busy' -Ledger $stepLedger }
+    else { Write-StepResult -Id '3' -Result 'PASS' -Ledger $stepLedger }
 
     $currentStep = 'log'
     $problemsBefore = $problems.Count
@@ -534,7 +532,7 @@ finally {
     }
 }
 
-# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest COULD-NOT-RUN.
+# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known).
 Write-MissingSteps -InProgress $currentStep
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)

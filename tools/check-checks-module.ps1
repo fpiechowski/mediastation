@@ -2646,14 +2646,14 @@ function Invoke-NoExeChild {
 }
 
 function Get-NoExeProblems {
-    # What the case must find in a run with no exe: exit 2, one `STEP <id> COULD-NOT-RUN` for each id of $Steps of the script (in its order, no other STEP line), a clean count (Get-StepLineProblems),
+    # What the case must find in a run with no exe: exit 2, one `STEP <id> FAIL` for each id of $Steps of the script (a missing exe has no reason on the list, ticket 6.22) (in its order, no other STEP line), a clean count (Get-StepLineProblems),
     # exactly one `VERDICT could not run: MediaStation.exe not found:` line after the last STEP line, and no file made.
     param([string]$Script, [object]$Run)
     $problems = New-Object System.Collections.Generic.List[string]
     $ids = @(Get-StepsLiteral -Ast ([System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $Script), [ref]$null, [ref]$null)))
     if ($ids.Count -eq 0) { $problems.Add("${Script}: no `$Steps literal"); return $problems.ToArray() }
     if ($Run.Code -ne 2) { $problems.Add("exit code $($Run.Code), expected 2") }
-    $want = @($ids | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+    $want = @($ids | ForEach-Object { "STEP $_ FAIL" })
     $got = @($Run.Lines | Where-Object { $_.StartsWith('STEP ') })
     if (($got -join ' | ') -cne ($want -join ' | ')) { $problems.Add("STEP lines [$($got -join ' | ')], expected [$($want -join ' | ')]") }
     foreach ($counted in @(Get-StepLineProblems -Lines $Run.Lines -Steps $ids)) { $problems.Add("STEP line count: $counted") }

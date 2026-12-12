@@ -23,8 +23,8 @@
 
     The steps are declared in `$Steps` (1-6; the sub-step `1b zip name` belongs to step 1). The run prints one line `STEP <id> <result>`
     for each of them, with Write-StepResult of the module (AD-22), before the VERDICT line. A step with a problem is FAIL, one without is PASS.
-    When the run ends before a step, the step at work is FAIL and each later step is COULD-NOT-RUN. A run that could not start (a bad
-    -Version, no dotnet, no zip at -Zip) gives COULD-NOT-RUN to every step. The lines `PASS <step>`, `FAIL <step>`, `  PROBLEM: ...`,
+    When the run ends before a step, the step at work is FAIL and each later step is FAIL too (no reason is known). A run that could not start (a bad
+    -Version, no dotnet, no zip at -Zip) gives FAIL to every step (exit 2). The lines `PASS <step>`, `FAIL <step>`, `  PROBLEM: ...`,
     `STOPPED: ...` and VERDICT stay for a person. `tools/coverage-map.json` has one item for each step (`check-release-package#<step>`).
 
     -SelfTest prints one line `CASE PASS|FAIL <case>` for each case (Write-CaseResult of the module, ticket 3.5; the detail of a FAIL is in the lines under it), then
@@ -179,12 +179,10 @@ function Invoke-ReleaseCheck {
         foreach ($problem in $Problems) { Write-Host "  PROBLEM: $problem"; $failures.Add("${Name}: $problem") }
     }
     function Write-MissingSteps {
-        # A run that ends early still gives every declared step its line: -InProgress (the step at work, '' for none) FAIL, each other one COULD-NOT-RUN (no reason).
+        # A run that ends early still gives every declared step its line, by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work, '' for none)
+        # FAIL, each other one FAIL too (no reason from the list fits a missing file or program, so there is none; ticket 6.22).
         param([string]$InProgress)
-        foreach ($step in $Steps) {
-            if ($ledger.Contains($step)) { continue }
-            Write-StepResult -Id $step -Result $(if ($step -ceq $InProgress) { 'FAIL' } else { 'COULD-NOT-RUN' }) -Ledger $ledger
-        }
+        Write-UnfinishedSteps -Steps $Steps -Ledger $ledger -InProgress $InProgress
     }
     function Write-CouldNotRun {
         param([string]$Reason)
@@ -407,15 +405,15 @@ function Invoke-SelfTest {
         Assert-Case $Name ($Run.Code -eq $Code -and ($got -join ' | ') -ceq ($want -join ' | ') -and $verdictAt -ge 0 -and $lastStepAt -lt $verdictAt -and $Run.Lines[$verdictAt].StartsWith($Verdict) -and $counter.Count -eq 0 -and $stoppedOk -and $problemOk -and $Extra) "code $($Run.Code), steps [$($got -join ' | ')], counter [$($counter -join ' | ')], problems [$($problemLines -join ' | ')], $ExtraDetail, lines [$($Run.Lines -join ' / ')]"
     }
     $allPass = @('PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS')
-    $noRun = @('COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN')
+    $noRun = @('FAIL', 'FAIL', 'FAIL', 'FAIL', 'FAIL', 'FAIL')
 
     $runPass = Invoke-FakeRun -RunVersion '1.2.3'
     Assert-Steps 'steps: all pass' $runPass 0 $allPass 'VERDICT PASS'
     $upper = $hash.ToUpperInvariant()
     Assert-Steps 'steps: step 2 fails' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ ReadBytes = { param($Path) [System.Text.Encoding]::ASCII.GetBytes("$($upper)  MediaStation-1.2.3-win-x64.zip`n") }.GetNewClosure() }) 1 @('PASS', 'FAIL', 'PASS', 'PASS', 'PASS', 'PASS') 'VERDICT FAIL'
     Assert-Steps 'steps: zip name' (Invoke-FakeRun -RunVersion '1.2.3' -RunZip 'C:\fake\other.zip') 1 @('FAIL', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS') 'VERDICT FAIL'
-    Assert-Steps 'steps: no package' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ BuildPackage = { param($Version, $OutDir) [pscustomobject]@{ ExitCode = 1; Output = @('boom') } } }) 1 @('FAIL', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN') 'VERDICT FAIL' 'STOPPED:'
-    Assert-Steps 'steps: a step throws' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ GetEntries = { param($Zip) throw 'the zip cannot be read' } }) 1 @('PASS', 'PASS', 'FAIL', 'COULD-NOT-RUN', 'COULD-NOT-RUN', 'COULD-NOT-RUN') 'VERDICT FAIL' 'STOPPED:'
+    Assert-Steps 'steps: no package' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ BuildPackage = { param($Version, $OutDir) [pscustomobject]@{ ExitCode = 1; Output = @('boom') } } }) 1 @('FAIL', 'FAIL', 'FAIL', 'FAIL', 'FAIL', 'FAIL') 'VERDICT FAIL' 'STOPPED:'
+    Assert-Steps 'steps: a step throws' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ GetEntries = { param($Zip) throw 'the zip cannot be read' } }) 1 @('PASS', 'PASS', 'FAIL', 'FAIL', 'FAIL', 'FAIL') 'VERDICT FAIL' 'STOPPED:'
     Assert-Steps 'steps: no dotnet' (Invoke-FakeRun -RunVersion '1.2.3' -Override @{ HasDotnet = { $false } }) 2 $noRun 'VERDICT could not run: '
     Assert-Steps 'steps: no zip at -Zip' (Invoke-FakeRun -RunVersion '1.2.3' -RunZip 'C:\fake\none.zip' -Override @{ FileExists = { param($Path) $false } }) 2 $noRun 'VERDICT could not run: '
     Assert-Steps 'steps: bad version' (Invoke-FakeRun -RunVersion 'v1.2') 2 $noRun 'VERDICT could not run: '

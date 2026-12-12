@@ -115,11 +115,10 @@
     busy, something listens on 127.0.0.1:49151, no publish, a MediaStation of the user already runs or holds the instance mutex).
 
     Steps (AD-22): `$Steps` is `1` to `10` (the steps above; the sub-steps 9a to 9e belong to step 9). Step 10 is the cleanup in the `finally`
-    block: it runs also after `run aborted`, so it has its own result. The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step,
+    block: it runs also after `run aborted`, so it has its own result. The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN <reason>` line for each step,
     before the `Evidence:` line and the `FAIL (<n> problems)` or `PASS:` line. Steps 1 to 9 are FAIL when `$problems` grew during the step, step 10
     when it grew in the `finally` block. A run that ends early prints the lines it lacks: the step at work gets FAIL (after `run aborted`), each
-    other step before 10 gets COULD-NOT-RUN; the line of step 10 comes last. A run that could not run prints COULD-NOT-RUN for each step before the
-    `VERDICT could not run` line (with the reason `lock` while foreground.lock is held). tools/coverage-map.json has an item for each step.
+    other step before 10 gets FAIL too (no reason is known); the line of step 10 comes last. A run that could not run prints a line for each step before the `VERDICT could not run` line (COULD-NOT-RUN with the reason `lock` while foreground.lock is held, `busy` when MediaStation or a port is in use, else FAIL). tools/coverage-map.json has an item for each step.
 
 .PARAMETER Service
     The `service` of the generated tile (default `netflix`); the published `page\drivers\<service>\manifest.json` must
@@ -134,8 +133,7 @@
 .PARAMETER SelfTest
     Runs the rules of the module and the scoring of steps 8 and 9 on artificial log entries and holds, with no application, no
     browser and no interceptor; each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult). It runs this script once as a child
-    of this edition with no MediaStation.exe (exit 2, one `VERDICT could not run` line) and checks the `STEP <id> COULD-NOT-RUN` lines of that
-    run in the case `steps: no MediaStation.exe` (AD-22). Exit code 0 only when every case passes.
+    of this edition with no MediaStation.exe (exit 2, one `VERDICT could not run` line) and checks the `STEP <id> FAIL` lines of that run in the case `steps: no MediaStation.exe` (AD-22). Exit code 0 only when every case passes.
 
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1
@@ -221,15 +219,11 @@ $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
 $currentStep = ''
 
 function Write-MissingSteps {
-    # A run that ends early still gives every declared step its line (AD-22): -InProgress (the step at work, '' for none) FAIL,
-    # each other step without a line COULD-NOT-RUN with -Reason ('' or 'lock'). -Except is a step that has its own line later (step 10, the finally block).
-    # After a full run it writes nothing.
+    # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
+    # '' for none) FAIL, each other step without a line COULD-NOT-RUN with -Reason ('lock' or 'busy'), or FAIL when there is no -Reason.
+    # -Except is a step that has its own line later (step 10, the finally block). After a full run it writes nothing.
     param([string]$InProgress = '', [string]$Reason = '', [string]$Except = '')
-    foreach ($step in $Steps) {
-        if ($stepLedger.Contains($step) -or $step -ceq $Except) { continue }
-        if ($step -ceq $InProgress) { Write-StepResult -Id $step -Result 'FAIL' -Ledger $stepLedger }
-        else { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason -Ledger $stepLedger }
-    }
+    Write-UnfinishedSteps -Steps @($Steps | Where-Object { $_ -cne $Except }) -Ledger $stepLedger -InProgress $InProgress -Reason $Reason
 }
 
 function Stop-CouldNotRun {
@@ -968,7 +962,7 @@ function Invoke-SelfTest {
     $wrongHoldsD = @(Get-RenewForeignProblems -Entries (& $entriesOf $linesD) -Holds @((& $hold "$origin/watch/dw-204?case=9c")) -HoldsOrigin $origin -HoldUrls $urlsD)
     Assert-Case 'step 9: 9d a hold of the Renew is missing' ($wrongHoldsD.Count -ge 1) 'the scoring let the holds through'
     # AD-22: this script as a child of this edition, with no MediaStation.exe, ends with exit 2 and one VERDICT line; the same run gives a second case,
-    # `steps: no MediaStation.exe`: one STEP COULD-NOT-RUN line for each step, in order, before the VERDICT line. LOCALAPPDATA and -EvidenceDir are in a
+    # `steps: no MediaStation.exe`: one STEP FAIL line for each step, in order, before the VERDICT line. LOCALAPPDATA and -EvidenceDir are in a
     # temp folder, and the child stops at the first preflight check, so no app, no browser and no config of the user is touched.
     $ErrorActionPreference = 'Continue'
     $childTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-adopt-selftest-' + [Guid]::NewGuid().ToString('N'))
@@ -982,7 +976,7 @@ function Invoke-SelfTest {
         $verdicts = @($out | Where-Object { $_ -like 'VERDICT could not run: MediaStation.exe not found*' })
         Assert-Case 'no MediaStation.exe' ($code -eq 2 -and $verdicts.Count -eq 1) "exit $code, output [$($out -join ' | ')]"
         $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
-        $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+        $expected = @($Steps | ForEach-Object { "STEP $_ FAIL" })
         $lineProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
         $seenVerdict = $false
         $late = $false
@@ -1023,9 +1017,9 @@ $mutexExists = [System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutex
 if ($mutexExists) { $mutexProbe.Dispose() }
 $preflight = Get-PreflightReason -MutexExists $mutexExists -Processes @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'") -TempRoot $tmp
 if ($preflight) { Stop-CouldNotRun $preflight }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" -StepReason 'busy' }
 # Step 9b takes the browser to `$ErrorOrigin/`, which must refuse the connection: a listener on that port would make it a server (AD-13: the check starts none).
-if (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $ErrorPort }).Count -gt 0) { Stop-CouldNotRun "something listens on port $ErrorPort (step 9b needs 127.0.0.1:$ErrorPort to refuse the connection); stop it and retry" }
+if (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $ErrorPort }).Count -gt 0) { Stop-CouldNotRun "something listens on port $ErrorPort (step 9b needs 127.0.0.1:$ErrorPort to refuse the connection); stop it and retry" -StepReason 'busy' }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $machine = [ordered]@{ computer = $env:COMPUTERNAME; board = (Get-CimInstance Win32_BaseBoard).Product; model = (Get-CimInstance Win32_ComputerSystem).Model; mediaStation = $MediaStation }
@@ -1589,7 +1583,7 @@ finally {
     try { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction Stop } catch { Note ("could not remove $tmp (" + $_.Exception.Message + ')') }
 }
 
-# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest COULD-NOT-RUN. Step 10 (the finally block) has its own line, last.
+# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known). Step 10 (the finally block) has its own line, last.
 Write-MissingSteps -InProgress $currentStep -Except '10'
 Write-StepResult -Id '10' -Result $(if ($problems.Count -gt $problemsBeforeCleanup) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 Write-Host ''

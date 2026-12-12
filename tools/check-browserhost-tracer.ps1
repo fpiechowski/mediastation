@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Story 6.2 check: a web tile starts Edge through the real BrowserHost (kiosk, raw CDP on loopback, page hello).
+    Story 6.2 chnck: a web tile starts Edge through the real BrowserHost (kiosk, raw CDP on loopback, page hello).
 
 .DESCRIPTION
     Starts the published MediaStation WITHOUT the dev harness and with a generated `apps.json` holding one web tile
@@ -46,7 +46,7 @@
 .PARAMETER SelfTest
     Runs this script as a child for each missing prerequisite (no MediaStation.exe, no page\runtime.js, no driver manifest)
     in a temp folder and checks exit 2 and the `VERDICT could not run` line (DW-258). For each of these runs a second case,
-    `steps: <the same name>`, checks that the output of the child has exactly one `STEP <id> COULD-NOT-RUN` line for each step, in the
+    `steps: <the same name>`, checks that the output of the child has exactly one `STEP <id> FAIL` line for each step, in the
     order of `$Steps` and before the `VERDICT` line (AD-22). Each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult).
     It starts no app and no browser, and exits 0 when every case passes.
 
@@ -138,14 +138,10 @@ $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
 $currentStep = ''
 
 function Write-MissingSteps {
-    # A run that ends early still gives every declared step its line (AD-22): -InProgress (the step at work, '' for none) FAIL,
-    # each other step without a line COULD-NOT-RUN with -Reason ('' or 'lock'). After a full run it writes nothing.
+    # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module: -InProgress (the step at work,
+    # '' for none) FAIL, each other step without a line COULD-NOT-RUN with -Reason ('lock' or 'busy'), or FAIL when there is no -Reason. After a full run it writes nothing.
     param([string]$InProgress = '', [string]$Reason = '')
-    foreach ($step in $Steps) {
-        if ($stepLedger.Contains($step)) { continue }
-        if ($step -ceq $InProgress) { Write-StepResult -Id $step -Result 'FAIL' -Ledger $stepLedger }
-        else { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason -Ledger $stepLedger }
-    }
+    Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger -InProgress $InProgress -Reason $Reason
 }
 
 function Stop-CouldNotRun {
@@ -160,7 +156,7 @@ function Invoke-SelfTest {
     # DW-258: every missing prerequisite of this script is "could not run" (exit 2, a VERDICT line with the reason), never a throw
     # (exit 1 reads as FAIL). Each case runs this script as a child of this edition with LOCALAPPDATA, -LogsDir and -MediaStation
     # in a temp folder; the child stops before the lock wait, so no app, no browser and no config of the user is touched.
-    # AD-22: the same child run gives a second case, `steps: <case>`: one STEP COULD-NOT-RUN line for each step, in order, before the VERDICT line.
+    # AD-22: the same child run gives a second case, `steps: <case>`: one STEP FAIL line for each step, in order, before the VERDICT line.
     # Every case prints one CASE line (Write-CaseResult); one ledger for the run, so a case name cannot be printed twice.
     $ErrorActionPreference = 'Continue'
     $caseLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
@@ -180,7 +176,7 @@ function Invoke-SelfTest {
         if ($code -eq 2 -and $lines.Count -eq 1) { Write-CaseResult -Name $Case -Result PASS -Ledger $caseLedger }
         else { Write-CaseResult -Name $Case -Result FAIL -Detail "exit $code, output [$($out -join ' | ')]" -Ledger $caseLedger; $bad++ }
         $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
-        $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+        $expected = @($Steps | ForEach-Object { "STEP $_ FAIL" })
         $lineProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
         $seenVerdict = $false
         $late = $false
@@ -229,9 +225,9 @@ $runtimeHash = (Get-FileHash -LiteralPath $runtimePath -Algorithm SHA256).Hash
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Stop-CouldNotRun -Reason $lockReason -StepReason 'lock' }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun -Reason 'MediaStation is already running; close it and retry.' }
-if ((Get-ProfileProcesses -ProfileDir $profileDir).Count -gt 0) { Stop-CouldNotRun -Reason "A browser already holds $profileDir; close it and retry." }
-if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun -Reason "Port $CdpPort is already listening; free it and retry." }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun -Reason 'MediaStation is already running; close it and retry.' -StepReason 'busy' }
+if ((Get-ProfileProcesses -ProfileDir $profileDir).Count -gt 0) { Stop-CouldNotRun -Reason "A browser already holds $profileDir; close it and retry." -StepReason 'busy' }
+if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun -Reason "Port $CdpPort is already listening; free it and retry." -StepReason 'busy' }
 if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
@@ -416,7 +412,7 @@ finally {
     if (Test-Path -LiteralPath $backupPath) { Move-Item -LiteralPath $backupPath -Destination $appsPath -Force }
 }
 
-# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest COULD-NOT-RUN.
+# A run that stopped in a step still gives every step its line: the step at work FAIL, the rest FAIL too (no reason is known).
 Write-MissingSteps -InProgress $currentStep
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
