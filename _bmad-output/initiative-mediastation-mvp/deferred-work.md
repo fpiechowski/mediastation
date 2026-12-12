@@ -5196,7 +5196,7 @@ reason: `tools/cdp.mjs` mówi, że sondy, które same startują Edge, mają jesz
 owner: backlog
 status: open
 
-### DW-NEW-backlog-36-1: Przyczyna „cdp timeout: Page.navigate” w L3 na runnerze CI nie jest widoczna w logu bramki
+### DW-492: Przyczyna „cdp timeout: Page.navigate” w L3 na runnerze CI nie jest widoczna w logu bramki
 origin: ticket backlog-36 (build, dev stage), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/page/edge/harness.ts:706` (`navigateAndLoad`, `Page.navigate` z `callLimit` = 15 000 ms), `tools/cdp.mjs:302` (limit odpowiedzi CDP), `.github/workflows/ci.yml` (bramka nie zapisuje logu vitest-edge)
 source_spec: `_bmad-output/backlog/bug-testy-l3-edge-login-html-sa-czerwone-na-runnerze-ci-plan.md` (Design Notes, „Przyczyna 2”)

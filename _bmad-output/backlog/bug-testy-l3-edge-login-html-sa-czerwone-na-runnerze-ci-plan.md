@@ -17,7 +17,7 @@ context: ['{project-root}/AGENTS.md']
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-36-1: Przyczyna `cdp timeout: Page.navigate` w L3 na runnerze CI nie jest widoczna w logu bramki; ticket 36 jej nie naprawia.
+      DW-492: Przyczyna `cdp timeout: Page.navigate` w L3 na runnerze CI nie jest widoczna w logu bramki; ticket 36 jej nie naprawia.
     evidence: |-
       Próba 2 biegu CI 48968758560: `netflix-watch.edge.test.ts > L3 watch: watch-skip-intro.html` padł na `cdp timeout: Page.navigate` (`tools/cdp.mjs:302`). Log bramki ma tylko podsumowanie, CI nie zapisuje logu vitest-edge jako artefaktu, na ALDER nie da się tego odtworzyć.
     location: >-
@@ -68,7 +68,7 @@ deferred:
 - `web/page/edge/harness.ts:688-717, 762-788` -- tylko do odczytu. `navigateAndLoad` (`Page.navigate` z `callLimit` = `loadTimeoutMs` = 15 000 ms) i `waitMessage` (limit 15 000 ms zegara ściany; budzi się na wiadomość).
 - `tools/cdp.mjs:287-304` -- tylko do odczytu. `send` z `timeoutMs`: źródło `cdp timeout: Page.navigate`.
 - `web/page/edge/netflix-watch.edge.test.ts:99-104, 313-320` -- tylko do odczytu. `start` przypadku `watch-skip-intro.html`: nowy Edge, `openFixture` pod `/watch/1`; plik nie używa wirtualnego zegara.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- nowy wpis `### DW-NEW-backlog-36-1: …` na końcu pliku (ostatni wpis to DW-490).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- nowy wpis `### DW-492: …` na końcu pliku (ostatni wpis to DW-490).
 
 ## Tasks & Acceptance
 
@@ -76,7 +76,7 @@ deferred:
 - [x] `web/page/edge/netflix-browsing.edge.test.ts` -- NAJPIERW, na starym kodzie: `start` dostaje parametr `edit?: (html: string) => string` i przekazuje go do `openFixture`. Dodaj w suicie login piąty przypadek `fixtureCase(['login.html'], 'reports the screen error after the term also when the first screen check of the runtime comes late', ...)`: `edit` wstawia przed `<body>` skrypt `<script>{const t=performance.now();while(performance.now()-t<1500){}}</script>` (stała `LATE_START_MS = 1_500`; rzuć błąd, gdy w fixture nie ma `<body>`), potem te same kroki co przypadek 1 ze starym celem `AFTER_TERM_MS`. Uruchom go (komenda V2) i zapisz czerwony wynik i log -- dowód kryterium 3 „przed”.
 - [x] `web/page/edge/page-steps.ts` -- dodaj `export async function holdPageClock(run: EdgeRun): Promise<number>`: `Emulation.setVirtualTimePolicy` z `{ policy: 'pause' }`, potem zwraca `pageClock(run)`. Komentarz (angielski, STE): od tej chwili zegar strony stoi do następnego `advancePageClock`; timer, który strona postawiła wcześniej, stoi przy swoim terminie. -- zatrzymany zegar daje górną granicę startu terminu.
 - [x] `web/page/edge/netflix-browsing.edge.test.ts` -- import `SCREEN_CHECK_MS`, `UNRECOGNIZED_AFTER_MS` z `'../runtime/screen'` i `holdPageClock`. Helper suity login `startLogin(edit?)`: `start('login.html', loginUrl(), edit)`, `held = await holdPageClock(current)`, zwraca `{ current, held, afterTermMs: Math.ceil(held) + SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS + TERM_MARGIN_MS }`, `TERM_MARGIN_MS = 1_000` (ten sam zapas co dotąd: 11 000 − 10 000). Usuń `AFTER_TERM_MS`. `BEFORE_TERM_MS = 9_500` zostaje bezwzględne. 4 przypadki i nowy przypadek używają `startLogin` i `afterTermMs`; nowy przypadek dodatkowo `expect(held).toBeGreaterThanOrEqual(LATE_START_MS)`. Nowy komentarz zamiast linii 484–486: skąd granice (Design Notes). -- usuwa założenie „termin startuje przed 1 000 ms”.
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `### DW-NEW-backlog-36-1: Przyczyna „cdp timeout: Page.navigate” w L3 na runnerze CI nie jest widoczna w logu bramki` (severity medium): podsumowanie przyczyny 2 z Design Notes, dowód (cytat z próby 2), miejsce (`web/page/edge/harness.ts:706`, `tools/cdp.mjs:302`, `.github/workflows/ci.yml`), propozycja: log vitest-edge jako artefakt CI i komunikat limitu `Page.navigate`, który nazywa etap (czy przyszło `Fetch.requestPaused` dokumentu, czy `Fetch.fulfillRequest` dostał odpowiedź). Ten sam placeholder w `deferred` frontmattera.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `### DW-492: Przyczyna „cdp timeout: Page.navigate” w L3 na runnerze CI nie jest widoczna w logu bramki` (severity medium): podsumowanie przyczyny 2 z Design Notes, dowód (cytat z próby 2), miejsce (`web/page/edge/harness.ts:706`, `tools/cdp.mjs:302`, `.github/workflows/ci.yml`), propozycja: log vitest-edge jako artefakt CI i komunikat limitu `Page.navigate`, który nazywa etap (czy przyszło `Fetch.requestPaused` dokumentu, czy `Fetch.fulfillRequest` dostał odpowiedź). Ten sam placeholder w `deferred` frontmattera.
 
 **Acceptance Criteria:**
 - Given stary kod (cel 11 000 ms) i nowy przypadek z blokadą 1 500 ms, when V2 biegnie na ALDER, then przypadek jest czerwony na `no page message for the predicate in 15000 ms; got: hello` (asercja, nie kompilacja); given poprawka, when ta sama komenda, then jest zielony.
@@ -88,7 +88,7 @@ deferred:
 
 Maszyna: ALDER (płyta `B760 Pro RS/D4`), Edge 159.0.4402.55, 2026-12-12. Baza `35b4ee52`. Commit zmiany: `feca4da1`.
 
-- Pliki: `web/page/edge/page-steps.ts` (`holdPageClock`), `web/page/edge/netflix-browsing.edge.test.ts` (`start` z `edit`, `startLogin`, `afterTermMs` względem `held`, nowy przypadek „comes late”, usunięte `AFTER_TERM_MS`), `deferred-work.md` (DW-NEW-backlog-36-1).
+- Pliki: `web/page/edge/page-steps.ts` (`holdPageClock`), `web/page/edge/netflix-browsing.edge.test.ts` (`start` z `edit`, `startLogin`, `afterTermMs` względem `held`, nowy przypadek „comes late”, usunięte `AFTER_TERM_MS`), `deferred-work.md` (DW-492).
 - Dowód „przed” (kryterium 3), V2 na starym celu 11 000 ms: `%TEMP%\mediastation-briefs\backlog-36-dev-test-1.log`, komenda `npx vitest run --config vitest.edge.config.ts page/edge/netflix-browsing.edge.test.ts -t "comes late"`, exit 1, 1 czerwony: `L3 browsing: login.html > reports the screen error after the term also when the first screen check of the runtime comes late` z `Error: no page message for the predicate in 15000 ms; got: hello` (asercja, ten sam błąd co w CI).
 - V1 (`npm run contracts`, `build:page`, `build:shell`): exit 0, 0 czerwonych (`backlog-36-dev-v1.log`).
 - V2 po poprawce: `backlog-36-dev-test-2.log`, exit 0, 1 zielony; `npx tsc -p tsconfig.edge.json --noEmit` exit 0.
@@ -103,7 +103,7 @@ Maszyna: ALDER (płyta `B760 Pro RS/D4`), Edge 159.0.4402.55, 2026-12-12. Baza `
 - verdicts: 14 findings — high 0, medium 0, low 3, false 6, maybe-false 0 (5 more rows are `reject` of `low` with no harm named or `carried` into patch rows below, see counts per row)
 - findings:
   - `[low]` `[patch]` Blind 5 / Edge 2: no blank line before `### DW-NEW-backlog-36-2` and no newline at the file's end — patched: entry 2 removed (see the next row), the file now ends with a newline.
-  - `[low]` `[patch]` Edge 1: DW-NEW-backlog-36-2 repeats the open DW-484 (same message, same `harness.ts` close) — patched: entry removed, the plan cites DW-484 under Implementation Notes, `deferred` holds only DW-NEW-backlog-36-1. Blind 6, 7 and 8 (temp-file evidence, missing control run, owner of entry 2) fall with it.
+  - `[low]` `[patch]` Edge 1: DW-NEW-backlog-36-2 repeats the open DW-484 (same message, same `harness.ts` close) — patched: entry removed, the plan cites DW-484 under Implementation Notes, `deferred` holds only DW-492. Blind 6, 7 and 8 (temp-file evidence, missing control run, owner of entry 2) fall with it.
   - `[low]` `[patch]` Blind 8 (entry 1 `owner`) — `owner: backlog` is the value every entry of the file uses; no change.
   - `[false]` `[reject]` Blind 1 / Edge 3: `BEFORE_TERM_MS` is absolute, so `held` ≥ 9 500 asks for a moment that is gone — the plan's matrix row 3 states this case: `advancePageClock` throws `the page clock is at … ms, past 9500 ms`, a loud failure of the environment, not a silent pass.
   - `[false]` `[reject]` Blind 3 (margin and “at the latest”): `screen.ts:71-99` arms the deadline timer once, at the first check with no screen (`deadlineTimer` is not re-armed); `hello` goes before `watchScreens` (`runtime.ts:247-249`). The bound holds; the plan's Design Notes show it.
@@ -113,7 +113,7 @@ Maszyna: ALDER (płyta `B760 Pro RS/D4`), Edge 159.0.4402.55, 2026-12-12. Baza `
   - `[false]` `[reject]` Blind 3 sub-claim (test mirrors runtime constants): the import of `SCREEN_CHECK_MS` and `UNRECOGNIZED_AFTER_MS` is deliberate: the cases follow the runtime on a change of the term, as the plan says.
   - `[false]` `[reject]` Blind 7: control run of the old tests under load — no `harness.ts` code or virtual clock is in the `watch-skip-intro.html` case that also failed; DW-484 reports the same failure on an earlier build.
   - `[low]` `[reject]` Verification-gap lens: no findings.
-  - `[low]` `[reject]` Intent-alignment lens: reading A (login fixed, `Page.navigate` deferred with DW-NEW-backlog-36-1) is the reading of ticket Notes; descriptive, no defect.
+  - `[low]` `[reject]` Intent-alignment lens: reading A (login fixed, `Page.navigate` deferred with DW-492) is the reading of ticket Notes; descriptive, no defect.
 ## Design Notes
 
 **Przyczyna 1: `login.html` (kryterium 1).** Runtime stawia timer terminu 10 s przy pierwszym sprawdzeniu ekranu bez rozpoznania (`screen.ts:80-84`), a to sprawdzenie jest timerem 100 ms od startu runtime. Zegar strony (`performance.now()`) liczy od startu nawigacji, więc start terminu = czas nawigacji (z przechwyceniem `Fetch` przez harness) + start runtime + ≥ 100 ms + opóźnienie wątku strony. Test przesuwa zegar do stałych 11 000 ms, czyli zakłada start terminu ≤ 1 000 ms. Po budżecie zegar strony stoi, więc gdy termin startuje później, timer `error` nie biegnie nigdy, a 15 s zegara ściany w `waitMessage` nic nie zmienia: błąd jest deterministyczny.
@@ -128,7 +128,7 @@ Maszyna: ALDER (płyta `B760 Pro RS/D4`), Edge 159.0.4402.55, 2026-12-12. Baza `
 
 **Decyzje (2026-12-12 (auto)):**
 - Przyczyna 1: poprawka w teście L3 (zatrzymanie zegara po `hello` i cel względny), nie w runtime: zachowanie produktu (termin 10 s od pierwszego sprawdzenia) jest poprawne, a błędne było założenie testu. Nie przypinamy Edge w CI (kryterium 7 nie zachodzi: przyczyna jest w kodzie testu).
-- Przyczyna 2: bez zmiany kodu w tym tickecie. Dłuższy limit `Page.navigate` byłby dłuższym czekaniem bez przyczyny, a ponawianie jest zabronione. Wpis `DW-NEW-backlog-36-1` i follow-up pod Open: nowy ticket (artefakt logu vitest-edge w CI i komunikat limitu z nazwą etapu). Zakres tych zmian to `.github/workflows/*` i harness, a ticket jest pilny (notatka ticketu: druga, osobna przyczyna idzie pod Open).
+- Przyczyna 2: bez zmiany kodu w tym tickecie. Dłuższy limit `Page.navigate` byłby dłuższym czekaniem bez przyczyny, a ponawianie jest zabronione. Wpis `DW-492` i follow-up pod Open: nowy ticket (artefakt logu vitest-edge w CI i komunikat limitu z nazwą etapu). Zakres tych zmian to `.github/workflows/*` i harness, a ticket jest pilny (notatka ticketu: druga, osobna przyczyna idzie pod Open).
 - Odpowiedź na pytanie z Notes ticketu: czerwień `login.html` nie zależy od limitów 15 000 ms (zegar strony stoi, żaden limit zegara ściany nie pomaga); limit `Page.navigate` 15 000 ms jest ok. 200 razy dłuższy niż `openFixture` na ALDER, a pomiaru czasu nawigacji na runnerze brak, więc jego zmiana nie ma podstawy.
 - Kryterium 3 dla przyczyny 2: stanu „przed” nie da się odtworzyć (brak etapu w logu, brak Edge 158). Dowód zastępczy: przypadek `watch-skip-intro.html` 5 razy zielony bez obciążenia i 5 razy pod obciążeniem CPU na ALDER (V4).
 - Obciążenie CPU (V3, V4) trzyma mutex bramki `Local\MediaStation.Gate` przez cały bieg (brief Ticket Lead: inaczej bramki epiki 6 obok dostają fałszywy limit).
@@ -159,21 +159,21 @@ Maszyna: ALDER. Każdy pełny bieg testów: cały wynik do `%TEMP%\mediastation-
 
 Dev stage (2026-12-12, ALDER, board `B760 Pro RS/D4`, Edge 159.0.4402.55). Final status `built`; `followup_review_recommended: false` (0 patched entries of `high`, 0 of `medium`; 3 patched `low`, all in the DW file).
 
-**Zmiana.** Przyczyna 1 (`login.html`): test przesuwał zegar strony do stałych 11 000 ms, a termin 10 s startuje przy pierwszym sprawdzeniu ekranu, które na wolnej maszynie przychodzi po 1 000 ms zegara strony. Teraz `holdPageClock` zatrzymuje zegar po `hello`, a cel to `held + SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS + 1 000`. Przyczyna 2 (`cdp timeout: Page.navigate`) nie ma dowodu w logu i nie da się jej odtworzyć: wpis DW-NEW-backlog-36-1, bez zmiany kodu.
+**Zmiana.** Przyczyna 1 (`login.html`): test przesuwał zegar strony do stałych 11 000 ms, a termin 10 s startuje przy pierwszym sprawdzeniu ekranu, które na wolnej maszynie przychodzi po 1 000 ms zegara strony. Teraz `holdPageClock` zatrzymuje zegar po `hello`, a cel to `held + SCREEN_CHECK_MS + UNRECOGNIZED_AFTER_MS + 1 000`. Przyczyna 2 (`cdp timeout: Page.navigate`) nie ma dowodu w logu i nie da się jej odtworzyć: wpis DW-492, bez zmiany kodu.
 
 **Pliki.**
 - `web/page/edge/page-steps.ts` — nowa `holdPageClock`.
 - `web/page/edge/netflix-browsing.edge.test.ts` — `start` z `edit`, `startLogin`, cel względem `held`, nowy przypadek „comes late” (strona blokuje wątek 1,5 s), usunięte `AFTER_TERM_MS`; 4 nazwy i asercje o produkcie bez zmian.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — DW-NEW-backlog-36-1.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` — DW-492.
 - Ten plan.
 
 **Commity.** `feca4da1` (kod i DW-1), `4c9b4ea6` (notatki planu), `4d78bc9e` (triage review, usunięty zdublowany wpis).
 
-**Review (thorough, 4 soczewki).** 14 ustaleń; 3 patche `low` (wpis DW powtarzający DW-484 usunięty, format pliku DW), reszta odrzucona z uzasadnieniem w Review Triage Log. Odroczone: DW-NEW-backlog-36-1 (medium).
+**Review (thorough, 4 soczewki).** 14 ustaleń; 3 patche `low` (wpis DW powtarzający DW-484 usunięty, format pliku DW), reszta odrzucona z uzasadnieniem w Review Triage Log. Odroczone: DW-492 (medium).
 
 **Residual risks.**
 - Pod obciążeniem 20 procesów CPU 2 z 10 biegów V3/V4 padły na `Edge cleanup failed: the Edge process <pid> did not exit` (w `afterEach`, ciało przypadku zielone); to istniejący DW-484, nie przyczyna 1 ani 2. Kryterium 2 „zielone w każdym biegu pod obciążeniem” nie jest więc w pełni spełnione; decyzja do Ticket Lead.
-- Przyczyna 2 (`Page.navigate`) zostaje nienaprawiona i niewidoczna w logu CI (DW-NEW-backlog-36-1).
+- Przyczyna 2 (`Page.navigate`) zostaje nienaprawiona i niewidoczna w logu CI (DW-492).
 - Dowód na runnerze: bieg CI po merge (Program Lead).
 
 ## Verification record (dev stage, ALDER)
