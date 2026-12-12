@@ -3,14 +3,14 @@ title: 'Mapa pokrycia: check-osk-netflix ma osobne wywołanie run na każdy scen
 type: chore
 ticket: '5'
 created: '2026-12-12'
-status: in-progress
+status: in-review
 baseline_revision: 'a6053c69e25fc021004246e98533aa6ea62dbe94'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -94,6 +94,24 @@ Przypadki self-testu `tools/test-coverage-map.ps1 -SelfTest`, `Kind = 'copy'` (k
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-12 — Review pass
+- verdicts: 16 findings (14 rows: row 1 holds three findings; the intent-alignment lens reported descriptively, its five divergences are rows 10-14) — high 0, medium 0, low 9, false 7, maybe-false 0; patches 0, deferred 1 (low, no DW entry)
+- findings:
+  - `[low]` `[reject]` Blind 1 / Edge 1 / Verification-gap other: the scenario table copies `$own` of `Get-OskStepResults` and nothing ties them — real, but the plan accepted it (Design Notes: "Reguła w teście mapy"); the comment names the source; a fix (parse `$own` with the AST) adds a new reader and a new failure mode to a gate step; not met in everyday use.
+  - `[false]` `[reject]` Blind 2: the new `run` strings may not be valid calls, or a consumer may group by `run` — `check-osk-netflix.ps1:229-251` takes `-Target web|foreground` and `-ForegroundApp moonlight` with `-Target foreground`; grep of the readers of `run` (tools, tests, web) finds only `tools/test-coverage-map.ps1`, so no consumer groups by it.
+  - `[low]` `[reject]` Blind 3: a list `run` on an osk item can hold one element only — by design: the scenarios are disjoint (17/10/11), so no item needs a list; the schema row says each element must equal the call.
+  - `[low]` `[reject]` Blind 4: the `^F` / `^M` rule has edge cases with no case (`F-setup`, `f1`, `Mixed`) — the positive case `repo-copy` runs the rule on all 38 real items, which include `F-setup`, `M-setup`, `M-cleanup`, `cleanup` and `end`; a step that starts with F or M is foreground or moonlight by the rule of the check itself (`$own`, case-sensitive).
+  - `[low]` `[reject]` Blind 5: more error-path cases (element 1 wrong, a non-string between valid elements, a non-osk check) — the rule is one expression in one place for the text and one for the list; the 9 cases cover each of its branches and the two lines of the prefix rule; more cases would repeat them.
+  - `[low]` `[reject]` Blind 6: the schema cell is long and names `$own`; "the table at the top of the script" is at line 105 — cosmetic; the cell follows the form of the earlier rows and the schema names its sources.
+  - `[low]` `[reject]` Edge 2: a list of the same wrong call twice gives the duplicate line and two scenario lines — two different causes (a duplicate and a wrong call each), each with its own line; improbable input; a fix adds a branch.
+  - `[false]` `[reject]` Edge 3: an item `desktop:check-osk-netflix#<case>` gets no scenario rule — `check-osk-netflix.ps1` assigns no `$desktopCases`, so no such item can exist (the bijection of the desktop cases fails it); the ticket limits the rule to `check-osk-netflix#<step>`.
+  - `[low]` `[defer]` Verification-gap 1: `MinimumCases = 142` in `CoverageMapTestScriptTests.cs` is below the 164 cases (it was below the 155 of the base) — pre-existing (the floor was not raised by 6.4 either) and the plan says "Bez zmian" for that file; harm: a drop of up to 22 cases passes the xUnit guard. Not a DW entry (low); named under `Open` in the handoff.
+  - `[false]` `[reject]` Intent-alignment 1: the exact-equality rule is stricter than "the call of its scenario" — Design Notes decision "Wywołanie równe, nie prefiks parametrów": simple and unambiguous; the ticket text gives the three calls as the whole set.
+  - `[false]` `[reject]` Intent-alignment 2: no list value for a step common to several scenarios — the ticket says "pozycja kroku wspólnego dostaje listę"; the base has no such step (scenarios disjoint, 17/10/11 by `$own`); recorded in Implementation Notes.
+  - `[false]` `[reject]` Intent-alignment 3: the audit of `check-audio-tiles` and `check-home-s10` is not in the diff — it belongs to the plan (Implementation Notes), not to a file under `tools/`.
+  - `[false]` `[reject]` Intent-alignment 4: the negative case is a static rule in the map test, not a live evaluation of false lines — the ticket's verify (2) names the map test as the first choice; the live evaluation is entry 6.
+  - `[false]` `[reject]` Intent-alignment 5: the schema file is not named in the ticket's "Pliki" — the schema row is the place of the line texts ("Pomoc skryptu mówi, że teksty linii są w schemacie"), the plan's tasks name it.
 
 ## Design Notes
 
