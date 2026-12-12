@@ -3,7 +3,7 @@ title: 'Prawdziwy transport CDP na gnieździe loopback: reset TCP, akcja evaluat
 type: feature
 ticket: '1'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: '1fd894e07ce6fff4533a58ff02a00b6450831c69'
 route: full
 route_source: pinned
