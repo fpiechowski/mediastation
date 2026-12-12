@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-96"
 remote: "nimbalyst://MED-96"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Zamknięcie kafla po odrzuceniu wersji i restart J4 po helloTimeout (bez Edge)

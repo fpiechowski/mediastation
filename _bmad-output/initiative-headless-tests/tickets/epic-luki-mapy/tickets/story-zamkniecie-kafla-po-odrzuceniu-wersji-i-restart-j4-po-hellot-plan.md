@@ -3,7 +3,7 @@ title: 'Zamknięcie kafla po odrzuceniu wersji i restart J4 po helloTimeout (bez
 type: feature
 ticket: '3'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: '8b9af8045889998c2468d991265cf90b6c5d963a'
 route: full
 route_source: pinned
