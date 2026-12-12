@@ -3,7 +3,7 @@ title: 'Zamknięcie kafla po odrzuceniu wersji i restart J4 po helloTimeout (bez
 type: feature
 ticket: '3'
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: '8b9af8045889998c2468d991265cf90b6c5d963a'
 route: full
 route_source: pinned
@@ -149,6 +149,11 @@ Każdy pełny bieg testów: całe wyjście do `C:\Users\fpiec\AppData\Local\Temp
 - `git diff --stat 8b9af8045889998c2468d991265cf90b6c5d963a -- src tools/check-*.ps1 tools/run-gates.ps1 tools/test-coverage-map.ps1`: pusto (na `85ad7832`).
 - Mapa po zmianie (liczba według `status`): `covered=29 gap=4 live-only=252`; `ConvertFrom-Json` czyta plik, brak znaków spoza ASCII.
 - Przegląd (krok 4, `thorough`): 8 znalezisk, 0 patchy, 0 odroczeń (patrz `## Review Triage Log`).
+- Bramka `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 5.3` (w tle, bez `__COMPAT_LAYER`, limit powyżej 45 min; na commicie `7322f1b6`, drzewo czyste): ostatnia linia `GATE PASS`. Linie: `DOTNET passed=6402 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3799 failed=0 skipped=0`, `RUNNER vitest passed=2476`, `RUNNER vitest-edge passed=111`, `RUNNER node passed=131`, `RUNNER selftest passed=5120`, `RUNNER check passed=1442 failed=0 skipped=16` (wszystkie `failed=0`); `CHECKS runs=14 failed=0`; `MAP covered=29 live-only=252 gap=4`; `MAPTEST PASS` (`<LogDir>\coverage-map.log`). Logi: stdout `%TEMP%\mediastation-briefs\5.3-dev-gate.log`, `<LogDir>` = `%TEMP%\mediastation-briefs\5.3-gate`.
+- `<LogDir>\inventory\dotnet.jsonl`: po jednym rekordzie `PASS` (`rows` 1) dla `BrowserHostTests.J4_close_after_a_failed_restart_on_a_rejected_version_drops_prepare_close_with_reason_version_as_info` i `BrowserHostTests.Document_reload_without_hello_then_j4_restart_drops_prepare_close_with_no_channel_as_info`.
+- Przypadek ujemny mapy (AC 4): kopia mapy w `%TEMP%\mediastation-briefs\5.3-map-negative.json` z nazwą testu (a) zmienioną na `BrowserHostTests.No_such_test`, `tools/test-coverage-map.ps1 -MapPath <kopia> -InventoryDir <LogDir>\inventory`: kod 1, linia `FAIL check-browserhost-restart#P3: the test "dotnet:MediaStation.Core.Tests.BrowserHostTests.No_such_test" is not in the inventory`, `MAPTEST FAIL: 1 problems`.
+- `git diff --stat 8b9af8045889998c2468d991265cf90b6c5d963a -- src tools/check-*.ps1 tools/run-gates.ps1 tools/test-coverage-map.ps1` po bramce: pusto.
+- Test z bramki (`dotnet-test`, `Category!=Desktop`) zastępuje osobny pełny bieg; pełnych biegów `dotnet test` dev miał dwa (cel: `5.3-dev-test-1.log`, rodzina `BrowserHostTests`: `5.3-dev-test-2.log`), oba bez czerwonych testów.
 
 **Live (not-applicable: live checks off):**
 - `tools/check-browserhost-restart.ps1` krok P3 (klawisze AppMenu „Zamknij”, brak procesu profilu prawdziwego Edge) i `tools/check-browserhost-reload.ps1` krok 3 (prawdziwy dokument podmieniony w przerwie, cicha strona, restart z AppMenu): `not-applicable`, powód `live checks off`; etap weryfikacji też jest wyłączony (`Verification stage: off`), więc żadna sesja ich nie uruchamia.
@@ -161,4 +166,24 @@ Każdy pełny bieg testów: całe wyjście do `C:\Users\fpiec\AppData\Local\Temp
 
 ## Auto Run Result
 
-Etap planu (status tylko w front matter). Maszyna: ALDER (`B760 Pro RS/D4`). Plan 2026-12-12, route `full` (pinned), risk `medium`. Następny etap: dev (`bmad-build-auto` od kroku 3). Ten blok zastępuje wynik etapu dev przy Finalize.
+Etap dev (2026-12-12, ALDER `B760 Pro RS/D4`, route `full`, review `thorough`). Status: `built`. Ten blok zastępuje blok etapu planu (`ready-for-dev`).
+
+**Zmiana:** dwa nowe testy `[Fact]` w `BrowserHostTests` na prawdziwym `BrowserHost` i prawdziwym Orchestratorze (`J4Pump` z `RealPrepareClose = true`) na `FakeTransport`; dwie pozycje mapy pokrycia przeszły z `gap` na `covered`. Kod produktu bez zmian.
+
+**Pliki:**
+- `tests/MediaStation.Core.Tests/BrowserHostTests.Restart.cs` -- test (a) zamknięcia po nieudanym restarcie na odrzuconej wersji (`reason: version`, `info`) + aliasy `using`.
+- `tests/MediaStation.Core.Tests/BrowserHostTests.DocumentReload.cs` -- test (b) restartu J4 po `helloTimeout` (`reason: noChannel`, `info`, nowy `pageHello`) + aliasy `using`.
+- `tools/coverage-map.json` -- `check-browserhost-restart#P3` i `check-browserhost-reload#3`: `covered`, jedna nazwa testu, `reason` z częścią żywą (AD-18); `covered=29 live-only=252 gap=4`.
+- Ten plan.
+
+**Commity:** `85ad7832528eb11c6ac7f50e645dfcd5495d4d5a` (testy i mapa), `7322f1b6d4b787c8a1e0016ca731fa4e70bdfdfc` (plan: triage i rekord), commit końcowy planu (status `built`) zamyka etap.
+
+**Przegląd (`thorough`, 4 lensy):** 8 znalezisk: high 0, medium 0, low 3, false 5. Patche: 0. Odroczone: 0 (`deferred: []`, brak wpisu w `deferred-work.md`). Odrzucone: wszystkie 8, z powodami w `## Review Triage Log`.
+
+**Zalecenie ponownego przeglądu:** `false` (patchy 0: high 0, medium 0).
+
+**Weryfikacja:** budowa kod 0; dwa nowe testy zielone (2 passed); M1 czerwone oba, M2 czerwony (b), po przywróceniu `src` czysty; rodzina `BrowserHostTests` 988 passed; bramka `GATE PASS`, `MAP covered=29 live-only=252 gap=4`, `MAPTEST PASS`, oba testy `PASS` w `dotnet.jsonl`; przypadek ujemny mapy kod 1. Pozycje żywe (`check-browserhost-restart` P3, `check-browserhost-reload` krok 3): `not-applicable`, `live checks off`.
+
+**Ryzyka resztkowe:** brak procesu profilu prawdziwego Edge, klawisze AppMenu i prawdziwy dokument w przerwie zostają w żywych checkach (AD-18); poziom `info` wpisu `closeResolved` pokrywa `OrchestratorLoopTests`, nie nowe testy. Fałszywy transport nie sprawdza bajtów na gnieździe (to 5.1).
+
+**Open:** brak.
