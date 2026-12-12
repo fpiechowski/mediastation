@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-117"
 remote: "nimbalyst://MED-117"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Checki playback, pause, screens i osk-netflix: tekst zatrzymania na powód przez Get-StopReason (DW-450, DW-452)

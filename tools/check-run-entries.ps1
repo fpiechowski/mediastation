@@ -44,8 +44,9 @@
     (a foreign window on top) and a clip wider than the window are not; with -MinInset 1 a clip equal to the window is not either. Step 6c of tools/check-osk-netflix.ps1 relies on it.
     Ticket 3.18 (AD-22): the STEP lines of tools/check-osk-netflix.ps1 (38 steps of three scenarios). The `osk-steps/` cases take Get-OskStepResults and Write-OskSteps
     out of its AST and run them on fake facts: all 38 lines in the order of `$Steps`, the steps of the other scenarios NOT-APPLICABLE, and a problem, a part that did not run,
-    a run that stopped (aborted, limit screen, no session, no foreground, no field), a problem outside every step, and a run that could not start (lock, busy, no profile)
-    each with its own result. The cases `osk-steps/wiring:` read the three files of the check (AST): each part that did not run is recorded with its step, each scenario prints
+    a run that stopped (aborted, limit screen, no session, no pageHello, no foreground, no field), a problem outside every step, and a run that could not start (lock, busy, no profile)
+    each with its own result. A stop text takes its result and reason from Get-StopReason of the module (ticket 6.3): COULD-NOT-RUN with `limit` or `no-session`, FAIL for any other text,
+    and the steps that were not entered or not started with no reason are FAIL. The cases `osk-steps/wiring:` read the three files of the check (AST): each part that did not run is recorded with its step, each scenario prints
     its lines once after its `try`, and the 28 calls of Stop-CouldNotRun carry the reasons of the plan. The `entry/` cases check the STEP lines of a real run of each scenario
     that leaves at its first preflight check.
     Nothing is started and no real log is read.
@@ -807,22 +808,24 @@ Test-OskStepCase 'web: a full run' $w
 Test-OskStepCase 'web: the parts that did not run' ($w + @{ PartNotApplicable = @('5b', '6b', '6c', '6d', '7') }) @{ '5b' = 'NOT-APPLICABLE'; '6b' = 'NOT-APPLICABLE'; '6c' = 'NOT-APPLICABLE'; '6d' = 'NOT-APPLICABLE'; '7' = 'NOT-APPLICABLE' }
 Test-OskStepCase 'web: a problem in step 4' ($w + @{ Problems = @('[4] cursor: x') }) @{ '4' = 'FAIL' }
 Test-OskStepCase 'web: a problem wins over a part that did not run' ($w + @{ PartNotApplicable = @('6c'); Problems = @('[6c] x') }) @{ '6c' = 'FAIL' }
-$abortedIn3 = @{ '3' = 'FAIL' }; foreach ($k in '4', '4b', '4c', '5', '5b', '6', '6b', '6c', '6d', '7') { $abortedIn3[$k] = 'COULD-NOT-RUN' }
+$abortedIn3 = @{ '3' = 'FAIL' }; foreach ($k in '4', '4b', '4c', '5', '5b', '6', '6b', '6c', '6d', '7') { $abortedIn3[$k] = 'FAIL' }
 Test-OskStepCase 'web: run aborted in step 3' @{ Scenario = 'web'; Entered = @('1', '1b', '2', '3'); Problems = @('[3] run aborted: x'); StoppedIn = '3' } $abortedIn3
-$abortedInSetup = @{ 'setup' = 'FAIL' }; foreach ($k in $webEntered) { $abortedInSetup[$k] = 'COULD-NOT-RUN' }
+$abortedInSetup = @{ 'setup' = 'FAIL' }; foreach ($k in $webEntered) { $abortedInSetup[$k] = 'FAIL' }
 Test-OskStepCase 'web: run aborted in setup' @{ Scenario = 'web'; Entered = @(); Problems = @('[setup] run aborted: x'); StoppedIn = 'setup' } $abortedInSetup
-$limitIn1 = @{}; foreach ($k in $webEntered) { $limitIn1[$k] = 'NOT-APPLICABLE limit' }
+$limitIn1 = @{}; foreach ($k in $webEntered) { $limitIn1[$k] = 'COULD-NOT-RUN limit' }
 Test-OskStepCase 'web: the limit screen in step 1' @{ Scenario = 'web'; Entered = @('1'); StoppedIn = '1'; NotApplicable = $limitText } $limitIn1
-$noSessionIn1 = @{}; foreach ($k in $webEntered) { $noSessionIn1[$k] = 'NOT-APPLICABLE no-session' }
+$noSessionIn1 = @{}; foreach ($k in $webEntered) { $noSessionIn1[$k] = 'COULD-NOT-RUN no-session' }
 Test-OskStepCase 'web: no session in step 1' @{ Scenario = 'web'; Entered = @('1'); StoppedIn = '1'; NotApplicable = $noSessionText } $noSessionIn1
-Test-OskStepCase 'web: another not applicable stop' @{ Scenario = 'web'; Entered = @('1', '1b', '2', '3', '4', '4b', '4c', '5', '5b', '6', '6b'); StoppedIn = '6b'; NotApplicable = 'no results of /search within 20 s on x' } @{ '6b' = 'NOT-APPLICABLE'; '6c' = 'NOT-APPLICABLE'; '6d' = 'NOT-APPLICABLE'; '7' = 'NOT-APPLICABLE' }
+Test-OskStepCase 'web: another not applicable stop' @{ Scenario = 'web'; Entered = @('1', '1b', '2', '3', '4', '4b', '4c', '5', '5b', '6', '6b'); StoppedIn = '6b'; NotApplicable = 'no results of /search within 20 s on x' } @{ '6b' = 'FAIL'; '6c' = 'FAIL'; '6d' = 'FAIL'; '7' = 'FAIL' }
+$noPageHello = @{ 'setup' = 'FAIL' }; foreach ($k in $webEntered) { $noPageHello[$k] = 'FAIL' }
+Test-OskStepCase 'web: no pageHello in setup' @{ Scenario = 'web'; Entered = @(); StoppedIn = 'setup'; NotApplicable = 'no pageHello within 45s: the page state is unreadable' } $noPageHello
 Test-OskStepCase 'web: a cleanup problem' ($w + @{ Problems = @('[cleanup] x') }) @{ 'cleanup' = 'FAIL' }
 Test-OskStepCase 'web: an end problem' ($w + @{ Problems = @('[end] the typed marker is in the app log') }) @{ 'end' = 'FAIL' }
 $allFail = @{}; foreach ($k in $webSteps) { $allFail[$k] = 'FAIL' }
 Test-OskStepCase 'web: a problem outside every step' ($w + @{ Problems = @('x') }) $allFail
 Test-OskStepCase 'web: a problem of a foreground step' ($w + @{ Problems = @('[F3] x') }) $allFail
 foreach ($pair in @(@('lock', 'lock'), @('busy', 'busy'), @('no profile', 'no-profile'), @('no reason', ''))) {
-    $cnr = @{}; foreach ($k in $webSteps) { $cnr[$k] = ('COULD-NOT-RUN ' + $pair[1]).TrimEnd() }
+    $cnr = @{}; foreach ($k in $webSteps) { $cnr[$k] = $(if ($pair[1].Length -gt 0) { 'COULD-NOT-RUN ' + $pair[1] } else { 'FAIL' }) }
     Test-OskStepCase ('web: ' + $pair[0]) @{ Scenario = 'web'; CouldNotRun = $true; Reason = $pair[1] } $cnr
 }
 
@@ -830,12 +833,12 @@ foreach ($pair in @(@('lock', 'lock'), @('busy', 'busy'), @('no profile', 'no-pr
 $f = @{ Scenario = 'foreground'; Entered = $fgEntered }
 Test-OskStepCase 'foreground: a full run' $f
 Test-OskStepCase 'foreground: the parts that did not run' ($f + @{ PartNotApplicable = @('F4', 'F5') }) @{ 'F4' = 'NOT-APPLICABLE'; 'F5' = 'NOT-APPLICABLE' }
-$fgAborted = @{ 'F3' = 'FAIL' }; foreach ($k in 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end') { $fgAborted[$k] = 'COULD-NOT-RUN' }
+$fgAborted = @{ 'F3' = 'FAIL' }; foreach ($k in 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end') { $fgAborted[$k] = 'FAIL' }
 Test-OskStepCase 'foreground: run aborted in F3' @{ Scenario = 'foreground'; Entered = @('F1', 'F2', 'F3'); Problems = @('[F3] run aborted: x'); StoppedIn = 'F3' } $fgAborted
-$fgNoForeground = @{}; foreach ($k in 'F1', 'F2', 'F3', 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end') { $fgNoForeground[$k] = 'NOT-APPLICABLE' }
+$fgNoForeground = @{}; foreach ($k in 'F1', 'F2', 'F3', 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end') { $fgNoForeground[$k] = 'FAIL' }
 Test-OskStepCase 'foreground: no foreground in F1' @{ Scenario = 'foreground'; Entered = @('F1'); StoppedIn = 'F1'; NotApplicable = 'F1: the system did not put the Notepad window in the foreground (foreground lock)' } $fgNoForeground
 Test-OskStepCase 'foreground: an end problem' ($f + @{ Problems = @('[end] x') }) @{ 'F-end' = 'FAIL' }
-$fgSetup = @{ 'F-setup' = 'FAIL' }; foreach ($k in $fgSteps) { if ($k -cne 'F-setup') { $fgSetup[$k] = 'COULD-NOT-RUN' } }
+$fgSetup = @{ 'F-setup' = 'FAIL' }; foreach ($k in $fgSteps) { if ($k -cne 'F-setup') { $fgSetup[$k] = 'FAIL' } }
 Test-OskStepCase 'foreground: run aborted in setup' @{ Scenario = 'foreground'; Entered = @(); Problems = @('[setup] run aborted: x'); StoppedIn = 'setup' } $fgSetup
 $fgLock = @{}; foreach ($k in $fgSteps) { $fgLock[$k] = 'COULD-NOT-RUN lock' }
 Test-OskStepCase 'foreground: lock' @{ Scenario = 'foreground'; CouldNotRun = $true; Reason = 'lock' } $fgLock
@@ -844,7 +847,7 @@ Test-OskStepCase 'foreground: lock' @{ Scenario = 'foreground'; CouldNotRun = $t
 $m = @{ Scenario = 'moonlight'; Entered = $mlEntered }
 Test-OskStepCase 'moonlight: a full run' $m
 Test-OskStepCase 'moonlight: a part that did not run' ($m + @{ PartNotApplicable = @('M3') }) @{ 'M3' = 'NOT-APPLICABLE' }
-$mlNoField = @{}; foreach ($k in 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M-end') { $mlNoField[$k] = 'NOT-APPLICABLE' }
+$mlNoField = @{}; foreach ($k in 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M-end') { $mlNoField[$k] = 'FAIL' }
 Test-OskStepCase 'moonlight: no field in M2' @{ Scenario = 'moonlight'; Entered = @('M1', 'M2a', 'M2'); StoppedIn = 'M2'; NotApplicable = 'M2: Ctrl+N opened no empty field in the Add computer dialog' } $mlNoField
 Test-OskStepCase 'moonlight: a cleanup problem' ($m + @{ Problems = @('[cleanup] the host list of the client changed (host list changed); it is put back from the copy') }) @{ 'M-cleanup' = 'FAIL' }
 Test-OskStepCase 'moonlight: an end problem' ($m + @{ Problems = @('[end] x') }) @{ 'M-end' = 'FAIL' }
@@ -958,7 +961,7 @@ Report -Variant 'osk-steps' -Name 'wiring: the step reasons of Stop-CouldNotRun'
 # (a ValidateSetFailure, a parse error, a thrown assignment) is the class of error this guards against. The `-Target web -ForegroundApp moonlight` case ends at the
 # gate of the script itself, which has to come before every other action. A child that outlives 120 s is killed and reported, so a gate moved behind Wait-ForegroundLock
 # (it waits up to 240 minutes) fails this merge check instead of hanging it. Run in Windows PowerShell 5.1 and in pwsh.
-# Ticket 3.18 (AD-22): the run also prints the STEP lines of its scenario before that VERDICT line (the steps of the scenario are COULD-NOT-RUN, the others NOT-APPLICABLE),
+# Ticket 3.18 (AD-22): the run also prints the STEP lines of its scenario before that VERDICT line (the steps of the scenario are FAIL, because the run stops with no reason of a resource, ticket 6.3; the others NOT-APPLICABLE),
 # so each case compares the first line that is not a STEP line, the STEP lines (`<id>:<result>[:<reason>]`, in the order of the output) and whether every STEP line comes before
 # that first line. The gate of -ForegroundApp stands before the import of the module and prints no STEP line (DW-440).
 function Invoke-EntryWithMissingExe([string]$Shell, [string[]]$EntryArgs) {
@@ -997,8 +1000,8 @@ $entryShells = @('powershell')
 $pwshMissing = -not (Get-Command pwsh -ErrorAction SilentlyContinue)
 if (-not $pwshMissing) { $entryShells += 'pwsh' }
 function Get-EntrySteps([string[]]$Own) {
-    # The steps of the scenario are COULD-NOT-RUN with no reason, the others NOT-APPLICABLE, in the order of `$Steps` (the arrays of this test).
-    return (($webSteps + $fgSteps + $mlSteps | ForEach-Object { $_ + ':' + $(if ($Own -ccontains $_) { 'COULD-NOT-RUN' } else { 'NOT-APPLICABLE' }) }) -join ' ')
+    # The steps of the scenario are FAIL (the run stopped with no reason of a resource, ticket 6.3), the others NOT-APPLICABLE, in the order of `$Steps` (the arrays of this test).
+    return (($webSteps + $fgSteps + $mlSteps | ForEach-Object { $_ + ':' + $(if ($Own -ccontains $_) { 'FAIL' } else { 'NOT-APPLICABLE' }) }) -join ' ')
 }
 $exeGate = 'exit=2 first-line=[VERDICT not applicable: MediaStation.exe not found: ] steps=['
 $entryCases = @(
