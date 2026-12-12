@@ -1,5 +1,5 @@
-# Backlog counter; standalone tickets here have no entries, except 25-35 (2026-12-01 to 2026-12-05, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 36
+# Backlog counter; standalone tickets here have no entries, except 25-36 (2026-12-01 to 2026-12-12, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
+next_id = 37
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -128,3 +128,16 @@ hitl = false
 refine = true
 risk = "low"
 references = ["tests/MediaStation.App.Tests/SuperviseStartInfoTests.cs", "src/MediaStation.App/Supervise/SuperviseMode.cs", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-405, DW-414, DW-415, DW-420"]
+
+# Bilet z wydania v0.4.0-dev.3 (2026-12-12): pierwsza bramka CI z `npm-test-edge` jest czerwona na runnerze. Priorytet wysoki (polecenie Program Lead).
+
+[[entry]]
+id = 36
+type = "bug"
+title = "Testy L3 Edge `login.html` (termin 10 s zegara strony) i `watch-skip-intro.html` (`Page.navigate`) są czerwone na runnerze CI"
+description = "Priorytet wysoki (2026-12-12). Bramka `ci.yml` dla commitu b6d169c7 (bieg 48968758560, job `gate`) jest czerwona w obu próbach: `FAIL npm-test-edge` i przez to `FAIL coverage-map` (`check-netflix-screens#8`). Czerwone: 4 przypadki „L3 browsing: login.html” (`no page message for the predicate in 15000 ms; got: hello, backResult` po `advancePageClock(current, 11_000)`), w próbie 2 także „L3 watch: watch-skip-intro.html” (`cdp timeout: Page.navigate`). Runner: Edge 158.0.4370.61; na ALDER (Edge 159.0.4402.55) zielone. `release.yml` biegnie tą samą bramką, więc blokuje każde wydanie. Przyczyna nieznana: builder ustala ją z logów CI i kodu harnessu, potem ją usuwa, bez ponawiania i bez osłabienia bramki. Ticket jest gotowy przy merge; dowód na runnerze to bieg CI następnego pushu na `origin/master`, który robi Program Lead."
+verify = "Na bieżącej maszynie przypadki `login.html` i `watch-skip-intro.html` (`npx vitest run --config vitest.edge.config.ts ... -t`, headless Edge na fixturach) co najmniej 5 razy lokalnie i pod obciążeniem CPU (pętle PowerShell na wszystkich rdzeniach), potem `npm run test:edge`; test pada przed poprawką na asercji przy wymuszonym warunku przyczyny (nie błąd kompilacji); `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz daje `GATE PASS`, a `check-netflix-screens#8` jest `covered`; `npm-test-edge` dalej biegnie w `ci.yml` i `release.yml`. Bieg CI po merge: Program Lead, poza ticketem. Żywe punkty: `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "medium"
+references = ["web/page/edge/netflix-browsing.edge.test.ts", "web/page/edge/netflix-watch.edge.test.ts", "web/page/edge/harness.ts", "web/page/edge/page-steps.ts", "tools/cdp.mjs", "web/page/drivers/netflix/fixtures/login.html", ".github/workflows/ci.yml", ".github/workflows/release.yml", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-18, AD-19"]
