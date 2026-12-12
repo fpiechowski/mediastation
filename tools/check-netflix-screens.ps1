@@ -46,7 +46,7 @@
     Steps (AD-22): the steps of the check are the nine numbered steps above and `cleanup` (the close of the app, the deletion of the profile copy and of the install copy,
     and the real `apps.json` put back, in `finally`). A run prints one `STEP <id> <result> [<reason>]` line for each of them (`Write-RunSteps`, in the order of $Steps,
     after the summary record and before the `Evidence:` and `VERDICT` lines; also before each `VERDICT not applicable` of a run that stops before it starts). A step is FAIL
-    when a problem came up while it ran, and PASS when it ran with no problem. Step 1 without a gate and step 6 without a progress-card are NOT-APPLICABLE, with no reason.
+    when a problem came up while it ran, and PASS when it ran with no problem. Step 1 without a gate is NOT-APPLICABLE with the reason `no-profile`, and step 6 without a progress-card with the reason `busy` (ticket 6.22).
     A run that ends in an exception is FAIL in the step it was in, and so are the steps after it, because they have no reason. A run that ends with code 2 inside a step takes the result
     of the step it was in from `Get-StopReason` of the module for the text of the stop (ticket 6.3): COULD-NOT-RUN with the reason `limit` or `no-session`, FAIL for a text of the product
     (no cards, the profile gate) or a text with no row. The steps after it are COULD-NOT-RUN with the reason of that text, or FAIL when it has none (`Write-UnfinishedSteps` of the module);
@@ -496,7 +496,7 @@ function Write-RunSteps {
     $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     foreach ($id in $Steps) {
         if ($null -ne $Failed -and $Failed.Contains($id)) { $result[$id] = 'FAIL'; $why[$id] = '' }
-        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id]; $why[$id] = '' }
+        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id]; $why[$id] = $(if ($Results[$id] -cne 'NOT-APPLICABLE') { '' } elseif ($id -ceq '1') { 'no-profile' } else { 'busy' }) }
         elseif ($id -ceq $Open) {
             if ($null -ne $stop) { $result[$id] = $stop.Result; $why[$id] = $stop.Reason } else { $result[$id] = 'FAIL'; $why[$id] = '' }
         }
@@ -603,7 +603,7 @@ process.stdout.write(JSON.stringify({ route: route, clicks: log.clicks, assigned
         @{ name = 'reason: the profile gate has no code'; expect = 0; run = { & $reasonMismatch 'the profile gate is still showing after 8 clicks' 'FAIL' } },
         @{ name = 'reason: no cards has no code'; expect = 0; run = { & $reasonMismatch 'no cards within 60s (last screen: other)' 'FAIL' } },
         @{ name = 'steps: a full run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ cleanup = 'PASS' }) 'PASS' } },
-        @{ name = 'steps: no gate and no progress card'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ '1' = 'NOT-APPLICABLE'; '6' = 'NOT-APPLICABLE'; cleanup = 'PASS' }) 'PASS' @{ '1' = 'NOT-APPLICABLE'; '6' = 'NOT-APPLICABLE' } } },
+        @{ name = 'steps: no gate and no progress card'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ '1' = 'NOT-APPLICABLE'; '6' = 'NOT-APPLICABLE'; cleanup = 'PASS' }) 'PASS' @{ '1' = 'NOT-APPLICABLE no-profile'; '6' = 'NOT-APPLICABLE busy' } } },
         @{ name = 'steps: a problem in step 3'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Failed @('3') -Results @{ cleanup = 'PASS' }) 'PASS' @{ '3' = 'FAIL' } } },
         @{ name = 'steps: run aborted in step 4'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1', '2', '3') -Open '4' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('4', '5', '6', '7', '8', '9') 'FAIL') } },
         @{ name = 'steps: the limit screen in step 5'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1', '2', '3', '4') -Open '5' -StopText 'the Netflix limit screen is showing: too many screens in use' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('5', '6', '7', '8', '9') 'COULD-NOT-RUN limit') } },

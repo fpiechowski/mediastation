@@ -24,7 +24,7 @@
     The `steps:` cases (ticket 3.16, AD-22) run `Write-DpadSteps` on artificial facts and read its output (`6>&1`): the lines are those of `$Steps` in order,
     each of the shape that `Get-StepLineProblems` of the module accepts, with the result of the rules of `Get-DpadStepResults` (a problem of a step, of a
     sub-step and of no step, a run that stopped with a text of `Get-StopReason`: `COULD-NOT-RUN` with the reason `limit` or `no-session`, `FAIL` for a text
-    of the product or with no row, a run that did not get to a step, a step that ran in part, a run that could not start with the reason `lock`, `busy` or
+    of the product or with no row, a run that did not get to a step, a step that ran in part (NOT-APPLICABLE with the reason `no-profile`, `busy` or `not-selected`; ticket 6.22), a run that could not start with the reason `lock`, `busy` or
     none, which is `FAIL`; ticket 6.2). The case `record-steps` runs the recording path of the script and its
     own top-level `Write-DpadSteps` call, `record-steps-could-not-run` the body of `Stop-CouldNotRun` (20 STEP lines, then the VERDICT line, and `exit 2` last),
     and `stop-step-reasons` reads the 17 calls of `Stop-CouldNotRun` from the AST for their `-StepReason`.
@@ -417,11 +417,12 @@ function Get-DpadStepLines {
 $limitText = 'the Netflix limit screen is showing: too many screens in use'
 $stepCases = @(
     @{ name = 'steps: a full run'; facts = @{}; tail = @{} },
-    @{ name = 'steps: a run without -EpisodePrompts'; facts = @{ EpisodePrompts = $false }; tail = @{ '15' = 'NOT-APPLICABLE' } },
-    @{ name = 'steps: no gate'; facts = @{ NoGate = 'the start gave no profile gate' }; tail = @{ '2' = 'NOT-APPLICABLE' } },
-    @{ name = 'steps: no progress-card for the watch keys'; facts = @{ WatchKeysNotApplicable = 'no progress-card' }; tail = @{ '14' = 'NOT-APPLICABLE' } },
-    @{ name = 'steps: a part of step 15 could not run'; facts = @{ PromptGaps = @('no intro button') }; tail = @{ '15' = 'NOT-APPLICABLE' } },
-    @{ name = 'steps: the login gap of step 17'; facts = @{ LoginGap = 'step 17: the profile gate twice' }; tail = @{ '17' = 'NOT-APPLICABLE' } },
+    @{ name = 'steps: a run without -EpisodePrompts'; facts = @{ EpisodePrompts = $false }; tail = @{ '15' = 'NOT-APPLICABLE not-selected' } },
+    @{ name = 'steps: a gap of step 15 without -EpisodePrompts'; facts = @{ EpisodePrompts = $false; PromptGaps = @('no intro button') }; tail = @{ '15' = 'NOT-APPLICABLE not-selected' } },
+    @{ name = 'steps: no gate'; facts = @{ NoGate = 'the start gave no profile gate' }; tail = @{ '2' = 'NOT-APPLICABLE no-profile' } },
+    @{ name = 'steps: no progress-card for the watch keys'; facts = @{ WatchKeysNotApplicable = 'no progress-card' }; tail = @{ '14' = 'NOT-APPLICABLE busy' } },
+    @{ name = 'steps: a part of step 15 could not run'; facts = @{ EpisodePrompts = $true; PromptGaps = @('no intro button') }; tail = @{ '15' = 'NOT-APPLICABLE busy' } },
+    @{ name = 'steps: the login gap of step 17'; facts = @{ LoginGap = 'step 17: the profile gate twice' }; tail = @{ '17' = 'NOT-APPLICABLE busy' } },
     @{ name = 'steps: a problem in step 5'; facts = @{ Problems = @((P '5' 'right-settled')) }; tail = @{ '5' = 'FAIL' } },
     @{ name = 'steps: a problem of a sub-step'; facts = @{ Problems = @((P '13e' 'back home: shell not on top')) }; tail = @{ '13' = 'FAIL' } },
     @{ name = 'steps: a problem wins over no gate'; facts = @{ NoGate = 'the start gave no profile gate'; Problems = @((P '2' 'gate: no ring')) }; tail = @{ '2' = 'FAIL' } },
@@ -697,16 +698,16 @@ try {
     if ($problemsFound.Count -gt 0 -or ($lines -join "`n") -cne ($want -join "`n")) { $found.Add("aborted run: STEP lines [$($lines -join ' | ')], expected [$($want -join ' | ')], problems [$($problemsFound -join ' | ')]") }
     # Each gap fact of the call reaches its own step, one fact at a time (a swapped name would show here): 2, 14, 15 and 17.
     foreach ($gap in @(
-            @{ label = 'no gate'; set = { $script:noGate = 'the start gave no profile gate' }; step = '2' },
-            @{ label = 'no progress-card'; set = { $script:watchKeysNotApplicable = 'no progress-card' }; step = '14' },
-            @{ label = 'a gap of step 15'; set = { $script:promptGaps.Add('no intro button') }; step = '15' },
-            @{ label = 'the login gap'; set = { $script:loginGap = 'step 17: the profile gate twice' }; step = '17' })) {
+            @{ label = 'no gate'; set = { $script:noGate = 'the start gave no profile gate' }; step = '2'; reason = 'no-profile' },
+            @{ label = 'no progress-card'; set = { $script:watchKeysNotApplicable = 'no progress-card' }; step = '14'; reason = 'busy' },
+            @{ label = 'a gap of step 15'; set = { $script:promptGaps.Add('no intro button') }; step = '15'; reason = 'busy' },
+            @{ label = 'the login gap'; set = { $script:loginGap = 'step 17: the profile gate twice' }; step = '17'; reason = 'busy' })) {
         Reset-Recording
         foreach ($stepId in $allEntered) { Enter-Step -Id $stepId -Title 'a step' }
         $script:EpisodePrompts = $true
         & $gap.set
         $lines = @(& $callLines)
-        $want = @(foreach ($stepId in $Steps) { if ($stepId -ceq $gap.step) { "STEP $stepId NOT-APPLICABLE" } else { "STEP $stepId PASS" } })
+        $want = @(foreach ($stepId in $Steps) { if ($stepId -ceq $gap.step) { "STEP $stepId NOT-APPLICABLE $($gap.reason)" } else { "STEP $stepId PASS" } })
         if (($lines -join "`n") -cne ($want -join "`n")) { $found.Add("$($gap.label): STEP lines [$($lines -join ' | ')], expected [$($want -join ' | ')]") }
     }
     # A run that stopped in step 12 on the limit screen: the stop and its text reach step 12 and the steps after it.

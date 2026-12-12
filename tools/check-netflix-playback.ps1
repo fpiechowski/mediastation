@@ -39,7 +39,7 @@
     before the `Evidence:` and `VERDICT` lines; also before each `VERDICT not applicable` of a run that stops before it starts). A step is FAIL when a problem came up while it ran, and PASS
     when it ran with no problem. The loop of the titles runs the parts of steps 2 to 5 for each title: step 2 is the entry on a title and its first fact, step 3 the play, pause and resume of
     the episode, step 4 the final fact (a measurement, so PASS when it ended) and step 5 the film. Without an episode steps 2, 3 and 4 are NOT-APPLICABLE, and without a film step 5 is,
-    with no reason. A leak of a title or an id into the evidence is a FAIL of step 6. A run that ends in an exception is FAIL in the step it was in, and so are the steps after it, because they have
+    with the reason `busy` (the content of the account is not a choice of the check; ticket 6.22). A leak of a title or an id into the evidence is a FAIL of step 6. A run that ends in an exception is FAIL in the step it was in, and so are the steps after it, because they have
     no reason. A run that ends with code 2 inside a step takes the result of the step it was in from `Get-StopReason` of the module for the text of the stop (ticket 6.3): COULD-NOT-RUN with the
     reason `limit` or `no-session`, FAIL for a text of the product (no cards, the profile gate, no progress-card) or a text with no row. The steps after it are COULD-NOT-RUN with the reason of that
     text, or FAIL when it has none (`Write-UnfinishedSteps` of the module). A run that stops before it starts is COULD-NOT-RUN in each step, with the reason `lock` (the foreground lock),
@@ -192,7 +192,7 @@ function Write-RunSteps {
     $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     foreach ($id in $Steps) {
         if ($null -ne $Failed -and $Failed.Contains($id)) { $result[$id] = 'FAIL'; $why[$id] = '' }
-        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id]; $why[$id] = '' }
+        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id]; $why[$id] = $(if ($Results[$id] -ceq 'NOT-APPLICABLE') { 'busy' } else { '' }) }
         elseif ($id -ceq $Open) {
             if ($null -ne $stop) { $result[$id] = $stop.Result; $why[$id] = $stop.Reason } else { $result[$id] = 'FAIL'; $why[$id] = '' }
         }

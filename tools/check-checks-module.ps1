@@ -2884,10 +2884,11 @@ function Test-PlaybackStepsCase {
 }
 
 function Get-TailMap {
-    # The same tail for each step of -Ids.
-    param([string[]]$Ids, [string]$Tail)
+    # The same tail for each step of -Ids, with -Over on top.
+    param([string[]]$Ids, [string]$Tail, [hashtable]$Over = @{})
     $map = @{}
     foreach ($id in $Ids) { $map[$id] = $Tail }
+    foreach ($key in $Over.Keys) { $map[$key] = $Over[$key] }
     return $map
 }
 
@@ -2895,11 +2896,12 @@ $playbackLimit = 'the Netflix limit screen is showing: too many screens in use'
 $playbackSession = 'no Netflix session in profiles\netflix: the copy shows the login page'
 $playbackAll = @('1', '2', '3', '4', '5', '6')
 Test-PlaybackStepsCase 'a full run' @{ Done = $playbackAll; Results = @{ cleanup = 'PASS' } } 'PASS'
-Test-PlaybackStepsCase 'no episode and no film' @{ Done = @('1', '6'); Results = @{ '2' = 'NOT-APPLICABLE'; '3' = 'NOT-APPLICABLE'; '4' = 'NOT-APPLICABLE'; '5' = 'NOT-APPLICABLE'; cleanup = 'PASS' } } 'PASS' (Get-TailMap @('2', '3', '4', '5') 'NOT-APPLICABLE')
+Test-PlaybackStepsCase 'no episode and no film' @{ Done = @('1', '6'); Results = @{ '2' = 'NOT-APPLICABLE'; '3' = 'NOT-APPLICABLE'; '4' = 'NOT-APPLICABLE'; '5' = 'NOT-APPLICABLE'; cleanup = 'PASS' } } 'PASS' (Get-TailMap @('2', '3', '4', '5') 'NOT-APPLICABLE busy')
 Test-PlaybackStepsCase 'run aborted in step 3' @{ Done = @('1', '2'); Open = '3'; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap @('3', '4', '5', '6') 'FAIL')
 Test-PlaybackStepsCase 'the limit screen in step 1' @{ Open = '1'; StopText = $playbackLimit; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'COULD-NOT-RUN limit')
 Test-PlaybackStepsCase 'no session in step 1' @{ Open = '1'; StopText = $playbackSession; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'COULD-NOT-RUN no-session')
 Test-PlaybackStepsCase 'no cards within the wait' @{ Open = '1'; StopText = 'no cards within 60s (last screen: other)'; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'FAIL')
+Test-PlaybackStepsCase 'the gate has too few tiles' @{ Open = '1'; StopText = 'the gate has 2 tiles, so no tile 3'; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'COULD-NOT-RUN no-profile' @{ '1' = 'NOT-APPLICABLE no-profile' })
 Test-PlaybackStepsCase 'lock' @{ Why = 'lock' } 'COULD-NOT-RUN lock'
 Test-PlaybackStepsCase 'a missing file' @{} 'FAIL'
 $playbackWiring = @(if (-not $playbackReady) { 'Write-RunSteps or the $Steps assignment of check-netflix-playback.ps1 was not found exactly once' }

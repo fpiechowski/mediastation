@@ -100,7 +100,7 @@
     that a step set itself, for the step that was open when the run stopped the result and reason of Get-StopReason of the module for the stop text (FAIL for a run that was aborted),
     PASS for a step that ended. Any other step has no result of its own: Write-UnfinishedSteps of the module prints it, COULD-NOT-RUN with the reason of the stop text (`limit` or `no-session`;
     ticket 6.3), or with the reason of a run that stopped before it started (`lock`, `no-profile` or `busy`), and FAIL when there is no reason. A step that runs in part (5b, 7, 8, 8b and 9c2) is
-    NOT-APPLICABLE with no reason when its flag stays false, and the exit code does not change. The way back that `finally` repeats counts for step 9, and the log for step 10.
+    NOT-APPLICABLE with the reason `busy` when its flag stays false, and the exit code does not change. The way back that `finally` repeats counts for step 9, and the log for step 10.
     tools/coverage-map.json has an item for each step.
 
     Evidence goes to `logs\netflix-pause-evidence-<ts>`.
@@ -900,7 +900,7 @@ function Wait-BrowseDocument {
 
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
-    # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own (no reason). -Done: the steps that ended. -Open: the step that was running when the run stopped.
+    # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own (a NOT-APPLICABLE result gets the reason busy: a content or time state the check does not choose). -Done: the steps that ended. -Open: the step that was running when the run stopped.
     # -StopText: the text of the stop that ended the run ('' for a run that was aborted). The rule "stop text -> result and reason" is in Get-StopReason of the module only (ticket 6.3, DW-452).
     # -Reason: the reason of a run that stopped before it started anything ('', 'lock', 'no-profile' or 'busy'). For each step, the first rule that fits:
     #   in -Failed: FAIL; in -Results: that result; the -Open step: the result and reason of Get-StopReason for -StopText, FAIL when there is no text; in -Done: PASS;
@@ -921,7 +921,7 @@ function Write-RunSteps {
     $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     foreach ($id in $Steps) {
         if ($null -ne $Failed -and $Failed.Contains($id)) { $result[$id] = 'FAIL'; $why[$id] = '' }
-        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id]; $why[$id] = '' }
+        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id]; $why[$id] = $(if ($Results[$id] -ceq 'NOT-APPLICABLE') { 'busy' } else { '' }) }
         elseif ($id -ceq $Open) {
             if ($null -ne $stop) { $result[$id] = $stop.Result; $why[$id] = $stop.Reason } else { $result[$id] = 'FAIL'; $why[$id] = '' }
         }
@@ -1585,18 +1585,18 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
         @{ name = 'reason: the limit screen'; expect = 0; run = { & $reasonMismatch 'the Netflix limit screen is showing: too many screens in use' 'COULD-NOT-RUN limit' } },
         @{ name = 'reason: limit seen in a wait'; expect = 0; run = { & $reasonMismatch 'limit was seen: too many screens in use' 'COULD-NOT-RUN limit' } },
         @{ name = 'reason: no Netflix session'; expect = 0; run = { & $reasonMismatch 'no Netflix session in profiles\netflix: the copy shows the login page' 'COULD-NOT-RUN no-session' } },
-        @{ name = 'reason: no title with room has no code'; expect = 0; run = { & $reasonMismatch 'no title with 300 s left and a known position among 6 progress cards' 'FAIL' } },
-        @{ name = 'reason: a skip button has no code'; expect = 0; run = { & $reasonMismatch 'a skip or next-episode button is showing, so OK would click it instead of resuming' 'FAIL' } },
+        @{ name = 'reason: no title with room is busy'; expect = 0; run = { & $reasonMismatch 'no title with 300 s left and a known position among 6 progress cards' 'NOT-APPLICABLE busy' } },
+        @{ name = 'reason: a skip button is busy'; expect = 0; run = { & $reasonMismatch 'a skip or next-episode button is showing, so OK would click it instead of resuming' 'NOT-APPLICABLE busy' } },
         @{ name = 'steps: a full run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Results @{ cleanup = 'PASS' }) 'PASS' } },
-        @{ name = 'steps: the parts that did not run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Results @{ '5b' = 'NOT-APPLICABLE'; '7' = 'NOT-APPLICABLE'; '8' = 'NOT-APPLICABLE'; '8b' = 'NOT-APPLICABLE'; '9c2' = 'NOT-APPLICABLE'; cleanup = 'PASS' }) 'PASS' @{ '5b' = 'NOT-APPLICABLE'; '7' = 'NOT-APPLICABLE'; '8' = 'NOT-APPLICABLE'; '8b' = 'NOT-APPLICABLE'; '9c2' = 'NOT-APPLICABLE' } } },
+        @{ name = 'steps: the parts that did not run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Results @{ '5b' = 'NOT-APPLICABLE'; '7' = 'NOT-APPLICABLE'; '8' = 'NOT-APPLICABLE'; '8b' = 'NOT-APPLICABLE'; '9c2' = 'NOT-APPLICABLE'; cleanup = 'PASS' }) 'PASS' @{ '5b' = 'NOT-APPLICABLE busy'; '7' = 'NOT-APPLICABLE busy'; '8' = 'NOT-APPLICABLE busy'; '8b' = 'NOT-APPLICABLE busy'; '9c2' = 'NOT-APPLICABLE busy' } } },
         @{ name = 'steps: a problem in step 8c'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Failed @('8c') -Results @{ cleanup = 'PASS' }) 'PASS' @{ '8c' = 'FAIL' } } },
         @{ name = 'steps: a problem wins over a part that did not run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Failed @('7') -Results @{ '7' = 'NOT-APPLICABLE'; cleanup = 'PASS' }) 'PASS' @{ '7' = 'FAIL' } } },
         @{ name = 'steps: run aborted in step 6'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', '2', '3', '4', '5', '5b', '10', 'end') -Open '6' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '6' '9d') 'FAIL') } },
         @{ name = 'steps: run aborted in setup'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('end') -Open 'setup' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range 'setup' '10') 'FAIL') } },
         @{ name = 'steps: the limit screen in step 3'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', '2', 'end') -Open '3' -StopText 'the Netflix limit screen is showing: too many screens in use' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '3' '10') 'COULD-NOT-RUN limit') } },
         @{ name = 'steps: no session in step 1'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', 'end') -Open '1' -StopText 'no Netflix session in profiles\netflix: the copy shows the login page' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '1' '10') 'COULD-NOT-RUN no-session') } },
-        @{ name = 'steps: another not applicable stop'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', 'end') -Open '2' -StopText 'no title with 300 s left and a known position among 6 progress cards' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '2' '10') 'FAIL') } },
-        @{ name = 'steps: a way back in finally that missed'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', '2', '3', '4', 'end') -Open '5' -StopText 'a skip or next-episode button is showing, so OK would click it instead of resuming' -Failed @('9') -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '5' '10') 'FAIL') } },
+        @{ name = 'steps: a stop with a text of a content state'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', 'end') -Open '2' -StopText 'no title with 300 s left and a known position among 6 progress cards' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '2' '10') 'COULD-NOT-RUN busy' @{ '2' = 'NOT-APPLICABLE busy' }) } },
+        @{ name = 'steps: a way back in finally that missed'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', '2', '3', '4', 'end') -Open '5' -StopText 'a skip or next-episode button is showing, so OK would click it instead of resuming' -Failed @('9') -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '5' '10') 'COULD-NOT-RUN busy' @{ '5' = 'NOT-APPLICABLE busy'; '9' = 'FAIL' }) } },
         @{ name = 'steps: no cards within the wait'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', 'end') -Open '1' -StopText 'no cards within 60s (last screen: other)' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '1' '10') 'FAIL') } },
         @{ name = 'steps: a log problem'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Failed @('10') -Results @{ cleanup = 'PASS' }) 'PASS' @{ '10' = 'FAIL' } } },
         @{ name = 'steps: a cleanup problem'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Results @{ cleanup = 'FAIL' }) 'PASS' @{ cleanup = 'FAIL' } } },
