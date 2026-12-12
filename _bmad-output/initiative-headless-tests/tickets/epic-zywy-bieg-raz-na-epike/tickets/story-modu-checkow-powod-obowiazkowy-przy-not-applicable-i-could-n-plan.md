@@ -111,6 +111,35 @@ Maszyna planu: ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760
 
 ## Review Triage Log
 
+### 2026-12-12 — Review pass
+- verdicts: 21 findings — high 0, medium 0, low 12, false 9, maybe-false 0
+- findings:
+  - Blind Hunter
+    - `[low]` `[reject]` The setting `$script:StepReasonRequired` has no exported setter, so a check cannot turn the mode on except with `-RequireReason` — the plan's Design Notes decide this (no public setter; entry 22 changes the literal default; tests use `& (Get-Module ...)`); the comments say "turns it on by default", which entry 22 does by editing the literal. A setter would add public surface the plan excludes.
+    - `[false]` `[reject]` `Get-StopReason` and `Write-UnfinishedSteps` have no callers — the ticket says "Ten wpis nie zmienia żadnego checku"; entries 2, 3 and 22 move the callers. `git diff --stat 463cdf17 -- tools` shows two files only, as the intent requires.
+    - `[low]` `[reject]` An unknown stop text gives the same Result and Reason as an explicit FAIL row; only `Message` tells them apart — the intent fixes this: "tekst spoza tabeli … daje FAIL z komunikatem"; the case `get-stop-reason-table` checks `Message` is empty for the 15 rows and non-empty for the others. An extra field is more surface for a cosmetic gain.
+    - `[low]` `[reject]` Some prefixes (`limit was seen`, `a browser already holds `, `no Netflix session`) are loose and no case tests two overlapping rows — the prefixes are the ones of the seven copies (ordinal, as there); rows that overlap have the same result, so an order test pins nothing; anchoring them would change what the copies match.
+    - `[false]` `[reject]` With an empty `-Reason` the steps that were not reached get FAIL, which may hide the first failure — the first failure is the step in progress (its own FAIL line, printed first among the new lines); AD-22 says "COULD-NOT-RUN z powodem z listy albo FAIL", and the plan's matrix row "bez powodu" pins it (decision (auto) of the plan stage). The function comment states that it never prints COULD-NOT-RUN with no reason.
+    - `[low]` `[reject]` Test gaps: no case with `-Steps @()`, with a `no-hardware:` reason, and no `try` guard before `Set-StepReasonRequired` — the first statement of each `try` is the set call and the `finally` restores `$false`; an empty `-Steps` prints nothing by construction; `no-hardware:<kind>` goes through the same `Get-StepFieldProblems` path that `write-step-result-require-reason` covers.
+    - `[low]` `[reject]` The test scriptblocks read caller variables by dynamic scope — the helper's locals (`$collected`, `$attempt`, `$Call`) are not used as names in those blocks; a wrong read would make the cases red (every case has a positive expectation), not silently green. Closures would add complexity for a hypothetical edit.
+  - Edge Case Hunter
+    - `[false]` `[reject]` `-InProgress` that is in the ledger prints no FAIL and the later steps get COULD-NOT-RUN — a step in the ledger has its line already (the caller printed it), so it is not unfinished; the one-line-per-step rule holds.
+    - `[low]` `[reject]` A bad `-Reason` throws even when every step has a line — a wrong reason is a call error of the check, and failing loudly at the call is the plan's rule ("najpierw sprawdza wszystko"); a check passes a constant reason.
+    - `[false]` `[reject]` A `Write-StepResult` may throw after some lines are printed — the validation before printing uses the same `Get-StepFieldProblems` (COULD-NOT-RUN with `-Reason`, or FAIL with none), a duplicate id is skipped through the ledger, so no call in the print loop can throw; `write-unfinished-steps` checks zero lines and an unchanged ledger for the three refusals.
+    - `[low]` `[reject]` The helper's locals could shadow a caller variable — same as the Blind Hunter row on dynamic scope.
+    - `[low]` `[reject]` A stop text with a leading space or a wrapper prefix falls to the unknown FAIL — the seven copies match the same prefixes without trimming; a trim would change the match of the rule that moves here.
+    - `[false]` `[reject]` Claim: row 7 is `-cmatch` in the plan and `[regex]::IsMatch` in the code — both are case-sensitive and the same rule; no behavior difference (the finding says so).
+    - `[false]` `[reject]` Claim: `step-reason-mode-default` is before the STEP cases, not after `:1766` — intended: with the mutation the existing STEP cases throw and stop the script before a later case runs, so only an earlier case gives `CASE FAIL` (acceptance criterion 4); the comment says it.
+  - Verification Gap Reviewer
+    - `[false]` `[reject]` No caller of the new functions, the old copies stay — the intent excludes any change of a check.
+    - `[low]` `[reject]` The `$moved` guard sees function names only — a limit of the existing rule `single-source`, not caused by this change; the new names do not exist in any check.
+    - `[low]` `[reject]` Some checks print NOT-APPLICABLE for `no cdpConnected within`, where the table gives FAIL — the table follows the ticket's entry (b) ("brak `cdpConnected` … daje FAIL"); entries 2 and 3 change those checks and carry the Update note.
+  - Intent Alignment Auditor (descriptive; each stated divergence is one row)
+    - `[false]` `[reject]` Setting and `Get-StepFieldProblems` are reached only through the module internals and its callers — the intent names no test surface for the switch; `write-step-result-require-reason*` and `step-line-problems` exercise it through its two exported callers.
+    - `[false]` `[reject]` The 15 rows are checked against texts written in the case, not against what the checks print — the intent says the table is derived from the seven copies and the case holds one real text per row (taken from those copies); the checks are read-only in this ticket.
+    - `[low]` `[reject]` `Write-UnfinishedSteps` picks the steps by the ledger, not by position after the step in progress — a step before it that has no line gets the same result; the matrix row with `a` in the ledger shows it; a missing line before the failing step cannot be told from one after it by the function, and the copies do the same loop.
+    - `[low]` `[reject]` The cases cross the modes with the results only in pairs — each result and each mode is covered; the full cross adds no new path (`Get-StepFieldProblems` tests the reason before the result).
+
 ## Design Notes
 
 **Nazwy (wybór buildera, 2026-12-12 (auto), etap planu):** ustawienie modułu `$script:StepReasonRequired` (domyślnie `$false`), przełącznik `-RequireReason`, funkcje `Get-StopReason` i `Write-UnfinishedSteps`. Bez publicznej funkcji ustawiającej: wpis 22 zmienia literał domyślny, a testy ustawiają stan przez `& (Get-Module MediaStation.Checks) { ... }` (idiom `:2497`). Dzięki temu eksport rośnie tylko o dwie funkcje.
