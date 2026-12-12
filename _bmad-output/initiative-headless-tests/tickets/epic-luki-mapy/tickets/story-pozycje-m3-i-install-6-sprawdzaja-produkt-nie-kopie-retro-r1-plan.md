@@ -3,7 +3,7 @@ title: 'Pozycje M3 i install#6 sprawdzają produkt, nie kopię (retro R1)'
 type: chore
 ticket: '9'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: '7afac182c7b2de5dbbbe77b5f06adb685998bfb8'
 route: full
 route_source: pinned

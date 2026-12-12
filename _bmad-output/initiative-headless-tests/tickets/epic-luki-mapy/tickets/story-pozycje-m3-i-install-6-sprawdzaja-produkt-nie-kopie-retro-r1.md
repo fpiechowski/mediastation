@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-134"
 remote: "nimbalyst://MED-134"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Pozycje M3 i install#6 sprawdzają produkt, nie kopię (retro R1)
