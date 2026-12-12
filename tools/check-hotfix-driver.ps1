@@ -43,9 +43,9 @@
 
     Steps (AD-22): `$Steps` is the list 0 to 8 above, and a live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`,
     after the cleanup and before the blank line, `Evidence:` and `VERDICT`). The result of a step is the one that its `Complete-Step` recorded: PASS without a problem,
-    FAIL with one. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin is COULD-NOT-RUN. When the run
-    stops before step 0 ends, every step is COULD-NOT-RUN, with the reason `lock` (foreground.lock held), `busy` (the instance mutex, a MediaStation.exe or port 9232),
-    or none (Edge is not installed, or port 9232 is a cdpPort of the user's apps.json).
+    FAIL with one. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin is FAIL. When the run
+    stops before step 0 ends, every step is COULD-NOT-RUN with the reason `lock` (foreground.lock held) or `busy` (the instance mutex, a MediaStation.exe, port 9232 or a cdpPort of the user's apps.json),
+    and FAIL when no reason fits (Edge is not installed).
 
 .PARAMETER SelfTest
     Runs the self-test and exits.
@@ -98,7 +98,7 @@ function Save-StepResult {
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> PASS or FAIL of a step that ended. -Begun: the steps that began. A step in -Results has that result. A step in -Begun with no result
-    # is FAIL (the run stopped in it). Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    # is FAIL (the run stopped in it). Any other step is COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.HashSet[string]]$Begun = $null,
@@ -111,7 +111,8 @@ function Write-RunSteps {
         $why[$id] = ''
         if ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id] }
         elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
-        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        elseif ($Reason.Length -gt 0) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        else { $result[$id] = 'FAIL' }
     }
     Write-StepResult -Id '0' -Result $result['0'] -Reason $why['0'] -Ledger $Ledger
     Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
@@ -125,7 +126,7 @@ function Write-RunSteps {
 }
 
 function Stop-CouldNotRun {
-    # Every "could not run" before step 0 ends here: the STEP COULD-NOT-RUN lines (with -StepReason 'lock' or 'busy', or none), then the VERDICT line, then exit 2.
+    # Every "could not run" before step 0 ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', else FAIL), then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
@@ -367,11 +368,12 @@ function Invoke-SelfTest {
     $all = @('0', '1', '2', '3', '4', '5', '6', '7', '8')
     Assert-StepLines 'steps: a full run' (Get-RunStepLines -Pass $all) 'PASS'
     Assert-StepLines 'steps: a problem in step 7' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '5', '6', '8') -Fail @('7')) 'PASS' @{ '7' = 'FAIL' }
-    Assert-StepLines 'steps: the first start failed' (Get-RunStepLines -Pass @('0', '1', '2', '3', '8') -Fail @('4') -Begun @('1', '2', '3', '4', '8')) 'COULD-NOT-RUN' @{ '0' = 'PASS'; '1' = 'PASS'; '2' = 'PASS'; '3' = 'PASS'; '4' = 'FAIL'; '8' = 'PASS' }
-    Assert-StepLines 'steps: run aborted in step 5' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '8') -Begun @('1', '2', '3', '4', '5', '8')) 'PASS' @{ '5' = 'FAIL'; '6' = 'COULD-NOT-RUN'; '7' = 'COULD-NOT-RUN' }
+    Assert-StepLines 'steps: the first start failed' (Get-RunStepLines -Pass @('0', '1', '2', '3', '8') -Fail @('4') -Begun @('1', '2', '3', '4', '8')) 'FAIL' @{ '0' = 'PASS'; '1' = 'PASS'; '2' = 'PASS'; '3' = 'PASS'; '4' = 'FAIL'; '8' = 'PASS' }
+    Assert-StepLines 'steps: run aborted in step 5' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '8') -Begun @('1', '2', '3', '4', '5', '8')) 'PASS' @{ '5' = 'FAIL'; '6' = 'FAIL'; '7' = 'FAIL' }
     Assert-StepLines 'steps: a cleanup problem' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '5', '6', '7') -Fail @('8')) 'PASS' @{ '8' = 'FAIL' }
     Assert-StepLines 'steps: lock' (Get-RunStepLines -Reason 'lock') 'COULD-NOT-RUN lock'
     Assert-StepLines 'steps: busy' (Get-RunStepLines -Reason 'busy') 'COULD-NOT-RUN busy'
+    Assert-StepLines 'steps: no step began and no reason fits' (Get-RunStepLines) 'FAIL'
 
     # AD-22: this script as a child of this edition on a foreground.lock that this process holds. The lock is the first step of the preflight and the run creates
     # nothing before it, so the child ends at once: exit 2, one VERDICT line, no logs and no evidence folder. The other preflight exits stay in-process
@@ -481,7 +483,7 @@ $edgeExe = Get-CheckEdgeExe
 if ($edgeExe.Length -eq 0) { Stop-CouldNotRun 'Edge is not installed' }
 if (Test-TcpPortListening -Port $Port) { Stop-CouldNotRun "port $Port is busy" -StepReason 'busy' }
 $configDir = Join-Path $userDataRoot 'config'
-if (@(Get-UserCdpPorts -ConfigDir $configDir) -contains $Port) { Stop-CouldNotRun "port $Port is a cdpPort in the apps.json of the user" }
+if (@(Get-UserCdpPorts -ConfigDir $configDir) -contains $Port) { Stop-CouldNotRun "port $Port is a cdpPort in the apps.json of the user" -StepReason 'busy' }
 
 [void](New-Item -ItemType Directory -Path $evidenceDir -Force)
 $board = Get-CimInstance Win32_BaseBoard

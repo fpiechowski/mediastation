@@ -75,8 +75,8 @@
     `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`, after the check of the configuration files, before the blank line and `Evidence:`).
     The result of a step comes from the list of problems: FAIL when the list grew while the step ran, else PASS (`Save-StepResult`). M1 and M10 are NOT-APPLICABLE with the
     reason `no-hardware:moonlight-host` when the host does not answer. A step that began and has no result (the run stopped in it, `run aborted`, or for M4 the stand-in did not
-    build) is FAIL. A step that did not begin is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (MediaStation, Moonlight or sdl-app-standin already
-    running) when the run stops before M1 for one of them. The coverage map has one item for each step.
+    build) is FAIL. A step that did not begin is COULD-NOT-RUN with the reason `lock` (foreground.lock held) or `busy` (MediaStation, Moonlight or sdl-app-standin already
+    running) when the run stops before M1 for one of them, and FAIL when no reason fits (no host, no Moonlight client). The coverage map has one item for each step.
 
 .PARAMETER MoonlightHost
     The host of the M1 tile (default: `host` of the first `moonlight` entry of the real apps.json).
@@ -548,7 +548,7 @@ function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> PASS, FAIL or NOT-APPLICABLE. -Reasons: step -> reason code of a NOT-APPLICABLE step ('' = no reason). -Begun: the steps that began.
     # A step in -Results has that result. A step in -Begun and not in -Results is FAIL (the run stopped in it, or the stand-in did not build for M4).
-    # Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    # Any other step is COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
@@ -565,7 +565,8 @@ function Write-RunSteps {
             if ($result[$id] -ceq 'NOT-APPLICABLE' -and $null -ne $Reasons -and $Reasons.ContainsKey($id)) { $why[$id] = $Reasons[$id] }
         }
         elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
-        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        elseif ($Reason.Length -gt 0) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        else { $result[$id] = 'FAIL' }
     }
     Write-StepResult -Id 'M1' -Result $result['M1'] -Reason $why['M1'] -Ledger $Ledger
     Write-StepResult -Id 'M2' -Result $result['M2'] -Reason $why['M2'] -Ledger $Ledger
@@ -583,7 +584,7 @@ function Write-RunSteps {
 }
 
 function Stop-CouldNotRun {
-    # Every "could not run" before M1 that has a VERDICT line ends here: the STEP COULD-NOT-RUN lines (with -StepReason 'lock' or 'busy'), then the VERDICT line, then exit 2.
+    # Every "could not run" before M1 that has a VERDICT line ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', else FAIL), then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT could not run: $Reason"
@@ -865,17 +866,17 @@ if ($SelfTest) {
     $noBuild = @{}
     foreach ($id in @('M1', 'M2', 'M3', 'M7', 'M10', 'config')) { $noBuild[$id] = 'PASS' }
     Assert-StepLines 'steps: the stand-in did not build' (Get-RunStepLines -Result $noBuild -Started @('M1', 'M10', 'M2', 'M3', 'M4', 'M7', 'config')) 'PASS' @{
-        M4 = 'FAIL'; M5 = 'COULD-NOT-RUN'; M6 = 'COULD-NOT-RUN'; M8 = 'COULD-NOT-RUN'; M9 = 'COULD-NOT-RUN'; M11 = 'COULD-NOT-RUN'; M12 = 'COULD-NOT-RUN' }
+        M4 = 'FAIL'; M5 = 'FAIL'; M6 = 'FAIL'; M8 = 'FAIL'; M9 = 'FAIL'; M11 = 'FAIL'; M12 = 'FAIL' }
     $abortedTwo = @{}
     foreach ($id in @('M1', 'M10', 'config')) { $abortedTwo[$id] = 'PASS' }
-    Assert-StepLines 'steps: run aborted in M2' (Get-RunStepLines -Result $abortedTwo -Started @('M1', 'M10', 'M2', 'config')) 'COULD-NOT-RUN' @{
+    Assert-StepLines 'steps: run aborted in M2' (Get-RunStepLines -Result $abortedTwo -Started @('M1', 'M10', 'M2', 'config')) 'FAIL' @{
         M1 = 'PASS'; M2 = 'FAIL'; M10 = 'PASS'; config = 'PASS' }
     $failConfig = Get-FullResult
     $failConfig['config'] = 'FAIL'
     Assert-StepLines 'steps: a problem with the config files' (Get-RunStepLines -Result $failConfig -Started $Steps) 'PASS' @{ config = 'FAIL' }
     Assert-StepLines 'steps: lock' (Get-RunStepLines -Why 'lock') 'COULD-NOT-RUN lock'
     Assert-StepLines 'steps: busy' (Get-RunStepLines -Why 'busy') 'COULD-NOT-RUN busy'
-    Assert-StepLines 'steps: no client' (Get-RunStepLines) 'COULD-NOT-RUN'
+    Assert-StepLines 'steps: no client' (Get-RunStepLines) 'FAIL'
 
     if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
