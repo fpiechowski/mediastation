@@ -3,14 +3,14 @@ title: 'Odroczenia medium z planów 3.2, 3.8, 3.11 i 3.14: test albo wpis DW (DW
 type: chore
 ticket: '7'
 created: '2026-12-12'
-status: ready-for-dev
+status: in-review
 baseline_revision: '12e118bcb00c8b368c7322b6740139b10d3dfa09'
 route: full
 route_source: pinned
 risk: low
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -94,9 +94,51 @@ Maszyna planu: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`), baza `12e118bcb00c
 
 ## Implementation Notes
 
+Dev 5.7, 2026-12-12, ALDER (`B760 Pro RS/D4`). Commit testów `514e42980e750d7f968570e95b43c81f6c10144c`; zmiana `deferred-work.md` w commicie końcowym.
+
+- `tools/check-release-package.ps1` (tylko `Invoke-SelfTest` i `.DESCRIPTION`): 9 nowych przypadków `steps: ...` (36 razem). `Assert-Steps` dostał trzy parametry opcjonalne: `-Problem` (fragment dla każdej linii `  PROBLEM:`, po kolei i bez nadmiarowych), `-Extra` i `-ExtraDetail` (jeden dodatkowy fakt przypadku: licznik wywołań `GetLogProblems` w przypadku „no exe”, argumenty `GetLogProblems` w przypadku `-Pids`/`-Since`). Dzięki `-Extra` nie ma dziesiątego i jedenastego przypadku, więc liczba to dokładnie 36.
+- Decyzja: `New-FakeIo` nie zamyka drugi raz bloków z `-Override`. Powód: `GetNewClosure()` wołane z `New-FakeIo` zastępuje zmienne wołającego i blok z własnym `.GetNewClosure()` gubił `$logArgs` (`null-valued expression`; zmienna `$script:` też nie pomagała). Bloki domyślne dalej są zamykane. Skutek uboczny: przypadek `steps: step 2 fails` ma teraz naprawdę `$upper` (wielkie litery hex), a nie pustą wartość; dalej kończy się `FAIL` kroku 2 z tego samego powodu co zamierzony.
+- `tools/check-checks-module.ps1`: 6 nowych przypadków po sekcji importu, przed liniami `NODESKTOP`/`DEFERRED`. `Invoke-NoExeChild` (dziecko tej samej edycji, `LOCALAPPDATA` w folderze tymczasowym przywrócone w `finally`, `-MediaStation <tmp>\missing.exe -LogsDir <tmp>\logs`) i `Get-NoExeProblems` dla D2: oprócz wiersza matrycy przypadek sprawdza, że dziecko nie zostawiło żadnego pliku w `LOCALAPPDATA`. `Get-StepWiringProblems` (R1-R5; powody z `$script:StepReasons` modułu), `Get-AudioTilesWiringProblems` (port `3.14-wiring.ps1`), `Get-WiringRuleProblems` (mutacja w pamięci: pierwsze wystąpienie ciągu, oczekiwana liczba wystąpień, tekst bez zmiany daje 0 problemów).
+- Mutacje reguły: W1-W5 na `check-install.ps1`, A1-A4 na `check-audio-tiles.ps1`. A2 trafia w dwa wystąpienia `Complete-PassPart -Id 'home'` i usuwa pierwsze (plan: „jedno”). A4 to wariant „usunięte”, bez wariantu „przeniesione” (plan dopuszcza jedno z dwóch).
+- Mutacje M1-M4 (Verification) w kopii roboczej po commicie testów, każda cofnięta przez `git restore`. Pierwszy bieg M1 cofnięto przed commitem i stracił niezatwierdzone zmiany `check-release-package.ps1`; zostały odtworzone i zatwierdzone, a M1-M4 powtórzono po commicie. Pierwszy bieg M2 zmienił `exit 2` w komentarzu, nie w funkcji, więc nic nie zmienił; powtórzony na właściwej linii. Wynik: `_logs`: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\5.7-dev-mutations.log`.
+- Zaobserwowano raz, w pierwszym biegu M3, czerwony `edge-only-runs-the-seven-cases` (`fetch-interceptor-live-cleanup`: „a process of the live case is still alive”); powtórzony bieg M3 go nie pokazał. Nie jest to zmiana tego ticketu (bez zmian w `src/`, `web/`, `MediaStation.Checks.psm1`).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-12 — Review pass
+- verdicts: 29 findings — high 0, medium 0, low 20, false 9, maybe-false 0
+- findings (kolejność: Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment):
+  - `[low]` `[reject]` Blind 1: dziecko `Invoke-NoExeChild` bez limitu czasu — dziecko czeka (240 min) albo uruchamia aplikację tylko po regresji kolejności preflight; naprawa (Start-Process z zabiciem) to nowa złożoność, a wzór `home-s10-inject-refusal` jej nie ma.
+  - `[false]` `[reject]` Blind 2: „no file made” sprawdza tylko `LOCALAPPDATA`, parametry `-LogsDir` mogą nie istnieć — oba skrypty budują ścieżki z `$env:LOCALAPPDATA` (action:102-110, reload) i mają `-MediaStation` i `-LogsDir`; przypadki przechodzą.
+  - `[low]` `[patch]` Blind 3: `Get-NoExeProblems` rzuca przy pustym wyjściu dziecka (`0..-1`) — poprawione pętlą `for` (commit `17a7fdf0711f8106c62e51faf11c152cd21d6b76`).
+  - `[false]` `[reject]` Blind 4: R4 nie wymaga `-StepReason` w każdym `Stop-CouldNotRun` — `check-hotfix-driver.ps1:481,484` świadomie nie mają powodu (plan, Code Map); wymóg zepsułby czysty tekst.
+  - `[low]` `[reject]` Blind 5: lista powodów modułu bez straży — moduł jest zaimportowany wcześniej, a przypadek `import` kończy bieg przy błędzie; pusta lista dałaby czerwone `step-wiring`.
+  - `[low]` `[reject]` Blind 6: mutacje W1-W5 tylko na `check-install`, bez R2, `-Found` i nie-literału — plan wylicza W1-W5 i A1-A4 (Design Notes); dalsze mutacje to dodatkowy zakres.
+  - `[low]` `[reject]` Blind 7: `Get-AudioTilesWiringProblems` ma liczby wpisane na sztywno — to port reguł `3.14-wiring.ps1` (plan: „te same reguły”); zmiana skryptu ma wtedy czerwony przypadek z liczbą w komunikacie.
+  - `[low]` `[reject]` Blind 8: pomocnik AST nie obsługuje `-Id:'x'`, napisu rozwijanego, `$script:Steps` — checki używają prostej postaci; regresja daje czerwony przypadek, nie fałszywe zielone.
+  - `[low]` `[reject]` Blind 9: okno `Since` w `[t0-6 s, t0]` jest kruche — to okno z planu (matryca); margines to 5 s, a przypadek trwa milisekundy.
+  - `[false]` `[reject]` Blind 10: mapa pokrycia i bramka mogą pinować liczby przypadków — `coverage-map.json` nie ma pozycji dla nowych nazw (plan, Design Notes); testy `.cs` czytają liczbę tylko jako minimum (`MinimumCases`) i z listy; bramka tego biegu potwierdza.
+  - `[low]` `[reject]` Blind 11: `New-FakeIo` traktuje bloki `-Override` inaczej niż domyślne — komentarz w kodzie opisuje umowę; dotychczasowe bloki nie przechwytują zmiennych.
+  - `[low]` `[patch]` Blind 12: DW-431 bez powodu severity `low` dla D3 (ocenionego `medium` w 3.8) — dopisany powód i właściciel w linii `Update` (commit `17a7fdf0711f8106c62e51faf11c152cd21d6b76`); reszta zarzutów tego punktu (DW-455 bez odsyłacza do DW-431, „eighteen” a 36, styl) nieprawdziwa: linia DW-455 wskazuje DW-431, 18 to przypadki `steps:` a 36 to wszystkie.
+  - `[low]` `[reject]` Blind 13: `-Problem` porównuje podciąg i kolejność — fragmenty są długie i odróżniają przypadki; ścisły tekst to kruchość bez zysku.
+  - `[low]` `[patch]` Edge 1: ten sam błąd co Blind 3 (`0..-1`) — ta sama poprawka.
+  - `[low]` `[reject]` Edge 2: brak limitu czasu dziecka — jak Blind 1.
+  - `[low]` `[reject]` Edge 3: moduł niezaładowany lub załadowany dwa razy — jak Blind 5.
+  - `[low]` `[reject]` Edge 4: `Get-CommandArgText` i `-Id:'x'` — jak Blind 8.
+  - `[low]` `[reject]` Edge 5: `Get-StepsLiteral` zbiera też zagnieżdżone napisy — jak Blind 8; `$Steps` tych checków to płaskie listy napisów.
+  - `[low]` `[reject]` Edge 6: powtórzony id w `$Steps` — hipotetyczne; `Write-StepResult` z ledgerem rzuca na drugą linię kroku.
+  - `[low]` `[reject]` Edge 7: brak `-Reason` przy oczekiwanym `''` daje problem — port reguły skryptu; wszystkie sześć bloków ma `-Reason` jawnie.
+  - `[low]` `[reject]` Edge 8: okno `Since` — jak Blind 9.
+  - `[low]` `[reject]` Edge 9: `New-FakeIo` bez zamknięcia override — jak Blind 11.
+  - `[low]` `[patch]` Verification Gap 1 (Other findings): `0..-1` w `Get-NoExeProblems` — ta sama poprawka.
+  - `[false]` `[reject]` Intent 1: D4 i D5 sprawdzają tekst skryptu, nie jego bieg — intencja mówi o okablowaniu „sprawdzonym tylko skryptem AST”; diff przenosi ten skrypt do repo.
+  - `[false]` `[reject]` Intent 2: D2 pokrywa tylko wyjście przy braku exe — taki jest zakres D2; `run aborted` i `lock` to D3 w DW-431.
+  - `[false]` `[reject]` Intent 3: D1 działa na faktach z `-Io` — taki jest zakres D1; kroki 4-6 zostają `live-only` w mapie (Design Notes).
+  - `[false]` `[reject]` Intent 4: `Assert-Steps` dostał trzy parametry opcjonalne (nie jeden), `New-FakeIo` nie zamyka bloków `-Override` — oba w `Invoke-SelfTest`, bez zmiany żywej ścieżki; opisane w Implementation Notes.
+  - `[false]` `[reject]` Intent 5: odstępstwa A2 (dwa wystąpienia, usunięte pierwsze), A4 (tylko „usunięte”), W1-W5 tylko na `check-install` — plan dopuszcza „albo” w A4, A2 zapisane w Notes, W1-W5 wyliczone w planie.
+  - `[false]` `[reject]` Intent 6: nie potwierdzono przez oględziny, że port zgadza się z `3.14-wiring.ps1` i że skrypty drukują jedną linię VERDICT — oba skrypty dały `WIRING PASS` na bazie (plan, Record), a przypadki D2 liczą linie na prawdziwym biegu.
 
 ## Design Notes
 
