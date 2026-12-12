@@ -730,6 +730,8 @@ public class MoonlightHostTests
     [Fact]
     public async Task A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path()
     {
+        AssertCompositionRootLogsHostEnabledFromTheConfiguredExe();
+
         var folder = Path.Combine(Path.GetTempPath(), "ms-moonlight-m3-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -772,6 +774,64 @@ public class MoonlightHostTests
         }
     }
 
+    /// <summary>
+    /// Source rule of check-moonlight-host#M3 (ticket 5.9, retro R1). <c>CompositionRoot.cs</c> is a WPF file that this project cannot compile, so the test reads it: <c>CreateMoonlightHost</c>
+    /// must log <c>moonlightHostEnabled</c> once, only through <see cref="MoonlightCli.HostEnabledFields"/> with <c>config.Settings.MoonlightExe</c>, and give <see cref="MoonlightHost"/> the same
+    /// exe getter, <c>programFiles</c> and <see cref="File.Exists"/>. A <c>null</c> in place of the exe, or a second log of the entry, fails the test.
+    /// </summary>
+    private static void AssertCompositionRootLogsHostEnabledFromTheConfiguredExe()
+    {
+        var appFolder = Path.Combine(FindRepositoryRoot(), "src", "MediaStation.App");
+        var path = Path.Combine(appFolder, "CompositionRoot.cs");
+        var code = System.Text.RegularExpressions.Regex.Replace(
+            string.Join(' ', File.ReadAllLines(path).Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal))),
+            @"\s+",
+            " ");
+
+        const string Method = "CompositionRoot.CreateMoonlightHost";
+        var start = code.IndexOf("IAppHostPort CreateMoonlightHost(", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"{path}: the method {Method} is missing");
+        var end = code.IndexOf("private static", start, StringComparison.Ordinal);
+        var body = end > start ? code[start..end] : code[start..];
+
+        const string Call = "log.Info(Src, \"moonlightHostEnabled\", MoonlightCli.HostEnabledFields(apps.Count, config.Settings.MoonlightExe, programFiles, File.Exists));";
+        Assert.True(CountOf(body, Call) == 1, $"{path}: {Method} must log moonlightHostEnabled exactly once as: {Call}");
+        const string ProgramFiles = "var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);";
+        Assert.True(body.Contains(ProgramFiles, StringComparison.Ordinal), $"{path}: {Method} must have: {ProgramFiles}");
+        const string HostArguments = "() => config.Settings.MoonlightExe, programFiles, File.Exists,";
+        Assert.True(body.Contains(HostArguments, StringComparison.Ordinal), $"{path}: {Method} must give MoonlightHost: {HostArguments}");
+        Assert.True(code.Contains("private const string Src = \"app\";", StringComparison.Ordinal), $"{path}: the log source Src must be \"app\"");
+
+        var sources = Directory.EnumerateFiles(appFolder, "*.cs", SearchOption.AllDirectories)
+            .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)
+                && !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase));
+        var literals = sources.Sum(file => CountOf(File.ReadAllText(file), "\"moonlightHostEnabled\""));
+        Assert.True(literals == 1, $"src/MediaStation.App must have the literal \"moonlightHostEnabled\" exactly once (in {Method}), found {literals}");
+    }
+
+    private static int CountOf(string text, string needle)
+    {
+        var count = 0;
+        for (var at = text.IndexOf(needle, StringComparison.Ordinal); at >= 0; at = text.IndexOf(needle, at + needle.Length, StringComparison.Ordinal))
+        {
+            count++;
+        }
+
+        return count;
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "MediaStation.slnx")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new FileNotFoundException("MediaStation.slnx not found above the test binaries");
+    }
     private static readonly DateTimeOffset Time0 = new(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]

@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.IO;
 using System.Text;
 using MediaStation.App.Supervise;
@@ -14,7 +12,7 @@ namespace MediaStation.App.Tests;
 /// runtime (<c>StartupHook</c>, <c>DOTNET_STARTUP_HOOKS</c> set by the test), before the entry point, so the test runner never starts in that process. A module
 /// initializer does not work here: the thread pool threads of the supervisor use types of this module, and they wait until the initializer ends. The supervisor role (no
 /// <see cref="SupervisedChild.EnvironmentVariable"/>) runs <see cref="SupervisorRun.RunAsync"/> with the ports of <see cref="SuperviseMode"/>, and
-/// starts its child with <see cref="SuperviseMode.CreateStartInfo"/> and <see cref="SuperviseMode.ProcessChild"/>, which are the product's own start info and adapter.
+/// starts its child with <see cref="SuperviseMode.ProcessChildLauncher"/>, the launcher of the product itself (ticket 5.9: no copy of its body).
 /// The child role (the variable of the supervisor is set) signals readiness like the real child and sleeps. Two differences from <see cref="SuperviseMode.Start"/>:
 /// the end of the session is a <see cref="SessionEndLatch"/> that nothing sets (the real source makes a hidden window of <c>SystemEvents</c>), and there is
 /// no WPF application. Both roles log to JSON Lines files in the folder of the test.
@@ -59,7 +57,7 @@ internal static class SupervisorStandIn
             using var readiness = new NamedReadinessEvent(supervisorPid);
             using var configBlocked = new NamedReadinessEvent(SupervisedChild.ConfigBlockedEventName(supervisorPid));
             var ports = new SupervisorPorts(
-                new ProcessChildLauncher(supervisorPid),
+                new SuperviseMode.ProcessChildLauncher(supervisorPid),
                 readiness,
                 new SupervisorHandoffPlatform(Path.Combine(folder, "staging")),
                 new RejectedVersionsFile(Path.Combine(folder, "rejected.json")),
@@ -89,17 +87,6 @@ internal static class SupervisorStandIn
         new ReadinessSignal(supervisorPid, ReadinessSignal.OpenNamedEvent, log).Signal();
         Thread.Sleep(Guard);
         return 0;
-    }
-
-    /// <summary>The body of the private launcher of <see cref="SuperviseMode"/>: the product's start info and the product's adapter of the child.</summary>
-    private sealed class ProcessChildLauncher(int supervisorPid) : IChildLauncher
-    {
-        public IChildProcess Start(string exePath, string workingDirectory)
-        {
-            var process = Process.Start(SuperviseMode.CreateStartInfo(exePath, workingDirectory, supervisorPid))
-                ?? throw new Win32Exception("The system did not start the child process.");
-            return new SuperviseMode.ProcessChild(process);
-        }
     }
 
     /// <summary>Appends every line to one file; the test reads the file while the process writes it.</summary>
