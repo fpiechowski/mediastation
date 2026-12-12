@@ -72,6 +72,11 @@ public class RunGatesScriptTests
 
         // The value is the last line of the log, read for the runner vitest-edge only; no line is a FAIL of the step.
         Assert.Single(Regex.Matches(script, Regex.Escape(@"(?m)^EDGE version=(\S+)[ \t\r]*$")));
+
+        // Backlog-37: on a runner the Vitest reporter writes color codes (SGR) before the line. The guard takes them out of the text first (one place), and the line pattern above is unchanged:
+        // other text before the line is still a FAIL.
+        var guardLine = Assert.Single(script.Split('\n'), line => line.Contains("$versionMatches = ", StringComparison.Ordinal));
+        Assert.Contains(@"[regex]::Replace((Read-LogText -Path $logPath), '\x1B\[[0-9;]*m', '')", guardLine, StringComparison.Ordinal);
         Assert.Contains("if ($vitestRunner -ceq 'vitest-edge')", script, StringComparison.Ordinal);
         Assert.Contains("no line \"EDGE version=<x>\" in the log", script, StringComparison.Ordinal);
 
@@ -95,7 +100,7 @@ public class RunGatesScriptTests
     {
         var script = ReadScript();
 
-        foreach (var name in new[] { "edge-no-version-line", "edge-skipped" })
+        foreach (var name in new[] { "edge-no-version-line", "edge-ansi-version-line", "edge-version-not-at-line-start", "edge-skipped" })
         {
             Assert.Single(Regex.Matches(script, Regex.Escape($"Name = '{name}'")));
         }
@@ -448,10 +453,86 @@ public class RunGatesScriptTests
     {
         var script = ReadScript();
 
-        foreach (var name in new[] { "logdir-stale", "logdir-empty", "logdir-foreign", "logdir-locked", "logdir-unreadable", "logdir-file", "logdir-mutex" })
+        foreach (var name in new[] { "logdir-stale", "logdir-empty", "logdir-foreign", "logdir-locked", "logdir-unreadable", "logdir-file", "logdir-mutex", "logdir-runner-temp" })
         {
             Assert.Single(Regex.Matches(script, Regex.Escape($"Name = '{name}'")));
         }
+    }
+
+    // Backlog-37 (AD-20, "Czas bramki", DW-410): the time of the step on the runner of the CI run 48989339342, attempt 2 (job 150704529165), in seconds. A pure check has no value: the test takes 0 for it, the worst case.
+    private static readonly Dictionary<string, double> RunnerSeconds = new(StringComparer.Ordinal)
+    {
+        ["dotnet-test"] = 558.3,
+        ["dotnet-list-desktop"] = 4.1,
+        ["npm-ci"] = 8.1,
+        ["npm-contracts"] = 6.0,
+        ["npm-build-shell"] = 7.1,
+        ["npm-typecheck"] = 6.0,
+        ["npm-test"] = 58.7,
+        ["npm-test-edge"] = 302.2,
+        ["selftests"] = 706.9,
+        ["coverage-map"] = 8.6,
+    };
+
+    [Fact]
+    public void Every_step_has_its_own_time_limit_and_the_default_upper_bound_keeps_the_timeout_of_the_job_minus_30_minutes()
+    {
+        var script = ReadScript();
+        var limits = StepLines().Concat(ReadScript().Split('\n').Where(line => line.Contains("[pscustomobject]@{ Check = '", StringComparison.Ordinal)))
+            .Select(line => (Name: Regex.Match(line, "(?:Name|Check) = '([^']+)'").Groups[1].Value, Limit: Regex.Match(line, @"LimitMinutes = (\d+(?:\.\d+)?) \}")))
+            .ToArray();
+
+        // 10 steps and 7 pure checks, each one with a limit in (0, 30] (AD-20: the timeout of the job minus 30 minutes).
+        Assert.Equal(ExpectedSteps.Length + ExpectedPureChecks.Length, limits.Length);
+        foreach (var (name, limit) in limits)
+        {
+            Assert.True(limit.Success, $"the row {name} has no LimitMinutes.");
+            var minutes = double.Parse(limit.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(minutes is > 0 and <= 30, $"the limit of {name} is {minutes} min; it must be above 0 and at most 30.");
+        }
+
+        // The upper bound (the parameter) is at most the timeout of each workflow minus 30, and the limit of a step is the smaller of the row and the parameter.
+        var bound = double.Parse(Regex.Match(script, @"\[double\]\$StepTimeoutMinutes = (\d+(?:\.\d+)?),").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var workflow in new[] { "ci.yml", "release.yml" })
+        {
+            var text = File.ReadAllText(Path.Combine(FindRepoRoot(), ".github", "workflows", workflow));
+            var timeout = int.Parse(Regex.Match(text, @"(?m)^    timeout-minutes: (\d+)\s*$").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.True(bound <= timeout - 30, $"-StepTimeoutMinutes defaults to {bound}, but {workflow} has timeout-minutes {timeout}: the bound must be at most {timeout - 30} (AD-20).");
+            Assert.Equal(60, timeout);
+        }
+
+        Assert.Contains("$limitMinutes = [Math]::Min([double]$Step.LimitMinutes, $StepTimeoutMinutes)", script, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_gate_with_one_hung_step_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342()
+    {
+        // The rule of the plan of backlog-37: the time before the gate (54 s), the gate of the run (2206 s), the time that the hung step still takes up to its limit instead of its own time, and 15 s
+        // to stop the process tree. The worst step is the one with the most seconds between its limit and its time on the runner.
+        const double beforeGate = 54;
+        const double gate = 2206;
+        const double stopTree = 15;
+        var rows = StepLines().Concat(ReadScript().Split('\n').Where(line => line.Contains("[pscustomobject]@{ Check = '", StringComparison.Ordinal)))
+            .Select(line => (Name: Regex.Match(line, "(?:Name|Check) = '([^']+)'").Groups[1].Value, Limit: double.Parse(Regex.Match(line, @"LimitMinutes = (\d+(?:\.\d+)?) \}").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)))
+            .ToArray();
+
+        var extra = rows.Max(row => (row.Limit * 60) - RunnerSeconds.GetValueOrDefault(row.Name, 0));
+        var worst = beforeGate + gate + extra + stopTree;
+
+        // 3600 s is the timeout of the job (the other test keeps it at 60 min and the bound at most 30 min).
+        Assert.True(worst < 3600, $"one hung step would end the gate after {worst:0} s on the runner; the job has 3600 s.");
+    }
+
+    [Fact]
+    public void The_default_folder_of_logs_is_under_RUNNER_TEMP_on_a_runner_and_stays_in_TEMP_on_the_development_PC()
+    {
+        var script = ReadScript();
+
+        // Backlog-37 (AD-20, DW-416): the folder that ci.yml and release.yml upload (the rule Artifact of their tests reads the path runner.temp/mediastation-gate/<ref>).
+        Assert.Single(Regex.Matches(script, Regex.Escape("Join-Path $env:RUNNER_TEMP ('mediastation-gate\\' + $Ref)")));
+        Assert.Single(Regex.Matches(script, Regex.Escape("Join-Path ([System.IO.Path]::GetTempPath()) ('mediastation-briefs\\' + $Ref + '-gate')")));
+        var mainStart = script.IndexOf("\nif ($SelfTest) { exit (Invoke-SelfTest) }", StringComparison.Ordinal);
+        Assert.True(script.IndexOf("$env:RUNNER_TEMP", mainStart, StringComparison.Ordinal) > mainStart, "the default folder must be chosen in the main body, after the exit of -SelfTest.");
     }
 
     // The text of one function of the script: from its line to the line of the next function.

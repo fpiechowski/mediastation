@@ -208,6 +208,10 @@ It runs on a Windows runner, in this order:
 3. Sets up .NET (from `global.json`) and Node 24.
 4. Runs the gate: `./tools/run-gates.ps1 -Ref release`. The gate is `tools/run-gates.ps1`, the same script that `ci.yml` calls, and the
    same command repeats this step on a PC. The tests with the trait `Desktop` need a real desktop, so the gate leaves them out.
+   Each step of the gate has a time limit of its own (5 to 25 minutes): a step that hangs is stopped and reported as `FAIL <step>`.
+   When the job fails, is cancelled or reaches its time limit, the next step uploads the folder of the gate logs (the step logs, also
+   the partial log of a step that still runs, and the report) as the artifact `gate-logs-release-<attempt>`, kept for 7 days
+   (`actions/upload-artifact`, `if: failure() || cancelled()`). On the runner the folder is `runner.temp/mediastation-gate/release`.
 5. Builds the package with `tools/package.ps1 -Version <version> -OutDir artifacts`.
 6. Checks the package with `tools/check-release-package.ps1`.
 7. Publishes the release with `gh release create <tag> --verify-tag --title "MediaStation <version>" --generate-notes`, with two assets.
