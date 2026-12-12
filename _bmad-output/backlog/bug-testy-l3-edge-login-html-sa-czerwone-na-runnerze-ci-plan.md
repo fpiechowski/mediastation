@@ -3,7 +3,7 @@ title: 'Testy L3 login.html przesuwają zegar strony względem chwili zatrzymani
 type: bugfix
 ticket: '36'
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: '35b4ee526fd77659590cdd5a2db1308db819dc57'
 route: full
 route_source: pinned

@@ -12,7 +12,7 @@ risk: medium
 severity: P1
 tracker_id: "MED-146"
 remote: "nimbalyst://MED-146"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Testy L3 Edge `login.html` (termin 10 s zegara strony) i `watch-skip-intro.html` (`Page.navigate`) są czerwone na runnerze CI
