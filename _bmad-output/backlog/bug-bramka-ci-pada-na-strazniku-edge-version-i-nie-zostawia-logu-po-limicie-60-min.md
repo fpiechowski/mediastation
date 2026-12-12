@@ -12,7 +12,7 @@ risk: medium
 severity: P1
 tracker_id: "MED-148"
 remote: "nimbalyst://MED-148"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Bramka CI pada na strażniku `EDGE version` i nie zostawia logu po limicie 60 min
