@@ -3,7 +3,7 @@ title: 'Mapa pokrycia: pole run jako lista wywołań (schemat i test mapy)'
 type: feature
 ticket: '4'
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: 'd7b68e479a5b88827adfb165ebfd7495264a61f5'
 route: full
 route_source: pinned
@@ -80,10 +80,10 @@ Przypadki self-testu (`Kind = 'copy'`, pozycja `check-release-package#4`, chyba 
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/test-coverage-map.ps1` -- w `Get-ItemProblems` przyjmij `run` jako listę: pusta → `run must not be an empty list`; element nie-tekst, `$null` albo sam biały znak → `run element <n> must be a string that is not empty`; duplikat → `run has the call "<x>" twice`; inna wartość (nie tekst, nie lista) → `run must be a string or a list of strings`. W regule prefiksu (l.994-1001) sprawdź każdy element tekstowy listy: `run element <n> must start with tools/<check>.ps1`. Gałąź tekstu bez zmian. Zaktualizuj pomoc (l.14). -- AD-22 „Pole `run`”; teksty z I/O Matrix.
-- [ ] `tools/test-coverage-map.ps1` -- dodaj przypadki self-testu z I/O Matrix (12 nowych), każdy z `Text` i `Fail` jak istniejące `run-*`. -- dowód każdej reguły w 5.1 i 7, z przypadkiem ujemnym.
-- [ ] `tools/coverage-map.schema.md` -- wiersz `reason`: zdanie z AD-22 dosłownie; wiersz `run`: typ i reguła listy (niepusta, elementy niepuste, bez duplikatów, każdy element jak pojedyncze `run`, wynik pozycji to najgorszy z wywołań: `fail`, potem `could-not-run`, potem `not-applicable`, potem `pass`, AD-22); wiersz `schemaVersion`: reguła wersji z Design Notes. Plik zostaje ASCII bez BOM. -- W2 retro epic-luki-mapy; decyzja Epic Leada 2026-12-12 (auto).
-- [ ] Plan (ten plik) -- zapisz w `## Implementation Notes`: wynik grepów czytelników (Code Map) na końcowym commicie, liczby `MAP`, kroki bramki, czas bramki i listę przypadków `check-checks-module.ps1` z logu bramki (wspólny zakres epiki). -- wspólny zakres `tickets.toml`.
+- [x] `tools/test-coverage-map.ps1` -- w `Get-ItemProblems` przyjmij `run` jako listę: pusta → `run must not be an empty list`; element nie-tekst, `$null` albo sam biały znak → `run element <n> must be a string that is not empty`; duplikat → `run has the call "<x>" twice`; inna wartość (nie tekst, nie lista) → `run must be a string or a list of strings`. W regule prefiksu (l.994-1001) sprawdź każdy element tekstowy listy: `run element <n> must start with tools/<check>.ps1`. Gałąź tekstu bez zmian. Zaktualizuj pomoc (l.14). -- AD-22 „Pole `run`”; teksty z I/O Matrix.
+- [x] `tools/test-coverage-map.ps1` -- dodaj przypadki self-testu z I/O Matrix (12 nowych), każdy z `Text` i `Fail` jak istniejące `run-*`. -- dowód każdej reguły w 5.1 i 7, z przypadkiem ujemnym.
+- [x] `tools/coverage-map.schema.md` -- wiersz `reason`: zdanie z AD-22 dosłownie; wiersz `run`: typ i reguła listy (niepusta, elementy niepuste, bez duplikatów, każdy element jak pojedyncze `run`, wynik pozycji to najgorszy z wywołań: `fail`, potem `could-not-run`, potem `not-applicable`, potem `pass`, AD-22); wiersz `schemaVersion`: reguła wersji z Design Notes. Plik zostaje ASCII bez BOM. -- W2 retro epic-luki-mapy; decyzja Epic Leada 2026-12-12 (auto).
+- [x] Plan (ten plik) -- zapisz w `## Implementation Notes`: wynik grepów czytelników (Code Map) na końcowym commicie, liczby `MAP`, kroki bramki, czas bramki i listę przypadków `check-checks-module.ps1` z logu bramki (wspólny zakres epiki). -- wspólny zakres `tickets.toml`.
 
 **Acceptance Criteria:**
 - Given mapa repo bez zmian, when bramka biegnie na gałęzi, then jej raport ma `GATE PASS` i `MAP covered=33 live-only=252 gap=0` (te same liczby co na bazie).
@@ -92,6 +92,24 @@ Przypadki self-testu (`Kind = 'copy'`, pozycja `check-release-package#4`, chyba 
 - Given `dotnet test MediaStation.slnx --filter "Category!=Desktop"`, when biegnie, then jest zielony, w tym `CoverageMapTestScriptTests` (self-test w obu edycjach i ASCII skryptu).
 
 ## Implementation Notes
+
+Maszyna ALDER (2026-12-12), baza `d7b68e479a5b88827adfb165ebfd7495264a61f5`. Commity: `368c1c7f` (kod i schemat), `ed8b35bc` (poprawka z przeglądu: licznik pozycji i przypadek `run-list-keeps-item-numbers`, wpis Review Triage Log), `32c84dc9` (DW-NEW-6.4-1), `e8a2d8dd` (ostatni commit przed bramką; kod i schemat bez zmian od `ed8b35bc`).
+
+**Zmiany.**
+- `tools/test-coverage-map.ps1`: `Get-ItemProblems` przyjmuje `run` jako tekst (bez zmian) albo listę (pusta, element nie-tekst/pusty/`$null`, duplikat ordynalny przez `HashSet[string]` z `StringComparer.Ordinal`); inna wartość to `run must be a string or a list of strings`. Reguła prefiksu w `Get-CoverageMapReport` biegnie dla każdego elementu tekstowego listy (`run element <n> must start with tools/<check>.ps1`, n od 1; licznik `$callPosition`, osobny od licznika pozycji mapy). Pomoc skryptu ma nową linię o liście. 13 nowych przypadków self-testu (12 z I/O Matrix i `run-list-keeps-item-numbers`): 142 → 155 przypadków w obu edycjach.
+- `tools/coverage-map.schema.md`: wiersz `reason` ma zdanie AD-22 dosłownie (1 trafienie); wiersz `run` ma typ `string or list of strings` i regułę listy z wynikiem najgorszym (AD-22); wiersz `schemaVersion` ma regułę wersji z Design Notes (wartość `1`).
+
+**Decyzja (auto).** `schemaVersion` zostaje 1 (Design Notes). Powód zapisany w schemacie; czytelnicy poniżej.
+
+**Czytelnicy `run` (grep na końcowym commicie).** `Select-String '\.run\b'` w `tools/`, `tests/`, `web/`, `src/` (`*.ps1 *.psm1 *.cs *.mjs *.ts`, bez `node_modules`, `bin`, `obj`): pole `run` pozycji mapy czyta tylko `tools/test-coverage-map.ps1` (`Get-ItemProblems` i reguła prefiksu w `Get-CoverageMapReport`; reszta trafień to przypadki self-testu tego pliku). `Get-MapExclusions` (`tools/check-netflix-dpad/verdict.ps1`) czyta `id` i `excluded`; `CoverageMapTestScriptTests.cs` czyta `tests`. Czytelnika w Node nie ma. `tools/live-run.ps1` nie istnieje (wpis 6).
+
+**Kto czyta `tools/coverage-map.schema.md`.** Żaden test ani krok bramki; nazywa go tylko pomoc `tools/test-coverage-map.ps1`. Zdanie i ASCII sprawdzają komendy z `## Verification`.
+
+**Przegląd.** 4 soczewki (blind-hunter, edge-case-hunter, verification-gap, intent-alignment), jeden bieg: 1 poprawka (patch, medium: kolizja licznika `$position`), reszta odrzucona z powodem w `## Review Triage Log`. `followup_review_recommended: false` (zero poprawek `high`, jedna `medium`).
+
+**Czerwony test spoza zmiany.** Bieg 2 `dotnet test` miał jeden czerwony test, `RunGatesSelfTestPart3Tests.The_part_of_the_self_test_of_the_gate_exits_0_and_runs_each_of_its_cases_once` (przypadek `step-timeout`, plik wyjścia zajęty przez inny proces; `tools/run-gates.ps1` nie jest zmieniony przez ten bilet). Wpis `DW-NEW-6.4-1` (severity low, poza `deferred` planu zgodnie z regułą: tylko `medium` i `high`), potem bieg 3 na tym samym kodzie: zielony.
+
+**Bramka (`tools/run-gates.ps1`, commit `e8a2d8dd`).** `GATE PASS`; log `%TEMP%\mediastation-briefs\6.4-dev-gate.log`. Suma kroków 1186 s, plus czekanie na mutex bramki (inny bieg go trzymał). Linie: `DOTNET passed=6417 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3807`, `vitest passed=2476`, `vitest-edge passed=111`, `node passed=131`, `selftest passed=5138`, `check passed=1454 failed=0 skipped=16`; `MAP covered=33 live-only=252 gap=0`. Kroki (wszystkie PASS): dotnet-test, dotnet-list-desktop, npm-ci, npm-contracts, npm-build-shell, npm-typecheck, npm-test, npm-test-edge, selftests, check-checks-module [5.1] i [7], check-run-entries, check-dpad-verdict, check-watch-keys-prompt, check-dpad-title-steps, check-dpad-login-step, check-log-append (każdy [5.1] i [7]), coverage-map. Log bramki ma tylko linie kroków, bez listy przypadków `check-checks-module.ps1` (lista przypadków jest w jego własnym biegu; w bramce `check` passed=1454 skipped=16).
 
 ## Plan Change Log
 
@@ -129,6 +147,14 @@ Przypadki self-testu (`Kind = 'copy'`, pozycja `check-release-package#4`, chyba 
 - `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- expected: zielone; cały wynik w pliku logu, ścieżka i nazwy czerwonych testów w `## Implementation Notes`.
 - `tools/run-gates.ps1` (w tle, limit co najmniej 45 min; ok. 1200 s na ALDER plus czekanie na mutex bramki) -- expected: ostatnia linia `GATE PASS`, linia `MAP covered=33 live-only=252 gap=0`.
 
+**Command record** (ALDER, 2026-12-12; kod i schemat bez zmian od `ed8b35bc`):
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/test-coverage-map.ps1 -SelfTest` (5.1) -- exit 0, `SELFTEST PASS: 155 cases`, na `ed8b35bc`.
+- `pwsh -NoProfile -File tools/test-coverage-map.ps1 -SelfTest` (7) -- exit 0, `SELFTEST PASS: 155 cases`, na `ed8b35bc`. Przypadek `run-list-keeps-item-numbers` jest czerwony ze starą nazwą licznika (sprawdzone w kopii roboczej, potem przywrócone).
+- `Select-String ... -SimpleMatch` zdania AD-22 w schemacie -- `1`; trafiona linia to wiersz `reason`.
+- BOM i bajty > 0x7F: `tools/coverage-map.schema.md bom=False nonascii=0`, `tools/test-coverage-map.ps1 bom=False nonascii=0`.
+- `git diff --stat d7b68e47 -- tools/coverage-map.json` -- pusto.
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- bieg 1 (przed poprawką z przeglądu, zastąpiony): exit 0, `%TEMP%\mediastation-briefs\6.4-dev-test-1.log`. Bieg 2 (`ed8b35bc`): exit 2, 1 czerwony z 6417: `RunGatesSelfTestPart3Tests.The_part_of_the_self_test_of_the_gate_exits_0_and_runs_each_of_its_cases_once` (DW-NEW-6.4-1), `%TEMP%\mediastation-briefs\6.4-dev-test-2.log`. Bieg 3 (`32c84dc9`, ten sam kod): exit 0, total 6417, failed 0, `%TEMP%\mediastation-briefs\6.4-dev-test-3.log`.
+- `tools/run-gates.ps1` (w tle, limit 55 min) na `e8a2d8dd` -- `GATE PASS`, `MAP covered=33 live-only=252 gap=0`.
 **Live (not-applicable: live checks off):**
 - Brak pozycji żywej w tym bilecie: zmiana dotyczy tylko schematu i testu mapy; skrypt biegu, który czyta listę `run`, powstaje we wpisie 6. Każda pozycja żywa: `not-applicable`, powód `live checks off`.
 </content>
@@ -136,4 +162,18 @@ Przypadki self-testu (`Kind = 'copy'`, pozycja `check-release-package#4`, chyba 
 
 ## Auto Run Result
 
-Etap plan (bmad-build-auto, route `full`, „Halt after planning.”), maszyna ALDER (2026-12-12), baza `d7b68e479a5b88827adfb165ebfd7495264a61f5` (`git merge-base --is-ancestor d7b68e47 HEAD` = 0, drzewo czyste). Plan przeszedł bramkę READY FOR DEVELOPMENT; zatrzymanie po planowaniu. Kod nie zmieniony. Testy nie uruchamiane w tym etapie (jedyny bieg: `pwsh -NoProfile -File tools/test-coverage-map.ps1` bez `-InventoryDir` na odczyt linii `MAP covered=33 live-only=252 gap=0`; kod 1 z powodu braku inwentarza, zgodnie z oczekiwaniem). Decyzje (auto): `schemaVersion` zostaje 1 (Design Notes); teksty linii `FAIL` dla listy ustalone w I/O Matrix.
+Etap dev (bmad-build-auto, route `full`, review `thorough`), maszyna ALDER (2026-12-12), baza `d7b68e479a5b88827adfb165ebfd7495264a61f5`. Status: `built`.
+
+**Zmiana.** Pole `run` pozycji mapy pokrycia przyjmuje tekst albo niepustą listę tekstów (bez duplikatów, każdy element z regułą prefiksu pojedynczego `run`) w schemacie i w teście mapy; wiersz `reason` ma zdanie AD-22 dosłownie; `schemaVersion` zostaje 1 (decyzja (auto) w Design Notes).
+
+**Pliki.**
+- `tools/test-coverage-map.ps1` -- reguły listy w `Get-ItemProblems`, reguła prefiksu na element, pomoc, 13 nowych przypadków self-testu (155 w sumie).
+- `tools/coverage-map.schema.md` -- wiersze `reason`, `run`, `schemaVersion`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- `DW-NEW-6.4-1` (flaky samotest bramki `step-timeout`, low).
+- ten plan -- Implementation Notes, Review Triage Log, zapis weryfikacji.
+
+**Przegląd.** 12 znalezisk z 4 soczewek: poprawki 1 (medium, kolizja licznika `$position`; naprawiona i z przypadkiem `run-list-keeps-item-numbers`), odroczone 0, odrzucone 11 z powodem w `## Review Triage Log`. Zalecenie przeglądu następnego: `false` (poprawki: `high` 0, `medium` 1).
+
+**Weryfikacja.** Self-test w 5.1 i 7: `SELFTEST PASS: 155 cases`. `dotnet test --filter "Category!=Desktop"`: bieg 3 zielony (6417/6417); bieg 2 miał 1 czerwony poza zmianą (DW-NEW-6.4-1). Bramka: `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `DOTNET passed=6417`. Pozycje żywe: `not-applicable`, powód `live checks off`. Szczegóły w `## Implementation Notes` i `## Verification`.
+
+**Ryzyka resztkowe.** Reguła „wynik pozycji to najgorszy z wywołań” jest tylko tekstem schematu; skrypt biegu (wpis 6) ją wykona. Żadna pozycja mapy nie ma jeszcze listy (wpis 5).
