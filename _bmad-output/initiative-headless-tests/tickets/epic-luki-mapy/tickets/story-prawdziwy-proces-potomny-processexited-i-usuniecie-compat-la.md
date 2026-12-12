@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-97"
 remote: "nimbalyst://MED-97"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Prawdziwy proces potomny: ProcessExited i usunięcie __COMPAT_LAYER
