@@ -3,7 +3,7 @@ title: 'Checki playback, pause, screens i osk-netflix: tekst zatrzymania na pow�
 type: refactor
 ticket: 3
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: '31131898f3b3bcd3f22e728289bbdc08613240ec'
 route: full
 route_source: pinned
@@ -231,4 +231,11 @@ Dev #1 (stopped when the machine slept, no handoff) wrote the code in `624233bb`
 
 ## Auto Run Result
 
-Etap dev #2 `bmad-build-auto` (`epic-zywy-bieg-raz-na-epike/6.3 full`), maszyna ALDER, 2026-12-12. Status: `built`. Kod z dev #1 (`624233bb`, `7e0d2697`) sprawdzony w diffie względem `31131898`, bez zmian w kodzie. Wszystkie komendy z `## Verification` mają kod 0 (`check-*` w 7 i 5.1, `git grep` pusty), bieg bazy `31131898` potwierdza, że żaden przypadek bazy nie zniknął, pięć mutacji jest czerwonych i cofniętych, `GATE PASS` (`DOTNET passed=6417 failed=0`, `MAP covered=33 live-only=252 gap=0`). Pozycje żywe: `not-applicable`, powód `live checks off`. Zadania zaznaczone, `deferred: []`. Rekord w `## Implementation Notes` i `## Verification`; lista tekstów bez wiersza dla 6.22 w Implementation Notes.
+Etap dev #2 `bmad-build-auto` (`epic-zywy-bieg-raz-na-epike/6.3 full`), maszyna ALDER, 2026-12-12. Status: `built`. Kod z dev #1 (`624233bb`, `7e0d2697`); dev #2 nie zmienił kodu. Ten blok zastępuje blok etapu planu (`ready-for-dev`).
+
+- **Zmiana:** pause, screens, playback i osk-netflix biorą wynik i powód tekstu zatrzymania z `Get-StopReason`; krok bez wyniku drukuje `Write-UnfinishedSteps`. Porażka produktu (`no cards within`, `no pageHello within`) daje `FAIL`, limit i brak sesji dają `COULD-NOT-RUN limit` / `no-session`. Kopie reguły (`Get-NetflixStepReason`, blok `$code` osk) usunięte; reguła AST `stop-reason-copies` z przypadkiem ujemnym `stop-reason-copies-rule` pilnuje. DW-450 `done`, DW-452 z linią Update.
+- **Pliki:** `tools/check-netflix-pause.ps1`, `check-netflix-screens.ps1`, `check-netflix-playback.ps1`, `check-osk-netflix.ps1` (kod, nagłówki, self-testy), `check-run-entries.ps1` (oczekiwania `osk-steps/`, `entry/`), `check-checks-module.ps1` (`playback-steps:`, `stop-reason-copies`, `stop-reason-copies-rule`), `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-450, DW-452).
+- **Przegląd (thorough, 4 soczewki, 28 ustaleń):** high 0, medium 0, low 17, false 11. Poprawek: 0. Odroczone: 0. Odrzucone: wszystkie 28, każde z powodem w `## Review Triage Log` (najczęstsze: wąski detektor reguły to sprawa poza trzema kształtami z intencji, FAIL przy VERDICT not applicable to decyzja 5, kopia w `Get-SuperviseStepReason` opisana w DW-452).
+- **Zalecenie przeglądu niezależnego:** `followup_review_recommended: false` (zero poprawek).
+- **Weryfikacja:** wszystkie komendy z `## Verification` z kodem 0 (`check-*` w PowerShell 7 i 5.1), `git grep` pusty, nazwy przypadków bazy `31131898` ⊂ nazwy gałęzi, pięć mutacji czerwonych i cofniętych, `GATE PASS` (`DOTNET passed=6417 failed=0`, `MAP covered=33 live-only=252 gap=0`) na kodzie `7e0d2697`. Pozycje żywe: `not-applicable`, powód `live checks off`. Rekord w `## Verification` i `## Implementation Notes`.
+- **Ryzyka resztkowe:** teksty bez wiersza w `Get-StopReason` dają `FAIL` przy `VERDICT not applicable` do czasu 6.22 (lista w Implementation Notes); detektor `stop-reason-copies` zna trzy kształty kopii (`StartsWith` ze stałą, nazwa funkcji, `NOT-APPLICABLE` bez powodu) i nie obejmuje `check-supervise.ps1`.
