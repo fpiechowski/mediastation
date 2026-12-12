@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-114"
 remote: "nimbalyst://MED-114"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Mapa pokrycia: pole run jako lista wywołań (schemat i test mapy)
