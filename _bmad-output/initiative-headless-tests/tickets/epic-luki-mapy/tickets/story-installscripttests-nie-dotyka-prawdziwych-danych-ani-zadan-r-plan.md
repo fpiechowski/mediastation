@@ -3,14 +3,14 @@ title: 'InstallScriptTests nie dotyka prawdziwych danych ani zadań (retro R2)'
 type: chore
 ticket: '10'
 created: '2026-12-12'
-status: in-progress
+status: in-review
 baseline_revision: 'b6d169c7f55849a7e506fd1a9a5ff86c690c5a77'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -91,9 +91,45 @@ Maszyna planu: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/
 
 ## Implementation Notes
 
+Etap dev (2026-12-12, ALDER `B760 Pro RS/D4`; baza `b6d169c7`; commity kodu `72a12df2`, `6dd14881`). Zmienione pliki: `tests/MediaStation.Core.Tests/InstallScriptTests.cs`, `tools/coverage-map.json` (tylko `reason` sześciu pozycji, sześć linii), ten plan. `src/`, `tools/install.ps1`, `tools/check-*.ps1`, `tools/run-gates.ps1`, `tools/test-coverage-map.ps1`: bez zmian.
+
+- (a) `SnapshotTree`/`CompareTrees`/`RealRoots` jako `internal static` w klasie testu. `Scene.Install` robi migawkę obu korzeni przed `Start` i porównuje po końcu procesu, przed asercjami biegu; `Start` to dawne ciało `Install`. Stare `SnapshotRealDataRoot`/`AssertRealDataRootUnchanged` i ich wywołania usunięte. Klucze migawki używają `/` jako separatora (wynik niezależny od platformy). Brak korzenia daje pustą migawkę, więc jego powstanie to `added .`.
+- (b) Sterownik: `$module` z `Get-Command -Module ScheduledTasks -ErrorAction SilentlyContinue` (przed definicjami zaślepek; puste albo bez któregoś z pięciu → `STUB GUARD` i kod 99), jeden literał `$deny`, `Set-Item -LiteralPath "function:script:$n"` dla reszty modułu, `schtasks`, `schtasks.exe`. Pętla strażnika sprawdza wszystkie te nazwy i `ScriptBlock.File` = plik sterownika: `Set-Item` zachowuje `ScriptBlock.File` w obu hostach (testy zielone w `pwsh` i `powershell`), więc zapasowa kontrola tożsamości bloku nie była potrzebna.
+- (c) Nowy `[Theory]` z 8 wierszami (nie 6, patrz review): `pwsh`/`powershell` × `Start-ScheduledTask`, `Unregister-ScheduledTask`, `schtasks`, `schtasks.exe`. Kopia `install.ps1` w `<scena>\install-script-copy\install.ps1` (ten sam bajtowo plik z jedną linią więcej po jedynej linii z `Register-ScheduledTask -TaskName $TaskName`; asercje: dokładnie jedna kotwica, kopia różna od oryginału). `install.ps1` jest czystym ASCII bez BOM, więc odczyt i zapis jako UTF-8 zachowują bajty.
+- (d) Nowy `[Fact]` `The_tree_snapshot_sees_added_removed_and_changed_entries` na folderze tymczasowym.
+- Liczba testów: 17 passed (8 dzisiejszych + 8 + 1), nie 15 jak w AC 1: review dodał dwa wiersze `schtasks.exe` (trzy wiersze `patch` w `## Review Triage Log`). Różnica od AC 1 jest świadoma; mutacja M3 daje przez to 8 czerwonych wierszy zamiast 6.
+- Uwaga dla Ticket Leada: strażnik porównuje całe drzewo obu prawdziwych korzeni (Design Notes, drugie ustalenie). Działająca aplikacja MediaStation tego samego użytkownika, która pisze logi do `%LOCALAPPDATA%\MediaStation`, da czerwień tych testów z listą zmienionych wpisów. Na ALDER drzewo nie zmieniło się podczas pracy (migawka PowerShell przed i po biegu z AC 1: równa).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-12 — Review pass
+- verdicts: 23 findings — high 0, medium 0, low 21, false 2, maybe-false 0
+- findings:
+  - `[low]` `[reject]` (blind) Porównanie prawdziwych korzeni może dać czerwień z powodu zapisu przez inny proces (aplikacja, równoległa klasa testów) — decyzja planu (Design Notes, drugie ustalenie): czerwień z nazwanym wpisem jest lepsza niż cichy wyciek; `LocalApplicationData` dotyka w repo tylko `CompositionRoot.cs` (inni lensi to sprawdzili), a drzewo na ALDER nie zmieniło się podczas pracy; poprawka (lista wyjątków) przeczy intencji „porównana po biegu”. Uwaga w handoffie.
+  - `[low]` `[reject]` (blind) Brak testu negatywnego dla `Install` (wyciek) — M1 i M1b (jednorazowe, w `## Verification`) pokazują czerwień obu korzeni z nazwą wpisu; stały test nie może pisać do prawdziwych danych (Design Notes, czwarte ustalenie); poprawka wymaga nowego helpera i zmiany liczby testów ponad plan.
+  - `[low]` `[reject]` (blind) Strażnik omija wywołania z pełną ścieżką, `ScheduledTasks\Start-ScheduledTask`, `Start-Process schtasks`, CIM, COM — intencja (b) nazywa polecenia modułu i `schtasks`; reszta poza zakresem, komentarz klasy mówi dokładnie to, co robi kod.
+  - `[low]` `[patch]` (blind) Test (c) próbkuje trzy nazwy, bez `schtasks.exe` — poprawka: dwa wiersze `schtasks.exe` (zob. wiersz gap 2); zgrupowane z wierszami edge 5 i gap 2.
+  - `[low]` `[reject]` (blind) Dwie ścieżki `exit 99` sterownika („moduł bez polecenia”, „nie funkcja sterownika”) bez testu — nie do wywołania bez zmiany modułu systemowego; kod głośno kończy się na sytuacji, której nikt nie pokazał.
+  - `[low]` `[reject]` (blind) Test kopii zależy od układu `install.ps1` (kotwica, `$PSScriptRoot`, `$TaskName`) — kotwica ma asercję „dokładnie jedna”, `install.ps1` nie używa `$PSScriptRoot` (przeczytane), `$TaskName` to parametr skryptu; zmiana układu daje głośną czerwień.
+  - `[low]` `[reject]` (blind) Komunikat wycieku bez wyjścia biegu — komunikat ma korzeń i listę wpisów (to jest dowód); format zapisany w M1; dopisanie wyjścia to poprawka kosmetyczna.
+  - `[low]` `[reject]` (blind) Zakres prawdziwych miejsc wąski (APPDATA, rejestr), powielona stała `Programs\MediaStation` — intencja nazywa dwa korzenie; stała jest sprawdzana zielonym biegiem i M1b (prawdziwy korzeń `Programs\MediaStation` daje `added .`).
+  - `[low]` `[reject]` (blind) Mapa: nowe testy poza `tests`, to samo zdanie w pięciu `reason`, wzmianka o strażniku przy pozycjach z innym tematem — plan i intencja: nazwy w mapie bez zmian, nowe testy nie idą do mapy, zmienia się tylko `reason`; każdy test z pozycji przechodzi przez sterownik ze strażnikiem.
+  - `[low]` `[reject]` (blind) Koszt i skrajne przypadki migawki (junction, ACL, plik otwarty przez inny proces) — migawka ok. 40 ms na ALDER, 2 × 17 biegów; `IgnoreInaccessible = false` głośno kończy test (zamierzone, w komentarzu).
+  - `[low]` `[reject]` (edge) To samo co pierwszy wiersz blind (zapis przez inny proces) — jak wyżej.
+  - `[false]` `[reject]` (edge) `FileNotFound`/`UnauthorizedAccess` między `EnumerateFileSystemInfos` a `file.Length` — `FileInfo` z wyliczania niesie dane z `FindNextFile` (rozmiar i czas z pamięci podręcznej), `Length` nie robi nowego I/O; folder nieczytelny kończy test głośno z nazwą (zamierzone).
+  - `[low]` `[reject]` (edge) Czerwień z timeoutu pomija strażnik korzeni — `Start` rzuca z komunikatem o timeoucie; drugi komunikat zasłoniłby pierwszy; poprawka dodaje gałąź.
+  - `[low]` `[reject]` (edge) To samo co trzeci wiersz blind (obejścia strażnika) — jak wyżej.
+  - `[low]` `[patch]` (edge) 14 nazw odrzucanych, test próbkuje 3: brakuje `schtasks.exe` i innych nazw modułu — poprawka: wiersze `schtasks.exe` (commit `6dd14881`); pozostałe nazwy idą tą samą ścieżką `$denied` co `Start-`/`Unregister-`, więc kolejne wiersze nic nie dodają.
+  - `[low]` `[reject]` (edge) Kotwica na pierwszej linii instrukcji z backtickiem — dziś jednolinijkowa (`install.ps1:161`); zmiana układu daje błąd parsowania i kod 1 zamiast 99: głośna czerwień.
+  - `[false]` `[reject]` (edge) Zapis kopii różni się od oryginału poza dodaną linią (kodowanie) — `install.ps1` ma 0 bajtów powyżej 127, bez BOM; odczyt i zapis UTF-8 zachowują bajty (sprawdzone).
+  - `[low]` `[reject]` (edge) Pętla strażnika bierze `Select-Object -First 1` zamiast `-All` — funkcja ma pierwszeństwo przed aplikacją i cmdletem w rozwiązywaniu nazw; pierwszy wynik to ten, który wywoła `install.ps1`.
+  - `[low]` `[reject]` (gap 1) Okablowanie strażnika korzeni (`RealRoots`, pętla w `Install`) bez testu, który je uruchamia na zmianie — jak wiersz „Brak testu negatywnego” (blind): M1 i M1b zapisane w planie.
+  - `[low]` `[patch]` (gap 2) `schtasks.exe` zabroniony, ale żaden test go nie woła — poprawka: dwa wiersze `schtasks.exe` w `[Theory]` (`pwsh`, `powershell`); 17 passed, `5.10-dev-test-2.log`; M3 powtórzona: 8 czerwonych wierszy, w tym `schtasks.exe` z kodem 0.
+  - `[low]` `[reject]` (gap, inne) Działająca aplikacja może dać czerwień — jak pierwszy wiersz.
+  - `[low]` `[reject]` (gap, inne) `IgnoreInaccessible = false` i koszt dwóch przejść drzewa na bieg — jak wiersz o koszcie migawki.
+  - `[low]` `[reject]` (intent) Verify (1) wykonane jako mutacja zapisana w planie, nie jako stały test — zgodne z Design Notes (czwarte ustalenie) i z intencją: verify (1) mówi „mutacja ... daje czerwony test (nazwa testu i komunikat asercji w planie)”.
 
 ## Design Notes
 
