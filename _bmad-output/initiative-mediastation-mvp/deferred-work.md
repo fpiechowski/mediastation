@@ -4478,7 +4478,7 @@ reason: GitHub kończy job po 60 min, zanim bramka sama zatrzyma krok po 60 min 
 owner: epic-bramka-i-ci (Epic Lead decyduje po pierwszym biegu `ci.yml` w odbiorze)
 status: open
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Czas bramki”, „Zmiany CI po pierwszym biegu na GitHubie”) daje regułę: skrypt ma jeden budżet całego biegu (seed: `-GateBudgetMinutes`, wartość domyślna w skrypcie); po budżecie każdy następny krok to FAIL z powodem `gate budget`, a raport i `GATE FAIL` skrypt pisze zawsze. `timeout-minutes` w `ci.yml` to budżet plus 10 min, a w `release.yml` budżet plus czas paczki i publikacji plus 10 min; testy workflowów czytają budżet ze skryptu. Do budżetu domyślny `-StepTimeoutMinutes` to najwyżej `timeout-minutes` minus 30. Workflowy dalej przekazują tylko `-Ref`, więc nic nie idzie przez parametr w `GateCall`. Wartość budżetu ustala ticket po U1, bez nowej decyzji architektury. Status i właściciel bez zmian.
-Update 2026-12-12 (auto), Dev backlog-37, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zawężone przez backlog-37. Każdy krok bramki ma własny limit (5 do 25 min, najwyżej `-StepTimeoutMinutes`, który domyślnie jest 30 = `timeout-minutes` minus 30), więc jeden zawieszony krok daje `FAIL <krok>` z nazwą i raport przed limitem joba (na runnerze z biegu 48989339342 najwyżej ok. 51 min). Wpis zostaje `open` dla budżetu całej bramki (`-GateBudgetMinutes`) i `timeout-minutes` = budżet plus 10: dwa zawieszone kroki (`selftests` i `dotnet-test`) dają ok. 62,1 min i nie mieszczą się w 60 min (zob. DW-NEW-backlog-37-1).
+Update 2026-12-12 (auto), Dev backlog-37, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zawężone przez backlog-37. Każdy krok bramki ma własny limit (5 do 25 min, najwyżej `-StepTimeoutMinutes`, który domyślnie jest 30 = `timeout-minutes` minus 30), więc jeden zawieszony krok daje `FAIL <krok>` z nazwą i raport przed limitem joba (na runnerze z biegu 48989339342 najwyżej ok. 51 min). Wpis zostaje `open` dla budżetu całej bramki (`-GateBudgetMinutes`) i `timeout-minutes` = budżet plus 10: dwa zawieszone kroki (`selftests` i `dotnet-test`) dają ok. 62,1 min i nie mieszczą się w 60 min (zob. DW-493).
 
 ### DW-411: Testy `MediaStation.App.Tests` bez cechy `Desktop`, które tworzą obiekty Win32 (okno message-only, `RegisterPowerSettingNotification`, `SystemEvents`), biegną w `ci.yml` na `windows-latest` i, od ticketu 2.9 (`94dfe47`), także w `release.yml`.
 origin: niezależny review ticketu 2.8, 2026-12-03 (auto), Review 2.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5218,7 +5218,7 @@ reason: Log `6.4-dev-test-2.log`: `FAIL selftest step-timeout: exit 1 ... 'run-g
 owner: backlog
 status: open
 
-### DW-NEW-backlog-37-1: Dwa zawieszone kroki bramki (`selftests` i `dotnet-test`) kończą bramkę po ok. 62,1 min na runnerze GitHub, czyli po limicie joba (60 min); bez budżetu całej bramki nie ma raportu ani `GATE FAIL` w tym przypadku.
+### DW-493: Dwa zawieszone kroki bramki (`selftests` i `dotnet-test`) kończą bramkę po ok. 62,1 min na runnerze GitHub, czyli po limicie joba (60 min); bez budżetu całej bramki nie ma raportu ani `GATE FAIL` w tym przypadku.
 origin: Dev backlog-37, 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1` (kolumna `LimitMinutes` tabel `$stepTable` i `$pureCheckTable`, `-StepTimeoutMinutes`), `.github/workflows/ci.yml` i `release.yml` (`timeout-minutes: 60`)
 source_spec: `_bmad-output/backlog/bug-bramka-ci-pada-na-strazniku-edge-version-i-nie-zostawia-logu-po-limicie-60-min.md`, Notes (budżet bramki i `timeout-minutes` to decyzja Program Lead, DW-410 zostaje); plan tego ticketu, Design Notes, "Limity kroków"
@@ -5228,7 +5228,7 @@ reason: Limity kroków (ticket backlog-37) pilnują jednego zawieszonego kroku. 
 owner: Program Lead (decyzja o budżecie bramki i `timeout-minutes`, DW-410)
 status: open
 
-### DW-NEW-backlog-37-2: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` jest czerwony w bramce, gdy maszyna jest obciążona: granica `watch.Elapsed < 2 s` mierzy czas ścienny.
+### DW-494: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` jest czerwony w bramce, gdy maszyna jest obciążona: granica `watch.Elapsed < 2 s` mierzy czas ścienny.
 origin: Dev backlog-37, 2026-12-12 (auto), pierwszy bieg bramki `-Ref backlog-37` (log `%TEMP%\mediastation-briefs\backlog-37-dev-gate.log`, krok `dotnet-test`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/TestWaitTests.cs:69` (`Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}")`; ten sam wzorzec w liniach 36, 47, 84)
 source_spec: DW-485 (ta sama granica `watch.Elapsed < 2 s` w `TestWaitTests`, `severity: low`, `owner: backlog`)

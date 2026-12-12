@@ -17,14 +17,14 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-37-1: dwa zawieszone kroki bramki (selftests i dotnet-test) kończą bramkę po ok. 62,1 min na runnerze GitHub, po limicie joba 60 min; bez budżetu całej bramki nie ma wtedy raportu ani GATE FAIL.
+      DW-493: dwa zawieszone kroki bramki (selftests i dotnet-test) kończą bramkę po ok. 62,1 min na runnerze GitHub, po limicie joba 60 min; bez budżetu całej bramki nie ma wtedy raportu ani GATE FAIL.
     evidence: |-
       Czasy kroków próby 2 biegu 48989339342: przed bramką 54 s, bramka 2206 s; zawieszony selftests dodaje 793 s, dotnet-test 642 s, plus ok. 15 s na zatrzymanie drzewa każdy: 3068 s (51,1 min) dla jednego kroku, 3725 s (62,1 min) dla dwóch. Test A_gate_with_one_hung_step_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342 pilnuje przypadku jednego kroku.
     location: >-
       tools/run-gates.ps1 (LimitMinutes, -StepTimeoutMinutes), .github/workflows/ci.yml i release.yml (timeout-minutes: 60)
     severity: medium
   - summary: >-
-      DW-NEW-backlog-37-2: TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit jest czerwony przy obciążonej maszynie, bo asercja ogranicza czas ścienny do 2 s.
+      DW-494: TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit jest czerwony przy obciążonej maszynie, bo asercja ogranicza czas ścienny do 2 s.
     evidence: |-
       Bieg 1 bramki: took 00:00:02.3490946, 6438 z 6439 testów zielonych; bieg 2 na tym samym kodzie: 6439 z 6439. Ticket nie dotyka TestWait*. Zob. też DW-485 (low).
     location: >-
@@ -128,7 +128,7 @@ Maszyna dev: ALDER (płyta B760 Pro RS/D4, Windows 11 Home), 2026-12-12. Kod w c
 
 **Testy xUnit (szybka pętla).** `dotnet test ... --filter "Category!=Desktop&(FullyQualifiedName~CiWorkflowTests|FullyQualifiedName~ReleaseWorkflowTests|FullyQualifiedName~RunGatesScriptTests)"` na kodzie z commitu: 168 testów, 0 czerwonych, exit 0 (`backlog-37-dev-test-1.log`). Pierwszy bieg miał jedną czerwień własnego oczekiwania (`artifact-extra-key`, tekst komunikatu), poprawioną w teście przed commitem. Pełny `dotnet test --filter "Category!=Desktop"` to krok `dotnet-test` bramki (poniżej; logi `backlog-37-dev-test-1-gate-run1.log` i `backlog-37-gate\dotnet-test.log`).
 
-**Bramka, bieg 1** (`pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-37`, log `backlog-37-dev-gate.log`, kod roboczy ten sam co w `b60f31dc` poza plikiem `deferred-work.md` i tym planem): `FAIL dotnet-test 152.9 s`, jedyna czerwień: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:02.3490946` (asercja czasu ściennego `< 2 s`, `TestWaitTests.cs:69`); `DOTNET passed=6438 failed=1`, wszystkie inne kroki PASS, `GATE FAIL`. Przyczyna poza kodem ticketu (ticket nie dotyka `TestWait*`; test przechodzi w szybkiej pętli i w biegu 2). Zgodnie z zasadą bramki: najpierw wpis `DW-NEW-backlog-37-2` (medium), commit po ścieżkach (`b60f31dc`), potem drugi bieg na tym samym kodzie.
+**Bramka, bieg 1** (`pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-37`, log `backlog-37-dev-gate.log`, kod roboczy ten sam co w `b60f31dc` poza plikiem `deferred-work.md` i tym planem): `FAIL dotnet-test 152.9 s`, jedyna czerwień: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:02.3490946` (asercja czasu ściennego `< 2 s`, `TestWaitTests.cs:69`); `DOTNET passed=6438 failed=1`, wszystkie inne kroki PASS, `GATE FAIL`. Przyczyna poza kodem ticketu (ticket nie dotyka `TestWait*`; test przechodzi w szybkiej pętli i w biegu 2). Zgodnie z zasadą bramki: najpierw wpis `DW-494` (medium), commit po ścieżkach (`b60f31dc`), potem drugi bieg na tym samym kodzie.
 
 **Bramka, bieg 2** (te same polecenie i kod, log `backlog-37-dev-gate-2.log`): `GATE PASS`, exit 0. `DOTNET passed=6439 failed=0 skipped=0 desktopExcluded=110`, `RUNNER dotnet passed=3812`, `vitest passed=2476`, `vitest-edge passed=112 failed=0`, `node passed=131`, `selftest passed=5138`, `check passed=1468 failed=0 skipped=16`, `CHECKS runs=14 failed=0`, `EDGE version=159.0.4402.55`, `MAP covered=33 live-only=252 gap=0`, `DOTNET-SDK version=10.0.402`. Czasy: `dotnet-test` 153 s, `npm-test-edge` 121,7 s, `selftests` 475 s; każdy czysty check do 120,2 s (`check-watch-keys-prompt [5.1]`), wszystko pod limitami kroków.
 
@@ -188,9 +188,9 @@ W `release.yml` to samo z `release` w `name` i `path`, zaraz po bramce. `name` z
 
 Dev stage (bmad-build-auto `37 full. Halt after planning.` continued at step 3 on the `ready-for-dev` plan), ALDER, 2026-12-12. Status: built. Code commit `b60f31dc485476502989b17d04e0e7190e2593a6`, baseline `8b959e9a2bc9418862b3f58bf07d4c0e26d1eb32`.
 
-- Gate run 1: FAIL, only `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (wall-clock `< 2 s`, took 2.35 s), not caused by this ticket: `DW-NEW-backlog-37-2` written and committed first. Log `backlog-37-dev-gate.log`.
+- Gate run 1: FAIL, only `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (wall-clock `< 2 s`, took 2.35 s), not caused by this ticket: `DW-494` written and committed first. Log `backlog-37-dev-gate.log`.
 - Gate run 2, same code: `GATE PASS`, `DOTNET passed=6439 failed=0 skipped=0`, `RUNNER vitest-edge passed=112 failed=0`, `EDGE version=159.0.4402.55`. Log `backlog-37-dev-gate-2.log`.
 - Self-tests 55 cases PASS in pwsh 7 and Windows PowerShell 5.1; red assertion of `edge-ansi-version-line` on the old guard recorded in Implementation Notes.
-- Deferred (medium): `DW-NEW-backlog-37-1` (two hung steps = 62.1 min on the runner, above the 60 min job limit; DW-410 stays open), `DW-NEW-backlog-37-2` (the flaky wall-clock test). DW-416 closed, DW-410 narrowed in `deferred-work.md`.
+- Deferred (medium): `DW-493` (two hung steps = 62.1 min on the runner, above the 60 min job limit; DW-410 stays open), `DW-494` (the flaky wall-clock test). DW-416 closed, DW-410 narrowed in `deferred-work.md`.
 - Open for others: AD-20 update (the `failure() || cancelled()` deviation) is Winston's. Real CI and release runs are Program Lead and user checks.
 - Decisions (auto): per-step limits 5 to 25 min with `-StepTimeoutMinutes` 30 as the upper bound; artifact step right after the gate in both workflows, name with `github.run_attempt`, `actions/upload-artifact@v7`; stub writes ESC through `[Console]::Out`; no separate `FORCE_COLOR` Edge run (diff does not touch `web/`); `timeout-minutes` unchanged (DW-410).
