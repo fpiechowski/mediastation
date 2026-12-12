@@ -5187,7 +5187,7 @@ reason: Bramka 2 miała te dwa czerwone testy, niezwiązane ze zmianą (5.10 zmi
 owner: backlog
 status: open
 
-### DW-NEW-nocna-sonda-1: Sondy Node, które same startują Edge, trzymają własną kopię listy flag zamiast `SERVICE_EDGE_FLAGS`.
+### DW-490: Sondy Node, które same startują Edge, trzymają własną kopię listy flag zamiast `SERVICE_EDGE_FLAGS`.
 origin: cięcie epic-nocna-sonda-dryfu, 2026-12-12 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/netflix-dump-screens.mjs` (stały port 9433 i własne flagi), `tools/netflix-watch-bar-probe.mjs`, `tools/netflix-watch-panel-probe.mjs`, `tools/netflix-probe-common.mjs`; wzór: `tools/cdp.mjs` (`SERVICE_EDGE_FLAGS`, `openServiceProfile`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-nocna-sonda-dryfu/tickets/tickets.toml` (wpisy 3 i 5)
