@@ -3,7 +3,7 @@ title: 'Nadzorca zabity, dziecko żyje dalej (install#6) i klient Moonlight bez 
 type: feature
 ticket: '6'
 created: '2026-12-12'
-status: in-review
+status: built
 baseline_revision: '3e8f78b6a9ded09d34a3628590cc7814c5f8884f'
 route: full
 route_source: pinned
@@ -73,14 +73,14 @@ Maszyna planu: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`), baza `3e8f78b6a9de
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj` -- link `TestWait.cs` (Code Map) -- wspólne czekanie z ticketu 5.2.
-- [ ] `tests/MediaStation.App.Tests/SupervisorStandIn.cs` -- `internal static class` z `[ModuleInitializer]`: bez `MEDIASTATION_TEST_SUPERVISOR_STANDIN` od razu `return`. Rola nadzorcy (zmienna jest, `MEDIASTATION_SUPERVISOR_PID` nie ma): `JsonLinesLog` do `<folder>\supervisor.jsonl`; porty jak w `SuperviseMode.Start`, z dwiema różnicami: uruchamiacz = `new SuperviseMode.ProcessChild(Process.Start(SuperviseMode.CreateStartInfo(exe, dir, pid))!)` (to samo ciało co prywatny `ProcessChildLauncher`), koniec sesji = `new SessionEndLatch()`; pliki i folder staging w `<folder>`; `install` null; `SupervisorRun.RunAsync` z tokenem strażnika 10 min, potem `Environment.Exit(kod)` (1 po anulowaniu). Rola dziecka (obie zmienne są): `JsonLinesLog` do `<folder>\child.jsonl`, `ReadinessSignal(...).Signal()`, `Thread.Sleep` strażnika 10 min, `Environment.Exit(0)`. Ostrzeżenie CA2255, jeśli wystąpi: `#pragma warning disable` z komentarzem (exe testów, nie biblioteka). `<summary>` po angielsku -- nadzorca z prawdziwym kodem `SupervisorRun` bez `MediaStation.exe` i bez okna.
-- [ ] `tests/MediaStation.App.Tests/SupervisorKillTests.cs` -- `[Fact] Killing_the_supervisor_leaves_its_child_running_and_starts_nothing_new` (wiersz (a)); pomocnik WMI: procesy o `ExecutablePath` równej ścieżce exe (bez wielkości liter), bez `Environment.ProcessId`, z `ParentProcessId`; `finally`: zabicie C i S, `TestWait.UntilAsync` na `HasExited`, usunięcie folderu -- zamyka `install#6`.
-- [ ] `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` i `src/MediaStation.App/CompositionRoot.cs` -- `HostEnabledFields` i jej wywołanie (Code Map) -- wpis testowalny bez korzenia kompozycji, działanie bez zmian.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` -- parametr `fileExists` w `Rig` i `[Fact] A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path` (wiersz (b), z kontrolą istniejącego pliku) -- zamyka `moonlight-host#M3`.
-- [ ] `tools/coverage-map.json` -- dwie pozycje: `covered`, `tests` z jedną nazwą (`dotnet:MediaStation.App.Tests.SupervisorKillTests.Killing_the_supervisor_leaves_its_child_running_and_starts_nothing_new`, `dotnet:MediaStation.Core.Tests.MoonlightHostTests.A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path`), `reason` z Design Notes, bez `owner` i `run`.
-- [ ] Mutacje M1 (test (a)) i M2 (`MoonlightCli.cs`) -- tylko w kopii roboczej: po każdej bieg filtra z AC 1, zapis w `## Verification`; potem `git restore` tych plików i `git diff --stat` bez mutacji.
-- [ ] ten plan, `## Verification` -- zapis każdej komendy: komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
+- [x] `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj` -- link `TestWait.cs` (Code Map) -- wspólne czekanie z ticketu 5.2.
+- [x] `tests/MediaStation.App.Tests/SupervisorStandIn.cs` -- `internal static class` z `[ModuleInitializer]`: bez `MEDIASTATION_TEST_SUPERVISOR_STANDIN` od razu `return`. Rola nadzorcy (zmienna jest, `MEDIASTATION_SUPERVISOR_PID` nie ma): `JsonLinesLog` do `<folder>\supervisor.jsonl`; porty jak w `SuperviseMode.Start`, z dwiema różnicami: uruchamiacz = `new SuperviseMode.ProcessChild(Process.Start(SuperviseMode.CreateStartInfo(exe, dir, pid))!)` (to samo ciało co prywatny `ProcessChildLauncher`), koniec sesji = `new SessionEndLatch()`; pliki i folder staging w `<folder>`; `install` null; `SupervisorRun.RunAsync` z tokenem strażnika 10 min, potem `Environment.Exit(kod)` (1 po anulowaniu). Rola dziecka (obie zmienne są): `JsonLinesLog` do `<folder>\child.jsonl`, `ReadinessSignal(...).Signal()`, `Thread.Sleep` strażnika 10 min, `Environment.Exit(0)`. Ostrzeżenie CA2255, jeśli wystąpi: `#pragma warning disable` z komentarzem (exe testów, nie biblioteka). `<summary>` po angielsku -- nadzorca z prawdziwym kodem `SupervisorRun` bez `MediaStation.exe` i bez okna.
+- [x] `tests/MediaStation.App.Tests/SupervisorKillTests.cs` -- `[Fact] Killing_the_supervisor_leaves_its_child_running_and_starts_nothing_new` (wiersz (a)); pomocnik WMI: procesy o `ExecutablePath` równej ścieżce exe (bez wielkości liter), bez `Environment.ProcessId`, z `ParentProcessId`; `finally`: zabicie C i S, `TestWait.UntilAsync` na `HasExited`, usunięcie folderu -- zamyka `install#6`.
+- [x] `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` i `src/MediaStation.App/CompositionRoot.cs` -- `HostEnabledFields` i jej wywołanie (Code Map) -- wpis testowalny bez korzenia kompozycji, działanie bez zmian.
+- [x] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` -- parametr `fileExists` w `Rig` i `[Fact] A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path` (wiersz (b), z kontrolą istniejącego pliku) -- zamyka `moonlight-host#M3`.
+- [x] `tools/coverage-map.json` -- dwie pozycje: `covered`, `tests` z jedną nazwą (`dotnet:MediaStation.App.Tests.SupervisorKillTests.Killing_the_supervisor_leaves_its_child_running_and_starts_nothing_new`, `dotnet:MediaStation.Core.Tests.MoonlightHostTests.A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path`), `reason` z Design Notes, bez `owner` i `run`.
+- [x] Mutacje M1 (test (a)) i M2 (`MoonlightCli.cs`) -- tylko w kopii roboczej: po każdej bieg filtra z AC 1, zapis w `## Verification`; potem `git restore` tych plików i `git diff --stat` bez mutacji.
+- [x] ten plan, `## Verification` -- zapis każdej komendy: komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
 
 **Acceptance Criteria:**
 - Given gałąź z nowymi testami, when biegną `dotnet test --project tests/MediaStation.App.Tests --filter "FullyQualifiedName~SupervisorKillTests&Category!=Desktop"` i `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~MoonlightHostTests.A_missing_client_file_logs&Category!=Desktop"`, then oba kody 0, razem 2 passed, 0 skipped.
@@ -178,12 +178,45 @@ Każdy pełny bieg testów: całe wyjście do `C:\Users\fpiec\AppData\Local\Temp
 - Pełnych biegów testów w planie nie było (brak logów `5.6-plan-test-<k>.log`).
 - Sprawdzenie założenia o null w `data`: prawdziwy log `%LOCALAPPDATA%\MediaStation\logs` ma linie `"data":{"file":"input.json","path":null,...}`, więc `JsonLinesLog` pisze wpisy słownika z null.
 
+**Record dev (ALDER `B760 Pro RS/D4`, 2026-12-12, baza `3e8f78b6a9ded09d34a3628590cc7814c5f8884f`):** logi w `%TEMP%\mediastation-briefs\`, numer `k` w `5.6-dev-test-<k>.log`.
+- `git merge-base --is-ancestor 3e8f78b6… HEAD`: kod 0 (start, HEAD `716605ea`).
+- `dotnet build MediaStation.slnx`: kod 0, bez nowych ostrzeżeń w zmienionych plikach (`5.6-dev-build-6.log`, drzewo commitu `a0369874` przed commitem; bramka buduje jeszcze raz na `5f434544`). Wcześniejsze biegi `5.6-dev-build-1/2.log` (kod 1) to brak `using System.IO`.
+- Test (a) `SupervisorKillTests`, filtr `FullyQualifiedName~SupervisorKillTests&Category!=Desktop`: `test-1` czerwony (wisiał 30 s przez inicjalizator modułu, dziecko zostało sierotą, uśmiercone ręcznie), `test-2` czerwony (komunikat asercji czytał `ExitCode` żywego procesu), `test-3` kod 0 (1 passed). Czerwony test we wszystkich trzech: `MediaStation.App.Tests.SupervisorKillTests.Killing_the_supervisor_leaves_its_child_running_and_starts_nothing_new` (`test-1`, `test-2`). Po recenzji i patchu: `test-11` kod 0, 1 passed, 0 skipped (commit `a0369874`).
+- Test (b), filtr `FullyQualifiedName~MoonlightHostTests.A_missing_client_file_logs&Category!=Desktop`: `test-4` kod 0; po patchu `test-12` kod 0 (1 passed, 0 skipped). `MoonlightHostTests` w całości (`test-5`): kod 0, 129 passed.
+- AC 1: oba filtry kod 0, razem 2 passed, 0 skipped (`test-11`, `test-12`).
+- AC 3: procesy `MediaStation.App.Tests.exe` z folderu wyjścia tej gałęzi (`Get-CimInstance Win32_Process`): 0 przed i 0 po każdym biegu (`test-3`, `test-8`, `test-10`, `test-11`, M1).
+- AC 2, M1 (`Kill(entireProcessTree: true)` w teście (a)): `test-6` kod 2, czerwony `SupervisorKillTests.Killing_the_supervisor_…`; ponownie po patchu `test-13` kod 2, czerwony ten sam test. M2 (`clientExe = configured ?? DefaultExecutable(programFiles)`): `test-7` kod 2, czerwony `MoonlightHostTests.A_missing_client_file_logs_…` (`Assert.Null() Failure`). Po `git restore` `test-8` (kod 0) i `test-9` (kod 0); `git diff --stat -- src tests tools` pusty.
+- `dotnet test --project tests/MediaStation.App.Tests --filter "Category!=Desktop"`: `test-10` kod 0, 351 passed, 0 failed, 0 skipped (commit `fe39bf3e`, przed patchem recenzji; po nim bieg całej bramki poniżej).
+- Bramka: `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 5.6 -LogDir %TEMP%\mediastation-briefs\5.6-gate` w tle, kod 0, commit `5f434544`, wyjście w `5.6-gate.out`. Ostatnia linia: `GATE PASS`. `DOTNET passed=6406 failed=0 skipped=0 desktopExcluded=110`. `RUNNER dotnet passed=3803 failed=0 skipped=0`, `RUNNER vitest passed=2476 failed=0 skipped=0`, `RUNNER vitest-edge passed=111 failed=0 skipped=0`, `RUNNER node passed=131 failed=0 skipped=0`, `RUNNER selftest passed=5120 failed=0 skipped=0`, `RUNNER check passed=1442 failed=0 skipped=16`. `MAP covered=33 live-only=252 gap=0`, `MAPTEST PASS` (`5.6-gate\coverage-map.log`).
+- `dotnet.jsonl` (`5.6-gate\inventory`): rekord `PASS` dla obu nowych nazw testów.
+- AC 5: `tools/test-coverage-map.ps1 -MapPath <kopia z No_such_test> -InventoryDir 5.6-gate\inventory`: kod 1, linia `FAIL check-install#6: the test "dotnet:MediaStation.App.Tests.SupervisorKillTests.No_such_test" is not in the inventory`, `MAPTEST FAIL: 1 problems`.
+- AC 6: `git diff --stat 3e8f78b6… -- src`: tylko `CompositionRoot.cs` (6 linii) i `MoonlightCli.cs` (11 linii); `git diff --stat 3e8f78b6… -- tools/check-*.ps1 tools/run-gates.ps1 tools/test-coverage-map.ps1`: pusty.
+- Żywe pozycje: `not-applicable`, powód `live checks off`; nie uruchomiono aplikacji, Edge z oknem ani `tools/check-*` (poza bramką, która biegnie `-NoDesktop`/self-testy).
+
 ## Auto Run Result
 
-Etap planu (2026-12-12, ALDER `B760 Pro RS/D4`, route `full` pinned, risk `medium`). Status jest we front matter. Plan przeszedł bramkę Ready for Development; bieg zatrzymany po planowaniu (`Halt after planning.`).
+Etap dev (2026-12-12, ALDER `B760 Pro RS/D4`, route `full` pinned, risk `medium`). Status jest we front matter (`built`); wynik tego biegu zastępuje blok etapu planu.
 
-**Plan:** dwa testy bez okna zamykają ostatnie luki mapy: (a) `SupervisorKillTests` w `MediaStation.App.Tests` z prawdziwym nadzorcą (exe projektu testów w roli zastępczej z prawdziwym `SupervisorRun`) i prawdziwym dzieckiem; (b) nowy test w `MoonlightHostTests` z funkcją `MoonlightCli.HostEnabledFields` (wydzieloną z `CompositionRoot.cs` bez zmiany działania) i prawdziwym brakującym plikiem. Mapa po zmianie: `covered=33 live-only=252 gap=0`.
+**Zmiana:** dwa testy bez okna zamykają ostatnie luki mapy. (a) `SupervisorKillTests` w `MediaStation.App.Tests`: prawdziwy nadzorca (exe projektu testów z prawdziwym `SupervisorRun`, uruchamiany hookiem startowym) startuje prawdziwe dziecko; po `Kill` bez drzewa dziecko żyje i nic nowego nie startuje przez 5 s. (b) test w `MoonlightHostTests`: `MoonlightCli.HostEnabledFields` (wydzielona z `CompositionRoot.cs` bez zmiany działania) z prawdziwym brakującym plikiem daje `clientExe` null, a prawdziwy `MoonlightHost` kończy start `ClientNotFound` ze ścieżką pliku. Mapa: `covered=33 live-only=252 gap=0`.
 
-**Decyzje (auto):** trzy w `## Design Notes` (rola zastępcza exe testów, okno ciszy 5 s, miejsce testu (b) i funkcji).
+**Pliki:**
+- `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs`: `HostEnabledFields`.
+- `src/MediaStation.App/CompositionRoot.cs`: wywołanie tej funkcji w `CreateMoonlightHost`.
+- `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj`: link `TestWait.cs`.
+- `tests/MediaStation.App.Tests/SupervisorStandIn.cs`: rola nadzorcy i dziecka.
+- `tests/MediaStation.App.Tests/StartupHook.cs`: hook startowy środowiska (nowy plik, poza listą planu; zob. Implementation Notes).
+- `tests/MediaStation.App.Tests/SupervisorKillTests.cs`: test (a).
+- `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`: parametr `fileExists` w `Rig` i test (b).
+- `tools/coverage-map.json`: `check-install#6` i `check-moonlight-host#M3` jako `covered`.
 
-**Open:** brak.
+**Odstępstwo od planu (auto):** hook startowy zamiast inicjalizatora modułu (inicjalizator blokował wątki puli nadzorcy). Powód i dowód w Implementation Notes.
+
+**Recenzja (thorough, 4 soczewki, 1 przebieg):** 26 uwag: medium 2, low 19, false 5. Zastosowane patche (6 wpisów po grupowaniu: 1 medium, 5 low): sprzątanie wszystkich dzieci z logu i zagnieżdżone `try/finally` w `finally` testu (a), baza procesów obcych w zbiorach procesów, szersze `catch` przy sprzątaniu testu (b) i w `FileSink`, `QuietWindow = 5 * SupervisorBackoff.InitialDelay`, nowa linia w `StartupHook.cs`. Odroczone: brak (`deferred` puste, brak wpisów DW). Odrzucone z powodem (każde w `## Review Triage Log`): ponowne użycie pid w sprzątaniu, `VersionFolderStore(null)`, zakres `reason`, wywołanie w `CompositionRoot` poza testem, kruchość asercji, `ReadLog`, WMI bez ponowień, odstępstwo hooka (opisane), dziedziczenie zmiennej hooka, kopia uruchamiacza i dziecko-uśpienie, okno ciszy, test z prawdziwym `MediaStation.exe`, ścieżka handoffu.
+
+**Follow-up review recommended:** `false`. Patche tego przebiegu: 1 wpis `medium` (po zgrupowaniu przyczyny wspólnej: dwie uwagi o `finally`), 5 `low`, 0 `high`.
+
+**Weryfikacja:** zob. `## Verification`, „Record dev”: build kod 0; AC 1 oba filtry kod 0 (2 passed, 0 skipped); M1 i M2 czerwone, po przywróceniu zielone; `App.Tests` w całości 351 passed; bramka `GATE PASS` (`DOTNET passed=6406`, `MAP covered=33 live-only=252 gap=0`, `MAPTEST PASS`); przypadek ujemny mapy kod 1; AC 3 i AC 6 spełnione.
+
+**Ryzyka resztkowe:** (1) wywołanie `HostEnabledFields` w `CompositionRoot.cs` nie ma testu; zamiana dwóch argumentów typu `string` skompilowałaby się i przeszła testy (live check `check-moonlight-host.ps1` M3 by ją złapał, ale jest wyłączony). (2) Dziecko testu (a) to proces śpiący, a launcher testu to kopia prywatnego `ProcessChildLauncher` (z prawdziwym `CreateStartInfo` i `ProcessChild`); regresja prywatnego launchera lub prawdziwego dziecka (np. job object, wyjście po śmierci nadzorcy) zostaje w żywym checku (AD-18). (3) Test (a) zakłada, że inny proces tego exe nie startuje w ciągu 5 s okna ciszy.
+
+**Open:** brak. Żadne wyrażenie AD nie wymaga zmiany.
