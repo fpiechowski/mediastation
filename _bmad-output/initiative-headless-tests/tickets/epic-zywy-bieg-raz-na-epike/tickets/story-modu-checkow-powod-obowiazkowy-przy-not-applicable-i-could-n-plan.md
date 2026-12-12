@@ -3,14 +3,14 @@ title: 'Moduł checków: powód obowiązkowy przy NOT-APPLICABLE i COULD-NOT-RUN
 type: feature
 ticket: 1
 created: '2026-12-12'
-status: ready-for-dev
+status: in-review
 baseline_revision: '463cdf1780ad7b6e15fa824f058fa2ffedb70789'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
