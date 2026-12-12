@@ -16,7 +16,7 @@ followup_review_recommended: false
 context: []
 warnings: []
 deferred:
-  - id: DW-NEW-6.4-1
+  - id: DW-491
     severity: low
     summary: 'Samotest bramki step-timeout czyta plik wyjscia, ktory trzyma jeszcze proces kroku (tools/run-gates.ps1:283)'
 ---
@@ -96,7 +96,7 @@ Przypadki self-testu (`Kind = 'copy'`, pozycja `check-release-package#4`, chyba 
 
 ## Implementation Notes
 
-Maszyna ALDER (2026-12-12), baza `d7b68e479a5b88827adfb165ebfd7495264a61f5`. Commity: `368c1c7f` (kod i schemat), `ed8b35bc` (poprawka z przeglądu: licznik pozycji i przypadek `run-list-keeps-item-numbers`, wpis Review Triage Log), `32c84dc9` (DW-NEW-6.4-1), `e8a2d8dd` (ostatni commit przed bramką; kod i schemat bez zmian od `ed8b35bc`).
+Maszyna ALDER (2026-12-12), baza `d7b68e479a5b88827adfb165ebfd7495264a61f5`. Commity: `368c1c7f` (kod i schemat), `ed8b35bc` (poprawka z przeglądu: licznik pozycji i przypadek `run-list-keeps-item-numbers`, wpis Review Triage Log), `32c84dc9` (DW-491), `e8a2d8dd` (ostatni commit przed bramką; kod i schemat bez zmian od `ed8b35bc`).
 
 **Zmiany.**
 - `tools/test-coverage-map.ps1`: `Get-ItemProblems` przyjmuje `run` jako tekst (bez zmian) albo listę (pusta, element nie-tekst/pusty/`$null`, duplikat ordynalny przez `HashSet[string]` z `StringComparer.Ordinal`); inna wartość to `run must be a string or a list of strings`. Reguła prefiksu w `Get-CoverageMapReport` biegnie dla każdego elementu tekstowego listy (`run element <n> must start with tools/<check>.ps1`, n od 1; licznik `$callPosition`, osobny od licznika pozycji mapy). Pomoc skryptu ma nową linię o liście. 13 nowych przypadków self-testu (12 z I/O Matrix i `run-list-keeps-item-numbers`): 142 → 155 przypadków w obu edycjach.
@@ -110,7 +110,7 @@ Maszyna ALDER (2026-12-12), baza `d7b68e479a5b88827adfb165ebfd7495264a61f5`. Com
 
 **Przegląd.** 4 soczewki (blind-hunter, edge-case-hunter, verification-gap, intent-alignment), jeden bieg: 1 poprawka (patch, medium: kolizja licznika `$position`), reszta odrzucona z powodem w `## Review Triage Log`. `followup_review_recommended: false` (zero poprawek `high`, jedna `medium`).
 
-**Czerwony test spoza zmiany.** Bieg 2 `dotnet test` miał jeden czerwony test, `RunGatesSelfTestPart3Tests.The_part_of_the_self_test_of_the_gate_exits_0_and_runs_each_of_its_cases_once` (przypadek `step-timeout`, plik wyjścia zajęty przez inny proces; `tools/run-gates.ps1` nie jest zmieniony przez ten bilet). Wpis `DW-NEW-6.4-1` (severity low, poza `deferred` planu zgodnie z regułą: tylko `medium` i `high`), potem bieg 3 na tym samym kodzie: zielony.
+**Czerwony test spoza zmiany.** Bieg 2 `dotnet test` miał jeden czerwony test, `RunGatesSelfTestPart3Tests.The_part_of_the_self_test_of_the_gate_exits_0_and_runs_each_of_its_cases_once` (przypadek `step-timeout`, plik wyjścia zajęty przez inny proces; `tools/run-gates.ps1` nie jest zmieniony przez ten bilet). Wpis `DW-491` (severity low, poza `deferred` planu zgodnie z regułą: tylko `medium` i `high`), potem bieg 3 na tym samym kodzie: zielony.
 
 **Bramka (`tools/run-gates.ps1`, commit `e8a2d8dd`).** `GATE PASS`; log `%TEMP%\mediastation-briefs\6.4-dev-gate.log`. Suma kroków 1186 s, plus czekanie na mutex bramki (inny bieg go trzymał). Linie: `DOTNET passed=6417 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3807`, `vitest passed=2476`, `vitest-edge passed=111`, `node passed=131`, `selftest passed=5138`, `check passed=1454 failed=0 skipped=16`; `MAP covered=33 live-only=252 gap=0`. Kroki (wszystkie PASS): dotnet-test, dotnet-list-desktop, npm-ci, npm-contracts, npm-build-shell, npm-typecheck, npm-test, npm-test-edge, selftests, check-checks-module [5.1] i [7], check-run-entries, check-dpad-verdict, check-watch-keys-prompt, check-dpad-title-steps, check-dpad-login-step, check-log-append (każdy [5.1] i [7]), coverage-map. Log bramki ma tylko linie kroków, bez listy przypadków `check-checks-module.ps1` (lista przypadków jest w jego własnym biegu; w bramce `check` passed=1454 skipped=16).
 
@@ -156,7 +156,7 @@ Maszyna ALDER (2026-12-12), baza `d7b68e479a5b88827adfb165ebfd7495264a61f5`. Com
 - `Select-String ... -SimpleMatch` zdania AD-22 w schemacie -- `1`; trafiona linia to wiersz `reason`.
 - BOM i bajty > 0x7F: `tools/coverage-map.schema.md bom=False nonascii=0`, `tools/test-coverage-map.ps1 bom=False nonascii=0`.
 - `git diff --stat d7b68e47 -- tools/coverage-map.json` -- pusto.
-- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- bieg 1 (przed poprawką z przeglądu, zastąpiony): exit 0, `%TEMP%\mediastation-briefs\6.4-dev-test-1.log`. Bieg 2 (`ed8b35bc`): exit 2, 1 czerwony z 6417: `RunGatesSelfTestPart3Tests.The_part_of_the_self_test_of_the_gate_exits_0_and_runs_each_of_its_cases_once` (DW-NEW-6.4-1), `%TEMP%\mediastation-briefs\6.4-dev-test-2.log`. Bieg 3 (`32c84dc9`, ten sam kod): exit 0, total 6417, failed 0, `%TEMP%\mediastation-briefs\6.4-dev-test-3.log`.
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- bieg 1 (przed poprawką z przeglądu, zastąpiony): exit 0, `%TEMP%\mediastation-briefs\6.4-dev-test-1.log`. Bieg 2 (`ed8b35bc`): exit 2, 1 czerwony z 6417: `RunGatesSelfTestPart3Tests.The_part_of_the_self_test_of_the_gate_exits_0_and_runs_each_of_its_cases_once` (DW-491), `%TEMP%\mediastation-briefs\6.4-dev-test-2.log`. Bieg 3 (`32c84dc9`, ten sam kod): exit 0, total 6417, failed 0, `%TEMP%\mediastation-briefs\6.4-dev-test-3.log`.
 - `tools/run-gates.ps1` (w tle, limit 55 min) na `e8a2d8dd` -- `GATE PASS`, `MAP covered=33 live-only=252 gap=0`.
 **Live (not-applicable: live checks off):**
 - Brak pozycji żywej w tym bilecie: zmiana dotyczy tylko schematu i testu mapy; skrypt biegu, który czyta listę `run`, powstaje we wpisie 6. Każda pozycja żywa: `not-applicable`, powód `live checks off`.
@@ -172,11 +172,11 @@ Etap dev (bmad-build-auto, route `full`, review `thorough`), maszyna ALDER (2026
 **Pliki.**
 - `tools/test-coverage-map.ps1` -- reguły listy w `Get-ItemProblems`, reguła prefiksu na element, pomoc, 13 nowych przypadków self-testu (155 w sumie).
 - `tools/coverage-map.schema.md` -- wiersze `reason`, `run`, `schemaVersion`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- `DW-NEW-6.4-1` (flaky samotest bramki `step-timeout`, low).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- `DW-491` (flaky samotest bramki `step-timeout`, low).
 - ten plan -- Implementation Notes, Review Triage Log, zapis weryfikacji.
 
 **Przegląd.** 12 znalezisk z 4 soczewek: poprawki 1 (medium, kolizja licznika `$position`; naprawiona i z przypadkiem `run-list-keeps-item-numbers`), odroczone 0, odrzucone 11 z powodem w `## Review Triage Log`. Zalecenie przeglądu następnego: `false` (poprawki: `high` 0, `medium` 1).
 
-**Weryfikacja.** Self-test w 5.1 i 7: `SELFTEST PASS: 155 cases`. `dotnet test --filter "Category!=Desktop"`: bieg 3 zielony (6417/6417); bieg 2 miał 1 czerwony poza zmianą (DW-NEW-6.4-1). Bramka: `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `DOTNET passed=6417`. Pozycje żywe: `not-applicable`, powód `live checks off`. Szczegóły w `## Implementation Notes` i `## Verification`.
+**Weryfikacja.** Self-test w 5.1 i 7: `SELFTEST PASS: 155 cases`. `dotnet test --filter "Category!=Desktop"`: bieg 3 zielony (6417/6417); bieg 2 miał 1 czerwony poza zmianą (DW-491). Bramka: `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `DOTNET passed=6417`. Pozycje żywe: `not-applicable`, powód `live checks off`. Szczegóły w `## Implementation Notes` i `## Verification`.
 
 **Ryzyka resztkowe.** Reguła „wynik pozycji to najgorszy z wywołań” jest tylko tekstem schematu; skrypt biegu (wpis 6) ją wykona. Żadna pozycja mapy nie ma jeszcze listy (wpis 5).

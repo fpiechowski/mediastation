@@ -5196,7 +5196,7 @@ reason: `tools/cdp.mjs` mówi, że sondy, które same startują Edge, mają jesz
 owner: backlog
 status: open
 
-### DW-NEW-6.4-1: Samotest bramki `step-timeout` czyta plik wyjścia, który trzyma jeszcze proces kroku (`RunGatesSelfTestPart3Tests`).
+### DW-491: Samotest bramki `step-timeout` czyta plik wyjścia, który trzyma jeszcze proces kroku (`RunGatesSelfTestPart3Tests`).
 origin: ticket 6.4 (Dev, bieg 2 `dotnet test`), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1:283` (`ReadAllText` pliku `npm-test.out.tmp`); test `MediaStation.Core.Tests.RunGatesSelfTestPart3Tests.The_part_of_the_self_test_of_the_gate_exits_0_and_runs_each_of_its_cases_once`, przypadek `step-timeout`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-mapa-pokrycia-pole-run-jako-lista-wywoan-schemat-i-test-mapy.md`
