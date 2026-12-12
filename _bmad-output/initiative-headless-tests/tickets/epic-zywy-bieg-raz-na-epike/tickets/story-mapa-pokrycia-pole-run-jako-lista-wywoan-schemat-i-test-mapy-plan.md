@@ -3,14 +3,14 @@ title: 'Mapa pokrycia: pole run jako lista wywołań (schemat i test mapy)'
 type: feature
 ticket: '4'
 created: '2026-12-12'
-status: ready-for-dev
+status: in-review
 baseline_revision: 'd7b68e479a5b88827adfb165ebfd7495264a61f5'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -96,6 +96,21 @@ Przypadki self-testu (`Kind = 'copy'`, pozycja `check-release-package#4`, chyba 
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-12 — Review pass
+- verdicts: 12 findings — high 0, medium 1, low 2, false 5, maybe-false 0 (4 rows are reject of a `low` or a point of the plan itself, counted below)
+- lenses: blind-hunter (8 findings), edge-case-hunter (4), verification-gap (0), intent-alignment (descriptive report, 0 findings: it names no defect; its divergences are the points that the ticket gives to entry 5 and 6)
+- findings:
+  - `[medium]` `[patch]` edge-case-hunter 1: `$position` of the new prefix branch (test-coverage-map.ps1, `Get-CoverageMapReport`) reuses the counter of the item loop, so the item numbers in `map: item N` lines after a list `run` are wrong — verified in the code (the loop sets `$position` at the item loop start and the new branch reset it to 0). Fix: variable renamed to `$callPosition`; new case `run-list-keeps-item-numbers` (red with the old name, green with the new one; 5.1 and 7).
+  - `[low]` `[reject]` edge-case-hunter 2 and blind-hunter "element hygiene": duplicates that differ only by white space pass as different calls — the plan and AD-22 say ordinal and the ticket says "bez duplikatów" on the text; a trimmed compare would add a rule that the plan does not give, and no call of this kind exists in the map.
+  - `[low]` `[reject]` edge-case-hunter 3: `run: []` fails on a `covered` item while `run: ""` passes — the plan's matrix says an empty list is `FAIL` and the text row keeps its old rule; an empty `run` on a covered item has no reader. The fix adds a branch with no use.
+  - `[low]` `[reject]` edge-case-hunter 4 and blind-hunter "prefix rule duplicated": the class path of a list has only a positive case; the element-text rule is in `Get-ItemProblems`, which has no path split, so the negative cases already cover it. A helper for the prefix test would be more code than the two lines it replaces.
+  - `[false]` `[reject]` blind-hunter 1 (readers of `run` not checked): the Code Map and the grep in `## Implementation Notes` list the readers; only the map test reads `run`, and verification-gap checked the same.
+  - `[false]` `[reject]` blind-hunter 2 (`schemaVersion` rule vague): the text is the one the plan fixes in Design Notes; the readers are named in the Design Notes and the schema row says "a reader of this file in the repository".
+  - `[false]` `[reject]` blind-hunter 3 (result order is not tested): the order is schema text only; the script of the run (entry 6) uses it, and the ticket says that explicitly.
+  - `[false]` `[reject]` blind-hunter 4 (`reason` sentence has no check): the sentence is required literally by the ticket; the plan's `## Verification` counts it with a command, and the ticket forbids a rule that reads `reason` at `covered`.
+  - `[false]` `[reject]` blind-hunter 5 (`run-not-string` passes by accident): the matrix row says the old text is the start of the new text; `run-object` pins the new wording.
+  - `[false]` `[reject]` blind-hunter 7 (two spellings of one call): the matrix has the case `run-list-one-call` as valid.
 
 ## Design Notes
 
