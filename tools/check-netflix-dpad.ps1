@@ -93,10 +93,12 @@
     Steps (AD-22): the run has 20 steps, `$Steps`: `setup` (before step 1), 1-17, `cleanup` (`finally`) and `end` (after it: the identifier search and a
     `-BreakStep` that was never entered). It prints one line `STEP <id> <result> [<reason>]` for each of them (Write-DpadSteps), before `Evidence:`,
     and before `VERDICT not applicable` of a run that could not start. A step is FAIL when it has a problem of its own (a sub-step such as `13e` is
-    of step 13; a problem that is of no step makes every step FAIL), NOT-APPLICABLE when the run stopped as not applicable in it or before it (the
-    reason `limit` or `no-session` when the text says so), or when it ran in part (2 without a gate, 14 without a progress card, 15 without
-    -EpisodePrompts or with a gap, 17 with the login gap), COULD-NOT-RUN when the run did not get to it (with the reason `lock`, `no-profile` or `busy`
-    when it could not start), else PASS. The line does not know `excluded`: it stays PASS or FAIL. tools/coverage-map.json has an item for each step.
+    of step 13; a problem that is of no step makes every step FAIL). The step where the run stopped as not applicable takes the result and the reason of its text
+    from `Get-StopReason` of the module (ticket 6.2): COULD-NOT-RUN with `limit` or `no-session`, FAIL for a text of the product or a text with no row. A step that the
+    run did not get to has no result: `Write-UnfinishedSteps` of the module prints it as COULD-NOT-RUN with the reason of that text (or `lock`, `no-profile` or `busy`
+    when the run could not start), and as FAIL when there is no reason. A step that ran in part is NOT-APPLICABLE with no reason (2 without a gate, 14 without a
+    progress card, 15 without -EpisodePrompts or with a gap, 17 with the login gap); else PASS. The line does not know `excluded`: it stays PASS or FAIL.
+    tools/coverage-map.json has an item for each step.
     A run that ends before it can print them has none: a file of check-netflix-dpad/ that is missing or does not parse, a map that is wrong (`map: ...`), and
     an exception outside the `try` (DW-431).
 

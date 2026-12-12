@@ -744,6 +744,22 @@ if ($SelfTest) {
     Assert-PassStep 'pass step: a requested stand-in beside the host text' (Get-PassStepResult -Done -Netflix 'stand-in requested' -NetflixRequested -Moonlight $hostText) 'NOT-APPLICABLE' 'no-hardware:moonlight-host'
     Assert-PassStep 'pass step: a stand-in text that the call did not request' (Get-PassStepResult -Done -Netflix 'stand-in requested') 'FAIL'
 
+    # Ticket 6.2: the call of Get-PassStepResult in the run (the one with `-WebOnly:`) binds -NetflixRequested to $NetflixStandIn and -MoonlightRequested to $MoonlightStandIn, so a
+    # stand-in that the call asked for is NOT-APPLICABLE and not read as a stop text (the text `stand-in requested` has no row in Get-StopReason, so it would be FAIL).
+    $selfTokens = $null
+    $selfErrors = $null
+    $selfAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$selfTokens, [ref]$selfErrors)
+    $runCalls = @($selfAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Get-PassStepResult' -and @($n.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -ceq 'WebOnly' -and $null -ne $_.Argument }).Count -gt 0 }, $true))
+    $wiringProblems = @()
+    if ($runCalls.Count -ne 1) { $wiringProblems += "$($runCalls.Count) calls of Get-PassStepResult with -WebOnly:<value>, expected 1" }
+    else {
+        foreach ($pair in @(@('NetflixRequested', '$NetflixStandIn'), @('MoonlightRequested', '$MoonlightStandIn'))) {
+            $bound = @($runCalls[0].CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -ceq $pair[0] -and $null -ne $_.Argument -and $_.Argument.Extent.Text -ceq $pair[1] })
+            if ($bound.Count -ne 1) { $wiringProblems += "-$($pair[0]) is not bound to $($pair[1])" }
+        }
+    }
+    Assert-Case 'pass step: the run passes the stand-in switches of the call' ($wiringProblems.Count -eq 0) ($wiringProblems -join '; ')
+
     # AD-22: the STEP lines of Write-RunSteps for the facts of a run, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
     # -Result is step -> result, -Reasons step -> reason, -Started the steps that began, -NotApplicable the steps of the mode that is not run, -Why the reason of the steps that did not run.
     $passSteps = @('start', 'home', 'moonlight', 'web', 'end')

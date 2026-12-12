@@ -3,14 +3,14 @@ title: 'Checki dpad, audio-tiles i smoke: tekst zatrzymania na powód przez Get-
 type: refactor
 ticket: 2
 created: '2026-12-12'
-status: ready-for-dev
+status: in-review
 baseline_revision: 'a6053c69e25fc021004246e98533aa6ea62dbe94'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -105,6 +105,35 @@ Stan bramki na `master` (z handoffu 6.1, `d0eae84f`; ten etap jej nie uruchomił
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-12 — Review pass
+- verdicts: 23 findings — high 0, medium 2, low 15, false 6, maybe-false 0
+- lenses: blind-hunter (10), edge-case-hunter (5), verification-gap (1 gap + 2 other), intent-alignment (5 rozbieżności powierzchni)
+- findings:
+  - `[false]` `[reject]` Blind 1: `Write-DpadSteps` może rzucić dla powodu `no-hardware:<kind>` — `Get-StepFieldProblems` (`tools/MediaStation.Checks.psm1:1616`) przyjmuje `no-hardware:<kind>` także dla `COULD-NOT-RUN`; dpad nie ma takiego tekstu zatrzymania.
+  - `[false]` `[reject]` Blind 2: audio i `Write-RunSteps` drukują różne linie dla tego samego tekstu — oba kończą w `Write-StepResult`/`Write-UnfinishedSteps` z tą samą walidacją pól.
+  - `[low]` `[reject]` Blind 3: linia `STEP` `FAIL` obok `VERDICT not applicable` — decyzja planu (Design Notes 5, AD-22: kod wyjścia jest dla człowieka); intent: `VERDICT` zostaje; poprawka byłaby zmianą kodu wyjścia.
+  - `[low]` `[reject]` Blind 4: rekord `skipped` z nieznanym tekstem daje `FAIL` — `Complete-SmokeStep` nigdzie nie dostaje `-Status skipped`; `FAIL` dla tekstu bez wiersza to reguła 6.1 (Design Notes 4).
+  - `[low]` `[patch]` Blind 5: nagłówek `check-netflix-dpad.ps1` (`Steps (AD-22)`) opisuje stare reguły — poprawiony opis (NOT-APPLICABLE/COULD-NOT-RUN/FAIL z `Get-StopReason` i `Write-UnfinishedSteps`). Nazwa przypadku `no browser has no reason` zostaje (plan: nazw nie zmieniamy); komentarz `Get-PassStepResult` i nagłówek smoke są już nowe.
+  - `[low]` `[reject]` Blind 6: 10/6/20 długich linii `if ContainsKey ... else Write-UnfinishedSteps` — strażnik L0 (`tools/test-coverage-map.ps1:1124-1129`) wymaga stałych `Write-StepResult -Id '<krok>'` (Design Notes 1); pętla zepsułaby strażnika.
+  - `[low]` `[reject]` Blind 7: `Write-UnfinishedSteps` po jednym kroku — decyzja planu (Design Notes 1: kolejność `$Steps`); `-InProgress` nie jest potrzebny, bo krok w toku ma wynik.
+  - `[false]` `[reject]` Blind 8: brak migracji innych checków i mapy — Never planu (moduł, mapa, inne checki to 6.1/6.3/6.22/6.9); zmiana nie dotyka ich.
+  - `[false]` `[reject]` Blind 9: `$rank[...]` lub `.Reason` pusty w trybie strict — `Get-StopReason` zwraca tylko `FAIL`/`COULD-NOT-RUN`/`NOT-APPLICABLE` i `Reason` jest zawsze napisem (moduł `:1697-1699`).
+  - `[low]` `[reject]` Blind 10: brak przypadków dla lokalnego `-Ledger` i równej rangi w smoke — wywołania produkcyjne zawsze dają `$stepLedger`; równa ranga zachowuje powód pierwszego rekordu i nic nie zależy od drugiego; poprawka to testy bez błędu do znalezienia.
+  - `[low]` `[reject]` Edge 11: tekst bez wiersza (`Moonlight.exe not found`, `msedge.exe not found`) daje `FAIL` obok `VERDICT not applicable` — Design Notes 4 i 5; powody dla tych tekstów to praca 6.22 (Open w handoffie planu).
+  - `[low]` `[reject]` Edge 12: pass z tonem zatrzymany jako not applicable — części zaczęte, nieskończone, dają `FAIL`, a `VERDICT could not run` — wiersz matrycy „część nieskończona” (`Write-RunSteps` daje `FAIL` dla kroku zaczętego) i Design Notes 2; powód dla tego tekstu to 6.22.
+  - `[low]` `[reject]` Edge 13: `Write-UnfinishedSteps` pomija krok już w księdze zamiast rzucić — każdy z trzech zapisów woła go raz na krok i nie drukuje wcześniej tego samego kroku; podwójne wywołanie zapisu kończy bieg (`exit`), więc nic się nie dubluje.
+  - `[false]` `[reject]` Edge 14: kroki po `NOT-APPLICABLE no-hardware` drukują `COULD-NOT-RUN no-hardware` — dpad nie ma tekstu zatrzymania, którego wiersz daje `no-hardware:<kind>`; w audio taki tekst idzie przez `Get-PassStepResult`, który daje jeden wynik na część.
+  - `[low]` `[reject]` Edge 15: pusty `-Reason` rekordu smoke daje `FAIL` — reguła 6.1 (tekst bez wiersza to `FAIL`); każde wywołanie `Complete-SmokeStep -Status notApplicable` dostaje tekst.
+  - `[medium]` `[patch]` Gap 16: wywołanie `Get-PassStepResult` w biegu (`-NetflixRequested:$NetflixStandIn -MoonlightRequested:$MoonlightStandIn`) nie ma testu — usunięcie przełącznika dałoby `FAIL` na wszystkich częściach biegu na zastępniku, a self-testy by to przepuściły. Poprawka: przypadek `pass step: the run passes the stand-in switches of the call` czyta AST skryptu; mutacja 5 (usunięty `-NetflixRequested:$NetflixStandIn`) daje `CASE FAIL`.
+  - `[low]` `[reject]` Gap 17 (Other 1): kroki `FAIL` obok `VERDICT not applicable` dla `Moonlight.exe not found` — jak Edge 11.
+  - `[low]` `[reject]` Gap 18 (Other 2): `NOT-APPLICABLE` bez powodu (zastępnik na żądanie, kroki częściowe dpad) rzuci, gdy `$script:StepReasonRequired` zostanie włączone — to praca 6.22 (plan: „Linie bez powodu, które zostają”; 6.22 dodaje `not-selected` i włącza tryb).
+  - `[medium]` `[patch]` Intent 19: pętla biegu audio z `-NetflixRequested:$NetflixStandIn` zmieniona, ale żaden self-test jej nie uruchamia — ta sama przyczyna co Gap 16; naprawia ten sam przypadek AST.
+  - `[low]` `[reject]` Intent 20: smoke nie ma producenta tekstów `pageHello`/`cdpConnected`/`no cards` — to teksty dpad i audio; reguła tabeli jest w module i testowana w 6.1; smoke ma przypadki `a stop text with no row` i `msedge.exe not found`.
+  - `[low]` `[reject]` Intent 21: brak przypadku `no cdpConnected within` — wiersz tabeli ma ten sam wynik i ścieżkę co `no pageHello within` (przypadek `no pageHello in step 1`); osobny przypadek nic nie sprawdza.
+  - `[low]` `[reject]` Intent 22: realne teksty `Stop-NotApplicable` dpad poza tabelą dają `FAIL` przy `VERDICT not applicable`, a testy czytają tylko linie `STEP` — Design Notes 4-5; intent każe zostawić `VERDICT`.
+  - `[false]` `[reject]` Intent 23: zakres szerszy niż trzy nazwane teksty — intent: „Każdy z trzech checków bierze wynik i powód tekstu z `Get-StopReason`”; tekst bez wiersza to `FAIL` (decyzja 6.1).
+- patches applied: Blind 5 (nagłówek dpad, commit z tym wpisem); Gap 16 + Intent 19 (przypadek AST w `check-audio-tiles.ps1 -SelfTest`; mutacja 5 czerwona, cofnięta).
 
 ## Design Notes
 
