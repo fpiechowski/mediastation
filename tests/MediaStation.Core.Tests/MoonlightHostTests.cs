@@ -723,6 +723,57 @@ public class MoonlightHostTests
         Assert.Empty(rig.Starts);
     }
 
+    /// <summary>
+    /// check-moonlight-host#M3 without the window (ticket 5.6): a configured client file that is not on the disk. The fields of the <c>moonlightHostEnabled</c> entry come from the
+    /// function the composition root uses, with the real <see cref="File.Exists"/>; the real host gets the same file and fails the start with it.
+    /// </summary>
+    [Fact]
+    public async Task A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "ms-moonlight-m3-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var missing = Path.Combine(folder, "no-such-client", "Moonlight.exe");
+            var present = Path.Combine(folder, "client", "Moonlight.exe");
+            var programFiles = Path.Combine(folder, "pf");
+            Directory.CreateDirectory(Path.GetDirectoryName(present)!);
+            File.WriteAllBytes(present, []);
+
+            var fields = MoonlightCli.HostEnabledFields(1, missing, programFiles, File.Exists);
+
+            Assert.Equal(["apps", "clientExe"], fields.Keys);
+            Assert.Equal(1, fields["apps"]);
+            Assert.Null(fields["clientExe"]);
+            var line = JsonLinesLog.Format(Time0, LogLevel.Info, "app", "moonlightHostEnabled", fields, null);
+            Assert.Contains("\"clientExe\":null", line, StringComparison.Ordinal);
+            Assert.Equal(present, MoonlightCli.HostEnabledFields(1, present, programFiles, File.Exists)["clientExe"]);
+
+            var rig = new Rig(fileExists: File.Exists) { ConfiguredExe = missing };
+            rig.Port.Start(new StartApp(1, AppId));
+            await rig.Settled(1);
+
+            Assert.Equal(new CommandFailed(1, ErrorCode.ClientNotFound), rig.Posted[0]);
+            var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
+            Assert.Equal(LogLevel.Info, failed.Level);
+            Assert.Equal("clientNotFound", failed.Data!["reason"]);
+            Assert.Equal(missing, failed.Data["path"]);
+            Assert.Empty(rig.Starts);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The folder of a test in the temp folder; a handle that a scanner holds is no failure of the test.
+            }
+        }
+    }
+
+    private static readonly DateTimeOffset Time0 = new(2026, 12, 12, 12, 0, 0, TimeSpan.Zero);
+
     [Fact]
     public async Task A_start_that_returns_no_process_fails_and_leaves_no_session()
     {
@@ -2253,7 +2304,7 @@ public class MoonlightHostTests
         private FakeProcess? _pendingStart;
         private readonly Dictionary<int, FakeProcess> _live = [];
 
-        public Rig(TimeSpan? windowTimeout = null, MoonlightApp? entry = null)
+        public Rig(TimeSpan? windowTimeout = null, MoonlightApp? entry = null, Func<string, bool>? fileExists = null)
         {
             Started = Time.GetUtcNow();
             Port = new MoonlightHost(
@@ -2264,7 +2315,7 @@ public class MoonlightHostTests
                 ParentMap,
                 () => ConfiguredExe,
                 ProgramFiles,
-                path => ExistingFiles is null ? path == DefaultExe : ExistingFiles.Contains(path, StringComparer.OrdinalIgnoreCase),
+                fileExists ?? (path => ExistingFiles is null ? path == DefaultExe : ExistingFiles.Contains(path, StringComparer.OrdinalIgnoreCase)),
                 Names,
                 StartProcess,
                 ListProcesses,

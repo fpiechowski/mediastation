@@ -527,10 +527,11 @@
     },
     {
       "id": "check-install#6",
-      "status": "gap",
-      "reason": "no test kills a supervisor and sees its child live on with no restart (SuperviseStartInfoTests checks only that Kill ends the child); a test with real processes without a window can show it",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-install.ps1"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.App.Tests.SupervisorKillTests.Killing_the_supervisor_leaves_its_child_running_and_starts_nothing_new"
+      ],
+      "reason": "the test starts a real windowless supervisor (a stand-in exe of the test project that runs the real SupervisorRun with the child start info and the child adapter of SuperviseMode) and its real child, waits for superviseChildStarted and superviseChildReady, kills the supervisor without its tree (like Stop-Process) and sees the same child alive and no other process of the exe for 5 s; the real MediaStation child with its home screen and the scheduled task with its job stay in the live check (AD-18)"
     },
     {
       "id": "check-install#7",
@@ -825,10 +826,11 @@
     },
     {
       "id": "check-moonlight-host#M3",
-      "status": "gap",
-      "reason": "no test checks the moonlightHostEnabled entry with clientExe null when the configured client file is missing; MoonlightHostTests and MoonlightFailedStartLoopTests check clientNotFound, the failed state and the one warning on fakes, so a test of the composition root with a missing client file can cover the rest",
-      "owner": "epic-luki-mapy",
-      "run": "tools/check-moonlight-host.ps1"
+      "status": "covered",
+      "tests": [
+        "dotnet:MediaStation.Core.Tests.MoonlightHostTests.A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path"
+      ],
+      "reason": "the test builds the moonlightHostEnabled fields with the function the composition root uses and a real missing file (clientExe null, written as null in the JSON line; an existing file gives its path), and the real MoonlightHost with the same missing file fails the start with clientNotFound and that path and starts nothing; the real settings.json, the installed client and the failed tile on screen stay in the live check (AD-18)"
     },
     {
       "id": "check-moonlight-host#M4",

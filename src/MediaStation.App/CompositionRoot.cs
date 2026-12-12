@@ -681,11 +681,7 @@ public static class CompositionRoot
     {
         var apps = config.Apps.Apps.OfType<MoonlightApp>().ToDictionary(app => app.Id, StringComparer.Ordinal);
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        log.Info(Src, "moonlightHostEnabled", new Dictionary<string, object?>
-        {
-            ["apps"] = apps.Count,
-            ["clientExe"] = MoonlightCli.ResolveExecutable(config.Settings.MoonlightExe, programFiles, File.Exists),
-        });
+        log.Info(Src, "moonlightHostEnabled", MoonlightCli.HostEnabledFields(apps.Count, config.Settings.MoonlightExe, programFiles, File.Exists));
         return new MoonlightHost(
             log,
             post,
