@@ -2810,6 +2810,152 @@ $audioMutations = @(
 $wrong = @(Get-WiringRuleProblems -Script 'check-audio-tiles.ps1' -Mutations $audioMutations -Rule { param($Ast) Get-AudioTilesWiringProblems -Ast $Ast })
 Report -Name 'audio-tiles-wiring-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 
+# --- Ticket 6.3 (DW-450, DW-452): the rule "stop text -> result and reason" lives in Get-StopReason of the module only, and no check keeps a copy of it. ---
+# No window, no app, no Edge and no Netflix. The playback check has no -SelfTest, so its Write-RunSteps and its `$Steps` are read from its AST here and run on fake facts;
+# the other checks run their own self-tests. `stop-reason-copies` reads the AST of every check that prints STEP lines.
+$playbackPath = Join-Path $PSScriptRoot 'check-netflix-playback.ps1'
+$playbackAst = [System.Management.Automation.Language.Parser]::ParseFile($playbackPath, [ref]$null, [ref]$null)
+$playbackFunction = @($playbackAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Write-RunSteps' }, $true))
+$playbackAssignment = @($playbackAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$Steps' })
+$playbackIds = @(Get-StepsLiteral -Ast $playbackAst)
+$playbackReady = $playbackFunction.Count -eq 1 -and $playbackAssignment.Count -eq 1 -and $playbackIds.Count -gt 0
+
+function Get-PlaybackStepLines {
+    # The lines that Write-RunSteps of the playback check prints for the facts of a run, read back from its output (`6>&1`). The function and `$Steps` are defined in a child scope, so
+    # nothing of the check stays in this script. -Done, -Failed and -Open are the facts of the run, -Results is step -> result, -StopText the text of the stop, -Why the reason of a run that did not start.
+    param([string[]]$Done = @(), [string[]]$Failed = @(), [string]$Open = '', [hashtable]$Results = @{}, [string]$StopText = '', [string]$Why = '')
+    $functionText = $playbackFunction[0].Extent.Text
+    $stepsText = $playbackAssignment[0].Extent.Text
+    return @(& {
+            . ([ScriptBlock]::Create($functionText))
+            . ([ScriptBlock]::Create($stepsText))
+            $resultMap = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+            foreach ($key in $Results.Keys) { $resultMap[[string]$key] = [string]$Results[$key] }
+            $doneSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+            foreach ($id in $Done) { [void]$doneSet.Add($id) }
+            $failedSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+            foreach ($id in $Failed) { [void]$failedSet.Add($id) }
+            $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+            & { Write-RunSteps -Results $resultMap -Failed $failedSet -Done $doneSet -Open $Open -StopText $StopText -Reason $Why -Ledger $ledger } 6>&1
+        } | ForEach-Object { [string]$_ })
+}
+
+function Test-PlaybackStepsCase {
+    # -Default is the end of the line of each step (for example 'PASS'), -Tail the end of the line of the steps that differ, by step.
+    param([string]$Name, [hashtable]$Facts, [string]$Default, [hashtable]$Tail = @{})
+    if (-not $playbackReady) { Report -Name "playback-steps: $Name" -Ok $false -Detail 'Write-RunSteps or the $Steps assignment of check-netflix-playback.ps1 was not found exactly once'; return }
+    $want = @(foreach ($id in $playbackIds) { if ($Tail.ContainsKey($id)) { "STEP $id $($Tail[$id])" } else { "STEP $id $Default" } })
+    try {
+        $got = @(Get-PlaybackStepLines @Facts)
+        $found = @(Get-StepLineProblems -Lines $got -Steps $playbackIds)
+    }
+    catch { Report -Name "playback-steps: $Name" -Ok $false -Detail ('THROW: ' + $_.Exception.Message); return }
+    Report -Name "playback-steps: $Name" -Ok ($found.Count -eq 0 -and ($got -join "`n") -ceq ($want -join "`n")) -Detail "STEP lines [$($got -join ' | ')], expected [$($want -join ' | ')], problems [$($found -join ' | ')]"
+}
+
+function Get-TailMap {
+    # The same tail for each step of -Ids.
+    param([string[]]$Ids, [string]$Tail)
+    $map = @{}
+    foreach ($id in $Ids) { $map[$id] = $Tail }
+    return $map
+}
+
+$playbackLimit = 'the Netflix limit screen is showing: too many screens in use'
+$playbackSession = 'no Netflix session in profiles\netflix: the copy shows the login page'
+$playbackAll = @('1', '2', '3', '4', '5', '6')
+Test-PlaybackStepsCase 'a full run' @{ Done = $playbackAll; Results = @{ cleanup = 'PASS' } } 'PASS'
+Test-PlaybackStepsCase 'no episode and no film' @{ Done = @('1', '6'); Results = @{ '2' = 'NOT-APPLICABLE'; '3' = 'NOT-APPLICABLE'; '4' = 'NOT-APPLICABLE'; '5' = 'NOT-APPLICABLE'; cleanup = 'PASS' } } 'PASS' (Get-TailMap @('2', '3', '4', '5') 'NOT-APPLICABLE')
+Test-PlaybackStepsCase 'run aborted in step 3' @{ Done = @('1', '2'); Open = '3'; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap @('3', '4', '5', '6') 'FAIL')
+Test-PlaybackStepsCase 'the limit screen in step 1' @{ Open = '1'; StopText = $playbackLimit; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'COULD-NOT-RUN limit')
+Test-PlaybackStepsCase 'no session in step 1' @{ Open = '1'; StopText = $playbackSession; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'COULD-NOT-RUN no-session')
+Test-PlaybackStepsCase 'no cards within the wait' @{ Open = '1'; StopText = 'no cards within 60s (last screen: other)'; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'FAIL')
+Test-PlaybackStepsCase 'lock' @{ Why = 'lock' } 'COULD-NOT-RUN lock'
+Test-PlaybackStepsCase 'a missing file' @{} 'FAIL'
+$playbackWiring = @(if (-not $playbackReady) { 'Write-RunSteps or the $Steps assignment of check-netflix-playback.ps1 was not found exactly once' }
+    else {
+        $calls = @($playbackAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Write-RunSteps' }, $true) | Where-Object {
+                $inside = $false
+                for ($up = $_.Parent; $null -ne $up; $up = $up.Parent) { if ($up -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $inside = $true } }
+                -not $inside
+            })
+        if ($calls.Count -ne 1) { "$($calls.Count) Write-RunSteps calls outside functions, expected 1" }
+        else {
+            $stopText = Get-CommandArgText -Command $calls[0] -Param 'StopText'
+            if ($stopText -cne '$(if ($stoppedNotApplicable) { $script:notApplicable } else { '''' })') { "the -StopText of the call is [$stopText]" }
+            if ($null -ne (Get-CommandArgText -Command $calls[0] -Param 'StoppedNotApplicable')) { 'the call still has the parameter -StoppedNotApplicable' }
+        }
+    })
+Report -Name 'playback-steps: wiring: the run passes its stop text to Write-RunSteps' -Ok ($playbackWiring.Count -eq 0) -Detail ($playbackWiring -join '; ')
+
+# The rule: no check keeps a copy of the rule "stop text -> result and reason". -Prefixes are the prefixes of the rows of Get-StopReason (read from the module). A problem is a function with
+# the name of a copy (Get-<Kind>StepReason for Netflix, Audio and Smoke), a `.StartsWith(<constant>)` of a text that starts with such a prefix, and a `Write-StepResult` with the constant
+# result NOT-APPLICABLE and no reason (a stop is COULD-NOT-RUN with a reason, FAIL, or NOT-APPLICABLE with a reason of Get-StopReason). Each problem is `<file>:<line> <what>`.
+function Get-StopRuleCopies {
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label, [string[]]$Prefixes)
+    $problems = New-Object System.Collections.Generic.List[string]
+    # Built from parts: the text of this rule must not hold a copy itself (the git grep of ticket 6.3 reads this file too).
+    $copyNames = @(foreach ($kind in 'Netflix', 'Audio', 'Smoke') { "Get-${kind}StepReason" })
+    foreach ($fn in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        if ($copyNames -ccontains $fn.Name) { $problems.Add(('{0}:{1} the function {2} is a copy of the rule of Get-StopReason' -f $Label, $fn.Extent.StartLineNumber, $fn.Name)) }
+    }
+    foreach ($call in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'StartsWith' -and $n.Arguments.Count -gt 0 -and $n.Arguments[0] -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true)) {
+        $value = [string]$call.Arguments[0].Value
+        foreach ($prefix in $Prefixes) {
+            if ($value.StartsWith($prefix, [System.StringComparison]::Ordinal)) { $problems.Add(('{0}:{1} StartsWith(''{2}'') reads a stop text that has a row in Get-StopReason' -f $Label, $call.Extent.StartLineNumber, $value)); break }
+        }
+    }
+    foreach ($command in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Write-StepResult' }, $true)) {
+        $elements = @($command.CommandElements)
+        $resultAt = -1
+        $reasonAt = -1
+        for ($i = 1; $i -lt $elements.Count - 1; $i++) {
+            if ($elements[$i] -isnot [System.Management.Automation.Language.CommandParameterAst]) { continue }
+            if ($elements[$i].ParameterName -ceq 'Result') { $resultAt = $i + 1 }
+            if ($elements[$i].ParameterName -ceq 'Reason') { $reasonAt = $i + 1 }
+        }
+        if ($resultAt -lt 0 -or $elements[$resultAt] -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or $elements[$resultAt].Value -cne 'NOT-APPLICABLE') { continue }
+        $noReason = $reasonAt -lt 0 -or ($elements[$reasonAt] -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $elements[$reasonAt].Value.Length -eq 0)
+        if ($noReason) { $problems.Add(('{0}:{1} Write-StepResult prints NOT-APPLICABLE with no reason' -f $Label, $command.Extent.StartLineNumber)) }
+    }
+    return $problems.ToArray()
+}
+
+$moduleStopAst = [System.Management.Automation.Language.Parser]::ParseFile($modulePath, [ref]$null, [ref]$null)
+$stopFunction = @($moduleStopAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-StopReason' }, $true))
+$stopPrefixes = @(if ($stopFunction.Count -eq 1) {
+        foreach ($table in $stopFunction[0].FindAll({ param($n) $n -is [System.Management.Automation.Language.HashtableAst] }, $true)) {
+            foreach ($pair in $table.KeyValuePairs) {
+                if ($pair.Item1.Extent.Text -ceq 'Prefix') { @($pair.Item2.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true))[0].Value }
+            }
+        }
+    })
+# The scripts of the rule: each tools/check-*.ps1 with a `$Steps` assignment at its top level, and every script of the two folders of the checks that were split into files.
+$stopScopeFiles = New-Object System.Collections.Generic.List[object]
+foreach ($file in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'check-*.ps1')) {
+    $fileAst = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
+    if (@($fileAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$Steps' }).Count -gt 0) { $stopScopeFiles.Add(@{ Label = $file.Name; Ast = $fileAst }) }
+}
+foreach ($folder in 'check-netflix-dpad', 'check-osk-netflix') {
+    $folderPath = Join-Path $PSScriptRoot $folder
+    if (Test-Path -LiteralPath $folderPath) {
+        foreach ($file in @(Get-ChildItem -LiteralPath $folderPath -Filter '*.ps1')) { $stopScopeFiles.Add(@{ Label = "$folder/$($file.Name)"; Ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null) }) }
+    }
+}
+$stopCopies = @(foreach ($scoped in $stopScopeFiles) { Get-StopRuleCopies -Ast $scoped.Ast -Label $scoped.Label -Prefixes $stopPrefixes })
+if ($stopPrefixes.Count -lt 10) { $stopCopies += "the table of Get-StopReason gave $($stopPrefixes.Count) prefixes, expected 10 or more" }
+if ($stopScopeFiles.Count -lt 20) { $stopCopies += "the rule read $($stopScopeFiles.Count) files, expected 20 or more" }
+Report -Name 'stop-reason-copies' -Ok ($stopCopies.Count -eq 0) -Detail ($stopCopies -join '; ')
+# The texts of the mutations are built from parts, for the same reason.
+$copyKind = 'Netflix'
+$probeText = 'no Netflix ' + 'session'
+$stopMutations = @(
+    @{ Name = 'R1 the old function of a copy'; Old = 'function Write-RunSteps {'; New = "function Get-${copyKind}StepReason { param([string]`$Text) return '' }`nfunction Write-RunSteps {"; Count = 1 },
+    @{ Name = 'R2 a StartsWith of a text of the table'; Old = 'function Write-RunSteps {'; New = "function Get-ScreenWhy { param([string]`$Text) return `$Text.StartsWith('$probeText', [StringComparison]::Ordinal) }`nfunction Write-RunSteps {"; Count = 1 },
+    @{ Name = 'R3 a NOT-APPLICABLE line with no reason'; Old = 'function Write-RunSteps {'; New = "function Show-Late { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' }`nfunction Write-RunSteps {"; Count = 1 }
+)
+$wrong = @(Get-WiringRuleProblems -Script 'check-netflix-screens.ps1' -Mutations $stopMutations -Rule { param($Ast) Get-StopRuleCopies -Ast $Ast -Label 'check-netflix-screens.ps1' -Prefixes $stopPrefixes })
+Report -Name 'stop-reason-copies-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
 # Ticket 2.6, 3.21, 4.7: the run-gates.ps1 gate reads these two lines from the log of each run with -NoDesktop (a run without one of them is a FAIL there, and so is DEFERRED above 0).
 if ($NoDesktop) {
     Write-Host ('NODESKTOP excluded={0}' -f $desktopCases.Count)

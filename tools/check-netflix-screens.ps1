@@ -47,16 +47,18 @@
     and the real `apps.json` put back, in `finally`). A run prints one `STEP <id> <result> [<reason>]` line for each of them (`Write-RunSteps`, in the order of $Steps,
     after the summary record and before the `Evidence:` and `VERDICT` lines; also before each `VERDICT not applicable` of a run that stops before it starts). A step is FAIL
     when a problem came up while it ran, and PASS when it ran with no problem. Step 1 without a gate and step 6 without a progress-card are NOT-APPLICABLE, with no reason.
-    A run that ends in an exception is FAIL in the step it was in and COULD-NOT-RUN in the steps after it. A run that ends with code 2 inside a step (the limit screen, no Netflix
-    session, no card) makes that step and the steps after it NOT-APPLICABLE, with the reason `limit` or `no-session` when the text of the stop says so; a problem that came up in that
-    step before the stop keeps it FAIL. A run that stops before it starts is COULD-NOT-RUN in each step, with the reason `lock` (the foreground lock), `no-profile` or `busy` (the
-    profile, the app or the port is in use). `cleanup` has its own result in every run that reaches the `finally`. tools/coverage-map.json has an item for each step.
+    A run that ends in an exception is FAIL in the step it was in, and so are the steps after it, because they have no reason. A run that ends with code 2 inside a step takes the result
+    of the step it was in from `Get-StopReason` of the module for the text of the stop (ticket 6.3): COULD-NOT-RUN with the reason `limit` or `no-session`, FAIL for a text of the product
+    (no cards, the profile gate) or a text with no row. The steps after it are COULD-NOT-RUN with the reason of that text, or FAIL when it has none (`Write-UnfinishedSteps` of the module);
+    a problem that came up in that step before the stop keeps it FAIL. A run that stops before it starts is COULD-NOT-RUN in each step, with the reason `lock` (the foreground lock),
+    `no-profile` or `busy` (the profile, the app or the port is in use), and FAIL when it has no reason. `cleanup` has its own result in every run that reaches the `finally`.
+    tools/coverage-map.json has an item for each step.
 
 .PARAMETER SelfTest
     Runs the pure parts on stubs and exits (0 = every case as expected, 1 = a case failed), before the preflight: no app, no Edge, no Netflix,
     no config. Cases: the close selector read from the real driver.ts and from texts with no line or two lines (and a wrong line in a copy,
     which must be caught), the expected sequence of step 4 for both routes and their swap, and the title close expression under node on a stub
-    of `document` (without node: an `info` line), and the reason codes and the STEP lines of Get-NetflixStepReason and Write-RunSteps on artificial facts. The first live run of step 4 waits
+    of `document` (without node: an `info` line), and the results and reasons of Get-StopReason and the STEP lines of Write-RunSteps on artificial facts. The first live run of step 4 waits
     for the whole-epic acceptance (ticket 13.12). It prints one `CASE PASS <case>` or `CASE FAIL <case>` line for each case.
 
 .EXAMPLE
@@ -471,53 +473,45 @@ function Get-TitleCloseSteps {
     return @([ordered]@{ step = 'title-closed'; name = 'browse'; root = $true })
 }
 
-function Get-NetflixStepReason {
-    # AD-22: the reason code of a STEP line for the text of a stop (Stop-NotApplicable): `limit`, `no-session`, else none ('').
-    param([string]$Text)
-    if ($Text.StartsWith('the Netflix limit screen is showing', [StringComparison]::Ordinal)) { return 'limit' }
-    if ($Text.StartsWith('limit was seen', [StringComparison]::Ordinal)) { return 'limit' }
-    if ($Text.StartsWith('no Netflix session', [StringComparison]::Ordinal)) { return 'no-session' }
-    return ''
-}
-
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own (no reason). -Done: the steps that ended. -Open: the step that was running when the run stopped.
-    # -StoppedNotApplicable: the run ended with Stop-NotApplicable, and -Reason is its code. For each step, the first rule that fits:
-    #   in -Failed: FAIL; in -Results: that result; the -Open step: NOT-APPLICABLE with -Reason after a stop, else FAIL (the run stopped in it); in -Done: PASS;
-    #   after a stop: NOT-APPLICABLE with -Reason; else COULD-NOT-RUN with -Reason ('', 'lock', 'no-profile' or 'busy').
+    # -StopText: the text of the stop that ended the run ('' for a run that was aborted). The rule "stop text -> result and reason" is in Get-StopReason of the module only (ticket 6.3, DW-452).
+    # -Reason: the reason of a run that stopped before it started anything ('', 'lock', 'no-profile' or 'busy'). For each step, the first rule that fits:
+    #   in -Failed: FAIL; in -Results: that result; the -Open step: the result and reason of Get-StopReason for -StopText, FAIL when there is no text; in -Done: PASS;
+    #   any other step has no result of its own: Write-UnfinishedSteps of the module prints it, COULD-NOT-RUN with the reason of -StopText (else -Reason), and FAIL when there is none.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.HashSet[string]]$Failed = $null,
         [System.Collections.Generic.HashSet[string]]$Done = $null,
         [string]$Open = '',
-        [bool]$StoppedNotApplicable = $false,
+        [string]$StopText = '',
         [string]$Reason = '',
         [System.Collections.Generic.HashSet[string]]$Ledger = $null
     )
+    if ($null -eq $Ledger) { $Ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal) }
+    $stop = if ($StopText.Length -gt 0) { Get-StopReason -Text $StopText } else { $null }
+    $unfinishedReason = if ($null -ne $stop) { $stop.Reason } else { $Reason }
     $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     foreach ($id in $Steps) {
-        $why[$id] = ''
-        if ($null -ne $Failed -and $Failed.Contains($id)) { $result[$id] = 'FAIL' }
-        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id] }
+        if ($null -ne $Failed -and $Failed.Contains($id)) { $result[$id] = 'FAIL'; $why[$id] = '' }
+        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id]; $why[$id] = '' }
         elseif ($id -ceq $Open) {
-            if ($StoppedNotApplicable) { $result[$id] = 'NOT-APPLICABLE'; $why[$id] = $Reason } else { $result[$id] = 'FAIL' }
+            if ($null -ne $stop) { $result[$id] = $stop.Result; $why[$id] = $stop.Reason } else { $result[$id] = 'FAIL'; $why[$id] = '' }
         }
-        elseif ($null -ne $Done -and $Done.Contains($id)) { $result[$id] = 'PASS' }
-        elseif ($StoppedNotApplicable) { $result[$id] = 'NOT-APPLICABLE'; $why[$id] = $Reason }
-        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        elseif ($null -ne $Done -and $Done.Contains($id)) { $result[$id] = 'PASS'; $why[$id] = '' }
     }
-    Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
-    Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger
-    Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger
-    Write-StepResult -Id '4' -Result $result['4'] -Reason $why['4'] -Ledger $Ledger
-    Write-StepResult -Id '5' -Result $result['5'] -Reason $why['5'] -Ledger $Ledger
-    Write-StepResult -Id '6' -Result $result['6'] -Reason $why['6'] -Ledger $Ledger
-    Write-StepResult -Id '7' -Result $result['7'] -Reason $why['7'] -Ledger $Ledger
-    Write-StepResult -Id '8' -Result $result['8'] -Reason $why['8'] -Ledger $Ledger
-    Write-StepResult -Id '9' -Result $result['9'] -Reason $why['9'] -Ledger $Ledger
-    Write-StepResult -Id 'cleanup' -Result $result['cleanup'] -Reason $why['cleanup'] -Ledger $Ledger
+    if ($result.ContainsKey('1')) { Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('1') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($result.ContainsKey('2')) { Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('2') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($result.ContainsKey('3')) { Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('3') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($result.ContainsKey('4')) { Write-StepResult -Id '4' -Result $result['4'] -Reason $why['4'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('4') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($result.ContainsKey('5')) { Write-StepResult -Id '5' -Result $result['5'] -Reason $why['5'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('5') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($result.ContainsKey('6')) { Write-StepResult -Id '6' -Result $result['6'] -Reason $why['6'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('6') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($result.ContainsKey('7')) { Write-StepResult -Id '7' -Result $result['7'] -Reason $why['7'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('7') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($result.ContainsKey('8')) { Write-StepResult -Id '8' -Result $result['8'] -Reason $why['8'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('8') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($result.ContainsKey('9')) { Write-StepResult -Id '9' -Result $result['9'] -Reason $why['9'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('9') -Ledger $Ledger -Reason $unfinishedReason }
+    if ($result.ContainsKey('cleanup')) { Write-StepResult -Id 'cleanup' -Result $result['cleanup'] -Reason $why['cleanup'] -Ledger $Ledger } else { Write-UnfinishedSteps -Steps @('cleanup') -Ledger $Ledger -Reason $unfinishedReason }
 }
 
 function Invoke-SelfTest {
@@ -559,8 +553,8 @@ process.stdout.write(JSON.stringify({ route: route, clicks: log.clicks, assigned
     # AD-22: the STEP lines of Write-RunSteps for artificial facts, read back from its output (`6>&1`) and counted by Get-StepLineProblems against $Steps.
     $nine = @('1', '2', '3', '4', '5', '6', '7', '8', '9')
     $runStepLines = {
-        # -Done, -Failed and -Open are the facts of the run, -Results is step -> result, -Stopped is -StoppedNotApplicable, and -Why is the reason of the steps that did not run or did not apply.
-        param([string[]]$Done = @(), [string[]]$Failed = @(), [string]$Open = '', [hashtable]$Results = @{}, [bool]$Stopped = $false, [string]$Why = '')
+        # -Done, -Failed and -Open are the facts of the run, -Results is step -> result, -StopText is the text of the stop that ended the run, and -Why is the reason of a run that stopped before it started anything.
+        param([string[]]$Done = @(), [string[]]$Failed = @(), [string]$Open = '', [hashtable]$Results = @{}, [string]$StopText = '', [string]$Why = '')
         $resultMap = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
         foreach ($key in $Results.Keys) { $resultMap[[string]$key] = [string]$Results[$key] }
         $doneSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
@@ -568,7 +562,7 @@ process.stdout.write(JSON.stringify({ route: route, clicks: log.clicks, assigned
         $failedSet = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
         foreach ($id in $Failed) { [void]$failedSet.Add($id) }
         $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
-        return @(& { Write-RunSteps -Results $resultMap -Failed $failedSet -Done $doneSet -Open $Open -StoppedNotApplicable $Stopped -Reason $Why -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
+        return @(& { Write-RunSteps -Results $resultMap -Failed $failedSet -Done $doneSet -Open $Open -StopText $StopText -Reason $Why -Ledger $ledger } 6>&1 | ForEach-Object { [string]$_ })
     }
     $stepsMismatch = {
         # -Default is the end of the line of each step (for example 'PASS'), -Tail the end of the line of the steps that differ, by step.
@@ -585,7 +579,7 @@ process.stdout.write(JSON.stringify({ route: route, clicks: log.clicks, assigned
         foreach ($key in $Over.Keys) { $map[$key] = $Over[$key] }
         return $map
     }
-    $reasonMismatch = { param([string]$Text, [string]$Want) $got = Get-NetflixStepReason -Text $Text; if ($got -cne $Want) { "the code is '$got', expected '$Want'" } }
+    $reasonMismatch = { param([string]$Text, [string]$Want) $stop = Get-StopReason -Text $Text; $got = "$($stop.Result) $($stop.Reason)".TrimEnd(); if ($got -cne $Want) { "the result is '$got', expected '$Want'" } }
     $cases = @(
         @{ name = 'driver.ts: exactly one CLOSE line, and it reads as a selector'; expect = 0; run = { if ($null -eq $realSelector -or $realSelector.Length -lt 3) { "no CLOSE selector in $DriverPath" } } },
         @{ name = 'driver.ts: the selector is the text of its own line'; expect = 0; run = { if ($null -ne $realSelector -and -not $realText.Contains("const CLOSE = '$realSelector';")) { "the line for $realSelector is not in the text" } } },
@@ -603,22 +597,41 @@ process.stdout.write(JSON.stringify({ route: route, clicks: log.clicks, assigned
         @{ name = 'sequence: a click log does not pass for the navigate route'; expect = 1; run = { & $mismatch $clickLog 'navigate' } },
         @{ name = 'steps: the click route has title-closing and title-closed, the navigate route only title-closed'; expect = 0; run = { $c = @(Get-TitleCloseSteps -Route 'click' | ForEach-Object { $_.step }) -join ','; $n = @(Get-TitleCloseSteps -Route 'navigate' | ForEach-Object { $_.step }) -join ','; if ($c -cne 'title-closing,title-closed' -or $n -cne 'title-closed') { "click [$c], navigate [$n]" } } },
         @{ name = 'expression: the selector is put in as one JSON string, and no placeholder is left'; expect = 0; run = { $text = Get-TitleCloseExpression -Selector '[data-uia="x-close"]'; if ($text.Contains('__SELECTOR__') -or -not $text.Contains('querySelector("[data-uia=\"x-close\"]")')) { $text } } },
-        @{ name = 'reason: the limit screen'; expect = 0; run = { & $reasonMismatch 'the Netflix limit screen is showing: too many screens in use' 'limit' } },
-        @{ name = 'reason: limit seen in a wait'; expect = 0; run = { & $reasonMismatch 'limit was seen while waiting for modal in step modal: too many screens in use' 'limit' } },
-        @{ name = 'reason: no Netflix session'; expect = 0; run = { & $reasonMismatch 'no Netflix session in profiles\netflix: the copy shows the login page' 'no-session' } },
-        @{ name = 'reason: the profile gate has no code'; expect = 0; run = { & $reasonMismatch 'the profile gate is still showing after 8 clicks' '' } },
-        @{ name = 'reason: no cards has no code'; expect = 0; run = { & $reasonMismatch 'no cards within 60s (last screen: other)' '' } },
+        @{ name = 'reason: the limit screen'; expect = 0; run = { & $reasonMismatch 'the Netflix limit screen is showing: too many screens in use' 'COULD-NOT-RUN limit' } },
+        @{ name = 'reason: limit seen in a wait'; expect = 0; run = { & $reasonMismatch 'limit was seen while waiting for modal in step modal: too many screens in use' 'COULD-NOT-RUN limit' } },
+        @{ name = 'reason: no Netflix session'; expect = 0; run = { & $reasonMismatch 'no Netflix session in profiles\netflix: the copy shows the login page' 'COULD-NOT-RUN no-session' } },
+        @{ name = 'reason: the profile gate has no code'; expect = 0; run = { & $reasonMismatch 'the profile gate is still showing after 8 clicks' 'FAIL' } },
+        @{ name = 'reason: no cards has no code'; expect = 0; run = { & $reasonMismatch 'no cards within 60s (last screen: other)' 'FAIL' } },
         @{ name = 'steps: a full run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ cleanup = 'PASS' }) 'PASS' } },
         @{ name = 'steps: no gate and no progress card'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ '1' = 'NOT-APPLICABLE'; '6' = 'NOT-APPLICABLE'; cleanup = 'PASS' }) 'PASS' @{ '1' = 'NOT-APPLICABLE'; '6' = 'NOT-APPLICABLE' } } },
         @{ name = 'steps: a problem in step 3'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Failed @('3') -Results @{ cleanup = 'PASS' }) 'PASS' @{ '3' = 'FAIL' } } },
-        @{ name = 'steps: run aborted in step 4'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1', '2', '3') -Open '4' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('5', '6', '7', '8', '9') 'COULD-NOT-RUN' @{ '4' = 'FAIL' }) } },
-        @{ name = 'steps: the limit screen in step 5'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1', '2', '3', '4') -Open '5' -Stopped $true -Why 'limit' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('5', '6', '7', '8', '9') 'NOT-APPLICABLE limit') } },
-        @{ name = 'steps: no session at the start'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Open '1' -Stopped $true -Why 'no-session' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails $nine 'NOT-APPLICABLE no-session') } },
-        @{ name = 'steps: a problem before a limit in the same step'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1') -Failed @('2') -Open '2' -Stopped $true -Why 'limit' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('3', '4', '5', '6', '7', '8', '9') 'NOT-APPLICABLE limit' @{ '2' = 'FAIL' }) } },
+        @{ name = 'steps: run aborted in step 4'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1', '2', '3') -Open '4' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('4', '5', '6', '7', '8', '9') 'FAIL') } },
+        @{ name = 'steps: the limit screen in step 5'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1', '2', '3', '4') -Open '5' -StopText 'the Netflix limit screen is showing: too many screens in use' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('5', '6', '7', '8', '9') 'COULD-NOT-RUN limit') } },
+        @{ name = 'steps: no session at the start'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Open '1' -StopText 'no Netflix session in profiles\netflix: the copy shows the login page' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails $nine 'COULD-NOT-RUN no-session') } },
+        @{ name = 'steps: a problem before a limit in the same step'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1') -Failed @('2') -Open '2' -StopText 'the Netflix limit screen is showing: too many screens in use' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('3', '4', '5', '6', '7', '8', '9') 'COULD-NOT-RUN limit' @{ '2' = 'FAIL' }) } },
+        @{ name = 'steps: no cards within the wait'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1') -Open '2' -StopText 'no cards within 60s (last screen: other)' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('2', '3', '4', '5', '6', '7', '8', '9') 'FAIL') } },
         @{ name = 'steps: a cleanup problem'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ cleanup = 'FAIL' }) 'PASS' @{ cleanup = 'FAIL' } } },
         @{ name = 'steps: lock'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Why 'lock') 'COULD-NOT-RUN lock' } },
         @{ name = 'steps: busy'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Why 'busy') 'COULD-NOT-RUN busy' } },
-        @{ name = 'steps: a missing file'; expect = 0; run = { & $stepsMismatch (& $runStepLines) 'COULD-NOT-RUN' } }
+        @{ name = 'steps: a missing file'; expect = 0; run = { & $stepsMismatch (& $runStepLines) 'FAIL' } },
+        @{ name = 'wiring: the run passes its stop text to Write-RunSteps'; expect = 0; run = {
+            $tokens = $null
+            $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$tokens, [ref]$errors)
+            $inFunction = {
+                param($Node)
+                for ($parent = $Node.Parent; $null -ne $parent; $parent = $parent.Parent) { if ($parent -is [System.Management.Automation.Language.FunctionDefinitionAst]) { return $true } }
+                return $false
+            }
+            $out = @()
+            $writes = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Write-RunSteps' }, $true) | Where-Object { -not (& $inFunction $_) })
+            if ($writes.Count -ne 1) { return "$($writes.Count) Write-RunSteps calls outside functions, expected 1" }
+            $elements = @($writes[0].CommandElements)
+            $stopAt = @(for ($i = 1; $i -lt $elements.Count - 1; $i++) { if ($elements[$i] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$i].ParameterName -ceq 'StopText') { $i } })
+            if ($stopAt.Count -ne 1) { $out += "the call has $($stopAt.Count) parameters -StopText, expected 1" }
+            elseif ($elements[$stopAt[0] + 1].Extent.Text -cne '$script:notApplicable') { $out += "the -StopText of the call is [$($elements[$stopAt[0] + 1].Extent.Text)], expected [`$script:notApplicable]" }
+            if (@($elements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -ceq 'StoppedNotApplicable' }).Count -gt 0) { $out += 'the call still has the parameter -StoppedNotApplicable' }
+            $out } }
     )
     if ($hasNode) {
         $cases += @(
@@ -978,7 +991,7 @@ finally {
 }
 
 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'summary'; notApplicable = $script:notApplicable; problems = @($problems); results = $summary })
-Write-RunSteps -Results $stepResults -Failed $stepsFailed -Done $stepsDone -Open $script:stepOpen -StoppedNotApplicable ($script:notApplicable.Length -gt 0) -Reason (Get-NetflixStepReason -Text $script:notApplicable) -Ledger $stepLedger
+Write-RunSteps -Results $stepResults -Failed $stepsFailed -Done $stepsDone -Open $script:stepOpen -StopText $script:notApplicable -Ledger $stepLedger
 
 Write-Host ''
 Write-Host ('Evidence: ' + $evidenceDir)
