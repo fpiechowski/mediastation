@@ -2,7 +2,8 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'verdict.ps1 is dot-sourced by
 
 # The pure part of tools/check-netflix-dpad.ps1 (ticket 3.16): the rules that need no Netflix, so tools/check-dpad-verdict.ps1 runs them on artificial
 # facts. Test-StepCovered, Find-StepExclusion, Get-DpadVerdict and Get-PassClaims decide the exit code (they moved here word for word, story 7.26);
-# Get-MapExclusions reads the known red steps from tools/coverage-map.json (AD-22); Get-DpadStepResults gives the result of each step for its STEP line.
+# Get-MapExclusions reads the known red steps from tools/coverage-map.json (AD-22); Get-DpadStepResults gives the result of each step for its STEP line
+# (a stop text gets its result and reason from Get-StopReason of the module, ticket 6.2).
 
 function Test-StepCovered {
     # Pure. Exclusion `e` covers step id `i` when they are equal, or `i` starts with `e` and either `e` ends with a letter or
@@ -137,13 +138,15 @@ function Get-DpadStepResults {
     # Pure (AD-22): the result of each step of `$Steps` for its STEP line, from the facts of the run: step -> { result, reason }.
     # `$Problems` are records { step, message, abort }; the other facts are the ones the run keeps (`$enteredSteps`, `$script:stoppedIn`, ...).
     # For each step, the first rule that fits:
-    #   -CouldNotRun: COULD-NOT-RUN with -Reason ('', 'lock', 'no-profile' or 'busy');
+    #   -CouldNotRun: no result;
     #   a problem of the step (the same id; for a numbered step also a sub-step such as 13e): FAIL, whatever the map excludes (the STEP line does not know `excluded`);
     #   a problem that belongs to no step: FAIL for every step, so it does not vanish;
-    #   a numbered step that the run did not enter, or the step the run stopped in as not applicable: NOT-APPLICABLE with the code of -NotApplicable
-    #     (`limit`, `no-session`, else none); not entered and no -NotApplicable: COULD-NOT-RUN;
+    #   the step the run stopped in with the text -NotApplicable: the result and reason of Get-StopReason for that text (ticket 6.2; the rule is in the module only);
+    #   a numbered step that the run did not enter: no result;
     #   2 with -NoGate, 14 with -WatchKeysNotApplicable, 15 without -EpisodePrompts or with -PromptGaps, 17 with -LoginGap: NOT-APPLICABLE;
     #   else PASS (also setup, cleanup and end with no problem).
+    # "No result" is a step with no key in the table: the caller prints it with Write-UnfinishedSteps (Write-DpadSteps), as COULD-NOT-RUN with the
+    # reason of the stop text (or of -Reason with -CouldNotRun), and as FAIL when there is no reason (AD-22). -Reason is read by that caller, not here.
     param(
         [string[]]$Steps = @(),
         [object[]]$Problems = @(),
@@ -161,9 +164,6 @@ function Get-DpadStepResults {
     $results = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
     # A step id belongs to a numbered step when it is that step or one of its sub-steps; a name (setup, cleanup, end) only to itself.
     $belongs = { param([string]$Id, [string]$Step) if ($Step -cmatch '^\d+\z') { return (Test-StepCovered -Id $Id -Exclusion $Step) } return ($Id -ceq $Step) }
-    $code = ''
-    if ($NotApplicable.StartsWith('the Netflix limit screen is showing', [StringComparison]::Ordinal)) { $code = 'limit' }
-    elseif ($NotApplicable.StartsWith('no Netflix session', [StringComparison]::Ordinal)) { $code = 'no-session' }
     $orphan = $false
     foreach ($problem in $Problems) {
         $own = $false
@@ -177,11 +177,10 @@ function Get-DpadStepResults {
         $reached = @($Entered | Where-Object { & $belongs ([string]$_) $step }).Count -gt 0
         $stopped = $StoppedIn.Length -gt 0 -and $NotApplicable.Length -gt 0 -and (& $belongs $StoppedIn $step)
         $partial = ($step -ceq '2' -and $NoGate.Length -gt 0) -or ($step -ceq '14' -and $WatchKeysNotApplicable.Length -gt 0) -or ($step -ceq '15' -and (-not $EpisodePrompts -or @($PromptGaps).Count -gt 0)) -or ($step -ceq '17' -and $LoginGap.Length -gt 0)
-        if ($CouldNotRun) { $result = 'COULD-NOT-RUN'; $why = $Reason }
+        if ($CouldNotRun) { continue }
         elseif ($failed) { $result = 'FAIL'; $why = '' }
-        elseif (($numbered -and -not $reached) -or $stopped) {
-            if ($NotApplicable.Length -gt 0) { $result = 'NOT-APPLICABLE'; $why = $code } else { $result = 'COULD-NOT-RUN'; $why = '' }
-        }
+        elseif ($stopped) { $stop = Get-StopReason -Text $NotApplicable; $result = $stop.Result; $why = $stop.Reason }
+        elseif ($numbered -and -not $reached) { continue }
         elseif ($partial) { $result = 'NOT-APPLICABLE'; $why = '' }
         else { $result = 'PASS'; $why = '' }
         $results[$step] = [pscustomobject]@{ result = $result; reason = $why }
