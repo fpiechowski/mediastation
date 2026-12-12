@@ -3,14 +3,14 @@ title: 'Testy L3 login.html przesuwają zegar strony względem chwili zatrzymani
 type: bugfix
 ticket: '36'
 created: '2026-12-12'
-status: in-progress
+status: in-review
 baseline_revision: '35b4ee526fd77659590cdd5a2db1308db819dc57'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/AGENTS.md']
@@ -23,7 +23,13 @@ deferred:
     location: >-
       web/page/edge/harness.ts:706, tools/cdp.mjs:302, .github/workflows/ci.yml
     severity: medium
----
+  - summary: >-
+      DW-NEW-backlog-36-2: Sprzątanie Edge w L3 (`the Edge process <pid> did not exit`) pada, gdy wszystkie rdzenie są zajęte; ticket 36 tego nie naprawia.
+    evidence: |-
+      Pod obciążeniem 20 procesów na 20 rdzeniach: 1 z 5 biegów `login.html` (2 przypadki) i 1 z 5 biegów `watch-skip-intro.html` (1 przypadek) padły w `afterEach` na `Edge cleanup failed: the Edge process <pid> did not exit` (`harness.ts:463`), ciało przypadku zielone. Log: `backlog-36-dev-test-4.log`.
+    location: >-
+      web/page/edge/harness.ts:427-430
+    severity: medium---
 
 <intent-contract>
 
@@ -86,6 +92,15 @@ deferred:
 
 ## Implementation Notes
 
+Maszyna: ALDER (płyta `B760 Pro RS/D4`), Edge 159.0.4402.55, 2026-12-12. Baza `35b4ee52`. Commit zmiany: `feca4da1`.
+
+- Pliki: `web/page/edge/page-steps.ts` (`holdPageClock`), `web/page/edge/netflix-browsing.edge.test.ts` (`start` z `edit`, `startLogin`, `afterTermMs` względem `held`, nowy przypadek „comes late”, usunięte `AFTER_TERM_MS`), `deferred-work.md` (DW-NEW-backlog-36-1 i -2).
+- Dowód „przed” (kryterium 3), V2 na starym celu 11 000 ms: `%TEMP%\mediastation-briefs\backlog-36-dev-test-1.log`, komenda `npx vitest run --config vitest.edge.config.ts page/edge/netflix-browsing.edge.test.ts -t "comes late"`, exit 1, 1 czerwony: `L3 browsing: login.html > reports the screen error after the term also when the first screen check of the runtime comes late` z `Error: no page message for the predicate in 15000 ms; got: hello` (asercja, ten sam błąd co w CI).
+- V1 (`npm run contracts`, `build:page`, `build:shell`): exit 0, 0 czerwonych (`backlog-36-dev-v1.log`).
+- V2 po poprawce: `backlog-36-dev-test-2.log`, exit 0, 1 zielony; `npx tsc -p tsconfig.edge.json --noEmit` exit 0.
+- V3/V4 bez obciążenia, 5 razy: `backlog-36-dev-test-3.log`, 10 biegów exit 0, 0 czerwonych (login 5 zielonych, watch 3 zielone w każdym).
+- V3/V4 pod obciążeniem (20 procesów `while ($true) { }`, mutex `Local\MediaStation.Gate`): `backlog-36-dev-test-4.log`. 8 z 10 biegów exit 0. Czerwone: login bieg 3 (2 przypadki: „puts the ring on the continue button…” i „answers none to the arrows…”) i watch bieg 3 (1 przypadek: „moves the ring to the bar on down and back to the same prompt on Back”); wszystkie z `Edge cleanup failed: the Edge process <pid> did not exit` w `afterEach`, ciało przypadku zielone. To nie jest przyczyna 1 ani 2 (żadna asercja strony, żaden `no page message`, żaden `cdp timeout`); zapisana jako DW-NEW-backlog-36-2. Kryterium 2 w części „pod obciążeniem” nie jest w pełni spełnione z tego powodu: stan do decyzji Ticket Lead (Open).
+- Decyzja (auto, 2026-12-12): nie zmieniam `exitTimeoutMs` ani `harness.ts` (plan: bez dłuższego czekania, `harness.ts` tylko do odczytu); przyczyna jest osobna i bez dowodu, że runner CI ma takie obciążenie.
 ## Plan Change Log
 
 ## Review Triage Log
