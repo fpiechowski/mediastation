@@ -120,7 +120,7 @@ Raport bramki 5.8b:
 - `MAP covered=33 live-only=252 gap=0`
 - `GATE PASS`
 
-`check-run-entries [7]`: tym razem `PASS` w 16,3 s (bieg 5.8: `FAIL` po 8,8 s, `Start-Process` w `tools/check-run-entries.ps1:970`, „A device attached to the system is not functioning”). Checku nie zmieniono. Wpis `DW-NEW-5.8-1` (severity `low`, owner `backlog`) opisuje oba biegi i oba logi.
+`check-run-entries [7]`: tym razem `PASS` w 16,3 s (bieg 5.8: `FAIL` po 8,8 s, `Start-Process` w `tools/check-run-entries.ps1:970`, „A device attached to the system is not functioning”). Checku nie zmieniono. Wpis `DW-483` (severity `low`, owner `backlog`) opisuje oba biegi i oba logi.
 
 **Polecenie 2** (`pwsh -NoProfile -File tools/test-coverage-map.ps1 -InventoryDir "$G\inventory"`, `$G` = `5.8b-gate`), commit `bad9a29a`: `exit=0`; `MAP covered=33 live-only=252 gap=0`, `MAPTEST PASS`.
 
@@ -134,7 +134,7 @@ Raport bramki 5.8b:
 
 **Czas bramki** (bieg 5.8b, po usunięciu `__COMPAT_LAYER`): suma kroków **1204,7 s**, czas ścienny **1208 s**. Wobec 1357 s (`597990ad`, z ustawioną `__COMPAT_LAYER`, więc nie jak do jak): −152,3 s. Wobec 1211 s (5.7, `c631f657`): −6,3 s. Próg reguły 2 min to 1477 s: nie przekroczony, nic do `Open` dla Epic Leada. Kroki (s): dotnet-test 134,8; dotnet-list-desktop 1,4; npm-ci 2,7; npm-contracts 3,5; npm-build-shell 3,5; npm-typecheck 3,0; npm-test 17,3; npm-test-edge 135,7; selftests 478,8; check-checks-module 59,9 + 53,0; check-run-entries 17,4 + 16,3; check-dpad-verdict 5,7 + 5,6; check-watch-keys-prompt 114,6 + 110,9; check-dpad-title-steps 5,9 + 5,9; check-dpad-login-step 6,9 + 6,8; check-log-append 5,0 + 3,3; coverage-map 6,8.
 
-**Zmiany plików:** `tools/coverage-map.json`: bez zmian (żaden scenariusz macierzy nie zaszedł). `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: jeden nowy wpis `DW-NEW-5.8-1` (low, owner backlog; flake z próby 1). Nowych odroczeń `medium`/`high`: 0, więc `deferred: []` w planie zostaje.
+**Zmiany plików:** `tools/coverage-map.json`: bez zmian (żaden scenariusz macierzy nie zaszedł). `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: jeden nowy wpis `DW-483` (low, owner backlog; flake z próby 1). Nowych odroczeń `medium`/`high`: 0, więc `deferred: []` w planie zostaje.
 
 ## Plan Change Log
 
@@ -146,9 +146,9 @@ Raport bramki 5.8b:
   - `[low]` `[patch]` Blind-Hunter/Edge: no blank line before `## Plan Change Log` after the new Implementation Notes — real, heading directly after a paragraph; fix applied: blank line inserted (patched).
   - `[false]` `[reject]` Blind-Hunter 6: "bez zmiany" claimed on two different commits (`95ac5f8f`, `bad9a29a`) — `git diff --stat 95ac5f8f bad9a29a` lists one file only, this plan; no code, tool or test changed between the two gate runs.
   - `[false]` `[reject]` Blind-Hunter 7: `severity: low (...)` free text breaks the DW format — `deferred-work.md` already has `severity: low (...)` entries (DW-479 and others), so the format is accepted.
-  - `[false]` `[reject]` Edge 5 / Blind-Hunter 3: the retry broke the matrix rule and the change log is empty — the retry was ordered by the Ticket Lead in the brief (auto decision); the decision is recorded in Implementation Notes and in `DW-NEW-5.8-1`; a fix is an edit of the plan, which this step does not do.
+  - `[false]` `[reject]` Edge 5 / Blind-Hunter 3: the retry broke the matrix rule and the change log is empty — the retry was ordered by the Ticket Lead in the brief (auto decision); the decision is recorded in Implementation Notes and in `DW-483`; a fix is an edit of the plan, which this step does not do.
   - `[false]` `[reject]` Intent-alignment: ordering, evidence describes a tree without the diff's own changes — the diff after `bad9a29a` adds only plan text and one DW entry; no code or test changed, so the gate evidence holds.
-  - `[false]` `[reject]` Verification-gap 4 / Edge 3 / Blind-Hunter 4: `deferred: []` and DW-NEW-5.8-1 disagree — the skill says a `low` finding needs no `deferred` item; the entry was ordered by the Ticket Lead; the plan states `deferred: []` stays.
+  - `[false]` `[reject]` Verification-gap 4 / Edge 3 / Blind-Hunter 4: `deferred: []` and DW-483 disagree — the skill says a `low` finding needs no `deferred` item; the entry was ordered by the Ticket Lead; the plan states `deferred: []` stays.
   - `[low]` `[reject]` Blind-Hunter 1 / Edge 1 / Edge 2 / Verification-gap 1 and 2: Auto Run Result still describes attempt 1 and says the tasks stay open — stale only until Finalize; Finalize (below) replaces the block, attempt 1 stays under its own heading.
   - `[low]` `[reject]` Blind-Hunter 2 / Edge 6 / Verification-gap 3: Verification commands 1, 2, 4, 5, 6 and the script default `-Inv` still name `5.8`/`5.8-gate` — the fix is an edit of this build's plan commands; Implementation Notes of attempt 2 record the exact `5.8b` commands and paths; the script lives outside the repo.
   - `[low]` `[reject]` Blind-Hunter 5: flake cause unproven, severity weakly supported — the entry says it is a Ticket Lead decision and gives a possible fix; one failure and one pass cannot settle the cause; a rule of "unproven" is not a defect of this change.
@@ -273,13 +273,13 @@ Etap dev, próba 2 (bmad-build-auto, route `full`), 2026-12-12, ran on ALDER (p�
 
 **Zmiana:** ticket nie zmienia kodu. Bramka `tools/run-gates.ps1 -Ref 5.8b` na `bad9a29a` (bez `__COMPAT_LAYER`) dała `GATE PASS`: czas ścienny 1208 s, suma kroków 1204,7 s (−152,3 s wobec 1357 s, nie jak do jak; −6,3 s wobec 1211 s z 5.7; próg 1477 s nie przekroczony). `MAP covered=33 live-only=252 gap=0`, `MAPTEST PASS`, 15 zmian `gap -> covered` z AD-18 od `dd45020c`, `EPICTESTS total=46 failed=0`, `ci.yml` wywołuje `./tools/run-gates.ps1 -Ref ci`, 12 testów `CiWorkflowTests` z `PASS`, DW-434/455/463/466/470 zamknięte.
 
-**Pliki:** plan (Implementation Notes, Review Triage Log, ten blok); `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: nowy wpis `DW-NEW-5.8-1` (low, owner backlog; jednorazowy błąd `Start-Process` w `tools/check-run-entries.ps1:970` w edycji 7 z próby 1, opis obu biegów i logów). `tools/coverage-map.json`, `src/`, testy, checki, `run-gates.ps1`, `ci.yml`: bez zmian.
+**Pliki:** plan (Implementation Notes, Review Triage Log, ten blok); `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: nowy wpis `DW-483` (low, owner backlog; jednorazowy błąd `Start-Process` w `tools/check-run-entries.ps1:970` w edycji 7 z próby 1, opis obu biegów i logów). `tools/coverage-map.json`, `src/`, testy, checki, `run-gates.ps1`, `ci.yml`: bez zmian.
 
 **Przegląd (thorough, 4 soczewki, 27 ustaleń):** patche: 1 (low: pusta linia przed `## Plan Change Log`); odroczone: 0; odrzucone: 26 (5 `false`, 21 `low` z powodem w Review Triage Log). Zalecenie przeglądu niezależnego: `false` (patchowano tylko 1 `low`).
 
 **Weryfikacja:** polecenia 1-6 z `## Verification` (z `5.8b` w miejsce `5.8`), każde z kodem wyjścia i commitem w Implementation Notes; log testów .NET: `%TEMP%\mediastation-briefs\5.8-dev-2-test-1.log` (kopia `dotnet-test.log`, `DOTNET passed=6406 failed=0 skipped=0`), czerwonych testów: brak. Pozycje żywe: `not-applicable`, powód `live checks off`. Po patchu (pusta linia w planie) nie biegły ponownie żadne polecenie: patch nie dotyka kodu ani wyników.
 
-**Ryzyka:** `check-run-entries [7]` może znów paść jednorazowo (DW-NEW-5.8-1); to samo wywołanie bramki w CI na `windows-latest` nie było częścią ticketu.
+**Ryzyka:** `check-run-entries [7]` może znów paść jednorazowo (DW-483); to samo wywołanie bramki w CI na `windows-latest` nie było częścią ticketu.
 
 ### Etap dev, próba 1 (blocked)
 Etap dev (bmad-build-auto, route `full`), 2026-12-12, ran on ALDER (płyta `B760 Pro RS/D4`), baza `b5706a1dd9945a2fc2b080d54b4cebda217d38cd`, bieg na `95ac5f8f`. Status końcowy: `blocked`.

@@ -5125,7 +5125,7 @@ reason: Strażnik sprawdza pięć nazw przed biegiem `install.ps1`. Gdy skrypt z
 owner: backlog
 status: open
 
-### DW-NEW-5.8-1: `check-run-entries` w edycji 7 padł jednorazowo w bramce na `Start-Process` ("A device attached to the system is not functioning").
+### DW-483: `check-run-entries` w edycji 7 padł jednorazowo w bramce na `Start-Process` ("A device attached to the system is not functioning").
 origin: ticket 5.8 (epic-luki-mapy), 2026-12-12 (auto), Dev 5.8 #2; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-run-entries.ps1:970` (`Start-Process -FilePath $Shell ... -PassThru -NoNewWindow -RedirectStandardOutput ... -RedirectStandardError ...`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-zamkniecie-epiki-mapa-bez-luk-tej-epiki-nowe-testy-w-bramce-plan.md` (Implementation Notes)
