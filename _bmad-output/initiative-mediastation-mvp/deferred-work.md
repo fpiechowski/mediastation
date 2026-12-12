@@ -5096,7 +5096,7 @@ reason: Ticket 5.2 zmienia tylko klasy z listy DW-434 i DW-463 w `MediaStation.C
 owner: backlog
 status: open
 
-### DW-NEW-5.5-1: Testy `install.ps1` nie biegną na błędnych i uszkodzonych stanach instalacji.
+### DW-480: Testy `install.ps1` nie biegną na błędnych i uszkodzonych stanach instalacji.
 origin: niezależny przegląd ticketu 5.5 (bmad-review), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/InstallScriptTests.cs`, `tools/install.ps1` (kroki 1, 2 i 4)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-install-ps1-na-maym-zip-dobra-instalacja-druga-instalacja-be-plan.md`
@@ -5105,7 +5105,7 @@ reason: `InstallScriptTests` sprawdza tylko dobre biegi i jedną złą zawartoś
 owner: backlog
 status: open
 
-### DW-NEW-5.5-2: Dobry bieg `install.ps1` w teście nie sprawdza strumienia błędów.
+### DW-481: Dobry bieg `install.ps1` w teście nie sprawdza strumienia błędów.
 origin: niezależny przegląd ticketu 5.5 (bmad-review), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/InstallScriptTests.cs` (`Scene.Install`, `AssertGoodInstall`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-install-ps1-na-maym-zip-dobra-instalacja-druga-instalacja-be-plan.md`
@@ -5114,7 +5114,7 @@ reason: Test łączy stdout i stderr w jedną listę linii i nie sprawdza, że d
 owner: backlog
 status: open
 
-### DW-NEW-5.5-3: Strażnik zaślepek w teście `install.ps1` nie wykrywa wywołań z nazwą modułu.
+### DW-482: Strażnik zaślepek w teście `install.ps1` nie wykrywa wywołań z nazwą modułu.
 origin: niezależny przegląd ticketu 5.5 (bmad-review), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/InstallScriptTests.cs` (stała `Driver`, pętla `STUB GUARD`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-luki-mapy/tickets/story-install-ps1-na-maym-zip-dobra-instalacja-druga-instalacja-be-plan.md`

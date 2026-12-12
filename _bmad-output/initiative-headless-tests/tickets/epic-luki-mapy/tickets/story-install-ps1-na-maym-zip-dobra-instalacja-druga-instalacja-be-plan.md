@@ -17,21 +17,21 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-5.5-1: Testy install.ps1 nie biegną na błędnych i uszkodzonych stanach instalacji.
+      DW-480: Testy install.ps1 nie biegną na błędnych i uszkodzonych stanach instalacji.
     evidence: |-
       InstallScriptTests sprawdza tylko dobre biegi i jedną złą zawartość install.json; brak błędu zapisu, folderu bez exe, uciętego JSON, względnego -DataRoot.
     location: >-
       tests/MediaStation.Core.Tests/InstallScriptTests.cs, tools/install.ps1
     severity: low
   - summary: >-
-      DW-NEW-5.5-2: Dobry bieg install.ps1 w teście nie sprawdza strumienia błędów.
+      DW-481: Dobry bieg install.ps1 w teście nie sprawdza strumienia błędów.
     evidence: |-
       Test łączy stdout i stderr i nie wykryje ostrzeżenia na stderr przy dobrym biegu.
     location: >-
       InstallScriptTests.cs (Scene.Install, AssertGoodInstall)
     severity: low
   - summary: >-
-      DW-NEW-5.5-3: Strażnik zaślepek w teście install.ps1 nie wykrywa wywołań z nazwą modułu.
+      DW-482: Strażnik zaślepek w teście install.ps1 nie wykrywa wywołań z nazwą modułu.
     evidence: |-
       Wywołanie ScheduledTasks\Register-ScheduledTask ominęłoby zaślepkę i zarejestrowałoby prawdziwe zadanie; dziś install.ps1 tak nie woła.
     location: >-
@@ -198,7 +198,7 @@ Maszyna: ALDER (`B760 Pro RS/D4`, Windows 11 Home). Sesja `Dev 5.5 #2`, bez skil
 - Baza `6c65f3dd` jest przodkiem HEAD (`git merge-base --is-ancestor`, kod 0). Gałąź przed merge: `3d673c19`, czysta.
 - `git merge --no-edit master`: konflikt. Commit merge: `a9854782cea8508aa1277a16f0eb24da13f3a4f1`.
 - Plik konfliktów (`C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\5.5-dev-2-conflicts.txt`) ma jeden plik:
-  - `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dopisały na końcu pliku. Rozwiązanie: wpis `DW-479` z `master` bez zmian, po nim puste wiersze i trzy wpisy gałęzi `DW-NEW-5.5-1`..`3` bez zmian i bez numeracji. `git diff master` pokazuje tylko dodane wpisy 5.5 i znak końca wiersza po `DW-479`.
+  - `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dopisały na końcu pliku. Rozwiązanie: wpis `DW-479` z `master` bez zmian, po nim puste wiersze i trzy wpisy gałęzi `DW-480`..`3` bez zmian i bez numeracji. `git diff master` pokazuje tylko dodane wpisy 5.5 i znak końca wiersza po `DW-479`.
   - `build-metrics.jsonl` (epic-luki-mapy) scalił się sam.
 - Koniec merge: `git diff --name-only --diff-filter=U` nic nie wypisuje; `git grep -n -E "^(<<<<<<<|>>>>>>>)( |$)"` nie znajduje znacznika.
 - Bez przeglądu: konflikty tylko w `_bmad-output/`.
@@ -220,9 +220,9 @@ Przegląd niezależny (`bmad-review`, pełny: soczewki adversarial, edge-case-hu
 - `[patch]` (adversarial 9) Edycja hosta nie była sprawdzana; inny `pwsh` na PATH dawałby fałszywe „5.1 i 7” w mapie. Poprawka: sterownik pisze rekord `PSHost` z `$PSVersionTable.PSVersion.Major`; test: `pwsh` ≥ 7, `powershell` = 5, jeden rekord na bieg.
 - `[patch]` (edge 4) Ostatnia linia stdout zlewała się z pierwszą linią stderr. Poprawka: `output + "\n" + error`.
 - `[patch]` (edge 5) `GetInt32` rzuca wyjątek dla liczby spoza Int32 zamiast dać asercję z wyjściem. Poprawka: `TryGetInt32`.
-- `[defer]` (adversarial 7, 8, 13) Brak przypadków błędnych i uszkodzonych: błąd zapisu `install.json` przed zadaniem, folder wersji bez exe, pozostały `.tmp`, ucięty JSON, ścieżki względne, ze spacją i z polską literą. Poza macierzą planu → DW-NEW-5.5-1.
-- `[defer]` (adversarial 12) Dobry bieg nie sprawdza stderr; asercja „stderr pusty” wymaga najpierw sprawdzenia rekordów CLIXML w 5.1 → DW-NEW-5.5-2.
-- `[defer]` (adversarial 2) Strażnik nie wykrywa wywołań z nazwą modułu (`ScheduledTasks\Register-ScheduledTask`); `install.ps1` dziś tak nie woła → DW-NEW-5.5-3.
+- `[defer]` (adversarial 7, 8, 13) Brak przypadków błędnych i uszkodzonych: błąd zapisu `install.json` przed zadaniem, folder wersji bez exe, pozostały `.tmp`, ucięty JSON, ścieżki względne, ze spacją i z polską literą. Poza macierzą planu → DW-480.
+- `[defer]` (adversarial 12) Dobry bieg nie sprawdza stderr; asercja „stderr pusty” wymaga najpierw sprawdzenia rekordów CLIXML w 5.1 → DW-481.
+- `[defer]` (adversarial 2) Strażnik nie wykrywa wywołań z nazwą modułu (`ScheduledTasks\Register-ScheduledTask`); `install.ps1` dziś tak nie woła → DW-482.
 - `[reject]` (adversarial 1, edge 2) Migawka prawdziwego korzenia danych sprawdza tylko istnienie folderów. Izolację dowodzi wynik dodatni: (b2) robi cztery foldery w `<tmp>\localappdata\MediaStation`, więc `LOCALAPPDATA` potomka jest w `<tmp>`; przypadki z `-DataRoot` podają bezwzględne `-InstallRoot` i `-DataRoot`, a brak `<tmp>\localappdata\MediaStation` jest sprawdzany. Migawka to wymóg AC 2, nie jedyny dowód.
 - `[reject]` (adversarial 5) Podział kroku na `covered` i `live-only` — krok checku ma jedno `id`; decyzja planu 2026-12-11 (auto) w Design Notes i odświeżenie epiki pozwalają `covered` z `reason` o części żywej.
 - `[reject]` (edge 3) `$StubLog` przez zakres dynamiczny — `install.ps1` nie ma tej zmiennej; `$script:` w funkcji wołanej z `install.ps1` wskazałby zakres `install.ps1`, więc poprawka nie jest pewniejsza.
