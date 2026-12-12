@@ -3,14 +3,14 @@ title: 'Zamknięcie kafla po odrzuceniu wersji i restart J4 po helloTimeout (bez
 type: feature
 ticket: '3'
 created: '2026-12-12'
-status: ready-for-dev
+status: in-review
 baseline_revision: '8b9af8045889998c2468d991265cf90b6c5d963a'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -69,11 +69,11 @@ Maszyna planu: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`), baza `8b9af8045889
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.Restart.cs` -- dodać `[Fact] J4_close_after_a_failed_restart_on_a_rejected_version_drops_prepare_close_with_reason_version_as_info` (wiersz (a) macierzy): `J4Pump(h) { RealPrepareClose = true }`, `EvaluateResult` = `version` na transporcie po każdym `FailLive`; restart przez `FeedUntil(h, pump, Foreground)`, zamknięcie przez `failedAt = pump.Fed`, `CloseApp`, `WaitPrepareCloseDropped`, `FeedUntil(h, pump, NotRunning)`; asercje z macierzy; komentarz `<summary>` po angielsku (krok P3, AD-14) -- zamyka `restart#P3`.
-- [ ] `tests/MediaStation.Core.Tests/BrowserHostTests.DocumentReload.cs` -- dodać w sekcji „Failed i J4” `[Fact] Document_reload_without_hello_then_j4_restart_drops_prepare_close_with_no_channel_as_info` (wiersz (b) macierzy): kroki wzoru `:826-847` z `RealPrepareClose = true` i bez `background`; po `pump.Feed(3)` asercje `CdpLost`, `cdpLost` (`warn`, `helloTimeout`), `Eventually(() => next.Disposed)`; potem `failedAt = pump.Fed`, `RestartApp`, `WaitPrepareCloseDropped`, `FeedUntil(h, pump, Foreground)`; `transports.Last().PushBinding("__msBridge", HelloPayload)` i `h.WaitLog("pageHello")`; asercje z macierzy; `next.Dispose()` na końcu jak wzór -- zamyka `reload#3`.
-- [ ] `tools/coverage-map.json` -- dwie pozycje: `status` `covered`, `tests` z jedną nazwą `dotnet:MediaStation.Core.Tests.BrowserHostTests.<metoda>`, nowy `reason` (Design Notes), bez `owner` i `run`.
-- [ ] Mutacje M1 i M2 (macierz) w kopii roboczej: po każdej bieg filtra z AC 1, wynik (komenda, kod, czerwony test, komunikat asercji, ścieżka logu) w `## Verification`; potem `git restore -- src/MediaStation.App/Hosts/Browser/BrowserHost.Transport.cs` i `git diff --stat -- src` pusty.
-- [ ] `## Verification` tego planu -- zapis każdej komendy: komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.Restart.cs` -- dodać `[Fact] J4_close_after_a_failed_restart_on_a_rejected_version_drops_prepare_close_with_reason_version_as_info` (wiersz (a) macierzy): `J4Pump(h) { RealPrepareClose = true }`, `EvaluateResult` = `version` na transporcie po każdym `FailLive`; restart przez `FeedUntil(h, pump, Foreground)`, zamknięcie przez `failedAt = pump.Fed`, `CloseApp`, `WaitPrepareCloseDropped`, `FeedUntil(h, pump, NotRunning)`; asercje z macierzy; komentarz `<summary>` po angielsku (krok P3, AD-14) -- zamyka `restart#P3`.
+- [x] `tests/MediaStation.Core.Tests/BrowserHostTests.DocumentReload.cs` -- dodać w sekcji „Failed i J4” `[Fact] Document_reload_without_hello_then_j4_restart_drops_prepare_close_with_no_channel_as_info` (wiersz (b) macierzy): kroki wzoru `:826-847` z `RealPrepareClose = true` i bez `background`; po `pump.Feed(3)` asercje `CdpLost`, `cdpLost` (`warn`, `helloTimeout`), `Eventually(() => next.Disposed)`; potem `failedAt = pump.Fed`, `RestartApp`, `WaitPrepareCloseDropped`, `FeedUntil(h, pump, Foreground)`; `transports.Last().PushBinding("__msBridge", HelloPayload)` i `h.WaitLog("pageHello")`; asercje z macierzy; `next.Dispose()` na końcu jak wzór -- zamyka `reload#3`.
+- [x] `tools/coverage-map.json` -- dwie pozycje: `status` `covered`, `tests` z jedną nazwą `dotnet:MediaStation.Core.Tests.BrowserHostTests.<metoda>`, nowy `reason` (Design Notes), bez `owner` i `run`.
+- [x] Mutacje M1 i M2 (macierz) w kopii roboczej: po każdej bieg filtra z AC 1, wynik (komenda, kod, czerwony test, komunikat asercji, ścieżka logu) w `## Verification`; potem `git restore -- src/MediaStation.App/Hosts/Browser/BrowserHost.Transport.cs` i `git diff --stat -- src` pusty.
+- [x] `## Verification` tego planu -- zapis każdej komendy: komenda, kod wyjścia, commit, ścieżka logu, nazwy czerwonych testów.
 
 **Acceptance Criteria:**
 - Given gałąź z nowymi testami, when biegnie `dotnet test --project tests/MediaStation.Core.Tests --filter "(FullyQualifiedName~BrowserHostTests.J4_close_after_a_failed_restart_on_a_rejected_version|FullyQualifiedName~BrowserHostTests.Document_reload_without_hello_then_j4_restart)&Category!=Desktop"`, then kod 0, 2 passed, 0 skipped.
@@ -84,9 +84,34 @@ Maszyna planu: ALDER (host `ALDER`, płyta `B760 Pro RS/D4`), baza `8b9af8045889
 
 ## Implementation Notes
 
+Dev, 2026-12-12, ALDER (`B760 Pro RS/D4`). Baza `8b9af8045889998c2468d991265cf90b6c5d963a`; commit implementacji `85ad7832528eb11c6ac7f50e645dfcd5495d4d5a`.
+
+- `BrowserHostTests.Restart.cs`: test (a) `J4_close_after_a_failed_restart_on_a_rejected_version_drops_prepare_close_with_reason_version_as_info`, wstawiony przed pomocnikiem `FeedUntil`. Droga checku P3: `FailLive` → `RestartApp` → drugi `FailLive` → `CloseApp`, oba `prepareClose` do prawdziwego hosta (`RealPrepareClose`). Powód `version` bierze host z odpowiedzi `Runtime.evaluate` fałszywej strony (`EvaluateResult`), więc ustawienie odpowiedzi nie jest martwe.
+- `BrowserHostTests.DocumentReload.cs`: test (b) `Document_reload_without_hello_then_j4_restart_drops_prepare_close_with_no_channel_as_info`, wstawiony po teście `Document_reload_without_hello_fails_the_tile_and_j4_restores_the_app`. Bez wariantu `background`; po `cdpLost` kanał jest zdjęty, więc host zwraca `noChannel` bez `Runtime.evaluate`.
+- Oba pliki dostały aliasy `using CloseOutcome = ...` i `using CloseResolved = ...` (jak w `ForeignDocument.cs` i `Support.cs`), bo `Orchestrator` nie jest w ich przestrzeniach nazw.
+- `tools/coverage-map.json`: `check-browserhost-restart#P3` i `check-browserhost-reload#3` na `covered`, `tests` z jedną nazwą, `reason` z Design Notes, bez `owner` i `run`. Liczba według `status`: `covered=29 gap=4 live-only=252`.
+- Pierwszy bieg obu testów był zielony (bez poprawek). Mutacje M1 i M2 czerwone zgodnie z macierzą; `src` przywrócony (`git diff --stat -- src` pusty).
+- CRLF: oba pliki `.cs` i mapa mają same CRLF, bez BOM; `git diff --stat` pokazuje tylko dodane linie.
+- Skrypty pomocnicze (wstawienie testów, mutacje, mapa) leżą w `%TEMP%\mediastation-briefs\5.3-*.ps1`, poza repozytorium.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-12 — Review pass
+- lenses: blind-hunter, edge-case-hunter, verification-gap, intent-alignment (review `thorough`, pinned). Diff: `git diff 8b9af8045889998c2468d991265cf90b6c5d963a HEAD -- . ':(exclude)_bmad-output'` (commit `85ad7832`), plik `%TEMP%\mediastation-briefs\5.3-dev-diff.patch`.
+- verdicts: 8 findings — high 0, medium 0, low 3, false 5, maybe-false 0
+- findings:
+  - `[false]` `[reject]` Blind 1: test (a) ustawia `EvaluateResult`, ale nie dowodzi, że poszło `Runtime.evaluate` — `DeliverAsync` (`BrowserHost.Transport.cs:187-197`) bierze powód `version` wyłącznie z odpowiedzi tego wywołania; bez niego powód byłby inny (`sendFailed` albo `handled`), więc asercja `version` dowodzi drogi.
+  - `[low]` `[reject]` Blind 2: pierwszy `WaitPrepareCloseDropped` (restart) nie sprawdza powodu ani poziomu — ten przypadek pokrywa istniejąca teoria `J4_close_or_restart_from_failed_logs_the_dropped_prepare_close_as_info` (`pageVersionRejected`, restart); dodanie asercji powielałoby ją, a luka nie zagraża nikomu w codziennej pracy.
+  - `[low]` `[reject]` Blind 3: test (a) nie sprawdza `h.Process.KillCalls`, test (b) tak — macierz wiersza (a) wymaga `HasExited` obu procesów i `KillCalls` 1 dla `Processes[1]`, co test sprawdza; kill pierwszego procesu pokrywa `J4_close_after_a_failed_restart_kills_the_tree_and_launches_nothing`.
+  - `[low]` `[reject]` Blind 4: `h.Posted[failedAt]` po indeksie — ten sam wzór ma istniejąca teoria (`h.Posted[failedAt]`), a dodatkowy fakt między awarią a `prepareClose` złamałby też stany i `FeedUntil`; test padłby głośno, nie po cichu.
+  - `[false]` `[reject]` Blind 5: pozycje mapy tracą `owner` i `run` — schemat (`tools/coverage-map.schema.md`) każe `covered` bez `owner` i `run`; wzór `check-browserhost-cdp-reset#4` jest taki sam, a część żywą nazywa `reason` (decyzja planu, 2026-12-12 (auto)). Sąsiednie P4/P5 są `live-only`, bo nie mają części bez pulpitu.
+  - `[false]` `[reject]` Blind 6: `reason` twierdzi więcej niż diff — `OrchestratorLoopTests.Close_resolved_is_logged_before_the_stop_with_its_level` istnieje (`OrchestratorLoopTests.cs:907-975`, potwierdził lens verification-gap), a asercje `starting>foreground`, `pageHello` i `webdriver false` są w teście (b); jedna nazwa na pozycję to wymóg planu i inwentarza bramki.
+  - `[false]` `[reject]` Intent 1: wąska część żywa (brak procesu profilu prawdziwego Edge) zapisana tylko w `reason`, nie jako `live-only` — ticket mówi „jeśli pozycja ją obejmuje; reszta jest `covered`”; plan wybrał `covered` z `reason` (Design Notes, 2026-12-12 (auto)), schemat to dopuszcza, a pozycja `live-only` straciłaby część bez pulpitu.
+  - `[false]` `[reject]` Intent 5: diff nie pokazuje „czerwony na starej logice” — dowód jest w planie (`## Verification`, mutacje M1 i M2, logi `5.3-dev-test-M1.log` i `5.3-dev-test-M2.log`), nie w diffie; wymóg dotyczy procesu, nie treści diffu.
+- Lenses `edge-case-hunter` i `verification-gap`: bez znalezisk. `intent-alignment` jest opisowy; jego pozostałe punkty (test (b) szerszy niż ticket, wersja wstrzyknięta, fałszywy transport zamiast loopback, aliasy `using`) opisują wybory planu, a nie błędy, więc bez wiersza.
+- routing: brak `patch`, brak `defer`, brak `intent_gap` i `bad_plan`; `deferred: []`, `followup_review_recommended: false`.
 
 ## Design Notes
 
@@ -113,6 +138,17 @@ Każdy pełny bieg testów: całe wyjście do `C:\Users\fpiec\AppData\Local\Temp
 - `Select-String` na `<LogDir>\inventory\dotnet.jsonl` dla dwóch nowych nazw -- expected: 2 rekordy `PASS`.
 - Przypadek ujemny mapy (AC 4) na inwentarzu tej bramki -- expected: kod 1, `FAIL check-browserhost-restart#P3: ... is not in the inventory`.
 - `git diff --stat 8b9af8045889998c2468d991265cf90b6c5d963a -- src tools/check-*.ps1 tools/run-gates.ps1 tools/test-coverage-map.ps1` -- expected: pusto.
+
+**Record dev (ALDER `B760 Pro RS/D4`, 2026-12-12; maszynę potwierdza brief: ALDER):**
+- `git merge-base --is-ancestor 8b9af8045889998c2468d991265cf90b6c5d963a HEAD`: kod 0.
+- `dotnet build MediaStation.slnx` (na zmianach bez commitu, potem na `85ad7832`): kod 0; ostrzeżenia tylko w istniejących plikach `MediaStation.App.Tests` (xUnit2031, xUnit1031, xUnit1051, CA1416), żadnego w zmienionych plikach. Log: `%TEMP%\mediastation-briefs\5.3-dev-build-1.log`.
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "(FullyQualifiedName~BrowserHostTests.J4_close_after_a_failed_restart_on_a_rejected_version|FullyQualifiedName~BrowserHostTests.Document_reload_without_hello_then_j4_restart)&Category!=Desktop"` (bieg 1, na zmianach przed commitem `85ad7832`): kod 0, 2 passed, 0 skipped. Log: `%TEMP%\mediastation-briefs\5.3-dev-test-1.log`.
+- Mutacja M1 (`info: command.AppFailed)` → `info: false)` w `BrowserHost.Transport.cs`), ten sam filtr: kod 2; czerwone oba testy: `Document_reload_without_hello_then_j4_restart_drops_prepare_close_with_no_channel_as_info` i `J4_close_after_a_failed_restart_on_a_rejected_version_drops_prepare_close_with_reason_version_as_info`, komunikat `Assert.Equal() Failure: Values differ, Expected: Info, Actual: Warn`. Log: `%TEMP%\mediastation-briefs\5.3-dev-test-M1.log`. Po `git restore` `git diff --stat -- src` pusty.
+- Mutacja M2 (`return "noChannel";` → `return "noSession";` w `DeliverAsync`), ten sam filtr: kod 2; czerwony tylko `Document_reload_without_hello_then_j4_restart_drops_prepare_close_with_no_channel_as_info`, komunikat `Strings differ, Expected: "noChannel", Actual: "noSession"`. Log: `%TEMP%\mediastation-briefs\5.3-dev-test-M2.log`. Po `git restore` `git diff --stat -- src` pusty.
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "FullyQualifiedName~BrowserHostTests&Category!=Desktop"` (bieg 2, na zmianach przed commitem `85ad7832`): kod 0, total 988, succeeded 988, failed 0, skipped 0. Log: `%TEMP%\mediastation-briefs\5.3-dev-test-2.log`. Czerwonych testów: brak.
+- `git diff --stat 8b9af8045889998c2468d991265cf90b6c5d963a -- src tools/check-*.ps1 tools/run-gates.ps1 tools/test-coverage-map.ps1`: pusto (na `85ad7832`).
+- Mapa po zmianie (liczba według `status`): `covered=29 gap=4 live-only=252`; `ConvertFrom-Json` czyta plik, brak znaków spoza ASCII.
+- Przegląd (krok 4, `thorough`): 8 znalezisk, 0 patchy, 0 odroczeń (patrz `## Review Triage Log`).
 
 **Live (not-applicable: live checks off):**
 - `tools/check-browserhost-restart.ps1` krok P3 (klawisze AppMenu „Zamknij”, brak procesu profilu prawdziwego Edge) i `tools/check-browserhost-reload.ps1` krok 3 (prawdziwy dokument podmieniony w przerwie, cicha strona, restart z AppMenu): `not-applicable`, powód `live checks off`; etap weryfikacji też jest wyłączony (`Verification stage: off`), więc żadna sesja ich nie uruchamia.
