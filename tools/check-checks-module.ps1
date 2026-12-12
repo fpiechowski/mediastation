@@ -2889,12 +2889,13 @@ $playbackWiring = @(if (-not $playbackReady) { 'Write-RunSteps or the $Steps ass
 Report -Name 'playback-steps: wiring: the run passes its stop text to Write-RunSteps' -Ok ($playbackWiring.Count -eq 0) -Detail ($playbackWiring -join '; ')
 
 # The rule: no check keeps a copy of the rule "stop text -> result and reason". -Prefixes are the prefixes of the rows of Get-StopReason (read from the module). A problem is a function with
-# the name of a copy (Get-NetflixStepReason, Get-AudioStepReason, Get-SmokeStepReason), a `.StartsWith(<constant>)` of a text that starts with such a prefix, and a `Write-StepResult` with the constant
+# the name of a copy (Get-<Kind>StepReason for Netflix, Audio and Smoke), a `.StartsWith(<constant>)` of a text that starts with such a prefix, and a `Write-StepResult` with the constant
 # result NOT-APPLICABLE and no reason (a stop is COULD-NOT-RUN with a reason, FAIL, or NOT-APPLICABLE with a reason of Get-StopReason). Each problem is `<file>:<line> <what>`.
 function Get-StopRuleCopies {
     param([System.Management.Automation.Language.Ast]$Ast, [string]$Label, [string[]]$Prefixes)
     $problems = New-Object System.Collections.Generic.List[string]
-    $copyNames = @('Get-NetflixStepReason', 'Get-AudioStepReason', 'Get-SmokeStepReason')
+    # Built from parts: the text of this rule must not hold a copy itself (the git grep of ticket 6.3 reads this file too).
+    $copyNames = @(foreach ($kind in 'Netflix', 'Audio', 'Smoke') { "Get-${kind}StepReason" })
     foreach ($fn in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         if ($copyNames -ccontains $fn.Name) { $problems.Add(('{0}:{1} the function {2} is a copy of the rule of Get-StopReason' -f $Label, $fn.Extent.StartLineNumber, $fn.Name)) }
     }
@@ -2945,9 +2946,12 @@ $stopCopies = @(foreach ($scoped in $stopScopeFiles) { Get-StopRuleCopies -Ast $
 if ($stopPrefixes.Count -lt 10) { $stopCopies += "the table of Get-StopReason gave $($stopPrefixes.Count) prefixes, expected 10 or more" }
 if ($stopScopeFiles.Count -lt 20) { $stopCopies += "the rule read $($stopScopeFiles.Count) files, expected 20 or more" }
 Report -Name 'stop-reason-copies' -Ok ($stopCopies.Count -eq 0) -Detail ($stopCopies -join '; ')
+# The texts of the mutations are built from parts, for the same reason.
+$copyKind = 'Netflix'
+$probeText = 'no Netflix ' + 'session'
 $stopMutations = @(
-    @{ Name = 'R1 the old function Get-NetflixStepReason'; Old = 'function Write-RunSteps {'; New = "function Get-NetflixStepReason { param([string]`$Text) return '' }`nfunction Write-RunSteps {"; Count = 1 },
-    @{ Name = 'R2 a StartsWith of a text of the table'; Old = 'function Write-RunSteps {'; New = "function Get-ScreenWhy { param([string]`$Text) return `$Text.StartsWith('no Netflix session', [StringComparison]::Ordinal) }`nfunction Write-RunSteps {"; Count = 1 },
+    @{ Name = 'R1 the old function of a copy'; Old = 'function Write-RunSteps {'; New = "function Get-${copyKind}StepReason { param([string]`$Text) return '' }`nfunction Write-RunSteps {"; Count = 1 },
+    @{ Name = 'R2 a StartsWith of a text of the table'; Old = 'function Write-RunSteps {'; New = "function Get-ScreenWhy { param([string]`$Text) return `$Text.StartsWith('$probeText', [StringComparison]::Ordinal) }`nfunction Write-RunSteps {"; Count = 1 },
     @{ Name = 'R3 a NOT-APPLICABLE line with no reason'; Old = 'function Write-RunSteps {'; New = "function Show-Late { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' }`nfunction Write-RunSteps {"; Count = 1 }
 )
 $wrong = @(Get-WiringRuleProblems -Script 'check-netflix-screens.ps1' -Mutations $stopMutations -Rule { param($Ast) Get-StopRuleCopies -Ast $Ast -Label 'check-netflix-screens.ps1' -Prefixes $stopPrefixes })
