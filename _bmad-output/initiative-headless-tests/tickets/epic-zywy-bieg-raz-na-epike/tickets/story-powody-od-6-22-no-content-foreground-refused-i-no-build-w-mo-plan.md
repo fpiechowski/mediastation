@@ -3,7 +3,7 @@ title: 'Powody od 6.22: no-content, foreground-refused i no-build w module, Get-
 type: feature
 ticket: '23'
 created: '2026-12-13'
-status: in-review
+status: built
 baseline_revision: '242fe9d5121ec58a613750674b2066387f361aef'
 route: full
 route_source: pinned
@@ -16,7 +16,7 @@ lenses_ran:
   - verification-gap
   - intent-alignment
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
@@ -27,13 +27,6 @@ deferred:
       Get-PartialStepReason and Get-BrowseTitleResult match free text; their cases use hand-typed samples, and action and reload have no -SelfTest. A reworded producer text turns NOT-APPLICABLE no-content into FAIL. Review found one real case (fractional seconds in the intro gap), fixed in this ticket.
     location: >-
       tools/check-netflix-dpad/verdict.ps1, tools/check-netflix-pause.ps1, tools/check-browserhost-action.ps1, tools/check-browserhost-reload.ps1
-    severity: medium
-  - summary: >-
-      DW-497 (open, updated): a dynamic pair that is not in the table, or has no reason, makes Write-StepResult throw at the end of a run.
-    evidence: |-
-      Strict mode throws on any pair outside the table, also for results taken from a dictionary. The ticket does not fix DW-497 (plan, Never); the Update of DW-497 says the pair adds a second exception path.
-    location: >-
-      tools/MediaStation.Checks.psm1 (Write-StepResult), every Write-RunSteps that takes a result from a dictionary
     severity: medium
 ---
 
@@ -117,14 +110,14 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/MediaStation.Checks.psm1`, `tools/check-checks-module.ps1` -- C1: trzy powody, tabela wyniku, `Get-StepReasonResult` (eksport), para w `Get-StepFieldProblems`, `Write-UnfinishedSteps` z wynikiem z tabeli i bez `not-selected`, wiersze `Get-StopReason` (Design Notes); przypadki modułu: oczekiwania istniejących (`write-step-result-forms`, `write-step-result-require-reason`, `write-step-result-bad-reason-required`, `write-step-result-not-selected`, `get-stop-reason-table`, `write-unfinished-steps`, `Get-NoExeProblems`, D4 reguła 4, przypadki playback) i nowe: `step-reason-pairs` (każdy powód z listy: dobry wynik drukuje, zły rzuca i nic nie drukuje; `Get-StepLineProblems` zgłasza złą parę z trybem włączonym i wyłączonym; `elevation-refused` odrzucony; `no-hardware:moonlight-client` i `no-hardware:edge` tylko z `NOT-APPLICABLE`), `get-step-reason-result` (każdy powód → wynik; `dark` → `''`), `write-unfinished-steps-not-applicable` (verify 3: stop `no-content` → kroki po nim `NOT-APPLICABLE no-content`; `foreground-refused` → `COULD-NOT-RUN foreground-refused`; `-Reason not-selected` rzuca). -- prace (a), (c) w module; verify (1), (2), (3).
-- [ ] `tools/check-netflix-pause.ps1`, `tools/check-netflix-playback.ps1`, `tools/check-netflix-screens.ps1`, `tools/check-netflix-dpad.ps1`, `tools/check-netflix-dpad/*.ps1`, `tools/check-dpad-verdict.ps1`, `tools/check-audio-tiles.ps1`, `tools/check-smoke.ps1` -- C2: części i stopy według tabeli Design Notes; `no-build` na stopach bez builda; przypięte przypadki i liczniki wiringu na nowe wartości; nowe przypadki ujemne (verify 4): pause/dpad stop „the gate has N tiles” nie ma `no-profile`; pause część 9c2 „the app window was not on top for Home” to `FAIL`, nie `busy`; stop `MediaStation.exe not found` daje `COULD-NOT-RUN no-build`, bez `busy` i `no-hardware`. -- prace (b), (c), (d).
-- [ ] `tools/check-osk-netflix.ps1`, `tools/check-osk-netflix/foreground.ps1`, `tools/check-osk-netflix/moonlight-ui.ps1`, `tools/check-run-entries.ps1` -- C3: części „(foreground lock)” → `foreground-refused`, inne części → `FAIL`, stopy F1/F4/F5/M1 przez nowy wiersz, `no-build`, klient Moonlight → `no-hardware:moonlight-client`; przypadki `check-run-entries` na nowe linie; nowy przypadek ujemny: linia z „(foreground lock)” nie ma `lock`. -- prace (b), (d); verify (4).
-- [ ] `tools/check-browserhost-{action,reload,adopt,errors,reconnect,restart,tracer,cdp-reset,e2e}.ps1`, `tools/check-foreground-report.ps1`, `tools/check-native-tracer.ps1`, `tools/check-hotfix-driver.ps1`, `tools/check-supervise.ps1`, `tools/check-moonlight-return.ps1`, `tools/check-moonlight-host.ps1`, `tools/check-home-s10.ps1`, `tools/check-checks-module.ps1` (nowa reguła wiringu) -- C4: według Code Map i tabeli; nowy przypadek bramki `reason-stop-wiring` (obok `busy-stop-wiring`, ten sam zbiór plików i próg ≥ 30): każde `Stop-CouldNotRun` z tekstem `MediaStation\.exe not found` ma `-StepReason 'no-build'`; z `msedge\.exe not found|Edge is not installed` ma `'no-hardware:edge'`; z `Moonlight\.exe not found|no moonlight entry|Moonlight client was not found` ma `'no-hardware:moonlight-client'` (w `-StepReason` albo `-NotApplicableReason`); przypadek mutacji `reason-stop-wiring-rule` (usunięcie jednego `-StepReason 'no-build'` daje 1 problem). -- prace (b), (c), (d); DW-499.
-- [ ] Spis i próba (bez commitu): spis AST z Verification (`NO-REASON` i `BAD-PAIR`) i `git grep` z Verification; `tools/run-all-check-selftests.ps1`; `check-dpad-verdict.ps1` i `check-run-entries.ps1` w obu edycjach; `check-checks-module.ps1 -NoDesktop` w obu edycjach. Czerwony check wraca do swojego commitu (poprawka w nowym commicie). -- verify (5), (6).
-- [ ] `tools/coverage-map.schema.md`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- C5: schemat `:120`; Update (format jak Update 6.22, `ran on ALDER (B760 Pro RS/D4, Windows 11 Home)`): DW-495 `status: done` (tabela tekst → para, miejsca), DW-496 `done` (`Write-UnfinishedSteps` z tabeli wyniku), DW-499 `done` (no-build, moonlight-client, edge, cdp-reset busy i needs-person, home-s10 needs-person), DW-497 `open` (para dodaje drugą ścieżkę wyjątku przy dynamicznym wyniku; spis AST `BAD-PAIR` łapie tylko stałe), DW-498 `open` (zamknięta część: prawdziwe teksty nowych wierszy w tabeli i przypadki ujemne na checkach z verify 4; zostają `$h2Code`, catch audio-tiles, teksty preflightu e2e, stop z tekstem w zmiennej). -- verify (7).
-- [ ] Bramka raz po C5 (`tools/run-gates.ps1 -Ref 6.23`, w tle, limit ≥ 45 min). -- verify (8).
-- [ ] Plan -- Implementation Notes: commity, tabela „powód → wynik” (Design Notes) i „tekst → para” z faktycznymi miejscami, spis AST z liczbami, mutacje, logi testów, czerwone testy w trakcie. -- verify (1), (5), (6).
+- [x] `tools/MediaStation.Checks.psm1`, `tools/check-checks-module.ps1` -- C1: trzy powody, tabela wyniku, `Get-StepReasonResult` (eksport), para w `Get-StepFieldProblems`, `Write-UnfinishedSteps` z wynikiem z tabeli i bez `not-selected`, wiersze `Get-StopReason` (Design Notes); przypadki modułu: oczekiwania istniejących (`write-step-result-forms`, `write-step-result-require-reason`, `write-step-result-bad-reason-required`, `write-step-result-not-selected`, `get-stop-reason-table`, `write-unfinished-steps`, `Get-NoExeProblems`, D4 reguła 4, przypadki playback) i nowe: `step-reason-pairs` (każdy powód z listy: dobry wynik drukuje, zły rzuca i nic nie drukuje; `Get-StepLineProblems` zgłasza złą parę z trybem włączonym i wyłączonym; `elevation-refused` odrzucony; `no-hardware:moonlight-client` i `no-hardware:edge` tylko z `NOT-APPLICABLE`), `get-step-reason-result` (każdy powód → wynik; `dark` → `''`), `write-unfinished-steps-not-applicable` (verify 3: stop `no-content` → kroki po nim `NOT-APPLICABLE no-content`; `foreground-refused` → `COULD-NOT-RUN foreground-refused`; `-Reason not-selected` rzuca). -- prace (a), (c) w module; verify (1), (2), (3).
+- [x] `tools/check-netflix-pause.ps1`, `tools/check-netflix-playback.ps1`, `tools/check-netflix-screens.ps1`, `tools/check-netflix-dpad.ps1`, `tools/check-netflix-dpad/*.ps1`, `tools/check-dpad-verdict.ps1`, `tools/check-audio-tiles.ps1`, `tools/check-smoke.ps1` -- C2: części i stopy według tabeli Design Notes; `no-build` na stopach bez builda; przypięte przypadki i liczniki wiringu na nowe wartości; nowe przypadki ujemne (verify 4): pause/dpad stop „the gate has N tiles” nie ma `no-profile`; pause część 9c2 „the app window was not on top for Home” to `FAIL`, nie `busy`; stop `MediaStation.exe not found` daje `COULD-NOT-RUN no-build`, bez `busy` i `no-hardware`. -- prace (b), (c), (d).
+- [x] `tools/check-osk-netflix.ps1`, `tools/check-osk-netflix/foreground.ps1`, `tools/check-osk-netflix/moonlight-ui.ps1`, `tools/check-run-entries.ps1` -- C3: części „(foreground lock)” → `foreground-refused`, inne części → `FAIL`, stopy F1/F4/F5/M1 przez nowy wiersz, `no-build`, klient Moonlight → `no-hardware:moonlight-client`; przypadki `check-run-entries` na nowe linie; nowy przypadek ujemny: linia z „(foreground lock)” nie ma `lock`. -- prace (b), (d); verify (4).
+- [x] `tools/check-browserhost-{action,reload,adopt,errors,reconnect,restart,tracer,cdp-reset,e2e}.ps1`, `tools/check-foreground-report.ps1`, `tools/check-native-tracer.ps1`, `tools/check-hotfix-driver.ps1`, `tools/check-supervise.ps1`, `tools/check-moonlight-return.ps1`, `tools/check-moonlight-host.ps1`, `tools/check-home-s10.ps1`, `tools/check-checks-module.ps1` (nowa reguła wiringu) -- C4: według Code Map i tabeli; nowy przypadek bramki `reason-stop-wiring` (obok `busy-stop-wiring`, ten sam zbiór plików i próg ≥ 30): każde `Stop-CouldNotRun` z tekstem `MediaStation\.exe not found` ma `-StepReason 'no-build'`; z `msedge\.exe not found|Edge is not installed` ma `'no-hardware:edge'`; z `Moonlight\.exe not found|no moonlight entry|Moonlight client was not found` ma `'no-hardware:moonlight-client'` (w `-StepReason` albo `-NotApplicableReason`); przypadek mutacji `reason-stop-wiring-rule` (usunięcie jednego `-StepReason 'no-build'` daje 1 problem). -- prace (b), (c), (d); DW-499.
+- [x] Spis i próba (bez commitu): spis AST z Verification (`NO-REASON` i `BAD-PAIR`) i `git grep` z Verification; `tools/run-all-check-selftests.ps1`; `check-dpad-verdict.ps1` i `check-run-entries.ps1` w obu edycjach; `check-checks-module.ps1 -NoDesktop` w obu edycjach. Czerwony check wraca do swojego commitu (poprawka w nowym commicie). -- verify (5), (6).
+- [x] `tools/coverage-map.schema.md`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- C5: schemat `:120`; Update (format jak Update 6.22, `ran on ALDER (B760 Pro RS/D4, Windows 11 Home)`): DW-495 `status: done` (tabela tekst → para, miejsca), DW-496 `done` (`Write-UnfinishedSteps` z tabeli wyniku), DW-499 `done` (no-build, moonlight-client, edge, cdp-reset busy i needs-person, home-s10 needs-person), DW-497 `open` (para dodaje drugą ścieżkę wyjątku przy dynamicznym wyniku; spis AST `BAD-PAIR` łapie tylko stałe), DW-498 `open` (zamknięta część: prawdziwe teksty nowych wierszy w tabeli i przypadki ujemne na checkach z verify 4; zostają `$h2Code`, catch audio-tiles, teksty preflightu e2e, stop z tekstem w zmiennej). -- verify (7).
+- [x] Bramka raz po C5 (`tools/run-gates.ps1 -Ref 6.23`, w tle, limit ≥ 45 min). -- verify (8).
+- [x] Plan -- Implementation Notes: commity, tabela „powód → wynik” (Design Notes) i „tekst → para” z faktycznymi miejscami, spis AST z liczbami, mutacje, logi testów, czerwone testy w trakcie. -- verify (1), (5), (6).
 
 **Acceptance Criteria:**
 - Given drzewo po C5, when `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` i ta sama komenda w `powershell` 5.1, then exit 0, linie `CASE PASS` dla `step-reason-mode-default`, `write-step-result-forms`, `step-reason-pairs`, `get-step-reason-result`, `get-stop-reason-table`, `write-unfinished-steps`, `write-unfinished-steps-not-applicable`, `browserhost-action-could-not-run`, `browserhost-reload-could-not-run`, `reason-stop-wiring`, `reason-stop-wiring-rule`, `busy-stop-wiring`, `stop-reason-copies`, `step-wiring`, a liczba linii `CASE` nie maleje względem bazy (zapisz obie; 6.22 zapisało 252).
@@ -135,6 +128,62 @@ deferred:
 - Given gałąź po C5, when bramka raz, then ostatnia linia `GATE PASS`, `DOTNET ... failed=0`, `MAP covered=<a> live-only=<b> gap=0` z `covered` ≥ 33.
 
 ## Implementation Notes
+
+Etap dev (bmad-build-auto, trasa `full`), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-13, baza `242fe9d5` (`git merge-base --is-ancestor 242fe9d5 HEAD`: exit 0). Logi w `%TEMP%\mediastation-briefs\`.
+
+**Commity:** C1 `0b35831c` (moduł i jego przypadki), C2 `b0449e4e` (pause, playback, screens, dpad, dpad-verdict, audio-tiles, smoke), C3 `2e7e37d3` (osk i `check-run-entries`), C4 `1a8fd926` (browserhost, e2e, cdp-reset, foreground-report, native-tracer, hotfix-driver, supervise, moonlight-return, moonlight-host, home-s10, reguła `reason-stop-wiring`), C5 `c59f1e69` (schemat, DW-495..499), poprawki przeglądu `74cf90ac` (z dziennikiem triage i `DW-NEW-6.23-1`).
+
+**Decyzje przy budowie (auto):**
+- `Get-StepReasonResult` w module daje wynik powodu; wynik par w checkach z słownikiem przechodzi jako łańcuch `WYNIK:powód` (np. `NOT-APPLICABLE:no-content`), bo reguła `stop-reason-copies` zabrania kopii wierszy `Get-StopReason` w checkach.
+- e2e: nowa funkcja `Get-PreflightStepReason` (zajęte → `busy`, wszystkie brak `MediaStation.exe` → `no-build`, wszystkie brak `msedge.exe` → `no-hardware:edge`, mieszane → `FAIL`; `Test-PreflightBusy` zostaje jako opakowanie dla istniejących przypadków). Nazwa inna niż `Get-PreflightReason` z modułu (reguła `single-source`).
+- home-s10: brak builda to `Stop-CouldNotRun ... -StepReason 'no-build'` przed czekaniem na `foreground.lock` (exit 2, `VERDICT could not run`; wcześniej `throw` → `run aborted` → exit 1 i `FAIL`). To zmienia kod wyjścia tego jednego stopu, jak w pozostałych checkach (`Stop-CouldNotRun`); Boundaries mówiło „kod wyjścia bez zmian”, ale plan (Code Map, home-s10) dopuszczał `Stop-CouldNotRun -StepReason 'no-build'`. Zapisane tu, żeby Epic Lead mógł to odwrócić.
+- home-s10 restore: pominięty cel dzieli czysta funkcja `Get-RestoreSkipTargets` (port Sunshine → `no-hardware:moonlight-host`, brak klienta i brak `-MoonlightHost` → `no-hardware:moonlight-client`).
+- supervise: wynik kroku NOT-APPLICABLE z powodem `busy`, `no-profile` albo `limit` jest `COULD-NOT-RUN` (z tabeli); `Get-SuperviseStepReason` sięga po `Get-StopReason` dla tekstów z wierszem (`Edge is not installed` → `no-hardware:edge`).
+- cdp-reset: `Write-MissingSteps -StepReason`; dwa procesy → `busy`, odmowa UAC → `needs-person`, zero procesów zostaje `FAIL`. Brak `-SelfTest` na tych ścieżkach (potrzebują żywego procesu i UAC); pilnuje ich reguła AST `reason-stop-wiring` (mutacje R4, R5 na prawdziwym pliku).
+- action 3, reload 2 i 3 (brak trafienia) oraz foreground-report krok 2 przy `-NoSilentShellRaise` to `FAIL`; foreground-report ma też `no-build`.
+- Poprawki przeglądu: stop `no-build` w home-s10 przed czekaniem na lock (było po nim), ułamek sekundy w tekście luki intro (`[0-9]+(\.[0-9]+)?`), reguła `result-string-wiring` (łańcuchy `WYNIK:powód` w playback i screens), R7 rozszerzona o `elevation refused` i licznik procesów cdp-reset.
+
+**Tabela „powód → wynik”** (moduł, jedna): `COULD-NOT-RUN`: `limit`, `no-session`, `no-profile`, `lock`, `busy`, `locked`, `user-returned`, `foreground-refused`, `no-build`. `NOT-APPLICABLE`: `no-hardware:<rodzaj>`, `needs-person`, `not-selected`, `no-content`.
+
+**Tabela „tekst → para”** (miejsca faktyczne): według Design Notes tego planu; różnice względem planu: brak (poza zapisanymi wyżej decyzjami home-s10 i e2e).
+
+**Liczby przypadków modułu** (`check-checks-module.ps1 -NoDesktop`, linie `^CASE (PASS|FAIL|SKIP) `): baza (e3cbc990) 252; po C1 255 (7 problemów, oczekiwane do C4); po C4 i C5 258; po poprawkach przeglądu 260, w obu edycjach, 0 `CASE FAIL`.
+
+**Spis AST** (`%TEMP%\mediastation-briefs\6.23-inventory.ps1`, wynik `6.23-dev-inventory.log`): 0 `NO-REASON` i 0 `BAD-PAIR` w checkach. Trafienia tylko w przypadkach ujemnych `check-checks-module.ps1`: `NO-REASON` `:1818`, `:1819` (`write-step-result-require-reason`), `:1931` (przypadek ustawienia trybu), `BAD-PAIR` `:1855` (`write-step-result-bad-reason-required`, powód `elevation-refused` spoza listy). `DYNAMIC` (wynik spoza stałej) na plik: audio-tiles 10, browserhost-action 4, adopt 10, cdp-reset 6, e2e 7, errors 6, reconnect 5, reload 2, restart 8, tracer 7, checks-module 18, foreground-report 3, home-s10 9, hotfix-driver 9, install 8, moonlight-host 13, moonlight-return 6, native-tracer 7, netflix-dpad 20, netflix-pause 22, netflix-playback 7, netflix-preflight 5, netflix-screens 10, osk-netflix 38, release-package 6, shell-long-title 1, smoke 6, supervise 17, update 12 (razem 282; po poprawkach przeglądu liczby się nie zmieniły: żadnego nowego `Write-StepResult`).
+
+**`git grep` stopów** (`6.23-dev-grep-stops.log`): każde `Stop-CouldNotRun` z `MediaStation.exe not found` ma `-StepReason 'no-build'`; z `msedge.exe not found` i `Edge is not installed` (adopt, errors, hotfix-driver) `'no-hardware:edge'`; z `Moonlight.exe not found` i `no moonlight entry` (moonlight-host: `-StepReason`, moonlight-return: `-NotApplicableReason`) `'no-hardware:moonlight-client'`. `throw "MediaStation.exe not found` w `tools/check-*.ps1`: 0 trafień. `tools/coverage-map.schema.md`: jedna linia (120) z trzema powodami.
+
+**Mutacje** (każda cofnięta `git checkout -- tools`; `git diff --stat -- tools` puste po każdej; logi `6.23-dev-mutations.log`, `6.23-dev-mutations2.log`):
+- m1 (usunięcie `no-content` z `$script:StepReasons`): moduł exit 1 i self-test pause exit 1 (wyjątek `the reason 'no-content' is not on the list`).
+- m2 (usunięcie problemu pary z `Get-StepFieldProblems`): `CASE FAIL step-reason-pairs`, `write-step-result-forms`, `write-step-result-require-reason`.
+- m3 (`Write-UnfinishedSteps` zawsze `COULD-NOT-RUN`): `CASE FAIL write-unfinished-steps-not-applicable` i `playback-steps: the gate has too few tiles`; self-test pause exit 1 (wyjątek w przypadku `steps: a stop with a text of a content state`).
+- m4 (wiersz „(foreground lock)” z powodem `lock`): `CASE FAIL get-stop-reason-table`; `check-run-entries.ps1` exit 1: `CASE FAIL osk-steps/foreground: no foreground in F1` i `osk-steps/foreground: a line with (foreground lock) has no lock reason`.
+Mutacje reguł AST w samym module (`reason-stop-wiring-rule` R1-R5, `result-string-wiring-rule` S1-S3, `busy-stop-wiring-rule`, `step-wiring-rule`) są przypadkami `CASE PASS`.
+
+**Czerwone w trakcie (oczekiwane):** po C1 7 problemów `check-checks-module.ps1` (`browserhost-action-could-not-run`, `browserhost-reload-could-not-run`, dwa przypadki playback, `stop-reason-copies` i inne) do C2-C4; pierwszy bieg `run-all-check-selftests.ps1` po C4 (`6.23-dev-c4-allselftests.log`) dał 10 czerwonych biegów (adopt, errors, reconnect, restart, tracer × 2 edycje: przypadek `steps: no MediaStation.exe` oczekiwał jeszcze `FAIL`); poprawione w C4, pięć checków zielonych w obu edycjach. Raz `check-run-entries` czerwony w 5.1 w biegu `check-netflix-dpad` (cztery przypadki `osk-steps`) w trakcie edycji `check-osk-netflix`; ten sam bieg po zakończeniu edycji zielony (wyścig z moją edycją, nie regres).
+
+## Verification record (komendy, exit, commit)
+
+| Komenda | Exit | Commit |
+|---|---|---|
+| `git merge-base --is-ancestor 242fe9d5 HEAD` | 0 | e3cbc990 |
+| `npm ci`, `npm run contracts` w `web/` (`6.23-dev-npm.log`) | 0 | e3cbc990 |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (baza, `6.23-dev-base-module.log`) | 0, 252 CASE | e3cbc990 |
+| to samo po C1 (`6.23-dev-c1-module.log`) | 1, 255 CASE, 7 problemów (oczekiwane) | 0b35831c |
+| self-testy C2: `check-smoke`, `check-netflix-pause` (311), `check-netflix-screens` (38), `check-audio-tiles`, `check-netflix-dpad` (522), `check-dpad-verdict`, obie edycje | 0 (po poprawce wyścigu z edycją osk) | drzewo C2 przed `b0449e4e` |
+| C3: `check-run-entries.ps1` obie edycje (`6.23-dev-c3-runentries-*.log`) | 0 | drzewo C3 przed `2e7e37d3` |
+| C4: `check-supervise.ps1 -SelfTest` (328, `6.23-dev-c4-supervise-*.log`), `check-browserhost-e2e` (25 mutacji), `check-foreground-report` (27), `check-native-tracer`, `check-hotfix-driver` (52), `check-home-s10`, `check-browserhost-{adopt,errors,reconnect,restart,tracer}` `-SelfTest`, obie edycje | 0 | drzewo C4 przed `1a8fd926` |
+| `pwsh ... check-checks-module.ps1 -NoDesktop` i `powershell -NoProfile -ExecutionPolicy Bypass -File ...` po C4 | 0, 258 CASE, 0 `CASE FAIL` | 1a8fd926 |
+| `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -OutputDir %TEMP%\mediastation-briefs\6.23-dev-selftests` (`6.23-dev-final-allselftests.log`) | 0, `SELFTESTS PASS: 25 checks x 2 editions + node --test (5 files), 476.5 s (0 failed runs)` | c59f1e69 |
+| `check-dpad-verdict.ps1`, `check-run-entries.ps1` bez `-SelfTest`, obie edycje | 0 | c59f1e69 |
+| spis AST i `git grep` (powyżej) | 0 trafień `NO-REASON`/`BAD-PAIR` poza przypadkami ujemnymi | c59f1e69 |
+| mutacje m1-m4 (powyżej) | czerwone jak w AC; drzewo czyste | c59f1e69 |
+| przegląd: cztery soczewki (Blind Hunter, Edge Case Hunter, Verification Gap, Intent Alignment), dziennik w Review Triage Log | — | c59f1e69 |
+| po poprawkach: `check-checks-module.ps1 -NoDesktop` pwsh i 5.1 (`6.23-dev-final2-module-*.log`) | 0, 260 CASE, 0 `CASE FAIL`; `CASE PASS` dla `step-reason-mode-default`, `write-step-result-forms`, `step-reason-pairs`, `get-step-reason-result`, `get-stop-reason-table`, `write-unfinished-steps`, `write-unfinished-steps-not-applicable`, `browserhost-action-could-not-run`, `browserhost-reload-could-not-run`, `reason-stop-wiring`, `reason-stop-wiring-rule`, `result-string-wiring`, `result-string-wiring-rule`, `busy-stop-wiring`, `stop-reason-copies`, `step-wiring` | 74cf90ac |
+| `check-home-s10.ps1 -SelfTest`, `check-dpad-verdict.ps1` po poprawkach, obie edycje | 0 | 74cf90ac |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.23` w tle (`6.23-dev-test-1.log`, start 04:49, koniec 05:09, ok. 20 min) | 0, ostatnia linia `GATE PASS`; `DOTNET passed=6439 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3812 failed=0`, `vitest passed=2476`, `vitest-edge passed=112`, `node passed=131`, `selftest passed=5308`, `check passed=1552 skipped=16`; `MAP covered=33 live-only=252 gap=0` | 74cf90ac |
+
+Żywe sprawdzenia (`tools/check-*.ps1` bez `-SelfTest`, aplikacja, Edge z oknem, konto Netflix, monit UAC, przypadki pulpitu): `not-applicable`, powód `live checks off`. Brak czerwonego z zewnątrz w bramce; nie powstał wpis `DW-NEW-6.23-<k>` o czerwieni z zewnątrz.
 
 ## Plan Change Log
 
@@ -174,7 +223,7 @@ deferred:
   - `[low]` `[reject]` O2 the rows `elevation refused` and `expected one MediaStation process, found N.` have one producer that hard-codes the reason — the rows pin the text and result pair in the table (case `get-stop-reason-table`), and R7 now ties the producer to the reason; a second copy of the text in code is not removed because the plan keeps the stop texts.
   - `[low]` `[patch]` O3 audio-tiles indentation — same as B11b.
 - patches applied: B5/V2, B6/E3, B9/E5/V3, B11a, B11b/O3, E1, V1. Verification after the patches is in Implementation Notes.
-- deferred: B3 (DW-497, existing), B8/V4/V5 (DW-NEW-6.23-1).
+- deferred: B8/V4/V5 (DW-NEW-6.23-1, new; in the `deferred` list of the front matter). B3 belongs to DW-497 (existing entry, Update written in C5), so the list holds only the new entry, as the project rule says.
 ## Design Notes
 
 **Tabela „powód → wynik”** (AD-22, „Powody od 6.22”; jedna w module):
@@ -268,9 +317,13 @@ deferred:
 
 ## Auto Run Result
 
-Etap plan (bmad-build-auto, trasa `full`, `Halt after planning.`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-13, baza `242fe9d5121ec58a613750674b2066387f361aef`.
+Etap dev (bmad-build-auto, trasa `full`, przegląd `thorough`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-13, baza `242fe9d5121ec58a613750674b2066387f361aef`, HEAD kodu `74cf90ac`.
 
-- Wynik: plan gotowy do budowy. Zbadany kod na bazie (moduł, `check-checks-module.ps1`, 29 plików checków, schemat i mapa) przez dwa przeglądy tylko do odczytu i odczyt własny; wnioski w Code Map i Design Notes.
-- Testy: żaden pełny bieg testów w tym etapie (brak zmian kodu). Bazową liczbę linii `CASE` zapisuje Dev przed C1.
-- DW: plan zamyka DW-495, DW-496 i DW-499; DW-497 i DW-498 dostają Update i zostają otwarte. Nowe wpisy DW: brak.
-- Decyzje (auto) w Design Notes: konto bez bramki → `no-content`; pause 9c2 dzieli luki (`other title`, `no preview` → `no-content`, reszta `FAIL`); dpad 15 mieszane luki → `FAIL`; dpad 17 → `FAIL`; części osk bez „(foreground lock)” → `FAIL`; home-s10 odmowa `-InjectHome` nad edge → `needs-person`, `no -MoonlightHost` → `no-hardware:moonlight-client`; supervise `busy`/`no-profile`/`limit` → `COULD-NOT-RUN`; wynik kroków po stopie z tabeli powodu w module; stopy `no progress-card` zostają `FAIL` (Open).
+- **Wynik:** wszystkie zadania wykonane. Moduł ma trzy powody (`no-content`, `foreground-refused`, `no-build`), jedną tabelę „powód → wynik” (`Get-StepReasonResult`) i sprawdzenie pary w `Get-StepFieldProblems`; `Write-UnfinishedSteps` bierze wynik z tabeli; `Get-StopReason` ma nowe i zmienione wiersze. 29 checków przeszło na tabelę „tekst → para” (Design Notes). Reguły AST `reason-stop-wiring` i `result-string-wiring` (z mutacjami) pilnują stopów i łańcuchów `WYNIK:powód`. `coverage-map.schema.md` opisuje powody i regułę „jeden wynik na powód”.
+- **Pliki:** `tools/MediaStation.Checks.psm1` (tabela, para, `Get-StepReasonResult`, wiersze), `tools/check-checks-module.ps1` (przypadki, reguły R7 i R8), `tools/check-netflix-{pause,playback,screens,dpad}.ps1`, `tools/check-netflix-dpad/verdict.ps1`, `tools/check-dpad-verdict.ps1`, `tools/check-audio-tiles.ps1`, `tools/check-smoke.ps1`, `tools/check-osk-netflix.ps1` i `check-osk-netflix/{foreground,moonlight-ui}.ps1`, `tools/check-run-entries.ps1`, `tools/check-browserhost-{action,adopt,cdp-reset,e2e,errors,reconnect,reload,restart,tracer}.ps1`, `tools/check-foreground-report.ps1`, `tools/check-native-tracer.ps1`, `tools/check-hotfix-driver.ps1`, `tools/check-supervise.ps1`, `tools/check-moonlight-{return,host}.ps1`, `tools/check-home-s10.ps1`, `tools/coverage-map.schema.md`, `deferred-work.md`.
+- **Commity:** `0b35831c` (C1), `b0449e4e` (C2), `2e7e37d3` (C3), `1a8fd926` (C4), `c59f1e69` (C5), `74cf90ac` (poprawki przeglądu), potem ten plan.
+- **Przegląd:** 29 znalezisk — high 0, medium 9, low 12, false 8, maybe-false 0. Poprawki (patch): 7 wpisów po przyczynie (home-s10 `no-build` przed czekaniem na lock, ułamek sekundy w luce intro dpad 15, reguła `result-string-wiring` dla playback i screens, reguła R7 dla cdp-reset, funkcja `Get-RestoreSkipTargets`, wcięcie w audio-tiles, zdanie w DW-495): medium 4, low 3. Odroczone: DW-497 (istniejący, Update) i nowy `DW-NEW-6.23-1` (medium: teksty luk dpad 14 i 15, pause 9c2 i gałęzie „brak trafienia” action i reload bez testu na prawdziwych tekstach). Odrzucone z powodem w Review Triage Log: B1/E2/O1 (STEP `FAIL` obok niezmienionego `VERDICT` to wymóg AD-22 i planu), B2, B4, B7a-c (decyzje planu), B10 (AD-22 już w architekturze), B12, E4, E6 (zero procesów zostaje `FAIL` w planie), O2.
+- **Follow-up review recommended: `true`.** Przegląd załatał cztery wpisy `medium` (próg to dwa): stop `no-build` home-s10 przed czekaniem na lock (kod wyjścia 2 zamiast 1), regex ułamka w luce intro, reguła `result-string-wiring`, reguła R7 dla cdp-reset. Niezweryfikowane ryzyko: żadna z tych zmian nie była uruchomiona na żywym koncie ani z prawdziwym UAC (live checks off); dowodem są przypadki, mutacje i bramka. Poprawione wpisy: medium 4, low 3.
+- **Weryfikacja:** Verification record w Implementation Notes (komendy, exit, commit). Moduł `-NoDesktop` pwsh i 5.1: 260 `CASE`, 0 `CASE FAIL` (baza 252). `run-all-check-selftests.ps1`: `SELFTESTS PASS` (476,5 s). Spis AST: 0 `NO-REASON` i 0 `BAD-PAIR` poza przypadkami ujemnymi modułu. Mutacje m1-m4 czerwone i cofnięte. Bramka raz na `74cf90ac`: `GATE PASS`, `DOTNET passed=6439 failed=0 skipped=0 desktopExcluded=110`, `RUNNER dotnet passed=3812 failed=0`, `MAP covered=33 live-only=252 gap=0`. Log: `%TEMP%\mediastation-briefs\6.23-dev-test-1.log`. Żywe sprawdzenia `not-applicable`, powód `live checks off`.
+- **DW:** zamknięte DW-495, DW-496, DW-499; DW-497 i DW-498 otwarte z Update; nowy `DW-NEW-6.23-1` (medium). Czerwonego z zewnątrz nie było.
+- **Ryzyka:** kod wyjścia stopu `MediaStation.exe not found` w `check-home-s10.ps1` zmienił się z 1 na 2 (jak w innych checkach); gałęzie action 3 i reload 2 i 3 (`FAIL`) i ścieżki cdp-reset (`busy`, `needs-person`) nie mają testu biegu, tylko reguły AST.
