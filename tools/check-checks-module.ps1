@@ -84,8 +84,8 @@
         `trust-problems-*`, `trust-snapshot-shape` (a real snapshot has the roots of LocalMachine\Root, each with a thumbprint and a subject) and `fetch-interceptor-live-*`
         (`holds-its-origin`, `lets-another-origin-through`, `holds-file`, `stopped`, `body-file-answers` (ticket 11.9: `-BodyFile` answers the held page with tools/fixtures/hotfix-standin.html), `cleanup`): Edge `--headless=new` on a port that Edge
         picks itself (`--remote-debugging-port=0`, the port is line 1 of the file DevToolsActivePort in the profile) and a profile under a temp folder of its own, the
-        interceptor holding the document of one origin for 1.5 s and letting any other through, then stopped by its pid. Both the test and the interceptor choose the page
-        target with Select-CdpPageTarget of the module (DW-409, ticket 4.6). The 7 cases are the list $edgeHeadlessCases and run in the function Invoke-EdgeHeadlessCases, in every run (with
+        interceptor holding the document of one origin for 1.5 s and letting any other through, then stopped by its pid. The test chooses its page
+        target with Select-CdpPageTarget of the module (DW-409, ticket 4.6); the interceptor takes the one page that Select-SinglePageTarget gives (ticket 6.9, DW-467). The 7 cases are the list $edgeHeadlessCases and run in the function Invoke-EdgeHeadlessCases, in every run (with
         -NoDesktop and with -EdgeOnly too, ticket 4.7). Without Edge each one prints `CASE FAIL <case>` with the detail `msedge.exe not found`, never a SKIP (AD-19). `edge-cases-never-skip`
         (always runs): the function Invoke-EdgeHeadlessCases has no call of Write-CaseResult and no variable $NoDesktop (AST), and the same rule on short sources finds a call and a variable.
         `edge-cases-called` (ticket 4.20, always runs, not with -EdgeOnly): the script calls Invoke-EdgeHeadlessCases exactly once in the main block (at its top level or in the body of a try) and exactly
@@ -104,6 +104,17 @@
         (null or a list) and exactly one of `expect` (the id of one target of the row) and `error`, and one row has `targets` null; no file or bad JSON is a FAIL of this case and the script
         runs on. `select-cdp-page-target-from-json`: a list as JSON text after ConvertFrom-Json gives the same target. `edge-cases-list` (always runs): each case of $deferredEdgeCases is in
         $edgeHeadlessCases, and each case of $edgeHeadlessCases has a `Report -Name '<case>'` call (AST).
+      - Browser start without __COMPAT_LAYER (ticket 6.9, DW-476; no Edge starts): `check-child-environment-drops-compat-layer` (Get-CheckChildEnvironment on a fake environment with the name in 3 forms and
+        on 2 near names that stay, on an environment with no such name and on the environment of this process: the variable is gone in every case of the name, the rest is kept, the input is not changed),
+        `check-child-start-drops-compat-layer` (Start-CheckChildProcess with a script of this edition in place of Edge: the child sees no __COMPAT_LAYER and keeps a probe variable, and this process has the
+        variable again after the call), `check-child-start-holds-no-caller-pipe` (the pipe that reads the child of the starter closes within 20 s while the PING of the starter still runs),
+        `check-child-start-wiring` (AST: Start-CheckBrowser and the whole of check-shell-long-title.ps1 call Start-CheckChildProcess and call no Start-Process, saps, start or static method Start;
+        Start-CheckChildProcess calls Get-CheckChildEnvironment) and `check-child-start-wiring-rule` (the rule on short sources, with an expected number of problems).
+      - One page target for the interceptor (ticket 6.9, DW-467): `select-single-page-target-<name>` (Select-SinglePageTarget on a table in this script: one page, a service page, `about:blank` and a
+        service page is an error, no page, no list, pages that do not count, only `edge://` pages) and `select-single-page-target-from-json` (the same rule on the text of /json/list in this edition).
+        `fetch-interceptor-refuses-blank-and-a-service-page`, `fetch-interceptor-refuses-no-page`, `fetch-interceptor-takes-the-one-page` and `fetch-interceptor-waits-for-the-list-to-settle`: Start-FetchInterceptor with -TargetWaitSeconds 1 on a fake
+        /json/list of a server of this script on the loopback (a TcpListener): the first two throw `no single page target` in under 9 s (a dropped -TargetWaitSeconds gives 10 s or more), the third passes the choice and fails at the WebSocket of a closed port, the fourth gets two
+        pages and then one and does the same; no process of the interceptor stays.
       - `write-case-result-*` (ticket 3.4, AD-20): Write-CaseResult prints `CASE PASS <case>`, `CASE FAIL <case>` (the detail in the indented lines under it) and `CASE SKIP <case>: <reason>`; it throws and prints nothing for a SKIP without a reason, a reason with PASS or FAIL or with a colon, a bad name, a bad result, a detail with PASS or SKIP and a second line of one case (-Ledger).
       - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
         first returns the bare 'Notepad'), the last title when it never does, and '' for no window.
@@ -184,7 +195,7 @@ param([switch]$NoDesktop, [switch]$EdgeOnly)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepReasonResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Select-SinglePageTarget', 'Get-CheckChildEnvironment', 'Start-CheckChildProcess', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepReasonResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
 # Moved for the check-browserhost-* scripts only (ticket backlog-21). Not in $moved: the scripts of other epics define their own Get-ProfileProcesses, so the
 # rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
 $browserHostMoved = @('Get-ProfileProcesses')
@@ -403,8 +414,8 @@ function Start-HeadlessEdgeProcess {
 }
 
 function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser (the 7 cases of $edgeHeadlessCases): Edge without a window on a port of its own choice (--remote-debugging-port=0, read from
-    # DevToolsActivePort of the profile) and a profile under a temp folder, the page held for 1.5 s, any other origin let through. The target of the test and the one of the
-    # interceptor both come from Select-CdpPageTarget (DW-409). It runs in every run, with -NoDesktop and -EdgeOnly too (ticket 4.7): no branch for -NoDesktop and no SKIP (the case
+    # DevToolsActivePort of the profile) and a profile under a temp folder, the page held for 1.5 s, any other origin let through. The target of the test comes
+    # from Select-CdpPageTarget (DW-409), the one of the interceptor from Select-SinglePageTarget (DW-467). It runs in every run, with -NoDesktop and -EdgeOnly too (ticket 4.7): no branch for -NoDesktop and no SKIP (the case
     # `edge-cases-never-skip` reads this function in the AST). With no msedge.exe each case is a FAIL. At the end each name of $edgeHeadlessCases without a line in $caseLedger gets a FAIL.
     $liveEdge = Get-CheckEdgeExe
     if ($liveEdge -eq '') {
@@ -469,7 +480,7 @@ function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser 
             $interceptorGone = Wait-For -Seconds 5 -Condition { $null -eq (Get-Process -Id $liveInterceptor.pid -ErrorAction SilentlyContinue) }
             Report -Name 'fetch-interceptor-live-stopped' -Ok $interceptorGone -Detail 'the interceptor process is still alive 5 s after Stop-FetchInterceptor'
             # -BodyFile (ticket 11.9): a second interceptor on the same page answers with the file instead of the default `slow page`; the process of the first one is gone, so its Fetch patterns are gone too.
-            # The page is no longer on about:blank here (and the browser may show edge://sync-confirmation-dialog/ too): the second rule of Select-CdpPageTarget picks it.
+            # The page is no longer on about:blank here (and the browser may show edge://sync-confirmation-dialog/ too): the interceptor takes it as the one page outside edge:// (Select-SinglePageTarget).
             $standInFile = Join-Path $PSScriptRoot 'fixtures\hotfix-standin.html'
             $bodyHoldsFile = Join-Path $liveDir 'holds-body.jsonl'
             $liveInterceptor = Start-FetchInterceptor -Port $livePort -Origin $slowOrigin -DelayMs 300 -ScriptDir (Join-Path $liveDir 'fetch-body') -HoldsFile $bodyHoldsFile -ModulePath $modulePath -BodyFile $standInFile
@@ -2325,6 +2336,49 @@ try {
     try { $fromJson = Select-CdpPageTarget -Targets ($listText | ConvertFrom-Json) } catch { $fromJsonError = $_.Exception.Message }
     Report -Name 'select-cdp-page-target-from-json' -Ok ($null -ne $fromJson -and $fromJson.id -ceq 'blank' -and $fromJson.webSocketDebuggerUrl -ceq 'ws://127.0.0.1:1/devtools/page/blank') -Detail "picked '$($fromJson.id)', error '$fromJsonError'"
 
+    # Ticket 6.9 (DW-467): the rule of the interceptor, Select-SinglePageTarget. Exactly one page that is not edge:// or devtools://, else an error. The table is here and not in
+    # tools/fixtures/cdp-targets.json: that table is the rule of Select-CdpPageTarget, which does not change.
+    function New-CdpTarget {
+        param([string]$Id, [string]$Type = 'page', $Url)
+        return [pscustomobject]@{ id = $Id; type = $Type; title = ''; url = $Url; webSocketDebuggerUrl = "ws://127.0.0.1:1/devtools/page/$Id" }
+    }
+    $singleBlank = New-CdpTarget -Id 'blank' -Url 'about:blank'
+    $singleService = New-CdpTarget -Id 'service' -Url 'https://www.netflix.com/browse'
+    $singleRows = [ordered]@{
+        'one-blank-page' = @{ targets = @($singleBlank); expect = 'blank' }
+        'one-service-page' = @{ targets = @($singleService); expect = 'service' }
+        'blank-and-a-service-page' = @{ targets = @($singleBlank, $singleService); error = 'no single page target among 2 targets (2 pages' }
+        'two-service-pages' = @{ targets = @($singleService, (New-CdpTarget -Id 'second' -Url 'https://www.netflix.com/title/1')); error = 'no single page target among 2 targets (2 pages' }
+        'empty-list' = @{ targets = @(); error = 'no single page target among 0 targets (0 pages' }
+        'null-list' = @{ targets = $null; error = 'no single page target among 0 targets (0 pages' }
+        'no-page-type' = @{ targets = @((New-CdpTarget -Id 'worker' -Type 'service_worker' -Url 'https://www.netflix.com/sw.js'), (New-CdpTarget -Id 'bg' -Type 'background_page' -Url 'chrome-extension://abc/bg.html')); error = 'no single page target among 2 targets (0 pages' }
+        'pages-that-do-not-count' = @{
+            targets = @((New-CdpTarget -Id 'sync' -Url 'edge://sync-confirmation-dialog/'), (New-CdpTarget -Id 'tools' -Url 'devtools://devtools/bundled/inspector.html'), (New-CdpTarget -Id 'upper' -Type 'Page' -Url 'about:blank'),
+                (New-CdpTarget -Id 'nourl' -Url $null), (New-CdpTarget -Id 'frame' -Type 'iframe' -Url 'about:blank'), $null, $singleBlank)
+            expect = 'blank'
+        }
+        'only-edge-pages' = @{ targets = @((New-CdpTarget -Id 'newtab' -Url 'edge://newtab/')); error = 'no single page target among 1 targets (0 pages' }
+    }
+    foreach ($name in $singleRows.Keys) {
+        $row = $singleRows[$name]
+        $picked = $null
+        $pickError = ''
+        try { $picked = Select-SinglePageTarget -Targets $row.targets } catch { $pickError = $_.Exception.Message }
+        if ($row.ContainsKey('expect')) {
+            $ok = $null -ne $picked -and $picked.id -ceq $row.expect -and $picked.webSocketDebuggerUrl -ceq "ws://127.0.0.1:1/devtools/page/$($row.expect)"
+            $detail = "picked '$($picked.id)', expected '$($row.expect)', error '$pickError'"
+        }
+        else {
+            $ok = $null -eq $picked -and $pickError.Contains($row.error)
+            $detail = "picked '$($picked.id)', error '$pickError', expected an error with '$($row.error)'"
+        }
+        Report -Name "select-single-page-target-$name" -Ok $ok -Detail $detail
+    }
+    # The list as the text of /json/list ($listText above: the sync dialog, a background page and one `about:blank`), parsed in this edition: the same target as for the objects.
+    $singleFromJson = $null
+    $singleFromJsonError = ''
+    try { $singleFromJson = Select-SinglePageTarget -Targets ($listText | ConvertFrom-Json) } catch { $singleFromJsonError = $_.Exception.Message }
+    Report -Name 'select-single-page-target-from-json' -Ok ($null -ne $singleFromJson -and $singleFromJson.id -ceq 'blank' -and $singleFromJson.webSocketDebuggerUrl -ceq 'ws://127.0.0.1:1/devtools/page/blank') -Detail "picked '$($singleFromJson.id)', error '$singleFromJsonError'"
     # Ticket 4.6 (DW-409): the port of --remote-debugging-port=0 is line 1 of DevToolsActivePort; a file that is absent or still being written gives no port.
     $portProfile = Join-Path $temp 'devtools-port'
     [void](New-Item -ItemType Directory -Path $portProfile -Force)
@@ -2471,6 +2525,170 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
         Remove-Item -LiteralPath $pipeDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 
+    # Ticket 6.9 (DW-476): the environment of the child of a check has no __COMPAT_LAYER (a whole name, any case), and Start-CheckChildProcess gives that environment to its child and puts the
+    # variable back in this process. The first case runs on fake environments, the next two on a script of this edition that stands in for Edge, as the two cases of ticket 4.25 do.
+    # No Edge starts. Not with -EdgeOnly.
+    function New-EnvironmentCopy {
+        param([object[]]$Pairs)
+        $copy = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+        foreach ($pair in $Pairs) { $copy[[string]$pair[0]] = [string]$pair[1] }
+        return , $copy
+    }
+    function Get-EnvironmentText {
+        param([System.Collections.IDictionary]$Environment)
+        $items = [string[]]@($Environment.Keys | ForEach-Object { "$_=$($Environment[$_])" })
+        [Array]::Sort($items, [System.StringComparer]::Ordinal)
+        return ($items -join '|')
+    }
+    $envProblems = New-Object System.Collections.Generic.List[string]
+    try {
+        $mixedEnvironment = New-EnvironmentCopy -Pairs @(@('PATH', 'p'), @('__COMPAT_LAYER', 'DetectorsAppHealth'), @('__compat_layer', 'a'), @('__Compat_Layer', 'b'), @('MS_COMPAT_PROBE', 'reached'), @('__COMPAT_LAYER_X', 'keep'), @('X__COMPAT_LAYER', 'keep'))
+        $mixedBefore = Get-EnvironmentText -Environment $mixedEnvironment
+        $mixedChild = Get-CheckChildEnvironment -Environment $mixedEnvironment
+        if ((Get-EnvironmentText -Environment $mixedChild) -cne 'MS_COMPAT_PROBE=reached|PATH=p|X__COMPAT_LAYER=keep|__COMPAT_LAYER_X=keep') { $envProblems.Add("mixed forms: the child has [$(Get-EnvironmentText -Environment $mixedChild)]") }
+        if ($mixedChild.Count -ne 4) { $envProblems.Add("mixed forms: $($mixedChild.Count) entries, expected 4") }
+        if ($mixedEnvironment.Count -ne 7 -or (Get-EnvironmentText -Environment $mixedEnvironment) -cne $mixedBefore) { $envProblems.Add('mixed forms: the input changed') }
+        $plainEnvironment = New-EnvironmentCopy -Pairs @(@('PATH', 'p'), @('TEMP', 't'))
+        $plainChild = Get-CheckChildEnvironment -Environment $plainEnvironment
+        if ($plainChild.Count -ne 2 -or (Get-EnvironmentText -Environment $plainChild) -cne (Get-EnvironmentText -Environment $plainEnvironment)) { $envProblems.Add("no variable: the child has [$(Get-EnvironmentText -Environment $plainChild)]") }
+        if ([object]::ReferenceEquals($plainChild, $plainEnvironment)) { $envProblems.Add('no variable: the child is the input') }
+        $processEnvironment = [Environment]::GetEnvironmentVariables()
+        $processChild = Get-CheckChildEnvironment -Environment $processEnvironment
+        $processHas = @($processEnvironment.Keys | Where-Object { [string]::Equals([string]$_, '__COMPAT_LAYER', [System.StringComparison]::OrdinalIgnoreCase) }).Count
+        $processKept = @($processChild.Keys | Where-Object { [string]::Equals([string]$_, '__COMPAT_LAYER', [System.StringComparison]::OrdinalIgnoreCase) }).Count
+        if ($processKept -ne 0 -or $processChild.Count -ne ($processEnvironment.Count - $processHas)) { $envProblems.Add("process environment: $($processEnvironment.Count) entries, $processHas of the name, the child has $($processChild.Count) and $processKept of the name") }
+    }
+    catch { $envProblems.Add($_.Exception.Message) }
+    Report -Name 'check-child-environment-drops-compat-layer' -Ok ($envProblems.Count -eq 0) -Detail ($envProblems -join '; ')
+
+    $childDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-child-' + [Guid]::NewGuid().ToString('N'))
+    $childProcess = $null
+    $childSaved = $env:__COMPAT_LAYER
+    $childProbeSaved = $env:MS_COMPAT_PROBE
+    try {
+        [void](New-Item -ItemType Directory -Path $childDir -Force)
+        $childScript = Join-Path $childDir 'stand-in.ps1'
+        $childResult = Join-Path $childDir 'seen.txt'
+        $childStandIn = @('param([string]$ResultFile)',
+            '$seen = foreach ($name in ''__COMPAT_LAYER'', ''MS_COMPAT_PROBE'') { $value = [Environment]::GetEnvironmentVariable($name); if ($null -eq $value) { "$name <absent>" } else { "$name=$value" } }',
+            '[System.IO.File]::WriteAllLines($ResultFile, [string[]]$seen)') -join "`r`n"
+        [System.IO.File]::WriteAllText($childScript, $childStandIn, (New-Object System.Text.UTF8Encoding $false))
+        # A name in mixed case: names of variables have no case in Windows.
+        $env:__COMPAT_LAYER = $null
+        $env:__Compat_Layer = 'DetectorsAppHealth'
+        $env:MS_COMPAT_PROBE = 'reached'
+        $childProcess = Start-CheckChildProcess -FilePath $edgeOnlyHost -WindowStyle Hidden -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $childScript + '"'), ('"' + $childResult + '"'))
+        $childCallerAfter = $env:__COMPAT_LAYER
+        $childProbeAfter = $env:MS_COMPAT_PROBE
+        $childExited = $childProcess.WaitForExit(30000)
+        $childSeen = if (Test-Path -LiteralPath $childResult) { @([System.IO.File]::ReadAllLines($childResult)) } else { @() }
+        if (-not $childExited) { Stop-Process -Id $childProcess.Id -Force -ErrorAction SilentlyContinue }
+        Report -Name 'check-child-start-drops-compat-layer' -Ok ($childSeen -ccontains '__COMPAT_LAYER <absent>' -and $childSeen -ccontains 'MS_COMPAT_PROBE=reached' -and $childCallerAfter -ceq 'DetectorsAppHealth' -and $childProbeAfter -ceq 'reached') -Detail "the child saw [$($childSeen -join '; ')] (exited within 30 s: $childExited), this process has __COMPAT_LAYER=$childCallerAfter and MS_COMPAT_PROBE=$childProbeAfter after the call"
+    }
+    catch { Report -Name 'check-child-start-drops-compat-layer' -Ok $false -Detail $_.Exception.Message }
+    finally {
+        if ($null -ne $childProcess) { $childProcess.Dispose() }
+        # $null removes the variable, and with it the mixed-case name.
+        $env:__COMPAT_LAYER = $null
+        $env:__COMPAT_LAYER = $childSaved
+        $env:MS_COMPAT_PROBE = $childProbeSaved
+        Remove-Item -LiteralPath $childDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    # The child that Start-CheckChildProcess starts must not hold the pipe that reads the output of its caller (review of 4.25, DW-478). A child of this edition, its output in a pipe of this
+    # process, imports the module, starts PING.EXE for about 30 s through Start-CheckChildProcess, writes the pid of PING and ends. The pipe must close within 20 s while PING still runs.
+    $childPipeDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-child-pipe-' + [Guid]::NewGuid().ToString('N'))
+    $childPipeOuter = $null
+    $childPipeStandIn = 0
+    try {
+        [void](New-Item -ItemType Directory -Path $childPipeDir -Force)
+        $childPipeScript = Join-Path $childPipeDir 'starter.ps1'
+        $childPipePidFile = Join-Path $childPipeDir 'pid.txt'
+        $childPipeBody = (@('param([string]$PidFile, [string]$ModulePath)', 'Import-Module -Name $ModulePath -Force -DisableNameChecking',
+                '$standIn = Start-CheckChildProcess -FilePath (Join-Path $env:SystemRoot ''System32\PING.EXE'') -WindowStyle Hidden -ArgumentList @(''-n'', ''31'', ''127.0.0.1'')',
+                '[System.IO.File]::WriteAllText($PidFile, [string]$standIn.Id)',
+                '''starter done''') -join "`r`n")
+        [System.IO.File]::WriteAllText($childPipeScript, $childPipeBody, (New-Object System.Text.UTF8Encoding $false))
+        $childPipeInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $childPipeInfo.FileName = $edgeOnlyHost
+        $childPipeInfo.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $childPipeScript + '" "' + $childPipePidFile + '" "' + $modulePath + '"'
+        $childPipeInfo.UseShellExecute = $false
+        $childPipeInfo.CreateNoWindow = $true
+        $childPipeInfo.RedirectStandardOutput = $true
+        $childPipeInfo.RedirectStandardError = $true
+        $childPipeOuter = [System.Diagnostics.Process]::Start($childPipeInfo)
+        $childPipeOut = $childPipeOuter.StandardOutput.ReadToEndAsync()
+        $childPipeErr = $childPipeOuter.StandardError.ReadToEndAsync()
+        $childPipeClosed = [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($childPipeOut, $childPipeErr), 20000)
+        if (Test-Path -LiteralPath $childPipePidFile) { $childPipeStandIn = [int]([System.IO.File]::ReadAllText($childPipePidFile).Trim()) }
+        $childPipeStandInAlive = $childPipeStandIn -gt 0 -and $null -ne (Get-Process -Id $childPipeStandIn -ErrorAction SilentlyContinue)
+        $childPipeText = if ($childPipeClosed) { $childPipeOut.Result.Trim() } else { '<pipe still open>' }
+        Report -Name 'check-child-start-holds-no-caller-pipe' -Ok ($childPipeClosed -and $childPipeStandInAlive -and $childPipeText -ceq 'starter done') -Detail "the pipe closed within 20 s: $childPipeClosed, the stand-in (PING pid $childPipeStandIn) still ran: $childPipeStandInAlive, output [$childPipeText]"
+    }
+    catch { Report -Name 'check-child-start-holds-no-caller-pipe' -Ok $false -Detail $_.Exception.Message }
+    finally {
+        if ($childPipeStandIn -gt 0) { Stop-Process -Id $childPipeStandIn -Force -ErrorAction SilentlyContinue }
+        if ($null -ne $childPipeOuter) {
+            if (-not $childPipeOuter.HasExited) { Stop-Process -Id $childPipeOuter.Id -Force -ErrorAction SilentlyContinue }
+            $childPipeOuter.Dispose()
+        }
+        Remove-Item -LiteralPath $childPipeDir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    # The wiring (AST). The rule Get-ChildStartProblems: a function (or a whole script, with an empty name) starts its process only through Start-CheckChildProcess: it has a call of it
+    # and no call of Start-Process, saps or start and no call of a static method Start (such as [System.Diagnostics.Process]::Start). A method Start of an object, such as the one of a listener, is
+    # not a start of a process and does not count. Each of those is one problem, a missing call is one more. The rule Get-StartFunctionProblems: Start-CheckChildProcess exists and calls
+    # Get-CheckChildEnvironment (1 problem for no function, 1 for no call).
+    function Get-ChildStartProblems {
+        param([System.Management.Automation.Language.Ast]$Ast, [string]$FunctionName = '')
+        $scope = $Ast
+        if ($FunctionName -ne '') {
+            $scope = $Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $FunctionName }, $true)
+            if ($null -eq $scope) { return @("the function $FunctionName is not there") }
+        }
+        $problems = New-Object System.Collections.Generic.List[string]
+        $calls = @($scope.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ })
+        foreach ($call in $calls) { if ($call -in 'Start-Process', 'saps', 'start') { $problems.Add("calls $call") } }
+        foreach ($member in @($scope.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Static -and $n.Member.Extent.Text -ieq 'Start' }, $true))) { $problems.Add("calls $($member.Extent.Text)") }
+        if (@($calls | Where-Object { $_ -ceq 'Start-CheckChildProcess' }).Count -eq 0) { $problems.Add('no call of Start-CheckChildProcess') }
+        return $problems.ToArray()
+    }
+    function Get-StartFunctionProblems {
+        param([System.Management.Automation.Language.Ast]$Ast)
+        $function = $Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Start-CheckChildProcess' }, $true)
+        if ($null -eq $function) { return @('Start-CheckChildProcess is not there') }
+        $calls = @($function.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() })
+        if ($calls -cnotcontains 'Get-CheckChildEnvironment') { return @('Start-CheckChildProcess does not call Get-CheckChildEnvironment') }
+        return @()
+    }
+    $longTitlePath = Join-Path $PSScriptRoot 'check-shell-long-title.ps1'
+    $longTitleAst = [System.Management.Automation.Language.Parser]::ParseFile($longTitlePath, [ref]$null, [ref]$null)
+    $wiringProblems = @()
+    foreach ($problem in @(Get-ChildStartProblems -Ast $moduleAst -FunctionName 'Start-CheckBrowser')) { $wiringProblems += "Start-CheckBrowser: $problem" }
+    foreach ($problem in @(Get-ChildStartProblems -Ast $longTitleAst)) { $wiringProblems += "check-shell-long-title.ps1: $problem" }
+    foreach ($problem in @(Get-StartFunctionProblems -Ast $moduleAst)) { $wiringProblems += $problem }
+    Report -Name 'check-child-start-wiring' -Ok ($wiringProblems.Count -eq 0) -Detail ($wiringProblems -join '; ')
+    $wiringProbes = @(
+        @{ source = 'function F { Start-CheckChildProcess -FilePath x }'; expect = 0 },
+        @{ source = 'function F { Start-Process -FilePath x }'; expect = 2 },
+        @{ source = 'function F { saps x; Start-CheckChildProcess -FilePath x }'; expect = 1 },
+        @{ source = 'function F { [System.Diagnostics.Process]::Start(''x'') }'; expect = 2 },
+        @{ source = 'function F { $listener.Start(); Start-CheckChildProcess -FilePath x }'; expect = 0 },
+        @{ source = 'function G { Start-CheckChildProcess -FilePath x }'; expect = 1 },
+        @{ source = 'Start-Process x'; name = ''; expect = 2 },
+        @{ source = 'Start-CheckChildProcess -FilePath x'; name = ''; expect = 0 }
+    )
+    $wiringWrong = @($wiringProbes | Where-Object {
+            $probeName = if ($_.ContainsKey('name')) { $_.name } else { 'F' }
+            @(Get-ChildStartProblems -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_.source, [ref]$null, [ref]$null)) -FunctionName $probeName).Count -ne $_.expect
+        } | ForEach-Object { $_.source })
+    $startFunctionProbes = @(
+        @{ source = 'function Start-CheckChildProcess { $c = Get-CheckChildEnvironment -Environment $e; Start-Process x }'; expect = 0 },
+        @{ source = 'function Start-CheckChildProcess { Start-Process x }'; expect = 1 },
+        @{ source = 'function Other { Get-CheckChildEnvironment }'; expect = 1 }
+    )
+    $startFunctionWrong = @($startFunctionProbes | Where-Object { @(Get-StartFunctionProblems -Ast ([System.Management.Automation.Language.Parser]::ParseInput($_.source, [ref]$null, [ref]$null))).Count -ne $_.expect } | ForEach-Object { $_.source })
+    Report -Name 'check-child-start-wiring-rule' -Ok ($wiringWrong.Count -eq 0 -and $startFunctionWrong.Count -eq 0) -Detail ('misjudged: ' + (@($wiringWrong) + @($startFunctionWrong) -join ' | '))
     function New-Hold { param([string]$Url = 'https://slow-check.mediastation.invalid/', [string]$Action = 'hold', [string]$Result = 'fulfilled', [int]$HeldMs = 8100) return [pscustomobject]@{ url = $Url; resourceType = 'Document'; action = $Action; result = $Result; heldMs = $HeldMs; error = '' } }
     $goodHolds = @((New-Hold), (New-Hold -HeldMs 8400))
     Report -Name 'fetch-hold-problems-accepts' -Ok (@(Get-FetchHoldProblems -Holds $goodHolds -Origin $slowOrigin -Expected 2 -MinHeldMs 8000).Count -eq 0) -Detail ((Get-FetchHoldProblems -Holds $goodHolds -Origin $slowOrigin -Expected 2 -MinHeldMs 8000) -join '; ')
@@ -2536,6 +2754,82 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
     try { [void](Start-FetchInterceptor -Port 9 -Origin 'https://x.mediastation.invalid' -ScriptDir $missingBodyDir -HoldsFile (Join-Path $missingBodyDir 'holds.jsonl') -BodyFile (Join-Path $missingBodyDir 'no-such-file.html')) } catch { $missingBodyMessage = $_.Exception.Message }
     Report -Name 'fetch-interceptor-missing-body-file-throws-at-once' -Ok ($missingBodyMessage -like '*does not exist*' -and -not (Test-Path -LiteralPath (Join-Path $missingBodyDir 'fetch-interceptor.ps1'))) -Detail "message '$missingBodyMessage'"
 
+    # Ticket 6.9 (DW-467): Start-FetchInterceptor takes the one page of /json/list or throws with `no single page target`. A server of this script on the loopback (a TcpListener in a runspace)
+    # answers the k-th request with the k-th text of a list of texts (the last text for every later request). -TargetWaitSeconds 1 keeps the case short: the child reads the list again for 1 s
+    # and then throws; the refusal cases check that this takes well under the 10 s of the default, so a dropped -TargetWaitSeconds is red. No Edge starts. No process of the interceptor stays:
+    # none has the folder of the case in its command line.
+    function Start-FakeTargetList {
+        param([string[]]$ListTexts)
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $runspace = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
+        $runspace.Open()
+        $shell = [System.Management.Automation.PowerShell]::Create()
+        $shell.Runspace = $runspace
+        [void]$shell.AddScript({
+                param($Listener, $Texts)
+                $bodies = @($Texts | ForEach-Object { , [System.Text.Encoding]::UTF8.GetBytes([string]$_) })
+                $served = 0
+                while ($true) {
+                    try { $client = $Listener.AcceptTcpClient() } catch { break }
+                    $body = $bodies[[Math]::Min($served, $bodies.Count - 1)]
+                    $served++
+                    try {
+                        $stream = $client.GetStream()
+                        $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::ASCII)
+                        while ($true) { $line = $reader.ReadLine(); if ($null -eq $line -or $line -eq '') { break } }
+                        $head = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: application/json`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
+                        $stream.Write($head, 0, $head.Length)
+                        $stream.Write($body, 0, $body.Length)
+                        $stream.Flush()
+                    }
+                    catch { }
+                    finally { $client.Close() }
+                }
+            }).AddArgument($listener).AddArgument($ListTexts)
+        $handle = $shell.BeginInvoke()
+        return [pscustomobject]@{ Port = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port; Listener = $listener; Shell = $shell; Runspace = $runspace; Handle = $handle }
+    }
+    function Stop-FakeTargetList {
+        param($Server)
+        try { $Server.Listener.Stop() } catch { }
+        try { [void]$Server.Handle.AsyncWaitHandle.WaitOne(5000) } catch { }
+        try { $Server.Shell.Dispose() } catch { }
+        try { $Server.Runspace.Dispose() } catch { }
+    }
+    function Invoke-ListInterceptor {
+        param([string[]]$ListTexts)
+        $server = Start-FakeTargetList -ListTexts $ListTexts
+        $caseDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-single-page-' + [Guid]::NewGuid().ToString('N'))
+        $thrown = ''
+        $left = @()
+        $seconds = 0.0
+        try {
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
+            try { [void](Start-FetchInterceptor -Port $server.Port -Origin $slowOrigin -ScriptDir $caseDir -HoldsFile (Join-Path $caseDir 'holds.jsonl') -TargetWaitSeconds 1) } catch { $thrown = $_.Exception.Message }
+            $seconds = $clock.Elapsed.TotalSeconds
+            $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($caseDir) })
+        }
+        finally {
+            foreach ($stray in $left) { Stop-Process -Id $stray.ProcessId -Force -ErrorAction SilentlyContinue }
+            Stop-FakeTargetList -Server $server
+            Remove-Item -LiteralPath $caseDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        return [pscustomobject]@{ Thrown = $thrown; Left = $left.Count; Seconds = $seconds }
+    }
+    $blankAndService = '[{"id":"blank","type":"page","title":"","url":"about:blank","webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/blank"},{"id":"service","type":"page","title":"","url":"https://www.netflix.com/browse","webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/service"}]'
+    $blankAndServiceRun = Invoke-ListInterceptor -ListTexts @($blankAndService)
+    Report -Name 'fetch-interceptor-refuses-blank-and-a-service-page' -Ok ($blankAndServiceRun.Thrown -like '*no single page target*' -and $blankAndServiceRun.Left -eq 0 -and $blankAndServiceRun.Seconds -lt 9) -Detail "thrown '$($blankAndServiceRun.Thrown)', processes left $($blankAndServiceRun.Left), $([int]$blankAndServiceRun.Seconds) s (under 9 s with -TargetWaitSeconds 1; the default wait is 10 s)"
+    $noPageRun = Invoke-ListInterceptor -ListTexts @('[]')
+    Report -Name 'fetch-interceptor-refuses-no-page' -Ok ($noPageRun.Thrown -like '*no single page target*' -and $noPageRun.Left -eq 0 -and $noPageRun.Seconds -lt 9) -Detail "thrown '$($noPageRun.Thrown)', processes left $($noPageRun.Left), $([int]$noPageRun.Seconds) s (under 9 s with -TargetWaitSeconds 1; the default wait is 10 s)"
+    $closedPort = Get-FreePort
+    $onePage = '[{"id":"one","type":"page","title":"","url":"https://www.netflix.com/browse","webSocketDebuggerUrl":"ws://127.0.0.1:' + $closedPort + '/devtools/page/one"}]'
+    # The choice passed when the child fails at the WebSocket of the closed port: the error holds ConnectAsync, so a child that crashed for another reason is not taken for a pass.
+    $onePageRun = Invoke-ListInterceptor -ListTexts @($onePage)
+    Report -Name 'fetch-interceptor-takes-the-one-page' -Ok ($onePageRun.Thrown -like '*not ready*' -and $onePageRun.Thrown -like '*ConnectAsync*' -and $onePageRun.Thrown -notlike '*no single page target*' -and $onePageRun.Left -eq 0) -Detail "thrown '$($onePageRun.Thrown)', processes left $($onePageRun.Left)"
+    # The list of a browser that is starting changes: the first answer has two pages, the next one has one. The interceptor reads the list again and takes the one page, so it passes the choice.
+    $settleRun = Invoke-ListInterceptor -ListTexts @($blankAndService, $onePage)
+    Report -Name 'fetch-interceptor-waits-for-the-list-to-settle' -Ok ($settleRun.Thrown -like '*not ready*' -and $settleRun.Thrown -like '*ConnectAsync*' -and $settleRun.Thrown -notlike '*no single page target*' -and $settleRun.Left -eq 0) -Detail "thrown '$($settleRun.Thrown)', processes left $($settleRun.Left)"
     # The interceptor against a real browser: the 7 cases of $edgeHeadlessCases (Invoke-EdgeHeadlessCases, defined above; ticket 4.6). It runs in every run, with -NoDesktop too (ticket 4.7).
     Invoke-EdgeHeadlessCases
     Report -Name 'window-title-text-no-window' -Ok ((Get-WindowTitleText -Handle ([IntPtr]::Zero)) -ceq '') -Detail 'a zero handle has a title'

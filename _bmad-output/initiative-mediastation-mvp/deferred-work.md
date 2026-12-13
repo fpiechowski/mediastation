@@ -4993,7 +4993,8 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-stron
 severity: medium
 reason: Przed epiką funkcja rzucała błąd „no single page target”, gdy stron było więcej niż jedna; dziś `Select-CdpPageTarget` bierze `about:blank`, a potem pierwszą stronę spoza `edge://` (commit `815b82a`, plan 4.6:78). Gdy żywy Edge ma stronę serwisu i kartę `about:blank`, interceptor trzyma żądania złej karty. Żaden bieg tego nie sprawdził (żywe checki wyłączone). Pierwszy żywy bieg sprawdza wybór celu.
 owner: epic-zywy-bieg-raz-na-epike
-status: open
+status: done
+Update 2026-12-13 (auto), Dev 6.9 (MED-121), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte tickiem 6.9, commity `866d57245786b935c198c51edc3dc292207223cf` i `fe6f5d6f7889b343613591e74f8a262d7ebd6303`. `Start-FetchInterceptor` wybiera cel przez nową funkcję `Select-SinglePageTarget`: dokładnie jedna strona (`type` równe `page`, `url` typu string spoza `edge://` i `devtools://`) albo błąd `no single page target` z liczbą celów i stron; interceptor czyta `/json/list` co 200 ms do limitu `-TargetWaitSeconds` (domyślnie 10 s, zakres 1-10). `Select-CdpPageTarget` i `tools/fixtures/cdp-targets.json` bez zmian. Przypadki: `select-single-page-target-*` (10), `fetch-interceptor-refuses-blank-and-a-service-page`, `fetch-interceptor-refuses-no-page`, `fetch-interceptor-takes-the-one-page` i `fetch-interceptor-waits-for-the-list-to-settle` (fałszywy serwer `/json/list` na loopbacku). Mutacja m3 (skrypt interceptora znowu przez `Select-CdpPageTarget`) daje czerwień `fetch-interceptor-refuses-blank-and-a-service-page`. Żywy bieg z Edge (karta `about:blank` i strona serwisu): `not-applicable` (live checks off).
 
 ### DW-468: Stary filtr DW-409 (`type=page` bez `devtools://`) zostaje w siedmiu narzędziach i w `Start-CheckBrowser`, choć DW-409 ma `resolved`.
 origin: retro epic-kontrakt-strony-headless, 2026-12-11 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-kontrakt-2`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5073,6 +5074,7 @@ severity: low
 reason: `const env = { ...process.env }; delete env.__COMPAT_LAYER` nie usuwa nazwy w innej wielkości liter, a kopia zachowuje zapis nazwy (Windows ustawia ją wielkimi literami, więc dziś nie pada). Harness L3 i moduł checków mają własne kopie reguły bez względu na wielkość liter. Propozycja: jedna funkcja `envWithoutCompatLayer()` w `tools/cdp.mjs` dla `cdp.mjs` i harnessu. Ticket 4.25 wyłączył `tools/cdp.mjs` ze zmian.
 owner: backlog
 status: open
+Update 2026-12-13 (auto), Dev 6.9 (MED-121), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): moduł checków ma czwartą kopię reguły: `Get-CheckChildEnvironment` w `tools/MediaStation.Checks.psm1` (ticket 6.9), z porównaniem nazwy bez względu na wielkość liter (`OrdinalIgnoreCase`, cała nazwa). Kopie reguły: `tools/cdp.mjs`, `web/page/edge/harness.ts`, `Start-HeadlessEdgeProcess` (`tools/check-checks-module.ps1`) i ta. Status bez zmian: `open`; ticket 6.9 nie zmienia pierwszych trzech.
 
 ### DW-476: `Start-CheckBrowser` i `tools/check-shell-long-title.ps1` startują Edge z `__COMPAT_LAYER`.
 origin: ticket 4.25, niezależny przegląd (bmad-review: adversarial), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5080,8 +5082,9 @@ location: `tools/MediaStation.Checks.psm1` (`Start-CheckBrowser`, ok. l.1158; u�
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-strony-headless/tickets/story-headless-edge-w-testach-startuje-bez-compat-layer-plan.md`
 severity: medium
 reason: Ticket 4.25 poprawił tylko launchery testów i bramki. Żywe checki (i `check-shell-long-title.ps1`, headless `Start-Process`) dalej przekazują zmienną, więc po włączeniu `live_checks` na ALDER z `__COMPAT_LAYER=DetectorsAppHealth` w powłoce padną z `Edge exited (code 0)`. Wpis „Known pitfalls” w `AGENTS.md` każe się usunąć po scaleniu 4.25; po jego usunięciu nic nie ostrzega przed tym przypadkiem (prośba `process:` w handoffie przeglądu 4.25).
-owner: backlog
-status: open
+owner: epic-zywy-bieg-raz-na-epike
+status: done
+Update 2026-12-13 (auto), Dev 6.9 (MED-121), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel zmieniony z `backlog` na `epic-zywy-bieg-raz-na-epike` (decyzja z Notes epiki z 2026-12-11 i 2026-12-12). Zamknięte tickiem 6.9, commity `866d57245786b935c198c51edc3dc292207223cf` i `fe6f5d6f7889b343613591e74f8a262d7ebd6303`. Moduł ma czystą funkcję `Get-CheckChildEnvironment` (środowisko bez `__COMPAT_LAYER` w każdej wielkości liter nazwy, cała nazwa; wejście bez zmian) i funkcję startu `Start-CheckChildProcess` (`Start-Process`, zmienna zdjęta z procesu tylko na czas startu, przywrócona w `finally`, bez potoku wywołującego). `Start-CheckBrowser` i `tools/check-shell-long-title.ps1` startują Edge tylko przez nią. Przypadki bramki bez Edge: `check-child-environment-drops-compat-layer`, `check-child-start-drops-compat-layer`, `check-child-start-holds-no-caller-pipe`, `check-child-start-wiring`, `check-child-start-wiring-rule`. Mutacje m1 (`Start-CheckBrowser` przez `Start-Process`), m2 (nazwa z wielkością liter) i m4 (bez przywrócenia w `finally`) dają czerwień tych przypadków. Żywy bieg: `not-applicable` (live checks off). Linia `type=page` w `Start-CheckBrowser` bez zmian (DW-468). Wpis `AGENTS.md` o `__COMPAT_LAYER` znika we wpisie 20 epiki.
 
 ### DW-477: Rozwiązanie konfliktu 4.23 z 4.26 w `harness.edge.test.ts` nie miało przeglądu.
 origin: retro epic-kontrakt-strony-headless, domknięcie (C3), 2026-12-11 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5100,7 +5103,8 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-kontrakt-stron
 severity: low
 reason: Niezależny przegląd 4.25 znalazł, że `ProcessStartInfo` przekazywał potok `-EdgeOnly`; poprawka przeszła na `Start-Process` i usuwa zmienną tylko na czas startu. Tę poprawkę sprawdzają bramka `4.25-review-b` i self-testy 5.1 i 7, ale nie drugi przegląd. Do sprawdzenia przy następnej zmianie tego launchera albo przy DW-475 i DW-476 (ta sama reguła `__COMPAT_LAYER`).
 owner: backlog
-status: open
+status: done
+Update 2026-12-13 (auto), Dev 6.9 (MED-121), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): porównanie `Start-CheckChildProcess` ze `Start-HeadlessEdgeProcess` w przeglądzie step-04 ticketu 6.9 (Edge Case Hunter i Blind Hunter dostali tekst `Start-HeadlessEdgeProcess`, bez zmian, do porównania). Wzór (`Start-Process`, zmienna zdjęta tylko na czas startu, przywrócona w `finally`, bez `ProcessStartInfo` z `UseShellExecute = $false`) nie ma wady, której dotkną obecni wywołujący. Recenzenci wskazali trzy luki: cichy błąd `Remove-Item` (nie zachodzi dla istniejącej zmiennej; przypadek `check-child-start-drops-compat-layer` by go zobaczył), pusta wartość zmiennej (usuwana jest tylko `__COMPAT_LAYER`; pusta wartość działa jak brak) i inny wątek w czasie startu (skrypty mają jeden wątek; runspace'y serwerów nie startują procesów). Wpis zamknięty: drugi niezależny przegląd wzoru jest zrobiony. Te trzy luki mają wiersze `reject` w dzienniku przeglądu planu 6.9.
 
 ### DW-479: Testy poza zakresem ticketu 5.2 mają limit zegara ściany 5-10 s tego samego kształtu co DW-463 (czekanie na pracę wątków lub okno).
 origin: ticket 5.2 (epic-luki-mapy), zamknięcie części „sprawdzić inne klasy” z DW-463, 2026-12-11 (auto), Dev 5.2; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)

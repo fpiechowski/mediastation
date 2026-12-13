@@ -1142,11 +1142,72 @@ function Select-CdpPageTarget {
     if ($null -eq $found) { throw "Select-CdpPageTarget: no page target among $($all.Count) targets ($($pages.Count) of type page)" }
     return $found
 }
+
+function Select-SinglePageTarget {
+    # The one page target of a CDP list, or an error (DW-467): the rule of the fetch interceptor, older than Select-CdpPageTarget and stricter. -Targets is the parsed `/json/list`
+    # (in both editions: an array, or its items). Only a target whose `type` is `page` counts (the case counts) and whose `url` is a string that starts with neither `edge://` nor
+    # `devtools://` (Ordinal). Exactly one such target is the choice. None, or more than one, is an error with the count of targets and of pages: the caller must not guess, because
+    # a browser with `about:blank` and a page of the service has two pages and the interceptor would hold the requests of the wrong one. $null is an empty list, and a $null item
+    # is no target and does not count. Returns the target object as it is, with its webSocketDebuggerUrl. Select-CdpPageTarget, which prefers `about:blank`, is not changed.
+    param([object[]]$Targets)
+    # ForEach-Object { $_ } unrolls a list that Windows PowerShell 5.1 passes as one object.
+    $all = @($Targets | ForEach-Object { $_ } | Where-Object { $null -ne $_ })
+    $pages = @($all | Where-Object {
+            [string]$_.type -ceq 'page' -and $_.url -is [string] -and -not $_.url.StartsWith('edge://', [StringComparison]::Ordinal) -and -not $_.url.StartsWith('devtools://', [StringComparison]::Ordinal)
+        })
+    if ($pages.Count -ne 1) { throw "Select-SinglePageTarget: no single page target among $($all.Count) targets ($($pages.Count) pages outside edge:// and devtools://)" }
+    return $pages[0]
+}
+
+function Get-CheckChildEnvironment {
+    # The environment that a browser of a check gets (DW-476): -Environment without __COMPAT_LAYER. With that variable msedge.exe starts itself again and the first process
+    # ends with code 0. The name is compared as a whole and without the case (Ordinal ignore case): `__COMPAT_LAYER_X` and `X__COMPAT_LAYER` stay. Pure: it returns a new
+    # dictionary (Ordinal, the names and the values as they are) and does not change -Environment, which is any IDictionary, such as the Hashtable of
+    # [Environment]::GetEnvironmentVariables().
+    param([System.Collections.IDictionary]$Environment)
+    $child = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
+    foreach ($name in @($Environment.Keys)) {
+        if ([string]::Equals([string]$name, '__COMPAT_LAYER', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+        $child[[string]$name] = [string]$Environment[$name]
+    }
+    return , $child
+}
+
+function Start-CheckChildProcess {
+    # Starts a process of a check, with the environment of this process without __COMPAT_LAYER (Get-CheckChildEnvironment, DW-476). Windows PowerShell 5.1 has no
+    # Start-Process -Environment, so each name that the child environment lacks is removed from this process only for the start and is put back in finally: after the call the
+    # environment of this process is as before (the script has one thread: no other start sees the gap). Remove-Item on Env: and not [Environment]::SetEnvironmentVariable with $null:
+    # PowerShell passes $null to a string parameter as an empty string, and in pwsh 7 (.NET) that sets the variable to an empty value and does not remove it.
+    # Start-Process and not ProcessStartInfo with UseShellExecute = $false (review of 4.25, DW-478): that start gives the child every handle of this process that can be inherited, so a
+    # browser that survives the cleanup holds open the pipe that the caller of the script reads, and the read waits. -ArgumentList and -WindowStyle are passed to Start-Process only when they are given (Start-Process refuses an empty list).
+    # The same function as Start-HeadlessEdgeProcess of tools/check-checks-module.ps1, for the checks. Returns the process.
+    param([string]$FilePath, [string[]]$ArgumentList, [string]$WindowStyle = '')
+    $current = [Environment]::GetEnvironmentVariables()
+    $child = Get-CheckChildEnvironment -Environment $current
+    $startArguments = @{ FilePath = $FilePath; PassThru = $true }
+    if ($null -ne $ArgumentList -and $ArgumentList.Count -gt 0) { $startArguments['ArgumentList'] = $ArgumentList }
+    if ($WindowStyle -ne '') { $startArguments['WindowStyle'] = $WindowStyle }
+    $saved = [ordered]@{}
+    try {
+        foreach ($name in @($current.Keys)) {
+            if (-not $child.ContainsKey([string]$name)) {
+                $saved[[string]$name] = [string]$current[$name]
+                Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue
+            }
+        }
+        return Start-Process @startArguments
+    }
+    finally {
+        foreach ($name in @($saved.Keys)) { [Environment]::SetEnvironmentVariable([string]$name, [string]$saved[$name]) }
+    }
+}
+
 function Start-CheckBrowser {
     # The check's own Edge (AD-13 "Bez wyscigu"): started with Get-CheckBrowserArguments on a profile under -CheckFolder and a port of the check's own, up
     # to one `page` target on `about:blank`. MediaStation, started afterwards, adopts it (ProbeExisting) like a browser that outlived a crash. Refuses (throws,
     # starts nothing) when the profile is not under -CheckFolder, when -Port is the cdpPort of a tile of the user's apps.json (-UserConfigDir, read only) or
-    # when the port listens. Returns @{ pid; rootPid }: the pid of the process it started and the one browser root on that profile.
+    # when the port listens. Returns @{ pid; rootPid }: the pid of the process it started and the one browser root on that profile. The browser starts through
+    # Start-CheckChildProcess, with no __COMPAT_LAYER in its environment (DW-476).
     param([string]$EdgeExe, [string]$ProfileDir, [int]$Port, [string]$CheckFolder, [string]$UserConfigDir)
     # Full paths: a .. segment or a mixed form must not slip past the containment test below.
     $ProfileDir = [System.IO.Path]::GetFullPath($ProfileDir).TrimEnd('\')
@@ -1156,7 +1217,7 @@ function Start-CheckBrowser {
     if (Test-TcpPortListening -Port $Port) { throw "Start-CheckBrowser: port $Port is already listening" }
     [void](New-Item -ItemType Directory -Path $ProfileDir -Force)
     $browserArguments = @(Get-CheckBrowserArguments -ProfileDir $ProfileDir -Port $Port)
-    $started = Start-Process -FilePath $EdgeExe -ArgumentList (Join-CheckCommandLine -Arguments $browserArguments) -PassThru
+    $started = Start-CheckChildProcess -FilePath $EdgeExe -ArgumentList (Join-CheckCommandLine -Arguments $browserArguments)
     # The profile ends at a space, the end of the line or a slash: a sibling profile whose name starts with this one is not this profile.
     $profilePattern = '--user-data-dir=' + [regex]::Escape($ProfileDir) + '[\\/]*(\s|$)'
     $findRoots = {
@@ -1198,15 +1259,16 @@ function Get-FetchPausedAction {
 
 function Start-FetchInterceptor {
     # A process of the check's own that holds the document request of -Origin (AD-13 "Czego kontrola nie robi"): the same edition of PowerShell as the caller,
-    # its script written into -ScriptDir (the check's temp folder), the module imported from -ModulePath. It connects to the page target Select-CdpPageTarget picks on -Port,
-    # sends Fetch.enable {patterns: [{urlPattern: '<Origin>/*', resourceType: 'Document', requestStage: 'Request'}]} and then writes its ready file. For each
+    # its script written into -ScriptDir (the check's temp folder), the module imported from -ModulePath. It connects to the one page target on -Port that Select-SinglePageTarget
+    # gives (DW-467: exactly one page outside edge:// and devtools://, else an error with `no single page target`; it reads /json/list again every 200 ms for -TargetWaitSeconds,
+    # 10 by default, because the list of a browser that is starting changes), sends Fetch.enable {patterns: [{urlPattern: '<Origin>/*', resourceType: 'Document', requestStage: 'Request'}]} and then writes its ready file. For each
     # Fetch.requestPaused it asks Get-FetchPausedAction: `hold` is answered after -DelayMs with Fetch.fulfillRequest (200, text/html, a small page),
     # `continue` at once with Fetch.continueRequest. It never blocks the receive while it holds (a pending ReceiveAsync, a loop of at most 100 ms) and ends
     # when the socket closes. Every request it saw is a JSON line in -HoldsFile: {url, resourceType, action, pausedAt, answeredAt, heldMs, result:
     # fulfilled|continued|error, error?}. Waits up to 15 s for the ready file, else stops its own pid and throws. Returns @{ pid }.
     # -BodyFile (optional): a UTF-8 file whose text the interceptor reads once, at its start, and answers a held request with; without it the answer is the
     # default `slow page`. The path is resolved and tested here, in the caller's process: a missing file throws before anything starts.
-    param([int]$Port, [string]$Origin, [int]$DelayMs = 8000, [string]$ScriptDir, [string]$HoldsFile, [string]$ModulePath = '', [string]$BodyFile = '')
+    param([int]$Port, [string]$Origin, [int]$DelayMs = 8000, [string]$ScriptDir, [string]$HoldsFile, [string]$ModulePath = '', [string]$BodyFile = '', [ValidateRange(1, 10)][int]$TargetWaitSeconds = 10)
     if ([string]::IsNullOrEmpty($ModulePath)) { $ModulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1' }
     if (-not [string]::IsNullOrEmpty($BodyFile)) {
         if (-not (Test-Path -LiteralPath $BodyFile -PathType Leaf)) { throw "Start-FetchInterceptor: the body file $BodyFile does not exist" }
@@ -1219,21 +1281,21 @@ function Start-FetchInterceptor {
     $errorFile = Join-Path $ScriptDir 'fetch-interceptor.err.txt'
     foreach ($stale in @($readyFile, $errorFile, $HoldsFile)) { Remove-Item -LiteralPath $stale -Force -ErrorAction SilentlyContinue }
     $interceptor = @'
-param([int]$Port, [string]$Origin, [int]$DelayMs, [string]$HoldsFile, [string]$ReadyFile, [string]$ModulePath, [string]$BodyFile = '')
+param([int]$Port, [string]$Origin, [int]$DelayMs, [string]$HoldsFile, [string]$ReadyFile, [string]$ModulePath, [string]$BodyFile = '', [int]$TargetWaitSeconds = 10)
 $ErrorActionPreference = 'Stop'
 Import-Module -Name $ModulePath -Force -DisableNameChecking
 $utf8 = New-Object System.Text.UTF8Encoding $false
 $none = [System.Threading.CancellationToken]::None
 $page = $null
 $why = ''
-$deadline = [DateTime]::UtcNow.AddSeconds(10)
+$deadline = [DateTime]::UtcNow.AddSeconds($TargetWaitSeconds)
 while ($null -eq $page -and [DateTime]::UtcNow -lt $deadline) {
     $client = New-Object System.Net.WebClient
     $client.Proxy = $null
     try { $targets = $client.DownloadString("http://127.0.0.1:$Port/json/list") | ConvertFrom-Json } catch { $targets = @() } finally { $client.Dispose() }
-    try { $page = Select-CdpPageTarget -Targets $targets } catch { $why = $_.Exception.Message; Start-Sleep -Milliseconds 200 }
+    try { $page = Select-SinglePageTarget -Targets $targets } catch { $why = $_.Exception.Message; Start-Sleep -Milliseconds 200 }
 }
-if ($null -eq $page) { throw "no page target on port ${Port}: $why" }
+if ($null -eq $page) { throw "no single page target on port ${Port}: $why" }
 $socket = New-Object System.Net.WebSockets.ClientWebSocket
 $socket.Options.Proxy = $null
 [void]$socket.ConnectAsync([Uri][string]$page.webSocketDebuggerUrl, $none).GetAwaiter().GetResult()
@@ -1315,10 +1377,17 @@ foreach ($entry in @($inflight.Values)) { $entry.record.result = 'error'; $entry
     $exe = if ($PSVersionTable.PSEdition -eq 'Core') { (Get-Process -Id $PID).Path } else { 'powershell.exe' }
     $processArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $scriptPath, '-Port', [string]$Port, '-Origin', $Origin, '-DelayMs', [string]$DelayMs, '-HoldsFile', $HoldsFile, '-ReadyFile', $readyFile, '-ModulePath', $ModulePath)
     if (-not [string]::IsNullOrEmpty($BodyFile)) { $processArguments += @('-BodyFile', $BodyFile) }
+    $processArguments += @('-TargetWaitSeconds', [string]$TargetWaitSeconds)
     $process = Start-Process -FilePath $exe -ArgumentList (Join-CheckCommandLine -Arguments $processArguments) -WindowStyle Hidden -RedirectStandardError $errorFile -PassThru
     $isReady = Wait-For -Seconds 15 -Condition { (Test-Path -LiteralPath $readyFile) -or $process.HasExited }
     if (-not (Test-Path -LiteralPath $readyFile)) {
-        $why = if (Test-Path -LiteralPath $errorFile) { ([System.IO.File]::ReadAllText($errorFile)).Trim() } else { '' }
+        $why = ''
+        if (Test-Path -LiteralPath $errorFile) {
+            # FileShare ReadWrite: when the child ends fast (a wrong list of targets), HasExited can be true while the redirect handle of the child is still open for writing, and
+            # [System.IO.File]::ReadAllText (share Read) then fails with a sharing violation and hides the reason.
+            $errorStream = New-Object System.IO.FileStream($errorFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+            try { $why = (New-Object System.IO.StreamReader($errorStream, [System.Text.Encoding]::UTF8, $true)).ReadToEnd().Trim() } finally { $errorStream.Dispose() }
+        }
         Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
         throw "Start-FetchInterceptor: not ready within 15 s on port $Port (ready $isReady, exited $($process.HasExited)): $why"
     }
@@ -1838,4 +1907,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Select-SinglePageTarget, Get-CheckChildEnvironment, Start-CheckChildProcess, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask
