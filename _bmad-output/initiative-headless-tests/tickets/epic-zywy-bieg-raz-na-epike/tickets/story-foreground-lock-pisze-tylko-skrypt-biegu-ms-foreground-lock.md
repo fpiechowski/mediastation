@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-124"
 remote: "nimbalyst://MED-124"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # foreground.lock pisze tylko skrypt biegu; MS_FOREGROUND_LOCK_OWNER dla procesów potomnych

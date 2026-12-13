@@ -3,7 +3,7 @@ title: 'foreground.lock pisze tylko skrypt biegu; MS_FOREGROUND_LOCK_OWNER dla p
 type: feature
 ticket: '12'
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: '29389e8ccf8243cf523d9fe4d61cb378e6a817d6'
 route: full
 route_source: pinned
