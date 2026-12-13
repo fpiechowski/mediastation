@@ -482,7 +482,7 @@ public class RunGatesScriptTests
             .Select(line => (Name: Regex.Match(line, "(?:Name|Check) = '([^']+)'").Groups[1].Value, Limit: Regex.Match(line, @"LimitMinutes = (\d+(?:\.\d+)?) \}")))
             .ToArray();
 
-        // 10 steps and 7 pure checks, each one with a limit in (0, 30] (AD-20: the timeout of the job minus 30 minutes).
+        // 10 steps and 7 pure checks, each one with a limit in (0, 30]: the default bound is 30 min, and the rule of AD-20 allows at most the timeout of the job minus 30 min (60 min at the 90 min of backlog-38, DW-410).
         Assert.Equal(ExpectedSteps.Length + ExpectedPureChecks.Length, limits.Length);
         foreach (var (name, limit) in limits)
         {
@@ -491,14 +491,13 @@ public class RunGatesScriptTests
             Assert.True(minutes is > 0 and <= 30, $"the limit of {name} is {minutes} min; it must be above 0 and at most 30.");
         }
 
-        // The upper bound (the parameter) is at most the timeout of each workflow minus 30, and the limit of a step is the smaller of the row and the parameter.
+        // The upper bound (the parameter) is at most the timeout of each workflow minus 30 (backlog-38: both workflows have 90 min, so the rule allows up to 60 min and the bound stays 30), and the limit of a step is the smaller of the row and the parameter.
         var bound = double.Parse(Regex.Match(script, @"\[double\]\$StepTimeoutMinutes = (\d+(?:\.\d+)?),").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
         foreach (var workflow in new[] { "ci.yml", "release.yml" })
         {
-            var text = File.ReadAllText(Path.Combine(FindRepoRoot(), ".github", "workflows", workflow));
-            var timeout = int.Parse(Regex.Match(text, @"(?m)^    timeout-minutes: (\d+)\s*$").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            var timeout = TimeoutMinutesOf(workflow);
             Assert.True(bound <= timeout - 30, $"-StepTimeoutMinutes defaults to {bound}, but {workflow} has timeout-minutes {timeout}: the bound must be at most {timeout - 30} (AD-20).");
-            Assert.Equal(60, timeout);
+            Assert.True(timeout == 90, $"{workflow} has timeout-minutes {timeout}; the user decision of 2026-12-13 (backlog-38) is 90.");
         }
 
         Assert.Contains("$limitMinutes = [Math]::Min([double]$Step.LimitMinutes, $StepTimeoutMinutes)", script, StringComparison.Ordinal);
@@ -507,8 +506,38 @@ public class RunGatesScriptTests
     [Fact]
     public void A_gate_with_one_hung_step_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342()
     {
-        // The rule of the plan of backlog-37: the time before the gate (54 s), the gate of the run (2206 s), the time that the hung step still takes up to its limit instead of its own time, and 15 s
-        // to stop the process tree. The worst step is the one with the most seconds between its limit and its time on the runner.
+        // The timeout of the job is read from both workflows (the smaller value; the other test pins it at 90 min, backlog-38).
+        var worst = WorstGateSecondsOnTheRunner(1);
+        var jobSeconds = JobTimeoutSeconds();
+
+        Assert.True(worst < jobSeconds, $"one hung step would end the gate after {worst:0} s on the runner; the job has {jobSeconds} s.");
+    }
+
+    [Fact]
+    public void A_gate_with_two_hung_steps_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342()
+    {
+        // DW-493, backlog-38: the two worst steps (selftests 1500 s limit, dotnet-test 1200 s limit) hang one after the other: 54 + 2206 + (1500 - 706.9 + 15) + (1200 - 558.3 + 15) = 3724.8 s, about 62.1 min.
+        // That is more than the 3600 s of the earlier job limit of 60 min and less than the 5400 s of 90 min. The test reads the limit of the job from both workflows.
+        var worst = WorstGateSecondsOnTheRunner(2);
+        var jobSeconds = JobTimeoutSeconds();
+
+        Assert.Equal(3725, Math.Round(worst));
+        Assert.True(worst < jobSeconds, $"two hung steps would end the gate after {worst:0} s on the runner; the job has {jobSeconds} s.");
+    }
+
+    private static int TimeoutMinutesOf(string workflow)
+    {
+        var text = File.ReadAllText(Path.Combine(FindRepoRoot(), ".github", "workflows", workflow));
+        return int.Parse(Regex.Match(text, @"(?m)^    timeout-minutes: (\d+)\s*$").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    // The timeout of the job in seconds: the smaller value of ci.yml and release.yml.
+    private static int JobTimeoutSeconds() => new[] { "ci.yml", "release.yml" }.Min(TimeoutMinutesOf) * 60;
+
+    // The rule of the plan of backlog-37: the time before the gate (54 s), the gate of the run (2206 s), and for each hung step the time that it still takes up to its limit instead of its own time, plus 15 s
+    // to stop the process tree. The worst steps are the ones with the most seconds between their limit and their time on the runner.
+    private static double WorstGateSecondsOnTheRunner(int hungSteps)
+    {
         const double beforeGate = 54;
         const double gate = 2206;
         const double stopTree = 15;
@@ -516,11 +545,11 @@ public class RunGatesScriptTests
             .Select(line => (Name: Regex.Match(line, "(?:Name|Check) = '([^']+)'").Groups[1].Value, Limit: double.Parse(Regex.Match(line, @"LimitMinutes = (\d+(?:\.\d+)?) \}").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)))
             .ToArray();
 
-        var extra = rows.Max(row => (row.Limit * 60) - RunnerSeconds.GetValueOrDefault(row.Name, 0));
-        var worst = beforeGate + gate + extra + stopTree;
-
-        // 3600 s is the timeout of the job (the other test keeps it at 60 min and the bound at most 30 min).
-        Assert.True(worst < 3600, $"one hung step would end the gate after {worst:0} s on the runner; the job has 3600 s.");
+        var extra = rows.Select(row => (row.Limit * 60) - RunnerSeconds.GetValueOrDefault(row.Name, 0) + stopTree)
+            .OrderByDescending(seconds => seconds)
+            .Take(hungSteps)
+            .Sum();
+        return beforeGate + gate + extra;
     }
 
     [Fact]

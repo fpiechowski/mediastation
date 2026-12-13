@@ -11,7 +11,7 @@ hitl: false
 risk: low
 tracker_id: "MED-150"
 remote: "nimbalyst://MED-150"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Limit joba CI i wydania: `timeout-minutes` z 60 na 90 min

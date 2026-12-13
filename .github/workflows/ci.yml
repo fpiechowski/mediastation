@@ -15,8 +15,8 @@ jobs:
   gate:
     runs-on: windows-latest
     # The gate takes about 19 minutes on the development PC (ALDER, 1155.6 s at the end of epic-kontrakt-strony-headless) and about 37 minutes on a runner (CI run 48989339342). The limit is generous.
-    # Each step of the gate has a time limit of its own (5 to 25 minutes, tools/run-gates.ps1). One step that hangs is stopped and reported as a FAIL with its name in about 51 minutes on a runner, before this limit (backlog-37).
-    timeout-minutes: 60
+    # Each step of the gate has a time limit of its own (5 to 25 minutes, tools/run-gates.ps1). One step that hangs is stopped and reported as a FAIL with its name in about 51 minutes on a runner, two such steps in about 62 minutes (DW-493), both before this limit of 90 minutes (backlog-37, backlog-38).
+    timeout-minutes: 90
     defaults:
       run:
         shell: pwsh

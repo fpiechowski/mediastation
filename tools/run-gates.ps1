@@ -123,7 +123,7 @@
     such file and is not empty (`FAIL gate-logdir`).
 
 .PARAMETER StepTimeoutMinutes
-    The upper bound of the time limit of one step, in minutes (default 30, the rule of AD-20: the `timeout-minutes` of the job minus 30; a fraction is allowed). The limit of a step is the smaller of this value and the
+    The upper bound of the time limit of one step, in minutes (default 30; the rule of AD-20 is the upper bound: the `timeout-minutes` of the job minus 30, that is 60 at the 90 min of backlog-38, DW-410; a fraction is allowed). The limit of a step is the smaller of this value and the
     LimitMinutes of its row in the tables.
 
 .PARAMETER MutexName
@@ -186,8 +186,8 @@ $logDirMarker = '.gate-logdir'
 # {trx} is the TRX folder, {tools} is <repo>\tools and {selftests} is the folder of the output files of the self-tests. The pure checks ($pureCheckTable) run after the row selftests,
 # so the last row, coverage-map (ticket 3.3), is the last step of the gate.
 # Backlog-37 (AD-20, "Czas bramki"): LimitMinutes is the time limit of the step: about 2 times its time on the runner of the CI run 48989339342 (attempt 2: dotnet-test 558 s, npm-test-edge 302 s,
-# selftests 707 s, each other step under 125 s), at least 5 min and at most 30 min. The parameter -StepTimeoutMinutes (default 30) is the upper bound. One step that hangs then ends the gate in about 51 min on that runner, before
-# the 60 min of the job (DW-410). The same column is in $pureCheckTable.
+# selftests 707 s, each other step under 125 s), at least 5 min and at most 30 min. The parameter -StepTimeoutMinutes (default 30) is the upper bound. One step that hangs then ends the gate in about 51 min on that runner and two such steps
+# (selftests and dotnet-test) in about 62 min (DW-493), both before the 90 min of the job (backlog-38, DW-410). The same column is in $pureCheckTable.
 $stepTable = @(
     [pscustomobject]@{ Name = 'dotnet-test'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --filter "Category!=Desktop" --report-xunit-trx --results-directory "{trx}" --results-directory-layout per-module'; LimitMinutes = 20 }
     [pscustomobject]@{ Name = 'dotnet-list-desktop'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --no-build --list-tests --filter "Category=Desktop" --ignore-exit-code 8'; LimitMinutes = 5 }
