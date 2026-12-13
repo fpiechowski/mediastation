@@ -130,7 +130,11 @@ Liczba linii `CASE` modułu (`-NoDesktop`): baza na `8cd48c0b` 263 (255 PASS, 8 
 
 Mutacje (w tymczasowych worktree z commitu `866d5724`, drzewo gałęzi bez zmian): m1 -> `CASE FAIL check-child-start-wiring`; m2 -> `CASE FAIL check-child-environment-drops-compat-layer` i `check-child-start-drops-compat-layer`; m3 -> `CASE FAIL fetch-interceptor-refuses-blank-and-a-service-page`; m4 -> `CASE FAIL check-child-start-drops-compat-layer`. Logi: `%TEMP%\mediastation-briefs\6.9-dev-mutation-m1.log` ... `m4.log`.
 
-Czerwone testy w trakcie: pierwszy bieg `node --test` w samotestach (opis wyżej); żaden czerwony test po zmianach.
+Czerwone testy w trakcie: pierwszy bieg `node --test` w samotestach (opis wyżej).
+
+Bramka 1 (`tools/run-gates.ps1 -Ref 6.9` na `9a9553ed`, log `%TEMP%\mediastation-briefs\6.9-dev-test-1.log`, logi kroków `%TEMP%\mediastation-briefs\6.9-gate\`), `GATE FAIL`, dwie czerwienie:
+- `dotnet-test`: `MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (`TestWaitTests.cs:69`, „took 00:00:02.89”, limit ściany 2 s) — czerwień spoza kodu ticketu (ticket nie zmienia kodu .NET), opisana w DW-494 (`deferred-work.md`); bramka 2 na tym samym kodzie.
+- `check-checks-module [5.1]`, przypadek `fetch-interceptor-refuses-blank-and-a-service-page`: `Exception calling "ReadAllText" ... The process cannot access the file '...fetch-interceptor.err.txt' because it is being used by another process`. To kod ticketu: `Start-FetchInterceptor` czytał plik błędów przez `ReadAllText` (współdzielenie `Read`), gdy dziecko skończyło się szybko (`HasExited` prawda, a uchwyt zapisu jeszcze otwarty). Nowe przypadki przechodzą tę ścieżkę przy każdym biegu, więc wyścig, który istniał wcześniej, wyszedł. Poprawka: odczyt przez `FileStream` z `FileShare.ReadWrite | Delete` (`tools/MediaStation.Checks.psm1`, `Start-FetchInterceptor`); moduł po poprawce w pwsh 7 i 5.1: exit 0, 282 linie `CASE`, 0 FAIL.
 
 ## Plan Change Log
 

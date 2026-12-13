@@ -1381,7 +1381,13 @@ foreach ($entry in @($inflight.Values)) { $entry.record.result = 'error'; $entry
     $process = Start-Process -FilePath $exe -ArgumentList (Join-CheckCommandLine -Arguments $processArguments) -WindowStyle Hidden -RedirectStandardError $errorFile -PassThru
     $isReady = Wait-For -Seconds 15 -Condition { (Test-Path -LiteralPath $readyFile) -or $process.HasExited }
     if (-not (Test-Path -LiteralPath $readyFile)) {
-        $why = if (Test-Path -LiteralPath $errorFile) { ([System.IO.File]::ReadAllText($errorFile)).Trim() } else { '' }
+        $why = ''
+        if (Test-Path -LiteralPath $errorFile) {
+            # FileShare ReadWrite: when the child ends fast (a wrong list of targets), HasExited can be true while the redirect handle of the child is still open for writing, and
+            # [System.IO.File]::ReadAllText (share Read) then fails with a sharing violation and hides the reason.
+            $errorStream = New-Object System.IO.FileStream($errorFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+            try { $why = (New-Object System.IO.StreamReader($errorStream, [System.Text.Encoding]::UTF8, $true)).ReadToEnd().Trim() } finally { $errorStream.Dispose() }
+        }
         Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
         throw "Start-FetchInterceptor: not ready within 15 s on port $Port (ready $isReady, exited $($process.HasExited)): $why"
     }
