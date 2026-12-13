@@ -5376,3 +5376,13 @@ evidence: wiek katalogu to `Now - data z nazwy runId` (AD-22, „Raport”); `No
 reason: reguła jest zgodna z AD-22 i ticketem 6.8, a zły zegar psuje też inne rzeczy (czasy UTC raportu, `runId`). Strata dotyczy tylko starych raportów, nie produktu. Możliwa ochrona: pominąć retencję i zapisać błąd `clock` w zdarzeniu `retention`, gdy `Now` jest późniejszy niż najnowszy `runId` plus 90 dni, albo usuwać najwyżej N katalogów w jednym biegu.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+
+### DW-NEW-6.10-1: Wykrycie sesji streamu po punktach UDP Sunshine bez pomiaru z aktywną sesją
+origin: Dev 6.10, 2026-12-13 (auto), Plan 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Get-IdleFacts`, pole `StreamSession`; `Get-IdleVerdict`, sygnał `process`), `tools/live-run.config.json` (`machines.ALDER.streamHost.udpPorts` 47998, 47999, 48000)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-get-idleverdict-sprawdzenie-bezczynnosci-z-szesciu-sygnaow-i.md` (Design Notes, „Sesja streamu”)
+severity: medium
+evidence: pomiar planu 6.10 na ALDER bez sesji klienta: proces `sunshine` (pid 5340) i `sunshinesvc` działają, Sunshine ma tylko gniazda TCP `Listen` (47984, 47989, 47990, 48010) i żadnego punktu UDP. Odczyt `Get-IdleFacts` w etapie dev (`StreamSession` `false`) jest też bez sesji. Nie ma pomiaru z aktywną sesją Moonlight, a żywe checki są wyłączone.
+reason: `StreamSession` to `true`, gdy proces hosta ma punkt UDP (`Get-NetUDPEndpoint -OwningProcess`) na jednym z portów z `udpPorts`. Założenie, że aktywna sesja otwiera punkt UDP na 47998-48000 (wideo, sterowanie, audio), wynika z dokumentacji Sunshine i z pomiaru bez sesji, nie z pomiaru z sesją. Jeśli sesja nie ma punktu UDP na tych portach, `process` jest `idle` przy trwającym streamie i bieg żywy startuje pod użytkownikiem; `display-required` i `xinput` łapią wtedy tylko część takich przypadków. Sprawdzić w pierwszym żywym biegu albo w odbiorze epiki: w czasie sesji Moonlight `sunshine` ma punkt UDP na 47998-48000, po niej nie ma. Poprawka, gdy założenie nie trzyma: inne porty w `udpPorts` albo inny sygnał sesji.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
