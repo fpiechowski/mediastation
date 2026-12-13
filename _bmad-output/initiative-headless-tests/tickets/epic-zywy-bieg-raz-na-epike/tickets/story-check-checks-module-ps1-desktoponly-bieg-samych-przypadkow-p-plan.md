@@ -3,14 +3,14 @@ title: 'check-checks-module.ps1 -DesktopOnly: bieg samych przypadków pulpitu (�
 type: feature
 ticket: '14'
 created: '2026-12-14'
-status: ready-for-dev
+status: in-review
 baseline_revision: '0b0602c96fd29d7475dc320e673c2a09493f6e7a'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -90,14 +90,14 @@ Stan bazy do zapisu (z handoffu 6.13, bramka na `a9fb3537`, przodek bazy): `MAP 
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/check-checks-module.ps1` -- `param([switch]$NoDesktop, [switch]$EdgeOnly, [switch]$DesktopOnly)`; pomoc: akapit `-DesktopOnly` w `.DESCRIPTION` (co biegnie, linia `DESKTOPONLY cases=<n>`, odmowy, „nie biegnie w bramce; źródło wyniku L5, AD-22”), `.PARAMETER DesktopOnly`, `.EXAMPLE`; w akapicie `-NoDesktop` zdanie, że `-DesktopOnly` jest jego odwrotnością; opis reguły (158-162) z częścią D1-D4 i nowe przypadki na liście. -- pomoc skryptu opisuje przełącznik (ticket).
-- [ ] `tools/check-checks-module.ps1` -- funkcja `Invoke-DesktopCases` (parametry `[string]$Root`, `[string]$EvidenceDir`, `[string]$EvidenceJsonl`, `[System.Collections.Generic.List[string]]$Found`) zaraz po `Invoke-EdgeHeadlessCases`; ciało = linie 1870-1916 bez zmiany treści, `$temp` → `$Root`. W bloku głównym zamiast nich `if (-not $NoDesktop) { Invoke-DesktopCases -Root $temp -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -Found $found }`; linie 1864-1868 zostają. -- jedno miejsce przypadków dla obu biegów.
-- [ ] `tools/check-checks-module.ps1` -- po linii `edition:`, przed odmową `-EdgeOnly -NoDesktop`: odmowa `if ($DesktopOnly -and ($NoDesktop -or $EdgeOnly))` (z `-NoDesktop` jego linia, inaczej linia `-EdgeOnly`; jedna linia, `exit 1`), potem gałąź `if ($DesktopOnly) { … }` (jedna klauzula, bez `else`): import całego modułu, folder tymczasowy w `%TEMP%` (jak `$temp`), `$evidenceDir`, `$evidenceJsonl`, `$found` i `Set-CheckContext` jak w liniach 1864-1868, `try { Invoke-DesktopCases … } catch { Write-Host "FAILED: the desktop cases stopped: …"; $stopped = $true } finally { usuń folder }`, linia `DESKTOPONLY cases=<n>` (`$desktopCases.Count`), werdykt jak w gałęzi `-EdgeOnly`, ostatnia instrukcja `exit`. Bez `Report`, `Write-CaseResult` i `Invoke-EdgeHeadlessCases` w gałęzi. -- przełącznik i odmowy (ticket).
-- [ ] `tools/check-checks-module.ps1` -- `Get-NoDesktopBranchProblems`: dotychczasowe reguły list zostają; dla `$deferredEdgeCases` reguła gałęzi `-NoDesktop` bez zmiany; dla `$desktopCases` reguły D1-D4 z Design Notes zastępują „wywołanie `Report` w gałęzi `-NoDesktop`”. Teksty problemów cytują nazwę przypadku w cudzysłowie (`"a"`), `Invoke-DesktopCases` albo `$DesktopOnly`. -- reguła AST rozszerza `Get-NoDesktopBranchProblems` (ticket).
-- [ ] `tools/check-checks-module.ps1` -- `$branchProbes` (`nodesktop-branch-rule`): przepisz 14 prób na bazę z D5 tak, by każda zachowała swój sens (gałęzie `-not`, `!`, `elseif`, `else` dotyczą teraz wywołania `Invoke-DesktopCases` i wywołań `Report` listy `b`), i dodaj próby z D5. Kopie własnego źródła w pamięci (wzór 669-686), nowy przypadek `desktop-only-own-source-mutations`: (M1) usunięte `exit` gałęzi `-DesktopOnly`; (M2) wywołanie główne `Invoke-DesktopCases` wyjęte z `if (-not $NoDesktop)`; (M3) wywołanie w gałęzi `-DesktopOnly` usunięte; każda kopia daje co najmniej jeden problem z oczekiwanym słowem. -- przypadki ujemne reguły.
-- [ ] `tools/check-checks-module.ps1` -- reguła `Get-DesktopFunctionVariableProblems` (D7) i dwa przypadki: `desktop-cases-function-variables` (prawdziwa funkcja: 0 problemów) i `desktop-cases-function-variables-rule` (krótkie źródła: funkcja, która czyta `$temp`, daje problem z `$temp`; funkcja z parametrem, przypisaniem, `$_`, `$PID` i parametrem bloku skryptu daje 0). -- przeniesionego kodu build nie uruchomi; reguła łapie zmienną spoza funkcji.
-- [ ] `tools/check-checks-module.ps1` -- zaraz po `edge-only-refuses-nodesktop` trzy przypadki dziecka tej edycji: `desktop-only-refuses-nodesktop`, `desktop-only-refuses-edgeonly`, `desktop-only-refuses-three-switches`. Każdy: kod 1, zero linii `CASE *`, dokładnie dwie linie wyjścia (pierwsza `edition: *`, druga z odpowiednim prefiksem `FAILED: -DesktopOnly and -NoDesktop cannot be used together*` albo `… and -EdgeOnly …`). -- odmowy w dziecku, które kończy się przed pierwszym oknem (ticket).
-- [ ] `tools/coverage-map.schema.md` -- sekcja „Desktop cases of a check”: zdanie 98 zastąp opisem `-DesktopOnly` (biegną tylko przypadki `$desktopCases`, linie `CASE` są źródłem wyniku pozycji `desktop:check-checks-module#<przypadek>` w żywym biegu, AD-22; z `-NoDesktop` albo `-EdgeOnly` odmowa; `run` tych pozycji to dziś `tools/check-checks-module.ps1`, a bieg L5 z `-DesktopOnly` należy do skryptu biegu, wpis 15; zmiana `run` nie zmienia `id`). -- opis w schemacie (ticket).
+- [x] `tools/check-checks-module.ps1` -- `param([switch]$NoDesktop, [switch]$EdgeOnly, [switch]$DesktopOnly)`; pomoc: akapit `-DesktopOnly` w `.DESCRIPTION` (co biegnie, linia `DESKTOPONLY cases=<n>`, odmowy, „nie biegnie w bramce; źródło wyniku L5, AD-22”), `.PARAMETER DesktopOnly`, `.EXAMPLE`; w akapicie `-NoDesktop` zdanie, że `-DesktopOnly` jest jego odwrotnością; opis reguły (158-162) z częścią D1-D4 i nowe przypadki na liście. -- pomoc skryptu opisuje przełącznik (ticket).
+- [x] `tools/check-checks-module.ps1` -- funkcja `Invoke-DesktopCases` (parametry `[string]$Root`, `[string]$EvidenceDir`, `[string]$EvidenceJsonl`, `[System.Collections.Generic.List[string]]$Found`) zaraz po `Invoke-EdgeHeadlessCases`; ciało = linie 1870-1916 bez zmiany treści, `$temp` → `$Root`. W bloku głównym zamiast nich `if (-not $NoDesktop) { Invoke-DesktopCases -Root $temp -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -Found $found }`; linie 1864-1868 zostają. -- jedno miejsce przypadków dla obu biegów.
+- [x] `tools/check-checks-module.ps1` -- po linii `edition:`, przed odmową `-EdgeOnly -NoDesktop`: odmowa `if ($DesktopOnly -and ($NoDesktop -or $EdgeOnly))` (z `-NoDesktop` jego linia, inaczej linia `-EdgeOnly`; jedna linia, `exit 1`), potem gałąź `if ($DesktopOnly) { … }` (jedna klauzula, bez `else`): import całego modułu, folder tymczasowy w `%TEMP%` (jak `$temp`), `$evidenceDir`, `$evidenceJsonl`, `$found` i `Set-CheckContext` jak w liniach 1864-1868, `try { Invoke-DesktopCases … } catch { Write-Host "FAILED: the desktop cases stopped: …"; $stopped = $true } finally { usuń folder }`, linia `DESKTOPONLY cases=<n>` (`$desktopCases.Count`), werdykt jak w gałęzi `-EdgeOnly`, ostatnia instrukcja `exit`. Bez `Report`, `Write-CaseResult` i `Invoke-EdgeHeadlessCases` w gałęzi. -- przełącznik i odmowy (ticket).
+- [x] `tools/check-checks-module.ps1` -- `Get-NoDesktopBranchProblems`: dotychczasowe reguły list zostają; dla `$deferredEdgeCases` reguła gałęzi `-NoDesktop` bez zmiany; dla `$desktopCases` reguły D1-D4 z Design Notes zastępują „wywołanie `Report` w gałęzi `-NoDesktop`”. Teksty problemów cytują nazwę przypadku w cudzysłowie (`"a"`), `Invoke-DesktopCases` albo `$DesktopOnly`. -- reguła AST rozszerza `Get-NoDesktopBranchProblems` (ticket).
+- [x] `tools/check-checks-module.ps1` -- `$branchProbes` (`nodesktop-branch-rule`): przepisz 14 prób na bazę z D5 tak, by każda zachowała swój sens (gałęzie `-not`, `!`, `elseif`, `else` dotyczą teraz wywołania `Invoke-DesktopCases` i wywołań `Report` listy `b`), i dodaj próby z D5. Kopie własnego źródła w pamięci (wzór 669-686), nowy przypadek `desktop-only-own-source-mutations`: (M1) usunięte `exit` gałęzi `-DesktopOnly`; (M2) wywołanie główne `Invoke-DesktopCases` wyjęte z `if (-not $NoDesktop)`; (M3) wywołanie w gałęzi `-DesktopOnly` usunięte; każda kopia daje co najmniej jeden problem z oczekiwanym słowem. -- przypadki ujemne reguły.
+- [x] `tools/check-checks-module.ps1` -- reguła `Get-DesktopFunctionVariableProblems` (D7) i dwa przypadki: `desktop-cases-function-variables` (prawdziwa funkcja: 0 problemów) i `desktop-cases-function-variables-rule` (krótkie źródła: funkcja, która czyta `$temp`, daje problem z `$temp`; funkcja z parametrem, przypisaniem, `$_`, `$PID` i parametrem bloku skryptu daje 0). -- przeniesionego kodu build nie uruchomi; reguła łapie zmienną spoza funkcji.
+- [x] `tools/check-checks-module.ps1` -- zaraz po `edge-only-refuses-nodesktop` trzy przypadki dziecka tej edycji: `desktop-only-refuses-nodesktop`, `desktop-only-refuses-edgeonly`, `desktop-only-refuses-three-switches`. Każdy: kod 1, zero linii `CASE *`, dokładnie dwie linie wyjścia (pierwsza `edition: *`, druga z odpowiednim prefiksem `FAILED: -DesktopOnly and -NoDesktop cannot be used together*` albo `… and -EdgeOnly …`). -- odmowy w dziecku, które kończy się przed pierwszym oknem (ticket).
+- [x] `tools/coverage-map.schema.md` -- sekcja „Desktop cases of a check”: zdanie 98 zastąp opisem `-DesktopOnly` (biegną tylko przypadki `$desktopCases`, linie `CASE` są źródłem wyniku pozycji `desktop:check-checks-module#<przypadek>` w żywym biegu, AD-22; z `-NoDesktop` albo `-EdgeOnly` odmowa; `run` tych pozycji to dziś `tools/check-checks-module.ps1`, a bieg L5 z `-DesktopOnly` należy do skryptu biegu, wpis 15; zmiana `run` nie zmienia `id`). -- opis w schemacie (ticket).
 - [ ] Weryfikacja -- komendy z `## Verification`, raz każda; zapis w planie (komenda, kod, commit, log, nazwy czerwonych testów). -- wspólny `verify` epiki.
 
 **Acceptance Criteria:**
@@ -108,10 +108,59 @@ Stan bazy do zapisu (z handoffu 6.13, bramka na `a9fb3537`, przodek bazy): `MAP 
 
 ## Implementation Notes
 
+Etap dev 6.14, attempt 1, 2026-12-14, ALDER (`ALDER`, płyta `B760 Pro RS/D4`), baza `0b0602c96fd29d7475dc320e673c2a09493f6e7a` (merge-base: exit 0).
+
+- Pliki: `tools/check-checks-module.ps1`, `tools/coverage-map.schema.md` (oba ASCII, CRLF; sprawdzone przez `file` i `git diff --stat`).
+- `Invoke-DesktopCases` (parametry `-Root`, `-EvidenceDir`, `-EvidenceJsonl`, `-Found`) stoi zaraz po `Invoke-EdgeHeadlessCases`. Ciało to przeniesiony bez zmiany treści blok przypadków pulpitu (wcięcie mniejsze o 4 spacje; `$temp` → `$Root` w jednym miejscu). Blok główny woła je w `if (-not $NoDesktop)`; linie `$evidenceDir`, `$evidenceJsonl`, `$found` i `Set-CheckContext` zostają w bloku głównym (czyta je dalszy kod).
+- Odmowa `-DesktopOnly` z `-NoDesktop` albo `-EdgeOnly` stoi zaraz po linii `edition:`, przed odmową `-EdgeOnly -NoDesktop` i przed importem całego modułu. Import samej funkcji `Write-CaseResult` (linia 242) stoi wcześniej; opis mówi więc „przed całym modułem" (poprawka z przeglądu).
+- Gałąź `if ($DesktopOnly)`: import modułu, folder tymczasowy jak `$temp`, `Set-CheckContext` jak w bloku głównym, `try`/`catch`/`finally`, `exit` jako ostatnia instrukcja. Zatrzymanie przypadków: jedna linia `FAILED: the desktop cases stopped: ...`, kod 1, bez linii `DESKTOPONLY`. Licznik `DESKTOPONLY cases=<n>` (n = długość `$desktopCases`) idzie przed werdykt.
+- Reguła: `Get-NoDesktopBranchProblems` (D1, D2) + `Get-DesktopOnlyBranchProblems` (D3, D4 i argumenty wywołań) + `Get-DesktopFunctionVariableProblems` (D7); pomocnicze `Test-VariableNamed`, `Test-PlainSwitchCondition`, `Get-CallsOf`, `Get-ReportCallName`, `Test-InsideNode`. Nazwa `Report` czytana przez jeden helper (`Get-ReportCallName`) w dwóch miejscach.
+- Przypadki: `nodesktop-branch-rule` (39 prób na bazie D5, w tym 14 przepisanych), `desktop-only-own-source-mutations` (4 kopie: bez `exit`, wywołanie główne bez `if`, bez wywołania w gałęzi, wywołanie główne bez `-Found`), `desktop-cases-function-variables` i `-rule`, `desktop-only-refuses-nodesktop`, `-edgeonly`, `-three-switches` (dziecko tej edycji przez `Get-OwnChildRun`, kontrakt dwóch linii w `Get-DesktopOnlyRefusalProblems`).
+- Schemat: zdanie o `-DesktopOnly` w sekcji „Desktop cases of a check" zastąpione opisem przełącznika; `run` pozycji bez zmiany.
+- Decyzje planu D6 (a)-(e) bez zmian. Przypadki pulpitu z `-DesktopOnly` NIE biegną w buildzie ani w bramce: żadna komenda tego etapu nie uruchomiła `-DesktopOnly` bez innego przełącznika ani skryptu bez `-NoDesktop`; jedyne dzieci to trzy odmowy (kończą się po linii `edition:`).
+- Nie zmieniono: `tools/run-gates.ps1`, `tools/coverage-map.json`, `tools/live-run*`, `AGENTS.md`, przypadków 5.2, 5.5, 5.7, 5.10, 7 przypadków Edge. Brak `$Steps`, brak `Test-UnderRunner`, brak nowego powodu w `$script:StepReasons`, brak nowej nazwy w `$desktopCases`, `hitl` zostaje `false`.
+- Strażnik 5.10: `foreground.lock` i `live-runs` w `%LOCALAPPDATA%\MediaStation` przed i po biegach `-NoDesktop`: oba `False`.
 ## Plan Change Log
 
 ## Review Triage Log
 
+### 2026-12-14 — Review pass
+- verdicts: 29 findings — high 0, medium 1, low 21, false 7, maybe-false 0 (routes: 7 patch, 22 reject)
+- findings:
+  - Blind Hunter:
+    - `[low]` `[patch]` Próby `top-level-call` i `desktop-case-outside-function` mają to samo wejście — poprawka: druga próba zgłasza przypadek w innej funkcji (`function Other`).
+    - `[low]` `[patch]` Opis i komentarze mówiły „przed załadowaniem modułu”, a import samej `Write-CaseResult` stoi wcześniej — poprawka: „przed załadowaniem całego modułu” w czterech miejscach.
+    - `[low]` `[patch]` Po zatrzymaniu przypadków wychodziła linia `DESKTOPONLY` po linii `FAILED`, a macierz planu mówi „jedna linia” — poprawka: `if ($desktopOnlyStopped) { exit 1 }` stoi przed linią licznika; opis dopisuje „bez linii DESKTOPONLY”.
+    - `[low]` `[reject]` Zielony bieg z mniejszą liczbą linii `CASE` niż `n` — decyzja planu D6 (d): brak linii ocenia skrypt biegu (wpis 15, `could-not-run`); sztuczny `CASE FAIL` jest wykluczony w intencji planu.
+    - `[low]` `[reject]` Dziecko odmowy bez limitu czasu — gdyby odmowa zniknęła, reguła AST (D3, D4) i przypadki odmowy zgłaszają to w tym samym biegu; limit czasu dodaje parametr i gałąź; jak `edge-only-refuses-nodesktop` bez limitu.
+    - `[low]` `[patch]` Luki prób reguły (`Write-CaseResult` w gałęzi, dwie gałęzie, warunek nie prosty, gałąź w `try`) — poprawka: cztery próby dopisane; uwaga o `EndBlock` w kopiach własnego źródła odrzucona (cały skrypt leży w `EndBlock`).
+    - `[low]` `[reject]` Krótka lista zmiennych automatycznych i odczyt przed przypisaniem w `Get-DesktopFunctionVariableProblems` — fałszywy alarm (`$env:X`, `$PSScriptRoot`) kończy się głośną czerwienią z nazwą, to pożądane; zmiana ciała i tak zmienia listę. Odczyt przed przypisaniem: kod ciała nie zmienił się, a dodatkowa analiza kolejności to złożoność bez szkody opisanej w intencji.
+    - `[low]` `[reject]` Powtórzone ustawienie kontekstu w gałęzi `-DesktopOnly` i w bloku głównym — plan (Code Map) każe zostawić linie bloku głównego; wspólny helper zmieniłby pliki poza planem.
+    - `[low]` `[reject]` Gęsty opis i „wpis 15” bez ścieżki w schemacie — opis zgodny z planem; epika numeruje wpisy tickets.toml.
+    - `[low]` `[reject]` Koszt trzech procesów potomnych i trzech parsowań — zmierzony: bieg `-NoDesktop` ok. 86 s (pwsh 7) i 103 s (5.1); czas bramki zapisany w weryfikacji; zmiana `AGENTS.md` jest poza zakresem tego ticketu.
+  - Edge Case Hunter:
+    - `[false]` `[reject]` Funkcja pomocnicza wołająca `Report` z nazwą przypadku pulpitu poza `Invoke-DesktopCases` — reguła D1 zgłasza każde takie wywołanie `Report` poza funkcją (próba `desktop-case-outside-function`).
+    - `[low]` `[reject]` `$env:X`, `$PSScriptRoot`, `$args` w ciele funkcji dają fałszywą czerwień — jak wyżej: głośna czerwień z nazwą jest pożądana.
+    - `[low]` `[reject]` Przypisanie po odczycie, w bloku skryptu, `[ref]`, `-OutVariable` — jak wyżej.
+    - `[low]` `[patch]` Próba `lower-case`: przecinek wiąże mocniej niż `+`, trzy instrukcje zlały się w jeden wiersz — poprawka: nawiasy wokół pierwszego elementu.
+    - `[low]` `[reject]` Wywołanie `& $name` omija `Get-CallsOf` — nie ma takiego wywołania; reguła czyta miejsce wywołań (opis reguły); obejście wymagałoby złej woli, nie błędu edycji.
+    - `[low]` `[reject]` `Remove-Item` folderu tymczasowego może zawieść bez komunikatu — tak samo robi folder `$temp` bloku głównego i opis „usunięty w `finally`” dotyczy próby, nie gwarancji.
+    - `[low]` `[reject]` `Import-Module` poza `try` w gałęzi — plan (zadanie 3) stawia import przed `try`; błąd importu to zatrzymanie z kodem różnym od 0 i komunikatem PowerShella.
+    - `[low]` `[patch]` Kolejność linii po zatrzymaniu (`FAILED`, potem `DESKTOPONLY`) — ta sama poprawka co w Blind Hunter (3).
+    - `[false]` `[reject]` Opis „przed załadowaniem modułu” — ta sama poprawka co w Blind Hunter (2); wiersz zapisany osobno, bo lens go zgłosił dwa razy (raz jako claim, confidence low).
+  - Verification Gap Reviewer:
+    - `[medium]` `[patch]` Argumenty obu wywołań `Invoke-DesktopCases` nie są sprawdzane przez żaden test: zła nazwa parametru wyszłaby dopiero w żywym biegu — poprawka: `Get-DesktopOnlyBranchProblems` porównuje nazwy parametrów wywołania z parametrami funkcji i wymaga zmiennej jako wartości; pięć prób (`calls-with-parameters`, `call-missing-parameter`, `call-extra-parameter`, `call-value-not-a-variable`, `call-positional-value`) i kopia własnego źródła `own-source-main-call-loses-a-parameter`.
+    - `[low]` `[reject]` Brak testu ciała gałęzi `-DesktopOnly` (licznik, werdykt, sprzątanie) — to jest bieg okna i zrzutu; intencja mówi, że przypadki pulpitu nie biegną w buildzie; zakres zapisany w `## Verification` jako `not-applicable`.
+    - `[low]` `[reject]` Odczyt przed przypisaniem w regule zmiennych — jak w Blind Hunter (7).
+    - `[false]` `[reject]` Wyciek zmiennych bloku pulpitu do dalszego bloku głównego — lens sam sprawdził grepem: żadne późniejsze użycie nie zależy od zmiennych przeniesionego bloku (`$rows`, `$first`, `$handle` są przypisywane na nowo).
+  - Intent Alignment Auditor (opis, bez poprawek):
+    - `[false]` `[reject]` Reguła `Get-NoDesktopBranchProblems` „zmieniona, nie rozszerzona” — plan D1 określa tę zmianę dla `$desktopCases`; `$deferredEdgeCases` zostaje bez zmiany.
+    - `[false]` `[reject]` Przeniesienie ok. 50 linii do funkcji nie jest w tekście ticketu — Approach planu (`Invoke-DesktopCases`) i intencja „gałąź, którą `-DesktopOnly` wybiera” wymagają jednego miejsca przypadków; reguła D7 pilnuje przeniesienia.
+    - `[false]` `[reject]` „Liczniki” — plan D6 (e) wybiera linię `DESKTOPONLY cases=<n>`; intencja nie podaje formatu.
+    - `[low]` `[reject]` Testy szersze niż Verify (1) — plan ma więcej niż trzy przypadki; dodatkowe przypadki to zakres planu, nie wada.
+    - `[false]` `[reject]` Brak dowodu `-NoDesktop` zielony w obu edycjach — dowód jest w `## Verification` (bieg po zmianie, 2026-12-14, kod 0 w obu).
+    - `[low]` `[reject]` `$failures` i `$desktopCases` przed gałęzią — oba stoją przed linią `edition:` (`$failures = 0` w linii 212, `$desktopCases` w linii 220); zgodność przeniesionego ciała pilnuje D7.
+- patches applied: sześć grup (P1-P6) przez ten sam etap dev (brak osobnego podagenta); po poprawkach `check-checks-module.ps1 -NoDesktop` w pwsh 7 i 5.1: kod 0 w obu.
 ## Design Notes
 
 Decyzje planu, 2026-12-14 (auto), Plan 6.14, ALDER:

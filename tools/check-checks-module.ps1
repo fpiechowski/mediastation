@@ -155,18 +155,30 @@
         `missing-module`: each of check-browserhost-tracer, -reconnect, -errors, -adopt and -restart, copied alone to a new folder in %TEMP% and started from %TEMP% with
         `-SelfTest` by this edition, ends with a code other than 0 and names the full path of the missing MediaStation.Checks.psm1 next to the copy.
 
-      - `nodesktop-cases-in-branch` and `nodesktop-branch-rule` (ticket 3.21, DW-419; both always run): the rule `Get-NoDesktopBranchProblems` reads the AST of a script. Each of
+      - `nodesktop-cases-in-branch` and `nodesktop-branch-rule` (ticket 3.21, DW-419, ticket 6.14; both always run): the rule `Get-NoDesktopBranchProblems` reads the AST of a script. Each of
         the lists $desktopCases and $deferredEdgeCases is assigned once at the top level, as a literal @(...) of constant strings. $desktopCases is not empty; $deferredEdgeCases is the empty @() since ticket 4.7. No name is in a
-        list twice or in both lists. Each name has at least one `Report -Name '<name>'` call, and each such call is in a branch that -NoDesktop skips: the body of an if or
+        list twice or in both lists. Each name has at least one `Report -Name '<name>'` call. For a name of $deferredEdgeCases each such call is in a branch that -NoDesktop skips: the body of an if or
         elseif clause with the condition `-not $NoDesktop` or `!$NoDesktop`, or the body of an elseif or else clause after a first clause with the condition `$NoDesktop`.
+        For a name of $desktopCases (ticket 6.14, AD-22) each such call is in the function Invoke-DesktopCases (one definition, at the top level). Each Report call in that function has a constant name of $desktopCases,
+        and the function does not call Invoke-EdgeHeadlessCases. The function has two calls and no other: one in a branch that -NoDesktop skips (outside any function and script block), and one in the body of the top-level
+        `if ($DesktopOnly)` (one clause, no else). Each call passes the parameters of the function by name, each with a variable as its value. The last statement of that body is an exit, and the body calls no Report, Write-CaseResult and Invoke-EdgeHeadlessCases. The if stands before the first top-level statement
+        that calls one of these three. So -DesktopOnly runs the list $desktopCases and no other case. The rule reads where the calls are, not the flow of control.
         The first case runs the rule on this script. The second runs it on short sources and compares the number of problems with the expected one (0, or 1 or more).
+      - `desktop-only-own-source-mutations` (ticket 6.14; always runs): the rule on four copies of this script in memory, each with one change (the exit of the -DesktopOnly branch removed, the main call of Invoke-DesktopCases
+        taken out of `if (-not $NoDesktop)`, the call in the -DesktopOnly branch removed, the main call without one of its parameters). Each copy gets at least one problem with the expected word. The file on disk does not change.
+      - `desktop-cases-function-variables` and `desktop-cases-function-variables-rule` (ticket 6.14, D7; both always run): each variable that the body of Invoke-DesktopCases reads is a parameter of the function or of a script block
+        in it, is assigned in it, or is an automatic variable of a short list (`_`, `PSItem`, `PID`, `null`, `true`, `false`). The build does not run these cases, so this rule finds a variable that stayed behind when the body moved
+        out of the main block. The first case runs the rule on this script. The second runs it on short sources.
+      - `desktop-only-refuses-nodesktop`, `desktop-only-refuses-edgeonly` and `desktop-only-refuses-three-switches` (ticket 6.14; always run): this script as a child of this edition with -DesktopOnly and -NoDesktop, with -DesktopOnly
+        and -EdgeOnly, and with all three. Each child ends with exit code 1 before the whole module is loaded and before any window, prints no CASE line and prints exactly two lines: `edition: ...` and the refusal.
+        The child of -DesktopOnly alone is never started.
       - `selftest-runner-output-dir` (ticket 2.6, the deferral of 2.5): the runner on the fixture of two passing checks with `-OutputDir <folder>` ends with 0, the
         folder stays, and it holds `check-a-5.1.out.txt`, `check-a-7.out.txt`, `check-e-5.1.out.txt` and `check-e-7.out.txt`, each with the text `PASS case`.
 
     -EdgeOnly (ticket 4.6, DW-409): prints the `edition` line, loads the whole module and runs only the 7 Edge headless cases of $edgeHeadlessCases (Invoke-EdgeHeadlessCases), then ends with the usual
     verdict. No desktop case, no AST rule and no other case runs. Each of the 7 names gets exactly one `CASE` line (a name without a result gets `CASE FAIL` with the reason `no result`; since ticket
     4.7 Invoke-EdgeHeadlessCases does this in every run). With no msedge.exe each of the 7 gets `CASE FAIL` with the reason `msedge.exe not found`, not a SKIP. -EdgeOnly with -NoDesktop is refused:
-    one line with the reason (-EdgeOnly has no desktop case, so -NoDesktop would change nothing), no `CASE` line, exit code 1.
+    one line with the reason (-EdgeOnly has no desktop case, so -NoDesktop would change nothing), no `CASE` line, exit code 1. -EdgeOnly with -DesktopOnly is refused the same way (ticket 6.14).
     Headless Edge on a temp profile without an account is a test of layer L4 (AD-18, AD-19), not a live check.
     Since ticket 4.20 the run of -EdgeOnly with the real Edge is a case of every other run too (`edge-only-runs-the-seven-cases`), and the case `edge-cases-called` checks that both the main block and this branch
     call Invoke-EdgeHeadlessCases.
@@ -178,7 +190,15 @@
     run as the other cases do: none of them is skipped, and with no msedge.exe each is a `CASE FAIL` (tools/adr-gate-nodesktop-skips-headless-edge-cases.md). The list $deferredEdgeCases is the empty
     literal @(); the AST rule still reads it. The last two lines before the verdict are `NODESKTOP excluded=<n>` (n = the length of $desktopCases) and `DEFERRED excluded=<n>` (n = the length of
     $deferredEdgeCases, so 0). The gate fails the step of a run with -NoDesktop that lacks one of them, and one with `DEFERRED excluded` above 0. Without the switch the script runs as before and
-    prints neither line.
+    prints neither line. -DesktopOnly is the opposite of -NoDesktop: it runs only the cases that -NoDesktop leaves out.
+
+    -DesktopOnly (ticket 6.14, AD-22; the opposite of -NoDesktop): prints the `edition` line, loads the whole module and runs only the cases of $desktopCases (Invoke-DesktopCases: a WinForms window and a screenshot). Each
+    case that has a result gets its `CASE` line from Report (Write-CaseResult). No Edge case, no AST rule and no other case runs. The line `DESKTOPONLY cases=<n>` (n = the length of $desktopCases) comes before the verdict.
+    The verdict is `All module cases passed.` and exit code 0, or `FAILED: <k> problem(s)` and exit code 1. An error that stops the cases gives one line `FAILED: the desktop cases stopped: <message>` and exit code 1, with no `DESKTOPONLY` line.
+    The temp folder of the run is removed in every case. A case with no result (`save-evidence-physical-pixels` with no screenshot, or with no display mode from WMI) has no `CASE` line and no `CASE FAIL`: the script that reads
+    the run judges the missing line (AD-22: `could-not-run`). -DesktopOnly with -NoDesktop or with -EdgeOnly is refused: one line with the reason, no `CASE` line, exit code 1 (with all three switches the line is the one of
+    -NoDesktop). The refusal ends before the whole module is loaded and before any window. This run is the source of the result of the map items `desktop:check-checks-module#<case>` in the live run of an epic (L5).
+    It does not run in the build and not in the gate, because it opens a window and takes a screenshot; the build checks only the refusals (in a child) and the rules on the AST.
 
     Exit code 0 only when every case passes, else 1.
 
@@ -193,15 +213,22 @@
     pwsh -NoProfile -File tools/check-checks-module.ps1
 
 .PARAMETER EdgeOnly
-    Run only the 7 Edge headless cases (see the description). Cannot be used with -NoDesktop.
+    Run only the 7 Edge headless cases (see the description). Cannot be used with -NoDesktop or -DesktopOnly.
+
+.PARAMETER DesktopOnly
+    Run only the cases of $desktopCases (a WinForms window, a screenshot), print `DESKTOPONLY cases=<n>` and the verdict (see the description). Cannot be used with -NoDesktop or -EdgeOnly.
+    Not for the build and not for the gate: it opens a window and takes a screenshot.
 
 .EXAMPLE
     pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop
 
 .EXAMPLE
     pwsh -NoProfile -File tools/check-checks-module.ps1 -EdgeOnly
+
+.EXAMPLE
+    pwsh -NoProfile -File tools/check-checks-module.ps1 -DesktopOnly
 #>
-param([switch]$NoDesktop, [switch]$EdgeOnly)
+param([switch]$NoDesktop, [switch]$EdgeOnly, [switch]$DesktopOnly)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
@@ -319,6 +346,137 @@ function Get-ConstantStringList {
     return , $names.ToArray()
 }
 
+function Test-VariableNamed {
+    # $true when $Node is the variable expression $Name (a scope prefix script:, global: or local: is allowed; the name has no case, as in PowerShell).
+    param($Node, [string]$Name)
+    return ($Node -is [System.Management.Automation.Language.VariableExpressionAst]) -and (($Node.VariablePath.UserPath -replace '^(script|global|local):', '') -ieq $Name)
+}
+
+function Test-PlainSwitchCondition {
+    # $true when the condition of an if clause is the plain variable $Name (`if ($DesktopOnly)`).
+    param([System.Management.Automation.Language.Ast]$Condition, [string]$Name)
+    if ($Condition -isnot [System.Management.Automation.Language.PipelineAst] -or $Condition.PipelineElements.Count -ne 1 -or $Condition.PipelineElements[0] -isnot [System.Management.Automation.Language.CommandExpressionAst]) { return $false }
+    return (Test-VariableNamed -Node $Condition.PipelineElements[0].Expression -Name $Name)
+}
+
+function Get-CallsOf {
+    # The calls (command ASTs) under $Root whose command name is one of $Names (the name has no case). A call with a name that is not a constant has no name and is not found.
+    param([System.Management.Automation.Language.Ast]$Root, [string[]]$Names)
+    return @($Root.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $null -ne $n.GetCommandName() -and $Names -icontains $n.GetCommandName() }, $true))
+}
+
+function Get-ReportCallName {
+    # The constant name of a `Report -Name '<name>'` call; $null for a call with no -Name or with a name that is not a constant string.
+    param([System.Management.Automation.Language.CommandAst]$Command)
+    for ($i = 1; $i -lt $Command.CommandElements.Count; $i++) {
+        $element = $Command.CommandElements[$i]
+        if ($element -is [System.Management.Automation.Language.CommandParameterAst] -and $element.ParameterName -ieq 'Name') {
+            $value = if ($null -ne $element.Argument) { $element.Argument } elseif ($i + 1 -lt $Command.CommandElements.Count) { $Command.CommandElements[$i + 1] } else { $null }
+            if ($value -is [System.Management.Automation.Language.StringConstantExpressionAst]) { return $value.Value }
+            return $null
+        }
+    }
+    return $null
+}
+
+function Test-InsideNode {
+    # $true when $Container is one of the parents above $Node.
+    param([System.Management.Automation.Language.Ast]$Node, [System.Management.Automation.Language.Ast]$Container)
+    for ($up = $Node.Parent; $null -ne $up; $up = $up.Parent) { if ([object]::ReferenceEquals($up, $Container)) { return $true } }
+    return $false
+}
+
+function Get-DesktopOnlyBranchProblems {
+    # Ticket 6.14 (AD-22), the rules D3 and D4 on the AST of a script; an empty list is good. The function Invoke-DesktopCases has two calls and no other:
+    #  - the main call: in a branch that -NoDesktop skips (Test-InNoDesktopBranch), outside a function and a script block, and exactly one;
+    #  - the call of -DesktopOnly: in the body of an if at the top level of the script with the plain condition $DesktopOnly, one clause and no else, and exactly one. The last statement of that body is an exit,
+    #    and the body calls no Report, Write-CaseResult and Invoke-EdgeHeadlessCases. The if stands before the first top-level statement (not a function definition) that calls one of these three.
+    # Together they say: -DesktopOnly runs the list $desktopCases and no other case. The rule reads where the calls are, not the flow of control (as the rule of Invoke-EdgeHeadlessCases does).
+    param([System.Management.Automation.Language.ScriptBlockAst]$Ast)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $topLevel = @(foreach ($block in @($Ast.BeginBlock, $Ast.ProcessBlock, $Ast.EndBlock)) { if ($null -ne $block) { @($block.Statements) } })
+    $caseCommands = @('Report', 'Write-CaseResult', 'Invoke-EdgeHeadlessCases')
+    $branches = @($topLevel | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and (Test-PlainSwitchCondition -Condition $_.Clauses[0].Item1 -Name 'DesktopOnly') })
+    $branchBody = $null
+    if ($branches.Count -ne 1) { $problems.Add(('the script has {0} top-level if ($DesktopOnly) branch(es), expected 1' -f $branches.Count)) }
+    if ($branches.Count -ge 1) {
+        $branch = $branches[0]
+        if ($branch.Clauses.Count -ne 1 -or $null -ne $branch.ElseClause) { $problems.Add('the branch if ($DesktopOnly) must have one clause and no else') }
+        else {
+            $branchBody = $branch.Clauses[0].Item2
+            $statements = @($branchBody.Statements)
+            if ($statements.Count -eq 0 -or $statements[$statements.Count - 1] -isnot [System.Management.Automation.Language.ExitStatementAst]) { $problems.Add('the last statement of the branch if ($DesktopOnly) must be an exit') }
+            foreach ($other in @(Get-CallsOf -Root $branchBody -Names $caseCommands)) { $problems.Add(('the branch if ($DesktopOnly) calls {0} at line {1}; it may run only Invoke-DesktopCases' -f $other.GetCommandName(), $other.Extent.StartLineNumber)) }
+        }
+        $firstCaseStatement = @($topLevel | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and @(Get-CallsOf -Root $_ -Names $caseCommands).Count -gt 0 }) | Select-Object -First 1
+        if ($null -ne $firstCaseStatement -and $firstCaseStatement.Extent.StartOffset -lt $branch.Extent.StartOffset) {
+            $problems.Add(('the branch if ($DesktopOnly) stands after the statement at line {0}, which calls Report, Write-CaseResult or Invoke-EdgeHeadlessCases' -f $firstCaseStatement.Extent.StartLineNumber))
+        }
+    }
+    $mainCount = 0
+    $branchCount = 0
+    # The parameters of the function (the names of its param block); each call passes exactly these, each with a variable as its value.
+    $definitions = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ieq 'Invoke-DesktopCases' }, $true))
+    $wanted = @()
+    if ($definitions.Count -eq 1 -and $null -ne $definitions[0].Body.ParamBlock) { $wanted = @($definitions[0].Body.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }) }
+    foreach ($call in @(Get-CallsOf -Root $Ast -Names @('Invoke-DesktopCases'))) {
+        $line = $call.Extent.StartLineNumber
+        $why = ''
+        for ($up = $call.Parent; $null -ne $up; $up = $up.Parent) {
+            if ($up -is [System.Management.Automation.Language.FunctionDefinitionAst]) { $why = 'it is in a function'; break }
+            if ($up -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { $why = 'it is in a script block'; break }
+        }
+        if ($why -ne '') { $problems.Add(('Invoke-DesktopCases is called at line {0}, but {1}' -f $line, $why)); continue }
+        $given = New-Object System.Collections.Generic.List[string]
+        $badValue = $false
+        $elements = @($call.CommandElements)
+        for ($k = 1; $k -lt $elements.Count; $k++) {
+            if ($elements[$k] -isnot [System.Management.Automation.Language.CommandParameterAst]) { $badValue = $true; continue }
+            $given.Add($elements[$k].ParameterName)
+            $value = $elements[$k].Argument
+            if ($null -eq $value -and $k + 1 -lt $elements.Count) { $k++; $value = $elements[$k] }
+            if ($value -isnot [System.Management.Automation.Language.VariableExpressionAst]) { $badValue = $true }
+        }
+        $differs = @($wanted | Where-Object { $given -inotcontains $_ }).Count -gt 0 -or @($given | Where-Object { $wanted -inotcontains $_ }).Count -gt 0
+        if ($differs -or $badValue) { $problems.Add(('Invoke-DesktopCases is called at line {0} with the parameters [{1}], expected [{2}], each with a variable as its value' -f $line, ($given -join ', '), ($wanted -join ', '))) }
+        if ($null -ne $branchBody -and $call.Extent.StartOffset -ge $branchBody.Extent.StartOffset -and $call.Extent.EndOffset -le $branchBody.Extent.EndOffset) { $branchCount++; continue }
+        if (Test-InNoDesktopBranch -Node $call) { $mainCount++; continue }
+        $problems.Add(('Invoke-DesktopCases is called at line {0}, but it is neither in the body of if ($DesktopOnly) nor in a branch that -NoDesktop skips' -f $line))
+    }
+    if ($mainCount -ne 1) { $problems.Add(('the main block has {0} call(s) of Invoke-DesktopCases in a branch that -NoDesktop skips, expected 1' -f $mainCount)) }
+    if ($branchCount -ne 1) { $problems.Add(('the branch if ($DesktopOnly) has {0} call(s) of Invoke-DesktopCases, expected 1' -f $branchCount)) }
+    return $problems.ToArray()
+}
+
+function Get-DesktopFunctionVariableProblems {
+    # Ticket 6.14 (D7): every variable that the body of Invoke-DesktopCases reads is a parameter of the function, a parameter of a script block in it, a variable that it assigns (an assignment or the variable of a foreach),
+    # or an automatic variable of the short list below. The build does not run these cases (a window, a screenshot), so a variable that stayed behind when the body moved out of the main block (`$temp`) would show only in a live run.
+    # Returns the problems as text, each name once; an empty list is good.
+    param([System.Management.Automation.Language.ScriptBlockAst]$Ast)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $functions = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ieq 'Invoke-DesktopCases' }, $true))
+    if ($functions.Count -ne 1) { $problems.Add(('the script has {0} definition(s) of the function Invoke-DesktopCases, expected 1' -f $functions.Count)); return $problems.ToArray() }
+    $function = $functions[0]
+    $automatic = @('_', 'PSItem', 'PID', 'null', 'true', 'false')
+    $defined = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($parameter in $function.FindAll({ param($n) $n -is [System.Management.Automation.Language.ParameterAst] }, $true)) { [void]$defined.Add($parameter.Name.VariablePath.UserPath) }
+    foreach ($assignment in $function.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true)) {
+        $targets = @($assignment.Left)
+        if ($assignment.Left -is [System.Management.Automation.Language.ArrayLiteralAst]) { $targets = @($assignment.Left.Elements) }
+        foreach ($target in $targets) {
+            if ($target -is [System.Management.Automation.Language.ConvertExpressionAst]) { $target = $target.Child }
+            if ($target -is [System.Management.Automation.Language.VariableExpressionAst]) { [void]$defined.Add($target.VariablePath.UserPath) }
+        }
+    }
+    foreach ($loop in $function.FindAll({ param($n) $n -is [System.Management.Automation.Language.ForEachStatementAst] }, $true)) { [void]$defined.Add($loop.Variable.VariablePath.UserPath) }
+    $reported = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($variable in $function.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+        $name = $variable.VariablePath.UserPath
+        if ($defined.Contains($name) -or $automatic -icontains $name) { continue }
+        if ($reported.Add($name)) { $problems.Add(('the function Invoke-DesktopCases reads ${0} at line {1}; it is no parameter, is not assigned in the function and is no automatic variable of the list' -f $name, $variable.Extent.StartLineNumber)) }
+    }
+    return $problems.ToArray()
+}
 function Get-NoDesktopBranchProblems {
     # The rule of ticket 3.21 (DW-419) on the AST of a script: the lists $desktopCases and $deferredEdgeCases and the Report calls of their cases. Returns the problems as text; an empty list is good.
     param([System.Management.Automation.Language.ScriptBlockAst]$Ast)
@@ -341,6 +499,12 @@ function Get-NoDesktopBranchProblems {
         $lists[$listName] = $names
     }
     if ($lists.ContainsKey('desktopCases') -and $lists['desktopCases'].Count -eq 0) { $problems.Add('$desktopCases is empty') }
+    # Ticket 6.14: the function Invoke-DesktopCases is defined once, at the top level (D1).
+    $desktopFunctions = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ieq 'Invoke-DesktopCases' }, $true))
+    $topDesktopFunctions = @($topLevel | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ieq 'Invoke-DesktopCases' })
+    $desktopFunction = $null
+    if ($desktopFunctions.Count -eq 1 -and $topDesktopFunctions.Count -eq 1) { $desktopFunction = $topDesktopFunctions[0] }
+    else { $problems.Add(('the script has {0} definition(s) of the function Invoke-DesktopCases, {1} of them at the top level; it needs exactly one, at the top level' -f $desktopFunctions.Count, $topDesktopFunctions.Count)) }
     $listOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     foreach ($listName in $listNames) {
         if (-not $lists.ContainsKey($listName)) { continue }
@@ -353,15 +517,7 @@ function Get-NoDesktopBranchProblems {
     $calls = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
     foreach ($command in $Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
         if ($command.GetCommandName() -ine 'Report') { continue }
-        $callName = $null
-        for ($i = 1; $i -lt $command.CommandElements.Count; $i++) {
-            $element = $command.CommandElements[$i]
-            if ($element -is [System.Management.Automation.Language.CommandParameterAst] -and $element.ParameterName -ieq 'Name') {
-                $value = if ($null -ne $element.Argument) { $element.Argument } elseif ($i + 1 -lt $command.CommandElements.Count) { $command.CommandElements[$i + 1] } else { $null }
-                if ($value -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $callName = $value.Value }
-                break
-            }
-        }
+        $callName = Get-ReportCallName -Command $command
         if ($null -eq $callName) { continue }
         if (-not $calls.ContainsKey($callName)) { $calls[$callName] = New-Object System.Collections.Generic.List[object] }
         $calls[$callName].Add($command)
@@ -371,10 +527,25 @@ function Get-NoDesktopBranchProblems {
         foreach ($name in @($lists[$listName] | Select-Object -Unique)) {
             if (-not $calls.ContainsKey($name)) { $problems.Add(('the case "{0}" of ${1} has no Report -Name call' -f $name, $listName)); continue }
             foreach ($call in $calls[$name]) {
-                if (-not (Test-InNoDesktopBranch -Node $call)) { $problems.Add(('the Report call of the case "{0}" of ${1} at line {2} is not in a branch that -NoDesktop skips' -f $name, $listName, $call.Extent.StartLineNumber)) }
+                if ($listName -ceq 'desktopCases') {
+                    # Ticket 6.14 (D1): a case of $desktopCases is reported in the function Invoke-DesktopCases, which both runs of these cases call.
+                    if ($null -eq $desktopFunction -or -not (Test-InsideNode -Node $call -Container $desktopFunction)) { $problems.Add(('the Report call of the case "{0}" of ${1} at line {2} is not in the function Invoke-DesktopCases' -f $name, $listName, $call.Extent.StartLineNumber)) }
+                }
+                elseif (-not (Test-InNoDesktopBranch -Node $call)) { $problems.Add(('the Report call of the case "{0}" of ${1} at line {2} is not in a branch that -NoDesktop skips' -f $name, $listName, $call.Extent.StartLineNumber)) }
             }
         }
     }
+    if ($null -ne $desktopFunction) {
+        # Ticket 6.14 (D2): the function reports only the cases of $desktopCases, each with a constant name, and runs no Edge case.
+        $allowedCases = if ($lists.ContainsKey('desktopCases')) { @($lists['desktopCases']) } else { @() }
+        foreach ($report in @(Get-CallsOf -Root $desktopFunction -Names @('Report'))) {
+            $reportName = Get-ReportCallName -Command $report
+            if ($null -eq $reportName) { $problems.Add(('the function Invoke-DesktopCases has a Report call at line {0} with no constant name' -f $report.Extent.StartLineNumber)) }
+            elseif ($allowedCases -cnotcontains $reportName) { $problems.Add(('the function Invoke-DesktopCases reports the case "{0}" at line {1}, which is not in $desktopCases' -f $reportName, $report.Extent.StartLineNumber)) }
+        }
+        foreach ($edgeCall in @(Get-CallsOf -Root $desktopFunction -Names @('Invoke-EdgeHeadlessCases'))) { $problems.Add(('the function Invoke-DesktopCases calls Invoke-EdgeHeadlessCases at line {0}' -f $edgeCall.Extent.StartLineNumber)) }
+    }
+    foreach ($branchProblem in Get-DesktopOnlyBranchProblems -Ast $Ast) { $problems.Add($branchProblem) }
     return $problems.ToArray()
 }
 
@@ -513,7 +684,113 @@ function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser 
     # Each of the 7 names has exactly one CASE line: a name that the run did not reach (the Edge died in the middle) is a FAIL, not a silence.
     foreach ($edgeCase in $edgeHeadlessCases) { if (-not $caseLedger.Contains($edgeCase)) { Report -Name $edgeCase -Ok $false -Detail 'no result' } }
 }
+function Invoke-DesktopCases {    # The cases of $desktopCases (ticket 6.14, AD-22): the Save-Evidence cases with a screenshot and a window of their own, and the cases of Get-WindowClass. They open a WinForms window and take a
+    # screenshot, so no build and no gate runs them. Two callers only: the main block (in a branch that -NoDesktop skips) and the branch of -DesktopOnly (a run of these cases alone, the source of the result of the
+    # items `desktop:check-checks-module#<case>` in the live run of an epic). The rule Get-NoDesktopBranchProblems reads this function in the AST: every Report call of a name of $desktopCases is here, and none of another name.
+    # The rule Get-DesktopFunctionVariableProblems wants each variable of the body to be a parameter or to be assigned here. -Root is the temp folder of the run, -EvidenceDir and -EvidenceJsonl are the evidence folder and its
+    # measurements file, -Found is the list that the OnProblem callback of Set-CheckContext (set by the caller) fills.
+    param([string]$Root, [string]$EvidenceDir, [string]$EvidenceJsonl, [System.Collections.Generic.List[string]]$Found)
+    $returned = @(Save-Evidence -Stage 'no-window' -Extra @{ extra = 'x' })
+    $record = Save-Evidence -Stage 'passthru' -Shot 'passthru-shot' -PassThru
+    $rows = @([System.IO.File]::ReadAllLines($evidenceJsonl) | ForEach-Object { $_ | ConvertFrom-Json })
+    $first = $rows[0]
+    $shotOk = if ($null -ne $first.screenshot) { (Test-Path -LiteralPath $first.screenshot) -and $found.Count -eq 0 } else { $found.Count -eq 2 -and $found[0] -like 'no-window: screenshot failed: *' }
+    Report -Name 'save-evidence-record' -Ok ($rows.Count -eq 2 -and $first.stage -ceq 'no-window' -and $first.extra -ceq 'x' -and $first.foreground.pid -eq $PID -and $shotOk -and $first.iconic -eq $false -and $first.visible -eq $false -and $null -eq $first.PSObject.Properties['browserWindowAlive'] -and $null -eq $first.PSObject.Properties['browserWindow'] -and $null -eq $first.PSObject.Properties['geometry']) -Detail ("rows=$($rows.Count) screenshot=$($first.screenshot) problems=" + ($found -join '|'))
+    Report -Name 'save-evidence-passthru' -Ok ($returned.Count -eq 0 -and $null -ne $record -and $record.stage -ceq 'passthru' -and ($null -eq $record.screenshot -or ([string]$record.screenshot).EndsWith('passthru-shot.png'))) -Detail "without: $($returned.Count) value(s); with: $($record.stage) $($record.screenshot)"
+    if ($null -ne $first.screenshot) {
+        Add-Type -AssemblyName System.Drawing
+        $image = [System.Drawing.Image]::FromFile($first.screenshot)
+        try { $shotWidth = $image.Width; $shotHeight = $image.Height } finally { $image.Dispose() }
+        Write-Host ("info: screenshot {0}x{1} ({2})" -f $shotWidth, $shotHeight, $first.screenshot)
+        # Physical pixels (DW-76, DW-120): the display mode from WMI does not depend on this process's DPI awareness, and
+        # the virtual screen covers every monitor, so a DPI-unaware capture at 200% (a quarter) is smaller than it.
+        $modes = @(Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentHorizontalResolution -gt 0 })
+        if ($modes.Count -eq 0) { Write-Host 'info: no display mode from Win32_VideoController; physical size not checked' }
+        else {
+            $modeWidth = ($modes | Measure-Object -Property CurrentHorizontalResolution -Maximum).Maximum
+            $modeHeight = ($modes | Measure-Object -Property CurrentVerticalResolution -Maximum).Maximum
+            Report -Name 'save-evidence-physical-pixels' -Ok ($shotWidth -ge $modeWidth -and $shotHeight -ge $modeHeight) -Detail "screenshot ${shotWidth}x${shotHeight}, display mode ${modeWidth}x${modeHeight}"
+        }
+    }
+    Set-CheckContext -EvidenceDir (Join-Path $Root 'missing-dir') -EvidenceJsonl $evidenceJsonl
+    $found.Clear()
+    Save-Evidence -Stage 'bad-dir'
+    Report -Name 'save-evidence-on-problem' -Ok ($found.Count -eq 1 -and $found[0] -like 'bad-dir: screenshot failed: *') -Detail ($found -join '|')
+
+    # A real window: a minimized form of this process, then the same handle after the form is gone.
+    Add-Type -AssemblyName System.Windows.Forms
+    $geometrySeen = New-Object System.Collections.Generic.List[object]
+    Set-CheckContext -EvidenceDir $evidenceDir -Geometry { param($Window) $geometrySeen.Add($Window); [ordered]@{ left = 7; coversMonitor = $true } }
+    $form = New-Object System.Windows.Forms.Form
+    $form.ShowInTaskbar = $false
+    $form.WindowState = [System.Windows.Forms.FormWindowState]::Minimized
+    $form.Show()
+    [System.Windows.Forms.Application]::DoEvents()
+    $handle = $form.Handle
+    $ownWindowClass = Get-WindowClass -Handle $handle
+    try { $shown = Save-Evidence -Stage 'window' -Window $handle -PassThru }
+    finally { $form.Dispose() }
+    [System.Windows.Forms.Application]::DoEvents()
+    Report -Name 'save-evidence-window' -Ok ($shown.browserWindowAlive -eq $true -and $shown.iconic -eq $true -and $shown.visible -eq $true -and $shown.browserWindow -eq $handle.ToInt64() -and $shown.geometry.left -eq 7 -and $geometrySeen.Count -eq 1 -and [IntPtr]$geometrySeen[0] -eq $handle) -Detail ("alive=$($shown.browserWindowAlive) iconic=$($shown.iconic) visible=$($shown.visible) geometry=$($shown.geometry.left) callback=" + ($geometrySeen -join ','))
+    # Ticket 11.21: Get-WindowClass of the window above (read while it was alive), of no window and of the handle after the window is gone.
+    Report -Name 'window-class-own-window' -Ok ($ownWindowClass -like 'WindowsForms10.*') -Detail "class '$ownWindowClass'"
+    Report -Name 'window-class-zero' -Ok ((Get-WindowClass -Handle ([IntPtr]::Zero)) -ceq '' -and (Get-WindowClass -Handle $handle) -ceq '') -Detail "zero '$(Get-WindowClass -Handle ([IntPtr]::Zero))', gone '$(Get-WindowClass -Handle $handle)'"
+    $gone = Save-Evidence -Stage 'window-gone' -Window $handle -PassThru
+    Report -Name 'save-evidence-window-gone' -Ok ($gone.browserWindowAlive -eq $false -and $gone.iconic -eq $false -and $gone.visible -eq $false) -Detail "alive=$($gone.browserWindowAlive) iconic=$($gone.iconic) visible=$($gone.visible)"
+}
+function Get-OwnChildRun {
+    # Ticket 6.14: this script, started as a child of this edition with $Switches (a refused call ends before any window); the exit code and the lines of its output (stdout and stderr, as text).
+    param([string[]]$Switches)
+    $childLines = @(& {
+            $ErrorActionPreference = 'Continue'
+            & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @Switches 2>&1 | ForEach-Object { [string]$_ }
+        })
+    return [pscustomobject]@{ Code = $LASTEXITCODE; Lines = $childLines }
+}
+
+function Get-DesktopOnlyRefusalProblems {
+    # The contract of a refused -DesktopOnly (ticket 6.14): exit code 1, no CASE line, exactly two lines (the first `edition: ...`, the second a refusal that matches $Pattern). An empty list is good.
+    param([object]$Run, [string]$Pattern)
+    $refusalProblems = New-Object System.Collections.Generic.List[string]
+    $refusalLines = @($Run.Lines)
+    if ($Run.Code -ne 1) { $refusalProblems.Add("exit $($Run.Code), expected 1") }
+    if (@($refusalLines | Where-Object { $_ -like 'CASE *' }).Count -ne 0) { $refusalProblems.Add('a CASE line') }
+    if ($refusalLines.Count -ne 2) { $refusalProblems.Add("$($refusalLines.Count) line(s), expected 2") }
+    elseif ($refusalLines[0] -notlike 'edition: *' -or $refusalLines[1] -notlike $Pattern) { $refusalProblems.Add('the lines are not the line edition and the refusal') }
+    if ($refusalProblems.Count -gt 0) { $refusalProblems.Add("output [$($refusalLines -join ' | ')]") }
+    return $refusalProblems.ToArray()
+}
+
 Write-Host ("edition: PowerShell {0} ({1})" -f $PSVersionTable.PSVersion, $PSVersionTable.PSEdition)
+# Ticket 6.14 (AD-22): -DesktopOnly is the opposite of -NoDesktop. It runs only the cases of $desktopCases (Invoke-DesktopCases), so no build and no gate runs it: it opens a window and takes a screenshot.
+# It is the source of the result of the items `desktop:check-checks-module#<case>` in the live run of an epic. With -NoDesktop (which leaves exactly these cases out) or with -EdgeOnly (which runs other cases only) nothing would
+# run, so it is refused with one line and no CASE line, before the whole module is loaded and before any window; with all three switches the line is the one of -NoDesktop.
+if ($DesktopOnly -and ($NoDesktop -or $EdgeOnly)) {
+    if ($NoDesktop) { Write-Host 'FAILED: -DesktopOnly and -NoDesktop cannot be used together: -DesktopOnly runs only the desktop cases and -NoDesktop leaves them out, so nothing would run.' }
+    else { Write-Host 'FAILED: -DesktopOnly and -EdgeOnly cannot be used together: -DesktopOnly runs only the desktop cases and -EdgeOnly runs only the Edge cases, so nothing would run.' }
+    exit 1
+}
+if ($DesktopOnly) {
+    Import-Module $modulePath -Force -DisableNameChecking
+    $desktopOnlyTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-' + [char]0x0105 + [char]0x017C + '-' + [Guid]::NewGuid().ToString('N'))
+    $desktopOnlyStopped = $false
+    try {
+        [void](New-Item -ItemType Directory -Path $desktopOnlyTemp)
+        $desktopOnlyEvidenceDir = Join-Path $desktopOnlyTemp 'evidence'
+        [void](New-Item -ItemType Directory -Path $desktopOnlyEvidenceDir)
+        $desktopOnlyEvidenceJsonl = Join-Path $desktopOnlyEvidenceDir 'measurements.jsonl'
+        $desktopOnlyFound = New-Object System.Collections.Generic.List[string]
+        Set-CheckContext -EvidenceDir $desktopOnlyEvidenceDir -EvidenceJsonl $desktopOnlyEvidenceJsonl -OnProblem { param($Message) $desktopOnlyFound.Add($Message) } -Foreground { [ordered]@{ hwnd = 0; pid = $PID } }
+        Invoke-DesktopCases -Root $desktopOnlyTemp -EvidenceDir $desktopOnlyEvidenceDir -EvidenceJsonl $desktopOnlyEvidenceJsonl -Found $desktopOnlyFound
+    }
+    catch { Write-Host ('FAILED: the desktop cases stopped: ' + $_.Exception.Message); $desktopOnlyStopped = $true }
+    finally { Remove-Item -LiteralPath $desktopOnlyTemp -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($desktopOnlyStopped) { exit 1 }
+    Write-Host ('DESKTOPONLY cases={0}' -f $desktopCases.Count)
+    if ($failures -gt 0) { Write-Host "FAILED: $failures problem(s)"; exit 1 }
+    Write-Host 'All module cases passed.'
+    exit 0
+}
 # Ticket 4.6 (DW-409): -EdgeOnly runs the 7 Edge headless cases alone. Ticket 4.7: it cannot go with -NoDesktop, because -EdgeOnly has no desktop case, so -NoDesktop would change nothing.
 if ($EdgeOnly -and $NoDesktop) {
     Write-Host 'FAILED: -EdgeOnly and -NoDesktop cannot be used together: -EdgeOnly runs no desktop case, so -NoDesktop would change nothing.'
@@ -686,18 +963,24 @@ else {
 }
 Report -Name 'edge-cases-called' -Ok ($ownErrors.Count -eq 0 -and $edgeCallProblems.Count -eq 0 -and $edgeCallWrong.Count -eq 0) -Detail ("parse errors: $($ownErrors.Count); problems:`n" + ($edgeCallProblems -join "`n") + "`nmisjudged sources:`n" + ($edgeCallWrong -join "`n"))
 
-# The same rule on short sources (an expected count of problems: 0, or 1 or more with the name that the problem has to show).
+# The same rule on short sources (an expected count of problems: 0, or 1 or more with the name that the problem has to show). Ticket 6.14: the base of a clean source is the list a (a desktop case, reported in
+# Invoke-DesktopCases, which has a call in the branch of -DesktopOnly and a call in the main block) and the list b (a case that is reported in a branch that -NoDesktop skips).
 $branchLists = @("`$desktopCases = @('a')", "`$deferredEdgeCases = @('b')")
 $callA = "Report -Name 'a' -Ok `$true"
 $callB = "Report -Name 'b' -Ok `$true"
-$aInBranch = @('if (-not $NoDesktop) {', $callA, '}')
+$aFunction = "function Invoke-DesktopCases { $callA }"
+$aBranch = 'if ($DesktopOnly) { Invoke-DesktopCases; exit 0 }'
+$aMainCall = 'if (-not $NoDesktop) { Invoke-DesktopCases }'
+$aInBranch = @($aFunction, $aBranch, $aMainCall)
 $bInBranch = @('if ($NoDesktop) { } else {', $callB, '}')
 $branchProbes = @(
     @{ name = 'not-branch'; expect = 0; mention = ''; lines = $branchLists + $aInBranch + $bInBranch },
-    @{ name = 'bang-and-elseif'; expect = 0; mention = ''; lines = $branchLists + @('if (!$NoDesktop) {', $callA, '}', 'if ($NoDesktop) { } elseif ($x) {', $callB, '}') },
+    @{ name = 'bang-and-elseif'; expect = 0; mention = ''; lines = $branchLists + @($aFunction, $aBranch, 'if (!$NoDesktop) { Invoke-DesktopCases }', 'if ($NoDesktop) { } elseif ($x) {', $callB, '}') },
+    @{ name = 'scoped-desktop-only'; expect = 0; mention = ''; lines = $branchLists + @($aFunction, 'if ($script:DesktopOnly) { Invoke-DesktopCases; exit 0 }', $aMainCall) + $bInBranch },
+    @{ name = 'lower-case'; expect = 0; mention = ''; lines = $branchLists + @(('function invoke-desktopcases { ' + $callA + ' }'), 'if ($desktoponly) { invoke-desktopcases; exit 0 }', 'if (-not $nodesktop) { invoke-desktopcases }') + $bInBranch },
     @{ name = 'top-level-call'; expect = 1; mention = '"a"'; lines = $branchLists + $aInBranch + $bInBranch + @($callA) },
-    @{ name = 'call-in-nodesktop-body'; expect = 1; mention = '"a"'; lines = $branchLists + @('if ($NoDesktop) {', $callA, '}') + $bInBranch },
-    @{ name = 'else-of-not'; expect = 1; mention = '"a"'; lines = $branchLists + @('if (-not $NoDesktop) { } else {', $callA, '}') + @('if (-not $NoDesktop) {', $callB, '}') },
+    @{ name = 'call-in-nodesktop-body'; expect = 1; mention = '"a"'; lines = $branchLists + $aInBranch + @('if ($NoDesktop) {', $callA, '}') + $bInBranch },
+    @{ name = 'else-of-not'; expect = 1; mention = 'Invoke-DesktopCases'; lines = $branchLists + @($aFunction, $aBranch, 'if (-not $NoDesktop) { } else { Invoke-DesktopCases }') + @('if (-not $NoDesktop) {', $callB, '}') },
     @{ name = 'deferred-outside'; expect = 1; mention = '"b"'; lines = $branchLists + $aInBranch + @($callB) },
     @{ name = 'no-call'; expect = 1; mention = '"b"'; lines = $branchLists + $aInBranch },
     @{ name = 'name-in-both-lists'; expect = 1; mention = '"a"'; lines = @("`$desktopCases = @('a')", "`$deferredEdgeCases = @('a')") + $aInBranch },
@@ -706,7 +989,33 @@ $branchProbes = @(
     @{ name = 'missing-list'; expect = 1; mention = '$deferredEdgeCases'; lines = @("`$desktopCases = @('a')") + $aInBranch },
     @{ name = 'empty-desktop-list'; expect = 1; mention = '$desktopCases is empty'; lines = @('$desktopCases = @()', "`$deferredEdgeCases = @('b')") + $bInBranch },
     @{ name = 'typed-and-scoped'; expect = 0; mention = ''; lines = @("[string[]]`$script:desktopCases = @('a')", "`$deferredEdgeCases = @('b')") + $aInBranch + $bInBranch },
-    @{ name = 'empty-deferred-list'; expect = 0; mention = ''; lines = @("`$desktopCases = @('a')", '$deferredEdgeCases = @()') + $aInBranch }
+    @{ name = 'empty-deferred-list'; expect = 0; mention = ''; lines = @("`$desktopCases = @('a')", '$deferredEdgeCases = @()') + $aInBranch },
+    # Ticket 6.14, D1 and D2: where the case of a desktop list is reported, and what the function reports.
+    @{ name = 'desktop-case-outside-function'; expect = 1; mention = '"a"'; lines = $branchLists + $aInBranch + $bInBranch + @("function Other { $callA }") },
+    @{ name = 'other-case-in-function'; expect = 1; mention = '"c"'; lines = $branchLists + @("function Invoke-DesktopCases { $callA; Report -Name 'c' -Ok `$true }", $aBranch, $aMainCall) + $bInBranch },
+    @{ name = 'variable-name-in-function'; expect = 1; mention = 'Invoke-DesktopCases'; lines = $branchLists + @("function Invoke-DesktopCases { $callA; Report -Name `$x -Ok `$true }", $aBranch, $aMainCall) + $bInBranch },
+    @{ name = 'edge-cases-in-function'; expect = 1; mention = 'Invoke-EdgeHeadlessCases'; lines = $branchLists + @("function Invoke-DesktopCases { $callA; Invoke-EdgeHeadlessCases }", $aBranch, $aMainCall) + $bInBranch },
+    # D3: the calls of Invoke-DesktopCases and the branch of -DesktopOnly.
+    @{ name = 'no-desktop-only-branch'; expect = 1; mention = '$DesktopOnly'; lines = $branchLists + @($aFunction, $aMainCall) + $bInBranch },
+    @{ name = 'desktop-only-without-exit'; expect = 1; mention = '$DesktopOnly'; lines = $branchLists + @($aFunction, 'if ($DesktopOnly) { Invoke-DesktopCases }', $aMainCall) + $bInBranch },
+    @{ name = 'desktop-only-with-else'; expect = 1; mention = '$DesktopOnly'; lines = $branchLists + @($aFunction, 'if ($DesktopOnly) { Invoke-DesktopCases; exit 0 } else { Write-Host a }', $aMainCall) + $bInBranch },
+    @{ name = 'desktop-only-calls-report'; expect = 1; mention = '$DesktopOnly'; lines = $branchLists + @($aFunction, 'if ($DesktopOnly) { Invoke-DesktopCases; Report -Name ''b'' -Ok $true; exit 0 }', $aMainCall) + $bInBranch },
+    @{ name = 'desktop-only-after-cases'; expect = 1; mention = '$DesktopOnly'; lines = $branchLists + @($aFunction, $aMainCall) + $bInBranch + @($aBranch) },
+    @{ name = 'desktop-only-calls-write-case-result'; expect = 1; mention = '$DesktopOnly'; lines = $branchLists + @($aFunction, 'if ($DesktopOnly) { Invoke-DesktopCases; Write-CaseResult -Name ''a'' -Result PASS; exit 0 }', $aMainCall) + $bInBranch },
+    @{ name = 'two-desktop-only-branches'; expect = 1; mention = '$DesktopOnly'; lines = $branchLists + @($aFunction, $aBranch, $aBranch, $aMainCall) + $bInBranch },
+    @{ name = 'desktop-only-not-plain-condition'; expect = 1; mention = '$DesktopOnly'; lines = $branchLists + @($aFunction, 'if ($DesktopOnly -and $x) { Invoke-DesktopCases; exit 0 }', $aMainCall) + $bInBranch },
+    @{ name = 'desktop-only-in-try'; expect = 1; mention = '$DesktopOnly'; lines = $branchLists + @($aFunction, 'try { if ($DesktopOnly) { Invoke-DesktopCases; exit 0 } } finally { }', $aMainCall) + $bInBranch },
+    # The arguments of the two calls: the parameters of the function, each with a variable as its value (a wrong name would show only in a live run).
+    @{ name = 'calls-with-parameters'; expect = 0; mention = ''; lines = $branchLists + @("function Invoke-DesktopCases { param([string]`$Root, `$Found) $callA }", 'if ($DesktopOnly) { Invoke-DesktopCases -Root $r -Found $f; exit 0 }', 'if (-not $NoDesktop) { Invoke-DesktopCases -Root $temp -Found $found }') + $bInBranch },
+    @{ name = 'call-missing-parameter'; expect = 1; mention = 'with the parameters'; lines = $branchLists + @("function Invoke-DesktopCases { param([string]`$Root, `$Found) $callA }", 'if ($DesktopOnly) { Invoke-DesktopCases -Root $r -Found $f; exit 0 }', 'if (-not $NoDesktop) { Invoke-DesktopCases -Root $temp }') + $bInBranch },
+    @{ name = 'call-extra-parameter'; expect = 1; mention = 'with the parameters'; lines = $branchLists + @("function Invoke-DesktopCases { param([string]`$Root, `$Found) $callA }", 'if ($DesktopOnly) { Invoke-DesktopCases -Root $r -Found $f -Other $o; exit 0 }', 'if (-not $NoDesktop) { Invoke-DesktopCases -Root $temp -Found $found }') + $bInBranch },
+    @{ name = 'call-value-not-a-variable'; expect = 1; mention = 'with the parameters'; lines = $branchLists + @("function Invoke-DesktopCases { param([string]`$Root, `$Found) $callA }", 'if ($DesktopOnly) { Invoke-DesktopCases -Root $r -Found $f; exit 0 }', 'if (-not $NoDesktop) { Invoke-DesktopCases -Root ''x'' -Found $found }') + $bInBranch },
+    @{ name = 'call-positional-value'; expect = 1; mention = 'with the parameters'; lines = $branchLists + @("function Invoke-DesktopCases { param([string]`$Root, `$Found) $callA }", 'if ($DesktopOnly) { Invoke-DesktopCases -Root $r -Found $f; exit 0 }', 'if (-not $NoDesktop) { Invoke-DesktopCases $temp -Found $found }') + $bInBranch },
+    @{ name = 'main-call-outside-nodesktop'; expect = 1; mention = 'Invoke-DesktopCases'; lines = $branchLists + @($aFunction, $aBranch, 'Invoke-DesktopCases') + $bInBranch },
+    @{ name = 'main-call-in-nodesktop-body'; expect = 1; mention = 'Invoke-DesktopCases'; lines = $branchLists + @($aFunction, $aBranch, 'if ($NoDesktop) { Invoke-DesktopCases }') + $bInBranch },
+    @{ name = 'no-main-call'; expect = 1; mention = 'Invoke-DesktopCases'; lines = $branchLists + @($aFunction, $aBranch) + $bInBranch },
+    @{ name = 'call-in-other-function'; expect = 1; mention = 'Invoke-DesktopCases'; lines = $branchLists + $aInBranch + $bInBranch + @('function Run { Invoke-DesktopCases }') },
+    @{ name = 'two-definitions'; expect = 1; mention = 'Invoke-DesktopCases'; lines = $branchLists + @($aFunction, $aFunction, $aBranch, $aMainCall) + $bInBranch }
 )
 $branchWrong = New-Object System.Collections.Generic.List[string]
 foreach ($probe in $branchProbes) {
@@ -719,6 +1028,66 @@ foreach ($probe in $branchProbes) {
     if (-not $probeOk) { $branchWrong.Add(('{0} (expected {1}, mention [{2}], syntax errors {3}): [{4}]' -f $probe.name, $(if ($probe.expect -eq 0) { '0 problems' } else { '1 or more' }), $probe.mention, $probeErrors.Count, $probeText)) }
 }
 Report -Name 'nodesktop-branch-rule' -Ok ($branchWrong.Count -eq 0) -Detail ("misjudged sources:`n" + ($branchWrong -join "`n"))
+
+# Ticket 6.14 (AD-22): the rule on four copies of this script in memory, each with the one change that a bad edit could make: the exit of the branch of -DesktopOnly removed (the run would go on to the other cases),
+# the main call taken out of `if (-not $NoDesktop)` (the run with -NoDesktop would open a window), the call in the branch of -DesktopOnly removed (the run would run no case), and the main call without one of its parameters (the run would stop at its first use). The file on disk does not change.
+$desktopMutationText = [System.IO.File]::ReadAllText($PSCommandPath)
+$desktopMutationWrong = New-Object System.Collections.Generic.List[string]
+$desktopMutationBranches = @($ownAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.IfStatementAst] -and (Test-PlainSwitchCondition -Condition $_.Clauses[0].Item1 -Name 'DesktopOnly') })
+if ($desktopMutationBranches.Count -ne 1) { $desktopMutationWrong.Add(('own source: {0} branches if ($DesktopOnly), expected 1' -f $desktopMutationBranches.Count)) }
+else {
+    $desktopMutationBody = $desktopMutationBranches[0].Clauses[0].Item2
+    $desktopMutationStatements = @($desktopMutationBody.Statements)
+    $desktopMutationExit = if ($desktopMutationStatements.Count -gt 0) { $desktopMutationStatements[$desktopMutationStatements.Count - 1] } else { $null }
+    $desktopMutationCalls = @(Get-CallsOf -Root $ownAst -Names @('Invoke-DesktopCases'))
+    $desktopMutationInBranch = @($desktopMutationCalls | Where-Object { $_.Extent.StartOffset -ge $desktopMutationBody.Extent.StartOffset -and $_.Extent.EndOffset -le $desktopMutationBody.Extent.EndOffset })
+    $desktopMutationMain = @($desktopMutationCalls | Where-Object { $_.Extent.StartOffset -lt $desktopMutationBody.Extent.StartOffset -or $_.Extent.EndOffset -gt $desktopMutationBody.Extent.EndOffset })
+    $desktopMutationMainIf = $null
+    if ($desktopMutationMain.Count -eq 1) { for ($desktopMutationUp = $desktopMutationMain[0].Parent; $null -ne $desktopMutationUp -and $null -eq $desktopMutationMainIf; $desktopMutationUp = $desktopMutationUp.Parent) { if ($desktopMutationUp -is [System.Management.Automation.Language.IfStatementAst]) { $desktopMutationMainIf = $desktopMutationUp } } }
+    if ($null -eq $desktopMutationExit -or $desktopMutationExit -isnot [System.Management.Automation.Language.ExitStatementAst] -or $desktopMutationInBranch.Count -ne 1 -or $desktopMutationMain.Count -ne 1 -or $null -eq $desktopMutationMainIf) {
+        $desktopMutationWrong.Add(('own source: the exit, the call in the branch and the main call with its if were not found (exit {0}, calls in the branch {1}, main calls {2})' -f ($null -ne $desktopMutationExit), $desktopMutationInBranch.Count, $desktopMutationMain.Count))
+    }
+    else {
+        $desktopMutations = @(
+            @{ name = 'own-source-exit-removed'; node = $desktopMutationExit; replacement = ''; mention = '$DesktopOnly' },
+            @{ name = 'own-source-main-call-unwrapped'; node = $desktopMutationMainIf; replacement = $desktopMutationMain[0].Extent.Text; mention = 'Invoke-DesktopCases' },
+            @{ name = 'own-source-branch-call-removed'; node = $desktopMutationInBranch[0]; replacement = ''; mention = 'Invoke-DesktopCases' },
+            @{ name = 'own-source-main-call-loses-a-parameter'; node = $desktopMutationMain[0]; replacement = $desktopMutationMain[0].Extent.Text.Replace(' -Found $found', ''); mention = 'with the parameters' }
+        )
+        foreach ($desktopMutation in $desktopMutations) {
+            $desktopMutationStart = $desktopMutation.node.Extent.StartOffset
+            $desktopMutationLength = $desktopMutation.node.Extent.EndOffset - $desktopMutationStart
+            if ($desktopMutationText.Substring($desktopMutationStart, $desktopMutationLength) -cne $desktopMutation.node.Extent.Text) { $desktopMutationWrong.Add(('{0}: the offsets of the node do not match the text of the file' -f $desktopMutation.name)); continue }
+            $desktopMutationErrors = $null
+            $desktopMutationAst = [System.Management.Automation.Language.Parser]::ParseInput($desktopMutationText.Substring(0, $desktopMutationStart) + $desktopMutation.replacement + $desktopMutationText.Substring($desktopMutationStart + $desktopMutationLength), [ref]$null, [ref]$desktopMutationErrors)
+            $desktopMutationProblems = @(Get-NoDesktopBranchProblems -Ast $desktopMutationAst) -join ' / '
+            if ($desktopMutationErrors.Count -ne 0 -or $desktopMutationProblems -eq '' -or -not $desktopMutationProblems.Contains($desktopMutation.mention)) { $desktopMutationWrong.Add(('{0} (expected 1 or more problems with [{1}], syntax errors {2}): [{3}]' -f $desktopMutation.name, $desktopMutation.mention, $desktopMutationErrors.Count, $desktopMutationProblems)) }
+        }
+    }
+}
+Report -Name 'desktop-only-own-source-mutations' -Ok ($desktopMutationWrong.Count -eq 0) -Detail ("misjudged copies:`n" + ($desktopMutationWrong -join "`n"))
+
+# Ticket 6.14 (D7): the body of Invoke-DesktopCases reads only its parameters and what it assigns. The build does not run it (a window, a screenshot), so the rule is the only check of the move out of the main block.
+$desktopVariableProblems = @(Get-DesktopFunctionVariableProblems -Ast $ownAst)
+Report -Name 'desktop-cases-function-variables' -Ok ($ownErrors.Count -eq 0 -and $desktopVariableProblems.Count -eq 0) -Detail ("parse errors: $($ownErrors.Count); problems:`n" + ($desktopVariableProblems -join "`n"))
+$desktopVariableProbes = @(
+    @{ name = 'reads-outside-variable'; expect = 1; mention = '$temp'; source = 'function Invoke-DesktopCases { param($Root) Join-Path $temp ''x'' }' },
+    @{ name = 'reads-outside-variable-in-string'; expect = 1; mention = '$temp'; source = 'function Invoke-DesktopCases { param($Root) Write-Host "in $temp" }' },
+    @{ name = 'reads-outside-variable-in-script-block'; expect = 1; mention = '$temp'; source = 'function Invoke-DesktopCases { param($Root) Set-X -Geometry { param($Window) $temp } }' },
+    @{ name = 'reads-scoped-variable'; expect = 1; mention = 'script:caseLedger'; source = 'function Invoke-DesktopCases { param($Root) $script:caseLedger.Add(''x'') }' },
+    @{ name = 'own-variables-and-automatic'; expect = 0; mention = ''; source = 'function Invoke-DesktopCases { param([string]$Root, $Found) $x = 1; [int]$y = 2; $a, $b = 1, 2; $z = $Root + $x + $y + $a + $b; Set-X -OnProblem { param($Message) $Found.Add($Message); $_; $PID }; $Found | ForEach-Object { $_ }; foreach ($i in 1..2) { $i }; $true; $false; $null; "$z ${x}" }' },
+    @{ name = 'no-function'; expect = 1; mention = 'Invoke-DesktopCases'; source = 'function Other { param($Root) $Root }' },
+    @{ name = 'two-functions'; expect = 1; mention = 'Invoke-DesktopCases'; source = "function Invoke-DesktopCases { param(`$Root) `$Root }`nfunction Invoke-DesktopCases { param(`$Root) `$Root }" }
+)
+$desktopVariableWrong = New-Object System.Collections.Generic.List[string]
+foreach ($desktopVariableProbe in $desktopVariableProbes) {
+    $desktopVariableErrors = $null
+    $desktopVariableAst = [System.Management.Automation.Language.Parser]::ParseInput($desktopVariableProbe.source, [ref]$null, [ref]$desktopVariableErrors)
+    $desktopVariableText = @(Get-DesktopFunctionVariableProblems -Ast $desktopVariableAst) -join ' / '
+    $desktopVariableOk = $desktopVariableErrors.Count -eq 0 -and $(if ($desktopVariableProbe.expect -eq 0) { $desktopVariableText -eq '' } else { $desktopVariableText -ne '' -and $desktopVariableText.Contains($desktopVariableProbe.mention) })
+    if (-not $desktopVariableOk) { $desktopVariableWrong.Add(('{0} (expected {1}, mention [{2}], syntax errors {3}): [{4}]' -f $desktopVariableProbe.name, $(if ($desktopVariableProbe.expect -eq 0) { '0 problems' } else { '1 or more' }), $desktopVariableProbe.mention, $desktopVariableErrors.Count, $desktopVariableText)) }
+}
+Report -Name 'desktop-cases-function-variables-rule' -Ok ($desktopVariableWrong.Count -eq 0) -Detail ("misjudged sources:`n" + ($desktopVariableWrong -join "`n"))
 
 # --- Parse and single source. ---
 
@@ -1866,55 +2235,7 @@ try {
     $evidenceJsonl = Join-Path $evidenceDir 'measurements.jsonl'
     $found = New-Object System.Collections.Generic.List[string]
     Set-CheckContext -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -OnProblem { param($Message) $found.Add($Message) } -Foreground { [ordered]@{ hwnd = 0; pid = $PID } }
-    if (-not $NoDesktop) {
-        $returned = @(Save-Evidence -Stage 'no-window' -Extra @{ extra = 'x' })
-        $record = Save-Evidence -Stage 'passthru' -Shot 'passthru-shot' -PassThru
-        $rows = @([System.IO.File]::ReadAllLines($evidenceJsonl) | ForEach-Object { $_ | ConvertFrom-Json })
-        $first = $rows[0]
-        $shotOk = if ($null -ne $first.screenshot) { (Test-Path -LiteralPath $first.screenshot) -and $found.Count -eq 0 } else { $found.Count -eq 2 -and $found[0] -like 'no-window: screenshot failed: *' }
-        Report -Name 'save-evidence-record' -Ok ($rows.Count -eq 2 -and $first.stage -ceq 'no-window' -and $first.extra -ceq 'x' -and $first.foreground.pid -eq $PID -and $shotOk -and $first.iconic -eq $false -and $first.visible -eq $false -and $null -eq $first.PSObject.Properties['browserWindowAlive'] -and $null -eq $first.PSObject.Properties['browserWindow'] -and $null -eq $first.PSObject.Properties['geometry']) -Detail ("rows=$($rows.Count) screenshot=$($first.screenshot) problems=" + ($found -join '|'))
-        Report -Name 'save-evidence-passthru' -Ok ($returned.Count -eq 0 -and $null -ne $record -and $record.stage -ceq 'passthru' -and ($null -eq $record.screenshot -or ([string]$record.screenshot).EndsWith('passthru-shot.png'))) -Detail "without: $($returned.Count) value(s); with: $($record.stage) $($record.screenshot)"
-        if ($null -ne $first.screenshot) {
-            Add-Type -AssemblyName System.Drawing
-            $image = [System.Drawing.Image]::FromFile($first.screenshot)
-            try { $shotWidth = $image.Width; $shotHeight = $image.Height } finally { $image.Dispose() }
-            Write-Host ("info: screenshot {0}x{1} ({2})" -f $shotWidth, $shotHeight, $first.screenshot)
-            # Physical pixels (DW-76, DW-120): the display mode from WMI does not depend on this process's DPI awareness, and
-            # the virtual screen covers every monitor, so a DPI-unaware capture at 200% (a quarter) is smaller than it.
-            $modes = @(Get-CimInstance Win32_VideoController | Where-Object { $_.CurrentHorizontalResolution -gt 0 })
-            if ($modes.Count -eq 0) { Write-Host 'info: no display mode from Win32_VideoController; physical size not checked' }
-            else {
-                $modeWidth = ($modes | Measure-Object -Property CurrentHorizontalResolution -Maximum).Maximum
-                $modeHeight = ($modes | Measure-Object -Property CurrentVerticalResolution -Maximum).Maximum
-                Report -Name 'save-evidence-physical-pixels' -Ok ($shotWidth -ge $modeWidth -and $shotHeight -ge $modeHeight) -Detail "screenshot ${shotWidth}x${shotHeight}, display mode ${modeWidth}x${modeHeight}"
-            }
-        }
-        Set-CheckContext -EvidenceDir (Join-Path $temp 'missing-dir') -EvidenceJsonl $evidenceJsonl
-        $found.Clear()
-        Save-Evidence -Stage 'bad-dir'
-        Report -Name 'save-evidence-on-problem' -Ok ($found.Count -eq 1 -and $found[0] -like 'bad-dir: screenshot failed: *') -Detail ($found -join '|')
-
-        # A real window: a minimized form of this process, then the same handle after the form is gone.
-        Add-Type -AssemblyName System.Windows.Forms
-        $geometrySeen = New-Object System.Collections.Generic.List[object]
-        Set-CheckContext -EvidenceDir $evidenceDir -Geometry { param($Window) $geometrySeen.Add($Window); [ordered]@{ left = 7; coversMonitor = $true } }
-        $form = New-Object System.Windows.Forms.Form
-        $form.ShowInTaskbar = $false
-        $form.WindowState = [System.Windows.Forms.FormWindowState]::Minimized
-        $form.Show()
-        [System.Windows.Forms.Application]::DoEvents()
-        $handle = $form.Handle
-        $ownWindowClass = Get-WindowClass -Handle $handle
-        try { $shown = Save-Evidence -Stage 'window' -Window $handle -PassThru }
-        finally { $form.Dispose() }
-        [System.Windows.Forms.Application]::DoEvents()
-        Report -Name 'save-evidence-window' -Ok ($shown.browserWindowAlive -eq $true -and $shown.iconic -eq $true -and $shown.visible -eq $true -and $shown.browserWindow -eq $handle.ToInt64() -and $shown.geometry.left -eq 7 -and $geometrySeen.Count -eq 1 -and [IntPtr]$geometrySeen[0] -eq $handle) -Detail ("alive=$($shown.browserWindowAlive) iconic=$($shown.iconic) visible=$($shown.visible) geometry=$($shown.geometry.left) callback=" + ($geometrySeen -join ','))
-        # Ticket 11.21: Get-WindowClass of the window above (read while it was alive), of no window and of the handle after the window is gone.
-        Report -Name 'window-class-own-window' -Ok ($ownWindowClass -like 'WindowsForms10.*') -Detail "class '$ownWindowClass'"
-        Report -Name 'window-class-zero' -Ok ((Get-WindowClass -Handle ([IntPtr]::Zero)) -ceq '' -and (Get-WindowClass -Handle $handle) -ceq '') -Detail "zero '$(Get-WindowClass -Handle ([IntPtr]::Zero))', gone '$(Get-WindowClass -Handle $handle)'"
-        $gone = Save-Evidence -Stage 'window-gone' -Window $handle -PassThru
-        Report -Name 'save-evidence-window-gone' -Ok ($gone.browserWindowAlive -eq $false -and $gone.iconic -eq $false -and $gone.visible -eq $false) -Detail "alive=$($gone.browserWindowAlive) iconic=$($gone.iconic) visible=$($gone.visible)"
-    }
+    if (-not $NoDesktop) { Invoke-DesktopCases -Root $temp -EvidenceDir $evidenceDir -EvidenceJsonl $evidenceJsonl -Found $found }
 
     # --- Get-MoonlightClientPath (ticket 10.3). ---
 
@@ -2826,6 +3147,17 @@ try {
         })
     $edgeOnlyBothCode = $LASTEXITCODE
     Report -Name 'edge-only-refuses-nodesktop' -Ok ($edgeOnlyBothCode -eq 1 -and @($edgeOnlyBothOut | Where-Object { $_ -like 'CASE *' }).Count -eq 0 -and @($edgeOnlyBothOut | Where-Object { $_ -like 'FAILED: -EdgeOnly and -NoDesktop*' }).Count -eq 1) -Detail "exit $edgeOnlyBothCode, output [$($edgeOnlyBothOut -join ' | ')]"
+    # Ticket 6.14 (AD-22): the refusals of -DesktopOnly, run as a child of this edition. A refused child ends before the whole module is loaded and before any case, so no window shows and no screenshot is taken.
+    # The child prints the line `edition:` and one line of the refusal, with no CASE line, and ends with 1. With all three switches the line is the one of -NoDesktop. The child of -DesktopOnly alone is never started here.
+    $desktopOnlyNoDesktopRun = Get-OwnChildRun -Switches @('-DesktopOnly', '-NoDesktop')
+    $desktopOnlyNoDesktopProblems = @(Get-DesktopOnlyRefusalProblems -Run $desktopOnlyNoDesktopRun -Pattern 'FAILED: -DesktopOnly and -NoDesktop cannot be used together*')
+    Report -Name 'desktop-only-refuses-nodesktop' -Ok ($desktopOnlyNoDesktopProblems.Count -eq 0) -Detail ($desktopOnlyNoDesktopProblems -join '; ')
+    $desktopOnlyEdgeOnlyRun = Get-OwnChildRun -Switches @('-DesktopOnly', '-EdgeOnly')
+    $desktopOnlyEdgeOnlyProblems = @(Get-DesktopOnlyRefusalProblems -Run $desktopOnlyEdgeOnlyRun -Pattern 'FAILED: -DesktopOnly and -EdgeOnly cannot be used together*')
+    Report -Name 'desktop-only-refuses-edgeonly' -Ok ($desktopOnlyEdgeOnlyProblems.Count -eq 0) -Detail ($desktopOnlyEdgeOnlyProblems -join '; ')
+    $desktopOnlyThreeRun = Get-OwnChildRun -Switches @('-DesktopOnly', '-NoDesktop', '-EdgeOnly')
+    $desktopOnlyThreeProblems = @(Get-DesktopOnlyRefusalProblems -Run $desktopOnlyThreeRun -Pattern 'FAILED: -DesktopOnly and -NoDesktop cannot be used together*')
+    Report -Name 'desktop-only-refuses-three-switches' -Ok ($desktopOnlyThreeProblems.Count -eq 0) -Detail ($desktopOnlyThreeProblems -join '; ')
     $noEdgeDir = Join-Path $temp 'no-edge'
     [void](New-Item -ItemType Directory -Path $noEdgeDir -Force)
     $savedProgramFiles = $env:ProgramFiles
