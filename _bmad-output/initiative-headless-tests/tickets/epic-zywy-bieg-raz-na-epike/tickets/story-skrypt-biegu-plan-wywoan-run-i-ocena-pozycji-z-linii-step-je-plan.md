@@ -22,7 +22,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-6.6-1: pozycja check-netflix-dpad#15 ma run bez -EpisodePrompts, więc pierwszy żywy bieg da jej fail not-selected (naprawa w mapie, przed live_run = true).
+      DW-505: pozycja check-netflix-dpad#15 ma run bez -EpisodePrompts, więc pierwszy żywy bieg da jej fail not-selected (naprawa w mapie, przed live_run = true).
     evidence: |-
       Przypadki dpad-step-15-without-episode-prompts i dpad-step-15-with-episode-prompts w tools/live-run.ps1 -SelfTest: STEP 15 NOT-APPLICABLE not-selected w wywołaniu z mapy daje fail not-selected, a wywołanie z -EpisodePrompts -IntroEpisodeId 1 w run daje pass. Wpis w deferred-work.md.
     location: >-
@@ -112,7 +112,7 @@ Wywołanie = tekst `run` z mapy (tożsamość wywołania, porównanie porządkow
 - [x] `tools/live-run.ps1` (`-SelfTest`) -- przypadki z I/O Matrix na fałszywej mapie, fałszywym configu i fałszywych checkach w folderze tymczasowym (`<tmp>\tools\check-fake-*.ps1`, każdy dopisuje swoje argumenty do pliku licznika w `<tmp>` i drukuje linie zależne od argumentów), linie `CASE` przez `Write-CaseResult`, `SELFTEST PASS|FAIL: <n> cases`, kod 0/1. Przypadek preflight czyta wiersz z prawdziwego `tools/live-run.config.json`. Przypadki ujemne reguł: self-test (bez `-BreakRule`) uruchamia siebie jako dziecko z każdym `-BreakRule` i wymaga kodu 1 od każdego (`break-rule-<name>-is-red`); dziecko z `-BreakRule` nie uruchamia tych przypadków. Przypadki `-ShowPlan` na fałszywej mapie (liczby, kod 0, licznik 0) i bez przełączników (kod 2, licznik 0). Folder tymczasowy usunięty w `finally`.
 - [x] `tools/run-all-check-selftests.ps1` -- `Get-SelfTestChecks`: po plikach `check-*` nazwana pozycja `live-run.ps1` (ta sama reguła AST); plik bez przełącznika daje problem: linia `FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter`, kod 1 przy biegu i przy `-List`. Brak pliku: nic. Nagłówek i komentarz.
 - [x] `tools/check-checks-module.ps1` -- przypadki `selftest-runner-named-live-run` (fikstura z `check-a.ps1` i `live-run.ps1` z przełącznikiem: `-List` = `check-a,live-run`, bieg `PASS live-run [5.1]` i `[7]`, kod 0) i `selftest-runner-named-live-run-no-switch` (kod 1 przy biegu i `-List`, linia `FAIL live-run`); `live-run` w `$mustList`. Opis przypadków w nagłówku (`:36`).
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Update z wynikiem (SHA, przypadki self-testu) w DW-432 (decyzja: osobne wywołania, duplikat przyjęty na pierwsze biegi, czas zmierzy pierwszy bieg; `status: open`), DW-436, DW-441, DW-449 (`status: closed`, po wpisach 5 i 6), DW-437 (`-NonInteractive` z configu, wynik tylko z linii; `status: closed`). Nowy wpis `### DW-NEW-6.6-1: Pozycja check-netflix-dpad#15 ma run bez -EpisodePrompts, więc pierwszy żywy bieg da jej fail not-selected.` (severity medium, owner epic-zywy-bieg-raz-na-epike, przed `live_run = true`; naprawa w mapie: osobne `run` z `-EpisodePrompts -IntroEpisodeId <n>` albo `needsPerson`; ten sam typ ryzyka dla przełączników z AD-22: `-SkipShellTop`/`-Targets` `check-home-s10`, `-Phases` `check-browserhost-e2e`, `-NetflixStandIn`/`-MoonlightStandIn` `check-audio-tiles`, gdy check drukuje ich kroki jako `not-selected` w wywołaniu z mapy) i ten sam placeholder w `deferred` planu.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Update z wynikiem (SHA, przypadki self-testu) w DW-432 (decyzja: osobne wywołania, duplikat przyjęty na pierwsze biegi, czas zmierzy pierwszy bieg; `status: open`), DW-436, DW-441, DW-449 (`status: closed`, po wpisach 5 i 6), DW-437 (`-NonInteractive` z configu, wynik tylko z linii; `status: closed`). Nowy wpis `### DW-505: Pozycja check-netflix-dpad#15 ma run bez -EpisodePrompts, więc pierwszy żywy bieg da jej fail not-selected.` (severity medium, owner epic-zywy-bieg-raz-na-epike, przed `live_run = true`; naprawa w mapie: osobne `run` z `-EpisodePrompts -IntroEpisodeId <n>` albo `needsPerson`; ten sam typ ryzyka dla przełączników z AD-22: `-SkipShellTop`/`-Targets` `check-home-s10`, `-Phases` `check-browserhost-e2e`, `-NetflixStandIn`/`-MoonlightStandIn` `check-audio-tiles`, gdy check drukuje ich kroki jako `not-selected` w wywołaniu z mapy) i ten sam placeholder w `deferred` planu.
 
 **Acceptance Criteria:**
 - Given gałąź ze zmianą, when `tools/run-all-check-selftests.ps1 -List` biegnie na prawdziwym `tools/`, then lista zawiera `live-run`, a bieg runnera ma wiersze `PASS live-run [5.1]` i `PASS live-run [7]`.
@@ -120,7 +120,7 @@ Wywołanie = tekst `run` z mapy (tożsamość wywołania, porównanie porządkow
 - Given `tools/live-run.ps1 -SelfTest -BreakRule <name>` dla każdej z trzech reguł, when biegnie, then kod 1 i co najmniej jeden `CASE FAIL` przypadku tej reguły.
 - Given `tools/live-run.ps1 -ShowPlan` na prawdziwej mapie, when biegnie, then kod 0 i linia `PLAN invocations=32 run=31 skip=1 bad=0` (liczby z mapy na bazie gałęzi; inna liczba po zmianie mapy na `master` jest zapisana w planie z powodem), a `PLAN RUN` dla preflight ma `-NonInteractive`.
 - Given wspólny `verify` epiki, when dev kończy, then `dotnet test --filter "Category!=Desktop"` zielone, `tools/check-checks-module.ps1 -NoDesktop` zielone w 5.1 i 7, jedna bramka `GATE PASS` z `MAP covered=33 live-only=252 gap=0` (`covered` nie maleje).
-- Given `deferred-work.md`, when dev kończy, then DW-432, DW-436, DW-437, DW-441, DW-449 mają Update z wynikiem, DW-436, DW-437, DW-441 i DW-449 mają `status: closed`, a `DW-NEW-6.6-1` jest wpisem i pozycją `deferred` planu.
+- Given `deferred-work.md`, when dev kończy, then DW-432, DW-436, DW-437, DW-441, DW-449 mają Update z wynikiem, DW-436, DW-437, DW-441 i DW-449 mają `status: closed`, a `DW-505` jest wpisem i pozycją `deferred` planu.
 
 ## Implementation Notes
 
@@ -132,7 +132,7 @@ Dev 6.6 (bmad-build-auto, trasa `full`), 2026-12-13, ALDER (B760 Pro RS/D4, Wind
 - `tools/live-run.config.json` -- nowy, jeden wiersz: `-NonInteractive` dla `tools/check-netflix-preflight.ps1`.
 - `tools/run-all-check-selftests.ps1` -- `Get-SelfTestChecks` bierze po checkach plik `live-run.ps1` po nazwie (ta sama reguła AST, wspólna funkcja `Test-HasSelfTestSwitch`); `Get-SelfTestProblems`: plik bez przełącznika to linia `FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter`, `SELFTESTS FAIL` i kod 1, także z `-List`. Nagłówek dopisany.
 - `tools/check-checks-module.ps1` -- przypadki `selftest-runner-named-live-run` i `selftest-runner-named-live-run-no-switch`, `live-run` w `$mustList`, opis w nagłówku.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Update w DW-432 (`open`), DW-436, DW-437, DW-441, DW-449 (`closed`) i nowy wpis `DW-NEW-6.6-1`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Update w DW-432 (`open`), DW-436, DW-437, DW-441, DW-449 (`closed`) i nowy wpis `DW-505`.
 
 **Decyzje (auto), 2026-12-13:**
 - `Get-StepFieldProblems` (nazwany w planie) nie jest eksportowany z modułu, a reguła `module-calls-exported` zabrania skryptom wołać nieeksportowanych funkcji. Skrypt woła więc eksportowane `Get-StepLineProblems -Lines @(<linia>) -Steps @(<krok>)`; pusty powód przy `NOT-APPLICABLE` i `COULD-NOT-RUN` skrypt rozpoznaje sam przed tym wywołaniem (to `fail no-reason`, nie `bad-step-line`), bo `Get-StepLineProblems` czyta tryb z modułu. Lista powodów i para „powód → wynik” zostają tylko w module; moduł bez zmian.
@@ -167,8 +167,8 @@ Czerwone testy: brak. Wszystkie pozycje `Live (not-applicable: live checks off)`
 - verdicts: 36 findings — high 0, medium 3, low 16, false 17, maybe-false 0
 - findings:
   - Blind Hunter:
-    - `[low]` `[reject]` znany czerwony `check-netflix-dpad#15` zostaje w mapie, a wpis DW jest otwarty — mapy nie zmienia ten wpis (Never: `tools/coverage-map.json`); naprawa i właściciel są w `DW-NEW-6.6-1`, a bramka ma ten sam warunek (przed `live_run = true`)
-    - `[false]` `[reject]` lista przełączników w `DW-NEW-6.6-1` jest przypuszczeniem — treść jest wprost ze zdania ticketu (AD-22, „Krok trybu, który nie biegnie”) i wpis nazywa ją ryzykiem tego samego typu, nie listą błędów
+    - `[low]` `[reject]` znany czerwony `check-netflix-dpad#15` zostaje w mapie, a wpis DW jest otwarty — mapy nie zmienia ten wpis (Never: `tools/coverage-map.json`); naprawa i właściciel są w `DW-505`, a bramka ma ten sam warunek (przed `live_run = true`)
+    - `[false]` `[reject]` lista przełączników w `DW-505` jest przypuszczeniem — treść jest wprost ze zdania ticketu (AD-22, „Krok trybu, który nie biegnie”) i wpis nazywa ją ryzykiem tego samego typu, nie listą błędów
     - `[medium]` `[patch]` brak self-testu na prawdziwej mapie (bad=0 trzymało się tylko ręcznego `-ShowPlan`) — dopisany przypadek `plan-real-map-has-no-bad-run-and-no-unplanned-item` (0 `bad-run`, każda pozycja `live-only`/`gap` w planie, `desktop:*` poza planem); wspólna przyczyna z wierszem Verification Gap 1 i wierszem Intent Alignment 1
     - `[low]` `[reject]` `Get-LiveRunDefaultInvoker` nie usuwa `__COMPAT_LAYER` — to szew używany dziś tylko z fałszywymi checkami; zmienna dotyczy Edge w żywym biegu (live checks off), a obejście jest do czasu DW-476; pierwszy żywy bieg buduje wpis 17 (zdanie w Open)
     - `[low]` `[reject]` zmiana procesu (`bad-run`, `bad-step-line`) nie ma wpisu poza kodem — trafia do Open handoffu i do Implementation Notes (Epic Lead przekazuje Winstonowi); schemat mapy jest poza zakresem (Never)
@@ -192,11 +192,11 @@ Czerwone testy: brak. Wszystkie pozycje `Live (not-applicable: live checks off)`
     - `[false]` `[reject]` brak linii w jednym wywołaniu ukryty przez `PASS` w innym przy `covered` bez `run` — to wiersz „covered bez run” I/O Matrix („wynik najgorszy z linii tych wywołań”)
     - `[low]` `[patch]` „46 przypadków” a skrypt drukuje inną liczbę — liczba w wpisach DW i w notatkach poprawiana przy Finalize na wydrukowaną (wspólna przyczyna z Blind Hunter 9)
     - `[low]` `[reject]` pozycja `needsPerson` poza planem — to samo co wiersz Edge Case 5
-    - `[false]` `[reject]` `check-netflix-dpad#15` w prawdziwej mapie — zapisane w `DW-NEW-6.6-1` i w `deferred` planu
+    - `[false]` `[reject]` `check-netflix-dpad#15` w prawdziwej mapie — zapisane w `DW-505` i w `deferred` planu
   - Verification Gap:
     - `[medium]` `[patch]` prawdziwa mapa nie biegnie przez parser i plan w żadnym teście — jak wiersz Blind Hunter 3 (przypadek na prawdziwej mapie)
     - `[low]` `[patch]` odrzucenie innej wersji schematu configu nie ma przypadku — przypadek `map-and-config-of-another-schema-are-refused` (config schemaVersion 2 rzuca)
-    - `[false]` `[reject]` uwaga: `#15` pinuje reguła, nie wiersz prawdziwej mapy — śledzone w `DW-NEW-6.6-1`
+    - `[false]` `[reject]` uwaga: `#15` pinuje reguła, nie wiersz prawdziwej mapy — śledzone w `DW-505`
     - `[low]` `[reject]` uwaga: przypadek `selftest-runner-named-live-run` zależy od liczby checków fiksutry — taki sam wzorzec mają istniejące przypadki `selftest-runner-*`
   - Intent Alignment Auditor:
     - `[medium]` `[patch]` oczekiwanie ticketu żyje przy prawdziwej mapie, a przypadki ćwiczą tylko fałszywe — jak wiersz Blind Hunter 3
@@ -269,11 +269,11 @@ Dev (bmad-build-auto, trasa `full`), 2026-12-13, ALDER (B760 Pro RS/D4, Windows 
 - `tools/live-run.ps1`, `tools/live-run/plan.ps1`, `tools/live-run.config.json` -- nowe.
 - `tools/run-all-check-selftests.ps1` -- nazwana pozycja `live-run`, `Get-SelfTestProblems`.
 - `tools/check-checks-module.ps1` -- przypadki `selftest-runner-named-live-run*`, `live-run` w `$mustList`.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Update w DW-432 (`open`), DW-436, DW-437, DW-441, DW-449 (`closed`), nowy `DW-NEW-6.6-1`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Update w DW-432 (`open`), DW-436, DW-437, DW-441, DW-449 (`closed`), nowy `DW-505`.
 - Commity: `734b2baa` (kod), `22e82d1a` (DW, plan), `b6164084` (`gap` w planie), `20e79ef8` (łatki review), `c0adce06` (DW cytują ostatni commit kodu).
 
-**Review (4 soczewki, 36 znalezisk: high 0, medium 3, low 16, false 17):** łatki zastosowane: 5 wpisów po zgrupowaniu, medium 1 i low 4 (prawdziwa mapa w self-teście; słownik porządkowy wywołań; pusty element `add`; schemat mapy i configu; SHA i liczba przypadków w DW). Odroczone: 0 nowych (`DW-NEW-6.6-1` jest z planu: medium, `deferred` planu). Odrzucone: 20 `false` i `low` z powodem w `## Review Triage Log` (m.in. `__COMPAT_LAYER` w szwie: żywy bieg buduje wpis 17; komunikat kodu 2 i `-List` z linią `FAIL`: wymóg ticketu).
+**Review (4 soczewki, 36 znalezisk: high 0, medium 3, low 16, false 17):** łatki zastosowane: 5 wpisów po zgrupowaniu, medium 1 i low 4 (prawdziwa mapa w self-teście; słownik porządkowy wywołań; pusty element `add`; schemat mapy i configu; SHA i liczba przypadków w DW). Odroczone: 0 nowych (`DW-505` jest z planu: medium, `deferred` planu). Odrzucone: 20 `false` i `low` z powodem w `## Review Triage Log` (m.in. `__COMPAT_LAYER` w szwie: żywy bieg buduje wpis 17; komunikat kodu 2 i `-List` z linią `FAIL`: wymóg ticketu).
 
 **Rekomendacja review niezależnego:** `followup_review_recommended: false` (pierwszy przebieg: 0 łatek `high`, 1 wpis `medium` załatany).
 
-**Ryzyka:** (1) pierwszy żywy bieg da `fail not-selected` pozycji `check-netflix-dpad#15` (DW-NEW-6.6-1; naprawa w mapie). (2) Szew domyślny nie usuwa `__COMPAT_LAYER` (DW-476); wpis 17 ma to uwzględnić. (3) `bad-step-line` i `bad-run` są poza AD-22: Epic Lead przekazuje Winstonowi. (4) Gałąź worktree ma nazwę `worktree/molten-lotus`, nie `ticket/6.6-...` (zmiana nazwy to sprawa Epic Leada).
+**Ryzyka:** (1) pierwszy żywy bieg da `fail not-selected` pozycji `check-netflix-dpad#15` (DW-505; naprawa w mapie). (2) Szew domyślny nie usuwa `__COMPAT_LAYER` (DW-476); wpis 17 ma to uwzględnić. (3) `bad-step-line` i `bad-run` są poza AD-22: Epic Lead przekazuje Winstonowi. (4) Gałąź worktree ma nazwę `worktree/molten-lotus`, nie `ticket/6.6-...` (zmiana nazwy to sprawa Epic Leada).

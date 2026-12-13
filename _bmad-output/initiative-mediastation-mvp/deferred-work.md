@@ -5341,7 +5341,7 @@ reason: Test sprawdza zegar sztuczny, ale jego ostatnia asercja ogranicza czas �
 owner: backlog
 status: open
 
-### DW-NEW-6.6-1: Pozycja `check-netflix-dpad#15` ma `run` bez `-EpisodePrompts`, więc pierwszy żywy bieg da jej `fail not-selected`.
+### DW-505: Pozycja `check-netflix-dpad#15` ma `run` bez `-EpisodePrompts`, więc pierwszy żywy bieg da jej `fail not-selected`.
 origin: Dev 6.6, 2026-12-13 (auto), Plan 6.6; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/coverage-map.json` (pozycja `check-netflix-dpad#15`, `run` `tools/check-netflix-dpad.ps1`), `tools/live-run/plan.ps1` (`Get-LiveRunStepVerdict`, powód `not-selected`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-plan-wywoan-run-i-ocena-pozycji-z-linii-step-je-plan.md` (I/O Matrix, wiersz „Krok 15 dpad bez `-EpisodePrompts`”)
