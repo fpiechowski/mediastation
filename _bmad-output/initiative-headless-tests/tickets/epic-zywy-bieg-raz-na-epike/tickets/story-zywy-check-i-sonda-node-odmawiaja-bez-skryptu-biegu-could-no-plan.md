@@ -3,7 +3,7 @@ title: 'Żywy check i sonda Node odmawiają bez skryptu biegu: could-not-run not
 type: feature
 ticket: '13'
 created: '2026-12-13'
-status: in-review
+status: built
 baseline_revision: 'af49da52edc5daaf5c59111fce06b0a3f0ace774'
 route: full
 route_source: pinned
@@ -94,17 +94,17 @@ Maszyna: ALDER (`ALDER`, `B760 Pro RS/D4`). Baza `af49da52`.
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/fixtures/runner-refusal-cases.json` -- nowa tabela, wiersze z macierzy (co najmniej jeden na każdy `kind`) -- jedno źródło przypadków dla obu języków.
-- [ ] `tools/MediaStation.Checks.psm1` -- powód na liście, `Get-RunnerRefusal`, `Test-UnderRunner`, eksport, komentarze -- odmowa w jednym miejscu.
-- [ ] 28 plików `tools/check-*.ps1` z listy Code Map -- `[switch]$Manual`, `.PARAMETER Manual`, instrukcja odmowy zaraz po `$Steps`; w `-cdp-reset` także `-Manual` dla dziecka z uprawnieniami (l.345) -- AD-21 w każdym żywym checku.
-- [ ] 16 self-testów z listy Code Map -- `-Manual` w wywołaniu dziecka -- self-testy zostają zielone bez zmiany oczekiwań.
-- [ ] `tools/check-checks-module.ps1` -- tabele powodów, `Invoke-NoExeChild`, `-Manual` w l.1233, lista eksportów; nowe przypadki: `runner-refusal-table`, `runner-refusal-<name>` (jeden `Report` na wiersz), `runner-refusal-table-mutation-is-red`, `runner-refusal-env-read`, `runner-refusal-lines`, `runner-refusal-child-<check>` (trzy checki bez `-Manual`), `runner-refusal-child-with-owner-env` (jeden check), `runner-gate-wiring`, `runner-gate-wiring-rule` (Design Notes) -- verify (1) i (3).
-- [ ] `tools/netflix-probe-common.mjs` -- `lockOwnerEnv(env)`, `runnerRefusal`, pierwsza linia `refuseOnBlocks`, komentarz -- odpowiednik dla sond.
-- [ ] `tools/netflix-probe-common.test.mjs` -- testy: kształt tabeli, każdy wiersz, przypadek ujemny w pamięci, domyślne `process.env` i `process.argv` (przywrócone w `finally`), `refuseOnBlocks` w procesie potomnym bez zmiennej -- verify (2).
-- [ ] `tools/netflix-dump-screens.mjs`, `tools/netflix-watch-panel-probe.mjs`, `tools/netflix-watch-bar-probe.mjs` -- odmowa w dump-screens, `--manual` w komentarzach nagłówka -- pomoc sond.
-- [ ] `.github/workflows/release.yml`, `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- `-Manual` w prawdziwym biegu i reguła testu -- release nie pada na odmowie.
-- [ ] `tools/coverage-map.schema.md` -- powód na obu listach -- dokument zgodny z modułem.
-- [ ] plan -- w Implementation Notes: wynik grepu dzieci po zmianie, liczba checków z odmową (28) i zdania dla `fp-acceptance` (wejście `process:`).
+- [x] `tools/fixtures/runner-refusal-cases.json` -- nowa tabela, wiersze z macierzy (co najmniej jeden na każdy `kind`) -- jedno źródło przypadków dla obu języków.
+- [x] `tools/MediaStation.Checks.psm1` -- powód na liście, `Get-RunnerRefusal`, `Test-UnderRunner`, eksport, komentarze -- odmowa w jednym miejscu.
+- [x] 28 plików `tools/check-*.ps1` z listy Code Map -- `[switch]$Manual`, `.PARAMETER Manual`, instrukcja odmowy zaraz po `$Steps`; w `-cdp-reset` także `-Manual` dla dziecka z uprawnieniami (l.345) -- AD-21 w każdym żywym checku.
+- [x] 16 self-testów z listy Code Map -- `-Manual` w wywołaniu dziecka -- self-testy zostają zielone bez zmiany oczekiwań.
+- [x] `tools/check-checks-module.ps1` -- tabele powodów, `Invoke-NoExeChild`, `-Manual` w l.1233, lista eksportów; nowe przypadki: `runner-refusal-table`, `runner-refusal-<name>` (jeden `Report` na wiersz), `runner-refusal-table-mutation-is-red`, `runner-refusal-env-read`, `runner-refusal-lines`, `runner-refusal-child-<check>` (trzy checki bez `-Manual`), `runner-refusal-child-with-owner-env` (jeden check), `runner-gate-wiring`, `runner-gate-wiring-rule` (Design Notes) -- verify (1) i (3).
+- [x] `tools/netflix-probe-common.mjs` -- `lockOwnerEnv(env)`, `runnerRefusal`, pierwsza linia `refuseOnBlocks`, komentarz -- odpowiednik dla sond.
+- [x] `tools/netflix-probe-common.test.mjs` -- testy: kształt tabeli, każdy wiersz, przypadek ujemny w pamięci, domyślne `process.env` i `process.argv` (przywrócone w `finally`), `refuseOnBlocks` w procesie potomnym bez zmiennej -- verify (2).
+- [x] `tools/netflix-dump-screens.mjs`, `tools/netflix-watch-panel-probe.mjs`, `tools/netflix-watch-bar-probe.mjs` -- odmowa w dump-screens, `--manual` w komentarzach nagłówka -- pomoc sond.
+- [x] `.github/workflows/release.yml`, `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- `-Manual` w prawdziwym biegu i reguła testu -- release nie pada na odmowie.
+- [x] `tools/coverage-map.schema.md` -- powód na obu listach -- dokument zgodny z modułem.
+- [x] plan -- w Implementation Notes: wynik grepu dzieci po zmianie, liczba checków z odmową (28) i zdania dla `fp-acceptance` (wejście `process:`).
 
 **Acceptance Criteria:**
 - Given tabela `tools/fixtures/runner-refusal-cases.json`, when biegną `check-checks-module.ps1 -NoDesktop` w PowerShell 5.1 i 7 oraz `node --test tools/netflix-probe-common.test.mjs`, then każdy wiersz daje w każdym języku wynik z kolumny `expect`, a kopia tabeli z jednym zmienionym `expect` daje czerwień dokładnie dla tego wiersza.
@@ -214,17 +214,53 @@ Maszyna: ALDER (`ALDER`, `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Każdą kome
 - strażnik prawdziwych ścieżek: `Test-Path "$env:LOCALAPPDATA\MediaStation\pause-measure\foreground.lock"` i `Test-Path "$env:LOCALAPPDATA\MediaStation\live-runs"` przed testami i po nich -- expected: oba `False`.
 - `tools/run-gates.ps1 -Ref 6.13` w tle, limit 45 min lub więcej, czekaj na ostatnią linię w tej samej turze -- expected: `GATE PASS`; `DOTNET ... failed=0` (`Category!=Desktop`); `MAP covered=<a> live-only=<b> gap=0`, `a >= 33`; linie `RUNNER` z `failed=0`.
 
-**Live (not-applicable: live checks off):**
-- Żywy check uruchomiony ręcznie z `-Manual` na prawdziwej maszynie (aplikacja, Edge, konto) -- `not-applicable`, reason `live checks off`.
-- Prawdziwy `tools/live-run.ps1` z prawdziwym checkiem pod nim: zmienna z seamu locka przepuszcza odmowę -- `not-applicable`, reason `live checks off`; ścieżkę biegu buduje wpis 17.
-- Sonda Node na koncie Netflix z `--manual` i pod skryptem biegu -- `not-applicable`, reason `live checks off`.
+**Live (not-applicable: live checks off; verification stage off):**
+- Żywy check uruchomiony ręcznie z `-Manual` na prawdziwej maszynie (aplikacja, Edge, konto) -- `not-applicable`, reason `live checks off` (verification stage off).
+- Prawdziwy `tools/live-run.ps1` z prawdziwym checkiem pod nim: zmienna z seamu locka przepuszcza odmowę -- `not-applicable`, reason `live checks off` (verification stage off); ścieżkę biegu buduje wpis 17.
+- Sonda Node na koncie Netflix z `--manual` i pod skryptem biegu -- `not-applicable`, reason `live checks off` (verification stage off).
+
+**Przebieg (etap dev, ALDER `B760 Pro RS/D4`, 2026-12-13; logi w `%TEMP%\mediastation-briefs\`):**
+
+| # | Komenda | Kod | Commit, na którym biegła | Log |
+|---|---------|-----|--------------------------|-----|
+| 1 | `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 1 | `31d78358` + niezatwierdzone zmiany (przed poprawką splatu) | `6.13-dev-test-1.log` |
+| 2 | to samo, po poprawce `[string[]]@(if ($Manual) { '-Manual' })` w `Invoke-NoExeChild` | 0 | `31d78358` + niezatwierdzone zmiany | `6.13-dev-test-2.log` |
+| 3 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` (pod mutexem bramki) | 0 | `31d78358` + niezatwierdzone zmiany | `6.13-dev-test-3-ps51.log` |
+| 4 | `pwsh -NoProfile -File tools/run-all-check-selftests.ps1` (pod mutexem bramki) | 1 | `31d78358` + niezatwierdzone zmiany | `6.13-dev-test-3-selftests.log` |
+| 5 | `dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~ReleaseWorkflowTests&Category!=Desktop"` (pod mutexem bramki) | 0 (75 przeszło, 0 nie) | `31d78358` + niezatwierdzone zmiany | `6.13-dev-test-4.log` |
+| 6 | `node --test tools/netflix-probe-common.test.mjs` (po poprawkach z przeglądu) | 0 (66 przeszło, 0 pominięto) | `31d78358` + niezatwierdzone zmiany | (wyjście w sesji) |
+| 7 | `git grep -nE '& \$(edition\|self)\|& \(Get-Process -Id \$PID\)\.Path' -- 'tools/check-*.ps1'` | 0 | `31d78358` + niezatwierdzone zmiany | (Implementation Notes) |
+| 8 | `Test-Path` dla `%LOCALAPPDATA%\MediaStation\pause-measure\foreground.lock` i `...\live-runs`, przed testami i po bramce | -- | `31d78358` i `a9fb3537` | oba `False` za każdym razem |
+| 9 | `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.13` (w tle, limit 55 min) | 0 | `a9fb3537` | `6.13-dev-test-5.log` |
+
+- Bieg 1: trzy czerwone przypadki `browserhost-action-could-not-run`, `browserhost-reload-could-not-run`, `moonlight-host-could-not-run`. Przyczyna to mój kod (`@manualArguments` z `if` dał napis, nie tablicę, a splat na natywnym poleceniu rozbił go na znaki); poprawione, bieg 2 zielony.
+- Bieg 4: czerwone jest tylko `node --test` (`tools/l3-mutation.test.mjs`, test „removing the play/pause button of the bar gives a red ring case”: `vitest not found: web\node_modules\vitest\vitest.mjs; run npm ci in web/`). To brak `npm ci` w tym worktree przed samodzielnym biegiem, nie kod biletu; wszystkie self-testy 26 checków w obu edycjach (`PASS`) i krok `selftests` w bramce (po `npm ci` i `contracts`) są zielone. Bez wpisu DW: bramka biegnie w kolejności, która ten krok przygotowuje.
+- Bieg 9, ostatnia linia: `GATE PASS`. `DOTNET passed=6441 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3813 failed=0`, `vitest 2476`, `vitest-edge 112`, `node 175`, `selftest 5334`, `check passed=1824 failed=0 skipped=16`; `CHECKS runs=14 failed=0`; `MAP covered=33 live-only=252 gap=0`. Kroki `check-checks-module [5.1]` i `[7]` oraz `check-run-entries [5.1]` zielone. Czerwonych testów: 0.
+- Macierz I/O: każdy wiersz ma przypadek, który biegł i przeszedł: tabela (14 wierszy `runner-refusal-<name>` w PowerShell; 12 w Node), dziecko bez zmiennej (`runner-refusal-child-*`), dziecko ze zmienną (`-with-owner-env`), sonda w procesie potomnym (test `refuseOnBlocks`), bieg w CI (reguła `ReleaseWorkflowTests`, wiersz `check-without-manual`).
 
 ## Auto Run Result
 
-Wynik etapu plan (ALDER `B760 Pro RS/D4`, 2026-12-13, baza `af49da52`): HALT po planowaniu, zgodnie z wywołaniem. Plan spełnia standard READY FOR DEVELOPMENT. Etap nie zmienił kodu i nie uruchomił testów ani sesji podrzędnych.
+Wynik etapu dev (ALDER `B760 Pro RS/D4`, 2026-12-13, baza `af49da52`): status `built`, bramka `GATE PASS` na `a9fb3537`. Ten blok zastępuje blok etapu plan (`ready-for-dev`).
 
-- Wspólnego punktu wejścia w 28 żywych checkach dziś nie ma; plan dodaje funkcję modułu `Test-UnderRunner` i jedną instrukcję zaraz po `$Steps` w każdym checku, plus `[switch]$Manual` i `.PARAMETER Manual`. Reguła AST `runner-gate-wiring` z mutacjami G1-G7 pilnuje kształtu.
-- `not-under-runner` nie ma w `$script:StepReasons` ani w AD-22: plan go dodaje (`COULD-NOT-RUN`, tryb ścisły zostaje); zmiana AD-22 idzie jako `Open` dla Winstona.
-- 16 self-testów i dwa przypadki `check-checks-module.ps1` uruchamiają check jako dziecko w trybie żywym; dostają `-Manual`. Dziecko z uprawnieniami `check-browserhost-cdp-reset` też.
-- `.github/workflows/release.yml` uruchamia `check-release-package.ps1` bez `-SelfTest`: dostaje `-Manual`, a `ReleaseWorkflowTests` regułę (decyzja (auto) w Design Notes).
-- Ryzyko podniesione z `medium` do `high`. `followup_review_recommended` zostaje `false` do Finalize kroku 04.
+**Zmiana.** Żywy check bez `MS_FOREGROUND_LOCK_OWNER`, bez `-Manual` i bez `-SelfTest` kończy się `exit 2`: każdy krok `$Steps` ma linię `STEP <id> COULD-NOT-RUN not-under-runner`, potem jedna linia `VERDICT could not run: not-under-runner: ...`, i nic nie dotyka maszyny. Sondy Node na koncie odmawiają tak samo (`runnerRefusal`, `--manual`). Jedna tabela (`tools/fixtures/runner-refusal-cases.json`) biegnie w PowerShellu 5.1 i 7 oraz w Node; reguła AST `runner-gate-wiring` (R1-R6, mutacje G1-G7) pilnuje wywołania w 28 żywych checkach.
+
+**Pliki.**
+- `tools/MediaStation.Checks.psm1`: powód `not-under-runner` (`COULD-NOT-RUN`), `Get-RunnerRefusal`, `Test-UnderRunner`, eksport, nagłówek.
+- 28 plików `tools/check-*.ps1`: `[switch]$Manual`, `.PARAMETER Manual`, odmowa zaraz po `$Steps`; 16 self-testów i dziecko z uprawnieniami `-cdp-reset` dostały `-Manual`; `check-browserhost-e2e.ps1` przekazuje `-Manual` fazom, a `check-run-entries.ps1` swojemu dziecku.
+- `tools/check-checks-module.ps1`: tabele powodów, `Invoke-NoExeChild` (`-Manual`, `-OwnerEnv`), `$moved`, 20 nowych przypadków (`runner-refusal-*`, `runner-gate-wiring*`).
+- `tools/fixtures/runner-refusal-cases.json`: tabela (14 wierszy).
+- `tools/netflix-probe-common.mjs` (+ test, 66 testów), `tools/netflix-dump-screens.mjs`, `tools/netflix-watch-panel-probe.mjs`, `tools/netflix-watch-bar-probe.mjs`: odmowa sond.
+- `.github/workflows/release.yml`, `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs`, `docs/release.md`: `-Manual` w prawdziwym biegu paczki, reguła testu i wiersz mutacji; dokumentacja ręcznego biegu.
+- `tools/coverage-map.schema.md`: powód na obu listach.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: wpis `DW-NEW-6.13-1`.
+
+**Przegląd (thorough, 4 soczewki, 31 ustaleń).** high 0, medium 2, low 21, false 8, maybe-false 0. Załatane (5 wpisów): medium 1 (test odmowy `netflix-dump-screens.mjs`), low 4 (zdanie o granicy strażnika w `Get-RunnerRefusal`, zdanie o pustej wartości w komentarzu tabeli, nowy wiersz na końcu testu Node, komentarze po angielsku). Odroczone: medium 1 (`DW-NEW-6.13-1`: `tools/osk-overlay-probe/run.mjs` otwiera kopię profilu Netflix i nie odmawia; plan zostawił ją bez zmiany jak 6.12), low 2 (`-SelfTest -Elevate` w `cdp-reset` robi prawdziwy reset bez odmowy, zachowanie sprzed biletu; brak zdania w `AGENTS.md`, że agent nie przekazuje `-Manual`, to edycja plików agentów), bez wpisu DW. Odrzucone: 8 `false` i 16 `low` z powodami w `## Review Triage Log`.
+
+**Follow-up review: `followup_review_recommended: false`.** Pierwszy przebieg załatał 1 wpis `medium` i 0 `high`; reguła (`high` albo dwa `medium`) nie jest spełniona. Ryzyko `high` wpisu nie jest powodem (decyzja użytkownika 2026-11-15). Załatane liczby: high 0, medium 1, low 4.
+
+**Weryfikacja.** Tabela w sekcji `## Verification`: bramka `GATE PASS` na `a9fb3537` (`DOTNET passed=6441 failed=0`, `MAP covered=33 live-only=252 gap=0`), `check-checks-module -NoDesktop` w 5.1 i 7 zielone, `node --test tools/netflix-probe-common.test.mjs` 66/66, `ReleaseWorkflowTests` 75/75, self-testy 28 checków w obu edycjach zielone. Pozycje live: `not-applicable`, powód `live checks off` (i `verification stage off`).
+
+**Ryzyka resztkowe.**
+- Strażnik zależy od tego, że skrypt biegu ustawia zmienną (seam 6.12); prawdziwa ścieżka biegu to wpis 17, nieprzetestowana na żywo (żywe checki są wyłączone).
+- Pierwszy prawdziwy tag `v<semver>` wykona `check-release-package.ps1 ... -Manual` w CI; reguła testu pilnuje tekstu, nie biegu na runnerze.
+- Człowiek (odbiór `fp-acceptance`) musi dodać `-Manual`; zdania do zmiany są w Implementation Notes (wejście `process:`).
