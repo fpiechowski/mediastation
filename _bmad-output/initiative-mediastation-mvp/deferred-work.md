@@ -5227,7 +5227,8 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: medium
 reason: AD-22 daje `lock` dla `foreground.lock`, `busy` dla zasobu w użyciu, `not-selected` dla części, której parametry wywołania nie wybrały, `no-profile` dla braku `profiles\netflix` do kopii. 6.22 używa tych kodów też dla: okna, które nie wróciło na wierzch po akcji produktu (F4/F5), luk produktu albo czasu (okno nie na wierzchu, minięty czas OK, brak trafienia), faktu biegu (brak cichego podniesienia shella) i konta z za małą liczbą profili. Taki STEP nie jest FAIL, a Lead czyta go jako stan maszyny i powtarza bieg; regres produktu może się za nim schować. Plan 6.22 (Open) już proponuje Winstonowi `no-content` i `foreground-refused`. Naprawa: decyzja AD-22 o nowych kodach (np. `no-content`, `foreground-refused`, kod czasu, osobny kod dla konta z jednym profilem) albo FAIL dla luk, które są zadaniem produktu; potem zmiana mapowań w wymienionych miejscach i przypadki self-testów.
 owner: epic-zywy-bieg-raz-na-epike
-status: open
+status: done 2026-12-13
+Update 2026-12-13 (auto), Dev (ticket 6.23), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-22 ma teraz jeden wynik na powód i trzy nowe powody (`no-content`, `foreground-refused`, `no-build`); `Get-StepReasonResult` w module daje wynik powodu, a `Get-StepFieldProblems` odrzuca parę spoza dwóch list. Tabela „tekst → para” jest w planie 6.23 (Design Notes): konto bez treści (brama z za małą liczbą kafelków, brak karty postępu, przycisk pominięcia, luki odcinka) → `NOT-APPLICABLE no-content`; okno, którego system nie oddał checkowi (F1, F4, F5, M1, części 6c, F4, F5) → `COULD-NOT-RUN foreground-refused`; luki produktu albo czasu (okno nie na wierzchu, minięty czas OK, brak trafienia w action i reload, `-NoSilentShellRaise`, dpad 15 bez API odtwarzacza, dpad 17) → `FAIL`. Nowa reguła `reason-stop-wiring` pilnuje stopów `no-build`, `no-hardware:edge` i `no-hardware:moonlight-client`.
 
 ### DW-496: Krok zatrzymany jako NOT-APPLICABLE daje krokom po nim COULD-NOT-RUN z tym samym powodem
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5236,7 +5237,8 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: low
 reason: Stop z tekstem „the gate has 2 tiles, so ...”, „no title with N s left” albo „a skip or next-episode button is showing” daje krokowi w toku NOT-APPLICABLE, a `Write-UnfinishedSteps` daje każdemu następnemu krokowi COULD-NOT-RUN z tym samym powodem (self-test playback: `'1' = 'NOT-APPLICABLE no-profile'`, reszta `COULD-NOT-RUN no-profile`). COULD-NOT-RUN znaczy „spróbuj jeszcze raz”, a konto z dwoma profilami nie da trzeciego kafelka. Naprawa: `Write-UnfinishedSteps -Result` (NOT-APPLICABLE, gdy wiersz stopu jest NOT-APPLICABLE) albo wywołujący przekazuje wynik wiersza.
 owner: epic-zywy-bieg-raz-na-epike
-status: open
+status: done 2026-12-13
+Update 2026-12-13 (auto), Dev (ticket 6.23), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `Write-UnfinishedSteps` bierze wynik kroków po stopie z `Get-StepReasonResult` powodu stopu: `no-content` daje `NOT-APPLICABLE`, a `foreground-refused`, `no-build` i zasoby `COULD-NOT-RUN`; bez powodu `FAIL`; `not-selected` rzuca. Lokalne writery checków (moonlight-host, supervise, home-s10, native-tracer, foreground-report, hotfix-driver, e2e) biorą wynik z tej samej funkcji.
 
 ### DW-497: `Write-StepResult` rzuca wyjątek zamiast pisać FAIL, gdy dynamiczny NOT-APPLICABLE albo COULD-NOT-RUN nie ma powodu
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5246,6 +5248,7 @@ severity: medium
 reason: Spis AST 6.22 i reguła `stop-reason-copies` (po przeglądzie także dla COULD-NOT-RUN) łapią tylko stałe wyniki. Gdy wynik pochodzi ze słownika, a słownik powodów nie ma klucza, tryb ścisły rzuca wyjątek pod koniec biegu: linie STEP urwane, brak VERDICT, exit 1. Opis w module mówi „pisze FAIL”. Tylko `check-supervise.ps1` zamienia taki wynik na FAIL ręcznie. Naprawa: jedna funkcja modułu, która zamienia NA/CNR bez powodu na FAIL przed `Write-StepResult`, używana we wszystkich `Write-RunSteps`, albo `try/catch` z linią FAIL i komunikatem.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-13 (auto), Dev (ticket 6.23), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zostaje otwarte. Para (powód → wynik) dodaje drugą ścieżkę wyjątku: dynamiczny NOT-APPLICABLE albo COULD-NOT-RUN z powodem o innym wyniku też rzuca w trybie ścisłym. Spis AST (`NO-REASON`, `BAD-PAIR`) łapie tylko stałe wyniki; wyniki ze słowników łapią tylko self-testy checków (pause, supervise, home-s10 i inne zamieniają taki wynik na `FAIL` albo biorą go z `Get-StepReasonResult`).
 
 ### DW-498: Luki testów trybu ścisłego: prawdziwe teksty stopów, krok 14 supervise, catch instalacji audio-tiles, teksty preflightu e2e
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5255,6 +5258,7 @@ severity: low
 reason: Przy wyłączonych żywych checkach self-testy są jedynym dowodem. Zmiana jednego słowa w tekście `Stop-NotApplicable` (np. `the gate has $tileCount tile` w `check-netflix-dpad/steps-01-02-start-gate.ps1`, M1 w `moonlight-ui.ps1`, F4/F5 w `foreground.ps1`, `no title with $RoomSeconds s left` w pause) po cichu zmienia NOT-APPLICABLE/COULD-NOT-RUN na FAIL; żaden test nie puszcza prawdziwych tekstów przez `Get-StopReason`. To samo dla kopii powodu kroku 12 na krok 14, warunku catch w audio-tiles i tekstów preflightu e2e. Naprawa: przypadek AST, który zbiera argumenty `Stop-NotApplicable`/`$preflight.Add`, wstawia próbki za zmienne i sprawdza wynik `Get-StopReason`/`Test-PreflightBusy`; wybór `$h2Code` jako czysta funkcja z przypadkami; reguła wiązania dla catch audio-tiles; `busy-stop-wiring` zgłasza stop z tekstem w zmiennej bez `-StepReason`.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+Update 2026-12-13 (auto), Dev (ticket 6.23), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięta część: prawdziwe teksty nowych wierszy `Get-StopReason` (`MediaStation.exe not found`, `msedge.exe not found`, `Moonlight.exe not found`, `no moonlight entry`, `elevation refused`, `expected one MediaStation process, found N`) są w przypadku `get-stop-reason-table` z tekstami dodatnimi i ujemnymi, a stopy checków pilnuje `reason-stop-wiring`. Zostają: `$h2Code` w supervise, catch instalacji audio-tiles, teksty preflightu e2e (`Get-PreflightStepReason` ma przypadki na kopiach tekstów), stop z tekstem w zmiennej.
 
 ### DW-499: Stopy środowiska i sprzętu (brak builda, brak klienta Moonlight, cdp-reset, `-InjectHome` z edge) dają FAIL każdego kroku
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5263,7 +5267,8 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: low
 reason: Reguła 6.22 „brak pasującego powodu → FAIL” daje FAIL każdego kroku, gdy maszyna nie ma builda, klienta Moonlight albo gdy dwa MediaStation działają (cdp-reset nie ma w ogóle ścieżki z powodem). Exit 2 i `VERDICT could not run` zostają (decyzja 6.2), ale w danych STEP to wygląda jak regres produktu. Plan 6.22 (Open) proponuje Winstonowi `no-hardware:moonlight-client`, `no-hardware:edge` i powód dla braku builda. Naprawa: po decyzji AD-22 dodać te powody; w cdp-reset `-StepReason 'busy'` dla `found 2`; w home-s10 `needs-person` albo `not-selected` dla odrzuconej kombinacji parametrów.
 owner: epic-zywy-bieg-raz-na-epike
-status: open
+status: done 2026-12-13
+Update 2026-12-13 (auto), Dev (ticket 6.23), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): stopy `MediaStation.exe not found` dają `COULD-NOT-RUN no-build`, `msedge.exe not found` i `Edge is not installed` dają `NOT-APPLICABLE no-hardware:edge`, brak klienta Moonlight daje `NOT-APPLICABLE no-hardware:moonlight-client` (też home-s10 bez klienta i bez `-MoonlightHost`); cdp-reset: dwa procesy MediaStation dają `COULD-NOT-RUN busy`, odmowa UAC `NOT-APPLICABLE needs-person`; home-s10: odmowa `-InjectHome` nad edge daje `NOT-APPLICABLE needs-person`. Reguła `reason-stop-wiring` pilnuje tekstów stopów.
 
 ### DW-493: Dwa zawieszone kroki bramki (`selftests` i `dotnet-test`) kończą bramkę po ok. 62,1 min na runnerze GitHub, czyli po limicie joba (60 min); bez budżetu całej bramki nie ma raportu ani `GATE FAIL` w tym przypadku.
 origin: Dev backlog-37, 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
