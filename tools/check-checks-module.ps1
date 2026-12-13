@@ -3035,7 +3035,11 @@ function Get-ReasonStopProblems {
         if ($text -cmatch 'MediaStation\.exe not found') { $expected = 'no-build' }
         elseif ($text -cmatch 'msedge\.exe not found|Edge is not installed') { $expected = 'no-hardware:edge' }
         elseif ($text -cmatch 'Moonlight\.exe not found|no moonlight entry|Moonlight client was not found') { $expected = 'no-hardware:moonlight-client' }
-        if ($expected.Length -gt 0 -and $given -cnotcontains $expected) { $problems.Add("${Label}:$($stop.Extent.StartLineNumber): a stop for a missing build or hardware has the reason '$($given -join ',')', expected '$expected'") }
+        elseif ($text -cmatch 'elevation refused') { $expected = 'needs-person' }
+        elseif ($text -cmatch 'expected one MediaStation process') { $expected = 'busy' }
+        # The process count stop gives `busy` only for two processes or more, so its reason is an expression that names `busy`; the other reasons are constants.
+        $hasExpected = ($given -ccontains $expected) -or ($expected -ceq 'busy' -and @($given | Where-Object { $_ -clike '*''busy''*' }).Count -gt 0)
+        if ($expected.Length -gt 0 -and -not $hasExpected) { $problems.Add("${Label}:$($stop.Extent.StartLineNumber): a stop for a missing build or hardware has the reason '$($given -join ',')', expected '$expected'") }
     }
     return $problems.ToArray()
 }
@@ -3050,7 +3054,44 @@ $reasonMutations = @(
     @{ Name = 'R3 a missing Edge with the reason of the Moonlight client'; Old = 'function Invoke-SelfTest {'; New = "function Stop-NoEdge { Stop-CouldNotRun 'Edge is not installed' -StepReason 'no-hardware:moonlight-client' }`nfunction Invoke-SelfTest {"; Count = 1 }
 )
 $reasonWrong = @(Get-WiringRuleProblems -Script 'check-native-tracer.ps1' -Mutations $reasonMutations -Rule { param($Ast) Get-ReasonStopProblems -Ast $Ast -Label 'check-native-tracer.ps1' })
+$resetMutations = @(
+    @{ Name = 'R4 the needs-person reason of a refused UAC prompt removed'; Old = ' -StepReason ''needs-person'' }'; New = ' }'; Count = 1 },
+    @{ Name = 'R5 the busy reason of the process count removed'; Old = ' -StepReason $(if ($apps.Count -gt 1) { ''busy'' } else { '''' }) }'; New = ' }'; Count = 1 }
+)
+$reasonWrong += @(Get-WiringRuleProblems -Script 'check-browserhost-cdp-reset.ps1' -Mutations $resetMutations -Rule { param($Ast) Get-ReasonStopProblems -Ast $Ast -Label 'check-browserhost-cdp-reset.ps1' })
 Report -Name 'reason-stop-wiring-rule' -Ok ($reasonWrong.Count -eq 0) -Detail ('misjudged: ' + ($reasonWrong -join ' | '))
+
+# R8 (ticket 6.23, review): playback and screens pass a part that did not run to Write-RunSteps as `$stepResults[<id>] = 'RESULT:reason'`. A bare 'NOT-APPLICABLE', a reason that is not on the
+# list and a reason with the other result all make Write-StepResult throw at the end of a live run (the STEP lines are cut and there is no VERDICT). Every assignment of a constant
+# NOT-APPLICABLE or COULD-NOT-RUN string must be that string with a reason whose result (Get-StepReasonResult) is the same.
+function Get-ResultStringProblems {
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $assignments = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.IndexExpressionAst] -and $n.Left.Target.Extent.Text -ceq '$stepResults' }, $true))
+    $seen = 0
+    foreach ($assignment in $assignments) {
+        $right = $assignment.Right.Extent.Text
+        $seen++
+        if ($right -cnotmatch '^''(NOT-APPLICABLE|COULD-NOT-RUN)(:[^'']*)?''$') { continue }
+        $result = $Matches[1]; $reason = if ($Matches[2]) { $Matches[2].Substring(1) } else { '' }
+        if ((Get-StepReasonResult -Reason $reason) -cne $result) { $problems.Add("${Label}:$($assignment.Extent.StartLineNumber): '$result' with the reason '$reason' (expected the result of the reason: '$(Get-StepReasonResult -Reason $reason)')") }
+    }
+    if ($seen -lt 1) { $problems.Add("${Label}: no assignment of `$stepResults found") }
+    return $problems.ToArray()
+}
+$resultProblems = @(foreach ($resultScript in 'check-netflix-playback.ps1', 'check-netflix-screens.ps1') {
+        $resultPath = Join-Path $PSScriptRoot $resultScript
+        if (-not (Test-Path -LiteralPath $resultPath)) { "${resultScript}: missing" }
+        else { Get-ResultStringProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($resultPath, [ref]$null, [ref]$null)) -Label $resultScript }
+    })
+Report -Name 'result-string-wiring' -Ok ($resultProblems.Count -eq 0) -Detail ($resultProblems -join '; ')
+$resultMutations = @(
+    @{ Name = 'S1 a bare NOT-APPLICABLE'; Old = "`$stepResults['5'] = 'NOT-APPLICABLE:no-content'"; New = "`$stepResults['5'] = 'NOT-APPLICABLE'"; Count = 1 },
+    @{ Name = 'S2 a reason that is not on the list'; Old = "`$stepResults['5'] = 'NOT-APPLICABLE:no-content'"; New = "`$stepResults['5'] = 'NOT-APPLICABLE:no-contnet'"; Count = 1 },
+    @{ Name = 'S3 a reason with the other result'; Old = "`$stepResults['5'] = 'NOT-APPLICABLE:no-content'"; New = "`$stepResults['5'] = 'COULD-NOT-RUN:no-content'"; Count = 1 }
+)
+$resultWrong = @(Get-WiringRuleProblems -Script 'check-netflix-playback.ps1' -Mutations $resultMutations -Rule { param($Ast) Get-ResultStringProblems -Ast $Ast -Label 'check-netflix-playback.ps1' })
+Report -Name 'result-string-wiring-rule' -Ok ($resultWrong.Count -eq 0) -Detail ('misjudged: ' + ($resultWrong -join ' | '))
 
 $audioPath = Join-Path $PSScriptRoot 'check-audio-tiles.ps1'
 $audioProblems = @(if (-not (Test-Path -LiteralPath $audioPath)) { 'check-audio-tiles.ps1: missing' } else { Get-AudioTilesWiringProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($audioPath, [ref]$null, [ref]$null)) })

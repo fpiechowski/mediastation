@@ -1029,6 +1029,17 @@ function Invoke-SelfTest {
     & $expect 'moonlight n/a without Sunshine' (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe $existingFile -MoonlightHostName 'pc' -SunshineReachable $false) 'Sunshine port not reachable'
     & $expect 'moonlight applies with everything present' (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe $existingFile -MoonlightHostName 'pc' -SunshineReachable $true) ''
     & $expect 'edge never n/a' (Get-RestoreSkipReason -Target 'edge') ''
+    # Ticket 6.23: the skips of the restore run split into the Sunshine host and the Moonlight client, with the real texts of Get-RestoreSkipReason.
+    $skipSummary = @(
+        [pscustomobject]@{ Target = 'edge'; Skipped = $false; Reason = '' },
+        [pscustomobject]@{ Target = 'moonlight'; Skipped = $true; Reason = (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe $existingFile -MoonlightHostName 'pc' -SunshineReachable $false) })
+    $splitHost = Get-RestoreSkipTargets -Summary $skipSummary
+    & $expect 'skip split: an unreachable Sunshine port is the host' ('host=[{0}] client=[{1}]' -f (@($splitHost.NoHost) -join ','), (@($splitHost.NoClient) -join ',')) 'host=[moonlight] client=[]'
+    foreach ($skipCase in @(@{ Name = 'no client file'; Exe = 'Z:\no\Moonlight.exe'; HostName = 'pc' }, @{ Name = 'no host name'; Exe = $existingFile; HostName = '' })) {
+        $splitClient = Get-RestoreSkipTargets -Summary @([pscustomobject]@{ Target = 'moonlight'; Skipped = $true; Reason = (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe $skipCase.Exe -MoonlightHostName $skipCase.HostName -SunshineReachable $true) })
+        & $expect ('skip split: ' + $skipCase.Name + ' is the client') ('host=[{0}] client=[{1}]' -f (@($splitClient.NoHost) -join ','), (@($splitClient.NoClient) -join ',')) 'host=[] client=[moonlight]'
+    }
+    & $expect 'skip split: no skip is in neither list' (@((Get-RestoreSkipTargets -Summary @($skipSummary[0])).NoHost).Count + @((Get-RestoreSkipTargets -Summary @($skipSummary[0])).NoClient).Count) 0
 
     $edgeJson = New-RestoreAppsJson -Target 'edge' | ConvertFrom-Json
     & $expect 'generated edge apps.json has one web tile off the agent client port 9222' ('{0}/{1}/{2}/{3}/{4}' -f @($edgeJson.apps).Count, $edgeJson.apps[0].type, $edgeJson.apps[0].id, $edgeJson.apps[0].browser, $edgeJson.apps[0].cdpPort) '1/web/restore-edge/edge/9224'
@@ -1672,6 +1683,16 @@ function Get-RestoreEvidence {
     return $lines
 }
 
+function Get-RestoreSkipTargets {
+    # Pure (ticket 6.23): the targets that -Restore skipped, split by the reason of the skip (Get-RestoreSkipReason). A skip for a Sunshine port that does not answer is
+    # no-hardware:moonlight-host (NoHost); any other skip (no Moonlight.exe, no -MoonlightHost) is no-hardware:moonlight-client (NoClient). A target that was not skipped is in neither list.
+    param([object[]]$Summary = @())
+    $skipped = @($Summary | Where-Object { $_.Skipped })
+    $noHost = @($skipped | Where-Object { ([string]$_.Reason).StartsWith('Sunshine port', [StringComparison]::Ordinal) } | ForEach-Object { [string]$_.Target })
+    $noClient = @($skipped | Where-Object { -not ([string]$_.Reason).StartsWith('Sunshine port', [StringComparison]::Ordinal) } | ForEach-Object { [string]$_.Target })
+    return [pscustomobject]@{ NoHost = $noHost; NoClient = $noClient }
+}
+
 function Invoke-RestoreTarget {
     param([string]$Target)
 
@@ -1896,9 +1917,9 @@ function Invoke-RestoreRun {
     }
 
     # A target that -Restore skipped: no Moonlight client or no -MoonlightHost is no-hardware:moonlight-client, an unreachable Sunshine port no-hardware:moonlight-host (ticket 6.23).
-    $skippedTargets = @($summary | Where-Object { $_.Skipped })
-    $noHostTargets = @($skippedTargets | Where-Object { $_.Reason.StartsWith('Sunshine port', [StringComparison]::Ordinal) } | ForEach-Object { [string]$_.Target })
-    $noClientTargets = @($skippedTargets | Where-Object { -not $_.Reason.StartsWith('Sunshine port', [StringComparison]::Ordinal) } | ForEach-Object { [string]$_.Target })
+    $skipSplit = Get-RestoreSkipTargets -Summary @($summary)
+    $noHostTargets = @($skipSplit.NoHost)
+    $noClientTargets = @($skipSplit.NoClient)
 
     Note ''
     foreach ($item in $summary) {
@@ -1947,12 +1968,12 @@ $injectPlan = Resolve-InjectHomeTargets -Targets $Targets -InjectHome:$InjectHom
 if ($null -ne $injectPlan.Refusal) { Stop-CouldNotRun $injectPlan.Refusal -StepReason 'needs-person' }
 $Targets = @($injectPlan.Targets)
 
+# No build is "could not run" (exit 2), like in the other checks (ticket 6.23): the steps are COULD-NOT-RUN no-build. It comes before the lock wait, which can last hours.
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - build/publish Release first." -StepReason 'no-build' }
+
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143).
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
-
-# No build is "could not run" (exit 2), like in the other checks (ticket 6.23): the steps are COULD-NOT-RUN no-build.
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - build/publish Release first." -StepReason 'no-build' }
 
 if (-not ('MediaStationHomeS10.Native' -as [type])) {
     Add-Type -Namespace MediaStationHomeS10 -Name Native -MemberDefinition @'

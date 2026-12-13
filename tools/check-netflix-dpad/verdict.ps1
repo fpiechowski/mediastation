@@ -150,7 +150,7 @@ function Get-PartialStepReason {
         '15' {
             if (-not $EpisodePrompts) { return 'not-selected' }
             foreach ($gap in @($PromptGaps)) {
-                if ($gap -cnotmatch '^(no progress-card, so no title starts|the title of the progress-card is not a series|no intro button in the first [0-9]+ s of the episode|no next-episode button near the end of the episode)\z') { return '' }
+                if ($gap -cnotmatch '^(no progress-card, so no title starts|the title of the progress-card is not a series|no intro button in the first [0-9]+(\.[0-9]+)? s of the episode|no next-episode button near the end of the episode)\z') { return '' }
             }
             return 'no-content'
         }

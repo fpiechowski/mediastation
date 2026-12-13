@@ -3,20 +3,38 @@ title: 'Powody od 6.22: no-content, foreground-refused i no-build w module, Get-
 type: feature
 ticket: '23'
 created: '2026-12-13'
-status: ready-for-dev
+status: in-review
 baseline_revision: '242fe9d5121ec58a613750674b2066387f361aef'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran:
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-6.23-1: reasons from gap texts (dpad 14 and 15, pause 9c2) and the no-hit branches of action and reload have no test on the real texts of their producers.
+    evidence: |-
+      Get-PartialStepReason and Get-BrowseTitleResult match free text; their cases use hand-typed samples, and action and reload have no -SelfTest. A reworded producer text turns NOT-APPLICABLE no-content into FAIL. Review found one real case (fractional seconds in the intro gap), fixed in this ticket.
+    location: >-
+      tools/check-netflix-dpad/verdict.ps1, tools/check-netflix-pause.ps1, tools/check-browserhost-action.ps1, tools/check-browserhost-reload.ps1
+    severity: medium
+  - summary: >-
+      DW-497 (open, updated): a dynamic pair that is not in the table, or has no reason, makes Write-StepResult throw at the end of a run.
+    evidence: |-
+      Strict mode throws on any pair outside the table, also for results taken from a dictionary. The ticket does not fix DW-497 (plan, Never); the Update of DW-497 says the pair adds a second exception path.
+    location: >-
+      tools/MediaStation.Checks.psm1 (Write-StepResult), every Write-RunSteps that takes a result from a dictionary
+    severity: medium
 ---
 
 <intent-contract>
@@ -122,6 +140,41 @@ deferred: []
 
 ## Review Triage Log
 
+### 2026-12-13 — Review pass
+- verdicts: 29 findings — high 0, medium 9, low 12, false 8, maybe-false 0
+- lenses: blind-hunter (15 findings), edge-case-hunter (6), verification-gap (5 gaps and 3 other findings), intent-alignment (descriptive: four readings, the diff implements module contract plus printed STEP lines; no finding of its own, its divergences restate V1-V5)
+- findings:
+  - `[false]` `[reject]` B1 STEP FAIL beside VERDICT pass or undecided and exit 0 or 2 — the intent says exit code and VERDICT stay as they are and a fact of the run without a listed cause is FAIL (AD-22); the signal is by design, not a defect.
+  - `[low]` `[reject]` B2 Get-StepReasonResult treats every listed reason that is not in NotApplicableReasons as COULD-NOT-RUN — the plan defines the table this way ("the rest of the list COULD-NOT-RUN"); `get-step-reason-result` pins all 15 reasons of the list; a new reason needs a decision of the table anyway.
+  - `[medium]` `[defer]` B3 DW-497 exposure grows: a dynamic pair outside the table throws at the end of a run — pre-existing class DW-497, not fixed here (plan, Never); Update of DW-497 written in C5 (the pair adds the second exception path).
+  - `[low]` `[reject]` B4 check-moonlight-host guards the reason with `$Reason.Length -gt 0` and not with the result of the table — the only callers pass literal reasons of the list; a fix adds a branch for a case that cannot happen.
+  - `[low]` `[patch]` B5 check-home-s10 splits skipped targets by a string prefix inline, `$null` Reason would throw, untested — patched: pure function `Get-RestoreSkipTargets` (null-safe) with 4 cases that use the real texts of `Get-RestoreSkipReason`.
+  - `[medium]` `[patch]` B6 check-home-s10 no-build stop sits after the lock wait (up to 240 min) — patched: the stop is now before `Wait-ForegroundLock`; the wiring case of the stops still holds.
+  - `[false]` `[reject]` B7a `no moonlight entry ...` is a missing setting, not hardware — the plan decision (2026-12-13 (auto), Design Notes) maps it to `no-hardware:moonlight-client`; the kind list is free.
+  - `[false]` `[reject]` B7b every exception of `Start-Elevated` becomes needs-person — the code in that `try` is only the elevation call; the plan maps the refusal to needs-person.
+  - `[false]` `[reject]` B7c `another title than step 2` (DW-169, DW-183) becomes no-content — the plan decided (Design Notes, pause 9c2: gaps `other title` and `no preview` are no-content); a product regression of this kind is not a gap of content but the plan chose to read it as the account's content.
+  - `[medium]` `[defer]` B8 gap-text matching (`Get-PartialStepReason`, `Get-BrowseTitleResult`) tested only on hand-typed samples — DW-NEW-6.23-1 (same item as V4).
+  - `[low]` `[patch]` B9 `reason-stop-wiring` reads only some stops — patched: R7 now also pins `elevation refused` → needs-person and the process-count stop → busy, with mutations R4 and R5 on `check-browserhost-cdp-reset.ps1`; stops with text in a variable stay out of scope (DW-498).
+  - `[false]` `[reject]` B10 architecture document not in the diff — AD-22 "Powody od 6.22" of 2026-12-13 is already in `architecture-mediastation.md` (line 1257 names `foreground-refused`); the decision owner recorded it.
+  - `[low]` `[patch]` B11a DW-495 Update repeats F4 and F5 — patched: the sentence now reads "stopy F1, F4, F5 i M1 oraz części 6c, F4 i F5".
+  - `[low]` `[patch]` B11b `check-audio-tiles.ps1:744` lost its indentation — patched.
+  - `[low]` `[reject]` B12 stale header of check-browserhost-reload, comment of check-supervise, unused wrapper `Test-PreflightBusy` — the header line is old and says nothing false; the wrapper is used by the cases whose names must not change (plan, Always); cosmetic.
+  - `[medium]` `[patch]` E1 `Get-PartialStepReason` step 15 regex has `[0-9]+ s`; the real text can hold a fractional number (`$introDuration` is a double) — patched: `[0-9]+(\.[0-9]+)?`, new case `steps: an intro gap with a fractional second count`.
+  - `[false]` `[reject]` E2 STEP FAIL beside a non-failing verdict — same as B1.
+  - `[medium]` `[patch]` E3 home-s10 no-build stop after the lock wait — same root cause as B6, patched.
+  - `[low]` `[reject]` E4 `Get-SuperviseStepReason` returns the code of the first text with a code (`Edge is not installed` before a busy port gives no-hardware:edge) — both texts keep the step from running and a retry does not help when Edge is missing; no named harm.
+  - `[low]` `[patch]` E5 R7 does not read `elevation refused` or the process count stop — same root cause as B9, patched (R4, R5).
+  - `[false]` `[reject]` E6 zero MediaStation processes in cdp-reset should be `no-session` — the plan says 0 stays FAIL (Never, Design Notes) and the child case `steps: a run that could not start` pins it.
+  - `[medium]` `[patch]` V1 playback and screens assignments `$stepResults[<id>] = 'RESULT:reason'` have no test; a bare result or a bad pair crashes a live run — patched: new rule `result-string-wiring` (`Get-ResultStringProblems`) with mutations S1 to S3 (`result-string-wiring-rule`).
+  - `[low]` `[patch]` V2 `-Restore` split of NoHost and NoClient untested — same root cause as B5, patched.
+  - `[medium]` `[patch]` V3 cdp-reset `busy` and `needs-person` stops not covered — same root cause as B9, patched (R4, R5 on the real file).
+  - `[medium]` `[defer]` V4 reason regexes of dpad 14, 15 and pause 9c2 checked only on hand-typed copies — DW-NEW-6.23-1.
+  - `[medium]` `[defer]` V5 the no-hit branches of action and reload (`FAIL`) have no test (LiveOnly checks) — DW-NEW-6.23-1.
+  - `[false]` `[reject]` O1 STEP FAIL beside a non-failing exit — same as B1.
+  - `[low]` `[reject]` O2 the rows `elevation refused` and `expected one MediaStation process, found N.` have one producer that hard-codes the reason — the rows pin the text and result pair in the table (case `get-stop-reason-table`), and R7 now ties the producer to the reason; a second copy of the text in code is not removed because the plan keeps the stop texts.
+  - `[low]` `[patch]` O3 audio-tiles indentation — same as B11b.
+- patches applied: B5/V2, B6/E3, B9/E5/V3, B11a, B11b/O3, E1, V1. Verification after the patches is in Implementation Notes.
+- deferred: B3 (DW-497, existing), B8/V4/V5 (DW-NEW-6.23-1).
 ## Design Notes
 
 **Tabela „powód → wynik”** (AD-22, „Powody od 6.22”; jedna w module):

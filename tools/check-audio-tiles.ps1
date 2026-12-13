@@ -741,7 +741,7 @@ if ($SelfTest) {
     Assert-PassStep 'pass step: never completed' (Get-PassStepResult) ''
     Assert-PassStep 'pass step: no pageHello on the Netflix side' (Get-PassStepResult -Done -Netflix 'no pageHello within 30s: the page state is unreadable' -Moonlight $hostText) 'FAIL'
     Assert-PassStep 'pass step: no Moonlight client' (Get-PassStepResult -Done -Moonlight 'Moonlight.exe not found') 'NOT-APPLICABLE' 'no-hardware:moonlight-client'
-Assert-PassStep 'pass step: no moonlight entry' (Get-PassStepResult -Done -Moonlight 'no moonlight entry in the real apps.json and no -MoonlightHost') 'NOT-APPLICABLE' 'no-hardware:moonlight-client'
+    Assert-PassStep 'pass step: no moonlight entry' (Get-PassStepResult -Done -Moonlight 'no moonlight entry in the real apps.json and no -MoonlightHost') 'NOT-APPLICABLE' 'no-hardware:moonlight-client'
     Assert-PassStep 'pass step: a requested stand-in beside the host text' (Get-PassStepResult -Done -Netflix 'stand-in requested' -NetflixRequested -Moonlight $hostText) 'NOT-APPLICABLE' 'no-hardware:moonlight-host'
     Assert-PassStep 'pass step: a stand-in text that the call did not request' (Get-PassStepResult -Done -Netflix 'stand-in requested') 'FAIL'
 
