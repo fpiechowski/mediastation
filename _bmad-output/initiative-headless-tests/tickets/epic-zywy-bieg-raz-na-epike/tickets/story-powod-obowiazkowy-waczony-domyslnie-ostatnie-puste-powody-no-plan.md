@@ -171,6 +171,44 @@ Dev (bmad-build-auto, próba 1), ran on ALDER (B760 Pro RS/D4, Windows 11 Home),
 
 ## Review Triage Log
 
+### 2026-12-13 — Review pass
+- verdicts: 33 findings — high 0, medium 8, low 19, false 6, maybe-false 0
+- lenses: Blind Hunter (14), Edge Case Hunter (6), Verification Gap (6), Intent Alignment (7 rozbieżności z raportu opisowego, po jednym wierszu). Diff: `%TEMP%\mediastation-briefs\6.22-dev-review.diff` (bez `_bmad-output`), baza `db7213a8`..`94947587`.
+- findings:
+  - `[low]` `[patch]` Blind Hunter 1: literówka `chnck` w `.SYNOPSIS` reconnect, restart, tracer — poprawione na `check`.
+  - `[low]` `[reject]` Blind Hunter 2: `busy` dla stanu treści i czasu — intencja każe `busy` (tabela planu, „stan treści albo czasu”); propozycja `no-content` jest w Open.
+  - `[false]` `[reject]` Blind Hunter 3: „prawdziwe porażki zmiękczone” w pause — wiersze `Get-StopReason` `a skip or next-episode button` i `no title with N s left` to wiersze tabeli planu (`NOT-APPLICABLE busy`); `FAIL` z 6.3 był stanem pośrednim, który plan zmienia.
+  - `[low]` `[reject]` Blind Hunter 4: `not-selected` przy `-NoSilentShellRaise` — intencja wymienia `-NoSilentShellRaise` wśród parametrów wywołania; wątpliwość jest w Open.
+  - `[false]` `[reject]` Blind Hunter 5: `STEP FAIL` obok `VERDICT could not run` — dozwolone przez decyzję 6.2 (Boundaries, „Always”).
+  - `[false]` `[reject]` Blind Hunter 6: `COULD-NOT-RUN not-selected` przechodzi — zadanie C1 planu wymaga tego przypadku (`STEP 2 COULD-NOT-RUN not-selected`); lista powodów AD-22 jest płaska.
+  - `[low]` `[reject]` Blind Hunter 7: brak statycznej straży przy włączeniu trybu — spis AST i próba ścisła są w Verification; plan zabrania przenosić liczby do testu; straż `busy-stop-wiring` dodana osobno (wiersz VG 1).
+  - `[medium]` `[patch]` Blind Hunter 8: wyrażenie regularne `$preflightBusy` w e2e bez przypadku — wyniesione do `Test-PreflightBusy`, cztery przypadki `preflight busy: ...` przypinają teksty.
+  - `[low]` `[patch]` Blind Hunter 9: znacznik `<id>:lock` bez testu okablowania — przypadek `wiring: every part that the foreground lock stopped has the lock marker` w `check-run-entries` (3 z 3); projekt znacznika bez zmian.
+  - `[low]` `[reject]` Blind Hunter 10: powód `busy` nadawany po id kroku w `Write-RunSteps` pause, playback, screens — tabela planu każe `busy` dla każdej części tych checków; nowy krok `NOT-APPLICABLE` w nich to zmiana, która i tak dotyka tabeli; poprawka to refaktor.
+  - `[low]` `[patch]` Blind Hunter 11: dwa komentarze niezgodne z kodem (`home-s10` „by mistake”, komentarz `step-reason-mode-default`) — poprawione.
+  - `[low]` `[reject]` Blind Hunter 12: dokumentacja nie wszędzie (nagłówki, `AD-22`, linie >300 znaków) — schemat zmieniony; AD-22 należy do Winstona (Open); listy `PASS|FAIL|COULD-NOT-RUN` w nagłówkach są nadal prawdziwe jako lista słów wyniku.
+  - `[false]` `[reject]` Blind Hunter 13: `window` w preflight dpad `FAIL` — wiersz planu: brak `appWindowAttached` (preflight `window`) → `FAIL`.
+  - `[low]` `[reject]` Blind Hunter 14: brak przypadku mieszanej strony w audio-tiles `Get-PassStepResult` — kolejność wyboru pokrywają przypadki `both sides requested` i `no-hardware`; dodanie przypadku to nowa praca, nie poprawka.
+  - `[medium]` `[patch]` Edge Case Hunter 1: `check-browserhost-adopt` zatrzymanie `$preflight` bez `-StepReason` — dodane `-StepReason 'busy'`.
+  - `[medium]` `[patch]` Edge Case Hunter 2: nagłówek adopt mówi `busy` dla działającego MediaStation, a zatrzymanie nie miało powodu — ta sama przyczyna co wiersz 1, naprawione razem.
+  - `[medium]` `[patch]` Edge Case Hunter 3: e2e, faza niewybrana przy zatrzymaniu preflightu dawała `FAIL` albo `busy` — `Write-SuiteSteps` daje fazie spoza `-Phases` `NOT-APPLICABLE not-selected` także po zatrzymaniu; dwa nowe przypadki `preflight ... with phases not selected`.
+  - `[low]` `[reject]` Edge Case Hunter 4: `not-selected` z faktu biegu (`undecided`) — ten sam wątek co Blind Hunter 4.
+  - `[low]` `[patch]` Edge Case Hunter 5: literówka `chnck` — naprawiona z wierszem Blind Hunter 1.
+  - `[low]` `[reject]` Edge Case Hunter 6: nagłówki cdp-reset, errors, reload mówią `PASS|FAIL|COULD-NOT-RUN` — lista słów wyniku jest nadal prawdziwa; zero szkody.
+  - `[medium]` `[patch]` Verification Gap 1: wycięcie `-StepReason 'busy'` z zatrzymania zasobu zajętego nie jest wykrywane — reguła `busy-stop-wiring` (AST, wszystkie `tools/check-*.ps1`) i przypadek mutacji `busy-stop-wiring-rule` (`check-native-tracer.ps1`).
+  - `[medium]` `[patch]` Verification Gap 2: znaczniki `<id>:lock` w osk bez testu — przypadek okablowania w `check-run-entries` (próba: usunięcie znacznika w F4 daje czerwony przypadek, cofnięte).
+  - `[low]` `[reject]` Verification Gap 3: supervise 11, 12, 14 i `catch` audio-tiles bez testu okablowania — `Write-RunSteps` ma przypadki dla każdej pary; wyrażenia są jednowierszowe; test okablowania to nowa praca, nie poprawka.
+  - `[medium]` `[patch]` Verification Gap 4: `$preflightBusy` e2e bez testu — naprawione razem z Blind Hunter 8.
+  - `[low]` `[patch]` Verification Gap 5: literówka `chnck` — naprawiona.
+  - `[low]` `[reject]` Verification Gap 6: nagłówki z `PASS|FAIL|COULD-NOT-RUN` — jak Edge Case Hunter 6.
+  - `[low]` `[reject]` Intent Alignment 1: oczekiwania intencji żyją na wydruku żywego biegu, a testy karmią funkcje sztucznymi faktami — to model testów tego repo przy wyłączonych żywych checkach; luki wskazane przez inne soczewki są załatane wierszami wyżej.
+  - `[low]` `[reject]` Intent Alignment 2: reguła „po przyczynie” a „po warstwie wydruku” — jak Blind Hunter 10.
+  - `[medium]` `[patch]` Intent Alignment 3: adopt, zatrzymanie `$preflight` bez `busy` — jak Edge Case Hunter 1.
+  - `[low]` `[reject]` Intent Alignment 4: `not-selected` z faktu biegu — jak Blind Hunter 4.
+  - `[false]` `[reject]` Intent Alignment 5: lokalne kopie reguły zamiast wywołań `Write-UnfinishedSteps` — Boundaries dopuszczają lokalną funkcję o tej samej semantyce („Always”, punkt 3).
+  - `[low]` `[reject]` Intent Alignment 6: zmienione nazwy istniejących przypadków (audio-tiles, foreground-report, pause) — stare nazwy opisywały dawne zachowanie (`has no code`, `could not run`) i po zmianie byłyby fałszywe; żaden czytnik nie czyta tych nazw (bramka zielona, mapa `gap=0`); odstępstwo od Boundaries zapisane tu i w Auto Run Result.
+  - `[false]` `[reject]` Intent Alignment 7: dodatkowe wiersze `Get-StopReason` i brak wiersza dla `no results of /search` — cztery wiersze są w tabeli planu; `no results of /search` ma zostać `FAIL`, co daje brak wiersza.
+
 ## Design Notes
 
 **Spis na bazie (plan, ALDER, 2026-12-12; log `%TEMP%\mediastation-briefs\6.22-plan-test-1.log`).** Próba ścisła bez commitu: `$script:StepReasonRequired = $true` lokalnie, `pwsh -File tools/run-all-check-selftests.ps1 -OutputDir %TEMP%\mediastation-briefs\6.22-plan-exp`, potem `pwsh -File tools/check-checks-module.ps1 -NoDesktop`; moduł cofnięty (`git checkout`). Wynik: `SELFTESTS FAIL`, czerwone 23 checki w obu edycjach (audio-tiles, browserhost-adopt, -cdp-reset, -e2e, -errors, -reconnect, -restart, -tracer, foreground-report, home-s10, hotfix-driver, install, moonlight-host, moonlight-return, native-tracer, netflix-dpad, netflix-pause, netflix-preflight, netflix-screens, osk-netflix, release-package, supervise, update); zielone smoke i shell-long-title. `node --test` czerwony tylko przez brak `web/node_modules` w nowym worktree (`vitest not found ... run npm ci in web/`), nie przez ten wpis. `check-checks-module.ps1 -NoDesktop`: exit 1 po 98 liniach `CASE` (czerwone `home-s10-inject-refusal`, `step-reason-mode-default`; potem wyjątek w `write-step-result-forms`, reszta nie biegła). `check-browserhost-action` i `-reload` nie mają `-SelfTest`: ich linie sprawdza `Get-NoExeProblems`. Statyczny spis (dwa przeglądy plików) dał miejsca z Code Map; liczby wywołań na plik zapisuje dev po zmianie.
