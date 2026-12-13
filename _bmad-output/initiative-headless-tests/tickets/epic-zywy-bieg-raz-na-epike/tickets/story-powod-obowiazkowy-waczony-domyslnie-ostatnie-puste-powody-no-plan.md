@@ -3,16 +3,16 @@ title: 'Powód obowiązkowy włączony domyślnie: ostatnie puste powody NOT-APP
 type: refactor
 ticket: 22
 created: '2026-12-12'
-status: in-progress
+status: built
 baseline_revision: 'db7213a8b8c9d73fa417329664c678f14a072ad0'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
-review_loop_iteration: 0
-followup_review_recommended: false
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
+review_loop_iteration: 1
+followup_review_recommended: true
 context: []
 warnings: []
 deferred: []
@@ -289,6 +289,20 @@ Strażnik L0 (`tools/test-coverage-map.ps1:1148`) chce stałego `Write-StepResul
 - Żywy bieg każdego zmienionego checku na ALDER albo UM760 (`tools/check-*.ps1` bez `-SelfTest`), który pokazałby nowe linie `STEP` na prawdziwym koncie i pulpicie: `not-applicable`, powód `live checks off`. Dowodem są self-testy, próba ścisła, spis AST i bramka.
 - Przypadki pulpitu `check-checks-module.ps1` (bez `-NoDesktop`) i testy `Category=Desktop`: `not-applicable`, powód `live checks off`.
 
+### Verification records (dev, ALDER, 2026-12-13)
+
+- Self-testy po C2-C5 i po poprawkach przeglądu: `check-*.ps1 -SelfTest` w `pwsh` i `powershell` (5.1) dla każdego zmienionego checku, exit 0. Po poprawkach przeglądu (commit `e49a4bf3`): adopt 84, reconnect 6, restart 6, tracer 6, e2e 59, home-s10 117, osk-netflix 321, netflix-dpad 518 przypadków, exit 0 w obu edycjach (`6.22-rev-summary.txt`).
+- `check-checks-module.ps1 -NoDesktop`: exit 0 w `pwsh` i `powershell`, 252 linie `CASE` w obu (po poprawkach przeglądu).
+- Próba ścisła: `SELFTESTS PASS` (`6.22-dev-test-1.log`), moduł cofnięty.
+- Spis AST: 0 linii `NO-REASON`; linie `DYNAMIC` opisane w Implementation Notes.
+- Mutacje m1, m2, m3: czerwone jak w planie, każda cofnięta, `git diff --stat` czysty (logi `6.22-dev-mut-m*.log`).
+- Bramka 1 na drzewie `94947587`: `GATE PASS` (`6.22-dev-test-2.log`). Bramka 2 na drzewie końcowym `16cded98` (po poprawkach przeglądu; poprawki dotykają checków, przypadków i dokumentu): `GATE PASS`, 1202 s (`6.22-dev-test-3.log`).
+  - `DOTNET passed=6417 failed=0 skipped=0 desktopExcluded=110`
+  - `RUNNER dotnet passed=3807`, `vitest passed=2476`, `vitest-edge passed=112`, `node passed=131`, `selftest passed=5224`, `check passed=1516 skipped=16`, wszystkie `failed=0`
+  - `MAP covered=33 live-only=252 gap=0`
+- Brama biegła dwa razy (raz przed przeglądem, raz po), bo poprawki przeglądu zmieniły kod testów po pierwszym przebiegu.
+- Żywe pozycje: `not-applicable`, powód `live checks off`.
+
 ## Open
 
 - Dla Winstona (przez Initiative Leada, zmiana AD-22): `no-content` (dziś `busy`: stan treści i czasu, lista w tabeli), `foreground-refused` (dziś `lock` dla tekstów `(foreground lock)`; `lock` znaczy `foreground.lock` skryptu), `no-hardware:moonlight-client` (dziś `FAIL` w osk, audio-tiles, moonlight-host, moonlight-return; AD-22 dopuszcza ten wzór dla trybu bez klienta), `no-hardware:edge` (dziś `FAIL`), powód dla brakującego wyniku budowy (`MediaStation.exe not found`, dziś `FAIL`).
@@ -297,4 +311,16 @@ Strażnik L0 (`tools/test-coverage-map.ps1:1148`) chce stałego `Write-StepResul
 
 ## Auto Run Result
 
-Plan stage (bmad-build-auto, halt after planning), ran on ALDER (B760 Pro RS/D4), 2026-12-12, base `db7213a8`. Route `full` (pinned), risk `high` (ticket: `medium`; raised because 23 checks change and a missed live-only path throws once the mode is on). Census: strict probe without commit (log `%TEMP%\mediastation-briefs\6.22-plan-test-1.log`): `SELFTESTS FAIL`, 23 of 25 checks red, `node --test` red only for the missing `web/node_modules`; `check-checks-module.ps1 -NoDesktop` exit 1 after 98 `CASE` lines (`home-s10-inject-refusal`, `step-reason-mode-default`, then a throw in `write-step-result-forms`). Module reverted; no code change in this stage. Plan split into ordered commits C1-C7 (strict-on in C6, last).
+Dev stage (bmad-build-auto, route `full`, review `thorough`), ran on ALDER (B760 Pro RS/D4), 2026-12-13, base `db7213a8`. Status: built.
+
+**Summary.** The mandatory reason is on by default: `$script:StepReasonRequired = $true` in `tools/MediaStation.Checks.psm1`. NOT-APPLICABLE and COULD-NOT-RUN with an empty reason are now FAIL. 29 check files (and the module) now give every such step a reason: `not-selected` for steps the parameters left out, `busy`, `lock`, `no-profile` from `Get-StopReason` rows, and `Write-UnfinishedSteps`. Commits: C1 `f85a59d7`, C2 `0e3a5810`, C3 `3ea7665b`, C4 `ee414a70`, C5 `65364117`, C6 `dcd12334`, `8ce1923b` (default-on cases ahead of the first mode switch), `94947587` (notes, DW-450 and DW-452 updates), review patches `e49a4bf3`, triage log `16cded98`.
+
+**Files changed.** `tools/MediaStation.Checks.psm1`, `tools/check-checks-module.ps1`, 29 `tools/check-*.ps1` and `tools/check-netflix-dpad`, `tools/check-osk-netflix` files, `tools/check-run-entries.ps1`, `tools/coverage-map.schema.md`, `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (DW-450 done, DW-452 open), this plan.
+
+**Review.** Thorough, four lenses, one pass: 33 findings, high 0, medium 8, low 19, false 6. Patched: 8 medium and 5 low (busy stop reasons in adopt and e2e, `not-selected` for unselected e2e phases, wiring guards `busy-stop-wiring` and the `:lock` marker case, a typo, stale comments). Rejected: the rest, each with a reason in the Triage Log. Deferred: none; no `DW-NEW-6.22-<k>` entries.
+
+**Follow-up review recommended: yes.** Eight patched medium entries passed the limit of two. Patches are test, wiring and comment changes; each has a red case or a self-test behind it.
+
+**Verification.** See "Verification records": self-tests green in both editions, module 252 cases green, strict probe `SELFTESTS PASS`, AST census 0 `NO-REASON`, three mutations red, gate `GATE PASS` twice (final tree `16cded98`), `DOTNET passed=6417 failed=0`, `MAP covered=33 live-only=252 gap=0`. Live items: not-applicable, `live checks off`.
+
+**Residual risks.** A live-only path that no self-test reaches can still throw on a real run; the AST census found none. Proposals for new reasons and the map fix for dpad step 15 are under Open. Renamed self-test case names (audio-tiles, foreground-report, pause) are a known departure from Boundaries.
