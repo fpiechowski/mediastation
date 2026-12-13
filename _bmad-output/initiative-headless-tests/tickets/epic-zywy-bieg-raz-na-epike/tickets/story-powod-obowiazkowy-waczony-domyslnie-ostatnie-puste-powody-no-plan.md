@@ -318,6 +318,27 @@ Strażnik L0 (`tools/test-coverage-map.ps1:1148`) chce stałego `Write-StepResul
 - Brama biegła dwa razy (raz przed przeglądem, raz po), bo poprawki przeglądu zmieniły kod testów po pierwszym przebiegu.
 - Żywe pozycje: `not-applicable`, powód `live checks off`.
 
+### Merge of master 2026-12-13
+
+Dev, bieg 2 (scalenie `master`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-13. Baza `db7213a8` (`git merge-base --is-ancestor db7213a8 HEAD`: exit 0). Epika odesłała zbudowany ticket, bo `master` nie scalał się bez konfliktu w `deferred-work.md`.
+
+**Scalenie 1: `master` (`105f5993`) → commit `78eff2bf`.**
+- Konflikt był w jednym pliku: `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (lista w `%TEMP%\mediastation-briefs\6.22-dev-2-conflicts.txt`). Oba boki dopisywały wpisy na końcu pliku.
+- Rozwiązanie: oba bloki zostają. Najpierw wpisy gałęzi `DW-NEW-6.22-1..5` (symbole zastępcze bez numerów, treść bez zmian), po pustej linii wpisy mastera `DW-493` i `DW-494` (bez zmian). Usunięte tylko znaczniki konfliktu i linia bazy `||||||| db7213a8`. Pozostałe zmiany mastera w tym pliku (dopiski `Update 2026-12-12` i status `DW-416` z backlog-37) scaliły się same.
+- Kontrola przed commitem: `git diff --name-only --diff-filter=U` puste (po `git add`), `git diff --check` puste, `git grep` znaczników w tym pliku puste. Plik ma końcówki LF przed i po (`git ls-files --eol`: `i/lf w/lf`), brak znaków CR.
+- Przegląd nie biegł: jedyny plik z konfliktem leży w `_bmad-output/`. Master dołożył też, bez konfliktu, zmiany spoza `_bmad-output/` (backlog-37: `tools/run-gates.ps1`, `.github/workflows/ci.yml` i `release.yml`, `docs/release.md`, cztery pliki testów .NET w `tests/MediaStation.Core.Tests`). Żadna z nich nie dotyka plików ticketu 6.22 (`tools/check-*`, `tools/MediaStation.Checks.psm1`).
+
+**Scalenie 2: `master` `0b997dbb` (tylko AD-21 i AD-22 w `architecture-mediastation.md`) → commit `6ed154bf`.** Bez konfliktu, 1 plik (`_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, 14 dodanych i 5 usuniętych linii). `git rev-parse master` = `0b997dbb7d05a7a8241adebf6c5bfb75da340f2d`. Nowych powodów AD-22 (`no-content`, `foreground-refused`, brak builda) 6.22 nie dodaje i nie zmienia kodu checków: bierze je ticket 6.23. `DW-NEW-6.22-1` i `-5` zostają bez zmian. Przegląd nie biegł z tego samego powodu (tylko `_bmad-output/`).
+
+**Komendy** (logi `%TEMP%\mediastation-briefs\6.22-dev-2-test-<k>.log`, skrypt `6.22-dev-2-run.ps1`, wyniki `6.22-dev-2-results.txt`). Wszystkie biegły raz, na drzewie scalenia 1 (`78eff2bf`); scalenie 2 zmienia tylko plik architektury, więc nie wpływa na te wyniki. Bramka (`tools/run-gates.ps1`) nie biegła, bo biegnie ją Epic Lead na scalonym drzewie.
+- k=1: `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` — exit 0, 252 linie `CASE` (baza 252).
+- k=2: `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` — exit 0, 252 linie `CASE` (baza 252).
+- k=3: `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -OutputDir ...6.22-dev-2-selftests` — exit 0, `SELFTESTS PASS: 25 checks x 2 editions + node --test (5 files), 484.1 s (0 failed runs)`. Tryb ścisły jest od C6 domyślny, więc to jest też próba ścisła.
+- k=4: `dotnet test --filter "Category!=Desktop"` — exit 0, `total: 6439`, `succeeded: 6439`, `failed: 0`, `skipped: 0`. To objęło testy .NET z backlog-37 z mastera.
+- Spis AST (komenda z `## Verification`, bez logu pliku): 3 trafienia `NO-REASON`, wszystkie w `tools/check-checks-module.ps1` (przypadki ujemne modułu, jak w Implementation Notes), 278 `DYNAMIC`, 50 plików. To samo co przed scaleniem; `tools/check-checks-module.ps1` nie zmienił się w scaleniu (`git diff --stat` puste).
+- `git grep -n "is accepted only while the mode" -- tools/MediaStation.Checks.psm1`: brak wyniku (exit 1), zgodnie z oczekiwaniem.
+- Nie biegły: `npm ci` i `npm run contracts` (żadne polecenie z listy powyżej nie czyta `web/`), mutacje m1–m3 (zmieniają moduł `MediaStation.Checks.psm1`, którego scalenie nie dotknęło; wynik z 2026-12-13 stoi) i bramka (patrz wyżej). Żywe pozycje: `not-applicable`, powód `live checks off`.
+
 ## Open
 
 - Dla Winstona (przez Initiative Leada, zmiana AD-22): `no-content` (dziś `busy`: stan treści i czasu, lista w tabeli), `foreground-refused` (dziś `lock` dla tekstów `(foreground lock)`; `lock` znaczy `foreground.lock` skryptu), `no-hardware:moonlight-client` (dziś `FAIL` w osk, audio-tiles, moonlight-host, moonlight-return; AD-22 dopuszcza ten wzór dla trybu bez klienta), `no-hardware:edge` (dziś `FAIL`), powód dla brakującego wyniku budowy (`MediaStation.exe not found`, dziś `FAIL`).
