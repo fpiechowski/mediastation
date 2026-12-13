@@ -185,12 +185,14 @@ function ConvertTo-LiveRunExcluded {
 
 function New-LiveRunStoppedVerdict {
     # Pure (ticket 6.11, AD-21). The verdict of ONE invocation that the run stopped: `could-not-run` with the reason of the stop (`busy`, `locked` or `user-returned`), State `stopped`. -Stop is
-    # { Reason; Ran }. An invocation that did not run has the evidence `<key>: not run, the run stopped (<reason>)`; one that ran and saw real input during its run (Ran, `user-returned`) has
+    # { Reason; Ran; Cause }. An invocation that did not run has the evidence `<key>: not run, the run stopped (<reason>)`, with ` at <cause>` when Cause (the key of the invocation that
+    # saw the input or whose watch could not be read) is set; one that ran and saw real input during its run (Ran, `user-returned`) has
     # `<key>: real input during the invocation (<reason>)`; one that ran with a hook that could not be read (Ran, another reason) has `<key>: the input of the invocation could not be watched
     # (<reason>)`. No line is read for a stopped invocation, so a `FAIL` line of it never shows.
     param([string]$Key, $Stop)
     $reason = [string]$Stop.Reason
-    $evidence = if ($true -ne $Stop.Ran) { "${Key}: not run, the run stopped ($reason)" } elseif ($reason -ceq 'user-returned') { "${Key}: real input during the invocation ($reason)" } else { "${Key}: the input of the invocation could not be watched ($reason)" }
+    $where = if ([string]$Stop.Cause -ne '') { " at $($Stop.Cause)" } else { '' }
+    $evidence = if ($true -ne $Stop.Ran) { "${Key}: not run, the run stopped ($reason)$where" } elseif ($reason -ceq 'user-returned') { "${Key}: real input during the invocation ($reason)" } else { "${Key}: the input of the invocation could not be watched ($reason)" }
     return (New-LiveRunVerdict -Result 'could-not-run' -Reason $reason -Evidence $evidence -State 'stopped')
 }
 

@@ -19,7 +19,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'idle.ps1 is dot-sourced by to
 #
 # The thin layer at the end of the file (Get-LiveRunInputHookType, New-LiveRunInputHookWatch, New-LiveRunIdleFactsReader) is the only part that touches the machine. The hook has no test
 # that runs without a desktop (a real run of it needs a person at a desktop and the keyboard and the mouse; `-DesktopOnly` is added by entry 14 of the epic): the self-test only compiles
-# its type and checks its members. Stopping the process of a check at real input is a job of the invoker with the time limit of entry 17 (the watch has Peek() for it; DW-NEW-6.11-1).
+# its type and checks its members. Stopping the process of a check at real input is a job of the invoker with the time limit of entry 17 (the watch has Peek() for it).
 
 function Get-LiveRunPropertyValue {
     # Pure. The value of a property or of a key, $null when it is missing: facts come as a hashtable (tests) or as an object (Get-IdleFacts).

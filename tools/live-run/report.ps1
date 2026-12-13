@@ -282,18 +282,19 @@ function Invoke-LiveRunPipeline {
         & $emit 'plan' ([ordered]@{ invocations = $plan.Count; run = $plan.Run; skip = $plan.Skip; bad = $plan.Bad })
 
         $output = New-Object 'System.Collections.Specialized.OrderedDictionary'
-        # The invocations that the run stopped: key -> { Reason; Ran } (a key of an invocation that ran only with real input or a watch that could not be read).
+        # The invocations that the run stopped: key -> { Reason; Ran; Cause } (a key of an invocation that ran only with real input or a watch that could not be read).
         $stopped = New-Object 'System.Collections.Specialized.OrderedDictionary'
         $runnable = @($plan.Invocations | Where-Object { $_.Runs })
         $lockHeld = $false
         $watchingKey = $null
         $stopPhase = ''
         $stopReason = ''
+        $stopCause = ''
         $previousEnded = $null
         try {
             for ($index = 0; $index -lt $runnable.Count; $index++) {
                 $invocation = $runnable[$index]
-                if ($stopReason.Length -gt 0) { $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }; continue }
+                if ($stopReason.Length -gt 0) { $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false; Cause = $stopCause }; continue }
 
                 if ($index -eq 0) {
                     # AD-21 steps 2 and 3: the decision with all six signals, then the lock.
@@ -340,7 +341,8 @@ function Invoke-LiveRunPipeline {
                     & $emit 'idleVerdict' (New-LiveRunDuringItemData -Key $invocation.Key -InputVerdict $null -HookError $watchError)
                     $stopPhase = 'during-item'
                     $stopReason = 'busy'
-                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
+                    $stopCause = $invocation.Key
+                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false; Cause = '' }
                     continue
                 }
                 $callStarted = & $Clock
@@ -364,7 +366,8 @@ function Invoke-LiveRunPipeline {
                     & $emit 'idleVerdict' (New-LiveRunDuringItemData -Key $invocation.Key -InputVerdict $null -HookError $watchReadError)
                     $stopPhase = 'during-item'
                     $stopReason = 'busy'
-                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $true }
+                    $stopCause = $invocation.Key
+                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $true; Cause = '' }
                     continue
                 }
                 $inputVerdict = Get-LiveRunInputVerdict -Events $watchEvents
@@ -372,7 +375,8 @@ function Invoke-LiveRunPipeline {
                 if ($inputVerdict.RealInput) {
                     $stopPhase = 'during-item'
                     $stopReason = 'user-returned'
-                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $true }
+                    $stopCause = $invocation.Key
+                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $true; Cause = '' }
                 }
             }
             if ($stopReason.Length -gt 0) {
