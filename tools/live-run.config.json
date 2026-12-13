@@ -2,5 +2,10 @@
   "schemaVersion": 1,
   "extraArguments": [
     { "script": "tools/check-netflix-preflight.ps1", "add": [ "-NonInteractive" ] }
-  ]
+  ],
+  "machines": {
+    "ALDER": { "inputIdleMinutes": 30, "process": "list", "processes": [ "MediaStation", "Moonlight" ],
+               "streamHost": { "process": "sunshine", "session": "udp-bound", "udpPorts": [ 47998, 47999, 48000 ] } },
+    "MEDIASTATION": { "inputIdleMinutes": 30, "process": "busy", "processes": [], "streamHost": null }
+  }
 }

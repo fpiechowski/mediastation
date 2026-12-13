@@ -5378,3 +5378,53 @@ evidence: wiek katalogu to `Now - data z nazwy runId` (AD-22, „Raport”); `No
 reason: reguła jest zgodna z AD-22 i ticketem 6.8, a zły zegar psuje też inne rzeczy (czasy UTC raportu, `runId`). Strata dotyczy tylko starych raportów, nie produktu. Możliwa ochrona: pominąć retencję i zapisać błąd `clock` w zdarzeniu `retention`, gdy `Now` jest późniejszy niż najnowszy `runId` plus 90 dni, albo usuwać najwyżej N katalogów w jednym biegu.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+
+### DW-NEW-6.10-1: Wykrycie sesji streamu po punktach UDP Sunshine bez pomiaru z aktywną sesją
+origin: Dev 6.10, 2026-12-13 (auto), Plan 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Get-IdleFacts`, pole `StreamSession`; `Get-IdleVerdict`, sygnał `process`), `tools/live-run.config.json` (`machines.ALDER.streamHost.udpPorts` 47998, 47999, 48000)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-get-idleverdict-sprawdzenie-bezczynnosci-z-szesciu-sygnaow-i.md` (Design Notes, „Sesja streamu”)
+severity: medium
+evidence: pomiar planu 6.10 na ALDER bez sesji klienta: proces `sunshine` (pid 5340) i `sunshinesvc` działają, Sunshine ma tylko gniazda TCP `Listen` (47984, 47989, 47990, 48010) i żadnego punktu UDP. Odczyt `Get-IdleFacts` w etapie dev (`StreamSession` `false`) jest też bez sesji. Nie ma pomiaru z aktywną sesją Moonlight, a żywe checki są wyłączone.
+reason: `StreamSession` to `true`, gdy proces hosta ma punkt UDP (`Get-NetUDPEndpoint -OwningProcess`) na jednym z portów z `udpPorts`. Założenie, że aktywna sesja otwiera punkt UDP na 47998-48000 (wideo, sterowanie, audio), wynika z dokumentacji Sunshine i z pomiaru bez sesji, nie z pomiaru z sesją. Jeśli sesja nie ma punktu UDP na tych portach, `process` jest `idle` przy trwającym streamie i bieg żywy startuje pod użytkownikiem; `display-required` i `xinput` łapią wtedy tylko część takich przypadków. Sprawdzić w pierwszym żywym biegu albo w odbiorze epiki: w czasie sesji Moonlight `sunshine` ma punkt UDP na 47998-48000, po niej nie ma. Poprawka, gdy założenie nie trzyma: inne porty w `udpPorts` albo inny sygnał sesji.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-NEW-6.10-2: Pad leżący bez dotyku może zmieniać `dwPacketNumber` i blokować każdy bieg sygnałem `xinput`
+origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Get-IdleFacts`, próbki XInput; `Get-IdleVerdict`, sygnał `xinput`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-get-idleverdict-sprawdzenie-bezczynnosci-z-szesciu-sygnaow-i-plan.md` (`## Independent review`, edge-case-hunter 2, adversarial 12)
+severity: low
+evidence: `dwPacketNumber` rośnie przy każdej zmianie stanu pada, a XInput nie stosuje martwej strefy. Pomiar dev na ALDER miał 4 sloty `-1` (brak pada), więc zachowanie podłączonego pada bez dotyku nie jest zmierzone.
+reason: AD-21 i ticket mówią, że zmiana `dwPacketNumber` to `busy`; zmiana reguły (porównanie stanu z martwą strefą `XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE`) to decyzja architektury. Skutek jest bezpieczny (fałszywe `busy`, nie fałszywe `idle`), ale pad z dryfem gałki zatrzyma każdy bieg z powodem `xinput`. Sprawdzić w pierwszym żywym biegu z podłączonym padem; jeśli `xinput` jest `changed` bez dotyku, dodać martwą strefę.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-NEW-6.10-3: `display-required` z `SystemExecutionState` nie jest zmierzony przy odtwarzaczu, który używa `PowerSetRequest`
+origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`IdleNative.DisplayRequired`, `CallNtPowerInformation` poziom 16)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-get-idleverdict-sprawdzenie-bezczynnosci-z-szesciu-sygnaow-i-plan.md` (`## Independent review`, edge-case-hunter 3)
+severity: medium
+evidence: pomiar planu i dev na ALDER tylko bez odtwarzacza: stan `0x00000001`, `ES_DISPLAY_REQUIRED` zgaszony. Przeglądarki i część gier trzymają ekran przez `PowerSetRequest(PowerRequestDisplayRequired)`, nie przez `SetThreadExecutionState`; nie ma pomiaru, czy `SystemExecutionState` pokazuje też takie żądanie.
+reason: pomiar wymaga odtwarzacza albo gry, a żywe checki są wyłączone. Jeśli `SystemExecutionState` nie pokazuje żądań `PowerSetRequest`, sygnał `display-required` jest `idle` przy filmie, a bieg zależy od pozostałych sygnałów (`input`, `notification` 3 przy pełnym ekranie). Sprawdzić w pierwszym żywym biegu albo w odbiorze: film w Edge na pełnym ekranie i `powercfg /requests` obok odczytu `DisplayRequired`; jeśli się różnią, czytać aktywne żądania mocy.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-NEW-6.10-4: Kontrakt werdyktu między pozycjami dla wpisu 11: własna aktywność pozycji i lock po werdykcie
+origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Get-IdleVerdict -BetweenItems`, `-InputThresholdS`; `Get-IdleFacts`, `InputReadAt`, `LockState`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-get-idleverdict-sprawdzenie-bezczynnosci-z-szesciu-sygnaow-i-plan.md` (`## Independent review`, adversarial 2, 3, 13; edge-case-hunter 1)
+severity: medium
+evidence: `-BetweenItems` pomija tylko `lock` (ticket). Pozycja biegu może zostawić MediaStation albo Edge na pełnym ekranie (`notification` 3, `display-required`, `process` `MediaStation`), a wtedy werdykt między pozycjami jest `busy` z powodu samego biegu. `LockState` jest odczytany na końcu okna 60 s, a lock biegu jest zapisywany osobno.
+reason: to jest użycie werdyktu we wpisie 11, nie zmiana tej funkcji. Wpis 11: (a) zamyka to, co pozycja otworzyła, przed odczytem faktów, albo ten wpis dodaje jawny parametr pominięcia sygnałów; (b) liczy próg między pozycjami jako `InputReadAt` z faktów minus koniec poprzedniej pozycji, w pełnych sekundach w dół (pole dodane w review 6.10; próg liczony przed odczytem daje fałszywe `busy`, a próg krótszy niż okno bez `InputReadAt` daje fałszywe `idle`); (c) traktuje sygnał `lock` jako wskazówkę i bierze lock atomowo (create-new), a błąd zapisu to `could-not-run` `busy`.
+owner: epic-zywy-bieg-raz-na-epike (wpis 11)
+status: open
+
+### DW-NEW-6.10-5: Przypadek `idle-facts-stream-session` szuka hosta po nazwie `pwsh`/`powershell` i widzi wszystkie powłoki maszyny
+origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1` (przypadek `idle-facts-stream-session`, `$sessionHost`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-get-idleverdict-sprawdzenie-bezczynnosci-z-szesciu-sygnaow-i-plan.md` (`## Independent review`, adversarial 7, edge-case-hunter 8)
+severity: low
+evidence: `Get-IdleFacts` bierze pidy hosta po nazwie procesu. W przypadku testu host to bieżąca powłoka, więc odczyt UDP idzie też do każdej innej powłoki tej samej edycji (bramka, inne sesje agentów). Błąd CIM inny niż `CmdletizationQuery_NotFound` dla obcego pidu daje `$null` i czerwień; obca powłoka, która zwiąże zwolniony port zapasowy, daje `true` w wierszu „host with another port”.
+reason: bramka i przebiegi review na ALDER są zielone; poprawka wymaga hosta o unikalnej nazwie, który sam wiąże gniazdo UDP (kopia programu pod nazwą tymczasową), czyli przebudowy przypadku. Jeśli przypadek zrobi się niestabilny, to jest ten wpis, a nie regresja kodu.
+owner: epic-zywy-bieg-raz-na-epike
+status: open

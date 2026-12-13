@@ -5,7 +5,8 @@
 .DESCRIPTION
     Prints one `CASE PASS|FAIL|SKIP <case>` line per case, through Write-CaseResult of the module (ticket 3.4); the detail of a FAIL is in the lines under it. It starts these processes: one `cmd.exe /c exit` that has exited before it is used
     (the dead pid of the lock and Stop-Profile cases), one `ping.exe -n 600` as the live lock owner, and one
-    `ping.exe -n 600` as the live root that Stop-Profile kills; each ping still running is killed in `finally`. It also
+    `ping.exe -n 600` as the live root that Stop-Profile kills; each ping still running is killed in `finally`. The stream-session case (ticket 6.10) binds two UDP sockets on 127.0.0.1 and starts
+    one child of the running PowerShell (`-Command Start-Sleep -Seconds 120`, output redirected), which it kills in `finally`. It also
     shows one minimized WinForms window of its own for the Save-Evidence window case. The 7 Edge cases start a headless Edge (`--headless=new`, no window, no account) on a temp profile and one
     interceptor process, and stop both in `finally` (AD-18, AD-19; ticket 4.7: also with -NoDesktop). No app, no real log and no real foreground.lock.
 
@@ -60,6 +61,7 @@
       - Wait-ForegroundLock: free, dead pid, pid reuse, an old empty file and `own` return ''; a held lock with
         LockWaitMinutes 0 returns the reason; the context keeps LockPath when a later Set-CheckContext sets one key.
       - Wait-For: the last check after the deadline, and `timeout: <What>` only with -What.
+      - Idle check (ticket 6.10, AD-21): `idle-verdict-<row>` runs Get-IdleVerdict on plain facts and a plain config for each row of the plan's matrix: all-idle; input (below the threshold, at it, $null or a missing key, -InputThresholdS); notification (5 and 6 idle, 2, 3, 4 and 7 busy, 1 locked, 0, 8 and $null unreadable); xinput (no pad, one packet number, a changed number, a pad that came in the window, an unreadable slot, $null, 3 slots); display-required; process (none, listed with another case of the letters, unlisted, unreadable, a stream host with no session, with a session, with an unreadable session, no host and an unreadable session, config busy); lock (free, dead, held, own, unreadable, left out with -BetweenItems); no config; a locked screen beside a busy signal; the fixed order of reasons; facts as an object. `idle-verdict-fields` checks the nine fields and a JSON round trip. `idle-config-real-file` reads the sections ALDER and MEDIASTATION of tools/live-run.config.json (any case of the name, a name that is not in the file, the default path); `idle-config-rules` checks that a bad schemaVersion, inputIdleMinutes, process, session, port or file throws Read-IdleMachineConfig:. `idle-facts-reader` runs Get-IdleFacts on this machine with a 1 s pad window and a lock path in $temp: each field has its type or is $null, DisplayRequired is a bool, nothing throws and the lock file is not made. `idle-facts-stream-session` makes this process the stream host: it binds a UDP socket, a child of the same program binds none, and StreamSession is true only for a configured port of the host (also beside the process with no endpoint). Facts with every key missing, and no facts at all, are busy with each signal `:unreadable`. None of them is on the desktop list.
       - Add-Jsonl: UTF-8 without BOM, under a path with non-ASCII characters.
       - `write-step-result-*` and `step-line-problems` (ticket 3.2, AD-22): Write-StepResult prints the five forms of the STEP line and throws on a reason outside the list, a reason with PASS or FAIL, a bad id or a second line of one id (-Ledger); Get-StepLineProblems finds a missing, a double, an undeclared and a bad STEP line.
       - Note: the timestamped line, and the same line in -NoteFile when it is set, UTF-8 without BOM (DW-141).
@@ -195,7 +197,7 @@ param([switch]$NoDesktop, [switch]$EdgeOnly)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Select-SinglePageTarget', 'Get-CheckChildEnvironment', 'Start-CheckChildProcess', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepReasonResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Select-SinglePageTarget', 'Get-CheckChildEnvironment', 'Start-CheckChildProcess', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepReasonResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask', 'Read-IdleMachineConfig', 'Get-IdleFacts', 'Get-IdleVerdict')
 # Moved for the check-browserhost-* scripts only (ticket backlog-21). Not in $moved: the scripts of other epics define their own Get-ProfileProcesses, so the
 # rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
 $browserHostMoved = @('Get-ProfileProcesses')
@@ -1325,6 +1327,313 @@ try {
     $laterReused = Test-LockOwnerAlive -OwnerPid $sleeper.Id -StartedAt ([DateTimeOffset]::UtcNow.AddHours(-1)) -StartSource $startNow
     $deadWithSource = Test-LockOwnerAlive -OwnerPid $deadPid -StartedAt ([DateTimeOffset]::UtcNow) -StartSource $noStart
     Report -Name 'owner-alive-no-start-source' -Ok ($unknownHeld -eq $true -and $earlierHeld -eq $true -and $laterReused -eq $false -and $deadWithSource -eq $false) -Detail "unknown $unknownHeld, earlier $earlierHeld, later $laterReused, dead $deadWithSource"
+    # --- The idle check (ticket 6.10, AD-21): Get-IdleVerdict on plain facts and a plain config, one case per row of the matrix of the plan. ---
+    # No row reads Win32, a process or the real foreground.lock: the facts come from the table, the lock path of `idle-facts-reader` is in $temp (guard 5.10).
+    $noPad = @(@(-1, -1, -1), @(-1, -1, -1), @(-1, -1, -1), @(-1, -1, -1))
+    $idleConfig = [pscustomobject]@{ InputIdleMinutes = 30; Process = 'list'; Processes = [string[]]@('MediaStation', 'Moonlight'); StreamHost = [pscustomobject]@{ Process = 'sunshine'; Session = 'udp-bound'; UdpPorts = [int[]]@(47998, 47999, 48000) } }
+    $idleConfigBusy = [pscustomobject]@{ InputIdleMinutes = 30; Process = 'busy'; Processes = [string[]]@(); StreamHost = $null }
+    $idleConfigHostListed = [pscustomobject]@{ InputIdleMinutes = 30; Process = 'list'; Processes = [string[]]@('MediaStation', 'sunshine'); StreamHost = $idleConfig.StreamHost }
+    # Configs that did not come from Read-IdleMachineConfig (independent review of 6.10): a value outside the table is busy, never idle and never an exception.
+    $idleConfigOther = @{
+        'unknown' = [pscustomobject]@{ InputIdleMinutes = 30; Process = 'Busy'; Processes = [string[]]@('MediaStation'); StreamHost = $null }
+        'names-bad' = [pscustomobject]@{ InputIdleMinutes = 30; Process = 'list'; Processes = 5; StreamHost = $null }
+        'bad-minutes' = [pscustomobject]@{ InputIdleMinutes = 'abc'; Process = 'list'; Processes = [string[]]@('MediaStation'); StreamHost = $null }
+    }
+    $idleFactsOf = {
+        param([hashtable]$Patch, [string[]]$Drop)
+        $facts = @{ InputIdleS = 3600; NotificationState = 5; XInput = $noPad; DisplayRequired = $false; Processes = [string[]]@('explorer', 'chrome'); StreamSession = $null; LockState = 'free' }
+        if ($null -ne $Patch) { foreach ($key in @($Patch.Keys)) { $facts[$key] = $Patch[$key] } }
+        foreach ($key in @($Drop)) { if ($key) { $facts.Remove($key) } }
+        return $facts
+    }
+    $idleText = { param($Value) if ($null -eq $Value) { '<null>' } else { (@($Value) | ForEach-Object { [string]$_ }) -join ',' } }
+    $idleRows = [ordered]@{
+        'all-idle' = @{ want = 'idle'; reasons = ''; xin = 'none,none,none,none'; proc = '<null>' }
+        'input-below-threshold-busy' = @{ patch = @{ InputIdleS = 1799 }; want = 'busy'; reasons = 'input' }
+        'input-at-threshold-idle' = @{ patch = @{ InputIdleS = 1800 }; want = 'idle'; reasons = '' }
+        'input-unreadable-busy' = @{ patch = @{ InputIdleS = $null }; want = 'busy'; reasons = 'input:unreadable'; alsoDrop = $true }
+        'input-threshold-parameter' = @{ patch = @{ InputIdleS = 150 }; threshold = 120; want = 'idle'; reasons = ''; alsoBelow = $true; alsoNoThreshold = $true }
+        'notification-5-idle' = @{ patch = @{ NotificationState = 5 }; want = 'idle'; reasons = '' }
+        'notification-6-idle' = @{ patch = @{ NotificationState = 6 }; want = 'idle'; reasons = '' }
+        'notification-2-busy' = @{ patch = @{ NotificationState = 2 }; want = 'busy'; reasons = 'notification' }
+        'notification-3-busy' = @{ patch = @{ NotificationState = 3 }; want = 'busy'; reasons = 'notification' }
+        'notification-4-busy' = @{ patch = @{ NotificationState = 4 }; want = 'busy'; reasons = 'notification' }
+        'notification-7-busy' = @{ patch = @{ NotificationState = 7 }; want = 'busy'; reasons = 'notification' }
+        'notification-1-locked' = @{ patch = @{ NotificationState = 1 }; want = 'locked'; reasons = 'notification:locked' }
+        'notification-unknown-busy' = @{ patch = @{ NotificationState = 8 }; want = 'busy'; reasons = 'notification:unreadable'; alsoZero = $true }
+        'notification-unreadable-busy' = @{ patch = @{ NotificationState = $null }; want = 'busy'; reasons = 'notification:unreadable' }
+        'xinput-no-pad-idle' = @{ patch = @{ XInput = $noPad }; want = 'idle'; reasons = ''; xin = 'none,none,none,none' }
+        'xinput-same-packet-idle' = @{ patch = @{ XInput = @(@(7, 7, 7), @(-1, -1, -1), @(-1, -1, -1), @(-1, -1, -1)) }; want = 'idle'; reasons = ''; xin = 'idle,none,none,none' }
+        'xinput-packet-changed-busy' = @{ patch = @{ XInput = @(@(7, 8, 8), @(-1, -1, -1), @(-1, -1, -1), @(-1, -1, -1)) }; want = 'busy'; reasons = 'xinput'; xin = 'changed,none,none,none' }
+        'xinput-pad-connected-in-window-busy' = @{ patch = @{ XInput = @(@(-1, -1, -1), @(-1, -1, -1), @(-1, -1, 5), @(-1, -1, -1)) }; want = 'busy'; reasons = 'xinput'; xin = 'none,none,changed,none' }
+        'xinput-slot-unreadable-busy' = @{ patch = @{ XInput = @(@(-1, -1), $null, @(-1, -1), @(-1, -1)) }; want = 'busy'; reasons = 'xinput:unreadable'; xin = 'none,unreadable,none,none' }
+        'xinput-unreadable-busy' = @{ patch = @{ XInput = $null }; want = 'busy'; reasons = 'xinput:unreadable'; xin = '<null>' }
+        'xinput-three-slots-busy' = @{ patch = @{ XInput = @(@(-1, -1), @(-1, -1), @(-1, -1)) }; want = 'busy'; reasons = 'xinput:unreadable'; xin = '<null>' }
+        'display-required-off-idle' = @{ patch = @{ DisplayRequired = $false }; want = 'idle'; reasons = '' }
+        'display-required-on-busy' = @{ patch = @{ DisplayRequired = $true }; want = 'busy'; reasons = 'display-required' }
+        'display-required-unreadable-busy' = @{ patch = @{ DisplayRequired = $null }; want = 'busy'; reasons = 'display-required:unreadable' }
+        'process-none-idle' = @{ patch = @{ Processes = [string[]]@('explorer') }; want = 'idle'; reasons = ''; proc = '<null>' }
+        'process-listed-busy' = @{ patch = @{ Processes = [string[]]@('mediastation', 'explorer') }; want = 'busy'; reasons = 'process'; proc = 'MediaStation' }
+        'process-unlisted-idle' = @{ patch = @{ Processes = [string[]]@('notepad', 'MediaStation.Tools') }; want = 'idle'; reasons = ''; proc = '<null>' }
+        'process-unreadable-busy' = @{ patch = @{ Processes = $null }; want = 'busy'; reasons = 'process:unreadable' }
+        'process-stream-host-no-session-idle' = @{ patch = @{ Processes = [string[]]@('sunshine', 'explorer'); StreamSession = $false }; want = 'idle'; reasons = ''; proc = '<null>' }
+        'process-stream-host-session-busy' = @{ patch = @{ Processes = [string[]]@('sunshine', 'explorer'); StreamSession = $true }; want = 'busy'; reasons = 'process'; proc = 'sunshine' }
+        'process-stream-host-session-unreadable-busy' = @{ patch = @{ Processes = [string[]]@('sunshine', 'explorer'); StreamSession = $null }; want = 'busy'; reasons = 'process:unreadable' }
+        'process-no-stream-host-session-unreadable-idle' = @{ patch = @{ Processes = [string[]]@('explorer'); StreamSession = $null }; want = 'idle'; reasons = '' }
+        'process-config-busy' = @{ config = 'busy'; patch = @{ Processes = [string[]]@('explorer') }; want = 'busy'; reasons = 'process:config' }
+        'lock-free-idle' = @{ patch = @{ LockState = 'free' }; want = 'idle'; reasons = '' }
+        'lock-dead-idle' = @{ patch = @{ LockState = 'dead' }; want = 'idle'; reasons = '' }
+        'lock-held-busy' = @{ patch = @{ LockState = 'held' }; want = 'busy'; reasons = 'lock' }
+        'lock-own-busy' = @{ patch = @{ LockState = 'own' }; want = 'busy'; reasons = 'lock' }
+        'lock-unreadable-busy' = @{ patch = @{ LockState = $null }; want = 'busy'; reasons = 'lock:unreadable'; alsoUnknown = $true }
+        'lock-skipped-between-items' = @{ patch = @{ LockState = 'held' }; between = $true; want = 'idle'; reasons = ''; alsoNull = $true }
+        'no-config-busy' = @{ config = 'none'; want = 'busy'; reasons = 'config' }
+        'locked-beats-busy' = @{ patch = @{ NotificationState = 1; DisplayRequired = $true }; want = 'locked'; reasons = 'notification:locked,display-required' }
+        'reasons-order' = @{ patch = @{ InputIdleS = 10; XInput = @(@(7, 8), @(-1, -1), @(-1, -1), @(-1, -1)); LockState = 'held' }; want = 'busy'; reasons = 'input,xinput,lock'; alsoAllSix = $true }
+        'facts-as-object' = @{ asObject = $true; want = 'idle'; reasons = '' }
+        'facts-missing-all-busy' = @{ drop = @('InputIdleS', 'NotificationState', 'XInput', 'DisplayRequired', 'Processes', 'StreamSession', 'LockState'); want = 'busy'; reasons = 'input:unreadable,notification:unreadable,xinput:unreadable,display-required:unreadable,process:unreadable,lock:unreadable'; xin = '<null>'; proc = '<null>' }
+        'facts-null-busy' = @{ nullFacts = $true; want = 'busy'; reasons = 'input:unreadable,notification:unreadable,xinput:unreadable,display-required:unreadable,process:unreadable,lock:unreadable'; xin = '<null>'; proc = '<null>' }
+        'process-host-listed-once' = @{ config = 'host-listed'; patch = @{ Processes = [string[]]@('sunshine'); StreamSession = $true }; want = 'busy'; reasons = 'process'; proc = 'sunshine' }
+        'process-config-unknown-busy' = @{ config = 'unknown'; patch = @{ Processes = [string[]]@('explorer') }; want = 'busy'; reasons = 'process:unreadable' }
+        'process-config-names-not-list-busy' = @{ config = 'names-bad'; patch = @{ Processes = [string[]]@('explorer') }; want = 'busy'; reasons = 'process:unreadable' }
+        'input-config-minutes-not-number-busy' = @{ config = 'bad-minutes'; want = 'busy'; reasons = 'input:unreadable' }
+        'facts-as-object-one-process' = @{ asObject = $true; patch = @{ Processes = [string[]]@('MediaStation') }; want = 'busy'; reasons = 'process'; proc = 'MediaStation' }
+    }
+    $idleProblemsOf = {
+        param($Verdict, [hashtable]$Row)
+        $problems = New-Object System.Collections.Generic.List[string]
+        $wantIdle = $Row.want -ceq 'idle'
+        $wantResult = if ($Row.want -ceq 'locked') { 'could-not-run' } elseif ($wantIdle) { 'idle' } else { 'busy' }
+        $wantReason = if ($Row.want -ceq 'locked') { 'locked' } elseif ($wantIdle) { '' } else { 'busy' }
+        if ($null -eq $Verdict) { return @('no verdict') }
+        if ($Verdict.idle -isnot [bool] -or $Verdict.idle -ne $wantIdle) { $problems.Add("idle $($Verdict.idle), expected $wantIdle") }
+        if ($Verdict.result -cne $wantResult) { $problems.Add("result '$($Verdict.result)', expected '$wantResult'") }
+        if ($Verdict.reason -cne $wantReason) { $problems.Add("reason '$($Verdict.reason)', expected '$wantReason'") }
+        $gotReasons = (@($Verdict.reasons) -join ',')
+        if ($gotReasons -cne $Row.reasons) { $problems.Add("reasons '$gotReasons', expected '$($Row.reasons)'") }
+        if ($Row.ContainsKey('xin') -and (& $idleText $Verdict.xinput) -cne $Row.xin) { $problems.Add("xinput '$(& $idleText $Verdict.xinput)', expected '$($Row.xin)'") }
+        if ($Row.ContainsKey('proc') -and (& $idleText $Verdict.processes) -cne $Row.proc) { $problems.Add("processes '$(& $idleText $Verdict.processes)', expected '$($Row.proc)'") }
+        return $problems.ToArray()
+    }
+    foreach ($name in $idleRows.Keys) {
+        $row = $idleRows[$name]
+        $config = $idleConfig
+        if ($row.ContainsKey('config') -and $row.config -ceq 'busy') { $config = $idleConfigBusy }
+        if ($row.ContainsKey('config') -and $row.config -ceq 'host-listed') { $config = $idleConfigHostListed }
+        if ($row.ContainsKey('config') -and $row.config -ceq 'none') { $config = $null }
+        if ($row.ContainsKey('config') -and $idleConfigOther.ContainsKey([string]$row.config)) { $config = $idleConfigOther[[string]$row.config] }
+        $patch = if ($row.ContainsKey('patch')) { $row.patch } else { @{} }
+        $variants = New-Object System.Collections.Generic.List[object]
+        $variants.Add(@{ patch = $patch; drop = $(if ($row.ContainsKey('drop')) { $row.drop } else { @() }); row = $row; label = '' })
+        # The same branch from a second input: a missing key for a $null fact, 0 beside 8, an unknown lock word, the lock fact $null between items, the parameter below the threshold, all six busy.
+        if ($row.ContainsKey('alsoDrop')) { $variants.Add(@{ patch = @{}; drop = @('InputIdleS'); row = $row; label = ' (key missing)' }) }
+        if ($row.ContainsKey('alsoZero')) { $variants.Add(@{ patch = @{ NotificationState = 0 }; drop = @(); row = $row; label = ' (0)' }) }
+        if ($row.ContainsKey('alsoUnknown')) { $variants.Add(@{ patch = @{ LockState = 'weird' }; drop = @(); row = $row; label = ' (unknown word)' }) }
+        if ($row.ContainsKey('alsoNull')) { $variants.Add(@{ patch = @{ LockState = $null }; drop = @(); row = $row; label = ' (null)' }) }
+        if ($row.ContainsKey('alsoNoThreshold')) { $variants.Add(@{ patch = @{ InputIdleS = 150 }; drop = @(); row = @{ threshold = 0; want = 'busy'; reasons = 'input:unreadable' }; label = ' (parameter 0)' }) }
+        if ($row.ContainsKey('alsoBelow')) { $variants.Add(@{ patch = @{ InputIdleS = 100 }; drop = @(); row = @{ threshold = 120; want = 'busy'; reasons = 'input' }; label = ' (below the parameter)' }) }
+        if ($row.ContainsKey('alsoAllSix')) {
+            $variants.Add(@{ patch = @{ InputIdleS = 10; NotificationState = 2; XInput = @(@(7, 8), @(-1, -1), @(-1, -1), @(-1, -1)); DisplayRequired = $true; Processes = [string[]]@('MediaStation'); LockState = 'own' }; drop = @(); row = @{ want = 'busy'; reasons = 'input,notification,xinput,display-required,process,lock' }; label = ' (all six)' })
+        }
+        $allProblems = New-Object System.Collections.Generic.List[string]
+        foreach ($variant in $variants) {
+            $facts = & $idleFactsOf $variant.patch $variant.drop
+            if ($row.ContainsKey('asObject')) { $facts = [pscustomobject]$facts }
+            if ($row.ContainsKey('nullFacts')) { $facts = $null }
+            $verdictArgs = @{ Facts = $facts; Config = $config }
+            if ($variant.row.ContainsKey('threshold')) { $verdictArgs.InputThresholdS = [int]$variant.row.threshold }
+            if ($row.ContainsKey('between') -and $row.between) { $verdictArgs.BetweenItems = $true }
+            $verdict = $null
+            $verdictError = ''
+            try { $verdict = Get-IdleVerdict @verdictArgs } catch { $verdictError = $_.Exception.Message }
+            foreach ($problem in @(& $idleProblemsOf $verdict $variant.row)) { $allProblems.Add("$problem$($variant.label)") }
+            if ($verdictError) { $allProblems.Add("threw: $verdictError") }
+        }
+        Report -Name "idle-verdict-$name" -Ok ($allProblems.Count -eq 0) -Detail ($allProblems -join '; ')
+    }
+    # The fields: the object has the nine fields of the plan in their order, and a round trip through JSON keeps them (the live run writes the verdict into run.jsonl, entry 11).
+    $fieldVerdict = Get-IdleVerdict -Facts (& $idleFactsOf @{ InputIdleS = 10; XInput = @(@(7, 8), @(-1, -1), @(-1, -1), @(-1, -1)); Processes = [string[]]@('MediaStation') } @()) -Config $idleConfig
+    $fieldNames = @($fieldVerdict.PSObject.Properties | ForEach-Object { $_.Name }) -join ','
+    $fieldBack = $fieldVerdict | ConvertTo-Json -Depth 4 | ConvertFrom-Json
+    $fieldBackNames = @($fieldBack.PSObject.Properties | ForEach-Object { $_.Name }) -join ','
+    $fieldIdle = Get-IdleVerdict -Facts (& $idleFactsOf @{} @()) -Config $idleConfig
+    $fieldIdleBack = $fieldIdle | ConvertTo-Json -Depth 4 | ConvertFrom-Json
+    Report -Name 'idle-verdict-fields' -Ok ($fieldNames -ceq 'idle,result,reason,reasons,inputIdleS,notificationState,xinput,displayRequired,processes' -and $fieldBackNames -ceq $fieldNames -and (@($fieldBack.reasons) -join ',') -ceq 'input,xinput,process' -and (@($fieldBack.xinput) -join ',') -ceq 'changed,none,none,none' -and (@($fieldBack.processes) -join ',') -ceq 'MediaStation' -and $fieldBack.inputIdleS -eq 10 -and $fieldBack.notificationState -eq 5 -and $fieldBack.displayRequired -eq $false -and $fieldIdleBack.idle -eq $true -and @($fieldIdleBack.reasons).Count -eq 0) -Detail "fields [$fieldNames], after JSON [$fieldBackNames], reasons [$(@($fieldBack.reasons) -join ',')], idle verdict [$($fieldIdleBack | ConvertTo-Json -Compress)]"
+    # The config: the real file (the two sections of the plan), and the rules on short files in $temp.
+    $realConfigPath = Join-Path $PSScriptRoot 'live-run.config.json'
+    $realAlder = Read-IdleMachineConfig -Path $realConfigPath -ComputerName 'ALDER'
+    $realLower = Read-IdleMachineConfig -Path $realConfigPath -ComputerName 'alder'
+    $realMediaStation = Read-IdleMachineConfig -Path $realConfigPath -ComputerName 'MEDIASTATION'
+    $realOther = Read-IdleMachineConfig -Path $realConfigPath -ComputerName 'NO-SUCH-PC'
+    $realDefault = Read-IdleMachineConfig -ComputerName 'ALDER'
+    $realProblems = New-Object System.Collections.Generic.List[string]
+    if ($null -eq $realAlder -or $realAlder.InputIdleMinutes -ne 30 -or $realAlder.Process -cne 'list' -or (@($realAlder.Processes) -join ',') -cne 'MediaStation,Moonlight') { $realProblems.Add('ALDER section') }
+    if ($null -eq $realAlder -or $null -eq $realAlder.StreamHost -or $realAlder.StreamHost.Process -cne 'sunshine' -or $realAlder.StreamHost.Session -cne 'udp-bound' -or (@($realAlder.StreamHost.UdpPorts) -join ',') -cne '47998,47999,48000') { $realProblems.Add('ALDER streamHost') }
+    if ($null -eq $realLower -or (ConvertTo-Json -InputObject $realLower -Depth 4 -Compress) -cne (ConvertTo-Json -InputObject $realAlder -Depth 4 -Compress)) { $realProblems.Add('alder in lower case is another section') }
+    if ($null -eq $realMediaStation -or $realMediaStation.InputIdleMinutes -ne 30 -or $realMediaStation.Process -cne 'busy' -or $null -ne $realMediaStation.StreamHost -or @($realMediaStation.Processes).Count -ne 0) { $realProblems.Add('MEDIASTATION section') }
+    if ($null -ne $realOther) { $realProblems.Add('a machine that is not in the file gives a section') }
+    if ($null -eq $realDefault -or (ConvertTo-Json -InputObject $realDefault -Depth 4 -Compress) -cne (ConvertTo-Json -InputObject $realAlder -Depth 4 -Compress)) { $realProblems.Add('the default path is not tools/live-run.config.json') }
+    Report -Name 'idle-config-real-file' -Ok ($realProblems.Count -eq 0) -Detail ($realProblems -join '; ')
+    $idleConfigDir = Join-Path $temp 'idle-config'
+    [void](New-Item -ItemType Directory -Path $idleConfigDir -Force)
+    $goodConfigText = '{"schemaVersion":1,"machines":{"T-1":{"inputIdleMinutes":30,"process":"list","processes":["A"],"streamHost":{"process":"h","session":"udp-bound","udpPorts":[1,2]}}}}'
+    $ruleFiles = [ordered]@{
+        'schema-2' = $goodConfigText.Replace('"schemaVersion":1', '"schemaVersion":2')
+        'no-schema' = $goodConfigText.Replace('"schemaVersion":1,', '')
+        'minutes-zero' = $goodConfigText.Replace('"inputIdleMinutes":30', '"inputIdleMinutes":0')
+        'minutes-negative' = $goodConfigText.Replace('"inputIdleMinutes":30', '"inputIdleMinutes":-5')
+        'minutes-fraction' = $goodConfigText.Replace('"inputIdleMinutes":30', '"inputIdleMinutes":1.5')
+        'minutes-too-big' = $goodConfigText.Replace('"inputIdleMinutes":30', '"inputIdleMinutes":3000000000')
+        'minutes-text' = $goodConfigText.Replace('"inputIdleMinutes":30', '"inputIdleMinutes":"30"')
+        'minutes-missing' = $goodConfigText.Replace('"inputIdleMinutes":30,', '')
+        'process-maybe' = $goodConfigText.Replace('"process":"list"', '"process":"maybe"')
+        'process-missing' = $goodConfigText.Replace('"process":"list",', '')
+        'processes-not-names' = $goodConfigText.Replace('"processes":["A"]', '"processes":[1]')
+        'processes-exe' = $goodConfigText.Replace('"processes":["A"]', '"processes":["A.exe"]')
+        'processes-wildcard' = $goodConfigText.Replace('"processes":["A"]', '"processes":["A*"]')
+        'host-exe' = $goodConfigText.Replace('"process":"h"', '"process":"h.EXE"')
+        'host-wildcard' = $goodConfigText.Replace('"process":"h"', '"process":"?"')
+        'processes-bracket' = $goodConfigText.Replace('"processes":["A"]', '"processes":["[A]"]')
+        'host-bracket' = $goodConfigText.Replace('"process":"h"', '"process":"h[1]"')
+        'session-other' = $goodConfigText.Replace('"session":"udp-bound"', '"session":"tcp"')
+        'ports-empty' = $goodConfigText.Replace('"udpPorts":[1,2]', '"udpPorts":[]')
+        'port-too-big' = $goodConfigText.Replace('"udpPorts":[1,2]', '"udpPorts":[70000]')
+        'not-json' = 'schemaVersion 1'
+    }
+    $ruleProblems = New-Object System.Collections.Generic.List[string]
+    foreach ($ruleName in $ruleFiles.Keys) {
+        $ruleFile = Join-Path $idleConfigDir "$ruleName.json"
+        [System.IO.File]::WriteAllText($ruleFile, [string]$ruleFiles[$ruleName], (New-Object System.Text.UTF8Encoding $false))
+        $ruleGot = $null
+        $ruleError = ''
+        try { $ruleGot = Read-IdleMachineConfig -Path $ruleFile -ComputerName 'T-1' } catch { $ruleError = $_.Exception.Message }
+        if (-not $ruleError.StartsWith('Read-IdleMachineConfig:', [System.StringComparison]::Ordinal)) { $ruleProblems.Add("$ruleName gave [$ruleError]") }
+    }
+    $goodFile = Join-Path $idleConfigDir 'good.json'
+    [System.IO.File]::WriteAllText($goodFile, $goodConfigText, (New-Object System.Text.UTF8Encoding $false))
+    $goodGot = Read-IdleMachineConfig -Path $goodFile -ComputerName 't-1'
+    if ($null -eq $goodGot -or $goodGot.InputIdleMinutes -ne 30 -or $goodGot.Process -cne 'list' -or $goodGot.StreamHost.Process -cne 'h') { $ruleProblems.Add('a good file is not read') }
+    $noMachinesFile = Join-Path $idleConfigDir 'no-machines.json'
+    [System.IO.File]::WriteAllText($noMachinesFile, '{"schemaVersion":1}', (New-Object System.Text.UTF8Encoding $false))
+    if ($null -ne (Read-IdleMachineConfig -Path $noMachinesFile -ComputerName 'T-1')) { $ruleProblems.Add('a file with no machines gives a section') }
+    $missingError = ''
+    try { [void](Read-IdleMachineConfig -Path (Join-Path $idleConfigDir 'no-such-file.json') -ComputerName 'T-1') } catch { $missingError = $_.Exception.Message }
+    if (-not $missingError.StartsWith('Read-IdleMachineConfig:', [System.StringComparison]::Ordinal)) { $ruleProblems.Add("a missing file gave [$missingError]") }
+    Report -Name 'idle-config-rules' -Ok ($ruleProblems.Count -eq 0) -Detail ($ruleProblems -join '; ')
+    # The reader on this machine (no admin right, no write): each field has its type or is $null, nothing throws, foreground.lock is only read (the path is in $temp).
+    $idleLockPath = Join-Path $temp 'idle-facts-reader.lock'
+    $readFacts = $null
+    $readError = ''
+    try { $readFacts = Get-IdleFacts -Config $realAlder -XInputWindowS 1 -LockPath $idleLockPath } catch { $readError = $_.Exception.Message }
+    $readProblems = New-Object System.Collections.Generic.List[string]
+    if ($readError) { $readProblems.Add("threw: $readError") }
+    if ($null -ne $readFacts) {
+        if ($null -ne $readFacts.InputIdleS -and ($readFacts.InputIdleS -isnot [int] -or $readFacts.InputIdleS -lt 0)) { $readProblems.Add("InputIdleS $($readFacts.InputIdleS)") }
+        if ($null -ne $readFacts.NotificationState -and $readFacts.NotificationState -isnot [int]) { $readProblems.Add("NotificationState $($readFacts.NotificationState)") }
+        if ($readFacts.DisplayRequired -isnot [bool]) { $readProblems.Add("DisplayRequired is not a bool: [$($readFacts.DisplayRequired)]") }
+        if ($readFacts.Processes -isnot [string[]] -or @($readFacts.Processes).Count -eq 0) { $readProblems.Add('Processes is not a list of names') }
+        # A session with a desktop gives these two; a service session may not, so they are only required when the session is interactive.
+        if ([Environment]::UserInteractive -and ($readFacts.InputIdleS -isnot [int] -or $readFacts.NotificationState -isnot [int])) { $readProblems.Add("InputIdleS [$($readFacts.InputIdleS)] and NotificationState [$($readFacts.NotificationState)] are not read in an interactive session") }
+        if ($null -ne $readFacts.StreamSession -and $readFacts.StreamSession -isnot [bool]) { $readProblems.Add("StreamSession [$($readFacts.StreamSession)]") }
+        if ($readFacts.LockState -cne 'free') { $readProblems.Add("LockState [$($readFacts.LockState)] for a path that does not exist") }
+        if ($null -ne $readFacts.InputIdleS -and $readFacts.InputReadAt -isnot [DateTimeOffset]) { $readProblems.Add("InputReadAt [$($readFacts.InputReadAt)] is not a DateTimeOffset beside InputIdleS") }
+        # xinput1_4.dll is part of Windows 10 and 11: a $null XInput here is a broken read, not a missing pad (independent review of 6.10).
+        if ($null -eq $readFacts.XInput) { $readProblems.Add('XInput is $null') }
+        else {
+            if ($readFacts.XInput -isnot [System.Collections.IList] -or $readFacts.XInput.Count -ne 4) { $readProblems.Add('XInput is not 4 slots') }
+            else {
+                # No slot is $null: "no pad" (error 1167) is -1, and only another error code gives $null.
+                foreach ($slotList in $readFacts.XInput) {
+                    if ($null -eq $slotList -or @($slotList).Count -lt 2 -or @($slotList | Where-Object { $_ -isnot [long] -and $_ -isnot [int] }).Count -gt 0) { $readProblems.Add("an XInput slot [$(@($slotList) -join ',')]") }
+                }
+            }
+        }
+        $readVerdict = $null
+        try { $readVerdict = Get-IdleVerdict -Facts $readFacts -Config $realAlder } catch { $readProblems.Add("the verdict of the read facts threw: $($_.Exception.Message)") }
+        if ($null -ne $readVerdict -and $readVerdict.idle -isnot [bool]) { $readProblems.Add('the verdict of the read facts has no bool idle') }
+        # The producer and the consumer together: no signal of the real facts is unreadable. input and notification may be unreadable only outside an interactive session.
+        if ($null -ne $readVerdict) {
+            $readUnreadable = @($readVerdict.reasons | Where-Object { $_ -like '*:unreadable' -and ([Environment]::UserInteractive -or ($_ -cne 'input:unreadable' -and $_ -cne 'notification:unreadable')) })
+            if ($readUnreadable.Count -gt 0) { $readProblems.Add("the verdict of the read facts has unreadable signals: $($readUnreadable -join ',')") }
+        }
+        $readNoConfig = $null
+        try { $readNoConfig = Get-IdleFacts -XInputWindowS 1 -LockPath $idleLockPath } catch { $readProblems.Add("with no config: $($_.Exception.Message)") }
+        if ($null -ne $readNoConfig -and $null -ne $readNoConfig.StreamSession) { $readProblems.Add('StreamSession is not $null with no streamHost') }
+    }
+    else { $readProblems.Add('no facts') }
+    if (Test-Path -LiteralPath $idleLockPath) { $readProblems.Add('the reader created the lock file') }
+    Report -Name 'idle-facts-reader' -Ok ($readProblems.Count -eq 0) -Detail ($readProblems -join '; ')
+    # The order of the reads (independent review of 6.10): InputIdleS is read after the pad window. With no input during the call, InputIdleS is then at least the idle time before the call
+    # plus the window (2 s, less 0.5 s of slack); a read before the window gives about the idle time before the call. Input during the call (a person at ALDER) makes the case inconclusive, not red.
+    $orderBefore = [MediaStationChecks.IdleNative]::InputIdleMs()
+    $orderFacts = Get-IdleFacts -XInputWindowS 2 -LockPath $idleLockPath
+    $orderAfter = [MediaStationChecks.IdleNative]::InputIdleMs()
+    if ($orderBefore -lt 0 -or $orderAfter -lt 0 -or $null -eq $orderFacts.InputIdleS) {
+        Report -Name 'idle-facts-reads-after-window' -Ok (-not [Environment]::UserInteractive) -Detail "no input time in this session (before $orderBefore, after $orderAfter, fact [$($orderFacts.InputIdleS)])"
+    }
+    elseif ($orderAfter -lt $orderBefore) {
+        Report -Name 'idle-facts-reads-after-window' -Ok $true -Detail "inconclusive: input during the call (before $orderBefore ms, after $orderAfter ms)"
+    }
+    else {
+        Report -Name 'idle-facts-reads-after-window' -Ok ([long]$orderFacts.InputIdleS * 1000 + 999 -ge $orderBefore + 1500) -Detail "InputIdleS $($orderFacts.InputIdleS) s, idle before the call $orderBefore ms"
+    }
+    # The stream session (AD-21): the host process owns a UDP endpoint on a configured port. This process plays the host and binds a socket of its own; a child of the same program owns no endpoint,
+    # which is the mix that made Get-NetUDPEndpoint fail for the whole list of pids (CmdletizationQuery_NotFound). The 1 s of the pad window is cut to 10 ms steps.
+    # Both sockets are on 127.0.0.1: a bind on all interfaces can show the firewall dialog, a window (independent review of 6.10).
+    $sessionClient = New-Object System.Net.Sockets.UdpClient (New-Object System.Net.IPEndPoint ([System.Net.IPAddress]::Loopback), 0)
+    $sessionSpare = New-Object System.Net.Sockets.UdpClient (New-Object System.Net.IPEndPoint ([System.Net.IPAddress]::Loopback), 0)
+    $sessionPort = ([System.Net.IPEndPoint]$sessionClient.Client.LocalEndPoint).Port
+    $sparePort = ([System.Net.IPEndPoint]$sessionSpare.Client.LocalEndPoint).Port
+    $sessionSpare.Close()
+    $sessionChild = $null
+    try {
+        $sessionProgram = (Get-Process -Id $PID).Path
+        $childInfo = New-Object System.Diagnostics.ProcessStartInfo $sessionProgram, '-NoProfile -Command Start-Sleep -Seconds 120'
+        $childInfo.CreateNoWindow = $true
+        $childInfo.UseShellExecute = $false
+        # Its own output pipes: the child must not hold the gate's stdout open if this script stops early (ticket 4.25).
+        $childInfo.RedirectStandardOutput = $true
+        $childInfo.RedirectStandardError = $true
+        $sessionChild = [System.Diagnostics.Process]::Start($childInfo)
+        Start-Sleep -Milliseconds 300
+        $sessionHost = (Get-Process -Id $PID).ProcessName
+        $sessionOf = { param([string]$Name, [int[]]$Ports) (Get-IdleFacts -Config ([pscustomobject]@{ StreamHost = [pscustomobject]@{ Process = $Name; Session = 'udp-bound'; UdpPorts = $Ports } }) -XInputWindowS 0 -XInputIntervalMs 10 -LockPath $idleLockPath).StreamSession }
+        $sessionProblems = New-Object System.Collections.Generic.List[string]
+        # The ping row is "the host runs and each of its pids owns no endpoint" only while $sleeper (the live lock owner above, a ping.exe) runs.
+        if ($null -eq $sleeper -or $sleeper.HasExited) { $sessionProblems.Add('the ping sleeper does not run, so the ping row is not a running host with no endpoint') }
+        $sessionGot = [ordered]@{
+            'host with the port, beside a process with no endpoint' = (& $sessionOf $sessionHost @($sessionPort))
+            'host with another port' = (& $sessionOf $sessionHost @($sparePort))
+            'host with the port among others' = (& $sessionOf $sessionHost @($sparePort, $sessionPort))
+            'process with no UDP endpoint' = (& $sessionOf 'ping' @($sessionPort))
+            'no such process' = (& $sessionOf 'no-such-process-6-10' @($sessionPort))
+        }
+        $sessionWant = @($true, $false, $true, $false, $false)
+        # An error of the UDP read other than CmdletizationQuery_NotFound is no answer: StreamSession is $null (process:unreadable), never $false (independent review of 6.10).
+        # A global function wins over the cmdlet in the lookup of the module, so it stands in for Get-NetUDPEndpoint here.
+        $udpFailures = [ordered]@{
+            'the UDP cmdlet is missing' = { throw (New-Object System.Management.Automation.CommandNotFoundException 'Get-NetUDPEndpoint stand-in: no such command') }
+            'the UDP read is refused' = { throw (New-Object System.UnauthorizedAccessException 'Get-NetUDPEndpoint stand-in: access denied') }
+        }
+        foreach ($udpFailure in $udpFailures.Keys) {
+            try {
+                Set-Item -Path Function:\global:Get-NetUDPEndpoint -Value $udpFailures[$udpFailure]
+                $udpGot = & $sessionOf $sessionHost @($sessionPort)
+                if ($null -ne $udpGot) { $sessionProblems.Add("$udpFailure gave [$udpGot], expected `$null") }
+            }
+            finally { Remove-Item -Path Function:\global:Get-NetUDPEndpoint -ErrorAction SilentlyContinue }
+        }
+        $sessionIndex = 0
+        foreach ($sessionKey in $sessionGot.Keys) {
+            if ($sessionGot[$sessionKey] -isnot [bool] -or $sessionGot[$sessionKey] -ne $sessionWant[$sessionIndex]) { $sessionProblems.Add("$sessionKey gave [$($sessionGot[$sessionKey])], expected $($sessionWant[$sessionIndex])") }
+            $sessionIndex++
+        }
+        Report -Name 'idle-facts-stream-session' -Ok ($sessionProblems.Count -eq 0) -Detail ($sessionProblems -join '; ')
+    }
+    finally {
+        $sessionClient.Close()
+        if ($null -ne $sessionChild) { try { $sessionChild.Kill() } catch { } }
+    }
     # Set-ChecksPSModulePath (DW-182): the process value becomes the Machine and User values, in that order, and an empty
     # one is left out; the value this run started with comes back after the case.
     $pathBefore = $env:PSModulePath

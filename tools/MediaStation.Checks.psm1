@@ -44,6 +44,44 @@ if (-not ('MediaStationChecks.WindowClassNative' -as [type])) {
 '@
 }
 
+# A separate type again (ticket 6.10, AD-21): the idle check reads four Win32 values, and an older module in the same session may define IdleNative without them.
+# Each read returns a plain number: the idle time is counted in C# on a uint, so the wrap of the tick counter after 49.7 days gives no negative number.
+if (-not ('MediaStationChecks.IdleNative' -as [type])) {
+    Add-Type -Namespace MediaStationChecks -Name IdleNative -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+[StructLayout(LayoutKind.Sequential)] public struct XINPUT_STATE { public uint dwPacketNumber; public ushort wButtons; public byte bLeftTrigger; public byte bRightTrigger; public short sThumbLX; public short sThumbLY; public short sThumbRX; public short sThumbRY; }
+[DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO plii);
+[DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
+[DllImport("powrprof.dll")] private static extern int CallNtPowerInformation(int level, IntPtr input, uint inputLength, out uint output, uint outputLength);
+[DllImport("xinput1_4.dll")] private static extern uint XInputGetState(uint index, out XINPUT_STATE state);
+// Milliseconds since the last input of the session, or -1 when the call fails.
+public static long InputIdleMs() {
+    LASTINPUTINFO info = new LASTINPUTINFO();
+    info.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
+    if (!GetLastInputInfo(ref info)) { return -1; }
+    return (long)((uint)Environment.TickCount - info.dwTime);
+}
+// QUERY_USER_NOTIFICATION_STATE (1 = not present, 2 = busy, 3 = full-screen D3D, 4 = presentation mode, 5 = accepts notifications, 6 = quiet time, 7 = app), or -1 when the call fails.
+public static int NotificationState() {
+    int state;
+    return SHQueryUserNotificationState(out state) == 0 ? state : -1;
+}
+// 1 when ES_DISPLAY_REQUIRED (0x2) of SystemExecutionState (level 16) is set, 0 when it is not, -1 when the call fails.
+public static int DisplayRequired() {
+    uint state;
+    if (CallNtPowerInformation(16, IntPtr.Zero, 0, out state, 4) != 0) { return -1; }
+    return (state & 0x2) != 0 ? 1 : 0;
+}
+// dwPacketNumber of one pad slot, -1 for ERROR_DEVICE_NOT_CONNECTED (1167), -2 for any other error. Throws DllNotFoundException without xinput1_4.dll.
+public static long XInputPacket(int slot) {
+    XINPUT_STATE state;
+    uint error = XInputGetState((uint)slot, out state);
+    if (error == 0) { return (long)state.dwPacketNumber; }
+    return error == 1167 ? -1 : -2;
+}
+'@
+}
+
 $script:Native = [MediaStationChecks.Native]
 $script:Utf8 = New-Object System.Text.UTF8Encoding $false
 $script:Context = @{
@@ -353,6 +391,275 @@ function Wait-ForegroundLock {
         if (-not $announced) { Note 'foreground.lock is held by the pause measurement; waiting'; $announced = $true }
         if ([DateTimeOffset]::UtcNow -ge $deadline) { return "foreground.lock still held after $LockWaitMinutes minutes" }
         Start-Sleep -Seconds 15
+    }
+}
+
+# --- The idle check of the live run (ticket 6.10, AD-21 "Idle check" and "Machine config") ---
+# The live-run script (entry 11) runs before each item and between items only when nobody uses the machine. Get-IdleVerdict is the one decision: a pure function of facts
+# and of the machine config. It reads no Win32 value, process, file, clock or environment variable: Get-IdleFacts reads the facts and Read-IdleMachineConfig reads the section
+# of the machine from tools/live-run.config.json. The machine is idle only when all six signals are idle (input, notification, xinput, display-required, process, lock). A fact that is
+# missing or has a value outside its table makes its signal busy with the suffix `:unreadable`.
+
+function Read-IdleMachineConfig {
+    # The section of one machine in the key `machines` of tools/live-run.config.json (the name of the section is COMPUTERNAME, compared without case), or $null when the file has no section for it.
+    # Throws `Read-IdleMachineConfig: ...` for a schemaVersion other than 1 and for a found section that breaks a rule. A bad value is an error for the person who edits the file, never a silent default.
+    # `process` = `busy` (UM760, where MediaStation starts with the machine) makes the machine never idle: the verdict is busy with `process:config`, and `processes` and `streamHost` are not read for it.
+    param([string]$Path = '', [string]$ComputerName = '')
+    if ($Path.Length -eq 0) { $Path = Join-Path $PSScriptRoot 'live-run.config.json' }
+    if ($ComputerName.Length -eq 0) { $ComputerName = [string]$env:COMPUTERNAME }
+    try { $json = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+    catch { throw "Read-IdleMachineConfig: cannot read '$Path': $($_.Exception.Message)" }
+    if ($null -eq $json -or $null -eq $json.PSObject.Properties['schemaVersion'] -or ($json.schemaVersion -isnot [int] -and $json.schemaVersion -isnot [long]) -or $json.schemaVersion -ne 1) {
+        throw "Read-IdleMachineConfig: '$Path' has no schemaVersion 1"
+    }
+    $machines = if ($null -ne $json.PSObject.Properties['machines']) { $json.machines } else { $null }
+    if ($null -eq $machines) { return $null }
+    $section = $null
+    $sectionName = ''
+    foreach ($property in $machines.PSObject.Properties) {
+        if ($property.Name -ieq $ComputerName) { $section = $property.Value; $sectionName = $property.Name; break }
+    }
+    if ($null -eq $section) { return $null }
+    $where = "machine '$sectionName' of '$Path'"
+    $minutes = if ($null -ne $section.PSObject.Properties['inputIdleMinutes']) { $section.inputIdleMinutes } else { $null }
+    if ($minutes -isnot [int] -and $minutes -isnot [long]) { throw "Read-IdleMachineConfig: $where needs inputIdleMinutes as a whole number above 0" }
+    # The upper bound keeps minutes * 60 inside an int.
+    if ($minutes -le 0 -or $minutes -gt 35000000) { throw "Read-IdleMachineConfig: $where needs inputIdleMinutes as a whole number from 1 to 35000000, not $minutes" }
+    $process = if ($null -ne $section.PSObject.Properties['process']) { $section.process } else { $null }
+    if ($process -isnot [string] -or ($process -cne 'list' -and $process -cne 'busy')) { throw "Read-IdleMachineConfig: $where needs process 'list' or 'busy', not '$process'" }
+    $names = New-Object System.Collections.Generic.List[string]
+    $listed = if ($null -ne $section.PSObject.Properties['processes']) { $section.processes } else { $null }
+    if ($null -ne $listed) {
+        foreach ($name in @($listed)) {
+            if ($name -isnot [string] -or $name.Length -eq 0 -or $name -match '[*?\[\]]|\.exe\z') { throw "Read-IdleMachineConfig: $where needs processes as process names as Get-Process shows them (no .exe, no wildcard)" }
+            $names.Add($name)
+        }
+    }
+    $streamHost = $null
+    $hostSection = if ($null -ne $section.PSObject.Properties['streamHost']) { $section.streamHost } else { $null }
+    if ($null -ne $hostSection) {
+        $hostProcess = if ($null -ne $hostSection.PSObject.Properties['process']) { $hostSection.process } else { $null }
+        if ($hostProcess -isnot [string] -or $hostProcess.Length -eq 0 -or $hostProcess -match '[*?\[\]]|\.exe\z') { throw "Read-IdleMachineConfig: $where needs streamHost.process as a process name as Get-Process shows it (no .exe, no wildcard)" }
+        $session = if ($null -ne $hostSection.PSObject.Properties['session']) { $hostSection.session } else { $null }
+        if ($session -isnot [string] -or $session -cne 'udp-bound') { throw "Read-IdleMachineConfig: $where needs streamHost.session 'udp-bound', not '$session'" }
+        $ports = New-Object System.Collections.Generic.List[int]
+        $listedPorts = if ($null -ne $hostSection.PSObject.Properties['udpPorts']) { $hostSection.udpPorts } else { $null }
+        foreach ($port in @($listedPorts)) {
+            if (($port -isnot [int] -and $port -isnot [long]) -or $port -lt 1 -or $port -gt 65535) { throw "Read-IdleMachineConfig: $where needs streamHost.udpPorts as port numbers" }
+            $ports.Add($port)
+        }
+        if ($ports.Count -eq 0) { throw "Read-IdleMachineConfig: $where needs at least one port in streamHost.udpPorts" }
+        $streamHost = [pscustomobject]@{ Process = $hostProcess; Session = $session; UdpPorts = [int[]]$ports.ToArray() }
+    }
+    return [pscustomobject]@{ InputIdleMinutes = [int]$minutes; Process = $process; Processes = [string[]]$names.ToArray(); StreamHost = $streamHost }
+}
+
+function Get-IdleFacts {
+    # The facts of Get-IdleVerdict, read from the machine; it writes nothing. Each read is its own try: a failed read gives $null for its field and never an exception.
+    # InputIdleS (int, seconds), InputReadAt (DateTimeOffset UTC of the InputIdleS read, $null with it), NotificationState (int), XInput (4 lists of dwPacketNumber, one sample per -XInputIntervalMs over -XInputWindowS; -1 = no pad; a slot that fails is $null; $null when
+    # xinput1_4.dll is missing), DisplayRequired (bool), Processes (string[] of the running process names), StreamSession (bool, $null without a streamHost in -Config) and LockState (free, own, dead, held).
+    param([object]$Config = $null, [string]$LockPath = '', [int]$XInputWindowS = 60, [int]$XInputIntervalMs = 1000)
+    if ($LockPath.Length -eq 0) { $LockPath = [string]$script:Context.LockPath }
+    if ($XInputIntervalMs -lt 1) { $XInputIntervalMs = 1000 }
+    $idleType = [MediaStationChecks.IdleNative]
+    $xinput = $null
+    try {
+        $samples = [Math]::Max(2, [int][Math]::Floor($XInputWindowS * 1000 / $XInputIntervalMs) + 1)
+        $slots = @($null, $null, $null, $null)
+        $lists = @(
+            (New-Object 'System.Collections.Generic.List[object]'), (New-Object 'System.Collections.Generic.List[object]'),
+            (New-Object 'System.Collections.Generic.List[object]'), (New-Object 'System.Collections.Generic.List[object]')
+        )
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        for ($sample = 0; $sample -lt $samples; $sample++) {
+            for ($slot = 0; $slot -lt 4; $slot++) {
+                $packet = $idleType::XInputPacket($slot)
+                if ($packet -eq -2) { $lists[$slot].Add($null) } else { $lists[$slot].Add([long]$packet) }
+            }
+            if ($sample -lt $samples - 1) {
+                $wait = ($sample + 1) * $XInputIntervalMs - $clock.ElapsedMilliseconds
+                if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]$wait) }
+            }
+        }
+        for ($slot = 0; $slot -lt 4; $slot++) {
+            # A slot with one failed sample is not readable: one $null makes the whole slot $null.
+            $slots[$slot] = if ($lists[$slot].Contains($null)) { $null } else { , @($lists[$slot].ToArray()) }
+        }
+        $xinput = $slots
+    }
+    catch { $xinput = $null }
+    # Read after the pad window: a key pressed during the window is then in InputIdleS.
+    # InputReadAt is the moment of that read (UTC). Between items the caller gives -InputThresholdS = InputReadAt - the end of the item before, in whole seconds rounded down: then input after the end of the item is busy, and the item's own input is not.
+    $inputIdleS = $null
+    $inputReadAt = $null
+    try { $ms = $idleType::InputIdleMs(); $inputReadAt = [DateTimeOffset]::UtcNow; if ($ms -ge 0) { $inputIdleS = [int][Math]::Floor($ms / 1000) } else { $inputReadAt = $null } } catch { $inputIdleS = $null; $inputReadAt = $null }
+    $notification = $null
+    try { $state = $idleType::NotificationState(); if ($state -ge 0) { $notification = [int]$state } } catch { $notification = $null }
+    $displayRequired = $null
+    try { $flag = $idleType::DisplayRequired(); if ($flag -ge 0) { $displayRequired = ($flag -eq 1) } } catch { $displayRequired = $null }
+    # One snapshot gives both the names and the pids of the stream host, so the verdict never sees the host in Processes while the session read found no host pid.
+    $processes = $null
+    $snapshot = $null
+    try { $snapshot = @(Get-Process -ErrorAction Stop); $processes = [string[]]@($snapshot | ForEach-Object { $_.ProcessName } | Sort-Object -Unique) } catch { $processes = $null; $snapshot = $null }
+    $streamSession = $null
+    if ($null -ne $Config -and $null -ne $Config.StreamHost -and $null -ne $snapshot) {
+        try {
+            $hostName = [string]$Config.StreamHost.Process
+            $hostPids = @($snapshot | Where-Object { $_.ProcessName -ieq $hostName } | ForEach-Object { $_.Id })
+            if ($hostPids.Count -eq 0) { $streamSession = $false }
+            else {
+                # One call per pid: with several pids, one that owns no endpoint makes the whole call fail with `CmdletizationQuery_NotFound`, and the endpoints of the others are lost.
+                # That error for one pid is an answer (this process has no UDP endpoint: the host waits for a client). Any other error is not, also a missing cmdlet (CommandNotFoundException has the category ObjectNotFound too).
+                $endpoints = @()
+                foreach ($hostPid in $hostPids) {
+                    try { $endpoints += @(Get-NetUDPEndpoint -OwningProcess $hostPid -ErrorAction Stop) }
+                    catch { if ($_.FullyQualifiedErrorId -notmatch '^CmdletizationQuery_NotFound') { throw } }
+                }
+                $ports = @($Config.StreamHost.UdpPorts)
+                $streamSession = (@($endpoints | Where-Object { $ports -contains [int]$_.LocalPort }).Count -gt 0)
+            }
+        }
+        catch { $streamSession = $null }
+    }
+    $lockState = $null
+    try { $lockState = Get-ForegroundLockState -Path $LockPath -OwnerPid $PID } catch { $lockState = $null }
+    return [pscustomobject]@{
+        InputIdleS = $inputIdleS
+        InputReadAt = $inputReadAt
+        NotificationState = $notification
+        XInput = $xinput
+        DisplayRequired = $displayRequired
+        Processes = $processes
+        StreamSession = $streamSession
+        LockState = $lockState
+    }
+}
+
+function Get-IdleVerdict {
+    # Pure (ticket 6.10, AD-21): the decision on the facts of Get-IdleFacts (-Facts, a hashtable or an object) and on the section of the machine (-Config of Read-IdleMachineConfig).
+    # `idle` is $true only when each of the six signals is idle. `reasons` lists the busy signals in a fixed order (input, notification, xinput, display-required, process, lock) as the signal
+    # name, with the suffix `:unreadable` for a fact that is missing or outside its table, `:config` for a machine whose config says `process = busy`, and `:locked` for a locked screen.
+    # A locked screen (NotificationState 1) makes `result` could-not-run with `reason` locked, also when other signals are busy: it names the cause that the person must remove. Otherwise `result`
+    # is idle or busy, and `reason` is '' or busy. -InputThresholdS replaces the threshold of the config (the run uses it between items: InputReadAt of the facts minus the end of the item before, see Get-IdleFacts).
+    # -BetweenItems leaves out the lock signal: the lock of the run is its own then. A missing -Config is busy with the reason `config`.
+    param([object]$Facts, [object]$Config, [int]$InputThresholdS = 0, [switch]$BetweenItems)
+    $fact = {
+        param([string]$Name)
+        if ($null -eq $Facts) { return $null }
+        # The comma keeps a list of one item a list: a plain return would unroll it into the item.
+        if ($Facts -is [System.Collections.IDictionary]) { if ($Facts.Contains($Name)) { return ,$Facts[$Name] } else { return $null } }
+        $property = $Facts.PSObject.Properties[$Name]
+        if ($null -eq $property) { return $null }
+        return ,$property.Value
+    }
+    $isWhole = { param($Value) $null -ne $Value -and $Value -isnot [bool] -and ($Value -is [int] -or $Value -is [long] -or $Value -is [uint32] -or $Value -is [int16] -or $Value -is [byte]) }
+    $inputIdleS = & $fact 'InputIdleS'
+    $notification = & $fact 'NotificationState'
+    $xinputFact = & $fact 'XInput'
+    $displayRequired = & $fact 'DisplayRequired'
+    $processesFact = & $fact 'Processes'
+    $streamSession = & $fact 'StreamSession'
+    $lockState = & $fact 'LockState'
+    $reasons = New-Object System.Collections.Generic.List[string]
+    $locked = $false
+    $xinputTexts = $null
+    $matched = $null
+
+    if ($null -eq $Config) {
+        $reasons.Add('config')
+    }
+    else {
+        # input
+        # A config that did not come from Read-IdleMachineConfig can hold anything: a value that is not a whole number gives the threshold 0 (input:unreadable), never an exception.
+        $configMinutes = $Config.InputIdleMinutes
+        $threshold = if ($PSBoundParameters.ContainsKey('InputThresholdS')) { $InputThresholdS } elseif ((& $isWhole $configMinutes) -and $configMinutes -gt 0 -and $configMinutes -le 35000000) { [int]$configMinutes * 60 } else { 0 }
+        if (-not (& $isWhole $inputIdleS) -or $inputIdleS -lt 0 -or $threshold -le 0) { $reasons.Add('input:unreadable') }
+        elseif ($inputIdleS -lt $threshold) { $reasons.Add('input') }
+    }
+
+    # notification: 5 (accepts notifications) and 6 (quiet time) are idle; 2, 3, 4 and 7 are a person at work; 1 is a locked screen.
+    if (-not (& $isWhole $notification)) { $reasons.Add('notification:unreadable') }
+    elseif ($notification -eq 1) { $locked = $true; $reasons.Add('notification:locked') }
+    elseif ($notification -eq 2 -or $notification -eq 3 -or $notification -eq 4 -or $notification -eq 7) { $reasons.Add('notification') }
+    elseif ($notification -ne 5 -and $notification -ne 6) { $reasons.Add('notification:unreadable') }
+
+    # xinput: 4 slots, each a list of dwPacketNumber (-1 = no pad). One number all through the window is idle (a pad that sits still, or no pad); a change, or a pad that came in the window, is busy.
+    $xinputReadable = $false
+    if ($xinputFact -is [System.Collections.IList] -and $xinputFact.Count -eq 4) {
+        $xinputReadable = $true
+        $xinputTexts = New-Object System.Collections.Generic.List[string]
+        for ($slot = 0; $slot -lt 4; $slot++) {
+            $list = $xinputFact[$slot]
+            $numbers = New-Object System.Collections.Generic.List[long]
+            $slotOk = $null -ne $list -and $list -isnot [string]
+            if ($slotOk) {
+                foreach ($number in @($list)) {
+                    if (-not (& $isWhole $number)) { $slotOk = $false; break }
+                    $numbers.Add([long]$number)
+                }
+                if ($numbers.Count -eq 0) { $slotOk = $false }
+            }
+            if (-not $slotOk) { $xinputTexts.Add('unreadable'); continue }
+            $distinct = @($numbers | Sort-Object -Unique)
+            if ($distinct.Count -gt 1) { $xinputTexts.Add('changed') }
+            elseif ($distinct[0] -eq -1) { $xinputTexts.Add('none') }
+            else { $xinputTexts.Add('idle') }
+        }
+    }
+    if (-not $xinputReadable) { $reasons.Add('xinput:unreadable') }
+    elseif ($xinputTexts.Contains('unreadable')) { $reasons.Add('xinput:unreadable') }
+    elseif ($xinputTexts.Contains('changed')) { $reasons.Add('xinput') }
+
+    # display-required: a game, a player or a stream holds the display awake.
+    if ($displayRequired -isnot [bool]) { $reasons.Add('display-required:unreadable') }
+    elseif ($displayRequired) { $reasons.Add('display-required') }
+
+    # process: the names of the config (compared without case), and a stream host with a session.
+    if ($null -ne $Config) {
+        # A `process` value outside the table ('list', 'busy'), or `processes` that is not a list of names, is busy: the verdict does not trust a config that skipped Read-IdleMachineConfig.
+        $configNames = $Config.Processes
+        $configNamesOk = $null -eq $configNames -or ($configNames -is [System.Collections.IEnumerable] -and $configNames -isnot [string] -and @($configNames | Where-Object { $_ -isnot [string] -or $_.Length -eq 0 }).Count -eq 0)
+        if ($Config.Process -ceq 'busy') { $reasons.Add('process:config') }
+        elseif ($Config.Process -cne 'list' -or -not $configNamesOk) { $reasons.Add('process:unreadable') }
+        elseif ($processesFact -isnot [System.Collections.IEnumerable] -or $processesFact -is [string]) { $reasons.Add('process:unreadable') }
+        else {
+            $running = @($processesFact | ForEach-Object { [string]$_ })
+            $found = New-Object System.Collections.Generic.List[string]
+            foreach ($name in @($Config.Processes)) {
+                if ($running -contains $name) { $found.Add([string]$name) }
+            }
+            $hostRunning = $false
+            if ($null -ne $Config.StreamHost) {
+                $hostName = [string]$Config.StreamHost.Process
+                $hostRunning = ($running -contains $hostName)
+            }
+            if ($hostRunning -and $streamSession -is [bool] -and $streamSession -and -not $found.Contains($hostName)) { $found.Add($hostName) }
+            if ($found.Count -gt 0) { $reasons.Add('process'); $matched = [string[]]$found.ToArray() }
+            elseif ($hostRunning -and $streamSession -isnot [bool]) { $reasons.Add('process:unreadable') }
+        }
+    }
+
+    # lock: foreground.lock of the pause measurement. Only free and dead are idle; own is busy before a run. Between items the lock is the run's own, so the signal is left out.
+    if (-not $BetweenItems) {
+        if ($lockState -isnot [string] -or ($lockState -cne 'free' -and $lockState -cne 'dead' -and $lockState -cne 'own' -and $lockState -cne 'held')) { $reasons.Add('lock:unreadable') }
+        elseif ($lockState -ceq 'own' -or $lockState -ceq 'held') { $reasons.Add('lock') }
+    }
+
+    # `reasons` is in the fixed order of the checks above (config, input, notification, xinput, display-required, process, lock).
+    $result = 'idle'
+    $reason = ''
+    if ($locked) { $result = 'could-not-run'; $reason = 'locked' }
+    elseif ($reasons.Count -gt 0) { $result = 'busy'; $reason = 'busy' }
+    return [pscustomobject]@{
+        idle = ($reasons.Count -eq 0)
+        result = $result
+        reason = $reason
+        reasons = [string[]]$reasons.ToArray()
+        inputIdleS = $inputIdleS
+        notificationState = $notification
+        xinput = if ($null -ne $xinputTexts) { [string[]]$xinputTexts.ToArray() } else { $null }
+        displayRequired = $displayRequired
+        processes = $matched
     }
 }
 
@@ -1907,4 +2214,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Select-SinglePageTarget, Get-CheckChildEnvironment, Start-CheckChildProcess, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Select-SinglePageTarget, Get-CheckChildEnvironment, Start-CheckChildProcess, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask, Read-IdleMachineConfig, Get-IdleFacts, Get-IdleVerdict
