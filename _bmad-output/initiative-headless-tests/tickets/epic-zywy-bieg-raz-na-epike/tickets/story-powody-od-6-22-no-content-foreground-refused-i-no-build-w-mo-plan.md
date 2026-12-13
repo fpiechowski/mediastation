@@ -224,6 +224,57 @@ Mutacje reguł AST w samym module (`reason-stop-wiring-rule` R1-R5, `result-stri
   - `[low]` `[patch]` O3 audio-tiles indentation — same as B11b.
 - patches applied: B5/V2, B6/E3, B9/E5/V3, B11a, B11b/O3, E1, V1. Verification after the patches is in Implementation Notes.
 - deferred: B8/V4/V5 (DW-NEW-6.23-1, new; in the `deferred` list of the front matter). B3 belongs to DW-497 (existing entry, Update written in C5), so the list holds only the new entry, as the project rule says.
+## Independent review
+
+Przegląd niezależny (`bmad-review`, pełny: soczewki adversarial, edge-case-hunter, verification-gap; claims: ten plan tylko dla edge-case-hunter), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`, Windows 11 Home), 2026-12-13. Baza `242fe9d5` (`git merge-base --is-ancestor 242fe9d5 HEAD`: exit 0), diff `242fe9d5..620b448e` bez `_bmad-output` (`%TEMP%\mediastation-briefs\6.23-review-diff.patch`). Wzorzec: AD-22, „Powody od 6.22”. Sekcja przeglądu etapu dev i ryzyko z `## Auto Run Result` nie były wejściem.
+
+**Liczby:** 34 znaleziska (adversarial 16, edge-case-hunter 12, verification-gap 6); według identyfikatorów: patch 17, defer 10, reject 7 (A14 dzielone: komentarze patch, tekst `VERDICT` reject; A8 a-c liczone raz). Nakładanie się soczewek: A11 = E6 = V5, A12 = E9, A13 = E8, A16 = E7, A8a = E3, A6 = E12, V3 = V6.
+
+### Triage
+
+Patch:
+- `[patch]` A1 pause 9c2: luka `no preview <video> on /browse` dawała `NOT-APPLICABLE no-content`, a pochodzi z `Wait-For -Seconds 10` (`check-netflix-pause.ps1:3190`). AD-22: `no-content` nigdy nie pochodzi z upływu czasu. Teraz `FAIL`; decyzja Design Notes (pause 9c2) odwrócona tylko dla tej luki. Przypadek `part 9c2: another title and no preview are no-content` ma nowe oczekiwania (nazwa bez zmian, plan, Always); nowy przypadek `part 9c2: a missing preview from Get-BrowseTitleGaps is FAIL` puszcza prawdziwy tekst producenta.
+- `[patch]` A3 dpad 14: otwarty prefiks `the player showed ` dawał `no-content` każdemu tekstowi tak zaczętemu. Teraz pełny wzorzec tekstu R5; nowy przypadek `steps: another text of the player is not the R5 button` (`FAIL`).
+- `[patch]` E1 dpad 15: odcinek krótszy niż okno skanu (pętla nie biegnie) dawał lukę `no intro button in the first 0 s` i `no-content` bez odczytu. Teraz tekst `the episode is too short, so the intro scan did not run` bez powodu (`FAIL`); przypadek w `check-dpad-verdict.ps1`.
+- `[patch]` A11/E6/V5 moonlight-host `Write-RunSteps` i audio-tiles (`install`): powód spoza listy dawał pusty wynik i wyjątek `Write-StepResult`. Teraz strażnik `(Get-StepReasonResult ...).Length -gt 0`, inaczej `FAIL`, jak w innych checkach.
+- `[patch]` V4 moonlight-host: stop `no-build` (był `throw`) nie miał testu biegu. Dodany do przypadków dziecka bez exe w `check-checks-module.ps1` (`moonlight-host-could-not-run`: exit 2, każdy krok `COULD-NOT-RUN no-build`, jedna linia `VERDICT`, żaden plik).
+- `[patch]` A12/E9 supervise `Get-SuperviseStepReason`: brał powód z każdego wiersza `Get-StopReason`, także z wierszy innych checków. Teraz tylko `no-hardware:edge`; przypadki `no Edge before a busy port` i `a row of another check gives none`.
+- `[patch]` A13/E8 home-s10 `Get-RestoreSkipTargets`: każdy pominięty cel bez `Sunshine port` szedł do `no-hardware:moonlight-client`. Teraz dopasowanie pozytywne (wiersz `Get-StopReason` dla `Moonlight.exe not found` i tekst `no -MoonlightHost`); inny tekst to `FAIL`. Przypadek `skip split: a skip with another text is in neither list`. Pierwsza wersja z `StartsWith` czerwieniła `stop-reason-copies` (kopia wiersza modułu); poprawione przed commitem.
+- `[patch]` A16/E7 e2e `Get-PreflightStepReason`: brak `MediaStation.exe` z innym komunikatem dawał `FAIL`. Bez builda żadna faza nie biegnie, więc teraz `no-build` także przy liście mieszanej; przypadki `a missing exe and a missing Edge` i `a missing exe and a running app` mają `no-build` (nazwy bez zmian), nowy `a busy port and a missing Edge` pilnuje, że inna lista mieszana zostaje `FAIL`. Odwraca decyzję planu „mieszane → FAIL” tylko dla braku builda.
+- `[patch]` V3/V6 cdp-reset: warunek `busy` liczby procesów był kopią wiersza modułu, a reguła R7 przyjmowała każde wyrażenie z `'busy'`. Teraz `-StepReason (Get-StopReason -Text "<ten sam tekst>").Reason`; reguła wymaga tego wyrażenia, mutacja R5 zmieniona, nowa R6 (własny warunek `-ge 0`) daje problem.
+- `[patch]` A14 (część): komentarze ze starą listą powodów w `Write-RunSteps` pause, playback, screens, audio-tiles i supervise.
+- `[patch]` E10 (zapis): `check-moonlight-host.ps1:1455` zmienił `throw` (exit 1, bez `VERDICT`) na `Stop-CouldNotRun ... -StepReason 'no-build'` (exit 2, `VERDICT could not run: MediaStation.exe not found`). Implementation Notes nazwały tylko home-s10; to druga zmiana kodu wyjścia tego samego stopu. Zapisane tu, żeby Epic Lead mógł ją odwrócić.
+
+Defer (wpisy w `deferred-work.md` inicjatywy mediastation-mvp):
+- `[defer]` V1, V2 (teksty producentów kroku 14 i części 5b pause bez testu na prawdziwym tekście) → Update `DW-NEW-6.23-1` (ta sama luka).
+- `[defer]` A9 (inne braki wyjścia builda dają `FAIL`), A10 (moonlight-return i home-s10 sprawdzają sprzęt albo odmowę przed buildem) → `DW-NEW-6.23-2`. Plan, Never: stopy spoza tabeli zostają.
+- `[defer]` E2 (przewinięcie, które nie wyląduje, daje lukę intro), E5 (AD-22 wymienia F1 i M1 przy `foreground-refused`, a wyklucza okno, które podnosi produkt) → `DW-NEW-6.23-3`, pytanie do Winstona.
+- `[defer]` A5 (osk F5 `managed=false` z AD-8 to teraz `FAIL`), A7 (dpad 17, DW-113, `FAIL`) → `DW-NEW-6.23-4`, decyzja Epic Leada o `excluded` przed pierwszym biegiem z `live_run = true`.
+- `[defer]` A8a/E3 (każdy wyjątek `Start-Elevated` to `needs-person`; filtr Win32Exception 1223 wymaga prawdziwego UAC), A8b/c (kroki 4-6 po odmowie i mapa: tylko `#3` ma `needsPerson`) → `DW-NEW-6.23-5`.
+
+Reject:
+- `[reject]` A2 dpad 15 luka intro z okna skanu to `no-content`: AD-22 podaje „odcinek nie ma intro (luka przy `-EpisodePrompts`)” wprost jako `no-content`. Napięcie z regułą o upływie czasu jest w `DW-NEW-6.23-3`.
+- `[reject]` A4 F4 i F5 `foreground-refused` z przekroczenia czasu: AD-22 wymienia F4 i F5 wprost.
+- `[reject]` A6/E12 `STEP FAIL` obok niezmienionego `VERDICT` i kodu wyjścia: plan, Always (kod wyjścia i `VERDICT` bez zmian, decyzja 6.2); to samo odrzucenie co B1 w Review Triage Log.
+- `[reject]` A14 (część `VERDICT`): tekst `VERDICT not applicable:` przy stopach `COULD-NOT-RUN`: plan, Always (tekst `VERDICT` bez zmian).
+- `[reject]` A15 para wynik–powód działa też przy wyłączonym trybie ścisłym: plan, Always mówi „niezależnie od trybu ścisłego”; bramka nie czyta logów sprzed 6.23. Druga kopia wzorca `no-hardware` w module: obie pilnują przypadki `get-step-reason-result` i `step-reason-pairs`; bez szkody.
+- `[reject]` E4 odmowa `-InjectHome` daje `needs-person` też celowi, który da się wstrzyknąć: odmowa zatrzymuje całe wywołanie przed pierwszym krokiem, więc każdy krok tego wywołania czeka na tego samego człowieka; `FAIL` mówiłby o porażce produktu, gdy nic nie biegło.
+- `[reject]` E11 lokalne writery install, update, supervise (stop) i moonlight-return wpisują `COULD-NOT-RUN` na sztywno, a Design Notes mówią „biorą wynik z `Get-StepReasonResult`”: zdanie planu jest nieścisłe, ale błędu nie ma. Każde wywołanie tych writerów daje stały powód `COULD-NOT-RUN` (`busy`, `lock`, `no-build`; `git grep` `-StepReason` w czterech plikach), moonlight-return ma osobny `-NotApplicableReason`, a para w `Write-StepResult` złapie zły powód w self-teście.
+
+### Weryfikacja przeglądu
+
+Commit poprawek: `00c7cbfa` (kod i `deferred-work.md`). Logi w `%TEMP%\mediastation-briefs\`.
+
+| Komenda | Exit | Commit |
+|---|---|---|
+| `-SelfTest` w obu edycjach: `check-netflix-pause` (312 `CASE`, było 311), `check-netflix-dpad` (530), `check-supervise` (330), `check-home-s10` (126), `check-browserhost-e2e` (69), `check-moonlight-host` (172), `check-audio-tiles` (147), `check-netflix-screens` (38); `check-dpad-verdict.ps1` obie edycje (120) (`6.23-review-test-1.log`) | 0 | drzewo przed `00c7cbfa` |
+| `check-checks-module.ps1 -NoDesktop`, pierwsza wersja poprawki home-s10 (`6.23-review-test-1.log`) | 1: `CASE FAIL stop-reason-copies` (`check-home-s10.ps1:1695` kopia wiersza `Moonlight.exe not found`); poprawione przez `Get-StopReason` | drzewo przed `00c7cbfa` |
+| po poprawce: `check-home-s10.ps1 -SelfTest` i `check-checks-module.ps1 -NoDesktop`, `powershell` 5.1 i `pwsh` (`6.23-review-test-2.log`) | 0; moduł 261 `CASE` (było 260; nowy `moonlight-host-could-not-run`), 0 `CASE FAIL`; `CASE PASS` `reason-stop-wiring`, `reason-stop-wiring-rule` (z R6), `stop-reason-copies` | `00c7cbfa` |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.23` w tle (`6.23-review-gate.log`, ok. 20 min) | 0, ostatnia linia `GATE PASS`; `DOTNET passed=6439 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3812 failed=0`, `vitest passed=2476`, `vitest-edge passed=112`, `node passed=131`, `selftest passed=5322 failed=0`, `check passed=1558 failed=0 skipped=16`; `MAP covered=33 live-only=252 gap=0` | `00c7cbfa` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` i `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` (`6.23-review-test-3.log`) | 0, ostatnia linia `SELFTEST PASS (55 cases)` w obu edycjach | `00c7cbfa` |
+
+Żywe sprawdzenia (`tools/check-*.ps1` bez `-SelfTest`, aplikacja, Edge z oknem, konto Netflix, monit UAC, przypadki pulpitu, testy `Category=Desktop`): `not-applicable`, powód `live checks off`.
+
 ## Design Notes
 
 **Tabela „powód → wynik”** (AD-22, „Powody od 6.22”; jedna w module):
