@@ -1,5 +1,5 @@
-# Backlog counter; standalone tickets here have no entries, except 25-37 (2026-12-01 to 2026-12-12, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
-next_id = 38
+# Backlog counter; standalone tickets here have no entries, except 25-38 (2026-12-01 to 2026-12-13, refine = true). Ids 10, 18, 19 and 24 moved to epic-daily-use (2026-11-29).
+next_id = 39
 
 # Bilety z dnia użytkowania 2026-12-01 (zgłoszenie użytkownika). Backlog, bez epiku (decyzja użytkownika, 2026-12-01).
 # Wszystkie wpisy `hitl = false`, `refine = true`. Live checks off: dowód to testy i buildy; żywe punkty są `not-applicable` (`live checks off`) i idą na UM760 jako best-effort.
@@ -154,3 +154,16 @@ hitl = false
 refine = true
 risk = "medium"
 references = ["tools/run-gates.ps1", "web/page/edge/harness.ts", "web/vitest.edge.config.ts", ".github/workflows/ci.yml", ".github/workflows/release.yml", "tests/MediaStation.Core.Tests/CiWorkflowTests.cs", "tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-19, AD-20", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-410, DW-416, DW-492"]
+
+# Bilet z decyzji użytkownika (2026-12-13), DW-493: limit joba CI i wydania z 60 na 90 min. Backlog, bez epiku.
+
+[[entry]]
+id = 38
+type = "story"
+title = "Limit joba CI i wydania: `timeout-minutes` z 60 na 90 min"
+description = "Decyzja użytkownika (2026-12-13) (user), DW-493: `timeout-minutes` joba bramki w `ci.yml` i `release.yml` z 60 na 90. Bramka na runnerze GitHub: 36,8 min normalnie, 51,1 min z jednym zawieszonym krokiem, 62,1 min z dwoma (ponad limitem 60 min). Limity kroków w `tools/run-gates.ps1` bez zmian (5 do 25 min, `-StepTimeoutMinutes` 30); reguła backlog-37 (limit kroku najwyżej `timeout-minutes` minus 30) dopuszcza teraz do 60. Testy i komentarze, które czytają albo opisują 60, idą za zmianą; bramka nie jest słabsza. Ticket jest gotowy przy merge; dowód na runnerze to następny bieg CI po pushu Program Lead."
+verify = "Na bieżącej maszynie testy workflowów i limitów kroków (`CiWorkflowTests`, `RunGatesScriptTests`) czytają 90 i są zielone w `dotnet test --filter \"Category!=Desktop\"` raz; test jednego zawieszonego kroku liczy czas joba z workflowów, a nowy przypadek dwóch zawieszonych kroków (3725 s, DW-493) mieści się przed limitem joba; `pwsh -NoProfile -File tools/run-gates.ps1 -Ref <ref>` raz daje `GATE PASS`; grep `60 min`, `60-min`, `timeout-minutes` w `docs/`, `tools/`, `tests/`, `.github/` przejrzany, a trafienia o limicie joba mówią 90; DW-493 `done`, DW-410 z linią `Update`. Bieg CI po merge: Program Lead, poza ticketem. Żywe punkty: `not-applicable`, powód `live checks off`."
+hitl = false
+refine = true
+risk = "low"
+references = [".github/workflows/ci.yml", ".github/workflows/release.yml", "tools/run-gates.ps1", "tests/MediaStation.Core.Tests/CiWorkflowTests.cs", "tests/MediaStation.Core.Tests/RunGatesScriptTests.cs", "tools/adr-release-tests-in-default-configuration.md", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-410, DW-416, DW-493", "_bmad-output/backlog/bug-bramka-ci-pada-na-strazniku-edge-version-i-nie-zostawia-logu-po-limicie-60-min.md"]
