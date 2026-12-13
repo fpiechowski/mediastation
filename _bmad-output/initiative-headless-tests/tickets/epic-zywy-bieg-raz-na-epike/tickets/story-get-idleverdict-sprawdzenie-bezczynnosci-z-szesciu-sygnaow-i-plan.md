@@ -3,7 +3,7 @@ title: 'Get-IdleVerdict: sprawdzenie bezczynności z sześciu sygnałów i konfi
 type: feature
 ticket: '10'
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: 'bc16408b203c7b69123c96557f0e9fb3ec5f2215'
 route: full
 route_source: pinned

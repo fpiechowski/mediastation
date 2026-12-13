@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-122"
 remote: "nimbalyst://MED-122"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Get-IdleVerdict: sprawdzenie bezczynności z sześciu sygnałów i konfig maszyny
