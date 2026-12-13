@@ -16,19 +16,19 @@ followup_review_recommended: true
 context: []
 warnings: []
 deferred:
-  - id: DW-NEW-6.22-1
+  - id: DW-495
     severity: medium
     summary: Kody powodów lock, busy, not-selected i no-profile znaczą w części checków coś innego niż w AD-22
-  - id: DW-NEW-6.22-2
+  - id: DW-496
     severity: low
     summary: Krok zatrzymany jako NOT-APPLICABLE daje krokom po nim COULD-NOT-RUN z tym samym powodem
-  - id: DW-NEW-6.22-3
+  - id: DW-497
     severity: medium
     summary: Write-StepResult rzuca wyjątek zamiast pisać FAIL, gdy dynamiczny NOT-APPLICABLE albo COULD-NOT-RUN nie ma powodu
-  - id: DW-NEW-6.22-4
+  - id: DW-498
     severity: low
     summary: Luki testów trybu ścisłego (prawdziwe teksty stopów, krok 14 supervise, catch instalacji audio-tiles, teksty preflightu e2e)
-  - id: DW-NEW-6.22-5
+  - id: DW-499
     severity: low
     summary: Stopy środowiska i sprzętu dają FAIL każdego kroku (brak builda, brak klienta Moonlight, cdp-reset, -InjectHome z edge)
 ---
@@ -324,11 +324,11 @@ Dev, bieg 2 (scalenie `master`), ran on ALDER (B760 Pro RS/D4, Windows 11 Home),
 
 **Scalenie 1: `master` (`105f5993`) → commit `78eff2bf`.**
 - Konflikt był w jednym pliku: `_bmad-output/initiative-mediastation-mvp/deferred-work.md` (lista w `%TEMP%\mediastation-briefs\6.22-dev-2-conflicts.txt`). Oba boki dopisywały wpisy na końcu pliku.
-- Rozwiązanie: oba bloki zostają. Najpierw wpisy gałęzi `DW-NEW-6.22-1..5` (symbole zastępcze bez numerów, treść bez zmian), po pustej linii wpisy mastera `DW-493` i `DW-494` (bez zmian). Usunięte tylko znaczniki konfliktu i linia bazy `||||||| db7213a8`. Pozostałe zmiany mastera w tym pliku (dopiski `Update 2026-12-12` i status `DW-416` z backlog-37) scaliły się same.
+- Rozwiązanie: oba bloki zostają. Najpierw wpisy gałęzi `DW-495..5` (symbole zastępcze bez numerów, treść bez zmian), po pustej linii wpisy mastera `DW-493` i `DW-494` (bez zmian). Usunięte tylko znaczniki konfliktu i linia bazy `||||||| db7213a8`. Pozostałe zmiany mastera w tym pliku (dopiski `Update 2026-12-12` i status `DW-416` z backlog-37) scaliły się same.
 - Kontrola przed commitem: `git diff --name-only --diff-filter=U` puste (po `git add`), `git diff --check` puste, `git grep` znaczników w tym pliku puste. Plik ma końcówki LF przed i po (`git ls-files --eol`: `i/lf w/lf`), brak znaków CR.
 - Przegląd nie biegł: jedyny plik z konfliktem leży w `_bmad-output/`. Master dołożył też, bez konfliktu, zmiany spoza `_bmad-output/` (backlog-37: `tools/run-gates.ps1`, `.github/workflows/ci.yml` i `release.yml`, `docs/release.md`, cztery pliki testów .NET w `tests/MediaStation.Core.Tests`). Żadna z nich nie dotyka plików ticketu 6.22 (`tools/check-*`, `tools/MediaStation.Checks.psm1`).
 
-**Scalenie 2: `master` `0b997dbb` (tylko AD-21 i AD-22 w `architecture-mediastation.md`) → commit `6ed154bf`.** Bez konfliktu, 1 plik (`_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, 14 dodanych i 5 usuniętych linii). `git rev-parse master` = `0b997dbb7d05a7a8241adebf6c5bfb75da340f2d`. Nowych powodów AD-22 (`no-content`, `foreground-refused`, brak builda) 6.22 nie dodaje i nie zmienia kodu checków: bierze je ticket 6.23. `DW-NEW-6.22-1` i `-5` zostają bez zmian. Przegląd nie biegł z tego samego powodu (tylko `_bmad-output/`).
+**Scalenie 2: `master` `0b997dbb` (tylko AD-21 i AD-22 w `architecture-mediastation.md`) → commit `6ed154bf`.** Bez konfliktu, 1 plik (`_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md`, 14 dodanych i 5 usuniętych linii). `git rev-parse master` = `0b997dbb7d05a7a8241adebf6c5bfb75da340f2d`. Nowych powodów AD-22 (`no-content`, `foreground-refused`, brak builda) 6.22 nie dodaje i nie zmienia kodu checków: bierze je ticket 6.23. `DW-495` i `-5` zostają bez zmian. Przegląd nie biegł z tego samego powodu (tylko `_bmad-output/`).
 
 **Komendy** (logi `%TEMP%\mediastation-briefs\6.22-dev-2-test-<k>.log`, skrypt `6.22-dev-2-run.ps1`, wyniki `6.22-dev-2-results.txt`). Wszystkie biegły raz, na drzewie scalenia 1 (`78eff2bf`); scalenie 2 zmienia tylko plik architektury, więc nie wpływa na te wyniki. Bramka (`tools/run-gates.ps1`) nie biegła, bo biegnie ją Epic Lead na scalonym drzewie.
 - k=1: `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` — exit 0, 252 linie `CASE` (baza 252).
@@ -374,16 +374,16 @@ Etap Review (bmad-review), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-
 - edge-case 1 i 12: komentarz kroku 14 w `check-supervise.ps1` mówił tylko o kroku 12, który nie biegł; po FAIL kroku 12 krok 14 też jest FAIL. Komentarz nazywa teraz ten przypadek (zachowanie bez zmian, zgodne z regułą „brak powodu → FAIL”). Commit `3c7a18cf`.
 
 **defer (5, w `deferred-work.md`):**
-- DW-NEW-6.22-1 (medium): kody `lock`, `busy`, `not-selected`, `no-profile` poza znaczeniem AD-22 (adversarial 3, 4, 5, 7, 8; edge-case 3, 8, 9, 11; verification-gap 7). Wymaga decyzji AD-22 (Winston); część propozycji jest już w Open.
-- DW-NEW-6.22-2 (low): stop NOT-APPLICABLE daje krokom po nim COULD-NOT-RUN (adversarial 6, edge-case 2).
-- DW-NEW-6.22-3 (medium): `Write-StepResult` rzuca wyjątek zamiast FAIL na dynamicznym NA/CNR bez powodu (adversarial 12).
-- DW-NEW-6.22-4 (low): luki testów: prawdziwe teksty stopów przez `Get-StopReason`, `$h2Code` supervise, catch audio-tiles, teksty preflightu e2e, stop z tekstem w zmiennej (verification-gap 3, 4, 5, 6; reszta verification-gap 2, edge-case 10).
-- DW-NEW-6.22-5 (low): stopy środowiska i sprzętu dają FAIL (adversarial 9; edge-case 5, 6, 7).
+- DW-495 (medium): kody `lock`, `busy`, `not-selected`, `no-profile` poza znaczeniem AD-22 (adversarial 3, 4, 5, 7, 8; edge-case 3, 8, 9, 11; verification-gap 7). Wymaga decyzji AD-22 (Winston); część propozycji jest już w Open.
+- DW-496 (low): stop NOT-APPLICABLE daje krokom po nim COULD-NOT-RUN (adversarial 6, edge-case 2).
+- DW-497 (medium): `Write-StepResult` rzuca wyjątek zamiast FAIL na dynamicznym NA/CNR bez powodu (adversarial 12).
+- DW-498 (low): luki testów: prawdziwe teksty stopów przez `Get-StopReason`, `$h2Code` supervise, catch audio-tiles, teksty preflightu e2e, stop z tekstem w zmiennej (verification-gap 3, 4, 5, 6; reszta verification-gap 2, edge-case 10).
+- DW-499 (low): stopy środowiska i sprzętu dają FAIL (adversarial 9; edge-case 5, 6, 7).
 
 **reject (6):**
 - adversarial 1 (STEP FAIL obok `VERDICT PASS` w supervise): Boundaries „Always”: kod wyjścia i `VERDICT` bez zmian, zmieniają się tylko linie STEP (decyzja 6.2).
 - adversarial 2 (krok 11 FAIL obok `VERDICT could not run`): ta sama decyzja 6.2; Boundaries dopuszczają STEP FAIL obok `could not run`.
-- adversarial 11 (`isolation` FAIL w preflight e2e z innym tekstem niż busy): reguła ticketu „brak pasującego powodu → FAIL” (I/O matrix); nowe powody idą przez DW-NEW-6.22-5.
+- adversarial 11 (`isolation` FAIL w preflight e2e z innym tekstem niż busy): reguła ticketu „brak pasującego powodu → FAIL” (I/O matrix); nowe powody idą przez DW-499.
 - adversarial 13 (kolejność przypadków default-on): przypadki stoją przed pierwszym przełączeniem trybu (`8ce1923b`), a mutacja m1 (`$false`) robi je czerwonymi; nic więcej nie trzeba.
 - adversarial 14 (audio-tiles: zastępca jednej strony daje cały krok `not-selected`): wynik NOT-APPLICABLE dla zastępcy był przed 6.22; 6.22 dodaje tylko powód.
 - adversarial 15 (czytniki starych linii STEP): narzędzia czytają linie biegu, który same uruchomiły; nie ma czytnika archiwum STEP w `tools/`.

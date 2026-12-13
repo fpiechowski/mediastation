@@ -5220,7 +5220,7 @@ reason: Log `6.4-dev-test-2.log`: `FAIL selftest step-timeout: exit 1 ... 'run-g
 owner: backlog
 status: open
 
-### DW-NEW-6.22-1: Kody powodów `lock`, `busy`, `not-selected` i `no-profile` znaczą w części checków coś innego niż w AD-22
+### DW-495: Kody powodów `lock`, `busy`, `not-selected` i `no-profile` znaczą w części checków coś innego niż w AD-22
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Get-StopReason`, wiersze 6.22: `(F1|F4|F5|M1): ...(foreground lock)` → `lock`, `the gate has N tiles` → `no-profile`); `tools/check-osk-netflix/foreground.ps1` (teksty F4/F5 „did not come back to the foreground”); `tools/check-netflix-pause.ps1` i `tools/check-netflix-playback.ps1` (`Write-RunSteps`: każdy NOT-APPLICABLE z `-Results` dostaje `busy`, też 9c2 „the app window was not on top for Home” i 8b z `returnTimeouts`); `tools/check-netflix-dpad/verdict.ps1` (kroki 14, 15, 17 → `busy`); `tools/check-netflix-screens.ps1` (krok 6 → `busy`); `tools/check-browserhost-action.ps1`, `tools/check-browserhost-reload.ps1` (brak trafienia → `COULD-NOT-RUN busy`); `tools/check-foreground-report.ps1` (`-NoSilentShellRaise`, fakt biegu → `not-selected`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powod-obowiazkowy-waczony-domyslnie-ostatnie-puste-powody-no-plan.md` (Independent review)
@@ -5229,7 +5229,7 @@ reason: AD-22 daje `lock` dla `foreground.lock`, `busy` dla zasobu w użyciu, `n
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.22-2: Krok zatrzymany jako NOT-APPLICABLE daje krokom po nim COULD-NOT-RUN z tym samym powodem
+### DW-496: Krok zatrzymany jako NOT-APPLICABLE daje krokom po nim COULD-NOT-RUN z tym samym powodem
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Write-UnfinishedSteps`, nowe wiersze NOT-APPLICABLE w `Get-StopReason`); wywołania w `tools/check-netflix-playback.ps1`, `tools/check-netflix-pause.ps1`, `tools/check-netflix-dpad`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powod-obowiazkowy-waczony-domyslnie-ostatnie-puste-powody-no-plan.md` (Independent review)
@@ -5238,7 +5238,7 @@ reason: Stop z tekstem „the gate has 2 tiles, so ...”, „no title with N s 
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.22-3: `Write-StepResult` rzuca wyjątek zamiast pisać FAIL, gdy dynamiczny NOT-APPLICABLE albo COULD-NOT-RUN nie ma powodu
+### DW-497: `Write-StepResult` rzuca wyjątek zamiast pisać FAIL, gdy dynamiczny NOT-APPLICABLE albo COULD-NOT-RUN nie ma powodu
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Write-StepResult`, `$script:StepReasonRequired = $true`); każde `Write-RunSteps` checków, które podaje wynik ze słownika
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powod-obowiazkowy-waczony-domyslnie-ostatnie-puste-powody-no-plan.md` (Independent review)
@@ -5247,7 +5247,7 @@ reason: Spis AST 6.22 i reguła `stop-reason-copies` (po przeglądzie także dla
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.22-4: Luki testów trybu ścisłego: prawdziwe teksty stopów, krok 14 supervise, catch instalacji audio-tiles, teksty preflightu e2e
+### DW-498: Luki testów trybu ścisłego: prawdziwe teksty stopów, krok 14 supervise, catch instalacji audio-tiles, teksty preflightu e2e
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-checks-module.ps1` (tabela `Get-StopReason` na tekstach pisanych ręcznie); `tools/check-supervise.ps1` (wybór `$h2Code` w ciele biegu); `tools/check-audio-tiles.ps1` (catch instalacji: COULD-NOT-RUN albo FAIL); `tools/check-browserhost-e2e.ps1` (`Test-PreflightBusy` testowany na kopiach tekstów `$preflight.Add`); `Get-BusyStopProblems` (stop z tekstem w zmiennej, np. `Stop-CouldNotRun $preflight -StepReason 'busy'` w adopt)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powod-obowiazkowy-waczony-domyslnie-ostatnie-puste-powody-no-plan.md` (Independent review)
@@ -5256,7 +5256,7 @@ reason: Przy wyłączonych żywych checkach self-testy są jedynym dowodem. Zmia
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.22-5: Stopy środowiska i sprzętu (brak builda, brak klienta Moonlight, cdp-reset, `-InjectHome` z edge) dają FAIL każdego kroku
+### DW-499: Stopy środowiska i sprzętu (brak builda, brak klienta Moonlight, cdp-reset, `-InjectHome` z edge) dają FAIL każdego kroku
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-browserhost-cdp-reset.ps1` (`Stop-CouldNotRun` bez `-StepReason`: „expected one MediaStation process, found 2”, odmowa UAC); `tools/check-moonlight-return.ps1`, `tools/check-moonlight-host.ps1`, `tools/check-osk-netflix/moonlight-ui.ps1`, `tools/check-audio-tiles.ps1` (brak klienta Moonlight); `tools/check-home-s10.ps1` (`-InjectHome -Targets edge`); każdy stop „MediaStation.exe not found”
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powod-obowiazkowy-waczony-domyslnie-ostatnie-puste-powody-no-plan.md` (Independent review, Open)
