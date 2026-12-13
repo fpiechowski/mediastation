@@ -5357,7 +5357,7 @@ reason: krok 15 `check-netflix-dpad.ps1` biegnie tylko z `-EpisodePrompts` (każ
 owner: epic-zywy-bieg-raz-na-epike (przed `live_run = true`)
 status: open
 
-### DW-NEW-6.8-1: `Get-LiveRunSha` czyta zmienne `GIT_*` procesu, więc `sha` w `report.json` może być SHA innego repozytorium.
+### DW-506: `Get-LiveRunSha` czyta zmienne `GIT_*` procesu, więc `sha` w `report.json` może być SHA innego repozytorium.
 origin: Review 6.8, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/report.ps1` (`Get-LiveRunSha`, `git -C <Root> rev-parse HEAD`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-raport-run-jsonl-i-report-json-linia-live-run-k-plan.md` (`## Independent review`, finding adv-8)
@@ -5367,7 +5367,7 @@ reason: prawdziwa ścieżka biegu powstaje dopiero we wpisie 17 (worktree biegu,
 owner: epic-zywy-bieg-raz-na-epike (wpis 17)
 status: open
 
-### DW-NEW-6.8-2: Retencja ufa zegarowi systemu: zegar przesunięty o ponad 90 dni do przodu usuwa wszystkie katalogi biegów.
+### DW-507: Retencja ufa zegarowi systemu: zegar przesunięty o ponad 90 dni do przodu usuwa wszystkie katalogi biegów.
 origin: Review 6.8, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/report.ps1` (`Get-LiveRunExpiredRuns`, `Invoke-LiveRunRetention`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-raport-run-jsonl-i-report-json-linia-live-run-k-plan.md` (`## Independent review`, finding ech-7)

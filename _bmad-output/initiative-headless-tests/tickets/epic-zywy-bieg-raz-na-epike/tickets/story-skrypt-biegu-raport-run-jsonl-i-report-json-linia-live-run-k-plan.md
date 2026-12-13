@@ -17,14 +17,14 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-6.8-1: Get-LiveRunSha czyta zmienne GIT_* procesu, więc sha w report.json może być SHA innego repozytorium (naprawa we wpisie 17).
+      DW-506: Get-LiveRunSha czyta zmienne GIT_* procesu, więc sha w report.json może być SHA innego repozytorium (naprawa we wpisie 17).
     evidence: |-
       git -C nie wygrywa z GIT_DIR ani GIT_WORK_TREE z otoczenia procesu; self-test report-sha-from-git czyści te zmienne tylko na czas własnych wywołań git. Niezależny review, finding adv-8. Wpis w deferred-work.md.
     location: >-
       tools/live-run/report.ps1 (Get-LiveRunSha)
     severity: low
   - summary: >-
-      DW-NEW-6.8-2: Retencja ufa zegarowi systemu: zegar przesunięty o ponad 90 dni do przodu usuwa wszystkie katalogi biegów.
+      DW-507: Retencja ufa zegarowi systemu: zegar przesunięty o ponad 90 dni do przodu usuwa wszystkie katalogi biegów.
     evidence: |-
       Wiek katalogu to Now minus data z nazwy runId (AD-22); brak przypadku zegara, który skoczył do przodu. Niezależny review, finding ech-7. Wpis w deferred-work.md.
     location: >-
@@ -259,8 +259,8 @@ Patch (wszystkie (auto)):
 - P18 `adv-18`: brak mutacji dla reguły "same `not-applicable` i `excluded` dają zielony". Patch: `-BreakRule verdict-excluded` (`excluded` blokuje), przypadek `break-rule-verdict-excluded-is-red` wymaga `CASE FAIL verdict-not-applicable-and-excluded-are-green`.
 
 Defer:
-- `adv-8` (część o `Get-LiveRunSha` w potoku) -- `DW-NEW-6.8-1`: `sha` może pochodzić z repo wskazanego przez `GIT_DIR` procesu; należy do wpisu 17 (worktree biegu).
-- `ech-7` -- `DW-NEW-6.8-2`: zegar przesunięty o ponad 90 dni do przodu usuwa wszystkie katalogi biegów; reguła jest zgodna z AD-22.
+- `adv-8` (część o `Get-LiveRunSha` w potoku) -- `DW-506`: `sha` może pochodzić z repo wskazanego przez `GIT_DIR` procesu; należy do wpisu 17 (worktree biegu).
+- `ech-7` -- `DW-507`: zegar przesunięty o ponad 90 dni do przodu usuwa wszystkie katalogi biegów; reguła jest zgodna z AD-22.
 
 Reject:
 - `adv-10`, `ech-6` (link zagnieżdżony w starym katalogu biegu, `Remove-Item -Recurse` w 5.1): nie odtworzone na ALDER. Próba: katalog z junction w podkatalogu; `Remove-Item -Recurse -Force` w Windows PowerShell 5.1 usunął katalog i link, plik celu został. Katalogi biegów robi tylko ten skrypt i nie robi w nich linków.
