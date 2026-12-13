@@ -2817,7 +2817,7 @@ function Get-NoExeProblems {
     return $problems.ToArray()
 }
 
-foreach ($noExeScript in @('check-browserhost-action.ps1', 'check-browserhost-reload.ps1')) {
+foreach ($noExeScript in @('check-browserhost-action.ps1', 'check-browserhost-reload.ps1', 'check-moonlight-host.ps1')) {
     $noExeRun = Invoke-NoExeChild -Script $noExeScript
     $noExeProblems = @(Get-NoExeProblems -Script $noExeScript -Run $noExeRun)
     Report -Name ($noExeScript -replace '^check-', '' -replace '\.ps1$', '-could-not-run') -Ok ($noExeProblems.Count -eq 0) -Detail ("$($noExeProblems -join '; '); output [$($noExeRun.Lines -join ' | ')]")
@@ -3037,8 +3037,9 @@ function Get-ReasonStopProblems {
         elseif ($text -cmatch 'Moonlight\.exe not found|no moonlight entry|Moonlight client was not found') { $expected = 'no-hardware:moonlight-client' }
         elseif ($text -cmatch 'elevation refused') { $expected = 'needs-person' }
         elseif ($text -cmatch 'expected one MediaStation process') { $expected = 'busy' }
-        # The process count stop gives `busy` only for two processes or more, so its reason is an expression that names `busy`; the other reasons are constants.
-        $hasExpected = ($given -ccontains $expected) -or ($expected -ceq 'busy' -and @($given | Where-Object { $_ -clike '*''busy''*' }).Count -gt 0)
+        # The process count stop gives `busy` only for two processes or more, so its reason is the row of Get-StopReason for the same text (review of 6.23: an expression
+        # of its own could change the condition); the other reasons are constants.
+        $hasExpected = ($given -ccontains $expected) -or ($expected -ceq 'busy' -and @($given | Where-Object { $_ -clike '(Get-StopReason -Text "expected one MediaStation process, found *").Reason' }).Count -gt 0)
         if ($expected.Length -gt 0 -and -not $hasExpected) { $problems.Add("${Label}:$($stop.Extent.StartLineNumber): a stop for a missing build or hardware has the reason '$($given -join ',')', expected '$expected'") }
     }
     return $problems.ToArray()
@@ -3056,7 +3057,8 @@ $reasonMutations = @(
 $reasonWrong = @(Get-WiringRuleProblems -Script 'check-native-tracer.ps1' -Mutations $reasonMutations -Rule { param($Ast) Get-ReasonStopProblems -Ast $Ast -Label 'check-native-tracer.ps1' })
 $resetMutations = @(
     @{ Name = 'R4 the needs-person reason of a refused UAC prompt removed'; Old = ' -StepReason ''needs-person'' }'; New = ' }'; Count = 1 },
-    @{ Name = 'R5 the busy reason of the process count removed'; Old = ' -StepReason $(if ($apps.Count -gt 1) { ''busy'' } else { '''' }) }'; New = ' }'; Count = 1 }
+    @{ Name = 'R5 the busy reason of the process count removed'; Old = ' -StepReason (Get-StopReason -Text "expected one MediaStation process, found $($apps.Count).").Reason }'; New = ' }'; Count = 1 },
+    @{ Name = 'R6 the busy reason of the process count with a condition of its own'; Old = ' -StepReason (Get-StopReason -Text "expected one MediaStation process, found $($apps.Count).").Reason }'; New = ' -StepReason $(if ($apps.Count -ge 0) { ''busy'' } else { '''' }) }'; Count = 1 }
 )
 $reasonWrong += @(Get-WiringRuleProblems -Script 'check-browserhost-cdp-reset.ps1' -Mutations $resetMutations -Rule { param($Ast) Get-ReasonStopProblems -Ast $Ast -Label 'check-browserhost-cdp-reset.ps1' })
 Report -Name 'reason-stop-wiring-rule' -Ok ($reasonWrong.Count -eq 0) -Detail ('misjudged: ' + ($reasonWrong -join ' | '))

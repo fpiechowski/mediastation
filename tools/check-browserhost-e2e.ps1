@@ -349,14 +349,14 @@ function Get-Verdict {
 }
 
 function Get-PreflightStepReason {
-    # The reason code of a failed preflight (ticket 6.23, AD-22), '' when there is none: every message names a resource in use (MediaStation running, the CDP port
-    # listening) -> busy (COULD-NOT-RUN); every message says MediaStation.exe is missing -> no-build (COULD-NOT-RUN); every message says msedge.exe is missing ->
-    # no-hardware:edge (NOT-APPLICABLE). A mixed list, or a message with no code (a bad apps.json, an unreachable URL), gives '' and the steps are FAIL.
-    # The patterns are the texts of the $preflight.Add(...) calls of the run below; the self-test pins them.
+    # The reason code of a failed preflight (ticket 6.23, AD-22), '' when there is none: a message says MediaStation.exe is missing -> no-build (COULD-NOT-RUN), also with
+    # other messages, because without the build no phase can run (review of 6.23); every message names a resource in use (MediaStation running, the CDP port listening)
+    # -> busy (COULD-NOT-RUN); every message says msedge.exe is missing -> no-hardware:edge (NOT-APPLICABLE). Any other mixed list, or a message with no code (a bad
+    # apps.json, an unreachable URL), gives '' and the steps are FAIL. The patterns are the texts of the $preflight.Add(...) calls of the run below; the self-test pins them.
     param([string[]]$Messages)
     if ($Messages.Count -eq 0) { return '' }
+    if (@($Messages | Where-Object { $_ -cmatch '^MediaStation\.exe not found' }).Count -gt 0) { return 'no-build' }
     if (@($Messages | Where-Object { $_ -cnotmatch '^(MediaStation is running; |port [0-9]+ is already listening)' }).Count -eq 0) { return 'busy' }
-    if (@($Messages | Where-Object { $_ -cnotmatch '^MediaStation\.exe not found' }).Count -eq 0) { return 'no-build' }
     if (@($Messages | Where-Object { $_ -cnotmatch '^msedge\.exe not found' }).Count -eq 0) { return 'no-hardware:edge' }
     return ''
 }
@@ -566,8 +566,9 @@ function Invoke-SelfTest {
             @{ Name = 'no MediaStation.exe'; Messages = @('MediaStation.exe not found: C:\x - publish Release first (or pass -Publish)'); Code = 'no-build' },
             @{ Name = 'no msedge.exe'; Messages = @('msedge.exe not found'); Code = 'no-hardware:edge' },
             @{ Name = 'a busy port'; Messages = @('port 9222 is already listening; free it and retry'); Code = 'busy' },
-            @{ Name = 'a missing exe and a missing Edge'; Messages = @('MediaStation.exe not found: x - publish Release first (or pass -Publish)', 'msedge.exe not found'); Code = '' },
-            @{ Name = 'a missing exe and a running app'; Messages = @('MediaStation.exe not found: x - publish Release first (or pass -Publish)', 'MediaStation is running; close it and retry'); Code = '' },
+            @{ Name = 'a missing exe and a missing Edge'; Messages = @('MediaStation.exe not found: x - publish Release first (or pass -Publish)', 'msedge.exe not found'); Code = 'no-build' },
+            @{ Name = 'a missing exe and a running app'; Messages = @('MediaStation.exe not found: x - publish Release first (or pass -Publish)', 'MediaStation is running; close it and retry'); Code = 'no-build' },
+            @{ Name = 'a busy port and a missing Edge'; Messages = @('port 9222 is already listening; free it and retry', 'msedge.exe not found'); Code = '' },
             @{ Name = 'another message'; Messages = @("$appsPath does not exist"); Code = '' },
             @{ Name = 'no message'; Messages = @(); Code = '' })) {
         $code = Get-PreflightStepReason -Messages $reasonCase.Messages

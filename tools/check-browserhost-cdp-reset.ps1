@@ -315,7 +315,8 @@ function Wait-LogEntry {
 
 $problemsBefore = $problems.Count
 $apps = @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)
-if ($apps.Count -ne 1) { Stop-CouldNotRun "expected one MediaStation process, found $($apps.Count)." -StepReason $(if ($apps.Count -gt 1) { 'busy' } else { '' }) }
+# The reason comes from the row of Get-StopReason (two processes or more: busy; none: FAIL), so the check keeps no copy of the condition.
+if ($apps.Count -ne 1) { Stop-CouldNotRun "expected one MediaStation process, found $($apps.Count)." -StepReason (Get-StopReason -Text "expected one MediaStation process, found $($apps.Count).").Reason }
 $appPid = $apps[0].Id
 $connections = @(Get-OwnedConnections -OwnerPid $appPid -RemotePort $Port)
 if ($connections.Count -ne 1) { Stop-CouldNotRun "expected one connection from MediaStation to 127.0.0.1:$Port, found $($connections.Count)." }

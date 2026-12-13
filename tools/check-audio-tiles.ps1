@@ -472,7 +472,7 @@ function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> result (the reason of a NOT-APPLICABLE or COULD-NOT-RUN result is in -Reasons). -Begun: the steps that began. A step in -Results has that result.
     # A step in -Begun and not in -Results is FAIL (the run stopped in it). A step in -NotApplicable is NOT-APPLICABLE with the reason not-selected (the mode that is not run; ticket 6.22).
-    # Any other step has no result: Write-UnfinishedSteps of the module prints it, with the result that goes with -Reason ('lock' or 'busy'), and FAIL with no -Reason (ticket 6.2).
+    # Any other step has no result: Write-UnfinishedSteps of the module prints it, with the result that goes with -Reason (Get-StepReasonResult), and FAIL with no -Reason (ticket 6.2).
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
@@ -1753,7 +1753,7 @@ try {
 }
 catch {
     if ($script:couldNotRun.Length -eq 0) { Problem "run aborted: $($_.Exception.Message)" }
-    else { Save-StepResult -Id 'install' -Since $installAt -Result $(if ($script:couldNotRunStep.Length -gt 0) { Get-StepReasonResult -Reason $script:couldNotRunStep } else { 'FAIL' }) -Reason $script:couldNotRunStep }
+    else { Save-StepResult -Id 'install' -Since $installAt -Result $(if ((Get-StepReasonResult -Reason $script:couldNotRunStep).Length -gt 0) { Get-StepReasonResult -Reason $script:couldNotRunStep } else { 'FAIL' }) -Reason $(if ((Get-StepReasonResult -Reason $script:couldNotRunStep).Length -gt 0) { $script:couldNotRunStep } else { '' }) }
 }
 finally {
     [void]$stepsBegun.Add('isolation')

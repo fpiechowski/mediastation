@@ -658,13 +658,14 @@ function Get-BrowseTitleGaps {
 
 function Get-BrowseTitleResult {
     # Step 9c2 that did not run (ticket 6.23, AD-22): the result and reason of -Gaps, the list of Get-BrowseTitleGaps (with the gap of the window that was not on top).
-    # Another title than step 2 and no preview <video> on /browse are what the account gives, so the step is NOT-APPLICABLE with no-content when every gap is one of
-    # these two. Any other gap is a fact of the run (no usable start, the window not on top, a new document, no Back to /browse): FAIL. No gap at all is FAIL too.
+    # Another title than step 2 is what the account gives, so the step is NOT-APPLICABLE with no-content when every gap is that one. Any other gap is a fact of the run
+    # (no usable start, the window not on top, a new document, no Back to /browse, and no preview <video> on /browse, which comes from a wait of 10 s and AD-22 says
+    # no-content never comes from elapsed time; review of 6.23): FAIL. No gap at all is FAIL too.
     param([string[]]$Gaps = @())
     $gaps = @($Gaps)
     if ($gaps.Count -eq 0) { return 'FAIL' }
     foreach ($gap in $gaps) {
-        if (-not ($gap.StartsWith('another title than step 2', [StringComparison]::Ordinal) -or $gap -ceq 'no preview <video> on /browse')) { return 'FAIL' }
+        if (-not $gap.StartsWith('another title than step 2', [StringComparison]::Ordinal)) { return 'FAIL' }
     }
     return 'NOT-APPLICABLE:no-content'
 }
@@ -927,7 +928,7 @@ function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own: `FAIL`, `PASS`, or `NOT-APPLICABLE:<reason>` with the reason after the colon (ticket 6.23: a part of the run that did not run and a fact of the run is FAIL; content the account does not give is NOT-APPLICABLE:no-content). -Done: the steps that ended. -Open: the step that was running when the run stopped.
     # -StopText: the text of the stop that ended the run ('' for a run that was aborted). The rule "stop text -> result and reason" is in Get-StopReason of the module only (ticket 6.3, DW-452).
-    # -Reason: the reason of a run that stopped before it started anything ('', 'lock', 'no-profile' or 'busy'). For each step, the first rule that fits:
+    # -Reason: the reason of a run that stopped before it started anything ('' or a reason of the list, e.g. 'lock', 'no-profile', 'busy', 'no-build', 'no-content'). For each step, the first rule that fits:
     #   in -Failed: FAIL; in -Results: that result; the -Open step: the result and reason of Get-StopReason for -StopText, FAIL when there is no text; in -Done: PASS;
     #   any other step has no result of its own: Write-UnfinishedSteps of the module prints it, with the result that goes with the reason of -StopText (else -Reason), and FAIL when there is none.
     param(
@@ -1649,7 +1650,12 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
             $a = Get-BrowseTitleResult -Gaps @('another title than step 2: it played from 1 s to 2 s and stays there (DW-169, DW-183)')
             $b = Get-BrowseTitleResult -Gaps @('no preview <video> on /browse')
             $c = Get-BrowseTitleResult -Gaps @('another title than step 2 (DW-169, DW-183)', 'no preview <video> on /browse')
-            if ($a -cne 'NOT-APPLICABLE:no-content' -or $b -cne 'NOT-APPLICABLE:no-content' -or $c -cne 'NOT-APPLICABLE:no-content') { "got '$a' / '$b' / '$c'" } } },
+            # Review of 6.23: no preview comes from a wait of 10 s, so it is FAIL (AD-22); the name of the case stays (plan 6.23, Always).
+            if ($a -cne 'NOT-APPLICABLE:no-content' -or $b -cne 'FAIL' -or $c -cne 'FAIL') { "got '$a' / '$b' / '$c', expected no-content / FAIL / FAIL" } } },
+        @{ name = 'part 9c2: a missing preview from Get-BrowseTitleGaps is FAIL'; expect = 0; run = {
+            $previewStep = @{ spa = $true; usable = $true; titleBefore = $true; onBrowse = $true; preview = $false; sameDocument = $true }
+            $got = Get-BrowseTitleResult -Gaps @(Get-BrowseTitleGaps -Step $previewStep)
+            if ($got -cne 'FAIL') { "got '$got', expected FAIL" } } },
         @{ name = 'part 5b: a skip button is no-content, a video that does not play is FAIL'; expect = 0; run = {
             $a = Get-BarHomeResult -Reason 'a skip or next-episode button is showing, so OK after the return would click it'
             $b = Get-BarHomeResult -Reason 'the video is not playing, so down has no bar to show over it'

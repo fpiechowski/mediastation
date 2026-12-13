@@ -1040,6 +1040,8 @@ function Invoke-SelfTest {
         & $expect ('skip split: ' + $skipCase.Name + ' is the client') ('host=[{0}] client=[{1}]' -f (@($splitClient.NoHost) -join ','), (@($splitClient.NoClient) -join ',')) 'host=[] client=[moonlight]'
     }
     & $expect 'skip split: no skip is in neither list' (@((Get-RestoreSkipTargets -Summary @($skipSummary[0])).NoHost).Count + @((Get-RestoreSkipTargets -Summary @($skipSummary[0])).NoClient).Count) 0
+    $splitOther = Get-RestoreSkipTargets -Summary @([pscustomobject]@{ Target = 'moonlight'; Skipped = $true; Reason = 'a skip with another text' })
+    & $expect 'skip split: a skip with another text is in neither list' (@($splitOther.NoHost).Count + @($splitOther.NoClient).Count) 0
 
     $edgeJson = New-RestoreAppsJson -Target 'edge' | ConvertFrom-Json
     & $expect 'generated edge apps.json has one web tile off the agent client port 9222' ('{0}/{1}/{2}/{3}/{4}' -f @($edgeJson.apps).Count, $edgeJson.apps[0].type, $edgeJson.apps[0].id, $edgeJson.apps[0].browser, $edgeJson.apps[0].cdpPort) '1/web/restore-edge/edge/9224'
@@ -1685,11 +1687,12 @@ function Get-RestoreEvidence {
 
 function Get-RestoreSkipTargets {
     # Pure (ticket 6.23): the targets that -Restore skipped, split by the reason of the skip (Get-RestoreSkipReason). A skip for a Sunshine port that does not answer is
-    # no-hardware:moonlight-host (NoHost); any other skip (no Moonlight.exe, no -MoonlightHost) is no-hardware:moonlight-client (NoClient). A target that was not skipped is in neither list.
+    # no-hardware:moonlight-host (NoHost); a skip for no Moonlight.exe or no -MoonlightHost is no-hardware:moonlight-client (NoClient). A target that was not skipped, and a skip
+    # with any other text, is in neither list, so its step is FAIL (review of 6.23: an unknown skip is not hidden as a missing client).
     param([object[]]$Summary = @())
     $skipped = @($Summary | Where-Object { $_.Skipped })
     $noHost = @($skipped | Where-Object { ([string]$_.Reason).StartsWith('Sunshine port', [StringComparison]::Ordinal) } | ForEach-Object { [string]$_.Target })
-    $noClient = @($skipped | Where-Object { -not ([string]$_.Reason).StartsWith('Sunshine port', [StringComparison]::Ordinal) } | ForEach-Object { [string]$_.Target })
+    $noClient = @($skipped | Where-Object { (Get-StopReason -Text ([string]$_.Reason)).Reason -ceq 'no-hardware:moonlight-client' -or ([string]$_.Reason) -ceq 'no -MoonlightHost' } | ForEach-Object { [string]$_.Target })
     return [pscustomobject]@{ NoHost = $noHost; NoClient = $noClient }
 }
 

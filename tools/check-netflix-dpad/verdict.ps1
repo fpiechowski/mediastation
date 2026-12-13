@@ -144,7 +144,7 @@ function Get-PartialStepReason {
     switch ($Step) {
         '2' { return 'no-content' }
         '14' {
-            if ($WatchKeysNotApplicable -ceq 'no progress-card' -or $WatchKeysNotApplicable.StartsWith('the player showed ', [StringComparison]::Ordinal)) { return 'no-content' }
+            if ($WatchKeysNotApplicable -ceq 'no progress-card' -or $WatchKeysNotApplicable -cmatch '^the player showed .+ \(t .+ s\), where OK goes to that button \(R5\)') { return 'no-content' }
             return ''
         }
         '15' {

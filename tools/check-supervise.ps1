@@ -215,7 +215,7 @@ if (-not ('SuperviseCheck.Native' -as [type])) {
 }
 
 function Stop-CouldNotRun {
-    # Every "could not run" before step 0 ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', else FAIL; 12 and 14 NOT-APPLICABLE not-selected without -Netflix),
+    # Every "could not run" before step 0 ends here: the STEP lines (the result of -StepReason, Get-StepReasonResult, else FAIL; 12 and 14 NOT-APPLICABLE not-selected without -Netflix),
     # then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -NotApplicable $stepsNotApplicable -Reason $StepReason -Ledger $stepLedger
@@ -1223,7 +1223,8 @@ function Save-StepResult {
 function Get-SuperviseStepReason {
     # AD-22: the reason code of the texts of a step that is not applicable, by the start of each text; the code of the first text that has one, else '' (no reason).
     # The texts are the ones of Get-SlowRunNotApplicableReasons, Get-NotApplicableReasons and the branches of steps 12 and 14, so a changed text there gives no reason here,
-    # never another one. A text that has a row in Get-StopReason of the module (`Edge is not installed`: no-hardware:edge, ticket 6.23) takes the reason of that row. The texts
+    # never another one. A text that has the Edge row in Get-StopReason of the module (`Edge is not installed`: no-hardware:edge, ticket 6.23) takes the reason of that row; the rows of
+    # other checks give none here (review of 6.23), so a new row of the module does not change the steps of this check. The texts
     # that no code owns (`the profile could not be copied: ...`, `no pageHello within 60 s ...`, `not requested (-Netflix)`, `step 12 did not run ...`) give none.
     param([string[]]$Reasons = @())
     foreach ($text in @($Reasons)) {
@@ -1231,7 +1232,7 @@ function Get-SuperviseStepReason {
         if ($text.StartsWith('no profiles\netflix in the data of the user', [StringComparison]::Ordinal)) { return 'no-profile' }
         if ($text.StartsWith('Netflix shows its screen limit', [StringComparison]::Ordinal)) { return 'limit' }
         $stop = Get-StopReason -Text $text
-        if ($stop.Reason.Length -gt 0) { return $stop.Reason }
+        if ($stop.Reason -ceq 'no-hardware:edge') { return $stop.Reason }
     }
     return ''
 }
@@ -1241,7 +1242,7 @@ function Write-RunSteps {
     # -Results: step -> PASS, FAIL, NOT-APPLICABLE or COULD-NOT-RUN of a step that ended. -Reasons: step -> reason code of such a step ('' = none); only NOT-APPLICABLE and
     # COULD-NOT-RUN take one. -Begun: the steps that began. -NotApplicable: the steps that do not apply to this run (12 and 14 without -Netflix).
     # A step in -Results has that result; NOT-APPLICABLE or COULD-NOT-RUN with no reason code is FAIL. A step in -Begun with no result is FAIL (the run stopped in it).
-    # A step in -NotApplicable is NOT-APPLICABLE not-selected. Any other step has the result that goes with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason.
+    # A step in -NotApplicable is NOT-APPLICABLE not-selected. Any other step has the result that goes with -Reason (Get-StepReasonResult), and FAIL when there is no -Reason.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
@@ -1845,7 +1846,9 @@ function Invoke-SelfTest {
             @{ Name = 'the limit screen'; Texts = @('Netflix shows its screen limit; the check did not touch the page'); Code = 'limit' },
             @{ Name = 'no Edge'; Texts = @('Edge is not installed'); Code = 'no-hardware:edge' },
             @{ Name = 'no pageHello has no reason'; Texts = @('no pageHello within 60 s of OK (login, a limit screen or the page did not load); nothing was done on the page'); Code = '' },
-            @{ Name = 'the first text that has a code'; Texts = @('step 12 did not run', 'port 9239 is busy'); Code = 'busy' })) {
+            @{ Name = 'the first text that has a code'; Texts = @('step 12 did not run', 'port 9239 is busy'); Code = 'busy' },
+            @{ Name = 'no Edge before a busy port'; Texts = @('Edge is not installed', 'port 9239 is busy'); Code = 'no-hardware:edge' },
+            @{ Name = 'a row of another check gives none'; Texts = @('the gate has 1 tile, so there is no other profile to pick', 'expected one MediaStation process, found 2.', 'elevation refused (x).'); Code = '' })) {
         $code = Get-SuperviseStepReason -Reasons $case.Texts
         Assert-Case "step reason: $($case.Name)" ($code -ceq $case.Code) "[$($case.Texts -join ' | ')] gave '$code', expected '$($case.Code)'"
     }

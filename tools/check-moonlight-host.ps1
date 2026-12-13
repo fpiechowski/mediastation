@@ -565,7 +565,7 @@ function Write-RunSteps {
             if ($result[$id] -ceq 'NOT-APPLICABLE' -and $null -ne $Reasons -and $Reasons.ContainsKey($id)) { $why[$id] = $Reasons[$id] }
         }
         elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
-        elseif ($Reason.Length -gt 0) { $result[$id] = Get-StepReasonResult -Reason $Reason; $why[$id] = $Reason }
+        elseif ((Get-StepReasonResult -Reason $Reason).Length -gt 0) { $result[$id] = Get-StepReasonResult -Reason $Reason; $why[$id] = $Reason }
         else { $result[$id] = 'FAIL' }
     }
     Write-StepResult -Id 'M1' -Result $result['M1'] -Reason $why['M1'] -Ledger $Ledger
