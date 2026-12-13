@@ -184,11 +184,11 @@
     of the Moonlight scenario. The steps of a scenario that does not run are NOT-APPLICABLE.
     The run prints one line `STEP <id> <result> [<reason>]` for each step (Write-OskSteps, Get-OskStepResults), before `Evidence:` and before the
     `VERDICT not applicable` line of a run that stops in its preflight. A step with a problem is FAIL (a problem that belongs to no step fails every step of the scenario).
-    The step in which the run stopped takes the result and reason of `Get-StopReason` of the module for the text of the stop (ticket 6.3): COULD-NOT-RUN with the reason `limit` or
-    `no-session`, FAIL for a text of the product or a text with no row. The steps of the scenario that were not entered are COULD-NOT-RUN with the reason of that text, or FAIL when it has none
-    (`Write-UnfinishedSteps` of the module); a part that did not run is NOT-APPLICABLE with no reason. A run that a problem aborted leaves the steps after it FAIL. `setup`, `cleanup` and
+    The step in which the run stopped takes the result and reason of `Get-StopReason` of the module for the text of the stop (ticket 6.3): COULD-NOT-RUN with the reason `limit`,
+    `no-session`, `foreground-refused` (a "(foreground lock)" text) or `no-build`, NOT-APPLICABLE with `no-hardware:moonlight-client`, FAIL for a text of the product or a text with no row. The steps of the scenario that were not entered have the result that goes with the reason of that text, or are FAIL when it has none
+    (`Write-UnfinishedSteps` of the module); a part that did not run is COULD-NOT-RUN with the reason `foreground-refused` when the system refused the foreground to a window the check opened (6c, F4, F5), else FAIL (ticket 6.23, AD-22). A run that a problem aborted leaves the steps after it FAIL. `setup`, `cleanup` and
     `end` of the web scenario, `F-setup`, `M-setup` and `M-cleanup` are PASS when the run started and has no problem of their own. Any other step is PASS.
-    The reasons are `limit`, `no-session`, `lock`, `no-profile` and `busy`; a run that stops before it starts with no reason (a missing file) is FAIL. The `-ForegroundApp` gate and a missing file of check-netflix-dpad end the run without STEP lines
+    The reasons are `limit`, `no-session`, `lock`, `no-profile`, `busy`, `foreground-refused`, `no-build` and `no-hardware:moonlight-client`; a run that stops before it starts with no reason (a missing file) is FAIL. The `-ForegroundApp` gate and a missing file of check-netflix-dpad end the run without STEP lines
     (DW-440). tools/coverage-map.json has an item for each step.
 
     Exit code: 0 = every step passed. 1 = FAIL: at least one problem. 2 = not applicable, with the reason (login, `limit`, the profile gate, a held
@@ -368,8 +368,8 @@ function Get-OskStepResults {
     # -Scenario is web, foreground or moonlight: the steps of the other scenarios are NOT-APPLICABLE with the reason not-selected (the call did not choose them; ticket 6.22),
     # whatever else holds. -Problems are the texts
     # `[<id>] <text>` of the check; -Entered are the ids of `Enter-Step`; -StoppedIn is the id in which the run stopped; -NotApplicable is the text of that stop;
-    # -PartNotApplicable are the ids of the steps that added an entry to the list of parts that did not run. A part that the foreground lock stopped also has the entry
-    # `<id>:lock` (ticket 6.22).
+    # -PartNotApplicable are the ids of the steps that added an entry to the list of parts that did not run. A part that the system refused the foreground for (the text has
+    # "(foreground lock)") also has the entry `<id>:foreground-refused` (ticket 6.22 `<id>:lock`; renamed in ticket 6.23, AD-22: the check opened or raised the window itself).
     # The id that the run keeps for a step (in a problem, in -Entered, -StoppedIn and -PartNotApplicable) is the step id, except for these: F-setup and M-setup keep `setup`,
     # F-end and M-end keep `end`, and M-cleanup keeps `cleanup`.
     # The steps setup, cleanup, end, F-setup, M-setup and M-cleanup run whenever the run starts; the others run only through `Enter-Step`.
@@ -378,10 +378,11 @@ function Get-OskStepResults {
     #   a problem of the step, or a problem that belongs to no step of the scenario (also one with no `[...]`): FAIL;
     #   the step in which the run stopped, with a -NotApplicable text: the result and reason of Get-StopReason of the module for that text (ticket 6.3, DW-452);
     #   a step of `Enter-Step` that was not entered: no result;
-    #   a step with the entry `<id>:lock` in -PartNotApplicable: COULD-NOT-RUN with the reason lock (the system refused the foreground; the text of Get-StopReason for a stop);
-    #   a step in -PartNotApplicable: NOT-APPLICABLE with the reason busy (a state of the page or the machine that the check does not choose);
+    #   a step with the entry `<id>:foreground-refused` in -PartNotApplicable: COULD-NOT-RUN with the reason foreground-refused (the system refused the foreground to a window
+    #   the check opened or raised; the same pair as Get-StopReason gives a stop with "(foreground lock)");
+    #   a step in -PartNotApplicable with no such entry: FAIL (ticket 6.23, AD-22: a page or machine state that the run did not get is a fact of the run, and no reason of the list fits);
     #   else PASS.
-    # A step with no result is not in the table: Write-OskSteps prints it with Write-UnfinishedSteps of the module (COULD-NOT-RUN with the reason of the stop text, or -Reason
+    # A step with no result is not in the table: Write-OskSteps prints it with Write-UnfinishedSteps of the module (the result that goes with the reason of the stop text, or -Reason
     # of -CouldNotRun; FAIL when there is no reason).
     param(
         [string[]]$Steps = @(),
@@ -422,8 +423,8 @@ function Get-OskStepResults {
             elseif ($StoppedIn -ceq $id -and $null -ne $stop) { $result = $stop.Result; $why = $stop.Reason }
             elseif ($frame -cnotcontains $step -and @($Entered) -cnotcontains $id) { continue }
             elseif (@($PartNotApplicable) -ccontains $id) {
-                if (@($PartNotApplicable) -ccontains ($id + ':lock')) { $result = 'COULD-NOT-RUN'; $why = 'lock' }
-                else { $result = 'NOT-APPLICABLE'; $why = 'busy' }
+                if (@($PartNotApplicable) -ccontains ($id + ':foreground-refused')) { $result = 'COULD-NOT-RUN'; $why = 'foreground-refused' }
+                else { $result = 'FAIL'; $why = '' }
             }
             else { $result = 'PASS'; $why = '' }
         }
@@ -481,7 +482,7 @@ function Write-OskSteps {
 }
 
 function Stop-CouldNotRun {
-    # Before the run starts anything: -StepReason ('lock', 'no-profile' or 'busy', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
+    # Before the run starts anything: -StepReason ('lock', 'no-profile', 'busy', 'no-build' or 'no-hardware:moonlight-client', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
     param([string]$Reason, [string]$StepReason = '')
     Write-OskSteps -Facts @{ Scenario = $OskScenario; CouldNotRun = $true; Reason = $StepReason } -Ledger $stepLedger
     Write-Host "VERDICT not applicable: $Reason"
@@ -539,7 +540,7 @@ foreach ($borrowed in @('helpers.ps1', 'page-expressions.ps1')) {
 }
 
 # --- Preflight. ---
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
 $publishDir = Split-Path -Parent $MediaStation
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir "page\drivers\$Service\manifest.json"))) { Stop-CouldNotRun "the publish has no manifest of the $Service driver" }
@@ -2353,7 +2354,7 @@ try {
         Note "${label}: the system refused to put a foreign window on top (foreground lock); step 6c is not applicable, the run goes on"
         $stepsNotApplicable.Add("6c: the system refused to put a foreign window on top (foreground lock), so a foreign window with the keyboard open was not measured")
         [void]$stepsPartNotApplicable.Add($script:currentStep)
-        [void]$stepsPartNotApplicable.Add($script:currentStep + ':lock')
+        [void]$stepsPartNotApplicable.Add($script:currentStep + ':foreground-refused')
     }
     else {
         Start-Sleep -Milliseconds 2500
