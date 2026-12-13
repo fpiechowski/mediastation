@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-118"
 remote: "nimbalyst://MED-118"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Skrypt biegu: plan wywołań run i ocena pozycji z linii STEP (jedno wywołanie raz, powód obowiązkowy)
