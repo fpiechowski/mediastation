@@ -5417,7 +5417,8 @@ severity: medium
 evidence: `-BetweenItems` pomija tylko `lock` (ticket). Pozycja biegu może zostawić MediaStation albo Edge na pełnym ekranie (`notification` 3, `display-required`, `process` `MediaStation`), a wtedy werdykt między pozycjami jest `busy` z powodu samego biegu. `LockState` jest odczytany na końcu okna 60 s, a lock biegu jest zapisywany osobno.
 reason: to jest użycie werdyktu we wpisie 11, nie zmiana tej funkcji. Wpis 11: (a) zamyka to, co pozycja otworzyła, przed odczytem faktów, albo ten wpis dodaje jawny parametr pominięcia sygnałów; (b) liczy próg między pozycjami jako `InputReadAt` z faktów minus koniec poprzedniej pozycji, w pełnych sekundach w dół (pole dodane w review 6.10; próg liczony przed odczytem daje fałszywe `busy`, a próg krótszy niż okno bez `InputReadAt` daje fałszywe `idle`); (c) traktuje sygnał `lock` jako wskazówkę i bierze lock atomowo (create-new), a błąd zapisu to `could-not-run` `busy`.
 owner: epic-zywy-bieg-raz-na-epike (wpis 11)
-status: open
+update: 2026-12-13 (auto), ticket 6.11; ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Zamknięty decyzjami (a), (b), (c) planu 6.11: (a) między wywołaniami pomijany jest tylko sygnał `lock`; skrypt nie zamyka tego, co otworzyło wywołanie, a fałszywe `busy` daje `could-not-run busy` ponawiane przez Leada (ryzyko resztkowe: DW-NEW-6.11-2); (b) próg `input` między wywołaniami to `Get-LiveRunBetweenThreshold` (`InputReadAt` z faktów minus koniec poprzedniego wywołania z `-Clock`, w pełnych sekundach w dół, brak albo wynik ≤ 0 daje 0 i `input:unreadable`), przekazany do `Get-IdleVerdict -InputThresholdS`; (c) sygnał `lock` przed pierwszym wywołaniem jest wskazówką, a lock bierze szew `Acquire` po werdykcie `idle` (`Acquire` = `$false` albo wyjątek daje `could-not-run busy` przed pierwszym wywołaniem; wpis 12 zrobi z niego zapis create-new). Kod: `tools/live-run/idle.ps1`, `tools/live-run/report.ps1` (`Invoke-LiveRunPipeline`).
+status: closed
 
 ### DW-512: Przypadek `idle-facts-stream-session` szuka hosta po nazwie `pwsh`/`powershell` i widzi wszystkie powłoki maszyny
 origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5427,4 +5428,34 @@ severity: low
 evidence: `Get-IdleFacts` bierze pidy hosta po nazwie procesu. W przypadku testu host to bieżąca powłoka, więc odczyt UDP idzie też do każdej innej powłoki tej samej edycji (bramka, inne sesje agentów). Błąd CIM inny niż `CmdletizationQuery_NotFound` dla obcego pidu daje `$null` i czerwień; obca powłoka, która zwiąże zwolniony port zapasowy, daje `true` w wierszu „host with another port”.
 reason: bramka i przebiegi review na ALDER są zielone; poprawka wymaga hosta o unikalnej nazwie, który sam wiąże gniazdo UDP (kopia programu pod nazwą tymczasową), czyli przebudowy przypadku. Jeśli przypadek zrobi się niestabilny, to jest ten wpis, a nie regresja kodu.
 owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-NEW-6.11-1: Realne wejście nie zatrzymuje procesu checku; zatrzymanie należy do invokera wpisu 17
+origin: Review 6.11, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.11 (blind-hunter 1, intent-alignment); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/report.ps1` (`Invoke-LiveRunPipeline`, pętla wywołań), `tools/live-run/idle.ps1` (`New-LiveRunInputHookWatch`, `Peek`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-bezczynnosc-przed-pozycjami-i-miedzy-nimi-hak-w-plan.md` (`## Review Triage Log`)
+severity: medium
+evidence: potok ocenia wywołanie po jego końcu: `Stop` obserwatora wołany jest dopiero, gdy invoker zwróci wynik. Check, który człowiek przerwał swoim wejściem, biegnie do końca (albo do limitu czasu) i dalej wstrzykuje wejście w jego sesję. Wywołanie dostaje `could-not-run user-returned` i bieg staje po nim, ale proces nie jest zatrzymany w trakcie. Obserwator ma `Peek()` dla invokera z limitem czasu.
+reason: to jest zadanie invokera wpisu 17 (limit czasu wywołania i zatrzymanie procesu): potrzebuje procesu dziecka, który istnieje dopiero w prawdziwej ścieżce. Do wpisu 17 prawdziwa ścieżka bez przełączników kończy się `exit 2` (`built by entry 17`), więc żaden żywy bieg nie biegnie. Wpis 17: co ok. 1 s woła `Peek()` hosta haka, przy realnym zdarzeniu zatrzymuje drzewo procesu checku i zwraca wiersze, które już ma; potok ocenia je jak dziś (`user-returned`).
+owner: epic-zywy-bieg-raz-na-epike (wpis 17)
+status: open
+
+### DW-NEW-6.11-2: Pozycja, która zostawia MediaStation, pełny ekran albo żądanie ekranu, zatrzymuje bieg jako busy
+origin: Review 6.11, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.11 (blind-hunter 11) i decyzja (a) DW-511; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/report.ps1` (`Invoke-LiveRunPipeline`, decyzja `between-items`), checki w mapie pokrycia, które uruchamiają aplikację albo Edge
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-bezczynnosc-przed-pozycjami-i-miedzy-nimi-hak-w-plan.md` (`## Design Notes`, decyzja DW-511 (a))
+severity: medium
+evidence: między wywołaniami pomijany jest tylko sygnał `lock` (AD-21 dosłownie). Wywołanie, które zostawia MediaStation, okno Edge na pełnym ekranie (`notification` 3) albo żądanie ekranu, daje następnej decyzji `busy` z powodu samego biegu, a reszta wywołań dostaje `could-not-run busy`. Zdarzenie `idleVerdict` nazywa sygnał (`processes`, `notificationState`, `displayRequired`), więc widać, który check nie sprząta.
+reason: decyzja (a) DW-511: skrypt nie zamyka tego, co otworzyło wywołanie, bo tego nie wie; fałszywe `busy` jest ponawiane przez Leada, a fałszywe `idle` dałoby bieg przy użytkowniku. Nie ma pomiaru, które checki zostawiają stan (żywe checki są wyłączone). Sprawdzić w pierwszym żywym biegu (po wpisie 17 i `live_run = true`); naprawa to sprzątanie w checku, który zostawia stan, a nie zmiana potoku.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-NEW-6.11-3: Hak LL nie ma testu na pulpicie: offsety flag, flagi `SendInput` i ruch kursora przez `SetCursorPos` są niezweryfikowane
+origin: Review 6.11, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.11 (edge-case-hunter 3, verification-gap 4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/idle.ps1` (typ C# `MediaStationLiveRun.InputHook`: `OnKeyboard` offset 8, `OnMouse` offset 12; `ConvertTo-LiveRunInputEvent`: bity `0x10` i `0x01`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-bezczynnosc-przed-pozycjami-i-miedzy-nimi-hak-w-plan.md` (`## Review Triage Log`)
+severity: medium (unverified)
+evidence: self-test sprawdza mapowanie flag na `injected` na liczbach z ręki i tylko kompiluje typ haka; nigdy go nie startuje (bilet: hak nie ma testu bez pulpitu). Błędny offset struktury albo flaga, której check nie ustawia, zamieniłyby wejście człowieka na wstrzyknięte (żywy bieg przy użytkowniku) albo własne wejście checku na realne (każdy check z `SendInput` albo `SetCursorPos` kończy się `user-returned`). Czy ruch kursora przez `SetCursorPos` ma `LLMHF_INJECTED`, nie jest zmierzone.
+reason: pomiar wymaga pulpitu, klawiatury i myszy człowieka, a żywe checki są wyłączone. Rozstrzyga go przypadek pulpitu z `-DesktopOnly` (wpis 14): check wstrzykuje klawisz i mysz przez `SendInput` i ruch przez `SetCursorPos`, a test sprawdza, że `Stop` zwraca `Injected = $true`, i że zdarzenie sprzętowe (człowiek) ma `Injected = $false`. Jeśli `SetCursorPos` nie ustawia flagi, checki z kursorem trzeba zdjąć z biegu albo dodać regułę dla pozycji kursora.
+owner: epic-zywy-bieg-raz-na-epike (wpis 14)
 status: open
