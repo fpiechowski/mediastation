@@ -199,6 +199,40 @@ Etap dev (bmad-build-auto, trasa `full`), ran on ALDER (`COMPUTERNAME` ALDER, p�
     - `[false]` `[reject]` Pola `result` i `reason` ponad listą wpisu oraz klucz sekcji `MEDIASTATION` — wynikają z Design Notes planu, a `MEDIASTATION` to nazwa hosta UM760 z AGENTS.md.
     - `[false]` `[reject]` Nie widać, czy przypadki są poza listą pulpitu — leżą w głównym bloku `try`, a `CASE PASS idle-verdict-*` jest w logu `6.10-dev-module-pwsh-3.log` z `-NoDesktop`.
 
+## Independent review
+
+Review 6.10 (`bmad-review`, pełny przegląd: soczewki adversarial, edge-case-hunter, verification-gap; claims: ten plan), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`), 2026-12-13. Diff `bc16408b..f5866020` (`%TEMP%\mediastation-briefs\6.10-review-diff.patch`). `git merge-base --is-ancestor bc16408b HEAD`: exit 0. Sekcje `## Review Triage Log` i `## Auto Run Result` nie były brane jako dowód.
+
+Sprawdzone bez uwag: sześć sygnałów zgodnych z opisem wpisu (`input`, `notification`, `xinput`, `display-required`, `process`, `lock`); fakt nieczytelny daje `busy` (`:unreadable`); `NotificationState` 1 (`QUNS_NOT_PRESENT`) daje `could-not-run` z `locked`, także obok innych `busy`; przypadki dopisane obok istniejących, nazwy innych przypadków bez zmian.
+
+Triaż (30 uwag: 3 verification-gap, 12 edge-case-hunter, 15 adversarial; nakładające się zgrupowane):
+- `[patch]` VG-3, ECH-c1, ADV-5: `idle-facts-reader` przepuszczał `XInput` `$null` i nie sprawdzał werdyktu prawdziwych faktów — teraz `XInput` `$null` to czerwień, a werdykt nie może mieć sygnału `:unreadable` (`input` i `notification` tylko poza sesją interaktywną); nowy wiersz `idle-verdict-facts-as-object-one-process` (fakty jako obiekt, lista z jedną nazwą).
+- `[patch]` VG-2: kolejność odczytów (osoba po oknie XInput) bez testu — nowy przypadek `idle-facts-reads-after-window` (okno 2 s; bez wejścia w czasie wywołania `InputIdleS` ≥ czas bezczynności przed wywołaniem + 1,5 s; wejście w czasie wywołania daje wynik „inconclusive”, nie czerwień).
+- `[patch]` VG-1, ADV-15: błąd odczytu UDP inny niż `CmdletizationQuery_NotFound` bez testu — dwa wiersze w `idle-facts-stream-session` z globalną funkcją w miejscu `Get-NetUDPEndpoint` (brak cmdletu, odmowa dostępu): `StreamSession` `$null`.
+- `[patch]` ADV-6, ECH-7: wiersz `ping` zależał w ukryciu od `$sleeper` — przypadek wymaga, żeby `$sleeper` (ping.exe) działał, więc wiersz to zawsze „host działa, żaden pid nie ma punktu UDP”.
+- `[patch]` ADV-1: gniazda UDP testu na `0.0.0.0` (możliwe okno zapory) — teraz `127.0.0.1`.
+- `[patch]` ADV-8: dziecko powłoki dziedziczyło wyjście bramki i brak go w nagłówku — przekierowane `stdout`/`stderr`, akapit w nagłówku `check-checks-module.ps1`.
+- `[patch]` ADV-4, ECH-6: `Get-IdleVerdict` ufał configowi spoza `Read-IdleMachineConfig` (`process` `Busy` dawał `idle`, `InputIdleMinutes` `abc` rzucał) — `process` spoza `list`/`busy` albo `processes`, które nie są listą nazw, dają `process:unreadable`; zły `InputIdleMinutes` daje `input:unreadable`; wiersze `process-config-unknown-busy`, `process-config-names-not-list-busy`, `input-config-minutes-not-number-busy`.
+- `[patch]` ADV-10, ECH-4: `Processes` i pidy hosta z dwóch różnych `Get-Process` (host w jednym, nie w drugim daje `idle`; `SilentlyContinue` ukrywał błąd) — jeden snapshot daje oba; brak snapshotu daje `StreamSession` `$null`.
+- `[patch]` ECH-5: `[` i `]` w nazwach procesów to wildcard `Get-Process -Name` — `Read-IdleMachineConfig` je odrzuca; reguły `processes-bracket`, `host-bracket`.
+- `[patch]` ADV-2, ECH-1, ECH-c2: próg między pozycjami nie ma chwili odczytu (fałszywe `busy` albo, przy progu krótszym niż okno, fałszywe `idle`) — nowe pole faktów `InputReadAt`; kontrakt dla wpisu 11 w komentarzu `Get-IdleFacts`/`Get-IdleVerdict` i w `DW-NEW-6.10-4`.
+- `[patch]` ADV-9: AC 4 nie jest spełnione dosłownie, a Plan Change Log był pusty — wpis `(auto)` w Plan Change Log.
+- `[patch]` ECH-c3: Design Notes mówiły `int` dla próbek XInput, kod daje `long` — Design Notes poprawione.
+- `[defer]` ECH-2, ADV-12: pad bez dotyku może zmieniać `dwPacketNumber` — `DW-NEW-6.10-2` (reguła z AD-21, skutek bezpieczny).
+- `[defer]` ECH-3: `display-required` przy `PowerSetRequest` niezmierzony — `DW-NEW-6.10-3`.
+- `[defer]` ADV-3, ADV-13: własna aktywność pozycji między pozycjami i lock po werdykcie — `DW-NEW-6.10-4` (użycie werdyktu to wpis 11).
+- `[defer]` ADV-7, ECH-8: host testu po nazwie powłoki widzi wszystkie powłoki — `DW-NEW-6.10-5`.
+- `[reject]` ECH-9: przypadki bez własnego `try` — wyjątek kończy skrypt z exit ≠ 0, więc bramka jest czerwona; nie ma fałszywej zieleni.
+- `[reject]` ADV-11: przy `-Config` `$null` brak `input` i `process` w `reasons` — wynik jest `busy`, a powód `config` nazywa przyczynę; opis wpisu nie wymaga sześciu wpisów przy braku configu.
+- `[reject]` ADV-14: `idle-config-real-file` sprawdza wartości seeda — wpis wymaga tych wartości (sekcja ALDER wypełniona, UM760 `busy`); zmiana configu to zmiana zachowania, więc test ma ją zobaczyć.
+
+Weryfikacja (ran on ALDER, kod `6a66c5fb`):
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- exit 0, `CASE PASS` 330, `FAIL` 0, `SKIP` 8 (338 = 333 + 5 nowych przypadków), `All module cases passed.` (`%TEMP%\mediastation-briefs\6.10-review-test-1.log`); to samo w `powershell -NoProfile -ExecutionPolicy Bypass` -- exit 0, 330/0/8 (`6.10-review-test-2.log`). Czerwone testy: brak.
+- Przypadki ujemne (moduł zmieniony tylko na czas przebiegu, przywrócony z kopii, `git diff --stat` bez zmian po przebiegu): odczyt `InputIdleS` przed oknem → `idle-facts-reads-after-window` FAIL; `catch { }` dla każdego błędu UDP → `idle-facts-stream-session` FAIL; bez kontroli `Config.Process` → `process-config-unknown-busy`, `process-config-names-not-list-busy` FAIL (log `6.10-review-test-3-mutation.log`, exit 1); próg z `[int]$Config.InputIdleMinutes` → `input-config-minutes-not-number-busy` FAIL; regex bez `[` `]` → `idle-config-rules` FAIL (`6.10-review-test-4-mutation.log`, exit 1). Gniazda na loopback i przekierowanie wyjścia dziecka nie mają przypadku ujemnego (brak okna i pipe nie są obserwowalne w bramce bez pulpitu).
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.10-review` -- exit 0, `GATE PASS`, `DOTNET passed=6439 failed=0 skipped=0 desktopExcluded=110`, `RUNNER dotnet passed=3812`, `vitest passed=2476`, `vitest-edge passed=112`, `node passed=131`, `selftest passed=5334`, `check passed=1724 failed=0 skipped=16`, `MAP covered=33 live-only=252 gap=0`; `check-checks-module [5.1]` i `[7]` PASS (`%TEMP%\mediastation-briefs\6.10-review-merge-gate.log`, kroki w `6.10-review-gate\`). Czerwone testy: brak.
+- `tools/run-gates.ps1 -SelfTest` w `powershell` 5.1 i w `pwsh` 7 -- exit 0, `SELFTEST PASS (55 cases)` w obu (`6.10-review-gate-selftest-51.log`, `6.10-review-gate-selftest-7.log`).
+- Pozycje żywe wpisu (`Get-IdleFacts` przy grze, sesji Moonlight i blokadzie; UM760 z autostartem) -- `not-applicable`, powód `live checks off`.
+
 ## Design Notes
 
 Decyzje (2026-12-13 (auto), etap planu):
