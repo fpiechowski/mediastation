@@ -3,7 +3,7 @@ title: 'Limit joba CI i wydania: `timeout-minutes` z 60 na 90 min'
 type: chore
 ticket: '38'
 created: '2026-12-13'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '8286dd55ae38be2f617ef96cba28c4f90f71f07d'
 route: full
 route_source: pinned

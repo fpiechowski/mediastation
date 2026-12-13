@@ -201,7 +201,7 @@ public class CiWorkflowTests
         "no-gate" => text[..IndexOfAnchor(text, "      - name: Run the gate")].TrimEnd() + "\n",
         "edge-without-exit" => Replace(text, "exit 1", "exit 0"),
         "expression-in-run" => Replace(text, "Write-Host \"Edge version:", "Write-Host \"${{ github.sha }} Edge version:"),
-        "no-timeout" => Replace(text, "    timeout-minutes: 60\n", string.Empty),
+        "no-timeout" => Replace(text, "    timeout-minutes: 90\n", string.Empty),
         "gate-before-node" => MoveGateBeforeNode(text),
         "secret-uppercase" => Replace(text, "\npermissions:", "\nenv:\n  TOKEN: ${{ SECRETS.X }}\n\npermissions:"),
         "pull-request-filter" => Replace(text, "  pull_request:\n", "  pull_request:\n    branches: [main]\n"),
