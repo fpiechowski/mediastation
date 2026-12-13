@@ -403,6 +403,7 @@ function Wait-ForegroundLock {
 function Read-IdleMachineConfig {
     # The section of one machine in the key `machines` of tools/live-run.config.json (the name of the section is COMPUTERNAME, compared without case), or $null when the file has no section for it.
     # Throws `Read-IdleMachineConfig: ...` for a schemaVersion other than 1 and for a found section that breaks a rule. A bad value is an error for the person who edits the file, never a silent default.
+    # `process` = `busy` (UM760, where MediaStation starts with the machine) makes the machine never idle: the verdict is busy with `process:config`, and `processes` and `streamHost` are not read for it.
     param([string]$Path = '', [string]$ComputerName = '')
     if ($Path.Length -eq 0) { $Path = Join-Path $PSScriptRoot 'live-run.config.json' }
     if ($ComputerName.Length -eq 0) { $ComputerName = [string]$env:COMPUTERNAME }
@@ -422,14 +423,15 @@ function Read-IdleMachineConfig {
     $where = "machine '$sectionName' of '$Path'"
     $minutes = if ($null -ne $section.PSObject.Properties['inputIdleMinutes']) { $section.inputIdleMinutes } else { $null }
     if ($minutes -isnot [int] -and $minutes -isnot [long]) { throw "Read-IdleMachineConfig: $where needs inputIdleMinutes as a whole number above 0" }
-    if ($minutes -le 0) { throw "Read-IdleMachineConfig: $where needs inputIdleMinutes as a whole number above 0, not $minutes" }
+    # The upper bound keeps minutes * 60 inside an int.
+    if ($minutes -le 0 -or $minutes -gt 35000000) { throw "Read-IdleMachineConfig: $where needs inputIdleMinutes as a whole number from 1 to 35000000, not $minutes" }
     $process = if ($null -ne $section.PSObject.Properties['process']) { $section.process } else { $null }
     if ($process -isnot [string] -or ($process -cne 'list' -and $process -cne 'busy')) { throw "Read-IdleMachineConfig: $where needs process 'list' or 'busy', not '$process'" }
     $names = New-Object System.Collections.Generic.List[string]
     $listed = if ($null -ne $section.PSObject.Properties['processes']) { $section.processes } else { $null }
     if ($null -ne $listed) {
         foreach ($name in @($listed)) {
-            if ($name -isnot [string] -or $name.Length -eq 0) { throw "Read-IdleMachineConfig: $where needs processes as a list of process names" }
+            if ($name -isnot [string] -or $name.Length -eq 0 -or $name -match '[*?]|\.exe\z') { throw "Read-IdleMachineConfig: $where needs processes as process names as Get-Process shows them (no .exe, no wildcard)" }
             $names.Add($name)
         }
     }
@@ -437,7 +439,7 @@ function Read-IdleMachineConfig {
     $hostSection = if ($null -ne $section.PSObject.Properties['streamHost']) { $section.streamHost } else { $null }
     if ($null -ne $hostSection) {
         $hostProcess = if ($null -ne $hostSection.PSObject.Properties['process']) { $hostSection.process } else { $null }
-        if ($hostProcess -isnot [string] -or $hostProcess.Length -eq 0) { throw "Read-IdleMachineConfig: $where needs streamHost.process as a process name" }
+        if ($hostProcess -isnot [string] -or $hostProcess.Length -eq 0 -or $hostProcess -match '[*?]|\.exe\z') { throw "Read-IdleMachineConfig: $where needs streamHost.process as a process name as Get-Process shows it (no .exe, no wildcard)" }
         $session = if ($null -ne $hostSection.PSObject.Properties['session']) { $hostSection.session } else { $null }
         if ($session -isnot [string] -or $session -cne 'udp-bound') { throw "Read-IdleMachineConfig: $where needs streamHost.session 'udp-bound', not '$session'" }
         $ports = New-Object System.Collections.Generic.List[int]
@@ -460,12 +462,6 @@ function Get-IdleFacts {
     if ($LockPath.Length -eq 0) { $LockPath = [string]$script:Context.LockPath }
     if ($XInputIntervalMs -lt 1) { $XInputIntervalMs = 1000 }
     $idleType = [MediaStationChecks.IdleNative]
-    $inputIdleS = $null
-    try { $ms = $idleType::InputIdleMs(); if ($ms -ge 0) { $inputIdleS = [int][Math]::Floor($ms / 1000) } } catch { $inputIdleS = $null }
-    $notification = $null
-    try { $state = $idleType::NotificationState(); if ($state -ge 0) { $notification = [int]$state } } catch { $notification = $null }
-    $displayRequired = $null
-    try { $flag = $idleType::DisplayRequired(); if ($flag -ge 0) { $displayRequired = ($flag -eq 1) } } catch { $displayRequired = $null }
     $xinput = $null
     try {
         $samples = [Math]::Max(2, [int][Math]::Floor($XInputWindowS * 1000 / $XInputIntervalMs) + 1)
@@ -492,6 +488,13 @@ function Get-IdleFacts {
         $xinput = $slots
     }
     catch { $xinput = $null }
+    # Read after the pad window: a key pressed during the window is then in InputIdleS.
+    $inputIdleS = $null
+    try { $ms = $idleType::InputIdleMs(); if ($ms -ge 0) { $inputIdleS = [int][Math]::Floor($ms / 1000) } } catch { $inputIdleS = $null }
+    $notification = $null
+    try { $state = $idleType::NotificationState(); if ($state -ge 0) { $notification = [int]$state } } catch { $notification = $null }
+    $displayRequired = $null
+    try { $flag = $idleType::DisplayRequired(); if ($flag -ge 0) { $displayRequired = ($flag -eq 1) } } catch { $displayRequired = $null }
     $processes = $null
     try { $processes = [string[]]@(Get-Process -ErrorAction Stop | ForEach-Object { $_.ProcessName } | Sort-Object -Unique) } catch { $processes = $null }
     $streamSession = $null
@@ -501,11 +504,12 @@ function Get-IdleFacts {
             $hostPids = @(Get-Process -Name $hostName -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
             if ($hostPids.Count -eq 0) { $streamSession = $false }
             else {
+                # One call per pid: with several pids, one that owns no endpoint makes the whole call fail with `CmdletizationQuery_NotFound`, and the endpoints of the others are lost.
+                # That error for one pid is an answer (this process has no UDP endpoint: the host waits for a client). Any other error is not, also a missing cmdlet (CommandNotFoundException has the category ObjectNotFound too).
                 $endpoints = @()
-                try { $endpoints = @(Get-NetUDPEndpoint -OwningProcess $hostPids -ErrorAction Stop) }
-                catch {
-                    # No UDP endpoint at all is an answer (the host waits for a client), any other error is not.
-                    if ($_.FullyQualifiedErrorId -notmatch 'ObjectNotFound' -and $_.CategoryInfo.Category -ne 'ObjectNotFound') { throw }
+                foreach ($hostPid in $hostPids) {
+                    try { $endpoints += @(Get-NetUDPEndpoint -OwningProcess $hostPid -ErrorAction Stop) }
+                    catch { if ($_.FullyQualifiedErrorId -notmatch '^CmdletizationQuery_NotFound') { throw } }
                 }
                 $ports = @($Config.StreamHost.UdpPorts)
                 $streamSession = (@($endpoints | Where-Object { $ports -contains [int]$_.LocalPort }).Count -gt 0)
@@ -562,7 +566,7 @@ function Get-IdleVerdict {
     else {
         # input
         $threshold = if ($PSBoundParameters.ContainsKey('InputThresholdS')) { $InputThresholdS } else { [int]$Config.InputIdleMinutes * 60 }
-        if (-not (& $isWhole $inputIdleS) -or $inputIdleS -lt 0) { $reasons.Add('input:unreadable') }
+        if (-not (& $isWhole $inputIdleS) -or $inputIdleS -lt 0 -or $threshold -le 0) { $reasons.Add('input:unreadable') }
         elseif ($inputIdleS -lt $threshold) { $reasons.Add('input') }
     }
 
@@ -618,7 +622,7 @@ function Get-IdleVerdict {
                 $hostName = [string]$Config.StreamHost.Process
                 $hostRunning = ($running -contains $hostName)
             }
-            if ($hostRunning -and $streamSession -is [bool] -and $streamSession) { $found.Add($hostName) }
+            if ($hostRunning -and $streamSession -is [bool] -and $streamSession -and -not $found.Contains($hostName)) { $found.Add($hostName) }
             if ($found.Count -gt 0) { $reasons.Add('process'); $matched = [string[]]$found.ToArray() }
             elseif ($hostRunning -and $streamSession -isnot [bool]) { $reasons.Add('process:unreadable') }
         }

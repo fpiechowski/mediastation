@@ -3,20 +3,27 @@ title: 'Get-IdleVerdict: sprawdzenie bezczynności z sześciu sygnałów i konfi
 type: feature
 ticket: '10'
 created: '2026-12-13'
-status: ready-for-dev
+status: in-review
 baseline_revision: 'bc16408b203c7b69123c96557f0e9fb3ec5f2215'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-6.10-1: wykrycie sesji streamu po punktach UDP Sunshine (47998-48000) nie jest zmierzone z aktywną sesją Moonlight; jeśli założenie nie trzyma, `process` jest `idle` przy streamie.
+    evidence: |-
+      Pomiar planu na ALDER bez sesji klienta: `sunshine` ma tylko gniazda TCP `Listen` i żadnego punktu UDP; żywe checki są wyłączone, więc pomiaru z sesją nie ma. Sprawdzić w pierwszym żywym biegu albo w odbiorze epiki.
+    location: >-
+      tools/MediaStation.Checks.psm1 (Get-IdleFacts, StreamSession), tools/live-run.config.json (machines.ALDER.streamHost.udpPorts)
+    severity: medium
 ---
 
 <intent-contract>
@@ -100,9 +107,65 @@ Fakty (`-Facts`, hashtable albo obiekt): `InputIdleS`, `NotificationState`, `XIn
 
 ## Implementation Notes
 
+Etap dev (bmad-build-auto, trasa `full`), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`), 2026-12-13, baza `bc16408b` (`git merge-base --is-ancestor`: exit 0). Commit kodu `bfe8102f498c3a8c54923b7cee395c7dd5a52f52`.
+
+- `tools/MediaStation.Checks.psm1`: typ `MediaStationChecks.IdleNative` (cztery odczyty Win32 jako liczby; czas bezczynności liczony w C# na `uint`), `Read-IdleMachineConfig`, `Get-IdleFacts`, `Get-IdleVerdict`, eksport. W pwsh 7 `ConvertFrom-Json` daje `Int64`, w 5.1 `Int32`: walidacja configu przyjmuje oba.
+- `Get-IdleVerdict` czyta fakty przez scriptblock z `return ,$wartość`: bez przecinka lista z jednym elementem (`Processes` z jedną nazwą) rozwija się do tekstu i sygnał `process` dawał `process:unreadable` (znalezione przez przypadki `process-none-idle` i `fields` w pierwszym biegu).
+- `tools/live-run.config.json`: klucz `machines` (ALDER, MEDIASTATION); `schemaVersion` i `extraArguments` bez zmian.
+- `tools/check-checks-module.ps1`: `$moved`, akapit w nagłówku, 47 nowych przypadków: 44 `idle-verdict-*` (41 wierszy z tabeli planu plus `reasons-order`, `facts-as-object`, `fields`; kilka wierszy sprawdza drugi wariant wejścia tej samej gałęzi: brak klucza `InputIdleS`, `NotificationState` 0, nieznane słowo locka, lock `$null` między pozycjami, próg parametru powyżej i poniżej, wszystkie sześć sygnałów naraz), `idle-config-real-file`, `idle-config-rules`, `idle-facts-reader`.
+- Liczba linii `CASE`: baza na `bc16408b` 282 (log `%TEMP%\mediastation-briefs\6.10-dev-base-module.log`), po zmianach 329 = 282 + 47, w pwsh 7 i w 5.1.
+- Pomiar `idle-facts-reader` na ALDER bez admina (`Get-IdleFacts -XInputWindowS 1`, 1815 ms): `DisplayRequired` `False` (typ `bool`), `NotificationState` 5, `InputIdleS` 3115, `XInput` 4 sloty z samymi `-1` (brak pada), `StreamSession` `False`, `LockState` `free`; plik locka nie powstał. Werdykt z tych faktów: `idle`, `reasons` puste.
+- Mutacje m1-m8 (`%TEMP%\mediastation-briefs\6.10-mutate.ps1`; plik modułu przywracany bajt w bajt z kopii; logi `6.10-dev-mutation-m<n>.log`): każda exit 1 i czerwone przypadki, które mówi plan, plus przypadki, które zależą od tego samego sygnału: m1 `input-below-threshold-busy`, `input-threshold-parameter`, `reasons-order`, `fields`; m2 `notification-2-busy`, `-3-`, `-4-`, `-7-busy`, `notification-1-locked`, `locked-beats-busy`, `reasons-order`; m3 `xinput-packet-changed-busy`, `xinput-pad-connected-in-window-busy`, `reasons-order`, `fields`; m4 `display-required-on-busy`, `locked-beats-busy`, `reasons-order`; m5 `process-listed-busy`, `process-stream-host-session-busy`, `reasons-order`, `fields`; m6 `lock-held-busy`, `lock-own-busy`, `reasons-order`; m7 tylko `input-unreadable-busy`; m8 tylko `lock-skipped-between-items`. Czerwień dokładnie z listy planu nie jest możliwa dla m1-m6: te same sygnały czyta tabela `reasons-order` i `fields`. Przebieg m1-m7 przerwał limit czasu zadania w tle w trakcie m8; m8 uruchomiony osobno, moduł przywrócony i porównany z kopią.
+- Logi: `%TEMP%\mediastation-briefs\6.10-dev-module-pwsh-2.log` i `6.10-dev-module-ps51-1.log` (exit 0, `NODESKTOP excluded=8`), `6.10-dev-liverun-pwsh.log` i `6.10-dev-liverun-ps51.log` (`SELFTEST PASS: 96 cases`, w tym `extra-arguments-real-config-row-for-preflight`). Pierwszy bieg (`6.10-dev-module-pwsh-1.log`) miał 4 czerwone przypadki z powodu rozwijania listy (opis wyżej).
+- AC 5: `git diff --stat bc16408b -- <ścieżki>` puste; w `tools/live-run.config.json` nie zmieniły się linie `schemaVersion` i `extraArguments`.
+- `DW-NEW-6.10-1` (medium) w `deferred-work.md` i w `deferred` planu.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-13 — Review pass
+- verdicts: 35 findings — high 0, medium 8, low 20, false 7, maybe-false 0
+- findings:
+  - Blind Hunter:
+    - `[low]` `[reject]` Slot XInput z jedną próbką daje `idle` — wiersz macierzy planu mówi „slot z jednym numerem: idle”, a `Get-IdleFacts` zawsze daje co najmniej 2 próbki; poprawka byłaby sprzeczna z macierzą.
+    - `[low]` `[patch]` Brak wierszy „brak klucza” dla innych faktów niż `InputIdleS` i brak `-Facts $null` — dodane przypadki `idle-verdict-facts-missing-all-busy` i `idle-verdict-facts-null-busy`.
+    - `[false]` `[reject]` Typ `IdleNative` z osłoną `-as [type]` może zostać starszy bez metod — typ powstaje w tym tickecie i żaden starszy moduł go nie definiuje.
+    - `[low]` `[patch]` `-InputThresholdS` 0 lub ujemny daje sygnał `input` zawsze `idle`, a `inputIdleMinutes` powyżej `int` rzuca błąd bez prefiksu — próg ≤ 0 daje `input:unreadable`, config ma górną granicę 35000000 minut; przypadki `input-threshold-parameter` (wariant 0) i `idle-config-rules` (`minutes-too-big`). Grupa z wierszami 5, 8 Edge Case Huntera.
+    - `[low]` `[reject]` Okno XInput 60 s bez wczesnego wyjścia — AD-21 i plan wymagają okna 60 s; wczesne wyjście to nowa gałąź bez wymogu, koszt raz na pozycję.
+    - `[medium]` `[defer]` Wykrycie sesji streamu po punktach UDP nie jest zmierzone z aktywną sesją, więc może dać `idle` przy streamie — to jest `DW-NEW-6.10-1` (ten sam wpis, `deferred` planu).
+    - `[low]` `[reject]` `QUNS_NOT_PRESENT` obejmuje też wygaszacz i sesję zdalną, a odczyty dotyczą sesji wywołującego — AD-21 przypisuje wartość 1 do `locked`; bieg żywy startuje w sesji użytkownika (wpis 11), nie jako usługa.
+    - `[low]` `[patch]` Nic nie opisuje, że `process` = `busy` (UM760) wyłącza `processes` i `streamHost` — komentarz nad `Read-IdleMachineConfig`.
+    - `[low]` `[patch]` Nazwy procesów z `.exe` albo z wildcardem w configu nigdy nie pasują lub pasują do cudzych procesów — `Read-IdleMachineConfig` odrzuca je; przypadki `processes-exe`, `processes-wildcard`, `host-exe`, `host-wildcard`. Część o duplikatach sekcji różniących się wielkością liter i o `processes` pod `busy` odrzucona: wynik jest bezpieczny (pierwsza sekcja wygrywa, `busy` ignoruje listę z założenia).
+    - `[false]` `[reject]` `idle-facts-reader` jest sprzeczny i zależny od maszyny — AC 3 wymaga `DisplayRequired` jako `bool`, a każdy inny odczyt dopuszcza `$null` z opisem; brakujące gałęzie (`StreamSession` `true`, UDP) dodaje wiersz Verification Gap 1.
+    - `[low]` `[reject]` Drobiazgi: długi akapit w nagłówku, brak końcowego nowego wiersza w `deferred-work.md` (plik tak się kończył przed zmianą), komentarz o `ES_SYSTEM_REQUIRED` — bez wskazanej szkody.
+  - Edge Case Hunter:
+    - `[medium]` `[patch]` `InputIdleS`, `NotificationState` i `DisplayRequired` czytane przed oknem XInput 60 s: klawisz w oknie jest niewidoczny i bieg startuje pod użytkownikiem — odczyty przeniesione za okno (`Get-IdleFacts`).
+    - `[medium]` `[patch]` Brak cmdletu `Get-NetUDPEndpoint` (`CommandNotFoundException`, kategoria `ObjectNotFound`) jest czytany jak „brak punktów UDP” — sonda potwierdziła kategorię; wyjątek przepuszcza już tylko `^CmdletizationQuery_NotFound`. Grupa z wierszem 14.
+    - `[medium]` `[patch]` Kilka pidów hosta: jeden bez punktu UDP psuje cały odczyt (`CmdletizationQuery_NotFound`) i `StreamSession` jest `false` przy streamie — sonda potwierdziła mieszankę; odczyt po jednym pidzie; przypadek `idle-facts-stream-session`.
+    - `[low]` `[patch]` Wildcard albo `.exe` w `streamHost.process` — grupa z wierszem Blind Huntera 9.
+    - `[low]` `[patch]` Próg ≤ 0 albo `Config` bez `InputIdleMinutes` — grupa z wierszem Blind Huntera 4.
+    - `[low]` `[reject]` Slot z jedną próbką — jak wiersz Blind Huntera 1.
+    - `[low]` `[patch]` Nazwa hosta dwa razy w `processes` werdyktu — `Contains` przed `Add`; przypadek `process-host-listed-once`.
+    - `[low]` `[patch]` `inputIdleMinutes` powyżej `int` — grupa z wierszem Blind Huntera 4.
+    - `[low]` `[reject]` `udpPorts` puste daje inny komunikat — wynik ten sam (błąd z prefiksem), przypadek `ports-empty` zielony.
+    - `[low]` `[reject]` Sekcja maszyny `null` albo duplikaty wielkości liter — sekcja `null` daje `$null`, a `Get-IdleVerdict` z `Config` `$null` jest `busy` z `config` (bezpiecznie).
+    - `[low]` `[patch]` Nazwy z `.exe` w `processes` — grupa z wierszem Blind Huntera 9.
+    - `[low]` `[reject]` `process` = `list` z pustą listą i bez `streamHost` nie daje nigdy `busy` — to wybór autora configu, sekcja jest poprawna.
+    - `[low]` `[reject]` Twierdzenie, że front matter planu ma `deferred: []` mimo `DW-NEW-6.10-1` — poprawka to edycja planu tego builda; lista jest uzupełniana w Finalize.
+    - `[medium]` `[patch]` Twierdzenie, że błąd odczytu przy działającym hoście ma dać `busy`, a brak cmdletu daje `idle` — grupa z wierszem 2.
+  - Verification Gap:
+    - `[medium]` `[patch]` Brak testu `StreamSession` z prawdziwym punktem UDP — przypadek `idle-facts-stream-session`: ten proces wiąże gniazdo UDP, jego dziecko nie wiąże żadnego; pięć wartości (port hosta, inny port, port wśród innych, proces bez punktu, brak procesu).
+    - `[medium]` `[patch]` `idle-facts-reader` przepuszcza `$null` we wszystkich odczytach — `Processes` musi być niepustą listą, `InputIdleS` i `NotificationState` muszą być `int` w sesji interaktywnej, żaden slot XInput nie jest `$null`.
+    - `[low]` `[reject]` Mapowanie stanów locka (`own`, `held`, `dead`) nie ma przypadku w odczycie — `Get-ForegroundLockState` bez zmian, przypadki `state-*` go pokrywają.
+    - `[low]` `[reject]` `idle-config-rules` sprawdza prefiks błędu, nie regułę — każdy wariant zmienia jedno pole poprawnego pliku, a poprawny plik jest czytany w tym samym przypadku.
+  - Intent Alignment:
+    - `[false]` `[reject]` Testy używają schematu faktów wymyślonego przez diff — schemat jest kontraktem z Design Notes planu; producent i konsument są sprawdzane razem w `idle-facts-reader` i `idle-facts-stream-session`.
+    - `[false]` `[reject]` Pomiar bez admina nie jest artefaktem diffu — jest w Implementation Notes planu (wartości z ALDER), jak mówi wpis.
+    - `[false]` `[reject]` Przypadek ujemny jest procedurą, nie artefaktem diffu — mutacje m1-m8 z logami są w Implementation Notes, jak mówi Verification planu.
+    - `[medium]` `[defer]` Wykrycie aktywnej sesji streamu niezmierzone — `DW-NEW-6.10-1` (ten sam wpis co wiersz Blind Huntera 6).
+    - `[false]` `[reject]` Pola `result` i `reason` ponad listą wpisu oraz klucz sekcji `MEDIASTATION` — wynikają z Design Notes planu, a `MEDIASTATION` to nazwa hosta UM760 z AGENTS.md.
+    - `[false]` `[reject]` Nie widać, czy przypadki są poza listą pulpitu — leżą w głównym bloku `try`, a `CASE PASS idle-verdict-*` jest w logu `6.10-dev-module-pwsh-3.log` z `-NoDesktop`.
 
 ## Design Notes
 
