@@ -274,7 +274,7 @@ try {
     [void]$server.BeginInvoke()
 
     $cdpPort = Get-FreePort
-    $browser = Start-Process -FilePath $Edge -PassThru -WindowStyle Hidden -ArgumentList @('--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', "--user-data-dir=`"$profileDir`"", "--remote-debugging-port=$cdpPort", 'about:blank')
+    $browser = Start-CheckChildProcess -FilePath $Edge -WindowStyle Hidden -ArgumentList @('--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', "--user-data-dir=`"$profileDir`"", "--remote-debugging-port=$cdpPort", 'about:blank')
     $target = $null
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds(20)
     while ($null -eq $target -and [DateTimeOffset]::UtcNow -lt $deadline) {
