@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-123"
 remote: "nimbalyst://MED-123"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Skrypt biegu: bezczynność przed pozycjami i między nimi, hak wejścia LL (user-returned), wpis idleVerdict

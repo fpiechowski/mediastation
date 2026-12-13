@@ -3,7 +3,7 @@ title: 'Skrypt biegu: bezczynność przed pozycjami i między nimi, hak wejścia
 type: feature
 ticket: '11'
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: '12c431b9f4f0f18251d49bb190ca17c3fd358cdf'
 route: full
 route_source: pinned
