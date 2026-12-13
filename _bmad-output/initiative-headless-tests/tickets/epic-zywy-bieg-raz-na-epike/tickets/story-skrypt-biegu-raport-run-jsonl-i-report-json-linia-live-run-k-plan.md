@@ -3,14 +3,14 @@ title: 'Skrypt biegu: raport run.jsonl i report.json, linia LIVE-RUN, kody wyjś
 type: feature
 ticket: 8
 created: '2026-12-13'
-status: ready-for-dev
+status: in-review
 baseline_revision: '44338724611bc8607586949a391821f02d6bd8b7'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: []
@@ -96,9 +96,53 @@ deferred: []
 
 ## Implementation Notes
 
+Dev attempt 1, 2026-12-13, ALDER (płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Baza `44338724`, `git merge-base --is-ancestor` kod 0. Stan `master` przed zmianą, jak w Code Map: `live-run.ps1 -SelfTest` 64 przypadki, `-ShowPlan` `PLAN invocations=32 run=31 skip=1 bad=0`; bramka `MAP covered=33 live-only=252 gap=0`.
+
+- Nowy plik `tools/live-run/report.ps1` (CRLF, ASCII, strażnik dot-source jak `plan.ps1`): `Get-LiveRunVerdict`, `Get-LiveRunExitCode`, `New-LiveRunId`, `Test-LiveRunTriggerScope`, `New-LiveRunReport`, `Get-LiveRunExpiredRuns`, `Format-LiveRunLine`, `Get-LiveRunTestPipelineRefusal`, `Get-LiveRunMachine`, `Get-LiveRunSha`, `Write-LiveRunEvent`, `Invoke-LiveRunRetention`, `Write-LiveRunReport`, `Invoke-LiveRunPipeline`. `-BreakRule` `verdict`, `retention`, `report` psują reguły z tego pliku; `$script:LiveRunBrokenRule` zostaje w `plan.ps1`.
+- `tools/live-run.ps1`: dot-source `report.ps1`; parametry `-ReportRoot`, `-Trigger`, `-Scope`, `-TestPipeline`; `-BreakRule` przyjmuje `verdict`, `retention`, `report`; pomoc zaktualizowana (8 usunięte z listy „NOT in this ticket”). Ścieżka bez przełączników bez zmian (`built by entry 17`, kod 2).
+- Przypadki self-testu: 64 -> 94 (w tym 3 nowe `break-rule-*`).
+- Decyzje (2026-12-13 (auto), Dev 6.8): (1) `Invoke-LiveRunPipeline` łapie wyjątek wywołania checku osobno: pozycje dostają `could-not-run no-step-line`, zdarzenie `invocation` ma pole `error`, bieg kończy się raportem; wyjątek skryptu poza wywołaniem daje `LIVE-RUN could-not-run none`. (2) Wiek retencji i `days` w zdarzeniu `retention` czytają jedną stałą `$script:LiveRunRetentionDays` (90). (3) Retencja nie usuwa katalogu, który jest linkiem (junction): wpis w `errors`. (4) Straż `-TestPipeline` odmawia też `-Root`, w którym leży `tools\live-run.ps1` (inny checkout repo). (5) `-ReportRoot` względny jest rozwiązywany względem lokalizacji PowerShell, aby linia `LIVE-RUN` miała pełną ścieżkę. (6) Wynik spoza pięciu wartości AD-22 daje werdykt `could-not-run`.
+- Logi testów: `%TEMP%\mediastation-briefs\6.8-dev-test-1.log` (`dotnet test`, 0 czerwonych). Bramka: `6.8-dev-gate-1.out.log` (kod przed review) i `6.8-dev-gate-2.out.log` (kod po review).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-13 — Review pass
+- verdicts: 30 findings — high 0, medium 7, low 22, false 1, maybe-false 0
+- lenses: blind-hunter 10, edge-case-hunter 14, verification-gap 6, intent-alignment 0 (raport opisowy, bez wad: czyta zamiar jako „działający potok za przełącznikiem testowym”, prawdziwa ścieżka zostaje `exit 2` do wpisu 17, domyślny folder `%LOCALAPPDATA%\MediaStation\live-runs` nie jest ćwiczony z założenia)
+- findings:
+  - `[medium]` `[patch]` blind: testy nie używają szwów (zegar, invoker, maszyna, SHA); brak testu `sha` niepustego, wyjątku invokera, błędów retencji — pokryte przez nowe przypadki `report-sha-from-git`, `pipeline-seams-and-an-invoker-that-throws`, `pipeline-late-failure-writes-an-error-event`, `pipeline-retention` z junction
+  - `[low]` `[patch]` blind: werdykt zielony dla nieznanego `Result` — `Get-LiveRunVerdict` traktuje wynik spoza `pass`, `not-applicable`, `excluded` jak `could-not-run`; przypadek `verdict-unknown-result-is-could-not-run`
+  - `[medium]` `[patch]` blind: straż `-TestPipeline` zbyt wąska (inny checkout, np. główny z worktree) — odmowa, gdy `-Root` ma `tools\live-run.ps1`; przypadek `test-pipeline-guard-refuses-another-checkout`
+  - `[low]` `[reject]` blind: późny błąd po zapisie `report.json` daje `LIVE-RUN could-not-run none` — kierunek bezpieczny (2, nie zielony), wymaga awarii dysku; zachowanie przypięte przypadkiem `pipeline-late-failure-writes-an-error-event`
+  - `[low]` `[reject]` blind: błąd przed folderem biegu bez śladu na dysku, stderr niewidoczny w procesie, kod 2 także dla złego argumentu — to wymaga spec (komunikat na stderr, kod 2, `none`); poprawka dodałaby kanał błędu
+  - `[low]` `[patch]` blind: retencja — 90 w dwóch miejscach, `-Days` bez walidacji, katalog z przyszłą datą — stała `$script:LiveRunRetentionDays` zastępuje dwa `90`; reszta odrzucona (wewnętrzny parametr, przyszła data nieszkodliwa, błąd retencji nie zmienia werdyktu wg spec)
+  - `[low]` `[reject]` blind: surowe linie checków w `run.jsonl` bez limitu rozmiaru i redakcji — folder lokalny, retencja 90 dni; limit lub redakcja to nowa funkcja poza zamiarem
+  - `[low]` `[reject]` blind: `runId` 24 bity i sekunda — kolizja 1 na 16,7 mln w tej samej sekundzie, błąd głośny (`could-not-run`), nie cichy
+  - `[low]` `[reject]` blind: `sha` bez stanu brudnego drzewa — wpis 17 podaje SHA czystego worktree biegu (Design Notes); ta funkcja zapisuje `HEAD`
+  - `[false]` `[reject]` blind: regex `epic-<slug>` zbyt wąski — slug epiki to małe ASCII w kebab-case (AGENTS.md), regex pochodzi z Tasks planu i przyjmuje wszystkie istniejące epiki
+  - `[low]` `[patch]` edge: względny `-ReportRoot` daje względną ścieżkę w linii `LIVE-RUN` — `GetUnresolvedProviderPathFromPSPath` przed `Join-Path`
+  - `[low]` `[reject]` edge: błąd zapisu zdarzenia `end` po `report.json` zamienia werdykt na `could-not-run` — kierunek bezpieczny, wymaga awarii dysku
+  - `[low]` `[reject]` edge: `GetFullPath` rzuca przy niedozwolonym znaku w `-Root` i skrypt kończy się kodem 1 bez linii odmowy — przełącznik testowy, wymaga błędnego argumentu; poprawka to dodatkowy try/catch
+  - `[low]` `[patch]` edge: `[int]$null` daje 0, gdyby potok nic nie zwrócił — `if ($null -eq $pipelineCode) { exit 2 }` (nieosiągalne dziś, fail-closed)
+  - `[low]` `[reject]` edge: błąd `Get-ChildItem` na folderze raportów w retencji kończy bieg — folder jest właśnie utworzony; spec dotyczy błędu usuwania, nie listowania
+  - `[medium]` `[patch]` edge: straż nie widzi innego checkoutu, junction ani krótkiej nazwy `-Root` — odmowa przy `tools\live-run.ps1` w `-Root` (ta sama poprawka co wyżej)
+  - `[low]` `[reject]` edge: `-ReportRoot` przez junction lub nazwę 8.3 do `%LOCALAPPDATA%\MediaStation` — ścieżki porównywane jako tekst wg spec; test używa folderu tymczasowego, rozwiązywanie linków to nowa funkcja
+  - `[low]` `[reject]` edge: tworzenie folderu biegu nie jest atomowe — kolizja nazwy 1 na 16,7 mln w sekundzie; kontrola istnienia rzuca głośny błąd
+  - `[low]` `[reject]` edge: `git -C` w katalogu tymczasowym wewnątrz innego repo daje `sha` rodzica — `%TEMP%` nie leży w repo; spec mówi `git -C <Root> rev-parse HEAD`
+  - `[low]` `[patch]` edge: nieznany wynik daje zielony — ten sam wiersz co drugi wiersz blind
+  - `[low]` `[patch]` edge (claim): linia `LIVE-RUN` z względną ścieżką — ten sam wiersz co względny `-ReportRoot`
+  - `[low]` `[reject]` edge (claim): błąd listowania w retencji — ten sam wiersz co wyżej
+  - `[medium]` `[patch]` edge (claim): straż porównuje tylko tekst `-Root` z repo skryptu — ten sam wiersz co wyżej
+  - `[low]` `[reject]` edge (claim): ostatnia linia `none` przy istniejącym `report.json` — ten sam wiersz co późny błąd
+  - `[low]` `[reject]` verification-gap: wejście `-TestPipeline` nie jest testowane procesem — zamiar wyklucza to wprost („test nigdy nie uruchamia potoku z `-Root` w prawdziwym repo”, strażnik tylko w pamięci); odmowy sprawdzone ręcznie, zob. Verification
+  - `[medium]` `[patch]` verification-gap: `sha` testowany tylko jako `null` — przypadek `report-sha-from-git` (repo tymczasowe, 40 hex, `null` poza repo, wartość w raporcie)
+  - `[medium]` `[patch]` verification-gap: brak testu zdarzenia `error` i wyjątku invokera — przypadki `pipeline-seams-and-an-invoker-that-throws` i `pipeline-late-failure-writes-an-error-event`
+  - `[medium]` `[patch]` verification-gap: brak testu linku i błędu usuwania w retencji — `pipeline-retention` tworzy junction, sprawdza plik w celu, wpis `errors`
+  - `[low]` `[patch]` verification-gap (inne): linia `RESULT` bez asercji — `Get-PipelineProblems` sprawdza całą linię z liczbami
+  - `[low]` `[patch]` verification-gap (inne): `board` i `model` bez asercji — sprawdzone nazwy pól `machine`; wartości zależą od maszyny, więc nie są porównywane
+- patched entries (at entry verdict): medium 4 (sha, błąd invokera i zdarzenie `error`, link w retencji, straż), low 5 (nieznany wynik, względna ścieżka, `exit 2` przy `$null`, stała 90, linia `RESULT` i pola `machine`).
 
 ## Design Notes
 
