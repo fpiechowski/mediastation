@@ -24,6 +24,34 @@ deferred:
     location: >-
       tools/MediaStation.Checks.psm1 (Get-IdleFacts, StreamSession), tools/live-run.config.json (machines.ALDER.streamHost.udpPorts)
     severity: medium
+  - summary: >-
+      DW-NEW-6.10-2: pad podłączony bez dotyku może zmieniać `dwPacketNumber` (dryf gałki, brak martwej strefy w XInput) i blokować każdy bieg sygnałem `xinput`.
+    evidence: |-
+      Niezależny review 6.10 (edge-case-hunter 2, adversarial 12). Pomiar dev na ALDER bez pada (4 sloty `-1`); reguła z AD-21. Skutek bezpieczny (fałszywe `busy`).
+    location: >-
+      tools/MediaStation.Checks.psm1 (Get-IdleFacts, XInput; Get-IdleVerdict, xinput)
+    severity: low
+  - summary: >-
+      DW-NEW-6.10-3: `display-required` z `SystemExecutionState` nie jest zmierzony przy odtwarzaczu, który trzyma ekran przez `PowerSetRequest`.
+    evidence: |-
+      Niezależny review 6.10 (edge-case-hunter 3). Pomiar tylko bez odtwarzacza (`0x00000001`); żywe checki wyłączone.
+    location: >-
+      tools/MediaStation.Checks.psm1 (IdleNative.DisplayRequired)
+    severity: medium
+  - summary: >-
+      DW-NEW-6.10-4: kontrakt werdyktu między pozycjami dla wpisu 11 (własna aktywność pozycji, próg z `InputReadAt`, lock brany atomowo po werdykcie).
+    evidence: |-
+      Niezależny review 6.10 (adversarial 2, 3, 13; edge-case-hunter 1). `-BetweenItems` pomija tylko `lock`; użycie werdyktu należy do wpisu 11.
+    location: >-
+      tools/MediaStation.Checks.psm1 (Get-IdleVerdict -BetweenItems, -InputThresholdS; Get-IdleFacts InputReadAt, LockState)
+    severity: medium
+  - summary: >-
+      DW-NEW-6.10-5: przypadek `idle-facts-stream-session` szuka hosta po nazwie powłoki i widzi wszystkie powłoki maszyny (ryzyko niestabilności).
+    evidence: |-
+      Niezależny review 6.10 (adversarial 7, edge-case-hunter 8). Przebiegi review i bramka zielone na ALDER.
+    location: >-
+      tools/check-checks-module.ps1 (idle-facts-stream-session)
+    severity: low
 ---
 
 <intent-contract>
@@ -123,6 +151,9 @@ Etap dev (bmad-build-auto, trasa `full`), ran on ALDER (`COMPUTERNAME` ALDER, p�
 
 ## Plan Change Log
 
+- 2026-12-13 (auto), niezależny review: AC 4 czytane jako „czerwone są przypadki, które mówi mutacja, a każdy inny czerwony przypadek czyta ten sam sygnał” (`reasons-order`, `fields`, `locked-beats-busy`). Dokładna lista nie jest możliwa dla m1-m6 (Implementation Notes, mutacje); AC nie było zmienione w etapie dev.
+- 2026-12-13 (auto), niezależny review: `Get-IdleFacts` ma pole `InputReadAt` (Design Notes), a jeden snapshot `Get-Process` daje i `Processes`, i pidy hosta streamu; `Get-IdleVerdict` daje `process:unreadable` dla `process` spoza `list`/`busy` albo `processes`, które nie są listą nazw, i `input:unreadable` dla `InputIdleMinutes`, które nie jest liczbą całkowitą 1-35000000; `Read-IdleMachineConfig` odrzuca `[` i `]` w nazwach procesów.
+
 ## Review Triage Log
 
 ### 2026-12-13 — Review pass
@@ -190,7 +221,7 @@ Config (`tools/live-run.config.json`, klucz `machines`, nazwa sekcji = `COMPUTER
 
 `Read-IdleMachineConfig` zwraca obiekt `InputIdleMinutes`, `Process` (`list` albo `busy`), `Processes`, `StreamHost` (`Process`, `Session`, `UdpPorts`) albo `$null`, albo `$null` przy braku sekcji. Rzuca (`Read-IdleMachineConfig: ...`) przy `schemaVersion` ≠ 1, `inputIdleMinutes` nie dodatnim całkowitym, `process` spoza `list`/`busy`, `session` innym niż `udp-bound`.
 
-`Get-IdleFacts` zwraca: `InputIdleS` (`int`, sekundy), `NotificationState` (`int`), `XInput` (4 listy `int`, próbka co `-XInputIntervalMs` przez `-XInputWindowS`; `-1` dla `ERROR_DEVICE_NOT_CONNECTED` 1167, `$null` slotu dla innego kodu), `DisplayRequired` (`bool`), `Processes` (`string[]` z `Get-Process`), `StreamSession` (`bool`, `$null` bez hosta w configu), `LockState` (`string`). Każdy odczyt w osobnym `try`; błąd daje `$null` pola.
+`Get-IdleFacts` zwraca: `InputIdleS` (`int`, sekundy), `InputReadAt` (`DateTimeOffset` UTC chwili odczytu `InputIdleS`, `$null` razem z nim; dodane w niezależnym review), `NotificationState` (`int`), `XInput` (4 listy `long`, próbka co `-XInputIntervalMs` przez `-XInputWindowS`; `-1` dla `ERROR_DEVICE_NOT_CONNECTED` 1167, `$null` slotu dla innego kodu), `DisplayRequired` (`bool`), `Processes` (`string[]` z `Get-Process`), `StreamSession` (`bool`, `$null` bez hosta w configu), `LockState` (`string`). Każdy odczyt w osobnym `try`; błąd daje `$null` pola.
 
 `Get-IdleVerdict` zwraca `[pscustomobject]` w tej kolejności: `idle` (`bool`), `result` (`idle`, `busy`, `could-not-run`), `reason` (`''`, `busy`, `locked`), `reasons` (`string[]`), `inputIdleS`, `notificationState`, `xinput` (4 teksty `none`, `idle`, `changed`, `unreadable` albo `$null`), `displayRequired`, `processes` (dopasowane nazwy z configu albo `$null`).
 

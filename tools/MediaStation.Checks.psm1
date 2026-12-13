@@ -431,7 +431,7 @@ function Read-IdleMachineConfig {
     $listed = if ($null -ne $section.PSObject.Properties['processes']) { $section.processes } else { $null }
     if ($null -ne $listed) {
         foreach ($name in @($listed)) {
-            if ($name -isnot [string] -or $name.Length -eq 0 -or $name -match '[*?]|\.exe\z') { throw "Read-IdleMachineConfig: $where needs processes as process names as Get-Process shows them (no .exe, no wildcard)" }
+            if ($name -isnot [string] -or $name.Length -eq 0 -or $name -match '[*?\[\]]|\.exe\z') { throw "Read-IdleMachineConfig: $where needs processes as process names as Get-Process shows them (no .exe, no wildcard)" }
             $names.Add($name)
         }
     }
@@ -439,7 +439,7 @@ function Read-IdleMachineConfig {
     $hostSection = if ($null -ne $section.PSObject.Properties['streamHost']) { $section.streamHost } else { $null }
     if ($null -ne $hostSection) {
         $hostProcess = if ($null -ne $hostSection.PSObject.Properties['process']) { $hostSection.process } else { $null }
-        if ($hostProcess -isnot [string] -or $hostProcess.Length -eq 0 -or $hostProcess -match '[*?]|\.exe\z') { throw "Read-IdleMachineConfig: $where needs streamHost.process as a process name as Get-Process shows it (no .exe, no wildcard)" }
+        if ($hostProcess -isnot [string] -or $hostProcess.Length -eq 0 -or $hostProcess -match '[*?\[\]]|\.exe\z') { throw "Read-IdleMachineConfig: $where needs streamHost.process as a process name as Get-Process shows it (no .exe, no wildcard)" }
         $session = if ($null -ne $hostSection.PSObject.Properties['session']) { $hostSection.session } else { $null }
         if ($session -isnot [string] -or $session -cne 'udp-bound') { throw "Read-IdleMachineConfig: $where needs streamHost.session 'udp-bound', not '$session'" }
         $ports = New-Object System.Collections.Generic.List[int]
@@ -456,7 +456,7 @@ function Read-IdleMachineConfig {
 
 function Get-IdleFacts {
     # The facts of Get-IdleVerdict, read from the machine; it writes nothing. Each read is its own try: a failed read gives $null for its field and never an exception.
-    # InputIdleS (int, seconds), NotificationState (int), XInput (4 lists of dwPacketNumber, one sample per -XInputIntervalMs over -XInputWindowS; -1 = no pad; a slot that fails is $null; $null when
+    # InputIdleS (int, seconds), InputReadAt (DateTimeOffset UTC of the InputIdleS read, $null with it), NotificationState (int), XInput (4 lists of dwPacketNumber, one sample per -XInputIntervalMs over -XInputWindowS; -1 = no pad; a slot that fails is $null; $null when
     # xinput1_4.dll is missing), DisplayRequired (bool), Processes (string[] of the running process names), StreamSession (bool, $null without a streamHost in -Config) and LockState (free, own, dead, held).
     param([object]$Config = $null, [string]$LockPath = '', [int]$XInputWindowS = 60, [int]$XInputIntervalMs = 1000)
     if ($LockPath.Length -eq 0) { $LockPath = [string]$script:Context.LockPath }
@@ -489,19 +489,23 @@ function Get-IdleFacts {
     }
     catch { $xinput = $null }
     # Read after the pad window: a key pressed during the window is then in InputIdleS.
+    # InputReadAt is the moment of that read (UTC). Between items the caller gives -InputThresholdS = InputReadAt - the end of the item before, in whole seconds rounded down: then input after the end of the item is busy, and the item's own input is not.
     $inputIdleS = $null
-    try { $ms = $idleType::InputIdleMs(); if ($ms -ge 0) { $inputIdleS = [int][Math]::Floor($ms / 1000) } } catch { $inputIdleS = $null }
+    $inputReadAt = $null
+    try { $ms = $idleType::InputIdleMs(); $inputReadAt = [DateTimeOffset]::UtcNow; if ($ms -ge 0) { $inputIdleS = [int][Math]::Floor($ms / 1000) } else { $inputReadAt = $null } } catch { $inputIdleS = $null; $inputReadAt = $null }
     $notification = $null
     try { $state = $idleType::NotificationState(); if ($state -ge 0) { $notification = [int]$state } } catch { $notification = $null }
     $displayRequired = $null
     try { $flag = $idleType::DisplayRequired(); if ($flag -ge 0) { $displayRequired = ($flag -eq 1) } } catch { $displayRequired = $null }
+    # One snapshot gives both the names and the pids of the stream host, so the verdict never sees the host in Processes while the session read found no host pid.
     $processes = $null
-    try { $processes = [string[]]@(Get-Process -ErrorAction Stop | ForEach-Object { $_.ProcessName } | Sort-Object -Unique) } catch { $processes = $null }
+    $snapshot = $null
+    try { $snapshot = @(Get-Process -ErrorAction Stop); $processes = [string[]]@($snapshot | ForEach-Object { $_.ProcessName } | Sort-Object -Unique) } catch { $processes = $null; $snapshot = $null }
     $streamSession = $null
-    if ($null -ne $Config -and $null -ne $Config.StreamHost) {
+    if ($null -ne $Config -and $null -ne $Config.StreamHost -and $null -ne $snapshot) {
         try {
             $hostName = [string]$Config.StreamHost.Process
-            $hostPids = @(Get-Process -Name $hostName -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+            $hostPids = @($snapshot | Where-Object { $_.ProcessName -ieq $hostName } | ForEach-Object { $_.Id })
             if ($hostPids.Count -eq 0) { $streamSession = $false }
             else {
                 # One call per pid: with several pids, one that owns no endpoint makes the whole call fail with `CmdletizationQuery_NotFound`, and the endpoints of the others are lost.
@@ -521,6 +525,7 @@ function Get-IdleFacts {
     try { $lockState = Get-ForegroundLockState -Path $LockPath -OwnerPid $PID } catch { $lockState = $null }
     return [pscustomobject]@{
         InputIdleS = $inputIdleS
+        InputReadAt = $inputReadAt
         NotificationState = $notification
         XInput = $xinput
         DisplayRequired = $displayRequired
@@ -535,7 +540,7 @@ function Get-IdleVerdict {
     # `idle` is $true only when each of the six signals is idle. `reasons` lists the busy signals in a fixed order (input, notification, xinput, display-required, process, lock) as the signal
     # name, with the suffix `:unreadable` for a fact that is missing or outside its table, `:config` for a machine whose config says `process = busy`, and `:locked` for a locked screen.
     # A locked screen (NotificationState 1) makes `result` could-not-run with `reason` locked, also when other signals are busy: it names the cause that the person must remove. Otherwise `result`
-    # is idle or busy, and `reason` is '' or busy. -InputThresholdS replaces the threshold of the config (the run uses it between items: the time since the end of the item before).
+    # is idle or busy, and `reason` is '' or busy. -InputThresholdS replaces the threshold of the config (the run uses it between items: InputReadAt of the facts minus the end of the item before, see Get-IdleFacts).
     # -BetweenItems leaves out the lock signal: the lock of the run is its own then. A missing -Config is busy with the reason `config`.
     param([object]$Facts, [object]$Config, [int]$InputThresholdS = 0, [switch]$BetweenItems)
     $fact = {
@@ -565,7 +570,9 @@ function Get-IdleVerdict {
     }
     else {
         # input
-        $threshold = if ($PSBoundParameters.ContainsKey('InputThresholdS')) { $InputThresholdS } else { [int]$Config.InputIdleMinutes * 60 }
+        # A config that did not come from Read-IdleMachineConfig can hold anything: a value that is not a whole number gives the threshold 0 (input:unreadable), never an exception.
+        $configMinutes = $Config.InputIdleMinutes
+        $threshold = if ($PSBoundParameters.ContainsKey('InputThresholdS')) { $InputThresholdS } elseif ((& $isWhole $configMinutes) -and $configMinutes -gt 0 -and $configMinutes -le 35000000) { [int]$configMinutes * 60 } else { 0 }
         if (-not (& $isWhole $inputIdleS) -or $inputIdleS -lt 0 -or $threshold -le 0) { $reasons.Add('input:unreadable') }
         elseif ($inputIdleS -lt $threshold) { $reasons.Add('input') }
     }
@@ -609,7 +616,11 @@ function Get-IdleVerdict {
 
     # process: the names of the config (compared without case), and a stream host with a session.
     if ($null -ne $Config) {
+        # A `process` value outside the table ('list', 'busy'), or `processes` that is not a list of names, is busy: the verdict does not trust a config that skipped Read-IdleMachineConfig.
+        $configNames = $Config.Processes
+        $configNamesOk = $null -eq $configNames -or ($configNames -is [System.Collections.IEnumerable] -and $configNames -isnot [string] -and @($configNames | Where-Object { $_ -isnot [string] -or $_.Length -eq 0 }).Count -eq 0)
         if ($Config.Process -ceq 'busy') { $reasons.Add('process:config') }
+        elseif ($Config.Process -cne 'list' -or -not $configNamesOk) { $reasons.Add('process:unreadable') }
         elseif ($processesFact -isnot [System.Collections.IEnumerable] -or $processesFact -is [string]) { $reasons.Add('process:unreadable') }
         else {
             $running = @($processesFact | ForEach-Object { [string]$_ })
