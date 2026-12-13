@@ -10,7 +10,7 @@
     Rules of the map file: it is JSON, `schemaVersion` is 1, `items` is an array, and there is no other top-level field.
     Rules of an item: no field other than id, status, tests, reason, owner, excluded, needsPerson and run; `id` is unique and has the form
     `<check>#<step>` or `desktop:<name>`; `status` is covered, live-only or gap; `tests` is a non-empty list of `<runner>:<id>` names, and only for covered;
-    `reason` is not empty for live-only and gap; `owner` is required for gap and only there; `excluded` is `DW-<n>`; `needsPerson` is only true;
+    `reason` is not empty for live-only and gap; `owner` is required for gap and only there; `excluded` is `DW-<n>`; `needsPerson` is only true; both only on a live-only or gap item of a check step (ticket 6.7), and `excluded` of check-netflix-dpad only on a numbered step (the check reads it itself); the `$Steps` reader has a table of cases beside the one of tools/check-dpad-verdict.ps1 (tools/fixtures/steps-declarations.json, case `steps-table`);
     `run` is not empty for live-only and gap, and for `<check>#<step>` and `desktop:<check>#<case>` (ticket 3.21) it starts with tools/<check>.ps1.
     `run` is a string or a non-empty list of strings (ticket 6.4, AD-22): each element is a string that is not empty, with no duplicate, and has the form of a single `run` (the prefix rule holds for each element).
     The run of an item `check-osk-netflix#<step>` (ticket 6.5, AD-22, DW-449) must select the scenario of its step: each call (the text, or each element of a list) is equal (ordinal, not a prefix) to the call of that scenario (the table at the top of this script).
@@ -109,6 +109,9 @@ $oskCheckName = 'check-osk-netflix'
 $oskWebCall = 'tools/check-osk-netflix.ps1 -Target web'
 $oskForegroundCall = 'tools/check-osk-netflix.ps1 -Target foreground'
 $oskMoonlightCall = 'tools/check-osk-netflix.ps1 -Target foreground -ForegroundApp moonlight'
+# Ticket 6.7 (AD-22, DW-453): the checks that read the `excluded` fields of the map themselves at their start (Get-MapExclusions of tools/check-netflix-dpad/verdict.ps1) take `excluded` only on
+# a numbered step (`^[0-9]+\z`): the verdict of the check assigns a sub-step such as `13e` to its numbered step. This table repeats that rule; change it and Get-MapExclusions in one commit.
+$checksThatReadExcluded = @('check-netflix-dpad')
 $desktopItemPattern = '^desktop:\S+\z'
 # Ticket 3.20: the ids of the cases of a check on the desktop (`desktop:check-<check>#<case>`) are not classes: the bijection of the classes skips them. Ticket 3.21: they have a bijection of their own with
 # $desktopCases of the check ($desktopCasePattern: group 1 is the check, group 2 the case).
@@ -187,8 +190,25 @@ function Get-ItemProblems {
         elseif ($Item.owner -isnot [string] -or $Item.owner -cnotmatch $ownerPattern) { $problems.Add('owner must be epic-<slug>, a ticket ref <n>.<m> or backlog-<n>') }
     }
     elseif ($isGap) { $problems.Add('a gap item needs an owner') }
-    if ((& $has 'excluded') -and ($Item.excluded -isnot [string] -or $Item.excluded -cnotmatch '^DW-[0-9]+\z')) { $problems.Add('excluded must be DW-<n>') }
-    if ((& $has 'needsPerson') -and ($Item.needsPerson -isnot [bool] -or $Item.needsPerson -ne $true)) { $problems.Add('needsPerson must be true when it is present') }
+    # Ticket 6.7 (AD-22, DW-453): `excluded` and `needsPerson` only on a live-only or gap item of a check step `<check>#<step>` (not on a covered item, which would hide the regression that the
+    # live run must show, and not on a `desktop:` item). The rule is checked only for a good status, so an item with no status has the one line of its status. It repeats Get-MapItemExclusion of
+    # tools/check-netflix-dpad/verdict.ps1 (the script of the run reads the same rule); this script imports nothing, so it keeps its own copy.
+    $statusIsGood = $status -is [string] -and $statuses -ccontains $status
+    $isCheckStep = $Item.PSObject.Properties['id'] -and $Item.id -is [string] -and $Item.id -cmatch $checkItemPattern
+    $liveOrGapCheckStep = $needsReason -and $isCheckStep
+    if (& $has 'excluded') {
+        if ($Item.excluded -isnot [string] -or $Item.excluded -cnotmatch '^DW-[0-9]+\z') { $problems.Add('excluded must be DW-<n>') }
+        elseif ($statusIsGood -and -not $liveOrGapCheckStep) { $problems.Add('excluded is allowed only for a live-only or gap item of a check step') }
+        elseif ($isCheckStep) {
+            # A check that reads `excluded` itself at its start takes it only on a numbered step (Get-MapExclusions): a map that it rejects must be red in the gate, not at the first live run (DW-451).
+            $null = $Item.id -cmatch $checkItemPattern
+            if ($checksThatReadExcluded -ccontains $Matches[1] -and $Matches[2] -cnotmatch '^[0-9]+\z') { $problems.Add(('excluded of {0} must be on a numbered step (the check reads it at its start)' -f $Matches[1])) }
+        }
+    }
+    if (& $has 'needsPerson') {
+        if ($Item.needsPerson -isnot [bool] -or $Item.needsPerson -ne $true) { $problems.Add('needsPerson must be true when it is present') }
+        elseif ($statusIsGood -and -not $liveOrGapCheckStep) { $problems.Add('needsPerson is allowed only for a live-only or gap item of a check step') }
+    }
     if (& $has 'run') {
         $run = $Item.run
         if ($run -is [string]) {
@@ -272,6 +292,45 @@ function Read-TopLevelList {
         }
     }
     return [pscustomobject]@{ Problems = $problems.ToArray(); Declared = ($problems.Count -eq 0); Assigned = 1; Items = $items.ToArray(); Skip = ($problems.Count -gt 0) }
+}
+
+function Read-StepsTable {
+    # The table of the two readers of the `$Steps` declaration (ticket 6.7): tools/fixtures/steps-declarations.json beside this script.
+    return ([System.IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\steps-declarations.json')) | ConvertFrom-Json)
+}
+
+function Get-StepsTableDifferences {
+    # Ticket 6.7 (AD-22, DW-439): the table tools/fixtures/steps-declarations.json is the one list of cases for the two readers of the `$Steps` declaration of a check: Read-TopLevelList (this script) and Read-StepsDeclaration
+    # (tools/check-dpad-verdict.ps1). -Reader takes the parsed script of a row and returns Declared, Items and Problems; -Table is the parsed file. Returns the texts of what is wrong, none when every row gives its
+    # `declared`, `steps` and `problem`. A script of a row is only parsed, never run. Also the shape of the table: a row has name (`^[a-z0-9-]+$`, once), script (text), declared and problem (true or false) and steps (a list of strings).
+    param($Table, [scriptblock]$Reader)
+    $found = New-Object System.Collections.Generic.List[string]
+    $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    if ($Table.schemaVersion -ne 1 -or $null -eq $Table.PSObject.Properties['cases'] -or @($Table.cases).Count -eq 0) { $found.Add('the table has no schemaVersion 1 and a list of cases'); return $found.ToArray() }
+    foreach ($row in @($Table.cases)) {
+        $name = [string]$row.name
+        if ($name -cnotmatch '^[a-z0-9-]+\z' -or -not $names.Add($name)) { $found.Add("row '$name': the name is not [a-z0-9-]+ or is used twice"); continue }
+        if ($row.script -isnot [string] -or $row.declared -isnot [bool] -or $row.problem -isnot [bool] -or $null -eq $row.PSObject.Properties['steps']) { $found.Add("row '$name': script, declared, steps or problem is missing or of the wrong type"); continue }
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($row.script, [ref]$null, [ref]$errors)
+        if ($errors.Count -gt 0) { $found.Add("row '$name': the script does not parse: $($errors[0].Message)"); continue }
+        $got = & $Reader $ast
+        $gotSteps = (@($got.Items) -join [string][char]31)
+        $wantSteps = (@($row.steps) -join [string][char]31)
+        $gotProblem = @($got.Problems).Count -gt 0
+        if ([bool]$got.Declared -ne $row.declared -or $gotSteps -cne $wantSteps -or $gotProblem -ne $row.problem) {
+            $found.Add(("row '{0}': declared {1} steps [{2}] problem {3}, expected declared {4} steps [{5}] problem {6}" -f $name, [bool]$got.Declared, (@($got.Items) -join ','), $gotProblem, $row.declared, (@($row.steps) -join ','), $row.problem))
+        }
+    }
+    return $found.ToArray()
+}
+
+function Get-OldEndBlockStepsDeclared {
+    # Ticket 6.7: a model of the reader that tools/check-dpad-verdict.ps1 had before this ticket (never run, it only finds the assignment): one assignment, in the end block of the script,
+    # whose left side is exactly the text `$Steps`. It does not see a begin or process block, a scope prefix, a type or another case of the letters. Used to prove that the table of the readers sees the rule that changed.
+    param($Ast)
+    $found = @($Ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$Steps' })
+    return [pscustomobject]@{ Declared = ($found.Count -eq 1); Items = @(); Problems = @() }
 }
 
 function Test-NamePrefix {
@@ -1305,6 +1364,24 @@ function Invoke-SelfTest {
         @{ Name = 'live-only-without-reason'; Text = 'a live-only or gap item needs a reason'; Kind = 'copy'; Change = { param($m) [void](& $itemOf $m 'check-release-package#4').PSObject.Properties.Remove('reason') }; Code = 1; Fail = @('check-release-package#4') }
         @{ Name = 'excluded-without-dw'; Text = 'excluded must be DW-<n>'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4') | Add-Member -NotePropertyName excluded -NotePropertyValue '418' }; Code = 1; Fail = @('check-release-package#4') }
         @{ Name = 'excluded-with-dw'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#4') | Add-Member -NotePropertyName excluded -NotePropertyValue 'DW-418' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        # Ticket 6.7 (AD-22, DW-453): `excluded` and `needsPerson` only on a live-only or gap item of a check step; a check that reads `excluded` itself takes it on a numbered step only.
+        @{ Name = 'excluded-on-covered'; Text = 'excluded is allowed only for a live-only or gap item of a check step'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2') | Add-Member -NotePropertyName excluded -NotePropertyValue 'DW-418' }; Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'excluded-on-desktop-class'; Text = 'excluded is allowed only for a live-only or gap item of a check step'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'desktop:MediaStation.App.Tests.OskKeyShapeTests') | Add-Member -NotePropertyName excluded -NotePropertyValue 'DW-418' }; Code = 1; Fail = @('desktop:MediaStation.App.Tests.OskKeyShapeTests') }
+        @{ Name = 'excluded-on-desktop-case'; Text = 'excluded is allowed only for a live-only or gap item of a check step'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'desktop:check-checks-module#save-evidence-record') | Add-Member -NotePropertyName excluded -NotePropertyValue 'DW-418' }; Code = 1; Fail = @('desktop:check-checks-module#save-evidence-record') }
+        @{ Name = 'excluded-on-gap'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#4'; $item.status = 'gap'; $item | Add-Member -NotePropertyName owner -NotePropertyValue 'epic-luki-mapy'; $item | Add-Member -NotePropertyName excluded -NotePropertyValue 'DW-418' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'needs-person-on-covered'; Text = 'needsPerson is allowed only for a live-only or gap item of a check step'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2') | Add-Member -NotePropertyName needsPerson -NotePropertyValue $true }; Code = 1; Fail = @('check-release-package#2') }
+        @{ Name = 'needs-person-on-desktop-class'; Text = 'needsPerson is allowed only for a live-only or gap item of a check step'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'desktop:MediaStation.App.Tests.OskKeyShapeTests') | Add-Member -NotePropertyName needsPerson -NotePropertyValue $true }; Code = 1; Fail = @('desktop:MediaStation.App.Tests.OskKeyShapeTests') }
+        @{ Name = 'needs-person-on-gap'; Kind = 'copy'; Change = { param($m) $item = & $itemOf $m 'check-release-package#4'; $item.status = 'gap'; $item | Add-Member -NotePropertyName owner -NotePropertyValue 'epic-luki-mapy'; $item | Add-Member -NotePropertyName needsPerson -NotePropertyValue $true }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'excluded-dpad-not-numbered'; Text = 'excluded of check-netflix-dpad must be on a numbered step (the check reads it at its start)'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-netflix-dpad#cleanup') | Add-Member -NotePropertyName excluded -NotePropertyValue 'DW-418' }; Code = 1; Fail = @('check-netflix-dpad#cleanup') }
+        @{ Name = 'excluded-dpad-numbered'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-netflix-dpad#6') | Add-Member -NotePropertyName excluded -NotePropertyValue 'DW-418' }; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        @{ Name = 'excluded-other-check-not-numbered'; Kind = 'fixture'; Checks = @{ 'check-fake.ps1' = ('$Steps = @(''1'', ''setup'')' + "`r`n" + (& $calls @('1', 'setup'))) }; MapText = '{"schemaVersion":1,"items":[{"id":"check-fake#1","status":"covered","tests":["dotnet:A.B.C"]},{"id":"check-fake#setup","status":"live-only","reason":"needs the app","run":"tools/check-fake.ps1","excluded":"DW-418"}]}'; Code = 0; Has = @('MAPTEST PASS'); NoFail = $true }
+        # Ticket 6.7 (AD-22, DW-439): one table of cases for the two readers of the $Steps declaration; the old reader of check-dpad-verdict does not see the rows that changed.
+        @{ Name = 'steps-table'; Kind = 'inline'; Run = { Get-StepsTableDifferences -Table (Read-StepsTable) -Reader { param($a) Read-TopLevelList -Ast $a -VariableName 'Steps' -ItemWord 'step' -NotEmpty $true } } }
+        @{ Name = 'steps-table-old-rule-is-red'; Kind = 'inline'; Run = {
+                $seen = @{}
+                foreach ($line in @(Get-StepsTableDifferences -Table (Read-StepsTable) -Reader { param($a) Get-OldEndBlockStepsDeclared -Ast $a })) { $seen[([regex]::Match($line, "^row '([^']+)'").Groups[1].Value)] = $true }
+                foreach ($row in 'begin-block', 'process-block', 'script-scope', 'typed') { if (-not $seen.ContainsKey($row)) { "the old reader (the end block, the exact text `$Steps) gives the same answer as the rule for the row '$row': the table does not see the rule that changed" } }
+            } }
         @{ Name = 'no-status'; Text = 'the item has no status'; Kind = 'copy'; Change = { param($m) [void](& $itemOf $m 'check-release-package#2').PSObject.Properties.Remove('status') }; Code = 1; Fail = @('check-release-package#2') }
         @{ Name = 'bad-status'; Text = 'the status must be covered, live-only or gap'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2').status = 'done' }; Code = 1; Fail = @('check-release-package#2') }
         @{ Name = 'duplicate-id'; Text = 'the id is used twice'; Kind = 'copy'; Change = { param($m) $m.items = @($m.items) + @([pscustomobject]@{ id = 'check-release-package#2'; status = 'covered'; tests = @('dotnet:A.B.C') }) }; Code = 1; Fail = @('check-release-package#2') }
@@ -1489,7 +1566,11 @@ function Invoke-SelfTest {
             $problems = New-Object System.Collections.Generic.List[string]
             $report = $null
             try {
-                if ($case.Kind -eq 'reader') {
+                if ($case.Kind -eq 'inline') {
+                    # Ticket 6.7: a case that is a script block; its output lines are its problems (none: the case passes).
+                    foreach ($line in @(& $case.Run)) { if ($null -ne $line -and ([string]$line).Length -gt 0) { $problems.Add([string]$line) } }
+                }
+                elseif ($case.Kind -eq 'reader') {
                     # Ticket 3.20: the reader on a source in memory; the lists are compared in order, ordinal.
                     $got = @(Get-DesktopClassNames -Source $case.Source)
                     $want = @($case.Expect)

@@ -13,11 +13,15 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'plan.ps1 is dot-sourced by to
 #   - A line that the module rejects is `fail bad-step-line`; a `run` that the parser cannot split is `fail bad-run` (ticket 6.6; AD-22 knows only
 #     no-step-line and no-reason, so the Epic Lead passes these two to the architect).
 #   - A step that the invocation of the item did not select (`not-selected`) is `fail not-selected`: the map names a call that cannot give the step.
-#   - The result of an item with a list of `run` is the worst of its invocations: fail > could-not-run > not-applicable > pass.
+#   - The result of an item with a list of `run` is the worst of its invocations: fail > could-not-run > excluded > not-applicable > pass.
+#   - The field `excluded` (`DW-<n>`) of an item is the known red step (ticket 6.7, AD-22: the map is the one owner of the exclusion). Its rule is Get-MapItemExclusion of
+#     tools/check-netflix-dpad/verdict.ps1, which the script dot-sources before this file is used. Only a clean line `FAIL` of the step (result fail, no reason) of an
+#     invocation in the `run` of the item becomes `excluded`, with the reason `DW-<n>`. A fail with a reason (no-reason, bad-step-line, not-selected, bad-run) is an error of the check or
+#     of the map and stays `fail`; PASS stays `pass`; the other results stay as they are. A field with a problem (bad format, a `covered` item, a `desktop:` item) is not applied.
 
-# Test only: one rule of this file turned wrong, to prove that its case turns red (`-BreakRule` of tools/live-run.ps1): no-reason, worst-of-list, not-selected.
+# Test only: one rule of this file turned wrong, to prove that its case turns red (`-BreakRule` of tools/live-run.ps1): no-reason, worst-of-list, not-selected, excluded.
 $script:LiveRunBrokenRule = ''
-$script:LiveRunRank = @{ 'fail' = 3; 'could-not-run' = 2; 'not-applicable' = 1; 'pass' = 0 }
+$script:LiveRunRank = @{ 'fail' = 4; 'could-not-run' = 3; 'excluded' = 2; 'not-applicable' = 1; 'pass' = 0 }
 
 function ConvertTo-LiveRunInvocation {
     # Pure. Splits the text of a `run` into a script path and constant arguments with the PowerShell parser; it never runs the text.
@@ -159,7 +163,7 @@ function Get-LiveRunStepVerdict {
 }
 
 function Get-LiveRunWorst {
-    # Pure. The worst verdict of a list: fail > could-not-run > not-applicable > pass. On a tie the first one wins, so the reason and the evidence
+    # Pure. The worst verdict of a list: fail > could-not-run > excluded > not-applicable > pass. On a tie the first one wins, so the reason and the evidence
     # are those of the first invocation of the list.
     param([object[]]$Verdicts = @())
     if ($Verdicts.Count -eq 0) { return $null }
@@ -167,6 +171,16 @@ function Get-LiveRunWorst {
     $best = $Verdicts[0]
     foreach ($verdict in $Verdicts) { if ($script:LiveRunRank[[string]$verdict.Result] -gt $script:LiveRunRank[[string]$best.Result]) { $best = $verdict } }
     return $best
+}
+
+function ConvertTo-LiveRunExcluded {
+    # Pure (ticket 6.7). The verdict of one invocation for an item with a good `excluded` field (-Dw is `DW-<n>`): a clean line FAIL of the step (state `line`, result fail,
+    # no reason) is `excluded` with the reason -Dw; the evidence keeps the line and names the entry. Every other verdict is returned as it is: an error of the check or of the map
+    # (a fail with a reason) is never a known red step (the safe direction of AD-22).
+    param($Verdict, [string]$Dw)
+    if ($script:LiveRunBrokenRule -ceq 'excluded' -or $Dw.Length -eq 0) { return $Verdict }
+    if ($Verdict.State -cne 'line' -or $Verdict.Result -cne 'fail' -or $Verdict.Reason.Length -gt 0) { return $Verdict }
+    return (New-LiveRunVerdict -Result 'excluded' -Reason $Dw -Evidence "$($Verdict.Evidence) (excluded $Dw)")
 }
 
 function New-LiveRunItemResult {
@@ -199,6 +213,8 @@ function Get-LiveRunItemResults {
             continue
         }
         $texts = @(Get-LiveRunTexts -Item $item)
+        # The known red step of the map (ticket 6.7): a field with a problem gives no Dw, so it is not applied.
+        $exclusion = Get-MapItemExclusion -Item $item
         $verdicts = New-Object System.Collections.Generic.List[object]
         if ($texts.Count -gt 0) {
             foreach ($text in $texts) {
@@ -207,7 +223,7 @@ function Get-LiveRunItemResults {
                 if ($invocation.SkipReason -ceq 'bad-run') { $verdicts.Add((New-LiveRunVerdict -Result 'fail' -Reason 'bad-run' -Evidence "${text}: $($invocation.Problem)")); continue }
                 if (-not $invocation.Runs) { continue }
                 $lines = if ($Output.Contains($text)) { @($Output[$text]) } else { @() }
-                $verdicts.Add((Get-LiveRunStepVerdict -Lines $lines -Step $step -InItemRun $true -Key $text))
+                $verdicts.Add((ConvertTo-LiveRunExcluded -Verdict (Get-LiveRunStepVerdict -Lines $lines -Step $step -InItemRun $true -Key $text) -Dw $exclusion.Dw))
             }
         }
         else {
