@@ -3,7 +3,7 @@ title: 'Pole excluded mapy zastępuje ręczne wykluczenie znanego czerwonego kro
 type: feature
 ticket: '7'
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: '8cd48c0b3f518341e0987dfb36604ea6ff9a7707'
 route: full
 route_source: pinned
