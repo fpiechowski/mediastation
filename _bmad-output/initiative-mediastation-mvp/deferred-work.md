@@ -5217,3 +5217,48 @@ severity: low
 reason: Log `6.4-dev-test-2.log`: `FAIL selftest step-timeout: exit 1 ... 'run-gates-selftest-...\step-timeout\gate\npm-test.out.tmp' because it is being used by another process`. Po przekroczeniu czasu bramka zatrzymuje drzewo procesów i od razu czyta plik wyjścia; proces może go jeszcze trzymać. Ticket 6.4 nie zmienia `tools/run-gates.ps1` ani tego testu (zmienia tylko `tools/test-coverage-map.ps1` i `tools/coverage-map.schema.md`), więc to nie jego regres. Chwiejność pod obciążeniem. Naprawa: czytać plik z ponowieniem albo po `WaitForExit` procesów drzewa.
 owner: backlog
 status: open
+
+### DW-NEW-6.22-1: Kody powodów `lock`, `busy`, `not-selected` i `no-profile` znaczą w części checków coś innego niż w AD-22
+origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Get-StopReason`, wiersze 6.22: `(F1|F4|F5|M1): ...(foreground lock)` → `lock`, `the gate has N tiles` → `no-profile`); `tools/check-osk-netflix/foreground.ps1` (teksty F4/F5 „did not come back to the foreground”); `tools/check-netflix-pause.ps1` i `tools/check-netflix-playback.ps1` (`Write-RunSteps`: każdy NOT-APPLICABLE z `-Results` dostaje `busy`, też 9c2 „the app window was not on top for Home” i 8b z `returnTimeouts`); `tools/check-netflix-dpad/verdict.ps1` (kroki 14, 15, 17 → `busy`); `tools/check-netflix-screens.ps1` (krok 6 → `busy`); `tools/check-browserhost-action.ps1`, `tools/check-browserhost-reload.ps1` (brak trafienia → `COULD-NOT-RUN busy`); `tools/check-foreground-report.ps1` (`-NoSilentShellRaise`, fakt biegu → `not-selected`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powod-obowiazkowy-waczony-domyslnie-ostatnie-puste-powody-no-plan.md` (Independent review)
+severity: medium
+reason: AD-22 daje `lock` dla `foreground.lock`, `busy` dla zasobu w użyciu, `not-selected` dla części, której parametry wywołania nie wybrały, `no-profile` dla braku `profiles\netflix` do kopii. 6.22 używa tych kodów też dla: okna, które nie wróciło na wierzch po akcji produktu (F4/F5), luk produktu albo czasu (okno nie na wierzchu, minięty czas OK, brak trafienia), faktu biegu (brak cichego podniesienia shella) i konta z za małą liczbą profili. Taki STEP nie jest FAIL, a Lead czyta go jako stan maszyny i powtarza bieg; regres produktu może się za nim schować. Plan 6.22 (Open) już proponuje Winstonowi `no-content` i `foreground-refused`. Naprawa: decyzja AD-22 o nowych kodach (np. `no-content`, `foreground-refused`, kod czasu, osobny kod dla konta z jednym profilem) albo FAIL dla luk, które są zadaniem produktu; potem zmiana mapowań w wymienionych miejscach i przypadki self-testów.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-NEW-6.22-2: Krok zatrzymany jako NOT-APPLICABLE daje krokom po nim COULD-NOT-RUN z tym samym powodem
+origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Write-UnfinishedSteps`, nowe wiersze NOT-APPLICABLE w `Get-StopReason`); wywołania w `tools/check-netflix-playback.ps1`, `tools/check-netflix-pause.ps1`, `tools/check-netflix-dpad`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powod-obowiazkowy-waczony-domyslnie-ostatnie-puste-powody-no-plan.md` (Independent review)
+severity: low
+reason: Stop z tekstem „the gate has 2 tiles, so ...”, „no title with N s left” albo „a skip or next-episode button is showing” daje krokowi w toku NOT-APPLICABLE, a `Write-UnfinishedSteps` daje każdemu następnemu krokowi COULD-NOT-RUN z tym samym powodem (self-test playback: `'1' = 'NOT-APPLICABLE no-profile'`, reszta `COULD-NOT-RUN no-profile`). COULD-NOT-RUN znaczy „spróbuj jeszcze raz”, a konto z dwoma profilami nie da trzeciego kafelka. Naprawa: `Write-UnfinishedSteps -Result` (NOT-APPLICABLE, gdy wiersz stopu jest NOT-APPLICABLE) albo wywołujący przekazuje wynik wiersza.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-NEW-6.22-3: `Write-StepResult` rzuca wyjątek zamiast pisać FAIL, gdy dynamiczny NOT-APPLICABLE albo COULD-NOT-RUN nie ma powodu
+origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/MediaStation.Checks.psm1` (`Write-StepResult`, `$script:StepReasonRequired = $true`); każde `Write-RunSteps` checków, które podaje wynik ze słownika
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powod-obowiazkowy-waczony-domyslnie-ostatnie-puste-powody-no-plan.md` (Independent review)
+severity: medium
+reason: Spis AST 6.22 i reguła `stop-reason-copies` (po przeglądzie także dla COULD-NOT-RUN) łapią tylko stałe wyniki. Gdy wynik pochodzi ze słownika, a słownik powodów nie ma klucza, tryb ścisły rzuca wyjątek pod koniec biegu: linie STEP urwane, brak VERDICT, exit 1. Opis w module mówi „pisze FAIL”. Tylko `check-supervise.ps1` zamienia taki wynik na FAIL ręcznie. Naprawa: jedna funkcja modułu, która zamienia NA/CNR bez powodu na FAIL przed `Write-StepResult`, używana we wszystkich `Write-RunSteps`, albo `try/catch` z linią FAIL i komunikatem.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-NEW-6.22-4: Luki testów trybu ścisłego: prawdziwe teksty stopów, krok 14 supervise, catch instalacji audio-tiles, teksty preflightu e2e
+origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1` (tabela `Get-StopReason` na tekstach pisanych ręcznie); `tools/check-supervise.ps1` (wybór `$h2Code` w ciele biegu); `tools/check-audio-tiles.ps1` (catch instalacji: COULD-NOT-RUN albo FAIL); `tools/check-browserhost-e2e.ps1` (`Test-PreflightBusy` testowany na kopiach tekstów `$preflight.Add`); `Get-BusyStopProblems` (stop z tekstem w zmiennej, np. `Stop-CouldNotRun $preflight -StepReason 'busy'` w adopt)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powod-obowiazkowy-waczony-domyslnie-ostatnie-puste-powody-no-plan.md` (Independent review)
+severity: low
+reason: Przy wyłączonych żywych checkach self-testy są jedynym dowodem. Zmiana jednego słowa w tekście `Stop-NotApplicable` (np. `the gate has $tileCount tile` w `check-netflix-dpad/steps-01-02-start-gate.ps1`, M1 w `moonlight-ui.ps1`, F4/F5 w `foreground.ps1`, `no title with $RoomSeconds s left` w pause) po cichu zmienia NOT-APPLICABLE/COULD-NOT-RUN na FAIL; żaden test nie puszcza prawdziwych tekstów przez `Get-StopReason`. To samo dla kopii powodu kroku 12 na krok 14, warunku catch w audio-tiles i tekstów preflightu e2e. Naprawa: przypadek AST, który zbiera argumenty `Stop-NotApplicable`/`$preflight.Add`, wstawia próbki za zmienne i sprawdza wynik `Get-StopReason`/`Test-PreflightBusy`; wybór `$h2Code` jako czysta funkcja z przypadkami; reguła wiązania dla catch audio-tiles; `busy-stop-wiring` zgłasza stop z tekstem w zmiennej bez `-StepReason`.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-NEW-6.22-5: Stopy środowiska i sprzętu (brak builda, brak klienta Moonlight, cdp-reset, `-InjectHome` z edge) dają FAIL każdego kroku
+origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-browserhost-cdp-reset.ps1` (`Stop-CouldNotRun` bez `-StepReason`: „expected one MediaStation process, found 2”, odmowa UAC); `tools/check-moonlight-return.ps1`, `tools/check-moonlight-host.ps1`, `tools/check-osk-netflix/moonlight-ui.ps1`, `tools/check-audio-tiles.ps1` (brak klienta Moonlight); `tools/check-home-s10.ps1` (`-InjectHome -Targets edge`); każdy stop „MediaStation.exe not found”
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powod-obowiazkowy-waczony-domyslnie-ostatnie-puste-powody-no-plan.md` (Independent review, Open)
+severity: low
+reason: Reguła 6.22 „brak pasującego powodu → FAIL” daje FAIL każdego kroku, gdy maszyna nie ma builda, klienta Moonlight albo gdy dwa MediaStation działają (cdp-reset nie ma w ogóle ścieżki z powodem). Exit 2 i `VERDICT could not run` zostają (decyzja 6.2), ale w danych STEP to wygląda jak regres produktu. Plan 6.22 (Open) proponuje Winstonowi `no-hardware:moonlight-client`, `no-hardware:edge` i powód dla braku builda. Naprawa: po decyzji AD-22 dodać te powody; w cdp-reset `-StepReason 'busy'` dla `found 2`; w home-s10 `needs-person` albo `not-selected` dla odrzuconej kombinacji parametrów.
+owner: epic-zywy-bieg-raz-na-epike
+status: open

@@ -324,3 +324,39 @@ Dev stage (bmad-build-auto, route `full`, review `thorough`), ran on ALDER (B760
 **Verification.** See "Verification records": self-tests green in both editions, module 252 cases green, strict probe `SELFTESTS PASS`, AST census 0 `NO-REASON`, three mutations red, gate `GATE PASS` twice (final tree `16cded98`), `DOTNET passed=6417 failed=0`, `MAP covered=33 live-only=252 gap=0`. Live items: not-applicable, `live checks off`.
 
 **Residual risks.** A live-only path that no self-test reaches can still throw on a real run; the AST census found none. Proposals for new reasons and the map fix for dpad step 15 are under Open. Renamed self-test case names (audio-tiles, foreground-report, pause) are a known departure from Boundaries.
+
+## Independent review
+
+Etap Review (bmad-review), ran on ALDER (B760 Pro RS/D4, Windows 11 Home), 2026-12-13, baza `db7213a8`. Przegląd niezależny: Review Triage Log tego planu nie był wejściem. Lenses: adversarial (15 ustaleń), edge-case-hunter (12), verification-gap (7); razem 34, po złączeniu nakładek 20 tematów. Diff: `%TEMP%\mediastation-briefs\6.22-review-diff.patch` (bez `_bmad-output`).
+
+### Triage
+
+**patch (4):**
+- verification-gap 1: reguła `stop-reason-copies` (`Get-StopRuleCopies`) czytała tylko stały `NOT-APPLICABLE` bez powodu; stały `COULD-NOT-RUN` bez powodu (np. `check-browserhost-action.ps1`, `-reload.ps1`, bez `-SelfTest`) rzuciłby wyjątek w żywym biegu. Teraz czyta oba wyniki; mutacja R4. Commit `3c7a18cf`.
+- verification-gap 2, adversarial 10, edge-case 10: reguła `busy-stop-wiring` nie czytała folderów `check-netflix-dpad` i `check-osk-netflix` (preflight w `foreground.ps1`, `moonlight-ui.ps1`), tekstów `is in use;` (profil Netflix w 6 checkach) i `is a cdpPort`, a `-StepReason` czytała z tekstu źródła. Teraz czyta oba foldery (próg 30 plików), oba teksty i wartość stałej; mutacja B2. Próba w pamięci: usunięcie `-StepReason 'busy'` w `foreground.ps1`, `check-smoke.ps1`, `check-netflix-pause.ps1` daje po 1 problemie, tekst czysty 0. Commit `3c7a18cf`.
+- edge-case 4: ten sam stop „port is a cdpPort in the apps.json of the user” daje `COULD-NOT-RUN busy` w `check-hotfix-driver.ps1` i FAIL w `check-smoke.ps1`. Smoke dostał `-StepReason 'busy'`. Commit `3c7a18cf`.
+- edge-case 1 i 12: komentarz kroku 14 w `check-supervise.ps1` mówił tylko o kroku 12, który nie biegł; po FAIL kroku 12 krok 14 też jest FAIL. Komentarz nazywa teraz ten przypadek (zachowanie bez zmian, zgodne z regułą „brak powodu → FAIL”). Commit `3c7a18cf`.
+
+**defer (5, w `deferred-work.md`):**
+- DW-NEW-6.22-1 (medium): kody `lock`, `busy`, `not-selected`, `no-profile` poza znaczeniem AD-22 (adversarial 3, 4, 5, 7, 8; edge-case 3, 8, 9, 11; verification-gap 7). Wymaga decyzji AD-22 (Winston); część propozycji jest już w Open.
+- DW-NEW-6.22-2 (low): stop NOT-APPLICABLE daje krokom po nim COULD-NOT-RUN (adversarial 6, edge-case 2).
+- DW-NEW-6.22-3 (medium): `Write-StepResult` rzuca wyjątek zamiast FAIL na dynamicznym NA/CNR bez powodu (adversarial 12).
+- DW-NEW-6.22-4 (low): luki testów: prawdziwe teksty stopów przez `Get-StopReason`, `$h2Code` supervise, catch audio-tiles, teksty preflightu e2e, stop z tekstem w zmiennej (verification-gap 3, 4, 5, 6; reszta verification-gap 2, edge-case 10).
+- DW-NEW-6.22-5 (low): stopy środowiska i sprzętu dają FAIL (adversarial 9; edge-case 5, 6, 7).
+
+**reject (6):**
+- adversarial 1 (STEP FAIL obok `VERDICT PASS` w supervise): Boundaries „Always”: kod wyjścia i `VERDICT` bez zmian, zmieniają się tylko linie STEP (decyzja 6.2).
+- adversarial 2 (krok 11 FAIL obok `VERDICT could not run`): ta sama decyzja 6.2; Boundaries dopuszczają STEP FAIL obok `could not run`.
+- adversarial 11 (`isolation` FAIL w preflight e2e z innym tekstem niż busy): reguła ticketu „brak pasującego powodu → FAIL” (I/O matrix); nowe powody idą przez DW-NEW-6.22-5.
+- adversarial 13 (kolejność przypadków default-on): przypadki stoją przed pierwszym przełączeniem trybu (`8ce1923b`), a mutacja m1 (`$false`) robi je czerwonymi; nic więcej nie trzeba.
+- adversarial 14 (audio-tiles: zastępca jednej strony daje cały krok `not-selected`): wynik NOT-APPLICABLE dla zastępcy był przed 6.22; 6.22 dodaje tylko powód.
+- adversarial 15 (czytniki starych linii STEP): narzędzia czytają linie biegu, który same uruchomiły; nie ma czytnika archiwum STEP w `tools/`.
+
+### Verification (Review, ALDER)
+
+- `check-checks-module.ps1 -NoDesktop`: `pwsh` exit 0, 252 linie `CASE`, 0 `CASE FAIL` (`6.22-review-test-1.log`); `powershell` 5.1 exit 0, 252 / 0 (`6.22-review-test-2.log`). `busy-stop-wiring`, `busy-stop-wiring-rule`, `stop-reason-copies`, `stop-reason-copies-rule`: PASS w obu.
+- `check-smoke.ps1 -SelfTest`: exit 0 w obu edycjach, „All self-test cases passed.” (`6.22-review-test-3.log`, `-4.log`).
+- `check-supervise.ps1 -SelfTest`: exit 0 w obu edycjach, `SELFTEST PASS: 328 cases` (`6.22-review-test-5.log`, `-6.log`).
+- `run-gates.ps1 -SelfTest`: `powershell` 5.1 exit 0, `SELFTEST PASS (52 cases)` (`6.22-review-gate-selftest-ps51.log`); `pwsh` exit 0, `SELFTEST PASS (52 cases)` (`6.22-review-gate-selftest-pwsh.log`).
+- Bramka raz, `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.22-review` na drzewie `3c7a18cf` (zmiany kodu przeglądu; potem tylko dokumenty): exit 0, ostatnia linia `GATE PASS` (`6.22-review-merge-gate.log`). `DOTNET passed=6417 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3807`, `vitest passed=2476`, `vitest-edge passed=112`, `node passed=131`, `selftest passed=5224`, `check passed=1516 skipped=16`, wszystkie `failed=0`; `MAP covered=33 live-only=252 gap=0`. Brak czerwonych testów.
+- Żywe pozycje i przypadki Desktop: `not-applicable`, powód `live checks off`.
