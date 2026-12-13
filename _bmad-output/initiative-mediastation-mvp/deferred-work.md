@@ -5356,3 +5356,23 @@ evidence: przypadek `dpad-step-15-without-episode-prompts` w `tools/live-run.ps1
 reason: krok 15 `check-netflix-dpad.ps1` biegnie tylko z `-EpisodePrompts` (każdy bieg przesuwa pozycję o ok. 22 s) i bez niego drukuje `STEP 15 NOT-APPLICABLE not-selected`. Pozycja `check-netflix-dpad#15` ma `run` bez tego parametru, więc zgodnie z AD-22 („Krok trybu, który nie biegnie”) skrypt ocenia ją jako `fail not-selected` (błąd mapy, bez ponowienia): pierwszy żywy bieg z `live_run = true` da czerwoną pozycję. Naprawa jest w mapie: osobne `run` z `-EpisodePrompts -IntroEpisodeId <n>` dla pozycji `#15` albo `needsPerson`. Ten sam typ ryzyka mają przełączniki z AD-22, gdy check drukuje ich kroki jako `not-selected` w wywołaniu z mapy: `-SkipShellTop` i `-Targets` w `check-home-s10`, `-Phases` w `check-browserhost-e2e`, `-NetflixStandIn` i `-MoonlightStandIn` w `check-audio-tiles`.
 owner: epic-zywy-bieg-raz-na-epike (przed `live_run = true`)
 status: open
+
+### DW-NEW-6.8-1: `Get-LiveRunSha` czyta zmienne `GIT_*` procesu, więc `sha` w `report.json` może być SHA innego repozytorium.
+origin: Review 6.8, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/report.ps1` (`Get-LiveRunSha`, `git -C <Root> rev-parse HEAD`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-raport-run-jsonl-i-report-json-linia-live-run-k-plan.md` (`## Independent review`, finding adv-8)
+severity: low
+evidence: `git -C` nie wygrywa z `GIT_DIR` ani `GIT_WORK_TREE` z otoczenia procesu. Self-test 6.8 (`report-sha-from-git`) czyści te zmienne tylko na czas własnych wywołań git (patch review); `Get-LiveRunSha` w potoku ich nie czyści.
+reason: prawdziwa ścieżka biegu powstaje dopiero we wpisie 17 (worktree biegu, czysty SHA). Bieg wywołany z hooka gita albo z powłoki z ustawionym `GIT_DIR` zapisze w `report.json` SHA tamtego repozytorium. Naprawa: wpis 17 wywołuje `git` bez zmiennych `GIT_*` (albo z `GIT_DIR=<Root>\.git`) i sprawdza, że SHA należy do worktree biegu.
+owner: epic-zywy-bieg-raz-na-epike (wpis 17)
+status: open
+
+### DW-NEW-6.8-2: Retencja ufa zegarowi systemu: zegar przesunięty o ponad 90 dni do przodu usuwa wszystkie katalogi biegów.
+origin: Review 6.8, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/report.ps1` (`Get-LiveRunExpiredRuns`, `Invoke-LiveRunRetention`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-raport-run-jsonl-i-report-json-linia-live-run-k-plan.md` (`## Independent review`, finding ech-7)
+severity: low
+evidence: wiek katalogu to `Now - data z nazwy runId` (AD-22, „Raport”); `Now` to zegar systemu na starcie biegu. Przypadek `retention-selects-older-than-90-days` ćwiczy regułę na fałszywym zegarze; nie ma przypadku zegara, który skoczył do przodu.
+reason: reguła jest zgodna z AD-22 i ticketem 6.8, a zły zegar psuje też inne rzeczy (czasy UTC raportu, `runId`). Strata dotyczy tylko starych raportów, nie produktu. Możliwa ochrona: pominąć retencję i zapisać błąd `clock` w zdarzeniu `retention`, gdy `Now` jest późniejszy niż najnowszy `runId` plus 90 dni, albo usuwać najwyżej N katalogów w jednym biegu.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
