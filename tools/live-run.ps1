@@ -1888,12 +1888,63 @@ function Invoke-LockSeamCases {
             if ((& $seam.Acquire) -ne $true) { $p.Add('Acquire of a free path did not take the lock'); return $p.ToArray() }
             $script:LockSeamReader = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
             $script:LockSeamSleeps = 0
-            function Start-Sleep { param([int]$Milliseconds = 0, [int]$Seconds = 0) $script:LockSeamSleeps++; $script:LockSeamReader.Dispose() }
+            # The shadow works only while lock.ps1 is dot-sourced into this script and Add-IdleCase calls the body with `&`; were lock.ps1 a module, the count below would be red.
+            $script:LockSeamWaits = @()
+            function Start-Sleep { param([int]$Milliseconds = 0, [int]$Seconds = 0) $script:LockSeamSleeps++; $script:LockSeamWaits += @($Milliseconds); $script:LockSeamReader.Dispose() }
             try { & $seam.Release }
             finally { $script:LockSeamReader.Dispose() }
             if ($script:LockSeamSleeps -ne 1) { $p.Add("Release waited $($script:LockSeamSleeps) times, expected 1") }
+            if ((@($script:LockSeamWaits) -join ',') -cne '200') { $p.Add("Release waited [$(@($script:LockSeamWaits) -join ',')] ms, expected 200") }
             if (Test-Path -LiteralPath $path) { $p.Add('the lock file is still there after Release') }
             if ($null -ne (& $envNow)) { $p.Add("the variable after Release is [$(& $envNow)], expected none") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'lock-seam-release-retries-on-access-denied' {
+            # A read-only lock file makes the delete fail with access denied (UnauthorizedAccessException, not an IOException): Release waits and tries again (the attribute is cleared in that
+            # wait), the file goes and the variable is put back (review of 6.12).
+            $p = New-Object System.Collections.Generic.List[string]
+            $path = & $lockPathOf 'real-readonly'
+            $seam = New-LiveRunLockSeam -Path $path
+            if ((& $seam.Acquire) -ne $true) { $p.Add('Acquire of a free path did not take the lock'); return $p.ToArray() }
+            [System.IO.File]::SetAttributes($path, [System.IO.FileAttributes]::ReadOnly)
+            $script:LockSeamReadOnlyPath = $path
+            $script:LockSeamSleeps = 0
+            function Start-Sleep { param([int]$Milliseconds = 0, [int]$Seconds = 0) $script:LockSeamSleeps++; [System.IO.File]::SetAttributes($script:LockSeamReadOnlyPath, [System.IO.FileAttributes]::Normal) }
+            try { & $seam.Release }
+            catch { $p.Add("Release threw: $($_.Exception.Message)") }
+            finally { if (Test-Path -LiteralPath $path) { [System.IO.File]::SetAttributes($path, [System.IO.FileAttributes]::Normal) } }
+            if ($script:LockSeamSleeps -ne 1) { $p.Add("Release waited $($script:LockSeamSleeps) times, expected 1") }
+            if (Test-Path -LiteralPath $path) { $p.Add('the lock file is still there after Release') }
+            if ($null -ne (& $envNow)) { $p.Add("the variable after Release is [$(& $envNow)], expected none") }
+            Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'lock-seam-acquire-throws-on-access-denied' {
+            # A folder where this user may not create a file: CreateNew gives access denied on each try, and Acquire throws it after the last try (not a silent $false), so the pipeline
+            # writes it as the `error` of the `lock` event. The variable stays unset and no file is made (review of 6.12).
+            $p = New-Object System.Collections.Generic.List[string]
+            $denied = Join-Path $temp 'denied'
+            [void](New-Item -ItemType Directory -Path $denied -Force)
+            # icacls, not Set-Acl: the same call works in Windows PowerShell 5.1 and in PowerShell 7. (WD) is "create files / write data".
+            $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+            $null = & icacls.exe $denied /deny "*${sid}:(WD)" 2>&1
+            if ($LASTEXITCODE -ne 0) { $p.Add("icacls /deny gave exit $LASTEXITCODE"); return $p.ToArray() }
+            $path = Join-Path $denied 'foreground.lock'
+            $script:LockSeamSleeps = 0
+            function Start-Sleep { param([int]$Milliseconds = 0, [int]$Seconds = 0) $script:LockSeamSleeps++ }
+            $threw = $null
+            try {
+                $seam = New-LiveRunLockSeam -Path $path
+                try { $taken = & $seam.Acquire; $p.Add("Acquire gave [$taken], expected an access-denied error") }
+                catch { $threw = $_.Exception }
+            }
+            finally { $null = & icacls.exe $denied /remove:d "*${sid}" 2>&1 }
+            if ($null -ne $threw -and -not ($threw -is [System.UnauthorizedAccessException] -or $threw.InnerException -is [System.UnauthorizedAccessException])) { $p.Add("Acquire threw [$($threw.GetType().FullName)], expected access denied") }
+            if ($script:LockSeamSleeps -ne 5) { $p.Add("Acquire waited $($script:LockSeamSleeps) times, expected 5") }
+            if (Test-Path -LiteralPath $path) { $p.Add('Acquire made a lock file in a denied folder') }
+            if ($null -ne (& $envNow)) { $p.Add("the variable after the denied Acquire is [$(& $envNow)], expected none") }
             $p.ToArray()
         }
     }

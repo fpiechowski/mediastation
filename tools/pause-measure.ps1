@@ -1251,9 +1251,11 @@ function Invoke-StubbedSelfTest {
     $result = Invoke-StubVariant -Stages @{ 'after-play-late' = @{ Screen = 'error'; Code = 'D7361-1254'; Paused = $true } }
     & $Assert ($result.resumed -eq $false -and $result.error -ceq 'D7361-1254' -and $result.screen -ceq 'error') 'variant: an error in the late sample gives that code'
 
-    # The first hold sample comes 63 s after the start of the hold on the stubbed clock: 1.05 minutes, which [math]::Round gives as 1 or 1.1 by the runtime (it gave 1.1 on PowerShell 7.7.1; ticket 6.12).
+    # The first hold sample comes 63 s after the start of the hold on the stubbed clock (3 s settle + 30 + 30): 1.05 minutes, on the rounding midpoint. The expected value is the same
+    # expression on this runtime (1.1 on PowerShell 7.7.1; 1 on .NET Framework), so the assertion stays exact: a sample timed from 60 s gives 1 and is red here (review of 6.12).
+    $firstHoldMinutes = [math]::Round([TimeSpan]::FromSeconds(63).TotalMinutes, 1)
     $result = Invoke-StubVariant -Stages @{ 'hold' = @{ Screen = 'error'; Code = 'H7361-1253' } }
-    & $Assert ($result.firstHoldError -ceq 'H7361-1253' -and $result.firstHoldErrorMinutes -in @(1, 1.1) -and $result.error -ceq 'H7361-1253') 'variant: the first hold error keeps its minutes and becomes the error'
+    & $Assert ($result.firstHoldError -ceq 'H7361-1253' -and $result.firstHoldErrorMinutes -eq $firstHoldMinutes -and $result.error -ceq 'H7361-1253') 'variant: the first hold error keeps its minutes and becomes the error'
     $result = Invoke-StubVariant -Stages @{ 'hold' = @{ Screen = 'error'; Code = 'H7361-1253' }; 'after-restore' = @{ Code = 'D7361-1254' } }
     & $Assert ($result.firstHoldError -ceq 'H7361-1253' -and $result.error -ceq 'D7361-1254') 'variant: a later code wins as error, the hold code stays'
     $result = Invoke-StubVariant -Stages @{ 'hold' = @{ Screen = 'other'; Code = 'no-page-facts' } }
@@ -1306,8 +1308,9 @@ function Invoke-StubbedSelfTest {
     Reset-Stub
     $heldText = @{ pid = $ForeignPid; variant = 'live-run'; phase = 'run'; startedAt = [DateTimeOffset]::UtcNow.AddMinutes(5).ToString('o') } | ConvertTo-Json -Compress
     Set-Content -LiteralPath $LockPath -Value $heldText
+    $envBefore = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
     Set-ForegroundLockEnvOwner -Value $ForeignPid
-    try { $code = Invoke-Run | Select-Object -Last 1 } finally { Set-ForegroundLockEnvOwner -Value $null }
+    try { $code = Invoke-Run | Select-Object -Last 1 } finally { Set-ForegroundLockEnvOwner -Value $envBefore }
     & $Assert ($code -eq 0 -and @($stub.Started).Count -eq 2 -and (Get-Content -LiteralPath $LockPath -Raw).Trim() -ceq $heldText) 'run: under the live run the measurement starts and leaves the lock file as it is'
     [IO.File]::Delete($LockPath)
 
@@ -1315,6 +1318,14 @@ function Invoke-StubbedSelfTest {
     Set-Content -LiteralPath $LockPath -Value $heldText
     $result = Invoke-StubVariant
     & $Assert ($result.error -ceq 'lock-held' -and @($stub.Started).Count -eq 0 -and $script:VariantExit -eq 4 -and (Get-Content -LiteralPath $LockPath -Raw).Trim() -ceq $heldText) 'variant: a live foreign pid in the lock stops the variant before its browser starts'
+    [IO.File]::Delete($LockPath)
+
+    # A live foreign pid takes the lock during the hold: Enter-Foreground of the restore stops the variant before it restores the window or reads the end of the hold (review of 6.12).
+    Reset-Stub
+    $stub.OnSleep = { if ($stub.InHold -and -not (Test-Path -LiteralPath $LockPath)) { Set-Content -LiteralPath $LockPath -Value $heldText } }
+    Invoke-Variant -Variant 'product'
+    $result = @(Read-Results)[0]
+    & $Assert ($result.error -ceq 'lock-held' -and $script:VariantExit -eq 4 -and @($stub.Started).Count -eq 1 -and $stub.LockAt.ContainsKey('hold') -and -not $stub.LockAt.ContainsKey('end-of-hold') -and -not $stub.LockAt.ContainsKey('after-restore') -and (Get-Content -LiteralPath $LockPath -Raw).Trim() -ceq $heldText) 'variant: a live foreign pid that takes the lock during the hold stops the variant before the restore'
     [IO.File]::Delete($LockPath)
 
     Reset-Stub -InUse 1000
@@ -1787,9 +1798,15 @@ process.stdout.write(text.replace(/[\u0080-\uffff]/g, function (m) { return '\\u
         Set-Content -LiteralPath $lock -Value $held
         & $assert ((Get-ForegroundLockState -Path $lock -OwnerPid $PID) -eq 'held') 'lock: a live foreign pid is held'
         # The pid of the live-run script in MS_FOREGROUND_LOCK_OWNER makes the lock its own: a measurement under the live run is not held up by it.
-        Set-ForegroundLockEnvOwner -Value $foreign.Id
-        try { $underRun = Get-ForegroundLockState -Path $lock -OwnerPid $PID } finally { Set-ForegroundLockEnvOwner -Value $null }
-        & $assert ($underRun -eq 'own' -and (Get-ForegroundLockState -Path $lock -OwnerPid $PID) -eq 'held') 'lock: the pid in MS_FOREGROUND_LOCK_OWNER makes the lock own, and only while it is set'
+        $envBefore = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+        Set-ForegroundLockEnvOwner -Value $null
+        try {
+            $notUnderRun = Get-ForegroundLockState -Path $lock -OwnerPid $PID
+            Set-ForegroundLockEnvOwner -Value $foreign.Id
+            $underRun = Get-ForegroundLockState -Path $lock -OwnerPid $PID
+        }
+        finally { Set-ForegroundLockEnvOwner -Value $envBefore }
+        & $assert ($underRun -eq 'own' -and $notUnderRun -eq 'held') 'lock: the pid in MS_FOREGROUND_LOCK_OWNER makes the lock own, and only while it is set'
         Set-Content -LiteralPath $lock -Value (@{ pid = $foreign.Id; variant = 's8a'; phase = 'open'; startedAt = [DateTimeOffset]::UtcNow.AddHours(-1).ToString('o') } | ConvertTo-Json -Compress)
         & $assert ((Get-ForegroundLockState -Path $lock -OwnerPid $PID) -eq 'dead') 'lock: a pid reused after the lock was written is dead'
 
