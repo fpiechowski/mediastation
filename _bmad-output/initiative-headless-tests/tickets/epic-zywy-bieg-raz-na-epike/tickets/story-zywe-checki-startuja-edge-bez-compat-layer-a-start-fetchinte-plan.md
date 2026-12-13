@@ -3,14 +3,18 @@ title: 'Żywe checki startują Edge bez __COMPAT_LAYER, a Start-FetchInterceptor
 type: bugfix
 ticket: '9'
 created: '2026-12-13'
-status: ready-for-dev
+status: in-review
 baseline_revision: '8cd48c0b3f518341e0987dfb36604ea6ff9a7707'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran:
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -108,6 +112,44 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-13 — Review pass
+- verdicts: 34 findings — high 0, medium 1, low 26, false 7, maybe-false 0
+- findings:
+  - `[low]` `[reject]` Blind Hunter 1: `Remove-Item ... -ErrorAction SilentlyContinue` nie sprawdza, czy zmienna zniknęła — `Remove-Item Env:` na istniejącej zmiennej nie zawodzi, a przypadek `check-child-start-drops-compat-layer` byłby czerwony (mutacja m4 pokazuje, że widzi stan procesu); strażnik z `throw` to nowa gałąź na stan, którego nikt nie pokazał.
+  - `[low]` `[reject]` Blind Hunter 2: pusta wartość zmiennej nie wraca po starcie — usuwane są tylko formy `__COMPAT_LAYER`; pusta wartość działa jak brak zmiennej, a wzór 4.25 (`Start-HeadlessEdgeProcess`) robi to samo; poprawka dodaje gałąź.
+  - `[low]` `[patch]` Blind Hunter 3: brak testu ścieżki błędu i pusty `-ArgumentList` — `Start-Process` odrzuca pustą listę; poprawka: lista idzie dalej tylko, gdy jest niepusta (`$null -ne $ArgumentList -and $ArgumentList.Count -gt 0`), komentarz funkcji to mówi. Test ścieżki błędu: nie dodany, bo `finally` jest budową funkcji, a mutacja m4 sprawdza przywrócenie.
+  - `[low]` `[reject]` Blind Hunter 4: kopia `Start-HeadlessEdgeProcess` w module — wzór w dwóch plikach jest decyzją planu (Never: bez zmian w `Start-HeadlessEdgeProcess`); czwarta kopia reguły idzie do DW-475.
+  - `[false]` `[reject]` Blind Hunter 5: „jeden wątek” słabe dla skryptów — jedyne inne wątki to runspace'y serwera HTTP (`check-shell-long-title.ps1:252-275`, serwer fałszywej listy), które nie startują procesów.
+  - `[low]` `[reject]` Blind Hunter 6: reguła okablowania obejmuje mało — zakres to dwa miejsca z DW-476 (plan, Tasks); szersza reguła (`Invoke-Item`, `New-Object Process`) to nowa złożoność bez znanego wywołującego.
+  - `[low]` `[reject]` Blind Hunter 7: wyścig po `Fetch.enable`, brak ponownego sprawdzenia — wybór jednej strony przy starcie to projekt interceptora sprzed ticketu; DW-467 prosi o regułę wyboru.
+  - `[low]` `[reject]` Blind Hunter 8: komunikat błędu daje tylko liczby — tekst ustala macierz I/O planu; liczby wystarczą do odczytu, lista URL to nowa powierzchnia.
+  - `[low]` `[patch]` Blind Hunter 9: `-TargetWaitSeconds` bez walidacji — 0 daje pusty powód, a wartość powyżej ok. 12 przegrywa z 15 s czekaniem na plik gotowości; poprawka: `[ValidateRange(1, 10)]` na parametrze funkcji.
+  - `[low]` `[reject]` Blind Hunter 10: luki w tabeli reguły (pusty `url`, `Edge://`, `chrome://`) — wiersze 6-12 macierzy są pokryte; reguła porównuje tylko dwa prefiksy (`Ordinal`), więc te wiersze nie zmieniają reguły.
+  - `[low]` `[reject]` Blind Hunter 11: przypadki mogą być wolne lub niestałe — `fetch-interceptor-*` trwają kilka sekund, okno 20 s potoku jest takie jak w przypadku 4.25, a pierwszy odczyt listy nie zależy od limitu 1 s; bez dowodu niestałości (oba biegi 5.1 i 7 zielone).
+  - `[low]` `[patch]` Blind Hunter 12: nieścisłości w komentarzach — nagłówek mówił „4 formy” nazwy, a przypadek ma 3; poprawione. Reszta fałszywa: „older than Select-CdpPageTarget” to fakt historyczny (`815b82a9` przed 4.6), `AGENTS.md` zostaje wg Boundaries, pusta linia przed komentarzem jest.
+  - `[low]` `[reject]` Edge Case Hunter 1: cichy błąd `Remove-Item` — jak Blind Hunter 1.
+  - `[low]` `[reject]` Edge Case Hunter 2: pusta wartość nie wraca — jak Blind Hunter 2.
+  - `[low]` `[patch]` Edge Case Hunter 3: `-ArgumentList $null` lub `@()` idzie do `Start-Process` — ta sama przyczyna i poprawka co Blind Hunter 3.
+  - `[low]` `[patch]` Edge Case Hunter 4: `-TargetWaitSeconds` 0 lub powyżej ok. 12 — ta sama przyczyna i poprawka co Blind Hunter 9.
+  - `[low]` `[reject]` Edge Case Hunter 5: wywołujący z `about:blank` i kartą serwisu (np. `check-browserhost-adopt`) dostaje błąd po limicie — to zamierzone zachowanie DW-467 (błąd zamiast złej karty); żywe checki są wyłączone, pierwszy żywy bieg to sprawdzi (tekst DW-467).
+  - `[low]` `[reject]` Edge Case Hunter 6: reguła okablowania nie widzi `& $edge`, `Start-Job`, wywołań z prefiksem modułu — jak Blind Hunter 6.
+  - `[low]` `[reject]` Edge Case Hunter 7: błędy składni `check-shell-long-title.ps1` giną w `[ref]$null` — ten sam plik ma `-SelfTest` w `run-all-check-selftests.ps1` (czerwony przy błędzie składni); wzór `module-calls-exported` robi tak samo.
+  - `[low]` `[reject]` Edge Case Hunter 8: serwer fałszywej listy może się zawiesić na kliencie bez żądania — klientem jest tylko interceptor tego przypadku i zawsze wysyła pełne żądanie; `Stop-FakeTargetList` czeka najwyżej 5 s.
+  - `[low]` `[reject]` Edge Case Hunter 9: `Get-CimInstance` tuż po `Stop-Process` może widzieć proces — w przypadkach proces kończy się sam (błąd wyboru lub WebSocket), a funkcja czeka na `HasExited`; oba biegi zielone.
+  - `[low]` `[reject]` Edge Case Hunter 10: porównanie z `Start-HeadlessEdgeProcess` (DW-478) — trzy luki wzoru (cichy błąd `Remove-Item`, pusta wartość, inne wątki) są nieosiągalne dla obecnych wywołujących (jedna zmienna, jeden wątek, jedna nazwa); wynik dla DW-478: brak wady wzoru, której wywołujący mogą dotknąć; `status: done`.
+  - `[low]` `[reject]` Edge Case Hunter 11: twierdzenie „środowisko jak przed wywołaniem” przy pustej wartości — jak Blind Hunter 2.
+  - `[false]` `[reject]` Edge Case Hunter 12: usunięte pierwszeństwo `about:blank` w interceptorze — to treść DW-467 („dokładnie jedna strona albo błąd”).
+  - `[medium]` `[patch]` Verification Gap 1: `-TargetWaitSeconds` i ponawianie odczytu listy bez dowodu — usunięcie przekazania parametru lub zamiana pętli na jeden odczyt nie zmienia żadnego przypadku; poprawka: przypadki odmowy kończą się w mniej niż 9 s (z domyślnym 10 s byłyby czerwone) i nowy `fetch-interceptor-waits-for-the-list-to-settle` (lista z dwiema stronami, potem z jedną).
+  - `[low]` `[patch]` Verification Gap 2: trzy komentarze w `check-checks-module.ps1` mówią, że interceptor wybiera przez `Select-CdpPageTarget` — poprawione (nagłówek, `Invoke-EdgeHeadlessCases`, komentarz `-BodyFile`).
+  - `[low]` `[reject]` Verification Gap 3 (inne): `pause-measure.ps1` i `check-home-s10.ps1` startują Edge bez zdjęcia zmiennej — poza DW-476 (dwa wskazane miejsca; Never: bez zmian w innych żywych checkach), pomiar pauzy nie jest planowany od 7.24, a `check-home-s10.ps1` jest opisany w Code Map.
+  - `[low]` `[patch]` Verification Gap 4 (inne): `fetch-interceptor-takes-the-one-page` przechodzi przy każdej awarii dziecka bez tekstu `no single page target` — poprawka: błąd ma też zawierać `ConnectAsync`.
+  - `[low]` `[reject]` Verification Gap 5 (inne): nieudane pobranie `/json/list` w interceptorze daje „0 targets” — kod sprzed ticketu (`catch { $targets = @() }`), tekst błędu mówi o braku strony, co jest prawdą dla pustej listy.
+  - `[false]` `[reject]` Intent Alignment 1: wywołujący → funkcja startu → czysta funkcja, o jeden krok dalej niż tekst Verify — Design Notes planu opisuje ten układ (5.1 nie ma `Start-Process -Environment`); przypadek ujemny `check-child-start-wiring-rule` ma też sprawdzenie, że funkcja startu wywołuje czystą.
+  - `[false]` `[reject]` Intent Alignment 2: reguła w nowej wyeksportowanej funkcji, nie „lokalnie” — `Select-CdpPageTarget` i tabela bez zmian; plan wybrał czystą funkcję modułu, bo skrypt dziecka importuje moduł (Design Notes).
+  - `[false]` `[reject]` Intent Alignment 3: DW-476, DW-467 i DW-478 nie są zamknięte w diffie — wpisy `deferred-work.md` to osobne zadanie Tasks, commitowane po przeglądzie.
+  - `[false]` `[reject]` Intent Alignment 4: reguła ma szczegóły ponad tekst intencji (wielkość liter `type`, `url` jako string, ponawianie, `-TargetWaitSeconds`) — te szczegóły to Boundaries planu.
+  - `[false]` `[reject]` Intent Alignment 5: Edge nie jest uruchamiany w żadnym przypadku — `live checks off`; dowód to zastępczy skrypt tej edycji i fałszywy serwer listy.
 
 ## Design Notes
 

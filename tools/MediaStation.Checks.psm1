@@ -1179,13 +1179,13 @@ function Start-CheckChildProcess {
     # environment of this process is as before (the script has one thread: no other start sees the gap). Remove-Item on Env: and not [Environment]::SetEnvironmentVariable with $null:
     # PowerShell passes $null to a string parameter as an empty string, and in pwsh 7 (.NET) that sets the variable to an empty value and does not remove it.
     # Start-Process and not ProcessStartInfo with UseShellExecute = $false (review of 4.25, DW-478): that start gives the child every handle of this process that can be inherited, so a
-    # browser that survives the cleanup holds open the pipe that the caller of the script reads, and the read waits. -WindowStyle is passed to Start-Process only when it is given.
+    # browser that survives the cleanup holds open the pipe that the caller of the script reads, and the read waits. -ArgumentList and -WindowStyle are passed to Start-Process only when they are given (Start-Process refuses an empty list).
     # The same function as Start-HeadlessEdgeProcess of tools/check-checks-module.ps1, for the checks. Returns the process.
     param([string]$FilePath, [string[]]$ArgumentList, [string]$WindowStyle = '')
     $current = [Environment]::GetEnvironmentVariables()
     $child = Get-CheckChildEnvironment -Environment $current
     $startArguments = @{ FilePath = $FilePath; PassThru = $true }
-    if ($PSBoundParameters.ContainsKey('ArgumentList')) { $startArguments['ArgumentList'] = $ArgumentList }
+    if ($null -ne $ArgumentList -and $ArgumentList.Count -gt 0) { $startArguments['ArgumentList'] = $ArgumentList }
     if ($WindowStyle -ne '') { $startArguments['WindowStyle'] = $WindowStyle }
     $saved = [ordered]@{}
     try {
@@ -1268,7 +1268,7 @@ function Start-FetchInterceptor {
     # fulfilled|continued|error, error?}. Waits up to 15 s for the ready file, else stops its own pid and throws. Returns @{ pid }.
     # -BodyFile (optional): a UTF-8 file whose text the interceptor reads once, at its start, and answers a held request with; without it the answer is the
     # default `slow page`. The path is resolved and tested here, in the caller's process: a missing file throws before anything starts.
-    param([int]$Port, [string]$Origin, [int]$DelayMs = 8000, [string]$ScriptDir, [string]$HoldsFile, [string]$ModulePath = '', [string]$BodyFile = '', [int]$TargetWaitSeconds = 10)
+    param([int]$Port, [string]$Origin, [int]$DelayMs = 8000, [string]$ScriptDir, [string]$HoldsFile, [string]$ModulePath = '', [string]$BodyFile = '', [ValidateRange(1, 10)][int]$TargetWaitSeconds = 10)
     if ([string]::IsNullOrEmpty($ModulePath)) { $ModulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1' }
     if (-not [string]::IsNullOrEmpty($BodyFile)) {
         if (-not (Test-Path -LiteralPath $BodyFile -PathType Leaf)) { throw "Start-FetchInterceptor: the body file $BodyFile does not exist" }

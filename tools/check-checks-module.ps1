@@ -84,8 +84,8 @@
         `trust-problems-*`, `trust-snapshot-shape` (a real snapshot has the roots of LocalMachine\Root, each with a thumbprint and a subject) and `fetch-interceptor-live-*`
         (`holds-its-origin`, `lets-another-origin-through`, `holds-file`, `stopped`, `body-file-answers` (ticket 11.9: `-BodyFile` answers the held page with tools/fixtures/hotfix-standin.html), `cleanup`): Edge `--headless=new` on a port that Edge
         picks itself (`--remote-debugging-port=0`, the port is line 1 of the file DevToolsActivePort in the profile) and a profile under a temp folder of its own, the
-        interceptor holding the document of one origin for 1.5 s and letting any other through, then stopped by its pid. Both the test and the interceptor choose the page
-        target with Select-CdpPageTarget of the module (DW-409, ticket 4.6). The 7 cases are the list $edgeHeadlessCases and run in the function Invoke-EdgeHeadlessCases, in every run (with
+        interceptor holding the document of one origin for 1.5 s and letting any other through, then stopped by its pid. The test chooses its page
+        target with Select-CdpPageTarget of the module (DW-409, ticket 4.6); the interceptor takes the one page that Select-SinglePageTarget gives (ticket 6.9, DW-467). The 7 cases are the list $edgeHeadlessCases and run in the function Invoke-EdgeHeadlessCases, in every run (with
         -NoDesktop and with -EdgeOnly too, ticket 4.7). Without Edge each one prints `CASE FAIL <case>` with the detail `msedge.exe not found`, never a SKIP (AD-19). `edge-cases-never-skip`
         (always runs): the function Invoke-EdgeHeadlessCases has no call of Write-CaseResult and no variable $NoDesktop (AST), and the same rule on short sources finds a call and a variable.
         `edge-cases-called` (ticket 4.20, always runs, not with -EdgeOnly): the script calls Invoke-EdgeHeadlessCases exactly once in the main block (at its top level or in the body of a try) and exactly
@@ -104,7 +104,7 @@
         (null or a list) and exactly one of `expect` (the id of one target of the row) and `error`, and one row has `targets` null; no file or bad JSON is a FAIL of this case and the script
         runs on. `select-cdp-page-target-from-json`: a list as JSON text after ConvertFrom-Json gives the same target. `edge-cases-list` (always runs): each case of $deferredEdgeCases is in
         $edgeHeadlessCases, and each case of $edgeHeadlessCases has a `Report -Name '<case>'` call (AST).
-      - Browser start without __COMPAT_LAYER (ticket 6.9, DW-476; no Edge starts): `check-child-environment-drops-compat-layer` (Get-CheckChildEnvironment on a fake environment with the name in 4 forms and
+      - Browser start without __COMPAT_LAYER (ticket 6.9, DW-476; no Edge starts): `check-child-environment-drops-compat-layer` (Get-CheckChildEnvironment on a fake environment with the name in 3 forms and
         on 2 near names that stay, on an environment with no such name and on the environment of this process: the variable is gone in every case of the name, the rest is kept, the input is not changed),
         `check-child-start-drops-compat-layer` (Start-CheckChildProcess with a script of this edition in place of Edge: the child sees no __COMPAT_LAYER and keeps a probe variable, and this process has the
         variable again after the call), `check-child-start-holds-no-caller-pipe` (the pipe that reads the child of the starter closes within 20 s while the PING of the starter still runs),
@@ -112,9 +112,9 @@
         Start-CheckChildProcess calls Get-CheckChildEnvironment) and `check-child-start-wiring-rule` (the rule on short sources, with an expected number of problems).
       - One page target for the interceptor (ticket 6.9, DW-467): `select-single-page-target-<name>` (Select-SinglePageTarget on a table in this script: one page, a service page, `about:blank` and a
         service page is an error, no page, no list, pages that do not count, only `edge://` pages) and `select-single-page-target-from-json` (the same rule on the text of /json/list in this edition).
-        `fetch-interceptor-refuses-blank-and-a-service-page`, `fetch-interceptor-refuses-no-page` and `fetch-interceptor-takes-the-one-page`: Start-FetchInterceptor with -TargetWaitSeconds 1 on a fake
-        /json/list of a server of this script on the loopback (a TcpListener): the first two throw `no single page target`, the third passes the choice and fails at the WebSocket of a closed port; no
-        process of the interceptor stays.
+        `fetch-interceptor-refuses-blank-and-a-service-page`, `fetch-interceptor-refuses-no-page`, `fetch-interceptor-takes-the-one-page` and `fetch-interceptor-waits-for-the-list-to-settle`: Start-FetchInterceptor with -TargetWaitSeconds 1 on a fake
+        /json/list of a server of this script on the loopback (a TcpListener): the first two throw `no single page target` in under 9 s (a dropped -TargetWaitSeconds gives 10 s or more), the third passes the choice and fails at the WebSocket of a closed port, the fourth gets two
+        pages and then one and does the same; no process of the interceptor stays.
       - `write-case-result-*` (ticket 3.4, AD-20): Write-CaseResult prints `CASE PASS <case>`, `CASE FAIL <case>` (the detail in the indented lines under it) and `CASE SKIP <case>: <reason>`; it throws and prints nothing for a SKIP without a reason, a reason with PASS or FAIL or with a colon, a bad name, a bad result, a detail with PASS or SKIP and a second line of one case (-Ledger).
       - Wait-WindowTitle (ticket 10.9, E2E attempt 2): the title once it holds the wanted text (here after a few polls of a reader that
         first returns the bare 'Notepad'), the last title when it never does, and '' for no window.
@@ -414,8 +414,8 @@ function Start-HeadlessEdgeProcess {
 }
 
 function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser (the 7 cases of $edgeHeadlessCases): Edge without a window on a port of its own choice (--remote-debugging-port=0, read from
-    # DevToolsActivePort of the profile) and a profile under a temp folder, the page held for 1.5 s, any other origin let through. The target of the test and the one of the
-    # interceptor both come from Select-CdpPageTarget (DW-409). It runs in every run, with -NoDesktop and -EdgeOnly too (ticket 4.7): no branch for -NoDesktop and no SKIP (the case
+    # DevToolsActivePort of the profile) and a profile under a temp folder, the page held for 1.5 s, any other origin let through. The target of the test comes
+    # from Select-CdpPageTarget (DW-409), the one of the interceptor from Select-SinglePageTarget (DW-467). It runs in every run, with -NoDesktop and -EdgeOnly too (ticket 4.7): no branch for -NoDesktop and no SKIP (the case
     # `edge-cases-never-skip` reads this function in the AST). With no msedge.exe each case is a FAIL. At the end each name of $edgeHeadlessCases without a line in $caseLedger gets a FAIL.
     $liveEdge = Get-CheckEdgeExe
     if ($liveEdge -eq '') {
@@ -480,7 +480,7 @@ function Invoke-EdgeHeadlessCases {    # The interceptor against a real browser 
             $interceptorGone = Wait-For -Seconds 5 -Condition { $null -eq (Get-Process -Id $liveInterceptor.pid -ErrorAction SilentlyContinue) }
             Report -Name 'fetch-interceptor-live-stopped' -Ok $interceptorGone -Detail 'the interceptor process is still alive 5 s after Stop-FetchInterceptor'
             # -BodyFile (ticket 11.9): a second interceptor on the same page answers with the file instead of the default `slow page`; the process of the first one is gone, so its Fetch patterns are gone too.
-            # The page is no longer on about:blank here (and the browser may show edge://sync-confirmation-dialog/ too): the second rule of Select-CdpPageTarget picks it.
+            # The page is no longer on about:blank here (and the browser may show edge://sync-confirmation-dialog/ too): the interceptor takes it as the one page outside edge:// (Select-SinglePageTarget).
             $standInFile = Join-Path $PSScriptRoot 'fixtures\hotfix-standin.html'
             $bodyHoldsFile = Join-Path $liveDir 'holds-body.jsonl'
             $liveInterceptor = Start-FetchInterceptor -Port $livePort -Origin $slowOrigin -DelayMs 300 -ScriptDir (Join-Path $liveDir 'fetch-body') -HoldsFile $bodyHoldsFile -ModulePath $modulePath -BodyFile $standInFile
@@ -2755,10 +2755,11 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
     Report -Name 'fetch-interceptor-missing-body-file-throws-at-once' -Ok ($missingBodyMessage -like '*does not exist*' -and -not (Test-Path -LiteralPath (Join-Path $missingBodyDir 'fetch-interceptor.ps1'))) -Detail "message '$missingBodyMessage'"
 
     # Ticket 6.9 (DW-467): Start-FetchInterceptor takes the one page of /json/list or throws with `no single page target`. A server of this script on the loopback (a TcpListener in a runspace)
-    # answers every request with the fixed text of a list. -TargetWaitSeconds 1 keeps the case short: the child reads the list again for 1 s and then throws. No Edge starts. No process of
-    # the interceptor stays: none has the folder of the case in its command line.
+    # answers the k-th request with the k-th text of a list of texts (the last text for every later request). -TargetWaitSeconds 1 keeps the case short: the child reads the list again for 1 s
+    # and then throws; the refusal cases check that this takes well under the 10 s of the default, so a dropped -TargetWaitSeconds is red. No Edge starts. No process of the interceptor stays:
+    # none has the folder of the case in its command line.
     function Start-FakeTargetList {
-        param([string]$ListText)
+        param([string[]]$ListTexts)
         $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
         $listener.Start()
         $runspace = [System.Management.Automation.Runspaces.RunspaceFactory]::CreateRunspace()
@@ -2766,10 +2767,13 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
         $shell = [System.Management.Automation.PowerShell]::Create()
         $shell.Runspace = $runspace
         [void]$shell.AddScript({
-                param($Listener, $Text)
-                $body = [System.Text.Encoding]::UTF8.GetBytes($Text)
+                param($Listener, $Texts)
+                $bodies = @($Texts | ForEach-Object { , [System.Text.Encoding]::UTF8.GetBytes([string]$_) })
+                $served = 0
                 while ($true) {
                     try { $client = $Listener.AcceptTcpClient() } catch { break }
+                    $body = $bodies[[Math]::Min($served, $bodies.Count - 1)]
+                    $served++
                     try {
                         $stream = $client.GetStream()
                         $reader = New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::ASCII)
@@ -2782,7 +2786,7 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
                     catch { }
                     finally { $client.Close() }
                 }
-            }).AddArgument($listener).AddArgument($ListText)
+            }).AddArgument($listener).AddArgument($ListTexts)
         $handle = $shell.BeginInvoke()
         return [pscustomobject]@{ Port = ([System.Net.IPEndPoint]$listener.LocalEndpoint).Port; Listener = $listener; Shell = $shell; Runspace = $runspace; Handle = $handle }
     }
@@ -2794,13 +2798,16 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
         try { $Server.Runspace.Dispose() } catch { }
     }
     function Invoke-ListInterceptor {
-        param([string]$ListText)
-        $server = Start-FakeTargetList -ListText $ListText
+        param([string[]]$ListTexts)
+        $server = Start-FakeTargetList -ListTexts $ListTexts
         $caseDir = Join-Path ([System.IO.Path]::GetTempPath()) ('check-single-page-' + [Guid]::NewGuid().ToString('N'))
         $thrown = ''
         $left = @()
+        $seconds = 0.0
         try {
+            $clock = [System.Diagnostics.Stopwatch]::StartNew()
             try { [void](Start-FetchInterceptor -Port $server.Port -Origin $slowOrigin -ScriptDir $caseDir -HoldsFile (Join-Path $caseDir 'holds.jsonl') -TargetWaitSeconds 1) } catch { $thrown = $_.Exception.Message }
+            $seconds = $clock.Elapsed.TotalSeconds
             $left = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($caseDir) })
         }
         finally {
@@ -2808,17 +2815,21 @@ $seen = foreach ($name in '__COMPAT_LAYER', 'MS_COMPAT_PROBE') { $value = [Envir
             Stop-FakeTargetList -Server $server
             Remove-Item -LiteralPath $caseDir -Recurse -Force -ErrorAction SilentlyContinue
         }
-        return [pscustomobject]@{ Thrown = $thrown; Left = $left.Count }
+        return [pscustomobject]@{ Thrown = $thrown; Left = $left.Count; Seconds = $seconds }
     }
     $blankAndService = '[{"id":"blank","type":"page","title":"","url":"about:blank","webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/blank"},{"id":"service","type":"page","title":"","url":"https://www.netflix.com/browse","webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/service"}]'
-    $blankAndServiceRun = Invoke-ListInterceptor -ListText $blankAndService
-    Report -Name 'fetch-interceptor-refuses-blank-and-a-service-page' -Ok ($blankAndServiceRun.Thrown -like '*no single page target*' -and $blankAndServiceRun.Left -eq 0) -Detail "thrown '$($blankAndServiceRun.Thrown)', processes left $($blankAndServiceRun.Left)"
-    $noPageRun = Invoke-ListInterceptor -ListText '[]'
-    Report -Name 'fetch-interceptor-refuses-no-page' -Ok ($noPageRun.Thrown -like '*no single page target*' -and $noPageRun.Left -eq 0) -Detail "thrown '$($noPageRun.Thrown)', processes left $($noPageRun.Left)"
+    $blankAndServiceRun = Invoke-ListInterceptor -ListTexts @($blankAndService)
+    Report -Name 'fetch-interceptor-refuses-blank-and-a-service-page' -Ok ($blankAndServiceRun.Thrown -like '*no single page target*' -and $blankAndServiceRun.Left -eq 0 -and $blankAndServiceRun.Seconds -lt 9) -Detail "thrown '$($blankAndServiceRun.Thrown)', processes left $($blankAndServiceRun.Left), $([int]$blankAndServiceRun.Seconds) s (under 9 s with -TargetWaitSeconds 1; the default wait is 10 s)"
+    $noPageRun = Invoke-ListInterceptor -ListTexts @('[]')
+    Report -Name 'fetch-interceptor-refuses-no-page' -Ok ($noPageRun.Thrown -like '*no single page target*' -and $noPageRun.Left -eq 0 -and $noPageRun.Seconds -lt 9) -Detail "thrown '$($noPageRun.Thrown)', processes left $($noPageRun.Left), $([int]$noPageRun.Seconds) s (under 9 s with -TargetWaitSeconds 1; the default wait is 10 s)"
     $closedPort = Get-FreePort
     $onePage = '[{"id":"one","type":"page","title":"","url":"https://www.netflix.com/browse","webSocketDebuggerUrl":"ws://127.0.0.1:' + $closedPort + '/devtools/page/one"}]'
-    $onePageRun = Invoke-ListInterceptor -ListText $onePage
-    Report -Name 'fetch-interceptor-takes-the-one-page' -Ok ($onePageRun.Thrown -like '*not ready*' -and $onePageRun.Thrown -notlike '*no single page target*' -and $onePageRun.Left -eq 0) -Detail "thrown '$($onePageRun.Thrown)', processes left $($onePageRun.Left)"
+    # The choice passed when the child fails at the WebSocket of the closed port: the error holds ConnectAsync, so a child that crashed for another reason is not taken for a pass.
+    $onePageRun = Invoke-ListInterceptor -ListTexts @($onePage)
+    Report -Name 'fetch-interceptor-takes-the-one-page' -Ok ($onePageRun.Thrown -like '*not ready*' -and $onePageRun.Thrown -like '*ConnectAsync*' -and $onePageRun.Thrown -notlike '*no single page target*' -and $onePageRun.Left -eq 0) -Detail "thrown '$($onePageRun.Thrown)', processes left $($onePageRun.Left)"
+    # The list of a browser that is starting changes: the first answer has two pages, the next one has one. The interceptor reads the list again and takes the one page, so it passes the choice.
+    $settleRun = Invoke-ListInterceptor -ListTexts @($blankAndService, $onePage)
+    Report -Name 'fetch-interceptor-waits-for-the-list-to-settle' -Ok ($settleRun.Thrown -like '*not ready*' -and $settleRun.Thrown -like '*ConnectAsync*' -and $settleRun.Thrown -notlike '*no single page target*' -and $settleRun.Left -eq 0) -Detail "thrown '$($settleRun.Thrown)', processes left $($settleRun.Left)"
     # The interceptor against a real browser: the 7 cases of $edgeHeadlessCases (Invoke-EdgeHeadlessCases, defined above; ticket 4.6). It runs in every run, with -NoDesktop too (ticket 4.7).
     Invoke-EdgeHeadlessCases
     Report -Name 'window-title-text-no-window' -Ok ((Get-WindowTitleText -Handle ([IntPtr]::Zero)) -ceq '') -Detail 'a zero handle has a title'
