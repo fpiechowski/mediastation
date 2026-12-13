@@ -4,7 +4,7 @@
     explicit list of known red steps.
 
 .DESCRIPTION
-    Takes the pure rules `Test-StepCovered`, `Find-StepExclusion`, `Get-DpadVerdict`, `Get-PassClaims`, `Get-MapExclusions`, `Get-PartialStepReason` and `Get-DpadStepResults`
+    Takes the pure rules `Test-StepCovered`, `Find-StepExclusion`, `Get-DpadVerdict`, `Get-PassClaims`, `Get-MapItemExclusion`, `Get-MapExclusions`, `Get-PartialStepReason` and `Get-DpadStepResults`
     (tools/check-netflix-dpad/verdict.ps1 since ticket 3.16), the recording path (`Note` from `tools/MediaStation.Checks.psm1`, as the script imports it,
     `Add-ProblemRecord`, `Problem`, `Enter-Step`, `Write-DpadSteps`, the body of `Stop-CouldNotRun`, the body of the run's top-level catch, the end-of-run
     `-BreakStep` check, the `$verdict =` call, the top-level `Write-DpadSteps` call) and the `$Steps` literal out of the AST of the script and its files, and runs
@@ -17,7 +17,10 @@
     assignment of `$mapExcluded` in the script; `map-list` reads the real tools/coverage-map.json with `Get-MapExclusions`: no problem, and entries with a
     `step` matching `^\d+[a-z]?\d*$`, a non-empty `name` and a `dw` matching `^DW-\d+$`, with no step twice (an empty list is allowed). The `map-exclusions:`
     cases run `Get-MapExclusions` on small maps: an entry, no `excluded` field, another check, a step that is not numbered, a step that is not in `$Steps`,
-    a `dw` that is not `DW-<n>`, a text that is not JSON, and the verdict that the entries give. Nothing is started, no Netflix, no app,
+    a `dw` that is not `DW-<n>`, a text that is not JSON, and the verdict that the entries give. Since ticket 6.7 (AD-22, DW-453) `excluded` is allowed only on a `live-only` or `gap` item of a check step:
+    the cases `map-exclusions: covered`, `map-exclusions: desktop` and `map-exclusions: gap` and the case `map-item-exclusion` (the rows of `Get-MapItemExclusion`, the rule that tools/live-run.ps1 reads too).
+    The `$Steps` of the script is read by `Read-StepsDeclaration` (the rule of Read-TopLevelList of tools/test-coverage-map.ps1: the begin, process and end blocks, a scope prefix, a type), and both readers run on
+    the rows of tools/fixtures/steps-declarations.json: the case `steps-table` here, and the case of the same name there; `steps-table-old-rule-is-red` proves that the reader of before the ticket (the end block, the exact text) differs from the table. Nothing is started, no Netflix, no app,
     no log. The case `record-step-starts` (ticket 8.19) checks that each `Enter-Step` adds its id and its time in ms UTC
     to `$stepStarts`, in order, which step 11 uses to name the step of a stray page key.
 
@@ -80,7 +83,10 @@ if ($errors.Count -gt 0) { Write-CaseResult -Name 'parse' -Result FAIL -Detail "
 # The split files (story 7.31): every `. (Join-Path $dpadDir '<name>')` of the script, in source order. A helper file is
 # dot-sourced at the top level, a step file inside the try; any other dot-source is a problem of `split-files`.
 $dpadDir = Join-Path $PSScriptRoot 'check-netflix-dpad'
-$guardPattern = '^if \(\$MyInvocation\.InvocationName -ne ''\.''\) \{ throw ''{0} is dot-sourced by tools/check-netflix-dpad\.ps1; run that script\.'' \}$'
+# verdict.ps1 is the one file that tools/live-run.ps1 dot-sources too (ticket 6.7), so its guard names both scripts.
+$guardPattern = '^if \(\$MyInvocation\.InvocationName -ne ''\.''\) \{ throw ''{0} is dot-sourced by tools/check-netflix-dpad\.ps1{1}'' \}$'
+$guardEnding = '; run that script\.'
+$guardEndingOf = @{ 'verdict.ps1' = ' and tools/live-run\.ps1; run one of them\.' }
 function Get-EnterStepCalls([System.Management.Automation.Language.Ast]$Ast) {
     return @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Enter-Step' }, $true))
 }
@@ -162,7 +168,7 @@ function Get-SplitProblems {
         foreach ($p in @(Get-ShapeProblems -Path $file.path -Label $file.name -LineLimit $LineLimit)) { $problems.Add($p) }
         if ($file.place -eq 'helper' -and @(Get-EnterStepCalls $file.ast).Count -gt 0) { $problems.Add("the helper file $($file.name) has an Enter-Step call") }
         $first = @($file.ast.EndBlock.Statements | Select-Object -First 1)
-        if ($first.Count -eq 0 -or $first[0].Extent.Text -cnotmatch ($guardPattern.Replace('{0}', [regex]::Escape($file.name)))) { $problems.Add("the first statement of $($file.name) is not its guard") }
+        if ($first.Count -eq 0 -or $first[0].Extent.Text -cnotmatch ($guardPattern.Replace('{0}', [regex]::Escape($file.name)).Replace('{1}', $(if ($guardEndingOf.ContainsKey($file.name)) { $guardEndingOf[$file.name] } else { $guardEnding })))) { $problems.Add("the first statement of $($file.name) is not its guard") }
         # Dot-sourced, a return or exit outside every function and script block ends only this file: the run goes on with
         # the next file, and the steps after it in this file never run, with no problem.
         foreach ($stop in @($file.ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.ReturnStatementAst] -or $n -is [System.Management.Automation.Language.ExitStatementAst] }, $true))) {
@@ -175,19 +181,71 @@ function Get-SplitProblems {
     return [string[]]$problems.ToArray()
 }
 
+function Read-StepsDeclaration {
+    # Ticket 6.7 (AD-22, DW-439): what the top level of a parsed script declares in `$Steps`, read from its AST (the text is never run). The rule is the one of Read-TopLevelList of tools/test-coverage-map.ps1,
+    # and both readers run on the same table of cases, tools/fixtures/steps-declarations.json (the cases `steps-table` here and there): an assignment that is a statement of the begin, process or end block (a
+    # name in a function or a script block is a local variable), with or without a scope prefix (script, global, local), a type and any case of the letters; one such assignment, of a literal @(...) of constant
+    # strings (no bareword, no variable, no expression) that are ids of the form [0-9A-Za-z][0-9A-Za-z-]*, are not repeated, and are at least one. Returns Declared, Items (the strings, in order) and Problems.
+    param([System.Management.Automation.Language.ScriptBlockAst]$Ast)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $assignments = New-Object System.Collections.Generic.List[object]
+    foreach ($block in @($Ast.BeginBlock, $Ast.ProcessBlock, $Ast.EndBlock)) {
+        if ($null -eq $block) { continue }
+        foreach ($statement in @($block.Statements)) {
+            if ($statement -isnot [System.Management.Automation.Language.AssignmentStatementAst]) { continue }
+            $target = $statement.Left
+            if ($target -is [System.Management.Automation.Language.ConvertExpressionAst]) { $target = $target.Child }
+            if ($target -is [System.Management.Automation.Language.VariableExpressionAst] -and $target.VariablePath.UserPath -match '^(?i:(?:script|global|local):)?(?i:Steps)$') { $assignments.Add($statement) }
+        }
+    }
+    if ($assignments.Count -eq 0) { return [pscustomobject]@{ Declared = $false; Items = @(); Problems = @() } }
+    if ($assignments.Count -gt 1) { return [pscustomobject]@{ Declared = $false; Items = @(); Problems = @("the top level assigns `$Steps $($assignments.Count) times, expected once") } }
+    $value = $assignments[0].Right
+    $expression = $null
+    if ($value -is [System.Management.Automation.Language.CommandExpressionAst]) { $expression = $value.Expression }
+    elseif ($value -is [System.Management.Automation.Language.PipelineAst] -and $value.PipelineElements.Count -eq 1 -and $value.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) { $expression = $value.PipelineElements[0].Expression }
+    $literal = $expression -is [System.Management.Automation.Language.ArrayExpressionAst]
+    $nodes = New-Object System.Collections.Generic.List[object]
+    if ($literal) {
+        foreach ($statement in @($expression.SubExpression.Statements)) {
+            $inner = $null
+            if ($statement -is [System.Management.Automation.Language.PipelineAst] -and $statement.PipelineElements.Count -eq 1 -and $statement.PipelineElements[0] -is [System.Management.Automation.Language.CommandExpressionAst]) { $inner = $statement.PipelineElements[0].Expression }
+            if ($inner -is [System.Management.Automation.Language.ArrayLiteralAst]) { foreach ($element in $inner.Elements) { $nodes.Add($element) } }
+            elseif ($null -ne $inner) { $nodes.Add($inner) }
+            else { $literal = $false }
+        }
+    }
+    $items = New-Object System.Collections.Generic.List[string]
+    if ($literal) {
+        foreach ($node in $nodes) {
+            if ($node -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $node.StringConstantType -ne [System.Management.Automation.Language.StringConstantType]::BareWord) { $items.Add([string]$node.Value) } else { $literal = $false }
+        }
+    }
+    if (-not $literal) { $problems.Add('$Steps must be a literal @(...) of constant strings') }
+    elseif ($items.Count -eq 0) { $problems.Add('$Steps is empty') }
+    else {
+        $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+        foreach ($item in $items) {
+            if ($item -cnotmatch '^[0-9A-Za-z][0-9A-Za-z-]*\z') { $problems.Add("the step '$item' is not an id of the form [0-9A-Za-z][0-9A-Za-z-]*") }
+            if (-not $seen.Add($item)) { $problems.Add("the step '$item' is in `$Steps twice") }
+        }
+    }
+    return [pscustomobject]@{ Declared = ($problems.Count -eq 0); Items = $items.ToArray(); Problems = $problems.ToArray() }
+}
+
 $parsedFiles = @((Get-SplitFiles -MainPath $scriptPath -Dir $dpadDir).files | Where-Object { $null -ne $_.ast })
 
 # The pure rules and the recording path, from the script and its files (verdict.ps1 holds the rules): each has exactly one definition in them together.
 # `$Steps` comes from the literal at the top level of the script, as the module's Get-StepLineProblems wants it.
-$stepAssignments = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$Steps' })
-if ($stepAssignments.Count -ne 1) { Write-CaseResult -Name 'extract' -Result FAIL -Detail "$($stepAssignments.Count) top-level assignments of `$Steps in check-netflix-dpad.ps1, expected 1" -Ledger $caseLedger; exit 1 }
-$dpadStepList = @(& ([scriptblock]::Create($stepAssignments[0].Right.Extent.Text)))
+$stepsDeclaration = Read-StepsDeclaration -Ast $ast
+if (-not $stepsDeclaration.Declared) { Write-CaseResult -Name 'extract' -Result FAIL -Detail "the top level of check-netflix-dpad.ps1 has no good declaration of `$Steps: $(if (@($stepsDeclaration.Problems).Count -gt 0) { @($stepsDeclaration.Problems) -join '; ' } else { 'no assignment of $Steps in the begin, process or end block' })" -Ledger $caseLedger; exit 1 }
+$dpadStepList = @($stepsDeclaration.Items)
 # Set-Variable, not an assignment: tools/test-coverage-map.ps1 (strict mode, ticket 3.22) lets a pure check (a row of $pureCheckTable in tools/run-gates.ps1) use Set-Variable
 # but not assign `$Steps` at the top level, because it wants a map item for each step of such an assignment, and this self-test has no steps of its own.
 # The functions taken from the script read `$Steps` from this scope.
 Set-Variable -Name 'Steps' -Scope Script -Value $dpadStepList
 $extractAsts = @(@($ast) + @($parsedFiles | ForEach-Object { $_.ast }))
-foreach ($name in 'Test-StepCovered', 'Find-StepExclusion', 'Get-DpadVerdict', 'Get-PassClaims', 'Get-MapExclusions', 'Get-PartialStepReason', 'Get-DpadStepResults', 'Add-ProblemRecord', 'Problem', 'Enter-Step', 'Write-DpadSteps') {
+foreach ($name in 'Test-StepCovered', 'Find-StepExclusion', 'Get-DpadVerdict', 'Get-PassClaims', 'Get-MapItemExclusion', 'Get-MapExclusions', 'Get-PartialStepReason', 'Get-DpadStepResults', 'Add-ProblemRecord', 'Problem', 'Enter-Step', 'Write-DpadSteps') {
     $fn = @($extractAsts | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) })
     if ($fn.Count -ne 1) { Write-CaseResult -Name 'extract' -Result FAIL -Detail "$($fn.Count) definitions of $name" -Ledger $caseLedger; exit 1 }
     . ([scriptblock]::Create($fn[0].Extent.Text))
@@ -331,7 +389,7 @@ $wholeStepList = @([ordered]@{ step = '14'; name = 'paused left'; dw = 'DW-1' })
 
 # Get-MapExclusions on the text of a small map (ticket 3.16): the entries `<step> <name> <dw>` and the start of each problem that it must give.
 function New-MapText { param([string[]]$Items) return '{"schemaVersion":1,"items":[' + ($Items -join ',') + ']}' }
-function New-MapItem { param([string]$Id, [string]$Excluded = '') $extra = if ($Excluded.Length -gt 0) { ',"excluded":"' + $Excluded + '"' } else { '' }; return '{"id":"' + $Id + '","status":"live-only","reason":"r","run":"tools/x.ps1"' + $extra + '}' }
+function New-MapItem { param([string]$Id, [string]$Excluded = '', [string]$Status = 'live-only') $extra = if ($Excluded.Length -gt 0) { ',"excluded":"' + $Excluded + '"' } else { '' }; return '{"id":"' + $Id + '","status":"' + $Status + '","reason":"r","run":"tools/x.ps1"' + $extra + '}' }
 $excludedStepMap = New-MapText @((New-MapItem 'check-netflix-dpad#5' 'DW-94'), (New-MapItem 'check-netflix-dpad#6'))
 $mapCases = @(
     @{ name = 'map-exclusions: an excluded step'; text = $excludedStepMap; entries = @('5 check-netflix-dpad#5 DW-94'); problems = @() },
@@ -340,6 +398,10 @@ $mapCases = @(
     @{ name = 'map-exclusions: a step that is not numbered'; text = (New-MapText @((New-MapItem 'check-netflix-dpad#cleanup' 'DW-1'))); entries = @(); problems = @('check-netflix-dpad#cleanup: excluded needs a numbered step of $Steps') },
     @{ name = 'map-exclusions: a step not in $Steps'; text = (New-MapText @((New-MapItem 'check-netflix-dpad#18' 'DW-1'))); entries = @(); problems = @('check-netflix-dpad#18: excluded needs a numbered step of $Steps') },
     @{ name = 'map-exclusions: a dw that is not DW-n'; text = (New-MapText @((New-MapItem 'check-netflix-dpad#5' '94'))); entries = @(); problems = @('check-netflix-dpad#5: excluded must be DW-<n>') },
+    # Ticket 6.7 (AD-22, DW-453): `excluded` only on a live-only or gap item of a check step. A `desktop:` item is never read by this check (its id is not `check-netflix-dpad#<step>`); the map test holds the rule for it.
+    @{ name = 'map-exclusions: covered'; text = (New-MapText @((New-MapItem 'check-netflix-dpad#5' 'DW-94' 'covered'))); entries = @(); problems = @('check-netflix-dpad#5: excluded is allowed only for a live-only or gap item of a check step') },
+    @{ name = 'map-exclusions: desktop'; text = (New-MapText @((New-MapItem 'desktop:check-netflix-dpad#5' 'DW-94'), (New-MapItem 'desktop:MediaStation.App.Tests.OskKeyShapeTests' 'DW-94'))); entries = @(); problems = @() },
+    @{ name = 'map-exclusions: gap'; text = (New-MapText @((New-MapItem 'check-netflix-dpad#5' 'DW-94' 'gap'))); entries = @('5 check-netflix-dpad#5 DW-94'); problems = @() },
     @{ name = 'map-exclusions: not JSON'; text = '{'; entries = @(); problems = @('the map is not JSON') }
 )
 foreach ($mc in $mapCases) {
@@ -355,6 +417,61 @@ foreach ($mc in $mapCases) {
     catch { $detail.Add('THROW: ' + $_.Exception.Message) }
     Report -Name $mc.name -Ok ($detail.Count -eq 0) -Detail ($detail -join '; ')
 }
+# The one rule of the `excluded` field, Get-MapItemExclusion (ticket 6.7): the items as JSON text, the Dw and the start of the Problem that it must give. tools/live-run.ps1 reads the same function.
+$itemRuleCases = @(
+    @{ item = (New-MapItem 'check-netflix-dpad#5' 'DW-94'); dw = 'DW-94'; problem = '' },
+    @{ item = (New-MapItem 'check-netflix-dpad#5' 'DW-94' 'gap'); dw = 'DW-94'; problem = '' },
+    @{ item = (New-MapItem 'check-netflix-dpad#cleanup' 'DW-1'); dw = 'DW-1'; problem = '' },
+    @{ item = (New-MapItem 'check-netflix-dpad#5'); dw = ''; problem = '' },
+    @{ item = (New-MapItem 'check-netflix-dpad#5' 'DW-94' 'covered'); dw = ''; problem = 'excluded is allowed only for a live-only or gap item of a check step' },
+    @{ item = (New-MapItem 'desktop:MediaStation.App.Tests.OskKeyShapeTests' 'DW-94'); dw = ''; problem = 'excluded is allowed only for a live-only or gap item of a check step' },
+    @{ item = (New-MapItem 'desktop:check-checks-module#save-evidence-record' 'DW-94'); dw = ''; problem = 'excluded is allowed only for a live-only or gap item of a check step' },
+    @{ item = (New-MapItem 'check-netflix-dpad' 'DW-94'); dw = ''; problem = 'excluded is allowed only for a live-only or gap item of a check step' },
+    @{ item = (New-MapItem 'check-netflix-dpad#5' '94'); dw = ''; problem = 'excluded must be DW-<n>' },
+    @{ item = (New-MapItem 'check-netflix-dpad#5' 'DW-94x'); dw = ''; problem = 'excluded must be DW-<n>' },
+    @{ item = (New-MapItem 'check-netflix-dpad#5' '94' 'covered'); dw = ''; problem = 'excluded must be DW-<n>' },
+    @{ item = '{"id":"check-netflix-dpad#5","status":"live-only","excluded":94}'; dw = ''; problem = 'excluded must be DW-<n>' },
+    @{ item = '{"id":"check-netflix-dpad#5","status":"live-only","excluded":null}'; dw = ''; problem = 'excluded must be DW-<n>' },
+    @{ item = '{"id":"check-netflix-dpad#5","excluded":"DW-94"}'; dw = ''; problem = 'excluded is allowed only for a live-only or gap item of a check step' }
+)
+$itemRuleDetail = New-Object System.Collections.Generic.List[string]
+foreach ($rc in $itemRuleCases) {
+    $gotRule = Get-MapItemExclusion -Item ($rc.item | ConvertFrom-Json)
+    if ($gotRule.Dw -cne $rc.dw -or $gotRule.Problem -cne $rc.problem) { $itemRuleDetail.Add("$($rc.item): Dw '$($gotRule.Dw)' Problem '$($gotRule.Problem)', expected Dw '$($rc.dw)' Problem '$($rc.problem)'") }
+}
+Report -Name 'map-item-exclusion' -Ok ($itemRuleDetail.Count -eq 0) -Detail ($itemRuleDetail -join '; ')
+
+# One table of cases for the two readers of the `$Steps` declaration (ticket 6.7, DW-439): Read-StepsDeclaration here, Read-TopLevelList of tools/test-coverage-map.ps1 on the same
+# rows of tools/fixtures/steps-declarations.json (that script has the case `steps-table` too). A row is only parsed, never run.
+function Get-StepsTableDifferences {
+    param($Table, [scriptblock]$Reader)
+    $found = New-Object System.Collections.Generic.List[string]
+    if ($Table.schemaVersion -ne 1 -or @($Table.cases).Count -eq 0) { $found.Add('the table has no schemaVersion 1 and a list of cases'); return $found.ToArray() }
+    foreach ($row in @($Table.cases)) {
+        $errors = $null
+        $rowAst = [System.Management.Automation.Language.Parser]::ParseInput([string]$row.script, [ref]$null, [ref]$errors)
+        if ($errors.Count -gt 0) { $found.Add("row '$($row.name)': the script does not parse"); continue }
+        $got = & $Reader $rowAst
+        $gotProblem = @($got.Problems).Count -gt 0
+        if ([bool]$got.Declared -ne [bool]$row.declared -or @($got.Items).Count -ne @($row.steps).Count -or (@($got.Items) -join [string][char]31) -cne (@($row.steps) -join [string][char]31) -or $gotProblem -ne [bool]$row.problem) {
+            $found.Add(("row '{0}': declared {1} steps [{2}] problem {3}, expected declared {4} steps [{5}] problem {6}" -f $row.name, [bool]$got.Declared, (@($got.Items) -join ','), $gotProblem, $row.declared, (@($row.steps) -join ','), $row.problem))
+        }
+    }
+    return $found.ToArray()
+}
+$stepsTable = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'fixtures\steps-declarations.json')) | ConvertFrom-Json
+$stepsTableDifferences = @(Get-StepsTableDifferences -Table $stepsTable -Reader { param($a) Read-StepsDeclaration -Ast $a })
+Report -Name 'steps-table' -Ok ($stepsTableDifferences.Count -eq 0) -Detail ($stepsTableDifferences -join '; ')
+# The reader that this script had before the ticket (the end block only, the exact text `$Steps`; a model that never runs the text) must differ from the table in the rows that the new rule reads:
+# a begin block, a process block, `$script:Steps` and `[string[]]$Steps`. When it does not, the table does not see the rule that changed.
+$oldDifferences = @(Get-StepsTableDifferences -Table $stepsTable -Reader {
+        param($a)
+        $old = @($a.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$Steps' })
+        [pscustomobject]@{ Declared = ($old.Count -eq 1); Items = @(); Problems = @() }
+    })
+$oldMissing = @('begin-block', 'process-block', 'script-scope', 'global-scope', 'local-scope', 'typed', 'upper-case') | Where-Object { $name = $_; @($oldDifferences | Where-Object { $_.StartsWith("row '$name':", [StringComparison]::Ordinal) }).Count -eq 0 }
+Report -Name 'steps-table-old-rule-is-red' -Ok (@($oldMissing).Count -eq 0) -Detail ('the old reader gives the same answer as the rule for the rows: ' + (@($oldMissing) -join ', '))
+
 # The start statements of the script (ticket 3.16) read the map from a file, make `$mapExcluded` of its entries, and stop on a problem with a `map: ...` line and exit 1;
 # the entries of the first map drive the verdict: the line names the map item, and the problem of step 5 stays out of the exit code.
 $mapStart = @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$mapCheck' })

@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-119"
 remote: "nimbalyst://MED-119"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Pole excluded mapy zastępuje ręczne wykluczenie znanego czerwonego kroku (DW-439, DW-453)
