@@ -51,14 +51,17 @@
         (AST; a call fails at run time as "not recognized", and a -SelfTest that stops before the preflight never reaches it).
         The rule is also run on five short sources (`module-calls-exported-rule`).
       - Get-ForegroundLockState: free, own, dead pid, pid reused after the lock was written, live foreign owner, an empty
-        new file (a writer at work) and an empty file older than 5 s. pid 4, whose StartTime this user cannot read
+        new file (a writer at work) and an empty file older than 5 s. Ticket 6.12 (AD-21): "own" also for the pid in MS_FOREGROUND_LOCK_OWNER,
+        also with -OwnerPid 0. The cases of tools/fixtures/foreground-lock-cases.json (foreground-lock-<name>, the same table runs on lockHolder
+        in tools/netflix-probe-common.test.mjs), foreground-lock-table, foreground-lock-table-mutation-is-red and foreground-lock-env-read.
+        pid 4, whose StartTime this user cannot read
         (DW-138): held with startedAt now, dead (reused) with startedAt before the boot.
       - Test-LockOwnerAlive with -StartSource, the seam of this self-test (DW-202): a source that gives no start time for a
         live pid is held ($true, AGENTS.md: an unknown start time is not a proof of reuse), a source with a start before
         the lock is held, one with a start after it is reused ($false), a dead pid is $false whatever the source says.
       - Set-ChecksPSModulePath: PSModulePath becomes the Machine and User values (DW-182). The five scripts that lacked
         it call it after the import (rule `psmodulepath-callers`, also run on two short sources).
-      - Wait-ForegroundLock: free, dead pid, pid reuse, an old empty file and `own` return ''; a held lock with
+      - Wait-ForegroundLock: free, dead pid, pid reuse, an old empty file, `own` and the pid in MS_FOREGROUND_LOCK_OWNER return ''; a held lock with
         LockWaitMinutes 0 returns the reason; the context keeps LockPath when a later Set-CheckContext sets one key.
       - Wait-For: the last check after the deadline, and `timeout: <What>` only with -What.
       - Idle check (ticket 6.10, AD-21): `idle-verdict-<row>` runs Get-IdleVerdict on plain facts and a plain config for each row of the plan's matrix: all-idle; input (below the threshold, at it, $null or a missing key, -InputThresholdS); notification (5 and 6 idle, 2, 3, 4 and 7 busy, 1 locked, 0, 8 and $null unreadable); xinput (no pad, one packet number, a changed number, a pad that came in the window, an unreadable slot, $null, 3 slots); display-required; process (none, listed with another case of the letters, unlisted, unreadable, a stream host with no session, with a session, with an unreadable session, no host and an unreadable session, config busy); lock (free, dead, held, own, unreadable, left out with -BetweenItems); no config; a locked screen beside a busy signal; the fixed order of reasons; facts as an object. `idle-verdict-fields` checks the nine fields and a JSON round trip. `idle-config-real-file` reads the sections ALDER and MEDIASTATION of tools/live-run.config.json (any case of the name, a name that is not in the file, the default path); `idle-config-rules` checks that a bad schemaVersion, inputIdleMinutes, process, session, port or file throws Read-IdleMachineConfig:. `idle-facts-reader` runs Get-IdleFacts on this machine with a 1 s pad window and a lock path in $temp: each field has its type or is $null, DisplayRequired is a bool, nothing throws and the lock file is not made. `idle-facts-stream-session` makes this process the stream host: it binds a UDP socket, a child of the same program binds none, and StreamSession is true only for a configured port of the host (also beside the process with no endpoint). Facts with every key missing, and no facts at all, are busy with each signal `:unreadable`. None of them is on the desktop list.
@@ -197,7 +200,7 @@ param([switch]$NoDesktop, [switch]$EdgeOnly)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Select-SinglePageTarget', 'Get-CheckChildEnvironment', 'Start-CheckChildProcess', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepReasonResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask', 'Read-IdleMachineConfig', 'Get-IdleFacts', 'Get-IdleVerdict')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Get-ForegroundLockEnvOwner', 'Set-ForegroundLockEnvOwner', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Select-SinglePageTarget', 'Get-CheckChildEnvironment', 'Start-CheckChildProcess', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepReasonResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask', 'Read-IdleMachineConfig', 'Get-IdleFacts', 'Get-IdleVerdict')
 # Moved for the check-browserhost-* scripts only (ticket backlog-21). Not in $moved: the scripts of other epics define their own Get-ProfileProcesses, so the
 # rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
 $browserHostMoved = @('Get-ProfileProcesses')
@@ -1327,6 +1330,105 @@ try {
     $laterReused = Test-LockOwnerAlive -OwnerPid $sleeper.Id -StartedAt ([DateTimeOffset]::UtcNow.AddHours(-1)) -StartSource $startNow
     $deadWithSource = Test-LockOwnerAlive -OwnerPid $deadPid -StartedAt ([DateTimeOffset]::UtcNow) -StartSource $noStart
     Report -Name 'owner-alive-no-start-source' -Ok ($unknownHeld -eq $true -and $earlierHeld -eq $true -and $laterReused -eq $false -and $deadWithSource -eq $false) -Detail "unknown $unknownHeld, earlier $earlierHeld, later $laterReused, dead $deadWithSource"
+
+    # --- Ticket 6.12 (AD-21): the foreground.lock reader on the table tools/fixtures/foreground-lock-cases.json. ---
+    # The same table runs on lockHolder in tools/netflix-probe-common.test.mjs. The rows write their lock file into $temp and set MS_FOREGROUND_LOCK_OWNER
+    # for the row only (restored in finally): no row touches the real foreground.lock (guard 5.10). Get-ForegroundLockState gets -OwnerPid 0, as the checks give it.
+    $lockTableKinds = @('no-file', 'unreadable-young', 'unreadable-old', 'live', 'dead', 'reused', 'env')
+    $lockTableFile = Join-Path $temp 'foreground-lock-table.lock'
+    $lockTableRun = {
+        param([string]$TablePath)
+        $problems = New-Object System.Collections.Generic.List[string]
+        $results = New-Object System.Collections.Generic.List[object]
+        $rows = @()
+        try {
+            $table = Get-Content -LiteralPath $TablePath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            if ($table.schemaVersion -ne 1) { $problems.Add('schemaVersion is not 1') }
+            if ($null -ne $table.cases) { $rows = @($table.cases) }
+        }
+        catch { $problems.Add("the table cannot be read: $($_.Exception.Message)") }
+        if ($rows.Count -eq 0) { $problems.Add('the table has no case') }
+        $seen = @{}
+        $kindsSeen = @{}
+        $psSet = @('free', 'own', 'dead', 'held')
+        $nodeSet = @('free', 'held', 'unreadable')
+        foreach ($row in $rows) {
+            $name = [string]$row.name
+            if ($name -cnotmatch '^[a-z0-9-]+$') { $problems.Add("bad name '$name'"); continue }
+            if ($seen.ContainsKey($name)) { $problems.Add("the name '$name' is twice"); continue }
+            $seen[$name] = $true
+            $kind = [string]$row.kind
+            if ($lockTableKinds -cnotcontains $kind) { $problems.Add("${name}: unknown kind '$kind'") } else { $kindsSeen[$kind] = $true }
+            $ps = [string]$row.expect.ps
+            $node = [string]$row.expect.node
+            if ($psSet -cnotcontains $ps) { $problems.Add("${name}: expect.ps '$ps' is not free|own|dead|held") }
+            if ($nodeSet -cnotcontains $node) { $problems.Add("${name}: expect.node '$node' is not free|held|unreadable") }
+            $differs = if ($null -ne $row.PSObject.Properties['differs']) { $row.differs } else { $null }
+            $goesOnDiffer = (@('free', 'own', 'dead') -ccontains $ps) -ne ($node -ceq 'free')
+            if ($goesOnDiffer -and ($differs -isnot [string] -or $differs -eq '')) { $problems.Add("${name}: the sides do not go on alike and 'differs' is not text") }
+            if (-not $goesOnDiffer -and $null -ne $differs) { $problems.Add("${name}: the sides go on alike and 'differs' is set") }
+            # The run: write the file, set the variable, ask, put it all back.
+            $envBefore = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+            $actual = ''
+            try {
+                if (Test-Path -LiteralPath $lockTableFile) { Remove-Item -LiteralPath $lockTableFile -Force }
+                if ($null -ne $row.file) {
+                    $text = ([string]$row.file.text).Replace('{live}', [string]$PID)
+                    if ($row.file.bom -eq $true) { $text = [string][char]0xFEFF + $text }
+                    [System.IO.File]::WriteAllBytes($lockTableFile, (New-Object System.Text.UTF8Encoding $false).GetBytes($text))
+                    [System.IO.File]::SetLastWriteTimeUtc($lockTableFile, [DateTime]::UtcNow.AddSeconds(-[double]$row.file.ageS))
+                }
+                $envValue = if ($null -eq $row.env) { $null } else { ([string]$row.env).Replace('{live}', [string]$PID) }
+                Set-ForegroundLockEnvOwner -Value $envValue
+                $actual = Get-ForegroundLockState -Path $lockTableFile -OwnerPid 0
+            }
+            catch { $actual = "error: $($_.Exception.Message)" }
+            finally {
+                Set-ForegroundLockEnvOwner -Value $envBefore
+                if (Test-Path -LiteralPath $lockTableFile) { Remove-Item -LiteralPath $lockTableFile -Force -ErrorAction SilentlyContinue }
+            }
+            $results.Add([pscustomobject]@{ Name = $name; Ok = ($actual -ceq $ps); Detail = "got '$actual', expected '$ps'" })
+        }
+        foreach ($kind in $lockTableKinds) { if (-not $kindsSeen.ContainsKey($kind)) { $problems.Add("no row of the kind '$kind'") } }
+        return [pscustomobject]@{ Problems = $problems.ToArray(); Results = $results.ToArray() }
+    }
+    $lockTablePath = Join-Path $PSScriptRoot 'fixtures\foreground-lock-cases.json'
+    $lockTableResult = & $lockTableRun $lockTablePath
+    Report -Name 'foreground-lock-table' -Ok ($lockTableResult.Problems.Count -eq 0) -Detail ($lockTableResult.Problems -join '; ')
+    foreach ($row in $lockTableResult.Results) { Report -Name "foreground-lock-$($row.Name)" -Ok $row.Ok -Detail $row.Detail }
+    # A copy of the table with one expectation of this side changed, and no change of code: this side is red for that row and for no other.
+    $lockMutantPath = Join-Path $temp 'foreground-lock-cases-mutant.json'
+    $lockMutantProblem = ''
+    try {
+        $mutant = Get-Content -LiteralPath $lockTablePath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $changed = @($mutant.cases | Where-Object { $_.name -ceq 'dead' })
+        if ($changed.Count -ne 1) { throw "the table has $($changed.Count) rows named 'dead'" }
+        $changed[0].expect.ps = 'free'
+        [System.IO.File]::WriteAllText($lockMutantPath, ($mutant | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding $false))
+        $mutantResult = & $lockTableRun $lockMutantPath
+        $red = @($mutantResult.Results | Where-Object { -not $_.Ok } | ForEach-Object { $_.Name })
+        if ($mutantResult.Problems.Count -ne 0) { $lockMutantProblem = 'the changed table breaks the guard: ' + ($mutantResult.Problems -join '; ') }
+        elseif ($red.Count -ne 1 -or $red[0] -cne 'dead') { $lockMutantProblem = "red rows: [$($red -join ', ')], expected exactly [dead]" }
+    }
+    catch { $lockMutantProblem = $_.Exception.Message }
+    Report -Name 'foreground-lock-table-mutation-is-red' -Ok ($lockMutantProblem -eq '') -Detail $lockMutantProblem
+    # The reader looks at the variable of the process itself: no parameter carries it. The sleeper (a live process that is not this one) is the pid the lock names.
+    $envBefore = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+    $envReadDetail = ''
+    try {
+        & $lockOf $sleeper.Id ([DateTimeOffset]::UtcNow)
+        Set-ForegroundLockEnvOwner -Value $sleeper.Id
+        $withVariable = Get-ForegroundLockState -Path $lock -OwnerPid 0
+        $waitReason = Wait-ForegroundLock -LockPath $lock -LockWaitMinutes 0
+        $envOwner = Get-ForegroundLockEnvOwner
+        Set-ForegroundLockEnvOwner -Value $null
+        $withoutVariable = Get-ForegroundLockState -Path $lock -OwnerPid 0
+        $envReadDetail = "with the variable '$withVariable' (owner $envOwner, wait '$waitReason'), without it '$withoutVariable'"
+        $envReadOk = ($withVariable -ceq 'own' -and $waitReason -eq '' -and $envOwner -eq $sleeper.Id -and $withoutVariable -ceq 'held')
+    }
+    catch { $envReadOk = $false; $envReadDetail = $_.Exception.Message }
+    finally { Set-ForegroundLockEnvOwner -Value $envBefore }
+    Report -Name 'foreground-lock-env-read' -Ok $envReadOk -Detail $envReadDetail
     # --- The idle check (ticket 6.10, AD-21): Get-IdleVerdict on plain facts and a plain config, one case per row of the matrix of the plan. ---
     # No row reads Win32, a process or the real foreground.lock: the facts come from the table, the lock path of `idle-facts-reader` is in $temp (guard 5.10).
     $noPad = @(@(-1, -1, -1), @(-1, -1, -1), @(-1, -1, -1), @(-1, -1, -1))
@@ -1696,7 +1798,7 @@ try {
     $out = @(Wait-ForegroundLock 6>&1)
     $result = @($out | Where-Object { $_ -is [string] })
     $text = (Get-HostText $out) -join '|'
-    Report -Name 'wait-held' -Ok ($result[0] -eq 'foreground.lock still held after 0 minutes' -and $text -like '*held by the pause measurement; waiting*' -and ([DateTimeOffset]::UtcNow - $started).TotalSeconds -lt 10) -Detail "$($result -join '|') / $text"
+    Report -Name 'wait-held' -Ok ($result[0] -eq 'foreground.lock still held after 0 minutes' -and $text -like '*held by the live run; waiting*' -and ([DateTimeOffset]::UtcNow - $started).TotalSeconds -lt 10) -Detail "$($result -join '|') / $text"
     $result = Wait-ForegroundLock -LockPath (Join-Path $temp 'absent.lock') -LockWaitMinutes 0 6>$null
     Report -Name 'wait-parameters' -Ok ($result -eq '') -Detail $result
 

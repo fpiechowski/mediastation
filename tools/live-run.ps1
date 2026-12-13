@@ -44,8 +44,13 @@
       The hook has no test that runs without a desktop (its real run is a desktop case of entry 14); the self-test compiles its type and runs the decision on fake events. Stopping the process of
       a check at real input belongs to the invoker with the time limit of entry 17.
 
-    NOT in this ticket (later entries of epic-zywy-bieg-raz-na-epike): foreground.lock and MS_FOREGROUND_LOCK_OWNER (12), the L5 sources (15), the gate mutex (16), the refusal on
-    `live_run = false`, the worktree of the run and the time limit of a call (17). Without -SelfTest, -ShowPlan and -TestPipeline the script starts nothing and exits 2.
+    The lock (ticket 6.12, AD-21 "foreground.lock"; the seam is in tools/live-run/lock.ps1): this script is the only writer of foreground.lock. New-LiveRunLockSeam gives the `-Lock @{ Acquire; Release }` seam of
+      Invoke-LiveRunPipeline with a real file: Acquire writes the record { pid, variant, phase, startedAt } with CreateNew and sets MS_FOREGROUND_LOCK_OWNER to the pid of the script, so each check that
+      the script starts (a child process inherits the environment) sees the lock as its own (`own`, also with -OwnerPid 0); Release removes the file only when the record names this process and always
+      puts the variable back, also after a failure of the script (the `finally` of the pipeline). The seam is tested on a temp path; the real path of the run is entry 17's.
+
+    NOT in this ticket (later entries of epic-zywy-bieg-raz-na-epike): the L5 sources (15), the gate mutex (16), the refusal on
+    `live_run = false`, the real lock path in the call of the run, the worktree of the run and the time limit of a call (17). Without -SelfTest, -ShowPlan and -TestPipeline the script starts nothing and exits 2.
 
     -SelfTest runs every row of the I/O matrix of the ticket on a fake map, a fake config and fake checks in a temp folder (no app, no Edge, no Netflix, no
     file under %LOCALAPPDATA%\MediaStation; one case, `idle-facts-reader-reads-facts`, reads the idle facts of the machine, read only, and a case compiles the type of the input hook without starting it), prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL: <n> cases`, exit 0 or 1.
@@ -78,8 +83,8 @@
 .PARAMETER BreakRule
     Test only (with -SelfTest): one rule turned wrong, to prove that its case gives exit 1: no-reason, worst-of-list, not-selected, excluded, verdict (a could-not-run gives green),
     verdict-excluded (an `excluded` result blocks), retention (nothing expires), report (no `machine` field), injected (the flag of an input event is read the other way round),
-    between-threshold (the threshold of the config between invocations), idle-before-first (the decision before the first invocation is ignored) or idle-between (the decision between invocations
-    is ignored). -TestPipeline refuses it.
+    between-threshold (the threshold of the config between invocations), idle-before-first (the decision before the first invocation is ignored), idle-between (the decision between invocations
+    is ignored), lock-owner-env (Acquire of the real lock seam leaves MS_FOREGROUND_LOCK_OWNER alone) or lock-release (Release leaves the file). -TestPipeline refuses it.
 
 .PARAMETER IdleFakePath
     Test only (-TestPipeline): a JSON file with the fake facts, the fake input events and the fake lock of the idle check (the format is in New-LiveRunFakeSeams). Without it the pipeline
@@ -104,7 +109,7 @@ param(
     [switch]$SelfTest,
     [switch]$ShowPlan,
     [switch]$TestPipeline,
-    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between')][string]$BreakRule = '',
+    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between', 'lock-owner-env', 'lock-release')][string]$BreakRule = '',
     [string]$IdleFakePath = '',
     [string]$MapPath = '',
     [string]$ConfigPath = '',
@@ -120,6 +125,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 . (Join-Path $PSScriptRoot 'live-run\plan.ps1')
 . (Join-Path $PSScriptRoot 'live-run\report.ps1')
 . (Join-Path $PSScriptRoot 'live-run\idle.ps1')
+. (Join-Path $PSScriptRoot 'live-run\lock.ps1')
 # The one rule of the `excluded` field of a map item (ticket 6.7, AD-22), shared with tools/check-netflix-dpad.ps1: only its functions are used here.
 . (Join-Path $PSScriptRoot 'check-netflix-dpad\verdict.ps1')
 $script:LiveRunBrokenRule = $BreakRule
@@ -214,8 +220,9 @@ function New-LiveRunFakeSeams {
     #   input       input[k] is the list of events { kind; flags } that the watch sees during the k-th invocation that starts (counted from 0).
     #   watchFails  the numbers k of the invocations whose watch cannot start.
     #   stopFails   the numbers k of the invocations whose watch cannot be read when the invocation ends (Stop throws).
-    #   lock        { path; log; refuse; throws }: Acquire makes the file `path` (CreateNew; $false when it exists or `refuse`; throws with `throws`) and adds `acquire` (or `acquire-refused`) to
-    #               `log`; Release deletes the file and adds `release`. With no `lock` the pipeline keeps its default (no lock).
+    #   lock        { path; log; refuse; throws; real }: Acquire makes the file `path` (CreateNew; $false when it exists or `refuse`; throws with `throws`) and adds `acquire` (or `acquire-refused`) to
+    #               `log`; Release deletes the file and adds `release`. With `real` the seam is the real one of tools/live-run/lock.ps1 on `path` (New-LiveRunLockSeam; no `log`).
+    #               With no `lock` the pipeline keeps its default (no lock).
     param($Spec = $null)
     $config = [pscustomobject]@{ InputIdleMinutes = 30; Process = 'list'; Processes = [string[]]@('MediaStation'); StreamHost = $null }
     if (Test-FakeHasKey $Spec 'config') {
@@ -241,7 +248,8 @@ function New-LiveRunFakeSeams {
     $lockSpec = Get-LiveRunPropertyValue -Object $Spec -Name 'lock'
     if ($null -ne $lockSpec) {
         $lock = @{ Path = [string](Get-LiveRunPropertyValue -Object $lockSpec -Name 'path'); Log = [string](Get-LiveRunPropertyValue -Object $lockSpec -Name 'log')
-            Refuse = [bool](Get-LiveRunPropertyValue -Object $lockSpec -Name 'refuse'); Throws = [bool](Get-LiveRunPropertyValue -Object $lockSpec -Name 'throws') }
+            Refuse = [bool](Get-LiveRunPropertyValue -Object $lockSpec -Name 'refuse'); Throws = [bool](Get-LiveRunPropertyValue -Object $lockSpec -Name 'throws')
+            Real = [bool](Get-LiveRunPropertyValue -Object $lockSpec -Name 'real') }
     }
     $script:LiveRunFakeSeam = @{ Decisions = $decisions; Input = $inputs; WatchFails = $watchFails; StopFails = $stopFails; Started = -1; Current = -1; Lock = $lock }
 
@@ -294,7 +302,12 @@ function New-LiveRunFakeSeams {
         }
     }
     $lockSeam = $null
-    if ($null -ne $lock) {
+    if ($null -ne $lock -and $lock.Real) {
+        # The real seam on a path the test gives (a temp folder): the record, the variable and the release are those of the run (ticket 6.12).
+        $realSeam = New-LiveRunLockSeam -Path $lock.Path
+        $lockSeam = @{ Acquire = $realSeam.Acquire; Release = $realSeam.Release }
+    }
+    elseif ($null -ne $lock) {
         $lockSeam = @{
             Acquire = {
                 $held = $script:LiveRunFakeSeam.Lock
@@ -1219,6 +1232,50 @@ function Invoke-ProcessCases {
         $idleEvents = @(& $idleEventsOf $run | Where-Object { $_.event -ceq 'idleVerdict' -and $_.phase -ceq 'during-item' })
         if ($idleEvents.Count -ne 2 -or $idleEvents[0].injectedInput -ne 2 -or $idleEvents[0].realInput -ne 0) { $problems += "during-item events in run.jsonl: $($idleEvents.Count)" }
         Add-LiveRunCase $name ($problems.Count -eq 0) (($problems -join "`n") + "`nlines [$($run.Child.Lines -join ' | ')]")
+        # The real lock seam (ticket 6.12) in the child process with -TestPipeline -IdleFakePath and `lock = @{ path; real = $true }`: the fake check is a child process of the run. STEP 1: the variable
+        # holds the pid of the script, the record names the same pid, and Get-ForegroundLockState with -OwnerPid 0 gives `own`. STEP 2: a grandchild of the same edition that the check starts with no
+        # variable sees `held`, and its Wait-ForegroundLock gives the reason `foreground.lock still held`. The lock path and the module path reach the check as the variables LIVE_RUN_FAKE_LOCK and
+        # LIVE_RUN_FAKE_MODULE of this process (the pipeline starts the check without arguments here); the lock is in the temp folder (guard 5.10).
+        $lockCheck = @'
+param()
+$ErrorActionPreference = 'Stop'
+Import-Module $env:LIVE_RUN_FAKE_MODULE -Force -DisableNameChecking
+$lock = $env:LIVE_RUN_FAKE_LOCK
+$owner = $env:MS_FOREGROUND_LOCK_OWNER
+$record = $null
+try { $record = Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json } catch { }
+$recordPid = if ($null -ne $record) { [string]$record.pid } else { '' }
+$state = Get-ForegroundLockState -Path $lock -OwnerPid 0
+"detail: variable [$owner] record pid [$recordPid] state [$state]"
+if ($owner -ceq $recordPid -and $recordPid -cmatch '^[1-9][0-9]*$' -and $state -ceq 'own') { 'STEP 1 PASS' } else { 'STEP 1 FAIL' }
+Remove-Item -LiteralPath Env:\MS_FOREGROUND_LOCK_OWNER -ErrorAction SilentlyContinue
+$command = "Import-Module '" + $env:LIVE_RUN_FAKE_MODULE + "' -Force -DisableNameChecking; Get-ForegroundLockState -Path '" + $lock + "' -OwnerPid 0; Wait-ForegroundLock -LockPath '" + $lock + "' -LockWaitMinutes 0 6>`$null"
+$saved = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$lines = @(& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command $command 2>&1 | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_.Length -gt 0 })
+$ErrorActionPreference = $saved
+"detail: grandchild [$($lines -join '|')]"
+if ($lines.Count -eq 2 -and $lines[0] -ceq 'held' -and $lines[1] -clike 'foreground.lock still held*') { 'STEP 2 PASS' } else { 'STEP 2 FAIL' }
+exit 0
+'@
+        [System.IO.File]::WriteAllText((Join-Path $toolsDir 'check-fake-lock.ps1'), $lockCheck)
+        $lockRunPath = Join-Path $Temp 'pipeline-real-lock-fake.lock'
+        $lockRun = 'tools/check-fake-lock.ps1'
+        $savedLock = $env:LIVE_RUN_FAKE_LOCK
+        $savedModule = $env:LIVE_RUN_FAKE_MODULE
+        $env:LIVE_RUN_FAKE_LOCK = $lockRunPath
+        $env:LIVE_RUN_FAKE_MODULE = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
+        try {
+            $name = 'pipeline-real-lock-child-sees-own'
+            $run = Invoke-PipelineChild -Temp $Temp -Name $name -Items @((New-FakeItem 'check-fake-lock#1' -Run $lockRun), (New-FakeItem 'check-fake-lock#2' -Run $lockRun)) -IdleSpec @{ lock = @{ path = $lockRunPath; real = $true } }
+            $problems = @(Get-PipelineProblems -Run $run -Verdict 'green' -Results @{ 'check-fake-lock#1' = 'pass'; 'check-fake-lock#2' = 'pass' } -Reasons @{} -StoppedIds @() -InvocationEvents 1)
+            if (Test-Path -LiteralPath $lockRunPath) { $problems += 'the lock file is still there after the run' }
+            $lockEvents = @(& $idleEventsOf $run | Where-Object { $_.event -ceq 'lock' })
+            if ((($lockEvents | ForEach-Object { "$($_.action):$($_.ok)" }) -join ',') -cne 'acquire:True,release:True') { $problems += "lock events [$((($lockEvents | ForEach-Object { "$($_.action):$($_.ok)" }) -join ','))]" }
+            if ($null -ne $env:MS_FOREGROUND_LOCK_OWNER) { $problems += 'the variable is set in the process of the self-test' }
+            Add-LiveRunCase $name ($problems.Count -eq 0) (($problems -join "`n") + "`nlines [$($run.Child.Lines -join ' | ')]")
+        }
+        finally { $env:LIVE_RUN_FAKE_LOCK = $savedLock; $env:LIVE_RUN_FAKE_MODULE = $savedModule }
     }
     finally { $env:LIVE_RUN_FAKE_COUNT = $savedCount }
 }
@@ -1663,11 +1720,196 @@ function Invoke-IdleRuleCases {
     finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+function Invoke-LockSeamCases {
+    # The real lock seam of tools/live-run/lock.ps1 (ticket 6.12, AD-21 "foreground.lock") on a temp path, in this process: no file under %LOCALAPPDATA%\MediaStation (guard 5.10). The pipeline runs
+    # on the fake seams of the idle check with `lock = @{ real = $true }`; a fake check (the invoker block) looks at the lock while it runs. The variable MS_FOREGROUND_LOCK_OWNER is cleared for
+    # the cases and put back in `finally`, so a self-test that itself runs under a live run still sees the same thing. -BreakRule lock-owner-env and lock-release run these cases too.
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-lock-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $temp -Force)
+    $envBefore = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+    $foreign = $null
+    try {
+        Set-ForegroundLockEnvOwner -Value $null
+        $item = New-FakeItem 'check-fake-a#1' -Run 'tools/check-fake-a.ps1'
+        $two = @($item, (New-FakeItem 'check-fake-b#1' -Run 'tools/check-fake-b.ps1'))
+        $utf8 = New-Object System.Text.UTF8Encoding $false
+        # A live process that is not this one (ping with its own output pipe, as in tools/check-checks-module.ps1) and the pid of a process that has ended.
+        $pingInfo = New-Object System.Diagnostics.ProcessStartInfo 'ping.exe', '-n 600 127.0.0.1'
+        $pingInfo.CreateNoWindow = $true
+        $pingInfo.UseShellExecute = $false
+        $pingInfo.RedirectStandardOutput = $true
+        $foreign = [System.Diagnostics.Process]::Start($pingInfo)
+        $endedInfo = New-Object System.Diagnostics.ProcessStartInfo 'cmd.exe', '/c exit'
+        $endedInfo.CreateNoWindow = $true
+        $endedInfo.UseShellExecute = $false
+        $ended = [System.Diagnostics.Process]::Start($endedInfo)
+        $ended.WaitForExit()
+        $deadPid = $ended.Id
+        Start-Sleep -Milliseconds 300
+        $recordOf = { param([int]$OwnerPid) return ([ordered]@{ pid = $OwnerPid; variant = 'other'; phase = 'x'; startedAt = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress) }
+        $lockPathOf = { param([string]$Name) return (Join-Path $temp "$Name-fake.lock") }
+        $envNow = { return [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER') }
+        # The fake check of a case: what the lock looks like to a check that runs under the script.
+        $observer = {
+            param([string]$ScriptPath, [string[]]$Arguments)
+            $path = $script:LockSeamObservedPath
+            $bytes = @()
+            $record = $null
+            try { $bytes = [System.IO.File]::ReadAllBytes($path); $record = $utf8.GetString($bytes) | ConvertFrom-Json } catch { }
+            $script:LockSeamObserved = [pscustomobject]@{ Env = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER'); Pid = $(if ($null -ne $record) { [int]$record.pid } else { 0 })
+                Fields = $(if ($null -ne $record) { @($record.PSObject.Properties.Name) -join ',' } else { '' }); Variant = $(if ($null -ne $record) { [string]$record.variant } else { '' })
+                Phase = $(if ($null -ne $record) { [string]$record.phase } else { '' }); FirstByte = $(if ($bytes.Count -gt 0) { [int]$bytes[0] } else { -1 }); State = (Get-ForegroundLockState -Path $path -OwnerPid 0) }
+            return @('STEP 1 PASS')
+        }
+
+        Add-IdleCase 'lock-seam-run-sets-the-owner-variable' {
+            # While a check runs under the script, the lock names the script, the variable holds its pid and the lock is `own` for a check that gives -OwnerPid 0.
+            $p = New-Object System.Collections.Generic.List[string]
+            $script:LockSeamObservedPath = & $lockPathOf 'real-run'
+            $script:LockSeamObserved = $null
+            $run = Invoke-FakePipeline -Temp $temp -Name 'real-run' -Items @($item) -Spec @{ lock = @{ real = $true } } -Invoker $observer
+            $seen = $script:LockSeamObserved
+            if ($run.Code -ne 0) { $p.Add("exit $($run.Code), last line [$(if ($run.Lines.Count -gt 0) { $run.Lines[-1] })]") }
+            if ($null -eq $seen) { $p.Add('the check did not run') }
+            else {
+                if ($seen.Env -cne [string]$PID) { $p.Add("the variable during the check is [$($seen.Env)], expected [$PID]") }
+                if ($seen.Pid -ne $PID) { $p.Add("the record names pid $($seen.Pid), expected $PID") }
+                if ($seen.State -cne 'own') { $p.Add("the lock state for the check is [$($seen.State)], expected own") }
+                if ($seen.Fields -cne 'pid,variant,phase,startedAt' -or $seen.Variant -cne 'live-run' -or $seen.Phase -cne 'run') { $p.Add("the record is [$($seen.Fields)] variant [$($seen.Variant)] phase [$($seen.Phase)]") }
+                if ($seen.FirstByte -ne 0x7B) { $p.Add("the first byte of the file is $($seen.FirstByte), expected 123 (no BOM)") }
+            }
+            if ($null -ne (& $envNow)) { $p.Add("the variable after the run is [$(& $envNow)], expected none") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'lock-seam-run-removes-the-file' {
+            # After a normal run the file is gone, the variable is as before, and run.jsonl has the events acquire and release, both ok.
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'real-gone' -Items $two -Spec @{ lock = @{ real = $true } }
+            if ($run.Code -ne 0) { $p.Add("exit $($run.Code)") }
+            if ($run.LockExists) { $p.Add('the lock file is still there after the run') }
+            if ($null -ne (& $envNow)) { $p.Add("the variable after the run is [$(& $envNow)], expected none") }
+            $locks = @(Get-FakeEvents $run 'lock')
+            if ((($locks | ForEach-Object { "$($_.action):$($_.ok)" }) -join ',') -cne 'acquire:True,release:True') { $p.Add("lock events [$((($locks | ForEach-Object { "$($_.action):$($_.ok)" }) -join ','))]") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'lock-seam-run-releases-on-error' {
+            # A failure of the script after a check ran under the lock (the clock throws when the invocation ends): the check saw the lock as `own` with the variable set, and the `finally` still
+            # removes the file and puts the variable back; the error is the one of today.
+            $p = New-Object System.Collections.Generic.List[string]
+            $script:LockSeamObservedPath = & $lockPathOf 'real-error'
+            $script:LockSeamObserved = $null
+            $failingClock = {
+                # While the watch of the invocation still runs after the check (the clock of the end of the invocation); the `finally` stops the watch, so its release event gets a time.
+                if ($null -ne $script:LockSeamObserved -and $script:LiveRunFakeSeam.Current -ge 0) { throw 'the clock failed after the check ran' }
+                $script:FakeNow = $script:FakeNow.AddSeconds(1)
+                return $script:FakeNow
+            }
+            $run = Invoke-FakePipeline -Temp $temp -Name 'real-error' -Items $two -Spec @{ lock = @{ real = $true } } -Clock $failingClock -Invoker $observer
+            if ($null -eq $script:LockSeamObserved -or $script:LockSeamObserved.State -cne 'own' -or $script:LockSeamObserved.Env -cne [string]$PID) { $p.Add("the check under the lock saw state [$($script:LockSeamObserved.State)], variable [$($script:LockSeamObserved.Env)]") }
+            if ($run.Code -ne 2 -or $run.Lines.Count -eq 0 -or $run.Lines[-1] -cne 'LIVE-RUN could-not-run none') { $p.Add("exit $($run.Code), last line [$(if ($run.Lines.Count -gt 0) { $run.Lines[-1] })]") }
+            if ($run.LockExists) { $p.Add('the lock file is still there after the error') }
+            if ($null -ne (& $envNow)) { $p.Add("the variable after the error is [$(& $envNow)], expected none") }
+            $locks = @(Get-FakeEvents $run 'lock')
+            if ((($locks | ForEach-Object { "$($_.action):$($_.ok)" }) -join ',') -cne 'acquire:True,release:True') { $p.Add("lock events [$((($locks | ForEach-Object { "$($_.action):$($_.ok)" }) -join ','))]") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'lock-seam-busy-when-a-live-process-holds-it' {
+            # A live foreign pid in the file: Acquire gives $false, the run is `could-not-run busy`, the file is not touched and no check runs.
+            $p = New-Object System.Collections.Generic.List[string]
+            $path = & $lockPathOf 'real-busy'
+            $text = & $recordOf $foreign.Id
+            [System.IO.File]::WriteAllText($path, $text, $utf8)
+            $run = Invoke-FakePipeline -Temp $temp -Name 'real-busy' -Items $two -Spec @{ lock = @{ real = $true } }
+            if ($run.Code -ne 2 -or $run.Calls.Count -ne 0) { $p.Add("exit $($run.Code), calls $($run.Calls.Count)") }
+            if ($run.ById['check-fake-a#1'] -cne 'could-not-run busy' -or $run.ById['check-fake-b#1'] -cne 'could-not-run busy') { $p.Add("results a [$($run.ById['check-fake-a#1'])] b [$($run.ById['check-fake-b#1'])]") }
+            if (-not (Test-Path -LiteralPath $path) -or [System.IO.File]::ReadAllText($path) -cne $text) { $p.Add('the file of the other process was changed or removed') }
+            $locks = @(Get-FakeEvents $run 'lock')
+            if ($locks.Count -ne 1 -or $locks[0].action -cne 'acquire' -or $locks[0].ok -ne $false) { $p.Add("lock events $($locks.Count)") }
+            if ($null -ne (& $envNow)) { $p.Add("the variable after the run is [$(& $envNow)], expected none") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'lock-seam-replaces-a-lock-of-a-dead-pid' {
+            # A dead pid in the file: the lock is replaced by the record of the script and the run goes on.
+            $p = New-Object System.Collections.Generic.List[string]
+            $path = & $lockPathOf 'real-dead'
+            [System.IO.File]::WriteAllText($path, (& $recordOf $deadPid), $utf8)
+            $script:LockSeamObservedPath = $path
+            $script:LockSeamObserved = $null
+            $run = Invoke-FakePipeline -Temp $temp -Name 'real-dead' -Items @($item) -Spec @{ lock = @{ real = $true } } -Invoker $observer
+            if ($run.Code -ne 0 -or $null -eq $script:LockSeamObserved -or $script:LockSeamObserved.Pid -ne $PID) { $p.Add("exit $($run.Code), the record during the check names pid [$($script:LockSeamObserved.Pid)], expected $PID") }
+            if ($run.LockExists) { $p.Add('the lock file is still there after the run') }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'lock-seam-refuses-a-run-under-a-run' {
+            # The variable is set already (this run is a child of a run): Acquire gives $false and the file of the other run, here one of a dead pid that a free lock would replace, is not touched.
+            $p = New-Object System.Collections.Generic.List[string]
+            $path = & $lockPathOf 'real-under'
+            $text = & $recordOf $deadPid
+            [System.IO.File]::WriteAllText($path, $text, $utf8)
+            Set-ForegroundLockEnvOwner -Value '2000000001'
+            try { $run = Invoke-FakePipeline -Temp $temp -Name 'real-under' -Items $two -Spec @{ lock = @{ real = $true } } }
+            finally { $after = & $envNow; Set-ForegroundLockEnvOwner -Value $null }
+            if ($run.Code -ne 2 -or $run.Calls.Count -ne 0 -or $run.ById['check-fake-a#1'] -cne 'could-not-run busy') { $p.Add("exit $($run.Code), calls $($run.Calls.Count), a [$($run.ById['check-fake-a#1'])]") }
+            if (-not (Test-Path -LiteralPath $path) -or [System.IO.File]::ReadAllText($path) -cne $text) { $p.Add('the file of the other run was changed or removed') }
+            if ($after -cne '2000000001') { $p.Add("the variable of the outer run is [$after] after the run, expected 2000000001") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'lock-seam-direct-rules' {
+            # Acquire on a file that names this process gives $false and leaves it; Release removes only a file that names this process (read from the file, never from the variable).
+            $p = New-Object System.Collections.Generic.List[string]
+            $path = & $lockPathOf 'real-direct'
+            [System.IO.File]::WriteAllText($path, (& $recordOf $PID), $utf8)
+            $seam = New-LiveRunLockSeam -Path $path
+            if ((& $seam.Acquire) -ne $false) { $p.Add('Acquire took a lock that names this process') }
+            if (-not (Test-Path -LiteralPath $path) -or $null -ne (& $envNow)) { $p.Add('Acquire of an own lock changed the file or the variable') }
+            Remove-Item -LiteralPath $path -Force
+            if ((& $seam.Acquire) -ne $true -or (& $envNow) -cne [string]$PID) { $p.Add("Acquire of a free path: variable [$(& $envNow)]") }
+            $foreignText = & $recordOf $foreign.Id
+            [System.IO.File]::WriteAllText($path, $foreignText, $utf8)
+            & $seam.Release
+            if (-not (Test-Path -LiteralPath $path) -or [System.IO.File]::ReadAllText($path) -cne $foreignText) { $p.Add('Release removed a file that names another process') }
+            if ($null -ne (& $envNow)) { $p.Add("the variable after Release is [$(& $envNow)], expected none") }
+            Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'lock-seam-release-retries-while-a-reader-holds-the-file' {
+            # A reader that has the file open with no share for a delete makes the delete fail with an IOException: Release waits 200 ms and tries again (the reader lets go in that wait), the file goes
+            # and the variable is put back. As in tools/pause-measure.ps1 the sleep is a function of this case: PowerShell finds it through the call stack before the cmdlet.
+            $p = New-Object System.Collections.Generic.List[string]
+            $path = & $lockPathOf 'real-reader'
+            $seam = New-LiveRunLockSeam -Path $path
+            if ((& $seam.Acquire) -ne $true) { $p.Add('Acquire of a free path did not take the lock'); return $p.ToArray() }
+            $script:LockSeamReader = [System.IO.File]::Open($path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+            $script:LockSeamSleeps = 0
+            function Start-Sleep { param([int]$Milliseconds = 0, [int]$Seconds = 0) $script:LockSeamSleeps++; $script:LockSeamReader.Dispose() }
+            try { & $seam.Release }
+            finally { $script:LockSeamReader.Dispose() }
+            if ($script:LockSeamSleeps -ne 1) { $p.Add("Release waited $($script:LockSeamSleeps) times, expected 1") }
+            if (Test-Path -LiteralPath $path) { $p.Add('the lock file is still there after Release') }
+            if ($null -ne (& $envNow)) { $p.Add("the variable after Release is [$(& $envNow)], expected none") }
+            $p.ToArray()
+        }
+    }
+    finally {
+        Set-ForegroundLockEnvOwner -Value $envBefore
+        if ($null -ne $foreign) { try { $foreign.Kill() } catch { } }
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Invoke-BreakRuleCases {
     # The negative case of each rule: the child with -BreakRule runs the rule cases with that rule turned wrong; it must give exit 1 and a CASE FAIL line of the case of the rule.
     $expected = [ordered]@{ 'no-reason' = 'no-reason'; 'worst-of-list' = 'worst-of-list'; 'not-selected' = 'not-selected-in-run'; 'excluded' = 'excluded-fail-is-excluded'
         'verdict' = 'verdict-one-could-not-run'; 'verdict-excluded' = 'verdict-not-applicable-and-excluded-are-green'; 'retention' = 'retention-selects-older-than-90-days'; 'report' = 'report-has-all-ad22-fields'
-        'injected' = 'input-verdict-real-and-injected'; 'between-threshold' = 'idle-between-threshold-since-end'; 'idle-before-first' = 'idle-run-busy-before-first-item'; 'idle-between' = 'idle-run-busy-between-items' }
+        'injected' = 'input-verdict-real-and-injected'; 'between-threshold' = 'idle-between-threshold-since-end'; 'idle-before-first' = 'idle-run-busy-before-first-item'; 'idle-between' = 'idle-run-busy-between-items'
+        'lock-owner-env' = 'lock-seam-run-sets-the-owner-variable'; 'lock-release' = 'lock-seam-run-removes-the-file' }
     foreach ($rule in $expected.Keys) {
         $child = Invoke-LiveRunChild -Arguments @('-SelfTest', '-BreakRule', $rule)
         $text = $child.Lines -join "`n"
@@ -1681,6 +1923,7 @@ function Invoke-LiveRunSelfTest {
     $script:caseFailed = 0
     Invoke-RuleCases
     Invoke-IdleRuleCases
+    Invoke-LockSeamCases
     if ($BreakRule -eq '') {
         $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-selftest-' + [Guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path $temp -Force)

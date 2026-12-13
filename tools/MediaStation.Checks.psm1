@@ -353,8 +353,28 @@ function Read-LockRecord {
     catch { return $null }
 }
 
+function Get-ForegroundLockEnvOwner {
+    # The pid in MS_FOREGROUND_LOCK_OWNER (6.12, AD-21), or 0. The live-run script sets it for the checks it runs, so a lock
+    # that names the script is its own. Only a positive int32 without spaces counts; any other value is as good as none.
+    # The same rule is in lockOwnerEnv of tools/netflix-probe-common.mjs (one table, tools/fixtures/foreground-lock-cases.json).
+    # \A and \z, not ^ and $: in .NET, $ also matches before a final newline.
+    $value = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+    if ($null -eq $value -or $value -notmatch '\A[1-9][0-9]{0,9}\z') { return 0 }
+    if ([long]$value -gt 2147483647) { return 0 }
+    return [int]$value
+}
+
+function Set-ForegroundLockEnvOwner {
+    # Sets MS_FOREGROUND_LOCK_OWNER of this process, or removes it for $null. The removal goes through [NullString]: a plain $null for a string parameter of a .NET method
+    # becomes '' in PowerShell 7, and the variable would stay in the environment of every child process as an empty value.
+    param([AllowNull()][object]$Value)
+    if ($null -eq $Value) { [Environment]::SetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER', [NullString]::Value) }
+    else { [Environment]::SetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER', [string]$Value) }
+}
 function Get-ForegroundLockState {
     # free, own, dead or held. A file without JSON is a writer between CreateNew and the write, unless it is old.
+    # own: the lock names this process (-OwnerPid) or the live-run script (MS_FOREGROUND_LOCK_OWNER, also with -OwnerPid 0).
+    # An unreadable file stays unreadable also with the variable: the variable frees only a lock whose pid it names.
     param([string]$Path, [int]$OwnerPid)
     if (-not (Test-Path -LiteralPath $Path)) { return 'free' }
     $record = Read-LockRecord -Path $Path
@@ -365,12 +385,14 @@ function Get-ForegroundLockState {
         return 'held'
     }
     if ([int]$record.pid -eq $OwnerPid) { return 'own' }
+    $envOwner = Get-ForegroundLockEnvOwner
+    if ($envOwner -ne 0 -and [int]$record.pid -eq $envOwner) { return 'own' }
     if (Test-LockOwnerAlive -OwnerPid ([int]$record.pid) -StartedAt $record.startedAt) { return 'held' }
     return 'dead'
 }
 
 function Wait-ForegroundLock {
-    # '' once foreground.lock of the pause measurement is free (AGENTS.md): gone, this process's, naming a dead pid, naming
+    # '' once foreground.lock of the live run is free (AGENTS.md, AD-21): gone, this process's, the live-run script's (MS_FOREGROUND_LOCK_OWNER), naming a dead pid, naming
     # a pid that started after the lock (reuse), or an unreadable file older than 5 s. While a live process holds it: a note
     # once, a look every 15 s, and the reason at the deadline. The caller turns the reason into its could-not-run.
     param([string]$LockPath = '', [int]$LockWaitMinutes = -1)
@@ -385,10 +407,10 @@ function Wait-ForegroundLock {
             $record = Read-LockRecord -Path $LockPath
             if ($null -eq $record -or $null -eq $record.pid) { Note 'foreground.lock is an unreadable file older than 5 s' }
             elseif ($null -eq (Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue)) { Note ('foreground.lock names the dead pid {0}' -f $record.pid) }
-            else { Note ('foreground.lock names the dead pid {0}: that process started after the lock, so it is not the measurement runner' -f $record.pid) }
+            else { Note ('foreground.lock names the dead pid {0}: that process started after the lock, so it is not the live run' -f $record.pid) }
             return ''
         }
-        if (-not $announced) { Note 'foreground.lock is held by the pause measurement; waiting'; $announced = $true }
+        if (-not $announced) { Note 'foreground.lock is held by the live run; waiting'; $announced = $true }
         if ([DateTimeOffset]::UtcNow -ge $deadline) { return "foreground.lock still held after $LockWaitMinutes minutes" }
         Start-Sleep -Seconds 15
     }
@@ -2214,4 +2236,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Select-SinglePageTarget, Get-CheckChildEnvironment, Start-CheckChildProcess, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask, Read-IdleMachineConfig, Get-IdleFacts, Get-IdleVerdict
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Get-ForegroundLockEnvOwner, Set-ForegroundLockEnvOwner, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Select-SinglePageTarget, Get-CheckChildEnvironment, Start-CheckChildProcess, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask, Read-IdleMachineConfig, Get-IdleFacts, Get-IdleVerdict

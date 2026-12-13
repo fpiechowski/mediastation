@@ -3,7 +3,7 @@
 //   node --test tools/netflix-probe-common.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GATE_CLICKS, NotApplicable, ON_WATCH_WITH_VIDEO, RESUME_END_TOLERANCE_S, RESUME_SNAP_S, RESUME_TOLERANCE_S, dispatch, lockHeld, lockHolder, openBrowse, playingVideoId, readResumeBefore, redactVideoId, resumeFromModel, resumeRule, seekBackAndVerify } from './netflix-probe-common.mjs';
@@ -363,5 +363,88 @@ test('lockHolder: no file and a dead pid are free; a live pid, an unreadable fil
     assert.equal(lockHolder(path), 'unreadable');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ── 6.12 (AD-21): the foreground.lock reader on the table `fixtures/foreground-lock-cases.json` ──────────────────
+// The same table runs on `Get-ForegroundLockState` in `check-checks-module.ps1`. Each row writes its lock file into a temporary folder and sets
+// MS_FOREGROUND_LOCK_OWNER for the row only (restored in `finally`); no row touches the real foreground.lock (guard 5.10). Node answers
+// `free` (null), `unreadable` or `held` (a pid); a row goes on only when this is `free`.
+const LOCK_TABLE = new URL('./fixtures/foreground-lock-cases.json', import.meta.url);
+const LOCK_KINDS = ['no-file', 'unreadable-young', 'unreadable-old', 'live', 'dead', 'reused', 'env'];
+const readLockCases = () => JSON.parse(readFileSync(LOCK_TABLE, 'utf8')).cases;
+const lockCases = (() => {
+  try {
+    return readLockCases();
+  } catch {
+    return [];
+  }
+})();
+
+function setLockOwnerEnv(value) {
+  if (value === undefined || value === null) delete process.env.MS_FOREGROUND_LOCK_OWNER;
+  else process.env.MS_FOREGROUND_LOCK_OWNER = value;
+}
+
+function lockRowResult(row) {
+  const before = process.env.MS_FOREGROUND_LOCK_OWNER;
+  const dir = mkdtempSync(join(tmpdir(), 'probe-lock-table-'));
+  try {
+    const path = join(dir, 'foreground.lock');
+    if (row.file !== null) {
+      writeFileSync(path, (row.file.bom ? '\uFEFF' : '') + row.file.text.replaceAll('{live}', String(process.pid)), 'utf8');
+      const at = new Date(Date.now() - row.file.ageS * 1000);
+      utimesSync(path, at, at);
+    }
+    setLockOwnerEnv(row.env === null ? null : row.env.replaceAll('{live}', String(process.pid)));
+    const holder = lockHolder(path);
+    return holder === null ? 'free' : holder === 'unreadable' ? 'unreadable' : 'held';
+  } finally {
+    setLockOwnerEnv(before);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('lockHolder table: the shape', () => {
+  const cases = readLockCases();
+  assert.ok(Array.isArray(cases) && cases.length >= 1, 'the table has no case');
+  assert.equal(JSON.parse(readFileSync(LOCK_TABLE, 'utf8')).schemaVersion, 1);
+  const names = cases.map((row) => row.name);
+  assert.equal(new Set(names).size, names.length, 'a name is twice in the table');
+  for (const row of cases) {
+    assert.match(row.name, /^[a-z0-9-]+$/);
+    assert.ok(LOCK_KINDS.includes(row.kind), `${row.name}: unknown kind '${row.kind}'`);
+    assert.ok(['free', 'own', 'dead', 'held'].includes(row.expect?.ps), `${row.name}: expect.ps is not free|own|dead|held`);
+    assert.ok(['free', 'held', 'unreadable'].includes(row.expect?.node), `${row.name}: expect.node is not free|held|unreadable`);
+    const differ = ['free', 'own', 'dead'].includes(row.expect.ps) !== (row.expect.node === 'free');
+    if (differ) assert.ok(typeof row.differs === 'string' && row.differs !== '', `${row.name}: the sides do not go on alike and 'differs' is not text`);
+    else assert.ok(!('differs' in row), `${row.name}: the sides go on alike and 'differs' is set`);
+  }
+  for (const kind of LOCK_KINDS) assert.ok(cases.some((row) => row.kind === kind), `no row of the kind '${kind}'`);
+});
+
+for (const row of lockCases) {
+  test(`lockHolder table: ${row.name}`, () => {
+    assert.equal(lockRowResult(row), row.expect.node);
+  });
+}
+
+test('lockHolder table: a changed expectation of this side is red for that row and for no other', () => {
+  const rows = readLockCases().map((row) => (row.name === 'live' ? { ...row, expect: { ...row.expect, node: 'unreadable' } } : row));
+  const red = rows.filter((row) => lockRowResult(row) !== row.expect.node).map((row) => row.name);
+  assert.deepEqual(red, ['live']);
+});
+
+test('lockHolder table: the variable is put back after a row, set or not', () => {
+  const before = process.env.MS_FOREGROUND_LOCK_OWNER;
+  try {
+    setLockOwnerEnv('12345');
+    lockRowResult(readLockCases().find((row) => row.env !== null));
+    assert.equal(process.env.MS_FOREGROUND_LOCK_OWNER, '12345');
+    setLockOwnerEnv(null);
+    lockRowResult(readLockCases().find((row) => row.env !== null));
+    assert.equal('MS_FOREGROUND_LOCK_OWNER' in process.env, false);
+  } finally {
+    setLockOwnerEnv(before);
   }
 });
