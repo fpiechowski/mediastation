@@ -1,0 +1,143 @@
+---
+title: 'Skrypt biegu: raport run.jsonl i report.json, linia LIVE-RUN, kody wyjścia i retencja'
+type: feature
+ticket: 8
+created: '2026-12-13'
+status: ready-for-dev
+baseline_revision: '44338724611bc8607586949a391821f02d6bd8b7'
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context: []
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Problem:** `tools/live-run.ps1` (6.6, 6.7) planuje wywołania i ocenia pozycje z linii `STEP`, ale nie zapisuje wyniku. Nie ma `run.jsonl`, `report.json`, linii `LIVE-RUN`, kodów wyjścia 0/1/2 ani retencji (AD-22, „Raport”). Lead nie ma więc czego czytać po biegu.
+
+**Approach:** Nowy plik funkcji `tools/live-run/report.ps1` daje werdykt biegu, kod wyjścia, obiekt `report.json`, dziennik `run.jsonl`, `runId`, wybór katalogów do retencji i jedną funkcję potoku (start, retencja, plan, wywołania, wyniki pozycji, raport, linia `LIVE-RUN`). Prawdziwa ścieżka bez przełączników zostaje `exit 2` do wpisu 17. Potok testuje przełącznik tylko dla testu `-TestPipeline` na fałszywej mapie, fałszywych checkach i folderze tymczasowym.
+
+## Boundaries & Constraints
+
+**Always:**
+- Pola `report.json` dokładnie z AD-22: `schemaVersion` (1), `runId`, `trigger` (`epic`, `backlog`, `probe`, `measure`), `scope` (`epic-<slug>`, `backlog` albo `null`), `machine` (`computerName`, `board`, `model`), `sha`, `startedAt`, `endedAt`, `verdict` (`green`, `red`, `could-not-run`), `items[]` (`id`, `mapStatus`, `result`, `reason`, `evidence`). `result` to jeden z `pass`, `fail`, `not-applicable`, `could-not-run`, `excluded` (ten z 6.7 też).
+- Werdykt: jest `fail` → `red` (1); inaczej jest `could-not-run` → `could-not-run` (2); inaczej `green` (0). `not-applicable` i `excluded` nie blokują. Werdykt nie zależy od liczby pozycji.
+- Ostatnia linia wyjścia potoku to `LIVE-RUN <verdict> <pełna ścieżka report.json>`. Żadna inna linia wyjścia nie zaczyna się od `LIVE-RUN `.
+- Czasy w UTC, format `yyyy-MM-ddTHH:mm:ss.fffZ`. Pliki UTF-8 bez BOM; `run.jsonl` z `\n`.
+- Retencja usuwa tylko katalogi bezpośrednio w folderze raportów, których nazwa ma wzór `runId`, i tylko starsze niż 90 dni. Katalog `tree` (worktree biegu, AD-21) i każda inna nazwa zostają.
+- Wynik, powody i ranga pozycji pochodzą z `Get-LiveRunItemResults` (`tools/live-run/plan.ps1`) i modułu. Ten plik ich nie kopiuje.
+- Folder raportów, zegar, maszyna, SHA i wywołanie checku to szwy (parametry). Testy podają folder tymczasowy i fałszywy zegar.
+- Nowe pliki i edycje: CRLF, tylko ASCII, jak `tools/live-run.ps1` i `tools/live-run/plan.ps1`.
+
+**Never:**
+- Żadnego zapisu do prawdziwego `%LOCALAPPDATA%\MediaStation` (ani `live-runs`, ani innego folderu): strażnik 5.10 porównuje prawdziwe korzenie.
+- Ścieżka bez przełączników nie uruchamia checków (dalej `exit 2`, tekst `built by entry 17`). Odmowa przy `live_run = false`, worktree biegu, sprawdzenie bezczynności, lock, L5, mutex i limit czasu wywołania należą do wpisów 11-17.
+- Test nigdy nie uruchamia potoku z `-Root` w prawdziwym repo (strażnik `-TestPipeline` testuje się tylko w pamięci).
+- Bez nowego kroku bramki, bez zmiany `tools/run-gates.ps1`, `tools/run-all-check-selftests.ps1`, mapy, modułu, `AGENTS.md`, architektury. Bez decyzji o DW-503.
+- Bez żywego checku, aplikacji, Edge i konta Netflix.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Zielony | wyniki pozycji: same `pass` | `verdict green`, kod 0 | brak |
+| Jeden `fail` | `pass` i jeden `fail` | `red`, kod 1 | brak |
+| Jeden `could-not-run` | `pass` i jeden `could-not-run busy` | `could-not-run`, kod 2 | brak |
+| Same `not-applicable` i `excluded` | `not-applicable no-content`, `excluded DW-94` | `green`, kod 0 | brak |
+| `fail` i `could-not-run` | po jednym | `red`, kod 1 | brak |
+| Zero pozycji | lista pusta | `green`, kod 0, `items: []` | brak |
+| `fail` z powodem skryptu | `fail no-reason`, `bad-step-line`, `bad-run`, `not-selected` | `red`, kod 1; `reason` w pozycji | brak |
+| `report.json` | dowolny bieg | wszystkie pola AD-22; `reason: null` przy `pass` i `fail` bez powodu; `scope: null` przy `probe` i `measure`; `sha: null`, gdy nieznany; `items` to tablica także przy 1 pozycji; czyta go `ConvertFrom-Json` w 5.1 i 7 | brak |
+| `trigger` i `scope` | `epic`+`epic-<slug>`, `backlog`+`backlog`, `probe`/`measure`+brak | przyjęte | inna para albo zły `trigger`: błąd przed startem, `LIVE-RUN could-not-run none`, kod 2 |
+| `runId` | zegar `2026-12-13T10:15:00Z` | `20261213T101500Z-<6 hex>` | brak |
+| Retencja | teraz `T`; katalogi: `T-91 d`, `T-89 d`, dokładnie `T-90 d`, `tree`, nazwa z błędną datą, plik o nazwie `runId` | znika tylko `T-91 d`; reszta zostaje; zdarzenie `retention` w `run.jsonl` z listą usuniętych | błąd usunięcia: wpis `errors` w zdarzeniu, werdykt bez zmiany |
+| Potok end-to-end | `-TestPipeline`, fałszywa mapa, fałszywe checki, folder tymczasowy | `<ReportRoot>\<runId>\run.jsonl` i `report.json`; ostatnia linia `LIVE-RUN <verdict> <ścieżka>`; kod 0/1/2 jak wyżej | brak |
+| Folder raportów to plik | `-ReportRoot` wskazuje plik | brak raportu, ostatnia linia `LIVE-RUN could-not-run none`, kod 2 | komunikat błędu na stderr |
+| Strażnik `-TestPipeline` | `-Root` = repo skryptu (inna wielkość liter, końcowy `\`), pusty `-ReportRoot`, `-ReportRoot` pod `%LOCALAPPDATA%\MediaStation` | odmowa, kod 2, nic nie startuje | sprawdzane tylko w pamięci na fałszywym `LocalAppData` |
+| Bez przełączników | jak dziś | kod 2, `built by entry 17`, nic nie startuje | brak |
+
+</intent-contract>
+
+## Code Map
+
+- `tools/live-run.ps1` -- skrypt (CRLF, ASCII, 525 linii). Parametry `-SelfTest`, `-ShowPlan`, `-BreakRule`, `-MapPath`, `-ConfigPath`, `-Root`. Dot-source `tools/live-run/plan.ps1` i `tools/check-netflix-dpad/verdict.ps1`; importuje moduł. Reuse: `Read-LiveRunMap`, `Read-LiveRunConfig`, `Get-LiveRunDefaultInvoker`, `Invoke-LiveRunPlan` (kolejność, bez ponowień), `Add-LiveRunCase`, `New-FakeItem`, `Invoke-LiveRunChild`, `Invoke-ProcessCases` (fałszywe checki w folderze tymczasowym, licznik `LIVE_RUN_FAKE_COUNT`), `Invoke-BreakRuleCases` (słownik reguła → przypadek). `Invoke-RuleCases` biegnie też pod `-BreakRule`; przypadki procesów nie. Koniec pliku: `-SelfTest` → `exit`, `-ShowPlan` → `exit 0`, inaczej `built by entry 17` i `exit 2` (przypadek `no-switch-exit-2-and-nothing-starts` to przypina; nie zmieniaj).
+- `tools/live-run/plan.ps1` -- czyste funkcje (strażnik dot-source w linii 1, wzór dla nowego pliku). `Get-LiveRunPlan` (`Invocations`, `Count`, `Run`, `Skip`, `Bad`), `Get-LiveRunItemResults` → obiekty `Id`, `MapStatus`, `Result`, `Reason`, `Evidence` w kolejności mapy; `$script:LiveRunRank`; `$script:LiveRunBrokenRule`. Nie zmieniaj reguł oceny.
+- `tools/MediaStation.Checks.psm1` -- `Add-Jsonl -Record -Path` (UTF-8 bez BOM, `ConvertTo-Json -Compress -Depth 8`, `\n`): użyj go do `run.jsonl`. `Write-CaseResult` dla linii `CASE`. Moduł bez zmian.
+- `tools/run-all-check-selftests.ps1` -- już uruchamia `tools/live-run.ps1 -SelfTest` w 5.1 i 7 (6.6, wiersz `live-run`). Bez zmian: nowe przypadki wchodzą do bramki same.
+- `tools/live-run/report.ps1` -- NOWY plik funkcji tego ticketu (zob. Tasks).
+- Stan `master` `44338724` z handoffów 6.7 i 6.23 (builder sprawdza i zapisuje w Implementation Notes przed zmianą): `MAP covered=33 live-only=252 gap=0`; `check-checks-module.ps1 -NoDesktop` 261 `CASE`; kroki bramki `dotnet-test`, `dotnet-list-desktop`, `npm-ci`, `npm-contracts`, `npm-build-shell`, `npm-typecheck`, `npm-test`, `npm-test-edge`, `selftests`, `coverage-map` (plus czyste checki); czas bramki ok. 1200 s na ALDER; `live-run.ps1 -SelfTest` 64 przypadki; `-ShowPlan` `PLAN invocations=32 run=31 skip=1 bad=0`.
+- Pułapka pwsh 7: `ConvertFrom-Json` zamienia tekst w formacie daty ISO na `[DateTime]` (5.1 nie). Test `startedAt`/`endedAt` sprawdza surowy tekst pliku wyrażeniem regularnym i tylko obecność pola po parsowaniu. `runId` (`20261213T101500Z-...`) nie jest datą ISO i zostaje tekstem.
+- Pułapka 5.1: `ConvertTo-Json` ma domyślną głębokość 2; zawsze podaj `-Depth 8`. Tablicę `items` przekaż jako wartość właściwości (nie przez potok), aby 1 pozycja była tablicą.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tools/live-run/report.ps1` -- nowy plik z tym samym strażnikiem dot-source co `plan.ps1`. Funkcje czyste: `Get-LiveRunVerdict -Results` (`green`/`red`/`could-not-run`); `Get-LiveRunExitCode -Verdict` (0/1/2); `New-LiveRunId -Now` (`yyyyMMddTHHmmssZ-` i 6 małych hex); `Test-LiveRunTriggerScope -Trigger -Scope` (pary z Boundaries; `epic-<slug>` to `^epic-[a-z0-9]+(-[a-z0-9]+)*$`); `New-LiveRunReport` (uporządkowany słownik pól AD-22; `reason` pusty → `$null`); `Get-LiveRunExpiredRuns -Names -Now -Days 90` (nazwy wzoru `^\d{8}T\d{6}Z-[0-9a-f]{6}$` z poprawną datą, `Now - t > 90 dni`); `Format-LiveRunLine -Verdict -Path`; `Get-LiveRunTestPipelineRefusal -Root -ReportRoot -RepoRoot -LocalAppData` (tekst powodu albo `''`; porównanie pełnych ścieżek bez wielkości liter i końcowego `\`). Funkcje I/O: `Get-LiveRunMachine` (`COMPUTERNAME`, `Win32_BaseBoard.Product`, `Win32_ComputerSystem.Model`; `$null` przy błędzie odczytu), `Get-LiveRunSha -Root` (`git -C <Root> rev-parse HEAD`, 40 hex albo `$null`), `Write-LiveRunEvent -Path -RunId -Event -Data` (przez `Add-Jsonl`; pola `ts`, `runId`, `event`), `Invoke-LiveRunRetention` (usuwa wybrane katalogi; zwraca `deleted` i `errors`), `Write-LiveRunReport` (zapis do `report.json.tmp`, potem zmiana nazwy na `report.json`, UTF-8 bez BOM, `-Depth 8`), `Invoke-LiveRunPipeline -Items -ExtraArguments -Root -ReportRoot -Trigger -Scope [-Invoker] [-Clock] [-Machine] [-Sha]`: sprawdza parę, tworzy `<ReportRoot>\<runId>`, zdarzenie `start`, retencja (zdarzenie `retention`), plan (zdarzenie `plan`), każde wywołanie przez `-Invoker` w kolejności planu (zdarzenie `invocation`: `key`, `script`, `arguments`, `lines`, `startedAt`, `endedAt`), wyniki pozycji (zdarzenie `item` na pozycję), `report.json`, zdarzenie `end` (`verdict`, `report`), linia `RESULT pass=<a> fail=<b> could-not-run=<c> not-applicable=<d> excluded=<e>`, na końcu linia `LIVE-RUN`; zwraca kod wyjścia. Wyjątek: komunikat na stderr, zdarzenie `error`, gdy `run.jsonl` istnieje, ostatnia linia `LIVE-RUN could-not-run none`, kod 2. `$script:LiveRunBrokenRule` (wspólny z `plan.ps1`) psuje: `verdict` (`could-not-run` daje `green`), `retention` (nic nie wygasa), `report` (brak pola `machine`). -- AD-22 „Raport”; jedno miejsce kodu raportu, które wołają wpis 17 (prawdziwa ścieżka) i wpis 11 (zdarzenia `idleVerdict` przez `Write-LiveRunEvent`).
+- [ ] `tools/live-run.ps1` -- dot-source `report.ps1`; nowe parametry `-ReportRoot`, `-Trigger` (`ValidateSet` z pustym), `-Scope`, przełącznik `-TestPipeline` (tylko test: potok na `-MapPath`, `-Root`, `-ReportRoot`; najpierw `Get-LiveRunTestPipelineRefusal` z `RepoRoot` = folder nad skryptem i `LocalAppData` = `$env:LOCALAPPDATA`; odmowa: linia `live-run: -TestPipeline refused: <powód>`, `exit 2`); `-BreakRule` przyjmuje też `verdict`, `retention`, `report`. Pomoc: synopsis i opis z ticketem 6.8, usuń 8 z listy „NOT in this ticket”, opisz nowe parametry i to, że domyślny folder raportów `%LOCALAPPDATA%\MediaStation\live-runs` ustawia prawdziwa ścieżka wpisu 17. Ścieżka bez przełączników bez zmian. -- szew testu bez możliwości żywego biegu.
+- [ ] `tools/live-run.ps1` (`-SelfTest`) -- przypadki z macierzy. W `Invoke-RuleCases` (w pamięci, także pod `-BreakRule`): `verdict-all-pass-is-green`, `verdict-one-fail-is-red`, `verdict-one-could-not-run`, `verdict-not-applicable-and-excluded-are-green`, `verdict-fail-beats-could-not-run`, `verdict-no-items-is-green`, `verdict-script-fail-reasons-are-red`, `exit-code-of-each-verdict`, `report-has-all-ad22-fields` (też pola pozycji i `reason: null`), `report-trigger-and-scope-pairs` (dobre i złe pary), `run-id-format`, `retention-selects-older-than-90-days` (wszystkie wiersze retencji z macierzy, fałszywy zegar), `test-pipeline-guard` (fałszywe `RepoRoot` i `LocalAppData`), `live-run-line-format`. W `Invoke-ProcessCases` (dziecko `-TestPipeline`, fałszywe checki i mapa w folderze tymczasowym, `-ReportRoot` w tym folderze): `pipeline-green`, `pipeline-fail`, `pipeline-could-not-run`, `pipeline-not-applicable-and-excluded` (pozycja `live-only` z `excluded: "DW-1"` i linią `STEP <n> FAIL`) -- każdy sprawdza kod wyjścia, ostatnią linię (wzór `^LIVE-RUN (green|red|could-not-run) (.+)$`, ścieżka istnieje i jest `<ReportRoot>\<runId>\report.json`), `report.json` przez `Get-Content -Raw -Encoding UTF8 | ConvertFrom-Json` z każdym polem AD-22 i wynikiem pozycji, surowy tekst czasów w formacie UTC, każdą linię `run.jsonl` jako JSON (pierwsza `start`, ostatnia `end`); `pipeline-retention` (przed biegiem w `-ReportRoot`: katalog `runId` sprzed 91 dni z plikiem w środku, katalog sprzed 1 dnia, katalog `tree`; po biegu znika tylko pierwszy, zdarzenie `retention` go wymienia); `pipeline-report-root-is-a-file` (kod 2, ostatnia linia `LIVE-RUN could-not-run none`). W `Invoke-BreakRuleCases` dodaj `verdict` → `verdict-one-could-not-run`, `retention` → `retention-selects-older-than-90-days`, `report` → `report-has-all-ad22-fields`. -- verify (1), (2), (3); każdy przypadek ma ujemny (zmienione wejście albo zepsuta reguła daje czerwień).
+- [ ] `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-raport-run-jsonl-i-report-json-linia-live-run-k-plan.md` -- Implementation Notes (stan `master` przed zmianą), Verification z każdym poleceniem, kodem wyjścia i commitem. -- rekord dla Epic Leada (etap weryfikacji wyłączony).
+
+**Acceptance Criteria:**
+- Given fałszywe checki i mapa, when `tools/live-run.ps1 -TestPipeline` biegnie w 5.1 i w 7, then kod wyjścia to 0 dla samych `pass`, 1 dla jednego `fail`, 2 dla jednego `could-not-run`, 0 dla samych `not-applicable` i `excluded`, a ostatnia linia to `LIVE-RUN <verdict> <ścieżka>` z istniejącym `report.json`.
+- Given `report.json` z biegu, when czyta go `ConvertFrom-Json` w 5.1 i w 7 (self-test w obu edycjach), then ma `schemaVersion`, `runId`, `trigger`, `scope`, `machine`, `sha`, `startedAt`, `endedAt`, `verdict` i `items[]` z `id`, `mapStatus`, `result`, `reason`, `evidence`.
+- Given katalog biegu starszy niż 90 dni i młodszy w folderze raportów, when potok startuje, then starszy znika, a młodszy i `tree` zostają.
+- Given `tools/live-run.ps1 -SelfTest -BreakRule verdict|retention|report`, when biegnie, then kod 1 i `CASE FAIL` nazwanego przypadku.
+- Given self-test i `dotnet test` na tej gałęzi, when się kończą, then lista katalogów `%LOCALAPPDATA%\MediaStation\live-runs` (albo jego brak) jest taka sama jak przed nimi.
+- Given gałąź, when biegnie `tools/run-gates.ps1 -Ref 6.8`, then `GATE PASS`, `MAP ... gap=0`, `covered` nie mniej niż 33, a `selftests` ma wiersz `live-run` w 5.1 i 7.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Decyzje (2026-12-13 (auto), Plan 6.8; AD-22 ich nie ustala):
+- Prawdziwa ścieżka zostaje `exit 2`: bez odmowy przy `live_run = false` (wpis 17) potok uruchomiłby żywe checki. Dlatego potok ma jedną funkcję, którą test woła przez `-TestPipeline` ze strażnikiem, a wpis 17 woła ją po swoich krokach 1-4.
+- Werdykt: `fail` przed `could-not-run` (bieg z regresją jest czerwony, nawet gdy coś nie biegło). Zero pozycji to `green` (dosłownie AD-22; wpis 17 zawsze dodaje pozycje L5).
+- `runId` = czas startu UTC i 6 hex. Wiek do retencji pochodzi z nazwy, nie z dat plików: zapis do starego katalogu nie odmładza go, a test używa fałszywego zegara. Nazwa spoza wzoru (np. `tree`) nigdy nie znika. Granica: dokładnie 90 dni zostaje.
+- Retencja biegnie po utworzeniu katalogu tego biegu, aby jej wynik był w `run.jsonl`.
+- Para `trigger`/`scope` sprawdzana przed startem; zła para to błąd, nie bieg.
+- Pola `machine`: `computerName`, `board`, `model`. `sha` jest `null`, gdy `-Root` nie jest repo (tak w `-TestPipeline`); wpis 17 podaje SHA worktree biegu.
+- Błąd skryptu po starcie: `LIVE-RUN could-not-run none`, kod 2, aby Lead zawsze miał ostatnią linię do odczytu.
+
+Przykład `report.json`:
+
+```json
+{ "schemaVersion": 1, "runId": "20261213T101500Z-3fa9c1", "trigger": "epic", "scope": "epic-zywy-bieg-raz-na-epike",
+  "machine": { "computerName": "ALDER", "board": "B760 Pro RS/D4", "model": "B760 Pro RS/D4" }, "sha": null,
+  "startedAt": "2026-12-13T10:15:00.000Z", "endedAt": "2026-12-13T10:15:04.120Z", "verdict": "green",
+  "items": [ { "id": "check-fake-a#5", "mapStatus": "live-only", "result": "excluded", "reason": "DW-1", "evidence": "tools/check-fake-a.ps1: STEP 5 FAIL (excluded DW-1)" } ] }
+```
+
+## Verification
+
+Etap weryfikacji wyłączony i żywe checki wyłączone: dev zapisuje tu każde polecenie (polecenie, kod wyjścia, commit), na maszynie zidentyfikowanej jak w AGENTS.md. Pełne biegi testów: log `%TEMP%\mediastation-briefs\6.8-dev-test-<k>.log` i nazwa każdego czerwonego testu.
+
+**Commands:**
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` i `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest` -- expected: kod 0, `SELFTEST PASS: <n> cases` w obu (n > 64), każdy nowy przypadek `CASE PASS`.
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest -BreakRule verdict`, to samo z `retention` i `report` -- expected: kod 1 i `CASE FAIL verdict-one-could-not-run`, `CASE FAIL retention-selects-older-than-90-days`, `CASE FAIL report-has-all-ad22-fields`.
+- `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan` -- expected: kod 0, linia `PLAN invocations=...` jak na `master`.
+- `pwsh -NoProfile -File tools/live-run.ps1` -- expected: kod 2, `built by entry 17`.
+- `Get-ChildItem "$env:LOCALAPPDATA\MediaStation\live-runs" -Force -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name` przed self-testami i `dotnet test` oraz po nich -- expected: ta sama lista (albo brak folderu w obu).
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- expected: kod 0, `failed 0`; log `6.8-dev-test-<k>.log`.
+- `tools/run-gates.ps1 -Ref 6.8` w tle, limit 45 min lub więcej, czekanie na koniec w tej samej turze -- expected: `GATE PASS`, `DOTNET ... failed=0`, `RUNNER selftest ... failed=0`, `MAP covered=<a> live-only=<b> gap=0` z `a` >= 33.
+- Kontrola CRLF i ASCII nowych i zmienionych `tools/live-run*` oraz `git diff --stat` -- expected: bez gołego LF, bez bajtów > 127, tylko własne linie.
+
+**Live (not-applicable: live checks off):**
+- Prawdziwy bieg `tools/live-run.ps1` na prawdziwej mapie z raportem w `%LOCALAPPDATA%\MediaStation\live-runs` -- not-applicable, reason `live checks off` (także `verification stage off`; ścieżka bez przełączników i tak kończy się kodem 2 do wpisu 17).
+- Odczyt `report.json` przez Epic Leada po żywym biegu epiki -- not-applicable, reason `live checks off`.
+
+## Auto Run Result
+
+Plan 6.8 (bmad-build-auto, trasa `full`, attempt 1), 2026-12-13, ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), baza `44338724611bc8607586949a391821f02d6bd8b7`. Live checks off, verification stage off. Etap zatrzymany po planowaniu (`Halt after planning.`). Kod nie zmieniony.
