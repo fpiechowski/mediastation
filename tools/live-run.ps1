@@ -376,6 +376,11 @@ function Invoke-RuleCases {
     # The `excluded` of an invocation that did not fail the step, and the rank: excluded is worse than not-applicable and better than could-not-run.
     $exRank = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Run @($a, $b) -Excluded $excl)) -Lines @{ $a = @('STEP 5 NOT-APPLICABLE no-content'); $b = @('STEP 5 FAIL') }
     Add-LiveRunCase 'excluded-rank-above-not-applicable' (Test-FakeResult $exRank 'check-fake-a#5' 'excluded' $excl) (Format-FakeResults $exRank)
+    $exGap = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Status 'gap' -Run $a -Excluded $excl)) -Lines @{ $a = @('STEP 5 FAIL') }
+    Add-LiveRunCase 'excluded-on-gap-is-applied' ((Test-FakeResult $exGap 'check-fake-a#5' 'excluded' $excl) -and $exGap.ById['check-fake-a#5'].MapStatus -ceq 'gap') (Format-FakeResults $exGap)
+    # An item with no `run` takes the lines of its check as they are: the field is not applied there (a live-only item with no run is an error of the map that the map test reports).
+    $exNoRun = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#1' -Run $a), (New-FakeItem 'check-fake-a#5' -Excluded $excl)) -Lines @{ $a = @('STEP 1 PASS', 'STEP 5 FAIL') }
+    Add-LiveRunCase 'excluded-without-run-is-not-applied' (Test-FakeResult $exNoRun 'check-fake-a#5' 'fail') (Format-FakeResults $exNoRun)
 }
 
 function Invoke-ProcessCases {

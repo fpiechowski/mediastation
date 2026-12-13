@@ -118,7 +118,7 @@ function Get-MapItemExclusion {
     $none = { param([string]$Problem) return New-Object PSObject -Property ([ordered]@{ Dw = ''; Problem = $Problem }) }
     if ($null -eq $Item -or $null -eq $Item.PSObject.Properties['excluded']) { return (& $none '') }
     $dw = $Item.excluded
-    if ($dw -isnot [string] -or $dw -cnotmatch '^DW-\d+\z') { return (& $none 'excluded must be DW-<n>') }
+    if ($dw -isnot [string] -or $dw -cnotmatch '^DW-[0-9]+\z') { return (& $none 'excluded must be DW-<n>') }
     $status = $Item.PSObject.Properties['status']
     $id = $Item.PSObject.Properties['id']
     if ($null -eq $id -or $id.Value -isnot [string] -or $id.Value -cnotmatch '^check-[a-z0-9-]+#[0-9A-Za-z][0-9A-Za-z-]*\z' -or $null -eq $status -or ($status.Value -cne 'live-only' -and $status.Value -cne 'gap')) {

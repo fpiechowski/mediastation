@@ -318,7 +318,7 @@ function Get-StepsTableDifferences {
         $gotSteps = (@($got.Items) -join [string][char]31)
         $wantSteps = (@($row.steps) -join [string][char]31)
         $gotProblem = @($got.Problems).Count -gt 0
-        if ([bool]$got.Declared -ne $row.declared -or $gotSteps -cne $wantSteps -or $gotProblem -ne $row.problem) {
+        if ([bool]$got.Declared -ne $row.declared -or @($got.Items).Count -ne @($row.steps).Count -or $gotSteps -cne $wantSteps -or $gotProblem -ne $row.problem) {
             $found.Add(("row '{0}': declared {1} steps [{2}] problem {3}, expected declared {4} steps [{5}] problem {6}" -f $name, [bool]$got.Declared, (@($got.Items) -join ','), $gotProblem, $row.declared, (@($row.steps) -join ','), $row.problem))
         }
     }
@@ -1380,7 +1380,7 @@ function Invoke-SelfTest {
         @{ Name = 'steps-table-old-rule-is-red'; Kind = 'inline'; Run = {
                 $seen = @{}
                 foreach ($line in @(Get-StepsTableDifferences -Table (Read-StepsTable) -Reader { param($a) Get-OldEndBlockStepsDeclared -Ast $a })) { $seen[([regex]::Match($line, "^row '([^']+)'").Groups[1].Value)] = $true }
-                foreach ($row in 'begin-block', 'process-block', 'script-scope', 'typed') { if (-not $seen.ContainsKey($row)) { "the old reader (the end block, the exact text `$Steps) gives the same answer as the rule for the row '$row': the table does not see the rule that changed" } }
+                foreach ($row in 'begin-block', 'process-block', 'script-scope', 'global-scope', 'local-scope', 'typed', 'upper-case') { if (-not $seen.ContainsKey($row)) { "the old reader (the end block, the exact text `$Steps) gives the same answer as the rule for the row '$row': the table does not see the rule that changed" } }
             } }
         @{ Name = 'no-status'; Text = 'the item has no status'; Kind = 'copy'; Change = { param($m) [void](& $itemOf $m 'check-release-package#2').PSObject.Properties.Remove('status') }; Code = 1; Fail = @('check-release-package#2') }
         @{ Name = 'bad-status'; Text = 'the status must be covered, live-only or gap'; Kind = 'copy'; Change = { param($m) (& $itemOf $m 'check-release-package#2').status = 'done' }; Code = 1; Fail = @('check-release-package#2') }

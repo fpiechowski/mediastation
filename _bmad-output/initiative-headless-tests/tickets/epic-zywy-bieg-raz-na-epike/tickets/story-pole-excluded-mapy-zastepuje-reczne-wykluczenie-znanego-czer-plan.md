@@ -3,14 +3,18 @@ title: 'Pole excluded mapy zastępuje ręczne wykluczenie znanego czerwonego kro
 type: feature
 ticket: '7'
 created: '2026-12-13'
-status: ready-for-dev
+status: in-review
 baseline_revision: '8cd48c0b3f518341e0987dfb36604ea6ff9a7707'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran:
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -106,9 +110,51 @@ Skrypt biegu: pozycja `live-only` z `run` A i `excluded: "DW-94"`, linie wywoła
 
 ## Implementation Notes
 
+Dev 6.7 (attempt 1), 2026-12-13, ALDER (B760 Pro RS/D4, Windows 11 Home); gałąź `worktree/frozen-owl`, baza `8cd48c0b` (`git merge-base --is-ancestor`: kod 0). Live checks off, verification stage off.
+
+- **Recheck mapy na bazie** (`tools/coverage-map.json`, gałąź): `excluded` 0 pozycji; `needsPerson` 5 pozycji, wszystkie `live-only` kroki checków (`check-browserhost-cdp-reset#3`, `check-netflix-preflight#sound`, `check-home-s10#s10-edge`, `#s10-moonlight`, `#s10-desktop`); mapa bez zmian, `repo-copy` testu mapy przechodzi z nową regułą.
+- `tools/check-netflix-dpad/verdict.ps1`: `Get-MapItemExclusion -Item` (czysta; `Dw`, `Problem`): brak pola → `''`; wartość nie `DW-[0-9]+` → `excluded must be DW-<n>`; `id` nie `check-...#krok` albo `status` poza `live-only`/`gap` → `excluded is allowed only for a live-only or gap item of a check step`. `Get-MapExclusions` woła ją po regule numerowanego kroku `$Steps`, więc kolejność problemów istniejących przypadków bez zmian. Strażnik pliku nazywa oba skrypty (`check-netflix-dpad.ps1` i `live-run.ps1`); `check-dpad-verdict.ps1` zna wyjątek tego jednego pliku (`$guardEndingOf`).
+- `tools/live-run/plan.ps1`: ranga `fail` 4 > `could-not-run` 3 > `excluded` 2 > `not-applicable` 1 > `pass` 0. `ConvertTo-LiveRunExcluded`: tylko czysta linia `FAIL` (stan `line`, wynik `fail`, bez powodu) wywołania z `run` pozycji daje `excluded` z powodem `DW-<n>` i dowodem `<dowód> (excluded DW-<n>)`; `fail` z powodem (`no-reason`, `bad-step-line`, `not-selected`, `bad-run`) zostaje `fail`. Gałąź bez `run` bez mapowania. `-BreakRule excluded` wyłącza mapowanie. `Get-MapItemExclusion` jest wołana raz na pozycję.
+- `tools/live-run.ps1`: dot-source `check-netflix-dpad\verdict.ps1` po `plan.ps1`; `ValidateSet` z `excluded`; pomoc; `New-FakeItem -Excluded`; 13 nowych przypadków (`excluded-fail-is-excluded`, `-missing-fail-is-fail`, `-pass-stays-pass`, `-other-results-stay`, `-check-errors-stay-fail`, `-on-covered-is-not-applied`, `-bad-dw-is-not-applied`, `-with-needs-person`, `-list-worst`, `-rank-above-not-applicable`, `-on-gap-is-applied`, `-without-run-is-not-applied`, `break-rule-excluded-is-red`). `-ShowPlan` na prawdziwej mapie: `PLAN invocations=32 run=31 skip=1 bad=0` (bez zmiany).
+- `tools/test-coverage-map.ps1`: w `Get-ItemProblems` reguła statusu dla `excluded` i `needsPerson` (tylko przy ważnym `status`, tekst z I/O Matrix) i reguła numerowanego kroku dla `check-netflix-dpad` (tabela `$checksThatReadExcluded`, jak tabela osk z 6.5); nowy rodzaj przypadku `inline`; `Read-StepsTable`, `Get-StepsTableDifferences`, `Get-OldEndBlockStepsDeclared`; 13 nowych przypadków (`excluded-on-covered`, `-on-desktop-class`, `-on-desktop-case`, `-on-gap`, `needs-person-on-covered`, `-on-desktop-class`, `-on-gap`, `excluded-dpad-not-numbered`, `-dpad-numbered`, `-other-check-not-numbered`, `steps-table`, `steps-table-old-rule-is-red`). Liczba przypadków 176 (przed zmianą 163; `MinimumCases` 142 bez zmiany).
+- `tools/check-dpad-verdict.ps1`: `Read-StepsDeclaration` (reguła `Read-TopLevelList`, bez `[scriptblock]::Create`; Set-Variable zostaje, bo strażnik testu mapy zabrania przypisania `$Steps`); `extract` kończy się `exit 1` bez dobrej deklaracji; przypadki `steps-table`, `steps-table-old-rule-is-red`, `map-exclusions: covered`, `map-exclusions: desktop`, `map-exclusions: gap`, `map-item-exclusion` (14 wierszy); `Get-MapItemExclusion` na liście funkcji z AST.
+- `tools/fixtures/steps-declarations.json`: 33 wiersze (`declared`, `steps`, `problem`); stara reguła (tylko EndBlock i dokładny tekst `$Steps`) różni się od tabeli w `begin-block`, `process-block`, `script-scope`, `global-scope`, `local-scope`, `typed`, `upper-case` (sprawdza `steps-table-old-rule-is-red` w obu skryptach).
+- `tools/coverage-map.schema.md`: wiersze `excluded` i `needsPerson`, ranga listy `run`, akapit o czytnikach `$Steps`.
+- **Mutacje** (jedna linia, ręcznie, cofnięte; stan pliku po każdej sprawdzony `git diff --stat`): (1) `Read-TopLevelList` bez `BeginBlock` (`@($Ast.ProcessBlock, $Ast.EndBlock)`): `tools/test-coverage-map.ps1 -SelfTest` kod 1, `FAIL steps-table` (wiersze `begin-block` i `two-assignments-in-two-blocks`); (2) `Read-StepsDeclaration` bez prefiksu `script:` w wzorcu nazwy: `tools/check-dpad-verdict.ps1` kod 1, `CASE FAIL steps-table`. (3) `-BreakRule excluded`: kod 1, `CASE FAIL excluded-fail-is-excluded`.
+- **Przegląd** (thorough, 4 soczewki): 24 uwagi, 0 `high`/`medium`; poprawki: wiersze tabeli (kształty rzeczywiste), porównanie liczby elementów, 7 wierszy dowodu starej reguły, przypadki `excluded-on-gap-is-applied` i `excluded-without-run-is-not-applied`, `[0-9]` w `Get-MapItemExclusion`, komunikat `extract`, zdanie w schemacie o wykluczeniu na wszystkie wywołania `run`. Odroczone: brak.
+- Decyzje (auto): bez nowych poza planem (Design Notes). `needsPerson` w skrypcie biegu bez zmian (wygrywa z `excluded`).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-13 — Review pass
+- verdicts: 24 findings — high 0, medium 0, low 21, false 3, maybe-false 0 (Blind Hunter 12, Edge Case Hunter 8, Verification Gap 0, Intent Alignment 4 divergences; the intent audit is descriptive, its four divergences are graded here)
+- findings:
+  - `[low]` `[reject]` Blind 1: reguła `excluded` w trzech miejscach (`Get-MapItemExclusion`, kopia w teście mapy, tabela dpad) może się rozjechać — kopia w teście mapy jest decyzją planu (test mapy niczego nie importuje, jak tabela osk z 6.5), a poprawka (test porównujący trzy kopie) to nowa zależność między plikami; przypadki `excluded-*` testu mapy i `map-item-exclusion` pilnują tych samych wierszy.
+  - `[low]` `[reject]` Blind 2: skrypt biegu zależy od pliku `verdict.ps1` jednego checku — decyzja (auto) planu w Design Notes (odrzucone: funkcja w module i dot-source `plan.ps1` z `verdict.ps1`); strażnik pliku i test `split-files` mówią o obu skryptach.
+  - `[low]` `[patch]` Blind 3 (ta sama przyczyna: Edge 2): dwie kopie `Get-StepsTableDifferences` sprawdzają różne rzeczy — kopia testu mapy sprawdza kształt tabeli, a kopia `check-dpad-verdict` nie; skutek jest realny tylko dla źle zbudowanej tabeli (zgłasza ją test mapy w bramce). Poprawka: obie kopie porównują też liczbę elementów `steps` (zob. Edge 3). Pełny kształt tabeli zostaje w teście mapy.
+  - `[low]` `[reject]` Blind 4 (ta sama przyczyna: Edge 4): `Read-StepsDeclaration` bierze przypisanie złożone (`$Steps += ...`) jako deklarację — to ta sama reguła co `Read-TopLevelList` (każdy operator przypisania), a ticket każe mieć jedną regułę, nie ją zmieniać; strażnik testu mapy zgłasza inne przypisania `Steps` poza deklaracją.
+  - `[low]` `[patch]` Blind 5: tabela nie ma kształtów rzeczywistych (lista w wielu liniach, `;`, komentarz, `$Steps = '1','2'`, rzutowanie po prawej, lista zagnieżdżona) — dopisane wiersze `multi-line`, `semicolon-statements`, `trailing-comment`, `list-without-array-operator`, `cast-on-the-right`, `nested-array` (wynik obu czytników sprawdzony przebiegiem).
+  - `[low]` `[patch]` Blind 6: dowód „stara reguła czerwona” sprawdzał 4 z 7 wierszy z komentarza tabeli — oba skrypty sprawdzają teraz 7 (`begin-block`, `process-block`, `script-scope`, `global-scope`, `local-scope`, `typed`, `upper-case`).
+  - `[low]` `[reject]` Blind 7: `map-exclusions: desktop` sprawdza filtr id, nie regułę — regułę dla `desktop:` mają wiersze `map-item-exclusion` i przypadki `excluded-on-desktop-*` testu mapy; przypadek z planu zostaje jako dowód, że `Get-MapExclusions` takiej pozycji nie czyta.
+  - `[low]` `[patch]` Blind 8: `excluded` to nowy wynik, a żaden odbiorca (raport, linia `LIVE-RUN`, podsumowanie) go nie zna, i brak przypadku `gap` z `excluded` w skrypcie biegu — odbiorcy to wpis 8 epiki (Boundaries planu: „Bez pracy wpisów 8, 11-17”), a ranga i zdanie dla Winstona są w Design Notes i w Open handoffu; dopisany przypadek `excluded-on-gap-is-applied`.
+  - `[low]` `[patch]` Blind 9: wykluczenie jest na krok we wszystkich wywołaniach `run`, więc nowy błąd tego samego kroku jest ukryty do zamknięcia wpisu — własność z DW-439 i z `excluded-list-worst`; poprawka to zdanie w schemacie (dopisane w wierszu `excluded`).
+  - `[false]` `[reject]` Blind 10: nowa reguła `needsPerson` może zaczerwienić prawdziwą mapę — `repo-copy` testu mapy (prawdziwa mapa) i pięć pozycji `needsPerson` (wszystkie `live-only` kroki checków) przechodzą; `$Matches[1]` i `[2]` to grupy `$checkItemPattern` zdefiniowanego obok.
+  - `[low]` `[reject]` Blind 11: tekst linii w schemacie różny od kodu i długie komórki — tekst schematu to `<check>` podstawiony nazwą checku (dla dpad zgodny); styl komórek tabeli schematu zostaje jak przy istniejących wierszach.
+  - `[low]` `[reject]` Blind 12: brak przypadku `excluded` nie-napis w skrypcie biegu — ta sama funkcja `Get-MapItemExclusion` ma wiersze `94` i `null` w `map-item-exclusion`; `New-FakeItem` nie buduje `null`.
+  - `[low]` `[reject]` Edge 1: źle zbudowana tabela w `check-dpad-verdict` (brak pola, zły typ) — tabela jest danymi repozytorium i jej kształt sprawdza `steps-table` testu mapy w bramce; błąd głośny, nie cichy.
+  - `[low]` `[patch]` Edge 2: kopie `Get-StepsTableDifferences` sprawdzają różne rzeczy — ta sama przyczyna i ta sama poprawka co Blind 3 (liczba elementów `steps` w obu kopiach).
+  - `[low]` `[reject]` Edge 4: złożone przypisanie `$Steps +=` jako deklaracja — ta sama przyczyna i ta sama odmowa co Blind 4.
+  - `[low]` `[patch]` Edge 3: wiersz `empty-id` (`steps: [""]`) i wynik `[]` dają ten sam tekst po `-join` — oba skrypty porównują teraz też liczbę elementów.
+  - `[low]` `[patch]` Edge 5: komunikat `extract` bez deklaracji kończył się pustym powodem — dopisany tekst „no assignment of $Steps in the begin, process or end block”.
+  - `[low]` `[patch]` Edge 6: `\d` w `Get-MapItemExclusion` przyjmuje cyfry spoza ASCII, a test mapy `[0-9]` — zmienione na `[0-9]` (reguła pozycji; `Get-MapExclusions` nie zmieniona w części numerowanego kroku, istniejący `\d`).
+  - `[low]` `[patch]` Edge 7: brak przypadku pozycji z `excluded` bez `run` — dopisany `excluded-without-run-is-not-applied`.
+  - `[false]` `[reject]` Edge 8: w diffie nie ma `deferred-work.md` — diff wyklucza `_bmad-output` (wpisy DW to zadanie planu, robione po przeglądzie; zob. Auto Run Result).
+  - `[false]` `[reject]` Intent 3 (d, b): `deferred-work.md` poza diffem — jak Edge 8.
+  - `[low]` `[reject]` Intent 3 (b): kopia reguły w teście mapy nie jest porównywana z funkcją wspólną — jak Blind 1.
+  - `[low]` `[reject]` Intent 3 (b): czytniki `$Steps` są porównywane z tabelą, nie ze sobą — tak ma działać „jedna tabela przypadków” (jak 4.21); każdy wiersz ma wynik oczekiwany, więc rozjazd jest czerwony w wierszu, który go widzi (zob. Blind 5).
+  - `[low]` `[reject]` Intent 3 (c): reguła „tylko numerowany krok” dla `check-netflix-dpad` wykracza poza zdanie (c) — decyzja (auto) planu w Design Notes („Różnica numerowany krok”: ta sama reguła co `Get-MapExclusions`).
 
 ## Design Notes
 

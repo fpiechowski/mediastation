@@ -238,7 +238,7 @@ $parsedFiles = @((Get-SplitFiles -MainPath $scriptPath -Dir $dpadDir).files | Wh
 # The pure rules and the recording path, from the script and its files (verdict.ps1 holds the rules): each has exactly one definition in them together.
 # `$Steps` comes from the literal at the top level of the script, as the module's Get-StepLineProblems wants it.
 $stepsDeclaration = Read-StepsDeclaration -Ast $ast
-if (-not $stepsDeclaration.Declared) { Write-CaseResult -Name 'extract' -Result FAIL -Detail "the top level of check-netflix-dpad.ps1 has no good declaration of `$Steps: $(@($stepsDeclaration.Problems) -join '; ')" -Ledger $caseLedger; exit 1 }
+if (-not $stepsDeclaration.Declared) { Write-CaseResult -Name 'extract' -Result FAIL -Detail "the top level of check-netflix-dpad.ps1 has no good declaration of `$Steps: $(if (@($stepsDeclaration.Problems).Count -gt 0) { @($stepsDeclaration.Problems) -join '; ' } else { 'no assignment of $Steps in the begin, process or end block' })" -Ledger $caseLedger; exit 1 }
 $dpadStepList = @($stepsDeclaration.Items)
 # Set-Variable, not an assignment: tools/test-coverage-map.ps1 (strict mode, ticket 3.22) lets a pure check (a row of $pureCheckTable in tools/run-gates.ps1) use Set-Variable
 # but not assign `$Steps` at the top level, because it wants a map item for each step of such an assignment, and this self-test has no steps of its own.
@@ -453,7 +453,7 @@ function Get-StepsTableDifferences {
         if ($errors.Count -gt 0) { $found.Add("row '$($row.name)': the script does not parse"); continue }
         $got = & $Reader $rowAst
         $gotProblem = @($got.Problems).Count -gt 0
-        if ([bool]$got.Declared -ne [bool]$row.declared -or (@($got.Items) -join [string][char]31) -cne (@($row.steps) -join [string][char]31) -or $gotProblem -ne [bool]$row.problem) {
+        if ([bool]$got.Declared -ne [bool]$row.declared -or @($got.Items).Count -ne @($row.steps).Count -or (@($got.Items) -join [string][char]31) -cne (@($row.steps) -join [string][char]31) -or $gotProblem -ne [bool]$row.problem) {
             $found.Add(("row '{0}': declared {1} steps [{2}] problem {3}, expected declared {4} steps [{5}] problem {6}" -f $row.name, [bool]$got.Declared, (@($got.Items) -join ','), $gotProblem, $row.declared, (@($row.steps) -join ','), $row.problem))
         }
     }
@@ -469,7 +469,7 @@ $oldDifferences = @(Get-StepsTableDifferences -Table $stepsTable -Reader {
         $old = @($a.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -ceq '$Steps' })
         [pscustomobject]@{ Declared = ($old.Count -eq 1); Items = @(); Problems = @() }
     })
-$oldMissing = @('begin-block', 'process-block', 'script-scope', 'typed') | Where-Object { $name = $_; @($oldDifferences | Where-Object { $_.StartsWith("row '$name':", [StringComparison]::Ordinal) }).Count -eq 0 }
+$oldMissing = @('begin-block', 'process-block', 'script-scope', 'global-scope', 'local-scope', 'typed', 'upper-case') | Where-Object { $name = $_; @($oldDifferences | Where-Object { $_.StartsWith("row '$name':", [StringComparison]::Ordinal) }).Count -eq 0 }
 Report -Name 'steps-table-old-rule-is-red' -Ok (@($oldMissing).Count -eq 0) -Detail ('the old reader gives the same answer as the rule for the rows: ' + (@($oldMissing) -join ', '))
 
 # The start statements of the script (ticket 3.16) read the map from a file, make `$mapExcluded` of its entries, and stop on a problem with a `map: ...` line and exit 1;
