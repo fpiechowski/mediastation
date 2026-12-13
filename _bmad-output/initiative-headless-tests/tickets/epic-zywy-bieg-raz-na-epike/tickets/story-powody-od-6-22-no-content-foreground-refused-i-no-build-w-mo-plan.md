@@ -22,7 +22,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-6.23-1: reasons from gap texts (dpad 14 and 15, pause 9c2) and the no-hit branches of action and reload have no test on the real texts of their producers.
+      DW-500: reasons from gap texts (dpad 14 and 15, pause 9c2) and the no-hit branches of action and reload have no test on the real texts of their producers.
     evidence: |-
       Get-PartialStepReason and Get-BrowseTitleResult match free text; their cases use hand-typed samples, and action and reload have no -SelfTest. A reworded producer text turns NOT-APPLICABLE no-content into FAIL. Review found one real case (fractional seconds in the intro gap), fixed in this ticket.
     location: >-
@@ -131,7 +131,7 @@ deferred:
 
 Etap dev (bmad-build-auto, trasa `full`), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-13, baza `242fe9d5` (`git merge-base --is-ancestor 242fe9d5 HEAD`: exit 0). Logi w `%TEMP%\mediastation-briefs\`.
 
-**Commity:** C1 `0b35831c` (moduł i jego przypadki), C2 `b0449e4e` (pause, playback, screens, dpad, dpad-verdict, audio-tiles, smoke), C3 `2e7e37d3` (osk i `check-run-entries`), C4 `1a8fd926` (browserhost, e2e, cdp-reset, foreground-report, native-tracer, hotfix-driver, supervise, moonlight-return, moonlight-host, home-s10, reguła `reason-stop-wiring`), C5 `c59f1e69` (schemat, DW-495..499), poprawki przeglądu `74cf90ac` (z dziennikiem triage i `DW-NEW-6.23-1`).
+**Commity:** C1 `0b35831c` (moduł i jego przypadki), C2 `b0449e4e` (pause, playback, screens, dpad, dpad-verdict, audio-tiles, smoke), C3 `2e7e37d3` (osk i `check-run-entries`), C4 `1a8fd926` (browserhost, e2e, cdp-reset, foreground-report, native-tracer, hotfix-driver, supervise, moonlight-return, moonlight-host, home-s10, reguła `reason-stop-wiring`), C5 `c59f1e69` (schemat, DW-495..499), poprawki przeglądu `74cf90ac` (z dziennikiem triage i `DW-500`).
 
 **Decyzje przy budowie (auto):**
 - `Get-StepReasonResult` w module daje wynik powodu; wynik par w checkach z słownikiem przechodzi jako łańcuch `WYNIK:powód` (np. `NOT-APPLICABLE:no-content`), bo reguła `stop-reason-copies` zabrania kopii wierszy `Get-StopReason` w checkach.
@@ -202,7 +202,7 @@ Mutacje reguł AST w samym module (`reason-stop-wiring-rule` R1-R5, `result-stri
   - `[false]` `[reject]` B7a `no moonlight entry ...` is a missing setting, not hardware — the plan decision (2026-12-13 (auto), Design Notes) maps it to `no-hardware:moonlight-client`; the kind list is free.
   - `[false]` `[reject]` B7b every exception of `Start-Elevated` becomes needs-person — the code in that `try` is only the elevation call; the plan maps the refusal to needs-person.
   - `[false]` `[reject]` B7c `another title than step 2` (DW-169, DW-183) becomes no-content — the plan decided (Design Notes, pause 9c2: gaps `other title` and `no preview` are no-content); a product regression of this kind is not a gap of content but the plan chose to read it as the account's content.
-  - `[medium]` `[defer]` B8 gap-text matching (`Get-PartialStepReason`, `Get-BrowseTitleResult`) tested only on hand-typed samples — DW-NEW-6.23-1 (same item as V4).
+  - `[medium]` `[defer]` B8 gap-text matching (`Get-PartialStepReason`, `Get-BrowseTitleResult`) tested only on hand-typed samples — DW-500 (same item as V4).
   - `[low]` `[patch]` B9 `reason-stop-wiring` reads only some stops — patched: R7 now also pins `elevation refused` → needs-person and the process-count stop → busy, with mutations R4 and R5 on `check-browserhost-cdp-reset.ps1`; stops with text in a variable stay out of scope (DW-498).
   - `[false]` `[reject]` B10 architecture document not in the diff — AD-22 "Powody od 6.22" of 2026-12-13 is already in `architecture-mediastation.md` (line 1257 names `foreground-refused`); the decision owner recorded it.
   - `[low]` `[patch]` B11a DW-495 Update repeats F4 and F5 — patched: the sentence now reads "stopy F1, F4, F5 i M1 oraz części 6c, F4 i F5".
@@ -217,13 +217,13 @@ Mutacje reguł AST w samym module (`reason-stop-wiring-rule` R1-R5, `result-stri
   - `[medium]` `[patch]` V1 playback and screens assignments `$stepResults[<id>] = 'RESULT:reason'` have no test; a bare result or a bad pair crashes a live run — patched: new rule `result-string-wiring` (`Get-ResultStringProblems`) with mutations S1 to S3 (`result-string-wiring-rule`).
   - `[low]` `[patch]` V2 `-Restore` split of NoHost and NoClient untested — same root cause as B5, patched.
   - `[medium]` `[patch]` V3 cdp-reset `busy` and `needs-person` stops not covered — same root cause as B9, patched (R4, R5 on the real file).
-  - `[medium]` `[defer]` V4 reason regexes of dpad 14, 15 and pause 9c2 checked only on hand-typed copies — DW-NEW-6.23-1.
-  - `[medium]` `[defer]` V5 the no-hit branches of action and reload (`FAIL`) have no test (LiveOnly checks) — DW-NEW-6.23-1.
+  - `[medium]` `[defer]` V4 reason regexes of dpad 14, 15 and pause 9c2 checked only on hand-typed copies — DW-500.
+  - `[medium]` `[defer]` V5 the no-hit branches of action and reload (`FAIL`) have no test (LiveOnly checks) — DW-500.
   - `[false]` `[reject]` O1 STEP FAIL beside a non-failing exit — same as B1.
   - `[low]` `[reject]` O2 the rows `elevation refused` and `expected one MediaStation process, found N.` have one producer that hard-codes the reason — the rows pin the text and result pair in the table (case `get-stop-reason-table`), and R7 now ties the producer to the reason; a second copy of the text in code is not removed because the plan keeps the stop texts.
   - `[low]` `[patch]` O3 audio-tiles indentation — same as B11b.
 - patches applied: B5/V2, B6/E3, B9/E5/V3, B11a, B11b/O3, E1, V1. Verification after the patches is in Implementation Notes.
-- deferred: B8/V4/V5 (DW-NEW-6.23-1, new; in the `deferred` list of the front matter). B3 belongs to DW-497 (existing entry, Update written in C5), so the list holds only the new entry, as the project rule says.
+- deferred: B8/V4/V5 (DW-500, new; in the `deferred` list of the front matter). B3 belongs to DW-497 (existing entry, Update written in C5), so the list holds only the new entry, as the project rule says.
 ## Independent review
 
 Przegląd niezależny (`bmad-review`, pełny: soczewki adversarial, edge-case-hunter, verification-gap; claims: ten plan tylko dla edge-case-hunter), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`, Windows 11 Home), 2026-12-13. Baza `242fe9d5` (`git merge-base --is-ancestor 242fe9d5 HEAD`: exit 0), diff `242fe9d5..620b448e` bez `_bmad-output` (`%TEMP%\mediastation-briefs\6.23-review-diff.patch`). Wzorzec: AD-22, „Powody od 6.22”. Sekcja przeglądu etapu dev i ryzyko z `## Auto Run Result` nie były wejściem.
@@ -246,14 +246,14 @@ Patch:
 - `[patch]` E10 (zapis): `check-moonlight-host.ps1:1455` zmienił `throw` (exit 1, bez `VERDICT`) na `Stop-CouldNotRun ... -StepReason 'no-build'` (exit 2, `VERDICT could not run: MediaStation.exe not found`). Implementation Notes nazwały tylko home-s10; to druga zmiana kodu wyjścia tego samego stopu. Zapisane tu, żeby Epic Lead mógł ją odwrócić.
 
 Defer (wpisy w `deferred-work.md` inicjatywy mediastation-mvp):
-- `[defer]` V1, V2 (teksty producentów kroku 14 i części 5b pause bez testu na prawdziwym tekście) → Update `DW-NEW-6.23-1` (ta sama luka).
-- `[defer]` A9 (inne braki wyjścia builda dają `FAIL`), A10 (moonlight-return i home-s10 sprawdzają sprzęt albo odmowę przed buildem) → `DW-NEW-6.23-2`. Plan, Never: stopy spoza tabeli zostają.
-- `[defer]` E2 (przewinięcie, które nie wyląduje, daje lukę intro), E5 (AD-22 wymienia F1 i M1 przy `foreground-refused`, a wyklucza okno, które podnosi produkt) → `DW-NEW-6.23-3`, pytanie do Winstona.
-- `[defer]` A5 (osk F5 `managed=false` z AD-8 to teraz `FAIL`), A7 (dpad 17, DW-113, `FAIL`) → `DW-NEW-6.23-4`, decyzja Epic Leada o `excluded` przed pierwszym biegiem z `live_run = true`.
-- `[defer]` A8a/E3 (każdy wyjątek `Start-Elevated` to `needs-person`; filtr Win32Exception 1223 wymaga prawdziwego UAC), A8b/c (kroki 4-6 po odmowie i mapa: tylko `#3` ma `needsPerson`) → `DW-NEW-6.23-5`.
+- `[defer]` V1, V2 (teksty producentów kroku 14 i części 5b pause bez testu na prawdziwym tekście) → Update `DW-500` (ta sama luka).
+- `[defer]` A9 (inne braki wyjścia builda dają `FAIL`), A10 (moonlight-return i home-s10 sprawdzają sprzęt albo odmowę przed buildem) → `DW-501`. Plan, Never: stopy spoza tabeli zostają.
+- `[defer]` E2 (przewinięcie, które nie wyląduje, daje lukę intro), E5 (AD-22 wymienia F1 i M1 przy `foreground-refused`, a wyklucza okno, które podnosi produkt) → `DW-502`, pytanie do Winstona.
+- `[defer]` A5 (osk F5 `managed=false` z AD-8 to teraz `FAIL`), A7 (dpad 17, DW-113, `FAIL`) → `DW-503`, decyzja Epic Leada o `excluded` przed pierwszym biegiem z `live_run = true`.
+- `[defer]` A8a/E3 (każdy wyjątek `Start-Elevated` to `needs-person`; filtr Win32Exception 1223 wymaga prawdziwego UAC), A8b/c (kroki 4-6 po odmowie i mapa: tylko `#3` ma `needsPerson`) → `DW-504`.
 
 Reject:
-- `[reject]` A2 dpad 15 luka intro z okna skanu to `no-content`: AD-22 podaje „odcinek nie ma intro (luka przy `-EpisodePrompts`)” wprost jako `no-content`. Napięcie z regułą o upływie czasu jest w `DW-NEW-6.23-3`.
+- `[reject]` A2 dpad 15 luka intro z okna skanu to `no-content`: AD-22 podaje „odcinek nie ma intro (luka przy `-EpisodePrompts`)” wprost jako `no-content`. Napięcie z regułą o upływie czasu jest w `DW-502`.
 - `[reject]` A4 F4 i F5 `foreground-refused` z przekroczenia czasu: AD-22 wymienia F4 i F5 wprost.
 - `[reject]` A6/E12 `STEP FAIL` obok niezmienionego `VERDICT` i kodu wyjścia: plan, Always (kod wyjścia i `VERDICT` bez zmian, decyzja 6.2); to samo odrzucenie co B1 w Review Triage Log.
 - `[reject]` A14 (część `VERDICT`): tekst `VERDICT not applicable:` przy stopach `COULD-NOT-RUN`: plan, Always (tekst `VERDICT` bez zmian).
@@ -373,8 +373,8 @@ Etap dev (bmad-build-auto, trasa `full`, przegląd `thorough`), ran on ALDER (B7
 - **Wynik:** wszystkie zadania wykonane. Moduł ma trzy powody (`no-content`, `foreground-refused`, `no-build`), jedną tabelę „powód → wynik” (`Get-StepReasonResult`) i sprawdzenie pary w `Get-StepFieldProblems`; `Write-UnfinishedSteps` bierze wynik z tabeli; `Get-StopReason` ma nowe i zmienione wiersze. 29 checków przeszło na tabelę „tekst → para” (Design Notes). Reguły AST `reason-stop-wiring` i `result-string-wiring` (z mutacjami) pilnują stopów i łańcuchów `WYNIK:powód`. `coverage-map.schema.md` opisuje powody i regułę „jeden wynik na powód”.
 - **Pliki:** `tools/MediaStation.Checks.psm1` (tabela, para, `Get-StepReasonResult`, wiersze), `tools/check-checks-module.ps1` (przypadki, reguły R7 i R8), `tools/check-netflix-{pause,playback,screens,dpad}.ps1`, `tools/check-netflix-dpad/verdict.ps1`, `tools/check-dpad-verdict.ps1`, `tools/check-audio-tiles.ps1`, `tools/check-smoke.ps1`, `tools/check-osk-netflix.ps1` i `check-osk-netflix/{foreground,moonlight-ui}.ps1`, `tools/check-run-entries.ps1`, `tools/check-browserhost-{action,adopt,cdp-reset,e2e,errors,reconnect,reload,restart,tracer}.ps1`, `tools/check-foreground-report.ps1`, `tools/check-native-tracer.ps1`, `tools/check-hotfix-driver.ps1`, `tools/check-supervise.ps1`, `tools/check-moonlight-{return,host}.ps1`, `tools/check-home-s10.ps1`, `tools/coverage-map.schema.md`, `deferred-work.md`.
 - **Commity:** `0b35831c` (C1), `b0449e4e` (C2), `2e7e37d3` (C3), `1a8fd926` (C4), `c59f1e69` (C5), `74cf90ac` (poprawki przeglądu), potem ten plan.
-- **Przegląd:** 29 znalezisk — high 0, medium 9, low 12, false 8, maybe-false 0. Poprawki (patch): 7 wpisów po przyczynie (home-s10 `no-build` przed czekaniem na lock, ułamek sekundy w luce intro dpad 15, reguła `result-string-wiring` dla playback i screens, reguła R7 dla cdp-reset, funkcja `Get-RestoreSkipTargets`, wcięcie w audio-tiles, zdanie w DW-495): medium 4, low 3. Odroczone: DW-497 (istniejący, Update) i nowy `DW-NEW-6.23-1` (medium: teksty luk dpad 14 i 15, pause 9c2 i gałęzie „brak trafienia” action i reload bez testu na prawdziwych tekstach). Odrzucone z powodem w Review Triage Log: B1/E2/O1 (STEP `FAIL` obok niezmienionego `VERDICT` to wymóg AD-22 i planu), B2, B4, B7a-c (decyzje planu), B10 (AD-22 już w architekturze), B12, E4, E6 (zero procesów zostaje `FAIL` w planie), O2.
+- **Przegląd:** 29 znalezisk — high 0, medium 9, low 12, false 8, maybe-false 0. Poprawki (patch): 7 wpisów po przyczynie (home-s10 `no-build` przed czekaniem na lock, ułamek sekundy w luce intro dpad 15, reguła `result-string-wiring` dla playback i screens, reguła R7 dla cdp-reset, funkcja `Get-RestoreSkipTargets`, wcięcie w audio-tiles, zdanie w DW-495): medium 4, low 3. Odroczone: DW-497 (istniejący, Update) i nowy `DW-500` (medium: teksty luk dpad 14 i 15, pause 9c2 i gałęzie „brak trafienia” action i reload bez testu na prawdziwych tekstach). Odrzucone z powodem w Review Triage Log: B1/E2/O1 (STEP `FAIL` obok niezmienionego `VERDICT` to wymóg AD-22 i planu), B2, B4, B7a-c (decyzje planu), B10 (AD-22 już w architekturze), B12, E4, E6 (zero procesów zostaje `FAIL` w planie), O2.
 - **Follow-up review recommended: `true`.** Przegląd załatał cztery wpisy `medium` (próg to dwa): stop `no-build` home-s10 przed czekaniem na lock (kod wyjścia 2 zamiast 1), regex ułamka w luce intro, reguła `result-string-wiring`, reguła R7 dla cdp-reset. Niezweryfikowane ryzyko: żadna z tych zmian nie była uruchomiona na żywym koncie ani z prawdziwym UAC (live checks off); dowodem są przypadki, mutacje i bramka. Poprawione wpisy: medium 4, low 3.
 - **Weryfikacja:** Verification record w Implementation Notes (komendy, exit, commit). Moduł `-NoDesktop` pwsh i 5.1: 260 `CASE`, 0 `CASE FAIL` (baza 252). `run-all-check-selftests.ps1`: `SELFTESTS PASS` (476,5 s). Spis AST: 0 `NO-REASON` i 0 `BAD-PAIR` poza przypadkami ujemnymi modułu. Mutacje m1-m4 czerwone i cofnięte. Bramka raz na `74cf90ac`: `GATE PASS`, `DOTNET passed=6439 failed=0 skipped=0 desktopExcluded=110`, `RUNNER dotnet passed=3812 failed=0`, `MAP covered=33 live-only=252 gap=0`. Log: `%TEMP%\mediastation-briefs\6.23-dev-test-1.log`. Żywe sprawdzenia `not-applicable`, powód `live checks off`.
-- **DW:** zamknięte DW-495, DW-496, DW-499; DW-497 i DW-498 otwarte z Update; nowy `DW-NEW-6.23-1` (medium). Czerwonego z zewnątrz nie było.
+- **DW:** zamknięte DW-495, DW-496, DW-499; DW-497 i DW-498 otwarte z Update; nowy `DW-500` (medium). Czerwonego z zewnątrz nie było.
 - **Ryzyka:** kod wyjścia stopu `MediaStation.exe not found` w `check-home-s10.ps1` zmienił się z 1 na 2 (jak w innych checkach); gałęzie action 3 i reload 2 i 3 (`FAIL`) i ścieżki cdp-reset (`busy`, `needs-person`) nie mają testu biegu, tylko reguły AST.

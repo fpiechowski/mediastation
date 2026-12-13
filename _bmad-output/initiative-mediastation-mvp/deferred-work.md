@@ -5270,7 +5270,7 @@ owner: epic-zywy-bieg-raz-na-epike
 status: done 2026-12-13
 Update 2026-12-13 (auto), Dev (ticket 6.23), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): stopy `MediaStation.exe not found` dają `COULD-NOT-RUN no-build`, `msedge.exe not found` i `Edge is not installed` dają `NOT-APPLICABLE no-hardware:edge`, brak klienta Moonlight daje `NOT-APPLICABLE no-hardware:moonlight-client` (też home-s10 bez klienta i bez `-MoonlightHost`); cdp-reset: dwa procesy MediaStation dają `COULD-NOT-RUN busy`, odmowa UAC `NOT-APPLICABLE needs-person`; home-s10: odmowa `-InjectHome` nad edge daje `NOT-APPLICABLE needs-person`. Reguła `reason-stop-wiring` pilnuje tekstów stopów.
 
-### DW-NEW-6.23-1: Powody z tekstów luk (dpad 14 i 15, pause 9c2) i gałęzie „brak trafienia” w action i reload nie mają testu na prawdziwych tekstach producentów
+### DW-500: Powody z tekstów luk (dpad 14 i 15, pause 9c2) i gałęzie „brak trafienia” w action i reload nie mają testu na prawdziwych tekstach producentów
 origin: ticket 6.23 (Dev, step-04, przegląd: Blind Hunter, Edge Case Hunter, Verification Gap), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-netflix-dpad/verdict.ps1` (`Get-PartialStepReason`; teksty `$promptGaps.Add` w `steps-15-episode-prompts.ps1:158, 174, 202, 255` i `watchKeysNotApplicable` w `steps-14-watch-keys.ps1:236, 476`); `tools/check-netflix-pause.ps1` (`Get-BrowseTitleResult`, `Get-TitleLengthGap`, `Get-BrowseTitleGaps`); `tools/check-browserhost-action.ps1` (krok 3, `-not $minimizedHit`), `tools/check-browserhost-reload.ps1` (kroki 2 i 3)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powody-od-6-22-no-content-foreground-refused-i-no-build-w-mo-plan.md` (Review Triage Log)
@@ -5280,7 +5280,7 @@ owner: epic-zywy-bieg-raz-na-epike
 status: open
 update: 2026-12-13 (auto), przegląd niezależny 6.23 (soczewka verification-gap V1, V2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Ta sama luka dotyczy też tekstu przycisku R5 kroku 14 (`steps-14-watch-keys.ps1:476`; `check-watch-keys-prompt.ps1` ma prawdziwy `$r.notApplicable`, ale nie puszcza go przez `Get-PartialStepReason`) i powodu części 5b pause (`$barHomeStep.reason` przy `prompt -eq $true` przez `Get-BarHomeResult`). Przegląd zawęził regułę kroku 14 do pełnego tekstu R5 (otwarty prefiks `the player showed ` dawał `no-content` każdemu tekstowi tak zaczętemu) i dał luce `no preview <video> on /browse` wynik `FAIL` (pochodzi z `Wait-For -Seconds 10`, a AD-22 mówi, że `no-content` nie pochodzi z upływu czasu). Naprawa z `reason` bez zmian.
 
-### DW-NEW-6.23-2: Inne braki wyjścia builda niż `MediaStation.exe not found` dają `FAIL`, a preflight części checków sprawdza sprzęt przed buildem
+### DW-501: Inne braki wyjścia builda niż `MediaStation.exe not found` dają `FAIL`, a preflight części checków sprawdza sprzęt przed buildem
 origin: ticket 6.23 (Review, bmad-review: adversarial, edge-case-hunter, verification-gap), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: preflighty z `the publish has no ...`, `the install has no page\runtime.js` (pause, playback, screens, dpad, osk, browserhost, smoke), `dotnet publish failed` (smoke), `the built tools are missing.` i `... did not build.` (audio-tiles), `the stand-in did not build for M4` (moonlight-host), `dotnet not found: the stand-in app cannot be built` (native-tracer); kolejność preflightu `tools/check-moonlight-return.ps1:780-791` (klient Moonlight przed `MediaStation.exe`) i `tools/check-home-s10.ps1:1967-1972` (odmowa `-InjectHome` przed brakiem builda)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powody-od-6-22-no-content-foreground-refused-i-no-build-w-mo-plan.md` (Independent review)
@@ -5289,7 +5289,7 @@ reason: AD-22 definiuje `no-build` jako brak wyjścia builda, którego check pot
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.23-3: AD-22 do wyjaśnienia: `no-content` z okna skanu w dpad 15 i `foreground-refused` dla okien, które otwiera produkt (osk F1, M1)
+### DW-502: AD-22 do wyjaśnienia: `no-content` z okna skanu w dpad 15 i `foreground-refused` dla okien, które otwiera produkt (osk F1, M1)
 origin: ticket 6.23 (Review, bmad-review: adversarial, edge-case-hunter, verification-gap), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-netflix-dpad/steps-15-episode-prompts.ps1:193-203` (wynik `Wait-For` lądowania przewinięcia pominięty; luka `no intro button in the first N s`), `tools/check-netflix-dpad/verdict.ps1` (`Get-PartialStepReason`, krok 15); `tools/MediaStation.Checks.psm1` (wiersz `^(F1|F4|F5|M1): .*\(foreground lock\)`), `tools/check-osk-netflix/foreground.ps1:403`, `tools/check-osk-netflix/moonlight-ui.ps1:249`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powody-od-6-22-no-content-foreground-refused-i-no-build-w-mo-plan.md` (Independent review)
@@ -5298,7 +5298,7 @@ reason: (1) AD-22 podaje „odcinek nie ma intro (luka przy `-EpisodePrompts`)�
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.23-4: Znane czerwone kroki po 6.23 bez pola `excluded`: osk F5 (`managed=false`, AD-8) i dpad 17 (DW-113)
+### DW-503: Znane czerwone kroki po 6.23 bez pola `excluded`: osk F5 (`managed=false`, AD-8) i dpad 17 (DW-113)
 origin: ticket 6.23 (Review, bmad-review: adversarial, edge-case-hunter, verification-gap), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-osk-netflix/foreground.ps1:647-661` z `Get-OskStepResults` (część bez znacznika to `FAIL`), `tools/check-netflix-dpad/verdict.ps1` (krok 17), `tools/coverage-map.json` (pozycje `check-osk-netflix#F5`, `check-netflix-dpad#17`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powody-od-6-22-no-content-foreground-refused-i-no-build-w-mo-plan.md` (Independent review)
@@ -5307,7 +5307,7 @@ reason: 6.23 zamieniło `NOT-APPLICABLE busy` tych części na `FAIL` (AD-22: fa
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.23-5: `check-browserhost-cdp-reset`: każdy wyjątek `Start-Elevated` to `needs-person`, a kroki 4-6 po odmowie zamykają pozycje `live-only` jako `needs-person`
+### DW-504: `check-browserhost-cdp-reset`: każdy wyjątek `Start-Elevated` to `needs-person`, a kroki 4-6 po odmowie zamykają pozycje `live-only` jako `needs-person`
 origin: ticket 6.23 (Review, bmad-review: adversarial, edge-case-hunter, verification-gap), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-browserhost-cdp-reset.ps1:344-345` (`catch` wokół `Start-Elevated`), `tools/coverage-map.json` (pozycje `check-browserhost-cdp-reset#3` do `#6`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-powody-od-6-22-no-content-foreground-refused-i-no-build-w-mo-plan.md` (Independent review)
