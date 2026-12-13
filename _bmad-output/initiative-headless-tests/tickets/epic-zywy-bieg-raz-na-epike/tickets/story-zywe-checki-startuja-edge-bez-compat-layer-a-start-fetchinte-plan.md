@@ -109,6 +109,29 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev (bmad-build-auto, trasa `full`, próba 1), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-13, baza `8cd48c0b` (`git merge-base --is-ancestor 8cd48c0b HEAD`: exit 0). Powłoka agenta nie miała `__COMPAT_LAYER`.
+
+Commity: `866d57245786b935c198c51edc3dc292207223cf` (kod i 18 przypadków), `fe6f5d6f7889b343613591e74f8a262d7ebd6303` (poprawki z przeglądu, jeden przypadek więcej, dziennik przeglądu).
+
+Zmiany:
+- `tools/MediaStation.Checks.psm1`: `Select-SinglePageTarget`, `Get-CheckChildEnvironment`, `Start-CheckChildProcess` (eksportowane); `Start-CheckBrowser` startuje Edge przez `Start-CheckChildProcess`; skrypt interceptora używa `Select-SinglePageTarget` z parametrem `-TargetWaitSeconds` (`[ValidateRange(1, 10)]`, domyślnie 10) i rzuca `no single page target on port <n>: ...`.
+- `tools/check-shell-long-title.ps1:277`: start Edge przez `Start-CheckChildProcess`.
+- `tools/check-checks-module.ps1`: `$moved` (3 nazwy), nagłówek, 19 nowych przypadków: `check-child-environment-drops-compat-layer`, `check-child-start-drops-compat-layer`, `check-child-start-holds-no-caller-pipe`, `check-child-start-wiring`, `check-child-start-wiring-rule`, `select-single-page-target-*` (9 wierszy tabeli) i `select-single-page-target-from-json`, `fetch-interceptor-refuses-blank-and-a-service-page`, `fetch-interceptor-refuses-no-page`, `fetch-interceptor-takes-the-one-page`, `fetch-interceptor-waits-for-the-list-to-settle` (ostatni dodany po przeglądzie).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-476 (owner → `epic-zywy-bieg-raz-na-epike`, `done`), DW-467 `done`, DW-478 `done` (porównanie we wpisie), DW-475 Update (czwarta kopia reguły, `open`). DW-468 bez zmian.
+
+Decyzje (2026-12-13 (auto)):
+- Reguła AST `Get-ChildStartProblems` liczy tylko statyczne wywołania metody `Start` (np. `[System.Diagnostics.Process]::Start`). Plan mówił o „wywołaniu metody `Start`”, ale `tools/check-shell-long-title.ps1:252` ma `$listener.Start()` (serwer HTTP), który nie startuje procesu; reguła na całym pliku byłaby od razu czerwona.
+- Przypadki (a) stoją po `edge-start-holds-no-caller-pipe` (tam jest już `$edgeOnlyHost`), przypadki tabeli (b) po `select-cdp-page-target-from-json`, przypadki interceptora przed `Invoke-EdgeHeadlessCases`. Układ w pliku inny niż w Code Map, nazwy bez zmian.
+- Wiersz 3 macierzy (środowisko procesu) sprawdza, że wynik nie ma żadnej formy nazwy i ma tyle wpisów, ile wejście minus wpisy tej nazwy.
+- Plik `AGENTS.md` bez zmian (pułapka zostaje do wpisu 20); AD-19 nie ruszone.
+- Pierwszy bieg samotestów (`run-all-check-selftests.ps1`) padł tylko na `node --test`: `l3-mutation.test.mjs` nie znalazł `web/node_modules` (świeży worktree). Po `npm ci` i `npm run contracts` w `web/` bieg dał `SELFTESTS PASS`.
+
+Liczba linii `CASE` modułu (`-NoDesktop`): baza na `8cd48c0b` 263 (255 PASS, 8 SKIP), po zmianach 282 (274 PASS, 8 SKIP) w pwsh 7 i w 5.1, 0 FAIL.
+
+Mutacje (w tymczasowych worktree z commitu `866d5724`, drzewo gałęzi bez zmian): m1 -> `CASE FAIL check-child-start-wiring`; m2 -> `CASE FAIL check-child-environment-drops-compat-layer` i `check-child-start-drops-compat-layer`; m3 -> `CASE FAIL fetch-interceptor-refuses-blank-and-a-service-page`; m4 -> `CASE FAIL check-child-start-drops-compat-layer`. Logi: `%TEMP%\mediastation-briefs\6.9-dev-mutation-m1.log` ... `m4.log`.
+
+Czerwone testy w trakcie: pierwszy bieg `node --test` w samotestach (opis wyżej); żaden czerwony test po zmianach.
+
 ## Plan Change Log
 
 ## Review Triage Log
