@@ -10,7 +10,11 @@ route_source: pinned
 risk: high
 review: thorough
 review_source: pinned
-lenses_ran: []
+lenses_ran:
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -124,7 +128,7 @@ Dev 6.6 (bmad-build-auto, trasa `full`), 2026-12-13, ALDER (B760 Pro RS/D4, Wind
 
 **Pliki:**
 - `tools/live-run/plan.ps1` -- nowy, czyste funkcje (strażnik dot-source): `ConvertTo-LiveRunInvocation` (AST: jedna komenda, ścieżka `tools/<nazwa>.ps1`, stałe argumenty bez białych znaków i cudzysłowów; inaczej problem), `Get-LiveRunPlan`, `Get-LiveRunStepVerdict`, `Get-LiveRunWorst`, `Get-LiveRunItemResults`; `$script:LiveRunBrokenRule` wyłącza jedną regułę tylko dla przypadków ujemnych.
-- `tools/live-run.ps1` -- nowy: `-SelfTest` (46 przypadków), `-ShowPlan`, `-BreakRule`, `Invoke-LiveRunPlan` (szew `-Invoker`, domyślnie dziecko tej samej edycji), bez przełączników: kod 2.
+- `tools/live-run.ps1` -- nowy: `-SelfTest` (51 przypadków), `-ShowPlan`, `-BreakRule`, `Invoke-LiveRunPlan` (szew `-Invoker`, domyślnie dziecko tej samej edycji), bez przełączników: kod 2.
 - `tools/live-run.config.json` -- nowy, jeden wiersz: `-NonInteractive` dla `tools/check-netflix-preflight.ps1`.
 - `tools/run-all-check-selftests.ps1` -- `Get-SelfTestChecks` bierze po checkach plik `live-run.ps1` po nazwie (ta sama reguła AST, wspólna funkcja `Test-HasSelfTestSwitch`); `Get-SelfTestProblems`: plik bez przełącznika to linia `FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter`, `SELFTESTS FAIL` i kod 1, także z `-List`. Nagłówek dopisany.
 - `tools/check-checks-module.ps1` -- przypadki `selftest-runner-named-live-run` i `selftest-runner-named-live-run-no-switch`, `live-run` w `$mustList`, opis w nagłówku.
@@ -133,7 +137,7 @@ Dev 6.6 (bmad-build-auto, trasa `full`), 2026-12-13, ALDER (B760 Pro RS/D4, Wind
 **Decyzje (auto), 2026-12-13:**
 - `Get-StepFieldProblems` (nazwany w planie) nie jest eksportowany z modułu, a reguła `module-calls-exported` zabrania skryptom wołać nieeksportowanych funkcji. Skrypt woła więc eksportowane `Get-StepLineProblems -Lines @(<linia>) -Steps @(<krok>)`; pusty powód przy `NOT-APPLICABLE` i `COULD-NOT-RUN` skrypt rozpoznaje sam przed tym wywołaniem (to `fail no-reason`, nie `bad-step-line`), bo `Get-StepLineProblems` czyta tryb z modułu. Lista powodów i para „powód → wynik” zostają tylko w module; moduł bez zmian.
 - Linia kroku jest przypisana do kroku po drugim polu (`^STEP ([^ ]+)`); linia `STEP`, której nie da się przypisać do żadnego kroku, nie wpływa na pozycje.
-- Do planu wchodzi tylko pozycja `live-only` (pozycja `covered` z `run` jest oceniana, gdy jej wywołanie jest w planie dzięki pozycji `live-only`).
+- Do planu wchodzi pozycja `live-only` albo `gap` (zdanie ticketu; `gap` ma dziś 0 pozycji). Pozycja `covered` z `run` jest oceniana, gdy jej wywołanie jest w planie dzięki takiej pozycji.
 - `-ShowPlan` na prawdziwej mapie: `PLAN invocations=32 run=31 skip=1 bad=0`; to samo co liczby planu.
 - Argument z `run`, który ma białe znaki albo cudzysłów, albo jest listą (`a,b`), albo zmienną, to `bad-run` (bezpieczny kierunek; prawdziwa mapa ma 0 takich).
 
@@ -141,6 +145,50 @@ Dev 6.6 (bmad-build-auto, trasa `full`), 2026-12-13, ALDER (B760 Pro RS/D4, Wind
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-13 — Review pass
+- verdicts: 36 findings — high 0, medium 3, low 16, false 17, maybe-false 0
+- findings:
+  - Blind Hunter:
+    - `[low]` `[reject]` znany czerwony `check-netflix-dpad#15` zostaje w mapie, a wpis DW jest otwarty — mapy nie zmienia ten wpis (Never: `tools/coverage-map.json`); naprawa i właściciel są w `DW-NEW-6.6-1`, a bramka ma ten sam warunek (przed `live_run = true`)
+    - `[false]` `[reject]` lista przełączników w `DW-NEW-6.6-1` jest przypuszczeniem — treść jest wprost ze zdania ticketu (AD-22, „Krok trybu, który nie biegnie”) i wpis nazywa ją ryzykiem tego samego typu, nie listą błędów
+    - `[medium]` `[patch]` brak self-testu na prawdziwej mapie (bad=0 trzymało się tylko ręcznego `-ShowPlan`) — dopisany przypadek `plan-real-map-has-no-bad-run-and-no-unplanned-item` (0 `bad-run`, każda pozycja `live-only`/`gap` w planie, `desktop:*` poza planem); wspólna przyczyna z wierszem Verification Gap 1 i wierszem Intent Alignment 1
+    - `[low]` `[reject]` `Get-LiveRunDefaultInvoker` nie usuwa `__COMPAT_LAYER` — to szew używany dziś tylko z fałszywymi checkami; zmienna dotyczy Edge w żywym biegu (live checks off), a obejście jest do czasu DW-476; pierwszy żywy bieg buduje wpis 17 (zdanie w Open)
+    - `[low]` `[reject]` zmiana procesu (`bad-run`, `bad-step-line`) nie ma wpisu poza kodem — trafia do Open handoffu i do Implementation Notes (Epic Lead przekazuje Winstonowi); schemat mapy jest poza zakresem (Never)
+    - `[false]` `[reject]` `-List` miesza linie `FAIL` z nazwami — to jest wymóg ticketu („kod 1 także z -List”); jedyny konsument `-List` to ten runner i jego przypadki
+    - `[low]` `[patch]` wyszukiwanie wywołania w `Get-LiveRunItemResults` było bez rozróżniania wielkości liter (`@{}`), a plan jest porządkowy — słownik porządkowy, przypadek `item-results-keep-the-case-of-the-run-text`; wspólna przyczyna z Edge Case 1
+    - `[false]` `[reject]` ciche braki wyników (`covered` poza planem, krok bez `#`) — to wiersz „covered poza planem” I/O Matrix (brak wyniku; raport to wpis 8); id mapy zawsze ma `#` (test mapy)
+    - `[low]` `[patch]` SHA i liczba przypadków w wpisach DW — SHA wskazuje wcześniejszy commit, ale po łatkach kod się zmienił, więc przy Finalize wpisy dostają SHA ostatniego commitu kodu i liczbę przypadków `SELFTEST PASS` (51); wspólna przyczyna z Edge Case 9
+    - `[false]` `[reject]` duplikat faz `e2e` bez limitu kosztu — decyzja (auto) jest w tickecie („duplikat jest przyjęty na pierwsze biegi, czas zmierzy pierwszy bieg”)
+    - `[false]` `[reject]` komunikat kodu 2 i przypadek na jego treść — komunikat i kod 2 są w I/O Matrix („linia o tym, że żywy bieg buduje wpis 17; kod 2”)
+    - `[false]` `[reject]` koszt bramki niezmierzony — self-test trwa 6 s w 5.1 i w pwsh 7 (limit kroku `selftests` 25 min na wszystkie), czas jest w planie
+    - `[false]` `[reject]` pisownia ASCII nagłówków AD-22 w komentarzach — kod i komentarze są ASCII z reguły ticketu
+    - `[low]` `[reject]` brak przypadków wejścia (ścieżka z `\`, kodowanie wyjścia dziecka) — ścieżka z `\` jest `bad-run` (bezpieczny kierunek), a wyjście checków jest ASCII; poprawka to nowe gałęzie bez znanego przypadku
+  - Edge Case Hunter:
+    - `[low]` `[patch]` wyszukiwanie wywołania bez rozróżniania wielkości liter — jak wiersz Blind Hunter 7 (słownik porządkowy)
+    - `[low]` `[patch]` pusty element `add` albo wiersz bez `add` dopisałby pusty argument — pusty element jest pominięty, przypadek `extra-argument-empty-add-is-skipped`
+    - `[low]` `[reject]` wyjątek szwu przerwie cały bieg — domyślny szew woła proces z `ErrorActionPreference = Continue` i nie rzuca przy braku pliku; obsługa błędów biegu to wpis 17 (limit czasu, robota biegu)
+    - `[low]` `[patch]` mapa bez `items` albo z inną wersją schematu daje pusty plan i kod 0 — `Read-LiveRunMap` rzuca, przypadek `map-and-config-of-another-schema-are-refused`
+    - `[low]` `[reject]` pozycja `covered` z `needsPerson` poza planem dostaje wynik — wiersz I/O Matrix: pozycja `needsPerson` zawsze `not-applicable needs-person`; mapa nie ma takiej pozycji
+    - `[false]` `[reject]` uwagi „gap” a Implementation Notes — kod jest zgodny z opisem ticketu (`live-only` albo `gap`); notatka w planie była nieścisła, poprawka to edycja planu (Implementation Notes poprawione przy Finalize bez zmiany kodu)
+    - `[low]` `[reject]` linia `STEP  3 PASS` (dwie spacje) znika i daje `no-step-line` — `Write-StepResult` modułu nie wydrukuje takiej linii (rzuca), więc to błąd checku, który Lead i tak zobaczy jako `could-not-run`; poprawka to nowa gałąź dla niezgłoszonego przypadku
+    - `[false]` `[reject]` brak linii w jednym wywołaniu ukryty przez `PASS` w innym przy `covered` bez `run` — to wiersz „covered bez run” I/O Matrix („wynik najgorszy z linii tych wywołań”)
+    - `[low]` `[patch]` „46 przypadków” a skrypt drukuje inną liczbę — liczba w wpisach DW i w notatkach poprawiana przy Finalize na wydrukowaną (wspólna przyczyna z Blind Hunter 9)
+    - `[low]` `[reject]` pozycja `needsPerson` poza planem — to samo co wiersz Edge Case 5
+    - `[false]` `[reject]` `check-netflix-dpad#15` w prawdziwej mapie — zapisane w `DW-NEW-6.6-1` i w `deferred` planu
+  - Verification Gap:
+    - `[medium]` `[patch]` prawdziwa mapa nie biegnie przez parser i plan w żadnym teście — jak wiersz Blind Hunter 3 (przypadek na prawdziwej mapie)
+    - `[low]` `[patch]` odrzucenie innej wersji schematu configu nie ma przypadku — przypadek `map-and-config-of-another-schema-are-refused` (config schemaVersion 2 rzuca)
+    - `[false]` `[reject]` uwaga: `#15` pinuje reguła, nie wiersz prawdziwej mapy — śledzone w `DW-NEW-6.6-1`
+    - `[low]` `[reject]` uwaga: przypadek `selftest-runner-named-live-run` zależy od liczby checków fiksutry — taki sam wzorzec mają istniejące przypadki `selftest-runner-*`
+  - Intent Alignment Auditor:
+    - `[medium]` `[patch]` oczekiwanie ticketu żyje przy prawdziwej mapie, a przypadki ćwiczą tylko fałszywe — jak wiersz Blind Hunter 3
+    - `[false]` `[reject]` „bez ponowienia” trzyma się z konstrukcji (skrypt nie ma kodu ponowienia) — AD-21/AD-22 mówią właśnie, że skrypt nie ponawia; przypadek liczy wywołania (licznik 1)
+    - `[false]` `[reject]` wynik `sound` pochodzi z reguły `needsPerson` mapy, a nie z linii — wiersz I/O Matrix („kod wyjścia”): pozycja `needsPerson` zawsze `not-applicable needs-person`; fałszywy preflight drukuje też linię
+    - `[false]` `[reject]` wynik z linii (nie z tabeli powód → wynik w skrypcie) — plan: „Skrypt nie ma własnej kopii listy”, a para jest sprawdzana przez moduł (`Get-StepLineProblems`)
+    - `[false]` `[reject]` reguły ujemne przez `-BreakRule` w funkcjach produkcyjnych — wymóg planu (AC 3 i zadanie `-SelfTest`)
+    - `[false]` `[reject]` wykrycie `live-run` przez bramkę sprawdzane na fiksturach — AC 1 woła `-List` na prawdziwym `tools/` (przypadek `selftest-runner-real-tools`, `live-run` w `$mustList`) i `PASS live-run` w obu edycjach (bramka)
+    - `[false]` `[reject]` dodatki poza tekstem ticketu (`bad-run`, `bad-step-line`, parser stałych, `desktop:*`) — decyzja Ticket Leada 2026-12-13 (auto) i plan; trafiają do Open handoffu
 
 ## Design Notes
 

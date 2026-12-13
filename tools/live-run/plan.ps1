@@ -105,6 +105,7 @@ function Get-LiveRunPlan {
         foreach ($row in $ExtraArguments) {
             if ([string]$row.script -cne $entry.Script) { continue }
             foreach ($add in @($row.add)) {
+                if ([string]::IsNullOrWhiteSpace([string]$add)) { continue }
                 $name = (([string]$add) -split ':', 2)[0]
                 $present = @($arguments | Where-Object { (($_ -split ':', 2)[0]) -ieq $name }).Count -gt 0
                 if (-not $present) { $arguments.Add([string]$add) }
@@ -183,7 +184,8 @@ function Get-LiveRunItemResults {
     #   - an item with no `run` (a `covered` item): the worst of the lines of the invocations of its check (`tools/<check>.ps1`, the check of the id); a
     #     not-selected line is left out; with no line at all: could-not-run no-step-line. A check with no invocation in the plan: no result.
     param([object[]]$Items = @(), $Plan, [System.Collections.IDictionary]$Output)
-    $byKey = @{}
+    # Ordinal, like the plan: two texts that differ only in case are two invocations (a PowerShell hashtable would join them).
+    $byKey = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
     foreach ($invocation in $Plan.Invocations) { $byKey[$invocation.Key] = $invocation }
     $results = New-Object System.Collections.Generic.List[object]
     foreach ($item in $Items) {

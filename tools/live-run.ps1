@@ -77,6 +77,7 @@ function Read-LiveRunMap {
     # The items of the coverage map (tools/coverage-map.schema.md), in the order of the file.
     param([string]$Path)
     $map = [System.IO.File]::ReadAllText($Path) | ConvertFrom-Json
+    if ($map.schemaVersion -ne 1 -or $null -eq $map.items) { throw "live-run: $Path has schemaVersion '$($map.schemaVersion)' or no items, expected 1 and a list" }
     return @($map.items)
 }
 
@@ -249,6 +250,16 @@ function Invoke-RuleCases {
     $realRows = Read-LiveRunConfig -Path $script:ConfigPath
     $realPlan = Get-LiveRunPlan -Items @((New-FakeItem 'check-netflix-preflight#1' -Run $preflight)) -ExtraArguments $realRows
     Add-LiveRunCase 'extra-arguments-real-config-row-for-preflight' ($realPlan.Invocations[0].Arguments -ccontains '-NonInteractive') "arguments [$($realPlan.Invocations[0].Arguments -join ' ')]"
+    $emptyAddPlan = Get-LiveRunPlan -Items @((New-FakeItem 'check-netflix-preflight#1' -Run $preflight)) -ExtraArguments @([pscustomobject]@{ script = $preflight; add = @($null, '', '-NonInteractive') }, [pscustomobject]@{ script = $preflight })
+    Add-LiveRunCase 'extra-argument-empty-add-is-skipped' (($emptyAddPlan.Invocations[0].Arguments -join '|') -ceq '-NonInteractive') "arguments [$($emptyAddPlan.Invocations[0].Arguments -join '|')]"
+    $realItems = @(Read-LiveRunMap -Path $script:MapPath)
+    $realMapPlan = Get-LiveRunPlan -Items $realItems -ExtraArguments $realRows
+    $inRealPlan = @{}
+    foreach ($invocation in $realMapPlan.Invocations) { foreach ($id in $invocation.ItemIds) { $inRealPlan[$id] = $true } }
+    $notPlanned = @($realItems | Where-Object { ([string]$_.id).StartsWith('desktop:', [StringComparison]::Ordinal) -eq $false -and ([string]$_.status -ceq 'live-only' -or [string]$_.status -ceq 'gap') -and -not $inRealPlan.ContainsKey([string]$_.id) })
+    $desktopPlanned = @($realItems | Where-Object { ([string]$_.id).StartsWith('desktop:', [StringComparison]::Ordinal) -and $inRealPlan.ContainsKey([string]$_.id) })
+    $noScript = @($realMapPlan.Invocations | Where-Object { $_.Script.Length -eq 0 -and $_.SkipReason -cne 'bad-run' })
+    Add-LiveRunCase 'plan-real-map-has-no-bad-run-and-no-unplanned-item' ($realMapPlan.Count -gt 0 -and $realMapPlan.Bad -eq 0 -and $notPlanned.Count -eq 0 -and $desktopPlanned.Count -eq 0 -and $noScript.Count -eq 0) "invocations $($realMapPlan.Count), bad $($realMapPlan.Bad), live-only or gap items not in the plan [$(($notPlanned | ForEach-Object { $_.id }) -join ',')], desktop items in the plan $($desktopPlanned.Count)"
     $noRowPlan = Get-LiveRunPlan -Items @((New-FakeItem 'check-netflix-preflight#1' -Run $preflight)) -ExtraArguments @()
     Add-LiveRunCase 'extra-arguments-none-without-a-row' ($noRowPlan.Invocations[0].Arguments.Count -eq 0) "arguments [$($noRowPlan.Invocations[0].Arguments -join ' ')]"
 
@@ -268,6 +279,15 @@ function Invoke-RuleCases {
     Add-LiveRunCase 'bad-step-line' ((Test-FakeResult $badLines 'check-fake-a#1' 'fail' 'bad-step-line') -and (Test-FakeResult $badLines 'check-fake-a#2' 'fail' 'bad-step-line') -and (Test-FakeResult $badLines 'check-fake-a#3' 'fail' 'bad-step-line') -and (Test-FakeResult $badLines 'check-fake-a#4' 'fail' 'bad-step-line') -and (Test-FakeResult $badLines 'check-fake-a#5' 'fail' 'bad-step-line') -and (Test-FakeResult $badLines 'check-fake-a#6' 'fail' 'bad-step-line')) (Format-FakeResults $badLines)
     $badRun = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#1' -Run 'tools/check-fake-a.ps1 $x'), (New-FakeItem 'check-fake-a#2' -Run 'tools/check-fake-a.ps1 $x'), (New-FakeItem 'check-fake-a#3' -Run 'tools/check-fake-a.ps1; tools/check-fake-b.ps1'), (New-FakeItem 'check-fake-a#4' -Run $a)) -Lines @{ $a = @('STEP 4 PASS') }
     Add-LiveRunCase 'bad-run' ($badRun.Plan.Bad -eq 2 -and $badRun.Plan.Run -eq 1 -and (Test-FakeResult $badRun 'check-fake-a#1' 'fail' 'bad-run') -and (Test-FakeResult $badRun 'check-fake-a#2' 'fail' 'bad-run') -and (Test-FakeResult $badRun 'check-fake-a#3' 'fail' 'bad-run') -and (Test-FakeResult $badRun 'check-fake-a#4' 'pass')) ((Format-FakeResults $badRun) + " bad $($badRun.Plan.Bad) run $($badRun.Plan.Run)")
+
+    # Two run texts that differ only in case are two invocations all the way to the result (ordinal keys).
+    $caseItems = @((New-FakeItem 'check-fake-a#1' -Run "$a -X"), (New-FakeItem 'check-fake-a#2' -Run "$a -x"))
+    $casePlan = Get-LiveRunPlan -Items $caseItems
+    $caseOutput = New-Object 'System.Collections.Specialized.OrderedDictionary'
+    $caseOutput["$a -X"] = @('STEP 1 PASS', 'STEP 2 FAIL')
+    $caseOutput["$a -x"] = @('STEP 1 FAIL', 'STEP 2 PASS')
+    $caseResults = @(Get-LiveRunItemResults -Items $caseItems -Plan $casePlan -Output $caseOutput)
+    Add-LiveRunCase 'item-results-keep-the-case-of-the-run-text' ($casePlan.Count -eq 2 -and $caseResults.Count -eq 2 -and $caseResults[0].Result -ceq 'pass' -and $caseResults[1].Result -ceq 'pass') "results [$(($caseResults | ForEach-Object { $_.Id + '=' + $_.Result }) -join ', ')]"
 
     # Lines outside the `run` of an item and lists.
     $outside = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#1' -Run $a), (New-FakeItem 'check-fake-a#2' -Run "$a -Other")) -Lines @{ $a = @('STEP 1 PASS', 'STEP 2 FAIL'); "$a -Other" = @('STEP 1 FAIL', 'STEP 2 PASS') }
@@ -383,6 +403,18 @@ function Invoke-ProcessCases {
         $nrOutput = Invoke-LiveRunPlan -Plan $nrPlan -Root $Temp
         $nrResults = @(Get-LiveRunItemResults -Items $nrItems -Plan $nrPlan -Output $nrOutput)
         Add-LiveRunCase 'no-reason-is-a-fail-and-no-retry' (@(Read-FakeCount -Path $counter).Count -eq 1 -and @($nrResults | Where-Object { $_.Result -ceq 'fail' -and $_.Reason -ceq 'no-reason' }).Count -eq 2) "calls $(@(Read-FakeCount -Path $counter).Count), results [$(($nrResults | ForEach-Object { "$($_.Result) $($_.Reason)" }) -join ', ')]"
+
+        # A map or a config of another schema, or a map with no items, is refused (it is not an empty plan).
+        $badMap = Join-Path $Temp 'bad-map.json'
+        $badConfig = Join-Path $Temp 'bad-config.json'
+        $refused = New-Object System.Collections.Generic.List[string]
+        foreach ($case in @(@('{ "schemaVersion": 2, "items": [] }', 'map'), @('{ "schemaVersion": 1 }', 'map'), @('{ "schemaVersion": 2, "extraArguments": [] }', 'config'))) {
+            [System.IO.File]::WriteAllText($(if ($case[1] -ceq 'map') { $badMap } else { $badConfig }), $case[0])
+            $threw = $false
+            try { if ($case[1] -ceq 'map') { [void](Read-LiveRunMap -Path $badMap) } else { [void](Read-LiveRunConfig -Path $badConfig) } } catch { $threw = $true }
+            if (-not $threw) { $refused.Add("$($case[1]) $($case[0])") }
+        }
+        Add-LiveRunCase 'map-and-config-of-another-schema-are-refused' ($refused.Count -eq 0) ("read without an error: " + ($refused -join ' | '))
 
         # -ShowPlan and no switch run this script as a child on the fake map: nothing starts.
         $mapPath = Join-Path $Temp 'map.json'
