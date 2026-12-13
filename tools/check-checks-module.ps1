@@ -2859,23 +2859,27 @@ function Get-BusyStopProblems {
         $text = $null; $reason = $null
         for ($i = 1; $i -lt $elements.Count; $i++) {
             if ($elements[$i] -is [System.Management.Automation.Language.CommandParameterAst]) {
-                if ($i + 1 -lt $elements.Count -and $elements[$i].ParameterName -ceq 'StepReason') { $reason = $elements[$i + 1].Extent.Text.Trim("'") }
+                if ($i + 1 -lt $elements.Count -and $elements[$i].ParameterName -ceq 'StepReason') { $reason = if ($elements[$i + 1] -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $elements[$i + 1].Value } else { $elements[$i + 1].Extent.Text } }
                 if ($i + 1 -lt $elements.Count -and $elements[$i].ParameterName -ceq 'Reason') { $text = $elements[$i + 1].Extent.Text }
             }
             elseif ($i -eq 1) { $text = $elements[$i].Extent.Text }
         }
-        if ($null -ne $text -and $text -cmatch '(?i)already running|already listening|already holds|something listens|is running; |is busy|instance mutex') {
+        if ($null -ne $text -and $text -cmatch '(?i)already running|already listening|already holds|something listens|is running; |is busy|instance mutex|is in use;|is a cdpPort') {
             if ($reason -cne 'busy') { $problems.Add("${Label}:$($stop.Extent.StartLineNumber): a stop for a resource in use has -StepReason '$reason', expected 'busy'") }
         }
     }
     return $problems.ToArray()
 }
-$busyProblems = @(foreach ($busyFile in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'check-*.ps1' | Where-Object { $_.Name -cne 'check-checks-module.ps1' })) {
+# The checks at the top of tools/ and the scripts of the two checks that were split into folders (their preflights are in foreground.ps1 and moonlight-ui.ps1).
+$busyFiles = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'check-*.ps1' | Where-Object { $_.Name -cne 'check-checks-module.ps1' }) + @(foreach ($busyFolder in 'check-netflix-dpad', 'check-osk-netflix') { if (Test-Path -LiteralPath (Join-Path $PSScriptRoot $busyFolder)) { Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot $busyFolder) -Filter '*.ps1' } })
+$busyProblems = @(foreach ($busyFile in $busyFiles) {
         Get-BusyStopProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($busyFile.FullName, [ref]$null, [ref]$null)) -Label $busyFile.Name
     })
+if ($busyFiles.Count -lt 30) { $busyProblems += "the rule read $($busyFiles.Count) files, expected 30 or more" }
 Report -Name 'busy-stop-wiring' -Ok ($busyProblems.Count -eq 0) -Detail ($busyProblems -join '; ')
 $busyMutations = @(
-    @{ Name = 'B1 the busy reason of a running MediaStation removed'; Old = "Stop-CouldNotRun 'MediaStation is already running; close it and retry.' -StepReason 'busy'"; New = "Stop-CouldNotRun 'MediaStation is already running; close it and retry.'"; Count = 1 }
+    @{ Name = 'B1 the busy reason of a running MediaStation removed'; Old = "Stop-CouldNotRun 'MediaStation is already running; close it and retry.' -StepReason 'busy'"; New = "Stop-CouldNotRun 'MediaStation is already running; close it and retry.'"; Count = 1 },
+    @{ Name = 'B2 a busy profile stop with no reason'; Old = 'function Invoke-SelfTest {'; New = "function Stop-Held { Stop-CouldNotRun ""`$sourceProfile is in use; close its browser and retry"" }`nfunction Invoke-SelfTest {"; Count = 1 }
 )
 $busyWrong = @(Get-WiringRuleProblems -Script 'check-native-tracer.ps1' -Mutations $busyMutations -Rule { param($Ast) Get-BusyStopProblems -Ast $Ast -Label 'check-native-tracer.ps1' })
 Report -Name 'busy-stop-wiring-rule' -Ok ($busyWrong.Count -eq 0) -Detail ('misjudged: ' + ($busyWrong -join ' | '))
@@ -2999,9 +3003,9 @@ function Get-StopRuleCopies {
             if ($elements[$i].ParameterName -ceq 'Result') { $resultAt = $i + 1 }
             if ($elements[$i].ParameterName -ceq 'Reason') { $reasonAt = $i + 1 }
         }
-        if ($resultAt -lt 0 -or $elements[$resultAt] -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or $elements[$resultAt].Value -cne 'NOT-APPLICABLE') { continue }
+        if ($resultAt -lt 0 -or $elements[$resultAt] -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or @('NOT-APPLICABLE', 'COULD-NOT-RUN') -cnotcontains $elements[$resultAt].Value) { continue }
         $noReason = $reasonAt -lt 0 -or ($elements[$reasonAt] -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $elements[$reasonAt].Value.Length -eq 0)
-        if ($noReason) { $problems.Add(('{0}:{1} Write-StepResult prints NOT-APPLICABLE with no reason' -f $Label, $command.Extent.StartLineNumber)) }
+        if ($noReason) { $problems.Add(('{0}:{1} Write-StepResult prints {2} with no reason' -f $Label, $command.Extent.StartLineNumber, $elements[$resultAt].Value)) }
     }
     return $problems.ToArray()
 }
@@ -3037,7 +3041,8 @@ $probeText = 'no Netflix ' + 'session'
 $stopMutations = @(
     @{ Name = 'R1 the old function of a copy'; Old = 'function Write-RunSteps {'; New = "function Get-${copyKind}StepReason { param([string]`$Text) return '' }`nfunction Write-RunSteps {"; Count = 1 },
     @{ Name = 'R2 a StartsWith of a text of the table'; Old = 'function Write-RunSteps {'; New = "function Get-ScreenWhy { param([string]`$Text) return `$Text.StartsWith('$probeText', [StringComparison]::Ordinal) }`nfunction Write-RunSteps {"; Count = 1 },
-    @{ Name = 'R3 a NOT-APPLICABLE line with no reason'; Old = 'function Write-RunSteps {'; New = "function Show-Late { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' }`nfunction Write-RunSteps {"; Count = 1 }
+    @{ Name = 'R3 a NOT-APPLICABLE line with no reason'; Old = 'function Write-RunSteps {'; New = "function Show-Late { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' }`nfunction Write-RunSteps {"; Count = 1 },
+    @{ Name = 'R4 a COULD-NOT-RUN line with no reason'; Old = 'function Write-RunSteps {'; New = "function Show-Late { Write-StepResult -Id '1' -Result 'COULD-NOT-RUN' -Reason '' }`nfunction Write-RunSteps {"; Count = 1 }
 )
 $wrong = @(Get-WiringRuleProblems -Script 'check-netflix-screens.ps1' -Mutations $stopMutations -Rule { param($Ast) Get-StopRuleCopies -Ast $Ast -Label 'check-netflix-screens.ps1' -Prefixes $stopPrefixes })
 Report -Name 'stop-reason-copies-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))

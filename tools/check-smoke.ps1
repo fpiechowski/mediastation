@@ -1031,7 +1031,7 @@ if (Test-Path -LiteralPath $userAppsPath -PathType Leaf) {
     catch { Stop-CouldNotRun "the apps.json of the user cannot be read, so the check cannot tell which ports are the user's: $($_.Exception.Message)" }
 }
 foreach ($port in @($CdpPort, ($CdpPort + 1))) {
-    if ($userPorts -contains $port) { Stop-CouldNotRun "port $port is a cdpPort in the apps.json of the user; pass another -CdpPort" }
+    if ($userPorts -contains $port) { Stop-CouldNotRun "port $port is a cdpPort in the apps.json of the user; pass another -CdpPort" -StepReason 'busy' }
 }
 # The lock wait comes before the "already running" test (DW-184): while the pause measurement holds the lock, its own
 # MediaStation is the one that runs, and the check waits for it instead of stopping at once.

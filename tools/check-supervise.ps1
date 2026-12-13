@@ -2828,7 +2828,7 @@ try {
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '14 run H2 (netflix after a handoff)'; status = 'notApplicable'; reason = $stepH2Reason })
         Note "14 run H2: notApplicable ($stepH2Reason)"
         if ($Netflix) { $remarks.Add("Step 14 (Netflix after a handoff) not applicable: $stepH2Reason") }
-        # Without -Netflix the reason is not-selected; after a step 12 that did not run it is the reason of step 12 (none gives FAIL in Write-RunSteps).
+        # Without -Netflix the reason is not-selected; after a step 12 that did not run it is the reason of step 12; after a step 12 that failed it is none, and none gives FAIL in Write-RunSteps.
         $h2Code = if (-not $Netflix) { 'not-selected' } elseif ($stepReasons.ContainsKey('12')) { [string]$stepReasons['12'] } else { '' }
         Save-StepResult -Id '14' -Found $found -Result 'NOT-APPLICABLE' -Reason $h2Code
     }
