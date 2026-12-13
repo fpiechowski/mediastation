@@ -899,6 +899,21 @@ foreach ($p in $oskParsed) {
 }
 Report -Variant 'osk-steps' -Name 'wiring: every part not applicable is recorded' -Got ('sites={0} ({1}) recorded={2}' -f $sites, ($perFile -join ' '), $recorded) -Expect 'sites=11 (web=6 foreground=4 moonlight=1) recorded=11'
 
+# A part that the text "(foreground lock)" stopped is COULD-NOT-RUN lock, not NOT-APPLICABLE busy: its site adds the marker <step>:lock right after the line that records the step.
+$lockSites = 0; $lockMarked = 0
+foreach ($p in $oskParsed) {
+    $lockCalls = @($p.ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'Add' -and $n.Expression.Extent.Text -ceq '$stepsNotApplicable' }, $true))
+    foreach ($call in $lockCalls) {
+        $slot = Find-OskStatementSlot $call
+        # The text sits in the call itself (6c) or in a statement before it in the same block (F4, F5: $reason = '...').
+        $textNear = $call.Extent.Text.Contains('(foreground lock)') -or ($null -ne $slot -and @($slot.list[0..($slot.index - 1)] | Where-Object { $_.Extent.Text.Contains('(foreground lock)') }).Count -gt 0)
+        if (-not $textNear) { continue }
+        $lockSites++
+        if ($null -ne $slot -and ($slot.index + 2) -lt $slot.list.Count -and $slot.list[$slot.index + 2].Extent.Text -ceq '[void]$stepsPartNotApplicable.Add($script:currentStep + '':lock'')') { $lockMarked++ }
+    }
+}
+Report -Variant 'osk-steps' -Name 'wiring: every part that the foreground lock stopped has the lock marker' -Got ('sites={0} marked={1}' -f $lockSites, $lockMarked) -Expect 'sites=3 marked=3'
+
 # Each scenario prints its STEP lines once, after its `try` and before its `Write-Host ''`, with the facts of the run (the same keys and expressions in the three), and the first statement of its `catch` keeps the step it stopped in.
 $places = New-Object System.Collections.Generic.List[string]; $afterTry = 0; $catchFirst = 0; $factsOk = 0
 $wantFacts = 'Scenario=$OskScenario; Problems=$problems.ToArray(); Entered=@($stepStarts | ForEach-Object { [string]$_.id }); StoppedIn=$script:stoppedIn; NotApplicable=$script:notApplicable; PartNotApplicable=@($stepsPartNotApplicable)'

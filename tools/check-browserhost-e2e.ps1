@@ -348,10 +348,17 @@ function Get-Verdict {
     return 'pass'
 }
 
+function Test-PreflightBusy {
+    # True when every preflight message names a resource in use (MediaStation running, the CDP port listening), so the stop is COULD-NOT-RUN busy and not FAIL.
+    # The two patterns are the texts of the $preflight.Add(...) calls of the run below; the self-test pins them.
+    param([string[]]$Messages)
+    return ($Messages.Count -gt 0 -and @($Messages | Where-Object { $_ -cnotmatch '^(MediaStation is running; |port [0-9]+ is already listening)' }).Count -eq 0)
+}
+
 function Write-SuiteSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
-    # A failed preflight: every step FAIL, or COULD-NOT-RUN busy when -PreflightBusy says that a resource in use (MediaStation, the port) stopped the run.
-    # A phase that -Phases did not select: NOT-APPLICABLE not-selected. A phase with a record: PASS for `pass`, else FAIL.
+    # A failed preflight: every selected step FAIL, or COULD-NOT-RUN busy when -PreflightBusy says that a resource in use (MediaStation, the port) stopped the run.
+    # A phase that -Phases did not select: NOT-APPLICABLE not-selected (also after a failed preflight). A phase with a record: PASS for `pass`, else FAIL.
     # The first selected phase without a record is where the run ended: FAIL; each selected phase after it: FAIL too (no reason is known). `requirements` is FAIL when a
     # selected phase has no record, else FAIL when a row says `fail`, else PASS. `isolation` is PASS when the isolation checks hold.
     param([string]$PreflightError, [string[]]$SelectedPhases, [object[]]$PhaseRecords, [object[]]$Rows, [bool]$IsolationOk, [System.Collections.Generic.HashSet[string]]$Ledger, [bool]$PreflightBusy = $false)
@@ -359,7 +366,8 @@ function Write-SuiteSteps {
     $reasonOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     if (-not [string]::IsNullOrEmpty($PreflightError)) {
         foreach ($step in $Steps) {
-            if ($PreflightBusy) { $result[$step] = 'COULD-NOT-RUN'; $reasonOf[$step] = 'busy' } else { $result[$step] = 'FAIL' }
+            if ($AllPhases -ccontains $step -and $SelectedPhases -cnotcontains $step) { $result[$step] = 'NOT-APPLICABLE'; $reasonOf[$step] = 'not-selected' }
+            elseif ($PreflightBusy) { $result[$step] = 'COULD-NOT-RUN'; $reasonOf[$step] = 'busy' } else { $result[$step] = 'FAIL' }
         }
     }
     else {
@@ -530,6 +538,13 @@ function Invoke-SelfTest {
     & $stepsCase 'every phase passes' 'PASS|PASS|PASS|PASS|PASS|PASS|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $rows; IsolationOk = $true }
     & $stepsCase 'preflight failed' 'FAIL|FAIL|FAIL|FAIL|FAIL|FAIL|FAIL' @{ PreflightError = 'offline'; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
     & $stepsCase 'preflight busy' 'COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy' @{ PreflightError = 'port 9222 is already listening; free it and retry'; PreflightBusy = $true; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    & $stepsCase 'preflight failed with phases not selected' 'FAIL|NOT-APPLICABLE not-selected|FAIL|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|FAIL|FAIL' @{ PreflightError = 'offline'; SelectedPhases = @('tracer', 'errors'); PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    & $stepsCase 'preflight busy with phases not selected' 'COULD-NOT-RUN busy|NOT-APPLICABLE not-selected|COULD-NOT-RUN busy|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|COULD-NOT-RUN busy|COULD-NOT-RUN busy' @{ PreflightError = 'MediaStation is running; close it and retry'; PreflightBusy = $true; SelectedPhases = @('tracer', 'errors'); PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    # The texts of the preflight messages that mean "a resource is in use" (pinned: a reworded message would turn COULD-NOT-RUN busy into FAIL).
+    Add-Case 'preflight busy: MediaStation running' (Test-PreflightBusy -Messages @('MediaStation is running; close it and retry')) 'the message was not read as busy'
+    Add-Case 'preflight busy: the CDP port listening' (Test-PreflightBusy -Messages @('port 9222 is already listening; free it and retry')) 'the message was not read as busy'
+    Add-Case 'preflight busy: a busy and a missing file is FAIL' (-not (Test-PreflightBusy -Messages @('MediaStation is running; close it and retry', 'msedge.exe not found'))) 'a mixed list was read as busy'
+    Add-Case 'preflight busy: no message is not busy' (-not (Test-PreflightBusy -Messages @())) 'an empty list was read as busy'
     & $stepsCase 'a phase fails' 'PASS|PASS|FAIL|PASS|PASS|PASS|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases 'errors'); Rows = $rows; IsolationOk = $true }
     & $stepsCase 'phases not selected' 'PASS|NOT-APPLICABLE not-selected|PASS|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|PASS|PASS' @{ PreflightError = ''; SelectedPhases = @('tracer', 'errors'); PhaseRecords = (& $recordsOf @('tracer', 'errors')); Rows = $subset; IsolationOk = $true }
     & $stepsCase 'run aborted in errors' 'PASS|PASS|FAIL|FAIL|FAIL|FAIL|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf @('tracer', 'reconnect')); Rows = $rows; IsolationOk = $true }
@@ -752,7 +767,7 @@ if ($null -eq $edgeExe) { $preflight.Add('msedge.exe not found') }
 $edgeVersion = if ($null -ne $edgeExe) { Get-FileVersionText -Path $edgeExe } else { $null }
 $preflightError = $preflight -join '; '
 # A resource in use (MediaStation running, the port listening) is a state of the machine: the steps are COULD-NOT-RUN busy. Any other preflight failure is FAIL (ticket 6.22).
-$preflightBusy = $preflight.Count -gt 0 -and @($preflight | Where-Object { $_ -cnotmatch '^(MediaStation is running; |port [0-9]+ is already listening)' }).Count -eq 0
+$preflightBusy = Test-PreflightBusy -Messages @($preflight)
 
 $cdpReconnectTimeout = 30
 try {

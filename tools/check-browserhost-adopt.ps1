@@ -1016,7 +1016,7 @@ $mutexProbe = $null
 $mutexExists = [System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)
 if ($mutexExists) { $mutexProbe.Dispose() }
 $preflight = Get-PreflightReason -MutexExists $mutexExists -Processes @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'") -TempRoot $tmp
-if ($preflight) { Stop-CouldNotRun $preflight }
+if ($preflight) { Stop-CouldNotRun $preflight -StepReason 'busy' }
 if (@(Get-NetTCPConnection -LocalPort $CdpPort -State Listen -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun "port $CdpPort is already listening; free it and retry" -StepReason 'busy' }
 # Step 9b takes the browser to `$ErrorOrigin/`, which must refuse the connection: a listener on that port would make it a server (AD-13: the check starts none).
 if (@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $ErrorPort }).Count -gt 0) { Stop-CouldNotRun "something listens on port $ErrorPort (step 9b needs 127.0.0.1:$ErrorPort to refuse the connection); stop it and retry" -StepReason 'busy' }

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Story 6.3 chnck: a lost CDP page target with a live Edge ends in `cdpLost` -> `Failed` after cdpReconnectTimeout,
+    Story 6.3 check: a lost CDP page target with a live Edge ends in `cdpLost` -> `Failed` after cdpReconnectTimeout,
     and Home keeps returning to the shell before and after the limit.
 
 .DESCRIPTION

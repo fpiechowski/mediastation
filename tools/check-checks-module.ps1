@@ -1636,7 +1636,7 @@ try {
     $stepRecords = @(Get-Content -LiteralPath $stepJsonl -Encoding UTF8 | ForEach-Object { $_ | ConvertFrom-Json })
     Report -Name 'complete-step' -Ok ($stepRecords.Count -eq 3 -and $stepRecords[0].step -ceq 'a pass' -and $stepRecords[0].status -ceq 'pass' -and $stepRecords[0].detail -ceq 'd1' -and @($stepRecords[0].problems).Count -eq 0 -and $stepRecords[1].status -ceq 'fail' -and @($stepRecords[1].problems)[0] -ceq 'boom' -and $stepRecords[2].status -ceq 'skipped' -and $stepFailures.Count -eq 1 -and $stepFailures[0] -ceq 'a fail: boom' -and $passText.Count -eq 1 -and $passText[0] -like '* a pass: pass' -and $failText.Count -eq 2 -and $failText[0] -like '* a fail: fail' -and $failText[1] -like '*  PROBLEM: boom' -and $forcedText[0] -like '* forced: skipped') -Detail "records $($stepRecords.Count), failures [$($stepFailures -join '; ')], pass [$($passText -join ' | ')], fail [$($failText -join ' | ')]"
 
-    # Ticket 6.22 (AD-22): the default of the mode "reason required" is on (ticket 6.1 added it, off). This case runs before the cases of the STEP line on purpose.
+    # Ticket 6.22 (AD-22): the default of the mode "reason required" is on (ticket 6.1 added it, off). This case and the two cases `*-reason-default-on` run before the first call of Set-StepReasonRequired on purpose: they read the real default.
     $reasonModeDefault = & (Get-Module MediaStation.Checks) { $script:StepReasonRequired }
     Report -Name 'step-reason-mode-default' -Ok ($reasonModeDefault -is [bool] -and $reasonModeDefault -eq $true) -Detail "the default of StepReasonRequired is '$reasonModeDefault' ($(if ($null -eq $reasonModeDefault) { 'null' } else { $reasonModeDefault.GetType().Name })), expected the bool True"
 
@@ -2848,6 +2848,37 @@ $wiringMutations = @(
 )
 $wrong = @(Get-WiringRuleProblems -Script 'check-install.ps1' -Mutations $wiringMutations -Rule { param($Ast) Get-StepWiringProblems -Ast $Ast -Label 'check-install.ps1' -Reasons $stepReasonList })
 Report -Name 'step-wiring-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+# R6 (ticket 6.22): a stop whose text names a resource in use (MediaStation running, a port or a browser profile held, the instance mutex) has -StepReason 'busy'.
+# Without it the steps print FAIL for a busy machine. The texts are the ones of the Stop-CouldNotRun calls of the live checks.
+function Get-BusyStopProblems {
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($stop in @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Stop-CouldNotRun' }, $true))) {
+        $elements = @($stop.CommandElements)
+        $text = $null; $reason = $null
+        for ($i = 1; $i -lt $elements.Count; $i++) {
+            if ($elements[$i] -is [System.Management.Automation.Language.CommandParameterAst]) {
+                if ($i + 1 -lt $elements.Count -and $elements[$i].ParameterName -ceq 'StepReason') { $reason = $elements[$i + 1].Extent.Text.Trim("'") }
+                if ($i + 1 -lt $elements.Count -and $elements[$i].ParameterName -ceq 'Reason') { $text = $elements[$i + 1].Extent.Text }
+            }
+            elseif ($i -eq 1) { $text = $elements[$i].Extent.Text }
+        }
+        if ($null -ne $text -and $text -cmatch '(?i)already running|already listening|already holds|something listens|is running; |is busy|instance mutex') {
+            if ($reason -cne 'busy') { $problems.Add("${Label}:$($stop.Extent.StartLineNumber): a stop for a resource in use has -StepReason '$reason', expected 'busy'") }
+        }
+    }
+    return $problems.ToArray()
+}
+$busyProblems = @(foreach ($busyFile in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'check-*.ps1' | Where-Object { $_.Name -cne 'check-checks-module.ps1' })) {
+        Get-BusyStopProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($busyFile.FullName, [ref]$null, [ref]$null)) -Label $busyFile.Name
+    })
+Report -Name 'busy-stop-wiring' -Ok ($busyProblems.Count -eq 0) -Detail ($busyProblems -join '; ')
+$busyMutations = @(
+    @{ Name = 'B1 the busy reason of a running MediaStation removed'; Old = "Stop-CouldNotRun 'MediaStation is already running; close it and retry.' -StepReason 'busy'"; New = "Stop-CouldNotRun 'MediaStation is already running; close it and retry.'"; Count = 1 }
+)
+$busyWrong = @(Get-WiringRuleProblems -Script 'check-native-tracer.ps1' -Mutations $busyMutations -Rule { param($Ast) Get-BusyStopProblems -Ast $Ast -Label 'check-native-tracer.ps1' })
+Report -Name 'busy-stop-wiring-rule' -Ok ($busyWrong.Count -eq 0) -Detail ('misjudged: ' + ($busyWrong -join ' | '))
 
 $audioPath = Join-Path $PSScriptRoot 'check-audio-tiles.ps1'
 $audioProblems = @(if (-not (Test-Path -LiteralPath $audioPath)) { 'check-audio-tiles.ps1: missing' } else { Get-AudioTilesWiringProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($audioPath, [ref]$null, [ref]$null)) })

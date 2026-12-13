@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Story 6.7 chnck: J4, a Failed browser tile comes back with one OK (AppMenu "Uruchom ponownie"), live on this machine.
+    Story 6.7 check: J4, a Failed browser tile comes back with one OK (AppMenu "Uruchom ponownie"), live on this machine.
 
 .DESCRIPTION
     Uses a throwaway web tile `browserhost-check` (service `-Service`, default netflix; cdpPort 9237) with its own profile

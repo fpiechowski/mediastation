@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Story 6.2 chnck: a web tile starts Edge through the real BrowserHost (kiosk, raw CDP on loopback, page hello).
+    Story 6.2 check: a web tile starts Edge through the real BrowserHost (kiosk, raw CDP on loopback, page hello).
 
 .DESCRIPTION
     Starts the published MediaStation WITHOUT the dev harness and with a generated `apps.json` holding one web tile

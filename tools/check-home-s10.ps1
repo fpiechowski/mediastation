@@ -1106,7 +1106,7 @@ function Invoke-SelfTest {
     $restoreLock = @{}; foreach ($one in $restoreSteps) { $restoreLock[$one] = 'COULD-NOT-RUN lock' }
     & $stepCase 'steps: restore lock with the default targets' @{ Restore = $true; AllTargets = $true; Targets = @(); CouldNotRun = $true; Reason = 'lock' } $restoreLock
     & $stepCase 'steps: restore explicit targets' @{ Restore = $true; Targets = @('edge'); Begun = @('restore-edge'); Ended = @('restore-edge') } @{ 'restore-chrome' = 'NOT-APPLICABLE not-selected'; 'restore-moonlight' = 'NOT-APPLICABLE not-selected'; 'restore-desktop' = 'NOT-APPLICABLE not-selected' }
-    # A chosen mode that does not start (a resource in use) has the reason of the cause on the steps it chose, and no step of it, nor of the other mode, has not-selected by mistake (ticket 6.22).
+    # A chosen mode that does not start (a resource in use) has the reason of the cause on the steps it chose, and no step of its mode has not-selected by mistake; the steps of the other mode and the other targets are not-selected, as the call chose (ticket 6.22).
     & $stepCase 'steps: restore that does not start (busy)' @{ Restore = $true; Targets = @('edge'); CouldNotRun = $true; Reason = 'busy' } @{ 'restore-edge' = 'COULD-NOT-RUN busy'; 'restore-chrome' = 'NOT-APPLICABLE not-selected'; 'restore-moonlight' = 'NOT-APPLICABLE not-selected'; 'restore-desktop' = 'NOT-APPLICABLE not-selected' }
 
     # --- wiring: the AST of this file ---
