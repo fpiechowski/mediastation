@@ -558,6 +558,7 @@ function Invoke-ForegroundScenario {
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f4-not-applicable'; reason = $reason })
             $stepsNotApplicable.Add($reason)
             [void]$stepsPartNotApplicable.Add($script:currentStep)
+            [void]$stepsPartNotApplicable.Add($script:currentStep + ':lock')
         }
         else {
             Start-Sleep -Milliseconds 500
@@ -641,6 +642,7 @@ function Invoke-ForegroundScenario {
                 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f5-not-applicable'; reason = $reason })
                 $stepsNotApplicable.Add($reason)
                 [void]$stepsPartNotApplicable.Add($script:currentStep)
+                [void]$stepsPartNotApplicable.Add($script:currentStep + ':lock')
             }
             elseif (-not (Open-FgOsk -Step 'F5')) {
                 # The cause (ticket 10.10, E2E 2026-11-25 on UM760): the second window of the app is not the window the host attached, so the foreground gate holds it

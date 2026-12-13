@@ -1596,12 +1596,13 @@ function Complete-Step {
 # --- The STEP line (AD-22): one line per declared step of a live check. The format has this one home. ---
 # `STEP <id> <result>` or `STEP <id> <result> <reason>`, one space between the fields. <id> is an element of the `$Steps` of the check
 # (not the `id` of the coverage map, which is `<check>#<id>`). The reason is allowed with NOT-APPLICABLE and COULD-NOT-RUN only.
-# An empty reason with these two results is accepted only while the mode "reason required" is off (the default; ticket 6.1, AD-22). The mode is on
-# with -RequireReason or with $script:StepReasonRequired. Ticket 22 of epic-zywy-bieg-raz-na-epike turns it on by default and removes the last empty reasons.
+# An empty reason with these two results is an error: the mode "reason required" is on by default (ticket 6.22 of epic-zywy-bieg-raz-na-epike, AD-22;
+# ticket 6.1 added the mode, off by default). A check that has no reason that fits writes FAIL. -RequireReason forces the mode for one call;
+# $script:StepReasonRequired = $false (only a test does this, and restores $true) turns it off.
 
 $script:StepResults = @('PASS', 'FAIL', 'NOT-APPLICABLE', 'COULD-NOT-RUN')
-$script:StepReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person')
-$script:StepReasonRequired = $false
+$script:StepReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person', 'not-selected')
+$script:StepReasonRequired = $true
 
 function Get-StepFieldProblems {
     # The problems of the three fields of one STEP line; an empty list when they are valid. Shared by Write-StepResult and Get-StepLineProblems.
@@ -1674,6 +1675,8 @@ function Get-StopReason {
     # a machine that cannot do it gives NOT-APPLICABLE with no-hardware:<kind>; a product that did not give what the check waited for gives FAIL, with no reason.
     # A text that is not in the table gives FAIL, with no reason and a Message: no text gets a default reason. The first row that fits wins; the match is
     # ordinal and case-sensitive. NOT-APPLICABLE and COULD-NOT-RUN never come without a reason from this function.
+    # The last four rows are from ticket 6.22: a gate with too few tiles (no-profile), two texts of a content or time state the check does not choose (busy)
+    # and a foreground lock text of the Moonlight and keyboard checks (lock). The reason not-selected is never in this table: it comes from the parameters of the call.
     param([string]$Text = '')
     $rows = @(
         @{ Prefix = 'the Netflix limit screen is showing'; Result = 'COULD-NOT-RUN'; Reason = 'limit' },
@@ -1690,7 +1693,11 @@ function Get-StopReason {
         @{ Prefix = 'no cdpConnected within'; Result = 'FAIL'; Reason = '' },
         @{ Prefix = 'restart: no cdpConnected within'; Result = 'FAIL'; Reason = '' },
         @{ Prefix = 'no cards within'; Result = 'FAIL'; Reason = '' },
-        @{ Prefix = 'no gate and no cards within'; Result = 'FAIL'; Reason = '' }
+        @{ Prefix = 'no gate and no cards within'; Result = 'FAIL'; Reason = '' },
+        @{ Pattern = '^the gate has [0-9]+ tiles?, so '; Result = 'NOT-APPLICABLE'; Reason = 'no-profile' },
+        @{ Prefix = 'a skip or next-episode button is showing'; Result = 'NOT-APPLICABLE'; Reason = 'busy' },
+        @{ Pattern = '^no title with [0-9]+ s left '; Result = 'NOT-APPLICABLE'; Reason = 'busy' },
+        @{ Pattern = '^(F1|F4|F5|M1): .*\(foreground lock\)'; Result = 'COULD-NOT-RUN'; Reason = 'lock' }
     )
     foreach ($row in $rows) {
         $fits = if ($row.ContainsKey('Pattern')) { [regex]::IsMatch($Text, $row.Pattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant) } else { $Text.StartsWith($row.Prefix, [StringComparison]::Ordinal) }

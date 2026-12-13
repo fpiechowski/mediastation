@@ -62,8 +62,8 @@
 
     Steps (AD-22): `$Steps` is the list 0, 1, 2, 3, A, B, C, R, S, D, G, Z above, and a live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`,
     after the cleanup and before the blank line, `Evidence:` and `VERDICT`). The result of a step is the one that its `Complete-Step` recorded: PASS without a problem, FAIL with one.
-    A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin is COULD-NOT-RUN. Step G is NOT-APPLICABLE without -GitHub, in every run,
-    also when the run stops before step 0 ends. In that last case every other step is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (the instance mutex or a MediaStation.exe).
+    A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin is FAIL. Step G is NOT-APPLICABLE `not-selected` without -GitHub, in every run,
+    also when the run stops before step 0 ends. In that last case every other step is COULD-NOT-RUN with the reason `lock` (foreground.lock held) or `busy` (the instance mutex or a MediaStation.exe).
 
 .PARAMETER SelfTest
     Runs the self-test and exits.
@@ -123,8 +123,8 @@ function Save-StepResult {
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> PASS or FAIL of a step that ended. -Begun: the steps that began. -NotApplicable: the steps that do not apply to this run (G without -GitHub).
-    # A step in -Results has that result. A step in -Begun with no result is FAIL (the run stopped in it). A step in -NotApplicable is NOT-APPLICABLE, with no reason.
-    # Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    # A step in -Results has that result. A step in -Begun with no result is FAIL (the run stopped in it). A step in -NotApplicable is NOT-APPLICABLE not-selected.
+    # Any other step is COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.HashSet[string]]$Begun = $null,
@@ -138,8 +138,9 @@ function Write-RunSteps {
         $why[$id] = ''
         if ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id] }
         elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
-        elseif ($NotApplicable -ccontains $id) { $result[$id] = 'NOT-APPLICABLE' }
-        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        elseif ($NotApplicable -ccontains $id) { $result[$id] = 'NOT-APPLICABLE'; $why[$id] = 'not-selected' }
+        elseif ($Reason.Length -gt 0) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        else { $result[$id] = 'FAIL' }
     }
     Write-StepResult -Id '0' -Result $result['0'] -Reason $why['0'] -Ledger $Ledger
     Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
@@ -156,7 +157,7 @@ function Write-RunSteps {
 }
 
 function Stop-CouldNotRun {
-    # Every "could not run" before step 0 ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', G NOT-APPLICABLE without -GitHub), then the VERDICT line, then exit 2.
+    # Every "could not run" before step 0 ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', else FAIL; G NOT-APPLICABLE not-selected without -GitHub), then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -NotApplicable $stepsNotApplicable -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
@@ -766,13 +767,14 @@ function Invoke-SelfTest {
     $all = @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D', 'G', 'Z')
     $noG = @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D', 'Z')
     Assert-StepLines 'steps: a full run with -GitHub' (Get-RunStepLines -Pass $all) 'PASS'
-    Assert-StepLines 'steps: a full run without -GitHub' (Get-RunStepLines -Pass $noG -Skipped @('G')) 'PASS' @{ 'G' = 'NOT-APPLICABLE' }
-    Assert-StepLines 'steps: a problem in run B' (Get-RunStepLines -Pass @('0', '1', '2', '3', 'A', 'C', 'R', 'S', 'D', 'Z') -Fail @('B') -Skipped @('G')) 'PASS' @{ 'B' = 'FAIL'; 'G' = 'NOT-APPLICABLE' }
-    Assert-StepLines 'steps: the stand-in server does not work' (Get-RunStepLines -Pass @('0', '1', '2', 'Z') -Fail @('3') -Begun @('1', '2', '3', 'Z') -Skipped @('G')) 'COULD-NOT-RUN' @{ '0' = 'PASS'; '1' = 'PASS'; '2' = 'PASS'; '3' = 'FAIL'; 'G' = 'NOT-APPLICABLE'; 'Z' = 'PASS' }
-    Assert-StepLines 'steps: run aborted in run D' (Get-RunStepLines -Pass @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'Z') -Begun @('1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D', 'Z') -Skipped @('G')) 'PASS' @{ 'D' = 'FAIL'; 'G' = 'NOT-APPLICABLE' }
-    Assert-StepLines 'steps: a cleanup problem' (Get-RunStepLines -Pass @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D') -Fail @('Z') -Skipped @('G')) 'PASS' @{ 'Z' = 'FAIL'; 'G' = 'NOT-APPLICABLE' }
-    Assert-StepLines 'steps: lock' (Get-RunStepLines -Skipped @('G') -Reason 'lock') 'COULD-NOT-RUN lock' @{ 'G' = 'NOT-APPLICABLE' }
-    Assert-StepLines 'steps: busy' (Get-RunStepLines -Skipped @('G') -Reason 'busy') 'COULD-NOT-RUN busy' @{ 'G' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: a full run without -GitHub' (Get-RunStepLines -Pass $noG -Skipped @('G')) 'PASS' @{ 'G' = 'NOT-APPLICABLE not-selected' }
+    Assert-StepLines 'steps: a problem in run B' (Get-RunStepLines -Pass @('0', '1', '2', '3', 'A', 'C', 'R', 'S', 'D', 'Z') -Fail @('B') -Skipped @('G')) 'PASS' @{ 'B' = 'FAIL'; 'G' = 'NOT-APPLICABLE not-selected' }
+    Assert-StepLines 'steps: the stand-in server does not work' (Get-RunStepLines -Pass @('0', '1', '2', 'Z') -Fail @('3') -Begun @('1', '2', '3', 'Z') -Skipped @('G')) 'FAIL' @{ '0' = 'PASS'; '1' = 'PASS'; '2' = 'PASS'; 'G' = 'NOT-APPLICABLE not-selected'; 'Z' = 'PASS' }
+    Assert-StepLines 'steps: run aborted in run D' (Get-RunStepLines -Pass @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'Z') -Begun @('1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D', 'Z') -Skipped @('G')) 'PASS' @{ 'D' = 'FAIL'; 'G' = 'NOT-APPLICABLE not-selected' }
+    Assert-StepLines 'steps: a cleanup problem' (Get-RunStepLines -Pass @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D') -Fail @('Z') -Skipped @('G')) 'PASS' @{ 'Z' = 'FAIL'; 'G' = 'NOT-APPLICABLE not-selected' }
+    Assert-StepLines 'steps: lock' (Get-RunStepLines -Skipped @('G') -Reason 'lock') 'COULD-NOT-RUN lock' @{ 'G' = 'NOT-APPLICABLE not-selected' }
+    Assert-StepLines 'steps: busy' (Get-RunStepLines -Skipped @('G') -Reason 'busy') 'COULD-NOT-RUN busy' @{ 'G' = 'NOT-APPLICABLE not-selected' }
+    Assert-StepLines 'steps: no step began and no reason fits' (Get-RunStepLines -Skipped @('G')) 'FAIL' @{ 'G' = 'NOT-APPLICABLE not-selected' }
 
     # AD-22: this script (without -GitHub) as a child of this edition on a foreground.lock that this process holds. The lock is the first step of the preflight and the run creates
     # nothing before it, so the child ends at once: exit 2, one VERDICT line, no logs and no evidence folder. The preflight with a held mutex stays in-process
@@ -808,7 +810,7 @@ function Invoke-SelfTest {
         $noFolders = -not (Test-Path -LiteralPath (Join-Path $lockWork 'evidence')) -and -not (Test-Path -LiteralPath (Join-Path $lockWork 'logs'))
         Assert-Case 'held foreground.lock' ($childCode -eq 2 -and $verdicts.Count -eq 1 -and $verdicts[0] -ceq 'VERDICT could not run: foreground.lock still held after 0 minutes' -and $noFolders) $(if ($childNote -like 'the lock file is not held*') { $childNote } else { "$childNote, evidence or logs folder left: $(-not $noFolders)" })
         if ($childNote -like 'the lock file is not held*') { Assert-Case 'steps: held foreground.lock' $false $childNote }
-        else { Assert-StepLines 'steps: held foreground.lock' $stepLines 'COULD-NOT-RUN lock' @{ 'G' = 'NOT-APPLICABLE' } ($seenVerdict -and -not $afterVerdict) }
+        else { Assert-StepLines 'steps: held foreground.lock' $stepLines 'COULD-NOT-RUN lock' @{ 'G' = 'NOT-APPLICABLE not-selected' } ($seenVerdict -and -not $afterVerdict) }
     }
     finally { if (Test-Path -LiteralPath $lockWork) { Remove-Item -LiteralPath $lockWork -Recurse -Force -ErrorAction SilentlyContinue } }
 

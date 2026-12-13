@@ -143,7 +143,8 @@ function Get-DpadStepResults {
     #   a problem that belongs to no step: FAIL for every step, so it does not vanish;
     #   the step the run stopped in with the text -NotApplicable: the result and reason of Get-StopReason for that text (ticket 6.2; the rule is in the module only);
     #   a numbered step that the run did not enter: no result;
-    #   2 with -NoGate, 14 with -WatchKeysNotApplicable, 15 without -EpisodePrompts or with -PromptGaps, 17 with -LoginGap: NOT-APPLICABLE;
+    #   2 with -NoGate (reason no-profile), 14 with -WatchKeysNotApplicable, 15 with -PromptGaps and 17 with -LoginGap (reason busy), 15 without -EpisodePrompts
+    #   (reason not-selected): NOT-APPLICABLE;
     #   else PASS (also setup, cleanup and end with no problem).
     # "No result" is a step with no key in the table: the caller prints it with Write-UnfinishedSteps (Write-DpadSteps), as COULD-NOT-RUN with the
     # reason of the stop text (or of -Reason with -CouldNotRun), and as FAIL when there is no reason (AD-22). -Reason is read by that caller, not here.
@@ -181,7 +182,12 @@ function Get-DpadStepResults {
         elseif ($failed) { $result = 'FAIL'; $why = '' }
         elseif ($stopped) { $stop = Get-StopReason -Text $NotApplicable; $result = $stop.Result; $why = $stop.Reason }
         elseif ($numbered -and -not $reached) { continue }
-        elseif ($partial) { $result = 'NOT-APPLICABLE'; $why = '' }
+        elseif ($partial) {
+            # The reason of a part that did not run (ticket 6.22): step 15 that the call did not select with -EpisodePrompts is not-selected (the call chose it);
+            # step 2 without a profile gate is no-profile; the other parts (a content or time state the check does not choose) are busy.
+            $result = 'NOT-APPLICABLE'
+            $why = if ($step -ceq '2') { 'no-profile' } elseif ($step -ceq '15' -and -not $EpisodePrompts) { 'not-selected' } else { 'busy' }
+        }
         else { $result = 'PASS'; $why = '' }
         $results[$step] = [pscustomobject]@{ result = $result; reason = $why }
     }

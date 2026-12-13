@@ -51,9 +51,9 @@
 
     Steps (AD-22): the run prints one line `STEP <id> <result> [<reason>]` for each of the 9 steps of $Steps, in its order (Write-HomeSteps, Get-HomeStepResults). The
     two modes share the list. A step of S10 is `s10-<target>`: all the presses of pass 1 over the target; `s10-shell-top` is the whole of pass 2. A step of -Restore is
-    `restore-<target>`: one call of Invoke-RestoreTarget. The steps of the mode that does not run, and the targets that -Targets does not name, are NOT-APPLICABLE. A target
+    `restore-<target>`: one call of Invoke-RestoreTarget. The steps of the mode that does not run, and the targets that -Targets does not name, are NOT-APPLICABLE not-selected. A target
     that -InjectHome skips (DW-75) is NOT-APPLICABLE needs-person: Home over a foreign window needs a person at the remote. A step is FAIL when the run has a problem of its
-    target or stopped in it, and PASS when it ended; a step that the run did not reach is COULD-NOT-RUN (reason `lock` after the lock wait, else none). Moonlight with no
+    target or stopped in it, and PASS when it ended; a step that the run did not reach is COULD-NOT-RUN with the reason `lock` after the lock wait, and FAIL when no reason fits. Moonlight with no
     client, host or Sunshine port in -Restore is NOT-APPLICABLE no-hardware:moonlight-host. The lines come before the lines `FAIL:` and the final note, and before
     `VERDICT could not run`. An `Add-Type` error or an exception outside the `try` ends the run with no STEP line (DW-431).
     tools/coverage-map.json has an item for each step.
@@ -705,15 +705,15 @@ function Get-HomeStepResults {
     # The owner of a problem is the text before its first space or colon, as a target: the step is `<mode>-<target>`. A problem that starts with `run aborted: ` belongs to each step
     # of -Begun that is not in -Ended. A problem with no step of -Steps as its owner belongs to no step.
     # For each step, the first rule that fits:
-    #   a step of the other mode: NOT-APPLICABLE;
-    #   `s10-shell-top` with -SkipShellTop: NOT-APPLICABLE;
-    #   any other step whose target is not in -Targets (and no -AllTargets): NOT-APPLICABLE with `needs-person` when the target is in -NeedsPerson, else with no reason;
-    #   -CouldNotRun: COULD-NOT-RUN with -Reason;
+    #   a step of the other mode: NOT-APPLICABLE with `not-selected` (the parameters of the call did not choose it; ticket 6.22);
+    #   `s10-shell-top` with -SkipShellTop: NOT-APPLICABLE with `not-selected`;
+    #   any other step whose target is not in -Targets (and no -AllTargets): NOT-APPLICABLE with `needs-person` when the target is in -NeedsPerson, else with `not-selected`;
+    #   -CouldNotRun: COULD-NOT-RUN with -Reason, and FAIL when there is no -Reason (a refusal that no reason of the list fits);
     #   a target in -NoHost: NOT-APPLICABLE with `no-hardware:moonlight-host`;
     #   a problem of the step, or a problem that belongs to no step: FAIL;
     #   a step in -Begun and not in -Ended: FAIL;
     #   a step in -Ended: PASS;
-    #   else COULD-NOT-RUN with no reason.
+    #   else FAIL (a step that the run did not reach, with no reason of the list).
     param(
         [string[]]$Steps = @(),
         [switch]$Restore,
@@ -751,18 +751,18 @@ function Get-HomeStepResults {
         $dash = $step.IndexOf('-')
         $stepMode = if ($dash -gt 0) { $step.Substring(0, $dash) } else { '' }
         $target = if ($dash -gt 0) { $step.Substring($dash + 1) } else { $step }
-        if ($stepMode -cne $mode) { $result = 'NOT-APPLICABLE' }
-        elseif ($step -ceq 's10-shell-top' -and $SkipShellTop) { $result = 'NOT-APPLICABLE' }
+        if ($stepMode -cne $mode) { $result = 'NOT-APPLICABLE'; $why = 'not-selected' }
+        elseif ($step -ceq 's10-shell-top' -and $SkipShellTop) { $result = 'NOT-APPLICABLE'; $why = 'not-selected' }
         elseif ($step -cne 's10-shell-top' -and -not $AllTargets -and @($Targets) -cnotcontains $target) {
             $result = 'NOT-APPLICABLE'
-            if (@($NeedsPerson) -ccontains $target) { $why = 'needs-person' }
+            $why = if (@($NeedsPerson) -ccontains $target) { 'needs-person' } else { 'not-selected' }
         }
-        elseif ($CouldNotRun) { $result = 'COULD-NOT-RUN'; $why = $Reason }
+        elseif ($CouldNotRun) { if ($Reason.Length -gt 0) { $result = 'COULD-NOT-RUN'; $why = $Reason } else { $result = 'FAIL' } }
         elseif (@($NoHost) -ccontains $target) { $result = 'NOT-APPLICABLE'; $why = 'no-hardware:moonlight-host' }
         elseif ($orphan -or $problemSteps.Contains($step)) { $result = 'FAIL' }
         elseif (@($Begun) -ccontains $step -and @($Ended) -cnotcontains $step) { $result = 'FAIL' }
         elseif (@($Ended) -ccontains $step) { $result = 'PASS' }
-        else { $result = 'COULD-NOT-RUN' }
+        else { $result = 'FAIL' }
         $results[$step] = [pscustomobject]@{ result = $result; reason = $why }
     }
     return , $results
@@ -1053,12 +1053,12 @@ function Invoke-SelfTest {
     }
 
     $stepCase = {
-        # -Expect: step -> `RESULT` or `RESULT reason`. A step that it does not name is PASS in the mode of the run and NOT-APPLICABLE in the other mode.
+        # -Expect: step -> `RESULT` or `RESULT reason`. A step that it does not name is PASS in the mode of the run and NOT-APPLICABLE not-selected in the other mode.
         param([string]$Name, [hashtable]$Facts, [hashtable]$Expect = @{})
         $own = if ($Facts.ContainsKey('Restore') -and $Facts['Restore']) { $restoreSteps } else { $s10Steps }
         $wantLines = New-Object System.Collections.Generic.List[string]
         foreach ($one in ($s10Steps + $restoreSteps)) {
-            $what = if ($Expect.ContainsKey($one)) { [string]$Expect[$one] } elseif ($own -ccontains $one) { 'PASS' } else { 'NOT-APPLICABLE' }
+            $what = if ($Expect.ContainsKey($one)) { [string]$Expect[$one] } elseif ($own -ccontains $one) { 'PASS' } else { 'NOT-APPLICABLE not-selected' }
             $wantLines.Add("STEP $one $what")
         }
         $want = ($wantLines -join '; ') + ' | line problems: 0'
@@ -1084,17 +1084,18 @@ function Invoke-SelfTest {
     & $stepCase 'steps: S10 presses that failed' (& $with $sFull @{ Problems = @('edge press 2: no action', 'shell-top press 1: browser window') }) @{ 's10-edge' = 'FAIL'; 's10-shell-top' = 'FAIL' }
     & $stepCase 'steps: S10 stop of pass 2' (& $with $sFull @{ Problems = @('shell-top: no stop entry') }) @{ 's10-shell-top' = 'FAIL' }
     & $stepCase 'steps: S10 injected over the default targets' $sInjected $needsPerson
-    & $stepCase 'steps: S10 explicit targets' @{ Targets = @('edge', 'desktop'); Begun = @('s10-edge', 's10-desktop', 's10-shell-top'); Ended = @('s10-edge', 's10-desktop', 's10-shell-top') } @{ 's10-shell-hung' = 'NOT-APPLICABLE'; 's10-moonlight' = 'NOT-APPLICABLE' }
-    & $stepCase 'steps: S10 without the shell-top pass' (& $with $sFull @{ SkipShellTop = $true; Begun = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop'); Ended = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop') }) @{ 's10-shell-top' = 'NOT-APPLICABLE' }
-    & $stepCase 'steps: S10 run aborted in edge' (& $with $sFull @{ Problems = @('run aborted: x'); Begun = @('s10-shell-hung', 's10-edge'); Ended = @('s10-shell-hung') }) @{ 's10-edge' = 'FAIL'; 's10-moonlight' = 'COULD-NOT-RUN'; 's10-desktop' = 'COULD-NOT-RUN'; 's10-shell-top' = 'COULD-NOT-RUN' }
+    & $stepCase 'steps: S10 explicit targets' @{ Targets = @('edge', 'desktop'); Begun = @('s10-edge', 's10-desktop', 's10-shell-top'); Ended = @('s10-edge', 's10-desktop', 's10-shell-top') } @{ 's10-shell-hung' = 'NOT-APPLICABLE not-selected'; 's10-moonlight' = 'NOT-APPLICABLE not-selected' }
+    & $stepCase 'steps: S10 without the shell-top pass' (& $with $sFull @{ SkipShellTop = $true; Begun = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop'); Ended = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop') }) @{ 's10-shell-top' = 'NOT-APPLICABLE not-selected' }
+    & $stepCase 'steps: S10 run aborted in edge' (& $with $sFull @{ Problems = @('run aborted: x'); Begun = @('s10-shell-hung', 's10-edge'); Ended = @('s10-shell-hung') }) @{ 's10-edge' = 'FAIL'; 's10-moonlight' = 'FAIL'; 's10-desktop' = 'FAIL'; 's10-shell-top' = 'FAIL' }
     & $stepCase 'steps: S10 run aborted in pass 2' (& $with $sFull @{ Problems = @('run aborted: MediaStation window did not appear within 30s in pass 2.'); Ended = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop') }) @{ 's10-shell-top' = 'FAIL' }
     $allFail = @{}; foreach ($one in $s10Steps) { $allFail[$one] = 'FAIL' }
     & $stepCase 'steps: S10 run aborted before the first press' (& $with $sFull @{ Problems = @('run aborted: MediaStation.exe not found: x'); Begun = @(); Ended = @() }) $allFail
-    & $stepCase 'steps: S10 a problem of an unknown target' @{ Targets = @('shell-hung', 'chrome'); Problems = @('chrome press 1: no target window'); Begun = @('s10-shell-hung', 's10-chrome', 's10-shell-top'); Ended = @('s10-shell-hung', 's10-chrome', 's10-shell-top') } @{ 's10-shell-hung' = 'FAIL'; 's10-shell-top' = 'FAIL'; 's10-edge' = 'NOT-APPLICABLE'; 's10-moonlight' = 'NOT-APPLICABLE'; 's10-desktop' = 'NOT-APPLICABLE' }
+    & $stepCase 'steps: S10 a problem of an unknown target' @{ Targets = @('shell-hung', 'chrome'); Problems = @('chrome press 1: no target window'); Begun = @('s10-shell-hung', 's10-chrome', 's10-shell-top'); Ended = @('s10-shell-hung', 's10-chrome', 's10-shell-top') } @{ 's10-shell-hung' = 'FAIL'; 's10-shell-top' = 'FAIL'; 's10-edge' = 'NOT-APPLICABLE not-selected'; 's10-moonlight' = 'NOT-APPLICABLE not-selected'; 's10-desktop' = 'NOT-APPLICABLE not-selected' }
     $allLock = @{}; foreach ($one in $s10Steps) { $allLock[$one] = 'COULD-NOT-RUN lock' }
     & $stepCase 'steps: S10 lock' @{ Targets = @('shell-hung', 'edge', 'moonlight', 'desktop'); CouldNotRun = $true; Reason = 'lock' } $allLock
     & $stepCase 'steps: S10 lock injected over the default targets' @{ Targets = @('shell-hung'); NeedsPerson = @('edge', 'moonlight', 'desktop'); CouldNotRun = $true; Reason = 'lock' } (& $with $needsPerson @{ 's10-shell-hung' = 'COULD-NOT-RUN lock'; 's10-shell-top' = 'COULD-NOT-RUN lock' })
-    & $stepCase 'steps: S10 refused' @{ Targets = @('edge'); CouldNotRun = $true; Reason = '' } @{ 's10-edge' = 'COULD-NOT-RUN'; 's10-shell-top' = 'COULD-NOT-RUN'; 's10-shell-hung' = 'NOT-APPLICABLE'; 's10-moonlight' = 'NOT-APPLICABLE'; 's10-desktop' = 'NOT-APPLICABLE' }
+    # A refusal that no reason of the list fits is FAIL; the targets that -Targets does not name are not-selected (ticket 6.22).
+    & $stepCase 'steps: S10 refused' @{ Targets = @('edge'); CouldNotRun = $true; Reason = '' } @{ 's10-edge' = 'FAIL'; 's10-shell-top' = 'FAIL'; 's10-shell-hung' = 'NOT-APPLICABLE not-selected'; 's10-moonlight' = 'NOT-APPLICABLE not-selected'; 's10-desktop' = 'NOT-APPLICABLE not-selected' }
 
     & $stepCase 'steps: a full restore run' $rFull
     & $stepCase 'steps: restore without a Moonlight host' (& $with $rFull @{ NoHost = @('moonlight') }) @{ 'restore-moonlight' = 'NOT-APPLICABLE no-hardware:moonlight-host' }
@@ -1104,7 +1105,9 @@ function Invoke-SelfTest {
     & $stepCase 'steps: restore run aborted before the first target' (& $with $rFull @{ Problems = @('run aborted: MediaStation.exe not found: x'); Begun = @(); Ended = @() }) $restoreFail
     $restoreLock = @{}; foreach ($one in $restoreSteps) { $restoreLock[$one] = 'COULD-NOT-RUN lock' }
     & $stepCase 'steps: restore lock with the default targets' @{ Restore = $true; AllTargets = $true; Targets = @(); CouldNotRun = $true; Reason = 'lock' } $restoreLock
-    & $stepCase 'steps: restore explicit targets' @{ Restore = $true; Targets = @('edge'); Begun = @('restore-edge'); Ended = @('restore-edge') } @{ 'restore-chrome' = 'NOT-APPLICABLE'; 'restore-moonlight' = 'NOT-APPLICABLE'; 'restore-desktop' = 'NOT-APPLICABLE' }
+    & $stepCase 'steps: restore explicit targets' @{ Restore = $true; Targets = @('edge'); Begun = @('restore-edge'); Ended = @('restore-edge') } @{ 'restore-chrome' = 'NOT-APPLICABLE not-selected'; 'restore-moonlight' = 'NOT-APPLICABLE not-selected'; 'restore-desktop' = 'NOT-APPLICABLE not-selected' }
+    # A chosen mode that does not start (a resource in use) has the reason of the cause on the steps it chose, and no step of its mode has not-selected by mistake; the steps of the other mode and the other targets are not-selected, as the call chose (ticket 6.22).
+    & $stepCase 'steps: restore that does not start (busy)' @{ Restore = $true; Targets = @('edge'); CouldNotRun = $true; Reason = 'busy' } @{ 'restore-edge' = 'COULD-NOT-RUN busy'; 'restore-chrome' = 'NOT-APPLICABLE not-selected'; 'restore-moonlight' = 'NOT-APPLICABLE not-selected'; 'restore-desktop' = 'NOT-APPLICABLE not-selected' }
 
     # --- wiring: the AST of this file ---
     $selfAst = [System.Management.Automation.Language.Parser]::ParseFile($PSCommandPath, [ref]$null, [ref]$null)
@@ -1225,9 +1228,9 @@ function Invoke-SelfTest {
     }
 
     $stepString = {
-        # `<id>:<result>[:<reason>]` of each step in the order of the two lists; a step that the map does not name is NOT-APPLICABLE.
+        # `<id>:<result>[:<reason>]` of each step in the order of the two lists; a step that the map does not name is NOT-APPLICABLE not-selected.
         param([hashtable]$Map)
-        return (@(foreach ($one in ($s10Steps + $restoreSteps)) { if ($Map.ContainsKey($one)) { $one + ':' + $Map[$one] } else { $one + ':NOT-APPLICABLE' } }) -join ' ')
+        return (@(foreach ($one in ($s10Steps + $restoreSteps)) { if ($Map.ContainsKey($one)) { $one + ':' + $Map[$one] } else { $one + ':NOT-APPLICABLE:not-selected' } }) -join ' ')
     }
 
     $entryCase = {
@@ -1256,7 +1259,7 @@ function Invoke-SelfTest {
     & $entryCase 'entry: S10 without MediaStation.exe' @() 1 $s10Fail $exeTail
     & $entryCase 'entry: S10 injected over the default targets without MediaStation.exe' @('-InjectHome') 1 @{ 's10-shell-hung' = 'FAIL'; 's10-shell-top' = 'FAIL'; 's10-edge' = 'NOT-APPLICABLE:needs-person'; 's10-moonlight' = 'NOT-APPLICABLE:needs-person'; 's10-desktop' = 'NOT-APPLICABLE:needs-person' } $exeTail
     & $entryCase 'entry: restore without MediaStation.exe' @('-Restore') 1 $restoreFailMap $exeTail
-    & $entryCase 'entry: injection over edge is refused' @('-InjectHome', '-Targets', 'edge') 2 @{ 's10-edge' = 'COULD-NOT-RUN'; 's10-shell-top' = 'COULD-NOT-RUN' } 'VERDICT could not run: -InjectHome over edge:'
+    & $entryCase 'entry: injection over edge is refused' @('-InjectHome', '-Targets', 'edge') 2 @{ 's10-edge' = 'FAIL'; 's10-shell-top' = 'FAIL' } 'VERDICT could not run: -InjectHome over edge:'
 
     if ($failed.Count -gt 0) {
         Write-Host 'Self-test FAILED.'

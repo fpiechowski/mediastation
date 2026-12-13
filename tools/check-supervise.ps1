@@ -143,10 +143,10 @@
     Steps (AD-22): `$Steps` is the list 0 to 16 above, and a live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`,
     after the cleanup of step 16, before the blank line, `Evidence:` and `VERDICT`). The result of a step is the one that `Save-StepResult` recorded right after its
     `Complete-Step`: PASS without a problem, FAIL with one. Step 0 is PASS when the preflight passed. A step that does not apply is NOT-APPLICABLE: steps 10, 12 and 14
-    when their record says notApplicable (the reason is the code `busy`, `no-profile` or `limit` when the text says one, else none), and steps 12 and 14 without
-    -Netflix. Step 11 with no run scored is COULD-NOT-RUN. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin
-    is COULD-NOT-RUN. When the run stops before step 0 ends, every step is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (the instance mutex or
-    a MediaStation.exe), and steps 12 and 14 are NOT-APPLICABLE without -Netflix. tools/coverage-map.json has one item for each step (`check-supervise#<id>`).
+    when their record says notApplicable (the reason is the code `busy`, `no-profile` or `limit` when the text says one, else the step is FAIL), and steps 12 and 14 without
+    -Netflix (the reason `not-selected`). Step 14 after a step 12 that did not run takes the result and reason of step 12. Step 11 with no run scored is FAIL. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin
+    is FAIL. When the run stops before step 0 ends, every step is COULD-NOT-RUN with the reason `lock` (foreground.lock held) or `busy` (the instance mutex or
+    a MediaStation.exe), and steps 12 and 14 are NOT-APPLICABLE `not-selected` without -Netflix. tools/coverage-map.json has one item for each step (`check-supervise#<id>`).
 
 .PARAMETER SelfTest
     Runs the self-test and exits.
@@ -215,7 +215,7 @@ if (-not ('SuperviseCheck.Native' -as [type])) {
 }
 
 function Stop-CouldNotRun {
-    # Every "could not run" before step 0 ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', 12 and 14 NOT-APPLICABLE without -Netflix),
+    # Every "could not run" before step 0 ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', else FAIL; 12 and 14 NOT-APPLICABLE not-selected without -Netflix),
     # then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -NotApplicable $stepsNotApplicable -Reason $StepReason -Ledger $stepLedger
@@ -1238,8 +1238,8 @@ function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> PASS, FAIL, NOT-APPLICABLE or COULD-NOT-RUN of a step that ended. -Reasons: step -> reason code of such a step ('' = none); only NOT-APPLICABLE and
     # COULD-NOT-RUN take one. -Begun: the steps that began. -NotApplicable: the steps that do not apply to this run (12 and 14 without -Netflix).
-    # A step in -Results has that result. A step in -Begun with no result is FAIL (the run stopped in it). A step in -NotApplicable is NOT-APPLICABLE, with no reason.
-    # Any other step is COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    # A step in -Results has that result; NOT-APPLICABLE or COULD-NOT-RUN with no reason code is FAIL. A step in -Begun with no result is FAIL (the run stopped in it).
+    # A step in -NotApplicable is NOT-APPLICABLE not-selected. Any other step is COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
@@ -1255,10 +1255,12 @@ function Write-RunSteps {
         if ($null -ne $Results -and $Results.ContainsKey($id)) {
             $result[$id] = $Results[$id]
             if (($result[$id] -ceq 'NOT-APPLICABLE' -or $result[$id] -ceq 'COULD-NOT-RUN') -and $null -ne $Reasons -and $Reasons.ContainsKey($id)) { $why[$id] = $Reasons[$id] }
+            if (($result[$id] -ceq 'NOT-APPLICABLE' -or $result[$id] -ceq 'COULD-NOT-RUN') -and $why[$id].Length -eq 0) { $result[$id] = 'FAIL' }
         }
         elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
-        elseif ($NotApplicable -ccontains $id) { $result[$id] = 'NOT-APPLICABLE' }
-        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        elseif ($NotApplicable -ccontains $id) { $result[$id] = 'NOT-APPLICABLE'; $why[$id] = 'not-selected' }
+        elseif ($Reason.Length -gt 0) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        else { $result[$id] = 'FAIL' }
     }
     Write-StepResult -Id '0' -Result $result['0'] -Reason $why['0'] -Ledger $Ledger
     Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
@@ -1814,17 +1816,22 @@ function Invoke-SelfTest {
     $allIds = @($Steps)
     $withoutNetflix = @($allIds | Where-Object { $_ -cne '12' -and $_ -cne '14' })
     $naPair = @('12', '14')
+    $nsWhy = @{ '12' = 'not-selected'; '14' = 'not-selected' }
+    $nsTail = @{ '12' = 'NOT-APPLICABLE not-selected'; '14' = 'NOT-APPLICABLE not-selected' }
     Assert-StepLines 'steps: a full run with -Netflix' (Get-RunStepLines -Pass $allIds -Begun $allIds) 'PASS'
-    Assert-StepLines 'steps: a full run without -Netflix' (Get-RunStepLines -Pass $withoutNetflix -Na $naPair -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
-    Assert-StepLines 'steps: run F not applicable (port busy)' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '10' }) -Na @('10', '12', '14') -Why @{ '10' = 'busy' } -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '10' = 'NOT-APPLICABLE busy'; '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
-    Assert-StepLines 'steps: no run scored in step 11' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '11' }) -Na $naPair -CouldNot @('11') -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '11' = 'COULD-NOT-RUN'; '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
-    Assert-StepLines 'steps: a limit screen in step 12' (Get-RunStepLines -Pass $withoutNetflix -Na $naPair -Why @{ '12' = 'limit' } -Begun $allIds) 'PASS' @{ '12' = 'NOT-APPLICABLE limit'; '14' = 'NOT-APPLICABLE' }
-    Assert-StepLines 'steps: a problem in step 7' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '7' }) -Fail @('7') -Na $naPair -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '7' = 'FAIL'; '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
-    Assert-StepLines 'steps: no package' (Get-RunStepLines -Pass @('0', '16') -Fail @('1') -Begun @('1', '16') -NotApplicable $naPair) 'COULD-NOT-RUN' @{ '0' = 'PASS'; '1' = 'FAIL'; '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE'; '16' = 'PASS' }
-    Assert-StepLines 'steps: run aborted in step 5' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '16') -Begun @('1', '2', '3', '4', '5', '16') -NotApplicable $naPair) 'COULD-NOT-RUN' @{ '0' = 'PASS'; '1' = 'PASS'; '2' = 'PASS'; '3' = 'PASS'; '4' = 'PASS'; '5' = 'FAIL'; '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE'; '16' = 'PASS' }
-    Assert-StepLines 'steps: a cleanup problem' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '16' }) -Fail @('16') -Na $naPair -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE'; '16' = 'FAIL' }
-    Assert-StepLines 'steps: lock' (Get-RunStepLines -NotApplicable $naPair -Reason 'lock') 'COULD-NOT-RUN lock' @{ '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
-    Assert-StepLines 'steps: busy' (Get-RunStepLines -NotApplicable $naPair -Reason 'busy') 'COULD-NOT-RUN busy' @{ '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' }
+    Assert-StepLines 'steps: a full run without -Netflix' (Get-RunStepLines -Pass $withoutNetflix -Na $naPair -Why $nsWhy -Begun $allIds -NotApplicable $naPair) 'PASS' $nsTail
+    Assert-StepLines 'steps: run F not applicable (port busy)' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '10' }) -Na @('10', '12', '14') -Why @{ '10' = 'busy'; '12' = 'not-selected'; '14' = 'not-selected' } -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '10' = 'NOT-APPLICABLE busy'; '12' = 'NOT-APPLICABLE not-selected'; '14' = 'NOT-APPLICABLE not-selected' }
+    Assert-StepLines 'steps: run F not applicable and no reason fits' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '10' }) -Na @('10', '12', '14') -Why $nsWhy -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '10' = 'FAIL'; '12' = 'NOT-APPLICABLE not-selected'; '14' = 'NOT-APPLICABLE not-selected' }
+    Assert-StepLines 'steps: no run scored in step 11' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '11' }) -Na $naPair -Why $nsWhy -Fail @('11') -Begun $allIds -NotApplicable $naPair) 'PASS' (@{ '11' = 'FAIL' } + $nsTail)
+    Assert-StepLines 'steps: a limit screen in step 12' (Get-RunStepLines -Pass $withoutNetflix -Na $naPair -Why @{ '12' = 'limit'; '14' = 'limit' } -Begun $allIds) 'PASS' @{ '12' = 'NOT-APPLICABLE limit'; '14' = 'NOT-APPLICABLE limit' }
+    Assert-StepLines 'steps: step 12 did not run and no reason fits' (Get-RunStepLines -Pass $withoutNetflix -Na $naPair -Begun $allIds) 'PASS' @{ '12' = 'FAIL'; '14' = 'FAIL' }
+    Assert-StepLines 'steps: a problem in step 7' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '7' }) -Fail @('7') -Na $naPair -Why $nsWhy -Begun $allIds -NotApplicable $naPair) 'PASS' (@{ '7' = 'FAIL' } + $nsTail)
+    Assert-StepLines 'steps: no package' (Get-RunStepLines -Pass @('0', '16') -Fail @('1') -Begun @('1', '16') -NotApplicable $naPair) 'FAIL' (@{ '0' = 'PASS'; '16' = 'PASS' } + $nsTail)
+    Assert-StepLines 'steps: run aborted in step 5' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '16') -Begun @('1', '2', '3', '4', '5', '16') -NotApplicable $naPair) 'FAIL' (@{ '0' = 'PASS'; '1' = 'PASS'; '2' = 'PASS'; '3' = 'PASS'; '4' = 'PASS'; '16' = 'PASS' } + $nsTail)
+    Assert-StepLines 'steps: a cleanup problem' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '16' }) -Fail @('16') -Na $naPair -Why $nsWhy -Begun $allIds -NotApplicable $naPair) 'PASS' (@{ '16' = 'FAIL' } + $nsTail)
+    Assert-StepLines 'steps: lock' (Get-RunStepLines -NotApplicable $naPair -Reason 'lock') 'COULD-NOT-RUN lock' $nsTail
+    Assert-StepLines 'steps: busy' (Get-RunStepLines -NotApplicable $naPair -Reason 'busy') 'COULD-NOT-RUN busy' $nsTail
+    Assert-StepLines 'steps: no step began and no reason fits' (Get-RunStepLines -NotApplicable $naPair) 'FAIL' $nsTail
 
     # AD-22: the reason code of the texts of a step that is not applicable.
     foreach ($case in @(
@@ -1872,7 +1879,7 @@ function Invoke-SelfTest {
         $noFolders = -not (Test-Path -LiteralPath (Join-Path $lockWork 'evidence')) -and -not (Test-Path -LiteralPath (Join-Path $lockWork 'logs'))
         Assert-Case 'held foreground.lock' ($childCode -eq 2 -and $verdicts.Count -eq 1 -and $verdicts[0] -ceq 'VERDICT could not run: foreground.lock still held after 0 minutes' -and $noFolders) $(if ($childNote -like 'the lock file is not held*') { $childNote } else { "$childNote, evidence or logs folder left: $(-not $noFolders)" })
         if ($childNote -like 'the lock file is not held*') { Assert-Case 'steps: held foreground.lock' $false $childNote }
-        else { Assert-StepLines 'steps: held foreground.lock' $stepLines 'COULD-NOT-RUN lock' @{ '12' = 'NOT-APPLICABLE'; '14' = 'NOT-APPLICABLE' } ($seenVerdict -and -not $lateStep) }
+        else { Assert-StepLines 'steps: held foreground.lock' $stepLines 'COULD-NOT-RUN lock' @{ '12' = 'NOT-APPLICABLE not-selected'; '14' = 'NOT-APPLICABLE not-selected' } ($seenVerdict -and -not $lateStep) }
     }
     finally { if (Test-Path -LiteralPath $lockWork) { Remove-Item -LiteralPath $lockWork -Recurse -Force -ErrorAction SilentlyContinue } }
 
@@ -2616,7 +2623,7 @@ try {
     if ((Get-CheckedStepStatus -Checked $levelRuns -Problems $found.Count) -ceq 'couldNotRun') {
         $couldNotRunSteps.Add('11 warnings')
         Complete-Step -Failures $failures -Name '11 warnings' -Found $found -Detail "no run was scored, so no entry was checked ($detail11)" -Status 'couldNotRun'
-        Save-StepResult -Id '11' -Found $found -Result 'COULD-NOT-RUN'
+        Save-StepResult -Id '11' -Found $found -Result 'FAIL'
     }
     else {
         Complete-Step -Failures $failures -Name '11 warnings' -Found $found -Detail $detail11
@@ -2630,7 +2637,7 @@ try {
         $netflixSkip = 'not requested (-Netflix)'
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '12 netflix'; status = 'notApplicable'; reason = 'not requested (-Netflix)' })
         Note '12 netflix: notApplicable (not requested)'
-        Save-StepResult -Id '12' -Found $found -Result 'NOT-APPLICABLE' -Reason (Get-SuperviseStepReason -Reasons @('not requested (-Netflix)'))
+        Save-StepResult -Id '12' -Found $found -Result 'NOT-APPLICABLE' -Reason 'not-selected'
     }
     elseif ($netflixReasons.Count -gt 0) {
         $reason = $netflixReasons -join '; '
@@ -2821,7 +2828,9 @@ try {
         Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); step = '14 run H2 (netflix after a handoff)'; status = 'notApplicable'; reason = $stepH2Reason })
         Note "14 run H2: notApplicable ($stepH2Reason)"
         if ($Netflix) { $remarks.Add("Step 14 (Netflix after a handoff) not applicable: $stepH2Reason") }
-        Save-StepResult -Id '14' -Found $found -Result 'NOT-APPLICABLE' -Reason (Get-SuperviseStepReason -Reasons @($stepH2Reason))
+        # Without -Netflix the reason is not-selected; after a step 12 that did not run it is the reason of step 12; after a step 12 that failed it is none, and none gives FAIL in Write-RunSteps.
+        $h2Code = if (-not $Netflix) { 'not-selected' } elseif ($stepReasons.ContainsKey('12')) { [string]$stepReasons['12'] } else { '' }
+        Save-StepResult -Id '14' -Found $found -Result 'NOT-APPLICABLE' -Reason $h2Code
     }
     else {
         $naReasonH2 = ''

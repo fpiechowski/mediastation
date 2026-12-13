@@ -770,11 +770,11 @@ function Get-OskStepLines([hashtable]$Facts) {
 }
 
 function Get-OskExpectedLines([string]$Scenario, [hashtable]$Expect) {
-    # Every step of the scenario is PASS unless $Expect says otherwise (step -> `RESULT` or `RESULT reason`); every step of the other scenarios is NOT-APPLICABLE with no reason.
+    # Every step of the scenario is PASS unless $Expect says otherwise (step -> `RESULT` or `RESULT reason`); every step of the other scenarios is NOT-APPLICABLE not-selected (ticket 6.22).
     $own = switch ($Scenario) { 'foreground' { $fgSteps } 'moonlight' { $mlSteps } default { $webSteps } }
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($step in ($webSteps + $fgSteps + $mlSteps)) {
-        $what = if ($own -ccontains $step) { if ($Expect.ContainsKey($step)) { [string]$Expect[$step] } else { 'PASS' } } else { 'NOT-APPLICABLE' }
+        $what = if ($own -ccontains $step) { if ($Expect.ContainsKey($step)) { [string]$Expect[$step] } else { 'PASS' } } else { 'NOT-APPLICABLE not-selected' }
         $lines.Add("STEP $step $what")
     }
     return $lines.ToArray()
@@ -805,7 +805,9 @@ if ($oskStepsReady) { Report -Variant 'osk-steps' -Name 'the scenarios split $St
 # Scenario web.
 $w = @{ Scenario = 'web'; Entered = $webEntered }
 Test-OskStepCase 'web: a full run' $w
-Test-OskStepCase 'web: the parts that did not run' ($w + @{ PartNotApplicable = @('5b', '6b', '6c', '6d', '7') }) @{ '5b' = 'NOT-APPLICABLE'; '6b' = 'NOT-APPLICABLE'; '6c' = 'NOT-APPLICABLE'; '6d' = 'NOT-APPLICABLE'; '7' = 'NOT-APPLICABLE' }
+Test-OskStepCase 'web: the parts that did not run' ($w + @{ PartNotApplicable = @('5b', '6b', '6c', '6d', '7') }) @{ '5b' = 'NOT-APPLICABLE busy'; '6b' = 'NOT-APPLICABLE busy'; '6c' = 'NOT-APPLICABLE busy'; '6d' = 'NOT-APPLICABLE busy'; '7' = 'NOT-APPLICABLE busy' }
+Test-OskStepCase 'web: a part that the foreground lock stopped' ($w + @{ PartNotApplicable = @('6c', '6c:lock') }) @{ '6c' = 'COULD-NOT-RUN lock' }
+Test-OskStepCase 'web: a lock entry of another step does not reach a part' ($w + @{ PartNotApplicable = @('5b', '6c:lock') }) @{ '5b' = 'NOT-APPLICABLE busy' }
 Test-OskStepCase 'web: a problem in step 4' ($w + @{ Problems = @('[4] cursor: x') }) @{ '4' = 'FAIL' }
 Test-OskStepCase 'web: a problem wins over a part that did not run' ($w + @{ PartNotApplicable = @('6c'); Problems = @('[6c] x') }) @{ '6c' = 'FAIL' }
 $abortedIn3 = @{ '3' = 'FAIL' }; foreach ($k in '4', '4b', '4c', '5', '5b', '6', '6b', '6c', '6d', '7') { $abortedIn3[$k] = 'FAIL' }
@@ -832,10 +834,11 @@ foreach ($pair in @(@('lock', 'lock'), @('busy', 'busy'), @('no profile', 'no-pr
 # Scenario foreground (Notepad).
 $f = @{ Scenario = 'foreground'; Entered = $fgEntered }
 Test-OskStepCase 'foreground: a full run' $f
-Test-OskStepCase 'foreground: the parts that did not run' ($f + @{ PartNotApplicable = @('F4', 'F5') }) @{ 'F4' = 'NOT-APPLICABLE'; 'F5' = 'NOT-APPLICABLE' }
+Test-OskStepCase 'foreground: the parts that did not run' ($f + @{ PartNotApplicable = @('F4', 'F5') }) @{ 'F4' = 'NOT-APPLICABLE busy'; 'F5' = 'NOT-APPLICABLE busy' }
+Test-OskStepCase 'foreground: parts that the foreground lock stopped' ($f + @{ PartNotApplicable = @('F4', 'F4:lock', 'F5', 'F5:lock') }) @{ 'F4' = 'COULD-NOT-RUN lock'; 'F5' = 'COULD-NOT-RUN lock' }
 $fgAborted = @{ 'F3' = 'FAIL' }; foreach ($k in 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end') { $fgAborted[$k] = 'FAIL' }
 Test-OskStepCase 'foreground: run aborted in F3' @{ Scenario = 'foreground'; Entered = @('F1', 'F2', 'F3'); Problems = @('[F3] run aborted: x'); StoppedIn = 'F3' } $fgAborted
-$fgNoForeground = @{}; foreach ($k in 'F1', 'F2', 'F3', 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end') { $fgNoForeground[$k] = 'FAIL' }
+$fgNoForeground = @{}; foreach ($k in 'F1', 'F2', 'F3', 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end') { $fgNoForeground[$k] = 'COULD-NOT-RUN lock' }
 Test-OskStepCase 'foreground: no foreground in F1' @{ Scenario = 'foreground'; Entered = @('F1'); StoppedIn = 'F1'; NotApplicable = 'F1: the system did not put the Notepad window in the foreground (foreground lock)' } $fgNoForeground
 Test-OskStepCase 'foreground: an end problem' ($f + @{ Problems = @('[end] x') }) @{ 'F-end' = 'FAIL' }
 $fgSetup = @{ 'F-setup' = 'FAIL' }; foreach ($k in $fgSteps) { if ($k -cne 'F-setup') { $fgSetup[$k] = 'FAIL' } }
@@ -846,7 +849,7 @@ Test-OskStepCase 'foreground: lock' @{ Scenario = 'foreground'; CouldNotRun = $t
 # Scenario moonlight.
 $m = @{ Scenario = 'moonlight'; Entered = $mlEntered }
 Test-OskStepCase 'moonlight: a full run' $m
-Test-OskStepCase 'moonlight: a part that did not run' ($m + @{ PartNotApplicable = @('M3') }) @{ 'M3' = 'NOT-APPLICABLE' }
+Test-OskStepCase 'moonlight: a part that did not run' ($m + @{ PartNotApplicable = @('M3') }) @{ 'M3' = 'NOT-APPLICABLE busy' }
 $mlNoField = @{}; foreach ($k in 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M-end') { $mlNoField[$k] = 'FAIL' }
 Test-OskStepCase 'moonlight: no field in M2' @{ Scenario = 'moonlight'; Entered = @('M1', 'M2a', 'M2'); StoppedIn = 'M2'; NotApplicable = 'M2: Ctrl+N opened no empty field in the Add computer dialog' } $mlNoField
 Test-OskStepCase 'moonlight: a cleanup problem' ($m + @{ Problems = @('[cleanup] the host list of the client changed (host list changed); it is put back from the copy') }) @{ 'M-cleanup' = 'FAIL' }
@@ -895,6 +898,21 @@ foreach ($p in $oskParsed) {
     }
 }
 Report -Variant 'osk-steps' -Name 'wiring: every part not applicable is recorded' -Got ('sites={0} ({1}) recorded={2}' -f $sites, ($perFile -join ' '), $recorded) -Expect 'sites=11 (web=6 foreground=4 moonlight=1) recorded=11'
+
+# A part that the text "(foreground lock)" stopped is COULD-NOT-RUN lock, not NOT-APPLICABLE busy: its site adds the marker <step>:lock right after the line that records the step.
+$lockSites = 0; $lockMarked = 0
+foreach ($p in $oskParsed) {
+    $lockCalls = @($p.ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'Add' -and $n.Expression.Extent.Text -ceq '$stepsNotApplicable' }, $true))
+    foreach ($call in $lockCalls) {
+        $slot = Find-OskStatementSlot $call
+        # The text sits in the call itself (6c) or in a statement before it in the same block (F4, F5: $reason = '...').
+        $textNear = $call.Extent.Text.Contains('(foreground lock)') -or ($null -ne $slot -and @($slot.list[0..($slot.index - 1)] | Where-Object { $_.Extent.Text.Contains('(foreground lock)') }).Count -gt 0)
+        if (-not $textNear) { continue }
+        $lockSites++
+        if ($null -ne $slot -and ($slot.index + 2) -lt $slot.list.Count -and $slot.list[$slot.index + 2].Extent.Text -ceq '[void]$stepsPartNotApplicable.Add($script:currentStep + '':lock'')') { $lockMarked++ }
+    }
+}
+Report -Variant 'osk-steps' -Name 'wiring: every part that the foreground lock stopped has the lock marker' -Got ('sites={0} marked={1}' -f $lockSites, $lockMarked) -Expect 'sites=3 marked=3'
 
 # Each scenario prints its STEP lines once, after its `try` and before its `Write-Host ''`, with the facts of the run (the same keys and expressions in the three), and the first statement of its `catch` keeps the step it stopped in.
 $places = New-Object System.Collections.Generic.List[string]; $afterTry = 0; $catchFirst = 0; $factsOk = 0
@@ -961,7 +979,7 @@ Report -Variant 'osk-steps' -Name 'wiring: the step reasons of Stop-CouldNotRun'
 # (a ValidateSetFailure, a parse error, a thrown assignment) is the class of error this guards against. The `-Target web -ForegroundApp moonlight` case ends at the
 # gate of the script itself, which has to come before every other action. A child that outlives 120 s is killed and reported, so a gate moved behind Wait-ForegroundLock
 # (it waits up to 240 minutes) fails this merge check instead of hanging it. Run in Windows PowerShell 5.1 and in pwsh.
-# Ticket 3.18 (AD-22): the run also prints the STEP lines of its scenario before that VERDICT line (the steps of the scenario are FAIL, because the run stops with no reason of a resource, ticket 6.3; the others NOT-APPLICABLE),
+# Ticket 3.18 (AD-22): the run also prints the STEP lines of its scenario before that VERDICT line (the steps of the scenario are FAIL, because the run stops with no reason of a resource, ticket 6.3; the others NOT-APPLICABLE not-selected, ticket 6.22),
 # so each case compares the first line that is not a STEP line, the STEP lines (`<id>:<result>[:<reason>]`, in the order of the output) and whether every STEP line comes before
 # that first line. The gate of -ForegroundApp stands before the import of the module and prints no STEP line (DW-440).
 function Invoke-EntryWithMissingExe([string]$Shell, [string[]]$EntryArgs) {
@@ -1001,7 +1019,7 @@ $pwshMissing = -not (Get-Command pwsh -ErrorAction SilentlyContinue)
 if (-not $pwshMissing) { $entryShells += 'pwsh' }
 function Get-EntrySteps([string[]]$Own) {
     # The steps of the scenario are FAIL (the run stopped with no reason of a resource, ticket 6.3), the others NOT-APPLICABLE, in the order of `$Steps` (the arrays of this test).
-    return (($webSteps + $fgSteps + $mlSteps | ForEach-Object { $_ + ':' + $(if ($Own -ccontains $_) { 'FAIL' } else { 'NOT-APPLICABLE' }) }) -join ' ')
+    return (($webSteps + $fgSteps + $mlSteps | ForEach-Object { $_ + ':' + $(if ($Own -ccontains $_) { 'FAIL' } else { 'NOT-APPLICABLE:not-selected' }) }) -join ' ')
 }
 $exeGate = 'exit=2 first-line=[VERDICT not applicable: MediaStation.exe not found: ] steps=['
 $entryCases = @(

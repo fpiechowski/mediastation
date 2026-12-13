@@ -62,9 +62,9 @@
     Steps (AD-22): `$Steps` is `N1`, `N2`, `N3`, `N4`, `R1`, `R2` and `R3` (`N2b` and `N2c` are parts of `N2`). The run prints one
     `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step (Write-RunSteps, from the facts of the run), after the cleanup, before the empty line, the
     `Evidence:` line and the verdict. A step has FAIL when a problem came up while it was at work (a problem of the cleanup counts for the last step
-    that began), PASS when it ran to its end with no problem, and COULD-NOT-RUN when it did not begin or stopped with no problem. A step that did not
-    begin has the reason `lock` while foreground.lock is held. A run that could not run before the steps prints COULD-NOT-RUN for each step, before the
-    `VERDICT could not run` line. tools/coverage-map.json has an item for each step.
+    that began), PASS when it ran to its end with no problem, and FAIL when it stopped with no problem. A step that did not begin is COULD-NOT-RUN
+    with the reason `lock` while foreground.lock is held or `busy` while MediaStation, its mutex or Notepad runs, and FAIL when no reason fits. A run that
+    could not run before the steps prints a STEP line for each step, before the `VERDICT could not run` line. tools/coverage-map.json has an item for each step.
 
 .PARAMETER MediaStation
     The published MediaStation.exe (default: the Release publish folder of this checkout).
@@ -79,7 +79,7 @@
 .PARAMETER SelfTest
     Runs the scoring of R1-R3 on artificial log entries and stand-in lists, and the N2 rule for the attached window (class and title) on artificial titles, with no application and no process; every case prints
     one `CASE PASS|FAIL <case>` line (Write-CaseResult). The cases `steps: <case>` run Write-RunSteps on artificial facts and check its `STEP` lines (AD-22). A last pair of cases runs this script as a child
-    with a missing MediaStation.exe: exit 2 and the `VERDICT could not run` line, and the `steps:` case, the seven `STEP COULD-NOT-RUN` lines before that line. The child starts no application.
+    with a missing MediaStation.exe: exit 2 and the `VERDICT could not run` line, and the `steps:` case, the seven `STEP FAIL` lines before that line. The child starts no application.
     Exit code 0 only when every case passes.
 
 .EXAMPLE
@@ -153,8 +153,8 @@ function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Marks: step -> the count of problems when the step began, in the order of $Steps. -Done: the steps whose block ran to its end. -Final: the count of problems
     # at the end of the run. The window of a step is the problems from its mark to the mark of the next step that began; the last step that began has the window up to -Final.
-    # No mark: COULD-NOT-RUN with -Reason ('' or 'lock'). A problem in the window: FAIL. A step in -Done with no problem in the window: PASS. A step that began, is not in -Done
-    # and has no problem: COULD-NOT-RUN with no reason.
+    # No mark: COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason. A problem in the window: FAIL. A step in -Done with no problem in the window: PASS.
+    # A step that began, is not in -Done and has no problem: FAIL (the run stopped in it).
     param(
         [System.Collections.Specialized.OrderedDictionary]$Marks,
         [string[]]$Done = @(),
@@ -167,14 +167,17 @@ function Write-RunSteps {
     for ($i = 0; $i -lt $Steps.Count; $i++) {
         $id = $Steps[$i]
         $why[$id] = ''
-        if (-not $Marks.Contains($id)) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason; continue }
+        if (-not $Marks.Contains($id)) {
+            if ($Reason.Length -gt 0) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason } else { $result[$id] = 'FAIL' }
+            continue
+        }
         $end = $Final
         for ($j = $i + 1; $j -lt $Steps.Count; $j++) {
             if ($Marks.Contains($Steps[$j])) { $end = [int]$Marks[$Steps[$j]]; break }
         }
         if ($end -gt [int]$Marks[$id]) { $result[$id] = 'FAIL' }
         elseif ($Done -ccontains $id) { $result[$id] = 'PASS' }
-        else { $result[$id] = 'COULD-NOT-RUN' }
+        else { $result[$id] = 'FAIL' }
     }
     Write-StepResult -Id 'N1' -Result $result['N1'] -Reason $why['N1'] -Ledger $Ledger
     Write-StepResult -Id 'N2' -Result $result['N2'] -Reason $why['N2'] -Ledger $Ledger
@@ -186,7 +189,7 @@ function Write-RunSteps {
 }
 
 function Stop-CouldNotRun {
-    # Every "could not run" before the steps ends here: the STEP COULD-NOT-RUN lines (with the reason `lock` while foreground.lock is held), then the VERDICT line, then exit 2.
+    # Every "could not run" before the steps ends here: the STEP lines (COULD-NOT-RUN with the reason `lock` or `busy`, else FAIL), then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -Marks ([ordered]@{}) -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT could not run: $Reason"
@@ -396,13 +399,15 @@ function Invoke-SelfTest {
     $allPass = @('PASS') * 7
     & $stepsCase 'a full run' $allPass (& $marksOf @(0, 0, 0, 0, 0, 0, 0)) $Steps 0
     & $stepsCase 'a problem in N3' @('PASS', 'PASS', 'FAIL', 'PASS', 'PASS', 'PASS', 'PASS') (& $marksOf @(0, 0, 0, 1, 1, 1, 1)) $Steps 1
-    & $stepsCase 'run aborted in R2' @('PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'FAIL', 'COULD-NOT-RUN') (& $marksOf @(0, 0, 0, 0, 0, 0)) @('N1', 'N2', 'N3', 'N4', 'R1') 1
+    & $stepsCase 'run aborted in R2' @('PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'FAIL', 'FAIL') (& $marksOf @(0, 0, 0, 0, 0, 0)) @('N1', 'N2', 'N3', 'N4', 'R1') 1
     & $stepsCase 'a cleanup problem' @('PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'FAIL') (& $marksOf @(0, 0, 0, 0, 0, 0, 0)) $Steps 1
     & $stepsCase 'lock' (@('COULD-NOT-RUN lock') * 7) ([ordered]@{}) @() 0 'lock'
+    & $stepsCase 'busy' (@('COULD-NOT-RUN busy') * 7) ([ordered]@{}) @() 0 'busy'
+    & $stepsCase 'no step began and no reason fits' (@('FAIL') * 7) ([ordered]@{}) @() 0
 
     # AD-22: this script runs as a child of this edition with a MediaStation.exe that does not exist. The child stops in the preflight (exit 2), before the lock wait,
     # the build and any process; LOCALAPPDATA and -EvidenceDir are in a temp folder. One run gives two cases: the exit code and the VERDICT line, and `steps:`,
-    # one STEP COULD-NOT-RUN line for each step, in order, before the VERDICT line.
+    # one STEP FAIL line for each step (no reason fits a missing MediaStation.exe), in order, before the VERDICT line.
     $ErrorActionPreference = 'Continue'
     $edition = (Get-Process -Id $PID).Path
     $selfTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-native-tracer-selftest-' + [Guid]::NewGuid().ToString('N'))
@@ -416,7 +421,7 @@ function Invoke-SelfTest {
         $verdicts = @($out | Where-Object { $_ -like 'VERDICT could not run: MediaStation.exe not found*' })
         Assert-Case $caseName ($code -eq 2 -and $verdicts.Count -eq 1) "exit $code, output [$($out -join ' | ')]"
         $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
-        $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+        $expected = @($Steps | ForEach-Object { "STEP $_ FAIL" })
         $stepProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
         $seenVerdict = $false
         $late = $false
@@ -445,11 +450,11 @@ if ($null -eq (Get-Command -Name 'dotnet' -ErrorAction SilentlyContinue)) { Stop
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Stop-CouldNotRun -Reason $lockReason -StepReason 'lock' }
-if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry.' }
+if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry.' -StepReason 'busy' }
 # A MediaStation of the user's (or any instance holding the mutex) is never touched: it ends the run before anything starts.
 $mutexProbe = $null
-if ([System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)) { $mutexProbe.Dispose(); Stop-CouldNotRun "the instance mutex $MutexName is held: another MediaStation instance runs." }
-if ((Get-NotepadProcessCount) -gt 0) { Stop-CouldNotRun 'Notepad is already running (its tabs are a person''s work); close it and retry.' }
+if ([System.Threading.Mutex]::TryOpenExisting($MutexName, [ref]$mutexProbe)) { $mutexProbe.Dispose(); Stop-CouldNotRun "the instance mutex $MutexName is held: another MediaStation instance runs." -StepReason 'busy' }
+if ((Get-NotepadProcessCount) -gt 0) { Stop-CouldNotRun 'Notepad is already running (its tabs are a person''s work); close it and retry.' -StepReason 'busy' }
 
 $sample = @((Get-Content -LiteralPath (Join-Path $PSScriptRoot 'samples\config\apps.json') -Raw -Encoding UTF8 | ConvertFrom-Json).apps | Where-Object { $_.type -eq 'native' })
 if ($sample.Count -lt 1) { throw 'tools/samples/config/apps.json has no native entry.' }

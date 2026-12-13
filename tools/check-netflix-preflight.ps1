@@ -12,7 +12,7 @@
     `window` (the attached window is visible), `address` (the title or the launch address names netflix.com) and `sound` (the operator confirms audible playback).
     A run prints one `STEP <id> <result> [<reason>]` line for each of them (`Write-PreflightSteps`, in the order of $Steps, after the JSON and before the exit code).
     The result comes from the reasons of `Test-NetFlixPreflightState`: a step with a reason of its own is FAIL, and the other steps are PASS. When the log has no
-    appWindowAttached entry, the window cannot be judged and `window` is COULD-NOT-RUN. When nobody was asked about the sound (-NonInteractive without
+    appWindowAttached entry, the window cannot be judged and `window` is FAIL (no reason on the list fits it). When nobody was asked about the sound (-NonInteractive without
     -PlaybackConfirmed), `sound` is NOT-APPLICABLE with the reason `needs-person`. A reason that no step knows makes each step that is not FAIL a FAIL.
     tools/coverage-map.json has an item for each step.
 
@@ -152,8 +152,8 @@ function Write-PreflightSteps {
         if ($text.StartsWith('brak appWindowAttached dla netflix', [StringComparison]::Ordinal)) { $noAttach = $true }
         if (-not $known) { $unknown = $true }
     }
-    # Without an appWindowAttached entry nothing names the window, so its visibility cannot be judged.
-    if ($noAttach -and $result['window'] -ceq 'PASS') { $result['window'] = 'COULD-NOT-RUN' }
+    # Without an appWindowAttached entry nothing names the window, so its visibility cannot be judged: FAIL (a COULD-NOT-RUN line would need a reason, and none fits; ticket 6.22).
+    if ($noAttach -and $result['window'] -ceq 'PASS') { $result['window'] = 'FAIL' }
     # Nobody was asked: the sound needs a person (AD-22), and the reason keeps the exit code 1.
     if ($result['sound'] -ceq 'FAIL' -and -not $Asked) { $result['sound'] = 'NOT-APPLICABLE'; $why['sound'] = 'needs-person' }
     # A reason that no step knows must not vanish: each step that is not FAIL becomes FAIL.
@@ -248,7 +248,7 @@ if ($SelfTest) {
     $hidden = Test-NetFlixPreflightState -Entries $okEntries -Processes $hiddenProc -ExpectedProfile 'C:\profiles\netflix' -Playback $true
     $wrongProfile = @($good.reasons) + 'ProfileDir musi wskazywac profiles\\netflix'
     Assert-StepLines 'steps: a ready state' @($good.reasons) $true @('PASS', 'PASS', 'PASS', 'PASS', 'PASS')
-    Assert-StepLines 'steps: no process, no attach and nobody asked' @($bad.reasons) $false @('FAIL', 'FAIL', 'COULD-NOT-RUN', 'FAIL', 'NOT-APPLICABLE needs-person')
+    Assert-StepLines 'steps: no process, no attach and nobody asked' @($bad.reasons) $false @('FAIL', 'FAIL', 'FAIL', 'FAIL', 'NOT-APPLICABLE needs-person')
     Assert-StepLines 'steps: the person did not confirm' @($notConfirmed.reasons) $true @('PASS', 'PASS', 'PASS', 'PASS', 'FAIL')
     Assert-StepLines 'steps: Netflix evidence from a different window' @($wrong.reasons) $true @('PASS', 'PASS', 'PASS', 'FAIL', 'PASS')
     Assert-StepLines 'steps: a hidden window' @($hidden.reasons) $true @('PASS', 'PASS', 'FAIL', 'PASS', 'PASS')

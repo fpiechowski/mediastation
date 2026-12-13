@@ -26,14 +26,13 @@
 
     Steps (AD-22): `$Steps` is `1` to `6` (the numbered items above). The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for
     each step, before the `VERDICT` line and the `FAIL: <problem>` lines. A step that does not run (steps 4 to 6 after a problem of
-    step 3 or 4) and every step after a stop of the run get COULD-NOT-RUN. tools/coverage-map.json has an item for each step.
+    step 3 or 4) and every step after a stop of the run get FAIL (no reason is known). tools/coverage-map.json has an item for each step.
 
 .PARAMETER SelfTest
     Runs without MediaStation: the MIB_TCPROW layout, the port and address byte order, and a loopback socket pair found
     in the TCP table. Not elevated, SetTcpEntry must refuse and the socket must survive. Elevated (`-Elevate`), the
     reset must break the socket at once. Then one run of this script as a child on a free port (`steps: a run that could not start`):
-    it must end with exit 2, one `VERDICT could not run: expected one ` line and, before it, one `STEP <id> COULD-NOT-RUN` line for
-    each step. Each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult). Exit code 0 = PASS.
+    it must end with exit 2, one `VERDICT could not run: expected one ` line and, before it, one `STEP <id> FAIL` line for each step. Each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult). Exit code 0 = PASS.
 
 .PARAMETER Elevate
     With -SelfTest: reruns the self-test in an elevated process (one UAC prompt), which runs the real reset.
@@ -203,7 +202,7 @@ if ($SelfTest) {
 
     # AD-22: a run of this script as a child, in the live mode, on a port nothing uses. It ends before it does anything to the machine:
     # with no MediaStation process, or with no connection from one to the free port, it is "could not run" (exit 2) and prints
-    # one STEP COULD-NOT-RUN line for each step before the VERDICT line. It needs no elevation, starts no app and no browser.
+    # one STEP FAIL line for each step before the VERDICT line. It needs no elevation, starts no app and no browser.
     $edition = (Get-Process -Id $PID).Path
     $childLogs = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-cdp-reset-selftest-' + [Guid]::NewGuid().ToString('N'))
     $savedPreference = $ErrorActionPreference
@@ -211,7 +210,7 @@ if ($SelfTest) {
     try { $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Port (Get-FreePort) -LogsDir $childLogs 2>&1 | ForEach-Object { [string]$_ }); $childCode = $LASTEXITCODE }
     finally { $ErrorActionPreference = $savedPreference }
     $childSteps = @($childOut | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
-    $expectedSteps = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN" })
+    $expectedSteps = @($Steps | ForEach-Object { "STEP $_ FAIL" })
     $childLineProblems = @(Get-StepLineProblems -Lines $childOut -Steps $Steps)
     $childVerdicts = @($childOut | Where-Object { $_ -like 'VERDICT could not run: expected one *' })
     $seenVerdict = $false
@@ -231,11 +230,9 @@ if ($SelfTest) {
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
 
 function Write-MissingSteps {
-    # A run that ends early still gives every declared step its line (AD-22): each step without a line is COULD-NOT-RUN.
-    # A step that did not run (steps 4 to 6 after a problem) gets its line here too. After a full run it writes nothing.
-    foreach ($step in $Steps) {
-        if (-not $stepLedger.Contains($step)) { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Ledger $stepLedger }
-    }
+    # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module. No reason is known here,
+    # so each step without a line is FAIL. A step that did not run (steps 4 to 6 after a problem) gets its line here too. After a full run it writes nothing.
+    Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger
 }
 
 function Stop-CouldNotRun { param([string]$Reason) Write-MissingSteps; Write-Host "VERDICT could not run: $Reason"; exit 2 }
@@ -357,7 +354,7 @@ if ($reset.hostCode -eq 0 -and $reset.peerCode -notin @(0, $ERROR_NOT_FOUND, $ER
 if (@(Get-OwnedConnections -OwnerPid $appPid -RemotePort $Port | Where-Object { $_.LocalPort -eq $localPort }).Count -ne 0) { Problem "The connection from port $localPort is still established after the reset." }
 Write-StepResult -Id '3' -Result $(if ($problems.Count -gt $problemsBefore) { 'FAIL' } else { 'PASS' }) -Ledger $stepLedger
 
-# Step 4 runs only when steps 1 to 3 found no problem; a step that does not run gets COULD-NOT-RUN from Write-MissingSteps.
+# Step 4 runs only when steps 1 to 3 found no problem; a step that does not run gets FAIL from Write-MissingSteps.
 if ($problems.Count -eq 0) {
     $problemsBefore = $problems.Count
     $closed = Wait-LogEntry -Since $resetAt -Msg 'cdpClosed' -Seconds 5

@@ -365,9 +365,11 @@ $dpadDir = Join-Path $PSScriptRoot 'check-netflix-dpad'
 
 function Get-OskStepResults {
     # Pure (AD-22): the result of each step of -Steps for its STEP line, from the facts of the run: step -> { result, reason }.
-    # -Scenario is web, foreground or moonlight: the steps of the other scenarios are NOT-APPLICABLE with no reason, whatever else holds. -Problems are the texts
+    # -Scenario is web, foreground or moonlight: the steps of the other scenarios are NOT-APPLICABLE with the reason not-selected (the call did not choose them; ticket 6.22),
+    # whatever else holds. -Problems are the texts
     # `[<id>] <text>` of the check; -Entered are the ids of `Enter-Step`; -StoppedIn is the id in which the run stopped; -NotApplicable is the text of that stop;
-    # -PartNotApplicable are the ids of the steps that added an entry to the list of parts that did not run.
+    # -PartNotApplicable are the ids of the steps that added an entry to the list of parts that did not run. A part that the foreground lock stopped also has the entry
+    # `<id>:lock` (ticket 6.22).
     # The id that the run keeps for a step (in a problem, in -Entered, -StoppedIn and -PartNotApplicable) is the step id, except for these: F-setup and M-setup keep `setup`,
     # F-end and M-end keep `end`, and M-cleanup keeps `cleanup`.
     # The steps setup, cleanup, end, F-setup, M-setup and M-cleanup run whenever the run starts; the others run only through `Enter-Step`.
@@ -376,7 +378,8 @@ function Get-OskStepResults {
     #   a problem of the step, or a problem that belongs to no step of the scenario (also one with no `[...]`): FAIL;
     #   the step in which the run stopped, with a -NotApplicable text: the result and reason of Get-StopReason of the module for that text (ticket 6.3, DW-452);
     #   a step of `Enter-Step` that was not entered: no result;
-    #   a step in -PartNotApplicable: NOT-APPLICABLE with no reason;
+    #   a step with the entry `<id>:lock` in -PartNotApplicable: COULD-NOT-RUN with the reason lock (the system refused the foreground; the text of Get-StopReason for a stop);
+    #   a step in -PartNotApplicable: NOT-APPLICABLE with the reason busy (a state of the page or the machine that the check does not choose);
     #   else PASS.
     # A step with no result is not in the table: Write-OskSteps prints it with Write-UnfinishedSteps of the module (COULD-NOT-RUN with the reason of the stop text, or -Reason
     # of -CouldNotRun; FAIL when there is no reason).
@@ -409,16 +412,20 @@ function Get-OskStepResults {
         if ($m.Success -and $ids.Contains($m.Groups[1].Value)) { [void]$problemSteps.Add($m.Groups[1].Value) } else { $orphan = $true }
     }
     foreach ($step in $Steps) {
-        # A step of another scenario is NOT-APPLICABLE with no reason.
-        $result = 'NOT-APPLICABLE'; $why = ''
+        # A step of another scenario is NOT-APPLICABLE with the reason not-selected.
+        $result = 'NOT-APPLICABLE'; $why = 'not-selected'
         if ($mine.Contains($step)) {
+            $why = ''
             $id = if ($internal.ContainsKey($step)) { $internal[$step] } else { $step }
             if ($CouldNotRun) { continue }
             elseif ($orphan -or $problemSteps.Contains($id)) { $result = 'FAIL' }
             elseif ($StoppedIn -ceq $id -and $null -ne $stop) { $result = $stop.Result; $why = $stop.Reason }
             elseif ($frame -cnotcontains $step -and @($Entered) -cnotcontains $id) { continue }
-            elseif (@($PartNotApplicable) -ccontains $id) { $result = 'NOT-APPLICABLE' }
-            else { $result = 'PASS' }
+            elseif (@($PartNotApplicable) -ccontains $id) {
+                if (@($PartNotApplicable) -ccontains ($id + ':lock')) { $result = 'COULD-NOT-RUN'; $why = 'lock' }
+                else { $result = 'NOT-APPLICABLE'; $why = 'busy' }
+            }
+            else { $result = 'PASS'; $why = '' }
         }
         $results[$step] = [pscustomobject]@{ result = $result; reason = $why }
     }
@@ -2346,6 +2353,7 @@ try {
         Note "${label}: the system refused to put a foreign window on top (foreground lock); step 6c is not applicable, the run goes on"
         $stepsNotApplicable.Add("6c: the system refused to put a foreign window on top (foreground lock), so a foreign window with the keyboard open was not measured")
         [void]$stepsPartNotApplicable.Add($script:currentStep)
+        [void]$stepsPartNotApplicable.Add($script:currentStep + ':lock')
     }
     else {
         Start-Sleep -Milliseconds 2500

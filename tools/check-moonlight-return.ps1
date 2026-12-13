@@ -54,9 +54,9 @@
     client log and the audio sessions). A live run prints one `STEP <id> <result> [<reason>]` line for each of them at its end (`Write-RunSteps`, after the checks of `end`,
     before the `FAIL:` and `OK:` lines). The result of a step comes from the list of problems: FAIL when the list grew while the step ran, else PASS. `home`, `ok` and `back` get
     their result after the last cycle. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A cycle step begins in its own part of the cycle, so a
-    run that stops in cycle 2 or later gives FAIL to all three; a run that stops in `home` of cycle 1 gives FAIL to `home` and COULD-NOT-RUN to `ok` and `back`, and a stop in `ok` of
-    cycle 1 gives COULD-NOT-RUN to `back`. A step that did not begin is COULD-NOT-RUN, with the reason `lock` (foreground.lock held) or `busy` (MediaStation or Moonlight already running) when
-    the cause is one of them. When the host does not answer (`Sunshine not reachable`), every step is NOT-APPLICABLE with the reason `no-hardware:moonlight-host`; the exit
+    run that stops in cycle 2 or later gives FAIL to all three; a run that stops in `home` of cycle 1 gives FAIL to `home`, `ok` and `back`, and a stop in `ok` of
+    cycle 1 gives FAIL to `ok` and `back`. A step that did not begin is COULD-NOT-RUN with the reason `lock` (foreground.lock held) or `busy` (MediaStation or Moonlight already running) when
+    the cause is one of them, and FAIL when no reason fits. When the host does not answer (`Sunshine not reachable`), every step is NOT-APPLICABLE with the reason `no-hardware:moonlight-host`; the exit
     code stays 2. The coverage map has one item for each step.
 
 .PARAMETER MoonlightHost
@@ -310,7 +310,7 @@ function Get-RestoreProblems {
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> PASS or FAIL. -Begun: the steps that began. A step in -Results has that result. A step in -Begun and not in -Results is FAIL (the run stopped in it).
-    # Any other step is NOT-APPLICABLE with -NotApplicableReason when that is not empty, else COULD-NOT-RUN with -Reason ('', 'lock' or 'busy').
+    # Any other step is NOT-APPLICABLE with -NotApplicableReason when that is not empty, else COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.HashSet[string]]$Begun = $null,
@@ -325,7 +325,8 @@ function Write-RunSteps {
         if ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id] }
         elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
         elseif ($NotApplicableReason.Length -gt 0) { $result[$id] = 'NOT-APPLICABLE'; $why[$id] = $NotApplicableReason }
-        else { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        elseif ($Reason.Length -gt 0) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        else { $result[$id] = 'FAIL' }
     }
     Write-StepResult -Id 'start' -Result $result['start'] -Reason $why['start'] -Ledger $Ledger
     Write-StepResult -Id 'home' -Result $result['home'] -Reason $why['home'] -Ledger $Ledger
@@ -336,7 +337,7 @@ function Write-RunSteps {
 }
 
 function Stop-CouldNotRun {
-    # Every "could not run" before the run starts ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', or NOT-APPLICABLE with -NotApplicableReason),
+    # Every "could not run" before the run starts ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', NOT-APPLICABLE with -NotApplicableReason, else FAIL),
     # then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '', [string]$NotApplicableReason = '')
     Write-RunSteps -Reason $StepReason -NotApplicableReason $NotApplicableReason -Ledger $stepLedger
@@ -517,14 +518,15 @@ if ($SelfTest) {
     $failBack['back'] = 'FAIL'
     Assert-StepLines 'steps: a problem in one Back' (Get-RunStepLines -Result $failBack -Started $Steps) 'PASS' @{ back = 'FAIL' }
     Assert-StepLines 'steps: run aborted in a cycle' (Get-RunStepLines -Result @{ start = 'PASS'; end = 'PASS' } -Started @('start', 'home', 'ok', 'back', 'end')) 'FAIL' @{
-        start = 'PASS'; log = 'COULD-NOT-RUN'; end = 'PASS' }
-    Assert-StepLines 'steps: run aborted before the stream window' (Get-RunStepLines -Result @{ end = 'PASS' } -Started @('start', 'end')) 'COULD-NOT-RUN' @{
+        start = 'PASS'; log = 'FAIL'; end = 'PASS' }
+    Assert-StepLines 'steps: run aborted before the stream window' (Get-RunStepLines -Result @{ end = 'PASS' } -Started @('start', 'end')) 'FAIL' @{
         start = 'FAIL'; end = 'PASS' }
     $failEnd = Get-FullResult
     $failEnd['end'] = 'FAIL'
     Assert-StepLines 'steps: a problem at the end' (Get-RunStepLines -Result $failEnd -Started $Steps) 'PASS' @{ end = 'FAIL' }
     Assert-StepLines 'steps: lock' (Get-RunStepLines -Why 'lock') 'COULD-NOT-RUN lock'
     Assert-StepLines 'steps: busy' (Get-RunStepLines -Why 'busy') 'COULD-NOT-RUN busy'
+    Assert-StepLines 'steps: no step began and no reason fits' (Get-RunStepLines) 'FAIL'
     Assert-StepLines 'steps: the host does not answer' (Get-RunStepLines -NotApplicable 'no-hardware:moonlight-host') 'NOT-APPLICABLE no-hardware:moonlight-host'
 
     # DW-258: a missing prerequisite is "could not run" (exit 2, a VERDICT line with the reason), not a throw (exit 1 reads as FAIL). Each case
@@ -565,12 +567,12 @@ if ($SelfTest) {
         $missingExe = Join-Path $preTemp 'missing\MediaStation.exe'
         $child = Invoke-PreconditionChild -Arguments @('-StandIn', '-MediaStation', $missingExe)
         Expect 'precondition: no MediaStation.exe (-StandIn)' (@(Get-CouldNotRunProblems -Child $child -Reason 'MediaStation.exe not found'))
-        Expect 'steps: precondition: no MediaStation.exe (-StandIn)' (@(Get-ChildStepProblems -Child $child -Tail 'COULD-NOT-RUN'))
+        Expect 'steps: precondition: no MediaStation.exe (-StandIn)' (@(Get-ChildStepProblems -Child $child -Tail 'FAIL'))
         $noClient = Join-Path $preTemp 'no-moonlight.exe'
         [System.IO.File]::WriteAllText((Join-Path $preConfig 'settings.json'), (@{ moonlightExe = $noClient } | ConvertTo-Json))
         $child = Invoke-PreconditionChild -Arguments @('-MoonlightHost', '127.0.0.1', '-MediaStation', $missingExe)
         Expect 'precondition: no Moonlight' (@(Get-CouldNotRunProblems -Child $child -Reason 'Moonlight.exe not found'))
-        Expect 'steps: precondition: no Moonlight' (@(Get-ChildStepProblems -Child $child -Tail 'COULD-NOT-RUN'))
+        Expect 'steps: precondition: no Moonlight' (@(Get-ChildStepProblems -Child $child -Tail 'FAIL'))
         $client = Join-Path $preTemp 'moonlight.exe'
         [System.IO.File]::WriteAllText($client, '')
         [System.IO.File]::WriteAllText((Join-Path $preConfig 'settings.json'), (@{ moonlightExe = $client } | ConvertTo-Json))
