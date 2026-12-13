@@ -15,6 +15,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'report.ps1 is dot-sourced by 
 #   - The seams (the report folder, the clock, the machine, the SHA and the call of a check) are parameters: tests give a temp folder and a fake clock.
 
 $script:LiveRunIdPattern = '^(\d{8}T\d{6}Z)-[0-9a-f]{6}\z'
+$script:LiveRunRetentionDays = 90
 $script:LiveRunUtf8 = New-Object System.Text.UTF8Encoding $false
 
 function ConvertTo-LiveRunUtc {
@@ -39,7 +40,8 @@ function Get-LiveRunVerdict {
     foreach ($result in $Results) {
         if ($null -eq $result) { continue }
         if ([string]$result.Result -ceq 'fail') { $failed = $true }
-        elseif ([string]$result.Result -ceq 'could-not-run') { $notRun = $true }
+        # A result that is not one of the five of AD-22 is treated as a check that did not run: never green by silence.
+        elseif (@('pass', 'not-applicable', 'excluded') -cnotcontains [string]$result.Result) { $notRun = $true }
     }
     if ($failed) { return 'red' }
     # -BreakRule verdict: a could-not-run gives green.
@@ -113,7 +115,7 @@ function New-LiveRunReport {
 function Get-LiveRunExpiredRuns {
     # Pure. From a list of folder names, the names of the runs older than -Days at -Now: a name of the form of a run id with a real date (read from the name,
     # not from the dates of the files) and `Now - date` more than -Days days. Exactly -Days days stays. Any other name (`tree`, a bad date) is never returned.
-    param([string[]]$Names = @(), [datetime]$Now, [int]$Days = 90)
+    param([string[]]$Names = @(), [datetime]$Now, [int]$Days = $script:LiveRunRetentionDays)
     if ($script:LiveRunBrokenRule -ceq 'retention') { return @() }
     $nowUtc = ConvertTo-LiveRunUtc -Time $Now
     $expired = New-Object System.Collections.Generic.List[string]
@@ -137,9 +139,9 @@ function Format-LiveRunLine {
 }
 
 function Get-LiveRunTestPipelineRefusal {
-    # Pure (the paths are compared as text, nothing is read). The guard of -TestPipeline: the reason to refuse, or '' when it may run. It refuses a -Root that is the
-    # repository of the script (the pipeline would start real checks), a missing -ReportRoot, and a -ReportRoot in %LOCALAPPDATA%\MediaStation (the guard of ticket 5.10
-    # compares the real roots). Full paths, no case, no end separator.
+    # The guard of -TestPipeline: the reason to refuse, or '' when it may run. The paths are compared as text; the only thing it reads is whether `tools\live-run.ps1` exists
+    # under -Root. It refuses a -Root that is the repository of the script or holds its own tools\live-run.ps1 (the pipeline would start real checks), a missing -ReportRoot, and
+    # a -ReportRoot in %LOCALAPPDATA%\MediaStation (the guard of ticket 5.10 compares the real roots). Full paths, no case, no end separator.
     param([string]$Root, [string]$ReportRoot, [string]$RepoRoot, [string]$LocalAppData)
     $full = { param([string]$Path) return [System.IO.Path]::GetFullPath($Path).TrimEnd('\', '/') }
     if ([string]::IsNullOrWhiteSpace($Root)) { return 'no -Root' }
@@ -147,6 +149,8 @@ function Get-LiveRunTestPipelineRefusal {
     if ([string]::IsNullOrWhiteSpace($LocalAppData)) { return 'LOCALAPPDATA is not set' }
     $rootFull = & $full $Root
     if ($rootFull -ieq (& $full $RepoRoot)) { return "-Root is the repository of the script ($rootFull)" }
+    # Another checkout of the repository (the main checkout seen from a worktree, a link, a short name) holds the real tools\live-run.ps1: a test root never does.
+    if (Test-Path -LiteralPath (Join-Path $rootFull 'tools\live-run.ps1') -PathType Leaf) { return "-Root holds tools\live-run.ps1, so it is a checkout of the repository ($rootFull)" }
     $reportFull = & $full $ReportRoot
     $real = (& $full $LocalAppData) + '\MediaStation'
     if ($reportFull -ieq $real -or $reportFull.StartsWith($real + '\', [StringComparison]::OrdinalIgnoreCase)) { return "-ReportRoot is in $real ($reportFull)" }
@@ -190,7 +194,7 @@ function Write-LiveRunEvent {
 function Invoke-LiveRunRetention {
     # Deletes the run folders older than -Days that lie directly in -ReportRoot (see Get-LiveRunExpiredRuns). Only a folder: a file with the name of a run id stays, and so does
     # a link (deleting a link with -Recurse could reach its target). Returns { Deleted; Errors }: a deletion that fails is an entry of `Errors`, never a throw.
-    param([string]$ReportRoot, [datetime]$Now, [int]$Days = 90)
+    param([string]$ReportRoot, [datetime]$Now, [int]$Days = $script:LiveRunRetentionDays)
     $deleted = New-Object System.Collections.Generic.List[string]
     $errors = New-Object System.Collections.Generic.List[string]
     if (Test-Path -LiteralPath $ReportRoot -PathType Container) {
@@ -230,6 +234,8 @@ function Invoke-LiveRunPipeline {
         if (-not $PSBoundParameters.ContainsKey('Sha')) { $Sha = Get-LiveRunSha -Root $Root }
         $startedAt = & $Clock
         $runId = New-LiveRunId -Now $startedAt
+        # A relative -ReportRoot is resolved against the location of PowerShell, so the LIVE-RUN line always has a full path.
+        $ReportRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportRoot)
         $runDir = Join-Path $ReportRoot $runId
         if (Test-Path -LiteralPath $runDir) { throw "live-run: the folder of the run exists already: $runDir" }
         [void][System.IO.Directory]::CreateDirectory($runDir)
@@ -237,8 +243,8 @@ function Invoke-LiveRunPipeline {
         $emit = { param([string]$Name, $Data) Write-LiveRunEvent -Path $eventsPath -RunId $runId -Event $Name -Data $Data -Clock $Clock }
         & $emit 'start' ([ordered]@{ trigger = $Trigger; scope = $(if ([string]::IsNullOrEmpty($Scope)) { $null } else { $Scope }); startedAt = (Format-LiveRunTime -Time $startedAt) })
 
-        $retention = Invoke-LiveRunRetention -ReportRoot $ReportRoot -Now $startedAt -Days 90
-        & $emit 'retention' ([ordered]@{ days = 90; deleted = @($retention.Deleted); errors = @($retention.Errors) })
+        $retention = Invoke-LiveRunRetention -ReportRoot $ReportRoot -Now $startedAt -Days $script:LiveRunRetentionDays
+        & $emit 'retention' ([ordered]@{ days = $script:LiveRunRetentionDays; deleted = @($retention.Deleted); errors = @($retention.Errors) })
 
         $plan = Get-LiveRunPlan -Items $Items -ExtraArguments $ExtraArguments
         & $emit 'plan' ([ordered]@{ invocations = $plan.Count; run = $plan.Run; skip = $plan.Skip; bad = $plan.Bad })

@@ -426,6 +426,9 @@ function Invoke-RuleCases {
     Add-LiveRunCase 'verdict-fail-beats-could-not-run' ($bothText -ceq 'red/1' -and $bothReverseText -ceq 'red/1') "got $bothText and $bothReverseText, expected red/1"
     $noneText = & $verdictText @()
     Add-LiveRunCase 'verdict-no-items-is-green' ($noneText -ceq 'green/0') "got $noneText, expected green/0"
+    $unknownText = & $verdictText @((& $rowOf 'a#1' 'pass'), (& $rowOf 'a#2' 'maybe'))
+    $emptyResultText = & $verdictText @((& $rowOf 'a#1' ''))
+    Add-LiveRunCase 'verdict-unknown-result-is-could-not-run' ($unknownText -ceq 'could-not-run/2' -and $emptyResultText -ceq 'could-not-run/2') "got $unknownText and $emptyResultText, expected could-not-run/2"
     $scriptWrong = New-Object System.Collections.Generic.List[string]
     foreach ($scriptCase in @(
             @('no-reason', 'tools/check-fake-a.ps1', @('STEP 8 NOT-APPLICABLE'), 'check-fake-a#8'),
@@ -567,7 +570,11 @@ function Get-PipelineProblems {
     if ($names -cne 'schemaVersion,runId,trigger,scope,machine,sha,startedAt,endedAt,verdict,items') { $problems.Add("report fields [$names]") }
     if ($report.schemaVersion -ne 1 -or $report.runId -cne (Split-Path -Leaf $runDir) -or $report.trigger -cne 'epic' -or $report.scope -cne 'epic-fake' -or $report.verdict -cne $Verdict) { $problems.Add('a plain field of report.json is wrong') }
     if ($null -ne $report.sha) { $problems.Add("sha is [$($report.sha)], expected null for a root that is not a repository") }
-    if ($report.machine.computerName -cne $env:COMPUTERNAME) { $problems.Add("machine.computerName is [$($report.machine.computerName)]") }
+    if ($report.machine.computerName -cne $env:COMPUTERNAME -or (@($report.machine.PSObject.Properties.Name) -join ',') -cne 'computerName,board,model') { $problems.Add("machine is [$($report.machine | ConvertTo-Json -Compress)]") }
+    # The RESULT line before the LIVE-RUN line counts the results of the items.
+    $countOf = { param([string]$Name) return @($Results.Values | Where-Object { $_ -ceq $Name }).Count }
+    $expectedResultLine = 'RESULT pass={0} fail={1} could-not-run={2} not-applicable={3} excluded={4}' -f (& $countOf 'pass'), (& $countOf 'fail'), (& $countOf 'could-not-run'), (& $countOf 'not-applicable'), (& $countOf 'excluded')
+    if (@($lines | Where-Object { $_ -ceq $expectedResultLine }).Count -ne 1) { $problems.Add("the RESULT line [$expectedResultLine] is not in the output") }
     # Windows PowerShell 5.1 gives the text of a time; PowerShell 7 gives a DateTime: the raw text of the file is what is checked.
     if ($raw -cnotmatch '"startedAt":\s*"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z"' -or $raw -cnotmatch '"endedAt":\s*"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z"') { $problems.Add('startedAt or endedAt is not in the UTC text format') }
     if ($null -eq $report.PSObject.Properties['startedAt'] -or $null -eq $report.PSObject.Properties['endedAt']) { $problems.Add('startedAt or endedAt is missing') }
@@ -726,19 +733,28 @@ function Invoke-ProcessCases {
             [System.IO.File]::WriteAllText((Join-Path (Join-Path $retentionRoot $folderName) 'inside.txt'), 'x')
         }
         [System.IO.File]::WriteAllText((Join-Path $retentionRoot $oldFileName), 'x')
+        # An old folder that is a link (a junction) is not deleted: Remove-Item -Recurse on a link could reach the files of its target. It is an entry of `errors`.
+        $linkTarget = Join-Path $Temp 'link-target'
+        [void](New-Item -ItemType Directory -Path $linkTarget -Force)
+        [System.IO.File]::WriteAllText((Join-Path $linkTarget 'keep.txt'), 'x')
+        $linkName = & $nameAt $now.AddDays(-95)
+        $linkPath = Join-Path $retentionRoot $linkName
+        [void](New-Item -ItemType Junction -Path $linkPath -Target $linkTarget)
         $retentionRun = Invoke-PipelineChild -Temp $Temp -Name 'retention' -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -ReportRoot $retentionRoot
         $retentionProblems = New-Object System.Collections.Generic.List[string]
         foreach ($problem in @(Get-PipelineProblems -Run $retentionRun -Verdict 'green' -Results @{ 'check-fake-b#1' = 'pass' })) { $retentionProblems.Add($problem) }
         if (Test-Path -LiteralPath (Join-Path $retentionRoot $oldName)) { $retentionProblems.Add("the folder of $oldName (91 days) is still there") }
-        foreach ($stays in @($youngName, 'tree', $badDateName, $oldFileName)) { if (-not (Test-Path -LiteralPath (Join-Path $retentionRoot $stays))) { $retentionProblems.Add("$stays was deleted") } }
+        foreach ($stays in @($youngName, 'tree', $badDateName, $oldFileName, $linkName)) { if (-not (Test-Path -LiteralPath (Join-Path $retentionRoot $stays))) { $retentionProblems.Add("$stays was deleted") } }
+        if (-not (Test-Path -LiteralPath (Join-Path $linkTarget 'keep.txt'))) { $retentionProblems.Add('the file in the target of the link is gone') }
         if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $retentionRoot 'tree') 'inside.txt'))) { $retentionProblems.Add('the content of tree is gone') }
-        $retentionEventLine = @(Get-ChildItem -LiteralPath $retentionRoot -Directory | Where-Object { $_.Name -cmatch '^\d{8}T\d{6}Z-[0-9a-f]{6}\z' -and $_.Name -cne $oldName -and $_.Name -cne $youngName -and $_.Name -cne $badDateName } |
+        $retentionEventLine = @(Get-ChildItem -LiteralPath $retentionRoot -Directory | Where-Object { $_.Name -cmatch '^\d{8}T\d{6}Z-[0-9a-f]{6}\z' -and $_.Name -cne $oldName -and $_.Name -cne $youngName -and $_.Name -cne $badDateName -and $_.Name -cne $linkName } |
                 ForEach-Object { [System.IO.File]::ReadAllLines((Join-Path $_.FullName 'run.jsonl')) } | Where-Object { $_ -cmatch '"event":"retention"' })
         if ($retentionEventLine.Count -ne 1) { $retentionProblems.Add("retention events: $($retentionEventLine.Count), expected 1") }
         else {
             $retentionEvent = $retentionEventLine[0] | ConvertFrom-Json
-            if (@($retentionEvent.deleted).Count -ne 1 -or @($retentionEvent.deleted)[0] -cne $oldName -or @($retentionEvent.errors).Count -ne 0) { $retentionProblems.Add("the retention event is wrong: $($retentionEventLine[0])") }
+            if (@($retentionEvent.deleted).Count -ne 1 -or @($retentionEvent.deleted)[0] -cne $oldName -or @($retentionEvent.errors).Count -ne 1 -or @($retentionEvent.errors)[0] -cnotlike "$linkName*") { $retentionProblems.Add("the retention event is wrong: $($retentionEventLine[0])") }
         }
+        [System.IO.Directory]::Delete($linkPath)
         Add-LiveRunCase 'pipeline-retention' ($retentionProblems.Count -eq 0) (($retentionProblems -join "`n") + "`nlines [$($retentionRun.Child.Lines -join ' | ')]")
 
         # A report folder that is a file: no report, the last line says could-not-run, exit 2. A pair of trigger and scope that is not allowed stops before the start.
@@ -756,6 +772,89 @@ function Invoke-ProcessCases {
             if ($pairRun.Child.Code -ne 2 -or $pairStdout.Count -eq 0 -or $pairStdout[-1] -cne 'LIVE-RUN could-not-run none' -or $made.Count -ne 0) { $pairWrong.Add("[$($pair[0]) + $($pair[1])] exit $($pairRun.Child.Code), lines [$($pairRun.Child.Lines -join ' | ')], made $($made.Count)") }
         }
         Add-LiveRunCase 'pipeline-bad-trigger-scope-pair-stops-before-the-start' ($pairWrong.Count -eq 0) ($pairWrong -join "`n")
+
+        # The guard of -TestPipeline refuses another checkout of the repository (a -Root that holds tools\live-run.ps1), and lets the temp root of these cases pass.
+        $checkout = Join-Path $Temp 'checkout'
+        [void](New-Item -ItemType Directory -Path (Join-Path $checkout 'tools') -Force)
+        [System.IO.File]::WriteAllText((Join-Path $checkout 'tools\live-run.ps1'), '# a fake checkout')
+        $checkoutReason = Get-LiveRunTestPipelineRefusal -Root $checkout -ReportRoot (Join-Path $Temp 'reports-guard') -RepoRoot 'C:\fake\repo' -LocalAppData 'C:\fake\Local'
+        $tempReason = Get-LiveRunTestPipelineRefusal -Root $Temp -ReportRoot (Join-Path $Temp 'reports-guard') -RepoRoot 'C:\fake\repo' -LocalAppData 'C:\fake\Local'
+        Add-LiveRunCase 'test-pipeline-guard-refuses-another-checkout' ($checkoutReason.Length -gt 0 -and $tempReason.Length -eq 0) "checkout: [$checkoutReason], temp root: [$tempReason]"
+
+        # The SHA of a report: git -C <root> rev-parse HEAD on a repository made here (40 hex digits), $null on a folder that is not one, and the value that a caller gives goes into the report.
+        $gitRoot = Join-Path $Temp 'git-root'
+        [void](New-Item -ItemType Directory -Path $gitRoot -Force)
+        $savedPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            [void](& git -C $gitRoot init -q 2>&1)
+            [void](& git -C $gitRoot -c user.name=live-run-selftest -c user.email=live-run-selftest@example.invalid commit -q --allow-empty -m 'selftest' 2>&1)
+            $expectedSha = ([string](& git -C $gitRoot rev-parse HEAD 2>$null)).Trim()
+        }
+        finally { $ErrorActionPreference = $savedPreference }
+        $gotSha = Get-LiveRunSha -Root $gitRoot
+        $noSha = Get-LiveRunSha -Root $Temp
+        $shaReport = New-LiveRunReport -RunId '20261213T101500Z-3fa9c1' -Trigger 'probe' -Sha $expectedSha -StartedAt '2026-12-13T10:15:00.000Z' -EndedAt '2026-12-13T10:15:01.000Z' -Verdict 'green'
+        Add-LiveRunCase 'report-sha-from-git' ($expectedSha -cmatch '^[0-9a-f]{40}\z' -and $gotSha -ceq $expectedSha -and $null -eq $noSha -and $shaReport['sha'] -ceq $expectedSha) "expected [$expectedSha], got [$gotSha], not a repository [$noSha]"
+
+        # The pipeline in process with every seam given (a fake clock, a fake invoker, a fake machine, a fake SHA); `6>&1` collects what it writes to the host. An invoker that throws is
+        # an invocation with no lines and an `error`, and the run goes on to a report.
+        $seamRoot = Join-Path $Temp 'reports-seams'
+        $script:seamNow = [datetime]::new(2026, 12, 13, 10, 15, 0, [System.DateTimeKind]::Utc)
+        $seamClock = { $script:seamNow = $script:seamNow.AddSeconds(1); return $script:seamNow }
+        $seamMachine = [pscustomobject]@{ computerName = 'FAKE-PC'; board = 'FAKE-BOARD'; model = 'FAKE-MODEL' }
+        $seamSha = '0123456789abcdef0123456789abcdef01234567'
+        $seamInvoker = { param([string]$ScriptPath, [string[]]$Arguments) throw 'cannot start the check' }
+        $seamOut = @(Invoke-LiveRunPipeline -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -ExtraArguments @() -Root $Temp -ReportRoot $seamRoot -Trigger 'epic' -Scope 'epic-fake' -Invoker $seamInvoker -Clock $seamClock -Machine $seamMachine -Sha $seamSha 6>&1 2>$null)
+        $seamCode = @($seamOut | Where-Object { $_ -is [int] } | Select-Object -Last 1)
+        $seamLines = @($seamOut | Where-Object { $_ -isnot [int] } | ForEach-Object { [string]$_ })
+        $seamWrong = New-Object System.Collections.Generic.List[string]
+        $seamDirs = @(Get-ChildItem -LiteralPath $seamRoot -Directory -ErrorAction SilentlyContinue)
+        if ($seamCode.Count -ne 1 -or $seamCode[0] -ne 2) { $seamWrong.Add("exit code [$($seamCode -join ',')], expected 2") }
+        if ($seamDirs.Count -ne 1 -or $seamDirs[0].Name -cnotmatch '^20261213T101501Z-[0-9a-f]{6}\z') { $seamWrong.Add("run folders [$(($seamDirs | ForEach-Object { $_.Name }) -join ',')], expected one from the fake clock") }
+        else {
+            $seamReportPath = Join-Path $seamDirs[0].FullName 'report.json'
+            if ($seamLines.Count -eq 0 -or $seamLines[-1] -cne "LIVE-RUN could-not-run $seamReportPath") { $seamWrong.Add("last line [$(if ($seamLines.Count -gt 0) { $seamLines[-1] })]") }
+            $seamReport = Get-Content -LiteralPath $seamReportPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($seamReport.sha -cne $seamSha -or $seamReport.machine.computerName -cne 'FAKE-PC' -or $seamReport.machine.board -cne 'FAKE-BOARD' -or $seamReport.machine.model -cne 'FAKE-MODEL') { $seamWrong.Add('sha or machine of the seams is not in the report') }
+            $seamRaw = Get-Content -LiteralPath $seamReportPath -Raw -Encoding UTF8
+            $seamTimes = [regex]::Matches($seamRaw, '"(?:startedAt|endedAt)":\s*"([^"]+)"')
+            if ($seamTimes.Count -ne 2 -or $seamTimes[0].Groups[1].Value -cne '2026-12-13T10:15:01.000Z' -or [string]::CompareOrdinal($seamTimes[1].Groups[1].Value, $seamTimes[0].Groups[1].Value) -le 0) { $seamWrong.Add("startedAt and endedAt [$(($seamTimes | ForEach-Object { $_.Groups[1].Value }) -join ' , ')]") }
+            if ($seamReport.verdict -cne 'could-not-run' -or @($seamReport.items).Count -ne 1 -or $seamReport.items[0].result -cne 'could-not-run' -or $seamReport.items[0].reason -cne 'no-step-line') { $seamWrong.Add('the item of a check that could not start is not could-not-run no-step-line') }
+            $seamEvents = @([System.IO.File]::ReadAllLines((Join-Path $seamDirs[0].FullName 'run.jsonl')) | ForEach-Object { $_ | ConvertFrom-Json })
+            $seamInvocation = @($seamEvents | Where-Object { $_.event -ceq 'invocation' })
+            if ($seamInvocation.Count -ne 1 -or $seamInvocation[0].error -cne 'cannot start the check' -or @($seamInvocation[0].lines).Count -ne 0) { $seamWrong.Add('the invocation event has no error or has lines') }
+        }
+        Add-LiveRunCase 'pipeline-seams-and-an-invoker-that-throws' ($seamWrong.Count -eq 0) (($seamWrong -join "`n") + "`nlines [$($seamLines -join ' | ')]")
+
+        # A failure of the script after the start (report.json.tmp is a folder, so the report cannot be written): an `error` event closes run.jsonl, no report.json, last line none, exit 2.
+        $lateRoot = Join-Path $Temp 'reports-late'
+        $lateInvoker = {
+            param([string]$ScriptPath, [string[]]$Arguments)
+            $dir = (@(Get-ChildItem -LiteralPath $lateRoot -Directory))[0].FullName
+            [void](New-Item -ItemType Directory -Path (Join-Path $dir 'report.json.tmp'))
+            return @('STEP 1 PASS')
+        }
+        # The message goes to the console error stream: it is caught here, so that the output of the self-test has no stray line, and it is checked.
+        $savedConsoleError = [Console]::Error
+        $caughtError = New-Object System.IO.StringWriter
+        [Console]::SetError($caughtError)
+        try { $lateOut = @(Invoke-LiveRunPipeline -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -ExtraArguments @() -Root $Temp -ReportRoot $lateRoot -Trigger 'probe' -Invoker $lateInvoker -Machine $seamMachine -Sha $null 6>&1) }
+        finally { [Console]::SetError($savedConsoleError) }
+        $lateCode = @($lateOut | Where-Object { $_ -is [int] } | Select-Object -Last 1)
+        $lateLines = @($lateOut | Where-Object { $_ -isnot [int] } | ForEach-Object { [string]$_ })
+        $lateDirs = @(Get-ChildItem -LiteralPath $lateRoot -Directory -ErrorAction SilentlyContinue)
+        $lateWrong = New-Object System.Collections.Generic.List[string]
+        if ($lateCode.Count -ne 1 -or $lateCode[0] -ne 2) { $lateWrong.Add("exit code [$($lateCode -join ',')], expected 2") }
+        if ($lateLines.Count -eq 0 -or $lateLines[-1] -cne 'LIVE-RUN could-not-run none' -or @($lateLines | Where-Object { $_ -cmatch '^LIVE-RUN ' }).Count -ne 1) { $lateWrong.Add("lines [$($lateLines -join ' | ')]") }
+        if ($caughtError.ToString() -cnotmatch '^live-run: ') { $lateWrong.Add("the message on the error stream is [$($caughtError.ToString().Trim())]") }
+        if ($lateDirs.Count -ne 1) { $lateWrong.Add("run folders: $($lateDirs.Count)") }
+        else {
+            if (Test-Path -LiteralPath (Join-Path $lateDirs[0].FullName 'report.json') -PathType Leaf) { $lateWrong.Add('report.json exists') }
+            $lateEvents = @([System.IO.File]::ReadAllLines((Join-Path $lateDirs[0].FullName 'run.jsonl')) | ForEach-Object { $_ | ConvertFrom-Json })
+            if ($lateEvents.Count -lt 2 -or $lateEvents[$lateEvents.Count - 1].event -cne 'error' -or ([string]$lateEvents[$lateEvents.Count - 1].message).Length -eq 0) { $lateWrong.Add("run.jsonl does not end with an error event: [$(($lateEvents | ForEach-Object { $_.event }) -join ',')]") }
+        }
+        Add-LiveRunCase 'pipeline-late-failure-writes-an-error-event' ($lateWrong.Count -eq 0) ($lateWrong -join "`n")
     }
     finally { $env:LIVE_RUN_FAKE_COUNT = $savedCount }
 }
@@ -807,6 +906,8 @@ if ($TestPipeline) {
         exit 2
     }
     $pipelineCode = @(Invoke-LiveRunPipeline -Items $pipelineItems -ExtraArguments $pipelineExtra -Root $Root -ReportRoot $ReportRoot -Trigger $Trigger -Scope $Scope) | Select-Object -Last 1
+    # Never green by silence: a pipeline that returned no exit code is a could-not-run.
+    if ($null -eq $pipelineCode) { exit 2 }
     exit ([int]$pipelineCode)
 }
 if ($ShowPlan) {
