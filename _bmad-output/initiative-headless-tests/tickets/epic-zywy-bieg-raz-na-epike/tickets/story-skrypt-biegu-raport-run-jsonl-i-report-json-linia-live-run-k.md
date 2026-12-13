@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-120"
 remote: "nimbalyst://MED-120"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Skrypt biegu: raport run.jsonl i report.json, linia LIVE-RUN, kody wyjścia i retencja

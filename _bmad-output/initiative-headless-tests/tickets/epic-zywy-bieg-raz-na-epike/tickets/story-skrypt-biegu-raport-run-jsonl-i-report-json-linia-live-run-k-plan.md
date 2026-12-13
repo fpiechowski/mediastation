@@ -3,7 +3,7 @@ title: 'Skrypt biegu: raport run.jsonl i report.json, linia LIVE-RUN, kody wyjś
 type: feature
 ticket: 8
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: '44338724611bc8607586949a391821f02d6bd8b7'
 route: full
 route_source: pinned
