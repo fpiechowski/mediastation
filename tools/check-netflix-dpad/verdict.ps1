@@ -134,6 +134,30 @@ function Get-MapExclusions {
     return New-Object PSObject -Property ([ordered]@{ entries = [object[]]$entries.ToArray(); problems = [string[]]$problems.ToArray() })
 }
 
+function Get-PartialStepReason {
+    # The reason of a part of a step that did not run (ticket 6.23, AD-22), '' when no reason fits and the step is FAIL. Pure.
+    # Step 2 without a gate and step 15 with gaps of content (no progress-card, not a series, no intro button, no next-episode button) are content the account does
+    # not give: no-content. Step 14 is no-content for the two texts of steps-14-watch-keys.ps1: no progress-card, and the R5 button. The player API that is missing,
+    # an episode with no known duration, and a gap list that has one of these are facts of the run: FAIL. Step 15 that the call did not select is not-selected.
+    # Step 17 with the gate shown twice is the behavior of the service (DW-113), not a lack of content: FAIL.
+    param([string]$Step, [bool]$EpisodePrompts = $false, [string[]]$PromptGaps = @(), [string]$WatchKeysNotApplicable = '')
+    switch ($Step) {
+        '2' { return 'no-content' }
+        '14' {
+            if ($WatchKeysNotApplicable -ceq 'no progress-card' -or $WatchKeysNotApplicable.StartsWith('the player showed ', [StringComparison]::Ordinal)) { return 'no-content' }
+            return ''
+        }
+        '15' {
+            if (-not $EpisodePrompts) { return 'not-selected' }
+            foreach ($gap in @($PromptGaps)) {
+                if ($gap -cnotmatch '^(no progress-card, so no title starts|the title of the progress-card is not a series|no intro button in the first [0-9]+ s of the episode|no next-episode button near the end of the episode)\z') { return '' }
+            }
+            return 'no-content'
+        }
+        default { return '' }
+    }
+}
+
 function Get-DpadStepResults {
     # Pure (AD-22): the result of each step of `$Steps` for its STEP line, from the facts of the run: step -> { result, reason }.
     # `$Problems` are records { step, message, abort }; the other facts are the ones the run keeps (`$enteredSteps`, `$script:stoppedIn`, ...).
@@ -143,10 +167,11 @@ function Get-DpadStepResults {
     #   a problem that belongs to no step: FAIL for every step, so it does not vanish;
     #   the step the run stopped in with the text -NotApplicable: the result and reason of Get-StopReason for that text (ticket 6.2; the rule is in the module only);
     #   a numbered step that the run did not enter: no result;
-    #   2 with -NoGate (reason no-profile), 14 with -WatchKeysNotApplicable, 15 with -PromptGaps and 17 with -LoginGap (reason busy), 15 without -EpisodePrompts
-    #   (reason not-selected): NOT-APPLICABLE;
+    #   a part that did not run (ticket 6.23, AD-22; Get-PartialStepReason): 2 with -NoGate (reason no-content), 14 with -WatchKeysNotApplicable (no-content for no progress-card
+    #   and for the R5 button, else FAIL), 15 with -PromptGaps (no-content when every gap is a content gap, FAIL when one is a fact of the run), 15 without -EpisodePrompts
+    #   (reason not-selected: the call chose it), 17 with -LoginGap (FAIL: the service showed the gate twice, DW-113): NOT-APPLICABLE with that reason, or FAIL when it has none;
     #   else PASS (also setup, cleanup and end with no problem).
-    # "No result" is a step with no key in the table: the caller prints it with Write-UnfinishedSteps (Write-DpadSteps), as COULD-NOT-RUN with the
+    # "No result" is a step with no key in the table: the caller prints it with Write-UnfinishedSteps (Write-DpadSteps), with the result that goes with the
     # reason of the stop text (or of -Reason with -CouldNotRun), and as FAIL when there is no reason (AD-22). -Reason is read by that caller, not here.
     param(
         [string[]]$Steps = @(),
@@ -183,10 +208,9 @@ function Get-DpadStepResults {
         elseif ($stopped) { $stop = Get-StopReason -Text $NotApplicable; $result = $stop.Result; $why = $stop.Reason }
         elseif ($numbered -and -not $reached) { continue }
         elseif ($partial) {
-            # The reason of a part that did not run (ticket 6.22): step 15 that the call did not select with -EpisodePrompts is not-selected (the call chose it);
-            # step 2 without a profile gate is no-profile; the other parts (a content or time state the check does not choose) are busy.
-            $result = 'NOT-APPLICABLE'
-            $why = if ($step -ceq '2') { 'no-profile' } elseif ($step -ceq '15' -and -not $EpisodePrompts) { 'not-selected' } else { 'busy' }
+            # The reason of a part that did not run (ticket 6.23, AD-22): Get-PartialStepReason; a part with no reason that fits is FAIL.
+            $why = Get-PartialStepReason -Step $step -EpisodePrompts $EpisodePrompts -PromptGaps $PromptGaps -WatchKeysNotApplicable $WatchKeysNotApplicable
+            $result = if ($why.Length -gt 0) { Get-StepReasonResult -Reason $why } else { 'FAIL' }
         }
         else { $result = 'PASS'; $why = '' }
         $results[$step] = [pscustomobject]@{ result = $result; reason = $why }

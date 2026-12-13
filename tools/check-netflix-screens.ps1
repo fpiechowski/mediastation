@@ -46,10 +46,10 @@
     Steps (AD-22): the steps of the check are the nine numbered steps above and `cleanup` (the close of the app, the deletion of the profile copy and of the install copy,
     and the real `apps.json` put back, in `finally`). A run prints one `STEP <id> <result> [<reason>]` line for each of them (`Write-RunSteps`, in the order of $Steps,
     after the summary record and before the `Evidence:` and `VERDICT` lines; also before each `VERDICT not applicable` of a run that stops before it starts). A step is FAIL
-    when a problem came up while it ran, and PASS when it ran with no problem. Step 1 without a gate is NOT-APPLICABLE with the reason `no-profile`, and step 6 without a progress-card with the reason `busy` (ticket 6.22).
+    when a problem came up while it ran, and PASS when it ran with no problem. Step 1 without a gate and step 6 without a progress-card are NOT-APPLICABLE with the reason `no-content` (the account gives no gate or no title; tickets 6.22 and 6.23, AD-22: `no-profile` is only a missing profiles\netflix).
     A run that ends in an exception is FAIL in the step it was in, and so are the steps after it, because they have no reason. A run that ends with code 2 inside a step takes the result
-    of the step it was in from `Get-StopReason` of the module for the text of the stop (ticket 6.3): COULD-NOT-RUN with the reason `limit` or `no-session`, FAIL for a text of the product
-    (no cards, the profile gate) or a text with no row. The steps after it are COULD-NOT-RUN with the reason of that text, or FAIL when it has none (`Write-UnfinishedSteps` of the module);
+    of the step it was in from `Get-StopReason` of the module for the text of the stop (ticket 6.3): COULD-NOT-RUN with the reason `limit`, `no-session` or `no-build`, FAIL for a text of the product
+    (no cards, the profile gate) or a text with no row. The steps after it have the result that goes with the reason of that text, or are FAIL when it has none (`Write-UnfinishedSteps` of the module);
     a problem that came up in that step before the stop keeps it FAIL. A run that stops before it starts is COULD-NOT-RUN in each step, with the reason `lock` (the foreground lock),
     `no-profile` or `busy` (the profile, the app or the port is in use), and FAIL when it has no reason. `cleanup` has its own result in every run that reaches the `finally`.
     tools/coverage-map.json has an item for each step.
@@ -113,7 +113,7 @@ $native = [NetflixScreens.Native]
 $SW_RESTORE = 9
 $problems = New-Object System.Collections.Generic.List[string]
 $notApplicableSteps = New-Object System.Collections.Generic.List[string]
-# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (NOT-APPLICABLE of a step 1 without a gate, a step 6 without a card, and `cleanup`),
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (NOT-APPLICABLE:no-content of a step 1 without a gate, a step 6 without a card, and `cleanup`),
 # the steps that had a problem or ended, and the open part with the place of its first problem.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 $stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
@@ -147,7 +147,7 @@ function Assert-OwnProfile {
 Assert-OwnProfile
 
 function Stop-CouldNotRun {
-    # Before the run starts anything: -StepReason ('lock', 'no-profile' or 'busy', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
+    # Before the run starts anything: -StepReason ('lock', 'no-profile', 'busy' or 'no-build', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT not applicable: $Reason"
@@ -475,11 +475,11 @@ function Get-TitleCloseSteps {
 
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
-    # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own (no reason). -Done: the steps that ended. -Open: the step that was running when the run stopped.
+    # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own (`NOT-APPLICABLE:<reason>` has its reason after the colon). -Done: the steps that ended. -Open: the step that was running when the run stopped.
     # -StopText: the text of the stop that ended the run ('' for a run that was aborted). The rule "stop text -> result and reason" is in Get-StopReason of the module only (ticket 6.3, DW-452).
     # -Reason: the reason of a run that stopped before it started anything ('', 'lock', 'no-profile' or 'busy'). For each step, the first rule that fits:
     #   in -Failed: FAIL; in -Results: that result; the -Open step: the result and reason of Get-StopReason for -StopText, FAIL when there is no text; in -Done: PASS;
-    #   any other step has no result of its own: Write-UnfinishedSteps of the module prints it, COULD-NOT-RUN with the reason of -StopText (else -Reason), and FAIL when there is none.
+    #   any other step has no result of its own: Write-UnfinishedSteps of the module prints it, with the result that goes with the reason of -StopText (else -Reason), and FAIL when there is none.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.HashSet[string]]$Failed = $null,
@@ -496,7 +496,7 @@ function Write-RunSteps {
     $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     foreach ($id in $Steps) {
         if ($null -ne $Failed -and $Failed.Contains($id)) { $result[$id] = 'FAIL'; $why[$id] = '' }
-        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id]; $why[$id] = $(if ($Results[$id] -cne 'NOT-APPLICABLE') { '' } elseif ($id -ceq '1') { 'no-profile' } else { 'busy' }) }
+        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $resultAndReason = $Results[$id].Split(':', 2); $result[$id] = $resultAndReason[0]; $why[$id] = $(if ($resultAndReason.Count -gt 1) { $resultAndReason[1] } else { '' }) }
         elseif ($id -ceq $Open) {
             if ($null -ne $stop) { $result[$id] = $stop.Result; $why[$id] = $stop.Reason } else { $result[$id] = 'FAIL'; $why[$id] = '' }
         }
@@ -603,7 +603,17 @@ process.stdout.write(JSON.stringify({ route: route, clicks: log.clicks, assigned
         @{ name = 'reason: the profile gate has no code'; expect = 0; run = { & $reasonMismatch 'the profile gate is still showing after 8 clicks' 'FAIL' } },
         @{ name = 'reason: no cards has no code'; expect = 0; run = { & $reasonMismatch 'no cards within 60s (last screen: other)' 'FAIL' } },
         @{ name = 'steps: a full run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ cleanup = 'PASS' }) 'PASS' } },
-        @{ name = 'steps: no gate and no progress card'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ '1' = 'NOT-APPLICABLE'; '6' = 'NOT-APPLICABLE'; cleanup = 'PASS' }) 'PASS' @{ '1' = 'NOT-APPLICABLE no-profile'; '6' = 'NOT-APPLICABLE busy' } } },
+        @{ name = 'steps: no gate and no progress card'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Results @{ '1' = 'NOT-APPLICABLE:no-content'; '6' = 'NOT-APPLICABLE:no-content'; cleanup = 'PASS' }) 'PASS' @{ '1' = 'NOT-APPLICABLE no-content'; '6' = 'NOT-APPLICABLE no-content' } } },
+        @{ name = 'steps: a stop for the missing build is no-build, not busy or no-profile'; expect = 0; run = {
+            $lines = & $runStepLines -Open '1' -StopText 'MediaStation.exe not found: C:\x\MediaStation.exe - publish Release first.' -Results @{ cleanup = 'PASS' }
+            $bad = @($lines | Where-Object { $_ -like '* busy' -or $_ -like '*no-profile*' -or $_ -like '*no-hardware*' })
+            if ($bad.Count -gt 0) { "lines with busy, no-profile or no-hardware: [$($bad -join ' | ')]" }
+            else { & $stepsMismatch $lines 'PASS' (& $tails $nine 'COULD-NOT-RUN no-build') } } },
+        @{ name = 'steps: a gate with too few tiles has no no-profile'; expect = 0; run = {
+            $lines = & $runStepLines -Open '1' -StopText 'the gate has 1 tile, so no tile 2' -Results @{ cleanup = 'PASS' }
+            $bad = @($lines | Where-Object { $_ -like '*no-profile*' })
+            if ($bad.Count -gt 0) { "lines with no-profile: [$($bad -join ' | ')]" }
+            else { & $stepsMismatch $lines 'PASS' (& $tails $nine 'NOT-APPLICABLE no-content') } } },
         @{ name = 'steps: a problem in step 3'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $nine -Failed @('3') -Results @{ cleanup = 'PASS' }) 'PASS' @{ '3' = 'FAIL' } } },
         @{ name = 'steps: run aborted in step 4'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1', '2', '3') -Open '4' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('4', '5', '6', '7', '8', '9') 'FAIL') } },
         @{ name = 'steps: the limit screen in step 5'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('1', '2', '3', '4') -Open '5' -StopText 'the Netflix limit screen is showing: too many screens in use' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails @('5', '6', '7', '8', '9') 'COULD-NOT-RUN limit') } },
@@ -657,7 +667,7 @@ process.stdout.write(JSON.stringify({ route: route, clicks: log.clicks, assigned
 if ($SelfTest) { exit (Invoke-SelfTest) }
 
 # --- Preflight. ---
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
 $publishDir = Split-Path -Parent $MediaStation
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir "page\drivers\$Service\manifest.json"))) { Stop-CouldNotRun "the publish has no manifest of the $Service driver" }
@@ -746,7 +756,7 @@ try {
         Note 'step 1 gate: not applicable, no gate at the start'
     }
     Complete-StepPart -Id '1'
-    if (-not $gate) { $stepResults['1'] = 'NOT-APPLICABLE' }
+    if (-not $gate) { $stepResults['1'] = 'NOT-APPLICABLE:no-content' }
 
     Start-StepPart -Id '2'
     # 2. The gate's clicks, to /browse with cards.
@@ -865,7 +875,7 @@ try {
         Note 'step 6: not applicable, no progress-card'
     }
     Complete-StepPart -Id '6'
-    if (-not $hasProgress) { $stepResults['6'] = 'NOT-APPLICABLE' }
+    if (-not $hasProgress) { $stepResults['6'] = 'NOT-APPLICABLE:no-content' }
 
     Start-StepPart -Id '7'
     # 7. Real error pages. /browse between them, so across documents only the reload of /watch/1 repeats an entry.
