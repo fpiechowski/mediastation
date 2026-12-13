@@ -9,7 +9,8 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'report.ps1 is dot-sourced by 
 # The rules, from AD-22:
 #   - The verdict: a `fail` gives `red` (exit 1); else a `could-not-run` gives `could-not-run` (exit 2); else `green` (exit 0). `not-applicable` and `excluded` never block.
 #     The number of items does not matter: a run with no item is green.
-#   - The last line of the output of the pipeline is `LIVE-RUN <verdict> <full path of report.json>`; no other line starts with `LIVE-RUN `.
+#   - The last line of the standard output of the pipeline is `LIVE-RUN <verdict> <full path of report.json>`; no other line starts with `LIVE-RUN `. Messages go to
+#     the error stream before that line; a caller that merges the two streams of a child process gets no order guarantee, so it reads the last line of stdout.
 #   - Times are UTC, `yyyy-MM-ddTHH:mm:ss.fffZ`. Files are UTF-8 with no BOM; run.jsonl has `\n` line ends.
 #   - The retention deletes only the folders directly in the report folder whose name is a run id and whose date (read from the name) is older than 90 days.
 #   - The seams (the report folder, the clock, the machine, the SHA and the call of a check) are parameters: tests give a temp folder and a fake clock.
@@ -37,11 +38,14 @@ function Get-LiveRunVerdict {
     param([object[]]$Results = @())
     $failed = $false
     $notRun = $false
+    # -BreakRule verdict-excluded: an `excluded` result blocks like a could-not-run.
+    $green = if ($script:LiveRunBrokenRule -ceq 'verdict-excluded') { @('pass', 'not-applicable') } else { @('pass', 'not-applicable', 'excluded') }
     foreach ($result in $Results) {
-        if ($null -eq $result) { continue }
+        # A missing row is a producer fault: never green by silence.
+        if ($null -eq $result) { $notRun = $true; continue }
         if ([string]$result.Result -ceq 'fail') { $failed = $true }
         # A result that is not one of the five of AD-22 is treated as a check that did not run: never green by silence.
-        elseif (@('pass', 'not-applicable', 'excluded') -cnotcontains [string]$result.Result) { $notRun = $true }
+        elseif ($green -cnotcontains [string]$result.Result) { $notRun = $true }
     }
     if ($failed) { return 'red' }
     # -BreakRule verdict: a could-not-run gives green.
@@ -141,7 +145,9 @@ function Format-LiveRunLine {
 function Get-LiveRunTestPipelineRefusal {
     # The guard of -TestPipeline: the reason to refuse, or '' when it may run. The paths are compared as text; the only thing it reads is whether `tools\live-run.ps1` exists
     # under -Root. It refuses a -Root that is the repository of the script or holds its own tools\live-run.ps1 (the pipeline would start real checks), a missing -ReportRoot, and
-    # a -ReportRoot in %LOCALAPPDATA%\MediaStation (the guard of ticket 5.10 compares the real roots). Full paths, no case, no end separator.
+    # a -ReportRoot in %LOCALAPPDATA%\MediaStation (the guard of ticket 5.10 compares the real roots). Full paths, no case, no end separator. The caller resolves -Root and
+    # -ReportRoot with the PowerShell provider first (`~`, a relative path), and gives the same resolved paths to the pipeline; it calls the guard once for each local
+    # application data folder it knows (%LOCALAPPDATA% and the folder of the shell), because a parent process can change the variable.
     param([string]$Root, [string]$ReportRoot, [string]$RepoRoot, [string]$LocalAppData)
     $full = { param([string]$Path) return [System.IO.Path]::GetFullPath($Path).TrimEnd('\', '/') }
     if ([string]::IsNullOrWhiteSpace($Root)) { return 'no -Root' }
@@ -151,6 +157,9 @@ function Get-LiveRunTestPipelineRefusal {
     if ($rootFull -ieq (& $full $RepoRoot)) { return "-Root is the repository of the script ($rootFull)" }
     # Another checkout of the repository (the main checkout seen from a worktree, a link, a short name) holds the real tools\live-run.ps1: a test root never does.
     if (Test-Path -LiteralPath (Join-Path $rootFull 'tools\live-run.ps1') -PathType Leaf) { return "-Root holds tools\live-run.ps1, so it is a checkout of the repository ($rootFull)" }
+    # An older or partial copy has no tools\live-run.ps1 but can hold the real map or be a git checkout (a folder `.git`, or a file `.git` in a worktree).
+    if (Test-Path -LiteralPath (Join-Path $rootFull 'tools\coverage-map.json') -PathType Leaf) { return "-Root holds tools\coverage-map.json, so it is a copy of the repository ($rootFull)" }
+    if (Test-Path -LiteralPath (Join-Path $rootFull '.git')) { return "-Root holds .git, so it is a checkout ($rootFull)" }
     $reportFull = & $full $ReportRoot
     $real = (& $full $LocalAppData) + '\MediaStation'
     if ($reportFull -ieq $real -or $reportFull.StartsWith($real + '\', [StringComparison]::OrdinalIgnoreCase)) { return "-ReportRoot is in $real ($reportFull)" }
@@ -184,6 +193,8 @@ function Get-LiveRunSha {
 function Write-LiveRunEvent {
     # One line of run.jsonl: `ts`, `runId`, `event`, then the fields of -Data (a dictionary), through Add-Jsonl of the module (UTF-8 with no BOM, `\n`).
     param([string]$Path, [string]$RunId, [string]$Event, $Data = $null, [scriptblock]$Clock = { [datetime]::UtcNow })
+    # With no -Path, Add-Jsonl would write to the evidence file of a check context: refuse.
+    if ([string]::IsNullOrEmpty($Path)) { throw 'live-run: Write-LiveRunEvent needs -Path' }
     $record = [ordered]@{ ts = (Format-LiveRunTime -Time (& $Clock)); runId = $RunId; event = $Event }
     if ($null -ne $Data) {
         foreach ($key in $Data.Keys) { if (@('ts', 'runId', 'event') -cnotcontains [string]$key) { $record[[string]$key] = $Data[$key] } }
@@ -211,10 +222,11 @@ function Invoke-LiveRunRetention {
 }
 
 function Write-LiveRunReport {
-    # report.json: written to `report.json.tmp` and then renamed, so a reader never sees half a file. UTF-8 with no BOM; -Depth 8 (Windows PowerShell 5.1 has depth 2 by default).
+    # report.json: written to `report.json.tmp` and then renamed, so a reader never sees half a file. UTF-8 with no BOM, `\n` line ends (ConvertTo-Json writes CRLF on
+    # Windows); -Depth 8 (Windows PowerShell 5.1 has depth 2 by default).
     param([string]$Path, $Report)
     $tmp = $Path + '.tmp'
-    [System.IO.File]::WriteAllText($tmp, (($Report | ConvertTo-Json -Depth 8) + "`n"), $script:LiveRunUtf8)
+    [System.IO.File]::WriteAllText($tmp, ((($Report | ConvertTo-Json -Depth 8) -replace "`r`n", "`n") + "`n"), $script:LiveRunUtf8)
     Move-Item -LiteralPath $tmp -Destination $Path -Force
 }
 

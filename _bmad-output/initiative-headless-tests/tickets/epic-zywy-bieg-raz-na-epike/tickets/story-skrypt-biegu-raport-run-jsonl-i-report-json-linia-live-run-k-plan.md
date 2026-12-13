@@ -214,4 +214,57 @@ Dev 6.8 (bmad-build-auto, trasa `full`, attempt 1), 2026-12-13, ALDER (`COMPUTER
 
 **Weryfikacja.** Zob. `## Verification`, "Wyniki": self-test 94 przypadki w 5.1 i 7, break-rule `verdict|retention|report` kod 1 z `CASE FAIL` nazwanego przypadku, `-ShowPlan` bez zmian, ścieżka bez przełączników kod 2, `dotnet test` 0 czerwonych (6439), `tools/run-gates.ps1` `GATE PASS` na `874edddc` i na `535bfbe2` (`MAP covered=33 gap=0`), katalog `%LOCALAPPDATA%\MediaStation\live-runs` nie istnieje przed ani po. Pozycje żywe: `not-applicable`, powód `live checks off` i `verification stage off`.
 
-**Ryzyka resztkowe.** Prawdziwa ścieżka i domyślny folder raportów nie są ćwiczone (wpis 17). Straż `-TestPipeline` porównuje ścieżki jako tekst i odmawia po `tools\live-run.ps1` w `-Root`; link do `%LOCALAPPDATA%\MediaStation` w `-ReportRoot` nie jest rozwiązywany. `run.jsonl` zapisuje pełne linie wyjścia checków bez limitu rozmiaru (retencja 90 dni).
+**Ryzyka resztkowe (stan przed niezależnym review).** Prawdziwa ścieżka i domyślny folder raportów nie są ćwiczone (wpis 17). Straż `-TestPipeline` porównuje ścieżki jako tekst i odmawia po `tools\live-run.ps1` w `-Root`; link do `%LOCALAPPDATA%\MediaStation` w `-ReportRoot` nie jest rozwiązywany. `run.jsonl` zapisuje pełne linie wyjścia checków bez limitu rozmiaru (retencja 90 dni).
+
+## Independent review
+
+Review 6.8 (`bmad-review`, pełny review bez wskazanych soczewek), 2026-12-13, ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Diff `44338724..83e9b6bc` gałęzi `worktree/crystal-comet` (`git merge-base --is-ancestor 44338724 HEAD`: kod 0). Soczewki: `adversarial` (18 findings), `edge-case-hunter` (12, w tym 2 `claim`), `verification-gap` (4); soczewki redakcyjne nie dotyczą diffu kodu. Ten review nie ufał `## Review Triage Log` ani `## Auto Run Result`; ryzyko z `also_consider` (zachowanie hosta w nowych przypadkach, odmowa straży `-TestPipeline`) sprawdził sam. Przed patchami self-test: 94 przypadki, kod 0 w 5.1 i 7 (`%TEMP%\mediastation-briefs\6.8-review-test-1.log`, `-2.log`).
+
+Identyfikatory: `adv-<n>`, `ech-<n>`, `vg-<n>` to numer findingu w raporcie soczewki. Nakładanie się soczewek to sygnał: zgrupowane niżej.
+
+**Triage.**
+
+Patch (wszystkie (auto)):
+- P1 `adv-1`, `ech-1`, `ech-12` (claim): straż i potok czytały `-ReportRoot` na dwa sposoby (`GetFullPath` i dostawca PowerShell). Sprawdzone: `~\x` daje dla straży `<cwd>\~\x`, dla potoku `C:\Users\fpiec\x`. Patch: blok `-TestPipeline` rozwiązuje `-Root` i `-ReportRoot` raz (`GetUnresolvedProviderPathFromPSPath`) i daje te same ścieżki straży i potokowi.
+- P2 `adv-2`: straż ufała tylko `%LOCALAPPDATA%`. Patch: straż pyta o trzy foldery: zmienną, folder znany (`GetFolderPath('LocalApplicationData')`) i `AppData\Local` prawdziwego profilu (`GetFolderPath('UserProfile')`). Trzeci jest potrzebny: w PowerShell 7 folder znany idzie za zmienioną `USERPROFILE`, a `~` za prawdziwym profilem (zob. "Zdarzenie").
+- P3 `adv-3`, `ech-5`: kopia bez `tools\live-run.ps1` przechodziła straż. Patch: odmowa także, gdy `-Root` ma `tools\coverage-map.json` albo `.git`.
+- P4 `ech-2`, `ech-11` (claim), `adv-17`: `-Trigger bogus` dawał błąd wiązania, kod 1 i brak linii `LIVE-RUN` (sprawdzone: kod 1). Patch: `-Trigger` bez `ValidateSet`; zły trigger zatrzymuje `Test-LiveRunTriggerScope` (kod 2, `LIVE-RUN could-not-run none`). Przypadek par dostał `bogus` i `EPIC`.
+- P5 `adv-5`: odmowa szła na stdout i bez linii `LIVE-RUN`. Patch: komunikat na strumień błędów, ostatnia linia `LIVE-RUN could-not-run none`, kod 2; pomoc `-TestPipeline` opisuje wszystkie odmowy.
+- P6 `adv-4`, `ech-8`: `-TestPipeline -BreakRule verdict` dawał fałszywy zielony. Patch: `-TestPipeline` odmawia z `-BreakRule`.
+- P7 `adv-6`: wyjątek poza potokiem dawał kod 1 (czerwony). Patch: cały blok `-TestPipeline` w `try/catch`: kod 2 i `LIVE-RUN could-not-run none`; kod potoku spoza 0, 1, 2 to kod 2.
+- P8 `vg-1`, `adv-7`: nikt nie widział odmowy w skrypcie. Patch: nowy przypadek `test-pipeline-refusals-in-the-script` (dziecko z `-TestPipeline`): brak `-ReportRoot`, inny checkout, `-ReportRoot` w fałszywym `%LOCALAPPDATA%`, `-BreakRule`, `~` (tylko 5.1, zob. "Zdarzenie") i brak mapy; każdy: kod 2, komunikat odmowy, ostatnia linia stdout `LIVE-RUN could-not-run none`, zero wywołań checków, brak folderu raportów.
+- P9 `vg-2`, `adv-11`, `ech-10`: `mapStatus`, `evidence` i `reason` pozycji nie były sprawdzane. Patch: `Get-PipelineProblems` sprawdza `reason` (`DW-1` dla `excluded`, `no-content`, `busy`), `mapStatus` `live-only` i linię `STEP` w `evidence`; `report-has-all-ad22-fields` sprawdza wartości `mapStatus` i `evidence`.
+- P10 `vg-4`: zdarzenia `invocation` i `end.report` nie były sprawdzane. Patch: każde `invocation` ma `key`, `script` i linie `STEP`; `end.report` to ścieżka z linii `LIVE-RUN`.
+- P11 `vg-3`: gałąź nieudanego usunięcia w retencji nie miała testu. Patch: `pipeline-retention` trzyma otwarty plik w katalogu sprzed 120 dni: katalog zostaje, `errors` ma jego wpis, werdykt zielony.
+- P12 `adv-9`, `ech-9`: rzut kroku hosta (junction) kończył self-test bez linii `CASE`. Patch: `pipeline-retention` w `try/catch/finally` (`CASE FAIL` z powodem), sprzątanie linku tylko gdy istnieje.
+- P13 `adv-8`, `ech-3`, `ech-4`: commit w repo tymczasowym dziedziczył `GIT_*`, podpis i hooki. Patch: zmienne `GIT_*` usunięte na czas wywołań (przez `Remove-Item Env:`; `SetEnvironmentVariable($n, $null)` w PowerShell 7 ustawia `''` i psuje git, sprawdzone), `-c commit.gpgsign=false -c core.hooksPath=NUL`, czytelny powód, gdy git nie jest w PATH.
+- P14 `adv-12`: wiersz `$null` w wynikach był pomijany. Patch: `$null` to `could-not-run`; przypadek `verdict-unknown-result-is-could-not-run` ma ten wiersz.
+- P15 `adv-13`: `Write-LiveRunEvent` z pustą `-Path` pisałby do pliku dowodów kontekstu checku. Patch: rzut.
+- P16 `adv-16`: `report.json` miał CRLF z `ConvertTo-Json` i końcowe LF. Patch: same `\n`; `Get-PipelineProblems` sprawdza brak CR.
+- P17 `adv-14`: kolejność połączonych strumieni dziecka nie jest pewna. Patch dokumentacji: kontrakt to ostatnia linia stdout (komentarz `report.ps1`, pomoc).
+- P18 `adv-18`: brak mutacji dla reguły "same `not-applicable` i `excluded` dają zielony". Patch: `-BreakRule verdict-excluded` (`excluded` blokuje), przypadek `break-rule-verdict-excluded-is-red` wymaga `CASE FAIL verdict-not-applicable-and-excluded-are-green`.
+
+Defer:
+- `adv-8` (część o `Get-LiveRunSha` w potoku) -- `DW-NEW-6.8-1`: `sha` może pochodzić z repo wskazanego przez `GIT_DIR` procesu; należy do wpisu 17 (worktree biegu).
+- `ech-7` -- `DW-NEW-6.8-2`: zegar przesunięty o ponad 90 dni do przodu usuwa wszystkie katalogi biegów; reguła jest zgodna z AD-22.
+
+Reject:
+- `adv-10`, `ech-6` (link zagnieżdżony w starym katalogu biegu, `Remove-Item -Recurse` w 5.1): nie odtworzone na ALDER. Próba: katalog z junction w podkatalogu; `Remove-Item -Recurse -Force` w Windows PowerShell 5.1 usunął katalog i link, plik celu został. Katalogi biegów robi tylko ten skrypt i nie robi w nich linków.
+- `adv-15` (dynamiczny zasięg `$lateRoot` w invokerze testu, jedna linia na strumieniu błędów): przypadek działa w 5.1 i 7; to styl testu, nie błąd.
+- `adv-2` (część o nazwach 8.3 i prefiksie `\\?\`): straż jest tylko testowa; ścieżki dostaje od wywołującego testu, który ich tak nie podaje.
+
+**Zdarzenie (prawdziwy folder raportów).** Pierwszy bieg self-testu po patchach w PowerShell 7 (`6.8-review-test-4.log`) zapisał jeden katalog biegu w prawdziwym `%LOCALAPPDATA%\MediaStation\live-runs` (`20261213T102808Z-175367`, `run.jsonl` i `report.json` z fałszywego checku `check-fake-b`). Przyczyna: wiersz `~` przypadku `test-pipeline-refusals-in-the-script` podmienia `USERPROFILE`, `HOMEDRIVE` i `HOMEPATH` dziecka; w PowerShell 7 `~` idzie za prawdziwym profilem, a folder znany `LocalApplicationData` za zmienioną `USERPROFILE`, więc straż (wtedy z dwoma folderami) porównała z folderem fałszywym. Folder `live-runs` powstał w tym biegu (czas utworzenia 11:28:08, ta sama sekunda) i nie miał innej zawartości; review usunął katalog biegu i pusty `live-runs`, `MediaStation` (starszy) został. Naprawa: trzeci folder w straży (P2) i wiersz `~` tylko w Windows PowerShell 5.1, gdzie `~` dziecka idzie za `HOMEDRIVE` i `HOMEPATH` do fałszywego domu. Po naprawie: folder `%LOCALAPPDATA%\MediaStation\live-runs` nie istnieje po self-testach w 5.1 i 7.
+
+**Weryfikacja (ALDER, kod po patchach review).**
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest` -- kod 0, `SELFTEST PASS: 96 cases`; log `%TEMP%\mediastation-briefs\6.8-review-test-5.log`.
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` -- kod 0, `SELFTEST PASS: 96 cases`; log `%TEMP%\mediastation-briefs\6.8-review-test-6.log`. Nowe przypadki: `test-pipeline-refusals-in-the-script`, `break-rule-verdict-excluded-is-red`; zmienione przypadki `CASE PASS` w obu.
+- Wcześniejsze biegi po patchach: `6.8-review-test-3.log` (5.1, kod 0, 96), `6.8-review-test-4.log` (7, kod 1: `CASE FAIL test-pipeline-refusals-in-the-script` (wiersz `~`, zob. "Zdarzenie") i wyjątek w `report-sha-from-git` (`GIT_DIR=''`, P13)). Oba naprawione przed biegami 5 i 6.
+- Verify ticketu: (1) przypadki `verdict-*` i `pipeline-green|fail|could-not-run|not-applicable-and-excluded`: 0, 1, 2, 0 -- pass; (2) `report-has-all-ad22-fields` i `Get-PipelineProblems` (pola AD-22, `ConvertFrom-Json` w obu edycjach, ostatnia linia `LIVE-RUN <verdict> <ścieżka>`) -- pass; (3) `retention-selects-older-than-90-days` i `pipeline-retention` -- pass; (4) wspólny verify epiki: bramka niżej.
+- CRLF i ASCII `tools/live-run.ps1`, `tools/live-run/report.ps1`: 0 bajtów > 127, 0 gołych LF.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.8-review` (raz, w tle, po czekaniu na mutex bramki) -- kod 0, ostatnia linia `GATE PASS`; `DOTNET passed=6439 failed=0 skipped=0 desktopExcluded=110`, `RUNNER dotnet passed=3812 failed=0 skipped=0`, `RUNNER vitest passed=2476 failed=0 skipped=0`, `RUNNER vitest-edge passed=112 failed=0 skipped=0`, `RUNNER node passed=131 failed=0 skipped=0`, `RUNNER selftest passed=5334 failed=0 skipped=0`, `RUNNER check passed=1574 failed=0 skipped=16`, `CHECKS runs=14 failed=0`, `MAP covered=33 live-only=252 gap=0`; log `%TEMP%\mediastation-briefs\6.8-review-merge-gate.log`, logi kroków `%TEMP%\mediastation-briefs\6.8-review-gate\`; wiersz `live-run` w 5.1 i 7: `SELFTEST PASS: 96 cases`. Czerwonych testów brak.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` -- kod 0, `SELFTEST PASS (55 cases)`; `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` -- kod 0, `SELFTEST PASS (55 cases)` (logi `6.8-review-gate-selftest-5.1.log`, `-7.log`).
+- Testów Desktop nie uruchomiono (`dotnet test` tylko w bramce, z filtrem `Category!=Desktop`).
+- `%LOCALAPPDATA%\MediaStation\live-runs` po bramce: nie istnieje (zob. "Zdarzenie").
+- Żywe pozycje verify: `not-applicable`, powód `live checks off`.
+
+Status planu: `built` (bez zmian). Rekomendacja kolejnego review: brak; patche review mają testy i przeszły bramkę.

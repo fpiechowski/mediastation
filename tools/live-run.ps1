@@ -52,8 +52,10 @@
 
 .PARAMETER TestPipeline
     Test only: run the whole pipeline (Invoke-LiveRunPipeline) on -MapPath, -ConfigPath, -Root and -ReportRoot, with -Trigger and -Scope. It starts the checks of the map under
-    -Root, so it first asks Get-LiveRunTestPipelineRefusal: it refuses (a line `live-run: -TestPipeline refused: <reason>`, exit 2, nothing starts) a -Root that is the repository of
-    this script, an empty -ReportRoot and a -ReportRoot under %LOCALAPPDATA%\MediaStation. Exit code 0, 1 or 2 as the verdict; the last line is `LIVE-RUN <verdict> <path>`.
+    -Root, so it first asks Get-LiveRunTestPipelineRefusal, on -Root and -ReportRoot resolved once by the PowerShell provider: it refuses (`live-run: -TestPipeline refused:
+    <reason>` on the error stream, the last line `LIVE-RUN could-not-run none`, exit 2, nothing starts) a -Root that is the repository of this script or holds
+    tools\live-run.ps1, tools\coverage-map.json or .git (another checkout or copy), an empty -ReportRoot, a -ReportRoot under the MediaStation folder of %LOCALAPPDATA%,
+    of the known local application data folder or of AppData\Local in the real user profile, and -BreakRule. Exit code 0, 1 or 2 as the verdict; the last line of stdout is `LIVE-RUN <verdict> <path>`.
 
 .PARAMETER ReportRoot
     The folder of the runs (-TestPipeline): the run writes `<ReportRoot>\<runId>\run.jsonl` and `report.json`, and the retention works in it. There is no default here.
@@ -66,7 +68,7 @@
 
 .PARAMETER BreakRule
     Test only (with -SelfTest): one rule turned wrong, to prove that its case gives exit 1: no-reason, worst-of-list, not-selected, excluded, verdict (a could-not-run gives green),
-    retention (nothing expires) or report (no `machine` field).
+    verdict-excluded (an `excluded` result blocks), retention (nothing expires) or report (no `machine` field). -TestPipeline refuses it.
 
 .PARAMETER MapPath
     The coverage map (default: tools/coverage-map.json under -Root).
@@ -87,12 +89,13 @@ param(
     [switch]$SelfTest,
     [switch]$ShowPlan,
     [switch]$TestPipeline,
-    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'retention', 'report')][string]$BreakRule = '',
+    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report')][string]$BreakRule = '',
     [string]$MapPath = '',
     [string]$ConfigPath = '',
     [string]$Root = '',
     [string]$ReportRoot = '',
-    [ValidateSet('', 'epic', 'backlog', 'probe', 'measure')][string]$Trigger = '',
+    # No ValidateSet: a bad trigger must stop with `LIVE-RUN could-not-run none` and exit 2 (Test-LiveRunTriggerScope), not with a binding error and exit 1.
+    [string]$Trigger = '',
     [string]$Scope = ''
 )
 
@@ -428,7 +431,8 @@ function Invoke-RuleCases {
     Add-LiveRunCase 'verdict-no-items-is-green' ($noneText -ceq 'green/0') "got $noneText, expected green/0"
     $unknownText = & $verdictText @((& $rowOf 'a#1' 'pass'), (& $rowOf 'a#2' 'maybe'))
     $emptyResultText = & $verdictText @((& $rowOf 'a#1' ''))
-    Add-LiveRunCase 'verdict-unknown-result-is-could-not-run' ($unknownText -ceq 'could-not-run/2' -and $emptyResultText -ceq 'could-not-run/2') "got $unknownText and $emptyResultText, expected could-not-run/2"
+    $nullRowText = & $verdictText @((& $rowOf 'a#1' 'pass'), $null)
+    Add-LiveRunCase 'verdict-unknown-result-is-could-not-run' ($unknownText -ceq 'could-not-run/2' -and $emptyResultText -ceq 'could-not-run/2' -and $nullRowText -ceq 'could-not-run/2') "got $unknownText, $emptyResultText and $nullRowText (a null row), expected could-not-run/2"
     $scriptWrong = New-Object System.Collections.Generic.List[string]
     foreach ($scriptCase in @(
             @('no-reason', 'tools/check-fake-a.ps1', @('STEP 8 NOT-APPLICABLE'), 'check-fake-a#8'),
@@ -461,6 +465,7 @@ function Invoke-RuleCases {
     if (@($reportParsed.machine.PSObject.Properties.Name) -join ',' -cne 'computerName,board,model' -or $reportParsed.machine.computerName -cne 'ALDER') { $reportWrong.Add('machine is wrong') }
     if ($reportJson -cnotmatch '"startedAt":\s*"2026-12-13T10:15:00\.000Z"' -or $reportJson -cnotmatch '"endedAt":\s*"2026-12-13T10:15:04\.120Z"') { $reportWrong.Add('the times are not in the UTC text format') }
     if ($reportParsed.items.Count -ne 3 -or $null -ne $reportParsed.items[0].reason -or $null -ne $reportParsed.items[1].reason -or $reportParsed.items[2].reason -cne 'DW-1' -or $reportParsed.items[1].result -cne 'fail') { $reportWrong.Add('the items or their reasons are wrong') }
+    elseif ($reportParsed.items[1].mapStatus -cne 'live-only' -or $reportParsed.items[1].evidence -cne "${a}: STEP check-fake-a#2 fail" -or $reportParsed.items[2].evidence -cne "${a}: STEP check-fake-a#3 excluded") { $reportWrong.Add('mapStatus or evidence of an item is lost') }
     $epicReport = (& $reportOf @((& $rowOf 'check-fake-a#1' 'pass')) 'epic' 'epic-fake') | ConvertTo-Json -Depth 8 | ConvertFrom-Json
     if ($epicReport.scope -cne 'epic-fake' -or $epicReport.items -isnot [System.Array] -or $epicReport.items.Count -ne 1) { $reportWrong.Add('one item is not an array or the scope is lost') }
     $emptyReport = (& $reportOf @()) | ConvertTo-Json -Depth 8 | ConvertFrom-Json
@@ -545,7 +550,8 @@ function Invoke-PipelineChild {
 
 function Get-PipelineProblems {
     # What is wrong with the run of a child (an empty list when all is well): the exit code, the last line, report.json (read like a Lead reads it) and run.jsonl.
-    param($Run, [string]$Verdict, [hashtable]$Results)
+    # -Reasons: id -> the expected `reason` of an item (an item not in it has no reason check, except that `pass` has none).
+    param($Run, [string]$Verdict, [hashtable]$Results, [hashtable]$Reasons = @{})
     $problems = New-Object System.Collections.Generic.List[string]
     $expectedCode = Get-LiveRunExitCode -Verdict $Verdict
     $lines = @($Run.Child.Lines)
@@ -564,6 +570,7 @@ function Get-PipelineProblems {
     }
     $bytes = [System.IO.File]::ReadAllBytes($reportPath)
     if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $problems.Add('report.json has a BOM') }
+    if ($bytes -contains 13) { $problems.Add('report.json has a carriage return') }
     $raw = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8
     $report = $raw | ConvertFrom-Json
     $names = @($report.PSObject.Properties.Name) -join ','
@@ -587,6 +594,9 @@ function Get-PipelineProblems {
         if ($names -cne 'id,mapStatus,result,reason,evidence') { $problems.Add("item $id fields [$names]") }
         if ($found[0].result -cne $Results[$id]) { $problems.Add("item $id is $($found[0].result), expected $($Results[$id])") }
         if (($Results[$id] -ceq 'pass') -and $null -ne $found[0].reason) { $problems.Add("item $id has a reason with pass") }
+        if ($Reasons.ContainsKey($id) -and [string]$found[0].reason -cne $Reasons[$id]) { $problems.Add("item $id has the reason [$($found[0].reason)], expected $($Reasons[$id])") }
+        if ($found[0].mapStatus -cne 'live-only') { $problems.Add("item $id has the mapStatus [$($found[0].mapStatus)], expected live-only") }
+        if ([string]$found[0].evidence -cnotmatch 'STEP ') { $problems.Add("item $id has no STEP line in its evidence [$($found[0].evidence)]") }
     }
     $eventsPath = Join-Path $runDir 'run.jsonl'
     if (-not (Test-Path -LiteralPath $eventsPath -PathType Leaf)) { $problems.Add('run.jsonl does not exist'); return $problems.ToArray() }
@@ -601,6 +611,15 @@ function Get-PipelineProblems {
     if ($events.Count -lt 3 -or $events[0].event -cne 'start' -or $events[$events.Count - 1].event -cne 'end') { $problems.Add("run.jsonl does not start with start and end with end: [$(($events | ForEach-Object { $_.event }) -join ',')]") }
     elseif ($events[$events.Count - 1].verdict -cne $Verdict -or @($events | Where-Object { $_.event -ceq 'item' }).Count -ne $Results.Count -or @($events | Where-Object { $_.event -ceq 'retention' }).Count -ne 1 -or @($events | Where-Object { $_.event -ceq 'plan' }).Count -ne 1) {
         $problems.Add("run.jsonl events are wrong: [$(($events | ForEach-Object { $_.event }) -join ',')]")
+    }
+    elseif ([string]$events[$events.Count - 1].report -cne $reportPath) { $problems.Add("the end event has the report [$($events[$events.Count - 1].report)], expected $reportPath") }
+    # Each invocation event names its key and script and keeps the lines the check printed (here each fake check prints STEP lines).
+    $invocations = @($events | Where-Object { $_.event -ceq 'invocation' })
+    if ($Results.Count -gt 0 -and $invocations.Count -lt 1) { $problems.Add('run.jsonl has no invocation event') }
+    foreach ($invocation in $invocations) {
+        if ([string]::IsNullOrEmpty([string]$invocation.key) -or [string]::IsNullOrEmpty([string]$invocation.script) -or $null -eq $invocation.PSObject.Properties['lines'] -or @(@($invocation.lines) | Where-Object { [string]$_ -cmatch '^STEP ' }).Count -eq 0) {
+            $problems.Add("an invocation event has no key, script or STEP lines: $($invocation | ConvertTo-Json -Compress)")
+        }
     }
     return $problems.ToArray()
 }
@@ -709,53 +728,74 @@ function Invoke-ProcessCases {
         $pipelineCases = [ordered]@{
             'pipeline-green' = @{ Verdict = 'green'; Items = @((New-FakeItem 'check-fake-a#1' -Run $a), (New-FakeItem 'check-fake-b#1' -Run $b)); Results = @{ 'check-fake-a#1' = 'pass'; 'check-fake-b#1' = 'pass' } }
             'pipeline-fail' = @{ Verdict = 'red'; Items = @((New-FakeItem 'check-fake-a#1' -Run $a), (New-FakeItem 'check-fake-a#2' -Run $a)); Results = @{ 'check-fake-a#1' = 'pass'; 'check-fake-a#2' = 'fail' } }
-            'pipeline-could-not-run' = @{ Verdict = 'could-not-run'; Items = @((New-FakeItem 'check-fake-b#1' -Run $b), (New-FakeItem 'check-fake-busy#2' -Run 'tools/check-fake-busy.ps1')); Results = @{ 'check-fake-b#1' = 'pass'; 'check-fake-busy#2' = 'could-not-run' } }
-            'pipeline-not-applicable-and-excluded' = @{ Verdict = 'green'; Items = @((New-FakeItem 'check-fake-a#2' -Run $a -Excluded 'DW-1'), (New-FakeItem 'check-fake-a#3' -Run $a)); Results = @{ 'check-fake-a#2' = 'excluded'; 'check-fake-a#3' = 'not-applicable' } }
+            'pipeline-could-not-run' = @{ Verdict = 'could-not-run'; Items = @((New-FakeItem 'check-fake-b#1' -Run $b), (New-FakeItem 'check-fake-busy#2' -Run 'tools/check-fake-busy.ps1')); Results = @{ 'check-fake-b#1' = 'pass'; 'check-fake-busy#2' = 'could-not-run' }; Reasons = @{ 'check-fake-busy#2' = 'busy' } }
+            'pipeline-not-applicable-and-excluded' = @{ Verdict = 'green'; Items = @((New-FakeItem 'check-fake-a#2' -Run $a -Excluded 'DW-1'), (New-FakeItem 'check-fake-a#3' -Run $a)); Results = @{ 'check-fake-a#2' = 'excluded'; 'check-fake-a#3' = 'not-applicable' }; Reasons = @{ 'check-fake-a#2' = 'DW-1'; 'check-fake-a#3' = 'no-content' } }
             'pipeline-no-items-is-green' = @{ Verdict = 'green'; Items = @(); Results = @{} }
         }
         foreach ($caseName in $pipelineCases.Keys) {
             $case = $pipelineCases[$caseName]
             $run = Invoke-PipelineChild -Temp $Temp -Name $caseName -Items $case.Items
-            $problems = @(Get-PipelineProblems -Run $run -Verdict $case.Verdict -Results $case.Results)
+            $caseReasons = if ($case.ContainsKey('Reasons')) { $case.Reasons } else { @{} }
+            $problems = @(Get-PipelineProblems -Run $run -Verdict $case.Verdict -Results $case.Results -Reasons $caseReasons)
             Add-LiveRunCase $caseName ($problems.Count -eq 0) (($problems -join "`n") + "`nlines [$($run.Child.Lines -join ' | ')]")
         }
 
         # The retention at the start of a run: the folder of a run older than 90 days goes, the younger one, `tree`, a file with the name of a run and a bad date stay.
+        # An old folder with a file held open cannot be deleted: it is an entry of `errors` and the verdict stays green. A step of the host that throws (a junction that
+        # cannot be made) is a CASE FAIL of this case, not the end of the self-test.
         $retentionRoot = Join-Path $Temp 'reports-retention'
-        $now = [datetime]::UtcNow
-        $nameAt = { param([datetime]$Time) return ($Time.ToString("yyyyMMdd'T'HHmmss'Z'", [System.Globalization.CultureInfo]::InvariantCulture) + '-a1b2c3') }
-        $oldName = & $nameAt $now.AddDays(-91)
-        $youngName = & $nameAt $now.AddDays(-1)
-        $oldFileName = (& $nameAt $now.AddDays(-100)).Replace('a1b2c3', 'd4e5f6')
-        $badDateName = '20261345T101500Z-a1b2c3'
-        foreach ($folderName in @($oldName, $youngName, 'tree', $badDateName)) {
-            [void](New-Item -ItemType Directory -Path (Join-Path $retentionRoot $folderName) -Force)
-            [System.IO.File]::WriteAllText((Join-Path (Join-Path $retentionRoot $folderName) 'inside.txt'), 'x')
-        }
-        [System.IO.File]::WriteAllText((Join-Path $retentionRoot $oldFileName), 'x')
-        # An old folder that is a link (a junction) is not deleted: Remove-Item -Recurse on a link could reach the files of its target. It is an entry of `errors`.
-        $linkTarget = Join-Path $Temp 'link-target'
-        [void](New-Item -ItemType Directory -Path $linkTarget -Force)
-        [System.IO.File]::WriteAllText((Join-Path $linkTarget 'keep.txt'), 'x')
-        $linkName = & $nameAt $now.AddDays(-95)
-        $linkPath = Join-Path $retentionRoot $linkName
-        [void](New-Item -ItemType Junction -Path $linkPath -Target $linkTarget)
-        $retentionRun = Invoke-PipelineChild -Temp $Temp -Name 'retention' -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -ReportRoot $retentionRoot
         $retentionProblems = New-Object System.Collections.Generic.List[string]
-        foreach ($problem in @(Get-PipelineProblems -Run $retentionRun -Verdict 'green' -Results @{ 'check-fake-b#1' = 'pass' })) { $retentionProblems.Add($problem) }
-        if (Test-Path -LiteralPath (Join-Path $retentionRoot $oldName)) { $retentionProblems.Add("the folder of $oldName (91 days) is still there") }
-        foreach ($stays in @($youngName, 'tree', $badDateName, $oldFileName, $linkName)) { if (-not (Test-Path -LiteralPath (Join-Path $retentionRoot $stays))) { $retentionProblems.Add("$stays was deleted") } }
-        if (-not (Test-Path -LiteralPath (Join-Path $linkTarget 'keep.txt'))) { $retentionProblems.Add('the file in the target of the link is gone') }
-        if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $retentionRoot 'tree') 'inside.txt'))) { $retentionProblems.Add('the content of tree is gone') }
-        $retentionEventLine = @(Get-ChildItem -LiteralPath $retentionRoot -Directory | Where-Object { $_.Name -cmatch '^\d{8}T\d{6}Z-[0-9a-f]{6}\z' -and $_.Name -cne $oldName -and $_.Name -cne $youngName -and $_.Name -cne $badDateName -and $_.Name -cne $linkName } |
-                ForEach-Object { [System.IO.File]::ReadAllLines((Join-Path $_.FullName 'run.jsonl')) } | Where-Object { $_ -cmatch '"event":"retention"' })
-        if ($retentionEventLine.Count -ne 1) { $retentionProblems.Add("retention events: $($retentionEventLine.Count), expected 1") }
-        else {
-            $retentionEvent = $retentionEventLine[0] | ConvertFrom-Json
-            if (@($retentionEvent.deleted).Count -ne 1 -or @($retentionEvent.deleted)[0] -cne $oldName -or @($retentionEvent.errors).Count -ne 1 -or @($retentionEvent.errors)[0] -cnotlike "$linkName*") { $retentionProblems.Add("the retention event is wrong: $($retentionEventLine[0])") }
+        $retentionRun = $null
+        $linkPath = $null
+        $held = $null
+        try {
+            $now = [datetime]::UtcNow
+            $nameAt = { param([datetime]$Time) return ($Time.ToString("yyyyMMdd'T'HHmmss'Z'", [System.Globalization.CultureInfo]::InvariantCulture) + '-a1b2c3') }
+            $oldName = & $nameAt $now.AddDays(-91)
+            $youngName = & $nameAt $now.AddDays(-1)
+            $oldFileName = (& $nameAt $now.AddDays(-100)).Replace('a1b2c3', 'd4e5f6')
+            $lockedName = (& $nameAt $now.AddDays(-120)).Replace('a1b2c3', '0f0f0f')
+            $badDateName = '20261345T101500Z-a1b2c3'
+            foreach ($folderName in @($oldName, $youngName, 'tree', $badDateName, $lockedName)) {
+                [void](New-Item -ItemType Directory -Path (Join-Path $retentionRoot $folderName) -Force)
+                [System.IO.File]::WriteAllText((Join-Path (Join-Path $retentionRoot $folderName) 'inside.txt'), 'x')
+            }
+            [System.IO.File]::WriteAllText((Join-Path $retentionRoot $oldFileName), 'x')
+            $held = [System.IO.File]::Open((Join-Path (Join-Path $retentionRoot $lockedName) 'inside.txt'), [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::None)
+            # An old folder that is a link (a junction) is not deleted: Remove-Item -Recurse on a link could reach the files of its target. It is an entry of `errors`.
+            $linkTarget = Join-Path $Temp 'link-target'
+            [void](New-Item -ItemType Directory -Path $linkTarget -Force)
+            [System.IO.File]::WriteAllText((Join-Path $linkTarget 'keep.txt'), 'x')
+            $linkName = & $nameAt $now.AddDays(-95)
+            $linkPath = Join-Path $retentionRoot $linkName
+            [void](New-Item -ItemType Junction -Path $linkPath -Target $linkTarget)
+            $retentionRun = Invoke-PipelineChild -Temp $Temp -Name 'retention' -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -ReportRoot $retentionRoot
+            $held.Dispose()
+            $held = $null
+            foreach ($problem in @(Get-PipelineProblems -Run $retentionRun -Verdict 'green' -Results @{ 'check-fake-b#1' = 'pass' })) { $retentionProblems.Add($problem) }
+            if (Test-Path -LiteralPath (Join-Path $retentionRoot $oldName)) { $retentionProblems.Add("the folder of $oldName (91 days) is still there") }
+            foreach ($stays in @($youngName, 'tree', $badDateName, $oldFileName, $linkName, $lockedName)) { if (-not (Test-Path -LiteralPath (Join-Path $retentionRoot $stays))) { $retentionProblems.Add("$stays was deleted") } }
+            if (-not (Test-Path -LiteralPath (Join-Path $linkTarget 'keep.txt'))) { $retentionProblems.Add('the file in the target of the link is gone') }
+            if (-not (Test-Path -LiteralPath (Join-Path (Join-Path $retentionRoot 'tree') 'inside.txt'))) { $retentionProblems.Add('the content of tree is gone') }
+            $known = @($oldName, $youngName, $badDateName, $linkName, $lockedName)
+            $retentionEventLine = @(Get-ChildItem -LiteralPath $retentionRoot -Directory | Where-Object { $_.Name -cmatch '^\d{8}T\d{6}Z-[0-9a-f]{6}\z' -and $known -cnotcontains $_.Name } |
+                    ForEach-Object { [System.IO.File]::ReadAllLines((Join-Path $_.FullName 'run.jsonl')) } | Where-Object { $_ -cmatch '"event":"retention"' })
+            if ($retentionEventLine.Count -ne 1) { $retentionProblems.Add("retention events: $($retentionEventLine.Count), expected 1") }
+            else {
+                $retentionEvent = $retentionEventLine[0] | ConvertFrom-Json
+                $retentionErrors = @($retentionEvent.errors)
+                if (@($retentionEvent.deleted).Count -ne 1 -or @($retentionEvent.deleted)[0] -cne $oldName -or $retentionErrors.Count -ne 2 -or @($retentionErrors | Where-Object { $_ -clike "$linkName*" }).Count -ne 1 -or @($retentionErrors | Where-Object { $_ -clike "${lockedName}:*" }).Count -ne 1) {
+                    $retentionProblems.Add("the retention event is wrong: $($retentionEventLine[0])")
+                }
+            }
         }
-        [System.IO.Directory]::Delete($linkPath)
-        Add-LiveRunCase 'pipeline-retention' ($retentionProblems.Count -eq 0) (($retentionProblems -join "`n") + "`nlines [$($retentionRun.Child.Lines -join ' | ')]")
+        catch { $retentionProblems.Add("the case stopped: $($_.Exception.Message)") }
+        finally {
+            if ($null -ne $held) { $held.Dispose() }
+            if ($null -ne $linkPath -and (Test-Path -LiteralPath $linkPath)) { [System.IO.Directory]::Delete($linkPath) }
+        }
+        $retentionLines = if ($null -ne $retentionRun) { $retentionRun.Child.Lines -join ' | ' } else { '' }
+        Add-LiveRunCase 'pipeline-retention' ($retentionProblems.Count -eq 0) (($retentionProblems -join "`n") + "`nlines [$retentionLines]")
 
         # A report folder that is a file: no report, the last line says could-not-run, exit 2. A pair of trigger and scope that is not allowed stops before the start.
         $fileRoot = Join-Path $Temp 'report-root-is-a-file'
@@ -765,7 +805,8 @@ function Invoke-ProcessCases {
         $fileStdout = @($fileLines | Where-Object { $_ -cnotmatch '^live-run: ' })
         Add-LiveRunCase 'pipeline-report-root-is-a-file' ($fileRun.Child.Code -eq 2 -and @($fileLines | Where-Object { $_ -cmatch '^LIVE-RUN ' }).Count -eq 1 -and $fileStdout.Count -gt 0 -and $fileStdout[-1] -ceq 'LIVE-RUN could-not-run none' -and @($fileLines | Where-Object { $_ -cmatch '^live-run: ' }).Count -ge 1 -and (Test-Path -LiteralPath $fileRoot -PathType Leaf)) "exit $($fileRun.Child.Code), lines [$($fileLines -join ' | ')]"
         $pairWrong = New-Object System.Collections.Generic.List[string]
-        foreach ($pair in @(@('probe', 'epic-fake'), @('epic', 'backlog'), @('epic', ''), @('', ''))) {
+        # `bogus` and `EPIC` are not triggers: they too stop with exit 2 and the LIVE-RUN line, not with a binding error (exit 1).
+        foreach ($pair in @(@('probe', 'epic-fake'), @('epic', 'backlog'), @('epic', ''), @('', ''), @('bogus', ''), @('EPIC', 'epic-fake'))) {
             $pairRun = Invoke-PipelineChild -Temp $Temp -Name "pair-$($pair[0])-$($pair[1])" -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -Trigger $pair[0] -Scope $pair[1]
             $pairStdout = @(@($pairRun.Child.Lines) | Where-Object { $_ -cnotmatch '^live-run: ' })
             $made = @(Get-ChildItem -LiteralPath $pairRun.ReportRoot -Force -ErrorAction SilentlyContinue)
@@ -779,21 +820,97 @@ function Invoke-ProcessCases {
         [System.IO.File]::WriteAllText((Join-Path $checkout 'tools\live-run.ps1'), '# a fake checkout')
         $checkoutReason = Get-LiveRunTestPipelineRefusal -Root $checkout -ReportRoot (Join-Path $Temp 'reports-guard') -RepoRoot 'C:\fake\repo' -LocalAppData 'C:\fake\Local'
         $tempReason = Get-LiveRunTestPipelineRefusal -Root $Temp -ReportRoot (Join-Path $Temp 'reports-guard') -RepoRoot 'C:\fake\repo' -LocalAppData 'C:\fake\Local'
-        Add-LiveRunCase 'test-pipeline-guard-refuses-another-checkout' ($checkoutReason.Length -gt 0 -and $tempReason.Length -eq 0) "checkout: [$checkoutReason], temp root: [$tempReason]"
+        $copy = Join-Path $Temp 'copy'
+        [void](New-Item -ItemType Directory -Path (Join-Path $copy 'tools') -Force)
+        [System.IO.File]::WriteAllText((Join-Path $copy 'tools\coverage-map.json'), '{}')
+        $copyReason = Get-LiveRunTestPipelineRefusal -Root $copy -ReportRoot (Join-Path $Temp 'reports-guard') -RepoRoot 'C:\fake\repo' -LocalAppData 'C:\fake\Local'
+        $gitCopy = Join-Path $Temp 'git-copy'
+        [void](New-Item -ItemType Directory -Path $gitCopy -Force)
+        [System.IO.File]::WriteAllText((Join-Path $gitCopy '.git'), 'gitdir: C:/fake/repo/.git/worktrees/x')
+        $gitCopyReason = Get-LiveRunTestPipelineRefusal -Root $gitCopy -ReportRoot (Join-Path $Temp 'reports-guard') -RepoRoot 'C:\fake\repo' -LocalAppData 'C:\fake\Local'
+        Add-LiveRunCase 'test-pipeline-guard-refuses-another-checkout' ($checkoutReason.Length -gt 0 -and $copyReason.Length -gt 0 -and $gitCopyReason.Length -gt 0 -and $tempReason.Length -eq 0) "checkout: [$checkoutReason], copy with the map: [$copyReason], .git: [$gitCopyReason], temp root: [$tempReason]"
+
+        # The guard as the script calls it: each refusal is a child with -TestPipeline that stops before the map is read (no check starts, no run folder), with the message on the
+        # error stream, the last line of stdout `LIVE-RUN could-not-run none` and exit 2. The fake home and %LOCALAPPDATA% of the child are in the temp folder, so a broken guard
+        # writes there and never into the real %LOCALAPPDATA%\MediaStation.
+        $fakeHome = Join-Path $Temp 'fake-home'
+        $fakeLocal = Join-Path $fakeHome 'AppData\Local'
+        [void](New-Item -ItemType Directory -Path $fakeLocal -Force)
+        $refuseConfig = Join-Path $Temp 'pipeline-config.json'
+        [System.IO.File]::WriteAllText($refuseConfig, '{ "schemaVersion": 1, "extraArguments": [] }')
+        $refuseMap = New-PipelineMap -Temp $Temp -Name 'refuse' -Items @((New-FakeItem 'check-fake-b#1' -Run $b))
+        $refuseReports = Join-Path $Temp 'reports-refuse'
+        $refuseCases = [ordered]@{
+            'no-report-root' = @('-Root', $Temp)
+            'another-checkout' = @('-Root', $checkout, '-ReportRoot', $refuseReports)
+            'report-root-in-localappdata' = @('-Root', $Temp, '-ReportRoot', (Join-Path $fakeLocal 'MediaStation\live-runs'))
+            'break-rule' = @('-Root', $Temp, '-ReportRoot', $refuseReports, '-BreakRule', 'verdict')
+        }
+        # `~`: only in Windows PowerShell 5.1, where `~` of the child follows HOMEDRIVE and HOMEPATH into the fake home. PowerShell 7 takes `~` from the real profile, so a
+        # broken guard would write into the real %LOCALAPPDATA%\MediaStation (seen in the review of 6.8): the row does not run there.
+        if ($PSVersionTable.PSEdition -ceq 'Desktop') { $refuseCases['report-root-with-tilde'] = @('-Root', $Temp, '-ReportRoot', '~\AppData\Local\MediaStation\live-runs') }
+        $refuseWrong = New-Object System.Collections.Generic.List[string]
+        $savedLocal = $env:LOCALAPPDATA
+        $savedProfile = $env:USERPROFILE
+        $savedHomeDrive = $env:HOMEDRIVE
+        $savedHomePath = $env:HOMEPATH
+        # `~` of the child: USERPROFILE in PowerShell 7, HOMEDRIVE and HOMEPATH in Windows PowerShell 5.1.
+        $env:LOCALAPPDATA = $fakeLocal
+        $env:USERPROFILE = $fakeHome
+        $env:HOMEDRIVE = Split-Path -Qualifier $fakeHome
+        $env:HOMEPATH = Split-Path -NoQualifier $fakeHome
+        try {
+            foreach ($refuseName in $refuseCases.Keys) {
+                Remove-Item -LiteralPath $counter -Force -ErrorAction SilentlyContinue
+                $refuseRun = Invoke-LiveRunChild -Arguments (@('-TestPipeline', '-MapPath', $refuseMap, '-ConfigPath', $refuseConfig, '-Trigger', 'epic', '-Scope', 'epic-fake') + $refuseCases[$refuseName])
+                $refuseStdout = @(@($refuseRun.Lines) | Where-Object { $_ -cnotmatch '^live-run: ' })
+                $madeFolders = @(@($refuseReports, (Join-Path $fakeLocal 'MediaStation')) | Where-Object { Test-Path -LiteralPath $_ })
+                if ($refuseRun.Code -ne 2 -or @($refuseRun.Lines | Where-Object { $_ -cmatch '^live-run: -TestPipeline refused: ' }).Count -ne 1 -or $refuseStdout.Count -eq 0 -or $refuseStdout[-1] -cne 'LIVE-RUN could-not-run none' -or @(Read-FakeCount -Path $counter).Count -ne 0 -or $madeFolders.Count -ne 0) {
+                    $refuseWrong.Add("${refuseName}: exit $($refuseRun.Code), lines [$($refuseRun.Lines -join ' | ')], calls $(@(Read-FakeCount -Path $counter).Count), made [$($madeFolders -join ',')]")
+                }
+            }
+        }
+        finally {
+            $env:LOCALAPPDATA = $savedLocal
+            $env:USERPROFILE = $savedProfile
+            $env:HOMEDRIVE = $savedHomeDrive
+            $env:HOMEPATH = $savedHomePath
+        }
+        # A map that cannot be read stops after the guard in the same way.
+        $missingRun = Invoke-LiveRunChild -Arguments @('-TestPipeline', '-MapPath', (Join-Path $Temp 'no-such-map.json'), '-ConfigPath', $refuseConfig, '-Root', $Temp, '-ReportRoot', $refuseReports, '-Trigger', 'probe')
+        $missingStdout = @(@($missingRun.Lines) | Where-Object { $_ -cnotmatch '^live-run: ' })
+        if ($missingRun.Code -ne 2 -or $missingStdout.Count -eq 0 -or $missingStdout[-1] -cne 'LIVE-RUN could-not-run none' -or (Test-Path -LiteralPath $refuseReports)) { $refuseWrong.Add("missing-map: exit $($missingRun.Code), lines [$($missingRun.Lines -join ' | ')]") }
+        Add-LiveRunCase 'test-pipeline-refusals-in-the-script' ($refuseWrong.Count -eq 0) ($refuseWrong -join "`n")
 
         # The SHA of a report: git -C <root> rev-parse HEAD on a repository made here (40 hex digits), $null on a folder that is not one, and the value that a caller gives goes into the report.
         $gitRoot = Join-Path $Temp 'git-root'
         [void](New-Item -ItemType Directory -Path $gitRoot -Force)
         $savedPreference = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
+        # A GIT_* variable of the caller (a gate started from a git hook) would point `git -C` at another repository, and the commit could land there: they are cleared
+        # for these calls. No signing and no hooks: the commit must not wait for a person or run code of the user.
+        $gitVariables = @('GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_CEILING_DIRECTORIES')
+        $savedGit = @{}
+        # Remove-Item Env: and not SetEnvironmentVariable($name, $null): PowerShell passes $null as '' to a string argument, and GIT_DIR='' breaks git.
+        foreach ($name in $gitVariables) { $savedGit[$name] = [Environment]::GetEnvironmentVariable($name); Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue }
+        $expectedSha = ''
+        $gotSha = $null
+        $noSha = $null
+        $gitMissing = $null -eq (Get-Command git -ErrorAction SilentlyContinue)
         try {
-            [void](& git -C $gitRoot init -q 2>&1)
-            [void](& git -C $gitRoot -c user.name=live-run-selftest -c user.email=live-run-selftest@example.invalid commit -q --allow-empty -m 'selftest' 2>&1)
-            $expectedSha = ([string](& git -C $gitRoot rev-parse HEAD 2>$null)).Trim()
+            if (-not $gitMissing) {
+                [void](& git -C $gitRoot init -q 2>&1)
+                [void](& git -C $gitRoot -c user.name=live-run-selftest -c user.email=live-run-selftest@example.invalid -c commit.gpgsign=false -c core.hooksPath=NUL commit -q --allow-empty -m 'selftest' 2>&1)
+                $expectedSha = "$(& git -C $gitRoot rev-parse HEAD 2>$null)".Trim()
+                $gotSha = Get-LiveRunSha -Root $gitRoot
+                $noSha = Get-LiveRunSha -Root $Temp
+            }
         }
-        finally { $ErrorActionPreference = $savedPreference }
-        $gotSha = Get-LiveRunSha -Root $gitRoot
-        $noSha = Get-LiveRunSha -Root $Temp
+        finally {
+            $ErrorActionPreference = $savedPreference
+            foreach ($name in $gitVariables) { if ($null -ne $savedGit[$name]) { Set-Item -LiteralPath "Env:\$name" -Value $savedGit[$name] } }
+        }
+        if ($gitMissing) { $expectedSha = 'git is not on PATH' }
         $shaReport = New-LiveRunReport -RunId '20261213T101500Z-3fa9c1' -Trigger 'probe' -Sha $expectedSha -StartedAt '2026-12-13T10:15:00.000Z' -EndedAt '2026-12-13T10:15:01.000Z' -Verdict 'green'
         Add-LiveRunCase 'report-sha-from-git' ($expectedSha -cmatch '^[0-9a-f]{40}\z' -and $gotSha -ceq $expectedSha -and $null -eq $noSha -and $shaReport['sha'] -ceq $expectedSha) "expected [$expectedSha], got [$gotSha], not a repository [$noSha]"
 
@@ -862,7 +979,7 @@ function Invoke-ProcessCases {
 function Invoke-BreakRuleCases {
     # The negative case of each rule: the child with -BreakRule runs the rule cases with that rule turned wrong; it must give exit 1 and a CASE FAIL line of the case of the rule.
     $expected = [ordered]@{ 'no-reason' = 'no-reason'; 'worst-of-list' = 'worst-of-list'; 'not-selected' = 'not-selected-in-run'; 'excluded' = 'excluded-fail-is-excluded'
-        'verdict' = 'verdict-one-could-not-run'; 'retention' = 'retention-selects-older-than-90-days'; 'report' = 'report-has-all-ad22-fields' }
+        'verdict' = 'verdict-one-could-not-run'; 'verdict-excluded' = 'verdict-not-applicable-and-excluded-are-green'; 'retention' = 'retention-selects-older-than-90-days'; 'report' = 'report-has-all-ad22-fields' }
     foreach ($rule in $expected.Keys) {
         $child = Invoke-LiveRunChild -Arguments @('-SelfTest', '-BreakRule', $rule)
         $text = $child.Lines -join "`n"
@@ -892,22 +1009,35 @@ function Invoke-LiveRunSelfTest {
 if ($SelfTest) { exit (Invoke-LiveRunSelfTest) }
 if ($TestPipeline) {
     # Test only (ticket 6.8): the whole pipeline on the map, the config, the root and the report folder that the call gives. The guard comes first: this call starts the checks of the map.
-    $refusal = Get-LiveRunTestPipelineRefusal -Root $Root -ReportRoot $ReportRoot -RepoRoot (Split-Path -Parent $PSScriptRoot) -LocalAppData $env:LOCALAPPDATA
-    if ($refusal.Length -gt 0) { Write-Host "live-run: -TestPipeline refused: $refusal"; exit 2 }
-    $pipelineItems = $null
-    $pipelineExtra = $null
+    # Each stop before the pipeline (a refusal, a bad map, an error of this block) writes a `live-run: ...` message to the error stream, the last line `LIVE-RUN could-not-run none`
+    # and gives exit 2: exit 1 means red, and a fault of the call is not a red product.
+    $pipelineCode = $null
     try {
+        $refusal = ''
+        # -BreakRule turns a rule wrong (test only, with -SelfTest): a run with it could give a false green.
+        if ($BreakRule -ne '') { $refusal = "-BreakRule $BreakRule is only for -SelfTest" }
+        # The guard and the pipeline see the same paths, resolved once by the PowerShell provider (`~`, a relative path): never two ways to read one path.
+        $resolvedRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
+        $resolvedReportRoot = if ([string]::IsNullOrWhiteSpace($ReportRoot)) { '' } else { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportRoot) }
+        # Three ways to the local application data folder: the variable, the known folder (it follows a changed USERPROFILE) and the real profile (it does not; PowerShell 7
+        # takes `~` from it). A parent process can change the variables, so the guard asks each.
+        $profileLocal = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local'
+        foreach ($localAppData in @($env:LOCALAPPDATA, [Environment]::GetFolderPath('LocalApplicationData'), $profileLocal)) {
+            if ($refusal.Length -gt 0) { break }
+            $refusal = Get-LiveRunTestPipelineRefusal -Root $resolvedRoot -ReportRoot $resolvedReportRoot -RepoRoot (Split-Path -Parent $PSScriptRoot) -LocalAppData $localAppData
+        }
+        if ($refusal.Length -gt 0) { throw "-TestPipeline refused: $refusal" }
         $pipelineItems = @(Read-LiveRunMap -Path $MapPath)
         $pipelineExtra = @(Read-LiveRunConfig -Path $ConfigPath)
+        $pipelineCode = @(Invoke-LiveRunPipeline -Items $pipelineItems -ExtraArguments $pipelineExtra -Root $resolvedRoot -ReportRoot $resolvedReportRoot -Trigger $Trigger -Scope $Scope) | Select-Object -Last 1
     }
     catch {
         [Console]::Error.WriteLine("live-run: $($_.Exception.Message)")
         Write-Host (Format-LiveRunLine -Verdict 'could-not-run' -Path '')
         exit 2
     }
-    $pipelineCode = @(Invoke-LiveRunPipeline -Items $pipelineItems -ExtraArguments $pipelineExtra -Root $Root -ReportRoot $ReportRoot -Trigger $Trigger -Scope $Scope) | Select-Object -Last 1
-    # Never green by silence: a pipeline that returned no exit code is a could-not-run.
-    if ($null -eq $pipelineCode) { exit 2 }
+    # Never green by silence: a pipeline that returned no exit code, or not one of 0, 1 and 2, is a could-not-run.
+    if (@(0, 1, 2) -notcontains $pipelineCode -or $pipelineCode -isnot [int]) { exit 2 }
     exit ([int]$pipelineCode)
 }
 if ($ShowPlan) {
