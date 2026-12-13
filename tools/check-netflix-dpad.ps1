@@ -126,6 +126,10 @@
     keyboard to settle (DW-238, `dw238-*`), the key breakdown of a stray keydown in steps 8, 14 and 16 (DW-272, `dw272-*`), the budget of the wait after
     a Back and the `foregroundChanged owner=shell` of the scan (DW-291, DW-293, `dw291-*`, `dw293-*`).
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-dpad.ps1
 
@@ -145,7 +149,8 @@ param(
     [switch]$EpisodePrompts,
     [ValidatePattern('^\d*$')][string]$IntroEpisodeId = '',
     [ValidatePattern('(?-i)^(\d+[a-z]?\d*)?$')][string]$BreakStep = '',
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manual
 )
 
 # Ticket 11.17: -SelfTest runs the test scripts of this check (the verdict, the prompts of step 14, the title steps and key breakdown, the login of step 17,
@@ -249,6 +254,7 @@ $MOUSEEVENTF_LEFTUP = 4
 # A known red step is not in this script: it is the `excluded` field of the item `check-netflix-dpad#<step>` of tools/coverage-map.json,
 # read at the start (Get-MapExclusions). tools/coverage-map.json has an item for each step here (tools/test-coverage-map.ps1).
 $Steps = @('setup', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', 'cleanup', 'end')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 # Records { step, message, abort }: the step is the one current when the problem was raised (`Enter-Step`).
 $problems = New-Object System.Collections.Generic.List[object]

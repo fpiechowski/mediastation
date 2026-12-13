@@ -37,6 +37,10 @@
 .PARAMETER Elevate
     With -SelfTest: reruns the self-test in an elevated process (one UAC prompt), which runs the real reset.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-cdp-reset.ps1 -AppId netflix -Port 9224
 
@@ -55,7 +59,8 @@ param(
     [switch]$Elevate,
     # Internal: the elevated child's work.
     [int]$ResetLocalPort = 0,
-    [string]$ResultFile = ''
+    [string]$ResultFile = '',
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,6 +68,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
 $Steps = @('1', '2', '3', '4', '5', '6')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
@@ -207,7 +213,7 @@ if ($SelfTest) {
     $childLogs = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-cdp-reset-selftest-' + [Guid]::NewGuid().ToString('N'))
     $savedPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Port (Get-FreePort) -LogsDir $childLogs 2>&1 | ForEach-Object { [string]$_ }); $childCode = $LASTEXITCODE }
+    try { $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Manual -Port (Get-FreePort) -LogsDir $childLogs 2>&1 | ForEach-Object { [string]$_ }); $childCode = $LASTEXITCODE }
     finally { $ErrorActionPreference = $savedPreference }
     $childSteps = @($childOut | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
     $expectedSteps = @($Steps | ForEach-Object { "STEP $_ FAIL" })
@@ -342,7 +348,7 @@ Write-StepResult -Id '2' -Result $(if ($problems.Count -gt $problemsBefore) { 'F
 $problemsBefore = $problems.Count
 $resultPath = Join-Path $env:TEMP ('cdp-reset-{0}.json' -f [Guid]::NewGuid().ToString('N'))
 Note 'asking for elevation (UAC) to reset the connection'
-try { [void](Start-Elevated -Arguments @('-Port', $Port, '-ResetLocalPort', $localPort, '-ResultFile', ('"{0}"' -f $resultPath))) }
+try { [void](Start-Elevated -Arguments @('-Port', $Port, '-ResetLocalPort', $localPort, '-ResultFile', ('"{0}"' -f $resultPath), '-Manual')) }
 catch { Stop-CouldNotRun "elevation refused ($($_.Exception.Message))." -StepReason 'needs-person' }
 # The window for the host's reaction starts just before the reset, once the UAC answer is in.
 $resetAt = [DateTimeOffset]::UtcNow.AddSeconds(-2)

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "comment": "L4 table of the refusal of a live run outside tools/live-run.ps1 (ticket 6.13, AD-21). PowerShell runs it on Get-RunnerRefusal -SelfTest:<selfTest> -Manual:<manual> (tools/check-checks-module.ps1); Node runs it on runnerRefusal({ env, argv }) (tools/netflix-probe-common.test.mjs). env is the value of MS_FOREGROUND_LOCK_OWNER for the row (null removes it; text goes in as it is, so \"12\\n\" has a line feed). The value counts only when it is a positive int32 without spaces (the rule of Get-ForegroundLockEnvOwner and lockOwnerEnv); the liveness of the pid does not matter. manual is -Manual (Node: --manual in argv). selfTest is -SelfTest; a probe has no self-test mode, so Node skips the rows with selfTest true. expect is go (PowerShell '', Node null) or not-under-runner. kind: no-variable, variable, manual, self-test, bad-variable, bad-variable-and-exception. In Windows PowerShell 5.1 an empty value removes the variable, so the row bad-variable-empty is the same run as no-variable there; in PowerShell 7 and in Node the variable stays empty (both refuse). Names are unique and match ^[a-z0-9-]+$.",
+  "cases": [
+    { "name": "no-variable", "kind": "no-variable", "env": null, "manual": false, "selfTest": false, "expect": "not-under-runner" },
+    { "name": "variable-pid", "kind": "variable", "env": "4242", "manual": false, "selfTest": false, "expect": "go" },
+    { "name": "variable-int32-max", "kind": "variable", "env": "2147483647", "manual": false, "selfTest": false, "expect": "go" },
+    { "name": "manual", "kind": "manual", "env": null, "manual": true, "selfTest": false, "expect": "go" },
+    { "name": "self-test", "kind": "self-test", "env": null, "manual": false, "selfTest": true, "expect": "go" },
+    { "name": "bad-variable-empty", "kind": "bad-variable", "env": "", "manual": false, "selfTest": false, "expect": "not-under-runner" },
+    { "name": "bad-variable-text", "kind": "bad-variable", "env": "abc", "manual": false, "selfTest": false, "expect": "not-under-runner" },
+    { "name": "bad-variable-zero", "kind": "bad-variable", "env": "0", "manual": false, "selfTest": false, "expect": "not-under-runner" },
+    { "name": "bad-variable-space", "kind": "bad-variable", "env": " 12", "manual": false, "selfTest": false, "expect": "not-under-runner" },
+    { "name": "bad-variable-leading-zero", "kind": "bad-variable", "env": "012", "manual": false, "selfTest": false, "expect": "not-under-runner" },
+    { "name": "bad-variable-newline", "kind": "bad-variable", "env": "12\n", "manual": false, "selfTest": false, "expect": "not-under-runner" },
+    { "name": "bad-variable-over-int32", "kind": "bad-variable", "env": "2147483648", "manual": false, "selfTest": false, "expect": "not-under-runner" },
+    { "name": "bad-variable-and-manual", "kind": "bad-variable-and-exception", "env": "abc", "manual": true, "selfTest": false, "expect": "go" },
+    { "name": "bad-variable-and-self-test", "kind": "bad-variable-and-exception", "env": "abc", "manual": false, "selfTest": true, "expect": "go" }
+  ]
+}

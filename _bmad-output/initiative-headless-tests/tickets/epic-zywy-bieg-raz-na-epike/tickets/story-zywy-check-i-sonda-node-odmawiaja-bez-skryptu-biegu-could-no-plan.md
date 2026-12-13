@@ -3,20 +3,31 @@ title: 'Żywy check i sonda Node odmawiają bez skryptu biegu: could-not-run not
 type: feature
 ticket: '13'
 created: '2026-12-13'
-status: ready-for-dev
+status: in-review
 baseline_revision: 'af49da52edc5daaf5c59111fce06b0a3f0ace774'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran:
+  - blind-hunter
+  - edge-case-hunter
+  - verification-gap
+  - intent-alignment
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-6.13-1: sonda spike tools/osk-overlay-probe/run.mjs kopiuje profil Netflix i otwiera konto, ale nie odmawia bez skryptu biegu (AD-21).
+    evidence: |-
+      Scenariusz Netflix sondy (bez --skip-netflix) kopiuje profiles\netflix, uruchamia Edge z CDP i otwiera /search?q=a. Sonda nie importuje netflix-probe-common.mjs, więc runnerRefusal jej nie obejmuje. Plan zostawił ją bez zmiany (spike 8.1, własna kopia lockHolder, ta sama decyzja co 6.12). Jej własny refuse drukuje { refused, notApplicable }, nie { refused, reason }, więc objęcie jej to decyzja o kształcie odmowy i o tym, czy spike ma jeszcze żyć.
+    location: >-
+      tools/osk-overlay-probe/run.mjs:656
+    severity: medium
 ---
 
 <intent-contract>
@@ -105,11 +116,61 @@ Maszyna: ALDER (`ALDER`, `B760 Pro RS/D4`). Baza `af49da52`.
 
 ## Implementation Notes
 
+Dev, ALDER (`B760 Pro RS/D4`), 2026-12-13, baza `af49da52`. Zmiany w kodzie robiły skrypty jednorazowe (`%TEMP%\mediastation-briefs\6.13-*.ps1`), bo pliki mają CRLF; po każdym `git diff --stat` pokazał tylko moje linie.
+
+- **28 checków z odmową** (lista z `Get-StepsLiteral`; przypadek `runner-gate-wiring` liczy je i widzi 28): każdy ma `[switch]$Manual`, blok `.PARAMETER Manual` przed pierwszym `.EXAMPLE` (albo `.NOTES`, albo przed `#>`) i instrukcję `if (-not (Test-UnderRunner -Steps $Steps [-SelfTest:$SelfTest] -Manual:$Manual)) { exit 2 }` zaraz po `$Steps`. `-SelfTest:$SelfTest` jest tylko tam, gdzie `param(...)` ma `SelfTest` (nie ma go `-action`, `-reload`, `-playback`).
+- **Moduł**: `not-under-runner` w `$script:StepReasons` (wynik `COULD-NOT-RUN`; nie w `$script:NotApplicableReasons`); `Get-RunnerRefusal`, `Test-UnderRunner`, eksport i nagłówek. `Test-UnderRunner` drukuje linie przez `Write-UnfinishedSteps` z nowym ledgerem, potem jedną linię `VERDICT could not run: not-under-runner: ...`, i daje `$false`.
+- **Dzieci w trybie żywym z `-Manual`** (wynik `git grep -nE '& \$(edition|self)|& \(Get-Process -Id \$PID\)\.Path' -- 'tools/check-*.ps1'` po zmianie: 17 trafień z `-Manual`, 2 bez): `-adopt`, `-cdp-reset` (też dziecko z uprawnieniami, l.351), `-errors`, `-reconnect`, `-restart`, `-tracer`, `check-foreground-report`, `check-home-s10` (l.1248 i przypadek `home-s10-inject-refusal`), `check-hotfix-driver`, `check-install`, `check-moonlight-return`, `check-native-tracer`, `check-shell-long-title`, `check-smoke`, `check-supervise`, `check-update`. Dwa trafienia bez `-Manual` to `run-all-check-selftests.ps1` (nie check) i `Invoke-NoExeChild` (daje `-Manual` przez `@manualArguments`, gdy przypadek poda `-Manual`).
+- **Dwa miejsca spoza listy planu**, które też uruchamiają żywy check bez `-SelfTest` i dostały `-Manual`: `check-run-entries.ps1` (`Invoke-EntryWithMissingExe` uruchamia `check-osk-netflix.ps1` bez zmiennej, bo przypadki sprawdzają `VERDICT could not run: MediaStation.exe not found`; bez `-Manual` odmowa wyprzedziłaby ten komunikat) i `check-browserhost-e2e.ps1` (`Invoke-Phase` przekazuje fazom `-Manual` tylko wtedy, gdy sam go dostał, bo faza to osobny `powershell.exe` bez zmiennej, a człowiek z `-Manual` ma dostać cały bieg). Ich grep nie łapie (inny kształt wywołania), znalazł je przegląd wszystkich `-File`/`Start-Process` w `tools/`.
+- **Node**: `lockOwnerEnv(env = process.env)`, `runnerRefusal({ env, argv })` (`--manual` w `argv`), pierwsza linia `refuseOnBlocks`, odmowa w `netflix-dump-screens.mjs` przed pętlą locka, `--manual` w komentarzach nagłówka sond.
+- **`release.yml`**: prawdziwy bieg `check-release-package.ps1 -Version ... -Zip ... -Manual`; reguła w `ReleaseWorkflowTests` (tekst od `-Zip` do końca linii ma `-Manual`) i wiersz mutacji `check-without-manual`. `docs/release.md` (krok 6 i przykład z `-Version 0.0.0-test.1`) dostały `-Manual`, bo człowiek, który wykonuje ten przykład, dostałby odmowę.
+- **Przypadki w `check-checks-module.ps1`**: `runner-refusal-table`, 14 przypadków `runner-refusal-<name>` (jeden na wiersz tabeli), `runner-refusal-table-mutation-is-red`, `runner-refusal-env-read`, `runner-refusal-lines`, trzy `runner-refusal-child-*`, `runner-refusal-child-with-owner-env`, `runner-gate-wiring`, `runner-gate-wiring-rule` (mutacje G1-G7 na `check-native-tracer.ps1`). `Invoke-NoExeChild` dostał `-Manual` i `-OwnerEnv`; `$moved` i obie tabele powodów (`$listedReasons`, `$tableExpected`) mają nowe wpisy. Pułapka: `$x = if ($Manual) { @('-Manual') } else { @() }` daje skalar `'-Manual'`, a `@x` na natywnym poleceniu rozbija napis na znaki (dziecko dostało `-` jako `-Browser`); poprawka to `[string[]]@(if ($Manual) { '-Manual' })`.
+- **Fixture** `tools/fixtures/runner-refusal-cases.json` (14 wierszy, wszystkie `kind`); Node pomija wiersze `selfTest: true` (12 wierszy w Node).
+- **Zmiany spoza planu z przeglądu**: test `netflix-dump-screens.mjs` bez zmiennej (proces potomny z `LOCALAPPDATA` w folderze tymczasowym); zdanie o tym, czego strażnik nie robi, w komentarzu `Get-RunnerRefusal`; zdanie o pustej wartości w 5.1 w komentarzu tabeli; komentarze po angielsku (zamiast polskiego cytatu AD-21); końcowy nowy wiersz pliku testu Node.
+- **Zdania, które przestały być prawdą (wejście `process:` dla Winstona i Process Leada; ta sesja ich nie zmienia)**:
+  1. `.agents/skills/fp-acceptance/SKILL.md`: zdania o uruchamianiu żywych checków przez użytkownika (tryb guided demo i plan odbioru) muszą dodać `-Manual`; bez niego check na maszynie użytkownika odmawia `not-under-runner`.
+  2. `AGENTS.md`, „Acceptance and verification”: „A live check (`tools/check-*`) with a known red step is excluded from its verdict explicitly...” i opis `Wait-ForegroundLock` w bloku o `pause-measure` mówią o żywym checku bez wzmianki, że poza skryptem biegu potrzebuje `-Manual`; agent go nie przekazuje.
+  3. AD-22 w architekturze (`architecture-mediastation.md`): lista powodów nie ma `not-under-runner` (wynik `COULD-NOT-RUN`); zmiana listy to zmiana AD-22 (Winston, przez Initiative Leada).
+  4. AD-21: dopisać, że wyjątek `-Manual` jest parametrem (`--manual` w Node), a strażnik chroni przed pomyłką agenta, nie przed człowiekiem, który sam ustawi zmienną.
+
 ## Plan Change Log
 
 ## Review Triage Log
 
-## Design Notes
+### 2026-12-13 — Review pass
+- verdicts: 31 findings — high 0, medium 2, low 21, false 8, maybe-false 0
+- findings:
+  - `[low]` `defer` blind-hunter 1: `-Manual` to tylko uczciwość, brak zdania w `AGENTS.md`, że agent go nie przekazuje — naprawa edytuje pliki kontekstu agentów (`AGENTS.md`): idzie do `Open` jako `process:` w handoffie; bez wpisu DW (low).
+  - `[low]` `patch` blind-hunter 2: każdy dodatni pid w zmiennej przepuszcza strażnika, a żaden tekst tego nie mówi — plan to wprost postanawia („żywotność pid nie gra roli”); dopisałem zdanie do komentarza `Get-RunnerRefusal`: strażnik chroni przed pomyłką agenta, nie przed osobą, która ustawia zmienną.
+  - `[low]` `defer` blind-hunter 3: `-SelfTest` zwalnia z odmowy także `check-browserhost-cdp-reset.ps1 -SelfTest -Elevate`, który robi prawdziwy reset po UAC — zachowanie sprzed biletu, bilet każe nie odmawiać `-SelfTest`; bez wpisu DW (low), wymaga jawnego `-Elevate` i monitu UAC.
+  - `[low]` `reject` blind-hunter 4: `check-release-package.ps1` nie jest żywym checkiem, a dostał `-Manual` w CI i tekst „person runs this live check” — decyzja (auto) planu: tag wypycha użytkownik, więc to bieg człowieka; tekst pomocy jest ustalony w planie, a bez `-Manual` pierwszy release po scaleniu padłby na odmowie.
+  - `[low]` `reject` blind-hunter 5: reguła `ReleaseWorkflowTests` nie łapie braku `-Zip`, `-Manualx` ani drugiego `-Zip` — brak `-Zip` zgłasza reguła `-SelfTest` tuż wyżej (`selfTest > IndexOf("-Zip")` jest prawdą dla -1), a `-Manualx` nie ma w pliku; poprawka dodałaby regex bez realnej szansy trafienia.
+  - `[low]` `patch` blind-hunter 6: wiersz `bad-variable-empty` jest w 5.1 tym samym biegiem co `no-variable` — dopisałem to zdanie do komentarza tabeli (oba wyniki to `not-under-runner`, plan to opisuje).
+  - `[low]` `reject` blind-hunter 7: sondy `.mjs` nie mają reguły opartej na drzewie składni — bilet żąda tabeli i testu Node (verify 2), nie reguły AST dla Node; wywołanie w `dump-screens` dostało test z procesem potomnym (patch niżej).
+  - `[false]` `reject` blind-hunter 8: odmowa nie jest pierwszą instrukcją w `netflix-dump-screens.mjs` i `check-netflix-dpad.ps1` — przed odmową stoją tylko importy, stałe i definicje funkcji (Node) oraz `Add-Type` i `SetProcessDPIAware()` (dpad), czyli stan własnego procesu; to nie jest działanie na maszynie ani na koncie, a komentarze mówią „przed pierwszym działaniem”.
+  - `[low]` `reject` blind-hunter 9: `runner-gate-wiring` ma twardą liczbę 28 — plan wprost żąda strażnika „co najmniej 28 plików”; pusta lista nie przejdzie, a usunięcie checku to świadoma zmiana liczby w teście.
+  - `[low]` `reject` blind-hunter 10: poza trzema przypadkami dziecka reszta checków ma tylko regułę AST — plan wybiera trzy dzieci (po jednym z klas) i regułę R1-R6; 16 self-testów dzieci biegnie z `-Manual` i przechodzi (`SELFTESTS`).
+  - `[low]` `reject` blind-hunter 11: `argv.includes('--manual')` łapie flagę gdziekolwiek — tak samo sondy czytają `--pass-gate`; test z `--manual=false` nie ma sensu, bo sondy nie mają innych form tej flagi.
+  - `[low]` `patch` blind-hunter 12a: plik `netflix-probe-common.test.mjs` kończył się bez nowego wiersza — dopisany.
+  - `[low]` `patch` blind-hunter 12b: komentarze mają polski cytat „Tylko przez skrypt” w angielskim tekście — zamienione na „only through the script”.
+  - `[false]` `reject` blind-hunter 12c: `coverage-map.json` i `CheckInventoryTests` nie dostały zmian — plan wymienia `coverage-map.json` w „Bez zmian” (pole `run` bez `-Manual`, zmienną daje skrypt biegu), a `CheckInventoryTests` nie czyta parametrów; bramka to potwierdza.
+  - `[low]` `reject` blind-hunter 12d: `.PARAMETER Manual` mówi „(no -SelfTest)” także w checkach bez `-SelfTest` — tekst jest ustalony w planie (ten sam w 28 plikach); dla tych trzech opisuje, czym jest bieg żywy.
+  - `[low]` `reject` edge-case-hunter 1: `VERDICT ... (MS_FOREGROUND_LOCK_OWNER is not set)` wprowadza w błąd, gdy zmienna ma złą wartość — tekst ustalony w planie; osoba, która ustawiła złą wartość, ma regułę w pomocy i w komentarzu funkcji.
+  - `[medium]` `defer` edge-case-hunter 2: `tools/osk-overlay-probe/run.mjs` kopiuje profil Netflix i otwiera konto bez odmowy — sprawdzone: scenariusz Netflix tak robi, a sonda nie importuje `netflix-probe-common.mjs`; mechanizm biletu jej nie dosięga, a plan zostawia ją bez zmiany (spike 8.1, ta sama decyzja co 6.12); wpis `DW-NEW-6.13-1`.
+  - `[low]` `defer` edge-case-hunter 3: `-SelfTest -Elevate` w `cdp-reset` robi prawdziwy reset bez odmowy — ten sam korzeń co blind-hunter 3 (zachowanie sprzed biletu); bez wpisu DW (low).
+  - `[false]` `reject` edge-case-hunter 4: `Add-Type` i `SetProcessDPIAware()` przed odmową w `check-netflix-dpad.ps1` — to stan własnego procesu, nie działanie na maszynie; komentarz „przed pierwszym działaniem” jest prawdziwy.
+  - `[low]` `reject` edge-case-hunter 5: reguła `ReleaseWorkflowTests` przy braku `-Zip` — ten sam korzeń co blind-hunter 5 (brak `-Zip` zgłasza reguła `-SelfTest` wyżej).
+  - `[medium]` `patch` verification-gap 1: odmowa w `netflix-dump-screens.mjs` nie ma testu (sonda ma własne wejście, `refuseOnBlocks` jej nie dotyczy) — potwierdzone grepem: żaden test nie uruchamia skryptu; dopisałem test z procesem potomnym (`LOCALAPPDATA` w folderze tymczasowym, więc brak odmowy zatrzymałby bieg na braku profilu, nie na koncie): kod 2 i JSON `{ refused: true, reason: 'not-under-runner' }`.
+  - `[low]` `reject` verification-gap 2: przekazanie `-Manual` fazom w `check-browserhost-e2e.ps1` bez testu — dotyczy tylko ręcznego biegu e2e; brak przekazania daje głośną odmowę z nazwą przełącznika, a naprawa wymaga wyciągnięcia funkcji z `Invoke-Phase`.
+  - `[low]` `reject` verification-gap 3: `-Manual` dla dziecka z uprawnieniami w `cdp-reset` bez testu — ten sam korzeń co verification-gap 2 (brak przekazania daje głośną odmowę); wymagałby UAC w teście.
+  - `[false]` `reject` verification-gap (inne) 1: `tools/probe-slow-netflix.mjs` bez odmowy — nie otwiera sesji ani profilu, tylko opóźnia żądania kiosku, który uruchomił `check-smoke` (check odmawia sam); plan to zapisuje.
+  - `[low]` `reject` verification-gap (inne) 2: `-Manual` dla dziecka z uprawnieniami zawsze — rodzic przeszedł własną odmowę przed tą linią, więc dziecko to ten sam bieg.
+  - `[false]` `reject` intent-alignment 1: 28 checków zmienionych wbrew „bez zmiany każdego” — bilet dopuszcza „albo wspólny punkt wejścia”, a plan wykazał, że 5 checków nie woła `Wait-ForegroundLock`, a moduł przy imporcie nie zna parametrów wywołania; zmiana ma jeden kształt pilnowany regułą AST.
+  - `[false]` `reject` intent-alignment 2: `-Manual` tylko jako parametr, bez kanału przez środowisko — bilet dopuszcza „przez środowisko albo parametr”; plan wybiera parametr, bo widać go w linii poleceń.
+  - `[low]` `reject` intent-alignment 3: `-Manual` w `release.yml` omija strażnika dla sprawdzenia paczki — ten sam korzeń co blind-hunter 4 (decyzja (auto) planu).
+  - `[false]` `reject` intent-alignment 4: self-testy i dzieci same przekazują `-Manual`, a agent go nie używa — to kod repozytorium, nie bieg agenta; dziecko nie dziedziczy zmiennej skryptu biegu, więc bez `-Manual` odmówiłoby, zanim sprawdzi to, co sprawdza.
+  - `[low]` `reject` intent-alignment 5: tylko trzy checki biegną jako dzieci bez `-Manual`, a mutacje G1-G7 dotyczą jednego checku — plan tak określa przypadki; reguła AST działa na wszystkich 28.
+  - `[false]` `reject` intent-alignment 6: strażnik zakłada, że skrypt biegu ustawia zmienną — to seam locka z 6.12, zbadany tam; ten bilet go nie zmienia (`tools/live-run*` bez zmian).
 
 Decyzje (2026-12-13 (auto), etap plan, ALDER):
 

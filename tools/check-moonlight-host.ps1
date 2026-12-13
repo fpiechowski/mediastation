@@ -91,6 +91,10 @@
     Runs the verdict functions on fabricated log entries and exits; starts nothing. Every case prints one `CASE PASS <case>` or `CASE FAIL <case>` line
     (`Write-CaseResult`, AD-20).
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-moonlight-host.ps1
 #>
@@ -102,7 +106,8 @@ param(
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
     [string]$EvidenceDir = '',
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -110,6 +115,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 Set-ChecksPSModulePath
 
 $Steps = @('M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12', 'config')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (PASS, FAIL or NOT-APPLICABLE), the reason code of a
 # NOT-APPLICABLE step, and the steps that began.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)

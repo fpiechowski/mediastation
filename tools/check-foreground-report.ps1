@@ -44,6 +44,10 @@
     FAIL, not PASS, because the run did not look for the first silent raise (no reason of the list fits; ticket 6.23). A run that could not run before the steps
     prints a STEP line for each step, before the `VERDICT could not run` line. tools/coverage-map.json has an item for each step.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-foreground-report.ps1
 #>
@@ -55,7 +59,8 @@ param(
     [ValidateRange(1, 50)][int]$AltTabs = 4,
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
     [string]$EvidenceDir = '',
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,6 +68,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
 $Steps = @('1', '2', '3')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the count of problems when each step began, the steps that ran to their end, and the STEP lines printed.
 $stepMarks = [ordered]@{}
 $stepsDone = New-Object System.Collections.Generic.List[string]
@@ -215,7 +221,7 @@ if ($SelfTest) {
         [void](New-Item -ItemType Directory -Path $temp -Force)
         $env:LOCALAPPDATA = $temp
         $name = 'no MediaStation.exe'
-        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -MediaStation (Join-Path $temp 'missing.exe') -LogsDir (Join-Path $temp 'logs') -EvidenceDir (Join-Path $temp 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Manual -MediaStation (Join-Path $temp 'missing.exe') -LogsDir (Join-Path $temp 'logs') -EvidenceDir (Join-Path $temp 'evidence') 2>&1 | ForEach-Object { [string]$_ })
         $code = $LASTEXITCODE
         $verdicts = @($out | Where-Object { $_ -like 'VERDICT could not run: MediaStation.exe not found*' })
         $total++

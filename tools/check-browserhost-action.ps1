@@ -47,6 +47,10 @@
     and FAIL for a missing file or program (exit 2, as before). The check has no `-SelfTest` (it is on the
     LiveOnly list of CheckInventoryTests). tools/coverage-map.json has an item for each step.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-action.ps1
 #>
@@ -56,7 +60,8 @@ param(
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
     [ValidateRange(10, 120)][int]$HelloSeconds = 45,
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
-    [string]$EvidenceDir = ''
+    [string]$EvidenceDir = '',
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -64,6 +69,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
 $Steps = @('1', '2', '3', '4', 'log')
+if (-not (Test-UnderRunner -Steps $Steps -Manual:$Manual)) { exit 2 }
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'

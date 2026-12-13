@@ -119,6 +119,10 @@
     (`Write-CaseResult`, AD-20). Two more cases run this script as a child of the same edition on a `foreground.lock` that this process holds, and
     check the verdict and the STEP lines.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-smoke.ps1 -Publish
 
@@ -135,7 +139,8 @@ param(
     [ValidateRange(1, 10)][int]$LiveRuns = 2,
     [ValidateRange(9220, 9238)][int]$CdpPort = 9233,
     [string]$EvidenceDir = '',
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -143,6 +148,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 Set-ChecksPSModulePath
 
 $Steps = @('1', '2', '3', '4', '5', 'user-data')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step from its records (PASS, FAIL, COULD-NOT-RUN or NOT-APPLICABLE), the reason code of a
 # COULD-NOT-RUN or NOT-APPLICABLE step, and the steps that began and that ended.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
@@ -985,7 +991,7 @@ function Invoke-SelfTest {
             $ErrorActionPreference = 'Continue'
             try {
                 $env:LOCALAPPDATA = Join-Path $lockWork 'localappdata'
-                $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -MediaStation $fakeExe -LockPath $lockFile -LockWaitMinutes 0 -LogsDir (Join-Path $lockWork 'logs') -EvidenceDir (Join-Path $lockWork 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+                $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Manual -MediaStation $fakeExe -LockPath $lockFile -LockWaitMinutes 0 -LogsDir (Join-Path $lockWork 'logs') -EvidenceDir (Join-Path $lockWork 'evidence') 2>&1 | ForEach-Object { [string]$_ })
                 $childCode = $LASTEXITCODE
             }
             finally { $env:LOCALAPPDATA = $savedLocalAppData; $ErrorActionPreference = $savedPreference }

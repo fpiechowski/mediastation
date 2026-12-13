@@ -5459,3 +5459,13 @@ evidence: self-test sprawdza mapowanie flag na `injected` na liczbach z ręki i 
 reason: pomiar wymaga pulpitu, klawiatury i myszy człowieka, a żywe checki są wyłączone. Rozstrzyga go przypadek pulpitu z `-DesktopOnly` (wpis 14): check wstrzykuje klawisz i mysz przez `SendInput` i ruch przez `SetCursorPos`, a test sprawdza, że `Stop` zwraca `Injected = $true`, i że zdarzenie sprzętowe (człowiek) ma `Injected = $false`. Jeśli `SetCursorPos` nie ustawia flagi, checki z kursorem trzeba zdjąć z biegu albo dodać regułę dla pozycji kursora.
 owner: epic-zywy-bieg-raz-na-epike (wpis 14)
 status: open
+
+### DW-NEW-6.13-1: Sonda spike `tools/osk-overlay-probe/run.mjs` otwiera kopię profilu Netflix i nie odmawia bez skryptu biegu (AD-21)
+origin: Review 6.13, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.13 (edge-case-hunter 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/osk-overlay-probe/run.mjs` (warunki wejścia, l.656-664; własna kopia `lockHolder` i własny `refuse` z kształtem `{ refused, notApplicable }`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-zywy-check-i-sonda-node-odmawiaja-bez-skryptu-biegu-could-no-plan.md` (`## Design Notes`, „Sondy Node”)
+severity: medium
+evidence: sonda scenariusza Netflix (`--skip-netflix` ją pomija) kopiuje `profiles\netflix`, uruchamia Edge z CDP i otwiera `/search?q=a` na koncie. Nie importuje `netflix-probe-common.mjs`, więc `runnerRefusal` (ticket 6.13) jej nie obejmuje: agent może ją uruchomić poza skryptem biegu bez `--manual`. Plan 6.13 zostawił ją bez zmiany (spike 8.1, poza każdym biegiem, ta sama decyzja co 6.12). Mechanizm biletu (odpowiednik w `netflix-probe-common.mjs`) jej nie dosięga.
+reason: objęcie jej to osobna decyzja o kształcie odmowy (jej `refuse` drukuje `notApplicable`, nie `reason`) i o tym, czy spike 8.1 w ogóle ma jeszcze żyć. Naprawa: `import { runnerRefusal }` z `../netflix-probe-common.mjs` i `refuse(why)` przed pętlą locka, albo usunięcie sondy, gdy epic OSK jej już nie potrzebuje.
+owner: epic-zywy-bieg-raz-na-epike
+status: open

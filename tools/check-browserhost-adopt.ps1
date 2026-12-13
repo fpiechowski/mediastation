@@ -135,6 +135,10 @@
     browser and no interceptor; each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult). It runs this script once as a child
     of this edition with no MediaStation.exe (exit 2, one `VERDICT could not run` line) and checks the `STEP <id> FAIL` lines of that run in the case `steps: no MediaStation.exe` (AD-22). Exit code 0 only when every case passes.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-adopt.ps1
 #>
@@ -144,7 +148,8 @@ param(
     [string]$Service = 'netflix',
     [string]$EvidenceDir = '',
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -152,6 +157,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
 $Steps = @('1', '2', '3', '4', '5', '6', '7', '8', '9', '10')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
@@ -971,7 +977,7 @@ function Invoke-SelfTest {
         [void](New-Item -ItemType Directory -Path $childTemp -Force)
         $env:LOCALAPPDATA = $childTemp
         $edition = (Get-Process -Id $PID).Path
-        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -MediaStation (Join-Path $childTemp 'missing.exe') -EvidenceDir (Join-Path $childTemp 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Manual -MediaStation (Join-Path $childTemp 'missing.exe') -EvidenceDir (Join-Path $childTemp 'evidence') 2>&1 | ForEach-Object { [string]$_ })
         $code = $LASTEXITCODE
         $verdicts = @($out | Where-Object { $_ -like 'VERDICT could not run: MediaStation.exe not found*' })
         Assert-Case 'no MediaStation.exe' ($code -eq 2 -and $verdicts.Count -eq 1) "exit $code, output [$($out -join ' | ')]"

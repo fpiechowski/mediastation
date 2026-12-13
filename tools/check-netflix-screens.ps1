@@ -61,6 +61,10 @@
     of `document` (without node: an `info` line), and the results and reasons of Get-StopReason and the STEP lines of Write-RunSteps on artificial facts. The first live run of step 4 waits
     for the whole-epic acceptance (ticket 13.12). It prints one `CASE PASS <case>` or `CASE FAIL <case>` line for each case.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-screens.ps1
 #>
@@ -72,7 +76,8 @@ param(
     [ValidateRange(15, 120)][int]$ScreenSeconds = 30,
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
     [string]$EvidenceDir = '',
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -82,6 +87,7 @@ $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Ma
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 $Steps = @('1', '2', '3', '4', '5', '6', '7', '8', '9', 'cleanup')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 
 $AppId = 'netflix-screens-check'
 $Service = 'netflix'

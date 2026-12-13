@@ -110,7 +110,7 @@ jobs:
         run: |
           ./tools/check-release-package.ps1 -SelfTest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./tools/check-release-package.ps1 -Version $env:VERSION -Zip "artifacts/MediaStation-$env:VERSION-win-x64.zip"
+          ./tools/check-release-package.ps1 -Version $env:VERSION -Zip "artifacts/MediaStation-$env:VERSION-win-x64.zip" -Manual
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       # `gh` is on the runner. A release that exists already makes this step fail and nothing is overwritten.

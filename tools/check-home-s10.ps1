@@ -59,6 +59,10 @@
     `VERDICT could not run`. An `Add-Type` error or an exception outside the `try` ends the run with no STEP line (DW-431).
     tools/coverage-map.json has an item for each step.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .NOTES
     -InjectHome replaces the beep and the wait for a person with a `SendInput` `VK_HOME` (extended key, no
     `dwExtraInfo` marker), so the product sees a real keyboard press.
@@ -115,7 +119,8 @@ param(
     [int]$SunshinePort = 47989,
     [switch]$SelfTest,
     [string]$Fixture = '',
-    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240
+    [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -125,6 +130,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 # restore-<target>); the steps of the mode that does not run are NOT-APPLICABLE.
 # tools/coverage-map.json has an item for each step here (tools/test-coverage-map.ps1).
 $Steps = @('s10-shell-hung', 's10-edge', 's10-moonlight', 's10-desktop', 's10-shell-top', 'restore-edge', 'restore-chrome', 'restore-moonlight', 'restore-desktop')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 # The steps that began and the steps that ended (for the STEP lines): a step that began and did not end is the one in which the run stopped.
 $stepBegun = New-Object 'System.Collections.Generic.List[string]'
@@ -1239,7 +1245,7 @@ function Invoke-SelfTest {
         $savedLocalAppData = $env:LOCALAPPDATA
         try {
             $env:LOCALAPPDATA = $dir
-            $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-home-s10.ps1') @ChildArgs -LogsDir $dir -Out (Join-Path $dir 'run.log') -MediaStation (Join-Path $dir 'missing\MediaStation.exe') 2>&1 | ForEach-Object { [string]$_ })
+            $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-home-s10.ps1') -Manual @ChildArgs -LogsDir $dir -Out (Join-Path $dir 'run.log') -MediaStation (Join-Path $dir 'missing\MediaStation.exe') 2>&1 | ForEach-Object { [string]$_ })
             $code = $LASTEXITCODE
         }
         finally {

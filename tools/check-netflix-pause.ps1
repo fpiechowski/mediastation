@@ -112,6 +112,10 @@
     Scores recorded steps with the same functions as the live run, passing and failing ones, with no app and no browser.
     It prints one `CASE PASS <case>` or `CASE FAIL <case>` line for each case (Write-CaseResult), with the `steps:`, `reason:` and `wiring:` cases.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-pause.ps1
 
@@ -131,13 +135,15 @@ param(
     [ValidateRange(1, 3)][int]$SwapAttempts = 3,
     [ValidateRange(6, 60)][int]$ReloadWatchSeconds = 45,
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
-    [string]$EvidenceDir = ''
+    [string]$EvidenceDir = '',
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 # AD-22: the steps of the run, in the order of the STEP lines. No other variable has this name.
 $Steps = @('setup', '1', '2', '3', '4', '5', '5b', '6', '7', '8', '8b', '8c', '8d', '8e', '9', '9b', '9c', '9c2', '9d', '10', 'cleanup', 'end')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 
 # --- The score of a step: pure, so -SelfTest runs them with no app. Each returns its problems. ---
 $HoldSeconds = 5

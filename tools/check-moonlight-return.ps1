@@ -70,6 +70,10 @@
     MediaStation.exe with -StandIn, no Moonlight, no Sunshine; DW-258) in a temp folder, and exits; starts no app and no client.
     Every case prints one `CASE PASS <case>` or `CASE FAIL <case>` line (`Write-CaseResult`, AD-20). The children also check the STEP lines of their output.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-moonlight-return.ps1 -MoonlightHost alder
 
@@ -86,13 +90,15 @@ param(
     [string]$ShotsDir = '',
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
     [switch]$StandIn,
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 $Steps = @('start', 'home', 'ok', 'back', 'log', 'end')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (PASS or FAIL), the steps that began, and the steps that had
 # at least one problem (a cycle step gets its result after the last cycle).
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
@@ -535,7 +541,7 @@ if ($SelfTest) {
     function Invoke-PreconditionChild {
         param([string[]]$Arguments)
         $ErrorActionPreference = 'Continue'
-        $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath @Arguments -LogsDir (Join-Path $preTemp 'logs') -ShotsDir (Join-Path $preTemp 'shots') 2>&1 | ForEach-Object { [string]$_ })
+        $out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Manual @Arguments -LogsDir (Join-Path $preTemp 'logs') -ShotsDir (Join-Path $preTemp 'shots') 2>&1 | ForEach-Object { [string]$_ })
         return [pscustomobject]@{ Code = $LASTEXITCODE; Output = $out }
     }
     function Get-CouldNotRunProblems {

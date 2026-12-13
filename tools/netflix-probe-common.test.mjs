@@ -3,10 +3,12 @@
 //   node --test tools/netflix-probe-common.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GATE_CLICKS, NotApplicable, ON_WATCH_WITH_VIDEO, RESUME_END_TOLERANCE_S, RESUME_SNAP_S, RESUME_TOLERANCE_S, dispatch, lockHeld, lockHolder, openBrowse, playingVideoId, readResumeBefore, redactVideoId, resumeFromModel, resumeRule, seekBackAndVerify } from './netflix-probe-common.mjs';
+import { fileURLToPath } from 'node:url';
+import { GATE_CLICKS, NotApplicable, ON_WATCH_WITH_VIDEO, RESUME_END_TOLERANCE_S, RESUME_SNAP_S, RESUME_TOLERANCE_S, dispatch, lockHeld, lockHolder, lockOwnerEnv, openBrowse, playingVideoId, readResumeBefore, redactVideoId, resumeFromModel, resumeRule, runnerRefusal, seekBackAndVerify } from './netflix-probe-common.mjs';
 
 const MODEL = {
   'Movie:{"videoId":1001}': { runtimeSec: 5000, bookmark: { position: 300 } },
@@ -446,5 +448,118 @@ test('lockHolder table: the variable is put back after a row, set or not', () =>
     assert.equal('MS_FOREGROUND_LOCK_OWNER' in process.env, false);
   } finally {
     setLockOwnerEnv(before);
+  }
+});
+
+// ── 6.13 (AD-21): the refusal outside tools/live-run.ps1 on the table `fixtures/runner-refusal-cases.json` ─────────
+// The same table runs on `Get-RunnerRefusal` in `check-checks-module.ps1`. A row gives `runnerRefusal` its own `env` and `argv`, so no row
+// touches the real environment. A probe has no self-test mode, so the rows with `selfTest: true` do not run here. `expect` is `go` (null) or
+// `not-under-runner`.
+const REFUSAL_TABLE = new URL('./fixtures/runner-refusal-cases.json', import.meta.url);
+const REFUSAL_KINDS = ['no-variable', 'variable', 'manual', 'self-test', 'bad-variable', 'bad-variable-and-exception'];
+const readRefusalCases = () => JSON.parse(readFileSync(REFUSAL_TABLE, 'utf8')).cases;
+const refusalCases = (() => {
+  try {
+    return readRefusalCases();
+  } catch {
+    return [];
+  }
+})();
+
+function refusalRowResult(row) {
+  const env = row.env === null ? {} : { MS_FOREGROUND_LOCK_OWNER: row.env };
+  const argv = ['node', 'probe.mjs', ...(row.manual ? ['--manual'] : [])];
+  return runnerRefusal({ env, argv }) ?? 'go';
+}
+
+test('runnerRefusal table: the shape', () => {
+  const table = JSON.parse(readFileSync(REFUSAL_TABLE, 'utf8'));
+  assert.equal(table.schemaVersion, 1);
+  const cases = table.cases;
+  assert.ok(Array.isArray(cases) && cases.length >= 1, 'the table has no case');
+  const names = cases.map((row) => row.name);
+  assert.equal(new Set(names).size, names.length, 'a name is twice in the table');
+  for (const row of cases) {
+    assert.match(row.name, /^[a-z0-9-]+$/);
+    assert.ok(REFUSAL_KINDS.includes(row.kind), `${row.name}: unknown kind '${row.kind}'`);
+    assert.ok(['go', 'not-under-runner'].includes(row.expect), `${row.name}: expect is not go|not-under-runner`);
+    assert.equal(typeof row.manual, 'boolean', `${row.name}: manual is not a boolean`);
+    assert.equal(typeof row.selfTest, 'boolean', `${row.name}: selfTest is not a boolean`);
+    assert.ok(row.env === null || typeof row.env === 'string', `${row.name}: env is not null or text`);
+  }
+  for (const kind of REFUSAL_KINDS) assert.ok(cases.some((row) => row.kind === kind), `no row of the kind '${kind}'`);
+});
+
+for (const row of refusalCases.filter((entry) => !entry.selfTest)) {
+  test(`runnerRefusal table: ${row.name}`, () => {
+    assert.equal(refusalRowResult(row), row.expect);
+  });
+}
+
+test('runnerRefusal table: a changed expectation is red for that row and for no other', () => {
+  const rows = readRefusalCases().map((row) => (row.name === 'no-variable' ? { ...row, expect: 'go' } : row));
+  const red = rows.filter((row) => !row.selfTest && refusalRowResult(row) !== row.expect).map((row) => row.name);
+  assert.deepEqual(red, ['no-variable']);
+});
+
+test('runnerRefusal: the defaults are process.env and process.argv, put back after the test', () => {
+  const before = process.env.MS_FOREGROUND_LOCK_OWNER;
+  const argvBefore = process.argv;
+  try {
+    setLockOwnerEnv(null);
+    assert.equal(runnerRefusal(), 'not-under-runner');
+    setLockOwnerEnv('4242');
+    assert.equal(runnerRefusal(), null);
+    setLockOwnerEnv('abc');
+    assert.equal(runnerRefusal(), 'not-under-runner');
+    process.argv = [...argvBefore, '--manual'];
+    assert.equal(runnerRefusal(), null);
+  } finally {
+    process.argv = argvBefore;
+    setLockOwnerEnv(before);
+  }
+  assert.equal(process.argv, argvBefore);
+  assert.equal(process.env.MS_FOREGROUND_LOCK_OWNER, before);
+});
+
+test('lockOwnerEnv: reads the env it is given, and process.env without one', () => {
+  assert.equal(lockOwnerEnv({ MS_FOREGROUND_LOCK_OWNER: '4242' }), 4242);
+  assert.equal(lockOwnerEnv({ MS_FOREGROUND_LOCK_OWNER: '2147483648' }), 0);
+  assert.equal(lockOwnerEnv({}), 0);
+  const before = process.env.MS_FOREGROUND_LOCK_OWNER;
+  try {
+    setLockOwnerEnv('77');
+    assert.equal(lockOwnerEnv(), 77);
+  } finally {
+    setLockOwnerEnv(before);
+  }
+});
+
+test('refuseOnBlocks: a probe with no variable and no --manual refuses first, with code 2 and the reason', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'probe-refusal-'));
+  try {
+    const env = { ...process.env, LOCALAPPDATA: dir };
+    delete env.MS_FOREGROUND_LOCK_OWNER;
+    const code = `import { refuseOnBlocks } from ${JSON.stringify(new URL('./netflix-probe-common.mjs', import.meta.url).href)}; await refuseOnBlocks(9);`;
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env, encoding: 'utf8', timeout: 60_000 });
+    assert.equal(child.status, 2, child.stderr);
+    assert.deepEqual(JSON.parse(child.stdout), { refused: true, reason: 'not-under-runner' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('netflix-dump-screens.mjs: a run with no variable and no --manual refuses first, with code 2 and the reason', () => {
+  // LOCALAPPDATA is a temp folder, so a refusal that is missing stops on the next block (no profile to copy) and never reaches the account.
+  const dir = mkdtempSync(join(tmpdir(), 'probe-refusal-dump-'));
+  try {
+    const env = { ...process.env, LOCALAPPDATA: dir };
+    delete env.MS_FOREGROUND_LOCK_OWNER;
+    const script = fileURLToPath(new URL('./netflix-dump-screens.mjs', import.meta.url));
+    const child = spawnSync(process.execPath, [script], { env, encoding: 'utf8', timeout: 60_000 });
+    assert.equal(child.status, 2, child.stderr);
+    assert.deepEqual(JSON.parse(child.stdout), { refused: true, reason: 'not-under-runner' });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

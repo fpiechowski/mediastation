@@ -17,7 +17,9 @@
 //
 // Refuses (code 2): MediaStation running, profile in use, port answering, `foreground.lock` held, no session, `limit`, the profile gate
 // that tile 1 does not pass, a position mismatch. Another error is code 1.
-//   node tools/netflix-watch-bar-probe.mjs
+// AD-21 (ticket 6.13): refuses (code 2, `not-under-runner`) outside `tools/live-run.ps1`, that is without MS_FOREGROUND_LOCK_OWNER, unless a person
+// passes `--manual`. An agent does not pass `--manual`.
+//   node tools/netflix-watch-bar-probe.mjs [--manual]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASE, LIMIT_PATTERN, NotApplicable, ON_WATCH_WITH_VIDEO, SNAPSHOT, VIDEO_WAIT_MS, call, dataRoot, describeNew, dispatch, exists, handlers, installSpy, openBrowse, pauseVideo, read, playingVideoId, readResumeBefore, redactVideoId, refuseOnBlocks, resumeRule, seekBackAndVerify, seekTo, sleep, startSession, stampNow, stopSession, takeEvents, uiaCounts, waitFor } from './netflix-probe-common.mjs';

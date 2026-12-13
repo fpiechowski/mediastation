@@ -54,6 +54,10 @@
     order of `$Steps` and before the `VERDICT` line (AD-22). Each case prints one `CASE PASS|FAIL <case>` line (Write-CaseResult).
     It starts no app and no browser, and exits 0 when every case passes.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-errors.ps1
 
@@ -68,7 +72,8 @@ param(
     [string]$EvidenceDir = '',
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
     [string[]]$EdgeRoots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $env:LOCALAPPDATA),
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -76,6 +81,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
 $Steps = @('A', 'A2', 'B', 'C', 'D', 'E')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 
 Set-ChecksPSModulePath
 
@@ -384,7 +390,7 @@ function Invoke-SelfTest {
     $savedLocalAppData = $env:LOCALAPPDATA
     function Invoke-Case {
         param([string]$Case, [string]$Media, [string[]]$More, [string]$Reason)
-        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $self -MediaStation $Media -LogsDir (Join-Path $temp 'logs') @More 2>&1 | ForEach-Object { [string]$_ })
+        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $self -Manual -MediaStation $Media -LogsDir (Join-Path $temp 'logs') @More 2>&1 | ForEach-Object { [string]$_ })
         $code = $LASTEXITCODE
         $lines = @($out | Where-Object { $_ -like "VERDICT could not run: $Reason*" })
         $bad = 0

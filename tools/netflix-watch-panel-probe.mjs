@@ -19,7 +19,9 @@
 // Refuses (code 2) like the dump probe: MediaStation running, profile in use, port answering, `foreground.lock` held. No session, the
 // profile gate, `limit` or a position mismatch is code 2 with a reason, another error code 1. Output: JSON on stdout without titles or
 // addresses, with `resume {source, beforeNavS, atLoadS, targetS, endT, endOk}`.
-//   node tools/netflix-watch-panel-probe.mjs [--pass-gate]
+// AD-21 (ticket 6.13): refuses (code 2, `not-under-runner`) outside `tools/live-run.ps1`, that is without MS_FOREGROUND_LOCK_OWNER, unless a person
+// passes `--manual`. An agent does not pass `--manual`.
+//   node tools/netflix-watch-panel-probe.mjs [--pass-gate] [--manual]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BASE, LIMIT_PATTERN, NotApplicable, SNAPSHOT, VIDEO_WAIT_MS, call, dataRoot, describeNew, dispatch, exists, handlers, installSpy, openBrowse, pauseVideo, read, playingVideoId, readResumeBefore, redactVideoId, refuseOnBlocks, resumeRule, seekBackAndVerify, sleep, startSession, stampNow, stopSession, takeEvents, uiaCounts, waitFor } from './netflix-probe-common.mjs';

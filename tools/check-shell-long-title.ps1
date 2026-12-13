@@ -24,6 +24,10 @@
 .PARAMETER ShellDir
     The built Shell. Another folder proves the check can fail, on a copy with the rules taken out.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-shell-long-title.ps1
 
@@ -35,7 +39,8 @@ param(
     [string]$ShellDir = '',
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
     [string]$Edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
-    [ValidateRange(5, 120)][int]$RenderSeconds = 20
+    [ValidateRange(5, 120)][int]$RenderSeconds = 20,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,6 +48,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 
 # The steps of the live run (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
 $Steps = @('all')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 
 # Layout pixels at scale 1: a difference below this is rounding.
@@ -126,7 +132,7 @@ function Invoke-SelfTest {
     $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-shell-long-title-selftest-' + [Guid]::NewGuid().ToString('N'))
     try {
         $name = 'no built Shell'
-        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -ShellDir (Join-Path $temp 'missing') -LogsDir (Join-Path $temp 'logs') -Edge (Join-Path $temp 'missing-edge.exe') 2>&1 | ForEach-Object { [string]$_ })
+        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Manual -ShellDir (Join-Path $temp 'missing') -LogsDir (Join-Path $temp 'logs') -Edge (Join-Path $temp 'missing-edge.exe') 2>&1 | ForEach-Object { [string]$_ })
         $code = $LASTEXITCODE
         $verdicts = @($out | Where-Object { $_ -ceq 'VERDICT FAIL (1 problems)' })
         $problemLines = @($out | Where-Object { $_.StartsWith('  - no built Shell in ', [StringComparison]::Ordinal) })
