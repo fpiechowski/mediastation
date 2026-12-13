@@ -3,13 +3,13 @@ title: 'Skrypt biegu: plan wywołań run i ocena pozycji z linii STEP (jedno wyw
 type: feature
 ticket: '6'
 created: '2026-12-13'
-status: in-progress
+status: in-review
 baseline_revision: '3c34d3a88e0bb1812c666d50d98b2a3670bce520'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
+review: thorough
+review_source: pinned
 lenses_ran: []
 review_loop_iteration: 0
 followup_review_recommended: false

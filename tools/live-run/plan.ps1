@@ -70,7 +70,7 @@ function Get-LiveRunTexts {
 
 function Get-LiveRunPlan {
     # Pure. The invocations of a live run, in the order of the map: the first appearance of a `run` text over the items and over the elements of a list
-    # decides its place. Only an item with status `live-only` puts an invocation in the plan; a `covered` item never does. `desktop:*` items are not
+    # decides its place. Only an item with status `live-only` or `gap` puts an invocation in the plan; a `covered` item never does. `desktop:*` items are not
     # of this ticket (ticket 15 reads the L5 sources). An invocation whose items all have `needsPerson` does not run (SkipReason needs-person); one whose
     # text the parser cannot split does not run either (SkipReason bad-run). -ExtraArguments: the rows { script, add[] } of tools/live-run.config.json;
     # an argument of `add` that the invocation has already (by parameter name) is not added a second time. The key of the invocation stays the map text.
@@ -80,7 +80,7 @@ function Get-LiveRunPlan {
     foreach ($item in $Items) {
         $id = [string]$item.id
         if ($id.StartsWith('desktop:', [StringComparison]::Ordinal)) { continue }
-        if ([string]$item.status -cne 'live-only') { continue }
+        if ([string]$item.status -cne 'live-only' -and [string]$item.status -cne 'gap') { continue }
         foreach ($text in @(Get-LiveRunTexts -Item $item)) {
             $entry = $null
             if (-not $byKey.TryGetValue($text, [ref]$entry)) {

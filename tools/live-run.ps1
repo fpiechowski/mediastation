@@ -227,6 +227,8 @@ function Invoke-RuleCases {
     Add-LiveRunCase 'plan-order-is-first-appearance-not-sorted' (($planUnsorted.Invocations.Key -join ',') -ceq "$d,$b,$a") "order [$($planUnsorted.Invocations.Key -join ',')]"
     $planCovered = Get-LiveRunPlan -Items @((New-FakeItem 'x#1' -Status 'covered' -Run $a), (New-FakeItem 'x#2' -Run $b))
     Add-LiveRunCase 'plan-covered-only-run-is-not-in-the-plan' ($planCovered.Count -eq 1 -and $planCovered.Invocations[0].Key -ceq $b) "keys [$($planCovered.Invocations.Key -join ',')]"
+    $planGap = Get-LiveRunPlan -Items @((New-FakeItem 'x#1' -Status 'gap' -Run $a), (New-FakeItem 'x#2' -Status 'covered' -Run $b))
+    Add-LiveRunCase 'plan-gap-item-puts-an-invocation-in-the-plan' ($planGap.Count -eq 1 -and $planGap.Invocations[0].Key -ceq $a) "keys [$($planGap.Invocations.Key -join ',')]"
     $planDesktop = Get-LiveRunPlan -Items @((New-FakeItem 'desktop:Some.Test' -Run 'dotnet test x'), (New-FakeItem 'x#1' -Run $a))
     Add-LiveRunCase 'plan-desktop-items-are-not-of-this-ticket' ($planDesktop.Count -eq 1 -and $planDesktop.Run -eq 1) "count $($planDesktop.Count)"
 
