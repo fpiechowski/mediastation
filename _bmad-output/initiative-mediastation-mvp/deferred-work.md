@@ -4478,6 +4478,7 @@ reason: GitHub kończy job po 60 min, zanim bramka sama zatrzyma krok po 60 min 
 owner: epic-bramka-i-ci (Epic Lead decyduje po pierwszym biegu `ci.yml` w odbiorze)
 status: open
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-20 („Czas bramki”, „Zmiany CI po pierwszym biegu na GitHubie”) daje regułę: skrypt ma jeden budżet całego biegu (seed: `-GateBudgetMinutes`, wartość domyślna w skrypcie); po budżecie każdy następny krok to FAIL z powodem `gate budget`, a raport i `GATE FAIL` skrypt pisze zawsze. `timeout-minutes` w `ci.yml` to budżet plus 10 min, a w `release.yml` budżet plus czas paczki i publikacji plus 10 min; testy workflowów czytają budżet ze skryptu. Do budżetu domyślny `-StepTimeoutMinutes` to najwyżej `timeout-minutes` minus 30. Workflowy dalej przekazują tylko `-Ref`, więc nic nie idzie przez parametr w `GateCall`. Wartość budżetu ustala ticket po U1, bez nowej decyzji architektury. Status i właściciel bez zmian.
+Update 2026-12-12 (auto), Dev backlog-37, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zawężone przez backlog-37. Każdy krok bramki ma własny limit (5 do 25 min, najwyżej `-StepTimeoutMinutes`, który domyślnie jest 30 = `timeout-minutes` minus 30), więc jeden zawieszony krok daje `FAIL <krok>` z nazwą i raport przed limitem joba (na runnerze z biegu 48989339342 najwyżej ok. 51 min). Wpis zostaje `open` dla budżetu całej bramki (`-GateBudgetMinutes`) i `timeout-minutes` = budżet plus 10: dwa zawieszone kroki (`selftests` i `dotnet-test`) dają ok. 62,1 min i nie mieszczą się w 60 min (zob. DW-493).
 
 ### DW-411: Testy `MediaStation.App.Tests` bez cechy `Desktop`, które tworzą obiekty Win32 (okno message-only, `RegisterPowerSettingNotification`, `SystemEvents`), biegną w `ci.yml` na `windows-latest` i, od ticketu 2.9 (`94dfe47`), także w `release.yml`.
 origin: niezależny review ticketu 2.8, 2026-12-03 (auto), Review 2.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4536,8 +4537,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/ep
 severity: low
 reason: `CiWorkflowTests` zabrania `upload-artifact` (AD-20: bez artefaktów). Czerwony bieg na runnerze daje więc tylko ogon logu kroku. Możliwa poprawka po pierwszym czerwonym biegu na GitHubie: dopuścić artefakt z TRX tylko przy porażce i zapisać to w AD-20 (Above the epic) oraz w teście. Decyzja po odbiorze U1 i U2.
 owner: epic-bramka-i-ci (Epic Lead decyduje po odbiorze)
-status: open
+status: done 2026-12-12 (backlog-37)
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): decyzja w AD-20 zapadła („Zmiany CI po pierwszym biegu na GitHubie”, „Folder `-LogDir`”): krok artefaktu ma `if: failure()`, `path: ${{ runner.temp }}/mediastation-gate/ci` (domyślny `-LogDir` bramki na runnerze przy `-Ref ci`, zmiana skryptu w tym samym tickecie), `if-no-files-found: error` i `retention-days` najwyżej 7; `actions/upload-artifact` dochodzi wtedy do listy akcji w `CiWorkflowTests`, a test dopuszcza tylko te klucze i to wyrażenie. Czy go dodać, decyduje Epic Lead po U1 i U2; ticket nie potrzebuje nowej decyzji architektury. Status i właściciel bez zmian.
+Update 2026-12-12 (auto), Dev backlog-37, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte przez backlog-37. `ci.yml` i `release.yml` mają jeden krok `actions/upload-artifact@v7` zaraz po bramce z `if: failure() || cancelled()` (jedno odejście od AD-20: dodane `cancelled()`, bo GitHub przy anulowaniu nie uruchamia kroku z samym `failure()`), `path: ${{ runner.temp }}/mediastation-gate/<ref>` (domyślny `-LogDir` bramki przy `RUNNER_TEMP`), `if-no-files-found: error` i `retention-days: 7`; reguła `Artifact` w `CiWorkflowTests` i `ReleaseWorkflowTests` dopuszcza tylko ten krok i ten warunek. Prawdziwy bieg na runnerze to sprawdzenie Program Leada po merge (ci) i użytkownika przy następnym wydaniu (release).
 
 ### DW-417: Commit w PR uruchamia bramkę dwa razy (`push: ['**']` i `pull_request`), a `concurrency` jest zabronione.
 origin: retro epic-bramka-i-ci, D9 i A7, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5261,4 +5263,24 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: low
 reason: Reguła 6.22 „brak pasującego powodu → FAIL” daje FAIL każdego kroku, gdy maszyna nie ma builda, klienta Moonlight albo gdy dwa MediaStation działają (cdp-reset nie ma w ogóle ścieżki z powodem). Exit 2 i `VERDICT could not run` zostają (decyzja 6.2), ale w danych STEP to wygląda jak regres produktu. Plan 6.22 (Open) proponuje Winstonowi `no-hardware:moonlight-client`, `no-hardware:edge` i powód dla braku builda. Naprawa: po decyzji AD-22 dodać te powody; w cdp-reset `-StepReason 'busy'` dla `found 2`; w home-s10 `needs-person` albo `not-selected` dla odrzuconej kombinacji parametrów.
 owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-493: Dwa zawieszone kroki bramki (`selftests` i `dotnet-test`) kończą bramkę po ok. 62,1 min na runnerze GitHub, czyli po limicie joba (60 min); bez budżetu całej bramki nie ma raportu ani `GATE FAIL` w tym przypadku.
+origin: Dev backlog-37, 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1` (kolumna `LimitMinutes` tabel `$stepTable` i `$pureCheckTable`, `-StepTimeoutMinutes`), `.github/workflows/ci.yml` i `release.yml` (`timeout-minutes: 60`)
+source_spec: `_bmad-output/backlog/bug-bramka-ci-pada-na-strazniku-edge-version-i-nie-zostawia-logu-po-limicie-60-min.md`, Notes (budżet bramki i `timeout-minutes` to decyzja Program Lead, DW-410 zostaje); plan tego ticketu, Design Notes, "Limity kroków"
+severity: medium
+evidence: czasy kroków z próby 2 biegu 48989339342 (job 150704529165): przed bramką 54 s, bramka 2206 s; zawieszony `selftests` dodaje limit 1500 s minus czas 706,9 s = 793 s, zawieszony `dotnet-test` limit 1200 s minus 558,3 s = 642 s, plus ok. 15 s na zatrzymanie drzewa każdy. Jeden zawieszony krok: 54 + 2206 + 793 + 15 = 3068 s = 51,1 min. Dwa: 3068 + 642 + 15 = 3725 s = 62,1 min. Test `A_gate_with_one_hung_step_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342` pilnuje przypadku jednego kroku.
+reason: Limity kroków (ticket backlog-37) pilnują jednego zawieszonego kroku. Dwa zawieszone kroki w jednym biegu nie mieszczą się w `timeout-minutes: 60`; ticket nie zmienia `timeout-minutes` ani nie dodaje budżetu bramki (DW-410, decyzja Program Lead). Poprawka: budżet całej bramki (`-GateBudgetMinutes`, AD-20 "Czas bramki"; po budżecie każdy następny krok to FAIL z powodem `gate budget`, raport i `GATE FAIL` zawsze) albo większy `timeout-minutes`. Zaczepić przy DW-410.
+owner: Program Lead (decyzja o budżecie bramki i `timeout-minutes`, DW-410)
+status: open
+
+### DW-494: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` jest czerwony w bramce, gdy maszyna jest obciążona: granica `watch.Elapsed < 2 s` mierzy czas ścienny.
+origin: Dev backlog-37, 2026-12-12 (auto), pierwszy bieg bramki `-Ref backlog-37` (log `%TEMP%\mediastation-briefs\backlog-37-dev-gate.log`, krok `dotnet-test`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/TestWaitTests.cs:69` (`Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"took {watch.Elapsed}")`; ten sam wzorzec w liniach 36, 47, 84)
+source_spec: DW-485 (ta sama granica `watch.Elapsed < 2 s` w `TestWaitTests`, `severity: low`, `owner: backlog`)
+severity: medium
+evidence: krok `dotnet-test` pierwszego biegu bramki: `failed: MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:02.3490946`; 6438 z 6439 testów zielonych. Zmiana ticketu backlog-37 nie dotyka `TestWait*`. Test przechodzi w szybkiej pętli (168 testów, 0 czerwonych) i w drugim biegu bramki na tym samym kodzie (zob. status poniżej).
+reason: Test sprawdza zegar sztuczny, ale jego ostatnia asercja ogranicza czas ścienny do 2 s. Przy równoległych częściach self-testu bramki (3 naraz) i innych procesach na ALDER czas przekracza 2 s i bramka jest czerwona bez winy kodu. DW-485 opisuje tę granicę (low); ten wpis podnosi wagę do medium, bo czerwień zatrzymuje bramkę ticketu. Poprawka: usunąć asercję czasu ściennego albo użyć granicy straży (`HangGuard`) zamiast 2 s.
+owner: backlog
 status: open

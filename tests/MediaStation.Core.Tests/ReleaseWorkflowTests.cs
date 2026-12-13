@@ -67,7 +67,7 @@ public class ReleaseWorkflowTests
         "",
         "");
 
-    private static readonly string[] AllowedActions = ["actions/checkout", "actions/setup-dotnet", "actions/setup-node"];
+    private static readonly string[] AllowedActions = ["actions/checkout", "actions/setup-dotnet", "actions/setup-node", "actions/upload-artifact"];
 
     // No step of release.yml has a list of tests of its own (AD-20): the gate is the only one, and it holds the Desktop filter.
     private static readonly string[] OwnTestText = ["dotnet test", "npm", "MediaStation.Core.Tests", "MediaStation.App.Tests"];
@@ -76,6 +76,8 @@ public class ReleaseWorkflowTests
 
     private static readonly Dictionary<string, Func<string, string, List<string>>> Rules = new(StringComparer.Ordinal)
     {
+        // Backlog-37 (AD-20, DW-416): the upload of the gate logs, with the rule of ci.yml and the ref release.
+        ["Artifact"] = (workflow, _) => CiWorkflowTests.ArtifactProblems(workflow, "release"),
         ["Edge"] = (workflow, _) => EdgeProblems(workflow, CiWorkflowText()),
         ["Gate"] = GateProblems,
         ["Order"] = (workflow, _) => OrderProblems(workflow),
@@ -117,7 +119,7 @@ public class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void Only_the_three_first_party_actions_are_used()
+    public void Only_the_four_first_party_actions_are_used()
     {
         var uses = Steps().Select(step => step.Children.TryGetValue(new YamlScalarNode("uses"), out var node) ? Scalar(node) : null)
             .Where(value => value is not null)
@@ -134,7 +136,10 @@ public class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void The_steps_run_in_the_order_version_tag_branch_gate_package_check_publish() => AssertClean("Order");
+    public void The_steps_run_in_the_order_version_tag_branch_gate_upload_package_check_publish() => AssertClean("Order");
+
+    [Fact]
+    public void The_gate_logs_are_uploaded_by_one_step_right_after_the_gate_when_the_job_fails_or_is_cancelled() => AssertClean("Artifact");
 
     [Fact]
     public void The_tag_must_be_on_master_or_a_release_branch() => AssertClean("Origin");
@@ -168,7 +173,7 @@ public class ReleaseWorkflowTests
     public void The_rule_set_is_the_one_that_the_matrix_uses()
     {
         // A rule that is not in Rules is not checked by the facts above; keep the names in one place.
-        Assert.Equal(["Edge", "Gate", "Latest", "Order", "Origin"], Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal(["Artifact", "Edge", "Gate", "Latest", "Order", "Origin"], Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
     }
 
     [Theory]
@@ -214,6 +219,14 @@ public class ReleaseWorkflowTests
     [InlineData("edge-after-gate")]
     [InlineData("edge-before-node")]
     [InlineData("edge-if")]
+    [InlineData("artifact-missing")]
+    [InlineData("artifact-always")]
+    [InlineData("artifact-failure-only")]
+    [InlineData("artifact-ci-path")]
+    [InlineData("artifact-before-gate")]
+    [InlineData("artifact-after-package")]
+    [InlineData("artifact-retention-30")]
+    [InlineData("artifact-continue-on-error")]
     public void A_broken_copy_of_release_yml_is_reported_by_the_rule_for_it(string row)
     {
         var workflow = WorkflowText();
@@ -641,8 +654,29 @@ public class ReleaseWorkflowTests
         "edge-after-gate" => (Replace(Replace(workflow, EdgeStep, string.Empty), "      - name: Package\n", EdgeStep + "      - name: Package\n"), script),
         "edge-before-node" => (Replace(Replace(workflow, EdgeStep, string.Empty), "      - name: Set up Node\n", EdgeStep + "      - name: Set up Node\n"), script),
         "edge-if" => (Replace(workflow, "      - name: Show the Edge version\n", "      - name: Show the Edge version\n        if: false\n"), script),
+        "artifact-missing" => (workflow[..workflow.IndexOf("      # The gate logs", StringComparison.Ordinal)] + workflow[workflow.IndexOf("      - name: Package\n", StringComparison.Ordinal)..], script),
+        "artifact-always" => (Replace(workflow, "if: failure() || cancelled()", "if: always()"), script),
+        "artifact-failure-only" => (Replace(workflow, "if: failure() || cancelled()", "if: failure()"), script),
+        "artifact-ci-path" => (Replace(workflow, "mediastation-gate/release", "mediastation-gate/ci"), script),
+        "artifact-before-gate" => (MoveArtifactStep(workflow, "      # The same gate as in ci.yml and on the development PC"), script),
+        "artifact-after-package" => (MoveArtifactStep(workflow, "      - name: Check the package\n"), script),
+        "artifact-retention-30" => (Replace(workflow, "retention-days: 7", "retention-days: 30"), script),
+        "artifact-continue-on-error" => (Replace(workflow, "        if: failure() || cancelled()\n", "        if: failure() || cancelled()\n        continue-on-error: true\n"), script),
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
+
+    // Backlog-37: the upload step (with its comment) moves to the place just before the anchor.
+    private static string MoveArtifactStep(string workflow, string anchor)
+    {
+        var start = workflow.IndexOf("      # The gate logs", StringComparison.Ordinal);
+        var end = workflow.IndexOf("      - name: Package\n", StringComparison.Ordinal);
+        Assert.True(start >= 0 && end > start, "release.yml has no upload step of the gate logs before the Package step");
+        var step = workflow[start..end];
+        var rest = workflow[..start] + workflow[end..];
+        var at = rest.IndexOf(anchor, StringComparison.Ordinal);
+        Assert.True(at >= 0, $"the anchor '{anchor}' is not in the text");
+        return rest[..at] + step + rest[at..];
+    }
 
     // Only the dotnet-test row loses its filter: the synopsis of the script keeps the words, so a rule that reads any text passes.
     private static string BreakDotnetTestFilter(string script)
@@ -679,6 +713,14 @@ public class ReleaseWorkflowTests
         "edge-after-gate" => [("Edge", "after setup Node and before the gate")],
         "edge-before-node" => [("Edge", "after setup Node and before the gate")],
         "edge-if" => [("Edge", "the Edge step has the key 'if'")],
+        "artifact-missing" => [("Artifact", "exactly one step must use actions/upload-artifact"), ("Order", "the upload of the gate logs must come right after the gate")],
+        "artifact-always" => [("Artifact", "if: failure() || cancelled()")],
+        "artifact-failure-only" => [("Artifact", "if: failure() || cancelled()")],
+        "artifact-ci-path" => [("Artifact", "path")],
+        "artifact-before-gate" => [("Artifact", "right after the gate"), ("Order", "the upload of the gate logs must come right after the gate")],
+        "artifact-after-package" => [("Artifact", "right after the gate"), ("Order", "the upload of the gate logs must come right after the gate")],
+        "artifact-retention-30" => [("Artifact", "retention-days")],
+        "artifact-continue-on-error" => [("Artifact", "the keys")],
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 
@@ -795,6 +837,13 @@ public class ReleaseWorkflowTests
         if (gate > package)
         {
             problems.Add("the gate must come before the package");
+        }
+
+        // Backlog-37 (DW-416): the upload of the gate logs is right after the gate, before the package: a failed or cancelled gate still leaves its logs.
+        var upload = Find(step => IsAction(step, "actions/upload-artifact"));
+        if (upload != gate + 1)
+        {
+            problems.Add("the upload of the gate logs must come right after the gate");
         }
 
         if (package > check)

@@ -14,7 +14,8 @@ permissions:
 jobs:
   gate:
     runs-on: windows-latest
-    # The gate takes about 19 minutes on the development PC (ALDER, 1155.6 s at the end of epic-kontrakt-strony-headless). A runner is slower, so the limit is generous.
+    # The gate takes about 19 minutes on the development PC (ALDER, 1155.6 s at the end of epic-kontrakt-strony-headless) and about 37 minutes on a runner (CI run 48989339342). The limit is generous.
+    # Each step of the gate has a time limit of its own (5 to 25 minutes, tools/run-gates.ps1). One step that hangs is stopped and reported as a FAIL with its name in about 51 minutes on a runner, before this limit (backlog-37).
     timeout-minutes: 60
     defaults:
       run:
@@ -57,3 +58,14 @@ jobs:
         run: |
           ./tools/run-gates.ps1 -Ref ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The gate logs (the step logs, the partial log of a step that still runs, and the report) of a job that fails, is cancelled or reaches its time limit (AD-20, DW-416).
+      # The gate writes them to runner.temp/mediastation-gate/ci (its default folder of logs on a runner). A job that is cancelled at its time limit still runs a step with cancelled().
+      - name: Upload the gate logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gate-logs-ci-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mediastation-gate/ci
+          if-no-files-found: error
+          retention-days: 7

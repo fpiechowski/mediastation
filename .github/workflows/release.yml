@@ -87,6 +87,17 @@ jobs:
           ./tools/run-gates.ps1 -Ref release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      # The gate logs (the step logs, the partial log of a step that still runs, and the report) of a job that fails, is cancelled or reaches its time limit (AD-20, DW-416).
+      # The gate writes them to runner.temp/mediastation-gate/release (its default folder of logs on a runner). A job that is cancelled at its time limit still runs a step with cancelled().
+      - name: Upload the gate logs
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gate-logs-release-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/mediastation-gate/release
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Package
         env:
           VERSION: ${{ steps.version.outputs.version }}
