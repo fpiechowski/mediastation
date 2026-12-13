@@ -4706,6 +4706,7 @@ severity: low
 reason: AD-22 każe uruchomić w żywym biegu każdy check z pozycją `live-only` albo `gap` i każdy najwyżej raz. Pozycje `check-browserhost-e2e` są `live-only`, a `e2e` uruchamia `tracer`, `reconnect`, `errors`, `adopt` i `restart` jako fazy (każda do 15 min), więc te pięć checków pobiegnie dwa razy: raz osobno i raz w fazie `e2e`. Decyzja (pominąć `e2e`, pominąć pięć checków albo inna) należy do skryptu żywego biegu, nie do epiki mapy.
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
 status: open
+Update 2026-12-13 (auto), Amelia (ticket 6.6), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): decyzja skryptu: pięć checków browserhosta i `check-browserhost-e2e` to osobne wywołania (reguła AD-22 „Jeden bieg na wywołanie”: tożsamość wywołania to tekst `run`), bez kodu specjalnego; `-ShowPlan` ma je jako osobne wiersze `PLAN RUN`. Duplikat (fazy `e2e` biegną drugi raz) zostaje przyjęty na pierwsze biegi; czas zmierzy pierwszy żywy bieg (wpis 8, `run.jsonl`). Status `open`. Commit 734b2baacaca24c002f5ab9ec512437e00a8a99e.
 
 ### DW-433: Problem z bloku finally w check-browserhost-action, -errors, -reload i -restart daje kod 1 przy samych liniach STEP PASS.
 origin: 3.10 (kroki i mapa: check-native-tracer, -shell-long-title i -foreground-report), 2026-12-04 (auto), Plan 3.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4734,8 +4735,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: low
 reason: AD-22 każe uruchomić każdy check najwyżej raz na bieg, ze wszystkimi krokami. Ten check ma dwa tryby: przełączenia Netflix–Moonlight (bez parametru) i trzy awarie K, D, T (`-CrashRecovery`), a każdy bieg daje kroki drugiego trybu `NOT-APPLICABLE` bez powodu. Pozycje mają więc dwie wartości `run`. Decyzja (dwa biegi tego checku, połączenie wyników albo jeden tryb na bieg) należy do skryptu żywego biegu, nie do epiki mapy; zmiana checku na jeden bieg z oboma trybami zmienia to, co check robi (Boundaries epiki).
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
-status: open
+status: closed
 Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-22 („Jeden bieg na wywołanie”) rozstrzyga regułę: to samo wywołanie `run` biegnie najwyżej raz na bieg, a check z kilkoma trybami biegnie raz na każdy tryb z mapy; skrypt ocenia pozycję tylko z linii `STEP` wywołań z jej `run`. Dwie wartości `run` tego checku są więc zgodne z AD-22. Zostaje praca skryptu żywego biegu; status i właściciel bez zmian.
+Update 2026-12-13 (auto), Amelia (ticket 6.6), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięty. `tools/live-run.ps1` biegnie każde wywołanie `run` raz: `tools/check-audio-tiles.ps1` i `tools/check-audio-tiles.ps1 -CrashRecovery` to dwa wywołania, a pozycja ocenia się tylko z linii wywołań swojego `run`. Wynik: `tools/live-run.ps1 -SelfTest` (46 przypadków `CASE PASS` w 5.1 i w pwsh 7, w tym `break-rule-no-reason-is-red`, `break-rule-worst-of-list-is-red` i `break-rule-not-selected-is-red`), przypadki `plan-one-invocation-for-three-items`, `lines-of-another-invocation-are-skipped` i `run-once-for-three-items` (licznik wywołań fałszywego checku = 1). Commit 734b2baacaca24c002f5ab9ec512437e00a8a99e.
 
 ### DW-437: `check-netflix-preflight.ps1` w żywym biegu: bez `-NonInteractive` czeka na `Read-Host`, a z nim krok `sound` jest `NOT-APPLICABLE needs-person`, kod wyjścia 1.
 origin: 3.15 (kroki i mapa: check-netflix-preflight, -screens i -playback), 2026-12-05 (auto), Plan 3.15; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4744,7 +4746,8 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: low
 reason: pozycja `run` to check, jak go uruchamia osoba (pyta o odtwarzanie). Skrypt żywego biegu nie ma osoby: musi dodać `-NonInteractive`, a wtedy krok `sound` daje `NOT-APPLICABLE needs-person` i check kończy się kodem 1 (powód „operator did not confirm” zostaje, bo zmiana kodu wyjścia zmienia to, co check sprawdza). AD-22 mówi, że skrypt czyta tylko linie `STEP`, a kod wyjścia jest dla człowieka; skrypt żywego biegu musi to uwzględnić.
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
-status: open
+status: closed
+Update 2026-12-13 (auto), Amelia (ticket 6.6), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięty. Wiersz `tools/live-run.config.json` (`extraArguments`: `tools/check-netflix-preflight.ps1` → `-NonInteractive`) dodaje argument do wywołania; tożsamość wywołania zostaje tekstem z mapy. Wynik pozycji idzie tylko z linii `STEP`, kod wyjścia 1 checku nie jest czytany. Wynik: `tools/live-run.ps1 -SelfTest` (46 przypadków `CASE PASS` w 5.1 i w pwsh 7, w tym `break-rule-no-reason-is-red`, `break-rule-worst-of-list-is-red` i `break-rule-not-selected-is-red`), przypadki `extra-arguments-real-config-row-for-preflight`, `extra-argument-reaches-the-check` (fałszywy preflight dostaje `-NonInteractive`) i `exit-code-of-the-check-is-not-read` (`sound` = `not-applicable needs-person`, kod 1). `-ShowPlan` na prawdziwej mapie: `PLAN RUN tools/check-netflix-preflight.ps1 -NonInteractive`. Prawdziwy preflight pod skryptem: not-applicable, live checks off. Commit 734b2baacaca24c002f5ab9ec512437e00a8a99e.
 
 ### DW-439: Pole `excluded` mapy wyklucza cały numerowany krok `check-netflix-dpad`; podkrok i prefiks problemu (DW-373) nie mają pola w mapie.
 origin: 3.16 (kroki i mapa: check-netflix-dpad), 2026-12-05 (auto), Plan 3.16; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4781,8 +4784,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: low
 reason: AD-22 każe uruchomić każdy check najwyżej raz na bieg. Ten check ma trzy biegi: `-InjectHome` (`s10-shell-hung`, `s10-shell-top` bez człowieka; obce cele `NOT-APPLICABLE needs-person`), bez parametru (człowiek naciska Home po każdym sygnale; bez człowieka każde naciśnięcie czeka `-PressTimeoutSeconds` i daje FAIL `no action`) i `-Restore` (4 kroki `restore-*`). Skrypt żywego biegu musi wybrać `-InjectHome` i `-Restore` i nie może uruchomić biegu bez parametru bez człowieka; bieg z człowiekiem należy do L8. Ten sam kształt co DW-436.
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu)
-status: open
+status: closed
 Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-22 („Jeden bieg na wywołanie”): skrypt uruchamia `-InjectHome` i `-Restore` raz każde; wywołania, którego wszystkie pozycje mają `needsPerson` (bieg bez parametru), nie uruchamia, bo należy do L8. Zostaje praca skryptu żywego biegu; status i właściciel bez zmian.
+Update 2026-12-13 (auto), Amelia (ticket 6.6), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięty. Wywołanie, którego wszystkie pozycje mają `needsPerson` (`tools/check-home-s10.ps1` bez parametru), nie biegnie: `-ShowPlan` na prawdziwej mapie daje `PLAN SKIP needs-person tools/check-home-s10.ps1`, a `-InjectHome` i `-Restore` biegną po razie (`PLAN RUN`). Pozycje `needsPerson` dostają `not-applicable needs-person`. Wynik: `tools/live-run.ps1 -SelfTest` (46 przypadków `CASE PASS` w 5.1 i w pwsh 7, w tym `break-rule-no-reason-is-red`, `break-rule-worst-of-list-is-red` i `break-rule-not-selected-is-red`), przypadki `needs-person-only-invocation-does-not-run`, `needs-person-only-invocation-does-not-start` (licznik 0), `needs-person-in-a-running-invocation`; `-ShowPlan`: `PLAN invocations=32 run=31 skip=1 bad=0`. Commit 734b2baacaca24c002f5ab9ec512437e00a8a99e.
 
 ### DW-442: Czytnik klas `Desktop` testu mapy czyta tylko nagłówek typu najwyższego poziomu: lista może różnić się od listy platformy testów.
 origin: 3.20 (pozycje desktop: i bijekcja w teście mapy), 2026-12-05 (auto), Plan 3.20; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4869,8 +4873,9 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: medium
 reason: Check ma trzy scenariusze (`-Target web`, `-Target foreground`, `-Target foreground -ForegroundApp moonlight`), a wszystkie 38 pozycji mapy ma `run` bez parametrów. Żywy bieg z tej wartości nie dojdzie do scenariuszy `foreground` i `foreground -ForegroundApp moonlight`. Ten sam kształt co DW-436 i DW-441. Dotyka też AD-22 („każdy check biegnie najwyżej raz na bieg, ze wszystkimi krokami”).
 owner: epic-zywy-bieg-raz-na-epike
-status: open
+status: closed
 Update 2026-12-06 (auto), Winston (architektura po epic-mapa-pokrycia), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-22 („Jeden bieg na wywołanie”, pole `run`): każdy scenariusz `-Target` dostaje w mapie swoją wartość `run`; pozycja kroku wspólnego dla kilku scenariuszy dostaje listę wywołań (seed: tablica tekstów w `run`, zmiana schematu i testu mapy) i ma wynik najgorszy z nich. Zostaje zmiana mapy, schematu i skryptu żywego biegu; status i właściciel bez zmian.
+Update 2026-12-13 (auto), Amelia (ticket 6.6), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięty (mapa i schemat zmienione wcześniej: pozycje mają osobne `run` na scenariusz, a `run` może być listą). Skrypt biegnie trzy wywołania `check-osk-netflix.ps1` (`-Target web`, `-Target foreground`, `-Target foreground -ForegroundApp moonlight`), a wynik pozycji z listą `run` to najgorszy z listy (`fail` > `could-not-run` > `not-applicable` > `pass`, przy remisie powód z pierwszego wywołania). Wynik: `tools/live-run.ps1 -SelfTest` (46 przypadków `CASE PASS` w 5.1 i w pwsh 7, w tym `break-rule-no-reason-is-red`, `break-rule-worst-of-list-is-red` i `break-rule-not-selected-is-red`), przypadki `worst-of-list`, `worst-of-list-order-of-results`, `worst-of-list-tie-keeps-the-first-reason`; `-ShowPlan` na prawdziwej mapie ma trzy wiersze `PLAN RUN tools/check-osk-netflix.ps1 ...`. Commit 734b2baacaca24c002f5ab9ec512437e00a8a99e.
 
 ### DW-450: Zatrzymanie z tekstem „not applicable” po porażce produktu daje kroki `NOT-APPLICABLE` bez powodu.
 origin: retro epic-mapa-pokrycia, 2026-12-05 (auto), Sofia (wpis z sekcji Action items; dawniej `DW-NEW-retro-2`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5334,4 +5339,14 @@ severity: medium
 evidence: krok `dotnet-test` pierwszego biegu bramki: `failed: MediaStation.Core.Tests.TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit`, `took 00:00:02.3490946`; 6438 z 6439 testów zielonych. Zmiana ticketu backlog-37 nie dotyka `TestWait*`. Test przechodzi w szybkiej pętli (168 testów, 0 czerwonych) i w drugim biegu bramki na tym samym kodzie (zob. status poniżej).
 reason: Test sprawdza zegar sztuczny, ale jego ostatnia asercja ogranicza czas ścienny do 2 s. Przy równoległych częściach self-testu bramki (3 naraz) i innych procesach na ALDER czas przekracza 2 s i bramka jest czerwona bez winy kodu. DW-485 opisuje tę granicę (low); ten wpis podnosi wagę do medium, bo czerwień zatrzymuje bramkę ticketu. Poprawka: usunąć asercję czasu ściennego albo użyć granicy straży (`HangGuard`) zamiast 2 s.
 owner: backlog
+status: open
+
+### DW-NEW-6.6-1: Pozycja `check-netflix-dpad#15` ma `run` bez `-EpisodePrompts`, więc pierwszy żywy bieg da jej `fail not-selected`.
+origin: Dev 6.6, 2026-12-13 (auto), Plan 6.6; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/coverage-map.json` (pozycja `check-netflix-dpad#15`, `run` `tools/check-netflix-dpad.ps1`), `tools/live-run/plan.ps1` (`Get-LiveRunStepVerdict`, powód `not-selected`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-plan-wywoan-run-i-ocena-pozycji-z-linii-step-je-plan.md` (I/O Matrix, wiersz „Krok 15 dpad bez `-EpisodePrompts`”)
+severity: medium
+evidence: przypadek `dpad-step-15-without-episode-prompts` w `tools/live-run.ps1 -SelfTest`: `STEP 15 NOT-APPLICABLE not-selected` w wywołaniu `tools/check-netflix-dpad.ps1` daje `fail not-selected`; przypadek `dpad-step-15-with-episode-prompts`: wywołanie z `-EpisodePrompts -IntroEpisodeId 1` w `run` daje `pass`. Commit 734b2baacaca24c002f5ab9ec512437e00a8a99e.
+reason: krok 15 `check-netflix-dpad.ps1` biegnie tylko z `-EpisodePrompts` (każdy bieg przesuwa pozycję o ok. 22 s) i bez niego drukuje `STEP 15 NOT-APPLICABLE not-selected`. Pozycja `check-netflix-dpad#15` ma `run` bez tego parametru, więc zgodnie z AD-22 („Krok trybu, który nie biegnie”) skrypt ocenia ją jako `fail not-selected` (błąd mapy, bez ponowienia): pierwszy żywy bieg z `live_run = true` da czerwoną pozycję. Naprawa jest w mapie: osobne `run` z `-EpisodePrompts -IntroEpisodeId <n>` dla pozycji `#15` albo `needsPerson`. Ten sam typ ryzyka mają przełączniki z AD-22, gdy check drukuje ich kroki jako `not-selected` w wywołaniu z mapy: `-SkipShellTop` i `-Targets` w `check-home-s10`, `-Phases` w `check-browserhost-e2e`, `-NetflixStandIn` i `-MoonlightStandIn` w `check-audio-tiles`.
+owner: epic-zywy-bieg-raz-na-epike (przed `live_run = true`)
 status: open

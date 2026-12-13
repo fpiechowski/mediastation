@@ -3,7 +3,7 @@ title: 'Skrypt biegu: plan wywołań run i ocena pozycji z linii STEP (jedno wyw
 type: feature
 ticket: '6'
 created: '2026-12-13'
-status: ready-for-dev
+status: in-progress
 baseline_revision: '3c34d3a88e0bb1812c666d50d98b2a3670bce520'
 route: full
 route_source: pinned
@@ -16,7 +16,14 @@ followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-6.6-1: pozycja check-netflix-dpad#15 ma run bez -EpisodePrompts, więc pierwszy żywy bieg da jej fail not-selected (naprawa w mapie, przed live_run = true).
+    evidence: |-
+      Przypadki dpad-step-15-without-episode-prompts i dpad-step-15-with-episode-prompts w tools/live-run.ps1 -SelfTest: STEP 15 NOT-APPLICABLE not-selected w wywołaniu z mapy daje fail not-selected, a wywołanie z -EpisodePrompts -IntroEpisodeId 1 w run daje pass. Wpis w deferred-work.md.
+    location: >-
+      tools/coverage-map.json (check-netflix-dpad#15), tools/live-run/plan.ps1
+    severity: medium
 ---
 
 <intent-contract>
@@ -95,13 +102,13 @@ Wywołanie = tekst `run` z mapy (tożsamość wywołania, porównanie porządkow
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/live-run.config.json` -- nowy: `{ "schemaVersion": 1, "extraArguments": [ { "script": "tools/check-netflix-preflight.ps1", "add": [ "-NonInteractive" ] } ] }` (DW-437). Wpis 11 dopisze sekcje maszyn (AD-21, „Config maszyny”); ten wpis nie dodaje żadnej.
-- [ ] `tools/live-run/plan.ps1` -- nowy plik czystych funkcji (strażnik dot-source): `ConvertTo-LiveRunInvocation` (AST `Parser.ParseInput`: jedna komenda, pierwszy element to ścieżka `tools/...ps1`, reszta to `CommandParameterAst` albo stałe; inaczej problem → `bad-run`), `Get-LiveRunPlan -Items -ExtraArguments` (wywołania w kolejności mapy, pozycje każdego, `Runs`/`SkipReason`, argumenty z dodatkami; pomija `desktop:*`), `Get-LiveRunStepVerdict -Lines -Step -InItemRun` (wynik jednego wywołania dla jednego kroku), `Get-LiveRunWorst`, `Get-LiveRunItemResults -Items -Plan -Output` (wynik, powód, `mapStatus`, dowód: tekst wywołania i linia). Reguły według I/O Matrix i Design Notes; zmienna `$script:LiveRunBrokenRule` wyłącza jedną regułę (`no-reason`, `worst-of-list`, `not-selected`) tylko dla przypadków ujemnych -- jeden plik reguł, czytany przez skrypt i self-test.
-- [ ] `tools/live-run.ps1` -- skrypt: `param([switch]$SelfTest, [switch]$ShowPlan, [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected')][string]$BreakRule = '', [string]$MapPath, [string]$ConfigPath, [string]$Root)`; import modułu jak inne checki; dot-source `live-run/plan.ps1`; `Invoke-LiveRunPlan -Plan -Root -Invoker` (szew: domyślnie dziecko tej samej edycji `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File <Root>\<script> <args>`, wyjście 2>&1 jako linie; każde wywołanie z `Runs` raz). Domyślnie `-Root` to folder nad `$PSScriptRoot`, `-MapPath` to `<Root>\tools\coverage-map.json`, `-ConfigPath` to `<Root>\tools\live-run.config.json`. `-ShowPlan`: czyta mapę i config, drukuje jedną linię na wywołanie w kolejności planu: `PLAN RUN <ścieżka skryptu> <argumenty z dodatkami>` / `PLAN SKIP needs-person <run>` / `PLAN BAD-RUN <run>` i `PLAN invocations=<n> run=<a> skip=<b> bad=<c>`, nic nie uruchamia, kod 0. Bez przełączników: linia `live-run: the live run is built by entry 17; use -SelfTest or -ShowPlan`, kod 2. Pomoc (`<# .SYNOPSIS ... #>`) po angielsku, z AD-21/AD-22 i granicami wpisów 7, 8, 11-17.
-- [ ] `tools/live-run.ps1` (`-SelfTest`) -- przypadki z I/O Matrix na fałszywej mapie, fałszywym configu i fałszywych checkach w folderze tymczasowym (`<tmp>\tools\check-fake-*.ps1`, każdy dopisuje swoje argumenty do pliku licznika w `<tmp>` i drukuje linie zależne od argumentów), linie `CASE` przez `Write-CaseResult`, `SELFTEST PASS|FAIL: <n> cases`, kod 0/1. Przypadek preflight czyta wiersz z prawdziwego `tools/live-run.config.json`. Przypadki ujemne reguł: self-test (bez `-BreakRule`) uruchamia siebie jako dziecko z każdym `-BreakRule` i wymaga kodu 1 od każdego (`break-rule-<name>-is-red`); dziecko z `-BreakRule` nie uruchamia tych przypadków. Przypadki `-ShowPlan` na fałszywej mapie (liczby, kod 0, licznik 0) i bez przełączników (kod 2, licznik 0). Folder tymczasowy usunięty w `finally`.
-- [ ] `tools/run-all-check-selftests.ps1` -- `Get-SelfTestChecks`: po plikach `check-*` nazwana pozycja `live-run.ps1` (ta sama reguła AST); plik bez przełącznika daje problem: linia `FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter`, kod 1 przy biegu i przy `-List`. Brak pliku: nic. Nagłówek i komentarz.
-- [ ] `tools/check-checks-module.ps1` -- przypadki `selftest-runner-named-live-run` (fikstura z `check-a.ps1` i `live-run.ps1` z przełącznikiem: `-List` = `check-a,live-run`, bieg `PASS live-run [5.1]` i `[7]`, kod 0) i `selftest-runner-named-live-run-no-switch` (kod 1 przy biegu i `-List`, linia `FAIL live-run`); `live-run` w `$mustList`. Opis przypadków w nagłówku (`:36`).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Update z wynikiem (SHA, przypadki self-testu) w DW-432 (decyzja: osobne wywołania, duplikat przyjęty na pierwsze biegi, czas zmierzy pierwszy bieg; `status: open`), DW-436, DW-441, DW-449 (`status: closed`, po wpisach 5 i 6), DW-437 (`-NonInteractive` z configu, wynik tylko z linii; `status: closed`). Nowy wpis `### DW-NEW-6.6-1: Pozycja check-netflix-dpad#15 ma run bez -EpisodePrompts, więc pierwszy żywy bieg da jej fail not-selected.` (severity medium, owner epic-zywy-bieg-raz-na-epike, przed `live_run = true`; naprawa w mapie: osobne `run` z `-EpisodePrompts -IntroEpisodeId <n>` albo `needsPerson`; ten sam typ ryzyka dla przełączników z AD-22: `-SkipShellTop`/`-Targets` `check-home-s10`, `-Phases` `check-browserhost-e2e`, `-NetflixStandIn`/`-MoonlightStandIn` `check-audio-tiles`, gdy check drukuje ich kroki jako `not-selected` w wywołaniu z mapy) i ten sam placeholder w `deferred` planu.
+- [x] `tools/live-run.config.json` -- nowy: `{ "schemaVersion": 1, "extraArguments": [ { "script": "tools/check-netflix-preflight.ps1", "add": [ "-NonInteractive" ] } ] }` (DW-437). Wpis 11 dopisze sekcje maszyn (AD-21, „Config maszyny”); ten wpis nie dodaje żadnej.
+- [x] `tools/live-run/plan.ps1` -- nowy plik czystych funkcji (strażnik dot-source): `ConvertTo-LiveRunInvocation` (AST `Parser.ParseInput`: jedna komenda, pierwszy element to ścieżka `tools/...ps1`, reszta to `CommandParameterAst` albo stałe; inaczej problem → `bad-run`), `Get-LiveRunPlan -Items -ExtraArguments` (wywołania w kolejności mapy, pozycje każdego, `Runs`/`SkipReason`, argumenty z dodatkami; pomija `desktop:*`), `Get-LiveRunStepVerdict -Lines -Step -InItemRun` (wynik jednego wywołania dla jednego kroku), `Get-LiveRunWorst`, `Get-LiveRunItemResults -Items -Plan -Output` (wynik, powód, `mapStatus`, dowód: tekst wywołania i linia). Reguły według I/O Matrix i Design Notes; zmienna `$script:LiveRunBrokenRule` wyłącza jedną regułę (`no-reason`, `worst-of-list`, `not-selected`) tylko dla przypadków ujemnych -- jeden plik reguł, czytany przez skrypt i self-test.
+- [x] `tools/live-run.ps1` -- skrypt: `param([switch]$SelfTest, [switch]$ShowPlan, [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected')][string]$BreakRule = '', [string]$MapPath, [string]$ConfigPath, [string]$Root)`; import modułu jak inne checki; dot-source `live-run/plan.ps1`; `Invoke-LiveRunPlan -Plan -Root -Invoker` (szew: domyślnie dziecko tej samej edycji `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File <Root>\<script> <args>`, wyjście 2>&1 jako linie; każde wywołanie z `Runs` raz). Domyślnie `-Root` to folder nad `$PSScriptRoot`, `-MapPath` to `<Root>\tools\coverage-map.json`, `-ConfigPath` to `<Root>\tools\live-run.config.json`. `-ShowPlan`: czyta mapę i config, drukuje jedną linię na wywołanie w kolejności planu: `PLAN RUN <ścieżka skryptu> <argumenty z dodatkami>` / `PLAN SKIP needs-person <run>` / `PLAN BAD-RUN <run>` i `PLAN invocations=<n> run=<a> skip=<b> bad=<c>`, nic nie uruchamia, kod 0. Bez przełączników: linia `live-run: the live run is built by entry 17; use -SelfTest or -ShowPlan`, kod 2. Pomoc (`<# .SYNOPSIS ... #>`) po angielsku, z AD-21/AD-22 i granicami wpisów 7, 8, 11-17.
+- [x] `tools/live-run.ps1` (`-SelfTest`) -- przypadki z I/O Matrix na fałszywej mapie, fałszywym configu i fałszywych checkach w folderze tymczasowym (`<tmp>\tools\check-fake-*.ps1`, każdy dopisuje swoje argumenty do pliku licznika w `<tmp>` i drukuje linie zależne od argumentów), linie `CASE` przez `Write-CaseResult`, `SELFTEST PASS|FAIL: <n> cases`, kod 0/1. Przypadek preflight czyta wiersz z prawdziwego `tools/live-run.config.json`. Przypadki ujemne reguł: self-test (bez `-BreakRule`) uruchamia siebie jako dziecko z każdym `-BreakRule` i wymaga kodu 1 od każdego (`break-rule-<name>-is-red`); dziecko z `-BreakRule` nie uruchamia tych przypadków. Przypadki `-ShowPlan` na fałszywej mapie (liczby, kod 0, licznik 0) i bez przełączników (kod 2, licznik 0). Folder tymczasowy usunięty w `finally`.
+- [x] `tools/run-all-check-selftests.ps1` -- `Get-SelfTestChecks`: po plikach `check-*` nazwana pozycja `live-run.ps1` (ta sama reguła AST); plik bez przełącznika daje problem: linia `FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter`, kod 1 przy biegu i przy `-List`. Brak pliku: nic. Nagłówek i komentarz.
+- [x] `tools/check-checks-module.ps1` -- przypadki `selftest-runner-named-live-run` (fikstura z `check-a.ps1` i `live-run.ps1` z przełącznikiem: `-List` = `check-a,live-run`, bieg `PASS live-run [5.1]` i `[7]`, kod 0) i `selftest-runner-named-live-run-no-switch` (kod 1 przy biegu i `-List`, linia `FAIL live-run`); `live-run` w `$mustList`. Opis przypadków w nagłówku (`:36`).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Update z wynikiem (SHA, przypadki self-testu) w DW-432 (decyzja: osobne wywołania, duplikat przyjęty na pierwsze biegi, czas zmierzy pierwszy bieg; `status: open`), DW-436, DW-441, DW-449 (`status: closed`, po wpisach 5 i 6), DW-437 (`-NonInteractive` z configu, wynik tylko z linii; `status: closed`). Nowy wpis `### DW-NEW-6.6-1: Pozycja check-netflix-dpad#15 ma run bez -EpisodePrompts, więc pierwszy żywy bieg da jej fail not-selected.` (severity medium, owner epic-zywy-bieg-raz-na-epike, przed `live_run = true`; naprawa w mapie: osobne `run` z `-EpisodePrompts -IntroEpisodeId <n>` albo `needsPerson`; ten sam typ ryzyka dla przełączników z AD-22: `-SkipShellTop`/`-Targets` `check-home-s10`, `-Phases` `check-browserhost-e2e`, `-NetflixStandIn`/`-MoonlightStandIn` `check-audio-tiles`, gdy check drukuje ich kroki jako `not-selected` w wywołaniu z mapy) i ten sam placeholder w `deferred` planu.
 
 **Acceptance Criteria:**
 - Given gałąź ze zmianą, when `tools/run-all-check-selftests.ps1 -List` biegnie na prawdziwym `tools/`, then lista zawiera `live-run`, a bieg runnera ma wiersze `PASS live-run [5.1]` i `PASS live-run [7]`.
@@ -113,6 +120,24 @@ Wywołanie = tekst `run` z mapy (tożsamość wywołania, porównanie porządkow
 
 ## Implementation Notes
 
+Dev 6.6 (bmad-build-auto, trasa `full`), 2026-12-13, ALDER (B760 Pro RS/D4, Windows 11 Home), baza `3c34d3a88e0bb1812c666d50d98b2a3670bce520`. Live checks off, verification stage off.
+
+**Pliki:**
+- `tools/live-run/plan.ps1` -- nowy, czyste funkcje (strażnik dot-source): `ConvertTo-LiveRunInvocation` (AST: jedna komenda, ścieżka `tools/<nazwa>.ps1`, stałe argumenty bez białych znaków i cudzysłowów; inaczej problem), `Get-LiveRunPlan`, `Get-LiveRunStepVerdict`, `Get-LiveRunWorst`, `Get-LiveRunItemResults`; `$script:LiveRunBrokenRule` wyłącza jedną regułę tylko dla przypadków ujemnych.
+- `tools/live-run.ps1` -- nowy: `-SelfTest` (46 przypadków), `-ShowPlan`, `-BreakRule`, `Invoke-LiveRunPlan` (szew `-Invoker`, domyślnie dziecko tej samej edycji), bez przełączników: kod 2.
+- `tools/live-run.config.json` -- nowy, jeden wiersz: `-NonInteractive` dla `tools/check-netflix-preflight.ps1`.
+- `tools/run-all-check-selftests.ps1` -- `Get-SelfTestChecks` bierze po checkach plik `live-run.ps1` po nazwie (ta sama reguła AST, wspólna funkcja `Test-HasSelfTestSwitch`); `Get-SelfTestProblems`: plik bez przełącznika to linia `FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter`, `SELFTESTS FAIL` i kod 1, także z `-List`. Nagłówek dopisany.
+- `tools/check-checks-module.ps1` -- przypadki `selftest-runner-named-live-run` i `selftest-runner-named-live-run-no-switch`, `live-run` w `$mustList`, opis w nagłówku.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Update w DW-432 (`open`), DW-436, DW-437, DW-441, DW-449 (`closed`) i nowy wpis `DW-NEW-6.6-1`.
+
+**Decyzje (auto), 2026-12-13:**
+- `Get-StepFieldProblems` (nazwany w planie) nie jest eksportowany z modułu, a reguła `module-calls-exported` zabrania skryptom wołać nieeksportowanych funkcji. Skrypt woła więc eksportowane `Get-StepLineProblems -Lines @(<linia>) -Steps @(<krok>)`; pusty powód przy `NOT-APPLICABLE` i `COULD-NOT-RUN` skrypt rozpoznaje sam przed tym wywołaniem (to `fail no-reason`, nie `bad-step-line`), bo `Get-StepLineProblems` czyta tryb z modułu. Lista powodów i para „powód → wynik” zostają tylko w module; moduł bez zmian.
+- Linia kroku jest przypisana do kroku po drugim polu (`^STEP ([^ ]+)`); linia `STEP`, której nie da się przypisać do żadnego kroku, nie wpływa na pozycje.
+- Do planu wchodzi tylko pozycja `live-only` (pozycja `covered` z `run` jest oceniana, gdy jej wywołanie jest w planie dzięki pozycji `live-only`).
+- `-ShowPlan` na prawdziwej mapie: `PLAN invocations=32 run=31 skip=1 bad=0`; to samo co liczby planu.
+- Argument z `run`, który ma białe znaki albo cudzysłów, albo jest listą (`a,b`), albo zmienną, to `bad-run` (bezpieczny kierunek; prawdziwa mapa ma 0 takich).
+
+**Zdanie dla Winstona (Open handoffu):** plan dodaje dwa wyniki pozycji poza AD-22: `bad-step-line` i `bad-run` (oba `fail`, bez ponowienia), obok `no-step-line` i `no-reason`.
 ## Plan Change Log
 
 ## Review Triage Log
