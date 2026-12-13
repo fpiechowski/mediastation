@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "extraArguments": [
+    { "script": "tools/check-netflix-preflight.ps1", "add": [ "-NonInteractive" ] }
+  ]
+}
