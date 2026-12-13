@@ -203,6 +203,7 @@ public class ReleaseWorkflowTests
     [InlineData("gate-after-package")]
     [InlineData("gate-before-node")]
     [InlineData("publish-not-last")]
+    [InlineData("check-without-manual")]
     [InlineData("script-without-desktop-filter")]
     [InlineData("no-origin-step")]
     [InlineData("origin-after-gate")]
@@ -637,6 +638,7 @@ public class ReleaseWorkflowTests
         "gate-continue-on-error" => (Replace(workflow, "      - name: Run the gate\n", "      - name: Run the gate\n        continue-on-error: true\n"), script),
         "gate-after-package" => (Replace(Replace(workflow, GateStep, string.Empty), "      - name: Check the package\n", GateStep + "      - name: Check the package\n"), script),
         "gate-before-node" => (Replace(Replace(workflow, GateStep, string.Empty), "      - name: Set up Node\n", GateStep + "      - name: Set up Node\n"), script),
+        "check-without-manual" => (Replace(workflow, "win-x64.zip\" -Manual", "win-x64.zip\""), script),
         "publish-not-last" => (workflow.TrimEnd() + "\n\n      - name: After the publish\n        run: Write-Host done\n", script),
         "script-without-desktop-filter" => (workflow, BreakDotnetTestFilter(script)),
         "no-origin-step" => (Replace(workflow, OriginStep, string.Empty), script),
@@ -697,6 +699,7 @@ public class ReleaseWorkflowTests
         "gate-after-package" => [("Order", "gate must come before the package")],
         "gate-before-node" => [("Order", "setup Node must come before the gate")],
         "publish-not-last" => [("Order", "publish must be the last step")],
+        "check-without-manual" => [("Order", "the real check with -Zip must pass -Manual")],
         "script-without-desktop-filter" => [("Gate", "Category!=Desktop")],
         "no-origin-step" => [("Origin", "merge-base --is-ancestor")],
         "origin-after-gate" => [("Order", "tag branch check must come")],
@@ -867,6 +870,19 @@ public class ReleaseWorkflowTests
         if (selfTest < 0 || selfTest > checkRun.IndexOf("-Zip", StringComparison.Ordinal))
         {
             problems.Add("the check step must run check-release-package.ps1 -SelfTest before the real check with -Zip");
+        }
+
+        // Ticket 6.13 (AD-21): a live check refuses outside tools/live-run.ps1, and a tag build is not under it. The tag is pushed by the user (AGENTS.md), so
+        // the real check is a person's run and passes -Manual, on the same line as -Zip.
+        var zipAt = checkRun.IndexOf("-Zip", StringComparison.Ordinal);
+        if (zipAt >= 0)
+        {
+            var lineEnd = checkRun.IndexOfAny(new[] { '\r', '\n' }, zipAt);
+            var zipLine = lineEnd < 0 ? checkRun[zipAt..] : checkRun[zipAt..lineEnd];
+            if (!zipLine.Contains("-Manual", StringComparison.Ordinal))
+            {
+                problems.Add("the real check with -Zip must pass -Manual (AD-21: CI is not under tools/live-run.ps1)");
+            }
         }
 
         return problems;

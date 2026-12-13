@@ -95,6 +95,10 @@
 .PARAMETER SelfTest
     Runs the verdict functions on fabricated entries and sessions and exits; starts nothing. Prints one `CASE PASS <case>` or `CASE FAIL <case>` line for each case.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-audio-tiles.ps1
 
@@ -117,7 +121,8 @@ param(
     [ValidateRange(10, 120)][int]$HelloSeconds = 45,
     [ValidateRange(10, 300)][int]$CardsSeconds = 60,
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -126,6 +131,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 Set-ChecksPSModulePath
 
 $Steps = @('install', 'start', 'home', 'moonlight', 'web', 'end', 'K', 'D', 'T', 'isolation')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one and the reason of a result that has one, the steps that began,
 # the steps of a pass part that had a problem or ended, the open pass part, and the steps of the mode that is not run (NOT-APPLICABLE).
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)

@@ -213,7 +213,7 @@ It runs on a Windows runner, in this order:
    the partial log of a step that still runs, and the report) as the artifact `gate-logs-release-<attempt>`, kept for 7 days
    (`actions/upload-artifact`, `if: failure() || cancelled()`). On the runner the folder is `runner.temp/mediastation-gate/release`.
 5. Builds the package with `tools/package.ps1 -Version <version> -OutDir artifacts`.
-6. Checks the package with `tools/check-release-package.ps1`.
+6. Checks the package with `tools/check-release-package.ps1 -Manual`. A live check refuses to run outside `tools/live-run.ps1` unless a person passes `-Manual` (AD-21), and a tag build is a person's run: the user pushes the tag.
 7. Publishes the release with `gh release create <tag> --verify-tag --title "MediaStation <version>" --generate-notes`, with two assets.
    `--verify-tag` stops the step when the tag is not on the remote. A version without a suffix also gets `--latest`. A version with a
    suffix gets `--prerelease` and no `--latest`.
@@ -242,7 +242,7 @@ The workflow and every local check use the same script:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/package.ps1 -Version 0.0.0-test.1 -OutDir $env:TEMP\pkg
-powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-release-package.ps1 -Version 0.0.0-test.1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-release-package.ps1 -Version 0.0.0-test.1 -Manual
 ```
 
 `package.ps1` first restores `tests/MediaStation.Core.Tests`, because `dotnet publish` builds that project (the schema export of the

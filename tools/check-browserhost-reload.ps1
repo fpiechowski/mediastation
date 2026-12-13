@@ -41,6 +41,10 @@
     new problem (with no other problem in the run the verdict is `undecided`, exit 2). A run that ends early prints the lines it lacks: the step at work gets FAIL (after `run aborted`), and so does each other step (no reason is known). A run that could not run prints a line for each step before the `VERDICT could not run` line (COULD-NOT-RUN with the reason `lock` while foreground.lock is held, `busy` when MediaStation or a port is in use, else FAIL). The check has no `-SelfTest` (it is on the LiveOnly list of CheckInventoryTests). tools/coverage-map.json has an
     item for each step.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-reload.ps1
 #>
@@ -50,7 +54,8 @@ param(
     [ValidateRange(10, 120)][int]$HelloSeconds = 45,
     [ValidateRange(1, 3)][int]$SwapAttempts = 3,
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
-    [string]$EvidenceDir = ''
+    [string]$EvidenceDir = '',
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,6 +63,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
 $Steps = @('1', '2', '3', 'log')
+if (-not (Test-UnderRunner -Steps $Steps -Manual:$Manual)) { exit 2 }
 
 # Started from PowerShell 7, Windows PowerShell inherits a PSModulePath without its own modules (NetTCPIP).
 $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'

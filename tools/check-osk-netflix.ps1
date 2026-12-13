@@ -210,6 +210,10 @@
     is fixed by ticket 13.14); the mechanism stays for a later entry.
     With -StrictKnownRed each of them is a problem like any other, so the run goes red until the product is fixed.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-osk-netflix.ps1
 
@@ -230,7 +234,8 @@ param(
     [ValidateSet('web', 'foreground')][string]$Target = 'web',
     [ValidateSet('notepad', 'moonlight')][string]$ForegroundApp = 'notepad',
     [switch]$SelfTest,
-    [switch]$StrictKnownRed
+    [switch]$StrictKnownRed,
+    [switch]$Manual
 )
 
 # Ticket 11.17: -SelfTest runs the test scripts of this check (the log entries and the pure decisions of its steps, the key breakdown) in child processes and
@@ -259,6 +264,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 # -Target foreground, and -Target foreground -ForegroundApp moonlight); the steps of the scenarios that do not run are NOT-APPLICABLE.
 # tools/coverage-map.json has an item for each step here (tools/test-coverage-map.ps1).
 $Steps = @('setup', '1', '1b', '2', '3', '4', '4b', '4c', '5', '5b', '6', '6b', '6c', '6d', '7', 'cleanup', 'end', 'F-setup', 'F1', 'F2', 'F3', 'F3v', 'F3p', 'F4', 'F5', 'F6', 'F-end', 'M-setup', 'M1', 'M2a', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M-cleanup', 'M-end')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 $OskScenario = if ($Target -eq 'foreground') { if ($ForegroundApp -eq 'moonlight') { 'moonlight' } else { 'foreground' } } else { 'web' }
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 

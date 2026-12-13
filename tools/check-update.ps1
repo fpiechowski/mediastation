@@ -83,6 +83,10 @@
 .PARAMETER EvidenceDir
     Evidence folder (default: <LogsDir>\update-evidence-<ts>).
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-update.ps1
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-update.ps1 -SelfTest
@@ -94,7 +98,8 @@ param(
     [ValidateRange(0, 1440)][int]$LockWaitMinutes = 30,
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
     [string]$LockPath = (Join-Path $env:LOCALAPPDATA 'MediaStation\pause-measure\foreground.lock'),
-    [string]$EvidenceDir = ''
+    [string]$EvidenceDir = '',
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -102,6 +107,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 Set-ChecksPSModulePath
 
 $Steps = @('0', '1', '2', '3', 'A', 'B', 'C', 'R', 'S', 'D', 'G', 'Z')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that ended (PASS or FAIL), the steps that began, and the steps that do not apply.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 $stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
@@ -793,7 +799,7 @@ function Invoke-SelfTest {
             $savedPreference = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
             try {
-                $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -LockPath $lockFile -LockWaitMinutes 0 -LogsDir (Join-Path $lockWork 'logs') -EvidenceDir (Join-Path $lockWork 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+                $childOut = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Manual -LockPath $lockFile -LockWaitMinutes 0 -LogsDir (Join-Path $lockWork 'logs') -EvidenceDir (Join-Path $lockWork 'evidence') 2>&1 | ForEach-Object { [string]$_ })
                 $childCode = $LASTEXITCODE
             }
             finally { $ErrorActionPreference = $savedPreference }

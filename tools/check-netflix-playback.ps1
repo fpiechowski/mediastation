@@ -47,6 +47,10 @@
     tools/coverage-map.json has an item for each step.
     The check has no -SelfTest (it is on the LiveOnly list of CheckInventoryTests).
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-netflix-playback.ps1
 #>
@@ -60,7 +64,8 @@ param(
     [ValidateRange(10, 300)][int]$CardsSeconds = 60,
     [ValidateRange(10, 120)][int]$FactSeconds = 30,
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
-    [string]$EvidenceDir = ''
+    [string]$EvidenceDir = '',
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -70,6 +75,7 @@ $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Ma
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 $Steps = @('1', '2', '3', '4', '5', '6', 'cleanup')
+if (-not (Test-UnderRunner -Steps $Steps -Manual:$Manual)) { exit 2 }
 
 $AppId = 'netflix-playback-check'
 $Service = 'netflix'

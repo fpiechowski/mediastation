@@ -3,6 +3,8 @@
 // send untrusted ones, and the rule for the position to come back to (DW-180). Not product code. A probe never touches
 // `profiles\netflix`: it works on a copy without caches in a temp folder, on a port outside AD-11, over the raw CDP client of `cdp.mjs` in the
 // mode `account-manual`: no `Runtime.enable` and no `Input.*` (the rule in `Cdp.send`, AD-1, AD-19).
+// A probe on the account refuses to run outside `tools/live-run.ps1` (ticket 6.13, AD-21): `runnerRefusal` gives `not-under-runner` when
+// MS_FOREGROUND_LOCK_OWNER is not set, unless a person passes `--manual`. An agent does not pass `--manual`.
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -198,8 +200,8 @@ export function profileHeld(dir) {
 // The pid in MS_FOREGROUND_LOCK_OWNER (6.12, AD-21): the live-run script sets it for the checks it runs, so a lock that names the script
 // is its own and not a reason to wait. Only a positive int32 without spaces counts (`^[1-9][0-9]{0,9}$`, at most 2147483647); any other
 // value is as good as none. The same rule is in `Get-ForegroundLockEnvOwner` of MediaStation.Checks.psm1. Read at the time of the call.
-export function lockOwnerEnv() {
-  const value = process.env.MS_FOREGROUND_LOCK_OWNER;
+export function lockOwnerEnv(env = process.env) {
+  const value = env.MS_FOREGROUND_LOCK_OWNER;
   if (typeof value !== 'string' || !/^[1-9][0-9]{0,9}$/.test(value)) return 0;
   const owner = Number(value);
   return owner <= 2147483647 ? owner : 0;
@@ -228,6 +230,15 @@ export function lockHolder(path = lockPath) {
   }
 }
 
+// AD-21 (only through the script, ticket 6.13): `null` when a probe on the account may run, else `'not-under-runner'`. It may run when
+// MS_FOREGROUND_LOCK_OWNER holds a pid (`tools/live-run.ps1` sets it for what it runs; the rule of the value is `lockOwnerEnv`, so the liveness of
+// the pid does not matter) or when a person passes `--manual`. A probe has no self-test mode. The same rule is in `Get-RunnerRefusal` of
+// MediaStation.Checks.psm1 (one table, `tools/fixtures/runner-refusal-cases.json`). `env` and `argv` are parameters for the test.
+export function runnerRefusal({ env = process.env, argv = process.argv } = {}) {
+  if (argv.includes('--manual')) return null;
+  return lockOwnerEnv(env) > 0 ? null : 'not-under-runner';
+}
+
 // An unreadable lock or one without a pid counts as held, so a probe that refuses on it refuses.
 export const lockHeld = (path = lockPath) => lockHolder(path) !== null;
 
@@ -236,8 +247,10 @@ export function refuse(reason) {
   process.exit(2);
 }
 
-// Code 2 with the reason when something blocks the probe: lock, MediaStation, Edge, source profile in use, the port answering.
+// Code 2 with the reason when something blocks the probe: no live-run script (AD-21), lock, MediaStation, Edge, source profile in use, the port answering.
 export async function refuseOnBlocks(port) {
+  const why = runnerRefusal();
+  if (why) refuse(why);
   if (lockHeld()) refuse('foreground.lock is held');
   if (powershell("@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count").stdout.trim() !== '0') refuse('MediaStation is running');
   if (!existsSync(EDGE)) refuse('msedge.exe not found');

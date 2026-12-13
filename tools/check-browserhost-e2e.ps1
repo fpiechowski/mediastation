@@ -84,6 +84,10 @@
 .PARAMETER KeepInstall
     Keeps the install copy under `%TEMP%` after the run.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-browserhost-e2e.ps1
 
@@ -100,7 +104,8 @@ param(
     [string]$Out = '',
     [switch]$KeepInstall,
     [switch]$SelfTest,
-    [string]$Fixture = ''
+    [string]$Fixture = '',
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -108,6 +113,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
 $Steps = @('tracer', 'reconnect', 'errors', 'adopt', 'restart', 'requirements', 'isolation')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
 
 $AllPhases = @('tracer', 'reconnect', 'errors', 'adopt', 'restart')
@@ -671,6 +677,7 @@ function Invoke-Phase {
     [void](New-Item -ItemType Directory -Path $dir -Force)
     $script = Join-Path $PSScriptRoot ("check-browserhost-{0}.ps1" -f $Phase)
     $childArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, '-MediaStation', $Exe, '-Service', $Service, '-EvidenceDir', $dir)
+    if ($Manual) { $childArgs += '-Manual' }
     if ($Phase -in @('tracer', 'reconnect')) { $childArgs += @('-AppId', $AppId, '-CdpPort', [string]$CdpPort) }
     if ($Phase -eq 'reconnect') { $childArgs += @('-ReconnectTimeoutSeconds', [string]$ReconnectTimeout) }
     # Every phase waits for foreground.lock (DW-143), 240 min by default; within the phase timeout instead, so a held lock ends the

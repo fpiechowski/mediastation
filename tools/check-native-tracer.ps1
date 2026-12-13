@@ -82,6 +82,10 @@
     with a missing MediaStation.exe: exit 2 and the `VERDICT could not run` line, and the `steps:` case, the seven `STEP FAIL` lines before that line. The child starts no application.
     Exit code 0 only when every case passes.
 
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-native-tracer.ps1
 #>
@@ -89,7 +93,8 @@ param(
     [string]$MediaStation = '',
     [string]$EvidenceDir = '',
     [ValidateRange(1, 1440)][int]$LockWaitMinutes = 240,
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -98,6 +103,7 @@ Set-ChecksPSModulePath
 
 # The steps of the live run, in order (AD-22): the run prints one STEP line for each, and tools/coverage-map.json has an item for each.
 $Steps = @('N1', 'N2', 'N3', 'N4', 'R1', 'R2', 'R3')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The facts of the run that Write-RunSteps reads: the count of problems when each step began, the steps that ran to their end, and the STEP lines printed.
 $stepMarks = [ordered]@{}
 $stepsDone = New-Object System.Collections.Generic.List[string]
@@ -417,7 +423,7 @@ function Invoke-SelfTest {
         [void](New-Item -ItemType Directory -Path $selfTemp -Force)
         $env:LOCALAPPDATA = $selfTemp
         $caseName = 'no MediaStation.exe'
-        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -MediaStation (Join-Path $selfTemp 'missing.exe') -EvidenceDir (Join-Path $selfTemp 'evidence') 2>&1 | ForEach-Object { [string]$_ })
+        $out = @(& $edition -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Manual -MediaStation (Join-Path $selfTemp 'missing.exe') -EvidenceDir (Join-Path $selfTemp 'evidence') 2>&1 | ForEach-Object { [string]$_ })
         $code = $LASTEXITCODE
         $verdicts = @($out | Where-Object { $_ -like 'VERDICT could not run: MediaStation.exe not found*' })
         Assert-Case $caseName ($code -eq 2 -and $verdicts.Count -eq 1) "exit $code, output [$($out -join ' | ')]"

@@ -17,6 +17,10 @@
     tools/coverage-map.json has an item for each step.
 
     Use -SelfTest for the regression matrix without touching the desktop. It prints one `CASE PASS <case>` or `CASE FAIL <case>` line for each case.
+
+.PARAMETER Manual
+    A person runs this live check by hand (AD-21). Without -Manual a live run (no -SelfTest) outside tools/live-run.ps1 (no MS_FOREGROUND_LOCK_OWNER) stops before its
+    first action: each step prints STEP <id> COULD-NOT-RUN not-under-runner and the check exits 2. An agent does not pass -Manual.
 #>
 param(
     [string]$LogsDir = (Join-Path $env:LOCALAPPDATA 'MediaStation\logs'),
@@ -24,7 +28,8 @@ param(
     [string]$LogPath = '',
     [switch]$PlaybackConfirmed,
     [switch]$NonInteractive,
-    [switch]$SelfTest
+    [switch]$SelfTest,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
@@ -34,6 +39,7 @@ $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Ma
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 
 $Steps = @('profile', 'attached', 'window', 'address', 'sound')
+if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }
 # The STEP lines that Write-PreflightSteps printed: a second line for the same step throws.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 

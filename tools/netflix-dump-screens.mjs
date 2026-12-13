@@ -10,13 +10,15 @@
 //
 // Czeka na `foreground.lock`. Odmawia (kod 2), gdy działa MediaStation, profil jest zajęty albo port CDP już odpowiada. Brak sesji albo `limit` to kod 2
 // z powodem, inny błąd to kod 1. Wynik: JSON na stdout, same nazwy kroków i liczby, bez tytułów, nazw profili i adresów.
-//   node tools/netflix-dump-screens.mjs
+// AD-21 (ticket 6.13): refuses (code 2, `not-under-runner`) outside `tools/live-run.ps1`, that is without MS_FOREGROUND_LOCK_OWNER, unless a person
+// passes `--manual`. An agent does not pass `--manual`.
+//   node tools/netflix-dump-screens.mjs [--manual]
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 // DW-213: the CDP client, the refusals, the lock rule and the profile checks are the ones of the other probes.
-import { BASE, EDGE, LIMIT_PATTERN, NotApplicable, VIDEO_WAIT_MS, dataRoot, lockHolder, powershell, profileHeld, profileProcessIds, read, sleep, sourceProfile, waitFor } from './netflix-probe-common.mjs';
+import { BASE, EDGE, LIMIT_PATTERN, NotApplicable, VIDEO_WAIT_MS, dataRoot, lockHolder, powershell, profileHeld, profileProcessIds, read, runnerRefusal, sleep, sourceProfile, waitFor } from './netflix-probe-common.mjs';
 import { Cdp } from './cdp.mjs';
 import { copyServiceProfile } from './service-profile.mjs';
 
@@ -169,6 +171,8 @@ async function capture(cdp, outDir, results) {
 
 // ── Warunki wejścia ─────────────────────────────────────────────────────────
 
+const refusal = runnerRefusal();
+if (refusal) refuse(refusal);
 const lockDeadline = Date.now() + LOCK_WAIT_MS;
 while (lockHolder()) {
   if (Date.now() >= lockDeadline) refuse('foreground.lock still held after 240 minutes');

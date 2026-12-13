@@ -990,7 +990,7 @@ function Invoke-EntryWithMissingExe([string]$Shell, [string[]]$EntryArgs) {
     $missing = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-no-such-app-' + [guid]::NewGuid().ToString('N') + '\MediaStation.exe')
     $outFile = Join-Path ([IO.Path]::GetTempPath()) ('check-run-entries-entry-' + [guid]::NewGuid().ToString('N') + '.out')
     $errFile = $outFile + '.err'
-    $argLine = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $PSScriptRoot 'check-osk-netflix.ps1') + '"')) + $EntryArgs + @('-MediaStation', ('"' + $missing + '"'))
+    $argLine = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $PSScriptRoot 'check-osk-netflix.ps1') + '"')) + $EntryArgs + @('-Manual', '-MediaStation', ('"' + $missing + '"'))
     try {
         $child = Start-Process -FilePath $Shell -ArgumentList $argLine -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError $errFile
         $null = $child.Handle

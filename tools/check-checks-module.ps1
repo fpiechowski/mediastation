@@ -56,6 +56,11 @@
         in tools/netflix-probe-common.test.mjs), foreground-lock-table, foreground-lock-table-mutation-is-red and foreground-lock-env-read.
         pid 4, whose StartTime this user cannot read
         (DW-138): held with startedAt now, dead (reused) with startedAt before the boot.
+      - Get-RunnerRefusal and Test-UnderRunner (ticket 6.13, AD-21): a live run outside tools/live-run.ps1 is COULD-NOT-RUN not-under-runner. The cases of
+        tools/fixtures/runner-refusal-cases.json (runner-refusal-<name>, the same table runs on runnerRefusal in tools/netflix-probe-common.test.mjs),
+        runner-refusal-table, runner-refusal-table-mutation-is-red, runner-refusal-env-read, runner-refusal-lines, three runner-refusal-child-* cases (a live check
+        as a child with no variable and no -Manual) and runner-refusal-child-with-owner-env; runner-gate-wiring (the AST rule: each live check calls Test-UnderRunner
+        right after $Steps) and runner-gate-wiring-rule (copies of one check with one mutation each).
       - Test-LockOwnerAlive with -StartSource, the seam of this self-test (DW-202): a source that gives no start time for a
         live pid is held ($true, AGENTS.md: an unknown start time is not a proof of reuse), a source with a start before
         the lock is held, one with a start after it is reused ($false), a dead pid is $false whatever the source says.
@@ -200,7 +205,7 @@ param([switch]$NoDesktop, [switch]$EdgeOnly)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Get-ForegroundLockEnvOwner', 'Set-ForegroundLockEnvOwner', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Select-SinglePageTarget', 'Get-CheckChildEnvironment', 'Start-CheckChildProcess', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepReasonResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask', 'Read-IdleMachineConfig', 'Get-IdleFacts', 'Get-IdleVerdict')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Get-ForegroundLockEnvOwner', 'Set-ForegroundLockEnvOwner', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Select-SinglePageTarget', 'Get-CheckChildEnvironment', 'Start-CheckChildProcess', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepReasonResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'Get-RunnerRefusal', 'Test-UnderRunner', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask', 'Read-IdleMachineConfig', 'Get-IdleFacts', 'Get-IdleVerdict')
 # Moved for the check-browserhost-* scripts only (ticket backlog-21). Not in $moved: the scripts of other epics define their own Get-ProfileProcesses, so the
 # rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
 $browserHostMoved = @('Get-ProfileProcesses')
@@ -1230,7 +1235,7 @@ $s10Log = Join-Path $s10Temp 's10.log'
 $savedLocalAppData = $env:LOCALAPPDATA
 try {
     $env:LOCALAPPDATA = $s10Temp
-    $s10Out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-home-s10.ps1') -InjectHome -Targets edge -LogsDir $s10Temp -Out $s10Log -MediaStation (Join-Path $s10Temp 'missing.exe') 2>&1 | ForEach-Object { [string]$_ })
+    $s10Out = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-home-s10.ps1') -Manual -InjectHome -Targets edge -LogsDir $s10Temp -Out $s10Log -MediaStation (Join-Path $s10Temp 'missing.exe') 2>&1 | ForEach-Object { [string]$_ })
     $s10Code = $LASTEXITCODE
 }
 finally { $env:LOCALAPPDATA = $savedLocalAppData }
@@ -2094,7 +2099,7 @@ try {
     # result of the two, and is refused with PASS and FAIL. The result of each reason is written out here, not read from the module.
     $listedReasons = [ordered]@{
         'limit' = 'COULD-NOT-RUN'; 'no-session' = 'COULD-NOT-RUN'; 'no-profile' = 'COULD-NOT-RUN'; 'lock' = 'COULD-NOT-RUN'; 'busy' = 'COULD-NOT-RUN'
-        'locked' = 'COULD-NOT-RUN'; 'user-returned' = 'COULD-NOT-RUN'; 'foreground-refused' = 'COULD-NOT-RUN'; 'no-build' = 'COULD-NOT-RUN'
+        'locked' = 'COULD-NOT-RUN'; 'user-returned' = 'COULD-NOT-RUN'; 'foreground-refused' = 'COULD-NOT-RUN'; 'no-build' = 'COULD-NOT-RUN'; 'not-under-runner' = 'COULD-NOT-RUN'
         'needs-person' = 'NOT-APPLICABLE'; 'not-selected' = 'NOT-APPLICABLE'; 'no-content' = 'NOT-APPLICABLE'
         'no-hardware:hdcp' = 'NOT-APPLICABLE'; 'no-hardware:moonlight-client' = 'NOT-APPLICABLE'; 'no-hardware:edge' = 'NOT-APPLICABLE'
     }
@@ -2317,7 +2322,7 @@ try {
     $tableWrong = New-Object System.Collections.Generic.List[string]
     $tableExpected = [ordered]@{
         'limit' = 'COULD-NOT-RUN'; 'no-session' = 'COULD-NOT-RUN'; 'no-profile' = 'COULD-NOT-RUN'; 'lock' = 'COULD-NOT-RUN'; 'busy' = 'COULD-NOT-RUN'
-        'locked' = 'COULD-NOT-RUN'; 'user-returned' = 'COULD-NOT-RUN'; 'foreground-refused' = 'COULD-NOT-RUN'; 'no-build' = 'COULD-NOT-RUN'
+        'locked' = 'COULD-NOT-RUN'; 'user-returned' = 'COULD-NOT-RUN'; 'foreground-refused' = 'COULD-NOT-RUN'; 'no-build' = 'COULD-NOT-RUN'; 'not-under-runner' = 'COULD-NOT-RUN'
         'needs-person' = 'NOT-APPLICABLE'; 'not-selected' = 'NOT-APPLICABLE'; 'no-content' = 'NOT-APPLICABLE'
         'no-hardware:hdcp' = 'NOT-APPLICABLE'; 'no-hardware:moonlight-client' = 'NOT-APPLICABLE'; 'no-hardware:edge' = 'NOT-APPLICABLE'
     }
@@ -3502,7 +3507,12 @@ function Get-StepsLiteral {
 function Invoke-NoExeChild {
     # A live check as a child of this edition with no MediaStation.exe: LOCALAPPDATA is a temp folder (restored at the end), -MediaStation is a file that is not there and -LogsDir is a folder of the temp
     # folder. The check stops at its first preflight line, before the foreground lock, so no app, no Edge and no file is made. Returns the exit code, the output lines and the files that were made.
-    param([string]$Script)
+    # -Manual passes -Manual to the child (ticket 6.13, AD-21: a live check refuses without the variable of the live-run script or -Manual). -OwnerEnv: not given = the variable
+    # MS_FOREGROUND_LOCK_OWNER of this process as it is; '' = removed for the child; text = that value for the child. The value of this process is put back at the end.
+    param([string]$Script, [switch]$Manual, [string]$OwnerEnv)
+    $ownerGiven = $PSBoundParameters.ContainsKey('OwnerEnv')
+    $ownerBefore = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+    $manualArguments = [string[]]@(if ($Manual) { '-Manual' })
     $childTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-checks-module-noexe-' + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $childTemp -Force)
     $savedAppData = $env:LOCALAPPDATA
@@ -3511,12 +3521,14 @@ function Invoke-NoExeChild {
         $env:LOCALAPPDATA = $childTemp
         # Windows PowerShell turns native stderr into a terminating error under 'Stop'; the text of the child is what is read here.
         $ErrorActionPreference = 'Continue'
-        $childOut = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $Script) -MediaStation (Join-Path $childTemp 'missing.exe') -LogsDir (Join-Path $childTemp 'logs') 2>&1 | ForEach-Object { [string]$_ })
+        if ($ownerGiven) { Set-ForegroundLockEnvOwner -Value $(if ($OwnerEnv.Length -eq 0) { $null } else { $OwnerEnv }) }
+        $childOut = @(& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $Script) @manualArguments -MediaStation (Join-Path $childTemp 'missing.exe') -LogsDir (Join-Path $childTemp 'logs') 2>&1 | ForEach-Object { [string]$_ })
         $childCode = $LASTEXITCODE
     }
     finally {
         $ErrorActionPreference = $savedErrorPreference
         $env:LOCALAPPDATA = $savedAppData
+        if ($ownerGiven) { Set-ForegroundLockEnvOwner -Value $ownerBefore }
     }
     $made = @(Get-ChildItem -LiteralPath $childTemp -Recurse -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($childTemp.Length) })
     Remove-Item -LiteralPath $childTemp -Recurse -Force -ErrorAction SilentlyContinue
@@ -3544,7 +3556,7 @@ function Get-NoExeProblems {
 }
 
 foreach ($noExeScript in @('check-browserhost-action.ps1', 'check-browserhost-reload.ps1', 'check-moonlight-host.ps1')) {
-    $noExeRun = Invoke-NoExeChild -Script $noExeScript
+    $noExeRun = Invoke-NoExeChild -Script $noExeScript -Manual
     $noExeProblems = @(Get-NoExeProblems -Script $noExeScript -Run $noExeRun)
     Report -Name ($noExeScript -replace '^check-', '' -replace '\.ps1$', '-could-not-run') -Ok ($noExeProblems.Count -eq 0) -Detail ("$($noExeProblems -join '; '); output [$($noExeRun.Lines -join ' | ')]")
 }
@@ -3704,6 +3716,225 @@ $wiringMutations = @(
 )
 $wrong = @(Get-WiringRuleProblems -Script 'check-install.ps1' -Mutations $wiringMutations -Rule { param($Ast) Get-StepWiringProblems -Ast $Ast -Label 'check-install.ps1' -Reasons $stepReasonList })
 Report -Name 'step-wiring-rule' -Ok ($wrong.Count -eq 0) -Detail ('misjudged: ' + ($wrong -join ' | '))
+
+# --- Ticket 6.13 (AD-21): a live check outside tools/live-run.ps1 refuses with COULD-NOT-RUN not-under-runner. ---
+# The table tools/fixtures/runner-refusal-cases.json is the one source of the cases of Get-RunnerRefusal here and of runnerRefusal in tools/netflix-probe-common.test.mjs
+# (the rows with selfTest true have no Node side). A row sets MS_FOREGROUND_LOCK_OWNER of this process for the row only (put back in finally); no row touches the real
+# foreground.lock or %LOCALAPPDATA%\MediaStation (guard 5.10).
+$refusalTableKinds = @('no-variable', 'variable', 'manual', 'self-test', 'bad-variable', 'bad-variable-and-exception')
+$refusalTableRun = {
+    param([string]$TablePath)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $results = New-Object System.Collections.Generic.List[object]
+    $rows = @()
+    try {
+        $table = Get-Content -LiteralPath $TablePath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        if ($table.schemaVersion -ne 1) { $problems.Add('schemaVersion is not 1') }
+        if ($null -ne $table.cases) { $rows = @($table.cases) }
+    }
+    catch { $problems.Add("the table cannot be read: $($_.Exception.Message)") }
+    if ($rows.Count -eq 0) { $problems.Add('the table has no case') }
+    $seen = @{}
+    $kindsSeen = @{}
+    foreach ($row in $rows) {
+        $name = [string]$row.name
+        if ($name -cnotmatch '^[a-z0-9-]+\z') { $problems.Add("bad name '$name'"); continue }
+        if ($seen.ContainsKey($name)) { $problems.Add("the name '$name' is twice"); continue }
+        $seen[$name] = $true
+        $kind = [string]$row.kind
+        if ($refusalTableKinds -cnotcontains $kind) { $problems.Add("${name}: unknown kind '$kind'") } else { $kindsSeen[$kind] = $true }
+        $expect = [string]$row.expect
+        if (@('go', 'not-under-runner') -cnotcontains $expect) { $problems.Add("${name}: expect '$expect' is not go|not-under-runner") }
+        if ($row.manual -isnot [bool]) { $problems.Add("${name}: manual is not a boolean") }
+        if ($row.selfTest -isnot [bool]) { $problems.Add("${name}: selfTest is not a boolean") }
+        if ($null -ne $row.env -and $row.env -isnot [string]) { $problems.Add("${name}: env is not null or text") }
+        # The run: set the variable, ask, put it back.
+        $envBefore = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+        $actual = ''
+        try {
+            Set-ForegroundLockEnvOwner -Value $row.env
+            $got = Get-RunnerRefusal -SelfTest:([bool]$row.selfTest) -Manual:([bool]$row.manual)
+            $actual = if ($got -ceq '') { 'go' } else { $got }
+        }
+        catch { $actual = "error: $($_.Exception.Message)" }
+        finally { Set-ForegroundLockEnvOwner -Value $envBefore }
+        $results.Add([pscustomobject]@{ Name = $name; Ok = ($actual -ceq $expect); Detail = "got '$actual', expected '$expect'" })
+    }
+    foreach ($kind in $refusalTableKinds) { if (-not $kindsSeen.ContainsKey($kind)) { $problems.Add("no row of the kind '$kind'") } }
+    return [pscustomobject]@{ Problems = $problems.ToArray(); Results = $results.ToArray() }
+}
+$refusalTablePath = Join-Path $PSScriptRoot 'fixtures\runner-refusal-cases.json'
+$refusalResult = & $refusalTableRun $refusalTablePath
+Report -Name 'runner-refusal-table' -Ok ($refusalResult.Problems.Count -eq 0) -Detail ($refusalResult.Problems -join '; ')
+foreach ($row in $refusalResult.Results) { Report -Name "runner-refusal-$($row.Name)" -Ok $row.Ok -Detail $row.Detail }
+# A copy of the table with one expectation changed, and no change of code: this side is red for that row and for no other.
+$refusalMutantPath = Join-Path ([System.IO.Path]::GetTempPath()) ('runner-refusal-cases-mutant-' + [Guid]::NewGuid().ToString('N') + '.json')
+$refusalMutantProblem = ''
+try {
+    $refusalMutant = Get-Content -LiteralPath $refusalTablePath -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $refusalChanged = @($refusalMutant.cases | Where-Object { $_.name -ceq 'no-variable' })
+    if ($refusalChanged.Count -ne 1) { throw "the table has $($refusalChanged.Count) rows named 'no-variable'" }
+    $refusalChanged[0].expect = 'go'
+    [System.IO.File]::WriteAllText($refusalMutantPath, ($refusalMutant | ConvertTo-Json -Depth 10), (New-Object System.Text.UTF8Encoding $false))
+    $refusalMutantResult = & $refusalTableRun $refusalMutantPath
+    $refusalRed = @($refusalMutantResult.Results | Where-Object { -not $_.Ok } | ForEach-Object { $_.Name })
+    if ($refusalMutantResult.Problems.Count -ne 0) { $refusalMutantProblem = 'the changed table breaks the guard: ' + ($refusalMutantResult.Problems -join '; ') }
+    elseif ($refusalRed.Count -ne 1 -or $refusalRed[0] -cne 'no-variable') { $refusalMutantProblem = "red rows: [$($refusalRed -join ', ')], expected exactly [no-variable]" }
+}
+catch { $refusalMutantProblem = $_.Exception.Message }
+finally { Remove-Item -LiteralPath $refusalMutantPath -Force -ErrorAction SilentlyContinue }
+Report -Name 'runner-refusal-table-mutation-is-red' -Ok ($refusalMutantProblem -eq '') -Detail $refusalMutantProblem
+# The function reads the variable of the process itself, with no parameter for it: set for real it lets the run go on, removed it refuses, and the value from before comes back.
+$envBefore = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+$refusalEnvOk = $false
+$refusalEnvDetail = ''
+try {
+    Set-ForegroundLockEnvOwner -Value 4242
+    $refusalWithVariable = Get-RunnerRefusal
+    Set-ForegroundLockEnvOwner -Value $null
+    $refusalWithout = Get-RunnerRefusal
+    $refusalEnvDetail = "with the variable '$refusalWithVariable', without it '$refusalWithout'"
+    $refusalEnvOk = ($refusalWithVariable -ceq '' -and $refusalWithout -ceq 'not-under-runner')
+}
+catch { $refusalEnvDetail = $_.Exception.Message }
+finally { Set-ForegroundLockEnvOwner -Value $envBefore }
+if ([Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER') -cne $envBefore) { $refusalEnvOk = $false; $refusalEnvDetail += '; the value from before did not come back' }
+Report -Name 'runner-refusal-env-read' -Ok $refusalEnvOk -Detail $refusalEnvDetail
+# The lines of a refusal: a STEP line for each step in the order of -Steps, then one VERDICT line, and $false. A run that may go on prints nothing and gives $true.
+$refusalLinesWrong = New-Object System.Collections.Generic.List[string]
+try {
+    Set-ForegroundLockEnvOwner -Value $null
+    $refusedAll = @(Test-UnderRunner -Steps @('a', 'b', 'c') 6>&1)
+    $refusedReturn = @($refusedAll | Where-Object { $_ -is [bool] })
+    $refusedLines = @([string[]](Get-HostText -Output $refusedAll))
+    $wantLines = @('STEP a COULD-NOT-RUN not-under-runner', 'STEP b COULD-NOT-RUN not-under-runner', 'STEP c COULD-NOT-RUN not-under-runner')
+    if ($refusedReturn.Count -ne 1 -or $refusedReturn[0] -ne $false) { $refusalLinesWrong.Add("returned [$($refusedReturn -join ', ')], expected one `$false") }
+    if ($refusedLines.Count -ne 4) { $refusalLinesWrong.Add("$($refusedLines.Count) lines [$($refusedLines -join ' | ')], expected 4") }
+    else {
+        if ((@($refusedLines[0..2]) -join ' | ') -cne ($wantLines -join ' | ')) { $refusalLinesWrong.Add("STEP lines [$(@($refusedLines[0..2]) -join ' | ')]") }
+        if (-not $refusedLines[3].StartsWith('VERDICT could not run: not-under-runner:', [StringComparison]::Ordinal)) { $refusalLinesWrong.Add("the last line is '$($refusedLines[3])'") }
+    }
+    $refusalLineProblems = @(Get-StepLineProblems -Lines $refusedLines -Steps @('a', 'b', 'c') -RequireReason)
+    if ($refusalLineProblems.Count -ne 0) { $refusalLinesWrong.Add("Get-StepLineProblems: $($refusalLineProblems -join '; ')") }
+    foreach ($goOn in @(@{ Name = '-Manual'; Manual = $true; SelfTest = $false; Env = $null }, @{ Name = '-SelfTest'; Manual = $false; SelfTest = $true; Env = $null }, @{ Name = 'the variable'; Manual = $false; SelfTest = $false; Env = '4242' })) {
+        Set-ForegroundLockEnvOwner -Value $goOn.Env
+        $goOnAll = @(Test-UnderRunner -Steps @('a', 'b', 'c') -SelfTest:$goOn.SelfTest -Manual:$goOn.Manual 6>&1)
+        if ($goOnAll.Count -ne 1 -or $goOnAll[0] -isnot [bool] -or $goOnAll[0] -ne $true) { $refusalLinesWrong.Add("$($goOn.Name): printed or returned [$(@($goOnAll | ForEach-Object { [string]$_ }) -join ' | ')], expected only `$true") }
+    }
+}
+catch { $refusalLinesWrong.Add($_.Exception.Message) }
+finally { Set-ForegroundLockEnvOwner -Value $envBefore }
+Report -Name 'runner-refusal-lines' -Ok ($refusalLinesWrong.Count -eq 0) -Detail ($refusalLinesWrong -join '; ')
+
+function Get-RunnerRefusalChildProblems {
+    # What the case must find in a run with no variable and no -Manual (ticket 6.13): exit 2, one `STEP <id> COULD-NOT-RUN not-under-runner` for each id of $Steps of the script (in its order, no other line but the VERDICT line),
+    # a clean count (Get-StepLineProblems -RequireReason), exactly one `VERDICT could not run: not-under-runner:` line after the last STEP line, and no file made.
+    param([string]$Script, [object]$Run)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $ids = @(Get-StepsLiteral -Ast ([System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $Script), [ref]$null, [ref]$null)))
+    if ($ids.Count -eq 0) { $problems.Add("${Script}: no `$Steps literal"); return $problems.ToArray() }
+    if ($Run.Code -ne 2) { $problems.Add("exit code $($Run.Code), expected 2") }
+    $want = @($ids | ForEach-Object { "STEP $_ COULD-NOT-RUN not-under-runner" })
+    $got = @($Run.Lines | Where-Object { $_.StartsWith('STEP ') })
+    if (($got -join ' | ') -cne ($want -join ' | ')) { $problems.Add("STEP lines [$($got -join ' | ')], expected [$($want -join ' | ')]") }
+    foreach ($counted in @(Get-StepLineProblems -Lines $Run.Lines -Steps $ids -RequireReason)) { $problems.Add("STEP line count: $counted") }
+    $verdictAt = @(for ($k = 0; $k -lt $Run.Lines.Count; $k++) { if ($Run.Lines[$k].StartsWith('VERDICT could not run: not-under-runner:')) { $k } })
+    $lastStepAt = [array]::FindLastIndex([string[]]$Run.Lines, [Predicate[string]]{ param($l) $l.StartsWith('STEP ') })
+    if ($verdictAt.Count -ne 1) { $problems.Add("$($verdictAt.Count) lines 'VERDICT could not run: not-under-runner:', expected 1") }
+    elseif ($verdictAt[0] -lt $lastStepAt) { $problems.Add('the VERDICT line comes before the last STEP line') }
+    $others = @($Run.Lines | Where-Object { $_.Trim().Length -gt 0 -and -not $_.StartsWith('STEP ') -and -not $_.StartsWith('VERDICT ') })
+    if ($others.Count -gt 0) { $problems.Add("other lines: [$($others -join ' | ')]") }
+    if ($Run.Made.Count -gt 0) { $problems.Add("files made in LOCALAPPDATA: $($Run.Made -join ', ')") }
+    return $problems.ToArray()
+}
+
+# Three live checks as a child with no variable of the live-run script and no -Manual: the refusal comes first, so the check stops before its first preflight line (a broken refusal would stop it on no-build, before the lock).
+foreach ($refusalScript in @('check-browserhost-action.ps1', 'check-browserhost-reload.ps1', 'check-moonlight-host.ps1')) {
+    $refusalRun = Invoke-NoExeChild -Script $refusalScript -OwnerEnv ''
+    $refusalChildProblems = @(Get-RunnerRefusalChildProblems -Script $refusalScript -Run $refusalRun)
+    Report -Name ('runner-refusal-child-' + ($refusalScript -replace '^check-', '' -replace '\.ps1$', '')) -Ok ($refusalChildProblems.Count -eq 0) -Detail ("$($refusalChildProblems -join '; '); output [$($refusalRun.Lines -join ' | ')]")
+}
+# The same run with the variable (a pid of the live-run script that is not alive does not matter): no refusal, the check goes on as before and stops on no-build.
+$ownerRun = Invoke-NoExeChild -Script 'check-browserhost-action.ps1' -OwnerEnv '2000000001'
+$ownerProblems = @(Get-NoExeProblems -Script 'check-browserhost-action.ps1' -Run $ownerRun)
+Report -Name 'runner-refusal-child-with-owner-env' -Ok ($ownerProblems.Count -eq 0) -Detail ("$($ownerProblems -join '; '); output [$($ownerRun.Lines -join ' | ')]")
+
+# The gate of every live check (ticket 6.13, AD-21): each tools/check-*.ps1 with one `$Steps` literal has (R1) [switch]$Manual in its param block; (R2) exactly one call of Test-UnderRunner, not in a function or a script block;
+# (R3) that call as `if (-not (Test-UnderRunner ...)) { exit 2 }` at the top level, with one branch and no else; (R4) right after the `$Steps` assignment; (R5) with the arguments -Steps $Steps, -Manual:$Manual and, when the param block
+# declares SelfTest, -SelfTest:$SelfTest, no others; (R6) with a .PARAMETER Manual in its help. A check with no such call would run outside the live-run script, so the case is red for it.
+function Get-RunnerGateProblems {
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
+    $problems = New-Object System.Collections.Generic.List[string]
+    $paramNames = @()
+    if ($null -ne $Ast.ParamBlock) { $paramNames = @($Ast.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }) }
+    # R1
+    $manualParam = @($Ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -ceq 'Manual' })
+    if ($manualParam.Count -ne 1 -or $manualParam[0].StaticType -ne [System.Management.Automation.SwitchParameter]) { $problems.Add("${Label}: R1 the param block has no [switch]`$Manual") }
+    # R2
+    $calls = @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Test-UnderRunner' }, $true))
+    if ($calls.Count -ne 1) { $problems.Add("${Label}: R2 $($calls.Count) calls of Test-UnderRunner, expected 1"); return $problems.ToArray() }
+    $call = $calls[0]
+    for ($up = $call.Parent; $null -ne $up; $up = $up.Parent) {
+        if ($up -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $up -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { $problems.Add("${Label}: R2 the call is in a function or a script block"); break }
+    }
+    # R3
+    $statements = @($Ast.EndBlock.Statements)
+    $stepsIndex = -1
+    $callIndex = -1
+    for ($k = 0; $k -lt $statements.Count; $k++) {
+        $isSteps = @($statements[$k].FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -ceq '$Steps' }, $false)).Count -gt 0
+        if ($isSteps -and $statements[$k] -is [System.Management.Automation.Language.AssignmentStatementAst]) { $stepsIndex = $k }
+        if ($statements[$k].Extent.StartOffset -le $call.Extent.StartOffset -and $statements[$k].Extent.EndOffset -ge $call.Extent.EndOffset) { $callIndex = $k }
+    }
+    if ($callIndex -lt 0) { $problems.Add("${Label}: R3 the call is not in a statement at the top level") }
+    else {
+        $statement = $statements[$callIndex]
+        $shapeOk = $statement -is [System.Management.Automation.Language.IfStatementAst] -and $statement.Clauses.Count -eq 1 -and $null -eq $statement.ElseClause
+        if ($shapeOk) {
+            $body = @($statement.Clauses[0].Item2.Statements)
+            $shapeOk = $body.Count -eq 1 -and $body[0] -is [System.Management.Automation.Language.ExitStatementAst] -and $body[0].Pipeline.Extent.Text -ceq '2' -and $statement.Clauses[0].Item1.Extent.Text -cmatch '^-not \(Test-UnderRunner\b'
+        }
+        if (-not $shapeOk) { $problems.Add("${Label}: R3 the statement of the call is not 'if (-not (Test-UnderRunner ...)) { exit 2 }'") }
+        # R4
+        if ($stepsIndex -lt 0) { $problems.Add("${Label}: R4 no top-level assignment of `$Steps") }
+        elseif ($callIndex -ne $stepsIndex + 1) { $problems.Add("${Label}: R4 the call is not the statement right after the `$Steps assignment") }
+    }
+    # R5
+    $given = New-Object System.Collections.Generic.List[string]
+    $elements = @($call.CommandElements)
+    for ($k = 1; $k -lt $elements.Count; $k++) {
+        $element = $elements[$k]
+        if ($element -isnot [System.Management.Automation.Language.CommandParameterAst]) { $given.Add("positional $($element.Extent.Text)"); continue }
+        if ($null -ne $element.Argument) { $given.Add("$($element.ParameterName)=$($element.Argument.Extent.Text)") }
+        elseif ($k + 1 -lt $elements.Count) { $given.Add("$($element.ParameterName)=$($elements[$k + 1].Extent.Text)"); $k++ }
+        else { $given.Add("$($element.ParameterName)=") }
+    }
+    $wantGiven = @('Steps=$Steps', 'Manual=$Manual')
+    if ($paramNames -ccontains 'SelfTest') { $wantGiven += 'SelfTest=$SelfTest' }
+    if ((@($given | Sort-Object) -join ' ') -cne (@($wantGiven | Sort-Object) -join ' ')) { $problems.Add("${Label}: R5 the arguments are [$($given -join ' ')], expected [$($wantGiven -join ' ')]") }
+    # R6
+    $help = $Ast.GetHelpContent()
+    if ($null -eq $help -or -not $help.Parameters.ContainsKey('MANUAL')) { $problems.Add("${Label}: R6 the help has no .PARAMETER Manual") }
+    return $problems.ToArray()
+}
+
+$runnerGateFiles = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'check-*.ps1' | Sort-Object Name | Where-Object { $null -ne (Get-StepsLiteral -Ast ([System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$null))) })
+$runnerGateProblems = @(foreach ($runnerGateFile in $runnerGateFiles) { Get-RunnerGateProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($runnerGateFile.FullName, [ref]$null, [ref]$null)) -Label $runnerGateFile.Name })
+# A guard that found nothing to check must fail, not pass: 28 live checks on the base of this ticket.
+if ($runnerGateFiles.Count -lt 28) { $runnerGateProblems += "only $($runnerGateFiles.Count) live checks found, expected at least 28" }
+Report -Name 'runner-gate-wiring' -Ok ($runnerGateProblems.Count -eq 0) -Detail ("$($runnerGateFiles.Count) live checks; " + ($runnerGateProblems -join '; '))
+$runnerGateCall = 'if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }'
+$runnerGateMutations = @(
+    @{ Name = 'G1 the call removed'; Old = $runnerGateCall; New = ''; Count = 1 },
+    @{ Name = 'G2 the call moved into a function'; Old = $runnerGateCall; New = "function Test-Moved { $runnerGateCall }"; Count = 1 },
+    @{ Name = 'G3 the call without -Manual'; Old = ' -Manual:$Manual)) { exit 2 }'; New = ')) { exit 2 }'; Count = 1 },
+    @{ Name = 'G4 the parameter [switch]$Manual removed'; Old = '[switch]$Manual'; New = '[switch]$Other'; Count = 1 },
+    @{ Name = 'G5 a statement between $Steps and the call'; Old = $runnerGateCall; New = "`$null = 0`r`n$runnerGateCall"; Count = 1 },
+    @{ Name = 'G6 the .PARAMETER Manual removed'; Old = '.PARAMETER Manual'; New = '.PARAMETER Manuals'; Count = 1 },
+    @{ Name = 'G7 the call without -SelfTest'; Old = ' -SelfTest:$SelfTest -Manual:$Manual'; New = ' -Manual:$Manual'; Count = 1 }
+)
+$runnerGateWrong = @(Get-WiringRuleProblems -Script 'check-native-tracer.ps1' -Mutations $runnerGateMutations -Rule { param($Ast) Get-RunnerGateProblems -Ast $Ast -Label 'check-native-tracer.ps1' })
+Report -Name 'runner-gate-wiring-rule' -Ok ($runnerGateWrong.Count -eq 0) -Detail ('misjudged: ' + ($runnerGateWrong -join ' | '))
 
 # R6 (ticket 6.22): a stop whose text names a resource in use (MediaStation running, a port or a browser profile held, the instance mutex) has -StepReason 'busy'.
 # Without it the steps print FAIL for a busy machine. The texts are the ones of the Stop-CouldNotRun calls of the live checks.

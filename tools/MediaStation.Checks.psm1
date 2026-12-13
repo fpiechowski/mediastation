@@ -16,6 +16,10 @@
 
     Windows PowerShell 5.1 and PowerShell 7. Nothing here calls `exit`: Wait-ForegroundLock returns its reason and the caller
     decides (`$r = Wait-ForegroundLock; if ($r) { Stop-CouldNotRun $r }`).
+
+    A live check refuses to run outside tools/live-run.ps1 (ticket 6.13, AD-21): Test-UnderRunner prints STEP <id> COULD-NOT-RUN not-under-runner for each
+    step and returns $false, and the check exits 2. The first statement after $Steps is
+    `if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }`.
 #>
 
 # Every caller runs with 'Stop', and a module does not inherit the caller's preference.
@@ -1998,11 +2002,12 @@ function Complete-Step {
 # ticket 6.1 added the mode, off by default). A check that has no reason that fits writes FAIL. -RequireReason forces the mode for one call;
 # $script:StepReasonRequired = $false (only a test does this, and restores $true) turns it off.
 # One result for each reason (AD-22, "Powody od 6.22"; ticket 6.23). COULD-NOT-RUN: limit, no-session, no-profile, lock, busy, locked, user-returned,
-# foreground-refused and no-build. NOT-APPLICABLE: no-hardware:<kind>, needs-person, not-selected and no-content. A pair that is not in this table is a
+# foreground-refused, no-build and not-under-runner (ticket 6.13, AD-21: a live run outside tools/live-run.ps1 with no -Manual). NOT-APPLICABLE:
+# no-hardware:<kind>, needs-person, not-selected and no-content. A pair that is not in this table is a
 # field problem, with the mode on or off. The table is $script:NotApplicableReasons and Get-StepReasonResult.
 
 $script:StepResults = @('PASS', 'FAIL', 'NOT-APPLICABLE', 'COULD-NOT-RUN')
-$script:StepReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person', 'not-selected', 'no-content', 'foreground-refused', 'no-build')
+$script:StepReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person', 'not-selected', 'no-content', 'foreground-refused', 'no-build', 'not-under-runner')
 # The reasons that go with NOT-APPLICABLE besides no-hardware:<kind>. Every other reason of $script:StepReasons goes with COULD-NOT-RUN.
 $script:NotApplicableReasons = @('needs-person', 'not-selected', 'no-content')
 $script:StepReasonRequired = $true
@@ -2164,6 +2169,35 @@ function Write-UnfinishedSteps {
     }
 }
 
+function Get-RunnerRefusal {
+    # AD-21 (only through the script, ticket 6.13): '' when a live check may run, else 'not-under-runner'. The guard stops the mistake of an agent that starts a check by hand;
+    # it does not stop a person (or a shell) that sets the variable to any pid or passes -Manual. It may run with -SelfTest (no action on the machine),
+    # with -Manual (a person runs it by hand) or when MS_FOREGROUND_LOCK_OWNER holds a pid (tools/live-run.ps1 sets it for the checks it runs; the rule of the value is
+    # Get-ForegroundLockEnvOwner). Whether that pid is alive does not matter. Both switches are parameters of the call: this function reads no variable of its caller.
+    # The same rule is in runnerRefusal of tools/netflix-probe-common.mjs (one table, tools/fixtures/runner-refusal-cases.json).
+    param([switch]$SelfTest, [switch]$Manual)
+    if ($SelfTest -or $Manual) { return '' }
+    if ((Get-ForegroundLockEnvOwner) -gt 0) { return '' }
+    return 'not-under-runner'
+}
+
+function Test-UnderRunner {
+    # The first statement of every live check after $Steps (ticket 6.13, AD-21): `if (-not (Test-UnderRunner -Steps $Steps -SelfTest:$SelfTest -Manual:$Manual)) { exit 2 }`.
+    # $true: the check goes on, nothing is printed. $false: the check was refused; this function printed the STEP line of every step (COULD-NOT-RUN not-under-runner,
+    # in the order of -Steps) and one VERDICT line, and the caller exits with 2. The module calls no `exit`.
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Steps,
+        [switch]$SelfTest,
+        [switch]$Manual
+    )
+    $reason = Get-RunnerRefusal -SelfTest:$SelfTest -Manual:$Manual
+    if ($reason.Length -eq 0) { return $true }
+    $ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    Write-UnfinishedSteps -Steps $Steps -Ledger $ledger -Reason $reason
+    Write-Host "VERDICT could not run: ${reason}: a live check runs only under tools/live-run.ps1 (MS_FOREGROUND_LOCK_OWNER is not set); a person passes -Manual (AD-21)"
+    return $false
+}
+
 # --- The CASE line (AD-20, "Self-testy"): one line per case of a self-test or of a pure check. The format has this one home. ---
 # `CASE PASS <case>`, `CASE FAIL <case>` or `CASE SKIP <case>: <reason>`, one space between the fields. A SKIP always has a reason;
 # a PASS or a FAIL has none. The reason has no colon, so a reader splits a SKIP line at its last ': ' even when the case has one.
@@ -2236,4 +2270,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Get-ForegroundLockEnvOwner, Set-ForegroundLockEnvOwner, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Select-SinglePageTarget, Get-CheckChildEnvironment, Start-CheckChildProcess, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask, Read-IdleMachineConfig, Get-IdleFacts, Get-IdleVerdict
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Get-ForegroundLockEnvOwner, Set-ForegroundLockEnvOwner, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Select-SinglePageTarget, Get-CheckChildEnvironment, Start-CheckChildProcess, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Get-RunnerRefusal, Test-UnderRunner, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask, Read-IdleMachineConfig, Get-IdleFacts, Get-IdleVerdict
