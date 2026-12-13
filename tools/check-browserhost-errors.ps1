@@ -391,7 +391,9 @@ function Invoke-SelfTest {
         if ($code -eq 2 -and $lines.Count -eq 1) { Write-CaseResult -Name $Case -Result PASS -Ledger $caseLedger }
         else { Write-CaseResult -Name $Case -Result FAIL -Detail "exit $code, output [$($out -join ' | ')]" -Ledger $caseLedger; $bad++ }
         $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
-        $expected = @($Steps | ForEach-Object { "STEP $_ FAIL" })
+        # A missing build or Edge has the result of its reason (AD-22, ticket 6.23); the other missing files have no reason of the list: FAIL.
+        $stepWant = if ($Reason -ceq 'MediaStation.exe not found') { 'COULD-NOT-RUN no-build' } elseif ($Reason -ceq 'msedge.exe not found') { 'NOT-APPLICABLE no-hardware:edge' } else { 'FAIL' }
+        $expected = @($Steps | ForEach-Object { "STEP $_ $stepWant" })
         $lineProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
         $seenVerdict = $false
         $late = $false
@@ -431,12 +433,12 @@ function Invoke-SelfTest {
 if ($SelfTest) { Invoke-SelfTest }
 
 # A missing prerequisite is "could not run" (exit 2), not a FAIL (DW-258); msedge.exe is looked for before the lock wait, as in check-browserhost-adopt.ps1.
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun -Reason "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun -Reason "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
 foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) {
     if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { Stop-CouldNotRun -Reason "the publish has no $asset next to MediaStation.exe." }
 }
 $edgeExe = @($EdgeRoots | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'Microsoft\Edge\Application\msedge.exe' }) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if ($null -eq $edgeExe) { Stop-CouldNotRun -Reason 'msedge.exe not found.' }
+if ($null -eq $edgeExe) { Stop-CouldNotRun -Reason 'msedge.exe not found.' -StepReason 'no-hardware:edge' }
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
 # so the checks of what it may find running come after it.
 $lockReason = Wait-ForegroundLock

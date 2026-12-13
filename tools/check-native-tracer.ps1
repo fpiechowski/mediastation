@@ -63,7 +63,7 @@
     `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step (Write-RunSteps, from the facts of the run), after the cleanup, before the empty line, the
     `Evidence:` line and the verdict. A step has FAIL when a problem came up while it was at work (a problem of the cleanup counts for the last step
     that began), PASS when it ran to its end with no problem, and FAIL when it stopped with no problem. A step that did not begin is COULD-NOT-RUN
-    with the reason `lock` while foreground.lock is held or `busy` while MediaStation, its mutex or Notepad runs, and FAIL when no reason fits. A run that
+    with the reason `lock` while foreground.lock is held, `busy` while MediaStation, its mutex or Notepad runs or `no-build` when MediaStation.exe is missing, and FAIL when no reason fits. A run that
     could not run before the steps prints a STEP line for each step, before the `VERDICT could not run` line. tools/coverage-map.json has an item for each step.
 
 .PARAMETER MediaStation
@@ -153,7 +153,7 @@ function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Marks: step -> the count of problems when the step began, in the order of $Steps. -Done: the steps whose block ran to its end. -Final: the count of problems
     # at the end of the run. The window of a step is the problems from its mark to the mark of the next step that began; the last step that began has the window up to -Final.
-    # No mark: COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason. A problem in the window: FAIL. A step in -Done with no problem in the window: PASS.
+    # No mark: the result that goes with -Reason (Get-StepReasonResult: COULD-NOT-RUN lock, busy or no-build), and FAIL when there is no -Reason. A problem in the window: FAIL. A step in -Done with no problem in the window: PASS.
     # A step that began, is not in -Done and has no problem: FAIL (the run stopped in it).
     param(
         [System.Collections.Specialized.OrderedDictionary]$Marks,
@@ -168,7 +168,7 @@ function Write-RunSteps {
         $id = $Steps[$i]
         $why[$id] = ''
         if (-not $Marks.Contains($id)) {
-            if ($Reason.Length -gt 0) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason } else { $result[$id] = 'FAIL' }
+            if ((Get-StepReasonResult -Reason $Reason).Length -gt 0) { $result[$id] = Get-StepReasonResult -Reason $Reason; $why[$id] = $Reason } else { $result[$id] = 'FAIL' }
             continue
         }
         $end = $Final
@@ -189,7 +189,7 @@ function Write-RunSteps {
 }
 
 function Stop-CouldNotRun {
-    # Every "could not run" before the steps ends here: the STEP lines (COULD-NOT-RUN with the reason `lock` or `busy`, else FAIL), then the VERDICT line, then exit 2.
+    # Every "could not run" before the steps ends here: the STEP lines (COULD-NOT-RUN with the reason `lock`, `busy` or `no-build`, else FAIL), then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -Marks ([ordered]@{}) -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT could not run: $Reason"
@@ -403,11 +403,12 @@ function Invoke-SelfTest {
     & $stepsCase 'a cleanup problem' @('PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'PASS', 'FAIL') (& $marksOf @(0, 0, 0, 0, 0, 0, 0)) $Steps 1
     & $stepsCase 'lock' (@('COULD-NOT-RUN lock') * 7) ([ordered]@{}) @() 0 'lock'
     & $stepsCase 'busy' (@('COULD-NOT-RUN busy') * 7) ([ordered]@{}) @() 0 'busy'
+    & $stepsCase 'no build' (@('COULD-NOT-RUN no-build') * 7) ([ordered]@{}) @() 0 'no-build'
     & $stepsCase 'no step began and no reason fits' (@('FAIL') * 7) ([ordered]@{}) @() 0
 
     # AD-22: this script runs as a child of this edition with a MediaStation.exe that does not exist. The child stops in the preflight (exit 2), before the lock wait,
     # the build and any process; LOCALAPPDATA and -EvidenceDir are in a temp folder. One run gives two cases: the exit code and the VERDICT line, and `steps:`,
-    # one STEP FAIL line for each step (no reason fits a missing MediaStation.exe), in order, before the VERDICT line.
+    # one STEP COULD-NOT-RUN no-build line for each step, in order, before the VERDICT line.
     $ErrorActionPreference = 'Continue'
     $edition = (Get-Process -Id $PID).Path
     $selfTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-native-tracer-selftest-' + [Guid]::NewGuid().ToString('N'))
@@ -421,7 +422,7 @@ function Invoke-SelfTest {
         $verdicts = @($out | Where-Object { $_ -like 'VERDICT could not run: MediaStation.exe not found*' })
         Assert-Case $caseName ($code -eq 2 -and $verdicts.Count -eq 1) "exit $code, output [$($out -join ' | ')]"
         $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
-        $expected = @($Steps | ForEach-Object { "STEP $_ FAIL" })
+        $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN no-build" })
         $stepProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
         $seenVerdict = $false
         $late = $false
@@ -443,7 +444,7 @@ function Invoke-SelfTest {
 if ($SelfTest) { Invoke-SelfTest }
 
 # --- Preflight: a missing prerequisite is "could not run" (exit 2), not a FAIL. ---
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
 if (-not (Test-Path -LiteralPath $notepadExe)) { Stop-CouldNotRun "$notepadExe not found." }
 if ($null -eq (Get-Command -Name 'dotnet' -ErrorAction SilentlyContinue)) { Stop-CouldNotRun 'dotnet not found: the stand-in app cannot be built.' }
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,

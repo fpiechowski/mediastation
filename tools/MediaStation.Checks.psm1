@@ -1599,10 +1599,24 @@ function Complete-Step {
 # An empty reason with these two results is an error: the mode "reason required" is on by default (ticket 6.22 of epic-zywy-bieg-raz-na-epike, AD-22;
 # ticket 6.1 added the mode, off by default). A check that has no reason that fits writes FAIL. -RequireReason forces the mode for one call;
 # $script:StepReasonRequired = $false (only a test does this, and restores $true) turns it off.
+# One result for each reason (AD-22, "Powody od 6.22"; ticket 6.23). COULD-NOT-RUN: limit, no-session, no-profile, lock, busy, locked, user-returned,
+# foreground-refused and no-build. NOT-APPLICABLE: no-hardware:<kind>, needs-person, not-selected and no-content. A pair that is not in this table is a
+# field problem, with the mode on or off. The table is $script:NotApplicableReasons and Get-StepReasonResult.
 
 $script:StepResults = @('PASS', 'FAIL', 'NOT-APPLICABLE', 'COULD-NOT-RUN')
-$script:StepReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person', 'not-selected')
+$script:StepReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person', 'not-selected', 'no-content', 'foreground-refused', 'no-build')
+# The reasons that go with NOT-APPLICABLE besides no-hardware:<kind>. Every other reason of $script:StepReasons goes with COULD-NOT-RUN.
+$script:NotApplicableReasons = @('needs-person', 'not-selected', 'no-content')
 $script:StepReasonRequired = $true
+
+function Get-StepReasonResult {
+    # The one result that goes with a reason (the table above): NOT-APPLICABLE, COULD-NOT-RUN, or '' for an empty reason or a reason that is not on the list.
+    param([string]$Reason = '')
+    if ($Reason -cmatch '^no-hardware:[a-z0-9][a-z0-9-]*\z') { return 'NOT-APPLICABLE' }
+    if ($script:NotApplicableReasons -ccontains $Reason) { return 'NOT-APPLICABLE' }
+    if ($script:StepReasons -ccontains $Reason) { return 'COULD-NOT-RUN' }
+    return ''
+}
 
 function Get-StepFieldProblems {
     # The problems of the three fields of one STEP line; an empty list when they are valid. Shared by Write-StepResult and Get-StepLineProblems.
@@ -1616,6 +1630,9 @@ function Get-StepFieldProblems {
         if ($Result -ceq 'PASS' -or $Result -ceq 'FAIL') { $problems.Add("the result $Result takes no reason, got '$Reason'") }
         elseif ($script:StepReasons -cnotcontains $Reason -and $Reason -cnotmatch '^no-hardware:[a-z0-9][a-z0-9-]*\z') {
             $problems.Add("the reason '$Reason' is not on the list (no-hardware:<kind>, $($script:StepReasons -join ', '))")
+        }
+        elseif ((Get-StepReasonResult -Reason $Reason) -cne $Result) {
+            $problems.Add("the reason '$Reason' goes with $(Get-StepReasonResult -Reason $Reason), got $Result")
         }
     }
     elseif ($RequireReason -and ($Result -ceq 'NOT-APPLICABLE' -or $Result -ceq 'COULD-NOT-RUN')) {
@@ -1675,8 +1692,12 @@ function Get-StopReason {
     # a machine that cannot do it gives NOT-APPLICABLE with no-hardware:<kind>; a product that did not give what the check waited for gives FAIL, with no reason.
     # A text that is not in the table gives FAIL, with no reason and a Message: no text gets a default reason. The first row that fits wins; the match is
     # ordinal and case-sensitive. NOT-APPLICABLE and COULD-NOT-RUN never come without a reason from this function.
-    # The last four rows are from ticket 6.22: a gate with too few tiles (no-profile), two texts of a content or time state the check does not choose (busy)
-    # and a foreground lock text of the Moonlight and keyboard checks (lock). The reason not-selected is never in this table: it comes from the parameters of the call.
+    # The four rows after the first fifteen are from ticket 6.22 and changed in ticket 6.23 (AD-22, "Powody od 6.22"): a gate with too few tiles, a skip or
+    # next-episode button and a title with no time left are content the account does not give (NOT-APPLICABLE no-content); a foreground lock text of the Moonlight
+    # and keyboard checks is a window the check opened or raised and could not keep on top (COULD-NOT-RUN foreground-refused). The last rows are from ticket 6.23:
+    # no build (COULD-NOT-RUN no-build), no Moonlight client and no Edge (NOT-APPLICABLE no-hardware:<kind>), a refused elevation (NOT-APPLICABLE needs-person)
+    # and two or more MediaStation processes (COULD-NOT-RUN busy; none or one process is a fact of the run: FAIL). The reason not-selected is never in this
+    # table: it comes from the parameters of the call.
     param([string]$Text = '')
     $rows = @(
         @{ Prefix = 'the Netflix limit screen is showing'; Result = 'COULD-NOT-RUN'; Reason = 'limit' },
@@ -1694,10 +1715,18 @@ function Get-StopReason {
         @{ Prefix = 'restart: no cdpConnected within'; Result = 'FAIL'; Reason = '' },
         @{ Prefix = 'no cards within'; Result = 'FAIL'; Reason = '' },
         @{ Prefix = 'no gate and no cards within'; Result = 'FAIL'; Reason = '' },
-        @{ Pattern = '^the gate has [0-9]+ tiles?, so '; Result = 'NOT-APPLICABLE'; Reason = 'no-profile' },
-        @{ Prefix = 'a skip or next-episode button is showing'; Result = 'NOT-APPLICABLE'; Reason = 'busy' },
-        @{ Pattern = '^no title with [0-9]+ s left '; Result = 'NOT-APPLICABLE'; Reason = 'busy' },
-        @{ Pattern = '^(F1|F4|F5|M1): .*\(foreground lock\)'; Result = 'COULD-NOT-RUN'; Reason = 'lock' }
+        @{ Pattern = '^the gate has [0-9]+ tiles?, so '; Result = 'NOT-APPLICABLE'; Reason = 'no-content' },
+        @{ Prefix = 'a skip or next-episode button is showing'; Result = 'NOT-APPLICABLE'; Reason = 'no-content' },
+        @{ Pattern = '^no title with [0-9]+ s left '; Result = 'NOT-APPLICABLE'; Reason = 'no-content' },
+        @{ Pattern = '^(F1|F4|F5|M1): .*\(foreground lock\)'; Result = 'COULD-NOT-RUN'; Reason = 'foreground-refused' },
+        @{ Prefix = 'MediaStation.exe not found'; Result = 'COULD-NOT-RUN'; Reason = 'no-build' },
+        @{ Prefix = 'Moonlight.exe not found'; Result = 'NOT-APPLICABLE'; Reason = 'no-hardware:moonlight-client' },
+        @{ Prefix = 'no moonlight entry in the real apps.json'; Result = 'NOT-APPLICABLE'; Reason = 'no-hardware:moonlight-client' },
+        @{ Prefix = 'the Moonlight client was not found'; Result = 'NOT-APPLICABLE'; Reason = 'no-hardware:moonlight-client' },
+        @{ Prefix = 'msedge.exe not found'; Result = 'NOT-APPLICABLE'; Reason = 'no-hardware:edge' },
+        @{ Prefix = 'Edge is not installed'; Result = 'NOT-APPLICABLE'; Reason = 'no-hardware:edge' },
+        @{ Prefix = 'elevation refused'; Result = 'NOT-APPLICABLE'; Reason = 'needs-person' },
+        @{ Pattern = '^expected one MediaStation process, found ([2-9]|[1-9][0-9]+)\.'; Result = 'COULD-NOT-RUN'; Reason = 'busy' }
     )
     foreach ($row in $rows) {
         $fits = if ($row.ContainsKey('Pattern')) { [regex]::IsMatch($Text, $row.Pattern, [System.Text.RegularExpressions.RegexOptions]::CultureInvariant) } else { $Text.StartsWith($row.Prefix, [StringComparison]::Ordinal) }
@@ -1708,10 +1737,12 @@ function Get-StopReason {
 
 function Write-UnfinishedSteps {
     # Prints the STEP line of every step of -Steps that has none in -Ledger, after a run that stopped (ticket 6.1, AD-22; moved from the copies of
-    # Write-MissingSteps, DW-452). The step -InProgress did not get what it waited for: FAIL. The other steps with no line get COULD-NOT-RUN with -Reason;
-    # with no -Reason they get FAIL, so this function never prints COULD-NOT-RUN with no reason. -InProgress '' names no step (a resource that is missing).
+    # Write-MissingSteps, DW-452). The step -InProgress did not get what it waited for: FAIL. The other steps with no line get the result that goes with
+    # -Reason (Get-StepReasonResult: COULD-NOT-RUN for a resource, NOT-APPLICABLE for no-content, needs-person or no-hardware:<kind>; ticket 6.23, DW-496);
+    # with no -Reason they get FAIL, so this function never prints NOT-APPLICABLE or COULD-NOT-RUN with no reason. -InProgress '' names no step (a resource
+    # that is missing). The reason not-selected comes from the parameters of the call, not from a stop: the caller prints that line, so it throws here.
     # It checks everything first: a step that is not valid, an -InProgress that is not in -Steps or a -Reason that is not on the list throws with the
-    # prefix and prints nothing. The module reads no variable of the caller: -Steps and -Ledger are parameters. A NOT-APPLICABLE step the caller prints itself.
+    # prefix and prints nothing. The module reads no variable of the caller: -Steps and -Ledger are parameters.
     param(
         [Parameter(Mandatory)][AllowEmptyCollection()][string[]]$Steps,
         [Parameter(Mandatory)][AllowEmptyCollection()][System.Collections.Generic.HashSet[string]]$Ledger,
@@ -1720,14 +1751,18 @@ function Write-UnfinishedSteps {
     )
     $problems = New-Object System.Collections.Generic.List[string]
     if ($InProgress.Length -gt 0 -and $Steps -cnotcontains $InProgress) { $problems.Add("the step in progress '$InProgress' is not one of the steps ($($Steps -join ', '))") }
+    # The result of the steps with no line: the one of the reason; a reason that is not on the list is checked below as COULD-NOT-RUN, for its message.
+    $stepResult = Get-StepReasonResult -Reason $Reason
+    if ($Reason -ceq 'not-selected') { $problems.Add("the reason 'not-selected' comes from the parameters of the call, so the caller prints that line, not a stop") }
     foreach ($step in $Steps) {
-        foreach ($found in @(Get-StepFieldProblems -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason)) { if (-not $problems.Contains($found)) { $problems.Add($found) } }
+        $checkResult = if ($stepResult.Length -gt 0) { $stepResult } else { 'COULD-NOT-RUN' }
+        foreach ($found in @(Get-StepFieldProblems -Id $step -Result $checkResult -Reason $Reason)) { if (-not $problems.Contains($found)) { $problems.Add($found) } }
     }
     if ($problems.Count -gt 0) { throw "Write-UnfinishedSteps: $($problems -join '; ')" }
     foreach ($step in $Steps) {
         if ($Ledger.Contains($step)) { continue }
         if ($step -ceq $InProgress -or $Reason.Length -eq 0) { Write-StepResult -Id $step -Result 'FAIL' -Ledger $Ledger }
-        else { Write-StepResult -Id $step -Result 'COULD-NOT-RUN' -Reason $Reason -Ledger $Ledger }
+        else { Write-StepResult -Id $step -Result $stepResult -Reason $Reason -Ledger $Ledger }
     }
 }
 
@@ -1803,4 +1838,4 @@ function Start-TestTask {
     Start-ScheduledTask -TaskName $TaskName
 }
 
-Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Get-FreePort, Complete-Step, Write-StepResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask
+Export-ModuleMember -Function ConvertTo-UtcOffset, ConvertTo-Entries, Test-PathUnderFolder, Get-PreflightReason, Get-FolderHash, Invoke-ToolScript, Get-ProcessesUnder, Stop-ProcessesUnder, Get-MediaStationProcessesUnder, Find-SupervisorPair, Get-ParentageProblems, Get-TaskFacts, Get-TaskProblems, Get-SupervisorPidSince, Write-CheckConfig, Get-InstallJsonProblems, Get-UserLogStartProblems, Copy-NetflixProfile, Get-StartPids, Set-CheckContext, Note, Wait-For, Get-RunEntries, Add-Jsonl, Send-Key, Set-Front, Stop-Profile, Get-ProfileProcesses, Save-Evidence, Wait-ForegroundLock, Get-ForegroundLockState, Test-LockOwnerAlive, Set-ChecksPSModulePath, Get-OskReplayText, Get-OskShowLeaks, Get-ShellAfterOskClose, Get-ShellAfterBackBudgetMs, Read-ForegroundSettleMs, Resolve-CursorLanding, Get-MaxClipInset, Test-ClipInsetOfWindow, Get-MoonlightClientPath, Get-NotepadProcessCount, Get-WindowTitleText, Test-PopupHostClass, Wait-WindowTitle, Get-ManagedShellHandle, Send-ShellTileKey, Send-AppMenuKey, Get-RunEntriesSince, Test-FailedStateEntry, Get-SlowPageOrigin, Write-SlowPageDriver, Get-CheckBrowserArguments, Start-CheckBrowser, Get-FetchPausedAction, Start-FetchInterceptor, Stop-FetchInterceptor, Read-FetchHolds, Get-FetchHoldProblems, Get-TrustSnapshot, Get-TrustProblems, Get-DropEntryProblems, Get-AdoptionWindowProblems, Test-TcpPortListening, Get-UserCdpPorts, Test-TcpPort, Get-WindowClass, Read-StandInEvents, Get-UnexpectedLogProblems, Get-Mark, Get-Since, Get-FileState, Get-LastRule, New-Found, Get-CheckEdgeExe, Select-CdpPageTarget, Get-FreePort, Complete-Step, Write-StepResult, Get-StepReasonResult, Get-StepLineProblems, Get-StopReason, Write-UnfinishedSteps, Write-CaseResult, Read-CheckLog, Save-RunLog, Start-TestTask

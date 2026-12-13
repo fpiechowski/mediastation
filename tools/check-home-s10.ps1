@@ -54,7 +54,8 @@
     `restore-<target>`: one call of Invoke-RestoreTarget. The steps of the mode that does not run, and the targets that -Targets does not name, are NOT-APPLICABLE not-selected. A target
     that -InjectHome skips (DW-75) is NOT-APPLICABLE needs-person: Home over a foreign window needs a person at the remote. A step is FAIL when the run has a problem of its
     target or stopped in it, and PASS when it ended; a step that the run did not reach is COULD-NOT-RUN with the reason `lock` after the lock wait, and FAIL when no reason fits. Moonlight with no
-    client, host or Sunshine port in -Restore is NOT-APPLICABLE no-hardware:moonlight-host. The lines come before the lines `FAIL:` and the final note, and before
+    client or no -MoonlightHost in -Restore is NOT-APPLICABLE no-hardware:moonlight-client, and an unreachable Sunshine port is no-hardware:moonlight-host. A missing MediaStation.exe is
+    COULD-NOT-RUN no-build for each step of the mode (exit 2, `VERDICT could not run`), and the refusal of -InjectHome over edge is NOT-APPLICABLE needs-person (ticket 6.23). The lines come before the lines `FAIL:` and the final note, and before
     `VERDICT could not run`. An `Add-Type` error or an exception outside the `try` ends the run with no STEP line (DW-431).
     tools/coverage-map.json has an item for each step.
 
@@ -700,16 +701,16 @@ function Get-HomeStepResults {
     # Pure (AD-22): the result of each step of -Steps for its STEP line, from the facts of the run: step -> { result, reason }.
     # The mode of the run is `restore` with -Restore, else `s10`; a step `<mode>-<target>` belongs to the mode in its name. -Targets are the targets that the run measures;
     # -AllTargets (the lock stop of -Restore, which does not know its default list) means every target of the mode; -NeedsPerson are the targets that -InjectHome skipped (DW-75);
-    # -SkipShellTop is -SkipShellTopPass; -Problems are the problems of the run; -Begun and -Ended are the steps that began and that ended; -NoHost are the targets that -Restore
-    # skipped for want of hardware (Moonlight); -CouldNotRun is a run that stopped before its first step, with -Reason.
+    # -SkipShellTop is -SkipShellTopPass; -Problems are the problems of the run; -Begun and -Ended are the steps that began and that ended; -NoHost and -NoClient are the targets that -Restore
+    # skipped for want of hardware (the Sunshine host that does not answer; the Moonlight client or its host name); -CouldNotRun is a run that stopped before its first step, with -Reason.
     # The owner of a problem is the text before its first space or colon, as a target: the step is `<mode>-<target>`. A problem that starts with `run aborted: ` belongs to each step
     # of -Begun that is not in -Ended. A problem with no step of -Steps as its owner belongs to no step.
     # For each step, the first rule that fits:
     #   a step of the other mode: NOT-APPLICABLE with `not-selected` (the parameters of the call did not choose it; ticket 6.22);
     #   `s10-shell-top` with -SkipShellTop: NOT-APPLICABLE with `not-selected`;
     #   any other step whose target is not in -Targets (and no -AllTargets): NOT-APPLICABLE with `needs-person` when the target is in -NeedsPerson, else with `not-selected`;
-    #   -CouldNotRun: COULD-NOT-RUN with -Reason, and FAIL when there is no -Reason (a refusal that no reason of the list fits);
-    #   a target in -NoHost: NOT-APPLICABLE with `no-hardware:moonlight-host`;
+    #   -CouldNotRun: the result that goes with -Reason (Get-StepReasonResult: COULD-NOT-RUN lock, NOT-APPLICABLE needs-person for the refusal of -InjectHome), and FAIL when there is no -Reason;
+    #   a target in -NoHost: NOT-APPLICABLE with `no-hardware:moonlight-host`; a target in -NoClient (no Moonlight client, or no -MoonlightHost): `no-hardware:moonlight-client`;
     #   a problem of the step, or a problem that belongs to no step: FAIL;
     #   a step in -Begun and not in -Ended: FAIL;
     #   a step in -Ended: PASS;
@@ -725,6 +726,7 @@ function Get-HomeStepResults {
         [string[]]$Begun = @(),
         [string[]]$Ended = @(),
         [string[]]$NoHost = @(),
+        [string[]]$NoClient = @(),
         [switch]$CouldNotRun,
         [string]$Reason = ''
     )
@@ -757,8 +759,9 @@ function Get-HomeStepResults {
             $result = 'NOT-APPLICABLE'
             $why = if (@($NeedsPerson) -ccontains $target) { 'needs-person' } else { 'not-selected' }
         }
-        elseif ($CouldNotRun) { if ($Reason.Length -gt 0) { $result = 'COULD-NOT-RUN'; $why = $Reason } else { $result = 'FAIL' } }
+        elseif ($CouldNotRun) { if ((Get-StepReasonResult -Reason $Reason).Length -gt 0) { $result = Get-StepReasonResult -Reason $Reason; $why = $Reason } else { $result = 'FAIL' } }
         elseif (@($NoHost) -ccontains $target) { $result = 'NOT-APPLICABLE'; $why = 'no-hardware:moonlight-host' }
+        elseif (@($NoClient) -ccontains $target) { $result = 'NOT-APPLICABLE'; $why = 'no-hardware:moonlight-client' }
         elseif ($orphan -or $problemSteps.Contains($step)) { $result = 'FAIL' }
         elseif (@($Begun) -ccontains $step -and @($Ended) -cnotcontains $step) { $result = 'FAIL' }
         elseif (@($Ended) -ccontains $step) { $result = 'PASS' }
@@ -1026,6 +1029,19 @@ function Invoke-SelfTest {
     & $expect 'moonlight n/a without Sunshine' (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe $existingFile -MoonlightHostName 'pc' -SunshineReachable $false) 'Sunshine port not reachable'
     & $expect 'moonlight applies with everything present' (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe $existingFile -MoonlightHostName 'pc' -SunshineReachable $true) ''
     & $expect 'edge never n/a' (Get-RestoreSkipReason -Target 'edge') ''
+    # Ticket 6.23: the skips of the restore run split into the Sunshine host and the Moonlight client, with the real texts of Get-RestoreSkipReason.
+    $skipSummary = @(
+        [pscustomobject]@{ Target = 'edge'; Skipped = $false; Reason = '' },
+        [pscustomobject]@{ Target = 'moonlight'; Skipped = $true; Reason = (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe $existingFile -MoonlightHostName 'pc' -SunshineReachable $false) })
+    $splitHost = Get-RestoreSkipTargets -Summary $skipSummary
+    & $expect 'skip split: an unreachable Sunshine port is the host' ('host=[{0}] client=[{1}]' -f (@($splitHost.NoHost) -join ','), (@($splitHost.NoClient) -join ',')) 'host=[moonlight] client=[]'
+    foreach ($skipCase in @(@{ Name = 'no client file'; Exe = 'Z:\no\Moonlight.exe'; HostName = 'pc' }, @{ Name = 'no host name'; Exe = $existingFile; HostName = '' })) {
+        $splitClient = Get-RestoreSkipTargets -Summary @([pscustomobject]@{ Target = 'moonlight'; Skipped = $true; Reason = (Get-RestoreSkipReason -Target 'moonlight' -MoonlightExe $skipCase.Exe -MoonlightHostName $skipCase.HostName -SunshineReachable $true) })
+        & $expect ('skip split: ' + $skipCase.Name + ' is the client') ('host=[{0}] client=[{1}]' -f (@($splitClient.NoHost) -join ','), (@($splitClient.NoClient) -join ',')) 'host=[] client=[moonlight]'
+    }
+    & $expect 'skip split: no skip is in neither list' (@((Get-RestoreSkipTargets -Summary @($skipSummary[0])).NoHost).Count + @((Get-RestoreSkipTargets -Summary @($skipSummary[0])).NoClient).Count) 0
+    $splitOther = Get-RestoreSkipTargets -Summary @([pscustomobject]@{ Target = 'moonlight'; Skipped = $true; Reason = 'a skip with another text' })
+    & $expect 'skip split: a skip with another text is in neither list' (@($splitOther.NoHost).Count + @($splitOther.NoClient).Count) 0
 
     $edgeJson = New-RestoreAppsJson -Target 'edge' | ConvertFrom-Json
     & $expect 'generated edge apps.json has one web tile off the agent client port 9222' ('{0}/{1}/{2}/{3}/{4}' -f @($edgeJson.apps).Count, $edgeJson.apps[0].type, $edgeJson.apps[0].id, $edgeJson.apps[0].browser, $edgeJson.apps[0].cdpPort) '1/web/restore-edge/edge/9224'
@@ -1091,18 +1107,24 @@ function Invoke-SelfTest {
     $allFail = @{}; foreach ($one in $s10Steps) { $allFail[$one] = 'FAIL' }
     & $stepCase 'steps: S10 run aborted before the first press' (& $with $sFull @{ Problems = @('run aborted: MediaStation.exe not found: x'); Begun = @(); Ended = @() }) $allFail
     & $stepCase 'steps: S10 a problem of an unknown target' @{ Targets = @('shell-hung', 'chrome'); Problems = @('chrome press 1: no target window'); Begun = @('s10-shell-hung', 's10-chrome', 's10-shell-top'); Ended = @('s10-shell-hung', 's10-chrome', 's10-shell-top') } @{ 's10-shell-hung' = 'FAIL'; 's10-shell-top' = 'FAIL'; 's10-edge' = 'NOT-APPLICABLE not-selected'; 's10-moonlight' = 'NOT-APPLICABLE not-selected'; 's10-desktop' = 'NOT-APPLICABLE not-selected' }
+    $allNoBuild = @{}; foreach ($one in $s10Steps) { $allNoBuild[$one] = 'COULD-NOT-RUN no-build' }
+    & $stepCase 'steps: S10 no build' @{ Targets = @('shell-hung', 'edge', 'moonlight', 'desktop'); CouldNotRun = $true; Reason = 'no-build' } $allNoBuild
     $allLock = @{}; foreach ($one in $s10Steps) { $allLock[$one] = 'COULD-NOT-RUN lock' }
     & $stepCase 'steps: S10 lock' @{ Targets = @('shell-hung', 'edge', 'moonlight', 'desktop'); CouldNotRun = $true; Reason = 'lock' } $allLock
     & $stepCase 'steps: S10 lock injected over the default targets' @{ Targets = @('shell-hung'); NeedsPerson = @('edge', 'moonlight', 'desktop'); CouldNotRun = $true; Reason = 'lock' } (& $with $needsPerson @{ 's10-shell-hung' = 'COULD-NOT-RUN lock'; 's10-shell-top' = 'COULD-NOT-RUN lock' })
     # A refusal that no reason of the list fits is FAIL; the targets that -Targets does not name are not-selected (ticket 6.22).
+    & $stepCase 'steps: S10 refused over edge' @{ Targets = @('edge'); CouldNotRun = $true; Reason = 'needs-person' } @{ 's10-edge' = 'NOT-APPLICABLE needs-person'; 's10-shell-top' = 'NOT-APPLICABLE needs-person'; 's10-shell-hung' = 'NOT-APPLICABLE not-selected'; 's10-moonlight' = 'NOT-APPLICABLE not-selected'; 's10-desktop' = 'NOT-APPLICABLE not-selected' }
     & $stepCase 'steps: S10 refused' @{ Targets = @('edge'); CouldNotRun = $true; Reason = '' } @{ 's10-edge' = 'FAIL'; 's10-shell-top' = 'FAIL'; 's10-shell-hung' = 'NOT-APPLICABLE not-selected'; 's10-moonlight' = 'NOT-APPLICABLE not-selected'; 's10-desktop' = 'NOT-APPLICABLE not-selected' }
 
     & $stepCase 'steps: a full restore run' $rFull
     & $stepCase 'steps: restore without a Moonlight host' (& $with $rFull @{ NoHost = @('moonlight') }) @{ 'restore-moonlight' = 'NOT-APPLICABLE no-hardware:moonlight-host' }
+    & $stepCase 'steps: restore without a Moonlight client' (& $with $rFull @{ NoClient = @('moonlight') }) @{ 'restore-moonlight' = 'NOT-APPLICABLE no-hardware:moonlight-client' }
     & $stepCase 'steps: restore problems' (& $with $rFull @{ Problems = @('chrome press 2: target not minimized', 'edge host: no pageHello entry', 'desktop: 3/4') }) @{ 'restore-chrome' = 'FAIL'; 'restore-edge' = 'FAIL'; 'restore-desktop' = 'FAIL' }
     & $stepCase 'steps: restore target aborted' (& $with $rFull @{ Problems = @('moonlight: run aborted: x') }) @{ 'restore-moonlight' = 'FAIL' }
     $restoreFail = @{}; foreach ($one in $restoreSteps) { $restoreFail[$one] = 'FAIL' }
     & $stepCase 'steps: restore run aborted before the first target' (& $with $rFull @{ Problems = @('run aborted: MediaStation.exe not found: x'); Begun = @(); Ended = @() }) $restoreFail
+    $restoreNoBuild = @{}; foreach ($one in $restoreSteps) { $restoreNoBuild[$one] = 'COULD-NOT-RUN no-build' }
+    & $stepCase 'steps: restore no build' @{ Restore = $true; AllTargets = $true; Targets = @(); CouldNotRun = $true; Reason = 'no-build' } $restoreNoBuild
     $restoreLock = @{}; foreach ($one in $restoreSteps) { $restoreLock[$one] = 'COULD-NOT-RUN lock' }
     & $stepCase 'steps: restore lock with the default targets' @{ Restore = $true; AllTargets = $true; Targets = @(); CouldNotRun = $true; Reason = 'lock' } $restoreLock
     & $stepCase 'steps: restore explicit targets' @{ Restore = $true; Targets = @('edge'); Begun = @('restore-edge'); Ended = @('restore-edge') } @{ 'restore-chrome' = 'NOT-APPLICABLE not-selected'; 'restore-moonlight' = 'NOT-APPLICABLE not-selected'; 'restore-desktop' = 'NOT-APPLICABLE not-selected' }
@@ -1178,7 +1200,7 @@ function Invoke-SelfTest {
     # The facts of each Write-HomeSteps: the three calls (Stop-CouldNotRun, the end of the S10 run and Invoke-RestoreRun) and the two calls of Stop-CouldNotRun.
     $factsStop = '@{ Restore = [bool]$Restore; Targets = @($injectPlan.Targets); AllTargets = ($Restore -and -not $script:TargetsBound); NeedsPerson = @($injectPlan.Skipped); SkipShellTop = [bool]$SkipShellTopPass; CouldNotRun = $true; Reason = $StepReason }'
     $factsRun = '@{ Targets = @($Targets); NeedsPerson = @($injectPlan.Skipped); SkipShellTop = [bool]$SkipShellTopPass; Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded) }'
-    $factsRestore = '@{ Restore = $true; Targets = @($restoreTargets); Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded); NoHost = @($summary | Where-Object { $_.Skipped } | ForEach-Object { [string]$_.Target }) }'
+    $factsRestore = '@{ Restore = $true; Targets = @($restoreTargets); Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded); NoHost = $noHostTargets; NoClient = $noClientTargets }'
     $homeParts = New-Object System.Collections.Generic.List[string]
     $homeCalls = & $callsOf 'Write-HomeSteps'
     foreach ($call in $homeCalls) {
@@ -1206,7 +1228,7 @@ function Invoke-SelfTest {
         $stopParts.Add(('{0}@{1}' -f $(if ($null -eq $reasonText) { 'none' } else { $reasonText }), $(if ($null -ne $up) { $up.Clauses[0].Item1.Extent.Text } else { '' })))
     }
     $stopSorted = [string[]]$stopParts.ToArray(); [Array]::Sort($stopSorted, [System.StringComparer]::Ordinal)
-    & $expect 'wiring: the facts of each Write-HomeSteps' ('write={0} | stop={1}' -f ($homeSorted -join ','), ($stopSorted -join ';')) ("write=Invoke-RestoreRun=True,Stop-CouldNotRun=True,script=True | stop='lock'@`$lockReason;none@`$null -ne `$injectPlan.Refusal")
+    & $expect 'wiring: the facts of each Write-HomeSteps' ('write={0} | stop={1}' -f ($homeSorted -join ','), ($stopSorted -join ';')) ("write=Invoke-RestoreRun=True,Stop-CouldNotRun=True,script=True | stop='lock'@`$lockReason;'needs-person'@`$null -ne `$injectPlan.Refusal;'no-build'@-not (Test-Path -LiteralPath `$MediaStation)")
 
     # --- entry: a real run of this check, without MediaStation.exe ---
     $runEntry = {
@@ -1253,13 +1275,13 @@ function Invoke-SelfTest {
         & $report $Name ($got -ceq $want) ("got: {0}`nexpected: {1}`noutput of the child:`n{2}" -f $got, $want, ($lines -join "`n"))
     }
 
-    $exeTail = 'FAIL: run aborted: MediaStation.exe not found: '
-    $s10Fail = @{}; foreach ($one in $s10Steps) { $s10Fail[$one] = 'FAIL' }
-    $restoreFailMap = @{}; foreach ($one in $restoreSteps) { $restoreFailMap[$one] = 'FAIL' }
-    & $entryCase 'entry: S10 without MediaStation.exe' @() 1 $s10Fail $exeTail
-    & $entryCase 'entry: S10 injected over the default targets without MediaStation.exe' @('-InjectHome') 1 @{ 's10-shell-hung' = 'FAIL'; 's10-shell-top' = 'FAIL'; 's10-edge' = 'NOT-APPLICABLE:needs-person'; 's10-moonlight' = 'NOT-APPLICABLE:needs-person'; 's10-desktop' = 'NOT-APPLICABLE:needs-person' } $exeTail
-    & $entryCase 'entry: restore without MediaStation.exe' @('-Restore') 1 $restoreFailMap $exeTail
-    & $entryCase 'entry: injection over edge is refused' @('-InjectHome', '-Targets', 'edge') 2 @{ 's10-edge' = 'FAIL'; 's10-shell-top' = 'FAIL' } 'VERDICT could not run: -InjectHome over edge:'
+    $exeTail = 'VERDICT could not run: MediaStation.exe not found: '
+    $s10Fail = @{}; foreach ($one in $s10Steps) { $s10Fail[$one] = 'COULD-NOT-RUN:no-build' }
+    $restoreFailMap = @{}; foreach ($one in $restoreSteps) { $restoreFailMap[$one] = 'COULD-NOT-RUN:no-build' }
+    & $entryCase 'entry: S10 without MediaStation.exe' @() 2 $s10Fail $exeTail
+    & $entryCase 'entry: S10 injected over the default targets without MediaStation.exe' @('-InjectHome') 2 @{ 's10-shell-hung' = 'COULD-NOT-RUN:no-build'; 's10-shell-top' = 'COULD-NOT-RUN:no-build'; 's10-edge' = 'NOT-APPLICABLE:needs-person'; 's10-moonlight' = 'NOT-APPLICABLE:needs-person'; 's10-desktop' = 'NOT-APPLICABLE:needs-person' } $exeTail
+    & $entryCase 'entry: restore without MediaStation.exe' @('-Restore') 2 $restoreFailMap $exeTail
+    & $entryCase 'entry: injection over edge is refused' @('-InjectHome', '-Targets', 'edge') 2 @{ 's10-edge' = 'NOT-APPLICABLE:needs-person'; 's10-shell-top' = 'NOT-APPLICABLE:needs-person' } 'VERDICT could not run: -InjectHome over edge:'
 
     if ($failed.Count -gt 0) {
         Write-Host 'Self-test FAILED.'
@@ -1663,6 +1685,17 @@ function Get-RestoreEvidence {
     return $lines
 }
 
+function Get-RestoreSkipTargets {
+    # Pure (ticket 6.23): the targets that -Restore skipped, split by the reason of the skip (Get-RestoreSkipReason). A skip for a Sunshine port that does not answer is
+    # no-hardware:moonlight-host (NoHost); a skip for no Moonlight.exe or no -MoonlightHost is no-hardware:moonlight-client (NoClient). A target that was not skipped, and a skip
+    # with any other text, is in neither list, so its step is FAIL (review of 6.23: an unknown skip is not hidden as a missing client).
+    param([object[]]$Summary = @())
+    $skipped = @($Summary | Where-Object { $_.Skipped })
+    $noHost = @($skipped | Where-Object { ([string]$_.Reason).StartsWith('Sunshine port', [StringComparison]::Ordinal) } | ForEach-Object { [string]$_.Target })
+    $noClient = @($skipped | Where-Object { (Get-StopReason -Text ([string]$_.Reason)).Reason -ceq 'no-hardware:moonlight-client' -or ([string]$_.Reason) -ceq 'no -MoonlightHost' } | ForEach-Object { [string]$_.Target })
+    return [pscustomobject]@{ NoHost = $noHost; NoClient = $noClient }
+}
+
 function Invoke-RestoreTarget {
     param([string]$Target)
 
@@ -1865,10 +1898,6 @@ function Invoke-RestoreRun {
     $problems = New-Object System.Collections.Generic.List[string]
     $summary = @()
     try {
-        if (-not (Test-Path -LiteralPath $MediaStation)) {
-            throw "MediaStation.exe not found: $MediaStation - build/publish Release first."
-        }
-
         if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) {
             throw 'A MediaStation instance is already running; close it and retry.'
         }
@@ -1890,6 +1919,11 @@ function Invoke-RestoreRun {
         [void](Restore-AppsJson)
     }
 
+    # A target that -Restore skipped: no Moonlight client or no -MoonlightHost is no-hardware:moonlight-client, an unreachable Sunshine port no-hardware:moonlight-host (ticket 6.23).
+    $skipSplit = Get-RestoreSkipTargets -Summary @($summary)
+    $noHostTargets = @($skipSplit.NoHost)
+    $noClientTargets = @($skipSplit.NoClient)
+
     Note ''
     foreach ($item in $summary) {
         if ($item.Skipped) {
@@ -1907,7 +1941,7 @@ function Invoke-RestoreRun {
         }
     }
 
-    Write-HomeSteps -Facts @{ Restore = $true; Targets = @($restoreTargets); Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded); NoHost = @($summary | Where-Object { $_.Skipped } | ForEach-Object { [string]$_.Target }) } -Ledger $stepLedger
+    Write-HomeSteps -Facts @{ Restore = $true; Targets = @($restoreTargets); Problems = $problems.ToArray(); Begun = $stepBegun.ToArray(); Ended = @($stepEnded); NoHost = $noHostTargets; NoClient = $noClientTargets } -Ledger $stepLedger
 
     if ($problems.Count -gt 0) {
         $problems | ForEach-Object { Write-Host "FAIL: $_" }
@@ -1934,8 +1968,11 @@ New-Item -ItemType Directory -Force -Path $LogsDir | Out-Null
 
 # Before the lock wait and the foreground: a run that cannot pass is refused at once (DW-75).
 $injectPlan = Resolve-InjectHomeTargets -Targets $Targets -InjectHome:$InjectHome -Restore:$Restore -TargetsBound:$script:TargetsBound
-if ($null -ne $injectPlan.Refusal) { Stop-CouldNotRun $injectPlan.Refusal }
+if ($null -ne $injectPlan.Refusal) { Stop-CouldNotRun $injectPlan.Refusal -StepReason 'needs-person' }
 $Targets = @($injectPlan.Targets)
+
+# No build is "could not run" (exit 2), like in the other checks (ticket 6.23): the steps are COULD-NOT-RUN no-build. It comes before the lock wait, which can last hours.
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - build/publish Release first." -StepReason 'no-build' }
 
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143).
 $lockReason = Wait-ForegroundLock
@@ -1990,10 +2027,6 @@ if ($null -ne $injectPlan.Note) {
 }
 
 try {
-    if (-not (Test-Path -LiteralPath $MediaStation)) {
-        throw "MediaStation.exe not found: $MediaStation - build/publish Release first."
-    }
-
     Initialize-Targets
 
     # ---- Pass 1: hung shell ---------------------------------------------------------------

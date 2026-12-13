@@ -75,9 +75,9 @@
     gate, before the blank line, `Evidence:` and `VERDICT`). The result of a step comes from its records (`Complete-SmokeStep` calls `Add-SmokeStepRecord`):
     FAIL when one record failed, else the worst result of the notApplicable and skipped records, else PASS. The result and the reason of such a record come from the text of
     its reason through `Get-StopReason` of the module (ticket 6.2): COULD-NOT-RUN with `lock`, `busy`, `no-profile`, `limit` or `no-session`, NOT-APPLICABLE with
-    `no-hardware:<kind>`, and FAIL for any text with no row (for example `msedge.exe not found`). `user-data` is FAIL when one
+    `no-hardware:<kind>` (`msedge.exe not found` is `no-hardware:edge`; ticket 6.23), and FAIL for any text with no row. `user-data` is FAIL when one
     of the three checks added a problem, else PASS. A step that began and did not end (the run stopped in it, `run aborted`) is FAIL. A step that did not begin has no result:
-    `Write-UnfinishedSteps` of the module prints it as COULD-NOT-RUN with the reason `lock` (foreground.lock held) or `busy` (MediaStation is already running) when the run stops
+    `Write-UnfinishedSteps` of the module prints it as COULD-NOT-RUN with the reason `lock` (foreground.lock held), `busy` (MediaStation is already running) or `no-build` (MediaStation.exe is missing) when the run stops
     before step 1 for one of them, and as FAIL when there is no reason. tools/coverage-map.json has one item for each step (`check-smoke#<id>`).
 
 .PARAMETER Publish
@@ -189,7 +189,7 @@ $liveGateShown = New-Object System.Collections.Generic.List[string]
 $liveGateSkipped = New-Object System.Collections.Generic.List[string]
 
 function Stop-CouldNotRun {
-    # Every "could not run" before step 1 ends here: the STEP COULD-NOT-RUN lines (with -StepReason 'lock' or 'busy'; with none they are FAIL, ticket 6.2), then the VERDICT line, then exit 2.
+    # Every "could not run" before step 1 ends here: the STEP COULD-NOT-RUN lines (with -StepReason 'lock', 'busy' or 'no-build'; with none they are FAIL, ticket 6.2), then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
@@ -763,7 +763,7 @@ function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> PASS, FAIL, COULD-NOT-RUN or NOT-APPLICABLE from its records (and 'user-data'). -Reasons: step -> reason code of a COULD-NOT-RUN or NOT-APPLICABLE step ('' = no reason).
     # -Begun and -Ended: the steps that began and that ended. A step in -Begun and not in -Ended is FAIL (the run stopped in it). A step in -Results has that result.
-    # Any other step has no result: Write-UnfinishedSteps of the module prints it, COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL with no -Reason (ticket 6.2).
+    # Any other step has no result: Write-UnfinishedSteps of the module prints it, with the result that goes with -Reason ('lock', 'busy' or 'no-build'), and FAIL with no -Reason (ticket 6.2).
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
@@ -919,7 +919,7 @@ function Invoke-SelfTest {
     $failTwo = @($full | ForEach-Object { if ($_ -ceq 'not web:pass') { 'not web:fail' } else { $_ } })
     Assert-StepLines 'steps: a problem in one app of step 2' (Get-RunStepLines -Record $failTwo -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '2' = 'FAIL' }
     $oneCode = @($full | ForEach-Object { if ($_ -ceq 'error code 14 (profileInUse):pass') { 'error code 14 (profileInUse):notApplicable:msedge.exe not found, so there is no browser to hold the profile' } else { $_ } })
-    Assert-StepLines 'steps: one error code not applicable' (Get-RunStepLines -Record $oneCode -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '3' = 'FAIL' }
+    Assert-StepLines 'steps: one error code not applicable' (Get-RunStepLines -Record $oneCode -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '3' = 'NOT-APPLICABLE no-hardware:edge' }
     $busyPort = @($full | Where-Object { $codes3 -cnotcontains ($_ -replace ':pass\z', '') }) + @('error codes:notApplicable:port 9233 is already listening')
     Assert-StepLines 'steps: the error codes blocked by a busy port' (Get-RunStepLines -Record $busyPort -Begun $allSteps -Ended $allSteps -UserData 'PASS') 'PASS' @{ '3' = 'COULD-NOT-RUN busy' }
     $noLive = @($full | Where-Object { -not $_.StartsWith('live ', [StringComparison]::Ordinal) }) + @("live instance:notApplicable:$noProfile", "live run:notApplicable:$noProfile")
@@ -956,7 +956,8 @@ function Invoke-SelfTest {
             @{ Name = 'no Netflix profile'; Text = $noProfile; Result = 'COULD-NOT-RUN'; Code = 'no-profile' },
             @{ Name = 'the limit screen'; Text = $limit; Result = 'COULD-NOT-RUN'; Code = 'limit' },
             @{ Name = 'no Netflix session'; Text = 'no Netflix session (error screen before the profile gate): code 9'; Result = 'COULD-NOT-RUN'; Code = 'no-session' },
-            @{ Name = 'no browser has no reason'; Text = 'msedge.exe not found, so there is no browser to hold the profile'; Result = 'FAIL'; Code = '' })) {
+            @{ Name = 'no browser has no reason'; Text = 'msedge.exe not found, so there is no browser to hold the profile'; Result = 'NOT-APPLICABLE'; Code = 'no-hardware:edge' },
+            @{ Name = 'no build'; Text = 'MediaStation.exe not found: C:\x\MediaStation.exe - publish Release first (or pass -Publish)'; Result = 'COULD-NOT-RUN'; Code = 'no-build' })) {
         $stop = Get-StopReason -Text $case.Text
         Assert-Case "step reason: $($case.Name)" ($stop.Result -ceq $case.Result -and $stop.Reason -ceq $case.Code) "'$($case.Text)' gave '$($stop.Result) $($stop.Reason)', expected '$($case.Result) $($case.Code)'"
     }
@@ -1020,7 +1021,7 @@ if ($Publish) {
     if ($LASTEXITCODE -ne 0) { Stop-CouldNotRun "dotnet publish failed (exit $LASTEXITCODE)" }
 }
 
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first (or pass -Publish)" }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first (or pass -Publish)" -StepReason 'no-build' }
 if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
 # The ports of the check are the check's: never a cdpPort of a tile of the user.
 $userPorts = @()

@@ -69,7 +69,7 @@
     `STEP <id> <result> [<reason>]` line for each of them (`Write-RunSteps`, in the order of $Steps, before the `FAIL:` lines and the `VERDICT` line; also before each `VERDICT could not run`
     that ends the run before it starts). A step is FAIL when a problem came up while it ran (in any pass, a stand-in pass too), and PASS when it ran with no problem. A step of the switches that
     judged a side that ran on a stand-in takes the result of the text of that side from `Get-StopReason` of the module (ticket 6.2): COULD-NOT-RUN with the reason `limit`, `no-session` or `no-profile`,
-    NOT-APPLICABLE with `no-hardware:moonlight-host`, FAIL for the text of a product that did not do its part or of a text with no row (the worst of the two sides). A side that the call asked to run on
+    NOT-APPLICABLE with `no-hardware:moonlight-host` or `no-hardware:moonlight-client` (ticket 6.23), FAIL for the text of a product that did not do its part or of a text with no row (the worst of the two sides). A side that the call asked to run on
     a stand-in (-NetflixStandIn, -MoonlightStandIn) is NOT-APPLICABLE with the reason `not-selected` (ticket 6.22). The two modes
     exclude each other: without -CrashRecovery K, D and T are NOT-APPLICABLE not-selected, with -CrashRecovery the steps of the switches are. A step that did not run is COULD-NOT-RUN with the reason `lock` or
     `busy` when the run stopped before it started, and FAIL when it has no reason (`Write-UnfinishedSteps` of the module). The coverage map has one item for each step.
@@ -472,7 +472,7 @@ function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> result (the reason of a NOT-APPLICABLE or COULD-NOT-RUN result is in -Reasons). -Begun: the steps that began. A step in -Results has that result.
     # A step in -Begun and not in -Results is FAIL (the run stopped in it). A step in -NotApplicable is NOT-APPLICABLE with the reason not-selected (the mode that is not run; ticket 6.22).
-    # Any other step has no result: Write-UnfinishedSteps of the module prints it, COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL with no -Reason (ticket 6.2).
+    # Any other step has no result: Write-UnfinishedSteps of the module prints it, with the result that goes with -Reason (Get-StepReasonResult), and FAIL with no -Reason (ticket 6.2).
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
@@ -740,7 +740,8 @@ if ($SelfTest) {
     Assert-PassStep 'pass step: the Netflix code comes first' (Get-PassStepResult -Done -Netflix $limitText -Moonlight $hostText) 'COULD-NOT-RUN' 'limit'
     Assert-PassStep 'pass step: never completed' (Get-PassStepResult) ''
     Assert-PassStep 'pass step: no pageHello on the Netflix side' (Get-PassStepResult -Done -Netflix 'no pageHello within 30s: the page state is unreadable' -Moonlight $hostText) 'FAIL'
-    Assert-PassStep 'pass step: no Moonlight client' (Get-PassStepResult -Done -Moonlight 'Moonlight.exe not found') 'FAIL'
+    Assert-PassStep 'pass step: no Moonlight client' (Get-PassStepResult -Done -Moonlight 'Moonlight.exe not found') 'NOT-APPLICABLE' 'no-hardware:moonlight-client'
+    Assert-PassStep 'pass step: no moonlight entry' (Get-PassStepResult -Done -Moonlight 'no moonlight entry in the real apps.json and no -MoonlightHost') 'NOT-APPLICABLE' 'no-hardware:moonlight-client'
     Assert-PassStep 'pass step: a requested stand-in beside the host text' (Get-PassStepResult -Done -Netflix 'stand-in requested' -NetflixRequested -Moonlight $hostText) 'NOT-APPLICABLE' 'no-hardware:moonlight-host'
     Assert-PassStep 'pass step: a stand-in text that the call did not request' (Get-PassStepResult -Done -Netflix 'stand-in requested') 'FAIL'
 
@@ -805,10 +806,11 @@ if ($SelfTest) {
     Assert-StepLines 'steps: a crash recovery run' (Get-RunStepLines -Result (Get-CrashResult) -Started (@('install') + $crashSteps + @('isolation')) -NotApplicable $passSteps) 'PASS' (Get-Tails -Ids $passSteps -Tail 'NOT-APPLICABLE not-selected')
     $standIns = Get-FullResult
     foreach ($id in $passSteps) { $standIns[$id] = 'NOT-APPLICABLE' }
+    $standIns['start'] = 'COULD-NOT-RUN'
     $standInReasons = @{ start = 'limit' }
     foreach ($id in @('home', 'moonlight', 'web', 'end')) { $standInReasons[$id] = 'no-hardware:moonlight-host' }
     Assert-StepLines 'steps: stand-ins' (Get-RunStepLines -Result $standIns -Reasons $standInReasons -Started $fullBegun -NotApplicable $crashSteps) 'PASS' (Get-Tails -Ids $crashSteps -Tail 'NOT-APPLICABLE not-selected' -Over @{
-        start = 'NOT-APPLICABLE limit'; home = 'NOT-APPLICABLE no-hardware:moonlight-host'; moonlight = 'NOT-APPLICABLE no-hardware:moonlight-host'; web = 'NOT-APPLICABLE no-hardware:moonlight-host'; end = 'NOT-APPLICABLE no-hardware:moonlight-host' })
+        start = 'COULD-NOT-RUN limit'; home = 'NOT-APPLICABLE no-hardware:moonlight-host'; moonlight = 'NOT-APPLICABLE no-hardware:moonlight-host'; web = 'NOT-APPLICABLE no-hardware:moonlight-host'; end = 'NOT-APPLICABLE no-hardware:moonlight-host' })
     $failMoonlight = Get-FullResult
     $failMoonlight['moonlight'] = 'FAIL'
     Assert-StepLines 'steps: a problem in moonlight' (Get-RunStepLines -Result $failMoonlight -Started $fullBegun -NotApplicable $crashSteps) 'PASS' (Get-Tails -Ids $crashSteps -Tail 'NOT-APPLICABLE not-selected' -Over @{ moonlight = 'FAIL' })
@@ -1751,7 +1753,7 @@ try {
 }
 catch {
     if ($script:couldNotRun.Length -eq 0) { Problem "run aborted: $($_.Exception.Message)" }
-    else { Save-StepResult -Id 'install' -Since $installAt -Result $(if ($script:couldNotRunStep.Length -gt 0) { 'COULD-NOT-RUN' } else { 'FAIL' }) -Reason $script:couldNotRunStep }
+    else { Save-StepResult -Id 'install' -Since $installAt -Result $(if ((Get-StepReasonResult -Reason $script:couldNotRunStep).Length -gt 0) { Get-StepReasonResult -Reason $script:couldNotRunStep } else { 'FAIL' }) -Reason $(if ((Get-StepReasonResult -Reason $script:couldNotRunStep).Length -gt 0) { $script:couldNotRunStep } else { '' }) }
 }
 finally {
     [void]$stepsBegun.Add('isolation')

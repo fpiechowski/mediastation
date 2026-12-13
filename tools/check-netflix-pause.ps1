@@ -98,9 +98,11 @@
     profile and of the tile, before step 1), the 18 steps of the list above from 1 to 9d, 10, `cleanup` (the close and the clean-up in `finally`) and `end` (the scan of
     measurements.jsonl for the ids that were read). Write-RunSteps gives each step its result from the facts of the run, the first rule that fits: FAIL for a step with a problem, the result
     that a step set itself, for the step that was open when the run stopped the result and reason of Get-StopReason of the module for the stop text (FAIL for a run that was aborted),
-    PASS for a step that ended. Any other step has no result of its own: Write-UnfinishedSteps of the module prints it, COULD-NOT-RUN with the reason of the stop text (`limit` or `no-session`;
-    ticket 6.3), or with the reason of a run that stopped before it started (`lock`, `no-profile` or `busy`), and FAIL when there is no reason. A step that runs in part (5b, 7, 8, 8b and 9c2) is
-    NOT-APPLICABLE with the reason `busy` when its flag stays false, and the exit code does not change. The way back that `finally` repeats counts for step 9, and the log for step 10.
+    PASS for a step that ended. Any other step has no result of its own: Write-UnfinishedSteps of the module prints it, with the result that goes with the reason of the stop text (COULD-NOT-RUN
+    with `limit`, `no-session` or `no-build`; NOT-APPLICABLE with `no-content`; ticket 6.3 and ticket 6.23), or with the reason of a run that stopped before it started (`lock`, `no-profile` or `busy`),
+    and FAIL when there is no reason. A step that runs in part (5b, 7, 8, 8b and 9c2) has its own result when its flag stays false, and the exit code does not change: NOT-APPLICABLE with the
+    reason `no-content` when the account gave no content for it (5b: a skip or next-episode button; 9c2: another title than step 2 or no preview <video> on /browse), and FAIL when the run did
+    not do what it waited for (the video did not play, no ring, no hit in the window, the window was not on top; ticket 6.23, AD-22). The way back that `finally` repeats counts for step 9, and the log for step 10.
     tools/coverage-map.json has an item for each step.
 
     Evidence goes to `logs\netflix-pause-evidence-<ts>`.
@@ -654,6 +656,30 @@ function Get-BrowseTitleGaps {
     return $found.ToArray()
 }
 
+function Get-BrowseTitleResult {
+    # Step 9c2 that did not run (ticket 6.23, AD-22): the result and reason of -Gaps, the list of Get-BrowseTitleGaps (with the gap of the window that was not on top).
+    # Another title than step 2 is what the account gives, so the step is NOT-APPLICABLE with no-content when every gap is that one. Any other gap is a fact of the run
+    # (no usable start, the window not on top, a new document, no Back to /browse, and no preview <video> on /browse, which comes from a wait of 10 s and AD-22 says
+    # no-content never comes from elapsed time; review of 6.23): FAIL. No gap at all is FAIL too.
+    param([string[]]$Gaps = @())
+    $gaps = @($Gaps)
+    if ($gaps.Count -eq 0) { return 'FAIL' }
+    foreach ($gap in $gaps) {
+        if (-not $gap.StartsWith('another title than step 2', [StringComparison]::Ordinal)) { return 'FAIL' }
+    }
+    return 'NOT-APPLICABLE:no-content'
+}
+
+function Get-BarHomeResult {
+    # Step 5b that did not run (ticket 6.23, AD-22): a skip or next-episode button on the playing video is content the account does not give: NOT-APPLICABLE with
+    # no-content. The video that does not play and the bar that did not come up are facts of the run: FAIL.
+    # The text is read with Get-StopReason of the module, so the check keeps no copy of the row of the skip button (ticket 6.3, DW-452).
+    param([string]$Reason = '')
+    $stop = Get-StopReason -Text $Reason
+    if ($stop.Result -ceq 'NOT-APPLICABLE' -and $stop.Reason -ceq 'no-content') { return 'NOT-APPLICABLE:no-content' }
+    return 'FAIL'
+}
+
 function Get-CloseMove {
     # Step 9b (DW-230): the phases of the move from /watch to the document of /browse, in milliseconds from the entry `pagePrepareCloseDelivered`; $null for a
     # phase not seen. -Entries are the log entries of the step. -Document is what Wait-BrowseDocument -Move read: failedAt (the first evaluate that failed), seenAt
@@ -900,11 +926,11 @@ function Wait-BrowseDocument {
 
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
-    # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own (a NOT-APPLICABLE result gets the reason busy: a content or time state the check does not choose). -Done: the steps that ended. -Open: the step that was running when the run stopped.
+    # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own: `FAIL`, `PASS`, or `NOT-APPLICABLE:<reason>` with the reason after the colon (ticket 6.23: a part of the run that did not run and a fact of the run is FAIL; content the account does not give is NOT-APPLICABLE:no-content). -Done: the steps that ended. -Open: the step that was running when the run stopped.
     # -StopText: the text of the stop that ended the run ('' for a run that was aborted). The rule "stop text -> result and reason" is in Get-StopReason of the module only (ticket 6.3, DW-452).
-    # -Reason: the reason of a run that stopped before it started anything ('', 'lock', 'no-profile' or 'busy'). For each step, the first rule that fits:
+    # -Reason: the reason of a run that stopped before it started anything ('' or a reason of the list, e.g. 'lock', 'no-profile', 'busy', 'no-build', 'no-content'). For each step, the first rule that fits:
     #   in -Failed: FAIL; in -Results: that result; the -Open step: the result and reason of Get-StopReason for -StopText, FAIL when there is no text; in -Done: PASS;
-    #   any other step has no result of its own: Write-UnfinishedSteps of the module prints it, COULD-NOT-RUN with the reason of -StopText (else -Reason), and FAIL when there is none.
+    #   any other step has no result of its own: Write-UnfinishedSteps of the module prints it, with the result that goes with the reason of -StopText (else -Reason), and FAIL when there is none.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.HashSet[string]]$Failed = $null,
@@ -921,7 +947,7 @@ function Write-RunSteps {
     $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     foreach ($id in $Steps) {
         if ($null -ne $Failed -and $Failed.Contains($id)) { $result[$id] = 'FAIL'; $why[$id] = '' }
-        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id]; $why[$id] = $(if ($Results[$id] -ceq 'NOT-APPLICABLE') { 'busy' } else { '' }) }
+        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $resultAndReason = $Results[$id].Split(':', 2); $result[$id] = $resultAndReason[0]; $why[$id] = $(if ($resultAndReason.Count -gt 1) { $resultAndReason[1] } else { '' }) }
         elseif ($id -ceq $Open) {
             if ($null -ne $stop) { $result[$id] = $stop.Result; $why[$id] = $stop.Reason } else { $result[$id] = 'FAIL'; $why[$id] = '' }
         }
@@ -1585,18 +1611,18 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
         @{ name = 'reason: the limit screen'; expect = 0; run = { & $reasonMismatch 'the Netflix limit screen is showing: too many screens in use' 'COULD-NOT-RUN limit' } },
         @{ name = 'reason: limit seen in a wait'; expect = 0; run = { & $reasonMismatch 'limit was seen: too many screens in use' 'COULD-NOT-RUN limit' } },
         @{ name = 'reason: no Netflix session'; expect = 0; run = { & $reasonMismatch 'no Netflix session in profiles\netflix: the copy shows the login page' 'COULD-NOT-RUN no-session' } },
-        @{ name = 'reason: no title with room is busy'; expect = 0; run = { & $reasonMismatch 'no title with 300 s left and a known position among 6 progress cards' 'NOT-APPLICABLE busy' } },
-        @{ name = 'reason: a skip button is busy'; expect = 0; run = { & $reasonMismatch 'a skip or next-episode button is showing, so OK would click it instead of resuming' 'NOT-APPLICABLE busy' } },
+        @{ name = 'reason: no title with room is busy'; expect = 0; run = { & $reasonMismatch 'no title with 300 s left and a known position among 6 progress cards' 'NOT-APPLICABLE no-content' } },
+        @{ name = 'reason: a skip button is busy'; expect = 0; run = { & $reasonMismatch 'a skip or next-episode button is showing, so OK would click it instead of resuming' 'NOT-APPLICABLE no-content' } },
         @{ name = 'steps: a full run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Results @{ cleanup = 'PASS' }) 'PASS' } },
-        @{ name = 'steps: the parts that did not run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Results @{ '5b' = 'NOT-APPLICABLE'; '7' = 'NOT-APPLICABLE'; '8' = 'NOT-APPLICABLE'; '8b' = 'NOT-APPLICABLE'; '9c2' = 'NOT-APPLICABLE'; cleanup = 'PASS' }) 'PASS' @{ '5b' = 'NOT-APPLICABLE busy'; '7' = 'NOT-APPLICABLE busy'; '8' = 'NOT-APPLICABLE busy'; '8b' = 'NOT-APPLICABLE busy'; '9c2' = 'NOT-APPLICABLE busy' } } },
+        @{ name = 'steps: the parts that did not run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Results @{ '5b' = 'NOT-APPLICABLE:no-content'; '7' = 'FAIL'; '8' = 'FAIL'; '8b' = 'FAIL'; '9c2' = 'NOT-APPLICABLE:no-content'; cleanup = 'PASS' }) 'PASS' @{ '5b' = 'NOT-APPLICABLE no-content'; '7' = 'FAIL'; '8' = 'FAIL'; '8b' = 'FAIL'; '9c2' = 'NOT-APPLICABLE no-content' } } },
         @{ name = 'steps: a problem in step 8c'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Failed @('8c') -Results @{ cleanup = 'PASS' }) 'PASS' @{ '8c' = 'FAIL' } } },
-        @{ name = 'steps: a problem wins over a part that did not run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Failed @('7') -Results @{ '7' = 'NOT-APPLICABLE'; cleanup = 'PASS' }) 'PASS' @{ '7' = 'FAIL' } } },
+        @{ name = 'steps: a problem wins over a part that did not run'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Failed @('7') -Results @{ '7' = 'NOT-APPLICABLE:no-content'; cleanup = 'PASS' }) 'PASS' @{ '7' = 'FAIL' } } },
         @{ name = 'steps: run aborted in step 6'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', '2', '3', '4', '5', '5b', '10', 'end') -Open '6' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '6' '9d') 'FAIL') } },
         @{ name = 'steps: run aborted in setup'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('end') -Open 'setup' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range 'setup' '10') 'FAIL') } },
         @{ name = 'steps: the limit screen in step 3'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', '2', 'end') -Open '3' -StopText 'the Netflix limit screen is showing: too many screens in use' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '3' '10') 'COULD-NOT-RUN limit') } },
         @{ name = 'steps: no session in step 1'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', 'end') -Open '1' -StopText 'no Netflix session in profiles\netflix: the copy shows the login page' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '1' '10') 'COULD-NOT-RUN no-session') } },
-        @{ name = 'steps: a stop with a text of a content state'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', 'end') -Open '2' -StopText 'no title with 300 s left and a known position among 6 progress cards' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '2' '10') 'COULD-NOT-RUN busy' @{ '2' = 'NOT-APPLICABLE busy' }) } },
-        @{ name = 'steps: a way back in finally that missed'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', '2', '3', '4', 'end') -Open '5' -StopText 'a skip or next-episode button is showing, so OK would click it instead of resuming' -Failed @('9') -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '5' '10') 'COULD-NOT-RUN busy' @{ '5' = 'NOT-APPLICABLE busy'; '9' = 'FAIL' }) } },
+        @{ name = 'steps: a stop with a text of a content state'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', 'end') -Open '2' -StopText 'no title with 300 s left and a known position among 6 progress cards' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '2' '10') 'NOT-APPLICABLE no-content') } },
+        @{ name = 'steps: a way back in finally that missed'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', '1', '2', '3', '4', 'end') -Open '5' -StopText 'a skip or next-episode button is showing, so OK would click it instead of resuming' -Failed @('9') -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '5' '10') 'NOT-APPLICABLE no-content' @{ '9' = 'FAIL' }) } },
         @{ name = 'steps: no cards within the wait'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done @('setup', 'end') -Open '1' -StopText 'no cards within 60s (last screen: other)' -Results @{ cleanup = 'PASS' }) 'PASS' (& $tails (& $range '1' '10') 'FAIL') } },
         @{ name = 'steps: a log problem'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Failed @('10') -Results @{ cleanup = 'PASS' }) 'PASS' @{ '10' = 'FAIL' } } },
         @{ name = 'steps: a cleanup problem'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Done $allDone -Results @{ cleanup = 'FAIL' }) 'PASS' @{ cleanup = 'FAIL' } } },
@@ -1605,6 +1631,37 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
         @{ name = 'steps: busy'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Why 'busy') 'COULD-NOT-RUN busy' } },
         @{ name = 'steps: no profile'; expect = 0; run = { & $stepsMismatch (& $runStepLines -Why 'no-profile') 'COULD-NOT-RUN no-profile' } },
         @{ name = 'steps: a missing file'; expect = 0; run = { & $stepsMismatch (& $runStepLines) 'FAIL' } },
+        @{ name = 'steps: a stop for the missing build is no-build (no busy, no hardware)'; expect = 0; run = {
+            $lines = & $runStepLines -Done @('setup', 'end') -Open '1' -StopText 'MediaStation.exe not found: C:\x\MediaStation.exe - publish Release first.' -Results @{ cleanup = 'PASS' }
+            $bad = @($lines | Where-Object { $_ -like '* busy' -or $_ -like '*no-hardware*' })
+            if ($bad.Count -gt 0) { "lines with busy or no-hardware: [$($bad -join ' | ')]" }
+            else { & $stepsMismatch $lines 'PASS' (& $tails (& $range '1' '10') 'COULD-NOT-RUN no-build') } } },
+        @{ name = 'steps: a gate with too few tiles has no no-profile'; expect = 0; run = {
+            $lines = & $runStepLines -Done @('setup', 'end') -Open '1' -StopText 'the gate has 1 tile, so no tile 2' -Results @{ cleanup = 'PASS' }
+            $bad = @($lines | Where-Object { $_ -like '*no-profile*' })
+            if ($bad.Count -gt 0) { "lines with no-profile: [$($bad -join ' | ')]" }
+            else { & $stepsMismatch $lines 'PASS' (& $tails (& $range '1' '10') 'NOT-APPLICABLE no-content') } } },
+        @{ name = 'part 9c2: the app window was not on top for Home is FAIL, not busy'; expect = 0; run = {
+            $got = Get-BrowseTitleResult -Gaps @('the app window was not on top for Home')
+            $mixed = Get-BrowseTitleResult -Gaps @('another title than step 2 (DW-169, DW-183)', 'a new document before the answer to pause')
+            $empty = Get-BrowseTitleResult -Gaps @()
+            if ($got -cne 'FAIL' -or $mixed -cne 'FAIL' -or $empty -cne 'FAIL') { "got '$got' / '$mixed' / '$empty', expected FAIL for each" } } },
+        @{ name = 'part 9c2: another title and no preview are no-content'; expect = 0; run = {
+            $a = Get-BrowseTitleResult -Gaps @('another title than step 2: it played from 1 s to 2 s and stays there (DW-169, DW-183)')
+            $b = Get-BrowseTitleResult -Gaps @('no preview <video> on /browse')
+            $c = Get-BrowseTitleResult -Gaps @('another title than step 2 (DW-169, DW-183)', 'no preview <video> on /browse')
+            # Review of 6.23: no preview comes from a wait of 10 s, so it is FAIL (AD-22); the name of the case stays (plan 6.23, Always).
+            if ($a -cne 'NOT-APPLICABLE:no-content' -or $b -cne 'FAIL' -or $c -cne 'FAIL') { "got '$a' / '$b' / '$c', expected no-content / FAIL / FAIL" } } },
+        @{ name = 'part 9c2: a missing preview from Get-BrowseTitleGaps is FAIL'; expect = 0; run = {
+            $previewStep = @{ spa = $true; usable = $true; titleBefore = $true; onBrowse = $true; preview = $false; sameDocument = $true }
+            $got = Get-BrowseTitleResult -Gaps @(Get-BrowseTitleGaps -Step $previewStep)
+            if ($got -cne 'FAIL') { "got '$got', expected FAIL" } } },
+        @{ name = 'part 5b: a skip button is no-content, a video that does not play is FAIL'; expect = 0; run = {
+            $a = Get-BarHomeResult -Reason 'a skip or next-episode button is showing, so OK after the return would click it'
+            $b = Get-BarHomeResult -Reason 'the video is not playing, so down has no bar to show over it'
+            $c = Get-BarHomeResult -Reason 'down did not show the bar with the ring on play/pause'
+            $d = Get-BarHomeResult -Reason ''
+            if ($a -cne 'NOT-APPLICABLE:no-content' -or $b -cne 'FAIL' -or $c -cne 'FAIL' -or $d -cne 'FAIL') { "got '$a' / '$b' / '$c' / '$d'" } } },
         @{ name = 'wiring: the run passes its stop text to Write-RunSteps'; expect = 0; run = {
             $ast = & $getAst
             $out = @()
@@ -1628,9 +1685,15 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
             if (($got -join ', ') -cne ($want -join ', ')) { $out += "the calls are [$($got -join ', ')], expected [$($want -join ', ')]" }
             $last = @($body.Statements)[-1]
             if ($null -eq $last -or $last.Extent.Text -cne "Complete-StepPart -Id '9d'") { $out += "the last statement of the try is [$($last.Extent.Text)], expected [Complete-StepPart -Id '9d']" }
-            $assigns = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.IndexExpressionAst] -and $n.Left.Target -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.Left.Target.VariablePath.UserPath -ceq 'stepResults' -and $n.Right.Extent.Text -ceq "'NOT-APPLICABLE'" }, $true) | Sort-Object { $_.Extent.StartOffset })
+            $assigns = @($body.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.IndexExpressionAst] -and $n.Left.Target -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.Left.Target.VariablePath.UserPath -ceq 'stepResults' -and $n.Right.Extent.Text -cmatch "^('FAIL'|Get-(BarHome|BrowseTitle)Result -(Reason|Gaps) .+)\z" }, $true) | Sort-Object { $_.Extent.StartOffset })
             $keys = @($assigns | ForEach-Object { [string]$_.Left.Index.Value })
-            if (($keys -join ', ') -cne '5b, 7, 8, 8b, 9c2') { $out += "the NOT-APPLICABLE results are set for [$($keys -join ', ')], expected [5b, 7, 8, 8b, 9c2]" }
+            if (($keys -join ', ') -cne '5b, 7, 8, 8b, 9c2') { $out += "the results of a part that did not run are set for [$($keys -join ', ')], expected [5b, 7, 8, 8b, 9c2]" }
+            # Ticket 6.23: 7, 8 and 8b are FAIL, never NOT-APPLICABLE with a reason that fits no state of the account; 5b and 9c2 choose with the pure functions.
+            $wantRight = @{ '5b' = 'Get-BarHomeResult -Reason $barHomeStep.reason'; '7' = "'FAIL'"; '8' = "'FAIL'"; '8b' = "'FAIL'"; '9c2' = 'Get-BrowseTitleResult -Gaps $browseGaps' }
+            foreach ($assign in $assigns) {
+                $assignKey = [string]$assign.Left.Index.Value
+                if ($assign.Right.Extent.Text -cne $wantRight[$assignKey]) { $out += "the result of part $assignKey is [$($assign.Right.Extent.Text)], expected [$($wantRight[$assignKey])]" }
+            }
             $writes = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ieq 'Write-RunSteps' }, $true) | Where-Object { -not (& $inFunction $_) })
             if ($writes.Count -ne 1) { $out += "$($writes.Count) Write-RunSteps calls outside functions, expected 1" }
             $out } },
@@ -1641,7 +1704,7 @@ process.stdout.write(String((0, eval)(process.env.MS_EXPR)));
             $reasons = @($calls | ForEach-Object { $found = & $namedValue $_ 'StepReason'; if ($null -eq $found) { '(none)' } else { $found } })
             $count = { param([string]$Code) @($reasons | Where-Object { $_ -ceq $Code }).Count }
             if ($calls.Count -ne 16) { $out += "$($calls.Count) calls outside functions, expected 16" }
-            foreach ($pair in @(@('lock', 1), @('no-profile', 1), @('busy', 4), @('(none)', 10))) {
+            foreach ($pair in @(@('lock', 1), @('no-profile', 1), @('busy', 4), @('no-build', 1), @('(none)', 9))) {
                 $have = & $count $pair[0]
                 if ($have -ne $pair[1]) { $out += "$have calls with the reason $($pair[0]), expected $($pair[1])" }
             }
@@ -1774,7 +1837,7 @@ function Assert-OwnProfile {
 Assert-OwnProfile
 
 function Stop-CouldNotRun {
-    # Before the run starts anything: -StepReason ('lock', 'no-profile' or 'busy', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
+    # Before the run starts anything: -StepReason ('lock', 'no-profile', 'busy' or 'no-build', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT not applicable: $Reason"
@@ -2372,7 +2435,7 @@ function Start-BusyPage {
 }
 
 # --- Preflight. ---
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
 $publishDir = Split-Path -Parent $MediaStation
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir "page\drivers\$Service\manifest.json"))) { Stop-CouldNotRun "the publish has no manifest of the $Service driver" }
@@ -2693,7 +2756,7 @@ try {
     Assert-NoLimit -App $app
 
     Complete-StepPart -Id '5b'
-    if (-not $script:barHomeRan) { $stepResults['5b'] = 'NOT-APPLICABLE' }
+    if (-not $script:barHomeRan) { $stepResults['5b'] = Get-BarHomeResult -Reason $barHomeStep.reason }
     Start-StepPart -Id '6'
     # 6. A hung page does not hold the shell, and the deadline hides the window.
     Note '=== 6. a hung page ==='
@@ -2778,7 +2841,7 @@ try {
     Assert-NoLimit -App $app
 
     Complete-StepPart -Id '7'
-    if (-not $script:reloadRan) { $stepResults['7'] = 'NOT-APPLICABLE' }
+    if (-not $script:reloadRan) { $stepResults['7'] = 'FAIL' }
     Start-StepPart -Id '8'
     # 8. Home while /watch loads (DW-74). The app is on top and playing.
     Note '=== 8. Home while /watch loads ==='
@@ -2816,7 +2879,7 @@ try {
     Assert-NoLimit -App $app
 
     Complete-StepPart -Id '8'
-    if (-not $script:loadingRan) { $stepResults['8'] = 'NOT-APPLICABLE' }
+    if (-not $script:loadingRan) { $stepResults['8'] = 'FAIL' }
     Start-StepPart -Id '8b'
     # 8b. Back on the tile inside the wait of a hung page. The app is on top and playing.
     Note '=== 8b. back on the tile inside the wait ==='
@@ -2860,7 +2923,7 @@ try {
     Assert-NoLimit -App $app
 
     Complete-StepPart -Id '8b'
-    if (-not $script:returnRan) { $stepResults['8b'] = 'NOT-APPLICABLE' }
+    if (-not $script:returnRan) { $stepResults['8b'] = 'FAIL' }
     Start-StepPart -Id '8c'
     # 8c. An error screen on the title, with the app on top and playing (story 7.18).
     Note '=== 8c. an error screen on top ==='
@@ -3190,7 +3253,7 @@ try {
     Assert-NoLimit -App $app
 
     Complete-StepPart -Id '9c2'
-    if (-not $script:browseTitleRan) { $stepResults['9c2'] = 'NOT-APPLICABLE' }
+    if (-not $script:browseTitleRan) { $stepResults['9c2'] = Get-BrowseTitleResult -Gaps $browseGaps }
     Start-StepPart -Id '9d'
     # 9d. Close on a hung page. The restarted app is on top.
     Note '=== 9d. close on a hung page ==='

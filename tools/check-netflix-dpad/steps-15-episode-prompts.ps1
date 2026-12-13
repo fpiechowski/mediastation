@@ -199,7 +199,9 @@ else {
                 }
                 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'prompt-intro-scan'; duration = $introDuration; scanLast = $scanLast; samples = $scan.ToArray() })
                 if (-not $found) {
-                    if ($durationKnown) { $promptGaps.Add("no intro button in the first $([math]::Max(0, $scanLast)) s of the episode") }
+                    # An episode too short for the scan read nothing, so it is not a gap of content (review of 6.23): its text has no reason in Get-PartialStepReason (FAIL).
+                    if ($durationKnown -and $scan.Count -eq 0) { $promptGaps.Add('the episode is too short, so the intro scan did not run') }
+                    elseif ($durationKnown) { $promptGaps.Add("no intro button in the first $([math]::Max(0, $scanLast)) s of the episode") }
                     else { $promptGaps.Add('the duration of the episode is unknown, so the intro scan did not run') }
                     $promptResult['intro'] = [ordered]@{ ran = $false; steps = $scan.Count }
                 }

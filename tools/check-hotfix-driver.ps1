@@ -45,7 +45,7 @@
     after the cleanup and before the blank line, `Evidence:` and `VERDICT`). The result of a step is the one that its `Complete-Step` recorded: PASS without a problem,
     FAIL with one. A step that began and has no result (the run stopped in it, `run aborted`) is FAIL. A step that did not begin is FAIL. When the run
     stops before step 0 ends, every step is COULD-NOT-RUN with the reason `lock` (foreground.lock held) or `busy` (the instance mutex, a MediaStation.exe, port 9232 or a cdpPort of the user's apps.json),
-    and FAIL when no reason fits (Edge is not installed).
+    and FAIL when no reason fits; NOT-APPLICABLE with the reason `no-hardware:edge` when Edge is not installed (ticket 6.23).
 
 .PARAMETER SelfTest
     Runs the self-test and exits.
@@ -98,7 +98,7 @@ function Save-StepResult {
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> PASS or FAIL of a step that ended. -Begun: the steps that began. A step in -Results has that result. A step in -Begun with no result
-    # is FAIL (the run stopped in it). Any other step is COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason.
+    # is FAIL (the run stopped in it). Any other step has the result that goes with -Reason (Get-StepReasonResult: COULD-NOT-RUN lock or busy, NOT-APPLICABLE no-hardware:edge), and FAIL when there is no -Reason.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.HashSet[string]]$Begun = $null,
@@ -111,7 +111,7 @@ function Write-RunSteps {
         $why[$id] = ''
         if ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id] }
         elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
-        elseif ($Reason.Length -gt 0) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        elseif ((Get-StepReasonResult -Reason $Reason).Length -gt 0) { $result[$id] = Get-StepReasonResult -Reason $Reason; $why[$id] = $Reason }
         else { $result[$id] = 'FAIL' }
     }
     Write-StepResult -Id '0' -Result $result['0'] -Reason $why['0'] -Ledger $Ledger
@@ -126,7 +126,7 @@ function Write-RunSteps {
 }
 
 function Stop-CouldNotRun {
-    # Every "could not run" before step 0 ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', else FAIL), then the VERDICT line, then exit 2.
+    # Every "could not run" before step 0 ends here: the STEP lines (the result of -StepReason: COULD-NOT-RUN lock or busy, NOT-APPLICABLE no-hardware:edge, else FAIL), then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT could not run: $Reason" -ForegroundColor Yellow
@@ -373,6 +373,7 @@ function Invoke-SelfTest {
     Assert-StepLines 'steps: a cleanup problem' (Get-RunStepLines -Pass @('0', '1', '2', '3', '4', '5', '6', '7') -Fail @('8')) 'PASS' @{ '8' = 'FAIL' }
     Assert-StepLines 'steps: lock' (Get-RunStepLines -Reason 'lock') 'COULD-NOT-RUN lock'
     Assert-StepLines 'steps: busy' (Get-RunStepLines -Reason 'busy') 'COULD-NOT-RUN busy'
+    Assert-StepLines 'steps: no Edge' (Get-RunStepLines -Reason 'no-hardware:edge') 'NOT-APPLICABLE no-hardware:edge'
     Assert-StepLines 'steps: no step began and no reason fits' (Get-RunStepLines) 'FAIL'
 
     # AD-22: this script as a child of this edition on a foreground.lock that this process holds. The lock is the first step of the preflight and the run creates
@@ -480,7 +481,7 @@ $running = @(Get-CimInstance Win32_Process -Filter "Name='MediaStation.exe'")
 $preflight = Get-PreflightReason -MutexExists $mutexExists -Processes $running -TempRoot $tmp
 if ($preflight) { Stop-CouldNotRun $preflight -StepReason 'busy' }
 $edgeExe = Get-CheckEdgeExe
-if ($edgeExe.Length -eq 0) { Stop-CouldNotRun 'Edge is not installed' }
+if ($edgeExe.Length -eq 0) { Stop-CouldNotRun 'Edge is not installed' -StepReason 'no-hardware:edge' }
 if (Test-TcpPortListening -Port $Port) { Stop-CouldNotRun "port $Port is busy" -StepReason 'busy' }
 $configDir = Join-Path $userDataRoot 'config'
 if (@(Get-UserCdpPorts -ConfigDir $configDir) -contains $Port) { Stop-CouldNotRun "port $Port is a cdpPort in the apps.json of the user" -StepReason 'busy' }

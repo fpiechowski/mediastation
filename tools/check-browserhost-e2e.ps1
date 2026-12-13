@@ -58,7 +58,7 @@
     each step (Write-SuiteSteps, from the facts of the run), after `report.jsonl` is written and before the empty line of the summary. A phase is
     PASS when its record says `pass`, and FAIL when it says `fail` or when the run ended in it; a phase that -Phases did not select is
     NOT-APPLICABLE with the reason `not-selected`. Each phase after the one where the run ended, and `requirements` after such a run, is FAIL (no reason is known). A failed preflight
-    makes every step FAIL, or COULD-NOT-RUN with the reason `busy` when MediaStation is running or the port is listening (the exit code stays 1). `requirements` is FAIL when a row says `fail`; `isolation` is PASS when the isolation
+    makes every step FAIL, or COULD-NOT-RUN with the reason `busy` when MediaStation is running or the port is listening, COULD-NOT-RUN `no-build` when MediaStation.exe is missing, or NOT-APPLICABLE `no-hardware:edge` when msedge.exe is missing, each only when it is the only failure (the exit code stays 1). `requirements` is FAIL when a row says `fail`; `isolation` is PASS when the isolation
     checks hold. The console shows the output of a child check with two spaces in front of each of its `STEP` lines, so the output has only the
     `STEP` lines of the steps above (`output.txt` of a phase is not changed). tools/coverage-map.json has an item for each step.
 
@@ -348,26 +348,38 @@ function Get-Verdict {
     return 'pass'
 }
 
-function Test-PreflightBusy {
-    # True when every preflight message names a resource in use (MediaStation running, the CDP port listening), so the stop is COULD-NOT-RUN busy and not FAIL.
-    # The two patterns are the texts of the $preflight.Add(...) calls of the run below; the self-test pins them.
+function Get-PreflightStepReason {
+    # The reason code of a failed preflight (ticket 6.23, AD-22), '' when there is none: a message says MediaStation.exe is missing -> no-build (COULD-NOT-RUN), also with
+    # other messages, because without the build no phase can run (review of 6.23); every message names a resource in use (MediaStation running, the CDP port listening)
+    # -> busy (COULD-NOT-RUN); every message says msedge.exe is missing -> no-hardware:edge (NOT-APPLICABLE). Any other mixed list, or a message with no code (a bad
+    # apps.json, an unreachable URL), gives '' and the steps are FAIL. The patterns are the texts of the $preflight.Add(...) calls of the run below; the self-test pins them.
     param([string[]]$Messages)
-    return ($Messages.Count -gt 0 -and @($Messages | Where-Object { $_ -cnotmatch '^(MediaStation is running; |port [0-9]+ is already listening)' }).Count -eq 0)
+    if ($Messages.Count -eq 0) { return '' }
+    if (@($Messages | Where-Object { $_ -cmatch '^MediaStation\.exe not found' }).Count -gt 0) { return 'no-build' }
+    if (@($Messages | Where-Object { $_ -cnotmatch '^(MediaStation is running; |port [0-9]+ is already listening)' }).Count -eq 0) { return 'busy' }
+    if (@($Messages | Where-Object { $_ -cnotmatch '^msedge\.exe not found' }).Count -eq 0) { return 'no-hardware:edge' }
+    return ''
+}
+
+function Test-PreflightBusy {
+    # True when every preflight message names a resource in use (MediaStation running, the CDP port listening).
+    param([string[]]$Messages)
+    return ((Get-PreflightStepReason -Messages $Messages) -ceq 'busy')
 }
 
 function Write-SuiteSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
-    # A failed preflight: every selected step FAIL, or COULD-NOT-RUN busy when -PreflightBusy says that a resource in use (MediaStation, the port) stopped the run.
+    # A failed preflight: every selected step FAIL, or the result of -PreflightReason (Get-PreflightStepReason: COULD-NOT-RUN busy, COULD-NOT-RUN no-build, NOT-APPLICABLE no-hardware:edge).
     # A phase that -Phases did not select: NOT-APPLICABLE not-selected (also after a failed preflight). A phase with a record: PASS for `pass`, else FAIL.
     # The first selected phase without a record is where the run ended: FAIL; each selected phase after it: FAIL too (no reason is known). `requirements` is FAIL when a
     # selected phase has no record, else FAIL when a row says `fail`, else PASS. `isolation` is PASS when the isolation checks hold.
-    param([string]$PreflightError, [string[]]$SelectedPhases, [object[]]$PhaseRecords, [object[]]$Rows, [bool]$IsolationOk, [System.Collections.Generic.HashSet[string]]$Ledger, [bool]$PreflightBusy = $false)
+    param([string]$PreflightError, [string[]]$SelectedPhases, [object[]]$PhaseRecords, [object[]]$Rows, [bool]$IsolationOk, [System.Collections.Generic.HashSet[string]]$Ledger, [string]$PreflightReason = '')
     $result = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     $reasonOf = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     if (-not [string]::IsNullOrEmpty($PreflightError)) {
         foreach ($step in $Steps) {
             if ($AllPhases -ccontains $step -and $SelectedPhases -cnotcontains $step) { $result[$step] = 'NOT-APPLICABLE'; $reasonOf[$step] = 'not-selected' }
-            elseif ($PreflightBusy) { $result[$step] = 'COULD-NOT-RUN'; $reasonOf[$step] = 'busy' } else { $result[$step] = 'FAIL' }
+            elseif ($PreflightReason.Length -gt 0) { $result[$step] = Get-StepReasonResult -Reason $PreflightReason; $reasonOf[$step] = $PreflightReason } else { $result[$step] = 'FAIL' }
         }
     }
     else {
@@ -537,14 +549,31 @@ function Invoke-SelfTest {
     $failingRows = @(@{ id = 'R-start'; verdict = 'fail'; detail = 'x' }) + @($rows | Select-Object -Skip 1)
     & $stepsCase 'every phase passes' 'PASS|PASS|PASS|PASS|PASS|PASS|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases); Rows = $rows; IsolationOk = $true }
     & $stepsCase 'preflight failed' 'FAIL|FAIL|FAIL|FAIL|FAIL|FAIL|FAIL' @{ PreflightError = 'offline'; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
-    & $stepsCase 'preflight busy' 'COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy' @{ PreflightError = 'port 9222 is already listening; free it and retry'; PreflightBusy = $true; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    & $stepsCase 'preflight busy' 'COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy|COULD-NOT-RUN busy' @{ PreflightError = 'port 9222 is already listening; free it and retry'; PreflightReason = 'busy'; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
     & $stepsCase 'preflight failed with phases not selected' 'FAIL|NOT-APPLICABLE not-selected|FAIL|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|FAIL|FAIL' @{ PreflightError = 'offline'; SelectedPhases = @('tracer', 'errors'); PhaseRecords = @(); Rows = @(); IsolationOk = $true }
-    & $stepsCase 'preflight busy with phases not selected' 'COULD-NOT-RUN busy|NOT-APPLICABLE not-selected|COULD-NOT-RUN busy|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|COULD-NOT-RUN busy|COULD-NOT-RUN busy' @{ PreflightError = 'MediaStation is running; close it and retry'; PreflightBusy = $true; SelectedPhases = @('tracer', 'errors'); PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    & $stepsCase 'preflight busy with phases not selected' 'COULD-NOT-RUN busy|NOT-APPLICABLE not-selected|COULD-NOT-RUN busy|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|COULD-NOT-RUN busy|COULD-NOT-RUN busy' @{ PreflightError = 'MediaStation is running; close it and retry'; PreflightReason = 'busy'; SelectedPhases = @('tracer', 'errors'); PhaseRecords = @(); Rows = @(); IsolationOk = $true }
     # The texts of the preflight messages that mean "a resource is in use" (pinned: a reworded message would turn COULD-NOT-RUN busy into FAIL).
     Add-Case 'preflight busy: MediaStation running' (Test-PreflightBusy -Messages @('MediaStation is running; close it and retry')) 'the message was not read as busy'
     Add-Case 'preflight busy: the CDP port listening' (Test-PreflightBusy -Messages @('port 9222 is already listening; free it and retry')) 'the message was not read as busy'
     Add-Case 'preflight busy: a busy and a missing file is FAIL' (-not (Test-PreflightBusy -Messages @('MediaStation is running; close it and retry', 'msedge.exe not found'))) 'a mixed list was read as busy'
     Add-Case 'preflight busy: no message is not busy' (-not (Test-PreflightBusy -Messages @())) 'an empty list was read as busy'
+    # Ticket 6.23: the reason of a preflight that stopped on a missing file.
+    $allNoBuild = (@($Steps | ForEach-Object { 'COULD-NOT-RUN no-build' })) -join '|'
+    $allNoEdge = (@($Steps | ForEach-Object { 'NOT-APPLICABLE no-hardware:edge' })) -join '|'
+    & $stepsCase 'preflight no build' $allNoBuild @{ PreflightError = 'MediaStation.exe not found: x - publish Release first (or pass -Publish)'; PreflightReason = 'no-build'; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    & $stepsCase 'preflight no Edge' $allNoEdge @{ PreflightError = 'msedge.exe not found'; PreflightReason = 'no-hardware:edge'; SelectedPhases = $AllPhases; PhaseRecords = @(); Rows = @(); IsolationOk = $true }
+    foreach ($reasonCase in @(
+            @{ Name = 'no MediaStation.exe'; Messages = @('MediaStation.exe not found: C:\x - publish Release first (or pass -Publish)'); Code = 'no-build' },
+            @{ Name = 'no msedge.exe'; Messages = @('msedge.exe not found'); Code = 'no-hardware:edge' },
+            @{ Name = 'a busy port'; Messages = @('port 9222 is already listening; free it and retry'); Code = 'busy' },
+            @{ Name = 'a missing exe and a missing Edge'; Messages = @('MediaStation.exe not found: x - publish Release first (or pass -Publish)', 'msedge.exe not found'); Code = 'no-build' },
+            @{ Name = 'a missing exe and a running app'; Messages = @('MediaStation.exe not found: x - publish Release first (or pass -Publish)', 'MediaStation is running; close it and retry'); Code = 'no-build' },
+            @{ Name = 'a busy port and a missing Edge'; Messages = @('port 9222 is already listening; free it and retry', 'msedge.exe not found'); Code = '' },
+            @{ Name = 'another message'; Messages = @("$appsPath does not exist"); Code = '' },
+            @{ Name = 'no message'; Messages = @(); Code = '' })) {
+        $code = Get-PreflightStepReason -Messages $reasonCase.Messages
+        Add-Case "preflight reason: $($reasonCase.Name)" ($code -ceq $reasonCase.Code) "got '$code', expected '$($reasonCase.Code)'"
+    }
     & $stepsCase 'a phase fails' 'PASS|PASS|FAIL|PASS|PASS|PASS|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf $AllPhases 'errors'); Rows = $rows; IsolationOk = $true }
     & $stepsCase 'phases not selected' 'PASS|NOT-APPLICABLE not-selected|PASS|NOT-APPLICABLE not-selected|NOT-APPLICABLE not-selected|PASS|PASS' @{ PreflightError = ''; SelectedPhases = @('tracer', 'errors'); PhaseRecords = (& $recordsOf @('tracer', 'errors')); Rows = $subset; IsolationOk = $true }
     & $stepsCase 'run aborted in errors' 'PASS|PASS|FAIL|FAIL|FAIL|FAIL|PASS' @{ PreflightError = ''; SelectedPhases = $AllPhases; PhaseRecords = (& $recordsOf @('tracer', 'reconnect')); Rows = $rows; IsolationOk = $true }
@@ -766,8 +795,8 @@ $edgeExe = @(
 if ($null -eq $edgeExe) { $preflight.Add('msedge.exe not found') }
 $edgeVersion = if ($null -ne $edgeExe) { Get-FileVersionText -Path $edgeExe } else { $null }
 $preflightError = $preflight -join '; '
-# A resource in use (MediaStation running, the port listening) is a state of the machine: the steps are COULD-NOT-RUN busy. Any other preflight failure is FAIL (ticket 6.22).
-$preflightBusy = Test-PreflightBusy -Messages @($preflight)
+# A resource in use (MediaStation running, the port listening) is a state of the machine: the steps are COULD-NOT-RUN busy; a missing MediaStation.exe is COULD-NOT-RUN no-build and a missing msedge.exe is NOT-APPLICABLE no-hardware:edge (ticket 6.23). Any other preflight failure is FAIL.
+$preflightReason = Get-PreflightStepReason -Messages @($preflight)
 
 $cdpReconnectTimeout = 30
 try {
@@ -845,7 +874,7 @@ $summary = [ordered]@{
     isolationOk = $isolationOk; startUtc = $startedUtc.ToString('o'); endUtc = $endedUtc.ToString('o'); reportDir = $Out; exitCode = $exitCode
 }
 Write-Jsonl -Path (Join-Path $Out 'report.jsonl') -Records (@($phaseRecords) + @($rows) + @($isolation) + @($summary))
-Write-SuiteSteps -PreflightError $preflightError -SelectedPhases $Selected -PhaseRecords $phaseRecords -Rows $rows -IsolationOk $isolationOk -Ledger $stepLedger -PreflightBusy $preflightBusy
+Write-SuiteSteps -PreflightError $preflightError -SelectedPhases $Selected -PhaseRecords $phaseRecords -Rows $rows -IsolationOk $isolationOk -Ledger $stepLedger -PreflightReason $preflightReason
 
 Write-Host ''
 Write-Host ('Machine: {0} / {1} / {2}; Edge {3}' -f $machine.computer, $machine.board, $machine.model, $edgeVersion)

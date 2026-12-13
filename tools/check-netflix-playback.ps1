@@ -39,11 +39,11 @@
     before the `Evidence:` and `VERDICT` lines; also before each `VERDICT not applicable` of a run that stops before it starts). A step is FAIL when a problem came up while it ran, and PASS
     when it ran with no problem. The loop of the titles runs the parts of steps 2 to 5 for each title: step 2 is the entry on a title and its first fact, step 3 the play, pause and resume of
     the episode, step 4 the final fact (a measurement, so PASS when it ended) and step 5 the film. Without an episode steps 2, 3 and 4 are NOT-APPLICABLE, and without a film step 5 is,
-    with the reason `busy` (the content of the account is not a choice of the check; ticket 6.22). A leak of a title or an id into the evidence is a FAIL of step 6. A run that ends in an exception is FAIL in the step it was in, and so are the steps after it, because they have
+    with the reason `no-content` (the content of the account is not a choice of the check; tickets 6.22 and 6.23, AD-22). A leak of a title or an id into the evidence is a FAIL of step 6. A run that ends in an exception is FAIL in the step it was in, and so are the steps after it, because they have
     no reason. A run that ends with code 2 inside a step takes the result of the step it was in from `Get-StopReason` of the module for the text of the stop (ticket 6.3): COULD-NOT-RUN with the
-    reason `limit` or `no-session`, FAIL for a text of the product (no cards, the profile gate, no progress-card) or a text with no row. The steps after it are COULD-NOT-RUN with the reason of that
-    text, or FAIL when it has none (`Write-UnfinishedSteps` of the module). A run that stops before it starts is COULD-NOT-RUN in each step, with the reason `lock` (the foreground lock),
-    `no-profile` or `busy` (the profile, the app or the port is in use), and FAIL when it has no reason. `cleanup` has its own result in every run that reaches the `finally`.
+    reason `limit`, `no-session` or `no-build`, NOT-APPLICABLE with `no-content` (a gate with too few tiles), FAIL for a text of the product (no cards, the profile gate, no progress-card) or a text with no row.
+    The steps after it have the result that goes with the reason of that text, or are FAIL when it has none (`Write-UnfinishedSteps` of the module). A run that stops before it starts is COULD-NOT-RUN in each step,
+    with the reason `lock` (the foreground lock), `no-profile` or `busy` (the profile, the app or the port is in use), and FAIL when it has no reason. `cleanup` has its own result in every run that reaches the `finally`.
     tools/coverage-map.json has an item for each step.
     The check has no -SelfTest (it is on the LiveOnly list of CheckInventoryTests).
 
@@ -105,7 +105,7 @@ if (-not ('NetflixPlayback.Native' -as [type])) {
 $native = [NetflixPlayback.Native]
 $SW_RESTORE = 9
 $problems = New-Object System.Collections.Generic.List[string]
-# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (NOT-APPLICABLE of the steps without an episode or a film, and `cleanup`),
+# The facts of the run that Write-RunSteps reads: the STEP lines printed, the result of each step that has one (NOT-APPLICABLE:no-content of the steps without an episode or a film, and `cleanup`),
 # the steps that had a problem or ended, and the open part with the place of its first problem.
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
 $stepResults = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
@@ -139,7 +139,7 @@ function Assert-OwnProfile {
 Assert-OwnProfile
 
 function Stop-CouldNotRun {
-    # Before the run starts anything: -StepReason ('lock', 'no-profile' or 'busy', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
+    # Before the run starts anything: -StepReason ('lock', 'no-profile', 'busy' or 'no-build', else none) is the reason of the STEP lines (AD-22), which come before the VERDICT line.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT not applicable: $Reason"
@@ -171,11 +171,11 @@ function Complete-StepPart {
 
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
-    # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own (no reason). -Done: the steps that ended. -Open: the step that was running when the run stopped.
+    # -Failed: the steps that had a problem. -Results: step -> result of a step that has one of its own (`NOT-APPLICABLE:<reason>` has its reason after the colon). -Done: the steps that ended. -Open: the step that was running when the run stopped.
     # -StopText: the text of the stop that ended the run ('' for a run that was aborted). The rule "stop text -> result and reason" is in Get-StopReason of the module only (ticket 6.3, DW-452).
-    # -Reason: the reason of a run that stopped before it started anything ('', 'lock', 'no-profile' or 'busy'). For each step, the first rule that fits:
+    # -Reason: the reason of a run that stopped before it started anything ('' or a reason of the list, e.g. 'lock', 'no-profile', 'busy', 'no-build', 'no-content'). For each step, the first rule that fits:
     #   in -Failed: FAIL; in -Results: that result; the -Open step: the result and reason of Get-StopReason for -StopText, FAIL when there is no text; in -Done: PASS;
-    #   any other step has no result of its own: Write-UnfinishedSteps of the module prints it, COULD-NOT-RUN with the reason of -StopText (else -Reason), and FAIL when there is none.
+    #   any other step has no result of its own: Write-UnfinishedSteps of the module prints it, with the result that goes with the reason of -StopText (else -Reason), and FAIL when there is none.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.HashSet[string]]$Failed = $null,
@@ -192,7 +192,7 @@ function Write-RunSteps {
     $why = New-Object 'System.Collections.Generic.Dictionary[string,string]' ([System.StringComparer]::Ordinal)
     foreach ($id in $Steps) {
         if ($null -ne $Failed -and $Failed.Contains($id)) { $result[$id] = 'FAIL'; $why[$id] = '' }
-        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $result[$id] = $Results[$id]; $why[$id] = $(if ($Results[$id] -ceq 'NOT-APPLICABLE') { 'busy' } else { '' }) }
+        elseif ($null -ne $Results -and $Results.ContainsKey($id)) { $resultAndReason = $Results[$id].Split(':', 2); $result[$id] = $resultAndReason[0]; $why[$id] = $(if ($resultAndReason.Count -gt 1) { $resultAndReason[1] } else { '' }) }
         elseif ($id -ceq $Open) {
             if ($null -ne $stop) { $result[$id] = $stop.Result; $why[$id] = $stop.Reason } else { $result[$id] = 'FAIL'; $why[$id] = '' }
         }
@@ -641,7 +641,7 @@ function Get-KeyCode {
 }
 
 # --- Preflight. ---
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
 $publishDir = Split-Path -Parent $MediaStation
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir "page\drivers\$Service\manifest.json"))) { Stop-CouldNotRun "the publish has no manifest of the $Service driver" }
@@ -795,8 +795,8 @@ try {
         $script:notApplicable = if ($script:notApplicable.Length -gt 0) { $script:notApplicable + '; ' + $missing } else { $missing }
     }
     if ($script:notApplicable.Length -gt 0) { Note ("not applicable: {0}" -f $script:notApplicable) }
-    if (-not $episodeDone) { foreach ($id in '2', '3', '4') { $stepResults[$id] = 'NOT-APPLICABLE' } }
-    if (-not $filmDone) { $stepResults['5'] = 'NOT-APPLICABLE' }
+    if (-not $episodeDone) { foreach ($id in '2', '3', '4') { $stepResults[$id] = 'NOT-APPLICABLE:no-content' } }
+    if (-not $filmDone) { $stepResults['5'] = 'NOT-APPLICABLE:no-content' }
 
     Start-StepPart -Id '6'
     # 6. The verdict on the log and Home.

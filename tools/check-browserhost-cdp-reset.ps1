@@ -230,12 +230,14 @@ if ($SelfTest) {
 $stepLedger = New-Object 'System.Collections.Generic.HashSet[string]'
 
 function Write-MissingSteps {
-    # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module. No reason is known here,
-    # so each step without a line is FAIL. A step that did not run (steps 4 to 6 after a problem) gets its line here too. After a full run it writes nothing.
-    Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger
+    # A run that ends early still gives every declared step its line (AD-22), by the rule of Write-UnfinishedSteps in the module. With -StepReason (ticket 6.23)
+    # each step without a line gets the result that goes with it: COULD-NOT-RUN busy (two MediaStation processes), NOT-APPLICABLE needs-person (the UAC prompt was
+    # refused). With no reason each step without a line is FAIL. A step that did not run (steps 4 to 6 after a problem) gets its line here too. After a full run it writes nothing.
+    param([string]$StepReason = '')
+    Write-UnfinishedSteps -Steps $Steps -Ledger $stepLedger -Reason $StepReason
 }
 
-function Stop-CouldNotRun { param([string]$Reason) Write-MissingSteps; Write-Host "VERDICT could not run: $Reason"; exit 2 }
+function Stop-CouldNotRun { param([string]$Reason, [string]$StepReason = ''); Write-MissingSteps -StepReason $StepReason; Write-Host "VERDICT could not run: $Reason"; exit 2 }
 
 # An unexpected error says nothing about the host, so it is "could not run", not a failed check.
 trap { Stop-CouldNotRun $_.Exception.Message }
@@ -313,7 +315,8 @@ function Wait-LogEntry {
 
 $problemsBefore = $problems.Count
 $apps = @(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue)
-if ($apps.Count -ne 1) { Stop-CouldNotRun "expected one MediaStation process, found $($apps.Count)." }
+# The reason comes from the row of Get-StopReason (two processes or more: busy; none: FAIL), so the check keeps no copy of the condition.
+if ($apps.Count -ne 1) { Stop-CouldNotRun "expected one MediaStation process, found $($apps.Count)." -StepReason (Get-StopReason -Text "expected one MediaStation process, found $($apps.Count).").Reason }
 $appPid = $apps[0].Id
 $connections = @(Get-OwnedConnections -OwnerPid $appPid -RemotePort $Port)
 if ($connections.Count -ne 1) { Stop-CouldNotRun "expected one connection from MediaStation to 127.0.0.1:$Port, found $($connections.Count)." }
@@ -340,7 +343,7 @@ $problemsBefore = $problems.Count
 $resultPath = Join-Path $env:TEMP ('cdp-reset-{0}.json' -f [Guid]::NewGuid().ToString('N'))
 Note 'asking for elevation (UAC) to reset the connection'
 try { [void](Start-Elevated -Arguments @('-Port', $Port, '-ResetLocalPort', $localPort, '-ResultFile', ('"{0}"' -f $resultPath))) }
-catch { Stop-CouldNotRun "elevation refused ($($_.Exception.Message))." }
+catch { Stop-CouldNotRun "elevation refused ($($_.Exception.Message))." -StepReason 'needs-person' }
 # The window for the host's reaction starts just before the reset, once the UAC answer is in.
 $resetAt = [DateTimeOffset]::UtcNow.AddSeconds(-2)
 if (-not (Test-Path -LiteralPath $resultPath)) { Stop-CouldNotRun 'the elevated step wrote no result.' }

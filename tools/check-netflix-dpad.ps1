@@ -94,10 +94,11 @@
     `-BreakStep` that was never entered). It prints one line `STEP <id> <result> [<reason>]` for each of them (Write-DpadSteps), before `Evidence:`,
     and before `VERDICT not applicable` of a run that could not start. A step is FAIL when it has a problem of its own (a sub-step such as `13e` is
     of step 13; a problem that is of no step makes every step FAIL). The step where the run stopped as not applicable takes the result and the reason of its text
-    from `Get-StopReason` of the module (ticket 6.2): COULD-NOT-RUN with `limit` or `no-session`, FAIL for a text of the product or a text with no row. A step that the
-    run did not get to has no result: `Write-UnfinishedSteps` of the module prints it as COULD-NOT-RUN with the reason of that text (or `lock`, `no-profile` or `busy`
-    when the run could not start), and as FAIL when there is no reason. A step that ran in part is NOT-APPLICABLE with no reason (2 without a gate, 14 without a
-    progress card, 15 without -EpisodePrompts or with a gap, 17 with the login gap); else PASS. The line does not know `excluded`: it stays PASS or FAIL.
+    from `Get-StopReason` of the module (ticket 6.2): COULD-NOT-RUN with `limit`, `no-session` or `no-build`, NOT-APPLICABLE with `no-content` (a gate with one tile), FAIL for a text of the product
+    or a text with no row. A step that the run did not get to has no result: `Write-UnfinishedSteps` of the module prints it with the result that goes with the reason of that text (or `lock`,
+    `no-profile` or `busy` when the run could not start), and as FAIL when there is no reason. A step that ran in part has the result of `Get-PartialStepReason` (ticket 6.23, AD-22): NOT-APPLICABLE with
+    `no-content` for 2 without a gate, 14 without a progress card or at the R5 button, and 15 with gaps of content; `not-selected` for 15 without -EpisodePrompts; FAIL for 15 with a gap that is a fact of the run
+    and for 17 with the login gap; else PASS. The line does not know `excluded`: it stays PASS or FAIL.
     tools/coverage-map.json has an item for each step.
     A run that ends before it can print them has none: a file of check-netflix-dpad/ that is missing or does not parse, a map that is wrong (`map: ...`), and
     an exception outside the `try` (DW-431).
@@ -293,7 +294,7 @@ if ((Split-Path -Leaf $profileDir) -ne 'netflix-dpad-check' -or $profileDir -ieq
 function Write-DpadSteps {
     # AD-22: one STEP line for each step of $Steps, in its order, from the facts of the run (Get-DpadStepResults); it prints nothing else.
     # -Facts are the named parameters of Get-DpadStepResults after -Steps. A step with no result in the table is printed by Write-UnfinishedSteps of the
-    # module (ticket 6.2): COULD-NOT-RUN with the reason of the stop text (with -CouldNotRun, of Facts.Reason), FAIL when there is none.
+    # module (ticket 6.2): the result that goes with the reason of the stop text (with -CouldNotRun, of Facts.Reason), FAIL when there is none.
     param([hashtable]$Facts, [System.Collections.Generic.HashSet[string]]$Ledger = $null)
     if ($null -eq $Ledger) { $Ledger = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal) }
     $r = Get-DpadStepResults -Steps $Steps @Facts
@@ -321,7 +322,7 @@ function Write-DpadSteps {
 }
 
 function Stop-CouldNotRun {
-    # Before the run starts anything: -StepReason ('lock', 'no-profile' or 'busy') is the reason of the STEP lines (AD-22), which come before the VERDICT line;
+    # Before the run starts anything: -StepReason ('lock', 'no-profile', 'busy' or 'no-build') is the reason of the STEP lines (AD-22), which come before the VERDICT line;
     # with none they are FAIL lines (Write-UnfinishedSteps, ticket 6.2).
     param([string]$Reason, [string]$StepReason = '')
     Write-DpadSteps -Facts @{ CouldNotRun = $true; Reason = $StepReason } -Ledger $stepLedger
@@ -382,7 +383,7 @@ if (@($mapCheck.problems).Count -gt 0) { Write-Host ('map: ' + (@($mapCheck.prob
 $mapExcluded = @($mapCheck.entries)
 
 # --- Preflight. ---
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
 $publishDir = Split-Path -Parent $MediaStation
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir "page\drivers\$Service\manifest.json"))) { Stop-CouldNotRun "the publish has no manifest of the $Service driver" }

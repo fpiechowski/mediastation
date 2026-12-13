@@ -41,7 +41,7 @@
 
     Steps (AD-22): `$Steps` is `1` to `4` (the numbered items above) and `log` (the allowed warn/error entries of the whole run). The run prints
     one `STEP <id> PASS|FAIL|COULD-NOT-RUN <reason>` line for each step, before the `Evidence:` line and the `VERDICT` line. Step `3` prints
-    COULD-NOT-RUN with the reason `busy` when it found no minimized hit and no new problem (with no other problem in the run the verdict is `undecided`, exit 2). A run that ends early prints the lines it lacks
+    FAIL (no reason of the list fits; ticket 6.23) when it found no minimized hit and no new problem (with no other problem in the run the verdict is `undecided`, exit 2). A run that ends early prints the lines it lacks
     (Write-UnfinishedSteps of the module): the step at work gets FAIL (after `run aborted`), and so does each other step. A run
     that could not run prints a line for each step before the `VERDICT could not run` line: COULD-NOT-RUN with the reason `lock` while foreground.lock is held, or `busy` when MediaStation or the port is in use,
     and FAIL for a missing file or program (exit 2, as before). The check has no `-SelfTest` (it is on the
@@ -315,7 +315,7 @@ function Assert-Levels {
 }
 
 # --- Preflight. ---
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
 $publishDir = Split-Path -Parent $MediaStation
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
 if (-not (Test-Path -LiteralPath $sampleManifest)) { Stop-CouldNotRun "no sample driver at $sampleManifest" }
@@ -459,9 +459,9 @@ try {
     }
     Assert-WebdriverFalse -Facts (Get-PageFacts) -Step 'step 3'
     Restore-Foreground -App $app -Window $window
-    # No hit of the minimized window in this run is a state of the machine, not a failure of the product: COULD-NOT-RUN with the reason busy (ticket 6.22).
+    # No hit of the minimized window in this run is FAIL: no reason of the list fits it (AD-22; it was COULD-NOT-RUN busy in ticket 6.22, which was no resource in use; ticket 6.23).
     if ($problems.Count -gt $problemsBefore) { Write-StepResult -Id '3' -Result 'FAIL' -Ledger $stepLedger }
-    elseif (-not $minimizedHit) { Write-StepResult -Id '3' -Result 'COULD-NOT-RUN' -Reason 'busy' -Ledger $stepLedger }
+    elseif (-not $minimizedHit) { Write-StepResult -Id '3' -Result 'FAIL' -Ledger $stepLedger }
     else { Write-StepResult -Id '3' -Result 'PASS' -Ledger $stepLedger }
 
     # 4. Back goes to the page and, without a driver, out to the shell. Then the keys that do not go to the page.

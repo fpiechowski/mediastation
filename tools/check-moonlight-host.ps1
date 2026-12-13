@@ -548,7 +548,7 @@ function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> PASS, FAIL or NOT-APPLICABLE. -Reasons: step -> reason code of a NOT-APPLICABLE step ('' = no reason). -Begun: the steps that began.
     # A step in -Results has that result. A step in -Begun and not in -Results is FAIL (the run stopped in it, or the stand-in did not build for M4).
-    # Any other step is COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason.
+    # Any other step has the result that goes with -Reason (Get-StepReasonResult: COULD-NOT-RUN for 'lock', 'busy' or 'no-build'; NOT-APPLICABLE for 'no-hardware:moonlight-client'), and FAIL when there is no -Reason.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
@@ -565,7 +565,7 @@ function Write-RunSteps {
             if ($result[$id] -ceq 'NOT-APPLICABLE' -and $null -ne $Reasons -and $Reasons.ContainsKey($id)) { $why[$id] = $Reasons[$id] }
         }
         elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
-        elseif ($Reason.Length -gt 0) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason }
+        elseif ((Get-StepReasonResult -Reason $Reason).Length -gt 0) { $result[$id] = Get-StepReasonResult -Reason $Reason; $why[$id] = $Reason }
         else { $result[$id] = 'FAIL' }
     }
     Write-StepResult -Id 'M1' -Result $result['M1'] -Reason $why['M1'] -Ledger $Ledger
@@ -584,7 +584,7 @@ function Write-RunSteps {
 }
 
 function Stop-CouldNotRun {
-    # Every "could not run" before M1 that has a VERDICT line ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', else FAIL), then the VERDICT line, then exit 2.
+    # Every "could not run" before M1 that has a VERDICT line ends here: the STEP lines (the result of -StepReason: COULD-NOT-RUN with 'lock', 'busy' or 'no-build', NOT-APPLICABLE with 'no-hardware:moonlight-client', else FAIL), then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '')
     Write-RunSteps -Reason $StepReason -Ledger $stepLedger
     Write-Host "VERDICT could not run: $Reason"
@@ -877,6 +877,8 @@ if ($SelfTest) {
     Assert-StepLines 'steps: lock' (Get-RunStepLines -Why 'lock') 'COULD-NOT-RUN lock'
     Assert-StepLines 'steps: busy' (Get-RunStepLines -Why 'busy') 'COULD-NOT-RUN busy'
     Assert-StepLines 'steps: no client' (Get-RunStepLines) 'FAIL'
+    Assert-StepLines 'steps: no build' (Get-RunStepLines -Why 'no-build') 'COULD-NOT-RUN no-build'
+    Assert-StepLines 'steps: no Moonlight client' (Get-RunStepLines -Why 'no-hardware:moonlight-client') 'NOT-APPLICABLE no-hardware:moonlight-client'
 
     if ($failures -gt 0) { Write-Host "FAILED: $failures case(s)"; exit 1 }
     Write-Host 'All self-test cases passed.'
@@ -1450,7 +1452,7 @@ if ([string]::IsNullOrWhiteSpace($MediaStation)) {
     $repoRoot = Split-Path -Parent $PSScriptRoot
     $MediaStation = Join-Path $repoRoot 'src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\MediaStation.exe'
 }
-if (-not (Test-Path -LiteralPath $MediaStation)) { throw "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun -Reason "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
 
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
 # so the checks of what it may find running come after it.
@@ -1467,11 +1469,11 @@ if ($hadApps -and ([string]::IsNullOrWhiteSpace($MoonlightHost) -or [string]::Is
     }
 }
 if ([string]::IsNullOrWhiteSpace($MoonlightApp)) { $MoonlightApp = 'Desktop' }
-if ([string]::IsNullOrWhiteSpace($MoonlightHost)) { Stop-CouldNotRun -Reason 'no moonlight entry in the real apps.json and no -MoonlightHost.' }
+if ([string]::IsNullOrWhiteSpace($MoonlightHost)) { Stop-CouldNotRun -Reason 'no moonlight entry in the real apps.json and no -MoonlightHost.' -StepReason 'no-hardware:moonlight-client' }
 
 # The client is resolved as the product does; without it neither M1 nor M2 has a stream to start.
 $clientPath = Get-MoonlightClientPath -ConfigDir $configDir
-if (-not (Test-Path -LiteralPath $clientPath)) { Stop-CouldNotRun -Reason "Moonlight.exe not found: $clientPath" }
+if (-not (Test-Path -LiteralPath $clientPath)) { Stop-CouldNotRun -Reason "Moonlight.exe not found: $clientPath" -StepReason 'no-hardware:moonlight-client' }
 
 $inputPath = Join-Path $configDir 'input.json'
 if (-not (Test-Path -LiteralPath $inputPath)) { $inputPath = Join-Path $PSScriptRoot 'samples\config\input.json' }

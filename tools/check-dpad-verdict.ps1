@@ -4,7 +4,7 @@
     explicit list of known red steps.
 
 .DESCRIPTION
-    Takes the pure rules `Test-StepCovered`, `Find-StepExclusion`, `Get-DpadVerdict`, `Get-PassClaims`, `Get-MapExclusions` and `Get-DpadStepResults`
+    Takes the pure rules `Test-StepCovered`, `Find-StepExclusion`, `Get-DpadVerdict`, `Get-PassClaims`, `Get-MapExclusions`, `Get-PartialStepReason` and `Get-DpadStepResults`
     (tools/check-netflix-dpad/verdict.ps1 since ticket 3.16), the recording path (`Note` from `tools/MediaStation.Checks.psm1`, as the script imports it,
     `Add-ProblemRecord`, `Problem`, `Enter-Step`, `Write-DpadSteps`, the body of `Stop-CouldNotRun`, the body of the run's top-level catch, the end-of-run
     `-BreakStep` check, the `$verdict =` call, the top-level `Write-DpadSteps` call) and the `$Steps` literal out of the AST of the script and its files, and runs
@@ -187,7 +187,7 @@ $dpadStepList = @(& ([scriptblock]::Create($stepAssignments[0].Right.Extent.Text
 # The functions taken from the script read `$Steps` from this scope.
 Set-Variable -Name 'Steps' -Scope Script -Value $dpadStepList
 $extractAsts = @(@($ast) + @($parsedFiles | ForEach-Object { $_.ast }))
-foreach ($name in 'Test-StepCovered', 'Find-StepExclusion', 'Get-DpadVerdict', 'Get-PassClaims', 'Get-MapExclusions', 'Get-DpadStepResults', 'Add-ProblemRecord', 'Problem', 'Enter-Step', 'Write-DpadSteps') {
+foreach ($name in 'Test-StepCovered', 'Find-StepExclusion', 'Get-DpadVerdict', 'Get-PassClaims', 'Get-MapExclusions', 'Get-PartialStepReason', 'Get-DpadStepResults', 'Add-ProblemRecord', 'Problem', 'Enter-Step', 'Write-DpadSteps') {
     $fn = @($extractAsts | ForEach-Object { $_.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true) })
     if ($fn.Count -ne 1) { Write-CaseResult -Name 'extract' -Result FAIL -Detail "$($fn.Count) definitions of $name" -Ledger $caseLedger; exit 1 }
     . ([scriptblock]::Create($fn[0].Extent.Text))
@@ -418,11 +418,22 @@ $limitText = 'the Netflix limit screen is showing: too many screens in use'
 $stepCases = @(
     @{ name = 'steps: a full run'; facts = @{}; tail = @{} },
     @{ name = 'steps: a run without -EpisodePrompts'; facts = @{ EpisodePrompts = $false }; tail = @{ '15' = 'NOT-APPLICABLE not-selected' } },
-    @{ name = 'steps: a gap of step 15 without -EpisodePrompts'; facts = @{ EpisodePrompts = $false; PromptGaps = @('no intro button') }; tail = @{ '15' = 'NOT-APPLICABLE not-selected' } },
-    @{ name = 'steps: no gate'; facts = @{ NoGate = 'the start gave no profile gate' }; tail = @{ '2' = 'NOT-APPLICABLE no-profile' } },
-    @{ name = 'steps: no progress-card for the watch keys'; facts = @{ WatchKeysNotApplicable = 'no progress-card' }; tail = @{ '14' = 'NOT-APPLICABLE busy' } },
-    @{ name = 'steps: a part of step 15 could not run'; facts = @{ EpisodePrompts = $true; PromptGaps = @('no intro button') }; tail = @{ '15' = 'NOT-APPLICABLE busy' } },
-    @{ name = 'steps: the login gap of step 17'; facts = @{ LoginGap = 'step 17: the profile gate twice' }; tail = @{ '17' = 'NOT-APPLICABLE busy' } },
+    @{ name = 'steps: a gap of step 15 without -EpisodePrompts'; facts = @{ EpisodePrompts = $false; PromptGaps = @('no intro button in the first 30 s of the episode') }; tail = @{ '15' = 'NOT-APPLICABLE not-selected' } },
+    @{ name = 'steps: no gate'; facts = @{ NoGate = 'the start gave no profile gate' }; tail = @{ '2' = 'NOT-APPLICABLE no-content' } },
+    @{ name = 'steps: no progress-card for the watch keys'; facts = @{ WatchKeysNotApplicable = 'no progress-card' }; tail = @{ '14' = 'NOT-APPLICABLE no-content' } },
+    @{ name = 'steps: the R5 button in the watch keys'; facts = @{ WatchKeysNotApplicable = 'the player showed skip-intro at 12 s (t 30 s), where OK goes to that button (R5)' }; tail = @{ '14' = 'NOT-APPLICABLE no-content' } },
+    @{ name = 'steps: a watch keys text with no reason that fits'; facts = @{ WatchKeysNotApplicable = 'the keys did not reach the player' }; tail = @{ '14' = 'FAIL' } },
+    @{ name = 'steps: another text of the player is not the R5 button'; facts = @{ WatchKeysNotApplicable = 'the player showed an error' }; tail = @{ '14' = 'FAIL' } },
+    @{ name = 'steps: an intro gap with a fractional second count'; facts = @{ EpisodePrompts = $true; PromptGaps = @('no intro button in the first 280.5 s of the episode') }; tail = @{ '15' = 'NOT-APPLICABLE no-content' } },
+        @{ name = 'steps: a part of step 15 could not run'; facts = @{ EpisodePrompts = $true; PromptGaps = @('no intro button in the first 30 s of the episode') }; tail = @{ '15' = 'NOT-APPLICABLE no-content' } },
+    @{ name = 'steps: every content gap of step 15'; facts = @{ EpisodePrompts = $true; PromptGaps = @('no progress-card, so no title starts', 'the title of the progress-card is not a series', 'no next-episode button near the end of the episode') }; tail = @{ '15' = 'NOT-APPLICABLE no-content' } },
+    @{ name = 'steps: the player API gap of step 15 is a fact of the run'; facts = @{ EpisodePrompts = $true; PromptGaps = @('the player API for the seek is missing') }; tail = @{ '15' = 'FAIL' } },
+    @{ name = 'steps: an unknown duration in step 15 is a fact of the run'; facts = @{ EpisodePrompts = $true; PromptGaps = @('the duration of the episode is unknown, so the intro scan did not run') }; tail = @{ '15' = 'FAIL' } },
+    @{ name = 'steps: an episode too short for the intro scan is a fact of the run'; facts = @{ EpisodePrompts = $true; PromptGaps = @('the episode is too short, so the intro scan did not run') }; tail = @{ '15' = 'FAIL' } },
+    @{ name = 'steps: mixed gaps of step 15 are FAIL'; facts = @{ EpisodePrompts = $true; PromptGaps = @('no intro button in the first 30 s of the episode', 'the player API for the seek is missing') }; tail = @{ '15' = 'FAIL' } },
+    @{ name = 'steps: the login gap of step 17'; facts = @{ LoginGap = 'step 17: the profile gate twice' }; tail = @{ '17' = 'FAIL' } },
+    @{ name = 'steps: a gate with one tile is no-content, not no-profile'; facts = @{ Entered = @('1'); StoppedIn = '1'; NotApplicable = 'the gate has 1 tile, so there is no other profile to pick' }; tail = (New-StepTails (Get-StepIdRange 1 17) 'NOT-APPLICABLE no-content') },
+    @{ name = 'steps: a stop for the missing build is no-build'; facts = @{ Entered = @(); StoppedIn = ''; NotApplicable = 'MediaStation.exe not found: C:\x\MediaStation.exe - publish Release first.' }; tail = (New-StepTails (Get-StepIdRange 1 17) 'COULD-NOT-RUN no-build') },
     @{ name = 'steps: a problem in step 5'; facts = @{ Problems = @((P '5' 'right-settled')) }; tail = @{ '5' = 'FAIL' } },
     @{ name = 'steps: a problem of a sub-step'; facts = @{ Problems = @((P '13e' 'back home: shell not on top')) }; tail = @{ '13' = 'FAIL' } },
     @{ name = 'steps: a problem wins over no gate'; facts = @{ NoGate = 'the start gave no profile gate'; Problems = @((P '2' 'gate: no ring')) }; tail = @{ '2' = 'FAIL' } },
@@ -698,16 +709,16 @@ try {
     if ($problemsFound.Count -gt 0 -or ($lines -join "`n") -cne ($want -join "`n")) { $found.Add("aborted run: STEP lines [$($lines -join ' | ')], expected [$($want -join ' | ')], problems [$($problemsFound -join ' | ')]") }
     # Each gap fact of the call reaches its own step, one fact at a time (a swapped name would show here): 2, 14, 15 and 17.
     foreach ($gap in @(
-            @{ label = 'no gate'; set = { $script:noGate = 'the start gave no profile gate' }; step = '2'; reason = 'no-profile' },
-            @{ label = 'no progress-card'; set = { $script:watchKeysNotApplicable = 'no progress-card' }; step = '14'; reason = 'busy' },
-            @{ label = 'a gap of step 15'; set = { $script:promptGaps.Add('no intro button') }; step = '15'; reason = 'busy' },
-            @{ label = 'the login gap'; set = { $script:loginGap = 'step 17: the profile gate twice' }; step = '17'; reason = 'busy' })) {
+            @{ label = 'no gate'; set = { $script:noGate = 'the start gave no profile gate' }; step = '2'; reason = 'NOT-APPLICABLE no-content' },
+            @{ label = 'no progress-card'; set = { $script:watchKeysNotApplicable = 'no progress-card' }; step = '14'; reason = 'NOT-APPLICABLE no-content' },
+            @{ label = 'a gap of step 15'; set = { $script:promptGaps.Add('no intro button in the first 30 s of the episode') }; step = '15'; reason = 'NOT-APPLICABLE no-content' },
+            @{ label = 'the login gap'; set = { $script:loginGap = 'step 17: the profile gate twice' }; step = '17'; reason = 'FAIL' })) {
         Reset-Recording
         foreach ($stepId in $allEntered) { Enter-Step -Id $stepId -Title 'a step' }
         $script:EpisodePrompts = $true
         & $gap.set
         $lines = @(& $callLines)
-        $want = @(foreach ($stepId in $Steps) { if ($stepId -ceq $gap.step) { "STEP $stepId NOT-APPLICABLE $($gap.reason)" } else { "STEP $stepId PASS" } })
+        $want = @(foreach ($stepId in $Steps) { if ($stepId -ceq $gap.step) { "STEP $stepId $($gap.reason)" } else { "STEP $stepId PASS" } })
         if (($lines -join "`n") -cne ($want -join "`n")) { $found.Add("$($gap.label): STEP lines [$($lines -join ' | ')], expected [$($want -join ' | ')]") }
     }
     # A run that stopped in step 12 on the limit screen: the stop and its text reach step 12 and the steps after it.
@@ -738,25 +749,25 @@ try {
     Report -Name 'record-steps-could-not-run' -Ok ($found.Count -eq 0 -and ($lines -join "`n") -ceq ($want -join "`n")) -Detail "lines [$($lines -join ' | ')], expected [$($want -join ' | ')], problems [$($found -join ' | ')]"
 }
 catch { Report -Name 'record-steps-could-not-run' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
-# The 17 calls of Stop-CouldNotRun outside a function, each with the reason of its STEP lines (`-StepReason`): the lock, a missing profile, three busy stops, the others none.
+# The 17 calls of Stop-CouldNotRun outside a function, each with the reason of its STEP lines (`-StepReason`): the lock, a missing profile, three busy stops, the missing build (ticket 6.23), the others none.
 try {
     $stopCalls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Stop-CouldNotRun' }, $true) | Where-Object {
             $owner = $_.Parent
             while ($null -ne $owner -and $owner -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $owner = $owner.Parent }
             $null -eq $owner })
     $wrong = New-Object System.Collections.Generic.List[string]
-    $counts = @{ 'lock' = 0; 'no-profile' = 0; 'busy' = 0; '' = 0 }
+    $counts = @{ 'lock' = 0; 'no-profile' = 0; 'busy' = 0; 'no-build' = 0; '' = 0 }
     foreach ($call in $stopCalls) {
         $elements = @($call.CommandElements)
         $given = ''
         for ($k = 0; $k -lt $elements.Count - 1; $k++) { if ($elements[$k] -is [System.Management.Automation.Language.CommandParameterAst] -and $elements[$k].ParameterName -eq 'StepReason') { $given = [string]$elements[$k + 1].Value } }
         $text = $call.Extent.Text
-        $wanted = if ($text.Contains('$lockReason')) { 'lock' } elseif ($text.Contains('no profile to copy')) { 'no-profile' } elseif ($text.Contains('is in use;') -or $text.Contains('MediaStation is already running') -or $text.Contains('is already listening')) { 'busy' } else { '' }
+        $wanted = if ($text.Contains('$lockReason')) { 'lock' } elseif ($text.Contains('no profile to copy')) { 'no-profile' } elseif ($text.Contains('is in use;') -or $text.Contains('MediaStation is already running') -or $text.Contains('is already listening')) { 'busy' } elseif ($text.Contains('MediaStation.exe not found')) { 'no-build' } else { '' }
         $counts[$given]++
         if ($given -cne $wanted) { $wrong.Add("line $($call.Extent.StartLineNumber): '$given', expected '$wanted'") }
     }
-    $summaryText = "$($stopCalls.Count) calls: lock $($counts['lock']), no-profile $($counts['no-profile']), busy $($counts['busy']), none $($counts['']); $($wrong -join '; ')"
-    Report -Name 'stop-step-reasons' -Ok ($stopCalls.Count -eq 17 -and $counts['lock'] -eq 1 -and $counts['no-profile'] -eq 1 -and $counts['busy'] -eq 3 -and $counts[''] -eq 12 -and $wrong.Count -eq 0) -Detail $summaryText
+    $summaryText = "$($stopCalls.Count) calls: lock $($counts['lock']), no-profile $($counts['no-profile']), busy $($counts['busy']), no-build $($counts['no-build']), none $($counts['']); $($wrong -join '; ')"
+    Report -Name 'stop-step-reasons' -Ok ($stopCalls.Count -eq 17 -and $counts['lock'] -eq 1 -and $counts['no-profile'] -eq 1 -and $counts['busy'] -eq 3 -and $counts['no-build'] -eq 1 -and $counts[''] -eq 11 -and $wrong.Count -eq 0) -Detail $summaryText
 }
 catch { Report -Name 'stop-step-reasons' -Ok $false -Detail ('THROW: ' + $_.Exception.Message) }
 

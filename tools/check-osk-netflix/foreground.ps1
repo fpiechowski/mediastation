@@ -343,7 +343,7 @@ function Invoke-ForegroundScenario {
     $hadApps = Test-Path -LiteralPath $appsPath
 
     # --- Preflight: nothing is started before these hold. ---
-    if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
+    if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
     if (-not (Test-Path -LiteralPath $notepadExe)) { Stop-CouldNotRun "$notepadExe not found." }
     $lockReason = Wait-ForegroundLock
     if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
@@ -558,7 +558,7 @@ function Invoke-ForegroundScenario {
             Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f4-not-applicable'; reason = $reason })
             $stepsNotApplicable.Add($reason)
             [void]$stepsPartNotApplicable.Add($script:currentStep)
-            [void]$stepsPartNotApplicable.Add($script:currentStep + ':lock')
+            [void]$stepsPartNotApplicable.Add($script:currentStep + ':foreground-refused')
         }
         else {
             Start-Sleep -Milliseconds 500
@@ -642,7 +642,7 @@ function Invoke-ForegroundScenario {
                 Add-Jsonl -Record ([ordered]@{ utc = [DateTimeOffset]::UtcNow.ToString('o'); stage = 'f5-not-applicable'; reason = $reason })
                 $stepsNotApplicable.Add($reason)
                 [void]$stepsPartNotApplicable.Add($script:currentStep)
-                [void]$stepsPartNotApplicable.Add($script:currentStep + ':lock')
+                [void]$stepsPartNotApplicable.Add($script:currentStep + ':foreground-refused')
             }
             elseif (-not (Open-FgOsk -Step 'F5')) {
                 # The cause (ticket 10.10, E2E 2026-11-25 on UM760): the second window of the app is not the window the host attached, so the foreground gate holds it

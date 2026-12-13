@@ -178,8 +178,8 @@ function Invoke-MoonlightUiScenario {
     $displayMode = ''
 
     # --- Preflight: nothing is started before these hold. ---
-    if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
-    if (-not (Test-Path -LiteralPath $clientExe)) { Stop-CouldNotRun "the Moonlight client was not found: $clientExe" }
+    if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
+    if (-not (Test-Path -LiteralPath $clientExe)) { Stop-CouldNotRun "the Moonlight client was not found: $clientExe" -StepReason 'no-hardware:moonlight-client' }
     $lockReason = Wait-ForegroundLock
     if ($lockReason) { Stop-CouldNotRun $lockReason -StepReason 'lock' }
     if (Test-Path -LiteralPath $backupPath) { Stop-CouldNotRun "an orphaned $backupPath exists; put it back as apps.json (or delete it) and retry" }
