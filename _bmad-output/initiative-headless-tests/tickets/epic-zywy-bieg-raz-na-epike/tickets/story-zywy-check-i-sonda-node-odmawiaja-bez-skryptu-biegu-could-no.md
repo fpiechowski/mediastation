@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-125"
 remote: "nimbalyst://MED-125"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Żywy check i sonda Node odmawiają bez skryptu biegu: could-not-run not-under-runner (AD-21)

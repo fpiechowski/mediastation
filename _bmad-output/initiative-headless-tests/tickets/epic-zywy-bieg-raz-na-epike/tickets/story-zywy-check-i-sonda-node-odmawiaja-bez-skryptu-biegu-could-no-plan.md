@@ -3,7 +3,7 @@ title: 'Żywy check i sonda Node odmawiają bez skryptu biegu: could-not-run not
 type: feature
 ticket: '13'
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: 'af49da52edc5daaf5c59111fce06b0a3f0ace774'
 route: full
 route_source: pinned
