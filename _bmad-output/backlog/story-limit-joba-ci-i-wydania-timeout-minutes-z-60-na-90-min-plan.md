@@ -1,0 +1,171 @@
+---
+title: 'Limit joba CI i wydania: `timeout-minutes` z 60 na 90 min'
+type: chore
+ticket: '38'
+created: '2026-12-13'
+status: ready-for-dev
+baseline_revision: '8286dd55ae38be2f617ef96cba28c4f90f71f07d'
+route: full
+route_source: pinned
+risk: low
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context: []
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Problem:** Job bramki w `ci.yml` (`gate`) i `release.yml` (`release`) ma `timeout-minutes: 60`. Bramka z dwoma zawieszonymi krokami (`selftests` i `dotnet-test`) trwa na runnerze GitHub ok. 3725 s (62,1 min), więc GitHub anuluje job bez raportu bramki i bez `GATE FAIL` (DW-493, DW-410).
+
+**Approach:** Decyzja użytkownika 2026-12-13 (user): oba limity joba rosną do 90 min. Testy, które czytają limit, czytają go z workflowów (nie ze stałej 3600 s) i przypinają 90; nowy test pilnuje przypadku dwóch zawieszonych kroków na liczbach DW-493. Komentarze i dokumenty, które opisują limit joba 60 min, mówią 90; DW-493 jest `done`, DW-410 dostaje linię `Update`.
+
+## Boundaries & Constraints
+
+**Always:**
+- Obie wartości `timeout-minutes` to 90. W workflowach zmienia się tylko ta linia i komentarz o limicie.
+- Limity kroków w `tools/run-gates.ps1` są takie jak przed ticketem: kolumna `LimitMinutes` (5 do 25 min, wiersze `$stepTable` i `$pureCheckTable`), `-StepTimeoutMinutes` domyślnie 30. Obowiązuje 30; reguła backlog-37 („limit kroku najwyżej `timeout-minutes` minus 30”) dopuszcza teraz do 60 (DW-410).
+- Test reguły „minus 30” dalej sprawdza oba workflowy; przypadek `no-timeout` w `CiWorkflowTests` dalej usuwa linię limitu i dalej daje czerwoną asercję (`("Job", "timeout-minutes")`).
+- `.NET`: `dotnet test --filter "Category!=Desktop"`, nigdy testy `Category=Desktop` (live checks off).
+
+**Never:**
+- Nie zmieniać limitów kroków, nie dodawać parametru ani limitu do `tools/run-gates.ps1`, nie dodawać budżetu bramki (`-GateBudgetMinutes`, DW-410: osobna decyzja Program Lead).
+- Nie zmieniać wywołania bramki (tylko `-Ref`), kroku artefaktu (`if: failure() || cancelled()`), listy kroków ani przypadków.
+- Nie usuwać ani nie pomijać żadnego testu, przypadku ani strażnika. Istniejące testy zostają pod swoimi nazwami.
+- Nie edytować architektury (AD-20 robi Winston później, Open handoffu).
+- Nie dotykać plików poza listą: oba workflowy, testy z Code Map, komentarze `tools/run-gates.ps1`, `tools/adr-release-tests-in-default-configuration.md`, `deferred-work.md`, pliki ticketu.
+
+## I/O & Edge-Case Matrix
+
+| Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----------|--------------|---------------------------|----------------|
+| Limit 90 w obu workflowach | `ci.yml` i `release.yml` z `timeout-minutes: 90` | testy limitu, reguły „minus 30”, jednego i dwóch zawieszonych kroków zielone | brak błędu |
+| Jeden workflow wraca do 60 | mutacja: `release.yml` (albo `ci.yml`) z `timeout-minutes: 60` | test limitu czerwony z nazwą workflowu i wartością 60; test dwóch zawieszonych kroków czerwony (3725 s ≥ 3600 s) | czerwona asercja z liczbami |
+| Brak linii limitu w `ci.yml` | przypadek `no-timeout` (anchor `    timeout-minutes: 90\n`) | `JobProblems` zwraca problem `("Job", "timeout-minutes")` | czerwona asercja przypadku, jak dziś |
+| Dwa zawieszone kroki | tabele kroków bez zmian, czasy z biegu 48989339342 | najgorsze dwa kroki: 54 + 2206 + (1500 − 706,9 + 15) + (1200 − 558,3 + 15) = 3724,8 s ≈ 3725 s < 5400 s | brak błędu |
+
+</intent-contract>
+
+## Code Map
+
+- `.github/workflows/ci.yml:17-19` -- job `gate`: komentarz (l. 17 czas bramki, l. 18 „about 51 minutes on a runner, before this limit (backlog-37)”) i `timeout-minutes: 60` (l. 19). Zmienić l. 19 na 90; l. 18 dopisać przypadek dwóch kroków (ok. 62 min, DW-493) i limit 90 min (backlog-38). Reszty pliku nie ruszać.
+- `.github/workflows/release.yml:16-18` -- job `release`: `timeout-minutes: 60` (l. 18), bez komentarza o limicie. Zmienić na 90 i dodać nad nim jedną linię komentarza o limicie (ten sam limit co `ci.yml`, dwa zawieszone kroki ok. 62 min, DW-493, backlog-38).
+- `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs:462-475` -- `RunnerSeconds` (czasy kroków z biegu 48989339342). Użyć ponownie, nie zmieniać.
+- `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs:477-505` -- `Every_step_has_its_own_time_limit_and_the_default_upper_bound_keeps_the_timeout_of_the_job_minus_30_minutes`: l. 501 `Assert.Equal(60, timeout)` przypina 60. Zastąpić asercją 90 z komunikatem z nazwą workflowu; l. 485 i 494 komentarze. Asercja wierszy `(0, 30]` (l. 491) zostaje: limity kroków się nie zmieniają.
+- `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs:507-524` -- `A_gate_with_one_hung_step_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342`: stała 3600 s (l. 522-523). Czas joba czytać z obu workflowów (mniejsza wartość × 60). Nazwa testu zostaje.
+- `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` (nowy test obok l. 524) -- przypadek dwóch zawieszonych kroków. Logikę wierszy i `extra` z l. 512-520 wynieść do wspólnej metody pomocniczej (np. `WorstGateSecondsOnTheRunner(int hungSteps)`: suma `hungSteps` największych `limit*60 - RunnerSeconds + 15`) i metody czytającej `timeout-minutes` z workflowu (regex z l. 499).
+- `tests/MediaStation.Core.Tests/CiWorkflowTests.cs:204` -- przypadek `no-timeout`: anchor `"    timeout-minutes: 60\n"` → `"    timeout-minutes: 90\n"` (`Replace` przez `IndexOfAnchor` pada, gdy anchora nie ma). L. 255 (oczekiwany problem) i l. 367-369 (zakres 30–120) bez zmian.
+- `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- nie czyta `timeout-minutes` (tylko `-StepTimeoutMinutes` w przypadku `gate-extra-switch`, l. 635, 759). Bez zmian; biegnie w pełnym `dotnet test`.
+- `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- brak trafień `timeout-minutes`, `3600`, `60 min`. Bez zmian.
+- `tools/run-gates.ps1:126` -- pomoc `-StepTimeoutMinutes`: „default 30, the rule of AD-20: the `timeout-minutes` of the job minus 30”. Przepisać: domyślnie 30; reguła AD-20 to górna granica (`timeout-minutes` minus 30, czyli 60 przy 90 min).
+- `tools/run-gates.ps1:188-190` -- komentarz przy `$stepTable`: „about 51 min on that runner, before the 60 min of the job (DW-410)”. Przepisać na 90 min i liczby DW-493 (jeden krok ok. 51 min, dwa ok. 62 min). Wartości `LimitMinutes` (l. 192-201, 222-228) i `param` (l. 163) bez zmian.
+- `tools/adr-release-tests-in-default-configuration.md:18` -- „podwaja czas joba, który ma limit 60 min, DW-410” → 90 min (tekst po polsku, język pliku zostaje).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md:4472-4481` (DW-410) i `:5330-5338` (DW-493) -- aktualizacje z kryterium 7 (zob. Design Notes).
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `.github/workflows/ci.yml` -- `timeout-minutes: 90`; l. 18 komentarza: jeden zawieszony krok ok. 51 min, dwa ok. 62 min (DW-493), oba przed limitem 90 min (backlog-38) -- kryterium 1 i 3.
+- [ ] `.github/workflows/release.yml` -- `timeout-minutes: 90` i jedna linia komentarza o limicie nad nią -- kryterium 1.
+- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- metody pomocnicze (czytanie `timeout-minutes` z workflowu; najgorszy czas bramki dla `k` zawieszonych kroków); test limitów: `Assert.Equal(60, timeout)` → asercja 90 dla obu workflowów, komunikat z nazwą pliku; test jednego kroku: czas joba z workflowów zamiast 3600; nowy test `A_gate_with_two_hung_steps_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342`: `Assert.Equal(3725, Math.Round(worst))` (liczby DW-493) i `worst < jobSeconds` z workflowów; komentarze l. 485, 494, 522 -- kryterium 2.
+- [ ] `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- anchor przypadku `no-timeout` na 90 -- kryterium 2.
+- [ ] `tools/run-gates.ps1` -- tylko komentarze l. 126 i l. 188-190; zero zmian w kodzie -- kryterium 3 i 4.
+- [ ] `tools/adr-release-tests-in-default-configuration.md` -- l. 18: 60 min → 90 min -- kryterium 6.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-493 `status: done 2026-12-13` i linia `Update` z odnośnikiem do backlog-38; DW-410 linia `Update 2026-12-13` (decyzja użytkownika 90 min, 6 zawieszonych kroków mieści się, 7 nie), status `open` -- kryterium 7.
+- [ ] Wykonać komendy z `## Verification` i zapisać w planie (komenda, kod wyjścia, commit, ścieżka logu, czerwone testy).
+
+**Acceptance Criteria:**
+- Given gałąź ticketu, when czytamy `.github/workflows/ci.yml` i `release.yml`, then `timeout-minutes` joba `gate` i joba `release` to 90, a `git diff 8286dd55ae38be2f617ef96cba28c4f90f71f07d -- .github` pokazuje tylko te dwie linie i linie komentarza o limicie.
+- Given gałąź ticketu, when biegnie `dotnet test --filter "Category!=Desktop"`, then wszystkie testy są zielone, w tym test limitów, test jednego zawieszonego kroku, nowy test dwóch zawieszonych kroków i przypadek `no-timeout`.
+- Given mutacja `timeout-minutes: 60` w `release.yml` (cofnięta po próbie), when biegną testy `RunGatesScriptTests`, then test limitów i test dwóch zawieszonych kroków są czerwone z liczbami w komunikacie.
+- Given `git diff 8286dd55ae38be2f617ef96cba28c4f90f71f07d -- tools/run-gates.ps1`, when go czytamy, then zmieniły się tylko linie komentarzy i pomocy; `LimitMinutes`, `param` i ciało skryptu są bez zmian.
+- Given diff ticketu, when go przeglądamy, then żaden test, przypadek, krok ani strażnik nie jest usunięty ani pominięty (liczba `[Fact]`/`[InlineData]` w zmienionych plikach testów nie maleje).
+- Given gałąź ticketu na ALDER, when `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-38` biegnie raz w tle (limit ≥ 45 min), then ostatnia linia to `GATE PASS`.
+- Given grep z kryterium 6 po zmianie, when przechodzimy listę trafień, then żadne trafienie nie opisuje limitu joba 60 min.
+- Given `deferred-work.md`, when ticket się kończy, then DW-493 ma `status: done 2026-12-13` z odnośnikiem do backlog-38, a DW-410 ma linię `Update 2026-12-13` z decyzją 90 min i liczbą 6 i zostaje `open`.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Maszyna:** plan powstał na ALDER (`ALDER`, board `B760 Pro RS/D4`, Windows 11 Home), 2026-12-13.
+
+**Decyzje (auto), 2026-12-13:**
+- Test limitów przypina 90 (z nazwą workflowu w komunikacie), nie 60: kryterium 1 wymaga 90 w obu plikach, a przypięcie łapie cichą zmianę (2026-12-13 (auto)).
+- Istniejące testy zostają pod swoimi nazwami; przypadek dwóch kroków to nowy `[Fact]`, nie `[Theory]` w miejsce starego testu (kryterium 4: żaden test nie znika) (2026-12-13 (auto)).
+- Test dwóch kroków przypina `Math.Round(worst) == 3725` (liczby DW-493) i `worst < jobSeconds` czytane z obu workflowów (mniejsza wartość). Zmiana limitów kroków (poza ticketem) musi wtedy świadomie zmienić ten test (2026-12-13 (auto)).
+- `release.yml` dostaje jedną linię komentarza o limicie, bo dziś nie mówi, skąd 90; kryterium 1 dopuszcza komentarz o limicie (2026-12-13 (auto)).
+- `docs/release.md` bez zmian: nie podaje liczby limitu joba (l. 211-212 mówią tylko o limicie kroku 5–25 min i o limicie joba bez liczby) (2026-12-13 (auto)).
+- Plan nie uruchamia testów: nie zmienia kodu; pełny bieg robi Dev (2026-12-13 (auto)).
+
+**Limity kroków (kryterium 3):** obowiązuje `-StepTimeoutMinutes` 30 i `LimitMinutes` 5 do 25 min, bez zmian (decyzja Program Lead, 2026-12-13). Reguła backlog-37 przy 90 min dopuszcza górną granicę do 60; 30 ją spełnia (DW-410).
+
+**Ile zawieszonych kroków mieści się w 90 min (wzór DW-493):** podstawa 54 s (przed bramką) + 2206 s (bramka) = 2260 s; każdy zawieszony krok dodaje `LimitMinutes*60 − czas na runnerze + 15 s`. Czyste checki biegną w 5.1 i 7 jako 14 osobnych kroków po 5 min, bez czasu w `RunnerSeconds` (0, najgorszy przypadek). Najgorsza kolejność:
+
+| k | krok | dodaje (s) | razem (s) | min | < 5400 s |
+|---|------|-----------|-----------|-----|----------|
+| 1 | `selftests` | 808,1 | 3068,1 | 51,1 | tak |
+| 2 | `dotnet-test` | 656,7 | 3724,8 | 62,1 | tak |
+| 3 | `npm-test-edge` | 432,8 | 4157,6 | 69,3 | tak |
+| 4 | czysty check | 315 | 4472,6 | 74,5 | tak |
+| 5 | czysty check | 315 | 4787,6 | 79,8 | tak |
+| 6 | czysty check | 315 | 5102,6 | 85,0 | tak |
+| 7 | czysty check | 315 | 5417,6 | 90,3 | nie |
+
+Wynik: 6 zawieszonych kroków mieści się w 90 min w najgorszej kolejności, 7 nie. Bez budżetu całej bramki bramka z 7 zawieszonymi krokami dalej nie da raportu, więc DW-410 zostaje `open` dla budżetu (`-GateBudgetMinutes`). W `release.yml` po bramce biegną paczka i publikacja; przy dwóch zawieszonych krokach zostaje na nie 5400 − 3725 = 1675 s.
+
+**Teksty DW (kryterium 7), do wpisania przez Dev:**
+- DW-493: `status: done 2026-12-13` oraz `Update 2026-12-13 (auto), Dev backlog-38, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięte w backlog-38 (MED-150), decyzja użytkownika 2026-12-13 (user): `timeout-minutes` w `ci.yml` i `release.yml` = 90. Dwa zawieszone kroki (3725 s, 62,1 min) mieszczą się przed limitem joba (5400 s); pilnuje tego test `A_gate_with_two_hung_steps_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342` w `RunGatesScriptTests`.`
+- DW-410: `Update 2026-12-13 (auto), Dev backlog-38, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): decyzja użytkownika 2026-12-13 (user): `timeout-minutes` = 90 w obu workflowach; `-StepTimeoutMinutes` zostaje 30 (reguła dopuszcza teraz do 60). Wzorem DW-493 mieści się 6 zawieszonych kroków w najgorszej kolejności (5102,6 s), 7 nie (5417,6 s). Wpis zostaje `open` dla budżetu całej bramki (`-GateBudgetMinutes`); tekst AD-20 (60 min) aktualizuje Winston.` Status bez zmian.
+
+**Grep kryterium 6** (`60 min`, `60-min`, `60 minutes`, `timeout-minutes`, bez rozróżniania wielkości liter; w `docs/`, `tools/`, `tests/`, `.github/`; baza 8286dd55):
+
+| Trafienie | Dotyczy limitu joba? | Decyzja |
+|-----------|---------------------|---------|
+| `.github/workflows/ci.yml:19` `timeout-minutes: 60` | tak | → 90 |
+| `.github/workflows/release.yml:18` `timeout-minutes: 60` | tak | → 90 |
+| `tests/.../CiWorkflowTests.cs:24` `AllowedJobKeys` | nazwa klucza | zostaje |
+| `tests/.../CiWorkflowTests.cs:204` anchor `no-timeout` z 60 | tak (tekst workflowu) | → 90 |
+| `tests/.../CiWorkflowTests.cs:255` problem `("Job", "timeout-minutes")` | nazwa klucza | zostaje |
+| `tests/.../CiWorkflowTests.cs:367-369` zakres 30–120 | zakres, 90 w środku | zostaje |
+| `tests/.../RunGatesScriptTests.cs:499-500` regex i reguła „minus 30” | czyta wartość | zostaje (logika), l. 501 `Assert.Equal(60, timeout)` → 90 |
+| `tests/.../RunGatesScriptTests.cs:522` komentarz „60 min” | tak | → 90, czas z workflowów |
+| `tools/adr-release-tests-in-default-configuration.md:18` „limit 60 min” | tak | → 90 min |
+| `tools/run-gates.ps1:126` pomoc „`timeout-minutes` of the job minus 30” | reguła, bez liczby | przepisać: 30 domyślnie, reguła do 60 przy 90 |
+| `tools/run-gates.ps1:190` „the 60 min of the job” | tak | → 90 min, liczby DW-493 |
+
+Brak trafień w `docs/` (`docs/release.md` nie podaje liczby), w `web/` i w `RunGatesSelfTestTests.cs`/`ReleaseWorkflowTests.cs`. Wartości 60 s (np. `tools/check-supervise.ps1`) nie pasują do wzorca i nie dotyczą limitu joba: zostają. `3600` w `tools/pause-measure.ps1:72` (`PlaySeconds`) i `tools/sdl-app-standin/Program.cs:193` (`tone --seconds 3600`) nie dotyczą limitu joba: zostają.
+
+## Verification
+
+**Commands:**
+- `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&(FullyQualifiedName~RunGatesScriptTests|FullyQualifiedName~CiWorkflowTests|FullyQualifiedName~ReleaseWorkflowTests)"` -- expected: zielone, w tym nowy test dwóch zawieszonych kroków.
+- Mutacja (cofnąć po próbie, `git diff --stat` czysty po cofnięciu): `release.yml` z `timeout-minutes: 60`, ta sama komenda -- expected: czerwone `Every_step_has_its_own_time_limit_and_the_default_upper_bound_keeps_the_timeout_of_the_job_minus_30_minutes` i `A_gate_with_two_hung_steps_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342`, komunikaty z wartością 60 / 3600.
+- `dotnet test --filter "Category!=Desktop"` (raz, pełny log do pliku z briefu Dev) -- expected: exit 0, 0 czerwonych.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref backlog-38` w tle, limit ≥ 45 min, czekać na ostatnią linię logu -- expected: `GATE PASS` (ok. 19–23 min na ALDER).
+- Grep kryterium 6 (`(?i)\b60[ -]?min|60 minut|timeout-minutes` w `docs/`, `tools/`, `tests/`, `.github/`) -- expected: żadne trafienie nie opisuje limitu joba 60.
+- `git diff 8286dd55ae38be2f617ef96cba28c4f90f71f07d --stat` i `git diff 8286dd55ae38be2f617ef96cba28c4f90f71f07d -- tools/run-gates.ps1 .github` -- expected: tylko pliki z Code Map; w `run-gates.ps1` tylko komentarze; w workflowach tylko `timeout-minutes` i komentarz o limicie.
+
+**Manual checks (if no CLI):**
+- `deferred-work.md`: DW-493 `status: done 2026-12-13` z odnośnikiem do backlog-38; DW-410 nowa linia `Update 2026-12-13` z liczbą 6, `status: open`.
+
+**Live (not-applicable: live checks off):**
+- Bieg `ci.yml` i `release.yml` na runnerze GitHub z limitem 90 min -- `not-applicable`, powód `live checks off` (workflow nie może biec lokalnie; dowód to następny bieg CI po pushu Program Lead, nie kryterium ticketu).
+
+## Auto Run Result
+
+Etap planu (bmad-build-auto, `38 full. Halt after planning.`), 2026-12-13, ran on ALDER (B760 Pro RS/D4, Windows 11 Home).
+
+- Wynik: `ready-for-dev`; brak warunku blokującego. Baza `8286dd55ae38be2f617ef96cba28c4f90f71f07d`.
+- Bez biegu testów w tym etapie: plan nie zmienia kodu (brak logów `backlog-38-plan-test-<k>.log`).
+- Wzór DW-493: w 90 min mieści się 6 zawieszonych kroków w najgorszej kolejności (5102,6 s), 7 nie (5417,6 s); dwa kroki 3725 s < 5400 s.
