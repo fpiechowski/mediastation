@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-147"
 remote: "nimbalyst://MED-147"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Powód obowiązkowy włączony domyślnie: ostatnie puste powody NOT-APPLICABLE i COULD-NOT-RUN w checkach i przypadkach bramki (DW-450, DW-452)

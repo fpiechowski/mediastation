@@ -3,7 +3,7 @@ title: 'Powód obowiązkowy włączony domyślnie: ostatnie puste powody NOT-APP
 type: refactor
 ticket: 22
 created: '2026-12-12'
-status: built
+status: done
 baseline_revision: 'db7213a8b8c9d73fa417329664c678f14a072ad0'
 route: full
 route_source: pinned
