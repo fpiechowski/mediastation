@@ -39,6 +39,9 @@
         with 1 for a folder with no check; a self-test that hangs past -TimeoutMinutes is a FAIL, its process tree is stopped and a
         bystander process of the test stays alive (`selftest-runner-timeout`); on the real tools/ it lists check-smoke, check-netflix-dpad and the browserhost checks
         and not check-dpad-verdict or pause-measure; check-netflix-screens (ticket 13.12) is one of them.
+        `selftest-runner-named-live-run` and `selftest-runner-named-live-run-no-switch` (ticket 6.6): the one file `live-run.ps1` of the folder, which is not `check-*`, counts by its name
+        when its param block has `[switch]$SelfTest`: `-List` names it after the checks and the run has `PASS live-run [5.1]` and `[7]`; with no such parameter the runner prints
+        `FAIL live-run: ...` and ends with 1, with the run and with `-List`; `live-run` is one of the names on the real tools/.
         `selftest-runner-node-test-pass|fail|list` (DW-368, ticket 13.12): the `*.test.mjs` files of the folder (no subfolder) run once as
         `node --test`: a green file is a `PASS node --test` row and exit 0, a red one a `FAIL node --test` row and exit 1, the summary line
         has ` + node --test (<n> files)`, and `-List` lists only the checks.
@@ -1127,6 +1130,24 @@ try {
         elseif (-not ([System.IO.File]::ReadAllText($outputPath)).Contains('PASS case')) { $outputWrong.Add($outputName + ' has no text "PASS case"') }
     }
     Report -Name 'selftest-runner-output-dir' -Ok ($outputRun.Code -eq 0 -and (Test-Path -LiteralPath $outputDir -PathType Container) -and $outputWrong.Count -eq 0) -Detail "exit $($outputRun.Code), problems [$($outputWrong -join '; ')], output [$($outputRun.Lines -join ' | ')]"
+    # Ticket 6.6: tools/live-run.ps1 is not a `check-*` file, and the runner takes it by its name, after the checks. One with a [switch]$SelfTest runs in both editions;
+    # one without it is a FAIL line and exit 1, with the run and with -List (a live run that no gate tests is a failure, not a skip).
+    $liveDir = Join-Path $runnerTemp 'live'
+    $liveBadDir = Join-Path $runnerTemp 'live-bad'
+    foreach ($dir in @($liveDir, $liveBadDir)) {
+        [void](New-Item -ItemType Directory -Path $dir -Force)
+        [System.IO.File]::WriteAllText((Join-Path $dir 'check-a.ps1'), $fixtureFiles['check-a.ps1'])
+    }
+    [System.IO.File]::WriteAllText((Join-Path $liveDir 'live-run.ps1'), $pass)
+    [System.IO.File]::WriteAllText((Join-Path $liveBadDir 'live-run.ps1'), "param([string]`$X)`nexit 0")
+    $liveListed = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $liveDir, '-List')
+    $liveRun = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $liveDir)
+    $liveRunText = $liveRun.Lines -join "`n"
+    Report -Name 'selftest-runner-named-live-run' -Ok ($liveListed.Code -eq 0 -and ($liveListed.Lines -join ',') -ceq 'check-a,live-run' -and $liveRun.Code -eq 0 -and $liveRunText -match '(?m)^PASS live-run \[5\.1\]' -and $liveRunText -match '(?m)^PASS live-run \[7\]' -and $liveRunText -match 'SELFTESTS PASS: 2 checks x 2 editions') -Detail "list exit $($liveListed.Code) [$($liveListed.Lines -join ',')], run exit $($liveRun.Code), output [$($liveRun.Lines -join ' | ')]"
+    $liveBadListed = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $liveBadDir, '-List')
+    $liveBadRun = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $liveBadDir)
+    $liveFailLine = '(?m)^FAIL live-run: tools/live-run\.ps1 has no \[switch\]\$SelfTest parameter'
+    Report -Name 'selftest-runner-named-live-run-no-switch' -Ok ($liveBadListed.Code -eq 1 -and ($liveBadListed.Lines -join "`n") -match $liveFailLine -and ($liveBadListed.Lines -join "`n") -match 'SELFTESTS FAIL' -and $liveBadRun.Code -eq 1 -and ($liveBadRun.Lines -join "`n") -match $liveFailLine -and ($liveBadRun.Lines -join "`n") -match 'SELFTESTS FAIL') -Detail "list exit $($liveBadListed.Code) [$($liveBadListed.Lines -join ' | ')], run exit $($liveBadRun.Code) [$($liveBadRun.Lines -join ' | ')]"
     $empty = Invoke-SelfTestRunner -Arguments @('-ToolsDir', $none)
     Report -Name 'selftest-runner-empty-folder' -Ok ($empty.Code -eq 1 -and ($empty.Lines -join "`n") -match 'SELFTESTS FAIL: no check') -Detail "exit $($empty.Code), output [$($empty.Lines -join ' | ')]"
     # A self-test that hangs: the run past -TimeoutMinutes is a FAIL, the tree of the hung child is stopped, and a process of the test that is not under the runner stays alive.
@@ -1176,7 +1197,7 @@ try {
     $noNodeText = $noNode.Lines -join "`n"
     Report -Name 'selftest-runner-node-test-no-node' -Ok ($noNode.Code -eq 1 -and $noNodeText -match '(?m)^FAIL node --test ' -and $noNodeText -match 'node\.exe not found' -and $noNodeText -match '(?m)^PASS check-a \[7\]') -Detail "exit $($noNode.Code), output [$($noNode.Lines -join ' | ')]"
     $real = Invoke-SelfTestRunner -Arguments @('-List')
-    $mustList = @('check-smoke', 'check-netflix-dpad', 'check-browserhost-errors', 'check-browserhost-tracer', 'check-moonlight-return', 'check-netflix-screens')
+    $mustList = @('check-smoke', 'check-netflix-dpad', 'check-browserhost-errors', 'check-browserhost-tracer', 'check-moonlight-return', 'check-netflix-screens', 'live-run')
     $mustNot = @('check-dpad-verdict', 'pause-measure', 'check-checks-module', 'check-run-entries')
     $missing = @($mustList | Where-Object { $real.Lines -cnotcontains $_ })
     $extra = @($mustNot | Where-Object { $real.Lines -ccontains $_ })

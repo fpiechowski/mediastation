@@ -1,0 +1,226 @@
+if ($MyInvocation.InvocationName -ne '.') { throw 'plan.ps1 is dot-sourced by tools/live-run.ps1; run that script.' }
+
+# The pure part of tools/live-run.ps1 (ticket 6.6, AD-21 and AD-22): how a live run picks its invocations from tools/coverage-map.json and how it
+# judges each item from the STEP lines of the invocations in the `run` of that item. The functions run no process and read no file, so
+# `tools/live-run.ps1 -SelfTest` runs every rule on artificial lines. The script that dot-sources this file has already imported
+# tools/MediaStation.Checks.psm1: the STEP line format and its reasons have their one home there (Get-StepLineProblems).
+#
+# The rules, from AD-22:
+#   - One run per call: an invocation is the text of a `run` (trimmed, ordinal). Items that name the same text share one run of the check.
+#   - A run of a check never starts again for a result: a retry by reason is the Lead's decision (AD-21), not this script's.
+#   - Only the STEP lines of the invocations of the `run` of an item judge it. The exit code of a check is not read.
+#   - A reason is required (AD-22, "Powod obowiazkowy"): NOT-APPLICABLE and COULD-NOT-RUN with no reason is `fail no-reason`.
+#   - A line that the module rejects is `fail bad-step-line`; a `run` that the parser cannot split is `fail bad-run` (ticket 6.6; AD-22 knows only
+#     no-step-line and no-reason, so the Epic Lead passes these two to the architect).
+#   - A step that the invocation of the item did not select (`not-selected`) is `fail not-selected`: the map names a call that cannot give the step.
+#   - The result of an item with a list of `run` is the worst of its invocations: fail > could-not-run > not-applicable > pass.
+
+# Test only: one rule of this file turned wrong, to prove that its case turns red (`-BreakRule` of tools/live-run.ps1): no-reason, worst-of-list, not-selected.
+$script:LiveRunBrokenRule = ''
+$script:LiveRunRank = @{ 'fail' = 3; 'could-not-run' = 2; 'not-applicable' = 1; 'pass' = 0 }
+
+function ConvertTo-LiveRunInvocation {
+    # Pure. Splits the text of a `run` into a script path and constant arguments with the PowerShell parser; it never runs the text.
+    # Ok only for one command: a path `tools/<name>.ps1` and then parameters, or constants with no white space and no quote. A variable, a
+    # sub-expression, a list, a pipe, a second statement, a redirection and an operator are a problem. Returns Ok, Key (the trimmed text), Script,
+    # Tokens (the arguments, in order) and Problem ('' when Ok).
+    param([string]$Run = '')
+    $text = $Run.Trim()
+    $bad = { param([string]$Why) return [pscustomobject]@{ Ok = $false; Key = $text; Script = ''; Tokens = @(); Problem = $Why } }
+    if ($text.Length -eq 0) { return (& $bad 'the run text is empty') }
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$errors)
+    if ($errors.Count -gt 0) { return (& $bad "the run text does not parse: $($errors[0].Message)") }
+    if ($null -ne $ast.ParamBlock -or $null -ne $ast.BeginBlock -or $null -ne $ast.ProcessBlock -or $null -ne $ast.DynamicParamBlock -or $null -eq $ast.EndBlock) { return (& $bad 'the run text is not one plain command') }
+    if ($ast.EndBlock.Statements.Count -ne 1) { return (& $bad "the run text has $($ast.EndBlock.Statements.Count) statements, expected 1") }
+    $statement = $ast.EndBlock.Statements[0]
+    if ($statement -isnot [System.Management.Automation.Language.PipelineAst]) { return (& $bad 'the run text is not a command') }
+    if ($statement.PipelineElements.Count -ne 1) { return (& $bad 'the run text has a pipe') }
+    $command = $statement.PipelineElements[0]
+    if ($command -isnot [System.Management.Automation.Language.CommandAst]) { return (& $bad 'the run text is not a command') }
+    if ($command.Redirections.Count -gt 0) { return (& $bad 'the run text has a redirection') }
+    if ($command.InvocationOperator -ne [System.Management.Automation.Language.TokenKind]::Unknown) { return (& $bad 'the run text has a call operator') }
+    $elements = @($command.CommandElements)
+    $first = $elements[0]
+    if ($first -isnot [System.Management.Automation.Language.StringConstantExpressionAst] -or $first.Extent.Text -cne $first.Value -or $first.Value -cnotmatch '^tools/[A-Za-z0-9][A-Za-z0-9._-]*\.ps1\z') {
+        return (& $bad 'the run text does not start with a script path tools/<name>.ps1')
+    }
+    $tokens = New-Object System.Collections.Generic.List[string]
+    for ($i = 1; $i -lt $elements.Count; $i++) {
+        $element = $elements[$i]
+        $token = $null
+        if ($element -is [System.Management.Automation.Language.CommandParameterAst]) {
+            if ($null -ne $element.Argument -and $element.Argument -isnot [System.Management.Automation.Language.ConstantExpressionAst]) { return (& $bad "the argument of -$($element.ParameterName) is not a constant") }
+            $token = $element.Extent.Text
+        }
+        elseif ($element -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $token = [string]$element.Value }
+        elseif ($element -is [System.Management.Automation.Language.ConstantExpressionAst]) { $token = $element.Extent.Text }
+        else { return (& $bad "the argument '$($element.Extent.Text)' is not a constant") }
+        if ($token.Length -eq 0 -or $token -match '[\s''"`]') { return (& $bad "the argument '$token' is empty or has white space or a quote") }
+        $tokens.Add($token)
+    }
+    return [pscustomobject]@{ Ok = $true; Key = $text; Script = [string]$first.Value; Tokens = $tokens.ToArray(); Problem = '' }
+}
+
+function Get-LiveRunTexts {
+    # Pure. The `run` texts of an item of the map, as a list (the map allows a text or a list), trimmed, empty ones left out.
+    param($Item)
+    return @(@($Item.run) | ForEach-Object { if ($null -ne $_) { ([string]$_).Trim() } } | Where-Object { $_.Length -gt 0 })
+}
+
+function Get-LiveRunPlan {
+    # Pure. The invocations of a live run, in the order of the map: the first appearance of a `run` text over the items and over the elements of a list
+    # decides its place. Only an item with status `live-only` puts an invocation in the plan; a `covered` item never does. `desktop:*` items are not
+    # of this ticket (ticket 15 reads the L5 sources). An invocation whose items all have `needsPerson` does not run (SkipReason needs-person); one whose
+    # text the parser cannot split does not run either (SkipReason bad-run). -ExtraArguments: the rows { script, add[] } of tools/live-run.config.json;
+    # an argument of `add` that the invocation has already (by parameter name) is not added a second time. The key of the invocation stays the map text.
+    param([object[]]$Items = @(), [object[]]$ExtraArguments = @())
+    $byKey = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
+    $order = New-Object System.Collections.Generic.List[object]
+    foreach ($item in $Items) {
+        $id = [string]$item.id
+        if ($id.StartsWith('desktop:', [StringComparison]::Ordinal)) { continue }
+        if ([string]$item.status -cne 'live-only') { continue }
+        foreach ($text in @(Get-LiveRunTexts -Item $item)) {
+            $entry = $null
+            if (-not $byKey.TryGetValue($text, [ref]$entry)) {
+                $parsed = ConvertTo-LiveRunInvocation -Run $text
+                $entry = [pscustomobject]@{
+                    Key = $text; Script = $parsed.Script; Tokens = $parsed.Tokens; Arguments = $parsed.Tokens; Problem = $parsed.Problem
+                    ItemIds = (New-Object System.Collections.Generic.List[string]); Persons = 0; Others = 0; Runs = $false; SkipReason = ''
+                }
+                $byKey.Add($text, $entry)
+                $order.Add($entry)
+            }
+            $entry.ItemIds.Add($id)
+            if ($true -eq $item.needsPerson) { $entry.Persons++ } else { $entry.Others++ }
+        }
+    }
+    foreach ($entry in $order) {
+        if ($entry.Problem.Length -gt 0) { $entry.SkipReason = 'bad-run'; continue }
+        if ($entry.Others -eq 0) { $entry.SkipReason = 'needs-person'; continue }
+        $entry.Runs = $true
+        $arguments = New-Object System.Collections.Generic.List[string]
+        foreach ($token in $entry.Tokens) { $arguments.Add($token) }
+        foreach ($row in $ExtraArguments) {
+            if ([string]$row.script -cne $entry.Script) { continue }
+            foreach ($add in @($row.add)) {
+                $name = (([string]$add) -split ':', 2)[0]
+                $present = @($arguments | Where-Object { (($_ -split ':', 2)[0]) -ieq $name }).Count -gt 0
+                if (-not $present) { $arguments.Add([string]$add) }
+            }
+        }
+        $entry.Arguments = $arguments.ToArray()
+    }
+    $runCount = @($order | Where-Object { $_.Runs }).Count
+    $badCount = @($order | Where-Object { $_.SkipReason -ceq 'bad-run' }).Count
+    return [pscustomobject]@{ Invocations = $order.ToArray(); Count = $order.Count; Run = $runCount; Skip = $order.Count - $runCount - $badCount; Bad = $badCount }
+}
+
+function New-LiveRunVerdict {
+    param([string]$Result, [string]$Reason = '', [string]$Evidence = '', [string]$State = 'line')
+    return [pscustomobject]@{ Result = $Result; Reason = $Reason; Evidence = $Evidence; State = $State }
+}
+
+function Get-LiveRunStepVerdict {
+    # Pure. The verdict of ONE invocation for ONE step, from the lines that invocation printed. State: `line` (a verdict), `absent` (no STEP line of the
+    # step: could-not-run no-step-line) or `ignored` (a not-selected line of an invocation that is not in the `run` of the item: no verdict, -InItemRun $false).
+    # Only the lines `STEP <step> ...` count; the other lines and the lines of other steps are not read. -Key names the invocation in the evidence.
+    param([string[]]$Lines = @(), [string]$Step, [bool]$InItemRun = $true, [string]$Key = '')
+    $mine = New-Object System.Collections.Generic.List[string]
+    foreach ($line in $Lines) {
+        if ($null -eq $line -or -not $line.StartsWith('STEP ', [StringComparison]::Ordinal)) { continue }
+        $head = [regex]::Match($line, '^STEP ([^ ]+)')
+        if ($head.Success -and $head.Groups[1].Value -ceq $Step) { $mine.Add($line) }
+    }
+    if ($mine.Count -eq 0) { return (New-LiveRunVerdict -Result 'could-not-run' -Reason 'no-step-line' -Evidence "${Key}: no STEP $Step line" -State 'absent') }
+    $evidence = "${Key}: $($mine[0])"
+    if ($mine.Count -gt 1) { return (New-LiveRunVerdict -Result 'fail' -Reason 'bad-step-line' -Evidence "${Key}: $($mine.Count) STEP lines of step $Step, expected 1") }
+    $line = $mine[0]
+    $match = [regex]::Match($line, '^STEP ([^ ]*) ([^ ]*)(?: ([^ ]+))?$')
+    if (-not $match.Success) { return (New-LiveRunVerdict -Result 'fail' -Reason 'bad-step-line' -Evidence $evidence) }
+    $result = $match.Groups[2].Value
+    $reason = $match.Groups[3].Value
+    # An empty reason with NOT-APPLICABLE or COULD-NOT-RUN is the rule "reason required" (AD-22): not a bad line, a line that says nothing about why.
+    if ($reason.Length -eq 0 -and ($result -ceq 'NOT-APPLICABLE' -or $result -ceq 'COULD-NOT-RUN')) {
+        if ($script:LiveRunBrokenRule -ceq 'no-reason') { return (New-LiveRunVerdict -Result $result.ToLowerInvariant() -Evidence $evidence) }
+        return (New-LiveRunVerdict -Result 'fail' -Reason 'no-reason' -Evidence $evidence)
+    }
+    # The module owns the result of each reason and the list of reasons (Get-StepLineProblems); this file keeps no copy of them.
+    $problems = @(Get-StepLineProblems -Lines @($line) -Steps @($Step))
+    if ($problems.Count -gt 0) { return (New-LiveRunVerdict -Result 'fail' -Reason 'bad-step-line' -Evidence "${evidence} ($($problems[0]))") }
+    if ($reason -ceq 'not-selected') {
+        if (-not $InItemRun) { return (New-LiveRunVerdict -Result '' -Evidence $evidence -State 'ignored') }
+        if ($script:LiveRunBrokenRule -ceq 'not-selected') { return (New-LiveRunVerdict -Result 'not-applicable' -Reason $reason -Evidence $evidence) }
+        return (New-LiveRunVerdict -Result 'fail' -Reason 'not-selected' -Evidence $evidence)
+    }
+    return (New-LiveRunVerdict -Result $result.ToLowerInvariant() -Reason $reason -Evidence $evidence)
+}
+
+function Get-LiveRunWorst {
+    # Pure. The worst verdict of a list: fail > could-not-run > not-applicable > pass. On a tie the first one wins, so the reason and the evidence
+    # are those of the first invocation of the list.
+    param([object[]]$Verdicts = @())
+    if ($Verdicts.Count -eq 0) { return $null }
+    if ($script:LiveRunBrokenRule -ceq 'worst-of-list') { return $Verdicts[0] }
+    $best = $Verdicts[0]
+    foreach ($verdict in $Verdicts) { if ($script:LiveRunRank[[string]$verdict.Result] -gt $script:LiveRunRank[[string]$best.Result]) { $best = $verdict } }
+    return $best
+}
+
+function New-LiveRunItemResult {
+    param($Item, $Verdict)
+    return [pscustomobject]@{ Id = [string]$Item.id; MapStatus = [string]$Item.status; Result = $Verdict.Result; Reason = $Verdict.Reason; Evidence = $Verdict.Evidence }
+}
+
+function Get-LiveRunItemResults {
+    # Pure. The result of each item of the map that belongs to the run, in the order of the map. -Output: a dictionary, invocation key -> the lines that
+    # invocation printed (an invocation that did not run has no key). The `status` of an item is never changed: it goes out as MapStatus.
+    #   - `desktop:*` items are not of this ticket: no result.
+    #   - `needsPerson`: not-applicable needs-person, whatever the lines say.
+    #   - an item with `run`: the worst verdict of the invocations of its `run` list (InItemRun); an invocation that is not in the plan (a `covered` item whose
+    #     call no live-only item names) or did not run adds no verdict; a bad run is `fail bad-run`. No verdict at all: no result.
+    #   - an item with no `run` (a `covered` item): the worst of the lines of the invocations of its check (`tools/<check>.ps1`, the check of the id); a
+    #     not-selected line is left out; with no line at all: could-not-run no-step-line. A check with no invocation in the plan: no result.
+    param([object[]]$Items = @(), $Plan, [System.Collections.IDictionary]$Output)
+    $byKey = @{}
+    foreach ($invocation in $Plan.Invocations) { $byKey[$invocation.Key] = $invocation }
+    $results = New-Object System.Collections.Generic.List[object]
+    foreach ($item in $Items) {
+        $id = [string]$item.id
+        if ($id.StartsWith('desktop:', [StringComparison]::Ordinal)) { continue }
+        $hash = $id.IndexOf('#')
+        $check = if ($hash -ge 0) { $id.Substring(0, $hash) } else { $id }
+        $step = if ($hash -ge 0) { $id.Substring($hash + 1) } else { '' }
+        if ($true -eq $item.needsPerson) {
+            $results.Add((New-LiveRunItemResult -Item $item -Verdict (New-LiveRunVerdict -Result 'not-applicable' -Reason 'needs-person' -Evidence 'map: needsPerson')))
+            continue
+        }
+        $texts = @(Get-LiveRunTexts -Item $item)
+        $verdicts = New-Object System.Collections.Generic.List[object]
+        if ($texts.Count -gt 0) {
+            foreach ($text in $texts) {
+                if (-not $byKey.ContainsKey($text)) { continue }
+                $invocation = $byKey[$text]
+                if ($invocation.SkipReason -ceq 'bad-run') { $verdicts.Add((New-LiveRunVerdict -Result 'fail' -Reason 'bad-run' -Evidence "${text}: $($invocation.Problem)")); continue }
+                if (-not $invocation.Runs) { continue }
+                $lines = if ($Output.Contains($text)) { @($Output[$text]) } else { @() }
+                $verdicts.Add((Get-LiveRunStepVerdict -Lines $lines -Step $step -InItemRun $true -Key $text))
+            }
+        }
+        else {
+            $seen = $false
+            foreach ($invocation in $Plan.Invocations) {
+                if (-not $invocation.Runs -or $invocation.Script -cne "tools/$check.ps1") { continue }
+                $lines = if ($Output.Contains($invocation.Key)) { @($Output[$invocation.Key]) } else { @() }
+                $verdict = Get-LiveRunStepVerdict -Lines $lines -Step $step -InItemRun $false -Key $invocation.Key
+                if ($verdict.State -ceq 'line') { $verdicts.Add($verdict) }
+                $seen = $true
+            }
+            if ($seen -and $verdicts.Count -eq 0) { $verdicts.Add((New-LiveRunVerdict -Result 'could-not-run' -Reason 'no-step-line' -Evidence "tools/${check}.ps1: no STEP $step line" -State 'absent')) }
+        }
+        $worst = Get-LiveRunWorst -Verdicts $verdicts.ToArray()
+        if ($null -ne $worst) { $results.Add((New-LiveRunItemResult -Item $item -Verdict $worst)) }
+    }
+    return $results.ToArray()
+}

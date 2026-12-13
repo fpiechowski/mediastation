@@ -1,13 +1,15 @@
 <#
 .SYNOPSIS
-    Ticket 11.18: runs the `-SelfTest` of every tools/check-*.ps1 that has one, in Windows PowerShell 5.1 and in pwsh 7, and exits 0 only when every run exits 0.
+    Ticket 11.18: runs the `-SelfTest` of every tools/check-*.ps1 that has one (and of tools/live-run.ps1, ticket 6.6), in Windows PowerShell 5.1 and in pwsh 7, and exits 0 only when every run exits 0.
     The merge check of the branches that change tools/ (`workflow.merge_checks` in _bmad/custom/fp-lead-core.toml).
 
 .DESCRIPTION
     Which checks have a `-SelfTest` is a rule, not a list: a file tools/check-*.ps1 (no subfolder) whose script `param` block declares a parameter
     named `SelfTest` of type `[switch]` (the AST of the file, not its text). A comment that names -SelfTest, `[switch]$SelfTestOnly`, a file that is
     not `check-*` and a file in a subfolder do not count. `tools/check-checks-module.ps1` has no such parameter (it is a self-test by itself) and
-    is a merge check of its own.
+    is a merge check of its own. One file that is not `check-*` counts, by its name: tools/live-run.ps1 (ticket 6.6, AD-21), with the same rule of the param block;
+    it runs after the checks and its row has the name `live-run`. When that file exists and has no `[switch]$SelfTest` parameter, the runner prints
+    `FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter` and ends with 1, also with -List (a live run that no gate tests is a failure, not a skip).
 
     Each check runs in each edition as `<host> -NoProfile -NonInteractive -ExecutionPolicy Bypass -File <check> -SelfTest`, one after another (some
     self-tests use files of fixed names), each child with a time limit (-TimeoutMinutes): past it the runner stops the process tree of its own
@@ -59,19 +61,37 @@ $invariant = [System.Globalization.CultureInfo]::InvariantCulture
 
 function Format-Seconds { param([double]$Value) return $Value.ToString('0.0', $invariant) }
 
+function Test-HasSelfTestSwitch {
+    # $true when the script param block of the file (its AST, not its text) has a [switch]$SelfTest parameter.
+    param([string]$Path)
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null)
+    if ($null -eq $ast.ParamBlock) { return $false }
+    foreach ($parameter in $ast.ParamBlock.Parameters) {
+        $isSwitch = @($parameter.Attributes | Where-Object { $_ -is [System.Management.Automation.Language.TypeConstraintAst] -and ($_.TypeName.Name -ieq 'switch' -or $_.TypeName.FullName -ieq 'System.Management.Automation.SwitchParameter') }).Count -gt 0
+        if ($parameter.Name.VariablePath.UserPath -ieq 'SelfTest' -and $isSwitch) { return $true }
+    }
+    return $false
+}
+
 function Get-SelfTestChecks {
-    # The check-*.ps1 files of the folder (no subfolders) whose script param block has a [switch]$SelfTest parameter, in name order.
+    # The check-*.ps1 files of the folder (no subfolders) whose script param block has a [switch]$SelfTest parameter, in name order; then, by its name,
+    # live-run.ps1 of the folder (ticket 6.6) when it has the same parameter.
     param([string]$Folder)
     $found = New-Object System.Collections.Generic.List[object]
     foreach ($file in @(Get-ChildItem -LiteralPath $Folder -Filter 'check-*.ps1' -File | Sort-Object Name)) {
-        $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$null, [ref]$null)
-        if ($null -eq $ast.ParamBlock) { continue }
-        foreach ($parameter in $ast.ParamBlock.Parameters) {
-            $isSwitch = @($parameter.Attributes | Where-Object { $_ -is [System.Management.Automation.Language.TypeConstraintAst] -and ($_.TypeName.Name -ieq 'switch' -or $_.TypeName.FullName -ieq 'System.Management.Automation.SwitchParameter') }).Count -gt 0
-            if ($parameter.Name.VariablePath.UserPath -ieq 'SelfTest' -and $isSwitch) { $found.Add($file); break }
-        }
+        if (Test-HasSelfTestSwitch -Path $file.FullName) { $found.Add($file) }
     }
+    $liveRun = Join-Path $Folder 'live-run.ps1'
+    if ((Test-Path -LiteralPath $liveRun -PathType Leaf) -and (Test-HasSelfTestSwitch -Path $liveRun)) { $found.Add((Get-Item -LiteralPath $liveRun)) }
     return $found.ToArray()
+}
+
+function Get-SelfTestProblems {
+    # The named file live-run.ps1 (ticket 6.6) that exists and has no [switch]$SelfTest parameter: one FAIL line. No file: no problem.
+    param([string]$Folder)
+    $liveRun = Join-Path $Folder 'live-run.ps1'
+    if ((Test-Path -LiteralPath $liveRun -PathType Leaf) -and -not (Test-HasSelfTestSwitch -Path $liveRun)) { return @('FAIL live-run: tools/live-run.ps1 has no [switch]$SelfTest parameter') }
+    return @()
 }
 
 function Stop-OwnTree {
@@ -139,10 +159,14 @@ function Write-RunVerdict {
 
 if (-not (Test-Path -LiteralPath $ToolsDir -PathType Container)) { Write-Host "SELFTESTS FAIL: the folder $ToolsDir does not exist"; exit 1 }
 $checks = @(Get-SelfTestChecks -Folder $ToolsDir)
+$fileProblems = @(Get-SelfTestProblems -Folder $ToolsDir)
 if ($List) {
     foreach ($check in $checks) { Write-Host $check.BaseName }
+    foreach ($problem in $fileProblems) { Write-Host $problem }
+    if ($fileProblems.Count -gt 0) { Write-Host ('SELFTESTS FAIL: {0} file problems' -f $fileProblems.Count); exit 1 }
     exit 0
 }
+foreach ($problem in $fileProblems) { Write-Host $problem }
 if ($checks.Count -eq 0) { Write-Host "SELFTESTS FAIL: no check with a [switch]`$SelfTest parameter in $ToolsDir"; exit 1 }
 
 $nodeFiles = @(Get-ChildItem -LiteralPath $ToolsDir -Filter '*.test.mjs' -File | Sort-Object Name)
@@ -206,8 +230,9 @@ $runStart.Stop()
 $failedRuns = @($results | Where-Object { -not $_.Ok })
 $total = ($results | Measure-Object -Property Seconds -Sum).Sum
 $nodeNote = if ($nodeFiles.Count -gt 0) { ' + node --test ({0} files)' -f $nodeFiles.Count } else { '' }
-Write-Host ('SELFTESTS {0}: {1} checks x {2} editions{3}, {4} s ({5} failed runs)' -f $(if ($failedRuns.Count -eq 0) { 'PASS' } else { 'FAIL' }), $checks.Count, $editions.Count, $nodeNote, (Format-Seconds $total), $failedRuns.Count)
+$problemNote = if ($fileProblems.Count -gt 0) { ', {0} file problems' -f $fileProblems.Count } else { '' }
+Write-Host ('SELFTESTS {0}: {1} checks x {2} editions{3}, {4} s ({5} failed runs){6}' -f $(if ($failedRuns.Count -eq 0 -and $fileProblems.Count -eq 0) { 'PASS' } else { 'FAIL' }), $checks.Count, $editions.Count, $nodeNote, (Format-Seconds $total), $failedRuns.Count, $problemNote)
 Write-Host 'slowest:'
 foreach ($run in @($results | Sort-Object -Property Seconds -Descending | Select-Object -First 3)) { Write-Host ('  {0}{1} {2} s' -f $run.Check, $(if ($run.Edition -eq '') { '' } else { ' [' + $run.Edition + ']' }), (Format-Seconds $run.Seconds)) }
-if ($failedRuns.Count -gt 0) { exit 1 }
+if ($failedRuns.Count -gt 0 -or $fileProblems.Count -gt 0) { exit 1 }
 exit 0
