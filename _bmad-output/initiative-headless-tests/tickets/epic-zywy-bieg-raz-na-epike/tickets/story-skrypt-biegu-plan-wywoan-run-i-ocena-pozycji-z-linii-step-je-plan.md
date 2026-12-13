@@ -3,7 +3,7 @@ title: 'Skrypt biegu: plan wywołań run i ocena pozycji z linii STEP (jedno wyw
 type: feature
 ticket: '6'
 created: '2026-12-13'
-status: in-review
+status: built
 baseline_revision: '3c34d3a88e0bb1812c666d50d98b2a3670bce520'
 route: full
 route_source: pinned
@@ -142,6 +142,23 @@ Dev 6.6 (bmad-build-auto, trasa `full`), 2026-12-13, ALDER (B760 Pro RS/D4, Wind
 - Argument z `run`, który ma białe znaki albo cudzysłów, albo jest listą (`a,b`), albo zmienną, to `bad-run` (bezpieczny kierunek; prawdziwa mapa ma 0 takich).
 
 **Zdanie dla Winstona (Open handoffu):** plan dodaje dwa wyniki pozycji poza AD-22: `bad-step-line` i `bad-run` (oba `fail`, bez ponowienia), obok `no-step-line` i `no-reason`.
+
+**Weryfikacja (ALDER, B760 Pro RS/D4, Windows 11 Home; kod na commicie `20e79ef87fe1c0ddcfd516ee48a76a597395bb14`, DW na `c0adce06eee862ba4f28854187f699bac1588318`; live checks off):**
+
+| Polecenie | Kod | Wynik |
+|-----------|-----|-------|
+| `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` | 0 | `SELFTEST PASS: 51 cases`, 0 `CASE FAIL`, 6 s; log `%TEMP%\mediastation-briefs\6.6-dev-livesst-7.log` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest` | 0 | `SELFTEST PASS: 51 cases`, 6 s; log `...\6.6-dev-livesst-51.log` |
+| `tools/live-run.ps1 -SelfTest -BreakRule no-reason` / `worst-of-list` / `not-selected` | 1, 1, 1 | `CASE FAIL no-reason`; `CASE FAIL worst-of-list` (+2); `CASE FAIL not-selected-in-run` (+2) |
+| `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan` | 0 | `PLAN invocations=32 run=31 skip=1 bad=0`; `PLAN RUN tools/check-netflix-preflight.ps1 -NonInteractive` |
+| `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -List` | 0 | lista zawiera `live-run` |
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` | 0 | 0 `CASE FAIL`, `selftest-runner-named-live-run` i `-no-switch` `PASS`; log `...\6.6-dev-checks-module-final-pwsh.log` |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` | 0 | to samo; log `...\6.6-dev-checks-module-final-powershell.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0 | 6439 passed, 0 failed (przed łatkami review, na `734b2baa` z plikami planu; log `%TEMP%\mediastation-briefs\6.6-dev-test-1.log`, 0 czerwonych testów); to samo w kroku `dotnet-test` bramki na końcowym kodzie |
+| `tools/run-gates.ps1 -Ref 6.6` (w tle, limit 60 min, ok. 21 min) | 0 | `GATE PASS`, log `%TEMP%\mediastation-briefs\6.6-dev-gate.log`; `DOTNET passed=6439 failed=0 skipped=0 desktopExcluded=110`, `RUNNER dotnet passed=3812`, `vitest passed=2476`, `vitest-edge passed=112`, `node passed=131`, `selftest passed=5322 failed=0`, `check passed=1562 failed=0 skipped=16`, `MAP covered=33 live-only=252 gap=0`; krok `selftests` ma `live-run-5.1.out.txt` i `live-run-7.out.txt` (`%TEMP%\mediastation-briefs\6.6-gate\selftests\`) |
+
+Czerwone testy: brak. Wszystkie pozycje `Live (not-applicable: live checks off)`: not-applicable, powód „live checks off” (prawdziwy bieg `tools/live-run.ps1` i prawdziwy `check-netflix-preflight.ps1 -NonInteractive` pod skryptem).
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -244,4 +261,19 @@ Maszyna: ALDER. Każde polecenie raz; pełne wyjście każdego pełnego biegu te
 
 ## Auto Run Result
 
-Etap planu (bmad-build-auto, trasa `full`, `Halt after planning.`), 2026-12-13, ALDER (B760 Pro RS/D4, Windows 11 Home), baza `3c34d3a88e0bb1812c666d50d98b2a3670bce520`. Plan spełnia standard „Ready for Development”; zatrzymanie po planie zgodnie z wywołaniem. Bez zmian kodu i bez poleceń testów w tym etapie. Live checks off, verification stage off.
+Dev (bmad-build-auto, trasa `full`), 2026-12-13, ALDER (B760 Pro RS/D4, Windows 11 Home), baza `3c34d3a88e0bb1812c666d50d98b2a3670bce520`. Status `built`. Live checks off, verification stage off.
+
+**Zmiana:** nowy `tools/live-run.ps1` (`-SelfTest`, `-ShowPlan`, `-BreakRule`; bez przełączników kod 2) i `tools/live-run/plan.ps1` (czyste reguły AD-22: plan wywołań w kolejności mapy, każde `run` raz, ocena pozycji tylko z linii `STEP` wywołań jej `run`, najgorszy z listy, `no-step-line`, `no-reason`, `not-selected`, `needsPerson`, `bad-step-line`, `bad-run`). `tools/live-run.config.json` dopisuje `-NonInteractive` do `check-netflix-preflight` (DW-437). Runner self-testów bierze `live-run.ps1` po nazwie, a plik bez `[switch]$SelfTest` jest czerwony także z `-List`.
+
+**Pliki:**
+- `tools/live-run.ps1`, `tools/live-run/plan.ps1`, `tools/live-run.config.json` -- nowe.
+- `tools/run-all-check-selftests.ps1` -- nazwana pozycja `live-run`, `Get-SelfTestProblems`.
+- `tools/check-checks-module.ps1` -- przypadki `selftest-runner-named-live-run*`, `live-run` w `$mustList`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- Update w DW-432 (`open`), DW-436, DW-437, DW-441, DW-449 (`closed`), nowy `DW-NEW-6.6-1`.
+- Commity: `734b2baa` (kod), `22e82d1a` (DW, plan), `b6164084` (`gap` w planie), `20e79ef8` (łatki review), `c0adce06` (DW cytują ostatni commit kodu).
+
+**Review (4 soczewki, 36 znalezisk: high 0, medium 3, low 16, false 17):** łatki zastosowane: 5 wpisów po zgrupowaniu, medium 1 i low 4 (prawdziwa mapa w self-teście; słownik porządkowy wywołań; pusty element `add`; schemat mapy i configu; SHA i liczba przypadków w DW). Odroczone: 0 nowych (`DW-NEW-6.6-1` jest z planu: medium, `deferred` planu). Odrzucone: 20 `false` i `low` z powodem w `## Review Triage Log` (m.in. `__COMPAT_LAYER` w szwie: żywy bieg buduje wpis 17; komunikat kodu 2 i `-List` z linią `FAIL`: wymóg ticketu).
+
+**Rekomendacja review niezależnego:** `followup_review_recommended: false` (pierwszy przebieg: 0 łatek `high`, 1 wpis `medium` załatany).
+
+**Ryzyka:** (1) pierwszy żywy bieg da `fail not-selected` pozycji `check-netflix-dpad#15` (DW-NEW-6.6-1; naprawa w mapie). (2) Szew domyślny nie usuwa `__COMPAT_LAYER` (DW-476); wpis 17 ma to uwzględnić. (3) `bad-step-line` i `bad-run` są poza AD-22: Epic Lead przekazuje Winstonowi. (4) Gałąź worktree ma nazwę `worktree/molten-lotus`, nie `ticket/6.6-...` (zmiana nazwy to sprawa Epic Leada).
