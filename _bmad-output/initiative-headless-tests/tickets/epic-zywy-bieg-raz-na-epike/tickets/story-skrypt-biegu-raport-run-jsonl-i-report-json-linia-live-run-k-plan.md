@@ -15,7 +15,21 @@ review_loop_iteration: 0
 followup_review_recommended: true
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-6.8-1: Get-LiveRunSha czyta zmienne GIT_* procesu, więc sha w report.json może być SHA innego repozytorium (naprawa we wpisie 17).
+    evidence: |-
+      git -C nie wygrywa z GIT_DIR ani GIT_WORK_TREE z otoczenia procesu; self-test report-sha-from-git czyści te zmienne tylko na czas własnych wywołań git. Niezależny review, finding adv-8. Wpis w deferred-work.md.
+    location: >-
+      tools/live-run/report.ps1 (Get-LiveRunSha)
+    severity: low
+  - summary: >-
+      DW-NEW-6.8-2: Retencja ufa zegarowi systemu: zegar przesunięty o ponad 90 dni do przodu usuwa wszystkie katalogi biegów.
+    evidence: |-
+      Wiek katalogu to Now minus data z nazwy runId (AD-22); brak przypadku zegara, który skoczył do przodu. Niezależny review, finding ech-7. Wpis w deferred-work.md.
+    location: >-
+      tools/live-run/report.ps1 (Get-LiveRunExpiredRuns, Invoke-LiveRunRetention)
+    severity: low
 ---
 
 <intent-contract>
