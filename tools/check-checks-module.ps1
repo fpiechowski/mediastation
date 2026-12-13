@@ -181,7 +181,7 @@ param([switch]$NoDesktop, [switch]$EdgeOnly)
 
 $ErrorActionPreference = 'Stop'
 $modulePath = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
-$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
+$moved = @('Note', 'Wait-For', 'Get-RunEntries', 'Add-Jsonl', 'Send-Key', 'Set-Front', 'Stop-Profile', 'Save-Evidence', 'Wait-ForegroundLock', 'Get-ForegroundLockState', 'Test-LockOwnerAlive', 'Set-ChecksPSModulePath', 'Get-OskReplayText', 'Get-OskShowLeaks', 'Get-ShellAfterOskClose', 'Get-ShellAfterBackBudgetMs', 'Read-ForegroundSettleMs', 'Resolve-CursorLanding', 'Get-MaxClipInset', 'Test-ClipInsetOfWindow', 'Get-MoonlightClientPath', 'Get-NotepadProcessCount', 'Get-WindowTitleText', 'Test-PopupHostClass', 'Wait-WindowTitle', 'Get-ManagedShellHandle', 'Send-ShellTileKey', 'Send-AppMenuKey', 'Get-RunEntriesSince', 'Test-FailedStateEntry', 'Get-SlowPageOrigin', 'Write-SlowPageDriver', 'Get-CheckBrowserArguments', 'Start-CheckBrowser', 'Get-FetchPausedAction', 'Start-FetchInterceptor', 'Stop-FetchInterceptor', 'Read-FetchHolds', 'Get-FetchHoldProblems', 'Get-TrustSnapshot', 'Get-TrustProblems', 'Get-DropEntryProblems', 'Get-AdoptionWindowProblems', 'Test-TcpPortListening', 'Get-UserCdpPorts', 'ConvertTo-UtcOffset', 'ConvertTo-Entries', 'Test-PathUnderFolder', 'Get-PreflightReason', 'Get-FolderHash', 'Invoke-ToolScript', 'Get-ProcessesUnder', 'Stop-ProcessesUnder', 'Get-MediaStationProcessesUnder', 'Find-SupervisorPair', 'Get-ParentageProblems', 'Get-TaskFacts', 'Get-TaskProblems', 'Get-SupervisorPidSince', 'Write-CheckConfig', 'Get-InstallJsonProblems', 'Get-UserLogStartProblems', 'Copy-NetflixProfile', 'Get-StartPids', 'Test-TcpPort', 'Get-WindowClass', 'Read-StandInEvents', 'Get-UnexpectedLogProblems', 'Get-Mark', 'Get-Since', 'Get-FileState', 'Get-LastRule', 'New-Found', 'Get-CheckEdgeExe', 'Select-CdpPageTarget', 'Get-FreePort', 'Complete-Step', 'Write-StepResult', 'Get-StepReasonResult', 'Get-StepLineProblems', 'Get-StopReason', 'Write-UnfinishedSteps', 'Write-CaseResult', 'Read-CheckLog', 'Save-RunLog', 'Start-TestTask')
 # Moved for the check-browserhost-* scripts only (ticket backlog-21). Not in $moved: the scripts of other epics define their own Get-ProfileProcesses, so the
 # rule "no tools/*.ps1 defines a moved name" does not hold for it (`browserhost-copies` guards the BrowserHost scripts instead).
 $browserHostMoved = @('Get-ProfileProcesses')
@@ -1647,14 +1647,24 @@ try {
         Write-StepResult -Id '3' -Result 'NOT-APPLICABLE' -Reason 'no-hardware:hdcp' 6>&1
         Write-StepResult -Id '4b' -Result 'NOT-APPLICABLE' -Reason 'needs-person' 6>&1
         Write-StepResult -Id '5' -Result 'COULD-NOT-RUN' -Reason 'limit' 6>&1)
-    # Every reason of the closed list is printed with NOT-APPLICABLE and COULD-NOT-RUN, and is refused with PASS and FAIL.
-    $listedReasons = @('limit', 'no-session', 'no-profile', 'lock', 'busy', 'locked', 'user-returned', 'needs-person', 'not-selected', 'no-hardware:hdcp')
+    # Every reason of the closed list is printed with the one result that goes with it (ticket 6.23, AD-22: one result for each reason), is refused with the other
+    # result of the two, and is refused with PASS and FAIL. The result of each reason is written out here, not read from the module.
+    $listedReasons = [ordered]@{
+        'limit' = 'COULD-NOT-RUN'; 'no-session' = 'COULD-NOT-RUN'; 'no-profile' = 'COULD-NOT-RUN'; 'lock' = 'COULD-NOT-RUN'; 'busy' = 'COULD-NOT-RUN'
+        'locked' = 'COULD-NOT-RUN'; 'user-returned' = 'COULD-NOT-RUN'; 'foreground-refused' = 'COULD-NOT-RUN'; 'no-build' = 'COULD-NOT-RUN'
+        'needs-person' = 'NOT-APPLICABLE'; 'not-selected' = 'NOT-APPLICABLE'; 'no-content' = 'NOT-APPLICABLE'
+        'no-hardware:hdcp' = 'NOT-APPLICABLE'; 'no-hardware:moonlight-client' = 'NOT-APPLICABLE'; 'no-hardware:edge' = 'NOT-APPLICABLE'
+    }
     $reasonWrong = New-Object System.Collections.Generic.List[string]
-    foreach ($listedReason in $listedReasons) {
-        foreach ($withReason in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
-            $reasonText = Get-HostText -Output @(Write-StepResult -Id '1' -Result $withReason -Reason $listedReason 6>&1)
-            if ($reasonText.Count -ne 1 -or $reasonText[0] -cne "STEP 1 $withReason $listedReason") { $reasonWrong.Add("$withReason $listedReason -> [$($reasonText -join ' | ')]") }
-        }
+    foreach ($listedReason in $listedReasons.Keys) {
+        $goodResult = $listedReasons[$listedReason]
+        $otherResult = if ($goodResult -ceq 'NOT-APPLICABLE') { 'COULD-NOT-RUN' } else { 'NOT-APPLICABLE' }
+        $reasonText = Get-HostText -Output @(Write-StepResult -Id '1' -Result $goodResult -Reason $listedReason 6>&1)
+        if ($reasonText.Count -ne 1 -or $reasonText[0] -cne "STEP 1 $goodResult $listedReason") { $reasonWrong.Add("$goodResult $listedReason -> [$($reasonText -join ' | ')]") }
+        $otherThrew = $false
+        $otherPrinted = @()
+        try { $otherPrinted = @(Write-StepResult -Id '1' -Result $otherResult -Reason $listedReason 6>&1) } catch { $otherThrew = $true }
+        if (-not $otherThrew -or $otherPrinted.Count -gt 0) { $reasonWrong.Add("$otherResult ${listedReason}: threw=$otherThrew, printed $($otherPrinted.Count)") }
         foreach ($noReason in @('PASS', 'FAIL')) {
             $noReasonThrew = $false
             try { Write-StepResult -Id '1' -Result $noReason -Reason $listedReason 6>&1 | Out-Null } catch { $noReasonThrew = $true }
@@ -1814,13 +1824,86 @@ try {
     finally { Set-StepReasonRequired -Value $true }
     Report -Name 'write-step-result-reason-optional' -Ok (-not $optionalNa.Threw -and -not $optionalCnr.Threw -and ($optionalLines -join '|') -ceq 'STEP 1 NOT-APPLICABLE|STEP 2 COULD-NOT-RUN' -and $optionalProblems.Count -eq 0 -and $optionalRequired.Count -eq 2) -Detail "lines [$($optionalLines -join ' | ')], threw $($optionalNa.Threw)/$($optionalCnr.Threw), problems with the mode off $($optionalProblems.Count) (expected 0), with -RequireReason $($optionalRequired.Count) (expected 2)"
 
+    # Ticket 6.23 (AD-22): one result for each reason. A line with a pair that is not in the table is a problem of Get-StepLineProblems with the mode on and off, and
+    # Write-StepResult throws on it with the mode on and off and prints nothing. A reason that is not on the list (elevation-refused) is refused. The reasons
+    # no-hardware:moonlight-client and no-hardware:edge go with NOT-APPLICABLE only.
+    $pairWrong = New-Object System.Collections.Generic.List[string]
+    $pairBad = @(
+        , @('COULD-NOT-RUN', 'no-content')
+        , @('NOT-APPLICABLE', 'busy')
+        , @('NOT-APPLICABLE', 'no-build')
+        , @('COULD-NOT-RUN', 'no-hardware:edge')
+        , @('COULD-NOT-RUN', 'no-hardware:moonlight-client')
+        , @('NOT-APPLICABLE', 'foreground-refused')
+        , @('COULD-NOT-RUN', 'needs-person')
+        , @('COULD-NOT-RUN', 'not-selected')
+        , @('NOT-APPLICABLE', 'limit')
+        , @('NOT-APPLICABLE', 'lock')
+    )
+    foreach ($pair in $pairBad) {
+        foreach ($pairMode in @($true, $false)) {
+            try {
+                Set-StepReasonRequired -Value $pairMode
+                $pairCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $pair[0] -Reason $pair[1] }
+                $pairLine = @(Get-StepLineProblems -Lines @("STEP 1 $($pair[0]) $($pair[1])") -Steps @('1'))
+            }
+            finally { Set-StepReasonRequired -Value $true }
+            if (-not $pairCall.Threw -or $pairCall.Lines.Count -gt 0 -or -not $pairCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal) -or -not $pairCall.Message.Contains($pair[1])) { $pairWrong.Add("$($pair[0]) $($pair[1]), mode ${pairMode}: threw=$($pairCall.Threw), printed $($pairCall.Lines.Count), message '$($pairCall.Message)'") }
+            if ($pairLine.Count -ne 1 -or -not $pairLine[0].Contains($pair[1])) { $pairWrong.Add("line '$($pair[0]) $($pair[1])', mode ${pairMode}: $($pairLine.Count) problems [$($pairLine -join ' | ')], expected 1 that names the reason") }
+        }
+    }
+    $pairLiteral = Get-StepAttempt { Write-StepResult -Id '1' -Result 'NOT-APPLICABLE' -Reason 'elevation-refused' }
+    if (-not $pairLiteral.Threw -or $pairLiteral.Lines.Count -gt 0 -or -not $pairLiteral.Message.Contains('not on the list')) { $pairWrong.Add("elevation-refused: threw=$($pairLiteral.Threw), printed $($pairLiteral.Lines.Count), message '$($pairLiteral.Message)'") }
+    $pairLiteralLine = @(Get-StepLineProblems -Lines @('STEP 1 NOT-APPLICABLE elevation-refused') -Steps @('1'))
+    if ($pairLiteralLine.Count -ne 1) { $pairWrong.Add("the line with elevation-refused: $($pairLiteralLine.Count) problems, expected 1") }
+    $pairGoodList = @(
+        , @('NOT-APPLICABLE', 'no-content')
+        , @('COULD-NOT-RUN', 'foreground-refused')
+        , @('COULD-NOT-RUN', 'no-build')
+        , @('NOT-APPLICABLE', 'no-hardware:moonlight-client')
+        , @('NOT-APPLICABLE', 'no-hardware:edge')
+    )
+    foreach ($pairGood in $pairGoodList) {
+        $pairCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $pairGood[0] -Reason $pairGood[1] }
+        $pairLine = @(Get-StepLineProblems -Lines $pairCall.Lines -Steps @('1'))
+        if ($pairCall.Threw -or ($pairCall.Lines -join '|') -cne "STEP 1 $($pairGood[0]) $($pairGood[1])" -or $pairLine.Count -ne 0) { $pairWrong.Add("$($pairGood[0]) $($pairGood[1]): threw=$($pairCall.Threw), lines [$($pairCall.Lines -join ' | ')], problems $($pairLine.Count)") }
+    }
+    Report -Name 'step-reason-pairs' -Ok ($pairWrong.Count -eq 0) -Detail ($pairWrong -join '; ')
+
+    # Get-StepReasonResult: the table, one result for each reason; a reason that is not on the list, an empty reason and a spelling that is not exact give ''.
+    $tableWrong = New-Object System.Collections.Generic.List[string]
+    $tableExpected = [ordered]@{
+        'limit' = 'COULD-NOT-RUN'; 'no-session' = 'COULD-NOT-RUN'; 'no-profile' = 'COULD-NOT-RUN'; 'lock' = 'COULD-NOT-RUN'; 'busy' = 'COULD-NOT-RUN'
+        'locked' = 'COULD-NOT-RUN'; 'user-returned' = 'COULD-NOT-RUN'; 'foreground-refused' = 'COULD-NOT-RUN'; 'no-build' = 'COULD-NOT-RUN'
+        'needs-person' = 'NOT-APPLICABLE'; 'not-selected' = 'NOT-APPLICABLE'; 'no-content' = 'NOT-APPLICABLE'
+        'no-hardware:hdcp' = 'NOT-APPLICABLE'; 'no-hardware:moonlight-client' = 'NOT-APPLICABLE'; 'no-hardware:edge' = 'NOT-APPLICABLE'
+    }
+    foreach ($tableReason in $tableExpected.Keys) {
+        $tableGot = Get-StepReasonResult -Reason $tableReason
+        if ($tableGot -cne $tableExpected[$tableReason]) { $tableWrong.Add("'$tableReason' -> '$tableGot', expected '$($tableExpected[$tableReason])'") }
+    }
+    # A hashtable ignores case, so the spellings that are not exact are a list.
+    foreach ($tableBad in @('dark', '', 'elevation-refused', 'No-Content', 'no-hardware:', 'No-Hardware:hdcp', "no-hardware:hdcp`n", 'busy ', 'LIMIT')) {
+        $tableGot = Get-StepReasonResult -Reason $tableBad
+        if ($tableGot -cne '') { $tableWrong.Add("'$tableBad' -> '$tableGot', expected ''") }
+    }
+    if ((Get-StepReasonResult) -cne '') { $tableWrong.Add('no argument -> not an empty string') }
+    Report -Name 'get-step-reason-result' -Ok ($tableWrong.Count -eq 0) -Detail ($tableWrong -join '; ')
+
     $requireWrong = New-Object System.Collections.Generic.List[string]
     foreach ($requireResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
         foreach ($requireBad in @($null, 'dark')) {
             $requireCall = if ($null -eq $requireBad) { Get-StepAttempt { Write-StepResult -Id '1' -Result $requireResult -RequireReason } } else { Get-StepAttempt { Write-StepResult -Id '1' -Result $requireResult -Reason $requireBad -RequireReason } }
             if (-not $requireCall.Threw -or $requireCall.Lines.Count -gt 0 -or -not $requireCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal)) { $requireWrong.Add("$requireResult reason '$requireBad': threw=$($requireCall.Threw), printed $($requireCall.Lines.Count), message '$($requireCall.Message)'") }
         }
-        foreach ($requireGood in @('limit', 'no-hardware:hdcp')) {
+        # Ticket 6.23: one result for each reason, so each result has its own good reasons, and the reason of the other result is refused with -RequireReason too.
+        $requireGoodReasons = if ($requireResult -ceq 'NOT-APPLICABLE') { @('needs-person', 'no-hardware:hdcp', 'no-content') } else { @('limit', 'foreground-refused', 'no-build') }
+        $requireOtherReasons = if ($requireResult -ceq 'NOT-APPLICABLE') { @('limit', 'busy', 'no-build') } else { @('needs-person', 'no-hardware:hdcp', 'no-content') }
+        foreach ($requireOther in $requireOtherReasons) {
+            $requireCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $requireResult -Reason $requireOther -RequireReason }
+            if (-not $requireCall.Threw -or $requireCall.Lines.Count -gt 0 -or -not $requireCall.Message.StartsWith('Write-StepResult:', [StringComparison]::Ordinal)) { $requireWrong.Add("$requireResult reason '$requireOther' (the other result's reason): threw=$($requireCall.Threw), printed $($requireCall.Lines.Count), message '$($requireCall.Message)'") }
+        }
+        foreach ($requireGood in $requireGoodReasons) {
             $requireCall = Get-StepAttempt { Write-StepResult -Id '1' -Result $requireResult -Reason $requireGood -RequireReason }
             $requireProblems = @(Get-StepLineProblems -Lines $requireCall.Lines -Steps @('1') -RequireReason)
             if ($requireCall.Threw -or ($requireCall.Lines -join '|') -cne "STEP 1 $requireResult $requireGood" -or $requireProblems.Count -ne 0) { $requireWrong.Add("$requireResult $requireGood : threw=$($requireCall.Threw), lines [$($requireCall.Lines -join ' | ')], problems $($requireProblems.Count)") }
@@ -1859,13 +1942,19 @@ try {
     }
     Report -Name 'write-step-result-bad-reason-required' -Ok ($badRequired.Count -eq 0) -Detail ("not rejected: [$($badRequired -join '; ')]")
 
-    # Ticket 6.22 (AD-22): not-selected is on the list. It comes from the parameters of the call, so it is a valid reason with NOT-APPLICABLE and with COULD-NOT-RUN,
-    # with and without -RequireReason. It is refused with PASS and FAIL, and a spelling that is not exact is refused.
+    # Ticket 6.22 (AD-22): not-selected is on the list. It comes from the parameters of the call, so it is a valid reason with NOT-APPLICABLE,
+    # with and without -RequireReason. It is refused with PASS and FAIL, and a spelling that is not exact is refused. Ticket 6.23: it is refused with
+    # COULD-NOT-RUN (one result for each reason).
     $selectedWrong = New-Object System.Collections.Generic.List[string]
     foreach ($selectedResult in @('NOT-APPLICABLE', 'COULD-NOT-RUN')) {
         $selectedPlain = Get-StepAttempt { Write-StepResult -Id '1' -Result $selectedResult -Reason 'not-selected' }
         $selectedStrict = Get-StepAttempt { Write-StepResult -Id '1' -Result $selectedResult -Reason 'not-selected' -RequireReason }
         foreach ($selectedCall in @($selectedPlain, $selectedStrict)) {
+            if ($selectedResult -ceq 'COULD-NOT-RUN') {
+                # Ticket 6.23: not-selected goes with NOT-APPLICABLE only.
+                if (-not $selectedCall.Threw -or $selectedCall.Lines.Count -gt 0) { $selectedWrong.Add("COULD-NOT-RUN not-selected: threw=$($selectedCall.Threw), printed $($selectedCall.Lines.Count)") }
+                continue
+            }
             $selectedProblems = @(Get-StepLineProblems -Lines $selectedCall.Lines -Steps @('1') -RequireReason)
             if ($selectedCall.Threw -or ($selectedCall.Lines -join '|') -cne "STEP 1 $selectedResult not-selected" -or $selectedProblems.Count -ne 0) { $selectedWrong.Add("$selectedResult not-selected : threw=$($selectedCall.Threw), lines [$($selectedCall.Lines -join ' | ')], problems $($selectedProblems.Count)") }
         }
@@ -1880,7 +1969,8 @@ try {
     }
     Report -Name 'write-step-result-not-selected' -Ok ($selectedWrong.Count -eq 0) -Detail ($selectedWrong -join '; ')
 
-    # Get-StopReason: real texts for the 19 rows of the table (23 texts: the gate row and the foreground lock row have more than one), then the texts that have no row.
+    # Get-StopReason: real texts for the 27 rows of the table (32 texts: the gate row, the foreground lock row and the process count row have more than one),
+    # then the texts that have no row. Ticket 6.23 changed four rows of ticket 6.22 and added eight rows.
     $stopRows = @(
         , @('the Netflix limit screen is showing: too many screens in use', 'COULD-NOT-RUN', 'limit')
         , @('limit was seen at the start: too many screens in use', 'COULD-NOT-RUN', 'limit')
@@ -1897,14 +1987,23 @@ try {
         , @('restart: no cdpConnected within 30s: the page did not connect', 'FAIL', '')
         , @('no cards within 20s (last screen: gate)', 'FAIL', '')
         , @('no gate and no cards within 20s (last screen: gate)', 'FAIL', '')
-        , @('the gate has 2 tiles, so no tile 3', 'NOT-APPLICABLE', 'no-profile')
-        , @('the gate has 1 tile, so no tile 2', 'NOT-APPLICABLE', 'no-profile')
-        , @('a skip or next-episode button is showing at 12 s: the page cannot be read', 'NOT-APPLICABLE', 'busy')
-        , @('no title with 30 s left in the first 10 titles', 'NOT-APPLICABLE', 'busy')
-        , @('F1: the window did not come to the front (foreground lock)', 'COULD-NOT-RUN', 'lock')
-        , @('F4: the keyboard did not open (foreground lock)', 'COULD-NOT-RUN', 'lock')
-        , @('F5: the second window did not come to the front (foreground lock)', 'COULD-NOT-RUN', 'lock')
-        , @('M1: Moonlight did not come to the front (foreground lock)', 'COULD-NOT-RUN', 'lock')
+        , @('the gate has 2 tiles, so no tile 3', 'NOT-APPLICABLE', 'no-content')
+        , @('the gate has 1 tile, so no tile 2', 'NOT-APPLICABLE', 'no-content')
+        , @('a skip or next-episode button is showing at 12 s: the page cannot be read', 'NOT-APPLICABLE', 'no-content')
+        , @('no title with 30 s left in the first 10 titles', 'NOT-APPLICABLE', 'no-content')
+        , @('F1: the window did not come to the front (foreground lock)', 'COULD-NOT-RUN', 'foreground-refused')
+        , @('F4: the keyboard did not open (foreground lock)', 'COULD-NOT-RUN', 'foreground-refused')
+        , @('F5: the second window did not come to the front (foreground lock)', 'COULD-NOT-RUN', 'foreground-refused')
+        , @('M1: Moonlight did not come to the front (foreground lock)', 'COULD-NOT-RUN', 'foreground-refused')
+        , @('MediaStation.exe not found at C:\x\MediaStation.exe; build the app first', 'COULD-NOT-RUN', 'no-build')
+        , @('Moonlight.exe not found under C:\Program Files\Moonlight Game Streaming', 'NOT-APPLICABLE', 'no-hardware:moonlight-client')
+        , @('no moonlight entry in the real apps.json, so the check cannot start the client', 'NOT-APPLICABLE', 'no-hardware:moonlight-client')
+        , @('the Moonlight client was not found: C:\x\Moonlight.exe', 'NOT-APPLICABLE', 'no-hardware:moonlight-client')
+        , @('msedge.exe not found, so the page cannot be driven', 'NOT-APPLICABLE', 'no-hardware:edge')
+        , @('Edge is not installed on this machine', 'NOT-APPLICABLE', 'no-hardware:edge')
+        , @('elevation refused: the user did not accept the prompt', 'NOT-APPLICABLE', 'needs-person')
+        , @('expected one MediaStation process, found 2.', 'COULD-NOT-RUN', 'busy')
+        , @('expected one MediaStation process, found 12. Stop the others first', 'COULD-NOT-RUN', 'busy')
     )
     $stopWrong = New-Object System.Collections.Generic.List[string]
     foreach ($stopRow in $stopRows) {
@@ -1915,9 +2014,9 @@ try {
             if ($stopPrint.Threw -or $stopPrint.Lines.Count -ne 1) { $stopWrong.Add("'$($stopRow[0])': Write-StepResult -RequireReason refused the pair: $($stopPrint.Message)") }
         }
     }
-    if ($stopRows.Count -ne 23) { $stopWrong.Add("the case has $($stopRows.Count) texts, expected 23") }
+    if ($stopRows.Count -ne 32) { $stopWrong.Add("the case has $($stopRows.Count) texts, expected 32") }
     # Each row of the table has a text that does not fit it: no tile count, a foreground lock text of a step that is not F1, F4, F5 or M1, a count that is not a number.
-    foreach ($stopUnknown in @('stand-in requested', '', $null, 'The Netflix limit screen is showing', 'Port 9222 is already listening', 'the gate has many tiles, so no tile 3', 'F2: x (foreground lock)', 'M1: x (foreground lock held)', 'no title with room', 'A skip or next-episode button is showing')) {
+    foreach ($stopUnknown in @('stand-in requested', '', $null, 'The Netflix limit screen is showing', 'Port 9222 is already listening', 'the gate has many tiles, so no tile 3', 'F2: x (foreground lock)', 'M1: x (foreground lock held)', 'no title with room', 'A skip or next-episode button is showing', 'MediaStation.exe was found', 'the MediaStation.exe not found', 'Moonlight.exe was found', 'Edge is installed', 'elevation was granted', 'expected one MediaStation process, found 0.', 'expected one MediaStation process, found 1.', 'expected one MediaStation process, found 02.', 'expected one MediaStation process, found many.')) {
         $stopGot = Get-StopReason -Text $stopUnknown
         if ($stopGot.Result -cne 'FAIL' -or $stopGot.Reason -cne '' -or $stopGot.Message.Length -eq 0 -or -not $stopGot.Message.Contains("'$stopUnknown'")) { $stopWrong.Add("'$stopUnknown' (no row) -> $($stopGot.Result) '$($stopGot.Reason)' message '$($stopGot.Message)'") }
     }
@@ -1966,6 +2065,37 @@ try {
     }
     finally { Set-StepReasonRequired -Value $true }
     Report -Name 'write-unfinished-steps' -Ok ($unfinishedWrong.Count -eq 0) -Detail ($unfinishedWrong -join '; ')
+
+    # Ticket 6.23 (AD-22, DW-496): the steps with no line after a stop get the result that goes with the reason of the stop. A reason of NOT-APPLICABLE
+    # (no-content, needs-person, no-hardware:<kind>) gives NOT-APPLICABLE lines, a reason of COULD-NOT-RUN gives COULD-NOT-RUN lines, the step in progress
+    # is FAIL, and not-selected is refused with the prefix and prints nothing.
+    $naWrong = New-Object System.Collections.Generic.List[string]
+    $naExpected = [ordered]@{
+        'no-content' = @('', 'STEP a NOT-APPLICABLE no-content|STEP b NOT-APPLICABLE no-content|STEP c NOT-APPLICABLE no-content')
+        'needs-person' = @('b', 'STEP a NOT-APPLICABLE needs-person|STEP b FAIL|STEP c NOT-APPLICABLE needs-person')
+        'no-hardware:edge' = @('', 'STEP a NOT-APPLICABLE no-hardware:edge|STEP b NOT-APPLICABLE no-hardware:edge|STEP c NOT-APPLICABLE no-hardware:edge')
+        'foreground-refused' = @('b', 'STEP a COULD-NOT-RUN foreground-refused|STEP b FAIL|STEP c COULD-NOT-RUN foreground-refused')
+        'no-build' = @('', 'STEP a COULD-NOT-RUN no-build|STEP b COULD-NOT-RUN no-build|STEP c COULD-NOT-RUN no-build')
+    }
+    foreach ($naReason in $naExpected.Keys) {
+        $naInProgress = $naExpected[$naReason][0]
+        $naLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+        $naCall = Get-StepAttempt { Write-UnfinishedSteps -Steps @('a', 'b', 'c') -Ledger $naLedger -InProgress $naInProgress -Reason $naReason }
+        $naProblems = @(Get-StepLineProblems -Lines $naCall.Lines -Steps @('a', 'b', 'c') -RequireReason)
+        if ($naCall.Threw -or ($naCall.Lines -join '|') -cne $naExpected[$naReason][1] -or $naLedger.Count -ne 3 -or $naProblems.Count -ne 0) { $naWrong.Add("reason '$naReason': threw=$($naCall.Threw) '$($naCall.Message)', lines [$($naCall.Lines -join ' | ')], ledger $($naLedger.Count), problems $($naProblems.Count)") }
+    }
+    # A step that has a line already keeps it: the lines before the stop stay, and the steps after it get the result of the reason.
+    $naLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+    $naFirst = Get-StepAttempt { Write-StepResult -Id 'a' -Result 'PASS' -Ledger $naLedger }
+    $naCall = Get-StepAttempt { Write-UnfinishedSteps -Steps @('a', 'b', 'c') -Ledger $naLedger -InProgress '' -Reason 'no-content' }
+    if ($naCall.Threw -or ($naCall.Lines -join '|') -cne 'STEP b NOT-APPLICABLE no-content|STEP c NOT-APPLICABLE no-content' -or $naLedger.Count -ne 3) { $naWrong.Add("a step with a line before the stop: threw=$($naCall.Threw), lines [$($naCall.Lines -join ' | ')], ledger $($naLedger.Count)") }
+    # not-selected and a reason that is not on the list are refused: the exception has the prefix, nothing is printed, the ledger is as it was.
+    foreach ($naRefusal in @('not-selected', 'elevation-refused', 'dark')) {
+        $naLedger = New-Object 'System.Collections.Generic.HashSet[string]'
+        $naCall = Get-StepAttempt { Write-UnfinishedSteps -Steps @('a', 'b') -Ledger $naLedger -InProgress '' -Reason $naRefusal }
+        if (-not $naCall.Threw -or $naCall.Lines.Count -gt 0 -or $naLedger.Count -ne 0 -or -not $naCall.Message.StartsWith('Write-UnfinishedSteps:', [StringComparison]::Ordinal) -or -not $naCall.Message.Contains($naRefusal)) { $naWrong.Add("reason '$naRefusal': threw=$($naCall.Threw), printed $($naCall.Lines.Count), ledger $($naLedger.Count), message '$($naCall.Message)'") }
+    }
+    Report -Name 'write-unfinished-steps-not-applicable' -Ok ($naWrong.Count -eq 0) -Detail ($naWrong -join '; ')
     $checkLogFolder = Join-Path $temp 'check-log'
     [void](New-Item -ItemType Directory -Path $checkLogFolder)
     $checkLogUtf8 = New-Object System.Text.UTF8Encoding $false
@@ -2668,14 +2798,14 @@ function Invoke-NoExeChild {
 }
 
 function Get-NoExeProblems {
-    # What the case must find in a run with no exe: exit 2, one `STEP <id> FAIL` for each id of $Steps of the script (a missing exe has no reason on the list, ticket 6.22) (in its order, no other STEP line), a clean count (Get-StepLineProblems),
+    # What the case must find in a run with no exe: exit 2, one `STEP <id> COULD-NOT-RUN no-build` for each id of $Steps of the script (a missing exe is the reason no-build, ticket 6.23, AD-22) (in its order, no other STEP line), a clean count (Get-StepLineProblems),
     # exactly one `VERDICT could not run: MediaStation.exe not found:` line after the last STEP line, and no file made.
     param([string]$Script, [object]$Run)
     $problems = New-Object System.Collections.Generic.List[string]
     $ids = @(Get-StepsLiteral -Ast ([System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $Script), [ref]$null, [ref]$null)))
     if ($ids.Count -eq 0) { $problems.Add("${Script}: no `$Steps literal"); return $problems.ToArray() }
     if ($Run.Code -ne 2) { $problems.Add("exit code $($Run.Code), expected 2") }
-    $want = @($ids | ForEach-Object { "STEP $_ FAIL" })
+    $want = @($ids | ForEach-Object { "STEP $_ COULD-NOT-RUN no-build" })
     $got = @($Run.Lines | Where-Object { $_.StartsWith('STEP ') })
     if (($got -join ' | ') -cne ($want -join ' | ')) { $problems.Add("STEP lines [$($got -join ' | ')], expected [$($want -join ' | ')]") }
     foreach ($counted in @(Get-StepLineProblems -Lines $Run.Lines -Steps $ids)) { $problems.Add("STEP line count: $counted") }
@@ -2693,8 +2823,8 @@ foreach ($noExeScript in @('check-browserhost-action.ps1', 'check-browserhost-re
     Report -Name ($noExeScript -replace '^check-', '' -replace '\.ps1$', '-could-not-run') -Ok ($noExeProblems.Count -eq 0) -Detail ("$($noExeProblems -join '; '); output [$($noExeRun.Lines -join ' | ')]")
 }
 
-# D4 (plan 3.11): the wiring of the steps of check-install, check-hotfix-driver and check-update. A step 1.. of `$Steps` has one `$stepsBegun.Add('<id>')`, one `Complete-Step` named '<id> ...' and one
-# `Save-StepResult -Id '<id>'` right after it with the same -Found; the reason of a could-not-run line is on the list of the module, and the lock and the preflight give 'lock' and 'busy'. Step 0 has none of them.
+# D4 (plan 3.11; rule 4 changed in ticket 6.23 for no-hardware:<kind>): the wiring of the steps of check-install, check-hotfix-driver and check-update. A step 1.. of `$Steps` has one `$stepsBegun.Add('<id>')`, one `Complete-Step` named '<id> ...' and one
+# `Save-StepResult -Id '<id>'` right after it with the same -Found; the reason of a stop is on the list of the module or is no-hardware:<kind>, and the lock and the preflight give 'lock' and 'busy'. Step 0 has none of them.
 $stepReasonList = @(& (Get-Module MediaStation.Checks) { $script:StepReasons })
 function Get-StepWiringProblems {
     param([System.Management.Automation.Language.Ast]$Ast, [string]$Label, [string[]]$Reasons)
@@ -2731,7 +2861,7 @@ function Get-StepWiringProblems {
         if ((Get-CommandArgText -Command $nextCommand -Param 'Id') -cne $id) { $problems.Add("${Label}:${line}: the Save-StepResult after Complete-Step of '$id' has -Id '$(Get-CommandArgText -Command $nextCommand -Param 'Id')'") }
         if ((Get-CommandArgText -Command $nextCommand -Param 'Found') -cne (Get-CommandArgText -Command $complete -Param 'Found')) { $problems.Add("${Label}:${line}: the Save-StepResult after Complete-Step of '$id' has another -Found") }
     }
-    # R4 and R5: the -StepReason of Stop-CouldNotRun is a literal of the list of the module; the lock gives 'lock' and the preflight 'busy'.
+    # R4 and R5: the -StepReason of Stop-CouldNotRun is a literal of the list of the module (or no-hardware:<kind>); the lock gives 'lock' and the preflight 'busy'.
     foreach ($stop in @($commands | Where-Object { $_.GetCommandName() -ceq 'Stop-CouldNotRun' })) {
         $line = $stop.Extent.StartLineNumber
         $elements = @($stop.CommandElements)
@@ -2742,7 +2872,7 @@ function Get-StepWiringProblems {
             if ($elements[$reasonAt] -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { $problems.Add("${Label}:${line}: -StepReason is not a literal") }
             else {
                 $reason = $elements[$reasonAt].Value
-                if ($Reasons -cnotcontains $reason) { $problems.Add("${Label}:${line}: -StepReason '$reason' is not on the list of the module") }
+                if ($Reasons -cnotcontains $reason -and $reason -cnotmatch '^no-hardware:[a-z0-9][a-z0-9-]*\z') { $problems.Add("${Label}:${line}: -StepReason '$reason' is not on the list of the module") }
             }
         }
         $first = if ($elements.Count -gt 1 -and $elements[1] -isnot [System.Management.Automation.Language.CommandParameterAst]) { $elements[1].Extent.Text } else { '' }
