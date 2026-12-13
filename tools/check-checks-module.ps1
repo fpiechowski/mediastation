@@ -3014,6 +3014,44 @@ $busyMutations = @(
 $busyWrong = @(Get-WiringRuleProblems -Script 'check-native-tracer.ps1' -Mutations $busyMutations -Rule { param($Ast) Get-BusyStopProblems -Ast $Ast -Label 'check-native-tracer.ps1' })
 Report -Name 'busy-stop-wiring-rule' -Ok ($busyWrong.Count -eq 0) -Detail ('misjudged: ' + ($busyWrong -join ' | '))
 
+# R7 (ticket 6.23, DW-499): a stop whose text names a missing MediaStation.exe has -StepReason 'no-build'; a missing Edge (`msedge.exe not found`, `Edge is not installed`) has
+# 'no-hardware:edge'; a missing Moonlight client (`Moonlight.exe not found`, `no moonlight entry`, `Moonlight client was not found`) has 'no-hardware:moonlight-client', in -StepReason or
+# in -NotApplicableReason. Without the reason the steps print FAIL for a machine that lacks the build or the hardware. The texts are the ones of the Stop-CouldNotRun calls of the live checks.
+function Get-ReasonStopProblems {
+    param([System.Management.Automation.Language.Ast]$Ast, [string]$Label)
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($stop in @($Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Stop-CouldNotRun' }, $true))) {
+        $elements = @($stop.CommandElements)
+        $text = $null; $given = New-Object System.Collections.Generic.List[string]
+        for ($i = 1; $i -lt $elements.Count; $i++) {
+            if ($elements[$i] -is [System.Management.Automation.Language.CommandParameterAst]) {
+                if ($i + 1 -lt $elements.Count -and @('StepReason', 'NotApplicableReason') -ccontains $elements[$i].ParameterName) { $given.Add($(if ($elements[$i + 1] -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $elements[$i + 1].Value } else { $elements[$i + 1].Extent.Text })) }
+                if ($i + 1 -lt $elements.Count -and $elements[$i].ParameterName -ceq 'Reason') { $text = $elements[$i + 1].Extent.Text }
+            }
+            elseif ($i -eq 1) { $text = $elements[$i].Extent.Text }
+        }
+        if ($null -eq $text) { continue }
+        $expected = ''
+        if ($text -cmatch 'MediaStation\.exe not found') { $expected = 'no-build' }
+        elseif ($text -cmatch 'msedge\.exe not found|Edge is not installed') { $expected = 'no-hardware:edge' }
+        elseif ($text -cmatch 'Moonlight\.exe not found|no moonlight entry|Moonlight client was not found') { $expected = 'no-hardware:moonlight-client' }
+        if ($expected.Length -gt 0 -and $given -cnotcontains $expected) { $problems.Add("${Label}:$($stop.Extent.StartLineNumber): a stop for a missing build or hardware has the reason '$($given -join ',')', expected '$expected'") }
+    }
+    return $problems.ToArray()
+}
+$reasonProblems = @(foreach ($busyFile in $busyFiles) {
+        Get-ReasonStopProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($busyFile.FullName, [ref]$null, [ref]$null)) -Label $busyFile.Name
+    })
+if ($busyFiles.Count -lt 30) { $reasonProblems += "the rule read $($busyFiles.Count) files, expected 30 or more" }
+Report -Name 'reason-stop-wiring' -Ok ($reasonProblems.Count -eq 0) -Detail ($reasonProblems -join '; ')
+$reasonMutations = @(
+    @{ Name = 'R1 the no-build reason of a missing MediaStation.exe removed'; Old = "Stop-CouldNotRun ""MediaStation.exe not found: `$MediaStation - publish Release first."" -StepReason 'no-build'"; New = "Stop-CouldNotRun ""MediaStation.exe not found: `$MediaStation - publish Release first."""; Count = 1 },
+    @{ Name = 'R2 a missing Edge with no reason'; Old = 'function Invoke-SelfTest {'; New = "function Stop-NoEdge { Stop-CouldNotRun 'msedge.exe not found' }`nfunction Invoke-SelfTest {"; Count = 1 },
+    @{ Name = 'R3 a missing Edge with the reason of the Moonlight client'; Old = 'function Invoke-SelfTest {'; New = "function Stop-NoEdge { Stop-CouldNotRun 'Edge is not installed' -StepReason 'no-hardware:moonlight-client' }`nfunction Invoke-SelfTest {"; Count = 1 }
+)
+$reasonWrong = @(Get-WiringRuleProblems -Script 'check-native-tracer.ps1' -Mutations $reasonMutations -Rule { param($Ast) Get-ReasonStopProblems -Ast $Ast -Label 'check-native-tracer.ps1' })
+Report -Name 'reason-stop-wiring-rule' -Ok ($reasonWrong.Count -eq 0) -Detail ('misjudged: ' + ($reasonWrong -join ' | '))
+
 $audioPath = Join-Path $PSScriptRoot 'check-audio-tiles.ps1'
 $audioProblems = @(if (-not (Test-Path -LiteralPath $audioPath)) { 'check-audio-tiles.ps1: missing' } else { Get-AudioTilesWiringProblems -Ast ([System.Management.Automation.Language.Parser]::ParseFile($audioPath, [ref]$null, [ref]$null)) })
 Report -Name 'audio-tiles-wiring' -Ok ($audioProblems.Count -eq 0) -Detail ($audioProblems -join '; ')
@@ -3083,12 +3121,13 @@ $playbackLimit = 'the Netflix limit screen is showing: too many screens in use'
 $playbackSession = 'no Netflix session in profiles\netflix: the copy shows the login page'
 $playbackAll = @('1', '2', '3', '4', '5', '6')
 Test-PlaybackStepsCase 'a full run' @{ Done = $playbackAll; Results = @{ cleanup = 'PASS' } } 'PASS'
-Test-PlaybackStepsCase 'no episode and no film' @{ Done = @('1', '6'); Results = @{ '2' = 'NOT-APPLICABLE'; '3' = 'NOT-APPLICABLE'; '4' = 'NOT-APPLICABLE'; '5' = 'NOT-APPLICABLE'; cleanup = 'PASS' } } 'PASS' (Get-TailMap @('2', '3', '4', '5') 'NOT-APPLICABLE busy')
+Test-PlaybackStepsCase 'no episode and no film' @{ Done = @('1', '6'); Results = @{ '2' = 'NOT-APPLICABLE:no-content'; '3' = 'NOT-APPLICABLE:no-content'; '4' = 'NOT-APPLICABLE:no-content'; '5' = 'NOT-APPLICABLE:no-content'; cleanup = 'PASS' } } 'PASS' (Get-TailMap @('2', '3', '4', '5') 'NOT-APPLICABLE no-content')
 Test-PlaybackStepsCase 'run aborted in step 3' @{ Done = @('1', '2'); Open = '3'; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap @('3', '4', '5', '6') 'FAIL')
 Test-PlaybackStepsCase 'the limit screen in step 1' @{ Open = '1'; StopText = $playbackLimit; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'COULD-NOT-RUN limit')
 Test-PlaybackStepsCase 'no session in step 1' @{ Open = '1'; StopText = $playbackSession; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'COULD-NOT-RUN no-session')
 Test-PlaybackStepsCase 'no cards within the wait' @{ Open = '1'; StopText = 'no cards within 60s (last screen: other)'; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'FAIL')
-Test-PlaybackStepsCase 'the gate has too few tiles' @{ Open = '1'; StopText = 'the gate has 2 tiles, so no tile 3'; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'COULD-NOT-RUN no-profile' @{ '1' = 'NOT-APPLICABLE no-profile' })
+Test-PlaybackStepsCase 'the gate has too few tiles' @{ Open = '1'; StopText = 'the gate has 2 tiles, so no tile 3'; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'NOT-APPLICABLE no-content')
+Test-PlaybackStepsCase 'a stop for the missing build' @{ Open = '1'; StopText = 'MediaStation.exe not found: C:\x\MediaStation.exe - publish Release first.'; Results = @{ cleanup = 'PASS' } } 'PASS' (Get-TailMap $playbackAll 'COULD-NOT-RUN no-build')
 Test-PlaybackStepsCase 'lock' @{ Why = 'lock' } 'COULD-NOT-RUN lock'
 Test-PlaybackStepsCase 'a missing file' @{} 'FAIL'
 $playbackWiring = @(if (-not $playbackReady) { 'Write-RunSteps or the $Steps assignment of check-netflix-playback.ps1 was not found exactly once' }

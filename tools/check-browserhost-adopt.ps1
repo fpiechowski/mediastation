@@ -962,7 +962,7 @@ function Invoke-SelfTest {
     $wrongHoldsD = @(Get-RenewForeignProblems -Entries (& $entriesOf $linesD) -Holds @((& $hold "$origin/watch/dw-204?case=9c")) -HoldsOrigin $origin -HoldUrls $urlsD)
     Assert-Case 'step 9: 9d a hold of the Renew is missing' ($wrongHoldsD.Count -ge 1) 'the scoring let the holds through'
     # AD-22: this script as a child of this edition, with no MediaStation.exe, ends with exit 2 and one VERDICT line; the same run gives a second case,
-    # `steps: no MediaStation.exe`: one STEP FAIL line for each step, in order, before the VERDICT line. LOCALAPPDATA and -EvidenceDir are in a
+    # `steps: no MediaStation.exe`: one STEP COULD-NOT-RUN no-build line for each step, in order, before the VERDICT line. LOCALAPPDATA and -EvidenceDir are in a
     # temp folder, and the child stops at the first preflight check, so no app, no browser and no config of the user is touched.
     $ErrorActionPreference = 'Continue'
     $childTemp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-browserhost-adopt-selftest-' + [Guid]::NewGuid().ToString('N'))
@@ -976,7 +976,7 @@ function Invoke-SelfTest {
         $verdicts = @($out | Where-Object { $_ -like 'VERDICT could not run: MediaStation.exe not found*' })
         Assert-Case 'no MediaStation.exe' ($code -eq 2 -and $verdicts.Count -eq 1) "exit $code, output [$($out -join ' | ')]"
         $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
-        $expected = @($Steps | ForEach-Object { "STEP $_ FAIL" })
+        $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN no-build" })
         $lineProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
         $seenVerdict = $false
         $late = $false
@@ -998,7 +998,7 @@ function Invoke-SelfTest {
 if ($SelfTest) { Invoke-SelfTest }
 
 # --- Preflight: a missing prerequisite is "could not run" (exit 2), not a FAIL. ---
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first" }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first" -StepReason 'no-build' }
 foreach ($asset in @('page\runtime.js', "page\drivers\$Service\manifest.json")) {
     if (-not (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $MediaStation) $asset))) { Stop-CouldNotRun "the publish has no $asset next to MediaStation.exe" }
 }
@@ -1007,7 +1007,7 @@ $edgeExe = @(
     (Join-Path $env:ProgramFiles 'Microsoft\Edge\Application\msedge.exe'),
     (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\Application\msedge.exe')
 ) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-if ($null -eq $edgeExe) { Stop-CouldNotRun 'msedge.exe not found' }
+if ($null -eq $edgeExe) { Stop-CouldNotRun 'msedge.exe not found' -StepReason 'no-hardware:edge' }
 # The wait can be long, so the checks of what the run may disturb come after it.
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Stop-CouldNotRun -Reason $lockReason -StepReason 'lock' }

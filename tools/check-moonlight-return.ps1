@@ -310,7 +310,7 @@ function Get-RestoreProblems {
 function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Results: step -> PASS or FAIL. -Begun: the steps that began. A step in -Results has that result. A step in -Begun and not in -Results is FAIL (the run stopped in it).
-    # Any other step is NOT-APPLICABLE with -NotApplicableReason when that is not empty, else COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason.
+    # Any other step is NOT-APPLICABLE with -NotApplicableReason when that is not empty, else COULD-NOT-RUN with -Reason ('lock', 'busy' or 'no-build'), and FAIL when there is no -Reason.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.HashSet[string]]$Begun = $null,
@@ -337,7 +337,7 @@ function Write-RunSteps {
 }
 
 function Stop-CouldNotRun {
-    # Every "could not run" before the run starts ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock' or 'busy', NOT-APPLICABLE with -NotApplicableReason, else FAIL),
+    # Every "could not run" before the run starts ends here: the STEP lines (COULD-NOT-RUN with -StepReason 'lock', 'busy' or 'no-build', NOT-APPLICABLE with -NotApplicableReason ('no-hardware:moonlight-host' or 'no-hardware:moonlight-client'), else FAIL),
     # then the VERDICT line, then exit 2.
     param([string]$Reason, [string]$StepReason = '', [string]$NotApplicableReason = '')
     Write-RunSteps -Reason $StepReason -NotApplicableReason $NotApplicableReason -Ledger $stepLedger
@@ -567,12 +567,12 @@ if ($SelfTest) {
         $missingExe = Join-Path $preTemp 'missing\MediaStation.exe'
         $child = Invoke-PreconditionChild -Arguments @('-StandIn', '-MediaStation', $missingExe)
         Expect 'precondition: no MediaStation.exe (-StandIn)' (@(Get-CouldNotRunProblems -Child $child -Reason 'MediaStation.exe not found'))
-        Expect 'steps: precondition: no MediaStation.exe (-StandIn)' (@(Get-ChildStepProblems -Child $child -Tail 'FAIL'))
+        Expect 'steps: precondition: no MediaStation.exe (-StandIn)' (@(Get-ChildStepProblems -Child $child -Tail 'COULD-NOT-RUN no-build'))
         $noClient = Join-Path $preTemp 'no-moonlight.exe'
         [System.IO.File]::WriteAllText((Join-Path $preConfig 'settings.json'), (@{ moonlightExe = $noClient } | ConvertTo-Json))
         $child = Invoke-PreconditionChild -Arguments @('-MoonlightHost', '127.0.0.1', '-MediaStation', $missingExe)
         Expect 'precondition: no Moonlight' (@(Get-CouldNotRunProblems -Child $child -Reason 'Moonlight.exe not found'))
-        Expect 'steps: precondition: no Moonlight' (@(Get-ChildStepProblems -Child $child -Tail 'FAIL'))
+        Expect 'steps: precondition: no Moonlight' (@(Get-ChildStepProblems -Child $child -Tail 'NOT-APPLICABLE no-hardware:moonlight-client'))
         $client = Join-Path $preTemp 'moonlight.exe'
         [System.IO.File]::WriteAllText($client, '')
         [System.IO.File]::WriteAllText((Join-Path $preConfig 'settings.json'), (@{ moonlightExe = $client } | ConvertTo-Json))
@@ -777,16 +777,16 @@ elseif ($hadApps -and ([string]::IsNullOrWhiteSpace($MoonlightHost) -or [string]
     }
 }
 if ([string]::IsNullOrWhiteSpace($MoonlightApp)) { $MoonlightApp = 'Desktop' }
-if ([string]::IsNullOrWhiteSpace($MoonlightHost)) { Stop-CouldNotRun -Reason 'no moonlight entry in the real apps.json and no -MoonlightHost.' }
+if ([string]::IsNullOrWhiteSpace($MoonlightHost)) { Stop-CouldNotRun -Reason 'no moonlight entry in the real apps.json and no -MoonlightHost.' -NotApplicableReason 'no-hardware:moonlight-client' }
 
 if (-not $StandIn) {
     # The client is resolved as the product does (ticket 10.3); without it there is no stream to test.
     $MoonlightExe = Get-MoonlightClientPath -ConfigDir $configDir
-    if (-not (Test-Path -LiteralPath $MoonlightExe)) { Stop-CouldNotRun -Reason "Moonlight.exe not found: $MoonlightExe" }
+    if (-not (Test-Path -LiteralPath $MoonlightExe)) { Stop-CouldNotRun -Reason "Moonlight.exe not found: $MoonlightExe" -NotApplicableReason 'no-hardware:moonlight-client' }
     if (-not (Test-TcpPort -HostName $MoonlightHost -Port $SunshinePort)) { Stop-CouldNotRun -Reason "Sunshine not reachable: ${MoonlightHost}:$SunshinePort" -NotApplicableReason 'no-hardware:moonlight-host' }
 }
 
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun -Reason "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun -Reason "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
 
 # The pause measurement holds the foreground while foreground.lock is held (AGENTS.md, DW-143); the wait can be long,
 # so the checks of what it may find running come after it.

@@ -39,9 +39,9 @@
     Steps (AD-22): `$Steps` is `1`, `2` and `3`, the numbered steps above. The run prints one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each
     step (Write-RunSteps, from the facts of the run), after the cleanup, before the `summary` record and the `Evidence:` line. A step has FAIL when a
     problem came up while it was at work (a problem of the cleanup counts for the last step that began), PASS when it ran to its end with no
-    problem, and FAIL when it stopped with no problem. A step that did not begin is COULD-NOT-RUN with the reason `lock` while foreground.lock is held
-    or `busy` while MediaStation runs, and FAIL when no reason fits. With the verdict `undecided` (no raise of the shell was silent) step `2` is
-    NOT-APPLICABLE `not-selected`, not PASS, because the run did not look for the first silent raise. A run that could not run before the steps
+    problem, and FAIL when it stopped with no problem. A step that did not begin is COULD-NOT-RUN with the reason `lock` while foreground.lock is held,
+    `busy` while MediaStation runs or `no-build` when MediaStation.exe is missing, and FAIL when no reason fits. With the verdict `undecided` (no raise of the shell was silent) step `2` is
+    FAIL, not PASS, because the run did not look for the first silent raise (no reason of the list fits; ticket 6.23). A run that could not run before the steps
     prints a STEP line for each step, before the `VERDICT could not run` line. tools/coverage-map.json has an item for each step.
 
 .EXAMPLE
@@ -106,9 +106,9 @@ function Write-RunSteps {
     # AD-22: one STEP line for each step of $Steps, from the facts of the run; it prints nothing else and starts nothing, so -SelfTest runs it on artificial facts.
     # -Marks: step -> the count of problems when the step began, in the order of $Steps. -Done: the steps whose block ran to its end. -Final: the count of problems
     # at the end of the run. The window of a step is the problems from its mark to the mark of the next step that began; the last step that began has the window up to -Final.
-    # No mark: COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason. A problem in the window: FAIL. A step in -Done with no problem in the window: PASS.
+    # No mark: the result that goes with -Reason (Get-StepReasonResult: COULD-NOT-RUN lock, busy or no-build), and FAIL when there is no -Reason. A problem in the window: FAIL. A step in -Done with no problem in the window: PASS.
     # A step that began, is not in -Done and has no problem: FAIL (the run stopped in it). -NoSilentShellRaise (the verdict `undecided`, the run did not look for the first silent raise):
-    # step 2 is NOT-APPLICABLE not-selected when it would be PASS.
+    # step 2 is FAIL when it would be PASS: the reason not-selected comes from the parameters of the call, and this switch is no parameter (AD-22, ticket 6.23).
     param(
         [System.Collections.Specialized.OrderedDictionary]$Marks,
         [string[]]$Done = @(),
@@ -123,7 +123,7 @@ function Write-RunSteps {
         $id = $Steps[$i]
         $why[$id] = ''
         if (-not $Marks.Contains($id)) {
-            if ($Reason.Length -gt 0) { $result[$id] = 'COULD-NOT-RUN'; $why[$id] = $Reason } else { $result[$id] = 'FAIL' }
+            if ((Get-StepReasonResult -Reason $Reason).Length -gt 0) { $result[$id] = Get-StepReasonResult -Reason $Reason; $why[$id] = $Reason } else { $result[$id] = 'FAIL' }
             continue
         }
         $end = $Final
@@ -134,7 +134,7 @@ function Write-RunSteps {
         elseif ($Done -ccontains $id) { $result[$id] = 'PASS' }
         else { $result[$id] = 'FAIL' }
     }
-    if ($NoSilentShellRaise -and $result['2'] -ceq 'PASS') { $result['2'] = 'NOT-APPLICABLE'; $why['2'] = 'not-selected' }
+    if ($NoSilentShellRaise -and $result['2'] -ceq 'PASS') { $result['2'] = 'FAIL' }
     Write-StepResult -Id '1' -Result $result['1'] -Reason $why['1'] -Ledger $Ledger
     Write-StepResult -Id '2' -Result $result['2'] -Reason $why['2'] -Ledger $Ledger
     Write-StepResult -Id '3' -Result $result['3'] -Reason $why['3'] -Ledger $Ledger
@@ -193,7 +193,7 @@ if ($SelfTest) {
         }
     }
     & $stepsCase 'a full run' @('PASS', 'PASS', 'PASS') ([ordered]@{ '1' = 0; '2' = 0; '3' = 0 }) @('1', '2', '3') 0
-    & $stepsCase 'no silent raise of the shell' @('PASS', 'NOT-APPLICABLE not-selected', 'PASS') ([ordered]@{ '1' = 0; '2' = 0; '3' = 0 }) @('1', '2', '3') 0 '' $true
+    & $stepsCase 'no silent raise of the shell' @('PASS', 'FAIL', 'PASS') ([ordered]@{ '1' = 0; '2' = 0; '3' = 0 }) @('1', '2', '3') 0 '' $true
     & $stepsCase 'a problem in step 1' @('FAIL', 'PASS', 'PASS') ([ordered]@{ '1' = 0; '2' = 1; '3' = 1 }) @('1', '2', '3') 1
     & $stepsCase 'a problem in step 2 and no silent raise' @('PASS', 'FAIL', 'PASS') ([ordered]@{ '1' = 0; '2' = 0; '3' = 1 }) @('1', '2', '3') 1 '' $true
     & $stepsCase 'run stopped in step 2' @('PASS', 'FAIL', 'FAIL') ([ordered]@{ '1' = 0; '2' = 0 }) @('1') 0
@@ -202,10 +202,11 @@ if ($SelfTest) {
     & $stepsCase 'run aborted in step 3' @('PASS', 'PASS', 'FAIL') ([ordered]@{ '1' = 0; '2' = 0; '3' = 0 }) @('1', '2') 1
     & $stepsCase 'a cleanup problem' @('PASS', 'PASS', 'FAIL') ([ordered]@{ '1' = 0; '2' = 0; '3' = 0 }) @('1', '2', '3') 1
     & $stepsCase 'lock' @('COULD-NOT-RUN lock', 'COULD-NOT-RUN lock', 'COULD-NOT-RUN lock') ([ordered]@{}) @() 0 'lock'
+    & $stepsCase 'no build' @('COULD-NOT-RUN no-build', 'COULD-NOT-RUN no-build', 'COULD-NOT-RUN no-build') ([ordered]@{}) @() 0 'no-build'
 
     # AD-22: this script runs as a child of this edition with a MediaStation.exe that does not exist. The child stops in the preflight (exit 2), before the lock wait,
     # the app and any window; LOCALAPPDATA, -LogsDir and -EvidenceDir are in a temp folder. One run gives two cases: the exit code and the VERDICT line, and `steps:`,
-    # one STEP FAIL line for each step (no reason fits a missing MediaStation.exe), in order, before the VERDICT line.
+    # one STEP COULD-NOT-RUN no-build line for each step, in order, before the VERDICT line.
     $ErrorActionPreference = 'Continue'
     $edition = (Get-Process -Id $PID).Path
     $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('check-foreground-report-selftest-' + [Guid]::NewGuid().ToString('N'))
@@ -221,7 +222,7 @@ if ($SelfTest) {
         if ($code -eq 2 -and $verdicts.Count -eq 1) { Write-CaseResult -Name $name -Result PASS -Ledger $caseLedger }
         else { $failed++; Write-CaseResult -Name $name -Result FAIL -Detail "exit $code, output [$($out -join ' | ')]" -Ledger $caseLedger }
         $stepLines = @($out | Where-Object { $_.StartsWith('STEP ', [StringComparison]::Ordinal) })
-        $expected = @($Steps | ForEach-Object { "STEP $_ FAIL" })
+        $expected = @($Steps | ForEach-Object { "STEP $_ COULD-NOT-RUN no-build" })
         $stepProblems = @(Get-StepLineProblems -Lines $out -Steps $Steps)
         $seenVerdict = $false
         $late = $false
@@ -602,7 +603,7 @@ function Invoke-Step {
 }
 
 # --- Preflight. ---
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - build or publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - build or publish Release first." -StepReason 'no-build' }
 $lockReason = Wait-ForegroundLock
 if ($lockReason) { Stop-CouldNotRun -Reason $lockReason -StepReason 'lock' }
 if (@(Get-Process -Name 'MediaStation' -ErrorAction SilentlyContinue).Count -gt 0) { Stop-CouldNotRun 'MediaStation is already running; close it and retry' -StepReason 'busy' }

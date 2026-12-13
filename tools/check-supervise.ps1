@@ -1223,13 +1223,15 @@ function Save-StepResult {
 function Get-SuperviseStepReason {
     # AD-22: the reason code of the texts of a step that is not applicable, by the start of each text; the code of the first text that has one, else '' (no reason).
     # The texts are the ones of Get-SlowRunNotApplicableReasons, Get-NotApplicableReasons and the branches of steps 12 and 14, so a changed text there gives no reason here,
-    # never another one. The texts that no code owns (`Edge is not installed`, `the profile could not be copied: ...`, `no pageHello within 60 s ...`, `not requested (-Netflix)`,
-    # `step 12 did not run ...`) give none.
+    # never another one. A text that has a row in Get-StopReason of the module (`Edge is not installed`: no-hardware:edge, ticket 6.23) takes the reason of that row. The texts
+    # that no code owns (`the profile could not be copied: ...`, `no pageHello within 60 s ...`, `not requested (-Netflix)`, `step 12 did not run ...`) give none.
     param([string[]]$Reasons = @())
     foreach ($text in @($Reasons)) {
         if ($text -cmatch '^port [0-9]+ is busy') { return 'busy' }
         if ($text.StartsWith('no profiles\netflix in the data of the user', [StringComparison]::Ordinal)) { return 'no-profile' }
         if ($text.StartsWith('Netflix shows its screen limit', [StringComparison]::Ordinal)) { return 'limit' }
+        $stop = Get-StopReason -Text $text
+        if ($stop.Reason.Length -gt 0) { return $stop.Reason }
     }
     return ''
 }
@@ -1239,7 +1241,7 @@ function Write-RunSteps {
     # -Results: step -> PASS, FAIL, NOT-APPLICABLE or COULD-NOT-RUN of a step that ended. -Reasons: step -> reason code of such a step ('' = none); only NOT-APPLICABLE and
     # COULD-NOT-RUN take one. -Begun: the steps that began. -NotApplicable: the steps that do not apply to this run (12 and 14 without -Netflix).
     # A step in -Results has that result; NOT-APPLICABLE or COULD-NOT-RUN with no reason code is FAIL. A step in -Begun with no result is FAIL (the run stopped in it).
-    # A step in -NotApplicable is NOT-APPLICABLE not-selected. Any other step is COULD-NOT-RUN with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason.
+    # A step in -NotApplicable is NOT-APPLICABLE not-selected. Any other step has the result that goes with -Reason ('lock' or 'busy'), and FAIL when there is no -Reason.
     param(
         [System.Collections.Generic.Dictionary[string,string]]$Results = $null,
         [System.Collections.Generic.Dictionary[string,string]]$Reasons = $null,
@@ -1256,6 +1258,9 @@ function Write-RunSteps {
             $result[$id] = $Results[$id]
             if (($result[$id] -ceq 'NOT-APPLICABLE' -or $result[$id] -ceq 'COULD-NOT-RUN') -and $null -ne $Reasons -and $Reasons.ContainsKey($id)) { $why[$id] = $Reasons[$id] }
             if (($result[$id] -ceq 'NOT-APPLICABLE' -or $result[$id] -ceq 'COULD-NOT-RUN') -and $why[$id].Length -eq 0) { $result[$id] = 'FAIL' }
+            # One result for each reason (ticket 6.23, AD-22): a step that is not applicable because the port is busy or the profile or the limit is missing is COULD-NOT-RUN with
+            # that reason; no-hardware:edge is NOT-APPLICABLE. The result of the table replaces the one that the call of Save-StepResult gave.
+            elseif (($result[$id] -ceq 'NOT-APPLICABLE' -or $result[$id] -ceq 'COULD-NOT-RUN') -and (Get-StepReasonResult -Reason $why[$id]).Length -gt 0) { $result[$id] = Get-StepReasonResult -Reason $why[$id] }
         }
         elseif ($null -ne $Begun -and $Begun.Contains($id)) { $result[$id] = 'FAIL' }
         elseif ($NotApplicable -ccontains $id) { $result[$id] = 'NOT-APPLICABLE'; $why[$id] = 'not-selected' }
@@ -1820,10 +1825,10 @@ function Invoke-SelfTest {
     $nsTail = @{ '12' = 'NOT-APPLICABLE not-selected'; '14' = 'NOT-APPLICABLE not-selected' }
     Assert-StepLines 'steps: a full run with -Netflix' (Get-RunStepLines -Pass $allIds -Begun $allIds) 'PASS'
     Assert-StepLines 'steps: a full run without -Netflix' (Get-RunStepLines -Pass $withoutNetflix -Na $naPair -Why $nsWhy -Begun $allIds -NotApplicable $naPair) 'PASS' $nsTail
-    Assert-StepLines 'steps: run F not applicable (port busy)' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '10' }) -Na @('10', '12', '14') -Why @{ '10' = 'busy'; '12' = 'not-selected'; '14' = 'not-selected' } -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '10' = 'NOT-APPLICABLE busy'; '12' = 'NOT-APPLICABLE not-selected'; '14' = 'NOT-APPLICABLE not-selected' }
+    Assert-StepLines 'steps: run F not applicable (port busy)' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '10' }) -Na @('10', '12', '14') -Why @{ '10' = 'busy'; '12' = 'not-selected'; '14' = 'not-selected' } -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '10' = 'COULD-NOT-RUN busy'; '12' = 'NOT-APPLICABLE not-selected'; '14' = 'NOT-APPLICABLE not-selected' }
     Assert-StepLines 'steps: run F not applicable and no reason fits' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '10' }) -Na @('10', '12', '14') -Why $nsWhy -Begun $allIds -NotApplicable $naPair) 'PASS' @{ '10' = 'FAIL'; '12' = 'NOT-APPLICABLE not-selected'; '14' = 'NOT-APPLICABLE not-selected' }
     Assert-StepLines 'steps: no run scored in step 11' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '11' }) -Na $naPair -Why $nsWhy -Fail @('11') -Begun $allIds -NotApplicable $naPair) 'PASS' (@{ '11' = 'FAIL' } + $nsTail)
-    Assert-StepLines 'steps: a limit screen in step 12' (Get-RunStepLines -Pass $withoutNetflix -Na $naPair -Why @{ '12' = 'limit'; '14' = 'limit' } -Begun $allIds) 'PASS' @{ '12' = 'NOT-APPLICABLE limit'; '14' = 'NOT-APPLICABLE limit' }
+    Assert-StepLines 'steps: a limit screen in step 12' (Get-RunStepLines -Pass $withoutNetflix -Na $naPair -Why @{ '12' = 'limit'; '14' = 'limit' } -Begun $allIds) 'PASS' @{ '12' = 'COULD-NOT-RUN limit'; '14' = 'COULD-NOT-RUN limit' }
     Assert-StepLines 'steps: step 12 did not run and no reason fits' (Get-RunStepLines -Pass $withoutNetflix -Na $naPair -Begun $allIds) 'PASS' @{ '12' = 'FAIL'; '14' = 'FAIL' }
     Assert-StepLines 'steps: a problem in step 7' (Get-RunStepLines -Pass @($withoutNetflix | Where-Object { $_ -cne '7' }) -Fail @('7') -Na $naPair -Why $nsWhy -Begun $allIds -NotApplicable $naPair) 'PASS' (@{ '7' = 'FAIL' } + $nsTail)
     Assert-StepLines 'steps: no package' (Get-RunStepLines -Pass @('0', '16') -Fail @('1') -Begun @('1', '16') -NotApplicable $naPair) 'FAIL' (@{ '0' = 'PASS'; '16' = 'PASS' } + $nsTail)
@@ -1838,9 +1843,9 @@ function Invoke-SelfTest {
             @{ Name = 'a busy port'; Texts = @('port 9233 is busy'); Code = 'busy' },
             @{ Name = 'no profile of the user'; Texts = @('no profiles\netflix in the data of the user (nothing to copy)'); Code = 'no-profile' },
             @{ Name = 'the limit screen'; Texts = @('Netflix shows its screen limit; the check did not touch the page'); Code = 'limit' },
-            @{ Name = 'no Edge has no reason'; Texts = @('Edge is not installed'); Code = '' },
+            @{ Name = 'no Edge'; Texts = @('Edge is not installed'); Code = 'no-hardware:edge' },
             @{ Name = 'no pageHello has no reason'; Texts = @('no pageHello within 60 s of OK (login, a limit screen or the page did not load); nothing was done on the page'); Code = '' },
-            @{ Name = 'the first text that has a code'; Texts = @('Edge is not installed', 'port 9239 is busy'); Code = 'busy' })) {
+            @{ Name = 'the first text that has a code'; Texts = @('step 12 did not run', 'port 9239 is busy'); Code = 'busy' })) {
         $code = Get-SuperviseStepReason -Reasons $case.Texts
         Assert-Case "step reason: $($case.Name)" ($code -ceq $case.Code) "[$($case.Texts -join ' | ')] gave '$code', expected '$($case.Code)'"
     }

@@ -37,7 +37,7 @@
     Exit code: 0 = PASS, 1 = FAIL, 2 = undecided or could not run.
 
     Steps (AD-22): `$Steps` is `1` to `3` (the numbered items above) and `log` (the allowed warn/error entries of the whole run). The run prints
-    one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `Evidence:` line and the `VERDICT` line. Step `2` prints COULD-NOT-RUN with the reason `busy` when no pass hit the window, and step `3` when step `2` had no hit or no pass of step `3` hit it (the verdict `undecided`), each with no
+    one `STEP <id> PASS|FAIL|COULD-NOT-RUN` line for each step, before the `Evidence:` line and the `VERDICT` line. Step `2` prints FAIL (no reason of the list fits; ticket 6.23) when no pass hit the window, and step `3` when step `2` had no hit or no pass of step `3` hit it (the verdict `undecided`), each with no
     new problem (with no other problem in the run the verdict is `undecided`, exit 2). A run that ends early prints the lines it lacks: the step at work gets FAIL (after `run aborted`), and so does each other step (no reason is known). A run that could not run prints a line for each step before the `VERDICT could not run` line (COULD-NOT-RUN with the reason `lock` while foreground.lock is held, `busy` when MediaStation or a port is in use, else FAIL). The check has no `-SelfTest` (it is on the LiveOnly list of CheckInventoryTests). tools/coverage-map.json has an
     item for each step.
 
@@ -298,7 +298,7 @@ function Assert-Levels {
 }
 
 # --- Preflight. ---
-if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." }
+if (-not (Test-Path -LiteralPath $MediaStation)) { Stop-CouldNotRun "MediaStation.exe not found: $MediaStation - publish Release first." -StepReason 'no-build' }
 $publishDir = Split-Path -Parent $MediaStation
 if (-not (Test-Path -LiteralPath (Join-Path $publishDir 'page\runtime.js'))) { Stop-CouldNotRun "the publish has no page\runtime.js next to $MediaStation" }
 if (-not (Test-Path -LiteralPath $sampleManifest)) { Stop-CouldNotRun "no sample driver at $sampleManifest" }
@@ -421,9 +421,9 @@ try {
         if ($stateBefore -notmatch '(?i)^background$') { Problem "the tile's state before the reload is $stateBefore, expected background" }
         Save-Evidence -Stage 'replaced-document' -Window $window -Extra @{ before = $before; after = $after; pass = $swap; pageReloaded = $reloaded; cdpLost = $lost; stateBeforeReload = $stateBefore; pageHello = $hello.data }
     }
-    # No pass hit the window: a state of the machine, not a failure of the product (COULD-NOT-RUN, reason busy; ticket 6.22).
+    # No pass hit the window: FAIL, since no reason of the list fits it (AD-22; it was COULD-NOT-RUN busy in ticket 6.22, which was no resource in use; ticket 6.23).
     if ($problems.Count -gt $problemsBefore) { Write-StepResult -Id '2' -Result 'FAIL' -Ledger $stepLedger }
-    elseif (-not $hit) { Write-StepResult -Id '2' -Result 'COULD-NOT-RUN' -Reason 'busy' -Ledger $stepLedger }
+    elseif (-not $hit) { Write-StepResult -Id '2' -Result 'FAIL' -Ledger $stepLedger }
     else { Write-StepResult -Id '2' -Result 'PASS' -Ledger $stepLedger }
 
     # 3. Missing hello: the reload lands on a silent document, the tile fails at the deadline and J4 restores the app.
@@ -502,7 +502,7 @@ try {
         }
     }
     if ($problems.Count -gt $problemsBefore) { Write-StepResult -Id '3' -Result 'FAIL' -Ledger $stepLedger }
-    elseif (-not $silentHit) { Write-StepResult -Id '3' -Result 'COULD-NOT-RUN' -Reason 'busy' -Ledger $stepLedger }
+    elseif (-not $silentHit) { Write-StepResult -Id '3' -Result 'FAIL' -Ledger $stepLedger }
     else { Write-StepResult -Id '3' -Result 'PASS' -Ledger $stepLedger }
 
     $currentStep = 'log'
