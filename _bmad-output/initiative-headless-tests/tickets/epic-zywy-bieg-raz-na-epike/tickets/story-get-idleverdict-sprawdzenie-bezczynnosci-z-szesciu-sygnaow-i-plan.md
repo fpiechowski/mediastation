@@ -3,7 +3,7 @@ title: 'Get-IdleVerdict: sprawdzenie bezczynności z sześciu sygnałów i konfi
 type: feature
 ticket: '10'
 created: '2026-12-13'
-status: in-review
+status: built
 baseline_revision: 'bc16408b203c7b69123c96557f0e9fb3ec5f2215'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
@@ -89,13 +89,13 @@ Fakty (`-Facts`, hashtable albo obiekt): `InputIdleS`, `NotificationState`, `XIn
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/MediaStation.Checks.psm1` -- typ `IdleNative`, `Read-IdleMachineConfig`, `Get-IdleFacts`, `Get-IdleVerdict`, eksport, komentarze -- AD-21, Done when 2.
-- [ ] `tools/live-run.config.json` -- klucz `machines` z sekcjami `ALDER` i `MEDIASTATION` (Design Notes); `extraArguments` i `schemaVersion` bez zmian -- config maszyny.
-- [ ] `tools/check-checks-module.ps1` -- `$moved`, nagłówek, przypadki (nazwy wiążące, dev może dopisać więcej): `idle-verdict-<wiersz>` dla każdego wiersza tabeli w skrypcie: `all-idle`, `input-below-threshold-busy`, `input-at-threshold-idle`, `input-unreadable-busy`, `input-threshold-parameter`, `notification-5-idle`, `notification-6-idle`, `notification-2-busy`, `notification-3-busy`, `notification-4-busy`, `notification-7-busy`, `notification-1-locked`, `notification-unknown-busy`, `notification-unreadable-busy`, `xinput-no-pad-idle`, `xinput-same-packet-idle`, `xinput-packet-changed-busy`, `xinput-pad-connected-in-window-busy`, `xinput-slot-unreadable-busy`, `xinput-unreadable-busy`, `xinput-three-slots-busy`, `display-required-off-idle`, `display-required-on-busy`, `display-required-unreadable-busy`, `process-none-idle`, `process-listed-busy`, `process-unlisted-idle`, `process-unreadable-busy`, `process-stream-host-no-session-idle`, `process-stream-host-session-busy`, `process-stream-host-session-unreadable-busy`, `process-no-stream-host-session-unreadable-idle`, `process-config-busy`, `lock-free-idle`, `lock-dead-idle`, `lock-held-busy`, `lock-own-busy`, `lock-unreadable-busy`, `lock-skipped-between-items`, `no-config-busy`, `locked-beats-busy`, `reasons-order`, `fields`; oraz `idle-config-real-file`, `idle-config-rules`, `idle-facts-reader` -- verify (1), (2).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- nowy wpis `### DW-NEW-6.10-1: Wykrycie sesji streamu po punktach UDP Sunshine bez pomiaru z aktywną sesją` (severity medium, owner `epic-zywy-bieg-raz-na-epike`, dowód: pomiar planu bez sesji; sprawdzić w pierwszym żywym biegu albo w odbiorze, że w czasie sesji Moonlight `sunshine` ma punkt UDP na 47998-48000, a po niej nie ma). Ten sam placeholder na początku `summary` pozycji w `deferred` planu -- ryzyko resztkowe.
-- [ ] Mutacje m1-m8 z Verification (bez commitu, w tymczasowym worktree albo z cofnięciem; `git diff --stat -- tools` puste na końcu) -- verify (3).
-- [ ] Bramka raz po wszystkich commitach (`tools/run-gates.ps1 -Ref 6.10`, w tle, limit ≥ 45 min) -- verify (4).
-- [ ] Plan -- Implementation Notes: commity, liczba linii `CASE` przed i po, pomiar `display-required` z `idle-facts-reader` (wartości z ALDER), mutacje, logi, czerwone testy -- verify (1)-(4).
+- [x] `tools/MediaStation.Checks.psm1` -- typ `IdleNative`, `Read-IdleMachineConfig`, `Get-IdleFacts`, `Get-IdleVerdict`, eksport, komentarze -- AD-21, Done when 2.
+- [x] `tools/live-run.config.json` -- klucz `machines` z sekcjami `ALDER` i `MEDIASTATION` (Design Notes); `extraArguments` i `schemaVersion` bez zmian -- config maszyny.
+- [x] `tools/check-checks-module.ps1` -- `$moved`, nagłówek, przypadki (nazwy wiążące, dev może dopisać więcej): `idle-verdict-<wiersz>` dla każdego wiersza tabeli w skrypcie: `all-idle`, `input-below-threshold-busy`, `input-at-threshold-idle`, `input-unreadable-busy`, `input-threshold-parameter`, `notification-5-idle`, `notification-6-idle`, `notification-2-busy`, `notification-3-busy`, `notification-4-busy`, `notification-7-busy`, `notification-1-locked`, `notification-unknown-busy`, `notification-unreadable-busy`, `xinput-no-pad-idle`, `xinput-same-packet-idle`, `xinput-packet-changed-busy`, `xinput-pad-connected-in-window-busy`, `xinput-slot-unreadable-busy`, `xinput-unreadable-busy`, `xinput-three-slots-busy`, `display-required-off-idle`, `display-required-on-busy`, `display-required-unreadable-busy`, `process-none-idle`, `process-listed-busy`, `process-unlisted-idle`, `process-unreadable-busy`, `process-stream-host-no-session-idle`, `process-stream-host-session-busy`, `process-stream-host-session-unreadable-busy`, `process-no-stream-host-session-unreadable-idle`, `process-config-busy`, `lock-free-idle`, `lock-dead-idle`, `lock-held-busy`, `lock-own-busy`, `lock-unreadable-busy`, `lock-skipped-between-items`, `no-config-busy`, `locked-beats-busy`, `reasons-order`, `fields`; oraz `idle-config-real-file`, `idle-config-rules`, `idle-facts-reader` -- verify (1), (2).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- nowy wpis `### DW-NEW-6.10-1: Wykrycie sesji streamu po punktach UDP Sunshine bez pomiaru z aktywną sesją` (severity medium, owner `epic-zywy-bieg-raz-na-epike`, dowód: pomiar planu bez sesji; sprawdzić w pierwszym żywym biegu albo w odbiorze, że w czasie sesji Moonlight `sunshine` ma punkt UDP na 47998-48000, a po niej nie ma). Ten sam placeholder na początku `summary` pozycji w `deferred` planu -- ryzyko resztkowe.
+- [x] Mutacje m1-m8 z Verification (bez commitu, w tymczasowym worktree albo z cofnięciem; `git diff --stat -- tools` puste na końcu) -- verify (3).
+- [x] Bramka raz po wszystkich commitach (`tools/run-gates.ps1 -Ref 6.10`, w tle, limit ≥ 45 min) -- verify (4).
+- [x] Plan -- Implementation Notes: commity, liczba linii `CASE` przed i po, pomiar `display-required` z `idle-facts-reader` (wartości z ALDER), mutacje, logi, czerwone testy -- verify (1)-(4).
 
 **Acceptance Criteria:**
 - Given drzewo po zmianach, when `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` i ta sama komenda w `powershell` 5.1, then exit 0, `CASE PASS` dla każdej nazwy z Tasks oraz dla `import`, `single-source`, `module-calls-exported`, `nodesktop-cases-in-branch`; `NODESKTOP excluded=8`; liczba linii `CASE` = baza z biegu na `bc16408b` + liczba nowych przypadków (6.9 zapisało 282).
@@ -113,11 +113,12 @@ Etap dev (bmad-build-auto, trasa `full`), ran on ALDER (`COMPUTERNAME` ALDER, p�
 - `Get-IdleVerdict` czyta fakty przez scriptblock z `return ,$wartość`: bez przecinka lista z jednym elementem (`Processes` z jedną nazwą) rozwija się do tekstu i sygnał `process` dawał `process:unreadable` (znalezione przez przypadki `process-none-idle` i `fields` w pierwszym biegu).
 - `tools/live-run.config.json`: klucz `machines` (ALDER, MEDIASTATION); `schemaVersion` i `extraArguments` bez zmian.
 - `tools/check-checks-module.ps1`: `$moved`, akapit w nagłówku, 47 nowych przypadków: 44 `idle-verdict-*` (41 wierszy z tabeli planu plus `reasons-order`, `facts-as-object`, `fields`; kilka wierszy sprawdza drugi wariant wejścia tej samej gałęzi: brak klucza `InputIdleS`, `NotificationState` 0, nieznane słowo locka, lock `$null` między pozycjami, próg parametru powyżej i poniżej, wszystkie sześć sygnałów naraz), `idle-config-real-file`, `idle-config-rules`, `idle-facts-reader`.
-- Liczba linii `CASE`: baza na `bc16408b` 282 (log `%TEMP%\mediastation-briefs\6.10-dev-base-module.log`), po zmianach 329 = 282 + 47, w pwsh 7 i w 5.1.
+- Liczba linii `CASE`: baza na `bc16408b` 282 (log `%TEMP%\mediastation-briefs\6.10-dev-base-module.log`); po pierwszym commicie 329 = 282 + 47; po poprawkach z review 333 = 282 + 51 (47 + `idle-verdict-facts-missing-all-busy`, `idle-verdict-facts-null-busy`, `idle-verdict-process-host-listed-once`, `idle-facts-stream-session`), w pwsh 7 i w 5.1 (logi `6.10-dev-module-pwsh-3.log`, `6.10-dev-module-ps51-2.log`, exit 0, `NODESKTOP excluded=8`).
 - Pomiar `idle-facts-reader` na ALDER bez admina (`Get-IdleFacts -XInputWindowS 1`, 1815 ms): `DisplayRequired` `False` (typ `bool`), `NotificationState` 5, `InputIdleS` 3115, `XInput` 4 sloty z samymi `-1` (brak pada), `StreamSession` `False`, `LockState` `free`; plik locka nie powstał. Werdykt z tych faktów: `idle`, `reasons` puste.
-- Mutacje m1-m8 (`%TEMP%\mediastation-briefs\6.10-mutate.ps1`; plik modułu przywracany bajt w bajt z kopii; logi `6.10-dev-mutation-m<n>.log`): każda exit 1 i czerwone przypadki, które mówi plan, plus przypadki, które zależą od tego samego sygnału: m1 `input-below-threshold-busy`, `input-threshold-parameter`, `reasons-order`, `fields`; m2 `notification-2-busy`, `-3-`, `-4-`, `-7-busy`, `notification-1-locked`, `locked-beats-busy`, `reasons-order`; m3 `xinput-packet-changed-busy`, `xinput-pad-connected-in-window-busy`, `reasons-order`, `fields`; m4 `display-required-on-busy`, `locked-beats-busy`, `reasons-order`; m5 `process-listed-busy`, `process-stream-host-session-busy`, `reasons-order`, `fields`; m6 `lock-held-busy`, `lock-own-busy`, `reasons-order`; m7 tylko `input-unreadable-busy`; m8 tylko `lock-skipped-between-items`. Czerwień dokładnie z listy planu nie jest możliwa dla m1-m6: te same sygnały czyta tabela `reasons-order` i `fields`. Przebieg m1-m7 przerwał limit czasu zadania w tle w trakcie m8; m8 uruchomiony osobno, moduł przywrócony i porównany z kopią.
+- Mutacje m1-m8 na kodzie po poprawkach z review (`%TEMP%\mediastation-briefs\6.10-mutate.ps1`; plik modułu przywracany bajt w bajt z kopii i porównany po przebiegu; podsumowanie `6.10-dev-mutations-summary-2.log`, logi `6.10-dev-mutation-m<n>.log`): każda exit 1 i czerwone przypadki, które mówi plan, plus przypadki, które zależą od tego samego sygnału. m1 `input-below-threshold-busy`, `input-threshold-parameter`, `reasons-order`, `fields`; m2 `notification-2-busy`, `-3-`, `-4-`, `-7-busy`, `notification-1-locked`, `locked-beats-busy`, `reasons-order`; m3 `xinput-packet-changed-busy`, `xinput-pad-connected-in-window-busy`, `reasons-order`, `fields`; m4 `display-required-on-busy`, `locked-beats-busy`, `reasons-order`; m5 `process-listed-busy`, `process-stream-host-session-busy`, `process-host-listed-once`, `reasons-order`, `fields`; m6 `lock-held-busy`, `lock-own-busy`, `reasons-order`; m7 `input-unreadable-busy`, `input-threshold-parameter`, `facts-missing-all-busy`, `facts-null-busy`; m8 tylko `lock-skipped-between-items`. Czerwień dokładnie z listy planu nie jest możliwa dla m1-m6: te same sygnały czyta tabela `reasons-order` i `fields`. Pierwszy przebieg m1-m8 (przed review) przerwał limit czasu zadania w tle w trakcie m8; m8 uruchomiony osobno, moduł przywrócony i porównany z kopią.
 - Logi: `%TEMP%\mediastation-briefs\6.10-dev-module-pwsh-2.log` i `6.10-dev-module-ps51-1.log` (exit 0, `NODESKTOP excluded=8`), `6.10-dev-liverun-pwsh.log` i `6.10-dev-liverun-ps51.log` (`SELFTEST PASS: 96 cases`, w tym `extra-arguments-real-config-row-for-preflight`). Pierwszy bieg (`6.10-dev-module-pwsh-1.log`) miał 4 czerwone przypadki z powodu rozwijania listy (opis wyżej).
 - AC 5: `git diff --stat bc16408b -- <ścieżki>` puste; w `tools/live-run.config.json` nie zmieniły się linie `schemaVersion` i `extraArguments`.
+- Poprawki po review (commit `c443edd0a81fc160a08c02a7f4b4b697226c0054`, wiersze w Review Triage Log): `Get-IdleFacts` czyta `InputIdleS`, `NotificationState` i `DisplayRequired` po oknie XInput; odczyt UDP jest po jednym pidzie, a pustą odpowiedzią jest tylko `CmdletizationQuery_NotFound` (sonda na ALDER: z kilku pidów jeden bez punktu UDP psuje całe wywołanie; brak cmdletu ma tę samą kategorię `ObjectNotFound`); `Get-IdleVerdict` traktuje próg ≤ 0 jako `input:unreadable` i wpisuje host streamu raz; `Read-IdleMachineConfig` ma górną granicę `inputIdleMinutes` (35000000), odrzuca nazwy z `.exe` i wildcardem i opisuje `process` = `busy`; `idle-facts-reader` wymaga niepustej listy `Processes`, `int` w `InputIdleS` i `NotificationState` w sesji interaktywnej i slotów XInput bez `$null`.
 - `DW-NEW-6.10-1` (medium) w `deferred-work.md` i w `deferred` planu.
 
 ## Plan Change Log
@@ -208,6 +209,36 @@ Config (`tools/live-run.config.json`, klucz `machines`, nazwa sekcji = `COMPUTER
 - `Get-IdleFacts` z oknem 60 s na ALDER przy grze, przy sesji Moonlight do Sunshine i przy blokadzie ekranu: `busy` z `display-required`, `process` (`sunshine`) i `could-not-run locked` -- `not-applicable`, powód `live checks off`.
 - Ten sam odczyt na UM760 z MediaStation w autostarcie: `busy` `process:config` -- `not-applicable`, powód `live checks off` (odbiór epiki na UM760 należy do użytkownika).
 
+**Rekord przebiegu (dev, ran on ALDER, 2026-12-13; commit kodu po review `c443edd0a81fc160a08c02a7f4b4b697226c0054`, tree czysty):**
+- `git merge-base --is-ancestor bc16408b HEAD` -- exit 0.
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` na bazie `bc16408b` -- exit 0, 282 linii `CASE` (`6.10-dev-base-module.log`).
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- exit 0, 333 linie `CASE`, `NODESKTOP excluded=8` (`6.10-dev-module-pwsh-3.log`); to samo w `powershell -NoProfile -ExecutionPolicy Bypass` -- exit 0, 333 (`6.10-dev-module-ps51-2.log`). Czerwone testy: brak. Pierwszy przebieg przed poprawką rozwijania listy miał 4 czerwone przypadki (`6.10-dev-module-pwsh-1.log`, poprawione w commicie kodu).
+- `tools/live-run.ps1 -SelfTest` w pwsh 7 i w 5.1 -- exit 0, `SELFTEST PASS: 96 cases`, w tym `extra-arguments-real-config-row-for-preflight` (`6.10-dev-liverun-pwsh.log`, `6.10-dev-liverun-ps51.log`; uruchomione na pierwszym commicie kodu, bez zmian `tools/live-run*` później).
+- Mutacje m1-m8 -- każda exit 1, czerwone przypadki w Implementation Notes (`6.10-dev-mutations-summary-2.log`); moduł po przebiegu identyczny z kopią.
+- `git diff --stat bc16408b -- <ścieżki z AC 5>` -- puste; w `tools/live-run.config.json` bez zmian `schemaVersion` i `extraArguments`.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.10` -- `GATE PASS`, `DOTNET passed=6439 failed=0 skipped=0 desktopExcluded=110`, `RUNNER dotnet passed=3812`, `vitest passed=2476`, `vitest-edge passed=112`, `node passed=131`, `selftest passed=5334`, `check passed=1714 failed=0 skipped=16`, `MAP covered=33 live-only=252 gap=0` (`6.10-dev-test-1.log`); w nim `check-checks-module [5.1]` i `[7]` PASS. Czerwone testy: brak.
+
+**Live (not-applicable: verification stage off, live checks off):** oba punkty z listy wyżej zostają `not-applicable` z tymi powodami.
+
 ## Auto Run Result
 
-Etap planu (bmad-build-auto, trasa `full`, `Halt after planning.`), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`), 2026-12-13, baza `bc16408b` (`git merge-base --is-ancestor`: exit 0). Status w front matter. Plan spełnia standard Ready for Development. Brak testów w tym etapie (plan nie zmienia kodu); pomiar odczytu `CallNtPowerInformation` i `SHQueryUserNotificationState` bez admina w Code Map. Decyzje (auto) w Design Notes.
+Etap dev (bmad-build-auto, trasa `full`, przegląd `thorough`), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`), 2026-12-13, baza `bc16408b`. Status w front matter: `built`.
+
+**Zmiana:** idle check żywego biegu (AD-21): `Get-IdleVerdict` (czysta decyzja z sześciu sygnałów), `Get-IdleFacts` (odczyt Win32 i procesów), `Read-IdleMachineConfig` (sekcja maszyny) oraz sekcja `machines` w `tools/live-run.config.json` (ALDER i MEDIASTATION).
+
+**Pliki:**
+- `tools/MediaStation.Checks.psm1` -- typ `IdleNative`, trzy funkcje, eksport.
+- `tools/live-run.config.json` -- klucz `machines`; `schemaVersion` i `extraArguments` bez zmian.
+- `tools/check-checks-module.ps1` -- `$moved`, akapit w nagłówku, 51 nowych przypadków (282 → 333 linie `CASE`).
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- wpis `DW-NEW-6.10-1`.
+- Plan (ten plik).
+
+**Commity:** `bfe8102f498c3a8c54923b7cee395c7dd5a52f52` (kod), `c443edd0a81fc160a08c02a7f4b4b697226c0054` (poprawki z review i plan), plus commit wyniku końcowego tego pliku.
+
+**Review (thorough, 4 soczewki, 35 uwag):** high 0, medium 8, low 20, false 7. Poprawki (patch): 5 wpisów `medium` (odczyty osoby po oknie XInput; brak cmdletu UDP czytany jak brak punktów; kilka pidów hosta; test `StreamSession` z prawdziwym gniazdem UDP; mocniejszy test odczytu) i 5 wpisów `low` (próg ≤ 0 i granica minut; nazwy procesów z `.exe` i wildcardem; host raz w `processes`; brakujące klucze faktów; opis `process` = `busy`). Odroczone: `DW-NEW-6.10-1` (medium, wykrycie sesji streamu bez pomiaru z aktywną sesją; 2 uwagi). Odrzucone z uzasadnieniem w Review Triage Log: 18 uwag (slot z jedną próbką zgodny z macierzą planu, okno XInput 60 s z AD-21, drobiazgi stylu i inne).
+
+**Weryfikacja:** rekord w `## Verification`; `GATE PASS`, `DOTNET passed=6439 failed=0`, `MAP covered=33 live-only=252 gap=0`; moduł i `live-run -SelfTest` zielone w pwsh 7 i 5.1; mutacje m1-m8 czerwone zgodnie z planem. Pomiar `display-required` na ALDER bez admina w Implementation Notes (`DisplayRequired` `False`, typ `bool`).
+
+**Zalecenie dalszego review: `true`.** Pierwszy przebieg załatał 5 wpisów `medium` (próg: dwa lub więcej). Niezależny przegląd nie widział zmian po poprawkach: odczytu UDP po jednym pidzie, przeniesienia odczytów osoby za okno XInput i nowych przypadków `idle-facts-stream-session` i `idle-facts-reader`. Przypadki i gate przechodzą na tym kodzie, ale tylko autor ocenił poprawki.
+
+**Ryzyka resztkowe:** `DW-NEW-6.10-1` (sesja Moonlight nie jest zmierzona, żywe checki są wyłączone); odczyt `Get-IdleFacts` blokuje do 60 s na wywołanie (okno XInput z AD-21); ustawienia nocy na ALDER (sen, wygaszacz, blokada) to decyzja użytkownika.
