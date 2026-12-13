@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-149"
 remote: "nimbalyst://MED-149"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Powody od 6.22: no-content, foreground-refused i no-build w module, Get-StopReason i checkach

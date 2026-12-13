@@ -3,7 +3,7 @@ title: 'Powody od 6.22: no-content, foreground-refused i no-build w module, Get-
 type: feature
 ticket: '23'
 created: '2026-12-13'
-status: built
+status: done
 baseline_revision: '242fe9d5121ec58a613750674b2066387f361aef'
 route: full
 route_source: pinned
