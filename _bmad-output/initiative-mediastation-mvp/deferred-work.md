@@ -5417,7 +5417,7 @@ severity: medium
 evidence: `-BetweenItems` pomija tylko `lock` (ticket). Pozycja biegu może zostawić MediaStation albo Edge na pełnym ekranie (`notification` 3, `display-required`, `process` `MediaStation`), a wtedy werdykt między pozycjami jest `busy` z powodu samego biegu. `LockState` jest odczytany na końcu okna 60 s, a lock biegu jest zapisywany osobno.
 reason: to jest użycie werdyktu we wpisie 11, nie zmiana tej funkcji. Wpis 11: (a) zamyka to, co pozycja otworzyła, przed odczytem faktów, albo ten wpis dodaje jawny parametr pominięcia sygnałów; (b) liczy próg między pozycjami jako `InputReadAt` z faktów minus koniec poprzedniej pozycji, w pełnych sekundach w dół (pole dodane w review 6.10; próg liczony przed odczytem daje fałszywe `busy`, a próg krótszy niż okno bez `InputReadAt` daje fałszywe `idle`); (c) traktuje sygnał `lock` jako wskazówkę i bierze lock atomowo (create-new), a błąd zapisu to `could-not-run` `busy`.
 owner: epic-zywy-bieg-raz-na-epike (wpis 11)
-update: 2026-12-13 (auto), ticket 6.11; ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Zamknięty decyzjami (a), (b), (c) planu 6.11: (a) między wywołaniami pomijany jest tylko sygnał `lock`; skrypt nie zamyka tego, co otworzyło wywołanie, a fałszywe `busy` daje `could-not-run busy` ponawiane przez Leada (ryzyko resztkowe: DW-NEW-6.11-2); (b) próg `input` między wywołaniami to `Get-LiveRunBetweenThreshold` (`InputReadAt` z faktów minus koniec poprzedniego wywołania z `-Clock`, w pełnych sekundach w dół, brak albo wynik ≤ 0 daje 0 i `input:unreadable`), przekazany do `Get-IdleVerdict -InputThresholdS`; (c) sygnał `lock` przed pierwszym wywołaniem jest wskazówką, a lock bierze szew `Acquire` po werdykcie `idle` (`Acquire` = `$false` albo wyjątek daje `could-not-run busy` przed pierwszym wywołaniem; wpis 12 zrobi z niego zapis create-new). Kod: `tools/live-run/idle.ps1`, `tools/live-run/report.ps1` (`Invoke-LiveRunPipeline`).
+update: 2026-12-13 (auto), ticket 6.11; ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Zamknięty decyzjami (a), (b), (c) planu 6.11: (a) między wywołaniami pomijany jest tylko sygnał `lock`; skrypt nie zamyka tego, co otworzyło wywołanie, a fałszywe `busy` daje `could-not-run busy` ponawiane przez Leada (ryzyko resztkowe: DW-514); (b) próg `input` między wywołaniami to `Get-LiveRunBetweenThreshold` (`InputReadAt` z faktów minus koniec poprzedniego wywołania z `-Clock`, w pełnych sekundach w dół, brak albo wynik ≤ 0 daje 0 i `input:unreadable`), przekazany do `Get-IdleVerdict -InputThresholdS`; (c) sygnał `lock` przed pierwszym wywołaniem jest wskazówką, a lock bierze szew `Acquire` po werdykcie `idle` (`Acquire` = `$false` albo wyjątek daje `could-not-run busy` przed pierwszym wywołaniem; wpis 12 zrobi z niego zapis create-new). Kod: `tools/live-run/idle.ps1`, `tools/live-run/report.ps1` (`Invoke-LiveRunPipeline`).
 status: closed
 
 ### DW-512: Przypadek `idle-facts-stream-session` szuka hosta po nazwie `pwsh`/`powershell` i widzi wszystkie powłoki maszyny
@@ -5430,7 +5430,7 @@ reason: bramka i przebiegi review na ALDER są zielone; poprawka wymaga hosta o 
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.11-1: Realne wejście nie zatrzymuje procesu checku; zatrzymanie należy do invokera wpisu 17
+### DW-513: Realne wejście nie zatrzymuje procesu checku; zatrzymanie należy do invokera wpisu 17
 origin: Review 6.11, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.11 (blind-hunter 1, intent-alignment); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/report.ps1` (`Invoke-LiveRunPipeline`, pętla wywołań), `tools/live-run/idle.ps1` (`New-LiveRunInputHookWatch`, `Peek`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-bezczynnosc-przed-pozycjami-i-miedzy-nimi-hak-w-plan.md` (`## Review Triage Log`)
@@ -5440,7 +5440,7 @@ reason: to jest zadanie invokera wpisu 17 (limit czasu wywołania i zatrzymanie 
 owner: epic-zywy-bieg-raz-na-epike (wpis 17)
 status: open
 
-### DW-NEW-6.11-2: Pozycja, która zostawia MediaStation, pełny ekran albo żądanie ekranu, zatrzymuje bieg jako busy
+### DW-514: Pozycja, która zostawia MediaStation, pełny ekran albo żądanie ekranu, zatrzymuje bieg jako busy
 origin: Review 6.11, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.11 (blind-hunter 11) i decyzja (a) DW-511; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/report.ps1` (`Invoke-LiveRunPipeline`, decyzja `between-items`), checki w mapie pokrycia, które uruchamiają aplikację albo Edge
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-bezczynnosc-przed-pozycjami-i-miedzy-nimi-hak-w-plan.md` (`## Design Notes`, decyzja DW-511 (a))
@@ -5450,7 +5450,7 @@ reason: decyzja (a) DW-511: skrypt nie zamyka tego, co otworzyło wywołanie, bo
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.11-3: Hak LL nie ma testu na pulpicie: offsety flag, flagi `SendInput` i ruch kursora przez `SetCursorPos` są niezweryfikowane
+### DW-515: Hak LL nie ma testu na pulpicie: offsety flag, flagi `SendInput` i ruch kursora przez `SetCursorPos` są niezweryfikowane
 origin: Review 6.11, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.11 (edge-case-hunter 3, verification-gap 4); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/idle.ps1` (typ C# `MediaStationLiveRun.InputHook`: `OnKeyboard` offset 8, `OnMouse` offset 12; `ConvertTo-LiveRunInputEvent`: bity `0x10` i `0x01`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-bezczynnosc-przed-pozycjami-i-miedzy-nimi-hak-w-plan.md` (`## Review Triage Log`)
