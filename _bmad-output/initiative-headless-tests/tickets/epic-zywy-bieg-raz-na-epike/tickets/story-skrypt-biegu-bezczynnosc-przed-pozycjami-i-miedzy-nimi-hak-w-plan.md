@@ -3,7 +3,7 @@ title: 'Skrypt biegu: bezczynność przed pozycjami i między nimi, hak wejścia
 type: feature
 ticket: '11'
 created: '2026-12-13'
-status: in-review
+status: built
 baseline_revision: '12c431b9f4f0f18251d49bb190ca17c3fd358cdf'
 route: full
 route_source: pinned
@@ -114,8 +114,8 @@ Fakty jak w `Get-IdleFacts` (6.10). „Bezczynne” = fakty, dla których `Get-I
 - [x] `tools/live-run.ps1` -- dot-source `idle.ps1`; `-IdleFakePath` (tylko test, czytany tylko z `-TestPipeline`; format w Design Notes); funkcja fałszywych szwów z pliku albo domyślnych (bezczynne fakty, brak zdarzeń, brak locka); `-BreakRule` przyjmuje `injected`, `between-threshold`, `idle-before-first`, `idle-between` (`-TestPipeline` dalej odmawia `-BreakRule`); pomoc z Code Map. -- szew testu bez prawdziwego haka i faktów.
 - [x] `tools/live-run.ps1` (`-SelfTest`) -- przypadki z macierzy (nazwy wiążące, dev może dopisać więcej). W `Invoke-RuleCases` (w pamięci; przypadki potoku w procesie z fałszywym invokerem, zegarem, faktami, obserwatorem i lockiem we własnym folderze tymczasowym usuwanym w `finally`, bez procesu potomnego): `input-event-flags`, `input-verdict-real-and-injected`, `idle-between-threshold-since-end`, `idle-decision-error-is-busy`, `idle-run-all-idle`, `idle-run-busy-before-first-item`, `idle-run-locked-before-first-item`, `idle-run-lock-signal-before-first-item`, `idle-run-lock-refused`, `idle-run-busy-between-items`, `idle-run-locked-between-items`, `idle-run-lock-signal-skipped-between-items`, `idle-run-input-after-end-is-busy`, `idle-run-real-input-during-item`, `idle-run-injected-input-during-item`, `idle-run-watch-cannot-start`, `idle-run-no-invocation-no-decision`, `idle-run-bad-run-with-busy`, `idle-run-lock-released-on-error`, `idle-run-events-have-ad21-fields`. W `Invoke-ProcessCases` (kompilacja raz, poza dziećmi `-BreakRule`): `input-hook-type-compiles` (tylko `Get-LiveRunInputHookType` i obecność metod `Start`, `Stop`, `Peek`; `Start` nie jest wołane, hak nie powstaje); oraz (dziecko `-TestPipeline -IdleFakePath`, fałszywe checki, fałszywy lock jako plik w folderze tymczasowym z dziennikiem `acquire`/`release`): `pipeline-busy-before-first-item` (kod 2, ostatnia linia `LIVE-RUN could-not-run <ścieżka>`, licznik checków 0, dziennik locka pusty, plik locka nie istnieje, `idleVerdict` w `run.jsonl`), `pipeline-busy-between-items` (pierwszy check biegnie, drugi nie, dziennik `acquire`,`release`, plik locka nie istnieje po biegu), `pipeline-real-input-during-item`, `pipeline-injected-input-during-item`. W `Invoke-BreakRuleCases`: `injected` -> `input-verdict-real-and-injected`, `between-threshold` -> `idle-between-threshold-since-end`, `idle-before-first` -> `idle-run-busy-before-first-item`, `idle-between` -> `idle-run-busy-between-items`. Dwa istniejące przypadki w procesie dostają fałszywe szwy (Code Map). -- verify (1), (2), (3).
 - [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- (1) DW-511: linia `update: 2026-12-13 (auto), ticket 6.11; ran on ALDER ...` z decyzjami (a), (b), (c) z Design Notes i `status: closed`. (2) Nowy wpis `### DW-NEW-6.11-1: Realne wejście nie zatrzymuje procesu checku; zatrzymanie należy do invokera wpisu 17` (severity medium, owner `epic-zywy-bieg-raz-na-epike` (wpis 17), dowód: potok ocenia wywołanie po jego końcu; obserwator ma `Peek()` dla invokera z limitem czasu). (3) Nowy wpis `### DW-NEW-6.11-2: Pozycja, która zostawia MediaStation, pełny ekran albo żądanie ekranu, zatrzymuje bieg jako busy` (severity medium, owner `epic-zywy-bieg-raz-na-epike`, dowód: decyzja (a) DW-511, sprawdzić w pierwszym żywym biegu; naprawa w sprzątaniu checku). Te same placeholdery na początku `summary` dwóch pozycji `deferred` planu. -- ryzyko resztkowe.
-- [ ] Bramka raz po wszystkich commitach (`tools/run-gates.ps1 -Ref 6.11`, w tle, limit ≥ 45 min, czekaj w tej samej turze) -- verify (4).
-- [ ] Plan -- Implementation Notes (stan `master` przed zmianą, liczba przypadków self-testu przed i po, commity), Verification z każdym poleceniem, kodem wyjścia i commitem, ścieżki logów i nazwy czerwonych testów. -- rekord dla Epic Leada (etap weryfikacji wyłączony).
+- [x] Bramka raz po wszystkich commitach (`tools/run-gates.ps1 -Ref 6.11`, w tle, limit ≥ 45 min, czekaj w tej samej turze) -- verify (4).
+- [x] Plan -- Implementation Notes (stan `master` przed zmianą, liczba przypadków self-testu przed i po, commity), Verification z każdym poleceniem, kodem wyjścia i commitem, ścieżki logów i nazwy czerwonych testów. -- rekord dla Epic Leada (etap weryfikacji wyłączony).
 
 **Acceptance Criteria:**
 - Given drzewo po zmianach, when `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` i `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest`, then exit 0, `SELFTEST PASS: <n> cases` z `<n>` = baza + nowe przypadki, a `CASE PASS` jest dla każdej nazwy z Tasks i dla każdego przypadku z bazy.
@@ -126,6 +126,19 @@ Fakty jak w `Get-IdleFacts` (6.10). „Bezczynne” = fakty, dla których `Get-I
 - Given gałąź, when bramka raz, then ostatnia linia `GATE PASS`, `DOTNET ... failed=0`, `MAP covered=<a> live-only=<b> gap=0` z `covered` ≥ 33, a krok `selftests` ma wiersz `live-run` w 5.1 i 7.
 
 ## Implementation Notes
+
+Dev stage (bmad-build-auto, trasa `full`, review `thorough`), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), 2026-12-13. Baza `12c431b9f4f0f18251d49bb190ca17c3fd358cdf`.
+
+- Stan `master` przed zmianą (sprawdzony na bazie): `live-run.ps1 -SelfTest` 96 przypadków (exit 0, log `%TEMP%\mediastation-briefs\6.11-dev-liverun-base.log`); `-ShowPlan` `PLAN invocations=32 run=31 skip=1 bad=0`. Po zmianach: 130 przypadków w 5.1 i 7 (34 nowe przypadki).
+- Commity: `92410c17` (kod: `idle.ps1`, `plan.ps1`, `report.ps1`, `live-run.ps1`) i `e2010cde` (patche po review, DW-511 i DW-NEW-6.11-1..3, log triage'u).
+- Odchylenia od planu (bez zmiany zachowania):
+  - `-Stopped` w `Get-LiveRunItemResults` niesie `{ Reason; Ran; Cause }`, a nie `{ Reason; Evidence }` z Code Map. Dowód tekstowy składa `plan.ps1` w jednym miejscu (`New-LiveRunStoppedVerdict`); `Cause` to klucz wywołania, które widziało wejście albo zatrzymało bieg (dowód reszty wywołań je nazywa).
+  - Seam `-InputWatch` ma też `Peek` (dla wpisu 17), a `Invoke-LiveRunPipeline` nie woła go.
+  - Przypadek `idle-facts-reader-reads-facts` (czytnik faktów czyta maszynę tylko do odczytu, ścieżka locka nie istnieje) jest w `Invoke-ProcessCases`, raz, poza dziećmi `-BreakRule`.
+  - `Write-LiveRunEvent` iteruje `GetEnumerator()` zamiast `.Keys`: pole `keys` zdarzenia `stop` zasłaniało `.Keys` tablicy mieszającej (błąd znaleziony przy dev, naprawiony tu).
+  - Hak LL (`MediaStationLiveRun.InputHook`) jest tylko kompilowany i sprawdzany na obecność metod; nie startuje bez pulpitu (wpis 14). Offsety flag i flagi `SendInput`/`SetCursorPos` są niezweryfikowane (DW-NEW-6.11-3).
+- Decyzje (auto) bez zmian z Design Notes: pozycja biegu = wywołanie planu; (a), (b), (c) z DW-511 wpisane do DW-511 (`status: closed`).
+- Czyste funkcje i szwy testowe: `-IdleFakePath` czytany tylko z `-TestPipeline`; stan fałszywych szwów w `$script:LiveRunFakeSeam`.
 
 ## Plan Change Log
 
@@ -194,6 +207,19 @@ Plik `-IdleFakePath` (tylko test, JSON):
 
 ## Verification
 
+**Zapis wykonania (dev, ALDER, commit `e2010cde` jeśli niżej nie podano inaczej; etap weryfikacji wyłączony, to jest jedyny dowód):**
+- `git merge-base --is-ancestor 12c431b9f4f0f18251d49bb190ca17c3fd358cdf HEAD` -- exit 0.
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` na bazie `12c431b9` -- exit 0, 96 przypadków (log `6.11-dev-liverun-base.log`).
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` -- exit 0, `SELFTEST PASS: 130 cases` (log `6.11-dev-liverun-pwsh.log`).
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest` -- exit 0, `SELFTEST PASS: 130 cases` (log `6.11-dev-liverun-ps51.log`).
+- `-SelfTest -BreakRule injected` -- exit 1, `CASE FAIL input-verdict-real-and-injected` (+ 2 przypadki potoku); `between-threshold` -- exit 1, `CASE FAIL idle-between-threshold-since-end`; `idle-before-first` -- exit 1, `CASE FAIL idle-run-busy-before-first-item`; `idle-between` -- exit 1, `CASE FAIL idle-run-busy-between-items` (logi `6.11-dev-break-<r>.log`).
+- `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan` -- exit 0, `PLAN invocations=32 run=31 skip=1 bad=0` (jak na bazie).
+- `pwsh -NoProfile -File tools/run-all-check-selftests.ps1 -List` -- exit 0, jest wiersz `live-run`.
+- `git diff --stat 12c431b9 -- <ścieżki z AC 4>` -- puste, exit 0.
+- `%LOCALAPPDATA%\MediaStation\live-runs` i `pause-measure\foreground.lock` -- nie istnieją przed ani po self-teście i bramce.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.11` (w tle, jeden bieg, ok. 1340 s) -- exit 0, ostatnia linia `GATE PASS`; `DOTNET passed=6440 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3813 failed=0`, `vitest passed=2476 failed=0`, `vitest-edge passed=112 failed=0`, `node passed=131 failed=0`, `selftest passed=5334 failed=0`, `check passed=1724 failed=0 skipped=16`; `CHECKS runs=14 failed=0`; `MAP covered=33 live-only=252 gap=0`. Czerwonych testów: brak. Log: `%TEMP%\mediastation-briefs\6.11-dev-test-1.log` (krok `selftests` PASS 595,5 s; `live-run` w nim przez `run-all-check-selftests.ps1`, 5.1 i 7).
+- Pozycje Live: `not-applicable`, powód `live checks off` (hak LL na pulpicie, `Get-IdleFacts` w żywym biegu, pozycja zostawiająca stan). Etap weryfikacji: wyłączony (`verification stage off`).
+
 **Commands:**
 - `git merge-base --is-ancestor 12c431b9f4f0f18251d49bb190ca17c3fd358cdf HEAD` -- expected: exit 0.
 - `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` na bazie przed zmianą (liczba przypadków, log `%TEMP%\mediastation-briefs\6.11-dev-liverun-base.log`) -- expected: exit 0.
@@ -211,4 +237,4 @@ Plik `-IdleFakePath` (tylko test, JSON):
 
 ## Auto Run Result
 
-Etap planu (bmad-build-auto, trasa `full`, „Halt after planning.”), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), 2026-12-13. Baza `12c431b9f4f0f18251d49bb190ca17c3fd358cdf` (`git merge-base --is-ancestor`: exit 0). Halt: plan gotowy do dev; kod, testy i bramka nie biegły w tym etapie. Decyzje (auto) w Boundaries i Design Notes, w tym rozstrzygnięcie DW-511 (a), (b), (c).
+Etap dev (bmad-build-auto, trasa `full`, review `thorough`), ran on ALDER (`COMPUTERNAME` ALDER, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), 2026-12-13. Baza `12c431b9f4f0f18251d49bb190ca17c3fd358cdf`. Status: `built`. Commity: `92410c17`, `e2010cde` (+ commit planu z tym wynikiem). Self-test `live-run` 96 -> 130 przypadków w 5.1 i 7; cztery reguły `-BreakRule` dają exit 1; bramka `GATE PASS` (`DOTNET passed=6440 failed=0`, `MAP covered=33 live-only=252 gap=0`). Review thorough (4 soczewki): 29 findings, 5 patchy, 3 deferred (DW-NEW-6.11-1..3, medium), reszta odrzucona z powodem w `## Review Triage Log`. DW-511 zamknięty. Pozycje Live `not-applicable` (live checks off).
