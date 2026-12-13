@@ -3,7 +3,7 @@ title: 'foreground.lock pisze tylko skrypt biegu; MS_FOREGROUND_LOCK_OWNER dla p
 type: feature
 ticket: '12'
 created: '2026-12-13'
-status: in-review
+status: built
 baseline_revision: '29389e8ccf8243cf523d9fe4d61cb378e6a817d6'
 route: full
 route_source: pinned
@@ -16,7 +16,7 @@ lenses_ran:
   - verification-gap
   - intent-alignment
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
@@ -221,6 +221,48 @@ Maszyna: ALDER (`ALDER`, `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Każdą kome
 - Prawdziwy bieg `tools/live-run.ps1` na prawdziwej ścieżce locka z żywym checkiem pod nim (`Wait-ForegroundLock` przepuszcza przez zmienną) -- `not-applicable`, reason `live checks off`; ścieżkę biegu buduje wpis 17.
 - Sonda Node na koncie Netflix pod skryptem biegu (`refuseOnBlocks` nie odmawia przy zmiennej) -- `not-applicable`, reason `live checks off`.
 
+### Zapis wykonania (etap dev, ALDER `B760 Pro RS/D4`, 2026-12-13, commit `1e6cbe02832fd9359ffc0a7e9bf02a435fbba7a3`)
+
+Pełny output przebiegów: `%TEMP%\mediastation-briefs\6.12-dev-test-1.log` (check-checks-module, pwsh 7), `6.12-dev-test-2.log` (check-checks-module, Windows PowerShell 5.1), `6.12-dev-test-3.log` (bramka; folder logów kroków bramki jest tymczasowy i znika po przebiegu). Czerwone testy w końcowych przebiegach: brak. Czerwienie po drodze, wszystkie naprawione przed commitem: przypadek `import` (lista eksportów nie miała dwóch nowych funkcji modułu), błąd `Argument types do not match` w pierwszym biegu tabeli PowerShella (`@($List)` zastąpione przez `.ToArray()`), `variant: the first hold error keeps its minutes and becomes the error` w `pause-measure.ps1 -SelfTest` (czerwień sprzed zmiany, patrz Implementation Notes), dwa przypadki `live-run.ps1 -SelfTest` (zmienna po `Set-...(null)` w PowerShell 7 zostawała pusta; przypadek błędu liczył zdarzenie `release`).
+
+| Komenda | Kod | Wynik | Commit |
+|---|---|---|---|
+| `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` (pełny przebieg, `6.12-dev-test-1.log`; kod po przeglądzie, przed commitem) | 0 | `All module cases passed.`; 25 przypadków `foreground-lock-*` PASS (`foreground-lock-table`, 22 wiersze, `-mutation-is-red`, `-env-read`); wiersz `env-newline-after` dodany po przeglądzie, potwierdzony w bramce | roboczy = `1e6cbe02` bez zmian pliku od tego biegu poza wierszem tabeli |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` (`6.12-dev-test-2.log`) | 0 | `All module cases passed.`, 25 przypadków `foreground-lock-*` PASS | roboczy, przed poprawkami z przeglądu; to samo na `1e6cbe02` w kroku bramki `check-checks-module [5.1]` PASS |
+| `node --test tools/netflix-probe-common.test.mjs` | 0 | 48 testów, 0 skip, w tym `lockHolder table: *` (shape, 23 wiersze, przypadek ujemny, przywrócenie zmiennej) | roboczy, po poprawkach z przeglądu |
+| `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` | 0 | `SELFTEST PASS: 141 cases` (było 130); `break-rule-lock-owner-env-is-red`, `break-rule-lock-release-is-red`, `pipeline-real-lock-child-sees-own` PASS | roboczy, po poprawkach z przeglądu |
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest` | 0 | `SELFTEST PASS: 140 cases` przed poprawkami z przeglądu; na końcowym commicie edycję 5.1 biegnie krok bramki `selftests` | `1e6cbe02` (w bramce) |
+| `pwsh -NoProfile -File tools/pause-measure.ps1 -SelfTest` | 0 | `VERDICT PASS`. Skrypt ma `#Requires -Version 7.0`: edycja 5.1 nie jest możliwa | `1e6cbe02` |
+| `git grep` z verify (3), pierwszy | 1 | brak trafień | `1e6cbe02` |
+| `git grep` z verify (3), drugi | 0 | trafienia tylko w plikach testów w folderach tymczasowych (lista w Implementation Notes) | `1e6cbe02` |
+| `Test-Path` `%LOCALAPPDATA%\MediaStation\pause-measure\foreground.lock` i `...\live-runs` (po przebiegach testów i po bramce) | n/d | `False` i `False` | `1e6cbe02` |
+| `tools/run-gates.ps1 -Ref 6.12` (w tle, limit 45 min; `6.12-dev-test-3.log`) | proces zakończony; kod nie zapisany (bramka kończy 0 tylko przy `GATE PASS`) | ostatnia linia `GATE PASS`; `DOTNET passed=6440 failed=0 skipped=0 desktopExcluded=110`; `MAP covered=33 live-only=252 gap=0`; `RUNNER dotnet passed=3813 failed=0 skipped=0`, `RUNNER vitest passed=2476 failed=0 skipped=0`, `RUNNER vitest-edge passed=112 failed=0 skipped=0`, `RUNNER node passed=157 failed=0 skipped=0`, `RUNNER selftest passed=5334 failed=0 skipped=0`, `RUNNER check passed=1776 failed=0 skipped=16`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0`; kroki `selftests` PASS 628,9 s, `check-checks-module [5.1]` i `[7]` PASS | `1e6cbe02` |
+
+Pozycje live (`not-applicable`, reason `live checks off`, a także `verification stage off`): prawdziwy bieg `tools/live-run.ps1` na prawdziwej ścieżce locka z żywym checkiem pod nim (wpis 17); sonda Node na koncie Netflix pod skryptem biegu. Dev nie uruchamiał aplikacji, Edge z oknem ani niczego na koncie Netflix; Edge `--headless=new` działał tylko w krokach bramki (L3).
+
 ## Auto Run Result
 
-Etap plan zakończony na ALDER (2026-12-13), zatrzymanie po planowaniu; status jest w front matter. Plan nie ma `deferred`, nie dodaje wpisu DW. `followup_review_recommended` zostaje `false` na etapie planu: ustawia go tylko Finalize etapu dev z liczby załatanych ustaleń; `risk: high` sam nie uruchamia niezależnego przeglądu (`fp-lead-core/references/review.md`, decyzja użytkownika 2026-11-15).
+Wynik etapu dev (ALDER, 2026-12-13); zastępuje blok etapu planu. Brak sesji, które dev uruchomił poza czterema soczewkami przeglądu (blind-hunter, edge-case-hunter, verification-gap, intent-alignment; wszystkie bez zapisu).
+
+**Zmiana.** Skrypt biegu jest jedynym pisarzem `foreground.lock`: `tools/live-run/lock.ps1` (`New-LiveRunLockSeam -Path`, `Acquire` zapisuje rekord `{ pid, variant: live-run, phase: run, startedAt }` przez `CreateNew` i ustawia `MS_FOREGROUND_LOCK_OWNER` na `pid` skryptu, `Release` w `finally` usuwa plik tylko z własnym `pid` i zawsze przywraca zmienną). Oba czytelniki (`Get-ForegroundLockState` i `lockHolder`) widzą lock z `pid` ze zmiennej jako wolny dla dziecka (`own` w PowerShellu także z `-OwnerPid 0`; `null` w Node); nieczytelny plik zostaje zajęty, reguła 5 s (PowerShell) i ostrzejsza reguła Node bez zmian. Jedna tabela 23 wierszy `tools/fixtures/foreground-lock-cases.json` biegnie w `check-checks-module.ps1` (obie edycje) i w teście Node. `pause-measure.ps1` locka nie pisze, tylko czyta.
+
+**Pliki:**
+- `tools/MediaStation.Checks.psm1`: `Get-ForegroundLockEnvOwner`, `Set-ForegroundLockEnvOwner` (nowe, eksportowane), reguła zmiennej w `Get-ForegroundLockState`, teksty `Note`.
+- `tools/netflix-probe-common.mjs`: `lockOwnerEnv`, reguła w `lockHolder`.
+- `tools/netflix-probe-common.test.mjs`: bieg tabeli (shape, wiersze, przypadek ujemny, przywrócenie zmiennej).
+- `tools/fixtures/foreground-lock-cases.json` (nowy): tabela przypadków.
+- `tools/check-checks-module.ps1`: `foreground-lock-table`, `foreground-lock-<name>`, `foreground-lock-table-mutation-is-red`, `foreground-lock-env-read`; lista `$moved`; przypięcie `wait-held`; nagłówek.
+- `tools/live-run/lock.ps1` (nowy): seam locka skryptu biegu.
+- `tools/live-run.ps1`: dot-source `lock.ps1`; `real` w specyfikacji locka; `-BreakRule lock-owner-env` i `lock-release`; `Invoke-LockSeamCases` i `pipeline-real-lock-child-sees-own` (141 przypadków); nagłówek.
+- `tools/live-run/report.ps1`: komentarze o domyślnym `Lock`.
+- `tools/pause-measure.ps1`: usunięty zapis locka, zdarzeń `lock-*` i ich testów; `Enter-Foreground` tylko czyta; nowe asercje; nagłówek; tolerancja asercji zaokrąglenia (czerwień sprzed zmiany).
+
+**Przegląd (thorough, 4 soczewki, 31 ustaleń):** poprawki (`patch`): 8 wpisów po grupowaniu, 10 wierszy (medium 2: test odmowy `Enter-Foreground` w środku przebiegu i test ponowienia `Release`; low 6: tekst notatki, wiersz tabeli `env-newline-after`, literał U+FEFF i filtr linii wnuka, ponowienie po `UnauthorizedAccessException`, przypadek błędu z dzieckiem, nagłówek `check-checks-module`). Odroczone (`defer`) z wpisem DW: 0. Odrzucone: 21 wierszy z powodami w Review Triage Log (low 12, false 9; m.in. jednostronne zamknięcie wzajemne pause-measure i przepisanie przepływu pomiaru należą do epic-nocna-sonda-dryfu, `AGENTS.md` do wpisu 20, wyścig przy zastępowaniu martwego locka i odmowy o tym samym powodzie `busy` są poza zakresem lub nieprawdopodobne, kopia `lockHolder` w `tools/osk-overlay-probe/run.mjs` nie jest w żadnym biegu).
+
+**Zalecenie przeglądu następczego: `true`** (dwa wpisy `medium` załatane). Niezweryfikowane ryzyko: ponowienie po `UnauthorizedAccessException` w `Acquire` i `Release` (plik oczekujący na usunięcie, który Node trzyma z `FILE_SHARE_DELETE`) nie ma testu, bo tego stanu nie da się odtworzyć bez drugiego procesu Node; test ponowienia `Release` zastępuje `Start-Sleep` funkcją przypadku przez stos wywołań.
+
+**Weryfikacja:** zapis komend z kodami i commitem w `## Verification` (końcowa bramka na `1e6cbe02`: `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `DOTNET passed=6440 failed=0`, wszystkie linie `RUNNER` z `failed=0`).
+
+**Ryzyka szczątkowe:** (1) prawdziwy bieg `tools/live-run.ps1` na prawdziwej ścieżce locka z żywym checkiem pod nim jest `not-applicable` (live checks off; ścieżkę biegu buduje wpis 17); seam jest sprawdzony na ścieżce tymczasowej i na dziecku procesu. (2) `pause-measure.ps1` nie zajmuje już locka, więc po ponownym zainstalowaniu pomiar i skrypt biegu nie wykluczają się wzajemnie; to do przepisania przepływu w epic-nocna-sonda-dryfu. (3) `AGENTS.md` opisuje jeszcze starego pisarza locka; zdania do zmiany są w Implementation Notes (wpis 20).
+
+**Wejście dla wpisu 20 (`AGENTS.md`):** zdania, które przestały być prawdą, są w `## Implementation Notes` (punkt „Zdania `AGENTS.md`, które przestały być prawdą"). `AGENTS.md` nie edytowano.
