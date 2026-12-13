@@ -15,7 +15,22 @@ review_loop_iteration: 1
 followup_review_recommended: true
 context: []
 warnings: []
-deferred: []
+deferred:
+  - id: DW-NEW-6.22-1
+    severity: medium
+    summary: Kody powodów lock, busy, not-selected i no-profile znaczą w części checków coś innego niż w AD-22
+  - id: DW-NEW-6.22-2
+    severity: low
+    summary: Krok zatrzymany jako NOT-APPLICABLE daje krokom po nim COULD-NOT-RUN z tym samym powodem
+  - id: DW-NEW-6.22-3
+    severity: medium
+    summary: Write-StepResult rzuca wyjątek zamiast pisać FAIL, gdy dynamiczny NOT-APPLICABLE albo COULD-NOT-RUN nie ma powodu
+  - id: DW-NEW-6.22-4
+    severity: low
+    summary: Luki testów trybu ścisłego (prawdziwe teksty stopów, krok 14 supervise, catch instalacji audio-tiles, teksty preflightu e2e)
+  - id: DW-NEW-6.22-5
+    severity: low
+    summary: Stopy środowiska i sprzętu dają FAIL każdego kroku (brak builda, brak klienta Moonlight, cdp-reset, -InjectHome z edge)
 ---
 
 <intent-contract>
