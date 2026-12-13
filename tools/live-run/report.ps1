@@ -4,7 +4,8 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'report.ps1 is dot-sourced by 
 # old run folders and one function for the whole pipeline. The functions that are pure run no process and write no file, so `tools/live-run.ps1 -SelfTest`
 # runs every rule on artificial results. The script that dot-sources this file has already imported tools/MediaStation.Checks.psm1 (Add-Jsonl) and
 # tools/live-run/plan.ps1 (the plan and the result of each item: this file keeps no copy of their rules). `$script:LiveRunBrokenRule` is declared in plan.ps1;
-# here -BreakRule `verdict`, `retention` and `report` turn one rule wrong (test only).
+# here -BreakRule `verdict`, `retention`, `report`, `idle-before-first` and `idle-between` turn one rule wrong (test only). The idle check of the pipeline (ticket 6.11) uses the functions of
+# tools/live-run/idle.ps1, which the script dot-sources after this file.
 #
 # The rules, from AD-22:
 #   - The verdict: a `fail` gives `red` (exit 1); else a `could-not-run` gives `could-not-run` (exit 2); else `green` (exit 0). `not-applicable` and `excluded` never block.
@@ -197,7 +198,8 @@ function Write-LiveRunEvent {
     if ([string]::IsNullOrEmpty($Path)) { throw 'live-run: Write-LiveRunEvent needs -Path' }
     $record = [ordered]@{ ts = (Format-LiveRunTime -Time (& $Clock)); runId = $RunId; event = $Event }
     if ($null -ne $Data) {
-        foreach ($key in $Data.Keys) { if (@('ts', 'runId', 'event') -cnotcontains [string]$key) { $record[[string]$key] = $Data[$key] } }
+        # GetEnumerator, not .Keys: a field named `keys` (the `stop` event) would hide the Keys property of the dictionary.
+        foreach ($entry in $Data.GetEnumerator()) { if (@('ts', 'runId', 'event') -cnotcontains [string]$entry.Key) { $record[[string]$entry.Key] = $entry.Value } }
     }
     Add-Jsonl -Record $record -Path $Path
 }
@@ -232,15 +234,33 @@ function Write-LiveRunReport {
 
 function Invoke-LiveRunPipeline {
     # The whole run, in one place (called by -TestPipeline today and by the real path of entry 17 later): checks the trigger and scope, makes `<ReportRoot>\<runId>`, runs the
-    # retention, plans, runs each invocation once through -Invoker (default: a child process, Get-LiveRunDefaultInvoker), judges the items, writes report.json and run.jsonl, prints
-    # `RESULT ...` and the last line `LIVE-RUN <verdict> <path>`, and returns the exit code. A failure of the script itself (not of a check): a message on stderr, an `error` event
-    # in run.jsonl when it exists, the last line `LIVE-RUN could-not-run none` and exit code 2. A check that cannot be started is an invocation with no lines, not a failure of the script.
+    # retention, plans, decides whether the machine is idle, takes the lock, runs each invocation once through -Invoker (default: a child process, Get-LiveRunDefaultInvoker) with the input
+    # of the person watched, judges the items, writes report.json and run.jsonl, prints `RESULT ...` and the last line `LIVE-RUN <verdict> <path>`, and returns the exit code. A failure of
+    # the script itself (not of a check): a message on stderr, an `error` event in run.jsonl when it exists, the last line `LIVE-RUN could-not-run none` and exit code 2. A check that cannot
+    # be started is an invocation with no lines, not a failure of the script.
+    # The idle check (ticket 6.11, AD-21; the rules are in idle.ps1): the order is `start`, retention, plan, the decision before the first invocation (all six signals, `lock` included), the lock
+    # (-Lock.Acquire), then the invocations one by one with the decision before each next one (-BetweenItems) and the watch of the input around each (-InputWatch), and the lock released in a
+    # `finally`; then the report. An invocation of the plan is the "item" of AD-21. Each decision is an `idleVerdict` event; the lock is a `lock` event (`action` acquire or release, `ok`, `error`);
+    # a stop is a `stop` event (`phase`, `reason`, `keys` of the invocations that did not run). A run that stops gives each invocation that did not run a stop reason (`busy`, `locked` or
+    # `user-returned`), and Get-LiveRunItemResults (-Stopped) turns it into `could-not-run` of its items. Real input of a person during an invocation stops the run after that invocation, and
+    # the invocation itself is `user-returned`, also with a `FAIL` line. A run with no invocation that runs makes no decision and takes no lock.
+    # The seams: -IdleFacts (a script block, { Phase; PreviousEndedAt; Index; Config } -> the facts of Get-IdleFacts) and -InputWatch (@{ Start; Stop }, each takes the key of the invocation; Stop
+    # returns the decision events) are required: with none the script stops at the start with exit code 2, never a silent real read or a real hook. -IdleConfig is the section of the machine of
+    # Read-IdleMachineConfig ($null is busy with the reason `config`). -Lock (@{ Acquire; Release }) is empty until entry 12 (the real foreground.lock): `Acquire` gives $true, `Release` does nothing.
     param([object[]]$Items = @(), [object[]]$ExtraArguments = @(), [string]$Root, [string]$ReportRoot, [string]$Trigger, [string]$Scope = '',
-        [scriptblock]$Invoker = $null, [scriptblock]$Clock = { [datetime]::UtcNow }, $Machine = $null, $Sha = $null)
+        [scriptblock]$Invoker = $null, [scriptblock]$Clock = { [datetime]::UtcNow }, $Machine = $null, $Sha = $null,
+        [scriptblock]$IdleFacts = $null, $IdleConfig = $null, $InputWatch = $null, $Lock = $null)
     $eventsPath = ''
     $runId = ''
     try {
         if (-not (Test-LiveRunTriggerScope -Trigger $Trigger -Scope $Scope)) { throw "live-run: the trigger '$Trigger' with the scope '$Scope' is not one of epic+epic-<slug>, backlog+backlog, probe, measure" }
+        if ($null -eq $IdleFacts) { throw 'live-run: the pipeline needs -IdleFacts, the seam of the idle check' }
+        $watchStart = if ($null -ne $InputWatch) { $InputWatch['Start'] } else { $null }
+        $watchStop = if ($null -ne $InputWatch) { $InputWatch['Stop'] } else { $null }
+        if ($null -eq $watchStart -or $null -eq $watchStop) { throw 'live-run: the pipeline needs -InputWatch, the seam of the input watch (@{ Start; Stop })' }
+        # No lock yet (entry 12 gives the real foreground.lock): the default takes nothing and gives nothing back.
+        $lockAcquire = if ($null -ne $Lock -and $null -ne $Lock['Acquire']) { $Lock['Acquire'] } else { { $true } }
+        $lockRelease = if ($null -ne $Lock -and $null -ne $Lock['Release']) { $Lock['Release'] } else { { } }
         if ($null -eq $Invoker) { $Invoker = Get-LiveRunDefaultInvoker }
         if (-not $PSBoundParameters.ContainsKey('Machine')) { $Machine = Get-LiveRunMachine }
         if (-not $PSBoundParameters.ContainsKey('Sha')) { $Sha = Get-LiveRunSha -Root $Root }
@@ -262,22 +282,115 @@ function Invoke-LiveRunPipeline {
         & $emit 'plan' ([ordered]@{ invocations = $plan.Count; run = $plan.Run; skip = $plan.Skip; bad = $plan.Bad })
 
         $output = New-Object 'System.Collections.Specialized.OrderedDictionary'
-        foreach ($invocation in $plan.Invocations) {
-            if (-not $invocation.Runs) { continue }
-            $scriptPath = Join-Path $Root ($invocation.Script -replace '/', '\')
-            $arguments = [string[]]@($invocation.Arguments)
-            $callStarted = & $Clock
-            $lines = @()
-            $problem = $null
-            try { $lines = @(& $Invoker $scriptPath $arguments | ForEach-Object { [string]$_ }) }
-            catch { $problem = $_.Exception.Message; $lines = @() }
-            $output[$invocation.Key] = $lines
-            $data = [ordered]@{ key = $invocation.Key; script = $invocation.Script; arguments = @($arguments); lines = @($lines); startedAt = (Format-LiveRunTime -Time $callStarted); endedAt = (Format-LiveRunTime -Time (& $Clock)) }
-            if ($null -ne $problem) { $data['error'] = $problem }
-            & $emit 'invocation' $data
+        # The invocations that the run stopped: key -> { Reason; Ran } (a key of an invocation that ran only with real input or a watch that could not be read).
+        $stopped = New-Object 'System.Collections.Specialized.OrderedDictionary'
+        $runnable = @($plan.Invocations | Where-Object { $_.Runs })
+        $lockHeld = $false
+        $watchingKey = $null
+        $stopPhase = ''
+        $stopReason = ''
+        $previousEnded = $null
+        try {
+            for ($index = 0; $index -lt $runnable.Count; $index++) {
+                $invocation = $runnable[$index]
+                if ($stopReason.Length -gt 0) { $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }; continue }
+
+                if ($index -eq 0) {
+                    # AD-21 steps 2 and 3: the decision with all six signals, then the lock.
+                    $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'before-first-item' -Next $invocation.Key -Index 0
+                    & $emit 'idleVerdict' $decision.Data
+                    # -BreakRule idle-before-first: the decision before the first invocation is ignored.
+                    if (-not $decision.Idle -and $script:LiveRunBrokenRule -cne 'idle-before-first') {
+                        $stopPhase = 'before-first-item'
+                        $stopReason = $(if ($decision.Reason.Length -gt 0) { $decision.Reason } else { 'busy' })
+                        $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
+                        continue
+                    }
+                    $acquired = $false
+                    $lockError = $null
+                    try { $acquired = [bool](& $lockAcquire) } catch { $acquired = $false; $lockError = $_.Exception.Message }
+                    & $emit 'lock' ([ordered]@{ action = 'acquire'; ok = $acquired; error = $lockError })
+                    if (-not $acquired) {
+                        $stopPhase = 'before-first-item'
+                        $stopReason = 'busy'
+                        $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
+                        continue
+                    }
+                    $lockHeld = $true
+                }
+                else {
+                    # AD-21 step 5: the decision between invocations, with no `lock` signal and the threshold since the end of the invocation before.
+                    $decision = Invoke-LiveRunIdleDecision -Facts $IdleFacts -Config $IdleConfig -Phase 'between-items' -PreviousEndedAt $previousEnded -Next $invocation.Key -Index $index
+                    & $emit 'idleVerdict' $decision.Data
+                    # -BreakRule idle-between: the decision between invocations is ignored.
+                    if (-not $decision.Idle -and $script:LiveRunBrokenRule -cne 'idle-between') {
+                        $stopPhase = 'between-items'
+                        $stopReason = $(if ($decision.Reason.Length -gt 0) { $decision.Reason } else { 'busy' })
+                        $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
+                        continue
+                    }
+                }
+
+                $scriptPath = Join-Path $Root ($invocation.Script -replace '/', '\')
+                $arguments = [string[]]@($invocation.Arguments)
+                # A watch that cannot start (no hook, for example a session with no desktop) is a signal that cannot be read: busy before this invocation.
+                $watchError = $null
+                try { & $watchStart $invocation.Key; $watchingKey = $invocation.Key } catch { $watchError = $_.Exception.Message }
+                if ($null -ne $watchError) {
+                    & $emit 'idleVerdict' (New-LiveRunDuringItemData -Key $invocation.Key -InputVerdict $null -HookError $watchError)
+                    $stopPhase = 'during-item'
+                    $stopReason = 'busy'
+                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
+                    continue
+                }
+                $callStarted = & $Clock
+                $lines = @()
+                $problem = $null
+                try { $lines = @(& $Invoker $scriptPath $arguments | ForEach-Object { [string]$_ }) }
+                catch { $problem = $_.Exception.Message; $lines = @() }
+                $callEnded = & $Clock
+                $watchEvents = @()
+                $watchReadError = $null
+                try { $watchEvents = @(& $watchStop $invocation.Key) } catch { $watchReadError = $_.Exception.Message }
+                $watchingKey = $null
+                $previousEnded = $callEnded
+                $output[$invocation.Key] = $lines
+                $data = [ordered]@{ key = $invocation.Key; script = $invocation.Script; arguments = @($arguments); lines = @($lines); startedAt = (Format-LiveRunTime -Time $callStarted); endedAt = (Format-LiveRunTime -Time $callEnded) }
+                if ($null -ne $problem) { $data['error'] = $problem }
+                & $emit 'invocation' $data
+
+                # AD-21 step 4: the input of the invocation. Real input is `user-returned` (also with a FAIL line); an input that cannot be read is busy.
+                if ($null -ne $watchReadError) {
+                    & $emit 'idleVerdict' (New-LiveRunDuringItemData -Key $invocation.Key -InputVerdict $null -HookError $watchReadError)
+                    $stopPhase = 'during-item'
+                    $stopReason = 'busy'
+                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $true }
+                    continue
+                }
+                $inputVerdict = Get-LiveRunInputVerdict -Events $watchEvents
+                & $emit 'idleVerdict' (New-LiveRunDuringItemData -Key $invocation.Key -InputVerdict $inputVerdict)
+                if ($inputVerdict.RealInput) {
+                    $stopPhase = 'during-item'
+                    $stopReason = 'user-returned'
+                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $true }
+                }
+            }
+            if ($stopReason.Length -gt 0) {
+                $notRun = @($stopped.Keys | Where-Object { -not $output.Contains($_) })
+                & $emit 'stop' ([ordered]@{ phase = $stopPhase; reason = $stopReason; keys = $notRun })
+            }
+        }
+        finally {
+            # AD-21 step 6: the hook is removed and the lock is released also when the script fails; each only when it was taken.
+            if ($null -ne $watchingKey) { try { [void](@(& $watchStop $watchingKey)) } catch { } }
+            if ($lockHeld) {
+                $releaseError = $null
+                try { & $lockRelease | Out-Null } catch { $releaseError = $_.Exception.Message }
+                try { & $emit 'lock' ([ordered]@{ action = 'release'; ok = ($null -eq $releaseError); error = $releaseError }) } catch { }
+            }
         }
 
-        $results = @(Get-LiveRunItemResults -Items $Items -Plan $plan -Output $output)
+        $results = @(Get-LiveRunItemResults -Items $Items -Plan $plan -Output $output -Stopped $stopped)
         foreach ($result in $results) {
             & $emit 'item' ([ordered]@{ id = $result.Id; mapStatus = $result.MapStatus; result = $result.Result; reason = $(if ([string]::IsNullOrEmpty($result.Reason)) { $null } else { $result.Reason }); evidence = $result.Evidence })
         }

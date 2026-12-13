@@ -183,6 +183,17 @@ function ConvertTo-LiveRunExcluded {
     return (New-LiveRunVerdict -Result 'excluded' -Reason $Dw -Evidence "$($Verdict.Evidence) (excluded $Dw)")
 }
 
+function New-LiveRunStoppedVerdict {
+    # Pure (ticket 6.11, AD-21). The verdict of ONE invocation that the run stopped: `could-not-run` with the reason of the stop (`busy`, `locked` or `user-returned`), State `stopped`. -Stop is
+    # { Reason; Ran }. An invocation that did not run has the evidence `<key>: not run, the run stopped (<reason>)`; one that ran and saw real input during its run (Ran, `user-returned`) has
+    # `<key>: real input during the invocation (<reason>)`; one that ran with a hook that could not be read (Ran, another reason) has `<key>: the input of the invocation could not be watched
+    # (<reason>)`. No line is read for a stopped invocation, so a `FAIL` line of it never shows.
+    param([string]$Key, $Stop)
+    $reason = [string]$Stop.Reason
+    $evidence = if ($true -ne $Stop.Ran) { "${Key}: not run, the run stopped ($reason)" } elseif ($reason -ceq 'user-returned') { "${Key}: real input during the invocation ($reason)" } else { "${Key}: the input of the invocation could not be watched ($reason)" }
+    return (New-LiveRunVerdict -Result 'could-not-run' -Reason $reason -Evidence $evidence -State 'stopped')
+}
+
 function New-LiveRunItemResult {
     param($Item, $Verdict)
     return [pscustomobject]@{ Id = [string]$Item.id; MapStatus = [string]$Item.status; Result = $Verdict.Result; Reason = $Verdict.Reason; Evidence = $Verdict.Evidence }
@@ -191,13 +202,15 @@ function New-LiveRunItemResult {
 function Get-LiveRunItemResults {
     # Pure. The result of each item of the map that belongs to the run, in the order of the map. -Output: a dictionary, invocation key -> the lines that
     # invocation printed (an invocation that did not run has no key). The `status` of an item is never changed: it goes out as MapStatus.
+    # -Stopped (ticket 6.11): a dictionary, invocation key -> { Reason; Ran }, for the invocations that the run stopped (the result of the idle check or the real input of a person). Each item
+    # that belongs to such an invocation (with a `run` and without) gets `could-not-run` with that reason from New-LiveRunStoppedVerdict; no line of the invocation is read. Without it nothing changes.
     #   - `desktop:*` items are not of this ticket: no result.
     #   - `needsPerson`: not-applicable needs-person, whatever the lines say.
     #   - an item with `run`: the worst verdict of the invocations of its `run` list (InItemRun); an invocation that is not in the plan (a `covered` item whose
     #     call no live-only item names) or did not run adds no verdict; a bad run is `fail bad-run`. No verdict at all: no result.
     #   - an item with no `run` (a `covered` item): the worst of the lines of the invocations of its check (`tools/<check>.ps1`, the check of the id); a
     #     not-selected line is left out; with no line at all: could-not-run no-step-line. A check with no invocation in the plan: no result.
-    param([object[]]$Items = @(), $Plan, [System.Collections.IDictionary]$Output)
+    param([object[]]$Items = @(), $Plan, [System.Collections.IDictionary]$Output, [System.Collections.IDictionary]$Stopped = $null)
     # Ordinal, like the plan: two texts that differ only in case are two invocations (a PowerShell hashtable would join them).
     $byKey = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
     foreach ($invocation in $Plan.Invocations) { $byKey[$invocation.Key] = $invocation }
@@ -222,6 +235,7 @@ function Get-LiveRunItemResults {
                 $invocation = $byKey[$text]
                 if ($invocation.SkipReason -ceq 'bad-run') { $verdicts.Add((New-LiveRunVerdict -Result 'fail' -Reason 'bad-run' -Evidence "${text}: $($invocation.Problem)")); continue }
                 if (-not $invocation.Runs) { continue }
+                if ($null -ne $Stopped -and $Stopped.Contains($text)) { $verdicts.Add((New-LiveRunStoppedVerdict -Key $text -Stop $Stopped[$text])); continue }
                 $lines = if ($Output.Contains($text)) { @($Output[$text]) } else { @() }
                 $verdicts.Add((ConvertTo-LiveRunExcluded -Verdict (Get-LiveRunStepVerdict -Lines $lines -Step $step -InItemRun $true -Key $text) -Dw $exclusion.Dw))
             }
@@ -230,6 +244,7 @@ function Get-LiveRunItemResults {
             $seen = $false
             foreach ($invocation in $Plan.Invocations) {
                 if (-not $invocation.Runs -or $invocation.Script -cne "tools/$check.ps1") { continue }
+                if ($null -ne $Stopped -and $Stopped.Contains($invocation.Key)) { $verdicts.Add((New-LiveRunStoppedVerdict -Key $invocation.Key -Stop $Stopped[$invocation.Key])); $seen = $true; continue }
                 $lines = if ($Output.Contains($invocation.Key)) { @($Output[$invocation.Key]) } else { @() }
                 $verdict = Get-LiveRunStepVerdict -Lines $lines -Step $step -InItemRun $false -Key $invocation.Key
                 if ($verdict.State -ceq 'line') { $verdicts.Add($verdict) }

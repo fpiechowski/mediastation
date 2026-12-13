@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
     Ticket 6.6 (AD-21, AD-22): the live run script. This ticket builds its core: the plan of invocations taken from tools/coverage-map.json, one run of
-    each invocation, and the result of each map item judged from the STEP lines of the invocations in its `run`.
+    each invocation, and the result of each map item judged from the STEP lines of the invocations in its `run`. Ticket 6.11 adds the idle check before and between invocations and the watch
+    of the input of a person (see below).
 
 .DESCRIPTION
     The rules are in tools/live-run/plan.ps1 (pure functions; this script and its -SelfTest call the same ones):
@@ -35,13 +36,21 @@
       check are parameters of Invoke-LiveRunPipeline: tests give a temp folder and a fake clock. The default report folder, `%LOCALAPPDATA%\MediaStation\live-runs`, is set by the
       real path of entry 17.
 
-    NOT in this ticket (later entries of epic-zywy-bieg-raz-na-epike): the idle check and the LL hook (11), foreground.lock and MS_FOREGROUND_LOCK_OWNER (12), the L5 sources (15),
-    the gate mutex (16), the refusal on `live_run = false`, the worktree of the run and the time limit of a call (17). Without -SelfTest, -ShowPlan and -TestPipeline the script
-    starts nothing and exits 2.
+    The idle check (ticket 6.11, AD-21 "Between items and during an item", R4; the functions are in tools/live-run/idle.ps1 and in Invoke-LiveRunPipeline): before the first invocation
+      Get-IdleVerdict of the module decides with all six signals (`busy` or `locked` ends the run with no lock: `could-not-run` with that reason, exit 2); then the lock seam is asked; before each
+      next invocation it decides again with no `lock` signal and with the `input` threshold "no input since the end of the invocation before" (a check injects input itself); during each
+      invocation a low-level hook records the input, and real input (a flag `injected` that is not set) ends that invocation as `could-not-run user-returned`, not `fail`, and stops the run.
+      An invocation that does not run gives its items `could-not-run <reason>`. Every decision is an `idleVerdict` event of run.jsonl, a lock is a `lock` event and a stop is a `stop` event.
+      The hook has no test that runs without a desktop (its real run is a desktop case of entry 14); the self-test compiles its type and runs the decision on fake events. Stopping the process of
+      a check at real input belongs to the invoker with the time limit of entry 17.
+
+    NOT in this ticket (later entries of epic-zywy-bieg-raz-na-epike): foreground.lock and MS_FOREGROUND_LOCK_OWNER (12), the L5 sources (15), the gate mutex (16), the refusal on
+    `live_run = false`, the worktree of the run and the time limit of a call (17). Without -SelfTest, -ShowPlan and -TestPipeline the script starts nothing and exits 2.
 
     -SelfTest runs every row of the I/O matrix of the ticket on a fake map, a fake config and fake checks in a temp folder (no app, no Edge, no Netflix, no
     file under %LOCALAPPDATA%\MediaStation), prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL: <n> cases`, exit 0 or 1.
-    For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, retention and report it also runs itself as a child with -BreakRule: the rule turned wrong must give exit 1.
+    For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, verdict-excluded, retention, report, injected, between-threshold, idle-before-first and idle-between it also runs
+    itself as a child with -BreakRule: the rule turned wrong must give exit 1.
 
 .PARAMETER SelfTest
     Run the cases and exit.
@@ -68,7 +77,13 @@
 
 .PARAMETER BreakRule
     Test only (with -SelfTest): one rule turned wrong, to prove that its case gives exit 1: no-reason, worst-of-list, not-selected, excluded, verdict (a could-not-run gives green),
-    verdict-excluded (an `excluded` result blocks), retention (nothing expires) or report (no `machine` field). -TestPipeline refuses it.
+    verdict-excluded (an `excluded` result blocks), retention (nothing expires), report (no `machine` field), injected (the flag of an input event is read the other way round),
+    between-threshold (the threshold of the config between invocations), idle-before-first (the decision before the first invocation is ignored) or idle-between (the decision between invocations
+    is ignored). -TestPipeline refuses it.
+
+.PARAMETER IdleFakePath
+    Test only (-TestPipeline): a JSON file with the fake facts, the fake input events and the fake lock of the idle check (the format is in New-LiveRunFakeSeams). Without it the pipeline
+    gets fake seams for which everything is idle, no input event comes and there is no lock. The pipeline of -TestPipeline never reads the machine and never starts the hook.
 
 .PARAMETER MapPath
     The coverage map (default: tools/coverage-map.json under -Root).
@@ -89,7 +104,8 @@ param(
     [switch]$SelfTest,
     [switch]$ShowPlan,
     [switch]$TestPipeline,
-    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report')][string]$BreakRule = '',
+    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between')][string]$BreakRule = '',
+    [string]$IdleFakePath = '',
     [string]$MapPath = '',
     [string]$ConfigPath = '',
     [string]$Root = '',
@@ -103,6 +119,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 . (Join-Path $PSScriptRoot 'live-run\plan.ps1')
 . (Join-Path $PSScriptRoot 'live-run\report.ps1')
+. (Join-Path $PSScriptRoot 'live-run\idle.ps1')
 # The one rule of the `excluded` field of a map item (ticket 6.7, AD-22), shared with tools/check-netflix-dpad.ps1: only its functions are used here.
 . (Join-Path $PSScriptRoot 'check-netflix-dpad\verdict.ps1')
 $script:LiveRunBrokenRule = $BreakRule
@@ -164,6 +181,141 @@ function Invoke-LiveRunPlan {
         $output[$invocation.Key] = @(& $Invoker $scriptPath ([string[]]@($invocation.Arguments)))
     }
     return $output
+}
+
+# --- Fake seams of the idle check (test only; ticket 6.11) ---
+
+function Test-FakeHasKey {
+    param($Object, [string]$Name)
+    if ($null -eq $Object) { return $false }
+    if ($Object -is [System.Collections.IDictionary]) { return $Object.Contains($Name) }
+    return ($null -ne $Object.PSObject.Properties[$Name])
+}
+
+function Get-FakeKeys {
+    param($Object)
+    if ($null -eq $Object) { return @() }
+    if ($Object -is [System.Collections.IDictionary]) { return @($Object.Keys | ForEach-Object { [string]$_ }) }
+    return @($Object.PSObject.Properties | ForEach-Object { $_.Name })
+}
+
+function Add-FakeLockLog {
+    param([string]$Path, [string]$Text)
+    if ($Path.Length -gt 0) { [System.IO.File]::AppendAllText($Path, $Text + "`r`n") }
+}
+
+function New-LiveRunFakeSeams {
+    # Test only (ticket 6.11): the four seams of Invoke-LiveRunPipeline on a fake spec, so that no real fact is read and no real hook starts. -Spec is a hashtable or an object from JSON
+    # (the file of -IdleFakePath); $null is "everything idle, no input event, no lock". Returns a hashtable to splat: IdleFacts, IdleConfig, InputWatch, Lock.
+    #   config      the section of the machine (default: 30 minutes, process `list`, MediaStation); an explicit $null is a missing config.
+    #   decisions   the facts of the i-th decision (0 is the one before the first invocation); a missing entry is idle. The names are those of Get-IdleFacts (InputIdleS, NotificationState,
+    #               XInput, DisplayRequired, Processes, StreamSession, LockState); `inputReadAfterEndS` (default 60, $null for no InputReadAt) sets InputReadAt in the phase between-items to
+    #               the end of the invocation before plus that many seconds; `throw` makes the seam throw with that text.
+    #   input       input[k] is the list of events { kind; flags } that the watch sees during the k-th invocation that starts (counted from 0).
+    #   watchFails  the numbers k of the invocations whose watch cannot start.
+    #   lock        { path; log; refuse; throws }: Acquire makes the file `path` (CreateNew; $false when it exists or `refuse`; throws with `throws`) and adds `acquire` (or `acquire-refused`) to
+    #               `log`; Release deletes the file and adds `release`. With no `lock` the pipeline keeps its default (no lock).
+    param($Spec = $null)
+    $config = [pscustomobject]@{ InputIdleMinutes = 30; Process = 'list'; Processes = [string[]]@('MediaStation'); StreamHost = $null }
+    if (Test-FakeHasKey $Spec 'config') {
+        $given = Get-LiveRunPropertyValue -Object $Spec -Name 'config'
+        if ($null -eq $given) { $config = $null }
+        else {
+            $names = Get-LiveRunPropertyValue -Object $given -Name 'Processes'
+            $config = [pscustomobject]@{ InputIdleMinutes = (Get-LiveRunPropertyValue -Object $given -Name 'InputIdleMinutes'); Process = [string](Get-LiveRunPropertyValue -Object $given -Name 'Process')
+                Processes = $(if ($null -ne $names) { [string[]]@($names) } else { [string[]]@() }); StreamHost = (Get-LiveRunPropertyValue -Object $given -Name 'StreamHost') }
+        }
+    }
+    $decisions = New-Object System.Collections.Generic.List[object]
+    $rawDecisions = Get-LiveRunPropertyValue -Object $Spec -Name 'decisions'
+    if ($null -ne $rawDecisions) { foreach ($entry in @($rawDecisions)) { $decisions.Add($entry) } }
+    $inputs = New-Object System.Collections.Generic.List[object]
+    $rawInput = Get-LiveRunPropertyValue -Object $Spec -Name 'input'
+    if ($null -ne $rawInput) { foreach ($entry in @($rawInput)) { $inputs.Add([object[]]@($entry | Where-Object { $null -ne $_ })) } }
+    $rawFails = Get-LiveRunPropertyValue -Object $Spec -Name 'watchFails'
+    $watchFails = $(if ($null -ne $rawFails) { @(@($rawFails) | Where-Object { $null -ne $_ } | ForEach-Object { [int]$_ }) } else { @() })
+    $lock = $null
+    $lockSpec = Get-LiveRunPropertyValue -Object $Spec -Name 'lock'
+    if ($null -ne $lockSpec) {
+        $lock = @{ Path = [string](Get-LiveRunPropertyValue -Object $lockSpec -Name 'path'); Log = [string](Get-LiveRunPropertyValue -Object $lockSpec -Name 'log')
+            Refuse = [bool](Get-LiveRunPropertyValue -Object $lockSpec -Name 'refuse'); Throws = [bool](Get-LiveRunPropertyValue -Object $lockSpec -Name 'throws') }
+    }
+    $script:LiveRunFakeSeam = @{ Decisions = $decisions; Input = $inputs; WatchFails = $watchFails; Started = -1; Current = -1; Lock = $lock }
+
+    $facts = {
+        param($Context)
+        $state = $script:LiveRunFakeSeam
+        $given = $null
+        if ($Context.Index -lt $state.Decisions.Count) { $given = $state.Decisions[$Context.Index] }
+        if (Test-FakeHasKey $given 'throw') { throw [string](Get-LiveRunPropertyValue -Object $given -Name 'throw') }
+        $slots = New-Object System.Collections.Generic.List[object]
+        foreach ($slot in 1..4) { $slots.Add([object[]]@(-1)) }
+        $idle = [ordered]@{ InputIdleS = 4000; InputReadAt = [DateTimeOffset]::UtcNow; NotificationState = 5; XInput = $slots; DisplayRequired = $false; Processes = [string[]]@('explorer'); StreamSession = $null; LockState = 'free' }
+        $afterEnd = 60
+        if (Test-FakeHasKey $given 'inputReadAfterEndS') { $afterEnd = Get-LiveRunPropertyValue -Object $given -Name 'inputReadAfterEndS' }
+        if ($Context.Phase -ceq 'between-items') {
+            $ended = ConvertTo-LiveRunInstant -Value $Context.PreviousEndedAt
+            $idle['InputReadAt'] = $(if ($null -ne $afterEnd -and $null -ne $ended) { [DateTimeOffset]::new($ended).AddSeconds([double]$afterEnd) } else { $null })
+        }
+        foreach ($name in @(Get-FakeKeys $given)) {
+            if (@('throw', 'inputReadAfterEndS') -contains $name) { continue }
+            $value = Get-LiveRunPropertyValue -Object $given -Name $name
+            if ($name -ceq 'XInput' -and $null -ne $value) {
+                $list = New-Object System.Collections.Generic.List[object]
+                foreach ($slot in @($value)) { $list.Add([object[]]@($slot)) }
+                $value = $list
+            }
+            elseif ($name -ceq 'Processes' -and $null -ne $value) { $value = [string[]]@($value) }
+            $idle[$name] = $value
+        }
+        return $idle
+    }
+    $watch = @{
+        Start = {
+            param([string]$Key)
+            $state = $script:LiveRunFakeSeam
+            $state.Started++
+            if ($state.WatchFails -contains $state.Started) { throw 'the fake hook cannot start' }
+            $state.Current = $state.Started
+        }
+        Stop = {
+            param([string]$Key)
+            $state = $script:LiveRunFakeSeam
+            $events = New-Object System.Collections.Generic.List[object]
+            if ($state.Current -ge 0 -and $state.Current -lt $state.Input.Count) {
+                foreach ($raw in @($state.Input[$state.Current])) { $events.Add((ConvertTo-LiveRunInputEvent -Kind ([string](Get-LiveRunPropertyValue -Object $raw -Name 'kind')) -Flags (Get-LiveRunPropertyValue -Object $raw -Name 'flags'))) }
+            }
+            $state.Current = -1
+            return $events.ToArray()
+        }
+    }
+    $lockSeam = $null
+    if ($null -ne $lock) {
+        $lockSeam = @{
+            Acquire = {
+                $held = $script:LiveRunFakeSeam.Lock
+                if ($held.Throws) { throw 'the fake lock cannot be taken' }
+                if ($held.Refuse) { Add-FakeLockLog -Path $held.Log -Text 'acquire-refused'; return $false }
+                try { $stream = [System.IO.File]::Open($held.Path, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None); $stream.Dispose() }
+                catch { Add-FakeLockLog -Path $held.Log -Text 'acquire-refused'; return $false }
+                Add-FakeLockLog -Path $held.Log -Text 'acquire'
+                return $true
+            }
+            Release = {
+                $held = $script:LiveRunFakeSeam.Lock
+                Remove-Item -LiteralPath $held.Path -Force -ErrorAction SilentlyContinue
+                Add-FakeLockLog -Path $held.Log -Text 'release'
+            }
+        }
+    }
+    return @{ IdleFacts = $facts; IdleConfig = $config; InputWatch = $watch; Lock = $lockSeam }
+}
+
+function Read-LiveRunFakeSeams {
+    # Test only: the seams of -IdleFakePath (the JSON of New-LiveRunFakeSeams); an empty path is the default seams (everything idle, no input event, no lock).
+    param([string]$Path = '')
+    if ($Path.Length -eq 0) { return (New-LiveRunFakeSeams) }
+    return (New-LiveRunFakeSeams -Spec ([System.IO.File]::ReadAllText($Path) | ConvertFrom-Json))
 }
 
 # --- -SelfTest ---
@@ -534,13 +686,19 @@ function New-PipelineMap {
 
 function Invoke-PipelineChild {
     # -TestPipeline as a child on a fake map, with its own report folder in the temp folder (-ReportRoot overrides it). Returns Child, ReportRoot, Reports (the run folders it made).
-    param([string]$Temp, [string]$Name, [object[]]$Items, [string]$Trigger = 'epic', [string]$Scope = 'epic-fake', [string]$ReportRoot = '')
+    param([string]$Temp, [string]$Name, [object[]]$Items, [string]$Trigger = 'epic', [string]$Scope = 'epic-fake', [string]$ReportRoot = '', $IdleSpec = $null)
     if ($ReportRoot -eq '') { $ReportRoot = Join-Path $Temp "reports-$Name" }
     $config = Join-Path $Temp 'pipeline-config.json'
     [System.IO.File]::WriteAllText($config, '{ "schemaVersion": 1, "extraArguments": [] }')
     $map = New-PipelineMap -Temp $Temp -Name $Name -Items $Items
     $arguments = New-Object System.Collections.Generic.List[string]
     foreach ($argument in @('-TestPipeline', '-MapPath', $map, '-ConfigPath', $config, '-Root', $Temp, '-ReportRoot', $ReportRoot)) { $arguments.Add($argument) }
+    # -IdleSpec: the fake facts, input events and lock of the child (New-LiveRunFakeSeams); with none the child uses the default fake seams (everything idle).
+    if ($null -ne $IdleSpec) {
+        $idleFile = Join-Path $Temp "$Name-idle.json"
+        [System.IO.File]::WriteAllText($idleFile, ($IdleSpec | ConvertTo-Json -Depth 8))
+        $arguments.Add('-IdleFakePath'); $arguments.Add($idleFile)
+    }
     # An empty argument is dropped by a native call in Windows PowerShell 5.1, so an empty trigger or scope is not passed at all.
     if ($Trigger -ne '') { $arguments.Add('-Trigger'); $arguments.Add($Trigger) }
     if ($Scope -ne '') { $arguments.Add('-Scope'); $arguments.Add($Scope) }
@@ -551,7 +709,9 @@ function Invoke-PipelineChild {
 function Get-PipelineProblems {
     # What is wrong with the run of a child (an empty list when all is well): the exit code, the last line, report.json (read like a Lead reads it) and run.jsonl.
     # -Reasons: id -> the expected `reason` of an item (an item not in it has no reason check, except that `pass` has none).
-    param($Run, [string]$Verdict, [hashtable]$Results, [hashtable]$Reasons = @{})
+    # -StoppedIds (ticket 6.11): the items that the run stopped; their evidence says that the invocation did not run or saw real input, instead of holding a STEP line. -InvocationEvents: the number of
+    # `invocation` events that run.jsonl must have (-1: at least one when there is an item, as for a run that never stops).
+    param($Run, [string]$Verdict, [hashtable]$Results, [hashtable]$Reasons = @{}, [string[]]$StoppedIds = @(), [int]$InvocationEvents = -1)
     $problems = New-Object System.Collections.Generic.List[string]
     $expectedCode = Get-LiveRunExitCode -Verdict $Verdict
     $lines = @($Run.Child.Lines)
@@ -596,7 +756,10 @@ function Get-PipelineProblems {
         if (($Results[$id] -ceq 'pass') -and $null -ne $found[0].reason) { $problems.Add("item $id has a reason with pass") }
         if ($Reasons.ContainsKey($id) -and [string]$found[0].reason -cne $Reasons[$id]) { $problems.Add("item $id has the reason [$($found[0].reason)], expected $($Reasons[$id])") }
         if ($found[0].mapStatus -cne 'live-only') { $problems.Add("item $id has the mapStatus [$($found[0].mapStatus)], expected live-only") }
-        if ([string]$found[0].evidence -cnotmatch 'STEP ') { $problems.Add("item $id has no STEP line in its evidence [$($found[0].evidence)]") }
+        if ($StoppedIds -contains $id) {
+            if ([string]$found[0].evidence -cnotmatch '(not run, the run stopped|real input during the invocation) \(') { $problems.Add("item $id has no stop evidence [$($found[0].evidence)]") }
+        }
+        elseif ([string]$found[0].evidence -cnotmatch 'STEP ') { $problems.Add("item $id has no STEP line in its evidence [$($found[0].evidence)]") }
     }
     $eventsPath = Join-Path $runDir 'run.jsonl'
     if (-not (Test-Path -LiteralPath $eventsPath -PathType Leaf)) { $problems.Add('run.jsonl does not exist'); return $problems.ToArray() }
@@ -615,7 +778,8 @@ function Get-PipelineProblems {
     elseif ([string]$events[$events.Count - 1].report -cne $reportPath) { $problems.Add("the end event has the report [$($events[$events.Count - 1].report)], expected $reportPath") }
     # Each invocation event names its key and script and keeps the lines the check printed (here each fake check prints STEP lines).
     $invocations = @($events | Where-Object { $_.event -ceq 'invocation' })
-    if ($Results.Count -gt 0 -and $invocations.Count -lt 1) { $problems.Add('run.jsonl has no invocation event') }
+    if ($InvocationEvents -ge 0) { if ($invocations.Count -ne $InvocationEvents) { $problems.Add("run.jsonl has $($invocations.Count) invocation events, expected $InvocationEvents") } }
+    elseif ($Results.Count -gt 0 -and $invocations.Count -lt 1) { $problems.Add('run.jsonl has no invocation event') }
     foreach ($invocation in $invocations) {
         if ([string]::IsNullOrEmpty([string]$invocation.key) -or [string]::IsNullOrEmpty([string]$invocation.script) -or $null -eq $invocation.PSObject.Properties['lines'] -or @(@($invocation.lines) | Where-Object { [string]$_ -cmatch '^STEP ' }).Count -eq 0) {
             $problems.Add("an invocation event has no key, script or STEP lines: $($invocation | ConvertTo-Json -Compress)")
@@ -922,7 +1086,8 @@ function Invoke-ProcessCases {
         $seamMachine = [pscustomobject]@{ computerName = 'FAKE-PC'; board = 'FAKE-BOARD'; model = 'FAKE-MODEL' }
         $seamSha = '0123456789abcdef0123456789abcdef01234567'
         $seamInvoker = { param([string]$ScriptPath, [string[]]$Arguments) throw 'cannot start the check' }
-        $seamOut = @(Invoke-LiveRunPipeline -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -ExtraArguments @() -Root $Temp -ReportRoot $seamRoot -Trigger 'epic' -Scope 'epic-fake' -Invoker $seamInvoker -Clock $seamClock -Machine $seamMachine -Sha $seamSha 6>&1 2>$null)
+        $defaultSeams = New-LiveRunFakeSeams
+        $seamOut = @(Invoke-LiveRunPipeline -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -ExtraArguments @() -Root $Temp -ReportRoot $seamRoot -Trigger 'epic' -Scope 'epic-fake' -Invoker $seamInvoker -Clock $seamClock -Machine $seamMachine -Sha $seamSha @defaultSeams 6>&1 2>$null)
         $seamCode = @($seamOut | Where-Object { $_ -is [int] } | Select-Object -Last 1)
         $seamLines = @($seamOut | Where-Object { $_ -isnot [int] } | ForEach-Object { [string]$_ })
         $seamWrong = New-Object System.Collections.Generic.List[string]
@@ -956,7 +1121,7 @@ function Invoke-ProcessCases {
         $savedConsoleError = [Console]::Error
         $caughtError = New-Object System.IO.StringWriter
         [Console]::SetError($caughtError)
-        try { $lateOut = @(Invoke-LiveRunPipeline -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -ExtraArguments @() -Root $Temp -ReportRoot $lateRoot -Trigger 'probe' -Invoker $lateInvoker -Machine $seamMachine -Sha $null 6>&1) }
+        try { $lateOut = @(Invoke-LiveRunPipeline -Items @((New-FakeItem 'check-fake-b#1' -Run $b)) -ExtraArguments @() -Root $Temp -ReportRoot $lateRoot -Trigger 'probe' -Invoker $lateInvoker -Machine $seamMachine -Sha $null @defaultSeams 6>&1) }
         finally { [Console]::SetError($savedConsoleError) }
         $lateCode = @($lateOut | Where-Object { $_ -is [int] } | Select-Object -Last 1)
         $lateLines = @($lateOut | Where-Object { $_ -isnot [int] } | ForEach-Object { [string]$_ })
@@ -972,14 +1137,473 @@ function Invoke-ProcessCases {
             if ($lateEvents.Count -lt 2 -or $lateEvents[$lateEvents.Count - 1].event -cne 'error' -or ([string]$lateEvents[$lateEvents.Count - 1].message).Length -eq 0) { $lateWrong.Add("run.jsonl does not end with an error event: [$(($lateEvents | ForEach-Object { $_.event }) -join ',')]") }
         }
         Add-LiveRunCase 'pipeline-late-failure-writes-an-error-event' ($lateWrong.Count -eq 0) ($lateWrong -join "`n")
+
+        # The idle check (ticket 6.11) in the child process with -TestPipeline -IdleFakePath: fake checks, a fake lock that is a file in the temp folder with a log. The hook has no test that runs
+        # without a desktop (a real run of it is a desktop case, entry 14): this self-test only compiles its type and looks at its members; it never calls Start.
+        $hookProblems = New-Object System.Collections.Generic.List[string]
+        $hookType = Get-LiveRunInputHookType
+        $hookMethods = @($hookType.GetMethods() | ForEach-Object { $_.Name })
+        foreach ($method in @('Start', 'Stop', 'Peek')) { if ($hookMethods -cnotcontains $method) { $hookProblems.Add("the hook type has no $method") } }
+        if ($hookType.FullName -cne 'MediaStationLiveRun.InputHook' -or $null -eq $hookType.GetProperty('Dropped')) { $hookProblems.Add("the hook type is [$($hookType.FullName)]") }
+        $watchSeam = New-LiveRunInputHookWatch
+        foreach ($member in @('Start', 'Stop', 'Peek')) { if ($watchSeam[$member] -isnot [scriptblock]) { $hookProblems.Add("the watch has no script block $member") } }
+        if ($null -eq (New-LiveRunIdleFactsReader -LockPath (Join-Path $Temp 'reader.lock')) -or (New-LiveRunIdleFactsReader) -isnot [scriptblock]) { $hookProblems.Add('the facts reader is not a script block') }
+        Add-LiveRunCase 'input-hook-type-compiles' ($hookProblems.Count -eq 0) ($hookProblems -join '; ')
+
+        $idleItems = @((New-FakeItem 'check-fake-a#1' -Run $a), (New-FakeItem 'check-fake-b#1' -Run $b))
+        $idleLockOf = { param([string]$Name) return @{ path = (Join-Path $Temp "$Name-fake.lock"); log = (Join-Path $Temp "$Name-lock-log.txt") } }
+        $idleProblemsOf = {
+            # The checks that the process of a case ran (the fake counter), the lock log and the idleVerdict events of its run.json.
+            param([string]$Name, $Run, [string]$Verdict, [hashtable]$Results, [hashtable]$Reasons, [string[]]$StoppedIds, [int]$InvocationEvents, [string[]]$ExpectedCalls, [string[]]$ExpectedLockLog)
+            $problems = New-Object System.Collections.Generic.List[string]
+            foreach ($problem in @(Get-PipelineProblems -Run $Run -Verdict $Verdict -Results $Results -Reasons $Reasons -StoppedIds $StoppedIds -InvocationEvents $InvocationEvents)) { $problems.Add($problem) }
+            $calls = @(Read-FakeCount -Path $counter)
+            if (($calls -join ',') -cne ($ExpectedCalls -join ',')) { $problems.Add("checks that ran [$($calls -join ',')], expected [$($ExpectedCalls -join ',')]") }
+            $lockLogPath = Join-Path $Temp "$Name-lock-log.txt"
+            $lockLog = $(if (Test-Path -LiteralPath $lockLogPath) { @(Get-Content -LiteralPath $lockLogPath) } else { @() })
+            if (($lockLog -join ',') -cne ($ExpectedLockLog -join ',')) { $problems.Add("lock log [$($lockLog -join ',')], expected [$($ExpectedLockLog -join ',')]") }
+            if (Test-Path -LiteralPath (Join-Path $Temp "$Name-fake.lock")) { $problems.Add('the fake lock file still exists') }
+            return $problems.ToArray()
+        }
+        $idleEventsOf = {
+            param($Run)
+            $last = [string]$Run.Child.Lines[-1]
+            $match = [regex]::Match($last, '^LIVE-RUN (?:green|red|could-not-run) (.+)$')
+            if (-not $match.Success) { return @() }
+            return @([System.IO.File]::ReadAllLines((Join-Path (Split-Path -Parent $match.Groups[1].Value) 'run.jsonl')) | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json })
+        }
+
+        Remove-Item -LiteralPath $counter -Force -ErrorAction SilentlyContinue
+        $name = 'pipeline-busy-before-first-item'
+        $run = Invoke-PipelineChild -Temp $Temp -Name $name -Items $idleItems -IdleSpec @{ decisions = @(@{ DisplayRequired = $true }); lock = (& $idleLockOf $name) }
+        $problems = @(& $idleProblemsOf $name $run 'could-not-run' @{ 'check-fake-a#1' = 'could-not-run'; 'check-fake-b#1' = 'could-not-run' } @{ 'check-fake-a#1' = 'busy'; 'check-fake-b#1' = 'busy' } @('check-fake-a#1', 'check-fake-b#1') 0 @() @())
+        $idleEvents = @(& $idleEventsOf $run | Where-Object { $_.event -ceq 'idleVerdict' })
+        if ($idleEvents.Count -ne 1 -or $idleEvents[0].phase -cne 'before-first-item' -or $idleEvents[0].idle -ne $false) { $problems += "idleVerdict events in run.jsonl: $($idleEvents.Count)" }
+        Add-LiveRunCase $name ($problems.Count -eq 0) (($problems -join "`n") + "`nlines [$($run.Child.Lines -join ' | ')]")
+
+        Remove-Item -LiteralPath $counter -Force -ErrorAction SilentlyContinue
+        $name = 'pipeline-busy-between-items'
+        $run = Invoke-PipelineChild -Temp $Temp -Name $name -Items $idleItems -IdleSpec @{ decisions = @($null, @{ DisplayRequired = $true }); lock = (& $idleLockOf $name) }
+        $problems = @(& $idleProblemsOf $name $run 'could-not-run' @{ 'check-fake-a#1' = 'pass'; 'check-fake-b#1' = 'could-not-run' } @{ 'check-fake-b#1' = 'busy' } @('check-fake-b#1') 1 @('check-fake-a') @('acquire', 'release'))
+        $idleEvents = @(& $idleEventsOf $run | Where-Object { $_.event -ceq 'idleVerdict' })
+        if (($idleEvents | ForEach-Object { $_.phase }) -join ',' -cne 'before-first-item,during-item,between-items') { $problems += "idleVerdict phases [$((($idleEvents | ForEach-Object { $_.phase }) -join ','))]" }
+        Add-LiveRunCase $name ($problems.Count -eq 0) (($problems -join "`n") + "`nlines [$($run.Child.Lines -join ' | ')]")
+
+        Remove-Item -LiteralPath $counter -Force -ErrorAction SilentlyContinue
+        $name = 'pipeline-real-input-during-item'
+        $run = Invoke-PipelineChild -Temp $Temp -Name $name -Items $idleItems -IdleSpec @{ input = @(, @(@{ kind = 'keyboard'; flags = 0 })); lock = (& $idleLockOf $name) }
+        $problems = @(& $idleProblemsOf $name $run 'could-not-run' @{ 'check-fake-a#1' = 'could-not-run'; 'check-fake-b#1' = 'could-not-run' } @{ 'check-fake-a#1' = 'user-returned'; 'check-fake-b#1' = 'user-returned' } @('check-fake-a#1', 'check-fake-b#1') 1 @('check-fake-a') @('acquire', 'release'))
+        $idleEvents = @(& $idleEventsOf $run | Where-Object { $_.event -ceq 'idleVerdict' -and $_.phase -ceq 'during-item' })
+        if ($idleEvents.Count -ne 1 -or $idleEvents[0].reason -cne 'user-returned' -or $idleEvents[0].realInput -ne 1) { $problems += "during-item events in run.jsonl: $($idleEvents.Count)" }
+        Add-LiveRunCase $name ($problems.Count -eq 0) (($problems -join "`n") + "`nlines [$($run.Child.Lines -join ' | ')]")
+
+        Remove-Item -LiteralPath $counter -Force -ErrorAction SilentlyContinue
+        $name = 'pipeline-injected-input-during-item'
+        $run = Invoke-PipelineChild -Temp $Temp -Name $name -Items $idleItems -IdleSpec @{ input = @(, @(@{ kind = 'keyboard'; flags = 16 }, @{ kind = 'mouse'; flags = 1 })); lock = (& $idleLockOf $name) }
+        $problems = @(& $idleProblemsOf $name $run 'green' @{ 'check-fake-a#1' = 'pass'; 'check-fake-b#1' = 'pass' } @{} @() 2 @('check-fake-a', 'check-fake-b') @('acquire', 'release'))
+        $idleEvents = @(& $idleEventsOf $run | Where-Object { $_.event -ceq 'idleVerdict' -and $_.phase -ceq 'during-item' })
+        if ($idleEvents.Count -ne 2 -or $idleEvents[0].injectedInput -ne 2 -or $idleEvents[0].realInput -ne 0) { $problems += "during-item events in run.jsonl: $($idleEvents.Count)" }
+        Add-LiveRunCase $name ($problems.Count -eq 0) (($problems -join "`n") + "`nlines [$($run.Child.Lines -join ' | ')]")
     }
     finally { $env:LIVE_RUN_FAKE_COUNT = $savedCount }
+}
+
+function Add-IdleCase {
+    # One case of the idle part: -Body returns the list of problems (an empty list is a pass); an exception of the body is a problem, never the end of the self-test.
+    param([string]$Name, [scriptblock]$Body)
+    $problems = @()
+    try { $problems = @(& $Body) }
+    catch { $problems = @("exception: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber): $($_.InvocationInfo.Line.Trim())") }
+    Add-LiveRunCase $Name ($problems.Count -eq 0) ($problems -join '; ')
+}
+
+function Invoke-FakePipeline {
+    # Invoke-LiveRunPipeline in this process on the fake seams of -Spec (a hashtable, see New-LiveRunFakeSeams), a fake clock that steps 1 s, a fake invoker that counts its calls and prints
+    # -Lines (by file name of the script; default `STEP 1 PASS`), and a fake lock (a file and a log in -Temp). -Drop names the seams that are left out. Returns Code, Lines, Err, Events, Report,
+    # ById (item id -> `result reason`), Calls (the file names of the scripts that were started), LockLog, LockExists and RunDir.
+    param([string]$Temp, [string]$Name, [object[]]$Items, $Spec = @{}, [hashtable]$Lines = @{}, [scriptblock]$Invoker = $null, [string[]]$Drop = @())
+    $reportRoot = Join-Path $Temp "reports-$Name"
+    $lockPath = Join-Path $Temp "$Name-fake.lock"
+    $lockLog = Join-Path $Temp "$Name-lock-log.txt"
+    $full = @{}
+    foreach ($key in @(Get-FakeKeys $Spec)) { $full[$key] = Get-LiveRunPropertyValue -Object $Spec -Name $key }
+    $lockSpec = @{ path = $lockPath; log = $lockLog; refuse = $false; throws = $false }
+    if ($full.ContainsKey('lock')) { foreach ($key in @(Get-FakeKeys $full['lock'])) { $lockSpec[$key] = Get-LiveRunPropertyValue -Object $full['lock'] -Name $key } }
+    $full['lock'] = $lockSpec
+    $seams = New-LiveRunFakeSeams -Spec $full
+    foreach ($dropped in $Drop) { [void]$seams.Remove($dropped) }
+    $script:FakeCalls = New-Object System.Collections.Generic.List[string]
+    $script:FakeLines = $Lines
+    $block = $Invoker
+    if ($null -eq $block) {
+        $block = {
+            param([string]$ScriptPath, [string[]]$Arguments)
+            $leaf = Split-Path -Leaf $ScriptPath
+            $script:FakeCalls.Add($leaf)
+            if ($script:FakeLines.ContainsKey($leaf)) { return @($script:FakeLines[$leaf]) }
+            return @('STEP 1 PASS')
+        }
+    }
+    $script:FakeNow = [datetime]::new(2026, 12, 13, 10, 15, 0, [System.DateTimeKind]::Utc)
+    $clock = { $script:FakeNow = $script:FakeNow.AddSeconds(1); return $script:FakeNow }
+    $machine = [pscustomobject]@{ computerName = 'FAKE-PC'; board = 'FAKE-BOARD'; model = 'FAKE-MODEL' }
+    $savedConsoleError = [Console]::Error
+    $caught = New-Object System.IO.StringWriter
+    [Console]::SetError($caught)
+    try { $out = @(Invoke-LiveRunPipeline -Items $Items -ExtraArguments @() -Root $Temp -ReportRoot $reportRoot -Trigger 'epic' -Scope 'epic-fake' -Invoker $block -Clock $clock -Machine $machine -Sha $null @seams 6>&1) }
+    finally { [Console]::SetError($savedConsoleError) }
+    $codes = @($out | Where-Object { $_ -is [int] })
+    $outLines = @($out | Where-Object { $_ -isnot [int] } | ForEach-Object { [string]$_ })
+    $events = @()
+    $report = $null
+    $runDir = ''
+    $dirs = @(Get-ChildItem -LiteralPath $reportRoot -Directory -ErrorAction SilentlyContinue)
+    if ($dirs.Count -eq 1) {
+        $runDir = $dirs[0].FullName
+        $events = @([System.IO.File]::ReadAllLines((Join-Path $runDir 'run.jsonl')) | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json })
+        $reportPath = Join-Path $runDir 'report.json'
+        if (Test-Path -LiteralPath $reportPath -PathType Leaf) { $report = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+    }
+    $byId = @{}
+    if ($null -ne $report) { foreach ($item in @($report.items)) { $byId[[string]$item.id] = ("$($item.result) $($item.reason)").Trim() } }
+    return [pscustomobject]@{
+        Code = $(if ($codes.Count -eq 1) { $codes[0] } else { -1 }); Lines = $outLines; Err = $caught.ToString(); Events = $events; Report = $report; ById = $byId; Calls = @($script:FakeCalls)
+        LockLog = $(if (Test-Path -LiteralPath $lockLog) { @(Get-Content -LiteralPath $lockLog) } else { @() }); LockExists = (Test-Path -LiteralPath $lockPath); RunDir = $runDir
+    }
+}
+
+function Get-FakeEvents {
+    param($Run, [string]$Name)
+    # A caller that counts the events wraps the call in @(): Windows PowerShell 5.1 has no `.Count` on one object of type PSCustomObject.
+    return @($Run.Events | Where-Object { $_.event -ceq $Name })
+}
+
+function Get-FakeEventNames {
+    param($Event)
+    return (@($Event.PSObject.Properties.Name) -join ',')
+}
+
+function Invoke-IdleRuleCases {
+    # The rules of idle.ps1 and the idle flow of Invoke-LiveRunPipeline (ticket 6.11) on fake facts, fake input events and a fake lock, in this process: no hook, no real fact, no child process.
+    # The temp folder is this function's own and goes in `finally`; -BreakRule runs these cases too.
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-idle-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $temp -Force)
+    try {
+        $a = 'tools/check-fake-a.ps1'
+        $b = 'tools/check-fake-b.ps1'
+        $keyA = $a
+        $keyB = $b
+        $itemA = New-FakeItem 'check-fake-a#1' -Run $a
+        $itemB = New-FakeItem 'check-fake-b#1' -Run $b
+        $two = @($itemA, $itemB)
+        $t0 = [datetime]::new(2026, 12, 13, 10, 0, 0, [System.DateTimeKind]::Utc)
+        $adFields = 'phase,next,idle,result,reason,reasons,inputIdleS,notificationState,xinput,displayRequired,processes,thresholdS,error'
+
+        Add-IdleCase 'input-event-flags' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $table = @(@('keyboard', 0x10, $true), @('keyboard', 0x12, $true), @('keyboard', 0x00, $false), @('keyboard', 0x01, $false),
+                @('mouse', 0x01, $true), @('mouse', 0x03, $true), @('mouse', 0x00, $false), @('mouse', 0x10, $false), @('joystick', 0x10, $false), @('joystick', 0x01, $false))
+            foreach ($row in $table) {
+                $e = ConvertTo-LiveRunInputEvent -Kind $row[0] -Flags $row[1]
+                if ($e.Injected -isnot [bool] -or $e.Injected -ne $row[2]) { $p.Add("$($row[0]) flags $($row[1]) gave injected [$($e.Injected)], expected $($row[2])") }
+            }
+            if ((ConvertTo-LiveRunInputEvent -Kind 'keyboard').Injected -ne $false) { $p.Add('no flags is not real') }
+            if ((ConvertTo-LiveRunInputEvent -Kind 'mouse' -Flags 'x').Injected -ne $false) { $p.Add('flags that cannot be read are not real') }
+            if ((ConvertTo-LiveRunInputEvent -Kind '' -Flags 0x11).Injected -ne $false) { $p.Add('an empty kind is not real') }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'input-verdict-real-and-injected' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $ev = { param([string]$Kind, $Flags) return (ConvertTo-LiveRunInputEvent -Kind $Kind -Flags $Flags) }
+            $onlyInjected = Get-LiveRunInputVerdict -Events @((& $ev 'keyboard' 0x10), (& $ev 'mouse' 0x01))
+            if ($onlyInjected.RealInput -or $onlyInjected.Real -ne 0 -or $onlyInjected.Injected -ne 2 -or $null -ne $onlyInjected.First) { $p.Add("only injected: real [$($onlyInjected.RealInput)] $($onlyInjected.Real), injected $($onlyInjected.Injected)") }
+            $mixed = Get-LiveRunInputVerdict -Events @((& $ev 'keyboard' 0x10), (& $ev 'keyboard' 0), (& $ev 'mouse' 0))
+            if (-not $mixed.RealInput -or $mixed.Real -ne 2 -or $mixed.Injected -ne 1 -or $mixed.First.Kind -cne 'keyboard' -or $mixed.First.Flags -ne 0) { $p.Add("mixed: real [$($mixed.RealInput)] $($mixed.Real), injected $($mixed.Injected), first $($mixed.First.Kind)") }
+            $none = Get-LiveRunInputVerdict -Events @()
+            if ($none.RealInput -or $none.Real -ne 0 -or $none.Injected -ne 0) { $p.Add('no event is real input') }
+            $unknown = Get-LiveRunInputVerdict -Events @([pscustomobject]@{ Kind = 'keyboard'; Flags = 0x10 }, [pscustomobject]@{ Kind = 'mouse'; Injected = 'yes' }, $null)
+            if (-not $unknown.RealInput -or $unknown.Real -ne 3) { $p.Add("an event with no bool flag is not real: $($unknown.Real)") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-between-threshold-since-end' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $at = { param([double]$Seconds) return [DateTimeOffset]::new($t0).AddSeconds($Seconds) }
+            $expected = @(@(60, 60), @(60.9, 60), @(0, 0), @(-5, 0), @(1, 1), @(3600, 3600))
+            foreach ($row in $expected) {
+                $got = Get-LiveRunBetweenThreshold -InputReadAt (& $at $row[0]) -PreviousEndedAt $t0
+                if ($got -ne $row[1]) { $p.Add("read at end + $($row[0]) s gave $got, expected $($row[1])") }
+            }
+            if ((Get-LiveRunBetweenThreshold -InputReadAt $null -PreviousEndedAt $t0) -ne 0 -or (Get-LiveRunBetweenThreshold -InputReadAt (& $at 60) -PreviousEndedAt $null) -ne 0) { $p.Add('a missing time is not 0') }
+            $seams = New-LiveRunFakeSeams -Spec @{ decisions = @($null, @{ InputIdleS = 70 }, @{ InputIdleS = 50 }, @{ inputReadAfterEndS = $null }, @{ InputIdleS = 70; LockState = 'held' }) }
+            $decide = { param([int]$Index, [string]$Phase = 'between-items') return (Invoke-LiveRunIdleDecision -Facts $seams.IdleFacts -Config $seams.IdleConfig -Phase $Phase -PreviousEndedAt $t0 -Next $keyB -Index $Index) }
+            $since = & $decide 1
+            if (-not $since.Idle -or $since.Data.thresholdS -ne 60) { $p.Add("70 s of idle after 60 s: idle [$($since.Idle)], threshold [$($since.Data.thresholdS)], reasons [$($since.Verdict.reasons -join ',')]") }
+            $after = & $decide 2
+            if ($after.Idle -or $after.Verdict.reasons -cnotcontains 'input' -or $after.Data.thresholdS -ne 60) { $p.Add("50 s of idle after 60 s: idle [$($after.Idle)], reasons [$($after.Verdict.reasons -join ',')]") }
+            $unreadable = & $decide 3
+            if ($unreadable.Idle -or $unreadable.Verdict.reasons -cnotcontains 'input:unreadable' -or $unreadable.Data.thresholdS -ne 0) { $p.Add("no InputReadAt: reasons [$($unreadable.Verdict.reasons -join ',')], threshold [$($unreadable.Data.thresholdS)]") }
+            $held = & $decide 4
+            if (-not $held.Idle) { $p.Add("the lock signal counted between items: reasons [$($held.Verdict.reasons -join ',')]") }
+            $first = & $decide 4 'before-first-item'
+            if ($first.Idle -or $first.Verdict.reasons -cnotcontains 'lock' -or $first.Data.thresholdS -ne 1800) { $p.Add("before the first item: idle [$($first.Idle)], reasons [$($first.Verdict.reasons -join ',')], threshold [$($first.Data.thresholdS)]") }
+            $run = Invoke-FakePipeline -Temp $temp -Name 'threshold' -Items $two -Spec @{ decisions = @($null, @{ InputIdleS = 70; inputReadAfterEndS = 60 }) }
+            if ($run.Calls.Count -ne 2 -or $run.Code -ne 0) { $p.Add("pipeline: calls [$($run.Calls -join ',')], exit $($run.Code), 70 s of idle 60 s after the end must let the second invocation run") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-decision-error-is-busy' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $throwing = { param($Context) throw 'cannot read the facts' }
+            $d = Invoke-LiveRunIdleDecision -Facts $throwing -Config $null -Phase 'before-first-item' -Next $keyA
+            if ($d.Idle -or $d.Result -cne 'busy' -or $d.Reason -cne 'busy' -or $d.Verdict.reasons -cnotcontains 'idle-check:error' -or $d.Data.error -cne 'cannot read the facts') { $p.Add("a seam that throws: idle [$($d.Idle)] $($d.Result) $($d.Reason) [$($d.Verdict.reasons -join ',')] error [$($d.Data.error)]") }
+            $between = Invoke-LiveRunIdleDecision -Facts $throwing -Config $null -Phase 'between-items' -PreviousEndedAt $t0 -Next $keyB -Index 1
+            if ($between.Idle -or $between.Data.phase -cne 'between-items' -or $between.Verdict.reasons -cnotcontains 'idle-check:error') { $p.Add('a seam that throws between items is not busy') }
+            $seams = New-LiveRunFakeSeams -Spec @{ config = $null }
+            $noConfig = Invoke-LiveRunIdleDecision -Facts $seams.IdleFacts -Config $seams.IdleConfig -Phase 'before-first-item' -Next $keyA
+            if ($noConfig.Idle -or $noConfig.Verdict.reasons -cnotcontains 'config') { $p.Add("a missing config: idle [$($noConfig.Idle)] [$($noConfig.Verdict.reasons -join ',')]") }
+            $run = Invoke-FakePipeline -Temp $temp -Name 'decision-error' -Items $two -Spec @{ decisions = @(@{ throw = 'boom' }) }
+            $events = @(Get-FakeEvents $run 'idleVerdict')
+            if ($run.Code -ne 2 -or $run.Calls.Count -ne 0 -or $run.ById['check-fake-a#1'] -cne 'could-not-run busy' -or $events.Count -ne 1 -or [string]$events[0].error -cne 'boom' -or @($events[0].reasons) -cnotcontains 'idle-check:error') {
+                $p.Add("pipeline: exit $($run.Code), calls $($run.Calls.Count), a [$($run.ById['check-fake-a#1'])], events $($events.Count)")
+            }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-all-idle' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'all-idle' -Items $two
+            if ($run.Code -ne 0) { $p.Add("exit $($run.Code), expected 0 [$($run.Err)]") }
+            if (($run.Calls -join ',') -cne 'check-fake-a.ps1,check-fake-b.ps1') { $p.Add("calls [$($run.Calls -join ',')]") }
+            if ($run.ById['check-fake-a#1'] -cne 'pass' -or $run.ById['check-fake-b#1'] -cne 'pass') { $p.Add("results [$($run.ById.Values -join ',')]") }
+            if (($run.LockLog -join ',') -cne 'acquire,release' -or $run.LockExists) { $p.Add("lock log [$($run.LockLog -join ',')], file exists [$($run.LockExists)]") }
+            $phases = (@(Get-FakeEvents $run 'idleVerdict') | ForEach-Object { $_.phase }) -join ','
+            if ($phases -cne 'before-first-item,during-item,between-items,during-item') { $p.Add("idleVerdict phases [$phases]") }
+            $locks = @(Get-FakeEvents $run 'lock')
+            if (($locks | ForEach-Object { "$($_.action):$($_.ok)" }) -join ',' -cne 'acquire:True,release:True') { $p.Add("lock events [$(($locks | ForEach-Object { "$($_.action):$($_.ok)" }) -join ',')]") }
+            if ((@(Get-FakeEvents $run 'stop')).Count -ne 0) { $p.Add('a stop event in a run that did not stop') }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-busy-before-first-item' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'busy-first' -Items $two -Spec @{ decisions = @(@{ DisplayRequired = $true }) }
+            if ($run.Code -ne 2) { $p.Add("exit $($run.Code), expected 2") }
+            if ($run.Calls.Count -ne 0) { $p.Add("calls [$($run.Calls -join ',')], expected none") }
+            if ($run.LockLog.Count -ne 0 -or $run.LockExists) { $p.Add("the lock was taken: [$($run.LockLog -join ',')]") }
+            if ($run.ById['check-fake-a#1'] -cne 'could-not-run busy' -or $run.ById['check-fake-b#1'] -cne 'could-not-run busy') { $p.Add("results a [$($run.ById['check-fake-a#1'])] b [$($run.ById['check-fake-b#1'])]") }
+            if ($null -eq $run.Report -or $run.Report.verdict -cne 'could-not-run') { $p.Add('the verdict is not could-not-run') }
+            if ($run.Lines.Count -eq 0 -or $run.Lines[-1] -cne "LIVE-RUN could-not-run $($run.RunDir)\report.json") { $p.Add("last line [$(if ($run.Lines.Count -gt 0) { $run.Lines[-1] })]") }
+            $events = @(Get-FakeEvents $run 'idleVerdict')
+            if ($events.Count -ne 1 -or $events[0].phase -cne 'before-first-item' -or $events[0].idle -ne $false -or $events[0].displayRequired -ne $true) { $p.Add("idleVerdict events: $($events.Count)") }
+            $stop = @(Get-FakeEvents $run 'stop')
+            if ($stop.Count -ne 1 -or $stop[0].phase -cne 'before-first-item' -or $stop[0].reason -cne 'busy' -or @($stop[0].keys).Count -ne 2) { $p.Add("stop events: $($stop.Count)") }
+            if ((@(Get-FakeEvents $run 'lock')).Count -ne 0) { $p.Add('a lock event') }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-locked-before-first-item' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'locked-first' -Items $two -Spec @{ decisions = @(@{ NotificationState = 1 }) }
+            if ($run.Code -ne 2 -or $run.Calls.Count -ne 0 -or $run.LockLog.Count -ne 0) { $p.Add("exit $($run.Code), calls $($run.Calls.Count), lock log [$($run.LockLog -join ',')]") }
+            if ($run.ById['check-fake-a#1'] -cne 'could-not-run locked' -or $run.ById['check-fake-b#1'] -cne 'could-not-run locked') { $p.Add("results a [$($run.ById['check-fake-a#1'])] b [$($run.ById['check-fake-b#1'])]") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-lock-signal-before-first-item' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'lock-signal-first' -Items $two -Spec @{ decisions = @(@{ LockState = 'held' }) }
+            $events = @(Get-FakeEvents $run 'idleVerdict')
+            if ($run.Code -ne 2 -or $run.Calls.Count -ne 0 -or $run.LockLog.Count -ne 0) { $p.Add("exit $($run.Code), calls $($run.Calls.Count), lock log [$($run.LockLog -join ',')]") }
+            if ($run.ById['check-fake-a#1'] -cne 'could-not-run busy') { $p.Add("result of a [$($run.ById['check-fake-a#1'])]") }
+            if ($events.Count -ne 1 -or @($events[0].reasons) -cnotcontains 'lock') { $p.Add("the event does not name the lock: [$(@($events[0].reasons) -join ',')]") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-lock-refused' {
+            $p = New-Object System.Collections.Generic.List[string]
+            foreach ($mode in @('refuse', 'throws')) {
+                $run = Invoke-FakePipeline -Temp $temp -Name "lock-$mode" -Items $two -Spec @{ lock = @{ $mode = $true } }
+                $locks = @(Get-FakeEvents $run 'lock')
+                if ($run.Code -ne 2 -or $run.Calls.Count -ne 0) { $p.Add("${mode}: exit $($run.Code), calls $($run.Calls.Count) [$($run.Err)]") }
+                if ($run.ById['check-fake-a#1'] -cne 'could-not-run busy' -or $run.ById['check-fake-b#1'] -cne 'could-not-run busy') { $p.Add("${mode}: results a [$($run.ById['check-fake-a#1'])] b [$($run.ById['check-fake-b#1'])]") }
+                if ($locks.Count -ne 1 -or $locks[0].action -cne 'acquire' -or $locks[0].ok -ne $false) { $p.Add("${mode}: lock events $($locks.Count)") }
+                if ($mode -ceq 'throws' -and ($locks.Count -ne 1 -or [string]$locks[0].error -cnotmatch 'cannot be taken')) { $p.Add('the error of the lock seam is not in the event') }
+                if (@($run.LockLog | Where-Object { $_ -ceq 'release' }).Count -ne 0 -or $run.LockExists -or $null -eq $run.Report) { $p.Add("${mode}: released [$($run.LockLog -join ',')] or no report") }
+            }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-busy-between-items' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'busy-between' -Items $two -Spec @{ decisions = @($null, @{ DisplayRequired = $true }) }
+            if ($run.Code -ne 2) { $p.Add("exit $($run.Code), expected 2") }
+            if (($run.Calls -join ',') -cne 'check-fake-a.ps1') { $p.Add("calls [$($run.Calls -join ',')], expected only the first") }
+            if ($run.ById['check-fake-a#1'] -cne 'pass' -or $run.ById['check-fake-b#1'] -cne 'could-not-run busy') { $p.Add("results a [$($run.ById['check-fake-a#1'])] b [$($run.ById['check-fake-b#1'])]") }
+            if (($run.LockLog -join ',') -cne 'acquire,release' -or $run.LockExists) { $p.Add("lock log [$($run.LockLog -join ',')]") }
+            $stop = @(Get-FakeEvents $run 'stop')
+            if ($stop.Count -ne 1 -or $stop[0].phase -cne 'between-items' -or @($stop[0].keys).Count -ne 1 -or @($stop[0].keys)[0] -cne $keyB) { $p.Add("stop event: $($stop.Count)") }
+            $red = Invoke-FakePipeline -Temp $temp -Name 'busy-between-fail' -Items $two -Spec @{ decisions = @($null, @{ DisplayRequired = $true }) } -Lines @{ 'check-fake-a.ps1' = @('STEP 1 FAIL') }
+            if ($red.Code -ne 1 -or $red.ById['check-fake-a#1'] -cne 'fail' -or $red.ById['check-fake-b#1'] -cne 'could-not-run busy') { $p.Add("with a fail in the first: exit $($red.Code), a [$($red.ById['check-fake-a#1'])]") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-locked-between-items' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'locked-between' -Items $two -Spec @{ decisions = @($null, @{ NotificationState = 1 }) }
+            if ($run.Code -ne 2 -or ($run.Calls -join ',') -cne 'check-fake-a.ps1' -or $run.ById['check-fake-b#1'] -cne 'could-not-run locked' -or ($run.LockLog -join ',') -cne 'acquire,release') {
+                $p.Add("exit $($run.Code), calls [$($run.Calls -join ',')], b [$($run.ById['check-fake-b#1'])], lock [$($run.LockLog -join ',')]")
+            }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-lock-signal-skipped-between-items' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'lock-between' -Items $two -Spec @{ decisions = @($null, @{ LockState = 'held' }) }
+            if ($run.Code -ne 0 -or $run.Calls.Count -ne 2 -or $run.ById['check-fake-b#1'] -cne 'pass') { $p.Add("exit $($run.Code), calls [$($run.Calls -join ',')], b [$($run.ById['check-fake-b#1'])]") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-input-after-end-is-busy' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $cases = @(
+                @('after-end', @{ InputIdleS = 50; inputReadAfterEndS = 60 }, 'input', 60),
+                @('no-read-time', @{ inputReadAfterEndS = $null }, 'input:unreadable', 0),
+                @('read-before-end', @{ inputReadAfterEndS = -5 }, 'input:unreadable', 0))
+            foreach ($case in $cases) {
+                $run = Invoke-FakePipeline -Temp $temp -Name "input-$($case[0])" -Items $two -Spec @{ decisions = @($null, $case[1]) }
+                $between = @(@(Get-FakeEvents $run 'idleVerdict') | Where-Object { $_.phase -ceq 'between-items' })
+                if ($run.Code -ne 2 -or ($run.Calls -join ',') -cne 'check-fake-a.ps1' -or $run.ById['check-fake-b#1'] -cne 'could-not-run busy') { $p.Add("$($case[0]): exit $($run.Code), calls [$($run.Calls -join ',')], b [$($run.ById['check-fake-b#1'])]") }
+                if ($between.Count -ne 1 -or @($between[0].reasons) -cnotcontains $case[2] -or $between[0].thresholdS -ne $case[3]) { $p.Add("$($case[0]): reasons [$(@($between[0].reasons) -join ',')], threshold [$($between[0].thresholdS)]") }
+            }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-real-input-during-item' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'real-input' -Items $two -Spec @{ input = @(, @(@{ kind = 'keyboard'; flags = 0 })) } -Lines @{ 'check-fake-a.ps1' = @('STEP 1 FAIL') }
+            if ($run.Code -ne 2) { $p.Add("exit $($run.Code), expected 2") }
+            if (($run.Calls -join ',') -cne 'check-fake-a.ps1') { $p.Add("calls [$($run.Calls -join ',')], expected only the first") }
+            if ($run.ById['check-fake-a#1'] -cne 'could-not-run user-returned' -or $run.ById['check-fake-b#1'] -cne 'could-not-run user-returned') { $p.Add("results a [$($run.ById['check-fake-a#1'])] b [$($run.ById['check-fake-b#1'])]") }
+            if (($run.LockLog -join ',') -cne 'acquire,release' -or $run.LockExists) { $p.Add("lock log [$($run.LockLog -join ',')]") }
+            $during = @(@(Get-FakeEvents $run 'idleVerdict') | Where-Object { $_.phase -ceq 'during-item' })
+            if ($during.Count -ne 1 -or $during[0].result -cne 'could-not-run' -or $during[0].reason -cne 'user-returned' -or $during[0].realInput -ne 1 -or $during[0].firstRealInput.kind -cne 'keyboard') { $p.Add("during-item events: $($during.Count)") }
+            $stop = @(Get-FakeEvents $run 'stop')
+            if ($stop.Count -ne 1 -or $stop[0].phase -cne 'during-item' -or $stop[0].reason -cne 'user-returned' -or @($stop[0].keys).Count -ne 1 -or @($stop[0].keys)[0] -cne $keyB) { $p.Add("stop events: $($stop.Count)") }
+            if ((@(Get-FakeEvents $run 'invocation')).Count -ne 1) { $p.Add('the first invocation has no invocation event') }
+            $report = $run.Report
+            $itemA2 = @($report.items | Where-Object { $_.id -ceq 'check-fake-a#1' })
+            if ($itemA2.Count -ne 1 -or [string]$itemA2[0].evidence -cnotmatch 'real input during the invocation') { $p.Add("evidence of a [$($itemA2[0].evidence)]") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-injected-input-during-item' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'injected-input' -Items $two -Spec @{ input = @(, @(@{ kind = 'keyboard'; flags = 0x10 }, @{ kind = 'mouse'; flags = 0x01 })) }
+            $during = @(@(Get-FakeEvents $run 'idleVerdict') | Where-Object { $_.phase -ceq 'during-item' })
+            if ($run.Code -ne 0 -or $run.Calls.Count -ne 2) { $p.Add("exit $($run.Code), calls [$($run.Calls -join ',')]") }
+            if ($run.ById['check-fake-a#1'] -cne 'pass' -or $run.ById['check-fake-b#1'] -cne 'pass') { $p.Add("results a [$($run.ById['check-fake-a#1'])] b [$($run.ById['check-fake-b#1'])]") }
+            if ($during.Count -ne 2 -or $during[0].injectedInput -ne 2 -or $during[0].realInput -ne 0 -or $during[0].idle -ne $true -or $null -ne $during[0].firstRealInput) { $p.Add("during-item events: $($during.Count), injected [$($during[0].injectedInput)], real [$($during[0].realInput)]") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-watch-cannot-start' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'watch-fails' -Items $two -Spec @{ watchFails = @(1) }
+            $during = @(@(Get-FakeEvents $run 'idleVerdict') | Where-Object { $_.phase -ceq 'during-item' })
+            if ($run.Code -ne 2 -or ($run.Calls -join ',') -cne 'check-fake-a.ps1') { $p.Add("exit $($run.Code), calls [$($run.Calls -join ',')]") }
+            if ($run.ById['check-fake-a#1'] -cne 'pass' -or $run.ById['check-fake-b#1'] -cne 'could-not-run busy') { $p.Add("results a [$($run.ById['check-fake-a#1'])] b [$($run.ById['check-fake-b#1'])]") }
+            $failed = @($during | Where-Object { $_.invocation -ceq $keyB })
+            if ($failed.Count -ne 1 -or @($failed[0].reasons) -cnotcontains 'input-hook:unreadable' -or [string]$failed[0].error -cnotmatch 'cannot start') { $p.Add("the event of the watch that cannot start: $($failed.Count)") }
+            if (($run.LockLog -join ',') -cne 'acquire,release') { $p.Add("lock log [$($run.LockLog -join ',')]") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-no-invocation-no-decision' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'no-invocation' -Items @((New-FakeItem 'check-fake-b#1' -Run $b -NeedsPerson $true)) -Spec @{ decisions = @(@{ DisplayRequired = $true }) }
+            if ($run.Code -ne 0 -or $run.Calls.Count -ne 0 -or $run.ById['check-fake-b#1'] -cne 'not-applicable needs-person') { $p.Add("exit $($run.Code), calls $($run.Calls.Count), b [$($run.ById['check-fake-b#1'])]") }
+            if ((@(Get-FakeEvents $run 'idleVerdict')).Count -ne 0 -or (@(Get-FakeEvents $run 'lock')).Count -ne 0 -or (@(Get-FakeEvents $run 'stop')).Count -ne 0 -or $run.LockLog.Count -ne 0) { $p.Add('a decision, a lock or a stop for a run with no invocation') }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-bad-run-with-busy' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'bad-run-busy' -Items @($itemA, (New-FakeItem 'check-fake-c#1' -Run 'tools/check-fake-c.ps1 $x')) -Spec @{ decisions = @(@{ DisplayRequired = $true }) }
+            if ($run.Code -ne 1 -or $run.Calls.Count -ne 0 -or $run.Report.verdict -cne 'red') { $p.Add("exit $($run.Code), calls $($run.Calls.Count)") }
+            if ($run.ById['check-fake-c#1'] -cne 'fail bad-run' -or $run.ById['check-fake-a#1'] -cne 'could-not-run busy') { $p.Add("results c [$($run.ById['check-fake-c#1'])] a [$($run.ById['check-fake-a#1'])]") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-lock-released-on-error' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $errorRoot = Join-Path $temp 'reports-lock-error'
+            $breaker = {
+                param([string]$ScriptPath, [string[]]$Arguments)
+                $dir = (@(Get-ChildItem -LiteralPath $errorRoot -Directory))[0].FullName
+                [void](New-Item -ItemType Directory -Path (Join-Path $dir 'report.json.tmp'))
+                return @('STEP 1 PASS')
+            }
+            $run = Invoke-FakePipeline -Temp $temp -Name 'lock-error' -Items @($itemA) -Invoker $breaker
+            if ($run.Code -ne 2 -or $run.Lines.Count -eq 0 -or $run.Lines[-1] -cne 'LIVE-RUN could-not-run none') { $p.Add("exit $($run.Code), last line [$(if ($run.Lines.Count -gt 0) { $run.Lines[-1] })]") }
+            if (($run.LockLog -join ',') -cne 'acquire,release' -or $run.LockExists) { $p.Add("lock log [$($run.LockLog -join ',')]") }
+            if ($run.Events.Count -eq 0 -or $run.Events[-1].event -cne 'error') { $p.Add('run.jsonl does not end with an error event') }
+            if ($null -ne $run.Report) { $p.Add('report.json exists') }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-seams-are-required' {
+            $p = New-Object System.Collections.Generic.List[string]
+            foreach ($drop in @(@('IdleFacts', 'IdleConfig', 'InputWatch', 'Lock'), @('InputWatch'), @('IdleFacts'))) {
+                $run = Invoke-FakePipeline -Temp $temp -Name "no-seam-$($drop -join '-')" -Items $two -Drop $drop
+                if ($run.Code -ne 2 -or $run.Calls.Count -ne 0 -or $run.Lines.Count -eq 0 -or $run.Lines[-1] -cne 'LIVE-RUN could-not-run none' -or $run.Err -cnotmatch '^live-run: the pipeline needs -') { $p.Add("without [$($drop -join ',')]: exit $($run.Code), calls $($run.Calls.Count), err [$($run.Err.Trim())]") }
+            }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-run-events-have-ad21-fields' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $run = Invoke-FakePipeline -Temp $temp -Name 'fields' -Items $two
+            $events = @(Get-FakeEvents $run 'idleVerdict')
+            if ($events.Count -ne 4) { $p.Add("idleVerdict events: $($events.Count), expected 4") }
+            else {
+                $head = 'ts,runId,event'
+                if ((Get-FakeEventNames $events[0]) -cne "$head,$adFields") { $p.Add("before-first-item fields [$(Get-FakeEventNames $events[0])]") }
+                if ((Get-FakeEventNames $events[2]) -cne "$head,$adFields") { $p.Add("between-items fields [$(Get-FakeEventNames $events[2])]") }
+                if ((Get-FakeEventNames $events[1]) -cne ("$head,$adFields" -replace 'phase,next', 'phase,invocation') + ',realInput,injectedInput,firstRealInput') { $p.Add("during-item fields [$(Get-FakeEventNames $events[1])]") }
+                if ($events[0].next -cne $keyA -or $events[2].next -cne $keyB -or $events[1].invocation -cne $keyA -or $events[3].invocation -cne $keyB) { $p.Add('next or invocation does not name the invocation') }
+                if ($events[0].thresholdS -ne 1800 -or $events[2].thresholdS -ne 60 -or $null -ne $events[0].error -or $events[0].idle -ne $true -or $events[0].result -cne 'idle' -or $events[0].reason -cne '') { $p.Add('a value of the first or third event is wrong') }
+                if (@($events[0].xinput).Count -ne 4 -or @($events[0].xinput | Where-Object { $_ -cne 'none' }).Count -ne 0 -or $events[0].inputIdleS -ne 4000 -or $events[0].notificationState -ne 5 -or $events[0].displayRequired -ne $false) { $p.Add('the facts of the first event are wrong') }
+            }
+            $locks = @(Get-FakeEvents $run 'lock')
+            if ($locks.Count -ne 2 -or (Get-FakeEventNames $locks[0]) -cne 'ts,runId,event,action,ok,error') { $p.Add("lock event fields [$(if ($locks.Count -gt 0) { Get-FakeEventNames $locks[0] })]") }
+            $busy = Invoke-FakePipeline -Temp $temp -Name 'fields-stop' -Items $two -Spec @{ decisions = @(@{ DisplayRequired = $true }) }
+            $stop = @(Get-FakeEvents $busy 'stop')
+            if ($stop.Count -ne 1 -or (Get-FakeEventNames $stop[0]) -cne 'ts,runId,event,phase,reason,keys') { $p.Add("stop event fields [$(if ($stop.Count -gt 0) { Get-FakeEventNames $stop[0] })]") }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'idle-facts-reader-reads-facts' {
+            # The reader on the real machine, read only: a short pad window and a lock path that does not exist. It is not the pipeline, and it writes nothing.
+            $p = New-Object System.Collections.Generic.List[string]
+            $reader = New-LiveRunIdleFactsReader -LockPath (Join-Path $temp 'reader-fake.lock')
+            $config = [pscustomobject]@{ InputIdleMinutes = 30; Process = 'list'; Processes = [string[]]@('MediaStation'); StreamHost = $null }
+            $facts = & $reader ([pscustomobject]@{ Phase = 'before-first-item'; PreviousEndedAt = $null; Index = 0; Config = $config; XInputWindowS = 0 })
+            $names = @($facts.PSObject.Properties.Name) -join ','
+            if ($names -cne 'InputIdleS,InputReadAt,NotificationState,XInput,DisplayRequired,Processes,StreamSession,LockState') { $p.Add("fact fields [$names]") }
+            if ([string]$facts.LockState -cne 'free') { $p.Add("the lock state of a path that does not exist is [$($facts.LockState)]") }
+            $p.ToArray()
+        }
+    }
+    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 function Invoke-BreakRuleCases {
     # The negative case of each rule: the child with -BreakRule runs the rule cases with that rule turned wrong; it must give exit 1 and a CASE FAIL line of the case of the rule.
     $expected = [ordered]@{ 'no-reason' = 'no-reason'; 'worst-of-list' = 'worst-of-list'; 'not-selected' = 'not-selected-in-run'; 'excluded' = 'excluded-fail-is-excluded'
-        'verdict' = 'verdict-one-could-not-run'; 'verdict-excluded' = 'verdict-not-applicable-and-excluded-are-green'; 'retention' = 'retention-selects-older-than-90-days'; 'report' = 'report-has-all-ad22-fields' }
+        'verdict' = 'verdict-one-could-not-run'; 'verdict-excluded' = 'verdict-not-applicable-and-excluded-are-green'; 'retention' = 'retention-selects-older-than-90-days'; 'report' = 'report-has-all-ad22-fields'
+        'injected' = 'input-verdict-real-and-injected'; 'between-threshold' = 'idle-between-threshold-since-end'; 'idle-before-first' = 'idle-run-busy-before-first-item'; 'idle-between' = 'idle-run-busy-between-items' }
     foreach ($rule in $expected.Keys) {
         $child = Invoke-LiveRunChild -Arguments @('-SelfTest', '-BreakRule', $rule)
         $text = $child.Lines -join "`n"
@@ -992,6 +1616,7 @@ function Invoke-LiveRunSelfTest {
     $script:caseCount = 0
     $script:caseFailed = 0
     Invoke-RuleCases
+    Invoke-IdleRuleCases
     if ($BreakRule -eq '') {
         $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-selftest-' + [Guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path $temp -Force)
@@ -1029,7 +1654,9 @@ if ($TestPipeline) {
         if ($refusal.Length -gt 0) { throw "-TestPipeline refused: $refusal" }
         $pipelineItems = @(Read-LiveRunMap -Path $MapPath)
         $pipelineExtra = @(Read-LiveRunConfig -Path $ConfigPath)
-        $pipelineCode = @(Invoke-LiveRunPipeline -Items $pipelineItems -ExtraArguments $pipelineExtra -Root $resolvedRoot -ReportRoot $resolvedReportRoot -Trigger $Trigger -Scope $Scope) | Select-Object -Last 1
+        # The idle check and the input watch never read the machine here: the seams come from -IdleFakePath (a fake spec) or are the default fake ones (everything idle, no input, no lock).
+        $pipelineSeams = Read-LiveRunFakeSeams -Path $IdleFakePath
+        $pipelineCode = @(Invoke-LiveRunPipeline -Items $pipelineItems -ExtraArguments $pipelineExtra -Root $resolvedRoot -ReportRoot $resolvedReportRoot -Trigger $Trigger -Scope $Scope @pipelineSeams) | Select-Object -Last 1
     }
     catch {
         [Console]::Error.WriteLine("live-run: $($_.Exception.Message)")
