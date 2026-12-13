@@ -195,9 +195,20 @@ export function profileHeld(dir) {
   return ids === null || ids.length > 0;
 }
 
-// Who holds `foreground.lock` (DW-213, one rule for every probe): null when the file is gone or names a dead `pid`; `'unreadable'` for
-// a file that does not parse or has no `pid` (a write in progress); else the `pid` as a string. The rule stays strict on purpose: no
-// 5 s grace for an unreadable file and no check of the start time against `startedAt` (8.11 kept the behaviour of the probes).
+// The pid in MS_FOREGROUND_LOCK_OWNER (6.12, AD-21): the live-run script sets it for the checks it runs, so a lock that names the script
+// is its own and not a reason to wait. Only a positive int32 without spaces counts (`^[1-9][0-9]{0,9}$`, at most 2147483647); any other
+// value is as good as none. The same rule is in `Get-ForegroundLockEnvOwner` of MediaStation.Checks.psm1. Read at the time of the call.
+export function lockOwnerEnv() {
+  const value = process.env.MS_FOREGROUND_LOCK_OWNER;
+  if (typeof value !== 'string' || !/^[1-9][0-9]{0,9}$/.test(value)) return 0;
+  const owner = Number(value);
+  return owner <= 2147483647 ? owner : 0;
+}
+
+// Who holds `foreground.lock` (DW-213, one rule for every probe): null when the file is gone, names a dead `pid` or names the pid in
+// MS_FOREGROUND_LOCK_OWNER (the live run, 6.12); `'unreadable'` for a file that does not parse or has no `pid` (a write in progress);
+// else the `pid` as a string. The rule stays strict on purpose: no 5 s grace for an unreadable file (it stays held, also with the
+// variable) and no check of the start time against `startedAt` (8.11 kept the behaviour of the probes).
 export function lockHolder(path = lockPath) {
   if (!existsSync(path)) return null;
   let record = null;
@@ -207,6 +218,8 @@ export function lockHolder(path = lockPath) {
     return 'unreadable';
   }
   if (!record?.pid) return 'unreadable';
+  const owner = lockOwnerEnv();
+  if (owner !== 0 && Number(record.pid) === owner) return null;
   try {
     process.kill(record.pid, 0);
     return String(record.pid);

@@ -9,9 +9,9 @@
     that runs the copy with -Action Run. Everything the run produces stays outside the repository:
 
       runner\pause-measure.ps1   the copy the task runs
-      runner\MediaStation.Checks.psm1  the shared module of tools/ that the copy imports (the lock state)
+      runner\MediaStation.Checks.psm1  the shared module of tools/ that the copy imports (the lock state, read only)
       profile\                   copy of profiles\netflix without cache directories, removed at the end of the run
-      foreground.lock            exists only while the runner needs the foreground (JSON: pid, variant, phase, startedAt)
+      foreground.lock            only read here: the live-run script (tools/live-run.ps1, AD-21) writes it; a live foreign pid in it makes this run refuse (exit 4)
       results-<label>.jsonl      one row per event; every variant that starts ends with exactly one phase=result row and every run that passes the mutex ends with a phase=end row
       snapshots\                 DOM of error screens for later fixtures, local only, scripts stripped
 
@@ -25,7 +25,7 @@
     Result rows carry no e-mail address, profile name or auth token; page text is only used to recognise the screen.
 
     Exit codes of -Action Run: 0 = every variant measured, 1 = a variant ended with an error (see its result row),
-    2 = could not run, 3 = no Netflix session, 4 = foreground.lock held by a live process or another run in progress,
+    2 = could not run, 3 = no Netflix session, 4 = foreground.lock held by a live process (the live run, not this script) or another run in progress,
     5 = profiles\netflix still in use after the wait, 6 = CDP port busy. -Action Install: 0 = registered, 7 = refused because the task is running or a run is in progress.
 
 .PARAMETER Action
@@ -354,35 +354,7 @@ function Get-CdpResult {
     return $Reply.result
 }
 
-# --- Foreground lock (its state: Get-ForegroundLockState in tools/MediaStation.Checks.psm1). ---
-
-function Enter-ForegroundLock {
-    # $true once this process holds the lock, $false when a live process does. CreateNew makes the write atomic.
-    param([string]$Path, [int]$OwnerPid, [string]$Variant, [string]$Phase)
-    $json = [ordered]@{ pid = $OwnerPid; variant = $Variant; phase = $Phase; startedAt = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress
-    for ($attempt = 0; $attempt -lt 5; $attempt++) {
-        $state = Get-ForegroundLockState -Path $Path -OwnerPid $OwnerPid
-        if ($state -eq 'held') { return $false }
-        if ($state -in @('dead', 'own')) { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue }
-        try {
-            $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read)
-            try {
-                $bytes = $Utf8.GetBytes($json)
-                $stream.Write($bytes, 0, $bytes.Length)
-            }
-            finally { $stream.Dispose() }
-            return $true
-        }
-        catch [System.IO.IOException] { Start-Sleep -Milliseconds 200 }
-    }
-    return $false
-}
-
-function Exit-ForegroundLock {
-    # Never removes a lock this process does not own.
-    param([string]$Path, [int]$OwnerPid)
-    if ((Get-ForegroundLockState -Path $Path -OwnerPid $OwnerPid) -eq 'own') { Invoke-IoRetry -Action { [System.IO.File]::Delete($Path) } }
-}
+# --- Foreground lock: only read here. Since ticket 6.12 (AD-21) the live-run script writes foreground.lock (tools/live-run/lock.ps1); its state is Get-ForegroundLockState in tools/MediaStation.Checks.psm1. ---
 
 # --- Result file. ---
 
@@ -600,18 +572,10 @@ function Wait-MediaStationGone {
 }
 
 function Enter-Foreground {
+    # The run takes the foreground only while no live process holds foreground.lock. This script only reads the lock (ticket 6.12, AD-21): the live-run script writes it.
     param([string]$Variant, [string]$Phase)
     Wait-MediaStationGone -Variant $Variant -Phase $Phase
-    if (-not (Enter-ForegroundLock -Path $LockPath -OwnerPid $PID -Variant $Variant -Phase $Phase)) { throw 'variant-stop:lock-held' }
-    Add-EventRow -Variant $Variant -EventName 'lock-acquired' -Data @{ lockPhase = $Phase }
-}
-
-function Exit-Foreground {
-    param([string]$Variant)
-    if ((Get-ForegroundLockState -Path $LockPath -OwnerPid $PID) -eq 'own') {
-        Exit-ForegroundLock -Path $LockPath -OwnerPid $PID
-        Add-EventRow -Variant $Variant -EventName 'lock-released'
-    }
+    if ((Get-ForegroundLockState -Path $LockPath -OwnerPid $PID) -eq 'held') { throw 'variant-stop:lock-held' }
 }
 
 function Update-BrowserRoot {
@@ -915,7 +879,6 @@ function Invoke-Variant {
         Start-Sleep -Seconds 3
         $minimized = Write-Sample -Variant $Variant -Stage 'minimized' -HoldStart $holdStart -Seen $seen
         Update-FirstHoldError -State $holdError -Sample $minimized -HoldStart $holdStart
-        Exit-Foreground -Variant $Variant
 
         # The hold: samples only, the window stays untouched.
         $due = $holdStart.AddMinutes($HoldMinutes)
@@ -981,7 +944,6 @@ function Invoke-Variant {
             catch { Add-EventRow -Variant $Variant -EventName 'snapshot-failed' -Data @{ screen = $finalScreen; error = $errorCode } }
         }
         Stop-VariantBrowser -Variant $Variant
-        try { Exit-Foreground -Variant $Variant } catch { Add-EventRow -Variant $Variant -EventName 'lock-release-failed' }
         Add-Row -Row (New-ResultRow -Variant $Variant -Time (Get-UtcNow) -HeldMinutes $heldMinutes -VideoPaused $videoPaused -CurrentTimeBefore $timeBefore -CurrentTimeAfter $timeAfter -Resumed $resumed -Screen $finalScreen -ErrorCode $errorCode -SuspectedSleepSeconds $suspectedSleep -FirstHoldError $holdError.Code -FirstHoldErrorMinutes $holdError.Minutes)
         if ($null -ne $errorCode) { $script:VariantExit = if ($FatalExitCodes.ContainsKey($errorCode)) { $FatalExitCodes[$errorCode] } else { 1 } }
     }
@@ -1253,8 +1215,8 @@ function Invoke-StubbedSelfTest {
     & $Assert ($result.resumed -eq $true -and $null -eq $result.error -and $script:VariantExit -eq 0) 'variant: a healthy path gives resumed=true and error=null'
     & $Assert ($result.suspectedSleepSeconds -eq 0 -and $null -eq $result.firstHoldError -and $null -eq $result.firstHoldErrorMinutes) 'variant: no sleep and no hold error are reported on a healthy path'
     & $Assert (@((Read-Rows) | Where-Object { $_.event -eq 'suspected-sleep' }).Count -eq 0) 'variant: no suspected-sleep event on a healthy path'
-    & $Assert ($stub.LockAt['open'] -and $stub.LockAt['minimized'] -and -not $stub.LockAt['hold'] -and $stub.LockAt['end-of-hold'] -and $stub.LockAt['after-restore'] -and $stub.LockAt['after-play-late']) 'lock: exists during open and restore, not during the hold'
-    & $Assert (-not (Test-Path -LiteralPath $LockPath)) 'lock: gone after the variant'
+    & $Assert (@($stub.LockAt.Values | Where-Object { $_ }).Count -eq 0 -and $stub.LockAt.ContainsKey('open') -and $stub.LockAt.ContainsKey('hold') -and $stub.LockAt.ContainsKey('after-play-late')) 'lock: this script writes no foreground.lock at any stage (ticket 6.12)'
+    & $Assert (-not (Test-Path -LiteralPath $LockPath)) 'lock: no file after the variant'
     & $Assert (@($stub.Snapshots).Count -eq 0) 'variant: a resumed variant saves no snapshot'
 
     # Every field of the row, with a distinct position and paused state per stage so that swapped fields fail.
@@ -1289,8 +1251,11 @@ function Invoke-StubbedSelfTest {
     $result = Invoke-StubVariant -Stages @{ 'after-play-late' = @{ Screen = 'error'; Code = 'D7361-1254'; Paused = $true } }
     & $Assert ($result.resumed -eq $false -and $result.error -ceq 'D7361-1254' -and $result.screen -ceq 'error') 'variant: an error in the late sample gives that code'
 
+    # The first hold sample comes 63 s after the start of the hold on the stubbed clock (3 s settle + 30 + 30): 1.05 minutes, on the rounding midpoint. The expected value is the same
+    # expression on this runtime (1.1 on PowerShell 7.7.1; 1 on .NET Framework), so the assertion stays exact: a sample timed from 60 s gives 1 and is red here (review of 6.12).
+    $firstHoldMinutes = [math]::Round([TimeSpan]::FromSeconds(63).TotalMinutes, 1)
     $result = Invoke-StubVariant -Stages @{ 'hold' = @{ Screen = 'error'; Code = 'H7361-1253' } }
-    & $Assert ($result.firstHoldError -ceq 'H7361-1253' -and $result.firstHoldErrorMinutes -eq 1 -and $result.error -ceq 'H7361-1253') 'variant: the first hold error keeps its minutes and becomes the error'
+    & $Assert ($result.firstHoldError -ceq 'H7361-1253' -and $result.firstHoldErrorMinutes -eq $firstHoldMinutes -and $result.error -ceq 'H7361-1253') 'variant: the first hold error keeps its minutes and becomes the error'
     $result = Invoke-StubVariant -Stages @{ 'hold' = @{ Screen = 'error'; Code = 'H7361-1253' }; 'after-restore' = @{ Code = 'D7361-1254' } }
     & $Assert ($result.firstHoldError -ceq 'H7361-1253' -and $result.error -ceq 'D7361-1254') 'variant: a later code wins as error, the hold code stays'
     $result = Invoke-StubVariant -Stages @{ 'hold' = @{ Screen = 'other'; Code = 'no-page-facts' } }
@@ -1337,6 +1302,30 @@ function Invoke-StubbedSelfTest {
     Set-Content -LiteralPath $LockPath -Value (@{ pid = $ForeignPid; variant = 's8a'; phase = 'open'; startedAt = [DateTimeOffset]::UtcNow.AddMinutes(5).ToString('o') } | ConvertTo-Json -Compress)
     $code = Invoke-Run | Select-Object -Last 1
     & $Assert ($code -eq 4 -and $stub.Copies -eq 0 -and @(Read-Results)[0].error -ceq 'lock-held' -and (Test-OneEnd -ExitCode 4)) 'run: a held lock gives 4, no copy and an end row'
+    [IO.File]::Delete($LockPath)
+
+    # Under the live run (MS_FOREGROUND_LOCK_OWNER names the pid in the lock) the measurement starts, and it leaves the lock file exactly as it was: it never writes or removes it.
+    Reset-Stub
+    $heldText = @{ pid = $ForeignPid; variant = 'live-run'; phase = 'run'; startedAt = [DateTimeOffset]::UtcNow.AddMinutes(5).ToString('o') } | ConvertTo-Json -Compress
+    Set-Content -LiteralPath $LockPath -Value $heldText
+    $envBefore = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+    Set-ForegroundLockEnvOwner -Value $ForeignPid
+    try { $code = Invoke-Run | Select-Object -Last 1 } finally { Set-ForegroundLockEnvOwner -Value $envBefore }
+    & $Assert ($code -eq 0 -and @($stub.Started).Count -eq 2 -and (Get-Content -LiteralPath $LockPath -Raw).Trim() -ceq $heldText) 'run: under the live run the measurement starts and leaves the lock file as it is'
+    [IO.File]::Delete($LockPath)
+
+    # A live foreign pid holds the lock when a variant opens (Enter-Foreground, not the start refusal of Invoke-Run): the variant stops before its browser starts, and the file is left as it is.
+    Set-Content -LiteralPath $LockPath -Value $heldText
+    $result = Invoke-StubVariant
+    & $Assert ($result.error -ceq 'lock-held' -and @($stub.Started).Count -eq 0 -and $script:VariantExit -eq 4 -and (Get-Content -LiteralPath $LockPath -Raw).Trim() -ceq $heldText) 'variant: a live foreign pid in the lock stops the variant before its browser starts'
+    [IO.File]::Delete($LockPath)
+
+    # A live foreign pid takes the lock during the hold: Enter-Foreground of the restore stops the variant before it restores the window or reads the end of the hold (review of 6.12).
+    Reset-Stub
+    $stub.OnSleep = { if ($stub.InHold -and -not (Test-Path -LiteralPath $LockPath)) { Set-Content -LiteralPath $LockPath -Value $heldText } }
+    Invoke-Variant -Variant 'product'
+    $result = @(Read-Results)[0]
+    & $Assert ($result.error -ceq 'lock-held' -and $script:VariantExit -eq 4 -and @($stub.Started).Count -eq 1 -and $stub.LockAt.ContainsKey('hold') -and -not $stub.LockAt.ContainsKey('end-of-hold') -and -not $stub.LockAt.ContainsKey('after-restore') -and (Get-Content -LiteralPath $LockPath -Raw).Trim() -ceq $heldText) 'variant: a live foreign pid that takes the lock during the hold stops the variant before the restore'
     [IO.File]::Delete($LockPath)
 
     Reset-Stub -InUse 1000
@@ -1403,13 +1392,6 @@ function Invoke-StubbedSelfTest {
     $reader.Dispose()
     & $Assert ($stub.Sleeps -eq 1 -and @(Read-Rows)[0].phase -ceq 'retry') 'files: Add-Row retries while a reader holds the file'
 
-    Reset-Stub
-    [void](Enter-ForegroundLock -Path $LockPath -OwnerPid $PID -Variant 'product' -Phase 'open')
-    $reader = [IO.File]::Open($LockPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
-    $stub.OnSleep = { $reader.Dispose() }
-    Exit-ForegroundLock -Path $LockPath -OwnerPid $PID
-    $reader.Dispose()
-    & $Assert ($stub.Sleeps -eq 1 -and -not (Test-Path -LiteralPath $LockPath)) 'files: Exit-ForegroundLock retries while a reader holds the lock'
 }
 
 function Invoke-StepSelfTest {
@@ -1793,12 +1775,10 @@ process.stdout.write(text.replace(/[\u0080-\uffff]/g, function (m) { return '\\u
     try {
         $lock = Join-Path $temp 'foreground.lock'
         & $assert ((Get-ForegroundLockState -Path $lock -OwnerPid $PID) -eq 'free') 'lock: free without a file'
-        & $assert (Enter-ForegroundLock -Path $lock -OwnerPid $PID -Variant 'product' -Phase 'open') 'lock: created'
-        $record = Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json
-        & $assert ($record.pid -eq $PID -and $record.variant -ceq 'product' -and $record.phase -ceq 'open' -and $null -ne $record.startedAt) 'lock: holds pid, variant, phase, startedAt'
+        # This script never writes the lock (ticket 6.12): the test writes the files it reads.
+        Set-Content -LiteralPath $lock -Value (@{ pid = $PID; variant = 'live-run'; phase = 'run'; startedAt = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress)
         & $assert ((Get-ForegroundLockState -Path $lock -OwnerPid $PID) -eq 'own') 'lock: own'
-        Exit-ForegroundLock -Path $lock -OwnerPid $PID
-        & $assert (-not (Test-Path -LiteralPath $lock)) 'lock: released'
+        Remove-Item -LiteralPath $lock -Force
 
         $finished = New-Object System.Diagnostics.ProcessStartInfo 'cmd.exe', '/c exit'
         $finished.CreateNoWindow = $true
@@ -1808,9 +1788,6 @@ process.stdout.write(text.replace(/[\u0080-\uffff]/g, function (m) { return '\\u
         $deadPid = $done.Id
         Set-Content -LiteralPath $lock -Value (@{ pid = $deadPid; variant = 's8a'; phase = 'open'; startedAt = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress)
         & $assert ((Get-ForegroundLockState -Path $lock -OwnerPid $PID) -eq 'dead') 'lock: a dead pid is dead'
-        & $assert (Enter-ForegroundLock -Path $lock -OwnerPid $PID -Variant 'product' -Phase 'open') 'lock: a dead lock is replaced'
-        & $assert ((Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json).pid -eq $PID) 'lock: the replacement names this process'
-        Exit-ForegroundLock -Path $lock -OwnerPid $PID
 
         $sleeper = New-Object System.Diagnostics.ProcessStartInfo 'cmd.exe', '/c ping -n 600 127.0.0.1 >NUL'
         $sleeper.CreateNoWindow = $true
@@ -1820,9 +1797,16 @@ process.stdout.write(text.replace(/[\u0080-\uffff]/g, function (m) { return '\\u
         $held = @{ pid = $foreign.Id; variant = 's8a'; phase = 'open'; startedAt = [DateTimeOffset]::UtcNow.ToString('o') } | ConvertTo-Json -Compress
         Set-Content -LiteralPath $lock -Value $held
         & $assert ((Get-ForegroundLockState -Path $lock -OwnerPid $PID) -eq 'held') 'lock: a live foreign pid is held'
-        & $assert (-not (Enter-ForegroundLock -Path $lock -OwnerPid $PID -Variant 'product' -Phase 'open')) 'lock: a held lock is refused'
-        Exit-ForegroundLock -Path $lock -OwnerPid $PID
-        & $assert ((Get-Content -LiteralPath $lock -Raw).Trim() -ceq $held) 'lock: a foreign lock is never touched'
+        # The pid of the live-run script in MS_FOREGROUND_LOCK_OWNER makes the lock its own: a measurement under the live run is not held up by it.
+        $envBefore = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+        Set-ForegroundLockEnvOwner -Value $null
+        try {
+            $notUnderRun = Get-ForegroundLockState -Path $lock -OwnerPid $PID
+            Set-ForegroundLockEnvOwner -Value $foreign.Id
+            $underRun = Get-ForegroundLockState -Path $lock -OwnerPid $PID
+        }
+        finally { Set-ForegroundLockEnvOwner -Value $envBefore }
+        & $assert ($underRun -eq 'own' -and $notUnderRun -eq 'held') 'lock: the pid in MS_FOREGROUND_LOCK_OWNER makes the lock own, and only while it is set'
         Set-Content -LiteralPath $lock -Value (@{ pid = $foreign.Id; variant = 's8a'; phase = 'open'; startedAt = [DateTimeOffset]::UtcNow.AddHours(-1).ToString('o') } | ConvertTo-Json -Compress)
         & $assert ((Get-ForegroundLockState -Path $lock -OwnerPid $PID) -eq 'dead') 'lock: a pid reused after the lock was written is dead'
 

@@ -246,7 +246,7 @@ function Invoke-LiveRunPipeline {
     # the invocation itself is `user-returned`, also with a `FAIL` line. A run with no invocation that runs makes no decision and takes no lock.
     # The seams: -IdleFacts (a script block, { Phase; PreviousEndedAt; Index; Config } -> the facts of Get-IdleFacts) and -InputWatch (@{ Start; Stop }, each takes the key of the invocation; Stop
     # returns the decision events) are required: with none the script stops at the start with exit code 2, never a silent real read or a real hook. -IdleConfig is the section of the machine of
-    # Read-IdleMachineConfig ($null is busy with the reason `config`). -Lock (@{ Acquire; Release }) is empty until entry 12 (the real foreground.lock): `Acquire` gives $true, `Release` does nothing.
+    # Read-IdleMachineConfig ($null is busy with the reason `config`). -Lock (@{ Acquire; Release }) is the seam of foreground.lock (New-LiveRunLockSeam of tools/live-run/lock.ps1, ticket 6.12; the real path comes with entry 17): the default takes nothing (`Acquire` gives $true, `Release` does nothing).
     param([object[]]$Items = @(), [object[]]$ExtraArguments = @(), [string]$Root, [string]$ReportRoot, [string]$Trigger, [string]$Scope = '',
         [scriptblock]$Invoker = $null, [scriptblock]$Clock = { [datetime]::UtcNow }, $Machine = $null, $Sha = $null,
         [scriptblock]$IdleFacts = $null, $IdleConfig = $null, $InputWatch = $null, $Lock = $null)
@@ -258,7 +258,7 @@ function Invoke-LiveRunPipeline {
         $watchStart = if ($null -ne $InputWatch) { $InputWatch['Start'] } else { $null }
         $watchStop = if ($null -ne $InputWatch) { $InputWatch['Stop'] } else { $null }
         if ($null -eq $watchStart -or $null -eq $watchStop) { throw 'live-run: the pipeline needs -InputWatch, the seam of the input watch (@{ Start; Stop })' }
-        # No lock yet (entry 12 gives the real foreground.lock): the default takes nothing and gives nothing back.
+        # The default takes no lock and gives none back. The seam of the real foreground.lock is New-LiveRunLockSeam (tools/live-run/lock.ps1, ticket 6.12); the real run of entry 17 passes it.
         $lockAcquire = if ($null -ne $Lock -and $null -ne $Lock['Acquire']) { $Lock['Acquire'] } else { { $true } }
         $lockRelease = if ($null -ne $Lock -and $null -ne $Lock['Release']) { $Lock['Release'] } else { { } }
         if ($null -eq $Invoker) { $Invoker = Get-LiveRunDefaultInvoker }
