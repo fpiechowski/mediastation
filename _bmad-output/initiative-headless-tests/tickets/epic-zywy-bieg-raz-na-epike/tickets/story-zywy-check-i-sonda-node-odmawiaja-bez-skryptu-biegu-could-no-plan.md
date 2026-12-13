@@ -22,7 +22,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-6.13-1: sonda spike tools/osk-overlay-probe/run.mjs kopiuje profil Netflix i otwiera konto, ale nie odmawia bez skryptu biegu (AD-21).
+      DW-516: sonda spike tools/osk-overlay-probe/run.mjs kopiuje profil Netflix i otwiera konto, ale nie odmawia bez skryptu biegu (AD-21).
     evidence: |-
       Scenariusz Netflix sondy (bez --skip-netflix) kopiuje profiles\netflix, uruchamia Edge z CDP i otwiera /search?q=a. Sonda nie importuje netflix-probe-common.mjs, więc runnerRefusal jej nie obejmuje. Plan zostawił ją bez zmiany (spike 8.1, własna kopia lockHolder, ta sama decyzja co 6.12). Jej własny refuse drukuje { refused, notApplicable }, nie { refused, reason }, więc objęcie jej to decyzja o kształcie odmowy i o tym, czy spike ma jeszcze żyć.
     location: >-
@@ -156,7 +156,7 @@ Dev, ALDER (`B760 Pro RS/D4`), 2026-12-13, baza `af49da52`. Zmiany w kodzie robi
   - `[false]` `reject` blind-hunter 12c: `coverage-map.json` i `CheckInventoryTests` nie dostały zmian — plan wymienia `coverage-map.json` w „Bez zmian” (pole `run` bez `-Manual`, zmienną daje skrypt biegu), a `CheckInventoryTests` nie czyta parametrów; bramka to potwierdza.
   - `[low]` `reject` blind-hunter 12d: `.PARAMETER Manual` mówi „(no -SelfTest)” także w checkach bez `-SelfTest` — tekst jest ustalony w planie (ten sam w 28 plikach); dla tych trzech opisuje, czym jest bieg żywy.
   - `[low]` `reject` edge-case-hunter 1: `VERDICT ... (MS_FOREGROUND_LOCK_OWNER is not set)` wprowadza w błąd, gdy zmienna ma złą wartość — tekst ustalony w planie; osoba, która ustawiła złą wartość, ma regułę w pomocy i w komentarzu funkcji.
-  - `[medium]` `defer` edge-case-hunter 2: `tools/osk-overlay-probe/run.mjs` kopiuje profil Netflix i otwiera konto bez odmowy — sprawdzone: scenariusz Netflix tak robi, a sonda nie importuje `netflix-probe-common.mjs`; mechanizm biletu jej nie dosięga, a plan zostawia ją bez zmiany (spike 8.1, ta sama decyzja co 6.12); wpis `DW-NEW-6.13-1`.
+  - `[medium]` `defer` edge-case-hunter 2: `tools/osk-overlay-probe/run.mjs` kopiuje profil Netflix i otwiera konto bez odmowy — sprawdzone: scenariusz Netflix tak robi, a sonda nie importuje `netflix-probe-common.mjs`; mechanizm biletu jej nie dosięga, a plan zostawia ją bez zmiany (spike 8.1, ta sama decyzja co 6.12); wpis `DW-516`.
   - `[low]` `defer` edge-case-hunter 3: `-SelfTest -Elevate` w `cdp-reset` robi prawdziwy reset bez odmowy — ten sam korzeń co blind-hunter 3 (zachowanie sprzed biletu); bez wpisu DW (low).
   - `[false]` `reject` edge-case-hunter 4: `Add-Type` i `SetProcessDPIAware()` przed odmową w `check-netflix-dpad.ps1` — to stan własnego procesu, nie działanie na maszynie; komentarz „przed pierwszym działaniem” jest prawdziwy.
   - `[low]` `reject` edge-case-hunter 5: reguła `ReleaseWorkflowTests` przy braku `-Zip` — ten sam korzeń co blind-hunter 5 (brak `-Zip` zgłasza reguła `-SelfTest` wyżej).
@@ -252,9 +252,9 @@ Wynik etapu dev (ALDER `B760 Pro RS/D4`, 2026-12-13, baza `af49da52`): status `b
 - `tools/netflix-probe-common.mjs` (+ test, 66 testów), `tools/netflix-dump-screens.mjs`, `tools/netflix-watch-panel-probe.mjs`, `tools/netflix-watch-bar-probe.mjs`: odmowa sond.
 - `.github/workflows/release.yml`, `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs`, `docs/release.md`: `-Manual` w prawdziwym biegu paczki, reguła testu i wiersz mutacji; dokumentacja ręcznego biegu.
 - `tools/coverage-map.schema.md`: powód na obu listach.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: wpis `DW-NEW-6.13-1`.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: wpis `DW-516`.
 
-**Przegląd (thorough, 4 soczewki, 31 ustaleń).** high 0, medium 2, low 21, false 8, maybe-false 0. Załatane (5 wpisów): medium 1 (test odmowy `netflix-dump-screens.mjs`), low 4 (zdanie o granicy strażnika w `Get-RunnerRefusal`, zdanie o pustej wartości w komentarzu tabeli, nowy wiersz na końcu testu Node, komentarze po angielsku). Odroczone: medium 1 (`DW-NEW-6.13-1`: `tools/osk-overlay-probe/run.mjs` otwiera kopię profilu Netflix i nie odmawia; plan zostawił ją bez zmiany jak 6.12), low 2 (`-SelfTest -Elevate` w `cdp-reset` robi prawdziwy reset bez odmowy, zachowanie sprzed biletu; brak zdania w `AGENTS.md`, że agent nie przekazuje `-Manual`, to edycja plików agentów), bez wpisu DW. Odrzucone: 8 `false` i 16 `low` z powodami w `## Review Triage Log`.
+**Przegląd (thorough, 4 soczewki, 31 ustaleń).** high 0, medium 2, low 21, false 8, maybe-false 0. Załatane (5 wpisów): medium 1 (test odmowy `netflix-dump-screens.mjs`), low 4 (zdanie o granicy strażnika w `Get-RunnerRefusal`, zdanie o pustej wartości w komentarzu tabeli, nowy wiersz na końcu testu Node, komentarze po angielsku). Odroczone: medium 1 (`DW-516`: `tools/osk-overlay-probe/run.mjs` otwiera kopię profilu Netflix i nie odmawia; plan zostawił ją bez zmiany jak 6.12), low 2 (`-SelfTest -Elevate` w `cdp-reset` robi prawdziwy reset bez odmowy, zachowanie sprzed biletu; brak zdania w `AGENTS.md`, że agent nie przekazuje `-Manual`, to edycja plików agentów), bez wpisu DW. Odrzucone: 8 `false` i 16 `low` z powodami w `## Review Triage Log`.
 
 **Follow-up review: `followup_review_recommended: false`.** Pierwszy przebieg załatał 1 wpis `medium` i 0 `high`; reguła (`high` albo dwa `medium`) nie jest spełniona. Ryzyko `high` wpisu nie jest powodem (decyzja użytkownika 2026-11-15). Załatane liczby: high 0, medium 1, low 4.
 

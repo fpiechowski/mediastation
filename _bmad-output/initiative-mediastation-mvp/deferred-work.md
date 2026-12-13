@@ -5460,7 +5460,7 @@ reason: pomiar wymaga pulpitu, klawiatury i myszy człowieka, a żywe checki są
 owner: epic-zywy-bieg-raz-na-epike (wpis 14)
 status: open
 
-### DW-NEW-6.13-1: Sonda spike `tools/osk-overlay-probe/run.mjs` otwiera kopię profilu Netflix i nie odmawia bez skryptu biegu (AD-21)
+### DW-516: Sonda spike `tools/osk-overlay-probe/run.mjs` otwiera kopię profilu Netflix i nie odmawia bez skryptu biegu (AD-21)
 origin: Review 6.13, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.13 (edge-case-hunter 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/osk-overlay-probe/run.mjs` (warunki wejścia, l.656-664; własna kopia `lockHolder` i własny `refuse` z kształtem `{ refused, notApplicable }`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-zywy-check-i-sonda-node-odmawiaja-bez-skryptu-biegu-could-no-plan.md` (`## Design Notes`, „Sondy Node”)
