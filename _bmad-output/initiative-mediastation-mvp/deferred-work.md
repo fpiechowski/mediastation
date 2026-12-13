@@ -5379,7 +5379,7 @@ reason: reguła jest zgodna z AD-22 i ticketem 6.8, a zły zegar psuje też inne
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.10-1: Wykrycie sesji streamu po punktach UDP Sunshine bez pomiaru z aktywną sesją
+### DW-508: Wykrycie sesji streamu po punktach UDP Sunshine bez pomiaru z aktywną sesją
 origin: Dev 6.10, 2026-12-13 (auto), Plan 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Get-IdleFacts`, pole `StreamSession`; `Get-IdleVerdict`, sygnał `process`), `tools/live-run.config.json` (`machines.ALDER.streamHost.udpPorts` 47998, 47999, 48000)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-get-idleverdict-sprawdzenie-bezczynnosci-z-szesciu-sygnaow-i.md` (Design Notes, „Sesja streamu”)
@@ -5389,7 +5389,7 @@ reason: `StreamSession` to `true`, gdy proces hosta ma punkt UDP (`Get-NetUDPEnd
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.10-2: Pad leżący bez dotyku może zmieniać `dwPacketNumber` i blokować każdy bieg sygnałem `xinput`
+### DW-509: Pad leżący bez dotyku może zmieniać `dwPacketNumber` i blokować każdy bieg sygnałem `xinput`
 origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Get-IdleFacts`, próbki XInput; `Get-IdleVerdict`, sygnał `xinput`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-get-idleverdict-sprawdzenie-bezczynnosci-z-szesciu-sygnaow-i-plan.md` (`## Independent review`, edge-case-hunter 2, adversarial 12)
@@ -5399,7 +5399,7 @@ reason: AD-21 i ticket mówią, że zmiana `dwPacketNumber` to `busy`; zmiana re
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.10-3: `display-required` z `SystemExecutionState` nie jest zmierzony przy odtwarzaczu, który używa `PowerSetRequest`
+### DW-510: `display-required` z `SystemExecutionState` nie jest zmierzony przy odtwarzaczu, który używa `PowerSetRequest`
 origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`IdleNative.DisplayRequired`, `CallNtPowerInformation` poziom 16)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-get-idleverdict-sprawdzenie-bezczynnosci-z-szesciu-sygnaow-i-plan.md` (`## Independent review`, edge-case-hunter 3)
@@ -5409,7 +5409,7 @@ reason: pomiar wymaga odtwarzacza albo gry, a żywe checki są wyłączone. Jeś
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.10-4: Kontrakt werdyktu między pozycjami dla wpisu 11: własna aktywność pozycji i lock po werdykcie
+### DW-511: Kontrakt werdyktu między pozycjami dla wpisu 11: własna aktywność pozycji i lock po werdykcie
 origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/MediaStation.Checks.psm1` (`Get-IdleVerdict -BetweenItems`, `-InputThresholdS`; `Get-IdleFacts`, `InputReadAt`, `LockState`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-get-idleverdict-sprawdzenie-bezczynnosci-z-szesciu-sygnaow-i-plan.md` (`## Independent review`, adversarial 2, 3, 13; edge-case-hunter 1)
@@ -5419,7 +5419,7 @@ reason: to jest użycie werdyktu we wpisie 11, nie zmiana tej funkcji. Wpis 11: 
 owner: epic-zywy-bieg-raz-na-epike (wpis 11)
 status: open
 
-### DW-NEW-6.10-5: Przypadek `idle-facts-stream-session` szuka hosta po nazwie `pwsh`/`powershell` i widzi wszystkie powłoki maszyny
+### DW-512: Przypadek `idle-facts-stream-session` szuka hosta po nazwie `pwsh`/`powershell` i widzi wszystkie powłoki maszyny
 origin: Review 6.10, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.10; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-checks-module.ps1` (przypadek `idle-facts-stream-session`, `$sessionHost`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-get-idleverdict-sprawdzenie-bezczynnosci-z-szesciu-sygnaow-i-plan.md` (`## Independent review`, adversarial 7, edge-case-hunter 8)
