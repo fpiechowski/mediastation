@@ -17,19 +17,24 @@
       - A step that the call of the item did not select (`not-selected` in its `run`) is `fail not-selected`: the map names a call that cannot give the step. A
         not-selected line of another invocation of the same check does not touch the item.
       - An item with `needsPerson` is `not-applicable needs-person` and never waits for a person; an invocation whose items all have `needsPerson` does not run.
-      - An item with a list of `run` gets the worst result of the list: fail > could-not-run > not-applicable > pass; on a tie the first call of the list gives
+      - The field `excluded` (`DW-<n>`) of an item, the known red step (ticket 6.7, AD-22: the map owns the exclusion): a clean `STEP <step> FAIL` line of an invocation in the
+        `run` of the item gives the result `excluded` with the reason `DW-<n>`, not `fail`. The check still prints PASS or FAIL; `excluded` is the result of the item, not of the line.
+        PASS stays `pass`, the other results stay, and a fail with a reason (no-reason, bad-step-line, not-selected, bad-run) is an error of the check or of the map and stays `fail`.
+        The rule of the field is Get-MapItemExclusion of tools/check-netflix-dpad/verdict.ps1 (the same one that check-netflix-dpad reads): only a `live-only` or `gap` item of
+        a check step, and the whole step. A field with a problem is not applied. The rank is fail > could-not-run > excluded > not-applicable > pass.
+      - An item with a list of `run` gets the worst result of the list: fail > could-not-run > excluded > not-applicable > pass; on a tie the first call of the list gives
         the reason and the evidence. A `covered` item with no `run` gets the worst result of the lines of the invocations of its check that are in the plan.
       - tools/live-run.config.json (schema 1) gives extra arguments for a script (`extraArguments`: { script, add[] }); the key of the invocation stays the text
         of the map. Today it has one row: -NonInteractive for tools/check-netflix-preflight.ps1 (DW-437).
     The result of an item never changes its `status` in the map (`MapStatus`).
 
-    NOT in this ticket (later entries of epic-zywy-bieg-raz-na-epike): the `excluded` field (7), run.jsonl, report.json, the LIVE-RUN line and the retention (8),
+    NOT in this ticket (later entries of epic-zywy-bieg-raz-na-epike): run.jsonl, report.json, the LIVE-RUN line and the retention (8),
     the idle check and the LL hook (11), foreground.lock and MS_FOREGROUND_LOCK_OWNER (12), the L5 sources (15), the gate mutex (16), the refusal on
     `live_run = false`, the worktree of the run and the time limit of a call (17). Without -SelfTest and -ShowPlan the script starts nothing and exits 2.
 
     -SelfTest runs every row of the I/O matrix of the ticket on a fake map, a fake config and fake checks in a temp folder (no app, no Edge, no Netflix, no
     file under %LOCALAPPDATA%\MediaStation), prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL: <n> cases`, exit 0 or 1.
-    For each of the rules no-reason, worst-of-list and not-selected it also runs itself as a child with -BreakRule: the rule turned wrong must give exit 1.
+    For each of the rules no-reason, worst-of-list, not-selected and excluded it also runs itself as a child with -BreakRule: the rule turned wrong must give exit 1.
 
 .PARAMETER SelfTest
     Run the cases and exit.
@@ -39,7 +44,7 @@
     of the plan, then `PLAN invocations=<n> run=<a> skip=<b> bad=<c>`. Nothing is started. Exit 0.
 
 .PARAMETER BreakRule
-    Test only (with -SelfTest): one rule turned wrong, to prove that its case gives exit 1: no-reason, worst-of-list or not-selected.
+    Test only (with -SelfTest): one rule turned wrong, to prove that its case gives exit 1: no-reason, worst-of-list, not-selected or excluded.
 
 .PARAMETER MapPath
     The coverage map (default: tools/coverage-map.json under -Root).
@@ -59,7 +64,7 @@
 param(
     [switch]$SelfTest,
     [switch]$ShowPlan,
-    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected')][string]$BreakRule = '',
+    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded')][string]$BreakRule = '',
     [string]$MapPath = '',
     [string]$ConfigPath = '',
     [string]$Root = ''
@@ -68,6 +73,8 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 . (Join-Path $PSScriptRoot 'live-run\plan.ps1')
+# The one rule of the `excluded` field of a map item (ticket 6.7, AD-22), shared with tools/check-netflix-dpad.ps1: only its functions are used here.
+. (Join-Path $PSScriptRoot 'check-netflix-dpad\verdict.ps1')
 $script:LiveRunBrokenRule = $BreakRule
 if ($Root -eq '') { $Root = Split-Path -Parent $PSScriptRoot }
 if ($MapPath -eq '') { $MapPath = Join-Path $Root 'tools\coverage-map.json' }
@@ -139,10 +146,11 @@ function Add-LiveRunCase {
 }
 
 function New-FakeItem {
-    param([string]$Id, [string]$Status = 'live-only', $Run = $null, [bool]$NeedsPerson = $false)
+    param([string]$Id, [string]$Status = 'live-only', $Run = $null, [bool]$NeedsPerson = $false, $Excluded = $null)
     $item = [ordered]@{ id = $Id; status = $Status }
     if ($null -ne $Run) { $item['run'] = $Run }
     if ($NeedsPerson) { $item['needsPerson'] = $true }
+    if ($null -ne $Excluded) { $item['excluded'] = $Excluded }
     return [pscustomobject]$item
 }
 
@@ -336,6 +344,43 @@ function Invoke-RuleCases {
     Add-LiveRunCase 'covered-outside-the-plan-has-no-result' (-not $coveredOutside.ById.ContainsKey('check-fake-zz#all') -and -not $coveredOutside.ById.ContainsKey('check-fake-zz#2') -and $coveredOutside.ById.Count -eq 1) (Format-FakeResults $coveredOutside)
     $desktop = Get-FakeResults -Items @((New-FakeItem 'desktop:Some.Test' -Run 'dotnet test x'), (New-FakeItem 'check-fake-a#1' -Run $a)) -Lines @{ $a = @('STEP 1 PASS') }
     Add-LiveRunCase 'desktop-items-have-no-result' ($desktop.ById.Count -eq 1 -and $desktop.ById.ContainsKey('check-fake-a#1')) (Format-FakeResults $desktop)
+
+    # The `excluded` field of the map (ticket 6.7, AD-22): a known red step. The item has the run $a and `excluded` DW-94; the lines are those of the invocation.
+    $excl = 'DW-94'
+    $exFail = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Run $a -Excluded $excl)) -Lines @{ $a = @('STEP 5 FAIL') }
+    Add-LiveRunCase 'excluded-fail-is-excluded' ((Test-FakeResult $exFail 'check-fake-a#5' 'excluded' $excl) -and $exFail.ById['check-fake-a#5'].Evidence -ceq "${a}: STEP 5 FAIL (excluded DW-94)" -and $exFail.ById['check-fake-a#5'].MapStatus -ceq 'live-only') ((Format-FakeResults $exFail) + " evidence [$($exFail.ById['check-fake-a#5'].Evidence)]")
+    $exMissing = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Run $a)) -Lines @{ $a = @('STEP 5 FAIL') }
+    Add-LiveRunCase 'excluded-missing-fail-is-fail' (Test-FakeResult $exMissing 'check-fake-a#5' 'fail') (Format-FakeResults $exMissing)
+    $exPass = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Run $a -Excluded $excl)) -Lines @{ $a = @('STEP 5 PASS') }
+    Add-LiveRunCase 'excluded-pass-stays-pass' (Test-FakeResult $exPass 'check-fake-a#5' 'pass') (Format-FakeResults $exPass)
+    $exOther = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Run $a -Excluded $excl), (New-FakeItem 'check-fake-a#6' -Run $a -Excluded $excl), (New-FakeItem 'check-fake-a#7' -Run $a -Excluded $excl)) -Lines @{ $a = @('STEP 5 COULD-NOT-RUN busy', 'STEP 6 NOT-APPLICABLE needs-person') }
+    Add-LiveRunCase 'excluded-other-results-stay' ((Test-FakeResult $exOther 'check-fake-a#5' 'could-not-run' 'busy') -and (Test-FakeResult $exOther 'check-fake-a#6' 'not-applicable' 'needs-person') -and (Test-FakeResult $exOther 'check-fake-a#7' 'could-not-run' 'no-step-line')) (Format-FakeResults $exOther)
+    $exErrors = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Run $a -Excluded $excl), (New-FakeItem 'check-fake-a#6' -Run $a -Excluded $excl), (New-FakeItem 'check-fake-a#7' -Run $a -Excluded $excl), (New-FakeItem 'check-fake-a#8' -Run 'tools/check-fake-a.ps1 $x' -Excluded $excl)) -Lines @{ $a = @('STEP 5 NOT-APPLICABLE', 'STEP 6 NOT-APPLICABLE not-selected', 'STEP 7 FAIL', 'STEP 7 FAIL') }
+    Add-LiveRunCase 'excluded-check-errors-stay-fail' ((Test-FakeResult $exErrors 'check-fake-a#5' 'fail' 'no-reason') -and (Test-FakeResult $exErrors 'check-fake-a#6' 'fail' 'not-selected') -and (Test-FakeResult $exErrors 'check-fake-a#7' 'fail' 'bad-step-line') -and (Test-FakeResult $exErrors 'check-fake-a#8' 'fail' 'bad-run')) (Format-FakeResults $exErrors)
+    $exCovered = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#1' -Run $a), (New-FakeItem 'check-fake-a#5' -Status 'covered' -Run $a -Excluded $excl)) -Lines @{ $a = @('STEP 1 PASS', 'STEP 5 FAIL') }
+    Add-LiveRunCase 'excluded-on-covered-is-not-applied' ((Test-FakeResult $exCovered 'check-fake-a#5' 'fail') -and $exCovered.ById['check-fake-a#5'].MapStatus -ceq 'covered') (Format-FakeResults $exCovered)
+    $exBad = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Run $a -Excluded '94'), (New-FakeItem 'check-fake-a#6' -Run $a -Excluded ''), (New-FakeItem 'check-fake-a#7' -Run $a -Excluded 'dw-94')) -Lines @{ $a = @('STEP 5 FAIL', 'STEP 6 FAIL', 'STEP 7 FAIL') }
+    Add-LiveRunCase 'excluded-bad-dw-is-not-applied' ((Test-FakeResult $exBad 'check-fake-a#5' 'fail') -and (Test-FakeResult $exBad 'check-fake-a#6' 'fail') -and (Test-FakeResult $exBad 'check-fake-a#7' 'fail')) (Format-FakeResults $exBad)
+    $exPerson = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Run $a -NeedsPerson $true -Excluded $excl), (New-FakeItem 'check-fake-a#6' -Run $a)) -Lines @{ $a = @('STEP 5 FAIL', 'STEP 6 PASS') }
+    Add-LiveRunCase 'excluded-with-needs-person' (Test-FakeResult $exPerson 'check-fake-a#5' 'not-applicable' 'needs-person') (Format-FakeResults $exPerson)
+    $exListWrong = New-Object System.Collections.Generic.List[string]
+    foreach ($listCase in @(
+            @(@('STEP 5 FAIL'), @('STEP 5 PASS'), 'excluded', $excl),
+            @(@('STEP 5 FAIL'), @('STEP 5 COULD-NOT-RUN busy'), 'could-not-run', 'busy'),
+            @(@('STEP 5 FAIL'), @('STEP 5 NOT-APPLICABLE'), 'fail', 'no-reason'),
+            @(@('STEP 5 PASS'), @('STEP 5 NOT-APPLICABLE no-content'), 'not-applicable', 'no-content'))) {
+        $fake = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Run @($a, $b) -Excluded $excl)) -Lines @{ $a = $listCase[0]; $b = $listCase[1] }
+        if (-not (Test-FakeResult $fake 'check-fake-a#5' $listCase[2] $listCase[3])) { $exListWrong.Add("[$($listCase[0] -join ',')] + [$($listCase[1] -join ',')] expected $($listCase[2]) $($listCase[3]): $(Format-FakeResults $fake)") }
+    }
+    Add-LiveRunCase 'excluded-list-worst' ($exListWrong.Count -eq 0) ($exListWrong -join '; ')
+    # The `excluded` of an invocation that did not fail the step, and the rank: excluded is worse than not-applicable and better than could-not-run.
+    $exRank = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Run @($a, $b) -Excluded $excl)) -Lines @{ $a = @('STEP 5 NOT-APPLICABLE no-content'); $b = @('STEP 5 FAIL') }
+    Add-LiveRunCase 'excluded-rank-above-not-applicable' (Test-FakeResult $exRank 'check-fake-a#5' 'excluded' $excl) (Format-FakeResults $exRank)
+    $exGap = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#5' -Status 'gap' -Run $a -Excluded $excl)) -Lines @{ $a = @('STEP 5 FAIL') }
+    Add-LiveRunCase 'excluded-on-gap-is-applied' ((Test-FakeResult $exGap 'check-fake-a#5' 'excluded' $excl) -and $exGap.ById['check-fake-a#5'].MapStatus -ceq 'gap') (Format-FakeResults $exGap)
+    # An item with no `run` takes the lines of its check as they are: the field is not applied there (a live-only item with no run is an error of the map that the map test reports).
+    $exNoRun = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#1' -Run $a), (New-FakeItem 'check-fake-a#5' -Excluded $excl)) -Lines @{ $a = @('STEP 1 PASS', 'STEP 5 FAIL') }
+    Add-LiveRunCase 'excluded-without-run-is-not-applied' (Test-FakeResult $exNoRun 'check-fake-a#5' 'fail') (Format-FakeResults $exNoRun)
 }
 
 function Invoke-ProcessCases {
@@ -442,7 +487,7 @@ function Invoke-ProcessCases {
 
 function Invoke-BreakRuleCases {
     # The negative case of each rule: the child with -BreakRule runs the rule cases with that rule turned wrong; it must give exit 1 and a CASE FAIL line of the case of the rule.
-    $expected = [ordered]@{ 'no-reason' = 'no-reason'; 'worst-of-list' = 'worst-of-list'; 'not-selected' = 'not-selected-in-run' }
+    $expected = [ordered]@{ 'no-reason' = 'no-reason'; 'worst-of-list' = 'worst-of-list'; 'not-selected' = 'not-selected-in-run'; 'excluded' = 'excluded-fail-is-excluded' }
     foreach ($rule in $expected.Keys) {
         $child = Invoke-LiveRunChild -Arguments @('-SelfTest', '-BreakRule', $rule)
         $text = $child.Lines -join "`n"

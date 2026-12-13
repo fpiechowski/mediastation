@@ -1,9 +1,10 @@
-if ($MyInvocation.InvocationName -ne '.') { throw 'verdict.ps1 is dot-sourced by tools/check-netflix-dpad.ps1; run that script.' }
+if ($MyInvocation.InvocationName -ne '.') { throw 'verdict.ps1 is dot-sourced by tools/check-netflix-dpad.ps1 and tools/live-run.ps1; run one of them.' }
 
 # The pure part of tools/check-netflix-dpad.ps1 (ticket 3.16): the rules that need no Netflix, so tools/check-dpad-verdict.ps1 runs them on artificial
 # facts. Test-StepCovered, Find-StepExclusion, Get-DpadVerdict and Get-PassClaims decide the exit code (they moved here word for word, story 7.26);
 # Get-MapExclusions reads the known red steps from tools/coverage-map.json (AD-22); Get-DpadStepResults gives the result of each step for its STEP line
-# (a stop text gets its result and reason from Get-StopReason of the module, ticket 6.2).
+# (a stop text gets its result and reason from Get-StopReason of the module, ticket 6.2). Get-MapItemExclusion is the one rule of the `excluded` field of a map item
+# (ticket 6.7, AD-22): Get-MapExclusions reads it for this check, and tools/live-run.ps1 dot-sources this file to read it for the result of an item.
 
 function Test-StepCovered {
     # Pure. Exclusion `e` covers step id `i` when they are equal, or `i` starts with `e` and either `e` ends with a letter or
@@ -108,6 +109,24 @@ function Get-PassClaims {
     return [string[]]$kept.ToArray()
 }
 
+function Get-MapItemExclusion {
+    # Pure (AD-22, ticket 6.7): the one rule of the `excluded` field of an item of the coverage map, for the check and for the live run script. `excluded` (`DW-<n>`)
+    # names a known red step: the map owns the exclusion. It is allowed only on an item `<check>#<step>` with the status `live-only` or `gap`: on a `covered` item
+    # it would hide the regression that the live run must show (AD-22: FAIL of a `covered` item is FAIL of the run), and `desktop:` items have no step. It excludes the whole step (DW-439).
+    # Returns { Dw; Problem }: no `excluded` field is Dw '' and Problem ''; a field with a problem is Dw '' and the text of the problem (the caller stops on it or leaves the field out).
+    param($Item)
+    $none = { param([string]$Problem) return New-Object PSObject -Property ([ordered]@{ Dw = ''; Problem = $Problem }) }
+    if ($null -eq $Item -or $null -eq $Item.PSObject.Properties['excluded']) { return (& $none '') }
+    $dw = $Item.excluded
+    if ($dw -isnot [string] -or $dw -cnotmatch '^DW-[0-9]+\z') { return (& $none 'excluded must be DW-<n>') }
+    $status = $Item.PSObject.Properties['status']
+    $id = $Item.PSObject.Properties['id']
+    if ($null -eq $id -or $id.Value -isnot [string] -or $id.Value -cnotmatch '^check-[a-z0-9-]+#[0-9A-Za-z][0-9A-Za-z-]*\z' -or $null -eq $status -or ($status.Value -cne 'live-only' -and $status.Value -cne 'gap')) {
+        return (& $none 'excluded is allowed only for a live-only or gap item of a check step')
+    }
+    return (New-Object PSObject -Property ([ordered]@{ Dw = $dw; Problem = '' }))
+}
+
 function Get-MapExclusions {
     # Pure (AD-22): the known red steps of a check, read from the text of tools/coverage-map.json. An item `<Check>#<step>` with an `excluded` field
     # (`DW-<n>`) excludes that whole numbered step of `$Steps`. Returns { entries, problems }: `entries` are { step, name, dw } in the order of the
@@ -124,10 +143,10 @@ function Get-MapExclusions {
             if (-not $id.StartsWith($Check + '#', [StringComparison]::Ordinal)) { continue }
             if ($null -eq $item.PSObject.Properties['excluded']) { continue }
             $step = $id.Substring($Check.Length + 1)
-            $dw = [string]$item.excluded
             if ($step -cnotmatch '^\d+\z' -or @($Steps) -cnotcontains $step) { $problems.Add("${id}: excluded needs a numbered step of `$Steps"); continue }
-            if ($dw -cnotmatch '^DW-\d+\z') { $problems.Add("${id}: excluded must be DW-<n>"); continue }
-            $entries.Add([ordered]@{ step = $step; name = $id; dw = $dw })
+            $rule = Get-MapItemExclusion -Item $item
+            if ($rule.Problem.Length -gt 0) { $problems.Add("${id}: $($rule.Problem)"); continue }
+            $entries.Add([ordered]@{ step = $step; name = $id; dw = $rule.Dw })
         }
     }
     # Through New-Object: Windows PowerShell 5.1 throws "argument types do not match" on `[pscustomobject]@{ x = @($list) }`.
