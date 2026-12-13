@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-121"
 remote: "nimbalyst://MED-121"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Żywe checki startują Edge bez __COMPAT_LAYER, a Start-FetchInterceptor wymaga jednej strony (DW-476, DW-467)
