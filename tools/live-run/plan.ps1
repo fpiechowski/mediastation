@@ -75,14 +75,15 @@ function Get-LiveRunTexts {
 function Get-LiveRunPlan {
     # Pure. The invocations of a live run, in the order of the map: the first appearance of a `run` text over the items and over the elements of a list
     # decides its place. Only an item with status `live-only` or `gap` puts an invocation in the plan; a `covered` item never does. `desktop:*` items are not
-    # of this ticket (ticket 15 reads the L5 sources). An invocation whose items all have `needsPerson` does not run (SkipReason needs-person); one whose
-    # text the parser cannot split does not run either (SkipReason bad-run). -ExtraArguments: the rows { script, add[] } of tools/live-run.config.json;
+    # checks (ticket 6.15 reads their L5 sources). An invocation whose items all have `needsPerson` does not run (SkipReason needs-person); one whose
+    # text the parser cannot split does not run either (SkipReason bad-run). The L5 calls come first (Kind `l5-dotnet`, `l5-cases`; l5.ps1); the invocations of checks have Kind `check`. -ExtraArguments: the rows { script, add[] } of tools/live-run.config.json;
     # an argument of `add` that the invocation has already (by parameter name) is not added a second time. The key of the invocation stays the map text.
     param([object[]]$Items = @(), [object[]]$ExtraArguments = @())
     $byKey = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
     $order = New-Object System.Collections.Generic.List[object]
     foreach ($item in $Items) {
         $id = [string]$item.id
+        # An item `desktop:` is not a check: its source is one of the two L5 calls, added below (ticket 6.15).
         if ($id.StartsWith('desktop:', [StringComparison]::Ordinal)) { continue }
         if ([string]$item.status -cne 'live-only' -and [string]$item.status -cne 'gap') { continue }
         foreach ($text in @(Get-LiveRunTexts -Item $item)) {
@@ -90,7 +91,7 @@ function Get-LiveRunPlan {
             if (-not $byKey.TryGetValue($text, [ref]$entry)) {
                 $parsed = ConvertTo-LiveRunInvocation -Run $text
                 $entry = [pscustomobject]@{
-                    Key = $text; Script = $parsed.Script; Tokens = $parsed.Tokens; Arguments = $parsed.Tokens; Problem = $parsed.Problem
+                    Key = $text; Kind = 'check'; Slot = $text; L5Kind = ''; Script = $parsed.Script; Tokens = $parsed.Tokens; Arguments = $parsed.Tokens; Problem = $parsed.Problem
                     ItemIds = (New-Object System.Collections.Generic.List[string]); Persons = 0; Others = 0; Runs = $false; SkipReason = ''
                 }
                 $byKey.Add($text, $entry)
@@ -117,9 +118,26 @@ function Get-LiveRunPlan {
         }
         $entry.Arguments = $arguments.ToArray()
     }
-    $runCount = @($order | Where-Object { $_.Runs }).Count
-    $badCount = @($order | Where-Object { $_.SkipReason -ceq 'bad-run' }).Count
-    return [pscustomobject]@{ Invocations = $order.ToArray(); Count = $order.Count; Run = $runCount; Skip = $order.Count - $runCount - $badCount; Bad = $badCount }
+    # The L5 calls (ticket 6.15, AD-22): one for the items `desktop:<class>` (`dotnet`) and one for the items `desktop:check-checks-module#<case>` (`cases`), each only when the map has an item of its source.
+    # They go first (Design Notes 4): the desktop is clean before the checks leave their windows behind, and the Notepad tests lose the foreground to no check. The key is the `run` text that the items of the
+    # source must have; the call itself is fixed (Get-LiveRunL5Command), never parsed from the map. The Slot (`l5:<key>`) keeps its stop and its lines apart from a check with the same text.
+    $l5Calls = New-Object System.Collections.Generic.List[object]
+    foreach ($l5Kind in @('dotnet', 'cases')) {
+        $ids = @($Items | Where-Object { (Get-LiveRunL5Kind -Item $_) -ceq $l5Kind } | ForEach-Object { [string]$_.id })
+        if ($ids.Count -eq 0) { continue }
+        $expected = Get-LiveRunL5ExpectedRun -Kind $l5Kind
+        $l5Calls.Add([pscustomobject]@{
+                Key = $expected; Kind = "l5-$l5Kind"; Slot = "l5:$expected"; L5Kind = $l5Kind; Script = ''; Tokens = @(); Arguments = @(); Problem = ''
+                ItemIds = (New-Object System.Collections.Generic.List[string]); Persons = 0; Others = $ids.Count; Runs = $true; SkipReason = ''
+            })
+        foreach ($id in $ids) { $l5Calls[$l5Calls.Count - 1].ItemIds.Add($id) }
+    }
+    $all = New-Object System.Collections.Generic.List[object]
+    foreach ($call in $l5Calls) { $all.Add($call) }
+    foreach ($entry in $order) { $all.Add($entry) }
+    $runCount = @($all | Where-Object { $_.Runs }).Count
+    $badCount = @($all | Where-Object { $_.SkipReason -ceq 'bad-run' }).Count
+    return [pscustomobject]@{ Invocations = $all.ToArray(); Count = $all.Count; Run = $runCount; Skip = $all.Count - $runCount - $badCount; Bad = $badCount; L5 = $l5Calls.Count }
 }
 
 function New-LiveRunVerdict {
@@ -206,7 +224,7 @@ function Get-LiveRunItemResults {
     # invocation printed (an invocation that did not run has no key). The `status` of an item is never changed: it goes out as MapStatus.
     # -Stopped (ticket 6.11): a dictionary, invocation key -> { Reason; Ran }, for the invocations that the run stopped (the result of the idle check or the real input of a person). Each item
     # that belongs to such an invocation (with a `run` and without) gets `could-not-run` with that reason from New-LiveRunStoppedVerdict; no line of the invocation is read. Without it nothing changes.
-    #   - `desktop:*` items are not of this ticket: no result.
+    #   - `desktop:*` items have no result here: their source is L5 (Get-LiveRunDesktopResults of l5.ps1, ticket 6.15). Only the invocations of Kind `check` are read.
     #   - `needsPerson`: not-applicable needs-person, whatever the lines say.
     #   - an item with `run`: the worst verdict of the invocations of its `run` list (InItemRun); an invocation that is not in the plan (a `covered` item whose
     #     call no live-only item names) or did not run adds no verdict; a bad run is `fail bad-run`. No verdict at all: no result.
@@ -215,7 +233,7 @@ function Get-LiveRunItemResults {
     param([object[]]$Items = @(), $Plan, [System.Collections.IDictionary]$Output, [System.Collections.IDictionary]$Stopped = $null)
     # Ordinal, like the plan: two texts that differ only in case are two invocations (a PowerShell hashtable would join them).
     $byKey = New-Object 'System.Collections.Generic.Dictionary[string,object]' ([System.StringComparer]::Ordinal)
-    foreach ($invocation in $Plan.Invocations) { $byKey[$invocation.Key] = $invocation }
+    foreach ($invocation in $Plan.Invocations) { if ($invocation.Kind -ceq 'check') { $byKey[$invocation.Key] = $invocation } }
     $results = New-Object System.Collections.Generic.List[object]
     foreach ($item in $Items) {
         $id = [string]$item.id
@@ -245,7 +263,7 @@ function Get-LiveRunItemResults {
         else {
             $seen = $false
             foreach ($invocation in $Plan.Invocations) {
-                if (-not $invocation.Runs -or $invocation.Script -cne "tools/$check.ps1") { continue }
+                if ($invocation.Kind -cne 'check' -or -not $invocation.Runs -or $invocation.Script -cne "tools/$check.ps1") { continue }
                 if ($null -ne $Stopped -and $Stopped.Contains($invocation.Key)) { $verdicts.Add((New-LiveRunStoppedVerdict -Key $invocation.Key -Stop $Stopped[$invocation.Key])); $seen = $true; continue }
                 $lines = if ($Output.Contains($invocation.Key)) { @($Output[$invocation.Key]) } else { @() }
                 $verdict = Get-LiveRunStepVerdict -Lines $lines -Step $step -InItemRun $false -Key $invocation.Key

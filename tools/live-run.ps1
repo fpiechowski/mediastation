@@ -7,7 +7,7 @@
 .DESCRIPTION
     The rules are in tools/live-run/plan.ps1 (pure functions; this script and its -SelfTest call the same ones):
       - One run per call (AD-22, "Jeden bieg na wywolanie"): the text of a `run` (trimmed, ordinal) is the invocation. Every item that names the same text shares
-        one run of the check. The order is the order of the map. Only a `live-only` item puts an invocation in the plan; `desktop:*` items are of ticket 15.
+        one run of the check. The order is the order of the map. Only a `live-only` item puts an invocation in the plan; `desktop:*` items are judged by L5 (ticket 6.15, below).
       - Never a retry: the script does not run a call again for any result. A retry by reason is a decision of the Lead (AD-21).
       - Only the STEP lines of the invocations in the `run` of an item judge it; the exit code of a check is never read. The result is pass, fail, not-applicable
         or could-not-run, with the reason of the line for the last three. The reasons and the result of each come from tools/MediaStation.Checks.psm1.
@@ -41,7 +41,7 @@
       next invocation it decides again with no `lock` signal and with the `input` threshold "no input since the end of the invocation before" (a check injects input itself); during each
       invocation a low-level hook records the input, and real input (a flag `injected` that is not set) ends that invocation as `could-not-run user-returned`, not `fail`, and stops the run.
       An invocation that does not run gives its items `could-not-run <reason>`. Every decision is an `idleVerdict` event of run.jsonl, a lock is a `lock` event and a stop is a `stop` event.
-      The hook has no test that runs without a desktop (its real run is a desktop case of entry 14); the self-test compiles its type and runs the decision on fake events. Stopping the process of
+      The hook has no test that runs without a desktop (DW-515); the self-test compiles its type and runs the decision on fake events. Stopping the process of
       a check at real input belongs to the invoker with the time limit of entry 17.
 
     The lock (ticket 6.12, AD-21 "foreground.lock"; the seam is in tools/live-run/lock.ps1): this script is the only writer of foreground.lock. New-LiveRunLockSeam gives the `-Lock @{ Acquire; Release }` seam of
@@ -49,12 +49,20 @@
       the script starts (a child process inherits the environment) sees the lock as its own (`own`, also with -OwnerPid 0); Release removes the file only when the record names this process and always
       puts the variable back, also after a failure of the script (the `finally` of the pipeline). The seam is tested on a temp path; the real path of the run is entry 17's.
 
-    NOT in this ticket (later entries of epic-zywy-bieg-raz-na-epike): the L5 sources (15), the gate mutex (16), the refusal on
-    `live_run = false`, the real lock path in the call of the run, the worktree of the run and the time limit of a call (17). Without -SelfTest, -ShowPlan and -TestPipeline the script starts nothing and exits 2.
+    L5 (ticket 6.15, AD-20 and AD-22; the functions are in tools/live-run/l5.ps1): the items `desktop:` have two sources, and the plan starts with one call for each of the sources that the map has an item of (`l5-dotnet`, then
+      `l5-cases`; they run before the checks). `dotnet test MediaStation.slnx --filter "Category=Desktop"` writes TRX files to `<run folder>\l5\dotnet`; an item `desktop:<className>` is judged from the rows of its class
+      (a theory has one row for each case; the name of a row is the TestMethod, not the testName). `tools\check-checks-module.ps1 -DesktopOnly` runs in Windows PowerShell 5.1, whatever the edition of this script; an item
+      `desktop:check-checks-module#<case>` is judged from its `CASE` line. An L5 call never waits for a STEP line and its exit code is not read. A class or a case with no result is `could-not-run no-test` (never `pass`);
+      a skipped test is `could-not-run skipped`, and more than one skipped row of a class with the text DW-310 or DW-311 is `fail` (AD-20, DW-347); a class that ran with no item in the map is a new row `desktop:<class>`
+      with `mapStatus` null and `fail no-map-item` (DW-442); an item with a `run` that is not the source of L5 is `fail bad-run`. The two commands go through one seam, `-L5Invoker` (required, like -IdleFacts: with none the
+      script stops at the start with exit 2); the self-test gives a fake one with a fake TRX and fake CASE lines, so no real `dotnet test`, no window and no desktop test runs. The real seam, Get-LiveRunDefaultL5Invoker, is given by entry 17.
+
+    NOT in this ticket (later entries of epic-zywy-bieg-raz-na-epike): the gate mutex (16), the refusal on
+    `live_run = false`, the real lock path in the call of the run, the worktree of the run, the build and the time limit of a call, and the real L5 seam (17). Without -SelfTest, -ShowPlan and -TestPipeline the script starts nothing and exits 2.
 
     -SelfTest runs every row of the I/O matrix of the ticket on a fake map, a fake config and fake checks in a temp folder (no app, no Edge, no Netflix, no
     file under %LOCALAPPDATA%\MediaStation; one case, `idle-facts-reader-reads-facts`, reads the idle facts of the machine, read only, and a case compiles the type of the input hook without starting it), prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL: <n> cases`, exit 0 or 1.
-    For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, verdict-excluded, retention, report, injected, between-threshold, idle-before-first and idle-between it also runs
+    For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, verdict-excluded, retention, report, injected, between-threshold, idle-before-first, idle-between, no-test, no-map-item and theory-row it also runs
     itself as a child with -BreakRule: the rule turned wrong must give exit 1.
 
 .PARAMETER SelfTest
@@ -62,7 +70,7 @@
 
 .PARAMETER ShowPlan
     Read the map and the config, print one `PLAN RUN <script> <arguments>`, `PLAN SKIP needs-person <run>` or `PLAN BAD-RUN <run>` line per invocation in the order
-    of the plan, then `PLAN invocations=<n> run=<a> skip=<b> bad=<c>`. Nothing is started. Exit 0.
+    of the plan, and one `PLAN L5 <run text of the source>` line for each L5 call (they come first), then `PLAN invocations=<n> run=<a> skip=<b> bad=<c> l5=<d>`. Nothing is started. Exit 0.
 
 .PARAMETER TestPipeline
     Test only: run the whole pipeline (Invoke-LiveRunPipeline) on -MapPath, -ConfigPath, -Root and -ReportRoot, with -Trigger and -Scope. It starts the checks of the map under
@@ -84,7 +92,8 @@
     Test only (with -SelfTest): one rule turned wrong, to prove that its case gives exit 1: no-reason, worst-of-list, not-selected, excluded, verdict (a could-not-run gives green),
     verdict-excluded (an `excluded` result blocks), retention (nothing expires), report (no `machine` field), injected (the flag of an input event is read the other way round),
     between-threshold (the threshold of the config between invocations), idle-before-first (the decision before the first invocation is ignored), idle-between (the decision between invocations
-    is ignored), lock-owner-env (Acquire of the real lock seam leaves MS_FOREGROUND_LOCK_OWNER alone) or lock-release (Release leaves the file). -TestPipeline refuses it.
+    is ignored), lock-owner-env (Acquire of the real lock seam leaves MS_FOREGROUND_LOCK_OWNER alone), lock-release (Release leaves the file), no-test (an L5 item with no TRX row or no CASE line gets `pass`),
+    no-map-item (a class that ran with no item in the map is not reported) or theory-row (only the first row of each test counts in the TRX). -TestPipeline refuses it.
 
 .PARAMETER IdleFakePath
     Test only (-TestPipeline): a JSON file with the fake facts, the fake input events and the fake lock of the idle check (the format is in New-LiveRunFakeSeams). Without it the pipeline
@@ -109,7 +118,7 @@ param(
     [switch]$SelfTest,
     [switch]$ShowPlan,
     [switch]$TestPipeline,
-    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between', 'lock-owner-env', 'lock-release')][string]$BreakRule = '',
+    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between', 'lock-owner-env', 'lock-release', 'no-test', 'no-map-item', 'theory-row')][string]$BreakRule = '',
     [string]$IdleFakePath = '',
     [string]$MapPath = '',
     [string]$ConfigPath = '',
@@ -123,6 +132,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -DisableNameChecking
 . (Join-Path $PSScriptRoot 'live-run\plan.ps1')
+. (Join-Path $PSScriptRoot 'live-run\l5.ps1')
 . (Join-Path $PSScriptRoot 'live-run\report.ps1')
 . (Join-Path $PSScriptRoot 'live-run\idle.ps1')
 . (Join-Path $PSScriptRoot 'live-run\lock.ps1')
@@ -155,11 +165,12 @@ function Get-LiveRunPlanLines {
     param($Plan)
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($invocation in $Plan.Invocations) {
-        if ($invocation.Runs) { $lines.Add('PLAN RUN ' + ((@($invocation.Script) + @($invocation.Arguments)) -join ' ')) }
+        if ($invocation.Kind -cne 'check') { $lines.Add('PLAN L5 ' + $invocation.Key) }
+        elseif ($invocation.Runs) { $lines.Add('PLAN RUN ' + ((@($invocation.Script) + @($invocation.Arguments)) -join ' ')) }
         elseif ($invocation.SkipReason -ceq 'bad-run') { $lines.Add('PLAN BAD-RUN ' + $invocation.Key) }
         else { $lines.Add('PLAN SKIP needs-person ' + $invocation.Key) }
     }
-    $lines.Add(('PLAN invocations={0} run={1} skip={2} bad={3}' -f $Plan.Count, $Plan.Run, $Plan.Skip, $Plan.Bad))
+    $lines.Add(('PLAN invocations={0} run={1} skip={2} bad={3} l5={4}' -f $Plan.Count, $Plan.Run, $Plan.Skip, $Plan.Bad, $Plan.L5))
     return $lines.ToArray()
 }
 
@@ -178,13 +189,13 @@ function Get-LiveRunDefaultInvoker {
 
 function Invoke-LiveRunPlan {
     # Runs each invocation that `Runs`, once, in plan order, through -Invoker (a script block taking the full script path and the argument list and returning
-    # lines). Returns a dictionary: the key of the invocation -> its lines. There is no retry and no limit of time here (entry 17).
+    # lines). Returns a dictionary: the key of the invocation -> its lines. There is no retry and no limit of time here (entry 17). The L5 calls of the plan are not run here (the pipeline runs them, -L5Invoker).
     param($Plan, [string]$Root, [scriptblock]$Invoker = $(Get-LiveRunDefaultInvoker))
     $output = New-Object 'System.Collections.Specialized.OrderedDictionary'
     foreach ($invocation in $Plan.Invocations) {
-        if (-not $invocation.Runs) { continue }
+        if ($invocation.Kind -cne 'check' -or -not $invocation.Runs) { continue }
         $scriptPath = Join-Path $Root ($invocation.Script -replace '/', '\')
-        $output[$invocation.Key] = @(& $Invoker $scriptPath ([string[]]@($invocation.Arguments)))
+        $output[$invocation.Key] =@(& $Invoker $scriptPath ([string[]]@($invocation.Arguments)))
     }
     return $output
 }
@@ -212,7 +223,7 @@ function Add-FakeLockLog {
 
 function New-LiveRunFakeSeams {
     # Test only (ticket 6.11): the four seams of Invoke-LiveRunPipeline on a fake spec, so that no real fact is read and no real hook starts. -Spec is a hashtable or an object from JSON
-    # (the file of -IdleFakePath); $null is "everything idle, no input event, no lock". Returns a hashtable to splat: IdleFacts, IdleConfig, InputWatch, Lock.
+    # (the file of -IdleFakePath); $null is "everything idle, no input event, no lock, no L5 result". Returns a hashtable to splat: IdleFacts, IdleConfig, InputWatch, Lock, L5Invoker.
     #   config      the section of the machine (default: 30 minutes, process `list`, MediaStation); an explicit $null is a missing config.
     #   decisions   the facts of the i-th decision (0 is the one before the first invocation); a missing entry is idle. The names are those of Get-IdleFacts (InputIdleS, NotificationState,
     #               XInput, DisplayRequired, Processes, StreamSession, LockState); `inputReadAfterEndS` (default 60, $null for no InputReadAt) sets InputReadAt in the phase between-items to
@@ -220,6 +231,8 @@ function New-LiveRunFakeSeams {
     #   input       input[k] is the list of events { kind; flags } that the watch sees during the k-th invocation that starts (counted from 0).
     #   watchFails  the numbers k of the invocations whose watch cannot start.
     #   stopFails   the numbers k of the invocations whose watch cannot be read when the invocation ends (Stop throws).
+    #   l5          { trx[]; caseLines[]; throws } (ticket 6.15): the fake L5 seam. `trx` is a list of TRX texts that a call of the `dotnet` source writes to its folder; `caseLines` are the lines that a call of the `cases`
+    #               source returns; `throws` makes a call throw with that text. With no `l5` a call writes no TRX and returns no line.
     #   lock        { path; log; refuse; throws; real }: Acquire makes the file `path` (CreateNew; $false when it exists or `refuse`; throws with `throws`) and adds `acquire` (or `acquire-refused`) to
     #               `log`; Release deletes the file and adds `release`. With `real` the seam is the real one of tools/live-run/lock.ps1 on `path` (New-LiveRunLockSeam; no `log`).
     #               With no `lock` the pipeline keeps its default (no lock).
@@ -251,7 +264,16 @@ function New-LiveRunFakeSeams {
             Refuse = [bool](Get-LiveRunPropertyValue -Object $lockSpec -Name 'refuse'); Throws = [bool](Get-LiveRunPropertyValue -Object $lockSpec -Name 'throws')
             Real = [bool](Get-LiveRunPropertyValue -Object $lockSpec -Name 'real') }
     }
-    $script:LiveRunFakeSeam = @{ Decisions = $decisions; Input = $inputs; WatchFails = $watchFails; StopFails = $stopFails; Started = -1; Current = -1; Lock = $lock }
+    $l5 = @{ Trx = @(); CaseLines = @(); Throws = '' }
+    $l5Spec = Get-LiveRunPropertyValue -Object $Spec -Name 'l5'
+    if ($null -ne $l5Spec) {
+        $rawTrx = Get-LiveRunPropertyValue -Object $l5Spec -Name 'trx'
+        if ($null -ne $rawTrx) { $l5.Trx = @(@($rawTrx) | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ }) }
+        $rawCases = Get-LiveRunPropertyValue -Object $l5Spec -Name 'caseLines'
+        if ($null -ne $rawCases) { $l5.CaseLines = @(@($rawCases) | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ }) }
+        $l5.Throws = [string](Get-LiveRunPropertyValue -Object $l5Spec -Name 'throws')
+    }
+    $script:LiveRunFakeSeam = @{ Decisions = $decisions; Input = $inputs; WatchFails = $watchFails; StopFails = $stopFails; Started = -1; Current = -1; Lock = $lock; L5 = $l5; L5Calls = (New-Object System.Collections.Generic.List[string]) }
 
     $facts = {
         param($Context)
@@ -325,7 +347,21 @@ function New-LiveRunFakeSeams {
             }
         }
     }
-    return @{ IdleFacts = $facts; IdleConfig = $config; InputWatch = $watch; Lock = $lockSeam }
+    # The seam of the L5 calls (ticket 6.15): no process starts. A call of the `dotnet` source writes the fake TRX texts of `l5.trx` to its folder (fake-1.trx, fake-2.trx, ...) and returns no line; a call of the
+    # `cases` source returns the lines of `l5.caseLines`; `l5.throws` makes both throw with that text. Each call adds its Kind to `L5Calls`.
+    $l5Invoker = {
+        param($Invocation, [string]$OutDir)
+        $state = $script:LiveRunFakeSeam
+        [void]$state.L5Calls.Add([string]$Invocation.Kind)
+        if ($state.L5.Throws.Length -gt 0) { throw $state.L5.Throws }
+        if ($Invocation.L5Kind -ceq 'dotnet') {
+            $number = 0
+            foreach ($text in $state.L5.Trx) { $number++; [System.IO.File]::WriteAllText((Join-Path $OutDir "fake-$number.trx"), $text) }
+            return @()
+        }
+        return @($state.L5.CaseLines)
+    }
+    return @{ IdleFacts = $facts; IdleConfig = $config; InputWatch = $watch; Lock = $lockSeam; L5Invoker = $l5Invoker }
 }
 
 function Read-LiveRunFakeSeams {
@@ -438,7 +474,7 @@ function Invoke-RuleCases {
     $planGap = Get-LiveRunPlan -Items @((New-FakeItem 'x#1' -Status 'gap' -Run $a), (New-FakeItem 'x#2' -Status 'covered' -Run $b))
     Add-LiveRunCase 'plan-gap-item-puts-an-invocation-in-the-plan' ($planGap.Count -eq 1 -and $planGap.Invocations[0].Key -ceq $a) "keys [$($planGap.Invocations.Key -join ',')]"
     $planDesktop = Get-LiveRunPlan -Items @((New-FakeItem 'desktop:Some.Test' -Run 'dotnet test x'), (New-FakeItem 'x#1' -Run $a))
-    Add-LiveRunCase 'plan-desktop-items-are-not-of-this-ticket' ($planDesktop.Count -eq 1 -and $planDesktop.Run -eq 1) "count $($planDesktop.Count)"
+    Add-LiveRunCase 'plan-desktop-items-make-an-l5-call-not-a-check' ($planDesktop.Count -eq 2 -and $planDesktop.Run -eq 2 -and $planDesktop.L5 -eq 1 -and $planDesktop.Invocations[0].Kind -ceq 'l5-dotnet' -and $planDesktop.Invocations[0].ItemIds[0] -ceq 'desktop:Some.Test' -and $planDesktop.Invocations[1].Kind -ceq 'check' -and $planDesktop.Invocations[1].Key -ceq $a) "count $($planDesktop.Count), run $($planDesktop.Run), l5 $($planDesktop.L5), kinds [$(($planDesktop.Invocations | ForEach-Object { $_.Kind }) -join ',')]"
 
     # needsPerson.
     $personItems = @((New-FakeItem 'check-fake-b#1' -Run $b -NeedsPerson $true), (New-FakeItem 'check-fake-b#2' -Run $b -NeedsPerson $true))
@@ -464,9 +500,10 @@ function Invoke-RuleCases {
     $inRealPlan = @{}
     foreach ($invocation in $realMapPlan.Invocations) { foreach ($id in $invocation.ItemIds) { $inRealPlan[$id] = $true } }
     $notPlanned = @($realItems | Where-Object { ([string]$_.id).StartsWith('desktop:', [StringComparison]::Ordinal) -eq $false -and ([string]$_.status -ceq 'live-only' -or [string]$_.status -ceq 'gap') -and -not $inRealPlan.ContainsKey([string]$_.id) })
-    $desktopPlanned = @($realItems | Where-Object { ([string]$_.id).StartsWith('desktop:', [StringComparison]::Ordinal) -and $inRealPlan.ContainsKey([string]$_.id) })
+    $desktopNotPlanned = @($realItems | Where-Object { ([string]$_.id).StartsWith('desktop:', [StringComparison]::Ordinal) -and -not $inRealPlan.ContainsKey([string]$_.id) })
     $noScript = @($realMapPlan.Invocations | Where-Object { $_.Script.Length -eq 0 -and $_.SkipReason -cne 'bad-run' })
-    Add-LiveRunCase 'plan-real-map-has-no-bad-run-and-no-unplanned-item' ($realMapPlan.Count -gt 0 -and $realMapPlan.Bad -eq 0 -and $notPlanned.Count -eq 0 -and $desktopPlanned.Count -eq 0 -and $noScript.Count -eq 0) "invocations $($realMapPlan.Count), bad $($realMapPlan.Bad), live-only or gap items not in the plan [$(($notPlanned | ForEach-Object { $_.id }) -join ',')], desktop items in the plan $($desktopPlanned.Count)"
+    $noScript = @($noScript | Where-Object { $_.Kind -ceq 'check' })
+    Add-LiveRunCase 'plan-real-map-has-no-bad-run-and-every-live-item-is-planned' ($realMapPlan.Count -gt 0 -and $realMapPlan.Bad -eq 0 -and $notPlanned.Count -eq 0 -and $desktopNotPlanned.Count -eq 0 -and $noScript.Count -eq 0) "invocations $($realMapPlan.Count), bad $($realMapPlan.Bad), live-only or gap items not in the plan [$(($notPlanned | ForEach-Object { $_.id }) -join ',')], desktop items not in an L5 call [$(($desktopNotPlanned | ForEach-Object { $_.id }) -join ',')]"
     $noRowPlan = Get-LiveRunPlan -Items @((New-FakeItem 'check-netflix-preflight#1' -Run $preflight)) -ExtraArguments @()
     Add-LiveRunCase 'extra-arguments-none-without-a-row' ($noRowPlan.Invocations[0].Arguments.Count -eq 0) "arguments [$($noRowPlan.Invocations[0].Arguments -join ' ')]"
 
@@ -542,7 +579,7 @@ function Invoke-RuleCases {
     $coveredOutside = Get-FakeResults -Items @((New-FakeItem 'check-fake-a#1' -Run $a), (New-FakeItem 'check-fake-zz#all' -Status 'covered'), (New-FakeItem 'check-fake-zz#2' -Status 'covered' -Run 'tools/check-fake-zz.ps1')) -Lines @{ $a = @('STEP 1 PASS') }
     Add-LiveRunCase 'covered-outside-the-plan-has-no-result' (-not $coveredOutside.ById.ContainsKey('check-fake-zz#all') -and -not $coveredOutside.ById.ContainsKey('check-fake-zz#2') -and $coveredOutside.ById.Count -eq 1) (Format-FakeResults $coveredOutside)
     $desktop = Get-FakeResults -Items @((New-FakeItem 'desktop:Some.Test' -Run 'dotnet test x'), (New-FakeItem 'check-fake-a#1' -Run $a)) -Lines @{ $a = @('STEP 1 PASS') }
-    Add-LiveRunCase 'desktop-items-have-no-result' ($desktop.ById.Count -eq 1 -and $desktop.ById.ContainsKey('check-fake-a#1')) (Format-FakeResults $desktop)
+    Add-LiveRunCase 'item-results-leave-desktop-items-to-l5' ($desktop.ById.Count -eq 1 -and $desktop.ById.ContainsKey('check-fake-a#1')) (Format-FakeResults $desktop)
 
     # The `excluded` field of the map (ticket 6.7, AD-22): a known red step. The item has the run $a and `excluded` DW-94; the lines are those of the invocation.
     $excl = 'DW-94'
@@ -728,7 +765,9 @@ function Get-PipelineProblems {
     # -Reasons: id -> the expected `reason` of an item (an item not in it has no reason check, except that `pass` has none).
     # -StoppedIds (ticket 6.11): the items that the run stopped; their evidence says that the invocation did not run or saw real input, instead of holding a STEP line. -InvocationEvents: the number of
     # `invocation` events that run.jsonl must have (-1: at least one when there is an item, as for a run that never stops).
-    param($Run, [string]$Verdict, [hashtable]$Results, [hashtable]$Reasons = @{}, [string[]]$StoppedIds = @(), [int]$InvocationEvents = -1)
+    # -L5Ids (ticket 6.15): the items `desktop:` of the report; their evidence is a TRX or CASE line, not a STEP line, and the invocation events of their calls (`kind` `l5-...`) have a `command`, not STEP lines.
+    # -NullStatusIds: the rows that no item of the map names (`no-map-item`), whose `mapStatus` is null.
+    param($Run, [string]$Verdict, [hashtable]$Results, [hashtable]$Reasons = @{}, [string[]]$StoppedIds = @(), [int]$InvocationEvents = -1, [string[]]$L5Ids = @(), [string[]]$NullStatusIds = @())
     $problems = New-Object System.Collections.Generic.List[string]
     $expectedCode = Get-LiveRunExitCode -Verdict $Verdict
     $lines = @($Run.Child.Lines)
@@ -772,10 +811,12 @@ function Get-PipelineProblems {
         if ($found[0].result -cne $Results[$id]) { $problems.Add("item $id is $($found[0].result), expected $($Results[$id])") }
         if (($Results[$id] -ceq 'pass') -and $null -ne $found[0].reason) { $problems.Add("item $id has a reason with pass") }
         if ($Reasons.ContainsKey($id) -and [string]$found[0].reason -cne $Reasons[$id]) { $problems.Add("item $id has the reason [$($found[0].reason)], expected $($Reasons[$id])") }
-        if ($found[0].mapStatus -cne 'live-only') { $problems.Add("item $id has the mapStatus [$($found[0].mapStatus)], expected live-only") }
+        if ($NullStatusIds -contains $id) { if ($null -ne $found[0].mapStatus) { $problems.Add("item $id has the mapStatus [$($found[0].mapStatus)], expected null") } }
+        elseif ($found[0].mapStatus -cne 'live-only') { $problems.Add("item $id has the mapStatus [$($found[0].mapStatus)], expected live-only") }
         if ($StoppedIds -contains $id) {
             if ([string]$found[0].evidence -cnotmatch '(not run, the run stopped|real input during the invocation) \(') { $problems.Add("item $id has no stop evidence [$($found[0].evidence)]") }
         }
+        elseif ($L5Ids -contains $id) { if ([string]$found[0].evidence -ceq '') { $problems.Add("item $id has no evidence") } }
         elseif ([string]$found[0].evidence -cnotmatch 'STEP ') { $problems.Add("item $id has no STEP line in its evidence [$($found[0].evidence)]") }
     }
     $eventsPath = Join-Path $runDir 'run.jsonl'
@@ -798,6 +839,10 @@ function Get-PipelineProblems {
     if ($InvocationEvents -ge 0) { if ($invocations.Count -ne $InvocationEvents) { $problems.Add("run.jsonl has $($invocations.Count) invocation events, expected $InvocationEvents") } }
     elseif ($Results.Count -gt 0 -and $invocations.Count -lt 1) { $problems.Add('run.jsonl has no invocation event') }
     foreach ($invocation in $invocations) {
+        if ($null -ne $invocation.PSObject.Properties['kind'] -and [string]$invocation.kind -clike 'l5-*') {
+            if ([string]::IsNullOrEmpty([string]$invocation.key) -or [string]::IsNullOrEmpty([string]$invocation.command) -or $null -eq $invocation.PSObject.Properties['lines']) { $problems.Add("an L5 invocation event has no key, command or lines: $($invocation | ConvertTo-Json -Compress)") }
+            continue
+        }
         if ([string]::IsNullOrEmpty([string]$invocation.key) -or [string]::IsNullOrEmpty([string]$invocation.script) -or $null -eq $invocation.PSObject.Properties['lines'] -or @(@($invocation.lines) | Where-Object { [string]$_ -cmatch '^STEP ' }).Count -eq 0) {
             $problems.Add("an invocation event has no key, script or STEP lines: $($invocation | ConvertTo-Json -Compress)")
         }
@@ -900,7 +945,7 @@ function Invoke-ProcessCases {
         [System.IO.File]::WriteAllText($configPath, [System.IO.File]::ReadAllText($script:ConfigPath))
         Remove-Item -LiteralPath $counter -Force -ErrorAction SilentlyContinue
         $show = Invoke-LiveRunChild -Arguments @('-ShowPlan', '-MapPath', $mapPath, '-ConfigPath', $configPath, '-Root', $Temp)
-        $expected = @('PLAN RUN tools/check-fake-a.ps1', 'PLAN RUN tools/check-netflix-preflight.ps1 -NonInteractive', 'PLAN SKIP needs-person tools/check-fake-b.ps1', 'PLAN BAD-RUN tools/check-fake-c.ps1 $x', 'PLAN invocations=4 run=2 skip=1 bad=1')
+        $expected = @('PLAN L5 dotnet test MediaStation.slnx --filter "Category=Desktop"', 'PLAN RUN tools/check-fake-a.ps1', 'PLAN RUN tools/check-netflix-preflight.ps1 -NonInteractive', 'PLAN SKIP needs-person tools/check-fake-b.ps1', 'PLAN BAD-RUN tools/check-fake-c.ps1 $x', 'PLAN invocations=5 run=3 skip=1 bad=1 l5=1')
         Add-LiveRunCase 'show-plan-on-a-fake-map' ($show.Code -eq 0 -and ($show.Lines -join "`n") -ceq ($expected -join "`n") -and @(Read-FakeCount -Path $counter).Count -eq 0) "exit $($show.Code), lines [$($show.Lines -join ' | ')], calls $(@(Read-FakeCount -Path $counter).Count)"
         $bareRun = Invoke-LiveRunChild -Arguments @('-MapPath', $mapPath, '-ConfigPath', $configPath, '-Root', $Temp)
         Add-LiveRunCase 'no-switch-exit-2-and-nothing-starts' ($bareRun.Code -eq 2 -and ($bareRun.Lines -join "`n") -match 'built by entry 17' -and @(Read-FakeCount -Path $counter).Count -eq 0) "exit $($bareRun.Code), lines [$($bareRun.Lines -join ' | ')], calls $(@(Read-FakeCount -Path $counter).Count)"
@@ -921,6 +966,61 @@ function Invoke-ProcessCases {
             Add-LiveRunCase $caseName ($problems.Count -eq 0) (($problems -join "`n") + "`nlines [$($run.Child.Lines -join ' | ')]")
         }
 
+        # L5 in the pipeline (ticket 6.15): a fake map with items `desktop:`, a fake TRX and fake CASE lines through the seam of the child (-IdleFakePath, section `l5`). No real `dotnet test`, no window.
+        # The check item is first in the map on purpose: the L5 calls still run first, and the results keep the order of the map with the row `no-map-item` at the end.
+        $dotnetRun = $script:LiveRunL5DotnetRun
+        $casesRun = $script:LiveRunL5CasesRun
+        $l5Items = @((New-FakeItem 'check-fake-b#1' -Run $b), (New-FakeItem 'desktop:Ns.ClassA' -Run $dotnetRun), (New-FakeItem 'desktop:Ns.ClassB' -Run $dotnetRun), (New-FakeItem 'desktop:check-checks-module#c-pass' -Run $casesRun), (New-FakeItem 'desktop:check-checks-module#c-missing' -Run $casesRun))
+        $l5Ids = @('desktop:Ns.ClassA', 'desktop:Ns.ClassB', 'desktop:check-checks-module#c-pass', 'desktop:check-checks-module#c-missing', 'desktop:Ns.Hidden')
+        $l5TrxText = New-FakeTrxText -Rows ((New-FakeTrxRows 'Ns.ClassA' 'One' @('Passed')) + (New-FakeTrxRows 'Ns.ClassB' 'Theory' @('Passed', 'Failed')) + (New-FakeTrxRows 'Ns.Hidden' 'One' @('Passed')))
+        $l5Seam = @{ trx = @($l5TrxText); caseLines = @('edition 5.1', 'CASE PASS c-pass', 'DESKTOPONLY cases=2') }
+        $l5Read = {
+            param($Run)
+            $last = [string]@($Run.Child.Lines)[-1]
+            $reportPath = $last -replace '^LIVE-RUN \S+ ', ''
+            if (-not (Test-Path -LiteralPath $reportPath -PathType Leaf)) { return $null }
+            $runDir = Split-Path -Parent $reportPath
+            $events = @([System.IO.File]::ReadAllLines((Join-Path $runDir 'run.jsonl')) | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json })
+            return [pscustomobject]@{ RunDir = $runDir; Report = (Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json); Invocations = @($events | Where-Object { $_.event -ceq 'invocation' }) }
+        }
+        $l5Run = Invoke-PipelineChild -Temp $Temp -Name 'pipeline-l5-results-in-report' -Items $l5Items -IdleSpec @{ l5 = $l5Seam }
+        $l5Results = @{ 'check-fake-b#1' = 'pass'; 'desktop:Ns.ClassA' = 'pass'; 'desktop:Ns.ClassB' = 'fail'; 'desktop:check-checks-module#c-pass' = 'pass'; 'desktop:check-checks-module#c-missing' = 'could-not-run'; 'desktop:Ns.Hidden' = 'fail' }
+        $l5Problems = New-Object System.Collections.Generic.List[string]
+        foreach ($problem in @(Get-PipelineProblems -Run $l5Run -Verdict 'red' -Results $l5Results -Reasons @{ 'desktop:check-checks-module#c-missing' = 'no-test'; 'desktop:Ns.Hidden' = 'no-map-item' } -InvocationEvents 3 -L5Ids $l5Ids -NullStatusIds @('desktop:Ns.Hidden'))) { $l5Problems.Add($problem) }
+        $l5Out = & $l5Read $l5Run
+        if ($null -eq $l5Out) { $l5Problems.Add('no report.json to read') }
+        else {
+            $order = (@($l5Out.Report.items | ForEach-Object { $_.id }) -join ',')
+            if ($order -cne 'check-fake-b#1,desktop:Ns.ClassA,desktop:Ns.ClassB,desktop:check-checks-module#c-pass,desktop:check-checks-module#c-missing,desktop:Ns.Hidden') { $l5Problems.Add("the order of the items is [$order]") }
+            $kinds = (@($l5Out.Invocations | ForEach-Object { if ($null -ne $_.PSObject.Properties['kind']) { [string]$_.kind } else { 'check' } }) -join ',')
+            if ($kinds -cne 'l5-dotnet,l5-cases,check') { $l5Problems.Add("the invocation events are [$kinds], expected the two L5 calls before the check") }
+            $dotnetEvent = @($l5Out.Invocations | Where-Object { $null -ne $_.PSObject.Properties['kind'] -and $_.kind -ceq 'l5-dotnet' })
+            if ($dotnetEvent.Count -ne 1 -or @($dotnetEvent[0].trx).Count -ne 1 -or [string]@($dotnetEvent[0].trx)[0] -cnotlike '*\l5\dotnet\fake-1.trx' -or [string]$dotnetEvent[0].command -cnotlike 'dotnet test *--filter Category=Desktop --logger trx --results-directory *') { $l5Problems.Add("the dotnet event is wrong: $($dotnetEvent | ConvertTo-Json -Compress)") }
+            $casesEvent = @($l5Out.Invocations | Where-Object { $null -ne $_.PSObject.Properties['kind'] -and $_.kind -ceq 'l5-cases' })
+            if ($casesEvent.Count -ne 1 -or [string]$casesEvent[0].command -cnotlike '*powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File *check-checks-module.ps1 -DesktopOnly' -or @($casesEvent[0].lines).Count -ne 3) { $l5Problems.Add("the cases event is wrong: $($casesEvent | ConvertTo-Json -Compress)") }
+            $classB = @($l5Out.Report.items | Where-Object { $_.id -ceq 'desktop:Ns.ClassB' })
+            if ($classB.Count -ne 1 -or $null -ne $classB[0].reason -or [string]$classB[0].evidence -cnotlike '*Ns.ClassB.Theory (Failed)*') { $l5Problems.Add("the item of the class that failed is wrong: $($classB | ConvertTo-Json -Compress)") }
+        }
+        Add-LiveRunCase 'pipeline-l5-results-in-report' ($l5Problems.Count -eq 0) (($l5Problems -join "`n") + "`nlines [$($l5Run.Child.Lines -join ' | ')]")
+
+        $busyIds = @($l5Items | ForEach-Object { [string]$_.id })
+        $busyRun = Invoke-PipelineChild -Temp $Temp -Name 'pipeline-l5-stopped-busy' -Items $l5Items -IdleSpec @{ decisions = @(@{ DisplayRequired = $true }); l5 = $l5Seam }
+        $busyResults = @{}
+        $busyReasons = @{}
+        foreach ($id in $busyIds) { $busyResults[$id] = 'could-not-run'; $busyReasons[$id] = 'busy' }
+        $busyProblems = @(Get-PipelineProblems -Run $busyRun -Verdict 'could-not-run' -Results $busyResults -Reasons $busyReasons -StoppedIds $busyIds -InvocationEvents 0 -L5Ids $l5Ids)
+        $busyOut = & $l5Read $busyRun
+        if ($null -ne $busyOut -and (Test-Path -LiteralPath (Join-Path $busyOut.RunDir 'l5'))) { $busyProblems += 'a call of L5 made its folder in a run that stopped before the first call' }
+        Add-LiveRunCase 'pipeline-l5-stopped-busy' ($busyProblems.Count -eq 0) (($busyProblems -join "`n") + "`nlines [$($busyRun.Child.Lines -join ' | ')]")
+
+        $throwItems = @((New-FakeItem 'desktop:Ns.ClassA' -Run $dotnetRun), (New-FakeItem 'desktop:check-checks-module#c-x' -Run $casesRun))
+        $throwRun = Invoke-PipelineChild -Temp $Temp -Name 'pipeline-l5-invoker-throws' -Items $throwItems -IdleSpec @{ l5 = @{ throws = 'the fake L5 call failed' } }
+        $throwProblems = New-Object System.Collections.Generic.List[string]
+        foreach ($problem in @(Get-PipelineProblems -Run $throwRun -Verdict 'could-not-run' -Results @{ 'desktop:Ns.ClassA' = 'could-not-run'; 'desktop:check-checks-module#c-x' = 'could-not-run' } -Reasons @{ 'desktop:Ns.ClassA' = 'no-test'; 'desktop:check-checks-module#c-x' = 'no-test' } -InvocationEvents 2 -L5Ids @('desktop:Ns.ClassA', 'desktop:check-checks-module#c-x'))) { $throwProblems.Add($problem) }
+        $throwOut = & $l5Read $throwRun
+        if ($null -eq $throwOut) { $throwProblems.Add('no report.json to read') }
+        elseif (@($throwOut.Invocations | Where-Object { [string]$_.error -ceq 'the fake L5 call failed' }).Count -ne 2) { $throwProblems.Add("the invocation events with the error: $(@($throwOut.Invocations | Where-Object { [string]$_.error -ceq 'the fake L5 call failed' }).Count), expected 2") }
+        Add-LiveRunCase 'pipeline-l5-invoker-throws' ($throwProblems.Count -eq 0) (($throwProblems -join "`n") + "`nlines [$($throwRun.Child.Lines -join ' | ')]")
         # The retention at the start of a run: the folder of a run older than 90 days goes, the younger one, `tree`, a file with the name of a run and a bad date stay.
         # An old folder with a file held open cannot be deleted: it is an entry of `errors` and the verdict stays green. A step of the host that throws (a junction that
         # cannot be made) is a CASE FAIL of this case, not the end of the self-test.
@@ -1156,7 +1256,7 @@ function Invoke-ProcessCases {
         Add-LiveRunCase 'pipeline-late-failure-writes-an-error-event' ($lateWrong.Count -eq 0) ($lateWrong -join "`n")
 
         # The idle check (ticket 6.11) in the child process with -TestPipeline -IdleFakePath: fake checks, a fake lock that is a file in the temp folder with a log. The hook has no test that runs
-        # without a desktop (a real run of it is a desktop case, entry 14): this self-test only compiles its type and looks at its members; it never calls Start.
+        # without a desktop (no desktop case or desktop test runs it, DW-515): this self-test only compiles its type and looks at its members; it never calls Start.
         $hookProblems = New-Object System.Collections.Generic.List[string]
         $hookType = Get-LiveRunInputHookType
         $hookMethods = @($hookType.GetMethods() | ForEach-Object { $_.Name })
@@ -1688,7 +1788,7 @@ function Invoke-IdleRuleCases {
 
         Add-IdleCase 'idle-run-seams-are-required' {
             $p = New-Object System.Collections.Generic.List[string]
-            foreach ($drop in @(@('IdleFacts', 'IdleConfig', 'InputWatch', 'Lock'), @('InputWatch'), @('IdleFacts'))) {
+            foreach ($drop in @(@('IdleFacts', 'IdleConfig', 'InputWatch', 'Lock', 'L5Invoker'), @('InputWatch'), @('IdleFacts'), @('L5Invoker'))) {
                 $run = Invoke-FakePipeline -Temp $temp -Name "no-seam-$($drop -join '-')" -Items $two -Drop $drop
                 if ($run.Code -ne 2 -or $run.Calls.Count -ne 0 -or $run.Lines.Count -eq 0 -or $run.Lines[-1] -cne 'LIVE-RUN could-not-run none' -or $run.Err -cnotmatch '^live-run: the pipeline needs -') { $p.Add("without [$($drop -join ',')]: exit $($run.Code), calls $($run.Calls.Count), err [$($run.Err.Trim())]") }
             }
@@ -1955,12 +2055,234 @@ function Invoke-LockSeamCases {
     }
 }
 
+# --- L5 (ticket 6.15): the result of the items `desktop:` from a TRX and from CASE lines, on fake input ---
+
+function New-FakeTrxText {
+    # A fake TRX (TeamTest 2010). Each row of -Rows ({ Class; Method; Outcome; Message | StdOut }) is a UnitTest with an id of its own and one result: rows with the same Class and Method are the rows of a theory.
+    param([object[]]$Rows)
+    $esc = { param($Text) return [System.Security.SecurityElement]::Escape([string]$Text) }
+    $units = New-Object System.Text.StringBuilder
+    $results = New-Object System.Text.StringBuilder
+    $number = 0
+    foreach ($row in $Rows) {
+        $number++
+        [void]$units.Append("<UnitTest id=`"u$number`" name=`"$(& $esc $row.Method)`"><TestMethod className=`"$(& $esc $row.Class)`" name=`"$(& $esc $row.Method)`" /></UnitTest>")
+        $output = ''
+        if ($row.ContainsKey('Message')) { $output = "<Output><ErrorInfo><Message>$(& $esc $row.Message)</Message></ErrorInfo></Output>" }
+        elseif ($row.ContainsKey('StdOut')) { $output = "<Output><StdOut>$(& $esc $row.StdOut)</StdOut></Output>" }
+        [void]$results.Append("<UnitTestResult testId=`"u$number`" testName=`"$(& $esc $row.Class).$(& $esc $row.Method)(x: $number)`" outcome=`"$($row.Outcome)`">$output</UnitTestResult>")
+    }
+    return ('<?xml version="1.0" encoding="UTF-8"?><TestRun id="fake" xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results>' + $results.ToString() + '</Results><TestDefinitions>' + $units.ToString() + '</TestDefinitions></TestRun>')
+}
+
+function New-FakeTrxRows {
+    # The rows of one test of one class, one for each outcome (a theory when there is more than one).
+    param([string]$Class, [string]$Method, [string[]]$Outcomes, [string]$Message = $null)
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($outcome in $Outcomes) {
+        $row = @{ Class = $Class; Method = $Method; Outcome = $outcome }
+        if (-not [string]::IsNullOrEmpty($Message) -and $outcome -ceq 'NotExecuted') { $row['Message'] = $Message }
+        $rows.Add($row)
+    }
+    # The comma keeps the list a list when it has one row: the caller adds lists with `+`.
+    return ,$rows.ToArray()
+}
+
+function Get-FakeDesktop {
+    # The L5 judgment on fake input: -TrxTexts are the texts of TRX files that are written to a folder of -Temp and read by Read-LiveRunTrx ($null: the call did not run, no TRX); -CaseLines are the lines of the `cases` call.
+    # Returns Plan, All (the results, in order), ById and Trx (what Read-LiveRunTrx read).
+    param([object[]]$Items, [string]$Temp, [string[]]$TrxTexts = $null, [string[]]$CaseLines = $null, [System.Collections.IDictionary]$Stopped = $null)
+    $plan = Get-LiveRunPlan -Items $Items
+    $trx = $null
+    if ($null -ne $TrxTexts) {
+        $folder = Join-Path $Temp ('trx-' + [Guid]::NewGuid().ToString('N'))
+        [void](New-Item -ItemType Directory -Path $folder -Force)
+        $number = 0
+        foreach ($text in $TrxTexts) { $number++; [System.IO.File]::WriteAllText((Join-Path $folder "fake-$number.trx"), $text) }
+        $trx = Read-LiveRunTrx -Folder $folder
+    }
+    $all = @(Get-LiveRunDesktopResults -Items $Items -Plan $plan -Trx $trx -CaseLines $CaseLines -Stopped $Stopped)
+    $byId = @{}
+    foreach ($result in $all) { $byId[$result.Id] = $result }
+    return [pscustomobject]@{ Plan = $plan; All = $all; ById = $byId; Trx = $trx }
+}
+
+function Invoke-L5Cases {
+    # The rules of l5.ps1 and of the L5 part of plan.ps1 on a fake TRX and fake CASE lines: no process starts, no desktop test runs. -BreakRule runs these cases too.
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-l5-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $temp -Force)
+    try {
+        $dn = $script:LiveRunL5DotnetRun
+        $cs = $script:LiveRunL5CasesRun
+        $classA = 'Ns.ClassA'
+        $idA = "desktop:$classA"
+        $itemA = New-FakeItem $idA -Run $dn
+        $caseId = { param([string]$Case) return "desktop:check-checks-module#$Case" }
+        $caseItem = { param([string]$Case) return (New-FakeItem (& $caseId $Case) -Run $cs) }
+
+        # The kind of an item, the commands and the reasons.
+        $kinds = @(((Get-LiveRunL5Kind -Item $itemA)), (Get-LiveRunL5Kind -Item (& $caseItem 'x')), (Get-LiveRunL5Kind -Item (New-FakeItem 'desktop:check-other#x' -Run $cs)), (Get-LiveRunL5Kind -Item (New-FakeItem 'check-fake-a#1' -Run 'tools/check-fake-a.ps1')))
+        Add-LiveRunCase 'l5-kind-of-an-item' (($kinds -join ',') -ceq 'dotnet,cases,none,') "kinds [$($kinds -join ',')]"
+        $dotnetCommand = Get-LiveRunL5Command -Kind 'dotnet' -Root 'C:\repo' -OutDir 'C:\out dir\l5\dotnet' -SystemRoot 'C:\Windows'
+        $casesCommand = Get-LiveRunL5Command -Kind 'cases' -Root 'C:\repo' -OutDir 'C:\out\l5\cases' -SystemRoot 'C:\Windows'
+        $commandWrong = New-Object System.Collections.Generic.List[string]
+        if ($dotnetCommand.Path -cne 'dotnet' -or ($dotnetCommand.Arguments -join '|') -cne 'test|C:\repo\MediaStation.slnx|--filter|Category=Desktop|--logger|trx|--results-directory|C:\out dir\l5\dotnet') { $commandWrong.Add("dotnet: $($dotnetCommand.Path) [$($dotnetCommand.Arguments -join '|')]") }
+        if ($dotnetCommand.Text -cne 'dotnet test C:\repo\MediaStation.slnx --filter Category=Desktop --logger trx --results-directory "C:\out dir\l5\dotnet"') { $commandWrong.Add("dotnet text: $($dotnetCommand.Text)") }
+        if ($casesCommand.Path -cne 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -or ($casesCommand.Arguments -join '|') -cne '-NoProfile|-NonInteractive|-ExecutionPolicy|Bypass|-File|C:\repo\tools\check-checks-module.ps1|-DesktopOnly') { $commandWrong.Add("cases: $($casesCommand.Path) [$($casesCommand.Arguments -join '|')]") }
+        $commandThrew = $false
+        try { [void](Get-LiveRunL5Command -Kind 'none' -Root 'C:\repo' -OutDir 'C:\out' -SystemRoot 'C:\Windows') } catch { $commandThrew = $true }
+        if (-not $commandThrew) { $commandWrong.Add('a kind with no source did not throw') }
+        Add-LiveRunCase 'l5-command-lines' ($commandWrong.Count -eq 0) ($commandWrong -join '; ')
+        $stepReasonWrong = New-Object System.Collections.Generic.List[string]
+        foreach ($reason in @('no-test', 'skipped', 'no-map-item')) {
+            if ((Get-StepReasonResult -Reason $reason) -cne '') { $stepReasonWrong.Add("$reason has the result $(Get-StepReasonResult -Reason $reason) in the module") }
+        }
+        if (@(Get-StepLineProblems -Lines @('STEP 1 COULD-NOT-RUN no-test') -Steps @('1')).Count -eq 0) { $stepReasonWrong.Add('a STEP line with the reason no-test is accepted') }
+        Add-LiveRunCase 'l5-reasons-are-not-step-reasons' ($stepReasonWrong.Count -eq 0) ($stepReasonWrong -join '; ')
+
+        # The map and the plan.
+        $realItems = @(Read-LiveRunMap -Path $script:MapPath)
+        $desktopItems = @($realItems | Where-Object { ([string]$_.id).StartsWith('desktop:', [StringComparison]::Ordinal) })
+        $realWrong = New-Object System.Collections.Generic.List[string]
+        foreach ($item in $desktopItems) {
+            $kind = Get-LiveRunL5Kind -Item $item
+            $texts = @(Get-LiveRunTexts -Item $item)
+            if (@('dotnet', 'cases') -cnotcontains $kind) { $realWrong.Add("$($item.id): kind [$kind]") }
+            elseif ($texts.Count -ne 1 -or $texts[0] -cne (Get-LiveRunL5ExpectedRun -Kind $kind)) { $realWrong.Add("$($item.id): run [$($texts -join ' | ')]") }
+        }
+        $realPlan = Get-LiveRunPlan -Items $realItems
+        $l5Calls = @($realPlan.Invocations | Where-Object { $_.Kind -cne 'check' })
+        if ($desktopItems.Count -eq 0) { $realWrong.Add('the real map has no item desktop:') }
+        if ($realPlan.L5 -ne 2 -or $l5Calls.Count -ne 2 -or $realPlan.Bad -ne 0) { $realWrong.Add("plan: l5 $($realPlan.L5), calls $($l5Calls.Count), bad $($realPlan.Bad)") }
+        elseif ($realPlan.Invocations[0].Kind -cne 'l5-dotnet' -or $realPlan.Invocations[1].Kind -cne 'l5-cases' -or @($l5Calls | ForEach-Object { $_.ItemIds.Count } | Measure-Object -Sum).Sum -ne $desktopItems.Count) { $realWrong.Add('the L5 calls are not the first two or do not hold every item desktop:') }
+        Add-LiveRunCase 'l5-real-map-desktop-runs' ($realWrong.Count -eq 0) ($realWrong -join '; ')
+        $noL5 = Get-LiveRunPlan -Items @((New-FakeItem 'x#1' -Run 'tools/check-fake-a.ps1'))
+        $onlyCases = Get-LiveRunPlan -Items @((& $caseItem 'a'), (& $caseItem 'b'), (New-FakeItem 'x#1' -Run 'tools/check-fake-a.ps1'))
+        Add-LiveRunCase 'l5-plan-has-a-call-only-for-a-source-with-an-item' ($noL5.L5 -eq 0 -and $noL5.Count -eq 1 -and $onlyCases.L5 -eq 1 -and $onlyCases.Invocations[0].Kind -ceq 'l5-cases' -and $onlyCases.Invocations[0].ItemIds.Count -eq 2 -and $onlyCases.Invocations[0].Key -ceq $cs -and $onlyCases.Count -eq 2) "no L5: $($noL5.L5)/$($noL5.Count); cases only: $($onlyCases.L5)/$($onlyCases.Count)"
+        # A check with the very text of an L5 source does not share its call: the Slot and the Kind keep them apart.
+        $sameText = Get-LiveRunPlan -Items @((& $caseItem 'a'), (New-FakeItem 'check-checks-module#1' -Run $cs))
+        Add-LiveRunCase 'l5-call-and-check-with-the-same-text-stay-apart' ($sameText.Count -eq 2 -and $sameText.Invocations[0].Slot -cne $sameText.Invocations[1].Slot -and $sameText.Invocations[0].Kind -ceq 'l5-cases' -and $sameText.Invocations[1].Kind -ceq 'check') "kinds [$(($sameText.Invocations | ForEach-Object { $_.Kind }) -join ',')]"
+
+        # The TRX: classes.
+        $plain = New-FakeTrxText -Rows ((New-FakeTrxRows $classA 'One' @('Passed')) + (New-FakeTrxRows $classA 'Two' @('Passed')))
+        $fakePlain = Get-FakeDesktop -Temp $temp -Items @($itemA) -TrxTexts @($plain)
+        Add-LiveRunCase 'l5-class-green-plain' ((Test-FakeResult $fakePlain $idA 'pass') -and $fakePlain.ById[$idA].Evidence -ceq 'TRX: 2 row(s) Passed' -and $fakePlain.ById[$idA].MapStatus -ceq 'live-only') ((Format-FakeResults $fakePlain) + " evidence [$($fakePlain.ById[$idA].Evidence)]")
+        $theory = New-FakeTrxText -Rows (New-FakeTrxRows $classA 'Theory' @('Passed', 'Passed', 'Passed'))
+        $sharedId = '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testId="u1" testName="Ns.ClassA.Theory(x: 1)" outcome="Passed" /><UnitTestResult testId="u1" testName="Ns.ClassA.Theory(x: 2)" outcome="Passed" /></Results><TestDefinitions><UnitTest id="u1" name="Theory"><TestMethod className="Ns.ClassA" name="Theory" /></UnitTest></TestDefinitions></TestRun>'
+        $fakeTheory = Get-FakeDesktop -Temp $temp -Items @($itemA) -TrxTexts @($theory)
+        $fakeShared = Get-FakeDesktop -Temp $temp -Items @($itemA) -TrxTexts @($sharedId)
+        Add-LiveRunCase 'l5-class-green-theory' ((Test-FakeResult $fakeTheory $idA 'pass') -and $fakeTheory.ById[$idA].Evidence -ceq 'TRX: 3 row(s) Passed' -and (Test-FakeResult $fakeShared $idA 'pass') -and $fakeShared.ById[$idA].Evidence -ceq 'TRX: 2 row(s) Passed') ("theory: $(Format-FakeResults $fakeTheory) [$($fakeTheory.ById[$idA].Evidence)]; one testId: $(Format-FakeResults $fakeShared) [$($fakeShared.ById[$idA].Evidence)]")
+        $failedTheory = New-FakeTrxText -Rows ((New-FakeTrxRows $classA 'Plain' @('Passed')) + (New-FakeTrxRows $classA 'Theory' @('Passed', 'Passed', 'Failed')))
+        $fakeFailedTheory = Get-FakeDesktop -Temp $temp -Items @($itemA) -TrxTexts @($failedTheory)
+        Add-LiveRunCase 'l5-theory-one-failed-row-is-fail' ((Test-FakeResult $fakeFailedTheory $idA 'fail') -and $fakeFailedTheory.ById[$idA].Evidence -clike '*1 of 4 row(s) not Passed*Ns.ClassA.Theory (Failed)*') ((Format-FakeResults $fakeFailedTheory) + " evidence [$($fakeFailedTheory.ById[$idA].Evidence)]")
+        $outcomes = @('Failed', 'Error', 'Timeout', 'Aborted', 'Inconclusive')
+        $outcomeItems = @($outcomes | ForEach-Object { New-FakeItem "desktop:Ns.Outcome$_" -Run $dn })
+        $outcomeRows = @()
+        foreach ($outcome in $outcomes) { $outcomeRows += (New-FakeTrxRows "Ns.Outcome$outcome" 'Only' @($outcome)) }
+        $fakeOutcomes = Get-FakeDesktop -Temp $temp -Items $outcomeItems -TrxTexts @((New-FakeTrxText -Rows $outcomeRows))
+        $outcomeWrong = @($outcomes | Where-Object { -not (Test-FakeResult $fakeOutcomes "desktop:Ns.Outcome$_" 'fail') })
+        Add-LiveRunCase 'l5-outcome-other-than-passed-is-fail' ($outcomeWrong.Count -eq 0) ("not fail: $($outcomeWrong -join ', '); $(Format-FakeResults $fakeOutcomes)")
+
+        # Nothing to judge: the class or the case has no result. Never `pass`.
+        $classB = 'Ns.ClassB'
+        $onlyB = New-FakeTrxText -Rows (New-FakeTrxRows $classB 'One' @('Passed'))
+        $fakeMissing = Get-FakeDesktop -Temp $temp -Items @($itemA, (New-FakeItem "desktop:$classB" -Run $dn)) -TrxTexts @($onlyB)
+        $fakeCaseMissing = Get-FakeDesktop -Temp $temp -Items @((& $caseItem 'present'), (& $caseItem 'gone')) -CaseLines @('edition 5.1', 'CASE PASS present', 'DESKTOPONLY cases=2', 'All module cases passed.')
+        Add-LiveRunCase 'l5-class-missing-is-could-not-run' ((Test-FakeResult $fakeMissing $idA 'could-not-run' 'no-test') -and (Test-FakeResult $fakeMissing "desktop:$classB" 'pass') -and (Test-FakeResult $fakeCaseMissing (& $caseId 'gone') 'could-not-run' 'no-test') -and (Test-FakeResult $fakeCaseMissing (& $caseId 'present') 'pass')) ("class: $(Format-FakeResults $fakeMissing); case: $(Format-FakeResults $fakeCaseMissing)")
+        $fakeNoFolder = Get-FakeDesktop -Temp $temp -Items @($itemA) -TrxTexts @()
+        $fakeNoCall = Get-FakeDesktop -Temp $temp -Items @($itemA)
+        $missingFolder = Read-LiveRunTrx -Folder (Join-Path $temp 'no-such-folder')
+        Add-LiveRunCase 'l5-no-trx-file-is-no-test' ((Test-FakeResult $fakeNoFolder $idA 'could-not-run' 'no-test') -and (Test-FakeResult $fakeNoCall $idA 'could-not-run' 'no-test') -and $fakeNoFolder.ById[$idA].Evidence -ceq 'no TRX file' -and $fakeNoCall.ById[$idA].Evidence -ceq 'no TRX file' -and $missingFolder.Files -eq 0 -and @($missingFolder.Rows).Count -eq 0) "empty folder: $(Format-FakeResults $fakeNoFolder) [$($fakeNoFolder.ById[$idA].Evidence)]; no call: $(Format-FakeResults $fakeNoCall) [$($fakeNoCall.ById[$idA].Evidence)]"
+        $fakeNoRow = Get-FakeDesktop -Temp $temp -Items @($itemA, (New-FakeItem "desktop:$classB" -Run $dn)) -TrxTexts @($onlyB)
+        Add-LiveRunCase 'l5-class-with-no-row-says-how-many-files-ran' ($fakeNoRow.ById[$idA].Evidence -ceq 'TRX: no row of this class (1 file(s), 1 row(s))') "evidence [$($fakeNoRow.ById[$idA].Evidence)]"
+
+        # NotRunnable and skips.
+        $classC = 'Ns.ClassC'
+        $notRunnable = New-FakeTrxText -Rows ((New-FakeTrxRows $classA 'One' @('Passed', 'Passed')) + (New-FakeTrxRows $classA 'Measure' @('NotRunnable')) + (New-FakeTrxRows $classB 'Measure' @('NotRunnable')))
+        $fakeNotRunnable = Get-FakeDesktop -Temp $temp -Items @($itemA, (New-FakeItem "desktop:$classB" -Run $dn)) -TrxTexts @($notRunnable)
+        Add-LiveRunCase 'l5-not-runnable-is-left-out-and-counted' ((Test-FakeResult $fakeNotRunnable $idA 'pass') -and $fakeNotRunnable.ById[$idA].Evidence -ceq 'TRX: 2 row(s) Passed, 1 NotRunnable left out' -and (Test-FakeResult $fakeNotRunnable "desktop:$classB" 'could-not-run' 'no-test') -and $fakeNotRunnable.ById["desktop:$classB"].Evidence -clike '*1 NotRunnable left out') (Format-FakeResults $fakeNotRunnable)
+        $oneSkip = New-FakeTrxText -Rows ((New-FakeTrxRows $classA 'One' @('Passed')) + (New-FakeTrxRows $classA 'Skipped' @('NotExecuted') -Message 'No desktop session here'))
+        $fakeOneSkip = Get-FakeDesktop -Temp $temp -Items @($itemA) -TrxTexts @($oneSkip)
+        Add-LiveRunCase 'l5-one-skip-is-could-not-run-skipped' ((Test-FakeResult $fakeOneSkip $idA 'could-not-run' 'skipped') -and $fakeOneSkip.ById[$idA].Evidence -clike '*1 row(s) NotExecuted*Ns.ClassA.Skipped*No desktop session here*') ((Format-FakeResults $fakeOneSkip) + " evidence [$($fakeOneSkip.ById[$idA].Evidence)]")
+        $foregroundTrx = New-FakeTrxText -Rows (
+            (New-FakeTrxRows $classA 'First' @('NotExecuted') -Message 'Skipped: the foreground was lost (DW-310)') + (New-FakeTrxRows $classA 'Second' @('NotExecuted') -Message 'Skipped: the foreground was lost (DW-310)') +
+            @(@{ Class = $classB; Method = 'First'; Outcome = 'NotExecuted'; StdOut = 'skipped, see DW-311' }, @{ Class = $classB; Method = 'Second'; Outcome = 'NotExecuted'; StdOut = 'skipped, see DW-311' }) +
+            (New-FakeTrxRows $classC 'First' @('NotExecuted') -Message 'Skipped: some other reason') + (New-FakeTrxRows $classC 'Second' @('NotExecuted') -Message 'Skipped: some other reason') +
+            (New-FakeTrxRows 'Ns.ClassD' 'First' @('NotExecuted') -Message 'Skipped: DW-310') + (New-FakeTrxRows 'Ns.ClassD' 'Second' @('Passed')))
+        $fakeForeground = Get-FakeDesktop -Temp $temp -Items @($itemA, (New-FakeItem "desktop:$classB" -Run $dn), (New-FakeItem "desktop:$classC" -Run $dn), (New-FakeItem 'desktop:Ns.ClassD' -Run $dn)) -TrxTexts @($foregroundTrx)
+        Add-LiveRunCase 'l5-two-foreground-skips-is-fail' ((Test-FakeResult $fakeForeground $idA 'fail') -and $fakeForeground.ById[$idA].Evidence -clike '*2 skipped row(s) with a foreground reason*' -and (Test-FakeResult $fakeForeground "desktop:$classB" 'fail') -and (Test-FakeResult $fakeForeground "desktop:$classC" 'could-not-run' 'skipped') -and (Test-FakeResult $fakeForeground 'desktop:Ns.ClassD' 'could-not-run' 'skipped')) ((Format-FakeResults $fakeForeground) + " evidence [$($fakeForeground.ById[$idA].Evidence)]")
+
+        # DW-442: a class that ran with no item.
+        $hidden = New-FakeTrxText -Rows ((New-FakeTrxRows $classA 'One' @('Passed')) + (New-FakeTrxRows 'Ns.Hidden' 'One' @('Passed')) + (New-FakeTrxRows 'Ns.AHidden' 'One' @('Passed', 'Passed')))
+        $fakeHidden = Get-FakeDesktop -Temp $temp -Items @($itemA) -TrxTexts @($hidden)
+        $hiddenIds = @($fakeHidden.All | ForEach-Object { $_.Id })
+        $hiddenRow = $fakeHidden.ById['desktop:Ns.Hidden']
+        Add-LiveRunCase 'l5-class-without-map-item-is-fail' (($hiddenIds -join ',') -ceq "$idA,desktop:Ns.AHidden,desktop:Ns.Hidden" -and (Test-FakeResult $fakeHidden 'desktop:Ns.Hidden' 'fail' 'no-map-item') -and (Test-FakeResult $fakeHidden 'desktop:Ns.AHidden' 'fail' 'no-map-item') -and $null -eq $hiddenRow.MapStatus -and $hiddenRow.Evidence -clike '*Ns.Hidden*DW-442*') "ids [$($hiddenIds -join ',')], $(Format-FakeResults $fakeHidden)"
+        $fakeHiddenStopped = Get-FakeDesktop -Temp $temp -Items @($itemA) -TrxTexts @($hidden) -Stopped @{ "l5:$dn" = [pscustomobject]@{ Reason = 'busy'; Ran = $false; Cause = '' } }
+        Add-LiveRunCase 'l5-stopped-call-reports-no-hidden-class' (@($fakeHiddenStopped.All).Count -eq 1 -and (Test-FakeResult $fakeHiddenStopped $idA 'could-not-run' 'busy') -and $fakeHiddenStopped.ById[$idA].Evidence -clike '*not run, the run stopped (busy)*') (Format-FakeResults $fakeHiddenStopped)
+
+        # The TRX files: problems, the name of a test, results with no row.
+        $files = Join-Path $temp 'trx-problems'
+        [void](New-Item -ItemType Directory -Path (Join-Path $files 'sub') -Force)
+        [System.IO.File]::WriteAllText((Join-Path $files 'broken.trx'), 'this is not xml')
+        [System.IO.File]::WriteAllText((Join-Path $files 'sub\good.trx'), (New-FakeTrxText -Rows ((New-FakeTrxRows $classA 'One' @('Passed')) + (New-FakeTrxRows $classB 'One' @('Failed')))))
+        [System.IO.File]::WriteAllText((Join-Path $files 'no-method.trx'), '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testId="nope" testName="Ns.Lost.Test" outcome="Passed" /></Results><TestDefinitions /></TestRun>')
+        $trxProblems = Read-LiveRunTrx -Folder $files
+        $verdictsProblems = Get-LiveRunDesktopClassVerdicts -Rows $trxProblems.Rows -Problems $trxProblems.Problems -Files $trxProblems.Files
+        $problemA = $verdictsProblems.ByClass[$classA]
+        $problemB = $verdictsProblems.ByClass[$classB]
+        Add-LiveRunCase 'l5-trx-problem-turns-a-pass-into-no-test' ($trxProblems.Files -eq 3 -and $trxProblems.Problems.Count -eq 2 -and $problemA.Result -ceq 'could-not-run' -and $problemA.Reason -ceq 'no-test' -and $problemA.Evidence -clike '*TRX has a problem*' -and $problemB.Result -ceq 'fail') "files $($trxProblems.Files), problems [$($trxProblems.Problems -join ' | ')], A [$($problemA.Result) $($problemA.Reason)], B [$($problemB.Result)]"
+        $misleading = '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><Results><UnitTestResult testId="u1" testName="Other.Name.Misleading" outcome="Passed" /></Results><TestDefinitions><UnitTest id="u1" name="x"><TestMethod className="Ns.ClassA" name="Real" /></UnitTest></TestDefinitions></TestRun>'
+        $fakeMisleading = Get-FakeDesktop -Temp $temp -Items @($itemA) -TrxTexts @($misleading)
+        Add-LiveRunCase 'l5-name-of-a-test-comes-from-testmethod' ((Test-FakeResult $fakeMisleading $idA 'pass') -and (@($fakeMisleading.Trx.Rows | Where-Object { $_.Class -ceq 'Ns.ClassA' -and $_.Method -ceq 'Real' }).Count -eq 1)) (Format-FakeResults $fakeMisleading)
+
+        # The CASE lines.
+        $lines = @('edition 5.1', 'CASE PASS save-evidence-record', 'CASE FAIL save-evidence-passthru', '    detail of the failure', '    CASE PASS save-evidence-window', 'DESKTOPONLY cases=3', 'FAILED: 1 problem(s)')
+        $caseItems = @((& $caseItem 'save-evidence-record'), (& $caseItem 'save-evidence-passthru'), (& $caseItem 'save-evidence-window'))
+        $fakeCases = Get-FakeDesktop -Temp $temp -Items $caseItems -CaseLines $lines
+        Add-LiveRunCase 'l5-case-pass-and-fail-lines' ((Test-FakeResult $fakeCases (& $caseId 'save-evidence-record') 'pass') -and (Test-FakeResult $fakeCases (& $caseId 'save-evidence-passthru') 'fail') -and (Test-FakeResult $fakeCases (& $caseId 'save-evidence-window') 'could-not-run' 'no-test') -and $fakeCases.ById[(& $caseId 'save-evidence-record')].Evidence -ceq 'CASE PASS save-evidence-record') (Format-FakeResults $fakeCases)
+        Add-LiveRunCase 'l5-case-missing-says-the-last-line' ($fakeCases.ById[(& $caseId 'save-evidence-window')].Evidence -ceq 'no CASE line for save-evidence-window (last line: FAILED: 1 problem(s))') "evidence [$($fakeCases.ById[(& $caseId 'save-evidence-window')].Evidence)]"
+        $stoppedCases = Get-FakeDesktop -Temp $temp -Items @((& $caseItem 'a')) -CaseLines @('edition 5.1', 'FAILED: the desktop cases stopped: no display')
+        Add-LiveRunCase 'l5-case-run-that-stopped-is-no-test' ((Test-FakeResult $stoppedCases (& $caseId 'a') 'could-not-run' 'no-test') -and $stoppedCases.ById[(& $caseId 'a')].Evidence -clike '*FAILED: the desktop cases stopped: no display*') (Format-FakeResults $stoppedCases)
+        $fakeSkip = Get-FakeDesktop -Temp $temp -Items @((& $caseItem 'a')) -CaseLines @('CASE SKIP a: -NoDesktop')
+        Add-LiveRunCase 'l5-case-skip-is-skipped' ((Test-FakeResult $fakeSkip (& $caseId 'a') 'could-not-run' 'skipped') -and $fakeSkip.ById[(& $caseId 'a')].Evidence -ceq 'CASE SKIP a: -NoDesktop') (Format-FakeResults $fakeSkip)
+        $fakeTwice = Get-FakeDesktop -Temp $temp -Items @((& $caseItem 'a'), (& $caseItem 'b'), (& $caseItem 'c')) -CaseLines @('CASE PASS a', 'CASE PASS a', 'CASE PASS b', 'CASE FAIL b', 'CASE ', 'CASE MAYBE c', 'CASE  c')
+        Add-LiveRunCase 'l5-case-twice-is-fail-and-a-bad-line-makes-no-row' ((Test-FakeResult $fakeTwice (& $caseId 'a') 'fail') -and $fakeTwice.ById[(& $caseId 'a')].Evidence -clike '*printed twice*' -and (Test-FakeResult $fakeTwice (& $caseId 'b') 'fail') -and (Test-FakeResult $fakeTwice (& $caseId 'c') 'could-not-run' 'no-test') -and $fakeTwice.ById[(& $caseId 'c')].Evidence -clike '*bad CASE line: CASE *') ((Format-FakeResults $fakeTwice) + " evidence [$($fakeTwice.ById[(& $caseId 'c')].Evidence)]")
+        $fakeNoLines = Get-FakeDesktop -Temp $temp -Items @((& $caseItem 'a'))
+        Add-LiveRunCase 'l5-case-call-with-no-line-is-no-test' ((Test-FakeResult $fakeNoLines (& $caseId 'a') 'could-not-run' 'no-test') -and $fakeNoLines.ById[(& $caseId 'a')].Evidence -ceq 'no CASE line for a') ((Format-FakeResults $fakeNoLines) + " evidence [$($fakeNoLines.ById[(& $caseId 'a')].Evidence)]")
+
+        # A `run` that is not the source of L5, and a stop.
+        $listRun = New-FakeItem 'desktop:Ns.ListRun' -Run @($dn, "$dn --no-build")
+        $fakeBadRun = Get-FakeDesktop -Temp $temp -TrxTexts @() -CaseLines @() -Items @((New-FakeItem 'desktop:Ns.OtherRun' -Run 'dotnet test x'), (New-FakeItem (& $caseId 'wrong') -Run 'tools/check-checks-module.ps1'), (New-FakeItem 'desktop:check-other#c' -Run 'tools/check-other.ps1'), $listRun, (New-FakeItem 'desktop:Ns.NoRun'), $itemA)
+        Add-LiveRunCase 'l5-bad-run-of-an-item-desktop' ((Test-FakeResult $fakeBadRun 'desktop:Ns.OtherRun' 'fail' 'bad-run') -and (Test-FakeResult $fakeBadRun (& $caseId 'wrong') 'fail' 'bad-run') -and (Test-FakeResult $fakeBadRun 'desktop:check-other#c' 'fail' 'bad-run') -and $fakeBadRun.ById['desktop:check-other#c'].Evidence -ceq 'no L5 source for check-other' -and (Test-FakeResult $fakeBadRun 'desktop:Ns.ListRun' 'fail' 'bad-run') -and (Test-FakeResult $fakeBadRun 'desktop:Ns.NoRun' 'fail' 'bad-run') -and (Test-FakeResult $fakeBadRun $idA 'could-not-run' 'no-test')) (Format-FakeResults $fakeBadRun)
+        $stop = @{ "l5:$dn" = [pscustomobject]@{ Reason = 'user-returned'; Ran = $true; Cause = '' } }
+        $fakeStopped = Get-FakeDesktop -Temp $temp -Items @($itemA, (& $caseItem 'a')) -TrxTexts @($plain) -CaseLines @('CASE PASS a') -Stopped $stop
+        Add-LiveRunCase 'l5-stopped-call-gives-could-not-run-and-reads-no-line' ((Test-FakeResult $fakeStopped $idA 'could-not-run' 'user-returned') -and $fakeStopped.ById[$idA].Evidence -clike '*real input during the invocation*' -and (Test-FakeResult $fakeStopped (& $caseId 'a') 'pass')) (Format-FakeResults $fakeStopped)
+
+        # The join of the results in the order of the map.
+        $mixedItems = @((New-FakeItem 'check-fake-a#1' -Run 'tools/check-fake-a.ps1'), $itemA, (New-FakeItem 'check-fake-a#2' -Run 'tools/check-fake-a.ps1'), (& $caseItem 'a'))
+        $checkRows = @(
+            [pscustomobject]@{ Id = 'check-fake-a#1'; MapStatus = 'live-only'; Result = 'pass'; Reason = ''; Evidence = '' }
+            [pscustomobject]@{ Id = 'check-fake-a#2'; MapStatus = 'live-only'; Result = 'pass'; Reason = ''; Evidence = '' })
+        $desktopRows = @(
+            [pscustomobject]@{ Id = $idA; MapStatus = 'live-only'; Result = 'pass'; Reason = ''; Evidence = '' }
+            [pscustomobject]@{ Id = (& $caseId 'a'); MapStatus = 'live-only'; Result = 'pass'; Reason = ''; Evidence = '' }
+            [pscustomobject]@{ Id = 'desktop:Ns.Hidden'; MapStatus = $null; Result = 'fail'; Reason = 'no-map-item'; Evidence = '' })
+        $joined = @(Join-LiveRunResults -Items $mixedItems -Checks $checkRows -Desktop $desktopRows)
+        Add-LiveRunCase 'l5-results-are-joined-in-the-order-of-the-map' (($joined | ForEach-Object { $_.Id }) -join ',' -ceq "check-fake-a#1,$idA,check-fake-a#2,$(& $caseId 'a'),desktop:Ns.Hidden") "ids [$(($joined | ForEach-Object { $_.Id }) -join ',')]"
+        $reportRows = (New-LiveRunReport -RunId 'r' -Trigger 'probe' -StartedAt 's' -EndedAt 'e' -Verdict 'red' -Results $desktopRows).items
+        Add-LiveRunCase 'l5-report-writes-a-null-map-status' ($reportRows[0].mapStatus -ceq 'live-only' -and $null -eq $reportRows[2].mapStatus -and $reportRows[2].reason -ceq 'no-map-item') "map statuses [$(($reportRows | ForEach-Object { if ($null -eq $_.mapStatus) { 'null' } else { $_.mapStatus } }) -join ',')]"
+    }
+    finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
 function Invoke-BreakRuleCases {
     # The negative case of each rule: the child with -BreakRule runs the rule cases with that rule turned wrong; it must give exit 1 and a CASE FAIL line of the case of the rule.
     $expected = [ordered]@{ 'no-reason' = 'no-reason'; 'worst-of-list' = 'worst-of-list'; 'not-selected' = 'not-selected-in-run'; 'excluded' = 'excluded-fail-is-excluded'
         'verdict' = 'verdict-one-could-not-run'; 'verdict-excluded' = 'verdict-not-applicable-and-excluded-are-green'; 'retention' = 'retention-selects-older-than-90-days'; 'report' = 'report-has-all-ad22-fields'
         'injected' = 'input-verdict-real-and-injected'; 'between-threshold' = 'idle-between-threshold-since-end'; 'idle-before-first' = 'idle-run-busy-before-first-item'; 'idle-between' = 'idle-run-busy-between-items'
-        'lock-owner-env' = 'lock-seam-run-sets-the-owner-variable'; 'lock-release' = 'lock-seam-run-removes-the-file' }
+        'lock-owner-env' = 'lock-seam-run-sets-the-owner-variable'; 'lock-release' = 'lock-seam-run-removes-the-file'
+        'no-test' = 'l5-class-missing-is-could-not-run'; 'no-map-item' = 'l5-class-without-map-item-is-fail'; 'theory-row' = 'l5-theory-one-failed-row-is-fail' }
     foreach ($rule in $expected.Keys) {
         $child = Invoke-LiveRunChild -Arguments @('-SelfTest', '-BreakRule', $rule)
         $text = $child.Lines -join "`n"
@@ -1973,6 +2295,7 @@ function Invoke-LiveRunSelfTest {
     $script:caseCount = 0
     $script:caseFailed = 0
     Invoke-RuleCases
+    Invoke-L5Cases
     Invoke-IdleRuleCases
     Invoke-LockSeamCases
     if ($BreakRule -eq '') {
