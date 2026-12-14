@@ -195,7 +195,7 @@ function Invoke-LiveRunPlan {
     foreach ($invocation in $Plan.Invocations) {
         if ($invocation.Kind -cne 'check' -or -not $invocation.Runs) { continue }
         $scriptPath = Join-Path $Root ($invocation.Script -replace '/', '\')
-        $output[$invocation.Key] =@(& $Invoker $scriptPath ([string[]]@($invocation.Arguments)))
+        $output[$invocation.Key] = @(& $Invoker $scriptPath ([string[]]@($invocation.Arguments)))
     }
     return $output
 }
@@ -1013,6 +1013,28 @@ function Invoke-ProcessCases {
         if ($null -ne $busyOut -and (Test-Path -LiteralPath (Join-Path $busyOut.RunDir 'l5'))) { $busyProblems += 'a call of L5 made its folder in a run that stopped before the first call' }
         Add-LiveRunCase 'pipeline-l5-stopped-busy' ($busyProblems.Count -eq 0) (($busyProblems -join "`n") + "`nlines [$($busyRun.Child.Lines -join ' | ')]")
 
+        # The slot key of a stopped L5 call on the other stop paths (review of ticket 6.15): the stop between two calls and real input during a call. A key that is not the slot would make the call look as if it ran.
+        $betweenRun = Invoke-PipelineChild -Temp $Temp -Name 'pipeline-l5-stopped-busy-between' -Items $l5Items -IdleSpec @{ decisions = @($null, @{ DisplayRequired = $true }); l5 = $l5Seam }
+        $betweenResults = @{ 'check-fake-b#1' = 'could-not-run'; 'desktop:Ns.ClassA' = 'pass'; 'desktop:Ns.ClassB' = 'fail'; 'desktop:check-checks-module#c-pass' = 'could-not-run'; 'desktop:check-checks-module#c-missing' = 'could-not-run'; 'desktop:Ns.Hidden' = 'fail' }
+        $betweenReasons = @{ 'check-fake-b#1' = 'busy'; 'desktop:check-checks-module#c-pass' = 'busy'; 'desktop:check-checks-module#c-missing' = 'busy'; 'desktop:Ns.Hidden' = 'no-map-item' }
+        $betweenStopped = @('check-fake-b#1', 'desktop:check-checks-module#c-pass', 'desktop:check-checks-module#c-missing')
+        $betweenProblems = New-Object System.Collections.Generic.List[string]
+        foreach ($problem in @(Get-PipelineProblems -Run $betweenRun -Verdict 'red' -Results $betweenResults -Reasons $betweenReasons -StoppedIds $betweenStopped -InvocationEvents 1 -L5Ids $l5Ids -NullStatusIds @('desktop:Ns.Hidden'))) { $betweenProblems.Add($problem) }
+        $betweenOut = & $l5Read $betweenRun
+        if ($null -eq $betweenOut) { $betweenProblems.Add('no report.json to read') }
+        else {
+            $betweenStopEvents = @([System.IO.File]::ReadAllLines((Join-Path $betweenOut.RunDir 'run.jsonl')) | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.event -ceq 'stop' })
+            if ($betweenStopEvents.Count -ne 1 -or [string]$betweenStopEvents[0].reason -cne 'busy' -or (@($betweenStopEvents[0].keys) -join '|') -cne ("l5:$casesRun|$b")) { $betweenProblems.Add("the stop event is wrong: $($betweenStopEvents | ConvertTo-Json -Compress)") }
+        }
+        Add-LiveRunCase 'pipeline-l5-stopped-busy-between' ($betweenProblems.Count -eq 0) (($betweenProblems -join "`n") + "`nlines [$($betweenRun.Child.Lines -join ' | ')]")
+
+        $inputRun = Invoke-PipelineChild -Temp $Temp -Name 'pipeline-l5-real-input-during-call' -Items $l5Items -IdleSpec @{ input = @(, @(@{ kind = 'keyboard'; flags = 0 })); l5 = $l5Seam }
+        $inputResults = @{ 'check-fake-b#1' = 'could-not-run'; 'desktop:Ns.ClassA' = 'could-not-run'; 'desktop:Ns.ClassB' = 'could-not-run'; 'desktop:check-checks-module#c-pass' = 'could-not-run'; 'desktop:check-checks-module#c-missing' = 'could-not-run' }
+        $inputReasons = @{}
+        foreach ($id in $inputResults.Keys) { $inputReasons[$id] = 'user-returned' }
+        $inputIds = @($inputResults.Keys)
+        $inputProblems = @(Get-PipelineProblems -Run $inputRun -Verdict 'could-not-run' -Results $inputResults -Reasons $inputReasons -StoppedIds $inputIds -InvocationEvents 1 -L5Ids $l5Ids)
+        Add-LiveRunCase 'pipeline-l5-real-input-during-call' ($inputProblems.Count -eq 0) (($inputProblems -join "`n") + "`nlines [$($inputRun.Child.Lines -join ' | ')]")
         $throwItems = @((New-FakeItem 'desktop:Ns.ClassA' -Run $dotnetRun), (New-FakeItem 'desktop:check-checks-module#c-x' -Run $casesRun))
         $throwRun = Invoke-PipelineChild -Temp $Temp -Name 'pipeline-l5-invoker-throws' -Items $throwItems -IdleSpec @{ l5 = @{ throws = 'the fake L5 call failed' } }
         $throwProblems = New-Object System.Collections.Generic.List[string]
