@@ -3835,6 +3835,7 @@ owner: initiative-headless-tests
 status: open
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-deploy-resilience, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-headless-tests` (był: epic-deploy-resilience); kontrola, sonda albo test (`tools/check-*`, `tools/*.mjs`, `dotnet test`): przegląd i pierwszy żywy przebieg w inicjatywie testów bez pulpitu i nocnych smoke testów; live checks off by user decision 2026-11-29.
 Update 2026-12-03 (auto), Dev 2.4, ran on ALDER (B760 Pro RS/D4): the gate `tools/run-gates.ps1` counts skipped tests from the TRX files and exits with a code other than 0 when `skipped>0`; the entry stays `open` until ticket 7 (`merge_checks` calls the gate): partial closure.
+Update 2026-12-14 (auto), Amelia (ticket 6.15), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): częściowe zamknięcie po stronie żywego biegu: L5 (`tools/live-run.ps1`) sądzi klasę z TRX biegu `Category=Desktop`: więcej niż jedno pominięcie (`NotExecuted`) z tekstem `DW-310` albo `DW-311` daje `fail`, jedno pominięcie daje `could-not-run skipped` (przypadki `l5-two-foreground-skips-is-fail` i `l5-one-skip-is-could-not-run-skipped`). Status bez zmiany, właściciel inicjatywa (bramka z 2.4 i L5 to dwie strony; miejsce tekstu pominięcia w prawdziwym TRX jest w DW-NEW-6.15-1). Commit fe07f96b43deaf86b467c81ca78dfdc2ebb4d995.
 
 ### DW-348: `SingleInstanceTests.An_abandoned_mutex_is_taken_with_a_warning` bywa czerwony w pełnym `dotnet test`, choć osobno przechodzi.
 origin: Build lead epic-deploy-resilience, kontrole scalenia 11.14 (Dev 11.14, jedna porażka) i 11.18 (bieg 2 z 3 pełnych), 2026-11-27 (auto), ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)
@@ -4797,7 +4798,8 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-mapa-pokrycia/
 severity: low
 reason: Czytnik ma kontrakt strażnika (DW-407): nie widzi cechy na klasie zagnieżdżonej, cechy z klasy bazowej w innym pliku, cechy przez stałą albo `nameof`, cechy na metodzie, cechy na poziomie zestawu, atrybutu w `#if` i cechy przed atrybutem z `{` albo `;` w argumencie (np. `new[] { 1 }`: nagłówek urywa się za klamrą); klasa generyczna ma w TRX nazwę z `` `n ``. Wtedy test mapy nie żąda pozycji klasy, która w L5 biegnie, albo żąda pozycji złej nazwy. Dziś żaden przypadek nie występuje: 10 klas czytnika = 10 klas `dotnet-list-desktop` (3.20). Tańsze domknięcie: test mapy porównuje listę czytnika z klasami z `<LogDir>\dotnet-list-desktop.log`, gdy log jest, albo skrypt żywego biegu daje FAIL klasie z TRX biegu `Category=Desktop` bez pozycji `desktop:`.
 owner: epic-zywy-bieg-raz-na-epike (skrypt żywego biegu, L5)
-status: open
+status: closed
+Update 2026-12-14 (auto), Amelia (ticket 6.15), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięty. Skrypt żywego biegu (`tools/live-run.ps1`, L5) czyta wiersze TRX biegu `dotnet test MediaStation.slnx --filter "Category=Desktop"` i daje klasie z TRX bez pozycji w mapie nowy wiersz `desktop:<klasa>` z `mapStatus` null i `fail no-map-item`; czytnik testu mapy (`tools/test-coverage-map.ps1`) bez zmian. Wynik: `tools/live-run.ps1 -SelfTest` (179 przypadków `CASE PASS` w 5.1 i w pwsh 7, w tym `l5-class-without-map-item-is-fail`, `pipeline-l5-results-in-report` i `break-rule-no-map-item-is-red`); żaden test nie uruchomił prawdziwego `dotnet test` z `Category=Desktop` (live checks off), więc kształt prawdziwego TRX jest w DW-NEW-6.15-1. Commit fe07f96b43deaf86b467c81ca78dfdc2ebb4d995.
 
 ### DW-444: Żaden test nie uruchamia prawdziwego -Restore check-home-s10 do końca (NoHost i koniec kroków przypięte tylko tekstem źródła i fałszywymi faktami).
 origin: 3.22 (strażnik L0), 2026-12-05 (auto), Plan 3.22; ran on ALDER (B760 Pro RS/D4, Windows 11 Home); zaległość z planu 3.19 (deferred, medium)
@@ -5467,5 +5469,15 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: medium
 evidence: sonda scenariusza Netflix (`--skip-netflix` ją pomija) kopiuje `profiles\netflix`, uruchamia Edge z CDP i otwiera `/search?q=a` na koncie. Nie importuje `netflix-probe-common.mjs`, więc `runnerRefusal` (ticket 6.13) jej nie obejmuje: agent może ją uruchomić poza skryptem biegu bez `--manual`. Plan 6.13 zostawił ją bez zmiany (spike 8.1, poza każdym biegiem, ta sama decyzja co 6.12). Mechanizm biletu (odpowiednik w `netflix-probe-common.mjs`) jej nie dosięga.
 reason: objęcie jej to osobna decyzja o kształcie odmowy (jej `refuse` drukuje `notApplicable`, nie `reason`) i o tym, czy spike 8.1 w ogóle ma jeszcze żyć. Naprawa: `import { runnerRefusal }` z `../netflix-probe-common.mjs` i `refuse(why)` przed pętlą locka, albo usunięcie sondy, gdy epic OSK jej już nie potrzebuje.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-NEW-6.15-1: Kształt prawdziwego TRX biegu Category=Desktop nie jest zmierzony
+origin: 6.15 (skrypt biegu: wynik L5 z TRX i z linii CASE), 2026-12-14 (auto), Plan 6.15, Dev 6.15; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/l5.ps1` (`Read-LiveRunTrx`, `Get-LiveRunClassVerdict`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-wynik-l5-z-trx-category-desktop-i-z-linii-case-plan.md` (`## Design Notes`, punkt 6)
+severity: medium
+evidence: żaden test nie uruchomił prawdziwego `dotnet test MediaStation.slnx --filter "Category=Desktop"` (live checks off, decyzja użytkownika 2026-11-29); przypadki L5 biegną na fałszywym TRX zbudowanym według `Get-TrxCounts` z `tools/run-gates.ps1` i według ADR `tools/adr-gate-fails-on-any-skipped-test-including-explicit.md`.
+reason: skrypt zakłada trzy rzeczy, których nikt nie zmierzył: (1) niewybrany test `[Fact(Explicit = true)]` (pomiar DW-301 w `ForegroundTextSinkNotepadTests`) ma w TRX wynik `NotRunnable` i jest pomijany w ocenie klasy; (2) tekst pominięcia (`Assert.Skip`) leży w `Output/ErrorInfo/Message`, inaczej w `Output/StdOut`, i zawiera `DW-310` albo `DW-311`; (3) `className` elementu `TestMethod` jest pełną nazwą z `desktop:<klasa>` także dla klasy zagnieżdżonej (`Outer+Inner`) i generycznej (nazwa z `` `n ``). Gdy któreś założenie jest złe, klasa dostaje stały `could-not-run` (np. `skipped` dla `Explicit`) albo `fail no-map-item` dla klasy, która w mapie ma inną nazwę. Sprawdza to pierwszy żywy bieg L5 na pulpicie; wtedy poprawić `Read-LiveRunTrx` albo `Get-LiveRunClassVerdict` i dodać przypadek z prawdziwym TRX.
 owner: epic-zywy-bieg-raz-na-epike
 status: open

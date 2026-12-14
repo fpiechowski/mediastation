@@ -93,7 +93,9 @@ function New-LiveRunReport {
     $items = New-Object System.Collections.Generic.List[object]
     foreach ($result in $Results) {
         $reason = if ([string]::IsNullOrEmpty([string]$result.Reason)) { $null } else { [string]$result.Reason }
-        $items.Add([ordered]@{ id = [string]$result.Id; mapStatus = [string]$result.MapStatus; result = [string]$result.Result; reason = $reason; evidence = [string]$result.Evidence })
+        # An empty `mapStatus` is $null: the row `no-map-item` of L5 (a class that ran with no item in the map) has no status in the map.
+        $mapStatus = if ([string]::IsNullOrEmpty([string]$result.MapStatus)) { $null } else { [string]$result.MapStatus }
+        $items.Add([ordered]@{ id = [string]$result.Id; mapStatus = $mapStatus; result = [string]$result.Result; reason = $reason; evidence = [string]$result.Evidence })
     }
     $report = [ordered]@{
         schemaVersion = 1
@@ -244,12 +246,15 @@ function Invoke-LiveRunPipeline {
     # a stop is a `stop` event (`phase`, `reason`, `keys` of the invocations that did not run). A run that stops gives each invocation that did not run a stop reason (`busy`, `locked` or
     # `user-returned`), and Get-LiveRunItemResults (-Stopped) turns it into `could-not-run` of its items. Real input of a person during an invocation stops the run after that invocation, and
     # the invocation itself is `user-returned`, also with a `FAIL` line. A run with no invocation that runs makes no decision and takes no lock.
+    # L5 (ticket 6.15, AD-22): the two L5 calls (plan.ps1: `l5-dotnet` and `l5-cases`) are the first invocations of the loop and go through the same decisions, lock and input watch. Each runs through -L5Invoker
+    # (required, no default: param($Invocation, $OutDir), $Invocation has Key, Kind, L5Kind and Command; it returns the lines) with its own folder `<runDir>\l5\dotnet` or `<runDir>\l5\cases`; no STEP line is read and
+    # the exit code is not returned. The items `desktop:` are judged by l5.ps1 (the TRX files of the `dotnet` call, the CASE lines of the `cases` call) and joined with the results of the checks in the order of the map.
     # The seams: -IdleFacts (a script block, { Phase; PreviousEndedAt; Index; Config } -> the facts of Get-IdleFacts) and -InputWatch (@{ Start; Stop }, each takes the key of the invocation; Stop
     # returns the decision events) are required: with none the script stops at the start with exit code 2, never a silent real read or a real hook. -IdleConfig is the section of the machine of
     # Read-IdleMachineConfig ($null is busy with the reason `config`). -Lock (@{ Acquire; Release }) is the seam of foreground.lock (New-LiveRunLockSeam of tools/live-run/lock.ps1, ticket 6.12; the real path comes with entry 17): the default takes nothing (`Acquire` gives $true, `Release` does nothing).
     param([object[]]$Items = @(), [object[]]$ExtraArguments = @(), [string]$Root, [string]$ReportRoot, [string]$Trigger, [string]$Scope = '',
         [scriptblock]$Invoker = $null, [scriptblock]$Clock = { [datetime]::UtcNow }, $Machine = $null, $Sha = $null,
-        [scriptblock]$IdleFacts = $null, $IdleConfig = $null, $InputWatch = $null, $Lock = $null)
+        [scriptblock]$IdleFacts = $null, $IdleConfig = $null, $InputWatch = $null, $Lock = $null, [scriptblock]$L5Invoker = $null)
     $eventsPath = ''
     $runId = ''
     try {
@@ -258,6 +263,9 @@ function Invoke-LiveRunPipeline {
         $watchStart = if ($null -ne $InputWatch) { $InputWatch['Start'] } else { $null }
         $watchStop = if ($null -ne $InputWatch) { $InputWatch['Stop'] } else { $null }
         if ($null -eq $watchStart -or $null -eq $watchStop) { throw 'live-run: the pipeline needs -InputWatch, the seam of the input watch (@{ Start; Stop })' }
+        # Ticket 6.15: the seam of the two L5 calls (param($Invocation, $OutDir), returns the lines of the call). No default here: the real one (Get-LiveRunDefaultL5Invoker) is given by entry 17, so that nothing starts a
+        # real `dotnet test` or a window by silence.
+        if ($null -eq $L5Invoker) { throw 'live-run: the pipeline needs -L5Invoker, the seam of the L5 run' }
         # The default takes no lock and gives none back. The seam of the real foreground.lock is New-LiveRunLockSeam (tools/live-run/lock.ps1, ticket 6.12); the real run of entry 17 passes it.
         $lockAcquire = if ($null -ne $Lock -and $null -ne $Lock['Acquire']) { $Lock['Acquire'] } else { { $true } }
         $lockRelease = if ($null -ne $Lock -and $null -ne $Lock['Release']) { $Lock['Release'] } else { { } }
@@ -285,6 +293,8 @@ function Invoke-LiveRunPipeline {
         # The invocations that the run stopped: key -> { Reason; Ran; Cause } (a key of an invocation that ran only with real input or a watch that could not be read).
         $stopped = New-Object 'System.Collections.Specialized.OrderedDictionary'
         $runnable = @($plan.Invocations | Where-Object { $_.Runs })
+        # Ticket 6.15: the TRX files of the `dotnet` L5 call (read after the call; $null when the call did not run or threw).
+        $l5Trx = $null
         $lockHeld = $false
         $watchingKey = $null
         $stopPhase = ''
@@ -294,7 +304,9 @@ function Invoke-LiveRunPipeline {
         try {
             for ($index = 0; $index -lt $runnable.Count; $index++) {
                 $invocation = $runnable[$index]
-                if ($stopReason.Length -gt 0) { $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false; Cause = $stopCause }; continue }
+                # The Slot is the key of the dictionaries of the stops and of the lines: the text of a check, `l5:<text>` for an L5 call.
+                $slot = $invocation.Slot
+                if ($stopReason.Length -gt 0) { $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false; Cause = $stopCause }; continue }
 
                 if ($index -eq 0) {
                     # AD-21 steps 2 and 3: the decision with all six signals, then the lock.
@@ -304,7 +316,7 @@ function Invoke-LiveRunPipeline {
                     if (-not $decision.Idle -and $script:LiveRunBrokenRule -cne 'idle-before-first') {
                         $stopPhase = 'before-first-item'
                         $stopReason = $(if ($decision.Reason.Length -gt 0) { $decision.Reason } else { 'busy' })
-                        $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
+                        $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
                         continue
                     }
                     $acquired = $false
@@ -314,7 +326,7 @@ function Invoke-LiveRunPipeline {
                     if (-not $acquired) {
                         $stopPhase = 'before-first-item'
                         $stopReason = 'busy'
-                        $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
+                        $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
                         continue
                     }
                     $lockHeld = $true
@@ -327,7 +339,7 @@ function Invoke-LiveRunPipeline {
                     if (-not $decision.Idle -and $script:LiveRunBrokenRule -cne 'idle-between') {
                         $stopPhase = 'between-items'
                         $stopReason = $(if ($decision.Reason.Length -gt 0) { $decision.Reason } else { 'busy' })
-                        $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
+                        $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false }
                         continue
                     }
                 }
@@ -342,22 +354,47 @@ function Invoke-LiveRunPipeline {
                     $stopPhase = 'during-item'
                     $stopReason = 'busy'
                     $stopCause = $invocation.Key
-                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $false; Cause = '' }
+                    $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $false; Cause = '' }
                     continue
                 }
                 $callStarted = & $Clock
                 $lines = @()
                 $problem = $null
-                try { $lines = @(& $Invoker $scriptPath $arguments | ForEach-Object { [string]$_ }) }
-                catch { $problem = $_.Exception.Message; $lines = @() }
+                $trx = $null
+                $outDir = ''
+                $call = $null
+                if ($invocation.Kind -ceq 'check') {
+                    try { $lines = @(& $Invoker $scriptPath $arguments | ForEach-Object { [string]$_ }) }
+                    catch { $problem = $_.Exception.Message; $lines = @() }
+                }
+                else {
+                    # An L5 call (ticket 6.15): the folder of its files is <runDir>\l5\<dotnet|cases>; the seam gets the call, with its command, and the folder, and returns the lines. It never reads a STEP line and
+                    # the exit code of the command is not returned. A seam that throws gives no line and no TRX: its items are `could-not-run no-test`.
+                    $outDir = Join-Path (Join-Path $runDir 'l5') $invocation.L5Kind
+                    $call = [pscustomobject]@{ Key = $invocation.Key; Kind = $invocation.Kind; L5Kind = $invocation.L5Kind; Command = (Get-LiveRunL5Command -Kind $invocation.L5Kind -Root $Root -OutDir $outDir -SystemRoot $env:SystemRoot) }
+                    try {
+                        [void][System.IO.Directory]::CreateDirectory($outDir)
+                        $lines = @(& $L5Invoker $call $outDir | ForEach-Object { [string]$_ })
+                        if ($invocation.L5Kind -ceq 'dotnet') { $trx = Read-LiveRunTrx -Folder $outDir }
+                    }
+                    catch { $problem = $_.Exception.Message; $lines = @(); $trx = $null }
+                    if ($invocation.L5Kind -ceq 'dotnet') { $l5Trx = $trx }
+                }
                 $callEnded = & $Clock
                 $watchEvents = @()
                 $watchReadError = $null
                 try { $watchEvents = @(& $watchStop $invocation.Key) } catch { $watchReadError = $_.Exception.Message }
                 $watchingKey = $null
                 $previousEnded = $callEnded
-                $output[$invocation.Key] = $lines
-                $data = [ordered]@{ key = $invocation.Key; script = $invocation.Script; arguments = @($arguments); lines = @($lines); startedAt = (Format-LiveRunTime -Time $callStarted); endedAt = (Format-LiveRunTime -Time $callEnded) }
+                $output[$slot] = $lines
+                if ($invocation.Kind -ceq 'check') {
+                    $data = [ordered]@{ key = $invocation.Key; script = $invocation.Script; arguments = @($arguments); lines = @($lines); startedAt = (Format-LiveRunTime -Time $callStarted); endedAt = (Format-LiveRunTime -Time $callEnded) }
+                }
+                else {
+                    # The event of an L5 call: `kind`, the command as text, the lines, and for the `dotnet` call the TRX files that were found.
+                    $data = [ordered]@{ key = $invocation.Key; kind = $invocation.Kind; command = $call.Command.Text; lines = @($lines); startedAt = (Format-LiveRunTime -Time $callStarted); endedAt = (Format-LiveRunTime -Time $callEnded) }
+                    if ($invocation.L5Kind -ceq 'dotnet') { $data['trx'] = @(if ($null -ne $trx) { @(Get-ChildItem -LiteralPath $outDir -Filter '*.trx' -File -Recurse | Sort-Object -Property FullName | ForEach-Object { $_.FullName }) }) }
+                }
                 if ($null -ne $problem) { $data['error'] = $problem }
                 & $emit 'invocation' $data
 
@@ -367,7 +404,7 @@ function Invoke-LiveRunPipeline {
                     $stopPhase = 'during-item'
                     $stopReason = 'busy'
                     $stopCause = $invocation.Key
-                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $true; Cause = '' }
+                    $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $true; Cause = '' }
                     continue
                 }
                 $inputVerdict = Get-LiveRunInputVerdict -Events $watchEvents
@@ -376,7 +413,7 @@ function Invoke-LiveRunPipeline {
                     $stopPhase = 'during-item'
                     $stopReason = 'user-returned'
                     $stopCause = $invocation.Key
-                    $stopped[$invocation.Key] = [pscustomobject]@{ Reason = $stopReason; Ran = $true; Cause = '' }
+                    $stopped[$slot] = [pscustomobject]@{ Reason = $stopReason; Ran = $true; Cause = '' }
                 }
             }
             if ($stopReason.Length -gt 0) {
@@ -394,7 +431,12 @@ function Invoke-LiveRunPipeline {
             }
         }
 
-        $results = @(Get-LiveRunItemResults -Items $Items -Plan $plan -Output $output -Stopped $stopped)
+        # The results of the checks (L7, the STEP lines) and of the items `desktop:` (L5, the TRX and the CASE lines), joined in the order of the map; a class that ran with no item goes last.
+        $checkResults = @(Get-LiveRunItemResults -Items $Items -Plan $plan -Output $output -Stopped $stopped)
+        $caseKey = 'l5:' + $script:LiveRunL5CasesRun
+        $caseLines = if ($output.Contains($caseKey)) { @($output[$caseKey]) } else { $null }
+        $desktopResults = @(Get-LiveRunDesktopResults -Items $Items -Plan $plan -Trx $l5Trx -CaseLines $caseLines -Stopped $stopped)
+        $results = @(Join-LiveRunResults -Items $Items -Checks $checkResults -Desktop $desktopResults)
         foreach ($result in $results) {
             & $emit 'item' ([ordered]@{ id = $result.Id; mapStatus = $result.MapStatus; result = $result.Result; reason = $(if ([string]::IsNullOrEmpty($result.Reason)) { $null } else { $result.Reason }); evidence = $result.Evidence })
         }

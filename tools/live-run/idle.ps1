@@ -18,7 +18,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'idle.ps1 is dot-sourced by to
 #   - Every decision is one `idleVerdict` event of run.jsonl (the fields are in Invoke-LiveRunIdleDecision and New-LiveRunDuringItemData).
 #
 # The thin layer at the end of the file (Get-LiveRunInputHookType, New-LiveRunInputHookWatch, New-LiveRunIdleFactsReader) is the only part that touches the machine. The hook has no test
-# that runs without a desktop (a real run of it needs a person at a desktop and the keyboard and the mouse; `-DesktopOnly` is added by entry 14 of the epic): the self-test only compiles
+# that runs without a desktop (a real run of it needs a person at a desktop and the keyboard and the mouse; no desktop case or desktop test runs it, DW-515): the self-test only compiles
 # its type and checks its members. Stopping the process of a check at real input is a job of the invoker with the time limit of entry 17 (the watch has Peek() for it).
 
 function Get-LiveRunPropertyValue {
