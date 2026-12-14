@@ -3,20 +3,27 @@ title: 'Skrypt biegu: wynik L5 z TRX (Category=Desktop) i z linii CASE; brak tes
 type: feature
 ticket: '15'
 created: '2026-12-14'
-status: ready-for-dev
+status: built
 baseline_revision: 'c4bfebd55d12b1929d2fb0e849fdc9885b3c9a47'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-6.15-1: the shape of the real TRX of the run Category=Desktop is not measured; the L5 judgment rests on a fake TRX.
+    evidence: |-
+      No test ran the real `dotnet test MediaStation.slnx --filter "Category=Desktop"` (live checks off). Three assumptions are unmeasured: the outcome `NotRunnable` of an Explicit test, the place of the skip text (`Output/ErrorInfo/Message`, else `Output/StdOut`), and what a crashed test host writes into the TRX (a class with only finished rows could read `pass`). Review pass 2026-12-14: Blind Hunter 6 and 7a, Edge Case Hunter 1 and 2, Verification Gap 2 (all maybe-false).
+    location: >-
+      tools/live-run/l5.ps1 (Read-LiveRunTrx, Get-LiveRunClassVerdict)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -91,15 +98,15 @@ Klasa = pozycja `desktop:<className>`; „wiersz” = jeden `UnitTestResult` z T
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/live-run/l5.ps1` (nowy) -- funkcje L5: (1) `Get-LiveRunL5Kind -Item` (czysta: `dotnet` dla `desktop:<klasa>`, `cases` dla `desktop:check-checks-module#<c>`, `none` dla `desktop:check-<inny>#<c>`) i stałe oczekiwanych `run` obu rodzajów; (2) `Read-LiveRunTrx -Folder` (pliki `*.trx` rekurencyjnie; zwraca `Files`, `Rows` {Class, Method, Outcome, Message}, `Problems`; nazwa z `TestMethod`, tekst pominięcia z `Output/ErrorInfo/Message`, inaczej `Output/StdOut`); (3) `Get-LiveRunDesktopClassVerdicts -Rows -Problems -Files` (czysta, reguły macierzy: klasy z wyniku i lista klas TRX); (4) `ConvertFrom-LiveRunCaseLines -Lines` (czysta: przypadek -> PASS/FAIL/SKIP, `Get-CaseFieldProblems` na nazwie, podwójne i złe linie jako problemy, ostatnia linia `FAILED:`/`DESKTOPONLY`); (5) `Get-LiveRunDesktopResults -Items -Plan -Trx -CaseLines -Stopped` (czysta: wynik każdej pozycji `desktop:` w kolejności mapy, `bad-run`, zatrzymanie, potem wiersze `no-map-item`); (6) `Get-LiveRunL5Command -Kind -Root -OutDir -SystemRoot` (czysta: `dotnet` + `test <Root>\MediaStation.slnx --filter Category=Desktop --logger trx --results-directory <OutDir>`; `<SystemRoot>\System32\WindowsPowerShell\v1.0\powershell.exe` + `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File <Root>\tools\check-checks-module.ps1 -DesktopOnly`); (7) `Get-LiveRunDefaultL5Invoker` (prawdziwe uruchomienie polecenia z (6), linie wyjścia; tylko dla wpisu 17, żaden test go nie woła). Każda reguła z `-BreakRule` ma gałąź testową (`no-test`, `no-map-item`, `theory-row`) -- jedno źródło reguł L5, z którego korzysta skrypt i self-test.
-- [ ] `tools/live-run/plan.ps1` -- `Get-LiveRunPlan` dodaje na początku planu do dwóch wywołań L5 (`Kind` `l5-dotnet`, `l5-cases`; `Key` = oczekiwany tekst `run` rodzaju; `ItemIds` = pozycje rodzaju; `Runs` = $true), gdy mapa ma co najmniej jedną pozycję rodzaju; wywołania checków dostają `Kind` `check`; wynik planu dostaje pole `L5` (liczba wywołań L5), `Count` i `Run` liczą je. `Get-LiveRunItemResults` dalej pomija `desktop:` i nie bierze wywołań o `Kind` innym niż `check`. Komentarze l. 77-78 i l. 209 zaktualizować.
-- [ ] `tools/live-run/report.ps1` -- `Invoke-LiveRunPipeline`: parametr `-L5Invoker` (obowiązkowy, `throw 'live-run: the pipeline needs -L5Invoker, the seam of the L5 run'`); w pętli wywołanie `Kind` L5 woła `& $L5Invoker $invocation $outDir` (`$outDir` = `<runDir>\l5\dotnet` dla `l5-dotnet`, tworzony przed wywołaniem; dla `l5-cases` `<runDir>\l5\cases`); zdarzenie `invocation` ma `kind`, `command` z `Get-LiveRunL5Command`, `lines`, a dla `l5-dotnet` listę plików TRX; po pętli wyniki = wyniki L7 i wyniki `Get-LiveRunDesktopResults`, złożone w kolejności mapy, wiersze `no-map-item` na końcu. `New-LiveRunReport`: pusty `MapStatus` daje `mapStatus: null`. Komentarze opisu potoku (l. 236-249) o L5 i szwie.
-- [ ] `tools/live-run.ps1` -- dot-source `l5.ps1`; `-BreakRule` + `no-test`, `no-map-item`, `theory-row` (ValidateSet, opis parametru, `Invoke-BreakRuleCases`: `no-test` -> `l5-class-missing-is-could-not-run`, `no-map-item` -> `l5-class-without-map-item-is-fail`, `theory-row` -> `l5-theory-one-failed-row-is-fail`); `-ShowPlan`: linia `PLAN L5 <key>` dla wywołania L5 i `l5=<d>` na końcu linii sumy; `New-LiveRunFakeSeams` zwraca `L5Invoker` z sekcji `l5` specyfikacji (`trx`: lista tekstów plików TRX do zapisu w `$OutDir`; `caseLines`: linie; `throws`: tekst wyjątku; brak sekcji: brak TRX i brak linii) i dopisuje ją do opisu formatu; opis skryptu (`.DESCRIPTION` l. 10, 52-53) i komentarze l. 44, l. 1159: hak LL nie ma testu pulpitu (DW-515), bez „entry 14”.
-- [ ] `tools/live-run/idle.ps1` -- komentarz l. 21: ta sama poprawka (hak nie ma testu pulpitu, DW-515); kod bez zmian.
-- [ ] `tools/live-run.ps1` (self-test) -- przypadki z macierzy na fałszywym TRX (XML z `xmlns` TeamTest 2010, `TestDefinitions/UnitTest/TestMethod`, `Results/UnitTestResult`) i fałszywych liniach `CASE`, w pamięci i przez `Read-LiveRunTrx` na plikach w folderze tymczasowym; zastąpienie trzech przypadków, które przypinały pomijanie `desktop:` (nowe nazwy, stare znikają, zapis w Implementation Notes); przypadek prawdziwej mapy `l5-real-map-desktop-runs` (każda pozycja `desktop:` ma oczekiwany `run`, plan ma 2 wywołania L5, `bad=0`); `l5-command-lines` (polecenia z `Get-LiveRunL5Command`, bez uruchomienia); `l5-reasons-are-not-step-reasons` (`Get-StepReasonResult` daje `''` dla `no-test`, `skipped`, `no-map-item`, a `Get-StepLineProblems` odrzuca `STEP 1 COULD-NOT-RUN no-test`); przypadki potoku w dziecku `-TestPipeline` z fałszywą mapą z pozycjami `desktop:` i sekcją `l5`: `pipeline-l5-results-in-report` (wyniki w `report.json`, `mapStatus: null` wiersza `no-map-item`, oba wywołania L5 przed checkami w zdarzeniach `invocation`, exit 1), `pipeline-l5-stopped-busy` (pozycje L5 `could-not-run busy`, żadne wywołanie), `pipeline-l5-invoker-throws` (`no-test`, zdarzenie z `error`); lista szwów przypadku l. 1693 dostaje `L5Invoker`; `show-plan-on-a-fake-map` oczekuje linii `PLAN L5`.
-- [ ] `tools/coverage-map.json` -- `run` 8 pozycji `desktop:check-checks-module#<c>`: `tools/check-checks-module.ps1 -DesktopOnly` (zostaje ASCII, bez BOM; inne pola bez zmian).
-- [ ] `tools/coverage-map.schema.md` -- l. 89 i l. 98: `run` przypadków to `tools/check-checks-module.ps1 -DesktopOnly`; skrypt biegu uruchamia oba źródła L5 sam (wywołanie w 5.1) i sprawdza, że `run` pozycji `desktop:` ma te teksty (`fail bad-run`); jak ocenia klasę i przypadek (skrót reguł macierzy, powody `no-test`, `skipped`, `no-map-item`).
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-442: w miejscu, `status: closed` i jedna linia `Update` w formie linii DW-436 (data builda, `(auto)`, `Amelia (ticket 6.15)`, maszyna zidentyfikowana według `AGENTS.md`, „Current machine”, potem `zamknięty.`) z wynikiem (reguła `no-map-item`, nazwy przypadków, commit); DW-347: linia `Update` (L5: ≥2 pominięcia z powodem foreground w klasie dają `fail`, jedno daje `could-not-run skipped`; status bez zmiany, właściciel inicjatywy); nowy wpis `### DW-NEW-6.15-1: Kształt prawdziwego TRX biegu Category=Desktop nie jest zmierzony` (severity medium: `NotRunnable` dla niewybranego `Explicit` według ADR bramki, miejsce tekstu pominięcia w TRX, nazwa klasy zagnieżdżonej i generycznej; sprawdza pierwszy żywy bieg; właściciel epic-zywy-bieg-raz-na-epike) i ten sam placeholder jako pozycja frontmatter `deferred` planu. Plik zostaje LF.
+- [x] `tools/live-run/l5.ps1` (nowy) -- funkcje L5: (1) `Get-LiveRunL5Kind -Item` (czysta: `dotnet` dla `desktop:<klasa>`, `cases` dla `desktop:check-checks-module#<c>`, `none` dla `desktop:check-<inny>#<c>`) i stałe oczekiwanych `run` obu rodzajów; (2) `Read-LiveRunTrx -Folder` (pliki `*.trx` rekurencyjnie; zwraca `Files`, `Rows` {Class, Method, Outcome, Message}, `Problems`; nazwa z `TestMethod`, tekst pominięcia z `Output/ErrorInfo/Message`, inaczej `Output/StdOut`); (3) `Get-LiveRunDesktopClassVerdicts -Rows -Problems -Files` (czysta, reguły macierzy: klasy z wyniku i lista klas TRX); (4) `ConvertFrom-LiveRunCaseLines -Lines` (czysta: przypadek -> PASS/FAIL/SKIP, `Get-CaseFieldProblems` na nazwie, podwójne i złe linie jako problemy, ostatnia linia `FAILED:`/`DESKTOPONLY`); (5) `Get-LiveRunDesktopResults -Items -Plan -Trx -CaseLines -Stopped` (czysta: wynik każdej pozycji `desktop:` w kolejności mapy, `bad-run`, zatrzymanie, potem wiersze `no-map-item`); (6) `Get-LiveRunL5Command -Kind -Root -OutDir -SystemRoot` (czysta: `dotnet` + `test <Root>\MediaStation.slnx --filter Category=Desktop --logger trx --results-directory <OutDir>`; `<SystemRoot>\System32\WindowsPowerShell\v1.0\powershell.exe` + `-NoProfile -NonInteractive -ExecutionPolicy Bypass -File <Root>\tools\check-checks-module.ps1 -DesktopOnly`); (7) `Get-LiveRunDefaultL5Invoker` (prawdziwe uruchomienie polecenia z (6), linie wyjścia; tylko dla wpisu 17, żaden test go nie woła). Każda reguła z `-BreakRule` ma gałąź testową (`no-test`, `no-map-item`, `theory-row`) -- jedno źródło reguł L5, z którego korzysta skrypt i self-test.
+- [x] `tools/live-run/plan.ps1` -- `Get-LiveRunPlan` dodaje na początku planu do dwóch wywołań L5 (`Kind` `l5-dotnet`, `l5-cases`; `Key` = oczekiwany tekst `run` rodzaju; `ItemIds` = pozycje rodzaju; `Runs` = $true), gdy mapa ma co najmniej jedną pozycję rodzaju; wywołania checków dostają `Kind` `check`; wynik planu dostaje pole `L5` (liczba wywołań L5), `Count` i `Run` liczą je. `Get-LiveRunItemResults` dalej pomija `desktop:` i nie bierze wywołań o `Kind` innym niż `check`. Komentarze l. 77-78 i l. 209 zaktualizować.
+- [x] `tools/live-run/report.ps1` -- `Invoke-LiveRunPipeline`: parametr `-L5Invoker` (obowiązkowy, `throw 'live-run: the pipeline needs -L5Invoker, the seam of the L5 run'`); w pętli wywołanie `Kind` L5 woła `& $L5Invoker $invocation $outDir` (`$outDir` = `<runDir>\l5\dotnet` dla `l5-dotnet`, tworzony przed wywołaniem; dla `l5-cases` `<runDir>\l5\cases`); zdarzenie `invocation` ma `kind`, `command` z `Get-LiveRunL5Command`, `lines`, a dla `l5-dotnet` listę plików TRX; po pętli wyniki = wyniki L7 i wyniki `Get-LiveRunDesktopResults`, złożone w kolejności mapy, wiersze `no-map-item` na końcu. `New-LiveRunReport`: pusty `MapStatus` daje `mapStatus: null`. Komentarze opisu potoku (l. 236-249) o L5 i szwie.
+- [x] `tools/live-run.ps1` -- dot-source `l5.ps1`; `-BreakRule` + `no-test`, `no-map-item`, `theory-row` (ValidateSet, opis parametru, `Invoke-BreakRuleCases`: `no-test` -> `l5-class-missing-is-could-not-run`, `no-map-item` -> `l5-class-without-map-item-is-fail`, `theory-row` -> `l5-theory-one-failed-row-is-fail`); `-ShowPlan`: linia `PLAN L5 <key>` dla wywołania L5 i `l5=<d>` na końcu linii sumy; `New-LiveRunFakeSeams` zwraca `L5Invoker` z sekcji `l5` specyfikacji (`trx`: lista tekstów plików TRX do zapisu w `$OutDir`; `caseLines`: linie; `throws`: tekst wyjątku; brak sekcji: brak TRX i brak linii) i dopisuje ją do opisu formatu; opis skryptu (`.DESCRIPTION` l. 10, 52-53) i komentarze l. 44, l. 1159: hak LL nie ma testu pulpitu (DW-515), bez „entry 14”.
+- [x] `tools/live-run/idle.ps1` -- komentarz l. 21: ta sama poprawka (hak nie ma testu pulpitu, DW-515); kod bez zmian.
+- [x] `tools/live-run.ps1` (self-test) -- przypadki z macierzy na fałszywym TRX (XML z `xmlns` TeamTest 2010, `TestDefinitions/UnitTest/TestMethod`, `Results/UnitTestResult`) i fałszywych liniach `CASE`, w pamięci i przez `Read-LiveRunTrx` na plikach w folderze tymczasowym; zastąpienie trzech przypadków, które przypinały pomijanie `desktop:` (nowe nazwy, stare znikają, zapis w Implementation Notes); przypadek prawdziwej mapy `l5-real-map-desktop-runs` (każda pozycja `desktop:` ma oczekiwany `run`, plan ma 2 wywołania L5, `bad=0`); `l5-command-lines` (polecenia z `Get-LiveRunL5Command`, bez uruchomienia); `l5-reasons-are-not-step-reasons` (`Get-StepReasonResult` daje `''` dla `no-test`, `skipped`, `no-map-item`, a `Get-StepLineProblems` odrzuca `STEP 1 COULD-NOT-RUN no-test`); przypadki potoku w dziecku `-TestPipeline` z fałszywą mapą z pozycjami `desktop:` i sekcją `l5`: `pipeline-l5-results-in-report` (wyniki w `report.json`, `mapStatus: null` wiersza `no-map-item`, oba wywołania L5 przed checkami w zdarzeniach `invocation`, exit 1), `pipeline-l5-stopped-busy` (pozycje L5 `could-not-run busy`, żadne wywołanie), `pipeline-l5-invoker-throws` (`no-test`, zdarzenie z `error`); lista szwów przypadku l. 1693 dostaje `L5Invoker`; `show-plan-on-a-fake-map` oczekuje linii `PLAN L5`.
+- [x] `tools/coverage-map.json` -- `run` 8 pozycji `desktop:check-checks-module#<c>`: `tools/check-checks-module.ps1 -DesktopOnly` (zostaje ASCII, bez BOM; inne pola bez zmian).
+- [x] `tools/coverage-map.schema.md` -- l. 89 i l. 98: `run` przypadków to `tools/check-checks-module.ps1 -DesktopOnly`; skrypt biegu uruchamia oba źródła L5 sam (wywołanie w 5.1) i sprawdza, że `run` pozycji `desktop:` ma te teksty (`fail bad-run`); jak ocenia klasę i przypadek (skrót reguł macierzy, powody `no-test`, `skipped`, `no-map-item`).
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-442: w miejscu, `status: closed` i jedna linia `Update` w formie linii DW-436 (data builda, `(auto)`, `Amelia (ticket 6.15)`, maszyna zidentyfikowana według `AGENTS.md`, „Current machine”, potem `zamknięty.`) z wynikiem (reguła `no-map-item`, nazwy przypadków, commit); DW-347: linia `Update` (L5: ≥2 pominięcia z powodem foreground w klasie dają `fail`, jedno daje `could-not-run skipped`; status bez zmiany, właściciel inicjatywy); nowy wpis `### DW-NEW-6.15-1: Kształt prawdziwego TRX biegu Category=Desktop nie jest zmierzony` (severity medium: `NotRunnable` dla niewybranego `Explicit` według ADR bramki, miejsce tekstu pominięcia w TRX, nazwa klasy zagnieżdżonej i generycznej; sprawdza pierwszy żywy bieg; właściciel epic-zywy-bieg-raz-na-epike) i ten sam placeholder jako pozycja frontmatter `deferred` planu. Plik zostaje LF.
 
 **Acceptance Criteria:**
 - Given fałszywa mapa z pozycjami klas i przypadków oraz fałszywy TRX i fałszywe linie `CASE` z macierzy, when `tools/live-run.ps1 -SelfTest` biegnie w pwsh 7 i w Windows PowerShell 5.1, then każdy wiersz macierzy ma swój `CASE PASS` i wynik to `SELFTEST PASS`, exit 0.
@@ -111,10 +118,50 @@ Klasa = pozycja `desktop:<className>`; „wiersz” = jeden `UnitTestResult` z T
 
 ## Implementation Notes
 
+Dev 6.15, próba 1, 2026-12-14, maszyna ALDER (`B760 Pro RS/D4`), baza `c4bfebd5`.
+
+Pliki: `tools/live-run/l5.ps1` (nowy, 7 funkcji planu i kilka pomocniczych), `tools/live-run/plan.ps1`, `tools/live-run/report.ps1`, `tools/live-run.ps1`, `tools/live-run/idle.ps1` (tylko komentarz), `tools/coverage-map.json` (`run` 8 przypadków, CRLF jak dotąd; plan mówił „ASCII bez BOM”, plik był i zostaje CRLF), `tools/coverage-map.schema.md`, `deferred-work.md`.
+
+Decyzje realizacji (2026-12-14 (auto), Dev 6.15):
+
+1. **`Slot` wywołania.** Wywołanie planu ma pola `Kind` (`check`, `l5-dotnet`, `l5-cases`), `L5Kind` i `Slot`. Dla checku `Slot` = `Key`; dla L5 `Slot` = `l5:<run>`. Słowniki zatrzymań i linii w potoku mają klucz `Slot`, więc check z tekstem `tools/check-checks-module.ps1 -DesktopOnly` nie dzieli linii ani zatrzymania z wywołaniem L5 (przypadek `l5-call-and-check-with-the-same-text-stay-apart`).
+2. **Szew dostaje wywołanie, nie plan.** `-L5Invoker` woła `& $L5Invoker $call $outDir`, gdzie `$call` ma `Key`, `Kind`, `L5Kind` i `Command` (wynik `Get-LiveRunL5Command`). Prawdziwy invoker (`Get-LiveRunDefaultL5Invoker`) nie ma stanu: czyta `Command` z wywołania. Zdarzenie `invocation` L5 ma `kind`, `command` (tekst), `lines`, a dla `l5-dotnet` `trx` (lista plików); zdarzenia checków zostały bez zmian.
+3. **Reguła DW-310/311.** „≥2 pominięcia z powodem foreground” liczę jako: co najmniej 2 wiersze `NotExecuted`, których tekst ma `DW-310` albo `DW-311`. Klasa z 2 pominięciami, z których tylko jedno ma ten tekst, daje `could-not-run skipped` (nie `pass`).
+4. **Wyjątek szwu** nie czyta TRX (nawet gdyby szew zdążył coś zapisać): `could-not-run no-test`, `error` w zdarzeniu.
+5. **`Get-CaseFieldProblems` nie jest eksportowany** z modułu, więc `l5.ps1` sprawdza nazwę przypadku tym samym wzorcem (`^\S(?:[^\r\n]*\S)?\z`); reszta formy linii `CASE` to wzorce z `run-gates.ps1`.
+6. **Zastąpione przypadki** (stare zniknęły, nowe nazwy): `plan-desktop-items-are-not-of-this-ticket` -> `plan-desktop-items-make-an-l5-call-not-a-check`; `plan-real-map-has-no-bad-run-and-no-unplanned-item` -> `plan-real-map-has-no-bad-run-and-every-live-item-is-planned`; `desktop-items-have-no-result` -> `item-results-leave-desktop-items-to-l5`. `show-plan-on-a-fake-map` i `idle-run-seams-are-required` zmienione na miejscu (linia `PLAN L5`, `l5=`; szew `L5Invoker`).
+7. **`New-LiveRunReport`:** pusty `MapStatus` daje `mapStatus: null` (jedyna zmiana kształtu `report.json`: wiersz `no-map-item`).
+
 ## Plan Change Log
 
 ## Review Triage Log
 
+### 2026-12-14 — Review pass
+- verdicts: 23 rows, one for each finding or group of the same finding that two lenses reported — high 0, medium 1, low 13, false 6, maybe-false 3 (the intent-alignment auditor reported readings only, no defect; its row records that)
+- findings:
+  - `[low]` `[patch]` Blind Hunter 1: `tools/coverage-map.schema.md` keeps "For check-checks-module it is tools/check-checks-module.ps1" next to the new `-DesktopOnly` text — real contradiction in one paragraph — patched: the sentence now names `-DesktopOnly`, the later sentence says "Since ticket 6.15 the `run` has the switch".
+  - `[low]` `[reject]` Blind Hunter 2: the schema doc skip rule leaves out other mixes of skips — the doc gives the DW-310/311 rule and the code gives `could-not-run skipped` for all other skips; a doc line is not worth the extra text.
+  - `[low]` `[patch]` Blind Hunter 3: `$output[$invocation.Key] =@(` lost its space in `Invoke-LiveRunPlan` — patched: space restored, no other change on the line.
+  - `[low]` `[reject]` Blind Hunter 4: `$caseKey = 'l5:' + $script:LiveRunL5CasesRun` rebuilds the Slot of the plan — both use the one `$script:LiveRunL5CasesRun` constant, and `pipeline-l5-results-in-report` fails when they differ; refactor is not worth it.
+  - `[low]` `[reject]` Blind Hunter 5 and Edge Case Hunter 3: the cause of an L5 invoker error is only in the `invocation` event (`error`), the item evidence says `no TRX file` — the intent matrix asks for exactly that (`error` in the event, items `could-not-run no-test`); more text in evidence is a new rule.
+  - `[maybe-false]` `[defer]` Blind Hunter 6 and Edge Case Hunter 1: a test host that dies half-way can leave a TRX with only the finished rows, so a class can read `pass` — maybe-false: what a crashed `dotnet test` writes into the TRX (ResultSummary, `Aborted` rows) is not measured; settled by the first live run, DW-NEW-6.15-1 (it covers the shape of the real TRX); deferred, severity medium (unverified).
+  - `[maybe-false]` `[defer]` Blind Hunter 7a and Edge Case Hunter 2: `Read-LiveRunTrx` reads the skip text from `ErrorInfo/Message`, else `StdOut`, so DW-310/311 text only in `StdOut` can be missed — maybe-false: the intent matrix states this exact rule, and where the real logger writes the xUnit v3 skip reason is not measured; settled by DW-NEW-6.15-1 (first live TRX); deferred, severity medium (unverified).
+  - `[false]` `[reject]` Blind Hunter 7b and Edge Case Hunter 5: a `CASE SKIP` reason with a colon gives `no-test` — `Write-CaseResult` (`tools/MediaStation.Checks.psm1`) throws for a reason with a colon, so the real producer never prints such a line.
+  - `[low]` `[reject]` Blind Hunter 8a: any TRX problem downgrades every would-be `pass` class — this is the safe direction of AD-22 and the intent says so ("klasa, która byłaby pass"); a finer rule adds a guard.
+  - `[low]` `[reject]` Blind Hunter 8b: parameters `Class` and `Get-LiveRunDesktopClassVerdicts -Files` and the fake `L5Calls` are not used — no caller diverges; not worth the change.
+  - `[low]` `[reject]` Blind Hunter 9: `-BreakRule` does not mutate every rule — three break rules cover the rules the intent names; more mutations are not required.
+  - `[low]` `[reject]` Blind Hunter 10: no doc for the new report reasons and the "Lead does not retry `no-test`" rule — `fp-*` skills are the Process Lead's, so this is `process:` under Open, not this ticket.
+  - `[false]` `[reject]` Blind Hunter 11: hang risk of the L5 calls — the intent puts build and time limit in entry 17 ("Nie w tym tickecie"); the real invoker is not wired here.
+  - `[low]` `[reject]` Blind Hunter 12: long prose in schema doc and header — style only, no named harm.
+  - `[low]` `[reject]` Blind Hunter 13: `$noScript` is filtered twice — no behaviour; not worth a change.
+  - `[low]` `[reject]` Edge Case Hunter 4: an L5 call starts for items that are all `bad-run` or `needsPerson` — no `desktop:` item of the real map has `needsPerson` (checked), bad-run items give `fail bad-run` anyway and a start for them costs one run only when the map is broken; a guard adds a branch.
+  - `[false]` `[reject]` Edge Case Hunter 6: `Get-LiveRunL5Command` outside the `try` with `SystemRoot` unset — Windows always sets `SystemRoot`; the pipeline already needs it for `powershell.exe`.
+  - `[low]` `[reject]` Edge Case Hunter 7: the schema doc says the script "runs that command itself" while only the seam exists — the doc states the design and the plan says entry 17 wires the real path.
+  - `[medium]` `[patch]` Verification Gap 1: the slot key of a stopped L5 call has no test on the stop between two calls and on real input during a call — a revert to `.Key` at `report.ps1` lines of those stops would pass the self-test and report a stopped class as `pass`/`fail`; patched: new cases `pipeline-l5-stopped-busy-between` (stop event `keys`, the first call judged, the second call and the check stopped) and `pipeline-l5-real-input-during-call` (all items `could-not-run user-returned`).
+  - `[maybe-false]` `[defer]` Verification Gap 2: the TRX shape is tested only on a TRX built by the same helper — maybe-false: needs a real TRX of `Category=Desktop`; settled by the first live run; this is DW-NEW-6.15-1 (already in this ticket's `deferred`); deferred.
+  - `[false]` `[reject]` Verification Gap, other findings 1 and 2: `=@(` space (carried to Blind Hunter 3, patched) and the redundant `Kind` test in `Get-LiveRunItemResults` — the test is a second guard on purpose, no harm.
+  - `[false]` `[reject]` Verification Gap, other finding 3: the `stop` event `keys` hold slots — no reader outside the self-test, and `pipeline-l5-stopped-busy-between` now asserts them.
+  - `[false]` `[reject]` Intent Alignment: no finding; the divergences named (function surface against report surface, fake TRX against real, `mapStatus` null for all empty) are the ones above or the plan's own choice.
 ## Design Notes
 
 Maszyna planu: ALDER (`ALDER`, płyta `B760 Pro RS/D4`, model `B760 Pro RS/D4`), 2026-12-14; baza `c4bfebd5` (`git merge-base --is-ancestor` exit 0). Gałąź jeszcze `worktree/vibrant-summit` (nazwę zmienia Epic Lead).
@@ -157,6 +204,35 @@ Przykład fałszywego TRX (forma; wiersz teorii `Failed`):
 - Prawdziwy `powershell.exe ... tools/check-checks-module.ps1 -DesktopOnly` na pulpicie i ocena 8 przypadków -- not-applicable, live checks off.
 - Pełny bieg L5 pod `tools/live-run.ps1` z prawdziwym invokerem (`Get-LiveRunDefaultL5Invoker`) -- not-applicable, live checks off (ścieżkę biegu podłącza wpis 17).
 
+**Verification record (Dev 6.15, 2026-12-14, ALDER `B760 Pro RS/D4`, code commits `fe07f96b`, `a8aef6e4`):**
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` (after the review patches) -- exit 0, `SELFTEST PASS: 181 cases`, with the new L5 cases, `pipeline-l5-stopped-busy-between`, `pipeline-l5-real-input-during-call` and the three `break-rule-*` cases. Before the patches, both editions (pwsh 7 and Windows PowerShell 5.1): `PASS 179 cases` (logs `6.15-selftest7.log`, `6.15-selftest5.log`).
+- `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan` -- exit 0, two `PLAN L5` lines, no `PLAN BAD-RUN`, total with `l5=2`.
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- exit 0, 6441 passed, 0 failed (log `%TEMP%\mediastation-briefs\6.15-dev-test-1.log`).
+- `tools/run-gates.ps1 -Ref 6.15-dev` (final code `a8aef6e4`) -- `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `CHECKS runs=14 failed=0`, `RUNNER selftest passed=5334 failed=0`, `DOTNET passed=6441 failed=0` (log `%TEMP%\mediastation-briefs\6.15-dev-gate.log`); the step `selftests` runs `live-run` in 5.1 and 7.
+- `git diff --stat` after each edit -- only the lines of the ticket changed; `deferred-work.md` stays LF.
+- Live items: not-applicable, live checks off (see above).
+
 ## Auto Run Result
 
-Etap planu (bmad-build-auto, trasa `full`, `Halt after planning.`), 2026-12-14, ALDER (`B760 Pro RS/D4`), baza `c4bfebd55d12b1929d2fb0e849fdc9885b3c9a47`. Plan przeszedł bramkę READY FOR DEVELOPMENT; zatrzymanie po planowaniu. Żadnego kodu, testu ani biegu w tym etapie (live checks off, verification stage off). Decyzje (auto) z 2026-12-14 są w `## Design Notes` (1-8).
+**Status:** built, 2026-12-14, Dev 6.15 (attempt 1), ALDER. Commits: `fe07f96b` (code), `a8aef6e4` (review patches); this plan and `deferred-work.md` in the closing commit.
+
+**Summary of the change.** `tools/live-run.ps1` now gives the L5 result of every `desktop:` item. The plan holds two L5 calls that run first: `l5-dotnet` (`dotnet test ... Category=Desktop` with the TRX logger) and `l5-cases` (`check-checks-module.ps1 -DesktopOnly` in Windows PowerShell 5.1). A class is judged from the TRX rows (name from `TestMethod`, not `testName`), a case from its `CASE` line. A missing test or case gives `could-not-run no-test`; a class that the map does not name gives `fail no-map-item` (`mapStatus` null); a wrong `run` gives `fail bad-run`; two or more foreground skips (DW-310/311) give `fail`. Both commands go through the mandatory seam `-L5Invoker`; the real invoker is not wired (entry 17). No real `dotnet test`, window or Netflix action ran.
+
+**Files changed.**
+- `tools/live-run/l5.ps1` (new): L5 kind, command, TRX reader, class and case verdicts, join with the check results.
+- `tools/live-run/plan.ps1`: L5 calls with `Kind`, `L5Kind`, `Slot`; items of checks only for `Get-LiveRunItemResults`.
+- `tools/live-run/report.ps1`: `-L5Invoker`, the L5 branch of the pipeline, stop and input rules shared with checks, `mapStatus` null.
+- `tools/live-run.ps1`: dot-source, `-BreakRule` values, `-ShowPlan` lines, fake L5 seam, about 30 `l5-*` cases and 5 pipeline cases (two added by the review).
+- `tools/live-run/idle.ps1`: comment only.
+- `tools/coverage-map.json`: `run` of the 8 case items is `tools/check-checks-module.ps1 -DesktopOnly`.
+- `tools/coverage-map.schema.md`: L5 paragraphs.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-442 closed, DW-347 update, new DW-NEW-6.15-1.
+
+**Review findings (pass of 2026-12-14, 4 lenses, 23 rows; high 0, medium 1, low 13, false 6, maybe-false 3).**
+- Patches applied (3): stale sentence in `coverage-map.schema.md` (low); lost space in `Invoke-LiveRunPlan` (low); missing pipeline tests of the slot key on the stop between two calls and on real input during a call (medium; two new cases).
+- Deferred (1 item, 3 maybe-false findings): DW-NEW-6.15-1, the shape of the real TRX (NotRunnable, place of the skip text, a crashed test host) is not measured.
+- Rejected (16): each with its reason in `## Review Triage Log`.
+
+**Follow-up review recommended:** false. Only one `medium` entry was patched (it adds tests, no behaviour), so the first-pass threshold is not met.
+
+**Residual risks.** The judgment rests on a fake TRX until the first live run (DW-NEW-6.15-1). The real invoker, the time limit of the calls, the gate mutex for L5 and the `live_run` switch belong to entries 16 to 18. The text of the architecture (AD-20/21/22) is unchanged; the `mapStatus` null row and the new reasons `no-test`, `skipped`, `no-map-item`, `bad-run` go to Winston as an Open item.
