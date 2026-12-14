@@ -3,7 +3,7 @@ title: 'check-checks-module.ps1 -DesktopOnly: bieg samych przypadk√≥w pulpitu (≈
 type: feature
 ticket: '14'
 created: '2026-12-14'
-status: built
+status: done
 baseline_revision: '0b0602c96fd29d7475dc320e673c2a09493f6e7a'
 route: full
 route_source: pinned

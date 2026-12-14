@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-126"
 remote: "nimbalyst://MED-126"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # check-checks-module.ps1 -DesktopOnly: bieg samych przypadków pulpitu (źródło wyniku L5)
