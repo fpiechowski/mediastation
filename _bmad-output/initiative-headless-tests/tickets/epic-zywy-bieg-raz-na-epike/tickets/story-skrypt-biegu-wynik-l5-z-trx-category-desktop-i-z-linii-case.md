@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-127"
 remote: "nimbalyst://MED-127"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Skrypt biegu: wynik L5 z TRX (Category=Desktop) i z linii CASE; brak testu daje could-not-run

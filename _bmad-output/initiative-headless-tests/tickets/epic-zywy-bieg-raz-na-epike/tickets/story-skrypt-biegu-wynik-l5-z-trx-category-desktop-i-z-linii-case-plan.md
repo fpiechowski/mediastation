@@ -3,7 +3,7 @@ title: 'Skrypt biegu: wynik L5 z TRX (Category=Desktop) i z linii CASE; brak tes
 type: feature
 ticket: '15'
 created: '2026-12-14'
-status: built
+status: done
 baseline_revision: 'c4bfebd55d12b1929d2fb0e849fdc9885b3c9a47'
 route: full
 route_source: pinned
