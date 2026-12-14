@@ -3,7 +3,7 @@ title: 'check-checks-module.ps1 -DesktopOnly: bieg samych przypadków pulpitu (�
 type: feature
 ticket: '14'
 created: '2026-12-14'
-status: in-review
+status: built
 baseline_revision: '0b0602c96fd29d7475dc320e673c2a09493f6e7a'
 route: full
 route_source: pinned
@@ -98,7 +98,7 @@ Stan bazy do zapisu (z handoffu 6.13, bramka na `a9fb3537`, przodek bazy): `MAP 
 - [x] `tools/check-checks-module.ps1` -- reguła `Get-DesktopFunctionVariableProblems` (D7) i dwa przypadki: `desktop-cases-function-variables` (prawdziwa funkcja: 0 problemów) i `desktop-cases-function-variables-rule` (krótkie źródła: funkcja, która czyta `$temp`, daje problem z `$temp`; funkcja z parametrem, przypisaniem, `$_`, `$PID` i parametrem bloku skryptu daje 0). -- przeniesionego kodu build nie uruchomi; reguła łapie zmienną spoza funkcji.
 - [x] `tools/check-checks-module.ps1` -- zaraz po `edge-only-refuses-nodesktop` trzy przypadki dziecka tej edycji: `desktop-only-refuses-nodesktop`, `desktop-only-refuses-edgeonly`, `desktop-only-refuses-three-switches`. Każdy: kod 1, zero linii `CASE *`, dokładnie dwie linie wyjścia (pierwsza `edition: *`, druga z odpowiednim prefiksem `FAILED: -DesktopOnly and -NoDesktop cannot be used together*` albo `… and -EdgeOnly …`). -- odmowy w dziecku, które kończy się przed pierwszym oknem (ticket).
 - [x] `tools/coverage-map.schema.md` -- sekcja „Desktop cases of a check”: zdanie 98 zastąp opisem `-DesktopOnly` (biegną tylko przypadki `$desktopCases`, linie `CASE` są źródłem wyniku pozycji `desktop:check-checks-module#<przypadek>` w żywym biegu, AD-22; z `-NoDesktop` albo `-EdgeOnly` odmowa; `run` tych pozycji to dziś `tools/check-checks-module.ps1`, a bieg L5 z `-DesktopOnly` należy do skryptu biegu, wpis 15; zmiana `run` nie zmienia `id`). -- opis w schemacie (ticket).
-- [ ] Weryfikacja -- komendy z `## Verification`, raz każda; zapis w planie (komenda, kod, commit, log, nazwy czerwonych testów). -- wspólny `verify` epiki.
+- [x] Weryfikacja -- komendy z `## Verification`, raz każda; zapis w planie (komenda, kod, commit, log, nazwy czerwonych testów). -- wspólny `verify` epiki.
 
 **Acceptance Criteria:**
 - Given gałąź z tą zmianą, when bramka biegnie (`tools/run-gates.ps1`), then ostatnia linia to `GATE PASS`, `MAP … gap=0` z `covered` nie mniejszym niż 33, a `CHECKS … desktopExcluded=<d> deferred=0` ma `d` równe podwojonej liczbie nazw `$desktopCases` z pliku.
@@ -192,10 +192,34 @@ Maszyna: ALDER (`ALDER`, `B760 Pro RS/D4`, model `B760 Pro RS/D4`). Każdą kome
 - `Test-Path "$env:LOCALAPPDATA\MediaStation\pause-measure\foreground.lock"` i `Test-Path "$env:LOCALAPPDATA\MediaStation\live-runs"` przed testami i po bramce -- expected: wynik bez zmiany (strażnik 5.10).
 - `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.14` w tle, limit 45 min lub więcej, czekaj na ostatnią linię w tej samej turze -- expected: `GATE PASS`; `DOTNET … failed=0 skipped=0` (`Category!=Desktop` w kroku bramki); `MAP covered=<a> live-only=<b> gap=0`, `a >= 33`; wszystkie linie `RUNNER` z `failed=0`; `CHECKS runs=14 failed=0 desktopExcluded=<d> deferred=0`, `d` = 2 × liczba nazw `$desktopCases`.
 
+**Zapis biegu (etap dev 6.14, attempt 1, ALDER `B760 Pro RS/D4`, 2026-12-14):** przypadki pulpitu z `-DesktopOnly` NIE biegły w buildzie ani w bramce; żadna komenda nie uruchomiła `-DesktopOnly` bez innego przełącznika ani skryptu bez `-NoDesktop`.
+- `pwsh -NoProfile -File tools/check-checks-module.ps1 -NoDesktop` -- exit 0 (86 s), commit `f647ad31` (kod z tego commitu; bieg po poprawkach z przeglądu na drzewie równym commitowi). Log: `%TEMP%\mediastation-briefs\6.14-dev-nodesktop-pwsh.log`. `CASE PASS` dla `nodesktop-cases-in-branch`, `nodesktop-branch-rule`, `edge-cases-called`, `desktop-only-own-source-mutations`, `desktop-cases-function-variables`, `desktop-cases-function-variables-rule`, `desktop-only-refuses-nodesktop`, `-edgeonly`, `-three-switches`; 0 linii `CASE FAIL`; 8 linii `CASE SKIP <przypadek>: -NoDesktop` = `NODESKTOP excluded=8`; `DEFERRED excluded=0`; brak linii `DESKTOPONLY` i `info: screenshot`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` -- exit 0 (103 s), commit `f647ad31`. Log: `%TEMP%\mediastation-briefs\6.14-dev-nodesktop-ps51.log`. Te same przypadki `CASE PASS`, ten sam licznik.
+- `git diff --stat 0b0602c96fd29d7475dc320e673c2a09493f6e7a -- tools/` -- tylko `tools/check-checks-module.ps1` i `tools/coverage-map.schema.md`; `file`: oba `ASCII text ... with CRLF line terminators`.
+- `Test-Path foreground.lock` i `Test-Path live-runs` (`%LOCALAPPDATA%\MediaStation`) -- przed biegami: `False`, `False`; po bramce: `False`, `False`.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.14` (w tle, limit 60 min) -- exit 0, 1429 s, commit `f647ad31`. Log: `%TEMP%\mediastation-briefs\6.14-dev-gate.log`. Ostatnia linia `GATE PASS`; `DOTNET passed=6441 failed=0 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3813`, `vitest passed=2476`, `vitest-edge passed=112`, `node passed=175`, `selftest passed=5334`, `check passed=1836 failed=0 skipped=16` (wszystkie `failed=0`); `MAP covered=33 live-only=252 gap=0`; `CHECKS runs=14 failed=0 desktopExcluded=16 deferred=0` (16 = 2 x 8 nazw `$desktopCases`); 0 linii `DESKTOPONLY` i `info: screenshot`. Czerwonych testów: brak. Bez wpisu `DW-NEW-6.14-<k>` (żaden czerwony krok z przyczyną z zewnątrz).
+- Pełny bieg `dotnet test` i `npm test` osobno: nie biegły poza bramką (bramka je uruchamia: kroki `DOTNET`, `RUNNER`); plik `6.14-dev-test-<k>.log` zastępuje log bramki `6.14-dev-gate.log`.
 **Live (not-applicable: live checks off):**
 - `check-checks-module.ps1 -DesktopOnly` na pulpicie: linie `CASE` tylko nazw z `$desktopCases` (wszystkie `PASS`), `DESKTOPONLY cases=<n>`, kod 0, żaden przypadek Edge ani AST -- `not-applicable`, reason `live checks off` (verification stage off); biegnie w L5 przez skrypt biegu (wpisy 15-17).
 - Pełny bieg `check-checks-module.ps1` bez przełączników: przypadki pulpitu z `Invoke-DesktopCases` dają te same wyniki co na bazie -- `not-applicable`, reason `live checks off` (verification stage off).
 
 ## Auto Run Result
 
-Wynik etapu plan (ALDER `B760 Pro RS/D4`, 2026-12-14, baza `0b0602c96fd29d7475dc320e673c2a09493f6e7a`): plan gotowy do budowy, trasa `full` (pinned), risk `medium` (z wpisu; bez podniesienia: przeniesiony kod przypadków pulpitu nie biegnie w buildzie, ryzyko zmniejsza reguła D7). Etap zatrzymany po planie (brief: „Halt after planning.”). Żadna komenda testu nie biegła w tym etapie; żaden kod nie zmieniony. Brak blokady.
+Wynik etapu dev 6.14, attempt 1 (ALDER `B760 Pro RS/D4`, 2026-12-14, baza `0b0602c96fd29d7475dc320e673c2a09493f6e7a`): status `built`, trasa `full` (pinned), review `thorough` (4 lensy).
+
+**Zmiana:** przełącznik `-DesktopOnly` w `tools/check-checks-module.ps1`: przypadki pulpitu (`$desktopCases`) w jednej funkcji `Invoke-DesktopCases`, wołanej z bloku głównego (w `if (-not $NoDesktop)`) i z nowej gałęzi `if ($DesktopOnly)` (licznik `DESKTOPONLY cases=<n>`, werdykt, `exit`); odmowa z `-NoDesktop` i `-EdgeOnly` jedną linią przed importem całego modułu.
+
+**Pliki:**
+- `tools/check-checks-module.ps1` -- przełącznik, funkcja, gałąź, reguła AST (D1-D4, argumenty wywołań), reguła zmiennych funkcji (D7), 39 prób `nodesktop-branch-rule`, kopie własnego źródła, trzy przypadki odmowy w dziecku, pomoc.
+- `tools/coverage-map.schema.md` -- opis `-DesktopOnly` w sekcji „Desktop cases of a check”.
+- plan -- ten plik (Implementation Notes, Review Triage Log, Verification).
+
+**Przegląd (thorough):** 29 wierszy: 7 `patch` (w tym 1 `medium`: argumenty wywołań `Invoke-DesktopCases` bez testu), 22 `reject` z zapisanym powodem (Review Triage Log). Brak `defer` (zero wpisów DW). Brak `high`.
+
+**Follow-up review recommendation:** `false`. Powód: naprawiono jeden wpis `medium` i zero `high` (próg: jeden `high` albo dwa `medium`); żadne nieweryfikowane ryzyko nie zostaje. Patched: high 0, medium 1, low 6.
+
+**Weryfikacja:** patrz `## Verification` (zapis biegu): `-NoDesktop` w pwsh 7 i 5.1 kod 0; bramka `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `CHECKS ... desktopExcluded=16 deferred=0`. Pozycje żywe: `not-applicable` (`live checks off`, `verification stage off`).
+
+**Ryzyka resztkowe:** ciało gałęzi `-DesktopOnly` (okno, zrzut, licznik, werdykt, sprzątanie) i przeniesione ciało przypadków pulpitu nie biegły w buildzie (zgodnie z intencją); chroni je reguła zmiennych D7 i reguła wywołań; pierwszy bieg L5 (wpis 15) pokaże resztę. Czas bramki 1429 s (pomiar ALDER, w zakresie 1200-1450 s).
+
+**Open (patrz handoff):** (1) D6 (a): czy źródła L5 mają odmawiać poza skryptem biegu — pytanie do Winstona. (2) Komentarze `tools/live-run.ps1:44,1159` i `tools/live-run/idle.ps1:21` o „przypadku pulpitu wpisu 14” — decyzja Epic Leada.
