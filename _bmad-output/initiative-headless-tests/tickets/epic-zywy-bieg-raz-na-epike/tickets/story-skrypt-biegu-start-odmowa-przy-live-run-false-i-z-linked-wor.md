@@ -9,7 +9,7 @@ hitl: false
 risk: high
 tracker_id: "MED-129"
 remote: "nimbalyst://MED-129"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Skrypt biegu: start (odmowa przy live_run=false i z linked worktree), własny worktree na master, pętla pozycji

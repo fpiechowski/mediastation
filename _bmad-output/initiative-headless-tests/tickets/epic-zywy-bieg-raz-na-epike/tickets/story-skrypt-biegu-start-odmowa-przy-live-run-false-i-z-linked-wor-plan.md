@@ -3,7 +3,7 @@ title: 'Skrypt biegu: start (odmowa przy live_run=false i z linked worktree), w≈
 type: feature
 ticket: '17'
 created: '2026-12-21'
-status: built
+status: done
 baseline_revision: 'adf8a6e34d08c6a389ab39cbc283f611c51fca91'
 route: full
 route_source: pinned
