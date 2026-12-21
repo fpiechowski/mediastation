@@ -1,6 +1,6 @@
 # Document worktrees
 
-Read by every Lead before it launches its first BMad session that writes files (Sofia, Winston, Sally, John, Mary, Amelia, `bmad-architecture`, `bmad-ux`, `bmad-retrospective`, and the rest). Since 2026-12-03 (the user's decision) such a session runs in its own worktree. Many can work at once, also on the same document. The Lead that launched a session merges its branch into `master`. `{core}` is the `fp-lead-core` folder. Ticket builds keep their own rules in `{core}/references/ticket-builds.md`.
+Read by every Lead before it launches its first BMad session that writes files (Sofia, Winston, Sally, John, Mary, Amelia, `bmad-retrospective`, and the rest). Since 2026-12-03 (the user's decision) such a session runs in its own worktree. Many can work at once, also on the same document. The Lead that launched a session merges its branch into `master`. `{core}` is the `fp-lead-core` folder. Ticket builds keep their own rules in `{core}/references/ticket-builds.md`.
 
 ## When a session needs a worktree
 

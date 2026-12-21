@@ -9,7 +9,7 @@ In an interactive acceptance of a whole epic on the acceptance machine, act as t
 
 In a quick acceptance you write the user one test list instead and record what they report.
 
-The outcome is the acceptance plan with its results table filled, one row per scenario or point, and a verdict per ticket at its end ("Verdicts per ticket"). Its readers (the user, Sofia (`bmad-agent-po`) closing the epic, `bmad-build` fixing a failure, `bmad-architecture` settling a conflict) act on it without this session, so every row names what was asserted, quotes what decided it (the log lines, or in a quick acceptance the user's words), and records a failure as observed.
+The outcome is the acceptance plan with its results table filled, one row per scenario or point, and a verdict per ticket at its end ("Verdicts per ticket"). Its readers (the user, Sofia (`bmad-agent-po`) closing the epic, `bmad-build` fixing a failure, Winston (`bmad-agent-architect`) settling a conflict) act on it without this session, so every row names what was asserted, quotes what decided it (the log lines, or in a quick acceptance the user's words), and records a failure as observed.
 
 ## Modes
 

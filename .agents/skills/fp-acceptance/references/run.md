@@ -54,5 +54,5 @@ When `next` returns null, or the user halts:
 - Hand over and stop; none of these steps is yours to take:
   - "accepted": Sofia (`bmad-agent-po`) closes the epic; name the plan.
   - each failed row: `bmad-build`, with the row and its evidence;
-  - a measurement that contradicts an architecture decision: `bmad-architecture`;
+  - a measurement that contradicts an architecture decision: Winston (`bmad-agent-architect`);
   - measurements and questions still open: an entry in `deferred-work.md` in its existing format, origin naming the plan and row.

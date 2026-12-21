@@ -27,7 +27,7 @@ Six Leads run the project's BMad workflow in Nimbalyst, one scope each: `fp-prog
 
 ## BMad sessions at your scope
 
-Beside the Lead below you, launch a session of any installed BMad skill when your work needs it: an agent (Sofia `bmad-agent-po`, Winston `bmad-agent-architect`, Sally `bmad-agent-ux-designer`, John `bmad-agent-pm`, Mary `bmad-agent-analyst`, Amelia `bmad-agent-dev`), a workflow (`bmad-architecture`, `bmad-ux`, `bmad-retrospective`) or a tool (`bmad-deep-recon`, `bmad-forge-idea`, `bmad-review`, `bmad-advanced-elicitation`, and the rest). Choose by the problem, not from a fixed list: a gap that is an architecture question goes to Winston or `bmad-architecture`, a gap in intent to Sofia, an unknown to `bmad-deep-recon`, a thin idea to `bmad-forge-idea`. When it is unclear which skill fits, a `bmad` delegate (its help) says.
+Beside the Lead below you, launch a session of any installed BMad skill when your work needs it: an agent (Sofia `bmad-agent-po`, Winston `bmad-agent-architect`, Sally `bmad-agent-ux-designer`, John `bmad-agent-pm`, Mary `bmad-agent-analyst`, Amelia `bmad-agent-dev`), a workflow (`bmad-retrospective`; since BMad 7.2 Winston writes the architecture and Sally the UX) or a tool (`bmad-deep-recon`, `bmad-forge-idea`, `bmad-review`, `bmad-advanced-elicitation`, and the rest). Choose by the problem, not from a fixed list: a gap that is an architecture question goes to Winston, a gap in intent to Sofia, an unknown to `bmad-deep-recon`, a thin idea to `bmad-forge-idea`. When it is unclear which skill fits, a `bmad` delegate (its help) says.
 
 The bound is the last column of the table: such a session changes only artifacts your scope owns, because a session beside or above you may be reading a higher artifact at that moment (the next epic's inception reads the architecture). A change to an artifact above your scope goes up: name it under `Open` in your handoff, with the skill you would use, and the Lead that owns it launches it. A session that writes files runs in its own worktree and its Lead merges it, so sessions may write the same document side by side (since 2026-12-03, the user's decision; `{core}/references/doc-merges.md`: when a worktree is needed, the merge, the numbers given at the merge). Sessions that need each other's result still run one after another. Each records its decision where its owner keeps it, dated and marked `(auto)`, and commits by path; in a ticket's worktree the decision goes into the plan.
 
@@ -38,8 +38,8 @@ Each task of a run is `headless` or `coached`, the two ways BMad runs a skill: `
 | Task | What it covers | Lead that owns it | Default |
 |---|---|---|---|
 | `setup` | an initiative's idea, its setup path (a brief, a PRD or a PRFAQ), its first document (that one or `bmad-forge-idea`) and its "Done when" | Initiative | `coached` |
-| `ux` | a UX session (`bmad-ux`, Sally) on the initiative or on an epic | Initiative, Epic | `headless` |
-| `architecture` | an architecture session (`bmad-architecture`, Winston) on the initiative or on an epic | Initiative, Epic | `headless` |
+| `ux` | a UX session (Sally, `bmad-agent-ux-designer`) on the initiative or on an epic | Initiative, Epic | `headless` |
+| `architecture` | an architecture session (Winston, `bmad-agent-architect`) on the initiative or on an epic | Initiative, Epic | `headless` |
 | `build` | a ticket's build | Ticket | `headless` |
 | `acceptance` | an epic's acceptance, or the backlog's | Initiative, Backlog | `coached` |
 
