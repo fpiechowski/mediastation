@@ -20,8 +20,8 @@ Six Leads run the project's BMad workflow in Nimbalyst, one scope each: `fp-prog
 |---|---|---|---|---|
 | Program Lead | the top-level initiatives, in `after` order | the user | Initiative Lead | the `after` chain, new initiative skeletons, research that spans initiatives; the program queue, which the Program Lead writes itself |
 | Initiative Lead | one initiative | Program Lead, or the user | Epic Lead | brief, spec, UX, architecture, the initiative file and its epic list, the sorting and resolving of the initiative's `deferred-work.md` (any scope's sessions append new entries to it), each epic's acceptance plan and close |
-| Epic Lead | one epic | Initiative Lead, or the user | Ticket Lead | the epic file, its `tickets.toml`, entries and leaf files, its retrospective; merges its tickets to `master` |
-| Backlog Lead | the standalone tickets of the backlog folder | Program Lead, or the user | Ticket Lead | the backlog's leaf files and plans, its acceptance plans; merges its tickets to `master`; an AD a backlog ticket needs first, only while no Initiative Lead runs (`fp-backlog-lead`) |
+| Epic Lead | one epic | Initiative Lead, or the user | Ticket Lead | the epic file, its `tickets.toml`, entries and leaf files, its retrospective; merges its tickets to `master` and runs its live run (`references/live-run.md`) |
+| Backlog Lead | the standalone tickets of the backlog folder | Program Lead, or the user | Ticket Lead | the backlog's leaf files and plans, its acceptance plans; merges its tickets to `master` and runs its live run; an AD a backlog ticket needs first, only while no Initiative Lead runs (`fp-backlog-lead`) |
 | Ticket Lead | one ticket, in its worktree | Epic Lead or Backlog Lead | the stage sessions | the ticket's branch: plan, code, evidence, metrics |
 | Process Lead | the agent layer | Program Lead, or the user | none | the `fp-*` skills, the overrides in `_bmad/custom/`, `AGENTS.md`, `skills-lock.json` and BMad updates, the Lead tooling the skills call; merges its delegates' branches to `master` |
 

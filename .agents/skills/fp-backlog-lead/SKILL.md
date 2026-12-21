@@ -46,7 +46,7 @@ When a ticket's leaf file or plan says its build needs a new or changed AD first
 
 ## Acceptance
 
-When the build is done, read `references/acceptance.md` fully and follow it.
+When the build is done, first run the backlog's live run as `{core}/references/live-run.md` says (`<trigger>` and `<scope>` `backlog`, `<notes>` your state file and the acceptance plan's brief, `<repairs>` new backlog leaf files: regressions go to the backlog and are built in this run); when its "Done" holds, read `references/acceptance.md` fully and follow it.
 
 ## Handing off
 
