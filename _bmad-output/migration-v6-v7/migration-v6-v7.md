@@ -1,7 +1,7 @@
 ---
 type: migration
 title: "Migracja method v6→v7: fold specu spec-mediastation do initiative-mediastation-mvp"
-status: draft
+status: done
 created: 2026-12-21
 ---
 
@@ -57,14 +57,61 @@ Ran on ALDER (sesja „Smithy: migration-1 spec folder”, branch `doc/process-m
 - `uv run _bmad/method/scripts/tickets.py status` (aktywna inicjatywa `initiative-headless-tests`) i `… status initiative-mediastation-mvp`: przed foldem w `%TEMP%\mediastation-briefs\mig1-status-before.txt` i `mig1-status-mvp-before.txt`; po foldzie w plikach `-after`.
 - `git grep spec-mediastation` (bez `.bmad-loop/`, backupów i `node_modules`): przed foldem 80 linii (`mig1-grep-before.txt`).
 
+## Commity (branch `doc/process-migration-1-spec`)
+
+- `5f0b5333`: ten plan (stan przed zmianami).
+- `05ff77b7`: normalizacja specu (krok 1 planu foldu).
+- `8536969e`: fold skryptem (krok 10).
+- `73664c02`: poprawki ręczne ścieżek i id (krok 13).
+- Commit z tym zapisem: checklist i raport (kroki 15–16).
+
 ## Foldy
 
-(wypełnia krok 2)
+- `uv run .agents/skills/bmad/scripts/migrate_v6.py --project-root . --skill .agents/skills/bmad --fold-specs _bmad-output`: exit 0, `problems: []`, `unresolved: []`, `companions: []` (spec nie miał companions w swoim folderze).
+- `_bmad-output/initiative-mediastation-mvp/spec-mediastation` → `initiative-mediastation-mvp.md`; mapa id: CAP-1 → R1, CAP-2 → R2, …, CAP-12 → R12 (offset 0, bo inicjatywa nie miała linii `R`).
+- Memlog: `spec-mediastation/.memlog.md` → `initiative-mediastation-mvp/.memlog.md` (git: rename), z dopisanymi notatkami „why”, „success signal” i wpisem `(event) folded …` z mapą id.
+- Skrypt przepisał 72 pliki (ścieżki `spec-mediastation/spec-mediastation.md` i id `CAP-<n>` w zasięgu inicjatywy). Foldery epik z liniami `R<n> (spec CAP-<n> …)` (`epic-home-screen`, `epic-netflix-dpad`, `epic-netflix-stabilization`, `epic-osk`, `epic-windows-audio`) skrypt pomija poza plikiem epiki, bo tam `R<n>` to id epiki.
+- Poprawki ręczne (`73664c02`):
+  - inicjatywa: Description (gdzie jest kontrakt), Outcome, „Done when” 1, Boundaries, References (usunięta linia „constraint — ten sam spec”, duplikaty companions złączone w linie typu `architecture`, `experience`, `design`, `spike`), w Notes nowy wpis Decision o foldzie i wpis Note ze wstępem Capabilities (id po mapowaniu);
+  - 14 plików w pominiętych folderach epik (odbiory, retrospektywy, plany, `tickets.toml`): `CAP-<n>` poza nawiasami linii `R` → `R<n> inicjatywy`; po nazwie pliku inicjatywy samo `R<n>`;
+  - `epic-browserhost`: wpisy liczą `R1`–`R8` jako numerowane wymagania epiki, więc `R<n>` inicjatywy w pliku epiki i w planie odbioru ma dopisek „inicjatywy”;
+  - nazwy sekcji po ścieżce inicjatywy w liniach `parent —` i `references`: „Capabilities” → „Requirements”, „Open Questions” → „Notes, Open question”, „Success signal” → „Done when 1 (success signal)” (20 plików);
+  - `initiative-shell-moonlight-settings.md:16`: odwołanie prozą do specu wskazuje plik inicjatywy MVP, jego linie „Non-goal” i Constraints.
+
+## Dowody
+
+- `tickets.py status` (aktywna `initiative-headless-tests`): przed i po strukturalnie identyczne (`mig1_diff.py`: brak różnic), exit 0.
+- `tickets.py status initiative-mediastation-mvp`: exit 0 przed i po; `counts` bez zmian (218, wszystkie `done`). Różnice tylko z foldu: 113 wartości `covers` wpisów `CAP-<n>` → `R<n>` (7 epik: `epic-deploy-resilience` 23, `epic-daily-use` 22, `epic-input` 17, `epic-netflix-player` 16, `epic-moonlight-native` 15, `epic-orchestrator-lifecycle` 11, `epic-foundation-contracts` 9); `companions` 0 → 4; `has_spec` false → true; `unadopted_runs` 9 → 1 (spec zniknął, a 7 źródeł jest teraz w `sources:` inicjatywy; zostaje `research-netflix-tos-risk`).
+- `git grep spec-mediastation`: przed 80 linii, po 45. Pozostałe: memlogi (21), ten plan (9), Notes inicjatywy sprzed foldu i nowy wpis o foldzie (4), zapisy historyczne zrobionych ticketów i DW (`plan-dw-dw-game-only-tile-ok-start.md` 3, `story-wynik-pomiaru-…-plan.md` 5, `epic-input-retrospective.md` 1), sekcja 4.1 zatwierdzonego `change-osk-everywhere-github-update.md` (1), `initiative-shell-moonlight-settings.md:16` (nazwa obok nowej ścieżki). Żadna nie jest żywą ścieżką do pliku.
+- `CAP-<n>` w `_bmad-output` poza memlogami i tym planem: tylko w nawiasach linii `R<n> (…)` (Requirements inicjatywy i epik).
+- `initiative-headless-tests/`: bez zmian (`git diff master...HEAD` pusty).
 
 ## Checklist
 
-(wypełnia krok 15)
+Punkty migration-1 dla foldu i żywych ścieżek; pozostałe dotyczą foldera planowania v6, którego tu nie ma.
+
+| # | Punkt | Wynik |
+|---|---|---|
+| 1 | Pliki źródeł v6 pod inicjatywą | n/a: brak źródeł v6 poza specem; spec złożony w inicjatywę. |
+| 2 | Foldery dokumentów | n/a: nic nie przeniesione poza foldem. |
+| 3 | Wersje dokumentów | n/a. |
+| 4 | `tickets.py status` exit 0, liczby zgodne | pass: exit 0 dla obu inicjatyw; MVP 218/218 `done` przed i po. |
+| 5 | Story jako wpisy, plany | n/a: drzewo bez zmian, tylko id w `covers`. |
+| 6 | Typy i statusy planów | n/a: żaden plan nie zmienił statusu. |
+| 7 | `covers` epik i wpisów | pass dla epik: każde `covers` epiki (`tickets.toml` i frontmatter) jest linią R1–R12 inicjatywy. Wpisy: `epic-home-screen`, `epic-netflix-dpad`, `epic-netflix-stabilization`, `epic-osk`, `epic-windows-audio` pass. Siedem epik z listy w „Dowody” miało w `covers` wpisów id specu, nie id epiki, już przed foldem; teraz to id inicjatywy R<n>. `epic-browserhost` liczy `R1`–`R8` jako numerowane wymagania epiki (format sprzed foldu, bez zmian). Stan sprzed migracji, nie błąd foldu; nie zmieniam wpisów zamkniętych epik. |
+| 8 | Brak folderu `spec-*/` ze swoim `.md`; Requirements, Constraints, References, jeden `.memlog.md`; brak `CAP-` poza dozwolonymi miejscami | pass. |
+| 9 | Żywe ścieżki rozwiązują się | pass: 59 wystąpień ścieżki do `initiative-mediastation-mvp.md` w magazynie rozwiązuje się z folderu pliku, jego rodziców albo korzenia projektu (jedyny wyjątek to proza tego planu); `sources:` 7/7, `companions:` 4/4, References 4/4. Ścieżki martwe już w v6: nie znalazłem. |
+| 10 | `active_initiative` | n/a: bez zmian (`initiative-headless-tests`). |
+| 11 | Klucze konfiguracji modułów | n/a. |
+| 12 | Store pod git | pass: bez zmian repozytorium. |
+| 13 | Backup kompletny, poza commitami | pass: `.v6-v7-migration-backup-20261221-1928/` ma 851/851 plików `_bmad-output` i 25/25 `_bmad`; `git log --all` nie zna tej ścieżki. |
+| 14 | Plan zapisuje pytania, odpowiedzi, backup, wyniki | pass: ten plik. |
 
 ## Raport
 
-(wypełnia krok 16)
+- Drzewo: `uv run _bmad/method/scripts/tickets.py --project-root . status initiative-mediastation-mvp` exit 0, 218 wpisów `done`, 14 epik bez zmian statusu.
+- Backup: `.v6-v7-migration-backup-20261221-1928/` w worktree `gradual-canyon`; usuwa go użytkownik, kiedy chce (stary stan jest też w historii git przed merge).
+- Brakujące baseline'y: brak, plany nie były ruszane.
+- Poza magazynem (nie edytowane, do decyzji autora): komentarze z `CAP-8` w `src/MediaStation.Core/Smoke/SmokeFlow.cs:127`, `web/page/drivers/netflix/fixture-guard.ts:1`, `web/scripts/sanitize-fixture.mjs:1`; dziś to R8 inicjatywy MVP.
+- Tracker: inicjatywa ma element MED-6; tej sesji nie wolno użyć trackera, więc opis MED-6 nie jest zsynchronizowany z nowymi sekcjami.
+- Sofia (`bmad-agent-po`) zastępuje `bmad-spec`: spec na poziomie inicjatywy to teraz sam plik inicjatywy.
