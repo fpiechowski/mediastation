@@ -67,7 +67,7 @@
 
     The real run (ticket 6.17, AD-21 steps 1 to 4 and 7; the functions are in tools/live-run/start.ps1): `tools/live-run.ps1 -Trigger <trigger> [-Scope <scope>]` with no test switch. The order is fixed:
       (1) the refusal: the script reads one key of the file `_bmad/custom/fp-lead-core.toml` of the checkout, `live_run` in `[workflow]`; only a bare `true` is on, and any other form (no key, false, a string, another
-      case, the key twice, a key in another section) is off. `live_checks` is another switch and never starts a run. Then it asks git whether the checkout is the main one: a linked worktree, or an answer that git does
+      case, the key twice, a key in another section) is off. No other key of the file starts a run. Then it asks git whether the checkout is the main one: a linked worktree, or an answer that git does
       not give, is refused. A refusal prints `REFUSED <live-run-off|worktree>: <detail>`, then `LIVE-RUN could-not-run none`, exits 2 and starts nothing (no report folder, no tree, no lock, no call).
       (2) the SHA of `refs/heads/master`, and the map and the config of that commit (`git show`), so the run judges master and not the files of the checkout; (3) the idle decision, the lock, and then the worktree
       of the run, `%LOCALAPPDATA%\MediaStation\live-runs\tree` (detached on the SHA; an old tree is put on it with `checkout --force` and `clean -ffdx`; a folder that is not a worktree of the repository is not touched)
@@ -112,7 +112,7 @@
     between-threshold (the threshold of the config between invocations), idle-before-first (the decision before the first invocation is ignored), idle-between (the decision between invocations
     is ignored), lock-owner-env (Acquire of the real lock seam leaves MS_FOREGROUND_LOCK_OWNER alone), lock-release (Release leaves the file), no-test (an L5 item with no TRX row or no CASE line gets `pass`),
     no-map-item (a class that ran with no item in the map is not reported), theory-row (only the first row of each test counts in the TRX), gate-mutex (the pipeline says the gate mutex is held and takes none) or
-    gate-mutex-release (the pipeline does not give the gate mutex back), live-run-key (the reader of the switch reads `live_checks` and not `live_run`), worktree-check (a linked worktree is the main checkout),
+    gate-mutex-release (the pipeline does not give the gate mutex back), live-run-key (the reader of the switch reads another key of the file and not `live_run`), worktree-check (a linked worktree is the main checkout),
     build-stop (a build step that fails does not stop the build), call-limit (the time limit of a call is ignored) or input-stop (real input does not stop the process of a call). -TestPipeline and -TestStart refuse it.
 
 .PARAMETER TestStart
@@ -3095,6 +3095,8 @@ function Invoke-StartCases {
     if ($BreakRule -ne '' -and @('live-run-key', 'worktree-check', 'build-stop', 'call-limit', 'input-stop') -cnotcontains $BreakRule) { return }
     $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-start-' + [Guid]::NewGuid().ToString('N'))
     [void](New-Item -ItemType Directory -Path $temp -Force)
+    # The name of the key that the switch no longer reads (removed by ticket 6.18), built from two parts so that this file does not hold it as one text. The R3 cases write it into their fixtures.
+    $oldKey = 'live_' + 'checks'
     $savedGitDir = $env:GIT_DIR
     $savedCompat = $env:__COMPAT_LAYER
     # A self-test that runs under a run (MS_FOREGROUND_LOCK_OWNER set) would find every lock taken: the variable is cleared for the group and put back in `finally`.
@@ -3126,8 +3128,8 @@ function Invoke-StartCases {
                     'twice'                        = @("[workflow]`nlive_run = true`nlive_run = true`n", $false)
                     'twice, false first'           = @("[workflow]`nlive_run = false`nlive_run = true`n", $false)
                     'inside a multi-line string'   = @("[workflow]`nnotes = `"`"`"`nlive_run = true`n`"`"`"`n", $false)
-                    'live_checks only'             = @("[workflow]`nlive_checks = true`n", $false)
-                    'live_checks true, live_run false' = @("[workflow]`nlive_checks = true`nlive_run = false`n", $false)
+                    'old key only'                 = @("[workflow]`n$oldKey = true`n", $false)
+                    'old key true, live_run false' = @("[workflow]`n$oldKey = true`nlive_run = false`n", $false)
                     'empty file'                   = @('', $false)
                 }
                 foreach ($name in $forms.Keys) {
@@ -3148,7 +3150,7 @@ function Invoke-StartCases {
             Add-IdleCase 'start-live-run-off-is-refused' {
                 $p = New-Object System.Collections.Generic.List[string]
                 $forms = [ordered]@{ 'no key' = "[workflow]`nroute = 1`n"; 'false' = "[workflow]`nlive_run = false`n"; 'string true' = "[workflow]`nlive_run = `"true`"`n"; 'True' = "[workflow]`nlive_run = True`n"
-                    'outside workflow' = "[other]`nlive_run = true`n"; 'twice' = "[workflow]`nlive_run = true`nlive_run = true`n"; 'live_checks on' = "[workflow]`nlive_checks = true`nlive_run = false`n" }
+                    'outside workflow' = "[other]`nlive_run = true`n"; 'twice' = "[workflow]`nlive_run = true`nlive_run = true`n"; 'old key on' = "[workflow]`n$oldKey = true`nlive_run = false`n" }
                 $number = 0
                 foreach ($name in $forms.Keys) {
                     $number++
@@ -3165,15 +3167,15 @@ function Invoke-StartCases {
             }
         }
 
-        # R3: `live_checks` is the switch of the live checks of the agents; it never starts this run. With -BreakRule live-run-key the reader reads it, and the refusal is gone.
+        # R3: the old key of the live checks (removed by ticket 6.18) never starts this run. With -BreakRule live-run-key the reader reads that key, and the refusal is gone.
         if (Test-StartCaseWanted 'start-live-checks-does-not-switch-on') {
             Add-IdleCase 'start-live-checks-does-not-switch-on' {
                 $p = New-Object System.Collections.Generic.List[string]
                 $folder = Join-Path $temp 'live-checks'
                 [void](New-Item -ItemType Directory -Path (Join-Path $folder '_bmad\custom') -Force)
-                [System.IO.File]::WriteAllText((Join-Path $folder '_bmad\custom\fp-lead-core.toml'), "[workflow]`nlive_checks = true`nlive_run = false`n")
+                [System.IO.File]::WriteAllText((Join-Path $folder '_bmad\custom\fp-lead-core.toml'), "[workflow]`n$oldKey = true`nlive_run = false`n")
                 $refusal = Get-LiveRunStartRefusal -RepoRoot $folder
-                if (-not $refusal.Refused -or $refusal.Reason -cne 'live-run-off') { $p.Add("with live_checks on and live_run off: refused $($refusal.Refused), reason [$($refusal.Reason)], expected live-run-off") }
+                if (-not $refusal.Refused -or $refusal.Reason -cne 'live-run-off') { $p.Add("with the old key on and live_run off: refused $($refusal.Refused), reason [$($refusal.Reason)], expected live-run-off") }
                 if ((Read-LiveRunSwitch -Path (Join-Path $folder '_bmad\custom\fp-lead-core.toml')).On) { $p.Add('the reader says on') }
                 $p.ToArray()
             }

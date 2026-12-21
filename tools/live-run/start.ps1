@@ -13,7 +13,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'start.ps1 is dot-sourced by t
 #
 # The rules:
 #   - The switch is the key `live_run` in the section `[workflow]` of <repo>\_bmad\custom\fp-lead-core.toml (the file of the checkout of the script). Only a bare `true` (an optional `#` comment after it) turns the run on.
-#     No file, no key, another value (`"true"`, `True`, `1`), the key twice or the key outside `[workflow]` is off. The key of `live_checks` is never read: it switches the live checks of the agents, not this run.
+#     No file, no key, another value (`"true"`, `True`, `1`), the key twice or the key outside `[workflow]` is off. No other key is read: the old key of the live checks (removed by ticket 6.18) does not start this run.
 #   - The refusal prints `REFUSED <reason>: <detail>` (reason `live-run-off` or `worktree`; they are reasons of the script, not of a step, so they are not in $script:StepReasons), then `LIVE-RUN could-not-run none`, and gives exit 2.
 #     A checkout of the script is a linked worktree when `--git-dir` and `--git-common-dir` of git differ; no answer of git is `worktree` (the safe direction).
 #   - Every `git` call of this file runs with no GIT_* variable of the process (put back in `finally`): a parent such as a hook of git sets GIT_DIR and would send the call to another repository (DW-506).
