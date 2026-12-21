@@ -69,17 +69,14 @@ function Get-LiveRunL5Command {
 }
 
 function Get-LiveRunDefaultL5Invoker {
-    # The real seam of an L5 call: runs the command of the call (Get-LiveRunL5Command) and returns its output lines (stdout and stderr), with no carriage return. The exit code is not returned: it never
-    # judges an item. Only the real path of entry 17 passes it; no test calls it (a test of L5 gives a fake seam: no real `dotnet test`, no window). The block has no state of its own: the
-    # call carries its command (-Invocation.Command).
-    return {
-        param($Invocation, [string]$OutDir)
-        $command = $Invocation.Command
-        $saved = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try { return @(& $command.Path @($command.Arguments) 2>&1 | ForEach-Object { ([string]$_).TrimEnd("`r") }) }
-        finally { $ErrorActionPreference = $saved }
-    }
+    # The real seam of an L5 call (ticket 6.17): runs the command of the call (Get-LiveRunL5Command, carried by -Invocation.Command) with Invoke-LiveRunProcess of tools/live-run/start.ps1, in the folder -Root
+    # (the worktree of the run), with the time limit -TimeoutMinutes and the stop at real input (-InputWatch, the watch of the hook: Peek), and returns its output lines (stdout, stderr, and the line
+    # `live-run: ...` of a stop). The exit code is not returned: it never judges an item. Only Invoke-LiveRunStart passes it; no test calls it (a test of L5 gives a fake seam: no real `dotnet test`, no window).
+    # The state is in $script:LiveRunL5States under an id (a closure would not see the functions of this script); the block is a plain call, like the seam of the lock.
+    param([string]$Root, [double]$TimeoutMinutes = 30, $InputWatch = $null)
+    $id = [Guid]::NewGuid().ToString('N')
+    $script:LiveRunL5States[$id] = @{ Root = $Root; TimeoutMinutes = $TimeoutMinutes; InputWatch = $InputWatch }
+    return [scriptblock]::Create("param(`$Invocation, [string]`$OutDir) Invoke-LiveRunL5Call -Id '$id' -Invocation `$Invocation")
 }
 
 function Get-LiveRunXmlChild {
