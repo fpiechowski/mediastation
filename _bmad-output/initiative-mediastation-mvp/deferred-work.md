@@ -5501,3 +5501,12 @@ evidence: przypadek `gate-mutex-name-is-the-gate-one` pilnuje tylko nazwy (AST `
 reason: ticket 6.16 zakazuje zmiany `tools/run-gates.ps1`, więc wspólny plik reguły ani nowy tekst bramki nie wchodzą w ten ticket. Naprawa: wyjąć regułę do pliku, który czytają oba skrypty, albo dodać sprawdzenie AST `Get-GateMutex` (wywołania `WaitOne(0)` i `catch [System.Threading.AbandonedMutexException]`) do `gate-mutex-name-is-the-gate-one`; tekst bramki: „another gate run or live run holds it”.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+### DW-NEW-6.16-3: `BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info` pada w pełnej bramce (`navigateFailed`), a sam przechodzi
+origin: Review 6.16, 2026-12-21 (auto), bramka `tools/run-gates.ps1 -Ref 6.16-review` po patchach review (commit `e24b8e9c`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs:271`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-mutex-local-mediastation-gate-na-czas-pozycji-l-plan.md` (`## Independent review`)
+severity: medium
+evidence: krok `dotnet-test` bramki: `failed: MediaStation.Core.Tests.BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info`, `Actual: navigateFailed`; `DOTNET passed=6440 failed=1 skipped=0 desktopExcluded=110` (log `%TEMP%\mediastation-briefs\6.16-review-gate.log`). Gałąź 6.16 nie zmienia `src/` ani `tests/` (`git diff --stat 1b431986..HEAD -- src tests` puste). Ten sam test uruchomiony sam (`dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~ForeignDocument_without_hello_close_from_the_menu"`) przechodzi: exit 0, 1 passed (log `6.16-review-test-4-single-dotnet.log`). Bramka builda na `a59bf74a` (ten sam kod .NET) dała `DOTNET passed=6441 failed=0`.
+reason: wygląda na wyścig czasu pod obciążeniem pełnego przebiegu (jak DW-149 w `BrowserHostTests.Smoke`), nie na regresję. Naprawa: znaleźć, który krok testu (fałszywy zegar, `AdvanceTo`, termin nawigacji) daje `navigateFailed` pod obciążeniem, i czekać na stan, nie na czas (wzór `StepToAttempt` z `HasTimerDueAt`).
+owner: epic-zywy-bieg-raz-na-epike
+status: open

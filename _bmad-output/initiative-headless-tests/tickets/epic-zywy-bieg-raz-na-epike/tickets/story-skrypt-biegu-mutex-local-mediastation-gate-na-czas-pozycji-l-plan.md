@@ -212,3 +212,50 @@ Set-Content -LiteralPath '<signal>' -Value held; Start-Sleep -Seconds <n>
 - Macierz I/O: każdy wiersz ma przypadek, który biegł i przeszedł (wolny, zajęty, zwolniony w czasie czekania, użytkownik wrócił, porzucony, wyjątek, nie powstaje, mapa bez `desktop:`, brak nazwy, odmowa prawdziwej nazwy, dwie reguły `-BreakRule`).
 
 **Ryzyka i Open.** (1) AD-21 krok 5 i AD-22 (znaczenie `busy`: mutex bramki; zdarzenie `gateMutex`; pole `after` zdarzenia `idleVerdict`) czekają na Winstona przez Initiative Leada; architektury nie ruszano. (2) Odstępstwo od Design Notes 5, opisane wyżej. (3) Wpis 17 podaje prawdziwą nazwę (`$script:LiveRunGateMutexName`) i limit w wywołaniu biegu.
+
+## Independent review
+
+**Review 6.16, 2026-12-21, ALDER** (`ALDER`, płyta `B760 Pro RS/D4`). Skill `bmad-review`, pełny review (soczewki: adversarial, edge-case-hunter, verification-gap; `claims` = ten plan, tylko dla edge-case-hunter). Diff `1b431986..7e843845` (baza = `master`, `git merge-base --is-ancestor 1b431986 HEAD` exit 0). `also_consider`: zmiana `$previousEnded` po nieudanym czekaniu i pozycje `verify` ticketu.
+
+**Ocena ryzyka z `also_consider`.** Kod jest dobry: po nieudanym czekaniu decyzja przed pierwszym checkiem dostaje `-PreviousEndedAt` = początek czekania, a `Get-LiveRunBetweenThreshold` liczy próg `InputReadAt - PreviousEndedAt`, więc wejście w czasie czekania daje `busy` i stop. Test tego nie dowodził: fałszywy zegar kroczy o 1 s na wywołanie (czekanie nie dodaje czasu), a fałszywe fakty liczą `InputReadAt` względem `PreviousEndedAt`, więc próg był zawsze 60 s. Asercja kontekstu w `gate-mutex-held-l5-could-not-run-busy` nie łapie np. przeniesienia `$waitStarted` za `Enter-LiveRunGateMutex`. Patch: dwa przypadki z prawdziwym zegarem (niżej); mutacja (przeniesienie `$waitStarted` za `Enter`) zaczerwieniła dokładnie te dwa przypadki.
+
+**Pozycje ticketu (description i verify).** Nazwa: `$script:LiveRunGateMutexName` = domyślne `-MutexName` z AST `run-gates.ps1` (przypadek `gate-mutex-name-is-the-gate-one`); reguła czekania: kopia `Get-GateMutex` (`WaitOne(0)`, linia `waiting for`, `WaitOne(limit)`, porzucony = wzięty), bez testu zgodności (DW-NEW-6.16-2). Po limicie: `could-not-run busy`, nigdy `fail` (przypadki `gate-mutex-held-l5-could-not-run-busy`, `pipeline-gate-mutex-held`, `gate-mutex-cannot-be-made`). `finally` po wyjątku: `gate-mutex-released-after-exception` (sonda drugiego procesu `free`). Pozycje nie-L5 biegną przy zajętym mutexie: check `pass` w tych samych przypadkach. Skrypt bez mutexu czerwony: `-BreakRule gate-mutex` i `gate-mutex-release` (`break-rule-gate-mutex-is-red`, `break-rule-gate-mutex-release-is-red`). `git diff 1b431986 -- tools/run-gates.ps1 tools/run-all-check-selftests.ps1 tools/MediaStation.Checks.psm1`: puste (też po patchach).
+
+### Triage
+
+Patch:
+- `[patch]` verification-gap 1, adversarial 1 i 15: brak biegu, w którym wejście w czasie czekania zatrzymuje bieg; asercja kontekstu zależy tylko od kolejności wywołań zegara. Nowe przypadki w `Invoke-GateMutexCases` (prawdziwy zegar `-Clock { [datetime]::UtcNow }`, nowy klucz faktów fałszywych `inputReadNow`: `InputReadAt` = chwila decyzji): `gate-mutex-input-during-failed-wait-stops-checks` (holder 60 s, limit 0,1 min, wejście 2 s przed decyzją przed checkiem: stop `between-items` `busy`, check `could-not-run busy`, próg co najmniej 4 s) i `gate-mutex-input-during-wait-stops-l5` (holder 8 s, wejście 2 s przed decyzją po czekaniu: stop, brak wywołań L5, próg co najmniej 5 s, sonda po biegu `free`).
+- `[patch]` edge-case-hunter 1 i 7: `$releaseGate` ustawiał `Released` przed `Exit-LiveRunGateMutex`; stop skryptu między tymi liniami zostawiłby mutex bez zwolnienia w `finally`. Flaga jest teraz ustawiana po zwolnieniu (`Exit` ustawia `Held = $false`, więc drugie wywołanie nic nie robi).
+- `[patch]` verification-gap 2, adversarial 8 (część): komentarz `mutex.ps1` mówił, że plik „tylko czyta” regułę z `run-gates.ps1`; to kopia, czytana jest tylko nazwa. Komentarz poprawiony.
+- `[patch]` edge-case-hunter 6, adversarial 2 (część): Design Notes 5 i punkt `report.ps1` w Tasks mówiły „koniec czekania”, kod używa początku. Tekst planu poprawiony, z datą i (auto).
+
+Defer:
+- `[defer]` adversarial 3 i 4, edge-case-hunter 3: jedno `WaitOne` do 60 min bez przerwania; bieg trzyma foreground.lock w czasie czekania. DW-NEW-6.16-1 (wpis 17 i Winston, AD-21 krok 5).
+- `[defer]` adversarial 8 i 9: reguła czekania bez testu zgodności z `Get-GateMutex`; tekst bramki „another gate run holds it”. DW-NEW-6.16-2 (`run-gates.ps1` poza ticketem).
+
+Reject:
+- `[reject]` adversarial 2 (część: znacznik `after` w decyzji po nieudanym czekaniu): zdarzenie `gateMutex` `acquire` `ok: false` stoi w run.jsonl tuż przed tą decyzją, więc przyczyna długiego przedziału jest widoczna; nowe pole zmienia schemat zdarzenia (AD-21/22, Winston).
+- `[reject]` adversarial 5 (zawieszone L5 trzyma mutex bez końca): limit czasu wywołania to wpis 17 („Nie w tym tickecie” w planie); dziś nie ma prawdziwego invokera L5.
+- `[reject]` adversarial 6 (błąd tworzenia mutexu jako `busy`): decyzja 7 w Design Notes (auto), kierunek bezpieczny; evidence niesie tekst błędu.
+- `[reject]` adversarial 7 (cały bieg `could-not-run`, gdy pominięto tylko L5): werdykt biegu i ponowienie to reguły AD-21/22 (decyzja Leada), nie ten ticket.
+- `[reject]` adversarial 10 (cichy błąd `ReleaseMutex`, powinowactwo wątku tylko z konwencji): potok bierze i zwalnia mutex w jednym wywołaniu na jednym wątku (Boundaries); błąd daje zdarzenie `release` `ok: false`; tego samego kształtu jest zwolnienie locka.
+- `[reject]` adversarial 11 (czasy holderów pod obciążeniem): już zmienione w review builda (8 s); bramka przeszła z nimi w 5.1 i 7.
+- `[reject]` adversarial 12 (domyślne 60 dla `-MutexWaitMinutes` bez efektu poza `-TestPipeline`): opisane jako „Test only”, jak `-IdleFakePath`; ten sam wiersz odrzucony w review builda.
+- `[reject]` adversarial 13, edge-case-hunter 4 (odmowa nazwy jako lista zakazów; `Session\<id>\MediaStation.Gate`): przełącznik tylko testowy; przypadki biorą nazwy `Local\MediaStation.Gate.LiveRunTest.<guid>`; inna pisownia wymaga celowego wpisania przez osobę.
+- `[reject]` adversarial 14 (decyzja po czekaniu bez sygnału `lock`): sygnał `lock` to stan `foreground.lock` (`Get-ForegroundLockState`), który trzyma sam bieg; decyzja 4 w Design Notes.
+- `[reject]` edge-case-hunter 2 (stop między powrotem `WaitOne` a przypisaniem uchwytu): okno jednej instrukcji; koniec procesu zostawia mutex porzucony, a bramka bierze porzucony mutex („porzucony = wzięty”).
+- `[reject]` edge-case-hunter 5 (próg kilku sekund po błędzie tworzenia albo limicie 0): to ten sam próg `between-items` co po krótkim wywołaniu; zachowanie zgodne z AD-21.
+- `[defer]` niestabilny test .NET w bramce review (niżej): DW-NEW-6.16-3.
+
+### Weryfikacja (ALDER, commit `e24b8e9c`, chyba że zapisano inaczej)
+
+- Mutacja (tymczasowo `$waitStarted` za `Enter-LiveRunGateMutex` w `report.ps1`, potem `git checkout`): `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest` exit 1, `SELFTEST FAIL: 2 of 197 cases`, czerwone dokładnie `gate-mutex-input-during-failed-wait-stops-checks` i `gate-mutex-input-during-wait-stops-l5`; log `%TEMP%\mediastation-briefs\6.16-review-test-1-mutation.log`.
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest`: exit 0, `SELFTEST PASS: 197 cases` (195 w buildzie); log `6.16-review-test-2-selftest-pwsh7.log`. Brak czerwonych.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest`: exit 0, `SELFTEST PASS: 197 cases`; log `6.16-review-test-3-selftest-ps51.log`. Brak czerwonych.
+- `git diff 1b431986 -- tools/run-gates.ps1 tools/run-all-check-selftests.ps1 tools/MediaStation.Checks.psm1`: puste. `git diff --stat 1b431986..HEAD -- src tests`: puste.
+- `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.16-review` (tło, ok. 30 min): exit 1, ostatnia linia `GATE FAIL`; log `%TEMP%\mediastation-briefs\6.16-review-gate.log`. Jedyny czerwony krok: `FAIL dotnet-test`, jedyny czerwony test: `failed: MediaStation.Core.Tests.BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info` (`Actual: navigateFailed`). `DOTNET passed=6440 failed=1 skipped=0 desktopExcluded=110`; `RUNNER dotnet passed=3812 failed=1 skipped=0`, `RUNNER selftest passed=5334 failed=0 skipped=0`, `RUNNER check passed=1836 failed=0 skipped=16`; `MAP covered=33 live-only=252 gap=0`; `PASS selftests` (z `live-run` w 5.1 i 7). Gałąź nie zmienia kodu .NET; bramka builda na `a59bf74a` dała `DOTNET passed=6441 failed=0`.
+- Ten sam test sam: `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~ForeignDocument_without_hello_close_from_the_menu"`: exit 0, 1 passed; log `6.16-review-test-4-single-dotnet.log`. Bramki nie powtórzono (zasada briefu: bez ponowienia, które ukrywa niestabilny test); decyzja o ponowieniu jest Ticket Leada.
+- `tools/run-gates.ps1 -SelfTest`: nie uruchomiony, `run-gates.ps1` bez zmian.
+- Live (not-applicable: live checks off): prawdziwy bieg z L5 obok bramki Leada — `not-applicable`, powód `live checks off`.
+
+**Wynik review:** patche kodu i testów zweryfikowane (self-testy zielone w 5.1 i 7, mutacja łapana); bramka czerwona przez jeden test .NET spoza zmiany, więc status `blocked` do decyzji Ticket Leada.
