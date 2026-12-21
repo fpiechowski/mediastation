@@ -18,7 +18,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-6.16-3: niestabilny test .NET (BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu...) pada w pełnej bramce (navigateFailed), a sam przechodzi; druga bramka tego samego kodu padła na innym niestabilnym teście (TestWaitTests, DW-485).
+      DW-520: niestabilny test .NET (BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu...) pada w pełnej bramce (navigateFailed), a sam przechodzi; druga bramka tego samego kodu padła na innym niestabilnym teście (TestWaitTests, DW-485).
     evidence: |-
       Bramka 6.16-review: DOTNET passed=6440 failed=1; ten test sam: exit 0. Bramka 6.16-lead: DOTNET passed=6440 failed=1 (TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit, "took 3.2 s" przy granicy 2 s); sam: exit 0. Gałąź nie zmienia src/ ani tests/. Bramka builda na a59bf74a: failed=0.
     location: >-
@@ -226,7 +226,7 @@ Set-Content -LiteralPath '<signal>' -Value held; Start-Sleep -Seconds <n>
 
 **Ocena ryzyka z `also_consider`.** Kod jest dobry: po nieudanym czekaniu decyzja przed pierwszym checkiem dostaje `-PreviousEndedAt` = początek czekania, a `Get-LiveRunBetweenThreshold` liczy próg `InputReadAt - PreviousEndedAt`, więc wejście w czasie czekania daje `busy` i stop. Test tego nie dowodził: fałszywy zegar kroczy o 1 s na wywołanie (czekanie nie dodaje czasu), a fałszywe fakty liczą `InputReadAt` względem `PreviousEndedAt`, więc próg był zawsze 60 s. Asercja kontekstu w `gate-mutex-held-l5-could-not-run-busy` nie łapie np. przeniesienia `$waitStarted` za `Enter-LiveRunGateMutex`. Patch: dwa przypadki z prawdziwym zegarem (niżej); mutacja (przeniesienie `$waitStarted` za `Enter`) zaczerwieniła dokładnie te dwa przypadki.
 
-**Pozycje ticketu (description i verify).** Nazwa: `$script:LiveRunGateMutexName` = domyślne `-MutexName` z AST `run-gates.ps1` (przypadek `gate-mutex-name-is-the-gate-one`); reguła czekania: kopia `Get-GateMutex` (`WaitOne(0)`, linia `waiting for`, `WaitOne(limit)`, porzucony = wzięty), bez testu zgodności (DW-NEW-6.16-2). Po limicie: `could-not-run busy`, nigdy `fail` (przypadki `gate-mutex-held-l5-could-not-run-busy`, `pipeline-gate-mutex-held`, `gate-mutex-cannot-be-made`). `finally` po wyjątku: `gate-mutex-released-after-exception` (sonda drugiego procesu `free`). Pozycje nie-L5 biegną przy zajętym mutexie: check `pass` w tych samych przypadkach. Skrypt bez mutexu czerwony: `-BreakRule gate-mutex` i `gate-mutex-release` (`break-rule-gate-mutex-is-red`, `break-rule-gate-mutex-release-is-red`). `git diff 1b431986 -- tools/run-gates.ps1 tools/run-all-check-selftests.ps1 tools/MediaStation.Checks.psm1`: puste (też po patchach).
+**Pozycje ticketu (description i verify).** Nazwa: `$script:LiveRunGateMutexName` = domyślne `-MutexName` z AST `run-gates.ps1` (przypadek `gate-mutex-name-is-the-gate-one`); reguła czekania: kopia `Get-GateMutex` (`WaitOne(0)`, linia `waiting for`, `WaitOne(limit)`, porzucony = wzięty), bez testu zgodności (DW-519). Po limicie: `could-not-run busy`, nigdy `fail` (przypadki `gate-mutex-held-l5-could-not-run-busy`, `pipeline-gate-mutex-held`, `gate-mutex-cannot-be-made`). `finally` po wyjątku: `gate-mutex-released-after-exception` (sonda drugiego procesu `free`). Pozycje nie-L5 biegną przy zajętym mutexie: check `pass` w tych samych przypadkach. Skrypt bez mutexu czerwony: `-BreakRule gate-mutex` i `gate-mutex-release` (`break-rule-gate-mutex-is-red`, `break-rule-gate-mutex-release-is-red`). `git diff 1b431986 -- tools/run-gates.ps1 tools/run-all-check-selftests.ps1 tools/MediaStation.Checks.psm1`: puste (też po patchach).
 
 ### Triage
 
@@ -237,8 +237,8 @@ Patch:
 - `[patch]` edge-case-hunter 6, adversarial 2 (część): Design Notes 5 i punkt `report.ps1` w Tasks mówiły „koniec czekania”, kod używa początku. Tekst planu poprawiony, z datą i (auto).
 
 Defer:
-- `[defer]` adversarial 3 i 4, edge-case-hunter 3: jedno `WaitOne` do 60 min bez przerwania; bieg trzyma foreground.lock w czasie czekania. DW-NEW-6.16-1 (wpis 17 i Winston, AD-21 krok 5).
-- `[defer]` adversarial 8 i 9: reguła czekania bez testu zgodności z `Get-GateMutex`; tekst bramki „another gate run holds it”. DW-NEW-6.16-2 (`run-gates.ps1` poza ticketem).
+- `[defer]` adversarial 3 i 4, edge-case-hunter 3: jedno `WaitOne` do 60 min bez przerwania; bieg trzyma foreground.lock w czasie czekania. DW-518 (wpis 17 i Winston, AD-21 krok 5).
+- `[defer]` adversarial 8 i 9: reguła czekania bez testu zgodności z `Get-GateMutex`; tekst bramki „another gate run holds it”. DW-519 (`run-gates.ps1` poza ticketem).
 
 Reject:
 - `[reject]` adversarial 2 (część: znacznik `after` w decyzji po nieudanym czekaniu): zdarzenie `gateMutex` `acquire` `ok: false` stoi w run.jsonl tuż przed tą decyzją, więc przyczyna długiego przedziału jest widoczna; nowe pole zmienia schemat zdarzenia (AD-21/22, Winston).
@@ -252,7 +252,7 @@ Reject:
 - `[reject]` adversarial 14 (decyzja po czekaniu bez sygnału `lock`): sygnał `lock` to stan `foreground.lock` (`Get-ForegroundLockState`), który trzyma sam bieg; decyzja 4 w Design Notes.
 - `[reject]` edge-case-hunter 2 (stop między powrotem `WaitOne` a przypisaniem uchwytu): okno jednej instrukcji; koniec procesu zostawia mutex porzucony, a bramka bierze porzucony mutex („porzucony = wzięty”).
 - `[reject]` edge-case-hunter 5 (próg kilku sekund po błędzie tworzenia albo limicie 0): to ten sam próg `between-items` co po krótkim wywołaniu; zachowanie zgodne z AD-21.
-- `[defer]` niestabilny test .NET w bramce review (niżej): DW-NEW-6.16-3.
+- `[defer]` niestabilny test .NET w bramce review (niżej): DW-520.
 
 ### Weryfikacja (ALDER, commit `e24b8e9c`, chyba że zapisano inaczej)
 

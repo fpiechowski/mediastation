@@ -5482,7 +5482,7 @@ reason: skrypt zakłada trzy rzeczy, których nikt nie zmierzył: (1) niewybrany
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.16-1: Czekanie skryptu biegu na mutex bramki to jedno `WaitOne` do 60 min, którego nie da się przerwać, a skrypt trzyma w tym czasie foreground.lock
+### DW-518: Czekanie skryptu biegu na mutex bramki to jedno `WaitOne` do 60 min, którego nie da się przerwać, a skrypt trzyma w tym czasie foreground.lock
 origin: Review 6.16, 2026-12-21 (auto), niezależny review gałęzi ticketu 6.16 (adversarial 3 i 4, edge-case-hunter 3); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/mutex.ps1` (`Enter-LiveRunGateMutex`, `WaitOne(<limit ms>)`), `tools/live-run/report.ps1` (`Invoke-LiveRunPipeline`: lock przy `$index -eq 0`, potem mutex)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-mutex-local-mediastation-gate-na-czas-pozycji-l-plan.md` (`## Design Notes`, punkty 2 i 4)
@@ -5492,7 +5492,7 @@ reason: bez prawdziwej ścieżki biegu (wpis 17) i z wyłączonymi żywymi check
 owner: epic-zywy-bieg-raz-na-epike (wpis 17)
 status: open
 
-### DW-NEW-6.16-2: Reguła czekania na mutex w skrypcie biegu jest kopią `Get-GateMutex` bez testu zgodności, a bramka czekająca na bieg mówi „another gate run holds it”
+### DW-519: Reguła czekania na mutex w skrypcie biegu jest kopią `Get-GateMutex` bez testu zgodności, a bramka czekająca na bieg mówi „another gate run holds it”
 origin: Review 6.16, 2026-12-21 (auto), niezależny review gałęzi ticketu 6.16 (adversarial 8 i 9, verification-gap 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/live-run/mutex.ps1` (`Enter-LiveRunGateMutex`), `tools/run-gates.ps1` (`Get-GateMutex`, linia `waiting for ...: another gate run holds it`)
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-mutex-local-mediastation-gate-na-czas-pozycji-l-plan.md` (`## Boundaries & Constraints`)
@@ -5502,7 +5502,7 @@ reason: ticket 6.16 zakazuje zmiany `tools/run-gates.ps1`, więc wspólny plik r
 owner: epic-zywy-bieg-raz-na-epike
 status: open
 
-### DW-NEW-6.16-3: `BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info` pada w pełnej bramce (`navigateFailed`), a sam przechodzi
+### DW-520: `BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info` pada w pełnej bramce (`navigateFailed`), a sam przechodzi
 origin: Review 6.16, 2026-12-21 (auto), bramka `tools/run-gates.ps1 -Ref 6.16-review` po patchach review (commit `e24b8e9c`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs:271`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-mutex-local-mediastation-gate-na-czas-pozycji-l-plan.md` (`## Independent review`)
