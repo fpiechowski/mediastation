@@ -5481,3 +5481,33 @@ evidence: żaden test nie uruchomił prawdziwego `dotnet test MediaStation.slnx 
 reason: skrypt zakłada trzy rzeczy, których nikt nie zmierzył: (1) niewybrany test `[Fact(Explicit = true)]` (pomiar DW-301 w `ForegroundTextSinkNotepadTests`) ma w TRX wynik `NotRunnable` i jest pomijany w ocenie klasy; (2) tekst pominięcia (`Assert.Skip`) leży w `Output/ErrorInfo/Message`, inaczej w `Output/StdOut`, i zawiera `DW-310` albo `DW-311`; (3) `className` elementu `TestMethod` jest pełną nazwą z `desktop:<klasa>` także dla klasy zagnieżdżonej (`Outer+Inner`) i generycznej (nazwa z `` `n ``). Gdy któreś założenie jest złe, klasa dostaje stały `could-not-run` (np. `skipped` dla `Explicit`) albo `fail no-map-item` dla klasy, która w mapie ma inną nazwę. Sprawdza to pierwszy żywy bieg L5 na pulpicie; wtedy poprawić `Read-LiveRunTrx` albo `Get-LiveRunClassVerdict` i dodać przypadek z prawdziwym TRX.
 owner: epic-zywy-bieg-raz-na-epike
 status: open
+
+### DW-518: Czekanie skryptu biegu na mutex bramki to jedno `WaitOne` do 60 min, którego nie da się przerwać, a skrypt trzyma w tym czasie foreground.lock
+origin: Review 6.16, 2026-12-21 (auto), niezależny review gałęzi ticketu 6.16 (adversarial 3 i 4, edge-case-hunter 3); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/mutex.ps1` (`Enter-LiveRunGateMutex`, `WaitOne(<limit ms>)`), `tools/live-run/report.ps1` (`Invoke-LiveRunPipeline`: lock przy `$index -eq 0`, potem mutex)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-mutex-local-mediastation-gate-na-czas-pozycji-l-plan.md` (`## Design Notes`, punkty 2 i 4)
+severity: low
+evidence: (1) `WaitOne` z limitem 60 min to jedno wywołanie natywne; Ctrl+C albo stop potoku czeka na jego koniec, więc `finally` (zwolnienie locka, stop haka) biegnie najwcześniej po nim. (2) Kolejność AD-21 krok 5 to lock, potem mutex: przez całe czekanie bieg trzyma `foreground.lock` i nic nie uruchamia; `Wait-ForegroundLock` checków czeka 240 min (30 min w `check-smoke.ps1`), pomiar pauzy nie jest zaplanowany od 2026-11-05.
+reason: bez prawdziwej ścieżki biegu (wpis 17) i z wyłączonymi żywymi checkami nikt jeszcze nie czeka naprawdę. Naprawa: czekanie w plasterkach (`WaitOne(1000)` w pętli do limitu, ten sam wynik reguły) i decyzja Winstona o kolejności lock/mutex albo o limicie czekania poniżej limitu `Wait-ForegroundLock` (AD-21 krok 5). Rozstrzygnąć przy wpisie 17, który podłącza prawdziwy bieg.
+owner: epic-zywy-bieg-raz-na-epike (wpis 17)
+status: open
+
+### DW-519: Reguła czekania na mutex w skrypcie biegu jest kopią `Get-GateMutex` bez testu zgodności, a bramka czekająca na bieg mówi „another gate run holds it”
+origin: Review 6.16, 2026-12-21 (auto), niezależny review gałęzi ticketu 6.16 (adversarial 8 i 9, verification-gap 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/live-run/mutex.ps1` (`Enter-LiveRunGateMutex`), `tools/run-gates.ps1` (`Get-GateMutex`, linia `waiting for ...: another gate run holds it`)
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-mutex-local-mediastation-gate-na-czas-pozycji-l-plan.md` (`## Boundaries & Constraints`)
+severity: low
+evidence: przypadek `gate-mutex-name-is-the-gate-one` pilnuje tylko nazwy (AST `run-gates.ps1`). Kolejność `WaitOne(0)`, potem `WaitOne(limit)`, i „porzucony = wzięty” są skopiowane; zmiana reguły w bramce (np. prefiks `Global\`, inna obsługa porzuconego mutexu) nie zaczerwieni żadnego testu. Gdy mutex trzyma żywy bieg, bramka Leada pisze, że trzyma go inny bieg bramki.
+reason: ticket 6.16 zakazuje zmiany `tools/run-gates.ps1`, więc wspólny plik reguły ani nowy tekst bramki nie wchodzą w ten ticket. Naprawa: wyjąć regułę do pliku, który czytają oba skrypty, albo dodać sprawdzenie AST `Get-GateMutex` (wywołania `WaitOne(0)` i `catch [System.Threading.AbandonedMutexException]`) do `gate-mutex-name-is-the-gate-one`; tekst bramki: „another gate run or live run holds it”.
+owner: epic-zywy-bieg-raz-na-epike
+status: open
+
+### DW-520: `BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info` pada w pełnej bramce (`navigateFailed`), a sam przechodzi
+origin: Review 6.16, 2026-12-21 (auto), bramka `tools/run-gates.ps1 -Ref 6.16-review` po patchach review (commit `e24b8e9c`); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs:271`
+source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-skrypt-biegu-mutex-local-mediastation-gate-na-czas-pozycji-l-plan.md` (`## Independent review`)
+severity: medium
+evidence: krok `dotnet-test` bramki: `failed: MediaStation.Core.Tests.BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info`, `Actual: navigateFailed`; `DOTNET passed=6440 failed=1 skipped=0 desktopExcluded=110` (log `%TEMP%\mediastation-briefs\6.16-review-gate.log`). Gałąź 6.16 nie zmienia `src/` ani `tests/` (`git diff --stat 1b431986..HEAD -- src tests` puste). Ten sam test uruchomiony sam (`dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~ForeignDocument_without_hello_close_from_the_menu"`) przechodzi: exit 0, 1 passed (log `6.16-review-test-4-single-dotnet.log`). Bramka builda na `a59bf74a` (ten sam kod .NET) dała `DOTNET passed=6441 failed=0`. Druga bramka tego samego kodu (ticket lead, `-Ref 6.16-lead`, log `6.16-lead-gate.log`) padła na innym niestabilnym teście: `TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit` (`took 3.2 s` przy granicy 2 s; to jest DW-485); sam przechodzi (exit 0, log `6.16-lead-test-1.log`).
+reason: wygląda na wyścig czasu pod obciążeniem pełnego przebiegu (jak DW-149 w `BrowserHostTests.Smoke`), nie na regresję. Naprawa: znaleźć, który krok testu (fałszywy zegar, `AdvanceTo`, termin nawigacji) daje `navigateFailed` pod obciążeniem, i czekać na stan, nie na czas (wzór `StepToAttempt` z `HasTimerDueAt`).
+owner: epic-zywy-bieg-raz-na-epike
+status: open

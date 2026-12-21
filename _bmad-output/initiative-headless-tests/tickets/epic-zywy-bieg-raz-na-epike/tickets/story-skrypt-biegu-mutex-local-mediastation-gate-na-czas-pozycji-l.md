@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-128"
 remote: "nimbalyst://MED-128"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Skrypt biegu: mutex Local\MediaStation.Gate na czas pozycji L5
