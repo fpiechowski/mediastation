@@ -22,7 +22,7 @@ deferred: []
 
 ## Intent
 
-**Problem:** `LogWindowManagerPort` tylko loguje, a hosty to `MissingHostPort`, więc Home nie zmienia żadnego okna i nie da się sprawdzić CAP-4 na prawdziwym oknie przeglądarki.
+**Problem:** `LogWindowManagerPort` tylko loguje, a hosty to `MissingHostPort`, więc Home nie zmienia żadnego okna i nie da się sprawdzić R4 inicjatywy na prawdziwym oknie przeglądarki.
 
 **Approach:** Dev harness (`MEDIASTATION_DEV_HARNESS=1`) uruchamia Edge/Chrome dla kafelków `web` i raportuje `AppWindowAttached`/`ProcessExited`; prawdziwy WindowManager w `Platform/Window` (własny wątek z pętlą komunikatów) wykonuje `ActivateWindow`, `MinimizeWindow`, `ShowShell` z odblokowaniem foreground i odpowiada `CommandCompleted`/`CommandFailed`. Decyzje leżą poza typami Win32 i mają testy przez linkowane źródła.
 

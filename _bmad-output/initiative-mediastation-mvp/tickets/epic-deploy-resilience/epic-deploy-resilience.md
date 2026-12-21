@@ -35,7 +35,7 @@ Eliza po każdym restarcie PC zastaje ekran główny, autor poprawia driver bez 
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R12
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R12
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-1 (trigger planu C), AD-2, AD-10, AD-13 (Build, Deploy, Hotfix drivera, Smoke, Aktualizacja przeglądarki), AD-17
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Component Patterns → Przycisk aktualizacji, State Patterns → Powierzchnie, Interaction Primitives (model fokusu), Voice and Tone; _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md (`update-button`)
 

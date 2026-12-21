@@ -56,7 +56,7 @@ Eliza ma ten sam wieczór z Netflixem co w odbiorze epiki 7, ale bez znanych luk
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R5, R8, Success signal
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R5, R8, Success signal
 - epic — _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad.md, Requirements R1, R5, R6, R11, R15; Notes 2026-11-09
 - acceptance — _bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/epic-netflix-dpad-um760-acceptance.md, „Wyniki: przebieg 2”, wiersze S1, S2, S9, S10, S17, S27, S29–S31, S42 i słowa użytkownika pod tabelą
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-1, AD-5, AD-6, AD-7, AD-10 („Adopcja” → „Dokument spoza aplikacji”, „Przerwa MediaStation”), AD-12, AD-13, AD-14, AD-16

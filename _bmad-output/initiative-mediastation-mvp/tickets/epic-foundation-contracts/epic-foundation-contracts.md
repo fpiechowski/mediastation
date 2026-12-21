@@ -33,7 +33,7 @@ Scaffold, kontrakty i konfiguracja. Nie: Orchestrator i jego logika (epic-orches
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R1, R12 (logi)
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R1, R12 (logi)
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-2, AD-3, AD-11, AD-13 (Build, Środowiska, Logi), AD-16, Stack, Structural Seed
 - reference — spike/ (zamrożona referencja zachowania, nie kod do skopiowania)
 

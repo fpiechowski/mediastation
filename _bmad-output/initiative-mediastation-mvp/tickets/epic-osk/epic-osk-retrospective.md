@@ -14,7 +14,7 @@ Skróty jak w rundzie 1; dodatkowo **P8.13** = `tickets/bug-z-logu-aplikacji-da-
 
 # Runda 5: remediacja po drugim odbiorze UM760, wpisy 8.21–8.25 (2026-11-15)
 
-Retro bez nadzoru (`bmad-retrospective -H`), krótka aktualizacja, ran on UM760 (host `MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; komenda z AGENTS.md, 2026-11-15). Uruchomione tu: `tickets.py status`, git (`log`, `diff`, `show`), `git_evidence.py` na zakresie `7c4f632..322cec2`, `build_metrics.py summary`; odczyt ODB2, pięciu planów i wpisów, DWR (DW-263, DW-265, DW-276, DW-277, DW-284–DW-301), ARCH (AD-6, AD-8, AD-9), EXP, SPEC (CAP-9), `_bmad/custom/fp-orchestrator.toml` i `c77dc01`. Trzech subagentów tej sesji czytało plany 8.21–8.22, 8.23–8.25 (z transkryptami sesji E2E w `~/.claude/projects`) i spójność dokumentów; to, na czym stoją ustalenia niżej, sprawdziłem u źródła. Żywych przebiegów, kontroli, Netflixa, aplikacji ani `dotnet test` nie uruchamiałem (brief, „Limity”).
+Retro bez nadzoru (`bmad-retrospective -H`), krótka aktualizacja, ran on UM760 (host `MEDIASTATION`, płyta `F7BSI`, model `EliteMini Series`; komenda z AGENTS.md, 2026-11-15). Uruchomione tu: `tickets.py status`, git (`log`, `diff`, `show`), `git_evidence.py` na zakresie `7c4f632..322cec2`, `build_metrics.py summary`; odczyt ODB2, pięciu planów i wpisów, DWR (DW-263, DW-265, DW-276, DW-277, DW-284–DW-301), ARCH (AD-6, AD-8, AD-9), EXP, SPEC (R9 inicjatywy), `_bmad/custom/fp-orchestrator.toml` i `c77dc01`. Trzech subagentów tej sesji czytało plany 8.21–8.22, 8.23–8.25 (z transkryptami sesji E2E w `~/.claude/projects`) i spójność dokumentów; to, na czym stoją ustalenia niżej, sprawdziłem u źródła. Żywych przebiegów, kontroli, Netflixa, aplikacji ani `dotnet test` nie uruchamiałem (brief, „Limity”).
 
 ## R5 Podsumowanie epiki
 
@@ -81,7 +81,7 @@ Dyspozycje jak w rundzie 1: **teraz**, **odbiór**, **odroczyć** (z właścicie
   - **R5 i Done when 3** („kursor jest ograniczony do okna OSK”, „kursor nie wychodzi poza okno OSK”, `epic-osk.md:30`, `:64`) przeczą AD-8. Kursor stojący przy otwarciu poza oknem „zostaje, gdzie jest, aż użytkownik wprowadzi go do okna” (`ARCH:363`). Winston rozstrzygnął, że „R5 zostaje jako zaczep” (`ARCH:367`, `.memlog.md:303`), ale wymaganie nie dostało nowego brzmienia. Gotowe brzmienie jest w EXP:240: „Od wejścia kursor nie wychodzi z okna aż do zamknięcia OSK (R5)”.
   - **R14** kończy się zdaniem „Jak to osiągnąć (R5: …, odsunięcie z 8.15) rozstrzyga Winston (wpis 23)”, a **R8** zdaniem „do tego zapisu obowiązuje dotychczasowa tabela AD-8” (`epic-osk.md:39`, `:33`). Oba są już rozstrzygnięte. To samo dotyczy `Open` z Notes `:144`.
   - **`ARCH:349`**: „niepuste `clipHwnd` ogranicza kursor do prostokąta tego okna” bez warunku zaczepu. To drobne, ale zapisane jako obecna reguła.
-  - **SPEC CAP-9**:
+  - **SPEC R9 inicjatywy**:
     - `:105` „Kursor nie wychodzi poza okno OSK.”;
     - `:108` przycisk Klawiatura tylko nad Plexem i UI Moonlighta, bez Netflixa bez pola, ekranu głównego i zamykania;
     - `:101` „w Netflixie OSK otwiera się sama …, a wszędzie indziej przyciskiem” sugeruje, że w Netflixie przycisk nie działa;
@@ -229,7 +229,7 @@ Odroczone przywrócenie kursora nie dotyczy, bo kod usunięto (R5-F3). Na odbió
 
 - **R5-A1 (Sofia przy zamknięciu; dopiski do A1, R3 i R4-A1):**
   - nowe brzmienie R5 i Done when 3 według AD-8 (wzór EXP:240) i skreślenie zdań „rozstrzyga Winston” w R14 i „obowiązuje dotychczasowa tabela” w R8; zamknięcie `Open` z Notes `:144` (R5-F6);
-  - korekta SPEC CAP-9 `:101`, `:105`, `:108` (i `:109`) przez `spec.md`, jak zgłoszono w Notes `:142`;
+  - korekta SPEC R9 inicjatywy `:101`, `:105`, `:108` (i `:109`) przez `spec.md`, jak zgłoszono w Notes `:142`;
   - w rejestrze:
     - DW-277 zamknąć jako nieaktualny;
     - DW-289 zamknąć po odbiorze;
@@ -934,7 +934,7 @@ Skróty: **E** = `epic-osk.md`, **T** = `tickets/tickets.toml`, **P8.x** = plan 
 
 ## Podsumowanie epiki
 
-**Epika:** `epic-osk` (CAP-9, klawiatura ekranowa), folder `_bmad-output/initiative-mediastation-mvp/tickets/epic-osk`. `tickets.py status`: 12/12 `done`, `pending_tickets` puste, żaden wpis nie stoi na `built`.
+**Epika:** `epic-osk` (R9 inicjatywy, klawiatura ekranowa), folder `_bmad-output/initiative-mediastation-mvp/tickets/epic-osk`. `tickets.py status`: 12/12 `done`, `pending_tickets` puste, żaden wpis nie stoi na `built`.
 
 | Ref | Wpis | Stan | Scalenie | Zakres planu (od `baseline_revision`) |
 |---|---|---|---|---|

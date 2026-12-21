@@ -55,7 +55,7 @@ Home zawsze przywraca ekran główny i nic nie gra z tła; sygnałem są success
 ## References
 
 - design — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, State Patterns → Przełączenie okna poza pilotem (Alt+Tab)
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R4, R5, Open Questions (nowe sesje audio, tryb okna przeglądarki)
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R4, R5, Open Questions (nowe sesje audio, tryb okna przeglądarki)
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-2, AD-4, AD-5, AD-8 (bramka foreground, znacznik `SendInput`), AD-10, AD-13 (`AppWindowAttached` bez CDP), AD-14, AD-15, Consistency Conventions (Interop Win32, Testy kodu App)
 - research — _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md, claims S8 (`SW_HIDE`), S9 (sesje audio w procesie potomnym, `IChannelAudioVolume`), S10 (odblokowanie foreground 16/16), S11 (Moonlight borderless)
 - ledger — _bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-13, DW-14, DW-15, DW-32 (wybór celu w `check-home-s10.ps1`), DW-33 (scenariusze odbioru z epiki 4), DW-34 (`inject-power.ps1`), DW-31 (poza epiką)

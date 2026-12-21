@@ -52,7 +52,7 @@ deferred:
 
 ## Intent
 
-**Problem:** Na `watch` pilot nie dochodzi do napisów ani języka dźwięku (uwaga użytkownika przy S10 i S17 odbioru epiki 7, DW-159): ↑/↓ nic nie robią, a CAP-8 mówi, że D-pad wystarcza do każdej akcji.
+**Problem:** Na `watch` pilot nie dochodzi do napisów ani języka dźwięku (uwaga użytkownika przy S10 i S17 odbioru epiki 7, DW-159): ↑/↓ nic nie robią, a R8 inicjatywy mówi, że D-pad wystarcza do każdej akcji.
 
 **Approach:** Driver Netflixa buduje na `watch` mapowanie z EXPERIENCE („Odtwarzacz Netflixa (`watch`)”, tabela kontekstów, W1–W10): ↓ otwiera panel `selector-audio-subtitle` niezaufanym kliknięciem przycisku `control-audio-subtitle` (po obudzeniu schowanych kontrolek niezaufanym ruchem myszy w stronie), ring `focus-ring-injected-inset` chodzi po kolumnach, OK klika pozycję, Back zamyka panel niezaufanym `pointerleave`; PageRuntime dostaje wariant ringu, zamknięcie panelu przy `pause` (W8) i ciszę kursora na zdarzeniach niezaufanych. Lista zaufanych klawiszy AD-1 bez zmian (W2), pomiar `isTrusted` w Implementation Notes.
 

@@ -40,7 +40,7 @@ Gałąź `watch` drivera Netflixa (`web/page/drivers/netflix`), pasek kontrolek 
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R8
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R8
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-1, AD-6 („Panel dźwięku i napisów na `watch`”, pierwszeństwo), AD-7, AD-13 („Hotfix drivera”)
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Interaction Primitives → „Odtwarzacz Netflixa (`watch`)”, W1–W11, J5, „Kierunek docelowy: pasek kontrolek odtwarzacza”
 - ledger — _bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-198, DW-219, DW-134

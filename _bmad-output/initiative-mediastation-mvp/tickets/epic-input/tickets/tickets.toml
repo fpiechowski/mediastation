@@ -39,7 +39,7 @@ covers = ["R3"]
 after = [2, "1.5"]
 hitl = false
 risk = "medium"
-references = ["architecture-mediastation/architecture-mediastation.md, AD-13 (Logi: surowe kody tylko w --calibrate-input)", "initiative-mediastation-mvp.md, Open Questions (Przycisk Klawiatura na G20S Pro)"]
+references = ["architecture-mediastation/architecture-mediastation.md, AD-13 (Logi: surowe kody tylko w --calibrate-input)", "initiative-mediastation-mvp.md, Notes, Open question (Przycisk Klawiatura na G20S Pro)"]
 
 [[entry]]
 id = 4

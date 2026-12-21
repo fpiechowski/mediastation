@@ -99,7 +99,7 @@ Wspólne: okno logu każdego wiersza zaczyna się od `A mark` tuż przed czynno�
 - **S8, S9:** potwierdzają Done when 3 i decyzję AD-8: zmiana okna poza MediaStation jest tylko zapisywana (właściciel: obcy/aplikacja), a tryb, stan i dźwięk zostają. Gdy zawiodą, każda przypadkowa zmiana okna zmieniałaby zachowanie ekranu głównego.
 - **S10:** potwierdza, że Home naprawia sytuację z S9 (DW-41, poprawka z `3d29fee`). Gdy zawiedzie, okno podniesione poza produktem zostaje na wierzchu mimo Home.
 - **S11–S14:** potwierdzają menu aplikacji w tle i różnicę między restartem a zamknięciem (DW-33). Gdy zawiodą, zacięta aplikacja w tle nie daje się naprawić pilotem.
-- **S15–S21:** potwierdzają Done when 4 na prawdziwych aplikacjach: gra tylko ta, która jest na wierzchu. Gdy zawiodą, dźwięk z tła psuje oglądanie, a to główny sygnał sukcesu CAP-5.
+- **S15–S21:** potwierdzają Done when 4 na prawdziwych aplikacjach: gra tylko ta, która jest na wierzchu. Gdy zawiodą, dźwięk z tła psuje oglądanie, a to główny sygnał sukcesu R5 inicjatywy.
 - **S22–S24:** rozstrzygają otwarte pytanie epiki, czy zmiana odcinka tworzy nową sesję audio w drzewie Edge, i potwierdzają, że cisza utrzymuje się także wtedy. Gdy zawiodą, kolejny odcinek „przebija się” z tła.
 - **S25:** potwierdza czyste zamknięcie i brak ukrytych błędów w całym przebiegu. Gdy zawiedzie, są błędy, których pojedyncze wiersze nie widzą.
 

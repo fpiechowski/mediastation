@@ -49,7 +49,7 @@ Co użytkownik dostaje:
 - **Prywatność.** To, co wpisano, nie trafia do logów aplikacji: z ciągu naciśnięć w logu nie da się odtworzyć słowa. To był jedyny powód odrzucenia w retro rundy 1 (F25) i naprawia go wpis 8.13.
 - **Odporność wejścia.** Utracony key-up nie zamraża strzałki ani długiego OK.
 
-Projekt tego potrzebuje, bo CAP-9 domyka z CAP-8 („D-pad wystarcza do każdej akcji”) ostatnią znaną lukę: wpisanie tekstu. Na tym budują epic-moonlight-native (klawiatura w Plexie i UI Moonlighta) i każda epika z hasłami lub PIN-em.
+Projekt tego potrzebuje, bo R9 inicjatywy domyka z R8 inicjatywy („D-pad wystarcza do każdej akcji”) ostatnią znaną lukę: wpisanie tekstu. Na tym budują epic-moonlight-native (klawiatura w Plexie i UI Moonlighta) i każda epika z hasłami lub PIN-em.
 
 Świadomie zostaje na później: klawiatura w sesji streamu i automatyczne otwieranie jej w aplikacjach natywnych (Non-goals), weryfikacja nad prawdziwym Plexem (epic-moonlight-native), pad steruje naraz klawiaturą i aplikacją `native`/`moonlight` (F26), szczątkowe wycieki logu (DW-260, DW-261, decyzja Winstona), bramka „długie OK na klawiszu bez wariantów” (F27, decyzja użytkownika w S27).
 

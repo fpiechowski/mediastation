@@ -20,7 +20,7 @@ Dokument jest czwartą wersją retrospektywy tej epiki:
 
 ## Epic summary
 
-- **Epika:** `epic-netflix-dpad` (id 7, CAP-8), folder `_bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/`.
+- **Epika:** `epic-netflix-dpad` (id 7, R8 inicjatywy), folder `_bmad-output/initiative-mediastation-mvp/tickets/epic-netflix-dpad/`.
 - **Tickety:** 39, wszystkie `status: done`, `state: done` (`tickets.py status`, 2026-11-08, `counts: total 39, done 39`). Żaden nie stoi na `built`. `pending_tickets`: pusta lista.
 - **`hitl = true`:** nadal tylko 7.33 (wyjątek użytkownika z 2026-11-07); 7.37–7.39 mają `hitl = false`.
 - **Skąd wpisy 7.37–7.39:** Notes epiki, Decision 2026-11-08 (auto), Sofia (`ed6be2c`): 37 = A18, 38 = A19 (DW-149), 39 = A20 + A21 (DW-113, DW-153), wszystkie przed kolejnym odbiorem; R1–R18 i Done when bez zmian.

@@ -54,7 +54,7 @@ Pierwsze demo na TV: ekran główny obsługiwany pilotem, zgodny z `DESIGN.md`; 
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R6
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R6
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-3, AD-8 (Actions w trybie shell, AppMenu), AD-10, AD-11 (ikony), AD-13 (Testy), AD-16 (eksport schematów, tabela mostu, dostarczanie, bezpieczeństwo mostu, view-model aplikacji), Consistency Conventions (Testy kodu App), Stack (Vitest)
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md (Information Architecture, Component Patterns, State Patterns, Interaction Primitives (Model fokusu), Accessibility Floor, Voice and Tone), _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md
 - design — _bmad-output/initiative-mediastation-mvp/ux-mediastation/mockups/

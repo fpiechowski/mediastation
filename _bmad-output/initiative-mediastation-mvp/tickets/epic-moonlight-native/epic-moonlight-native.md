@@ -33,7 +33,7 @@ UM760 zostaje klientem Moonlight i uruchamia Plexa bez wychodzenia z MediaStatio
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R10, R5, R9, Open Questions (OSK w aplikacjach natywnych)
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R10, R5, R9, Open Questions (OSK w aplikacjach natywnych)
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-5, AD-8, AD-9, AD-10, AD-11, AD-15
 - research — _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md, claims S10, S11
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Interaction Primitives → OSK, Accessibility Floor

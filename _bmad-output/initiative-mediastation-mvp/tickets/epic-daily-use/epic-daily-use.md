@@ -45,7 +45,7 @@ Supervisor, handoff, okres próbny i Updater (`src/MediaStation.Core/Supervise/`
 ## References
 
 - parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Done when 3 i 4
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R2, R3, R4, R5, R6, R7, R9, R12
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R2, R3, R4, R5, R6, R7, R9, R12
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-1 (tryb `--kiosk`), AD-5, AD-8, AD-9, AD-10, AD-15, AD-17
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Component Patterns → Przycisk aktualizacji, State Patterns → Przełączenie okna poza pilotem; _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md, `tab-running-dot`
 - ledger — _bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-31, DW-40, DW-321, DW-328, DW-333, DW-356, DW-357, DW-376, DW-380

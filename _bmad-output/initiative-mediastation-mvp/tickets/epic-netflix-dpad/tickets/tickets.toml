@@ -12,7 +12,7 @@ covers = ["R12"]
 after = []
 hitl = false
 risk = "high"
-references = ["initiative-mediastation-mvp.md, Open Questions (pauza wielogodzinna)", "research-browser-control-for-streaming-services/digests/spike-um760.md, claim S8", "architecture-mediastation/architecture-mediastation.md, AD-1, AD-5"]
+references = ["initiative-mediastation-mvp.md, Notes, Open question (pauza wielogodzinna)", "research-browser-control-for-streaming-services/digests/spike-um760.md, claim S8", "architecture-mediastation/architecture-mediastation.md, AD-1, AD-5"]
 
 [[entry]]
 id = 2
@@ -60,7 +60,7 @@ covers = ["R17"]
 after = []
 hitl = false
 risk = "medium"
-references = ["deferred-work.md, DW-58 (note 2026-10-30)", "epic-windows-audio/epic-windows-audio.md, Notes (dev harness)", "initiative-mediastation-mvp.md, Success signal"]
+references = ["deferred-work.md, DW-58 (note 2026-10-30)", "epic-windows-audio/epic-windows-audio.md, Notes (dev harness)", "initiative-mediastation-mvp.md, Done when 1 (success signal)"]
 
 [[entry]]
 id = 6
@@ -276,7 +276,7 @@ covers = ["R11"]
 after = [22]
 hitl = false
 risk = "high"
-references = ["architecture-mediastation/architecture-mediastation.md, AD-1, AD-6, AD-7, AD-13 (Smoke, Hotfix drivera)", "initiative-mediastation-mvp.md, CAP-8 success 2", "research-browser-control-for-streaming-services/digests/spike-um760.md, claims S3–S6", "../../spike/harness/commands.mjs"]
+references = ["architecture-mediastation/architecture-mediastation.md, AD-1, AD-6, AD-7, AD-13 (Smoke, Hotfix drivera)", "initiative-mediastation-mvp.md, R8 success 2", "research-browser-control-for-streaming-services/digests/spike-um760.md, claims S3–S6", "../../spike/harness/commands.mjs"]
 
 [[entry]]
 id = 24
@@ -288,7 +288,7 @@ covers = ["R12"]
 after = [1, 23]
 hitl = false
 risk = "medium"
-references = ["initiative-mediastation-mvp.md, Open Questions (pauza wielogodzinna)", "architecture-mediastation/architecture-mediastation.md, AD-5, AD-10"]
+references = ["initiative-mediastation-mvp.md, Notes, Open question (pauza wielogodzinna)", "architecture-mediastation/architecture-mediastation.md, AD-5, AD-10"]
 
 [[entry]]
 id = 25
@@ -338,7 +338,7 @@ covers = ["R18"]
 after = [27]
 hitl = false
 risk = "medium"
-references = ["epic-netflix-dpad/epic-netflix-dpad-retrospective.md, F2, A2", "deferred-work.md, DW-93", "initiative-mediastation-mvp.md, CAP-8 (D-pad wystarcza do każdej akcji)"]
+references = ["epic-netflix-dpad/epic-netflix-dpad-retrospective.md, F2, A2", "deferred-work.md, DW-93", "initiative-mediastation-mvp.md, R8 (D-pad wystarcza do każdej akcji)"]
 
 [[entry]]
 id = 29

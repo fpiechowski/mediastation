@@ -26,7 +26,7 @@ Co Eliza dostaje:
 - **Napisy i język dźwięku pilotem.** Na odtwarzaczu strzałka w dół otwiera panel „Dźwięk i napisy”, strzałkami wybiera się pozycję, OK ją przyjmuje, Back zamyka panel i zostaje się w odcinku. Przy wyjściu (Home, Alt+Tab) z otwartym panelem po powrocie panel nie ma ramki, OK wznawia odcinek, a Back działa jak zawsze.
 - **Cichy log wieczoru.** Zwykły wieczór nie daje ostrzeżeń ani błędów; znikająca sesja dźwięku (np. hub USB) jest wpisem informacyjnym, nie awarią.
 
-Projekt tego potrzebuje, bo CAP-8 („D-pad wystarcza do każdej akcji”) przestaje mieć znane wyjątki, a `epic-osk` i `epic-do-oceny` budują na tym samym driverze i faktach `playback`. Świadomie zostaje na później: klawiatura ekranowa (`epic-osk`), ocena po odcinku (`epic-do-oceny`), nadzorca i odporność shella (`epic-deploy-resilience`), osobne kody wyjścia smoke, zmiana klawiszy Home i Back Edge w przerwie MediaStation (DW-160, tylko udokumentowane zachowanie).
+Projekt tego potrzebuje, bo R8 inicjatywy („D-pad wystarcza do każdej akcji”) przestaje mieć znane wyjątki, a `epic-osk` i `epic-do-oceny` budują na tym samym driverze i faktach `playback`. Świadomie zostaje na później: klawiatura ekranowa (`epic-osk`), ocena po odcinku (`epic-do-oceny`), nadzorca i odporność shella (`epic-deploy-resilience`), osobne kody wyjścia smoke, zmiana klawiszy Home i Back Edge w przerwie MediaStation (DW-160, tylko udokumentowane zachowanie).
 
 Akceptacja zobowiązuje projekt do: (1) reguły adopcji z AD-10 („dokument spoza aplikacji” dostaje jedną nawigację na adres startowy, brak `hello` daje `Failed`); (2) znanego ostrzeżenia przy Back w oknie czekania na stronę po adopcji (DW-192) jako dozwolonego do osobnej poprawki; (3) wyjątku, że kontrola pauzy może przesunąć pozycję na koncie o kilka sekund (DW-166, 12.2, 12.13); (4) mapowania W1–W10 klawiszy panelu dźwięku i napisów (EXPERIENCE) i niezaufanego kliknięcia jako sposobu wyboru pozycji (W4, DW-181, do potwierdzenia na żywo w tym odbiorze). Zmiana tych reguł wymaga decyzji w architekturze albo UX.
 
@@ -116,9 +116,9 @@ Dlaczego każdy scenariusz:
 - **S1**: R1 i Done when 1. Smoke jest jedyną szybką kontrolą całej ścieżki; 12.12 zmieniło komendy, których używa, a retro uruchomiło go tylko raz.
 - **S2**: R1 i Done when 1; pierwszy żywy przebieg kroku 9c2 po 12.13 (inny odcinek, DW-196, DW-197) i pierwszy drugi przebieg kontroli pauzy na końcowym kodzie. Bez niego bramka regresji pauzy jest niesprawdzona.
 - **S5–S6**: warunek wszystkiego, co dalej (świeży build, pilot na kafelku); S6 daje też wynik bramki profilu.
-- **S9**: R5 i Done when 3: w odbiorze epiki 7 wynik wyszukiwania był „oblany” przez okno logu (DW-158), nie produkt; powtórzenie z poprawnym oknem rozstrzyga to na żywo. Porażka zostawia CAP-8 z niepokrytym wyszukiwaniem.
+- **S9**: R5 i Done when 3: w odbiorze epiki 7 wynik wyszukiwania był „oblany” przez okno logu (DW-158), nie produkt; powtórzenie z poprawnym oknem rozstrzyga to na żywo. Porażka zostawia R8 inicjatywy z niepokrytym wyszukiwaniem.
 - **S13, S26–S28**: R3 i Done when 3: pozycja po wybudzeniu rozjechała się o 12,7 min w S27 epiki 7; pozycja decyduje pod AD-12, czy odcinek liczy się jako obejrzany, więc zła pozycja daje przedwczesną kartę do oceny.
-- **J5.1–J5.13**: R6 i Done when 5: napisy i język dźwięku pilotem (CAP-8 „D-pad wystarcza do każdej akcji”). J5.2 to pierwszy żywy wybór niezaufanym kliknięciem (W4, DW-181); jeśli Netflix go odrzuca, trzeba zmiany AD-1/AD-7. J5.6–J5.12 to pierwszy żywy dowód N4 (12.14): panel, którego Netflix nie zamknął, nie ma ringu i nie pochłania Back (W8). Bez nich ten kod ma tylko Vitest.
+- **J5.1–J5.13**: R6 i Done when 5: napisy i język dźwięku pilotem (R8 inicjatywy „D-pad wystarcza do każdej akcji”). J5.2 to pierwszy żywy wybór niezaufanym kliknięciem (W4, DW-181); jeśli Netflix go odrzuca, trzeba zmiany AD-1/AD-7. J5.6–J5.12 to pierwszy żywy dowód N4 (12.14): panel, którego Netflix nie zamknął, nie ma ringu i nie pochłania Back (W8). Bez nich ten kod ma tylko Vitest.
 - **S29a–S31b**: R2 i Done when 2: 12.3 zmieniło ścieżkę adopcji po każdej awarii i aktualizacji (AD-17), a S29–S31 w odbiorze epiki 7 pokazały stronę Edge zamiast Netflixa. S29c sprawdza też, że klucze w oknie przed `hello` są `info` (12.12), z Back jako znanym wyjątkiem (DW-192). S31b to R4 (12.7): restart z `Failed` bez sesji nie ma ostrzegać.
 - **S42**: R4 i Done when 4: odbiór epiki 7 oblał ostrzeżeniami w logu wieczoru; ten wiersz sprawdza, czy po 12.6 i 12.11 log jest cichy, i daje pierwszy odczyt HRESULT-ów (DW-195).
 - **S46**: obserwacje, których bez nadzoru nie da się wywołać (Notes epiki, „Deferred”): zapisujemy, co samo wystąpi.
@@ -171,7 +171,7 @@ Mogą się różnić z wyjaśnieniem, a decyzję podejmuje użytkownik:
 
 Obserwacjami są D1, S28, J5.3, J5.8, J5.12, S31 i S46: werdykt należy do użytkownika. J5.3 z białą ramką Netflixa obok ringu (DW-177) albo ↓ na tytule bez przycisku pominięcia (DW-178) to decyzje UX, nie porażki.
 
-„Zaakceptowana” oznacza dla projektu, że Netflix działa cały wieczór samym pilotem bez znanych luk z odbioru epiki 7 (CAP-8, CAP-5), kontrole smoke i pauzy są bramką regresji, a `epic-osk` i `epic-do-oceny` mogą budować na tym driverze i jego faktach. Status epiki zmienia tylko Sofia (`bmad-agent-po`) po słowie „accepted” od użytkownika.
+„Zaakceptowana” oznacza dla projektu, że Netflix działa cały wieczór samym pilotem bez znanych luk z odbioru epiki 7 (R8 inicjatywy, R5 inicjatywy), kontrole smoke i pauzy są bramką regresji, a `epic-osk` i `epic-do-oceny` mogą budować na tym driverze i jego faktach. Status epiki zmienia tylko Sofia (`bmad-agent-po`) po słowie „accepted” od użytkownika.
 
 ## Wyniki
 

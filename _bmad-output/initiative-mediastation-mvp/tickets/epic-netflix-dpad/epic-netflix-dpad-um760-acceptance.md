@@ -31,7 +31,7 @@ Co Eliza dostaje:
 - **`--smoke netflix`**: jedno polecenie sprawdza na maszynie start, profil, obraz ≥ 1080p bez błędu DRM, pauzę i Back.
 - **Ekran, który nie gaśnie.** Przy pierwszym odbiorze ekran po starcie Netflixa zgasł z szumem. Ustalono, że przyczyną jest połączenie przez hub USB-C (ochrona HDCP), nie MediaStation; obejście to ekran podłączony wprost do HDMI UM760. Ten odbiór sprawdza obejście: zimny start, start Netflixa i wybudzenie na ekranie wprost na HDMI.
 
-Projekt tego potrzebuje, bo to pierwszy serwis prowadzony całkowicie pilotem (CAP-8) i wzorzec dla kolejnych. Na tym budują epic-osk (wpisywanie w wyszukiwarce: pole dostaje fokus i sygnał `textFocus` już teraz) i epic-do-oceny (fakty o odtwarzaniu z tytułem serialu i `seriesId`).
+Projekt tego potrzebuje, bo to pierwszy serwis prowadzony całkowicie pilotem (R8 inicjatywy) i wzorzec dla kolejnych. Na tym budują epic-osk (wpisywanie w wyszukiwarce: pole dostaje fokus i sygnał `textFocus` już teraz) i epic-do-oceny (fakty o odtwarzaniu z tytułem serialu i `seriesId`).
 
 Świadomie zostaje na później: klawiatura ekranowa i wpisywanie tekstu (epic-osk), ocena po odcinku (epic-do-oceny), kolejne serwisy (S12, Non-goals), automatyczna obsługa awarii i osobne kody wyjścia smoke (epic-deploy-resilience), metryka kontroli na rzędzie kołowym (DW-128, decyzja A11) i czekanie sześciu kontroli na blokadę pomiaru pauzy (DW-143, sweep epic-osk).
 
@@ -206,7 +206,7 @@ Mogą się różnić z wyjaśnieniem, a decyzję podejmuje użytkownik:
 
 S7, S10, S16, S17, S19, S21, S23, S25, S28, S31, S33, S34, S37, S38, S41, S43 i S44 są obserwacjami: werdykt należy do użytkownika. Zgaśnięcie ekranu w S44, S38 lub S28 przy ekranie wprost na HDMI otwiera 7.33 na nowo (DW-145), a przy hubie jest znanym wynikiem 7.33; S43 jest decyzją produktową (DW-144), nie porażką. Decyzją, a nie porażką, jest też potwierdzenie przez użytkownika decyzji `(auto)` z Notes (lista w Uwagach: m.in. `profileGate`, bramka PO wpisu 3, port 9224, wpisy 37–39, wykluczenie DW-156 w S3).
 
-„Zaakceptowana” oznacza dla projektu, że Netflix działa cały wieczór samym pilotem, tak jak obiecuje CAP-8, a epic-osk i epic-do-oceny mogą budować na tym driverze i jego faktach. Status epiki zmienia tylko Sofia (`bmad-agent-po`) po słowie „accepted” od użytkownika.
+„Zaakceptowana” oznacza dla projektu, że Netflix działa cały wieczór samym pilotem, tak jak obiecuje R8 inicjatywy, a epic-osk i epic-do-oceny mogą budować na tym driverze i jego faktach. Status epiki zmienia tylko Sofia (`bmad-agent-po`) po słowie „accepted” od użytkownika.
 
 ## Wyniki: przebieg 1 (2026-11-06/07, przerwany po S8 bez werdyktu użytkownika; historia, nie bramka)
 

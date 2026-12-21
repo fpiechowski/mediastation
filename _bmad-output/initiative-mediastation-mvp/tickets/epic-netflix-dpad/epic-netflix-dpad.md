@@ -68,7 +68,7 @@ Eliza ogląda Netflixa od profilu do wyjścia samym pilotem; sygnałem są techn
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R8, Open Questions (pauza wielogodzinna), Success signal
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R8, Open Questions (pauza wielogodzinna), Success signal
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-5, AD-6, AD-7, AD-10 (wybudzenie), AD-12, AD-13 (Smoke, Hotfix drivera)
 - research — _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md, claims S6, S7, S8
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Key Flows J1, J2; _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md, `focus-ring-injected`, Stany kafelka

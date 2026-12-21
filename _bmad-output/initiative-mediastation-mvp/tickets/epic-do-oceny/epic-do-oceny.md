@@ -32,7 +32,7 @@ Eliza ma powód, żeby woleć MediaStation od VIDAA: ocenia obejrzany tytuł tel
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R11, R6 (karta), Open Questions (kontrole z forge i UX), Constraints (prywatność, trwały stan)
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R11, R6 (karta), Open Questions (kontrole z forge i UX), Constraints (prywatność, trwały stan)
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-7 (`playback`), AD-12, AD-14, AD-16
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, sekcja „Do oceny”
 - forge — _bmad-output/initiative-mediastation-mvp/forge-filmweb-rating-prompt/forge-filmweb-rating-prompt.md

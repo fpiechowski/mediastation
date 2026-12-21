@@ -12,7 +12,7 @@ covers = []
 after = []
 hitl = false
 risk = "high"
-references = ["architecture-mediastation/architecture-mediastation.md, AD-1, AD-13", "initiative-mediastation-mvp.md, Open Questions"]
+references = ["architecture-mediastation/architecture-mediastation.md, AD-1, AD-13", "initiative-mediastation-mvp.md, Notes, Open question"]
 
 [[entry]]
 id = 2

@@ -77,7 +77,7 @@ Okno OSK w `Shell/`, tryb `osk` w InputHub, `TextSink` (`web` w BrowserHost, `fo
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R9, Open Questions (nakładka OSK), Constraints (prywatność)
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R9, Open Questions (nakładka OSK), Constraints (prywatność)
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-1, AD-6 (reguły drivera, „Wyjątki haków”, rozpoznanie ekranu), AD-7 (`textFocus`, `osk`), AD-8, AD-9, AD-13 („Hotfix drivera”), AD-14 („Okno adopcji”, „Komendy”, „Ślad”), AD-15, AD-16, Consistency Conventions („Zmiana AD w budowie”)
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, Key Flows J3, Interaction Primitives → OSK, Pointer, Component Patterns → OSK; _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md (OSK, `focus-pill`, `input-active`); mockup `ux-mediastation/mockups/key-netflix-search-osk.html`
 - ledger — _bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-6, DW-10, DW-11, DW-17, DW-22, DW-25, DW-40, DW-109, DW-110, DW-111, DW-112; od replanu 2026-11-11: DW-84, DW-86, DW-87, DW-88, DW-126, DW-146, DW-147, DW-150, DW-151, DW-152, DW-154, DW-156, DW-165, DW-187 i lista sweepu 8.11; od replanu 2026-11-13: DW-220, DW-222–DW-228

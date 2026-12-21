@@ -33,7 +33,7 @@ Każde wejście dociera do Core jako jedna Action, a Home nie zależy od wątku 
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R3, Open Questions (Przycisk Klawiatura na G20S Pro, hook LL)
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R3, Open Questions (Przycisk Klawiatura na G20S Pro, hook LL)
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-2, AD-8, AD-9 (TextSink, OSK), AD-13 (Logi), AD-14 (czas w Core)
 - research — _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md, claims S10
 - research — spike/spike-results.md, S10 (kody dongla, przebieg rozstrzygający); spike/win/HomeLogger.cs (referencja zachowania)

@@ -123,7 +123,7 @@ covers = ["R9", "R10"]
 after = [1, 2, 3, 9, "epic-osk"]
 hitl = false
 risk = "high"
-references = ["architecture-mediastation/architecture-mediastation.md, AD-8 (Keyboard w `app`), AD-9 (`foreground(hwnd)`, fallback dla aplikacji natywnych)", "initiative-mediastation-mvp.md, Open Questions (OSK w aplikacjach natywnych)", "ux-mediastation/EXPERIENCE.md, Interaction Primitives → OSK", "deferred-work.md, DW-248"]
+references = ["architecture-mediastation/architecture-mediastation.md, AD-8 (Keyboard w `app`), AD-9 (`foreground(hwnd)`, fallback dla aplikacji natywnych)", "initiative-mediastation-mvp.md, Notes, Open question (OSK w aplikacjach natywnych)", "ux-mediastation/EXPERIENCE.md, Interaction Primitives → OSK", "deferred-work.md, DW-248"]
 
 [[entry]]
 id = 11

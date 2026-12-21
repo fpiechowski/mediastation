@@ -30,7 +30,7 @@ Core: Orchestrator, stan sesji, polityka wyboru przy Home; App: SystemEvents. Ni
 
 ## References
 
-- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Capabilities R2
+- parent — _bmad-output/initiative-mediastation-mvp/initiative-mediastation-mvp.md, Requirements R2
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-3, AD-4, AD-10, AD-14, AD-16
 - ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, State Patterns (Kafelek — cykl życia)
 

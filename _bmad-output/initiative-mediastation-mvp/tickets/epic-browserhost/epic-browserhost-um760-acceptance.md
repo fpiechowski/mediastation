@@ -255,7 +255,7 @@ Mogą się różnić z wyjaśnieniem, a decyzję podejmuje użytkownik:
 
 S4, S9, S15, S23, S28, S36, S38 i S40 są obserwacjami: werdykt należy do użytkownika.
 
-„Zaakceptowana” oznacza dla projektu, że przeglądarka jest zarządzana tak, jak obiecuje R7, Eliza naprawia aplikację z pilota (J4), a epic-netflix-dpad może budować na tym hoście. Status epiki zmienia tylko Sofia (`bmad-agent-po`) po słowie „accepted” od użytkownika.
+„Zaakceptowana” oznacza dla projektu, że przeglądarka jest zarządzana tak, jak obiecuje R7 inicjatywy, Eliza naprawia aplikację z pilota (J4), a epic-netflix-dpad może budować na tym hoście. Status epiki zmienia tylko Sofia (`bmad-agent-po`) po słowie „accepted” od użytkownika.
 
 ## Wyniki
 

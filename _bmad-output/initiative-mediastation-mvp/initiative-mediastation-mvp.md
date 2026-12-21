@@ -16,11 +16,11 @@ companions: [_bmad-output/initiative-mediastation-mvp/architecture-mediastation/
 
 ## Description
 
-UM760 pod TV przejmuje rolę TV boxa: pełnoekranowy shell obsługiwany pilotem, Netflix w Edge sterowany D-padem przez CDP, audio focus, OSK, Moonlight i aplikacje natywne. „Do oceny” z QR do Filmwebu (R11) jest poza MVP od 2026-11-15. Kontrakt jest w specu `spec-mediastation` i jego companions (architecture spine, `EXPERIENCE.md`, `DESIGN.md`, digest spike'a UM760); ta inicjatywa dostarcza R1–R10 i R12 w epikach z `tickets.toml`, w ich kolejności (2026-11-29 każda z tych epik jest zamknięta; `epic-do-oceny` jest `dropped`). Od 2026-11-29 epika 14 `epic-daily-use` usuwa blokady codziennego użycia pod TV. 2026-11-30 inicjatywa jest zamknięta (`status: done`) z decyzji użytkownika; punkt 1 „Done when” to ryzyko przyjęte przez użytkownika (Notes).
+UM760 pod TV przejmuje rolę TV boxa: pełnoekranowy shell obsługiwany pilotem, Netflix w Edge sterowany D-padem przez CDP, audio focus, OSK, Moonlight i aplikacje natywne. „Do oceny” z QR do Filmwebu (R11) jest poza MVP od 2026-11-15. Kontrakt jest w Requirements, Constraints i Boundaries tego pliku (spec `spec-mediastation` złożony tu 2026-12-21, Notes) i w jego companions (architecture spine, `EXPERIENCE.md`, `DESIGN.md`, digest spike'a UM760); ta inicjatywa dostarcza R1–R10 i R12 w epikach z `tickets.toml`, w ich kolejności (2026-11-29 każda z tych epik jest zamknięta; `epic-do-oceny` jest `dropped`). Od 2026-11-29 epika 14 `epic-daily-use` usuwa blokady codziennego użycia pod TV. 2026-11-30 inicjatywa jest zamknięta (`status: done`) z decyzji użytkownika; punkt 1 „Done when” to ryzyko przyjęte przez użytkownika (Notes).
 
 ## Outcome
 
-Eliza, nietechniczna codzienna użytkowniczka VIDAA, sama wybiera MediaStation do Netflixa; sygnałem jest success signal specu (7 kolejnych seansów, tydzień bez prośby o pomoc).
+Eliza, nietechniczna codzienna użytkowniczka VIDAA, sama wybiera MediaStation do Netflixa; sygnałem jest success signal z „Done when” 1 (7 kolejnych seansów, tydzień bez prośby o pomoc).
 
 ## Requirements
 
@@ -54,14 +54,14 @@ Eliza, nietechniczna codzienna użytkowniczka VIDAA, sama wybiera MediaStation d
 
 ## Done when
 
-1. Success signal specu: Eliza przez 7 kolejnych seansów z Netflixem sama wybiera MediaStation zamiast VIDAA i przez tydzień ani razu nie prosi autora o pomoc.
+1. Success signal: Eliza przez 7 kolejnych seansów z Netflixem sama wybiera MediaStation zamiast VIDAA i przez tydzień ani razu nie prosi autora o pomoc.
 2. Na UM760 przy TV cały wieczór z Netflixem (profil, przeglądanie, wyszukiwanie, odtwarzanie, Back, wyjście) przechodzi D-padem, bez trybu myszy, w co najmniej 1080p.
 3. Home zawsze przywraca ekran główny, także gdy fokus ukradło inne okno, przy zawieszonym UI i przy zerwanym CDP.
 4. Każda capability R1–R10 i R12 (R11 jest poza MVP) działa w buildzie zainstalowanym przez `tools/install.ps1` i startującym „at logon” z `--supervise`.
 
 ## Boundaries
 
-Granica: capabilities specu, jedna na epikę, poza R4 + R5 (jeden właściciel i moduł `Platform/Window+Audio`). Jeden właściciel (autor) z lane'ami agentów, jedna maszyna produkcyjna (UM760). Poza zakresem: Non-goals specu; autologowanie, ukrycie pulpitu i polityka Windows Update konfiguruje autor poza produktem (AD-13). Tracer path: E1 → E4 daje ekran główny z pilota na TV; E7 daje pierwszy wieczór z Netflixem.
+Granica: wymagania R1–R12, jedno na epikę, poza R4 + R5 (jeden właściciel i moduł `Platform/Window+Audio`). Jeden właściciel (autor) z lane'ami agentów, jedna maszyna produkcyjna (UM760). Poza zakresem: linie „Non-goal” niżej; autologowanie, ukrycie pulpitu i polityka Windows Update konfiguruje autor poza produktem (AD-13). Tracer path: E1 → E4 daje ekran główny z pilota na TV; E7 daje pierwszy wieczór z Netflixem.
 
 - Touch point: Netflix (serwis, tylko konsumowany przez stronę) — owner: epic-netflix-dpad
 - Touch point: Microsoft Edge / Chrome (przeglądarka evergreen, uruchamiana i sterowana) — owner: epic-browserhost
@@ -91,11 +91,7 @@ Granica: capabilities specu, jedna na epikę, poza R4 + R5 (jeden właściciel i
 
 ## References
 
-- constraint — ten sam spec, sekcja Constraints (prywatność OSK i Filmwebu, jedna powierzchnia 1920×1080, zakazy sterowania przeglądarką)
-- architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-1–AD-16, Stack, Structural Seed)
-- ux — _bmad-output/initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md, _bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md
-- research — _bmad-output/initiative-mediastation-mvp/research-browser-control-for-streaming-services/digests/spike-um760.md
-- architecture — architecture-mediastation/architecture-mediastation.md
+- architecture — architecture-mediastation/architecture-mediastation.md (AD-1–AD-16, Stack, Structural Seed)
 - experience — ux-mediastation/EXPERIENCE.md
 - design — ux-mediastation/DESIGN.md
 - spike — research-browser-control-for-streaming-services/digests/spike-um760.md
@@ -131,6 +127,8 @@ Granica: capabilities specu, jedna na epikę, poza R4 + R5 (jeden właściciel i
 - Decision (2026-11-30 (auto), Sofia, retro `epic-daily-use` D6): reguła „pada przed poprawką” w `verify` jest w `_bmad/custom/bmad-agent-po.toml` (`persistent_facts`): czerwona asercja na starej logice, nie błąd kompilacji.
 - Decision (2026-11-30 (auto), Sofia, retro `epic-daily-use` D8): podział `SupervisorRun.cs` (1166 linii) to DW-403, właściciel `backlog po MVP`, warunek: przed następną zmianą AD-17. Nikt go teraz nie buduje.
 - Decision (2026-11-30, decyzja użytkownika („1. potwierdzam”), przekazana przez Initiative Lead; wykonanie Sofia): użytkownik potwierdza, że „Done when” 2, 3 i 4 (wieczór z Netflixem przy TV w co najmniej 1080p; Home zawsze przywraca ekran główny; instalacja ze startem „at logon”) przyjmuje jako ryzyko, tak jak punkt 1 wcześniej. Zamyka je prawdziwe użycie pod TV. Inicjatywa zostaje `status: done`; zastrzeżenie z wpisu „stan dowodu” (powrót do `in-progress`) nie zachodzi.
+- Decision (2026-12-21 (auto), Smithy, migracja method migration-1 „Pre-release spec folders”, ran on ALDER; zgoda użytkownika przez Program Lead): spec `spec-mediastation/` (6.13) złożony w ten plik skryptem `migrate_v6.py --fold-specs`. id capabilities specu mają teraz postać R<n>, z tym samym numerem (mapa w `.memlog.md`), w tym pliku, w `tickets.toml` i w plikach epik; Constraints, linie „Non-goal” w Boundaries i linie „Open question” w Notes pochodzą ze specu; memlog specu to teraz `.memlog.md` tej inicjatywy (z notatkami Why i Success signal). Plan i checklist: `_bmad-output/migration-v6-v7/migration-v6-v7.md`. Wpisy Notes sprzed tej daty, memlogi, plany i retrospektywy zostają zapisem historycznym: nazwa `spec-mediastation` w nich wskazuje dziś ten plik.
+- Note (2026-12-21, ze wstępu sekcji Capabilities specu, id po mapowaniu): epika może grupować kilka wymagań (np. R4 i R5), a id się przy tym nie zmieniają. Kolejność zależności: R1 → R2, R3 → R4, R5, R6 → R7 → R8 → R9, R11 → R10, R12. Pierwsza story R7 idzie przed R4 i R9. Ten plik i companions to kompletny kontrakt tego, co budujemy, testujemy i walidujemy; pliki z `sources:` służą tylko do traceability.
 - Open question: **Tryb okna przeglądarki** (`--app`, `--start-fullscreen` czy `--kiosk`): rozstrzyga pierwsza story epiki BrowserHost (R7), przed stories R4 i R9.
 - Open question: **Źródło wersji przeglądarki poza CDP** (bieżącej przed startem i poprzedniej w `profiles\<appId>\`): rozstrzyga story epiki BrowserHost (R7). Kontrakt jest w AD-13. Kandydaci z weryfikacji architektury: `FileVersion` binarki i plik `Last Version` w `user-data-dir`.
 - Open question: **Przycisk Klawiatura na G20S Pro:** który przycisk pilota (na dongle USB 2.4G) mapuje się na Action `Keyboard`. Rozstrzyga pierwsza story epiki wejścia (R3) z `--calibrate-input`. Bluetooth nie jest wymagany (decyzja 2026-10-18).

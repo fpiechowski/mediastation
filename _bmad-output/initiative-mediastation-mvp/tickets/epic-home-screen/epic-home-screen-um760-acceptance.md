@@ -16,7 +16,7 @@ Całościowy test UM760 przy granicy epiki (AGENTS.md). Maszyna zidentyfikowana 
 
 Epika dostarcza pierwszy ekran, który Eliza zobaczy na telewizorze: pełnoekranowy ekran główny w stylu smart TV z zakładkami Video, Audio i Game, obsługiwany wyłącznie pilotem, z jednym widocznym fokusem i bez kursora. Kafelki pokazują stan każdej aplikacji, a menu pod długim OK (albo OK na zawieszonej aplikacji) pozwala ją uruchomić ponownie lub zamknąć, więc Eliza nie potrzebuje klawiatury ani myszy, kiedy coś się zacięło.
 
-Projekt tego potrzebuje, bo to pierwsze demo „na kanapie” (sygnał sukcesu CAP-6) i warstwa, na której zawisną wszystkie kolejne epiki: hosty Netflixa, Moonlighta i Plexa, karta „Do oceny”, Z-order okien. Po akceptacji można bez ryzyka podłączać hosty aplikacji do gotowego ekranu.
+Projekt tego potrzebuje, bo to pierwsze demo „na kanapie” (sygnał sukcesu R6 inicjatywy) i warstwa, na której zawisną wszystkie kolejne epiki: hosty Netflixa, Moonlighta i Plexa, karta „Do oceny”, Z-order okien. Po akceptacji można bez ryzyka podłączać hosty aplikacji do gotowego ekranu.
 
 Świadomie zostaje na później: prawdziwe hosty aplikacji (dziś kafelek po OK trafia w stan „Nie odpowiada”, bo hosta jeszcze nie ma), przycisk aktualizacji w nagłówku (jest tylko miejsce), karta „Do oceny”, widgety i tło ze zdjęć. Akceptacja zobowiązuje projekt do tego, że ekran główny wygląda i zachowuje się tak, jak opisują `DESIGN.md` i `EXPERIENCE.md`, a stany `Background` i `Foreground` kafelka są sprawdzone dopiero na snapshotach testowych, do czasu hostów.
 
