@@ -3,7 +3,7 @@ title: 'Skrypt biegu: mutex Local\MediaStation.Gate na czas pozycji L5'
 type: feature
 ticket: '16'
 created: '2026-12-21'
-status: built
+status: done
 baseline_revision: '1b431986d10bbacc42026e8136ded7850cd321a1'
 route: full
 route_source: pinned
