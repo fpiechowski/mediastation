@@ -9,7 +9,7 @@ hitl: false
 risk: low
 tracker_id: "MED-132"
 remote: "nimbalyst://MED-132"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # AGENTS.md: reguła o foreground.lock z MS_FOREGROUND_LOCK_OWNER, o przełączniku live_run i o znanym czerwonym kroku z pola excluded

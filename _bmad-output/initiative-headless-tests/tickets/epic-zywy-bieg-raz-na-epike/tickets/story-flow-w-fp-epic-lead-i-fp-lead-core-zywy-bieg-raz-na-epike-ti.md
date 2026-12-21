@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-131"
 remote: "nimbalyst://MED-131"
-tracker_status: backlog
+tracker_status: done
 ---
 
 # Flow w fp-epic-lead i fp-lead-core: żywy bieg raz na epikę, ticket naprawczy, ponowienie, sygnał stopu C5, odbiór po zielonym biegu
