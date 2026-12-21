@@ -3,7 +3,7 @@ title: 'Skrypt biegu: mutex Local\MediaStation.Gate na czas pozycji L5'
 type: feature
 ticket: '16'
 created: '2026-12-21'
-status: in-review
+status: built
 baseline_revision: '1b431986d10bbacc42026e8136ded7850cd321a1'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
@@ -95,6 +95,17 @@ deferred: []
 - Given cała gałąź, when `tools/run-gates.ps1 -Ref 6.16`, then ostatnia linia to `GATE PASS`, `MAP covered=33 live-only=252 gap=0` (`gap` 0, `covered` nie maleje), krok `selftests` ma `live-run` w 5.1 i 7.
 
 ## Implementation Notes
+
+Dev 6.16, 2026-12-21, ALDER. Baza `1b431986` (`git merge-base --is-ancestor` exit 0). Commity: `f432f6b2` (kod), `a59bf74a` (poprawki z review i log triage).
+
+- Nowy `tools/live-run/mutex.ps1`: `Enter-LiveRunGateMutex`, `Exit-LiveRunGateMutex`, `Get-LiveRunGateMutexNameOfGate` (AST `run-gates.ps1`, tylko odczyt), `Test-LiveRunRealGateMutexName` (dodane po review), stała `$script:LiveRunGateMutexName`.
+- `report.ps1`: parametry `-GateMutexName` (wymagany, `throw` bez niego) i `-GateMutexWaitMinutes` (60); mutex bierze pierwsze wywołanie L5, które biegnie, po decyzji i locku; zwalnia go początek pierwszej iteracji niebędącej L5 (zdarzenie `release` przed `invocation` checku), stop, koniec pętli i `finally` po locku. Po limicie: słownik `$gateSkipped` (powód `busy`, pole `Gate`), brak zdarzenia `stop`, brak drugiego czekania.
+- `plan.ps1`: `Gate` w obiekcie stopu; `idle.ps1`: `-AfterWait`.
+- `live-run.ps1`: parametry `-MutexName`, `-MutexWaitMinutes`, `-BreakRule gate-mutex|gate-mutex-release`, sekcje szwu `gateMutex` i `afterWait`, odmowa prawdziwej nazwy w `-TestPipeline` (też bez `Local\` i z fałszywej specyfikacji), holder i sonda jako drugie procesy, 11 nowych przypadków `gate-mutex-*`, `pipeline-gate-mutex-held`, 4 wiersze odmowy (w istniejącym przypadku odmów), 2 reguły `-BreakRule` z przypadkami `break-rule-*-is-red`.
+- Odstępstwo od Design Notes 5 (po review, `(auto)`): po nieudanym czekaniu `$previousEnded` to początek czekania, nie koniec. Powód: watch wejścia nie biegł w czasie czekania (do 60 min); decyzja przed pierwszym checkiem liczy wejście od początku czekania, jak po czekaniu, które wzięło mutex. Wiersze macierzy bez zmian.
+- Czas self-testu (pwsh 7): baza 116 s, po zmianie 169 s; Windows PowerShell 5.1 po zmianie 197 s (bazy 5.1 nie mierzono). Liczba przypadków: 181 → 195.
+- Powód `busy` (decyzja 1) jest na liście modułu Checks; `run-gates.ps1`, `run-all-check-selftests.ps1` i `MediaStation.Checks.psm1` bez zmian (`git diff 1b431986` puste).
+- Open (nie dla tego ticketu): AD-21 krok 5 (mutex i powód `busy`) i AD-22 (znaczenie `busy`: mutex bramki; zdarzenie `gateMutex`) czekają na Winstona przez Initiative Leada.
 
 ## Plan Change Log
 
@@ -180,6 +191,24 @@ Set-Content -LiteralPath '<signal>' -Value held; Start-Sleep -Seconds <n>
 
 ## Auto Run Result
 
-**Plan stage:** 2026-12-21, Plan 6.16, ALDER (`B760 Pro RS/D4`). Baza `1b431986d10bbacc42026e8136ded7850cd321a1`. Plan stage only: no code changed, no test run (no full test run, so no `6.16-plan-test-<k>.log`).
+**Dev 6.16, 2026-12-21, ALDER** (`B760 Pro RS/D4`). Baza `1b431986d10bbacc42026e8136ded7850cd321a1`; ostatni commit kodu `a59bf74a`.
 
-**Summary.** The plan gives the gate mutex `Local\MediaStation.Gate` to the L5 block of `Invoke-LiveRunPipeline` (new `tools/live-run/mutex.ps1`, the wait rule of `Get-GateMutex`), with `could-not-run busy` past the limit (decision 1, (auto)), a new idle decision after a wait, release after the last L5 call and in `finally`, and tests with a second process (holder and probe) in the self-test, which the gate runs through `tools/run-all-check-selftests.ps1` with no new gate step. Recheck: `tools/run-gates.ps1` on `1b431986` has the same name and wait rule as on `0384cdfd`.
+**Podsumowanie.** Potok biegu (`Invoke-LiveRunPipeline`) bierze mutex `Local\MediaStation.Gate` (nazwa jako wymagany parametr `-GateMutexName`) na czas bloku L5: pierwsze wywołanie L5, które biegnie, po decyzji bezczynności i locku; zwolnienie przed pierwszym checkiem, przy stopie, na końcu pętli i w `finally`. Po limicie (`-GateMutexWaitMinutes`, 60) pozycje `desktop:` mają `could-not-run busy` z evidence, które nazywa mutex i limit; checki biegną; brak zdarzenia `stop`. Po czekaniu, które wzięło mutex, jest nowa decyzja bezczynności (`after: gate-mutex-wait`). `-TestPipeline` odmawia prawdziwej nazwy.
+
+**Pliki.** `tools/live-run/mutex.ps1` (nowy: Enter/Exit, nazwa z AST `run-gates.ps1`, test prawdziwej nazwy); `tools/live-run/report.ps1` (potok); `tools/live-run/plan.ps1` (pole `Gate` w stopie); `tools/live-run/idle.ps1` (`-AfterWait`); `tools/live-run.ps1` (parametry, szwy, odmowa, holder i sonda, przypadki, `-BreakRule gate-mutex` i `gate-mutex-release`). Plan: ten plik.
+
+**Review (thorough, 4 soczewki, 30 wierszy).** Patche: 6 wpisów (po nieudanym czekaniu decyzja liczy wejście od początku czekania [medium]; odmowa nazwy bez `Local\` i z fałszywej specyfikacji [low]; czasy holderów i próg czasu w teście [medium]; dwa nowe przypadki: porzucony mutex w czekaniu [medium] i mapa samych pozycji L5 [low]; cytowanie apostrofu [low]; komentarz [low]). Odroczone: 0. Odrzucone: 12 `false` (np. odwrócenie lock/mutex: `check-checks-module` nie czyta prawdziwego foreground.lock) i 13 `low` z uzasadnieniem w `## Review Triage Log`.
+
+**Zalecenie dalszego review: `true`.** Spatchowano 3 wpisy `medium` na pierwszym przejściu. Niezweryfikowane ryzyko: zmiana `$previousEnded` na początek czekania (odstępstwo od Design Notes 5) jest sprawdzona tylko przez kontekst decyzji w przypadku `gate-mutex-held-l5-could-not-run-busy`, nie przez bieg, w którym wejście osoby naprawdę zatrzymuje checki po nieudanym czekaniu.
+
+**Weryfikacja (ALDER; commit `a59bf74a`, chyba że zapisano inaczej).**
+- `pwsh -NoProfile -File tools/live-run.ps1 -SelfTest`: exit 0, `SELFTEST PASS: 195 cases` (181 w bazie), 169 s (baza 116 s); log `6.16-dev-selftest-4-pwsh7.log`. Z przypadkami `gate-mutex-*`, `pipeline-gate-mutex-held`, `break-rule-gate-mutex-is-red`, `break-rule-gate-mutex-release-is-red`.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/live-run.ps1 -SelfTest`: exit 0, `SELFTEST PASS: 195 cases`, 197 s; log `6.16-dev-selftest-4-ps51.log`.
+- `pwsh -NoProfile -File tools/live-run.ps1 -ShowPlan`: exit 0, wynik identyczny z bazą (`PLAN invocations=34 run=33 skip=1 bad=0 l5=2`, dwie linie `PLAN L5`).
+- `dotnet test MediaStation.slnx --filter "Category!=Desktop"` (raz, commit `f432f6b2`; kod .NET bez zmian): exit 0, 6441 passed, 0 failed; log `6.16-dev-test-1.log`.
+- `git diff 1b431986 -- tools/run-gates.ps1 tools/run-all-check-selftests.ps1 tools/MediaStation.Checks.psm1`: puste.
+- `tools/run-gates.ps1 -Ref 6.16` (tło, 1841 s): `GATE PASS`, `MAP covered=33 live-only=252 gap=0`, `DOTNET passed=6441 failed=0 skipped=0 desktopExcluded=110`, `selftests` z `PASS live-run [5.1]` i `PASS live-run [7]`; log `6.16-dev-gate-1.log`. Brak czerwonych kroków.
+- Live (not-applicable: live checks off): prawdziwy bieg `tools/live-run.ps1` z L5 obok prawdziwej bramki Leada — `not-applicable`, powód `live checks off` (ścieżkę biegu podłącza wpis 17).
+- Macierz I/O: każdy wiersz ma przypadek, który biegł i przeszedł (wolny, zajęty, zwolniony w czasie czekania, użytkownik wrócił, porzucony, wyjątek, nie powstaje, mapa bez `desktop:`, brak nazwy, odmowa prawdziwej nazwy, dwie reguły `-BreakRule`).
+
+**Ryzyka i Open.** (1) AD-21 krok 5 i AD-22 (znaczenie `busy`: mutex bramki; zdarzenie `gateMutex`; pole `after` zdarzenia `idleVerdict`) czekają na Winstona przez Initiative Leada; architektury nie ruszano. (2) Odstępstwo od Design Notes 5, opisane wyżej. (3) Wpis 17 podaje prawdziwą nazwę (`$script:LiveRunGateMutexName`) i limit w wywołaniu biegu.
