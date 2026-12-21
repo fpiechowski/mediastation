@@ -16,7 +16,14 @@ followup_review_recommended: true
 context:
   - '{project-root}/_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md'
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-6.16-3: niestabilny test .NET (BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu...) pada w pełnej bramce (navigateFailed), a sam przechodzi; druga bramka tego samego kodu padła na innym niestabilnym teście (TestWaitTests, DW-485).
+    evidence: |-
+      Bramka 6.16-review: DOTNET passed=6440 failed=1; ten test sam: exit 0. Bramka 6.16-lead: DOTNET passed=6440 failed=1 (TestWaitTests.AdvanceUntilAsync_fails_after_its_fake_time_limit_and_moves_the_clock_by_exactly_the_limit, "took 3.2 s" przy granicy 2 s); sam: exit 0. Gałąź nie zmienia src/ ani tests/. Bramka builda na a59bf74a: failed=0.
+    location: >-
+      tests/MediaStation.Core.Tests/BrowserHostTests.ForeignDocument.cs:271
+    severity: medium
 ---
 
 <intent-contract>
