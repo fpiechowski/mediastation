@@ -198,7 +198,8 @@ function Invoke-LiveRunProcess {
         if ([string]$entry.Key -like 'GIT_*') { $savedGit[[string]$entry.Key] = [string]$entry.Value }
     }
     try {
-        foreach ($name in @($savedGit.Keys)) { [Environment]::SetEnvironmentVariable([string]$name, $null) }
+        # Remove-Item Env: and not SetEnvironmentVariable($name, $null): PowerShell passes $null as '' to a string argument, and the variable would stay (empty) in pwsh 7.
+        foreach ($name in @($savedGit.Keys)) { Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue }
         $process = Start-CheckChildProcess @startArguments
     }
     catch {

@@ -3099,7 +3099,7 @@ function Invoke-StartCases {
     $savedCompat = $env:__COMPAT_LAYER
     # A self-test that runs under a run (MS_FOREGROUND_LOCK_OWNER set) would find every lock taken: the variable is cleared for the group and put back in `finally`.
     $savedOwner = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
-    [Environment]::SetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER', $null)
+    Remove-Item -LiteralPath 'Env:\MS_FOREGROUND_LOCK_OWNER' -ErrorAction SilentlyContinue
     try {
         # R3: the key of the switch (the reader of the TOML) on the forms that turn it on and the forms that do not. Any doubt is off.
         if (Test-StartCaseWanted 'start-switch-reader-rules') {
@@ -3419,7 +3419,7 @@ function Invoke-StartCases {
                 }
                 finally {
                     $env:__COMPAT_LAYER = $savedCompat
-                    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+                    foreach ($name in $saved.Keys) { if ($null -ne $saved[$name]) { [Environment]::SetEnvironmentVariable($name, [string]$saved[$name]) } else { Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue } }
                 }
                 $p.ToArray()
             }
@@ -3649,7 +3649,7 @@ function Invoke-StartCases {
     finally {
         $env:GIT_DIR = $savedGitDir
         $env:__COMPAT_LAYER = $savedCompat
-        [Environment]::SetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER', $savedOwner)
+        if ($null -ne $savedOwner) { [Environment]::SetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER', [string]$savedOwner) } else { Remove-Item -LiteralPath 'Env:\MS_FOREGROUND_LOCK_OWNER' -ErrorAction SilentlyContinue }
         Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
