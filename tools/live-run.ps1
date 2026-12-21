@@ -33,8 +33,8 @@
       `could-not-run`, else `green` (exit 0); `not-applicable` and `excluded` do not block and a run with no item is green. A run writes `<report folder>\<runId>\run.jsonl` (JSON Lines,
       UTC) and `report.json` (the fields of AD-22), and its last line of output is `LIVE-RUN <verdict> <full path of report.json>`. At the start it deletes the run folders of the
       report folder that are older than 90 days (by the date in their name; `tree` and any other name stay). The report folder, the clock, the machine, the SHA and the call of a
-      check are parameters of Invoke-LiveRunPipeline: tests give a temp folder and a fake clock. The default report folder, `%LOCALAPPDATA%\MediaStation\live-runs`, is set by the
-      real path of entry 17.
+      check are parameters of Invoke-LiveRunPipeline: tests give a temp folder and a fake clock. The report folder of a real run, `%LOCALAPPDATA%\MediaStation\live-runs`, is set by the
+      real run (ticket 6.17, below).
 
     The idle check (ticket 6.11, AD-21 "Between items and during an item", R4; the functions are in tools/live-run/idle.ps1 and in Invoke-LiveRunPipeline): before the first invocation
       Get-IdleVerdict of the module decides with all six signals (`busy` or `locked` ends the run with no lock: `could-not-run` with that reason, exit 2); then the lock seam is asked; before each
@@ -42,12 +42,12 @@
       invocation a low-level hook records the input, and real input (a flag `injected` that is not set) ends that invocation as `could-not-run user-returned`, not `fail`, and stops the run.
       An invocation that does not run gives its items `could-not-run <reason>`. Every decision is an `idleVerdict` event of run.jsonl, a lock is a `lock` event and a stop is a `stop` event.
       The hook has no test that runs without a desktop (DW-515); the self-test compiles its type and runs the decision on fake events. Stopping the process of
-      a check at real input belongs to the invoker with the time limit of entry 17.
+      a check at real input is done by Invoke-LiveRunProcess (tools/live-run/start.ps1, ticket 6.17, DW-513).
 
     The lock (ticket 6.12, AD-21 "foreground.lock"; the seam is in tools/live-run/lock.ps1): this script is the only writer of foreground.lock. New-LiveRunLockSeam gives the `-Lock @{ Acquire; Release }` seam of
       Invoke-LiveRunPipeline with a real file: Acquire writes the record { pid, variant, phase, startedAt } with CreateNew and sets MS_FOREGROUND_LOCK_OWNER to the pid of the script, so each check that
       the script starts (a child process inherits the environment) sees the lock as its own (`own`, also with -OwnerPid 0); Release removes the file only when the record names this process and always
-      puts the variable back, also after a failure of the script (the `finally` of the pipeline). The seam is tested on a temp path; the real path of the run is entry 17's.
+      puts the variable back, also after a failure of the script (the `finally` of the pipeline). The seam is tested on a temp path; the real run (ticket 6.17) uses the path of the module, `Context.LockPath`.
 
     L5 (ticket 6.15, AD-20 and AD-22; the functions are in tools/live-run/l5.ps1): the items `desktop:` have two sources, and the plan starts with one call for each of the sources that the map has an item of (`l5-dotnet`, then
       `l5-cases`; they run before the checks). `dotnet test MediaStation.slnx --filter "Category=Desktop"` writes TRX files to `<run folder>\l5\dotnet`; an item `desktop:<className>` is judged from the rows of its class
@@ -55,7 +55,7 @@
       `desktop:check-checks-module#<case>` is judged from its `CASE` line. An L5 call never waits for a STEP line and its exit code is not read. A class or a case with no result is `could-not-run no-test` (never `pass`);
       a skipped test is `could-not-run skipped`, and more than one skipped row of a class with the text DW-310 or DW-311 is `fail` (AD-20, DW-347); a class that ran with no item in the map is a new row `desktop:<class>`
       with `mapStatus` null and `fail no-map-item` (DW-442); an item with a `run` that is not the source of L5 is `fail bad-run`. The two commands go through one seam, `-L5Invoker` (required, like -IdleFacts: with none the
-      script stops at the start with exit 2); the self-test gives a fake one with a fake TRX and fake CASE lines, so no real `dotnet test`, no window and no desktop test runs. The real seam, Get-LiveRunDefaultL5Invoker, is given by entry 17.
+      script stops at the start with exit 2); the self-test gives a fake one with a fake TRX and fake CASE lines, so no real `dotnet test`, no window and no desktop test runs. The real seam, Get-LiveRunDefaultL5Invoker, runs the two commands through Invoke-LiveRunProcess (ticket 6.17).
 
     The gate mutex (ticket 6.16, AD-21 step 5, "Done when" 6 of epic-zywy-bieg-raz-na-epike; the functions are in tools/live-run/mutex.ps1 and in Invoke-LiveRunPipeline): the two L5 calls use the same files as the gate of
       a Lead (tools/run-gates.ps1), so the run holds the named mutex of the gate (`Local\MediaStation.Gate`) while they run. The first L5 call that runs takes it, after the idle decision and the lock, with the wait rule of the
@@ -65,12 +65,22 @@
       = `gate-mutex-wait`). Each step is a `gateMutex` event of run.jsonl. The name is a required parameter of the pipeline; -SelfTest and -TestPipeline use only a name of a test (`Local\MediaStation.Gate.LiveRunTest.<guid>`),
       because the gate that runs the self-test holds the real mutex, and -TestPipeline refuses the real name. The self-test gives the mutex to a second process (a holder) and asks a third (a probe) whether it is free.
 
-    NOT in this ticket (later entries of epic-zywy-bieg-raz-na-epike): the refusal on
-    `live_run = false`, the real lock path in the call of the run, the real mutex name in the call of the run, the worktree of the run, the build and the time limit of a call, and the real L5 seam (17). Without -SelfTest, -ShowPlan and -TestPipeline the script starts nothing and exits 2.
+    The real run (ticket 6.17, AD-21 steps 1 to 4 and 7; the functions are in tools/live-run/start.ps1): `tools/live-run.ps1 -Trigger <trigger> [-Scope <scope>]` with no test switch. The order is fixed:
+      (1) the refusal: the script reads one key of the file `_bmad/custom/fp-lead-core.toml` of the checkout, `live_run` in `[workflow]`; only a bare `true` is on, and any other form (no key, false, a string, another
+      case, the key twice, a key in another section) is off. `live_checks` is another switch and never starts a run. Then it asks git whether the checkout is the main one: a linked worktree, or an answer that git does
+      not give, is refused. A refusal prints `REFUSED <live-run-off|worktree>: <detail>`, then `LIVE-RUN could-not-run none`, exits 2 and starts nothing (no report folder, no tree, no lock, no call).
+      (2) the SHA of `refs/heads/master`, and the map and the config of that commit (`git show`), so the run judges master and not the files of the checkout; (3) the idle decision, the lock, and then the worktree
+      of the run, `%LOCALAPPDATA%\MediaStation\live-runs\tree` (detached on the SHA; an old tree is put on it with `checkout --force` and `clean -ffdx`; a folder that is not a worktree of the repository is not touched)
+      and its build (`npm ci`, `npm run contracts`, `npm run build:page` in `web`, then `dotnet publish src/MediaStation.App -c Release -r win-x64 --self-contained`; the first step that fails, or a publish with no
+      MediaStation.exe, stops the build). A build that did not succeed gives every item `could-not-run no-build`; after a good build the machine is decided again (the user may have come back). (4) the items run from the
+      tree: a check is a child process of the same edition with the tree as its folder, the L5 calls run in the tree. Every call goes through one runner, Invoke-LiveRunProcess: no __COMPAT_LAYER, output in files,
+      a time limit (30 minutes) and a stop of the whole process tree at real input. The git calls run with no GIT_* variable of the process. The gate mutex wait is made in slices of 1 s (DW-518).
+      -TestStart runs the same Invoke-LiveRunStart on a spec file (-StartSpecPath) of a temp git repository, with fake build steps and fake seams of the idle check; its guard refuses a path outside the temp folder, a path
+      under %LOCALAPPDATA%\MediaStation, the repository of the script, the real gate mutex and -BreakRule. A parameter of the tests with no test switch is refused by a real run before anything is read.
 
     -SelfTest runs every row of the I/O matrix of the ticket on a fake map, a fake config and fake checks in a temp folder (no app, no Edge, no Netflix, no
     file under %LOCALAPPDATA%\MediaStation; one case, `idle-facts-reader-reads-facts`, reads the idle facts of the machine, read only, and a case compiles the type of the input hook without starting it), prints `CASE PASS|FAIL <case>` lines (Write-CaseResult) and `SELFTEST PASS|FAIL: <n> cases`, exit 0 or 1.
-    For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, verdict-excluded, retention, report, injected, between-threshold, idle-before-first, idle-between, no-test, no-map-item and theory-row it also runs
+    For each of the rules no-reason, worst-of-list, not-selected, excluded, verdict, verdict-excluded, retention, report, injected, between-threshold, idle-before-first, idle-between, lock-owner-env, lock-release, no-test, no-map-item, theory-row, gate-mutex, gate-mutex-release, live-run-key, worktree-check, build-stop, call-limit and input-stop it also runs
     itself as a child with -BreakRule: the rule turned wrong must give exit 1.
 
 .PARAMETER SelfTest
@@ -102,7 +112,17 @@
     between-threshold (the threshold of the config between invocations), idle-before-first (the decision before the first invocation is ignored), idle-between (the decision between invocations
     is ignored), lock-owner-env (Acquire of the real lock seam leaves MS_FOREGROUND_LOCK_OWNER alone), lock-release (Release leaves the file), no-test (an L5 item with no TRX row or no CASE line gets `pass`),
     no-map-item (a class that ran with no item in the map is not reported), theory-row (only the first row of each test counts in the TRX), gate-mutex (the pipeline says the gate mutex is held and takes none) or
-    gate-mutex-release (the pipeline does not give the gate mutex back). -TestPipeline refuses it.
+    gate-mutex-release (the pipeline does not give the gate mutex back), live-run-key (the reader of the switch reads `live_checks` and not `live_run`), worktree-check (a linked worktree is the main checkout),
+    build-stop (a build step that fails does not stop the build), call-limit (the time limit of a call is ignored) or input-stop (real input does not stop the process of a call). -TestPipeline and -TestStart refuse it.
+
+.PARAMETER TestStart
+    Test only (ticket 6.17): run Invoke-LiveRunStart, the real start, on the spec file of -StartSpecPath: a temp git repository, fake build steps and the fake seams of the idle check. It first asks
+    Get-LiveRunTestStartRefusal (a path of the spec outside the temp folder or under %LOCALAPPDATA%\MediaStation, the repository of this script or a checkout that holds tools\live-run.ps1, the real gate mutex and
+    -BreakRule are refused: `live-run: -TestStart refused: <reason>`, the last line `LIVE-RUN could-not-run none`, exit 2). Otherwise the exit code is 0, 1 or 2 as for a real run.
+
+.PARAMETER StartSpecPath
+    Test only (-TestStart): a JSON file with `repoRoot`, `tree`, `reportRoot`, `lockPath` and `buildLog` (full paths in the temp folder), `idle` (the spec of New-LiveRunFakeSeams, with `lock.real` true), `build`
+    (a step name -> { exit; lines; exe }, see New-LiveRunFakeStepRunner) and `callTimeoutMinutes`.
 
 .PARAMETER MutexName
     Test only (-TestPipeline, ticket 6.16): the name of the gate mutex of the pipeline. Empty (the default) is a name of a test, `Local\MediaStation.Gate.LiveRunTest.<guid>`, that no other process holds. The real name,
@@ -134,7 +154,9 @@ param(
     [switch]$SelfTest,
     [switch]$ShowPlan,
     [switch]$TestPipeline,
-    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between', 'lock-owner-env', 'lock-release', 'no-test', 'no-map-item', 'theory-row', 'gate-mutex', 'gate-mutex-release')][string]$BreakRule = '',
+    [switch]$TestStart,
+    [ValidateSet('', 'no-reason', 'worst-of-list', 'not-selected', 'excluded', 'verdict', 'verdict-excluded', 'retention', 'report', 'injected', 'between-threshold', 'idle-before-first', 'idle-between', 'lock-owner-env', 'lock-release', 'no-test', 'no-map-item', 'theory-row', 'gate-mutex', 'gate-mutex-release', 'live-run-key', 'worktree-check', 'build-stop', 'call-limit', 'input-stop')][string]$BreakRule = '',
+    [string]$StartSpecPath = '',
     [string]$IdleFakePath = '',
     [string]$MutexName = '',
     [ValidateRange(0, 1440)][double]$MutexWaitMinutes = 60,
@@ -155,6 +177,7 @@ Import-Module (Join-Path $PSScriptRoot 'MediaStation.Checks.psm1') -Force -Disab
 . (Join-Path $PSScriptRoot 'live-run\idle.ps1')
 . (Join-Path $PSScriptRoot 'live-run\lock.ps1')
 . (Join-Path $PSScriptRoot 'live-run\mutex.ps1')
+. (Join-Path $PSScriptRoot 'live-run\start.ps1')
 # The one rule of the `excluded` field of a map item (ticket 6.7, AD-22), shared with tools/check-netflix-dpad.ps1: only its functions are used here.
 . (Join-Path $PSScriptRoot 'check-netflix-dpad\verdict.ps1')
 $script:LiveRunBrokenRule = $BreakRule
@@ -163,19 +186,23 @@ if ($MapPath -eq '') { $MapPath = Join-Path $Root 'tools\coverage-map.json' }
 if ($ConfigPath -eq '') { $ConfigPath = Join-Path $Root 'tools\live-run.config.json' }
 
 function Read-LiveRunMap {
-    # The items of the coverage map (tools/coverage-map.schema.md), in the order of the file.
-    param([string]$Path)
-    $map = [System.IO.File]::ReadAllText($Path) | ConvertFrom-Json
-    if ($map.schemaVersion -ne 1 -or $null -eq $map.items) { throw "live-run: $Path has schemaVersion '$($map.schemaVersion)' or no items, expected 1 and a list" }
+    # The items of the coverage map (tools/coverage-map.schema.md), in the order of the file. -Text (ticket 6.17) is the text of the map, read from a commit with `git show`, with the same rules as a file; -Path then
+    # only names the source in a message.
+    param([string]$Path = '', [string]$Text = $null)
+    $source = $(if ($PSBoundParameters.ContainsKey('Text')) { 'the map of the commit' } else { $Path })
+    $map = $(if ($PSBoundParameters.ContainsKey('Text')) { $Text } else { [System.IO.File]::ReadAllText($Path) }) | ConvertFrom-Json
+    if ($map.schemaVersion -ne 1 -or $null -eq $map.items) { throw "live-run: $source has schemaVersion '$($map.schemaVersion)' or no items, expected 1 and a list" }
     return @($map.items)
 }
 
 function Read-LiveRunConfig {
-    # The `extraArguments` rows of tools/live-run.config.json. A missing file is no row; another schema version is an error.
-    param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @() }
-    $config = [System.IO.File]::ReadAllText($Path) | ConvertFrom-Json
-    if ($config.schemaVersion -ne 1) { throw "live-run: $Path has schemaVersion '$($config.schemaVersion)', expected 1" }
+    # The `extraArguments` rows of tools/live-run.config.json. A missing file is no row; another schema version is an error. -Text (ticket 6.17): the text of the config of a commit (as for Read-LiveRunMap).
+    param([string]$Path = '', [string]$Text = $null)
+    $fromText = $PSBoundParameters.ContainsKey('Text')
+    if (-not $fromText -and -not (Test-Path -LiteralPath $Path -PathType Leaf)) { return @() }
+    $source = $(if ($fromText) { 'the config of the commit' } else { $Path })
+    $config = $(if ($fromText) { $Text } else { [System.IO.File]::ReadAllText($Path) }) | ConvertFrom-Json
+    if ($config.schemaVersion -ne 1) { throw "live-run: $source has schemaVersion '$($config.schemaVersion)', expected 1" }
     return @($config.extraArguments)
 }
 
@@ -208,7 +235,7 @@ function Get-LiveRunDefaultInvoker {
 
 function Invoke-LiveRunPlan {
     # Runs each invocation that `Runs`, once, in plan order, through -Invoker (a script block taking the full script path and the argument list and returning
-    # lines). Returns a dictionary: the key of the invocation -> its lines. There is no retry and no limit of time here (entry 17). The L5 calls of the plan are not run here (the pipeline runs them, -L5Invoker).
+    # lines). Returns a dictionary: the key of the invocation -> its lines. There is no retry and no limit of time here (a real run uses Invoke-LiveRunProcess of tools/live-run/start.ps1, ticket 6.17). The L5 calls of the plan are not run here (the pipeline runs them, -L5Invoker).
     param($Plan, [string]$Root, [scriptblock]$Invoker = $(Get-LiveRunDefaultInvoker))
     $output = New-Object 'System.Collections.Specialized.OrderedDictionary'
     foreach ($invocation in $Plan.Invocations) {
@@ -258,6 +285,7 @@ function New-LiveRunFakeSeams {
     #   gateMutex   { name; waitMinutes } (ticket 6.16): the gate mutex of the pipeline, returned as GateMutexName and GateMutexWaitMinutes. The default name is `Local\MediaStation.Gate.LiveRunTest.<guid N>`, a name that
     #               no other process holds, and the default limit is 0.05 minute (3 s).
     #   afterWait   the facts of the decision after a wait for the gate mutex (the same names as `decisions`); with none the decision is idle.
+    #   afterBuild  the facts of the decision after the build of the worktree of the run (ticket 6.17; the same names); with none the decision is idle.
     param($Spec = $null)
     $config = [pscustomobject]@{ InputIdleMinutes = 30; Process = 'list'; Processes = [string[]]@('MediaStation'); StreamHost = $null }
     if (Test-FakeHasKey $Spec 'config') {
@@ -305,7 +333,8 @@ function New-LiveRunFakeSeams {
         if ($null -ne $givenWait) { $gateWait = [double]$givenWait }
     }
     $afterWaitFacts = Get-LiveRunPropertyValue -Object $Spec -Name 'afterWait'
-    $script:LiveRunFakeSeam = @{ Decisions = $decisions; Input = $inputs; WatchFails = $watchFails; StopFails = $stopFails; Started = -1; Current = -1; Lock = $lock; L5 = $l5; L5Calls = (New-Object System.Collections.Generic.List[string]); AfterWait = $afterWaitFacts; Contexts = (New-Object System.Collections.Generic.List[object]) }
+    $afterBuildFacts = Get-LiveRunPropertyValue -Object $Spec -Name 'afterBuild'
+    $script:LiveRunFakeSeam = @{ Decisions = $decisions; Input = $inputs; WatchFails = $watchFails; StopFails = $stopFails; Started = -1; Current = -1; Lock = $lock; L5 = $l5; L5Calls = (New-Object System.Collections.Generic.List[string]); AfterWait = $afterWaitFacts; AfterBuild = $afterBuildFacts; Contexts = (New-Object System.Collections.Generic.List[object]) }
 
     $facts = {
         param($Context)
@@ -316,6 +345,8 @@ function New-LiveRunFakeSeams {
         if ($Context.Index -lt $state.Decisions.Count) { $given = $state.Decisions[$Context.Index] }
         # Ticket 6.16: the decision after a wait for the gate mutex has its own facts (none is idle), whatever the index of the invocation.
         if ($Context.AfterWait) { $given = $state.AfterWait }
+        # Ticket 6.17: the decision after the build of the worktree of the run has its own facts as well (none is idle).
+        elseif ($Context.After -ceq 'build') { $given = $state.AfterBuild }
         if (Test-FakeHasKey $given 'throw') { throw [string](Get-LiveRunPropertyValue -Object $given -Name 'throw') }
         $slots = New-Object System.Collections.Generic.List[object]
         foreach ($slot in 1..4) { $slots.Add([object[]]@(-1)) }
@@ -407,6 +438,36 @@ function Read-LiveRunFakeSeams {
     param([string]$Path = '')
     if ($Path.Length -eq 0) { return (New-LiveRunFakeSeams) }
     return (New-LiveRunFakeSeams -Spec ([System.IO.File]::ReadAllText($Path) | ConvertFrom-Json))
+}
+
+function New-LiveRunFakeStepRunner {
+    # Test only (ticket 6.17): the seam of the steps of the build (-StepRunner of Invoke-LiveRunPrepare) on a fake spec, so that no `npm` and no `dotnet publish` runs. -Spec: step name -> { exit; lines; exe }
+    # (a step with no entry exits 0 with no line); `exe` on `dotnet-publish` makes MediaStation.exe in the publish folder of the worktree of the step. -Log is a file: the name of each step that is called
+    # is added to it, so a case can see which steps ran. The state is in $script:LiveRunFakeBuild; the block is a literal of this script, so it sees its functions.
+    param($Spec = $null, [string]$Log = '')
+    $script:LiveRunFakeBuild = @{ Spec = $Spec; Log = $Log }
+    return {
+        param($Step)
+        $state = $script:LiveRunFakeBuild
+        if ($state.Log.Length -gt 0) { Add-FakeLockLog -Path $state.Log -Text ([string]$Step.Name) }
+        $entry = Get-LiveRunPropertyValue -Object $state.Spec -Name ([string]$Step.Name)
+        $exit = 0
+        $lines = @()
+        $makeExe = $false
+        if ($null -ne $entry) {
+            $given = Get-LiveRunPropertyValue -Object $entry -Name 'exit'
+            if ($null -ne $given) { $exit = [int]$given }
+            $text = Get-LiveRunPropertyValue -Object $entry -Name 'lines'
+            if ($null -ne $text) { $lines = @(@($text) | ForEach-Object { [string]$_ }) }
+            $makeExe = [bool](Get-LiveRunPropertyValue -Object $entry -Name 'exe')
+        }
+        if ($makeExe) {
+            $exe = Get-LiveRunExePath -Tree ([string]$Step.WorkingDirectory)
+            [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $exe))
+            [System.IO.File]::WriteAllText($exe, 'fake')
+        }
+        return [pscustomobject]@{ ExitCode = $exit; Lines = $lines; TimedOut = $false; Error = '' }
+    }
 }
 
 # --- -SelfTest ---
@@ -988,7 +1049,7 @@ function Invoke-ProcessCases {
         $expected = @('PLAN L5 dotnet test MediaStation.slnx --filter "Category=Desktop"', 'PLAN RUN tools/check-fake-a.ps1', 'PLAN RUN tools/check-netflix-preflight.ps1 -NonInteractive', 'PLAN SKIP needs-person tools/check-fake-b.ps1', 'PLAN BAD-RUN tools/check-fake-c.ps1 $x', 'PLAN invocations=5 run=3 skip=1 bad=1 l5=1')
         Add-LiveRunCase 'show-plan-on-a-fake-map' ($show.Code -eq 0 -and ($show.Lines -join "`n") -ceq ($expected -join "`n") -and @(Read-FakeCount -Path $counter).Count -eq 0) "exit $($show.Code), lines [$($show.Lines -join ' | ')], calls $(@(Read-FakeCount -Path $counter).Count)"
         $bareRun = Invoke-LiveRunChild -Arguments @('-MapPath', $mapPath, '-ConfigPath', $configPath, '-Root', $Temp)
-        Add-LiveRunCase 'no-switch-exit-2-and-nothing-starts' ($bareRun.Code -eq 2 -and ($bareRun.Lines -join "`n") -match 'built by entry 17' -and @(Read-FakeCount -Path $counter).Count -eq 0) "exit $($bareRun.Code), lines [$($bareRun.Lines -join ' | ')], calls $(@(Read-FakeCount -Path $counter).Count)"
+        Add-LiveRunCase 'no-switch-exit-2-and-nothing-starts' ($bareRun.Code -eq 2 -and ($bareRun.Lines -join "`n") -match 'for the tests only' -and @(Read-FakeCount -Path $counter).Count -eq 0) "exit $($bareRun.Code), lines [$($bareRun.Lines -join ' | ')], calls $(@(Read-FakeCount -Path $counter).Count)"
 
         # The pipeline (ticket 6.8) as a child with -TestPipeline: a fake map, fake checks, a report folder in the temp folder. Never -Root of the real repository.
         $pipelineCases = [ordered]@{
@@ -2795,6 +2856,905 @@ function Invoke-L5Cases {
     finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
+# --- The start of a real run (ticket 6.17): cases on a temp git repository, fake build steps and fake checks. No real run, no `npm`, no `dotnet publish`, nothing under %LOCALAPPDATA%\MediaStation, no real gate mutex. ---
+
+function Test-StartCaseWanted {
+    # The cases of the start run in full with no -BreakRule; with one of the five rules of this ticket only the case of that rule runs (the one that must be red), and with another rule none.
+    param([string]$Case)
+    if ($BreakRule -eq '') { return $true }
+    switch -CaseSensitive ($BreakRule) {
+        'live-run-key' { return ($Case -ceq 'start-live-checks-does-not-switch-on') }
+        'worktree-check' { return ($Case -ceq 'start-refuses-linked-worktree') }
+        'build-stop' { return ($Case -ceq 'start-build-step-fails-stops') }
+        'call-limit' { return ($Case -ceq 'process-runner-call-limit') }
+        'input-stop' { return ($Case -ceq 'process-runner-input-stop') }
+        default { return $false }
+    }
+}
+
+function Invoke-TestGit {
+    # git in the temp repository -Repo with a fixed identity, no hooks and no CRLF conversion; the call is Invoke-LiveRunGit (no GIT_* variable). Returns its result; a failed git is a problem of the case.
+    param([string]$Repo, [string[]]$Arguments)
+    $options = @('-c', 'user.name=live-run-test', '-c', 'user.email=live-run-test@example.invalid', '-c', 'core.hooksPath=', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', '-C', $Repo)
+    return (Invoke-LiveRunGit -Arguments ($options + $Arguments))
+}
+
+function New-LiveRunTestRepo {
+    # Test only (ticket 6.17): a git repository (the main checkout, branch master, one commit) in the temp folder -Folder with the files that a run reads: the switch file with -Toml, the map (a green check, a red check
+    # and two items `desktop:`), the config and the two fake checks. A fake check prints what it sees: its folder, its working folder, MS_FOREGROUND_LOCK_OWNER, the record and the state of the lock, and __COMPAT_LAYER,
+    # and says `STEP 1 PASS` only when the run is right (a folder of the worktree with a `.git`, the variable is the pid of the record, the lock is `own`, no __COMPAT_LAYER); the red one says `STEP 1 FAIL`.
+    # -NoGit makes the folder with the files and no repository. The module and the lock reach the checks as LIVE_RUN_FAKE_MODULE and LIVE_RUN_FAKE_LOCK (Invoke-StartRun sets them).
+    param([string]$Folder, [string]$Toml = "[workflow]`nlive_run = true`n", [switch]$NoGit, [string]$ConfigJson = '')
+    $map = '{ "schemaVersion": 1, "items": [' +
+        '{ "id": "check-fake-green#1", "status": "live-only", "run": "tools/check-fake-green.ps1" },' +
+        '{ "id": "check-fake-red#1", "status": "live-only", "run": "tools/check-fake-red.ps1" },' +
+        '{ "id": "desktop:Ns.ClassA", "status": "live-only", "run": "' + $script:LiveRunL5DotnetRun.Replace('"', '\"') + '" },' +
+        '{ "id": "desktop:check-checks-module#c-pass", "status": "live-only", "run": "' + $script:LiveRunL5CasesRun + '" }' +
+        '] }'
+    $common = @'
+param()
+$ErrorActionPreference = 'Stop'
+Import-Module $env:LIVE_RUN_FAKE_MODULE -Force -DisableNameChecking
+$tree = Split-Path -Parent $PSScriptRoot
+$lock = $env:LIVE_RUN_FAKE_LOCK
+$owner = [string]$env:MS_FOREGROUND_LOCK_OWNER
+$record = $null
+try { $record = Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json } catch { }
+$recordPid = if ($null -ne $record) { [string]$record.pid } else { '' }
+$state = Get-ForegroundLockState -Path $lock -OwnerPid 0
+$where = (Get-Location).Path
+$compat = [string]$env:__COMPAT_LAYER
+$gitVars = @(Get-ChildItem Env: | Where-Object { $_.Name -like 'GIT_*' }).Count
+"ROOT $PSScriptRoot"
+"CWD $where"
+"OWNER $owner"
+"RECORD $recordPid"
+"LOCK $state"
+"COMPAT $compat"
+"GITENV $gitVars"
+'@
+    $green = $common + @'
+
+$ok = ($owner -cmatch '^[1-9][0-9]*$') -and ($owner -ceq $recordPid) -and ($state -ceq 'own') -and ($where.TrimEnd('\') -ieq $tree.TrimEnd('\')) -and (Test-Path -LiteralPath (Join-Path $tree '.git')) -and ($compat.Length -eq 0) -and ($gitVars -eq 0)
+if ($ok) { 'STEP 1 PASS' } else { 'STEP 1 FAIL' }
+exit 0
+'@
+    $red = $common + "`n'STEP 1 FAIL'`nexit 0`n"
+    $files = [ordered]@{
+        '_bmad/custom/fp-lead-core.toml' = $Toml
+        'tools/coverage-map.json' = $map
+        'tools/live-run.config.json' = '{ "schemaVersion": 1, "extraArguments": [] }'
+        'tools/check-fake-green.ps1' = $green
+        'tools/check-fake-red.ps1' = $red
+        'tools/tracked.txt' = "first`n"
+        '.gitignore' = "node_modules/`n"
+    }
+    if ($ConfigJson.Length -gt 0) { $files['tools/live-run.config.json'] = $ConfigJson }
+    foreach ($name in $files.Keys) {
+        $path = Join-Path $Folder ($name -replace '/', '\')
+        [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $path))
+        [System.IO.File]::WriteAllText($path, [string]$files[$name])
+    }
+    if ($NoGit) { return $Folder }
+    foreach ($arguments in @(@('init', '-b', 'master'), @('add', '-A'), @('commit', '-m', 'test repository'))) {
+        $answer = Invoke-TestGit -Repo $Folder -Arguments $arguments
+        if ($answer.ExitCode -ne 0) { throw "the test repository could not be made: git $($arguments -join ' ') gave $($answer.ExitCode): $((@($answer.Errors) + @($answer.Lines)) -join ' | ')" }
+    }
+    return $Folder
+}
+
+function New-StartFixture {
+    # The folders of one case: <Temp>\<Name>\repo (the test repository), \live-runs (the report folder) with \live-runs\tree (the worktree of the run, as in a real run), foreground.lock and build.log.
+    param([string]$Temp, [string]$Name, [string]$Toml = "[workflow]`nlive_run = true`n", [switch]$NoGit, [string]$ConfigJson = '')
+    $base = Join-Path $Temp $Name
+    $repo = Join-Path $base 'repo'
+    [void](New-LiveRunTestRepo -Folder $repo -Toml $Toml -NoGit:$NoGit -ConfigJson $ConfigJson)
+    $reportRoot = Join-Path $base 'live-runs'
+    return [pscustomobject]@{ Base = $base; Repo = $repo; ReportRoot = $reportRoot; Tree = (Join-Path $reportRoot 'tree'); LockPath = (Join-Path $base 'foreground.lock'); BuildLog = (Join-Path $base 'build.log'); Name = $Name }
+}
+
+function New-StartSeams {
+    # The fake seams of the idle check for a start (New-LiveRunFakeSeams): the real lock seam on the lock of the fixture, a fake TRX for the class item and a CASE line for the case item. -Extra adds keys of the spec.
+    param($Fixture, [hashtable]$Extra = @{})
+    $spec = @{ lock = @{ real = $true; path = $Fixture.LockPath }; l5 = @{ trx = @(New-FakeTrxText -Rows (New-FakeTrxRows 'Ns.ClassA' 'One' @('Passed'))); caseLines = @('CASE PASS c-pass') } }
+    foreach ($key in $Extra.Keys) { $spec[$key] = $Extra[$key] }
+    return (New-LiveRunFakeSeams -Spec $spec)
+}
+
+function Invoke-StartRun {
+    # Invoke-LiveRunStart in this process on the fixture: the fake seams (-Seams), the fake steps of the build (-StepRunner, default: all steps pass and the publish makes MediaStation.exe), the real runner of
+    # the checks. The messages of the error stream are caught. Returns Code, Lines (stdout), Err, Events and Report of the run folder (the folder `tree` is not a run), ById (item id -> `result reason`), RunDirs,
+    # Build (the names of the steps that were called) and L5Calls.
+    param($Fixture, [hashtable]$Seams = $null, [scriptblock]$StepRunner = $null, [scriptblock]$Clock = $null, [string]$Trigger = 'epic', [string]$Scope = 'epic-fake', [string]$RepoRoot = '',
+        [double]$CallTimeoutMinutes = 5, [scriptblock]$OnL5Call = $null)
+    if ($RepoRoot -eq '') { $RepoRoot = $Fixture.Repo }
+    if ($null -eq $Seams) { $Seams = New-StartSeams -Fixture $Fixture }
+    if ($null -eq $StepRunner) { $StepRunner = New-LiveRunFakeStepRunner -Spec @{ 'dotnet-publish' = @{ exit = 0; exe = $true } } -Log $Fixture.BuildLog }
+    # A fake clock that steps 1 s, as in Invoke-FakePipeline; a clock of a case (the one that throws) is wrapped on it.
+    $script:StartNow = [datetime]::new(2026, 12, 13, 10, 15, 0, [System.DateTimeKind]::Utc)
+    $script:StartClockExtra = $Clock
+    $Clock = { if ($null -ne $script:StartClockExtra) { [void](& $script:StartClockExtra) }; $script:StartNow = $script:StartNow.AddSeconds(1); return $script:StartNow }
+    if ($null -ne $OnL5Call) {
+        $script:FakeOnL5Call = $OnL5Call
+        $script:FakeL5Inner = $Seams['L5Invoker']
+        $Seams['L5Invoker'] = {
+            param($Invocation, [string]$OutDir)
+            & $script:FakeOnL5Call $Invocation
+            return (& $script:FakeL5Inner $Invocation $OutDir)
+        }
+    }
+    # The run folders of earlier runs of the same fixture are not this run's.
+    $before = @()
+    if (Test-Path -LiteralPath $Fixture.ReportRoot) { $before = @(Get-ChildItem -LiteralPath $Fixture.ReportRoot -Directory | ForEach-Object { $_.Name }) }
+    $savedModule = $env:LIVE_RUN_FAKE_MODULE
+    $savedLock = $env:LIVE_RUN_FAKE_LOCK
+    $env:LIVE_RUN_FAKE_MODULE = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
+    $env:LIVE_RUN_FAKE_LOCK = $Fixture.LockPath
+    $savedConsoleError = [Console]::Error
+    $caught = New-Object System.IO.StringWriter
+    [Console]::SetError($caught)
+    try { $out = @(Invoke-LiveRunStart -Trigger $Trigger -Scope $Scope -RepoRoot $RepoRoot -Tree $Fixture.Tree -ReportRoot $Fixture.ReportRoot -Seams $Seams -StepRunner $StepRunner -Clock $Clock -CallTimeoutMinutes $CallTimeoutMinutes 6>&1) }
+    finally {
+        [Console]::SetError($savedConsoleError)
+        $env:LIVE_RUN_FAKE_MODULE = $savedModule
+        $env:LIVE_RUN_FAKE_LOCK = $savedLock
+    }
+    $codes = @($out | Where-Object { $_ -is [int] })
+    $outLines = @($out | Where-Object { $_ -isnot [int] } | ForEach-Object { [string]$_ })
+    $events = @()
+    $report = $null
+    $dirs = @()
+    if (Test-Path -LiteralPath $Fixture.ReportRoot) { $dirs = @(Get-ChildItem -LiteralPath $Fixture.ReportRoot -Directory | Where-Object { $_.Name -cmatch $script:LiveRunIdPattern -and $before -cnotcontains $_.Name }) }
+    if ($dirs.Count -eq 1) {
+        $events = @([System.IO.File]::ReadAllLines((Join-Path $dirs[0].FullName 'run.jsonl')) | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json })
+        $reportPath = Join-Path $dirs[0].FullName 'report.json'
+        if (Test-Path -LiteralPath $reportPath -PathType Leaf) { $report = Get-Content -LiteralPath $reportPath -Raw -Encoding UTF8 | ConvertFrom-Json }
+    }
+    $byId = @{}
+    if ($null -ne $report) { foreach ($item in @($report.items)) { $byId[[string]$item.id] = ("$($item.result) $($item.reason)").Trim() } }
+    return [pscustomobject]@{
+        Code = $(if ($codes.Count -eq 1) { $codes[0] } else { -1 }); Lines = $outLines; Err = $caught.ToString(); Events = $events; Report = $report; ById = $byId; RunDirs = $dirs.Count
+        Build = $(if (Test-Path -LiteralPath $Fixture.BuildLog) { @(Get-Content -LiteralPath $Fixture.BuildLog) } else { @() }); L5Calls = @($script:LiveRunFakeSeam.L5Calls)
+    }
+}
+
+function Get-StartNothingProblems {
+    # The problems of a run that must have started nothing (a refusal): no report folder, no worktree, no lock file, no call of the build, of a check or of L5.
+    param($Fixture, $Run)
+    $p = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $Fixture.ReportRoot) { $p.Add('the report folder was made') }
+    if (Test-Path -LiteralPath $Fixture.Tree) { $p.Add('the worktree of the run was made') }
+    if (Test-Path -LiteralPath $Fixture.LockPath) { $p.Add('the lock file was made') }
+    if (Test-Path -LiteralPath $Fixture.BuildLog) { $p.Add('a step of the build was called') }
+    if ($null -ne $Run -and @($Run.L5Calls).Count -ne 0) { $p.Add('an L5 call was made') }
+    return $p.ToArray()
+}
+
+function Get-RefusalProblems {
+    # The problems of the output of a refused start: `REFUSED <reason>: ...` before the last line `LIVE-RUN could-not-run none`, and exit 2.
+    param([string[]]$Lines, [int]$Code, [string]$Reason)
+    $p = New-Object System.Collections.Generic.List[string]
+    if ($Code -ne 2) { $p.Add("exit $Code, expected 2") }
+    $refused = @($Lines | Where-Object { $_ -clike 'REFUSED *' })
+    if ($refused.Count -ne 1 -or $refused[0] -cnotlike "REFUSED ${Reason}: *") { $p.Add("REFUSED lines [$($refused -join ' | ')], expected one for $Reason") }
+    if (@($Lines).Count -eq 0 -or [string]@($Lines)[-1] -cne 'LIVE-RUN could-not-run none') { $p.Add("the last line is [$(if (@($Lines).Count -gt 0) { @($Lines)[-1] })]") }
+    if (@($Lines | Where-Object { $_ -clike 'LIVE-RUN *' }).Count -ne 1) { $p.Add('more than one line starts with LIVE-RUN') }
+    return $p.ToArray()
+}
+
+function Get-StartEvents {
+    param($Run, [string]$Name)
+    return @($Run.Events | Where-Object { $_.event -ceq $Name })
+}
+
+function Write-StartScript {
+    # A fake check of a temp folder for the cases of the process runner. -Kind `slow`: starts a grandchild that sleeps 60 s (its pid goes to LIVE_RUN_FAKE_PIDFILE), prints `STEP 1 PASS`, writes LIVE_RUN_FAKE_MARKER and sleeps
+    # 20 s. `echo`: prints its arguments one by one (`ARG <value>`), a line on stderr and the working folder, and exits 3.
+    param([string]$Folder, [string]$Kind)
+    $path = Join-Path $Folder "check-fake-$Kind.ps1"
+    if ($Kind -ceq 'slow') {
+        $text = @'
+$grandchild = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Seconds 60' -PassThru -WindowStyle Hidden
+Set-Content -LiteralPath $env:LIVE_RUN_FAKE_PIDFILE -Value $grandchild.Id
+'STEP 1 PASS'
+if ($env:LIVE_RUN_FAKE_MARKER) { Set-Content -LiteralPath $env:LIVE_RUN_FAKE_MARKER -Value go }
+Start-Sleep -Seconds 20
+'@
+    }
+    else {
+        $text = @'
+foreach ($argument in $args) { 'ARG <' + $argument + '>' }
+[Console]::Error.WriteLine('err-line')
+'CWD ' + (Get-Location).Path
+'COMPAT [' + $env:__COMPAT_LAYER + ']'
+exit 3
+'@
+    }
+    [System.IO.File]::WriteAllText($path, $text)
+    return $path
+}
+
+function Test-ProcessGone {
+    # $true when the process with the pid in -PidFile is gone (waits up to 8 s for it); $false when it still runs; $null when the file has no pid. The process is killed in the end, so a failed case leaves none.
+    param([string]$PidFile)
+    $text = ''
+    $until = (Get-Date).AddSeconds(5)
+    while ((Get-Date) -lt $until -and -not (Test-Path -LiteralPath $PidFile)) { Start-Sleep -Milliseconds 100 }
+    if (Test-Path -LiteralPath $PidFile) { $text = ([string](Get-Content -LiteralPath $PidFile -ErrorAction SilentlyContinue | Select-Object -First 1)).Trim() }
+    if ($text -cnotmatch '^[1-9][0-9]*$') { return $null }
+    $until = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $until -and $null -ne (Get-Process -Id ([int]$text) -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 200 }
+    $process = Get-Process -Id ([int]$text) -ErrorAction SilentlyContinue
+    if ($null -ne $process) { try { $process.Kill() } catch { }; return $false }
+    return $true
+}
+
+function Invoke-StartCases {
+    # The start of a real run (ticket 6.17, AD-21), on a temp git repository, fake build steps, fake seams of the idle check and fake checks that are real child processes. Each case has its own folder in the temp folder
+    # of the group, which goes in `finally`. -BreakRule runs the one case of that rule (Test-StartCaseWanted).
+    if ($BreakRule -ne '' -and @('live-run-key', 'worktree-check', 'build-stop', 'call-limit', 'input-stop') -cnotcontains $BreakRule) { return }
+    $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-start-' + [Guid]::NewGuid().ToString('N'))
+    [void](New-Item -ItemType Directory -Path $temp -Force)
+    $savedGitDir = $env:GIT_DIR
+    $savedCompat = $env:__COMPAT_LAYER
+    # A self-test that runs under a run (MS_FOREGROUND_LOCK_OWNER set) would find every lock taken: the variable is cleared for the group and put back in `finally`.
+    $savedOwner = [Environment]::GetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER')
+    Remove-Item -LiteralPath 'Env:\MS_FOREGROUND_LOCK_OWNER' -ErrorAction SilentlyContinue
+    try {
+        # R3: the key of the switch (the reader of the TOML) on the forms that turn it on and the forms that do not. Any doubt is off.
+        if (Test-StartCaseWanted 'start-switch-reader-rules') {
+            Add-IdleCase 'start-switch-reader-rules' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $forms = [ordered]@{
+                    'bare true'                    = @("[workflow]`nlive_run = true`n", $true)
+                    'true with a comment'          = @("[workflow]`nlive_run = true # on`n", $true)
+                    'no spaces'                    = @("[workflow]`nlive_run=true`n", $true)
+                    'indented'                     = @("[workflow]`n  live_run = true`n", $true)
+                    'after other keys'             = @("[workflow]`nroute = `"x`"`nlive_run = true`n[workflow.routes]`ny = 1`n", $true)
+                    'after a multi-line string'    = @("[workflow]`nnotes = `"`"`"`nlive_run = false`n`"`"`"`nlive_run = true`n", $true)
+                    'false'                        = @("[workflow]`nlive_run = false`n", $false)
+                    'no key'                       = @("[workflow]`nroute = 1`n", $false)
+                    'string true'                  = @("[workflow]`nlive_run = `"true`"`n", $false)
+                    'literal string true'          = @("[workflow]`nlive_run = 'true'`n", $false)
+                    'capital True'                 = @("[workflow]`nlive_run = True`n", $false)
+                    'upper case TRUE'              = @("[workflow]`nlive_run = TRUE`n", $false)
+                    'one'                          = @("[workflow]`nlive_run = 1`n", $false)
+                    'true and more'                = @("[workflow]`nlive_run = true false`n", $false)
+                    'another section'              = @("[other]`nlive_run = true`n[workflow]`nx = 1`n", $false)
+                    'sub-table of workflow'        = @("[workflow.routes]`nlive_run = true`n", $false)
+                    'top level'                    = @("live_run = true`n[workflow]`nx = 1`n", $false)
+                    'twice'                        = @("[workflow]`nlive_run = true`nlive_run = true`n", $false)
+                    'twice, false first'           = @("[workflow]`nlive_run = false`nlive_run = true`n", $false)
+                    'inside a multi-line string'   = @("[workflow]`nnotes = `"`"`"`nlive_run = true`n`"`"`"`n", $false)
+                    'live_checks only'             = @("[workflow]`nlive_checks = true`n", $false)
+                    'live_checks true, live_run false' = @("[workflow]`nlive_checks = true`nlive_run = false`n", $false)
+                    'empty file'                   = @('', $false)
+                }
+                foreach ($name in $forms.Keys) {
+                    $path = Join-Path $temp 'switch.toml'
+                    [System.IO.File]::WriteAllText($path, [string]$forms[$name][0])
+                    $read = Read-LiveRunSwitch -Path $path
+                    if ($read.On -ne [bool]$forms[$name][1]) { $p.Add("[$name] is $($read.On): $($read.Detail)") }
+                    if ([string]::IsNullOrEmpty([string]$read.Detail)) { $p.Add("[$name] has no detail") }
+                }
+                $missing = Read-LiveRunSwitch -Path (Join-Path $temp 'no-such-file.toml')
+                if ($missing.On) { $p.Add('a missing file is on') }
+                $p.ToArray()
+            }
+        }
+
+        # R3: every form of an off switch is a refusal that does nothing else: `REFUSED live-run-off`, the last line `LIVE-RUN could-not-run none`, exit 2, no report folder, no worktree, no lock, no call of a step, a check or L5.
+        if (Test-StartCaseWanted 'start-live-run-off-is-refused') {
+            Add-IdleCase 'start-live-run-off-is-refused' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $forms = [ordered]@{ 'no key' = "[workflow]`nroute = 1`n"; 'false' = "[workflow]`nlive_run = false`n"; 'string true' = "[workflow]`nlive_run = `"true`"`n"; 'True' = "[workflow]`nlive_run = True`n"
+                    'outside workflow' = "[other]`nlive_run = true`n"; 'twice' = "[workflow]`nlive_run = true`nlive_run = true`n"; 'live_checks on' = "[workflow]`nlive_checks = true`nlive_run = false`n" }
+                $number = 0
+                foreach ($name in $forms.Keys) {
+                    $number++
+                    $fixture = New-StartFixture -Temp $temp -Name "off-$number" -Toml ([string]$forms[$name]) -NoGit
+                    $run = Invoke-StartRun -Fixture $fixture
+                    foreach ($problem in @(Get-RefusalProblems -Lines $run.Lines -Code $run.Code -Reason 'live-run-off') + @(Get-StartNothingProblems -Fixture $fixture -Run $run)) { $p.Add("[$name] $problem") }
+                    if ($run.Err.Trim().Length -gt 0) { $p.Add("[$name] the error stream says [$($run.Err.Trim())]") }
+                }
+                $noFile = New-StartFixture -Temp $temp -Name 'off-no-file' -NoGit
+                Remove-Item -LiteralPath (Join-Path $noFile.Repo '_bmad\custom\fp-lead-core.toml') -Force
+                $run = Invoke-StartRun -Fixture $noFile
+                foreach ($problem in @(Get-RefusalProblems -Lines $run.Lines -Code $run.Code -Reason 'live-run-off') + @(Get-StartNothingProblems -Fixture $noFile -Run $run)) { $p.Add("[no file] $problem") }
+                $p.ToArray()
+            }
+        }
+
+        # R3: `live_checks` is the switch of the live checks of the agents; it never starts this run. With -BreakRule live-run-key the reader reads it, and the refusal is gone.
+        if (Test-StartCaseWanted 'start-live-checks-does-not-switch-on') {
+            Add-IdleCase 'start-live-checks-does-not-switch-on' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $folder = Join-Path $temp 'live-checks'
+                [void](New-Item -ItemType Directory -Path (Join-Path $folder '_bmad\custom') -Force)
+                [System.IO.File]::WriteAllText((Join-Path $folder '_bmad\custom\fp-lead-core.toml'), "[workflow]`nlive_checks = true`nlive_run = false`n")
+                $refusal = Get-LiveRunStartRefusal -RepoRoot $folder
+                if (-not $refusal.Refused -or $refusal.Reason -cne 'live-run-off') { $p.Add("with live_checks on and live_run off: refused $($refusal.Refused), reason [$($refusal.Reason)], expected live-run-off") }
+                if ((Read-LiveRunSwitch -Path (Join-Path $folder '_bmad\custom\fp-lead-core.toml')).On) { $p.Add('the reader says on') }
+                $p.ToArray()
+            }
+        }
+
+        # R3: a start from a linked worktree is refused (reason `worktree`), also when git does not answer; from the main checkout it is not.
+        if (Test-StartCaseWanted 'start-refuses-linked-worktree') {
+            Add-IdleCase 'start-refuses-linked-worktree' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $fixture = New-StartFixture -Temp $temp -Name 'linked'
+                $linked = Join-Path $fixture.Base 'linked'
+                $added = Invoke-TestGit -Repo $fixture.Repo -Arguments @('worktree', 'add', '--detach', $linked, 'master')
+                if ($added.ExitCode -ne 0) { $p.Add("git worktree add gave $($added.ExitCode): $((@($added.Errors) + @($added.Lines)) -join ' | ')"); return $p.ToArray() }
+                $refusal = Get-LiveRunStartRefusal -RepoRoot $linked
+                if (-not $refusal.Refused -or $refusal.Reason -cne 'worktree') { $p.Add("the linked worktree: refused $($refusal.Refused), reason [$($refusal.Reason)], expected worktree") }
+                $main = Get-LiveRunStartRefusal -RepoRoot $fixture.Repo
+                if ($main.Refused) { $p.Add("the main checkout is refused: [$($main.Reason)] $($main.Detail)") }
+                $noRepo = New-StartFixture -Temp $temp -Name 'linked-no-repo' -NoGit
+                $unknown = Get-LiveRunStartRefusal -RepoRoot $noRepo.Repo
+                if (-not $unknown.Refused -or $unknown.Reason -cne 'worktree') { $p.Add("a folder that is not a repository: refused $($unknown.Refused), reason [$($unknown.Reason)], expected worktree") }
+                # The decision on the two git folders (pure).
+                $kinds = @(@('C:\r\.git', 'C:\r\.git', 'main'), @('C:/r/.git', 'C:\R\.git\', 'main'), @('C:\r\.git\worktrees\w', 'C:\r\.git', 'linked'), @('', 'C:\r\.git', 'unknown'), @('C:\r\.git', '', 'unknown'))
+                foreach ($kind in $kinds) { $got = Get-LiveRunCheckoutKind -GitDir $kind[0] -CommonDir $kind[1]; if ($got -cne $kind[2]) { $p.Add("kind of [$($kind[0])] and [$($kind[1])] is [$got], expected [$($kind[2])]") } }
+                if ($BreakRule -eq '') {
+                    $run = Invoke-StartRun -Fixture $fixture -RepoRoot $linked
+                    foreach ($problem in @(Get-RefusalProblems -Lines $run.Lines -Code $run.Code -Reason 'worktree') + @(Get-StartNothingProblems -Fixture $fixture -Run $run)) { $p.Add("[run] $problem") }
+                }
+                $p.ToArray()
+            }
+        }
+
+        if ($BreakRule -eq '') {
+            # R3: the whole run on fake build steps and fake checks that are real child processes: the worktree is on the SHA of master, the checks run in it (their folder and their working folder), with the variable of the lock
+            # (the lock is `own`) and no __COMPAT_LAYER; a parent with __COMPAT_LAYER and GIT_DIR gets both back; after the run no lock file, the mutex is free and MS_FOREGROUND_LOCK_OWNER is as before.
+            Add-IdleCase 'start-full-run-on-fakes' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $fixture = New-StartFixture -Temp $temp -Name 'full'
+                $master = ([string](Invoke-TestGit -Repo $fixture.Repo -Arguments @('rev-parse', 'master')).Lines[0]).Trim()
+                $seams = New-StartSeams -Fixture $fixture
+                $env:__COMPAT_LAYER = 'DetectorsAppHealth'
+                $env:GIT_DIR = Join-Path $temp 'nowhere\.git'
+                try { $run = Invoke-StartRun -Fixture $fixture -Seams $seams }
+                finally { $afterCompat = $env:__COMPAT_LAYER; $afterGitDir = $env:GIT_DIR; $env:__COMPAT_LAYER = $savedCompat; $env:GIT_DIR = $savedGitDir }
+                if ($afterCompat -cne 'DetectorsAppHealth' -or $afterGitDir -cne (Join-Path $temp 'nowhere\.git')) { $p.Add("the variables of the parent after the run: __COMPAT_LAYER [$afterCompat], GIT_DIR [$afterGitDir]") }
+                if ($run.Code -ne 1) { $p.Add("exit $($run.Code), expected 1 (red); lines [$($run.Lines -join ' | ')], err [$($run.Err.Trim())]") }
+                if (@($run.Lines).Count -eq 0 -or [string]@($run.Lines)[-1] -cnotmatch '^LIVE-RUN red .+report\.json$') { $p.Add("the last line is [$(if (@($run.Lines).Count -gt 0) { @($run.Lines)[-1] })]") }
+                if ($null -eq $run.Report) { $p.Add('no report.json'); return $p.ToArray() }
+                if ([string]$run.Report.sha -cne $master) { $p.Add("report sha [$($run.Report.sha)], expected the SHA of master [$master]") }
+                $expected = [ordered]@{ 'check-fake-green#1' = 'pass'; 'check-fake-red#1' = 'fail'; 'desktop:Ns.ClassA' = 'pass'; 'desktop:check-checks-module#c-pass' = 'pass' }
+                foreach ($id in $expected.Keys) { if ($run.ById[$id] -cne $expected[$id]) { $p.Add("item $id is [$($run.ById[$id])], expected $($expected[$id])") } }
+                if ([string]$run.Report.verdict -cne 'red') { $p.Add("verdict [$($run.Report.verdict)]") }
+                $head = Invoke-TestGit -Repo $fixture.Tree -Arguments @('rev-parse', 'HEAD')
+                if ($head.ExitCode -ne 0 -or ([string]$head.Lines[0]).Trim() -cne $master) { $p.Add("HEAD of the worktree [$($head.Lines -join ',')], expected $master") }
+                if (-not (Test-Path -LiteralPath (Get-LiveRunExePath -Tree $fixture.Tree))) { $p.Add('no MediaStation.exe in the worktree') }
+                if (($run.Build -join ',') -cne 'npm-ci,npm-contracts,npm-build-page,dotnet-publish') { $p.Add("steps of the build [$($run.Build -join ',')]") }
+                $build = @(Get-StartEvents $run 'build')
+                if ($build.Count -ne 1 -or $build[0].ok -ne $true -or [string]$build[0].sha -cne $master -or @($build[0].steps).Count -ne 4 -or [string]$build[0].tree -cne $fixture.Tree -or (Get-FakeEventNames $build[0]) -cne 'ts,runId,event,ok,sha,tree,steps,error,startedAt,endedAt') { $p.Add("the build event: $($build | ConvertTo-Json -Compress -Depth 6)") }
+                else {
+                    foreach ($step in @($build[0].steps)) { if ((@($step.PSObject.Properties.Name) -join ',') -cne 'name,exitCode,seconds,timedOut,error' -or $step.exitCode -ne 0 -or $step.timedOut -ne $false) { $p.Add("a step of the build event: $($step | ConvertTo-Json -Compress)") } }
+                }
+                $sequence = @($run.Events | ForEach-Object { $_.event } | Where-Object { @('lock', 'build', 'invocation', 'gateMutex') -ccontains $_ }) -join ','
+                if ($sequence -cne 'lock,build,gateMutex,invocation,invocation,gateMutex,invocation,invocation,lock') { $p.Add("the order of the events is [$sequence]") }
+                $after = @(Get-StartEvents $run 'idleVerdict' | Where-Object { $null -ne $_.PSObject.Properties['after'] })
+                if ($after.Count -ne 1 -or $after[0].after -cne 'build' -or $after[0].phase -cne 'between-items' -or $after[0].idle -ne $true) { $p.Add("the decision after the build: $($after | ConvertTo-Json -Compress)") }
+                $greenEvent = @(Get-StartEvents $run 'invocation' | Where-Object { $_.key -ceq 'tools/check-fake-green.ps1' })
+                if ($greenEvent.Count -ne 1) { $p.Add('no invocation event of the green check') }
+                else {
+                    $lines = @($greenEvent[0].lines | ForEach-Object { [string]$_ })
+                    $root = @($lines | Where-Object { $_ -clike 'ROOT *' })
+                    $cwd = @($lines | Where-Object { $_ -clike 'CWD *' })
+                    if ($root.Count -ne 1 -or $root[0].Substring(5) -ine (Join-Path $fixture.Tree 'tools')) { $p.Add("the check ran in [$($root -join ',')], expected the worktree [$($fixture.Tree)\tools]") }
+                    if ($cwd.Count -ne 1 -or $cwd[0].Substring(4).TrimEnd('\') -ine $fixture.Tree) { $p.Add("the working folder of the check is [$($cwd -join ',')], expected $($fixture.Tree)") }
+                    if ($lines -cnotcontains "OWNER $PID" -or $lines -cnotcontains 'LOCK own' -or $lines -cnotcontains 'COMPAT ') { $p.Add("the check saw [$($lines -join ' | ')]; expected OWNER $PID, LOCK own and no __COMPAT_LAYER") }
+                }
+                if (Test-Path -LiteralPath $fixture.LockPath) { $p.Add('the lock file is still there after the run') }
+                if ((Get-LiveRunMutexProbe -Name $seams.GateMutexName) -cne 'free') { $p.Add('the gate mutex is not free after the run') }
+                if ($null -ne $env:MS_FOREGROUND_LOCK_OWNER) { $p.Add("MS_FOREGROUND_LOCK_OWNER is [$env:MS_FOREGROUND_LOCK_OWNER] after the run") }
+                if (@($run.L5Calls).Count -ne 2) { $p.Add("L5 calls: $(@($run.L5Calls).Count)") }
+                if (@(Get-ChildItem -LiteralPath $fixture.ReportRoot -Directory | Where-Object { $_.Name -ceq 'tree' }).Count -ne 1) { $p.Add('the folder `tree` is not in the report folder') }
+                $p.ToArray()
+            }
+
+            # R3: a second run after a new commit of master: HEAD of the tree is the new SHA, the rubbish (an untracked file, an ignored folder, a changed tracked file) is gone; a tree whose folder was deleted (still registered) is made again.
+            Add-IdleCase 'start-existing-tree-is-put-on-the-new-sha' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $fixture = New-StartFixture -Temp $temp -Name 'again'
+                $first = Invoke-StartRun -Fixture $fixture
+                if ($first.Code -ne 1) { $p.Add("the first run: exit $($first.Code), lines [$($first.Lines -join ' | ')], err [$($first.Err.Trim())]"); return $p.ToArray() }
+                [System.IO.File]::WriteAllText((Join-Path $fixture.Repo 'tools\tracked.txt'), "second`n")
+                foreach ($arguments in @(@('add', '-A'), @('commit', '-m', 'second'))) { [void](Invoke-TestGit -Repo $fixture.Repo -Arguments $arguments) }
+                $second = ([string](Invoke-TestGit -Repo $fixture.Repo -Arguments @('rev-parse', 'master')).Lines[0]).Trim()
+                [void][System.IO.Directory]::CreateDirectory((Join-Path $fixture.Tree 'web\node_modules'))
+                [System.IO.File]::WriteAllText((Join-Path $fixture.Tree 'web\node_modules\x'), 'junk')
+                [System.IO.File]::WriteAllText((Join-Path $fixture.Tree 'tools\tracked.txt'), "changed in the tree`n")
+                Remove-Item -LiteralPath $fixture.BuildLog -Force -ErrorAction SilentlyContinue
+                $run = Invoke-StartRun -Fixture $fixture
+                $head = ([string](Invoke-TestGit -Repo $fixture.Tree -Arguments @('rev-parse', 'HEAD')).Lines[0]).Trim()
+                if ($run.Code -ne 1 -or [string]$run.Report.sha -cne $second -or $head -cne $second) { $p.Add("the second run: exit $($run.Code), report sha [$($run.Report.sha)], HEAD of the tree [$head], expected $second") }
+                if (Test-Path -LiteralPath (Join-Path $fixture.Tree 'web\node_modules\x')) { $p.Add('the rubbish web\node_modules\x is still in the tree') }
+                if ((Get-Content -LiteralPath (Join-Path $fixture.Tree 'tools\tracked.txt') -Raw).Trim() -cne 'second') { $p.Add('the changed tracked file was not put back') }
+                # A deleted folder of a registered worktree.
+                Remove-Item -LiteralPath $fixture.Tree -Recurse -Force
+                $third = Invoke-StartRun -Fixture $fixture
+                $head = ([string](Invoke-TestGit -Repo $fixture.Tree -Arguments @('rev-parse', 'HEAD')).Lines[0]).Trim()
+                if ($third.Code -ne 1 -or $head -cne $second) { $p.Add("the run after the folder was deleted: exit $($third.Code), HEAD [$head], lines [$($third.Lines -join ' | ')], err [$($third.Err.Trim())]") }
+                $p.ToArray()
+            }
+
+            # R3: a folder of the tree that is not a worktree of the repository is not touched: `no-build` for every item.
+            Add-IdleCase 'start-foreign-tree-folder-is-no-build' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $fixture = New-StartFixture -Temp $temp -Name 'foreign'
+                [void][System.IO.Directory]::CreateDirectory($fixture.Tree)
+                [System.IO.File]::WriteAllText((Join-Path $fixture.Tree 'keep.txt'), 'mine')
+                $run = Invoke-StartRun -Fixture $fixture
+                if ($run.Code -ne 2) { $p.Add("exit $($run.Code), expected 2; lines [$($run.Lines -join ' | ')], err [$($run.Err.Trim())]") }
+                foreach ($id in @('check-fake-green#1', 'check-fake-red#1', 'desktop:Ns.ClassA', 'desktop:check-checks-module#c-pass')) { if ($run.ById[$id] -cne 'could-not-run no-build') { $p.Add("item $id is [$($run.ById[$id])], expected could-not-run no-build") } }
+                if ((Get-Content -LiteralPath (Join-Path $fixture.Tree 'keep.txt') -Raw) -cne 'mine' -or @(Get-ChildItem -LiteralPath $fixture.Tree -Force).Count -ne 1) { $p.Add('the foreign folder was changed') }
+                if (Test-Path -LiteralPath $fixture.BuildLog) { $p.Add('a step of the build was called') }
+                $build = @(Get-StartEvents $run 'build')
+                if ($build.Count -ne 1 -or $build[0].ok -ne $false -or [string]$build[0].error -cnotlike '*is not touched*' -and [string]$build[0].error -cnotlike '*not a worktree*' -and [string]$build[0].error -cnotlike '*not touched*') { $p.Add("the build event: $($build | ConvertTo-Json -Compress -Depth 5)") }
+                $p.ToArray()
+            }
+        }
+
+        # R3: a step of the build that fails stops the build: the next steps are not called, the run stops with `no-build` (the event `build` with ok false, the event `stop` with phase build), every item is `could-not-run no-build`,
+        # no check and no L5 call starts, the lock goes back. With -BreakRule build-stop the build goes on past the step that failed.
+        if (Test-StartCaseWanted 'start-build-step-fails-stops') {
+            Add-IdleCase 'start-build-step-fails-stops' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $fixture = New-StartFixture -Temp $temp -Name 'build-fails'
+                $runner = New-LiveRunFakeStepRunner -Spec @{ 'npm-ci' = @{ exit = 1; lines = @('npm ERR! network') } } -Log $fixture.BuildLog
+                $run = Invoke-StartRun -Fixture $fixture -StepRunner $runner
+                if ($run.Code -ne 2) { $p.Add("exit $($run.Code), expected 2; lines [$($run.Lines -join ' | ')], err [$($run.Err.Trim())]") }
+                if (($run.Build -join ',') -cne 'npm-ci') { $p.Add("steps called [$($run.Build -join ',')], expected only npm-ci") }
+                $build = @(Get-StartEvents $run 'build')
+                if ($build.Count -ne 1 -or $build[0].ok -ne $false -or @($build[0].steps).Count -ne 1 -or $build[0].steps[0].exitCode -ne 1 -or [string]$build[0].error -cnotlike '*npm-ci*exit code 1*') { $p.Add("the build event: $($build | ConvertTo-Json -Compress -Depth 5)") }
+                $stop = @(Get-StartEvents $run 'stop')
+                if ($stop.Count -ne 1 -or $stop[0].phase -cne 'build' -or $stop[0].reason -cne 'no-build') { $p.Add("the stop event: $($stop | ConvertTo-Json -Compress -Depth 5)") }
+                foreach ($id in @('check-fake-green#1', 'check-fake-red#1', 'desktop:Ns.ClassA', 'desktop:check-checks-module#c-pass')) { if ($run.ById[$id] -cne 'could-not-run no-build') { $p.Add("item $id is [$($run.ById[$id])], expected could-not-run no-build") } }
+                if (@(Get-StartEvents $run 'invocation').Count -ne 0 -or @($run.L5Calls).Count -ne 0) { $p.Add('a check or an L5 call started') }
+                $item = @($run.Report.items | Where-Object { $_.id -ceq 'check-fake-green#1' })
+                if ($item.Count -ne 1 -or [string]$item[0].evidence -cnotlike '*the tree of the run was not built*npm-ci*') { $p.Add("evidence [$(if ($item.Count -gt 0) { $item[0].evidence })]") }
+                if (Test-Path -LiteralPath $fixture.LockPath) { $p.Add('the lock file is still there') }
+                $lock = @(Get-StartEvents $run 'lock')
+                if (($lock | ForEach-Object { "$($_.action):$($_.ok)" }) -join ',' -cne 'acquire:True,release:True') { $p.Add("lock events [$(($lock | ForEach-Object { "$($_.action):$($_.ok)" }) -join ',')]") }
+                $p.ToArray()
+            }
+        }
+
+        if ($BreakRule -eq '') {
+            # R3: a publish that gives exit 0 and no MediaStation.exe is no build; a step that passes its time limit is no build either.
+            Add-IdleCase 'start-publish-without-exe-is-no-build' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $fixture = New-StartFixture -Temp $temp -Name 'no-exe'
+                $runner = New-LiveRunFakeStepRunner -Spec @{ 'dotnet-publish' = @{ exit = 0 } } -Log $fixture.BuildLog
+                $run = Invoke-StartRun -Fixture $fixture -StepRunner $runner
+                if ($run.Code -ne 2) { $p.Add("exit $($run.Code), expected 2") }
+                if (($run.Build -join ',') -cne 'npm-ci,npm-contracts,npm-build-page,dotnet-publish') { $p.Add("steps called [$($run.Build -join ',')]") }
+                $build = @(Get-StartEvents $run 'build')
+                if ($build.Count -ne 1 -or $build[0].ok -ne $false -or [string]$build[0].error -cnotlike '*MediaStation.exe*') { $p.Add("the build event: $($build | ConvertTo-Json -Compress -Depth 5)") }
+                foreach ($id in @('check-fake-green#1', 'desktop:Ns.ClassA')) { if ($run.ById[$id] -cne 'could-not-run no-build') { $p.Add("item $id is [$($run.ById[$id])], expected could-not-run no-build") } }
+                if (@(Get-StartEvents $run 'invocation').Count -ne 0) { $p.Add('a check started') }
+                $p.ToArray()
+            }
+
+            # R4: the user came back while the worktree was built: the decision after the build (`after` = build) is busy, the run stops between invocations, no check and no L5 call starts, the lock goes back.
+            Add-IdleCase 'start-user-returned-during-build' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $fixture = New-StartFixture -Temp $temp -Name 'returned'
+                $seams = New-StartSeams -Fixture $fixture -Extra @{ afterBuild = @{ InputIdleS = 5 } }
+                $run = Invoke-StartRun -Fixture $fixture -Seams $seams
+                if ($run.Code -ne 2) { $p.Add("exit $($run.Code), expected 2; lines [$($run.Lines -join ' | ')], err [$($run.Err.Trim())]") }
+                $after = @(Get-StartEvents $run 'idleVerdict' | Where-Object { $null -ne $_.PSObject.Properties['after'] })
+                if ($after.Count -ne 1 -or $after[0].after -cne 'build' -or $after[0].idle -ne $false -or $after[0].reason -cne 'busy' -or $after[0].thresholdS -le 0) { $p.Add("the decision after the build: $($after | ConvertTo-Json -Compress -Depth 5)") }
+                $stop = @(Get-StartEvents $run 'stop')
+                if ($stop.Count -ne 1 -or $stop[0].phase -cne 'between-items' -or $stop[0].reason -cne 'busy') { $p.Add("the stop event: $($stop | ConvertTo-Json -Compress -Depth 5)") }
+                if (@(Get-StartEvents $run 'invocation').Count -ne 0 -or @($run.L5Calls).Count -ne 0) { $p.Add('a check or an L5 call started') }
+                foreach ($id in @('check-fake-green#1', 'desktop:Ns.ClassA')) { if ($run.ById[$id] -cne 'could-not-run busy') { $p.Add("item $id is [$($run.ById[$id])], expected could-not-run busy") } }
+                if (Test-Path -LiteralPath $fixture.LockPath) { $p.Add('the lock file is still there') }
+                $p.ToArray()
+            }
+
+            # R3: a failure after the build (the clock throws during the first L5 call) gives back the lock, the gate mutex and the variable; the last line is `LIVE-RUN could-not-run none`.
+            Add-IdleCase 'start-exception-after-build-gives-everything-back' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $fixture = New-StartFixture -Temp $temp -Name 'exception'
+                $seams = New-StartSeams -Fixture $fixture
+                $script:StartClockThrows = $false
+                try {
+                    $run = Invoke-StartRun -Fixture $fixture -Seams $seams -Clock { if ($script:StartClockThrows) { throw 'the fake clock failed' } } -OnL5Call { param($Invocation) $script:StartClockThrows = $true }
+                }
+                finally { $script:StartClockThrows = $false }
+                if ($run.Code -ne 2 -or @($run.Lines).Count -eq 0 -or [string]@($run.Lines)[-1] -cne 'LIVE-RUN could-not-run none') { $p.Add("exit $($run.Code), last line [$(if (@($run.Lines).Count -gt 0) { @($run.Lines)[-1] })]") }
+                if ($run.Err -cnotlike '*the fake clock failed*') { $p.Add("the error stream says [$($run.Err.Trim())]") }
+                if (Test-Path -LiteralPath $fixture.LockPath) { $p.Add('the lock file is still there') }
+                if ((Get-LiveRunMutexProbe -Name $seams.GateMutexName) -cne 'free') { $p.Add('the gate mutex is not free') }
+                if ($null -ne $env:MS_FOREGROUND_LOCK_OWNER) { $p.Add("MS_FOREGROUND_LOCK_OWNER is [$env:MS_FOREGROUND_LOCK_OWNER]") }
+                if (@($run.Build).Count -ne 4) { $p.Add("the build ran $(@($run.Build).Count) steps, expected 4 (the failure comes after it)") }
+                $p.ToArray()
+            }
+
+            # R3: with no config in the seams, the idle config is the section of this machine in the config of the commit (`git show`, a temp file, Read-IdleMachineConfig); a commit with no section for it
+            # gives `busy` (the reason `config`) and nothing starts.
+            Add-IdleCase 'start-reads-the-idle-config-of-the-commit' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $withSection = '{ "schemaVersion": 1, "extraArguments": [], "machines": { "' + $env:COMPUTERNAME + '": { "inputIdleMinutes": 30, "process": "list", "processes": [ "MediaStation" ], "streamHost": null } } }'
+                $fixture = New-StartFixture -Temp $temp -Name 'config-section' -ConfigJson $withSection
+                $seams = New-StartSeams -Fixture $fixture
+                [void]$seams.Remove('IdleConfig')
+                $run = Invoke-StartRun -Fixture $fixture -Seams $seams
+                if ($run.Code -ne 1 -or $run.ById['check-fake-green#1'] -cne 'pass') { $p.Add("with a section: exit $($run.Code), green check [$($run.ById['check-fake-green#1'])], lines [$($run.Lines -join ' | ')], err [$($run.Err.Trim())]") }
+                $other = '{ "schemaVersion": 1, "extraArguments": [], "machines": { "NO-SUCH-MACHINE-X": { "inputIdleMinutes": 30, "process": "list", "processes": [ "MediaStation" ], "streamHost": null } } }'
+                $fixtureOther = New-StartFixture -Temp $temp -Name 'config-no-section' -ConfigJson $other
+                $seamsOther = New-StartSeams -Fixture $fixtureOther
+                [void]$seamsOther.Remove('IdleConfig')
+                $runOther = Invoke-StartRun -Fixture $fixtureOther -Seams $seamsOther
+                if ($runOther.Code -ne 2) { $p.Add("with no section for this machine: exit $($runOther.Code), expected 2; lines [$($runOther.Lines -join ' | ')]") }
+                if (Test-Path -LiteralPath $fixtureOther.BuildLog) { $p.Add('with no section the build started') }
+                if (Test-Path -LiteralPath $fixtureOther.Tree) { $p.Add('with no section the worktree was made') }
+                if (@($runOther.L5Calls).Count -ne 0) { $p.Add('with no section an L5 call was made') }
+                $p.ToArray()
+            }
+            # R3: no `GIT_*` variable of the process reaches git, and no __COMPAT_LAYER reaches a call of the runner; both are put back.
+            Add-IdleCase 'start-git-and-compat-environment' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $fixture = New-StartFixture -Temp $temp -Name 'environment'
+                $expected = ([string](Invoke-TestGit -Repo $fixture.Repo -Arguments @('rev-parse', 'HEAD')).Lines[0]).Trim()
+                $saved = @{ GIT_DIR = $env:GIT_DIR; GIT_WORK_TREE = $env:GIT_WORK_TREE; GIT_INDEX_FILE = $env:GIT_INDEX_FILE }
+                $env:GIT_DIR = Join-Path $temp 'nowhere\.git'
+                $env:GIT_WORK_TREE = Join-Path $temp 'nowhere'
+                $env:GIT_INDEX_FILE = Join-Path $temp 'nowhere\index'
+                $env:__COMPAT_LAYER = 'DetectorsAppHealth'
+                try {
+                    $answer = Invoke-LiveRunGit -Arguments @('-C', $fixture.Repo, 'rev-parse', 'HEAD')
+                    if ($answer.ExitCode -ne 0 -or [string]@($answer.Lines)[0] -cne $expected) { $p.Add("git with GIT_DIR set: exit $($answer.ExitCode), lines [$($answer.Lines -join ',')], errors [$($answer.Errors -join ',')]") }
+                    if ($env:GIT_DIR -cne (Join-Path $temp 'nowhere\.git') -or $env:GIT_WORK_TREE -cne (Join-Path $temp 'nowhere') -or $env:GIT_INDEX_FILE -cne (Join-Path $temp 'nowhere\index')) { $p.Add('a GIT_* variable was not put back') }
+                    $script = Write-StartScript -Folder $temp -Kind 'echo'
+                    $hostPath = (Get-Process -Id $PID).Path
+                    $result = Invoke-LiveRunProcess -Path $hostPath -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $script) -WorkingDirectory $temp -TimeoutMinutes 2
+                    if (@($result.Lines) -cnotcontains 'COMPAT []') { $p.Add("the child saw [$((@($result.Lines | Where-Object { $_ -clike 'COMPAT*' })) -join ',')], expected COMPAT []") }
+                    if ($env:__COMPAT_LAYER -cne 'DetectorsAppHealth') { $p.Add('__COMPAT_LAYER was not put back') }
+                }
+                finally {
+                    $env:__COMPAT_LAYER = $savedCompat
+                    foreach ($name in $saved.Keys) { if ($null -ne $saved[$name]) { [Environment]::SetEnvironmentVariable($name, [string]$saved[$name]) } else { Remove-Item -LiteralPath "Env:\$name" -ErrorAction SilentlyContinue } }
+                }
+                $p.ToArray()
+            }
+
+            # The command line of a call, quoted by the rule of the C run time, and the lines, the exit code and the working folder of a call.
+            Add-IdleCase 'process-runner-command-line-and-lines' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $table = @(@('plain', 'plain'), @('a b', '"a b"'), @('', '""'), @('q"x', '"q\"x"'), @('dir with space\', '"dir with space\\"'), @('a\"b', '"a\\\"b"'), @('c:\x\y', 'c:\x\y'))
+                foreach ($row in $table) { $got = ConvertTo-LiveRunCommandLine -Arguments @($row[0]); if ($got -cne $row[1]) { $p.Add("[$($row[0])] is quoted as [$got], expected [$($row[1])]") } }
+                if ((ConvertTo-LiveRunCommandLine -Arguments @('a', 'b c')) -cne 'a "b c"') { $p.Add('two arguments are not joined by a space') }
+                $script = Write-StartScript -Folder $temp -Kind 'echo'
+                $values = @('one', 'two words', 'quote"inside', 'ends with slash\')
+                $hostPath = (Get-Process -Id $PID).Path
+                $result = Invoke-LiveRunProcess -Path $hostPath -Arguments (@('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $script) + $values) -WorkingDirectory $temp -TimeoutMinutes 2
+                $args = @($result.Lines | Where-Object { $_ -clike 'ARG <*' })
+                $expectedArgs = @($values | ForEach-Object { "ARG <$_>" })
+                if (($args -join '|') -cne ($expectedArgs -join '|')) { $p.Add("the child got [$($args -join '|')], expected [$($expectedArgs -join '|')]") }
+                if ($result.ExitCode -ne 3 -or $result.TimedOut -or $result.Stopped) { $p.Add("exit $($result.ExitCode), timed out $($result.TimedOut), stopped $($result.Stopped); expected 3, no stop") }
+                if (@($result.Lines) -cnotcontains 'err-line') { $p.Add('the line of stderr is missing') }
+                $cwd = @($result.Lines | Where-Object { $_ -clike 'CWD *' })
+                if ($cwd.Count -ne 1 -or $cwd[0].Substring(4).TrimEnd('\') -ine $temp.TrimEnd('\')) { $p.Add("the working folder is [$($cwd -join ',')], expected $temp") }
+                if (@($result.Lines | Where-Object { $_ -clike 'live-run:*' }).Count -ne 0) { $p.Add('a call that ended by itself has a live-run line') }
+                $missing = Invoke-LiveRunProcess -Path (Join-Path $temp 'no-such-program.exe') -Arguments @() -TimeoutMinutes 1
+                if ($missing.ExitCode -ne -1 -or @($missing.Lines).Count -ne 1 -or $missing.Lines[0] -cnotlike 'live-run: the process could not be started*') { $p.Add("a program that cannot be started: exit $($missing.ExitCode), lines [$($missing.Lines -join ' | ')]") }
+                $p.ToArray()
+            }
+        }
+
+        # DW-513 and AD-21 step 7: a call that passes its time limit is stopped with its whole process tree (the grandchild is gone), the lines that it had come back with a `live-run:` line and no STEP line.
+        # With -BreakRule call-limit the limit is ignored and the call runs to its end.
+        if (Test-StartCaseWanted 'process-runner-call-limit') {
+            Add-IdleCase 'process-runner-call-limit' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $folder = Join-Path $temp 'limit'
+                [void](New-Item -ItemType Directory -Path $folder -Force)
+                $script = Write-StartScript -Folder $folder -Kind 'slow'
+                $pidFile = Join-Path $folder 'grandchild.pid'
+                $saved = $env:LIVE_RUN_FAKE_PIDFILE
+                $env:LIVE_RUN_FAKE_PIDFILE = $pidFile
+                $watch = [System.Diagnostics.Stopwatch]::StartNew()
+                try {
+                    $hostPath = (Get-Process -Id $PID).Path
+                    $result = Invoke-LiveRunProcess -Path $hostPath -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $script) -WorkingDirectory $folder -TimeoutMinutes 0.15
+                    $gone = Test-ProcessGone -PidFile $pidFile
+                }
+                finally { $env:LIVE_RUN_FAKE_PIDFILE = $saved }
+                if (-not $result.TimedOut) { $p.Add("the call did not time out ($([int]$watch.Elapsed.TotalSeconds) s)") }
+                $notes = @($result.Lines | Where-Object { $_ -clike 'live-run:*time limit*' })
+                if ($notes.Count -ne 1 -or $notes[0] -cnotlike 'live-run: the call passed its time limit of 0.15 min; its process tree was stopped') { $p.Add("lines [$($result.Lines -join ' | ')], expected one time limit line") }
+                if (@($result.Lines | Where-Object { $_ -clike 'STEP *' }).Count -ne 1 -or $result.Lines[-1] -cnotlike 'live-run:*') { $p.Add('the lines the call had before the stop, then the live-run line, are expected') }
+                if ($gone -ne $true) { $p.Add("the grandchild of the call is still running ($gone)") }
+                if ($watch.Elapsed.TotalSeconds -gt 25) { $p.Add("the call took $([int]$watch.Elapsed.TotalSeconds) s, expected a stop at 9 s") }
+                $p.ToArray()
+            }
+        }
+
+        # R4: real input of a person in the middle of a call stops the whole process tree before its end, and the pipeline then judges the invocation `could-not-run user-returned`. With -BreakRule input-stop
+        # the watch is not asked and the call runs to its end (its lines have no `live-run: real input` line).
+        if (Test-StartCaseWanted 'process-runner-input-stop') {
+            Add-IdleCase 'process-runner-input-stop' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $folder = Join-Path $temp 'input'
+                [void](New-Item -ItemType Directory -Path (Join-Path $folder 'tools') -Force)
+                $script = Write-StartScript -Folder (Join-Path $folder 'tools') -Kind 'slow'
+                Move-Item -LiteralPath $script -Destination (Join-Path $folder 'tools\check-fake-slow.ps1') -Force
+                $pidFile = Join-Path $folder 'grandchild.pid'
+                $marker = Join-Path $folder 'input.marker'
+                $script:StartInputMarker = $marker
+                $watch = @{
+                    Start = { param([string]$Key) }
+                    Stop = { param([string]$Key) if (Test-Path -LiteralPath $script:StartInputMarker) { return @(ConvertTo-LiveRunInputEvent -Kind 'keyboard' -Flags 0) } return @() }
+                    Peek = { param([string]$Key) if (Test-Path -LiteralPath $script:StartInputMarker) { return @(ConvertTo-LiveRunInputEvent -Kind 'keyboard' -Flags 0) } return @() }
+                }
+                $seams = New-LiveRunFakeSeams
+                $seams['InputWatch'] = $watch
+                $seams['Lock'] = $null
+                $items = @(New-FakeItem 'check-fake-slow#1' -Run 'tools/check-fake-slow.ps1')
+                $map = Join-Path $folder 'map.json'
+                [System.IO.File]::WriteAllText($map, ([ordered]@{ schemaVersion = 1; items = @($items) } | ConvertTo-Json -Depth 8))
+                $savedPid = $env:LIVE_RUN_FAKE_PIDFILE
+                $savedMarker = $env:LIVE_RUN_FAKE_MARKER
+                $env:LIVE_RUN_FAKE_PIDFILE = $pidFile
+                $env:LIVE_RUN_FAKE_MARKER = $marker
+                $machine = [pscustomobject]@{ computerName = 'FAKE-PC'; board = 'FAKE-BOARD'; model = 'FAKE-MODEL' }
+                $timer = [System.Diagnostics.Stopwatch]::StartNew()
+                $savedConsoleError = [Console]::Error
+                $caught = New-Object System.IO.StringWriter
+                [Console]::SetError($caught)
+                try {
+                    $invoker = New-LiveRunCheckInvoker -WorkingDirectory $folder -TimeoutMinutes 5 -InputWatch $watch
+                    $out = @(Invoke-LiveRunPipeline -Items $items -ExtraArguments @() -Root $folder -ReportRoot (Join-Path $folder 'reports') -Trigger 'epic' -Scope 'epic-fake' -Invoker $invoker -Machine $machine -Sha $null @seams 6>&1)
+                    $gone = Test-ProcessGone -PidFile $pidFile
+                }
+                finally { [Console]::SetError($savedConsoleError); $env:LIVE_RUN_FAKE_PIDFILE = $savedPid; $env:LIVE_RUN_FAKE_MARKER = $savedMarker }
+                $lines = @($out | Where-Object { $_ -isnot [int] } | ForEach-Object { [string]$_ })
+                $code = @($out | Where-Object { $_ -is [int] })
+                $runDir = @(Get-ChildItem -LiteralPath (Join-Path $folder 'reports') -Directory)
+                if ($code.Count -ne 1 -or $code[0] -ne 2) { $p.Add("exit [$($code -join ',')], expected 2; lines [$($lines -join ' | ')], err [$($caught.ToString().Trim())]") }
+                if ($runDir.Count -ne 1) { $p.Add("run folders: $($runDir.Count)"); return $p.ToArray() }
+                $report = Get-Content -LiteralPath (Join-Path $runDir[0].FullName 'report.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+                $item = @($report.items | Where-Object { $_.id -ceq 'check-fake-slow#1' })
+                if ($item.Count -ne 1 -or $item[0].result -cne 'could-not-run' -or $item[0].reason -cne 'user-returned') { $p.Add("the item: $($item | ConvertTo-Json -Compress)") }
+                $events = @([System.IO.File]::ReadAllLines((Join-Path $runDir[0].FullName 'run.jsonl')) | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.event -ceq 'invocation' })
+                if ($events.Count -ne 1 -or @($events[0].lines | Where-Object { [string]$_ -ceq 'live-run: real input during the call; its process tree was stopped' }).Count -ne 1 -or @($events[0].lines | Where-Object { [string]$_ -ceq 'STEP 1 PASS' }).Count -ne 1) { $p.Add("the invocation event: $($events | ConvertTo-Json -Compress -Depth 5)") }
+                if ($gone -ne $true) { $p.Add("the grandchild of the call is still running ($gone)") }
+                if ($timer.Elapsed.TotalSeconds -gt 19) { $p.Add("the run took $([int]$timer.Elapsed.TotalSeconds) s, expected a stop long before the 20 s of the check") }
+                $p.ToArray()
+            }
+        }
+
+        if ($BreakRule -eq '') {
+            # DW-518: the wait for the gate mutex goes in slices of at most 1 s up to the limit (the script can be stopped meanwhile), with the same result: not taken past the limit, or taken from a holder that gives it back.
+            Add-IdleCase 'gate-mutex-wait-in-slices' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $holder = $null
+                $name = 'Local\MediaStation.Gate.LiveRunTest.' + [Guid]::NewGuid().ToString('N')
+                try {
+                    $holder = Start-LiveRunMutexHolder -Name $name -HoldSeconds 60 -Release $true -Folder $temp
+                    if (-not $holder.Signaled) { $p.Add('the holder did not take the mutex'); return $p.ToArray() }
+                    $held = Enter-LiveRunGateMutex -Name $name -WaitMinutes 0.05
+                    try { if ($held.Held -or -not $held.Waited -or $held.Slices -lt 3 -or $held.WaitedS -lt 2.5 -or $held.WaitedS -gt 20) { $p.Add("held mutex: Held $($held.Held), Waited $($held.Waited), Slices $($held.Slices), WaitedS $($held.WaitedS); expected a wait of about 3 s in at least 3 slices") } }
+                    finally { [void](Exit-LiveRunGateMutex -Handle $held) }
+                }
+                finally { Stop-LiveRunMutexHolder $holder }
+                $holder2 = $null
+                $name2 = 'Local\MediaStation.Gate.LiveRunTest.' + [Guid]::NewGuid().ToString('N')
+                try {
+                    $holder2 = Start-LiveRunMutexHolder -Name $name2 -HoldSeconds 3 -Release $true -Folder $temp
+                    if (-not $holder2.Signaled) { $p.Add('the second holder did not take the mutex'); return $p.ToArray() }
+                    $taken = Enter-LiveRunGateMutex -Name $name2 -WaitMinutes 0.5
+                    try { if (-not $taken.Held -or -not $taken.Waited -or $taken.Slices -lt 1) { $p.Add("mutex given back in the wait: Held $($taken.Held), Waited $($taken.Waited), Slices $($taken.Slices)") } }
+                    finally { [void](Exit-LiveRunGateMutex -Handle $taken) }
+                }
+                finally { Stop-LiveRunMutexHolder $holder2 }
+                $free = Enter-LiveRunGateMutex -Name ('Local\MediaStation.Gate.LiveRunTest.' + [Guid]::NewGuid().ToString('N')) -WaitMinutes 0.05
+                try { if (-not $free.Held -or $free.Waited -or $free.Slices -ne 0) { $p.Add("a free mutex: Held $($free.Held), Waited $($free.Waited), Slices $($free.Slices)") } }
+                finally { [void](Exit-LiveRunGateMutex -Handle $free) }
+                $p.ToArray()
+            }
+
+            # DW-519: the wait rule of the live run is the one of the gate: both functions, read from their syntax trees, have `WaitOne(0)` and a `WaitOne` of a limit, each in a `try` with a catch of AbandonedMutexException,
+            # and the line `waiting for {0}: `. A function that breaks the rule has problems.
+            Add-IdleCase 'gate-mutex-rule-is-the-gate-one' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $gate = Get-LiveRunFunctionAst -Path (Join-Path $PSScriptRoot 'run-gates.ps1') -Name 'Get-GateMutex'
+                $copy = Get-LiveRunFunctionAst -Path (Join-Path $PSScriptRoot 'live-run\mutex.ps1') -Name 'Enter-LiveRunGateMutex'
+                if ($null -eq $gate -or $null -eq $copy) { $p.Add("functions found: gate $($null -ne $gate), live run $($null -ne $copy)"); return $p.ToArray() }
+                foreach ($problem in @(Get-LiveRunMutexRuleProblems -Ast $gate)) { $p.Add("Get-GateMutex: $problem") }
+                foreach ($problem in @(Get-LiveRunMutexRuleProblems -Ast $copy)) { $p.Add("Enter-LiveRunGateMutex: $problem") }
+                $parse = {
+                    param([string]$Text)
+                    $tokens = $null
+                    $errors = $null
+                    $tree = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errors)
+                    return $tree.Find({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+                }
+                $good = 'function F { param($n) try { $h = $m.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $h = $true }; if (-not $h) { Write-Host (''waiting for {0}: x'' -f $n); try { $h = $m.WaitOne(5) } catch [System.Threading.AbandonedMutexException] { $h = $true } } }'
+                if (@(Get-LiveRunMutexRuleProblems -Ast (& $parse $good)).Count -ne 0) { $p.Add("a function that follows the rule has problems: $((Get-LiveRunMutexRuleProblems -Ast (& $parse $good)) -join '; ')") }
+                $bad = [ordered]@{
+                    'no try'            = 'function F { param($n) $h = $m.WaitOne(0); if (-not $h) { Write-Host (''waiting for {0}: x'' -f $n); $h = $m.WaitOne(5) } }'
+                    'no catch'          = 'function F { param($n) try { $h = $m.WaitOne(0) } finally { }; if (-not $h) { Write-Host (''waiting for {0}: x'' -f $n); try { $h = $m.WaitOne(5) } catch [System.Threading.AbandonedMutexException] { $h = $true } } }'
+                    'limit unguarded'   = 'function F { param($n) try { $h = $m.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $h = $true }; Write-Host (''waiting for {0}: x'' -f $n); $h = $m.WaitOne(5) }'
+                    'no first try'      = 'function F { param($n) Write-Host (''waiting for {0}: x'' -f $n); try { $h = $m.WaitOne(5) } catch [System.Threading.AbandonedMutexException] { $h = $true } }'
+                    'no limit'          = 'function F { param($n) try { $h = $m.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $h = $true }; Write-Host (''waiting for {0}: x'' -f $n) }'
+                    'no waiting line'   = 'function F { param($n) try { $h = $m.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $h = $true }; try { $h = $m.WaitOne(5) } catch [System.Threading.AbandonedMutexException] { $h = $true } }'
+                }
+                foreach ($name in $bad.Keys) { if (@(Get-LiveRunMutexRuleProblems -Ast (& $parse $bad[$name])).Count -eq 0) { $p.Add("a function with [$name] has no problem") } }
+                if (@(Get-LiveRunMutexRuleProblems -Ast $null).Count -eq 0) { $p.Add('no function has no problem') }
+                $p.ToArray()
+            }
+
+            # The steps of the build and the paths of a real run (pure): the order, the folders, the commands; `contracts` and `build:page` are scripts of web/package.json.
+            Add-IdleCase 'start-build-steps-and-real-paths' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $tree = 'C:\x\live-runs\tree'
+                $steps = @(Get-LiveRunBuildSteps -Tree $tree -ComSpec 'C:\Windows\System32\cmd.exe' -Dotnet 'dotnet')
+                $summary = @($steps | ForEach-Object { "$($_.Name)|$($_.Path)|$($_.Arguments -join ' ')|$($_.WorkingDirectory)" })
+                $expected = @('npm-ci|C:\Windows\System32\cmd.exe|/d /c npm ci|C:\x\live-runs\tree\web', 'npm-contracts|C:\Windows\System32\cmd.exe|/d /c npm run contracts|C:\x\live-runs\tree\web',
+                    'npm-build-page|C:\Windows\System32\cmd.exe|/d /c npm run build:page|C:\x\live-runs\tree\web', 'dotnet-publish|dotnet|publish src/MediaStation.App -c Release -r win-x64 --self-contained|C:\x\live-runs\tree')
+                if (($summary -join "`n") -cne ($expected -join "`n")) { $p.Add("steps [$($summary -join ' ; ')]") }
+                $package = Get-Content -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) 'web\package.json') -Raw | ConvertFrom-Json
+                foreach ($script in @('contracts', 'build:page')) { if ($null -eq $package.scripts.PSObject.Properties[$script]) { $p.Add("web/package.json has no script $script") } }
+                $paths = Get-LiveRunRealPaths -LocalAppData 'C:\Users\x\AppData\Local'
+                if ($paths.ReportRoot -cne 'C:\Users\x\AppData\Local\MediaStation\live-runs' -or $paths.Tree -cne 'C:\Users\x\AppData\Local\MediaStation\live-runs\tree') { $p.Add("real paths [$($paths.ReportRoot)] [$($paths.Tree)]") }
+                if ((Get-LiveRunExePath -Tree $tree) -cne 'C:\x\live-runs\tree\src\MediaStation.App\bin\Release\net10.0-windows\win-x64\publish\MediaStation.exe') { $p.Add('the path of MediaStation.exe') }
+                $p.ToArray()
+            }
+
+            # R3: the guard of -TestStart (pure on a spec in memory): a path outside the temp folder or under %LOCALAPPDATA%\MediaStation, this repository, a checkout with tools\live-run.ps1, the real gate mutex and -BreakRule are refused.
+            Add-IdleCase 'start-test-start-guard' {
+                $p = New-Object System.Collections.Generic.List[string]
+                $tempFull = [System.IO.Path]::GetFullPath([System.IO.Path]::GetTempPath()).TrimEnd('\')
+                $localAppData = Join-Path $tempFull 'fake-local-app-data'
+                $good = [ordered]@{ repoRoot = (Join-Path $tempFull 'g\other'); tree = (Join-Path $tempFull 'g\live-runs\tree'); reportRoot = (Join-Path $tempFull 'g\live-runs'); lockPath = (Join-Path $tempFull 'g\foreground.lock') }
+                $specFile = Join-Path $tempFull 'g\spec.json'
+                # The repository of the script is a folder in the temp folder, so that only the rule of the repository can refuse the spec that names it.
+                $scriptRepo = Join-Path $tempFull 'g\repo'
+                $copyRoot = Join-Path $temp 'guard-copy'
+                [void](New-Item -ItemType Directory -Path (Join-Path $copyRoot 'tools') -Force)
+                [System.IO.File]::WriteAllText((Join-Path $copyRoot 'tools\live-run.ps1'), '# a copy')
+                $ask = { param($Spec, [string]$SpecPath, [string]$Mutex = '', [string]$Break = '') return (Get-LiveRunTestStartRefusal -Spec ([pscustomobject]$Spec) -SpecPath $SpecPath -ScriptRepoRoot $scriptRepo -LocalAppData $localAppData -MutexName $Mutex -BreakRule $Break) }
+                if ((& $ask $good $specFile) -cne '') { $p.Add("a good spec is refused: $(& $ask $good $specFile)") }
+                $with = { param([string]$Key, $Value) $copy = [ordered]@{}; foreach ($k in $good.Keys) { $copy[$k] = $good[$k] }; $copy[$Key] = $Value; return $copy }
+                $cases = [ordered]@{
+                    'the spec file outside the temp folder' = { & $ask $good 'C:\spec.json' }
+                    'a path under MediaStation of the local app data' = { & $ask (& $with 'reportRoot' (Join-Path $localAppData 'MediaStation\live-runs')) $specFile }
+                    'reportRoot outside the temp folder'    = { & $ask (& $with 'reportRoot' 'C:\live-runs') $specFile }
+                    'tree outside the temp folder'          = { & $ask (& $with 'tree' 'C:\tree') $specFile }
+                    'lockPath outside the temp folder'      = { & $ask (& $with 'lockPath' 'C:\foreground.lock') $specFile }
+                    'repoRoot is this repository'           = { & $ask (& $with 'repoRoot' $scriptRepo) $specFile }
+                    'repoRoot holds tools\live-run.ps1'     = { & $ask (& $with 'repoRoot' $copyRoot) $specFile }
+                    'idle lock path outside the temp folder' = { & $ask (& $with 'idle' @{ lock = @{ path = 'C:\idle.lock' } }) $specFile }
+                    'idle lock log outside the temp folder' = { & $ask (& $with 'idle' @{ lock = @{ log = 'C:\idle.log' } }) $specFile }
+                    'buildLog outside the temp folder'     = { & $ask (& $with 'buildLog' 'C:\build.log') $specFile }
+                    'the real gate mutex in the spec'      = { & $ask (& $with 'idle' @{ gateMutex = @{ name = 'Local\MediaStation.Gate' } }) $specFile }
+                    'repoRoot is not a full path'           = { & $ask (& $with 'repoRoot' 'repo') $specFile }
+                    'no tree'                               = { & $ask (& $with 'tree' '') $specFile }
+                    'the real gate mutex'                   = { & $ask $good $specFile 'Local\MediaStation.Gate' }
+                    'a rule turned wrong'                   = { & $ask $good $specFile '' 'build-stop' }
+                    'no spec path'                          = { & $ask $good '' }
+                }
+                foreach ($name in $cases.Keys) { if ((& $cases[$name]) -ceq '') { $p.Add("[$name] is not refused") } }
+                $p.ToArray()
+            }
+        }
+    }
+    finally {
+        $env:GIT_DIR = $savedGitDir
+        $env:__COMPAT_LAYER = $savedCompat
+        if ($null -ne $savedOwner) { [Environment]::SetEnvironmentVariable('MS_FOREGROUND_LOCK_OWNER', [string]$savedOwner) } else { Remove-Item -LiteralPath 'Env:\MS_FOREGROUND_LOCK_OWNER' -ErrorAction SilentlyContinue }
+        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Invoke-StartChildCases {
+    # The start as a child process, with -TestStart (the same Invoke-LiveRunStart on a spec file in the temp folder, so a self-test that runs in a main checkout with `live_run = true` never starts a real run): a refusal for
+    # the switch, a refusal for a linked worktree, a whole red run, the guard, and the callers of the real path that are refused before anything is read. -Temp is the temp folder of the process cases.
+    param([string]$Temp)
+    $savedModule = $env:LIVE_RUN_FAKE_MODULE
+    $savedLock = $env:LIVE_RUN_FAKE_LOCK
+    $env:LIVE_RUN_FAKE_MODULE = Join-Path $PSScriptRoot 'MediaStation.Checks.psm1'
+    try {
+        $writeSpec = {
+            param($Fixture, [string]$Name, [string]$RepoRoot = '')
+            $specPath = Join-Path $Fixture.Base "$Name-spec.json"
+            $spec = [ordered]@{
+                repoRoot = $(if ($RepoRoot -ne '') { $RepoRoot } else { $Fixture.Repo }); tree = $Fixture.Tree; reportRoot = $Fixture.ReportRoot; lockPath = $Fixture.LockPath; buildLog = $Fixture.BuildLog; callTimeoutMinutes = 5
+                idle = [ordered]@{ lock = [ordered]@{ real = $true; path = $Fixture.LockPath }; l5 = [ordered]@{ trx = @(New-FakeTrxText -Rows (New-FakeTrxRows 'Ns.ClassA' 'One' @('Passed'))); caseLines = @('CASE PASS c-pass') } }
+                build = [ordered]@{ 'dotnet-publish' = [ordered]@{ exit = 0; exe = $true } }
+            }
+            [System.IO.File]::WriteAllText($specPath, ($spec | ConvertTo-Json -Depth 8))
+            return $specPath
+        }
+        $startChild = { param([string]$SpecPath) return (Invoke-LiveRunChild -Arguments @('-TestStart', '-StartSpecPath', $SpecPath, '-Trigger', 'epic', '-Scope', 'epic-fake')) }
+
+        Add-IdleCase 'start-child-live-run-off' {
+            $fixture = New-StartFixture -Temp $Temp -Name 'child-off' -Toml "[workflow]`nroute = 1`n" -NoGit
+            $env:LIVE_RUN_FAKE_LOCK = $fixture.LockPath
+            $child = & $startChild (& $writeSpec $fixture 'off')
+            @(Get-RefusalProblems -Lines $child.Lines -Code $child.Code -Reason 'live-run-off') + @(Get-StartNothingProblems -Fixture $fixture -Run $null)
+        }
+
+        Add-IdleCase 'start-child-linked-worktree' {
+            $fixture = New-StartFixture -Temp $Temp -Name 'child-linked'
+            $linked = Join-Path $fixture.Base 'linked'
+            $added = Invoke-TestGit -Repo $fixture.Repo -Arguments @('worktree', 'add', '--detach', $linked, 'master')
+            if ($added.ExitCode -ne 0) { return @("git worktree add gave $($added.ExitCode)") }
+            $env:LIVE_RUN_FAKE_LOCK = $fixture.LockPath
+            $child = & $startChild (& $writeSpec $fixture 'linked' $linked)
+            @(Get-RefusalProblems -Lines $child.Lines -Code $child.Code -Reason 'worktree') + @(Get-StartNothingProblems -Fixture $fixture -Run $null)
+        }
+
+        Add-IdleCase 'start-child-full-run-red' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $fixture = New-StartFixture -Temp $Temp -Name 'child-full'
+            $master = ([string](Invoke-TestGit -Repo $fixture.Repo -Arguments @('rev-parse', 'master')).Lines[0]).Trim()
+            $env:LIVE_RUN_FAKE_LOCK = $fixture.LockPath
+            $child = & $startChild (& $writeSpec $fixture 'full')
+            if ($child.Code -ne 1) { $p.Add("exit $($child.Code), expected 1; lines [$($child.Lines -join ' | ')]") }
+            $last = $(if (@($child.Lines).Count -gt 0) { [string]@($child.Lines)[-1] } else { '' })
+            $match = [regex]::Match($last, '^LIVE-RUN red (.+)$')
+            if (-not $match.Success -or -not (Test-Path -LiteralPath $match.Groups[1].Value -PathType Leaf)) { $p.Add("the last line is [$last]"); return $p.ToArray() }
+            $report = Get-Content -LiteralPath $match.Groups[1].Value -Raw -Encoding UTF8 | ConvertFrom-Json
+            $byId = @{}
+            foreach ($item in @($report.items)) { $byId[[string]$item.id] = ("$($item.result) $($item.reason)").Trim() }
+            $expected = [ordered]@{ 'check-fake-green#1' = 'pass'; 'check-fake-red#1' = 'fail'; 'desktop:Ns.ClassA' = 'pass'; 'desktop:check-checks-module#c-pass' = 'pass' }
+            foreach ($id in $expected.Keys) { if ($byId[$id] -cne $expected[$id]) { $p.Add("item $id is [$($byId[$id])], expected $($expected[$id])") } }
+            if ([string]$report.sha -cne $master) { $p.Add("report sha [$($report.sha)], expected $master") }
+            if (Test-Path -LiteralPath $fixture.LockPath) { $p.Add('the lock file is still there') }
+            if (-not (Test-Path -LiteralPath (Get-LiveRunExePath -Tree $fixture.Tree))) { $p.Add('no MediaStation.exe in the worktree') }
+            $p.ToArray()
+        }
+
+        Add-IdleCase 'start-child-test-start-guard' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $outside = Join-Path $Temp 'outside-spec.json'
+            [System.IO.File]::WriteAllText($outside, '{ "repoRoot": "C:\\repo", "tree": "C:\\tree", "reportRoot": "C:\\reports", "lockPath": "C:\\lock" }')
+            $child = Invoke-LiveRunChild -Arguments @('-TestStart', '-StartSpecPath', $outside, '-Trigger', 'epic', '-Scope', 'epic-fake')
+            if ($child.Code -ne 2 -or @($child.Lines).Count -eq 0 -or [string]@($child.Lines)[-1] -cne 'LIVE-RUN could-not-run none' -or ($child.Lines -join "`n") -cnotmatch 'live-run: -TestStart refused') { $p.Add("a spec outside the temp folder: exit $($child.Code), lines [$($child.Lines -join ' | ')]") }
+            $broken = Invoke-LiveRunChild -Arguments @('-TestStart', '-StartSpecPath', $outside, '-BreakRule', 'build-stop', '-Trigger', 'epic', '-Scope', 'epic-fake')
+            if ($broken.Code -ne 2 -or ($broken.Lines -join "`n") -cnotmatch '-BreakRule build-stop is only for -SelfTest') { $p.Add("-BreakRule with -TestStart: exit $($broken.Code), lines [$($broken.Lines -join ' | ')]") }
+            $p.ToArray()
+        }
+
+        # The callers of the real path that are refused before anything is read: no -Trigger, a pair that is not one, and a parameter of the tests with no test switch. Nothing starts; no REFUSED line (that is for the switch).
+        Add-IdleCase 'start-child-bad-caller' {
+            $p = New-Object System.Collections.Generic.List[string]
+            $none = Join-Path $Temp 'none.json'
+            $callers = [ordered]@{
+                'no trigger'                    = @()
+                'epic with no scope'            = @('-Trigger', 'epic')
+                'probe with a scope'            = @('-Trigger', 'probe', '-Scope', 'epic-x')
+                'a map with no test switch'     = @('-Trigger', 'epic', '-Scope', 'epic-x', '-MapPath', $none)
+                'a root with no test switch'    = @('-Trigger', 'epic', '-Scope', 'epic-x', '-Root', $Temp)
+                'a report root with no switch'  = @('-Trigger', 'epic', '-Scope', 'epic-x', '-ReportRoot', (Join-Path $Temp 'r'))
+                'a fake spec with no switch'    = @('-Trigger', 'epic', '-Scope', 'epic-x', '-IdleFakePath', $none)
+                'a mutex name with no switch'   = @('-Trigger', 'epic', '-Scope', 'epic-x', '-MutexName', 'x')
+                'a rule turned wrong'           = @('-Trigger', 'epic', '-Scope', 'epic-x', '-BreakRule', 'build-stop')
+            }
+            foreach ($name in $callers.Keys) {
+                $child = Invoke-LiveRunChild -Arguments @($callers[$name])
+                $text = $child.Lines -join "`n"
+                if ($child.Code -ne 2 -or @($child.Lines).Count -eq 0 -or [string]@($child.Lines)[-1] -cne 'LIVE-RUN could-not-run none' -or $text -cnotmatch 'live-run: ' -or $text -cmatch 'REFUSED') { $p.Add("[$name] exit $($child.Code), lines [$($child.Lines -join ' | ')]") }
+                if (@($child.Lines | Where-Object { $_ -clike 'LIVE-RUN *' }).Count -ne 1) { $p.Add("[$name] more than one line starts with LIVE-RUN") }
+            }
+            if (Test-Path -LiteralPath (Join-Path $Temp 'r')) { $p.Add('a report folder was made') }
+            $p.ToArray()
+        }
+    }
+    finally {
+        $env:LIVE_RUN_FAKE_MODULE = $savedModule
+        $env:LIVE_RUN_FAKE_LOCK = $savedLock
+    }
+}
+
 function Invoke-BreakRuleCases {
     # The negative case of each rule: the child with -BreakRule runs the rule cases with that rule turned wrong; it must give exit 1 and a CASE FAIL line of the case of the rule.
     $expected = [ordered]@{ 'no-reason' = 'no-reason'; 'worst-of-list' = 'worst-of-list'; 'not-selected' = 'not-selected-in-run'; 'excluded' = 'excluded-fail-is-excluded'
@@ -2802,7 +3762,8 @@ function Invoke-BreakRuleCases {
         'injected' = 'input-verdict-real-and-injected'; 'between-threshold' = 'idle-between-threshold-since-end'; 'idle-before-first' = 'idle-run-busy-before-first-item'; 'idle-between' = 'idle-run-busy-between-items'
         'lock-owner-env' = 'lock-seam-run-sets-the-owner-variable'; 'lock-release' = 'lock-seam-run-removes-the-file'
         'no-test' = 'l5-class-missing-is-could-not-run'; 'no-map-item' = 'l5-class-without-map-item-is-fail'; 'theory-row' = 'l5-theory-one-failed-row-is-fail'
-        'gate-mutex' = 'gate-mutex-held-during-l5-call'; 'gate-mutex-release' = 'gate-mutex-released-after-exception' }
+        'gate-mutex' = 'gate-mutex-held-during-l5-call'; 'gate-mutex-release' = 'gate-mutex-released-after-exception'
+        'live-run-key' = 'start-live-checks-does-not-switch-on'; 'worktree-check' = 'start-refuses-linked-worktree'; 'build-stop' = 'start-build-step-fails-stops'; 'call-limit' = 'process-runner-call-limit'; 'input-stop' = 'process-runner-input-stop' }
     foreach ($rule in $expected.Keys) {
         $child = Invoke-LiveRunChild -Arguments @('-SelfTest', '-BreakRule', $rule)
         $text = $child.Lines -join "`n"
@@ -2819,11 +3780,13 @@ function Invoke-LiveRunSelfTest {
     Invoke-IdleRuleCases
     Invoke-LockSeamCases
     Invoke-GateMutexCases
+    Invoke-StartCases
     if ($BreakRule -eq '') {
         $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('live-run-selftest-' + [Guid]::NewGuid().ToString('N'))
         [void](New-Item -ItemType Directory -Path $temp -Force)
         try {
             Invoke-ProcessCases -Temp $temp
+            Invoke-StartChildCases -Temp $temp
             Invoke-BreakRuleCases
         }
         finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
@@ -2881,5 +3844,55 @@ if ($ShowPlan) {
     foreach ($line in @(Get-LiveRunPlanLines -Plan $plan)) { Write-Host $line }
     exit 0
 }
-Write-Host 'live-run: the live run is built by entry 17; use -SelfTest or -ShowPlan'
-exit 2
+if ($TestStart) {
+    # Test only (ticket 6.17): Invoke-LiveRunStart on the spec file of -StartSpecPath (a temp git repository, fake build steps, fake seams of the idle check). The guard comes first: this call starts the checks of
+    # the repository of the spec and runs git in it. Each stop before the run (a refusal, a bad spec) writes `live-run: ...` to the error stream, the last line `LIVE-RUN could-not-run none` and gives exit 2.
+    $startCode = $null
+    try {
+        if ([string]::IsNullOrWhiteSpace($StartSpecPath) -or -not (Test-Path -LiteralPath $StartSpecPath -PathType Leaf)) { throw "-TestStart needs -StartSpecPath, the spec file ($StartSpecPath)" }
+        $resolvedSpecPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($StartSpecPath)
+        $startSpec = [System.IO.File]::ReadAllText($resolvedSpecPath) | ConvertFrom-Json
+        $profileLocal = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'AppData\Local'
+        $refusal = ''
+        foreach ($localAppData in @($env:LOCALAPPDATA, [Environment]::GetFolderPath('LocalApplicationData'), $profileLocal)) {
+            if ($refusal.Length -gt 0) { break }
+            $refusal = Get-LiveRunTestStartRefusal -Spec $startSpec -SpecPath $resolvedSpecPath -ScriptRepoRoot (Split-Path -Parent $PSScriptRoot) -LocalAppData $localAppData -MutexName $MutexName -BreakRule $BreakRule
+        }
+        if ($refusal.Length -gt 0) { throw "-TestStart refused: $refusal" }
+        $startSeams = New-LiveRunFakeSeams -Spec (Get-LiveRunPropertyValue -Object $startSpec -Name 'idle')
+        if ($MutexName -ne '') { $startSeams['GateMutexName'] = $MutexName }
+        if ($PSBoundParameters.ContainsKey('MutexWaitMinutes')) { $startSeams['GateMutexWaitMinutes'] = $MutexWaitMinutes }
+        $startRunner = New-LiveRunFakeStepRunner -Spec (Get-LiveRunPropertyValue -Object $startSpec -Name 'build') -Log ([string](Get-LiveRunPropertyValue -Object $startSpec -Name 'buildLog'))
+        $startTimeout = Get-LiveRunPropertyValue -Object $startSpec -Name 'callTimeoutMinutes'
+        $startArguments = @{ Trigger = $Trigger; Scope = $Scope; RepoRoot = [string]$startSpec.repoRoot; Tree = [string]$startSpec.tree; ReportRoot = [string]$startSpec.reportRoot; Seams = $startSeams; StepRunner = $startRunner }
+        if ($null -ne $startTimeout) { $startArguments['CallTimeoutMinutes'] = [double]$startTimeout }
+        $startCode = @(Invoke-LiveRunStart @startArguments) | Select-Object -Last 1
+    }
+    catch {
+        [Console]::Error.WriteLine("live-run: $($_.Exception.Message)")
+        Write-Host (Format-LiveRunLine -Verdict 'could-not-run' -Path '')
+        exit 2
+    }
+    if (@(0, 1, 2) -notcontains $startCode -or $startCode -isnot [int]) { exit 2 }
+    exit ([int]$startCode)
+}
+
+# The real run (ticket 6.17, AD-21): only -Trigger and -Scope. Every parameter of the tests (a map, a config, a root, a report folder, a fake spec, a mutex name, a broken rule) with no test switch is refused
+# before anything is read, so that nobody sends a real run to another folder. The seams are built here (nothing starts when they are built); Invoke-LiveRunStart does the rest.
+try {
+    $testOnly = @('MapPath', 'ConfigPath', 'Root', 'ReportRoot', 'IdleFakePath', 'MutexName', 'MutexWaitMinutes', 'StartSpecPath', 'BreakRule') | Where-Object { $PSBoundParameters.ContainsKey($_) }
+    if (@($testOnly).Count -gt 0) { throw "the parameters $((@($testOnly) | ForEach-Object { '-' + $_ }) -join ', ') are for the tests only (-SelfTest, -TestPipeline, -TestStart); a real run takes -Trigger and -Scope" }
+    if (-not (Test-LiveRunTriggerScope -Trigger $Trigger -Scope $Scope)) { throw "the trigger '$Trigger' with the scope '$Scope' is not one of epic+epic-<slug>, backlog+backlog, probe, measure" }
+    if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) { throw 'LOCALAPPDATA is not set' }
+    $realPaths = Get-LiveRunRealPaths -LocalAppData $env:LOCALAPPDATA
+    $realLockPath = [string](& (Get-Module MediaStation.Checks) { $script:Context.LockPath })
+    $realSeams = New-LiveRunRealSeams -Tree $realPaths.Tree -LockPath $realLockPath
+    $realCode = @(Invoke-LiveRunStart -Trigger $Trigger -Scope $Scope -RepoRoot (Split-Path -Parent $PSScriptRoot) -Tree $realPaths.Tree -ReportRoot $realPaths.ReportRoot -Seams $realSeams) | Select-Object -Last 1
+}
+catch {
+    [Console]::Error.WriteLine("live-run: $($_.Exception.Message)")
+    Write-Host (Format-LiveRunLine -Verdict 'could-not-run' -Path '')
+    exit 2
+}
+if (@(0, 1, 2) -notcontains $realCode -or $realCode -isnot [int]) { exit 2 }
+exit ([int]$realCode)

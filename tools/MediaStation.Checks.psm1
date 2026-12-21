@@ -1514,12 +1514,18 @@ function Start-CheckChildProcess {
     # Start-Process and not ProcessStartInfo with UseShellExecute = $false (review of 4.25, DW-478): that start gives the child every handle of this process that can be inherited, so a
     # browser that survives the cleanup holds open the pipe that the caller of the script reads, and the read waits. -ArgumentList and -WindowStyle are passed to Start-Process only when they are given (Start-Process refuses an empty list).
     # The same function as Start-HeadlessEdgeProcess of tools/check-checks-module.ps1, for the checks. Returns the process.
-    param([string]$FilePath, [string[]]$ArgumentList, [string]$WindowStyle = '')
+    # Ticket 6.17: -WorkingDirectory, -RedirectStandardOutput, -RedirectStandardError and -NoNewWindow are passed to Start-Process only when they are given, like the two above. The live run
+    # (tools/live-run/start.ps1, Invoke-LiveRunProcess) starts a check, a step of the build and an L5 call with them, so the one place of the __COMPAT_LAYER rule stays here.
+    param([string]$FilePath, [string[]]$ArgumentList, [string]$WindowStyle = '', [string]$WorkingDirectory = '', [string]$RedirectStandardOutput = '', [string]$RedirectStandardError = '', [switch]$NoNewWindow)
     $current = [Environment]::GetEnvironmentVariables()
     $child = Get-CheckChildEnvironment -Environment $current
     $startArguments = @{ FilePath = $FilePath; PassThru = $true }
     if ($null -ne $ArgumentList -and $ArgumentList.Count -gt 0) { $startArguments['ArgumentList'] = $ArgumentList }
     if ($WindowStyle -ne '') { $startArguments['WindowStyle'] = $WindowStyle }
+    if ($WorkingDirectory -ne '') { $startArguments['WorkingDirectory'] = $WorkingDirectory }
+    if ($RedirectStandardOutput -ne '') { $startArguments['RedirectStandardOutput'] = $RedirectStandardOutput }
+    if ($RedirectStandardError -ne '') { $startArguments['RedirectStandardError'] = $RedirectStandardError }
+    if ($NoNewWindow) { $startArguments['NoNewWindow'] = $true }
     $saved = [ordered]@{}
     try {
         foreach ($name in @($current.Keys)) {

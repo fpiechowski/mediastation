@@ -20,7 +20,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'idle.ps1 is dot-sourced by to
 #
 # The thin layer at the end of the file (Get-LiveRunInputHookType, New-LiveRunInputHookWatch, New-LiveRunIdleFactsReader) is the only part that touches the machine. The hook has no test
 # that runs without a desktop (a real run of it needs a person at a desktop and the keyboard and the mouse; no desktop case or desktop test runs it, DW-515): the self-test only compiles
-# its type and checks its members. Stopping the process of a check at real input is a job of the invoker with the time limit of entry 17 (the watch has Peek() for it).
+# its type and checks its members. Stopping the process of a check at real input is a job of Invoke-LiveRunProcess (tools/live-run/start.ps1), which asks the watch (Peek()) every 250 ms.
 
 function Get-LiveRunPropertyValue {
     # Pure. The value of a property or of a key, $null when it is missing: facts come as a hashtable (tests) or as an object (Get-IdleFacts).
@@ -126,13 +126,16 @@ function Invoke-LiveRunIdleDecision {
     # invocation before (-PreviousEndedAt). An error of the seam or of the verdict is a busy result with the reason `idle-check:error`, never an exception. Returns Idle, Result (`idle`, `busy` or
     # `could-not-run`), Reason (`''`, `busy` or `locked`), Verdict (the object of Get-IdleVerdict) and Data (the data of the `idleVerdict` event).
     # -AfterWait (ticket 6.16): the decision after a wait for the gate mutex; the seam of the facts gets `AfterWait = $true` in its context (the phase is `between-items`, -PreviousEndedAt is the start of the wait).
-    param([scriptblock]$Facts, $Config = $null, [string]$Phase, $PreviousEndedAt = $null, [string]$Next = '', [int]$Index = 0, [switch]$AfterWait)
+    # -After (ticket 6.17): what the decision follows, `''` (nothing), `gate-mutex-wait` or `build` (the build of the tree of the run, which has no watch of the input either; the phase is `between-items`, -PreviousEndedAt
+    # is the start of the build). The context of the facts has `After`; `AfterWait` stays and is $true for `gate-mutex-wait` (and for the switch -AfterWait).
+    param([scriptblock]$Facts, $Config = $null, [string]$Phase, $PreviousEndedAt = $null, [string]$Next = '', [int]$Index = 0, [switch]$AfterWait, [ValidateSet('', 'gate-mutex-wait', 'build')][string]$After = '')
+    if ($AfterWait -and $After.Length -eq 0) { $After = 'gate-mutex-wait' }
     $between = ($Phase -ceq 'between-items')
     $verdict = $null
     $threshold = $null
     $message = $null
     try {
-        $context = [pscustomobject]@{ Phase = $Phase; PreviousEndedAt = $PreviousEndedAt; Index = $Index; Config = $Config; AfterWait = [bool]$AfterWait }
+        $context = [pscustomobject]@{ Phase = $Phase; PreviousEndedAt = $PreviousEndedAt; Index = $Index; Config = $Config; AfterWait = ($After -ceq 'gate-mutex-wait'); After = $After }
         $read = & $Facts $context
         if ($between) {
             # -BreakRule between-threshold: the threshold of the config, not the one since the end of the invocation before.
@@ -349,7 +352,7 @@ namespace MediaStationLiveRun
             }
         }
 
-        // The events recorded so far, while the hook runs (for the invoker of entry 17, which stops a check at real input).
+        // The events recorded so far, while the hook runs (for Invoke-LiveRunProcess of start.ps1, which stops a process at real input).
         public static InputRecord[] Peek()
         {
             lock (Gate) { return records.ToArray(); }

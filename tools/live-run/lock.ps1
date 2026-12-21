@@ -6,7 +6,7 @@ if ($MyInvocation.InvocationName -ne '.') { throw 'lock.ps1 is dot-sourced by to
 #
 # The rules:
 #   - The record is the one every reader knows: JSON { pid, variant, phase, startedAt }, UTF-8 with no BOM, written with CreateNew. `pid` is the pid of the script, `variant` is `live-run`,
-#     `phase` is `run`. The path is a parameter (a temp folder in the self-test; the path of the machine, `Context.LockPath` of the module, is given by the real run of entry 17).
+#     `phase` is `run`. The path is a parameter (a temp folder in the self-test; the path of the machine, `Context.LockPath` of the module, is given by the real run, ticket 6.17).
 #   - Acquire: `$false` when MS_FOREGROUND_LOCK_OWNER already holds a valid pid (a run under a run: the lock is not ours to take), when a live process holds the lock (a live pid, or a young file
 #     with no JSON), or when the file names this process. A lock of a dead pid (or an old file with no JSON) is replaced. At most 5 tries; an IOException (another writer in the same moment) waits
 #     200 ms. Access denied on each try is thrown (a real denial, not `busy`). After the write, MS_FOREGROUND_LOCK_OWNER is set to the pid of the script, so each check the script starts (a child process inherits the environment) sees its lock as `own`.

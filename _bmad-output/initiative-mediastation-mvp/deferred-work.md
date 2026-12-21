@@ -5369,7 +5369,8 @@ severity: low
 evidence: `git -C` nie wygrywa z `GIT_DIR` ani `GIT_WORK_TREE` z otoczenia procesu. Self-test 6.8 (`report-sha-from-git`) czyści te zmienne tylko na czas własnych wywołań git (patch review); `Get-LiveRunSha` w potoku ich nie czyści.
 reason: prawdziwa ścieżka biegu powstaje dopiero we wpisie 17 (worktree biegu, czysty SHA). Bieg wywołany z hooka gita albo z powłoki z ustawionym `GIT_DIR` zapisze w `report.json` SHA tamtego repozytorium. Naprawa: wpis 17 wywołuje `git` bez zmiennych `GIT_*` (albo z `GIT_DIR=<Root>\.git`) i sprawdza, że SHA należy do worktree biegu.
 owner: epic-zywy-bieg-raz-na-epike (wpis 17)
-status: open
+update: 2026-12-21 (auto), ticket 6.17; ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Zamknięty: każde wywołanie `git` z `tools/live-run/start.ps1` (`Invoke-LiveRunGit`) biegnie bez zmiennych `GIT_*` (zdjęte na czas wywołania, przywrócone w `finally`). SHA biegu to `refs/heads/master` z repozytorium głównego; potok dostaje go przez `-Sha` i nie czyta `git` sam, a HEAD worktree biegu jest sprawdzany przeciw niemu. Przypadki `start-git-and-compat-environment` i `start-full-run-on-fakes`.
+status: done 2026-12-21
 
 ### DW-507: Retencja ufa zegarowi systemu: zegar przesunięty o ponad 90 dni do przodu usuwa wszystkie katalogi biegów.
 origin: Review 6.8, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5440,7 +5441,8 @@ severity: medium
 evidence: potok ocenia wywołanie po jego końcu: `Stop` obserwatora wołany jest dopiero, gdy invoker zwróci wynik. Check, który człowiek przerwał swoim wejściem, biegnie do końca (albo do limitu czasu) i dalej wstrzykuje wejście w jego sesję. Wywołanie dostaje `could-not-run user-returned` i bieg staje po nim, ale proces nie jest zatrzymany w trakcie. Obserwator ma `Peek()` dla invokera z limitem czasu.
 reason: to jest zadanie invokera wpisu 17 (limit czasu wywołania i zatrzymanie procesu): potrzebuje procesu dziecka, który istnieje dopiero w prawdziwej ścieżce. Do wpisu 17 prawdziwa ścieżka bez przełączników kończy się `exit 2` (`built by entry 17`), więc żaden żywy bieg nie biegnie. Wpis 17: co ok. 1 s woła `Peek()` hosta haka, przy realnym zdarzeniu zatrzymuje drzewo procesu checku i zwraca wiersze, które już ma; potok ocenia je jak dziś (`user-returned`).
 owner: epic-zywy-bieg-raz-na-epike (wpis 17)
-status: open
+update: 2026-12-21 (auto), ticket 6.17; ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Zamknięty: jeden runner `Invoke-LiveRunProcess` (`tools/live-run/start.ps1`) uruchamia checki, wywołania L5 i kroki budowy. Co 250 ms pyta `Peek()` haka (`New-LiveRunPeekStop`); przy realnym wejściu zatrzymuje całe drzewo procesu (`taskkill /PID <pid> /T /F`), dopisuje linię `live-run: real input during the call; its process tree was stopped`, a potok daje `could-not-run user-returned`. Limit czasu wywołania to 30 min (parametr). Przypadki `process-runner-input-stop` i `process-runner-call-limit` (reguły `input-stop` i `call-limit`).
+status: done 2026-12-21
 
 ### DW-514: Pozycja, która zostawia MediaStation, pełny ekran albo żądanie ekranu, zatrzymuje bieg jako busy
 origin: Review 6.11, 2026-12-13 (auto), niezależny review gałęzi ticketu 6.11 (blind-hunter 11) i decyzja (a) DW-511; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5490,7 +5492,8 @@ severity: low
 evidence: (1) `WaitOne` z limitem 60 min to jedno wywołanie natywne; Ctrl+C albo stop potoku czeka na jego koniec, więc `finally` (zwolnienie locka, stop haka) biegnie najwcześniej po nim. (2) Kolejność AD-21 krok 5 to lock, potem mutex: przez całe czekanie bieg trzyma `foreground.lock` i nic nie uruchamia; `Wait-ForegroundLock` checków czeka 240 min (30 min w `check-smoke.ps1`), pomiar pauzy nie jest zaplanowany od 2026-11-05.
 reason: bez prawdziwej ścieżki biegu (wpis 17) i z wyłączonymi żywymi checkami nikt jeszcze nie czeka naprawdę. Naprawa: czekanie w plasterkach (`WaitOne(1000)` w pętli do limitu, ten sam wynik reguły) i decyzja Winstona o kolejności lock/mutex albo o limicie czekania poniżej limitu `Wait-ForegroundLock` (AD-21 krok 5). Rozstrzygnąć przy wpisie 17, który podłącza prawdziwy bieg.
 owner: epic-zywy-bieg-raz-na-epike (wpis 17)
-status: open
+update: 2026-12-21 (auto), ticket 6.17; ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Zamknięty: `Enter-LiveRunGateMutex` czeka w plasterkach co najwyżej 1 s do limitu (pole `Slices` uchwytu), z tym samym wynikiem reguły; skrypt można przerwać w trakcie czekania. Kolejność lock, build, mutex zostaje (Design Notes 8 planu 6.17: lock trzyma cały bieg z założenia AD-21; limit 60 min jest poniżej limitu `Wait-ForegroundLock` 240 min). Do Winstona zostaje tekst kroku 5 w AD-21 (Open w planie). Przypadek `gate-mutex-wait-in-slices`.
+status: done 2026-12-21
 
 ### DW-519: Reguła czekania na mutex w skrypcie biegu jest kopią `Get-GateMutex` bez testu zgodności, a bramka czekająca na bieg mówi „another gate run holds it”
 origin: Review 6.16, 2026-12-21 (auto), niezależny review gałęzi ticketu 6.16 (adversarial 8 i 9, verification-gap 2); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5499,7 +5502,8 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-
 severity: low
 evidence: przypadek `gate-mutex-name-is-the-gate-one` pilnuje tylko nazwy (AST `run-gates.ps1`). Kolejność `WaitOne(0)`, potem `WaitOne(limit)`, i „porzucony = wzięty” są skopiowane; zmiana reguły w bramce (np. prefiks `Global\`, inna obsługa porzuconego mutexu) nie zaczerwieni żadnego testu. Gdy mutex trzyma żywy bieg, bramka Leada pisze, że trzyma go inny bieg bramki.
 reason: ticket 6.16 zakazuje zmiany `tools/run-gates.ps1`, więc wspólny plik reguły ani nowy tekst bramki nie wchodzą w ten ticket. Naprawa: wyjąć regułę do pliku, który czytają oba skrypty, albo dodać sprawdzenie AST `Get-GateMutex` (wywołania `WaitOne(0)` i `catch [System.Threading.AbandonedMutexException]`) do `gate-mutex-name-is-the-gate-one`; tekst bramki: „another gate run or live run holds it”.
-owner: epic-zywy-bieg-raz-na-epike
+owner: epic-zywy-bieg-raz-na-epike (wpis 21, razem z DW-448)
+update: 2026-12-21 (auto), ticket 6.17; ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Część reguły zamknięta: przypadek `gate-mutex-rule-is-the-gate-one` czyta AST `Get-GateMutex` (`tools/run-gates.ps1`) i `Enter-LiveRunGateMutex` i wymaga w obu `WaitOne(0)` oraz `WaitOne` z limitem, każdego w `try` z `catch` na `AbandonedMutexException`, i linii `waiting for {0}: `. Zostaje tekst bramki (`another gate run or live run holds it`): ticket 6.17 nie zmienia `tools/run-gates.ps1`, więc idzie do wpisu 21 razem z DW-448 (Design Notes 9 planu 6.17).
 status: open
 
 ### DW-520: `BrowserHostTests.ForeignDocument_without_hello_close_from_the_menu_logs_the_dropped_prepare_close_as_info` pada w pełnej bramce (`navigateFailed`), a sam przechodzi
